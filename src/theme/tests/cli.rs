@@ -812,3 +812,79 @@ fn the_background_picker_deletes_nothing_through_a_link_at_its_thumbnails() {
     assert!(link.is_symlink());
     untouched(&documents);
 }
+
+// The adaptive theme's colors were kept in ~/.cache/nova/adaptive. An app
+// that wrote `accent = "x/e #"` there made adwaita-folders.sed
+// `s/#62a0ea/x/e #/gI`, and sed's e flag runs what it matched as a command
+// (nova-theme-apply runs the script over Adwaita's icons). Colors read back
+// from the cache are used only when they are colors alone.
+#[test]
+fn the_adaptive_theme_takes_no_command_from_colors_an_app_wrote_in_the_cache() {
+    let s = Sandbox::new();
+    let dusk = s.photo_of("dusk.png", &ppm(DUSK_PINK, DEEP_BLUE));
+    s.ok(&["set", "adaptive"]);
+    s.ok(&["bg", "set", dusk.to_str().unwrap()]);
+    let accent = s.color("accent");
+    let cache = s.root.join("home/.cache/nova/adaptive");
+    let kept = [cache.clone(), s.state().join("adaptive-colors")]
+        .iter()
+        .filter_map(|dir| fs::read_dir(dir).ok())
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .next()
+        .expect("the photo's colors are kept");
+    let tampered = "adaptive = \"auto\"\nmode = \"dark\"\nbackground = \"#151926\"\n\
+                    foreground = \"#e0e0e0\"\naccent = \"x/e #\"\n";
+    // Written in the cache, wherever the colors are kept.
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join(kept.file_name().unwrap()), tampered).unwrap();
+    fs::write(&kept, tampered).unwrap();
+
+    let set = s.run(&["set", "adaptive"]);
+    // The theme's script, run as nova-theme-apply ran it before it ran sed
+    // sandboxed, over an icon whose line is a command.
+    let script = s.state().join("current/theme/adwaita-folders.sed");
+    let icon = s.root.join("folder.svg");
+    let ran = s.root.join("ran");
+    fs::write(&icon, format!("touch {} #62a0ea\n", ran.display())).unwrap();
+    Command::new("sed")
+        .arg("-f")
+        .arg(&script)
+        .arg(&icon)
+        .current_dir(&s.root)
+        .output()
+        .unwrap();
+    assert!(!ran.exists(), "sed ran a command the cache gave it");
+    assert!(set.status.success());
+    let script = fs::read_to_string(&script).unwrap();
+    let line = script
+        .lines()
+        .find(|l| l.starts_with("s/#62a0ea/"))
+        .unwrap();
+    let color = &line["s/#62a0ea/".len()..line.len() - "/gI".len()];
+    assert!(
+        line.ends_with("/gI")
+            && color.len() == 7
+            && color.starts_with('#')
+            && color[1..].bytes().all(|b| b.is_ascii_hexdigit()),
+        "{line}"
+    );
+    assert_eq!(s.color("accent"), color);
+
+    // Kept in the cache, they are made again from the photo, over what the
+    // app wrote.
+    if kept.starts_with(&cache) {
+        let said = String::from_utf8_lossy(&set.stderr);
+        assert!(
+            said.contains("not colors alone, so it is made again"),
+            "{said}"
+        );
+        assert_eq!(color, accent);
+        let again = fs::read_to_string(&kept).unwrap();
+        assert!(
+            again.contains(&format!("accent = \"{accent}\"\n")) && !again.contains("x/e"),
+            "{again}"
+        );
+    }
+}

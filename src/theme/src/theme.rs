@@ -247,7 +247,11 @@ pub fn palette_from(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<S
 }
 
 /// The same, kept by the image's path, size and time, so that a photo is
-/// read once: Settings shows the theme's colors each time it opens.
+/// read once: Settings shows the theme's colors each time it opens. They are
+/// kept in ~/.cache/nova/adaptive, a folder reached through no link
+/// (crate::cachedir), where an app given the cache may write: what is read
+/// back is used only when it holds colors alone (adaptive::is_kept), and is
+/// made again from the photo otherwise.
 fn adaptive_colors(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<String> {
     let (size, mtime, nsec) =
         fs::metadata(image).map_or((0, 0, 0), |m| (m.size(), m.mtime(), m.mtime_nsec()));
@@ -259,17 +263,30 @@ fn adaptive_colors(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<St
         mode.map_or("auto", Mode::name).as_bytes(),
         &[ADAPTIVE_VERSION],
     ]);
-    let dir = paths.cache.join("adaptive");
-    let kept = dir.join(format!("{hash:016x}.toml"));
-    if let Ok(text) = fs::read_to_string(&kept) {
-        return Ok(text);
+    let kept = OsString::from(format!("{hash:016x}.toml"));
+    let folder = CacheDir::open(&paths.cache, "adaptive")
+        .inspect_err(|e| eprintln!("nova-theme: {e}"))
+        .ok();
+    if let Some(folder) = &folder {
+        if let Ok(bytes) = folder.read(&kept, KEPT_MAX) {
+            match String::from_utf8(bytes) {
+                Ok(text) if adaptive::is_kept(&text) => return Ok(text),
+                _ => eprintln!(
+                    "nova-theme: {}: not colors alone, so it is made again",
+                    folder.path().join(&kept).display()
+                ),
+            }
+        }
     }
     let text = palette_from(paths, image, mode)?;
-    if fs::create_dir_all(&dir).is_ok() {
-        let _ = write_atomic(&kept, &text);
+    if let Some(folder) = &folder {
+        let _ = folder.write(&kept, text.as_bytes());
     }
     Ok(text)
 }
+
+/// The most of a kept palette read: one is about 1.5 KB.
+const KEPT_MAX: u64 = 64 * 1024;
 
 /// The photo an adaptive theme named `name` would take its colors from: the
 /// background chosen for it. The wordmark is not one: it is drawn in the

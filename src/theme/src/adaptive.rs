@@ -380,6 +380,46 @@ impl Palette {
     }
 }
 
+/// Whether <text>, a palette kept in the cache (theme::adaptive_colors), is
+/// one as theme::palette_from writes it: `#` comments, and `key = "value"`
+/// lines whose value is a `#rrggbb` color, but for `mode` (dark or light),
+/// `adaptive` (auto, dark or light) and `hyprland_active_border` (two colors
+/// and an angle). An app given the cache could write anything there, and a
+/// value with more in it (`x/e #`) would reach the templates: sed's script
+/// for Adwaita's folders among them, where it adds a command.
+pub fn is_kept(text: &str) -> bool {
+    let border = |value: &str| {
+        let words: Vec<&str> = value.split(' ').collect();
+        matches!(words[..], [from, to, angle]
+        if Rgb::parse(from).is_some()
+            && Rgb::parse(to).is_some()
+            && angle.strip_suffix("deg").is_some_and(|d| {
+                (1..=3).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit())
+            }))
+    };
+    text.lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .all(|line| {
+            let Some((key, value)) = line
+                .split_once(" = \"")
+                .and_then(|(key, rest)| Some((key, rest.strip_suffix('"')?)))
+            else {
+                return false;
+            };
+            let key_ok = !key.is_empty()
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+            key_ok
+                && match key {
+                    "mode" => Mode::parse(value).is_some(),
+                    "adaptive" => value == "auto" || Mode::parse(value).is_some(),
+                    "hyprland_active_border" => border(value),
+                    _ => Rgb::parse(value).is_some(),
+                }
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -395,6 +435,38 @@ mod tests {
         p.extend(field(0.65, 0.14, 345.0, 220));
         p.extend(field(0.75, 0.13, 60.0, 80));
         p
+    }
+
+    /// What palette_from writes is kept; what could carry more than a color
+    /// into a template is not.
+    #[test]
+    fn a_kept_palette_holds_colors_alone() {
+        let written = format!(
+            "{}adaptive = \"auto\"\n",
+            Palette::from_reading(&read(&dusk(), None)).to_toml("Taken from\n/home/a/sea.jpg")
+        );
+        assert!(is_kept(&written), "{written}");
+        assert!(is_kept("mode = \"light\"\nadaptive = \"dark\"\n\n# note\n"));
+        for line in [
+            "accent = \"x/e #\"",
+            "accent = \"#62a0ea/w /home/a/.bashrc\"",
+            "accent = \"#fff\"",
+            "accent = \"#62a0ea \"",
+            "accent = #62a0ea",
+            "accent=\"#62a0ea\"",
+            "accent = \"#62a0ea\" # x",
+            "Accent = \"#62a0ea\"",
+            "mode = \"dim\"",
+            "adaptive = \"auto x\"",
+            "hyprland_active_border = \"#62a0ea #000000 45deg x\"",
+            "hyprland_active_border = \"#62a0ea #000000 45\"",
+            "hyprland_active_border = \"#62a0ea rgb(0,0,0) 45deg\"",
+            "[colors]",
+            " accent = \"#62a0ea\"",
+        ] {
+            let text = format!("{written}{line}\n");
+            assert!(!is_kept(&text), "{line}");
+        }
     }
 
     #[test]
