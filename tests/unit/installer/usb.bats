@@ -499,6 +499,13 @@ https://packages.example.org/v1.0.0/nova-1.0.0-x86_64.iso" ]
 # portable mode root then runs the ISO's installer. Root copies it into a
 # folder of its own and checks that copy, and mounts nothing else.
 
+# What nova-usb said with no spaces at all. It wraps what it says at 64
+# columns, a path longer than that broken where it gets there, which a
+# TMPDIR longer than about 13 characters makes of the tests' paths: a path
+# is looked for in this, with the spaces of what is looked for taken out
+# too (${want// /}).
+unspaced() { said "$1" | tr -d ' '; }
+
 # checked_iso as the writer runs it, in a shell of its own that cleans up as
 # the writer's does, within the seconds given (60): what it said, and its
 # status, as run gives them.
@@ -636,7 +643,8 @@ release_plan() {
   check_as_writer 30
   kill "$LEASE_PID"
   [ "$status" -eq 1 ]
-  [[ $(said "$output") == *"could not copy $ISO"* ]]
+  want="could not copy $ISO"
+  [[ $(unspaced "$output") == *"${want// /}"* ]]
   ((SECONDS < 10))
   [ -z "$(ls -A "$NOVA_USB_ISO_COPIES")" ]
   mkdir -p "$SCRATCH/stubs"
@@ -712,7 +720,8 @@ STUB
   chmod +x "$SCRATCH/stubs/df"
   PATH=$SCRATCH/stubs:$PATH check_as_writer
   [ "$status" -eq 1 ]
-  [[ $(said "$output") == *"nova usb copies the ISO into $NOVA_USB_ISO_COPIES before it writes the stick, which needs"*"and it has 1 B; nothing was written."* ]]
+  want="nova usb copies the ISO into $NOVA_USB_ISO_COPIES before it writes the stick, which needs"
+  [[ $(unspaced "$output") == *"${want// /}"*"andithas1B;nothingwaswritten."* ]]
   [ -z "$(ls -A "$NOVA_USB_ISO_COPIES")" ]
   # The wizard's own check, as main makes it once it has the ISO.
   run env PATH="$SCRATCH/stubs:$PATH" bash -c 'source "$1"; check_room "$2"' _ "$REPO_ROOT/installer/nova-usb" "$(stat -c %s "$ISO")"
