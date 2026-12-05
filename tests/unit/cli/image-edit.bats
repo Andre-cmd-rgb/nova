@@ -142,6 +142,44 @@ edit() { "$REPO_ROOT/src/cli/bin/nova-image-edit" "$@"; }
   [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
 }
 
+# A Flatpak editor (its exported wrapper, as Flathub installs GIMP) whose
+# sandbox has no $XDG_RUNTIME_DIR: it was handed a path it cannot open, and
+# nothing was said.
+@test "a Flatpak editor is shown the copy through the document portal, to it alone" {
+  # flatpak: the app is installed, and document-export shows the file at a
+  # path of the portal's, the same file.
+  stub flatpak 'echo "flatpak $*" >>"$CALLS"
+case $1 in
+info) [[ $2 == org.example.Editor ]] ;;
+document-export) f=${*: -1}; mkdir -p "$SCRATCH/doc/a1b2"; /usr/bin/ln -- "$f" "$SCRATCH/doc/a1b2/${f##*/}" && echo "$SCRATCH/doc/a1b2/${f##*/}" ;;
+*) exit 1 ;;
+esac'
+  # The app, in its sandbox: it reaches what the portal shows it, and
+  # nothing else.
+  stub org.example.Editor 'echo "editor $*" >>"$CALLS"; [[ $1 == "$SCRATCH"/doc/* && -f $1 ]] || exit 1; echo FLATPAK >"$1"'
+  run timeout 20 "$REPO_ROOT/src/cli/bin/nova-image-edit" "$SHOTS/shot.png" org.example.Editor
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SHOTS/shot-2.png")" = FLATPAK ]
+  grep -qx "flatpak document-export --transient --allow-read --allow-write --app=org.example.Editor $XDG_RUNTIME_DIR/nova-image-edit\.[A-Za-z0-9]\{6\}/edit/shot\.png" "$CALLS"
+  grep -qx "editor $SCRATCH/doc/a1b2/shot.png" "$CALLS"
+  # A host editor named as an app is, which Flatpak does not know, gets the
+  # copy itself.
+  stub org.example.Host 'echo "host $*" >>"$CALLS"; echo HOST >"$1"'
+  run edit "$SHOTS/shot.png" org.example.Host
+  [ "$(cat "$SHOTS/shot-3.png")" = HOST ]
+  grep -qx "host $XDG_RUNTIME_DIR/nova-image-edit\.[A-Za-z0-9]\{6\}/edit/shot\.png" "$CALLS"
+}
+
+@test "a Flatpak editor the portal cannot show the copy to: nothing opened, and that said" {
+  stub flatpak 'echo "flatpak $*" >>"$CALLS"; [[ $1 == info ]]'
+  stub org.example.Editor 'echo "editor $*" >>"$CALLS"'
+  run timeout 20 "$REPO_ROOT/src/cli/bin/nova-image-edit" "$SHOTS/shot.png" org.example.Editor
+  [ "$status" -eq 1 ]
+  fails grep -q '^editor' "$CALLS"
+  grep -qx "notify -u critical -- The image was not opened org.example.Editor could not be shown the image: the document portal did not answer." "$CALLS"
+  [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
+}
+
 @test "no image, or a name with a folder in it, is a usage error" {
   for args in "" "$SCRATCH/none.png" "--in-scope" "--in-scope $SHOTS/shot.png satty $SHOTS a/b.png"; do
     # shellcheck disable=SC2086 # the words of each case

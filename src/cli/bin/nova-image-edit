@@ -16,7 +16,15 @@
 # (nova-user-dir --publish); the image itself is left as it is. Written over
 # by its name in Pictures, an edit went through a link an app that may write
 # Pictures put there (~/.bashrc, written over with the picture). The image is copied as it is, never through a link
-# (cp -P, which opens it O_NOFOLLOW): one there is refused. An editor that
+# (cp -P, which opens it O_NOFOLLOW): one there is refused. A Flatpak editor
+# (an exported wrapper such as org.gimp.GIMP, or the app's id), whose
+# sandbox has no $XDG_RUNTIME_DIR, is shown the copy through the document
+# portal, to that app alone and for this session (flatpak document-export
+# --transient), and gets the path the portal gives. A folder of the copy's
+# own in Pictures instead, 0700 or not, every app given Pictures, the home
+# or the host would see and may write: one could swap the copy for a link
+# while it is open, and an editor given the host would save through it.
+# An editor that
 # hands the file to a window it already has (GIMP, Krita) ends at once and
 # edits the copy later: an editor other than satty that ends with the copy
 # as it was is waited for, the copy kept until its edit is saved, which is
@@ -65,7 +73,17 @@ if [[ $editor == satty ]]; then
   # satty's own notification would say the copy's path.
   satty --filename "$copy" --output-filename "$copy" --copy-command wl-copy --disable-notifications || true
 else
-  "$editor" "$copy" || true
+  shown=$copy run=("$editor")
+  app=${editor##*/}
+  if [[ $app =~ ^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*){2,}$ ]] && flatpak info "$app" >/dev/null 2>&1; then
+    if ! shown=$(flatpak document-export --transient --allow-read --allow-write --app="$app" "$copy" 2>/dev/null) ||
+      [[ $shown != /* ]]; then
+      say "The image was not opened" "$app could not be shown the image: the document portal did not answer."
+      exit 1
+    fi
+    command -v -- "$editor" >/dev/null || run=(flatpak run "$app")
+  fi
+  "${run[@]}" "$shown" || true
 fi
 
 # Whether an edit is saved in the copy: a file of its own, not the image.
