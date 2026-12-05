@@ -12,7 +12,8 @@
 # push and every candidate (ci.yml's check job) from 182 days before the
 # key's last day, while there is time to take the new one, and fails from
 # that day on. The key lasts as long as its primary key and the last of its
-# keys that sign (the primary, or a subkey); one that never expires lasts.
+# keys that sign (the primary, or a subkey); one that never expires lasts,
+# and a revoked one lasts for nothing. Without gpg it fails, saying so.
 #
 # --days changes the 182, --repo the file it reads, and --now the time it
 # checks at (anything date -d reads), for a test. Under GitHub Actions the
@@ -45,6 +46,7 @@ fail() { say error "$*"; exit 1; }
 [[ -r $repo ]] || fail "no $repo"
 # The file as the repository names it, in what this says.
 file=${repo#"$root"/}
+command -v gpg >/dev/null || fail "gpg, which reads Flathub's key, is not installed"
 
 # gpg reads the key without importing it, in a home of its own.
 GNUPGHOME=$(mktemp -d)
@@ -52,19 +54,24 @@ export GNUPGHOME
 trap 'gpgconf --kill all 2>/dev/null || true; rm -rf -- "$GNUPGHOME"' EXIT
 sed -n 's/^GPGKey=//p' "$repo" | base64 -d >"$GNUPGHOME/key.gpg" 2>/dev/null || true
 
-# When the key stops signing, in seconds since the epoch, or "never": the
-# earlier of its primary key's end and the last end of its keys that sign
-# (s among a key's own capabilities), a revoked one left out.
+# When the key stops signing, in seconds since the epoch, "never", or "none"
+# when nothing of it may sign: the earlier of its primary key's end and the
+# last end of its keys that sign (s among a key's own capabilities), a
+# revoked one left out; a revoked primary key, nothing.
 expires=$(gpg --batch --quiet --with-colons --fixed-list-mode --show-keys -- "$GNUPGHOME/key.gpg" 2>/dev/null |
   awk -F: 'function end(field) { return field == "" ? 2 ^ 53 : field + 0 }
-    $1 == "pub" { keys++; primary = end($7); signs = 0 }
+    $1 == "pub" { keys++; primary = end($7); revoked = $2 == "r"; signs = 0 }
     ($1 == "pub" || $1 == "sub") && $12 ~ /s/ && $2 != "r" && end($7) > signs { signs = end($7) }
     END {
       if (keys != 1) exit 1
+      if (revoked || signs == 0) { print "none"; exit }
       last = primary < signs ? primary : signs
       if (last == 2 ^ 53) print "never"; else printf "%.0f\n", last
     }') || fail "$file holds no one key gpg can read (GPGKey=)"
 
+if [[ $expires == none ]]; then
+  fail "Flathub's key in $file has no signing key that is not revoked, so flatpak cannot check what Flathub signs with it. Take the file Flathub publishes now, https://dl.flathub.org/repo/flathub.flatpakrepo."
+fi
 if [[ $expires == never ]]; then
   echo "flathub-key-check: Flathub's key never expires"
   exit 0

@@ -105,6 +105,41 @@ revoke_subkey() { # fpr
   [[ $output != *"lasts until"* && $output != *"holds no one key"* ]]
 }
 
+@test "it says why a key cannot sign: revoked, or none of it made to sign; and that gpg is missing" {
+  # Each was "expired on 1970-01-01", and a gpg missing "no one key gpg can
+  # read".
+  local said="has no signing key that is not revoked, so flatpak cannot check what Flathub signs with it"
+  repo_with_key 3y 3y
+  revoke_subkey "$fpr" >/dev/null
+  repo_of "$fpr"
+  run "$check" --repo "$SCRATCH/test.flatpakrepo"
+  [ "$status" -eq 1 ]
+  [[ $output == *"$said"* ]]
+  # Its primary revoked, by the certificate gpg made with the key.
+  repo_with_key never never
+  sed 's/^:-----/-----/' "$GNUPGHOME/openpgp-revocs.d/$fpr.rev" | gpg --batch --quiet --import 2>/dev/null
+  repo_of "$fpr"
+  run "$check" --repo "$SCRATCH/test.flatpakrepo"
+  [ "$status" -eq 1 ]
+  [[ $output == *"$said"* ]]
+  # A primary that only certifies, and a subkey that only encrypts.
+  keys=$((keys + 1))
+  gpg --batch --quiet --passphrase '' --quick-gen-key "Test $keys <test$keys@example.org>" ed25519 cert 3y 2>/dev/null
+  fpr=$(gpg --batch --with-colons --list-keys "test$keys@example.org" | awk -F: '$1 == "fpr" { print $10; exit }')
+  gpg --batch --quiet --passphrase '' --quick-add-key "$fpr" cv25519 encr 3y 2>/dev/null
+  repo_of "$fpr"
+  run "$check" --repo "$SCRATCH/test.flatpakrepo"
+  [ "$status" -eq 1 ]
+  [[ $output == *"$said"* ]]
+  # No gpg: what it runs before it would ask gpg, and nothing more.
+  local tool
+  mkdir "$SCRATCH/no-gpg"
+  for tool in dirname date sed mktemp base64 awk rm; do ln -s "$(command -v "$tool")" "$SCRATCH/no-gpg/$tool"; done
+  PATH=$SCRATCH/no-gpg run "$check"
+  [ "$status" -eq 1 ]
+  [ "$output" = "flathub-key-check: gpg, which reads Flathub's key, is not installed" ]
+}
+
 @test "a file with no key it can read fails, and so does an unknown argument" {
   printf '[Flatpak Repo]\nUrl=https://example.org/repo/\n' >"$SCRATCH/none.flatpakrepo"
   run "$check" --repo "$SCRATCH/none.flatpakrepo"
