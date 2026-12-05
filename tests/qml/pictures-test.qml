@@ -118,11 +118,12 @@ ShellRoot {
 
   // A pipe as an app's icon file, an app's folder of icons with a pipe and
   // a picture, an SVG icon whose picture is the pipe, a copy left from a
-  // shell before, and a picture on the web as the faked curl serves it.
+  // shell before, a picture on the web as the faked curl serves it, and a
+  // PNG of 256 by 256.
   Process {
     id: setup
     command: ["sh", "-c", 'mkdir -p "$1/app" "$2" "$5" && mkfifo "$3" "$1/app/novatesttray.png" && cp "$4" "$1/app/novatesttray.svg" && cp "$4" "$1/photo.svg" && echo old >"$2/stale"'
-      + ' && echo "$6" | base64 -d >"$5/slow.png" && printf "%s" "$7" >"$1/naming.svg"',
+      + ' && echo "$6" | base64 -d >"$5/slow.png" && printf "%s" "$7" >"$1/naming.svg" && vips black "$1/big.png" 256 256',
       "sh", test.sent, test.folder, test.pipe, test.svg, test.home + "/web", test.png, test.naming]
     onExited: code => test.made(code)
   }
@@ -176,6 +177,14 @@ ShellRoot {
         { kind: "thumb", path: "/a.png", px: 88 }].concat(Array(3).fill({ kind: "none" })))
       && Plan.key(thumb("/a.png", 88), 1) !== Plan.key(thumb("/a.png", 44), 1) && Plan.key(thumb("/a.png", 88), 1) !== Plan.key(file, 1),
       "a thumbnail is of a file alone, 1 to 4096 px a side, rounded up, and kept apart from the file's copy and another size's")
+    const room = (source, px, options) => Plan.plan(source, Object.assign({ room: px }, options || {}))
+    check(same([room("/a.png", 15.2), room("image://icon/tray?path=/a", 16), room("https://a/b.png", 64, { web: true }), room("https://a/b.png", 64),
+      room("image://icon/firefox", 16), room("image://qsimage/3/1", 16), room("/a.png", 0), room("/a.png", 4097), room("/a.png", "x")],
+      [{ kind: "file", path: "/a.png", px: 16 }, { kind: "icon", dirs: ["/a"], name: "tray", px: 16 }, { kind: "web", url: "https://a/b.png", px: 64 },
+        { kind: "none" }, { kind: "as-is", url: "image://icon/firefox" }, { kind: "as-is", url: "image://qsimage/3/1" }].concat(Array(3).fill({ kind: "none" })))
+      && Plan.key(room("/a.png", 16), 1) !== Plan.key(room("/a.png", 32), 1) && Plan.key(room("/a.png", 16), 1) !== Plan.key(file, 1)
+      && Plan.key(room("https://a/b.png", 64, { web: true })) !== Plan.key(web("https://a/b.png")),
+      "a file's, an app's icon's or an address's picture for a room is for 1 to 4096 px a side, rounded up, kept apart from another room's and from none's")
     check(Pictures.icon("../../etc/x") === "" && Pictures.icon("a/b") === "" && Pictures.icon("") === "" && Pictures.icon(undefined) === ""
       && Pictures.icon("folder") === Quickshell.iconPath("folder", true),
       "an icon is looked up by a plain name alone, checked")
@@ -341,6 +350,28 @@ ShellRoot {
       asking = [photo("after the thumbnail")]
       when(() => Pictures.made[photoKey("after the thumbnail")] !== undefined, "a run after", () => {
         check(Pictures.made[key] === undefined && Pictures.dropped.indexOf(made) >= 0, "  and let go once no picture on screen shows it")
+        asking = []
+        rooms()
+      })
+    })
+  }
+
+  // A picture of 256 px a side for a room of 16: past twice the room, its
+  // copy is drawn no larger than the room. The probe has no sourceSize, so
+  // that its size is the copy's own.
+  property Item probeStage: Item {
+    Image { id: probe }
+  }
+  function rooms() {
+    const options = { room: 16 }
+    const key = Plan.key(Plan.plan(sent + "/big.png", options), "room")
+    asking = [{ source: sent + "/big.png", version: "room", options: options }]
+    when(() => Pictures.made[key] !== undefined && !Pictures.copier.running, "the picture for a room is copied", () => {
+      probe.source = Pictures.made[key]
+      when(() => probe.status === Image.Ready, "the copy for a room is loaded", () => {
+        check(probe.implicitWidth === 16 && probe.implicitHeight === 16,
+          "a picture past twice its room is copied drawn no larger than the room (" + probe.implicitWidth + " by " + probe.implicitHeight + ")")
+        probe.source = ""
         asking = []
         tooLong()
       })

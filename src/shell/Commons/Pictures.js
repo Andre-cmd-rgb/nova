@@ -31,6 +31,12 @@
 //                            a thumbnail is of a file alone, <px> rounded
 //                            up, 1 to 4096
 //
+// With <options> { room: <px> } (the most pixels a side the caller shows it
+// at: a tray icon's, a cover's), a file, an icon or a web plan has px too,
+// rounded up, 1 to 4096 (none for any other): its copy is kept as it is
+// when its header says it is twice the room a side at most, else drawn no
+// larger than the room, as a thumbnail is.
+//
 // A data: URL is none: its picture may be an SVG that names a file, which
 // Qt's SVG reader opens. So is a path over 4096 bytes (PATH_MAX, counted
 // in UTF-8, as the command line has it), and an app's folders of icons
@@ -114,12 +120,31 @@ function icon(rest) {
   return asIs(isIconName(fallback) ? themed + "?fallback=" + fallback : themed)
 }
 
+// <size> as a room's pixels a side, rounded up: 1 to 4096, else 0.
+function side(size) {
+  var px = Math.ceil(Number(size))
+  return px >= 1 && px <= 4096 ? px : 0
+}
+
 function plan(source, options) {
   if (options && options.thumb !== undefined) {
-    var px = Math.ceil(Number(options.thumb))
+    var px = side(options.thumb)
     var made = plan(source)
-    return made.kind === "file" && px >= 1 && px <= 4096 ? { kind: "thumb", path: made.path, px: px } : NONE
+    return made.kind === "file" && px > 0 ? { kind: "thumb", path: made.path, px: px } : NONE
   }
+  if (options && options.room !== undefined) {
+    var room = side(options.room)
+    var found = plain(source, options)
+    if (found.kind !== "file" && found.kind !== "icon" && found.kind !== "web") return found
+    if (room === 0) return NONE
+    found.px = room
+    return found
+  }
+  return plain(source, options)
+}
+
+// The plan of <source> with no room.
+function plain(source, options) {
   var text = String(source === undefined || source === null ? "" : source).trim()
   if (text === "") return NONE
   if (text.indexOf("https://") === 0) return options && options.web === true && WEB.test(text) ? { kind: "web", url: text } : NONE
@@ -139,8 +164,11 @@ function plan(source, options) {
 // picture whatever the version: the next track's cover at the same address
 // (an album's) is not fetched again.
 function key(plan, version) {
-  if (plan.kind === "web") return "web\n" + plan.url
+  // A room's copy is kept apart from another room's and from the one with
+  // none: its room ends the key.
+  var room = plan.kind !== "thumb" && plan.px !== undefined ? "\nroom " + plan.px : ""
+  if (plan.kind === "web") return "web\n" + plan.url + room
   var where = plan.kind === "icon" ? plan.dirs.join(":") + "\n" + plan.name
     : plan.kind === "thumb" ? plan.px + "\n" + plan.path : plan.path
-  return plan.kind + "\n" + where + "\n" + String(version === undefined || version === null ? "" : version)
+  return plan.kind + "\n" + where + "\n" + String(version === undefined || version === null ? "" : version) + room
 }

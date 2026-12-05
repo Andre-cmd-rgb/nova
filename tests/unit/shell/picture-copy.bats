@@ -220,6 +220,39 @@ png_size() {
   [ "$(cut -d' ' -f3 "$SCRATCH/sandboxed.log")" = vipsthumbnail ]
 }
 
+@test "a picture for a room is kept by its pixels, as a thumbnail is: a file's, an app's icon's, one copied as files.sh copies" {
+  local s=$SCRATCH/sent o=$SCRATCH/out i=$SCRATCH/icons
+  # 600 by 400, 720 KB: past twice a room of 64 px a side, and under the 5
+  # MiB a file job reads. And a bomb of a few hundred bytes.
+  noise "$s/photo.png" 600 400
+  cp "$s/photo.png" "$i/app.png"
+  python3 -I -c '
+import struct, sys, zlib
+def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 100000, 100000, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"\0" * 300)) + chunk(b"IEND", b""))' "$s/bomb.png"
+  run bash "$script" room 64 file "$s/photo.png" "$o/1" room 64 file "$s/real.png" "$o/2" room 64 file "$s/bomb.png" "$o/3" \
+    room 64 file "$s/naming.svg" "$o/4" room 64 icon "$i" app "$o/5" room 300 file "$s/photo.png" "$o/6" \
+    room 0 file "$s/real.png" "$o/7" room 4097 file "$s/real.png" "$o/8" room x icon "$i" app "$o/9"
+  [ "$output" = "$(printf '%s\n' ok ok no ok ok ok no no no)" ]
+  # Drawn by vips no larger than the room; a pixel as it is; an SVG drawn
+  # at the room's size; the photo as it is in a room of 300 px.
+  [ "$(png_size "$o/1")" = "64 43" ]
+  cmp "$o/2" "$s/real.png"
+  is_png "$o/4" 64
+  [ "$(png_size "$o/5")" = "64 43" ]
+  cmp "$o/6" "$s/photo.png"
+  # The room is the next job's alone: the job after it has none.
+  run bash "$script" room 64 file "$s/photo.png" "$o/10" file "$s/photo.png" "$o/11"
+  [ "$output" = "$(printf '%s\n' ok ok)" ]
+  [ "$(png_size "$o/10")" = "64 43" ]
+  cmp "$o/11" "$s/photo.png"
+  # Sourced, as files.sh copies a notification's picture.
+  run bash -c 'source "$1"; copy "$2" "$3" 64 && copy "$4" "$5" 64' _ "$script" "$s/photo.png" "$o/12" "$s/bomb.png" "$o/13"
+  [ "$status" -eq 1 ]
+  [ "$(png_size "$o/12")" = "64 43" ]
+  [ ! -e "$o/13" ]
+}
+
 @test "a picture is kept as it is by its pixels, not its bytes: an 8000 by 8000 PNG of 186 KB is drawn" {
   local s=$SCRATCH/sent o=$SCRATCH/out
   # Black, 192 MB decoded and 186 KB as it is: Qt decoded it whole, 300 ms
@@ -469,8 +502,8 @@ for turn in (1, 3, 6, 8):
 }
 
 # A server on 127.0.0.1, https on $https and plain http on $http, with a
-# certificate of its own: a picture (/good.png), an SVG naming a pipe
-# (/naming.svg), a redirect to the picture by https (/moved), by http
+# certificate of its own: a picture (/good.png), a photo of 600 by 400
+# (/photo.png), an SVG naming a pipe (/naming.svg), a redirect to the picture by https (/moved), by http
 # (/to-http) and to a file:// (/to-file), a picture that says it is 1.5 MiB
 # (/big) and one that says nothing of its size and goes on (/endless, 64
 # MiB of chunks, unless the client lets go first, which the server notes),
@@ -485,12 +518,14 @@ serve() {
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=127.0.0.1 \
     -addext subjectAltName=IP:127.0.0.1 -keyout "$s/key.pem" -out "$s/cert.pem" 2>/dev/null
   base64 -d <<<"$png" >"$s/good.png"
+  noise "$s/photo.png" 600 400
   cp "$SCRATCH/sent/naming.svg" "$s/naming.svg"
   cat >"$s/server.py" <<'PY'
 import http.server, os, ssl, sys, threading, time
 
 folder = sys.argv[1]
 png = open(os.path.join(folder, "good.png"), "rb").read()
+photo = open(os.path.join(folder, "photo.png"), "rb").read()
 svg = open(os.path.join(folder, "naming.svg"), "rb").read()
 
 def note(line):
@@ -515,6 +550,8 @@ class Answer(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/good.png":
             self.send(200, png, [("Content-Type", "image/png")])
+        elif self.path == "/photo.png":
+            self.send(200, photo, [("Content-Type", "image/png")])
         elif self.path == "/naming.svg":
             self.send(200, svg, [("Content-Type", "image/svg+xml")])
         elif self.path == "/moved":
@@ -602,6 +639,18 @@ asked() {
   # it, by https or by http, and the address by http never asked.
   [ "$(asked /good.png)" -eq 1 ]
   [ "$(asked /moved)" -eq 1 ]
+}
+
+@test "a cover fetched for a room is kept by its pixels, as a thumbnail is" {
+  serve
+  local u=https://127.0.0.1:$https o=$SCRATCH/out
+  run bash "$script" room 64 web "$u/photo.png" "$o/1" room 64 web "$u/good.png" "$o/2" room 32 web "$u/naming.svg" "$o/3" \
+    web "$u/photo.png" "$o/4" room 0 web "$u/good.png" "$o/5"
+  [ "$output" = "$(printf '%s\n' ok ok ok ok no)" ]
+  [ "$(png_size "$o/1")" = "64 43" ]
+  cmp "$o/2" "$SCRATCH/server/good.png"
+  is_png "$o/3" 32
+  cmp "$o/4" "$SCRATCH/server/photo.png"
 }
 
 @test "a cover bigger than 1 MiB is refused, said or not, and one that does not come within 3 s" {

@@ -42,6 +42,13 @@ import "Pictures.js" as Plan
 //                          <px> a side, by vips in Nova's sandbox (an
 //                          AVIF and a HEIC too), or librsvg for an SVG;
 //                          one past 16384 by 16384 pixels is refused.
+//                          With { room: <px> } (the most pixels a side
+//                          the picture is shown at: a tray icon's, a
+//                          cover's), a file's, an app's icon's or an
+//                          address's copy is kept so too, by its pixels
+//                          for that room, as a thumbnail is, and read as
+//                          one without a room is (5 MiB at most within 1
+//                          s, an address's 1 MiB).
 //   waiting(source, version, options)
 //                          whether safe()'s copy of <source> is still being
 //                          made: "" now, and maybe a picture soon.
@@ -233,10 +240,13 @@ QtObject {
     for (const key of keys) {
       const plan = asked[key]
       const to = folder + mark + "-" + (count + 1)
-      const job = plan.kind === "icon" ? ["icon", plan.dirs.join(":"), plan.name, to]
+      // A picture for a room says so first (room <px>), but a thumbnail,
+      // whose job has its own.
+      const room = plan.px !== undefined && plan.kind !== "thumb" ? ["room", String(plan.px)] : []
+      const job = room.concat(plan.kind === "icon" ? ["icon", plan.dirs.join(":"), plan.name, to]
         : plan.kind === "web" ? ["web", plan.url, to]
         : plan.kind === "thumb" ? ["thumb", String(plan.px), plan.path, to]
-        : ["file", plan.path, to]
+        : ["file", plan.path, to])
       const cost = job.reduce((sum, word) => sum + Plan.bytes(word) + 1, 0)
       if (jobs.length > 0 && size + cost > runBytes) break
       size += cost

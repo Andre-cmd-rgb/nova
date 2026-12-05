@@ -59,6 +59,13 @@
 # (ImageMagick's reader, which Nova does not install), so a BMP past the
 # room gets none.
 #
+# A `file`, `icon` or `web` job's picture may be for a room the shell shows
+# it in, <px> a side (a `room` job before it): then it is kept as a
+# thumbnail is, as it is when its header says it is twice the room a side
+# at most, else drawn no larger than the room by vips in the sandbox, and
+# refused when it says it is past 16384 by 16384; an SVG is drawn at the
+# room's size.
+#
 # Each `file`, `thumb`, `icon` and `web` job says "ok" or "no" on a line of
 # its own, in order.
 #
@@ -69,12 +76,14 @@
 #                                theme (a tray icon's IconThemePath, folders
 #                                with : between), as Quickshell looks for it:
 #                                <dir>/<name>, else with a picture's ending
+#   room <px>                    the next job's picture is for a room <px> a
+#                                side, 1 to 4096 (says nothing)
 #   clear <dir>                  <dir> made, the user's alone, and emptied (a
 #                                shell's first run)
 #   drop <file>                  a copy no longer kept
 #
-# Sourced (files.sh, capture.sh), it gives copy <from> <to> and picture_type
-# <file> alone.
+# Sourced (files.sh, capture.sh), it gives copy <from> <to> [<px>] and
+# picture_type <file> alone.
 
 # No errexit: a job that fails says "no", and the jobs after it run.
 set -uo pipefail
@@ -328,16 +337,23 @@ draw() {
 }
 
 # The file read to <1>, in the job's own folder, put at <2> as a picture the
-# shell may load: as it is when picture_type knows it, else drawn as a PNG
-# (an SVG), 512 px a side at most.
+# shell may load, for a room <3> px a side when one is given: one
+# picture_type knows as it is, or with a room as pixels says; anything else
+# drawn as a PNG (an SVG), the room's size at most, 512 px without one.
 place() {
-  local read=$1 to=$2
+  local read=$1 to=$2 px=${3:-} kept=$1
   if ! picture_type "$read" >/dev/null; then
-    draw "$read" "$read.png" 512 1 || return 1
-    read=$read.png
+    draw "$read" "$read.png" "${px:-512}" 1 || return 1
+    kept=$read.png
+  elif [[ -n $px ]]; then
+    kept=$(pixels "$read" "$px") || return 1
   fi
-  mv -f -- "$read" "$to"
+  mv -f -- "$kept" "$to"
 }
+
+# Whether <1> is a room the shell may ask a picture for: none, or 1 to 4096
+# px a side.
+room_size() { [[ -z $1 ]] || { [[ $1 =~ ^[1-9][0-9]{0,3}$ ]] && (($1 <= 4096)); }; }
 
 # What a thumbnail may be drawn from, by its first bytes: what
 # picture_type says, or heif, an AVIF or a HEIC (an ISO file whose "ftyp"
@@ -376,31 +392,39 @@ shrink() {
   fits "$out/thumb.png" "$px" && mv -f -- "$out/thumb.png" "$read.png"
 }
 
-# The file read to <1>, in the job's own folder, put at <3> as a thumbnail
-# for <2> px a side. A picture whose header says it is more than
-# THUMB_PIXELS is refused at once. One picture_type knows is kept as it is
-# when its header says it is 4 times <2> squared pixels at most (twice the
-# room a side): Qt decodes it at the room's size sooner than anything would
-# draw it smaller. Any other picture is drawn by vips (shrink): one past
-# that, one whose size the header does not say (a TIFF), an AVIF or a
-# HEIC. Anything else is drawn as an SVG is, by librsvg (draw).
-place_thumb() {
-  local read=$1 px=$2 to=$3 type size width height
-  type=$(thumb_type "$read") || type=''
-  if [[ -z $type ]]; then
-    draw "$read" "$read.png" "$px" 3 || return 1
-  else
-    if size=$(held "$PYTHON_MEMORY" 1 python3 -I -c "$PICTURE_SIZE" "$read" 2>/dev/null); then
-      read -r width height <<<"$size"
-      ((width * height <= THUMB_PIXELS)) || return 1
-      if ((width * height <= 4 * px * px)); then
-        mv -f -- "$read" "$to"
-        return
-      fi
+# The picture <1>, in the job's own folder, as it may be shown in a room <2>
+# px a side, its file on a line: <1> itself when its header says it is 4
+# times <2> squared pixels at most (twice the room a side), as Qt decodes
+# it at the room's size sooner than anything would draw it smaller; else
+# <1>.png, drawn by vips (shrink): one past that, one whose size the header
+# does not say (a TIFF), an AVIF or a HEIC. A picture whose header says it
+# is more than THUMB_PIXELS is refused at once.
+pixels() {
+  local read=$1 px=$2 size width height
+  if size=$(held "$PYTHON_MEMORY" 1 python3 -I -c "$PICTURE_SIZE" "$read" 2>/dev/null); then
+    read -r width height <<<"$size"
+    ((width * height <= THUMB_PIXELS)) || return 1
+    if ((width * height <= 4 * px * px)); then
+      printf '%s\n' "$read"
+      return
     fi
-    shrink "$read" "$px" || return 1
   fi
-  mv -f -- "$read.png" "$to"
+  shrink "$read" "$px" || return 1
+  printf '%s\n' "$read.png"
+}
+
+# The file read to <1>, in the job's own folder, put at <3> as a thumbnail
+# for <2> px a side: a picture thumb_type knows as pixels says, anything
+# else drawn as an SVG is, by librsvg (draw).
+place_thumb() {
+  local read=$1 px=$2 to=$3 kept
+  if thumb_type "$read" >/dev/null; then
+    kept=$(pixels "$read" "$px") || return 1
+  else
+    draw "$read" "$read.png" "$px" 3 || return 1
+    kept=$read.png
+  fi
+  mv -f -- "$kept" "$to"
 }
 
 # A folder of the job's own beside <1>, on a line, for what it reads before
@@ -409,22 +433,24 @@ workplace() { mktemp -d -- "${1%/*}/.copy.XXXXXX"; }
 done_with() { rm -f -- "$1/read" "$1/read.png"; rm -rf -- "$1/drawn"; rmdir -- "$1" 2>/dev/null; }
 
 # The first of <from>... that is a regular file, copied to <to> as a picture
-# the shell may load; 1 when none is, it is bigger than the limit, did not
-# come within 1 s, or is no picture.
-copy_first() { # to from...
-  local to=$1 work status=1
-  shift
+# the shell may load, for a room <px> a side when <px> is not ""; 1 when
+# none is, it is bigger than the limit, did not come within 1 s, or is no
+# picture.
+copy_first() { # px to from...
+  local px=$1 to=$2 work status=1
+  shift 2
+  room_size "$px" || return 1
   work=$(workplace "$to") || return 1
   if held "$PYTHON_MEMORY" 1 python3 -I -c "$PICTURE_OPEN" "$work/read" "$PICTURE_LIMIT" "$@" 2>/dev/null \
-    && place "$work/read" "$to"; then
+    && place "$work/read" "$to" "$px"; then
     status=0
   fi
   done_with "$work"
   return "$status"
 }
 
-# <from> copied to <to> (copy_first).
-copy() { copy_first "$2" "$1"; }
+# <from> copied to <to>, for a room <px> a side if given (copy_first).
+copy() { copy_first "${3:-}" "$2" "$1"; }
 
 # A thumbnail of <from> for <px> a side, at <to>: read as copy_first
 # reads it, THUMB_LIMIT at most within 3 s, and put in place by place_thumb.
@@ -440,17 +466,17 @@ thumbnail() { # px from to
   return "$status"
 }
 
-# The icon <name> an app keeps in <dirs>, copied to <to>: the first of its
-# files there that is one.
+# The icon <name> an app keeps in <dirs>, copied to <to>, for a room <px> a
+# side if given: the first of its files there that is one.
 icon() {
-  local list=$1 name=$2 to=$3 dir
+  local list=$1 name=$2 to=$3 px=${4:-} dir
   local -a dirs files=()
   [[ $name =~ ^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,254}$ ]] || return 1
   IFS=: read -ra dirs <<<"$list"
   for dir in "${dirs[@]}"; do
     [[ $dir == /* ]] && files+=("$dir/$name" "$dir/$name".{png,svg,xpm})
   done
-  ((${#files[@]} > 0)) && copy_first "$to" "${files[@]}"
+  ((${#files[@]} > 0)) && copy_first "$px" "$to" "${files[@]}"
 }
 
 # NetworkManager's Metered: 1 is yes, 3 a guess of yes (a phone's hotspot);
@@ -471,17 +497,19 @@ test_address() {
   [[ -d ${BASH_SOURCE[0]%/*}/../../../tests/unit/shell ]] && printf '%s' "${NOVA_PICTURE_TEST_ADDRESS:-}"
 }
 
-# The picture at <url> fetched to <to>; 1 when the connection is metered (or
-# NetworkManager says nothing), the host has no address on the internet, the
-# answer is not a 200 within 3 s (no redirect is followed), is over 1 MiB or
-# is no picture. The host's address is looked up first and the fetch held to
-# it (--resolve), so that it cannot be another by the time curl asks. curl
-# reads nothing of the user's: no curlrc (-q, first), so no cookies and no
-# .netrc, and no proxy (--noproxy '*'), which would be sent the host's name
-# to connect to as it pleases, past --resolve; one address, never a pattern
-# of curl's (--globoff); https alone, all within 4 s whatever curl does.
+# The picture at <url> fetched to <to>, for a room <px> a side if given; 1
+# when the connection is metered (or NetworkManager says nothing), the host
+# has no address on the internet, the answer is not a 200 within 3 s (no
+# redirect is followed), is over 1 MiB or is no picture. The host's address
+# is looked up first and the fetch held to it (--resolve), so that it cannot
+# be another by the time curl asks. curl reads nothing of the user's: no
+# curlrc (-q, first), so no cookies and no .netrc, and no proxy (--noproxy
+# '*'), which would be sent the host's name to connect to as it pleases,
+# past --resolve; one address, never a pattern of curl's (--globoff); https
+# alone, all within 4 s whatever curl does.
 fetch() {
-  local url=$1 to=$2 host port address work code status=1
+  local url=$1 to=$2 px=${3:-} host port address work code status=1
+  room_size "$px" || return 1
   [[ $url =~ ^https://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:([0-9]{1,5}))?([/?#][^[:space:]]*)?$ ]] || return 1
   host=${BASH_REMATCH[1]#[} port=${BASH_REMATCH[3]:-443}
   host=${host%]}
@@ -493,7 +521,7 @@ fetch() {
     --noproxy '*' --resolve "$host:$port:$address" --max-filesize "$WEB_LIMIT" --max-time 3 \
     --output "$work/read" --write-out '%{http_code}' --url "$url" 2>/dev/null) \
     && [[ $code == 200 ]] && (($(stat -c%s -- "$work/read" 2>/dev/null || echo "$WEB_LIMIT"1) <= WEB_LIMIT)) \
-    && place "$work/read" "$to"; then
+    && place "$work/read" "$to" "$px"; then
     status=0
   fi
   done_with "$work"
@@ -506,11 +534,21 @@ umask 077
 
 say() { if "$@"; then echo ok; else echo no; fi; }
 
+# The room the next job's picture is for (room), "" for none.
+room=''
 while (($# > 0)); do
   case $1 in
+    room)
+      (($# >= 2)) || exit 2
+      # A room that is none (0, 5000, a word) is kept as given: the job
+      # it is for says no.
+      room=${2:-x}
+      shift 2
+      continue
+      ;;
     file)
       (($# >= 3)) || exit 2
-      say copy "$2" "$3"
+      say copy "$2" "$3" "$room"
       shift 3
       ;;
     thumb)
@@ -520,12 +558,12 @@ while (($# > 0)); do
       ;;
     web)
       (($# >= 3)) || exit 2
-      say fetch "$2" "$3"
+      say fetch "$2" "$3" "$room"
       shift 3
       ;;
     icon)
       (($# >= 4)) || exit 2
-      say icon "$2" "$3" "$4"
+      say icon "$2" "$3" "$4" "$room"
       shift 4
       ;;
     clear)
@@ -543,4 +581,5 @@ while (($# > 0)); do
       exit 2
       ;;
   esac
+  room=''
 done
