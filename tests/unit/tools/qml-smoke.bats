@@ -4,7 +4,8 @@
 # has ended. Run here with a stand-in qs (fixtures/qml-smoke/qs) first on
 # PATH, whose log file lacks its last line as it ends: qs writes that file
 # on a thread of its own, and a warning a window said last was lost, the
-# window passing with it.
+# window passing with it. And each window has a home and a runtime folder
+# of its own, as each QML test has (tests/qml/run).
 
 load ../test_helper
 
@@ -33,6 +34,18 @@ smoke() {
 }
 
 @test "windows that say nothing wrong pass, the offscreen platform's own lines aside" {
+  run smoke
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^ok ' <<<"$output")" -eq "$(grep -c '^  "[a-z/A-Z]*:' "$REPO_ROOT/tools/qml-smoke")" ]
+  [[ $output != *FAIL* ]]
+}
+
+# What a window writes to its home or its runtime folder (a page's state, a
+# service's, Quickshell's own) the next window would start with, where one
+# home and one runtime folder served them all: each window has its own, a
+# copy of the home the scratch made, with nothing of another window's in it.
+@test "each window has a home and a runtime folder of its own, its home the scratch's, with nothing another window left" {
+  : >"$SCRATCH/bin/leaves"
   run smoke
   [ "$status" -eq 0 ]
   [ "$(grep -c '^ok ' <<<"$output")" -eq "$(grep -c '^  "[a-z/A-Z]*:' "$REPO_ROOT/tools/qml-smoke")" ]
