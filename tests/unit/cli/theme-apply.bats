@@ -603,6 +603,31 @@ argv() { grep -vE '^[[:space:]]*//' "$1" | sed -E 's/,([[:space:]]*\})/\1/' | jq
   [ "$(ls -A "$NOVA_GREETER_DIR" | sort | tr '\n' ' ')" = 'background chromium.theme colors.toml shell.toml ' ]
 }
 
+# What a run killed midway left of the files written beside one under a
+# name of its own (mktemp's .<name>.XXXXXX) stayed for good. Each step
+# removes those a minute old as it starts; one as new as this run's is a
+# run's going on at the same time, and stays, as does a file of another name.
+@test "a killed run's temporary files are removed by the next run" {
+  export NOVA_GREETER_DIR=$SCRATCH/greeter
+  mkdir -p "$NOVA_GREETER_DIR"
+  stub getent "echo \"user:x:$UID:$UID::$HOME:/bin/bash\""
+  write_file "$XDG_STATE_HOME/nova/current/theme/gtk4.css" 'four'
+  local old
+  for old in "$XDG_CONFIG_HOME/gtk-4.0/.nova.css.AbC123" "$NOVA_GREETER_DIR/.colors.toml.AbC123" \
+    "$NOVA_GREETER_DIR/.background.Zz9Zz9" "$NOVA_GREETER_DIR/.notes.AbC123"; do
+    write_file "$old" 'half written'
+    touch -d '5 minutes ago' "$old"
+  done
+  write_file "$XDG_CONFIG_HOME/gtk-4.0/.nova.css.NeW456" 'a run going on'
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" gtk greeter
+  [ "$status" -eq 0 ]
+  [ ! -e "$XDG_CONFIG_HOME/gtk-4.0/.nova.css.AbC123" ]
+  [ ! -e "$NOVA_GREETER_DIR/.colors.toml.AbC123" ]
+  [ ! -e "$NOVA_GREETER_DIR/.background.Zz9Zz9" ]
+  [ -e "$XDG_CONFIG_HOME/gtk-4.0/.nova.css.NeW456" ]
+  [ -e "$NOVA_GREETER_DIR/.notes.AbC123" ]
+}
+
 # A palette file nova-theme could not make ended the greeter's step (set -e)
 # before the background and the backdrop, and the greeter kept an older
 # background. Every step runs now, and the apply fails at the end.
