@@ -299,6 +299,19 @@ function dropRetired(config) {
   }
 }
 
+// The idle times an earlier Nova had and this one does not, under idle: the
+// screensaver's wait (idle.screensaver), up to 1.0.0-rc.17. Nothing reads
+// one; it is dropped as the file is read, and so from the file at its next
+// save. Kept in step with nova-shell-config's SHELL_CONFIG_IDLE_RETIRED
+// (tests/unit/cli/bar.bats).
+var IDLE_RETIRED = ["screensaver"]
+
+// Whether <config>'s idle has a retired time.
+function namesRetiredIdle(config) {
+  return isObject(config) && isObject(config.idle)
+    && IDLE_RETIRED.some(function(key) { return Object.prototype.hasOwnProperty.call(config.idle, key) })
+}
+
 // The widgets Nova's own bar gained after people had bars of their own,
 // which a bar of one's own would otherwise never show. The privacy
 // indicator was the first. Kept in step with nova-shell-config's
@@ -321,10 +334,11 @@ function lacks(config, defaults, id) {
 }
 
 // <config> as this shell reads it: a retired plugin is not named in it
-// (dropRetired); a bar entry of a plugin whose widget is now a plugin of its
-// own becomes that widget's entry, switched off where it stands (so that
-// switching the widget on puts it back there), keeping its settings; and the
-// plugin, if the entry was on, is named in plugins, so it is on as before.
+// (dropRetired), nor is a retired idle time (IDLE_RETIRED); a bar entry of a
+// plugin whose widget is now a plugin of its own becomes that widget's
+// entry, switched off where it stands (so that switching the widget on puts
+// it back there), keeping its settings; and the plugin, if the entry was on,
+// is named in plugins, so it is on as before.
 // A widget of ADDED that a bar of one's own has not had put in it yet
 // (bar.added) and lacks is put in it where Nova's bar (<defaults>) has it,
 // next to the same neighbours (homePlace), and recorded in bar.added
@@ -332,6 +346,7 @@ function lacks(config, defaults, id) {
 // <config>.
 function upgraded(config, defaults) {
   var gone = namesRetired(config)
+  var oldIdle = namesRetiredIdle(config)
   var older = Object.keys(SPLIT).filter(function(plugin) { return find(config, plugin, "") !== null })
   // Only with Nova's bar to go by, and only in a bar of one's own.
   var ownBar = isObject(defaults) && isObject(config) && isObject(config.bar) && isObject(config.bar.layout)
@@ -339,9 +354,10 @@ function upgraded(config, defaults) {
   // fallback's bar), nothing is recorded, to be put once it reads again.
   var unrecorded = ownBar ? ADDED.filter(function(id) { return !hadAdded(config, id) && find(defaults, id, "") !== null }) : []
   var added = unrecorded.filter(function(id) { return lacks(config, defaults, id) })
-  if (!gone && older.length === 0 && unrecorded.length === 0) return config
+  if (!gone && !oldIdle && older.length === 0 && unrecorded.length === 0) return config
   var copy = JSON.parse(JSON.stringify(config))
   if (gone) dropRetired(copy)
+  if (oldIdle) IDLE_RETIRED.forEach(function(key) { delete copy.idle[key] })
   added.forEach(function(id) {
     var section = find(defaults, id, "").section
     if (!Array.isArray(copy.bar.layout[section])) copy.bar.layout[section] = []
