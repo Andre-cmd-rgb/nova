@@ -44,7 +44,7 @@ TAP
   run env GITHUB_ACTIONS=true "$REPO_ROOT/tools/skips-check" --allowed "$SCRATCH/allowed" "$SCRATCH/report.tap"
   [ "$status" -eq 1 ]
   [ "${lines[1]}" = "::error title=A test skipped in CI::ok 4 needed # skip needs socat" ]
-  sed -i '/^ok [4-7] /d' "$SCRATCH/report.tap"
+  sed -i '/^ok [4-7] /d; s/^1\.\.8$/1..4/' "$SCRATCH/report.tap"
   run check --allowed "$SCRATCH/allowed" "$SCRATCH/report.tap"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
@@ -114,13 +114,30 @@ TAP
   [ "$status" -eq 2 ]
 }
 
+# A run cut short, its report with fewer results than its plan, would pass
+# the tests it never got to; one with more is no report of one run.
+@test "a report with fewer or more results than its 1..N line is an error" {
+  printf '1..5\nok 1 a\nok 2 b\n' >"$SCRATCH/report.tap"
+  run check --allowed "$SCRATCH/allowed" "$SCRATCH/report.tap"
+  [ "$status" -eq 2 ]
+  [ "$output" = "skips-check: $SCRATCH/report.tap has 2 results, where its 1..5 line says 5: the run did not get to its end" ]
+  printf '1..3\nok 1 a\nnot ok 2 b\n# (in test file x.bats, line 3)\n#   ok 3 a line of its output\n' >"$SCRATCH/report.tap"
+  run check --allowed "$SCRATCH/allowed" "$SCRATCH/report.tap"
+  [ "$status" -eq 2 ]
+  printf '1..1\nok 1 a\nok 2 b # skip no user namespaces here\n' >"$SCRATCH/report.tap"
+  run check --allowed "$SCRATCH/allowed" "$SCRATCH/report.tap"
+  [ "$status" -eq 2 ]
+  printf '1..3\nok 1 a\nnot ok 2 b\nok 3 c # skip no user namespaces here\n' >"$SCRATCH/report.tap"
+  run check --allowed "$SCRATCH/allowed" "$SCRATCH/report.tap"
+  [ "$status" -eq 0 ]
+}
+
 # The list it reads by default is the one workflows.bats checks, and each
 # of its skips with words of their own is allowed by it, as many times as
 # its line says.
 @test "every skip tests/unit/allowed-skips.txt lists is allowed, as often as it says, but needs' own" {
   local entry tests words i n=0
   {
-    echo 1..99
     while IFS= read -r entry; do
       [[ $entry =~ ^[^|]+\|([^|]+)\|.*skip\ \"([^\"]+)\" ]]
       tests=${BASH_REMATCH[1]} words=${BASH_REMATCH[2]}
@@ -130,7 +147,8 @@ TAP
         echo "ok $n a test # skip $words"
       done
     done < <(grep -vE '^(#|$)' "$REPO_ROOT/tests/unit/allowed-skips.txt")
-  } >"$SCRATCH/report.tap"
+  } >"$SCRATCH/results"
+  { echo "1..$n"; cat "$SCRATCH/results"; } >"$SCRATCH/report.tap"
   run check "$SCRATCH/report.tap"
   [ "$status" -eq 1 ]
   [ "$output" = "skips-check: skipped where tests/unit/allowed-skips.txt does not allow it (needs fails under NOVA_STRICT_TESTS instead): ok 1 a test # skip needs \$1" ]
