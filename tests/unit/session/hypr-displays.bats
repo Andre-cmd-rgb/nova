@@ -183,6 +183,24 @@ hypr() { # lua
   [ "${lines[5]}" = "${lines[2]}" ]
 }
 
+@test "rules of yours made before Nova's defaults load count as much: a hyprland.lua that loads monitors.lua first" {
+  run hypr "monitors = { panel(), l27h(), display('DP-2', 'Dell Inc. DELL U2723QE 1111', { 597, 336 }, { '3840x2160@60' }) }
+    load([[
+      hl.monitor({ output = \"\", mode = \"highrr\", position = \"auto\", scale = \"auto\" })
+      hl.monitor({ output = \"desc:Lenovo Group Limited L27h-4A UPHTD4K5\", mode = \"2560x1440@74.78\", position = \"auto\", scale = 1.25 })
+    ]])()
+    require('default.hypr.lib')
+    require('default.hypr.displays')
+    require('default.hypr.toggles')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  # The L27h-4A keeps your rule: none is worked out for it after yours. The
+  # Dell goes by your catch-all, its mode yours, its scale worked out.
+  fails grep -q '99.95' <<<"$output"
+  [ "$(grep -c 'output=desc:Dell' <<<"$output")" -eq 1 ]
+  grep -qx 'monitor {mode=highrr,output=desc:Dell Inc. DELL U2723QE 1111,position=auto,scale=1.5}' <<<"$output"
+  [ "$(grep 'output=desc:Lenovo' <<<"$output" | tail -1)" = "monitor {mode=2560x1440@74.78,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1.25}" ]
+}
+
 @test "a catch-all of yours is yours: another mode or a set scale is left to Hyprland" {
   run hypr "monitors = { l27h() }
     load_config('hl.monitor({ output = \"\", mode = \"highrr\", position = \"auto\", scale = 1 })')"
