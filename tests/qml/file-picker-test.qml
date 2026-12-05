@@ -236,6 +236,9 @@ ShellRoot {
     check(taken.length === 0 && lost.length === 0,
       "a name with a character shown as nothing, a line break or another space is none; emoji's and Persian's joiners stay"
       + (taken.length + lost.length > 0 ? " (taken: " + JSON.stringify(taken) + ", lost: " + JSON.stringify(lost) + ")" : ""))
+    check(["Invoice.pdf" + " ".repeat(200) + ".desktop", " lead.txt", "trail.txt ", "dots.", "CON", "con.txt", "Lpt9.tar.gz", "\u00e9".repeat(128)].every(function (n) { return saving([n]) === null })
+      && saving(["Invoice  2.pdf", "CONTRACT.pdf", "com10.txt", "\u00e9".repeat(127)]).files.length === 4,
+      "so is one whose end a run of spaces pushes out of sight, one Windows and FAT refuse, one past 255 bytes (R153)")
     // R153: a glob costly to match is passed over, and a glob is matched in
     // one walk along the name, whatever its wildcards.
     var costly = m.parse(JSON.stringify(pick({ filters: [{ name: "Costly", globs: ["*?".repeat(20) + ".0", "*?*?.x", "*." + "x".repeat(63), "*.tar.gz", "a?b*c?", "*." + "x".repeat(62)] }] })))
@@ -243,9 +246,9 @@ ShellRoot {
       "a glob of more than 3 wildcards, or longer than 64 characters, is passed over: " + costly.filters[0].globs.length + " kept")
     // R153: the same caps as nova-sessiond's: 512 globs a filter, 4096 in
     // all, the filters past them not shown.
-    var many = function (n, tag) { var g = []; for (var i = 0; i < n; i++) g.push("*." + tag + i); return g }
+    var globList = function (n, tag) { var g = []; for (var i = 0; i < n; i++) g.push("*." + tag + i); return g }
     var wide = []
-    for (var w = 0; w < 9; w++) wide.push({ name: "W" + w, globs: many(600, "w" + w + "x") })
+    for (var w = 0; w < 9; w++) wide.push({ name: "W" + w, globs: globList(600, "w" + w + "x") })
     var capped = m.parse(JSON.stringify(pick({ filters: wide })))
     check(capped.filters.length === 8 && capped.filters.every(function (f) { return f.globs.length === 512 }) && capped.filters[0].globs[0] === "*.w0x0",
       "a filter's first 512 globs are kept, and the filters past 4096 in all are not shown: " + capped.filters.length)
@@ -650,6 +653,8 @@ ShellRoot {
         check(line.text === "Saves in " + test.longFolder && line.lineCount > 3, "a long path to save in is said whole (" + line.lineCount + " lines)")
         check(!!box && box.height <= 3 * lineHeight + 1 && !!list && list.height >= 3 * w.rowHeight,
           "in three lines, which scroll, and the list keeps its room (" + (box ? box.height : "no box") + " px, the list " + (list ? list.height : "none") + " px)")
+        check(!!box && box.contentY > 0 && box.contentY + box.height >= box.contentHeight - 1,
+          "showing the path's end, the folder it goes in (R153: " + (box ? box.contentY + " of " + box.contentHeight : "no box") + ")")
         w.cancel()
       },
       function () { return !picker.window && !appA.connected },

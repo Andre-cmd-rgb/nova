@@ -1083,7 +1083,8 @@ FloatingWindow {
         }
 
         // Where a save goes, its whole path. A long one scrolls within
-        // three lines, so that the list above keeps its room.
+        // three lines, so that the list above keeps its room, and shows its
+        // end, the folder the file goes in, until the user scrolls.
         Flickable {
           id: whereView
           width: parent.width
@@ -1094,6 +1095,10 @@ FloatingWindow {
           clip: true
           boundsBehavior: Flickable.StopAtBounds
           Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+
+          function toEnd() { contentY = Math.max(0, contentHeight - height) }
+          onContentHeightChanged: toEnd()
+          onHeightChanged: toEnd()
 
           FontMetrics {
             id: whereMetrics
