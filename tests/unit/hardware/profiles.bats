@@ -491,21 +491,22 @@ trees() { find "$NOVA_HARDWARE" "$NOVA_HARDWARE_LOCAL" -printf '%p %y %s %m\n' |
 # Two at once once left files unlisted: each planned from the list as it
 # was. One waits for the other's lock; and two started together, the
 # profile changing between rounds, leave every file of Nova's listed.
+# The lock held here, by the test itself, until it lets go: a holder in the
+# background held it from whenever a busy computer started it, and for a
+# second and a half from then.
 @test "two applies at once: one waits its turn, and every file stays listed" {
   folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
-  local mine=$NOVA_HARDWARE_LOCAL/my-desktop/etc round f a b
+  local mine=$NOVA_HARDWARE_LOCAL/my-desktop/etc round f a b held
   write_file "$mine/modprobe.d/a.conf" a
   computer board_name='B650 AORUS ELITE AX'
   mkdir -p "$NOVA_ROOT/run"
-  : >"$NOVA_ROOT/run/nova-hw-apply.lock"
-  flock "$NOVA_ROOT/run/nova-hw-apply.lock" sleep 1.5 &
-  a=$!
-  sleep 0.3
-  "$apply" &
+  exec {held}>>"$NOVA_ROOT/run/nova-hw-apply.lock"
+  flock "$held"
+  "$apply" {held}>&- &
   b=$!
   sleep 0.5
   [ ! -e "$NOVA_ROOT/etc/modprobe.d/a.conf" ]
-  wait "$a"
+  exec {held}>&-
   wait "$b"
   [ "$(cat "$NOVA_ROOT/etc/modprobe.d/a.conf")" = a ]
   for round in {1..15}; do
