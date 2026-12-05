@@ -228,10 +228,15 @@ function startsOver(row, updated) {
 }
 
 // Which toasts show at once, by stem, of the rows newest first ({ stem,
-// urgency }): the newest `max`. The rest wait below them as a count.
+// urgency }): `max` at most, the critical ones first, the newest of them,
+// then the newest of the others, so that newer toasts never push a critical
+// one, which never runs out, below the five into the count. The rest wait
+// below them as a count.
 function shownStems(rows, max) {
   var shown = {}
-  for (var row of (rows || []).slice(0, max)) shown[row.stem] = true
+  var critical = (rows || []).filter(row => row.urgency === CRITICAL).slice(0, max)
+  var others = (rows || []).filter(row => row.urgency !== CRITICAL).slice(0, max - critical.length)
+  for (var row of critical.concat(others)) shown[row.stem] = true
   return shown
 }
 
