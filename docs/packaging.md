@@ -156,7 +156,7 @@ To update: bump `pkgver` to a newer tag, then the checksum (`makepkg -g`); check
 
 ## hyprland
 
-**Arch's Hyprland with seventeen patches.**
+**Arch's Hyprland with eighteen patches.**
 
 - **`xwayland-scale.patch`** adds the option `xwayland:scale`: X11 windows drawn at one scale on every display, 1:1 on a display of that scale and shrunk on one of a lower scale. `nova-hyprland-x11-scale` sets it to the largest display's scale, rounded up ([hardware](hardware.md#a-sharp-display)).
 - **`release-bind.patch`** makes a release bind fire when its modifier is let go before its key. Without it, a dictation held on Super+D and ended by letting go of Super first keeps recording until the next press.
