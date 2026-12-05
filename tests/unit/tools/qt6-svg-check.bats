@@ -1,0 +1,176 @@
+#!/usr/bin/env bats
+
+# tools/qt6-svg-check: Nova's qt6-svg takes Arch's place only while Arch's is
+# the very build packaging/qt6-svg is made from. A copy of the tool runs in a
+# scratch tree with a PKGBUILD's version lines, beside a stand-in pacman that
+# answers -Si and -Q with the version a test gives it. The release's step
+# and CI's that decide whether to build Nova's run there too, as GitHub runs
+# them, with stand-ins for what they set up and build.
+
+load ../test_helper
+
+setup() {
+  setup_scratch
+  mkdir -p "$SCRATCH/tools" "$SCRATCH/packaging/qt6-svg" "$SCRATCH/bin"
+  cp "$REPO_ROOT/tools/qt6-svg-check" "$SCRATCH/tools/"
+  recipe 6.12.1 1.1
+  # -Si qt6-svg too, as the release asked before it had the check.
+  cat >"$SCRATCH/bin/pacman" <<'EOF'
+#!/bin/bash
+# pacman's stand-in: qt6-svg at $PACMAN_QT6_SVG, or none when that is empty;
+# qt6-base at 6.12.1-1.
+if [[ $* == '-Q qt6-base' ]]; then
+  echo 'qt6-base 6.12.1-1'
+  exit 0
+fi
+[[ -n ${PACMAN_QT6_SVG:-} ]] || { echo "error: package 'qt6-svg' was not found" >&2; exit 1; }
+case "$*" in
+  '-Si extra/qt6-svg' | '-Si qt6-svg') printf 'Repository      : extra\nName            : qt6-svg\nVersion         : %s\nDescription     : Classes for displaying the contents of SVG files\n' "$PACMAN_QT6_SVG" ;;
+  '-Q qt6-svg') echo "qt6-svg $PACMAN_QT6_SVG" ;;
+  *) echo "pacman's stand-in takes no $*" >&2; exit 2 ;;
+esac
+EOF
+  # What the steps set up and build, saying they ran: build-package with
+  # the pkgrel it found.
+  cat >"$SCRATCH/tools/build-package" <<'EOF'
+#!/bin/bash
+echo "build-package $* $(/usr/bin/grep '^pkgrel=' "$1/PKGBUILD")" >>"$GITHUB_WORKSPACE/calls"
+EOF
+  printf '#!/bin/bash\necho "ci-setup $*" >>"$GITHUB_WORKSPACE/calls"\n' >"$SCRATCH/tools/ci-setup"
+  printf '#!/bin/bash\necho "chown $*" >>"$GITHUB_WORKSPACE/calls"\n' >"$SCRATCH/bin/chown"
+  chmod +x "$SCRATCH/bin/pacman" "$SCRATCH/bin/chown" "$SCRATCH/tools/build-package" "$SCRATCH/tools/ci-setup"
+}
+
+teardown() { teardown_scratch; }
+
+recipe() { # _pkgver pkgrel
+  printf 'pkgname=qt6-svg\n_pkgver=%s\npkgver=${_pkgver/-/}\npkgrel=%s\n' "$1" "$2" >"$SCRATCH/packaging/qt6-svg/PKGBUILD"
+}
+check() { # version mode
+  PACMAN_QT6_SVG=$1 PATH="$SCRATCH/bin:$PATH" "$SCRATCH/tools/qt6-svg-check" "$2"
+}
+
+@test "Arch's build the PKGBUILD is made from passes, in the snapshot and installed alike" {
+  for mode in snapshot installed; do
+    run check 6.12.1-1 "$mode"
+    [ "$status" -eq 0 ]
+    [ "$output" = "qt6-svg-check: Arch's qt6-svg is 6.12.1-1, the build packaging/qt6-svg is made from" ]
+  done
+}
+
+@test "a later pkgrel of Arch's, of the same Qt, fails: it may carry a fix a build from the tarball lacks" {
+  # Arch's 6.9.2-2 cherry-picked two CVE fixes; a build from the 6.9.2
+  # tarball as 6.9.2-2.1 would have replaced it without them.
+  for mode in snapshot installed; do
+    run check 6.12.1-2 "$mode"
+    [ "$status" -eq 1 ]
+    [ "$output" = "qt6-svg-check: Arch's qt6-svg is 6.12.1-2, and packaging/qt6-svg is made from 6.12.1-1: not Nova's, until the PKGBUILD is moved onto Arch's (docs/packaging.md, qt6-svg)" ]
+  done
+}
+
+@test "another Qt, or Arch's own version with a revision, fails" {
+  local version
+  for version in 6.13.0-1 6.12.0-1 1:6.12.1-1 6.12.1-1.1 6.12.1-10; do
+    run check "$version" snapshot
+    [ "$status" -eq 1 ]
+    [[ $output == "qt6-svg-check: Arch's qt6-svg is $version, and packaging/qt6-svg is made from 6.12.1-1: "* ]]
+  done
+}
+
+@test "the PKGBUILD's pkgrel names Arch's: 2.3 is made from Arch's -2" {
+  recipe 6.12.1 2.3
+  run check 6.12.1-2 snapshot
+  [ "$status" -eq 0 ]
+  run check 6.12.1-1 snapshot
+  [ "$status" -eq 1 ]
+}
+
+@test "a pkgrel without Nova's revision, or a pacman that knows no qt6-svg, is no answer at all" {
+  recipe 6.12.1 1
+  run check 6.12.1-1 snapshot
+  [ "$status" -eq 2 ]
+  [ "$output" = "qt6-svg-check: pkgrel=1 in packaging/qt6-svg/PKGBUILD is not Arch's pkgrel, a dot, and Nova's revision (1.1)" ]
+  recipe 6.12.1 1.1
+  run check '' installed
+  [ "$status" -eq 2 ]
+  [ "$output" = "qt6-svg-check: pacman knows no qt6-svg (installed)" ]
+  run check 6.12.1-1 both
+  [ "$status" -eq 2 ]
+}
+
+@test "the repository's PKGBUILD has a pkgrel the check reads" {
+  run env PATH="$SCRATCH/bin:$PATH" PACMAN_QT6_SVG=0-0 "$REPO_ROOT/tools/qt6-svg-check" snapshot
+  [ "$status" -eq 1 ]
+}
+
+# The lines of the step named <name> in job <job> of .github/workflows/<file>.
+step() { # file job name
+  awk -v job="$2" -v name="$3" '
+    function flush() { if (found) printf "%s", lines; lines = ""; found = 0 }
+    /^jobs:/ { injobs = 1; next }
+    injobs && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { flush(); injob = ($1 == job ":"); next }
+    !injob { next }
+    /^      - / { flush() }
+    { lines = lines $0 "\n" }
+    /^      (- |  )name: / { n = $0; sub(/^ *(- )?name: */, "", n); if (n == name) found = 1 }
+    END { flush() }' "$REPO_ROOT/.github/workflows/$1"
+}
+
+# That step's run: script, as GitHub hands it to bash, written to
+# <scratch>/step.sh: an expression in it (${{ ... }}) is the snapshot's
+# date, the only one these steps have. Fails when the step has none.
+take_step() { # file job name
+  step "$@" | awk '
+    /^        run: \|/ { inside = 1; next }
+    inside && (/^          / || /^[[:space:]]*$/) { sub(/^          /, ""); print; next }
+    inside { exit }' | sed -E 's#\$\{\{[^}]*\}\}#2026/12/01#g' >"$SCRATCH/step.sh"
+  [ -s "$SCRATCH/step.sh" ]
+}
+
+# Runs <scratch>/step.sh in the scratch tree as GitHub runs a step whose
+# shell is bash, with Arch's qt6-svg at <version>.
+run_step() { # version
+  (cd "$SCRATCH" && PACMAN_QT6_SVG=$1 GITHUB_WORKSPACE="$SCRATCH" GITHUB_OUTPUT="$SCRATCH/output" PATH="$SCRATCH/bin:$PATH" \
+    bash --noprofile --norc -eo pipefail step.sh)
+}
+
+@test "the release builds Nova's qt6-svg on the snapshot's build it is made from, and writes no pkgrel in" {
+  take_step release.yml qt6-svg 'Build qt6-svg'
+  cp "$SCRATCH/packaging/qt6-svg/PKGBUILD" "$SCRATCH/PKGBUILD.before"
+  run run_step 6.12.1-1
+  [ "$status" -eq 0 ]
+  grep -qx 'build-package packaging/qt6-svg out/pkgs pkgrel=1.1' "$SCRATCH/calls"
+  cmp "$SCRATCH/PKGBUILD.before" "$SCRATCH/packaging/qt6-svg/PKGBUILD"
+}
+
+@test "the release builds nothing on a later pkgrel of Arch's or another Qt, and writes no pkgrel in" {
+  local version
+  take_step release.yml qt6-svg 'Build qt6-svg'
+  cp "$SCRATCH/packaging/qt6-svg/PKGBUILD" "$SCRATCH/PKGBUILD.before"
+  for version in 6.12.1-2 6.13.0-1; do
+    rm -f "$SCRATCH/calls"
+    run run_step "$version"
+    grep -q '^ci-setup --date 2026/12/01$' "$SCRATCH/calls"
+    fails grep -q '^build-package' "$SCRATCH/calls"
+    cmp "$SCRATCH/PKGBUILD.before" "$SCRATCH/packaging/qt6-svg/PKGBUILD"
+    [ "$status" -eq 0 ]
+    [[ $output == "::warning::qt6-svg-check: Arch's qt6-svg is $version, "* ]]
+  done
+}
+
+@test "CI builds Nova's qt6-svg only on Arch's build it is made from" {
+  local version
+  take_step ci.yml check 'Qt SVG for this Qt'
+  run run_step 6.12.1-1
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SCRATCH/output")" = $'build=yes\nqt=6.12.1-1' ]
+  for version in 6.12.1-2 6.13.0-1; do
+    rm -f "$SCRATCH/output"
+    run run_step "$version"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$SCRATCH/output")" = build=no ]
+    [[ $output == "::warning::qt6-svg-check: Arch's qt6-svg is $version, "* ]]
+  done
+  run run_step ''
+  [ "$status" -eq 1 ]
+}

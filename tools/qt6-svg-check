@@ -1,0 +1,53 @@
+#!/bin/bash
+# qt6-svg-check: whether Arch's qt6-svg is the very build packaging/qt6-svg
+# is made from, so that Nova's may take its place.
+#
+#   tools/qt6-svg-check snapshot
+#   tools/qt6-svg-check installed
+#
+# The PKGBUILD is Arch's at one build, <pkgver>-<n>, with Nova's patch, and
+# its pkgrel says which: n, a dot, then Nova's revision (1.1). Nova's
+# replaces Arch's only while Arch's is that build. A later pkgrel of Arch's
+# is most often a fix taken from Qt after the release (6.9.2-2's two CVE
+# fixes; 6.6.0-2, 6.10.0-2, 6.11.0-2: each cherry-picks in prepare()),
+# which a build from the release's tarball lacks, while its version, with
+# Arch's new pkgrel written in, would be newer than Arch's, and replace it.
+# snapshot asks pacman's sync database (pacman -Si extra/qt6-svg: a
+# release's snapshot); installed asks for the one installed (pacman -Q
+# qt6-svg: CI's, from today's Arch).
+#
+# Says on stdout whether they are the same build, and exits 0 when they are,
+# 1 when they are not; 2 when the PKGBUILD's pkgrel is not Arch's and a
+# revision, or pacman knows no qt6-svg.
+set -euo pipefail
+
+usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
+broken() { echo "qt6-svg-check: $*" >&2; exit 2; }
+
+mode=${1:-}
+[[ $# -eq 1 && ($mode == snapshot || $mode == installed) ]] || usage
+recipe=$(cd "$(dirname "$0")/.." && pwd)/packaging/qt6-svg/PKGBUILD
+
+# The PKGBUILD's version, as makepkg reads it: epoch, pkgver, pkgrel.
+read -r epoch pkgver pkgrel < <(env -i PATH="$PATH" CARCH=x86_64 bash -c \
+  'source "$1" >/dev/null 2>&1; printf "%s %s %s\n" "${epoch:--}" "$pkgver" "$pkgrel"' bash "$recipe")
+[[ $pkgrel =~ ^[0-9]+\.[0-9]+$ ]] ||
+  broken "pkgrel=$pkgrel in packaging/qt6-svg/PKGBUILD is not Arch's pkgrel, a dot, and Nova's revision (1.1)"
+[[ $epoch != - ]] || epoch=''
+base=${epoch:+$epoch:}$pkgver-${pkgrel%%.*}
+
+# In C, as pacman's labels are translated. A pacman that fails (no
+# qt6-svg) gives no version, and no answer below.
+if [[ $mode == snapshot ]]; then
+  arch=$(LC_ALL=C pacman -Si extra/qt6-svg 2>/dev/null | sed -n 's/^Version *: //p') || true
+else
+  arch=$(LC_ALL=C pacman -Q qt6-svg 2>/dev/null | sed -n 's/^qt6-svg //p') || true
+fi
+[[ -n $arch ]] || broken "pacman knows no qt6-svg ($mode)"
+
+if [[ $arch == "$base" ]]; then
+  echo "qt6-svg-check: Arch's qt6-svg is $arch, the build packaging/qt6-svg is made from"
+else
+  echo "qt6-svg-check: Arch's qt6-svg is $arch, and packaging/qt6-svg is made from $base: not Nova's, until the PKGBUILD is moved onto Arch's (docs/packaging.md, qt6-svg)"
+  exit 1
+fi

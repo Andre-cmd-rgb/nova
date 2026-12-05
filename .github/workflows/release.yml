@@ -227,11 +227,13 @@ jobs:
           path: out/pkgs/*.pkg.tar.zst
           if-no-files-found: ignore # a newer Hyprland in Arch: none built
 
-  # Qt SVG with Nova's patch, at Arch's pkgrel and Nova's revision of it
-  # (packaging/qt6-svg): an SVG drawn as a picture reads no file it names.
-  # Built only while the snapshot's Qt SVG is the version the patch is for:
-  # a newer one is released as Arch's, without the patch, until the
-  # PKGBUILD is moved onto it. Some 5 minutes, once per snapshot.
+  # Qt SVG with Nova's patch (packaging/qt6-svg): an SVG drawn as a picture
+  # reads no file it names. Built only while the snapshot's qt6-svg is the
+  # very build the PKGBUILD is made from, pkgrel and all
+  # (tools/qt6-svg-check): Arch's later pkgrel of a Qt is most often a fix,
+  # which a build from the release's tarball lacks. With another, the
+  # release has Arch's, without the patch, until the PKGBUILD is moved onto
+  # it. Some 5 minutes, once per snapshot.
   qt6-svg:
     needs: pin
     runs-on: ubuntu-latest
@@ -245,25 +247,23 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: out/pkgs
-          key: qt6-svg-${{ needs.pin.outputs.snapshot }}-${{ hashFiles('packaging/qt6-svg/**', 'tools/build-package', 'tools/ci-setup') }}
+          key: qt6-svg-${{ needs.pin.outputs.snapshot }}-${{ hashFiles('packaging/qt6-svg/**', 'tools/qt6-svg-check', 'tools/build-package', 'tools/ci-setup') }}
       - name: Build qt6-svg
         if: steps.built.outputs.cache-hit != 'true'
         run: |
           tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}"
           chown -R builder:builder "$GITHUB_WORKSPACE"
-          arch=$(pacman -Si qt6-svg | sed -n 's/^Version *: //p')
-          ours=$(sed -n 's/^_pkgver=//p' packaging/qt6-svg/PKGBUILD)
-          if [[ ${arch%-*} != "$ours" || ! ${arch##*-} =~ ^[0-9]+$ ]]; then
-            echo "::warning::Arch's Qt SVG is $arch and packaging/qt6-svg is for $ours: this release has Arch's, whose SVG pictures read the files they name, until the patch is moved onto it (docs/packaging.md)"
-            exit 0
+          if why=$(tools/qt6-svg-check snapshot); then
+            tools/build-package packaging/qt6-svg out/pkgs
+          else
+            (($? == 1)) || exit 1 # no answer: tools/qt6-svg-check said why
+            echo "::warning::$why; this release has Arch's, whose SVG pictures read the files they name, until the PKGBUILD is moved onto it (docs/packaging.md)"
           fi
-          sed -i "s/^pkgrel=[0-9]*\./pkgrel=${arch##*-}./" packaging/qt6-svg/PKGBUILD
-          tools/build-package packaging/qt6-svg out/pkgs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-qt6-svg
           path: out/pkgs/*.pkg.tar.zst
-          if-no-files-found: ignore # a newer Qt SVG in Arch: none built
+          if-no-files-found: ignore # another qt6-svg in Arch: none built
 
   # Quickshell built against the snapshot's Qt, at Arch's pkgrel and Nova's
   # revision of it (packaging/quickshell): it uses Qt's private API, and

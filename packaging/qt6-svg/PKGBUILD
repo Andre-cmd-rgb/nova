@@ -18,15 +18,18 @@
 # download.qt.io publishes), not a git clone of it; the patch, applied in
 # prepare(); and no debug package.
 #
-# pkgrel here is Arch's, then Nova's revision: 1.1 is Arch's 6.12.1-1 with
-# the patch. The release workflow writes Arch's pkgrel from the snapshot.
-# Newer than Arch's build of the same pkgrel, and from [nova], the first
-# repository in pacman.conf, it replaces Arch's as an ordinary update. A Qt
-# module goes with the Qt it was built for, so the release builds this only
-# while the snapshot's qt6-svg is this pkgver: with a newer Qt in Arch, the
-# release has Arch's qt6-svg, without the patch, with a warning on its run,
-# until this PKGBUILD is moved onto it (docs/packaging.md has how).
-# CI's check builds it too and runs the shell's tests on it.
+# pkgrel is the pkgrel of Arch's build this is made from, then Nova's
+# revision: 1.1 is Arch's 6.12.1-1 with the patch. Newer than Arch's
+# 6.12.1-1, and from [nova], the first repository in pacman.conf, it
+# replaces it as an ordinary update. A release and CI build it only while
+# Arch's qt6-svg is that very build, 6.12.1-1 (tools/qt6-svg-check): a
+# later pkgrel of Arch's is most often a fix taken from Qt after the
+# release (6.9.2-2's two CVE fixes), which this build, from the release's
+# tarball, lacks, and nothing writes Arch's new pkgrel in here. With
+# another in Arch, a release has Arch's, without the patch, with a warning
+# on its run, until this PKGBUILD is moved onto it, Arch's changes with it
+# (docs/packaging.md has how). CI's check builds it too and runs the
+# shell's tests on it.
 
 pkgname=qt6-svg
 _pkgver=6.12.1
