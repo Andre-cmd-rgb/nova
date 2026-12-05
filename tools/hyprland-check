@@ -16,10 +16,11 @@
 # while Arch's packaging at that build is the one at n, but for the pkgrel:
 # every file of Arch's git (<url>, its tags <pkgver>-<pkgrel>) the same,
 # but .SRCINFO, which makepkg writes from the PKGBUILD, and those the build
-# does not read (.nvchecker.toml, REUSE.toml, licenses). A pkgrel of
-# Arch's with a dot (2.1) cannot be followed by Nova's revision, as makepkg
-# takes one dot alone. A git that does not answer is asked once more, after
-# a short pause.
+# does not read (.nvchecker.toml, REUSE.toml, .gitignore, licenses, and the
+# PKGBUILD's comments that name its maintainers and contributors). A pkgrel
+# of Arch's with a dot (2.1) cannot be followed by Nova's revision, as
+# makepkg takes one dot alone. A git that does not answer is asked once
+# more, after a short pause.
 #
 # Arch's build is the one pacman's sync database has (pacman -Si
 # extra/hyprland: a release's snapshot). --write writes the pkgrel Nova's
@@ -79,6 +80,11 @@ if ((10#$arch_rel != 10#$base)); then
   # short pause, before the release fails on it.
   fetch || { sleep 10; fetch; } ||
     broken "Arch's git of Hyprland's packaging gave no builds $from and $to ($git_url): $(tr '\n' ' ' <"$work/err")"
+  # Arch's PKGBUILD at a build, but its pkgrel and the comments that name
+  # who maintains it.
+  recipe_at() { # tag
+    git -C "$work/git" show "refs/tags/$1:PKGBUILD" | grep -vE '^(pkgrel=|# (Maintainer|Contributor):)'
+  }
   # Read whole first: a git that fails here stops the check, where a loop
   # reading from it would have found no file changed.
   files=$(git -C "$work/git" diff --name-only "refs/tags/$from" "refs/tags/$to" --) ||
@@ -87,11 +93,9 @@ if ((10#$arch_rel != 10#$base)); then
   while IFS= read -r file; do
     [[ -n $file ]] || continue
     case $file in
-      .SRCINFO | .nvchecker.toml | REUSE.toml | LICENSE | LICENSE.* | LICENSES/*) ;;
+      .SRCINFO | .nvchecker.toml | REUSE.toml | .gitignore | LICENSE | LICENSE.* | LICENSES/*) ;;
       PKGBUILD)
-        # Its pkgrel aside.
-        if ! cmp -s <(git -C "$work/git" show "refs/tags/$from:PKGBUILD" | grep -v '^pkgrel=') \
-          <(git -C "$work/git" show "refs/tags/$to:PKGBUILD" | grep -v '^pkgrel='); then
+        if ! cmp -s <(recipe_at "$from") <(recipe_at "$to"); then
           changed+=("$file")
         fi
         ;;

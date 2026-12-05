@@ -68,7 +68,8 @@ arch_pkgbuild() { # pkgrel depends
 
 # Arch's builds of 0.57.2, as its history has them: -1; -2, a rebuild
 # against a new library (pkgrel and .SRCINFO alone, and the files the build
-# does not read); -3, which changes a dependency; -4, which adds a patch.
+# does not read); -3, which changes a dependency; -4, which adds a patch;
+# -5, a rebuild of it by a new maintainer, who adds a .gitignore.
 arch_packaging() {
   git init -q -b main "$SCRATCH/arch-work"
   arch_pkgbuild 1 'cairo gcc-libs'
@@ -83,6 +84,11 @@ arch_packaging() {
   arch_pkgbuild 4 'cairo libgcc libstdc++'
   printf -- '--- a/x\n+++ b/x\n' >"$SCRATCH/arch-work/fix-crash.patch"
   arch_build 0.57.2-4 'upgpkg: 0.57.2-4: fix a crash'
+  arch_pkgbuild 5 'cairo libgcc libstdc++'
+  { printf '# Maintainer: Someone New <new@example.org>\n# Contributor: Caleb Maclennan <caleb@example.org>\n'; cat "$SCRATCH/arch-work/PKGBUILD"; } >"$SCRATCH/arch-work/PKGBUILD.new"
+  mv "$SCRATCH/arch-work/PKGBUILD.new" "$SCRATCH/arch-work/PKGBUILD"
+  printf '*.pkg.tar.zst\nsrc/\n' >"$SCRATCH/arch-work/.gitignore"
+  arch_build 0.57.2-5 'upgpkg: 0.57.2-5: rebuild; new maintainer'
   git clone -q --bare "$SCRATCH/arch-work" "$SCRATCH/arch.git"
 }
 
@@ -123,6 +129,24 @@ pkgrel() { sed -n 's/^pkgrel=//p' "$SCRATCH/packaging/hyprland/PKGBUILD"; }
   run check 0.57.2-4
   [ "$status" -eq 1 ]
   [[ $output == *"0.57.2-1, the build packaging/hyprland is made from (PKGBUILD, fix-crash.patch): not Nova's"* ]]
+}
+
+@test "a rebuild that changed only who maintains it, in the PKGBUILD's comments, and its .gitignore is a rebuild" {
+  recipe 0.57.2 4.11
+  run check 0.57.2-5 --write
+  [ "$status" -eq 0 ]
+  [ "$output" = "hyprland-check: Arch's Hyprland is 0.57.2-5, a rebuild of 0.57.2-4, the build packaging/hyprland is made from: Nova's is 0.57.2-5.11" ]
+  [ "$(pkgrel)" = 5.11 ]
+  # Any other comment of the PKGBUILD's still counts.
+  recipe 0.57.2 4.11
+  { cat "$SCRATCH/arch-work/PKGBUILD"; printf '# build with the patch above\n'; } >"$SCRATCH/arch-work/PKGBUILD.new"
+  mv "$SCRATCH/arch-work/PKGBUILD.new" "$SCRATCH/arch-work/PKGBUILD"
+  sed -i 's/^pkgrel=5$/pkgrel=6/' "$SCRATCH/arch-work/PKGBUILD"
+  arch_build 0.57.2-6 'upgpkg: 0.57.2-6'
+  git -C "$SCRATCH/arch.git" fetch -q "$SCRATCH/arch-work" 'refs/tags/*:refs/tags/*'
+  run check 0.57.2-6
+  [ "$status" -eq 1 ]
+  [[ $output == *"not the one of 0.57.2-4, the build packaging/hyprland is made from (PKGBUILD)"* ]]
 }
 
 @test "the PKGBUILD moved onto a later build of Arch's takes an earlier one of the same recipe, at its pkgrel" {
