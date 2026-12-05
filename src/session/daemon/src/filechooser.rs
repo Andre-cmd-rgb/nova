@@ -928,16 +928,72 @@ pub fn save_names(folder: &str, files: &[String], exists: &dyn Fn(&str) -> bool)
     taken
 }
 
-/// The window's answer as the portal's results; none for one that does not
-/// fit what was asked.
+/// Where no file of an app's is granted through a link the window did not
+/// show: home's hidden folders, and the session's runtime folder.
+#[derive(Debug, Clone, Default)]
+pub struct Bounds {
+    /// The user's home, as the window shows it.
+    pub home: String,
+    /// $XDG_RUNTIME_DIR: the session's sockets, and Nova's runtime files,
+    /// among them the notifications' commands, which a toast's click runs.
+    pub runtime: Option<PathBuf>,
+}
+
+impl Bounds {
+    /// Whether <path> is in one of home's hidden folders, at any depth, or
+    /// in the runtime folder; home and the runtime folder as they are
+    /// written, or as their real paths.
+    fn guard(&self, path: &Path) -> bool {
+        let both = |root: &Path| {
+            let real = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+            [root.to_path_buf(), real]
+        };
+        both(Path::new(&self.home))
+            .iter()
+            .any(|home| path.strip_prefix(home).is_ok_and(has_hidden_part))
+            || self
+                .runtime
+                .as_deref()
+                .is_some_and(|runtime| both(runtime).iter().any(|r| path.starts_with(r)))
+    }
+}
+
+/// What the window answered with every link followed: the path itself,
+/// its last part too when it is there (a file to open, a folder, a file a
+/// save replaces, a link), or, for a save of a new file, its folder's real
+/// path and its name. None for a path that is not there (a link to nothing
+/// among them), or whose last part is no name.
+fn real_path(path: &str, save: bool) -> Option<PathBuf> {
+    if !save || Path::new(path).symlink_metadata().is_ok() {
+        return fs::canonicalize(path).ok();
+    }
+    let name = path.rsplit('/').next()?;
+    if name.is_empty() || name == "." || name == ".." {
+        return None;
+    }
+    let folder = &path[..path.len() - name.len()];
+    Some(fs::canonicalize(folder).ok()?.join(name))
+}
+
+/// The portal's results for an answer, and the folder to remember.
+pub type Granted = (Vec<(&'static str, Value)>, String);
+
+/// The window's answer as the portal's results, and the folder to remember;
+/// or why it is refused: it does not fit what was asked, or a path in it is
+/// really in a folder <bounds> guard while the path the window showed was
+/// not (a link the app made where it may write, or swapped in for its own
+/// folder once the window had started there, R130-D). What is granted is
+/// each path's real one, so that the portal follows no link of the app's.
 pub fn results(
     pick: &Pick,
     answer: &Json,
     exists: &dyn Fn(&str) -> bool,
-) -> Option<(Vec<(&'static str, Value)>, String)> {
+    bounds: &Bounds,
+) -> Result<Granted, String> {
     let paths: Vec<String> = answer
-        .get("paths")?
-        .as_array()?
+        .get("paths")
+        .and_then(Json::as_array)
+        .ok_or("an answer with no paths")?
         .iter()
         .filter_map(|p| p.as_str().map(str::to_owned))
         .filter(|p| p.starts_with('/') && !p.contains('\0'))
@@ -947,23 +1003,38 @@ pub fn results(
         Mode::Save | Mode::SaveFiles => paths.len() == 1,
     };
     if !fits {
-        return None;
+        return Err(format!(
+            "{} paths for a {} pick",
+            paths.len(),
+            pick.mode.word()
+        ));
+    }
+    let mut real: Vec<String> = Vec::new();
+    for shown in &paths {
+        let found = real_path(shown, pick.mode == Mode::Save)
+            .ok_or_else(|| format!("{shown:?} is not there"))?;
+        if bounds.guard(&found) && !bounds.guard(Path::new(shown)) {
+            return Err(format!(
+                "{shown:?} is really {found:?}, a folder the window did not show"
+            ));
+        }
+        real.push(as_shown(&found, &bounds.home).ok_or_else(|| format!("{found:?} is no text"))?);
     }
     let (uris, kept) = match pick.mode {
         Mode::SaveFiles => {
-            let names = save_names(&paths[0], &pick.files, exists);
+            let names = save_names(&real[0], &pick.files, exists);
             (
                 names.iter().map(|p| uri(p)).collect::<Vec<_>>(),
                 paths[0].clone(),
             )
         }
-        Mode::Folder => (paths.iter().map(|p| uri(p)).collect(), paths[0].clone()),
+        Mode::Folder => (real.iter().map(|p| uri(p)).collect(), paths[0].clone()),
         _ => {
             let folder = Path::new(&paths[0])
                 .parent()
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            (paths.iter().map(|p| uri(p)).collect(), folder)
+            (real.iter().map(|p| uri(p)).collect(), folder)
         }
     };
     let mut out = vec![("uris", Value::strings(&uris))];
@@ -1001,7 +1072,7 @@ pub fn results(
     if pick.mode == Mode::Open || pick.mode == Mode::Folder {
         out.push(("writable", Value::Bool(true)));
     }
-    Some((out, kept))
+    Ok((out, kept))
 }
 
 // ---- the duty --------------------------------------------------------------------
@@ -1063,6 +1134,8 @@ pub struct Setup {
     pub patience: Duration,
     /// The system bus's address, for logind; none for the computer's own.
     pub system_bus: Option<String>,
+    /// $XDG_RUNTIME_DIR, which no answer reaches through a link (Bounds).
+    pub runtime: Option<PathBuf>,
 }
 
 impl Setup {
@@ -1081,11 +1154,19 @@ impl Setup {
             home,
             patience: PATIENCE,
             system_bus: None,
+            runtime: env("XDG_RUNTIME_DIR"),
         }
     }
 
     fn memory(&self) -> PathBuf {
         self.state.join("nova/file-picker")
+    }
+
+    pub fn bounds(&self) -> Bounds {
+        Bounds {
+            home: self.home.to_string_lossy().into_owned(),
+            runtime: self.runtime.clone(),
+        }
     }
 }
 
@@ -1430,11 +1511,16 @@ impl Chooser<'_> {
                         return;
                     };
                     let exists = |p: &str| Path::new(p).symlink_metadata().is_ok();
-                    results(&pending.pick, &doc, &exists)
+                    results(&pending.pick, &doc, &exists, &self.setup.bounds())
                         .map(|(r, kept)| (r, kept, pending.app_id.clone()))
+                        .map_err(|why| (why, pending.app_id.clone()))
                 };
-                let Some((results, kept, app_id)) = answered else {
-                    return self.finish(id, ENDED, Vec::new());
+                let (results, kept, app_id) = match answered {
+                    Ok(answered) => answered,
+                    Err((why, app_id)) => {
+                        say!(DUTY, "refused the window's answer to {app_id:?}: {why}");
+                        return self.finish(id, ENDED, Vec::new());
+                    }
                 };
                 let mut memory = Memory::read(&self.setup.memory());
                 memory.hidden = doc
@@ -1664,8 +1750,12 @@ pub fn main() -> i32 {
     match outcome {
         Outcome::Answer(doc) => {
             let exists = |p: &str| Path::new(p).symlink_metadata().is_ok();
-            let Some((results, _)) = results(&pick, &doc, &exists) else {
-                return 2;
+            let (results, _) = match results(&pick, &doc, &exists, &setup.bounds()) {
+                Ok(answered) => answered,
+                Err(why) => {
+                    eprintln!("nova-file-picker: {why}");
+                    return 2;
+                }
             };
             let uris = results
                 .iter()
@@ -1960,6 +2050,7 @@ mod tests {
             home,
             patience: Duration::from_millis(200),
             system_bus: None,
+            runtime: Some(dir.join("run")),
         }
     }
 
@@ -2382,6 +2473,114 @@ mod tests {
         assert_eq!(p.folder, downloads.to_string_lossy());
     }
 
+    /// The window's answer is granted as its real path, and refused where a
+    /// link the window did not show takes it into one of home's hidden
+    /// folders or into the runtime folder: one the app made in a folder it
+    /// may write, or swapped in for its own folder after the window started
+    /// there (R130-D).
+    #[test]
+    fn an_answer_goes_through_no_link_into_a_folder_the_window_did_not_show() {
+        let dir = scratch("fc-swap");
+        let setup = setup(&dir);
+        let bounds = setup.bounds();
+        let mime = Rc::new(Mime::load(&setup.data_dirs));
+        let load = || mime.clone();
+        let home = setup.home.to_string_lossy().into_owned();
+        let at = |rest: &str| format!("{home}/{rest}");
+        let autostart = setup.home.join(".config/autostart");
+        let commands = dir.join("run/nova/notifications");
+        let elsewhere = dir.join("data/projects");
+        for folder in [&autostart, &commands, &elsewhere] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        fs::write(setup.home.join(".bashrc"), "# mine").unwrap();
+        let invoices = setup.home.join("Downloads/Invoices");
+        fs::create_dir_all(&invoices).unwrap();
+        let ask = |mode: Mode, options: Vec<(&str, Value)>| {
+            let options = Value::options(options);
+            let request = Request {
+                mode,
+                app_id: "org.example.Invoices",
+                title: "",
+                options: &options,
+            };
+            pick(
+                &request,
+                &load,
+                &Memory::default(),
+                Vec::new(),
+                String::new(),
+                &home,
+            )
+        };
+        let answer = |path: &str| {
+            json::parse(&format!(
+                r#"{{"type":"answer","paths":[{}],"filter":-1,"choices":{{}},"hidden":false}}"#,
+                quote(path)
+            ))
+            .unwrap()
+        };
+        let granted = |p: &Pick, path: &str| {
+            results(p, &answer(path), &|_| false, &bounds).map(|(r, _)| r[0].1.clone())
+        };
+        let save = ask(
+            Mode::Save,
+            vec![
+                ("current_folder", path_bytes(&at("Downloads/Invoices"))),
+                ("current_name", Value::str("Invoice.desktop")),
+            ],
+        );
+        assert_eq!(save.folder, at("Downloads/Invoices"));
+        let into = at("Downloads/Invoices/Invoice.desktop");
+        assert_eq!(granted(&save, &into), Ok(Value::strings(&[uri(&into)])));
+        let save_files = ask(
+            Mode::SaveFiles,
+            vec![
+                ("current_folder", path_bytes(&at("Downloads/Invoices"))),
+                (
+                    "files",
+                    files_value(&["Invoice.desktop"])
+                        .get("files")
+                        .unwrap()
+                        .clone(),
+                ),
+            ],
+        );
+        let folder = ask(Mode::Open, vec![("directory", Value::Bool(true))]);
+        // The app's folder swapped for a link to autostart, then to the
+        // runtime folder: each answer is refused.
+        for target in [&autostart, &commands] {
+            let _ = fs::remove_file(&invoices);
+            let _ = fs::remove_dir(&invoices);
+            std::os::unix::fs::symlink(target, &invoices).unwrap();
+            let why = granted(&save, &into).unwrap_err();
+            assert!(why.contains("did not show"), "{why}");
+            assert!(granted(&save_files, &at("Downloads/Invoices")).is_err());
+            assert!(granted(&folder, &at("Downloads/Invoices")).is_err());
+        }
+        // A file of the app's, a link to ~/.bashrc: neither opened nor
+        // replaced; nor a link to nothing, which a save would make.
+        std::os::unix::fs::symlink(setup.home.join(".bashrc"), at("Downloads/Invoice.pdf"))
+            .unwrap();
+        let open = ask(Mode::Open, vec![]);
+        assert!(granted(&open, &at("Downloads/Invoice.pdf")).is_err());
+        assert!(granted(&save, &at("Downloads/Invoice.pdf")).is_err());
+        std::os::unix::fs::symlink(autostart.join("new.desktop"), at("Downloads/new.desktop"))
+            .unwrap();
+        assert!(granted(&save, &at("Downloads/new.desktop")).is_err());
+        // A link the user may well have made, to a folder no one guards:
+        // granted, as the folder it really is.
+        std::os::unix::fs::symlink(&elsewhere, at("Projects")).unwrap();
+        let real = elsewhere.join("a.txt").to_string_lossy().into_owned();
+        assert_eq!(
+            granted(&save, &at("Projects/a.txt")),
+            Ok(Value::strings(&[uri(&real)]))
+        );
+        // A hidden folder the window showed, the user having gone there.
+        let shown = autostart.join("x.desktop").to_string_lossy().into_owned();
+        assert_eq!(granted(&save, &shown), Ok(Value::strings(&[uri(&shown)])));
+    }
+
     #[test]
     fn an_apps_words_reach_the_window_capped() {
         let dir = scratch("fc-capped");
@@ -2533,10 +2732,19 @@ mod tests {
             String::new(),
             "/",
         );
-        let answer = json::parse(r#"{"type":"answer","paths":["/d/a b.txt"],"filter":1,"choices":{"bom":"true"},"hidden":true}"#).unwrap();
-        let (r, kept) = results(&p, &answer, &|_| false).unwrap();
-        assert_eq!(kept, "/d");
-        assert_eq!(r[0], ("uris", Value::strings(&["file:///d/a%20b.txt"])));
+        let bounds = setup.bounds();
+        let d = dir.join("d");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("a b.txt"), "a").unwrap();
+        let file = d.join("a b.txt").to_string_lossy().into_owned();
+        let answer = json::parse(&format!(
+            r#"{{"type":"answer","paths":[{}],"filter":1,"choices":{{"bom":"true"}},"hidden":true}}"#,
+            quote(&file)
+        ))
+        .unwrap();
+        let (r, kept) = results(&p, &answer, &|_| false, &bounds).unwrap();
+        assert_eq!(kept, d.to_string_lossy());
+        assert_eq!(r[0], ("uris", Value::strings(&[uri(&file)])));
         assert_eq!(
             r[1],
             (
@@ -2551,18 +2759,31 @@ mod tests {
         assert_eq!(r[2].1, filter_value("All", vec![rule(0, "*")]));
         assert_eq!(r[3], ("writable", Value::Bool(true)));
 
-        let two = json::parse(r#"{"type":"answer","paths":["/a","/b"]}"#).unwrap();
+        let two = json::parse(&format!(
+            r#"{{"type":"answer","paths":[{},{}]}}"#,
+            quote(&file),
+            quote(&file)
+        ))
+        .unwrap();
         assert!(
-            results(&p, &two, &|_| false).is_none(),
+            results(&p, &two, &|_| false, &bounds).is_err(),
             "two files where one was asked for"
         );
         let none = json::parse(r#"{"type":"answer","paths":[]}"#).unwrap();
-        assert!(results(&p, &none, &|_| false).is_none());
+        assert!(results(&p, &none, &|_| false, &bounds).is_err());
         let relative = json::parse(r#"{"type":"answer","paths":["a.txt"]}"#).unwrap();
-        assert!(results(&p, &relative, &|_| false).is_none());
-        let bad_choice =
-            json::parse(r#"{"type":"answer","paths":["/a"],"choices":{"bom":"maybe"}}"#).unwrap();
-        let (r, _) = results(&p, &bad_choice, &|_| false).unwrap();
+        assert!(results(&p, &relative, &|_| false, &bounds).is_err());
+        let gone = json::parse(r#"{"type":"answer","paths":["/nowhere/a.txt"]}"#).unwrap();
+        assert!(
+            results(&p, &gone, &|_| false, &bounds).is_err(),
+            "a file not there"
+        );
+        let bad_choice = json::parse(&format!(
+            r#"{{"type":"answer","paths":[{}],"choices":{{"bom":"maybe"}}}}"#,
+            quote(&file)
+        ))
+        .unwrap();
+        let (r, _) = results(&p, &bad_choice, &|_| false, &bounds).unwrap();
         assert_eq!(
             r[1].1,
             Value::Array(
@@ -2693,12 +2914,17 @@ mod tests {
         let Some((bus, ctx, setup)) = start(&dir) else {
             return;
         };
+        let notes = setup.home.join("notes.txt");
+        fs::write(&notes, "n").unwrap();
+        let notes = notes.to_string_lossy().into_owned();
+        let answer = format!(
+            r#"{{"type":"answer","paths":[{}],"filter":-1,"choices":{{}},"hidden":true}}"#,
+            quote(&notes)
+        );
         let shell = shell(
             &ctx.runtime,
             vec![
-                Some(
-                    r#"{"type":"answer","paths":["/home/ann/notes.txt"],"filter":-1,"choices":{},"hidden":true}"#,
-                ),
+                Some(Box::leak(answer.into_boxed_str())),
                 Some(r#"{"type":"cancel"}"#),
                 Some(r#"{"type":"answer","paths":["/a","/b"]}"#),
             ],
@@ -2717,10 +2943,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(answer[0], Value::Uint32(SUCCESS));
-        assert_eq!(
-            answer[1].get("uris"),
-            Some(&Value::strings(&["file:///home/ann/notes.txt"]))
-        );
+        assert_eq!(answer[1].get("uris"), Some(&Value::strings(&[uri(&notes)])));
         let line = shell.heard.recv().unwrap();
         assert!(
             line.starts_with(
@@ -2730,7 +2953,7 @@ mod tests {
         );
         let memory = Memory::read(&setup.memory());
         assert!(memory.hidden);
-        assert_eq!(memory.folder(""), Some("/home/ann"));
+        assert_eq!(memory.folder(""), setup.home.to_str());
 
         let answer = app
             .call(
