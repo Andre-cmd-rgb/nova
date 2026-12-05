@@ -774,7 +774,8 @@ u=${u,,}
 u=${BASH_REMATCH[1]}8${BASH_REMATCH[2]}6e6f7661${BASH_REMATCH[3]}
 
 # Where the certificate taken from another's profile is copied (<copy>, from
-# <ca_from>): a folder of the user's own, a file a profile.
+# <ca_from>): a folder of the user's own, a file a profile (one below /tmp:
+# where it is copied, below).
 if [[ ${XDG_DATA_HOME:-} == /* ]]; then certs=$XDG_DATA_HOME; else certs=${HOME:-}/.local/share; fi
 certs+=/nova/wifi-certificates
 copy=$certs/$u.crt ca_from=''
@@ -958,8 +959,12 @@ trap stop TERM
 # The certificate taken, copied (<copy>): the user's alone, a new file,
 # 0600, in a folder no one else can change (kept), 0700 (one that was
 # there already too). A folder with the sticky bit above it counts, as for
-# a file read now: the folder is the user's own, in their own data folder,
-# which is below /tmp only for a test's home (CI's).
+# a file read now, though Nova's profile names the copy: a data folder
+# below /tmp could go, as /tmp's files do, and anyone could then make a
+# file of the copy's name, which wpa_supplicant would read. The data
+# folder is in the user's home; it is below /tmp where a test puts it
+# (every home in CI is there, and each test of a copy would fail), or
+# where the user moved it (XDG_DATA_HOME), which this does not refuse.
 if [[ -n $ca_from ]]; then
   if ! (umask 077 && mkdir -p -- "$certs") 2>/dev/null || ! kept now "$certs" || ! chmod 700 -- "$certs" 2>/dev/null; then
     echo "join-enterprise: no folder of the user's own for the certificate ($certs)" >&2
