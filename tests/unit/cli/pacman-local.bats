@@ -42,6 +42,26 @@ owns() { # name version path...
   { printf '%%FILES%%\n'; printf '%s\n' "$@"; echo; } >"$dir/files"
 }
 
+@test "the database is where pacman.conf puts it: its DBPath, else under its RootDir" {
+  package nova 2.0-1
+  mkdir -p "$SCRATCH/db"
+  mv "$NOVA_PACMAN_DB" "$SCRATCH/db/local"
+  unset NOVA_PACMAN_DB
+  export NOVA_PACMAN_CONF=$SCRATCH/pacman.conf
+  printf '%s\n' '[options]' '#DBPath = /nowhere/' "RootDir = $SCRATCH/root/  # a comment" "DBPath   = $SCRATCH/db/" \
+    'DBPath = /second/' '[core]' 'DBPath = /elsewhere/' >"$NOVA_PACMAN_CONF"
+  [ "$(pacman_local_db)" = "$SCRATCH/db/local" ]
+  [ "$(pacman_local_version nova)" = 2.0-1 ]
+  printf '%s\n' '[options]' "RootDir = $SCRATCH/root" >"$NOVA_PACMAN_CONF"
+  [ "$(pacman_local_db)" = "$SCRATCH/root/var/lib/pacman/local" ]
+  printf '%s\n' '[options]' 'RootDir = /' >"$NOVA_PACMAN_CONF"
+  [ "$(pacman_local_db)" = /var/lib/pacman/local ]
+  printf '%s\n' '[options]' >"$NOVA_PACMAN_CONF"
+  [ "$(pacman_local_db)" = /var/lib/pacman/local ]
+  rm "$NOVA_PACMAN_CONF"
+  [ "$(pacman_local_db)" = /var/lib/pacman/local ]
+}
+
 @test "the version installed, as pacman -Q says it, epoch and all" {
   package nova 1.0.0rc.17-1
   package nova-greeter 2.0-3

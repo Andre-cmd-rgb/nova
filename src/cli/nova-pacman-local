@@ -17,9 +17,33 @@
 # removed loses its files first, then its folder: a path read meanwhile may
 # be gone already.
 #
-# NOVA_PACMAN_DB names another database, a test's.
+# The database is where pacman.conf puts it, as pacman reads it: the first
+# DBPath in its [options], else var/lib/pacman under its RootDir, else
+# /var/lib/pacman; its folder local. NOVA_PACMAN_DB names another database,
+# and NOVA_PACMAN_CONF another pacman.conf, a test's.
 
-pacman_local_db() { printf '%s' "${NOVA_PACMAN_DB:-/var/lib/pacman/local}"; }
+pacman_local_db() {
+  if [[ -n ${NOVA_PACMAN_DB:-} ]]; then
+    printf '%s' "$NOVA_PACMAN_DB"
+    return 0
+  fi
+  local line section="" db="" root=""
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%%#*}
+    if [[ $line =~ ^[[:space:]]*\[(.*)\][[:space:]]*$ ]]; then
+      section=${BASH_REMATCH[1]}
+      continue
+    fi
+    [[ $section == options && $line =~ ^[[:space:]]*(DBPath|RootDir)[[:space:]]*=[[:space:]]*(.*[^[:space:]]) ]] || continue
+    if [[ ${BASH_REMATCH[1]} == DBPath ]]; then
+      db=${db:-${BASH_REMATCH[2]}}
+    else
+      root=${root:-${BASH_REMATCH[2]}}
+    fi
+  done 2>/dev/null <"${NOVA_PACMAN_CONF:-/etc/pacman.conf}"
+  [[ -n $db ]] || db=${root%/}/var/lib/pacman
+  printf '%s/local' "${db%/}"
+}
 
 # The folder of the package installed by <name>; none, a failure.
 pacman_local_dir() { # name
