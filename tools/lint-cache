@@ -1,6 +1,6 @@
 #!/bin/bash
-# lint-cache: Nova's Bash and Rust reach the user's cache only where they
-# must, each such file listed here with why.
+# lint-cache: Nova's code reaches the user's cache only where it must, each
+# such file listed here with why.
 #
 #   tools/lint-cache [file...]
 #
@@ -11,15 +11,20 @@
 # through nova-files (Bash) or nova_sd::Folder (Rust), which follow no link
 # below the cache (docs/ARCHITECTURE.md, Bash).
 #
-# A use is XDG_CACHE_HOME, a path ending in /.cache (~/.cache,
-# $HOME/.cache, ${HOME}/.cache) or a quoted ".cache" (Rust's
-# home.join(".cache")), on a line that is not a comment (# in Bash, // in
-# Rust). With no files: every tracked shell script lint-patterns checks
-# (tools/lint-patterns --list) and every tracked .rs file under src, data,
-# installer, theme and tools; and a file listed in ALLOWED that no longer
-# uses the cache, or is gone, is a finding too, so that the list shrinks as
-# the branches that move those uses land. Prints each finding as
-# file:line: the line, and exits 1 if there was one.
+# Root's scripts and daemons, and every reader that trusts what it reads (the
+# shell, Hyprland's config, a user unit), are checked alike: Bash, Rust, QML,
+# JavaScript, Lua and systemd's units. A use is XDG_CACHE_HOME, a path
+# ending in /.cache (~/.cache, $HOME/.cache, ${HOME}/.cache) or a quoted
+# ".cache" (Rust's home.join(".cache")), and in a unit systemd's %C (a user
+# unit's cache), on a line that is not a comment (# in Bash; //, /* or "* "
+# in Rust, QML and JavaScript; -- in Lua; # or ; in a unit). With no files:
+# every tracked file lint-patterns checks (tools/lint-patterns --list: shell
+# scripts, QML, JavaScript) and every tracked .rs, .lua, .service, .socket,
+# .timer and .path file under src, data, installer, theme and tools (links
+# aside); and a file listed in ALLOWED that no longer uses the cache, or is
+# gone, is a finding too, so that the list shrinks as the branches that move
+# those uses land. Prints each finding as file:line: the line, and exits 1
+# if there was one.
 
 set -euo pipefail
 
@@ -39,9 +44,9 @@ declare -A ALLOWED=(
   [tools/site-palettes]="a maintainer tool, not shipped: its scratch run's cache, in a folder of its own"
 )
 
-# A use, and a line that is only a comment.
+# A use; in a unit, %C too.
 USE='XDG_CACHE_HOME|/\.cache([/"'\''[:space:]}]|$)|["'\'']\.cache(["'\''/]|$)'
-COMMENT='[[:space:]]*(#|//)'
+UNIT_USE="$USE|%C"
 
 usage() {
   echo "Usage: tools/lint-cache [file...]" >&2
@@ -51,14 +56,24 @@ usage() {
 # By their paths in the tree, from its top.
 default_files() {
   {
-    tools/lint-patterns --list | grep -vE '\.(qml|js)$'
-    git ls-files src data installer theme tools | grep -E '\.rs$'
+    tools/lint-patterns --list
+    # Links aside (a unit enabled in the installer's image is one).
+    git ls-files -s src data installer theme tools | awk -F '\t' '$1 !~ /^120000 / { print $2 }' |
+      grep -E '\.(rs|lua|service|socket|timer|path)$'
   } | sort -u
 }
 
-# Each use in <file>, as file:line: text.
+# Each use in <file>, as file:line: text; a line that is only a comment, in
+# the file's language, is none.
 uses() { # file
-  grep -nE -- "$USE" "$1" | grep -vE "^[0-9]+:$COMMENT" | sed "s|^|$1:|" || true
+  local use=$USE comment='#'
+  case $1 in
+    # A block comment's * then a space (a deref, *dir = ..., is code).
+    *.rs | *.qml | *.js) comment='//|/\*|\*([[:space:]/]|$)' ;;
+    *.lua) comment='--' ;;
+    *.service | *.socket | *.timer | *.path) use=$UNIT_USE comment='[#;]' ;;
+  esac
+  grep -nE -- "$use" "$1" | grep -vE "^[0-9]+:[[:space:]]*($comment)" | sed "s|^|$1:|" || true
 }
 
 case ${1:-} in
