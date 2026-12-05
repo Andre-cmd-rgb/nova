@@ -24,6 +24,11 @@
 # PATH and NOVA_PATH), and a desktop portal that holds its name and never
 # answers, as one can while a session starts: what the shell needs to start
 # must not wait on it.
+#
+# Without /etc/pam.d/nova-lock-password the boot lock and `lock now` are
+# skipped, saying so; under NOVA_STRICT_TESTS, which CI sets, the run fails
+# instead, as CI installs it: a ci.yml that no longer did would otherwise
+# pass with the lock never started.
 
 set -euo pipefail
 
@@ -43,6 +48,10 @@ for tool in sway qs dbus-run-session dbus-test-tool dbus-send lua jq; do
   command -v "$tool" >/dev/null || { echo "shell-smoke: needs $tool" >&2; exit 1; }
 done
 [[ -z ${WAYLAND_DISPLAY:-} ]] || { echo "shell-smoke: refusing to run inside a Wayland session" >&2; exit 1; }
+if [[ ! -f /etc/pam.d/nova-lock-password && -n ${NOVA_STRICT_TESTS:-} ]]; then
+  echo "shell-smoke: no /etc/pam.d/nova-lock-password, which CI installs: under NOVA_STRICT_TESTS the boot lock fails rather than skips" >&2
+  exit 1
+fi
 root=$(cd "$root" && pwd)
 
 work=$(mktemp -d)
@@ -288,6 +297,8 @@ OSD
         function ms(t,  d, s) { split(t, d, "T"); split(d[2], s, ":"); return (s[1] * 3600 + s[2] * 60 + s[3]) * 1000 }
         $2 == "lock-requested" { asked = ms($1) }
         $2 == "secure=true" && asked != "" { printf "     lock now: secure %d ms after it was asked\n", ms($1) - asked }'
+  else
+    echo "skip lock now: no /etc/pam.d/nova-lock-password"
   fi
 
   kill "$shell" "$portal" 2>/dev/null || true

@@ -259,10 +259,12 @@ jobs:
 
       # The whole shell as a session starts it, the boot lock included; the
       # container is thrown away, so the lock's PAM service can go into /etc.
+      # NOVA_STRICT_TESTS: shell-smoke fails rather than skips the boot lock
+      # without it (tests/unit/tools/workflows.bats).
       - name: The whole shell, under a headless sway
         run: |
           install -Dm644 -t /etc/pam.d /tmp/nova-root/etc/pam.d/nova-lock-password
-          sudo -u builder -H tools/shell-smoke --root /tmp/nova-root --shots /tmp/nova-shots/shell
+          sudo -u builder -H env NOVA_STRICT_TESTS=1 tools/shell-smoke --root /tmp/nova-root --shots /tmp/nova-shots/shell
 
       # From half a year before the signing key expires, until a trusted key
       # with longer to go is in packaging/nova-keyring: replacing it takes a
