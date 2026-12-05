@@ -13,7 +13,8 @@ import "plugins/services/keys" as Keys
 // the first reading runs are taken once it answers. Two displays each have a
 // command of their own at the same time. A display without DDC/CI says so,
 // stops a held key, and presses just after start nothing. A display that
-// came or went is read afresh.
+// came or went is read afresh. A command that hangs is killed past the
+// display's limit, and the display is read afresh after it.
 ShellRoot {
   id: test
 
@@ -174,7 +175,38 @@ ShellRoot {
       check("and says so again", unavailable["DP-9"], 2)
       check("starting nothing", calls("DP-9").length, before)
       check("its level stays unknown", none.level, -1)
-      finish()
+      hung()
+    })
+  }
+
+  // A display that answered, then hangs: its command is killed at the
+  // limit, a second here, and the next press reads it afresh.
+  property var stuck
+
+  function hung() {
+    stuck = display("DP-7", 50)
+    stuck.limit = 1000
+    waiter.when(() => level("DP-7") === 50, "the third display's level is written", function () {
+      stuck.press("up")
+      waiter.when(() => !stuck.busy && (shown["DP-7"] || []).length === 1, "it answers", function () {
+        write.run("DP-7", "hang")
+        waiter.when(() => isNaN(level("DP-7")), "it hangs from now on", function () {
+          stuck.press("up")
+          check("a press while it hangs starts a command", stuck.busy, true)
+          waiter.when(() => !stuck.busy, "the hung command is ended at the limit", function () {
+            write.run("DP-7", 40)
+            waiter.when(() => level("DP-7") === 40 && (stuck.failed === 0 || Date.now() - stuck.failed >= stuck.quiet),
+              "it answers again", function () {
+                const before = calls("DP-7").length
+                stuck.press("up")
+                waiter.when(() => !stuck.busy && (shown["DP-7"] || []).slice(-1)[0] === 45, "it is read afresh", function () {
+                  check("the next press reads it afresh", calls("DP-7").slice(before).filter(l => l.startsWith("start")), ["start DP-7 +5%"])
+                  finish()
+                })
+              })
+          })
+        })
+      })
     })
   }
 }

@@ -47,7 +47,21 @@ keep() { # bus [max]
   echo "$1 $now${2:+ $2}" >"$kept" 2>/dev/null || true
 }
 
-ddc() { ddcutil --skip-ddc-checks "$@" 2>/dev/null || true; }
+# ddcutil, given five seconds at most, its output in $said: a monitor or a
+# bus that stops answering (a monitor going to sleep mid-command, a dock
+# unplugged, a stuck driver) would otherwise hold the keys up for as long as
+# ddcutil waits. One that runs out of time sets $hung, and nothing more is
+# asked of ddcutil in this run: the display is not reached, in five seconds
+# whatever was to follow. 1 when it failed.
+hung=false
+ddc() {
+  local status=0
+  said=""
+  if $hung; then return 1; fi
+  said=$(timeout 5 ddcutil --skip-ddc-checks "$@" 2>/dev/null) || status=$?
+  if ((status == 124)); then hung=true; fi
+  return "$status"
+}
 
 # The display's maker and model as ddcutil names them, such as HCH:HETECH:
 # the three letters of the EDID's manufacturer code, and its name descriptor.
@@ -135,6 +149,7 @@ find_bus() {
     return 0
   fi
   if [[ $was == none && $since =~ ^[0-9]+$ ]] && ((now - since < 60)); then return 1; fi
+  ddc detect --brief || true
   while read -r line; do
     case $line in
       "I2C bus:"*) found=${line##*/i2c-} ;;
@@ -144,7 +159,7 @@ find_bus() {
         found=""
         ;;
     esac
-  done < <(ddc detect --brief)
+  done <<<"$said"
   if [[ -z $bus ]]; then
     keep none
     return 1
@@ -160,6 +175,8 @@ find_bus() {
 read_brightness() {
   find_bus || return 1
   ask_brightness && return 0
+  # A display that stopped answering is no sign of a bus moved.
+  if $hung; then return 1; fi
   rm -f "$kept"
   if ! $fresh; then
     find_bus || return 1
@@ -173,10 +190,11 @@ read_brightness() {
 ask_brightness() {
   local tag code kind
   value="" max=""
+  ddc --bus "$bus" getvcp 10 --brief || true
   while read -r tag code kind value max _; do
     if [[ $tag == VCP && ${code^^} == 10 && $kind == C && $value =~ ^[0-9]+$ && $max =~ ^[0-9]+$ ]] && ((max > 0)); then break; fi
     value="" max=""
-  done < <(ddc --bus "$bus" getvcp 10 --brief)
+  done <<<"$said"
   [[ -n $max ]] || return 1
   if $reversed; then value=$((max - value)); fi
   keep "$bus" "$max"
@@ -219,7 +237,7 @@ fi
 raw=$(((target * max + 50) / 100))
 if $reversed; then raw=$((max - raw)); fi
 
-if ! ddcutil --bus "$bus" --skip-ddc-checks --noverify setvcp 10 "$raw" >/dev/null 2>&1; then
+if ! ddc --bus "$bus" --noverify setvcp 10 "$raw"; then
   rm -f "$kept"
   exit 1
 fi

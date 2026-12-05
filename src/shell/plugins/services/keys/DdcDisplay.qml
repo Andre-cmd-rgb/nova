@@ -17,7 +17,9 @@ import "KeysModel.js" as Model
 // says, in one command; presses while that runs are taken once it answers.
 // A display that does not answer (no DDC/CI, or turned off in its menu) says
 // so through unavailable(), and presses in the two seconds after start
-// nothing.
+// nothing. The helper gives a hung display five seconds; a command that runs
+// past <limit> all the same is killed, and fails, so that a display is never
+// left busy for good.
 QtObject {
   id: ddc
 
@@ -36,6 +38,9 @@ QtObject {
   property real failed: 0
   readonly property int trusted: 10000
   readonly property int quiet: 2000
+  // Longer than any command takes that ends: the helper's five seconds for a
+  // hung display, with a detect before it on NVIDIA's path.
+  property int limit: 15000
   // Whether a command runs, or its answer is still to be taken. It is set
   // as the command is begun: a Process says it runs only once it has
   // started, a turn later, and presses can come before that.
@@ -131,6 +136,7 @@ QtObject {
 
     function begin(kind, step) {
       proc.working = true
+      watchdog.restart()
       proc.kind = kind
       proc.printed = ""
       proc.code = -1
@@ -146,9 +152,20 @@ QtObject {
     }
     onRunningChanged: if (!proc.running && proc.working) {
       Qt.callLater(function () {
+        watchdog.stop()
         proc.working = false
         ddc.ended(proc.kind, proc.code, proc.printed)
       })
     }
+  }
+
+  // SIGKILL: the helper cannot keep it from ending. Its end comes as a
+  // crash, a failure, through onRunningChanged as any other.
+  property Timer watchdog: Timer {
+    id: watchdog
+    interval: ddc.limit
+    // Only a process that has started: a signal for process 0 would go to
+    // the shell's own group.
+    onTriggered: if (proc.working && proc.processId > 0) proc.signal(9)
   }
 }

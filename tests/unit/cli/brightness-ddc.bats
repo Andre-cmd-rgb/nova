@@ -19,8 +19,10 @@ setup() {
   mkdir -p "$XDG_RUNTIME_DIR" "$SCRATCH/bin"
   # ddcutil for one screen on bus 14 (or the one in $SCRATCH/bus), which
   # answers on that bus alone, its brightness in $VCP, out of 100.
+  # With $SCRATCH/hang, it never answers, as a monitor or a bus that hangs.
   cat >"$SCRATCH/bin/ddcutil" <<'EOF'
 #!/bin/bash
+[[ ! -e $SCRATCH/hang ]] || exec /usr/bin/sleep 20
 bus=$(cat "$SCRATCH/bus" 2>/dev/null || echo 14)
 case " $* " in
   *" detect "*) printf 'Display 1\n   I2C bus:          /dev/i2c-%s\n   DRM connector:    card1-HDMI-A-2\n' "$bus" ;;
@@ -215,6 +217,40 @@ log_calls() {
 # The shell forgets a display as it comes or goes: one plugged in with
 # DDC/CI just after another without it is looked for at once, not after a
 # minute.
+# How long the helper took, in ms, from <since> ($EPOCHREALTIME).
+took() { # since
+  local now=${EPOCHREALTIME/./} then=${1/./}
+  echo $(((now - then) / 1000))
+}
+
+@test "a display that stops answering is given up in about five seconds, whatever was to follow" {
+  screen "$(ordinary_edid)"
+  echo 40 >"$VCP"
+  "$ddc" HDMI-A-2 >/dev/null
+  touch "$SCRATCH/hang"
+  local since=$EPOCHREALTIME ms
+  run "$ddc" HDMI-A-2 +5%
+  ms=$(took "$since")
+  [ "$status" -eq 1 ]
+  echo "took $ms ms" >&2
+  ((ms >= 4500 && ms < 8000))
+}
+
+@test "a detect that hangs, as on NVIDIA's path, is given up in about five seconds, and not tried again for a minute" {
+  screen "$(ordinary_edid)"
+  touch "$SCRATCH/hang"
+  local since=$EPOCHREALTIME ms
+  run "$ddc" HDMI-A-2
+  ms=$(took "$since")
+  [ "$status" -eq 1 ]
+  echo "took $ms ms" >&2
+  ((ms >= 4500 && ms < 8000))
+  since=$EPOCHREALTIME
+  run "$ddc" HDMI-A-2 +5%
+  [ "$status" -eq 1 ]
+  (($(took "$since") < 2000))
+}
+
 @test "--forget: a display is looked for again at once" {
   sed -i 's#card1-HDMI-A-2#card1-DP-9#' "$SCRATCH/bin/ddcutil"
   run "$ddc" HDMI-A-2
