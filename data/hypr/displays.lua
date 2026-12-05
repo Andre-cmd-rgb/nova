@@ -14,11 +14,10 @@
 --     first, at 60 Hz on most high-refresh displays (a Lenovo L27h-4A:
 --     2560x1440 at 59.95 Hz, where it also has 99.95), and its "highres" may
 --     take a resolution the display only scales down (a TV's 4096x2160).
---   * "auto" scale, for a display plugged in (the laptop's own panel stays
---     Hyprland's and its hardware profile's): one of the scales Settings
---     offers, the nearest to the display's pixel density over 110 to the inch,
---     a desktop display's (136 for one under 18", seen from closer, as a
---     laptop's panel). One that does not say its size (a projector, a size
+--   * "auto" scale: one of the scales Settings offers, the nearest to the
+--     display's pixel density over 110 to the inch, a desktop display's (136
+--     for one under 18", seen from closer, as a laptop's panel, which gets
+--     it too where its hardware profile does not name it). One that does not say its size (a projector, a size
 --     that cannot be one) or a TV's (60 cm tall or more) is scaled by its
 --     lines instead: to 1080 lines or more. Hyprland's own guess, 1, 1.5 or 2 by density, takes a display
 --     with no size for a 2x one.
@@ -199,7 +198,7 @@ function displays.rule_for(display, all)
     local mode = displays.best_mode(display)
     if mode then rule.mode, changed = mode, true end
   end
-  if base.scale == "auto" and not internal(display.name) and width > 0 and height > 0 then
+  if base.scale == "auto" and width > 0 and height > 0 then
     rule.scale, changed = displays.scale_for(display, width, height), true
   end
   if not changed then return nil end
