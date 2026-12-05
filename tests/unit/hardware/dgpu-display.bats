@@ -41,7 +41,7 @@ power_path() {
   local line event
   event=$(power_path DGPU_EVENT)
   [ "$event" = /run/nova-power.dgpu-event ]
-  line=$(rules "$PLUG" | grep 'SUBSYSTEM=="drm"')
+  line=$(rules "$PLUG" | grep 'SUBSYSTEM=="drm"' | grep 'nova-power-gpu\.service')
   [[ $line == 'ACTION=="change", '* ]]
   [[ $line == *'ENV{HOTPLUG}=="1"'* ]]
   [[ $line == *'ATTRS{vendor}=="0x10de"'* ]]
@@ -122,7 +122,10 @@ power_path() {
   local record lines_for_displays
   record=$(power_path POWER_SOURCE_STATE)
   [ "$record" = /run/nova-power.source ]
-  lines_for_displays=$(rules "$PLUG" | grep -E 'SUBSYSTEM=="(drm|typec|thunderbolt|typec\|thunderbolt)"')
+  # The GPU's: what starts its run. A display that comes or goes also runs
+  # `nova-power display-changed`, for a desk's input on USB, which is the
+  # policy's own and names the P1 as the charger rules do.
+  lines_for_displays=$(rules "$PLUG" | grep -E 'SUBSYSTEM=="(drm|typec|thunderbolt|typec\|thunderbolt)"' | grep 'nova-power-gpu\.service')
   [ "$(wc -l <<<"$lines_for_displays")" -eq 4 ]
   [[ $lines_for_displays != *'[dmi/id]'* ]]
   # Written only by a run of the policy, which refuses on any other machine.
