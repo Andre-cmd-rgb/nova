@@ -59,14 +59,16 @@ ShellRoot {
     check(drawn[0].x === 0 && Math.abs(drawn[1].x - 192) < 0.001 && Math.abs(drawn[1].width - 256) < 0.001, "to scale, side by side: " + drawn[1].x + ", " + drawn[1].width)
     check(Math.abs(drawn[0].y - 28) < 0.001 && Math.abs(drawn[1].height - 144) < 0.001, "and centred in the box: " + drawn[0].y)
     check(drawn[0].focused === true && drawn[1].focused === false, "with the one in use marked")
-    check(Model.layout([panel, Object.assign({}, dell, { mirrorOf: "eDP-1" })], 448, 200).length === 1, "one showing another's picture is that one's box")
+    // mirrorOf is the id Hyprland gives the display shown, not its name: the
+    // panel's is most often 0, a string as nova monitor lists it.
+    check(Model.layout([panel, Object.assign({}, dell, { mirrorOf: "0" })], 448, 200).length === 1, "one showing another's picture is that one's box")
     check(Model.layout([], 100, 100).length === 0 && Model.layout([panel], 0, 100).length === 0, "nothing to draw, or nowhere to draw it")
 
     // Two displays on over each other: never a layout Hyprland keeps, so the
     // page reads them again rather than draw it.
     check(Model.overlap([panel, dell]) === null, "side by side, none over another")
     check(JSON.stringify(Model.overlap([dell, Object.assign({}, panel, { x: 1920 })])) === '["DP-2","eDP-1"]', "two at one place, over each other")
-    check(Model.overlap([dell, Object.assign({}, panel, { x: 1920, mirrorOf: "DP-2" })]) === null, "one showing the other's picture is not over it")
+    check(Model.overlap([dell, Object.assign({}, panel, { x: 1920, mirrorOf: "1" })]) === null, "one showing the other's picture is not over it")
     check(Model.overlap([dell, Object.assign({}, panel, { x: 1920, enabled: false, logicalWidth: 0, logicalHeight: 0 })]) === null, "nor one that is off")
     check(Model.overlap([panel, { name: "DP-2", enabled: true, x: 1919, y: 1199, logicalWidth: 10, logicalHeight: 10 }]) !== null
       && Model.overlap([panel, { name: "DP-2", enabled: true, x: 1920, y: 0, logicalWidth: 10, logicalHeight: 10 }]) === null, "a pixel over is over; edge to edge is not")

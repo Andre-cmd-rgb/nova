@@ -143,6 +143,8 @@ cmd_list() {
               else ([.make, .model] | map(select(. != null and . != "")) | join(" ")) as $m | if $m != "" then $m else .name end end),
       internal: (.name | internal),
       enabled: (.disabled != true), focused: (.focused == true),
+      # The id Hyprland gives the display this one shows the picture of
+      # ("0"), not its name; empty where it shows its own.
       mirrorOf: (if (.mirrorOf // "none") == "none" then "" else .mirrorOf end),
       width, height, refresh: .refreshRate, scale, x, y, transform,
       mode: "\(.width)x\(.height)@\(.refreshRate * 100 | round / 100)",
