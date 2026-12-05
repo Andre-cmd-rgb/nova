@@ -347,8 +347,6 @@ jobs:
           if-no-files-found: ignore
           overwrite: true # a re-run of a failed attempt uploads again
 
-  # nova usb's writer needs root and a disk: here, a loop device on a
-  # throwaway runner. Partitions and fills a stick image, and reads it back.
   # Every file the docs name in backticks is there (make check-doc-paths): a
   # job of its own, which fails in seconds and stops none of the checks
   # above.
@@ -361,6 +359,8 @@ jobs:
       - name: The docs name files that are there
         run: make check-doc-paths
 
+  # nova usb's writer needs root and a disk: here, a loop device on a
+  # throwaway runner. Partitions and fills a stick image, and reads it back.
   stick:
     runs-on: ubuntu-latest
     timeout-minutes: 15
