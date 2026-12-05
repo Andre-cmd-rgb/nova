@@ -668,20 +668,25 @@ STUB
 # N1 of the review of 2026-12-04: a writer killed before its cleanup ran
 # (SIGKILL, a power cut) left its copy of the ISO, gigabytes, in /var/tmp.
 # Each writer locks its folder while it runs, and the next takes away every
-# such folder that no writer holds, and nothing else.
+# such folder that no writer holds and that has not changed for ten
+# minutes, and nothing else.
 @test "the copy a killed writer left behind is taken away by the next writer, and one a running writer holds is not" {
   release_plan
-  local left held other holder i
+  local left held other young holder i
   run bash -c 'source "$1"; trap writer_cleanup EXIT; checked_iso "$2"; echo "$ISO_COPY_DIR"; kill -KILL $$' _ \
     "$REPO_ROOT/installer/nova-usb" "$PLAN"
   left=${lines[-1]}
   [[ $left == "$NOVA_USB_ISO_COPIES"/nova-usb-iso.* && -f $left/nova-1.0.0-x86_64.iso ]]
   # A running writer's, which it holds; one of another mode, which no
-  # writer made; and a link to the left one.
+  # writer made; a link to the left one; and one made a minute ago, which
+  # its writer may be about to lock.
   held=$(mktemp -d -p "$NOVA_USB_ISO_COPIES" nova-usb-iso.XXXXXX)
   other=$(mktemp -d -p "$NOVA_USB_ISO_COPIES" nova-usb-iso.XXXXXX)
+  young=$(mktemp -d -p "$NOVA_USB_ISO_COPIES" nova-usb-iso.XXXXXX)
   chmod 0755 "$other"
   ln -s "$left" "$NOVA_USB_ISO_COPIES/nova-usb-iso.link"
+  touch -d '-11 minutes' "$left" "$held" "$other"
+  touch -d '-1 minute' "$young"
   flock -w 10 "$held" sleep 300 3>&- &
   holder=$!
   for ((i = 0; i < 100; i++)); do
@@ -696,8 +701,34 @@ STUB
   [ -d "$held" ]
   [ -d "$other" ]
   [ -L "$NOVA_USB_ISO_COPIES/nova-usb-iso.link" ]
+  [ -d "$young" ]
   # The new writer's own went at its end.
-  [ "$(ls -A "$NOVA_USB_ISO_COPIES" | wc -l)" -eq 3 ]
+  [ "$(ls -A "$NOVA_USB_ISO_COPIES" | wc -l)" -eq 4 ]
+}
+
+# The recheck of 2026-12-05: a writer's folder is there a moment before it
+# holds the lock on it, and a second writer starting in that moment took it
+# away as a killed writer's, so the first one failed.
+@test "a second writer starting as the first makes its folder leaves that folder alone" {
+  release_plan
+  mkdir -p "$SCRATCH/stubs"
+  # The second writer runs as the first's mktemp returns, before its flock.
+  cat >"$SCRATCH/stubs/mktemp" <<STUB
+#!/bin/bash
+dir=\$(/usr/bin/mktemp "\$@") || exit
+if [[ \$dir == */nova-usb-iso.* && ! -e "$SCRATCH/second" ]]; then
+  : >"$SCRATCH/second"
+  /usr/bin/bash -c 'source "\$1"; trap writer_cleanup EXIT; checked_iso "\$2"; echo "second: \$ISO_CHECKED"' _ \
+    "$REPO_ROOT/installer/nova-usb" "$PLAN" >"$SCRATCH/second" 2>&1
+fi
+printf '%s\n' "\$dir"
+STUB
+  chmod +x "$SCRATCH/stubs/mktemp"
+  PATH=$SCRATCH/stubs:$PATH check_as_writer
+  [[ $(cat "$SCRATCH/second") == *"second: $NOVA_USB_ISO_COPIES"/nova-usb-iso.*/nova-1.0.0-x86_64.iso ]]
+  [ "$status" -eq 0 ]
+  [[ ${lines[-1]} == "checked: $NOVA_USB_ISO_COPIES"/nova-usb-iso.*/nova-1.0.0-x86_64.iso ]]
+  [ -z "$(ls -A "$NOVA_USB_ISO_COPIES")" ]
 }
 
 # W5 of the review of 2026-12-04: the writer's copy of the ISO shares no
