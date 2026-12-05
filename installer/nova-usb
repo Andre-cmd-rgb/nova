@@ -661,9 +661,17 @@ main() {
 
 # ------------------------------------------------------------ the writer
 #
-# Everything below runs as root, through `sudo nova-usb write <plan>`. It
-# trusts nothing the wizard said about the disk: it checks it again, and stops
-# on anything unexpected.
+# Everything below runs as root, through sudo, as the wizard runs it (sudo
+# bash <this file> write <plan>). It trusts nothing the wizard said about the
+# disk: it checks it again, and stops on anything unexpected.
+
+# What a writer run as you says to run instead: this file by its full path.
+# sudo finds no nova-usb by its bare name, as root's PATH (Nova's
+# secure_path) has no /usr/lib/nova/bin, and a copy from a release's page is
+# on no PATH at all; bash runs it without its x bit, as the wizard does.
+writer_command() { # write|write-portable
+  printf 'sudo bash %q %s <plan>' "$(realpath -m -- "${BASH_SOURCE[0]}")" "$1"
+}
 
 WORK=''
 UDEV_RULE=${NOVA_USB_UDEV_RULE:-/run/udev/rules.d/90-nova-usb.rules}
@@ -906,7 +914,7 @@ copy_installer() { # iso-mount stick-mount
 
 write_stick() { # plan
   local plan=${1:?the writer needs a plan}
-  ((EUID == 0)) || die "the writer runs as root (sudo nova-usb write <plan>)"
+  ((EUID == 0)) || die "the writer runs as root: $(writer_command write)"
   [[ -r $plan/plan.env ]] || die "no plan at $plan"
   local device size serial installer_mib keymap
   device=$(plan_value "$plan" device)
@@ -959,9 +967,9 @@ write_stick() { # plan
 
 # ------------------------------------------------------- the portable writer
 #
-# Runs as root, through `sudo nova-usb write-portable <plan>`, with this
-# terminal as its input: the release's own installer asks its questions on it.
-# The stick is checked again first, as the writer above does.
+# Runs as root, through sudo (sudo bash <this file> write-portable <plan>),
+# with this terminal as its input: the release's own installer asks its
+# questions on it. The stick is checked again first, as the writer above does.
 
 # The release's own installer, run on this computer from its ISO: the ISO's
 # live system read-only underneath, what the installer changes in memory above
@@ -1014,7 +1022,7 @@ installer_term() { # root
 
 write_portable() { # plan, with the terminal on stdin
   local plan=${1:?the writer needs a plan}
-  ((EUID == 0)) || die "the writer runs as root (sudo nova-usb write-portable <plan>)"
+  ((EUID == 0)) || die "the writer runs as root: $(writer_command write-portable)"
   [[ -r $plan/plan.env ]] || die "no plan at $plan"
   local device size serial keymap status=0
   [[ $(plan_value "$plan" mode) == portable ]] || die "the plan is not for a portable stick"

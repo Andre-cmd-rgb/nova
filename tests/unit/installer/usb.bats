@@ -844,6 +844,26 @@ STUB
   [ -z "$output" ]
 }
 
+# review189: a writer run as the account said to run "sudo nova-usb write
+# <plan>", a name sudo no longer finds, as root's PATH (secure_path) has no
+# /usr/lib/nova/bin, and that a copy from a release's page never had. It
+# names this file by its full path instead, however it was started.
+@test "a writer run as you names the command that runs it as root by this file's full path" {
+  said() { sed -E 's/\x1b\[[0-9;]*m//g' <<<"$output" | tr -s ' \n' '  ' | sed -E 's/^ //; s/ $//'; }
+  run bash "$REPO_ROOT/installer/nova-usb" write "$PLAN"
+  [ "$status" -eq 1 ]
+  [[ $(said) == *"the writer runs as root: sudo bash $(realpath "$REPO_ROOT/installer/nova-usb") write <plan>" ]]
+  # The release page's copy, in a folder with a space in its name, run from
+  # there by its bare name, as docs/install.md has it.
+  mkdir "$SCRATCH/Down loads"
+  "$REPO_ROOT/tools/inline-ui" >"$SCRATCH/Down loads/nova-usb"
+  cd "$SCRATCH/Down loads"
+  run bash nova-usb write-portable "$PLAN"
+  [ "$status" -eq 1 ]
+  [[ $(said) == *"the writer runs as root: sudo bash $(printf %q "$(realpath nova-usb)") write-portable <plan>" ]]
+  fails grep -q 'sudo nova-usb' <<<"$output"
+}
+
 # What runs as root can only be read here: each writer checks its copy
 # before it touches the stick, and mounts that copy alone.
 @test "the writers mount no ISO but the copy checked_iso checked" {
