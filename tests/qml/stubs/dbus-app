@@ -8,7 +8,11 @@ long as the bus is there. Each has an Id, an IconName ("" for none) and an
 IconPixmap of the pictures given, each <width>x<height>:<bytes>[:<ARGB>]: a
 picture said to be <width> by <height> pixels that holds <bytes> bytes,
 every pixel the colour given in hex (00000000 if none), as an app may send
-one that does not hold what it says.
+one that does not hold what it says. A word menu:<width>x<height>:<RGBA>
+gives the item a menu (com.canonical.dbusmenu), with an entry for each
+such word whose icon-data is a PNG of that size in that colour, made a
+row at a time: one of 8192 by 8192 is 256 MiB of pixels in a few hundred
+KiB.
 
     dbus-app replace <times> <picture> <other picture>
 
@@ -39,6 +43,7 @@ import socket
 import struct
 import sys
 import time
+import zlib
 from urllib.parse import unquote
 
 
@@ -117,6 +122,17 @@ def picture_from(word):
     return width, height, int(stride), int(channels), row * height
 
 
+def png(width, height, colour):
+    """A PNG of <width> by <height> pixels of 8-bit RGBA, each <colour>."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    row = b"\0" + bytes.fromhex(colour) * width
+    packer = zlib.compressobj(1)
+    rows = b"".join(packer.compress(row) for _ in range(height)) + packer.flush()
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", rows) + chunk(b"IEND", b""))
+
+
 def items_from(args):
     items, item = [], None
     for arg in args + ["--"]:
@@ -129,6 +145,10 @@ def items_from(args):
             item = {"id": arg, "pictures": []}
         elif "name" not in item:
             item["name"] = arg
+        elif arg.startswith("menu:"):
+            _, size, colour = arg.split(":")
+            width, height = (int(n) for n in size.split("x"))
+            item.setdefault("menu", []).append(png(width, height, colour))
         else:
             size, count, *colour = arg.split(":")
             width, height = (int(n) for n in size.split("x"))
@@ -159,7 +179,34 @@ def properties(item):
         ("IconName", "s", text(item["name"])),
         ("IconPixmap", "a(iiay)", pictures),
         ("ItemIsMenu", "b", lambda o: o.u32(0)),
-    ]
+    ] + ([("Menu", "o", text(item["menu_path"]))] if "menu" in item else [])
+
+
+def layout(o, entries):
+    """A menu's layout, (ia{sv}av): the root, with an entry for each PNG, its
+    label its place and its icon-data the PNG."""
+    def props(pairs):
+        def each():
+            for name, sig, write in pairs:
+                o.align(8)
+                o.string(name)
+                o.signature(sig)
+                write()
+        o.array(8, each)
+
+    def node(id, pairs, children):
+        o.align(8)
+        o.i32(id)
+        props(pairs)
+        o.array(1, children)
+
+    def entries_():
+        for i, data in enumerate(entries):
+            o.signature("(ia{sv}av)")
+            node(i + 1, [("label", "s", lambda i=i: o.string("entry " + str(i))),
+                         ("icon-data", "ay", lambda data=data: o.array(1, lambda: o.b.extend(data)))],
+                 lambda: None)
+    node(0, [("children-display", "s", lambda: o.string("submenu"))], entries_)
 
 
 class Bus:
@@ -261,6 +308,27 @@ class Bus:
             return
         to = [(5, "u", serial), (6, "s", fields.get(7, ""))]
         path, iface, member = fields.get(1, ""), fields.get(2, ""), fields.get(3, "")
+        menu = self.menus.get(path)
+        if menu is not None:
+            o = Out()
+            if iface == "org.freedesktop.DBus.Properties" and member == "GetAll":
+                def each():
+                    for prop, sig, write in (("Version", "u", lambda: o.u32(3)), ("Status", "s", lambda: o.string("normal"))):
+                        o.align(8)
+                        o.string(prop)
+                        o.signature(sig)
+                        write()
+                o.array(8, each)
+                return self.send(2, to, o.b, "a{sv}")
+            if iface == "com.canonical.dbusmenu" and member == "AboutToShow":
+                o.u32(0)
+                return self.send(2, to, o.b, "b")
+            if iface == "com.canonical.dbusmenu" and member == "GetLayout":
+                o.u32(1)
+                layout(o, menu)
+                return self.send(2, to, o.b, "u(ia{sv}av)")
+            if iface == "com.canonical.dbusmenu" and member in ("Event", "EventGroup"):
+                return self.send(2, to, b"", "")
         item = self.items.get(path)
         if item is not None and iface == "org.freedesktop.DBus.Properties" and member in ("GetAll", "Get"):
             wanted = body.string()
@@ -341,6 +409,7 @@ def main():
                  " | dbus-app flood <rounds> <batch> <picture> | dbus-app notify <times> low|normal|critical <picture>")
     bus = Bus(os.environ.get("DBUS_SESSION_BUS_ADDRESS", ""))
     bus.items = {}
+    bus.menus = {}
     bus.wait_reply(bus.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "Hello"))
 
     if mode == "replace":
@@ -363,6 +432,11 @@ def main():
         return
 
     bus.items = {f"/item/{i}": item for i, item in enumerate(items_from(args))}
+    bus.menus = {}
+    for i, item in enumerate(bus.items.values()):
+        if "menu" in item:
+            item["menu_path"] = f"/menu/{i}"
+            bus.menus[item["menu_path"]] = item["menu"]
     # The tray's watcher may not be there yet: it is asked again, for 10 s.
     for path in bus.items:
         o = Out()
