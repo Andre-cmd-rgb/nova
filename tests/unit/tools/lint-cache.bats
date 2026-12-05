@@ -43,7 +43,7 @@ teardown() { teardown_scratch; }
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   # A file the lint lists may use it, wherever it is run from.
-  run bash -c 'cd / && "$1" "$2"' _ "$LINT" "$REPO_ROOT/src/cli/bin/nova-files"
+  run bash -c 'cd / && "$1" "$2"' _ "$LINT" "$REPO_ROOT/installer/nova-usb"
   [ "$status" -eq 0 ]
   run "$LINT" --verbose
   [ "$status" -eq 2 ]
@@ -74,11 +74,11 @@ teardown() { teardown_scratch; }
 
 @test "a file on the list that is gone or no longer uses the cache fails the whole tree's check" {
   local tree=$SCRATCH/tree
-  mkdir -p "$tree/tools" "$tree/src/cli/bin" "$tree/src/apps/bin"
+  mkdir -p "$tree/tools" "$tree/src/cli/bin" "$tree/src/apps/bin" "$tree/installer"
   cp "$REPO_ROOT/tools/lint-cache" "$REPO_ROOT/tools/lint-patterns" "$tree/tools/"
   # One listed that still uses it, one listed that no longer does, and one
   # new, not listed.
-  printf '#!/bin/bash\nset -euo pipefail\nroot=${XDG_CACHE_HOME:-$HOME/.cache}\n' >"$tree/src/cli/bin/nova-files"
+  printf '#!/bin/bash\nset -euo pipefail\nroot=${XDG_CACHE_HOME:-$HOME/.cache}\n' >"$tree/installer/nova-usb"
   printf '#!/bin/bash\nset -euo pipefail\ndir=$XDG_STATE_HOME/nova\n' >"$tree/src/cli/bin/nova-update"
   printf '#!/bin/bash\nset -euo pipefail\ndir=$HOME/.cache/new\n' >"$tree/src/apps/bin/nova-apps-new"
   # The shell's and the units' are checked too; a tracked link, which may
@@ -97,5 +97,5 @@ teardown() { teardown_scratch; }
   [[ $output != *gone.service* ]]
   [[ $output == *"src/cli/bin/nova-update: listed in tools/lint-cache, and no longer uses the cache: take it off the list"* ]]
   [[ $output == *"src/theme/src/paths.rs: listed in tools/lint-cache, and gone: take it off the list"* ]]
-  [[ $output != *"src/cli/bin/nova-files"* ]]
+  [[ $output != *"installer/nova-usb"* ]]
 }

@@ -44,9 +44,9 @@
 #                                  AUR cannot be reached
 #   --fresh                        with --check or --behind, ask the AUR now:
 #                                  else its answer of the last half hour does
-#                                  (~/.cache/nova/aur-versions, through
-#                                  nova-files), which the App Center and the
-#                                  update badge share
+#                                  ($XDG_RUNTIME_DIR/nova/aur-versions,
+#                                  through nova-files), which the App Center
+#                                  and the update badge share
 #   --noconfirm                    ask nothing (the installer, nova update --yes)
 #   --result <file>                list how each app went in the file, as
 #                                  --build does (nova update, to say which
@@ -147,14 +147,14 @@ aur_versions() {
 # (nova update --check's own time, NOVA_UPDATE_CHECK_TTL): the update badge
 # asks every six hours, and the App Center each time it opens. Asked anew
 # with --fresh, for a build, and as root, whose answer is not kept in the
-# account's cache. Kept in ~/.cache/nova/aur-versions, the time asked on its
-# first line, through nova-files: an app that can write to the cache gets no
-# file of the user's written over.
+# account's runtime folder. Kept in $XDG_RUNTIME_DIR/nova/aur-versions, the
+# time asked on its first line, through nova-files: not in ~/.cache, where an
+# app could keep an answer that hides an update of Chrome's.
 AUR_TTL=${NOVA_UPDATE_CHECK_TTL:-1800}
 versions_kept() {
   local kept
   [[ $mode == check || $mode == behind ]] && ((!fresh && EUID != 0)) || return 1
-  kept=$(files_read cache nova aur-versions) || return 1
+  kept=$(files_read runtime nova aur-versions) || return 1
   files_fresh "${kept%%$'\n'*}" "$AUR_TTL" || return 1
   [[ $kept != *$'\n'* ]] || printf '%s\n' "${kept#*$'\n'}"
 }
@@ -163,7 +163,7 @@ versions_now() {
   answer=$(aur_versions) || return 1
   if ((EUID != 0)); then
     printf -v now '%(%s)T' -1
-    printf '%s\n%s\n' "$now" "$answer" | files_write cache nova aur-versions || true
+    printf '%s\n%s\n' "$now" "$answer" | files_write runtime nova aur-versions || true
   fi
   printf '%s\n' "$answer"
 }
