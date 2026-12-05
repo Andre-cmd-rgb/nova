@@ -1472,7 +1472,7 @@ stop_run() { # file arguments...
 @test "the App Center's Stop takes back the password asked for: pkexec is ended, and nothing goes in" {
   echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
   build_chrome
-  # Asking: pkexec runs as you until the password is given.
+  # Asking: pkexec's real user ID is yours until the password is given.
   stub pkexec 'echo $$ >"$SCRATCH/sleep"; touch "$SCRATCH/asking"; exec sleep 60'
   local status=0
   stop_run "$SCRATCH/asking" --apps-only || status=$?

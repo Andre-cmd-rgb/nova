@@ -57,7 +57,7 @@
 # once; a root step that has begun, once it is through, as pacman is never
 # cut short. What was built and not yet put in is left out too, so that no
 # password is asked for after Stop, and one being asked for is taken back
-# (pkexec, ended while it still runs as you, before the password is given);
+# (pkexec, ended while your signal still reaches it, before the password);
 # the run ends "cancelled". Nova's own runs take no notice of it.
 #
 # Exit status: 0 done; 4 finished with problems: Nova is updated, and Chrome
@@ -1231,10 +1231,12 @@ watch_build() { # pid log ask
 }
 
 # Stop, while the root step's pkexec may be asking for the password. pkexec
-# runs as you until the password is given (it has no handler for TERM), so
-# that TERM ends it then with nothing run, and polkit takes its question
-# away; once it is given, pkexec is root's before it runs the root step, and
-# the signal is refused (EPERM): the step goes through. The step's PID and
+# is set-user-ID root, but its real user ID stays yours until the password
+# is given, so that your TERM reaches it then (it has no handler for one)
+# and ends it with nothing run, and polkit takes its question away. Once the
+# password is given, pkexec makes itself root's in full (setreuid) before it
+# runs the root step, and the signal is refused (EPERM): the step goes
+# through. The step's PID and
 # Stop meet in <asking>, a line each, so that either finds the other: the
 # step writes its PID, then looks for "stop"; Stop writes "stop", then looks
 # for a PID.
