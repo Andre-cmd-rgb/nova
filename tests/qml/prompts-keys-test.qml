@@ -18,10 +18,12 @@ import "plugins/prompts" as Prompts
 // first frame drawn, and 0.8 s from the last key or click before then. A
 // click is taken as it is pressed: a mouse button or a finger pressed on the
 // duty's answer or a switch while the question is held does nothing when
-// let go after (as on a "hold to talk" of the app's, under the card). A
-// question that grants nothing starts on the duty's answer, and the pointer
-// chooses there. The presses, clicks, touches and moves are QtTest's, to the
-// card's window.
+// let go after (as on a "hold to talk" of the app's, under the card). A key
+// held down answers nothing and turns no switch as it repeats. A question
+// that grants nothing starts on the duty's answer, and the pointer chooses
+// there. The presses, clicks, touches and moves are QtTest's, to the card's
+// window; QtTest has no key that repeats, so the card's key() is given
+// one.
 ShellRoot {
   id: test
 
@@ -360,8 +362,13 @@ ShellRoot {
           waiter.when(() => !prompts.held, "the share question is let go", () => {
             check(test.freedAt - test.keyAt >= 750, "0.8 s after the last key (" + (test.freedAt - test.keyAt) + " ms)")
             check(test.heard.length === n, "nothing was answered while it was held")
+            prompts.key(Qt.Key_Space, true, -1)
+            check(prompts.toggleStates[0] === false, "Space held down, repeating, turns no switch")
             press(Qt.Key_Space)
             chooseAnswer()
+            prompts.key(Qt.Key_Return, true, -1)
+            prompts.key(Qt.Key_Enter, true, -1)
+            check(!prompts.checking && test.heard.length === n, "nor does Return or Enter held down answer")
             press(Qt.Key_Return)
             waiter.when(() => test.heard.length === n + 1, "the duty hears the share's answer", () => {
               check(test.heard[n] === '{"type":"answer","values":{"choice":"window:93","remember":"true"}}',
@@ -386,12 +393,40 @@ ShellRoot {
       check(prompts.choice === 1, "it starts on the duty's answer")
       point(shownItem("Cancel"))
       check(prompts.choice === 0, "and the pointer on Cancel chooses it")
+      point(shownItem("Mount"))
       const n = test.heard.length
-      press(Qt.Key_Escape)
-      waiter.when(() => test.heard.length === n + 1, "the duty hears Escape", () => {
-        check(test.heard[n] === '{"type":"cancel"}', "Escape cancels")
-        check(test.drawn === 9 && test.early === 0,
-          "each of the nine questions' 0.8 s were counted from its first frame drawn (" + test.early + " of " + test.drawn + " before)")
+      press(Qt.Key_Return)
+      check(!prompts.checking && test.heard.length === n, "at once, Return answers nothing")
+      waiter.when(() => !prompts.held, "the question that grants nothing is let go", () => {
+        // recheck158: kept down from then, Return would answer at its first
+        // repeat, where keys repeat after a long while.
+        prompts.key(Qt.Key_Return, true, -1)
+        check(prompts.choice === 1 && !prompts.checking && test.heard.length === n,
+          "nor, once it is let go, does Return held down, repeating, on its duty's answer")
+        press(Qt.Key_Escape)
+        waiter.when(() => test.heard.length === n + 1, "the duty hears Escape", () => {
+          check(test.heard[n] === '{"type":"cancel"}', "Escape cancels")
+          end(typed, false)
+        })
+      })
+    })
+  }
+
+  // A passphrase: Return in its field answers, but not held down.
+  function typed() {
+    say({ type: "ask", glyph: "drive", title: "Unlock", text: "“Backup” is encrypted.", fields: [{ id: "pass", label: "Passphrase", secret: true }], accept: "Unlock" })
+    waiter.when(() => window() !== null && shownItem("Passphrase") !== null && !prompts.held, "a question with a field comes up, and is let go", () => {
+      const n = test.heard.length
+      if (input.parent !== window()) input.parent = window()
+      input.keyClick("p")
+      input.keyClick("w")
+      prompts.key(Qt.Key_Return, true, 0)
+      check(!prompts.checking && test.heard.length === n, "Return held down in a field answers nothing")
+      press(Qt.Key_Return)
+      waiter.when(() => test.heard.length === n + 1, "the duty hears the passphrase", () => {
+        check(test.heard[n] === '{"type":"answer","values":{"pass":"pw"}}', "Return pressed in it answers, with what was typed")
+        check(test.drawn === 10 && test.early === 0,
+          "each of the ten questions' 0.8 s were counted from its first frame drawn (" + test.early + " of " + test.drawn + " before)")
         console.log("DONE")
         Qt.quit()
       })
