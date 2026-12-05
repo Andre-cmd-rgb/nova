@@ -18,7 +18,7 @@
 set -euo pipefail
 
 FROM=(
-  src/theme/src/wallpaper.rs src/theme/src/color.rs src/theme/src/palette.rs
+  src/theme/src/wallpaper.rs src/theme/src/wallpaper src/theme/src/color.rs src/theme/src/palette.rs
   src/theme/src/error.rs src/theme/src/fsutil.rs
   theme/palettes theme/wallpapers packaging/nova-wallpapers
 )
