@@ -8,8 +8,9 @@
 //! colors) is opened once, refused when it or ~/.cache/nova is a link or is
 //! not this user's own, and each file in it is read, written and removed
 //! through that open folder, never through a link. Those who prune it remove
-//! only the names they make there. The theme picker opens its previews' folder
-//! in the runtime folder the same way where the cache's is refused.
+//! only the names they make there, and opening it removes the hidden files a
+//! nova-theme killed while it wrote left. The theme picker opens its previews'
+//! folder in the runtime folder the same way where the cache's is refused.
 
 use std::ffi::{c_char, c_int, CStr, CString, OsStr, OsString};
 use std::fs::{self, File, Metadata};
@@ -72,7 +73,23 @@ impl CacheDir {
         let nova = folder_in(&above, nova, cache)?;
         let path = cache.join(name);
         let dir = folder_in(&nova, OsStr::new(name), &path)?;
-        Ok(CacheDir { dir, path })
+        let folder = CacheDir { dir, path };
+        folder.clear_stale_parts();
+        Ok(folder)
+    }
+
+    /// The hidden files a nova-theme killed while it wrote left in it
+    /// (write's `.nova.<pid>.<n>.part`): each of a process that is gone. A
+    /// live one's is still being written, and this one's own are write's.
+    fn clear_stale_parts(&self) {
+        for name in self.names() {
+            let Some(pid) = part_writer(&name) else {
+                continue;
+            };
+            if pid != process::id() && !Path::new(&format!("/proc/{pid}")).exists() {
+                let _ = self.remove(&name);
+            }
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -156,6 +173,21 @@ impl CacheDir {
     pub fn remove(&self, name: &OsStr) -> io::Result<()> {
         unlink_at(&self.dir, &c_name(name)?)
     }
+}
+
+/// The process that wrote <name>, when it is a name write() gives its hidden
+/// file: `.nova.<pid>.<n>.part`.
+fn part_writer(name: &OsStr) -> Option<u32> {
+    let rest = name
+        .to_str()?
+        .strip_prefix(".nova.")?
+        .strip_suffix(".part")?;
+    let (pid, n) = rest.split_once('.')?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(n) || !digits(pid) {
+        return None;
+    }
+    pid.parse().ok()
 }
 
 /// A name in a folder: no slash, not `.` or `..`, no NUL.
@@ -312,6 +344,46 @@ mod tests {
         for name in ["", ".", "..", "a/b"] {
             assert!(folder.remove(OsStr::new(name)).is_err(), "{name}");
         }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_part_a_killed_writer_left_goes_when_the_folder_is_opened() {
+        let dir = scratch("parts");
+        let cache = dir.join("cache/nova");
+        drop(CacheDir::open(&cache, "adaptive").unwrap());
+        let at = |name: &str| cache.join("adaptive").join(name);
+        // No process has a number above the kernel's most, 4194304; pid 1
+        // is there in any pid namespace, and this one's are its own.
+        let gone = ".nova.4194305.0.part";
+        let link = ".nova.4194306.3.part";
+        let mine = format!(".nova.{}.7.part", process::id());
+        let kept = [
+            mine.as_str(),
+            ".nova.1.0.part",
+            ".nova.x.0.part",
+            ".nova.4194305.part",
+            "4194305.0.part",
+            "0123456789abcdef.toml",
+        ];
+        fs::write(at(gone), "half").unwrap();
+        symlink(dir.join("Documents/thesis.odt"), at(link)).unwrap();
+        for name in kept {
+            fs::write(at(name), "x").unwrap();
+        }
+        let folder = CacheDir::open(&cache, "adaptive").unwrap();
+        assert!(fs::symlink_metadata(at(gone)).is_err());
+        assert!(fs::symlink_metadata(at(link)).is_err());
+        assert_eq!(
+            fs::read(dir.join("Documents/thesis.odt")).unwrap(),
+            b"precious"
+        );
+        for name in kept {
+            assert!(at(name).is_file(), "{name} is gone");
+        }
+        // And what is written there now is whole.
+        folder.write(OsStr::new("a.toml"), b"new").unwrap();
+        assert_eq!(fs::read(at("a.toml")).unwrap(), b"new");
         fs::remove_dir_all(&dir).unwrap();
     }
 }
