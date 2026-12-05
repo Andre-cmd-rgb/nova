@@ -251,3 +251,30 @@ ALLOWED_SKIPS=(
   done
   ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}" >&2; return 1; }
 }
+
+# What the docs tell a person to run by hand: a gh workflow run names a
+# workflow that runs so (workflow_dispatch), and each -f a field of it. An
+# input renamed or dropped (promote's arch_qt6_svg, which it now reads from
+# the candidate) fails here, not in a release that cannot wait.
+@test "every gh workflow run in the docs names a workflow run by hand, and fields it takes" {
+  local seen=0 file wf fields field inputs bad=()
+  while IFS=: read -r file wf fields; do
+    seen=$((seen + 1))
+    [[ -f $REPO_ROOT/.github/workflows/$wf ]] || { bad+=("$file: $wf is no workflow"); continue; }
+    grep -q '^  workflow_dispatch:' "$REPO_ROOT/.github/workflows/$wf" || { bad+=("$file: $wf runs not by hand"); continue; }
+    # Its inputs: the keys six spaces in, under workflow_dispatch.
+    inputs=$(awk '/^  workflow_dispatch:/ { on = 1; next } on && /^([^ ]|  ?[^ ])/ { on = 0 }
+      on && /^      [A-Za-z_][A-Za-z0-9_-]*:/ { sub(/^ */, ""); sub(/:.*/, ""); print }' "$REPO_ROOT/.github/workflows/$wf")
+    for field in $fields; do
+      grep -qx -- "$field" <<<"$inputs" || bad+=("$file: $wf takes no $field")
+    done
+  done < <(cd "$REPO_ROOT" && grep -oE 'gh workflow run [A-Za-z0-9_.-]+[^`]*' docs/*.md docs/*/*.md README.md |
+    sed -E 's/^([^:]*):gh workflow run ([^ ]+)(.*)$/\1:\2:\3/' |
+    awk -F: '{ n = split($3, w, " "); f = ""; for (i = 1; i < n; i++) if (w[i] == "-f" || w[i] == "-F" || w[i] == "--field" || w[i] == "--raw-field") { v = w[i + 1]; sub(/=.*/, "", v); f = f " " v } print $1 ":" $2 ":" f }')
+  # A parse that finds none would pass by checking none.
+  [ "$seen" -ge 5 ]
+  [ "${#bad[@]}" -eq 0 ] || {
+    printf '%s\n' "${bad[@]}"
+    false
+  }
+}
