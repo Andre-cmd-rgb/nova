@@ -1573,9 +1573,9 @@ gpg[900]: <email>, <email>, <email>, <email>, <email>" ]
   tar -tzf "${lines[0]}" | grep -q '/doctor.txt$'
   [ "$(cat "$SCRATCH/bashrc")" = 'my shell' ]
   [ "$(cat "$SCRATCH/notes")" = 'my notes' ]
-  # So into a folder given.
+  # So into a folder given, its names of the next half minute taken too.
   mkdir "$SCRATCH/out"
-  for at in 0 1 2 3 4 5; do
+  for at in $(seq 0 29); do
     ln -s "$SCRATCH/notes" "$SCRATCH/out/nova-report-$(date -d "+$at seconds" +%Y-%m-%d-%H%M%S).tar.gz"
   done
   run doctor --bundle "$SCRATCH/out"
