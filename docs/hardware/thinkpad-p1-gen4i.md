@@ -1446,8 +1446,9 @@ of pressure watched adds its own reasons to wake it. So nova-powerd opens
 the file with the capability set aside (`open_pressure` in `wake.rs`) and
 asks for two seconds: a load from rest is seen within about two seconds,
 not one, and the ladder's first rung, eight seconds of load later, comes up
-to a second later than it did. Heat is no part of it: the long wait is only
-at the lowest tier and 10 °C under anything that acts.
+to two seconds later than it did (the kernel's next two-second tick, where a
+look every second saw the load within one). Heat is no part of it: the long
+wait is only at the lowest tier and 10 °C under anything that acts.
 
 ## Working here
 
