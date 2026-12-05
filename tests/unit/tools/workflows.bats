@@ -343,7 +343,7 @@ ci_parts() {
   # Each part's share, and what it ran kept for the tests job, when a test
   # failed too.
   workflow_step ci.yml check 'Unit tests' | grep -qx "        if: matrix.part == 'unit'"
-  workflow_step ci.yml check 'Unit tests' | grep -qxF '        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test TEST_SHARD=${{ matrix.shard }} TEST_LOG=out/tests'
+  workflow_step ci.yml check 'Unit tests' | grep -qxF '        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test TEST_SHARD=${{ matrix.shard }} TEST_LOG=out/tests BATS_REPORT=out/tests/unit-${{ matrix.shard }}'
   workflow_step ci.yml check "Shell logic and the bar's panels" | grep -qx "        if: matrix.part == 'qml'"
   workflow_step ci.yml check "Shell logic and the bar's panels" | grep -qxF '          SHARD: ${{ matrix.shard }}'
   workflow_step ci.yml check "Shell logic and the bar's panels" | grep -qxF '          files=$(tools/test-shards "$SHARD" tests/qml/*-test.qml | LC_ALL=C sort)'
@@ -615,6 +615,28 @@ $SCRATCH/w.yml:25:           \${{ Inputs.tag }}\"
 $SCRATCH/w.yml:27:         run: echo \${{ GITHUB.ref }}
 $SCRATCH/w.yml:29:         run: *script
 $SCRATCH/w.yml:31:         run: !!str echo" ]
+}
+
+# What bats skipped in CI's strict run, read from its report by
+# tools/skips-check in the step right after, which fails on a skip whose
+# words allowed-skips.txt does not have: a skip from a variable, a $( ) or
+# an eval, which the test above cannot read.
+@test "CI checks what bats skipped in each part of its strict run, in the step after it" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml report after
+  # Each unit part's report by a name of its own under out/tests, as the
+  # tests job gathers every part's out/tests into one folder.
+  report=$(sed -n 's|^ *run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test TEST_SHARD=.* TEST_LOG=out/tests BATS_REPORT=\(.*\)$|\1|p' "$ci")
+  [ "$report" = 'out/tests/unit-${{ matrix.shard }}' ]
+  # From the unit tests' run: line to the end of the step that checks.
+  after=$(awk '/env NOVA_STRICT_TESTS=1 TMPDIR=\/t make test .* BATS_REPORT=/ { on = 1; next }
+    on && seen && /^      - / { exit }
+    on { print; if (/skips-check/) seen = 1 }' "$ci")
+  [ "$(grep -m1 '^ *run:' <<<"$after")" = "        run: sudo -u builder -H tools/skips-check $report/report.tap" ]
+  # In every unit part, on its own report: skips-check counts each file's
+  # skips, and each file runs in one part. A step that may fail without
+  # failing the job, or that runs in another part or only now and then,
+  # would check nothing.
+  [ "$(grep -E '^ *(continue-on-error|if):' <<<"$after")" = "        if: matrix.part == 'unit'" ]
 }
 
 # profiles.bats gives a file another group of the runner's, and skips where

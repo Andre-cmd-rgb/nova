@@ -328,7 +328,19 @@ jobs:
       # tests' paths, in what a tool says, are no longer than below /tmp.
       - name: Unit tests
         if: matrix.part == 'unit'
-        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test TEST_SHARD=${{ matrix.shard }} TEST_LOG=out/tests
+        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test TEST_SHARD=${{ matrix.shard }} TEST_LOG=out/tests BATS_REPORT=out/tests/unit-${{ matrix.shard }}
+
+      # What bats skipped, from its report of the step above: a test skips
+      # only where tests/unit/allowed-skips.txt says why, as workflows.bats
+      # checks each skip as it is written; this finds one whose words text
+      # cannot follow (from a variable, a $( ), an eval). In each unit part,
+      # on that part's report, kept under out/tests by a name of its own (the
+      # tests job gathers every part's out/tests): it counts the skips of
+      # each file, and each file runs in one part, so the parts' checks come
+      # to the same as one of the whole run.
+      - name: The unit tests skipped only where they may
+        if: matrix.part == 'unit'
+        run: sudo -u builder -H tools/skips-check out/tests/unit-${{ matrix.shard }}/report.tap
 
       # In each part that needs it: the App Center's recipes read its catalog
       # from the release build, and the QML tests and the shell's windows run
