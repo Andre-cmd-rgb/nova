@@ -22,11 +22,12 @@
 # For nova update and the App Center (--build), it is built by a user that
 # exists for the build alone, not by you: nova-apps-build, as root through
 # pkexec, which asks you nothing, builds the recipe commit read and approved
-# here, and the root step takes the package from that user's folder alone.
-# Then nothing of yours, a git or a makepkg put first on your PATH, BASH_ENV
-# or LD_PRELOAD, reaches the package root installs. Alone in a terminal, as
-# above, the build is still yours: sudo, which installs it, runs as root
-# whatever you have it run, and is found on the same PATH.
+# here, and the root step takes the package from root's folder for you
+# alone, where that build put it. Then nothing of yours, a git or a makepkg
+# put first on your PATH, BASH_ENV or LD_PRELOAD, reaches the package root
+# installs. Alone in a terminal, as above, the build is still yours: sudo,
+# which installs it, runs as root whatever you have it run, and is found on
+# the same PATH.
 #
 # A recipe is a script that runs as you, and the AUR is open to anyone. Each
 # one built here is remembered (~/.local/state/nova/aur/), and a new release
@@ -74,8 +75,8 @@
 #                                  <file>", "held <app>", "failed <app>" or
 #                                  "unreachable <app>"; a recipe that changed
 #                                  is held, unasked. The build user's
-#                                  (nova-apps-build), its file in that user's
-#                                  folder
+#                                  (nova-apps-build), its file in root's
+#                                  folder for this account
 #   --here                         with --build, build as whoever runs this,
 #                                  into the folder: the build user's own run,
 #                                  which nova-apps-build starts
@@ -520,8 +521,8 @@ build_package() { # app dir out
 # The app's package, built by a user that exists for the build alone
 # (nova-apps-build, as root through pkexec, which asks the person at the
 # computer nothing), from the recipe commit approved here, and the line it
-# lists it with: "built <app> <commit> <file>", its file in that user's
-# folder, or "held" (the recipe changed again since), "failed" or
+# lists it with: "built <app> <commit> <file>", its file in root's folder for
+# this account, or "held" (the recipe changed again since), "failed" or
 # "unreachable". pkexec hands on no environment: the proxy variables go as
 # words. The build's output goes to stderr.
 built_apart() { # app commit

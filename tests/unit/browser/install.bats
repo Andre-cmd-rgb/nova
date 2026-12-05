@@ -12,7 +12,7 @@ setup() {
   setup_scratch
   export NOVA_BROWSER_PENDING="$SCRATCH/var/lib/nova/browser-pending"
   export NOVA_APPS_BUILD=$REPO_ROOT/src/apps/bin/nova-apps-build NOVA_APPS_BUILD_DIR="$SCRATCH/cache/nova-apps-build"
-  export NOVA_APPS_BUILD_RUN=$SCRATCH/run/nova-apps-build
+  export NOVA_APPS_BUILT_DIR=$SCRATCH/cache/nova-apps-built NOVA_APPS_BUILD_RUN=$SCRATCH/run/nova-apps-build
   export NOVA_UPDATE_LOCK="$SCRATCH/run/nova-update.lock" NOVA_LOCK_WAIT=1
   export NOVA_BIN="$SCRATCH/lib" CALLS="$SCRATCH/calls" NOVA_FLATPAK="$SCRATCH/flatpak"
   TRIES=$SCRATCH/var/lib/nova/browser-tries FAILED=$SCRATCH/var/lib/nova/browser-failed
@@ -47,8 +47,11 @@ setup() {
 [[ -z ${BUILT:-} ]] || { : >"$NOVA_APPS_BUILD_DIR/google-chrome/google-chrome-1-1-x86_64.pkg.tar"; echo "$BUILT" >"$NOVA_APPS_BUILD_DIR/google-chrome/result"; }' \
     "$SCRATCH/bin/systemd-run"
   export PATH="$SCRATCH/bin:$PATH"
-  PACKAGE=$REAL_BUILD/google-chrome/google-chrome-1-1-x86_64.pkg.tar
-  export BUILT="built google-chrome $COMMIT $PACKAGE"
+  # The package as the build lists it, and as it is handed back: moved into
+  # root's own folder for root's own runs.
+  BUILT_FILE=$REAL_BUILD/google-chrome/google-chrome-1-1-x86_64.pkg.tar
+  PACKAGE=$NOVA_APPS_BUILT_DIR/root/google-chrome/google-chrome-1-1-x86_64.pkg.tar
+  export BUILT="built google-chrome $COMMIT $BUILT_FILE"
 }
 
 teardown() { teardown_scratch; }
@@ -63,10 +66,12 @@ later() {
   : >"$CALLS"
 }
 
-# Done: no more tries, the build's folder empty, and the timer stopped.
+# Done: no more tries, the build's folder and root's for Chrome empty, and
+# the timer stopped.
 finished() {
   [ ! -e "$TRIES" ]
   [ -z "$(ls -A "$NOVA_APPS_BUILD_DIR")" ]
+  [ ! -e "$NOVA_APPS_BUILT_DIR/root/google-chrome" ]
   grep -qx 'systemctl --no-block stop nova-browser-install.timer' "$CALLS"
 }
 
@@ -252,14 +257,14 @@ finished() {
   [ -L "$NOVA_APPS_BUILD_DIR" ]
   run installer
   [ "$status" -eq 0 ]
-  grep -qx "nova-update-apply --packages-only --package $REAL_BUILD/google-chrome/google-chrome-1-1-x86_64.pkg.tar" "$CALLS"
+  grep -qx "nova-update-apply --packages-only --package $PACKAGE" "$CALLS"
   [ ! -e "$TRIES" ]
   [ ! -e "$NOVA_BROWSER_PENDING" ]
   # Kept from a try before, it goes in too, unbuilt.
   echo ada >"$NOVA_BROWSER_PENDING"
-  mkdir -p "$REAL_BUILD/google-chrome"
+  mkdir -p "${PACKAGE%/*}"
   : >"$PACKAGE"
-  echo "$BUILT" >"$REAL_BUILD/google-chrome/result"
+  echo "built google-chrome $COMMIT $PACKAGE" >"${PACKAGE%/*}/result"
   : >"$CALLS"
   run installer
   [ "$status" -eq 0 ]
@@ -373,7 +378,7 @@ finished() {
   [ "$status" -eq 1 ]
   fails grep -q 'nova-update-apply' "$CALLS"
   later
-  BUILT="built google-chrome not-a-commit $PACKAGE" run installer
+  BUILT="built google-chrome not-a-commit $BUILT_FILE" run installer
   [ "$status" -eq 1 ]
   fails grep -q 'nova-update-apply' "$CALLS"
   [ -e "$NOVA_BROWSER_PENDING" ]

@@ -76,10 +76,11 @@
 # when only the apps are behind, and as --repair never as a partial upgrade
 # (not_partial); with --repair, after the repairs. It takes those two apps
 # alone. A package handed through pkexec (PKEXEC_UID: nova update, Settings,
-# the App Center) must be in the folder of the user that exists for the
-# build alone, under the root-only /var/cache/private (nova-apps-build), in
-# the app's own folder there: no program of the account's, whatever it puts
-# on the account's PATH or in its environment, can have built or changed it.
+# the App Center) must be in root's own folder for that account and app,
+# where nova-apps-build puts what the user that exists for the build alone
+# made (/var/cache/nova-apps-built/<user ID>/<app>): no program of the
+# account's, whatever it puts on the account's PATH or in its environment,
+# and no build of another's, can have built or changed it.
 # One handed through sudo (SUDO_UID: nova apps install in a terminal, and
 # the installer, which build as the account) must be in a build folder of
 # that account's own, directly in /tmp, that only it can open (0700): a
@@ -664,28 +665,31 @@ caller_uid() {
 }
 
 # Whether a package an account hands is where only its build put it.
-# Through pkexec: in the app's folder of the build user's, nova-apps-build's
-# CacheDirectory under /var/cache/private, which is root's and only root
-# opens (0700), so that no account reaches into it; the folders in the way
-# no links. Through sudo: in a build folder of the account's own, directly
-# in /tmp, a folder mktemp made, which only that account can open (0700),
-# in a /tmp that is root's, with the sticky bit, so that no other account
-# can rename the folder; Flatpak apps never see the host's /tmp. sudo runs
-# as root whatever the account has it run, so a build of the account's
-# that a program of its own could change, as nova apps install's in a
-# terminal is, takes nothing from it that the account did not have. Nothing
-# in the file is read here. Root's own runs pass.
+# Through pkexec: in root's folder for that account and app, where
+# nova-apps-build moves the package its build user made once that build is
+# over (/var/cache/nova-apps-built/<user ID>/<app>), root's and only root's
+# to open (0700), the folders in the way no links: no account, and no build
+# of the build user's, whoever asked for it, reaches into it. Through sudo:
+# in a build folder of the account's own, directly in /tmp, a folder mktemp
+# made, which only that account can open (0700), in a /tmp that is root's,
+# with the sticky bit, so that no other account can rename the folder;
+# Flatpak apps never see the host's /tmp. sudo runs as root whatever the
+# account has it run, so a build of the account's that a program of its own
+# could change, as nova apps install's in a terminal is, takes nothing from
+# it that the account did not have. Nothing in the file is read here.
+# Root's own runs pass.
 from_build_folder() { # path
-  local caller dir tmp=$ROOT/tmp private=$ROOT/var/cache/private
+  local caller dir folder tmp=$ROOT/tmp built=$ROOT/var/cache/nova-apps-built
   caller=$(caller_uid)
   [[ -n $caller ]] || return 0
   dir=${1%/*}
   [[ $1 == /* ]] || return 1
   if [[ -n ${PKEXEC_UID:-} ]]; then
-    [[ $dir == "$private/nova-apps-build/$(package_name "$1")" ]] || return 1
-    [[ -d $private && ! -L $private && $(stat -c '%u %a' -- "$private") == "$EUID 700" ]] || return 1
-    [[ -d ${dir%/*} && ! -L ${dir%/*} && -d $dir && ! -L $dir ]]
-    return
+    [[ $caller =~ ^[0-9]+$ && $dir == "$built/$caller/$(package_name "$1")" ]] || return 1
+    for folder in "$built" "${dir%/*}" "$dir"; do
+      [[ -d $folder && ! -L $folder && $(stat -c '%u %a' -- "$folder") == "$EUID 700" ]] || return 1
+    done
+    return 0
   fi
   [[ ${dir%/*} == "$tmp" && ${dir##*/} =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || return 1
   [[ -d $tmp && ! -L $tmp && -k $tmp && $(stat -c %u -- "$tmp") == "$EUID" ]] || return 1
@@ -695,7 +699,7 @@ from_build_folder() { # path
 # Where from_build_folder takes a package from, for the caller there is.
 build_folder_said() {
   if [[ -n ${PKEXEC_UID:-} ]]; then
-    echo "the build user's folder for it, in /var/cache/private/nova-apps-build"
+    echo "root's folder for it and the account that asked, in /var/cache/nova-apps-built"
   else
     echo "a build folder in /tmp that only the account that asked can open"
   fi

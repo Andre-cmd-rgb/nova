@@ -9,12 +9,13 @@ load ../test_helper
 setup() {
   setup_scratch
   export NOVA_ROOT=$SCRATCH/root
-  # Where a package is built: the build user's folder for each app, under
-  # the root-only /var/cache/private (BUILT_ROOT), as nova update and the
-  # App Center hand it through pkexec (built_package); Chrome's is BUILT.
-  # And the folder of the account's own in /tmp that nova apps install
-  # builds in, in a terminal, and hands through sudo (private_tmp).
-  BUILT_ROOT=$NOVA_ROOT/var/cache/private/nova-apps-build
+  # Where a package waits: root's folder for this account (BUILT_ROOT), a
+  # folder for each app in it, where nova-apps-build moves what its build
+  # user made, as nova update and the App Center hand it through pkexec
+  # (built_package); Chrome's is BUILT. And the folder of the account's own
+  # in /tmp that nova apps install builds in, in a terminal, and hands
+  # through sudo (private_tmp).
+  BUILT_ROOT=$NOVA_ROOT/var/cache/nova-apps-built/$(id -u)
   BUILT=$BUILT_ROOT/google-chrome
   ACCOUNT_BUILT=$NOVA_ROOT/tmp/nova-apps-out.Test01
   kver=7.2.11-arch-nova
@@ -2475,12 +2476,13 @@ STUB
 
 # Chrome and VS Code, built by nova update for Settings before it asks for
 # root, go in with the same authentication. Built as nova update has them
-# built: by the build user, into its folder for the app, under the scratch
-# root's /var/cache/private, which only root opens (0700).
+# built: by the build user, then moved into root's folder for this account
+# and the app, under the scratch root's /var/cache/nova-apps-built, which
+# only root opens (0700).
 built_package() { # file name [the name inside] -> its path
   local inner=${2:-${1%-*-*-*}} dir=$BUILT_ROOT/${1%-*-*-*}
   mkdir -p "$dir"
-  chmod 700 "$NOVA_ROOT/var/cache/private"
+  chmod 700 "${BUILT_ROOT%/*}" "$BUILT_ROOT" "$dir"
   mkdir -p "$SCRATCH/build/.pkg"
   printf 'pkgname = %s\npkgver = 1-1\n' "$inner" >"$SCRATCH/build/.pkg/.PKGINFO"
   (cd "$SCRATCH/build/.pkg" && bsdtar -acf "$dir/$1" .PKGINFO)
@@ -2784,19 +2786,22 @@ pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/vis
 # The follow-up to the recheck of 2026-12-05: a package handed through
 # pkexec (nova update, Settings, the App Center) came from a folder of the
 # account's own in /tmp, built there by a git and a makepkg that a program of
-# the account's could put first on its PATH. It is taken now only from the
-# build user's folder for the app, which no account reaches. Through sudo
-# (nova apps install in a terminal, the installer), only from a build folder
-# of the account's own directly in /tmp, which only it can open: B2 of the
-# security sweep of 2026-12-04, where nova update built Chrome in ~/.cache,
-# and a Flatpak app given the home or cache folder could swap the package
-# while the password was asked. The copy root makes is what is checked and
-# installed.
-@test "a package handed through pkexec is taken only from the build user's folder for it, and through sudo only from a build folder of the account's own in /tmp" {
+# the account's could put first on its PATH. It is built now by a user of
+# its own, and taken only from root's folder for the account and app, where
+# nova-apps-build moves it once that build is over: not from the build
+# user's own folder, which every build, whoever asked for it, could write
+# (review192), nor another account's. Through sudo (nova apps install in a
+# terminal, the installer), only from a build folder of the account's own
+# directly in /tmp, which only it can open: B2 of the security sweep of
+# 2026-12-04, where nova update built Chrome in ~/.cache, and a Flatpak app
+# given the home or cache folder could swap the package while the password
+# was asked. The copy root makes is what is checked and installed.
+@test "a package handed through pkexec is taken only from root's folder for that account and app, and through sudo only from a build folder of the account's own in /tmp" {
   prepare_update
   lists_read
-  local chrome name=google-chrome-141.0-1-x86_64.pkg.tar.zst bad uid caller
+  local chrome name=google-chrome-141.0-1-x86_64.pkg.tar.zst bad uid other folder
   uid=$(id -u)
+  other=$NOVA_ROOT/var/cache/nova-apps-built/$((uid + 1))/google-chrome
   chrome=$(built_package "$name")
   private_tmp
   cp "$chrome" "$ACCOUNT_BUILT/"
@@ -2806,27 +2811,34 @@ pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/vis
   chmod 700 "$SCRATCH/home/.cache/nova/update-build.Test01"
   cp "$chrome" "$SCRATCH/home/.cache/nova/update-build.Test01/"
   # Through pkexec: the account's folder in /tmp, as nova update built it
-  # until now; another app's folder of the build user's, or deeper in its
-  # own; the folder through the link systemd makes to it.
-  mkdir -p "$BUILT_ROOT/visual-studio-code-bin" "$BUILT/deeper"
-  cp "$chrome" "$BUILT_ROOT/visual-studio-code-bin/"
-  cp "$chrome" "$BUILT/deeper/"
+  # until 12-05; the build user's own folder for the app, which every build
+  # writes, as it was taken from until now, and through the link systemd
+  # makes to it; another account's folder; another app's of this account's,
+  # or deeper in its own.
+  mkdir -p "$NOVA_ROOT/var/cache/private/nova-apps-build/google-chrome" "$other" "$BUILT_ROOT/visual-studio-code-bin" "$BUILT/deeper"
+  chmod 700 "$NOVA_ROOT/var/cache/private" "${other%/*}" "$other" "$BUILT_ROOT/visual-studio-code-bin" "$BUILT/deeper"
   ln -s private/nova-apps-build "$NOVA_ROOT/var/cache/nova-apps-build"
+  for folder in "$NOVA_ROOT/var/cache/private/nova-apps-build/google-chrome" "$other" "$BUILT_ROOT/visual-studio-code-bin" "$BUILT/deeper"; do
+    cp "$chrome" "$folder/"
+  done
   for bad in "$ACCOUNT_BUILT/$name" "$SCRATCH/home/.cache/nova/update-build.Test01/$name" \
-    "$BUILT_ROOT/visual-studio-code-bin/$name" "$BUILT/deeper/$name" "$NOVA_ROOT/var/cache/nova-apps-build/google-chrome/$name"; do
+    "$NOVA_ROOT/var/cache/private/nova-apps-build/google-chrome/$name" "$NOVA_ROOT/var/cache/nova-apps-build/google-chrome/$name" \
+    "$other/$name" "$BUILT_ROOT/visual-studio-code-bin/$name" "$BUILT/deeper/$name"; do
     rm -f "$SCRATCH/calls"
     run env PATH="$SCRATCH/bin:$PATH" PKEXEC_UID="$uid" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$bad"
     [ "$status" -eq 1 ]
-    [[ $output == *"bad --package: $bad is not in the build user's folder for it, in /var/cache/private/nova-apps-build"* ]]
+    [[ $output == *"bad --package: $bad is not in root's folder for it and the account that asked, in /var/cache/nova-apps-built"* ]]
     [ ! -e "$SCRATCH/calls" ]
     [ -z "$(ls "$NOVA_ROOT/var/tmp" 2>/dev/null)" ]
   done
-  # A private folder others can open would let them change it; nor is the
-  # app's folder a link.
-  chmod 0755 "$NOVA_ROOT/var/cache/private"
-  run env PATH="$SCRATCH/bin:$PATH" PKEXEC_UID="$uid" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
-  [ "$status" -eq 1 ]
-  chmod 0700 "$NOVA_ROOT/var/cache/private"
+  # A folder on the way that others can open would let them change it; nor
+  # is one a link.
+  for folder in "${BUILT_ROOT%/*}" "$BUILT_ROOT" "$BUILT"; do
+    chmod 0755 "$folder"
+    run env PATH="$SCRATCH/bin:$PATH" PKEXEC_UID="$uid" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
+    [ "$status" -eq 1 ]
+    chmod 0700 "$folder"
+  done
   mv "$BUILT" "$BUILT_ROOT/real"
   ln -s real "$BUILT"
   run env PATH="$SCRATCH/bin:$PATH" PKEXEC_UID="$uid" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"

@@ -1139,9 +1139,10 @@ package_version() { # app file
 
 # Chrome and VS Code, behind (or Chrome missing, with --apps-install), built by
 # a user that exists for the build alone (nova apps install --build, through
-# nova-apps-build), in its folder under the root-only /var/cache/private,
-# the only place nova-update-apply takes a package from through pkexec: no
-# program of the account's can have changed it. Their files are in packages
+# nova-apps-build), then moved into root's folder for this account
+# (/var/cache/nova-apps-built), the only place nova-update-apply takes a
+# package from through pkexec: no program of the account's, nor another's
+# build, can have changed it. Their files are in packages
 # afterwards, for the root step, and each app built is in built as "<app>
 # <commit> <file>". What stopped the build (watch_build) leaves the app it
 # was at, and those after it, as they are: the build user's build stops as

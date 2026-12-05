@@ -17,8 +17,9 @@
 # built by a user that exists for the build alone, as nova update's and the
 # App Center's are (nova-apps-build: systemd-run's DynamicUser, in a folder
 # only it can write, under the root-only /var/cache/private, with no home or
-# device in sight, for an hour at most), and the package goes in from there
-# as Settings' and the App Center's do (nova-update-apply --packages-only):
+# device in sight, for an hour at most). The package, moved into root's own
+# folder once the build is over, goes in from there as Settings' and the App
+# Center's do (nova-update-apply --packages-only):
 # never as a partial upgrade, nor while an update runs. The recipe is the one
 # this release was read against at a new version, or it is not built (nova
 # apps install's /usr/share/nova/aur/google-chrome). Its commit is then
@@ -26,14 +27,15 @@
 # update builds the next release unasked.
 #
 # A try that fails says why in the journal, and the next costs little: the
-# downloads and a package that built but did not go in stay in the build's
-# folder (nova-apps-build --keep). The next try waits 3 minutes, then 15,
-# then an hour; the fifth failure gives up, and the file becomes
+# downloads stay in the build's folder, and a package that built but did not
+# go in in root's (nova-apps-build --keep, which hands back none that a
+# build left anywhere else). The next try waits 3 minutes, then 15, then an
+# hour; the fifth failure gives up, and the file becomes
 # /var/lib/nova/browser-failed, so that the welcome and the App Center offer
-# Chrome again. A Nova update
-# that holds the update's lock is waited for, half an hour at most, and is no
-# failure. Once done, either way, the folder is emptied and the timer stops;
-# at the next start, the file gone, its condition keeps it off.
+# Chrome again. A Nova update that holds the update's lock is waited for,
+# half an hour at most, and is no failure. Once done, either way, the
+# folders are emptied and the timer stops; at the next start, the file gone,
+# its condition keeps it off.
 set -euo pipefail
 # As root, commands come from root's own folders alone, whatever PATH it was
 # given: sudo keeps the caller's (tests/unit/tools/installed-tree.bats).
@@ -162,7 +164,7 @@ failed() { # why
 }
 
 # A result line of a package the build made, as nova-apps-build checked it:
-# a commit, and a file in the build user's folder.
+# a commit, and a file in root's own folder for it.
 built_line() { # line
   [[ $1 =~ ^built\ $APP\ [0-9a-f]{40,64}\ /[^[:space:]]+$ ]]
 }

@@ -285,9 +285,9 @@ install_arch() { # source json
 install_nova() { # source json
   local package result kind commit file
   package=$(jq -r .package <<<"$1")
-  # The package is built by a user that exists for the build alone, in its
-  # folder under the root-only /var/cache/private, where nova-update-apply
-  # takes it from (nova apps install --build, through nova-apps-build). Its
+  # The package is built by a user that exists for the build alone, then
+  # moved into root's folder for this account, where nova-update-apply takes
+  # it from (nova apps install --build, through nova-apps-build). Its
   # list, here, is gone as this ends (on_exit): in /tmp, which only this
   # account can open, never ~/.cache, where a Flatpak app given the cache
   # folder could change it.

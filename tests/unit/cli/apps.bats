@@ -46,18 +46,19 @@ setup() {
 # this account, with an environment of pkexec's own (the caller's ID, a
 # PATH of its own) and the helper's seams, its folder linked into private/
 # as systemd links a DynamicUser's; systemd-run runs the build in place,
-# with what it is told to set and nothing else, the AUR this test's.
+# with what it is told to set and nothing else, the AUR this test's. The
+# package ends in root's folder for this account (BUILT_IN).
 build_user() {
   export NOVA_APPS_BUILD=$REPO_ROOT/src/apps/bin/nova-apps-build
-  BUILT_IN=$SCRATCH/var/cache/private/nova-apps-build
-  mkdir -p "$BUILT_IN"
+  BUILT_IN=$SCRATCH/var/cache/nova-apps-built/$(id -u)
+  mkdir -p "$SCRATCH/var/cache/private/nova-apps-build"
   chmod 700 "$SCRATCH/var/cache/private"
   ln -sfn private/nova-apps-build "$SCRATCH/var/cache/nova-apps-build"
   stub pkexec 'echo "pkexec $*" >>"$CALLS"
     [[ ! -e $SCRATCH/no-pkexec ]] || { echo "Error executing command as another user: Not authorized" >&2; exit 127; }
     exec /usr/bin/env -i PATH="$SCRATCH/bin:/usr/bin" PKEXEC_UID="$(id -u)" CALLS="$CALLS" \
-      NOVA_APPS_BUILD_DIR="$SCRATCH/var/cache/nova-apps-build" NOVA_APPS_BUILD_RUN="$SCRATCH/run/nova-apps-build" \
-      NOVA_BIN='"$(printf %q "$REPO_ROOT/src/cli/bin")"' "$@"'
+      NOVA_APPS_BUILD_DIR="$SCRATCH/var/cache/nova-apps-build" NOVA_APPS_BUILT_DIR="$SCRATCH/var/cache/nova-apps-built" \
+      NOVA_APPS_BUILD_RUN="$SCRATCH/run/nova-apps-build" NOVA_BIN='"$(printf %q "$REPO_ROOT/src/cli/bin")"' "$@"'
   stub systemd-run 'printf "%s\n" "$@" >"$SCRATCH/unit"
     env=()
     while (($#)) && [[ $1 != -- ]]; do

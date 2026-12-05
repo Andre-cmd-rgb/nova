@@ -22,8 +22,18 @@
 # /var/cache/private), with no home or device in sight, for an hour at most,
 # with nothing of the account's environment but its proxy. Its git and
 # makepkg are root's, found on systemd's PATH, and run as nova apps install
-# runs them (--here). nova-update-apply takes a package an account hands it
-# through pkexec from that folder alone.
+# runs them (--here).
+#
+# Every build is that same user's, whoever asked for it, and a recipe is a
+# script it runs. So once the build has stopped, and nothing of that user's
+# runs, the package is moved into a folder of root's own for whoever asked
+# (/var/cache/nova-apps-built/<their user ID>/<app>, root's own runs' in
+# root/), made root's, and everything else the build user has is wiped:
+# its home and what it remembers among them. No build can then change a
+# package another asked for, or one it made earlier, nor plant one for
+# nova-browser-install, which takes one from root's folder alone (--keep).
+# nova-update-apply takes a package an account hands it through pkexec from
+# that account's folder alone.
 #
 # An account asks through pkexec (org.nova.apps-build), which asks the person
 # at the computer nothing: this builds one of the two apps and installs
@@ -44,12 +54,12 @@
 # processes, and their signal cannot reach this, root's), the build is
 # stopped within a second, as it is when this is.
 #
-# The app's folder, the package and its result, goes at the app's next
-# build; the downloads go after each build, and a day after they last
-# changed (systemd-tmpfiles, nova.conf). --keep, root's, keeps the downloads,
-# and hands back a package an earlier build made, rather than build it
-# again (nova-browser-install, between its tries); --wipe empties the app's
-# folder and the downloads, once it is in.
+# The package waits in root's folder until the next build for the same
+# account and app, or a day after it last changed (systemd-tmpfiles,
+# nova.conf). --keep, root's, keeps the downloads, and hands back a package
+# an earlier build of root's made, rather than build it again
+# (nova-browser-install, between its tries); --wipe empties root's folder
+# for the app and the build user's, once it is in.
 #
 # Exit status: 0 built; 1 not; 2 bad arguments.
 set -euo pipefail
@@ -62,10 +72,11 @@ set -euo pipefail
 if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
 # What this makes is root's alone: the lock, which another account could
-# otherwise hold for ever.
+# otherwise hold for ever, the packages' folders.
 umask 077
 
 BUILD=${NOVA_APPS_BUILD_DIR:-/var/cache/nova-apps-build}
+OUT=${NOVA_APPS_BUILT_DIR:-/var/cache/nova-apps-built}
 RUN=${NOVA_APPS_BUILD_RUN:-/run/nova-apps-build}
 BIN=${NOVA_BIN:-/usr/lib/nova/bin}
 UNIT=nova-apps-build.service
@@ -108,9 +119,12 @@ while (($#)); do
   shift
 done
 ((keep + wipe < 2)) && [[ -z $commit || $wipe == 0 ]] || usage
+# Whose the package is: the account's that asked through pkexec, or root's.
+who=root
 # An account: one build, of the commit it approved, and nothing else.
 if [[ -n ${PKEXEC_UID:-} ]]; then
-  [[ -n $commit ]] && ((keep + wipe == 0)) || usage
+  [[ $PKEXEC_UID =~ ^[0-9]{1,10}$ && -n $commit ]] && ((keep + wipe == 0)) || usage
+  who=$PKEXEC_UID
 fi
 
 mkdir -p "$RUN"
@@ -127,10 +141,24 @@ fi
 # build.
 real_build() { (cd -P -- "$BUILD" 2>/dev/null && pwd); }
 
-# What the build left, removed as root: rm follows no link the build put
-# there, and passes over a folder it made read-only.
-wipe() { # folder...
-  rm -rf -- "$@"
+# Everything the build user has, its home and what it remembers among them,
+# removed as root: rm follows no link the build put there, and passes over
+# a folder it made read-only. Root's own downloads stay between its tries
+# (--keep).
+clear_build() {
+  local real
+  real=$(real_build) || return 0
+  if ((keep)); then
+    find "$real" -mindepth 1 -maxdepth 1 ! -name sources -exec rm -rf -- {} +
+  else
+    find "$real" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+  fi
+}
+
+# The name makepkg gives one of the app's packages.
+package_name() { # name
+  local LC_ALL=C
+  [[ $1 =~ ^$app-([0-9]+:)?[A-Za-z0-9._+~]+-[0-9]+(\.[0-9]+)?-(x86_64|any)\.pkg\.tar(\.[a-z0-9]+)?$ ]]
 }
 
 # The line the build listed for the app in its folder (nova apps install's
@@ -154,20 +182,51 @@ result_line() {
   [[ $got =~ ^[0-9a-f]{40,64}$ && (-z $commit || $got == "$commit") && -z $rest ]] || return 1
   [[ $file != "$BUILD/$app/"* ]] || file=$dir/${file#"$BUILD/$app/"}
   [[ $file == "$dir/"* ]] || return 1
-  local LC_ALL=C name=${file#"$dir/"}
-  [[ $name =~ ^$app-([0-9]+:)?[A-Za-z0-9._+~]+-[0-9]+(\.[0-9]+)?-(x86_64|any)\.pkg\.tar(\.[a-z0-9]+)?$ ]] || return 1
+  package_name "${file#"$dir/"}" || return 1
   [[ -f $file && ! -L $file ]] || return 1
+  echo "built $app $got $file"
+}
+
+# The package of a build line, moved into the folder of root's own for whoever
+# asked, made root's, readable by root alone: no later build, whoever's, can
+# change it, through a link of its own to the file either. Its line then.
+deliver() { # built-line
+  local got file dest
+  read -r _ _ got file <<<"$1"
+  dest=$OUT/$who/$app
+  mkdir -p "$OUT/$who"
+  [[ ! -L $OUT && ! -L $OUT/$who ]] || return 1
+  chmod 700 "$OUT" "$OUT/$who"
+  rm -rf -- "$dest"
+  mkdir "$dest"
+  mv -T -- "$file" "$dest/${file##*/}"
+  ((EUID != 0)) || chown 0:0 -- "$dest/${file##*/}"
+  chmod 600 -- "$dest/${file##*/}"
+  echo "built $app $got $dest/${file##*/}" >"$dest/result"
+  echo "built $app $got $dest/${file##*/}"
+}
+
+# A package an earlier build of root's own made, which did not go in then:
+# the line it was handed back with, in root's folder for the app, which no
+# build can write.
+kept_line() {
+  local dir=$OUT/root/$app line got file rest
+  [[ $who == root && -d $dir && ! -L $dir && -f $dir/result && ! -L $dir/result ]] || return 1
+  line=$(grep -m 1 -E "^built $app " "$dir/result") || return 1
+  read -r _ _ got file rest <<<"$line"
+  [[ $got =~ ^[0-9a-f]{40,64}$ && -z $rest && $file == "$dir/"* ]] || return 1
+  package_name "${file#"$dir/"}" && [[ -f $file && ! -L $file ]] || return 1
   echo "built $app $got $file"
 }
 
 # Done with the app, its package in (nova-browser-install).
 if ((wipe)); then
-  wipe "$BUILD/$app" "$BUILD/sources"
+  rm -rf -- "${OUT:?}/$who/$app"
+  clear_build
   exit 0
 fi
 
-# A package an earlier build made, which did not go in then (--keep).
-if ((keep)) && line=$(result_line) && [[ $line == built* ]]; then
+if ((keep)) && line=$(kept_line); then
   say "$app was built before and is not in yet: that package goes in"
   echo "$line"
   exit 0
@@ -186,8 +245,8 @@ trap stop TERM INT HUP
 # ended its service): this holds the lock, so no other run owns it.
 if systemctl --quiet is-active "$UNIT" 2>/dev/null; then systemctl stop "$UNIT" >/dev/null 2>&1 || true; fi
 
-wipe "$BUILD/$app"
-((keep)) || wipe "$BUILD/sources"
+clear_build
+rm -rf -- "${OUT:?}/$who/$app"
 approve=()
 [[ -z $commit ]] || approve=(--approve "$app=$commit")
 say "building $app from its AUR recipe, as a user of its own"
@@ -211,8 +270,13 @@ while kill -0 "$build_pid" 2>/dev/null; do
   sleep 1 || true
 done
 wait "$build_pid" 2>/dev/null || true
-((keep)) || wipe "$BUILD/sources"
 
-line=$(result_line) || line="failed $app"
+line="failed $app"
+if line=$(result_line); then
+  [[ $line != built* ]] || line=$(deliver "$line") || line="failed $app"
+else
+  line="failed $app"
+fi
+clear_build
 echo "$line"
 [[ $line == built* ]]
