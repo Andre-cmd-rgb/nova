@@ -18,6 +18,11 @@ import "Asked.js" as Asked
 // could not read the settings, unless a change's failure is being said. A
 // change whose command failed, or could not start, goes at once, with its
 // failure said, and the read after has it as it is.
+//
+// The displays alone are read again (loadDisplays: `nova monitor list
+// --json`) as Hyprland says they changed (DisplaysWatch), and when the
+// Displays page asks. Between that and a read of the whole, the displays
+// shown are the ones of the read begun last.
 QtObject {
   id: settings
 
@@ -43,10 +48,55 @@ QtObject {
     else startRead()
   }
 
+  // The reads of the displays alone begun; the one whose displays <read>
+  // has; that count as the read of the whole under way began, and as the
+  // one <read> has began. The read begun last wins.
+  property int displaysAsked: 0
+  property int displaysHad: 0
+  property int wholeFrom: 0
+  property int wholeHad: 0
+
   function startRead() {
     readFrom = done
+    wholeFrom = displaysAsked
     stateProc.heard = false
     stateProc.running = true
+  }
+
+  // Reads the displays again, or, while a read of them runs, once more after
+  // it: that one may have begun before the change.
+  function loadDisplays() {
+    if (displaysProc.running) {
+      displaysProc.owed = true
+      return
+    }
+    displaysAsked += 1
+    displaysProc.number = displaysAsked
+    displaysProc.heard = false
+    displaysProc.running = true
+  }
+
+  // A read of the displays is done: <text> is what it printed, null for one
+  // that never started. One that gives nothing usable keeps what is shown.
+  function displaysEnded(text, number) {
+    var parsed = null
+    try {
+      parsed = JSON.parse(String(text))
+    } catch (e) {
+      // Kept as it was.
+    }
+    // A read of the whole begun after this one began has newer displays.
+    if (parsed && typeof parsed === "object" && Array.isArray(parsed.displays) && number > wholeHad) {
+      var next = {}
+      for (var key in read) next[key] = read[key]
+      next.displays = parsed
+      read = next
+      displaysHad = number
+    }
+    if (displaysProc.owed) {
+      displaysProc.owed = false
+      Qt.callLater(loadDisplays)
+    }
   }
 
   readonly property string readFailure: "Could not read the settings."
@@ -62,6 +112,9 @@ QtObject {
     }
     if (parsed && typeof parsed === "object") {
       asked = asked.filter(function (change) { return change.number > readFrom })
+      // A read of the displays begun after this one began is newer.
+      if (displaysHad > wholeFrom && read.displays !== undefined) parsed.displays = read.displays
+      wholeHad = wholeFrom
       read = parsed
       loaded = true
       if (failure === readFailure) failure = ""
@@ -130,6 +183,27 @@ QtObject {
     onRunningChanged: if (!running && !heard) {
       heard = true
       settings.readEnded(null)
+    }
+  }
+
+  property Process displaysProc: Process {
+    property int number: 0
+    // Whether this read was heard to exit, and whether another is owed
+    // after it.
+    property bool heard: false
+    property bool owed: false
+    command: ["nova-monitor", "list", "--json"]
+    stdout: StdioCollector {
+      id: displaysOutput
+      waitForEnd: true
+    }
+    onExited: {
+      heard = true
+      settings.displaysEnded(displaysOutput.text, number)
+    }
+    onRunningChanged: if (!running && !heard) {
+      heard = true
+      settings.displaysEnded(null, number)
     }
   }
 

@@ -143,6 +143,7 @@ cmd_list() {
               else ([.make, .model] | map(select(. != null and . != "")) | join(" ")) as $m | if $m != "" then $m else .name end end),
       internal: (.name | internal),
       enabled: (.disabled != true), focused: (.focused == true),
+      mirrorOf: (if (.mirrorOf // "none") == "none" then "" else .mirrorOf end),
       width, height, refresh: .refreshRate, scale, x, y, transform,
       mode: "\(.width)x\(.height)@\(.refreshRate * 100 | round / 100)",
       logicalWidth: (if .disabled then 0 else logical.w end), logicalHeight: (if .disabled then 0 else logical.h end),
