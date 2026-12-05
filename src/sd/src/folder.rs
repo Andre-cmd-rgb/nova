@@ -21,13 +21,17 @@
 //!   removed through the folder it is in: a link in it is removed, never
 //!   followed.
 //! - What a process killed midway left (a name beginning `.nova-`, then the
-//!   process's number) goes when the folder is next opened. A name of
-//!   Nova's another took first is passed over, never written through.
+//!   process's number) goes when the folder is next opened. The names Nova
+//!   writes under first carry 64 bits no other program can guess, so none
+//!   can take them all first; one taken is passed over, never written
+//!   through.
 //!
 //! The flags are x86_64's, which Nova is built for alone.
 
+use std::collections::hash_map::RandomState;
 use std::ffi::{c_char, CString, OsStr};
 use std::fs::{self, File};
+use std::hash::{BuildHasher, Hasher};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
@@ -77,6 +81,14 @@ extern "C" {
 
 /// The files this process has begun, for their names.
 static BEGUN: AtomicU64 = AtomicU64::new(0);
+
+/// 64 bits no other program can guess: <n> hashed (SipHash) under the keys
+/// std draws from the kernel's randomness for this process.
+fn unguessable(n: u64) -> u64 {
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u64(n);
+    hasher.finish()
+}
 
 /// A folder, open.
 pub struct Folder {
@@ -304,14 +316,17 @@ impl Folder {
         placed.map_err(|e| at(&to, e))
     }
 
-    /// <make> done with a name of this process's own, `.nova-<pid>-<n>`, one
-    /// that nothing in it has: one taken already (another put a file or a
-    /// link there first) is passed over for the next, a few times.
+    /// <make> done with a name of this process's own,
+    /// `.nova-<pid>-<n>-<64 bits>`, one that nothing in it has: one taken
+    /// already (another put a file or a link there first) is passed over for
+    /// the next, a few times. Without the bits, which no other program can
+    /// guess, another could take the next few names first, and every write
+    /// would fail.
     fn begin<T>(&self, make: impl Fn(&str) -> io::Result<T>) -> io::Result<(String, T)> {
         let mut tries = 0;
         loop {
             let n = BEGUN.fetch_add(1, Ordering::Relaxed);
-            let name = format!(".nova-{}-{n}", process::id());
+            let name = format!(".nova-{}-{n}-{:016x}", process::id(), unguessable(n));
             match make(&name) {
                 Ok(made) => return Ok((name, made)),
                 Err(e) if e.raw_os_error() == Some(EEXIST) && tries < 16 => tries += 1,
@@ -585,6 +600,38 @@ mod tests {
         assert_eq!(listed(&dir.join("apps/pages")), ["c.json"]);
         // Nothing of the writing left beside it.
         assert_eq!(listed(&dir.join("apps")), ["pages"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn names_another_took_first_stop_no_write_and_none_is_written_through() {
+        let dir = scratch("planted");
+        let folder = Folder::open(&dir, Path::new("apps")).unwrap();
+        let victim = dir.join("victim");
+        fs::write(&victim, "mine").unwrap();
+        // Every name of this process's a count alone would give it next,
+        // with room for the other tests', each a link to a file of the
+        // user's.
+        let next = BEGUN.load(Ordering::Relaxed);
+        for n in 0..next + 1024 {
+            symlink(
+                &victim,
+                dir.join(format!("apps/.nova-{}-{n}", process::id())),
+            )
+            .unwrap();
+        }
+        folder.write("list.json", b"{}").unwrap();
+        folder
+            .replace_folder("pages", &[("a.json".to_string(), "{}".to_string())])
+            .unwrap();
+        assert_eq!(fs::read(dir.join("apps/list.json")).unwrap(), b"{}");
+        assert!(dir.join("apps/pages/a.json").is_file());
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "mine");
+        // No two names alike, nor guessable from the count.
+        let (a, ()) = folder.begin(|_| Ok(())).unwrap();
+        let (b, ()) = folder.begin(|_| Ok(())).unwrap();
+        assert_ne!(a.rsplit('-').next(), b.rsplit('-').next());
+        assert_eq!(a.rsplit('-').next().unwrap().len(), 16);
         let _ = fs::remove_dir_all(&dir);
     }
 
