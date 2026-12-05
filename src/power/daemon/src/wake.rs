@@ -20,6 +20,10 @@
 //
 // None of them costs anything while nothing happens. Without all four the
 // waits stay a second long, as they always were.
+//
+// A signal that comes between the loop's look at its flags and the wait does
+// not end the wait: a stop or a reload is then seen when it runs out, five
+// seconds at most.
 
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
