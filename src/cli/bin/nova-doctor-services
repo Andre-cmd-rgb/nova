@@ -4,14 +4,18 @@
 # nova:hidden=true
 
 # nova doctor lists the services that failed when it is asked; this says so
-# unasked. nova-doctor-services.timer runs it a minute after login, which is
-# when what failed as the computer started shows, and every ten minutes after,
-# for what fails later. Each unit is said once a boot: not at every run, nor
-# at the next login. A unit that tries again by itself and fails each time
-# (the GPU's retry, every two minutes) is one failure, not one a run; once it
-# has been seen running, or stopped after a run that went well, a failure
-# after is new, and is said again. Flathub's automatic update is said again
-# only once a run has updated the apps in between (still_failing).
+# unasked. Its unit runs it at login, for what failed as the computer
+# started, and as one of Nova's fails: every nova-*.service, the user's and
+# the system's, starts it when it fails (OnFailure=, data/systemd/install.mk
+# says how), and so does the end of each of limine-snapper-sync's runs. Each
+# unit is said once a boot: not at every run, nor at the next login. A unit
+# that tries again by itself and fails each time (the GPU's retry, every two
+# minutes) is one failure, not one a run; once it has been seen running, or
+# stopped after a run that went well, a failure after is new, and is said
+# again. Flathub's automatic update is said again only once a run has
+# updated the apps in between (still_failing). A notification it could not
+# send (no shell up yet to show it) has it exit 75, and its unit runs it
+# again a little later.
 #
 # What it looks at: Nova's own units, the system's and this user's, in the
 # failed state, and limine-snapper-sync, which puts Nova's snapshots in the boot
@@ -123,7 +127,7 @@ say() { # "<scope> <unit>"...
 # which says what went wrong in the journal (logger -p err) and fails no unit.
 # Those lines, after the cursor the last run left, the newest one said; the
 # cursor moves only once the notification is out, so one that could not be
-# sent is said at the next run.
+# sent is said at the next run. Fails when it could not be sent.
 SNAPSHOT_CURSOR=${XDG_STATE_HOME:-$HOME/.local/state}/nova/snapshots-cursor
 snapshot_errors() {
   local errors cursor=$SNAPSHOT_CURSOR.part
@@ -136,27 +140,20 @@ snapshot_errors() {
       "$(tail -n 1 <<<"$errors" | cut -c1-200)" \
       --exec nova-shell shell summon nova.settings '{"page":"updates"}' >/dev/null 2>&1 || {
       rm -f -- "$cursor"
-      return 0
+      return 1
     }
   fi
   if [[ -f $cursor ]]; then mv -f -- "$cursor" "$SNAPSHOT_CURSOR"; fi
 }
 
-main() {
-  local boot scope unit entry
-  local -a told=() now=() kept=() new=() sent=()
+# One look: the snapshots' errors, then the units failed now (into <now>),
+# said if new, and <told> brought up to date. Uses main's locals. Fails when
+# a notification could not be sent.
+look() {
+  local scope unit entry unsent=0
+  local -a kept=() new=() sent=()
   local -A failing=() said=()
-  boot=$(<"$BOOT_ID")
-  mkdir -p -- "${TOLD%/*}"
-  # Two at once (a login while the timer runs) would both say it.
-  exec {lock}>"$TOLD.lock"
-  flock "$lock"
-  # "boot <id>", then the units said in that boot and failing since, a line
-  # each ("<scope> <unit>").
-  if [[ $(head -n 1 -- "$TOLD" 2>/dev/null) == "boot $boot" ]]; then
-    mapfile -t told < <(tail -n +2 -- "$TOLD")
-  fi
-  snapshot_errors
+  snapshot_errors || unsent=1
   mapfile -t now < <(failed)
   for entry in "${now[@]}"; do failing[$entry]=1; done
   # A unit said before stays said while it fails; one that has recovered is
@@ -174,11 +171,42 @@ main() {
   done
   # Not sent (no shell to show it): said at the next run instead, each
   # notice on its own, so that one sent is not sent again with the other.
-  ((${#new[@]} == 0)) || say "${new[@]}"
-  kept+=("${sent[@]}")
-  [[ ${kept[*]} != "${told[*]}" ]] || return 0
-  { echo "boot $boot"; ((${#kept[@]} == 0)) || printf '%s\n' "${kept[@]}"; } >"$TOLD.part"
-  mv -f -- "$TOLD.part" "$TOLD"
+  if ((${#new[@]})); then
+    say "${new[@]}"
+    kept+=("${sent[@]}")
+    ((${#sent[@]} == ${#new[@]})) || unsent=1
+  fi
+  told=("${kept[@]}")
+  return "$unsent"
+}
+
+main() {
+  local boot unsent=0
+  local -a told=() before=() now=()
+  boot=$(<"$BOOT_ID")
+  mkdir -p -- "${TOLD%/*}"
+  # Two at once (a login as a unit fails) would both say it.
+  exec {lock}>"$TOLD.lock"
+  flock "$lock"
+  # "boot <id>", then the units said in that boot and failing since, a line
+  # each ("<scope> <unit>").
+  if [[ $(head -n 1 -- "$TOLD" 2>/dev/null) == "boot $boot" ]]; then
+    mapfile -t told < <(tail -n +2 -- "$TOLD")
+  fi
+  before=("${told[@]}")
+  # A unit that fails while this looks starts no run of its own: systemd
+  # takes that start for this one, already under way. So it looks again
+  # while the failed units have changed since its look, three times at most.
+  for _ in 1 2 3; do
+    look || unsent=1
+    [[ $(failed) != "$(printf '%s\n' "${now[@]}")" ]] || break
+  done
+  if [[ ${told[*]} != "${before[*]}" ]]; then
+    { echo "boot $boot"; ((${#told[@]} == 0)) || printf '%s\n' "${told[@]}"; } >"$TOLD.part"
+    mv -f -- "$TOLD.part" "$TOLD"
+  fi
+  # A notification not sent: the unit runs this again a little later.
+  ((unsent == 0)) || exit 75
 }
 
 main "$@"

@@ -89,7 +89,7 @@ UNBOUNDED=(
 }
 
 # The ways the tree starts a program as root, each a kind of root_programs.
-ROOT_WAYS=(polkit unit drop-in sleep udev pacman install pam)
+ROOT_WAYS=(polkit unit drop-in sleep udev pacman install pam snapper)
 
 # A unit's commands, a line each: the program, and the programs of Nova's a
 # shell given as the program is told to run (ExecStart=/bin/sh -c '...').
@@ -106,8 +106,8 @@ unit_commands() { # files
 # polkit action's helper, a system unit's command, one a drop-in adds to a
 # unit (Nova's or another package's), a sleep hook, what a udev rule runs
 # (RUN, PROGRAM, IMPORT{program}), a pacman hook's Exec, what the package's
-# own install script runs around an upgrade, and a PAM stack's pam_exec,
-# after its options.
+# own install script runs around an upgrade, a PAM stack's pam_exec, after
+# its options, and a plugin snapper runs at each snapshot.
 root_programs_by() { # way
   local path
   case $1 in
@@ -125,6 +125,7 @@ root_programs_by() { # way
           break
         }
       }' "$ROOT"/etc/pam.d/* ;;
+    snapper) for path in "$ROOT"/usr/lib/snapper/plugins/*; do echo "${path#"$ROOT"}"; done ;;
   esac
 }
 
