@@ -187,6 +187,7 @@ STRICT_TESTS=(
   "tests/unit/tools/apps-recipes-check.bats|pacman libarchive"
   "tests/unit/tools/build-site.bats|cmark-gfm"
   "tests/unit/tools/features-gone.bats|git"
+  "tests/unit/tools/tree-strays.bats|git" # the tree as git lists it
 )
 # What archlinux:base-devel has before the Tools step: base's systemd, bash,
 # glibc and pacman, and pacman's libarchive (bsdtar).
