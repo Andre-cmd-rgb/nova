@@ -312,11 +312,29 @@ with_current() { # name node-props [device-id route]
   [ ! -s "$STATE" ]
 }
 
+# The monitor's name (ELD) comes a moment after its jack says it is there, at
+# a plug and at a wake: the jack alone is no new output.
+@test "a monitor not named yet is no new output; named, it is" {
+  look "{ selected = \"nova_speaker_tuning\", $(nvidia '' yes) }"
+  [ "$output" = 'selected nova_speaker_tuning' ]
+  [ ! -s "$STATE" ]
+  look "{ selected = \"nova_speaker_tuning\", $(nvidia L27h-4A yes) }"
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
+}
+
+@test "named at the plug, then a moment nameless at a wake, with the speakers chosen since: nothing" {
+  look "{ selected = \"nova_speaker_tuning\", $(nvidia L27h-4A yes) }"
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
+  look "{ selected = \"nova_speaker_tuning\", $(nvidia '' yes) }"
+  [ "$output" = 'selected nova_speaker_tuning' ]
+  [ "$(wc -l <"$STATE")" -eq 1 ]
+}
+
 # Intel's SOF card through UCM, its display outputs always there, a port per
 # output; AMD's Radeon one through ALSA's own profiles, its info a table by key.
 @test "Intel's and AMD's display outputs, by the port's type or its name" {
   look '{ nodes = { { ["node.name"] = "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI1__sink", ["device.id"] = "84", ["card.profile.device"] = "2" } },
-    devices = { [84] = { { device = 2, name = "[Out] HDMI1", description = "HDMI / DisplayPort 1 Output", available = "yes", info = { 3, "device.icon_name", "video-display" } } } } }'
+    devices = { [84] = { { device = 2, name = "[Out] HDMI1", description = "HDMI / DisplayPort 1 Output", available = "yes", info = { 4, "device.icon_name", "video-display", "device.product.name", "DELL U2723QE" } } } } }'
   [ "${lines[1]}" = 'selected alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI1__sink' ]
   look '{ nodes = { { ["node.name"] = "alsa_output.pci-0000_c4_00.1.hdmi-stereo-extra2", ["device.id"] = "51", ["card.profile.device"] = "7" } },
     devices = { [51] = { { device = 3, name = "hdmi-output-0", available = "no", info = { ["port.type"] = "hdmi" } },

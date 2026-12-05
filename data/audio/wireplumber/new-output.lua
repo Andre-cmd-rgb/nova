@@ -123,9 +123,13 @@ local HEADSETS = { headset = true, headphone = true, handset = true }
 
 -- What kind of new output a node of the default's candidates is: "display",
 -- "headset", or nil for any other (the laptop's speakers, Bluetooth, a dock's
--- sound, a filter's sink); and the name it is offered under. A display's port counts once a
--- monitor is on it, as its jack says ("yes"), never on an unknown: a card
--- that cannot tell would have its port taken for a display at every start.
+-- sound, a filter's sink); and the name it is offered under. A display's port
+-- counts once a monitor is on it, as its jack says ("yes"), never on an
+-- unknown: a card that cannot tell would have its port taken for a display at
+-- every start. And only once the monitor has said its name (ELD): for a
+-- moment after a plug or a wake the jack says yes before the name comes, and
+-- that nameless moment would be a new output of its own, written as the
+-- user's choice.
 local function classify (props, devices_om)
   local name = props ["node.name"]
   if not name then
@@ -137,6 +141,9 @@ local function classify (props, devices_om)
       return nil
     end
     local monitor = route_info (route.info, "device.product.name") or ""
+    if monitor == "" then
+      return nil
+    end
     return "display", name .. "|" .. monitor
   end
   if props ["device.bus"] == "usb" and HEADSETS [props ["device.form-factor"] or ""] then
