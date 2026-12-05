@@ -30,11 +30,7 @@ teardown() {
   teardown_scratch
 }
 
-needs_systemd() {
-  [[ ! -x /usr/lib/systemd/systemd ]] || return 0
-  [[ -z ${NOVA_STRICT_TESTS:-} ]] || return 1
-  skip "needs systemd"
-}
+needs_systemd() { [[ -x /usr/lib/systemd/systemd ]] || needs systemd; }
 
 # Writes to <file> "<unit> <setting> <value>" for each unit's OnFailure= and
 # OnSuccess= and their job modes, as `systemd --test` loads the <manager>'s
@@ -54,13 +50,9 @@ starts_on_failure() { # file manager unit...
     SYSTEMD_GENERATOR_PATH="$SCRATCH/none" SYSTEMD_ENVIRONMENT_GENERATOR_PATH="$SCRATCH/none" \
     timeout 30 /usr/lib/systemd/systemd --test --"$manager" --unit=the-test.target --no-pager \
     >"$SCRATCH/loaded" 2>"$SCRATCH/systemd.log" || ! grep -q $'^\t→ Unit the-test.target:' "$SCRATCH/loaded"; then
-    # CI asks for the check (NOVA_STRICT_TESTS): there a skip would pass it
-    # unseen.
-    if [[ -n ${NOVA_STRICT_TESTS:-} ]]; then
-      cat "$SCRATCH/systemd.log"
-      return 1
-    fi
-    skip "systemd cannot make a test run here, or prints it differently"
+    # Under NOVA_STRICT_TESTS (CI) needs fails, after systemd's own words.
+    cat "$SCRATCH/systemd.log" >&2
+    needs "a systemd whose --test loads the units and prints them as 262 does"
   fi
   # A unit systemd could not take is printed short, without the settings
   # looked for (a socket's path in a runtime folder too deep is one).
@@ -216,7 +208,7 @@ sc() { env -i XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" PATH=/usr/bin timeout 20 system
 # doctor's script under a stand-in that counts its runs, the notifications
 # and the journal stubbed, and the file it watches a scratch one.
 manager() {
-  alone || skip "a system bus, logind or a user manager answers here: this runs in bin/seal"
+  alone || needs "no system bus, logind or user manager answering, as in bin/seal"
   needs_systemd
   local tree=$ROOT/usr/lib/systemd/user units=$SCRATCH/units dir target
   mkdir -p "$units/graphical-session.target.wants" "$SCRATCH/bin" "$SCRATCH/home" "$SCRATCH/state" "$SCRATCH/none"
@@ -249,9 +241,12 @@ manager() {
     sc is-active --quiet graphical-session.target 2>/dev/null && break
     sleep 0.1
   done
-  # Where a user manager cannot run (a container may give it no cgroup of
-  # its own), the checks of the units above still stand, even strictly.
-  sc is-active --quiet graphical-session.target || skip "no user manager comes up here: $(tail -n 2 "$SCRATCH/manager.log")"
+  # Where a user manager cannot run (CI's container: "the system has not
+  # been booted with systemd"), the checks of the units above still stand.
+  if ! sc is-active --quiet graphical-session.target; then
+    tail -n 2 "$SCRATCH/manager.log" >&2
+    skip "no user manager comes up here"
+  fi
   idle
 }
 
