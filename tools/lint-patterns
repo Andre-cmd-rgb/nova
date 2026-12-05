@@ -192,9 +192,12 @@
 #             or killall with a user and no name (pkill -KILL -u "$USER"). In
 #             any language, a unit's ExecStart= too, out of comments (# and ;,
 #             // and /* */ over lines, Lua's --; in Rust, QML, JavaScript, C
-#             and CSS not inside a string, a string over lines too, a char
-#             literal or a regex). A string or comment that does not close by
-#             the file's end is a finding too: the code after it went unread.
+#             and CSS not inside a string, a char literal or a regex). A Rust
+#             string goes on over lines; in the others only a template
+#             literal or a line ending in \ does. A string that does not
+#             close where it must, on its line or by the file's end, and a
+#             comment still open at the end, are findings too: what came
+#             after could not be read.
 #             What it cannot see is a value carried from line to line: a
 #             list of sessions read into a variable and ended one by one in
 #             a loop below. On 12-04 the session guard, run by a user
@@ -1204,9 +1207,11 @@ fi
 # "terminate" or "kill", or a setting of the shell's, in them are read, and
 # their comments are left out: # and ; (a shell's, a unit's, a config's), //
 # and /* */ (Rust, QML, JavaScript, C; CSS has no //), -- (Lua). In Rust,
-# QML, JavaScript, C and CSS a string is text whatever it holds, over lines
-# too, and so are a char literal and a regex.
-# The patterns here are written so that they do not match themselves.
+# QML, JavaScript, C and CSS a string is text whatever it holds, and so are
+# a char literal and a regex. A Rust string goes on over lines; in the
+# others only a template literal or a line ending in \ does.
+# The patterns and the messages here are written so that they do not match
+# themselves.
 if (($# == 0)); then
   mapfile -t texts < <(git ls-files src data installer theme tools packaging | grep -v '\.md$')
 else
@@ -1221,12 +1226,26 @@ if ((${#texts[@]})); then
       found = 1
     }
 
+    # Text the lint could not tell from code: what it may have hidden.
+    function misread(file, line, what) {
+      printf "%s:%d: logout: %s: if the file is right, teach tools/lint-patterns to read it\n", file, line, what
+      found = 1
+    }
+
     # A string or comment still open at the end of a file: the code after
     # where it opened went unread, most likely past a literal read wrong.
     function unclosed() {
       if (file == "" || (!depth && q == "")) return
-      printf "%s:%d: logout: a %s opened here does not close by the end of the file, so the code after it went unread: if the file is right, teach tools/lint-patterns to read it\n", file, openAt, depth ? "comment" : "string"
-      found = 1
+      misread(file, openAt, "a " (depth ? "comment" : "string") " opened here does not close by the end of the file, so the code after it went unread")
+    }
+
+    # The last few characters of code read, spaces squeezed, over lines too
+    # (tail): whether a / starts a regex or divides. A string, a char
+    # literal or a regex read counts as "a", a value.
+    function mark(t) {
+      if (t == " " || t == "\t") { if (tail ~ / $/) return; t = " " }
+      tail = tail t
+      if (length(tail) > 16) tail = substr(tail, length(tail) - 15)
     }
 
     # The end of a regex of QML\047s or JavaScript\047s that starts at i, or 0.
@@ -1246,60 +1265,69 @@ if ((${#texts[@]})); then
     # out, a // one to the line\047s end (not in CSS) and a /* */ one (nested
     # in Rust), its strings kept, and neither read inside the other. A string
     # is "...", a raw one of Rust\047s (r#"..."#), and \047...\047 or `...` in
-    # QML, JavaScript and CSS. A char literal (\047"\047) and a regex
-    # (/\/\//) are read whole, so a quote or a // in them is text. A comment
-    # (depth) or a string (q; rawEnd for a raw one) still open at the line\047s
-    # end goes on over the next lines, from the line it opened on (openAt):
-    # a string over lines that holds a /* opens no comment.
-    function code(s,   out, i, n, ch, two, k, p) {
+    # QML, JavaScript and CSS. A char literal (\047"\047, \047é\047) and a
+    # regex (/\/\//) are read whole, so a quote or a // in them is text. A /
+    # starts a regex where a value starts: first in the file, after an
+    # operator, a bracket or a comma (not i++), or after return; after a
+    # value (a name, a ) or a string, on the line before too) it divides. A
+    # comment (depth) still open at the line\047s end goes on over the next
+    # lines from the line it opened on (openAt), and so does a string (q;
+    # rawEnd for a raw one) in Rust; in the others only a template literal or
+    # a line ending in \ goes on, and any other string still open is a
+    # finding, as a / read wrong opens one.
+    function code(s,   i, n, ch, two, k, p) {
       out = ""; n = length(s)
       for (i = 1; i <= n; i++) {
         ch = substr(s, i, 1); two = substr(s, i, 2)
         if (depth) {
-          if (two == "*/") { depth--; i++; if (!depth) out = out " " }
+          if (two == "*/") { depth--; i++; if (!depth) { out = out " "; mark(" ") } }
           else if (rust && two == "/*") { depth++; i++ }
           continue
         }
         if (q == "r") {
           k = index(substr(s, i), rawEnd)
-          if (!k) return out substr(s, i)
-          out = out substr(s, i, k - 1 + length(rawEnd)); i += k - 2 + length(rawEnd); q = ""
+          if (!k) { out = out substr(s, i); break }
+          out = out substr(s, i, k - 1 + length(rawEnd)); i += k - 2 + length(rawEnd); q = ""; mark("a")
           continue
         }
         if (q != "") {
           out = out ch
           if (ch == "\\") { out = out substr(s, i + 1, 1); i++ }
-          else if (ch == q) q = ""
+          else if (ch == q) { q = ""; mark("a") }
           continue
         }
         if (two == "//" && !css) break
         if (two == "/*") { depth = 1; openAt = FNR; i++; continue }
         # Rust: r"...", r#"..."#, br"...", no escapes in them.
-        if (rust && (ch == "r" || ch == "b") && (i == 1 || substr(s, i - 1, 1) !~ /[A-Za-z0-9_]/) && match(substr(s, i), /^b?r#*"/)) {
+        if (rust && (ch == "r" || ch == "b") && (i == 1 || substr(s, i - 1, 1) !~ /[A-Za-z0-9_]/) && match(substr(s, i, 40), /^b?r#*"/)) {
           p = substr(s, i, RLENGTH); out = out p; i += RLENGTH - 1
           gsub(/[^#]/, "", p); rawEnd = "\"" p; q = "r"; openAt = FNR
           continue
         }
-        # Rust and C: a char literal, \047"\047, \047\\\047\047, \047\\u{2019}\047; a
-        # lifetime, \047a, is none.
+        # Rust and C: a char literal, \047"\047, \047\\\047\047, \047\\u{2019}\047,
+        # \047é\047 (bytes of its own where awk reads bytes); a lifetime,
+        # \047a, is none.
         if (ch == "\047" && !singles) {
           k = 0
-          if (substr(s, i + 1, 1) == "\\") { k = index(substr(s, i + 3), "\047"); if (k) k += 2 }
+          if (substr(s, i + 1, 1) == "\\") { k = index(substr(s, i + 3, 12), "\047"); if (k) k += 2 }
           else if (substr(s, i + 2, 1) == "\047") k = 2
-          out = out substr(s, i, k + 1); i += k
+          else if (match(substr(s, i + 1, 5), /^[^\001-\177]+\047/)) k = RLENGTH
+          out = out substr(s, i, k + 1); i += k; mark(k ? "a" : ch)
           continue
         }
-        # QML and JavaScript: a regex, where a value starts (first on the
-        # line, after an operator, a bracket or a comma, or after return).
         if (regexes && ch == "/") {
-          p = out; sub(/[[:space:]]+$/, "", p)
-          if (p == "" || p ~ /[-(,=:[!&|?{};+*%<>~^]$/ || p ~ /(^|[^A-Za-z0-9_$])(return|typeof|case|in|of|delete|void|throw|new)$/) {
+          p = tail; sub(/ $/, "", p)
+          if (p == "" || (p ~ /[-(,=:[!&|?{};+*%<>~^]$/ && p !~ /(\+\+|--)$/) || p ~ /(^|[^A-Za-z0-9_$])(return|typeof|case|in|of|delete|void|throw|new)$/) {
             k = regexEnd(s, i)
-            if (k) { out = out substr(s, i, k - i + 1); i = k; continue }
+            if (k) { out = out substr(s, i, k - i + 1); i = k; mark("a"); continue }
           }
         }
         if (ch == "\"" || (singles && (ch == "\047" || ch == "`"))) { q = ch; openAt = FNR }
-        out = out ch
+        out = out ch; mark(ch)
+      }
+      if (q == "\"" || q == "\047") if (!rust && !(match(s, /\\+$/) && RLENGTH % 2)) {
+        misread(FILENAME, openAt, "a string opened here does not close on its line, and only a template literal or a line ending in \\ goes on to the next")
+        q = ""
       }
       return out
     }
@@ -1363,7 +1391,7 @@ if ((${#texts[@]})); then
       singles = FILENAME ~ /\.(qml|js|css)$/
       regexes = FILENAME ~ /\.(qml|js)$/
       lua = FILENAME ~ /\.lua$/
-      depth = 0; q = ""; killAt = 0
+      depth = 0; q = ""; tail = ""; killAt = 0
     }
     {
       line = $0

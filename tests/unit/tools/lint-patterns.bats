@@ -1687,7 +1687,7 @@ EOF2
   [[ $output == *"comment.js:1: logout: a comment opened here does not close"* ]]
 }
 
-@test "logout: words in a string over lines, a nested comment, a regex and after a division are read as what they are" {
+@test "logout: words in a string, a nested comment, a regex and after a division are read as what they are" {
   rs=$(sample text.rs <<'EOF2'
 const HELP: &str = "Usage: nova-x
   reads /usr/share/*.desktop";
@@ -1700,8 +1700,7 @@ EOF2
   qml=$(sample Text.qml <<'EOF2'
 import QtQuick
 Item {
-  property string help: "a // in a string, then
-  more" // loginctl terminate-user, in a comment
+  property string help: "a // in a string" // loginctl terminate-user, in a comment
   property var re: /["']/ // kill-user
   property real half: width / 2 // terminate-seat
 }
@@ -1785,4 +1784,104 @@ EOF2
   run "$LINT" "$sh" "$rs" "$qml"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+}
+
+@test "logout: a 100 KB line of JavaScript is read in a few seconds" {
+  # review142: each / read the whole line back for whether it starts a
+  # regex, which took minutes on a minified file.
+  {
+    printf 'var kill = 1;'
+    for ((i = 0; i < 3000; i++)); do printf 'x=a/b;x=(/a/);y=c/d;z=e/f;w=(g)/h;'; done
+    echo
+  } >"$SCRATCH/min.js"
+  [ "$(wc -c <"$SCRATCH/min.js")" -gt 100000 ]
+  run timeout 10 "$LINT" "$SCRATCH/min.js"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "logout: a division after a value reads on, and a string of QML or JavaScript open at its line's end is a finding" {
+  # review142: a division read as a regex took a quote into it, and the
+  # string it seemed to open went on over the lines below, where a /* in
+  # a string hid the call after it.
+  js=$(sample divide.js <<'EOF2'
+function f(i, user) {
+  var n = i++ / 2; var p = "a/b";
+  var glob = "/usr/share/*.desktop";
+  run(["loginctl", "terminate-user", user]);
+  var e = "*/";
+}
+EOF2
+  )
+  qml=$(sample Divide.qml <<'EOF2'
+import QtQuick
+Item {
+  property real r: parent.width
+                   / 4 + "px/s"
+  property string g: "/usr/share/*.desktop"
+  function f() { Quickshell.execDetached(["loginctl", "kill-user", uid]) }
+  property string h: "*/"
+}
+EOF2
+  )
+  # A string the lint still finds open, read wrong or not, is said, and
+  # the line below is read.
+  open=$(sample open.js <<'EOF2'
+function f(user) {
+  var p = "a/b;
+  var glob = "/usr/share/*.desktop";
+  run(["loginctl", "terminate-user", user]);
+  var e = "*/";
+}
+EOF2
+  )
+  run "$LINT" "$js" "$qml" "$open"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 4 ]
+  [[ $output == *"divide.js:4: logout: this ends every session"* ]]
+  [[ $output == *"Divide.qml:6: logout: this ends every session"* ]]
+  [[ $output == *"open.js:2: logout: a string opened here does not close on its line"* ]]
+  [[ $output == *"open.js:4: logout: this ends every session"* ]]
+}
+
+@test "logout: a template literal, a line ending in a backslash and a Rust string go on over lines" {
+  js=$(sample lines.js <<'EOF2'
+const help = `kill-user
+  is not run here`; // terminate-user
+const s = "a \
+  b"; // kill-user
+EOF2
+  )
+  rs=$(sample lines.rs <<'EOF2'
+const HELP: &str = "kill-user
+  is not run here"; // terminate_user
+EOF2
+  )
+  run "$LINT" "$js" "$rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 2 ]
+  [[ $output == *"lines.js:1: logout: this ends every session"* ]]
+  [[ $output == *"lines.rs:1: logout: this ends every session"* ]]
+  [[ $output != *"does not close"* ]]
+}
+
+@test "logout: a char literal of more than one byte reads the same in any locale" {
+  # review142: under LC_ALL=C gawk reads bytes, and \047é\047 is three: the
+  # quote after it opened a string that hid the rest of the file.
+  rs=$(sample bytes.rs <<'EOF2'
+fn f(proxy: &ManagerProxy) {
+    let q = ['é','"'];
+    let g = "/usr/share/*.desktop";
+    proxy.terminate_user(1000).unwrap();
+    let e = "*/";
+}
+EOF2
+  )
+  for locale in C C.UTF-8; do
+    LC_ALL=$locale run "$LINT" "$rs"
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(grep ': logout: ' <<<"$output")" ]
+    [ "$(wc -l <<<"$output")" -eq 1 ]
+    [[ $output == *"bytes.rs:4: logout: this ends every session"* ]]
+  done
 }
