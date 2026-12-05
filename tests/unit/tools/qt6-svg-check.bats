@@ -43,8 +43,9 @@ EOF
 
 teardown() { teardown_scratch; }
 
-recipe() { # _pkgver pkgrel
+recipe() { # _pkgver pkgrel [epoch]
   printf 'pkgname=qt6-svg\n_pkgver=%s\npkgver=${_pkgver/-/}\npkgrel=%s\n' "$1" "$2" >"$SCRATCH/packaging/qt6-svg/PKGBUILD"
+  [[ -z ${3:-} ]] || echo "epoch=$3" >>"$SCRATCH/packaging/qt6-svg/PKGBUILD"
 }
 check() { # version mode
   PACMAN_QT6_SVG=$1 PATH="$SCRATCH/bin:$PATH" "$SCRATCH/tools/qt6-svg-check" "$2"
@@ -85,11 +86,46 @@ check() { # version mode
   [ "$status" -eq 1 ]
 }
 
+@test "Arch's pkgrel with a dot of its own, a rebuild, is read up to Nova's revision: 1.1.1 is made from Arch's -1.1" {
+  recipe 6.12.1 1.1.1
+  run check 6.12.1-1.1 snapshot
+  [ "$status" -eq 0 ]
+  [ "$output" = "qt6-svg-check: Arch's qt6-svg is 6.12.1-1.1, the build packaging/qt6-svg is made from" ]
+  local version
+  for version in 6.12.1-1 6.12.1-1.2 6.12.1-1.1.1; do
+    run check "$version" snapshot
+    [ "$status" -eq 1 ]
+    [[ $output == "qt6-svg-check: Arch's qt6-svg is $version, and packaging/qt6-svg is made from 6.12.1-1.1: "* ]]
+  done
+}
+
+@test "an epoch is read as pacman writes it: 0 is none, another goes before the version" {
+  recipe 6.12.1 1.1 0
+  run check 6.12.1-1 snapshot
+  [ "$status" -eq 0 ]
+  recipe 6.12.1 1.1 1
+  run check 1:6.12.1-1 snapshot
+  [ "$status" -eq 0 ]
+  run check 6.12.1-1 snapshot
+  [ "$status" -eq 1 ]
+  [[ $output == *"packaging/qt6-svg is made from 1:6.12.1-1: "* ]]
+  recipe 6.12.1 1.1 one
+  run check 6.12.1-1 snapshot
+  [ "$status" -eq 2 ]
+  [ "$output" = "qt6-svg-check: epoch=one in packaging/qt6-svg/PKGBUILD is not a number" ]
+}
+
 @test "a pkgrel without Nova's revision, or a pacman that knows no qt6-svg, is no answer at all" {
   recipe 6.12.1 1
   run check 6.12.1-1 snapshot
   [ "$status" -eq 2 ]
   [ "$output" = "qt6-svg-check: pkgrel=1 in packaging/qt6-svg/PKGBUILD is not Arch's pkgrel, a dot, and Nova's revision (1.1)" ]
+  local pkgrel
+  for pkgrel in 1. .1 1..1 1.a; do
+    recipe 6.12.1 "$pkgrel"
+    run check 6.12.1-1 snapshot
+    [ "$status" -eq 2 ]
+  done
   recipe 6.12.1 1.1
   run check '' installed
   [ "$status" -eq 2 ]

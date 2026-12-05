@@ -25,7 +25,8 @@
 # prepare(); and no debug package.
 #
 # pkgrel is the pkgrel of Arch's build this is made from, then Nova's
-# revision: 1.1 is Arch's 6.12.1-1 with the patch. Newer than Arch's
+# revision: 1.1 is Arch's 6.12.1-1 with the patch (and 1.1.1 would be
+# Arch's rebuild 6.12.1-1.1 with it). Newer than Arch's
 # 6.12.1-1, and from [nova], the first repository in pacman.conf, it
 # replaces it as an ordinary update. A release and CI build it only while
 # Arch's qt6-svg is that very build, 6.12.1-1 (tools/qt6-svg-check): a
