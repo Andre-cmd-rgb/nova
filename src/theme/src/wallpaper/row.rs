@@ -217,12 +217,12 @@ fn vivid(look: &Look, t: f64) -> Linear {
 }
 
 /// On a dark ground, the light inside the glass `v` of the way down from its
-/// top: pale near the top, where the light is, in its color through the
-/// middle, deep and near black at the foot.
+/// top: pale near the top, where the light is, in its color down to a little
+/// below the middle, and under that dark, clear glass.
 fn inside(tint: Linear, v: f32) -> Linear {
     let v = v.clamp(-0.2, 1.2);
-    let depth = 0.3 + 2.7 * v.max(0.0).powf(1.5);
-    let strength = 1.1 * (-(v.max(0.0) / 0.6).powi(4)).exp() + 0.003;
+    let depth = 0.3 + 2.7 * (v.max(0.0) / 0.78).powf(1.5);
+    let strength = 1.1 * (-(v.max(0.0) / 0.47).powi(4)).exp() + 0.002;
     // A small pale crown where the light is.
     let crown = 0.35 * (-(v / 0.13).powi(2)).exp();
     add(
@@ -351,7 +351,7 @@ fn shade(
         if body > 0.0 && !look.light {
             // The halo: a soft light round the glass, paler and stronger
             // where the light inside is.
-            let k = 0.11 * (-body / 0.0045).exp() + 0.045 * (-body / 0.03).exp();
+            let k = 0.07 * (-body / 0.0035).exp() + 0.016 * (-body / 0.018).exp();
             let strength = 0.25 + 0.75 * (1.0 - v.clamp(0.0, 1.0)).powi(2);
             let light = mix(pale, tint, 0.55);
             color = add(color, scale(light, k * strength));
@@ -449,7 +449,10 @@ fn shade(
                 inside(tint, seen_v),
                 1.0 + 0.15 * u * design.light.0.signum() * design.light.0.abs().sqrt(),
             );
-            let through = scale(times(color, deeper(tint, 0.9)), 0.28);
+            // Below the color the glass is clear: what is behind shows
+            // through it more.
+            let clear = 0.28 + 0.32 * smoothstep(0.45, 0.8, v);
+            let through = scale(times(color, deeper(tint, 0.9)), clear);
             let mut g = add(lit, through);
             g = add(g, scale(pale, 0.05 * edge * lit_side));
             g = add(g, scale(glint, 1.6));
