@@ -32,11 +32,14 @@
 # (passes, below). Those are said in the log, and the unit ends well; the
 # next run tries again. Not for ever: once the apps have gone a week without
 # a run that updated them all, counted from the first that could not, any
-# failure fails the unit, so that a server gone for good is said too.
+# failure fails the unit, so that a server gone for good is said too. A
+# break of two days with no run that could not (the computer off or away)
+# starts the week again at the next.
 #
 # The setting is ~/.config/nova/flathub-auto-update, "off" or "on"; the day
 # is ~/.local/state/nova/flathub-auto-updated, and the first run since then
-# that could not update them all ~/.local/state/nova/flathub-auto-failing.
+# that could not update them all, and the latest,
+# ~/.local/state/nova/flathub-auto-failing ("<first> <latest>").
 # NOVA_FLATPAK, NOVA_UPDATE_LOCK and NOVA_AUTOUPDATE_EVERY (seconds between
 # runs that update) are for tests.
 
@@ -49,8 +52,10 @@ FLATPAK=${NOVA_FLATPAK:-flatpak}
 LOCK=${NOVA_UPDATE_LOCK:-/run/nova-update.lock}
 EVERY=${NOVA_AUTOUPDATE_EVERY:-72000}
 # How long the apps may go without a run that updated them all, failures
-# that pass or not: a week.
+# that pass or not: a week, counted again after a break of two days with
+# no run that could not.
 PATIENCE=$((7 * 86400))
+BREAK=$((2 * 86400))
 
 usage() {
   echo "Usage: nova-apps-autoupdate [on | off | --run]" >&2
@@ -151,7 +156,7 @@ allowed() { # action...
 }
 
 run() {
-  local why now last=0 scope status=0 drivers since=''
+  local why now last=0 scope status=0 drivers since='' latest=''
   if [[ $(setting) == off ]]; then
     say "off: Flathub's apps are updated in the App Center"
     return 0
@@ -187,22 +192,30 @@ run() {
     fi
   done
   if ((status)); then
-    # Since when: the first run since the last that updated them all, a
-    # time of 1 to 12 digits, read as decimal (a longer one would overflow
-    # bash's arithmetic, and a zero before it read it as octal). One still
-    # to come (the clock was ahead, and has been set right since) would put
-    # the week off until then: it counts from now, as does one that is not
-    # a time.
-    read -r since 2>/dev/null <"$FAILING" || true
-    if ! [[ $since =~ ^[0-9]{1,12}$ ]] || ((10#$since > now)); then
+    # Since when, kept as "<first> <latest>": the first run since the last
+    # that updated them all, and the latest that could not, each a time of
+    # 1 to 12 digits, read as decimal (a longer one would overflow bash's
+    # arithmetic, and a zero before it read it as octal). The week counts
+    # from this run instead where the latest was more than two days ago
+    # (the computer off or away since: a hiccup now, after a failure that
+    # old, is no server gone for good); where either is still to come (the
+    # clock was ahead, and has been set right since), which would put the
+    # week off until then; or where either is not a time, or the first
+    # comes after the latest. A file with one time has it for both.
+    read -r since latest 2>/dev/null <"$FAILING" || true
+    [[ -n $latest ]] || latest=$since
+    if ! [[ $since =~ ^[0-9]{1,12}$ && $latest =~ ^[0-9]{1,12}$ ]] ||
+      ((10#$since > 10#$latest || 10#$latest > now || now - 10#$latest >= BREAK)); then
       since=$now
-      mkdir -p "${FAILING%/*}"
-      echo "$now" >"$FAILING"
     fi
+    since=$((10#$since))
+    mkdir -p "${FAILING%/*}"
+    echo "$since $now" >"$FAILING.part"
+    mv -f "$FAILING.part" "$FAILING"
     # What the next run gets past is no failure of the unit's, for a week.
     why=$(held_by)
     if [[ -z $why ]] && passes "$out"; then why="Flathub could not be reached"; fi
-    if [[ -n $why ]] && ((now - 10#$since < PATIENCE)); then
+    if [[ -n $why ]] && ((now - since < PATIENCE)); then
       say "$why: Flathub's apps were not all updated, and a later run tries again"
       return 0
     fi
