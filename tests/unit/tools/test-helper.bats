@@ -40,3 +40,29 @@ ok 2 y # skip needs a tool" ]
   [ "$status" -eq 1 ]
   [[ $output == *"not ok 1 x"*"needs a tool, which CI has"*"not ok 2 y"*"needs a tool, which CI has"* ]]
 }
+
+# needs in a $( ) that local takes, in a part of a pipeline, or in a ( ):
+# a skip, or an exit 1, ends that alone, and local's status is its own, a
+# pipeline's its last part's, so the test went on as though it had run. It
+# fails the test there, skipped or strict, before its next command.
+@test "needs asked in a \$( ) that local takes, a pipeline or a ( ) fails the test before it goes on" {
+  setup_scratch
+  cat >"$SCRATCH/sub.bats" <<BATS
+#!/usr/bin/env bats
+load $REPO_ROOT/tests/unit/test_helper
+missing() { needs "a tool"; echo went on; }
+@test "local" { local x=\$(missing); touch "$SCRATCH/went-on-1"; }
+@test "pipeline" { missing | cat; touch "$SCRATCH/went-on-2"; }
+@test "subshell" { ( missing ) || true; touch "$SCRATCH/went-on-3"; }
+BATS
+  local strict
+  for strict in '' 1; do
+    run env NOVA_STRICT_TESTS=$strict bats "$SCRATCH/sub.bats" </dev/null
+    [ "$status" -eq 1 ]
+    [ "$(grep -c '^not ok' <<<"$output")" -eq 3 ]
+    [ "$(grep -c 'needs a tool, asked in a \$( ), a ( ) or a pipeline' <<<"$output")" -eq 3 ]
+    [ "$(grep -c 'a needs in a \$( ), a ( ) or a pipeline ended the test' <<<"$output")" -eq 3 ]
+    [ -z "$(find "$SCRATCH" -maxdepth 1 -name 'went-on-*')" ]
+  done
+  teardown_scratch
+}

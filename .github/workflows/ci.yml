@@ -70,17 +70,26 @@ jobs:
           # fingerprint (tests/unit/session/pam.bats).
           # python: tests/qml/stubs/dbus-app, an app's tray icon or notification
           # on a test's own bus; flatpak brings it too.
+          # libxml2: xmllint, which reads the fontconfig file nova font writes
+          # (tests/unit/cli/font-set.bats).
+          # acl: setfacl, for a hardware profile's file given an ACL
+          # (tests/unit/hardware/profiles.bats).
+          # multilib, as well: nova depends on nothing in it
+          # (tests/unit/cli/update-apply.bats).
           printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >>/etc/pacman.conf
           pacman -Syu --noconfirm --needed git sudo shellcheck actionlint bats parallel jq lua rust qt6-declarative \
             quickshell ttf-jetbrains-mono-nerd noto-fonts sway grim mesa gnome-keyring glib2 libsecret socat libpulse tzdata dbus gtk3 cmark-gfm \
-            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips rsync shared-mime-info zram-generator pipewire-audio uwsm polkit python
+            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips rsync shared-mime-info zram-generator pipewire-audio uwsm polkit python \
+            libxml2 acl
           # en_US.UTF-8, as the image has the C locales alone: one whose
           # [0-9a-f] takes other digits (tests/unit/cli/patch-ram.bats), whose
           # order is not C's (tests/unit/hardware/profiles.bats), and whose a-z
           # takes in é (tests/unit/browser/adblock.bats).
           echo 'en_US.UTF-8 UTF-8' >/etc/locale.gen
           locale-gen
-          useradd -m builder
+          # In users as well as its own group: a hardware profile's file given
+          # another group is put back (tests/unit/hardware/profiles.bats).
+          useradd -m -G users builder
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -175,11 +184,15 @@ jobs:
       - name: The site
         run: sudo -u builder -H tools/build-site --out /tmp/site
 
+      # NOVA_STRICT_TESTS: a test that needs what this machine lacks (the
+      # dbus-daemon of a private bus, systemd-journal-remote, gnome-keyring,
+      # tzdata; nova_sd::testing::needs) fails here rather than returns,
+      # which cargo would show as a pass.
       - name: Rust
         run: |
           sudo -u builder -H cargo fmt --check
           sudo -u builder -H cargo clippy --locked --workspace --all-targets -- -D warnings
-          sudo -u builder -H cargo test --locked --workspace
+          sudo -u builder -H env NOVA_STRICT_TESTS=1 cargo test --locked --workspace
 
       # NOVA_STRICT_TESTS: a test that needs what this machine lacks (a tool,
       # a program built from Nova's Rust; test_helper.bash's needs) fails here
@@ -189,7 +202,14 @@ jobs:
       # packages the Tools step installs for it, is listed in
       # tests/unit/tools/workflows.bats.
       - name: Unit tests
-        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 make test
+        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 make test BATS_REPORT=/tmp/bats-report
+
+      # What bats skipped, from its report of the step above: a test skips
+      # only where tests/unit/allowed-skips.txt says why, as workflows.bats
+      # checks each skip as it is written; this finds one whose words text
+      # cannot follow (from a variable, a $( ), an eval).
+      - name: The unit tests skipped only where they may
+        run: sudo -u builder -H tools/skips-check /tmp/bats-report/report.tap
 
       - name: Install into a scratch root
         run: |
@@ -239,10 +259,12 @@ jobs:
 
       # The whole shell as a session starts it, the boot lock included; the
       # container is thrown away, so the lock's PAM service can go into /etc.
+      # NOVA_STRICT_TESTS: shell-smoke fails rather than skips the boot lock
+      # without it (tests/unit/tools/workflows.bats).
       - name: The whole shell, under a headless sway
         run: |
           install -Dm644 -t /etc/pam.d /tmp/nova-root/etc/pam.d/nova-lock-password
-          sudo -u builder -H tools/shell-smoke --root /tmp/nova-root --shots /tmp/nova-shots/shell
+          sudo -u builder -H env NOVA_STRICT_TESTS=1 tools/shell-smoke --root /tmp/nova-root --shots /tmp/nova-shots/shell
 
       # From half a year before the signing key expires, until a trusted key
       # with longer to go is in packaging/nova-keyring: replacing it takes a

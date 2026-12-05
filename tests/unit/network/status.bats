@@ -1,23 +1,19 @@
 #!/usr/bin/env bats
 
 # nova-network-status, the line the bar's network widget reads, against stubs
-# of ip, nmcli and iw. A Wi-Fi route needs a wireless interface in /sys, so
-# those tests take this computer's and are skipped where there is none.
+# of ip, nmcli and iw, and a /sys of the test's own (NOVA_SYS): a Wi-Fi card
+# there, wltest0, and a wired device, entest0. Until 2026-12-05 the Wi-Fi tests
+# took this computer's card, and skipped where there was none, as in CI.
 
 load ../test_helper
 
 setup() {
   setup_scratch
-  mkdir -p "$SCRATCH/bin"
-  wifi=""
-  for dir in /sys/class/net/*/wireless; do
-    if [[ -d $dir ]]; then
-      wifi=${dir%/wireless}
-      wifi=${wifi##*/}
-      break
-    fi
-  done
-  export PATH="$SCRATCH/bin:$PATH"
+  mkdir -p "$SCRATCH/bin" "$SCRATCH/sys/class/net/wltest0/wireless" "$SCRATCH/sys/class/net/entest0"
+  echo 1000 >"$SCRATCH/sys/class/net/entest0/speed"
+  echo full >"$SCRATCH/sys/class/net/entest0/duplex"
+  export NOVA_SYS="$SCRATCH/sys" PATH="$SCRATCH/bin:$PATH"
+  wifi=wltest0
 }
 
 teardown() { teardown_scratch; }
@@ -34,7 +30,6 @@ route_via() { # device
 status() { "$REPO_ROOT/src/cli/bin/nova-network-status" "$@"; }
 
 @test "a network whose name has a backslash and a colon is named whole" {
-  [[ -n $wifi ]] || skip "no wireless interface on this computer"
   route_via "$wifi"
   # -e no leaves the values as they are; -t would escape the : and the \.
   stub nmcli 'case "$*" in
@@ -48,7 +43,6 @@ status() { "$REPO_ROOT/src/cli/bin/nova-network-status" "$@"; }
 }
 
 @test "Wi-Fi that is not connected yet is disconnected" {
-  [[ -n $wifi ]] || skip "no wireless interface on this computer"
   route_via "$wifi"
   stub nmcli 'printf "30 (disconnected)\n\n"'
   stub iw 'exit 1'
@@ -57,6 +51,9 @@ status() { "$REPO_ROOT/src/cli/bin/nova-network-status" "$@"; }
 }
 
 @test "a route through a wired device is ethernet, and none is disconnected" {
+  route_via entest0
+  run status
+  [ "$output" = "$(printf 'ethernet\tentest0\t\t')" ]
   route_via lo
   run status
   [ "$output" = "$(printf 'ethernet\tlo\t\t')" ]
@@ -74,11 +71,17 @@ status() { "$REPO_ROOT/src/cli/bin/nova-network-status" "$@"; }
 }
 
 @test "a card iw says is not connected has no link to tell" {
-  [[ -n $wifi ]] || skip "no wireless interface on this computer"
   route_via "$wifi"
   stub iw 'echo "Not connected."'
   run status --verbose
   [ "$status" -eq 0 ]
   [[ $output == *$'type\twifi'* ]]
   [[ $output != *ssid* ]]
+}
+
+@test "a wired device's speed and duplex are its folder's in /sys" {
+  route_via entest0
+  run status --verbose
+  [ "$status" -eq 0 ]
+  [[ $output == *$'iface\tentest0\n'*$'type\tethernet\nspeed\t1000\nduplex\tfull' ]]
 }

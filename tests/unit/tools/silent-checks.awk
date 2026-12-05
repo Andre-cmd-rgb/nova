@@ -14,12 +14,21 @@
 # a failure or a jump (|| skip, needs, fail, false, return, exit, continue,
 # break; not || true or || echo). needs is test_helper.bash's skip, which
 # fails under NOVA_STRICT_TESTS.
+# Nor can a test that does less where a tool is missing, and passes so:
+#   probe  an if, an elif or a loop whose condition looks for a tool
+#          (command -v, type, which, hash; not under !): where the tool is
+#          missing what it guards does not run, and CI, which may lack it,
+#          passes the test unseen (`command -v X >/dev/null || needs X`)
+#   return a return or an exit that ends a test as a pass: return 0, exit 0,
+#          or one with no status that no || leads to (`|| return 0` passed
+#          what never ran)
 # A file is read as bash reads it, its @test lines as the tests' braces:
 # what is in quotes, a $( ), <( ), ${ }, [[ ]], (( )), a heredoc or a
 # comment is not the test's code. Left alone: an if's or a loop's
-# condition, a function the test defines, `run ! cmd` (run's), and the last
-# statement of a test or of a ( ) subshell, whose status is the test's or
-# the subshell's (set -e ends a test on a subshell that fails).
+# condition (but for a probe), a function the test defines, `run ! cmd`
+# (run's), the last statement of a test or of a ( ) subshell, whose status
+# is the test's or the subshell's (set -e ends a test on a subshell that
+# fails), and an exit in a subshell, which ends that alone.
 # With -v list=skips it prints instead each skip and needs that is a
 # command of a file's code, in a test or not (setup, a helper, a .bash
 # file): "<file>:<line>: skip" or "<file>:<line>: needs", for
@@ -191,6 +200,9 @@ function reset(d) {
 function guards(t) { return t ~ /^(continue|break|return|exit|skip|needs)$/ || t ~ /^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=/ }
 function handles(t) { return t ~ /^(skip|needs|fail|false|return|exit|continue|break)$/ }
 
+# A token that ends a command: what comes after a return with no status.
+function ends(t) { return t == "\n" || t == ";" || t == ";;" || t == "&" || t == "&&" || t == "||" || t == "|" || t == "|&" || t == ")" || t == "}" }
+
 # A finding, kept until its test ends, which prints them in line order.
 function found(line, kind) { nf++; fLine[nf] = line; fKind[nf] = kind }
 
@@ -250,11 +262,21 @@ function closes() {
   if (depth > 0) depth--
 }
 
-function token(t, line) {
+function token(t, line,   first) {
   # A skip or needs listed once the next token shows it is no function's
   # name (needs() { ...).
   if (pending != "" && t != "(") print pending
   pending = ""
+  # What the word after a command or a return shows it to be.
+  if (probeLine) { if (t == "-v" || t == "-V") found(probeLine, "probe"); probeLine = 0 }
+  if (retLine) {
+    if (t == "0" || (!retAfterOr && ends(t))) found(retLine, "return")
+    retLine = 0
+  }
+  # A command's first word: also the one after if, while or until, and
+  # after a ! there, where the reader keeps cmdpos off.
+  first = cmdpos || condFirst
+  condFirst = 0
   if (t == MARK) {
     depth++
     stack[depth] = "T"
@@ -321,6 +343,20 @@ function token(t, line) {
   afterOp = 0
   if (sAfter[depth] == "&&") sGuard[depth] = guards(t)
   if (sAfter[depth] == "||" && handles(t)) { sAnd[depth] = 0; sNot[depth] = 0; sGuard[depth] = 0 }
+  if (inTest && first) {
+    if (t == "!") { bang = 1; condFirst = !cmdpos }
+    else {
+      if (!bang && mode[depth] == "cond" && pc[depth]) {
+        if (t == "command") probeLine = line
+        else if (t == "type" || t == "which" || t == "hash") found(line, "probe")
+      }
+      if ((t == "return" || t == "exit") && (mode[depth] == "T" || mode[depth] == "body")) {
+        retLine = line
+        retAfterOr = sAfter[depth] == "||"
+      }
+      bang = 0
+    }
+  }
   sAfter[depth] = ""
   if (t == "(") {
     if (funcDef) return
@@ -331,8 +367,8 @@ function token(t, line) {
   }
   if (cmdpos) {
     if (t == "!") return
-    if (t == "if" || t == "case") { opens(t); cmdpos = 0; return }
-    if (t == "while" || t == "until" || t == "for" || t == "select") { opens("loop"); cmdpos = 0; return }
+    if (t == "if" || t == "case") { opens(t); cmdpos = 0; condFirst = t == "if"; return }
+    if (t == "while" || t == "until" || t == "for" || t == "select") { opens("loop"); cmdpos = 0; condFirst = t == "while" || t == "until"; return }
     if (t == "{") { opens("{"); cmdpos = 1; return }
     if (t == "function") { if (sw[depth] == 1) sComp[depth] = 1; funcDef = 1; lastWord = ""; cmdpos = 0; return }
   }
@@ -355,6 +391,10 @@ function read(sk,   i, c, len, line, w, op) {
   afterOp = 0
   funcDef = 0
   lastWord = ""
+  condFirst = 0
+  bang = 0
+  probeLine = 0
+  retLine = 0
   line = 1
   len = length(sk)
   w = ""

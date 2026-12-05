@@ -1104,6 +1104,44 @@ EOF2
   [ -z "$output" ]
 }
 
+@test "skipped: a Rust test that says it skipped and returns is found; needs, a reason, and a program's own words pass" {
+  mkdir -p "$SCRATCH/tests" "$SCRATCH/src"
+  cat >"$SCRATCH/tests/journal.rs" <<'EOF2'
+fn written() {
+    if !Path::new(REMOTE).exists() {
+        eprintln!("skipped: no systemd-journal-remote");
+        return;
+    }
+    if !on_path("secret-tool") { println!("Skipping: no secret-tool"); return; }
+    if missing { return needs("systemd-journal-remote"); }
+    // lint-patterns: skipped a step of the test's own that it passes over
+    eprintln!("skipped the second write");
+    eprint!("skip: {}", what); // lint-patterns: skipped what the stand-in was told
+    // lint-patterns: runnable not this kind
+    eprintln!("skipped: no dbus-daemon");
+}
+EOF2
+  cat >"$SCRATCH/src/main.rs" <<'EOF2'
+fn main() {
+    eprintln!("skipped {n} rules this browser cannot apply");
+}
+
+#[cfg(test)]
+mod tests {
+    fn bus() {
+        eprintln!("skipped: no dbus-daemon to run a private bus with");
+    }
+}
+EOF2
+  run "$LINT" "$SCRATCH/tests/journal.rs" "$SCRATCH/src/main.rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': skipped: ' <<<"$output")" -eq 4 ]
+  [[ $output == *"tests/journal.rs:3: skipped"* ]]
+  [[ $output == *"tests/journal.rs:6: skipped"* ]]
+  [[ $output == *"tests/journal.rs:12: skipped"* ]]
+  [[ $output == *"src/main.rs:8: skipped"* ]]
+}
+
 @test "logout: ending every session of the account is found, in whatever language it is asked" {
   sh=$(sample bad.sh <<'EOF2'
 #!/bin/bash
