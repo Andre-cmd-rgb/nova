@@ -21,8 +21,8 @@ power_path() {
 }
 
 @test "the rules: udev reads them" {
-  command -v udevadm >/dev/null || skip "no udevadm here"
-  udevadm verify --help >/dev/null 2>&1 || skip "this udevadm has no verify"
+  command -v udevadm >/dev/null || needs udevadm
+  udevadm verify --help >/dev/null 2>&1 || needs "udevadm verify (systemd 253 or later)"
   run udevadm verify --no-style "$NO_SEAT" "$PLUG"
   [ "$status" -eq 0 ]
 }
