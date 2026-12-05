@@ -385,7 +385,8 @@ cmd_reset() {
 # (nova-hyprland-monitor-scaling's scale), kept for that display so the next
 # load of the config does not take it back: in its settings, or, for a
 # display Settings keeps none for, in new ones at the mode it shows, placed
-# as Hyprland places it ("auto"), so it moves nowhere it would not.
+# as Hyprland places it ("auto"), so it moves nowhere it would not. The
+# scale is kept as the exact 1/120 step Hyprland takes.
 cmd_remember() { # <display> scale <value>
   local name=${1:-} value=${3:-} live key kept entry
   [[ ${2:-} == scale && $value =~ ^[0-9]+([.][0-9]+)?$ ]] || return 0
@@ -395,7 +396,11 @@ cmd_remember() { # <display> scale <value>
   kept=$([[ -f $SAVED ]] && jq -c 'if type == "object" then . else {} end' "$SAVED" 2>/dev/null || echo '{}')
   entry=$(jq -c --arg key "$key" '.[$key] // empty' <<<"$kept")
   [[ -n $entry ]] || entry=$(entry_now "$live" "$name" | jq -c '.position = "auto"')
-  save "$(jq -c --arg key "$key" --argjson entry "$entry" --argjson s "$value" '.[$key] = ($entry | .scale = $s)' <<<"$kept")"
+  # At the step Hyprland takes for the mode it shows, exactly, as Settings
+  # keeps a scale: a step written short (1.33333 for 160/120) is a scale of
+  # its own to the rest of Nova.
+  save "$(jq -c --arg key "$key" --argjson entry "$entry" --argjson s "$value" --argjson live "$live" --arg name "$name" "$JQ_LIB"'
+    first($live[] | select(.name == $name)) as $d | .[$key] = ($entry | .scale = ($s | clean($d.width; $d.height)))' <<<"$kept")"
 }
 
 main() {

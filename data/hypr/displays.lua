@@ -286,19 +286,84 @@ local function effective(display, rules)
   return found or rules_made.catch_all or nova_catch_all
 end
 
--- A display's size by its rule, in logical pixels: the rule's mode, or its
--- preferred one for "preferred", else the mode it shows now; at the rule's
--- scale, else the one it has; turned by the rule's rotation.
+-- ------------------------------------------------- sizes, as Hyprland has them
+
+-- <x> as C's float holds it: Hyprland keeps a scale in one.
+local function as_float(x)
+  return (string.unpack("f", string.pack("f", x)))
+end
+
+local function whole(v)
+  return v == math.floor(v)
+end
+
+-- C's round(), for sizes and steps, which are never below 0.
+local function round(v)
+  return math.floor(v + 0.5)
+end
+
+-- Hyprland's own scale for a display of <w>x<h> pixels, for "auto"
+-- (CMonitor::getDefaultScale): by its pixels to the inch. One whose size in
+-- millimetres is not known (a rule for a display not on) keeps the scale it
+-- has, or 1.
+local function default_scale(display, w, h)
+  local mm_w, mm_h = tonumber(display.physical_width), tonumber(display.physical_height)
+  if not mm_w or not mm_h then return tonumber(display.scale) or 1 end
+  local ppi = math.sqrt(w ^ 2 + h ^ 2) / math.sqrt((mm_w / 25.4) ^ 2 + (mm_h / 25.4) ^ 2)
+  if ppi > 200 then return 2 elseif ppi > 140 then return 1.5 end
+  return 1
+end
+
+-- The scale Hyprland gives a display of <w>x<h> pixels for a rule's <scale>
+-- (CMonitor::applyMonitorRule, Monitor.cpp): the number as the rule's text
+-- has it, read as a float; or its own for "auto". One that does not divide
+-- the mode into whole logical pixels is the nearest that does, in steps of
+-- 1/120, the step it rounds to first, then one up, one down, two up...;
+-- none within 89 steps, and it is its own (a whole one, for "auto").
+function displays.real_scale(display, w, h, scale)
+  local auto = scale == nil or scale == "" or tostring(scale):sub(1, 4) == "auto"
+  local s
+  if auto then
+    s = default_scale(display, w, h)
+  else
+    s = tonumber(tostring(scale))
+    if not s then return tonumber(display.scale) or 1 end
+    s = s < 0.25 and 1 or as_float(s)
+  end
+  local function clean_at(step)
+    return whole(w / step) and whole(h / step)
+  end
+  if clean_at(s) then return s end
+  local search = round(s * 120)
+  if clean_at(search / 120) then return as_float(search / 120) end
+  for i = 1, 89 do
+    if clean_at((search + i) / 120) then return as_float((search + i) / 120) end
+    if clean_at((search - i) / 120) then return as_float((search - i) / 120) end
+  end
+  if auto then return as_float(round(search / 120)) end
+  return as_float(default_scale(display, w, h))
+end
+
+-- A display's size by its rule, in logical pixels, as Hyprland makes it: the
+-- rule's mode, or its preferred one for "preferred", else the mode it shows
+-- now; at the scale Hyprland gives it for the rule's (real_scale), else the
+-- one it has; turned by the rule's rotation, and rounded to whole pixels.
+-- Sizes worked out any other way (the rule's scale as it is, unrounded) are
+-- a few pixels off for a scale Hyprland moves to a step: a display put
+-- against another by them covers it, or one taken to cover another does
+-- not.
 local function size_of(display, spec)
   local w, h = tostring(spec.mode or ""):match("^(%d+)x(%d+)")
   local preferred = spec.mode == "preferred" and preferred_mode(display)
   if not w and preferred then w, h = preferred.width, preferred.height end
   w, h = tonumber(w) or tonumber(display.width) or 0, tonumber(h) or tonumber(display.height) or 0
-  local scale = tonumber(spec.scale) or tonumber(display.scale) or 1
-  if scale <= 0 then scale = 1 end
+  if w <= 0 or h <= 0 then return 0, 0 end
+  local scale = spec.scale
+  if scale == nil then scale = display.scale end
+  scale = displays.real_scale(display, w, h, scale)
   local transform = tonumber(spec.transform) or tonumber(display.transform) or 0
   if transform % 2 == 1 then w, h = h, w end
-  return w / scale, h / scale
+  return round(w / scale), round(h / scale)
 end
 
 -- Where a display on would be, by its rule, in logical pixels; nil where

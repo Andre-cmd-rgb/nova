@@ -27,9 +27,19 @@ focused() {
 # Hyprland only takes a scale that divides the mode into whole logical pixels,
 # in steps of 1/120: a divisor of the greatest common divisor of width × 120
 # and height × 120. The scale asked for goes up to the next one of those.
-# Shared by the awk programs below.
+# Shared by the awk programs below. exact() writes a step as few digits as
+# read back as that very number (1.6, 1.3333333333333333 for 160/120), as
+# Settings keeps it: 1.33333, as "%g" writes it, is another scale to the
+# rest of Nova, a hair off the size Hyprland gives the display.
 usable_scale='
   function gcd(a, b) { return b ? gcd(b, a % b) : a }
+  function exact(v,    digits, text) {
+    for (digits = 1; digits <= 17; digits++) {
+      text = sprintf("%." digits "g", v)
+      if (text + 0 == v) return text
+    }
+    return text
+  }
   function usable(scale,    whole, steps) {
     whole = gcd(width * 120, height * 120)
     steps = int(scale * 120 + 0.5)
@@ -122,7 +132,7 @@ set_scale() { # scale asked
   # GTK takes whole scales only, so the nova_gdk_scale an older monitors.lua
   # keeps (below) is the nearest whole one.
   new=$(awk -v asked="$1" -v width="$width" -v height="$height" "$usable_scale"'
-    BEGIN { s = sprintf("%g", usable(asked)); printf "%s %d\n", s, int(s + 0.5) }')
+    BEGIN { s = exact(usable(asked)); printf "%s %d\n", s, int(s + 0.5) }')
   read -r new gdk <<<"$new"
 
   # That display alone, through Nova's config (data/hypr/displays.lua): its
