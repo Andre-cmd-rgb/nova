@@ -619,9 +619,9 @@ pub fn refresh(paths: &Paths) -> Result<()> {
         return Ok(());
     };
     let background = paths.background();
-    // A copy of Nova's wallpaper gone (or an older Nova's, in the cache) is
-    // not a background gone: the installed picture takes its place, and it
-    // is drawn again.
+    // A copy of Nova's wallpaper gone (or a development build's, in the
+    // cache) is not a background gone: the installed picture takes its
+    // place, and it is drawn again.
     sharp::mend(paths);
     let gone = fs::symlink_metadata(&background).is_ok() && fs::metadata(&background).is_err();
     let kept = fs::read_to_string(paths.theme().join(MADE_FROM)).unwrap_or_default();
