@@ -431,10 +431,6 @@ mirror_from() { # <name> <command>...: <name>, as <command> prints it
   fi
 }
 
-mirror() { # <source> <name>
-  mirror_from "$2" cat -- "$1"
-}
-
 apply_greeter() {
   [[ -d $greeter && -w $greeter ]] || return 0
   [[ $HOME == "$(getent passwd "$UID" | cut -d: -f6)" ]] || return 0
@@ -465,11 +461,18 @@ apply_greeter() {
   fi || rm -f -- "$greeter/background"
   # The lock's backdrop of it (nova-theme), which the greeter draws in its
   # first frame; without one it blurs the background itself, never another's.
-  if [[ -f $state/current/backdrop.ppm ]]; then
-    mirror "$state/current/backdrop.ppm" backdrop.ppm
+  # nova-theme writes it as a file of its own: one that is a link, which
+  # could name an SSH key, is not copied here for all to read, nor one made
+  # a link after the look (dd's nofollow), and leaves the greeter none.
+  local backdrop=$state/current/backdrop.ppm
+  if [[ -L $backdrop ]]; then
+    echo "nova-theme-apply: $backdrop: a link, which is not followed here" >&2
+    false
+  elif [[ -f $backdrop ]]; then
+    mirror_from backdrop.ppm dd if="$backdrop" iflag=nofollow,nonblock status=none
   else
-    rm -f "$greeter/backdrop.ppm"
-  fi
+    false
+  fi || rm -f -- "$greeter/backdrop.ppm"
 }
 
 apps=(hyprland gtk portal flatpak foot btop vscode claude t3code greeter)
