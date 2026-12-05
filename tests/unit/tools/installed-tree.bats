@@ -327,26 +327,120 @@ code_of() { # file
 # mount (a file is loop-mounted by mount alone), losetup, kpartx, a chroot or
 # a container of one, systemd-dissect, unsquashfs, unzip, guestmount; tar's,
 # bsdtar's or cpio's extract; a kernel module or a kernel by its file
-# (insmod, kexec); an image or a root given to a unit or to systemd-run; and
-# bash, sh or eval given a word from a variable, "$BASH" too, and source or
-# . at a command's start (C; jq's --arg source "$x" is no command).
+# (insmod, kexec); an image or a root given to a unit or to systemd-run; a
+# shell or another interpreter (INTERPRETERS) or eval given a word from a
+# variable, "$BASH" too, or its code through a redirection or a pipe
+# (bash <"$f", ... | sh); awk's or sed's script from a variable (-f); source
+# or . of a variable, a process substitution or /dev/stdin at a command's
+# start (C; jq's --arg source "$x" is no command); a key or a certificate
+# trusted from a file (pacman-key --add or --import, trust anchor); install
+# at a command's start, unless it only makes folders (-d); sysctl's -p or
+# --load; systemctl link, and enable of a unit by its path; and a Flatpak
+# bundle, a .flatpakref or a remote's key from a file (--bundle, --from,
+# --gpg-import). A program a variable names is variable_commands' (the
+# recheck of 2026-12-05, m12, had these pass).
 W='(^|[^A-Za-z0-9_.-])'
 E='([[:space:]]|$)'
-C='(^|[;&|({!]|\$\(|(then|do|else|exec|sudo|env|if|while|until|time)[[:space:]])[[:space:]]*'
+C='(^|[;&|({!]|\$\(|(^|[^A-Za-z0-9_.-])(then|do|else|exec|sudo|env|if|while|until|time)[[:space:]])[[:space:]]*'
+INTERPRETERS='(bash|sh|dash|zsh|ksh|mksh|python[0-9.]*|perl|ruby|node|nodejs|lua[0-9.]*|luajit|php|tclsh)'
 SINK_FORMS=(
   "${W}\"?\\\$?\\{?[A-Za-z_]*([Pp][Aa][Cc][Mm][Aa][Nn]|[Pp][Aa][Cc][Ss][Tt][Rr][Aa][Pp])[A-Za-z_]*(\\[@\\])?\\}?\"?[[:space:]]+([^;&|]*[[:space:]])?(-[A-Za-z]*U[A-Za-z]*|--upgrade)${E}"
   "${W}(mount|losetup|kpartx|chroot|arch-chroot|systemd-nspawn|systemd-dissect|unsquashfs|unzip|guestmount|insmod|kexec)${E}"
   "${W}(bsdtar|tar)[[:space:]]+([^;&|]*[[:space:]])?(-[A-Za-z]*x[A-Za-z]*|x[A-Za-z]*|--extract|--get)${E}"
   "${W}(bsdcpio|cpio)[[:space:]]+([^;&|]*[[:space:]])?(-[A-Za-z]*i[A-Za-z]*|--extract)${E}"
   "(RootImage|MountImages|ExtensionImages|RootDirectory|ExtensionDirectories)="
-  "${W}(bash|sh|dash|zsh|eval)[[:space:]]+(-[A-Za-z]+[[:space:]]+)*\"?\\\$"
-  "${C}(source|\\.)[[:space:]]+\"?\\\$"
-  "\"?\\\$\\{?BASH\\}?\"?[[:space:]]+(-[A-Za-z]+[[:space:]]+)*\"?\\\$"
+  "${W}(${INTERPRETERS}|eval)[[:space:]]+(-[A-Za-z]+[[:space:]]+)*\"?\\\$"
+  "${W}${INTERPRETERS}([[:space:]]+-[A-Za-z]+)*[[:space:]]*<"
+  "(^|[^|])\\|[[:space:]]+(exec[[:space:]]+)?([^;&|[:space:]]*/)?${INTERPRETERS}([[:space:]]+-[A-Za-z]+)*[[:space:]]*(\$|[;&|)])"
+  "\"?\\\$\\{?BASH\\}?\"?[[:space:]]+(-[A-Za-z]+[[:space:]]+)*(\"?\\\$|<)"
+  "${W}(awk|gawk|mawk|sed)[[:space:]]+([^;&|]*[[:space:]])?(-[A-Za-z]*f|--file)(=|[[:space:]]+)?\"?\\\$"
+  "${C}(source|\\.)[[:space:]]+(\"?\\\$|<\\(|/dev/(stdin|fd/)|/proc/)"
+  "${W}pacman-key[[:space:]]+([^;&|]*[[:space:]])?(-a|--add|--import)${E}"
+  "${W}trust[[:space:]]+([^;&|]*[[:space:]])?anchor${E}"
+  "${C}install([[:space:]]+([^-;&|[:space:]][^;&|[:space:]]*|-[A-Za-ce-z0-9]+|--[a-ce-z][A-Za-z-]*(=[^;&|[:space:]]*)?|--))+[[:space:]]*(\$|[;&|)])"
+  "${W}sysctl[[:space:]]+([^;&|]*[[:space:]])?(-[A-Za-z]*[pf][A-Za-z]*|--load)(=|[[:space:]]|\$)"
+  "${W}systemctl[[:space:]]+([^;&|]*[[:space:]])?(link${E}|enable[[:space:]]+([^;&|]*[[:space:]])?\"?/)"
+  "${W}flatpak[[:space:]]+([^;&|]*[[:space:]])?(--bundle|--from|--gpg-import)(=|[[:space:]]|\$)"
 )
 SINKS=$(IFS='|'; echo "${SINK_FORMS[*]}")
 
+# Whether every value <file> gives <name> is root's own, so that what it
+# names as a command is: true or false; a path under /usr or /bin; the
+# program's own folder or the program itself (BASH_SOURCE, $0); another
+# variable of the same kind, a path after it or not; a NOVA_ test seam,
+# which a root program drops (the guard above), with such a default; or an
+# array whose first word is one of those, or a command by its name, which
+# root finds in its own PATH (below). A name that a loop or a read sets, or
+# that nothing sets, is not. Reads the file's code_lines from CODE.
+root_own() { # file name [depth]
+  local file=$1 name=$2 depth=${3:-0} value found=0
+  ((depth < 5)) && [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || return 1
+  ! grep -qE "(^|[^A-Za-z0-9_])for[[:space:]]+$name[[:space:]]+in([[:space:]]|\$)|(^|[^A-Za-z0-9_])(read|mapfile|readarray|printf[[:space:]]+-v)[[:space:]]([^;&|]*[[:space:]])?$name([[:space:];]|\$)" <<<"$CODE" || return 1
+  while IFS= read -r value; do
+    found=1
+    value=${value//\"/}
+    case $value in
+      '$(cd -- $(dirname -- ${BASH_SOURCE[0]}) && pwd)'* | '${BASH_SOURCE[0]%/*}'* | '${0%/*}'* | '$(realpath -e -- ${BASH_SOURCE[0]})'*) continue ;;
+    esac
+    value=${value%%[[:space:];]*}
+    if [[ $value =~ ^\$\{NOVA_[A-Z0-9_]+:-(.*)\}$ ]]; then value=${BASH_REMATCH[1]}; fi
+    if [[ $value == '('* ]]; then
+      value=${value#(}
+      value=${value%)}
+      [[ ! $value =~ ^[a-z][a-z0-9_.+-]*$ ]] || continue
+    fi
+    case $value in
+      '' | "''" | true | false) continue ;;
+      /usr/* | /bin/*) [[ $value == *'$'* ]] || continue ;;
+    esac
+    if [[ $value =~ ^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?(/[^\$]*)?$ ]] && root_own "$file" "${BASH_REMATCH[1]}" $((depth + 1)); then continue; fi
+    return 1
+  done < <(grep -E "(^|[^A-Za-z0-9_\$-])$name(\\[[^]]*\\])?\\+?=" <<<"$CODE" | sed -E "s/^(.*[^A-Za-z0-9_\$-])?$name(\\[[^]]*\\])?\\+?=//")
+  ((found))
+}
+
+# The lines of <file> that run a program a variable names, whose first word
+# is a variable ("$x" ..., "${x[@]}" ..., exec "$1" ...), unless that is $0,
+# the program itself, or a variable all of whose values are root's own
+# (root_own), as "<number>:<line>". Each line is read as code_of has it, one
+# continued with \ or within [[ ]] as one line, with what holds no command
+# taken out ([[ ]], (( )), an array's words, a redirection to or from a
+# variable's file).
+variable_commands() { # file
+  local file=$1 line n text name bad CODE
+  CODE=$(code_lines "$file")
+  while IFS= read -r line; do
+    n=${line%%:*} text=${line#*:} bad=0
+    while IFS= read -r name; do
+      [[ $name != 0 ]] || continue
+      root_own "$file" "$name" || bad=1
+    done < <(grep -oE "${C}(exec[[:space:]]+)?\"?\\\$(\\{?[A-Za-z_][A-Za-z0-9_]*(\\[@\\])?\\}?|[0-9@*]|\\{[0-9@*]\\})\"?([[:space:];)]|\$)" <<<"$text" |
+      sed -E 's/.*\$\{?([A-Za-z_][A-Za-z0-9_]*|[0-9@*]).*/\1/')
+    ((bad == 0)) || echo "$n:$(code_of "$file" | sed -n "${n}p")"
+  done < <(code_of "$file" | awk '
+    {
+      if (pending != "") { text = pending " " $0 } else { text = $0; first = NR }
+      probe = text
+      opened = gsub(/\[\[/, "", probe); probe = text; closed = gsub(/\]\]/, "", probe)
+      if (text ~ /\\$/ || opened > closed) { pending = text; sub(/\\$/, "", pending); next }
+      pending = ""
+      while (match(text, /\[\[([^]]|\][^]])*\]\]/)) text = substr(text, 1, RSTART - 1) substr(text, RSTART + RLENGTH)
+      while (match(text, /\(\(([^)]|\)[^)])*\)\)/)) text = substr(text, 1, RSTART - 1) substr(text, RSTART + RLENGTH)
+      gsub(/[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=\([^)]*\)/, "", text)
+      gsub(/[0-9]*[<>]+&?[[:space:]]*"?\$\{?[A-Za-z0-9_@]+\}?"?/, "", text)
+      print first ":" text
+    }')
+}
+
+# What of <file> installs, mounts, unpacks or runs a file: its lines of the
+# SINKS forms, and those that run a program a variable names
+# (variable_commands), as code_of has them, in order.
+runs_of() { # file
+  { code_of "$1" | grep -nE "$SINKS"; variable_commands "$1"; } | sort -t: -k1,1n -u | cut -d: -f2-
+}
+
 # What the registry's key of <file> is made of, sorted: each line of its
-# code that installs, mounts, unpacks or runs a file ("runs: "), and each
+# code that installs, mounts, unpacks or runs a file (runs_of, "runs: "), and each
 # that sets a variable one of those reads ("sets: ", as name=, name+=,
 # name[...]=, for name in, or read, mapfile or readarray into name), as
 # code_lines has them, their spaces evened out. A line moved keeps the key,
@@ -356,7 +450,7 @@ SINKS=$(IFS='|'; echo "${SINK_FORMS[*]}")
 sink_lines() { # file
   local code runs name
   code=$(code_lines "$1")
-  runs=$(code_of "$1" | grep -E "$SINKS" || true)
+  runs=$(runs_of "$1")
   [[ -n $runs ]] || return 0
   {
     sed 's/^/runs: /' <<<"$runs"
@@ -464,6 +558,11 @@ root_set() {
 # The programs of Nova's run as root that are not bash, which these checks
 # cannot read: each with its sources, which must start no other program,
 # and what it does (path|source folder|what). The tree has them as stand-ins.
+# What starts a program in Rust (RUST_STARTS): std's Command by any path or
+# name it is imported under (use std::process::{Command as C} names it
+# too), or a function of the exec family, posix_spawn, fork, vfork or
+# system(), from libc or nix, imported or not.
+RUST_STARTS='\bCommand\b|\b(execv|execve|execvp|execvpe|execl|execle|execlp|execlpe|fexecve|execveat|posix_spawnp?|vfork)\b|\bfork[[:space:]]*\(|(\bsystem|libc::system)[[:space:]]*\([[:space:]]*[^)[:space:]]'
 NOT_BASH=(
   "/usr/lib/nova/nova-powerd|src/power/daemon/src|reads sysfs and root's settings, and writes sysfs"
   "/usr/lib/nova/bin/nova-undervolt|src/power/undervolt/src|writes the CPU's voltage offset, from root's settings"
@@ -484,14 +583,22 @@ NOT_BASH=(
 # prints the lines and the key they make now.
 ROOT_COPIES=(
   "/usr/lib/nova/bin/nova-update-apply|64f20b58d184|tests/unit/cli/update-apply.bats|nothing of a package is read before root copies it: one swapped for a FIFO or a link meanwhile is refused at once"
-  "/usr/lib/nova/bin/nova-usb|c58e0673b7c9|tests/unit/installer/usb.bats|the writers mount no ISO but the copy checked_iso checked"
-  # Its line sources nova-patch-ram, beside it in /usr/lib/nova; a patch an
-  # account adds is copied a file at a time into /etc/nova/patches first.
-  "/usr/lib/nova/nova-patch-apply|fde9a0f94a4f|tests/unit/cli/patch.bats|a patch's notes or files that are no files, or are swapped for a FIFO as root copies them, are refused at once"
+  "/usr/lib/nova/bin/nova-usb|fb97a0531060|tests/unit/installer/usb.bats|the writers mount no ISO but the copy checked_iso checked"
+  # It sources nova-patch-ram, beside it in /usr/lib/nova, and installs into
+  # /etc the files of the patches in /etc/nova/patches; a patch an account
+  # adds is copied there a file at a time first.
+  "/usr/lib/nova/nova-patch-apply|16b03051e9c9|tests/unit/cli/patch.bats|a patch's notes or files that are no files, or are swapped for a FIFO as root copies them, are refused at once"
 )
 ROOT_OWN=(
-  # Its settings in /etc/nova, and debugfs.
-  "/usr/lib/nova/bin/nova-power|35c7e617a90e|sources /etc/nova/power.conf and mounts debugfs"
+  # Its settings in /etc/nova, and debugfs. iw is the one IW names, a seam
+  # it still reads as root (OWN_VARIABLES above), which only sudo -E or a
+  # root shell would hand it. run and prefer start the program their caller
+  # names, as that caller: the menu's, as the account.
+  "/usr/lib/nova/bin/nova-power|5e9f10c66aaf|sources /etc/nova/power.conf, mounts debugfs, runs iw, and the program its caller names"
+  # The files of this computer's hardware profile, from /usr/share/nova.
+  "/usr/lib/nova/bin/nova-hw-apply|d76ffc297e89|installs its hardware profile's files into /etc"
+  # put runs the function of its own that its caller names.
+  "/usr/lib/nova/bin/nova-os-release|c3b83b3e1fcd|runs a function of its own"
 )
 
 @test "every program the tree runs as root is found, those that run themselves as root through sudo or pkexec too" {
@@ -573,6 +680,85 @@ EOF
   [ "$(code_of "$sample" | wc -l)" -eq 14 ]
 }
 
+# The recheck of 2026-12-05, m12: ten lines added to a root program, each of
+# which installs or runs a file, passed every check; so did std's Command
+# imported under another name in a Rust one.
+@test "the class check reads a file run through a redirection, a pipe, another interpreter, a key, install, sysctl, systemctl, Flatpak or a variable" {
+  local sample=$BATS_TEST_TMPDIR/sample rust=$BATS_TEST_TMPDIR/rust.rs
+  cat >"$sample" <<'EOF'
+#!/bin/bash
+review_bypass() { # file
+  bash <"$1"
+  . <(cat "$1")
+  pacman-key --add "$1"
+  trust anchor --store "$1"
+  install -m 0755 -- "$1" /usr/local/bin/x
+  sysctl -p "$1"
+  systemctl link "$1"
+  "$1" --run
+  flatpak install --system -y --bundle "$1"
+  python3 "$1"
+}
+EOF
+  [ "$(runs_of "$sample" | wc -l)" -eq 10 ]
+  # More of each kind, and programs that variables name, set where an
+  # account reaches.
+  cat >"$sample" <<'EOF'
+#!/bin/bash
+read -r f <"$list"
+"$f" --run
+tool=$HOME/bin/tool
+"$tool"
+curl -fsS "$url" | sh
+bash -s <<<"$script"
+"$BASH" <"$f"
+source /dev/stdin <"$f"
+python3 -I "$f"
+perl "$f"
+awk -f "$f" /etc/x
+pacman-key --import "$dir"
+install -Dm644 -- "$f" /etc/x
+sysctl --load="$f"
+systemctl enable /tmp/x.service
+flatpak install --from "$ref"
+flatpak remote-add --gpg-import="$key" x y
+EOF
+  [ "$(runs_of "$sample" | wc -l)" -eq 15 ]
+  # Look-alikes, and programs that variables name, every value of which is
+  # root's own.
+  cat >"$sample" <<'EOF'
+#!/bin/bash
+HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+HELPER=${NOVA_HELPER:-$HERE/bin/nova-helper}
+loginctl=${NOVA_LOGINCTL:-/usr/bin/loginctl}
+AS=(setpriv --reuid=1000 --)
+quiet=false
+install -d -m 0700 "$dir"
+install -m 0700 -d "$dir"
+flatpak install --system -y flathub org.example.App
+systemctl enable --now nova-x.service
+sysctl -w vm.swappiness=10
+python3 -c 'print(1)'
+"$HELPER" --apply
+sessions=$("$loginctl" list-sessions)
+"${AS[@]}" env HOME=/home/x true
+if $quiet; then echo; fi
+[[ $x == y && $z =~ ^[0-9]+$ ]] || exit 1
+exec "$0" --again
+cases='png|lua|json'
+printf '%s\n' "$x" >&"$fd"
+EOF
+  [ -z "$(runs_of "$sample")" ]
+  # Std's Command by another name, and the exec family from libc; and a
+  # function of one's own named system.
+  printf 'use std::process::{Command as C, Stdio};\nfn f() { C::new("x"); }\n' >"$rust"
+  grep -qE "$RUST_STARTS" "$rust"
+  printf 'use libc::{execv as run};\n' >"$rust"
+  grep -qE "$RUST_STARTS" "$rust"
+  printf 'fn system() -> Paths { Paths::system() }\n// the system agent\n' >"$rust"
+  fails grep -qE "$RUST_STARTS" "$rust"
+}
+
 # The recheck of 2026-12-05, m10: the registry held how many such lines a
 # program had, so one edited in place passed unread.
 @test "the registry's key changes with any edit to a line that runs a file or sets what it reads, not with a move or a message" {
@@ -626,7 +812,7 @@ EOF
     IFS='|' read -r _ src _ <<<"$entry"
     if [[ ! -d $REPO_ROOT/$src ]]; then
       wrong+=("$path: NOT_BASH's $src is no folder")
-    elif grep -rnE 'process::Command|Command::new|libc::(exec|posix_spawn|system)|nix::unistd::exec' --include='*.rs' "$REPO_ROOT/$src"; then
+    elif grep -rnE "$RUST_STARTS" --include='*.rs' "$REPO_ROOT/$src"; then
       wrong+=("$path: its sources, $src, start another program")
     fi
   done <<<"$set"
@@ -642,7 +828,7 @@ EOF
   while IFS= read -r path; do
     file=$ROOT$path
     [[ -f $file ]] && head -n 1 "$file" | grep -q bash || continue
-    code_of "$file" | grep -qE "$SINKS" || continue
+    [[ -n $(runs_of "$file") ]] || continue
     key=$(sink_key "$file")
     found=$((found + 1))
     if entry=$(printf '%s\n' "${ROOT_COPIES[@]}" | grep -m 1 -F "$path|"); then
@@ -664,7 +850,7 @@ EOF
   for entry in "${ROOT_COPIES[@]}" "${ROOT_OWN[@]}"; do
     path=${entry%%|*}
     grep -qxF "$path" <<<"$set" || wrong+=("$path: named in ROOT_COPIES or ROOT_OWN, and does not run as root")
-    [[ ! -f $ROOT$path ]] || code_of "$ROOT$path" | grep -qE "$SINKS" || wrong+=("$path: named in ROOT_COPIES or ROOT_OWN, and has no such line")
+    [[ ! -f $ROOT$path || -n $(runs_of "$ROOT$path") ]] || wrong+=("$path: named in ROOT_COPIES or ROOT_OWN, and has no such line")
   done
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
   [ "$found" -ge 4 ]
