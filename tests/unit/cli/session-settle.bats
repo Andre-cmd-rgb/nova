@@ -40,6 +40,10 @@ EOF
   mkdir -p "$HOME"
   printf '#!/bin/sh\necho ran >>"$SCRATCH/home-updated"\n' >"$SCRATCH/bin/nova-update-home"
   chmod +x "$SCRATCH/bin/nova-update-home"
+  # This session's processes by pattern: none, unless $SCRATCH/found says
+  # there are; each call is logged.
+  printf '#!/bin/bash\necho "nova-session-pgrep $*" >>"$SCRATCH/pgrep-calls"\n[[ -e $SCRATCH/found ]]\n' >"$SCRATCH/bin/nova-session-pgrep"
+  chmod +x "$SCRATCH/bin/nova-session-pgrep"
   export PATH="$SCRATCH/bin:$PATH"
 }
 
@@ -126,6 +130,19 @@ EOF
   grep -qxF 'systemctl --user stop -- app-Hyprland-nova\x2dcrash\x2dwatch-7bde32ae.scope' "$CALLS"
   grep -qxF 'systemctl --user stop -- app-Hyprland-nova\x2dhyprland\x2dmonitor\x2dwatch-9e834d87.scope' "$CALLS"
   [[ $output == *"Stopping nova-crash-watch: this release has none."* ]]
+}
+
+@test "the screensaver an earlier release left showing is stopped, in this session alone; with none, nothing is said" {
+  run settle
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SCRATCH/pgrep-calls")" = 'nova-session-pgrep --signal TERM -f [o]rg.nova.screensaver' ]
+  [[ $output != *creensaver* ]]
+  touch "$SCRATCH/found"
+  rm "$SCRATCH/pgrep-calls"
+  run settle
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SCRATCH/pgrep-calls")" = 'nova-session-pgrep --signal TERM -f [o]rg.nova.screensaver' ]
+  [[ $output == *"Stopping the screensaver: this release has none."* ]]
 }
 
 @test "units every session starts are started if they never have been in this one" {
