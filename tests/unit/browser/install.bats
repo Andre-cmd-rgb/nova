@@ -170,6 +170,32 @@ finished() {
   grep -qxF -- "setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs -- find $mine -maxdepth 1 -name *.desktop -xtype f -exec grep -lsD skip -E ^MimeType=(.*;)?x-scheme-handler/https(;|\$) -- {} +" "$CALLS"
 }
 
+# The recheck of 2026-12-05: the recipe's commit is remembered as the
+# account, in a file of the account's, which it could make a FIFO: writing
+# it held this root service for hours.
+@test "remembering the commit for the account waits for nothing the account put in the way" {
+  local state=$SCRATCH/home/ada/.local/state/nova/aur
+  note getent "[[ \$2 == ada ]] && echo 'ada:x:1000:1000:Ada:$SCRATCH/home/ada:/bin/bash'" "$SCRATCH/bin/getent"
+  note setpriv 'while (($#)) && [[ $1 != -- ]]; do shift; done; shift; exec "$@"' "$SCRATCH/bin/setpriv"
+  note nova-apps-install "exec \"$REPO_ROOT/src/cli/bin/nova-apps-install\" \"\$@\"" "$NOVA_BIN/nova-apps-install"
+  mkdir -p "$state"
+  mkfifo "$state/google-chrome"
+  run timeout 30 "$REPO_ROOT/data/browser/nova-browser-install"
+  [ "$status" -eq 0 ]
+  [[ $output == *"Chrome is installed"* && $output != *"was not remembered"* ]]
+  [ -f "$state/google-chrome" ]
+  [ "$(cat "$state/google-chrome")" = "$COMMIT" ]
+  [ "$(ls -A "$state")" = google-chrome ]
+  # One that never ends is stopped once its time is up.
+  echo ada >"$NOVA_BROWSER_PENDING"
+  note nova-apps-install 'exec sleep 300' "$NOVA_BIN/nova-apps-install"
+  SECONDS=0
+  NOVA_BROWSER_RECORD_WAIT=1 run timeout 30 "$REPO_ROOT/data/browser/nova-browser-install"
+  [ "$status" -eq 0 ]
+  [[ $output == *"Chrome is in, but its recipe's commit was not remembered for ada"* ]]
+  ((SECONDS < 15))
+}
+
 # W4 of the review of 2026-12-04: what ran as the account went through
 # runuser, a PAM session for it (pam_systemd, a "session opened" in the
 # journal) every few minutes while Chrome waited, offline too. setpriv

@@ -127,8 +127,13 @@ while (($#)); do
     --review) mode=review; only=${2:-}; known_app "$only" || usage; shift ;;
     --record)
       known_app "${2:-}" && [[ ${3:-} =~ ^[0-9a-f]{40,64}$ ]] || usage
+      # Written beside the old one and renamed over it, which opens nothing
+      # of the old: a FIFO in its place held nova-browser-install's root
+      # service, which runs this as the account, for hours (the recheck of
+      # 2026-12-05).
       mkdir -p "$state"
-      printf '%s\n' "$3" >"$state/$2"
+      record=$(mktemp "$state/.$2.XXXXXX")
+      printf '%s\n' "$3" >"$record" && mv -fT -- "$record" "$state/$2" || { rm -f -- "$record"; exit 1; }
       exit 0
       ;;
     *) usage ;;
