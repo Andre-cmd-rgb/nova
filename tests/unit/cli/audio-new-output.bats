@@ -20,7 +20,7 @@ setup() {
   setup_scratch
   pids=()
   export STATE="$SCRATCH/state" SCRIPT="$script"
-  : >"$STATE"
+  not_first_run
   cat >"$SCRATCH/harness.lua" <<'EOF'
 local scenario = load ("return " .. os.getenv ("SCENARIO")) ()
 local function noop () end
@@ -50,6 +50,13 @@ State = function ()
     end,
   }
 end
+
+-- WirePlumber's clock: 0 as the script loads, LATER_USEC at the look.
+local clock_reads = 0
+GLib = { get_monotonic_time = function ()
+  clock_reads = clock_reads + 1
+  return clock_reads == 1 and 0 or tonumber (os.getenv ("LATER_USEC") or "0")
+end }
 
 local hook
 SimpleEventHook = function (t) return { register = function () hook = t end } end
@@ -100,6 +107,11 @@ print ("selected " .. tostring (data ["selected-node"]))
 EOF
 }
 
+# The script's state as after its first run, with nothing offered yet; and
+# the outputs offered, without that line.
+not_first_run() { echo first-run=done >"$STATE"; }
+offered() { grep -v '^first-run=' "$STATE" || true; }
+
 teardown() {
   local pid
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
@@ -109,7 +121,9 @@ teardown() {
 
 # A PipeWire and a WirePlumber of the test's own; Nova's files where the
 # package puts them, under a share directory of the test's.
-wireplumber_up() {
+wireplumber_up() { pipewire_up && wireplumber_start; }
+
+pipewire_up() {
   command -v pipewire wireplumber pw-cli pw-metadata wpctl >/dev/null || { echo "needs pipewire and wireplumber" >&2; return 1; }
   local share=$SCRATCH/share/wireplumber
   install -Dm644 "$script" "$share/scripts/nova/new-output.lua"
@@ -140,6 +154,16 @@ CONF
   pids+=($!)
   local _
   for _ in {1..100}; do [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && break; sleep 0.1; done
+}
+
+# WirePlumber, past the hook's first run unless FIRST_RUN=yes, on the
+# PipeWire of pipewire_up.
+wireplumber_start() {
+  local _
+  if [ "${FIRST_RUN:-}" != yes ]; then
+    mkdir -p "$SCRATCH/home/.local/state/wireplumber"
+    printf '[nova-new-output]\nfirst-run=done\n' >"$SCRATCH/home/.local/state/wireplumber/nova-new-output"
+  fi
   "${run_env[@]}" WIREPLUMBER_DEBUG=2,s-nova-new-output:4 wireplumber >"$SCRATCH/wireplumber.log" 2>&1 &
   pids+=($!)
   for _ in {1..100}; do grep -q 'loading components, closing' "$SCRATCH/wireplumber.log" 2>/dev/null && return 0; sleep 0.1; done
@@ -211,6 +235,20 @@ default_is() { # name
   ! grep -i 'new-output' "$SCRATCH/wireplumber.log" | grep -i 'error\|fail\|warn'
 }
 
+@test "its first run, after the update: an output there already is recorded, and the sound stays" {
+  pipewire_up
+  sink nova_speaker_tuning "" 1009
+  sink headset usb 900 headset
+  FIRST_RUN=yes wireplumber_start
+  default_is nova_speaker_tuning
+  local state=$SCRATCH/home/.local/state/wireplumber/nova-new-output _
+  for _ in {1..50}; do grep -qx 'headset=headset' "$state" 2>/dev/null && break; sleep 0.1; done
+  grep -qx 'headset=headset' "$state"
+  grep -qx 'first-run=done' "$state"
+  sleep 0.5
+  default_is nova_speaker_tuning
+}
+
 @test "turned off in the user's profile, it does nothing" {
   printf '%s\n' 'wireplumber.profiles = { main = { hooks.nova.new-output = disabled } }' >"$SCRATCH/off.conf"
   mkdir -p "$SCRATCH/home/.config/wireplumber/wireplumber.conf.d"
@@ -255,12 +293,12 @@ with_current() { # name node-props [device-id route]
 @test "the sound moves from the laptop's speakers: Nova's tuning in front of them, or a card's speaker port" {
   look "{ selected = \"nova_speaker_tuning\", $(nvidia L27h-4A yes) }"
   [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
-  : >"$STATE"
+  not_first_run
   look "{ $(with_current alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Speaker__sink \
     '{ ["node.name"] = "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Speaker__sink", ["device.api"] = "alsa", ["device.bus"] = "pci", ["device.id"] = "84", ["card.profile.device"] = "6" }' \
     84 '{ device = 6, name = "[Out] Speaker", available = "unknown", info = { 2, "port.type", "speaker" } }') }"
   [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
-  : >"$STATE"
+  not_first_run
   # A laptop's analog output with the speakers as its port now.
   look "{ $(with_current alsa_output.pci-0000_00_1f.3.analog-stereo \
     '{ ["node.name"] = "alsa_output.pci-0000_00_1f.3.analog-stereo", ["device.api"] = "alsa", ["device.bus"] = "pci", ["device.id"] = "50", ["card.profile.device"] = "0" }' \
@@ -276,13 +314,13 @@ with_current() { # name node-props [device-id route]
   [ "$status" -eq 0 ]
   [ "$output" = 'selected alsa_output.pci-0000_00_1f.3.analog-stereo' ]
   grep -q '^alsa_output.pci-0000_01_00.1.hdmi-stereo_L27h-4A=display$' "$STATE"
-  : >"$STATE"
+  not_first_run
   look "{ $(with_current bluez_output.00_1B_66_05_72_C4.1 '{ ["node.name"] = "bluez_output.00_1B_66_05_72_C4.1", ["device.api"] = "bluez5", ["device.bus"] = "bluetooth", ["device.form-factor"] = "headphone" }') }"
   [ "$output" = 'selected bluez_output.00_1B_66_05_72_C4.1' ]
-  : >"$STATE"
+  not_first_run
   look "{ $(with_current alsa_output.usb-Jabra_Evolve_20-00.analog-stereo '{ ["node.name"] = "alsa_output.usb-Jabra_Evolve_20-00.analog-stereo", ["device.api"] = "alsa", ["device.bus"] = "usb", ["device.form-factor"] = "headset" }') }"
   [ "$output" = 'selected alsa_output.usb-Jabra_Evolve_20-00.analog-stereo' ]
-  : >"$STATE"
+  not_first_run
   # Another monitor's sound, on Intel's card, that the user listens on.
   look "{ $(with_current alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI1__sink \
     '{ ["node.name"] = "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI1__sink", ["device.api"] = "alsa", ["device.bus"] = "pci", ["device.id"] = "84", ["card.profile.device"] = "2" }' \
@@ -309,7 +347,20 @@ with_current() { # name node-props [device-id route]
   [ "$output" = 'selected nil' ]
   look "{ $(nvidia L27h-4A no) }"
   [ "$output" = 'selected nil' ]
-  [ ! -s "$STATE" ]
+  [ -z "$(offered)" ]
+}
+
+@test "its first run records the outputs there, and chooses none; a look after its first seconds chooses" {
+  : >"$STATE"
+  look "{ selected = \"nova_speaker_tuning\", $(nvidia L27h-4A yes) }"
+  [ "$output" = 'selected nova_speaker_tuning' ]
+  grep -qx 'first-run=done' "$STATE"
+  grep -qx 'alsa_output.pci-0000_01_00.1.hdmi-stereo_L27h-4A=display' "$STATE"
+  look "{ selected = \"nova_speaker_tuning\", $(nvidia 'DELL U2723QE' yes) }"
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
+  : >"$STATE"
+  LATER_USEC=6000000 look "{ selected = \"nova_speaker_tuning\", $(nvidia L27h-4A yes) }"
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
 }
 
 # The monitor's name (ELD) comes a moment after its jack says it is there, at
@@ -317,7 +368,7 @@ with_current() { # name node-props [device-id route]
 @test "a monitor not named yet is no new output; named, it is" {
   look "{ selected = \"nova_speaker_tuning\", $(nvidia '' yes) }"
   [ "$output" = 'selected nova_speaker_tuning' ]
-  [ ! -s "$STATE" ]
+  [ -z "$(offered)" ]
   look "{ selected = \"nova_speaker_tuning\", $(nvidia L27h-4A yes) }"
   [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
 }
@@ -327,7 +378,7 @@ with_current() { # name node-props [device-id route]
   [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
   look "{ selected = \"nova_speaker_tuning\", $(nvidia '' yes) }"
   [ "$output" = 'selected nova_speaker_tuning' ]
-  [ "$(wc -l <"$STATE")" -eq 1 ]
+  [ "$(offered | wc -l)" -eq 1 ]
 }
 
 # Intel's SOF card through UCM, its display outputs always there, a port per
@@ -352,7 +403,7 @@ with_dock() { # [monitor-available]
 @test "a USB headset is a new output; a dock's own sound, a USB DAC or speaker is not" {
   look "{ selected = \"nova_speaker_tuning\", nodes = { $SPEAKERS, $DOCK } }"
   [ "$output" = 'selected nova_speaker_tuning' ]
-  [ ! -s "$STATE" ]
+  [ -z "$(offered)" ]
   look "{ selected = \"nova_speaker_tuning\", nodes = { $SPEAKERS, { [\"node.name\"] = \"alsa_output.usb-Topping_D10s-00.analog-stereo\", [\"device.bus\"] = \"usb\", [\"device.form-factor\"] = \"speaker\" } } }"
   [ "$output" = 'selected nova_speaker_tuning' ]
   look "{ selected = \"nova_speaker_tuning\", nodes = { $SPEAKERS, { [\"node.name\"] = \"alsa_output.usb-Logitech_USB_Headset-00.analog-stereo\", [\"device.bus\"] = \"usb\", [\"device.form-factor\"] = \"headset\" } } }"
@@ -363,7 +414,7 @@ with_dock() { # [monitor-available]
 @test "a dock's display and its own sound, in one look or two: the sound ends on the display" {
   look "{ $(with_dock) }"
   [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
-  : >"$STATE"
+  not_first_run
   # The display first; its sound is then what WirePlumber chose, the dock's
   # a moment later.
   look "{ selected = \"nova_speaker_tuning\", $(nvidia L27h-4A yes) }"
@@ -379,7 +430,7 @@ with_dock() { # [monitor-available]
     { [\"node.name\"] = \"bluez_output.00_1B_66_05_72_C4.1\", [\"device.bus\"] = \"bluetooth\" } },
     devices = { [84] = { { device = 6, name = \"[Out] Speaker\", available = \"unknown\", info = { 2, \"port.type\", \"speaker\" } } } } }"
   [ "$output" = 'selected nil' ]
-  [ ! -s "$STATE" ]
+  [ -z "$(offered)" ]
   look "{ kind = \"audio.source\", $(nvidia L27h-4A yes) }"
   [ "$output" = 'selected nil' ]
 }
