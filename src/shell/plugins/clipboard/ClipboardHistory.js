@@ -14,17 +14,24 @@
 // stands for "type". An image's capturedAt is kept when it is a time in
 // seconds, or an older Nova's words; anything else (0, a negative, words
 // that are only spaces) is no time, and the picker says none, not
-// "Screenshot from 0".
+// "Screenshot from 0". Words that are only a number are that number: an
+// older entry() kept a 0 as "0", and a -5 as "-5".
 function entry(value) {
   const given = typeof value === "string" ? { type: "text", text: value } : value
   const type = given && typeof given === "object" ? String(given.type || given.kind || "") : ""
   if (type === "text") return String(given.text || "").trim() ? { type, text: String(given.text) } : null
   if (type !== "image" || !given.path) return null
   const image = { type, path: String(given.path), mime: String(given.mime || "image/png") }
-  const at = given.capturedAt
+  const at = numberOr(given.capturedAt)
   if (typeof at === "number" && isFinite(at) && at > 0) return Object.assign(image, { capturedAt: at })
   if (typeof at === "string" && at.trim()) return Object.assign(image, { capturedAt: at })
   return image
+}
+
+// <value> as a number where it is a string that is only one, with a sign or
+// not ("0", " -5 ", "1767359100"); anything else as it is.
+function numberOr(value) {
+  return typeof value === "string" && /^\s*[+-]?(\d+\.?\d*|\.\d+)\s*$/.test(value) ? Number(value) : value
 }
 
 // What makes two entries the same one: the text, or the image's path.
