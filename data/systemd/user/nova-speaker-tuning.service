@@ -20,6 +20,12 @@ Type=simple
 ExecStart=/usr/bin/pipewire -c nova-speaker-tuning.conf
 Restart=on-failure
 RestartSec=2
+# Each try waits longer than the one before, from the fifth on 20 s: a loop
+# starts the doctor (OnFailure=) every 20 s, not every 2, and no wait comes
+# near the five minutes up that make it well again
+# (tests/unit/cli/doctor-units.bats).
+RestartSteps=4
+RestartMaxDelaySec=20
 
 [Install]
 WantedBy=graphical-session.target
