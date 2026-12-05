@@ -1400,6 +1400,145 @@ EOF2
   [[ $output == *"src/main.rs:8: skipped"* ]]
 }
 
+# A Rust test that finds what it needs missing and returns is shown by
+# cargo as passed, in CI as well (zone.rs's a_rule_as_rrules, without
+# tzdata): a bare return right after a probe, the opening of an if, an else
+# or a let-else, on its line or the next, prints aside.
+@test "returned: a bare return right after a probe in a #[test] is found, on its line or the next, prints aside" {
+  mkdir -p "$SCRATCH/tests"
+  cat >"$SCRATCH/tests/zone.rs" <<'EOF2'
+#[test]
+fn a_rule() {
+    if zone("Europe/Rome").is_none() {
+        return;
+    }
+    assert!(true);
+}
+
+#[test]
+fn rome() {
+    let Some(rome) = zone("Europe/Rome") else {
+        return;
+    };
+}
+
+#[test]
+#[should_panic]
+fn on_one_line() {
+    let Some(x) = which("socat") else { return };
+    if !Path::new("/usr/share/zoneinfo").exists() { return; }
+}
+
+#[test]
+fn passed_over() {
+    let Some(model) = std::env::var_os("MODEL") else {
+        eprintln!(
+            "passed over: no model"
+        );
+        return;
+    };
+    if a
+        || b
+    {
+        return;
+    }
+    if x {
+        y();
+    } else {
+        // lint-patterns: runnable a reason of another kind
+        return;
+    }
+}
+EOF2
+  run "$LINT" "$SCRATCH/tests/zone.rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -o '^[^ ]*: returned: ' <<<"$output" | sed "s#^$SCRATCH/##" | tr '\n' ' ')" = "tests/zone.rs:4: returned:  tests/zone.rs:12: returned:  tests/zone.rs:19: returned:  tests/zone.rs:20: returned:  tests/zone.rs:29: returned:  tests/zone.rs:34: returned:  tests/zone.rs:40: returned:  " ]
+  [ "${#lines[@]}" -eq 7 ]
+}
+
+@test "returned: needs, PrivateBus::start's None, a reason, a test that does not run, a helper's and a program's own returns pass" {
+  mkdir -p "$SCRATCH/tests" "$SCRATCH/src"
+  cat >"$SCRATCH/tests/bus.rs" <<'EOF2'
+#[test]
+fn on_a_private_bus() {
+    let Some(private) = PrivateBus::start() else {
+        return;
+    };
+    let Some((bus, ctx)) = bus_for(&dir) else {
+        return;
+    };
+    if zone("Europe/Rome").is_none() {
+        return nova_sd::testing::needs("tzdata, the zone database");
+    }
+    if env::var_os("CHILD").is_none() {
+        // lint-patterns: returned the test above runs it as a child
+        return;
+    }
+    if env::var_os("OTHER").is_none() { return; } // lint-patterns: returned run by the test above
+    for x in xs {
+        if x.done() {
+            break;
+        }
+        if x.empty() {
+            assert!(x.ok());
+            return;
+        }
+    }
+}
+
+// What a test asks for on a bus, the bus's None handed on: needs said
+// what was missing.
+fn bus_for(dir: &Path) -> Option<(PrivateBus, Context)> {
+    let bus = PrivateBus::start()?;
+    Some((bus, context(dir)))
+}
+
+#[test]
+#[ignore = "run by the test above, in a process of its own"]
+fn ignored_child() {
+    if std::env::var_os("CHILD").is_none() {
+        return;
+    }
+}
+
+fn helper() {
+    let Some(x) = find() else {
+        return;
+    };
+}
+
+#[test]
+fn a_nested_helper() {
+    fn inner() {
+        if missing() {
+            return;
+        }
+    }
+    inner();
+}
+EOF2
+  cat >"$SCRATCH/src/main.rs" <<'EOF2'
+fn main() {
+    if std::env::args().count() == 1 {
+        return;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    fn bus() -> Option<u32> {
+        let Some(x) = find() else {
+            return None;
+        };
+        Some(x)
+    }
+}
+EOF2
+  run "$LINT" "$SCRATCH/tests/bus.rs" "$SCRATCH/src/main.rs"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 @test "logout: ending every session of the account is found, in whatever language it is asked" {
   sh=$(sample bad.sh <<'EOF2'
 #!/bin/bash

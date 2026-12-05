@@ -9,8 +9,8 @@
 # With no files, every tracked file under src/, data/, installer/, theme/ and tools/
 # that is a shell script (by its first line: a sh or bash #!, or shellcheck's
 # `# shellcheck shell=` for one that is sourced), QML or JavaScript; finding
-# none is an error, not a pass; every Rust file there, for runnable and
-# skipped; every file there or under packaging/ but Markdown, for logout and
+# none is an error, not a pass; every Rust file there, for runnable,
+# skipped and returned; every file there or under packaging/ but Markdown, for logout and
 # shellenv; and
 # the shell files under tests/ (bats files, the .bash ones they load, and
 # scripts), for qslog alone, as a file under tests/ named is read.
@@ -194,6 +194,17 @@
 #             `return nova_sd::testing::needs("dbus-daemon")`, which fails
 #             under CI's NOVA_STRICT_TESTS; or say why on the line, or a
 #             comment line right above it: `// lint-patterns: skipped <why>`
+#   returned  in a #[test] that runs (not #[ignore]d), a bare return right
+#             after a probe: on the line that opens an if, an else or a
+#             let-else, or the next, prints aside (`if zone("Europe/Rome")
+#             .is_none() { return; }`, which passed without tzdata, in CI as
+#             well). `return nova_sd::testing::needs("tzdata")`; a probe that
+#             is PrivateBus::start, or a function of the file that hands on
+#             its None with ?, has said what it needs. Or say why on the
+#             probe's line or the return's, or a comment line right above
+#             either: `// lint-patterns: returned <why>` (a test that is
+#             another's child, run with a variable of its own). Functions
+#             are read by their indents, as rustfmt writes them
 #   logout    what ends every session of the account, or of a seat, the
 #             desktop with it, whoever asks: loginctl's terminate-user,
 #             kill-user or terminate-seat, a terminate- or kill- name put
@@ -1033,17 +1044,20 @@ awk '
   END { flush(); checkUses(); exit found }
 ' "${files[@]}" || found=$?
 
-# runnable and skipped, in Rust's tests. A hit in a file that is not a test
-# as far as it has been read waits for the end: another file may name it
-# as a test module.
+# runnable, skipped and returned, in Rust's tests. A hit in a file that is
+# not a test as far as it has been read waits for the end: another file may
+# name it as a test module; and so does a return, until the functions of
+# its file that hand on PrivateBus::start's None are known.
 if ((${#rust[@]})); then
   awk '
     # how: for runnable, how the file came to be runnable.
     function report(file, line, kind, how) {
       if (kind == "runnable")
         printf "%s:%d: runnable: a file %s by the test itself: another test\047s child holds it open for writing until its exec, and running it fails with Text file busy; write it with nova_sd::testing::runnable, or say why it runs nothing: // lint-patterns: runnable <why>\n", file, line, how
-      else
+      else if (kind == "skipped")
         printf "%s:%d: skipped: a test that says it skipped and returns passes, in CI as well; return nova_sd::testing::needs(...), which fails under NOVA_STRICT_TESTS\n", file, line
+      else
+        printf "%s:%d: returned: a test that finds what it needs missing and returns passes, in CI as well; return nova_sd::testing::needs(...), which fails under NOVA_STRICT_TESTS, or say why it may: // lint-patterns: returned <why>\n", file, line
       found = 1
     }
 
@@ -1138,13 +1152,71 @@ if ((${#rust[@]})); then
     function reasonOn(line) {
       if (line ~ /\/\/[[:space:]]*lint-patterns:[[:space:]]*runnable[[:space:]]+[^[:space:]]/) return "runnable"
       if (line ~ /\/\/[[:space:]]*lint-patterns:[[:space:]]*skipped[[:space:]]+[^[:space:]]/) return "skipped"
+      if (line ~ /\/\/[[:space:]]*lint-patterns:[[:space:]]*returned[[:space:]]+[^[:space:]]/) return "returned"
       return ""
+    }
+
+    # A returned reason on <line>, or on a comment line right above it.
+    function returnedSaid(line) { return reasonOn(line) == "returned" || (reason == FNR - 1 && reasonKind == "returned") }
+
+    # A bare return after <probe>, kept for the end, unless a reason was
+    # given or the probe is PrivateBus::start, which says what it needs.
+    function returned(probe, said) {
+      if (said || probe ~ /PrivateBus::start\(/) return
+      nr++; rFile[nr] = FILENAME; rLine[nr] = FNR; rProbe[nr] = probe
+    }
+
+    # Whether <probe> calls a function of <file> that hands on
+    # PrivateBus::start\047s None with ?.
+    function handsOn(file, probe,   id) {
+      while (match(probe, /[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(/)) {
+        id = substr(probe, RSTART, RLENGTH); sub(/[[:space:]]*\($/, "", id)
+        if ((file, id) in probeFn) return 1
+        probe = substr(probe, RSTART + RLENGTH)
+      }
+      return 0
+    }
+
+    # returned: the functions open at a line, by their indents (rustfmt\047s:
+    # one ends at the first line starting with } at its indent or less), and
+    # whether the innermost is a #[test] that runs (not #[ignore]d); and in
+    # one, a bare return right after a probe, the opening of an if, an else
+    # or a let-else, prints aside.
+    function track(line,   code, indent, name, k) {
+      code = line; sub(/[[:space:]]*\/\/.*$/, "", code)
+      if (code ~ /^[[:space:]]*$/) return
+      indent = match(code, /[^[:space:]]/) - 1
+      if (code ~ /^[[:space:]]*\}/) while (nfn && fnIndent[nfn] >= indent) nfn--
+      if (code ~ /^[[:space:]]*#\[test\]/) attrTest = 1
+      if (code ~ /^[[:space:]]*#\[ignore/) attrIgnore = 1
+      if (match(code, /^[[:space:]]*(pub(\([^)]*\))?[[:space:]]+)?((const|async|unsafe)[[:space:]]+)*fn[[:space:]]+[A-Za-z_][A-Za-z0-9_]*/)) {
+        name = substr(code, RSTART, RLENGTH); sub(/^.*[[:space:]]/, "", name)
+        # One with no body (a trait\047s), or a body on its line, opens none.
+        if (code !~ /;$/ && !(code ~ /\{/ && code ~ /\}$/)) {
+          nfn++; fnIndent[nfn] = indent; fnName[nfn] = name; fnTest[nfn] = attrTest && !attrIgnore
+        }
+        attrTest = 0; attrIgnore = 0; opened = 0; printing = 0; stmt = ""; fresh = 1
+        return
+      }
+      if (code !~ /^[[:space:]]*#\[/) { attrTest = 0; attrIgnore = 0 }
+      if (code ~ /PrivateBus::start\(\)\?/) for (k = 1; k <= nfn; k++) probeFn[FILENAME, fnName[k]] = 1
+      if (!(nfn && fnTest[nfn])) { opened = 0; printing = 0; stmt = ""; fresh = 1; return }
+      if (printing) { if (code ~ /\);$/) printing = 0; return }
+      if (opened && code ~ /^[[:space:]]*e?print(ln)?![[:space:]]*\(/) { printing = code !~ /\);$/; return }
+      if (opened && code ~ /^[[:space:]]*return[[:space:]]*;?$/) returned(openedProbe, openedSaid || returnedSaid(line))
+      opened = 0
+      stmt = fresh ? code : stmt " " code
+      fresh = code ~ /[;{}]$/
+      if (stmt !~ /^[[:space:]]*(\}[[:space:]]*)?(else[[:space:]]+if|if|let|else)([[:space:]]|\{)/) return
+      if (code ~ /\{[[:space:]]*return[[:space:]]*;?[[:space:]]*\}/) returned(stmt, returnedSaid(line))
+      else if (code ~ /\{$/) { opened = 1; openedProbe = stmt; openedSaid = returnedSaid(line) }
     }
 
     FNR == 1 {
       tests = FILENAME ~ /(^|\/)tests\//
       pending = 0; reason = 0; reasonKind = ""
       prior = ""; ended = 1; using = 0; used = ""
+      nfn = 0; attrTest = 0; attrIgnore = 0; opened = 0; printing = 0; stmt = ""; fresh = 1
       # Where a module this file declares lives: beside it for a main.rs,
       # lib.rs or mod.rs, else in a folder of its name.
       dir = FILENAME; sub(/[^\/]*$/, "", dir)
@@ -1166,6 +1238,7 @@ if ((${#rust[@]})); then
         if (reasonOn(line) != "") { reason = FNR; reasonKind = reasonOn(line) }
         next
       }
+      track(line)
       if (line ~ /^[[:space:]]*#\[cfg\(test\)\]/) {
         pending = 1
         sub(/^[[:space:]]*#\[cfg\(test\)\][[:space:]]*/, "", line)
@@ -1230,6 +1303,7 @@ if ((${#rust[@]})); then
         split(k, at, SUBSEP)
         if (at[1] in testFile) report(at[1], at[2], held[k], heldHow[k])
       }
+      for (k = 1; k <= nr; k++) if (!handsOn(rFile[k], rProbe[k])) report(rFile[k], rLine[k], "returned")
       exit found
     }
   ' "${rust[@]}" || found=$((found > $? ? found : $?))

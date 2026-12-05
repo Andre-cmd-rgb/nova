@@ -678,7 +678,7 @@ mod tests {
             // A byte every 30 ms, each well within the wait, the whole past it.
             for byte in b"{\"type\":\"answer\",\"values\":{}}\n" {
                 if stream.write_all(&[*byte]).is_err() {
-                    return;
+                    break;
                 }
                 thread::sleep(Duration::from_millis(30));
             }
