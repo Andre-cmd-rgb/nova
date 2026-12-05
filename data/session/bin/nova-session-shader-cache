@@ -45,9 +45,15 @@ refuse() { # why
   exit 1
 }
 
-# The path without the slashes it may end in.
-trimmed() { # path
+# The path as its parts, as Rust's Path reads it in the shell's library
+# (src/shell/alloc), so that both take and refuse the same folders
+# (tests/unit/shell/alloc.bats): a doubled slash and a "." part are none
+# (a//b, a/./b and a/b/. are a/b), and no slash ends it. A ".." stays.
+tidied() { # path
   local path=$1
+  while [[ $path == *//* ]]; do path=${path//\/\//\/}; done
+  while [[ $path == */./* ]]; do path=${path//\/.\//\/}; done
+  path=${path%/.}
   while [[ $path == ?*/ ]]; do path=${path%/}; done
   printf '%s' "$path"
 }
@@ -68,15 +74,15 @@ flatpak_apps_keep_their_own() {
     echo "nova-session-shader-cache: Flatpak apps could not be told to keep their own shader caches" >&2
 }
 
-home=$(trimmed "${HOME:-}")
+home=$(tidied "${HOME:-}")
 [[ $home == /?* ]] || refuse "HOME is not a whole path: ${HOME:-}"
-state=$(trimmed "${XDG_STATE_HOME:-}")
+state=$(tidied "${XDG_STATE_HOME:-}")
 [[ $state == /* ]] || state=$home/.local/state
 folder=$state/nova/shader-cache
 [[ $folder == "$home"/* ]] || refuse "$folder is not in the home"
 inside=${folder#"$home"/}
 case /$inside/ in
-  */./* | */../* | *//*) refuse "$folder goes up or around" ;;
+  */../*) refuse "$folder goes up or around" ;;
 esac
 
 uid=$(id -u) && gid=$(id -g) || refuse "the user's ids cannot be read"
