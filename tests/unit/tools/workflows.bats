@@ -5,7 +5,7 @@
 # to what it was when it was read (an action to a commit, an image to its
 # digest, tools/pin-images). And git, as root in a container, runs on a
 # checkout it was told is safe, and CI installs the tools of every test that
-# fails there rather than skips.
+# fails there rather than skips; a test skips there only where it says why.
 
 load ../test_helper
 
@@ -167,16 +167,21 @@ ci_locales() {
     sed -n "s|^ *echo '\([^ ]*\) UTF-8' >/etc/locale.gen\$|\1|p" "$REPO_ROOT/.github/workflows/ci.yml"
 }
 
-# The files under tests whose skips go through needs, read as bash reads
-# them (silent-checks.awk), or that read NOVA_STRICT_TESTS themselves (its
-# value, not a word about it or a setting of it), a line each.
+# Each skip and needs in the tests, read as bash reads them
+# (silent-checks.awk): "<file>:<line>: skip" or "<file>:<line>: needs".
+skips_and_needs() {
+  (cd "$REPO_ROOT" && find tests \( -name '*.bats' -o -name '*.bash' \) -print0 | LC_ALL=C sort -z |
+    xargs -0 awk -v list=skips -f tests/unit/tools/silent-checks.awk)
+}
+
+# The files under tests whose skips go through needs, or that read
+# NOVA_STRICT_TESTS themselves (its value, not a word about it or a setting
+# of it), a line each.
 strict_files() {
-  (
-    cd "$REPO_ROOT"
-    find tests \( -name '*.bats' -o -name '*.bash' \) -print0 | LC_ALL=C sort -z |
-      xargs -0 awk -v list=skips -f tests/unit/tools/silent-checks.awk | sed -n 's/:[0-9]*: needs$//p'
-    grep -rlE --include='*.bats' '\$\{?NOVA_STRICT_TESTS' tests
-  ) | LC_ALL=C sort -u
+  {
+    skips_and_needs | sed -n 's/:[0-9]*: needs$//p'
+    (cd "$REPO_ROOT" && grep -rlE --include='*.bats' '\$\{?NOVA_STRICT_TESTS' tests)
+  } | LC_ALL=C sort -u
 }
 
 @test "CI installs the tools of every test that fails there rather than skips" {
@@ -196,6 +201,50 @@ strict_files() {
   done
   for file in $strict; do
     [[ $listed == *" $file "* ]] || bad+=("$file calls needs or reads NOVA_STRICT_TESTS, and is not listed here with the packages CI installs for it")
+  done
+  ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}" >&2; return 1; }
+}
+
+# The skips CI is allowed, each with why: what no runner of CI's has. Every
+# other skip in the tests is a needs (test_helper.bash), which fails under
+# CI's NOVA_STRICT_TESTS, so that a package CI stops installing fails the
+# test rather than passes it unseen: until 2026-12-05 a dozen bare skips
+# (socat, udevadm, pacman, polkit, visudo, Quickshell, dbus-run-session and
+# more) would each have passed so, and env-d.bats' did.
+# "<file>|<the skip's words, as written>|<why CI may skip it>".
+ALLOWED_SKIPS=(
+  "tests/unit/test_helper.bash|needs \$1|needs' own, which under NOVA_STRICT_TESTS fails first"
+  "tests/unit/cli/browser-handoff.bats|no /usr/bin/google-chrome-stable here|Google Chrome is not in Arch's repositories, only in the AUR"
+  "tests/unit/cli/browser-handoff.bats|/etc/chrome-flags.conf here has flags of its own|a computer's own Chrome flags, which a test may not move; CI has no Chrome"
+  "tests/unit/cli/doctor.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
+  "tests/unit/cli/update-apply.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
+  "tests/unit/hardware/profiles.bats|no user namespaces here to mount a small disk in|CI's container makes no user namespace"
+  "tests/unit/installer/boot-check.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
+  "tests/unit/network/status.bats|no wireless interface on this computer|CI's runner has no Wi-Fi card"
+  "tests/unit/session/system-account.bats|no user namespaces here to be a system account in|CI's container makes no user namespace"
+  "tests/unit/tools/test-helper.bats|no user namespaces here|CI's container makes no user namespace"
+)
+
+@test "a test skips in CI only where ALLOWED_SKIPS says why; every other skip is a needs" {
+  local entry file line words src allowed=$'\n' seen=$'\n' bad=()
+  for entry in "${ALLOWED_SKIPS[@]}"; do
+    [[ $entry == *'|'?*'|'?* ]] || bad+=("$entry: an entry of ALLOWED_SKIPS names a file, the skip's words and why")
+    allowed+="${entry%|*}"$'\n'
+  done
+  # A list that found nothing would leave each entry unseen, and fail.
+  while IFS=: read -r file line _; do
+    src=$(sed -n "${line}p" "$REPO_ROOT/$file")
+    words=''
+    if [[ $src =~ (^|[^[:alnum:]_])skip[[:space:]]+\"([^\"]*)\" || $src =~ (^|[^[:alnum:]_])skip[[:space:]]+\'([^\']*)\' ]]; then
+      words=${BASH_REMATCH[2]}
+    fi
+    [[ -n $words ]] || { bad+=("$file:$line: a skip says why, in quotes on its line: $src"); continue; }
+    seen+="$file|$words"$'\n'
+    [[ $allowed == *$'\n'"$file|$words"$'\n'* ]] ||
+      bad+=("$file:$line: skips in CI too, and passes what never ran: needs (test_helper.bash) fails there instead; or list it in ALLOWED_SKIPS with why CI may skip it")
+  done < <(skips_and_needs | sed -n 's/: skip$//p')
+  for entry in "${ALLOWED_SKIPS[@]}"; do
+    [[ $seen == *$'\n'"${entry%|*}"$'\n'* ]] || bad+=("${entry%|*}: in ALLOWED_SKIPS, and no test skips so")
   done
   ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}" >&2; return 1; }
 }
