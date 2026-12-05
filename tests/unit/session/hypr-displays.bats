@@ -512,3 +512,31 @@ if nova and nova.displays then nova.displays.arrangement({ "0x0", "1x1" }) end'
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   fails grep -q '2560x240' <<<"$output"
 }
+
+@test "an arrangement kept in Settings is where the displays go back to, with no reload: a display plugged in again, the lid closed and opened" {
+  # Kept before: the L27h-4A right of the panel.
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "eDP-1", mode = "3840x2400@60", position = "0x0", scale = 2, transform = 0 })
+hl.monitor({ output = "desc:Lenovo Group Limited L27h-4A UPHTD4K5", mode = "2560x1440@99.95", position = "1920x0", scale = 1, transform = 0 })
+if nova and nova.displays and nova.displays.arrangement then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["desc:Lenovo Group Limited L27h-4A UPHTD4K5"] = "1920x0" }) end'
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')
+    -- Settings: the L27h-4A moved left of the panel, tried and kept, as nova
+    -- monitor gives it (tests/unit/cli/monitor.bats).
+    hl.monitor({ output = 'eDP-1', mode = '3840x2400@60', position = '2560x0', scale = 2, transform = 0 })
+    hl.monitor({ output = 'desc:Lenovo Group Limited L27h-4A UPHTD4K5', mode = '2560x1440@99.95', position = '0x0', scale = 1, transform = 0 })
+    if nova and nova.displays and nova.displays.arrangement_kept then nova.displays.arrangement_kept({ ['eDP-1'] = '2560x0', ['desc:Lenovo Group Limited L27h-4A UPHTD4K5'] = '0x0' }) end
+    print('-- plugged again')
+    unplug('DP-5')
+    plug(l27h())
+    print('-- the lid closed and opened')
+    hl.monitor({ output = 'eDP-1', disabled = true })
+    unplug('eDP-1')
+    hl.monitor({ output = 'eDP-1', mode = 'preferred', position = '2560x0', scale = 2 })
+    plug(panel())"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  after=$(sed -n '/^-- plugged again/,$p' <<<"$output")
+  fails grep -E 'position=1920x0|output=eDP-1,position=0x0|output=eDP-1.*position=0x0' <<<"$after"
+  # The last rule Hyprland has for each is where it was kept.
+  [ "$(grep 'output=eDP-1' <<<"$output" | tail -1)" = "monitor {mode=preferred,output=eDP-1,position=2560x0,scale=2}" ]
+  [ "$(grep 'output=desc:Lenovo' <<<"$output" | tail -1)" = "monitor {mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=0x0,scale=1,transform=0}" ]
+}

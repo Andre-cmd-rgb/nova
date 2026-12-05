@@ -181,6 +181,42 @@ live_two() {
   [ "$(jq length "$arrangements")" -eq 2 ]
 }
 
+# The arrangements given to the running config (hyprctl eval) in what was
+# called since <from> lines into $CALLS, one a line: the Lua run against a
+# stand-in for data/hypr/displays.lua.
+given_live() { # [from]
+  tail -n +"${1:-1}" "$CALLS" | grep -o 'if nova and nova.displays and nova.displays.arrangement_kept then .*' |
+    while IFS= read -r call; do
+      lua -e 'nova = { displays = { arrangement_kept = function(map)
+          local keys = {}
+          for key in pairs(map) do keys[#keys + 1] = key end
+          table.sort(keys)
+          local out = {}
+          for _, key in ipairs(keys) do out[#out + 1] = key .. "=" .. map[key] end
+          print(table.concat(out, " "))
+        end } }' -e "$call"
+    done
+}
+
+@test "keep: the arrangement is given to the running config too, as it is tried and as it is kept, with no reload" {
+  cmd_set DP-2 position left-of eDP-1
+  # Tried: given with its rules, in the one call.
+  [ "$(given_live)" = "desc:Dell Inc. DELL U2724D 7XQ1234=0x0 eDP-1=2560x0" ]
+  # A change after it, before keeping, gives it again.
+  cmd_set DP-2 scale 1.25
+  [ "$(given_live | wc -l)" -eq 2 ]
+  from=$(($(wc -l <"$CALLS") + 1))
+  cmd_keep
+  [ "$(tail -n +"$from" "$CALLS" | grep -c '^hyprctl eval')" -eq 1 ]
+  [ "$(given_live "$from")" = "desc:Dell Inc. DELL U2724D 7XQ1234=0x0 eDP-1=2560x0" ]
+  fails grep -q reload "$CALLS"
+  # A change that is no arrangement gives none.
+  from=$(($(wc -l <"$CALLS") + 1))
+  cmd_set DP-2 rotate 90
+  cmd_keep
+  [ -z "$(given_live "$from")" ]
+}
+
 @test "position: an arrangement not kept goes back with the rest" {
   cmd_set DP-2 position left-of eDP-1
   cmd_revert
