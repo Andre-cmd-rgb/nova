@@ -71,11 +71,15 @@
 # an authority the system has since dropped. One of root's in a folder
 # with the sticky bit, or below one (/tmp), is copied as the user's are:
 # once it is gone, as /tmp's files go after 10 days, anyone could make a
-# file of its name. A certificate or a folder of them is named in Nova's
-# profile where its links lead, as the one checked and copied is: a link
-# on the way, in a folder someone else can change, could be pointed
-# elsewhere after the join, and NetworkManager would read that as root at
-# every sign-in. A file with nothing in it (a file of the kernel's,
+# file of its name; so is one on a FUSE filesystem (sshfs), whose owners
+# are what the program serving it says. A certificate or a folder of them
+# is named in Nova's profile where its links lead, as the one checked and
+# copied is: a link on the way, in a folder someone else can change, could
+# be pointed elsewhere after the join, and NetworkManager would read that
+# as root at every sign-in. What is checked there is the path found, as it
+# is: it must still lead to itself, through no link, when it is read, so
+# the certificate checked is the one copied or named. A file with nothing
+# in it (a file of the kernel's,
 # /proc/self/environ, says so), one to copy bigger than 1 MB, and one only
 # root can read (one NetworkManager was given as bytes, which it keeps
 # beside its profile) are no certificate to take, and such a profile
@@ -100,17 +104,23 @@
 #   time as the kernel takes it, passes through or below a folder that is
 #   so, one with the sticky bit too: the folder each link on the way is
 #   in, the one each ".." leaves, and where the way ends (where it leads
-#   to nothing yet, the folder that would hold it); or one whose way goes
-#   into /proc, /sys or /dev, where what a name leads to is each process's
-#   own (/proc/self) or anyone's to make (a terminal in /dev/pts);
+#   to nothing yet, the folder that would hold it);
+# - that folder where its links lead, or the way of a name in it, in
+#   /proc, /sys or /dev, or on a filesystem of the kernel's (proc, sysfs,
+#   devpts) mounted elsewhere (arch-chroot's /mnt/proc), or on a FUSE one
+#   (sshfs): what a name there leads to is each process's own
+#   (/proc/self), or anyone's to make (a terminal in /dev/pts), and a FUSE
+#   one's owners and modes are what the program serving it says;
 # - its certificate or folder of them, leading nowhere the user can see,
-#   below a folder as written that is there and is owned or writable so
-#   (another account's home, 0700): that account can put one there;
-# - a path the check found where links lead that is gone, or is a link, by
-#   the time it reads its owner and mode: another account that can change
-#   a folder on the way can move it away for that moment, or swap a folder
-#   of its own (in a folder with the sticky bit too) for a link to a good
-#   one, and back once it is read.
+#   whose way, taken so as far as the user can see, passes through or ends
+#   in a folder owned or writable so, one with the sticky bit too (another
+#   account's home, 0700; /tmp, which a restart empties): that account, or
+#   anyone, can put one there, which NetworkManager reads at every sign-in;
+# - a path the check found where links lead that is gone, is a link, or
+#   leads elsewhere, by the time it reads its owner and mode: another
+#   account that can change a folder on the way can move it away for that
+#   moment, or swap a folder of its own (in a folder with the sticky bit
+#   too) for a link to a good one, and back once it is read.
 # A copy goes with the profile it is for when Nova deletes it (a join that
 # failed, an earlier profile of Nova's for the network); one whose profile
 # was deleted otherwise (forgotten in the panel or Settings, by nmcli)
