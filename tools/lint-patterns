@@ -118,6 +118,12 @@
 #             shell's own (qs.) and then files ("Model.js", a folder), so
 #             that every file's read alike; or of a module in none of them,
 #             whose group is to be given here first
+#   qslog     `qs log` run, in a script, for what a run of Quickshell said:
+#             qs writes its log file on a thread of its own, which may not
+#             have caught up as qs ends, so the last lines can be missing,
+#             a warning among them, and the run passes with it (the QML
+#             tests' runner, then qml-smoke and shell-smoke). Read qs's own
+#             output, all of it there once qs has ended
 #   console   console.log or print() in QML or JavaScript, out of comments
 #             and strings: Qt logs them at debug, as console.debug, and
 #             nova-launch-shell gives the journal each line at its level, so
@@ -399,6 +405,13 @@ awk '
     return seg ~ /(^|\$\(|[(!`]|(^|[[:space:]])(then|else|do|if|exec|command|nice|timeout([[:space:]]+-[A-Za-z]+)*[[:space:]]+[0-9.]+[smhd]?)|(^|[[:space:]])[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)[[:space:]]*(ffmpeg|ffprobe|pdftoppm|pdftocairo|vipsthumbnail|vips|magick|convert)([[:space:]]|$)/
   }
 
+  # qs log run as a command: first in the statement, or after ( $( ! ` |,
+  # past any keyword, exec, command, env, nice, timeout with its time, or
+  # VAR=value in front, and a backslash that ends a line.
+  function readsLog(seg) {
+    return seg ~ /(^|[(!`|])[[:space:]]*((then|else|do|if|exec|command|nice|env([[:space:]]+-[A-Za-z]+)*|timeout([[:space:]]+-[A-Za-z]+)*[[:space:]]+[0-9.]+[smhd]?|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)[[:space:]\\]+)*([^[:space:]"]*\/)?("\$\{?qs\}?"|\$\{?qs\}?|qs)[[:space:]]+log([[:space:]]|$)/
+  }
+
   function checkShell(file, line, text,   n, i, seg, segs, rest, flags, plain, opened, piece) {
     if (pipefail && !marked && text ~ /\|/) checkPipes(file, line, text)
     # Each command of the statement on its own.
@@ -409,6 +422,8 @@ awk '
       # computer.
       if (!dmarked && file !~ /^tools\// && seg !~ /sandboxed/ && decodes(seg))
         report(file, line, "decoder", "a decoder run on a file outside nova-sandboxed: run it through nova-sandboxed, or say why the file is trusted: # lint-patterns: decoder <why>")
+      if (readsLog(seg))
+        report(file, line, "qslog", "qs log may lack the last lines of a run: qs writes its log file on a thread of its own, which may not have caught up as qs ends; read qs\047s own output, all there once it has ended")
       # Run in English, or its output thrown away: not read.
       if (seg ~ /LC_ALL=C/ || seg ~ /(^|[^0-9])>[[:space:]]*\/dev\/null/) continue
       if (seg ~ /(^|[^A-Za-z0-9_-])pactl([[:space:]]+(-f[[:space:]]*[a-z]+|--format=[a-z]+|-[sn][[:space:]]*[^-[:space:]][^[:space:]]*|--(server|client-name)=[^[:space:]]+))*[[:space:]]+(list|subscribe|info|stat|get-(sink|source)-(volume|mute))/ && seg !~ /[[:space:]]short([[:space:]]|$|\))/)

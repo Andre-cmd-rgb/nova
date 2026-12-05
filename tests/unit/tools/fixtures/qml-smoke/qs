@@ -1,0 +1,21 @@
+#!/bin/bash
+# qs's stand-in for tools/qml-smoke. `qs --no-color -p <dir>/<window>.qml`
+# makes a picture of each page in $SMOKE_PAGES, in $SMOKE_OUT, and says what
+# a window says, on stderr; for the window a file named "warns" beside this
+# one names, a warning last. It writes all it says to its log file but the
+# last line, as qs's log, written on a thread of its own, may not have
+# caught up yet as qs ends; `qs log` gives that file back.
+if [[ ${1:-} == log ]]; then
+  cat "$XDG_RUNTIME_DIR/stand-in.log" 2>/dev/null
+  exit 0
+fi
+window=${*: -1} window=${window##*/} window=${window%.qml}
+said=('  INFO: Launching config' '  WARN: Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.')
+for page in $SMOKE_PAGES; do
+  : >"$SMOKE_OUT/$page.png"
+  said+=("  INFO qml: $window: $page")
+done
+[[ $(cat "${0%/*}/warns" 2>/dev/null) != "$window" ]] || said+=("  WARN scene: $window.qml: a warning, said last")
+mkdir -p "$XDG_RUNTIME_DIR"
+for line in "${said[@]}"; do echo "$line" >&2; done
+for line in "${said[@]:0:${#said[@]}-1}"; do echo "$line"; done >"$XDG_RUNTIME_DIR/stand-in.log"

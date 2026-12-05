@@ -128,6 +128,42 @@ EOF
   [ "$output" = "$file:2: grep: journalctl -g exits 1 when nothing matches: add || true, or test it" ]
 }
 
+# qs writes its log file on a thread of its own: read as qs ends, it may
+# lack the last lines, a warning among them, and a run passes with it.
+@test "qslog: qs log run for what a run said is found, however it is started" {
+  file=$(sample qslog.sh <<'EOF'
+#!/bin/bash
+problems=$(env -i HOME="$work/home" PATH=/usr/bin \
+  "$qs" log --no-color -p "$work/shell/$name.qml" 2>&1 | grep WARN || true)
+qs log --no-color -p "$SHELL_DIR" 2>/dev/null | sed -n 1p
+log=$(timeout 10 /usr/bin/qs log -p "$dir" || true)
+[[ -n $dir ]] && ${qs} log -p "$dir" >"$out"
+EOF
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': qslog: ' <<<"$output")" -eq 4 ]
+  local line
+  for line in 2 4 5 6; do [[ $output == *"qslog.sh:$line: qslog: qs log may lack the last lines of a run"* ]]; done
+}
+
+@test "qslog: qs's own output, its other commands, and the words in text or a comment pass" {
+  file=$(sample good.sh <<'EOF'
+#!/bin/bash
+timeout 60 "$qs" --no-color -p "$work/shell/$name.qml" >"$work/said" 2>&1 || status=$?
+answer=$(qs ipc -p "$SHELL_DIR" call shell ping)
+# qs log reads the log file qs writes on a thread of its own
+echo "see qs log for more"
+cat <<TEXT
+run: qs log -p <dir>
+TEXT
+EOF
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 @test "patsub: a bare & in a replacement is found; an escaped one is not" {
   file=$(sample patsub.sh <<'EOF'
 #!/bin/bash

@@ -132,8 +132,9 @@ session() { # desktop | lock
   mapfile -t session_env <"$WORK/session.env"
 
   # llvmpipe draws into shared memory; there is no GPU to hand buffers to.
+  # What the shell says goes to a file of the session's (run_session).
   env "${session_env[@]}" LIBGL_ALWAYS_SOFTWARE=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
-    qs -n --no-color -p "$SHELL_DIR" >/dev/null 2>&1 &
+    qs -n --no-color -p "$SHELL_DIR" >"$WORK/shell-$mode.said" 2>&1 &
   local shell=$!
   ipc() { qs ipc -p "$SHELL_DIR" call "$@" 2>/dev/null; }
 
@@ -283,7 +284,7 @@ OSD
     if [[ $answer == secure ]]; then echo "ok   lock now: secure"; else echo "FAIL lock now: the lock is $answer, not secure"; fi
     # The lock's own notes, "nova lock <time> <event>", give the time from
     # the ask to secure.
-    qs log --no-color -p "$SHELL_DIR" 2>/dev/null | sed -nE 's/.*nova lock ([0-9T:.-]+)Z (lock-requested|secure=true)$/\1 \2/p' |
+    sed -nE 's/.*nova lock ([0-9T:.-]+)Z (lock-requested|secure=true)$/\1 \2/p' "$WORK/shell-$mode.said" |
       tail -n 2 | awk '
         function ms(t,  d, s) { split(t, d, "T"); split(d[2], s, ":"); return (s[1] * 3600 + s[2] * 60 + s[3]) * 1000 }
         $2 == "lock-requested" { asked = ms($1) }
@@ -298,7 +299,7 @@ OSD
 shell_dir=$root/usr/share/nova/shell
 results='' problems='' others=''
 run_session() { # desktop | lock
-  rm -rf "$work/run/quickshell"
+  rm -rf "$work/run/quickshell" "$work/shell-$1.said"
   local login=password out status=0
   [[ $1 == desktop ]] || login=autologin
   out=$(env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 \
@@ -317,9 +318,13 @@ run_session() { # desktop | lock
   fi
   # Quickshell's own warnings about what this machine lacks (no Hyprland, no
   # system bus, no PipeWire, no NetworkManager) are printed; QML errors in
-  # Nova's files fail the run.
+  # Nova's files fail the run. They are read from the shell's own output,
+  # all of it there once the session has ended, which waits for the shell
+  # to end: `qs log` reads the log file qs writes on a thread of its own,
+  # which may not have caught up as qs ends, and a warning on its last
+  # line was lost, the run passing.
   local log lacks='Failed to (create|connect) pipewire context|Network will not work'
-  log=$(env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" PATH=/usr/bin qs log --no-color -p "$shell_dir" 2>&1 || true)
+  log=$(cat "$work/shell-$1.said" 2>/dev/null || true)
   problems+=$(grep -E '^ *(WARN|ERROR|CRIT|FATAL) +(scene|qml)|^ *(ERROR|CRIT|FATAL)' <<<"$log" |
     grep -vE "Detected locale|$lacks" || true)$'\n'
   others+=$(grep -E '^ *WARN|'"$lacks" <<<"$log" | grep -vE '^ *WARN +(scene|qml)' || true)$'\n'
