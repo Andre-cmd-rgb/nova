@@ -8,7 +8,7 @@ a login screen.
 
 ## At a glance
 
-- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 63 numbered facts, and what was measured.
+- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 64 numbered facts, and what was measured.
 - **The facts are cited by number** from code comments and commit messages ("fact 54"), so their numbers never change.
 - **The discrete GPU off the bus** reclaims about 6.2 W on battery: 3.0 h on a 60.4 Wh charge, where it was about 2.3 h.
 - **Sleep** cost 1.26 W in S3 (fact 26), so Nova suspends, then hibernates after 2 h on battery. On 2026-12-03 (BIOS 1.36) the firmware offered only s2idle, where fact 38 found S3: likely its Sleep State setting (Config → Power), which decides. What a night costs, `nova sleep report` says ([Power and battery](../power.md#how-a-night-went)).
@@ -25,7 +25,7 @@ a login screen.
   - the compositor and the discrete GPU: 1-3, 6-10, 12, 15, 29, 37, 44-46, 48, 49, 53, 55, 60-63
   - power profiles and the battery's mode: 4, 5, 52
   - chargers: 59
-  - the CPU's limits, the governor and the fans: 13, 16, 34-36, 50, 51, 56, 62
+  - the CPU's limits, the governor and the fans: 13, 16, 34-36, 50, 51, 56, 64
   - the boot: 19-21, 24, 57
   - sleep and wake: 22, 23, 25-28, 30, 38
   - the display, video and the browser: 31, 33, 39, 40, 43, 58
@@ -1614,7 +1614,7 @@ session's `env.d` and stays on the Intel card, so a monitor on the NVIDIA
 card's ports is dark until the desktop starts. The password goes in on the
 laptop's own screen, with the lid open.
 
-**62. A look every second was most of the governor's own wakeups.** Counted
+**64. A look every second was most of the governor's own wakeups.** Counted
 on 2026-12-04 with the idle-cost audit's sampler, as voluntary context
 switches a minute of nova-powerd run unprivileged in a sandbox of its own:
 185 on this machine as it was (the audit's run). Each look is a sleep, and
