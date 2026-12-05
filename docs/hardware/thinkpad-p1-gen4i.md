@@ -50,7 +50,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `data/hardware/profiles/lenovo/thinkpad/thinkpad-p1-gen4i/` | its hardware profile ([how profiles work](README.md)): `match` (`sys_vendor` LENOVO, `product_version` "ThinkPad P1 Gen 4i"), `packages` (`fprintd`), and the three below |
 | `/usr/share/uwsm/env.d/20-nova-thinkpad-p1-gen4i` | the profile's `uwsm-env`: the compositor pin and the hidden NVIDIA EGL vendor and Vulkan ICD (facts 1-3) |
 | `wayland-wm@hyprland.desktop.service.d/10-nova-desktop-gpus.conf` (user) | `nova-hw-desktop-gpus`: the NVIDIA card and its EGL added to Hyprland's own environment, not the session's, when a display is on it as the desktop starts; `nova-desktop-gpus.path` asks for a new login when one comes later (fact 63) |
-| the profile's `hyprland.lua` | VA-API and GLX on the iGPU, direct scanout, the panel at 2x (facts 31, 58) |
+| the profile's `hyprland.lua` | VA-API and GLX on the iGPU, direct scanout, the panel at 2x (facts 31, 58); none on the NVIDIA card's monitor, by Nova's Hyprland (fact 63) |
 | the profile's `etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-nvidia-sleep.conf` (the card's runtime sleep, fact 61), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off on AC, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, fact 59) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
 | `/usr/lib/systemd/{logind,sleep}.conf.d/10-nova.conf` | suspend-then-hibernate on the lid, never hibernating on AC (facts 26, 30, 38), for every Nova machine |
 | `nova-power-profile` | the power mode of each power source (fact 4): every unplug starts in saver, a mode chosen on battery lasts until the next plug-in; plugged in, performance unless another is chosen, which is kept; by the side `/run/nova-power.source` says, so a USB-C charger has the battery's mode (fact 59) |
@@ -1316,7 +1316,8 @@ viewport (`WAYLAND_DEBUG=1`), not the panel's 3840x2400, and Hyprland
 scans out only a buffer of the display's own size. So at that text size
 Chrome's fullscreen video is still composited, patch or no patch. YouTube
 also asks for 3840x2160 in fullscreen (`getStatsForNerds()`'s optimal
-format), as it would on Windows.
+format), as it would on Windows. A monitor on the NVIDIA card's ports gets no
+direct scanout at all (fact 63).
 
 **59. A USB-C charger can be told from the slim-tip adapter, though not by
 its watts.** On 2026-11-26 Andre asked for USB-C charging (a 140 W brick, a
@@ -1511,10 +1512,22 @@ without a profile) is left alone: Hyprland then takes every card itself. A
 card whose EGL driver has no vendor file is left out, where the session names
 its EGL drivers, as Hyprland could not draw on it and would only hold it.
 
+Direct scanout (fact 58) does not reach the card's monitor: a fullscreen
+YouTube video flashed pink there with the profile's `direct_scanout = 1`,
+and was right with 0. aquamarine copies each frame for a second card's
+display, and the copy of a window's own buffer, made for the Intel card, in
+place of Hyprland's frame is what went wrong. Nova's Hyprland now blocks a
+scanout on a second card's display (`direct-scanout-own-card.patch`, pkgrel
+1.11; `hyprctl monitors` says "another card's display"), and the panel keeps
+its own.
+
 What replaces the hand-made setup, and how to take it away once a Nova with
-this is installed: delete `~/.config/uwsm/env-hyprland`; delete the mask
-`/etc/udev/rules.d/72-nova-dgpu-no-seat.rules` (a link to `/dev/null`, with
-sudo); then restart. With the monitor plugged in, it lights at login.
+this is installed and a Hyprland of pkgrel 1.11 or later
+(`pacman -Q hyprland`): delete `~/.config/uwsm/env-hyprland`; delete the
+mask `/etc/udev/rules.d/72-nova-dgpu-no-seat.rules` (a link to `/dev/null`,
+with sudo); take the `direct_scanout = 0` line out of
+`~/.config/hypr/monitors.lua`; then restart. With the monitor plugged in,
+it lights at login.
 
 ## Working here
 
