@@ -269,11 +269,12 @@ ci_parts() {
 # the check job's matrix each; tools/test-shards splits them, each file
 # into one part of any number (tests/unit/tools/test-shards.bats). Here:
 # the matrix has every part of 1..n of each kind, and one n; each step that
-# says which parts run it names a part there is, and each part runs a step
-# of its own; the parts run their share, keep what they ran, and the tests
-# job fails unless every file ran in one part and every part passed.
+# says which parts run it names a part there is, each part runs a step of
+# its own, and each step after the setup says its parts; the parts run
+# their share, keep what they ran, and the tests job fails unless every
+# file ran in one part and every part passed.
 @test "CI runs every part of the unit and QML tests, and fails unless each file ran in one and every part passed" {
-  local ci=$REPO_ROOT/.github/workflows/ci.yml parts kind n k named part bad=() job
+  local ci=$REPO_ROOT/.github/workflows/ci.yml parts kind n k named part step bad=() job
   parts=$(ci_parts)
   [[ $parts != *bad:* ]] || { echo "$parts"; false; }
   grep -qx checks <<<"$parts"
@@ -294,6 +295,17 @@ ci_parts() {
   for part in $(cut -d' ' -f1 <<<"$parts" | sort -u); do
     grep -qx "$part" <<<"$named" || bad+=("the part $part runs no step of its own")
   done
+  # The setup is the steps before Shell lint, which every part runs; each
+  # step from there says its parts: one that did not would run in every
+  # part, and one that keeps an artifact by a name of its own would fail in
+  # all but the first.
+  while IFS= read -r step; do bad+=("a step of the check job after its setup says no part in its if: $step"); done < <(
+    awk '/^  check:$/ { on = 1; next } on && /^  [^ ]/ { exit } !on { next }
+      /^      - / { if (name != "" && !part) print name; name = $0; part = 0 }
+      /^      - name: Shell lint$/ { after = 1 }
+      !after { name = ""; next }
+      /^        if: .*matrix\.part == / { part = 1 }
+      END { if (name != "" && !part) print name }' "$ci")
   ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}"; false; }
   # Each part's share, and what it ran kept for the tests job, when a test
   # failed too.
