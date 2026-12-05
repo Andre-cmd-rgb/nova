@@ -269,12 +269,24 @@ given_live() { # [from]
   grep -qx "nova-hyprland-monitor-internal on" "$CALLS"
 }
 
-@test "on: a display off since it was plugged in comes back at its preferred mode" {
+@test "on: a display off since it was plugged in comes back as its rules have it, through Nova's switch, with nothing kept" {
   jq '.[1].disabled = true' "$LIVE" >"$LIVE.new"
   mv "$LIVE.new" "$LIVE"
   run cmd_set DP-2 on
   [ "$status" -eq 0 ]
-  grep -qF 'mode = "preferred", position = "auto", scale = "auto", transform = 0 })' "$CALLS"
+  # The bar's own call (tests/qml/monitor-test.qml): displays.lua brings it
+  # back at its best refresh and scale (tests/unit/session/hypr-displays.bats).
+  grep -qxF 'hyprctl eval if nova and nova.displays and nova.displays.switch then nova.displays.switch("DP-2", true) else hl.monitor({ output = "DP-2", disabled = false, mode = "preferred", position = "auto", scale = "auto" }) end' "$CALLS"
+  # Nothing for Settings to keep, nor to write down for good.
+  [ ! -e "$pending" ]
+  [ ! -e "$saved" ]
+  fails grep -q '^setsid' "$CALLS"
+  # One Settings keeps settings for comes back with them, to be kept.
+  cmd_set DP-2 off
+  cmd_keep
+  run cmd_set DP-2 on
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.candidate."desc:Dell Inc. DELL U2724D 7XQ1234" | [.mode, .disabled]' "$pending")" = '["2560x1440@59.95",false]' ]
 }
 
 @test "rules: a description is written as escapes, never as code" {

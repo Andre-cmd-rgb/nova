@@ -540,3 +540,54 @@ if nova and nova.displays and nova.displays.arrangement then nova.displays.arran
   [ "$(grep 'output=eDP-1' <<<"$output" | tail -1)" = "monitor {mode=preferred,output=eDP-1,position=2560x0,scale=2}" ]
   [ "$(grep 'output=desc:Lenovo' <<<"$output" | tail -1)" = "monitor {mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=0x0,scale=1,transform=0}" ]
 }
+
+# The bar's Display menu, through hyprctl eval, as its Model.js writes the
+# call (tests/qml/monitor-test.qml), and nova monitor's "on" for a display
+# Settings keeps nothing for (tests/unit/cli/monitor.bats).
+switch_call() { # name on|off
+  if [ "$2" = off ]; then
+    echo "if nova and nova.displays and nova.displays.switch then nova.displays.switch(\"$1\", false) else hl.monitor({ output = \"$1\", disabled = true }) end"
+  else
+    echo "if nova and nova.displays and nova.displays.switch then nova.displays.switch(\"$1\", true) else hl.monitor({ output = \"$1\", disabled = false, mode = \"preferred\", position = \"auto\", scale = \"auto\" }) end"
+  fi
+}
+
+@test "switched off and on in the bar, a display comes back at its best refresh and scale, and another on its port later is not off" {
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')
+    print('-- off')
+    $(switch_call DP-5 off)
+    local d = find('DP-5')
+    d.enabled = false
+    fire('monitor.removed', d)
+    print('-- on')
+    $(switch_call DP-5 on)
+    d.enabled = true
+    fire('monitor.added', d)
+    print('-- another display on its port')
+    unplug('DP-5')
+    plug(display('DP-5', 'Dell Inc. DELL U2723QE 1111', { 597, 336 }, { '3840x2160@60' }))"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(sed -n '/^-- off/{n;p}' <<<"$output")" = "monitor {disabled=true,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5}" ]
+  [ "$(sed -n '/^-- on/{n;p}' <<<"$output")" = "monitor {mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1}" ]
+  fails grep -q 'output=DP-5' <<<"$output"
+  [ "$(sed -n '/^-- another/,$p' <<<"$output" | grep 'output=desc:Dell')" = "monitor {mode=preferred,output=desc:Dell Inc. DELL U2723QE 1111,position=auto,scale=1.5}" ]
+}
+
+@test "switched off and on in the bar, a display Settings keeps settings for comes back with them" {
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "desc:Lenovo Group Limited L27h-4A UPHTD4K5", mode = "2560x1440@74.78", position = "0x0", scale = 1.25, transform = 0 })'
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')
+    $(switch_call DP-5 off)
+    $(switch_call DP-5 off)
+    print('-- on')
+    $(switch_call DP-5 on)
+    print('-- the laptop panel, by its profile rule')
+    hl.monitor({ output = 'eDP-1', mode = 'preferred', position = 'auto', scale = 2 })
+    $(switch_call eDP-1 off)
+    print('-- on')
+    $(switch_call eDP-1 on)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(sed -n '/^-- on/{n;p}' <<<"$output" | head -1)" = "monitor {mode=2560x1440@74.78,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=0x0,scale=1.25,transform=0}" ]
+  [ "$(sed -n '/^-- on/{n;p}' <<<"$output" | tail -1)" = "monitor {mode=preferred,output=eDP-1,position=auto,scale=2}" ]
+}
