@@ -55,6 +55,18 @@ data_installed() { # kind name file
   return 1
 }
 
+# What a run killed midway left of the files each step writes beside the
+# file it replaces, under a name of its own (mktemp's .<name>.XXXXXX):
+# removed as the step starts, once a minute old, so that a run going on at
+# the same time keeps its own. A link of that name is removed as itself.
+clear_stale() { # folder name...
+  local dir=$1 name
+  shift
+  for name in "$@"; do
+    find "$dir" -maxdepth 1 -name ".$name.??????" -mmin +1 -delete 2>/dev/null || true
+  done
+}
+
 # The palette goes to GTK as nova.css in ~/.config/gtk-3.0 and gtk-4.0, which
 # gtk.css links to beside it: a Flatpak app, shown those two folders
 # (apply_flatpak), finds it there, where a link into ~/.local/state would
@@ -68,6 +80,7 @@ gtk_css() { # rendered file, GTK's folder
   local tmp
   [[ -f $1 ]] || return 0
   mkdir -p "$2"
+  clear_stale "$2" nova.css
   if ! cmp -s -- "$1" "$2/nova.css"; then
     tmp=$(mktemp "$2/.nova.css.XXXXXX")
     if ! { cp -- "$1" "$tmp" && chmod --reference="$1" -- "$tmp" && mv -f -- "$tmp" "$2/nova.css"; }; then
@@ -366,6 +379,7 @@ apply_claude() {
   local dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude} tmp
   [[ -d $dir ]] || return 0
   mkdir -p "$dir/themes"
+  clear_stale "$dir/themes" nova.json
   tmp=$(mktemp "$dir/themes/.nova.json.XXXXXX")
   if ! { cp "$theme/claude.json" "$tmp" && mv -f "$tmp" "$dir/themes/nova.json"; }; then
     rm -f "$tmp"
@@ -397,6 +411,8 @@ apply_t3code() {
   local dir=${T3CODE_HOME:-$HOME/.t3}/userdata now tmp
   [[ -d $dir && -f $theme/t3code.json ]] || return 0
   mkdir -p "$dir/themes" 2>/dev/null || return 0
+  clear_stale "$dir/themes" nova.json
+  clear_stale "$dir" settings.json
   tmp=$(mktemp "$dir/themes/.nova.json.XXXXXX" 2>/dev/null) || return 0
   if ! { jq '.variants = {(if .appearance == "light" then "dark" else "light" end): .colors}' \
     "$theme/t3code.json" >"$tmp" 2>/dev/null && mv -f "$tmp" "$dir/themes/nova.json"; }; then
@@ -444,6 +460,7 @@ apply_greeter() {
   # cannot be made leaves no older background or backdrop behind, and the
   # apply fails at the end if one did.
   local failed=0
+  clear_stale "$greeter" colors.toml shell.toml chromium.theme background backdrop.ppm
   # The palette's three files, made by nova-theme from the palette it reads,
   # never copied: a theme's shell.toml could be a link to an SSH key, and the
   # adaptive theme's colors.toml names its photo.
