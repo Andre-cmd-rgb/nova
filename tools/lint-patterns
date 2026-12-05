@@ -139,16 +139,32 @@
 #             that is #[cfg(test)] alone, out of such a module
 #   logout    what ends every session of the account, or of a seat, the
 #             desktop with it, whoever asks: loginctl's terminate-user,
-#             kill-user or terminate-seat, a terminate- or kill- built from a
-#             variable (terminate-$what), logind's own TerminateUser,
-#             KillUser or TerminateSeat (busctl's, a name split over quotes,
-#             zbus's terminate_user()), and kill with -1 for its process,
-#             which signals every process of the account (kill -9 -1, a
-#             command array ending in "-1", kill(-1, ...) in Rust or C). In
-#             any language, a unit's ExecStart= too, out of comments (# and ;,
-#             // and /* */ over lines, Lua's --). On 12-04 the session guard,
-#             run by a user manager a test had started, logged the real
-#             desktop out with terminate-user. End the one session meant
+#             kill-user or terminate-seat, a terminate- or kill- name put
+#             together in code (shell's terminate-$what, Rust's
+#             format!("terminate-{}"), "terminate-" + kind in QML or
+#             JavaScript), logind's own TerminateUser, KillUser or
+#             TerminateSeat (busctl's, a name split over quotes, zbus's
+#             terminate_user()), terminate-session given each of the user's
+#             sessions (show-user's Sessions, list-sessions), kill with -1
+#             among its processes, which signals every process of the
+#             account (kill -9 -1, kill -9 -1 "$pid", "-1" quoted, in a
+#             command array or Rust's Command; kill(-1, ...) and
+#             Pid::from_raw(-1) in Rust or C), and pkill or killall with a
+#             user and no name, or a name that is every name (pkill -KILL -u
+#             "$USER", pkill -u "$USER" ., Rust's Command too). In any
+#             language, a unit's ExecStart= too, out of comments (# and ;, //
+#             and /* */ over lines, Lua's --; in Rust, QML, JavaScript, C and
+#             CSS not inside a string, a char literal or a regex). A Rust
+#             string goes on over lines; in the others only a template
+#             literal or a line ending in \ does. A string that does not
+#             close where it must, on its line or by the file's end, and a
+#             comment still open at the end, are findings too: what came
+#             after could not be read.
+#             What it cannot see is a value carried from line to line: a
+#             list of sessions read into a variable and ended one by one in
+#             a loop below. On 12-04 the session guard, run by a user
+#             manager a test had started, logged the real desktop out with
+#             terminate-user. End the one session meant
 #             (loginctl terminate-session <id>), once logind says it is the
 #             user's. There is no reason to give: no Nova program ends every
 #             session
@@ -903,9 +919,13 @@ fi
 
 # logout, in every file of Nova's but its docs, whatever its language. Only
 # the files with "terminate" or "kill" in them are read, and their comments
-# are left out: # and ; (a shell's, a unit's, a config's), // and /* */ over
-# lines (Rust, QML, JavaScript, C: in their strings they are text), -- (Lua).
-# The patterns here are written so that they do not match themselves.
+# are left out: # and ; (a shell's, a unit's, a config's), // and /* */
+# (Rust, QML, JavaScript, C; CSS has no //), -- (Lua). In Rust, QML,
+# JavaScript, C and CSS a string is text whatever it holds, and so are a
+# char literal and a regex. A Rust string goes on over lines; in the others
+# only a template literal or a line ending in \ does.
+# The patterns and the messages here are written so that they do not match
+# themselves.
 if (($# == 0)); then
   mapfile -t texts < <(git ls-files src data installer theme tools packaging | grep -v '\.md$')
 else
@@ -914,42 +934,272 @@ fi
 mapfile -t texts < <(grep -lIE '[Tt]erminate|[Kk]ill' -- "${texts[@]}" 2>/dev/null || true)
 if ((${#texts[@]})); then
   awk '
+    # One finding a line.
     function report(file, line, what) {
+      if ((file, line) in reported) return
       printf "%s:%d: logout: %s, the desktop with it, whoever asks (12-04): end the one session meant, loginctl terminate-session <id>, once logind says it is the user\047s\n", file, line, what
+      reported[file, line] = 1
       found = 1
     }
 
-    # A line of Rust, QML, JavaScript or C as code: a // comment to its end
-    # and /* */ (inBlock: one still open at the line\047s end) left out, out
-    # of strings ("...", and in QML and JavaScript \047...\047 and `...`).
-    function code(s, singles,   out, i, n, ch, two, q) {
-      out = ""; q = ""; n = length(s)
+    # Text the lint could not tell from code: what it may have hidden.
+    function misread(file, line, what) {
+      printf "%s:%d: logout: %s: if the file is right, teach tools/lint-patterns to read it\n", file, line, what
+      found = 1
+    }
+
+    # A string or comment still open at the end of a file: the code after
+    # where it opened went unread, most likely past a literal read wrong.
+    function unclosed() {
+      if (file == "" || (!depth && q == "")) return
+      misread(file, openAt, "a " (depth ? "comment" : "string") " opened here does not close by the end of the file, so the code after it went unread")
+    }
+
+    # The last few characters of code read, spaces squeezed, over lines too
+    # (tail): whether a / starts a regex or divides. A string, a char
+    # literal or a regex read counts as "a", a value.
+    function mark(t) {
+      if (t == " " || t == "\t") { if (tail ~ / $/) return; t = " " }
+      tail = tail t
+      if (length(tail) > 16) tail = substr(tail, length(tail) - 15)
+    }
+
+    # The end of a regex of QML\047s or JavaScript\047s that starts at i, or 0.
+    function regexEnd(s, i,   n, ch, class) {
+      n = length(s); class = 0
+      for (i++; i <= n; i++) {
+        ch = substr(s, i, 1)
+        if (ch == "\\") i++
+        else if (ch == "[") class = 1
+        else if (ch == "]") class = 0
+        else if (ch == "/" && !class) return i
+      }
+      return 0
+    }
+
+    # A line of Rust, QML, JavaScript, C or CSS as code: its comments left
+    # out, a // one to the line\047s end (not in CSS) and a /* */ one (nested
+    # in Rust), its strings kept, and neither read inside the other. A string
+    # is "...", a raw one of Rust\047s (r#"..."#), and \047...\047 or `...` in
+    # QML, JavaScript and CSS. A char literal (\047"\047, \047é\047) and a
+    # regex (/\/\//) are read whole, so a quote or a // in them is text. A /
+    # starts a regex where a value starts: first in the file, after an
+    # operator, a bracket or a comma (not i++), or after return; after a
+    # value (a name, a ) or a string, on the line before too) it divides. A
+    # comment (depth) still open at the line\047s end goes on over the next
+    # lines from the line it opened on (openAt), and so does a string (q;
+    # rawEnd for a raw one) in Rust; in the others only a template literal or
+    # a line ending in \ goes on, and any other string still open is a
+    # finding, as a / read wrong opens one.
+    function code(s,   i, n, ch, two, k, p) {
+      out = ""; n = length(s)
       for (i = 1; i <= n; i++) {
         ch = substr(s, i, 1); two = substr(s, i, 2)
-        if (inBlock) { if (two == "*/") { inBlock = 0; i++; out = out " " } continue }
+        if (depth) {
+          if (two == "*/") { depth--; i++; if (!depth) { out = out " "; mark(" ") } }
+          else if (rust && two == "/*") { depth++; i++ }
+          continue
+        }
+        if (q == "r") {
+          k = index(substr(s, i), rawEnd)
+          if (!k) { out = out substr(s, i); break }
+          out = out substr(s, i, k - 1 + length(rawEnd)); i += k - 2 + length(rawEnd); q = ""; mark("a")
+          continue
+        }
         if (q != "") {
           out = out ch
           if (ch == "\\") { out = out substr(s, i + 1, 1); i++ }
-          else if (ch == q) q = ""
+          else if (ch == q) { q = ""; mark("a") }
           continue
         }
-        if (two == "//") break
-        if (two == "/*") { inBlock = 1; i++; continue }
-        if (ch == "\"" || (singles && (ch == "\047" || ch == "`"))) q = ch
-        out = out ch
+        if (two == "//" && !css) break
+        if (two == "/*") { depth = 1; openAt = FNR; i++; continue }
+        # Rust: r"...", r#"..."#, br"...", no escapes in them.
+        if (rust && (ch == "r" || ch == "b") && (i == 1 || substr(s, i - 1, 1) !~ /[A-Za-z0-9_]/) && match(substr(s, i, 40), /^b?r#*"/)) {
+          p = substr(s, i, RLENGTH); out = out p; i += RLENGTH - 1
+          gsub(/[^#]/, "", p); rawEnd = "\"" p; q = "r"; openAt = FNR
+          continue
+        }
+        # Rust and C: a char literal, \047"\047, \047\\\047\047, \047\\u{2019}\047,
+        # \047é\047 (bytes of its own where awk reads bytes); a lifetime,
+        # \047a, is none.
+        if (ch == "\047" && !singles) {
+          k = 0
+          if (substr(s, i + 1, 1) == "\\") { k = index(substr(s, i + 3, 12), "\047"); if (k) k += 2 }
+          else if (substr(s, i + 2, 1) == "\047") k = 2
+          else if (match(substr(s, i + 1, 5), /^[^\001-\177]+\047/)) k = RLENGTH
+          out = out substr(s, i, k + 1); i += k; mark(k ? "a" : ch)
+          continue
+        }
+        if (regexes && ch == "/") {
+          p = tail; sub(/ $/, "", p)
+          if (p == "" || (p ~ /[-(,=:[!&|?{};+*%<>~^]$/ && p !~ /(\+\+|--)$/) || p ~ /(^|[^A-Za-z0-9_$])(return|typeof|case|in|of|delete|void|throw|new)$/) {
+            k = regexEnd(s, i)
+            if (k) { out = out substr(s, i, k - i + 1); i = k; mark("a"); continue }
+          }
+        }
+        if (ch == "\"" || (singles && (ch == "\047" || ch == "`"))) { q = ch; openAt = FNR }
+        out = out ch; mark(ch)
+      }
+      if (q == "\"" || q == "\047") if (!rust && !(match(s, /\\+$/) && RLENGTH % 2)) {
+        misread(FILENAME, openAt, "a string opened here does not close on its line, and only a template literal or a line ending in \\ goes on to the next")
+        q = ""
       }
       return out
     }
 
+    # Where the bracket at i, ( or {, closes, or 0.
+    function closing(s, i,   n, open, shut, depth) {
+      n = length(s); open = substr(s, i, 1); shut = open == "(" ? ")" : "}"
+      for (depth = 0; i <= n; i++) {
+        if (substr(s, i, 1) == open) depth++
+        else if (substr(s, i, 1) == shut && !--depth) return i
+      }
+      return 0
+    }
+
+    # The words of a shell command, from the text after its name to the
+    # command\047s end (; | & ) ` or a redirection, or a quote that closes the
+    # string the command is written in): their quotes taken off, a $( ) or
+    # ${ } part of its word.
+    function shellWords(s, words,   n, i, ch, w, inword, m, k) {
+      n = length(s); m = 0; w = ""; inword = 0
+      for (i = 1; i <= n; i++) {
+        ch = substr(s, i, 1)
+        if (ch == " " || ch == "\t") { if (inword) { words[++m] = w; w = ""; inword = 0 } continue }
+        if (ch ~ /[;|&)`<>]/) { if (ch ~ /[<>]/ && w ~ /^[0-9]*$/) inword = 0; break }
+        if (ch == "\"" || ch == "\047") {
+          k = index(substr(s, i + 1), ch)
+          if (!k) break
+          w = w substr(s, i + 1, k - 1); i += k; inword = 1
+          continue
+        }
+        if (ch == "$" && substr(s, i + 1, 1) ~ /[({]/) {
+          k = closing(s, i + 1)
+          if (!k) break
+          w = w substr(s, i, k - i + 1); i = k; inword = 1
+          continue
+        }
+        if (ch == "\\") { w = w substr(s, i + 1, 1); i++; inword = 1; continue }
+        w = w ch; inword = 1
+      }
+      if (inword) words[++m] = w
+      return m
+    }
+
+    # The arguments of a command array or of Rust\047s Command, from the
+    # text after its quoted name: an element a word, its quotes taken off
+    # when it is one string, else "\001" (worked out in code: a variable,
+    # "-" + pid). .arg( and .args( part them as commas do.
+    function elements(text, words,   parts, n, k, w, m) {
+      gsub(/\)?[[:space:]]*\.args?[[:space:]]*\(/, ",", text)
+      gsub(/vec![[:space:]]*|&|[][()]/, " ", text)
+      n = split(text, parts, ","); m = 0
+      for (k = 1; k <= n; k++) {
+        w = parts[k]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", w)
+        if (w == "") continue
+        if (w ~ /^("[^"]*"|\047[^\047]*\047|`[^`$]*`)$/) w = substr(w, 2, length(w) - 2)
+        else w = "\001"
+        words[++m] = w
+      }
+      return m
+    }
+
+    # kill\047s words: its signal first (-9, -KILL, -s KILL, -n 9; long
+    # options too), then the processes, -- before them perhaps. -1 among
+    # the processes is every process the account may signal; in kill -1
+    # "$pid" it is SIGHUP, to that one.
+    function killsEvery(words, n,   k, signal) {
+      signal = 0
+      for (k = 1; k <= n; k++) {
+        if (words[k] == "--") { k++; break }
+        if (words[k] ~ /^-(s|n|q|-signal|-queue)$/) { if (words[k] !~ /q/) signal = 1; k++; continue }
+        if (words[k] ~ /^--./) continue
+        if (words[k] ~ /^-./ && !signal) { signal = 1; continue }
+        break
+      }
+      for (; k <= n; k++) if (words[k] == "-1") return 1
+      return 0
+    }
+
+    # pkill\047s or killall\047s words: a user to match (pkill -u or -U,
+    # killall -u) and no name, or a name that is every name (., .*, ^): every
+    # process of the account. A word worked out in code is a name.
+    function everyProcess(words, n, all,   k, user, by, takes) {
+      by = all ? "^(-u|--user)" : "^(-[uU]|--e?uid)"
+      takes = all ? "^(-[yosunZ]|--(younger-than|older-than|signal|user|ns|context))$" : "^(-[gGOPstuUFqr]|--(signal|pgroup|group|older|parent|session|terminal|euid|uid|pidfile|queue|runstates|cgroup|ns|nslist))$"
+      user = 0
+      for (k = 1; k <= n; k++) {
+        if (words[k] == "--") { k++; break }
+        if (words[k] !~ /^-/) break
+        if (words[k] ~ by) user = 1
+        if (words[k] ~ takes) k++
+      }
+      if (!user) return 0
+      for (; k <= n; k++) if (words[k] !~ /^\^?(\.[*+]?)?\$?$/) return 0
+      return 1
+    }
+
+    # kill, pkill or killall as a command of shell, in a script or a
+    # string: "kill -9 -1", \047kill\047 -9 -1, $(pkill -u "$USER").
+    function shellCommands(line,   rest, name, words, n) {
+      rest = line
+      while (match(rest, /(^|[^A-Za-z0-9_.-])["\047]?(kill|pkill|killall)["\047]?([[:space:]]|$)/)) {
+        name = substr(rest, RSTART, RLENGTH); gsub(/[^a-z]/, "", name)
+        rest = substr(rest, RSTART + RLENGTH)
+        delete words
+        n = shellWords(rest, words)
+        if (name == "kill" ? killsEvery(words, n) : everyProcess(words, n, name == "killall"))
+          report(FILENAME, FNR, name == "kill" ? killAll : pkillUser)
+      }
+    }
+
+    # kill, pkill or killall run with its arguments as words of their own:
+    # a command array (["kill", "-9", "-1"]) or Rust\047s Command
+    # (Command::new("pkill").args(["-u", user]), .arg("-u").arg(user)), to
+    # the first ] ; or }, or the call that runs it. In Rust, QML, JavaScript
+    # and C over up to five lines, as rustfmt breaks a long chain. Each
+    # quoted name starts a check of its own.
+    function commandArray(line,   rest) {
+      if (cmdAt) commandCheck(line)
+      rest = line
+      while (match(rest, /["\047`]([^"\047`[:space:]]*\/)?(kill|pkill|killall)["\047`]/)) {
+        cmdName = substr(rest, RSTART, RLENGTH); gsub(/["\047`]/, "", cmdName); sub(/^.*\//, "", cmdName)
+        rest = substr(rest, RSTART + RLENGTH)
+        cmdAt = FNR; cmdText = ""
+        commandCheck(rest)
+      }
+    }
+    function commandCheck(text,   at, words, n) {
+      cmdText = cmdText " " text
+      if (cmdText !~ /^[[:space:]]*(,|\)[[:space:]]*(\.args?[[:space:]]*\(|$))/) { cmdAt = 0; return }
+      if (match(cmdText, /[];}]|\.(status|spawn|output|exec)[[:space:]]*\(/)) cmdText = substr(cmdText, 1, RSTART - 1)
+      else if (c && FNR - cmdAt < 4) return
+      at = cmdAt; cmdAt = 0
+      n = elements(cmdText, words)
+      if (cmdName == "kill" ? killsEvery(words, n) : everyProcess(words, n, cmdName == "killall"))
+        report(FILENAME, at, cmdName == "kill" ? killAll : pkillUser)
+    }
+
+    BEGIN {
+      killAll = "-1 as the process to kill signals every process of the account"
+      pkillUser = "pkill or killall with a user and no name signals every process of the account"
+    }
+
     FNR == 1 {
+      unclosed()
+      file = FILENAME
       c = FILENAME ~ /\.(rs|qml|js|c|cc|cpp|h|hpp|css)$/
-      singles = FILENAME ~ /\.(qml|js)$/
+      rust = FILENAME ~ /\.rs$/
+      css = FILENAME ~ /\.css$/
+      singles = FILENAME ~ /\.(qml|js|css)$/
+      regexes = FILENAME ~ /\.(qml|js)$/
       lua = FILENAME ~ /\.lua$/
-      inBlock = 0
+      depth = 0; q = ""; tail = ""; cmdAt = 0
     }
     {
       line = $0
-      if (c) line = code(line, singles)
+      if (c) line = code(line)
       else if (lua) {
         if (line ~ /^[[:space:]]*--/) next
         sub(/[[:space:]]--[^"\047]*$/, "", line)
@@ -957,17 +1207,24 @@ if ((${#texts[@]})); then
         if (line ~ /^[[:space:]]*[#;]/) next
         sub(/[[:space:]]#[^"\047]*$/, "", line)
       }
-      if (line ~ /(^|[^A-Za-z0-9_-])((terminate|kill)-(user|seat)|(terminate|kill)_(user|seat)|(Terminate|Kill)["\047]*(User|Seat))([^A-Za-z0-9_-]|$)/ || line ~ /(^|[^A-Za-z0-9_-])(terminate|kill)-\$/)
+      # A name of logind\047s, or one put together in code: terminate-$what
+      # in shell, format!("terminate-{}") in Rust, "terminate-" + kind or
+      # `terminate-${kind}` in QML and JavaScript.
+      if (line ~ /(^|[^A-Za-z0-9_-])((terminate|kill)-(user|seat)|(terminate|kill)_(user|seat)|(Terminate|Kill)["\047]*(User|Seat))([^A-Za-z0-9_-]|$)/ || line ~ /(^|[^A-Za-z0-9_-])(terminate|kill)-(["\047`{]|\$)/)
         report(FILENAME, FNR, "this ends every session of the account, or of a seat")
-      # kill, its options (-9, -s KILL, --), then -1 last (or last in a
-      # string): every process the account may signal. -1 followed by a
-      # process is SIGHUP to that one.
-      else if (line ~ /(^|[^A-Za-z0-9_-])kill([[:space:]]+(-[sn][[:space:]]+[^-[:space:];|&)"\047][^[:space:];|&)"\047]*|-[^[:space:];|&)"\047]+))*[[:space:]]+-1([[:space:]]*($|[;|&)]|[0-9]*[<>])|["\047])/ ||
-        line ~ /(^|[^A-Za-z0-9_])kill[[:space:]]*\([[:space:]]*(Pid::from_raw[[:space:]]*\([[:space:]]*)?-1[[:space:]]*[,)]/ ||
+      # One session at a time, each of the user\047s: logind\047s Sessions of
+      # the user, or all it lists.
+      if (line ~ /(terminate|kill)[-_]session|(Terminate|Kill)Session/ && line ~ /(^|[^A-Za-z0-9_-])(Sessions|list-sessions|list_sessions|ListSessions)([^A-Za-z0-9_-]|$)/)
+        report(FILENAME, FNR, "this ends every session of the account, one by one")
+      # kill(-1, ...) in Rust, C or Python, -1 as i32 too, and nix\047s
+      # Pid::from_raw(-1) wherever it is made.
+      if (line ~ /(^|[^A-Za-z0-9_])kill[[:space:]]*\([[:space:]]*-1([^0-9.]|$)/ || line ~ /Pid::from_raw[[:space:]]*\([[:space:]]*-1[[:space:]]*\)/ ||
         line ~ /"kill"([[:space:]]*,[[:space:]]*"[^"]*")*[[:space:]]*,[[:space:]]*"-1"[[:space:]]*\]/)
-        report(FILENAME, FNR, "kill with -1 signals every process of the account")
+        report(FILENAME, FNR, killAll)
+      shellCommands(line)
+      commandArray(line)
     }
-    END { exit found }
+    END { unclosed(); exit found }
   ' "${texts[@]}" || found=$((found > $? ? found : $?))
 fi
 exit "$found"

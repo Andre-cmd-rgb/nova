@@ -1197,7 +1197,7 @@ EOF2
   [ "$(grep -c ': logout: ' <<<"$output")" -eq 14 ]
   [[ $output == *"wide.rs:5: logout"* ]]
   [[ $output == *"wide.rs:7: logout"* ]]
-  [[ $output == *"wide.sh:5: logout: kill with -1"* ]]
+  [[ $output == *"wide.sh:5: logout: -1 as the process to kill"* ]]
 }
 
 @test "logout: kill -1 to one process, a process group, and calls in a comment over lines pass" {
@@ -1217,4 +1217,356 @@ EOF2
   )
   run "$LINT" "$sh" "$rs"
   [ "$status" -eq 0 ]
+}
+
+@test "logout: a string over lines, a char literal, a raw string, a regex and a CSS url hide no code" {
+  # recheck135: a string over two lines that holds a /* opened a comment that
+  # hid the code after it, and a quote in a char literal or a regex, or the
+  # // of a URL out of a string, cut the line short.
+  over=$(sample over.rs <<'EOF2'
+const HELP: &str = "Usage: nova-x
+  reads /usr/share/applications/*.desktop";
+fn end(proxy: &ManagerProxy) {
+    proxy.terminate_user(1000).unwrap();
+}
+EOF2
+  )
+  literal=$(sample literal.rs <<'EOF2'
+fn end(proxy: &ManagerProxy) {
+    let q = '"'; let u = "http://x"; proxy.terminate_user(1000).unwrap();
+    let r = r"C:\"; let u = "http://x"; proxy.kill_user(1000, "all", 9).unwrap();
+}
+EOF2
+  )
+  qml=$(sample Regex.qml <<'EOF2'
+import QtQuick
+Item {
+  property var e: /\/\// ; property var f: ["loginctl", "terminate-user"]
+}
+EOF2
+  )
+  css=$(sample url.css <<'EOF2'
+b { background: url(http://x/y.png); content: "loginctl terminate-user"; }
+EOF2
+  )
+  run "$LINT" "$over" "$literal" "$qml" "$css"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 5 ]
+  [[ $output == *"over.rs:4: logout"* ]]
+  [[ $output == *"literal.rs:2: logout"* ]]
+  [[ $output == *"literal.rs:3: logout"* ]]
+  [[ $output == *"Regex.qml:3: logout"* ]]
+  [[ $output == *"url.css:1: logout"* ]]
+}
+
+@test "logout: a string or comment still open at the end of a file is a finding, as the code after it went unread" {
+  open=$(sample open.rs <<'EOF2'
+fn a() { let s = "never closed; }
+fn end(proxy: &ManagerProxy) { proxy.terminate_user(1000).unwrap(); }
+EOF2
+  )
+  comment=$(sample comment.js <<'EOF2'
+/* never closed
+function end() { run(["loginctl", "kill-user", user]) }
+EOF2
+  )
+  run "$LINT" "$open" "$comment"
+  [ "$status" -eq 1 ]
+  [[ $output == *"open.rs:1: logout: a string opened here does not close"* ]]
+  [[ $output == *"comment.js:1: logout: a comment opened here does not close"* ]]
+}
+
+@test "logout: words in a string, a nested comment, a regex and after a division are read as what they are" {
+  rs=$(sample text.rs <<'EOF2'
+const HELP: &str = "Usage: nova-x
+  reads /usr/share/*.desktop";
+// proxy.terminate_user() is never called
+/* outer /* nested */ proxy.kill_user() */
+fn f<'a>(s: &'a str) -> char { let _ = s; '\'' }
+fn g() -> &'static str { r#"a "quote" and a // in it"# }
+EOF2
+  )
+  qml=$(sample Text.qml <<'EOF2'
+import QtQuick
+Item {
+  property string help: "a // in a string" // loginctl terminate-user, in a comment
+  property var re: /["']/ // kill-user
+  property real half: width / 2 // terminate-seat
+}
+EOF2
+  )
+  run "$LINT" "$rs" "$qml"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "logout: kill -1 quoted or as Command's last argument, each of the user's sessions, a name put together, and pkill by user alone are found" {
+  # recheck135's misses.
+  sh=$(sample more.sh <<'EOF2'
+#!/bin/bash
+kill -9 "-1"
+kill "-KILL" '-1' 2>/dev/null
+loginctl terminate-session $(loginctl show-user "$UID" -p Sessions --value)
+loginctl list-sessions --no-legend | awk '{print $1}' | xargs -r loginctl terminate-session
+pkill -KILL -u "$USER"
+killall -u "$(id -un)"
+loginctl "kill-{user,seat}" "$USER"
+EOF2
+  )
+  rs=$(sample more.rs <<'EOF2'
+fn end(what: &str) {
+    Command::new("kill").args(["-9", "-1"]).status().unwrap();
+    let _ = Command::new("/usr/bin/kill")
+        .args(["-s", "KILL", "--", "-1"])
+        .status();
+    Command::new("loginctl").arg(format!("terminate-{}", what)).status().unwrap();
+}
+EOF2
+  )
+  qml=$(sample More.qml <<'EOF2'
+import Quickshell.Io
+Process { command: ["loginctl", "terminate-" + kind, uid] }
+Process { command: ["pkill", "-9", "-U", uid] }
+Process { command: ["loginctl", `terminate-${kind}`, uid] }
+EOF2
+  )
+  run "$LINT" "$sh" "$rs" "$qml"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 13 ]
+  for line in 2 3 4 5 6 7 8; do [[ $output == *"more.sh:$line: logout"* ]]; done
+  [[ $output == *"more.sh:6: logout: pkill or killall with a user and no name"* ]]
+  for line in 2 3 6; do [[ $output == *"more.rs:$line: logout"* ]]; done
+  for line in 2 3 4; do [[ $output == *"More.qml:$line: logout"* ]]; done
+}
+
+@test "logout: pkill by name, kill -1 to one process or a group, one session ended, and kill as a word pass" {
+  sh=$(sample fine.sh <<'EOF2'
+#!/bin/bash
+pkill -TERM -u "$(id -u)" -x Hyprland || true
+pkill -u "$USER" -- nova-x
+killall -u "$USER" foot
+kill -1 "$pid"
+kill "-1" "$pid"
+loginctl terminate-session "$session"
+sessions=$(loginctl show-user "$uid" -p Sessions --value)
+systemctl --user kill --kill-whom=all --signal=KILL nova-x.service
+timeout --kill-after=1s 2s true
+pkill -u "${USER}" -x nova-x
+killall -u "${USER}" foot
+pkill -TERM -U "${UID}" -f "nova-x --flag"
+pkill -TERM -u $(id -u) -x Hyprland
+EOF2
+  )
+  js=$(sample fine.js <<'EOF2'
+function stop(user, name) {
+  run(`pkill -u ${user} -x ${name}`);
+  return kill(pid);
+}
+EOF2
+  )
+  rs=$(sample fine.rs <<'EOF2'
+fn hup(pid: u32, pgid: i32, id: &str) {
+    Command::new("kill").arg("-1").arg(pid.to_string()).status().unwrap();
+    Command::new("kill").args(["-TERM", "--", &format!("-{pgid}")]).status().unwrap();
+    proxy.terminate_session(id).unwrap();
+}
+EOF2
+  )
+  qml=$(sample Fine.qml <<'EOF2'
+import Quickshell
+Item {
+  function stop() { Quickshell.execDetached(["kill", "-TERM", "--", "-" + lister.processId]) }
+  property string signalName: "kill"
+  property var other: ["a", "-1"]
+}
+EOF2
+  )
+  run "$LINT" "$sh" "$js" "$rs" "$qml"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "logout: a 100 KB line of JavaScript is read in a few seconds" {
+  # review142: each / read the whole line back for whether it starts a
+  # regex, which took minutes on a minified file.
+  {
+    printf 'var kill = 1;'
+    for ((i = 0; i < 3000; i++)); do printf 'x=a/b;x=(/a/);y=c/d;z=e/f;w=(g)/h;'; done
+    echo
+  } >"$SCRATCH/min.js"
+  [ "$(wc -c <"$SCRATCH/min.js")" -gt 100000 ]
+  run timeout 10 "$LINT" "$SCRATCH/min.js"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "logout: a division after a value reads on, and a string of QML or JavaScript open at its line's end is a finding" {
+  # review142: a division read as a regex took a quote into it, and the
+  # string it seemed to open went on over the lines below, where a /* in
+  # a string hid the call after it.
+  js=$(sample divide.js <<'EOF2'
+function f(i, user) {
+  var n = i++ / 2; var p = "a/b";
+  var glob = "/usr/share/*.desktop";
+  run(["loginctl", "terminate-user", user]);
+  var e = "*/";
+}
+EOF2
+  )
+  qml=$(sample Divide.qml <<'EOF2'
+import QtQuick
+Item {
+  property real r: parent.width
+                   / 4 + "px/s"
+  property string g: "/usr/share/*.desktop"
+  function f() { Quickshell.execDetached(["loginctl", "kill-user", uid]) }
+  property string h: "*/"
+}
+EOF2
+  )
+  # A string the lint still finds open, read wrong or not, is said, and
+  # the line below is read.
+  open=$(sample open.js <<'EOF2'
+function f(user) {
+  var p = "a/b;
+  var glob = "/usr/share/*.desktop";
+  run(["loginctl", "terminate-user", user]);
+  var e = "*/";
+}
+EOF2
+  )
+  run "$LINT" "$js" "$qml" "$open"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 4 ]
+  [[ $output == *"divide.js:4: logout: this ends every session"* ]]
+  [[ $output == *"Divide.qml:6: logout: this ends every session"* ]]
+  [[ $output == *"open.js:2: logout: a string opened here does not close on its line"* ]]
+  [[ $output == *"open.js:4: logout: this ends every session"* ]]
+}
+
+@test "logout: a template literal, a line ending in a backslash and a Rust string go on over lines" {
+  js=$(sample lines.js <<'EOF2'
+const help = `kill-user
+  is not run here`; // terminate-user
+const s = "a \
+  b"; // kill-user
+EOF2
+  )
+  rs=$(sample lines.rs <<'EOF2'
+const HELP: &str = "kill-user
+  is not run here"; // terminate_user
+EOF2
+  )
+  run "$LINT" "$js" "$rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 2 ]
+  [[ $output == *"lines.js:1: logout: this ends every session"* ]]
+  [[ $output == *"lines.rs:1: logout: this ends every session"* ]]
+  [[ $output != *"does not close"* ]]
+}
+
+@test "logout: a char literal of more than one byte reads the same in any locale" {
+  # review142: under LC_ALL=C gawk reads bytes, and \047é\047 is three: the
+  # quote after it opened a string that hid the rest of the file.
+  rs=$(sample bytes.rs <<'EOF2'
+fn f(proxy: &ManagerProxy) {
+    let q = ['é','"'];
+    let g = "/usr/share/*.desktop";
+    proxy.terminate_user(1000).unwrap();
+    let e = "*/";
+}
+EOF2
+  )
+  for locale in C C.UTF-8; do
+    LC_ALL=$locale run "$LINT" "$rs"
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(grep ': logout: ' <<<"$output")" ]
+    [ "$(wc -l <<<"$output")" -eq 1 ]
+    [[ $output == *"bytes.rs:4: logout: this ends every session"* ]]
+  done
+}
+
+@test "logout: kill -1 in an array after another \"kill\" on its line or the lines above is found" {
+  # review142: the array was read from the first "kill" alone, a word
+  # before it, so the one that runs went unread.
+  qml=$(sample After.qml <<'EOF2'
+import Quickshell
+Item {
+  property string signalName: "kill"
+  function stop() { Quickshell.execDetached(["kill", "-9", "-1"]) }
+  function run(a) { if (a === "kill") Quickshell.execDetached(["kill", "-9", "-1"]) }
+}
+EOF2
+  )
+  js=$(sample after.js <<'EOF2'
+function run(action) {
+  switch (action) {
+  case "kill":
+    execDetached(["kill", "-9", "-1"]);
+    break;
+  }
+}
+EOF2
+  )
+  rs=$(sample after.rs <<'EOF2'
+fn run(action: &str) {
+    match action {
+        "kill" => {
+            Command::new("kill").args(["-9", "-1"]).status().unwrap();
+        }
+        _ => {}
+    }
+    if action == "stop" { if signal == "kill" { Command::new("kill").args(["-9", "-1"]).status().unwrap(); } }
+}
+EOF2
+  )
+  run "$LINT" "$qml" "$js" "$rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 5 ]
+  [[ $output == *"after.rs:8: logout: -1 as the process to kill"* ]]
+  [[ $output == *"After.qml:4: logout: -1 as the process to kill"* ]]
+  [[ $output == *"After.qml:5: logout: -1 as the process to kill"* ]]
+  [[ $output == *"after.js:4: logout: -1 as the process to kill"* ]]
+  [[ $output == *"after.rs:4: logout: -1 as the process to kill"* ]]
+}
+
+@test "logout: pkill and killall by user through Rust's Command are found" {
+  rs=$(sample every.rs <<'EOF2'
+fn every(user: &str) {
+    Command::new("pkill").args(["-KILL", "-u", user]).status().unwrap();
+    Command::new("killall").arg("-u").arg(user).status().unwrap();
+    Command::new("pkill").args(["-u", user, "-x", "nova-x"]).status().unwrap();
+}
+EOF2
+  )
+  run "$LINT" "$rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 2 ]
+  [[ $output == *"every.rs:2: logout: pkill or killall with a user and no name"* ]]
+  [[ $output == *"every.rs:3: logout: pkill or killall with a user and no name"* ]]
+}
+
+@test "logout: -1 among kill's processes, not only last, a name that is every name, and kill(-1 as i32) are found" {
+  sh=$(sample among.sh <<'EOF2'
+#!/bin/bash
+kill -9 -1 "$pid"
+kill -KILL -1 $$
+pkill -u "$USER" .
+'kill' -9 -1
+kill -1 -1
+EOF2
+  )
+  rs=$(sample among.rs <<'EOF2'
+fn f() {
+    unsafe { libc::kill(-1 as i32, libc::SIGKILL) };
+    let _ = nix::sys::signal::kill(nix::unistd::Pid::from_raw(-1), Signal::SIGKILL);
+    let all = Pid::from_raw(-1);
+}
+EOF2
+  )
+  run "$LINT" "$sh" "$rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 8 ]
+  for line in 2 3 4 5 6; do [[ $output == *"among.sh:$line: logout"* ]]; done
+  for line in 2 3 4; do [[ $output == *"among.rs:$line: logout"* ]]; done
 }
