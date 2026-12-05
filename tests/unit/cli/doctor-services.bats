@@ -405,6 +405,34 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
   [ "$(told)" = 0 ]
 }
 
+# A unit seen waiting for its next try is on its way up from then. One that
+# came up and ran an hour, with no look meanwhile, before it crashed again
+# was well until then: that crash is one, not the third of a loop.
+@test "a unit seen waiting for a try that then ran an hour unseen is well, and its next crash starts a count" {
+  export NOVA_DOCTOR_NOW=1000
+  looping system nova-memory-pressure.service 1 active
+  echo "nova-memory-pressure.service 998" >"$SCRATCH/entered"
+  services
+  export NOVA_DOCTOR_NOW=1040
+  looping system nova-memory-pressure.service 2
+  services
+  # Up at about 1070, crashed at 8000, and waiting for a try again.
+  export NOVA_DOCTOR_NOW=8003
+  looping system nova-memory-pressure.service 3
+  services
+  [ "$(told)" = 0 ]
+  # Two more tries that fail at once: three since it was well.
+  export NOVA_DOCTOR_NOW=8010
+  looping system nova-memory-pressure.service 4 active
+  echo "nova-memory-pressure.service 8008" >"$SCRATCH/entered"
+  services
+  [ "$(told)" = 0 ]
+  export NOVA_DOCTOR_NOW=8020
+  looping system nova-memory-pressure.service 5
+  services
+  [ "$(told)" = 1 ]
+}
+
 # A unit said, then started again and run well with no look meanwhile (a
 # success starts nothing), then failed again: the journal has the run.
 @test "a unit said before that ran well since, as the journal has it, and failed again, is said again" {
