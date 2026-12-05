@@ -35,6 +35,8 @@ usage() {
 publish() { # file folder name
   local file=$1 folder=$2 name=$3 to n stem=$3 extension=''
   if [[ $name == ?*.* ]]; then stem=${name%.*} extension=.${name##*.}; fi
+  # A tarball's extension is both: report-2.tar.gz.
+  if [[ $stem == ?*.tar ]]; then stem=${stem%.tar} extension=.tar$extension; fi
   for ((n = 1; n <= 103; n++)); do
     # The name, then -2 to -100, then three no app can foresee: one that put
     # a hundred files at the names before does not keep it out.

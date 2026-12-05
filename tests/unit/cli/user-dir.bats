@@ -123,10 +123,14 @@ reads_user_dirs() { # folder...
   [ "$(cat "$SCRATCH/victim")" = 'my notes' ]
   [ ! -e "$SCRATCH/nowhere" ]
   [ -z "$(ls -A "$SCRATCH/into/shot-4.png")" ]
-  # A name with no extension gets its number at the end.
+  # A name with no extension gets its number at the end, a tarball's before
+  # both of its.
   echo a >"$SCRATCH/own/notes"
   echo b >"$SCRATCH/into/notes"
   [ "$(dir --publish "$SCRATCH/own/notes" "$SCRATCH/into" notes)" = "$SCRATCH/into/notes-2" ]
+  echo a >"$SCRATCH/own/report.tar.gz"
+  echo b >"$SCRATCH/into/report.tar.gz"
+  [ "$(dir --publish "$SCRATCH/own/report.tar.gz" "$SCRATCH/into" report.tar.gz)" = "$SCRATCH/into/report-2.tar.gz" ]
 }
 
 # An app given the folder that puts files at every name it will try: the

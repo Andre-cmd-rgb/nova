@@ -1529,7 +1529,9 @@ gpg[900]: <email>, <email>, <email>, <email>, <email>" ]
 # Downloads is a folder Flatpaks are given: a link at a name the report is
 # written by (one known to the second) took the writing on to the account's
 # own files.
-@test "--bundle: a link left at the report's name, or at its .part, is not written through" {
+# The report's own name taken takes the next free one: an app that may write
+# Downloads kept the report out with a file at each name it might have.
+@test "--bundle: a link left at the report's name, or at its .part, is not written through: the next free name" {
   bundle_world
   local at stamp
   echo 'my shell' >"$SCRATCH/bashrc"
@@ -1540,14 +1542,26 @@ gpg[900]: <email>, <email>, <email>, <email>, <email>" ]
     ln -s "$SCRATCH/notes" "$HOME/Fetched/nova-report-$stamp.tar.gz"
   done
   run doctor --bundle
-  [ "$status" -eq 1 ]
-  [[ $output == *"could not write $HOME/Fetched/nova-report-"*".tar.gz: something is there already"* ]]
+  [ "$status" -eq 0 ]
+  [[ ${lines[0]} =~ ^"$HOME/Fetched/nova-report-"[0-9-]+-2\.tar\.gz$ ]]
+  [[ -f ${lines[0]} && ! -L ${lines[0]} ]]
+  tar -tzf "${lines[0]}" | grep -q '/doctor.txt$'
   [ "$(cat "$SCRATCH/bashrc")" = 'my shell' ]
+  [ "$(cat "$SCRATCH/notes")" = 'my notes' ]
+  # So into a folder given.
+  mkdir "$SCRATCH/out"
+  for at in 0 1 2 3 4 5; do
+    ln -s "$SCRATCH/notes" "$SCRATCH/out/nova-report-$(date -d "+$at seconds" +%Y-%m-%d-%H%M%S).tar.gz"
+  done
+  run doctor --bundle "$SCRATCH/out"
+  [ "$status" -eq 0 ]
+  [[ ${lines[0]} =~ ^"$SCRATCH/out/nova-report-"[0-9-]+-2\.tar\.gz$ ]]
   [ "$(cat "$SCRATCH/notes")" = 'my notes' ]
   # Named by the user, and there already: refused, not gone over.
   echo mine >"$SCRATCH/mine.tar.gz"
   run doctor --bundle "$SCRATCH/mine.tar.gz"
   [ "$status" -eq 1 ]
+  [[ $output == *"could not write $SCRATCH/mine.tar.gz: something is there already"* ]]
   [ "$(cat "$SCRATCH/mine.tar.gz")" = mine ]
 }
 
