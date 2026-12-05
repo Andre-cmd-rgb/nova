@@ -665,6 +665,63 @@ STUB
   done
 }
 
+# recheck164 (2026-12-05): what the writer checks a release's ISO against,
+# its .sha256 and that file's signature, is root's own copy of each too.
+# Either swapped for a FIFO, a link or a folder as root copies it is
+# refused at once; either, or the ISO, changed once root has its copies
+# changes nothing of what is checked.
+@test "the writer checks a release's ISO against its own copies of the .sha256 and its signature, whatever becomes of theirs" {
+  release_plan
+  local file kind f
+  mkdir -p "$SCRATCH/stubs" "$SCRATCH/kept"
+  cp "$ISO.sha256" "$ISO.sha256.sig" "$SCRATCH/kept/"
+  for file in "$ISO.sha256" "$ISO.sha256.sig"; do
+    for kind in fifo link folder; do
+      for f in "$ISO.sha256" "$ISO.sha256.sig"; do
+        if [[ -d $f && ! -L $f ]]; then rmdir -- "$f"; else rm -f -- "$f"; fi
+        cp "$SCRATCH/kept/${f##*/}" "$f"
+      done
+      # The swap comes after the writer looked, as dd starts its copy.
+      cat >"$SCRATCH/stubs/dd" <<STUB
+#!/bin/bash
+if [[ \$* == *of=*/nova-usb-iso.*/${file##*/}\ * ]]; then
+  /usr/bin/rm -f -- "$file"
+  case $kind in
+    fifo) /usr/bin/mkfifo -- "$file" ;;
+    link) /usr/bin/ln -s -- "$SCRATCH/kept/${file##*/}" "$file" ;;
+    folder) /usr/bin/mkdir -- "$file" ;;
+  esac
+fi
+exec /usr/bin/dd "\$@"
+STUB
+      chmod +x "$SCRATCH/stubs/dd"
+      PATH=$SCRATCH/stubs:$PATH check_as_writer 20
+      [ "$status" -eq 1 ]
+      [[ $(said "$output") == *"nothing was written"* ]]
+      [ -z "$(ls -A "$NOVA_USB_ISO_COPIES")" ]
+    done
+  done
+  for f in "$ISO.sha256" "$ISO.sha256.sig"; do
+    if [[ -d $f && ! -L $f ]]; then rmdir -- "$f"; else rm -f -- "$f"; fi
+    cp "$SCRATCH/kept/${f##*/}" "$f"
+  done
+  # Once root has its copies, the account names another ISO, signs it with
+  # nothing, and changes the ISO: what root checks is what it copied.
+  cat >"$SCRATCH/stubs/dd" <<STUB
+#!/bin/bash
+/usr/bin/dd "\$@" || exit
+if [[ \$* == *of=*/nova-usb-iso.*/${ISO##*/}.sha256.sig\ * ]]; then
+  printf '%064d  %s\\n' 0 "${ISO##*/}" >"$ISO.sha256"
+  echo junk >"$ISO.sha256.sig"
+  echo trojan >"$ISO"
+fi
+STUB
+  PATH=$SCRATCH/stubs:$PATH check_as_writer 20
+  [ "$status" -eq 0 ]
+  [[ ${lines[-1]} == "checked: $NOVA_USB_ISO_COPIES"/nova-usb-iso.*/${ISO##*/} ]]
+  [ "$(cat "$ISO")" = trojan ]
+}
+
 # N1 of the review of 2026-12-04: a writer killed before its cleanup ran
 # (SIGKILL, a power cut) left its copy of the ISO, gigabytes, in /var/tmp.
 # Each writer locks its folder while it runs, and the next takes away every
