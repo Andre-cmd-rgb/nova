@@ -833,7 +833,7 @@ notes.crt" ]
   eventually no_trace
 }
 
-@test "the check of a certificate of root's, as it runs where no user namespace can be made (CI's container): one in a folder with the sticky bit, or below one, is copied, never taken by its path; one below no such folder is taken by its path" {
+@test "the check of a certificate of root's, as it runs where no user namespace can be made (CI's container): one in a folder with the sticky bit, or below one, or on a FUSE filesystem or one of the kernel's, is copied, never taken by its path; one below no such folder is taken by its path" {
   # The script's own check, the user's uid counted as root's: the user's
   # files stand in for root's, with no namespace to map them.
   source <(sed -n '/^roots=" 0 "$/p; /^root_unmapped() {/,/^}/p; /^\[\[ ! \${NOVA_TEST_ROOT_UID-}/p; /^kept() {/,/^}/p; /^by_root() {/,/^}/p; /^found() {/,/^}/p; /^certs_kept() {/,/^}/p' "$join")
@@ -857,6 +857,37 @@ notes.crt" ]
     field=([802-1x.ca-cert]=$HOME/etc/uni-ca.pem)
     found
     [ "$ca_by_path" = 1 ]
+    # But not on a filesystem whose owners are what a program says (the
+    # user's sshfs), or one of the kernel's mounted elsewhere, as stat -f
+    # says they are: copied.
+    mkdir -m 755 "$HOME/fuse" "$HOME/kernel"
+    printf 'a certificate\n' >"$HOME/fuse/uni-ca.pem"
+    printf 'a certificate\n' >"$HOME/kernel/uni-ca.pem"
+    cat >"$SCRATCH/bin/stat" <<STAT
+#!/bin/bash
+[[ " \$* " == *' -f '* ]] || exec /usr/bin/stat "\$@"
+paths=() seen=0
+for arg; do
+  if ((seen)); then paths+=("\$arg"); elif [[ \$arg == -- ]]; then seen=1; fi
+done
+for path in "\${paths[@]}"; do
+  case \$path in
+    "$HOME/fuse" | "$HOME/fuse/"*) echo fuse ;;
+    "$HOME/kernel" | "$HOME/kernel/"*) echo proc ;;
+    *) /usr/bin/stat -f -c %T -- "\$path" || exit 1 ;;
+  esac
+done
+STAT
+    chmod 755 "$SCRATCH/bin/stat"
+    # This shell found stat before: it is to look for it again.
+    hash -r
+    for cert in "$HOME/fuse/uni-ca.pem" "$HOME/kernel/uni-ca.pem"; do
+      field=([802-1x.ca-cert]=$cert)
+      found
+      by_root "$ca_real"
+      [ "$ca_by_path" = 0 ]
+      certs_kept
+    done
   fi
 }
 
