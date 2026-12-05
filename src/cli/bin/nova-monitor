@@ -219,7 +219,14 @@ propose() { # <candidate json> <live json> <name>...
   # An arrangement waiting is the running config's while it waits, so a
   # display that comes or goes meanwhile does not take the displays back to
   # the one before; going back reloads the config, which drops it.
-  [[ $arranged == null ]] || rules+=$'\n'$(jq -r "$JQ_LIB"' arrangement("arrangement_kept")' <<<"$arranged")
+  # With none, the displays are settled all the same (data/hypr/displays.lua),
+  # in the same go, so a display made larger is never shown over the one next
+  # to it: Hyprland applies the rules of one eval together.
+  if [[ $arranged == null ]]; then
+    rules+=$'\n''if nova and nova.displays and nova.displays.settle then nova.displays.settle() end'
+  else
+    rules+=$'\n'$(jq -r "$JQ_LIB"' arrangement("arrangement_kept")' <<<"$arranged")
+  fi
   stamp=$(date +%s%N)
   mkdir -p "$(dirname "$PENDING")"
   jq -nc --argjson candidate "$candidate" --arg stamp "$stamp" --argjson until "$(($(date +%s) + REVERT_AFTER))" \

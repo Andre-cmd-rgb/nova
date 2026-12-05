@@ -286,18 +286,28 @@ local function effective(display, rules)
   return found or rules_made.catch_all or nova_catch_all
 end
 
--- Where a display on would be, by its rule, in logical pixels; nil where
--- Hyprland places it ("auto" and the like).
-local function area(display, spec)
-  local x, y = tostring(spec.position or ""):match("^(%-?%d+)x(%-?%d+)$")
-  if not x then return nil end
+-- A display's size by its rule, in logical pixels: the rule's mode, or its
+-- preferred one for "preferred", else the mode it shows now; at the rule's
+-- scale, else the one it has; turned by the rule's rotation.
+local function size_of(display, spec)
   local w, h = tostring(spec.mode or ""):match("^(%d+)x(%d+)")
+  local preferred = spec.mode == "preferred" and preferred_mode(display)
+  if not w and preferred then w, h = preferred.width, preferred.height end
   w, h = tonumber(w) or tonumber(display.width) or 0, tonumber(h) or tonumber(display.height) or 0
   local scale = tonumber(spec.scale) or tonumber(display.scale) or 1
   if scale <= 0 then scale = 1 end
   local transform = tonumber(spec.transform) or tonumber(display.transform) or 0
   if transform % 2 == 1 then w, h = h, w end
-  return { x = tonumber(x), y = tonumber(y), w = w / scale, h = h / scale }
+  return w / scale, h / scale
+end
+
+-- Where a display on would be, by its rule, in logical pixels; nil where
+-- Hyprland places it ("auto" and the like).
+local function area(display, spec)
+  local x, y = tostring(spec.position or ""):match("^(%-?%d+)x(%-?%d+)$")
+  if not x then return nil end
+  local w, h = size_of(display, spec)
+  return { x = tonumber(x), y = tonumber(y), w = w, h = h }
 end
 
 local function overlap(a, b)
@@ -368,53 +378,144 @@ end
 -- now; otherwise as their rules have them. Either way, a display that would
 -- then cover another goes where Hyprland puts it, beside them ("auto"); the
 -- laptop's panel stays.
-function displays.place(all, rules)
+-- <spec> for <entry>'s display at <position>, by its match.
+local function moved(entry, spec, position)
+  spec = copy(spec)
+  spec.position = position
+  if spec.output == nil or spec.output == "" then spec.output = entry.key end
+  return spec
+end
+
+-- The displays on, each with the rule it goes by (its own, one in <rules>,
+-- or the catch-all), in Hyprland's order. Not one off or showing another's
+-- picture (mirror).
+local function on_entries(all, rules)
   local on = {}
   for _, display in ipairs(all) do
     if display.enabled ~= false and #(display.available_modes or {}) > 0 then
       local spec = effective(display, rules)
       if spec.disabled ~= true and (spec.mirror == nil or spec.mirror == "") then
-        on[#on + 1] = { display = display, key = displays.key(display, all), spec = spec, order = #on }
+        on[#on + 1] = { display = display, key = displays.key(display, all), rule = spec, spec = spec, order = #on }
       end
     end
   end
-  if #on < 2 then return {} end
-  local at = {}
-  for _, entry in ipairs(on) do at[entry.key] = entry.spec.position end
-  for _, arrangement in ipairs(arrangements) do
+  return on
+end
+
+-- Each display on where the arrangement kept for those same displays has
+-- it, fitted to the sizes they have now; where none is kept, where its
+-- rule has it.
+local function arrange(on)
+  for _, arrangement in ipairs(on[2] and arrangements or {}) do
     local count = 0
     for _ in pairs(arrangement) do count = count + 1 end
     local fits = count == #on
     for _, entry in ipairs(on) do fits = fits and arrangement[entry.key] ~= nil end
     if fits then
-      at = fitted(on, arrangement)
-      break
+      local at = fitted(on, arrangement)
+      for _, entry in ipairs(on) do
+        if at[entry.key] ~= entry.spec.position then entry.spec = moved(entry, entry.spec, at[entry.key]) end
+      end
+      return
     end
   end
-  local function moved(entry, position)
-    local spec = copy(entry.spec)
-    spec.position = position
-    if spec.output == nil or spec.output == "" then spec.output = entry.key end
-    return spec
-  end
-  -- The panel first, then in Hyprland's order: the first of two that would
-  -- cover each other stays.
+end
+
+-- The last word on where the displays on go: none covers another. Hyprland
+-- calls such a layout invalid, and Settings would draw one display over
+-- the other. Of two that would, the first stays (the laptop's panel first,
+-- then in Hyprland's order), and the other goes where Hyprland puts a
+-- display with no place of its own ("auto"): right of all the others, which
+-- covers none. Each such move is said in the journal (Hyprland's stderr).
+local function unclash(on)
   table.sort(on, function(a, b)
     if internal(a.display.name) ~= internal(b.display.name) then return internal(a.display.name) end
     return a.order < b.order
   end)
-  local out, taken = {}, {}
+  local taken = {}
   for _, entry in ipairs(on) do
-    local position = at[entry.key]
-    local here = area(entry.display, { position = position, mode = entry.spec.mode, scale = entry.spec.scale,
-      transform = entry.spec.transform })
-    local clash = false
-    for _, other in ipairs(here and taken or {}) do clash = clash or overlap(here, other) end
-    if clash then
-      out[#out + 1] = moved(entry, "auto")
-    else
-      taken[#taken + 1] = here
-      if position ~= entry.spec.position then out[#out + 1] = moved(entry, position) end
+    local here = area(entry.display, entry.spec)
+    local covered
+    for _, other in ipairs(here and taken or {}) do
+      if not covered and overlap(here, other.box) then covered = other end
+    end
+    if covered then
+      io.stderr:write(string.format("nova displays: %s at %s would cover %s; put beside the others\n", entry.key,
+        tostring(entry.spec.position), covered.key))
+      entry.spec = moved(entry, entry.spec, "auto")
+    elseif here then
+      taken[#taken + 1] = { box = here, key = entry.key }
+    end
+  end
+end
+
+-- The displays on as Hyprland lays them out by their rules: each with a
+-- place of its own there, then each of the rest right of all before it, at
+-- the top. Gives each entry its box.
+local function laid_out(on)
+  local right = 0
+  for _, entry in ipairs(on) do
+    entry.box = area(entry.display, entry.spec)
+    if entry.box then right = math.max(right, entry.box.x + entry.box.w) end
+  end
+  for _, entry in ipairs(on) do
+    if not entry.box then
+      local w, h = size_of(entry.display, entry.spec)
+      entry.box = { x = right, y = 0, w = w, h = h }
+      right = right + w
+    end
+  end
+  return on
+end
+
+-- The rules that put the displays on (<all>, with the rules worked out in
+-- <rules>) where their arrangement has them, none covering another: those
+-- whose place differs from the rule they go by.
+function displays.place(all, rules)
+  local on = on_entries(all, rules)
+  arrange(on)
+  unclash(on)
+  local out = {}
+  for _, entry in ipairs(on) do
+    if entry.spec.position ~= entry.rule.position then out[#out + 1] = entry.spec end
+  end
+  return out
+end
+
+-- Hyprland puts a display plugged in (or switched on) where the rule it
+-- holds for it says, and only then tells the config, which settles it: a
+-- rule left from before (the place it had beside displays since moved,
+-- Settings' place for it when it was alone) would show it over another
+-- until then. So each rule Hyprland holds for a display not on, with a
+-- place that would cover one of the displays on as they are now, is
+-- made "auto" ahead of it; it comes right of the others, and settle puts it
+-- where it goes. A rule's display it cannot know the size of is taken as a
+-- point at its place. <after>: the rules about to be sent, by output, as
+-- Hyprland will hold them.
+local function ahead(all, on, after)
+  local out, outputs = {}, {}
+  for output in pairs(rules_made.held) do outputs[#outputs + 1] = output end
+  for output in pairs(after) do
+    if not rules_made.held[output] then outputs[#outputs + 1] = output end
+  end
+  table.sort(outputs)
+  laid_out(on)
+  for _, output in ipairs(outputs) do
+    local spec = after[output] or rules_made.held[output]
+    local named = output == ""
+    for _, display in ipairs(all) do named = named or (display.enabled ~= false and names(output, display)) end
+    local x, y = tostring(spec.position or ""):match("^(%-?%d+)x(%-?%d+)$")
+    if x and not named and spec.disabled ~= true and (spec.mirror == nil or spec.mirror == "") then
+      local stand_in = output:sub(1, 5) == "desc:" and { name = "", description = output:sub(6) }
+        or { name = output, description = "" }
+      stand_in.width, stand_in.height, stand_in.scale = 1, 1, 1
+      local box = area(stand_in, spec)
+      for _, entry in ipairs(on) do
+        if box and overlap(box, entry.box) then
+          out[#out + 1] = moved({ key = output }, spec, "auto")
+          box = nil
+        end
+      end
     end
   end
   return out
@@ -612,15 +713,30 @@ load_modes()
 
 -- -------------------------------------------------------------- settle
 
--- Where Nova last put a display over its rule, by the rule's output.
-local placed_before = {}
+-- Whether rule <b> is rule <a>: the same keys, the same values.
+local function same_rule(a, b)
+  if a == nil or b == nil then return a == b end
+  for key, value in pairs(a) do
+    if b[key] ~= value then return false end
+  end
+  for key in pairs(b) do
+    if a[key] == nil then return false end
+  end
+  return true
+end
 
 -- Every display Hyprland has with no rule of its own gets the catch-all's,
 -- worked out; then the rules made for a display come after, to win as they
--- did; then the displays on are put where their arrangement has them. The
+-- did; then the displays on are put where their arrangement has them, and,
+-- last, none covering another (unclash); and a rule held for a display not
+-- on that would show it over one of them is made "auto" ahead of it. The
 -- end of the config runs this, and so does each display plugged in, taken
--- away, switched on or off. The first time, at the end of the config, the
--- rules remembered for displays not on yet go first.
+-- away, switched on or off, a scale from the keys, and each change from
+-- Settings. The first time, at the end of the config, the rules remembered
+-- for displays not on yet go first. Nothing is sent where Hyprland holds
+-- each of those rules already (rules_made.held), and all of it where it
+-- does not: Hyprland applies them together, at its next frame, so no step
+-- between shows one display over another.
 function displays.settle()
   if not real_monitor then return end
   local all = hl.get_monitors({ all = true }) or {}
@@ -640,16 +756,32 @@ function displays.settle()
       end
     end
   end
-  local placed = displays.place(all, worked_out)
-  local now, changed = {}, false
-  for _, spec in ipairs(placed) do now[spec.output] = spec.position end
-  for output, position in pairs(placed_before) do changed = changed or now[output] ~= position end
-  for output, position in pairs(now) do changed = changed or placed_before[output] ~= position end
-  placed_before = now
-  if #rules == 0 and not changed then return end
-  for _, rule in ipairs(rules) do real_monitor(rule) end
-  for _, spec in ipairs(made) do real_monitor(spec) end
-  for _, spec in ipairs(placed) do real_monitor(spec) end
+  local on = on_entries(all, worked_out)
+  arrange(on)
+  unclash(on)
+  local placed = {}
+  for _, entry in ipairs(on) do
+    if entry.spec.position ~= entry.rule.position then placed[#placed + 1] = entry.spec end
+  end
+  local sequence = {}
+  -- What Hyprland would hold after them, against what it holds.
+  local after = {}
+  local function add(list)
+    for _, spec in ipairs(list) do
+      sequence[#sequence + 1] = spec
+      local rule = copy(after[spec.output] or rules_made.held[spec.output] or {})
+      for key, value in pairs(spec) do rule[key] = value end
+      after[spec.output] = rule
+    end
+  end
+  add(rules)
+  add(made)
+  add(placed)
+  add(ahead(all, on, after))
+  local differs = false
+  for output, rule in pairs(after) do differs = differs or not same_rule(rule, rules_made.held[output]) end
+  if not differs then return end
+  for _, spec in ipairs(sequence) do real_monitor(spec) end
 end
 
 -- ---------------------------------------------------------------- switch
@@ -691,6 +823,17 @@ function displays.switch(name, on)
   -- same output leaves it out.
   rule.output, rule.disabled = key, false
   hl.monitor(rule)
+  -- In the same go, where it comes: where the arrangement kept for the
+  -- displays on with it has them all, or beside the others where its rule
+  -- would show it over one. Hyprland applies the rules together, so it
+  -- never lights over another; settle runs again once it is on.
+  if not real_monitor then return end
+  local shown = {}
+  for _, each in ipairs(all) do
+    shown[#shown + 1] = each ~= display and each
+      or setmetatable({ enabled = true }, { __index = function(_, field) return display[field] end })
+  end
+  for _, spec in ipairs(displays.place(shown, {})) do real_monitor(spec) end
 end
 
 -- A display's scale from the scale keys or the bar's Display menu
@@ -716,9 +859,8 @@ function displays.set_scale(name, scale)
   rule = rule or displays.rule_for(display, all) or copy(rules_made.catch_all or nova_catch_all)
   rule.output, rule.scale, rule.disabled = displays.key(display, all), scale, false
   hl.monitor(rule)
-  -- The rule just made takes the place of the one that put the display
-  -- where its arrangement has it: put them all there again.
-  placed_before = {}
+  -- In the same go, where its arrangement has it at the new size, the
+  -- others against it, none over another.
   displays.settle()
 end
 
@@ -937,7 +1079,7 @@ end
 -- hl.monitor), nothing.
 function displays.watch()
   if real_monitor or not rules_made.real then return end
-  real_monitor = rules_made.real
+  real_monitor = rules_made.send
   load_state()
   guarded(look)()
   hl.on("monitor.added", guarded(function(display)

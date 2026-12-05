@@ -167,7 +167,10 @@ enable_panel_at() { # scale
   local position=auto
   panel_value position
   [[ ! $REPLY =~ ^[-[:alnum:]_.+]+$ ]] || position=$REPLY
-  hyprctl eval "hl.monitor({ output = \"$panel\", mode = \"preferred\", position = \"$position\", scale = $1 })" >/dev/null 2>&1 || true
+  # The displays settled in the same go (data/hypr/displays.lua): the place
+  # Settings keeps for the panel may be where its arrangement has another
+  # display now, and Hyprland would show the two one over the other.
+  hyprctl eval "hl.monitor({ output = \"$panel\", mode = \"preferred\", position = \"$position\", scale = $1 }); if nova and nova.displays and nova.displays.settle then nova.displays.settle() end" >/dev/null 2>&1 || true
 }
 
 # A config with no number for the scale (the default "auto", or an expression
