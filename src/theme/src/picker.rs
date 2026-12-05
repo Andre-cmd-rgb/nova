@@ -15,7 +15,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::error::{bail, Context, Result};
-use crate::fsutil::{base64, fnv1a, remove_if_present};
+use crate::fsutil::{base64, fnv1a, read_decoded, remove_if_present, DECODED_MOST};
 use crate::image;
 use crate::paths::Paths;
 use crate::picture::{Folder, Links};
@@ -231,7 +231,9 @@ fn is_thumbnail(name: &OsStr) -> bool {
 /// It runs in a sandbox (crate::sandbox), writing in a folder of its own in
 /// the runtime folder (`sample.<pid>.<thumbnail>`, which image::samples_folder
 /// clears when a nova-theme killed midway left it), and the thumbnail is
-/// then written into <folder>, whole, as <name>.
+/// then written into <folder>, whole, as <name>: what it wrote read as a
+/// regular file of at most fsutil::DECODED_MOST bytes, never through a link
+/// (fsutil::read_decoded).
 fn generate(paths: &Paths, folder: &Folder, image: &Path, name: &OsStr) {
     let image = std::path::absolute(image).unwrap_or_else(|_| image.to_path_buf());
     let work = paths.runtime.join(format!(
@@ -257,8 +259,8 @@ fn generate(paths: &Paths, folder: &Folder, image: &Path, name: &OsStr) {
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|s| s.success());
-    if made && fs::symlink_metadata(&tmp).is_ok_and(|m| m.is_file()) {
-        if let Ok(bytes) = fs::read(&tmp) {
+    if made {
+        if let Ok(bytes) = read_decoded(&tmp, DECODED_MOST) {
             let _ = folder.write(name, &bytes);
         }
     }

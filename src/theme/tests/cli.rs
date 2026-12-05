@@ -1419,6 +1419,61 @@ fn a_thumbnail_is_made_once_kept_in_novas_state_folder_and_used_again() {
     assert!(left.is_empty(), "{left:?}");
 }
 
+// What vipsthumbnail wrote was read by its path after a look at what the
+// path was, so whatever it named by the time it was read, and of any size.
+// It is opened now without following a link, checked as the file opened,
+// and read to a thumbnail's size at most: of more, none is made.
+#[test]
+fn a_thumbnail_is_what_vips_wrote_read_through_no_link_and_of_a_thumbnails_size() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let key = s.root.join("home/.ssh/id_ed25519");
+    fs::create_dir_all(key.parent().unwrap()).unwrap();
+    fs::write(&key, "-----BEGIN OPENSSH PRIVATE KEY-----\n").unwrap(); // nova-ci: fake
+
+    // The picture as it is, but a byte over 8 MiB for huge.jpg, and a link
+    // to the key for link.jpg.
+    fs::write(
+        s.root.join("bin/vipsthumbnail"),
+        format!(
+            "#!/bin/sh\nimage=$1\nwhile [ $# -gt 1 ]; do shift; done\nout=${{1%%\\[*}}\n\
+             case $image in\n\
+             *huge.jpg) /usr/bin/head -c 8388609 /dev/zero >\"$out\" ;;\n\
+             *link.jpg) /usr/bin/ln -s {} \"$out\" ;;\n\
+             *) /usr/bin/cp \"$image\" \"$out\" ;;\n\
+             esac\n",
+            key.display()
+        ),
+    )
+    .unwrap();
+    let folder = s.root.join("home/Pictures/Wallpapers");
+    fs::create_dir_all(&folder).unwrap();
+    for name in ["fine.jpg", "huge.jpg", "link.jpg"] {
+        fs::write(folder.join(name), jpeg(name)).unwrap();
+    }
+
+    let rows = s.ok(&["bg", "list", "--thumbnails"]);
+    let thumbnail = |name: &str| {
+        rows.lines()
+            .find(|row| row.starts_with(&format!("{}\t", folder.join(name).display())))
+            .and_then(|row| row.split('\t').nth(1))
+            .unwrap_or_else(|| panic!("no row for {name} in {rows}"))
+            .to_owned()
+    };
+    assert_eq!(fs::read(thumbnail("fine.jpg")).unwrap(), jpeg("fine.jpg"));
+    assert_eq!(thumbnail("huge.jpg"), "", "{rows}");
+    assert_eq!(thumbnail("link.jpg"), "", "{rows}");
+    for entry in fs::read_dir(s.state().join("thumbnails")).unwrap() {
+        let path = entry.unwrap().path();
+        let meta = fs::symlink_metadata(&path).unwrap();
+        assert!(meta.is_file(), "{}", path.display());
+        assert!(meta.len() < 8 << 20, "{}", path.display());
+        assert!(!fs::read_to_string(&path)
+            .unwrap_or_default()
+            .contains("PRIVATE KEY"));
+    }
+}
+
 /// <path> last changed 90 days ago, past the age old thumbnails go at.
 fn aged(path: &Path) {
     let then = std::time::SystemTime::now() - std::time::Duration::from_secs(90 * 24 * 60 * 60);

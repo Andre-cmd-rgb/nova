@@ -11,6 +11,7 @@ use std::path::Path;
 use std::process::{self, Stdio};
 
 use crate::error::{bail, Context, Result};
+use crate::fsutil::{read_decoded, DECODED_MOST};
 use crate::palette::Rgb;
 use crate::paths::Paths;
 use crate::picture::Picture;
@@ -64,7 +65,9 @@ impl Pixels {
     }
 
     /// libvips reads the image in a sandbox (crate::sandbox), writing in a
-    /// folder of its own; what goes wrong is said of <named>.
+    /// folder of its own, and what it wrote is read as a regular file of at
+    /// most fsutil::DECODED_MOST bytes, never through a link
+    /// (fsutil::read_decoded); what goes wrong is said of <named>.
     fn thumbnail(
         paths: &Paths,
         image: &Path,
@@ -94,11 +97,7 @@ impl Pixels {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
-        let bytes = if tmp.is_symlink() {
-            Err(std::io::Error::other("a link"))
-        } else {
-            fs::read(&tmp)
-        };
+        let bytes = read_decoded(&tmp, DECODED_MOST);
         let _ = fs::remove_dir_all(&work);
         match made {
             Ok(status) if status.success() => {}
