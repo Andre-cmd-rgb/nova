@@ -175,10 +175,11 @@ FloatingWindow {
 
   // An answer, once its paths' links are known: a path that is really in
   // a hidden folder it does not show (the user's own link, ~/Notes to
-  // ~/.local/share/notes) is asked about, and on yes answered as where it
-  // leads, as nova-sessiond refuses it otherwise (an app could have made
-  // the link). The rest, and every path when the links cannot be known,
-  // are answered as they are.
+  // ~/.local/share/notes) is asked about, the question starting on Cancel,
+  // and on yes answered as where it leads, as nova-sessiond refuses it
+  // otherwise (an app could have made the link). Paths through more than
+  // one such link are refused (Model.linkCheck). The rest, and every path
+  // when the links cannot be known, are answered as they are.
   function answer(paths) {
     if (done || linker.running) return
     linker.paths = paths
@@ -188,9 +189,13 @@ FloatingWindow {
 
   function linked(output) {
     if (done) return
-    var asked = Model.linkQuestion(linker.paths, Model.realPaths(output, linker.paths), home, mode)
-    if (asked === null) {
-      answerNow(linker.paths)
+    var asked = Model.linkCheck(linker.paths, Model.realPaths(output, linker.paths), home, mode)
+    if (asked.answer) {
+      answerNow(asked.answer)
+      return
+    }
+    if (asked.refused) {
+      message = asked.refused
       return
     }
     linkAnswer = asked.paths
@@ -1397,6 +1402,7 @@ FloatingWindow {
       anchors.fill: parent
       z: 10
       yes: win.linkAnswer.length > 0 ? win.linkYes : "Replace"
+      startOn: win.linkAnswer.length > 0 ? 0 : 1
       onKept: {
         asking = false
         win.linkAnswer = []
