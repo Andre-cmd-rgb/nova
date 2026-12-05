@@ -420,6 +420,20 @@ ShellRoot {
     check(costly.filters[0].globs.join() === "*.tar.gz,a?b*c?,*." + "x".repeat(30) + ",a*b*,*.so.[0-9]*,README*,*",
       "a glob of more than 3 wildcards, more than one * before its last character, or longer than 32 characters is passed over: "
       + costly.filters[0].globs.join(" "))
+    // recheck193: a filter keeps its first 8 globs that the list cannot look
+    // up, and every one it can, as nova-sessiond does with the same globs
+    // (filechooser.rs's a_filter_keeps_few_globs_it_cannot_look_up).
+    var slowGiven = [], slowKept = []
+    for (var k = 0; k < 12; k++) {
+      slowGiven.push("*.k" + k, "a*" + k + "b*")
+      slowKept.push("*.k" + k)
+      if (k < 8) slowKept.push("a*" + k + "b*")
+    }
+    var lookups = ["*", "Makefile", "*.png", "IMG*"], slows = ["a?c", "*.?pg", "a*b", "a*b*", "*.so.[0-9]*", "**"]
+    var slowFilter = m.parse(JSON.stringify(pick({ filters: [{ name: "Slow", globs: slowGiven }] }))).filters[0]
+    check(typeof m.lookedUp === "function" && lookups.every(function (g) { return m.lookedUp(g) }) && !slows.some(function (g) { return m.lookedUp(g) })
+      && slowFilter.globs.join() === slowKept.join(),
+      "a filter keeps its first 8 globs that cannot be looked up, and every one that can: " + slowFilter.globs.join(" "))
     // R153: the same caps as nova-sessiond's: 512 globs a filter, 4096 in
     // all, the filters past them not shown.
     var globList = function (n, tag) { var g = []; for (var i = 0; i < n; i++) g.push("*." + tag + i); return g }

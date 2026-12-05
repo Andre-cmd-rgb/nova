@@ -115,6 +115,14 @@ pub const GLOBS_PER_FILTER: usize = 512;
 /// to the same (FilePickerModel.js's plainGlob).
 pub const GLOB_WILDCARDS: usize = 3;
 pub const GLOB_LENGTH: usize = 32;
+/// The most globs one filter keeps that the window cannot look up
+/// (`looked_up`), the first ones: each is matched along every file's name,
+/// and 512 like "a*<29 letters>*", within the rules above, cost the shell
+/// 56 ms on each name of 255 characters, which held it 1.8 s at a time
+/// (recheck193). The shared MIME database has one ("*.so.[0-9]*"). The
+/// shell holds an app's globs to the same (FilePickerModel.js's
+/// SLOW_GLOBS_PER_FILTER); a cut is logged.
+pub const SLOW_GLOBS_PER_FILTER: usize = 8;
 /// The most rules (a glob or a MIME type each) read of one filter, and of
 /// every filter together: 50 000 rules of text/plain held the portal, and
 /// every app's call to it, for 27 s.
@@ -574,6 +582,15 @@ pub fn plain_glob(glob: &str) -> bool {
         && inner_stars <= 1
 }
 
+/// Whether the window looks <glob> up rather than matching it along each
+/// name (FilePickerModel.js's lookedUp): "*", a name, or a "*" and an end,
+/// or a start and a "*", with no "?".
+pub fn looked_up(glob: &str) -> bool {
+    let stars = glob.matches('*').count();
+    !glob.contains('?')
+        && (stars == 0 || (stars == 1 && (glob.starts_with('*') || glob.ends_with('*'))))
+}
+
 /// A label without GTK's mnemonic underscores.
 fn unmnemonic(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -594,7 +611,8 @@ fn unmnemonic(text: &str) -> String {
 /// A filter, (sa(us)): its name, and its patterns (0 a glob, 1 a MIME
 /// type), at most `RULES` of them and <budget> (what is left of
 /// `ALL_RULES`) read, a pattern given twice read once, and at most
-/// `GLOBS_PER_FILTER` globs kept, each a plain_glob(). None once the budget
+/// `GLOBS_PER_FILTER` globs kept, each a plain_glob(), at most
+/// `SLOW_GLOBS_PER_FILTER` of them not looked_up(). None once the budget
 /// is spent. What is cut is said in <cut>.
 fn filter(
     value: &Value,
@@ -625,6 +643,8 @@ fn filter(
     let mut types = HashSet::new();
     let mut db: Option<Rc<Mime>> = None;
     let mut full = false;
+    let mut slow = 0;
+    let mut slow_cut = false;
     for rule in rules.iter().take(RULES) {
         if *budget == 0 {
             cut.push(format!("{said:?} cut short, past {ALL_RULES} rules in all"));
@@ -650,6 +670,13 @@ fn filter(
         };
         for glob in found {
             if plain_glob(&glob) && !kept.contains(&glob) {
+                if !looked_up(&glob) {
+                    if slow >= SLOW_GLOBS_PER_FILTER {
+                        slow_cut = true;
+                        continue;
+                    }
+                    slow += 1;
+                }
                 if globs.len() >= GLOBS_PER_FILTER {
                     full = true;
                     break;
@@ -662,6 +689,11 @@ fn filter(
     if full {
         cut.push(format!(
             "{said:?} kept to its first {GLOBS_PER_FILTER} globs"
+        ));
+    }
+    if slow_cut {
+        cut.push(format!(
+            "{said:?} kept to its first {SLOW_GLOBS_PER_FILTER} globs that cannot be looked up"
         ));
     }
     // A filter nothing is known of shows everything rather than nothing.
@@ -2493,6 +2525,10 @@ mod tests {
         assert_eq!(shell_number(&model, "GLOB_LENGTH"), GLOB_LENGTH);
         assert_eq!(shell_number(&model, "GLOBS"), GLOBS);
         assert_eq!(shell_number(&model, "GLOBS_PER_FILTER"), GLOBS_PER_FILTER);
+        assert_eq!(
+            shell_number(&model, "SLOW_GLOBS_PER_FILTER"),
+            SLOW_GLOBS_PER_FILTER
+        );
     }
 
     /// A glob costly to match is dropped: more than `GLOB_WILDCARDS`
@@ -2546,6 +2582,60 @@ mod tests {
         // A filter of none but such globs shows everything.
         let f = read_filter(&filter_value("Evil", vec![rule(0, &evil)]), &load).unwrap();
         assert_eq!(f.globs, ["*"]);
+    }
+
+    /// A filter keeps its first `SLOW_GLOBS_PER_FILTER` globs that the
+    /// window cannot look up, and every one it can (recheck193: 512 of
+    /// "a*<29 letters>*" cost the shell 56 ms a name). file-picker-test.qml
+    /// gives the shell's parse() the same globs, and checks the same are
+    /// kept.
+    #[test]
+    fn a_filter_keeps_few_globs_it_cannot_look_up() {
+        let dir = scratch("fc-slow");
+        let mime = Rc::new(Mime::load(&[mime_dir(&dir)]));
+        let load = || mime.clone();
+        for (glob, quick) in [
+            ("*", true),
+            ("Makefile", true),
+            ("*.png", true),
+            ("IMG*", true),
+            ("a?c", false),
+            ("*.?pg", false),
+            ("a*b", false),
+            ("a*b*", false),
+            ("*.so.[0-9]*", false),
+            ("**", false),
+        ] {
+            assert_eq!(looked_up(glob), quick, "{glob}");
+        }
+        // 12 globs looked up and 12 not, in turn: the first 8 of these are
+        // kept, with every one of those.
+        let given: Vec<String> = (0..12)
+            .flat_map(|i| [format!("*.k{i}"), format!("a*{i}b*")])
+            .collect();
+        let kept: Vec<String> = (0..12)
+            .flat_map(|i| {
+                let slow = (i < SLOW_GLOBS_PER_FILTER).then(|| format!("a*{i}b*"));
+                std::iter::once(format!("*.k{i}")).chain(slow)
+            })
+            .collect();
+        let (mut budget, mut cut) = (ALL_RULES, Vec::new());
+        let f = filter(
+            &filter_value("Slow", given.iter().map(|g| rule(0, g)).collect()),
+            &load,
+            &mut budget,
+            &mut cut,
+        )
+        .unwrap();
+        assert_eq!(f.globs, kept);
+        assert_eq!(
+            f.globs.iter().filter(|g| !looked_up(g)).count(),
+            SLOW_GLOBS_PER_FILTER
+        );
+        assert_eq!(
+            cut,
+            ["\"Slow\" kept to its first 8 globs that cannot be looked up"]
+        );
     }
 
     #[test]

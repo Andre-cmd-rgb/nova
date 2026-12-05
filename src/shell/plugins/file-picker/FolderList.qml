@@ -8,13 +8,14 @@ import "FilePickerModel.js" as Model
 //
 // The folder is read off the shell's thread, and nothing of the shell's
 // waits for the read: a command reads it (Model.LIST: find, head and sort),
-// and what it says is taken in here a few milliseconds at a time, so that
-// the shell draws and answers in between. Qt's FolderListModel, the list
-// before, read in a thread of its own holding a lock that its setters, its
-// end and its watcher's word of a change, on the shell's thread, all wait
-// for: a file made in the folder while it read held the shell as long as
-// the read took (2.4 to 5.9 s on names made slow to match an app's globs),
-// and a list ended as soon as it was made 3.7 to 9.7 s (recheck181).
+// and what it says is taken in here a few milliseconds at a time, the
+// clock read after each step, so that the shell draws and answers in
+// between. Qt's FolderListModel, the list before, read in a thread of its
+// own holding a lock that its setters, its end and its watcher's word of a
+// change, on the shell's thread, all wait for: a file made in the folder
+// while it read held the shell as long as the read took (2.4 to 5.9 s on
+// names made slow to match an app's globs), and a list ended as soon as it
+// was made 3.7 to 9.7 s (recheck181).
 //
 // A new folder, filter, hidden-files switch or order is read anew, and the
 // read before is killed with every command of it: one read at a time,
@@ -150,7 +151,7 @@ Item {
     while (w.at < w.end) {
       const row = Model.entry(w.lines[w.at++], folder)
       if (row !== null && (row.fileIsDir || test(row.fileName))) w.out.push(row)
-      if ((w.at & 31) === 0 && Date.now() > until) break
+      if (Date.now() > until) break
     }
     if (w.append && w.out.length > w.shown) {
       rows.append(w.out.slice(w.shown))

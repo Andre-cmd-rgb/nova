@@ -76,6 +76,13 @@ var GLOB_LENGTH = 32
 // filter's cap are not kept, and the filters past the whole cap not shown.
 var GLOBS = 4096
 var GLOBS_PER_FILTER = 512
+// The most globs one filter keeps that the list cannot look up (lookedUp),
+// the first ones, as nova-sessiond holds them (filechooser.rs's
+// SLOW_GLOBS_PER_FILTER): each is matched along every name, and 512 like
+// "a*<29 letters>*" cost a name of 255 characters 56 ms, which held the
+// shell 1.8 s at a time (recheck193). The shared MIME database has one
+// ("*.so.[0-9]*").
+var SLOW_GLOBS_PER_FILTER = 8
 
 // The characters of <text> as their code points, a pair of UTF-16 halves
 // one, as Rust counts a string's characters.
@@ -101,6 +108,15 @@ function plainGlob(glob) {
   var wild = codes.filter(function (c) { return c === 0x2a || c === 0x3f }).length
   var innerStars = codes.slice(0, -1).filter(function (c) { return c === 0x2a }).length
   return codes.length <= GLOB_LENGTH && wild <= GLOB_WILDCARDS && innerStars <= 1
+}
+
+// Whether the list looks <glob> up rather than matching it along a name
+// (globTest): "*", a name, or a "*" and an end, or a start and a "*", with
+// no "?".
+function lookedUp(glob) {
+  if (glob.indexOf("?") >= 0) return false
+  var star = glob.indexOf("*")
+  return star < 0 || (glob.indexOf("*", star + 1) < 0 && (star === 0 || star === glob.length - 1))
 }
 
 function absolute(path) {
@@ -267,7 +283,10 @@ function parse(line) {
   list(said.filters).forEach(function (f) {
     if (f === null || typeof f !== "object" || typeof f.name !== "string") return
     var given = Array.isArray(f.globs) ? f.globs.slice(0, GLOBS) : []
-    var globs = given.filter(plainGlob).slice(0, GLOBS_PER_FILTER)
+    var slow = 0
+    var globs = given.filter(function (g) {
+      return plainGlob(g) && (lookedUp(g) || ++slow <= SLOW_GLOBS_PER_FILTER)
+    }).slice(0, GLOBS_PER_FILTER)
     globCount += globs.length
     if (globCount <= GLOBS) filters.push({ name: capped(f.name), globs: globs })
   })
@@ -777,42 +796,43 @@ function entry(line, folder) {
 // A test of a file's name against <globs>, as the list filters a folder:
 // true for every name where there are none, or "*" is one. The globs are
 // taken apart once. A name, or a "*" and an end, or a start and a "*"
-// ("Makefile", "*.png", "IMG*"), with no "?", is looked up, a lookup a
-// length, so that 512 of them cost a name a few lookups; any other is
-// matched in as many steps as it has characters, but for one with a "*"
+// ("Makefile", "*.png", "IMG*"), with no "?" (lookedUp), is looked up, a
+// lookup a length, so that 512 of them cost a name a few lookups; any other
+// is matched in as many steps as it has characters, but for one with a "*"
 // inside and one at its end ("a*b*"), which looks for its middle along the
-// name. What globMatches() says, every way.
+// name (a filter keeps few such, SLOW_GLOBS_PER_FILTER). What globMatches()
+// says, every way. The tables are plain objects, each key after a ":" so
+// that none is "__proto__": Qt's JavaScript looks a Map's or a Set's keys
+// up one by one.
 function globTest(globs) {
-  var names = new Set(), ends = new Map(), starts = new Map(), others = []
+  var names = Object.create(null), ends = Object.create(null), starts = Object.create(null)
+  var endLengths = [], startLengths = [], others = []
   var every = !Array.isArray(globs) || globs.length === 0
-  var add = function (table, part) {
-    if (!table.has(part.length)) table.set(part.length, new Set())
-    table.get(part.length).add(part)
+  var add = function (table, lengths, part) {
+    if (lengths.indexOf(part.length) < 0) lengths.push(part.length)
+    table[":" + part] = true
   }
   ;(Array.isArray(globs) ? globs : []).forEach(function (glob) {
     var g = String(glob).toLowerCase()
     var star = g.indexOf("*")
-    var plain = g.indexOf("?") < 0
     if (g === "*") every = true
-    else if (plain && star < 0) names.add(g)
-    else if (plain && star === 0 && g.indexOf("*", 1) < 0) add(ends, g.slice(1))
-    else if (plain && star === g.length - 1) add(starts, g.slice(0, -1))
-    else others.push(globParts(g))
+    else if (!lookedUp(g)) others.push(globParts(g))
+    else if (star < 0) names[":" + g] = true
+    else if (star === 0) add(ends, endLengths, g.slice(1))
+    else add(starts, startLengths, g.slice(0, -1))
   })
-  var endLengths = Array.from(ends.keys())
-  var startLengths = Array.from(starts.keys())
   return function (name) {
     if (every) return true
     var n = String(name).toLowerCase()
-    if (names.has(n)) return true
+    if (names[":" + n] === true) return true
     var i, length
     for (i = 0; i < endLengths.length; i++) {
       length = endLengths[i]
-      if (n.length >= length && ends.get(length).has(n.slice(n.length - length))) return true
+      if (n.length >= length && ends[":" + n.slice(n.length - length)] === true) return true
     }
     for (i = 0; i < startLengths.length; i++) {
       length = startLengths[i]
-      if (n.length >= length && starts.get(length).has(n.slice(0, length))) return true
+      if (n.length >= length && starts[":" + n.slice(0, length)] === true) return true
     }
     if (others.length === 0) return false
     var codes = codePoints(n)
