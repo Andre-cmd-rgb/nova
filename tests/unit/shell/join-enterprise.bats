@@ -422,7 +422,10 @@ made_from_installer() {
 }
 
 # Whether a folder above <path> has the sticky bit, as /tmp has (CI's tests
-# are there): a folder of certificates below one checks too little.
+# are there): a folder of certificates below one checks too little. A case
+# that a folder of them checks too little for another reason shows nothing
+# there, as it would check too little all the same: such a case is left
+# out there, or its test skipped.
 sticky_above() { # path
   local p=$1
   while [[ $p == */* && $p != / ]]; do
@@ -722,8 +725,10 @@ notes.crt" ]
     "644|775|ca"
     "644|755|link"
     "644|755|folder-open"
-    "644|755|folder-member"
   )
+  # A name in the folder is looked at only for Nova's profile, which names
+  # the folder (no sticky folder above it).
+  sticky_above "$HOME" || cases+=("644|755|folder-member")
   for one in "${cases[@]}"; do
     IFS='|' read -r file folder how <<<"$one"
     rm -rf "$dir" "$HOME/nmcli-profiles" "$HOME/stub-calls"
@@ -814,6 +819,7 @@ notes.crt" ]
 }
 
 @test "a folder of certificates with a name in it that leads through a folder others can change, followed a step at a time, or to nothing there yet, checks too little: that step could be pointed, or that name made, at a certificate of anyone's" {
+  ! sticky_above "$HOME" || skip "needs a home with no folder with the sticky bit above it (CI's is below /tmp)"
   c=$(find /etc/ssl/certs -maxdepth 1 -name '*.0' | head -n 1)
   [ -n "$c" ]
   mkdir -m 777 "$HOME/open"
@@ -845,16 +851,13 @@ notes.crt" ]
     [ "$status" -eq 0 ]
     [ "$output" = unchecked ]
   done
-  # Straight to the system's: kept (where no folder above the user's has
-  # the sticky bit); and the system's own folder of them, whose names lead
-  # into root's folders.
-  if ! sticky_above "$HOME/cadir"; then
-    rm -f "$HOME/cadir/${c##*/}" "$HOME/nmcli-profiles"
-    ln -s "$c" "$HOME/cadir/${c##*/}"
-    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 '' no '' yes "802-1x.ca-path=$HOME/cadir;802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
-    run "$join" look eduroam </dev/null
-    [ "$output" = saved:uni.it ]
-  fi
+  # Straight to the system's: kept; and the system's own folder of them,
+  # whose names lead into root's folders.
+  rm -f "$HOME/cadir/${c##*/}" "$HOME/nmcli-profiles"
+  ln -s "$c" "$HOME/cadir/${c##*/}"
+  profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 '' no '' yes "802-1x.ca-path=$HOME/cadir;802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
+  run "$join" look eduroam </dev/null
+  [ "$output" = saved:uni.it ]
   rm -f "$HOME/nmcli-profiles"
   profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 '' no '' yes "802-1x.ca-path=/etc/ssl/certs;802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
   run "$join" look eduroam </dev/null
