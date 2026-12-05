@@ -12,19 +12,19 @@
 # The editor works on a copy in a folder of its own in $XDG_RUNTIME_DIR, which
 # no app's sandbox sees, and an edit saved there is moved into <folder> (the
 # image's own unless one is given; made if it is not there) as <name> (the
-# image's own unless one is given) or the next free name
-# (nova-user-dir --publish); the image itself is left as it is. Written over
-# by its name in Pictures, an edit went through a link an app that may write
-# Pictures put there (~/.bashrc, written over with the picture). The image
-# is copied as it is, never through a link (cp -P, which opens it
-# O_NOFOLLOW): one there is refused. A Flatpak editor
-# (an exported wrapper such as org.gimp.GIMP, or the app's id), whose
-# sandbox has no $XDG_RUNTIME_DIR, is shown the copy through the document
-# portal, to that app alone and for this session (flatpak document-export
-# --transient), and gets the path the portal gives. A folder of the copy's
-# own in Pictures instead, 0700 or not, every app given Pictures, the home
-# or the host would see and may write: one could swap the copy for a link
-# while it is open, and an editor given the host would save through it.
+# image's own unless one is given) or the next free name (nova-user-dir
+# --publish); the image itself is left as it is. Written over by its name in
+# Pictures, an edit went through a link an app that may write Pictures put
+# there (~/.bashrc, written over with the picture). The image is copied as it
+# is, never through a link (cp -P, which opens it O_NOFOLLOW): one there is
+# refused. A Flatpak editor (an exported wrapper such as org.gimp.GIMP, or the
+# app's id), whose sandbox has no $XDG_RUNTIME_DIR, is shown the copy through
+# the document portal, to that app alone (flatpak document-export --transient)
+# until Edit ends (document-unexport), and gets the path the portal gives. A
+# folder of the copy's own in Pictures instead, 0700 or not, every app given
+# Pictures, the home or the host would see and may write: one could swap the
+# copy for a link while it is open, and an editor given the host would save
+# through it.
 #
 # An editor that hands the file to a window it already has (GIMP, Krita)
 # ends at once and edits the copy later: one other than satty that ended
@@ -64,8 +64,13 @@ say() { # headline description
 }
 
 private=$(mktemp -d "${XDG_RUNTIME_DIR:?}/nova-image-edit.XXXXXX")
-keep=false
-trap '$keep || rm -rf -- "$private"' EXIT
+keep=false doc=''
+# At the end the portal's grant goes, and the copy, unless it is kept.
+leave() {
+  if [[ -n $doc ]]; then flatpak document-unexport --doc-id "$doc" >/dev/null 2>&1 || true; fi
+  $keep || rm -rf -- "$private"
+}
+trap leave EXIT
 mkdir "$private/edit" "$private/out"
 copy=$private/edit/$name
 if ! cp -P -- "$image" "$copy" 2>/dev/null || [[ ! -f $copy || -L $copy ]]; then
@@ -87,6 +92,10 @@ else
       say "The image was not opened" "$app could not be shown the image: the document portal did not answer."
       exit 1
     fi
+    # The document's id, the folder the portal shows it in.
+    doc=${shown%/*}
+    doc=${doc##*/}
+    [[ $doc =~ ^[A-Za-z0-9_-]+$ ]] || doc=''
     command -v -- "$editor" >/dev/null || run=(flatpak run "$app")
   fi
   "${run[@]}" "$shown" || status=$?

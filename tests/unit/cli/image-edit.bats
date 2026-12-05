@@ -234,12 +234,15 @@ esac'
   [ "$(cat "$SHOTS/shot-2.png")" = FLATPAK ]
   grep -qx "flatpak document-export --transient --allow-read --allow-write --app=org.example.Editor $XDG_RUNTIME_DIR/nova-image-edit\.[A-Za-z0-9]\{6\}/edit/shot\.png" "$CALLS"
   grep -qx "editor $SCRATCH/doc/a1b2/shot.png" "$CALLS"
+  # The grant goes with the copy, not at the end of the session.
+  [ "$(grep '^flatpak' "$CALLS" | tail -n 1)" = "flatpak document-unexport --doc-id a1b2" ]
   # A host editor named as an app is, which Flatpak does not know, gets the
   # copy itself.
   stub org.example.Host 'echo "host $*" >>"$CALLS"; echo HOST >"$1"'
   run edit "$SHOTS/shot.png" org.example.Host
   [ "$(cat "$SHOTS/shot-3.png")" = HOST ]
   grep -qx "host $XDG_RUNTIME_DIR/nova-image-edit\.[A-Za-z0-9]\{6\}/edit/shot\.png" "$CALLS"
+  [ "$(grep -c 'document-unexport' "$CALLS")" -eq 1 ]
 }
 
 @test "a Flatpak editor the portal cannot show the copy to: nothing opened, and that said" {
