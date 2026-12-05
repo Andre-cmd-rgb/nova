@@ -215,12 +215,16 @@ YML
 # Runs a recipes step of a workflow as GitHub runs it (bash -eo pipefail), in
 # a checkout of stand-ins: sudo runs its command as is; flatpak says each call
 # and, for a command (remote-add, update) whose file $SCRATCH/flatpak-<command>
-# says so, fails or hangs; with $SCRATCH/flatpak-broken it fails on every
+# says so, fails, hangs, or takes the seconds it says and is done (when its
+# time limit lets it; else it hangs); with $SCRATCH/flatpak-broken it fails on every
 # call, as one missing a library does, and with $SCRATCH/no-flatpak there is
 # none; timeout says the time it was given and runs the real one with a
 # second; sleep and the setup's commands do nothing; and
 # tools/apps-recipes-check says each call (its arguments, a line) and exits
-# with what $SCRATCH/recipes-status holds. Nothing else is on its PATH but
+# with what $SCRATCH/recipes-status holds. The clock, `date +%s`, is the
+# test's own ($SCRATCH/clock, from 1800000000): a call that timeout ends has
+# taken all the time it was given, and a sleep its seconds, while what runs
+# at once takes none. Nothing else is on its PATH but
 # the few commands of this computer's that the step and the stand-ins use,
 # so this computer's own flatpak is never run. What the step writes in /tmp
 # goes to $SCRATCH/tmp.
@@ -242,16 +246,31 @@ fi
 case $(cat "$SCRATCH/flatpak-$2" 2>/dev/null) in
   fails) echo "error: Error updating appstream2: No such ref 'appstream2/x86_64' in remote flathub" >&2; exit 1 ;;
   hangs) exec /usr/bin/sleep 600 ;;
+  [0-9]*)
+    took=$(cat "$SCRATCH/flatpak-$2")
+    ((took <= TEST_LIMIT)) || exec /usr/bin/sleep 600
+    echo $(($(cat "$SCRATCH/clock") + took)) >"$SCRATCH/clock"
+    ;;
 esac
 EOF
   cat >"$bin/timeout" <<'EOF'
 #!/bin/bash
 [[ $1 != -k ]] || shift 2
 echo "timeout $1" >>"$SCRATCH/calls"
+given=$1 status=0
 shift
-exec /usr/bin/timeout -k 1 1 "$@"
+# 0 would be no limit at all.
+((given >= 1)) || { echo "timeout: $given is no time limit" >&2; exit 125; }
+TEST_LIMIT=$given /usr/bin/timeout -k 1 1 "$@" || status=$?
+((status != 124)) || echo $(($(cat "$SCRATCH/clock") + given)) >"$SCRATCH/clock"
+exit "$status"
 EOF
-  printf '#!/bin/sh\necho "sleep $*" >>"$SCRATCH/calls"\n' >"$bin/sleep"
+  cat >"$bin/date" <<'EOF'
+#!/bin/bash
+[[ $* == +%s ]] || exec /usr/bin/date "$@"
+cat "$SCRATCH/clock"
+EOF
+  printf '#!/bin/sh\necho "sleep $*" >>"$SCRATCH/calls"\necho $(($(cat "$SCRATCH/clock") + $1)) >"$SCRATCH/clock"\n' >"$bin/sleep"
   printf '#!/bin/sh\n' >"$bin/chown"
   printf '#!/bin/sh\n' >"$bin/cargo"
   printf '#!/bin/sh\n' >"$work/tools/ci-setup"
@@ -260,6 +279,7 @@ EOF
   chmod +x "$bin"/* "$work"/tools/*
   [[ ! -e $SCRATCH/no-flatpak ]] || rm "$bin/flatpak"
   : >"$SCRATCH/calls"
+  echo 1800000000 >"$SCRATCH/clock"
   run env -C "$work" PATH="$bin:$sys" SCRATCH="$SCRATCH" GITHUB_OUTPUT="$SCRATCH/output" \
     ARCH_DATE=2026/12/04 STOP=true bash --noprofile --norc -eo pipefail "$SCRATCH/step"
 }
@@ -276,7 +296,7 @@ EOF
   echo fails >"$SCRATCH/flatpak-update"
   run_step ci.yml "The App Center's recipes"
   [ "$status" -eq 0 ]
-  [[ $output == *"::warning title=The App Center's recipes::Flathub's catalog could not be fetched in three tries"* ]]
+  [[ $output == *"::warning title=The App Center's recipes::Flathub's catalog could not be fetched (three tries at most, five minutes in all)"* ]]
   [ "$(grep -c '^flatpak .* update ' "$SCRATCH/calls")" -eq 3 ]
   [ "$(grep -c '^sleep 30$' "$SCRATCH/calls")" -eq 2 ]
   [ "$(grep '^check' "$SCRATCH/calls")" = "check " ]
@@ -301,19 +321,23 @@ EOF
 }
 
 # Adding Flathub reaches it too, and a server that stalls holds flatpak: each
-# flatpak call has two minutes, and adding is tried again with the fetch.
+# flatpak call has two minutes at most, and adding is tried again with the
+# fetch. A Flathub that stalls is tried twice in CI, which gives it five
+# minutes in all (the next test).
 @test "a Flathub that refuses to be added, or stalls, is out of reach too: three tries, each call timed" {
-  local mode command
+  local mode command tries
   for command in remote-add update; do
     for mode in fails hangs; do
       rm -f "$SCRATCH"/flatpak-*
       echo "$mode" >"$SCRATCH/flatpak-$command"
       run_step ci.yml "The App Center's recipes"
       [ "$status" -eq 0 ] || { echo "$command $mode: $output"; false; }
-      [[ $output == *"::warning title=The App Center's recipes::Flathub's catalog could not be fetched in three tries"* ]]
+      [[ $output == *"::warning title=The App Center's recipes::Flathub's catalog could not be fetched (three tries at most, five minutes in all)"* ]]
       [ "$(grep '^check' "$SCRATCH/calls")" = "check " ]
-      [ "$(grep -c "^flatpak --user $command " "$SCRATCH/calls")" -eq 3 ]
-      [ "$(grep -c '^timeout 120$' "$SCRATCH/calls")" -eq "$(grep -c '^flatpak ' "$SCRATCH/calls")" ]
+      tries=3
+      [[ $mode == fails ]] || tries=2
+      [ "$(grep -c "^flatpak --user $command " "$SCRATCH/calls")" -eq "$tries" ]
+      [ "$(grep -cE '^timeout ([1-9][0-9]?|1[01][0-9]|120)$' "$SCRATCH/calls")" -eq "$(grep -c '^flatpak ' "$SCRATCH/calls")" ]
       run_step recipes.yml "Check them"
       [ "$status" -eq 1 ]
       [[ $(cat "$SCRATCH/calls") != *check* ]]
@@ -349,4 +373,34 @@ EOF
   [ "$(sed -n 1p "$SCRATCH/calls")" = "timeout 120" ]
   [ "$(sed -n 2p "$SCRATCH/calls")" = "flatpak --version" ]
   grep -qxF "check --flathub $SCRATCH/tmp/flathub" "$SCRATCH/calls"
+}
+
+# A Flathub that stalls costs time CI's job has little of (40 minutes, of
+# which a run that builds Quickshell needs 30): five minutes for Flathub in
+# all, on the test's clock, which every call timeout ends and every sleep
+# moves on. Before, each call had two minutes and there were always three
+# tries: seven minutes.
+@test "CI gives Flathub five minutes in all, however its calls stall" {
+  local case part spent
+  # Adding or fetching stalls; or adding takes 75 s and fetching stalls, so
+  # that the second add uses up what is left and no fetch follows; or adding
+  # takes 110 s, more than the 40 s left for the second.
+  for case in remote-add=hangs update=hangs "remote-add=75 update=hangs" "remote-add=110 update=hangs"; do
+    rm -f "$SCRATCH"/flatpak-*
+    for part in $case; do echo "${part#*=}" >"$SCRATCH/flatpak-${part%%=*}"; done
+    run_step ci.yml "The App Center's recipes"
+    [ "$status" -eq 0 ] || { echo "$case: $output"; false; }
+    [[ $output == *"::warning title=The App Center's recipes::Flathub's catalog could not be fetched"* ]]
+    [ "$(grep '^check' "$SCRATCH/calls")" = "check " ]
+    spent=$(($(cat "$SCRATCH/clock") - 1800000000))
+    ((spent >= 240 && spent <= 300)) || { echo "$case: $spent s"; false; }
+    # Every call has two minutes at most, and some time.
+    fails grep -vxE 'timeout ([1-9][0-9]?|1[01][0-9]|120)' <(grep '^timeout' "$SCRATCH/calls")
+    if [[ $case == "remote-add=75 update=hangs" ]]; then
+      [ "$spent" -eq 300 ]
+      [ "$(grep -c '^flatpak --user update ' "$SCRATCH/calls")" -eq 1 ]
+    elif [[ $case == "remote-add=110 update=hangs" ]]; then
+      grep -qx 'timeout 40' "$SCRATCH/calls"
+    fi
+  done
 }

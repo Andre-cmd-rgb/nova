@@ -259,12 +259,14 @@ jobs:
       # Flathub's IDs, so Flathub's catalog too, in a flatpak folder of the
       # check's own. Flathub stalls now and then, and on 2026-12-04 every
       # fetch of its catalog ended in a redirect loop. Adding Flathub reaches
-      # it too, and each flatpak call has two minutes, so a server that
-      # stalls cannot hold the job: after three tries the check goes on
-      # without Flathub, with a warning, as a Flathub out of reach is no fault
-      # of the push. It then checks every recipe, and the front page's apps
-      # where Arch's catalog names them alike. What would be the push's fault
-      # does not pass here as an outage: flatpak itself is run first, and one
+      # it too. Flathub has five minutes in all, and each flatpak call two of
+      # them at most, so a server that stalls cannot hold a job that has 40
+      # minutes, of which a run that builds Quickshell needs 30: after three
+      # tries, or once the five minutes are up, the check goes on without
+      # Flathub, with a warning, as a Flathub out of reach is no fault of the
+      # push. It then checks every recipe, and the front page's apps where
+      # Arch's catalog names them alike. What would be the push's fault does
+      # not pass here as an outage: flatpak itself is run first, and one
       # missing or broken (the Tools step installs it) stops the step; the
       # file Flathub is added from is checked offline
       # (tests/unit/apps/flathub-repo.bats). recipes.yml, which the release,
@@ -273,17 +275,24 @@ jobs:
         run: |
           sudo -u builder -H timeout -k 10 120 flatpak --version ||
             { echo "::error title=The App Center's recipes::flatpak itself does not run, so Flathub cannot be fetched; the Tools step installs it"; exit 1; }
-          flathub() { sudo -u builder -H env FLATPAK_USER_DIR=/tmp/flathub timeout -k 10 120 flatpak --user "$@"; }
+          # A flatpak call has two minutes, or what is left of Flathub's five.
+          flathub_end=$(($(date +%s) + 300))
+          flathub() {
+            local left=$((flathub_end - $(date +%s)))
+            ((left <= 120)) || left=120
+            ((left > 0)) || return 1
+            sudo -u builder -H env FLATPAK_USER_DIR=/tmp/flathub timeout -k 10 "$left" flatpak --user "$@"
+          }
           catalog=(--flathub /tmp/flathub)
           for attempt in 1 2 3; do
             flathub remote-add --if-not-exists flathub src/apps/data/flathub.flatpakrepo &&
               flathub update --appstream --noninteractive flathub && break
-            if ((attempt == 3)); then
-              echo "::warning title=The App Center's recipes::Flathub's catalog could not be fetched in three tries, so the front page's apps were checked only where Arch's catalog names them alike; the release's check still needs it"
+            if ((attempt == 3 || $(date +%s) + 30 >= flathub_end)); then
+              echo "::warning title=The App Center's recipes::Flathub's catalog could not be fetched (three tries at most, five minutes in all), so the front page's apps were checked only where Arch's catalog names them alike; the release's check still needs it"
               catalog=()
-            else
-              sleep 30
+              break
             fi
+            sleep 30
           done
           # Status 1 is what today's Arch changed, which only warns here; any
           # other failure is the check itself not running to its end (it says so
