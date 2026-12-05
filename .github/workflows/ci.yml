@@ -366,10 +366,11 @@ jobs:
 
       # Flathub's key, in the file the App Center adds Flathub from: a
       # warning from half a year before it expires, as the file to take then
-      # is Flathub's own, and a failure once it has (docs/releasing.md,
-      # Flathub's key).
+      # is Flathub's own, and still a warning once it has, which no push can
+      # fix (docs/releasing.md, Flathub's key). recipes.yml, which fetches
+      # Flathub's catalog with the key every day, fails then.
       - name: Flathub's key lasts half a year more
-        run: tools/flathub-key-check
+        run: tools/flathub-key-check --warn-only
 
       - name: Keep the window screenshots
         if: always()

@@ -2,18 +2,22 @@
 # flathub-key-check: warn from half a year before Flathub's signing key, in
 # the file the App Center adds Flathub from, expires, and fail once it has.
 #
-#   tools/flathub-key-check [--days <n>] [--repo <file>] [--now <date>]
+#   tools/flathub-key-check [--days <n>] [--repo <file>] [--now <date>] [--warn-only]
 #
 # src/apps/data/flathub.flatpakrepo carries Flathub's public key: a Nova
 # system adds Flathub with it (nova-apps-job, nova-apps-refresh), and CI
 # fetches Flathub's catalog with it. Once that key has expired, flatpak can
 # no longer check what Flathub signs. Flathub publishes the file anew at
-# https://dl.flathub.org/repo/flathub.flatpakrepo, so this warns at every
-# push and every candidate (ci.yml's check job) from 182 days before the
-# key's last day, while there is time to take the new one, and fails from
-# that day on. The key lasts as long as its primary key and the last of its
-# keys that sign (the primary, or a subkey); one that never expires lasts,
-# and a revoked one lasts for nothing. Without gpg it fails, saying so.
+# https://dl.flathub.org/repo/flathub.flatpakrepo, so this warns from 182
+# days before the key's last day, while there is time to take the new one,
+# and fails from that day on. recipes.yml runs it before it fetches
+# Flathub's catalog with the key: every day (daily.yml), and before each
+# candidate and release. CI's check job runs it at every push with
+# --warn-only, under which an expired key only warns too: no push can fix
+# what only Flathub's new file does. The key lasts as long as its primary
+# key and the last of its keys that sign (the primary, or a subkey); one
+# that never expires lasts, and a revoked one lasts for nothing. Without
+# gpg it fails, saying so.
 #
 # --days changes the 182, --repo the file it reads, and --now the time it
 # checks at (anything date -d reads), for a test. Under GitHub Actions the
@@ -26,11 +30,13 @@ days=182
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 repo=$root/src/apps/data/flathub.flatpakrepo
 when=now
+warn_only=0
 while (($#)); do
   case $1 in
     --days) days=${2:?--days needs a number}; shift 2 ;;
     --repo) repo=${2:?--repo needs a file}; shift 2 ;;
     --now) when=${2:?--now needs a date}; shift 2 ;;
+    --warn-only) warn_only=1; shift ;;
     *) usage ;;
   esac
 done
@@ -78,7 +84,10 @@ if [[ $expires == never ]]; then
 fi
 day=$(date -u -d "@$expires" +%F)
 if ((now >= expires)); then
-  fail "Flathub's signing key in $file expired on $day, and flatpak cannot check what Flathub signs with it. Take the file Flathub publishes now, https://dl.flathub.org/repo/flathub.flatpakrepo, whose key lasts longer."
+  ended="Flathub's signing key in $file expired on $day, and flatpak cannot check what Flathub signs with it. Take the file Flathub publishes now, https://dl.flathub.org/repo/flathub.flatpakrepo, whose key lasts longer."
+  ((warn_only)) || fail "$ended"
+  say warning "$ended"
+  exit 0
 fi
 # Whole days, by the calendar: from 182 days before the key's last day.
 left=$((expires / 86400 - now / 86400))

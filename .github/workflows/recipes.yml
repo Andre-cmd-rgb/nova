@@ -4,7 +4,8 @@
 # release.yml, on the snapshot it pins, which its systems install apps from;
 # by candidate.yml, before it tags, on the one its release will pin, so a
 # miss stops it in minutes rather than after the builds; and by daily.yml on
-# yesterday's, which opens an issue on a miss.
+# yesterday's, which opens an issue on a miss. Flathub's key, which it
+# fetches Flathub's catalog with, is checked first (tools/flathub-key-check).
 name: recipes
 
 on:
@@ -44,6 +45,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+      # Flathub's key, which the check fetches Flathub's catalog with: a
+      # warning from half a year before it expires, and once it has, a
+      # failure that says why that fetch cannot work (docs/releasing.md,
+      # Flathub's key). daily.yml runs this every day, and GitHub mails the
+      # run that fails.
+      - name: Flathub's key lasts half a year more
+        run: tools/flathub-key-check
       - id: check
         name: Check them
         env:

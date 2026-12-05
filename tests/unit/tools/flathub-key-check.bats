@@ -43,6 +43,19 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
+@test "with --warn-only an expired key only warns, as CI's check job has it; a file it cannot read still fails" {
+  GITHUB_ACTIONS=true run "$check" --now 2027-06-15 --warn-only
+  [ "$status" -eq 0 ]
+  [[ $output == *"::warning title=Flathub's key::Flathub's signing key in src/apps/data/flathub.flatpakrepo expired on 2027-06-14"* ]]
+  [[ $output != *"::error"* ]]
+  run "$check" --now 2026-12-14 --warn-only
+  [ "$status" -eq 0 ]
+  [[ $output == *"expires on 2027-06-14, in 182 days"* ]]
+  printf '[Flatpak Repo]\nUrl=https://example.org/repo/\n' >"$SCRATCH/none.flatpakrepo"
+  run "$check" --repo "$SCRATCH/none.flatpakrepo" --warn-only
+  [ "$status" -eq 1 ]
+}
+
 # A .flatpakrepo of the test's own, with a new key made as gpg is told: a
 # primary key that signs, or one that only certifies with a subkey that
 # signs, each lasting as long as it says (100d, 3y, never). The key's
@@ -153,10 +166,20 @@ revoke_subkey() { # fpr
 }
 
 # Where it runs: in CI's check job, beside the check of Nova's own key, which
-# candidate.yml runs too.
-@test "CI's check job runs it beside keyring-check" {
+# candidate.yml runs too, only warning once the key has expired, as a push
+# cannot fix that (review177: a hard failure there would stop every push and
+# candidate, an unrelated security release among them); and in recipes.yml,
+# before it fetches Flathub's catalog with the key, failing then: every day
+# (daily.yml), and before each candidate and release, which that fetch would
+# stop anyway.
+@test "CI's check job runs it beside keyring-check, warning only; recipes.yml runs it before it fetches Flathub's catalog" {
   local job
   job=$(awk '/^  [a-z-]+:$/ { name = $1 } name == "check:"' "$REPO_ROOT/.github/workflows/ci.yml")
   grep -qxF '        run: tools/keyring-check' <<<"$job"
-  grep -qxF '        run: tools/flathub-key-check' <<<"$job"
+  grep -qxF '        run: tools/flathub-key-check --warn-only' <<<"$job"
+  job=$(awk '/^  [a-z-]+:$/ { name = $1 } name == "check:"' "$REPO_ROOT/.github/workflows/recipes.yml")
+  grep -nE '^        run: tools/flathub-key-check$|^      - id: check$|flatpak --user' <<<"$job" | cut -d: -f2- |
+    diff - <(printf '%s\n' '        run: tools/flathub-key-check' '      - id: check' \
+      "          flathub() { sudo -u builder -H env FLATPAK_USER_DIR=/tmp/flathub timeout -k 10 120 flatpak --user \"\$@\"; }")
+  grep -q 'uses: ./.github/workflows/recipes.yml' "$REPO_ROOT/.github/workflows/daily.yml"
 }
