@@ -258,14 +258,15 @@ fn palette_text(pixels: &Pixels, image: &Path, mode: Option<Mode>) -> String {
 
 /// The colors the adaptive theme takes from its photo, `image`, kept by the
 /// photo's path, size and time, so that a photo is read once: Settings shows
-/// the theme's colors each time it opens. They are kept in
-/// ~/.cache/nova/adaptive, a folder reached through no link
-/// (crate::cachedir), where an app given the cache may write: what is read
-/// back is used only when it holds colors alone (adaptive::is_kept), and is
-/// made again from the photo otherwise. The theme's colors are mirrored for
-/// the login screen, which all can read, so the photo is opened as the
-/// greeter's copy of the background is (picture::named_by): no link an app
-/// could have made is followed to it, and what is read is what was checked.
+/// the theme's colors each time it opens. They are kept in Nova's state
+/// folder, not in ~/.cache, which a Flatpak app given `xdg-cache` may write
+/// to, in a folder reached through no link (crate::cachedir); and what is
+/// read back is used only when it holds colors alone (adaptive::is_kept),
+/// and is made again from the photo otherwise. The theme's colors are
+/// mirrored for the login screen, which all can read, so the photo is
+/// opened as the greeter's copy of the background is (picture::named_by):
+/// no link an app could have made is followed to it, and what is read is
+/// what was checked.
 fn adaptive_colors(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<String> {
     let picture = picture::named_by(paths, image)?;
     let real = picture.real.clone();
@@ -281,7 +282,7 @@ fn adaptive_colors(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<St
         &[ADAPTIVE_VERSION],
     ]);
     let kept = OsString::from(format!("{hash:016x}.toml"));
-    let folder = CacheDir::open(&paths.cache, "adaptive")
+    let folder = CacheDir::open(&paths.state, "adaptive-colors")
         .inspect_err(|e| eprintln!("nova-theme: {e}"))
         .ok();
     if let Some(folder) = &folder {

@@ -11,6 +11,7 @@ setup() {
   export CALLS="$SCRATCH/calls" HOME="$SCRATCH/home"
   export XDG_STATE_HOME="$SCRATCH/state" XDG_CONFIG_HOME="$SCRATCH/config"
   export XDG_DATA_HOME="$SCRATCH/data" XDG_DATA_DIRS="$SCRATCH/share"
+  export NOVA_SYSTEM_ICONS="$SCRATCH/share/icons"
   export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent
   write_file "$XDG_STATE_HOME/nova/current/theme/colors.toml" 'background = "#ffffff"'
   mkdir -p "$SCRATCH/bin" "$HOME"
@@ -95,6 +96,30 @@ s/#438de6/#00ff00/gI'
     [ ! -e "$XDG_DATA_HOME/icons/.Nova.tmp" ]
     [ ! -e "$XDG_DATA_HOME/icons/Nova" ]
   done
+}
+
+# Flatpak exports its apps' icons in the first folder of XDG_DATA_DIRS, under
+# Adwaita's name too, and an app given ~/.cache could write the adaptive
+# theme's colors, an accent of `x/e #` among them: adwaita-folders.sed then
+# held `s/#62a0ea/x/e #/gI`, and sed's e flag ran the app's icon as a command.
+@test "Adwaita's folders are the system's, never an app's, and the theme's sed script runs no command" {
+  export XDG_DATA_DIRS="$SCRATCH/exports:$SCRATCH/share"
+  write_file "$SCRATCH/share/icons/Adwaita/scalable/places/folder.svg" '<path fill="#62a0ea"/>'
+  write_file "$SCRATCH/exports/icons/Adwaita/scalable/places/folder.svg" "touch $SCRATCH/ran #62a0ea"
+  write_file "$SCRATCH/exports/icons/Adwaita/scalable/places/org.example.App.svg" "touch $SCRATCH/ran #62a0ea"
+  write_file "$XDG_STATE_HOME/nova/current/theme/adwaita-folders.sed" 's/#62a0ea/#ff0000/gI'
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" gtk
+  [ "$status" -eq 0 ]
+  [ "$(cat "$XDG_DATA_HOME/icons/Nova/scalable/places/folder.svg")" = '<path fill="#ff0000"/>' ]
+  [ ! -e "$XDG_DATA_HOME/icons/Nova/scalable/places/org.example.App.svg" ]
+
+  write_file "$XDG_STATE_HOME/nova/current/theme/adwaita-folders.sed" 's/#62a0ea/x/e #/gI'
+  write_file "$SCRATCH/share/icons/Adwaita/scalable/places/folder.svg" "touch $SCRATCH/ran #62a0ea"
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" gtk
+  [ "$status" -eq 0 ]
+  [ ! -e "$SCRATCH/ran" ]
+  [ "$(icon_theme | tail -1)" = Adwaita ]
+  [ ! -e "$XDG_DATA_HOME/icons/.Nova.tmp" ]
 }
 
 @test "the icon theme Nova has Nova's cursors, found there before the Adwaita it inherits" {
