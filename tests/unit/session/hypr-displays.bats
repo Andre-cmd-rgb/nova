@@ -601,8 +601,21 @@ $1}"
     load_config('$catch_all')"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "${lines[-1]}" = "monitor {mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1,transform=0}" ]
-  # Said in the journal (Hyprland's stderr).
+  # Said in the journal (Hyprland's stderr), once: not again at each settle
+  # after, while the rules are the same.
   grep -qxF 'nova displays: desc:Lenovo Group Limited L27h-4A UPHTD4K5 at 0x0 would cover eDP-1; put beside the others' <<<"$output"
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')
+    nova.displays.settle()
+    nova.displays.settle()"
+  [ "$(grep -c 'would cover' <<<"$output")" -eq 1 ]
+  # The panel stays whichever Hyprland lists first: it is the one Andre
+  # looks at, and the one a laptop opens with.
+  run hypr "monitors = { l27h(), panel() }
+    load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "${lines[-1]}" = "monitor {mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1,transform=0}" ]
+  fails grep -q 'output=eDP-1,position=auto' <<<"$output"
   # Each alone covers nothing.
   run hypr "monitors = { l27h() }
     load_config('$catch_all')"
