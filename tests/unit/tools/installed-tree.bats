@@ -263,8 +263,9 @@ ENVIRONMENT=(
 # take one where an account can change it until root reads it (the security
 # sweep of 2026-12-04, B2 and B8). These checks find every program that runs
 # as root (root_set), every line of theirs that does one of those (SINKS),
-# and hold a registry of each program with such a line: how many it has, and
-# why each runs only a file of root's own (the review of 2026-12-04, W3).
+# and hold a registry of each program with such a line: a key made of those
+# lines and of what sets the variables they read (sink_key), and why each
+# runs only a file of root's own (the review of 2026-12-04, W3).
 # Text cannot see a command run from a variable of another name than its
 # own, a function handed the command as a word, or eval of a string built
 # elsewhere: those are for review.
@@ -272,8 +273,8 @@ ENVIRONMENT=(
 # A file's lines as the shell reads its commands, a line for each: comments
 # gone, every quoted string with a space in it (a message, not a word of a
 # command) emptied, across lines too, though not a $( ) in one, which is
-# code; a here-document's lines emptied; and a for loop's list of words.
-code_of() { # file
+# code; and a here-document's lines emptied.
+code_lines() { # file
   awk '
     function flushq(closing) { out = out (q ~ /[[:space:]]/ ? "" : q) closing; q = "" }
     BEGIN { state = 0; sp = 0; here = "" }
@@ -312,7 +313,13 @@ code_of() { # file
         here = substr(out, RSTART, RLENGTH); sub(/^<<-?[[:space:]]*["\047]?/, "", here)
       }
       print out
-    }' "$1" | sed -E 's/^([[:space:]]*)for[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]+in[[:space:]][^;]*;[[:space:]]*do([[:space:]]|$)/\1do\2/'
+    }' "$1"
+}
+
+# Those lines, with a for loop's list of words emptied too: what the checks
+# below read for commands.
+code_of() { # file
+  code_lines "$1" | sed -E 's/^([[:space:]]*)for[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]+in[[:space:]][^;]*;[[:space:]]*do([[:space:]]|$)/\1do\2/'
 }
 
 # A command that installs, mounts, unpacks or runs a file, at a word's start
@@ -337,6 +344,33 @@ SINK_FORMS=(
   "\"?\\\$\\{?BASH\\}?\"?[[:space:]]+(-[A-Za-z]+[[:space:]]+)*\"?\\\$"
 )
 SINKS=$(IFS='|'; echo "${SINK_FORMS[*]}")
+
+# What the registry's key of <file> is made of, sorted: each line of its
+# code that installs, mounts, unpacks or runs a file ("runs: "), and each
+# that sets a variable one of those reads ("sets: ", as name=, name+=,
+# name[...]=, for name in, or read, mapfile or readarray into name), as
+# code_lines has them, their spaces evened out. A line moved keeps the key,
+# and one edited, added or gone changes it: the count it replaced let
+# `. "$conf"` become `. "$HOME/.config/nova/power.conf"` in a root program
+# unread (the recheck of 2026-12-05, m10).
+sink_lines() { # file
+  local code runs name
+  code=$(code_lines "$1")
+  runs=$(code_of "$1" | grep -E "$SINKS" || true)
+  [[ -n $runs ]] || return 0
+  {
+    sed 's/^/runs: /' <<<"$runs"
+    for name in $(grep -oE '\$\{?[A-Za-z_][A-Za-z0-9_]*' <<<"$runs" | sed -E 's/^\$\{?//' | sort -u); do
+      grep -nE "(^|[^A-Za-z0-9_\$-])$name(\[[^]]*\])?\+?=|(^|[^A-Za-z0-9_])for[[:space:]]+$name[[:space:]]+in([[:space:]]|\$)|(^|[^A-Za-z0-9_])(read|mapfile|readarray)[[:space:]]([^;&|]*[[:space:]])?$name([[:space:];]|\$)" <<<"$code" || true
+    done | sort -t: -k1,1n -u | sed -E 's/^[0-9]+:/sets: /'
+  } | sed -E 's/^(runs|sets): [[:space:]]*/\1: /; s/[[:space:]]+$//; s/[[:space:]]+/ /g' | LC_ALL=C sort
+}
+
+# The registry's key of <file>: the first 12 hex digits of the SHA-256 of
+# its sink_lines.
+sink_key() { # file
+  sink_lines "$1" | sha256sum | cut -c1-12
+}
 
 # What a line runs through sudo, pkexec, run0 or doas: the first word after
 # them that is none of their options (and its argument), env, a NAME=value,
@@ -437,26 +471,27 @@ NOT_BASH=(
 )
 
 # The root programs with a line that installs, mounts, unpacks or runs a
-# file, each with how many lines of its code have one (code_of), and why each
-# runs only a file of root's own. ROOT_COPIES copy what an account hands them
-# into a folder of root's own and check that copy, never the account's file,
-# which its owner could change until root reads it, as their test shows
-# (path|lines|test file|test name); each copies with copy_file, dd's
-# iflag=nofollow,nonblock, which follows no link and waits for nothing (cp,
-# even cp -RP, opens a FIFO swapped in after it looked, and hangs root). The
-# lines of ROOT_OWN run only files no account can write (path|lines|which).
-# A line added or gone fails the check until its count is put right, and so
-# until someone has read it.
+# file, each with the key of those lines and of what sets the variables they
+# read (sink_key), and why each runs only a file of root's own. ROOT_COPIES
+# copy what an account hands them into a folder of root's own and check that
+# copy, never the account's file, which its owner could change until root
+# reads it, as their test shows (path|key|test file|test name); each copies
+# with copy_file, dd's iflag=nofollow,nonblock, which follows no link and
+# waits for nothing (cp, even cp -RP, opens a FIFO swapped in after it
+# looked, and hangs root). The lines of ROOT_OWN run only files no account
+# can write (path|key|which). A line added, gone or edited fails the check
+# until its key is put right, and so until someone has read it: the check
+# prints the lines and the key they make now.
 ROOT_COPIES=(
-  "/usr/lib/nova/bin/nova-update-apply|1|tests/unit/cli/update-apply.bats|nothing of a package is read before root copies it: one swapped for a FIFO or a link meanwhile is refused at once"
-  "/usr/lib/nova/bin/nova-usb|20|tests/unit/installer/usb.bats|the writers mount no ISO but the copy checked_iso checked"
+  "/usr/lib/nova/bin/nova-update-apply|64f20b58d184|tests/unit/cli/update-apply.bats|nothing of a package is read before root copies it: one swapped for a FIFO or a link meanwhile is refused at once"
+  "/usr/lib/nova/bin/nova-usb|c58e0673b7c9|tests/unit/installer/usb.bats|the writers mount no ISO but the copy checked_iso checked"
   # Its line sources nova-patch-ram, beside it in /usr/lib/nova; a patch an
   # account adds is copied a file at a time into /etc/nova/patches first.
-  "/usr/lib/nova/nova-patch-apply|1|tests/unit/cli/patch.bats|a patch's notes or files that are no files, or are swapped for a FIFO as root copies them, are refused at once"
+  "/usr/lib/nova/nova-patch-apply|fde9a0f94a4f|tests/unit/cli/patch.bats|a patch's notes or files that are no files, or are swapped for a FIFO as root copies them, are refused at once"
 )
 ROOT_OWN=(
   # Its settings in /etc/nova, and debugfs.
-  "/usr/lib/nova/bin/nova-power|2|sources /etc/nova/power.conf and mounts debugfs"
+  "/usr/lib/nova/bin/nova-power|35c7e617a90e|sources /etc/nova/power.conf and mounts debugfs"
 )
 
 @test "every program the tree runs as root is found, those that run themselves as root through sudo or pkexec too" {
@@ -538,6 +573,42 @@ EOF
   [ "$(code_of "$sample" | wc -l)" -eq 14 ]
 }
 
+# The recheck of 2026-12-05, m10: the registry held how many such lines a
+# program had, so one edited in place passed unread.
+@test "the registry's key changes with any edit to a line that runs a file or sets what it reads, not with a move or a message" {
+  local sample=$BATS_TEST_TMPDIR/sample key
+  cat >"$sample" <<'EOF'
+#!/bin/bash
+CONFIG=/etc/nova/power.conf
+for conf in /etc/nova/power.conf.d/*.conf "$CONFIG"; do
+  [[ -r $conf ]] && . "$conf"
+done
+echo "read the settings"
+EOF
+  key=$(sink_key "$sample")
+  [[ $key =~ ^[0-9a-f]{12}$ ]]
+  [ "$(sink_lines "$sample")" = "$(printf '%s\n' 'runs: [[ -r $conf ]] && . "$conf"' 'sets: for conf in /etc/nova/power.conf.d/*.conf "$CONFIG"; do')" ]
+  # Moved, indented otherwise, a message changed: the same key.
+  cat >"$sample" <<'EOF'
+#!/bin/bash
+echo "read the settings, all of them"
+CONFIG=/etc/nova/power.conf
+for conf in /etc/nova/power.conf.d/*.conf "$CONFIG";   do
+    [[ -r $conf ]]   &&   . "$conf"   # each
+done
+EOF
+  [ "$(sink_key "$sample")" = "$key" ]
+  # The line that runs it edited (m10), what sets its variable, or one more
+  # such line: another key each.
+  sed 's|\. "\$conf"|. "$HOME/.config/nova/power.conf"|' "$sample" >"$sample.1"
+  sed 's|for conf in /etc/nova|for conf in "$HOME"/.config/nova|' "$sample" >"$sample.2"
+  sed 's|^done$|  [[ -r $conf ]] \&\& . "$conf"\ndone|' "$sample" >"$sample.3"
+  [ "$(sink_key "$sample.1")" != "$key" ]
+  [ "$(sink_key "$sample.2")" != "$key" ]
+  [ "$(sink_key "$sample.3")" != "$key" ]
+  [ "$(sink_key "$sample.1")" != "$(sink_key "$sample.2")" ]
+}
+
 @test "every program of Nova's run as root is bash, which these checks read, or is named with sources that start nothing" {
   local set path file entry src wrong=()
   set=$(root_set)
@@ -565,30 +636,30 @@ EOF
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
 }
 
-@test "every line of a root program that installs, mounts, unpacks or runs a file is counted, with why it runs only root's own" {
-  local set path file lines entry count tests name found=0 wrong=()
+@test "every line of a root program that installs, mounts, unpacks or runs a file is in its key, with why it runs only root's own" {
+  local set path file key entry want tests name found=0 wrong=()
   set=$(root_set)
   while IFS= read -r path; do
     file=$ROOT$path
     [[ -f $file ]] && head -n 1 "$file" | grep -q bash || continue
-    lines=$(code_of "$file" | grep -cE "$SINKS" || true)
-    ((lines)) || continue
+    code_of "$file" | grep -qE "$SINKS" || continue
+    key=$(sink_key "$file")
     found=$((found + 1))
     if entry=$(printf '%s\n' "${ROOT_COPIES[@]}" | grep -m 1 -F "$path|"); then
-      IFS='|' read -r _ count tests name <<<"$entry"
+      IFS='|' read -r _ want tests name <<<"$entry"
       grep -qxF "@test \"$name\" {" "$REPO_ROOT/$tests" || wrong+=("$path: $tests has no test \"$name\"")
       sed -n '/^copy_file() {/,/^}/p' "$file" | grep -qE '(^|[[:space:]])dd[[:space:]][^#]*iflag=nofollow,nonblock' ||
         wrong+=("$path: has no copy_file that copies with dd's iflag=nofollow,nonblock")
       code_of "$file" | grep -vE '^copy_file\(\)' | grep -qE "${W}copy_file[[:space:]]" ||
         wrong+=("$path: copies nothing with copy_file")
     elif entry=$(printf '%s\n' "${ROOT_OWN[@]}" | grep -m 1 -F "$path|"); then
-      IFS='|' read -r _ count _ <<<"$entry"
+      IFS='|' read -r _ want _ <<<"$entry"
     else
-      wrong+=("$path: installs, mounts, unpacks or runs a file as root, and neither ROOT_COPIES nor ROOT_OWN names it:" "$(code_of "$file" | grep -nE "$SINKS")")
+      wrong+=("$path: installs, mounts, unpacks or runs a file as root, and neither ROOT_COPIES nor ROOT_OWN names it; its key is $key, of:" "$(sink_lines "$file")")
       continue
     fi
-    [[ $lines == "$count" ]] ||
-      wrong+=("$path: has $lines such lines, where its entry says $count; read them, then put the count right:" "$(code_of "$file" | grep -nE "$SINKS")")
+    [[ $key == "$want" ]] ||
+      wrong+=("$path: its lines that run a file, or set what they read, are not those its entry's key $want was made of; read them, then put its key, $key, in the entry:" "$(sink_lines "$file")")
   done <<<"$set"
   for entry in "${ROOT_COPIES[@]}" "${ROOT_OWN[@]}"; do
     path=${entry%%|*}
