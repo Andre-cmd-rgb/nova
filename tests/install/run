@@ -117,7 +117,7 @@ if ((upgrade)); then
     echo "::notice::$(jq -r .tag_name <<<"$previous") is no longer in the package bucket, which keeps the newest releases alone; skipping the upgrade test."
     exit 0
   fi
-  CACHE=$work/download
+  CACHE_ROOT=$work/download CACHE_BELOW='' CACHE=$work/download
   iso=$(fetch_release_files "$previous")
   previous_dir=${iso%/*}
   [[ v$(release_value "$previous_dir/release.toml" version) == "$(jq -r .tag_name <<<"$previous")" ]] || die "previous manifest and release disagree"
