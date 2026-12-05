@@ -144,7 +144,7 @@ STRICT_TESTS=(
   "tests/unit/session/system-account.bats|systemd"
   "tests/unit/session/unit-order.bats|systemd"
   "tests/unit/session/xdg-utils.bats|xdg-utils"
-  "tests/unit/shell/alloc.bats|rust quickshell" # quickshell links jemalloc
+  "tests/unit/shell/alloc.bats|rust quickshell sway mesa" # quickshell links jemalloc; sway, and mesa's llvmpipe, draw the shell's shaders
   "tests/unit/shell/indicator-status.bats|rust"
   "tests/unit/sleep/report.bats|rust"
   "tests/unit/theme/cursor.bats|librsvg xorg-xcursorgen hyprcursor libarchive"
