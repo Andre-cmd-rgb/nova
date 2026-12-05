@@ -105,6 +105,8 @@ BarWidgetService {
   property bool lookAgain: false
 
   function refresh() {
+    lastLook = Date.now()
+    lookLater.stop()
     if (statusProc.running) lookAgain = true
     else statusProc.running = true
   }
@@ -378,6 +380,17 @@ BarWidgetService {
 
   readonly property string smsPath: "/org/freedesktop/ModemManager1/SMS/"
   readonly property string bearerPath: "/org/freedesktop/ModemManager1/Bearer/"
+  readonly property string callPath: "/org/freedesktop/ModemManager1/Call/"
+  // What ModemManager says every few seconds while something asks for it,
+  // of nothing the bar shows: where the modem is (Location), the signal's
+  // readings in detail (Signal), the network's time (Time), calls (Voice,
+  // and the calls' own objects) and the firmware (Firmware). A look at
+  // each kept the modem looked at about once a second.
+  readonly property var unshown: /ModemManager1\.Modem\.(Location|Signal|Time|Voice|Firmware)['.]/
+  // A change of state: the modem's (StateChanged, and its State property),
+  // a modem or a connection come or gone (the object manager's
+  // InterfacesAdded and InterfacesRemoved), ModemManager come or gone.
+  readonly property var stateSaid: /\.StateChanged |'State': |\.ObjectManager\.Interfaces(Added|Removed) /
 
   function heard(line) {
     const signal = line.charAt(0) === "/"
@@ -392,13 +405,14 @@ BarWidgetService {
         if (!news) return
       }
     }
+    if (signal && (unshown.test(line) || line.indexOf(callPath) === 0)) return
     if (parked) {
       if (signal) plugged()
       return
     }
     // A message, come or coming in parts: read out a moment later. What
     // ModemManager says of its message store changes nothing the bar shows.
-    if (signal && (line.indexOf(".Messaging.") > 0 || line.indexOf(smsPath) === 0)) {
+    if (signal && (line.indexOf(".Messaging.") > 0 || line.indexOf(smsPath) === 0 || line.indexOf("'" + smsPath) > 0)) {
       if ((line.indexOf(".Messaging.Added ") > 0 || line.indexOf(smsPath) === 0) && smsWatched) smsSoon.restart()
       return
     }
@@ -407,15 +421,39 @@ BarWidgetService {
     // bar shows of a connection comes with the modem's state, said apart, and
     // the data counter is sampled from the interface.
     if (signal && line.indexOf(bearerPath) === 0) return
-    if (!lookSoon.running) lookSoon.start()
+    if (!signal || stateSaid.test(line)) {
+      if (!lookSoon.running) lookSoon.start()
+      return
+    }
+    lookSpaced()
   }
 
-  // A change is looked at a second after ModemManager says it: a modem going
-  // from one state to the next says several things at once, and they are one
-  // look. With the panel open, its own looks come every 1.5 s.
+  // A change of state is looked at a second after ModemManager says it: a
+  // modem going from one state to the next says several things at once, and
+  // they are one look. Any other (signal, operator, technology, registration,
+  // the SIM) waits until <spacing> after the last look, a second at least,
+  // as the look every ten seconds did: the signal's quality can change every
+  // second or two. With the panel open, its own looks come every 1.5 s.
   Timer {
     id: lookSoon
     interval: 1000
+    onTriggered: if (!modem.panelOpen) modem.refresh()
+  }
+
+  // When the last look began, by the wall clock; and the least time between
+  // two looks for what is no change of state. A property, so that the test
+  // can wait less.
+  property double lastLook: 0
+  property int spacing: 10000
+
+  function lookSpaced() {
+    if (lookSoon.running || lookLater.running) return
+    lookLater.interval = Math.min(spacing, Math.max(1000, lastLook + spacing - Date.now()))
+    lookLater.start()
+  }
+
+  Timer {
+    id: lookLater
     onTriggered: if (!modem.panelOpen) modem.refresh()
   }
 
@@ -597,6 +635,7 @@ BarWidgetService {
     lookAgain = false
     smsAgain = false
     lookSoon.stop()
+    lookLater.stop()
     stepDue.stop()
     smsSoon.stop()
     plugSoon.stop()

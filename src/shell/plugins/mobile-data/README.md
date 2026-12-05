@@ -265,15 +265,21 @@ At rest the widget asks nothing on a clock. One `gdbus monitor` of
 ModemManager waits for its signals — a modem's state, signal, operator or
 technology changed (`PropertiesChanged`), a modem come or gone
 (`InterfacesAdded`, `InterfacesRemoved`), a message come (`Messaging.Added`) —
-and the modem is looked at a second after one, a burst of them being one
-look; ModemManager itself started or stopped (its name's owner) is heard the
-same way, so "ModemManager is not running" waits for it rather than asking.
+and the modem is looked at a second after a change of state (the modem's
+state, a modem or connection come or gone), a burst of them being one look,
+and at most once every ten seconds for the rest (signal, operator,
+technology), which the look every ten seconds did too; ModemManager itself
+started or stopped (its name's owner) is heard as a change of state, so
+"ModemManager is not running" waits for it rather than asking.
 `gdbus monitor` asks the bus to start ModemManager as it starts, should
 nothing own its name, which would start one stopped by hand; so `gdbus wait`,
 which starts nothing, waits for the name first, and the monitor starts only
 once ModemManager is there. From then on the monitor follows the name itself.
 What it says of a connection's own object (its byte counts, every half
-minute while connected) is no look: the bar shows nothing of it. gdbus runs
+minute while connected) is no look: the bar shows nothing of it; nor is
+what it says every few seconds, while something asks for it, of the modem's
+location, the signal's readings in detail, the network's time, calls and
+firmware. gdbus runs
 in English (`LC_ALL=C`), whatever the session's language, as its own lines
 are read by their words.
 A modem coming up or connecting is also looked at every half minute, should
