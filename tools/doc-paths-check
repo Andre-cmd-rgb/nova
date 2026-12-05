@@ -13,8 +13,10 @@
 # placeholder or a pattern in it (<tag>, *, $VAR, {a,b}, …) is no one path,
 # and is left alone. So is another project's file, which the notes on a
 # patch name (Hyprland's src/render/…, Quickshell's src/io/process.cpp):
-# its first two parts are no folder of the repository's. What is named
-# below is not in the repository, though it is written like a path of it.
+# under src/ or tests/, whose first two parts are no folder of the
+# repository's; any other (packaging/gone/PKGBUILD) is checked. What is
+# named below is not in the repository, though it is written like a path
+# of it.
 #
 # Prints each path that is not there as file:line: path, and exits 1 if
 # there was one; 2 when it is not run in a git repository, or finds no docs.
@@ -61,7 +63,7 @@ git ls-files | awk -v not_ours="$not_ours" '
       else if (part[1] in shell) full = "src/shell/" path
       else continue
       n = split(full, part, "/")
-      if (n > 2 && !((part[1] "/" part[2]) in have)) continue
+      if (n > 2 && (part[1] == "src" || part[1] == "tests") && !((part[1] "/" part[2]) in have)) continue
       if (full in have || path in skip) continue
       printf "%s:%d: %s\n", FILENAME, FNR, path
       bad = 1

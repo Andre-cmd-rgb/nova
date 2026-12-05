@@ -28,13 +28,16 @@ check() { (cd "$repo" && "$REPO_ROOT/tools/doc-paths-check" "$@"); }
 The shell's `Commons/picture-copy.sh`, `Commons/picture-move.sh`, `plugins/lock/LockView.qml:12`.
 `src/shell/Commons/picture-copy.sh`, `packaging/qt6-svg/` and `packaging/qt6-svg/UPSTREAM.md`, [a link](other.md), `docs/other.md#a-heading`.
 `packaging/qt6-base`
+A folder gone, with what was in it: `packaging/gone/PKGBUILD`, `tools/gone/step.sh`.
 EOF
   run check docs/page.md
   [ "$status" -eq 1 ]
   [ "$output" = "docs/page.md:1: tools/release-last
 docs/page.md:2: Commons/picture-move.sh
 docs/page.md:3: packaging/qt6-svg/UPSTREAM.md
-docs/page.md:4: packaging/qt6-base" ]
+docs/page.md:4: packaging/qt6-base
+docs/page.md:5: packaging/gone/PKGBUILD
+docs/page.md:5: tools/gone/step.sh" ]
   git -C "$repo" add docs/page.md
   touch "$repo/tools/release-last" "$repo/src/shell/Commons/picture-move.sh" "$repo/packaging/qt6-svg/UPSTREAM.md"
   # Tracked, not only there: the docs describe the repository.
@@ -43,6 +46,7 @@ docs/page.md:4: packaging/qt6-base" ]
   git -C "$repo" add .
   mkdir "$repo/packaging/qt6-base"
   touch "$repo/packaging/qt6-base/PKGBUILD"
+  sed -i '$d' "$repo/docs/page.md"
   git -C "$repo" add packaging/qt6-base
   run check docs/page.md
   [ "$status" -eq 0 ]
@@ -53,7 +57,7 @@ docs/page.md:4: packaging/qt6-base" ]
   cat >"$repo/docs/page.md" <<'EOF'
 `packaging/<name>/PKGBUILD`, `tools/*`, `docs/release-notes/<version>.md`, `src/shell/…/x.qml`, `tools/{a,b}`, `$HOME/tools/x`.
 `/usr/lib/qt6/x`, `~/.config/nova/x`, `https://example.com/tools/x`, `../tools/x`, `etc/pacman.d/x`, `nova update`, `tools`.
-Hyprland's `src/render/pass/Pass.cpp` and `src/Compositor.cpp`; Quickshell's `src/io/process.cpp`; the built `plugins/index.json`.
+Hyprland's `src/render/pass/Pass.cpp`, `src/Compositor.cpp` and `tests/desktop/view/X11EmulatedMode.cpp`; Quickshell's `src/io/process.cpp`; the built `plugins/index.json`.
 EOF
   run check docs/page.md
   [ "$status" -eq 0 ]
