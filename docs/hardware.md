@@ -72,7 +72,7 @@ Plug a display in and it works, on any graphics: Intel, AMD or NVIDIA, on a USB-
 - **The desktop comes with it:** the bar, notifications, the volume and brightness pop-up and the background.
 - **Your windows follow it:** unplug a display and its workspaces, with their windows, move to the one left; plug it back in, on any port or dock, and they go back to it, with the workspace it showed in view. A workspace you moved yourself in between stays where you put it.
 - **Arranged once for each desk:** the arrangement you make in Settings → Displays is kept for the displays on at the time, and they go back to it whenever those same displays are on again, as a Mac does: one arrangement at the desk, another at the office, the laptop alone on the road. A display given another scale, resolution or rotation since stays against the one it was next to, neither covering it nor apart from it. Displays that would cover each other and have no arrangement of their own yet go side by side, the laptop's panel where it was.
-- **What you set wins:** Settings → Displays, or a rule of yours for the display in `~/.config/hypr/monitors.lua`, is used instead. A catch-all of yours in that file other than Nova's (`mode = "highrr"`, say) is left as you wrote it.
+- **What you set wins:** Settings → Displays, or a rule of yours for the display in `~/.config/hypr/monitors.lua`, is used instead. A catch-all of yours in that file is used as you wrote it, with only its `mode = "preferred"` and `scale = "auto"` worked out as above: with `mode = "highrr"` a display keeps that mode and still gets a scale for its size, and with `scale = 1` it keeps that scale.
 
 ## A sharp display
 
