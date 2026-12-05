@@ -35,7 +35,9 @@ import "PromptsModel.js" as Model
 // pause lets it go. Meanwhile Return, Space, a click on the duty's answer or
 // on a switch and a double click in the list do nothing; Escape and a click
 // on Cancel cancel, and the arrows, Tab and a click in the list still
-// choose. A click is taken as it is pressed: one pressed while the question
+// choose, but not on a question that grants an app something (<still>): a
+// Right the app foresaw would have Return grant it once the hold is over.
+// A click is taken as it is pressed: one pressed while the question
 // is held does nothing, however late it is let go (an app could ask the
 // person to hold a button of its own down, where the card's answer comes,
 // and let go after the hold). Nor does a key held down, as it repeats,
@@ -88,6 +90,8 @@ Item {
   property bool synced: false
   // Whether the 0.8 s are being counted: from that frame on, never before.
   readonly property bool counting: holding.running
+  // A question that grants an app something, held: nothing chooses on it.
+  readonly property bool still: held && ask !== null && ask.grants
 
   readonly property bool shown: ask !== null && (current !== null || leaving)
   readonly property var fields: ask ? ask.fields : []
@@ -219,7 +223,7 @@ Item {
     case Qt.Key_Up:
     case Qt.Key_Down:
       if (at >= 0 || choices.length === 0) return false
-      chooseNext(code === Qt.Key_Down ? 1 : -1)
+      if (!still) chooseNext(code === Qt.Key_Down ? 1 : -1)
       return true
     case Qt.Key_Space:
       if (at >= 0 || toggles.length === 0) return false
@@ -232,7 +236,7 @@ Item {
   // The other answer of a yes or no chosen, from the keys.
   function turn() {
     if (fields.length > 0) return false
-    if (hasAccept && !ask.alone) choice = 1 - choice
+    if (hasAccept && !ask.alone && !still) choice = 1 - choice
     return true
   }
 
@@ -707,10 +711,13 @@ Item {
 
                   MouseArea {
                     id: pointer
+                    // Whether the press was made with the question not <still>.
+                    property bool armed: false
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: if (!root.checking) root.chosenId = entry.modelData.id
+                    onPressed: armed = !root.still
+                    onClicked: if (!root.checking && armed && !root.still) root.chosenId = entry.modelData.id
                     onDoubleClicked: {
                       if (root.checking || root.held) return
                       root.chosenId = entry.modelData.id
