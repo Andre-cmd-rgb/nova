@@ -91,17 +91,18 @@ end
 -- The display's preferred resolution at the highest refresh rate it has
 -- there, as "WxH@R", or nil where the preferred mode is that already (a
 -- rate under half a hertz more is the same rate: 60 and 59.94).
-function displays.best_mode(display)
+local function preferred_mode(display)
   local modes = display.available_modes or {}
-  local preferred
   for _, mode in ipairs(modes) do
-    if mode.preferred then
-      preferred = mode
-      break
-    end
+    if mode.preferred then return mode end
   end
   -- The kernel lists the preferred mode first.
-  preferred = preferred or modes[1]
+  return modes[1]
+end
+
+function displays.best_mode(display)
+  local modes = display.available_modes or {}
+  local preferred = preferred_mode(display)
   if not preferred then return nil end
   local best = preferred
   for _, mode in ipairs(modes) do
@@ -189,11 +190,12 @@ function displays.rule_for(display, all)
   local w, h = tostring(base.mode or ""):match("^(%d+)x(%d+)")
   if w then width, height = tonumber(w), tonumber(h) end
   if base.mode == "preferred" then
-    local mode, best = displays.best_mode(display)
-    if mode then
-      rule.mode, changed = mode, true
-      width, height = best.width, best.height
-    end
+    -- At its preferred resolution, whatever mode it shows now (none, where
+    -- it is off).
+    local preferred = preferred_mode(display)
+    width, height = preferred.width or width, preferred.height or height
+    local mode = displays.best_mode(display)
+    if mode then rule.mode, changed = mode, true end
   end
   if base.scale == "auto" and not internal(display.name) and width > 0 and height > 0 then
     rule.scale, changed = displays.scale_for(display, width, height), true
@@ -376,6 +378,47 @@ function displays.settle()
   for _, rule in ipairs(rules) do real_monitor(rule) end
   for _, spec in ipairs(made) do real_monitor(spec) end
   for _, spec in ipairs(placed) do real_monitor(spec) end
+end
+
+-- ---------------------------------------------------------------- switch
+
+-- The rule each display had, by its match, before the bar switched it off.
+local before_off = {}
+
+local nova_catch_all = { output = "", mode = "preferred", position = "auto", scale = "auto" }
+
+-- A display switched off or on by the bar's Display menu, and on by nova
+-- monitor for one Settings keeps nothing for, through hyprctl eval. Off is a
+-- rule for the display itself, by its make, model and serial as Settings
+-- matches it, so a display plugged into its port later is not off too. On
+-- is the rule it had before (Settings', a profile's, yours), or else the one
+-- worked out for it: its best refresh and its scale, not Hyprland's
+-- "preferred" and its own guess at a scale.
+function displays.switch(name, on)
+  local all = hl.get_monitors({ all = true }) or {}
+  local display
+  for _, each in ipairs(all) do
+    if each.name == name then display = each end
+  end
+  if not display then return end
+  local key = displays.key(display, all)
+  if not on then
+    for _, spec in ipairs(made) do
+      if spec.output == key and spec.disabled ~= true then before_off[key] = copy(spec) end
+    end
+    hl.monitor({ output = key, disabled = true })
+    return
+  end
+  local rule = before_off[key]
+  before_off[key] = nil
+  if not rule then
+    for _, spec in ipairs(made) do
+      if names(spec.output, display) and spec.disabled ~= true then rule = copy(spec) end
+    end
+  end
+  rule = rule or displays.rule_for(display, all) or copy(rules_made.catch_all or nova_catch_all)
+  rule.output, rule.disabled = key, nil
+  hl.monitor(rule)
 end
 
 -- ------------------------------------------------------------- workspaces

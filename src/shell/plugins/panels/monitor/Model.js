@@ -127,12 +127,18 @@ function nearestStop(stops, px) {
 }
 
 // What hyprctl eval takes to turn the display <name> off (<on>, it is on
-// now) or back on, as Hyprland picks.
+// now) or back on: Nova's switch (data/hypr/displays.lua), off by a rule for
+// that display alone, by its make, model and serial, so a display plugged
+// into its port later is not off too, and back on as its own rules have it,
+// at its best refresh and scale; a plain rule where Nova's config is not
+// loaded.
 function displayCall(name, on) {
   var output = '"' + name.replace(/[\\"]/g, "\\$&") + '"'
-  return on
+  var plain = on
     ? 'hl.monitor({ output = ' + output + ', disabled = true })'
     : 'hl.monitor({ output = ' + output + ', disabled = false, mode = "preferred", position = "auto", scale = "auto" })'
+  return 'if nova and nova.displays and nova.displays.switch then nova.displays.switch(' + output + ', ' +
+    (on ? 'false' : 'true') + ') else ' + plain + ' end'
 }
 
 // ---------------------------------------------------------------- cursor
