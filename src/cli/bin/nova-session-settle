@@ -17,7 +17,8 @@
 # - The helpers an earlier release started from Hyprland's autostart, and
 #   this one does not, are stopped where they still run; and so are a
 #   package's autostart entries this release masks (the printer applet,
-#   whose work nova-sessiond does).
+#   whose work nova-sessiond does), and the screensaver an earlier release
+#   had, should it be showing.
 # - Nova's units that start with every session, and have not started in
 #   this one, are started: those the release brought. One that ran and
 #   ended, or was stopped, is left as it is.
@@ -122,6 +123,14 @@ while read -r -u 3 unit _ active _; do
     stop_unit "$unit"
   done
 done 3< <(systemctl --user list-units --type=scope --plain --no-legend --full 'app-*' 2>/dev/null)
+
+# The screensaver Nova had up to 1.0.0-rc.17: its terminals, which the old
+# shell's idle service opened, would go on playing under the lock with their
+# files gone, as nothing of this release stops them. By the app ID in their
+# command lines, in this session alone; each restores the pointer as it ends.
+if nova-session-pgrep --signal TERM -f '[o]rg.nova.screensaver' >/dev/null 2>&1; then
+  echo "Stopping the screensaver: this release has none."
+fi
 
 if systemctl --user --quiet is-active graphical-session.target 2>/dev/null; then
   for link in "$WANTS"/nova-*; do

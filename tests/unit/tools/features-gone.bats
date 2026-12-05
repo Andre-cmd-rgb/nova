@@ -63,6 +63,8 @@ s#(^|[^[:alnum:]_./-])/?ScreenSaver($|[^.[:alnum:]_]|\.($|[^[:alnum:]_]))#\1\2#
 ta'
 SAVER=(
   src/cli/retired                    # ttfx, which its effects once needed, which nova update may remove
+  src/cli/bin/nova-session-settle    # stops its terminals, should the update come while they show
+  tests/unit/cli/session-settle.bats # that, tested
   tests/unit/cli/settings.bats       # an older shell.json's idle.screensaver, read without a word and ignored
   tests/qml/idle-service-test.qml    # that, for the idle service: nothing before the lock
   tests/qml/lock-screen-off-test.qml # and for the lock's time to dark
@@ -169,7 +171,7 @@ still_named_in() { # [--besides program] word what file...
   still_named_in "$CARRY_NAMES" "carrying your things over" "${CARRY[@]}"
 }
 
-@test "nothing in the tree names the screensaver but ttfx's retirement and the tests that an older setting of it is ignored" {
+@test "nothing in the tree names the screensaver but the places that take it off a computer that had it, and the tests that an older setting of it is ignored" {
   named_only_in --besides "$SAVER_BESIDES" "$SAVER_WORD" "the screensaver (its freedesktop interface aside)" "${SAVER[@]}"
 }
 
