@@ -23,7 +23,10 @@ import "plugins/notifications/components" as Parts
 //   - five notifications of 2048 by 2048 pixels, then each closed by the app,
 //     as fast as the server answers, 8 times over: the shell goes on, and
 //     every toast, its notification and its picture go (a picture asked for
-//     once its notification has gone is a warning, which fails the run).
+//     once its notification has gone is a warning, which fails the run);
+//   - eight critical notifications, which never run out: the newest five
+//     show, and the other three wait below them as a count, made only as
+//     those above them go.
 //
 // A crash, or a hang, ends the run before DONE, which fails it.
 ShellRoot {
@@ -201,8 +204,48 @@ ShellRoot {
           next()
         })
     },
-    () => finish(),
+    () => {
+      run(["notify", "8", "critical", "48x48:192:4:00ff00ff"])
+      waiter.when(() => appDone && service.toasts.count === 8 && shownCards().length === service.shownAtOnce,
+        "eight critical notifications come", next)
+    },
+    () => {
+      const shown = shownCards()
+      check(service.shownAtOnce === 5 && shown.length === 5, "of eight critical toasts, five show: " + shown.length)
+      check(shown.map(made => made.summary).join() === "critical 7,critical 6,critical 5,critical 4,critical 3",
+        "the newest: " + shown.map(made => made.summary).join())
+      check(shownWords("3 more notifications"), "and the other three wait below them as a count")
+      service.dismiss(0)
+      service.dismiss(0)
+      waiter.when(() => shownCards().length === 5 && shownWords("1 more notification")
+        && shownCards()[4].summary === "critical 1", "two dismissed, the next two show, and one waits", next)
+    },
+    () => {
+      check(true, "two dismissed, the next two show, and one waits")
+      service.dismissAll()
+      waiter.when(() => service.toasts.count === 0 && shownCards().length === 0 && !shownWords("more notification", true),
+        "all dismissed, none shows and none waits", () => {
+          check(true, "all dismissed, none shows and none waits")
+          finish()
+        })
+    },
   ]
+
+  // Whether the screen's window shows these words (or words with them in,
+  // with <part>) in a Text that is seen.
+  function shownWords(words, part) {
+    const window = toastWindow()
+    const look = item => {
+      for (const child of item.children) {
+        if (!child.visible) continue
+        if (child.text !== undefined && child.font !== undefined
+          && (part ? String(child.text).indexOf(words) >= 0 : child.text === words)) return true
+        if (look(child)) return true
+      }
+      return false
+    }
+    return window && window.contentItem ? look(window.contentItem) : false
+  }
 
   function next() {
     steps[step++]()

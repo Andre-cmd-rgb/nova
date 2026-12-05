@@ -2,7 +2,10 @@
 
 Nova's notification server (`org.freedesktop.Notifications`, Quickshell's
 `NotificationServer`) and its toasts at the top right of every screen:
-`Service.qml`. Do Not Disturb and its hours, the history (the last ten
+`Service.qml`. Five show at once, the newest; the others wait below them as
+a count ("3 more notifications"), each made, its picture loaded and its time
+counted only once it shows (`components/ToastWindow.qml`): an app may send
+any number, critical ones too, which never run out. Do Not Disturb and its hours, the history (the last ten
 toasts, replayed on Super+Shift+Alt+comma) and the toasts on screen across a
 shell's restart are kept in `$XDG_STATE_HOME/nova/` (`files.sh`,
 `components/ToastFiles.qml`). The rules apart from the QML, what a toast may
@@ -96,7 +99,8 @@ only its name and version, and the history keeps no name.
 Tests: `tests/qml/notifications-test.qml` (the rules),
 `tests/qml/notifications-picture-test.qml` (a picture from its copy, never
 from a pipe), `tests/qml/notifications-flood-test.qml` (an app that floods
-the toasts with pictures it closes at once, on a bus of the test's own),
+the toasts with pictures it closes at once, and with critical ones, of
+which five show, on a bus of the test's own),
 `tests/qml/notifications-commands-test.qml` (the service
 against the installed `nova-notification-send`),
 `tests/qml/notifications-keep-test.qml` (what the files keep across the

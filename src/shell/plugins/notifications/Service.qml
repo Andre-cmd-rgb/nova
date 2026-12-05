@@ -8,7 +8,8 @@ import "components" as Parts
 import "NotificationLogic.js" as Notes
 
 // Nova's notifications: the server on the session bus, and its toasts at the
-// top right of every screen. A toast goes after its lifetime (a critical one
+// top right of every screen, five at most, the rest waiting below them as a
+// count. A toast goes after its lifetime (a critical one
 // never does) and waits while the pointer is on it; a click runs its action
 // or brings its app forward, a right click dismisses it. Nova's own may have
 // buttons (a crashed app's Reopen) and a bar (the value hint: a transfer
@@ -31,6 +32,11 @@ Item {
 
   // The toasts on screen, newest first, as rows (Notes.rowOf).
   readonly property ListModel toasts: ListModel {}
+
+  // How many of them show at once, the newest; the rest wait below them as
+  // a count, each made, its picture loaded and its time counted only once
+  // it shows (ToastWindow). An app may send any number, critical ones too.
+  readonly property int shownAtOnce: 5
 
   // The notifications of the toasts and of those silenced, by id, while the
   // server holds them; the rows are copies, as the server frees a

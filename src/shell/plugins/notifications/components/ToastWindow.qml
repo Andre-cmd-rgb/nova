@@ -3,11 +3,19 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
 
 // One screen's toasts, newest at the top, in its top right corner below the
 // bar. The window covers the screen and keeps its size, so the
 // compositor never stretches an old frame as toasts come and go; it takes no
 // keys, and the pointer only over the toasts.
+//
+// At most the service's shownAtOnce toasts show, the newest; the others
+// wait under them as a count ("3 more notifications"), and each is made,
+// its picture loaded and its time counted, only once it shows, as a toast
+// above it goes. An app may send any number, critical ones too, which never
+// run out: off the screen, each would still hold its picture.
 PanelWindow {
   id: window
 
@@ -18,6 +26,8 @@ PanelWindow {
   // while it is hidden or not there.
   readonly property int barRoom: (shell && shell.bar && !shell.bar.tucked ? Math.max(0, shell.bar.thickness)
     : Style.bar.sizeHorizontal) + Style.gapsOut
+  // The toasts waiting below those shown.
+  readonly property int waiting: Math.max(0, service.toasts.count - service.shownAtOnce)
 
   visible: service.toasts.count > 0
   WlrLayershell.namespace: "nova-notifications"
@@ -39,9 +49,70 @@ PanelWindow {
     Repeater {
       model: window.service.toasts
 
-      ToastCard {
-        service: window.service
+      // A toast's place: its card, made while it is among those shown. The
+      // roles are the place's own, as the card's were: a row taken out
+      // leaves them as they were, not undefined, until the place goes.
+      Loader {
+        id: slot
+
+        required property int index
+        required property int originalId
+        required property double timestamp
+        required property string app
+        required property string appIcon
+        required property string summary
+        required property string body
+        required property string image
+        required property string glyph
+        required property int urgency
+        required property double expireTimeout
+        required property string buttons
+        required property int progress
+
         Layout.alignment: Qt.AlignRight
+        active: index < window.service.shownAtOnce
+        visible: active
+
+        sourceComponent: ToastCard {
+          service: window.service
+          index: slot.index
+          originalId: slot.originalId
+          timestamp: slot.timestamp
+          app: slot.app
+          appIcon: slot.appIcon
+          summary: slot.summary
+          body: slot.body
+          image: slot.image
+          glyph: slot.glyph
+          urgency: slot.urgency
+          expireTimeout: slot.expireTimeout
+          buttons: slot.buttons
+          progress: slot.progress
+        }
+      }
+    }
+
+    // How many wait.
+    BorderSurface {
+      id: more
+      Layout.alignment: Qt.AlignRight
+      visible: window.waiting > 0
+      implicitWidth: count.implicitWidth + padX * 2 + edge.left + edge.right
+      implicitHeight: count.implicitHeight + padY * 2 + edge.top + edge.bottom
+      padX: Style.space(12)
+      padY: Style.space(6)
+      radius: Style.cornerRadius
+      color: Commons.Color.notifications.background
+      frame: Border.surfaceSpec("notifications", "border", Commons.Color.notifications.border, Style.surfaceBorderWidth)
+
+      Text {
+        id: count
+        anchors.centerIn: parent
+        textFormat: Text.PlainText
+        text: window.waiting + (window.waiting === 1 ? " more notification" : " more notifications")
+        color: Commons.Color.quieter(Commons.Color.notifications.text, Commons.Color.notifications.background, 0.87)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
       }
     }
   }
