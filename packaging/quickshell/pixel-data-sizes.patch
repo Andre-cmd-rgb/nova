@@ -1,4 +1,4 @@
-services: drop raw pictures that hold less than the size they say
+services: drop raw pictures that hold less than they say, cap the kept
 
 A tray icon's IconPixmap and a notification's image-data hint are raw
 pixels with their size, and the size is taken as the app says, never
@@ -16,14 +16,21 @@ row length (the row rounded up to 4 bytes), so a picture of 3 channels
 with no padding, or of 4 with more, is read at the wrong place. The hint
 is read as (iiibiiay) whatever its D-Bus type: one of (i), ai or a{sv}
 aborts Quickshell in QDBusArgument. A tray icon's list is read whole,
-however long, and the little-endian copy of a pixmap takes 4 bytes for
-each of its bytes.
+however long, every pixmap kept with all the bytes sent, which nothing
+bounds but the bus's message size, and the little-endian copy of a
+pixmap takes 4 bytes for each of its bytes. A notification's picture is kept with every byte
+sent, and given whole to each Image that shows it, whatever size the
+Image asks for: one of 4096x4096 is 64 MiB twice over, for as long as
+the notification stays, which a critical one does until it is closed.
 
 A tray icon's pixmap whose bytes are fewer than width x height x 4, or
 over 1024 pixels a side, or of no size, is now left out of the list: the
 icon is drawn from its name or another of its pixmaps, or as an icon
 with none, as when an app sends no pixmap. The first 64 pixmaps of a
-list are read and the first 16 good ones kept; the rest is left unread.
+list are read and the first 16 good ones kept, in 4 MiB at most, as one
+of 1024x1024 holds: a pixmap that would take the list past that is left
+out, so an icon, with its four lists (icon, overlay, attention icon and
+tooltip), keeps 16 MiB at most. The rest of a list is left unread.
 A list with pixmaps dropped or unread is one warning, saying how many,
 and at most one in 10 seconds, saying how many lists it did not warn of:
 one warning a pixmap, from an app sending 200,000 empty ones at each
@@ -37,7 +44,13 @@ no picture (or the image-path hint's, if it has one). A good one is
 copied row by row at the sender's rowstride, which may be wider than a
 row: the last row may lack its padding, as libnotify sends a GdkPixbuf's,
 and the picture is the QImage's own, not one that ends with the
-notification. NotificationImage holds the picture under a lock:
+notification. NotificationImage keeps that QImage alone, scaled down to
+256 pixels a side if it is larger, its shape kept, and lets the bytes
+sent go: 256 KiB at most, where one at the cap of 4096 kept 64 MiB.
+requestImage() gives it no larger than the size asked for (an Image's
+sourceSize), as Qt does not scale what a provider gives: an Image of 40
+pixels held the whole picture. NotificationImage holds the picture under
+a lock:
 updateProperties() reads a hint into a picture of its own and swaps it
 in, and requestImage(), which Qt calls on its image thread for an Image
 loaded asynchronously, draws from a copy taken under the lock, so a
@@ -53,20 +66,28 @@ pixmap, 63 of no size and a 16x16 after them, and one with 16 of 2x2
 and the 16x16 after them: the small ones are drawn. Items with a 1x1
 pixmap and a whole one of 1025x1, and with a 1x1 and one of
 2147483647x2147483647 in 4 bytes: the 1x1 is drawn (without the side
-cap, the 1025x1, and the other aborts Quickshell). Eight items' dropped
-pixmaps, 200 of them in one list: one warning. A notification whose
+cap, the 1025x1, and the other aborts Quickshell). An item with a
+whole 1024x1024 pixmap and a 16x16 after it, and one with a 16x16 sent
+with 5 MiB and a 1x1 after it: the 16x16 is past the list's 4 MiB, and
+the other is drawn (before, the 16x16). Ten items' dropped pixmaps, 200
+of them in one list: one warning. A notification whose
 image-data is 4000x4000 in 16 bytes: before, a crash; now no picture,
 and so for 65535x65535 in 4 bytes, 4097x1 in 16388 bytes, a rowstride
 of 8 at a width of 4, alpha with 3 channels, 16 bits a sample, and
-hints of the types (i), ai, a{sv} (image_data) and (iii) (icon_data). A 4x2 picture of 4 channels at a rowstride of 20, a
-3x2 of 3 at 9, and a 3x2 of 3 at 12 with its last row unpadded (21
-bytes): each row drawn in its colours. A 2048x2048 picture loaded
-asynchronously while the notification is replaced 30 times by a 1x4096
-one and back: Quickshell runs on, and the last picture shows.
+hints of the types (i), ai, a{sv} (image_data) and (iii) (icon_data).
+A 4x2 picture of 4 channels at a rowstride of 20, a 3x2 of 3 at 9, and
+a 3x2 of 3 at 12 with its last row unpadded (21 bytes): each row drawn
+in its colours. A 2048x2048 picture loaded asynchronously while the
+notification is replaced 30 times by a 1x4096 one and back: Quickshell
+runs on, and the last picture shows, at 256x256. A notification of
+2048x1024: its picture is 256x128 at its own size and 40x20 in an Image
+that asks for 40x40. Ten of 2048x2048, each shown and drawn at 40x40:
+the shell's resident memory grows by under 96 MiB (before, by 396).
 
 For Nova: packaging/quickshell/PKGBUILD applies this to Quickshell 0.3.2's
-release tarball (patch -Np1), after desktop-entry-watch.patch; its test is
-tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
+release tarball (patch -Np1), after desktop-entry-watch.patch; its tests are
+tests/qml/pixel-data-test.qml and tests/qml/notifications-memory-test.qml.
+Made against the tag v0.3.2.
 
 --- a/src/services/notifications/dbusimage.cpp
 +++ b/src/services/notifications/dbusimage.cpp
@@ -83,13 +104,19 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
  #include <qsize.h>
  #include <qsysinfo.h>
  #include <qtypes.h>
-@@ -14,18 +18,47 @@ namespace qs::service::notifications {
+@@ -14,18 +18,53 @@ namespace qs::service::notifications {
  // NOLINTNEXTLINE(misc-use-internal-linkage)
  QS_DECLARE_LOGGING_CATEGORY(logNotifications); // server.cpp
  
 +namespace {
 +// The most a notification's picture may measure on a side.
 +constexpr qint32 MAX_IMAGE_SIDE = 4096;
++// The most a notification's picture is kept at, on a side: a larger one is
++// scaled down to it. Nova draws a notification's picture 40 pixels a side,
++// at a display scale of 3 at most, with room for twice the text size: a
++// picture is 256 KiB at most, where one at the cap above kept 64 MiB, and
++// gave as much again to each Image showing it, whatever size it asked for.
++constexpr qint32 MAX_KEPT_SIDE = 256;
 +} // namespace
 +
 +bool DBusNotificationImage::isValid() const {
@@ -104,12 +131,6 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
 +
  	auto format = this->hasAlpha ? QImage::Format_RGBA8888 : QImage::Format_RGB888;
 +	auto rowBytes = qsizetype(this->width) * (this->hasAlpha ? 4 : 3);
-+
-+	// Row by row, at the sender's rowstride: the last row may lack its
-+	// padding (libnotify sends it so), and the picture is the image's own,
-+	// not one that ends with this notification.
-+	auto image = QImage(this->width, this->height, format);
-+	if (image.isNull()) return image;
  
 -	return QImage(
 -	    reinterpret_cast<const uchar*>(this->data.data()),
@@ -117,6 +138,12 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
 -	    this->height,
 -	    format
 -	);
++	// Row by row, at the sender's rowstride: the last row may lack its
++	// padding (libnotify sends it so), and the picture is the image's own,
++	// not one that ends with this notification.
++	auto image = QImage(this->width, this->height, format);
++	if (image.isNull()) return image;
++
 +	for (qint32 y = 0; y < this->height; y++) {
 +		memcpy(image.scanLine(y), this->data.constData() + qsizetype(y) * this->rowstride, rowBytes);
 +	}
@@ -137,7 +164,7 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
  	argument.beginStructure();
  	argument >> pixmap.width;
  	argument >> pixmap.height;
-@@ -36,15 +69,35 @@ const QDBusArgument& operator>>(const QDBusArgument& argument, DBusNotificationI
+@@ -36,15 +75,35 @@ const QDBusArgument& operator>>(const QDBusArgument& argument, DBusNotificationI
  	argument >> pixmap.data;
  	argument.endStructure();
  
@@ -179,7 +206,7 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
  	}
  
  	return argument;
-@@ -54,7 +107,7 @@ const QDBusArgument& operator<<(QDBusArgument& argument, const DBusNotificationI
+@@ -54,7 +113,7 @@ const QDBusArgument& operator<<(QDBusArgument& argument, const DBusNotificationI
  	argument.beginStructure();
  	argument << pixmap.width;
  	argument << pixmap.height;
@@ -188,39 +215,64 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
  	argument << pixmap.hasAlpha;
  	argument << 8;
  	argument << (pixmap.hasAlpha ? 4 : 3);
-@@ -63,9 +116,34 @@ const QDBusArgument& operator<<(QDBusArgument& argument, const DBusNotificationI
+@@ -63,9 +122,57 @@ const QDBusArgument& operator<<(QDBusArgument& argument, const DBusNotificationI
  	return argument;
  }
  
+-QImage
+-NotificationImage::requestImage(const QString& /*unused*/, QSize* size, const QSize& /*unused*/) {
+-	auto image = this->image.createImage();
 +bool NotificationImage::hasData() const {
 +	auto lock = QMutexLocker(&this->mutex);
-+	return !this->image.data.isEmpty();
++	return !this->picture.isNull();
 +}
 +
 +void NotificationImage::clear() {
 +	auto lock = QMutexLocker(&this->mutex);
-+	this->image = DBusNotificationImage();
++	this->picture = QImage();
 +}
 +
 +void NotificationImage::setImage(DBusNotificationImage image) {
++	// null if the picture sent did not hold what it said
++	auto picture = image.createImage();
++	if (picture.width() > MAX_KEPT_SIDE || picture.height() > MAX_KEPT_SIDE) {
++		picture = picture.scaled(
++		    MAX_KEPT_SIDE,
++		    MAX_KEPT_SIDE,
++		    Qt::KeepAspectRatio,
++		    Qt::SmoothTransformation
++		);
++	}
++
 +	{
 +		auto lock = QMutexLocker(&this->mutex);
-+		this->image = std::move(image);
++		this->picture = std::move(picture);
 +	}
 +
 +	this->imageChanged();
 +}
 +
- QImage
- NotificationImage::requestImage(const QString& /*unused*/, QSize* size, const QSize& /*unused*/) {
--	auto image = this->image.createImage();
-+	DBusNotificationImage copy;
++QImage NotificationImage::requestImage(
++    const QString& /*unused*/,
++    QSize* size,
++    const QSize& requestedSize
++) {
++	QImage image;
 +	{
 +		auto lock = QMutexLocker(&this->mutex);
-+		copy = this->image;
++		image = this->picture;
 +	}
 +
-+	auto image = copy.createImage();
++	// No larger than the size asked for, a side of 0 or less being any: Qt
++	// does not scale what a provider gives, and would hold the picture
++	// whole for each size an Image asks for.
++	auto bound = QSize(
++	    requestedSize.width() > 0 ? requestedSize.width() : image.width(),
++	    requestedSize.height() > 0 ? requestedSize.height() : image.height()
++	);
++	if (image.width() > bound.width() || image.height() > bound.height()) {
++		image = image.scaled(bound, Qt::KeepAspectRatio, Qt::SmoothTransformation);
++	}
  
  	if (size != nullptr) *size = image.size();
  	return image;
@@ -255,7 +307,7 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
  const QDBusArgument& operator>>(const QDBusArgument& argument, DBusNotificationImage& pixmap);
  const QDBusArgument& operator<<(QDBusArgument& argument, const DBusNotificationImage& pixmap);
  
-@@ -25,17 +32,18 @@ class NotificationImage: public QsIndexedImageHandle {
+@@ -25,18 +32,24 @@ class NotificationImage: public QsIndexedImageHandle {
  public:
  	explicit NotificationImage(): QsIndexedImageHandle(QQuickAsyncImageProvider::Image) {}
  
@@ -268,18 +320,25 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
 -		this->imageChanged();
 -		return this->image;
 -	}
-+	// The picture read from a hint, in place of the one before. Qt draws it
-+	// on its image thread, from a copy taken under the lock, so a
-+	// notification replaced meanwhile changes nothing it reads.
++	// The picture read from a hint, in place of the one before, kept as a
++	// QImage at most MAX_KEPT_SIDE pixels a side: a larger one is scaled
++	// down to that, its shape kept, and the bytes sent are let go. Qt draws
++	// it on its image thread, for an Image loaded asynchronously, from a
++	// copy taken under the lock, so a notification replaced meanwhile
++	// changes nothing it reads.
 +	void setImage(DBusNotificationImage image);
  
++	// The picture, scaled down to requestedSize (an Image's sourceSize, a
++	// side of 0 being any), its shape kept, if it is larger.
  	QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override;
  
  private:
+-	DBusNotificationImage image;
 +	mutable QMutex mutex;
- 	DBusNotificationImage image;
++	QImage picture;
  };
  
+ } // namespace qs::service::notifications
 --- a/src/services/notifications/notification.cpp
 +++ b/src/services/notifications/notification.cpp
 @@ -143,9 +143,11 @@ void Notification::updateProperties(
@@ -299,7 +358,7 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
  	// don't store giant byte arrays longer than necessary
 --- a/src/services/status_notifier/dbus_item_types.cpp
 +++ b/src/services/status_notifier/dbus_item_types.cpp
-@@ -2,13 +2,63 @@
+@@ -2,13 +2,70 @@
  
  #include <qdbusargument.h>
  #include <qdebug.h>
@@ -323,6 +382,12 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
 +constexpr qint32 MAX_PIXMAP_SIDE = 1024;
 +constexpr qsizetype MAX_PIXMAPS_KEPT = 16;
 +constexpr qsizetype MAX_PIXMAPS_READ = 64;
++// The most bytes the pictures kept of one list may hold, as many as one
++// picture at the side cap: an icon has four lists (its icon, overlay,
++// attention icon and tooltip's), so it keeps 16 MiB at most, where 16
++// pictures of 1024x1024, or of a pixel with any bytes after it, kept
++// 64 MiB a list and more.
++constexpr qsizetype MAX_LIST_BYTES = qsizetype(MAX_PIXMAP_SIDE) * MAX_PIXMAP_SIDE * 4;
 +// The least time between two warnings of dropped pictures, as an app may
 +// send its list again at every change of its icon.
 +constexpr qint64 WARNING_INTERVAL_MS = 10000;
@@ -343,7 +408,8 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
 +	    << (unread ? ", and left the rest of the list unread" : "") << "; " << listsUnsaid
 +	    << " more lists had some dropped since the last such warning. A picture must hold width x"
 +	    << " height x 4 bytes and be at most " << MAX_PIXMAP_SIDE << " pixels a side, and the first "
-+	    << MAX_PIXMAPS_KEPT << " good ones of the first " << MAX_PIXMAPS_READ << " are kept";
++	    << MAX_PIXMAPS_KEPT << " good ones of the first " << MAX_PIXMAPS_READ
++	    << " are kept, in " << MAX_LIST_BYTES << " bytes at most";
 +
 +	sinceWarning.start();
 +	listsUnsaid = 0;
@@ -363,7 +429,7 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
  bool DBusSniIconPixmap::operator==(const DBusSniIconPixmap& other) const {
  	return this->width == other.width && this->height == other.height && this->data == other.data;
  }
-@@ -19,12 +69,15 @@ bool DBusSniTooltip::operator==(const DBusSniTooltip& other) const {
+@@ -19,12 +76,15 @@ bool DBusSniTooltip::operator==(const DBusSniTooltip& other) const {
  }
  
  QImage DBusSniIconPixmap::createImage() const {
@@ -381,20 +447,28 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
  			newbuf[i] = qFromBigEndian(oldbuf[i]); // NOLINT
  		}
  
-@@ -68,10 +121,19 @@ const QDBusArgument& operator>>(const QDBusArgument& argument, DBusSniIconPixmap
+@@ -68,10 +128,27 @@ const QDBusArgument& operator>>(const QDBusArgument& argument, DBusSniIconPixmap
  	argument.beginArray();
  	pixmaps.clear();
  
 -	while (!argument.atEnd()) {
 -		pixmaps.append(qdbus_cast<DBusSniIconPixmap>(argument));
 +	// The rest of a list past the first pictures is left unread: closing the
-+	// array skips it.
++	// array skips it. A picture whose bytes, all it was sent with, would take
++	// the list past its bytes is left out, and a smaller one after it may
++	// still be kept.
 +	qsizetype read = 0;
++	qsizetype bytes = 0;
 +	while (!argument.atEnd() && read < MAX_PIXMAPS_READ) {
 +		auto pixmap = qdbus_cast<DBusSniIconPixmap>(argument);
 +		read++;
 +
-+		if (pixmap.isValid() && pixmaps.size() < MAX_PIXMAPS_KEPT) pixmaps.append(pixmap);
++		if (pixmap.isValid() && pixmaps.size() < MAX_PIXMAPS_KEPT
++		    && pixmap.data.size() <= MAX_LIST_BYTES - bytes)
++		{
++			bytes += pixmap.data.size();
++			pixmaps.append(pixmap);
++		}
  	}
  
 +	auto unread = !argument.atEnd();

@@ -1219,7 +1219,7 @@ FloatingWindow {
               source: Pictures.safe(row.image ? row.filePath : "", row.fileModified, { thumb: win.iconBox * 2 })
               // Turned as the camera says, as a thumbnail drawn smaller is.
               autoTransform: true
-              asynchronous: true
+              asynchronous: Util.loadsAsync(source)
               cache: false
               fillMode: Image.PreserveAspectCrop
               sourceSize: Qt.size(win.iconBox * 2, win.iconBox * 2)

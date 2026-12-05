@@ -32,6 +32,10 @@ import "lib"
 //     may be; without that cap, one of 2147483647 by 2147483647 in 4 bytes
 //     would abort the shell, its width x height x 4 overflowing to a
 //     negative size, which 4 bytes pass;
+//   - the pictures a tray icon's list keeps hold 4 MiB at most, as one of
+//     1024 by 1024 does: a green one of 16 by 16 after such a red one, and
+//     a green one sent with 5 MiB before a red one of a pixel, are dropped,
+//     and the red drawn (an icon has four lists, and kept 64 MiB a list);
 //   - the tray's dropped pictures are one warning, however many there are
 //     (200 in one list), not one each (// warns once, above);
 //   - a notification's picture that is short, over 4096 pixels a side,
@@ -43,8 +47,9 @@ import "lib"
 //     row, three with none, and three with each row padded to 4 bytes but
 //     the last, as libnotify sends a GdkPixbuf's;
 //   - a notification replaced again and again, by a taller picture and back,
-//     while Qt loads the picture on its own thread, as a toast does: the
-//     shell goes on, and the last picture shows.
+//     while Qt loads the picture on its own thread: the shell goes on, and
+//     the last picture shows, of 2048 by 2048 pixels kept at 256 by 256
+//     (tests/qml/notifications-memory-test.qml has the cap).
 //
 // A crash, or a hang, ends the run before DONE, which fails it.
 ShellRoot {
@@ -194,8 +199,10 @@ ShellRoot {
   // in red and the green one after them (neither shows the green); one with
   // the red pixel and a green picture of 1025 by 1, and one with the red
   // pixel and a picture of 2147483647 by 2147483647 in 4 bytes (neither
-  // shows the larger, which Quickshell would pick); and one with a name and
-  // 200 pictures of no size.
+  // shows the larger, which Quickshell would pick); one with a whole red
+  // picture of 1024 by 1024 and the green one, and one with the green one
+  // sent with 5 MiB and the red pixel (neither shows the green, past the
+  // list's 4 MiB); and one with a name and 200 pictures of no size.
   readonly property string redPixel: "1x1:4:ffff0000"
   readonly property string greenSquare: "16x16:1024:ff00ff00"
   Process {
@@ -208,6 +215,8 @@ ShellRoot {
       "--", "kept", ""], Array(16).fill("2x2:16:ffff0000"), [test.greenSquare,
       "--", "wide", "", test.redPixel, "1025x1:4100:ff00ff00",
       "--", "giant", "", test.redPixel, "2147483647x2147483647:4",
+      "--", "budget", "", "1024x1024:4194304:ffff0000", test.greenSquare,
+      "--", "padded", "", "16x16:5242880:ff00ff00", test.redPixel,
       "--", "flood", "nova-calculator"], Array(200).fill("0x0:0"))
     stderr: StdioCollector { id: appErrors }
     onExited: {
@@ -224,13 +233,13 @@ ShellRoot {
   // ----- where the pictures show -----
 
   FloatingWindow {
-    implicitWidth: 152
+    implicitWidth: 184
     implicitHeight: 40
     color: "black"
 
     Item {
       id: cells
-      width: 144
+      width: 176
       height: 16
 
       Image { id: pairIcon; x: 0; width: 16; height: 16; sourceSize: Qt.size(16, 16) }
@@ -243,6 +252,8 @@ ShellRoot {
       Image { id: gdkPicture; x: 96; width: 16; height: 16; smooth: false }
       Image { id: wideIcon; x: 112; width: 16; height: 16; sourceSize: Qt.size(16, 16) }
       Image { id: giantIcon; x: 128; width: 16; height: 16; sourceSize: Qt.size(16, 16) }
+      Image { id: budgetIcon; x: 144; width: 16; height: 16; sourceSize: Qt.size(16, 16) }
+      Image { id: paddedIcon; x: 160; width: 16; height: 16; sourceSize: Qt.size(16, 16) }
     }
 
     // Loaded on Qt's image thread, as a toast's picture is.
@@ -266,7 +277,7 @@ ShellRoot {
   // The colour drawn at each point, as [r, g, b]: the tray icons' at their
   // middle, but for the stand-in, whose top right quarter is purple (and
   // its top left black); the notifications' at the first pixel of each row.
-  readonly property var points: [[8, 8], [28, 4], [40, 8], [56, 8], [66, 4], [66, 12], [82, 4], [82, 12], [98, 4], [98, 12], [120, 8], [136, 8]]
+  readonly property var points: [[8, 8], [28, 4], [40, 8], [56, 8], [66, 4], [66, 12], [82, 4], [82, 12], [98, 4], [98, 12], [120, 8], [136, 8], [152, 8], [168, 8]]
   property var colours: null
   function grab() {
     cells.grabToImage(result => {
@@ -310,7 +321,7 @@ ShellRoot {
 
   property int step: 0
   readonly property var steps: [
-    () => waiter.when(() => ["pair", "short", "named", "many", "kept", "wide", "giant", "flood"].every(id => trayItem(id)?.icon), "the app's eight tray icons are there", next),
+    () => waiter.when(() => ["pair", "short", "named", "many", "kept", "wide", "giant", "budget", "padded", "flood"].every(id => trayItem(id)?.icon), "the app's ten tray icons are there", next),
     () => {
       same(trayItem("named").icon.startsWith("image://icon/nova-calculator"), true, "a tray icon with a name and a short picture shows the name")
       // One at a time, so that a crash says which.
@@ -333,6 +344,11 @@ ShellRoot {
     () => {
       giantIcon.source = trayItem("giant").icon
       loads([giantIcon], "a tray icon with a picture of 2147483647 by 2147483647 in 4 bytes loads")
+    },
+    () => {
+      budgetIcon.source = trayItem("budget").icon
+      paddedIcon.source = trayItem("padded").icon
+      loads([budgetIcon, paddedIcon], "tray icons whose lists hold more than 4 MiB load")
     },
     () => {
       send.exec(notify(sent[0]))
@@ -365,13 +381,15 @@ ShellRoot {
       shows(9, [0, 255, 255], "and its second in cyan")
       shows(10, [255, 0, 0], "a tray icon's picture of 1025 by 1, in green, is dropped: its other, in red, shows")
       shows(11, [255, 0, 0], "a tray icon's picture of 2147483647 by 2147483647 in 4 bytes is dropped: its other, in red, shows")
+      shows(12, [255, 0, 0], "a tray icon's green picture after a red one of 1024 by 1024 is past the list's 4 MiB: the red shows")
+      shows(13, [255, 0, 0], "a tray icon's green picture sent with 5 MiB is past the list's 4 MiB: its other, in red, shows")
       replacer.running = true
       waiter.seconds = 40
       waiter.when(() => replaced, "the app replaces its notification 60 times", next)
     },
     () => {
       waiter.seconds = 10
-      waiter.when(() => replacedPicture.status === Image.Ready && replacedPicture.implicitWidth === 2048,
+      waiter.when(() => replacedPicture.status === Image.Ready && replacedPicture.implicitWidth === 256 && replacedPicture.implicitHeight === 256,
         "a notification's picture loaded on Qt's thread as the app replaced it: the shell goes on, and the last one shows", () => {
           check(true, "a notification's picture loaded on Qt's thread as the app replaced it: the shell goes on, and the last one shows")
           finish()
