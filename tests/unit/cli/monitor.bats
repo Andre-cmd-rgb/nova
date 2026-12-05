@@ -95,7 +95,7 @@ live_two() {
 @test "set: applies a mode live, keeps nothing yet, and starts the clock back" {
   run cmd_set DP-2 mode 2560x1440@120.00
   [ "$status" -eq 0 ]
-  grep -qF 'hyprctl eval hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", mode = "2560x1440@120.00", position = "1920x0", scale = 1, transform = 0 })' "$CALLS"
+  grep -qF 'hyprctl eval hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@120.00", position = "1920x0", scale = 1, transform = 0 })' "$CALLS"
   # X11 apps are told the displays as they are after the change.
   [ "$(grep -e '^hyprctl eval' -e '^nova-hyprland-x11-scale' "$CALLS" | cut -d' ' -f1 | paste -sd,)" = "hyprctl,nova-hyprland-x11-scale" ]
   grep -q "^setsid -f .*nova-monitor revert --stamp $(jq -r .stamp "$pending") --after 15$" "$CALLS"
@@ -129,7 +129,7 @@ live_two() {
   [ "$status" -eq 0 ]
   [ ! -e "$pending" ]
   [ "$(jq -r '."desc:Dell Inc. DELL U2724D 7XQ1234".mode' "$saved")" = 2560x1440@120.00 ]
-  grep -qxF 'hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", mode = "2560x1440@120.00", position = "1920x0", scale = 1, transform = 0 })' "$rules"
+  grep -qxF 'hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@120.00", position = "1920x0", scale = 1, transform = 0 })' "$rules"
   fails grep -q "reload" "$CALLS"
 }
 
@@ -297,9 +297,13 @@ given_live() { # [from]
   # One Settings keeps settings for comes back with them, to be kept.
   cmd_set DP-2 off
   cmd_keep
+  : >"$CALLS"
   run cmd_set DP-2 on
   [ "$status" -eq 0 ]
   [ "$(jq -c '.candidate."desc:Dell Inc. DELL U2724D 7XQ1234" | [.mode, .disabled]' "$pending")" = '["2560x1440@59.95",false]' ]
+  # Said, live: Hyprland keeps the off rule's disabled = true where a rule
+  # for the same output leaves it out.
+  grep -qF 'hyprctl eval hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@59.95"' "$CALLS"
 }
 
 @test "rules: a description is written as escapes, never as code" {
@@ -354,7 +358,7 @@ given_live() { # [from]
   run cmd_remember DP-2 scale 1.25
   [ "$status" -eq 0 ]
   [ "$(jq -c '."desc:Dell Inc. DELL U2724D 7XQ1234" | [.mode, .position, .scale, .transform]' "$saved")" = '["2560x1440@59.95","auto",1.25,0]' ]
-  grep -qxF 'hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", mode = "2560x1440@59.95", position = "auto", scale = 1.25, transform = 0 })' "$rules"
+  grep -qxF 'hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@59.95", position = "auto", scale = 1.25, transform = 0 })' "$rules"
   # The panel, kept where Settings has it: only its scale changes.
   cmd_set eDP-1 scale 2
   cmd_keep

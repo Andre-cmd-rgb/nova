@@ -11,6 +11,10 @@
 --                    last, as in Hyprland, so the bar switching a display off
 --                    and on leaves one rule, not one for each time
 --   rules.catch_all  the last catch-all (output ""), or nil
+--
+-- A rule made again for the same output is the old one with the keys the
+-- new one names changed, as Hyprland makes it: a key it leaves out keeps the
+-- old value. So a rule that turns a display back on says disabled = false.
 --   rules.real       Hyprland's own hl.monitor, which makes a rule without
 --                    noting it (displays.lua's worked-out rules); nil where
 --                    there is no hl.monitor to wrap
@@ -27,16 +31,19 @@ end
 -- which Lua turns into one). Anything else it refuses, and makes no rule.
 function rules.note(spec)
   if type(spec) ~= "table" or (type(spec.output) ~= "string" and type(spec.output) ~= "number") then return end
-  spec = copy(spec)
-  spec.output = tostring(spec.output)
-  if spec.output == "" then
-    rules.catch_all = spec
-    return
+  local output = tostring(spec.output)
+  local rule
+  if output == "" then
+    rule = copy(rules.catch_all or {})
+  else
+    for index = #rules.made, 1, -1 do
+      if rules.made[index].output == output then rule = table.remove(rules.made, index) end
+    end
+    rule = rule or {}
   end
-  for index = #rules.made, 1, -1 do
-    if rules.made[index].output == spec.output then table.remove(rules.made, index) end
-  end
-  rules.made[#rules.made + 1] = spec
+  for key, value in pairs(spec) do rule[key] = value end
+  rule.output = output
+  if output == "" then rules.catch_all = rule else rules.made[#rules.made + 1] = rule end
 end
 
 -- Noted once Hyprland has taken it: a call that fails makes no rule.

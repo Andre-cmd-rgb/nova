@@ -33,7 +33,9 @@ hypr() { # lua
       for _, k in ipairs(keys) do parts[#parts + 1] = k .. "=" .. show(v[k]) end
       return "{" .. table.concat(parts, ",") .. "}"
     end
-    monitors, workspaces, handlers = {}, {}, {}
+    monitors, workspaces, handlers, rules = {}, {}, {}, {}
+    -- The rule Hyprland has for <output>, as one line.
+    function rule(output) return show(rules[output]) end
     function fire(event, ...)
       for _, fn in ipairs(handlers[event] or {}) do fn(...) end
     end
@@ -67,10 +69,17 @@ hypr() { # lua
       end
     end
     hl = setmetatable({
-      -- Refused, with refuse set: the call fails.
+      -- Refused, with refuse set: the call fails. Kept as Hyprland keeps
+      -- it in rules[output]: the rule made before for that output, with the
+      -- keys this one names changed.
       monitor = function(spec)
         if refuse then error("refused") end
         print("monitor " .. show(spec))
+        -- One with no output Hyprland refuses, and makes nothing of.
+        if type(spec) ~= "table" or (type(spec.output) ~= "string" and type(spec.output) ~= "number") then return end
+        local rule = rules[spec.output] or {}
+        for k, v in pairs(spec) do rule[k] = v end
+        rules[spec.output] = rule
       end,
       on = function(event, fn)
         handlers[event] = handlers[event] or {}
@@ -248,13 +257,13 @@ hypr() { # lua
     -- The bar's switch and Settings' tries, as hyprctl eval gives them.
     for _ = 1, 30 do
       hl.monitor({ output = 'DP-9', disabled = true })
-      hl.monitor({ output = 'DP-9', mode = 'preferred', position = 'auto', scale = 1.25 })
+      hl.monitor({ output = 'DP-9', disabled = false, mode = 'preferred', position = 'auto', scale = 1.25 })
     end
     print('-- plugged')
     plug(display('DP-2', 'Dell Inc. DELL U2723QE 1111', { 597, 336 }, { '3840x2160@60' }))"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(sed -n '/^-- plugged/,$p' <<<"$output" | grep -c 'output=DP-9')" -eq 1 ]
-  [ "$(sed -n '/^-- plugged/,$p' <<<"$output" | grep 'output=DP-9')" = "monitor {mode=preferred,output=DP-9,position=auto,scale=1.25}" ]
+  [ "$(sed -n '/^-- plugged/,$p' <<<"$output" | grep 'output=DP-9')" = "monitor {disabled=false,mode=preferred,output=DP-9,position=auto,scale=1.25}" ]
 }
 
 @test "two displays with one description are told apart by their connectors" {
@@ -600,6 +609,7 @@ switch_call() { # name on|off
     fire('monitor.removed', d)
     print('-- on')
     $(switch_call DP-5 on)
+    print('on ' .. rule('desc:Lenovo Group Limited L27h-4A UPHTD4K5'))
     d.enabled = true
     fire('monitor.added', d)
     print('-- another display on its port')
@@ -607,7 +617,9 @@ switch_call() { # name on|off
     plug(display('DP-5', 'Dell Inc. DELL U2723QE 1111', { 597, 336 }, { '3840x2160@60' }))"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(sed -n '/^-- off/{n;p}' <<<"$output")" = "monitor {disabled=true,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5}" ]
-  [ "$(sed -n '/^-- on/{n;p}' <<<"$output")" = "monitor {mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1}" ]
+  [ "$(sed -n '/^-- on/{n;p}' <<<"$output")" = "monitor {disabled=false,mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1}" ]
+  # As Hyprland has the rule then: on.
+  grep -qx 'on {disabled=false,mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1}' <<<"$output"
   fails grep -q 'output=DP-5' <<<"$output"
   [ "$(sed -n '/^-- another/,$p' <<<"$output" | grep 'output=desc:Dell')" = "monitor {mode=preferred,output=desc:Dell Inc. DELL U2723QE 1111,position=auto,scale=1.5}" ]
 }
@@ -626,8 +638,8 @@ switch_call() { # name on|off
     print('-- on')
     $(switch_call eDP-1 on)"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ "$(sed -n '/^-- on/{n;p}' <<<"$output" | head -1)" = "monitor {mode=2560x1440@74.78,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=0x0,scale=1.25,transform=0}" ]
-  [ "$(sed -n '/^-- on/{n;p}' <<<"$output" | tail -1)" = "monitor {mode=preferred,output=eDP-1,position=auto,scale=2}" ]
+  [ "$(sed -n '/^-- on/{n;p}' <<<"$output" | head -1)" = "monitor {disabled=false,mode=2560x1440@74.78,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=0x0,scale=1.25,transform=0}" ]
+  [ "$(sed -n '/^-- on/{n;p}' <<<"$output" | tail -1)" = "monitor {disabled=false,mode=preferred,output=eDP-1,position=auto,scale=2}" ]
 }
 
 @test "switched off in the bar, a display whose description starts another's goes off alone" {
@@ -669,7 +681,7 @@ switch_call() { # name on|off
     $(switch_call DP-6 on)"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(sed -n '/^-- off/{n;p}' <<<"$output")" = "monitor {disabled=true,output=desc:Dell Inc. DELL P2422H}" ]
-  [ "$(sed -n '/^-- on/{n;p}' <<<"$output")" = "monitor {mode=preferred,output=DP-6,position=auto,scale=1}" ]
+  [ "$(sed -n '/^-- on/{n;p}' <<<"$output")" = "monitor {disabled=false,mode=preferred,output=DP-6,position=auto,scale=1}" ]
 }
 
 # The positions of the displays as Hyprland would have them after the rules
@@ -874,7 +886,7 @@ if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   # The panel at 1.6 where Settings has it, not "auto"; the L27h-4A against
   # its new right edge.
-  [ "$(sed -n '/^-- the scale key/,$p' <<<"$output" | grep 'output=eDP-1' | head -1)" = "monitor {mode=3840x2400@60,output=eDP-1,position=0x0,scale=1.6,transform=0}" ]
+  [ "$(sed -n '/^-- the scale key/,$p' <<<"$output" | grep 'output=eDP-1' | head -1)" = "monitor {disabled=false,mode=3840x2400@60,output=eDP-1,position=0x0,scale=1.6,transform=0}" ]
   [ "$(last_positions)" = "$lenovo 2400x0
 eDP-1 0x0" ]
   fails grep -q 'position=auto,scale=1.6' <<<"$output"
@@ -886,7 +898,7 @@ eDP-1 0x0" ]
     print('-- the scale key on the L27h-4A')
     $(scale_call DP-5 2560x1440@99.946 1.25)"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ "$(sed -n '/^-- the scale key/{n;p}' <<<"$output")" = "monitor {mode=2560x1440@99.95,output=$lenovo,position=auto,scale=1.25}" ]
+  [ "$(sed -n '/^-- the scale key/{n;p}' <<<"$output")" = "monitor {disabled=false,mode=2560x1440@99.95,output=$lenovo,position=auto,scale=1.25}" ]
   fails grep -q 'output=DP-5' <<<"$output"
 }
 
@@ -919,4 +931,27 @@ eDP-1 0x0" ]
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   grep -q '^nova displays: .*no displays to read' <<<"$output"
   [ "${lines[-1]}" = "-- loaded to its end" ]
+}
+
+@test "a rule made again for an output is the old one with the keys it names changed, as Hyprland makes it" {
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')
+    hl.monitor({ output = 'DP-9', mode = '1920x1080@60', position = '0x0', scale = 1.25 })
+    hl.monitor({ output = 'DP-9', disabled = true })
+    hl.monitor({ output = '', scale = 2 })
+    local rules = require('default.hypr.monitor-rules')
+    local function show(spec)
+      local keys = {}
+      for key in pairs(spec) do keys[#keys + 1] = key end
+      table.sort(keys)
+      for index, key in ipairs(keys) do keys[index] = key .. '=' .. tostring(spec[key]) end
+      return '{' .. table.concat(keys, ',') .. '}'
+    end
+    print('made', show(rules.made[#rules.made]))
+    print('hyprland', rule('DP-9'))
+    print('catch-all', show(rules.catch_all))"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx $'made\t{disabled=true,mode=1920x1080@60,output=DP-9,position=0x0,scale=1.25}' <<<"$output"
+  grep -qx $'hyprland\t{disabled=true,mode=1920x1080@60,output=DP-9,position=0x0,scale=1.25}' <<<"$output"
+  grep -qx $'catch-all\t{mode=preferred,output=,position=auto,scale=2}' <<<"$output"
 }
