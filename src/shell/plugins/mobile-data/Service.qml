@@ -320,8 +320,8 @@ BarWidgetService {
   // name itself, saying when ModemManager goes and when it comes back, and
   // starts nothing. A listener that ends by itself (gdbus killed, the bus
   // restarted) is started again after a wait (Backoff), gdbus wait first.
-  // Kept as properties: tests/qml/mobile-data-poll-test.qml reads their
-  // running.
+  // Kept as properties: tests/qml/mobile-data-poll-test.qml and
+  // mobile-data-listen-test.qml read their running.
   readonly property bool listen: wanted && !off && !noModem
   onListenChanged: keepListening()
 
