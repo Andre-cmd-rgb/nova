@@ -55,15 +55,22 @@ data_installed() { # kind name file
   return 1
 }
 
-# What a run killed midway left of the files each step writes beside the
-# file it replaces, under a name of its own (mktemp's .<name>.XXXXXX):
-# removed as the step starts, once a minute old, so that a run going on at
-# the same time keeps its own. A link of that name is removed as itself.
+# A file a step writes beside the one it replaces, under a name of this
+# run's own: .<name>.XXXXXX.nova-tmp, a name no file of the user's has (a
+# .nova.css.backup is theirs).
+nova_tmp() { # folder name
+  mktemp --suffix=.nova-tmp "$1/.$2.XXXXXX"
+}
+
+# What a run killed midway left of those (nova_tmp): removed as the step
+# starts, once a minute old, so that a run going on at the same time keeps
+# its own. Looked for inside the folder a link names too (a dotfile
+# manager's GTK folder), and a link of that name is removed as itself.
 clear_stale() { # folder name...
   local dir=$1 name
   shift
   for name in "$@"; do
-    find "$dir" -maxdepth 1 -name ".$name.??????" -mmin +1 -delete 2>/dev/null || true
+    find "$dir/" -maxdepth 1 -name ".$name.??????.nova-tmp" -mmin +1 -delete 2>/dev/null || true
   done
 }
 
@@ -73,7 +80,7 @@ clear_stale() { # folder name...
 # point at nothing it can see. A real gtk.css is the user's; it can
 # @import url("nova.css") to keep the theme under its own rules. The file is
 # written only when it changes, so its time says when the palette last did
-# (apply_portal), beside it under a name of this run's own (mktemp), as
+# (apply_portal), beside it under a name of this run's own (nova_tmp), as
 # apply_claude writes: a fixed name could be a link planted there, which cp
 # would write through, to whatever file it named.
 gtk_css() { # rendered file, GTK's folder
@@ -82,7 +89,7 @@ gtk_css() { # rendered file, GTK's folder
   mkdir -p "$2"
   clear_stale "$2" nova.css
   if ! cmp -s -- "$1" "$2/nova.css"; then
-    tmp=$(mktemp "$2/.nova.css.XXXXXX")
+    tmp=$(nova_tmp "$2" nova.css)
     if ! { cp -- "$1" "$tmp" && chmod --reference="$1" -- "$tmp" && mv -f -- "$tmp" "$2/nova.css"; }; then
       rm -f -- "$tmp"
       return 1
@@ -373,14 +380,14 @@ jq_in_place() { # file jq-arguments...
 }
 
 # Each file an app watches is written beside it under a name of this run's own
-# (mktemp), then renamed over it: two applies at once (two quick theme
+# (nova_tmp), then renamed over it: two applies at once (two quick theme
 # changes) share no temporary file, and the app never reads half of one.
 apply_claude() {
   local dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude} tmp
   [[ -d $dir ]] || return 0
   mkdir -p "$dir/themes"
   clear_stale "$dir/themes" nova.json
-  tmp=$(mktemp "$dir/themes/.nova.json.XXXXXX")
+  tmp=$(nova_tmp "$dir/themes" nova.json)
   if ! { cp "$theme/claude.json" "$tmp" && mv -f "$tmp" "$dir/themes/nova.json"; }; then
     rm -f "$tmp"
     return 1
@@ -413,7 +420,7 @@ apply_t3code() {
   mkdir -p "$dir/themes" 2>/dev/null || return 0
   clear_stale "$dir/themes" nova.json
   clear_stale "$dir" settings.json
-  tmp=$(mktemp "$dir/themes/.nova.json.XXXXXX" 2>/dev/null) || return 0
+  tmp=$(nova_tmp "$dir/themes" nova.json 2>/dev/null) || return 0
   if ! { jq '.variants = {(if .appearance == "light" then "dark" else "light" end): .colors}' \
     "$theme/t3code.json" >"$tmp" 2>/dev/null && mv -f "$tmp" "$dir/themes/nova.json"; }; then
     rm -f "$tmp"
@@ -422,7 +429,7 @@ apply_t3code() {
   now=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
   if [[ ! -e $dir/settings.json ]]; then
     # Never over a settings.json that came meanwhile (mv -n).
-    tmp=$(mktemp "$dir/.settings.json.XXXXXX" 2>/dev/null) || return 0
+    tmp=$(nova_tmp "$dir" settings.json 2>/dev/null) || return 0
     printf '{\n  "defaultTheme": "nova",\n  "defaultThemeSetAt": "%s",\n  "defaultAppearance": "system",\n  "defaultAppearanceSetAt": "%s"\n}\n' \
       "$now" "$now" >"$tmp" && mv -n "$tmp" "$dir/settings.json" 2>/dev/null || true
     rm -f "$tmp"
@@ -446,7 +453,7 @@ apply_t3code() {
 # leave the greeter's user a flat colour.
 mirror_from() { # <name> <command>...: <name>, as <command> prints it
   local tmp
-  tmp=$(mktemp "$greeter/.$1.XXXXXX")
+  tmp=$(nova_tmp "$greeter" "$1")
   if ! { "${@:2}" >"$tmp" && chmod 644 -- "$tmp" && mv -- "$tmp" "$greeter/$1"; }; then
     rm -f -- "$tmp"
     return 1
