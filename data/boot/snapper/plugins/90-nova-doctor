@@ -1,15 +1,22 @@
 #!/bin/bash
 
-# Snapper runs each plugin here at every change to a snapshot, in order of
-# name, and this one after limine-snapper-sync's (10-): that one says what
-# went wrong in the journal and fails no unit, and this has the session read
-# it (the user's nova-doctor-services.path). The sync it starts runs on in a
-# unit of its own, whose end has the session read the journal again
-# (limine-snapper-.service.d). Only the root's snapshots go in the boot menu.
+# Snapper runs each plugin here before and after each change to a snapshot
+# or a config (create-snapshot-pre, create-snapshot-post, ...), in order of
+# name. After each change to one of the root's (-post), this has the session
+# read the journal (the user's nova-doctor-services.path): limine-snapper-
+# sync's plugin (10-), run just before it, says there what went wrong and
+# fails no unit. The sync that one starts runs on in a unit of its own, whose
+# end has the session read the journal again (limine-snapper-.service.d).
+# Only the root's snapshots go in the boot menu. Before a change (-pre) it
+# does nothing: a look then would come before the change's errors, and the
+# -post after each change has the session look once they are there.
+#
+# NOVA_DOCTOR_LOOK stands in for the file the session watches, in the tests.
 
 # No errexit: a plugin that fails fails snapper's command, so this never does.
 set -uo pipefail
 if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
-[[ ${2:-} != / ]] || touch /run/nova-doctor-services.look 2>/dev/null
+look=${NOVA_DOCTOR_LOOK:-/run/nova-doctor-services.look}
+[[ ${1:-} != *-post || ${2:-} != / ]] || touch -- "$look" 2>/dev/null
 exit 0
