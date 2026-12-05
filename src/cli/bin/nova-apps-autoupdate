@@ -15,8 +15,9 @@
 # network, on a metered connection (a phone's hotspot, as NetworkManager
 # tells it), nor while Nova's update runs (the root step's lock on
 # /run/nova-update.lock, nova update's service, or nova update in a
-# terminal of this session). The timer comes back every few hours, so a day spent on a
-# hotspot is caught up later. The system's installation needs no password
+# terminal of this session, though not its --check, which changes nothing).
+# The timer comes back every few hours, so a day spent on a hotspot is
+# caught up later. The system's installation needs no password
 # for an update (flatpak's own policy, for an active local session); one it
 # would ask for one is left alone, and so is the clean-up of what nothing
 # uses any more, unless that needs none either (Flathub's rule, for wheel).
@@ -32,11 +33,17 @@
 # (passes, below). Those are said in the log, and the unit ends well; the
 # next run tries again. Not for ever: once the apps have gone a week without
 # a run that updated them all, counted from the first that could not, any
-# failure fails the unit, so that a server gone for good is said too.
+# failure fails the unit, so that a server gone for good is said too. A
+# break of two days with no run that could not (the computer off or away)
+# starts the week again at the next, until runs could not on three days:
+# from then on the week runs on through any break, so that a computer used
+# on weekdays alone, or every other day, has a lasting failure said too.
 #
 # The setting is ~/.config/nova/flathub-auto-update, "off" or "on"; the day
 # is ~/.local/state/nova/flathub-auto-updated, and the first run since then
-# that could not update them all ~/.local/state/nova/flathub-auto-failing.
+# that could not update them all, the latest, and on how many days runs
+# could not, ~/.local/state/nova/flathub-auto-failing ("<first> <latest>
+# <days>").
 # NOVA_FLATPAK, NOVA_UPDATE_LOCK and NOVA_AUTOUPDATE_EVERY (seconds between
 # runs that update) are for tests.
 
@@ -49,8 +56,11 @@ FLATPAK=${NOVA_FLATPAK:-flatpak}
 LOCK=${NOVA_UPDATE_LOCK:-/run/nova-update.lock}
 EVERY=${NOVA_AUTOUPDATE_EVERY:-72000}
 # How long the apps may go without a run that updated them all, failures
-# that pass or not: a week.
+# that pass or not: a week, counted again after a break of two days with
+# no run that could not, while runs could not on fewer than three days.
 PATIENCE=$((7 * 86400))
+BREAK=$((2 * 86400))
+BREAK_DAYS=3
 
 usage() {
   echo "Usage: nova-apps-autoupdate [on | off | --run]" >&2
@@ -79,10 +89,13 @@ FAILURE='^(Error: |error: |Warning: Failed to )'
 # a name not resolved, 7 no connection, 16 and 92 HTTP/2 broken off, 18 a
 # file cut short, 28 a time out, 35 the TLS greeting failed, 52 no answer,
 # 55 and 56 the connection broken; a server's error ("Server returned
-# status 503", "Server returned HTTP 502"); or GLib's words for the same.
-# Not a write that failed (23: a full disk), a certificate refused (60), a
-# signature, a missing ref or the system bus.
-PASSING='While fetching [^ ]+: \[(6|7|16|18|28|35|52|55|56|92)\] |Server returned (status|HTTP) 5[0-9][0-9]|could not resolve host|temporary failure in name resolution|timeout was reached|connection (refused|reset by peer|timed out)|network is unreachable|no route to host'
+# status 503", "Server returned HTTP 502"), or its 404, a file not there
+# yet (Flathub's mirrors catching up with a new summary), 408, too slow a
+# request, and 429, too many; or GLib's words for the same. Not a write
+# that failed (23: a full disk), a certificate refused (60), a signature,
+# a missing ref, another of the server's answers (403: refused) or the
+# system bus.
+PASSING='While fetching [^ ]+: \[(6|7|16|18|28|35|52|55|56|92)\] |Server returned (status|HTTP) (5[0-9][0-9]|40[48]|429)([^0-9]|$)|could not resolve host|temporary failure in name resolution|timeout was reached|connection (refused|reset by peer|timed out)|network is unreachable|no route to host'
 
 # Whether every failure flatpak said in <file> passes: at least one, and
 # each of them PASSING. Its other lines (the apps it updated, a warning it
@@ -126,6 +139,31 @@ lock_held() {
   awk -v ino="$ino" '{ for (i = 1; i <= NF; i++) if ($i ~ "^[0-9a-f]+:[0-9a-f]+:" ino "$") found = 1 } END { exit !found }' /proc/locks
 }
 
+# Whether nova update, or nova apps update, runs in a terminal of this
+# session: the script itself, as the kernel runs it (bash, then the
+# script's path), or under its own name. No other program with such a path
+# on its command line: an editor open on Nova's source, or less on the
+# script, would put every run off for as long as it is open, and pass
+# every failure. Nor a process gone since pgrep found it, whose command
+# line is empty. Not nova update --check, the look at what waits that the
+# bar and Settings take (nova-update-check), which changes nothing: it
+# would put a run off, and pass a failure as Nova's update begun.
+updating_here() {
+  local pid arg
+  local -a args
+  for pid in $(nova-session-pgrep -f -- '/nova-(update|apps-update)( |$)' 2>/dev/null); do
+    mapfile -d '' -t args 2>/dev/null <"/proc/$pid/cmdline" || continue
+    is_update "${args[0]-}" || { [[ ${args[0]-} =~ ^(.*/)?(ba)?sh$ ]] && is_update "${args[1]-}"; } || continue
+    for arg in "${args[@]}"; do
+      [[ $arg != --check ]] || continue 2
+    done
+    return 0
+  done
+  return 1
+}
+
+is_update() { [[ $1 == */nova-update || $1 == */nova-apps-update ]]; }
+
 # Why a run would be in the way, or would cost, now; nothing when it may go.
 held_by() {
   local state metered
@@ -135,8 +173,7 @@ held_by() {
     echo "the computer is offline"
   elif [[ $metered == "u 1" || $metered == "u 3" ]]; then
     echo "the connection is metered"
-  elif lock_held || systemctl --user is-active --quiet nova-update.service 2>/dev/null ||
-    nova-session-pgrep -f -- '/nova-(update|apps-update)( |$)' >/dev/null 2>&1; then
+  elif lock_held || systemctl --user is-active --quiet nova-update.service 2>/dev/null || updating_here; then
     echo "Nova is being updated"
   fi
 }
@@ -151,7 +188,7 @@ allowed() { # action...
 }
 
 run() {
-  local why now last=0 scope status=0 drivers since=''
+  local why now last=0 scope status=0 drivers since='' latest='' days='' day
   if [[ $(setting) == off ]]; then
     say "off: Flathub's apps are updated in the App Center"
     return 0
@@ -187,15 +224,41 @@ run() {
     fi
   done
   if ((status)); then
-    # Since when: the first run since the last that updated them all. One
-    # still to come (the clock was ahead, and has been set right since)
-    # would put the week off until then: it counts from now.
-    read -r since 2>/dev/null <"$FAILING" || true
-    if ! [[ $since =~ ^[0-9]+$ ]] || ((since > now)); then
-      since=$now
-      mkdir -p "${FAILING%/*}"
-      echo "$now" >"$FAILING"
+    # Since when, kept as "<first> <latest> <days>": the first run since the
+    # last that updated them all and the latest that could not, each a time
+    # of 1 to 12 digits, read as decimal (a longer one would overflow bash's
+    # arithmetic, and a zero before it read it as octal), and on how many
+    # days runs could not, each day the 24 hours from the first's time of
+    # day (no clock's midnight, nor the zone it is in). The week counts
+    # from this run instead, as its first day, where either time is still
+    # to come (the clock was ahead, and has been set right since), which
+    # would put the week off until then, or where either is not a time, or
+    # the first comes after the latest. So it does, the days counted on,
+    # where the latest was more than two days ago and runs could not on
+    # fewer than three days before this one: the computer off or away
+    # since, a hiccup now, after a day or two of them that long ago, is no
+    # server gone for good. From the third day on, no break starts it
+    # again: a computer used on weekdays alone, off from Friday evening to
+    # Monday morning, or every other day, would otherwise start it at every
+    # run, and never say a failure that lasts. A file with one time has it
+    # for both, and one with no days one day.
+    read -r since latest days 2>/dev/null <"$FAILING" || true
+    [[ -n $latest ]] || latest=$since
+    if ! [[ $since =~ ^[0-9]{1,12}$ && $latest =~ ^[0-9]{1,12}$ ]] ||
+      ((10#$since > 10#$latest || 10#$latest > now)); then
+      since=$now days=1
+    else
+      since=$((10#$since)) latest=$((10#$latest))
+      if ! [[ $days =~ ^[0-9]{1,5}$ ]] || ((10#$days < 1)); then days=1; fi
+      days=$((10#$days)) day=0
+      # This run on a day with none before it.
+      (((now - since) / 86400 == (latest - since) / 86400)) || day=1
+      if ((now - latest >= BREAK && days < BREAK_DAYS)); then since=$now; fi
+      days=$((days + day))
     fi
+    mkdir -p "${FAILING%/*}"
+    echo "$since $now $days" >"$FAILING.part"
+    mv -f "$FAILING.part" "$FAILING"
     # What the next run gets past is no failure of the unit's, for a week.
     why=$(held_by)
     if [[ -z $why ]] && passes "$out"; then why="Flathub could not be reached"; fi

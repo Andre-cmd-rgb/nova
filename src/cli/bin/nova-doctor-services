@@ -10,7 +10,8 @@
 # at the next login. A unit that tries again by itself and fails each time
 # (the GPU's retry, every two minutes) is one failure, not one a run; once it
 # has been seen running, or stopped after a run that went well, a failure
-# after is new, and is said again.
+# after is new, and is said again. Flathub's automatic update is said again
+# only once a run has updated the apps in between (still_failing).
 #
 # What it looks at: Nova's own units, the system's and this user's, in the
 # failed state, and limine-snapper-sync, which puts Nova's snapshots in the boot
@@ -24,6 +25,7 @@
 set -euo pipefail
 
 TOLD=${XDG_STATE_HOME:-$HOME/.local/state}/nova/services-told
+AUTO_FAILING=${XDG_STATE_HOME:-$HOME/.local/state}/nova/flathub-auto-failing
 BOOT_ID=${NOVA_BOOT_ID:-/proc/sys/kernel/random/boot_id}
 
 # What a unit does, in words that "stopped" can follow.
@@ -64,7 +66,14 @@ failed() {
 # Whether a unit said before is still in the same failure: failed, or on its
 # way to another try (activating, as a Restart= waits, or a run under way),
 # which may fail the same way. Only one seen running or stopped has recovered.
+# Flathub's automatic update has not, though, until a run has updated the
+# apps: a run between that could not, and fails no unit (offline, a failure
+# that passes for a week), or that did nothing (off, on a metered
+# connection), ends its unit well. nova-apps-autoupdate keeps
+# flathub-auto-failing from its first run that could not to one that
+# updated them all.
 still_failing() { # scope unit
+  if [[ $1 == --user && $2 == nova-apps-autoupdate.service && -e $AUTO_FAILING ]]; then return 0; fi
   case $(systemctl "$1" show --property=ActiveState --value -- "$2" 2>/dev/null) in
     failed | activating | deactivating | reloading | refreshing) return 0 ;;
     *) return 1 ;;

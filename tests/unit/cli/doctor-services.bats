@@ -202,6 +202,56 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
   fails grep -q '^nova-notification-send' "$CALLS"
 }
 
+# A run between two failures that ends its unit well, but did not update
+# the apps (offline, a failure that passes, off): the same failure, said
+# once. nova-apps-autoupdate keeps flathub-auto-failing all that time, and
+# takes it away once a run has updated them all.
+@test "Flathub's automatic update failing again after a run that updated nothing is said once" {
+  mkdir -p "$XDG_STATE_HOME/nova"
+  failing user nova-apps-autoupdate.service
+  touch "$XDG_STATE_HOME/nova/flathub-auto-failing"
+  services
+  [ "$(told)" = 1 ]
+  # A run that could not, and passed: the unit ended well.
+  recovered user nova-apps-autoupdate.service
+  services
+  : >"$SCRATCH/states"
+  failing user nova-apps-autoupdate.service
+  services
+  [ "$(told)" = 1 ]
+  # A run that updated them all, then another failure: new, and said.
+  recovered user nova-apps-autoupdate.service
+  rm "$XDG_STATE_HOME/nova/flathub-auto-failing"
+  services
+  : >"$SCRATCH/states"
+  failing user nova-apps-autoupdate.service
+  touch "$XDG_STATE_HOME/nova/flathub-auto-failing"
+  services
+  [ "$(told)" = 2 ]
+  # The file is the user's: a system unit of the same name is not held by it.
+  failing system nova-apps-autoupdate.service
+  services
+  [ "$(told)" = 3 ]
+  recovered system nova-apps-autoupdate.service
+  services
+  : >"$SCRATCH/states"
+  failing system nova-apps-autoupdate.service
+  services
+  [ "$(told)" = 4 ]
+  # Nor another unit of the user's: failing again after it ended well, it
+  # is said again, the file there or not.
+  [ -e "$XDG_STATE_HOME/nova/flathub-auto-failing" ]
+  failing user nova-something-new.service
+  services
+  [ "$(told)" = 5 ]
+  recovered user nova-something-new.service
+  services
+  : >"$SCRATCH/states"
+  failing user nova-something-new.service
+  services
+  [ "$(told)" = 6 ]
+}
+
 @test "of two notices, the one sent is not sent again with the one that could not be" {
   failing user nova-apps-autoupdate.service
   failing system nova-powerd.service
