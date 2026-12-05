@@ -70,22 +70,25 @@
 # where the battery is too low for an update to begin (check_power), which
 # nova update asks before it asks for a password.
 #
-# --package installs a package built beforehand as the user (Chrome and VS Code,
-# by nova apps install --build), after step 5, so that an update from Settings
-# asks for authentication once. With --packages-only it installs those alone,
+# --package installs a package built beforehand (Chrome and VS Code, by nova
+# apps install --build), after step 5, so that an update from Settings asks
+# for authentication once. With --packages-only it installs those alone,
 # when only the apps are behind, and as --repair never as a partial upgrade
-# (not_partial); with --repair, after the repairs. It takes those two apps alone.
-# A package handed by an account (pkexec's PKEXEC_UID, not always the one
-# whose password was typed; or sudo's SUDO_UID, for nova apps install in a
-# terminal and the installer) must be in a build folder of that account's
-# own, directly in /tmp, that only it can open (0700, from_build_folder). A
+# (not_partial); with --repair, after the repairs. It takes those two apps
+# alone. A package handed through pkexec (PKEXEC_UID: nova update, Settings,
+# the App Center) must be in the folder of the user that exists for the
+# build alone, under the root-only /var/cache/private (nova-apps-build), in
+# the app's own folder there: no program of the account's, whatever it puts
+# on the account's PATH or in its environment, can have built or changed it.
+# One handed through sudo (SUDO_UID: nova apps install in a terminal, and
+# the installer, which build as the account) must be in a build folder of
+# that account's own, directly in /tmp, that only it can open (0700): a
 # Flatpak app given the cache folder could swap a package built in ~/.cache
 # before root installed it, but it never sees the host's /tmp (security
-# sweep, 2026-12-04, B2). This does not stop a program of the account's
+# sweep, 2026-12-04, B2). That does not stop a program of the account's
 # outside a sandbox, nor a Flatpak app given the home folder, ~/.config or
-# the whole host, which counts as outside one: nova-apps-install's git and
-# makepkg read none of the account's settings, but such an app could as
-# well change ~/.bashrc. Nothing in the file is read until it is
+# the whole host, which counts as outside one; but sudo runs as root
+# whatever such a program has it run (from_build_folder). Nothing in the file is read until it is
 # copied into a folder only root can open, by a copy that never follows the
 # file itself when it is a link and waits for nothing (copy_file); a link
 # put in place of the build folder after it was checked is one the kernel
@@ -660,19 +663,42 @@ caller_uid() {
   if [[ -n ${PKEXEC_UID:-} ]]; then echo "$PKEXEC_UID"; else echo "${SUDO_UID:-}"; fi
 }
 
-# Whether a package an account hands is in a build folder of its own,
-# directly in /tmp: a folder mktemp made, which only that account can open
-# (0700), in a /tmp that is root's, with the sticky bit, so that no other
-# account can rename the folder. Flatpak apps never see the host's /tmp.
-# Nothing in the file is read here. Root's own runs pass.
+# Whether a package an account hands is where only its build put it.
+# Through pkexec: in the app's folder of the build user's, nova-apps-build's
+# CacheDirectory under /var/cache/private, which is root's and only root
+# opens (0700), so that no account reaches into it; the folders in the way
+# no links. Through sudo: in a build folder of the account's own, directly
+# in /tmp, a folder mktemp made, which only that account can open (0700),
+# in a /tmp that is root's, with the sticky bit, so that no other account
+# can rename the folder; Flatpak apps never see the host's /tmp. sudo runs
+# as root whatever the account has it run, so a build of the account's
+# that a program of its own could change, as nova apps install's in a
+# terminal is, takes nothing from it that the account did not have. Nothing
+# in the file is read here. Root's own runs pass.
 from_build_folder() { # path
-  local caller dir tmp=$ROOT/tmp
+  local caller dir tmp=$ROOT/tmp private=$ROOT/var/cache/private
   caller=$(caller_uid)
   [[ -n $caller ]] || return 0
   dir=${1%/*}
-  [[ $1 == /* && ${dir%/*} == "$tmp" && ${dir##*/} =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || return 1
+  [[ $1 == /* ]] || return 1
+  if [[ -n ${PKEXEC_UID:-} ]]; then
+    [[ $dir == "$private/nova-apps-build/$(package_name "$1")" ]] || return 1
+    [[ -d $private && ! -L $private && $(stat -c '%u %a' -- "$private") == "$EUID 700" ]] || return 1
+    [[ -d ${dir%/*} && ! -L ${dir%/*} && -d $dir && ! -L $dir ]]
+    return
+  fi
+  [[ ${dir%/*} == "$tmp" && ${dir##*/} =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || return 1
   [[ -d $tmp && ! -L $tmp && -k $tmp && $(stat -c %u -- "$tmp") == "$EUID" ]] || return 1
   [[ -d $dir && ! -L $dir && $(stat -c '%u %a' -- "$dir") == "$caller 700" ]]
+}
+
+# Where from_build_folder takes a package from, for the caller there is.
+build_folder_said() {
+  if [[ -n ${PKEXEC_UID:-} ]]; then
+    echo "the build user's folder for it, in /var/cache/private/nova-apps-build"
+  else
+    echo "a build folder in /tmp that only the account that asked can open"
+  fi
 }
 
 # The packages, each checked for where it is before anything of it is read.
@@ -681,7 +707,7 @@ check_package_args() {
   for file in "${packages[@]}"; do
     valid_package "$file" || die "bad --package: $(shown "$file")"
     from_build_folder "$file" ||
-      die "bad --package: $(shown "$file") is not in a build folder in /tmp that only the account that asked can open; Nova builds Chrome and VS Code in one"
+      die "bad --package: $(shown "$file") is not in $(build_folder_said); Nova builds Chrome and VS Code there"
   done
 }
 

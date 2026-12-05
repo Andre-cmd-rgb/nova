@@ -285,10 +285,12 @@ install_arch() { # source json
 install_nova() { # source json
   local package result kind commit file
   package=$(jq -r .package <<<"$1")
-  # Gone as this ends (on_exit). In /tmp, which only this account can open,
-  # as nova-update-apply asks: never ~/.cache, where a Flatpak app given the
-  # cache folder could swap the package before root installs it (one given
-  # the home folder counts as outside its sandbox: docs/ARCHITECTURE.md).
+  # The package is built by a user that exists for the build alone, in its
+  # folder under the root-only /var/cache/private, where nova-update-apply
+  # takes it from (nova apps install --build, through nova-apps-build). Its
+  # list, here, is gone as this ends (on_exit): in /tmp, which only this
+  # account can open, never ~/.cache, where a Flatpak app given the cache
+  # folder could change it.
   build=$(mktemp -d /tmp/nova-apps-build.XXXXXX)
   status running -1 "Building"
   run build_progress nova-apps-install --build "$build" --only "$package" || true

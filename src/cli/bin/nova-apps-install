@@ -19,6 +19,15 @@
 # update is unfinished, under the update's lock, out of the terminal's
 # session, the package lists read first where there are none.
 #
+# For nova update and the App Center (--build), it is built by a user that
+# exists for the build alone, not by you: nova-apps-build, as root through
+# pkexec, which asks you nothing, builds the recipe commit read and approved
+# here, and the root step takes the package from that user's folder alone.
+# Then nothing of yours, a git or a makepkg put first on your PATH, BASH_ENV
+# or LD_PRELOAD, reaches the package root installs. Alone in a terminal, as
+# above, the build is still yours: sudo, which installs it, runs as root
+# whatever you have it run, and is found on the same PATH.
+#
 # A recipe is a script that runs as you, and the AUR is open to anyone. Each
 # one built here is remembered (~/.local/state/nova/aur/), and a new release
 # is built unasked only when its recipe changed nothing but the version and
@@ -60,11 +69,16 @@
 # the apps, in a terminal as in the App Center, the building and the
 # installing are two steps:
 #
-#   --build <folder>               build into the folder, install nothing, and
-#                                  list each app there in <folder>/result:
-#                                  "built <app> <commit> <file>", "held <app>",
-#                                  "failed <app>" or "unreachable <app>"; a
-#                                  recipe that changed is held, unasked
+#   --build <folder>               build, install nothing, and list each app
+#                                  in <folder>/result: "built <app> <commit>
+#                                  <file>", "held <app>", "failed <app>" or
+#                                  "unreachable <app>"; a recipe that changed
+#                                  is held, unasked. The build user's
+#                                  (nova-apps-build), its file in that user's
+#                                  folder
+#   --here                         with --build, build as whoever runs this,
+#                                  into the folder: the build user's own run,
+#                                  which nova-apps-build starts
 #   --ask                          with --build, ask about it on stdin, as
 #                                  nova update does in a terminal
 #   --sources <folder>             keep the downloads in the folder, for the
@@ -78,8 +92,8 @@
 #                                  recipe since it was last built here
 #   --record <app> <commit>        remember the commit, once its package is in
 #
-# NOVA_AUR (the AUR's address), NOVA_AUR_STATE and NOVA_AUR_REVIEWED are for
-# tests.
+# NOVA_AUR (the AUR's address), NOVA_AUR_STATE, NOVA_AUR_REVIEWED and
+# NOVA_APPS_BUILD (the build user's helper) are for tests.
 
 set -euo pipefail
 
@@ -93,10 +107,12 @@ UPDATE_APPLY=${NOVA_UPDATE_APPLY:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &&
 source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/nova-files"
 state=${NOVA_AUR_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/nova/aur}
 reviewed=${NOVA_AUR_REVIEWED:-/usr/share/nova/aur}
+# The root helper that builds an app as a user of its own (--build).
+BUILDER=${NOVA_APPS_BUILD:-/usr/lib/nova/nova-apps-build}
 
 usage() {
   echo "Usage: nova apps install <app> [--from nova|arch|flathub]" >&2
-  echo "       nova apps install [--update | --check | --behind] [--noconfirm | --ask] [--fresh] [--build <folder> [--sources <folder>] | --result <file>] [--only <app>] [--approve <app>=<commit>]" >&2
+  echo "       nova apps install [--update | --check | --behind] [--noconfirm | --ask] [--fresh] [--build <folder> [--sources <folder>] [--here] | --result <file>] [--only <app>] [--approve <app>=<commit>]" >&2
   echo "       nova apps install --review <app> | --record <app> <commit>" >&2
   exit 2
 }
@@ -109,7 +125,7 @@ if [[ -n ${1:-} && $1 != -* ]]; then
 fi
 
 mode=all
-confirm=() build='' sources='' only='' listed='' ask=0 fresh=0
+confirm=() build='' sources='' only='' listed='' ask=0 fresh=0 here=0
 declare -A approve=()
 while (($#)); do
   case $1 in
@@ -121,6 +137,7 @@ while (($#)); do
     --fresh) fresh=1 ;;
     --build) build=${2:-}; [[ -d $build ]] || usage; listed=$build/result; shift ;;
     --sources) sources=${2:-}; [[ -d $sources ]] || usage; shift ;;
+    --here) here=1 ;;
     --result) listed=${2:-}; [[ -n $listed ]] || usage; shift ;;
     --only) only=${2:-}; known_app "$only" || usage; shift ;;
     --approve)
@@ -145,6 +162,7 @@ while (($#)); do
   shift
 done
 [[ -z $only ]] || apps=("$only")
+((!here)) || [[ -n $build ]] || usage
 [[ $mode == check || $mode == behind ]] || ((EUID != 0)) || { echo "nova-apps-install: run this as yourself, not root" >&2; exit 1; }
 
 # "name<TAB>version" for each app, as the AUR has it now: asked for both,
@@ -425,9 +443,9 @@ approved() { # app dir
 }
 
 # The recipes and the builds: in /tmp, which no Flatpak app sees, or in
-# --build's folder, its caller's (nova-browser-install's is on disk, where
-# /tmp is in memory). Never where TMPDIR says: a TMPDIR in ~/.cache would let
-# a Flatpak app given that folder change the package as it is made.
+# --build's folder, its caller's (the build user's is on disk, where its /tmp
+# is in memory). Never where TMPDIR says: a TMPDIR in ~/.cache would let a
+# Flatpak app given that folder change the package as it is made.
 work=$(mktemp -d "${build:-/tmp}/.nova-apps.XXXXXX")
 # git and makepkg read none of the account's own settings: their home is an
 # empty folder in the work folder, and git has no settings file but the
@@ -499,9 +517,32 @@ build_package() { # app dir out
     [[ -f $file ]] && printf '%s\n' "$file"
 }
 
+# The app's package, built by a user that exists for the build alone
+# (nova-apps-build, as root through pkexec, which asks the person at the
+# computer nothing), from the recipe commit approved here, and the line it
+# lists it with: "built <app> <commit> <file>", its file in that user's
+# folder, or "held" (the recipe changed again since), "failed" or
+# "unreachable". pkexec hands on no environment: the proxy variables go as
+# words. The build's output goes to stderr.
+built_apart() { # app commit
+  local name line
+  local -a proxies=()
+  for name in http_proxy https_proxy all_proxy no_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY; do
+    [[ -z ${!name:-} ]] || proxies+=(--proxy "$name=${!name}")
+  done
+  line=$(pkexec "$BUILDER" "$1" --commit "$2" "${proxies[@]}" </dev/null) || true
+  if [[ $line =~ ^built\ $1\ $2\ /[^[:space:]]+$ || $line =~ ^(held|failed|unreachable)\ $1$ ]]; then
+    printf '%s\n' "$line"
+  else
+    echo "nova-apps-install: $1: the build user could not build it: what nova-apps-build or pkexec said above is why" >&2
+    echo "failed $1"
+  fi
+}
+
 failed=() held=() unreachable=() refused=()
 for app in "${todo[@]}"; do
-  [[ $mode == review ]] || echo "==> $app"
+  # Said once: the build user's run is a part of its caller's.
+  [[ $mode == review ]] || ((here)) || echo "==> $app"
   dir=$work/$app
   if ! git clone --quiet "$aur/$app.git" "$dir"; then
     unreachable+=("$app")
@@ -513,7 +554,15 @@ for app in "${todo[@]}"; do
     exit 0
   fi
   approved "$app" "$dir" || { held+=("$app") && result held "$app" && continue; }
-  if [[ -n $build ]]; then
+  if [[ -n $build ]] && ((!here)); then
+    line=$(built_apart "$app" "$(git -C "$dir" rev-parse HEAD)")
+    case ${line%% *} in
+      built) result "$line" ;;
+      held) held+=("$app") && result held "$app" ;;
+      unreachable) unreachable+=("$app") && result unreachable "$app" ;;
+      *) failed+=("$app") && result failed "$app" ;;
+    esac
+  elif [[ -n $build ]]; then
     if file=$(build_package "$app" "$dir" "$build"); then
       result built "$app" "$(git -C "$dir" rev-parse HEAD)" "$file"
     else

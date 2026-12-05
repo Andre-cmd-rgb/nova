@@ -38,7 +38,36 @@ setup() {
   # unfinished.
   export NOVA_UPDATE_APPLY=/usr/lib/nova/bin/nova-update-apply
   stub sudo 'echo "sudo ${1##*/} $2 $3 ${4##*/}" >>"$CALLS"; [[ ! -e $SCRATCH/refused ]] || { echo "nova update: the last update did not finish: nova update finishes it. Nothing was changed." >&2; exit 1; }'
+  build_user
   export PATH="$SCRATCH/bin:$PATH"
+}
+
+# The build user's half, for --build: pkexec runs nova-apps-build itself, as
+# this account, with an environment of pkexec's own (the caller's ID, a
+# PATH of its own) and the helper's seams, its folder linked into private/
+# as systemd links a DynamicUser's; systemd-run runs the build in place,
+# with what it is told to set and nothing else, the AUR this test's.
+build_user() {
+  export NOVA_APPS_BUILD=$REPO_ROOT/src/apps/bin/nova-apps-build
+  BUILT_IN=$SCRATCH/var/cache/private/nova-apps-build
+  mkdir -p "$BUILT_IN"
+  chmod 700 "$SCRATCH/var/cache/private"
+  ln -sfn private/nova-apps-build "$SCRATCH/var/cache/nova-apps-build"
+  stub pkexec 'echo "pkexec $*" >>"$CALLS"
+    [[ ! -e $SCRATCH/no-pkexec ]] || { echo "Error executing command as another user: Not authorized" >&2; exit 127; }
+    exec /usr/bin/env -i PATH="$SCRATCH/bin:/usr/bin" PKEXEC_UID="$(id -u)" CALLS="$CALLS" \
+      NOVA_APPS_BUILD_DIR="$SCRATCH/var/cache/nova-apps-build" NOVA_APPS_BUILD_LOCK="$SCRATCH/run/nova-apps-build.lock" \
+      NOVA_BIN='"$(printf %q "$REPO_ROOT/src/cli/bin")"' "$@"'
+  stub systemd-run 'printf "%s\n" "$@" >"$SCRATCH/unit"
+    env=()
+    while (($#)) && [[ $1 != -- ]]; do
+      case $1 in --setenv=*) env+=("${1#--setenv=}") ;; esac
+      shift
+    done
+    shift
+    [[ ! -e $SCRATCH/race ]] || /usr/bin/git -C "$SCRATCH/aur/google-chrome.git" -c user.name=AUR -c user.email=aur@example.org commit -q --allow-empty -m "again"
+    exec /usr/bin/env -i PATH="$SCRATCH/bin:/usr/bin" NOVA_AUR="$SCRATCH/aur" NOVA_AUR_REVIEWED="$SCRATCH/reviewed" "${env[@]}" "$@"'
+  stub systemctl 'echo "systemctl $*" >>"$CALLS"; [[ $1 != --quiet ]]'
 }
 
 teardown() { teardown_scratch; }
@@ -748,18 +777,21 @@ build_stub() {
   line=$(grep '^sudo ' "$CALLS")
   [[ $line =~ ^sudo\ (/tmp/nova-apps-out\.[A-Za-z0-9]+)/google-chrome-142\.0-1-x86_64\.pkg\.tar\ 700$ ]]
   folder=${BASH_REMATCH[1]}
+  # In a terminal, as the account: sudo, which installs it, is root at the
+  # account's word anyway.
+  fails grep -q '^pkexec' "$CALLS"
   [ ! -e "$folder" ]
   line=$(grep '^build in ' "$CALLS")
   [[ $line =~ ^build\ in\ (/[^ ]+/google-chrome),\ downloads\ in\ (/[^ ]+),\ from\ (/[^ ]+)$ ]]
   [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[3]}" ]
   [ "${BASH_REMATCH[2]}" = "${BASH_REMATCH[3]}" ]
   [[ ${BASH_REMATCH[1]} == /tmp/.nova-apps.*/google-chrome ]]
-  # A caller that says where the downloads go keeps them there
-  # (nova-browser-install, between its tries), and builds in the folder
-  # it builds into.
+  # The build user's own run (--here): told where the downloads go, it
+  # keeps them there (nova-browser-install, between its tries), and builds
+  # in the folder it builds into.
   : >"$CALLS"
   mkdir -p "$SCRATCH/src"
-  run apps --update --noconfirm --build "$SCRATCH/out" --sources "$SCRATCH/src"
+  run apps --update --noconfirm --build "$SCRATCH/out" --sources "$SCRATCH/src" --here
   [ "$status" -eq 0 ]
   grep -q "^build in $SCRATCH/out/.nova-apps.[A-Za-z0-9]*/google-chrome, downloads in $SCRATCH/src, from " "$CALLS"
 }
@@ -872,16 +904,83 @@ build_stub() {
   grep -qx 'git: LC_ALL=C.UTF-8' "$SCRATCH/seen"
 }
 
-@test "--build builds into the folder, installs nothing and remembers nothing yet" {
+@test "--build has the build user build it, installs nothing and remembers nothing yet" {
   build_stub
   echo "google-chrome 141.0-1" >>"$INSTALLED"
   run apps --update --build "$SCRATCH/out"
   [ "$status" -eq 0 ]
-  [ "$(cat "$SCRATCH/out/result")" = "built google-chrome $(git -C "$NOVA_AUR/google-chrome.git" rev-parse HEAD) $SCRATCH/out/google-chrome-142.0-1-x86_64.pkg.tar" ]
+  [ "$(cat "$SCRATCH/out/result")" = "built google-chrome $(git -C "$NOVA_AUR/google-chrome.git" rev-parse HEAD) $BUILT_IN/google-chrome/google-chrome-142.0-1-x86_64.pkg.tar" ]
+  [ -f "$BUILT_IN/google-chrome/google-chrome-142.0-1-x86_64.pkg.tar" ]
   fails grep -q sudo "$CALLS"
   [ ! -e "$NOVA_AUR_STATE/google-chrome" ]
   run apps --record google-chrome "$(git -C "$NOVA_AUR/google-chrome.git" rev-parse HEAD)"
   [ "$(cat "$NOVA_AUR_STATE/google-chrome")" = "$(git -C "$NOVA_AUR/google-chrome.git" rev-parse HEAD)" ]
+}
+
+# The follow-up to the recheck of 2026-12-05: git and makepkg ran as the
+# account, so a program that could write a folder first on its PATH
+# (~/.local/bin), or set BASH_ENV or LD_PRELOAD for the session, ran in the
+# build of the package root then installed. For nova update and the App
+# Center (--build), a user of its own builds it, with systemd's PATH and
+# nothing of the account's environment but its proxy.
+@test "--build: nothing of the account's, a makepkg first on its PATH or BASH_ENV, reaches the build; its proxy does" {
+  build_stub
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  local planted=$SCRATCH/home/.local/bin commit
+  mkdir -p "$planted"
+  printf '#!/bin/bash\necho "the account'"'"'s makepkg ran" >>%q\n/usr/bin/touch "$PKGDEST/google-chrome-142.0-1-x86_64.pkg.tar"\n' "$CALLS" >"$planted/makepkg"
+  chmod +x "$planted/makepkg"
+  # Said wherever bash reads it: the account's own run of this reads it,
+  # the build's must not.
+  printf 'echo "BASH_ENV ran in ${0##*/} with HOME=$HOME" >>%q\n' "$CALLS" >"$SCRATCH/bash-env"
+  commit=$(git -C "$NOVA_AUR/google-chrome.git" rev-parse HEAD)
+  PATH="$planted:$PATH" BASH_ENV=$SCRATCH/bash-env https_proxy=http://proxy.lan:3128 no_proxy='localhost, .lan' \
+    run apps --update --noconfirm --build "$SCRATCH/out"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SCRATCH/out/result")" = "built google-chrome $commit $BUILT_IN/google-chrome/google-chrome-142.0-1-x86_64.pkg.tar" ]
+  [ "$(built)" = "built google-chrome" ]
+  fails grep -q "the account's makepkg ran" "$CALLS"
+  fails grep -q "BASH_ENV ran in .* with HOME=$SCRATCH/var/cache" "$CALLS"
+  # Asked of the build user's helper: that app at the commit read here, and
+  # the proxy as words, which pkexec hands on no environment.
+  grep -qxF "pkexec $NOVA_APPS_BUILD google-chrome --commit $commit --proxy https_proxy=http://proxy.lan:3128 --proxy no_proxy=localhost, .lan" "$CALLS"
+  grep -qx -- --setenv=https_proxy=http://proxy.lan:3128 "$SCRATCH/unit"
+  grep -qx -- '--setenv=no_proxy=localhost, .lan' "$SCRATCH/unit"
+  fails grep -q -- '--setenv=BASH_ENV' "$SCRATCH/unit"
+}
+
+@test "--build: the build user builds the commit read here alone; a recipe that changed again before it cloned it waits" {
+  build_stub
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  touch "$SCRATCH/race"
+  run apps --update --noconfirm --build "$SCRATCH/out"
+  [ "$status" -eq 1 ]
+  [ "$(cat "$SCRATCH/out/result")" = "held google-chrome" ]
+  [[ $output == *"changed again since it was reviewed"* ]]
+  [ -z "$(built)" ]
+}
+
+@test "--build: a build the build user could not start fails, and says so; --here is only for its own run" {
+  build_stub
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  touch "$SCRATCH/no-pkexec"
+  run apps --update --noconfirm --build "$SCRATCH/out"
+  [ "$status" -eq 1 ]
+  [ "$(cat "$SCRATCH/out/result")" = "failed google-chrome" ]
+  [[ $output == *"google-chrome: the build user could not build it"* ]]
+  [ -z "$(built)" ]
+  run apps --update --here
+  [ "$status" -eq 2 ]
+}
+
+@test "--build offline: a recipe the account cannot download is unreachable, and the build user is never asked" {
+  build_stub
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  stub git 'exit 128'
+  run apps --update --noconfirm --build "$SCRATCH/out"
+  [ "$(cat "$SCRATCH/out/result")" = "unreachable google-chrome" ]
+  [[ $output != *"could not build"* ]]
+  fails grep -q '^pkexec' "$CALLS"
 }
 
 @test "--build holds a changed recipe, and builds it once that commit is approved" {
