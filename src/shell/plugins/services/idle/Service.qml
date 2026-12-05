@@ -5,15 +5,16 @@ import Quickshell.Wayland
 import qs.Commons
 import "../../../Commons/IdleTimes.js" as IdleTimes
 
-// What happens when no one is at the computer: the screensaver after
-// idle.screensaver seconds without input (shell.json, 180 by default), the
-// lock after idle.lock (300), 0 for never, read as Commons/IdleTimes.js
-// reads them for Settings and the CLI; the lock plugin turns the screens
-// off and on again. Nothing of it while Caffeine is on. Each step goes to
-// the journal as "nova idle <time> <step>", at info. The apps keeping the
-// screen awake are not logged here: nova-sessiond, which holds their wake
-// locks, logs each one taken and let go (at debug: a browser playing video
-// takes its wake lock and lets it go at each pause).
+// What happens when no one is at the computer: the lock after idle.lock
+// seconds without input (shell.json, 300 by default, 0 for never), read as
+// Commons/IdleTimes.js reads it for Settings and the CLI, and nothing before
+// it. The lock plugin then turns the screens off, idle.screenOff seconds
+// later plugged in and idle.screenOffOnBattery on battery, and on again.
+// Nothing of it while Caffeine is on or an app keeps the screen awake. Each
+// step goes to the journal as "nova idle <time> <step>", at info. The apps
+// keeping the screen awake are not logged here: nova-sessiond, which holds
+// their wake locks, logs each one taken and let go (at debug: a browser
+// playing video takes its wake lock and lets it go at each pause).
 Item {
   id: idle
 
@@ -21,7 +22,6 @@ Item {
   property var shell: null
 
   readonly property var times: shell && shell.shellConfig && shell.shellConfig.idle ? shell.shellConfig.idle : ({})
-  readonly property int saverAfter: IdleTimes.seconds(times.screensaver, "screensaver")
   readonly property int lockAfter: IdleTimes.seconds(times.lock, "lock")
 
   // Caffeine's switch, a file nova caffeine makes and removes and then asks
@@ -38,10 +38,6 @@ Item {
   // Someone's absence counts: the switch read, Caffeine off, and no app
   // keeping the screen awake.
   readonly property bool minding: switchRead && !caffeine && inhibitors.length === 0
-
-  // The screensaver this service started since the last input, which input
-  // takes away again.
-  property bool saverUp: false
 
   // Caffeine on battery lasts until the battery is low, so that a laptop left
   // with its lid shut does not run flat: then nova caffeine ends it. Low is
@@ -75,38 +71,12 @@ Item {
     if (!on) return
     // The battery going low ends it, and that has already happened.
     if (batteryLow) caffeineEnds.go()
-    if (saverUp) {
-      saverUp = false
-      saverOff.go()
-    }
   }
 
-  // An IdleMonitor counts with the timeout it was enabled with, so each is
-  // off for a moment as its time changes (nova idle lock, a new shell.json):
-  // the new time counts from then.
-  IdleMonitor {
-    id: saverWatch
-    property bool retiming: false
-    enabled: idle.minding && idle.saverAfter > 0 && !retiming
-    timeout: Math.max(1, idle.saverAfter)
-    respectInhibitors: true
-    onTimeoutChanged: {
-      retiming = true
-      retiming = false
-    }
-    onIsIdleChanged: {
-      idle.log("screensaver-monitor", isIdle ? "idle" : "active")
-      if (isIdle && idle.minding && idle.saverAfter > 0) {
-        idle.saverUp = true
-        saverOn.go()
-      } else if (!isIdle && idle.saverUp) {
-        // A key ends the screensaver by itself; the mouse ends it here.
-        idle.saverUp = false
-        saverOff.go()
-      }
-    }
-  }
-
+  // An IdleMonitor counts with the timeout it was enabled with, so it is off
+  // for a moment as its time changes (nova idle lock, a new shell.json): the
+  // new time counts from then. respectInhibitors: a Wayland idle inhibitor
+  // (a fullscreen video, a window tagged noidle) holds it off too.
   IdleMonitor {
     id: lockWatch
     property bool retiming: false
@@ -120,7 +90,6 @@ Item {
     onIsIdleChanged: {
       idle.log("lock-monitor", isIdle ? "idle" : "active")
       if (!isIdle || !idle.minding || idle.lockAfter <= 0) return
-      idle.saverUp = false
       locking.go()
     }
   }
@@ -138,19 +107,6 @@ Item {
       idle.log(step)
       running = true
     }
-  }
-
-  // nova-screensaver auto leaves it be under the lock, or while it shows.
-  Step {
-    id: saverOn
-    step: "screensaver"
-    command: ["nova-screensaver", "auto"]
-  }
-
-  Step {
-    id: saverOff
-    step: "screensaver-stop"
-    command: ["nova-screensaver", "stop"]
   }
 
   Step {

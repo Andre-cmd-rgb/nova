@@ -107,6 +107,14 @@ ShellRoot {
     given.push(service.screenOffAfter)
     check(JSON.stringify(given) === JSON.stringify([3000, 60000, 300000]),
       "shell.json's time plugged in; without one, a minute on battery and five plugged in: " + JSON.stringify(given))
+    // An older shell.json, with the screensaver's time in it: the same.
+    config = { idle: { screensaver: 180, lock: 300 } }
+    const older = [service.screenOffAfter]
+    service.onBattery = true
+    older.push(service.screenOffAfter)
+    service.onBattery = false
+    check(JSON.stringify(older) === JSON.stringify([300000, 60000]),
+      "  and the same from a shell.json that still has the screensaver's time: " + JSON.stringify(older))
     config = { idle: { screenOff: 3, screenOffOnBattery: 1 } }
     pluggedIn()
   }
