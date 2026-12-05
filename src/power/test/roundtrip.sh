@@ -940,13 +940,25 @@ chk "  and that state is cleared"          "$([[ -e $USBHID_STATE ]] && echo yes
 # device's control or delay, no state kept, the kernel's LED rule as it was.
 usb_now() { local d; for d in "$SYS_USB"/*/; do printf '%s %s %s\n' "${d%/}" "$(<"$d/power/control")" "$(<"$d/power/autosuspend_delay_ms")"; done; }
 before=$(usb_now)
-on_ac() { return 1; }
+on_ac() { echo on_ac >>"$T/on-ac-calls"; return 1; }
 USB_AUTOSUSPEND_ON_BAT=no
+rm -f "$T/on-ac-calls"
 usb_pm_battery; usb_added 3-1; usb_added 3-14
 chk "usb off: no device is touched on battery" "$(usb_now)" "$before"
 chk "  the receiver and Bluetooth stay awake" "$(cat "$SYS_USB/3-1/power/control" "$SYS_USB/3-14/power/control" | paste -sd' ')" "on on"
 chk "  nothing is recorded"                "$(find "$T" -maxdepth 1 \( -name 'usb-pm*' -o -name 'ignoreled-state' \) -printf '%f\n')" ""
 chk "  and keyboards' lights keep the kernel's rule" "$(cat "$USBHID_IGNORELED")" "0"
+chk "  a bind asks the EC nothing"         "$(cat "$T/on-ac-calls" 2>/dev/null)" ""
+# What an older policy let sleep before it was turned off (the state file of
+# a boot that began with it on, an update later) is put back at the next
+# run, once, as on AC.
+USB_AUTOSUSPEND_ON_BAT=yes; usb_pm_battery; USB_AUTOSUSPEND_ON_BAT=no
+chk "  turned off later: what the older policy let sleep" "$(cat "$SYS_USB/3-1/power/control")" "auto"
+usb_pm_battery
+chk "  is awake again at the next run"     "$(cat "$SYS_USB/3-1/power/control" "$SYS_USB/3-1/power/autosuspend_delay_ms" "$SYS_USB/3-14/power/control" | paste -sd' ')" "on 2000 on"
+chk "  and its record is gone"             "$(find "$T" -maxdepth 1 \( -name 'usb-pm*' -o -name 'ignoreled-state' \) -printf '%f\n')" ""
+chk "  as the kernel's LED rule is back"   "$(cat "$USBHID_IGNORELED")" "0"
+chk "  so nothing is left to the next"     "$(usb_now)" "$before"
 USB_AUTOSUSPEND_ON_BAT=yes
 unset -f on_ac
 # Set by hand before the unplug (usbhid.ignoreled=1 on the command line): AC

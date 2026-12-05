@@ -109,8 +109,9 @@ Usage: nova power [command] [args]
   gpu-toggle          whichever it is not
   gpu-mode [auto|off] print or set the policy for the card: auto puts it on
                       with AC and off on battery, off keeps it off on both
-  usb-added <dev>     on battery, let a USB device just plugged in autosuspend
-                      (udev runs this)
+  usb-added <dev>     a USB device just bound (udev runs this): on battery it
+                      may autosuspend (USB_AUTOSUSPEND_ON_BAT=yes), and a hub
+                      on a USB-C port that charges runs the policy again
 
   -h, --help          this message
 
@@ -1154,9 +1155,16 @@ usb_pm_device() {
   return 0
 }
 
+# Turned off (USB_AUTOSUSPEND_ON_BAT=no, the P1 Gen 4i's profile since
+# 12-05), nothing USB is changed on battery. What an older policy let sleep
+# before it was turned off, which its state file names, is put back as on AC,
+# once: the file goes with it.
 usb_pm_battery() {
   local dev
-  [[ $USB_AUTOSUSPEND_ON_BAT == yes ]] || return 0
+  if [[ $USB_AUTOSUSPEND_ON_BAT != yes ]]; then
+    usb_pm_ac
+    return 0
+  fi
   if [[ -w $USBHID_IGNORELED ]]; then
     [[ -e $USBHID_STATE ]] || cat "$USBHID_IGNORELED" >"$USBHID_STATE"
     echo 1 >"$USBHID_IGNORELED" 2>/dev/null
@@ -1215,7 +1223,9 @@ usb_pm_summary() {
 # gives power out. nova-powerd follows the side the run applies.
 usb_added() { # <device, 3-4>
   local last='' connector
-  on_ac || [[ $USB_AUTOSUSPEND_ON_BAT != yes ]] || usb_pm_device "$SYS_USB/$1"
+  # The setting first: the mains supply is an EC read (fact 56), and with
+  # autosuspend off its answer is no use.
+  [[ $USB_AUTOSUSPEND_ON_BAT != yes ]] || on_ac || usb_pm_device "$SYS_USB/$1"
   [[ $USB_C_CHARGER == battery ]] || return 0
   [[ $(cat "$SYS_USB/$1/bDeviceClass" 2>/dev/null) == 09 ]] || return 0
   connector=$(readlink -f "$SYS_USB/$1/port/connector" 2>/dev/null) || return 0

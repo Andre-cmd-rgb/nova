@@ -69,8 +69,9 @@ usage: nova power [command] [args]
   gpu-toggle          whichever it is not
   gpu-mode [auto|off] print or set the policy for the card: auto puts it on
                       with AC and off on battery, off keeps it off on both
-  usb-added <dev>     on battery, let a USB device just plugged in autosuspend
-                      (udev runs this)
+  usb-added <dev>     a USB device just bound (udev runs this): on battery it
+                      may autosuspend (USB_AUTOSUSPEND_ON_BAT=yes), and a hub
+                      on a USB-C port that charges runs the policy again
 
   -h, --help          this message
 ```
@@ -331,7 +332,7 @@ The LTR table is the useful part: an IP block advertising a short latency tolera
 4. Let both autosuspend and the controller sleeps: PC10 goes from 0% to about 70%, and the idle desktop drops from 10.7 W to 8.5 W.
 5. On battery `nova-power` now does that for every USB device the kernel left awake, with a 10 s delay for input devices, and leaves audio devices alone. It puts them back on AC.
 6. A USB keyboard with a light on was still awake: the kernel's `usbhid` will not suspend one while any of its LEDs is lit, and Nova turns Num Lock on. A NuPhy keyboard's 2.4 GHz dongle never slept in hours on battery, with PC10 at 0%. On battery `nova-power` sets `usbhid.ignoreled`, and the dongle slept 9 s later. A wired keyboard may put its lights out while it sleeps; AC puts the kernel's rule back.
-7. **The P1 Gen 4i's own hardware profile turns USB autosuspend off** since 2026-12-05 (`USB_AUTOSUSPEND_ON_BAT=no` in `50-nova-hw.conf`): Andre's keyboard and mouse receivers lagging each time they woke was the most annoying thing on that laptop. With it off nothing USB is changed on battery, neither a device's `power/control` and delay nor `usbhid.ignoreled`, and a device plugged in on battery is left as the kernel set it. The cost is the PC10 above, about 2 W at idle on battery. `USB_AUTOSUSPEND_ON_BAT=yes` in `/etc/nova/power.conf` lets the devices sleep again, on any computer the policy runs on.
+7. **The P1 Gen 4i's own hardware profile turns USB autosuspend off** since 2026-12-05 (`USB_AUTOSUSPEND_ON_BAT=no` in `50-nova-hw.conf`): Andre's keyboard and mouse receivers lagging each time they woke was the most annoying thing on that laptop. With it off nothing USB is changed on battery, neither a device's `power/control` and delay nor `usbhid.ignoreled`, and a device plugged in on battery is left as the kernel set it, with no read of the mains supply at its bind. What an older policy let sleep before it was turned off is woken at the next run, once, as on AC. The cost is the PC10 above, about 2 W at idle on battery. `USB_AUTOSUSPEND_ON_BAT=yes` in `/etc/nova/power.conf` lets the devices sleep again, on any computer the policy runs on.
 
 `nova power doctor` lists the USB devices that are awake too, as it was a USB device each time.
 
