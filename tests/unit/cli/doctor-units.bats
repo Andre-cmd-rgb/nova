@@ -108,7 +108,8 @@ units_that_fail() { # manager
 # lasts. So each of Nova's waits longer each time, but at most half the
 # five minutes up that make a unit well for the doctor (STEADY): a wait it
 # saw begin counts as the run up to the crash after it, and a longer one
-# would make a loop look well.
+# would make a loop look well. nova-sessiond holds the lock before sleep, so
+# its waits stay short: 5 s at most.
 @test "each unit of Nova's that systemd starts again waits longer each try, at most half the doctor's five minutes" {
   local file restart sec steps max steady n=0 wrong=()
   seconds() { # a time as a unit file has it: seconds, or "<n>s" or "<n>min"
@@ -128,6 +129,8 @@ units_that_fail() { # manager
     max=$(seconds "$(sed -n 's/^RestartMaxDelaySec=//p' "$file")")
     ((${steps:-0} > 0 && max > sec && max * 2 <= steady)) ||
       wrong+=("${file##*/}: RestartSec=$sec RestartSteps=${steps:-none} RestartMaxDelaySec=$max (seconds)")
+    [[ ${file##*/} != nova-sessiond.service ]] || ((max <= 5)) ||
+      wrong+=("nova-sessiond.service: a wait of up to $max s without the lock before sleep")
   done
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
   # powerd, sessiond, the speaker tuning, the memory reserve and the
