@@ -237,7 +237,7 @@ Nova's themes live in `/usr/share/nova/themes/`. A theme of the same name in `~/
 
 ### What a theme can and cannot do
 
-- **A palette cannot inject code.** Palette values may contain only hex, `rgb()`, words, numbers and a few separators, so a `colors.toml` can't inject code into the Lua, CSS or JSON it is rendered into.
+- **A palette cannot inject code.** Palette values may contain only hex, `rgb()`, words, numbers and a few separators, so a `colors.toml` can't inject code into the Lua, CSS or JSON it is rendered into. The sed script for Adwaita's folders (`adwaita-folders.sed`), where a value with `/` and `#` in it could add a command, runs sandboxed (`sed --sandbox`: no `e`, `r` or `w` command); a script sed refuses leaves GTK Adwaita.
 - **Files shipped ready-made are used as they are, and some are code.** Hyprland runs `hyprland.lua`, and a `foot.ini` can set the terminal's shell. A downloaded theme with more than a palette is a program, to install only from someone you trust.
 - Theming never needs root and never rebuilds an initramfs.
 - Nothing before the lock screen is themed.

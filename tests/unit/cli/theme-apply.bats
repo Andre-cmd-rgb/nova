@@ -76,6 +76,26 @@ s/#438de6/#00ff00/gI'
   [ ! -e "$XDG_DATA_HOME/icons/.Nova.tmp" ]
 }
 
+# A palette's value may hold `/` and `#`: an accent of `x/e #`, as an app given
+# ~/.cache could write the adaptive theme's kept colors, made
+# adwaita-folders.sed `s/#62a0ea/x/e #/gI`, and sed's e flag ran each icon's
+# matching line as a command; its w flag writes a file. sed runs sandboxed.
+@test "the theme's sed script for Adwaita's folders runs no command and writes no file" {
+  cd "$SCRATCH"
+  write_file "$XDG_DATA_DIRS/icons/Adwaita/scalable/places/folder.svg" "touch $SCRATCH/ran #62a0ea"
+  for script in 's/#62a0ea/x/e #/gI' "s/#62a0ea/#ff0000/w $SCRATCH/written"; do
+    write_file "$XDG_STATE_HOME/nova/current/theme/adwaita-folders.sed" "$script"
+    : >"$CALLS"
+    run "$REPO_ROOT/src/cli/bin/nova-theme-apply" gtk
+    [ "$status" -eq 0 ]
+    [ ! -e "$SCRATCH/ran" ]
+    [ ! -e "$SCRATCH/written" ]
+    [ "$(icon_theme)" = Adwaita ]
+    [ ! -e "$XDG_DATA_HOME/icons/.Nova.tmp" ]
+    [ ! -e "$XDG_DATA_HOME/icons/Nova" ]
+  done
+}
+
 @test "the icon theme Nova has Nova's cursors, found there before the Adwaita it inherits" {
   write_file "$XDG_DATA_DIRS/icons/Adwaita/scalable/places/folder.svg" '<path fill="#62a0ea"/>'
   write_file "$XDG_DATA_DIRS/icons/Nova/cursors/default" 'cursor'
