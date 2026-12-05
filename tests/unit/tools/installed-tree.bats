@@ -228,7 +228,7 @@ knob_read() { # path
     elif [[ $line != *'if ((EUID == 0)); then'* && $(sed -n "$((first - 1))p" "$file") != *'if ((EUID == 0)); then'* ]]; then
       wrong+=("$path: drops them, but not only as root")
     fi
-  done < <({ root_programs; self_elevated; } | sort -u)
+  done < <({ root_programs; elevated_programs; } | sort -u)
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
   [ "$checked" -ge 15 ]
 }
@@ -253,60 +253,367 @@ ENVIRONMENT=(
     for name in $(grep -v '^[[:space:]]*#' "$file" | grep -oE '\$\{[A-Z_][A-Z0-9_]*:-' | sed -E 's/^\$\{//; s/:-$//' | sort -u); do
       [[ $name == NOVA_* || " ${ENVIRONMENT[*]} " == *" $name "* ]] || wrong+=("$path: \${$name:-...}")
     done
-  done < <({ root_programs; self_elevated; } | sort -u)
+  done < <({ root_programs; elevated_programs; } | sort -u)
   [ "${#wrong[@]}" -eq 0 ] || { printf 'a seam the guard does not drop: %s\n' "${wrong[@]}"; false; }
 }
 
-# The programs that run themselves as root through sudo or pkexec, for a half
-# of theirs (nova usb's writer: sudo "$BASH" "$self" write <plan>).
-self_elevated() {
-  local file
-  while IFS= read -r file; do
-    head -n 1 "$file" | grep -q bash || continue
-    if grep -v '^[[:space:]]*#' "$file" | grep -qE '(sudo|pkexec)[^#]*"\$self"'; then echo "${file#"$ROOT"}"; fi
-  done < <(find "$ROOT/usr/bin" "$ROOT/usr/lib/nova" -type f -perm -u+x)
+# --- What installs, mounts, unpacks or runs a file as root ---
+#
+# A root program that installs, mounts, unpacks or runs a file must never
+# take one where an account can change it until root reads it (the security
+# sweep of 2026-12-04, B2 and B8). These checks find every program that runs
+# as root (root_set), every line of theirs that does one of those (SINKS),
+# and hold a registry of each program with such a line: how many it has, and
+# why each runs only a file of root's own (the review of 2026-12-04, W3).
+# Text cannot see a command run from a variable of another name than its
+# own, a function handed the command as a word, or eval of a string built
+# elsewhere: those are for review.
+
+# A file's lines as the shell reads its commands, a line for each: comments
+# gone, every quoted string with a space in it (a message, not a word of a
+# command) emptied, across lines too, though not a $( ) in one, which is
+# code; a here-document's lines emptied; and a for loop's list of words.
+code_of() { # file
+  awk '
+    function flushq(closing) { out = out (q ~ /[[:space:]]/ ? "" : q) closing; q = "" }
+    BEGIN { state = 0; sp = 0; here = "" }
+    {
+      line = $0
+      if (here != "") {
+        if (line ~ ("^\t*" here "$")) here = ""
+        print ""; next
+      }
+      if (state == 0 && sp == 0 && line ~ /^[[:space:]]*#/) { print ""; next }
+      out = ""; n = length(line); i = 1
+      while (i <= n) {
+        c = substr(line, i, 1)
+        if (state == 0) {
+          if (c == "\\") { out = out substr(line, i, 2); i += 2; continue }
+          if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[[:space:];&|(]/)) break
+          if (c == "\"") { state = 1; out = out "\""; q = ""; i++; continue }
+          if (c == "\047") { state = 2; out = out "\047"; q = ""; i++; continue }
+          if (sp > 0 && c == "(") depth[sp]++
+          if (sp > 0 && c == ")" && --depth[sp] == 0) { sp--; out = out ")"; state = 1; i++; continue }
+          out = out c; i++; continue
+        }
+        if (state == 1) {
+          if (c == "\\") { q = q substr(line, i, 2); i += 2; continue }
+          if (c == "\"") { flushq("\""); state = 0; i++; continue }
+          if (c == "$" && substr(line, i + 1, 1) == "(" && substr(line, i + 2, 1) != "(") {
+            flushq(""); out = out "$("; depth[++sp] = 1; state = 0; i += 2; continue
+          }
+          q = q c; i++; continue
+        }
+        if (c == "\047") { flushq("\047"); state = 0; i++; continue }
+        q = q c; i++
+      }
+      if (state != 0) q = q "\n"
+      if (state == 0 && match(out, /<<-?[[:space:]]*["\047]?[A-Za-z_][A-Za-z0-9_]*/) && substr(out, RSTART, 3) != "<<<") {
+        here = substr(out, RSTART, RLENGTH); sub(/^<<-?[[:space:]]*["\047]?/, "", here)
+      }
+      print out
+    }' "$1" | sed -E 's/^([[:space:]]*)for[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]+in[[:space:]][^;]*;[[:space:]]*do([[:space:]]|$)/\1do\2/'
 }
 
-# A command that installs, mounts or runs a file as root: pacman's -U, a loop
-# mount or losetup, a chroot or systemd-nspawn into one (nova usb runs the
-# ISO's installer in a chroot). Text cannot see one run through a variable
-# or a function of another name, nor a script read with source.
-FILE_SINKS='(^|[[:space:];&|(])(pacman[[:space:]][^#]*-U\b|pacman[[:space:]][^#]*--upgrade|losetup|mount[[:space:]][^#]*\bloop\b|(arch-)?chroot[[:space:]]|systemd-nspawn)'
-# The root programs with one, each with the test that shows it copies what an
-# account hands it into a folder of root's own and checks that copy, never
-# the account's file, which its owner could change until root reads it
-# (nova-patch-apply's "a copy is checked, not its source"; the security
-# sweep of 2026-12-04, B2 and B8): path|test file|test name. Each copies
-# with dd's iflag=nofollow,nonblock (copy_file), which follows no link and
-# waits for nothing: cp, even cp -RP, opens a FIFO swapped in after it looked
-# and hangs root, and waits out a lease (the review of 2026-12-04, W2).
-ROOT_COPIES=(
-  "/usr/lib/nova/bin/nova-update-apply|tests/unit/cli/update-apply.bats|nothing of a package is read before root copies it: one swapped for a FIFO or a link meanwhile is refused at once"
-  "/usr/lib/nova/bin/nova-usb|tests/unit/installer/usb.bats|the writer's ISO is a copy of root's own, checked there against the hash the wizard saw and Nova's signature"
+# A command that installs, mounts, unpacks or runs a file, at a word's start
+# (W): pacman's or pacstrap's -U, by any name ("$PACMAN", "${PACMAN[@]}"); a
+# mount (a file is loop-mounted by mount alone), losetup, kpartx, a chroot or
+# a container of one, systemd-dissect, unsquashfs, unzip, guestmount; tar's,
+# bsdtar's or cpio's extract; a kernel module or a kernel by its file
+# (insmod, kexec); an image or a root given to a unit or to systemd-run; and
+# bash, sh or eval given a word from a variable, "$BASH" too, and source or
+# . at a command's start (C; jq's --arg source "$x" is no command).
+W='(^|[^A-Za-z0-9_.-])'
+E='([[:space:]]|$)'
+C='(^|[;&|({!]|\$\(|(then|do|else|exec|sudo|env|if|while|until|time)[[:space:]])[[:space:]]*'
+SINK_FORMS=(
+  "${W}\"?\\\$?\\{?[A-Za-z_]*([Pp][Aa][Cc][Mm][Aa][Nn]|[Pp][Aa][Cc][Ss][Tt][Rr][Aa][Pp])[A-Za-z_]*(\\[@\\])?\\}?\"?[[:space:]]+([^;&|]*[[:space:]])?(-[A-Za-z]*U[A-Za-z]*|--upgrade)${E}"
+  "${W}(mount|losetup|kpartx|chroot|arch-chroot|systemd-nspawn|systemd-dissect|unsquashfs|unzip|guestmount|insmod|kexec)${E}"
+  "${W}(bsdtar|tar)[[:space:]]+([^;&|]*[[:space:]])?(-[A-Za-z]*x[A-Za-z]*|x[A-Za-z]*|--extract|--get)${E}"
+  "${W}(bsdcpio|cpio)[[:space:]]+([^;&|]*[[:space:]])?(-[A-Za-z]*i[A-Za-z]*|--extract)${E}"
+  "(RootImage|MountImages|ExtensionImages|RootDirectory|ExtensionDirectories)="
+  "${W}(bash|sh|dash|zsh|eval)[[:space:]]+(-[A-Za-z]+[[:space:]]+)*\"?\\\$"
+  "${C}(source|\\.)[[:space:]]+\"?\\\$"
+  "\"?\\\$\\{?BASH\\}?\"?[[:space:]]+(-[A-Za-z]+[[:space:]]+)*\"?\\\$"
+)
+SINKS=$(IFS='|'; echo "${SINK_FORMS[*]}")
+
+# What a line runs through sudo, pkexec, run0 or doas: the first word after
+# them that is none of their options (and its argument), env, a NAME=value,
+# or a shell; nothing for one that only asks for the password (sudo -v).
+elevated_word() { # line
+  local -a words
+  local i=0
+  read -ra words <<<"$(sed -E "s/.*${W}(sudo|pkexec|run0|doas)[[:space:]]+//" <<<"$1")"
+  while ((i < ${#words[@]})); do
+    case ${words[i]} in
+      -u | -g | -C | -D | -h | -p | -r | -t | -T | -U | --user | --group | --chdir | --prompt) i=$((i + 2)); continue ;;
+      -* | env | [A-Za-z_]*=*) ;;
+      '"$BASH"' | '$BASH' | '"${BASH}"' | bash | sh | */bin/bash | */bin/sh) ;;
+      *) printf '%s\n' "${words[i]//\"/}"; return ;;
+    esac
+    i=$((i + 1))
+  done
+}
+
+# The calls through sudo, pkexec, run0 or doas in one program of Nova's, at
+# <path> in the tree, as "<what runs as root> <line>": the program itself
+# ($0, $self, ${BASH_SOURCE[0]}, or a variable set to its own path),
+# another of Nova's (by its path, or a variable whose first assignment ends
+# in one), "system:<name>" for a command of the system's, "-" for a call
+# that runs nothing (sudo -v), or "?" where the text does not say.
+elevations_in() { # file path
+  local file=$1 path=$2 n line word name value target
+  while IFS=: read -r n line; do
+    word=$(elevated_word "$line")
+    case $word in
+      '') target=- ;;
+      '$0' | '$self' | '${BASH_SOURCE[0]}' | '${BASH_SOURCE}') target=$path ;;
+      '$'*)
+        name=${word#\$}; name=${name#\{}; name=${name%\}}
+        value=$(code_of "$file" | grep -m 1 -E "^[[:space:]]*(local |readonly |declare -[a-z]+ )?$name=" || true)
+        value=$(grep -oE '/nova-[A-Za-z0-9_.-]+' <<<"$value" | tail -n 1 || true)
+        if [[ -z $value ]]; then target='?'
+        elif [[ ${value#/} == "${path##*/}" ]]; then target=$path
+        else
+          target=$(cd "$ROOT" && find usr/lib/nova usr/bin -type f -name "${value#/}" 2>/dev/null | head -n 1)
+          if [[ -n $target ]]; then target=/$target; else target='?'; fi
+        fi
+        ;;
+      /usr/lib/nova/* | /usr/bin/nova*) target=$word ;;
+      [a-z]*) target=system:$word ;;
+      *) target='?' ;;
+    esac
+    echo "$target $n"
+  done < <(code_of "$file" | grep -nE "${W}(sudo|pkexec|run0|doas)[[:space:]]" || true)
+}
+
+# Every such call in the bash programs of the tree, as "<program> <what
+# runs as root> <line>".
+elevations() {
+  local file path
+  while IFS= read -r file; do
+    head -n 1 "$file" | grep -q bash || continue
+    path=${file#"$ROOT"}
+    elevations_in "$file" "$path" | sed "s|^|$path |"
+  done < <(find "$ROOT/usr/bin" "$ROOT/usr/lib/nova" "$ROOT/usr/share/nova" -type f -perm -u+x 2>/dev/null | sort)
+}
+
+# The programs of Nova's that a program runs as root through sudo, pkexec,
+# run0 or doas: itself (nova usb's writer, nova power, nova dns) or a helper.
+elevated_programs() {
+  elevations | awk '$2 ~ /^\// { print $2 }' | sort -u
+}
+
+# Every program the tree runs as root: root_programs, the elevated ones, and
+# every program of Nova's that one of those names by its path.
+root_set() {
+  { root_programs; elevated_programs; } | sort -u | {
+    local -A seen=()
+    local -a queue=()
+    local path next
+    mapfile -t queue
+    while ((${#queue[@]})); do
+      path=${queue[0]}
+      queue=("${queue[@]:1}")
+      [[ -z ${seen[$path]:-} ]] || continue
+      seen[$path]=1
+      echo "$path"
+      [[ -f $ROOT$path ]] && head -n 1 "$ROOT$path" | grep -q bash || continue
+      while IFS= read -r next; do
+        [[ ! -f $ROOT$next || ! -x $ROOT$next ]] || queue+=("$next")
+      done < <(code_of "$ROOT$path" | grep -oE '/usr/lib/nova/[A-Za-z0-9/_.-]*[A-Za-z0-9_-]' | sort -u)
+    done
+  } | sort
+}
+
+# The programs of Nova's run as root that are not bash, which these checks
+# cannot read: each with its sources, which must start no other program,
+# and what it does (path|source folder|what). The tree has them as stand-ins.
+NOT_BASH=(
+  "/usr/lib/nova/nova-powerd|src/power/daemon/src|reads sysfs and root's settings, and writes sysfs"
+  "/usr/lib/nova/bin/nova-undervolt|src/power/undervolt/src|writes the CPU's voltage offset, from root's settings"
+  "/usr/lib/nova/nova-memory-pressure|src/memory/src|reads the kernel's memory pressure, and sets its reserve"
 )
 
-@test "every root program that installs, mounts or runs a file checks a copy of root's own, as its test shows" {
-  local path file entry tests name found=0 wrong=()
+# The root programs with a line that installs, mounts, unpacks or runs a
+# file, each with how many lines of its code have one (code_of), and why each
+# runs only a file of root's own. ROOT_COPIES copy what an account hands them
+# into a folder of root's own and check that copy, never the account's file,
+# which its owner could change until root reads it, as their test shows
+# (path|lines|test file|test name); each copies with copy_file, dd's
+# iflag=nofollow,nonblock, which follows no link and waits for nothing (cp,
+# even cp -RP, opens a FIFO swapped in after it looked, and hangs root). The
+# lines of ROOT_OWN run only files no account can write (path|lines|which).
+# A line added or gone fails the check until its count is put right, and so
+# until someone has read it.
+ROOT_COPIES=(
+  "/usr/lib/nova/bin/nova-update-apply|1|tests/unit/cli/update-apply.bats|nothing of a package is read before root copies it: one swapped for a FIFO or a link meanwhile is refused at once"
+  "/usr/lib/nova/bin/nova-usb|20|tests/unit/installer/usb.bats|the writers mount no ISO but the copy checked_iso checked"
+)
+ROOT_OWN=(
+  # Its settings in /etc/nova, and debugfs.
+  "/usr/lib/nova/bin/nova-power|2|sources /etc/nova/power.conf and mounts debugfs"
+  # nova-patch-ram, from its own folder in /usr/lib/nova.
+  "/usr/lib/nova/nova-patch-apply|1|sources nova-patch-ram beside it"
+)
+
+@test "every program the tree runs as root is found, those that run themselves as root through sudo or pkexec too" {
+  local set unnamed
+  set=$(root_set)
+  # A polkit helper, one run through sudo, three that run themselves, and
+  # one only another root program names.
+  grep -qx /usr/lib/nova/nova-apps-apply <<<"$set"
+  grep -qx /usr/lib/nova/bin/nova-update-apply <<<"$set"
+  grep -qx /usr/lib/nova/bin/nova-usb <<<"$set"
+  grep -qx /usr/lib/nova/bin/nova-power <<<"$set"
+  grep -qx /usr/lib/nova/bin/nova-dns <<<"$set"
+  grep -qx /usr/lib/nova/bin/nova-session-start <<<"$set"
+  # Every call through sudo, pkexec, run0 or doas says what it runs.
+  unnamed=$(elevations | awk '$2 == "?"')
+  [ -z "$unnamed" ] || { echo "runs as root what the text does not name: $unnamed"; false; }
+  [ "$(elevations | awk '$2 ~ /^\//' | wc -l)" -ge 20 ]
+}
+
+@test "the class check reads what runs as root, and sees through a sudo, a variable and a message" {
+  local sample=$BATS_TEST_TMPDIR/sample
+  cat >"$sample" <<'EOF'
+#!/bin/bash
+helper=/usr/lib/nova/nova-patch-apply
+self=$(realpath -e -- "${BASH_SOURCE[0]}")
+sudo -- env A=1 "$BASH" "$self" write
+pkexec "$helper" add
+exec sudo "$0" --root
+doas -u root /usr/lib/nova/bin/nova-usb write
+reason=$(pkexec pacman -Rns -- "$package")
+pkexec "$elsewhere"
+sudo -v
+die "run sudo pacman -U by hand"
+EOF
+  [ "$(elevations_in "$sample" /usr/lib/nova/bin/nova-x | tr '\n' ' ')" = \
+    "/usr/lib/nova/bin/nova-x 4 /usr/lib/nova/nova-patch-apply 5 /usr/lib/nova/bin/nova-x 6 /usr/lib/nova/bin/nova-usb 7 system:pacman 8 ? 9 - 10 " ]
+  # The review's five, which the list of 2026-12-04 passed, and the rest.
+  cat >"$sample" <<'EOF'
+  mount -o ro -- "$target" /mnt
+  "$PACMAN" -U --noconfirm "$target"
+  bsdtar -xpf "$target" -C /
+  unsquashfs -f -d / "$target"
+  bash "$target"
+  "${PACMAN[@]}" --upgrade "$f"
+  pacstrap -U /mnt "$f"
+  transaction "$@" pacman -U --needed "${packages[@]}"
+  tar -C / -xf "$f"
+  cpio -idm <"$f"
+  losetup -fP "$f"
+  systemd-dissect --mount "$f" /mnt
+  systemd-run -p RootImage="$f" true
+  arch-chroot /mnt true
+  insmod "$f"
+  "$BASH" "$f"
+  [[ -r $conf ]] && . "$conf"
+  eval "$(cat "$f")"
+  out="$(mount -o loop "$f" /mnt 2>&1)"
+  source "$f"
+EOF
+  [ "$(code_of "$sample" | grep -cE "$SINKS")" -eq 20 ]
+  # Messages, comments, here-documents and look-alikes.
+  cat >"$sample" <<'EOF'
+  die "run sudo pacman -U $f by hand"
+  echo 'mount it: sudo mount x'
+  # mount "$f"
+  mountpoint -q /mnt
+  umount "$WORK/iso"
+  pacman-key --init
+  pacman -Qqp "$copy"
+  jq -cn --arg source "$source" '{}'
+  tar -cf "$out" -C "$dir" .
+  for tool in sudo chroot mount umount; do
+  cat <<NOTE
+It can't mount "$f"
+NOTE
+  echo done
+EOF
+  [ -z "$(code_of "$sample" | grep -nE "$SINKS")" ]
+  [ "$(code_of "$sample" | wc -l)" -eq 14 ]
+}
+
+@test "every program of Nova's run as root is bash, which these checks read, or is named with sources that start nothing" {
+  local set path file entry src wrong=()
+  set=$(root_set)
+  while IFS= read -r path; do
+    file=$ROOT$path
+    if [[ ! -f $file ]]; then
+      [[ $path != /usr/lib/nova/* ]] || wrong+=("$path: runs as root, and is not in the tree")
+      continue
+    fi
+    ! head -n 1 "$file" | grep -q bash || continue
+    if ! entry=$(printf '%s\n' "${NOT_BASH[@]}" | grep -m 1 -F "$path|"); then
+      wrong+=("$path: runs as root, is not bash, and NOT_BASH does not name it")
+      continue
+    fi
+    IFS='|' read -r _ src _ <<<"$entry"
+    if [[ ! -d $REPO_ROOT/$src ]]; then
+      wrong+=("$path: NOT_BASH's $src is no folder")
+    elif grep -rnE 'process::Command|Command::new|libc::(exec|posix_spawn|system)|nix::unistd::exec' --include='*.rs' "$REPO_ROOT/$src"; then
+      wrong+=("$path: its sources, $src, start another program")
+    fi
+  done <<<"$set"
+  for entry in "${NOT_BASH[@]}"; do
+    grep -qxF "${entry%%|*}" <<<"$set" || wrong+=("${entry%%|*}: named in NOT_BASH, and does not run as root")
+  done
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+}
+
+@test "every line of a root program that installs, mounts, unpacks or runs a file is counted, with why it runs only root's own" {
+  local set path file lines entry count tests name found=0 wrong=()
+  set=$(root_set)
   while IFS= read -r path; do
     file=$ROOT$path
     [[ -f $file ]] && head -n 1 "$file" | grep -q bash || continue
-    grep -v '^[[:space:]]*#' "$file" | grep -qE "$FILE_SINKS" || continue
+    lines=$(code_of "$file" | grep -cE "$SINKS" || true)
+    ((lines)) || continue
     found=$((found + 1))
-    if ! entry=$(printf '%s\n' "${ROOT_COPIES[@]}" | grep -m 1 -F "$path|"); then
-      wrong+=("$path: installs, mounts or runs a file as root, and ROOT_COPIES names no test that it checks a copy of root's own")
+    if entry=$(printf '%s\n' "${ROOT_COPIES[@]}" | grep -m 1 -F "$path|"); then
+      IFS='|' read -r _ count tests name <<<"$entry"
+      grep -qxF "@test \"$name\" {" "$REPO_ROOT/$tests" || wrong+=("$path: $tests has no test \"$name\"")
+      sed -n '/^copy_file() {/,/^}/p' "$file" | grep -qE '(^|[[:space:]])dd[[:space:]][^#]*iflag=nofollow,nonblock' ||
+        wrong+=("$path: has no copy_file that copies with dd's iflag=nofollow,nonblock")
+      code_of "$file" | grep -vE '^copy_file\(\)' | grep -qE "${W}copy_file[[:space:]]" ||
+        wrong+=("$path: copies nothing with copy_file")
+    elif entry=$(printf '%s\n' "${ROOT_OWN[@]}" | grep -m 1 -F "$path|"); then
+      IFS='|' read -r _ count _ <<<"$entry"
+    else
+      wrong+=("$path: installs, mounts, unpacks or runs a file as root, and neither ROOT_COPIES nor ROOT_OWN names it:" "$(code_of "$file" | grep -nE "$SINKS")")
       continue
     fi
-    IFS='|' read -r _ tests name <<<"$entry"
-    grep -qxF "@test \"$name\" {" "$REPO_ROOT/$tests" || wrong+=("$path: $tests has no test \"$name\"")
-    grep -v '^[[:space:]]*#' "$file" | grep -qE '(^|[[:space:];&|(])dd[[:space:]][^#]*iflag=nofollow,nonblock' ||
-      wrong+=("$path: copies nothing with dd's iflag=nofollow,nonblock, which follows no link and waits for nothing")
-  done < <({ root_programs; self_elevated; } | sort -u)
-  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
-  # Both, and each entry still one of them.
-  [ "$found" -ge 2 ]
-  for entry in "${ROOT_COPIES[@]}"; do
+    [[ $lines == "$count" ]] ||
+      wrong+=("$path: has $lines such lines, where its entry says $count; read them, then put the count right:" "$(code_of "$file" | grep -nE "$SINKS")")
+  done <<<"$set"
+  for entry in "${ROOT_COPIES[@]}" "${ROOT_OWN[@]}"; do
     path=${entry%%|*}
-    grep -v '^[[:space:]]*#' "$ROOT$path" | grep -qE "$FILE_SINKS" || wrong+=("$path is named in ROOT_COPIES, and has no such command")
+    grep -qxF "$path" <<<"$set" || wrong+=("$path: named in ROOT_COPIES or ROOT_OWN, and does not run as root")
+    [[ ! -f $ROOT$path ]] || code_of "$ROOT$path" | grep -qE "$SINKS" || wrong+=("$path: named in ROOT_COPIES or ROOT_OWN, and has no such line")
   done
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+  [ "$found" -ge 4 ]
+}
+
+@test "no unit, hook or rule, and nothing a program runs as root by name, installs, mounts, unpacks or runs a file" {
+  local program target n line wrong=()
+  while IFS= read -r line; do
+    wrong+=("$line")
+  done < <(
+    {
+      sed -nE 's/^Exec[A-Za-z]*=[-@:+!|]*//p' "$ROOT"/usr/lib/systemd/system/*.service "$ROOT"/usr/lib/systemd/system/*.d/*.conf
+      grep -hE '^(RootImage|MountImages|ExtensionImages|RootDirectory|ExtensionDirectories)=' "$ROOT"/usr/lib/systemd/system/*.service "$ROOT"/usr/lib/systemd/system/*.d/*.conf
+      sed -nE 's/^Exec *= *//p' "$ROOT"/usr/share/libalpm/hooks/*.hook
+      grep -ohE '(RUN\+=|PROGRAM==?|IMPORT\{program\}==?)"[^"]+' "$ROOT"/usr/lib/udev/rules.d/*.rules | sed 's/^[^"]*"//'
+    } 2>/dev/null | grep -E "$SINKS" || true
+  )
+  while read -r program target n; do
+    [[ $target == system:* ]] || continue
+    line=$(code_of "$ROOT$program" | sed -n "${n}p")
+    ! grep -qE "$SINKS" <<<"$line" || wrong+=("$program:$n: $line")
+  done < <(elevations)
+  [ "${#wrong[@]}" -eq 0 ] || { printf 'installs, mounts or runs a file as root: %s\n' "${wrong[@]}"; false; }
 }

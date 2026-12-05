@@ -16,6 +16,10 @@ set -euo pipefail
 # which /bin, /sbin and /usr/sbin link to. Before that, the caller's PATH
 # finds pkexec.
 ((EUID != 0)) || export PATH=/usr/bin
+# As root it reads nothing of the environment named NOVA_, as no program of
+# Nova's run as root does (tests/unit/tools/installed-tree.bats); pkexec
+# empties it anyway.
+if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
 nm_conf=/etc/NetworkManager/conf.d/20-nova-dns.conf
 resolved_conf=/etc/systemd/resolved.conf
