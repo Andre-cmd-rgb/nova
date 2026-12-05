@@ -14,7 +14,7 @@ var LIMIT = 64
 // The most characters of an app's words the window shows: a title, a
 // button's words, a filter's or a choice's name, as nova-sessiond caps them
 // (filechooser.rs's STRING) before they come; a 32 MiB title held the
-// shell up for 14 s. An id or a glob longer is passed over.
+// shell up for 14 s. An id longer is passed over (a glob, plainGlob).
 var CAP = 256
 
 // ---------------------------------------------------------------- the words
@@ -67,6 +67,13 @@ function short(value) {
 // closes, and each wildcard more can multiply what a match costs.
 var GLOB_WILDCARDS = 3
 var GLOB_LENGTH = 64
+
+// The most globs the window takes, every filter's together, and one
+// filter's, as nova-sessiond sends them (filechooser.rs's GLOBS and
+// GLOBS_PER_FILTER, a MIME type's own globs first): the globs past a
+// filter's cap are not kept, and the filters past the whole cap not shown.
+var GLOBS = 4096
+var GLOBS_PER_FILTER = 512
 
 // The characters of <text> as their code points, a pair of UTF-16 halves
 // one, as Rust counts a string's characters.
@@ -186,10 +193,13 @@ function parse(line) {
   if (MODES.indexOf(said.mode) < 0 || !plainPath(said.folder)) return null
 
   var filters = []
+  var globCount = 0
   list(said.filters).forEach(function (f) {
     if (f === null || typeof f !== "object" || typeof f.name !== "string") return
-    var globs = list(f.globs).filter(plainGlob)
-    filters.push({ name: capped(f.name), globs: globs })
+    var given = Array.isArray(f.globs) ? f.globs.slice(0, GLOBS) : []
+    var globs = given.filter(plainGlob).slice(0, GLOBS_PER_FILTER)
+    globCount += globs.length
+    if (globCount <= GLOBS) filters.push({ name: capped(f.name), globs: globs })
   })
 
   var choices = []

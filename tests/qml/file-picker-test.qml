@@ -241,6 +241,14 @@ ShellRoot {
     var costly = m.parse(JSON.stringify(pick({ filters: [{ name: "Costly", globs: ["*?".repeat(20) + ".0", "*?*?.x", "*." + "x".repeat(63), "*.tar.gz", "a?b*c?", "*." + "x".repeat(62)] }] })))
     check(costly.filters[0].globs.join() === "*.tar.gz,a?b*c?,*." + "x".repeat(62),
       "a glob of more than 3 wildcards, or longer than 64 characters, is passed over: " + costly.filters[0].globs.length + " kept")
+    // R153: the same caps as nova-sessiond's: 512 globs a filter, 4096 in
+    // all, the filters past them not shown.
+    var many = function (n, tag) { var g = []; for (var i = 0; i < n; i++) g.push("*." + tag + i); return g }
+    var wide = []
+    for (var w = 0; w < 9; w++) wide.push({ name: "W" + w, globs: many(600, "w" + w + "x") })
+    var capped = m.parse(JSON.stringify(pick({ filters: wide })))
+    check(capped.filters.length === 8 && capped.filters.every(function (f) { return f.globs.length === 512 }) && capped.filters[0].globs[0] === "*.w0x0",
+      "a filter's first 512 globs are kept, and the filters past 4096 in all are not shown: " + capped.filters.length)
     var started = Date.now()
     var matched = m.globMatches("*?".repeat(6) + ".", "Quarterly report for the board 2026.pdf")
     var took = Date.now() - started
