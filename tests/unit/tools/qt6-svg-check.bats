@@ -298,10 +298,11 @@ candidate_repo() { # package...
     echo "%NAME%" >"$dir/$name/desc"
   done
   tar -czf "$SCRATCH/nova.db" -C "$dir" "$@"
-  cat >"$SCRATCH/bin/gh" <<'STUB'
+  printf 'version = "1.1.0-rc.2"\narch_date = "2026/12/01"\nnova_repo = "https://packages.example/v1.1.0-rc.2"\n' >"$SCRATCH/release.toml"
+  cat >"$SCRATCH/bin/gh" <<STUB
 #!/bin/bash
-[[ $* == "release download v1.1.0-rc.2 --pattern release.toml --output -" ]] || { echo "gh's stand-in takes no $*" >&2; exit 1; }
-printf 'version = "1.1.0-rc.2"\narch_date = "2026/12/01"\nnova_repo = "https://packages.example/v1.1.0-rc.2"\n'
+[[ \$* == "release download v1.1.0-rc.2 --pattern release.toml --output -" ]] || { echo "gh's stand-in takes no \$*" >&2; exit 1; }
+cat "$SCRATCH/release.toml"
 STUB
   cat >"$SCRATCH/bin/curl" <<STUB
 #!/bin/bash
@@ -337,6 +338,32 @@ STUB
   CANDIDATE=v1.1.0-rc.2 run run_step ''
   [ "$status" -ne 0 ]
   [ ! -e "$SCRATCH/output" ]
+  # A nova_repo that is not a release's folder of an https:// host goes to
+  # no curl.
+  candidate_repo qt6-svg-6.12.1-1.1
+  printf '#!/bin/bash\necho "curl $*" >>"%s/calls"\nexit 22\n' "$SCRATCH" >"$SCRATCH/bin/curl"
+  local repo
+  for repo in 'file:///etc/passwd' 'http://packages.example/v1.1.0-rc.2' 'https://packages.example/v1.1.0-rc.2 -o /tmp/x' \
+    'https://packages.example/other/v1.1.0-rc.2' 'https://packages.example/v1.1.0-rc.2/../x'; do
+    sed -i "s#^nova_repo = .*#nova_repo = \"$repo\"#" "$SCRATCH/release.toml"
+    CANDIDATE=v1.1.0-rc.2 run run_step ''
+    [ "$status" -eq 1 ]
+    [[ $output == "::error::v1.1.0-rc.2's release.toml has no nova_repo of a release's folder: '$repo'" ]]
+  done
+  fails grep -q '^curl' "$SCRATCH/calls"
+  # The input is a candidate's tag before gh or git hears it: -R would
+  # take gh to another repository.
+  sed -n '/^  tag:$/,/^  [a-z0-9-]*:$/p' "$wf/promote.yml" | grep -E '^      - (name|id): ' | grep -m 2 -E "candidate's tag|qt6-svg" |
+    diff - <(printf '%s\n' "      - name: The input is a candidate's tag" '      - id: qt6-svg')
+  take_step promote.yml tag "The input is a candidate's tag"
+  local candidate
+  for candidate in '-R x/y' '--repo=x/y' 'v1.1.0' 'v1.1.0-rc.2 -R x/y' 'v1.1.0-rc.2/../x'; do
+    CANDIDATE=$candidate run run_step ''
+    [ "$status" -eq 1 ]
+    [ "$output" = "::error::$candidate is not a candidate tag" ]
+  done
+  CANDIDATE=v1.1.0-rc.2 run run_step ''
+  [ "$status" -eq 0 ]
 }
 
 # daily.yml's issue on qt6-svg.yml's answer, against a stand-in gh that
