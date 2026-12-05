@@ -1,22 +1,23 @@
 //! Nova's wallpapers drawn again at the size of the screens.
 //!
-//! The nova-wallpapers package draws each theme's wallpaper at 3840x2400
-//! (`wallpaper::SHIPPED`), and that picture is shown at once. When one of
+//! The nova-wallpapers package draws each theme's three wallpapers at
+//! 3840x2400 (`wallpaper::SHIPPED`), and that picture is shown at once. When one of
 //! them is the background and the screens are another size, the same picture
 //! is drawn again at their size, in the background, by a `nova-theme
 //! sharpen` that `set`, `bg set`, `refresh`, the session's display watch (a
 //! screen plugged in or out, Hyprland reloading) and Settings → Displays (a
-//! screen's mode or turn changed) start, and then shown in its place. Only
-//! the sharpness changes: the copy frames the fan as the shell shows the
-//! installed picture on that screen, scaled to fill it and cropped
-//! (`wallpaper::Frame`), so the fan is as large and in the same place. On a
-//! screen wider than 21:9 or narrower than the fan, where the installed
-//! picture shows the fan cut off, the copy draws it smaller, whole.
+//! screen's mode or turn changed) start, and then shown in its place, in
+//! the same design. Only the sharpness changes: the copy frames the row as
+//! the shell shows the installed picture on that screen, scaled to fill it
+//! and cropped (`wallpaper::Frame`), so the row is as large and in the same
+//! place. On a screen wider than 21:9 or narrower than the row, where the
+//! installed picture shows the row cut off, the copy draws it smaller,
+//! whole.
 //!
 //! The shell shows one picture on every screen, each scaled to fill it and
 //! cropped to its own shape. So the copy is drawn at the scale the screen
 //! that needs the most pixels needs, as large as every screen's view of it
-//! (`Frame::screens`): each shows the fan as it would alone, and none scales
+//! (`Frame::screens`): each shows the row as it would alone, and none scales
 //! the picture up. Screens the installed picture shows pixel for pixel (one
 //! 3840 wide, a P1 with an ultrawide) show it, and so do screens past 8K,
 //! for which a copy would take more memory than it is worth.
@@ -24,14 +25,16 @@
 //! The copies are kept in $XDG_CACHE_HOME/nova/wallpapers/ as
 //!
 //! ```text
-//! <theme>-<width>x<height>-<design height>-v<renderer version>-<colors>.jpg
+//! <wallpaper>-<width>x<height>-<design height>-v<renderer version>-<colors>.jpg
 //! ```
 //!
-//! drawn again when the screens change, when an update changes the renderer
-//! (`wallpaper::VERSION`) or when the theme's colors change
-//! (`Look::fingerprint`). Each theme keeps the copy in use, and the one shown
-//! before it, which the shell may still be reading as it moves to the new
-//! one, until the next copy is shown. A copy that could not be saved (a full
+//! <wallpaper> the installed picture's name (`wallpaper::Design::name`: its
+//! theme's, and its design's after a +), drawn again when the screens
+//! change, when an update changes the renderer (`wallpaper::VERSION`) or
+//! when the theme's colors change (`Look::fingerprint`). Each of Nova's
+//! wallpapers keeps the copy in use, and the one shown before it, which the
+//! shell may still be reading as it moves to the new one, until the next
+//! copy is shown. A copy that could not be saved (a full
 //! disk, a cache that cannot be written to) is not tried again until the
 //! next login.
 //!
@@ -60,7 +63,7 @@ use crate::fsutil::{self, replace_symlink};
 use crate::palette::Palette;
 use crate::paths::Paths;
 use crate::picture::{Folder, Links};
-use crate::wallpaper::{self, Frame, Look, Size};
+use crate::wallpaper::{self, Design, Frame, Look, Size};
 
 /// The largest copy drawn, either way round: 8K. At this size the drawing
 /// takes some 100 MB, and saving it, once the drawing has let its pixels go,
@@ -184,22 +187,28 @@ fn sizes(json: &str) -> Vec<Size> {
     found
 }
 
-/// The theme a picture is Nova's wallpaper for: an installed wallpaper named
-/// after a theme Nova has colors for.
+/// The name of the wallpaper of Nova's a picture is (`Design::name`): an
+/// installed wallpaper named after a theme Nova has colors for, and one of
+/// its designs.
 fn drawn_for(paths: &Paths, image: &Path) -> Option<String> {
     let real = fs::canonicalize(image).ok()?;
     let wallpapers = fs::canonicalize(paths.nova_wallpapers()).ok()?;
     if real.parent()? != wallpapers {
         return None;
     }
-    let theme = real.file_stem()?.to_str()?.to_owned();
-    palette_of(paths, &theme).is_file().then_some(theme)
+    let name = real.file_stem()?.to_str()?.to_owned();
+    let (theme, _) = wallpaper::named(&name)?;
+    palette_of(paths, theme).is_file().then_some(name)
 }
 
-/// A copy's file name.
-fn name(theme: &str, frame: Frame, look: &Look) -> String {
+/// A copy's file name, for the wallpaper named `wallpaper`.
+fn name(wallpaper: &str, frame: Frame, look: &Look) -> String {
     let (width, height) = frame.size;
-    format!("{theme}-{width}x{height}-{}-{}.jpg", frame.full, tag(look))
+    format!(
+        "{wallpaper}-{width}x{height}-{}-{}.jpg",
+        frame.full,
+        tag(look)
+    )
 }
 
 /// What a copy is drawn from: the renderer's version and the colors.
@@ -207,11 +216,11 @@ fn tag(look: &Look) -> String {
     format!("v{}-{:016x}", wallpaper::VERSION, look.fingerprint())
 }
 
-/// The theme, the frame and the tag a copy's file name gives.
+/// The wallpaper's name, the frame and the tag a copy's file name gives.
 fn parse(name: &str) -> Option<(&str, Frame, &str)> {
     let stem = name.strip_suffix(".jpg")?;
     let mut parts = stem.rsplitn(5, '-');
-    let (colors, version, full, size, theme) = (
+    let (colors, version, full, size, wallpaper) = (
         parts.next()?,
         parts.next()?,
         parts.next()?,
@@ -223,7 +232,7 @@ fn parse(name: &str) -> Option<(&str, Frame, &str)> {
         || !colors.bytes().all(|b| b.is_ascii_hexdigit())
         || !version.strip_prefix('v').is_some_and(numbered)
         || !numbered(full)
-        || theme.is_empty()
+        || wallpaper.is_empty()
     {
         return None;
     }
@@ -233,12 +242,13 @@ fn parse(name: &str) -> Option<(&str, Frame, &str)> {
         full: full.parse().ok()?,
     };
     let tag = &stem[stem.len() - colors.len() - version.len() - 1..];
-    Some((theme, frame, tag))
+    Some((wallpaper, frame, tag))
 }
 
-/// The copy of Nova's wallpaper for a theme that screens show.
+/// The copy of one of Nova's wallpapers that screens show.
 struct Redrawn {
     look: Look,
+    design: Design,
     frame: Frame,
     file: PathBuf,
 }
@@ -270,16 +280,27 @@ fn needs_copy(frame: Frame) -> std::result::Result<(), Installed> {
     Ok(())
 }
 
-fn copy_of(paths: &Paths, theme: &str, frame: Frame) -> std::result::Result<Redrawn, Installed> {
+/// The copy of the wallpaper named `wallpaper` for screens framed so.
+fn copy_of(
+    paths: &Paths,
+    wallpaper: &str,
+    frame: Frame,
+) -> std::result::Result<Redrawn, Installed> {
     needs_copy(frame)?;
     // A palette that cannot be read draws no copy: the installed picture,
     // drawn from it when it could be, is shown.
+    let (theme, design) = wallpaper::named(wallpaper).ok_or(Installed::Fits)?;
     let look = Palette::load(&palette_of(paths, theme))
         .ok()
         .and_then(|palette| Look::from_palette(&palette).ok())
         .ok_or(Installed::Fits)?;
-    let file = copies(paths).join(name(theme, frame, &look));
-    Ok(Redrawn { look, frame, file })
+    let file = copies(paths).join(name(wallpaper, frame, &look));
+    Ok(Redrawn {
+        look,
+        design,
+        frame,
+        file,
+    })
 }
 
 /// The Nova wallpaper `shown` is a copy of, if it is one: by its folder and
@@ -295,8 +316,8 @@ pub fn original(paths: &Paths, shown: &Path) -> Option<PathBuf> {
     {
         return None;
     }
-    let (theme, _, _) = parse(shown.file_name()?.to_str()?)?;
-    fs::canonicalize(background::made_for(paths, theme)?).ok()
+    let (wallpaper, _, _) = parse(shown.file_name()?.to_str()?)?;
+    fs::canonicalize(background::nova_wallpaper(paths, wallpaper)?).ok()
 }
 
 /// What to show for the background `image` on `screens`: its copy for them
@@ -306,7 +327,7 @@ pub fn sharpest(paths: &Paths, image: &Path, screens: Option<&[Size]>) -> PathBu
     screens
         .and_then(Frame::screens)
         .zip(drawn_for(paths, image))
-        .and_then(|(frame, theme)| copy_of(paths, &theme, frame).ok())
+        .and_then(|(frame, wallpaper)| copy_of(paths, &wallpaper, frame).ok())
         .map(|copy| copy.file)
         .filter(|file| drawn(paths, file))
         .unwrap_or_else(|| image.to_path_buf())
@@ -322,19 +343,19 @@ enum Wanted {
     Copy(Redrawn),
 }
 
-/// Nova's wallpaper in use, copy or not, and its theme.
+/// Nova's wallpaper in use, copy or not, and its name.
 fn in_use(paths: &Paths) -> Option<(PathBuf, String)> {
     let shown = fs::read_link(paths.background()).ok()?;
     let image = original(paths, &shown).unwrap_or(shown);
-    let theme = drawn_for(paths, &image)?;
-    Some((image, theme))
+    let wallpaper = drawn_for(paths, &image)?;
+    Some((image, wallpaper))
 }
 
 fn wanted(paths: &Paths, frame: Frame) -> Wanted {
-    let Some((image, theme)) = in_use(paths) else {
+    let Some((image, wallpaper)) = in_use(paths) else {
         return Wanted::Other;
     };
-    match copy_of(paths, &theme, frame) {
+    match copy_of(paths, &wallpaper, frame) {
         Ok(copy) => Wanted::Copy(copy),
         Err(why) => Wanted::Installed(image, why),
     }
@@ -611,7 +632,7 @@ pub fn sharpen(paths: &Paths, given: &[Size]) -> Result<()> {
 fn draw(paths: &Paths, copy: &Redrawn) -> Result<()> {
     let folder = copies_folder(paths)?;
     let name = copy.file.file_name().unwrap_or_default();
-    let pixels = wallpaper::render(&copy.look, copy.frame);
+    let pixels = wallpaper::render(&copy.look, copy.frame, copy.design);
     wallpaper::save(
         &folder,
         name,
@@ -686,9 +707,9 @@ fn at_idle<T: Send>(work: impl FnOnce() -> T + Send) -> T {
 }
 
 /// Removes the copies that will not be shown again: the other copies of
-/// `shown`'s theme (for other screens, other colors, another renderer), and
-/// those of themes Nova no longer has a wallpaper for. Never the one in use,
-/// nor the one shown `before` it.
+/// `shown`'s wallpaper (for other screens, other colors, another renderer),
+/// and those of wallpapers Nova no longer has. Never the one in use, nor the
+/// one shown `before` it.
 fn prune(paths: &Paths, shown: &Path, before: Option<&Path>) {
     let Ok(folder) = copies_folder(paths) else {
         return;
@@ -698,19 +719,19 @@ fn prune(paths: &Paths, shown: &Path, before: Option<&Path>) {
         .and_then(|n| n.to_str())
         .filter(|_| shown.parent() == Some(copies(paths).as_path()))
         .and_then(parse)
-        .map(|(theme, _, _)| theme.to_owned());
+        .map(|(wallpaper, _, _)| wallpaper.to_owned());
     let mut names: Vec<String> = folder
         .names()
         .into_iter()
         .filter_map(|n| n.into_string().ok())
         .collect();
     names.sort();
-    let theme_of_shown = current.or_else(|| {
+    let wallpaper_shown = current.or_else(|| {
         // The installed picture is shown again: its copies go.
         drawn_for(paths, shown)
     });
-    for name in stale(&names, theme_of_shown.as_deref(), |theme| {
-        background::made_for(paths, theme).is_some()
+    for name in stale(&names, wallpaper_shown.as_deref(), |wallpaper| {
+        background::nova_wallpaper(paths, wallpaper).is_some()
     }) {
         let file = copies(paths).join(name);
         if file != shown && Some(file.as_path()) != before {
@@ -719,13 +740,17 @@ fn prune(paths: &Paths, shown: &Path, before: Option<&Path>) {
     }
 }
 
-/// Of the files `names`, those not to keep: the copies of `theme` (the
-/// theme of the picture in use, whose copies in use and shown before are kept
-/// by the caller), copies of a theme that `has` no wallpaper now, and what a
+/// Of the files `names`, those not to keep: the copies of `wallpaper` (the
+/// picture in use, whose copies in use and shown before are kept by the
+/// caller), copies of a wallpaper Nova `has` not now, and what a
 /// drawing cut short left (`wallpaper::save`'s hidden `.<copy>.<number>.jpg`,
 /// or `.ppm` of an older Nova's; one drawing at a time, so none is still
 /// being written). No other file: the folder is the user's cache.
-fn stale<'a>(names: &'a [String], theme: Option<&str>, has: impl Fn(&str) -> bool) -> Vec<&'a str> {
+fn stale<'a>(
+    names: &'a [String],
+    wallpaper: Option<&str>,
+    has: impl Fn(&str) -> bool,
+) -> Vec<&'a str> {
     let cut_short = |name: &str| {
         name.strip_prefix('.')
             .and_then(|n| n.strip_suffix(".ppm").or_else(|| n.strip_suffix(".jpg")))
@@ -743,7 +768,7 @@ fn stale<'a>(names: &'a [String], theme: Option<&str>, has: impl Fn(&str) -> boo
                 return Some(name.as_str());
             }
             let (of, _, _) = parse(name)?;
-            (theme == Some(of) || !has(of)).then_some(name.as_str())
+            (wallpaper == Some(of) || !has(of)).then_some(name.as_str())
         })
         .collect()
 }
@@ -804,8 +829,8 @@ mod tests {
         let night = look("mode = \"dark\"\nbackground = \"#1a1b26\"\naccent = \"#7aa2f7\"\n");
         let frame = Frame::screen((2560, 1600));
         let name = name("tokyo-night", frame, &night);
-        let (theme, read, tag) = parse(&name).unwrap();
-        assert_eq!((theme, read), ("tokyo-night", frame));
+        let (wallpaper, read, tag) = parse(&name).unwrap();
+        assert_eq!((wallpaper, read), ("tokyo-night", frame));
         assert_eq!(tag, super::tag(&night));
         assert!(tag.starts_with(&format!("v{}-", wallpaper::VERSION)));
         // Other colors, other screens: another copy.
@@ -825,6 +850,17 @@ mod tests {
             parse(&super::name("tokyo-night", wider, &night)).unwrap().1,
             wider
         );
+        // Each design's copy is a copy of its own wallpaper, a theme with a -
+        // in its name included.
+        for design in Design::ALL {
+            let wallpaper = design.name("catppuccin-latte");
+            let copy = super::name(&wallpaper, frame, &night);
+            assert_eq!(parse(&copy).unwrap().0, wallpaper);
+            assert_eq!(
+                wallpaper::named(parse(&copy).unwrap().0),
+                Some(("catppuccin-latte", design))
+            );
+        }
         // The same colors, the same copy.
         assert_eq!(
             super::name(
@@ -850,9 +886,10 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_is_kept_for_each_theme_and_only_the_one_in_use_for_its_own() {
+    fn a_copy_is_kept_for_each_wallpaper_and_only_the_one_in_use_for_its_own() {
         let names: Vec<String> = [
             "nord-2560x1600-1600-v2-00000000000000aa.jpg",
+            "nord+wave-2560x1600-1600-v2-00000000000000aa.jpg",
             "nord-1920x1080-1200-v2-00000000000000aa.jpg",
             "nord-2560x1600-1600-v1-00000000000000bb.jpg",
             "white-2560x1600-1600-v1-00000000000000cc.jpg",
@@ -868,9 +905,9 @@ mod tests {
         ]
         .map(String::from)
         .to_vec();
-        let has = |theme: &str| theme != "gone";
-        // Nord's copies go (the caller keeps the one in use), White's stays
-        // for when White is set again.
+        let has = |wallpaper: &str| wallpaper != "gone";
+        // Nord's copies go (the caller keeps the one in use), Nord's wave's
+        // and White's stay for when they are set again.
         assert_eq!(
             stale(&names, Some("nord"), has),
             [

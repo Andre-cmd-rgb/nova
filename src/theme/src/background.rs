@@ -1,7 +1,9 @@
 //! Backgrounds, and which one each theme uses.
 //!
-//! Offered: Nova's wallpapers (/usr/share/nova/wallpapers/<theme>.jpg, one
-//! drawn for each theme, the theme's own first), the theme's own backgrounds
+//! Offered: Nova's wallpapers (/usr/share/nova/wallpapers/, three drawn for
+//! each theme: <theme>.jpg, its own, and <theme>+wave.jpg and
+//! <theme>+depth.jpg, wallpaper::Design; the theme's three first), the
+//! theme's own backgrounds
 //! (the wordmark rendered in its palette), and the user's pictures in
 //! ~/Pictures/Wallpapers, where `bg add` and the desktop portal's "Set as
 //! Background" copy them. Pictures in ~/.config/nova/backgrounds/<theme>/ (for
@@ -10,11 +12,12 @@
 //!
 //! A theme remembers the background picked for it. A theme with no pick of its
 //! own uses the latest shared picture picked, so a photo stays put across theme
-//! switches; failing that, Nova's wallpaper drawn for it, or its wordmark.
-//! Picking one of Nova's wallpapers is a pick for the theme alone; picking the
-//! one drawn for the theme in use also lets go of the shared picture, so that
-//! every theme shows its own again. Nova's wallpaper is shown drawn again at
-//! the screens' size where it has been (crate::sharp), and picked as itself.
+//! switches; failing that, Nova's wallpaper drawn for it (<theme>.jpg), or
+//! its wordmark. Picking one of Nova's wallpapers is a pick for the theme
+//! alone; picking one of the three drawn for the theme in use also lets go of
+//! the shared picture, so that every theme shows its own again. Nova's
+//! wallpaper is shown drawn again at the screens' size where it has been
+//! (crate::sharp), and picked as itself.
 
 use std::env;
 use std::fs;
@@ -30,6 +33,7 @@ use crate::picker;
 use crate::picture::{self, Links, Picture};
 use crate::sharp;
 use crate::theme;
+use crate::wallpaper::{self, Design};
 
 fn by_theme(paths: &Paths) -> PathBuf {
     paths.state.join("backgrounds/by-theme")
@@ -51,11 +55,46 @@ fn chosen(paths: &Paths, theme: &str) -> Option<PathBuf> {
         .find(|target| target.is_file())
 }
 
-/// Nova's wallpaper drawn for `theme`, if it has one.
-pub fn made_for(paths: &Paths, theme: &str) -> Option<PathBuf> {
+/// The wallpaper of Nova's named `name` (wallpaper::Design::name), if there
+/// is one.
+pub fn nova_wallpaper(paths: &Paths, name: &str) -> Option<PathBuf> {
     images_in(&paths.nova_wallpapers())
         .into_iter()
-        .find(|image| image.file_stem().is_some_and(|stem| *stem == *theme))
+        .find(|image| image.file_stem().is_some_and(|stem| *stem == *name))
+}
+
+/// Nova's wallpaper drawn for `theme`, its own, if it has one.
+pub fn made_for(paths: &Paths, theme: &str) -> Option<PathBuf> {
+    nova_wallpaper(paths, theme)
+}
+
+/// The wallpapers of Nova's drawn for `theme`, one for each design it has,
+/// its own first.
+fn all_made_for(paths: &Paths, theme: &str) -> Vec<PathBuf> {
+    Design::ALL
+        .iter()
+        .filter_map(|design| nova_wallpaper(paths, &design.name(theme)))
+        .collect()
+}
+
+/// Nova's wallpapers, each theme's together, its own first (by name, a +
+/// would come before it).
+fn nova_wallpapers(paths: &Paths) -> Vec<PathBuf> {
+    let mut all = images_in(&paths.nova_wallpapers());
+    all.sort_by_cached_key(|image| {
+        let name = image
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or_default();
+        match wallpaper::named(name) {
+            Some((theme, design)) => {
+                let place = Design::ALL.iter().position(|d| *d == design);
+                (theme.to_owned(), place.unwrap_or(0), String::new())
+            }
+            None => (name.to_owned(), usize::MAX, name.to_owned()),
+        }
+    });
+    all
 }
 
 /// The background `theme` shows: its pick, the shared pick, or Nova's
@@ -81,20 +120,21 @@ impl Origin {
 }
 
 /// Every background offered for the current theme, in display order: Nova's
-/// wallpaper for it, the theme's own, Nova's others, then the user's. A
-/// picture reached by two paths is offered once.
+/// three wallpapers for it, its own first, the theme's own backgrounds,
+/// Nova's others, then the user's. A picture reached by two paths is offered
+/// once.
 pub fn offered(paths: &Paths) -> Result<Vec<(PathBuf, Origin)>> {
     let theme = current_theme(paths)?;
     let user = paths.config.join("backgrounds");
-    let own = made_for(paths, &theme);
+    let own = all_made_for(paths, &theme);
     let mut all: Vec<(PathBuf, Origin)> = Vec::new();
-    all.extend(own.clone().map(|image| (image, Origin::Nova)));
+    all.extend(own.iter().map(|image| (image.clone(), Origin::Nova)));
     let nova = images_in(&paths.theme().join("backgrounds"))
         .into_iter()
         .chain(
-            images_in(&paths.nova_wallpapers())
+            nova_wallpapers(paths)
                 .into_iter()
-                .filter(|image| Some(image) != own.as_ref()),
+                .filter(|image| !own.contains(image)),
         );
     all.extend(nova.map(|image| (image, Origin::Nova)));
     let mine = [user.join(&theme), user, paths.wallpapers()]
@@ -196,7 +236,7 @@ pub fn set(paths: &Paths, image: &Path) -> Result<()> {
             || image.starts_with(paths.config.join("backgrounds").join(&theme));
         if !theme_specific {
             replace_symlink(&image, &shared(paths))?;
-        } else if novas && made_for(paths, &theme).is_some_and(|own| own == image) {
+        } else if novas && all_made_for(paths, &theme).contains(&image) {
             remove_if_present(&shared(paths)).context(shared(paths).display())?;
         }
     }

@@ -1193,6 +1193,58 @@ fn each_theme_shows_novas_wallpaper_drawn_for_it_until_a_picture_is_picked() {
     assert_eq!(s.background(), photo);
 }
 
+/// The other two of Nova's wallpapers drawn for `theme`, its +wave and its
+/// +depth, as the package installs them.
+fn designs(s: &Sandbox, theme: &str) -> (PathBuf, PathBuf) {
+    let dir = s.root.join("share/wallpapers");
+    let wave = dir.join(format!("{theme}+wave.jpg"));
+    let depth = dir.join(format!("{theme}+depth.jpg"));
+    fs::write(&wave, ppm(PAPER, DEEP_BLUE)).unwrap();
+    fs::write(&depth, ppm(DEEP_BLUE, PAPER)).unwrap();
+    (wave, depth)
+}
+
+#[test]
+fn a_themes_three_wallpapers_are_offered_first_and_each_is_a_pick_of_its_own() {
+    let s = Sandbox::new();
+    let (white, nord) = nova_wallpapers(&s);
+    let (wave, depth) = designs(&s, "nord");
+    let (white_wave, white_depth) = designs(&s, "white");
+    s.ok(&["set", "nord"]);
+    // The theme's own is <theme>.jpg, as before it had three.
+    assert_eq!(s.background(), nord);
+    let wordmark = s.state().join("current/theme/backgrounds/nova.svg");
+    let listed: Vec<PathBuf> = s.ok(&["bg", "list"]).lines().map(PathBuf::from).collect();
+    assert_eq!(
+        listed,
+        [
+            nord.clone(),
+            wave.clone(),
+            depth.clone(),
+            wordmark,
+            white.clone(),
+            white_wave,
+            white_depth
+        ]
+    );
+    // A photo is every theme's; picking one of the theme's three lets go
+    // of it, and is the theme's pick.
+    let photo = s.photo("mountain.jpg");
+    s.ok(&["bg", "set", photo.to_str().unwrap()]);
+    assert_eq!(s.background(), photo);
+    s.ok(&["bg", "set", wave.to_str().unwrap()]);
+    assert_eq!(s.background(), wave);
+    s.ok(&["set", "white"]);
+    assert_eq!(s.background(), white);
+    // Another theme's is a pick for this one alone.
+    s.ok(&["bg", "set", depth.to_str().unwrap()]);
+    assert_eq!(s.background(), depth);
+    s.ok(&["set", "nord"]);
+    assert_eq!(s.background(), wave);
+    s.ok(&["set", "white"]);
+    assert_eq!(s.background(), depth);
+}
+
 #[test]
 fn lists_novas_wallpapers_first_and_the_users_after() {
     let s = Sandbox::new();
@@ -1669,6 +1721,75 @@ fn draws_novas_wallpaper_for_a_palette() {
             .code(),
         Some(2)
     );
+    // Each design its own picture; the stepped row the one drawn by default.
+    let colors = s.root.join("share/themes/catppuccin/colors.toml");
+    let draw = |design: &str| {
+        let out = s.root.join(format!("{design}.ppm"));
+        s.ok(&[
+            "wallpaper",
+            "--design",
+            design,
+            colors.to_str().unwrap(),
+            out.to_str().unwrap(),
+            "160x100",
+        ]);
+        fs::read(out).unwrap()
+    };
+    let (stepped, wave, depth) = (draw("stepped"), draw("wave"), draw("depth"));
+    assert_eq!(stepped, bytes);
+    assert!(wave != stepped && depth != stepped && wave != depth);
+    let other = s.run(&[
+        "wallpaper",
+        "--design",
+        "spiral",
+        colors.to_str().unwrap(),
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(other.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&other.stderr).contains("no design \"spiral\""));
+}
+
+#[test]
+fn each_of_a_themes_wallpapers_is_drawn_again_in_its_own_design() {
+    let s = Sandbox::new();
+    let (_, nord) = nova_wallpapers(&s);
+    let (wave, _) = designs(&s, "nord");
+    let name = |file: &Path| file.file_name().unwrap().to_str().unwrap().to_owned();
+    let real = |image: &Path| fs::canonicalize(image).unwrap().display().to_string();
+    s.screens(&[(160, 100, 0)]);
+    s.ok(&["set", "nord"]);
+    let own = s.background_after(&nord);
+    assert!(name(&own).starts_with("nord-160x100-100-v"), "{own:?}");
+    s.ok(&["bg", "set", wave.to_str().unwrap()]);
+    let copy = s.background_after(&wave);
+    assert!(
+        name(&copy).starts_with("nord+wave-160x100-100-v"),
+        "{copy:?}"
+    );
+    // The wave drawn at the screen's size, as the engine draws it.
+    let drawn = s.root.join("wave.ppm");
+    s.ok(&[
+        "wallpaper",
+        "--design",
+        "wave",
+        s.root
+            .join("share/themes/nord/colors.toml")
+            .to_str()
+            .unwrap(),
+        drawn.to_str().unwrap(),
+        "160x100",
+    ]);
+    assert_eq!(fs::read(&copy).unwrap(), fs::read(&drawn).unwrap());
+    assert_ne!(fs::read(&copy).unwrap(), fs::read(&own).unwrap());
+    // In use and picked, it is the installed +wave; the greeter is given it.
+    assert_eq!(s.ok(&["bg", "current"]), format!("{}\n", real(&wave)));
+    let link = s.state().join("current/background");
+    let greeter = s.run(&["greeter-copy", link.to_str().unwrap()]);
+    assert!(greeter.status.success());
+    assert_eq!(greeter.stdout, ppm(PAPER, DEEP_BLUE));
+    // Back to the theme's own: its copy, kept, shown at once.
+    s.ok(&["bg", "set", nord.to_str().unwrap()]);
+    assert_eq!(s.background(), own);
 }
 
 #[test]
@@ -1767,21 +1888,21 @@ fn novas_wallpaper_is_drawn_again_at_the_screens_size() {
     assert!(white_copy.exists());
 
     // A screen turned on its side, seen as the session starts: a copy of
-    // its shape, the fan smaller to fit its width. The copy shown until
+    // its shape, the row smaller to fit its width. The copy shown until
     // then stays, as the shell may read it again until it has moved on.
     s.screens(&[(160, 100, 1)]);
     s.ok(&["refresh"]);
     let turned = s.background_after(&redrawn);
-    named(&turned, "nord-100x160-124-v");
+    named(&turned, "nord-100x160-76-v");
     assert!(redrawn.exists());
-    // Two screens, a wide one and a tall one: drawn at the scale the tall
-    // one needs, and as large as each one's view of it, so that each shows
-    // the fan as it would alone. The session's display watch runs `sharpen`
+    // Two screens, a wide one and a tall one: drawn at the scale the wide
+    // one needs, the larger, and as large as each one's view of it, so that
+    // each shows the row as it would alone. The session's display watch runs `sharpen`
     // when one comes or goes. Only now does the copy before last go.
     s.screens(&[(160, 100, 0), (160, 100, 1)]);
     assert!(s.ok(&["sharpen"]).contains("in the background"));
     let both = s.background_after(&turned);
-    named(&both, "nord-198x160-124-v");
+    named(&both, "nord-160x211-100-v");
     assert!(!redrawn.exists() && turned.exists());
     // Back to one screen of the package's size: the wallpaper as installed,
     // and its copies gone but the last shown.
@@ -2105,7 +2226,7 @@ fn a_copy_for_screens_gone_while_it_was_drawn_is_not_shown() {
     s.screens_after_a_draw(&[(160, 100, 1)]);
     assert!(s.ok(&["sharpen", "320x200"]).contains("showing"));
     let copy = s.background();
-    assert!(name(&copy).starts_with("nord-100x160-124-v"), "{copy:?}");
+    assert!(name(&copy).starts_with("nord-100x160-76-v"), "{copy:?}");
     let kept: Vec<String> = fs::read_dir(copy.parent().unwrap())
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())

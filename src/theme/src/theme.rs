@@ -684,4 +684,15 @@ mod tests {
         assert!(slug("").is_err());
         assert!(slug(".hidden").is_err());
     }
+
+    // A wallpaper's name is its theme's and, after the mark, its design's
+    // (wallpaper::Design::name): no theme's name may have it, or one theme's
+    // wallpaper could be taken for another's.
+    #[test]
+    fn no_theme_name_has_a_wallpapers_mark() {
+        let mark = crate::wallpaper::MARK;
+        assert!(slug(&format!("nord{mark}wave")).is_err());
+        assert!(slug(&format!("{mark}")).is_err());
+        assert!(slug("catppuccin-latte").is_ok() && slug("a.b_c").is_ok());
+    }
 }

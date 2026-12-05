@@ -83,10 +83,11 @@ Usage: nova-theme <command> [args]
                             (Hyprland's, else of those sizes), at the lowest
                             priority, and show it; with no size, in the
                             background
-  wallpaper <colors.toml> <out> [<width>x<height>]
-                            draw Nova's wallpaper in a palette's colors
-                            (3840x2400 by default): a .ppm as it is, any other
-                            picture (.jpg, .png) saved by vips
+  wallpaper [--design stepped|wave|depth] <colors.toml> <out> [<width>x<height>]
+                            draw one of Nova's wallpapers (stepped by
+                            default) in a palette's colors (3840x2400 by
+                            default): a .ppm as it is, any other picture
+                            (.jpg, .png) saved by vips
 ";
 
 fn main() -> ExitCode {
@@ -143,7 +144,26 @@ fn run(args: &[&str]) -> Result<()> {
             let out = Path::new("standard output");
             picture::named_by(&paths, &named)?.copy_to(&mut io::stdout().lock(), out)
         }
-        ["wallpaper", colors, out, size @ ..] if size.len() <= 1 => {
+        ["wallpaper", rest @ ..] => {
+            let (design, rest) = match rest {
+                ["--design", word, rest @ ..] => (
+                    wallpaper::Design::from_word(word).ok_or_else(|| {
+                        Error::usage(format!(
+                            "wallpaper: no design \"{word}\" (stepped, wave or depth)"
+                        ))
+                    })?,
+                    rest,
+                ),
+                _ => (wallpaper::Design::Stepped, rest),
+            };
+            let [colors, out, size @ ..] = rest else {
+                return Err(Error::usage(
+                    "wallpaper takes a colors.toml and a file to draw",
+                ));
+            };
+            if size.len() > 1 {
+                return Err(Error::usage("wallpaper takes one size at most"));
+            }
             let (width, height) = match size.first() {
                 Some(size) => picture_size(size)?,
                 None => wallpaper::SHIPPED,
@@ -159,7 +179,8 @@ fn run(args: &[&str]) -> Result<()> {
                 )));
             };
             let folder = picture::Folder::open(dir, Links::Follow)?;
-            let pixels = wallpaper::render(&look, wallpaper::Frame::screen((width, height)));
+            let pixels =
+                wallpaper::render(&look, wallpaper::Frame::screen((width, height)), design);
             wallpaper::save(
                 &folder,
                 name,
