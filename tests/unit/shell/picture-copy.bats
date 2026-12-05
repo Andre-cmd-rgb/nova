@@ -272,6 +272,29 @@ open(sys.argv[1] + "/small.jpg", "wb").write(b"\xff\xd8" + body(8, 8))' "$s"
   [ "$(wc -l <"$SCRATCH/sandboxed.log")" -eq 1 ]
 }
 
+@test "a GIF whose frame is past its screen is drawn, not kept: Qt decodes a frame whole, the screen its header says or not" {
+  local s=$SCRATCH/sent o=$SCRATCH/out
+  # A screen of 16 by 16, its one frame 20000 by 20000 (35 bytes: a 1 MB
+  # one took Qt 4.1 s); another whose frame of 16 by 16 starts a pixel in;
+  # and one vips made, as it is.
+  python3 -I -c '
+import struct, sys
+def gif(fw, fh, x):
+    g = b"GIF89a" + struct.pack("<HHBBB", 16, 16, 0x80, 0, 0) + b"\x00\x00\x00\xff\xff\xff"
+    return g + b"\x2c" + struct.pack("<HHHHB", x, 0, fw, fh, 0) + b"\x02" + b"\x02\x4c\x01\x00" + b"\x3b"
+open(sys.argv[1] + "/past.gif", "wb").write(gif(20000, 20000, 0))
+open(sys.argv[1] + "/moved.gif", "wb").write(gif(16, 16, 1))' "$s"
+  vips black "$s/made.gif" 40 30 2>/dev/null
+  run bash "$script" thumb 64 "$s/past.gif" "$o/1" thumb 64 "$s/moved.gif" "$o/2" thumb 64 "$s/made.gif" "$o/3"
+  run cmp -s "$o/1" "$s/past.gif"
+  [ "$status" -ne 0 ]
+  run cmp -s "$o/2" "$s/moved.gif"
+  [ "$status" -ne 0 ]
+  cmp "$o/3" "$s/made.gif"
+  # The two went to vips, in the sandbox; the one vips made to nothing.
+  [ "$(wc -l <"$SCRATCH/sandboxed.log")" -eq 2 ]
+}
+
 @test "a BMP past twice its room goes to vips, which draws it where it has a reader for one; a small one is kept as it is" {
   local s=$SCRATCH/sent o=$SCRATCH/out
   # 800 by 600, 1.4 MB, and 100 by 100, 30 KB. vips reads a BMP through
