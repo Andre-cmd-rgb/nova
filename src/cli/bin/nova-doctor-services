@@ -24,8 +24,10 @@
 # again by hand (which sets its count back to 0); until then its failure is
 # the same one, however often it tries again (the GPU's retry, every two
 # minutes, a daemon that crashes every few seconds). A unit said before that
-# fails again after a run that went well, which the journal has, has failed
-# anew, and is said again.
+# fails again after a start that was not systemd's own retry has failed
+# anew, and is said again: one that came up after it was said (a daemon
+# systemd does not start again, started by hand or by its socket), or one
+# whose run that went well since is in the journal.
 #
 # A unit stopped, disabled or masked is not failed, so a service turned off
 # on purpose is never said. Nor are the units a command starts for a moment
@@ -199,7 +201,14 @@ look() {
       told=0 base=$restarts
     fi
     if [[ $active == failed ]] || ((restarts - base >= 3)); then
-      if ((told)) && [[ $active == failed ]] && succeeded_since "$scope" "$unit" "$type" "$at"; then told=0; fi
+      # Said, and failed now, but not as a unit that systemd keeps starting
+      # again: a new failure if it came up after it was said, with no retry
+      # of systemd's since the last look (a oneshot never comes up), or ran
+      # well since, as the journal has it.
+      if ((told)) && [[ $active == failed ]] && ((restarts - base < 3)) &&
+        { ((restarts == last && entered > at)) || succeeded_since "$scope" "$unit" "$type" "$at"; }; then
+        told=0
+      fi
       ((told)) || new+=("$key")
     fi
     case $active in
