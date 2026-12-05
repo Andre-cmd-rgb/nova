@@ -186,13 +186,15 @@
 #             TerminateSeat (busctl's, a name split over quotes, zbus's
 #             terminate_user()), terminate-session given each of the user's
 #             sessions (show-user's Sessions, list-sessions), kill with -1
-#             for its process, which signals every process of the account
-#             (kill -9 -1 or "-1", a command array or Rust's Command whose
-#             last argument is "-1", kill(-1, ...) in Rust or C), and pkill
-#             or killall with a user and no name (pkill -KILL -u "$USER"). In
-#             any language, a unit's ExecStart= too, out of comments (# and ;,
-#             // and /* */ over lines, Lua's --; in Rust, QML, JavaScript, C
-#             and CSS not inside a string, a char literal or a regex). A Rust
+#             among its processes, which signals every process of the
+#             account (kill -9 -1, kill -9 -1 "$pid", "-1" quoted, in a
+#             command array or Rust's Command; kill(-1, ...) and
+#             Pid::from_raw(-1) in Rust or C), and pkill or killall with a
+#             user and no name, or a name that is every name (pkill -KILL -u
+#             "$USER", pkill -u "$USER" ., Rust's Command too). In any
+#             language, a unit's ExecStart= too, out of comments (# and ;, //
+#             and /* */ over lines, Lua's --; in Rust, QML, JavaScript, C and
+#             CSS not inside a string, a char literal or a regex). A Rust
 #             string goes on over lines; in the others only a template
 #             literal or a line ending in \ does. A string that does not
 #             close where it must, on its line or by the file's end, and a
@@ -1220,7 +1222,9 @@ fi
 mapfile -t texts < <(grep -lIE '[Tt]erminate|[Kk]ill|QML_|QT_DISABLE_SHADER|QSG_|MESA_SHADER|__GL_SHADER' -- "${texts[@]}" 2>/dev/null || true)
 if ((${#texts[@]})); then
   awk '
+    # One finding a line.
     function report(file, line, what) {
+      if ((file, line) in reported) return
       printf "%s:%d: logout: %s, the desktop with it, whoever asks (12-04): end the one session meant, loginctl terminate-session <id>, once logind says it is the user\047s\n", file, line, what
       reported[file, line] = 1
       found = 1
@@ -1332,52 +1336,142 @@ if ((${#texts[@]})); then
       return out
     }
 
-    # kill with "-1" the last of its arguments, each a string of its own: a
-    # command array (["kill", "-9", "-1"]) or Rust\047s Command
-    # (Command::new("kill").args(["-9", "-1"])), to the first ] ; or }, or
-    # the call that runs it. In Rust, QML, JavaScript and C over up to five
-    # lines, as rustfmt breaks a long chain; elsewhere to the line\047s end.
-    function killArray(line,   text, words, n, k, last) {
-      if (!killAt) {
-        if (!match(line, /["\047`]([^"\047`[:space:]]*\/)?kill["\047`]/)) return
-        killAt = FNR; killText = ""; line = substr(line, RSTART + RLENGTH)
+    # Where the bracket at i, ( or {, closes, or 0.
+    function closing(s, i,   n, open, shut, depth) {
+      n = length(s); open = substr(s, i, 1); shut = open == "(" ? ")" : "}"
+      for (depth = 0; i <= n; i++) {
+        if (substr(s, i, 1) == open) depth++
+        else if (substr(s, i, 1) == shut && !--depth) return i
       }
-      killText = killText " " line
-      if (match(killText, /[];}]|\.(status|spawn|output|exec)[[:space:]]*\(/)) text = substr(killText, 1, RSTART - 1)
-      else if (!c) text = killText
-      else { if (FNR - killAt >= 4) killAt = 0; return }
-      gsub(/\.args?[[:space:]]*\(|vec![[:space:]]*|[[(),&]/, " ", text)
-      n = split(text, words, /[[:space:]]+/); last = ""
-      for (k = 1; k <= n; k++) {
-        if (words[k] == "") continue
-        if (words[k] !~ /^(".*"|\047.*\047|`.*`)$/) { last = ""; break }
-        last = words[k]
-      }
-      if (last ~ /^["\047`]-1["\047`]$/ && !((FILENAME, killAt) in reported))
-        report(FILENAME, killAt, "kill with -1 signals every process of the account")
-      killAt = 0
+      return 0
     }
 
-    # pkill or killall with a user to match (pkill -u or -U, killall -u) and
-    # no name: every process of the account. A $( ) is one word.
-    function everyProcess(line,   rest, words, n, k, all, user, takes) {
-      if (!match(line, /(^|[^A-Za-z0-9_.-])(pkill|killall)([^A-Za-z0-9_.-]|$)/)) return 0
-      all = substr(line, RSTART, RLENGTH) ~ /killall/
-      rest = substr(line, RSTART + RLENGTH)
-      gsub(/\$\([^()]*\)/, "X", rest)
-      sub(/[;|&)}\]].*$/, "", rest)
-      gsub(/["\047`,]/, " ", rest)
-      user = all ? "^(-u|--user)" : "^(-[uU]|--e?uid)"
-      takes = all ? "^(-[yosunZ]|--(younger-than|older-than|signal|user|ns|context))$" : "^(-[gGOPstuUFqr]|--(signal|pgroup|group|older|parent|session|terminal|euid|uid|pidfile|queue|runstates|cgroup|ns|nslist))$"
-      n = split(rest, words, /[[:space:]]+/); all = 0
+    # The words of a shell command, from the text after its name to the
+    # command\047s end (; | & ) ` or a redirection, or a quote that closes the
+    # string the command is written in): their quotes taken off, a $( ) or
+    # ${ } part of its word.
+    function shellWords(s, words,   n, i, ch, w, inword, m, k) {
+      n = length(s); m = 0; w = ""; inword = 0
+      for (i = 1; i <= n; i++) {
+        ch = substr(s, i, 1)
+        if (ch == " " || ch == "\t") { if (inword) { words[++m] = w; w = ""; inword = 0 } continue }
+        if (ch ~ /[;|&)`<>]/) { if (ch ~ /[<>]/ && w ~ /^[0-9]*$/) inword = 0; break }
+        if (ch == "\"" || ch == "\047") {
+          k = index(substr(s, i + 1), ch)
+          if (!k) break
+          w = w substr(s, i + 1, k - 1); i += k; inword = 1
+          continue
+        }
+        if (ch == "$" && substr(s, i + 1, 1) ~ /[({]/) {
+          k = closing(s, i + 1)
+          if (!k) break
+          w = w substr(s, i, k - i + 1); i = k; inword = 1
+          continue
+        }
+        if (ch == "\\") { w = w substr(s, i + 1, 1); i++; inword = 1; continue }
+        w = w ch; inword = 1
+      }
+      if (inword) words[++m] = w
+      return m
+    }
+
+    # The arguments of a command array or of Rust\047s Command, from the
+    # text after its quoted name: an element a word, its quotes taken off
+    # when it is one string, else "\001" (worked out in code: a variable,
+    # "-" + pid). .arg( and .args( part them as commas do.
+    function elements(text, words,   parts, n, k, w, m) {
+      gsub(/\)?[[:space:]]*\.args?[[:space:]]*\(/, ",", text)
+      gsub(/vec![[:space:]]*|&|[][()]/, " ", text)
+      n = split(text, parts, ","); m = 0
       for (k = 1; k <= n; k++) {
-        if (words[k] == "") continue
-        if (words[k] == "--") { for (k++; k <= n; k++) if (words[k] != "") return 0; break }
-        if (words[k] !~ /^-/) return 0
-        if (words[k] ~ user) all = 1
+        w = parts[k]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", w)
+        if (w == "") continue
+        if (w ~ /^("[^"]*"|\047[^\047]*\047|`[^`$]*`)$/) w = substr(w, 2, length(w) - 2)
+        else w = "\001"
+        words[++m] = w
+      }
+      return m
+    }
+
+    # kill\047s words: its signal first (-9, -KILL, -s KILL, -n 9; long
+    # options too), then the processes, -- before them perhaps. -1 among
+    # the processes is every process the account may signal; in kill -1
+    # "$pid" it is SIGHUP, to that one.
+    function killsEvery(words, n,   k, signal) {
+      signal = 0
+      for (k = 1; k <= n; k++) {
+        if (words[k] == "--") { k++; break }
+        if (words[k] ~ /^-(s|n|q|-signal|-queue)$/) { if (words[k] !~ /q/) signal = 1; k++; continue }
+        if (words[k] ~ /^--./) continue
+        if (words[k] ~ /^-./ && !signal) { signal = 1; continue }
+        break
+      }
+      for (; k <= n; k++) if (words[k] == "-1") return 1
+      return 0
+    }
+
+    # pkill\047s or killall\047s words: a user to match (pkill -u or -U,
+    # killall -u) and no name, or a name that is every name (., .*, ^): every
+    # process of the account. A word worked out in code is a name.
+    function everyProcess(words, n, all,   k, user, by, takes) {
+      by = all ? "^(-u|--user)" : "^(-[uU]|--e?uid)"
+      takes = all ? "^(-[yosunZ]|--(younger-than|older-than|signal|user|ns|context))$" : "^(-[gGOPstuUFqr]|--(signal|pgroup|group|older|parent|session|terminal|euid|uid|pidfile|queue|runstates|cgroup|ns|nslist))$"
+      user = 0
+      for (k = 1; k <= n; k++) {
+        if (words[k] == "--") { k++; break }
+        if (words[k] !~ /^-/) break
+        if (words[k] ~ by) user = 1
         if (words[k] ~ takes) k++
       }
-      return all
+      if (!user) return 0
+      for (; k <= n; k++) if (words[k] !~ /^\^?(\.[*+]?)?\$?$/) return 0
+      return 1
+    }
+
+    # kill, pkill or killall as a command of shell, in a script or a
+    # string: "kill -9 -1", \047kill\047 -9 -1, $(pkill -u "$USER").
+    function shellCommands(line,   rest, name, words, n) {
+      rest = line
+      while (match(rest, /(^|[^A-Za-z0-9_.-])["\047]?(kill|pkill|killall)["\047]?([[:space:]]|$)/)) {
+        name = substr(rest, RSTART, RLENGTH); gsub(/[^a-z]/, "", name)
+        rest = substr(rest, RSTART + RLENGTH)
+        delete words
+        n = shellWords(rest, words)
+        if (name == "kill" ? killsEvery(words, n) : everyProcess(words, n, name == "killall"))
+          report(FILENAME, FNR, name == "kill" ? killAll : pkillUser)
+      }
+    }
+
+    # kill, pkill or killall run with its arguments as words of their own:
+    # a command array (["kill", "-9", "-1"]) or Rust\047s Command
+    # (Command::new("pkill").args(["-u", user]), .arg("-u").arg(user)), to
+    # the first ] ; or }, or the call that runs it. In Rust, QML, JavaScript
+    # and C over up to five lines, as rustfmt breaks a long chain. Each
+    # quoted name starts a check of its own.
+    function commandArray(line,   rest) {
+      if (cmdAt) commandCheck(line)
+      rest = line
+      while (match(rest, /["\047`]([^"\047`[:space:]]*\/)?(kill|pkill|killall)["\047`]/)) {
+        cmdName = substr(rest, RSTART, RLENGTH); gsub(/["\047`]/, "", cmdName); sub(/^.*\//, "", cmdName)
+        rest = substr(rest, RSTART + RLENGTH)
+        cmdAt = FNR; cmdText = ""
+        commandCheck(rest)
+      }
+    }
+    function commandCheck(text,   at, words, n) {
+      cmdText = cmdText " " text
+      if (cmdText !~ /^[[:space:]]*(,|\)[[:space:]]*(\.args?[[:space:]]*\(|$))/) { cmdAt = 0; return }
+      if (match(cmdText, /[];}]|\.(status|spawn|output|exec)[[:space:]]*\(/)) cmdText = substr(cmdText, 1, RSTART - 1)
+      else if (c && FNR - cmdAt < 4) return
+      at = cmdAt; cmdAt = 0
+      n = elements(cmdText, words)
+      if (cmdName == "kill" ? killsEvery(words, n) : everyProcess(words, n, cmdName == "killall"))
+        report(FILENAME, at, cmdName == "kill" ? killAll : pkillUser)
+    }
+
+    BEGIN {
+      killAll = "-1 as the process to kill signals every process of the account"
+      pkillUser = "pkill or killall with a user and no name signals every process of the account"
     }
 
     FNR == 1 {
@@ -1391,7 +1485,7 @@ if ((${#texts[@]})); then
       singles = FILENAME ~ /\.(qml|js|css)$/
       regexes = FILENAME ~ /\.(qml|js)$/
       lua = FILENAME ~ /\.lua$/
-      depth = 0; q = ""; tail = ""; killAt = 0
+      depth = 0; q = ""; tail = ""; cmdAt = 0
     }
     {
       line = $0
@@ -1411,17 +1505,15 @@ if ((${#texts[@]})); then
         report(FILENAME, FNR, "this ends every session of the account, or of a seat")
       # One session at a time, each of the user\047s: logind\047s Sessions of
       # the user, or all it lists.
-      else if (line ~ /(terminate|kill)[-_]session|(Terminate|Kill)Session/ && line ~ /(^|[^A-Za-z0-9_-])(Sessions|list-sessions|list_sessions|ListSessions)([^A-Za-z0-9_-]|$)/)
+      if (line ~ /(terminate|kill)[-_]session|(Terminate|Kill)Session/ && line ~ /(^|[^A-Za-z0-9_-])(Sessions|list-sessions|list_sessions|ListSessions)([^A-Za-z0-9_-]|$)/)
         report(FILENAME, FNR, "this ends every session of the account, one by one")
-      # kill, its options (-9, -s KILL, --, quoted or not), then -1 last (or
-      # last in a string), quoted or not: every process the account may
-      # signal. -1 followed by a process is SIGHUP to that one.
-      else if (line ~ /(^|[^A-Za-z0-9_-])kill([[:space:]]+(-[sn][[:space:]]+["\047]?[^-[:space:];|&)"\047][^[:space:];|&)"\047]*["\047]?|["\047]?-[^[:space:];|&)"\047]+["\047]?))*[[:space:]]+("-1"|\047-1\047|-1)([[:space:]]*($|[;|&)]|[0-9]*[<>])|["\047])/ ||
-        line ~ /(^|[^A-Za-z0-9_])kill[[:space:]]*\([[:space:]]*(Pid::from_raw[[:space:]]*\([[:space:]]*)?-1[[:space:]]*[,)]/)
-        report(FILENAME, FNR, "kill with -1 signals every process of the account")
-      else if (everyProcess(line))
-        report(FILENAME, FNR, "pkill or killall with a user and no name signals every process of the account")
-      killArray(line)
+      # kill(-1, ...) in Rust, C or Python, -1 as i32 too, and nix\047s
+      # Pid::from_raw(-1) wherever it is made.
+      if (line ~ /(^|[^A-Za-z0-9_])kill[[:space:]]*\([[:space:]]*-1([^0-9.]|$)/ || line ~ /Pid::from_raw[[:space:]]*\([[:space:]]*-1[[:space:]]*\)/ ||
+        line ~ /"kill"([[:space:]]*,[[:space:]]*"[^"]*")*[[:space:]]*,[[:space:]]*"-1"[[:space:]]*\]/)
+        report(FILENAME, FNR, killAll)
+      shellCommands(line)
+      commandArray(line)
       if (!library && !said && line ~ /(^|[^A-Za-z0-9_])(QML_(DISABLE_|FORCE_)?DIS[K]_CACHE|QT_DISABLE_SHADER_DIS[K]_CACHE|QSG_RHI_(DISABLE_DIS[K]_CACHE|PIPELINE_CACHE_(LOAD|SAVE))|QSG_NO_(DEPTH|STENCIL)_BUFFER)/) {
         printf "%s:%d: shellenv: a setting the shell\047s library (src/shell/alloc) answers for the shell alone: set here, it reaches every app the shell starts, and a cache it moves to ~/.cache has the shell load what any app put there; change it in the library, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR
         found = 1
