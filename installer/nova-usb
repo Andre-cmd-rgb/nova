@@ -43,6 +43,16 @@
 
 set -euo pipefail
 
+# As root (the writer, which sudo runs) nothing of the environment named
+# NOVA_ is read: those are test seams, the copies' folder and Nova's key
+# among them. NOVA_USB_ALLOW_ANY alone goes through, which the wizard hands
+# the writer on purpose, and the writer checks the stick again with it.
+allow_any=${NOVA_USB_ALLOW_ANY:-}
+if ((EUID == 0)); then
+  for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done
+  [[ $allow_any != 1 ]] || NOVA_USB_ALLOW_ANY=1
+fi
+
 USB_HOME=${NOVA_USB_HOME:-$HOME}
 CACHE=${NOVA_USB_CACHE:-${XDG_CACHE_HOME:-$USB_HOME/.cache}/nova/usb}
 RELEASES=${NOVA_USB_RELEASES:-https://api.github.com/repos/Andre-cmd-rgb/nova/releases}
@@ -330,10 +340,11 @@ step_stick() {
 }
 
 step_mode() {
-  local options=() option selected=''
+  local options=() option selected='' current=$MODE
+  [[ -n $current ]] || current=clean
   options=("Clean: only the installer"$'\t'clean "Portable: Nova itself, to start any PC from the stick"$'\t'portable)
   for option in "${options[@]}"; do
-    [[ ${option#*$'\t'} != "${MODE:-clean}" ]] || selected=${option%$'\t'*}
+    [[ ${option#*$'\t'} != "$current" ]] || selected=${option%$'\t'*}
   done
   screen
   ui_ask ui_choose "What goes on the stick?" "$selected" "${options[@]}" || return 1

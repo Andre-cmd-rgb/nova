@@ -193,6 +193,9 @@ KNOBS=(
   # as root before Limine is in; its header gives sudo NOVA_BOOT_CHECK=skip
   # pacman for an update that cannot wait for the fallback.
   /usr/lib/nova/bin/nova-boot-check:NOVA_BOOT_CHECK
+  # nova usb's wizard hands its writer NOVA_USB_ALLOW_ANY through sudo, for
+  # CI's stick test on a loop device; the writer checks the stick again.
+  /usr/lib/nova/bin/nova-usb:NOVA_USB_ALLOW_ANY
 )
 
 # The line, as grep -n gives it, that reads <path>'s knob before the seams go.
@@ -225,7 +228,7 @@ knob_read() { # path
     elif [[ $line != *'if ((EUID == 0)); then'* && $(sed -n "$((first - 1))p" "$file") != *'if ((EUID == 0)); then'* ]]; then
       wrong+=("$path: drops them, but not only as root")
     fi
-  done < <(root_programs)
+  done < <({ root_programs; self_elevated; } | sort -u)
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
   [ "$checked" -ge 15 ]
 }
@@ -237,6 +240,8 @@ ENVIRONMENT=(
   PKEXEC_UID           # pkexec's: the user who asked
   SUDO_UID             # sudo's: the user who asked (nova apps install, the installer)
   SYSTEMD_SLEEP_ACTION # systemd-sleep's, to its hooks: the sleep being done
+  TERM                 # the terminal nova usb's portable writer draws in, checked against the live system's terminfo
+  XDG_CACHE_HOME       # nova usb's wizard, as the account: where it keeps the ISO; its writer reads it nowhere
 )
 
 @test "a bash program run as root that drops the seams reads no seam under another name" {
@@ -248,7 +253,7 @@ ENVIRONMENT=(
     for name in $(grep -v '^[[:space:]]*#' "$file" | grep -oE '\$\{[A-Z_][A-Z0-9_]*:-' | sed -E 's/^\$\{//; s/:-$//' | sort -u); do
       [[ $name == NOVA_* || " ${ENVIRONMENT[*]} " == *" $name "* ]] || wrong+=("$path: \${$name:-...}")
     done
-  done < <(root_programs)
+  done < <({ root_programs; self_elevated; } | sort -u)
   [ "${#wrong[@]}" -eq 0 ] || { printf 'a seam the guard does not drop: %s\n' "${wrong[@]}"; false; }
 }
 
