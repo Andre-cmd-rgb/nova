@@ -184,7 +184,8 @@ ci_repos() {
 }
 
 # Each skip and needs in the tests, read as bash reads them
-# (silent-checks.awk): "<file>:<line>: skip" or "<file>:<line>: needs".
+# (silent-checks.awk), and where it is: "<file>:<line>: <skip|needs>
+# <where>", where @test, a function's <name>(), or - outside both.
 skips_and_needs() {
   (cd "$REPO_ROOT" && find tests \( -name '*.bats' -o -name '*.bash' \) -print0 | LC_ALL=C sort -z |
     xargs -0 awk -v list=skips -f tests/unit/tools/silent-checks.awk)
@@ -196,7 +197,7 @@ skips_and_needs() {
 # own reading is needs.
 strict_files() {
   {
-    skips_and_needs | sed -n 's/:[0-9]*: needs$//p'
+    skips_and_needs | sed -n 's/:[0-9]*: needs [^ ]*$//p'
     (cd "$REPO_ROOT" && grep -rlE '\$\{?NOVA_STRICT_TESTS' tests | grep -vx tests/unit/test_helper.bash)
   } | LC_ALL=C sort -u
 }
@@ -228,21 +229,47 @@ strict_files() {
 }
 
 # The skips CI is allowed (tests/unit/allowed-skips.txt), a line each:
-# "<file>|<the skip's line>|<why>".
+# "<file>|<tests>|<the skip's line>|<why>".
 allowed_skips() { grep -vE '^(#|$)' "$REPO_ROOT/tests/unit/allowed-skips.txt"; }
 
-# What is wrong with the skips under $REPO_ROOT/tests, a line each: one not
-# in allowed-skips.txt, one whose words are not in quotes on its line, and
-# an entry no test uses. A skip's line is matched whole, so that the words
-# of an allowed one given to another skip in the same file are found: until
-# 2026-12-05 the file and the words were all that was matched.
+# An entry of allowed-skips.txt: its file, its count of tests (- for needs'
+# own) and the skip's line, in BASH_REMATCH[1], [2] and [3].
+ALLOWED_ENTRY='^([^|]+)\|([1-9][0-9]*|-)\|(.+)\|[^|]+$'
+
+# needs' own line, the one entry that counts no tests: under
+# NOVA_STRICT_TESTS it never skips.
+NEEDS_OWN='tests/unit/test_helper.bash|-|skip "needs $1"'
+
+# What is wrong with the skips under $REPO_ROOT/tests, a line each: an entry
+# of allowed-skips.txt that is not one, or whose line starts with its skip
+# (and so would allow it under any guard); a skip not in that list, one
+# whose words are not in quotes on its line, and an allowed one outside a
+# test, setup or setup_file; and an entry no test uses, or whose count is
+# not the number of tests that may skip so (one for each test the line is
+# in, each test of the file for one in setup or setup_file). A skip's line
+# is matched whole, so that the words of an allowed one given to another
+# skip in the same file are found: until 2026-12-05 the file and the words
+# were all that was matched. The count finds a test given a copy of an
+# allowed line, which would never run in CI either.
 unallowed_skips() {
-  local entry file line src allowed=$'\n' seen=$'\n'
+  local entry file count line src where n key
+  local -A allowed=() counted=() seen=()
   while IFS= read -r entry; do
-    [[ $entry == ?*'|'?*'|'?* ]] || echo "$entry: a line of allowed-skips.txt names a file, the skip's line and why"
-    allowed+="${entry%|*}"$'\n'
+    if [[ ! $entry =~ $ALLOWED_ENTRY ]]; then
+      echo "$entry: a line of allowed-skips.txt names a file, how many of its tests may skip so, the skip's line and why"
+      continue
+    fi
+    file=${BASH_REMATCH[1]} count=${BASH_REMATCH[2]} line=${BASH_REMATCH[3]}
+    if [[ "$file|$count|$line" != "$NEEDS_OWN" ]]; then
+      [[ $count != - ]] || echo "$entry: only needs' own line counts no tests"
+      [[ ! $line =~ ^((then|else|do|\{)[[:space:]]+)?skip([[:space:]]|$) ]] ||
+        echo "$entry: an allowed skip has its guard on its line: one that starts with the skip would allow it under any guard in the file"
+    fi
+    allowed["$file|$line"]=$count
+    counted["$file|$line"]=0
   done < <(allowed_skips)
-  while IFS=: read -r file line _; do
+  while IFS=: read -r file line where; do
+    where=${where##* }
     src=$(sed -n "${line}p" "$REPO_ROOT/$file")
     src=${src#"${src%%[![:space:]]*}"}
     # Its words in quotes on its line, which tools/skips-check finds in
@@ -251,13 +278,31 @@ unallowed_skips() {
       echo "$file:$line: a skip says why, in quotes on its line: $src"
       continue
     fi
-    seen+="$file|$src"$'\n'
-    if [[ $allowed != *$'\n'"$file|$src"$'\n'* ]]; then
+    key="$file|$src"
+    seen[$key]=1
+    if [[ -z ${allowed[$key]+set} ]]; then
       echo "$file:$line: skips in CI too, and passes what never ran: needs (test_helper.bash) fails there instead; or list its line in tests/unit/allowed-skips.txt with why CI may skip it: $src"
+      continue
     fi
-  done < <(skips_and_needs | sed -n 's/: skip$//p')
+    [[ ${allowed[$key]} != - ]] || continue
+    case $where in
+      @test) n=1 ;;
+      'setup()' | 'setup_file()') n=$(grep -cE '^@test .*\{[[:space:]]*(#.*)?$' "$REPO_ROOT/$file") ;;
+      *)
+        echo "$file:$line: an allowed skip is in a test, or in setup or setup_file, where the tests it skips can be counted; not in $where: $src"
+        continue
+        ;;
+    esac
+    counted[$key]=$((${counted[$key]} + n))
+  done < <(skips_and_needs | grep ': skip [^ ]*$')
   while IFS= read -r entry; do
-    [[ $seen == *$'\n'"${entry%|*}"$'\n'* ]] || echo "${entry%|*}: in allowed-skips.txt, and no test skips so"
+    [[ $entry =~ $ALLOWED_ENTRY ]] || continue
+    count=${BASH_REMATCH[2]} key="${BASH_REMATCH[1]}|${BASH_REMATCH[3]}"
+    if [[ -z ${seen[$key]+set} ]]; then
+      echo "$key: in allowed-skips.txt, and no test skips so"
+    elif [[ $count != - && ${counted[$key]} != "$count" ]]; then
+      echo "$key: allowed-skips.txt lets $count of the file's tests skip so, and ${counted[$key]} can"
+    fi
   done < <(allowed_skips)
 }
 
@@ -273,24 +318,76 @@ unallowed_skips() {
   setup_scratch
   mkdir -p "$SCRATCH/tests/unit/tools"
   cp "$REPO_ROOT/tests/unit/tools/silent-checks.awk" "$SCRATCH/tests/unit/tools/"
-  cat >"$SCRATCH/tests/unit/a.bats" <<'BATS'
+  # TEST for @test, which bats would read as one of this file's own.
+  sed 's/^TEST /@test /' >"$SCRATCH/tests/unit/a.bats" <<'BATS'
 #!/usr/bin/env bats
-@test "x" {
+TEST "x" {
   unshare -r true 2>/dev/null || skip "no user namespaces here"
   [[ -n $other ]] || skip "no user namespaces here"
   skip no-quotes
 }
 BATS
   printf '%s\n' '# a comment' \
-    'tests/unit/a.bats|unshare -r true 2>/dev/null || skip "no user namespaces here"|CI makes none' \
-    'tests/unit/a.bats|skip "gone"|no test has it' >"$SCRATCH/tests/unit/allowed-skips.txt"
+    'tests/unit/a.bats|1|unshare -r true 2>/dev/null || skip "no user namespaces here"|CI makes none' \
+    'tests/unit/a.bats|1|[[ -n $gone ]] || skip "gone"|no test has it' >"$SCRATCH/tests/unit/allowed-skips.txt"
   REPO_ROOT=$SCRATCH run unallowed_skips
   teardown_scratch
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "tests/unit/a.bats:4: skips in CI too, and passes what never ran: needs (test_helper.bash) fails there instead; or list its line in tests/unit/allowed-skips.txt with why CI may skip it: [[ -n \$other ]] || skip \"no user namespaces here\"" ]
   [ "${lines[1]}" = "tests/unit/a.bats:5: a skip says why, in quotes on its line: skip no-quotes" ]
-  [ "${lines[2]}" = "tests/unit/a.bats|skip \"gone\": in allowed-skips.txt, and no test skips so" ]
+  [ "${lines[2]}" = "tests/unit/a.bats|[[ -n \$gone ]] || skip \"gone\": in allowed-skips.txt, and no test skips so" ]
   [ "${#lines[@]}" -eq 3 ]
+}
+
+# Each entry says how many tests may skip so, checked against the tests:
+# a test given a copy of an allowed line would otherwise never run in CI
+# either. One in setup skips each test of the file; one in another function
+# skips the tests that call it, which text cannot count, and is refused.
+# A line that starts with its skip, its guard elsewhere, would allow it
+# under any guard; only needs' own line counts no tests.
+@test "the allowed-skips check counts the tests each line may skip, and refuses a line with no guard on it" {
+  setup_scratch
+  mkdir -p "$SCRATCH/tests/unit/tools"
+  cp "$REPO_ROOT/tests/unit/tools/silent-checks.awk" "$SCRATCH/tests/unit/tools/"
+  sed 's/^TEST /@test /' >"$SCRATCH/tests/unit/a.bats" <<'BATS'
+#!/usr/bin/env bats
+setup() {
+  [[ -n $card ]] || skip "no card here"
+}
+helper() {
+  [[ -n $tool ]] || skip "no tool here"
+}
+TEST "x" {
+  unshare -r true 2>/dev/null || skip "no user namespaces here"
+}
+TEST "y" {
+  unshare -r true 2>/dev/null || skip "no user namespaces here"
+  helper
+}
+TEST "z" {
+  if [[ -z $x ]]; then
+    skip "no x here"
+  fi
+}
+BATS
+  printf '%s\n' \
+    'tests/unit/a.bats|3|[[ -n $card ]] || skip "no card here"|none in CI' \
+    'tests/unit/a.bats|1|unshare -r true 2>/dev/null || skip "no user namespaces here"|CI makes none' \
+    'tests/unit/a.bats|1|[[ -n $tool ]] || skip "no tool here"|none in CI' \
+    'tests/unit/a.bats|1|skip "no x here"|its guard is the line above' \
+    'tests/unit/a.bats|-|[[ -n $y ]] || skip "no y here"|none in CI' \
+    'tests/unit/a.bats|two|[[ -n $z ]] || skip "no z here"|none in CI' >"$SCRATCH/tests/unit/allowed-skips.txt"
+  REPO_ROOT=$SCRATCH run unallowed_skips
+  teardown_scratch
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "tests/unit/a.bats|1|skip \"no x here\"|its guard is the line above: an allowed skip has its guard on its line: one that starts with the skip would allow it under any guard in the file" ]
+  [ "${lines[1]}" = "tests/unit/a.bats|-|[[ -n \$y ]] || skip \"no y here\"|none in CI: only needs' own line counts no tests" ]
+  [ "${lines[2]}" = "tests/unit/a.bats|two|[[ -n \$z ]] || skip \"no z here\"|none in CI: a line of allowed-skips.txt names a file, how many of its tests may skip so, the skip's line and why" ]
+  [ "${lines[3]}" = "tests/unit/a.bats:6: an allowed skip is in a test, or in setup or setup_file, where the tests it skips can be counted; not in helper(): [[ -n \$tool ]] || skip \"no tool here\"" ]
+  [ "${lines[4]}" = "tests/unit/a.bats|unshare -r true 2>/dev/null || skip \"no user namespaces here\": allowed-skips.txt lets 1 of the file's tests skip so, and 2 can" ]
+  [ "${lines[5]}" = "tests/unit/a.bats|[[ -n \$tool ]] || skip \"no tool here\": allowed-skips.txt lets 1 of the file's tests skip so, and 0 can" ]
+  [ "${lines[6]}" = "tests/unit/a.bats|[[ -n \$y ]] || skip \"no y here\": in allowed-skips.txt, and no test skips so" ]
+  [ "${#lines[@]}" -eq 7 ]
 }
 
 # The tests the Tools step makes a locale for, as its comment names them,
@@ -320,8 +417,9 @@ BATS
 
 # What bats skipped in CI's strict run, read from its report by
 # tools/skips-check in the step right after, which fails on a skip whose
-# words allowed-skips.txt does not have: a skip from a variable, a $( ) or
-# an eval, which the test above cannot read.
+# words allowed-skips.txt does not have, or that more tests took than it
+# allows: a skip from a variable, a $( ) or an eval, which the tests above
+# cannot read.
 @test "CI checks what bats skipped in its strict run, in the step after it" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml report after
   report=$(sed -n 's|^ *run: sudo -u builder -H env NOVA_STRICT_TESTS=1 make test BATS_REPORT=\([^ ]*\)$|\1|p' "$ci")

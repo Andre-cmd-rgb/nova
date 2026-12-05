@@ -13,9 +13,10 @@ check() { env -u GITHUB_ACTIONS "$REPO_ROOT/tools/skips-check" "$@"; }
 setup() {
   setup_scratch
   printf '%s\n' '# The list.' '' \
-    'tests/unit/a.bats|skip "needs $1"|needs'"'"' own' \
-    'tests/unit/a.bats|unshare -r true 2>/dev/null || skip "no user namespaces here"|none in CI' \
-    "tests/unit/b.bats|[[ -n \$wifi ]] || skip 'no wireless interface'|no card" >"$SCRATCH/allowed"
+    'tests/unit/a.bats|-|skip "needs $1"|needs'"'"' own' \
+    'tests/unit/a.bats|1|unshare -r true 2>/dev/null || skip "no user namespaces here"|none in CI' \
+    'tests/unit/c.bats|1|unshare -r true 2>/dev/null || skip "no user namespaces here"|none in CI' \
+    "tests/unit/b.bats|2|[[ -n \$wifi ]] || skip 'no wireless interface'|no card" >"$SCRATCH/allowed"
 }
 
 teardown() { teardown_scratch; }
@@ -69,6 +70,30 @@ BATS
   [[ ${lines[1]} == *": ok 3 bare # skip"* ]]
 }
 
+# Each line says how many tests may skip so, and the lines with the same
+# words allow as many as they do together: a test given a copy of one, or
+# a new test a setup's skip takes, would never run in CI either.
+@test "words more tests took than the lines with them allow fail, naming both counts" {
+  cat >"$SCRATCH/report.tap" <<'TAP'
+1..5
+ok 1 a # skip no user namespaces here
+ok 2 b # skip no wireless interface
+ok 3 c # skip no user namespaces here
+ok 4 d # skip no wireless interface
+ok 5 e # skip no user namespaces here
+TAP
+  run check --allowed "$SCRATCH/allowed" "$SCRATCH/report.tap"
+  [ "$status" -eq 1 ]
+  [ "$output" = 'skips-check: 3 tests skipped with "no user namespaces here", where tests/unit/allowed-skips.txt allows 2' ]
+  run env GITHUB_ACTIONS=true "$REPO_ROOT/tools/skips-check" --allowed "$SCRATCH/allowed" "$SCRATCH/report.tap"
+  [ "$status" -eq 1 ]
+  [ "${lines[1]}" = '::error title=More tests skipped in CI than allowed::3 tests skipped with "no user namespaces here", where tests/unit/allowed-skips.txt allows 2' ]
+  sed -i '/^ok 5 /d; s/^1\.\.5$/1..4/' "$SCRATCH/report.tap"
+  run check --allowed "$SCRATCH/allowed" "$SCRATCH/report.tap"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 @test "no report, or no allowed words, is an error rather than a pass" {
   run check --allowed "$SCRATCH/allowed" "$SCRATCH/none.tap"
   [ "$status" -eq 2 ]
@@ -80,23 +105,30 @@ BATS
   printf '# none\n' >"$SCRATCH/nothing"
   run check --allowed "$SCRATCH/nothing" "$SCRATCH/report.tap"
   [ "$status" -eq 2 ]
+  # A line with no count of tests is no line of the list.
+  echo 'tests/unit/a.bats|unshare -r true 2>/dev/null || skip "no user namespaces here"|none in CI' >>"$SCRATCH/allowed"
+  run check --allowed "$SCRATCH/allowed" "$SCRATCH/report.tap"
+  [ "$status" -eq 2 ]
+  [[ $output == *"has a line that is not <file>|<tests>|<the skip's line>|<why>"* ]]
   run check "$SCRATCH/report.tap" extra
   [ "$status" -eq 2 ]
 }
 
 # The list it reads by default is the one workflows.bats checks, and each
-# of its skips with words of their own is allowed by it.
-@test "every skip tests/unit/allowed-skips.txt lists is allowed, but needs' own" {
-  local entry line words n=0
+# of its skips with words of their own is allowed by it, as many times as
+# its line says.
+@test "every skip tests/unit/allowed-skips.txt lists is allowed, as often as it says, but needs' own" {
+  local entry tests words i n=0
   {
     echo 1..99
     while IFS= read -r entry; do
-      line=${entry#*|}
-      line=${line%|*}
-      [[ $line =~ skip\ \"([^\"]+)\" ]]
-      words=${BASH_REMATCH[1]}
-      n=$((n + 1))
-      echo "ok $n a test # skip $words"
+      [[ $entry =~ ^[^|]+\|([^|]+)\|.*skip\ \"([^\"]+)\" ]]
+      tests=${BASH_REMATCH[1]} words=${BASH_REMATCH[2]}
+      [[ $tests != - ]] || tests=1
+      for ((i = 0; i < tests; i++)); do
+        n=$((n + 1))
+        echo "ok $n a test # skip $words"
+      done
     done < <(grep -vE '^(#|$)' "$REPO_ROOT/tests/unit/allowed-skips.txt")
   } >"$SCRATCH/report.tap"
   run check "$SCRATCH/report.tap"
