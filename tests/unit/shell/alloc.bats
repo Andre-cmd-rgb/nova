@@ -357,6 +357,33 @@ EOF
   [ "$(in_cache)" = "" ]
 }
 
+@test "with the library, shell.qml's own pragmas change nothing: drawing, the shell keeps its caches in its folder, and an app gets none" {
+  # Nova's shell.qml carries DefaultEnv pragmas that turn each cache off,
+  # for a shell without the library. Quickshell sets one only where getenv()
+  # has no value, and the library has one for each (the cargo test checks
+  # its answers against shell.qml); this is Quickshell itself reading them.
+  # Were a pragma taken, MESA_SHADER_CACHE_DISABLE=true would leave Mesa no
+  # cache, and QML_DISK_CACHE=aot no compiled QML.
+  pragmas=$(shell_pragmas)
+  [ -n "$pragmas" ]
+  start_sway
+  write_shell "$pragmas"$'\n' true
+  run preloaded "$QS" -n -p "$SCRATCH/shell/shell.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [[ $output == *"PART 42"* ]]
+  [[ $output != *"NO FRAME"* ]]
+  folder=$HOME_DIR/$FOLDER_REL
+  [[ $output == *"SHELL QML_DISK_CACHE=aot,qmlc QML_DISK_CACHE_PATH=$folder/qmlcache QT_DISABLE_SHADER_DISK_CACHE=1 QSG_RHI_DISABLE_DISK_CACHE=1 MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_DIR=$folder __GL_SHADER_DISK_CACHE=1 __GL_SHADER_DISK_CACHE_PATH=$folder"$'\n'* ]]
+  unset_all=''
+  for name in "${CACHE_NAMES[@]}"; do unset_all+=" $name=unset"; done
+  [[ $output == *"APP$unset_all"* ]]
+  [ "$(qml_caches)" = "$(find "$folder/qmlcache" -name '*.qmlc')" ]
+  [ "$(qml_caches | wc -l)" -eq 1 ]
+  ls -d "$folder"/mesa_shader_cache*
+  [ "$(in_cache)" = "" ]
+}
+
 @test "a link on the way to the folder is refused: the shell says why, and keeps no cache anywhere" {
   # An app that could make ~/.local/state/nova a link would have the shell
   # keep its code in a folder of the app's.
