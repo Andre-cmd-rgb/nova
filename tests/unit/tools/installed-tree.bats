@@ -589,7 +589,18 @@ root_set() {
 # name it is imported under (use std::process::{Command as C} names it
 # too), or a function of the exec family, posix_spawn, fork, vfork or
 # system(), from libc or nix, imported or not.
+# The sources are read without their modules compiled for tests alone
+# (rust_code), which are no part of the program: nova-powerd's test of its
+# pressure trigger forks a child, which runs nothing, for a user namespace.
 RUST_STARTS='\bCommand\b|\b(execv|execve|execvp|execvpe|execl|execle|execlp|execlpe|fexecve|execveat|posix_spawnp?|vfork)\b|\bfork[[:space:]]*\(|(\bsystem|libc::system)[[:space:]]*\([[:space:]]*[^)[:space:]]'
+rust_code() { # folder: its .rs files' lines, file:line:text, but those of a
+  # module under #[cfg(test)], to the brace in the first column that closes it
+  find "$1" -name '*.rs' -type f -print0 | sort -z | xargs -0 -r awk '
+    FNR == 1 { skip = 0; armed = 0 }
+    skip { if ($0 ~ /^}/) skip = 0; next }
+    armed && /^(pub(\([a-z]+\))? )?mod [A-Za-z_][A-Za-z0-9_]* *\{ *$/ { skip = 1; armed = 0; next }
+    { armed = ($0 ~ /^#\[cfg\(test\)\] *$/); print FILENAME ":" FNR ":" $0 }'
+}
 NOT_BASH=(
   "/usr/lib/nova/nova-powerd|src/power/daemon/src|reads sysfs and root's settings, and writes sysfs"
   "/usr/lib/nova/bin/nova-undervolt|src/power/undervolt/src|writes the CPU's voltage offset, from root's settings"
@@ -784,6 +795,16 @@ EOF
   grep -qE "$RUST_STARTS" "$rust"
   printf 'fn system() -> Paths { Paths::system() }\n// the system agent\n' >"$rust"
   fails grep -qE "$RUST_STARTS" "$rust"
+  # A start in a module compiled for tests alone is no part of the program;
+  # one beside it, or after it, is.
+  rm -f "$rust"
+  mkdir -p "$BATS_TEST_TMPDIR/src"
+  printf 'fn main() {}\n\n#[cfg(test)]\nmod tests {\n    fn f() {\n        unsafe { fork() };\n    }\n}\n' >"$BATS_TEST_TMPDIR/src/a.rs"
+  fails grep -qE "$RUST_STARTS" <(rust_code "$BATS_TEST_TMPDIR/src")
+  printf '\nfn g() { unsafe { fork() }; }\n' >>"$BATS_TEST_TMPDIR/src/a.rs"
+  grep -qE "$RUST_STARTS" <(rust_code "$BATS_TEST_TMPDIR/src")
+  printf '#[cfg(test)]\nfn helper() { std::process::Command::new("x"); }\n' >"$BATS_TEST_TMPDIR/src/a.rs"
+  grep -qE "$RUST_STARTS" <(rust_code "$BATS_TEST_TMPDIR/src")
 }
 
 # The recheck of 2026-12-05, m10: the registry held how many such lines a
@@ -839,7 +860,7 @@ EOF
     IFS='|' read -r _ src _ <<<"$entry"
     if [[ ! -d $REPO_ROOT/$src ]]; then
       wrong+=("$path: NOT_BASH's $src is no folder")
-    elif grep -rnE "$RUST_STARTS" --include='*.rs' "$REPO_ROOT/$src"; then
+    elif rust_code "$REPO_ROOT/$src" | grep -E "$RUST_STARTS"; then
       wrong+=("$path: its sources, $src, start another program")
     fi
   done <<<"$set"
