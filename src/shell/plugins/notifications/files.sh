@@ -33,14 +33,20 @@ umask 077
 # shellcheck source=../../Commons/picture-copy.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../Commons/picture-copy.sh"
 
+# The room a toast shows a picture in, pixels a side: its badge is 40 px,
+# 120 at a scale of 3, and type and spacing may be set larger.
+TOAST_ROOM=256
+
 # The pictures <from>, copied to <to>, saying "ok <to>" or "no <to>" for
 # each (Notes.refusedCopies). A sender names the file, which may grow, block,
 # be a pipe or an SVG that names one: picture-copy.sh takes a regular file
 # alone, read within 1 s and 5 MiB at most, as a picture that names no other
-# file (an SVG drawn as a PNG), and only then does it take the copy's place.
+# file (an SVG drawn as a PNG), for a toast's room (one past twice it a side
+# drawn no larger, one past 16384 by 16384 refused), and only then does it
+# take the copy's place.
 copies() {
   while (($# >= 2)); do
-    if copy "$1" "$2"; then echo "ok $2"; else echo "no $2"; fi
+    if copy "$1" "$2" "$TOAST_ROOM"; then echo "ok $2"; else echo "no $2"; fi
     shift 2
   done
 }

@@ -16,8 +16,11 @@ stall every picture the shell loads and its quit. `files.sh` copies it with
 names: a regular file alone, looked at without opening it and opened
 without waiting (a lease or a pipe stops nothing), read within 1 s and 5 MiB
 at most, as a picture that names no other file (a PNG, JPEG, GIF, WebP, BMP,
-TIFF or XPM as it is; an SVG, which could name a pipe, drawn as a PNG by
-librsvg in Nova's sandbox within 1 s more), the user's alone to read. The service's sweep as
+TIFF or XPM as it is, when its header says it is 512 px a side at most,
+twice a toast's room of 256; one past that drawn no larger than the room by
+vips in Nova's sandbox, and one past 16384 by 16384 refused; an SVG, which
+could name a pipe, drawn as a PNG by librsvg in the same sandbox within 1 s
+more), the user's alone to read. The service's sweep as
 the shell starts makes the folder and its copies the user's alone, and
 removes a copy a Nova before kept unchecked. The toast keeps the picture's
 room while its copy is made, and shows the app's icon in its place when the

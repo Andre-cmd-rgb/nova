@@ -472,6 +472,17 @@ for turn in (1, 3, 6, 8):
   [ "$status" -eq 0 ]
 }
 
+@test "files.sh keeps a notification's picture by its pixels, for a toast's room of 256 px" {
+  local n=$SCRATCH/notifications s=$SCRATCH/sent
+  # 1200 by 800, 2.9 MB: past twice the room a side, and under 5 MiB.
+  noise "$s/photo.png" 1200 800
+  run bash "$REPO_ROOT/src/shell/plugins/notifications/files.sh" show "$n" "$n/images" 1-2.json '{}' \
+    "$s/photo.png" "$n/images/1-2-image" "$s/real.png" "$n/images/1-2-appIcon"
+  [ "$output" = "$(printf '%s\n' "ok $n/images/1-2-image" "ok $n/images/1-2-appIcon")" ]
+  [ "$(png_size "$n/images/1-2-image")" = "256 171" ]
+  cmp "$n/images/1-2-appIcon" "$s/real.png"
+}
+
 @test "files.sh's sweep leaves a notification's copies the user's alone, each a picture that names no file" {
   local n=$SCRATCH/notifications
   local i=$n/images
