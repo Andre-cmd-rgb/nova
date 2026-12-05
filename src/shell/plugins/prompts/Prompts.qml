@@ -47,9 +47,13 @@ import "PromptsModel.js" as Model
 // A click is taken as it is pressed: one pressed while the question is held
 // does nothing, however late it is let go (an app could ask the person to
 // hold a button of its own down, where the card's answer comes, and let go
-// after the hold). Nor does a key held down answer or turn a switch as it
-// repeats: only a press does. A card that does not have the keys (another
-// overlay has them, and may cover it) is held anew when they come.
+// after the hold). Nor does one count for any question but the one it was
+// pressed on: a new question, or one held anew as the keys come back, takes
+// no click pressed before it (the app could end its request, or ask again,
+// under a button held down, to have the next question answered). Nor does a
+// key held down answer or turn a switch as it repeats: only a press does. A
+// card that does not have the keys (another overlay has them, and may cover
+// it) is held anew when they come.
 //
 // What is typed is only ever the fields' text. It goes to the duty on Return
 // and the secret fields are emptied then, and whenever a question starts or
@@ -94,6 +98,9 @@ Item {
   property bool synced: false
   // Whether the 0.8 s are being counted: from that frame on, never before.
   readonly property bool counting: holding.running
+  // How many times a question has been held: a click counts only if it was
+  // pressed on the question as it is, held as many times (above).
+  property int holds: 0
   // The card's window does not have the keys, or has not had them yet:
   // another overlay has them (the polkit card, the lock), and may cover it.
   property bool away: true
@@ -178,6 +185,7 @@ Item {
   // A new question is held until it has been on screen a moment. A card up
   // already is drawn again for it, though it looks the same.
   function hold() {
+    holds++
     held = true
     synced = false
     holding.stop()
@@ -734,13 +742,14 @@ Item {
 
                   MouseArea {
                     id: pointer
-                    // Whether the press was made with the question not <still>.
-                    property bool armed: false
+                    // The question it was pressed on (<holds>), or -1 when
+                    // pressed with the question <still>.
+                    property int pressedOn: -1
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onPressed: armed = !root.still
-                    onClicked: if (!root.checking && armed && !root.still) root.chosenId = entry.modelData.id
+                    onPressed: pressedOn = root.still ? -1 : root.holds
+                    onClicked: if (!root.checking && pressedOn === root.holds && !root.still) root.chosenId = entry.modelData.id
                     onDoubleClicked: {
                       if (root.checking || root.held) return
                       root.chosenId = entry.modelData.id
@@ -785,13 +794,14 @@ Item {
                 }
 
                 // A click on the line, the switch or its words, turns it,
-                // unless it was pressed while the question was held.
+                // unless it was pressed while the question was held, or on
+                // another.
                 MouseArea {
-                  property bool armed: false
+                  property int pressedOn: -1
                   anchors.fill: parent
                   cursorShape: Qt.PointingHandCursor
-                  onPressed: armed = !root.held
-                  onClicked: if (armed && !root.held) root.flip(switchLine.index)
+                  onPressed: pressedOn = root.held ? -1 : root.holds
+                  onClicked: if (pressedOn === root.holds && !root.held) root.flip(switchLine.index)
                 }
               }
             }
@@ -882,8 +892,9 @@ Item {
 
     MouseArea {
       id: pointer
-      // Whether the press was made once the question was no longer held.
-      property bool armed: false
+      // The question it was pressed on (<holds>), or -1 when pressed while
+      // it was held.
+      property int pressedOn: -1
       anchors.fill: parent
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
@@ -891,10 +902,12 @@ Item {
       // something: a pointer resting where the app's own button was, as the
       // card comes, would choose its yes for the next Return.
       onEntered: if (!root.checking && !(root.ask && root.ask.grants)) root.choice = answer.which
-      onPressed: armed = !root.held
-      // Cancel at once; the duty's answer if pressed once the question was
-      // no longer held, and let go before it is again.
-      onClicked: if (answer.which === 0 || (armed && !root.held)) root.choose(answer.which)
+      onPressed: pressedOn = root.held ? -1 : root.holds
+      // Cancel at once (cancelling is always safe, and a click that brings
+      // the card the keys still cancels); the duty's answer if pressed on
+      // this question, once it was no longer held, and let go before it is
+      // held again.
+      onClicked: if (answer.which === 0 || (pressedOn === root.holds && !root.held)) root.choose(answer.which)
     }
   }
 }

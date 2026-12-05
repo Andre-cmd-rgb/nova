@@ -21,6 +21,10 @@ import "plugins/prompts" as Prompts
 // A click is taken as it is pressed: a mouse button or a finger pressed on
 // the duty's answer or a switch while the question is held does nothing
 // when let go after (as on a "hold to talk" of the app's, under the card).
+// Nor does a press count for any question but the one it was pressed on:
+// kept down as the same dialog asks again, as the next dialog's question
+// comes when the first ends, or as the card is held anew with the keys
+// back, and let go after the hold, it answers nothing and chooses nothing.
 // A key held down answers nothing and turns no switch as it repeats. A card
 // that gets the keys, first or back from another overlay, is held anew. A
 // question that grants nothing starts on the duty's answer, and the pointer
@@ -53,11 +57,19 @@ ShellRoot {
 
   readonly property string socket: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/prompts.sock"
   property var heard: []
+  property var heardOther: []
 
   Socket {
     id: duty
     path: test.socket
     parser: SplitParser { onRead: data => test.heard = test.heard.concat([data]) }
+  }
+
+  // A second dialog, whose question waits its turn behind the first's.
+  Socket {
+    id: other
+    path: test.socket
+    parser: SplitParser { onRead: data => test.heardOther = test.heardOther.concat([data]) }
   }
 
   // When the question on the card was held, and when it was let go.
@@ -84,6 +96,11 @@ ShellRoot {
   function say(object) {
     duty.write(JSON.stringify(object) + "\n")
     duty.flush()
+  }
+
+  function sayOther(object) {
+    other.write(JSON.stringify(object) + "\n")
+    other.flush()
   }
 
   function window() {
@@ -151,9 +168,17 @@ ShellRoot {
       () => waiter.when(connected, "the card listens again", then))
   }
 
-  function background() {
+  function background(name) {
     say({ type: "ask", glyph: "picture", title: "Set as Background",
-      text: "“Photos” asks to use a picture in ~/Pictures as the background: “sea.jpg”.", accept: "Set Background", grants: true })
+      text: "“Photos” asks to use a picture in ~/Pictures as the background: “" + (name || "sea.jpg") + "”.",
+      accept: "Set Background", grants: true })
+  }
+
+  // A screen to share, asked in <words>.
+  function shareQuestion(words) {
+    return { type: "ask", glyph: "share", title: "Share Screen", text: words || "Choose what the app will see.", accept: "Share", grants: true,
+      choices: [{ id: "screen:eDP-1", label: "Built-in display", glyph: "monitor", section: "Screens" },
+                { id: "window:93", label: "Notes", glyph: "window", section: "Windows" }] }
   }
 
   Component.onCompleted: waiter.when(connected, "the card listens", firstCard)
@@ -385,8 +410,110 @@ ShellRoot {
           "nor does the switch itself, pressed while held and let go after", () => {
           input.mouseClick(line, 10, line.height / 2)
           check(prompts.toggleStates[0] === true, "then a click on it turns it")
-          end(share, true)
+          end(listed, true)
         })
+      })
+    })
+  }
+
+  // recheck183's P15: an entry in the list of a question that grants an app
+  // something, pressed while it is held and let go after, chooses nothing;
+  // nor does one pressed once it is let go, kept down as the dialog asks
+  // again, and let go after the new question's hold.
+  function listed() {
+    say(shareQuestion())
+    waiter.when(() => up() && prompts.counting && shownItem("Notes") !== null, "a list to press in comes up", () => {
+      const entry = shownItem("Notes")
+      if (input.parent !== window()) input.parent = window()
+      input.mousePress(entry, entry.width / 2, entry.height / 2)
+      waiter.when(() => !prompts.held, "the list pressed in is let go", () => {
+        input.mouseRelease(entry, entry.width / 2, entry.height / 2)
+        waiter.stays(() => prompts.chosenId === "screen:eDP-1",
+          "an entry pressed while held and let go after chooses nothing", () => {
+          const at = middle(shownItem("Notes"))
+          input.mousePress(window(), at.x, at.y)
+          say(shareQuestion("Choose what the app will see, again."))
+          waiter.when(() => prompts.held && prompts.ask.text.indexOf("again") >= 0, "the list's new question is held", () => {
+            waiter.when(() => !prompts.held, "the list's new question is let go", () => {
+              input.mouseRelease(window(), at.x, at.y)
+              waiter.stays(() => prompts.chosenId === "screen:eDP-1",
+                "nor does an entry pressed on the question before, let go after the new one's hold", () => end(again, true))
+            })
+          })
+        })
+      })
+    })
+  }
+
+  // recheck183's P10: the duty's answer pressed once the question is let
+  // go, and kept down as the same dialog asks a new question, laid out the
+  // same; let go after the new question's hold, it answers nothing.
+  function again() {
+    background()
+    waiter.when(() => up() && !prompts.held && shownItem("Set Background") !== null, "a card to press on as it asks again comes up, and is let go", () => {
+      const at = middle(shownItem("Set Background"))
+      const n = test.heard.length
+      if (input.parent !== window()) input.parent = window()
+      input.mousePress(window(), at.x, at.y)
+      background("sky.jpg")
+      waiter.when(() => prompts.held && prompts.ask.text.indexOf("sky") >= 0, "the new question is held", () => {
+        waiter.when(() => !prompts.held, "the new question is let go", () => {
+          input.mouseRelease(window(), at.x, at.y)
+          waiter.stays(() => test.heard.length === n && !prompts.checking && prompts.current !== null,
+            "the duty's answer pressed on a question, let go after the next one's hold, answers nothing", () => end(closed, true))
+        })
+      })
+    })
+  }
+
+  // recheck183's P11: the duty's answer pressed once the question is let
+  // go; the app ends its request under it, and the next dialog's question,
+  // a screen to share, comes up on the card. Let go after its hold, the
+  // press answers nothing.
+  function closed() {
+    background()
+    waiter.when(() => up() && !prompts.held && shownItem("Set Background") !== null, "a card to end under a press comes up, and is let go", () => {
+      other.connected = true
+      waiter.when(() => other.connected, "a second dialog connects", () => {
+        sayOther(shareQuestion())
+        waiter.when(() => prompts.dialogs.length === 2, "its question waits its turn", () => {
+          const at = middle(shownItem("Set Background"))
+          const n = test.heardOther.length
+          if (input.parent !== window()) input.parent = window()
+          input.mousePress(window(), at.x, at.y)
+          say({ type: "done" })
+          waiter.when(() => prompts.held && prompts.ask.title === "Share Screen", "the second dialog's question is held", () => {
+            waiter.when(() => !prompts.held, "the second dialog's question is let go", () => {
+              input.mouseRelease(window(), at.x, at.y)
+              waiter.stays(() => test.heardOther.length === n && !prompts.checking && prompts.current !== null,
+                "the duty's answer pressed on a question that ended, let go after the next dialog's hold, answers nothing", () => {
+                sayOther({ type: "done" })
+                waiter.when(() => !other.connected, "the second dialog ends", () => end(keysBack, false))
+              })
+            })
+          })
+        })
+      })
+    })
+  }
+
+  // recheck183's P13: the duty's answer pressed once the question is let
+  // go, and kept down as the keys go to another overlay and come back,
+  // which holds it anew; let go after, it answers nothing.
+  function keysBack() {
+    background()
+    waiter.when(() => up() && !prompts.held && shownItem("Set Background") !== null, "a card to press on as its keys go comes up, and is let go", () => {
+      const yes = shownItem("Set Background")
+      const n = test.heard.length
+      if (input.parent !== window()) input.parent = window()
+      input.mousePress(yes, yes.width / 2, yes.height / 2)
+      prompts.keysMoved(false)
+      prompts.keysMoved(true)
+      check(prompts.held, "the keys back, the pressed card is held anew")
+      waiter.when(() => !prompts.held, "the card held anew is let go", () => {
+        input.mouseRelease(yes, yes.width / 2, yes.height / 2)
+        waiter.stays(() => test.heard.length === n && !prompts.checking && prompts.current !== null,
+          "the duty's answer pressed before the keys went and came back, let go after, answers nothing", () => end(share, true))
       })
     })
   }
@@ -487,8 +614,8 @@ ShellRoot {
       press(Qt.Key_Return)
       waiter.when(() => test.heard.length === n + 1, "the duty hears the passphrase", () => {
         check(test.heard[n] === '{"type":"answer","values":{"pass":"pw"}}', "Return pressed in it answers, with what was typed")
-        check(test.drawn === 13 && test.early === 0,
-          "each of the eleven questions' 0.8 s, and the two held anew, were counted from a frame drawn (" + test.early + " of " + test.drawn + " before)")
+        check(test.drawn === 21 && test.early === 0,
+          "each of the eighteen questions' 0.8 s, and the three held anew, were counted from a frame drawn (" + test.early + " of " + test.drawn + " before)")
         console.log("DONE")
         Qt.quit()
       })
