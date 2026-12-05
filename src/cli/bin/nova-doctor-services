@@ -23,7 +23,9 @@
 # had before its latest failure, or has stopped after a run, or was started
 # again by hand (which sets its count back to 0); until then its failure is
 # the same one, however often it tries again (the GPU's retry, every two
-# minutes, a daemon that crashes every few seconds).
+# minutes, a daemon that crashes every few seconds). A unit said before that
+# fails again after a run that went well, which the journal has, has failed
+# anew, and is said again.
 #
 # A unit stopped, disabled or masked is not failed, so a service turned off
 # on purpose is never said. Nor are the units a command starts for a moment
@@ -85,6 +87,23 @@ units() { # scope
     /^$/ { unit(); next }
     { i = index($0, "="); p[substr($0, 1, i - 1)] = substr($0, i + 1) }
     END { unit() }' || true
+}
+
+# Whether <unit> has run to its end, and well, since <at> (seconds since
+# 1970), as systemd logs it: the system's manager says "Deactivated
+# successfully" (the user's says it only at debug level, which the journal
+# does not keep), and of a oneshot either says it is done ("Finished", its
+# start job done).
+succeeded_since() { # scope unit type at
+  local -a match
+  if [[ $1 == --system ]]; then
+    match=(_PID=1 UNIT="$2" MESSAGE_ID=7ad2d189f7e94e70a38c781354912448)
+  elif [[ $3 == oneshot ]]; then
+    match=(_UID="$UID" USER_UNIT="$2" MESSAGE_ID=39f53479d3a045ac8e11786248231fbf JOB_RESULT=done)
+  else
+    return 1
+  fi
+  [[ -n $(journalctl -b -q --no-pager -o cat -n 1 --since="@$4" "${match[@]}" 2>/dev/null) ]]
 }
 
 # "a", "a and b", "a, b and c"
@@ -156,12 +175,12 @@ snapshot_errors() {
 # where it is neither up nor on its way to a try). Puts what systemd said in
 # main's <scanned>. Fails when a notification could not be sent.
 look() {
-  local scope unit active restarts entered key told at base last up unsent=0
+  local scope unit active type restarts entered key told at base last up unsent=0
   local -a new=() sent=()
   local -A seen=()
   snapshot_errors || unsent=1
   scanned=$(units --system; units --user)
-  while read -r scope unit active _ restarts entered; do
+  while read -r scope unit active type restarts entered; do
     [[ -n $scope ]] || continue
     key="$scope $unit"
     seen[$key]=1
@@ -180,6 +199,7 @@ look() {
       told=0 base=$restarts
     fi
     if [[ $active == failed ]] || ((restarts - base >= 3)); then
+      if ((told)) && [[ $active == failed ]] && succeeded_since "$scope" "$unit" "$type" "$at"; then told=0; fi
       ((told)) || new+=("$key")
     fi
     case $active in
