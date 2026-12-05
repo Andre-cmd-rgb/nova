@@ -291,8 +291,10 @@ BarWidgetService {
   // nothing, waits for the name first (and ends at once when it has an
   // owner), and gdbus monitor starts only then; from then on it follows the
   // name itself, saying when ModemManager goes and when it comes back, and
-  // starts nothing. Kept as properties: tests/qml/mobile-data-poll-test.qml
-  // reads their running.
+  // starts nothing. A listener that ends by itself (gdbus killed, the bus
+  // restarted) is started again after a wait (Backoff), gdbus wait first.
+  // Kept as properties: tests/qml/mobile-data-poll-test.qml reads their
+  // running.
   readonly property bool listen: wanted && !off && !noModem
   onListenChanged: keepListening()
 
@@ -300,17 +302,34 @@ BarWidgetService {
   // later, and its end is no news: a listener wanted again meanwhile starts
   // as it ends.
   property bool listenAsked: false
+  // When gdbus monitor last started, by the wall clock.
+  property double listenSince: 0
+  // The listener ended by itself: what ModemManager said until it listens
+  // again went unheard, and gdbus's first line is a look.
+  property bool missed: false
 
   function keepListening() {
     if (!listen) {
+      listenBackoff.reset()
       listenAsked = false
+      missed = false
       ownerWait.running = false
       monitor.running = false
       return
     }
-    if (listenAsked || ownerWait.running || monitor.running) return
+    if (listenAsked || listenBackoff.running || ownerWait.running || monitor.running) return
     listenAsked = true
     ownerWait.running = true
+  }
+
+  function listenEnded(since) {
+    listenAsked = false
+    missed = true
+    listenBackoff.failed(since)
+  }
+
+  property Backoff listenBackoff: Backoff {
+    onTriggered: modem.keepListening()
   }
 
   property Process ownerWait: Process {
@@ -319,22 +338,31 @@ BarWidgetService {
     onExited: function (code) {
       if (!modem.listenAsked) modem.keepListening()
       else if (code === 0) modem.monitor.running = true
+      else modem.listenEnded(0)
     }
   }
 
   property Process monitor: Process {
     command: ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.ModemManager1"]
     environment: ({ LC_ALL: "C" })
-    onRunningChanged: if (running) modem.named = false
-    onExited: if (!modem.listenAsked) modem.keepListening()
+    onRunningChanged: {
+      if (!running) return
+      modem.named = false
+      modem.listenSince = Date.now()
+    }
+    onExited: {
+      if (!modem.listenAsked) modem.keepListening()
+      else modem.listenEnded(modem.listenSince)
+    }
     stdout: SplitParser {
       onRead: function (line) { modem.heard(String(line)) }
     }
   }
 
   // Whether gdbus has said whose ModemManager's name is, as it does first.
-  // That line is news only when it differs from the last look: ModemManager
-  // come while gdbus wait waited, after a look that found it not running.
+  // That line is news only when it differs from the last look (ModemManager
+  // come while gdbus wait waited, after a look that found it not running),
+  // or when the listener ended and what came meanwhile went unheard.
   property bool named: false
 
   readonly property string smsPath: "/org/freedesktop/ModemManager1/SMS/"
@@ -348,7 +376,9 @@ BarWidgetService {
       if (!there && line.indexOf(" does not have an owner") < 0) return
       if (!named) {
         named = true
-        if (there !== noService) return
+        const news = missed || there === noService
+        missed = false
+        if (!news) return
       }
     }
     if (parked) {

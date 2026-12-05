@@ -18,7 +18,8 @@ import Quickshell.Io
 // looked at, and the radio is not listened to for it. gdbus monitor would
 // start ModemManager were its name not taken: with none there it is not
 // run, and `gdbus wait` waits for the name (the stub of gdbus waits while
-// $HOME/mm-owner says "none"). The samples, and the
+// $HOME/mm-owner says "none"). gdbus killed is started again a second on,
+// and the modem looked at for what went unheard meanwhile. The samples, and the
 // reads of messages, are what the test waits for while it checks that
 // nothing else was asked: the poll this replaces looked every 2 s. The service is a copy of the real one beside
 // the stub, which it finds by its own path.
@@ -304,6 +305,21 @@ ShellRoot {
   function atRest() {
     check("searching, at rest: the messages read, the modem not looked at, the counter not sampled",
       asked().slice(mark), ["sms poll", "sms poll"])
+    mark = asked().length
+    const waits = ran("wait")
+    const at = Date.now()
+    service.monitor.signal(15)
+    when(() => !service.monitor.running, "gdbus killed ends", () => {
+      when(() => service.monitor.running && service.named && count("info", mark) === 1,
+        "ended by itself, gdbus is started again, and the modem looked at for what went unheard", () => {
+          const took = Date.now() - at
+          check("started again a second on, gdbus wait first: " + took + " ms", [took >= 900, ran("wait") - waits], [true, 1])
+          letGo()
+        })
+    })
+  }
+
+  function letGo() {
     service.release(holder)
     check("let go, the service rests", service.wanted, false)
     when(() => !service.monitor.running, "and gdbus with it", finish)
