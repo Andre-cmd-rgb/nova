@@ -66,11 +66,29 @@ Item {
   // as long again. Online, or offline, it is not asked: a connection that
   // changes is checked by NetworkManager itself, and the network panel asks
   // as it opens.
+  //
+  // Nor while the lock is up or the screens are dark (the lock service's
+  // locked and darkened): nobody can sign in then, and each check wakes the
+  // Wi-Fi, all night for a laptop left locked behind a hotel's portal. As
+  // the lock goes, or the screens light up, it is asked once at once.
+  property var shell: null
+  // The lock's service, or a test's stand-in; none, never away.
+  property var lock: typeof shell?.serviceFor === "function" ? shell.serviceFor("nova.lock") : null
+  readonly property bool away: !!lock && (lock.locked === true || lock.darkened === true)
   property int recheckEvery: 60000
+  readonly property bool rechecking: !away && connectivity === NetworkConnectivity.Portal && networking.canCheckConnectivity === true
+
+  function recheckNow() {
+    if (typeof networking.checkConnectivity === "function") networking.checkConnectivity()
+  }
+
+  // After the bindings have followed: rechecking is what it is once back.
+  onAwayChanged: if (!away) Qt.callLater(function() { if (root.rechecking) root.recheckNow() })
+
   property Timer recheck: Timer {
     interval: root.recheckEvery
     repeat: true
-    running: root.connectivity === NetworkConnectivity.Portal && root.networking.canCheckConnectivity === true
-    onTriggered: if (typeof root.networking.checkConnectivity === "function") root.networking.checkConnectivity()
+    running: root.rechecking
+    onTriggered: root.recheckNow()
   }
 }

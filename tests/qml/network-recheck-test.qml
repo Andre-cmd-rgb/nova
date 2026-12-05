@@ -12,7 +12,10 @@ import "plugins/services/network" as Portal
 // meanwhile does not still read "Sign in required", nor a portal come back
 // read online. With the check off it asks nothing. Then the portal's
 // service, on a stand-in of its own: behind a portal it asks every minute
-// (every tenth of a second here), and online or offline not at all.
+// (every tenth of a second here), and online or offline not at all. Nor
+// under the lock or with the screens dark, the lock service a stand-in with
+// its locked and darkened, which the service finds by the shell's
+// serviceFor: as they go, it asks once at once.
 ShellRoot {
   id: test
 
@@ -63,9 +66,18 @@ ShellRoot {
     function checkConnectivity() { checks++ }
   }
 
+  QtObject {
+    id: lock
+    property bool locked: false
+    property bool darkened: false
+  }
+
   Portal.Service {
     id: portal
     networking: portalNetworking
+    shell: QtObject {
+      function serviceFor(id) { return id === "nova.lock" ? lock : null }
+    }
     function notifyPortal(name) {}
   }
 
@@ -138,10 +150,49 @@ ShellRoot {
     check("online: the service asks nothing", [portal.recheck.running, portalNetworking.checks], [false, 0])
     portal.recheckEvery = 100
     portalNetworking.connectivity = NetworkConnectivity.Portal
-    when(() => portalNetworking.checks >= 2, "behind a portal: asked again and again", () => {
-      portalNetworking.connectivity = NetworkConnectivity.Full
-      const checks = portalNetworking.checks
-      check("signed in: no longer asked", [portal.recheck.running, portalNetworking.checks], [false, checks])
+    when(() => portalNetworking.checks >= 2, "behind a portal: asked again and again", locked)
+  }
+
+  // Under the lock, and with the screens dark, it is not asked, however
+  // long; as each goes, once at once, and then every minute again (every
+  // three seconds by then, so that what comes within one is the ask at once).
+  function locked() {
+    lock.locked = true
+    away(() => { lock.locked = false }, "unlocked", darkened)
+  }
+
+  function darkened() {
+    lock.darkened = true
+    away(() => { lock.darkened = false }, "lit again", signedIn)
+  }
+
+  function away(back, what, then) {
+    portal.recheckEvery = 100
+    const checks = portalNetworking.checks
+    const at = Date.now()
+    check("away: not asked", portal.recheck.running, false)
+    when(() => Date.now() - at >= 400, "away for four of its minutes", () => {
+      check("away for four of its minutes: not asked once", portalNetworking.checks, checks)
+      portal.recheckEvery = 3000
+      const backAt = Date.now()
+      back()
+      when(() => portalNetworking.checks > checks, what + ": asked at once", () => {
+        check(what + ": asked once, at once, and every minute again",
+          [portalNetworking.checks - checks, Date.now() - backAt < 1000, portal.recheck.running], [1, true, true])
+        then()
+      })
+    })
+  }
+
+  function signedIn() {
+    portalNetworking.connectivity = NetworkConnectivity.Full
+    const checks = portalNetworking.checks
+    check("signed in: no longer asked", [portal.recheck.running, portalNetworking.checks], [false, checks])
+    lock.locked = true
+    lock.locked = false
+    // The unlock's ask comes once the bindings have followed, if at all.
+    Qt.callLater(() => {
+      check("signed in, unlocked: not asked", portalNetworking.checks, checks)
       portalNetworking.connectivity = NetworkConnectivity.None
       check("offline: not asked", portal.recheck.running, false)
       portalNetworking.connectivity = NetworkConnectivity.Portal
