@@ -3,12 +3,15 @@
 #
 # qt6-svg: Arch's Qt SVG with a patch of Nova's, untrusted-files.patch: an
 # SVG drawn as a picture (an icon, a thumbnail, through Qt's image format
-# plugin or its icon engine) reads no file it names, so a picture an app
-# hands the shell (a Flatpak's exported icon, a tray icon's theme folder, a
-# file in a folder) cannot block the shell's main thread, the lock screen's
-# too, by naming a FIFO or a pipe of the shell's own (/proc/self/fd/N), nor
-# draw a file of the user's into itself. Its header has the how;
-# UPSTREAM.md has it as a change for Qt, not yet offered.
+# plugin or its icon engine) reads no file its <image> or style sheet
+# names, so an SVG an app hands the shell (a Flatpak's exported icon, a
+# tray icon's theme folder, a file in a folder) cannot block the shell's
+# main thread, the lock screen's too, by naming a FIFO or a pipe of the
+# shell's own (/proc/self/fd/N), nor draw a file of the user's into itself.
+# The picture's own file is not the patch's to guard: one that is a FIFO,
+# or a link to one or to /proc/self/fd/N, blocks whatever opens it, SVG or
+# not (docs/packaging.md says what guards the shell). The patch's header
+# has the how; UPSTREAM.md has it as a change for Qt, not yet offered.
 # Upstream: https://code.qt.io/cgit/qt/qtsvg.git, under the licences
 # Arch's license field names (LGPL-3.0-only, GPL-3.0-only).
 #

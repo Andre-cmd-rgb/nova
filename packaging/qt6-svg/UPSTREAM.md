@@ -17,6 +17,8 @@ So any SVG drawn as a picture, through `QSvgRenderer`, the `svg` image format pl
 
 With a source that is not trusted, an `<image>` is drawn only from a `data:` URL: one that names a file is left out, with a warning, before anything opens it. A style sheet in a file is not read, with a warning; one in the document (`<style>`) is used as before. A trusted source (`QtSvg::AssumeTrustedSource`) is read as before. A browser draws an SVG in an `<img>` the same way: it loads nothing the SVG names.
 
+What the change does not reach: the picture's own file. One that is itself a FIFO, or a link to one or to `/proc/self/fd/N`, blocks whatever opens it, SVG or not (`QPixmap(path)`, `QIcon(path)`); a program that draws a picture another program names guards that itself.
+
 ## Test
 
 Nova's `tests/qml/svg-files-test.qml`, run by Quickshell offscreen, with the SVGs in a scratch home and a child process of the shell's that never writes to its output, a pipe the shell reads (`/proc/self/fd/N` in the shell names it):
