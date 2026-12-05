@@ -143,6 +143,9 @@ leftovers() {
   return 0
 }
 
+# Each wait goes on the moment what it waits for is there; its time is a
+# bound on a failure alone, which no check rests on: a loaded machine may
+# take its time.
 wait_until() { # seconds command...: until the command succeeds, or that long
   local tries=$(($1 * 20))
   shift
@@ -154,6 +157,11 @@ wait_until() { # seconds command...: until the command succeeds, or that long
 
 builds_started() { (($(grep -c '^start' "$T/builds") >= $1)); }
 nothing_left() { [[ -z $(leftovers) ]]; }
+# Every build that started has ended, each cut short, as mkinitcpio's
+# stand-in notes it: none ran its time to the end.
+all_stopped() {
+  awk '$1 == "start" { n++ } $1 == "end" { n--; if ($5 != "stopped") ran = 1 } END { exit ran || n != 0 }' "$T/builds"
+}
 
 # The script as a terminal runs it: a process group of its own, which a
 # Ctrl+C or a hang-up reaches whole, no signal ignored. Its builds take long
@@ -176,27 +184,28 @@ start_script() { # serial|parallel
 
 # The run stopped by a signal while it builds, to its process group, or to
 # the script alone: it ends by that signal, with nothing of it left running,
-# the boot partition's lock let go, no folder left in /tmp and nothing
-# installed.
+# its builds stopped, not run to their end (30 s each), the boot partition's
+# lock let go, no folder left in /tmp and nothing installed.
 stops_on() { # serial|parallel signal number [script]
   rm -f "$T/status" "$T/group" "$T/script"
   start_script "$1"
   # Upstream builds one at a time, the patched script two.
-  wait_until 10 builds_started "$([[ $1 == serial ]] && echo 1 || echo 2)"
+  wait_until 60 builds_started "$([[ $1 == serial ]] && echo 1 || echo 2)"
   if [[ ${4:-} == script ]]; then
     kill -s "$2" "$(<"$T/script")"
   else
     kill -s "$2" -- "-$(<"$T/group")"
   fi
-  wait_until 10 test -s "$T/status"
+  wait_until 60 test -s "$T/status"
   [ "$(<"$T/status")" -eq $((128 + $3)) ]
   if [[ $1 == parallel ]]; then
     # It waits for its builds to end: nothing is left as it ends.
     nothing_left
   else
     # Upstream's, ended by a TERM, does not wait for its build's clean-up.
-    wait_until 2 nothing_left
+    wait_until 30 nothing_left
   fi
+  all_stopped
   flock -n "$T/boot-partition.lock" true
   [ -z "$(ls -A "$T/tmp")" ]
   [ ! -s "$T/calls" ]
@@ -370,9 +379,9 @@ stops_on() { # serial|parallel signal number [script]
 @test "a KILL to the script alone leaves its builds running, but not holding the lock" {
   rm -f "$T/status" "$T/script"
   start_script parallel
-  wait_until 10 builds_started 2
+  wait_until 60 builds_started 2
   kill -s KILL "$(<"$T/script")"
-  wait_until 10 test -s "$T/status"
+  wait_until 60 test -s "$T/status"
   [ "$(<"$T/status")" -eq 137 ]
   [ -n "$(leftovers)" ]
   flock -n "$T/boot-partition.lock" true
