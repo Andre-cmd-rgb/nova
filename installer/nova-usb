@@ -291,10 +291,10 @@ release_value() { # release.toml key
 # from.
 
 STICK='' MODE='' PLAN='' ISO='' DRY=0
-# The ISO's SHA-256 as the wizard saw it, and 1 for a release's ISO, which
-# its signed .sha256 lies beside: the writer checks its own copy against both
-# (checked_iso).
-ISO_SHA256='' ISO_SIGNED=0
+# The ISO's SHA-256 and size as the wizard saw them, and 1 for a release's
+# ISO, which its signed .sha256 lies beside: the writer checks its own copy
+# against all three (checked_iso).
+ISO_SHA256='' ISO_SIZE='' ISO_SIGNED=0
 UI_STOPPED="nova usb stopped; nothing was written."
 
 screen() { # [what this question is about]
@@ -351,7 +351,7 @@ step_summary() {
     command -v "$tool" >/dev/null || die "writing this stick needs $tool, which is not installed."
   done
 
-  p1_mib=$(installer_mib "$(stat -c %s -- "$ISO")")
+  p1_mib=$(installer_mib "$ISO_SIZE")
   need=$((p1_mib * MiB))
 
   lines=("Erased     ${stick##*/}  $(human_size "$size")$([[ $model == - ]] || echo "  $model")")
@@ -370,7 +370,7 @@ step_summary() {
   fi
 
   write_plan_env "$PLAN" "device=$stick" "size=$size" "serial=$serial" "iso=$ISO" \
-    "iso_sha256=$ISO_SHA256" "iso_signed=$ISO_SIGNED" "installer_mib=$p1_mib" "keymap=$(console_keymap)"
+    "iso_sha256=$ISO_SHA256" "iso_size=$ISO_SIZE" "iso_signed=$ISO_SIGNED" "installer_mib=$p1_mib" "keymap=$(console_keymap)"
   ((!DRY)) || return 0
   echo >&2
   while :; do
@@ -414,7 +414,7 @@ step_portable() {
   fi
 
   write_plan_env "$PLAN" "mode=portable" "device=$stick" "size=$size" "serial=$serial" "iso=$ISO" \
-    "iso_sha256=$ISO_SHA256" "iso_signed=$ISO_SIGNED" "keymap=$(console_keymap)"
+    "iso_sha256=$ISO_SHA256" "iso_size=$ISO_SIZE" "iso_signed=$ISO_SIGNED" "keymap=$(console_keymap)"
   ((!DRY)) || return 0
   echo >&2
   while :; do
@@ -533,6 +533,7 @@ main() {
     ISO_SHA256=$(listed_sha256 "$ISO.sha256" "${ISO##*/}") || die "${ISO##*/}.sha256 names no checksum for it"
     ISO_SIGNED=1
   fi
+  ISO_SIZE=$(stat -c %s -- "$ISO") || die "could not read $ISO"
 
   wizard
 
@@ -626,12 +627,19 @@ writer_cleanup() {
 # plan's; and a release's (iso_signed=1) must be the one its .sha256 names,
 # copied the same way, which Nova's key signed (its .sig, copied too). On
 # btrfs the copy shares the ISO's blocks (--reflink=auto), and takes no room.
+# The copy's size is checked before it is read: the size the wizard saw, no
+# more than the stick holds. A file grown since, a sparse one of terabytes
+# say, would have root hash it for hours (the review of 2026-12-04, N2).
 checked_iso() { # plan
-  local plan=$1 iso want signed name dir copy file listed actual
+  local plan=$1 iso want bytes stick signed name dir copy file listed actual
   iso=$(plan_value "$plan" iso)
   want=$(plan_value "$plan" iso_sha256)
+  bytes=$(plan_value "$plan" iso_size)
+  stick=$(plan_value "$plan" size)
   signed=$(plan_value "$plan" iso_signed)
-  [[ $iso == /* && $want =~ ^[0-9a-f]{64}$ && $signed =~ ^[01]$ ]] || die "the plan is incomplete"
+  [[ $iso == /* && $want =~ ^[0-9a-f]{64}$ && $bytes =~ ^[1-9][0-9]{0,15}$ && $stick =~ ^[0-9]{1,16}$ && $signed =~ ^[01]$ ]] ||
+    die "the plan is incomplete"
+  ((bytes <= stick)) || die "${iso##*/} is more than the stick holds; nothing was written."
   # A release's keeps its name, which its .sha256 gives; one of --iso's may
   # be called anything.
   name=nova.iso
@@ -657,6 +665,8 @@ checked_iso() { # plan
       die "$name.sha256 names another ISO than the one checked before; nothing was written."
   fi
   [[ -f $copy && ! -L $copy ]] || die "$iso is not a file; nothing was written."
+  [[ $(stat -c %s -- "$copy") == "$bytes" ]] ||
+    die "${iso##*/} changed since it was checked; nothing was written. Run nova usb again."
   actual=$(sha256sum <"$copy") || die "could not read the copy of ${iso##*/}; nothing was written."
   [[ ${actual%% *} == "$want" ]] ||
     die "${iso##*/} changed since it was checked; nothing was written. Run nova usb again."

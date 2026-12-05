@@ -142,7 +142,7 @@ EOF
 wizard_setup() {
   ISO=$SCRATCH/nova.iso DRY=1
   head -c 1000 /dev/zero >"$ISO"
-  ISO_SHA256=$(sha256sum <"$ISO") ISO_SHA256=${ISO_SHA256%% *} ISO_SIGNED=0
+  ISO_SHA256=$(sha256sum <"$ISO") ISO_SHA256=${ISO_SHA256%% *} ISO_SIZE=1000 ISO_SIGNED=0
   stick_candidates() { printf '/dev/sdx\t%s\tCruzer\tS1\n' "$((32 * GB))"; }
   disk_contents() { echo 'sdx1  28G  exfat  "old"'; }
   mounted_partitions() { :; }
@@ -172,9 +172,10 @@ wizard_setup() {
   [[ $(plan_value "$PLAN" installer_mib) =~ ^[1-9][0-9]*$ ]]
   [ "$(plan_value "$PLAN" keymap)" = es ]
   # The writer's orders and nothing else.
-  [ "$(cut -d= -f1 "$PLAN/plan.env" | paste -sd' ')" = "device size serial iso iso_sha256 iso_signed installer_mib keymap" ]
+  [ "$(cut -d= -f1 "$PLAN/plan.env" | paste -sd' ')" = "device size serial iso iso_sha256 iso_size iso_signed installer_mib keymap" ]
   # The ISO as the wizard saw it, which the writer's own copy must be.
   [ "$(plan_value "$PLAN" iso_sha256)" = "$(sha256sum <"$ISO" | cut -d' ' -f1)" ]
+  [ "$(plan_value "$PLAN" iso_size)" = 1000 ]
   [ "$(plan_value "$PLAN" iso_signed)" = 0 ]
   # The stick's list shows what is on each; the summary what is erased, and
   # how much of the stick the installer takes.
@@ -258,7 +259,7 @@ wizard_setup() {
   [ "$(gum_replies_left)" = 0 ]
   [ "$MODE" = portable ]
   fails grep -q -- --password "$GUM_LOG"
-  [ "$(cut -d= -f1 "$PLAN/plan.env" | paste -sd' ')" = "mode device size serial iso iso_sha256 iso_signed keymap" ]
+  [ "$(cut -d= -f1 "$PLAN/plan.env" | paste -sd' ')" = "mode device size serial iso iso_sha256 iso_size iso_signed keymap" ]
   [ "$(plan_value "$PLAN" mode)" = portable ]
   [ "$(plan_value "$PLAN" device)" = /dev/sdx ]
   [ "$(plan_value "$PLAN" keymap)" = es ]
@@ -510,7 +511,7 @@ release_plan() {
   serve_release
   ISO=$(fetch_release 2>/dev/null)
   HASH=$(listed_sha256 "$ISO.sha256" "${ISO##*/}")
-  write_plan_env "$PLAN" device=/dev/sdx "iso=$ISO" "iso_sha256=$HASH" iso_signed=1
+  write_plan_env "$PLAN" device=/dev/sdx "size=$((32 * GB))" "iso=$ISO" "iso_sha256=$HASH" "iso_size=$(stat -c %s "$ISO")" iso_signed=1
 }
 
 @test "the writer's ISO is a copy of root's own, checked there against the hash the wizard saw and Nova's signature" {
@@ -527,7 +528,8 @@ release_plan() {
   writer_cleanup
   [ ! -e "${ISO_CHECKED%/*}" ]
   # --iso's ISO, which nothing signed, is held to the hash alone.
-  write_plan_env "$PLAN" "iso=$SCRATCH/served/nova-1.0.0-x86_64.iso" "iso_sha256=$HASH" iso_signed=0
+  write_plan_env "$PLAN" "size=$((32 * GB))" "iso=$SCRATCH/served/nova-1.0.0-x86_64.iso" "iso_sha256=$HASH" \
+    "iso_size=$(stat -c %s "$SCRATCH/served/nova-1.0.0-x86_64.iso")" iso_signed=0
   check_as_writer
   [ "$status" -eq 0 ]
   [[ ${lines[-1]} == "checked: $NOVA_USB_ISO_COPIES"/nova-usb-iso.*/nova.iso ]]
@@ -557,7 +559,8 @@ release_plan() {
   [[ $(said "$output") == *"is not a file; nothing was written"* ]]
   [ -z "$(ls -A "$NOVA_USB_ISO_COPIES")" ]
   # --iso's: a hash that is not the wizard's.
-  write_plan_env "$PLAN" "iso=$SCRATCH/good.iso" "iso_sha256=$(printf 0%.0s {1..64})" iso_signed=0
+  write_plan_env "$PLAN" "size=$((32 * GB))" "iso=$SCRATCH/good.iso" "iso_sha256=$(printf 0%.0s {1..64})" \
+    "iso_size=$(stat -c %s "$SCRATCH/good.iso")" iso_signed=0
   check_as_writer
   [ "$status" -eq 1 ]
   [[ $(said "$output") == *"good.iso changed since it was checked"* ]]
@@ -569,7 +572,8 @@ release_plan() {
   # Another ISO and its .sha256, whose old signature no longer fits.
   echo 'another ISO' >"$ISO"
   (cd "${ISO%/*}" && sha256sum -- "${ISO##*/}" >"${ISO##*/}.sha256")
-  write_plan_env "$PLAN" device=/dev/sdx "iso=$ISO" "iso_sha256=$(sha256sum <"$ISO" | cut -d' ' -f1)" iso_signed=1
+  write_plan_env "$PLAN" device=/dev/sdx "size=$((32 * GB))" "iso=$ISO" "iso_sha256=$(sha256sum <"$ISO" | cut -d' ' -f1)" \
+    "iso_size=$(stat -c %s "$ISO")" iso_signed=1
   check_as_writer
   [ "$status" -eq 1 ]
   [[ $(said "$output") == *"nova-1.0.0-x86_64.iso.sha256 is not signed by Nova's key; nothing was written"* ]]
@@ -583,11 +587,37 @@ release_plan() {
   [[ $(said "$output") == *"is not signed by Nova's key"* ]]
   # Nova's signature, on a .sha256 that names another ISO than the plan's.
   test_sign "$ISO.sha256"
-  write_plan_env "$PLAN" device=/dev/sdx "iso=$ISO" "iso_sha256=$(printf 0%.0s {1..64})" iso_signed=1
+  write_plan_env "$PLAN" device=/dev/sdx "size=$((32 * GB))" "iso=$ISO" "iso_sha256=$(printf 0%.0s {1..64})" \
+    "iso_size=$(stat -c %s "$ISO")" iso_signed=1
   check_as_writer
   [ "$status" -eq 1 ]
   [[ $(said "$output") == *"names another ISO than the one checked before"* ]]
   [ -z "$(ls -A "$NOVA_USB_ISO_COPIES")" ]
+}
+
+# N2 of the review of 2026-12-04: root hashed whatever it found in the ISO's
+# place, for as long as that took, a sparse file of a terabyte for hours.
+# The plan has the size the wizard saw, and a copy of another size is
+# refused before it is read; so is a plan whose ISO the stick cannot hold.
+@test "an ISO of another size than the wizard saw is refused before root reads it, a sparse terabyte at once" {
+  release_plan
+  local size
+  size=$(stat -c %s "$ISO")
+  rm "$ISO"
+  truncate -s 1T "$ISO"
+  check_as_writer
+  [ "$status" -eq 1 ]
+  [[ $(said "$output") == *"nova-1.0.0-x86_64.iso changed since it was checked; nothing was written"* ]]
+  [ -z "$(ls -A "$NOVA_USB_ISO_COPIES")" ]
+  write_plan_env "$PLAN" device=/dev/sdx "size=$((size - 1))" "iso=$ISO" "iso_sha256=$HASH" "iso_size=$size" iso_signed=1
+  check_as_writer
+  [ "$status" -eq 1 ]
+  [[ $(said "$output") == *"nova-1.0.0-x86_64.iso is more than the stick holds; nothing was written"* ]]
+  # A plan without the size is no plan.
+  write_plan_env "$PLAN" device=/dev/sdx "size=$((32 * GB))" "iso=$ISO" "iso_sha256=$HASH" iso_signed=1
+  check_as_writer
+  [ "$status" -eq 1 ]
+  [[ $(said "$output") == *"the plan is incomplete"* ]]
 }
 
 # What runs as root can only be read here: each writer checks its copy

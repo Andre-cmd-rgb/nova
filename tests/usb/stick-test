@@ -49,8 +49,8 @@ size=$(blockdev --getsize64 "$loop")
 hash=$(sha256sum <"$work/nova.iso")
 hash=${hash%% *}
 write_plan() { # size [the ISO's hash]
-  printf '%s\n' "device=$loop" "size=$1" "serial=-" "iso=$work/nova.iso" "iso_sha256=${2:-$hash}" "iso_signed=0" \
-    "installer_mib=64" "keymap=es" >"$plan/plan.env"
+  printf '%s\n' "device=$loop" "size=$1" "serial=-" "iso=$work/nova.iso" "iso_sha256=${2:-$hash}" \
+    "iso_size=$(stat -c %s "$work/nova.iso")" "iso_signed=0" "installer_mib=64" "keymap=es" >"$plan/plan.env"
 }
 write() {
   NOVA_USB_ALLOW_ANY=${NOVA_USB_ALLOW_ANY:-1} bash "$repo/installer/nova-usb" write "$plan"
