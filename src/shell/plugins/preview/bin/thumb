@@ -36,6 +36,13 @@ work=$(mktemp -d -p "$dir" .making.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 part=$work/picture.png
 sandboxed() { timeout -k 1 10 "${NOVA_SANDBOXED:-/usr/lib/nova/bin/nova-sandboxed}" "$file" "$work" "$@" 2>/dev/null || return 1; }
+# The same, its address space capped at 1 GiB and no core dump, as
+# Commons/picture-copy.sh caps libvips: a picture that says it is huge is
+# refused rather than take gigabytes.
+capped() {
+  timeout -k 1 10 prlimit --as=1073741824 --core=0 -- "${NOVA_SANDBOXED:-/usr/lib/nova/bin/nova-sandboxed}" "$file" "$work" "$@" \
+    2>/dev/null || return 1
+}
 
 case $kind in
   pdf)
@@ -52,7 +59,9 @@ case $kind in
     sandboxed ffmpeg -v error -y -i "$file" -an -frames:v 1 -vf "scale='min(1200,iw)':-2" "$part"
     ;;
   image)
-    sandboxed vipsthumbnail "$file" --size 2400x2400 -o "$part"
+    # Two threads, which stream a picture through in far less than the cap:
+    # with one for each core, as vips has by default, 1 GiB ran out on 16.
+    capped vipsthumbnail "$file" --vips-concurrency=2 --size 2400x2400 -o "$part"
     ;;
   *) exit 1 ;;
 esac
