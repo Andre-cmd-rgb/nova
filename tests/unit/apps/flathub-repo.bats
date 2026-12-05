@@ -15,13 +15,17 @@ teardown() { teardown_scratch; }
 
 # The lines of a .flatpakrepo that flatpak would read otherwise than these
 # tests do, a line each with its number. flatpak reads the file as a GLib
-# key file: a line that is no group and no key=value is a file it cannot
-# load at all, "Url = …" is Url to it as well, and of a key given twice it
-# keeps the last. So the first line is the group's header and every other a
-# Key=value, with nothing between the key and its =, and no key twice.
+# key file: a comment (#) and a blank line are nothing to it, but a line
+# that is no group and no key=value is a file it cannot load at all, "Url =
+# …" and " Url=…" are Url to it as well, and of a key given twice it keeps
+# the last. So past comments and blank lines, the first line is the group's
+# header and every other a Key=value, or a translation of one
+# (Comment[de]=…, which is no Comment to it), with nothing before the key or
+# between it and its =, and no key twice.
 odd_lines() { # file
-  awk 'NR == 1 { if ($0 != "[Flatpak Repo]") print NR ": " $0; next }
-    !/^[A-Za-z][A-Za-z0-9-]*=/ { print NR ": " $0; next }
+  awk '/^[[:space:]]*(#|$)/ { next }
+    !header++ { if ($0 != "[Flatpak Repo]") print NR ": " $0; next }
+    !/^[A-Za-z][A-Za-z0-9-]*(\[[A-Za-z0-9_.@-]+\])?=/ { print NR ": " $0; next }
     seen[substr($0, 1, index($0, "=") - 1)]++ { print NR ": " $0 " (twice)" }' "$1"
 }
 
@@ -41,6 +45,18 @@ odd_lines() { # file
   sed '1a Url=http://127.0.0.1:1/repo/' "$repo" >"$SCRATCH/twice"
   run odd_lines "$SCRATCH/twice"
   [ "$output" = "4: Url=https://dl.flathub.org/repo/ (twice)" ]
+  # Comments, blank lines and a translation are a file flatpak loads, as
+  # it is (each was found); an address with a space before it is not, and
+  # a translation given twice keeps its last.
+  { echo '# Flathub, as published'; echo; sed '2a \  # a comment, indented\n\nComment[de]=Zentrales Repositorium' "$repo"; } >"$SCRATCH/said"
+  run odd_lines "$SCRATCH/said"
+  [ "$output" = "" ]
+  { cat "$SCRATCH/said"; echo ' Url=http://127.0.0.1:1/repo/'; echo 'Comment[de]=Anders'; } >"$SCRATCH/said-more"
+  run odd_lines "$SCRATCH/said-more"
+  local n
+  n=$(wc -l <"$SCRATCH/said")
+  [ "$output" = "$((n + 1)):  Url=http://127.0.0.1:1/repo/
+$((n + 2)): Comment[de]=Anders (twice)" ]
 }
 
 @test "Flathub is added from its own address, with the key Flathub publishes" {
