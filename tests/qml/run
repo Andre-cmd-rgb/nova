@@ -6,10 +6,10 @@
 # never reaches DONE fails the run. What a test says is read from qs's own
 # output, all of it there once qs has ended (`qs log` reads the log file
 # qs writes on a thread of its own, which had not always caught up yet: a
-# test that passed failed with its last lines missing). Each test's home is
-# made empty as it starts, and its runtime folder is new, at a path of its
-# own, and goes as it ends: a file one test leaves there (a service's
-# state), or writes there late, is never read by the next.
+# test that passed failed with its last lines missing). Each test's home,
+# runtime folder, output and power source file are new, at paths of their
+# own, and go as it ends: a file one test leaves there (a service's state),
+# or a process it left running writes there late, is never read by the next.
 #
 #   tests/qml/run --root <dir> [<name>...]
 #
@@ -21,9 +21,13 @@
 #   // stub: bin/nova-x nova-x       copies tests/qml/stubs/nova-x to
 #                                    <scratch>/bin/nova-x, executable, for
 #                                    this test only; the scratch's bin is on
-#                                    PATH, its home is $HOME, and the stub
-#                                    may read its answer from a file the test
-#                                    writes into $HOME
+#                                    PATH, the test's home is $HOME (a stub
+#                                    at home/<path> goes to $HOME/<path>),
+#                                    and the stub may read its answer from a
+#                                    file the test writes into $HOME; a stub
+#                                    line with a path out of the scratch, or
+#                                    a stub not in tests/qml/stubs, fails the
+#                                    test before anything of it is made
 #
 #   // warns: <words>                a warning with these words in it is
 #                                    one the test sets out to cause (a
@@ -78,7 +82,7 @@
 # Quickshell's Bluetooth, Networking, PipeWire and UPower report no devices
 # on any machine, and nothing of the one it runs on is touched. Nor is its
 # power policy's word, /run/nova-power.source: NOVA_POWER_SOURCE names a
-# file of the scratch's instead, gone as each test starts, which a test may
+# file of the test's own instead, not there as it starts, which it may
 # write.
 
 set -euo pipefail
@@ -109,7 +113,7 @@ work=$(mktemp -d)
 compositor=''
 runs=0
 trap '[[ -z $compositor ]] || kill "$compositor" 2>/dev/null; chmod -R u+rwx "$work" 2>/dev/null; rm -rf "$work"' EXIT
-mkdir -p "$work/home" "$work/sway" "$work/shell" "$work/bin" "$work/default"
+mkdir -p "$work/sway" "$work/shell" "$work/bin" "$work/default"
 chmod 700 "$work/sway"
 # No Hyprland here, on a desktop or in CI: what asks it (Style's rounding and
 # gaps) gets the answer it gets without a session, whether or not hyprctl is
@@ -219,37 +223,55 @@ for test in "${tests[@]}"; do
   else
     display=(QT_QPA_PLATFORM=offscreen)
   fi
-  # Each test has a home and a runtime folder of its own, empty but for
-  # what it writes there. The runtime folder is at a path no test before it
-  # had: a process a test left running (a command it started detached)
-  # writes into its own, gone, never into the next test's. A folder a test
-  # took its permissions from (a watcher refused) goes too.
-  chmod -R u+rwx "$work/home" 2>/dev/null || true
-  rm -rf "${work:?}/home"
-  mkdir -p "$work/home"
-  run=$work/run.$((++runs))
-  mkdir -m 700 "$run"
-  stubs=()
+  # The stubs it asks for, every line checked before anything of the test's
+  # is made: a bad one fails it and leaves nothing, no stub of its others on
+  # PATH for the tests after it.
+  dests=() sources=() stubs=() bad=''
   while read -r dest source; do
-    [[ $dest != /* && $dest != *..* && $dest != default/* && -f $here/stubs/$source ]] || { echo "FAIL $name (bad stub: $dest $source)"; failed=1; continue 2; }
-    mkdir -p "$(dirname "$work/$dest")"
-    install -m 755 "$here/stubs/$source" "$work/$dest"
-    stubs+=("$work/$dest")
+    if [[ $dest != /* && $dest != *..* && $dest != default/* && -f $here/stubs/$source ]]; then
+      dests+=("$dest") sources+=("$here/stubs/$source")
+    else
+      bad="$dest $source"
+      break
+    fi
   done < <(sed -n 's#^// stub: ##p' "$test")
+  if [[ -n $bad ]]; then
+    echo "FAIL $name (bad stub: $bad)"
+    failed=1
+    continue
+  fi
+  # Each test has a home, a runtime folder, an output and a power source
+  # file of its own, at paths no test before it had, empty but for what it
+  # writes there: a process a test left running (a command it started
+  # detached) writes into its own, gone, never into the next test's.
+  runs=$((runs + 1))
+  home=$work/home.$runs run=$work/run.$runs said=$work/said.$runs power=$work/power-source.$runs
+  mkdir "$home"
+  mkdir -m 700 "$run"
+  for i in "${!dests[@]}"; do
+    case ${dests[i]} in
+      home/*) stubs+=("$home/${dests[i]#home/}") ;;
+      *) stubs+=("$work/${dests[i]}") ;;
+    esac
+    mkdir -p "$(dirname "${stubs[i]}")"
+    install -m 755 "${sources[i]}" "${stubs[i]}"
+  done
   cp "$test" "$work/shell/$name.qml"
-  rm -f "$work/power-source"
   status=0
   # A zone with summer time, here and in CI alike, for the calendar's times
   # across a change to or from it; a test names another on a line of its
   # own, as "// zone: America/Santiago".
   zone=$(sed -n 's#^// zone: ##p' "$test" | head -n 1)
-  env -i HOME="$work/home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 TZ="${zone:-Europe/Rome}" PATH="$work/bin:$work/default:/usr/bin" "${display[@]}" \
+  env -i HOME="$home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 TZ="${zone:-Europe/Rome}" PATH="$work/bin:$work/default:/usr/bin" "${display[@]}" \
     QS_DISABLE_CRASH_HANDLER=1 DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/no-bus" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-bus" \
-    NOVA_POWER_SOURCE="$work/power-source" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$(jq length "$plugins/index.json")" \
-    timeout 60 "${session[@]}" "$qs" --no-color -p "$work/shell/$name.qml" >"$work/said" 2>&1 || status=$?
+    NOVA_POWER_SOURCE="$power" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$(jq length "$plugins/index.json")" \
+    timeout 60 "${session[@]}" "$qs" --no-color -p "$work/shell/$name.qml" >"$said" 2>&1 || status=$?
   ((${#stubs[@]} == 0)) || rm -f "${stubs[@]}"
-  rm -rf "${run:?}"
-  log=$(<"$work/said")
+  # A folder a test took its permissions from (a watcher refused) goes too.
+  chmod -R u+rwx "$run" "$home" 2>/dev/null || true
+  rm -rf "${run:?}" "${home:?}"
+  log=$(<"$said")
+  rm -f "$said" "$power"
   # The locale and window-mask lines are the offscreen platform's, not ours,
   # and the lines about a bus, a PipeWire daemon or a NetworkManager are
   # Quickshell's, saying there is none. So is "got operation finished from
