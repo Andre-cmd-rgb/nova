@@ -716,6 +716,12 @@ end
 -- make, model and serial), and moved back as it comes, on any connector. A
 -- workspace moved by hand in between lives where it was moved to.
 --
+-- Hyprland's own return goes by the connector alone: another display that
+-- comes on it first (a projector on the desk monitor's cable) gets the
+-- workspaces, and Hyprland then forgets where they were from. That is
+-- Hyprland's doing, in C++, before any handler here runs; to Nova it is a
+-- move like one by hand, and they stay with that display.
+--
 -- What is remembered outlives a reload of the config (a new Lua state) in
 -- $XDG_RUNTIME_DIR/nova/display-workspaces.lua, for this Hyprland alone (its
 -- instance signature), written as a display goes and as it comes back,
