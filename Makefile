@@ -85,10 +85,9 @@ check-names:
 # shows both. git grep -I takes a file marked -diff or binary, by a
 # .gitattributes in any folder, for binary too, and reads none of it: only
 # the golden pictures may be so marked, and any other file so marked fails
-# here, listed (tests/unit/tools/features-gone.bats checks the same, as it
-# reads with git grep -I too). git check-attr says what each file is marked
-# with, in records of path, attribute and value, each ended by a NUL, as a
-# path may hold a newline or a tab.
+# here, listed. git check-attr says what each file is marked with, in
+# records of path, attribute and value, each ended by a NUL, as a path may
+# hold a newline or a tab.
 check-conflicts:
 	@git rev-parse --git-dir >/dev/null || exit $$?; \
 	hidden=$$(git ls-files -z --cached --others --exclude-standard | git check-attr -z --stdin diff binary | \

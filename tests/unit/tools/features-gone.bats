@@ -94,15 +94,19 @@ setup() {
 # The files, tracked or new, that name <word> in their words or their name.
 # With --besides <program>, a sed -E program, each line is run through it
 # before <word> is looked for in what is left.
+# Those git takes for binary are read as well (no -I, and --text where the
+# lines are read): a file with a NUL byte in it, or one a .gitattributes
+# marks -diff or binary, or whose diff driver is binary in git's config,
+# could hide a name from -I.
 OURS=':(exclude,attr:linguist-vendored)'
 naming() { # [--besides program] word
   local besides=''
   [[ $1 != --besides ]] || { besides=$2; shift 2; }
   if [[ -z $besides ]]; then
-    git -C "$REPO_ROOT" grep --untracked -I -il -e "$1" -- "$OURS"
+    git -C "$REPO_ROOT" grep --untracked -il -e "$1" -- "$OURS"
   else
-    git -C "$REPO_ROOT" grep --untracked -I -i -n -e "$1" -- "$OURS" |
-      sed -E "$besides" | grep -i -e "$1" | cut -d: -f1
+    git -C "$REPO_ROOT" grep --untracked --text -i -n -e "$1" -- "$OURS" |
+      sed -E "$besides" | grep -a -i -e "$1" | cut -d: -f1
   fi
   { git -C "$REPO_ROOT" ls-files -- "$OURS"; git -C "$REPO_ROOT" ls-files --others --exclude-standard -- "$OURS"; } | grep -i -e "$1"
 }
@@ -151,19 +155,21 @@ still_named_in() { # [--besides program] word what file...
   [ "$status" -eq 1 ]
 }
 
-# naming reads with git grep -I, which takes a file marked -diff or binary,
-# by a .gitattributes in any folder, for binary and reads none of its words
-# (recheck158 hid AirDrop in one so marked). Only the golden pictures may
-# be; make check-conflicts holds the same.
-@test "no file but the golden pictures is marked -diff or binary, which naming would not read" {
-  local marked
-  marked=$(
-    set -o pipefail
-    git -C "$REPO_ROOT" ls-files -z --cached --others --exclude-standard |
-      git -C "$REPO_ROOT" check-attr -z --stdin diff binary | tr '\0' '\n' | paste - - - |
-      awk -F '\t' '(($2 == "diff" && $3 == "unset") || ($2 == "binary" && $3 == "set")) && $1 !~ /^src\/theme\/tests\/golden\/[^\/]*\.ppm$/ && !seen[$1]++ { print $1 }'
-  )
-  [ -z "$marked" ] || { printf 'marked -diff or binary, which naming does not read: %s\n' "$marked"; false; }
+# What git takes for binary is read for a name too.
+@test "a name in a file git takes for binary is found: one with a NUL byte, one marked -diff, one whose diff driver is binary" {
+  local repo=$BATS_TEST_TMPDIR/repo
+  mkdir -p "$repo"
+  git -C "$repo" init -q
+  printf 'AirDrop\0\n' >"$repo/nul.dat"
+  printf 'airdrop\n' >"$repo/marked.txt"
+  printf 'airDrop\n' >"$repo/driven.txt"
+  printf 'marked.txt -diff\ndriven.txt diff=hex\n' >"$repo/.gitattributes"
+  git -C "$repo" config diff.hex.binary true
+  git -C "$repo" add -A
+  REPO_ROOT=$repo run naming airdrop
+  [ "$(sort <<<"$output")" = "driven.txt
+marked.txt
+nul.dat" ]
 }
 
 @test "each place allowed to name AirDrop still does" {
