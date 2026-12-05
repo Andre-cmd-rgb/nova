@@ -65,6 +65,10 @@ SAVER=(
   src/cli/retired                    # ttfx, which its effects once needed, which nova update may remove
   src/cli/bin/nova-session-settle    # stops its terminals, should the update come while they show
   tests/unit/cli/session-settle.bats # that, tested
+  src/shell/services/Layout.js       # drops its wait, idle.screensaver, from an older shell.json as the shell reads it
+  src/cli/bin/nova-shell-config      # and as the CLI reads it
+  tests/qml/shell-json-test.qml      # the shell's side, tested
+  tests/unit/cli/bar.bats            # the CLI's side, tested, and the two lists held equal
   tests/unit/cli/settings.bats       # an older shell.json's idle.screensaver, read without a word and ignored
   tests/qml/idle-service-test.qml    # that, for the idle service: nothing before the lock
   tests/qml/lock-screen-off-test.qml # and for the lock's time to dark

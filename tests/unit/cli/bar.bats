@@ -174,6 +174,28 @@ JSON
   [ "$js_retired" = "$cli_retired" ]
 }
 
+@test "an idle time Nova no longer has is dropped from an older shell.json as it is read, and gone at the next save, matching Layout.js" {
+  # The screensaver's wait left Nova after 1.0.0-rc.17.
+  echo '{"version":1,"idle":{"screensaver":180,"lock":600}}' >"$HOME/.config/nova/shell.json"
+  local read
+  read=$(bash -c 'source "$1"; in_effect' _ "$REPO_ROOT/src/cli/bin/nova-shell-config")
+  [ "$(jq -c .idle <<<"$read")" = '{"lock":600}' ]
+  grep -qF '"screensaver"' "$HOME/.config/nova/shell.json"
+  nova-bar transparent true
+  [ "$(settings .idle)" = '{"lock":600}' ]
+  # An idle that is no object is left as it is.
+  echo '{"version":1,"idle":"soon"}' >"$HOME/.config/nova/shell.json"
+  read=$(bash -c 'source "$1"; in_effect' _ "$REPO_ROOT/src/cli/bin/nova-shell-config")
+  [ "$(jq -c .idle <<<"$read")" = '"soon"' ]
+  # The cases tests/qml/shell-json-test.qml takes Layout.upgraded through;
+  # and the two carry the same list.
+  local js_idle cli_idle
+  js_idle=$(sed -n 's/^var IDLE_RETIRED = //p' "$REPO_ROOT/src/shell/services/Layout.js" | jq -cS .)
+  cli_idle=$(sed -n "s/^SHELL_CONFIG_IDLE_RETIRED='\(.*\)'/\1/p" "$REPO_ROOT/src/cli/bin/nova-shell-config" | jq -cS .)
+  [ -n "$js_idle" ]
+  [ "$js_idle" = "$cli_idle" ]
+}
+
 @test "a widget Nova's bar gained is put in a bar of one's own where Nova's bar has it, once and recorded, matching Layout.js" {
   # The privacy indicator came after people had bars of their own. These
   # are the cases tests/qml/shell-json-test.qml takes Layout.upgraded

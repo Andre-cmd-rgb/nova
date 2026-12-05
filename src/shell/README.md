@@ -193,7 +193,9 @@ anything, your file is authoritative and defaults are **not** merged back in.
    plugged in and on battery. 0 is never. A value that is not a number
    (none, `null`, `"600"`) is the default, 300, 300 and 60, Nova's
    shell.json's: the shell, Settings and `nova idle` read it the same way
-   (`Commons/IdleTimes.js`). Any other key under `idle` is not read.
+   (`Commons/IdleTimes.js`). A time an earlier Nova had there and this one
+   does not is dropped as the file is read, and so from the file at its
+   next save (`services/Layout.js`'s `IDLE_RETIRED`).
 5. **`nightlight`** is the night light's schedule and warmth, which `nova
    nightlight schedule` and `nova nightlight warmth` set: `schedule` is
    `"off"`, `"sunset"` or `"hours"`, `from` and `to` the hours as `"22:00"`,
