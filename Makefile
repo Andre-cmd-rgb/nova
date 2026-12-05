@@ -86,11 +86,14 @@ check-names:
 # .gitattributes in any folder, for binary too, and reads none of it: only
 # the golden pictures may be so marked, and any other file so marked fails
 # here, listed (tests/unit/tools/features-gone.bats checks the same, as it
-# reads with git grep -I too).
+# reads with git grep -I too). git check-attr says what each file is marked
+# with, in records of path, attribute and value, each ended by a NUL, as a
+# path may hold a newline or a tab.
 check-conflicts:
 	@git rev-parse --git-dir >/dev/null || exit $$?; \
-	hidden=$$(git ls-files -z --cached --others --exclude-standard | git check-attr -z --stdin diff binary | tr '\0' '\n' | paste - - - | \
-	  awk -F '\t' '(($$2 == "diff" && $$3 == "unset") || ($$2 == "binary" && $$3 == "set")) && $$1 !~ /^src\/theme\/tests\/golden\/[^\/]*\.ppm$$/ && !seen[$$1]++ { print $$1 }'); \
+	hidden=$$(git ls-files -z --cached --others --exclude-standard | git check-attr -z --stdin diff binary | \
+	  awk 'BEGIN { RS = "\0" } NR % 3 == 1 { path = $$0 } NR % 3 == 2 { name = $$0 } \
+	    NR % 3 == 0 && ((name == "diff" && $$0 == "unset") || (name == "binary" && $$0 == "set")) && path !~ /^src\/theme\/tests\/golden\/[^\/]*\.ppm$$/ && !seen[path]++ { print path }'); \
 	if [ -n "$$hidden" ]; then \
 	  printf '%s\n' "$$hidden"; echo "files marked -diff or binary, listed above, which git grep -I does not read: only the golden pictures may be" >&2; exit 1; \
 	fi; \

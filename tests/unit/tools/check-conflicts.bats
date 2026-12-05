@@ -80,6 +80,27 @@ conflicts() {
   [[ $output != *nord.ppm* ]]
 }
 
+# What git check-attr says is read record by record, each ended by a NUL:
+# a file's name may hold a newline or a tab, and none is lost for it, nor
+# a file that is not marked listed.
+@test "a marked file is listed whatever its name holds, a newline or a tab, and a name like a record of a marked file is not" {
+  printf 'a\n' >"$repo/$(printf 'line\nbreak.txt')"
+  printf 'a\n' >"$repo/$(printf 'x\ndiff\nunset')"
+  printf 'text\n' >"$repo/$(printf 'a\tb.md')"
+  printf 'text\n' >"$repo/z.md"
+  printf '*.md -diff\n' >"$repo/.gitattributes"
+  git -C "$repo" add -A
+  run conflicts "$repo"
+  # make says the recipe failed, after it, and ends with 2; as make[1]:
+  # under a make of its own (CI runs the tests by make test).
+  [ "$status" -eq 2 ]
+  [ "${#lines[@]}" -eq 4 ]
+  [ "${lines[0]}" = "$(printf 'a\tb.md')" ]
+  [ "${lines[1]}" = z.md ]
+  [ "${lines[2]}" = "files marked -diff or binary, listed above, which git grep -I does not read: only the golden pictures may be" ]
+  [[ ${lines[3]} == make*": *** ["*"check-conflicts] Error 1" ]]
+}
+
 @test "git grep failing, out of a repository, fails the lint" {
   mkdir -p "$SCRATCH/plain"
   GIT_CEILING_DIRECTORIES=$SCRATCH run conflicts "$SCRATCH/plain"
