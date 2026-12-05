@@ -63,12 +63,16 @@ end
 
 -- A display's match in a rule, as Settings (nova monitor) has it: its
 -- description, which follows it from one port or dock to the next, unless
--- another display has the same; its connector for the laptop's panel.
+-- another display's starts with it (the same make and model, and the same
+-- serial or none), as Hyprland's "desc:" would match that one too; its
+-- connector for the laptop's panel.
 function displays.key(display, all)
   local description = display.description or ""
   if internal(display.name) or description == "" then return display.name end
   for _, other in ipairs(all or {}) do
-    if other.name ~= display.name and other.description == description then return display.name end
+    if other.name ~= display.name and tostring(other.description or ""):sub(1, #description) == description then
+      return display.name
+    end
   end
   return "desc:" .. description
 end

@@ -92,10 +92,14 @@ JQ_LIB='
   def logical: (if (.transform % 2) == 1 then [.height, .width] else [.width, .height] end) as [$w, $h] |
     {w: ($w / .scale | round), h: ($h / .scale | round)};
   # Its match in a rule: the description for a display plugged in, which
-  # follows it from one port or dock to the next, unless another one has the
-  # same; the connector for the laptop panel, which never moves.
+  # follows it from one port or dock to the next, unless the description of
+  # another one starts with it (the same make and model, and the same serial
+  # or none), as a "desc:" rule in Hyprland would match that one too; the
+  # connector for the laptop panel, which never moves. displays.key in
+  # data/hypr/displays.lua is the same.
   def key($all): . as $d |
-    if (.name | internal) or (.description // "") == "" or ([$all[] | select(.description == $d.description)] | length) > 1
+    if (.name | internal) or (.description // "") == ""
+      or ([$all[] | select(.name != $d.name and ((.description // "") | startswith($d.description)))] | length) > 0
     then .name else "desc:" + .description end;
 '
 
