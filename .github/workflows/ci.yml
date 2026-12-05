@@ -1,11 +1,12 @@
 # Every push and pull request: lint, the name check, the site's build (its
 # links), the Rust checks, the unit tests, a `make install` into a scratch
 # root, the App Center's recipes against today's Arch (a warning: the
-# release checks them against its own snapshot), the shell's
-# windows opened offscreen from it and the whole shell started under a
-# headless sway, and the signing key's expiry, all in a current Arch
-# container; the files the docs name; and nova usb's writer on a loop
-# device.
+# release checks them against its own snapshot), the shell's logic tests,
+# its windows opened offscreen from the scratch root and the whole shell
+# started under a headless sway, and the signing key's expiry, all in a
+# current Arch container, in parts side by side (the check job); that
+# every test file ran in one of them (the tests job); the files the docs
+# name; and nova usb's writer on a loop device.
 # candidate.yml runs it too, before cutting a release.
 name: ci
 
@@ -35,6 +36,26 @@ defaults:
     shell: bash
 
 jobs:
+  # The checks in parts, each a job of its own, side by side, on the same
+  # setup (the steps up to Shell lint), the steps after it each in the parts
+  # their if: names:
+  #   checks: the lints, the site, the Rust checks, the scratch install,
+  #     the App Center's recipes and the keys;
+  #   unit <k>/<n>: part k of n of the unit tests (make test TEST_SHARD);
+  #   qml <k>/<n>: part k of n of the shell's logic tests, on a scratch
+  #     install;
+  #   shell: the shell's windows offscreen and the whole shell under a
+  #     headless sway, on a scratch install.
+  # tools/test-shards splits the tests, each file into one part, the parts
+  # about as long as each other by tests/test-times: a part of either kind
+  # added or dropped here is all it takes to split them anew. Each part
+  # runs its files as the whole ran them in one job, the unit tests four at
+  # a time on the runner's four CPUs and the QML tests one after another,
+  # so no test runs under more load than it did. Three parts of the unit
+  # tests, as one file of them alone (tests/unit/tools/build-site.bats)
+  # takes some 5 minutes, which more parts would not shorten; two of the
+  # QML tests, some 6 minutes one after another. The tests job checks that
+  # every file ran in exactly one part, from the lists the parts keep.
   check:
     runs-on: ubuntu-latest
     container:
@@ -44,11 +65,24 @@ jobs:
       # a test waiting for it to end waits out its time (settings-search on
       # 12-04). Arch's sway carries cap_sys_nice, and exec fails without it.
       options: --init --cap-add=SYS_NICE
-    # Some 15 minutes; up to 10 more on a run that builds Quickshell (a new
-    # Qt, a library it links with a new soname, or a change to
+    # Some 5 minutes a part; up to 10 more on a run that builds Quickshell
+    # (a new Qt, a library it links with a new soname, or a change to
     # packaging/quickshell), and 5 on one that builds Qt SVG (a new Qt, or a
-    # change to packaging/qt6-svg).
+    # change to packaging/qt6-svg), each part building its own until one
+    # of them has kept it.
     timeout-minutes: 40
+    strategy:
+      # Every part says how it went, whether another failed or not.
+      fail-fast: false
+      matrix:
+        include:
+          - part: checks
+          - { part: unit, shard: 1/3 }
+          - { part: unit, shard: 2/3 }
+          - { part: unit, shard: 3/3 }
+          - { part: qml, shard: 1/2 }
+          - { part: qml, shard: 2/2 }
+          - part: shell
     steps:
       - name: Tools
         run: |
@@ -99,8 +133,12 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # And out/tests, where a part of the tests keeps what it ran, the build
+      # user's too: the caches below are put back into out/ as root.
       - name: Hand the checkout to the build user
-        run: chown -R builder:builder "$GITHUB_WORKSPACE"
+        run: |
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          install -d -o builder -g builder out out/tests
 
       # The shell is tested on the Qt SVG a release ships: Nova's
       # (packaging/qt6-svg), whose patch keeps an SVG drawn as a picture from
@@ -212,37 +250,49 @@ jobs:
           quickshell --private-check-compat
 
       - name: Shell lint
+        if: matrix.part == 'checks'
         run: sudo -u builder -H make lint-shell
 
       - name: Pattern lint
+        if: matrix.part == 'checks'
         run: sudo -u builder -H make lint-patterns
 
       - name: Cache lint
+        if: matrix.part == 'checks'
         run: sudo -u builder -H make lint-cache
 
       - name: Lua syntax
+        if: matrix.part == 'checks'
         run: sudo -u builder -H make lint-lua
 
       - name: Nova's names only
+        if: matrix.part == 'checks'
         run: sudo -u builder -H make check-names
 
       - name: QML lint
+        if: matrix.part == 'checks'
         run: sudo -u builder -H make lint-qml
 
       - name: Workflow lint
+        if: matrix.part == 'checks'
         run: sudo -u builder -H make lint-workflows
 
       # The site as pages.yml publishes it: a link between the docs, an #anchor
       # or a picture that leads nowhere fails here, before it reaches main.
       - name: The site
+        if: matrix.part == 'checks'
         run: sudo -u builder -H tools/build-site --out /tmp/site
 
       - name: Rust
+        if: matrix.part == 'checks'
         run: |
           sudo -u builder -H cargo fmt --check
           sudo -u builder -H cargo clippy --locked --workspace --all-targets -- -D warnings
           sudo -u builder -H cargo test --locked --workspace
 
+      # This part's share of the unit tests (TEST_SHARD), its list of files
+      # and their times kept in out/tests (TEST_LOG) for the tests job and
+      # for tests/test-times (the Makefile says how).
       # NOVA_STRICT_TESTS: a test that needs what this machine lacks (a tool,
       # a program built from Nova's Rust; test_helper.bash's needs) fails here
       # rather than skips: the session's unit order, checked with systemd
@@ -258,9 +308,14 @@ jobs:
       # this step stays one line. Its name is no longer than /tmp: the
       # tests' paths, in what a tool says, are no longer than below /tmp.
       - name: Unit tests
-        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test
+        if: matrix.part == 'unit'
+        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test TEST_SHARD=${{ matrix.shard }} TEST_LOG=out/tests
 
+      # In each part that needs it: the App Center's recipes read its catalog
+      # from the release build, and the QML tests and the shell's windows run
+      # on the scratch root.
       - name: Install into a scratch root
+        if: matrix.part == 'checks' || matrix.part == 'qml' || matrix.part == 'shell'
         run: |
           sudo -u builder -H cargo build --locked --release
           sudo -u builder -H make install DESTDIR=/tmp/nova-root
@@ -278,7 +333,7 @@ jobs:
       # fetch of its catalog ended in a redirect loop. Adding Flathub reaches
       # it too. Flathub has five minutes in all, and each flatpak call two of
       # them at most, so a server that stalls cannot hold a job that has 40
-      # minutes, of which a run that builds Quickshell needs 30: after three
+      # minutes, of which a run that builds Quickshell needs 20: after three
       # tries, or once the five minutes are up, the check goes on without
       # Flathub, with a warning, as a Flathub out of reach is no fault of the
       # push. It then checks every recipe, and the front page's apps where
@@ -289,6 +344,7 @@ jobs:
       # (tests/unit/apps/flathub-repo.bats). recipes.yml, which the release,
       # a candidate and daily.yml run, still stops without Flathub.
       - name: The App Center's recipes
+        if: matrix.part == 'checks'
         run: |
           sudo -u builder -H timeout -k 10 120 flatpak --version ||
             { echo "::error title=The App Center's recipes::flatpak itself does not run, so Flathub cannot be fetched; the Tools step installs it"; exit 1; }
@@ -326,7 +382,9 @@ jobs:
 
       # What qmllint cannot see, run against the installed tree and failing
       # on any QML warning: the shell's logic (offscreen, and the bar's panels
-      # under a headless sway), then its windows. NOVA_STRICT_TESTS: a test
+      # under a headless sway), this part's share of the tests (SHARD), its
+      # list and their times kept in out/tests as the unit tests keep
+      # theirs; then, in the shell part, its windows. NOVA_STRICT_TESTS: a test
       # that needs what this machine lacks (sway, a patch of Nova's
       # Quickshell) fails here rather than skips (tests/unit/tools/workflows.bats).
       # But for one: a candidate cut with Arch's qt6-svg (arch_qt6_svg), while
@@ -334,41 +392,55 @@ jobs:
       # and svg-files, which needs it, may skip there, saying so; it still
       # fails on anything that went wrong before it found that out.
       - name: Shell logic and the bar's panels
+        if: matrix.part == 'qml'
         env:
           ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}
           NOVAS_QT_SVG: ${{ steps.qtsvg.outputs.build }}
+          SHARD: ${{ matrix.shard }}
         run: |
+          files=$(tools/test-shards "$SHARD" tests/qml/*-test.qml | LC_ALL=C sort)
+          log=out/tests/qml-${SHARD/\//of}
+          sudo -u builder -H mkdir -p out/tests
+          printf '%s\n' "$files" >"$log.list"
+          names=()
+          while IFS= read -r name; do
+            name=${name##*/}
+            names+=("${name%-test.qml}")
+          done <<<"$files"
           if [[ ${ARCH_QT6_SVG:-} == true && $NOVAS_QT_SVG == no ]]; then
-            others=()
-            for name in tests/qml/*-test.qml; do
-              name=${name##*/}
-              name=${name%-test.qml}
-              [[ $name == svg-files ]] || others+=("$name")
+            others=() svg=''
+            for name in "${names[@]}"; do
+              if [[ $name == svg-files ]]; then svg=1; else others+=("$name"); fi
             done
-            sudo -u builder -H env NOVA_STRICT_TESTS=1 tests/qml/run --root /tmp/nova-root "${others[@]}"
-            echo "::warning::svg-files may skip: this candidate has Arch's qt6-svg, without Nova's patch, as the run asked (arch_qt6_svg)"
-            sudo -u builder -H tests/qml/run --root /tmp/nova-root svg-files
+            ((${#others[@]} == 0)) || sudo -u builder -H env NOVA_STRICT_TESTS=1 NOVA_QML_TIMES="$log.times" tests/qml/run --root /tmp/nova-root "${others[@]}"
+            if [[ -n $svg ]]; then
+              echo "::warning::svg-files may skip: this candidate has Arch's qt6-svg, without Nova's patch, as the run asked (arch_qt6_svg)"
+              sudo -u builder -H env NOVA_QML_TIMES="$log.times" tests/qml/run --root /tmp/nova-root svg-files
+            fi
           else
-            sudo -u builder -H env NOVA_STRICT_TESTS=1 tests/qml/run --root /tmp/nova-root
+            sudo -u builder -H env NOVA_STRICT_TESTS=1 NOVA_QML_TIMES="$log.times" tests/qml/run --root /tmp/nova-root "${names[@]}"
           fi
 
       - name: Shell windows, offscreen
+        if: matrix.part == 'shell'
         run: sudo -u builder -H tools/qml-smoke --root /tmp/nova-root --shots /tmp/nova-shots
 
       # The whole shell as a session starts it, the boot lock included; the
       # container is thrown away, so the lock's PAM service can go into /etc.
       - name: The whole shell, under a headless sway
+        if: matrix.part == 'shell'
         run: |
           install -Dm644 -t /etc/pam.d /tmp/nova-root/etc/pam.d/nova-lock-password
           sudo -u builder -H tools/shell-smoke --root /tmp/nova-root --shots /tmp/nova-shots/shell
 
       # From half a year before the signing key expires, until a trusted key
       # with longer to go is in packaging/nova-keyring: replacing it takes a
-      # release of its own (docs/releasing.md, Replacing the key). Last, with
-      # Flathub's key's after it, so the other checks still say how they
-      # went; candidate.yml runs this job too, so both are seen twice a month
-      # without a push.
+      # release of its own (docs/releasing.md, Replacing the key). Last in
+      # the checks part, with Flathub's key's after it, so the other checks
+      # still say how they went; candidate.yml runs this job too, so both
+      # are seen twice a month without a push.
       - name: The signing key lasts half a year more
+        if: matrix.part == 'checks'
         run: tools/keyring-check
 
       # Flathub's key, in the file the App Center adds Flathub from: a
@@ -377,16 +449,58 @@ jobs:
       # fix (docs/releasing.md, Flathub's key). recipes.yml, which fetches
       # Flathub's catalog with the key every day, fails then.
       - name: Flathub's key lasts half a year more
+        if: matrix.part == 'checks'
         run: tools/flathub-key-check --warn-only
 
       - name: Keep the window screenshots
-        if: always()
+        if: always() && matrix.part == 'shell'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shell-windows
           path: /tmp/nova-shots
           if-no-files-found: ignore
           overwrite: true # a re-run of a failed attempt uploads again
+
+      # What a part of the tests ran, and how long each file took, for the
+      # tests job; kept when a test failed too, as the files still ran.
+      - name: Keep the list of what this part ran
+        if: always() && (matrix.part == 'unit' || matrix.part == 'qml')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-${{ strategy.job-index }}
+          path: out/tests
+          if-no-files-found: ignore
+          overwrite: true
+
+  # Every unit and QML test file ran in exactly one part of the check job,
+  # by the lists its parts kept (tools/test-shards check), and every part
+  # passed: the check's one result, which needs no reading of each part.
+  # Also after a part failed, to say what it ran; not when the run was
+  # cancelled.
+  tests:
+    needs: check
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tests-*
+          path: out/tests
+          merge-multiple: true
+
+      - name: Every test file ran in one part
+        run: tools/test-shards check out/tests
+
+      - name: Every part of the check job passed
+        if: always()
+        env:
+          CHECK: ${{ needs.check.result }}
+        run: |
+          [[ $CHECK == success ]] ||
+            { echo "::error title=The check job::a part of it did not pass ($CHECK): its own job says which"; exit 1; }
 
   # Every file the docs name in backticks is there (make check-doc-paths): a
   # job of its own, which fails in seconds and stops none of the checks

@@ -554,29 +554,47 @@ STUB
   fails grep -q 'secrets\.' "$wf/ci.yml"
   workflow_step ci.yml check "Shell logic and the bar's panels" | grep -qF 'ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}'
   workflow_step ci.yml check "Shell logic and the bar's panels" | grep -qF 'NOVAS_QT_SVG: ${{ steps.qtsvg.outputs.build }}'
+  workflow_step ci.yml check "Shell logic and the bar's panels" | grep -qF 'SHARD: ${{ matrix.shard }}'
   take_step ci.yml check "Shell logic and the bar's panels"
   # sudo as CI's: the user's environment left behind. The runner says how
-  # strictly, and which tests, it was asked to run.
+  # strictly, and which tests, it was asked to run. The part's share is
+  # tools/test-shards' (here with no times: by name), and its list is kept.
   printf '#!/bin/bash\n[[ "$1 $2 $3" == "-u builder -H" ]] || exit 9\nshift 3\nexec env -i PATH="$PATH" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" "$@"\n' >"$SCRATCH/bin/sudo"
-  mkdir -p "$SCRATCH/tests/qml"
-  printf '#!/bin/bash\necho "strict=$(printenv NOVA_STRICT_TESTS) $*" >>"$GITHUB_WORKSPACE/calls"\n' >"$SCRATCH/tests/qml/run"
+  mkdir -p "$SCRATCH/tests/qml" "$SCRATCH/tools"
+  cp "$REPO_ROOT/tools/test-shards" "$SCRATCH/tools/"
+  printf '#!/bin/bash\necho "strict=$(printenv NOVA_STRICT_TESTS) times=$(printenv NOVA_QML_TIMES) $*" >>"$GITHUB_WORKSPACE/calls"\n' >"$SCRATCH/tests/qml/run"
   chmod +x "$SCRATCH/bin/sudo" "$SCRATCH/tests/qml/run"
   touch "$SCRATCH/tests/qml/bar-test.qml" "$SCRATCH/tests/qml/svg-files-test.qml" "$SCRATCH/tests/qml/tray-test.qml"
   for arch in '' false true; do
     for built in yes no; do
       [[ $arch$built != trueno ]] || continue
       rm -f "$SCRATCH/calls"
-      ARCH_QT6_SVG=$arch NOVAS_QT_SVG=$built run run_step ''
+      SHARD=1/1 ARCH_QT6_SVG=$arch NOVAS_QT_SVG=$built run run_step ''
       [ "$status" -eq 0 ]
-      [ "$(cat "$SCRATCH/calls")" = "strict=1 --root /tmp/nova-root" ]
+      [ "$(cat "$SCRATCH/calls")" = "strict=1 times=out/tests/qml-1of1.times --root /tmp/nova-root bar svg-files tray" ]
     done
   done
+  [ "$(cat "$SCRATCH/out/tests/qml-1of1.list")" = $'tests/qml/bar-test.qml\ntests/qml/svg-files-test.qml\ntests/qml/tray-test.qml' ]
   rm -f "$SCRATCH/calls"
-  ARCH_QT6_SVG=true NOVAS_QT_SVG=no run run_step ''
+  SHARD=1/1 ARCH_QT6_SVG=true NOVAS_QT_SVG=no run run_step ''
   [ "$status" -eq 0 ]
   [[ $output == "::warning::svg-files may skip: "*"(arch_qt6_svg)" ]]
-  [ "$(cat "$SCRATCH/calls")" = "strict=1 --root /tmp/nova-root bar tray
-strict= --root /tmp/nova-root svg-files" ]
+  [ "$(cat "$SCRATCH/calls")" = "strict=1 times=out/tests/qml-1of1.times --root /tmp/nova-root bar tray
+strict= times=out/tests/qml-1of1.times --root /tmp/nova-root svg-files" ]
+  # In a part of two: by name, bar and tray in the first, svg-files alone
+  # in the second, which runs it alone, and the first never.
+  rm -f "$SCRATCH/calls"
+  SHARD=1/2 ARCH_QT6_SVG=true NOVAS_QT_SVG=no run run_step ''
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(cat "$SCRATCH/calls")" = "strict=1 times=out/tests/qml-1of2.times --root /tmp/nova-root bar tray" ]
+  rm -f "$SCRATCH/calls"
+  SHARD=2/2 ARCH_QT6_SVG=true NOVAS_QT_SVG=no run run_step ''
+  [ "$status" -eq 0 ]
+  [[ $output == "::warning::svg-files may skip: "* ]]
+  [ "$(cat "$SCRATCH/calls")" = "strict= times=out/tests/qml-2of2.times --root /tmp/nova-root svg-files" ]
+  SHARD=2/2 ARCH_QT6_SVG=false NOVAS_QT_SVG=yes run run_step ''
+  [ "$(tail -n 1 "$SCRATCH/calls")" = "strict=1 times=out/tests/qml-2of2.times --root /tmp/nova-root svg-files" ]
 }
 
 @test "a candidate checks and builds on one date: its recipes, qt6-svg and release take the same" {

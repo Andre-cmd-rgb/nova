@@ -229,10 +229,12 @@ strict_files() {
   # The list read is the right one, and CI runs the tests strictly, in a
   # TMPDIR of their own, as short as /tmp (ci.yml says why), which the
   # Tools step makes: the Unit tests step is one line, as tools read it.
+  # And every QML test runs strictly but svg-files where a candidate asked
+  # for Arch's qt6-svg (tests/unit/tools/qt6-svg-check.bats).
   [[ $installed == *" bats "* && $installed == *" shellcheck "* ]]
   grep -q '^ *run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test' "$REPO_ROOT/.github/workflows/ci.yml"
   grep -qx ' *install -d -m 700 -o builder /t' "$REPO_ROOT/.github/workflows/ci.yml"
-  grep -q 'env NOVA_STRICT_TESTS=1 tests/qml/run' "$REPO_ROOT/.github/workflows/ci.yml"
+  grep -qE '^ *sudo -u builder -H env NOVA_STRICT_TESTS=1 ([A-Z_]+="?[^ ]*"? )*tests/qml/run --root /tmp/nova-root "\$\{names\[@\]\}"$' "$REPO_ROOT/.github/workflows/ci.yml"
   for line in "${STRICT_TESTS[@]}"; do
     file=${line%%|*}
     listed+="$file "
@@ -245,6 +247,77 @@ strict_files() {
     [[ $listed == *" $file "* ]] || bad+=("$file calls needs or reads NOVA_STRICT_TESTS, and is not listed here with the packages CI installs for it")
   done
   ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}" >&2; return 1; }
+}
+
+# The check job's parts, its matrix's entries: "<part>" or "<part> <k>/<n>"
+# a line each, as ci.yml lists them; "bad: <entry>" for one of another
+# form, which the checks below would not read.
+ci_parts() {
+  awk '/^  check:$/ { on = 1; next } on && /^  [^ ]/ { exit }
+    on && /^        include:$/ { inside = 1; next }
+    inside && /^          - / {
+      entry = $0; sub(/^          - /, "", entry)
+      if (entry ~ /^part: [a-z]+$/) { sub(/^part: /, "", entry); print entry }
+      else if (entry ~ /^\{ part: [a-z]+, shard: [0-9]+\/[0-9]+ \}$/) { gsub(/[{},]|part: |shard: /, "", entry); sub(/^ +/, "", entry); sub(/ +$/, "", entry); gsub(/ +/, " ", entry); print entry }
+      else print "bad: " entry
+      next
+    }
+    inside { inside = 0 }' "$REPO_ROOT/.github/workflows/ci.yml"
+}
+
+# The unit tests and the QML tests run in parts side by side, one job of
+# the check job's matrix each; tools/test-shards splits them, each file
+# into one part of any number (tests/unit/tools/test-shards.bats). Here:
+# the matrix has every part of 1..n of each kind, and one n; each step that
+# says which parts run it names a part there is, and each part runs a step
+# of its own; the parts run their share, keep what they ran, and the tests
+# job fails unless every file ran in one part and every part passed.
+@test "CI runs every part of the unit and QML tests, and fails unless each file ran in one and every part passed" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml parts kind n k named part bad=() job
+  parts=$(ci_parts)
+  [[ $parts != *bad:* ]] || { echo "$parts"; false; }
+  grep -qx checks <<<"$parts"
+  grep -qx shell <<<"$parts"
+  for kind in unit qml; do
+    n=$(sed -n "s|^$kind [0-9]*/||p" <<<"$parts" | sort -u)
+    [[ $n =~ ^[1-9][0-9]*$ ]] || bad+=("$kind's parts are not of one n: $(grep "^$kind " <<<"$parts" | tr '\n' ' ')")
+    [[ $n =~ ^[1-9][0-9]*$ ]] || continue
+    [ "$(grep "^$kind " <<<"$parts")" = "$(for ((k = 1; k <= n; k++)); do echo "$kind $k/$n"; done)" ] ||
+      bad+=("$kind's parts are not 1/$n to $n/$n, each once: $(grep "^$kind " <<<"$parts" | tr '\n' ' ')")
+  done
+  # A step for a part there is not would run nowhere.
+  named=$(grep -oE "matrix\.part == '[^']*'" "$ci" | sed -E "s/.*'(.*)'/\1/" | sort -u)
+  [ -n "$named" ]
+  for part in $named; do
+    grep -qx "$part" < <(cut -d' ' -f1 <<<"$parts") || bad+=("a step's if: names the part $part, which the matrix has not")
+  done
+  for part in $(cut -d' ' -f1 <<<"$parts" | sort -u); do
+    grep -qx "$part" <<<"$named" || bad+=("the part $part runs no step of its own")
+  done
+  ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}"; false; }
+  # Each part's share, and what it ran kept for the tests job, when a test
+  # failed too.
+  workflow_step ci.yml check 'Unit tests' | grep -qx "        if: matrix.part == 'unit'"
+  workflow_step ci.yml check 'Unit tests' | grep -qxF '        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test TEST_SHARD=${{ matrix.shard }} TEST_LOG=out/tests'
+  workflow_step ci.yml check "Shell logic and the bar's panels" | grep -qx "        if: matrix.part == 'qml'"
+  workflow_step ci.yml check "Shell logic and the bar's panels" | grep -qxF '          SHARD: ${{ matrix.shard }}'
+  workflow_step ci.yml check "Shell logic and the bar's panels" | grep -qxF '          files=$(tools/test-shards "$SHARD" tests/qml/*-test.qml | LC_ALL=C sort)'
+  workflow_step ci.yml check 'Keep the list of what this part ran' | grep -qxF "        if: always() && (matrix.part == 'unit' || matrix.part == 'qml')"
+  workflow_step ci.yml check 'Keep the list of what this part ran' | grep -qxF '          path: out/tests'
+  workflow_step ci.yml check 'Keep the list of what this part ran' | grep -qxF '          name: tests-${{ strategy.job-index }}'
+  # The tests job: after every part, also one that failed, the lists of
+  # all of them, and the run's one result.
+  job=$(awk '/^  [a-z-]+:$/ { name = $1 } name == "tests:"' "$ci")
+  grep -qxF '    needs: check' <<<"$job"
+  grep -qxF '    if: ${{ !cancelled() }}' <<<"$job"
+  grep -qxF '          pattern: tests-*' <<<"$job"
+  grep -qxF '          path: out/tests' <<<"$job"
+  grep -qxF '          merge-multiple: true' <<<"$job"
+  grep -qxF '        run: tools/test-shards check out/tests' <<<"$job"
+  grep -qxF '          CHECK: ${{ needs.check.result }}' <<<"$job"
+  grep -qxF '          [[ $CHECK == success ]] ||' <<<"$job"
+  # Every part says how it went: none is cancelled for another's failure.
+  awk '/^  check:$/ { on = 1; next } on && /^  [^ ]/ { exit } on' "$ci" | grep -qxF '      fail-fast: false'
 }
 
 # The skips CI is allowed, each with why: what no runner of CI's has. Every

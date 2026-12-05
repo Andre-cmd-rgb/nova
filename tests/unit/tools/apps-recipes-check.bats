@@ -376,7 +376,7 @@ EOF
 }
 
 # A Flathub that stalls costs time CI's job has little of (40 minutes, of
-# which a run that builds Quickshell needs 30): five minutes for Flathub in
+# which a run that builds Quickshell needs 20): five minutes for Flathub in
 # all, on the test's clock, which every call timeout ends and every sleep
 # moves on. Before, each call had two minutes and there were always three
 # tries: seven minutes. A try that would have less than half a minute after
