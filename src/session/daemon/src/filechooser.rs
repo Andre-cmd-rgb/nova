@@ -29,11 +29,13 @@
 //!
 //! The window starts only where the user's own files are (start_folder()):
 //! the real folder of the one an app names, its links followed, when that is
-//! home or a folder in it outside home's hidden ones (~/.config/autostart), or
-//! a folder on a removable drive. Anywhere else ($XDG_RUNTIME_DIR, where the
-//! notifications keep the commands a click runs; /etc; /proc) the default
-//! does: the app's last folder, held to the same rule, or home. The window
-//! says a save's whole path.
+//! in home or a place of the sidebar's (a folder of the user's, a bookmark, a
+//! removable drive) and has no hidden part (~/.config/autostart, a project's
+//! .git/hooks). Anywhere else ($XDG_RUNTIME_DIR, where the notifications keep
+//! the commands a click runs; /etc; /proc) the default does: the app's last
+//! folder, wherever the user chose it, but for a hidden folder, the runtime
+//! folder, /proc, /sys and /dev; or home. The window says a save's whole
+//! path.
 //!
 //! An app's words reach the window at most `STRING` characters long (the
 //! title, the button's, a filter's or a choice's name, capped()), and an id
@@ -836,8 +838,9 @@ pub fn pick(
     memory: &Memory,
     places: Vec<Place>,
     app: String,
-    home: &str,
+    bounds: &Bounds,
 ) -> Pick {
+    let home = bounds.home.as_str();
     let o = request.options;
     let flag = |key: &str| o.get(key).and_then(Value::as_bool).unwrap_or(false);
     let mut mode = request.mode;
@@ -901,20 +904,21 @@ pub fn pick(
     };
     // Where the window starts: a folder the app names, or the folder of the
     // file it names, only where start_folder() takes it; else the app's last
-    // folder, by the same rule, or home.
-    let drives: Vec<&str> = places
+    // folder, where open_folder() takes it, or home. The places it may start
+    // under are the sidebar's but the whole computer.
+    let roots: Vec<String> = places
         .iter()
-        .filter(|p| p.glyph == "drive")
-        .map(|p| p.path.as_str())
+        .filter(|p| p.glyph != "computer" && p.path != "/")
+        .map(|p| p.path.clone())
         .collect();
-    let mut folder = start_folder(&bytes_text(o.get("current_folder")), home, &drives);
+    let mut folder = start_folder(&bytes_text(o.get("current_folder")), bounds, &roots);
     let mut select = String::new();
     if current_file.starts_with('/') {
         let file = Path::new(&current_file);
         let parent = file
             .parent()
             .and_then(Path::to_str)
-            .and_then(|p| start_folder(p, home, &drives));
+            .and_then(|p| start_folder(p, bounds, &roots));
         let file_name = file
             .file_name()
             .and_then(|n| n.to_str())
@@ -933,7 +937,8 @@ pub fn pick(
         .or_else(|| {
             memory
                 .folder(request.app_id)
-                .and_then(|f| start_folder(f, home, &drives))
+                .and_then(|f| open_folder(f, bounds))
+                .and_then(|real| as_shown(&real, home))
         })
         .unwrap_or_else(|| home.to_owned());
     // A request with a name refused never gets here (handle()).
@@ -965,12 +970,6 @@ pub fn pick(
     }
 }
 
-/// Whether one of <rest>'s parts is hidden (begins with a dot).
-fn has_hidden_part(rest: &Path) -> bool {
-    rest.components()
-        .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
-}
-
 /// <real>, a path with its links followed, as the window is given it: from
 /// <home> as home is written where it is in home, else as it is.
 fn as_shown(real: &Path, home: &str) -> Option<String> {
@@ -985,29 +984,38 @@ fn as_shown(real: &Path, home: &str) -> Option<String> {
     shown.to_str().map(str::to_owned)
 }
 
-/// Where the window may start for an app that names <path>: its real
-/// folder, with every link followed and no "." or ".." left, when that is
-/// home, or a folder in home none of whose parts is hidden, or a folder on
-/// one of <drives> (the removable drives mounted, `places`) none of whose
-/// parts is hidden; none for anywhere else. Home's hidden folders
-/// (~/.config/autostart, ~/.local/share/applications, a project's
-/// .git/hooks) are where a file saved is read as settings, or run, and so
-/// is $XDG_RUNTIME_DIR/nova/notifications, whose files name the commands a
+/// The real folder of <path>, with every link followed and no "." or ".."
+/// left, where the window may start at all: none of its parts hidden (from
+/// home on, where it is in home: Bounds::hidden_parts), and not in the
+/// runtime folder, /proc, /sys or /dev. Hidden folders (~/.config/autostart,
+/// ~/.local/share/applications, a project's .git/hooks) are where a file
+/// saved is read as settings, or run, and so is
+/// $XDG_RUNTIME_DIR/nova/notifications, whose files name the commands a
 /// toast's click runs: an app that started the window there, a name ready
-/// (Invoice.desktop), would be granted it with one Enter.
-pub fn start_folder(path: &str, home: &str, drives: &[&str]) -> Option<String> {
+/// (Invoice.desktop), would be granted it with one Enter. The app's last
+/// folder, which the user chose, is held to this alone.
+fn open_folder(path: &str, bounds: &Bounds) -> Option<PathBuf> {
     if !path.starts_with('/') || path.len() > PATH_MAX {
         return None;
     }
     let real = fs::canonicalize(path).ok().filter(|p| p.is_dir())?;
+    let system = ["/proc", "/sys", "/dev"]
+        .iter()
+        .any(|s| real.starts_with(s));
+    (bounds.hidden_parts(&real).is_empty() && !bounds.in_runtime(&real) && !system).then_some(real)
+}
+
+/// Where the window may start for an app that names <path>: its real
+/// folder where open_folder() takes it, in home or under one of <roots>
+/// (the sidebar's places: the user's folders, bookmarks, the removable
+/// drives mounted), as the window shows it; none for anywhere else.
+pub fn start_folder(path: &str, bounds: &Bounds, roots: &[String]) -> Option<String> {
+    let real = open_folder(path, bounds)?;
     let inside = |root: &str| {
-        fs::canonicalize(root).is_ok_and(|root| {
-            real.strip_prefix(root)
-                .is_ok_and(|rest| !has_hidden_part(rest))
-        })
+        real.starts_with(root) || fs::canonicalize(root).is_ok_and(|root| real.starts_with(root))
     };
-    if inside(home) || drives.iter().any(|drive| inside(drive)) {
-        as_shown(&real, home)
+    if inside(&bounds.home) || roots.iter().any(|root| inside(root)) {
+        as_shown(&real, &bounds.home)
     } else {
         None
     }
@@ -1035,7 +1043,8 @@ pub fn save_names(folder: &str, files: &[String], exists: &dyn Fn(&str) -> bool)
 
 /// Where no file of an app's is granted through a link the window did not
 /// show: a hidden folder (one whose name begins with a dot: ~/.config, a
-/// project's .git, anywhere), and the session's runtime folder.
+/// project's .git, anywhere), and the session's runtime folder; and where
+/// the window does not start (open_folder()).
 #[derive(Debug, Clone, Default)]
 pub struct Bounds {
     /// The user's home, as the window shows it.
@@ -1463,7 +1472,7 @@ fn handle(
         &Memory::read(&setup.memory()),
         places(&setup.home, &setup.config, &mountinfo, &setup.user),
         app,
-        &setup.home.to_string_lossy(),
+        &setup.bounds(),
     );
     let deferred = call.defer()?;
     let mut s = state.borrow_mut();
@@ -1893,7 +1902,7 @@ pub fn main() -> i32 {
         &memory,
         places,
         String::new(),
-        &setup.home.to_string_lossy(),
+        &setup.bounds(),
     );
     let outcome = ask(
         ctx.runtime.join(SOCKET),
@@ -2131,7 +2140,7 @@ mod tests {
                 &Memory::default(),
                 Vec::new(),
                 String::new(),
-                "/",
+                &home_bounds("/"),
             );
             (p, started.elapsed())
         };
@@ -2217,6 +2226,14 @@ mod tests {
                 .collect(),
         );
         assert_eq!(p.filters.len(), GLOBS / (2 * 333 + 1));
+    }
+
+    /// Bounds of <home> and no runtime folder, for a pick.
+    fn home_bounds(home: &str) -> Bounds {
+        Bounds {
+            home: home.into(),
+            runtime: None,
+        }
     }
 
     /// The shell's model, FilePickerModel.js, as the repository has it.
@@ -2422,7 +2439,7 @@ mod tests {
                 &Memory::default(),
                 Vec::new(),
                 String::new(),
-                &home,
+                &home_bounds(&home),
             )
         };
         let turned = [
@@ -2560,7 +2577,7 @@ mod tests {
             &Memory::default(),
             Vec::new(),
             "Image Viewer".into(),
-            &home,
+            &home_bounds(&home),
         );
         assert_eq!(
             (p.mode, p.multiple, p.accept.as_str(), p.folder.as_str()),
@@ -2593,7 +2610,14 @@ mod tests {
             options: &options,
         };
         let mut memory = Memory::default();
-        let p = pick(&request, &load, &memory, Vec::new(), String::new(), &home);
+        let p = pick(
+            &request,
+            &load,
+            &memory,
+            Vec::new(),
+            String::new(),
+            &home_bounds(&home),
+        );
         assert_eq!(
             (p.mode, p.folder.as_str(), p.filters.len(), p.filter),
             (Mode::Folder, home.as_str(), 0, None)
@@ -2601,7 +2625,14 @@ mod tests {
         memory.keep("code", &pictures);
         memory.keep("code", &pictures);
         assert_eq!(memory.folders.len(), 1);
-        let p = pick(&request, &load, &memory, Vec::new(), String::new(), &home);
+        let p = pick(
+            &request,
+            &load,
+            &memory,
+            Vec::new(),
+            String::new(),
+            &home_bounds(&home),
+        );
         assert_eq!(p.folder, pictures);
 
         // Saving over a file the app names: its folder, its name, chosen.
@@ -2621,7 +2652,7 @@ mod tests {
             &Memory::default(),
             Vec::new(),
             String::new(),
-            &home,
+            &home_bounds(&home),
         );
         assert_eq!(
             (p.title.as_str(), p.folder.as_str(), p.name.as_str()),
@@ -2642,7 +2673,7 @@ mod tests {
             &Memory::default(),
             Vec::new(),
             String::new(),
-            &home,
+            &home_bounds(&home),
         );
         assert_eq!(p.files, ["one.txt", "two.txt"]);
     }
@@ -2667,7 +2698,14 @@ mod tests {
                 title: "",
                 options: &options,
             };
-            pick(&request, &load, memory, Vec::new(), String::new(), &home)
+            pick(
+                &request,
+                &load,
+                memory,
+                Vec::new(),
+                String::new(),
+                &home_bounds(&home),
+            )
         };
         let none = Memory::default();
         for hidden in [
@@ -2718,12 +2756,16 @@ mod tests {
             &none,
         );
         assert_eq!(p.folder, at("Documents"));
-        assert_eq!(start_folder(&home, &home, &[]), Some(home.clone()));
+        assert_eq!(
+            start_folder(&home, &home_bounds(&home), &[]),
+            Some(home.clone())
+        );
     }
 
     /// The folder an app names is where the window starts only among the
-    /// user's own files: in home but in none of its hidden folders, or on a
-    /// removable drive, its links followed. An app that started it in
+    /// user's own files: in home or a place of the sidebar's (a drive, the
+    /// user's folders, a bookmark) and in no hidden folder, its links
+    /// followed. An app that started it in
     /// Nova's runtime folder, with the name of a toast's commands ready
     /// (R130-B), would have one Enter write the command a click runs.
     #[test]
@@ -2733,25 +2775,40 @@ mod tests {
         let mime = Rc::new(Mime::load(&setup.data_dirs));
         let load = || mime.clone();
         let home = setup.home.to_string_lossy().into_owned();
+        // The runtime folder is setup's, <dir>/run.
         let commands = dir.join("run/user/1000/nova/notifications");
-        let stick = dir.join("run/media/ann/STICK");
+        let stick = dir.join("media/ann/STICK");
+        let pictures = dir.join("data/Pictures");
+        let projects = dir.join("work/projects");
         for folder in [
             commands.clone(),
             stick.join("Photos"),
             stick.join(".Trash-1000"),
             setup.home.join("Documents"),
             setup.home.join(".config/autostart"),
+            pictures.join("2026"),
+            projects.join("nova/.git/hooks"),
         ] {
             fs::create_dir_all(folder).unwrap();
         }
         std::os::unix::fs::symlink(&commands, setup.home.join("Startup")).unwrap();
         // As /proc/self/cwd is, to a portal started in home.
         std::os::unix::fs::symlink(&setup.home, dir.join("cwd")).unwrap();
-        let drives = vec![Place {
-            label: "STICK".into(),
-            path: stick.to_string_lossy().into_owned(),
-            glyph: "drive",
-        }];
+        // The sidebar's places: a drive, the user's Pictures outside home,
+        // a bookmark; a bookmark of the whole computer starts nothing.
+        let place = |path: &Path, glyph: &'static str| Place {
+            label: "P".into(),
+            path: path.to_string_lossy().into_owned(),
+            glyph,
+        };
+        let drives = vec![
+            place(&stick, "drive"),
+            place(&pictures, "pictures"),
+            place(&projects, "bookmark"),
+            place(Path::new("/"), "bookmark"),
+            place(Path::new("/"), "computer"),
+        ];
+        let bounds = setup.bounds();
         let start = |options: Vec<(&str, Value)>, memory: &Memory| {
             let options = Value::options(options);
             let request = Request {
@@ -2766,7 +2823,7 @@ mod tests {
                 memory,
                 drives.clone(),
                 String::new(),
-                &home,
+                &bounds,
             )
         };
         let commands_text = commands.to_string_lossy().into_owned();
@@ -2781,6 +2838,7 @@ mod tests {
             "/",
             &dir.to_string_lossy(),
             &stick.join(".Trash-1000").to_string_lossy(),
+            &projects.join("nova/.git/hooks").to_string_lossy(),
         ] {
             let p = start(
                 vec![
@@ -2804,16 +2862,27 @@ mod tests {
             &none,
         );
         assert_eq!((p.folder.as_str(), p.select.as_str()), (home.as_str(), ""));
-        // Nor is the app's last folder, where that is no longer allowed.
-        for last in ["/etc", commands_text.as_str()] {
+        // Nor is the app's last folder, where that is no longer allowed: a
+        // hidden folder, the runtime folder, /proc, /sys, /dev.
+        for last in [
+            commands_text.as_str(),
+            &format!("{home}/Startup"),
+            &format!("{home}/.config/autostart"),
+            "/proc/self",
+            "/sys/class",
+            "/dev",
+        ] {
             let mut memory = Memory::default();
             memory.keep("org.example.Notes", last);
             assert_eq!(start(vec![], &memory).folder, home, "{last}");
         }
-        // Home's own folders and a drive's are.
+        // Home's own folders, a drive's, the user's folders and bookmarks
+        // wherever they are, R153.
         for allowed in [
             format!("{home}/Documents"),
             stick.join("Photos").to_string_lossy().into_owned(),
+            pictures.join("2026").to_string_lossy().into_owned(),
+            projects.join("nova").to_string_lossy().into_owned(),
         ] {
             let p = start(vec![("current_folder", path_bytes(&allowed))], &none);
             assert_eq!(p.folder, allowed);
@@ -2821,6 +2890,10 @@ mod tests {
             memory.keep("org.example.Notes", &allowed);
             assert_eq!(start(vec![], &memory).folder, allowed);
         }
+        // The app's last folder is wherever the user chose it, but those.
+        let mut memory = Memory::default();
+        memory.keep("org.example.Notes", "/etc");
+        assert_eq!(start(vec![], &memory).folder, "/etc");
     }
 
     /// The shell's FilePickerModel.js normalize(): "." and ".." by the
@@ -2882,7 +2955,14 @@ mod tests {
                 title: "",
                 options: &options,
             };
-            pick(&request, &load, memory, Vec::new(), String::new(), &home)
+            pick(
+                &request,
+                &load,
+                memory,
+                Vec::new(),
+                String::new(),
+                &home_bounds(&home),
+            )
         };
         let none = Memory::default();
         // R130-A itself: the link in the app's own folder, outside home. By
@@ -2979,7 +3059,7 @@ mod tests {
                 &Memory::default(),
                 Vec::new(),
                 String::new(),
-                &home,
+                &home_bounds(&home),
             )
         };
         let answer = |path: &str| {
@@ -3148,7 +3228,7 @@ mod tests {
             &Memory::default(),
             Vec::new(),
             big.clone(),
-            &home,
+            &home_bounds(&home),
         );
         let line = p.line();
         let short = |text: &str| text.chars().count() == STRING && text.ends_with('…');
@@ -3232,7 +3312,7 @@ mod tests {
             &Memory::default(),
             Vec::new(),
             String::new(),
-            "/",
+            &home_bounds("/"),
         );
         let bounds = setup.bounds();
         let d = dir.join("d");
@@ -3679,7 +3759,7 @@ mod tests {
             &Memory::default(),
             Vec::new(),
             String::new(),
-            "/",
+            &home_bounds("/"),
         );
         assert!(pick.multiple);
         assert_eq!(pick.accept, "Add");
