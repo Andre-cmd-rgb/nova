@@ -53,6 +53,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use nova_sd::keyfile::tokenize;
 use nova_sd::poll::{poll, PollFd, POLLIN};
 use nova_sd::{Bus, Error, Value};
 
@@ -417,15 +418,18 @@ fn started_by(program: &str, folders: &[PathBuf]) -> Option<PathBuf> {
     }
 }
 
-/// What an entry starts: its Exec's words, the program without its folder,
-/// and left out what names nothing to start: the field codes (%U), and an
-/// end of the options with nothing after it (Telegram's own entry is
-/// "Telegram -- %U").
+/// What an entry starts: its Exec's words, split as nova-launch splits them
+/// to run the entry (as GLib's g_shell_parse_argv does), the program without
+/// its folder, and left out what names nothing to start: the field codes
+/// (%U), and an end of the options with nothing after it (Telegram's own
+/// entry is "Telegram -- %U"). An Exec GLib cannot split starts nothing.
 fn entry_command(file: &Path) -> Option<Vec<String>> {
     let exec = crash::entry_value(file, "Exec")?;
-    let mut words: Vec<String> = exec_words(&exec)
-        .into_iter()
+    let mut words: Vec<String> = tokenize(&exec)
+        .ok()?
+        .iter()
         .filter(|w| !w.starts_with('%'))
+        .cloned()
         .collect();
     if words.len() > 1 && words.last().is_some_and(|w| w == "--") {
         words.pop();
@@ -436,39 +440,6 @@ fn entry_command(file: &Path) -> Option<Vec<String>> {
     }
     words[0] = program;
     Some(words)
-}
-
-/// An Exec line's words, as the desktop entry specification splits them: at
-/// spaces, but for those inside double quotes ("/opt/My App/app" %U), where a
-/// backslash keeps the character after it.
-fn exec_words(exec: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut word = String::new();
-    let (mut begun, mut quoted) = (false, false);
-    let mut chars = exec.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => {
-                quoted = !quoted;
-                begun = true;
-            }
-            '\\' if quoted => word.extend(chars.next()),
-            c if c.is_whitespace() && !quoted => {
-                if begun {
-                    words.push(std::mem::take(&mut word));
-                    begun = false;
-                }
-            }
-            c => {
-                word.push(c);
-                begun = true;
-            }
-        }
-    }
-    if begun {
-        words.push(word);
-    }
-    words
 }
 
 /// Whether the entry <id> is the app a unit is named for, <app>: the name
@@ -1958,6 +1929,60 @@ mod tests {
         )
         .unwrap();
         assert_eq!(entry_command(&dir.join("junk.desktop")), None);
+    }
+
+    #[test]
+    fn an_entrys_command_is_split_as_a_launch_splits_it() {
+        // Flatpak's export writes the program an app names in single quotes,
+        // for GLib's g_shell_parse_argv, which nova-launch splits an Exec by
+        // to run it: a word in quotes of either kind is one word. Split at
+        // every space, the app's command was flatpak run's options, and a
+        // program in a folder with a space was no program.
+        let (dir, folders) = entries(&[]);
+        for (id, exec) in [
+            (
+                "org.example.Tool",
+                "/usr/bin/flatpak run --branch=stable --arch=x86_64 \
+                 --command='tool --talk-name=org.freedesktop.Flatpak' --file-forwarding \
+                 org.example.Tool @@u %U @@",
+            ),
+            ("quoted", "'/opt/My App/my-app' %U"),
+            ("argument", "viewer --title 'Two words' -- %f"),
+            ("open", "app 'open"),
+        ] {
+            fs::write(
+                dir.join(format!("{id}.desktop")),
+                format!("[Desktop Entry]\nType=Application\nName={id}\nExec={exec}\n"),
+            )
+            .unwrap();
+        }
+        let command = |id: &str| entry_command(&dir.join(format!("{id}.desktop")));
+        assert_eq!(
+            command("org.example.Tool").unwrap(),
+            [
+                "flatpak",
+                "run",
+                "--branch=stable",
+                "--arch=x86_64",
+                "--command=tool --talk-name=org.freedesktop.Flatpak",
+                "--file-forwarding",
+                "org.example.Tool",
+                "@@u",
+                "@@"
+            ]
+        );
+        assert_eq!(command("quoted").unwrap(), ["my-app"]);
+        assert_eq!(
+            command("argument").unwrap(),
+            ["viewer", "--title", "Two words"]
+        );
+        assert_eq!(
+            app_entry("my-app", &folders),
+            Some(dir.join("quoted.desktop"))
+        );
+        // An Exec GLib cannot split, which nova-launch does not run, starts
+        // nothing.
+        assert_eq!(command("open"), None);
     }
 
     #[test]
