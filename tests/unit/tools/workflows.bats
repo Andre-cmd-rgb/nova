@@ -195,9 +195,11 @@ strict_files() {
   installed=" $(ci_packages | tr '\n' ' ') $(ci_locales | tr '\n' ' ') $IMAGE_PACKAGES "
   strict=" $(strict_files | tr '\n' ' ') "
   # The list read is the right one, and CI runs the tests strictly, in a
-  # TMPDIR of their own, as short as /tmp (ci.yml says why).
+  # TMPDIR of their own, as short as /tmp (ci.yml says why), which the
+  # Tools step makes: the Unit tests step is one line, as tools read it.
   [[ $installed == *" bats "* && $installed == *" shellcheck "* ]]
-  grep -q 'env NOVA_STRICT_TESTS=1 TMPDIR=/t make test' "$REPO_ROOT/.github/workflows/ci.yml"
+  grep -q '^ *run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test' "$REPO_ROOT/.github/workflows/ci.yml"
+  grep -qx ' *install -d -m 700 -o builder /t' "$REPO_ROOT/.github/workflows/ci.yml"
   grep -q 'env NOVA_STRICT_TESTS=1 tests/qml/run' "$REPO_ROOT/.github/workflows/ci.yml"
   for line in "${STRICT_TESTS[@]}"; do
     file=${line%%|*}
