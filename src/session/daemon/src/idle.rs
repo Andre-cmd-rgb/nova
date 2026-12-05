@@ -30,7 +30,7 @@ use nova_sd::poll::{poll, sooner};
 use nova_sd::{Bus, Interface, Message, Slot, Value, NAME_QUEUE};
 
 use crate::common::{remove, write_atomically, Context};
-use crate::kind::shows_as_itself;
+use crate::kind::as_shown;
 use crate::{debug, say};
 
 pub const DUTY: &str = "idle-inhibitors";
@@ -46,10 +46,7 @@ pub fn listing(ctx: &Context) -> PathBuf {
 /// what would not show as itself (a tab, a line break, a mark that turns text
 /// around; kind.rs's rule, the one the portal's card and a copy's name keep).
 pub fn one_line(text: &str, limit: usize) -> String {
-    let clean: String = text
-        .chars()
-        .map(|c| if shows_as_itself(c) { c } else { ' ' })
-        .collect();
+    let clean: String = text.chars().map(|c| as_shown(c).unwrap_or(' ')).collect();
     clean
         .split_whitespace()
         .collect::<Vec<_>>()
