@@ -20,7 +20,8 @@ import "plugins/prompts" as Prompts
 // click is taken as it is pressed: a mouse button or a finger pressed on the
 // duty's answer or a switch while the question is held does nothing when
 // let go after (as on a "hold to talk" of the app's, under the card). A key
-// held down answers nothing and turns no switch as it repeats. A question
+// held down answers nothing and turns no switch as it repeats. The duty's
+// answer is faint while the question is held. A question
 // that grants nothing starts on the duty's answer, and the pointer chooses
 // there. The presses, clicks, touches and moves are QtTest's, to the card's
 // window; QtTest has no key that repeats, so the card's key() is given
@@ -119,6 +120,13 @@ ShellRoot {
     return found
   }
 
+  // How opaque <item> is drawn: its opacity and that of all it is in.
+  function shade(item) {
+    let o = 1
+    for (let i = item; i; i = i.parent) o *= i.opacity
+    return o
+  }
+
   // The duty's answer chosen, with the arrows.
   function chooseAnswer() {
     if (prompts.choice !== 1) press(Qt.Key_Right)
@@ -150,6 +158,8 @@ ShellRoot {
     background()
     waiter.when(up, "the card comes up with the keys", () => {
       check(prompts.held, "a question is held as it comes")
+      check(shade(shownItem("Set Background")) <= 0.5 && shade(shownItem("Cancel")) === 1,
+        "its duty's answer faint (" + shade(shownItem("Set Background")) + "), Cancel not")
       check(prompts.choice === 0, "one that grants the app something starts on Cancel")
       point(shownItem("Set Background"))
       check(prompts.choice === 0, "and the pointer on its duty's answer does not choose it")
@@ -166,6 +176,7 @@ ShellRoot {
         check(test.drawn === 1 && test.early === 0 && !prompts.counting,
           "the 0.8 s were counted from its first frame drawn, not from when it came")
         check(test.heard.length === 0, "nothing was answered while it was held")
+        check(shade(shownItem("Set Background")) === 1, "and once it is let go its duty's answer is no longer faint")
         check(prompts.choice === 0, "so Right pressed while it was held leaves it on Cancel for the Return after (recheck134's P3)")
         chooseAnswer()
         press(Qt.Key_Return)
@@ -396,6 +407,7 @@ ShellRoot {
     say({ type: "ask", glyph: "drive", title: "Unlock", text: "Mount the drive “Backup”?", accept: "Mount" })
     waiter.when(() => up() && shownItem("Mount") !== null, "a question that grants nothing comes up", () => {
       check(prompts.choice === 1, "it starts on the duty's answer")
+      check(shade(shownItem("Mount")) <= 0.5, "faint while it is held, there too")
       point(shownItem("Cancel"))
       check(prompts.choice === 0, "and the pointer on Cancel chooses it")
       point(shownItem("Mount"))
