@@ -157,14 +157,59 @@ EOF
   sed -n '/^  tag:$/,/needs:/p' "$wf/candidate.yml" | grep -qE '^    needs: \[.*\<recipes\>.*\]$'
 }
 
-# A step's own script, as the workflow has it: the lines of its `run: |`.
+# A step's own script, as the workflow has it: what its `run:` says, a block
+# (`run: |`) or a line, and nothing past the end of the step, which is the next
+# step (a list item as far in) or anything further out.
 step_script() { # workflow file, step name
   awk -v name="$2" '
-    !found && /^ *(- )?name: / { text = $0; sub(/^ *(- )?name: /, "", text); found = (text == name); next }
-    found && !inrun && /^ *run: \|$/ { inrun = 1; match($0, /^ */); indent = RLENGTH; next }
+    function indent(s) { match(s, /^ */); return RLENGTH }
+    !found && /^ *- / { item = indent($0) }
+    !found && /^ *(- )?name: / {
+      text = $0; sub(/^ *(- )?name: /, "", text)
+      if (text == name) { found = 1; step = item }
+      next
+    }
+    !found { next }
     inrun && /^ *$/ { print ""; next }
-    inrun { match($0, /^ */); if (RLENGTH <= indent) exit; print substr($0, indent + 3) }
+    inrun && indent($0) > run { print substr($0, run + 3); next }
+    inrun { exit }
+    /^ *$/ { next }
+    indent($0) <= step { exit }
+    /^ *run: *\|-? *$/ { inrun = 1; run = indent($0); next }
+    /^ *run: / { sub(/^ *run: */, ""); print; exit }
   ' "$1"
+}
+
+@test "a step's script is its own run, and nothing of the steps after it" {
+  cat >"$SCRATCH/w.yml" <<'YML'
+jobs:
+  check:
+    steps:
+      - name: Line
+        run: echo line
+      - name: Block
+        run: |
+          echo one
+
+          echo two
+        env:
+          A: b
+      - id: named
+        name: Later
+        uses: actions/checkout@0000000000000000000000000000000000000000
+      - name: After
+        run: |
+          echo after
+  other:
+    steps:
+      - name: Last
+        run: echo last
+YML
+  [ "$(step_script "$SCRATCH/w.yml" Line)" = "echo line" ]
+  [ "$(step_script "$SCRATCH/w.yml" Block)" = $'echo one\n\necho two' ]
+  [ -z "$(step_script "$SCRATCH/w.yml" Later)" ]
+  [ "$(step_script "$SCRATCH/w.yml" Last)" = "echo last" ]
+  [ -z "$(step_script "$SCRATCH/w.yml" Missing)" ]
 }
 
 # Runs a recipes step of a workflow as GitHub runs it (bash -eo pipefail), in
@@ -172,11 +217,13 @@ step_script() { # workflow file, step name
 # fetch of Flathub's catalog while $SCRATCH/flathub-down is there, sleep and
 # the setup's commands do nothing, and tools/apps-recipes-check says each call
 # (its arguments, a line) and exits with what $SCRATCH/recipes-status holds.
+# What the step writes in /tmp goes to $SCRATCH/tmp.
 run_step() { # workflow, step name
   local bin=$SCRATCH/bin work=$SCRATCH/work
-  mkdir -p "$bin" "$work/tools"
-  step_script "$REPO_ROOT/.github/workflows/$1" "$2" >"$SCRATCH/step"
-  [ -s "$SCRATCH/step" ]
+  mkdir -p "$bin" "$work/tools" "$SCRATCH/tmp"
+  step_script "$REPO_ROOT/.github/workflows/$1" "$2" | sed "s#/tmp/#$SCRATCH/tmp/#g" >"$SCRATCH/step"
+  grep -q 'tools/apps-recipes-check' "$SCRATCH/step"
+  fails grep -q '/tmp/' <(sed "s#$SCRATCH/tmp/##g" "$SCRATCH/step")
   printf '#!/bin/bash\n[[ $1 != -u ]] || shift 2\n[[ $1 != -H ]] || shift\nexec "$@"\n' >"$bin/sudo"
   cat >"$bin/flatpak" <<'EOF'
 #!/bin/bash
@@ -204,7 +251,7 @@ EOF
 @test "CI checks the recipes without Flathub when it cannot be reached, with a warning; the release's check stops" {
   run_step ci.yml "The App Center's recipes"
   [ "$status" -eq 0 ]
-  grep -qxF 'check --flathub /tmp/flathub' "$SCRATCH/calls"
+  grep -qxF "check --flathub $SCRATCH/tmp/flathub" "$SCRATCH/calls"
   [[ $output != *"::warning"* ]]
 
   touch "$SCRATCH/flathub-down"
@@ -230,5 +277,6 @@ EOF
   rm "$SCRATCH/flathub-down"
   run_step recipes.yml "Check them"
   [ "$status" -eq 0 ]
-  grep -qxF 'check --flathub /tmp/flathub' "$SCRATCH/calls"
+  grep -qxF "check --flathub $SCRATCH/tmp/flathub" "$SCRATCH/calls"
+  [ -e "$SCRATCH/tmp/recipes.out" ]
 }
