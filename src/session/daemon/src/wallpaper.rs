@@ -55,7 +55,7 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, Arc, LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -137,23 +137,27 @@ const OPENING: Duration = Duration::from_secs(5);
 /// The opens that may be under way at once, past OPENING's on threads stuck
 /// in a file system that hangs: with as many, a request is refused at once.
 const OPENS: usize = 4;
-static OPENS_UNDER_WAY: AtomicUsize = AtomicUsize::new(0);
 
 /// How long an app's requests are refused, with no card, after a no.
 const COOL: Duration = Duration::from_secs(30);
 
-/// The apps said no to (or whose card was left unanswered), by app id, and
-/// when: each is refused at once until <cool> has passed.
-struct Nos {
+/// What the session's requests share: the apps said no to (or whose card
+/// was left unanswered), by app id, and when, each refused at once until
+/// <cool> has passed; and how many opens are under way (open_within's), on
+/// threads that may outlast the request that gave up on them. A test has
+/// one of its own, so that tests run side by side count none of another's.
+struct Shared {
     cool: Duration,
     said: Mutex<Vec<(String, Instant)>>,
+    opens: Arc<AtomicUsize>,
 }
 
-impl Nos {
-    const fn new(cool: Duration) -> Nos {
-        Nos {
+impl Shared {
+    fn new(cool: Duration) -> Shared {
+        Shared {
             cool,
             said: Mutex::new(Vec::new()),
+            opens: Arc::default(),
         }
     }
 
@@ -171,7 +175,7 @@ impl Nos {
 }
 
 /// The session's: one for every request.
-static NOS: Nos = Nos::new(COOL);
+static SHARED: LazyLock<Shared> = LazyLock::new(|| Shared::new(COOL));
 
 /// A request's Close, heard on the bus's thread while its answer runs on a
 /// thread of its own: the card it may be on, and whether it was closed.
@@ -303,26 +307,32 @@ fn picture(file: &File) -> bool {
 }
 
 /// open(<path>) by <open>, on a thread of its own, if it is done within
-/// <limit>; none after that, the open left to end on its thread. With
-/// `OPENS` opens under way already, none at once.
-fn open_within(path: &Path, limit: Duration, open: fn(&Path) -> Option<Opened>) -> Option<Opened> {
-    if OPENS_UNDER_WAY.fetch_add(1, Ordering::SeqCst) >= OPENS {
-        OPENS_UNDER_WAY.fetch_sub(1, Ordering::SeqCst);
+/// <limit>; none after that, the open left to end on its thread. <under_way>
+/// counts the opens not ended yet: with `OPENS` of them, none at once.
+fn open_within(
+    path: &Path,
+    limit: Duration,
+    open: fn(&Path) -> Option<Opened>,
+    under_way: &Arc<AtomicUsize>,
+) -> Option<Opened> {
+    if under_way.fetch_add(1, Ordering::SeqCst) >= OPENS {
+        under_way.fetch_sub(1, Ordering::SeqCst);
         return None;
     }
     let (sender, opened) = mpsc::channel();
     let path = path.to_owned();
+    let counted = Arc::clone(under_way);
     let spawned = thread::Builder::new()
         .name("wallpaper-open".into())
         .stack_size(64 * 1024)
         .spawn(move || {
             let picture = open(&path);
-            OPENS_UNDER_WAY.fetch_sub(1, Ordering::SeqCst);
+            counted.fetch_sub(1, Ordering::SeqCst);
             // Sent too late, it is dropped: the file is closed.
             let _ = sender.send(picture);
         });
     if spawned.is_err() {
-        OPENS_UNDER_WAY.fetch_sub(1, Ordering::SeqCst);
+        under_way.fetch_sub(1, Ordering::SeqCst);
         return None;
     }
     opened.recv_timeout(limit).ok().flatten()
@@ -398,10 +408,11 @@ pub fn question(app: &str, real: &Path, home: Option<&Path>) -> Ask {
 /// copied and set; <stop> is its Close.
 pub fn answer(ctx: &Context, request: &Request, app: &str, stop: &Stop) -> u32 {
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    answer_within(ctx, request, app, stop, home.as_deref(), WAIT, &NOS)
+    answer_within(ctx, request, app, stop, home.as_deref(), WAIT, &SHARED)
 }
 
-/// answer(), the card waiting <wait> for a yes, an app said no to in <nos>.
+/// answer(), the card waiting <wait> for a yes, with what <shared> says of
+/// the apps said no to and the opens under way.
 fn answer_within(
     ctx: &Context,
     request: &Request,
@@ -409,15 +420,15 @@ fn answer_within(
     stop: &Stop,
     home: Option<&Path>,
     wait: Duration,
-    nos: &Nos,
+    shared: &Shared,
 ) -> u32 {
     if request.set_on == SetOn::Lockscreen {
         return ENDED;
     }
-    if nos.cooling(&request.app_id) {
+    if shared.cooling(&request.app_id) {
         return CANCELLED;
     }
-    let Some(picture) = open_within(&request.path, OPENING, open) else {
+    let Some(picture) = open_within(&request.path, OPENING, open, &shared.opens) else {
         return ENDED;
     };
     if stop.stopped() {
@@ -439,7 +450,7 @@ fn answer_within(
         return CANCELLED;
     }
     if answer.is_none() {
-        nos.said_no(&request.app_id);
+        shared.said_no(&request.app_id);
         return CANCELLED;
     }
     dialog.done();
@@ -573,7 +584,7 @@ mod tests {
                         &Stop::default(),
                         Some(&home),
                         wait,
-                        &Nos::new(Duration::ZERO),
+                        &Shared::new(Duration::ZERO),
                     );
                     assert_eq!(got, code, "{} preview {preview}", file.display());
                 };
@@ -633,7 +644,7 @@ mod tests {
                 &Stop::default(),
                 Some(&home),
                 Duration::from_secs(5),
-                &Nos::new(Duration::ZERO),
+                &Shared::new(Duration::ZERO),
             );
             assert_eq!(got, ENDED, "{}", path.display());
         };
@@ -655,7 +666,7 @@ mod tests {
                 &Stop::default(),
                 Some(&home),
                 Duration::from_secs(5),
-                &Nos::new(Duration::ZERO),
+                &Shared::new(Duration::ZERO),
             ),
             ENDED
         );
@@ -678,7 +689,7 @@ mod tests {
                 &Stop::default(),
                 Some(&home),
                 Duration::from_secs(5),
-                &Nos::new(Duration::ZERO),
+                &Shared::new(Duration::ZERO),
             )
         };
         assert_eq!(ask(&ctx), CANCELLED);
@@ -818,7 +829,7 @@ mod tests {
                 &Stop::default(),
                 Some(&home),
                 Duration::from_secs(5),
-                &Nos::new(Duration::ZERO),
+                &Shared::new(Duration::ZERO),
             )
         };
         for path in [
@@ -863,7 +874,7 @@ mod tests {
                 &Stop::default(),
                 Some(&home),
                 Duration::from_secs(5),
-                &Nos::new(Duration::ZERO),
+                &Shared::new(Duration::ZERO),
             ),
             CANCELLED
         );
@@ -889,7 +900,7 @@ mod tests {
             &ctx.runtime,
             &[Some("cancel"), Some("{}"), None, Some("{}")],
         );
-        let nos = Nos::new(Duration::from_millis(500));
+        let shared = Shared::new(Duration::from_millis(500));
         let asked = |app_id: &str, wait: Duration| {
             let request = Request {
                 app_id: app_id.to_owned(),
@@ -902,7 +913,7 @@ mod tests {
                 &Stop::default(),
                 Some(&home),
                 wait,
-                &nos,
+                &shared,
             )
         };
         let asks = || {
@@ -930,7 +941,7 @@ mod tests {
         assert_eq!(asks(), 3);
         // Once the while is over, the app is asked again.
         wait_until("the first app's while over", || {
-            !nos.cooling("org.example.Photos")
+            !shared.cooling("org.example.Photos")
         });
         assert!(said_no.elapsed() >= Duration::from_millis(500));
         assert_eq!(asked("org.example.Photos", long), SET);
@@ -938,7 +949,10 @@ mod tests {
     }
 
     // A network folder that hangs: the request is refused once the open has
-    // taken five seconds (here 100 ms), and the next is taken meanwhile.
+    // taken five seconds (here 100 ms), and the next is taken meanwhile; with
+    // four such under way, the next is refused at once, until one ends. The
+    // count is the caller's (recheck134's W5: one of the session's made the
+    // tests run side by side refuse each other's pictures).
     #[test]
     fn a_picture_that_does_not_open_in_time_is_refused_and_the_next_is_taken() {
         let dir = scratch("wallpaper-hangs");
@@ -947,11 +961,25 @@ mod tests {
             thread::sleep(Duration::from_secs(2));
             open(path)
         }
+        let under_way = Arc::default();
         let started = Instant::now();
-        assert!(open_within(&sea, Duration::from_millis(100), hangs).is_none());
+        assert!(open_within(&sea, Duration::from_millis(100), hangs, &under_way).is_none());
         assert!(started.elapsed() < Duration::from_secs(1));
-        let opened = open_within(&sea, Duration::from_secs(5), open).unwrap();
+        let opened = open_within(&sea, Duration::from_secs(5), open, &under_way).unwrap();
         assert_eq!(opened.real, sea);
+        for _ in 0..3 {
+            assert!(open_within(&sea, Duration::from_millis(10), hangs, &under_way).is_none());
+        }
+        assert_eq!(under_way.load(Ordering::SeqCst), OPENS);
+        let started = Instant::now();
+        assert!(open_within(&sea, Duration::from_secs(5), open, &under_way).is_none());
+        assert!(started.elapsed() < Duration::from_millis(500));
+        // Another count is its own.
+        assert!(open_within(&sea, Duration::from_secs(5), open, &Arc::default()).is_some());
+        wait_until("the opens that hung ended", || {
+            under_way.load(Ordering::SeqCst) == 0
+        });
+        assert!(open_within(&sea, Duration::from_secs(5), open, &under_way).is_some());
     }
 
     #[test]
