@@ -28,6 +28,8 @@ import "plugins/notifications/NotificationLogic.js" as Notes
 //   - eight critical notifications, which never run out: the newest five
 //     show, and the other three wait below them as a count, made only as
 //     those above them go;
+//   - a critical notification, then five of normal urgency: the critical one
+//     still shows, among the four newest, and the oldest normal one waits;
 //   - twelve of low urgency at once (5 s each): all run out within 6 s of
 //     the last, the seven waiting below the five too, but the newest, which
 //     the pointer holds, and which runs out once let go. A toast's time
@@ -240,6 +242,22 @@ ShellRoot {
           check(true, "all dismissed, none shows and none waits")
           next()
         })
+    },
+    () => {
+      run(["notify", "1", "critical", "16x16:64:4:ff0000ff"])
+      waiter.when(() => appDone && service.toasts.count === 1, "a critical notification comes", next)
+    },
+    () => {
+      run(["notify", "5", "normal", "16x16:64:4:00ff00ff"])
+      waiter.when(() => appDone && service.toasts.count === 6 && shownCards().length === 5, "five normal ones come after it", next)
+    },
+    () => {
+      const shown = shownCards().map(made => made.summary).join()
+      check(shown === "normal 4,normal 3,normal 2,normal 1,critical 0",
+        "five newer normal toasts never push a critical one below the five: " + shown)
+      check(shownWords("1 more notification"), "the oldest normal one waits")
+      service.dismissAll()
+      waiter.when(() => service.toasts.count === 0, "all dismissed", next)
     },
     () => {
       run(["notify", "12", "low", "16x16:64:4:0000ffff"])
