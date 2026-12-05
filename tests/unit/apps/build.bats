@@ -448,7 +448,7 @@ STUB
 # What a build leaves, and the package after it went in, until the next
 # build for the account and app: systemd-tmpfiles takes what is left a day
 # after it last changed.
-@test "what a build leaves goes a day after it last changed, the folders themselves as they were made; nova-browser-install's old folder at boot" {
+@test "what a build leaves goes a day after it last changed, the folders themselves as they were made; nova-browser-install's old folder and its link at boot" {
   command -v systemd-tmpfiles >/dev/null || needs systemd-tmpfiles
   local conf=$REPO_ROOT/data/systemd/tmpfiles.d/nova.conf root=$SCRATCH/root folder built
   folder=$(sed -nE 's|^BUILD=\$\{NOVA_APPS_BUILD_DIR:-/var/cache/([a-z-]+)\}$|\1|p' "$REPO_ROOT/src/apps/bin/nova-apps-build")
@@ -458,6 +458,7 @@ STUB
   grep -qx "e /var/cache/private/$folder - - - 1d" "$conf"
   grep -qx "d $built 0700 root root 1d" "$conf"
   mkdir -p "$root/var/cache/private/$folder/sources" "$root/var/cache/private/nova-browser-build/out" "$root$built/1000/google-chrome"
+  ln -s private/nova-browser-build "$root/var/cache/nova-browser-build"
   chmod 700 "$root/var/cache/private" "$root$built" "$root$built/1000"
   chmod 750 "$root/var/cache/private/$folder"
   : >"$root/var/cache/private/$folder/sources/google-chrome-stable_142.0-1_amd64.deb"
@@ -475,6 +476,8 @@ STUB
   [ -d "$root$built" ]
   systemd-tmpfiles --remove --root="$root" "$conf"
   [ -d "$root/var/cache/private/nova-browser-build" ]
+  [ -L "$root/var/cache/nova-browser-build" ]
   systemd-tmpfiles --boot --remove --root="$root" "$conf"
   [ ! -e "$root/var/cache/private/nova-browser-build" ]
+  [ ! -L "$root/var/cache/nova-browser-build" ]
 }
