@@ -32,18 +32,21 @@
 #
 # The source is read to its end where brackets carry it over lines, and
 # on where the next line goes on with an operator (|| raw, ? a : b, + x),
-# past blank lines. A script's source is read on its own line alone. Text
-# cannot see what a binding's value is: a property that holds
-# Pictures.safe()'s answer, set as the source, needs the comment, and one
-# that holds a name another program gave, the comment's word. Nor what it
+# past blank lines; a type's name is read where its { is on a line after
+# it. A script's source is read on its own line alone, and one it adds to
+# (source += x, ||=) is never safe. Text cannot see what a binding's value
+# is: a property that holds Pictures.safe()'s answer, set as the source,
+# needs the comment, and one that holds a name another program gave, the
+# comment's word. Nor what it
 # does not read as a source: a wrapper's own property handed to its Image
 # (RowIcon's icon:, whose Image says where it comes from, but not each user
 # of it), an alias to a source (property alias picture: image.source), a
 # source a Behavior, a state's or a transition's own syntax sets, or a
 # script that names the Image by another word (image["source"] = ...,
-# Object.assign). Strings and comments are left out. POSIX awk.
+# Object.assign). Strings and comments (// and /* */, over lines too) are
+# left out. POSIX awk.
 
-function strip(line) {
+function strip(line,   opens, ends, slash) {
   gsub(/\\./, "", line)
   # An icon's URL built from a name, kept as a word of its own.
   gsub(/"image:\/\/icon\/[^"]*"[ \t]*\+/, " ICONURL ", line)
@@ -53,8 +56,25 @@ function strip(line) {
   gsub(/["'`]image:\/\/icon\/[^"'`]*["'`][ \t]*\.[ \t]*concat[ \t]*\(/, " ICONURL ", line)
   gsub(/"[^"]*"/, "\"\"", line)
   gsub(/'[^']*'/, "''", line)
-  sub(/\/\/.*/, "", line)
-  return line
+  # Comments, // to the end of the line and /* to */, over lines too.
+  if (inblock) {
+    ends = index(line, "*/")
+    if (!ends) return ""
+    line = " " substr(line, ends + 2)
+    inblock = 0
+  }
+  while (1) {
+    opens = index(line, "/*")
+    slash = index(line, "//")
+    if (slash && (!opens || slash < opens)) return substr(line, 1, slash - 1)
+    if (!opens) return line
+    ends = index(substr(line, opens + 2), "*/")
+    if (!ends) {
+      inblock = 1
+      return substr(line, 1, opens - 1)
+    }
+    line = substr(line, 1, opens - 1) " " substr(line, opens + ends + 3)
+  }
 }
 
 # Brackets opened, less those closed.
@@ -118,6 +138,8 @@ FNR == 1 {
   if (pending) judge()
   depth = 0
   meant = 0
+  inblock = 0
+  last = ""
   split("", fileImage)
 }
 
@@ -146,14 +168,15 @@ END { if (pending) judge() }
     printf "%s:%d: an icon's URL built from a name that may be more than a name (../../ climbs out of the theme): Pictures.icon() takes a plain name alone, else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
   # A source a script sets, an Image's (image.source = ...) or its own
   # (source = ...), not a variable declared (const source = ...): "" (none)
-  # or Qt.binding(() => Pictures.safe(...)) alone, on its line. Set once,
+  # or Qt.binding(() => Pictures.safe(...)) alone, on its line; one added
+  # to (source += ...) never. Set once,
   # Pictures.safe()'s answer is never asked again, and Pictures lets go of
   # a picture no binding asks for: its copy is never made.
-  if (match(line, /(^|[^A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_]*\.)*source[ \t]*=([^=>]|$)/) && line !~ /(const|let|var)[ \t]+source[ \t]*=/ && !allowed) {
+  if (match(line, /(^|[^A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_]*\.)*source[ \t]*(\*\*|<<|>>>?|&&|\|\||\?\?|[-+*\/%&|^])?=([^=>]|$)/) && line !~ /(const|let|var)[ \t]+source[ \t]*=/ && !allowed) {
     set = substr(line, RSTART)
     sub(/^[^A-Za-z_]*/, "", set)
     sub(/^([A-Za-z_][A-Za-z0-9_]*\.)*source[ \t]*=[ \t]*/, "", set)
-    if (!bound(set) && $0 !~ /source[ \t]*=[ \t]*(""|'')[ \t]*([;}]|\/\/|$)/)
+    if (!bound(set) && $0 !~ /source[ \t]*=[ \t]*(""|'')[ \t]*([;}]|\/[\/*]|$)/)
       printf "%s:%d: a source set from a script says not where its picture comes from: set Qt.binding(() => Pictures.safe(...)), as a copy no binding asks for is never made, or \"\", else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
   }
   if ($0 ~ /property[ \t]*:[ \t]*["']source["']/ && !allowed)
@@ -174,7 +197,10 @@ END { if (pending) judge() }
   for (at = 1; at <= length(line); at++) {
     c = substr(line, at, 1)
     if (c == "{") {
+      # A type's name and its { on lines of their own: the name the last
+      # line that was not blank ends with.
       before = substr(line, 1, at - 1)
+      if (before ~ /^[ \t]*$/) before = last
       type = ""
       if (match(before, /component[ \t]+[A-Za-z0-9_]+[ \t]*:[ \t]*[A-Z][A-Za-z0-9_.]*[ \t]*$/)) {
         decl = substr(before, RSTART, RLENGTH)
@@ -201,4 +227,5 @@ END { if (pending) judge() }
     }
   }
   if (pending && pbalance <= 0) pdone = 1
+  if (line !~ /^[ \t]*$/) last = line
 }

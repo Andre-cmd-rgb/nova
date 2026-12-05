@@ -15,7 +15,7 @@ shell=$REPO_ROOT/src/shell
 
 # The files under <dir> whose root is a picture, by type name, on a line.
 images() {
-  grep -rlE '^[A-Z][A-Za-z0-9_.]*Image[ \t]*\{' "$1" --include='*.qml' | xargs -r -n1 basename | sed 's/\.qml$//' | tr '\n' ' '
+  grep -rlE '^[A-Z][A-Za-z0-9_.]*Image([ \t]|/\*.*\*/)*(\{|$)' "$1" --include='*.qml' | xargs -r -n1 basename | sed 's/\.qml$//' | tr '\n' ' '
 }
 
 found() {
@@ -221,4 +221,46 @@ Q
   local lines
   lines=$(cut -d: -f1,2 <<<"$output" | tr '\n' ' ')
   [ "$lines" = "Bound.qml:3 Bound.qml:4 Bound.qml:5 Bound.qml:6 Bound.qml:10 " ]
+}
+
+@test "the check reads a source added to, a { on a line after its type's name, and a comment between them" {
+  setup_scratch
+  # Found: 4 (an Image's, its { on the next line), 7 (a comment before its
+  # {), 12 and 13 (a source added to), Root.qml's 3 (a file's root, its {
+  # on the next line) and User.qml's 1 (that file's type). Not: 10 (in a
+  # comment over lines), 14 ("" with a comment after it), 15
+  # (comparisons), 20 (Pictures.safe alone, a comment over lines after it;
+  # its { after a blank line).
+  cat >"$SCRATCH/Next.qml" <<'Q'
+Item {
+  Image
+  {
+    source: raw
+  }
+  Image /* a cover */ {
+    source: raw
+  }
+  /* A comment
+     over lines: Image { source: raw } */
+  function show() {
+    cover.source += raw
+    source ||= raw
+    cover.source = "" /* none */
+    if (cover.source >= 2 || cover.source <= 1) return
+  }
+  ClippingImage
+
+  {
+    source: Pictures.safe(b) /* safe
+      over lines */
+  }
+}
+Q
+  printf 'ClippingImage\n{\n  source: raw\n}\n' >"$SCRATCH/Root.qml"
+  printf 'Root { source: raw }\n' >"$SCRATCH/User.qml"
+  run found "$SCRATCH"
+  [ "$status" -eq 0 ]
+  local lines
+  lines=$(cut -d: -f1,2 <<<"$output" | tr '\n' ' ')
+  [ "$lines" = "Next.qml:4 Next.qml:7 Next.qml:12 Next.qml:13 Root.qml:3 User.qml:1 " ]
 }
