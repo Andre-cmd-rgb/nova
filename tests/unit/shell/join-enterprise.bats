@@ -818,7 +818,7 @@ notes.crt" ]
   eventually no_trace
 }
 
-@test "a folder of certificates with a name in it that leads through a folder others can change, followed a step at a time, or to nothing there yet, checks too little: that step could be pointed, or that name made, at a certificate of anyone's" {
+@test "a folder of certificates with a name in it that leads through a folder others can change, followed a step at a time (a link's target read whole), or to nothing there yet, checks too little: that step could be pointed, or that name made, at a certificate of anyone's" {
   ! sticky_above "$HOME" || skip "needs a home with no folder with the sticky bit above it (CI's is below /tmp)"
   c=$(find /etc/ssl/certs -maxdepth 1 -name '*.0' | head -n 1)
   [ -n "$c" ]
@@ -833,7 +833,12 @@ notes.crt" ]
   ln -s "$c" "$HOME/sticky/own/step"
   ln -s "$c" "$HOME/open/own/step"
   cp "$c" "$HOME/good/c.pem"
-  for how in through relative later below-sticky below-open back; do
+  # A link whose target ends in a line break, a name in the user's own
+  # folder that leads on into the open one: read without the line break,
+  # the way would end at good/c.pem.
+  ln -s "$HOME/good/c.pem"$'\n' "$HOME/good/hop"
+  ln -s "$HOME/open/step" "$HOME/good/c.pem"$'\n'
+  for how in through relative later below-sticky below-open back line-break; do
     rm -rf "$HOME/cadir" "$HOME/nmcli-profiles" "$HOME/stub-calls"
     mkdir -m 700 "$HOME/cadir"
     case $how in
@@ -845,6 +850,7 @@ notes.crt" ]
       # Into a folder of the open one, and back out of it by "..": once it
       # is a link, ".." leads wherever that link does.
       back) ln -s "$HOME/open/f/../../good/c.pem" "$HOME/cadir/${c##*/}" ;;
+      line-break) ln -s "$HOME/good/hop" "$HOME/cadir/${c##*/}" ;;
     esac
     profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 '' no '' yes "802-1x.ca-path=$HOME/cadir;802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
     run "$join" look eduroam </dev/null
