@@ -25,9 +25,9 @@
 #     is drawn as a PNG by librsvg, from its standard input, where it has no
 #     file of its own to find another by and loads none, 512 px at most a
 #     side, within 1 s; what does not draw gets no copy;
-#   - read and drawn with memory capped (prlimit --as, held): a picture
-#     that says it is huge, or an SVG whose pattern is, is refused rather
-#     than take gigabytes;
+#   - read and drawn with memory capped (prlimit --as): a picture that
+#     says it is huge, or an SVG whose pattern is, is refused rather than
+#     take gigabytes;
 #   - written in a folder of the job's own (mktemp), where no file or link
 #     anyone left is followed, and moved into place whole; the user's alone
 #     to read (umask 077), as the file named may be any the user can read (a
@@ -40,14 +40,18 @@
 #
 # A thumbnail (thumb) is of a file in a folder the user looks through, in
 # the file picker, the image picker or Quick Look: a download, a photo. It
-# is read the same way, 64 MiB at most within 3 s. A picture kept as it is
-# stays so when it is no bigger than a thumbnail drawn of it would be (<px>
-# squared bytes, 256 KiB at least: Quick Look's of most photos, which Qt
-# decodes at the room's size far sooner than librsvg draws them smaller);
-# any other is drawn as a PNG of <px> a side at most by librsvg within 3 s,
-# else it gets no copy: a PNG, a JPEG, a GIF or a WebP in a frame of this
-# script's own beside it, the one file librsvg may load, an SVG from its
-# standard input.
+# is read the same way, 64 MiB at most within 3 s, and its size read from
+# its header, nothing of it decoded: one that says it is past 16384 by
+# 16384 pixels is refused at once. A picture kept as it is stays so when
+# its header says it is twice the room a side at most (4 times <px>
+# squared pixels), as Qt decodes that at the room's size sooner than
+# anything would draw it smaller. Any other is drawn as a PNG of <px> a
+# side at most within 3 s, else it gets no copy: a picture (a PNG, a JPEG,
+# a GIF, a WebP, a TIFF, an AVIF, a HEIC) by vipsthumbnail in Nova's
+# sandbox, nova-sandboxed (the file and a folder to write in, nothing else
+# of the user's, no network), an SVG by librsvg from its standard input.
+# vips reads no BMP of its own (ImageMagick's reader, which Nova does not
+# install), so a BMP past the room gets none.
 #
 # Each `file`, `thumb`, `icon` and `web` job says "ok" or "no" on a line of
 # its own, in order.
@@ -72,11 +76,21 @@ set -uo pipefail
 PICTURE_LIMIT=5242880
 WEB_LIMIT=1048576
 THUMB_LIMIT=67108864
+# A thumbnail's picture says it is this many pixels at most (16384 by
+# 16384): one that says more is refused by its header, before anything
+# decodes it.
+THUMB_PIXELS=268435456
 # The address space python may take (it reads a MiB at a time), and
-# librsvg (a 100-megapixel photo decoded whole is 400 MB; an SVG whose
-# pattern makes it 3 GB is refused).
+# librsvg's and vips's (an SVG whose pattern makes it 3 GB is refused;
+# vips, two threads of it, streams a picture through in far less, but its
+# libraries alone take half of this).
 PYTHON_MEMORY=268435456
 DRAW_MEMORY=1073741824
+# Nova's sandbox for a decoder (src/cli/bin/nova-sandboxed): the one file,
+# read-only, a folder to write in, and nothing else of the user's, nor the
+# network. NOVA_SANDBOXED names another, as for Quick Look's bin/thumb: a
+# test's.
+SANDBOXED=${NOVA_SANDBOXED:-/usr/lib/nova/bin/nova-sandboxed}
 
 # <memory> <seconds> <command...>: the command within <seconds>, killed a
 # second after if it does not end when told (a decoder that ignores
@@ -136,35 +150,16 @@ for name in sys.argv[3:]:
 sys.exit(1)
 '
 
-# python3 -I -c "$PICTURE_SIZE" <file>: a PNG's, a JPEG's, a GIF's or a
-# WebP's width and height, by its header, and how a camera says to turn it
-# (a JPEG's EXIF orientation, 1 to 8; 1 for any other), on a line; 1 for
-# none.
+# python3 -I -c "$PICTURE_SIZE" <file>: a PNG's, a JPEG's, a GIF's, a
+# WebP's, a BMP's or an XPM's width and height, by its header alone, nothing
+# of it decoded, on a line (each 2^31 at most); 1 for none.
 PICTURE_SIZE='
-import struct, sys
-turn = 1
+import re, struct, sys
 def say(w, h):
     if w > 0 and h > 0:
-        print(w, h, turn)
+        print(min(w, 1 << 31), min(h, 1 << 31))
         sys.exit(0)
     sys.exit(1)
-def orientation(data):
-    if data[:6] != b"Exif\0\0" or data[6:8] not in (b"II", b"MM"):
-        return 1
-    order = "<" if data[6:8] == b"II" else ">"
-    tiff = data[6:]
-    try:
-        first = struct.unpack(order + "I", tiff[4:8])[0]
-        count = struct.unpack(order + "H", tiff[first:first + 2])[0]
-        for i in range(count):
-            at = first + 2 + 12 * i
-            tag, kind = struct.unpack(order + "HH", tiff[at:at + 4])
-            if tag == 0x0112 and kind == 3:
-                value = struct.unpack(order + "H", tiff[at + 8:at + 10])[0]
-                return value if 1 <= value <= 8 else 1
-    except struct.error:
-        pass
-    return 1
 with open(sys.argv[1], "rb") as f:
     head = f.read(32)
     if head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
@@ -180,6 +175,15 @@ with open(sys.argv[1], "rb") as f:
         if head[12:16] == b"VP8 ":
             w, h = struct.unpack("<HH", head[26:30])
             say(w & 0x3FFF, h & 0x3FFF)
+    if head[:2] == b"BM" and len(head) >= 26:
+        if struct.unpack("<I", head[14:18])[0] == 12:
+            say(*struct.unpack("<HH", head[18:22]))
+        w, h = struct.unpack("<ii", head[18:26])
+        say(abs(w), abs(h))
+    if head.startswith(b"/* XPM */"):
+        found = re.search(rb"\{\s*\"\s*(\d{1,10})\s+(\d{1,10})\s", head + f.read(4096))
+        if found:
+            say(int(found.group(1)), int(found.group(2)))
     if head[:3] == b"\xff\xd8\xff":
         f.seek(2)
         while True:
@@ -205,10 +209,7 @@ with open(sys.argv[1], "rb") as f:
                 break
             if marker == 0xDA or length < 2:
                 break
-            if marker == 0xE1 and turn == 1:
-                turn = orientation(f.read(length - 2))
-            else:
-                f.seek(length - 2, 1)
+            f.seek(length - 2, 1)
 sys.exit(1)
 '
 
@@ -286,58 +287,73 @@ place() {
   mv -f -- "$read" "$to"
 }
 
-# The file read to <1>, in the job's own folder, put at <3> as a thumbnail
-# for <2> px a side: as it is when it is a picture picture_type knows, no
-# bigger than <2> squared bytes (256 KiB at least, 16 MiB at most, as <2>
-# is 4096 at most), whatever its pixels; a bigger PNG, JPEG, GIF or WebP
-# drawn <2> px a side at most by librsvg, in a frame of this script's own
-# that names it, the one file beside it (librsvg loads a file named beside
-# the one it draws, and nothing else), turned as a camera says; anything
-# else drawn as an SVG is.
-place_thumb() {
-  local read=$1 px=$2 to=$3 type size width height turn as_is=$(($2 * $2))
-  ((as_is >= 262144)) || as_is=262144
-  type=$(picture_type "$read") || type=''
-  if [[ -n $type ]] && (($(stat -c%s -- "$read") <= as_is)); then
-    mv -f -- "$read" "$to"
-    return
-  fi
-  case $type in
-    '')
-      draw "$read" "$read.png" "$px" 3 || return 1
-      ;;
-    png | jpeg | gif | webp)
-      size=$(held "$PYTHON_MEMORY" 1 python3 -I -c "$PICTURE_SIZE" "$read" 2>/dev/null) || return 1
-      read -r width height turn <<<"$size"
-      # Turned as the camera says, as Qt turns a picture it shows
-      # (autoTransform): librsvg does not.
-      local w=$width h=$height matrix="1 0 0 1 0 0"
-      case $turn in
-        2) matrix="-1 0 0 1 $w 0" ;;
-        3) matrix="-1 0 0 -1 $w $h" ;;
-        4) matrix="1 0 0 -1 0 $h" ;;
-        5) matrix="0 1 1 0 0 0" ;;
-        6) matrix="0 1 -1 0 $h 0" ;;
-        7) matrix="0 -1 -1 0 $h $w" ;;
-        8) matrix="0 -1 1 0 0 $w" ;;
-      esac
-      ((turn < 5)) || { width=$h height=$w; }
-      printf '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="%d" height="%d"><image width="%d" height="%d" transform="matrix(%s)" xlink:href="%s"/></svg>\n' \
-        "$width" "$height" "$w" "$h" "$matrix" "${read##*/}" >"${read%/*}/frame.svg"
-      local fit=()
-      ((width > px || height > px)) && fit=(--width "$px" --height "$px" --keep-aspect-ratio)
-      held "$DRAW_MEMORY" 3 rsvg-convert "${fit[@]}" --format png "${read%/*}/frame.svg" >"$read.png" 2>/dev/null \
-        && [[ $(picture_type "$read.png") == png ]] || return 1
-      ;;
+# What a thumbnail may be drawn from, by its first bytes: what
+# picture_type says, or heif, an AVIF or a HEIC (an ISO file whose "ftyp"
+# box says one of their brands), which vips reads with libheif; 1 for
+# anything else.
+thumb_type() {
+  local start
+  picture_type "$1" && return
+  start=$(head -c 12 -- "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')
+  case $start in
+    # avif, avis, heic, heix, mif1.
+    ????????6674797061766966 | ????????6674797061766973 | ????????6674797068656963 | ????????6674797068656978 | \
+      ????????667479706d696631) echo heif ;;
     *) return 1 ;;
   esac
+}
+
+# The picture <1>, in the job's own folder, drawn as the PNG <1>.png, <2> px
+# a side at most, by vipsthumbnail, turned as a camera says (an EXIF
+# orientation), a GIF's or a WebP's first frame: in Nova's sandbox
+# (SANDBOXED), which sees <1>, read-only, and a folder of its own beside
+# it to write in, and nothing else of the user's, nor the network; its
+# memory capped, its files 64 MiB at most, within 3 s, and nothing of it
+# left running after (the sandbox's processes end with it). What it leaves
+# is taken only as a regular file whose first bytes are a PNG's. A picture
+# vips has no reader for (a BMP: its own goes through ImageMagick, which
+# Nova does not install) is drawn as none.
+shrink() {
+  local read=$1 px=$2 out=${1%/*}/drawn
+  mkdir -- "$out" || return 1
+  timeout -k 1 3 prlimit --as="$DRAW_MEMORY" --fsize="$THUMB_LIMIT" --core=0 -- \
+    "$SANDBOXED" "$read" "$out" vipsthumbnail "$read" --vips-concurrency=2 --size "${px}x${px}>" -o "$out/thumb.png" \
+    >/dev/null 2>&1 || return 1
+  [[ ! -L $out/thumb.png && -f $out/thumb.png && $(picture_type "$out/thumb.png") == png ]] \
+    && mv -f -- "$out/thumb.png" "$read.png"
+}
+
+# The file read to <1>, in the job's own folder, put at <3> as a thumbnail
+# for <2> px a side. A picture whose header says it is more than
+# THUMB_PIXELS is refused at once. One picture_type knows is kept as it is
+# when its header says it is 4 times <2> squared pixels at most (twice the
+# room a side): Qt decodes it at the room's size sooner than anything would
+# draw it smaller. Any other picture is drawn by vips (shrink): one past
+# that, one whose size the header does not say (a TIFF), an AVIF or a
+# HEIC. Anything else is drawn as an SVG is, by librsvg (draw).
+place_thumb() {
+  local read=$1 px=$2 to=$3 type size width height
+  type=$(thumb_type "$read") || type=''
+  if [[ -z $type ]]; then
+    draw "$read" "$read.png" "$px" 3 || return 1
+  else
+    if size=$(held "$PYTHON_MEMORY" 1 python3 -I -c "$PICTURE_SIZE" "$read" 2>/dev/null); then
+      read -r width height <<<"$size"
+      ((width * height <= THUMB_PIXELS)) || return 1
+      if ((width * height <= 4 * px * px)); then
+        mv -f -- "$read" "$to"
+        return
+      fi
+    fi
+    shrink "$read" "$px" || return 1
+  fi
   mv -f -- "$read.png" "$to"
 }
 
 # A folder of the job's own beside <1>, on a line, for what it reads before
 # it is a copy; done <folder> empties and removes it.
 workplace() { mktemp -d -- "${1%/*}/.copy.XXXXXX"; }
-done_with() { rm -f -- "$1/read" "$1/read.png" "$1/frame.svg"; rmdir -- "$1" 2>/dev/null; }
+done_with() { rm -f -- "$1/read" "$1/read.png"; rm -rf -- "$1/drawn"; rmdir -- "$1" 2>/dev/null; }
 
 # The first of <from>... that is a regular file, copied to <to> as a picture
 # the shell may load; 1 when none is, it is bigger than the limit, did not
