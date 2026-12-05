@@ -37,6 +37,8 @@ import "PromptsModel.js" as Model
 // on Cancel cancel, and the arrows, Tab and a click in the list still
 // choose, but not on a question that grants an app something (<still>): a
 // Right the app foresaw would have Return grant it once the hold is over.
+// The duty's answer is faint while it is held, so that a click on it that
+// does nothing says why.
 // A click is taken as it is pressed: one pressed while the question
 // is held does nothing, however late it is let go (an app could ask the
 // person to hold a button of its own down, where the card's answer comes,
@@ -831,7 +833,8 @@ Item {
   }
 
   // An answer to a yes or no, outlined faintly; filled while chosen, the
-  // duty's in the accent colour, and faintly under the pointer.
+  // duty's in the accent colour, and faintly under the pointer. The duty's
+  // is faint all over while the question is held.
   component Answer: BorderSurface {
     id: answer
 
@@ -842,6 +845,7 @@ Item {
 
     width: Math.max(Style.space(88), words.implicitWidth + Style.space(24))
     height: Style.space(34)
+    opacity: which === 1 && root.held ? 0.4 : 1
     color: chosen ? Util.alpha(strength, 0.2) : pointer.containsMouse ? Util.alpha(root.colors.text, 0.06) : "transparent"
     frame: Border.flat(chosen ? strength : Util.alpha(strength, 0.45), Style.normalBorderWidth)
 
