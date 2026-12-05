@@ -342,8 +342,25 @@ fetch_release_files() ( # release-json
     rm -f -- "$iso"
     die "the downloaded ISO does not match its checksum; it was deleted, run nova usb again."
   }
+  forget_older "$tag"
   echo "$CACHE/$tag/$iso"
 )
+
+# The other releases' folders beside the release's (the shell is in it),
+# gigabytes each: once its ISO is checked, an older one is no use. Only a
+# folder (not a link) named as a release is; rm takes a link in it away,
+# not what it leads to.
+forget_older() { # tag
+  local name
+  (
+    cd -P .. 2>/dev/null || exit 0
+    for name in v*; do
+      if [[ $name != "$1" && $name =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ && -d $name && ! -L $name ]]; then
+        rm -rf -- "$name" 2>/dev/null || true
+      fi
+    done
+  )
+}
 
 # The SHA-256 a .sha256 file gives for <name>: its one line, as sha256sum
 # writes it, "<hash>  <name>". A small file, or none.

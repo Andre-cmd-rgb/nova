@@ -896,6 +896,32 @@ STUB
   [ -z "$(find "$dir" -name '.nova-*')" ]
 }
 
+@test "fetch_release: once the ISO is checked, an older release's folder goes, and nothing else" {
+  serve_release
+  local older=$NOVA_USB_CACHE/v0.9.0-rc.1
+  mkdir -p "$older" "$SCRATCH/elsewhere" "$NOVA_USB_CACHE/notes"
+  echo 'an older ISO' >"$older/nova-0.9.0-rc.1-x86_64.iso"
+  printf 'mine\n' >"$SCRATCH/elsewhere/file"
+  ln -s "$SCRATCH/elsewhere" "$older/link"
+  # A link named as a release, and a folder that is not one's, stay.
+  ln -s "$SCRATCH/elsewhere" "$NOVA_USB_CACHE/v0.8.0"
+  run fetch_release
+  [ "$status" -eq 0 ]
+  [ ! -e "$older" ]
+  [ "$(cat "$SCRATCH/elsewhere/file")" = mine ]
+  [ -L "$NOVA_USB_CACHE/v0.8.0" ]
+  [ -d "$NOVA_USB_CACHE/notes" ]
+  [ "$(cat "$NOVA_USB_CACHE/v1.0.0/nova-1.0.0-x86_64.iso")" = 'an ISO' ]
+  # Not before: a download that fails leaves the older one.
+  mkdir "$older"
+  echo 'an older ISO' >"$older/nova-0.9.0-rc.1-x86_64.iso"
+  echo 'another ISO' >"$SCRATCH/served/nova-1.0.0-x86_64.iso"
+  rm "$NOVA_USB_CACHE/v1.0.0/nova-1.0.0-x86_64.iso"
+  run fetch_release
+  [ "$status" -ne 0 ]
+  [ -e "$older/nova-0.9.0-rc.1-x86_64.iso" ]
+}
+
 @test "fetch_release: a link in place of the release's folder, or of one above it, is never written through" {
   serve_release
   mkdir -p "$SCRATCH/victim" "$NOVA_USB_CACHE"
