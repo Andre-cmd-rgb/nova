@@ -13,19 +13,23 @@ import "plugins/prompts" as Prompts
 // Next of its own, under the card). Both start on Cancel, and on them the
 // pointer chooses no answer. The moment the card is up, Return and Space
 // answer nothing and turn no switch, nor does a click on the duty's answer
-// or a double click in the list; and on these two, which grant an app
-// something, neither the arrows, Tab nor a click in the list choose (a
-// Right foreseen would have the Return after the hold grant); they answer once the question has been on screen 0.8 s from its
-// first frame drawn, and 0.8 s from the last key or click before then. A
-// click is taken as it is pressed: a mouse button or a finger pressed on the
-// duty's answer or a switch while the question is held does nothing when
-// let go after (as on a "hold to talk" of the app's, under the card). A key
-// held down answers nothing and turns no switch as it repeats. The duty's
-// answer is faint while the question is held. A question
-// that grants nothing starts on the duty's answer, and the pointer chooses
-// there. The presses, clicks, touches and moves are QtTest's, to the card's
-// window; QtTest has no key that repeats, so the card's key() is given
-// one.
+// or a double click in the list, and the duty's answer is faint; on these
+// two, which grant an app something, neither the arrows, Tab nor a click in
+// the list choose either (a Right foreseen would have the Return after the
+// hold grant). They answer once the question has been on screen 0.8 s from
+// its first frame drawn, and 0.8 s from the last key or click before then.
+// A click is taken as it is pressed: a mouse button or a finger pressed on
+// the duty's answer or a switch while the question is held does nothing
+// when let go after (as on a "hold to talk" of the app's, under the card).
+// A key held down answers nothing and turns no switch as it repeats. A card
+// that gets the keys, first or back from another overlay, is held anew. A
+// question that grants nothing starts on the duty's answer, and the pointer
+// chooses there.
+//
+// The presses, clicks, touches and moves are QtTest's, to the card's
+// window. QtTest has no key that repeats, so the card's key() is given one;
+// and headless sway gives no window the keys (none is ever active), so the
+// card is told of them coming and going (keysMoved()).
 ShellRoot {
   id: test
 
@@ -204,8 +208,47 @@ ShellRoot {
         press(Qt.Key_Return)
         waiter.when(() => test.heard.length === n + 1, "the duty hears the Return", () => {
           check(test.heard[n] === '{"type":"cancel"}', "so Return after the hold cancels")
-          end(clicks, false)
+          end(covered, false)
         })
+      })
+    })
+  }
+
+  // recheck158: a card let go, its answer chosen, loses the keys to another
+  // overlay (the polkit card, the lock) and has them back.
+  property double backAt: 0
+
+  function covered() {
+    background()
+    waiter.when(() => up() && shownItem("Set Background") !== null && !prompts.held, "a card to cover comes up, and is let go", () => {
+      // A card that came up while another overlay had the keys.
+      prompts.keysMoved(true)
+      check(prompts.held, "the keys coming to it the first time, it is held anew")
+      waiter.when(() => !prompts.held, "the card is let go once it has the keys", () => {
+        chooseAnswer()
+        prompts.keysMoved(true)
+        check(!prompts.held, "the keys coming to a card that has them already hold nothing")
+        prompts.keysMoved(false)
+        check(!prompts.held, "nor do they going")
+        prompts.keysMoved(true)
+        test.backAt = Date.now()
+        check(prompts.held && prompts.choice === 1, "back, it is held anew, on the answer chosen")
+        coming()
+      })
+    })
+  }
+
+  // The card covered has its keys back.
+  function coming() {
+    const n = test.heard.length
+    press(Qt.Key_Return)
+    check(!prompts.checking && test.heard.length === n, "so Return at once answers nothing")
+    waiter.when(() => !prompts.held, "the card is let go again", () => {
+      check(test.freedAt - test.backAt >= 750, "0.8 s after it had the keys back (" + (test.freedAt - test.backAt) + " ms)")
+      press(Qt.Key_Return)
+      waiter.when(() => test.heard.length === n + 1, "the duty hears the Return", () => {
+        check(test.heard[n] === '{"type":"answer","values":{}}', "then Return answers")
+        end(clicks, true)
       })
     })
   }
@@ -444,8 +487,8 @@ ShellRoot {
       press(Qt.Key_Return)
       waiter.when(() => test.heard.length === n + 1, "the duty hears the passphrase", () => {
         check(test.heard[n] === '{"type":"answer","values":{"pass":"pw"}}', "Return pressed in it answers, with what was typed")
-        check(test.drawn === 10 && test.early === 0,
-          "each of the ten questions' 0.8 s were counted from its first frame drawn (" + test.early + " of " + test.drawn + " before)")
+        check(test.drawn === 13 && test.early === 0,
+          "each of the eleven questions' 0.8 s, and the two held anew, were counted from a frame drawn (" + test.early + " of " + test.drawn + " before)")
         console.log("DONE")
         Qt.quit()
       })
