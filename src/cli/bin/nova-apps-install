@@ -22,7 +22,8 @@
 # A recipe is a script that runs as you, and the AUR is open to anyone. Each
 # one built here is remembered (~/.local/state/nova/aur/), and a new release
 # is built unasked only when its recipe changed nothing but the version and
-# the checksums. Any other change is shown, and built only once you say so;
+# the checksums. Any other change is shown, every file of it as text, whatever
+# the recipe's .gitattributes say, and built only once you say so;
 # with --noconfirm, or with nobody to answer, that app waits. Before the first
 # build, what is compared is the recipe commit this Nova release was read
 # against (/usr/share/nova/aur/<app>, Chrome's); for an app without one, the
@@ -212,12 +213,14 @@ fi
 # only the AUR's index of it.
 recipe=(-- . ':(exclude).SRCINFO')
 
-# Each line a recipe's change adds or removes, unprefixed; a binary file that
-# changed gives its "Binary files ... differ" line.
+# Each line a recipe's change adds or removes, unprefixed, every file read as
+# text (a line of a binary one is no new version's either). A NUL in a line
+# becomes \001: bash drops a NUL from what it reads, which could make such a
+# line look like a new version's.
 changed_lines() { # dir base
-  git -C "$1" diff -U0 --no-color --no-ext-diff --no-textconv --no-renames "$2" HEAD "${recipe[@]}" |
+  git -C "$1" diff -U0 --text --no-color --no-ext-diff --no-textconv --no-renames "$2" HEAD "${recipe[@]}" |
+    LC_ALL=C tr '\000' '\001' |
     LC_ALL=C awk '/^diff --git / { hunk = 0; next }
-      !hunk && /^Binary files / { print; next }
       /^@@ / { hunk = 1; next }
       hunk && /^[-+]/ { print substr($0, 2) }'
 }
@@ -265,7 +268,7 @@ built_from() { # app dir
     have=${have#* }
     have=${have#*:}
     have=${have%-*}
-    base=$(git -C "$dir" log --reverse --format=%H -G "^[[:space:]]*pkgver = ${have//./\\.}\$" -- .SRCINFO | awk 'NR == 1')
+    base=$(git -C "$dir" log --reverse --format=%H --text --no-textconv -G "^[[:space:]]*pkgver = ${have//./\\.}\$" -- .SRCINFO | awk 'NR == 1')
   elif ! base=$(reviewed_from "$app"); then
     return 1
   fi
@@ -293,7 +296,7 @@ review() { # app dir
     base=$(git -C "$dir" hash-object -t tree /dev/null)
   fi
   git -C "$dir" --no-pager log --format='%h %ad %an: %s' --date=short "$base..HEAD" 2>/dev/null || true
-  git -C "$dir" --no-pager diff --no-color --no-ext-diff --no-textconv "$base" HEAD "${recipe[@]}"
+  git -C "$dir" --no-pager diff --text --no-color --no-ext-diff --no-textconv "$base" HEAD "${recipe[@]}"
 }
 
 # Whether the recipe cloned into dir may be built.
@@ -334,7 +337,7 @@ approved() { # app dir
     return 1
   fi
   git -C "$dir" --no-pager log --format='  %h %ad %an: %s' --date=short "$base..HEAD" 2>/dev/null || true
-  git -C "$dir" --no-pager diff --no-ext-diff --no-textconv "$base" HEAD "${recipe[@]}"
+  git -C "$dir" --no-pager diff --text --no-ext-diff --no-textconv "$base" HEAD "${recipe[@]}"
   # No answer at all (stdin closed) is a no.
   read -rp "Build $app from this recipe? It runs as you. [y/N] " answer || return 1
   [[ $answer == [yY]* ]]
@@ -350,6 +353,19 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nova-apps.XXXXXX")
 # AUR's answer above are still the account's.
 mkdir "$work/home"
 export HOME=$work/home XDG_CONFIG_HOME=$work/home/.config GIT_CONFIG_GLOBAL=/dev/null
+# Nor the recipe's own attributes (its .gitattributes): git reads them from
+# the empty tree instead, where there are none. They could have the change
+# shown as "Binary files differ" (-diff), name a converter or a diff program
+# of the system's settings to show it through, or have the clone write files
+# other than those the change shows, which makepkg reads (line ends, $Id$,
+# an encoding). The diffs say as much themselves (--text, --no-textconv,
+# --no-ext-diff), should a git ignore this. A git that cannot say the empty
+# tree's name will not clone either: the recipe is then unreachable.
+if GIT_ATTR_SOURCE=$(git hash-object -t tree /dev/null 2>/dev/null); then
+  export GIT_ATTR_SOURCE
+else
+  unset GIT_ATTR_SOURCE
+fi
 # What goes to sudo nova-update-apply waits in a folder of this account's own
 # in /tmp, which only it can open: the one place root takes a package from
 # (nova-update-apply's from_build_folder). --build's folder is its caller's.
