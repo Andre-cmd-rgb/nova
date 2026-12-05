@@ -1,0 +1,6 @@
+#!/bin/sh
+# `nova-settings state` as stubs/nova-settings gives it, after the seconds
+# in $HOME/state-wait, if the test wrote any.
+if [ "$1" = state ] && [ -s "$HOME/state-wait" ]; then /usr/bin/sleep "$(/usr/bin/cat "$HOME/state-wait")"; fi
+if [ "$1" = state ]; then exec /usr/bin/cat "$HOME/settings-state.json"; fi
+printf 'nova-settings %s\n' "$*" >>"$HOME/stub-calls"

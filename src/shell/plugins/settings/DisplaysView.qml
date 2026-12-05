@@ -9,6 +9,14 @@ import "DisplaysModel.js" as Model
 // whether it is on. A change applies at once and goes back by itself unless
 // it is kept, so a mode a display cannot show, which leaves it black, undoes
 // itself. Kept, it is a rule after ~/.config/hypr/monitors.lua's.
+//
+// The arrangement is drawn as the listing has it, and the listing is read
+// again as Hyprland says the displays changed (Panel's DisplaysWatch). Two
+// displays on drawn over each other are never drawn so: Hyprland never keeps
+// them so (data/hypr/displays.lua), so the listing caught a moment between
+// two, or went wrong. It is read again once, a second later; drawn once it
+// reads right; and if the read after still has them so, the page says it in
+// words instead.
 Column {
   id: root
   spacing: Style.space(22)
@@ -27,6 +35,46 @@ Column {
   // The clock ran out and the change went back by itself: the window reads
   // the state again.
   signal expired()
+  // The listing has two displays over each other: the window reads the
+  // displays again.
+  signal reread()
+
+  // The two displays on over each other in the listing, or null; whether the
+  // displays were read again for them, and the listing then; and whether
+  // the read again is long overdue.
+  readonly property var overlap: Model.overlap(enabledDisplays)
+  readonly property string overlapKey: overlap ? overlap.join("\n") : ""
+  property bool rechecked: false
+  property var recheckedListing: null
+  property bool overdue: false
+  // Still over each other in a listing read after the second read: said.
+  readonly property bool overlapStays: overlap !== null && rechecked && (listing !== recheckedListing || overdue)
+
+  function overlapSeen() {
+    rechecked = false
+    recheckedListing = null
+    overdue = false
+    giveUp.stop()
+    if (overlap) recheck.restart()
+    else recheck.stop()
+  }
+  onOverlapKeyChanged: overlapSeen()
+  Component.onCompleted: overlapSeen()
+
+  // Kept as properties: tests/qml/displays-overlap-test.qml sees them run.
+  property Timer recheck: Timer {
+    interval: 1000
+    onTriggered: {
+      root.rechecked = true
+      root.recheckedListing = root.listing
+      root.giveUp.restart()
+      root.reread()
+    }
+  }
+  property Timer giveUp: Timer {
+    interval: 3000
+    onTriggered: root.overdue = true
+  }
 
   property real now: Date.now()
   // The clock already reported run out, so a state that still shows it is
@@ -92,13 +140,22 @@ Column {
     visible: root.enabledDisplays.length > 1
     title: "ARRANGEMENT"
 
+    Caption {
+      objectName: "arrangementNote"
+      width: parent.width
+      visible: root.overlap !== null
+      text: root.overlapStays ? Model.overlapText(root.labels, root.overlap) : "Reading the displays…"
+    }
+
     Item {
       id: arrangement
+      visible: root.overlap === null
       width: parent.width
       height: Style.space(140)
 
       Repeater {
-        model: Model.layout(root.enabledDisplays, arrangement.width, arrangement.height)
+        objectName: "arrangementBoxes"
+        model: root.overlap === null ? Model.layout(root.enabledDisplays, arrangement.width, arrangement.height) : []
         delegate: Rectangle {
           id: screen
           required property var modelData
