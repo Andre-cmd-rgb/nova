@@ -1355,6 +1355,12 @@ as_root() { return 1; }
 NVIDIA_PCI=0000:03:00.0; nvidia_address
 chk "  and never written but by root"     "$(cat "$NVIDIA_PCI_CACHE")" "0000:02:00.0"
 
+# The README's list of commands is nova-power's own, line for line: a
+# command udev or a unit runs, added to one and not the other, fails this.
+commands() { sed -n '/^ *status \[-v\]/,/^ *-h, --help/p'; }
+chk "the README lists nova-power's commands as its usage does" \
+  "$(commands <"$HERE/../README.md")" "$(usage | commands)"
+
 # Nothing above reached systemctl itself, nor through it the computer's own
 # power-profiles-daemon or units: every call met a stub.
 chk "systemctl itself was never run" "$(paste -sd, "$T/systemctl-calls" 2>/dev/null)" ""

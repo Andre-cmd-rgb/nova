@@ -74,6 +74,10 @@ usage: nova power [command] [args]
                       (udev runs this)
   display-changed     on battery alone, look again at the input at a desk as a
                       display comes or goes (udev runs this)
+  look <devpath>      something plugged into USB-C: the GPU's next run looks
+                      for a display on the card (udev runs this)
+  gpu-wait <pid>      the GPU's run once the desktop holding the card ends
+                      (nova-power-gpu-logout@.service runs this)
 
   -h, --help          this message
 ```
