@@ -1,0 +1,101 @@
+#!/usr/bin/env bats
+
+# tools/flathub-key-check: CI warns from half a year before Flathub's key, in
+# the file the App Center adds Flathub from, expires, and fails once it has.
+# The real file is checked on days of the test's choosing (--now); keys of
+# the test's own, made in a keyring of its own, show how it reads a key.
+
+load ../test_helper
+
+check=$REPO_ROOT/tools/flathub-key-check
+
+setup() {
+  setup_scratch
+  export GNUPGHOME="$SCRATCH/gnupg"
+  mkdir -m 700 "$GNUPGHOME"
+  unset GITHUB_ACTIONS
+}
+
+teardown() {
+  gpgconf --kill all 2>/dev/null || true
+  teardown_scratch
+}
+
+@test "Flathub's key, which ends on 2027-06-14, lasts until 2026-12-13, warns from the 14th, and fails once it has ended" {
+  run "$check" --now 2026-12-13
+  [ "$status" -eq 0 ]
+  [ "$output" = "flathub-key-check: Flathub's key lasts until 2027-06-14, 183 days from now" ]
+  GITHUB_ACTIONS=true run "$check" --now 2026-12-14
+  [ "$status" -eq 0 ]
+  [[ $output == *"::warning title=Flathub's key::Flathub's signing key in src/apps/data/flathub.flatpakrepo expires on 2027-06-14, in 182 days"* ]]
+  [[ $output == *"https://dl.flathub.org/repo/flathub.flatpakrepo"* ]]
+  run "$check" --now "2027-06-14 13:00 UTC"
+  [ "$status" -eq 0 ]
+  [[ $output == *"expires on 2027-06-14, in 0 days"* ]]
+  GITHUB_ACTIONS=true run "$check" --now 2027-06-15
+  [ "$status" -eq 1 ]
+  [[ $output == *"::error title=Flathub's key::Flathub's signing key in src/apps/data/flathub.flatpakrepo expired on 2027-06-14"* ]]
+  # --days moves the warning, not the end.
+  run "$check" --now 2026-12-14 --days 30
+  [ "$status" -eq 0 ]
+  [[ $output == *"lasts until 2027-06-14"* ]]
+  run "$check" --now 2027-06-15 --days 0
+  [ "$status" -eq 1 ]
+}
+
+# A .flatpakrepo of the test's own, with a new key made as gpg is told: a
+# primary key that signs, or one that only certifies with a subkey that
+# signs, each lasting as long as it says (100d, 3y, never).
+keys=0
+repo_with_key() { # primary-expiry [subkey-expiry]
+  local fpr usage=sign
+  keys=$((keys + 1))
+  (($# == 1)) || usage=cert
+  gpg --batch --quiet --passphrase '' --quick-gen-key "Test $keys <test$keys@example.org>" ed25519 "$usage" "$1" 2>/dev/null
+  fpr=$(gpg --batch --with-colons --list-keys "test$keys@example.org" | awk -F: '$1 == "fpr" { print $10; exit }')
+  (($# == 1)) || gpg --batch --quiet --passphrase '' --quick-add-key "$fpr" ed25519 sign "$2" 2>/dev/null
+  printf '[Flatpak Repo]\nUrl=https://example.org/repo/\nGPGKey=%s\n' "$(gpg --batch --export "$fpr" | base64 -w0)" >"$SCRATCH/test.flatpakrepo"
+}
+
+@test "a key lasts as long as its primary key and the last of its keys that sign; one that never ends lasts" {
+  repo_with_key never
+  run "$check" --repo "$SCRATCH/test.flatpakrepo"
+  [ "$status" -eq 0 ]
+  [ "$output" = "flathub-key-check: Flathub's key never expires" ]
+  repo_with_key 3y
+  run "$check" --repo "$SCRATCH/test.flatpakrepo"
+  [ "$status" -eq 0 ]
+  [[ $output == *"lasts until "* ]]
+  # A primary that lasts, whose only signing key does not; and a signing
+  # subkey that would last, whose primary does not. (99 days just after
+  # midnight, UTC.)
+  repo_with_key 3y 100d
+  run "$check" --repo "$SCRATCH/test.flatpakrepo"
+  [ "$status" -eq 0 ]
+  [[ $output =~ expires\ on\ [0-9-]+,\ in\ (99|100)\ days ]]
+  repo_with_key 100d 3y
+  run "$check" --repo "$SCRATCH/test.flatpakrepo"
+  [ "$status" -eq 0 ]
+  [[ $output =~ expires\ on\ [0-9-]+,\ in\ (99|100)\ days ]]
+}
+
+@test "a file with no key it can read fails, and so does an unknown argument" {
+  printf '[Flatpak Repo]\nUrl=https://example.org/repo/\n' >"$SCRATCH/none.flatpakrepo"
+  run "$check" --repo "$SCRATCH/none.flatpakrepo"
+  [ "$status" -eq 1 ]
+  [[ $output == *"holds no one key gpg can read"* ]]
+  printf '[Flatpak Repo]\nGPGKey=bm90IGEga2V5\n' >"$SCRATCH/junk.flatpakrepo"
+  run "$check" --repo "$SCRATCH/junk.flatpakrepo"
+  [ "$status" -eq 1 ]
+  run "$check" --bogus
+  [ "$status" -eq 2 ]
+}
+
+# Where it runs: in CI's check job, beside the check of Nova's own key, which
+# candidate.yml runs too.
+@test "CI's check job runs it beside keyring-check" {
+  local job
+  job=$(awk '/^  [a-z-]+:$/ { name = $1 } name == "check:"' "$REPO_ROOT/.github/workflows/ci.yml")
+  grep -qxF '        run: tools/keyring-check' <<<"$job"
+  grep -qxF '        run: tools/flathub-key-check' <<<"$job"
+}

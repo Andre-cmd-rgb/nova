@@ -95,6 +95,10 @@ Nor can a value a step reads run as code there: GitHub writes an expression (`${
 - **A system that skipped the transition release** fails to verify the next update. Installing the transition release's `nova-keyring`, which the old key signed, fixes it: `sudo pacman -U <its URL on the transition release>`, then `nova update`.
 - **After a leak**, revoke at once instead and say so in the release notes, since a leaked key must not stay trusted for a transition.
 
+### Flathub's key
+
+The App Center adds Flathub from `src/apps/data/flathub.flatpakrepo`, which carries Flathub's public key, and CI fetches Flathub's catalog with it. That key expires on 2027-06-14. From 182 days before its last day (2026-12-14), CI's check job warns (`tools/flathub-key-check`, at every push and every candidate), and once the key has expired, it fails: flatpak can no longer check what Flathub signs. Then replace the file with the one Flathub publishes, `https://dl.flathub.org/repo/flathub.flatpakrepo`, once its key lasts longer, and run `tests/unit/apps/flathub-repo.bats`, which checks its address and its key's fingerprint.
+
 ## The package bucket (once)
 
 The packages are public and signed, so the bucket only has to serve them; it holds nothing secret.
