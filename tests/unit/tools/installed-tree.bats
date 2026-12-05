@@ -621,7 +621,7 @@ ROOT_OWN=(
   # it still reads as root (OWN_VARIABLES above), which only sudo -E or a
   # root shell would hand it. run and prefer start the program their caller
   # names, as that caller: the menu's, as the account.
-  "/usr/lib/nova/bin/nova-power|5e9f10c66aaf|sources /etc/nova/power.conf, mounts debugfs, runs iw, and the program its caller names"
+  "/usr/lib/nova/bin/nova-power|eefc7764b595|sources /etc/nova/power.conf, mounts debugfs, runs iw, and the program its caller names"
   # The files of this computer's hardware profile, from /usr/share/nova.
   "/usr/lib/nova/bin/nova-hw-apply|d76ffc297e89|installs its hardware profile's files into /etc"
   # put runs the function of its own that its caller names.
