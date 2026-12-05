@@ -27,15 +27,19 @@ import "PromptsModel.js" as Model
 // secret fields emptied.
 //
 // A question takes no answer from a key or a click until it has been on
-// screen a moment: from its first frame drawn, 0.8 s (<held>). An app can
+// screen a moment: from its first frame drawn, 0.8 s (<held>), and 0.8 s
+// from each key pressed on the card or click on it before then. An app can
 // time a question just before a key it can foresee, Return as the person
 // types in its window, and the card would take that key, meant for the app,
-// as the answer. Meanwhile Return, Space, a click on the duty's answer or
+// as the answer; a run of keys or clicks only holds it longer, and only a
+// pause lets it go. Meanwhile Return, Space, a click on the duty's answer or
 // on a switch and a double click in the list do nothing; Escape and a click
 // on Cancel cancel, and the arrows, Tab and a click in the list still
 // choose. On a question that grants an app something the pointer never
 // chooses an answer (one resting where the app's own button was would
-// choose for the next Return): only the keys and a click do.
+// choose for the next Return): only the keys and a click do. Keys typed in
+// a field do not hold it longer, so that the Return after a passphrase
+// typed as the card comes is taken.
 //
 // What is typed is only ever the fields' text. It goes to the duty on Return
 // and the secret fields are emptied then, and whenever a question starts or
@@ -161,6 +165,15 @@ Item {
     synced = false
     holding.stop()
     if (surface) surface.redraw()
+  }
+
+  // A key or a click while the question is held holds it 0.8 s from then:
+  // an app may foresee a key or a click, or a run of them (the person
+  // typing in its window, clicking on a Next of its own under the card),
+  // but not the pause of a person who reads the card first. Before its
+  // first frame is drawn, the hold has not begun.
+  function holdOn() {
+    if (held && holding.running) holding.restart()
   }
 
   // The window's frames, as Qt syncs them (on this thread) and then shows
@@ -418,13 +431,15 @@ Item {
 
         // The card's own keys, when no field has them: Escape cancels, Return
         // answers, the arrows and Tab choose between a yes or no's answers.
-        // Return and Space do nothing while the question is held.
+        // Return and Space do nothing while the question is held, and any
+        // key then holds it longer.
         Item {
           id: keyCatcher
           anchors.fill: parent
           focus: true
           Keys.priority: Keys.BeforeItem
           Keys.onPressed: function (event) {
+            root.holdOn()
             switch (event.key) {
             case Qt.Key_Escape:
               root.cancel()
@@ -770,6 +785,16 @@ Item {
           font.family: root.family
           font.pixelSize: Style.font.bodySmall
           elide: Text.ElideMiddle
+        }
+      }
+
+      // Every press on the window, before what is under it has it (it is
+      // passed on): it holds a held question longer.
+      MouseArea {
+        anchors.fill: parent
+        onPressed: function (mouse) {
+          root.holdOn()
+          mouse.accepted = false
         }
       }
     }
