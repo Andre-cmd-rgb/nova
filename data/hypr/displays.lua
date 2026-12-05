@@ -18,9 +18,9 @@
 --     Hyprland's and its hardware profile's): one of the scales Settings
 --     offers, the nearest to the display's pixel density over 110 to the inch,
 --     a desktop display's (136 for one under 18", seen from closer, as a
---     laptop's panel). One that does not say its size (a projector, a TV, a
---     size that cannot be one) is scaled by its lines instead: to 1080 lines
---     or more. Hyprland's own guess, 1, 1.5 or 2 by density, takes a display
+--     laptop's panel). One that does not say its size (a projector, a size
+--     that cannot be one) or a TV's (60 cm tall or more) is scaled by its
+--     lines instead: to 1080 lines or more. Hyprland's own guess, 1, 1.5 or 2 by density, takes a display
 --     with no size for a 2x one.
 --
 -- Each such display gets a rule of its own, the catch-all's with those two
@@ -157,9 +157,11 @@ function displays.scale_for(display, width, height)
   local inches = math.sqrt(mm_w ^ 2 + mm_h ^ 2) / 25.4
   -- A size the display says, of its own shape, and of a display seen from a
   -- desk: an EDID may give none (a projector), its shape only (16x9 mm), or
-  -- a TV's, seen from across the room.
+  -- a TV's, seen from across the room. A TV is told by its height, 60 cm or
+  -- more (a 50" one), not its diagonal: a 57" 7680x2160 desk display is 39
+  -- cm tall, a 49" ultrawide 34.
   local sized = mm_w > 0 and mm_h > 0 and math.abs((mm_w / mm_h) / (width / height) - 1) < 0.1
-    and inches >= 10 and inches < 50
+    and inches >= 10 and math.min(mm_w, mm_h) < 600
   if not sized then
     local lines = math.min(width, height)
     local pick = 1

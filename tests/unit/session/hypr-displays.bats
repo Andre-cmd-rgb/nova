@@ -240,7 +240,8 @@ hypr() { # lua
 
 # What each display gets, from its size and resolution: the nearest of
 # Settings' scales to its density over 110 to the inch (136 under 18"), and
-# 1080 lines or more where it says no size of a desk's display.
+# 1080 lines or more where it says no size of a desk's display: none, or a
+# TV's, 60 cm tall or more.
 @test "the scale for a display's size: a Mac's sizes, never a 2x guess for one with no size" {
   run hypr '
     require("default.hypr.lib")
@@ -256,6 +257,10 @@ hypr() { # lua
       { "15.6in 4K portable", 344, 194, 3840, 2160 },
       { "15.6in 1080p portable", 344, 194, 1920, 1080 },
       { "65in 4K TV", 1430, 800, 3840, 2160 },
+      { "55in 4K TV", 1210, 680, 3840, 2160 },
+      { "57in 7680x2160 desk display", 1395, 392, 7680, 2160 },
+      { "49in 5120x1440 ultrawide", 1196, 336, 5120, 1440 },
+      { "48in 4K OLED at a desk", 1062, 597, 3840, 2160 },
       { "no size, 1080p projector", 0, 0, 1920, 1080 },
       { "no size, 4K", 0, 0, 3840, 2160 },
       { "its shape alone, 16x9 mm", 16, 9, 1920, 1080 },
@@ -275,6 +280,10 @@ hypr() { # lua
 15.6in 4K portable 2
 15.6in 1080p portable 1
 65in 4K TV 2
+55in 4K TV 2
+57in 7680x2160 desk display 1.25
+49in 5120x1440 ultrawide 1
+48in 4K OLED at a desk 1
 no size, 1080p projector 1
 no size, 4K 2
 its shape alone, 16x9 mm 1
