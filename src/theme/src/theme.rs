@@ -160,6 +160,9 @@ fn templates(paths: &Paths) -> Vec<PathBuf> {
     all
 }
 
+/// The most a template may hold: Nova's largest, VS Code's, is some 30 KB.
+const TEMPLATE_MOST: u64 = 1 << 20;
+
 /// Renders each `<name>.tpl` into `dir/<name>` with `dir/colors.toml`, unless
 /// `dir` already has `<name>`: a file the theme ships, or an earlier template.
 /// Then each `shell.<section>.toml` the theme ships replaces that section of
@@ -178,7 +181,16 @@ pub fn render_dir(dir: &Path, templates: &[PathBuf]) -> Result<()> {
         if out.exists() {
             continue;
         }
-        let text = fs::read_to_string(tpl).context(tpl.display())?;
+        // As the regular file it is now (a user's template is looked at as a
+        // file when listed, and could be a pipe by now), of a template's
+        // size.
+        let text = fsutil::read_regular(tpl, TEMPLATE_MOST)
+            .and_then(|bytes| {
+                String::from_utf8(bytes).map_err(|_| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidData, "not UTF-8 text")
+                })
+            })
+            .context(tpl.display())?;
         fs::write(&out, template::render(&text, &palette)).context(out.display())?;
     }
 
