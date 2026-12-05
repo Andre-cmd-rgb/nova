@@ -533,8 +533,12 @@ kept() { # how path...
       if [[ -L $done/$part ]]; then
         ((++n <= 40)) || break
         chain "${done:-/}"
+        # Read whole: $(...) drops the line breaks a name may end in.
         target=${links[$done/$part]-}
-        [[ -n $target ]] || target=$(readlink -- "$done/$part") || break
+        if [[ -z $target ]]; then
+          target=$(readlink -n -- "$done/$part" && printf .) || break
+          target=${target%.}
+        fi
         [[ $target != /* ]] || done=''
         rest=$target${rest:+/$rest}
       elif [[ -e $done/$part ]]; then
