@@ -318,7 +318,11 @@ pub fn flatpak_app(place: &Place) -> Option<String> {
     unit_app(place, &[])
 }
 
-fn unit_app(place: &Place, folders: &[PathBuf]) -> Option<String> {
+/// The app id in a unit's name, as systemd's desktop integration names an
+/// app's unit in app.slice (app_of(), without its autostart rule); a D-Bus
+/// activated one's only when <folders> list it. idle.rs counts an app's
+/// screen-awake requests by it, every instance of a Flatpak as one.
+pub fn unit_app(place: &Place, folders: &[PathBuf]) -> Option<String> {
     if place.slices.first().map(String::as_str) != Some("app.slice") {
         return None;
     }
