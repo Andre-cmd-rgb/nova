@@ -1536,7 +1536,10 @@ gpg[900]: <email>, <email>, <email>, <email>, <email>" ]
   local at stamp
   echo 'my shell' >"$SCRATCH/bashrc"
   echo 'my notes' >"$SCRATCH/notes"
-  for at in 0 1 2 3 4 5; do
+  # Every name of the next half minute: the report's own stamp is taken as
+  # it starts, which a busy CI runner can put seconds after this (CI run
+  # 47564400171 got past six).
+  for at in $(seq 0 29); do
     stamp=$(date -d "+$at seconds" +%Y-%m-%d-%H%M%S)
     ln -s "$SCRATCH/bashrc" "$HOME/Fetched/nova-report-$stamp.tar.gz.part"
     ln -s "$SCRATCH/notes" "$HOME/Fetched/nova-report-$stamp.tar.gz"
