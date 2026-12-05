@@ -15,6 +15,9 @@
 
 # No errexit: a plugin that fails fails snapper's command, so this never does.
 set -uo pipefail
+# Commands from root's own folders alone, whatever PATH snapper was given
+# (tests/unit/tools/installed-tree.bats).
+export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
 look=${NOVA_DOCTOR_LOOK:-/run/nova-doctor-services.look}
