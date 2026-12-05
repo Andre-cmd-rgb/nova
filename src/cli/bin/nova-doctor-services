@@ -75,7 +75,8 @@ name_of() { # unit
 # <active state> <type> <restarts> <active since>", the last two 0 where
 # systemd has none (a socket or a timer has no restarts; a unit never active
 # has no since), the time in seconds since 1970. Not the doctor's own units,
-# nor transient ones.
+# nor transient ones. Fails when systemctl did (the manager did not answer,
+# or not to the end: PID 1 re-executing in an update, a timeout).
 units() { # scope
   systemctl "$1" show --timestamp=unix --property=Id,LoadState,ActiveState,Type,NRestarts,ActiveEnterTimestamp,Transient \
     -- 'nova-*' limine-snapper-sync.service 2>/dev/null | awk -v scope="$1" '
@@ -88,7 +89,7 @@ units() { # scope
     }
     /^$/ { unit(); next }
     { i = index($0, "="); p[substr($0, 1, i - 1)] = substr($0, i + 1) }
-    END { unit() }' || true
+    END { unit() }'
 }
 
 # Whether <unit> has run to its end, and well, since <at> (seconds since
@@ -175,13 +176,17 @@ snapshot_errors() {
 # brought up to date ("<said> <said at> <restarts when last well> <restarts
 # at the last look> <up since>", the times in seconds since 1970, up since 0
 # where it is neither up nor on its way to a try). Puts what systemd said in
-# main's <scanned>. Fails when a notification could not be sent.
+# main's <scanned>. A manager that did not answer leaves its units' lines as
+# they were: seen as gone, they would be first seen at the next look, and
+# said again. Fails when a notification could not be sent.
 look() {
-  local scope unit active type restarts entered key told at base last up unsent=0
+  local scope unit active type restarts entered key told at base last up system user unsent=0
   local -a new=() sent=()
-  local -A seen=()
+  local -A seen=() unanswered=()
   snapshot_errors || unsent=1
-  scanned=$(units --system; units --user)
+  system=$(units --system) || unanswered[--system]=1
+  user=$(units --user) || unanswered[--user]=1
+  scanned=$system$'\n'$user
   while read -r scope unit active type restarts entered; do
     [[ -n $scope ]] || continue
     key="$scope $unit"
@@ -220,7 +225,7 @@ look() {
   done <<<"$scanned"
   # A unit no longer loaded is gone, and its line with it.
   for key in "${!record[@]}"; do
-    [[ -n ${seen[$key]:-} ]] || unset 'record[$key]'
+    [[ -n ${seen[$key]:-} || -n ${unanswered[${key%% *}]:-} ]] || unset 'record[$key]'
   done
   # Not sent (no shell to show it): said at the next run instead, each
   # notice on its own, so that one sent is not sent again with the other.
@@ -273,7 +278,7 @@ main() {
   for _ in 1 2 3; do
     stamp=$(touched)
     look || unsent=1
-    [[ $(units --system; units --user) != "$scanned" || $(touched) != "$stamp" ]] || break
+    [[ $(units --system)$'\n'$(units --user) != "$scanned" || $(touched) != "$stamp" ]] || break
   done
   if [[ $(records) != "$before" ]]; then
     { echo "boot $boot"; records; } >"$TOLD.part"

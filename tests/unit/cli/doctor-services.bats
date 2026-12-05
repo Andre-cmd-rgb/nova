@@ -470,6 +470,30 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
   [ "$(said_of "session helper")" = 2 ]
 }
 
+# A manager that did not answer a look (systemctl show failed, or stopped
+# partway: PID 1 re-executing in an update, a timeout) says nothing of its
+# units, which are not gone for that.
+@test "a look a manager did not answer leaves what was said of its units, so none is said again" {
+  failing system nova-powerd.service
+  failing user nova-sessiond.service
+  services
+  [ "$(told)" = 1 ]
+  mv "$SCRATCH/bin/systemctl" "$SCRATCH/bin/systemctl.real"
+  printf '#!/bin/bash\n[[ ! -f $SCRATCH/unanswered${1#-} ]] || exit 1\nexec %q "$@"\n' "$SCRATCH/bin/systemctl.real" >"$SCRATCH/bin/systemctl"
+  chmod +x "$SCRATCH/bin/systemctl"
+  touch "$SCRATCH/unanswered-system"
+  services
+  grep -q '^--system nova-powerd.service 1 ' "$XDG_STATE_HOME/nova/services-told"
+  rm "$SCRATCH/unanswered-system"
+  services
+  touch "$SCRATCH/unanswered-user"
+  services
+  grep -q '^--user nova-sessiond.service 1 ' "$XDG_STATE_HOME/nova/services-told"
+  rm "$SCRATCH/unanswered-user"
+  services
+  [ "$(told)" = 1 ]
+}
+
 # Its file then had a line for each unit said, "<scope> <unit>" alone.
 @test "the units a doctor from before said stay said" {
   failing system nova-powerd.service
