@@ -1562,8 +1562,12 @@ stop_run() { # file arguments...
 @test "a Stop that comes as Nova's own run starts is no notice to it either" {
   stub nova-update-apply 'echo 1.0.0beta.2 >"$PKGVER"'
   # Stop comes as the run starts: at its first command (dirname, as it
-  # finds where it is), before it has read its arguments.
-  stub dirname 'touch "$SCRATCH/starting"; until [[ -e $SCRATCH/go ]]; do /usr/bin/sleep 0.05; done; exec /usr/bin/dirname "$@"'
+  # finds where it is), before it has read its arguments. It waits ten
+  # seconds at most, so that a test that fails before it says go (a run
+  # that ended at Stop) leaves nothing that holds bats up.
+  stub dirname 'touch "$SCRATCH/starting"
+    for _ in $(/usr/bin/seq 200); do [[ ! -e $SCRATCH/go ]] || break; /usr/bin/sleep 0.05; done
+    exec /usr/bin/dirname "$@"'
   "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release.toml" --status "$SCRATCH/run/status.json" --system-only &
   local pid=$! status=0
   for _ in $(seq 100); do [[ ! -e $SCRATCH/starting ]] || break; sleep 0.1; done
