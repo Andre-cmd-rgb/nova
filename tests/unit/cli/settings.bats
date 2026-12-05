@@ -527,7 +527,7 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(jq -c .bar.layout.right "$HOME/.config/nova/shell.json" | jq length)" -gt 0 ]
 }
 
-@test "idle: an older shell.json with the screensaver's time in it is read without a word, and that time is ignored" {
+@test "idle: an older shell.json with the screensaver's time in it is read without a word, that time ignored, and dropped at the next change" {
   stub nova-shell
   mkdir -p "$HOME/.config/nova"
   echo '{"version":1,"idle":{"screensaver":120,"lock":600,"screenOff":240,"screenOffOnBattery":30}}' >"$HOME/.config/nova/shell.json"
@@ -536,9 +536,9 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(jq -c .lock "$SCRATCH/state")" = '{"seconds":600,"screenOff":240,"screenOffOnBattery":30,"fingerprint":false}' ]
   [ "$(nova-idle-lock 2>&1)" = "10 min" ]
   [ "$(nova-idle-screen-off 2>&1)" = $'plugged in  4 min\non battery  1 min' ]
-  # A change keeps the rest of the file as it is.
+  # A change drops it, and keeps the rest of the file as it is.
   nova-idle-lock 5 >/dev/null
-  [ "$(jq -c .idle "$HOME/.config/nova/shell.json")" = '{"lock":300,"screenOff":240,"screenOffOnBattery":30,"screensaver":120}' ]
+  [ "$(jq -c .idle "$HOME/.config/nova/shell.json")" = '{"lock":300,"screenOff":240,"screenOffOnBattery":30}' ]
 }
 
 # How long the screen stays on under the lock, by the power source.
