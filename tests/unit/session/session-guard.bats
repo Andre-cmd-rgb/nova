@@ -10,8 +10,8 @@
 # linked in by their full paths: a stand-in left out reaches no real loginctl
 # or systemctl. loginctl logs each call and answers from $SCRATCH: display
 # (logind's Display session for the user), sessions/<id> (that session's
-# User=, Type= and Seat=, as `session` writes them), refuse (terminate-session
-# fails). nova-shell answers with lock-state, or
+# User=, Type=, Seat= and Remote=, as `session` writes them), refuse
+# (terminate-session fails). nova-shell answers with lock-state, or
 # nothing (a lock that never engages).
 
 load ../test_helper
@@ -61,10 +61,10 @@ EOF
 
 teardown() { teardown_scratch; }
 
-# A session logind knows: its uid, its type (wayland) and its seat (seat0;
-# "" for none).
-session() { # id uid [type] [seat]
-  printf 'User=%s\nType=%s\nSeat=%s\n' "$2" "${3:-wayland}" "${4-seat0}" >"$SCRATCH/sessions/$1"
+# A session logind knows: its uid, its type (wayland), its seat (seat0; ""
+# for none) and whether it is remote (no; yes for an SSH login's).
+session() { # id uid [type] [seat] [remote]
+  printf 'User=%s\nType=%s\nSeat=%s\nRemote=%s\n' "$2" "${3:-wayland}" "${4-seat0}" "${5:-no}" >"$SCRATCH/sessions/$1"
 }
 
 # The cgroup of the guard a login's own user manager runs.
@@ -180,17 +180,42 @@ terminated() { grep '^loginctl \(terminate\|kill\)-' "$CALLS" || true; }
 
 @test "logind's Display session for the user is left alone when it is a console's, an SSH login's or on no seat" {
   echo 5 >"$SCRATCH/display"
-  for kind in "tty seat0" "tty" "wayland"; do
-    read -r type seat <<<"$kind"
-    session 5 "$GUARD_UID" "$type" "${seat:-}"
+  for kind in "tty seat0 no graphical" "tty - yes local" "wayland - no local"; do
+    read -r type seat remote said <<<"$kind"
+    [[ $seat != - ]] || seat=
+    session 5 "$GUARD_UID" "$type" "$seat" "$remote"
     guard
     [ -z "$(terminated)" ]
     [ "$status" -eq 1 ]
-    [[ $output == *"session 5 is not a graphical one on a seat"* ]]
+    [[ $output == *"session 5 is not a $said one"*", so it is left alone"* ]]
   done
   session 5 "$GUARD_UID" x11 seat0
   guard
   [ "$(terminated)" = 'loginctl terminate-session 5' ]
+}
+
+@test "the session uwsm recorded is left alone when it is an SSH login's, or on no seat" {
+  # Without uwsm's file the record is the user manager's XDG_SESSION_ID,
+  # which an SSH login can set (dbus-update-activation-environment --all).
+  export XDG_SESSION_ID=9
+  session 9 "$GUARD_UID" tty "" yes
+  guard
+  [ -z "$(terminated)" ]
+  [ "$status" -eq 1 ]
+  [[ $output == *"session 9 is not a local one on a seat (remote yes, seat none), so it is left alone"* ]]
+  # Each half on its own: remote on a seat, local on none.
+  session 9 "$GUARD_UID" wayland seat0 yes
+  guard
+  [ -z "$(terminated)" ]
+  [[ $output == *"session 9 is not a local one on a seat (remote yes, seat seat0)"* ]]
+  session 9 "$GUARD_UID" wayland "" no
+  guard
+  [ -z "$(terminated)" ]
+  [[ $output == *"session 9 is not a local one on a seat (remote no, seat none)"* ]]
+  # uwsm's record names the session itself: its type is not asked.
+  session 9 "$GUARD_UID" tty seat0 no
+  guard
+  [ "$(terminated)" = 'loginctl terminate-session 9' ]
 }
 
 @test "another user's session, or one logind does not know, is left alone" {
