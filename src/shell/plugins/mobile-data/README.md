@@ -305,7 +305,8 @@ settling when it is really one outlier passing through. The median absorbs it.
 instead of an empty window filling in front of you, worked out from the
 counter's samples, which are taken anyway. It used to ping as well, once a
 poll: about 1.5 MB a day, and the modem's radio woken every ten seconds, which
-a laptop on battery noticed. Nothing pings with the panel closed now.
+a laptop on battery noticed. Nothing pings with the panel closed now, so the
+latency goes as the panel closes, and the panel opens on a fresh one.
 
 ## Troubleshooting
 
