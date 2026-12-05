@@ -31,8 +31,8 @@
 //! left is removed by the next: one of a process that is gone, or of this
 //! one's number, which an earlier process had. A file there already with the
 //! same bytes is taken for the same picture; one compared is never a link
-//! followed. Its name is the picture's own, without control characters or
-//! marks that turn text around. What a picture is, kind.rs says.
+//! followed. Its name is the picture's own, without what would not show as
+//! itself. What a picture is, and what shows as itself, kind.rs says.
 
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -44,7 +44,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process;
 
 use crate::error::{bail, Context, Error, Result};
-use crate::kind::{kind, HEAD, MOST};
+use crate::kind::{kind, shows_as_itself, HEAD, MOST};
 use crate::paths::Paths;
 
 /// The longest name a file may have on Linux's file systems, in bytes.
@@ -205,15 +205,6 @@ fn checked(file: File, path: &Path) -> Result<Picture> {
         head,
         kind,
     })
-}
-
-/// A mark that turns the text after it around, or holds it to a direction:
-/// Unicode's bidirectional controls.
-fn turns_text(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-    )
 }
 
 /// The folders a link is followed in, for the greeter's copy and the
@@ -629,11 +620,12 @@ impl Picture {
     }
 
     /// The name its copy takes: its own, what is not UTF-8 in it as � (as
-    /// the portal's card said it), without control characters (a tab, a line
-    /// break or a terminal's escape would break a listing) or marks that turn
-    /// text around (a name shown as "sea.exe.jpg" that ends in "gpj.exe"),
-    /// unless that leaves it hidden or empty; cut so that "name (9999).ext"
-    /// still fits.
+    /// the portal's card said it), without what would not show as itself
+    /// (kind.rs's rule, the card's: a line break or a terminal's escape
+    /// would break a listing, a mark that turns text around shows a name
+    /// ending in "gpj.exe" as "exe.jpg"), a space of another kind made a
+    /// space, unless that leaves it hidden or empty; cut so that
+    /// "name (9999).ext" still fits.
     fn name(&self) -> (String, String) {
         let own = self
             .asked
@@ -641,7 +633,11 @@ impl Picture {
             .map(|n| {
                 n.to_string_lossy()
                     .chars()
-                    .filter(|&c| !c.is_control() && !turns_text(c))
+                    .filter_map(|c| match c {
+                        c if shows_as_itself(c) => Some(c),
+                        c if c.is_whitespace() => Some(' '),
+                        _ => None,
+                    })
                     .collect::<String>()
             })
             .filter(|n| !n.is_empty() && !n.starts_with('.'));
@@ -961,6 +957,17 @@ mod tests {
             "ab.jpg"
         );
         assert_eq!(copied_as(OsStr::new("\u{202e}.jpg")), "picture.jpg");
+        // What the portal's card shows as �, by the same rule (kind.rs): a
+        // zero width, a soft hyphen, a private character; a space of another
+        // kind (macOS's screenshots have U+202F before "PM") is a space.
+        assert_eq!(
+            copied_as(OsStr::new("s\u{200b}e\u{ad}a\u{e000}\u{feff}.jpg")),
+            "sea.jpg"
+        );
+        assert_eq!(
+            copied_as(OsStr::new("at 1.00.00\u{202f}PM\tsea\u{a0}2.jpg")),
+            "at 1.00.00 PM sea 2.jpg"
+        );
         assert_eq!(
             copied_as(OsStr::from_bytes(b"caf\xe9.jpg")),
             "caf\u{fffd}.jpg"
