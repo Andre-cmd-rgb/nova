@@ -24,9 +24,9 @@ ShellRoot {
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
   FileView { id: listFile; path: test.home + "/bg-list"; printErrors: false; onSaved: test.listed() }
-  FileView { id: picked; path: test.home + "/picked"; printErrors: false }
-  FileView { id: pickError; path: test.home + "/pick-error"; printErrors: false }
-  FileView { id: pickStatus; path: test.home + "/pick-status"; printErrors: false }
+  FileView { id: picked; path: test.home + "/picked"; blockWrites: true; printErrors: false }
+  FileView { id: pickError; path: test.home + "/pick-error"; blockWrites: true; printErrors: false }
+  FileView { id: pickStatus; path: test.home + "/pick-status"; blockWrites: true; printErrors: false }
 
   readonly property var view: loader.item
   Loader {
