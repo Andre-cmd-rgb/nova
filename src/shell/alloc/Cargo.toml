@@ -2,7 +2,7 @@
 name = "nova-shell-alloc"
 version = "1.0.0"
 edition = "2021"
-description = "The shell's allocator and Qt buffer settings, for Quickshell alone: preloaded into it by nova-launch-shell, and out of the environment its apps inherit"
+description = "The shell's allocator, Qt buffer and cache settings, for Quickshell alone: preloaded into it by nova-launch-shell, and out of the environment its apps inherit"
 license = "MIT"
 rust-version = "1.89"
 
