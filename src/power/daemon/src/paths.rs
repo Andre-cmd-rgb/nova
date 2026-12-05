@@ -27,6 +27,9 @@ pub(crate) const STATE: &str = "/run/nova-powerd.state";
 pub(crate) const BOOST: &str = "/run/nova-power.boost";
 // Touched by the udev rule at every plug and unplug (modes.rs).
 pub(crate) const MAINS_MARKER: &str = "/run/nova-powerd.mains";
+// The side nova-power last applied, "ac" or "battery", written by a rename
+// at each of its runs: the governor's side (modes.rs).
+pub(crate) const SOURCE: &str = "/run/nova-power.source";
 // The power mode, as power-profiles-daemon sets it (modes.rs).
 pub(crate) const PLATFORM_PROFILE: &str = "/sys/firmware/acpi/platform_profile";
 // The bash half's own save files. If it capped the registers before this

@@ -278,14 +278,25 @@ policy_machine() {
   [[ ! -e $PORTABLE_MARKER ]] && p1_model
 }
 
-# The power as status and Settings' readout say it. On the P1 the policy's
-# side, the one it applies. Elsewhere nothing here moves with the plug, and
-# the mains adapter's supply alone called a desktop, which has none, on
-# battery, and missed a charger on a USB-C port's supply: there it is
-# systemd's answer, logind's, ac or battery.
+# The power as status and Settings' readout say it. On the P1 the side the
+# policy last applied (POWER_SOURCE_STATE), which the shell, the power modes
+# and nova-powerd all follow, so that none of them says another: usb-c where
+# that is the battery's for a charger on USB-C, and before the policy's first
+# run the side it is about to apply. Elsewhere nothing here moves with the
+# plug, and the mains adapter's supply alone called a desktop, which has
+# none, on battery, and missed a charger on a USB-C port's supply: there it
+# is systemd's answer, logind's, ac or battery.
 shown_side() {
+  local applied=''
   if policy_machine; then
-    power_side
+    [[ -r $POWER_SOURCE_STATE ]] && read -r applied <"$POWER_SOURCE_STATE"
+    case $applied in
+    ac) echo ac ;;
+    battery)
+      if [[ $(power_side) == usb-c ]]; then echo usb-c; else echo battery; fi
+      ;;
+    *) power_side ;;
+    esac
   elif systemd-ac-power 2>/dev/null; then
     echo ac
   else
@@ -1638,16 +1649,14 @@ usb_pm_summary() {
 # hub, may make the charger on that port the desk (usb_c_desk) after the
 # charger's policy run found nothing behind it and kept the battery's policy:
 # while that policy holds with a charger on USB-C, the policy is run again,
-# and nova-powerd told by its marker, without waiting, as udev must not. The
-# run waits for the kernel's link to the hub itself (usb_c_settle).
-POWERD_MAINS_MARKER=${POWERD_MAINS_MARKER:-/run/nova-powerd.mains}
+# without waiting, as udev must not. The run waits for the kernel's link to
+# the hub itself (usb_c_settle), and nova-powerd follows the side it applies.
 usb_added() { # <device, 3-4>
   local last=''
   usb_pm_added "$SYS_USB/$1"
   [[ $USB_C_CHARGER == battery && -e $SYS_USB/$1/port/connector ]] || return 0
   [[ -r $POWER_SOURCE_STATE ]] && read -r last <"$POWER_SOURCE_STATE"
   [[ $last == battery ]] && usb_c_charging || return 0
-  touch "$POWERD_MAINS_MARKER" 2>/dev/null
   systemctl --no-block start nova-power.service 2>/dev/null
   return 0
 }
@@ -1837,6 +1846,10 @@ PL1_WINDOW_ON_BAT=10
 # daemon does not touch them.
 DAEMON_OWNS_CPU=/run/nova-powerd.owns-cpu
 DAEMON_STATE=/run/nova-powerd.state
+# Other files are for the tests, which never run as root.
+if ((EUID != 0)); then
+  DAEMON_OWNS_CPU=${NOVA_POWERD_OWNS_CPU:-$DAEMON_OWNS_CPU} DAEMON_STATE=${NOVA_POWERD_STATE:-$DAEMON_STATE}
+fi
 
 daemon_owns_cpu() { [[ -e $DAEMON_OWNS_CPU ]]; }
 
@@ -1895,6 +1908,17 @@ status_json() {
   daemon_owns_cpu && read -r mode busy temp fan watts 2>/dev/null <"$DAEMON_STATE" && running=true
   policy_machine && governed=true
   source=$(shown_side)
+  # The governor's limits are for the side it is on, which its mode names,
+  # so while it runs the readout's side is that one too: Settings never says
+  # plugged in beside the battery's limits, as it did on 2026-12-05 ("Plugged
+  # in: 30 W sustained, 60 W in bursts"). Its battery is usb-c still where
+  # the policy's is.
+  if [[ $running == true ]]; then
+    case $mode in
+    ac | ac/*) source=ac ;;
+    battery/*) [[ $source == usb-c ]] || source=battery ;;
+    esac
+  fi
   [[ $source != battery ]] || battery=$(battery_uw)
   jq -cn --arg source "$source" --argjson running "$running" --argjson governed "$governed" --arg mode "$mode" \
     --arg busy "$busy" --arg temp "$temp" --arg fans "$fan" --arg watts "$watts" \

@@ -12,6 +12,10 @@ setup() {
   export NOVA_DMI_PATH=$SCRATCH/dmi NOVA_LID_PATH=$SCRATCH/lid
   export NOVA_POWER_SUPPLY=$SCRATCH/supplies NOVA_PORTABLE_MARKER=$SCRATCH/portable
   export NOVA_POWER_CONFIG=/dev/null NOVA_POWER_CONFIG_D=$SCRATCH/no-conf.d
+  # The side the policy applied, and the governor's state: none of this
+  # computer's own.
+  export POWER_SOURCE_STATE=$SCRATCH/power-source NOVA_POWER_TYPEC=$SCRATCH/typec
+  export NOVA_POWERD_OWNS_CPU=$SCRATCH/powerd-owns-cpu NOVA_POWERD_STATE=$SCRATCH/powerd-state
   mkdir -p "$SYS_PCI" "$NOVA_DMI_PATH" "$NOVA_LID_PATH" "$NOVA_POWER_SUPPLY" "$SCRATCH/bin"
   echo 'Not a P1' >"$NOVA_DMI_PATH/product_version"
   # systemd's answer on the plug: plugged in until a test says (0 in $SCRATCH/ac).
@@ -158,4 +162,33 @@ shown() { # label
   echo LENOVO >"$NOVA_DMI_PATH/sys_vendor"
   run "$POWER" status --json
   [ "$(jq -r .governed <<<"$output")" = true ]
+}
+
+# The P1 says the side its policy applied, which the shell and the governor
+# follow too, and Settings the governor's own side beside its limits. On
+# 2026-12-05 status said "AC" and Settings "Plugged in: 30 W sustained, 60 W
+# in bursts" while the governor held the battery's limits.
+@test "the P1: the side its policy applied, and Settings' side the governor's own beside its limits" {
+  laptop
+  echo 'ThinkPad P1 Gen 4i' >"$NOVA_DMI_PATH/product_version"
+  echo LENOVO >"$NOVA_DMI_PATH/sys_vendor"
+  mkdir -p "$NOVA_POWER_SUPPLY/AC"
+  echo Mains >"$NOVA_POWER_SUPPLY/AC/type"
+  echo 1 >"$NOVA_POWER_SUPPLY/AC/online"
+  # Before the policy's first run: the side it is about to apply.
+  [ "$(shown 'power source')" = 'AC (balanced)' ]
+  echo battery >"$POWER_SOURCE_STATE"
+  [ "$(shown 'power source')" = 'battery (balanced)' ]
+  run "$POWER" status --json
+  [ "$(jq -r .source <<<"$output")" = battery ]
+  echo ac >"$POWER_SOURCE_STATE"
+  [ "$(shown 'power source')" = 'AC (balanced)' ]
+  # The governor on the battery's side: so is Settings' readout.
+  : >"$NOVA_POWERD_OWNS_CPU"
+  echo 'battery/turbo 80 70 5 40.2' >"$NOVA_POWERD_STATE"
+  run "$POWER" status --json
+  [ "$(jq -c '[.source, .governor.tier]' <<<"$output")" = '["battery","turbo"]' ]
+  echo 'ac 80 70 5 40.2' >"$NOVA_POWERD_STATE"
+  run "$POWER" status --json
+  [ "$(jq -c '[.source, .governor.tier]' <<<"$output")" = '["ac",null]' ]
 }

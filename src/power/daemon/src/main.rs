@@ -44,7 +44,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use config::Config;
+use config::{Config, Stamp};
 use fans::{level_name, FanCurve, Fans, AC_CURVE, BATTERY_CURVE, FULL};
 use firmware::{Firmware, MmioPl1};
 use governor::{Governor, Mode};
@@ -189,6 +189,9 @@ fn main() {
         signal(SIGHUP, on_signal as *const () as usize);
     }
 
+    // The stamp before the read: a file written between the two is read
+    // again at the first poll rather than missed.
+    let mut settings = Stamp::now();
     let mut cfg = Config::load();
     let mut w = Writer::new();
 
@@ -231,7 +234,7 @@ fn main() {
     let mut sampler = CpuSampler::new();
     let mut meter = PackageMeter::new();
     let mut gov = Governor::new(cfg.clone());
-    let mut mains = Mains::new(cfg.usb_c_battery);
+    let mut mains = Mains::new();
     let mut package = PackageTemp::new();
     let mut ec = EcSensors::find();
     let mut curve = FanCurve::new();
@@ -266,9 +269,13 @@ fn main() {
         // What came while it waited is taken in: this look reads it all
         // anyway.
         let waited = waker.wait_out(wait, fast);
-        let reloaded = RELOAD.swap(false, Ordering::SeqCst);
-
+        // A reload asked for (systemctl reload, SIGHUP), or a settings file
+        // changed: read again, with no restart.
+        let asked = RELOAD.swap(false, Ordering::SeqCst);
+        let stamp = Stamp::now();
+        let reloaded = asked || stamp != settings;
         if reloaded {
+            settings = stamp;
             cfg = Config::load();
             // Off on a reload as at a start: everything goes back the way a
             // stop puts it, and the exit is a clean one, which the unit does
@@ -279,7 +286,6 @@ fn main() {
             }
             gov.cfg = cfg.clone();
             gov.applied = None;
-            mains.usb_c_battery = cfg.usb_c_battery;
             mains.forget();
             (fast, pace) = paced(&cfg);
             say!("config reloaded");
