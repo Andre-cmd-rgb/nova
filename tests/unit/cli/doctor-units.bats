@@ -102,6 +102,39 @@ units_that_fail() { # manager
   units_that_fail system | grep -q '\.path$'
 }
 
+# A unit that systemd starts again two seconds after each failure never
+# meets the start limit (five starts in ten seconds), so its loop goes on,
+# and each failure starts the doctor: every few seconds, for as long as it
+# lasts. So each of Nova's waits longer each time, but at most half the
+# five minutes up that make a unit well for the doctor (STEADY): a wait it
+# saw begin counts as the run up to the crash after it, and a longer one
+# would make a loop look well.
+@test "each unit of Nova's that systemd starts again waits longer each try, at most half the doctor's five minutes" {
+  local file restart sec steps max steady n=0 wrong=()
+  seconds() { # a time as a unit file has it: seconds, or "<n>s" or "<n>min"
+    if [[ -z $1 ]]; then echo 0
+    elif [[ $1 =~ ^([0-9]+)(s?)$ ]]; then echo "${BASH_REMATCH[1]}"
+    elif [[ $1 =~ ^([0-9]+)min$ ]]; then echo $((BASH_REMATCH[1] * 60))
+    else echo -1; fi
+  }
+  steady=$(sed -n 's/^STEADY=\([0-9]*\)$/\1/p' "$REPO_ROOT/src/cli/bin/nova-doctor-services")
+  ((steady >= 60))
+  for file in "$ROOT"/usr/lib/systemd/{system,user}/nova-*.service; do
+    restart=$(sed -n 's/^Restart=//p' "$file")
+    [[ -n $restart && $restart != no ]] || continue
+    n=$((n + 1))
+    sec=$(seconds "$(sed -n 's/^RestartSec=//p' "$file")")
+    steps=$(sed -n 's/^RestartSteps=//p' "$file")
+    max=$(seconds "$(sed -n 's/^RestartMaxDelaySec=//p' "$file")")
+    ((${steps:-0} > 0 && max > sec && max * 2 <= steady)) ||
+      wrong+=("${file##*/}: RestartSec=$sec RestartSteps=${steps:-none} RestartMaxDelaySec=$max (seconds)")
+  done
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+  # powerd, sessiond, the speaker tuning, the memory reserve and the
+  # keyring's move, at least.
+  ((n >= 5))
+}
+
 # The stop of graphical-session.target at logout is a job under way. A unit
 # that failed as it was stopped started the doctor in the default mode
 # (replace), and that start, Requisite= on the target, cancelled the stop:

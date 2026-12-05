@@ -20,6 +20,12 @@ ExecReload=/bin/kill -HUP $MAINPID
 # that turns it off, and "always" would start it again every two seconds.
 Restart=on-failure
 RestartSec=2
+# Each try waits longer than the one before, from the fifth on 20 s: a loop
+# starts the doctor (OnFailure=) every 20 s, not every 2, and no wait comes
+# near the five minutes up that make it well again
+# (tests/unit/cli/doctor-units.bats).
+RestartSteps=4
+RestartMaxDelaySec=20
 
 # This process feeds the EC's fan watchdog. If it is killed outright its own
 # restore never runs, so the cleanup is here too — and the watchdog itself is
