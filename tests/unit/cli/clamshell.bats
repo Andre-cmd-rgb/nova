@@ -50,7 +50,15 @@ displays() { local IFS=,; echo "[$*]" >"${OUT:-$LIVE}"; }
 after_reload() { OUT=$SCRATCH/after-reload.json displays "$@"; }
 
 lid() { write_file "$NOVA_LID_PATH/LID0/state" "state:      $1"$'\n'; }
-docked() { write_file "$NOVA_DRM_PATH/card1-eDP-1/status" $'connected\n'; write_file "$NOVA_DRM_PATH/card1-DP-2/status" $'connected\n'; }
+# A display on the dock, on: its connector connected and enabled, as the
+# kernel has it (nova-hw-external-monitors).
+docked() {
+  local connector
+  for connector in card1-eDP-1 card1-DP-2; do
+    write_file "$NOVA_DRM_PATH/$connector/status" $'connected\n'
+    write_file "$NOVA_DRM_PATH/$connector/enabled" $'enabled\n'
+  done
+}
 panel_rule='hl.monitor({ output = "eDP-1", disabled = true })'
 clamshell() { run nova-hyprland-monitor-clamshell; }
 
