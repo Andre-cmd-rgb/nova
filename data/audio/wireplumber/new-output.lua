@@ -29,6 +29,17 @@ log = Log.open_topic ("s-nova-new-output")
 local state = State ("nova-new-output")
 local offered = state:load () or {}
 
+-- The hook's first run, after the update that brings it: the outputs there
+-- are no news to the user, so they are recorded as offered and nothing is
+-- chosen. WirePlumber finds them one by one as it starts, so this holds for
+-- every look in its first five seconds. The state says so from then on.
+local recording_until = nil
+if offered ["first-run"] == nil then
+  recording_until = GLib.get_monotonic_time () + 5000000
+  offered ["first-run"] = "done"
+  state:save_after_timeout (offered)
+end
+
 -- A field of a route's info: SPA's struct of a count, then keys and values
 -- in turn, as WirePlumber parses it ({ 10, "port.type", "hdmi", ... }), or a
 -- table by key.
@@ -200,6 +211,10 @@ SimpleEventHook {
       state:save_after_timeout (offered)
     end
     if not best then
+      return
+    end
+    if recording_until and GLib.get_monotonic_time () < recording_until then
+      log:info ("first run: " .. best .. " was there already, and is left alone")
       return
     end
 
