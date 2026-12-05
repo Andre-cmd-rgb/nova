@@ -5,7 +5,7 @@
 # and hl.get_workspaces() from `workspaces`; plug() and unplug() do what
 # Hyprland does and run the handlers the config gave hl.on() as it would;
 # every rule Hyprland is given, workspace moved and workspace shown is
-# printed, in order.
+# printed, in order. With `refuse` set, a rule fails.
 
 load ../test_helper
 
@@ -67,7 +67,11 @@ hypr() { # lua
       end
     end
     hl = setmetatable({
-      monitor = function(spec) print("monitor " .. show(spec)) end,
+      -- Refused, with refuse set: the call fails.
+      monitor = function(spec)
+        if refuse then error("refused") end
+        print("monitor " .. show(spec))
+      end,
       on = function(event, fn)
         handlers[event] = handlers[event] or {}
         table.insert(handlers[event], fn)
@@ -884,4 +888,35 @@ eDP-1 0x0" ]
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(sed -n '/^-- the scale key/{n;p}' <<<"$output")" = "monitor {mode=2560x1440@99.95,output=$lenovo,position=auto,scale=1.25}" ]
   fails grep -q 'output=DP-5' <<<"$output"
+}
+
+@test "a rule is noted once Hyprland has taken it, and only one it takes" {
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')
+    hl.monitor({ output = 'eDP-1', mode = 'preferred', position = 'auto', scale = 2 })
+    refuse = true
+    print('refused', (pcall(hl.monitor, { output = 'DP-5', mode = '1920x1080@60', position = 'auto', scale = 1 })))
+    refuse = false
+    hl.monitor({ output = 5, mode = 'preferred', position = 'auto', scale = 1 })
+    hl.monitor({ mode = 'highrr', position = 'auto', scale = 1 })
+    hl.monitor('eDP-1')
+    local rules = require('default.hypr.monitor-rules')
+    for _, spec in ipairs(rules.made) do print('made', spec.output, spec.mode) end
+    print('catch-all', rules.catch_all.mode)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx $'refused\tfalse' <<<"$output"
+  # Not the rule that failed; one by a number, as Hyprland reads it; and the
+  # catch-all as it was, not a rule with no output.
+  [ "$(grep '^made' <<<"$output")" = "$(printf 'made\t%s\t%s\n' eDP-1 preferred 5 preferred)" ] ||
+    { grep '^made' <<<"$output"; false; }
+  grep -qx $'catch-all\tpreferred' <<<"$output"
+}
+
+@test "settling the displays as the config loads fails: it says so, and the config loads to its end" {
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all; hl.get_monitors = function() error(\"no displays to read\") end')
+    print('-- loaded to its end')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q '^nova displays: .*no displays to read' <<<"$output"
+  [ "${lines[-1]}" = "-- loaded to its end" ]
 }
