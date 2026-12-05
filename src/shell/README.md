@@ -43,8 +43,17 @@ Quickshell's jemalloc two arenas, not four a CPU, and no huge pages; it has
 Qt draw the shell's windows without a depth or a stencil buffer (its
 `getenv()` answers `QSG_NO_DEPTH_BUFFER` and `QSG_NO_STENCIL_BUFFER` when
 the environment does not), which no window of the shell uses: no clipped
-item is ever rotated. It takes itself out of `LD_PRELOAD` as it loads, so
-the apps the shell starts inherit none of it.
+item is ever rotated. And it keeps the code the shell loads out of
+`~/.cache`, which every app can write to (a Flatpak given `xdg-cache` too):
+Qt's compiled QML and Mesa's shaders go to `~/.local/state/nova/shell-cache`,
+made 0700 and refused, with every cache off, where a folder on the way to it
+is a link or not the user's alone; Qt's own caches of shaders are off.
+These answers come before the environment's: the shell keeps to its own
+folder whatever the session sets for every other program's shaders. It
+takes itself out of `LD_PRELOAD` as it loads, so the apps the shell starts
+inherit none of it. A shell started without it, as Quickshell's crash
+handler starts it again, keeps no cache at all, by the DefaultEnv pragmas at
+the top of `shell.qml`.
 
 The plugins and what each one is are listed in [plugins/README.md](plugins/README.md).
 

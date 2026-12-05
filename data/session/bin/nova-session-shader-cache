@@ -1,0 +1,109 @@
+#!/bin/bash
+
+# nova:summary=Make the session's folder for every program's compiled shaders, and print it
+# nova:hidden=true
+
+# Mesa and NVIDIA's driver keep the shaders they compile for a program in
+# ~/.cache (mesa_shader_cache*, nvidia/GLCache), and load them again at the
+# program's next start, checking nothing an app could not work out itself.
+# Every app of the user's can write to ~/.cache, and so can a Flatpak given
+# `xdg-cache`: what it put there would run in Hyprland, which every window
+# and key goes through, and in every program the session runs outside a
+# sandbox. So Nova's uwsm env file (data/session/uwsm/10-nova) points both at
+# the folder this prints, for the whole session:
+# $XDG_STATE_HOME/nova/shader-cache (~/.local/state/nova/shader-cache). No
+# Flatpak permission reaches it but the whole home or that folder named, and
+# what is compiled there stays from one login to the next. Not
+# $XDG_RUNTIME_DIR: it is memory, emptied at each logout, and Flatpak's
+# `xdg-run/...` permission reaches into it. The shell keeps its own
+# (src/shell/alloc), which only it writes to.
+#
+# Each folder on the way to it below the home is made where it is missing,
+# the last one 0700, and the last one made 0700 where others could read it.
+# Refused, with why on stderr (the session's journal) and exit 1, where one
+# of them is a link, not a folder or not the user's, where another user can
+# write to one (its group too, unless that is the user's own), or where the
+# folder is not in the home: 10-nova turns every program's shader cache off
+# then, rather than leave it in ~/.cache. The home itself is not asked: a
+# home that is a link is the system's. What older releases left in ~/.cache
+# is neither read nor removed.
+#
+# And Flatpak apps keep their own. flatpak run passes the session's
+# environment into the sandbox, where this folder is not, and an app there
+# would keep no shaders from one start to the next. A Flatpak override of
+# the user's for every app takes these settings out of the apps'
+# environment, so that Mesa and NVIDIA's driver there use the app's own
+# ~/.var/app/<app>/cache, as before: set where flatpak is installed and the
+# override lacks one of them, so once.
+#
+# NOVA_FLATPAK is for tests.
+
+set -euo pipefail
+
+refuse() { # why
+  echo "nova-session-shader-cache: $1: no program of the session keeps compiled shaders" >&2
+  exit 1
+}
+
+# The path without the slashes it may end in.
+trimmed() { # path
+  local path=$1
+  while [[ $path == ?*/ ]]; do path=${path%/}; done
+  printf '%s' "$path"
+}
+
+# The Flatpak override, where flatpak is installed and it lacks a name.
+# Nothing it does or fails at changes the folder's answer.
+flatpak_apps_keep_their_own() {
+  local flatpak=${NOVA_FLATPAK:-flatpak} global line name missing=()
+  command -v "$flatpak" >/dev/null || return 0
+  global=${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}/overrides/global
+  line=$(grep -m 1 -s '^unset-environment=' "$global") || line=''
+  line=";${line#unset-environment=};"
+  for name in MESA_SHADER_CACHE_DIR MESA_SHADER_CACHE_DISABLE __GL_SHADER_DISK_CACHE_PATH __GL_SHADER_DISK_CACHE; do
+    [[ $line == *";$name;"* ]] || missing+=("--unset-env=$name")
+  done
+  ((${#missing[@]})) || return 0
+  timeout 10 "$flatpak" override --user "${missing[@]}" </dev/null >/dev/null 2>&1 ||
+    echo "nova-session-shader-cache: Flatpak apps could not be told to keep their own shader caches" >&2
+}
+
+home=$(trimmed "${HOME:-}")
+[[ $home == /?* ]] || refuse "HOME is not a whole path: ${HOME:-}"
+state=$(trimmed "${XDG_STATE_HOME:-}")
+[[ $state == /* ]] || state=$home/.local/state
+folder=$state/nova/shader-cache
+[[ $folder == "$home"/* ]] || refuse "$folder is not in the home"
+inside=${folder#"$home"/}
+case /$inside/ in
+  */./* | */../* | *//*) refuse "$folder goes up or around" ;;
+esac
+
+uid=$(id -u) && gid=$(id -g) || refuse "the user's ids cannot be read"
+IFS=/ read -r -a parts <<<"$inside"
+at=$home
+for ((i = 0; i < ${#parts[@]}; i++)); do
+  at+=/${parts[i]}
+  last=$((i + 1 == ${#parts[@]}))
+  if [[ ! -e $at && ! -L $at ]]; then
+    if ((last)); then mode=700; else mode=755; fi
+    # One made meanwhile is looked at below as any other.
+    mkdir -m "$mode" -- "$at" 2>/dev/null || [[ -e $at || -L $at ]] || refuse "$at cannot be made"
+  fi
+  # Asked once, of the entry itself, not where a link leads: its type and
+  # mode (hex), its owner and its group.
+  read -r raw owner group < <(stat -c '%f %u %g' -- "$at" 2>/dev/null) || refuse "$at cannot be read"
+  bits=$((16#$raw))
+  (((bits & 8#170000) != 8#120000)) || refuse "$at is a link"
+  (((bits & 8#170000) == 8#040000)) || refuse "$at is not a folder"
+  ((owner == uid)) || refuse "$at is not the user's"
+  if ((bits & 8#002)) || ((bits & 8#020 && group != gid)); then
+    refuse "$at can be written by others"
+  fi
+  if ((last && (bits & 8#077))); then
+    chmod 700 -- "$at" 2>/dev/null || refuse "$at cannot be made the user's alone"
+  fi
+done
+
+flatpak_apps_keep_their_own
+printf '%s\n' "$folder"
