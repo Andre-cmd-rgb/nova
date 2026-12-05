@@ -28,6 +28,12 @@ hl.config({
     -- A shell restarted after its lock screen died takes the lock back
     -- (nova-restart-shell), rather than leaving the session unlocked.
     allow_session_lock_restore = true,
+    -- Variable refresh (FreeSync, Adaptive-Sync), on a display that has it,
+    -- for a fullscreen window that says it shows a game or a video
+    -- (Wayland's content type): its frames come as it draws them, without
+    -- tearing or stutter. Not for every fullscreen window, nor the desktop:
+    -- some displays flicker as the rate changes, most where little moves.
+    vrr = 3,
   },
 
   cursor = {
