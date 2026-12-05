@@ -71,6 +71,12 @@ Super+Backspace makes any other window solid, or see-through again.
 - **Font**: Settings → Appearance → Font picks the monospace font of the bar, menu, terminals and code (`nova font list`, `nova font set "<family>"`).
 - **Text size**: Settings → Appearance → Text size, 9 to 20 px, everywhere (`nova display text size <px>`).
 
+## Window borders
+
+Each window has a border in the theme's colours: the accent, or the theme's own gradient, round the window in use, and a quieter one round the others. Settings → Appearance → **Window borders** turns it off for every window, tiled or floating, Nova's own (Settings, the Calendar) too; it is on at first. The gaps between windows and their rounded corners stay as they are, and so do the frames of the shell's panels, menus, pop-ups and notifications, which the shell draws itself. A theme change keeps your choice.
+
+No gaps between windows (Super+Shift+Backspace, or the menu's Toggle → Window Gaps) takes the borders away too, and the corners, whatever the switch says: Settings says so under it.
+
 ## Making a theme
 
 A theme is a folder with a `colors.toml` of `key = "value"` color lines. Nova's are in `/usr/share/nova/themes/`; a folder in `~/.config/nova/themes/` is yours. With a new name it is a new theme; with the name of one of Nova's it replaces that theme's files one by one.

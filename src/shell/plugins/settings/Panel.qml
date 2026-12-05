@@ -1087,6 +1087,23 @@ Item {
           }
         }
       }
+
+      // Hyprland's border round each window, tiled or floating, on unless
+      // its toggle is (data/hypr/toggles/window-no-borders.lua): off, the
+      // windows keep their gaps and corners, and the shell's pop-ups their
+      // frames, which it draws itself. No gaps (Super+Shift+Backspace, the
+      // menu's Toggle) takes the borders away too, which the row says.
+      Section {
+        width: p.inner
+        title: "WINDOWS"
+        Toggle {
+          width: parent.width
+          label: "Window borders"
+          detail: root.appearance.windowGaps === false ? "Hidden while there are no gaps between windows" : ""
+          checked: root.appearance.windowBorders !== false
+          onClicked: root.run(["nova-hyprland-toggle", "window-no-borders", checked ? "on" : "off"], { "appearance.windowBorders": !checked })
+        }
+      }
     }
   }
 
