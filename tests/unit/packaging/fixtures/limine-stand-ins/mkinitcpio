@@ -1,6 +1,7 @@
 #!/bin/bash
 # Stand-in for mkinitcpio: notes its build's start and end in
-# $LIMINE_TEST/builds (version, 1 for a fallback, the image's name), says
+# $LIMINE_TEST/builds (version, 1 for a fallback, the image's name, and
+# "stopped" after an end that came before its build's time ran out), says
 # what it builds on both streams, works in a folder of its own in the
 # test's /tmp, which it removes as it ends, however it ends (mkinitcpio's
 # EXIT trap), in LIMINE_TEST_CLEANUP seconds, and takes a while there in a
@@ -42,7 +43,8 @@ for each in ${LIMINE_TEST_AFTER:-}; do
 	[[ ${each%:*} != "$kver/$fallback" ]] || started "${each##*:}"
 done
 work=$(mktemp -d "$LIMINE_TEST/tmp/mkinitcpio.XXXXXX") || exit 1
-trap 'sleep "${LIMINE_TEST_CLEANUP:-0}"; echo "end $kver $fallback ${out##*/}" >>"$LIMINE_TEST/builds"; rm -rf -- "$work"' EXIT
+how=' stopped'
+trap 'sleep "${LIMINE_TEST_CLEANUP:-0}"; echo "end $kver $fallback ${out##*/}$how" >>"$LIMINE_TEST/builds"; rm -rf -- "$work"' EXIT
 echo "start $kver $fallback ${out##*/}" >>"$LIMINE_TEST/builds"
 echo "==> Starting build: '$kver' fallback=$fallback"
 echo "==> WARNING: a warning for $kver fallback=$fallback" >&2
@@ -54,7 +56,7 @@ time=${LIMINE_TEST_TIME:-0.05}
 for each in ${LIMINE_TEST_TIMES:-}; do
 	[[ ${each%=*} == "$kver/$fallback" ]] && time=${each#*=}
 done
-sleep "$time"
+sleep "$time" && how=''
 if [[ " ${LIMINE_TEST_FAIL:-} " == *" $kver/$fallback "* ]]; then
 	echo "==> ERROR: the build of $kver failed" >&2
 	exit 1

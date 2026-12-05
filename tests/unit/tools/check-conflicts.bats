@@ -41,6 +41,45 @@ conflicts() {
   [ -z "$output" ]
 }
 
+# git merges no binary file by line, so it never writes markers into one; a
+# picture's bytes may still hold a marker's after a newline, which is no
+# conflict. A text file beside it still fails.
+@test "a binary file whose bytes hold a marker's after a newline passes; a text file's marker beside it does not" {
+  printf '\x89PNG\r\n\x1a\n\x00\x00%s ours\n%s theirs\n\x00' '<<<<<<<' '>>>>>>>' >"$repo/picture.png"
+  git -C "$repo" add picture.png
+  run conflicts "$repo"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  printf 'text\n%s topic\n' '>>>>>>>' >"$repo/notes.txt"
+  run conflicts "$repo"
+  [ "$status" -ne 0 ]
+  [[ $output == *"notes.txt:2:>>>>>>> topic"* ]]
+  [[ $output != *picture.png* ]]
+}
+
+# git grep -I takes a file marked -diff or binary, by a .gitattributes in any
+# folder, for binary as well, and reads none of it: a text file so marked
+# could hold markers nobody sees. Only the golden pictures may be marked.
+@test "a file marked -diff or binary fails the lint, listed, whatever it holds; a golden picture so marked passes" {
+  mkdir -p "$repo/src/theme/tests/golden" "$repo/docs"
+  printf 'P6\n1 1\n255\n\x00\x00\x00' >"$repo/src/theme/tests/golden/nord.ppm"
+  printf '*.ppm binary\n' >"$repo/.gitattributes"
+  git -C "$repo" add .gitattributes src
+  run conflicts "$repo"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  printf 'text\n%s topic\n' '>>>>>>>' >"$repo/docs/notes.md"
+  printf 'notes.md -diff\n' >"$repo/docs/.gitattributes"
+  printf 'plain\n' >"$repo/plain.txt"
+  printf '*.ppm binary\nplain.txt binary\n' >"$repo/.gitattributes"
+  git -C "$repo" add plain.txt
+  run conflicts "$repo"
+  [ "$status" -ne 0 ]
+  [[ $output == *"docs/notes.md"* && $output == *"plain.txt"* ]]
+  [[ $output == *"files marked -diff or binary, listed above, which git grep -I does not read"* ]]
+  [[ $output != *nord.ppm* ]]
+}
+
 @test "git grep failing, out of a repository, fails the lint" {
   mkdir -p "$SCRATCH/plain"
   GIT_CEILING_DIRECTORIES=$SCRATCH run conflicts "$SCRATCH/plain"

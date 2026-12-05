@@ -1,7 +1,9 @@
 #!/usr/bin/env bats
 
 # tests/qml/run reads what each test says from qs's own output, and gives
-# each test a runtime folder of its own. It runs the tests beside it, so a
+# each test a home, a runtime folder and an output of its own, which a
+# process an earlier test left running cannot reach; a test with a bad stub
+# fails, and leaves nothing for the next. It runs the tests beside it, so a
 # copy of it runs here among tests of this file's own, with a stand-in qs
 # (fixtures/qml-runner/qs) first on PATH, whose log file lacks its last
 # line as it ends: qs writes that file on a thread of its own, and under
@@ -59,6 +61,51 @@ ok   b-test (1 checks)" ]
   [ "$output" = "ok   handler-test (1 checks)" ]
 }
 
+# A process a test left running (a command it started detached) writes into
+# that test's home and output late, while the next test runs: into the next
+# test's own, when both were at one path. The first test says more than the
+# second, so that what is written at the end of its output stays past the
+# second's lines.
+@test "what a process an earlier test left running writes late, to its home or its output, the next test does not get" {
+  {
+    printf '// lingers:   WARN scene: written late, by the test before\n'
+    printf '// says: ok   a check with a long line, said so that this output is longer than the next one\n%.0s' 1 2 3 4 5 6
+    printf '// says: DONE\n'
+  } >"$SCRATCH/qml/before-test.qml"
+  printf '// lets go\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/after-test.qml"
+  run runner before after
+  [ "$status" -eq 0 ]
+  [ "$output" = "ok   before-test (6 checks)
+ok   after-test (1 checks)" ]
+}
+
+# A stub line the runner refuses fails its test before anything is made:
+# not the stubs on the lines before it, which would be on PATH for the tests
+# after, nor its runtime folder.
+@test "a test with a bad stub fails, and leaves no stub or folder of its own to the next" {
+  mkdir -p "$SCRATCH/qml/stubs"
+  printf '#!/bin/sh\nexit 0\n' >"$SCRATCH/qml/stubs/record"
+  printf '// stub: bin/nova-x record\n// stub: ../out-of-it record\n// says: DONE\n' >"$SCRATCH/qml/bad-test.qml"
+  printf '// finds: ../bin/nova-x\n// finds: ../run.*\n// finds: ../home.*\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/next-test.qml"
+  run runner bad next
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL bad-test (bad stub: ../out-of-it record)
+ok   next-test (1 checks)" ]
+}
+
+# A stub a test puts in its home (home/<path>, as the mobile data tests'
+# modem helper) is in the home it runs with, and goes with it.
+@test "a stub in a test's home is in the home it runs with, and not in the next test's" {
+  mkdir -p "$SCRATCH/qml/stubs"
+  printf '#!/bin/sh\nexit 0\n' >"$SCRATCH/qml/stubs/record"
+  printf '// stub: home/tools/bin/helper record\n// has: tools/bin/helper\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/home-test.qml"
+  printf '// finds: ../home.*/tools\n// finds: ../home\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/later-test.qml"
+  run runner home later
+  [ "$status" -eq 0 ]
+  [ "$output" = "ok   home-test (1 checks)
+ok   later-test (1 checks)" ]
+}
+
 # What fails a test besides a FAIL: each would pass if the runner did not
 # look for it.
 
@@ -100,4 +147,21 @@ ok   named-test (1 checks)" ]
   NOVA_STRICT_TESTS=1 run runner patched
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL patched-test (needs Nova's Quickshell, with some-patch: packaging/quickshell)" ]
+}
+
+# Quickshell listens in each test's runtime folder, and a socket's path has
+# 107 bytes at most: under a deeper scratch folder it cannot, and every test
+# failed on Quickshell's "Failed to start IPC server", which does not say
+# that the path is too long, nor what to do.
+@test "a scratch folder too deep for Quickshell's socket is refused, saying so, and no test runs" {
+  printf '// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/one-test.qml"
+  local deep
+  deep=$SCRATCH/$(printf 'd%.0s' {1..100})
+  mkdir "$deep"
+  PATH="$SCRATCH/bin:$PATH" TMPDIR="$deep" run "$SCRATCH/qml/run" --root "$SCRATCH/root" one
+  [ "$status" -eq 2 ]
+  [[ $output == "qml tests: the scratch folder's path is too long ($deep/"* ]]
+  [[ $output == *"set TMPDIR to a shorter folder" ]]
+  [[ $output != *one-test* ]]
+  [ -z "$(ls -A "$deep")" ]
 }

@@ -128,6 +128,53 @@ EOF
   [ "$output" = "$file:2: grep: journalctl -g exits 1 when nothing matches: add || true, or test it" ]
 }
 
+# qs writes its log file on a thread of its own: read as qs ends, it may
+# lack the last lines, a warning among them, and a run passes with it.
+@test "qslog: qs log run for what a run said is found, however it is started" {
+  file=$(sample qslog.sh <<'EOF'
+#!/bin/bash
+problems=$(env -i HOME="$work/home" PATH=/usr/bin \
+  "$qs" log --no-color -p "$work/shell/$name.qml" 2>&1 | grep WARN || true)
+qs log --no-color -p "$SHELL_DIR" 2>/dev/null | sed -n 1p
+log=$(timeout 10 /usr/bin/qs log -p "$dir" || true)
+[[ -n $dir ]] && ${qs} log -p "$dir" >"$out"
+quickshell log -p "$dir" >"$out"
+problems=$("$QS" log -p "$dir" | grep WARN)
+"${qs:?}" log --no-color -p "$dir" >"$out"
+nice -n 5 qs log -p "$dir" >"$out"
+timeout -k 5 10 qs log -p "$dir" >"$out"
+qs --no-color log -p "$dir" >"$out"
+text=$(env -u SWAYSOCK "$root/usr/bin/quickshell" log "$file")
+EOF
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': qslog: ' <<<"$output")" -eq 11 ]
+  local line
+  for line in 2 4 5 6 7 8 9 10 11 12 13; do [[ $output == *"qslog.sh:$line: qslog: qs log may lack the last lines of a run"* ]]; done
+}
+
+@test "qslog: qs's own output, its other commands, and the words in text or a comment pass" {
+  file=$(sample good.sh <<'EOF'
+#!/bin/bash
+timeout 60 "$qs" --no-color -p "$work/shell/$name.qml" >"$work/said" 2>&1 || status=$?
+answer=$(qs ipc -p "$SHELL_DIR" call shell ping)
+"$QS" ipc -p "$dir" call log show
+nice -n 5 quickshell --no-color -p "$dir" >"$out"
+qs_version=$("$qs" --version)
+echo "$qs" log
+# qs log reads the log file qs writes on a thread of its own
+echo "see qs log for more"
+cat <<TEXT
+run: qs log -p <dir>
+TEXT
+EOF
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 @test "patsub: a bare & in a replacement is found; an escaped one is not" {
   file=$(sample patsub.sh <<'EOF'
 #!/bin/bash
@@ -1073,15 +1120,91 @@ EOF2
   [[ $output == *"src/foo/helpers.rs:2: runnable"* ]]
 }
 
-@test "runnable: the shared helper, a folder said so, a mode that runs nothing, and a program's own code pass" {
+# The same file, made runnable as it is opened (OpenOptions' mode), with a
+# mode written another way, or copied: fs::copy gives the copy its source's
+# mode, so a copy of a program is one the test's own process wrote.
+@test "runnable: an OpenOptions mode, any octal form of a runnable mode, and an fs::copy in a test are found" {
+  mkdir -p "$SCRATCH/tests"
+  cat >"$SCRATCH/tests/forms.rs" <<'EOF2'
+fn stubs(dir: &Path) {
+    let mut file = fs::OpenOptions::new().write(true).create(true).mode(0o755).open(dir.join("a")).unwrap();
+    fs::set_permissions(dir.join("b"), fs::Permissions::from_mode(0o0755)).unwrap();
+    perms.set_mode(0o100755);
+    fs::OpenOptions::new().write(true).create_new(true).mode(0o0700).open(dir.join("c")).unwrap();
+    fs::copy("/usr/bin/true", dir.join("d")).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_nova-x"), dir.join("e")).map(drop).unwrap();
+}
+EOF2
+  run "$LINT" "$SCRATCH/tests/forms.rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': runnable: ' <<<"$output")" -eq 6 ]
+  local line
+  for line in 2 3 4 5; do [[ $output == *"forms.rs:$line: runnable: a file made runnable by the test itself"* ]]; done
+  for line in 6 7; do [[ $output == *"forms.rs:$line: runnable: a file copied, with its source's mode, by the test itself"* ]]; done
+}
+
+# A mode written as Rust may write a number (with its type, with _ in it, in
+# another base) or kept under a name, and fs::copy called by the name a use
+# gives it: each is the same file, made runnable by the test's own process.
+@test "runnable: a mode with a type, a _, another base or a name, and fs::copy by a name a use gives it, are found" {
+  mkdir -p "$SCRATCH/tests"
+  cat >"$SCRATCH/tests/near.rs" <<'EOF2'
+use std::fs::copy;
+use std::{
+    fs::{self, copy as cp},
+    path::Path,
+};
+const RUN: u32 = 0o755;
+
+fn stubs(dir: &Path) {
+    copy("/usr/bin/true", dir.join("a")).unwrap();
+    cp("/usr/bin/true", dir.join("b")).unwrap();
+    fs::set_permissions(dir.join("c"), fs::Permissions::from_mode(0o755u32)).unwrap();
+    perms.set_mode(0o7_55);
+    fs::set_permissions(dir.join("d"), fs::Permissions::from_mode(RUN)).unwrap();
+    let mode: u32 = 0x1c0;
+    fs::OpenOptions::new().write(true).create(true).mode(mode).open(dir.join("e")).unwrap();
+    perms.set_mode(493);
+}
+EOF2
+  run "$LINT" "$SCRATCH/tests/near.rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': runnable: ' <<<"$output")" -eq 7 ]
+  local line
+  for line in 9 10; do [[ $output == *"near.rs:$line: runnable: a file copied, with its source's mode, by the test itself"* ]]; done
+  for line in 11 12 13 15 16; do [[ $output == *"near.rs:$line: runnable: a file made runnable by the test itself"* ]]; done
+}
+
+@test "runnable: the shared helper, a folder said so or a DirBuilder's, a mode that runs nothing, io's copy, and a program's own code pass" {
   mkdir -p "$SCRATCH/tests" "$SCRATCH/src"
   cat >"$SCRATCH/tests/stubs.rs" <<'EOF2'
+use std::io::copy;
+
 fn stub(path: &Path) {
     runnable(path, "#!/bin/sh\n");
     fs::set_permissions(path, fs::Permissions::from_mode(0o644)).unwrap();
     // lint-patterns: runnable a folder, the runtime one, made private
     fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap();
     fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap(); // lint-patterns: runnable a folder
+    fs::OpenOptions::new().write(true).create(true).mode(0o0600).open(&path).unwrap();
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o755);
+    // lint-patterns: runnable the palettes, none of them run
+    fs::copy(&palette, &target).unwrap();
+    fs::copy(&notes, &kept).unwrap(); // lint-patterns: runnable a text file
+    io::copy(&mut reader, &mut writer).unwrap();
+    copy(&mut reader, &mut writer).unwrap();
+    fs::DirBuilder::new().mode(0o700).create(&run).unwrap();
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o755)
+        .create(&run)
+        .unwrap();
+    let mut folders = fs::DirBuilder::new();
+    folders.mode(0o700).create(&run).unwrap();
+    const PRIVATE: u32 = 0o600;
+    perms.set_mode(PRIVATE);
+    perms.set_mode(0o6_44u32);
+    perms.set_mode(420);
 }
 EOF2
   cat >"$SCRATCH/src/main.rs" <<'EOF2'
@@ -1089,6 +1212,7 @@ mod helpers;
 
 fn private(runtime: &Path) {
     fs::set_permissions(runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::copy("/usr/lib/nova/bin/nova-x", runtime.join("nova-x")).unwrap();
 }
 
 #[cfg(test)]
