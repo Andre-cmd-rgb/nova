@@ -19,10 +19,10 @@
 # and each is kept for half an hour (NOVA_UPDATE_CHECK_TTL, nova update
 # --check's time): the AUR's by nova apps install, shared with nova update
 # --check, and Flathub's here, for as long as the installation's apps are
-# the ones it was had for (in ~/.cache/nova/, through nova-files, which an
-# app that can write to the cache cannot lead elsewhere). --refresh asks
-# both anew: the App Center's Check Again, and its read after an update.
-# Nothing is changed.
+# the ones it was had for (in $XDG_RUNTIME_DIR/nova/, through nova-files:
+# not in ~/.cache, where an app could keep an answer that hides an update).
+# --refresh asks both anew: the App Center's Check Again, and its read after
+# an update. Nothing is changed.
 
 set -euo pipefail
 
@@ -49,8 +49,7 @@ files=$here/nova-files
 source "$files"
 
 # Flathub's updates for <scope>, whose apps are <have>: the answer kept for
-# them (~/.cache/nova/flathub-updates-<scope>, through nova-files: an app
-# that can write to the cache gets no file of the user's written over),
+# them ($XDG_RUNTIME_DIR/nova/flathub-updates-<scope>, through nova-files),
 # while it is young enough, or a new one, kept. The installation's own
 # commit of each app is in <have>, so an update, or an app put in or taken
 # out, asks anew.
@@ -58,13 +57,13 @@ flathub_newer() { # scope have
   local kept at had now key answer
   printf -v now '%(%s)T' -1
   key=$(md5sum <<<"$2") key=${key%% *}
-  if ((!refresh)) && kept=$(files_read cache nova "flathub-updates-$1") && { read -r at && read -r had; } <<<"$kept" &&
+  if ((!refresh)) && kept=$(files_read runtime nova "flathub-updates-$1") && { read -r at && read -r had; } <<<"$kept" &&
     [[ $had == "$key" ]] && files_fresh "$at" "$TTL"; then
     tail -n +3 <<<"$kept"
     return 0
   fi
   answer=$(flatpak remote-ls "--$1" --updates --app --columns=application,version 2>/dev/null) || return 1
-  printf '%s\n%s\n%s\n' "$now" "$key" "$answer" | files_write cache nova "flathub-updates-$1" || true
+  printf '%s\n%s\n%s\n' "$now" "$key" "$answer" | files_write runtime nova "flathub-updates-$1" || true
   printf '%s\n' "$answer"
 }
 

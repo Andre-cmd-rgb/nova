@@ -32,7 +32,6 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 
 # The files that may use the cache, by their path in the tree, and why.
 declare -A ALLOWED=(
-  [src/cli/bin/nova-files]="the helper itself: it opens the cache with no link followed below it"
   [src/cli/bin/nova-update]="update-build, the apps' build folder: the sweep's B2 moves it (another branch)"
   [src/apps/bin/nova-apps-job]="apps-build, the App Center's build folder: the sweep's B2 moves it (another branch)"
   [installer/nova-usb]="the stick's download: the sweep's B8 moves it (another branch)"
