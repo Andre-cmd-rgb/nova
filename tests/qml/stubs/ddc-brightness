@@ -5,15 +5,23 @@
 # written to $HOME/ddc-calls as it starts ("start <monitor> <step>") and as
 # it ends ("end <monitor>"). The keys take the same steps as the helper, by
 # whole percents here, from 1 to 100. A display whose file says "hang" never
-# answers, and never ends.
+# answers, and never ends; <file>.slow holds a command's seconds instead,
+# and <file>.fails the commands to fail from now on, each failing one.
 set -uo pipefail
 monitor=$1 step=${2:-}
 echo "start $monitor $step" >>"$HOME/ddc-calls"
 file=$HOME/ddc/$monitor
 if [[ -r $file && $(<"$file") == hang ]]; then exec /usr/bin/sleep 30; fi
-/usr/bin/sleep 0.3
+slow=0.3 fails=0
+[[ ! -r $file.slow ]] || slow=$(<"$file.slow")
+[[ ! -r $file.fails ]] || fails=$(<"$file.fails")
+/usr/bin/sleep "$slow"
 echo "end $monitor" >>"$HOME/ddc-calls"
 [[ -r $file ]] || exit 1
+if ((fails > 0)); then
+  echo $((fails - 1)) >"$file.fails"
+  exit 1
+fi
 level=$(<"$file")
 case $step in
   +*%) level=$((level + ${step//[^0-9]/})) ;;

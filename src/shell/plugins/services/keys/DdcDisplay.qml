@@ -14,10 +14,13 @@ import "KeysModel.js" as Model
 // The level is known from the display's own answer, and trusted for ten
 // seconds after it, as the display's buttons can move it too. After that,
 // and before any answer, a press reads the display and steps from what it
-// says, in one command; presses while that runs are taken once it answers.
-// A display that does not answer (no DDC/CI, or turned off in its menu) says
-// so through unavailable(), and presses in the two seconds after start
-// nothing. The helper gives a hung display five seconds; a command that runs
+// says, in one command; presses while that runs are taken once it answers,
+// up to four of them, so that a key held through a slow first reading does
+// not jump the level when it comes. A display that does not answer (no
+// DDC/CI, or turned off in its menu) says so through unavailable(), and
+// presses in the two seconds after start nothing. One that has answered has
+// DDC/CI: a failure of its (a command lost on a busy bus, a monitor waking)
+// is let pass once, and the next press reads it afresh; two in a row say so. The helper gives a hung display five seconds; a command that runs
 // past <limit> all the same is killed, and fails, so that a display is never
 // left busy for good.
 QtObject {
@@ -34,8 +37,14 @@ QtObject {
   property int wanted: -1
   // Keys pressed while the level is read, taken once it is.
   property var pending: []
-  // When a command last failed, in ms.
+  // When a command last failed, in ms, if that kept the keys off.
   property real failed: 0
+  // Whether the display has answered since it was last forgotten, and the
+  // failures since its last answer.
+  property bool reached: false
+  property int failures: 0
+  // The most presses kept while the level is read.
+  readonly property int most: 4
   readonly property int trusted: 10000
   readonly property int quiet: 2000
   // Longer than any command takes that ends: the helper's five seconds for a
@@ -66,7 +75,7 @@ QtObject {
       return Model.brightnessMore(level, key)
     }
     if (busy) {
-      pending = pending.concat([key])
+      if (pending.length < most) pending = pending.concat([key])
       return true
     }
     level = -1
@@ -83,6 +92,8 @@ QtObject {
     pending = []
     answered = 0
     failed = 0
+    reached = false
+    failures = 0
   }
 
   function set(percent) {
@@ -100,14 +111,18 @@ QtObject {
   function ended(kind, code, printed) {
     var percent = parseInt(String(printed).trim(), 10)
     if (code !== 0 || isNaN(percent)) {
-      failed = Date.now()
       level = -1
       wanted = -1
       pending = []
+      failures++
+      if (reached && failures < 2) return
+      failed = Date.now()
       unavailable()
       return
     }
     failed = 0
+    failures = 0
+    reached = true
     answered = Date.now()
     if (kind === "step") {
       level = percent

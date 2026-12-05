@@ -13,8 +13,11 @@ import "plugins/services/keys" as Keys
 // the first reading runs are taken once it answers. Two displays each have a
 // command of their own at the same time. A display without DDC/CI says so,
 // stops a held key, and presses just after start nothing. A display that
-// came or went is read afresh. A command that hangs is killed past the
-// display's limit, and the display is read afresh after it.
+// came or went is read afresh. A display that has answered lets one failure
+// pass, saying nothing and keeping no key off; two in a row say so. A key
+// held through a slow first reading adds four steps at most. A command that
+// hangs is killed past the display's limit, and the display is read afresh
+// after it.
 ShellRoot {
   id: test
 
@@ -175,7 +178,61 @@ ShellRoot {
       check("and says so again", unavailable["DP-9"], 2)
       check("starting nothing", calls("DP-9").length, before)
       check("its level stays unknown", none.level, -1)
-      hung()
+      flaky()
+    })
+  }
+
+  // A display with DDC/CI whose commands fail now and then.
+  property var shaky
+
+  function flaky() {
+    shaky = display("DP-8", 50)
+    waiter.when(() => level("DP-8") === 50, "the flaky display's level is written", function () {
+      shaky.press("up")
+      waiter.when(() => !shaky.busy && (shown["DP-8"] || []).length === 1, "it answers", function () {
+        write.run("DP-8.fails", 1)
+        waiter.when(() => level("DP-8.fails") === 1, "its next command will fail", function () {
+          shaky.press("up")
+          waiter.when(() => !shaky.busy && level("DP-8.fails") === 0, "one command fails", function () {
+            check("one failure of a display that answered says nothing", unavailable["DP-8"] || 0, 0)
+            const seen = shown["DP-8"].length
+            check("and keeps no key off", shaky.press("up"), true)
+            check("the next press reads it afresh", [shaky.busy, shaky.level], [true, -1])
+            waiter.when(() => !shaky.busy && shown["DP-8"].length === seen + 1, "it answers again", function () {
+              check("from what it says", shown["DP-8"][seen], 60)
+              write.run("DP-8.fails", 2)
+              waiter.when(() => level("DP-8.fails") === 2, "its next two commands will fail", function () {
+                shaky.press("up")
+                waiter.when(() => !shaky.busy && level("DP-8.fails") === 1, "a set fails", function () {
+                  shaky.press("up")
+                  waiter.when(() => !shaky.busy && level("DP-8.fails") === 0, "the reading after it fails too", function () {
+                    check("two failures in a row say so", unavailable["DP-8"] || 0, 1)
+                    check("and keep the keys off a moment", shaky.press("up"), false)
+                    slowRead()
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+  }
+
+  // A display whose first reading takes a second, with a key held through
+  // it: twenty presses in the meantime.
+  property var slow
+
+  function slowRead() {
+    write.run("DP-6.slow", 1)
+    slow = display("DP-6", 30)
+    waiter.when(() => level("DP-6") === 30 && level("DP-6.slow") === 1, "the slow display's level is written", function () {
+      for (let i = 0; i < 20; i++) slow.press("up")
+      check("presses while it is read are kept, four at most", slow.pending.length, 4)
+      waiter.when(() => !slow.busy && level("DP-6") === 55, "the reading and the four steps are set", function () {
+        check("the OSD shows the reading and four steps, not twenty", (shown["DP-6"] || []).slice(-1)[0], 55)
+        hung()
+      })
     })
   }
 
@@ -194,6 +251,7 @@ ShellRoot {
           stuck.press("up")
           check("a press while it hangs starts a command", stuck.busy, true)
           waiter.when(() => !stuck.busy, "the hung command is ended at the limit", function () {
+            check("a display that answered before says nothing of it", unavailable["DP-7"] || 0, 0)
             write.run("DP-7", 40)
             waiter.when(() => level("DP-7") === 40 && (stuck.failed === 0 || Date.now() - stuck.failed >= stuck.quiet),
               "it answers again", function () {
