@@ -73,7 +73,7 @@ Super+Backspace makes any other window solid, or see-through again.
 
 ## Window borders
 
-Each window has a border in the theme's colours: the accent, or the theme's own gradient, round the window in use, and a quieter one round the others. Settings → Appearance → **Window borders** turns it off for every window, tiled or floating, Nova's own (Settings, the Calendar) too; it is on at first. The gaps between windows and their rounded corners stay as they are, and so do the frames of the shell's panels, menus, pop-ups and notifications, which the shell draws itself. A theme change keeps your choice.
+Each window has a border in the theme's colours: the accent, or the theme's own gradient, round the window in use, and a quieter one round the others. Settings → Appearance → **Window borders**, or the menu's Toggle → Window Borders, turns it off for every window, tiled or floating, Nova's own (Settings, the Calendar) too; it is on at first. The gaps between windows and their rounded corners stay as they are, and so do the frames of the shell's panels, menus, pop-ups and notifications, which the shell draws itself. A theme change keeps your choice.
 
 No gaps between windows (Super+Shift+Backspace, or the menu's Toggle → Window Gaps) takes the borders away too, and the corners, whatever the switch says: Settings says so under it.
 

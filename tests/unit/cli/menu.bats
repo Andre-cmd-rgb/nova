@@ -29,6 +29,18 @@ menu_json() {
   [ "$listed" = "$expected" ]
 }
 
+# Toggle's switches for the windows' look sit together, gaps then borders;
+# an entry that runs nova-hyprland-toggle names a flag Nova ships, which
+# the command copies among the toggles Hyprland loads (it refuses any
+# other).
+@test "Toggle has Window Gaps and Window Borders, and each Hyprland flag it names is Nova's" {
+  [ "$(menu_json | jq -r 'keys_unsorted | map(select(startswith("toggle.window-"))) | join(" ")')" = "toggle.window-gaps toggle.window-borders" ]
+  [ "$(menu_json | jq -r '.["toggle.window-borders"] | "\(.label)|\(.action)"')" = "Window Borders|nova-hyprland-toggle window-no-borders" ]
+  flags=$(menu_json | jq -r '.[] | .action // "" | capture("^nova-hyprland-toggle (?<flag>[a-z0-9-]+)").flag')
+  [ -n "$flags" ]
+  for flag in $flags; do [ -f "$REPO_ROOT/data/hypr/toggles/$flag.lua" ]; done
+}
+
 # An alias is a route too (nova menu toggle theme), and the first entry that
 # has it is the one opened: no alias is another entry's, nor an entry's id.
 @test "no alias is used twice, nor is an entry's id" {

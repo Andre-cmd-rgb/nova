@@ -31,7 +31,7 @@ Super+Space opens it. Type to search, or go down the list:
 |---|---|
 | Apps | the installed apps (Super+Alt+Space opens it here) |
 | Capture | screenshot, screen recording (with or without sound), text by OCR, a color off the screen, emoji |
-| Toggle | Caffeine, Do Not Disturb, Night Light, Screen Time, the bar, window gaps; the laptop display and touchpad where there is one |
+| Toggle | Caffeine, Do Not Disturb, Night Light, Screen Time, the bar, window gaps, window borders; the laptop display and touchpad where there is one |
 | Style | theme, background, font, a see-through bar |
 | Power Mode | the power mode, plugged in or on battery, each its own, on a computer with a battery |
 | Settings, App Center | open them |
