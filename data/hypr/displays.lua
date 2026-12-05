@@ -292,10 +292,54 @@ local function overlap(a, b)
   return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
 end
 
+-- Where an arrangement puts the displays on (<on>), at the sizes they have
+-- now, by their match. Settings puts each display edge to edge with another
+-- (nova monitor position); one made larger or smaller since (another scale,
+-- mode or rotation, from Settings or the bar) would then cover the one next
+-- to it, which Hyprland calls an invalid layout, or leave a gap the pointer
+-- cannot cross. So, from the left, each display goes against the one it was
+-- beside, as far up or down from it as it was; one beside none, under the
+-- one it was under; one under none, where it was.
+local function fitted(on, arrangement)
+  local items = {}
+  for _, entry in ipairs(on) do
+    local x, y = arrangement[entry.key]:match("^(%-?%d+)x(%-?%d+)$")
+    local size = area(entry.display, { position = "0x0", mode = entry.spec.mode, scale = entry.spec.scale,
+      transform = entry.spec.transform })
+    items[#items + 1] = { key = entry.key, ax = tonumber(x), ay = tonumber(y), w = size.w, h = size.h }
+  end
+  table.sort(items, function(a, b)
+    if a.ax ~= b.ax then return a.ax < b.ax end
+    return a.ay < b.ay
+  end)
+  local placed, at = {}, {}
+  for _, item in ipairs(items) do
+    local beside, under
+    for _, other in ipairs(placed) do
+      if other.ax < item.ax and item.ay < other.ay + other.h and other.ay < item.ay + item.h then
+        if not beside or other.x + other.w > beside.x + beside.w then beside = other end
+      elseif other.ay < item.ay and item.ax < other.ax + other.w and other.ax < item.ax + item.w then
+        if not under or other.y + other.h > under.y + under.h then under = other end
+      end
+    end
+    local x, y = item.ax, item.ay
+    if beside then
+      x, y = beside.x + beside.w, beside.y + (item.ay - beside.ay)
+    elseif under then
+      x, y = under.x + (item.ax - under.ax), under.y + under.h
+    end
+    item.x, item.y = math.floor(x + 0.5), math.floor(y + 0.5)
+    placed[#placed + 1] = item
+    at[item.key] = string.format("%dx%d", item.x, item.y)
+  end
+  return at
+end
+
 -- The rules that put the displays on where they go: as their arrangement has
--- them, where one was kept for these same displays; otherwise a display that
--- would cover another, by positions kept for other displays, goes where
--- Hyprland puts it, beside them ("auto"). The laptop's panel stays.
+-- them, where one was kept for these same displays, fitted to their sizes
+-- now; otherwise as their rules have them. Either way, a display that would
+-- then cover another goes where Hyprland puts it, beside them ("auto"); the
+-- laptop's panel stays.
 function displays.place(all, rules)
   local on = {}
   for _, display in ipairs(all) do
@@ -307,24 +351,23 @@ function displays.place(all, rules)
     end
   end
   if #on < 2 then return {} end
-  local function moved(entry, position)
-    local spec = copy(entry.spec)
-    spec.position = position
-    if spec.output == nil or spec.output == "" then spec.output = entry.key end
-    return spec
-  end
-  local out = {}
+  local at = {}
+  for _, entry in ipairs(on) do at[entry.key] = entry.spec.position end
   for _, arrangement in ipairs(arrangements) do
     local count = 0
     for _ in pairs(arrangement) do count = count + 1 end
     local fits = count == #on
     for _, entry in ipairs(on) do fits = fits and arrangement[entry.key] ~= nil end
     if fits then
-      for _, entry in ipairs(on) do
-        if entry.spec.position ~= arrangement[entry.key] then out[#out + 1] = moved(entry, arrangement[entry.key]) end
-      end
-      return out
+      at = fitted(on, arrangement)
+      break
     end
+  end
+  local function moved(entry, position)
+    local spec = copy(entry.spec)
+    spec.position = position
+    if spec.output == nil or spec.output == "" then spec.output = entry.key end
+    return spec
   end
   -- The panel first, then in Hyprland's order: the first of two that would
   -- cover each other stays.
@@ -332,17 +375,18 @@ function displays.place(all, rules)
     if internal(a.display.name) ~= internal(b.display.name) then return internal(a.display.name) end
     return a.order < b.order
   end)
-  local taken = {}
+  local out, taken = {}, {}
   for _, entry in ipairs(on) do
-    local here = area(entry.display, entry.spec)
-    if here then
-      local clash = false
-      for _, other in ipairs(taken) do clash = clash or overlap(here, other) end
-      if clash then
-        out[#out + 1] = moved(entry, "auto")
-      else
-        taken[#taken + 1] = here
-      end
+    local position = at[entry.key]
+    local here = area(entry.display, { position = position, mode = entry.spec.mode, scale = entry.spec.scale,
+      transform = entry.spec.transform })
+    local clash = false
+    for _, other in ipairs(here and taken or {}) do clash = clash or overlap(here, other) end
+    if clash then
+      out[#out + 1] = moved(entry, "auto")
+    else
+      taken[#taken + 1] = here
+      if position ~= entry.spec.position then out[#out + 1] = moved(entry, position) end
     end
   end
   return out
