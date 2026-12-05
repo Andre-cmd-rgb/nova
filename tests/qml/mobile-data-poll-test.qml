@@ -237,10 +237,15 @@ ShellRoot {
     mark = asked().length
     // The helper says a step of its is due in a second (again=1): looked at
     // then, once, as ModemManager need say nothing meanwhile.
-    answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=LTE\nsignal=40\nagain=1\n"), () => changed("'State': <11>"))
-    when(() => count("info", mark) === 1, "a change ModemManager says is looked at", () => {
-      answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=LTE\nsignal=40\n"), () => {})
-      when(() => count("info", mark) === 2, "looked at again when the helper said a step was due", spaced)
+    // Each answer is waited for (its signal) before the next is written: the
+    // stub reads the file a moment after it notes the call.
+    answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=LTE\nsignal=41\nagain=1\n"), () => changed("'State': <11>"))
+    when(() => service.info.signal === "41", "a change ModemManager says is looked at", () => {
+      answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=LTE\nsignal=45\n"), () => {})
+      when(() => service.info.signal === "45", "looked at again when the helper said a step was due", () => {
+        check("two looks: the change's, and the step's", count("info", mark), 2)
+        spaced()
+      })
     })
   }
 
