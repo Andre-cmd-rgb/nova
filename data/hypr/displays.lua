@@ -28,6 +28,9 @@
 -- a display by name is made again after it, so that those still win. This
 -- runs as the config loads, and again for each display plugged in: Hyprland
 -- has then shown it at the catch-all's mode for a moment, and switches it.
+-- The rule is remembered for the next time (display-modes.lua, below), and
+-- made as the config loads, so a display seen before lights at its best at
+-- once, at the session's start too.
 
 require("default.hypr.lib")
 
@@ -48,6 +51,10 @@ local function copy(table_)
   for key, value in pairs(table_) do out[key] = value end
   return out
 end
+
+-- Nova's catch-all, as ~/.config/hypr/monitors.lua has it: what a display
+-- goes by where the config makes none.
+local nova_catch_all = { output = "", mode = "preferred", position = "auto", scale = "auto" }
 
 local function internal(name)
   name = tostring(name or "")
@@ -184,7 +191,7 @@ function displays.rule_for(display, all)
   -- Hyprland's own stand-in when there is no display, and an output made
   -- by hand, have no modes of a display.
   if #(display.available_modes or {}) == 0 then return nil end
-  local base = rules_made.catch_all or { output = "", mode = "preferred", position = "auto", scale = "auto" }
+  local base = rules_made.catch_all or nova_catch_all
   local rule = copy(base)
   local changed = false
   local width, height = tonumber(display.width) or 0, tonumber(display.height) or 0
@@ -272,7 +279,7 @@ local function effective(display, rules)
       if names(rule.output, display) then found = rule end
     end
   end
-  return found or rules_made.catch_all or { output = "", mode = "preferred", position = "auto", scale = "auto" }
+  return found or rules_made.catch_all or nova_catch_all
 end
 
 -- Where a display on would be, by its rule, in logical pixels; nil where
@@ -393,6 +400,130 @@ function displays.place(all, rules)
   return out
 end
 
+-- ------------------------------------------------------- remembered modes
+
+-- The rule worked out for each display, kept from one session to the next
+-- in $XDG_STATE_HOME/nova/display-modes.lua by its match, with the catch-all
+-- it was worked out from, the latest first. At the end of the config, the
+-- one for each display not on yet is made before the display comes, so it
+-- lights at its best refresh and scale at once: at the session's start, when
+-- no display is on yet as the config loads, and when one Nova has seen
+-- before is plugged in, which would otherwise light at the catch-all's mode
+-- and switch a moment later. A display never seen before still does that,
+-- once. Kept for displays known by make, model and serial, and the laptop's
+-- panel; written only when a display's worked-out rule changes.
+
+displays.modes_file = nova.state .. "/display-modes.lua"
+local modes_kept = 32
+local remembered = {} -- { output, from, rule }, the latest first
+local remembered_made = false
+
+-- A rule but its output, as one line: whether a rule was worked out from
+-- this catch-all, or is the same rule as another.
+local function signature(spec)
+  local keys = {}
+  for key in pairs(spec) do
+    if key ~= "output" then keys[#keys + 1] = key end
+  end
+  table.sort(keys)
+  local parts = {}
+  for _, key in ipairs(keys) do parts[#parts + 1] = key .. "=" .. tostring(spec[key]) end
+  return table.concat(parts, ",")
+end
+
+local function scalar(value)
+  local kind = type(value)
+  return kind == "string" or kind == "number" or kind == "boolean"
+end
+
+local function literal(value)
+  if type(value) == "string" then return string.format("%q", value) end
+  if math.type(value) == "float" then return string.format("%.17g", value) end
+  return tostring(value)
+end
+
+-- What earlier sessions worked out. Read with no globals, and only an entry
+-- of the shape written here is taken: a match, a catch-all, and a rule of
+-- plain values for that match.
+local function load_modes()
+  local chunk = loadfile(displays.modes_file, "t", {})
+  local ok, found = false, nil
+  if chunk then ok, found = pcall(chunk) end
+  if not ok or type(found) ~= "table" then return end
+  for _, entry in ipairs(found) do
+    if type(entry) == "table" and type(entry.output) == "string" and entry.output ~= ""
+        and type(entry.from) == "string" and type(entry.rule) == "table" and entry.rule.output == entry.output then
+      local rule = {}
+      for key, value in pairs(entry.rule) do
+        if type(key) ~= "string" or not scalar(value) then rule = nil break end
+        rule[key] = value
+      end
+      if rule and #remembered < modes_kept then
+        remembered[#remembered + 1] = { output = entry.output, from = entry.from, rule = rule }
+      end
+    end
+  end
+end
+
+local function save_modes()
+  local lines = { "-- Written by Nova (data/hypr/displays.lua): the rule worked out for each display.", "return {" }
+  for _, entry in ipairs(remembered) do
+    local keys = {}
+    for key in pairs(entry.rule) do keys[#keys + 1] = key end
+    table.sort(keys)
+    local fields = {}
+    for _, key in ipairs(keys) do fields[#fields + 1] = string.format("[%q] = %s", key, literal(entry.rule[key])) end
+    lines[#lines + 1] = string.format("  { output = %q, from = %q, rule = { %s } },", entry.output, entry.from,
+      table.concat(fields, ", "))
+  end
+  lines[#lines + 1] = "}"
+  local path = displays.modes_file
+  local new = path .. ".new"
+  local file = io.open(new, "w")
+  if not file then
+    os.execute("mkdir -p " .. nova.quote(path:match("^(.*)/[^/]*$")))
+    file = io.open(new, "w")
+  end
+  if not file then return end
+  file:write(table.concat(lines, "\n"), "\n")
+  file:close()
+  os.rename(new, path)
+end
+
+-- <rule>, worked out for <display>, kept for the next time it comes.
+local function remember(rule, display)
+  if rule.output:sub(1, 5) ~= "desc:" and not (internal(display.name) and rule.output == display.name) then return end
+  local from = signature(rules_made.catch_all or nova_catch_all)
+  for index, entry in ipairs(remembered) do
+    if entry.output == rule.output then
+      if entry.from == from and signature(entry.rule) == signature(rule) then return end
+      table.remove(remembered, index)
+      break
+    end
+  end
+  table.insert(remembered, 1, { output = rule.output, from = from, rule = copy(rule) })
+  while #remembered > modes_kept do table.remove(remembered) end
+  save_modes()
+end
+
+-- The rules remembered for displays not on, worked out from the catch-all
+-- the config has now, for displays no rule of the config names.
+local function remembered_rules(all)
+  local out = {}
+  local from = signature(rules_made.catch_all or nova_catch_all)
+  for _, entry in ipairs(remembered) do
+    local named = false
+    for _, display in ipairs(all) do named = named or names(entry.output, display) end
+    -- As the display would be, for the config's rules to name it.
+    local display = entry.output:sub(1, 5) == "desc:" and { name = "", description = entry.output:sub(6) }
+      or { name = entry.output, description = "" }
+    if entry.from == from and not named and not has_rule(display) then out[#out + 1] = copy(entry.rule) end
+  end
+  return out
+end
+
+load_modes()
+
 -- -------------------------------------------------------------- settle
 
 -- Where Nova last put a display over its rule, by the rule's output.
@@ -402,18 +533,28 @@ local placed_before = {}
 -- worked out; then the rules made for a display come after, to win as they
 -- did; then the displays on are put where their arrangement has them. The
 -- end of the config runs this, and so does each display plugged in, taken
--- away, switched on or off.
+-- away, switched on or off. The first time, at the end of the config, the
+-- rules remembered for displays not on yet go first.
 function displays.settle()
   if not real_monitor then return end
   local all = hl.get_monitors({ all = true }) or {}
   local rules = {}
+  if not remembered_made then
+    remembered_made = true
+    rules = remembered_rules(all)
+  end
+  local worked_out = {}
   for _, display in ipairs(all) do
     if not has_rule(display) then
       local rule = displays.rule_for(display, all)
-      if rule then rules[#rules + 1] = rule end
+      if rule then
+        rules[#rules + 1] = rule
+        worked_out[#worked_out + 1] = rule
+        remember(rule, display)
+      end
     end
   end
-  local placed = displays.place(all, rules)
+  local placed = displays.place(all, worked_out)
   local now, changed = {}, false
   for _, spec in ipairs(placed) do now[spec.output] = spec.position end
   for output, position in pairs(placed_before) do changed = changed or now[output] ~= position end
@@ -429,8 +570,6 @@ end
 
 -- The rule each display had, by its match, before the bar switched it off.
 local before_off = {}
-
-local nova_catch_all = { output = "", mode = "preferred", position = "auto", scale = "auto" }
 
 -- A display switched off or on by the bar's Display menu, and on by nova
 -- monitor for one Settings keeps nothing for, through hyprctl eval. Off is a
