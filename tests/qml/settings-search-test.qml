@@ -200,6 +200,7 @@ ShellRoot {
     same(found("night light"), ["displays|page|Displays", ">displays|row|Night Light", "privacy|page|Privacy", "privacy|row|Night light"],
       "a section and the switch in it of one name: the switch (and Privacy's row for its location)")
     same(found("battery").slice(0, 2), [">battery|page|Battery", "battery|row|Battery health"], "a page's name alone: the page, and only the rows that say it")
+    same([best("window borders"), best("borders")], ["appearance|row|Window borders", "appearance|row|Window borders"], "Appearance's switch for the windows' borders, by its words")
 
     // Pages by their names and their other words.
     for (const [query, page] of [["wifi", "wifi"], ["Wi-Fi", "wifi"], ["internet", "wifi"], ["hidpi", "displays"], ["resolution", "displays"],

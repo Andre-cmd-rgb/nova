@@ -81,7 +81,7 @@ Open it from the menu, or with `nova settings <page>`. A page shows only where t
 | Battery | measured battery life, health, where a battery that ends early runs out, charge limit, the lid and the power button | `battery` |
 | Performance | the power mode, the discrete GPU, the undervolt | `performance` |
 | Screen Time | where your time went, per app; `nova screentime forget <app>` deletes one app's | `screentime` |
-| Appearance | theme, background, font, text size ([themes](themes.md)) | `appearance` |
+| Appearance | theme, background, font, text size, window borders ([themes](themes.md)) | `appearance` |
 | Menu Bar | see-through, optional widgets, which tray icons show | `bar` |
 | Lock Screen | password, the wait before the lock, how long the locked screen stays on, fingerprints | `lock` |
 | Privacy | which apps use the camera, the microphone and the screen now; what uses your location; what sandboxed (Flatpak) apps may use, and Reset | `privacy` |
