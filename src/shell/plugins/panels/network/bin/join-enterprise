@@ -1001,8 +1001,9 @@ trap stop TERM
 # below /tmp could go, as /tmp's files do, and anyone could then make a
 # file of the copy's name, which wpa_supplicant would read. The data
 # folder is in the user's home; it is below /tmp where a test puts it
-# (every home in CI is there, and each test of a copy would fail), or
-# where the user moved it (XDG_DATA_HOME), which this does not refuse.
+# (the tests' homes are there unless TMPDIR says otherwise, and each test
+# of a copy would fail), or where the user moved it (XDG_DATA_HOME),
+# which this does not refuse.
 if [[ -n $ca_from ]]; then
   if ! (umask 077 && mkdir -p -- "$certs") 2>/dev/null || ! kept now "$certs" || ! chmod 700 -- "$certs" 2>/dev/null; then
     echo "join-enterprise: no folder of the user's own for the certificate ($certs)" >&2
