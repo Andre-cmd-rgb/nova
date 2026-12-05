@@ -63,6 +63,7 @@ ShellRoot {
     command: ["sh", "-c", [
       "mkdir -p many crafted .local/share/notes && echo t > .local/share/notes/todo.md && ln -sfn .local/share/notes Notes",
       "mkdir -p pair .local/share/keys && echo k > .local/share/keys/key.txt && ln -sfn ../.local/share/notes/todo.md pair/a.md && ln -sfn ../.local/share/keys/key.txt pair/b.txt",
+      "mkdir -p Documents Downloads/2026 && echo r > Documents/report.txt && ln -sfn ../Documents Downloads/Exports && ln -sfn 2026 Downloads/latest",
       "(cd crafted && for i in 1 2 3 4; do : > \"bcdefghijk$i$(printf 'a%.0s' $(seq 240))\"; done)",
       "mkdir -p slow && (cd slow && a=$(printf 'a%.0s' $(seq 240)) && i=10000 && while [ $i -lt 13000 ]; do : > \"bcdefghijk$i$a\"; i=$((i + 1)); done)",
       "(cd many && i=0 && while [ $i -lt 1000 ]; do i=$((i + 1)); : > \"Quarterly report for the board 2026 part $i.pdf\"; done)",
@@ -363,9 +364,26 @@ ShellRoot {
     var notAbove = linkCheck(["/h/Downloads/Photos"], { home: "/h", paths: { "/h/Downloads/Photos": "/h/Pictures" }, links: ["/h/Downloads/Photos"] }, "/h", "folder")
     check(toHome.question === "“Photos” is a link to ~. Choose it?" && String(toHome.paths) === "/h"
       && toRoot.question === "“Photos” is a link to /. Choose it?" && String(toRoot.paths) === "/"
-      && String(notAbove.answer) === "/h/Downloads/Photos" && String(linkCheck(["/h"], { home: "/h", paths: { "/h": "/h" }, links: [] }, "/h", "folder").answer) === "/h",
-      "a folder through a link to home or to / is asked about; home itself, and a folder of the user's, are not: "
-      + JSON.stringify([toHome, toRoot, notAbove]))
+      && String(linkCheck(["/h"], { home: "/h", paths: { "/h": "/h" }, links: [] }, "/h", "folder").answer) === "/h",
+      "a folder through a link to home or to / is asked about; home itself is not: "
+      + JSON.stringify([toHome, toRoot]))
+    // recheck181-R5: any link out of the folder it is in is asked about,
+    // naming where it leads (~/Downloads/Exports to ~/Documents); a link
+    // to a folder beside it is not. REAL_PATHS says each link's folder and
+    // where it leads.
+    var leads = function (link, folder, to) { var l = {}; l[link] = { folder: folder, to: to }; return l }
+    var exports = linkCheck(["/h/Downloads/Exports"], { home: "/h", paths: { "/h/Downloads/Exports": "/h/Documents" }, links: ["/h/Downloads/Exports"],
+      leads: leads("/h/Downloads/Exports", "/h/Downloads", "/h/Documents") }, "/h", "folder")
+    var latest = linkCheck(["/h/Downloads/latest/f.pdf"], { home: "/h", paths: { "/h/Downloads/latest/f.pdf": "/h/Downloads/2026/f.pdf" }, links: ["/h/Downloads/latest"],
+      leads: leads("/h/Downloads/latest", "/h/Downloads", "/h/Downloads/2026") }, "/h", "open")
+    check(exports.question === "“Exports” is a link to ~/Documents. Choose it?" && String(exports.paths) === "/h/Documents"
+      && notAbove.question === "“Photos” is a link to ~/Pictures. Choose it?" && String(latest.answer) === "/h/Downloads/latest/f.pdf",
+      "a link out of its folder is asked about, one within it is not: " + JSON.stringify([exports, notAbove, latest]))
+    var said = typeof m.realPaths === "function"
+      ? m.realPaths("/h\0/h/Documents/a\0links\0/h/Downloads/Exports\0/h/Downloads\0/h/Documents\0", ["/h/Downloads/Exports/a"]) : null
+    check(!!said && said.paths["/h/Downloads/Exports/a"] === "/h/Documents/a" && String(said.links) === "/h/Downloads/Exports"
+      && !!said.leads && JSON.stringify(said.leads["/h/Downloads/Exports"]) === JSON.stringify({ folder: "/h/Downloads", to: "/h/Documents" }),
+      "what REAL_PATHS says is read with each link's folder and where it leads: " + JSON.stringify(said))
     // recheck181: a hidden folder is known by its place, not its name:
     // ~/Downloads/.ssh, a link to ~/.ssh, is asked about, and so is a save
     // into ~/.config/autostart through ~/Downloads/.config; ~/.ssh shown
@@ -1018,6 +1036,50 @@ ShellRoot {
           "an answer through two links into hidden folders is refused, not asked about one: "
           + (w ? (w.confirm.asking ? w.confirm.question : w.message) : heardA.slice(test.heardBefore).join()))
         if (w) w.cancel()
+      },
+      function () { return !picker.window && !appA.connected },
+      // recheck181-R5: a link out of its folder, marked in the list, is
+      // asked about; one within its folder is not.
+      function () {
+        test.heardBefore = heardA.length
+        appA.connected = true
+      },
+      function () { return appA.connected },
+      function () { say(appA, pick({ mode: "folder", folder: test.home + "/Downloads" })) },
+      function () { return ready() && rowOf("Exports") >= 0 && rowOf("latest") >= 0 },
+      function () {
+        var w = win(), rows = w.folderList ? w.folderList.rows : null
+        var marked = function (n) { return !!rows && rows.get(rowOf(n)).fileIsLink === true }
+        var arrow = function (n) {
+          var found = false
+          var look = function (item) {
+            if (!item || found) return
+            if (item.visible && item.text === String.fromCodePoint(0xF005C)) found = true
+            for (var c = 0; c < item.children.length; c++) look(item.children[c])
+          }
+          look(w.fileList.itemAtIndex(rowOf(n)))
+          return found
+        }
+        check(marked("Exports") && marked("latest") && !marked("2026") && arrow("Exports") && arrow("latest") && !arrow("2026"),
+          "a link is marked in the list with a small arrow, a folder is not")
+        w.choose(rowOf("Exports"), Qt.NoModifier)
+        w.accept()
+      },
+      function () { return !win() || win().confirm.asking || heardA.length > test.heardBefore },
+      function () {
+        var w = win()
+        var asked = !!w && w.confirm.asking ? w.confirm.question : "no question: " + heardA.slice(test.heardBefore).join()
+        check(asked === "“Exports” is a link to ~/Documents. Choose it?", "choosing a link out of its folder asks first, naming where it leads: " + asked)
+        if (!w) return
+        key(Qt.Key_Escape)
+        w.choose(rowOf("latest"), Qt.NoModifier)
+        w.accept()
+      },
+      function () { return heardA.length > test.heardBefore || (!!win() && win().confirm.asking) },
+      function () {
+        check(heardA[test.heardBefore] === JSON.stringify({ type: "answer", paths: [test.home + "/Downloads/latest"], filter: -1, choices: {}, hidden: false }),
+          "a link to a folder beside it is answered unasked: " + (heardA[test.heardBefore] || (win() ? win().confirm.question : "")))
+        if (win()) win().cancel()
       },
       function () { return !picker.window && !appA.connected },
       function () { unlock.running = true },
