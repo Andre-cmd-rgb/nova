@@ -1,8 +1,10 @@
 //! nova-apps-catalog: the App Center's catalog, made from Flathub's, Arch's
 //! and Nova's own, and kept until one of them changes, in the user's state
 //! (~/.local/state/nova/apps), which no Flatpak is given as it is given the
-//! cache. Its folder is opened through nova_sd's Folder: each file written
-//! whole, and no link followed below the state folder.
+//! cache. Its folder is opened through nova_sd's Folder: Nova's folder in
+//! the state followed as it is, apps/ below it never through a link, and the
+//! catalog, the list and the pages each written whole in it. Arch's icons,
+//! which vipsthumbnail makes into apps/icons/, are written by their path.
 
 mod appstream;
 mod catalog;

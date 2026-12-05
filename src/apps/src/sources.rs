@@ -33,9 +33,11 @@ pub fn nova_path() -> PathBuf {
     env_path("NOVA_PATH").unwrap_or_else(|| PathBuf::from("/usr/share/nova"))
 }
 
-/// Where the catalog is kept, as `nova_sd::Folder::open` takes it: the
-/// user's state ($XDG_STATE_HOME, else ~/.local/state), followed as it is,
-/// and nova/apps below it, where no link is followed (`NOVA_APPS_DIR`, a
+/// Where the catalog is kept, as `nova_sd::Folder::open` takes it: Nova's
+/// folder in the user's state ($XDG_STATE_HOME/nova, else
+/// ~/.local/state/nova), followed as it is, as every other reader and writer
+/// of Nova's state follows it (a user may keep it elsewhere through a
+/// link), and apps below it, where no link is followed (`NOVA_APPS_DIR`, a
 /// test's, as it is). Not the cache: Flatpak gives an app the whole of that
 /// (xdg-cache), and an app's entry in the list is what Open runs. What an
 /// older Nova left in ~/.cache/nova/apps is never read.
@@ -46,7 +48,7 @@ pub fn catalog_folder() -> (PathBuf, PathBuf) {
     let state = env_path("XDG_STATE_HOME")
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| home().join(".local/state"));
-    (state, PathBuf::from("nova/apps"))
+    (state.join("nova"), PathBuf::from("apps"))
 }
 
 /// A flatpak installation: "user" or "system", and its folder.
