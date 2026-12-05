@@ -1515,6 +1515,24 @@ stop_run() { # file arguments...
   [ -z "$(find "$SCRATCH/run" -name 'asking.*')" ]
 }
 
+# A Stop whose trap runs once the run has looked at stop_asked, and before
+# the step has written its PID, finds no PID to end: the step finds the
+# "stop" it wrote, and asks for no password.
+@test "the App Center's Stop that the password's step finds where they meet: none is asked for" {
+  build_chrome
+  # The file made with Stop's line in it already, as such a Stop leaves it.
+  stub mktemp 'f=$(/usr/bin/mktemp "$@") || exit; [[ $* != *asking.* ]] || echo stop >"$f"; echo "$f"'
+  local status=0
+  "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release.toml" --status "$SCRATCH/run/status.json" --apps-only || status=$?
+  [ "$status" -eq 2 ]
+  [ "$(field state)" = '"cancelled"' ]
+  [ "$(field apps)" = '[]' ]
+  [ "$(field failed)" = '[]' ]
+  grep -q '^mktemp .*asking\.' "$CALLS"
+  fails grep -q '^pkexec' "$CALLS"
+  [ -z "$(find "$SCRATCH/run" -name 'asking.*')" ]
+}
+
 @test "the App Center's Stop as the password's step ends leaves no file behind" {
   echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
   build_chrome
