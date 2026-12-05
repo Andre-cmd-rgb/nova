@@ -8,7 +8,7 @@ use std::fs;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
-use nova_sd::keyfile::{unescape, KeyFile};
+use nova_sd::keyfile::KeyFile;
 
 /// The folders entries are looked for in, first the user's: $XDG_DATA_HOME
 /// and then each of $XDG_DATA_DIRS, each with "applications" in it.
@@ -136,28 +136,28 @@ impl Entry {
         let file = path.display();
         let bytes =
             fs::read(path).map_err(|e| format!("Could not read the desktop entry {file}: {e}"))?;
-        let text = String::from_utf8(bytes)
-            .map_err(|_| format!("The desktop entry {file} is not UTF-8 text"))?;
-        let mut entry =
-            Entry::parse(&text).map_err(|e| format!("The desktop entry {file} is not one: {e}"))?;
+        let mut entry = Entry::from_bytes(&bytes)
+            .map_err(|e| format!("The desktop entry {file} is not one: {e}"))?;
         entry.path = path.to_owned();
         entry.languages = environment_languages();
         Ok(entry)
     }
 
-    /// <text> read as GKeyFile reads it, or what makes GKeyFile refuse it
-    /// (KeyFile::parse).
-    pub fn parse(text: &str) -> Result<Entry, String> {
+    /// <bytes> read as GKeyFile reads them, or what makes GKeyFile refuse
+    /// them (KeyFile::parse): a value that is not UTF-8 is none, the rest of
+    /// the file as it is.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Entry, String> {
         Ok(Entry {
             path: PathBuf::new(),
-            file: KeyFile::parse(text)?,
+            file: KeyFile::parse(bytes)?,
             languages: Vec::new(),
         })
     }
 
-    /// <key> of <group>, as written: its last copy, as in GKeyFile.
+    /// <key> of <group>, as written: its last copy, as in GKeyFile; none when
+    /// it is not UTF-8.
     fn raw(&self, group: &str, key: &str) -> Option<&str> {
-        self.file.raw(group, key)
+        std::str::from_utf8(self.file.raw(group, key)?).ok()
     }
 
     /// <key> of <group> with its escapes undone (\s \n \t \r \\): in the
@@ -167,13 +167,16 @@ impl Entry {
     /// g_key_file_get_string gives none for it.
     fn text(&self, group: &str, key: &str) -> Option<String> {
         if TRANSLATED.contains(&key) {
+            // A translation GLib cannot read as a string (not UTF-8, a bad
+            // escape) is passed over for the next, as
+            // g_key_file_get_locale_string passes it over.
             for language in &self.languages {
-                if let Some(value) = self.raw(group, &format!("{key}[{language}]")) {
-                    return unescape(value);
+                if let Some(value) = self.file.string(group, &format!("{key}[{language}]")) {
+                    return Some(value);
                 }
             }
         }
-        self.raw(group, key).and_then(unescape)
+        self.file.string(group, key)
     }
 
     fn is_true(&self, key: &str) -> bool {
@@ -712,10 +715,11 @@ fn other_codes(word: &str, quoted: &[usize], fields: &Fields) -> Option<String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nova_sd::keyfile::unescape;
 
     /// An entry read from <text>, which GKeyFile would take.
     fn parse(text: &str) -> Entry {
-        Entry::parse(text).unwrap()
+        Entry::from_bytes(text.as_bytes()).unwrap()
     }
 
     /// An Exec line in words, one GLib reads.
@@ -1156,7 +1160,7 @@ mod tests {
             "[Desktop Entry]\nEncoding=Legacy-Mixed\nExec=good\n",
             "[Desktop Entry]\nExec=a\0b\n",
         ] {
-            assert!(Entry::parse(text).is_err(), "{text:?}");
+            assert!(Entry::from_bytes(text.as_bytes()).is_err(), "{text:?}");
         }
         for text in [
             "# a comment\n[Desktop Entry]\nEncoding=utf-8\nExec=good\n",
@@ -1173,11 +1177,40 @@ mod tests {
         let entry = parse("[Desktop Entry]\nExec=sh -c \\\"x\\\"\nPath=/a\\\n");
         assert!(entry.exec(None).is_err());
         assert_eq!(entry.working_directory(), None);
-        // Bytes that are not UTF-8 are no entry.
-        let file = std::env::temp_dir().join(format!("nova-launch-utf8-{}", std::process::id()));
-        fs::write(&file, b"[Desktop Entry]\nExec=a\xff\n").unwrap();
-        assert!(Entry::read(&file).err().unwrap().contains("not UTF-8"));
+        // A GenericName[de] with a bad escape is passed over for the next
+        // language, as g_key_file_get_locale_string passes it over.
+        let mut entry = parse(
+            "[Desktop Entry]\nName=Tool\nGenericName=Editor\nGenericName[de]=a\\qb\nExec=t\n",
+        );
+        entry.languages = vec!["de".into()];
+        assert_eq!(entry.description(), "Tool - Editor");
+    }
+
+    #[test]
+    fn a_value_that_is_not_utf8_is_refused_alone_as_gkeyfile_refuses_it() {
+        // A legacy entry with a Latin-1 Comment[fr]: GKeyFile loads the
+        // file, and g_key_file_get_string refuses that value alone.
+        let file = std::env::temp_dir().join(format!("nova-launch-latin1-{}", std::process::id()));
+        fs::write(
+            &file,
+            b"[Desktop Entry]\nName=Tool\nComment[fr]=Caf\xe9\nGenericName=Editor\n\
+              GenericName[fr]=\xc9diteur\nExec=tool go\n",
+        )
+        .unwrap();
+        let mut entry = Entry::read(&file).unwrap();
         let _ = fs::remove_file(&file);
+        assert_eq!(entry.exec(None).unwrap(), words(&["tool", "go"]));
+        entry.languages = vec!["fr".into()];
+        assert_eq!(entry.description(), "Tool - Editor");
+        // That byte in Exec leaves Exec unread, as GLib leaves it.
+        let entry = Entry::from_bytes(b"[Desktop Entry]\nExec=caf\xe9\n").unwrap();
+        assert!(entry.exec(None).is_err());
+        // In a group's or key's name GKeyFile takes it; in a key's language it
+        // refuses the file.
+        let entry =
+            Entry::from_bytes(b"[Desktop Entry]\nK\xe9y=1\nExec=t\n[Gr\xe9]\nX=1\n").unwrap();
+        assert_eq!(entry.exec(None).unwrap(), words(&["t"]));
+        assert!(Entry::from_bytes(b"[Desktop Entry]\nExec=t\nName[x\xe9]=1\n").is_err());
     }
 
     #[test]

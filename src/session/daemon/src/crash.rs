@@ -624,6 +624,23 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_with_a_value_that_is_not_utf8_keeps_its_other_values() {
+        // A legacy entry with a Latin-1 Comment[fr]: GKeyFile loads it, and
+        // refuses that value alone, so a crash notice keeps the app's name
+        // and icon.
+        let dir = scratch("latin1");
+        let file = dir.join("legacy.desktop");
+        fs::write(
+            &file,
+            b"[Desktop Entry]\nName=Legacy\nComment[fr]=Caf\xe9\nIcon=legacy\nExec=legacy\n",
+        )
+        .unwrap();
+        assert_eq!(entry_value(&file, "Name").as_deref(), Some("Legacy"));
+        assert_eq!(entry_value(&file, "Icon").as_deref(), Some("legacy"));
+        assert_eq!(entry_value(&file, "Comment[fr]"), None);
+    }
+
+    #[test]
     fn an_app_whose_window_a_crash_took_away_is_said_with_reopen_as_the_menu_opens_it() {
         let dir = scratch("crash");
         let mut fake = Fake::new(&dir);

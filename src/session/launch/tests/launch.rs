@@ -798,6 +798,28 @@ fn the_last_copy_of_an_exec_is_what_runs_as_flatpak_rewrites_it() {
 }
 
 #[test]
+fn a_legacy_entry_with_a_latin1_comment_launches_as_glib_launches_it() {
+    // GKeyFile loads a file whatever bytes are in it, and refuses a value
+    // that is not UTF-8 only when it is read: the Latin-1 Comment[fr] of an
+    // old entry leaves its Exec as it is.
+    let Some(private) = PrivateBus::start() else {
+        return;
+    };
+    let _fake = systemd(&private.address, Answer::Done);
+    let world = World::new();
+    world.app("legacy");
+    let path = world.entry("legacy.desktop", "");
+    fs::write(
+        &path,
+        b"[Desktop Entry]\nName=Legacy\nComment=Old\nComment[fr]=Caf\xe9\nExec=legacy go\n",
+    )
+    .unwrap();
+    let run = world.launch(&private.address, &["--", "legacy.desktop"]);
+    assert!(run.status.success(), "{}", text(&run.stderr));
+    assert_eq!(world.out("legacy").last().unwrap(), "arg:go");
+}
+
+#[test]
 fn an_exec_is_split_as_glib_splits_it_single_quotes_and_all() {
     let Some(private) = PrivateBus::start() else {
         return;
