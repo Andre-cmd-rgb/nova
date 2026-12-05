@@ -15,8 +15,9 @@
 # image's own unless one is given) or the next free name
 # (nova-user-dir --publish); the image itself is left as it is. Written over
 # by its name in Pictures, an edit went through a link an app that may write
-# Pictures put there (~/.bashrc, written over with the picture). The image is copied as it is, never through a link
-# (cp -P, which opens it O_NOFOLLOW): one there is refused. A Flatpak editor
+# Pictures put there (~/.bashrc, written over with the picture). The image
+# is copied as it is, never through a link (cp -P, which opens it
+# O_NOFOLLOW): one there is refused. A Flatpak editor
 # (an exported wrapper such as org.gimp.GIMP, or the app's id), whose
 # sandbox has no $XDG_RUNTIME_DIR, is shown the copy through the document
 # portal, to that app alone and for this session (flatpak document-export
@@ -24,12 +25,14 @@
 # own in Pictures instead, 0700 or not, every app given Pictures, the home
 # or the host would see and may write: one could swap the copy for a link
 # while it is open, and an editor given the host would save through it.
-# An editor that
-# hands the file to a window it already has (GIMP, Krita) ends at once and
-# edits the copy later: an editor other than satty that ends with the copy
-# as it was is waited for, the copy kept until its edit is saved, which is
-# then moved in as any other, or until logout. satty edits in the window it
-# opens here: closed unsaved, nothing was edited.
+#
+# An editor that hands the file to a window it already has (GIMP, Krita)
+# ends at once and edits the copy later: one other than satty that ended
+# well within NOVA_IMAGE_EDIT_HANDOFF seconds (5), the copy as it was, is
+# waited for, for its edit saved, which is then moved in as any other, or
+# for NOVA_IMAGE_EDIT_WAIT seconds (an hour) at most. An editor open longer
+# than that, closed with nothing saved, edited nothing: the copy goes at
+# once, as it does after satty. One that is not there to run is said.
 #
 # The editor and the move after it run in a scope of their own (nova-launch),
 # so that the shell, which runs this from a notification, can restart
@@ -69,9 +72,10 @@ if ! cp -P -- "$image" "$copy" 2>/dev/null || [[ ! -f $copy || -L $copy ]]; then
 fi
 cp -- "$copy" "$private/before"
 
+started=$SECONDS status=0
 if [[ $editor == satty ]]; then
   # satty's own notification would say the copy's path.
-  satty --filename "$copy" --output-filename "$copy" --copy-command wl-copy --disable-notifications || true
+  satty --filename "$copy" --output-filename "$copy" --copy-command wl-copy --disable-notifications || status=$?
 else
   shown=$copy run=("$editor")
   app=${editor##*/}
@@ -83,7 +87,12 @@ else
     fi
     command -v -- "$editor" >/dev/null || run=(flatpak run "$app")
   fi
-  "${run[@]}" "$shown" || true
+  "${run[@]}" "$shown" || status=$?
+fi
+took=$((SECONDS - started))
+if ((status == 126 || status == 127)); then
+  say "The image was not opened" "The editor $editor was not found, or cannot be run."
+  exit 1
 fi
 
 # Whether an edit is saved in the copy: a file of its own, not the image.
@@ -91,11 +100,16 @@ edited() {
   [[ -f $copy && ! -L $copy ]] && ! cmp -s -- "$copy" "$private/before"
 }
 
-# Waits for an edit saved in the copy, written to its end: the same on two
-# looks a second apart.
+# Seconds from the environment (for the tests), or the default.
+seconds() { # value default
+  if [[ $1 =~ ^[0-9]{1,6}$ ]]; then echo "$1"; else echo "$2"; fi
+}
+
+# Waits for an edit saved in the copy, written to its end (the same on two
+# looks a second apart), for NOVA_IMAGE_EDIT_WAIT seconds at most.
 wait_for_edit() {
-  local seen='' now
-  while sleep 1; do
+  local seen='' now until=$((SECONDS + $(seconds "${NOVA_IMAGE_EDIT_WAIT:-}" 3600)))
+  while ((SECONDS < until)) && sleep 1; do
     now=''
     if edited; then now=$(stat -c '%i %s %y' -- "$copy" 2>/dev/null) || now=''; fi
     [[ -n $now && $now == "$seen" ]] && return 0
@@ -105,8 +119,11 @@ wait_for_edit() {
 }
 
 if ! edited; then
-  # satty closed unsaved: nothing to move.
-  [[ $editor == satty ]] && exit 0
+  # Closed with nothing saved: satty, or an editor open for a while. Only
+  # one that ended at once, and well, handed the file on.
+  if [[ $editor == satty ]] || ((status != 0 || took > $(seconds "${NOVA_IMAGE_EDIT_HANDOFF:-}" 5))); then
+    exit 0
+  fi
   wait_for_edit || exit 0
 fi
 # A folder given may not be there yet: Pictures, for a clipboard image, on

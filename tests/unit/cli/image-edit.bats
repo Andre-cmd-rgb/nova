@@ -87,6 +87,37 @@ edit() { "$REPO_ROOT/src/cli/bin/nova-image-edit" "$@"; }
   [ "$(ls "$SHOTS")" = shot.png ]
 }
 
+# pinta, or GIMP not yet running: open until it is closed, and closed with
+# nothing saved. Waited for, each such Edit left a process, the copy and the
+# image in the runtime folder, until logout (recheck187).
+@test "an editor open past the hand-off time, closed with nothing saved: nothing waited for" {
+  stub pinta 'echo "pinta $*" >>"$CALLS"; /usr/bin/sleep 1.2'
+  NOVA_IMAGE_EDIT_HANDOFF=0 run timeout 20 "$REPO_ROOT/src/cli/bin/nova-image-edit" "$SHOTS/shot.png" pinta
+  [ "$status" -eq 0 ]
+  grep -q '^pinta' "$CALLS"
+  [ "$(ls "$SHOTS")" = shot.png ]
+  fails grep -q '^notify' "$CALLS"
+  [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
+}
+
+@test "an editor that hands the file on and never saves is waited for a while, not until logout" {
+  stub gimp 'echo "gimp $*" >>"$CALLS"'
+  NOVA_IMAGE_EDIT_WAIT=2 run timeout 20 "$REPO_ROOT/src/cli/bin/nova-image-edit" "$SHOTS/shot.png" gimp
+  [ "$status" -eq 0 ]
+  [ "$(ls "$SHOTS")" = shot.png ]
+  [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
+}
+
+# A name mistyped, or an editor since removed: nothing opened, and that was
+# never said.
+@test "an editor that is not there: nothing opened, and that said" {
+  run timeout 20 "$REPO_ROOT/src/cli/bin/nova-image-edit" "$SHOTS/shot.png" no-such-editor
+  [ "$status" -eq 1 ]
+  grep -qx "notify -u critical -- The image was not opened The editor no-such-editor was not found, or cannot be run." "$CALLS"
+  [ "$(ls "$SHOTS")" = shot.png ]
+  [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
+}
+
 # An app given Pictures that swaps the screenshot for a link before Edit is
 # clicked: satty wrote its edit through it, over the file it led to.
 @test "a link swapped in before Edit leaves its target intact" {
