@@ -195,8 +195,13 @@ with open(sys.argv[1], "rb") as f:
             if not byte:
                 break
             marker = byte[0]
-            if marker == 0x01 or 0xD0 <= marker <= 0xD9:
+            if marker == 0x01 or 0xD0 <= marker <= 0xD7:
                 continue
+            # A marker libjpeg reads otherwise ends the walk, the size
+            # unknown: FF 00 is to it no marker but a byte it skips, and a
+            # segment read here would hide the frame it then decodes.
+            if not (0xC0 <= marker <= 0xCF and marker != 0xC8 or 0xDB <= marker <= 0xDD or 0xE0 <= marker <= 0xEF or marker == 0xFE):
+                break
             size = f.read(2)
             if len(size) < 2:
                 break
@@ -207,7 +212,7 @@ with open(sys.argv[1], "rb") as f:
                     h, w = struct.unpack(">HH", frame[1:5])
                     say(w, h)
                 break
-            if marker == 0xDA or length < 2:
+            if length < 2:
                 break
             f.seek(length - 2, 1)
 sys.exit(1)
