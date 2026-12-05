@@ -45,7 +45,8 @@ finds() { # name head line
   for use in 'dir=${XDG_CACHE_HOME:-$HOME/.cache}/nova' 'dir=~/.cache/nova' 'dir="${HOME}/.cache"' \
     'mkdir -p "$HOME/.cache"' 'a=$HOME/.cache;' 'b=$(ls ~/.cache)' 'files=(~/.cache)' 'd="$HOME"/.cache&& echo' \
     "e='/home/a/.cache'" "f='.cache/nova'" 'c=$(systemd-path user-cache)/nova' 'g=$CACHE_DIRECTORY/x' \
-    'cd "$HOME" && cd .cache/nova' 'd=.cache' 'x=(.cache)' 'y: .cache' '.cache/nova/x'; do
+    'cd "$HOME" && cd .cache/nova' 'd=.cache' 'x=(.cache)' 'y: .cache' '.cache/nova/x' \
+    'mkdir -p "$HOME"/{.cache,.config}/nova' 'rm -rf ~/{.config,.cache}'; do
     finds new-script $'#!/bin/bash\nset -euo pipefail\n' "$use"
   done
 }
@@ -56,7 +57,9 @@ finds() { # name head line
     '    let dir = format!("{home}/.cache/nova");' '    let dir = dirs::cache_dir();' '    let dir = glib::user_cache_dir();' \
     '    let dir = std::env::var_os("CACHE_DIRECTORY");' '    *dir = home.join(".cache");' \
     '    let dir = paths.cache.join("thumbnails");' '    /* old */ let dir = home.join(".cache");' \
-    '    */ let dir = home.join(".cache");' '    * a block */ let dir = home.join(".cache");'; do
+    '    */ let dir = home.join(".cache");' '    * a block */ let dir = home.join(".cache");' \
+    '    let dir = opt.or_else(dirs::cache_dir);' '    let dir = xdg::BaseDirectories::new()?.get_cache_home();' \
+    '    let file = base.place_cache_file("nova/x")?;' '    let file = base.find_cache_file("nova/x");'; do
     finds new.rs $'fn main() {\n' "$use"
   done
 }
@@ -74,7 +77,10 @@ finds() { # name head line
   finds new2.js $'function dir(home) {\n' '  return `${home}/.cache/nova`'
 }
 
-@test "each spelling of the cache in Lua, units, drop-ins, rules, templates, awk and packaging's files fails" {
+@test "each spelling of the cache in Python, Lua, units, drop-ins, rules, templates, awk and packaging's files fails" {
+  finds new.py $'import platformdirs\n' 'dir = platformdirs.user_cache_path("nova")'
+  finds new2.py $'import platformdirs\n' 'dir = platformdirs.user_cache_dir("nova")'
+  finds new3.py $'import os\n' 'from xdg_base_dirs import xdg_cache_home'
   finds new.lua '' 'local dir = os.getenv("XDG_CACHE_HOME")'
   # systemd's %C, a user unit's cache, and its CacheDirectory.
   finds nova-x.service $'[Service]\n' 'ExecStart=/usr/bin/nova-x %C/nova/x'
@@ -106,7 +112,7 @@ finds() { # name head line
   printf '# ~/.cache\n[Action]\nExec = /usr/bin/true\n' >"$SCRATCH/commented.hook"
   printf '# ~/.cache\n// ~/.cache\nACTION=="add"\n' >"$SCRATCH/commented.rules"
   # Nor does a word that only has "cache" in it.
-  printf '#!/bin/bash\nset -euo pipefail\nmy_cache=1 x=a.cache cached=$HOME/.cached pacman_cache=/var/cache/pacman\n' >"$SCRATCH/words"
+  printf '#!/bin/bash\nset -euo pipefail\nmy_cache=1 x=a.cache cached=$HOME/.cached pacman_cache=/var/cache/pacman get_cache_size=1 a,b.cached=1\n' >"$SCRATCH/words"
   run "$LINT" "$SCRATCH/commented" "$SCRATCH/commented.rs" "$SCRATCH/Commented.qml" "$SCRATCH/commented.lua" \
     "$SCRATCH/commented.service" "$SCRATCH/commented.hook" "$SCRATCH/commented.rules" "$SCRATCH/words"
   [ "$status" -eq 0 ]

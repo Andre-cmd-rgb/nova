@@ -20,13 +20,18 @@
 #   XDG_CACHE_HOME                     the variable
 #   /.cache "'.cache `.cache           a path's .cache, then no more of a
 #                                      name (~/.cache, $HOME/.cache;, ".cache")
-#   .cache after a blank, =, ( or :,   the same, bare (cd .cache, d=.cache)
-#     or at a line's start
+#   .cache after a blank, =, (, :, {   the same, bare (cd .cache, d=.cache,
+#     or , or at a line's start          $HOME/{.cache,x})
 #   paths.cache                        the theme's folder of it
 #   CacheLocation cacheDir cachePath   Qt's and Quickshell's
 #   CacheDirectory= CACHE_DIRECTORY    systemd's, and %C in a unit or drop-in
 #   user-cache                         systemd-path's
-#   cache_dir(                         Rust's dirs and glib
+#   cache_dir                          Rust's dirs (called or passed), glib's,
+#                                      Python's platformdirs
+#   get_cache_home place_cache_file    Rust's xdg crate (get_, place_, find_,
+#                                      create_, list_cache_home, _file(s),
+#                                      _directory)
+#   user_cache_path xdg_cache_home     Python's platformdirs, xdg-base-dirs
 #
 # on a line that is not a comment: // in Rust, QML, JavaScript, CSS, JSON
 # and C, and a /* … */ or a block's "* " line with nothing after its */;
@@ -81,8 +86,9 @@ LIST
 SELF=tools/lint-cache
 
 # A use; in a unit or a drop-in, %C too.
-USE='XDG_CACHE_HOME|[/"'\''`]\.cache([^[:alnum:]_-]|$)|(^|[[:space:]=(:])\.cache([^[:alnum:]_-]|$)|paths\.cache\b'
-USE+='|CacheLocation|cacheDir|cachePath|CacheDirectory=|CACHE_DIRECTORY|user-cache|cache_dir\('
+USE='XDG_CACHE_HOME|[/"'\''`]\.cache([^[:alnum:]_-]|$)|(^|[[:space:]=(:{,])\.cache([^[:alnum:]_-]|$)|paths\.cache\b'
+USE+='|CacheLocation|cacheDir|cachePath|CacheDirectory=|CACHE_DIRECTORY|user-cache|cache_dir\b'
+USE+='|\b(get|place|find|create|list)_cache_(home|files?|directory)\b|user_cache_path|xdg_cache_home'
 UNIT_USE="$USE|%C"
 
 # Comments, at a line's start: //, and a /* … */ or a block's "* " line
