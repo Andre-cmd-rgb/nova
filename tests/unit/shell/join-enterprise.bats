@@ -833,7 +833,7 @@ notes.crt" ]
   eventually no_trace
 }
 
-@test "the check of a certificate of root's, as it runs where no user namespace can be made (CI's container): one in a folder with the sticky bit, or below one, or on a FUSE filesystem or one of the kernel's, is copied, never taken by its path; one below no such folder is taken by its path" {
+@test "the check of a certificate of root's, as it runs where no user namespace can be made (CI's container): one in a folder with the sticky bit, or below one, or on a FUSE, network or kernel's filesystem, is copied, never taken by its path; one below no such folder is taken by its path" {
   # The script's own check, the user's uid counted as root's: the user's
   # files stand in for root's, with no namespace to map them.
   source <(sed -n '/^roots=" 0 "$/p; /^root_unmapped() {/,/^}/p; /^\[\[ ! \${NOVA_TEST_ROOT_UID-}/p; /^kept() {/,/^}/p; /^by_root() {/,/^}/p; /^found() {/,/^}/p; /^certs_kept() {/,/^}/p' "$join")
@@ -857,12 +857,13 @@ notes.crt" ]
     field=([802-1x.ca-cert]=$HOME/etc/uni-ca.pem)
     found
     [ "$ca_by_path" = 1 ]
-    # But not on a filesystem whose owners are what a program says (the
-    # user's sshfs), or one of the kernel's mounted elsewhere, as stat -f
-    # says they are: copied.
-    mkdir -m 755 "$HOME/fuse" "$HOME/kernel"
+    # But not on a filesystem whose owners are what a program or a server
+    # says (the user's sshfs, an NFS share), or one of the kernel's
+    # mounted elsewhere, as stat -f says they are: copied.
+    mkdir -m 755 "$HOME/fuse" "$HOME/kernel" "$HOME/nfs"
     printf 'a certificate\n' >"$HOME/fuse/uni-ca.pem"
     printf 'a certificate\n' >"$HOME/kernel/uni-ca.pem"
+    printf 'a certificate\n' >"$HOME/nfs/uni-ca.pem"
     cat >"$SCRATCH/bin/stat" <<STAT
 #!/bin/bash
 [[ " \$* " == *' -f '* ]] || exec /usr/bin/stat "\$@"
@@ -874,6 +875,7 @@ for path in "\${paths[@]}"; do
   case \$path in
     "$HOME/fuse" | "$HOME/fuse/"*) echo fuse ;;
     "$HOME/kernel" | "$HOME/kernel/"*) echo proc ;;
+    "$HOME/nfs" | "$HOME/nfs/"*) echo nfs ;;
     *) /usr/bin/stat -f -c %T -- "\$path" || exit 1 ;;
   esac
 done
@@ -881,7 +883,7 @@ STAT
     chmod 755 "$SCRATCH/bin/stat"
     # This shell found stat before: it is to look for it again.
     hash -r
-    for cert in "$HOME/fuse/uni-ca.pem" "$HOME/kernel/uni-ca.pem"; do
+    for cert in "$HOME/fuse/uni-ca.pem" "$HOME/kernel/uni-ca.pem" "$HOME/nfs/uni-ca.pem"; do
       field=([802-1x.ca-cert]=$cert)
       found
       by_root "$ca_real"
@@ -953,18 +955,18 @@ STAT
   [ "$output" = saved:uni.it ]
 }
 
-@test "a folder of certificates, or a name in one, on a filesystem of the kernel's (proc, sysfs, devpts) mounted elsewhere than /proc, /sys and /dev, or on a FUSE one (sshfs), checks too little: what is there is each process's own, or anyone's, and a FUSE one's owners are what its program says" {
+@test "a folder of certificates, or a name in one, on a filesystem of the kernel's (proc, sysfs, devpts) mounted elsewhere than /proc, /sys and /dev, or on a FUSE one (sshfs) or a network one (NFS, SMB), checks too little: what is there is each process's own, or anyone's, and a FUSE or network one's owners are what its program or server says" {
   if sticky_above "$HOME"; then
     needs "a home with no folder with the sticky bit above it (a TMPDIR not below /tmp)"
   fi
   c=$(find /etc/ssl/certs -maxdepth 1 -name '*.0' | head -n 1)
   [ -n "$c" ]
-  mkdir -m 755 "$HOME/remote" "$HOME/kernel" "$HOME/devices" "$HOME/local" "$HOME/via"
-  for dir in remote kernel devices local; do cp "$c" "$HOME/$dir/c.pem"; done
+  mkdir -m 755 "$HOME/remote" "$HOME/kernel" "$HOME/devices" "$HOME/nfs" "$HOME/cifs" "$HOME/smb2" "$HOME/local" "$HOME/via"
+  for dir in remote kernel devices nfs cifs smb2 local; do cp "$c" "$HOME/$dir/c.pem"; done
   # A name in a folder of the user's own that leads onto the FUSE one.
   ln -s "$HOME/remote/c.pem" "$HOME/via/c.pem"
   # As stat reads them: the user's sshfs, arch-chroot's /mnt/proc, a
-  # devpts elsewhere.
+  # devpts elsewhere, NFS and SMB shares (named nfs, cifs and smb2).
   cat >"$SCRATCH/bin/stat" <<STAT
 #!/bin/bash
 [[ " \$* " == *' -f '* ]] || exec /usr/bin/stat "\$@"
@@ -977,12 +979,15 @@ for path in "\${paths[@]}"; do
     "$HOME/remote" | "$HOME/remote/"*) echo fuse ;;
     "$HOME/kernel" | "$HOME/kernel/"*) echo proc ;;
     "$HOME/devices" | "$HOME/devices/"*) echo devpts ;;
+    "$HOME/nfs" | "$HOME/nfs/"*) echo nfs ;;
+    "$HOME/cifs" | "$HOME/cifs/"*) echo cifs ;;
+    "$HOME/smb2" | "$HOME/smb2/"*) echo smb2 ;;
     *) /usr/bin/stat -f -c %T -- "\$path" || exit 1 ;;
   esac
 done
 STAT
   chmod 755 "$SCRATCH/bin/stat"
-  for one in remote kernel devices via local; do
+  for one in remote kernel devices nfs cifs smb2 via local; do
     rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
     profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 '' no '' yes "802-1x.ca-path=$HOME/$one;802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
     run "$join" look eduroam </dev/null

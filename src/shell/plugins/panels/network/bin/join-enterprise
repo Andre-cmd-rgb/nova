@@ -66,24 +66,24 @@
 # of 0700), named by the uuid of the profile it is for: wpa_supplicant
 # reads it at every sign-in, and the other tool may change or remove its
 # own. A file of root's (the system's bundle,
-# /etc/ssl/certs/ca-certificates.crt, as school guides give it) is taken
-# by its path, which no one else can change: a copy would go on trusting
-# an authority the system has since dropped. One of root's in a folder
-# with the sticky bit, or below one (/tmp), is copied as the user's are:
-# once it is gone, as /tmp's files go after 10 days, anyone could make a
-# file of its name; so is one on a FUSE filesystem (sshfs), whose owners
-# are what the program serving it says. A certificate or a folder of them
-# is named in Nova's profile where its links lead, as the one checked and
-# copied is: a link on the way, in a folder someone else can change, could
-# be pointed elsewhere after the join, and NetworkManager would read that
-# as root at every sign-in. What is checked there is the path found, as it
-# is: it must still lead to itself, through no link, when it is read, so
-# the certificate checked is the one copied or named. A file with nothing
-# in it (a file of the kernel's,
-# /proc/self/environ, says so), one to copy bigger than 1 MB, and one only
-# root can read (one NetworkManager was given as bytes, which it keeps
-# beside its profile) are no certificate to take, and such a profile
-# counts for nothing. A folder of certificates is taken by its path.
+# /etc/ssl/certs/ca-certificates.crt, as school guides give it) is taken by
+# its path, which no one else can change: a copy would go on trusting an
+# authority the system has since dropped. One of root's in a folder with the
+# sticky bit, or below one (/tmp), is copied as the user's are: once it is
+# gone, as /tmp's files go after 10 days, anyone could make a file of its
+# name; so is one on a FUSE or network filesystem (sshfs, NFS, SMB), whose
+# owners are what the program or server serving it says. A certificate or a
+# folder of them is named in Nova's profile where its links lead, as the one
+# checked and copied is: a link on the way, in a folder someone else can
+# change, could be pointed elsewhere after the join, and NetworkManager
+# would read that as root at every sign-in. What is checked there is the
+# path found, as it is: it must still lead to itself, through no link, when
+# it is read, so the certificate checked is the one copied or named. A file
+# with nothing in it (a file of the kernel's, /proc/self/environ, says so),
+# one to copy bigger than 1 MB, and one only root can read (one
+# NetworkManager was given as bytes, which it keeps beside its profile) are
+# no certificate to take, and such a profile counts for nothing. A folder of
+# certificates is taken by its path.
 # What makes a profile check too little, a check anyone on the computer
 # can undo:
 # - its certificate, a file, owned by anyone but root and the user, or
@@ -106,11 +106,14 @@
 #   in, the one each ".." leaves, and where the way ends (where it leads
 #   to nothing yet, the folder that would hold it);
 # - that folder where its links lead, or the way of a name in it, in
-#   /proc, /sys or /dev, or on a filesystem of the kernel's (proc, sysfs,
-#   devpts) mounted elsewhere (arch-chroot's /mnt/proc), or on a FUSE one
-#   (sshfs): what a name there leads to is each process's own
-#   (/proc/self), or anyone's to make (a terminal in /dev/pts), and a FUSE
-#   one's owners and modes are what the program serving it says;
+#   /proc, /sys or /dev, or on any filesystem but a local disk's or
+#   memory's (btrfs, ext4, xfs, f2fs, bcachefs, tmpfs, overlayfs,
+#   squashfs, erofs): one of the kernel's (proc, sysfs, devpts) mounted
+#   elsewhere (arch-chroot's /mnt/proc), where what a name leads to is
+#   each process's own (/proc/self) or anyone's to make (a terminal in
+#   /dev/pts); a FUSE one (sshfs) or a network one (NFS, SMB), whose
+#   owners and modes are what the program or the server serving it says,
+#   and whose files anyone who can write to the share can change;
 # - its certificate or folder of them, leading nowhere the user can see,
 #   whose way, taken so as far as the user can see, passes through or ends
 #   in a folder owned or writable so, one with the sticky bit too (another
@@ -624,12 +627,14 @@ kept() { # [-f] how path...
     fi
   done
   ((${#at[@]} + ${#written[@]})) || return 2
-  # Named, nothing where links lead is in /proc, /sys or /dev, or on such
-  # a filesystem of the kernel's mounted elsewhere (arch-chroot's
-  # /mnt/proc): what is there is each process's own (/proc/self), or
-  # anyone's to make (a terminal in /dev/pts), whoever owns the folder.
-  # Nor on a FUSE one (sshfs): its owners and modes are what the program
-  # serving it says, another computer's root shown as this one's.
+  # Named, nothing where links lead is in /proc, /sys or /dev, or on any
+  # filesystem but a local disk's or memory's: not one of the kernel's
+  # mounted elsewhere (arch-chroot's /mnt/proc), where what is there is
+  # each process's own (/proc/self), or anyone's to make (a terminal in
+  # /dev/pts), whoever owns the folder; nor a FUSE one (sshfs) or a
+  # network one (NFS, SMB), whose owners and modes are what the program or
+  # the server serving it says, another computer's root shown as this
+  # one's, and anyone who can write to the share can change what is there.
   if [[ $how == named ]]; then
     for line in "${!at[@]}"; do
       case $line in /proc | /proc/* | /sys | /sys/* | /dev | /dev/*) return 1 ;; esac
@@ -638,7 +643,7 @@ kept() { # [-f] how path...
     mapfile -t stats < <(stat -f -c %T -- "${paths[@]}" 2>/dev/null)
     ((${#stats[@]} == ${#paths[@]})) || return 1
     for line in "${stats[@]}"; do
-      case $line in proc | sysfs | devpts | devtmpfs | fuse | fuseblk | fusectl) return 1 ;; esac
+      case $line in btrfs | ext2/ext3 | xfs | f2fs | bcachefs | tmpfs | overlayfs | squashfs | erofs) ;; *) return 1 ;; esac
     done
     stats=()
   fi
