@@ -364,17 +364,26 @@ function realPaths(output, paths) {
   return out
 }
 
-// The hidden parts of a path, each part that begins with a dot; from home
-// on where it is in home (as home is written or as its real path), as
-// filechooser.rs's Bounds::hidden_parts.
-function hiddenParts(path, home, realHome) {
+// The hidden folders on a path, each by its place: the path to it, up to
+// a part that begins with a dot; from home on where it is in home (as home
+// is written or as its real path), as "~/…", as filechooser.rs's
+// Bounds::hidden_places. A place, not a name: ~/Downloads/.ssh, a link to
+// ~/.ssh, is not ~/.ssh (recheck181).
+function hiddenPlaces(path, home, realHome) {
+  var at = ""
   var rest = path
   ;[home, realHome].some(function (h) {
     if (!h || h === "/" || (path !== h && path.indexOf(h + "/") !== 0)) return false
+    at = "~"
     rest = path.slice(h.length)
     return true
   })
-  return split(rest).filter(function (part) { return part.charAt(0) === "." })
+  var places = []
+  split(rest).forEach(function (part) {
+    at += "/" + part
+    if (part.charAt(0) === ".") places.push(at)
+  })
+  return places
 }
 
 // Whether <path> is home or a folder above it (/, /home), as home is
@@ -386,15 +395,16 @@ function holdsHome(path, home, realHome) {
 }
 
 // Whether <real>, what the path <shown> really is, is in a hidden folder
-// <shown> does not show, or is home or a folder above it, which <shown>
+// <shown> does not pass through (by its place, hiddenPlaces), or is home
+// or a folder above it, which <shown>
 // is not (a link ~/Downloads/Photos to home, whose folder pick would grant
 // all of it): nova-sessiond refuses such an answer, as an app could have
 // made the link (Bounds::unshown). It refuses too, and the window does not
 // ask about, a link into the runtime folder, to a folder above it, or into
 // /proc, /sys or /dev.
 function unshown(real, shown, home, realHome) {
-  var seen = hiddenParts(shown, home, realHome)
-  return hiddenParts(real, home, realHome).some(function (part) { return seen.indexOf(part) < 0 })
+  var seen = hiddenPlaces(shown, home, realHome)
+  return hiddenPlaces(real, home, realHome).some(function (place) { return seen.indexOf(place) < 0 })
     || (holdsHome(real, home, realHome) && !holdsHome(shown, home, realHome))
 }
 

@@ -51,7 +51,6 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
@@ -1092,7 +1091,7 @@ fn as_shown(real: &Path, home: &str) -> Option<String> {
 
 /// The real folder of <path>, with every link followed and no "." or ".."
 /// left, where the window may start at all: none of its parts hidden (from
-/// home on, where it is in home: Bounds::hidden_parts), and not in the
+/// home on, where it is in home: Bounds::hidden_places), and not in the
 /// runtime folder, /proc, /sys or /dev. Hidden folders (~/.config/autostart,
 /// ~/.local/share/applications, a project's .git/hooks) are where a file
 /// saved is read as settings, or run, and so is
@@ -1108,7 +1107,7 @@ fn open_folder(path: &str, bounds: &Bounds) -> Option<PathBuf> {
     let system = ["/proc", "/sys", "/dev"]
         .iter()
         .any(|s| real.starts_with(s));
-    (bounds.hidden_parts(&real).is_empty() && !bounds.in_runtime(&real) && !system).then_some(real)
+    (bounds.hidden_places(&real).is_empty() && !bounds.in_runtime(&real) && !system).then_some(real)
 }
 
 /// Where the window may start for an app that names <path>: its real
@@ -1163,22 +1162,32 @@ pub struct Bounds {
 }
 
 impl Bounds {
-    /// The hidden parts of <path>, each part that begins with a dot; from
-    /// home on, where it is in home (as home is written, or its real path),
-    /// so that a home that is itself in a hidden folder hides nothing.
-    fn hidden_parts<'a>(&self, path: &'a Path) -> Vec<&'a OsStr> {
+    /// The hidden folders on <path>, each by its place: the path to it, up
+    /// to a part that begins with a dot. From home on where it is in home
+    /// (as home is written, or its real path), as `~/…`, so that a home
+    /// that is itself in a hidden folder hides nothing and one folder is
+    /// one place however home is written. A place, not a name: the
+    /// window's `~/Downloads/.ssh` is not `~/.ssh` (recheck181).
+    fn hidden_places(&self, path: &Path) -> Vec<PathBuf> {
         let real_home = fs::canonicalize(&self.home).ok();
-        let rest = path
+        let in_home = path
             .strip_prefix(&self.home)
             .ok()
-            .or_else(|| real_home.as_deref().and_then(|h| path.strip_prefix(h).ok()))
-            .unwrap_or(path);
-        rest.components()
-            .filter_map(|part| match part {
-                Component::Normal(name) if name.as_encoded_bytes().starts_with(b".") => Some(name),
-                _ => None,
-            })
-            .collect()
+            .or_else(|| real_home.as_deref().and_then(|h| path.strip_prefix(h).ok()));
+        let (mut at, rest) = match in_home {
+            Some(rest) => (PathBuf::from("~"), rest),
+            None => (PathBuf::new(), path),
+        };
+        let mut places = Vec::new();
+        for part in rest.components() {
+            at.push(part);
+            if let Component::Normal(name) = part {
+                if name.as_encoded_bytes().starts_with(b".") {
+                    places.push(at.clone());
+                }
+            }
+        }
+        places
     }
 
     /// Whether <path> is in the runtime folder, as it is written or as its
@@ -1208,18 +1217,20 @@ impl Bounds {
 
     /// Whether <real>, what the window's <shown> path really is, is where
     /// the window did not show: in a hidden folder <shown> is not in (a
-    /// hidden part <shown> lacks); in the runtime folder <shown> is not;
+    /// hidden folder's place <shown> does not pass through: a link
+    /// `~/Downloads/.ssh` to `~/.ssh` shows a folder of that name, not that
+    /// folder); in the runtime folder <shown> is not;
     /// home, the runtime folder or a folder above one, which <shown> is not
     /// (a link `~/Downloads/Photos` to home, or to `/`: a folder pick would
     /// grant all of it, recheck165); or in `/proc`, `/sys` or `/dev`,
     /// where <shown> is not (a link to `/proc/self/environ`, which the
     /// portal's own process would read as its own).
     fn unshown(&self, real: &Path, shown: &Path) -> bool {
-        let seen = self.hidden_parts(shown);
+        let seen = self.hidden_places(shown);
         let kernel = |p: &Path| ["/proc", "/sys", "/dev"].iter().any(|k| p.starts_with(k));
-        self.hidden_parts(real)
+        self.hidden_places(real)
             .iter()
-            .any(|part| !seen.contains(part))
+            .any(|place| !seen.contains(place))
             || (self.in_runtime(real) && !self.in_runtime(shown))
             || (self.holds_guarded(real) && !self.holds_guarded(shown))
             || (kernel(real) && !kernel(shown))
@@ -3433,6 +3444,24 @@ mod tests {
         let why = granted(&open, &at("Downloads/env.txt")).unwrap_err();
         assert!(why.contains("did not show"), "{why}");
         assert!(granted(&open, "/proc/self/status").is_ok());
+        // A hidden folder is known by its place, not its name (recheck181):
+        // `~/Downloads/.ssh`, a link to `~/.ssh`, shows a folder named .ssh
+        // but not that one, so neither a folder pick of it nor a key opened
+        // through it is granted; nor a save into `~/.config/autostart`
+        // through `~/Downloads/.config`. The real one the window showed is.
+        let ssh = setup.home.join(".ssh");
+        fs::create_dir_all(&ssh).unwrap();
+        fs::write(ssh.join("id_ed25519"), "key").unwrap();
+        std::os::unix::fs::symlink(&ssh, at("Downloads/.ssh")).unwrap();
+        let why = granted(&folder, &at("Downloads/.ssh")).unwrap_err();
+        assert!(why.contains("did not show"), "{why}");
+        let why = granted(&open, &at("Downloads/.ssh/id_ed25519")).unwrap_err();
+        assert!(why.contains("did not show"), "{why}");
+        std::os::unix::fs::symlink(setup.home.join(".config"), at("Downloads/.config")).unwrap();
+        let why = granted(&save, &at("Downloads/.config/autostart/x.desktop")).unwrap_err();
+        assert!(why.contains("did not show"), "{why}");
+        let key = ssh.join("id_ed25519").to_string_lossy().into_owned();
+        assert_eq!(granted(&open, &key), Ok(Value::strings(&[uri(&key)])));
     }
 
     /// With no $XDG_RUNTIME_DIR the runtime folder is guarded all the same,

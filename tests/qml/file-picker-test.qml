@@ -366,6 +366,18 @@ ShellRoot {
       && String(notAbove.answer) === "/h/Downloads/Photos" && String(linkCheck(["/h"], { home: "/h", paths: { "/h": "/h" }, links: [] }, "/h", "folder").answer) === "/h",
       "a folder through a link to home or to / is asked about; home itself, and a folder of the user's, are not: "
       + JSON.stringify([toHome, toRoot, notAbove]))
+    // recheck181: a hidden folder is known by its place, not its name:
+    // ~/Downloads/.ssh, a link to ~/.ssh, is asked about, and so is a save
+    // into ~/.config/autostart through ~/Downloads/.config; ~/.ssh shown
+    // as it is is not.
+    var sshFolder = linkCheck(["/h/Downloads/.ssh"], { home: "/h", paths: { "/h/Downloads/.ssh": "/h/.ssh" }, links: ["/h/Downloads/.ssh"] }, "/h", "folder")
+    var sshKey = linkCheck(["/h/Downloads/.ssh/id_ed25519"], { home: "/h", paths: { "/h/Downloads/.ssh/id_ed25519": "/h/.ssh/id_ed25519" }, links: ["/h/Downloads/.ssh"] }, "/h", "open")
+    var autostart = linkCheck(["/h/Downloads/.config/autostart/x.desktop"],
+      { home: "/h", paths: { "/h/Downloads/.config/autostart/x.desktop": "/h/.config/autostart/x.desktop" }, links: ["/h/Downloads/.config"] }, "/h", "save")
+    var ownKey = linkCheck(["/h/.ssh/id_ed25519"], { home: "/h", paths: { "/h/.ssh/id_ed25519": "/h/.ssh/id_ed25519" }, links: [] }, "/h", "open")
+    check(sshFolder.question === "“.ssh” is a link to ~/.ssh. Choose it?" && sshKey.question === "“.ssh” is a link to ~/.ssh. Open it?"
+      && autostart.question === "“.config” is a link to ~/.config. Save there?" && String(ownKey.answer) === "/h/.ssh/id_ed25519",
+      "a hidden folder is known by its place, not its name: " + JSON.stringify([sshFolder, sshKey, autostart, ownKey]))
     var oneLine = typeof m.oneLine === "function" ? m.oneLine : function (s) { return s }
     check(oneLine("Look\n\n here\u200b\u2028now ", 48) === "Look here now" && oneLine("x".repeat(100), 48) === "x".repeat(24) + "…" + "x".repeat(23)
       && oneLine("\ud83d\ude00".repeat(60), 48).length === 47 * 2 + 1,
