@@ -100,7 +100,9 @@
 #   time as the kernel takes it, passes through or below a folder that is
 #   so, one with the sticky bit too: the folder each link on the way is
 #   in, the one each ".." leaves, and where the way ends (where it leads
-#   to nothing yet, the folder that would hold it);
+#   to nothing yet, the folder that would hold it); or one whose way goes
+#   into /proc, /sys or /dev, where what a name leads to is each process's
+#   own (/proc/self) or anyone's to make (a terminal in /dev/pts);
 # - a path the check found where links lead that is gone, or is a link, by
 #   the time it reads its owner and mode: another account that can change
 #   a folder on the way can move it away for that moment, or swap a folder
@@ -509,13 +511,14 @@ names_server() {
 # gone, as /tmp's files go after 10 days, or add a certificate to a folder
 # of them. A folder named so has what is in it looked at too: each name
 # but those that begin with a dot (OpenSSL reads none), its way taken a
-# step at a time as the kernel takes it (follow, below). 1 when another
-# can change one, or when a path it found is gone, or a link, by the time
-# its owner and mode are read (another account that can change a folder
-# can move it away for that moment); 2 when it cannot be told, a path
-# given leading nowhere the user can see (root's own, or none), or to
-# what is gone once found: realpath finds /proc/self/... in its own folder
-# of /proc, gone as it ends.
+# step at a time as the kernel takes it (follow, below); and nothing
+# named may lead into /proc, /sys or /dev. 1 when another can change one,
+# or when a path it found is gone, or a link, by the time its owner and
+# mode are read (another account that can change a folder can move it
+# away for that moment); 2 when it cannot be told, a path given leading
+# nowhere the user can see (root's own, or none), or to what is gone once
+# found: realpath finds /proc/self/... in its own folder of /proc, gone as
+# it ends.
 kept() { # how path...
   local how=$1 one real line link owner mode type unseen=0 owners="$roots$EUID "
   local -a stats=()
@@ -582,6 +585,14 @@ kept() { # how path...
     fi
   done
   ((${#at[@]} + ${#written[@]})) || return 2
+  # Named, nothing where links lead is in /proc, /sys or /dev: what is
+  # there is each process's own (/proc/self), or anyone's to make (a
+  # terminal in /dev/pts), whoever owns the folder.
+  if [[ $how == named ]]; then
+    for line in "${!at[@]}"; do
+      case $line in /proc | /proc/* | /sys | /sys/* | /dev | /dev/*) return 1 ;; esac
+    done
+  fi
   ((!${#at[@]})) || mapfile -t stats < <(stat -c '%u %a %F' -- "${!at[@]}" 2>/dev/null)
   ((${#stats[@]} == ${#at[@]})) || return 1
   ((!${#written[@]})) || mapfile -t -O "${#stats[@]}" stats < <(stat -L -c '%u %a %F' -- "${!written[@]}" 2>/dev/null)

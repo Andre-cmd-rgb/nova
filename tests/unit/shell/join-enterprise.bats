@@ -832,7 +832,7 @@ notes.crt" ]
   eventually no_trace
 }
 
-@test "a folder of certificates with a name in it that leads through a folder others can change, followed a step at a time (a link's target read whole), or to nothing there yet, checks too little: that step could be pointed, or that name made, at a certificate of anyone's" {
+@test "a folder of certificates with a name in it that leads through a folder others can change, followed a step at a time (a link's target read whole), or to nothing there yet, or into /proc, /sys or /dev, checks too little: that step could be pointed, or that name made, at a certificate of anyone's" {
   ! sticky_above "$HOME" || skip "needs a home with no folder with the sticky bit above it (CI's is below /tmp)"
   c=$(find /etc/ssl/certs -maxdepth 1 -name '*.0' | head -n 1)
   [ -n "$c" ]
@@ -852,7 +852,7 @@ notes.crt" ]
   # the way would end at good/c.pem.
   ln -s "$HOME/good/c.pem"$'\n' "$HOME/good/hop"
   ln -s "$HOME/open/step" "$HOME/good/c.pem"$'\n'
-  for how in through relative later below-sticky below-open back line-break; do
+  for how in through relative later below-sticky below-open back line-break proc dev sys; do
     rm -rf "$HOME/cadir" "$HOME/nmcli-profiles" "$HOME/stub-calls"
     mkdir -m 700 "$HOME/cadir"
     case $how in
@@ -865,6 +865,12 @@ notes.crt" ]
       # is a link, ".." leads wherever that link does.
       back) ln -s "$HOME/open/f/../../good/c.pem" "$HOME/cadir/${c##*/}" ;;
       line-break) ln -s "$HOME/good/hop" "$HOME/cadir/${c##*/}" ;;
+      # Each process's own root: the system's for NetworkManager too, but
+      # what /proc/self leads to is whoever reads it.
+      proc) ln -s "/proc/self/root$c" "$HOME/cadir/${c##*/}" ;;
+      # A terminal not there yet: anyone who opens one gets that name.
+      dev) ln -s /dev/pts/987654 "$HOME/cadir/${c##*/}" ;;
+      sys) ln -s /sys/nova-test-none.pem "$HOME/cadir/${c##*/}" ;;
     esac
     profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 '' no '' yes "802-1x.ca-path=$HOME/cadir;802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
     run "$join" look eduroam </dev/null
