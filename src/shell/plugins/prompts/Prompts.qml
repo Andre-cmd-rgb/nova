@@ -82,6 +82,8 @@ Item {
   // until a frame synced after it came (<synced>) is drawn, and 0.8 s after.
   property bool held: false
   property bool synced: false
+  // Whether the 0.8 s are being counted: from that frame on, never before.
+  readonly property bool counting: holding.running
 
   readonly property bool shown: ask !== null && (current !== null || leaving)
   readonly property var fields: ask ? ask.fields : []
