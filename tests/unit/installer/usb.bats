@@ -698,6 +698,30 @@ STUB
   [ "$(ls -A "$NOVA_USB_ISO_COPIES" | wc -l)" -eq 3 ]
 }
 
+# W5 of the review of 2026-12-04: the writer's copy of the ISO shares no
+# blocks with it, as cp's reflink did on btrfs, so it needs the ISO's size
+# free in /var/tmp. A disk without that room is said before the first
+# question, and again by the writer before it copies, never as a failed
+# copy halfway.
+@test "without room in /var/tmp for the ISO's copy, nova usb says so before it asks or copies anything" {
+  release_plan
+  mkdir -p "$NOVA_USB_ISO_COPIES" "$SCRATCH/stubs"
+  printf '#!/bin/bash\n[[ $* == *"$NOVA_USB_ISO_COPIES"* ]] || exec /usr/bin/df "$@"\nprintf "%%s\\n" Avail 1\n' >"$SCRATCH/stubs/df"
+  chmod +x "$SCRATCH/stubs/df"
+  PATH=$SCRATCH/stubs:$PATH check_as_writer
+  [ "$status" -eq 1 ]
+  [[ $(said "$output") == *"nova usb copies the ISO into $NOVA_USB_ISO_COPIES before it writes the stick, which needs"*"and it has 1 B; nothing was written."* ]]
+  [ -z "$(ls -A "$NOVA_USB_ISO_COPIES")" ]
+  # The wizard's own check, as main makes it once it has the ISO.
+  run env PATH="$SCRATCH/stubs:$PATH" bash -c 'source "$1"; check_room "$2"' _ "$REPO_ROOT/installer/nova-usb" "$(stat -c %s "$ISO")"
+  [ "$status" -eq 1 ]
+  [[ $(said "$output") == *"and it has 1 B; nothing was written."* ]]
+  # With room, nothing is said.
+  run bash -c 'source "$1"; check_room 1' _ "$REPO_ROOT/installer/nova-usb"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 # What runs as root can only be read here: each writer checks its copy
 # before it touches the stick, and mounts that copy alone.
 @test "the writers mount no ISO but the copy checked_iso checked" {

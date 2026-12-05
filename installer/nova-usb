@@ -545,6 +545,7 @@ main() {
     ISO_SIGNED=1
   fi
   ISO_SIZE=$(stat -c %s -- "$ISO") || die "could not read $ISO"
+  check_room "$ISO_SIZE"
 
   wizard
 
@@ -652,6 +653,20 @@ drop_old_copies() {
   done
 }
 
+# Dies unless ISO_COPIES has room for the writer's copy of an ISO of
+# <bytes> (checked_iso), which takes a whole one: dd shares no blocks, as
+# cp's reflink did on btrfs, so some 3.7 GB in /var/tmp (the review of
+# 2026-12-04, W5). The wizard asks before its first question, the writer
+# before it copies; where df cannot tell, the copy says it.
+check_room() { # bytes
+  local free
+  free=$(df --output=avail -B1 -- "$ISO_COPIES" 2>/dev/null | tail -n 1) || return 0
+  free=${free//[[:space:]]/}
+  [[ $free =~ ^[0-9]+$ ]] || return 0
+  ((free < $1)) || return 0
+  die "nova usb copies the ISO into $ISO_COPIES before it writes the stick, which needs $(human_size "$1") free there, and it has $(human_size "$free"); nothing was written."
+}
+
 # The ISO the plan names, copied into a folder of root's own and checked
 # there; the copy is ISO_CHECKED, the only ISO the writer mounts. Where the
 # wizard checked it, in the account's cache or wherever --iso found it, any
@@ -690,6 +705,7 @@ checked_iso() { # plan
   info "Checking ${iso##*/}"
   # Said plainly where it shows; what is copied is checked all the same.
   [[ -f $iso && ! -L $iso ]] || die "$iso is not a file; nothing was written."
+  check_room "$bytes"
   copy_file "$iso" "$copy" "$bytes" ||
     die "could not copy $iso into $ISO_COPIES (is there room for it?); nothing was written."
   if ((signed)); then

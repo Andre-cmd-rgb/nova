@@ -12,7 +12,7 @@ The newest [release](https://github.com/Andre-cmd-rgb/nova/releases/latest) has 
 
 ## Making the stick
 
-**On an Arch-based system**, use `nova-usb`. It downloads the ISO, checks it against Nova's signing key, writes the stick and reads it back.
+**On an Arch-based system**, use `nova-usb`. It downloads the ISO, checks it against Nova's signing key, writes the stick and reads it back. It needs room for the ISO twice: once in your cache (`~/.cache/nova/usb`), and once in `/var/tmp`, where it copies the ISO to check it before it writes (some 3.7 GB each). Without that room in `/var/tmp` it says so before its first question.
 
 ```sh
 sudo pacman -S gum          # the screens nova-usb asks with (on Nova: nova usb)
