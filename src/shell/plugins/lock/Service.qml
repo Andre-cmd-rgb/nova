@@ -77,9 +77,10 @@ Item {
   // Quickshell makes them, one for a screen plugged in under the lock too,
   // and Hyprland draws no window under the lock on any screen (Nova never
   // sets its session_lock_xray), so a display plugged in while the screen is
-  // locked shows black until its surface is up, then the lock, never the
-  // desktop. Listed here, in the order they came, so that `nova-shell lock
-  // status` and the tests can say which screens the lock covers.
+  // locked shows Hyprland's own dark placeholder until its surface is up,
+  // then the lock, never the desktop. Listed here, in the order they came,
+  // so that `nova-shell lock status` and the tests can say which screens the
+  // lock covers.
   property var surfaces: []
 
   // The names of the screens a lock surface is on, sorted.
