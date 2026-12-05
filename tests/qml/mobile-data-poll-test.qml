@@ -134,6 +134,13 @@ ShellRoot {
   }
 
   FileView {
+    id: holdFile
+    path: test.home + "/mobile-hold"
+    blockWrites: true
+    printErrors: false
+  }
+
+  FileView {
     id: ownerFile
     path: test.home + "/mm-owner"
     blockWrites: true
@@ -319,6 +326,26 @@ ShellRoot {
       when(() => count("meter wwan0", mark) >= 2, "shut, two samples of the counter", () => {
         check("shut, with backgroundStats: no latency kept", [service.pings, service.ping], [[], -1])
         holder.stats = false
+        lateAnswer()
+      })
+    })
+  }
+
+  // The panel opened, the helper asked for the latency answers only after
+  // it has shut (the stub holds its answer until told): a ping answered
+  // after the panel shut is no sample, which the panel would show, minutes
+  // old, as it opens next.
+  function lateAnswer() {
+    holdFile.setText("hold")
+    answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=5G\nsignal=61\nrx_bytes=2000\ntx_bytes=900\nping_ms=50\n"), () => {
+      mark = asked().length
+      holder.opened = true
+    })
+    when(() => count("info --verbose", mark) >= 1, "the panel open, the helper is asked for the latency", () => {
+      holder.opened = false
+      holdFile.setText("go")
+      when(() => service.info.signal === "61", "its answer, after the panel shut, is read", () => {
+        check("a ping answered after the panel shut is no sample", [service.pings, service.ping], [[], -1])
         turnOff()
       })
     })

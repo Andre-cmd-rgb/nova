@@ -4,12 +4,18 @@
 # and `toggle` notes that it ran in $HOME/mobile-ran, failing with the words
 # in $HOME/mobile-fail when there is such a file. Each `info`, `meter` and
 # `sms` is a line in $HOME/mobile-asked, with its arguments ("info
-# --verbose", "meter wwan0", "sms poll").
+# --verbose", "meter wwan0", "sms poll"). `info --verbose` answers late
+# while $HOME/mobile-hold says "hold": once it says otherwise.
 case $1 in
   info | meter | sms) echo "$*" >>"$HOME/mobile-asked" ;;
 esac
 case $1 in
-  info) cat "$HOME/mobile-info" 2>/dev/null ;;
+  info)
+    if [ "$2" = --verbose ]; then
+      while [ "$(cat "$HOME/mobile-hold" 2>/dev/null)" = hold ]; do sleep 0.1; done
+    fi
+    cat "$HOME/mobile-info" 2>/dev/null
+    ;;
   meter) cat "$HOME/mobile-meter" 2>/dev/null ;;
   toggle)
     echo toggle >>"$HOME/mobile-ran"
