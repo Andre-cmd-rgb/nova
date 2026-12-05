@@ -86,9 +86,9 @@
 # the whole host, which counts as outside one: nova-apps-install's git and
 # makepkg read none of the account's settings, but such an app could as
 # well change ~/.bashrc. Nothing in the file is read until it is
-# copied, as it is, into a folder only root can open: a link stays a link
-# and a FIFO a FIFO, neither followed nor read. The copy is what is checked
-# and installed (stage_packages). Root's own runs set neither variable:
+# copied into a folder only root can open, by a copy that follows no link
+# and waits for nothing (copy_file). The copy is what is checked and
+# installed (stage_packages). Root's own runs set neither variable:
 # nova-browser-install hands the package its throwaway user built in root's
 # /var/cache/private.
 # One that will not go in leaves the release in, and the update goes on to its
@@ -622,6 +622,8 @@ drop_retired() { # a command prefix for pacman
 
 # The apps nova apps install builds: the only packages --package takes.
 BUILT_APPS=(google-chrome visual-studio-code-bin)
+# The most a package of theirs may hold: Chrome's is some 460 MB unpacked.
+PACKAGE_MAX=$((4 * 1024 * 1024 * 1024))
 
 package_name() { # path
   local name=${1##*/}
@@ -680,14 +682,24 @@ names_itself() { # path
   [[ $(inner_name "$1") == "$(package_name "$1")" ]]
 }
 
+# Copies <file> to <copy>, a file root makes, reading no more than <max>
+# bytes and one more. dd opens the file with O_NOFOLLOW and O_NONBLOCK, so a
+# link or a folder is refused, never followed, and nothing makes root wait: a
+# FIFO gives what is in it already, and a file its owner holds a lease on
+# an error. cp -RP looked at the file first and opened it after, so a FIFO
+# swapped in between held root until something wrote to it (the review of
+# 2026-12-04, W2). Fails where dd does; the caller checks the size.
+copy_file() { # file copy max
+  dd if="$1" of="$2" iflag=nofollow,nonblock,count_bytes count=$(($3 + 1)) bs=1M conv=excl status=none 2> /dev/null
+}
+
 # Copied first, to where only root writes, and then checked: the copy, not
-# the file it came from, which its owner could change meanwhile. pacman reads
-# them long after, once the release is in, and reads the files that were
-# checked. cp -RP copies a link as a link and a FIFO or a device as one,
-# without following or reading it, so a file swapped for one after the
-# arguments were checked is refused, and never hangs root. Each copy must
-# name itself as its file does: a file named for Chrome with another package
-# in it would go in as that package, as root.
+# the file it came from, which its owner could change meanwhile (copy_file:
+# a file swapped after the arguments were checked is refused, or copied as
+# it is then and checked as such). pacman reads them long after, once the
+# release is in, and reads the files that were checked. Each copy must name
+# itself as its file does: a file named for Chrome with another package in
+# it would go in as that package, as root.
 stage_packages() {
   (( ${#packages[@]} )) || return 0
   check_package_args
@@ -696,7 +708,8 @@ stage_packages() {
   local i copy
   for i in "${!packages[@]}"; do
     copy=$staged/${packages[i]##*/}
-    cp -RP -- "${packages[i]}" "$copy" 2> /dev/null && valid_package "$copy" || die "bad --package: ${packages[i]}"
+    copy_file "${packages[i]}" "$copy" "$PACKAGE_MAX" && (( $(stat -c %s -- "$copy") <= PACKAGE_MAX )) && valid_package "$copy" ||
+      die "bad --package: ${packages[i]}"
     names_itself "$copy" || die "bad --package: ${packages[i]} holds another package than its name says"
     packages[i]=$copy
   done

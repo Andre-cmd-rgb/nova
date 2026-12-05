@@ -616,20 +616,28 @@ writer_cleanup() {
   return 0
 }
 
+# Copies <file> to <copy>, a file root makes, reading no more than <max>
+# bytes and one more. dd opens the file with O_NOFOLLOW and O_NONBLOCK, so a
+# link or a folder is refused, never followed, and nothing makes root wait: a
+# FIFO gives what is in it already, and a file its owner holds a lease on
+# an error. cp -RP looked at the file first and opened it after, so a FIFO
+# swapped in between held the writer until something wrote to it (the review
+# of 2026-12-04, W2). Fails where dd does; the caller checks the size.
+copy_file() { # file copy max
+  dd if="$1" of="$2" iflag=nofollow,nonblock,count_bytes count=$(($3 + 1)) bs=1M conv=excl status=none 2>/dev/null
+}
+
 # The ISO the plan names, copied into a folder of root's own and checked
 # there; the copy is ISO_CHECKED, the only ISO the writer mounts. Where the
 # wizard checked it, in the account's cache or wherever --iso found it, any
 # program of the account's could change it until root reads it: a Flatpak
 # app given the cache folder among them (security sweep, 2026-12-04, B8). So
-# nothing of it is read before it is copied, as it is: cp -RP copies a link
-# as a link and a FIFO or a device as one, neither followed nor read. Then
-# the copy must be a file whose SHA-256 is the one the wizard saw, the
-# plan's; and a release's (iso_signed=1) must be the one its .sha256 names,
-# copied the same way, which Nova's key signed (its .sig, copied too). On
-# btrfs the copy shares the ISO's blocks (--reflink=auto), and takes no room.
-# The copy's size is checked before it is read: the size the wizard saw, no
-# more than the stick holds. A file grown since, a sparse one of terabytes
-# say, would have root hash it for hours (the review of 2026-12-04, N2).
+# nothing of it is read but its copy (copy_file), which is read no further
+# than the size the wizard saw (the plan's), no more than the stick holds: a
+# file grown since, a sparse one of terabytes say, would have root hash it
+# for hours. Then the copy must have that size, and the SHA-256 the wizard
+# saw; and a release's (iso_signed=1) must be the one its .sha256 names,
+# copied the same way, which Nova's key signed (its .sig, copied too).
 checked_iso() { # plan
   local plan=$1 iso want bytes stick signed name dir copy file listed actual
   iso=$(plan_value "$plan" iso)
@@ -652,19 +660,20 @@ checked_iso() { # plan
   dir=$ISO_COPY_DIR
   copy=$dir/$name
   info "Checking ${iso##*/}"
-  cp -RP --reflink=auto -- "$iso" "$copy" 2>/dev/null ||
+  # Said plainly where it shows; what is copied is checked all the same.
+  [[ -f $iso && ! -L $iso ]] || die "$iso is not a file; nothing was written."
+  copy_file "$iso" "$copy" "$bytes" ||
     die "could not copy $iso into $ISO_COPIES (is there room for it?); nothing was written."
   if ((signed)); then
     for file in "$iso.sha256" "$iso.sha256.sig"; do
-      cp -RP -- "$file" "$dir/${file##*/}" 2>/dev/null || die "could not copy $file; nothing was written."
-      [[ -f $dir/${file##*/} && ! -L $dir/${file##*/} ]] || die "$file is not a file; nothing was written."
+      [[ -f $file && ! -L $file ]] || die "$file is not a file; nothing was written."
+      copy_file "$file" "$dir/${file##*/}" 65536 || die "could not copy $file; nothing was written."
     done
     signed_by_nova "$dir/$name.sha256" "$dir" ||
       die "$name.sha256 is not signed by Nova's key; nothing was written."
     listed=$(listed_sha256 "$dir/$name.sha256" "$name") && [[ $listed == "$want" ]] ||
       die "$name.sha256 names another ISO than the one checked before; nothing was written."
   fi
-  [[ -f $copy && ! -L $copy ]] || die "$iso is not a file; nothing was written."
   [[ $(stat -c %s -- "$copy") == "$bytes" ]] ||
     die "${iso##*/} changed since it was checked; nothing was written. Run nova usb again."
   actual=$(sha256sum <"$copy") || die "could not read the copy of ${iso##*/}; nothing was written."

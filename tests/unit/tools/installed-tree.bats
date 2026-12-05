@@ -272,8 +272,9 @@ FILE_SINKS='(^|[[:space:];&|(])(pacman[[:space:]][^#]*-U\b|pacman[[:space:]][^#]
 # the account's file, which its owner could change until root reads it
 # (nova-patch-apply's "a copy is checked, not its source"; the security
 # sweep of 2026-12-04, B2 and B8): path|test file|test name. Each copies
-# with cp -RP, which copies a link as a link and a FIFO or a device as one,
-# neither followed nor read: a plain cp of a FIFO swapped in hangs root.
+# with dd's iflag=nofollow,nonblock (copy_file), which follows no link and
+# waits for nothing: cp, even cp -RP, opens a FIFO swapped in after it looked
+# and hangs root, and waits out a lease (the review of 2026-12-04, W2).
 ROOT_COPIES=(
   "/usr/lib/nova/bin/nova-update-apply|tests/unit/cli/update-apply.bats|nothing of a package is read before root copies it: one swapped for a FIFO or a link meanwhile is refused at once"
   "/usr/lib/nova/bin/nova-usb|tests/unit/installer/usb.bats|the writer's ISO is a copy of root's own, checked there against the hash the wizard saw and Nova's signature"
@@ -292,8 +293,8 @@ ROOT_COPIES=(
     fi
     IFS='|' read -r _ tests name <<<"$entry"
     grep -qxF "@test \"$name\" {" "$REPO_ROOT/$tests" || wrong+=("$path: $tests has no test \"$name\"")
-    grep -v '^[[:space:]]*#' "$file" | grep -qE '(^|[[:space:];&|(])cp[[:space:]]+-RP[[:space:]]' ||
-      wrong+=("$path: copies nothing with cp -RP, which neither follows a link nor reads a FIFO")
+    grep -v '^[[:space:]]*#' "$file" | grep -qE '(^|[[:space:];&|(])dd[[:space:]][^#]*iflag=nofollow,nonblock' ||
+      wrong+=("$path: copies nothing with dd's iflag=nofollow,nonblock, which follows no link and waits for nothing")
   done < <({ root_programs; self_elevated; } | sort -u)
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
   # Both, and each entry still one of them.

@@ -200,3 +200,24 @@ bind_socket() { # path
   wait "$pid" 2>/dev/null || true
   [[ -S $1 ]]
 }
+
+# A write lease on <file>, held by a process of the test's own that never
+# gives it up when asked (it ignores SIGIO), as a program of an account's
+# could hold one on its own file: whoever else opens the file then waits
+# for the kernel's lease-break-time, 45 s, unless it opens it without
+# waiting (O_NONBLOCK), which fails at once. Its PID is LEASE_PID, which the
+# test kills.
+hold_lease() { # file
+  local ready=$BATS_TEST_TMPDIR/lease-ready i
+  rm -f -- "$ready"
+  # 1024 is F_SETLEASE, 1 F_WRLCK.
+  perl -e '$SIG{IO} = "IGNORE"; open(my $fh, "<", $ARGV[0]) or die "open: $!\n";
+    fcntl($fh, 1024, 1) or die "F_SETLEASE: $!\n"; open(my $r, ">", $ARGV[1]) or die; close($r); sleep 300' \
+    "$1" "$ready" 3>&- &
+  LEASE_PID=$!
+  for ((i = 0; i < 100; i++)); do
+    [[ -e $ready ]] && return 0
+    sleep 0.05
+  done
+  return 1
+}

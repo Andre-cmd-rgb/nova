@@ -361,14 +361,22 @@ exit 0
 STUB
 }
 
-# cp, saying in calls where each package file it copies goes.
+# cp and dd, saying in calls where each package file they copy goes, as
+# "copy <path>".
 copies_said() {
   cat >"$SCRATCH/bin/cp" <<'STUB'
 #!/bin/bash
-[[ ${*: -1} != *.pkg.tar* ]] || echo "cp ${*: -1}" >>"$SCRATCH/calls"
+[[ ${*: -1} != *.pkg.tar* ]] || echo "copy ${*: -1}" >>"$SCRATCH/calls"
 exec /usr/bin/cp "$@"
 STUB
-  chmod +x "$SCRATCH/bin/cp"
+  cat >"$SCRATCH/bin/dd" <<'STUB'
+#!/bin/bash
+for arg; do
+  [[ $arg != of=*.pkg.tar* ]] || echo "copy ${arg#of=}" >>"$SCRATCH/calls"
+done
+exec /usr/bin/dd "$@"
+STUB
+  chmod +x "$SCRATCH/bin/cp" "$SCRATCH/bin/dd"
 }
 
 # The steps after pacman alone, as run_installed starts them, with this
@@ -394,9 +402,9 @@ handed_run() { # arguments
   [[ $output == *"Nova is now on v1.1.0."* ]]
   # The built package went in from the copy this update made at its start,
   # copied once and never again, and every staged copy is gone.
-  [ "$(grep -c '^cp ' "$SCRATCH/calls")" -eq 1 ]
-  grep -qx "pacman -U --needed --noconfirm $(sed -n 's/^cp //p' "$SCRATCH/calls")" "$SCRATCH/calls"
-  grep -qE "^cp $NOVA_ROOT/var/tmp/nova-update\\.[A-Za-z0-9]+/google-chrome-141\\.0-1-x86_64\\.pkg\\.tar\\.zst$" "$SCRATCH/calls"
+  [ "$(grep -c '^copy ' "$SCRATCH/calls")" -eq 1 ]
+  grep -qx "pacman -U --needed --noconfirm $(sed -n 's/^copy //p' "$SCRATCH/calls")" "$SCRATCH/calls"
+  grep -qE "^copy $NOVA_ROOT/var/tmp/nova-update\\.[A-Za-z0-9]+/google-chrome-141\\.0-1-x86_64\\.pkg\\.tar\\.zst$" "$SCRATCH/calls"
   [ -z "$(ls "$NOVA_ROOT/var/tmp")" ]
   [ ! -e "$MIRRORLIST.nova-absent" ]
 }
@@ -527,7 +535,7 @@ STUB
   run handed_run --package "$staged/$name"
   [ "$status" -eq 0 ]
   grep -qx "pacman -U --needed --noconfirm $staged/$name" "$SCRATCH/calls"
-  fails grep -q '^cp ' "$SCRATCH/calls"
+  fails grep -q '^copy ' "$SCRATCH/calls"
   # The folder is the starter's, which removes it once this returns.
   [ -f "$staged/$name" ]
   # A package anywhere else, or in such a folder another account could
@@ -541,7 +549,7 @@ STUB
     [[ $output == *"will not install $bad"* ]]
     [[ $output == *"Nova is now on v1.1.0."* ]]
     fails grep -q '^pacman -U' "$SCRATCH/calls"
-    fails grep -q '^cp ' "$SCRATCH/calls"
+    fails grep -q '^copy ' "$SCRATCH/calls"
   done
 }
 
@@ -2816,20 +2824,24 @@ pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/vis
   local chrome name=google-chrome-141.0-1-x86_64.pkg.tar.zst kind
   chrome=$(built_package "$name")
   cp "$chrome" "$SCRATCH/chrome"
-  for kind in fifo link; do
-    rm -f "$chrome"
+  for kind in fifo link folder; do
+    rm -rf "$chrome"
     cp "$SCRATCH/chrome" "$chrome"
-    # The swap comes between the check of the arguments and the copy: cp
+    # The swap comes between the check of the arguments and the copy: dd
     # makes it first, then is the real one.
-    cat >"$SCRATCH/bin/cp" <<STUB
+    cat >"$SCRATCH/bin/dd" <<STUB
 #!/bin/bash
-if [[ \${*: -1} == */var/tmp/nova-update.*/$name ]]; then
+if [[ \$* == *of=*/var/tmp/nova-update.*/$name* ]]; then
   /usr/bin/rm -f -- "$chrome"
-  if [[ $kind == fifo ]]; then /usr/bin/mkfifo -- "$chrome"; else /usr/bin/ln -s -- "$SCRATCH/chrome" "$chrome"; fi
+  case $kind in
+    fifo) /usr/bin/mkfifo -- "$chrome" ;;
+    link) /usr/bin/ln -s -- "$SCRATCH/chrome" "$chrome" ;;
+    folder) /usr/bin/mkdir -- "$chrome" && /usr/bin/cp -- "$SCRATCH/chrome" "$chrome/" ;;
+  esac
 fi
-exec /usr/bin/cp "\$@"
+exec /usr/bin/dd "\$@"
 STUB
-    chmod +x "$SCRATCH/bin/cp"
+    chmod +x "$SCRATCH/bin/dd"
     rm -f "$SCRATCH/calls"
     run timeout 60 env PATH="$SCRATCH/bin:$PATH" PKEXEC_UID="$(id -u)" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
     [ "$status" -eq 1 ]
@@ -2837,6 +2849,27 @@ STUB
     fails grep -q '^pacman -U' "$SCRATCH/calls"
     [ -z "$(ls "$NOVA_ROOT/var/tmp" 2>/dev/null)" ]
   done
+}
+
+# W2 of the review of 2026-12-04: cp -RP looked at the package first and
+# opened it after, so a FIFO swapped in between held root until something
+# wrote to it (45 of the review's 200 racing copies). Root now opens it
+# without waiting for anything: a file its owner holds a lease on, which
+# held cp's open in the same way, every time, is refused at once.
+@test "root waits for nothing an account hands it: a package its owner holds a lease on is refused at once" {
+  prepare_update
+  lists_read
+  local chrome
+  chrome=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.zst)
+  hold_lease "$chrome"
+  SECONDS=0
+  run timeout 30 env PATH="$SCRATCH/bin:$PATH" PKEXEC_UID="$(id -u)" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
+  kill "$LEASE_PID"
+  [ "$status" -eq 1 ]
+  [[ $output == *"bad --package: $chrome"* ]]
+  ((SECONDS < 10))
+  fails grep -q '^pacman -U' "$SCRATCH/calls"
+  [ -z "$(ls "$NOVA_ROOT/var/tmp" 2>/dev/null)" ]
 }
 
 # A model's packages after an update, with nova-hw-packages beside the script

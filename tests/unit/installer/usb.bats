@@ -500,9 +500,10 @@ https://packages.example.org/v1.0.0/nova-1.0.0-x86_64.iso" ]
 # folder of its own and checks that copy, and mounts nothing else.
 
 # checked_iso as the writer runs it, in a shell of its own that cleans up as
-# the writer's does: what it said, and its status, as run gives them.
-check_as_writer() {
-  run timeout 60 bash -c 'source "$1"; trap writer_cleanup EXIT; checked_iso "$2"; echo "checked: $ISO_CHECKED"' _ \
+# the writer's does, within the seconds given (60): what it said, and its
+# status, as run gives them.
+check_as_writer() { # [seconds]
+  run timeout "${1:-60}" bash -c 'source "$1"; trap writer_cleanup EXIT; checked_iso "$2"; echo "checked: $ISO_CHECKED"' _ \
     "$REPO_ROOT/installer/nova-usb" "$PLAN"
 }
 
@@ -618,6 +619,50 @@ release_plan() {
   check_as_writer
   [ "$status" -eq 1 ]
   [[ $(said "$output") == *"the plan is incomplete"* ]]
+}
+
+# W2 of the review of 2026-12-04: cp -RP looked at the ISO first and opened
+# it after, so a FIFO swapped in between held the writer until something
+# wrote to it (10 of the review's 40 racing writers). The writer opens it
+# without waiting for anything: a FIFO, a link or a folder swapped in as it
+# copies gives nothing to mount, and a file the account holds a lease on,
+# which held cp's open in the same way, every time, is refused at once.
+@test "the writer waits for nothing the account hands it: an ISO swapped as it is copied, or held by a lease, is refused at once" {
+  release_plan
+  cp "$ISO" "$SCRATCH/good.iso"
+  # A lease: cp waited out the kernel's 45 seconds.
+  hold_lease "$ISO"
+  SECONDS=0
+  check_as_writer 30
+  kill "$LEASE_PID"
+  [ "$status" -eq 1 ]
+  [[ $(said "$output") == *"could not copy $ISO"* ]]
+  ((SECONDS < 10))
+  [ -z "$(ls -A "$NOVA_USB_ISO_COPIES")" ]
+  mkdir -p "$SCRATCH/stubs"
+  local kind
+  for kind in fifo link folder; do
+    rm -f "$ISO"
+    cp "$SCRATCH/good.iso" "$ISO"
+    # The swap comes after the writer looked, as dd starts its copy.
+    cat >"$SCRATCH/stubs/dd" <<STUB
+#!/bin/bash
+if [[ \$* == *of=*/nova-usb-iso.*/nova-1.0.0-x86_64.iso\ * ]]; then
+  /usr/bin/rm -f -- "$ISO"
+  case $kind in
+    fifo) /usr/bin/mkfifo -- "$ISO" ;;
+    link) /usr/bin/ln -s -- "$SCRATCH/good.iso" "$ISO" ;;
+    folder) /usr/bin/mkdir -- "$ISO" && /usr/bin/cp -- "$SCRATCH/good.iso" "$ISO/" ;;
+  esac
+fi
+exec /usr/bin/dd "\$@"
+STUB
+    chmod +x "$SCRATCH/stubs/dd"
+    PATH=$SCRATCH/stubs:$PATH check_as_writer
+    [ "$status" -eq 1 ]
+    [[ $(said "$output") == *"nothing was written"* ]]
+    [ -z "$(ls -A "$NOVA_USB_ISO_COPIES")" ]
+  done
 }
 
 # What runs as root can only be read here: each writer checks its copy
