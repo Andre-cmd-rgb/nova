@@ -195,6 +195,21 @@ hypr() { # lua
   [ "${lines[1]}" = "monitor {mode=1920x1080@60,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1,transform=1}" ]
 }
 
+@test "a rule made again for an output takes the old one's place, as in Hyprland, so the rules sent at each plug stay as many" {
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')
+    -- The bar's switch and Settings' tries, as hyprctl eval gives them.
+    for _ = 1, 30 do
+      hl.monitor({ output = 'DP-9', disabled = true })
+      hl.monitor({ output = 'DP-9', mode = 'preferred', position = 'auto', scale = 1.25 })
+    end
+    print('-- plugged')
+    plug(display('DP-2', 'Dell Inc. DELL U2723QE 1111', { 597, 336 }, { '3840x2160@60' }))"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(sed -n '/^-- plugged/,$p' <<<"$output" | grep -c 'output=DP-9')" -eq 1 ]
+  [ "$(sed -n '/^-- plugged/,$p' <<<"$output" | grep 'output=DP-9')" = "monitor {mode=preferred,output=DP-9,position=auto,scale=1.25}" ]
+}
+
 @test "two displays with one description are told apart by their connectors" {
   run hypr "monitors = {
       display('DP-1', 'Dell Inc. DELL P2422H', { 527, 296 }, { '1920x1080@60' }),
