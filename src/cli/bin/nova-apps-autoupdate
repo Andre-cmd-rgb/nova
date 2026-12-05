@@ -15,8 +15,9 @@
 # network, on a metered connection (a phone's hotspot, as NetworkManager
 # tells it), nor while Nova's update runs (the root step's lock on
 # /run/nova-update.lock, nova update's service, or nova update in a
-# terminal of this session). The timer comes back every few hours, so a day spent on a
-# hotspot is caught up later. The system's installation needs no password
+# terminal of this session, though not its --check, which changes nothing).
+# The timer comes back every few hours, so a day spent on a hotspot is
+# caught up later. The system's installation needs no password
 # for an update (flatpak's own policy, for an active local session); one it
 # would ask for one is left alone, and so is the clean-up of what nothing
 # uses any more, unless that needs none either (Flathub's rule, for wheel).
@@ -134,6 +135,24 @@ lock_held() {
   awk -v ino="$ino" '{ for (i = 1; i <= NF; i++) if ($i ~ "^[0-9a-f]+:[0-9a-f]+:" ino "$") found = 1 } END { exit !found }' /proc/locks
 }
 
+# Whether nova update, or nova apps update, runs in a terminal of this
+# session. Not nova update --check, the look at what waits that the bar and
+# Settings take (nova-update-check), which changes nothing: it would put a
+# run off, and pass a failure as Nova's update begun.
+updating_here() {
+  local pid arg
+  local -a args
+  for pid in $(nova-session-pgrep -f -- '/nova-(update|apps-update)( |$)' 2>/dev/null); do
+    mapfile -d '' -t args 2>/dev/null <"/proc/$pid/cmdline" || continue
+    ((${#args[@]})) || continue
+    for arg in "${args[@]}"; do
+      [[ $arg != --check ]] || continue 2
+    done
+    return 0
+  done
+  return 1
+}
+
 # Why a run would be in the way, or would cost, now; nothing when it may go.
 held_by() {
   local state metered
@@ -143,8 +162,7 @@ held_by() {
     echo "the computer is offline"
   elif [[ $metered == "u 1" || $metered == "u 3" ]]; then
     echo "the connection is metered"
-  elif lock_held || systemctl --user is-active --quiet nova-update.service 2>/dev/null ||
-    nova-session-pgrep -f -- '/nova-(update|apps-update)( |$)' >/dev/null 2>&1; then
+  elif lock_held || systemctl --user is-active --quiet nova-update.service 2>/dev/null || updating_here; then
     echo "Nova is being updated"
   fi
 }
