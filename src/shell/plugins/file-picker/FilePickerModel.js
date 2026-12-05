@@ -343,25 +343,52 @@ function answerPaths(request, folder, name, selected, dirs) {
 
 // A command for sh -c, with home and then the paths of an answer as its
 // arguments, that says, each ended by NUL: the real path of home and of
-// each path, in that order; then "links", and each link on the way to one
-// of the paths. Two programs started, however many paths.
+// each path, in that order; then "links", and for each link on the way to
+// one of the paths the link, the real path of the folder it is in, and its
+// own. One program started for the paths, and one more for each link.
 var REAL_PATHS = "set -f; realpath -m -z -- \"$@\" || exit 1; shift; printf 'links\\0'; "
   + "for p in \"$@\"; do q=; IFS=/; for part in ${p#/}; do q=$q/$part; "
-  + "if [ -L \"$q\" ]; then printf '%s\\0' \"$q\"; fi; done; unset IFS; done"
+  + "if [ -L \"$q\" ]; then printf '%s\\0' \"$q\"; realpath -m -z -- \"${q%/*}/\" \"$q\" || exit 1; fi; done; unset IFS; done"
 
 // What REAL_PATHS said of home and <paths>: { home: its real path, paths:
-// { shown: real }, links: [path] }; null where it did not say it all, so
-// that the paths are answered as they are and nova-sessiond decides.
+// { shown: real }, links: [path], leads: { link: { folder, to } } }, each
+// link's folder's real path and its own; null where it did not say it
+// all, so that the paths are answered as they are and nova-sessiond
+// decides.
 function realPaths(output, paths) {
   var f = String(output).split("\0")
   var at = f.indexOf("links")
   if (at !== paths.length + 1) return null
-  var out = { home: f[0], paths: {}, links: [] }
+  var out = { home: f[0], paths: {}, links: [], leads: {} }
   paths.forEach(function (p, i) { out.paths[p] = f[i + 1] })
-  f.slice(at + 1).forEach(function (l) {
-    if (l.charAt(0) === "/" && out.links.indexOf(l) < 0) out.links.push(l)
-  })
+  var said = f.slice(at + 1)
+  if (said[said.length - 1] === "") said.pop()
+  if (said.length % 3 !== 0) return null
+  for (var i = 0; i < said.length; i += 3) {
+    var link = said[i]
+    if (link.charAt(0) !== "/" || out.links.indexOf(link) >= 0) continue
+    out.links.push(link)
+    out.leads[link] = { folder: said[i + 1], to: said[i + 2] }
+  }
   return out
+}
+
+// Whether the path <real> is <folder> or in it.
+function inside(real, folder) {
+  return folder === "/" || real === folder || real.indexOf(folder + "/") === 0
+}
+
+// Whether a link on <shown>'s way leads out of the folder it is in, as
+// REAL_PATHS <found> it: ~/Downloads/Exports to ~/Documents does, a link
+// to a folder beside it in ~/Downloads does not. An app may have made the
+// link where it can write, so that what is granted is not where the window
+// seemed to be.
+function leadsOut(shown, found) {
+  return found.links.some(function (l) {
+    var lead = found.leads ? found.leads[l] : undefined
+    if (shown !== l && shown.indexOf(l + "/") !== 0) return false
+    return !lead || !inside(lead.to, lead.folder)
+  })
 }
 
 // The hidden folders on a path, each by its place: the path to it, up to
@@ -434,17 +461,20 @@ function linkOf(shown, real, links) {
 
 // What to do with an answer of <paths>, given what REAL_PATHS <found>:
 //   { answer: paths }                 answer, none leads where it does not
-//                                     show (unshown(); or nothing is known:
-//                                     nova-sessiond decides)
+//                                     show, nor through a link out of the
+//                                     folder it is in (or nothing is
+//                                     known: nova-sessiond decides)
 //   { question, yes, paths }          ask first: the paths go through one
-//                                     link of the user's into a hidden
-//                                     folder (~/Notes to
-//                                     ~/.local/share/notes) or to home or
-//                                     above (unshown()), which
+//                                     link into a hidden folder (~/Notes
+//                                     to ~/.local/share/notes) or to home
+//                                     or above (unshown()), which
 //                                     nova-sessiond refuses, an app could
-//                                     have made it; on yes answer <paths>,
-//                                     those as their real paths, which it
-//                                     grants, the window having shown them
+//                                     have made it; or through one that
+//                                     leads out of its folder (leadsOut():
+//                                     ~/Downloads/Exports to ~/Documents);
+//                                     on yes answer <paths>, those as
+//                                     their real paths, which it grants,
+//                                     the window having shown them
 //   { refused }                       say <refused> and answer nothing: they
 //                                     go through more than one such link,
 //                                     or one not found again
@@ -457,7 +487,8 @@ function linkCheck(paths, found, home, mode) {
   var through = []
   paths.forEach(function (p) {
     var real = found.paths[p]
-    if (typeof real !== "string" || real.charAt(0) !== "/" || !unshown(real, p, home, realHome)) return
+    if (typeof real !== "string" || real.charAt(0) !== "/") return
+    if (!unshown(real, p, home, realHome) && !leadsOut(p, found)) return
     asked[p] = real
     through.push(linkOf(p, real, found.links))
   })
@@ -465,7 +496,7 @@ function linkCheck(paths, found, home, mode) {
   var one = through[0]
   if (through.some(function (l) { return l === null })) return { refused: "Where a link chosen leads has changed. Choose it again." }
   if (through.some(function (l) { return l.link !== one.link || l.target !== one.target }))
-    return { refused: "More than one link to a hidden folder or home is chosen. Choose through one at a time." }
+    return { refused: "More than one link that leads elsewhere is chosen. Choose through one at a time." }
   var saving = mode === "save" || mode === "save-files"
   return {
     question: "“" + oneLine(baseName(one.link), 48) + "” is a link to " + oneLine(tilde(one.target, realHome || home), 96) + ". "
@@ -892,7 +923,7 @@ var GLYPHS = {
   pdf: 0xF0226, document: 0xF0219, text: 0xF0219, code: 0xF0169, file: 0xF0214,
   home: 0xF02DC, desktop: 0xF0379, documents: 0xF0219, downloads: 0xF01DA, music: 0xF0388,
   pictures: 0xF02E9, videos: 0xF0567, bookmark: 0xF00C0, drive: 0xF02CA, computer: 0xF0322,
-  back: 0xF004D, forward: 0xF0054, up: 0xF0143, down: 0xF0140, plus: 0xF0415
+  back: 0xF004D, forward: 0xF0054, up: 0xF0143, down: 0xF0140, plus: 0xF0415, link: 0xF005C
 }
 
 // A glyph of Nova's icon font by name: a place's, a kind of file's, or a
