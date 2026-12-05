@@ -184,13 +184,14 @@ EOF
     DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$SCRATCH/no-bus" \
     QT_QPA_PLATFORM=offscreen NOVA_PATH="$NOVA_PATH" NOVA_SHELL_ALLOC="$NOVA_SHELL_ALLOC" \
     SCRATCH="$SCRATCH" LOGGER="$LOGGER" JOURNAL="$JOURNAL" \
-    timeout 60 "$REPO_ROOT/src/cli/bin/nova-launch-shell" &
-  local launcher=$! log='' text='' i
+    timeout -k 10 60 "$REPO_ROOT/src/cli/bin/nova-launch-shell" &
+  local launcher=$! log='' text='' deadline=$((SECONDS + 30))
   # Until the warning is in the log, or the shell has ended (one that does
-  # not take the flags never starts).
-  for ((i = 0; i < 300; i++)); do
+  # not take the flags never starts), for 30 seconds at most, however long
+  # each read takes.
+  while ((SECONDS < deadline)); do
     log=$(find "$XDG_RUNTIME_DIR/quickshell/by-id" -name log.qslog 2>/dev/null || true)
-    [[ -z $log ]] || text=$(timeout 10 "$qs" log --no-color "$log" 2>/dev/null || true)
+    [[ -z $log ]] || text=$(timeout -k 5 10 "$qs" log --no-color "$log" 2>/dev/null || true)
     [[ $text != *"WARN qml: a warning"* && ! -e $JOURNAL.ended ]] || break
     sleep 0.05
   done
@@ -203,7 +204,7 @@ EOF
   local log
   log=$(find "$XDG_RUNTIME_DIR/quickshell/by-id" -name log.qslog)
   [ -n "$log" ]
-  run "$qs" log --no-color -r '*.debug=true' "$log"
+  run timeout -k 5 10 "$qs" log --no-color -r '*.debug=true' "$log"
   [ "$status" -eq 0 ]
   [[ $output == *"WARN qml: a warning"* ]]
   [[ $output != *"quickshell.io.fileview"* ]]
