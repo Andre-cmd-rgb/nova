@@ -1106,6 +1106,16 @@ covered_line() { grep '^covered:' <<<"$output"; }
   grep -qx $'loaded\tnova-displays' <<<"$output"
   grep -qx $'again\t' <<<"$output"
   grep -qx $'scale\tnova-displays' <<<"$output"
+  # The lid opened, or a wake: the clamshell gives the panel its scale back
+  # (nova-hyprland-monitor-clamshell's eval). Nothing moves, and Settings is
+  # told all the same, once.
+  run hypr "monitors = { panel() }
+    load_config('$catch_all')
+    events = {}
+    hl.monitor({ output = 'eDP-1', mode = 'preferred', position = 'auto', scale = 1.6 }); if nova and nova.displays and nova.displays.changed then nova.displays.changed() end
+    print('lid', table.concat(events, ','))"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx $'lid\tnova-displays' <<<"$output"
 }
 
 @test "a change from Settings or the lid's clamshell, after the arrangement has moved a display, leaves none over another" {
@@ -1118,10 +1128,10 @@ covered_line() { grep '^covered:' <<<"$output"; }
   run hypr "monitors = { panel(), l27h() }
     load_config('$catch_all')
     lay_out('loaded')
-    hl.monitor({ output = 'eDP-1', mode = 'preferred', position = '0x0', scale = 2 }); if nova and nova.displays and nova.displays.settle then nova.displays.settle() end
+    hl.monitor({ output = 'eDP-1', mode = 'preferred', position = '0x0', scale = 2 }); if nova and nova.displays and nova.displays.changed then nova.displays.changed() end
     lay_out('lid opened')
     hl.monitor({ output = 'eDP-1', disabled = false, mode = '3840x2400@60', position = '0x0', scale = 1.6, transform = 0 })
-    if nova and nova.displays and nova.displays.settle then nova.displays.settle() end
+    if nova and nova.displays and nova.displays.changed then nova.displays.changed() end
     lay_out('scale from Settings')
     print('covered: ' .. table.concat(covered, '; '))
     print('at', rule_for(find('eDP-1')).position, rule_for(find('DP-5')).position)"

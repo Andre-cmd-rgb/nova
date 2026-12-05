@@ -261,6 +261,7 @@ end
 -- displays, and first, as display-arrangements.json now has it, so that the
 -- displays go back to it, not to the one before, the next time they come
 -- (a lid opened, a display plugged in again), without a reload of the config.
+-- The displays settle with it, after the rules sent with it (changed).
 function displays.arrangement_kept(map)
   local kept = arrangement_of(map)
   if not kept then return end
@@ -268,7 +269,7 @@ function displays.arrangement_kept(map)
     if same_displays(arrangements[index], kept) then table.remove(arrangements, index) end
   end
   table.insert(arrangements, 1, kept)
-  displays.settle()
+  displays.changed()
 end
 
 -- The rule <display> goes by: the last made for it, else the one worked out
@@ -945,6 +946,14 @@ function displays.set_scale(name, scale)
   hl.monitor(rule)
   -- In the same go, where its arrangement has it at the new size, the
   -- others against it, none over another; Settings told of it once.
+  displays.changed()
+end
+
+-- A display's rule changed from outside: the lid's clamshell, a wake, or
+-- Settings, through hyprctl eval, after the rule. The displays settle in
+-- the same go, and Settings is told even where none moves (a scale alone),
+-- once.
+function displays.changed()
   if not displays.settle() then tell() end
 end
 

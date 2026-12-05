@@ -224,7 +224,7 @@ propose() { # <candidate json> <live json> <name>...
   # in the same go, so a display made larger is never shown over the one next
   # to it: Hyprland applies the rules of one eval together.
   if [[ $arranged == null ]]; then
-    rules+=$'\n''if nova and nova.displays and nova.displays.settle then nova.displays.settle() end'
+    rules+=$'\n''if nova and nova.displays and nova.displays.changed then nova.displays.changed() end'
   else
     rules+=$'\n'$(jq -r "$JQ_LIB"' arrangement("arrangement_kept")' <<<"$arranged")
   fi
