@@ -582,14 +582,23 @@ impl Folder {
         self.unlink(name)
     }
 
-    /// What the regular file <name> in it holds; a link is not followed.
-    pub fn read(&self, name: &OsStr) -> io::Result<Vec<u8>> {
-        let mut file = self.open_at(name, O_RDONLY | O_NONBLOCK | O_NOCTTY, 0)?;
-        if !file.metadata()?.is_file() {
+    /// What the regular file <name> in it holds, of <most> bytes at most
+    /// (a file planted there could be of any size); a link is not followed.
+    pub fn read(&self, name: &OsStr, most: u64) -> io::Result<Vec<u8>> {
+        let file = self.open_at(name, O_RDONLY | O_NONBLOCK | O_NOCTTY, 0)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() {
             return Err(io::Error::other("not a file"));
         }
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
+        let too_large = || io::Error::other(format!("larger than {most} bytes"));
+        if meta.len() > most {
+            return Err(too_large());
+        }
+        let mut bytes = Vec::with_capacity(meta.len() as usize);
+        file.take(most + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > most {
+            return Err(too_large());
+        }
         Ok(bytes)
     }
 
@@ -946,9 +955,9 @@ mod tests {
             dir.join("home/nova/previews/a.svg"),
         )
         .unwrap();
-        assert!(previews.read(OsStr::new("a.svg")).is_err());
+        assert!(previews.read(OsStr::new("a.svg"), 64).is_err());
         previews.write(OsStr::new("a.svg"), b"<svg/>").unwrap();
-        assert_eq!(previews.read(OsStr::new("a.svg")).unwrap(), b"<svg/>");
+        assert_eq!(previews.read(OsStr::new("a.svg"), 64).unwrap(), b"<svg/>");
         assert_eq!(fs::read(dir.join("theirs/secret")).unwrap(), b"key");
         assert_eq!(previews.names(), [OsString::from("a.svg")]);
         fs::remove_dir_all(&dir).unwrap();
@@ -971,7 +980,7 @@ mod tests {
             let n = OsStr::new(name);
             assert!(folder.folder(name).is_err(), "folder({name:?})");
             assert!(folder.write(n, b"x").is_err(), "write({name:?})");
-            assert!(folder.read(n).is_err(), "read({name:?})");
+            assert!(folder.read(n, 64).is_err(), "read({name:?})");
             assert!(folder.look(n).is_err(), "look({name:?})");
             assert!(!folder.has_file(n), "has_file({name:?})");
             assert!(folder.create_new(n).is_err(), "create_new({name:?})");
@@ -984,7 +993,21 @@ mod tests {
         }
         assert_eq!(fs::read_dir(dir.join("theirs")).unwrap().count(), 0);
         assert_eq!(fs::read(dir.join("secret")).unwrap(), b"key");
-        assert_eq!(folder.read(OsStr::new("x")).unwrap(), b"mine");
+        assert_eq!(folder.read(OsStr::new("x"), 64).unwrap(), b"mine");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A file in a folder is read to its cap at most: one planted there
+    /// could be of any size.
+    #[test]
+    fn a_file_in_a_folder_is_read_to_its_cap_at_most() {
+        let dir = std::env::temp_dir().join(format!("nova-folder-cap-{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let folder = Folder::open(&dir.join("nova"), Links::Refuse).unwrap();
+        folder.write(OsStr::new("nine"), b"123456789").unwrap();
+        assert_eq!(folder.read(OsStr::new("nine"), 9).unwrap(), b"123456789");
+        let said = folder.read(OsStr::new("nine"), 8).unwrap_err();
+        assert_eq!(said.to_string(), "larger than 8 bytes");
         fs::remove_dir_all(&dir).unwrap();
     }
 
