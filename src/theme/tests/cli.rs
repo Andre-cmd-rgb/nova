@@ -634,6 +634,46 @@ fn a_pipe_or_device_a_palette_names_is_never_opened() {
     assert!(said.contains("/dev/null: not a regular file"), "{said}");
 }
 
+// A user's template is listed as a file, and read later: one made a pipe
+// meanwhile held `set`, and the theme's lock, for good (fs::read_to_string
+// waits for a writer). It is read as the regular file it is now, of 1 MiB
+// at most.
+#[test]
+fn a_template_is_read_as_a_regular_file_never_a_pipe() {
+    let s = Sandbox::new();
+    let dir = s.root.join("render");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("colors.toml"), "background = \"#101010\"\n").unwrap();
+    let fifo = s.root.join("pipe.css.tpl");
+    mkfifo(&fifo);
+    let out = s
+        .run_within(
+            std::time::Duration::from_secs(2),
+            &["render", dir.to_str().unwrap(), fifo.to_str().unwrap()],
+        )
+        .expect("render was still waiting on a pipe after 2 s");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && said.contains("pipe.css.tpl: not a regular file"),
+        "{said}"
+    );
+    let big = s.root.join("big.css.tpl");
+    fs::write(&big, vec![b'x'; (1 << 20) + 1]).unwrap();
+    let out = s.run(&["render", dir.to_str().unwrap(), big.to_str().unwrap()]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        said.contains("big.css.tpl: larger than 1048576 bytes"),
+        "{said}"
+    );
+    let fine = s.root.join("fine.css.tpl");
+    fs::write(&fine, "a { color: {{ background }}; }").unwrap();
+    s.ok(&["render", dir.to_str().unwrap(), fine.to_str().unwrap()]);
+    assert_eq!(
+        fs::read_to_string(dir.join("fine.css")).unwrap(),
+        "a { color: #101010; }"
+    );
+}
+
 // A colors.toml that is a link to no regular file (a dotfile manager's
 // file moved away, a pipe, a folder) was passed over without a word: a
 // theme of the user's was missing from the list, and one over Nova's drew

@@ -84,11 +84,10 @@ pub fn copy_tree(src: &Path, dst: &Path, staged: &[&str]) -> Result<()> {
         } else if kind.is_dir() {
             copy_tree(&from, &to, &[])?;
         } else if kind.is_file() {
-            let mut file = OpenOptions::new()
-                .read(true)
-                .custom_flags(O_NOFOLLOW)
-                .open(&from)
-                .context(from.display())?;
+            // As the regular file it is now, no link followed (open_regular):
+            // one made a pipe since the listing would hold the copy, and
+            // `set` with the theme's lock, for good.
+            let mut file = open_regular(&from, O_NOFOLLOW).context(from.display())?;
             let mut out = File::create(&to).context(to.display())?;
             io::copy(&mut file, &mut out).context(from.display())?;
         }
@@ -264,6 +263,83 @@ mod tests {
         assert!(read_decoded(&dir.join("link"), 100).is_err());
         assert!(read_decoded(&dir.join("pipe"), 100).is_err());
         assert!(read_decoded(&dir, 100).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A theme's file swapped for a pipe between the folder's listing and
+    /// its open held copy_tree up for good, and `set` with the theme's lock:
+    /// swapped again and again here (RENAME_EXCHANGE) while it copies, the
+    /// copies all end.
+    #[test]
+    fn a_file_swapped_for_a_pipe_never_holds_a_copy_up() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{mpsc, Arc};
+        use std::time::Duration;
+        extern "C" {
+            fn mkfifo(path: *const std::ffi::c_char, mode: u32) -> i32;
+            fn renameat2(
+                olddirfd: i32,
+                old: *const std::ffi::c_char,
+                newdirfd: i32,
+                new: *const std::ffi::c_char,
+                flags: u32,
+            ) -> i32;
+        }
+        const AT_FDCWD: i32 = -100;
+        const RENAME_EXCHANGE: u32 = 2;
+        let dir = std::env::temp_dir().join(format!("nova-theme-copy-race.{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("theme")).unwrap();
+        fs::create_dir_all(dir.join("aside")).unwrap();
+        fs::write(dir.join("theme/colors.toml"), b"background = \"#000000\"\n").unwrap();
+        let c =
+            |p: PathBuf| std::ffi::CString::new(p.into_os_string().into_encoded_bytes()).unwrap();
+        let (file, pipe) = (
+            c(dir.join("theme/colors.toml")),
+            c(dir.join("aside/colors.toml")),
+        );
+        // SAFETY: a valid path.
+        assert_eq!(unsafe { mkfifo(pipe.as_ptr(), 0o600) }, 0);
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let swapper = {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    // SAFETY: valid paths.
+                    unsafe {
+                        renameat2(
+                            AT_FDCWD,
+                            file.as_ptr(),
+                            AT_FDCWD,
+                            pipe.as_ptr(),
+                            RENAME_EXCHANGE,
+                        )
+                    };
+                }
+            })
+        };
+        let (done, ended) = mpsc::channel();
+        let (src, dst) = (dir.join("theme"), dir.join("stage"));
+        std::thread::spawn(move || {
+            for _ in 0..3000 {
+                let _ = copy_tree(&src, &dst, &[]);
+            }
+            let _ = done.send(());
+        });
+        let ended = ended.recv_timeout(Duration::from_secs(5)).is_ok();
+        stop.store(true, Ordering::Relaxed);
+        swapper.join().unwrap();
+        if !ended {
+            // A copy waits on the pipe: a writer lets it go.
+            for name in ["theme/colors.toml", "aside/colors.toml"] {
+                let _ = OpenOptions::new()
+                    .write(true)
+                    .custom_flags(O_NONBLOCK)
+                    .open(dir.join(name));
+            }
+        }
+        assert!(ended, "a copy waited on a pipe");
         fs::remove_dir_all(&dir).unwrap();
     }
 
