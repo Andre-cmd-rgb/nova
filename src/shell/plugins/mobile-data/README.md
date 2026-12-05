@@ -8,9 +8,12 @@ desktop notifications.
 Everything runs as your normal user through NetworkManager — no root, no polkit
 rule, no systemd unit, no daemon of its own. The asking is the plugin's
 service's, in the shell (`Service.qml`), once for every screen's bar, and
-each screen's widget (`BarWidget.qml`) shows what it found. Nothing is
-polled: one `gdbus monitor` waits for ModemManager's signals on the system
-bus, and the modem is looked at when one says something changed. The month's use
+each screen's widget (`BarWidget.qml`) shows what it found. ModemManager is
+not polled: one `gdbus monitor` waits for its signals on the system bus, and
+the modem is looked at when one says something changed. While connected, the
+data counter is sampled from the interface's byte counters every ten seconds
+(the entry's `interval`), which asks nothing of ModemManager or
+NetworkManager; the panel, open, looks every 1.5 s. The month's use
 and the day it starts again read the same on the card and in Settings →
 Mobile Data: both put them in words through `Commons/DataUsage.qml`.
 

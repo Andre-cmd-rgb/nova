@@ -12,8 +12,10 @@
 # key ("%NAME%", "%REASON%", "%DEPENDS%"), its values a line each, up to an
 # empty line; and files, in its "%FILES%", the paths it installed, without
 # the leading /, a folder's with a / at its end. A package being installed
-# or removed is not in it, or is there whole: pacman writes its folder after
-# its files and removes it before them.
+# has its folder made before its files go in, and its desc and files written
+# once they are in: a folder with no desc yet is no package here. One being
+# removed loses its files first, then its folder: a path read meanwhile may
+# be gone already.
 #
 # NOVA_PACMAN_DB names another database, a test's.
 
