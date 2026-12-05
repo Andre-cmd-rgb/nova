@@ -862,7 +862,7 @@ mod tests {
     #[test]
     fn rome_in_and_out_of_summer_time() {
         let Some(rome) = zone("Europe/Rome") else {
-            return; // no zone database here
+            return nova_sd::testing::needs("tzdata, the zone database");
         };
         assert_eq!(
             instant("20260115T100000", Some("Europe/Rome"), false),

@@ -9,7 +9,8 @@
 # With no files, every tracked file under src/, data/, installer/, theme/ and tools/
 # that is a shell script (by its first line: a sh or bash #!, or shellcheck's
 # `# shellcheck shell=` for one that is sourced), QML or JavaScript; finding
-# none is an error, not a pass; every Rust file there, for runnable; and
+# none is an error, not a pass; every Rust file there, for runnable and
+# skipped; and
 # every file there or under packaging/ but Markdown, for logout.
 # --list prints the others and checks none (tests/unit/tools/
 # shell-sources.bats takes the shell scripts from it).
@@ -137,6 +138,13 @@
 #             written in it (`mod tests {`) to its end, and the file a
 #             `#[cfg(test)] mod name;` names. Text cannot see a test helper
 #             that is #[cfg(test)] alone, out of such a module
+#   skipped   in Rust's tests (as runnable finds them), a print that begins
+#             "skip" (`eprintln!("skipped: no dbus-daemon …")`, then a
+#             return): cargo shows a test that returned so as passed, in CI
+#             as well, where a package that stopped coming would go unseen.
+#             `return nova_sd::testing::needs("dbus-daemon")`, which fails
+#             under CI's NOVA_STRICT_TESTS; or say why on the line, or a
+#             comment line right above it: `// lint-patterns: skipped <why>`
 #   logout    what ends every session of the account, or of a seat, the
 #             desktop with it, whoever asks: loginctl's terminate-user,
 #             kill-user or terminate-seat, a terminate- or kill- built from a
@@ -843,19 +851,29 @@ awk '
   END { flush(); checkUses(); exit found }
 ' "${files[@]}" || found=$?
 
-# runnable, in Rust's tests. A hit in a file that is not a test as far as
-# it has been read waits for the end: another file may name it as a test
-# module.
+# runnable and skipped, in Rust's tests. A hit in a file that is not a test
+# as far as it has been read waits for the end: another file may name it
+# as a test module.
 if ((${#rust[@]})); then
   awk '
-    function report(file, line) {
-      printf "%s:%d: runnable: a file made runnable by the test itself: another test\047s child holds it open for writing until its exec, and running it fails with Text file busy; write it with nova_sd::testing::runnable\n", file, line
+    function report(file, line, kind) {
+      if (kind == "runnable")
+        printf "%s:%d: runnable: a file made runnable by the test itself: another test\047s child holds it open for writing until its exec, and running it fails with Text file busy; write it with nova_sd::testing::runnable\n", file, line
+      else
+        printf "%s:%d: skipped: a test that says it skipped and returns passes, in CI as well; return nova_sd::testing::needs(...), which fails under NOVA_STRICT_TESTS\n", file, line
       found = 1
+    }
+
+    # A reason given on a line: the kind it is given for.
+    function reasonOn(line) {
+      if (line ~ /\/\/[[:space:]]*lint-patterns:[[:space:]]*runnable[[:space:]]+[^[:space:]]/) return "runnable"
+      if (line ~ /\/\/[[:space:]]*lint-patterns:[[:space:]]*skipped[[:space:]]+[^[:space:]]/) return "skipped"
+      return ""
     }
 
     FNR == 1 {
       tests = FILENAME ~ /(^|\/)tests\//
-      pending = 0; reason = 0
+      pending = 0; reason = 0; reasonKind = ""
       # Where a module this file declares lives: beside it for a main.rs,
       # lib.rs or mod.rs, else in a folder of its name.
       dir = FILENAME; sub(/[^\/]*$/, "", dir)
@@ -866,7 +884,7 @@ if ((${#rust[@]})); then
     {
       line = $0
       if (line ~ /^[[:space:]]*\/\//) {
-        if (line ~ /\/\/[[:space:]]*lint-patterns:[[:space:]]*runnable[[:space:]]+[^[:space:]]/) reason = FNR
+        if (reasonOn(line) != "") { reason = FNR; reasonKind = reasonOn(line) }
         next
       }
       if (line ~ /^[[:space:]]*#\[cfg\(test\)\]/) {
@@ -885,16 +903,18 @@ if ((${#rust[@]})); then
         }
         pending = 0
       }
-      if (line !~ /(from_mode|set_mode)\((0o)?[1357][0-7][0-7]\)/) next
-      if (line ~ /\/\/[[:space:]]*lint-patterns:[[:space:]]*runnable[[:space:]]+[^[:space:]]/ || reason == FNR - 1) next
-      if (tests) report(FILENAME, FNR)
-      else held[FILENAME, FNR] = 1
+      if (line ~ /(from_mode|set_mode)\((0o)?[1357][0-7][0-7]\)/) kind = "runnable"
+      else if (line ~ /(^|[^A-Za-z0-9_])e?print(ln)?![[:space:]]*\([[:space:]]*"[Ss]kip/) kind = "skipped"
+      else next
+      if (reasonOn(line) == kind || (reason == FNR - 1 && reasonKind == kind)) next
+      if (tests) report(FILENAME, FNR, kind)
+      else held[FILENAME, FNR] = kind
     }
 
     END {
       for (k in held) {
         split(k, at, SUBSEP)
-        if (at[1] in testFile) report(at[1], at[2])
+        if (at[1] in testFile) report(at[1], at[2], held[k])
       }
       exit found
     }

@@ -6,7 +6,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use nova_sd::poll::{poll, sooner};
-use nova_sd::testing::scratch;
+use nova_sd::testing::{needs, scratch};
 use nova_sd::Journal;
 
 const REMOTE: &str = "/usr/lib/systemd/systemd-journal-remote";
@@ -42,8 +42,7 @@ const CRASH: &str = "fc2e22bc6ee647b6b90729ab34a250b1";
 #[test]
 fn matched_entries_from_the_end_on_as_they_are_written() {
     if !Path::new(REMOTE).exists() {
-        eprintln!("skipped: no systemd-journal-remote to write a journal with");
-        return;
+        return needs("systemd-journal-remote, to write a journal with");
     }
     let dir = scratch("journal");
     write(
@@ -114,8 +113,7 @@ fn matched_entries_from_the_end_on_as_they_are_written() {
 #[test]
 fn chosen_files_and_no_others() {
     if !Path::new(REMOTE).exists() {
-        eprintln!("skipped: no systemd-journal-remote to write a journal with");
-        return;
+        return needs("systemd-journal-remote, to write a journal with");
     }
     let dir = scratch("journal-files");
     write(&dir, 0, &[&[("MESSAGE", "kept"), ("N", "1")]]);

@@ -184,11 +184,15 @@ jobs:
       - name: The site
         run: sudo -u builder -H tools/build-site --out /tmp/site
 
+      # NOVA_STRICT_TESTS: a test that needs what this machine lacks (the
+      # dbus-daemon of a private bus, systemd-journal-remote, gnome-keyring,
+      # tzdata; nova_sd::testing::needs) fails here rather than returns,
+      # which cargo would show as a pass.
       - name: Rust
         run: |
           sudo -u builder -H cargo fmt --check
           sudo -u builder -H cargo clippy --locked --workspace --all-targets -- -D warnings
-          sudo -u builder -H cargo test --locked --workspace
+          sudo -u builder -H env NOVA_STRICT_TESTS=1 cargo test --locked --workspace
 
       # NOVA_STRICT_TESTS: a test that needs what this machine lacks (a tool,
       # a program built from Nova's Rust; test_helper.bash's needs) fails here
