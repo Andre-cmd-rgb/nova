@@ -1,6 +1,5 @@
 // platform: wayland
 // warns: PeerClosedError
-// warns: inotify_add_watch
 // warns: QWaylandTextInputv3
 import QtQuick
 import Quickshell
@@ -36,7 +35,7 @@ ShellRoot {
   property real sentAt: 0
   property var heardB: []
   property int heardBefore: 0
-  property int retiringMost: 0
+  property string before: ""
 
   Socket {
     id: appA
@@ -65,7 +64,7 @@ ShellRoot {
       "mkdir -p many crafted .local/share/notes && echo t > .local/share/notes/todo.md && ln -sfn .local/share/notes Notes",
       "mkdir -p pair .local/share/keys && echo k > .local/share/keys/key.txt && ln -sfn ../.local/share/notes/todo.md pair/a.md && ln -sfn ../.local/share/keys/key.txt pair/b.txt",
       "(cd crafted && for i in 1 2 3 4; do : > \"bcdefghijk$i$(printf 'a%.0s' $(seq 240))\"; done)",
-      "mkdir -p slow && (cd slow && a=$(printf 'a%.0s' $(seq 240)) && i=1000 && while [ $i -lt 1600 ]; do : > \"bcdefghijk$i$a\"; i=$((i + 1)); done)",
+      "mkdir -p slow && (cd slow && a=$(printf 'a%.0s' $(seq 240)) && i=10000 && while [ $i -lt 13000 ]; do : > \"bcdefghijk$i$a\"; i=$((i + 1)); done)",
       "(cd many && i=0 && while [ $i -lt 1000 ]; do i=$((i + 1)); : > \"Quarterly report for the board 2026 part $i.pdf\"; done)",
       "mkdir -p scratch/docs scratch/empty scratch/locked scratch/Pictures",
       "cd scratch",
@@ -82,6 +81,94 @@ ShellRoot {
   Process {
     id: unlock
     command: ["chmod", "755", test.scratch + "/locked"]
+  }
+
+  // Files made in the folders as a test goes.
+  Process {
+    id: toucher
+    workingDirectory: test.home
+  }
+  function touch(script) {
+    toucher.command = ["sh", "-c", script]
+    toucher.running = true
+  }
+
+  // How many of the commands that read or watch a folder for a window
+  // (FolderList.qml) are alive: the processes of this test's home, found
+  // by their environment, whatever their parent now is.
+  property int listers: -1
+  Process {
+    id: listerCount
+    command: ["sh", "-c", "n=0; for e in $(grep -lxzF \"HOME=$HOME\" /proc/[0-9]*/environ 2>/dev/null); do "
+      + "p=${e%/environ}; p=${p#/proc/}; [ \"$p\" = $$ ] && continue; "
+      + "case $(cat /proc/$p/comm 2>/dev/null) in find|head|sort|setpriv|sleep|stat) n=$((n + 1)) ;; "
+      + "sh) case $(tr '\\0' '\\n' < /proc/$p/cmdline 2>/dev/null | sed -n 4p) in nova-folder*) n=$((n + 1)) ;; esac ;; esac; done; echo $n"]
+    stdout: StdioCollector { onStreamFinished: test.listers = Number(this.text.trim()) }
+  }
+  function countListers() {
+    test.listers = -1
+    listerCount.running = true
+  }
+
+  // The shell's threads: Qt's list read in threads of its own, and kept
+  // them while it read (recheck181).
+  property int threads: -1
+  property int threadsBefore: -1
+  Process {
+    id: threadCount
+    command: ["sh", "-c", "ls /proc/$PPID/task | wc -l"]
+    stdout: StdioCollector { onStreamFinished: test.threads = Number(this.text.trim()) }
+  }
+  function countThreads() {
+    test.threads = -1
+    threadCount.running = true
+  }
+
+  // Twelve picks of a folder slow to filter, each closed as soon as its
+  // window is there (recheck181's S5).
+  property int cycles: 0
+  function cycle() {
+    return [
+      function () { appA.connected = true },
+      function () { return appA.connected },
+      function () { say(appA, pick({ folder: test.home + "/slow", filters: [{ name: "Slow", globs: test.slowGlobs }] })) },
+      function () { return !!win() },
+      function () { win().cancel() },
+      function () { return !picker.window && !appA.connected },
+      function () {
+        test.cycles++
+        if (test.cycles < 12) test.steps = [function () {}].concat(test.cycle(), test.steps.slice(1))
+      }
+    ]
+  }
+
+  // 512 globs of one "*" and 31 letters each, within every rule, and a
+  // name's end each matches.
+  readonly property var slowGlobs: {
+    var letters = "bcdefghijk", globs = [], run = "a".repeat(28)
+    for (var x = 0; x < 10; x++) for (var y = 0; y < 10; y++) for (var z = 0; z < 10; z++)
+      if (globs.length < 512) globs.push("*" + run + letters[x] + letters[y] + letters[z])
+    return globs
+  }
+  readonly property string slowEnd: "a".repeat(28) + "bcd"
+
+  // The gaps counted afresh once the window asked for next is made: its
+  // making is no part of what its list costs.
+  property bool armed: false
+  Connections {
+    target: test.picker
+    function onWindowChanged() {
+      if (!test.armed || !test.picker.window) return
+      test.armed = false
+      test.gapStart()
+    }
+  }
+
+  function gapStart() {
+    test.gapFrom = Date.now()
+    test.gapLast = test.gapFrom
+    test.gapWorst = 0
+    gapTimer.running = true
   }
 
   function win() { return picker.window }
@@ -151,7 +238,6 @@ ShellRoot {
       var now = Date.now()
       test.gapWorst = Math.max(test.gapWorst, now - test.gapLast)
       test.gapLast = now
-      test.retiringMost = Math.max(test.retiringMost, picker.retiring)
     }
   }
 
@@ -306,6 +392,19 @@ ShellRoot {
     check(!matched && took < 50 && m.globMatches("*.TXT", "a.txt") && m.globMatches("a?c", "abc") && m.globMatches("*a*b", "xaxb")
       && !m.globMatches("*a*b", "xaxbx") && m.globMatches("*", "") && !m.globMatches("?", "") && m.globMatches("we#ird?%.txt", "we#ird!%.TXT"),
       "a glob is matched in one walk along the name (" + took + " ms)")
+    // recheck181: the list's own test of a name against a filter's globs,
+    // a lookup for the usual ones, says what that walk says; and a line of
+    // the folder's reading is a row.
+    var globCases = ["*.png", "*.PNG", "Makefile", "img*", "a?c", "*a*b", "a*b*", "*?", "?*", "a*", "*", "*.tar.gz", "we#ird?%.txt", "*x?y*", "*a*a*ab"]
+    var nameCases = ["photo.png", "PHOTO.PNG", "makefile", "IMG_0001.jpg", "abc", "xaxb", "xaxbx", "", "a", "archive.tar.gz", "we#ird!%.TXT", "zzxQyzz", "ab", "aaab"]
+    var agree = typeof m.globTest === "function"
+    if (agree) globCases.forEach(function (g) { nameCases.forEach(function (n) { if (m.globTest([g])(n) !== m.globMatches(g, n)) agree = false }) })
+    check(agree && m.globTest([])("x") && !m.globTest(["*.png", "*.jpg"])("a.gif") && m.globTest(["*.png", "*.jpg"])("A.JPG"),
+      "the list's test of a name against globs says what one walk along it says")
+    var row = typeof m.entry === "function" ? m.entry("1/1/6/1796496803.5/notes.tar.gz", "/h") : null
+    check(!!row && row.filePath === "/h/notes.tar.gz" && !row.fileIsDir && row.fileIsLink && row.fileSize === 6 && row.fileModified === 1796496803500
+      && row.fileSuffix === "gz" && m.entry("x", "/h") === null && m.entry("0/0/4096/1.0/docs", "/").fileIsDir,
+      "a line of a folder's reading is a row: " + JSON.stringify(row))
     // R130-A: by the letters, this is ~/.config/autostart; to the system,
     // through the link, a folder of the app's own.
     var trick = "/run/user/1000/app/com.evil/L/../../../../../../home/andre/.config/autostart"
@@ -605,14 +704,22 @@ ShellRoot {
       function () { return appA.connected && !picker.window },
       // ---- sorting, and the window closed by the manager ----
       function () { say(appA, pick({ filters: [] })) },
-      function () { return ready() },
+      function () { return ready() && !win().loading() },
       function () {
         var w = win()
+        test.before = names()
         w.sortBy(2)
         check(w.sortField === 2 && !w.sortReversed, "a column sorts")
-        w.sortBy(0)
-        w.sortBy(0)
-        check(w.sortReversed && w.isDirAt(0), "the same column again reverses, and folders stay first")
+        w.sortBy(1)
+        w.sortBy(1)
+      },
+      function () { return !win().loading() && win().count() > 0 },
+      function () {
+        var w = win(), dirs = [], files = []
+        test.before.split(",").forEach(function (n, i) { (w.isDirAt(rowOf(n)) ? dirs : files).push(n) })
+        var reversed = dirs.reverse().concat(files.reverse()).join(",")
+        check(w.sortReversed && w.isDirAt(0) && names() === reversed,
+          "the same column again reverses, and folders stay first: " + names())
         w.visible = false
       },
       function () { return heardA.length === 7 },
@@ -712,12 +819,9 @@ ShellRoot {
       function () {
         say(appA, pick({ folder: test.home + "/many", filters: [{ name: "Reports", globs: ["*?".repeat(20) + ".0", "*.pdf"] }] }))
       },
-      function () { return !!win() && !!win().folderModel },
+      function () { return !!win() },
       function () {
-        test.gapFrom = Date.now()
-        test.gapLast = test.gapFrom
-        test.gapWorst = 0
-        gapTimer.running = true
+        test.gapStart()
         win().cancel()
       },
       function () { return !picker.window && Date.now() - test.gapFrom > 1000 },
@@ -735,12 +839,9 @@ ShellRoot {
           if (globs.length < 512) globs.push("*a*a*a" + letters[x] + letters[y] + letters[z])
         say(appA, pick({ folder: test.home + "/crafted", filters: [{ name: "Crafted", globs: globs }] }))
       },
-      function () { return !!win() && !!win().folderModel },
+      function () { return !!win() },
       function () {
-        test.gapFrom = Date.now()
-        test.gapLast = test.gapFrom
-        test.gapWorst = 0
-        gapTimer.running = true
+        test.gapStart()
         win().cancel()
       },
       function () { return !picker.window && Date.now() - test.gapFrom > 1000 },
@@ -749,25 +850,56 @@ ShellRoot {
         check(test.gapWorst < 200, "nor does one closed on 4 names made for its 512 globs (" + test.gapWorst + " ms, recheck165)")
       },
       function () { return !appA.connected },
-      // ---- a list slow to read is told no change and not ended as it reads ----
+      // ---- recheck181: files made in a folder as it is read, and after ----
       function () { appA.connected = true },
       function () { return appA.connected },
       function () {
-        // 512 globs of one "*" and 31 letters each, within every rule, on
-        // 600 names of 254 letters: a second or so of reading.
-        var letters = "bcdefghijk", globs = [], run = "a".repeat(28)
-        for (var x = 0; x < 10; x++) for (var y = 0; y < 10; y++) for (var z = 0; z < 10; z++)
-          if (globs.length < 512) globs.push("*" + run + letters[x] + letters[y] + letters[z])
-        say(appA, pick({ folder: test.home + "/slow", filters: [{ name: "Slow", globs: globs }] }))
+        // 3000 names of 255 letters, which none of 512 globs matches, read
+        // as a file is made at once, then one every 0.4 s for 4 s: each is
+        // one of the filter's, and the list shows it. The shell's gaps are
+        // counted from the window's making on.
+        test.armed = true
+        say(appA, pick({ folder: test.home + "/slow", filters: [{ name: "Slow", globs: test.slowGlobs }] }))
+        test.touch(": > \"slow/first" + test.slowEnd + "\"; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 0.4; : > \"slow/t${i}" + test.slowEnd + "\"; done")
       },
-      function () { return !!win() && !!win().folderModel && win().loading() },
+      function () { return !!win() && !toucher.running },
+      function () { return rowOf("t10" + test.slowEnd) >= 0 && !win().loading() },
+      function () {
+        gapTimer.running = false
+        var w = win(), shown = []
+        for (var i = 1; i <= 10; i++) if (rowOf("t" + i + test.slowEnd) >= 0) shown.push(i)
+        check(rowOf("first" + test.slowEnd) >= 0 && shown.length === 10 && w.count() === 11,
+          "a file made in the folder as the window reads it, and one every 0.4 s after, each shows: " + w.count() + " rows")
+        check(test.gapWorst < 200, "and the shell's longest gap is " + test.gapWorst + " ms, under 200 (2423 and 5858 ms with Qt's list, recheck181)")
+        w.cancel()
+      },
+      function () { return !picker.window && !appA.connected },
+      // ---- recheck181: a window closed as soon as it is asked for ----
+      function () { appA.connected = true },
+      function () { return appA.connected },
+      function () {
+        test.gapStart()
+        test.armed = true
+        say(appA, pick({ folder: test.home + "/slow", filters: [{ name: "Slow", globs: test.slowGlobs }] }))
+        appA.connected = false
+      },
+      function () { return !picker.window && Date.now() - test.gapFrom > 1500 },
+      function () {
+        gapTimer.running = false
+        test.armed = false
+        check(test.gapWorst < 200, "a pick closed at once leaves the shell no gap over 200 ms from its window's making on (" + test.gapWorst + " ms; 3277 to 9689 ms with Qt's list, recheck181)")
+        test.countListers()
+      },
+      function () { return test.listers >= 0 },
+      function () { check(test.listers === 0, "and nothing of its list's reading is left: " + test.listers + " commands") },
+      // ---- a list read anew for the hidden files, the order and a new folder as it reads ----
+      function () { appA.connected = true },
+      function () { return appA.connected },
+      function () { say(appA, pick({ folder: test.home + "/slow", filters: [{ name: "Slow", globs: test.slowGlobs }] })) },
+      function () { return !!win() },
       function () {
         var w = win()
-        test.gapFrom = Date.now()
-        test.gapLast = test.gapFrom
-        test.gapWorst = 0
-        test.retiringMost = 0
-        gapTimer.running = true
+        test.gapStart()
         w.toggleHidden()
         w.sortBy(w.sortField)
       },
@@ -775,17 +907,36 @@ ShellRoot {
       function () {
         win().navigate(test.scratch)
       },
-      function () { return Date.now() - test.gapFrom > 600 },
-      function () { win().cancel() },
+      function () { return !win().loading() && rowOf("docs") >= 0 },
+      function () {
+        check(win().folder === test.scratch && names().indexOf("first" + test.slowEnd) < 0,
+          "a list read anew for another folder shows that folder's alone")
+        win().cancel()
+      },
       function () { return !picker.window && Date.now() - test.gapFrom > 1500 },
       function () {
         gapTimer.running = false
-        check(test.gapWorst < 200 && test.retiringMost > 0,
-          "a list slow to read is not told the hidden files, the order nor a new folder, nor ended, as it reads: the shell's longest gap "
-          + test.gapWorst + " ms, at most " + test.retiringMost + " lists done with but still reading (recheck165)")
+        check(test.gapWorst < 200, "a list read anew for the hidden files, the order and a new folder as it reads leaves the shell no gap over 200 ms ("
+          + test.gapWorst + " ms, recheck165)")
       },
-      function () { return !appA.connected && picker.retiring === 0 },
-      function () { check(picker.retiring === 0, "and each is ended once it has read its folder") },
+      // ---- recheck181: twelve picks, each closed as its list reads ----
+      function () { return !appA.connected && Date.now() - test.gapFrom > 2500 },
+      function () { test.countThreads() },
+      function () { return test.threads >= 0 },
+      function () {
+        test.threadsBefore = test.threads
+        test.steps = [function () {}].concat(test.cycle(), test.steps.slice(1))
+      },
+      function () {
+        check(test.cycles === 12, "twelve picks closed as their lists read")
+        test.countListers()
+        test.countThreads()
+      },
+      function () { return test.listers >= 0 && test.threads >= 0 },
+      function () {
+        check(test.listers === 0 && test.threads <= test.threadsBefore + 4, "leave nothing reading or watching a folder: " + test.listers + " commands, "
+          + test.threadsBefore + " threads before and " + test.threads + " after (9 lists and 51 threads with Qt's, recheck181)")
+      },
       // ---- the user's own link into a hidden folder ----
       function () { appA.connected = true },
       function () { return appA.connected },
