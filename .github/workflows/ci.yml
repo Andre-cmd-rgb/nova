@@ -244,11 +244,13 @@ jobs:
       # which has the sticky bit. Below such a folder no folder of
       # certificates counts as kept, and the test of how the names in one
       # are followed (tests/unit/shell/join-enterprise.bats) would check
-      # nothing: there it fails instead.
+      # nothing: there it fails instead. Its name is no longer than /tmp:
+      # the tests' paths, in what a tool says, wrap at 64 columns as they
+      # do below /tmp, and a longer one broke a path of usb.bats in two.
       - name: Unit tests
         run: |
-          sudo -u builder -H mkdir -m 700 /home/builder/tmp
-          sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/home/builder/tmp make test
+          install -d -m 700 -o builder /t
+          sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test
 
       - name: Install into a scratch root
         run: |
