@@ -18,6 +18,12 @@ export FIXTURES
 # tool a scratch HOME would still have it read and write the real ones.
 unset XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME
 
+# Nor who ran the suite through sudo (CI's `sudo -u builder make test`, which
+# sets SUDO_UID=0) or pkexec: nova-update-apply takes either for the account
+# that handed it a package, and a run of root's own has neither. A test that
+# means one sets it.
+unset SUDO_UID SUDO_GID SUDO_USER SUDO_COMMAND PKEXEC_UID
+
 # No test reaches the desktop it runs on. A command a test forgot to stub
 # would otherwise act on it: one test's "VS Code is waiting for you" was a
 # real notification at every run of the suite. The session's bus is one that
