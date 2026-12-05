@@ -86,6 +86,32 @@ for ((i = 0; i < 100; i++)); do [[ -e $1 ]] || break; /usr/bin/sleep 0.1; done
   [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
 }
 
+# Into a folder on another disk an edit is copied, and then removed by its
+# name: a save the window made meanwhile, at the copy's name, went with it.
+@test "a save made while the last one is moved to another disk is not lost" {
+  # nova-user-dir --publish to another disk: a copy, then the file removed
+  # by its name; the window saves again in between, once.
+  rm "$SCRATCH/bin/nova-user-dir"
+  stub nova-user-dir '[[ $1 == --publish ]] || exit 2
+to=$3/$4 n=2
+while [[ -e $to ]]; do to=$3/${4%.*}-$n.${4##*.} n=$((n + 1)); done
+/usr/bin/cp -- "$2" "$to"
+if [[ -e $SCRATCH/meanwhile ]]; then
+  /usr/bin/rm -- "$SCRATCH/meanwhile"
+  for edit in "$XDG_RUNTIME_DIR"/nova-image-edit.*/edit; do echo SECOND >"$edit/shot.png"; done
+fi
+/usr/bin/rm -f -- "$2"
+echo "$to"'
+  touch "$SCRATCH/meanwhile"
+  stub gimp '(/usr/bin/sleep 0.5; echo FIRST >"$1") </dev/null >/dev/null 2>&1 & exit 0'
+  NOVA_IMAGE_EDIT_WAIT=8 run timeout 30 "$REPO_ROOT/src/cli/bin/nova-image-edit" "$SHOTS/shot.png" gimp
+  [ "$status" -eq 0 ]
+  [ ! -e "$SCRATCH/meanwhile" ]
+  [ "$(cat "$SHOTS/shot-2.png")" = FIRST ]
+  [ "$(cat "$SHOTS/shot-3.png")" = SECOND ]
+  [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
+}
+
 @test "another editor that has not saved yet: the copy is kept, waited for" {
   stub gimp 'echo "gimp $*" >>"$CALLS"'
   # The stubs exec, so this is its process all along.
@@ -161,7 +187,7 @@ for ((i = 0; i < 100; i++)); do [[ -e $1 ]] || break; /usr/bin/sleep 0.1; done
   chmod a-w "$SHOTS"
   run edit "$SHOTS/shot.png"
   [ "$status" -eq 1 ]
-  copy=$(echo "$XDG_RUNTIME_DIR"/nova-image-edit.*/edit/shot.png)
+  copy=$(echo "$XDG_RUNTIME_DIR"/nova-image-edit.*/out/shot.png)
   [ "$(cat "$copy")" = EDITED ]
   grep -qx "notify -u critical -- The edited image was not saved It could not be put into $SHOTS; it is kept in $copy until you log out." "$CALLS"
 }
