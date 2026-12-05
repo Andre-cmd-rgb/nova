@@ -427,6 +427,7 @@ fn a_themes_link_to_a_secret_reaches_neither_the_theme_nor_the_login_screen() {
     fs::write(&key, "-----BEGIN OPENSSH PRIVATE KEY-----\nsecret\n").unwrap(); // nova-ci: fake
     let evil = s.root.join("home/.config/nova/themes/evil");
     fs::create_dir_all(&evil).unwrap();
+    // lint-patterns: runnable a palette, data alone, never run
     fs::copy(
         Path::new(REPO).join("theme/palettes/nord/colors.toml"),
         evil.join("colors.toml"),
@@ -744,6 +745,7 @@ fn a_theme_named_past_the_longest_name_is_left_out_and_the_picker_opens() {
     let long = "a".repeat(252);
     let mine = s.root.join("home/.config/nova/themes").join(&long);
     fs::create_dir_all(&mine).unwrap();
+    // lint-patterns: runnable a palette, data alone, never run
     fs::copy(
         s.root.join("share/themes/nord/colors.toml"),
         mine.join("colors.toml"),
