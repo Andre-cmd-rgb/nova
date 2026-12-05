@@ -352,3 +352,32 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
   services
   [ "$(told)" = 2 ]
 }
+
+# A snapshot's error that comes while it looks: snapper's plugin touches the
+# file the session watches, and systemd takes that start for the run under
+# way, so the run looks again.
+@test "a snapshot error that comes while it looks is said by the same run" {
+  export NOVA_DOCTOR_LOOK=$SCRATCH/look
+  : >"$NOVA_DOCTOR_LOOK"
+  echo "the ESP is full" >"$SCRATCH/snapshot-errors"
+  # The next error, and its touch, as the journal is read the first time.
+  echo "metadata file not found: /.snapshots/12/info.xml" >"$SCRATCH/next-error"
+  stub journalctl 'for arg; do [[ $arg == --cursor-file=* ]] && cursor=${arg#*=}; done
+    seen=$(cat "$cursor" 2>/dev/null || echo 0)
+    tail -n +$((seen + 1)) "$SCRATCH/snapshot-errors"
+    wc -l <"$SCRATCH/snapshot-errors" >"$cursor"
+    if [[ -f $SCRATCH/next-error ]]; then
+      cat "$SCRATCH/next-error" >>"$SCRATCH/snapshot-errors"
+      rm "$SCRATCH/next-error"
+      touch -d "1 minute" "$NOVA_DOCTOR_LOOK"
+    fi'
+  run services
+  [ "$status" -eq 0 ]
+  grep -q "snapshots could not be updated the ESP is full" "$CALLS"
+  grep -q "snapshots could not be updated metadata file not found" "$CALLS"
+  # Nothing new, no touch: one look.
+  : >"$CALLS"
+  services
+  [ "$(grep -c '^journalctl' "$CALLS")" = 1 ]
+  [ "$(told)" = 0 ]
+}

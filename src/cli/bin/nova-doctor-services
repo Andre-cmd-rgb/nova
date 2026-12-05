@@ -25,12 +25,14 @@
 # moment (transient ones: an update, Caffeine's hold on the lid): each of those
 # says how it went.
 #
-# NOVA_BOOT_ID stands in for the kernel's boot id in the tests.
+# NOVA_BOOT_ID stands in for the kernel's boot id in the tests, and
+# NOVA_DOCTOR_LOOK for the file the system touches to have it look.
 set -euo pipefail
 
 TOLD=${XDG_STATE_HOME:-$HOME/.local/state}/nova/services-told
 AUTO_FAILING=${XDG_STATE_HOME:-$HOME/.local/state}/nova/flathub-auto-failing
 BOOT_ID=${NOVA_BOOT_ID:-/proc/sys/kernel/random/boot_id}
+LOOK=${NOVA_DOCTOR_LOOK:-/run/nova-doctor-services.look}
 
 # What a unit does, in words that "stopped" can follow.
 name_of() { # unit
@@ -195,8 +197,11 @@ look() {
   return "$unsent"
 }
 
+# When the file the system touches to have it look was last touched.
+touched() { stat -c %y -- "$LOOK" 2>/dev/null || true; }
+
 main() {
-  local boot unsent=0
+  local boot stamp unsent=0
   local -a told=() before=() now=()
   boot=$(<"$BOOT_ID")
   mkdir -p -- "${TOLD%/*}"
@@ -210,11 +215,14 @@ main() {
   fi
   before=("${told[@]}")
   # A unit that fails while this looks starts no run of its own: systemd
-  # takes that start for this one, already under way. So it looks again
-  # while the failed units have changed since its look, three times at most.
+  # takes that start for this one, already under way, and so it is with a
+  # touch of the system's (a unit of its own failed, or a snapshot's error
+  # went to the journal). So it looks again while the failed units have
+  # changed since its look, or the file was touched, three times at most.
   for _ in 1 2 3; do
+    stamp=$(touched)
     look || unsent=1
-    [[ $(failed) != "$(printf '%s\n' "${now[@]}")" ]] || break
+    [[ $(failed) != "$(printf '%s\n' "${now[@]}")" || $(touched) != "$stamp" ]] || break
   done
   if [[ ${told[*]} != "${before[*]}" ]]; then
     { echo "boot $boot"; ((${#told[@]} == 0)) || printf '%s\n' "${told[@]}"; } >"$TOLD.part"
