@@ -15,27 +15,33 @@
 # Root's scripts and daemons, and every reader that trusts what it reads (the
 # shell, Hyprland's config, a user unit, a pacman hook, a launcher), are
 # checked alike: Bash, Rust, QML, JavaScript, Lua, awk, systemd's units and
-# drop-ins, and packaging's install scripts, hooks and .desktop files. A use
-# is any of
+# drop-ins, udev's and polkit's rules, the theme's templates, and packaging's
+# PKGBUILDs, install scripts, hooks and .desktop files. A use is any of
 #
 #   XDG_CACHE_HOME                     the variable
 #   /.cache "'.cache `.cache           a path's .cache, then no more of a
 #                                      name (~/.cache, $HOME/.cache;, ".cache")
+#   .cache after a blank, =, ( or :,   the same, bare (cd .cache, d=.cache)
+#     or at a line's start
+#   paths.cache                        the theme's folder of it
 #   CacheLocation cacheDir cachePath   Qt's and Quickshell's
 #   CacheDirectory= CACHE_DIRECTORY    systemd's, and %C in a unit or drop-in
 #   user-cache                         systemd-path's
 #   cache_dir(                         Rust's dirs and glib
 #
-# on a line that is not a comment (# in Bash, awk, hooks and .desktop files;
-# //, /* or "* " in Rust, QML and JavaScript; -- in Lua; # or ; in a unit or
-# a .conf). With no files: every tracked file lint-patterns checks
-# (tools/lint-patterns --list: shell scripts, QML, JavaScript) and every
-# tracked .rs, .lua, .awk, .service, .socket, .timer, .path, .conf, .hook,
-# .install and .desktop file under src, data, installer, theme, tools and
-# packaging (links aside); and a line listed in ALLOWED that is no longer
-# in its file, or a file gone, is a finding too, so that the list shrinks as
-# those uses move out of the cache. Prints each finding as file:line: the
-# line, and exits 1 if there was one.
+# on a line that is not a comment (# in Bash, awk, hooks, rules, templates
+# and .desktop files; // in Rust, QML, JavaScript and rules, and a /* … */
+# or a block's "* " line with nothing after its */; -- in Lua; # or ; in a
+# unit or a .conf). A template (.tpl) is read as what it makes
+# (hyprland.lua.tpl as Lua). With no files: every tracked file
+# lint-patterns checks (tools/lint-patterns --list: shell scripts, QML,
+# JavaScript) and every tracked .rs, .lua, .awk, .service, .socket, .timer,
+# .path, .mount, .target, .conf, .rules, .tpl, .hook, .install and .desktop
+# file and PKGBUILD under src, data, installer, theme, tools and packaging
+# (links aside); and a line listed in ALLOWED that is no longer in its file
+# as many times as it is listed, or a file gone, is a finding too, so that
+# the list shrinks as those uses move out of the cache. Prints each finding
+# as file:line: the line, and exits 1 if there was one.
 
 set -euo pipefail
 
@@ -43,15 +49,21 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 
 # The uses allowed, a line each: the file, by its path in the tree; the line,
 # as it is in the file but for the blanks at its ends; and why; a tab between
-# each. Any other line that uses the cache, in a file listed or not, is a
-# finding. This file itself is not checked: its list and its pattern name the
-# cache.
+# each. A line a file has twice is listed twice. Any other line that uses
+# the cache, in a file listed or not, or one more copy of a listed line, is
+# a finding. This file itself is not checked: its list and its pattern name
+# the cache.
 ALLOWED=$(cat <<'LIST'
 installer/nova-usb	CACHE_ROOT=${XDG_CACHE_HOME:-$USB_HOME/.cache} CACHE_BELOW=nova/usb	the stick's download, gigabytes, which the runtime folder has no room for: each folder entered with no link followed, each file written to a new one of its own, and the ISO checked against Nova's signature
 src/shell/plugins/panels/network/bin/join-enterprise	edited=$(LC_ALL=C XDG_CACHE_HOME=/dev/null INPUTRC=/dev/null nmcli connection edit uuid "$u" < <(told 8>&- 9>&-) 2>&1) || stop	points nmcli's history at /dev/null, so that nmcli keeps none
 src/theme/src/paths.rs	cache: xdg("XDG_CACHE_HOME", ".cache"),	the theme's previews, thumbnails and adaptive palette, until they move out of the cache
 data/browser/nova-browser-install	--property=DynamicUser=yes --property=CacheDirectory="${BUILD##*/}" \	root's build of the browser, in systemd's /var/cache/private, which no user's app reaches
 src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	a test: an older Nova's catalog in the cache, which must not be read
+src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	the same test's second run
+src/theme/src/picker.rs	let dir = paths.cache.join("thumbnails");	the theme's thumbnails, until they move out of the cache
+src/theme/src/theme.rs	let dir = paths.cache.join("adaptive");	the theme's adaptive palette, until it moves out of the cache
+src/theme/src/theme.rs	let dir = paths.cache.join("theme-previews");	the theme's previews, until they move out of the cache
+src/cli/bin/nova-doctor	(if .core == null then "" elif .core == .cache then "\(.core) mV" else "\(.core) mV on the core and \(.cache) mV on the cache" end),	jq's .cache, the undervolt of the processor's cache, no folder
 tools/latency-check	cache=${XDG_CACHE_HOME:-$HOME/.cache}	a maintainer tool, not shipped: its VM's disk image, removed at the end
 tools/site-palettes	XDG_CACHE_HOME="$work/home/.cache" LANG=C.UTF-8 PATH="$PATH")	a maintainer tool, not shipped: its scratch run's cache, in a folder of its own
 LIST
@@ -59,8 +71,15 @@ LIST
 SELF=tools/lint-cache
 
 # A use; in a unit or a drop-in, %C too.
-USE='XDG_CACHE_HOME|[/"'\''`]\.cache([^[:alnum:]_-]|$)|CacheLocation|cacheDir|cachePath|CacheDirectory=|CACHE_DIRECTORY|user-cache|cache_dir\('
+USE='XDG_CACHE_HOME|[/"'\''`]\.cache([^[:alnum:]_-]|$)|(^|[[:space:]=(:])\.cache([^[:alnum:]_-]|$)|paths\.cache\b'
+USE+='|CacheLocation|cacheDir|cachePath|CacheDirectory=|CACHE_DIRECTORY|user-cache|cache_dir\('
 UNIT_USE="$USE|%C"
+
+# Comments, at a line's start: //, and a /* … */ or a block's "* " line
+# with nothing after its */ (a deref, *dir = ..., is code; so is what
+# follows a */).
+BLOCK='([^*]|\*+[^*/])*(\*+/[[:space:]]*)?$'
+SLASHES="//|/\*$BLOCK|\*(/[[:space:]]*\$|[[:space:]]$BLOCK|\$)"
 
 usage() {
   echo "Usage: tools/lint-cache [file...]" >&2
@@ -73,19 +92,19 @@ default_files() {
     tools/lint-patterns --list
     # Links aside (a unit enabled in the installer's image is one).
     git ls-files -s src data installer theme tools packaging | awk -F '\t' '$1 !~ /^120000 / { print $2 }' |
-      grep -E '\.(rs|lua|awk|service|socket|timer|path|conf|hook|install|desktop)$'
+      grep -E '\.(rs|lua|awk|service|socket|timer|path|mount|target|conf|rules|tpl|hook|install|desktop)$|(^|/)PKGBUILD$'
   } | sort -u
 }
 
 # Each use in <file>, as line:text; a line that is only a comment, in the
 # file's language, is none.
 uses() { # file
-  local use=$USE comment='#'
-  case $1 in
-    # A block comment's * then a space (a deref, *dir = ..., is code).
-    *.rs | *.qml | *.js) comment='//|/\*|\*([[:space:]/]|$)' ;;
+  local use=$USE comment='#' kind=${1%.tpl}
+  case $kind in
+    *.rs | *.qml | *.js | *.css | *.json) comment=$SLASHES ;;
+    *.rules) comment="#|$SLASHES" ;;
     *.lua) comment='--' ;;
-    *.service | *.socket | *.timer | *.path | *.conf) use=$UNIT_USE comment='[#;]' ;;
+    *.service | *.socket | *.timer | *.path | *.mount | *.target | *.conf) use=$UNIT_USE comment='[#;]' ;;
   esac
   grep -nE -- "$use" "$1" | grep -vE "^[0-9]+:[[:space:]]*($comment)" || true
 }
@@ -112,10 +131,11 @@ else
   files=("$@")
 fi
 
+# How many times each line is allowed, and found.
 declare -A allowed=() seen=()
 while IFS=$'\t' read -r file text why; do
   [[ -n $file && -n $text && -n $why ]] || { echo "lint-cache: ALLOWED has a line that is not file, line and why" >&2; exit 1; }
-  allowed[$file$'\t'$text]=$why
+  allowed[$file$'\t'$text]=$((${allowed[$file$'\t'$text]:-0} + 1))
 done <<<"$ALLOWED"
 
 found=0
@@ -125,8 +145,8 @@ for file in "${files[@]}"; do
   [[ $rel != "$SELF" ]] || continue
   while IFS= read -r line; do
     key=$rel$'\t'$(trimmed "${line#*:}")
-    if [[ -n ${allowed[$key]:-} ]]; then
-      seen[$key]=1
+    if ((${seen[$key]:-0} < ${allowed[$key]:-0})); then
+      seen[$key]=$((${seen[$key]:-0} + 1))
       continue
     fi
     printf '%s:%s (the cache, which any Flatpak app can write to: keep it out of there, or list the line in tools/lint-cache with why)\n' "$file" "$line"
@@ -136,10 +156,12 @@ done
 
 if ((whole)); then
   while IFS= read -r key; do
-    [[ -n $key && -z ${seen[$key]:-} ]] || continue
+    [[ -n $key ]] && ((${seen[$key]:-0} < ${allowed[$key]})) || continue
     file=${key%%$'\t'*}
     if [[ ! -f $file ]]; then
       echo "$file: listed in tools/lint-cache, and gone: take it off the list"
+    elif ((${seen[$key]:-0})); then
+      echo "$file: listed in tools/lint-cache ${allowed[$key]} times with a line it has ${seen[$key]} times: ${key#*$'\t'}: take the others off the list"
     else
       echo "$file: listed in tools/lint-cache with a line it no longer has, or no longer uses the cache on: ${key#*$'\t'}: take it off the list"
     fi
