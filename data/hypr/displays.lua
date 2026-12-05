@@ -1011,21 +1011,21 @@ end
 
 -- ------------------------------------------------------------- workspaces
 
--- A display's workspaces go back to it when it comes back, the one it
--- showed in view again, as on a Mac. Hyprland does that itself for a display
--- that comes back on the connector it left: each workspace remembers that
--- connector. One that comes back on another (the laptop's other USB-C port,
--- or a dock, whose MST names its connectors anew at each plug) is a new
--- display to it, and its workspaces stay where they went. So the workspaces
--- that had to leave a display are remembered here by the display's key (its
--- make, model and serial), and moved back as it comes, on any connector. A
--- workspace moved by hand in between lives where it was moved to.
---
--- Hyprland's own return goes by the connector alone: another display that
--- comes on it first (a projector on the desk monitor's cable) gets the
--- workspaces, and Hyprland then forgets where they were from. That is
--- Hyprland's doing, in C++, before any handler here runs; to Nova it is a
--- move like one by hand, and they stay with that display.
+-- A display's workspaces go back to it when it comes back, the one it showed
+-- in view again, as on a Mac. Nova's Hyprland does that itself, by the
+-- display's make, model and serial, on any connector, and keeps them from
+-- another display that comes on the connector first (a projector on the desk
+-- monitor's cable): packaging/hyprland's
+-- workspace-return-by-description.patch. Arch's Hyprland, which a release has
+-- while Nova's patches are not on Arch's version or recipe yet, goes by the
+-- connector alone: one that comes back on another (the laptop's other USB-C
+-- port, or a dock, whose MST names its connectors anew at each plug) is a new
+-- display to it, and another display on the connector it left gets its
+-- workspaces, in C++, before any handler here runs, which to Nova is a move
+-- like one by hand. So the workspaces that had to leave a display are
+-- remembered here too, by the display's key (its make, model and serial), and
+-- moved back as it comes, on any connector. A workspace moved by hand in
+-- between lives where it was moved to.
 --
 -- What is remembered outlives a reload of the config (a new Lua state) in
 -- $XDG_RUNTIME_DIR/nova/display-workspaces.lua, for this Hyprland alone (its
@@ -1134,8 +1134,8 @@ function displays.workspace_moved(workspace, display)
     showed[from] = showed[from] or shown[from]
     save()
   elseif homes[id] then
-    -- Back on its display (Hyprland's doing, on the connector it left), or
-    -- moved by hand: either way it lives here now.
+    -- Back on its display (Hyprland's doing: Nova's on any connector, Arch's
+    -- on the one it left), or moved by hand: either way it lives here now.
     homes[id] = nil
     save()
   end
