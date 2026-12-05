@@ -46,25 +46,16 @@ use std::process;
 use crate::error::{bail, Context, Error, Result};
 use crate::kind::{kind, shows_as_itself, HEAD, MOST};
 use crate::paths::Paths;
+use crate::sys::{
+    O_CLOEXEC, O_CREAT, O_DIRECTORY, O_EXCL, O_NOCTTY, O_NOFOLLOW, O_NONBLOCK, O_PATH, O_RDONLY,
+    O_RDWR, O_WRONLY, SYS_OPENAT2,
+};
 
 /// The longest name a file may have on Linux's file systems, in bytes.
 const NAME_MAX: usize = 255;
 
-const O_RDONLY: i32 = 0;
-const O_WRONLY: i32 = 0o1;
-const O_RDWR: i32 = 0o2;
-const O_CREAT: i32 = 0o100;
-const O_EXCL: i32 = 0o200;
-const O_NOCTTY: i32 = 0o400;
-const O_NONBLOCK: i32 = 0o4000;
-const O_DIRECTORY: i32 = 0o200000;
-const O_NOFOLLOW: i32 = 0o400000;
-const O_CLOEXEC: i32 = 0o2000000;
-const O_PATH: i32 = 0o10000000;
 const AT_FDCWD: i32 = -100;
 const RESOLVE_NO_SYMLINKS: u64 = 0x04;
-/// openat2's number, the same on every architecture since Linux 5.6.
-const SYS_OPENAT2: i64 = 437;
 const RENAME_NOREPLACE: u32 = 1;
 const EEXIST: i32 = 17;
 const ENOTDIR: i32 = 20;
