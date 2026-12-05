@@ -12,10 +12,12 @@
 #   files_write <root> <below> <name>   stdin, written whole into <name>
 #   files_read <root> <below> <name>    what <name> holds, on stdout
 #   files_remove <root> <below> <name>  <name> gone
-#   files_fresh <at> <ttl>              whether a time kept in one (seconds
-#                                       since 1970) is under <ttl> seconds
-#                                       ago, and not ahead of now: a time
-#                                       ahead would keep an answer for good
+#   files_fresh <at> <ttl>              whether a time kept in a file, here
+#                                       or not (seconds since 1970), is
+#                                       under <ttl> seconds ago, and not
+#                                       ahead of now: a time ahead would
+#                                       keep an answer, or hold a run off,
+#                                       for good
 #
 # <root> is `cache`, the user's cache ($XDG_CACHE_HOME, else ~/.cache), or a
 # folder by its path; <below> the folders under it, "nova" or "a/b" ("" for
