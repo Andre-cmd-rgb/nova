@@ -33,29 +33,25 @@ entry_file() { # id
   return 1
 }
 
-# The program an entry runs: the first word of its first Exec line, quoted or
-# not. Empty when that cannot be told.
-entry_program() { # file
-  local line word
-  while IFS= read -r line || [[ -n $line ]]; do
-    [[ $line == Exec=* ]] || continue
-    line=${line#Exec=}
-    if [[ $line == '"'* ]]; then
-      line=${line:1}
-      [[ $line == *'"'* ]] && printf '%s\n' "${line%%'"'*}"
-    else
-      read -r word _ <<<"$line"
-      printf '%s\n' "$word"
-    fi
-    return 0
-  done <"$1"
+# The program an entry runs: the first word of its command as nova-launch
+# reads it to start it (--words), as GLib does: the last Exec of its
+# [Desktop Entry], split as g_shell_parse_argv splits it, single quotes and
+# all. Read here another way (the first Exec line, double quotes only), a
+# Flatpak browser's entry named the program only its sandbox has, from the
+# app's own line that Flatpak's export leaves before the one it writes, and
+# a program in single quotes a word that was none. Empty when nova-launch
+# would not start the entry: hidden, or its TryExec or program not there.
+entry_program() { # id
+  local program=''
+  IFS= read -r -d '' program < <(nova-launch --words "$1" 2>/dev/null) || true
+  printf '%s\n' "$program"
 }
 
 # An entry is installed while its program is still there.
 installed() { # id
-  local file program
-  file=$(entry_file "$1") || return 1
-  program=$(entry_program "$file")
+  local program
+  entry_file "$1" >/dev/null || return 1
+  program=$(entry_program "$1")
   [[ -n $program ]] && command -v -- "$program" >/dev/null
 }
 

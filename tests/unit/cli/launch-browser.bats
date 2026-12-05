@@ -162,3 +162,29 @@ launch() { "$REPO_ROOT/src/cli/bin/nova-launch-browser" "$@"; }
   printf '[Default Applications]\nx-scheme-handler/http=firefox.desktop\n' >"$SCRATCH/xdg/mimeapps.list"
   [ "$(XDG_CONFIG_DIRS=$SCRATCH/xdg nova-cmd-default-browser)" = firefox.desktop ]
 }
+
+# An entry is told installed by the program it runs as nova-launch reads it
+# (--words), as GLib does. Flatpak's export rewrites the last Exec of an
+# entry written with two, the one GLib runs, and writes a program the app
+# names in single quotes: read the first Exec, split on spaces, a Flatpak
+# browser named a program only its sandbox has, and a quoted one a word that
+# is no program, and either was passed over; and an entry whose first Exec
+# was there but whose last was not was taken.
+@test "the default is told installed by its entry's last Exec, as GLib reads it, single quotes and all" {
+  stub xdg-settings 'exit 1'
+  stub xdg-mime 'exit 1'
+  stub flatpak 'exit 0'
+  stub 'my browser' 'exit 0'
+  printf '%s\n' '[Desktop Entry]' 'Exec=browser-in-its-sandbox %u' \
+    "Exec=$SCRATCH/bin/flatpak run --branch=stable --command='browser --incognito' org.example.Browser @@u %u @@" \
+    >"$XDG_DATA_HOME/applications/org.example.Browser.desktop"
+  printf '%s\n' '[Desktop Entry]' "Exec='$SCRATCH/bin/my browser' %U" >"$XDG_DATA_HOME/applications/mine.desktop"
+  printf '%s\n' '[Desktop Entry]' "Exec=$SCRATCH/bin/flatpak run org.example.Gone @@u %u @@" 'Exec=gone-browser %u' \
+    >"$XDG_DATA_HOME/applications/gone.desktop"
+  printf '[Default Applications]\nx-scheme-handler/http=org.example.Browser.desktop\n' >"$XDG_CONFIG_HOME/mimeapps.list"
+  [ "$(nova-cmd-default-browser)" = org.example.Browser.desktop ]
+  printf '[Default Applications]\nx-scheme-handler/http=mine.desktop\n' >"$XDG_CONFIG_HOME/mimeapps.list"
+  [ "$(nova-cmd-default-browser)" = mine.desktop ]
+  printf '[Default Applications]\nx-scheme-handler/http=gone.desktop;mine.desktop;\n' >"$XDG_CONFIG_HOME/mimeapps.list"
+  [ "$(nova-cmd-default-browser)" = mine.desktop ]
+}
