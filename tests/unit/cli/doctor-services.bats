@@ -12,33 +12,32 @@ setup() {
   export NOVA_BOOT_ID="$SCRATCH/boot_id"
   echo 1111 >"$NOVA_BOOT_ID"
   mkdir -p "$SCRATCH/bin" "$HOME"
-  # list-units answers from $SCRATCH/<scope>-failed, a unit a line as
-  # systemctl prints it (unit, load, active and sub state, description), the
-  # lines in a state --state names; show from $SCRATCH/transient (the
-  # transient units), $SCRATCH/restarts ("<unit> <NRestarts>") and, for a
-  # unit's state, $SCRATCH/states ("<unit> <state>"), then its list's line.
-  # A unit in $SCRATCH/late fails just after the first list it is in would
-  # have been read: it is added to that scope's list as the list is read.
+  # show answers for every unit of the scope (and not only Nova's: the
+  # doctor picks those): the units of $SCRATCH/<scope>-failed, a line each as
+  # systemctl list-units prints it (unit, load, active and sub state,
+  # description), and those of $SCRATCH/states ("<unit> <state>"), which
+  # sets a unit's state over its line's; then $SCRATCH/restarts ("<unit>
+  # <NRestarts>"), $SCRATCH/entered ("<unit> <seconds since 1970>", when it
+  # last became active), $SCRATCH/types ("<unit> <Type>", simple if none)
+  # and $SCRATCH/transient (the transient units). A unit in $SCRATCH/late
+  # fails just after the first show it is in would have been read: it is
+  # added to that scope's list as the list is read.
   stub systemctl 'scope=$1; shift
     list=$SCRATCH/${scope#--}-failed
-    case $1 in
-      list-units)
-        states=""
-        for arg; do [[ $arg != --state=* ]] || states=${arg#--state=}; done
-        awk -v states=",$states," '"'"'index(states, "," $3 ",") || index(states, "," $4 ",")'"'"' "$list" 2>/dev/null
-        if [[ -f $SCRATCH/late ]]; then cat "$SCRATCH/late" >>"$list"; rm "$SCRATCH/late"; fi ;;
-      show)
-        case $2 in
-          --property=Transient) if grep -qx -- "${!#}" "$SCRATCH/transient" 2>/dev/null; then echo yes; else echo no; fi ;;
-          --property=NRestarts)
-            restarts=$(awk -v u="${!#}" '"'"'$1 == u { print $2 }'"'"' "$SCRATCH/restarts" 2>/dev/null)
-            echo "${restarts:-0}" ;;
-          --property=ActiveState)
-            state=$(awk -v u="${!#}" '"'"'$1 == u { print $2 }'"'"' "$SCRATCH/states" 2>/dev/null)
-            [[ -n $state ]] || state=$(awk -v u="${!#}" '"'"'$1 == u { print $3 }'"'"' "$list" 2>/dev/null)
-            echo "${state:-inactive}" ;;
-        esac ;;
-    esac'
+    of() { awk -v u="$2" -v col="${3:-2}" '"'"'$1 == u { v = $col } END { print v }'"'"' "$1" 2>/dev/null; }
+    [[ $1 == show ]] || exit 0
+    for unit in $({ awk '"'"'{ print $1 }'"'"' "$list" "$SCRATCH/states"; } 2>/dev/null | sort -u); do
+      state=$(of "$SCRATCH/states" "$unit")
+      [[ -n $state ]] || state=$(of "$list" "$unit" 3)
+      restarts=$(of "$SCRATCH/restarts" "$unit")
+      entered=$(of "$SCRATCH/entered" "$unit")
+      type=$(of "$SCRATCH/types" "$unit")
+      transient=no
+      if grep -qx -- "$unit" "$SCRATCH/transient" 2>/dev/null; then transient=yes; fi
+      printf "Id=%s\nLoadState=loaded\nActiveState=%s\nType=%s\nNRestarts=%s\nActiveEnterTimestamp=%s\nTransient=%s\n\n" \
+        "$unit" "${state:-inactive}" "${type:-simple}" "${restarts:-0}" "${entered:+@$entered}" "$transient"
+    done
+    if [[ -f $SCRATCH/late ]]; then cat "$SCRATCH/late" >>"$list"; rm "$SCRATCH/late"; fi'
   stub nova-notification-send
   # The journal's err lines of limine-snapper-sync after the cursor file it is
   # given: $SCRATCH/snapshot-errors, a line each, and the cursor written as
@@ -66,18 +65,31 @@ failing() { # scope unit...: those units failed
   done
 }
 
-recovered() { # scope unit: no longer in the failed list, and in the state given
+recovered() { # scope unit [state [seconds active]]: no longer in the failed list, and in the state given
   sed -i "/^$2 /d" "$SCRATCH/$1-failed"
   echo "$2 ${3:-inactive}" >>"$SCRATCH/states"
+  [[ -z ${4:-} ]] || echo "$2 $(($(date +%s) - $4))" >>"$SCRATCH/entered"
 }
 
-looping() { # scope unit restarts: failed again, and waiting for systemd to start it again (Restart=)
-  sed -i "/^$2 /d" "$SCRATCH/$1-failed" "$SCRATCH/restarts" 2>/dev/null || true
-  printf '%s loaded activating auto-restart A unit\n' "$2" >>"$SCRATCH/$1-failed"
+# scope unit restarts [state [seconds active]]: started again by systemd
+# (Restart=) <restarts> times, and now waiting for the next try, or in the
+# state given (running a second or so, as a daemon that crashes after that)
+looping() {
+  sed -i "/^$2 /d" "$SCRATCH/$1-failed" "$SCRATCH/restarts" "$SCRATCH/entered" 2>/dev/null || true
+  : >"$SCRATCH/states"
+  if [[ ${4:-activating} == activating ]]; then
+    printf '%s loaded activating auto-restart A unit\n' "$2" >>"$SCRATCH/$1-failed"
+  else
+    printf '%s loaded %s running A unit\n' "$2" "$4" >>"$SCRATCH/$1-failed"
+    echo "$2 $(($(date +%s) - ${5:-1}))" >>"$SCRATCH/entered"
+  fi
   echo "$2 $3" >>"$SCRATCH/restarts"
 }
 
 told() { grep -c '^nova-notification-send' "$CALLS" 2>/dev/null || true; }
+
+# How many notifications have named it.
+said_of() { grep -c "^nova-notification-send.*$1" "$CALLS" 2>/dev/null || true; }
 
 services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
 
@@ -296,34 +308,97 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
 }
 
 # Restart= starts it again a few seconds after each failure: never failed
-# between tries, it is on its way to another (activating, auto-restart).
-@test "a unit that systemd starts again after each failure is said once it has been started again three times" {
+# between tries, it is on its way to another (activating, auto-restart), or
+# running for the second or two before it fails again.
+@test "a unit that systemd starts again three times is said, running or not when it looks" {
+  looping user nova-sessiond.service 0 active 30
+  services
+  looping user nova-sessiond.service 1 active 1
+  services
   looping user nova-sessiond.service 2
   services
   [ "$(told)" = 0 ]
-  looping user nova-sessiond.service 3
+  looping user nova-sessiond.service 3 active 1
   services
   [ "$(told)" = 1 ]
   grep -q "Nova's session helper stopped" "$CALLS"
   # While it goes on, not again.
-  looping user nova-sessiond.service 8
+  looping user nova-sessiond.service 8 active 1
   services
-  [ "$(told)" = 1 ]
-  # Seen running, it has recovered: its next round of failures is new.
-  recovered user nova-sessiond.service active
-  services
-  : >"$SCRATCH/states"
   looping user nova-sessiond.service 9
   services
-  [ "$(told)" = 2 ]
-  # One of the system's too; not one that runs again, however often it was
-  # started again before.
+  [ "$(told)" = 1 ]
+  # First seen, its restarts so far count, unless it has been up five
+  # minutes: the system's memory-pressure watcher, started again five times
+  # and up since, is not said; its power manager, waiting for a fourth try,
+  # is.
+  looping system nova-memory-pressure.service 5 active 400
   looping system nova-powerd.service 3
-  printf 'nova-memory-pressure.service loaded active running A unit\n' >>"$SCRATCH/system-failed"
-  echo "nova-memory-pressure.service 5" >>"$SCRATCH/restarts"
   services
-  [ "$(told)" = 3 ]
-  [ "$(grep -c "Nova's power manager stopped" "$CALLS")" = 1 ]
+  [ "$(told)" = 2 ]
+  looping system nova-powerd.service 6 active 1
+  services
+  [ "$(told)" = 2 ]
+  [ "$(said_of "power manager")" = 1 ]
+  [ "$(said_of "memory")" = 0 ]
+}
+
+# Two daemons crashing at once, each running a second or two between tries:
+# a look always finds one of them running.
+@test "a unit is well again only once it has stayed up five minutes, or was started again by hand" {
+  local n
+  for n in 0 1 2 3 4 5 6; do
+    looping user nova-sessiond.service "$n" active 1
+    looping system nova-powerd.service "$n"
+    services
+    looping system nova-powerd.service "$n" active 2
+    services
+  done
+  [ "$(said_of "session helper")" = 1 ]
+  [ "$(said_of "power manager")" = 1 ]
+  # Up a minute, then crashing again: the same failure.
+  looping user nova-sessiond.service 6 active 60
+  services
+  looping user nova-sessiond.service 9 active 1
+  services
+  [ "$(said_of "session helper")" = 1 ]
+  # Up five minutes: well. One more crash is no loop; three are a new one.
+  looping user nova-sessiond.service 9 active 400
+  services
+  looping user nova-sessiond.service 10 active 1
+  services
+  [ "$(said_of "session helper")" = 1 ]
+  looping user nova-sessiond.service 12 active 1
+  services
+  [ "$(said_of "session helper")" = 2 ]
+  # Started again by hand, its count from 0: well, and three more are new.
+  looping system nova-powerd.service 0 active 1
+  services
+  [ "$(said_of "power manager")" = 1 ]
+  looping system nova-powerd.service 3 active 1
+  services
+  [ "$(said_of "power manager")" = 2 ]
+  # Up five minutes before it crashed, with no look meanwhile: well until
+  # then, so the crash alone is not a loop.
+  looping system nova-powerd.service 3 active 400
+  services
+  : >"$CALLS"
+  export NOVA_DOCTOR_NOW=$(($(date +%s) + 3600))
+  looping system nova-powerd.service 4
+  services
+  looping system nova-powerd.service 5 active 1
+  services
+  [ "$(told)" = 0 ]
+}
+
+# Its file then had a line for each unit said, "<scope> <unit>" alone.
+@test "the units a doctor from before said stay said" {
+  failing system nova-powerd.service
+  mkdir -p "$XDG_STATE_HOME/nova"
+  printf 'boot 1111\n--system nova-powerd.service\n' >"$XDG_STATE_HOME/nova/services-told"
+  services
+  [ "$(told)" = 0 ]
+  grep -q '^--system nova-powerd.service 1 ' "$XDG_STATE_HOME/nova/services-told"
 }
 
 @test "a timer, socket or path unit is said by what it is for" {
