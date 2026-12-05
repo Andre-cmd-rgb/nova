@@ -1,8 +1,10 @@
 -- Nova: sound moves to a new output as it is plugged in, as on a Mac. That
 -- is a display's speakers (HDMI or DisplayPort, on any graphics card, through
 -- a dock or a USB-C cable too), or a USB output: a dock's own sound, a USB
--- headset or DAC. When it goes, sound goes back to the output before it, and
--- a choice made after it is kept.
+-- headset or DAC. It moves only from the computer's own speakers, or from no
+-- output: headphones, Bluetooth, a USB headset or a display in use keep it.
+-- When the new output goes, sound goes back to the output before it, and a
+-- choice made after it is kept.
 --
 -- WirePlumber does the last two by itself: it keeps the outputs chosen, the
 -- newest first (default.configured.audio.sink and its history, in
@@ -80,6 +82,38 @@ local function is_display_route (route)
   return words:find ("hdmi", 1, true) ~= nil or words:find ("displayport", 1, true) ~= nil
 end
 
+-- Nova's speaker tuning: a sink of its own in front of a laptop's speakers
+-- (nova-audio-tuning), which stands for them.
+local TUNING = "nova_speaker_tuning"
+
+-- Whether a node is the computer's own speakers: Nova's tuning in front of
+-- them, or a sound card's output that plays through its speaker port now
+-- (ALSA's or UCM's port of the speaker type), not its headphone jack, a line
+-- out or a display; failing a port that says, a card the computer has inside
+-- it. A USB or Bluetooth output is never these.
+local function is_builtin_speakers (props, devices_om)
+  if props ["node.name"] == TUNING then
+    return true
+  end
+  if props ["device.api"] ~= "alsa" or props ["device.bus"] == "usb" then
+    return false
+  end
+  local route = node_route (props, devices_om)
+  if route then
+    if is_display_route (route) then
+      return false
+    end
+    local kind = route_info (route.info, "port.type")
+    if kind == "speaker" then
+      return true
+    end
+    if kind ~= nil and kind ~= "unknown" and kind ~= "analog" then
+      return false
+    end
+  end
+  return props ["device.form-factor"] == "internal"
+end
+
 -- What kind of new output a node of the default's candidates is: "display",
 -- "usb", or nil for any other (the laptop's speakers, Bluetooth, a filter's
 -- sink); and the name it is offered under. A display's port counts once a
@@ -154,6 +188,25 @@ SimpleEventHook {
     end
     if not best then
       return
+    end
+
+    -- The sound moves only from the computer's own speakers, or from no
+    -- output: never from headphones, Bluetooth, a USB headset or a display
+    -- someone listens on, which WirePlumber's own hooks chose before this one.
+    -- The new output is offered all the same, and so stays where the user
+    -- leaves it.
+    local current = event:get_data ("selected-node")
+    if current ~= nil then
+      local movable = false
+      for _, node in ipairs (available) do
+        if node ["node.name"] == current then
+          movable = is_builtin_speakers (node, devices_om)
+        end
+      end
+      if not movable then
+        log:info ("new output " .. best .. ": the sound stays on " .. current)
+        return
+      end
     end
 
     log:info ("new output " .. best .. ": the default from now on")
