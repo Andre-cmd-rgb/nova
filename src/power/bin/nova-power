@@ -820,28 +820,59 @@ source_applied() { # ac|battery -> whether that is a change from the last run
   return 0
 }
 
+# The USB-C ports that took power in when the policy last ran, a line each
+# (port0), for usb_c_settle to tell a charger plugged in since from one that
+# was there. Written by each run, ac or battery, whole, by a rename; /run is
+# a tmpfs. Only while USB_C_CHARGER=battery has the ports looked at.
+USB_C_STATE=${USB_C_STATE:-/run/nova-power.usb-c}
+usb_c_record() {
+  if [[ $USB_C_CHARGER != battery ]]; then
+    rm -f "$USB_C_STATE"
+    return 0
+  fi
+  local now was=''
+  now=$(usb_c_sinks)
+  [[ -r $USB_C_STATE ]] && was=$(<"$USB_C_STATE")
+  [[ -e $USB_C_STATE && $now == "$was" ]] && return 0
+  printf '%s' "${now:+$now$'\n'}" >"$USB_C_STATE.tmp" 2>/dev/null &&
+    mv -f "$USB_C_STATE.tmp" "$USB_C_STATE" 2>/dev/null
+  return 0
+}
+
+# Whether a port began to take power in since the policy last ran: a charger
+# plugged in, rather than one that was there at the run before (a brick at a
+# resume, at the next plug event of another charger). With no run yet, at
+# boot, every one did.
+usb_c_new_sink() {
+  local port
+  for port in $(usb_c_sinks); do
+    grep -qx "$port" "$USB_C_STATE" 2>/dev/null || return 0
+  done
+  return 1
+}
+
 # A USB-C charger shows on the mains supply and on its port's by an event
 # each, in no set order, and a desk's hub by a USB device's bind and its
-# display by the display's own event, perhaps later still. Coming from the
-# battery's policy with USB-C chargers under it, a charger is given a moment
-# for what may yet show: its port, while it shows on the mains supply alone
-# (the discrete GPU would otherwise come on the bus, only to be taken off
-# again), and then a desk behind that port (a monitor or a dock would
-# otherwise keep the battery's policy until its hub's bind runs the policy
-# again, usb_added).
-# The slim-tip adapter's full power comes that much later, as does a brick's
-# battery policy, which it already had. The journal says how long each took,
-# to set this by.
+# display by the display's own event, perhaps later still. So a charger is
+# given a moment for what may yet show. From the battery's policy, its port,
+# while it shows on the mains supply alone (the discrete GPU would otherwise
+# come on the bus, only to be taken off again). And at a port's own plug-in,
+# from either side, a desk behind that port (a monitor or a dock would
+# otherwise have the battery's policy until its hub's bind runs the policy
+# again, usb_added). A charger that was there at the last run is not waited
+# for again: a brick's run at a resume, or at another charger's plug event,
+# is the battery's at once. The slim-tip adapter's full power comes that
+# much later, as does a brick's battery policy at its plug-in. The journal
+# says how long each took, to set this by.
 USB_C_SETTLE_TENTHS=${USB_C_SETTLE_TENTHS:-20}
 usb_c_settle() {
   [[ $USB_C_CHARGER == battery ]] || return 0
   local last='' i shown=0
   [[ -r $POWER_SOURCE_STATE ]] && read -r last <"$POWER_SOURCE_STATE"
-  [[ $last == battery ]] || return 0
   if usb_c_charging; then
     shown=1
-  else
-    supply_online Mains || return 0
+  elif [[ $last != battery ]] || ! supply_online Mains; then
+    return 0
   fi
   for ((i = 0; i <= USB_C_SETTLE_TENTHS; i++)); do
     ((i == 0)) || sleep 0.1
@@ -849,10 +880,12 @@ usb_c_settle() {
       shown=1
       log "the charger is on USB-C: its port showed it after $((i / 10)).$((i % 10)) s"
     fi
-    if ((shown)) && usb_c_desk; then
+    ((shown)) || continue
+    if usb_c_desk; then
       log "the charger on USB-C is a desk: its hub and a display showed after $((i / 10)).$((i % 10)) s"
       return 0
     fi
+    usb_c_new_sink || return 0
   done
 }
 
@@ -1125,18 +1158,23 @@ usb_pm_summary() {
 
 # udev's, at every USB device's bind (99-nova-power.rules). A device plugged
 # in on battery is treated like the ones that were there at the unplug
-# (fact 54). And one on a USB-C connector's own port, a monitor's or a dock's
-# hub, may make the charger on that port the desk (usb_c_desk) after the
-# charger's policy run found nothing behind it and kept the battery's policy:
-# while that policy holds with a charger on USB-C, the policy is run again,
-# without waiting, as udev must not. The run waits for the kernel's link to
-# the hub itself (usb_c_settle), and nova-powerd follows the side it applies.
+# (fact 54). And a hub on the root port of a USB-C connector that takes
+# power in, a monitor's or a dock's, may make the charger on that port a
+# desk (usb_c_desk) after the charger's policy run found nothing behind it
+# and kept the battery's policy: while that policy holds, the policy is run
+# again, without waiting, as udev must not. The kernel links the hub under
+# the port's partner as it adds it, before udev hears of the bind. A USB
+# stick or a key on either port runs nothing, nor does a hub on a port that
+# gives power out. nova-powerd follows the side the run applies.
 usb_added() { # <device, 3-4>
-  local last=''
+  local last='' connector
   on_ac || [[ $USB_AUTOSUSPEND_ON_BAT != yes ]] || usb_pm_device "$SYS_USB/$1"
-  [[ $USB_C_CHARGER == battery && -e $SYS_USB/$1/port/connector ]] || return 0
+  [[ $USB_C_CHARGER == battery ]] || return 0
+  [[ $(cat "$SYS_USB/$1/bDeviceClass" 2>/dev/null) == 09 ]] || return 0
+  connector=$(readlink -f "$SYS_USB/$1/port/connector" 2>/dev/null) || return 0
+  grep -qx "${connector##*/}" <<<"$(usb_c_sinks)" || return 0
   [[ -r $POWER_SOURCE_STATE ]] && read -r last <"$POWER_SOURCE_STATE"
-  [[ $last == battery ]] && usb_c_charging || return 0
+  [[ $last == battery ]] || return 0
   systemctl --no-block start nova-power.service 2>/dev/null
   return 0
 }
@@ -1841,6 +1879,7 @@ esac
 case $cmd in
 battery)
   source_applied battery || true
+  usb_c_record
   gpu_policy_off
   extras battery
   ;;
@@ -1851,6 +1890,7 @@ ac)
   # and on any Mains uevent too, and those kept neither a card turned on in
   # Always Off nor one turned off on AC.
   if source_applied ac; then rm -f "$GPU_MANUAL" "$GPU_MANUAL_OFF"; fi
+  usb_c_record
   gpu_apply
   extras ac
   ;;
