@@ -624,6 +624,18 @@ DGPU_DISPLAY=${DGPU_DISPLAY:-/run/nova-power.dgpu-display}
 DGPU_LOOK=${DGPU_LOOK:-/run/nova-power.look}
 # Set by gpu_take_off when a display kept the card: its connectors.
 GPU_KEPT_FOR=''
+# Set by gpu_display_record when it put down something new.
+GPU_DISPLAY_NEW=0
+# Whether gpu_displays asks each connector first; gpu_take_off spares that
+# while the card is held as it was at the last decline.
+GPU_PROBE=1
+# What held the card at the last decline: the policy's side and the holders'
+# PIDs, on one line ("battery 1393"), written when that changes. A desktop
+# started with the card for a display holds it until logout (fact 63), and
+# the session's notice (nova-desktop-gpus.path) asks, once, for a logout when
+# its compositor is among them on battery. Gone when the card leaves the bus,
+# comes on for the policy, or is kept for a display.
+DGPU_HELD=${DGPU_HELD:-/run/nova-power.dgpu-held}
 
 # The card's connectors with a display on them now, a name a line (DP-5).
 # As root each is asked first ("detect" into its status): nvidia-drm learns
@@ -635,16 +647,30 @@ GPU_KEPT_FOR=''
 #
 # The connectors are there once nvidia_drm has registered the card. At boot
 # nova-power.service starts while udev may still be loading the driver (on
-# 2026-12-05 nvidia-drm came 0.2 s before it), so a card on the bus without
-# them is given udev's queue first, 10 s at most: a display not seen there
-# was a card taken off under a lit monitor.
+# 2026-12-05 nvidia-drm registered the card 1.1 s after nova-power.service
+# started), so a card on the bus without them is given udev's queue first,
+# 10 s at most: a display not seen there was a card taken off under a lit
+# monitor. A queue that did not settle in that time leaves the card's
+# connectors unknown, and gpu_take_off then leaves the card for a retry; one
+# that settled with no DRM card is a card without its driver, where no
+# display can be.
+gpu_registered() { compgen -G "$SYS_PCI/$NVIDIA_PCI/drm/card[0-9]*" >/dev/null; }
+GPU_SETTLE=''
+gpu_card_ready() {
+  as_root && gpu_present || return 0
+  gpu_registered && return 0
+  # Once a run: a queue that settled has nothing more to bring.
+  if [[ -z $GPU_SETTLE ]]; then
+    GPU_SETTLE=unsettled
+    if udevadm settle --timeout=10 >/dev/null 2>&1; then GPU_SETTLE=settled; fi
+  fi
+  [[ $GPU_SETTLE == settled ]] || gpu_registered
+}
 gpu_connector_probe() { echo detect >"$1/status" 2>/dev/null; }
 gpu_displays() {
   local card connector name state
   [[ -n $NVIDIA_PCI ]] || return 0
-  if as_root && gpu_present && ! compgen -G "$SYS_PCI/$NVIDIA_PCI/drm/card[0-9]*" >/dev/null; then
-    udevadm settle --timeout=10 >/dev/null 2>&1 || true
-  fi
+  gpu_card_ready || true
   for card in "$SYS_PCI/$NVIDIA_PCI/drm/"card*; do
     [[ -d $card && ${card##*/} =~ ^card[0-9]+$ ]] || continue
     for connector in "$card/${card##*/}"-*; do
@@ -652,7 +678,7 @@ gpu_displays() {
       name=${connector##*/}
       name=${name#*-}
       [[ $name == Writeback-* ]] && continue
-      if as_root; then gpu_connector_probe "$connector"; fi
+      if as_root && ((GPU_PROBE)); then gpu_connector_probe "$connector"; fi
       state=''
       read -r state <"$connector/status" 2>/dev/null
       [[ $state == connected ]] && printf '%s\n' "$name"
@@ -671,6 +697,7 @@ gpu_displays() {
 # desktop that holds it.
 gpu_display_record() {
   local now was='' had=0 card
+  GPU_DISPLAY_NEW=0
   now=$(gpu_displays | paste -sd' ' -)
   if [[ -e $DGPU_DISPLAY ]]; then
     had=1
@@ -685,6 +712,7 @@ gpu_display_record() {
   fi
   if [[ $now != "$was" || $had == 0 ]]; then
     printf '%s\n' "$now" >"$DGPU_DISPLAY.tmp" && mv -f "$DGPU_DISPLAY.tmp" "$DGPU_DISPLAY"
+    GPU_DISPLAY_NEW=1
     log "a display is on the dGPU: $now"
   fi
   if ((!had)); then
@@ -725,7 +753,7 @@ gpu_take_off() {
     fi
     block_nvidia_autoload
     drop_nvidia_nodes
-    rm -f "$DGPU_DISPLAY"
+    rm -f "$DGPU_DISPLAY" "$DGPU_HELD"
     if [[ ! -e $DGPU_LOOK ]]; then
       note "dGPU already off the bus"
       return 0
@@ -733,29 +761,50 @@ gpu_take_off() {
     # Once for each thing plugged in, whatever the look finds.
     rm -f "$DGPU_LOOK"
     if gpu_look_for_display; then
-      GPU_KEPT_FOR=$(<"$DGPU_DISPLAY")
+      gpu_kept
       return 0
     fi
     gpu_present || return 0
   fi
+  local looked=0 held_before='' users
+  [[ -e $DGPU_LOOK ]] && looked=1
   rm -f "$DGPU_LOOK"
+
+  # udev's queue did not settle before the driver registered the card, so
+  # its connectors are unknown: taken off now, a lit monitor could go dark.
+  # The retry looks again.
+  if ! gpu_card_ready; then
+    log "the dGPU's driver has not registered it yet; leaving it powered"
+    return 1
+  fi
+
+  # While the card is held as at the last decline (by the desktop that
+  # started with it, say), its connectors are not asked again every two
+  # minutes, waking a monitor each time: a plug there is a HOTPLUG event,
+  # which nvidia-drm sends with their status fresh. Anything plugged into
+  # USB-C (a look) has them asked.
+  [[ -r $DGPU_HELD ]] && read -r held_before <"$DGPU_HELD"
+  if ((!looked)) && [[ -n $held_before && $held_before == "$(gpu_held_now)" ]]; then
+    GPU_PROBE=0
+  fi
 
   # A display on it is in use, whatever the power source: the card stays, and
   # is no failure to retry. Its unplug runs this again (99-nova-power.rules).
   if gpu_display_record; then
-    GPU_KEPT_FOR=$(<"$DGPU_DISPLAY")
+    GPU_PROBE=1
+    gpu_kept
     note "a display is on the dGPU ($GPU_KEPT_FOR); leaving it on the bus"
     return 0
   fi
+  GPU_PROBE=1
 
   # Before counting holders, not after: otherwise the daemons we control are
   # themselves the reason we decide the card is busy.
   stop_nvidia_services
 
-  local users
   users=$(gpu_consumers)
   if [[ -n ${users// /} ]]; then
-    log "dGPU in use by $(gpu_consumers_named); leaving it powered"
+    gpu_held "$users"
     return 1
   fi
 
@@ -773,8 +822,41 @@ gpu_take_off() {
   drop_nvidia_nodes
   # Off the bus nothing holds its node: the next time it comes back, it is
   # the seat's only once a display is found on it again.
-  rm -f "$DGPU_DISPLAY"
+  rm -f "$DGPU_DISPLAY" "$DGPU_HELD"
   log "dGPU removed from the PCI bus"
+}
+
+# The card kept for a display. A display found new is looked at once more,
+# two minutes on: an unplug while this run looked had its HOTPLUG event's
+# start merged into this run by systemd, and would be lost.
+gpu_kept() {
+  GPU_KEPT_FOR=$(<"$DGPU_DISPLAY")
+  rm -f "$DGPU_HELD"
+  ((!GPU_DISPLAY_NEW)) || gpu_retry_later
+}
+
+# The policy's side and the card's holders now, as DGPU_HELD has them.
+gpu_held_now() { # [pids]
+  local side=battery
+  local -a pids
+  on_ac && side=ac
+  read -ra pids <<<"${1-$(gpu_consumers)}"
+  printf '%s %s' "$side" "${pids[*]}"
+}
+
+# A decline, said once for each set of holders, and put down for the
+# session's notice and the next retry.
+gpu_held() { # pids
+  local now before='' named
+  now=$(gpu_held_now "$1")
+  named=$(name_pids "${now#* }")
+  [[ -r $DGPU_HELD ]] && read -r before <"$DGPU_HELD"
+  if [[ $now == "$before" ]]; then
+    note "dGPU still in use by$named; leaving it powered"
+    return 0
+  fi
+  log "dGPU in use by$named; leaving it powered"
+  printf '%s\n' "$now" >"$DGPU_HELD.tmp" && mv -f "$DGPU_HELD.tmp" "$DGPU_HELD"
 }
 
 # What the card is for, chosen in Settings: auto (on with AC, off on battery)
@@ -897,6 +979,26 @@ gpu_apply() {
   gpu_off
 }
 
+# `gpu-off` and `gpu-toggle`, by hand. A display on the card keeps it, by
+# hand too: it would go dark. That is asked before the hand's marks are set,
+# so a refusal leaves them as they were (an off kept until the next plug-in
+# would take the card off on AC once the display is unplugged), and it is a
+# failure, said.
+gpu_switch() { # gpu-off|gpu-toggle
+  local status=0
+  if [[ $1 == gpu-toggle ]] && ! gpu_present; then
+    gpu_on
+    return
+  fi
+  if gpu_present && gpu_card_ready && gpu_display_record; then
+    GPU_KEPT_FOR=$(<"$DGPU_DISPLAY")
+  else
+    gpu_hand_off || status=$?
+  fi
+  [[ -z $GPU_KEPT_FOR ]] || die "a display is on the discrete GPU ($GPU_KEPT_FOR): it stays on until that display is unplugged"
+  return "$status"
+}
+
 # An explicit off: kept, where the policy would put the card back.
 gpu_hand_off() {
   rm -f "$GPU_MANUAL"
@@ -907,8 +1009,9 @@ gpu_hand_off() {
 gpu_on() {
   [[ -n $NVIDIA_PCI ]] || { note "no discrete GPU configured"; return 0; }
   gpu_bring_back || return 1
-  # On the bus, there is nothing to come back to look for.
-  rm -f "$DGPU_LOOK"
+  # On the bus, there is nothing to come back to look for, and its holders
+  # are no decline.
+  rm -f "$DGPU_LOOK" "$DGPU_HELD"
   # A display on it now makes its node the seat's, for the next desktop.
   gpu_display_record || true
   # On is on: whatever a hand turned off before, this one asks for it.
@@ -2001,13 +2104,10 @@ gpu-on) gpu_on ;;
 # An explicit off cancels an explicit on. Anything else would leave the override
 # in place with the card already gone, so the next manual on would be sticky for
 # a reason nobody could see.
-# A display on the card keeps it, by hand too: it would go dark.
+# A display on the card keeps it, by hand too (gpu_switch).
 gpu-off | gpu-toggle)
-  if [[ $cmd == gpu-toggle ]] && ! gpu_present; then gpu_on; exit; fi
-  gpu_hand_off
-  status=$?
-  [[ -z $GPU_KEPT_FOR ]] || die "a display is on the discrete GPU ($GPU_KEPT_FOR): it stays on until that display is unplugged"
-  exit "$status"
+  gpu_switch "$cmd"
+  exit
   ;;
 status)
   # Read-only and side-effect free. Notably it does not call nvidia-smi: that
