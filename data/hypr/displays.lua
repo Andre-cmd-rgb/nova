@@ -493,6 +493,10 @@ end
 -- <rule>, worked out for <display>, kept for the next time it comes.
 local function remember(rule, display)
   if rule.output:sub(1, 5) ~= "desc:" and not (internal(display.name) and rule.output == display.name) then return end
+  -- Only plain values are written down (a catch-all of yours may hold more).
+  for _, value in pairs(rule) do
+    if not scalar(value) then return end
+  end
   local from = signature(rules_made.catch_all or nova_catch_all)
   for index, entry in ipairs(remembered) do
     if entry.output == rule.output then
