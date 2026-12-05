@@ -8,7 +8,8 @@
 //! colors) is opened once, refused when it or ~/.cache/nova is a link or is
 //! not this user's own, and each file in it is read, written and removed
 //! through that open folder, never through a link. Those who prune it remove
-//! only the names they make there.
+//! only the names they make there. The theme picker opens its previews' folder
+//! in the runtime folder the same way where the cache's is refused.
 
 use std::ffi::{c_char, c_int, CStr, CString, OsStr, OsString};
 use std::fs::{self, File, Metadata};

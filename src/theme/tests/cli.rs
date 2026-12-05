@@ -780,6 +780,56 @@ fn the_theme_picker_deletes_nothing_through_a_link_at_its_previews() {
     untouched(&documents);
 }
 
+// A user may make ~/.cache/nova a link themselves, to keep the cache on
+// another disk. It is refused as an app's link would be, and the theme
+// picker failed then ("a link, which is not followed here"). It opens all
+// the same now, with previews made somewhere of Nova's own, and nothing is
+// written or removed through the link.
+#[test]
+fn the_theme_picker_opens_with_a_link_at_the_cache_and_writes_nothing_through_it() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let disk = users_folder(&s, "Disk");
+    let theirs = users_folder(&s, "Disk/theme-previews");
+    fs::create_dir_all(s.root.join("home/.cache")).unwrap();
+    std::os::unix::fs::symlink(&disk, s.root.join("home/.cache/nova")).unwrap();
+    let out = s.run(&["pick"]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    // The shell's stub answers nothing, so pick ends after it was asked:
+    // image-picker open "" <rows> <the theme in use's preview> ...
+    let log = s.log("nova-shell");
+    let asked = log
+        .lines()
+        .find(|l| l.starts_with("image-picker open"))
+        .unwrap_or_else(|| panic!("the picker was not asked to open: {said}"));
+    let shown = PathBuf::from(asked.split_whitespace().nth(3).unwrap());
+    assert_eq!(shown.file_name().unwrap(), "nord.svg", "{asked}");
+    assert!(!shown.starts_with(s.root.join("home/.cache")), "{asked}");
+    assert!(fs::symlink_metadata(&shown).unwrap().is_file());
+    assert!(fs::read_to_string(&shown).unwrap().contains("<svg"));
+    let mut left: Vec<String> = fs::read_dir(&disk)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(
+        left,
+        [
+            ".bashrc",
+            "0123456789abcdef.jpg",
+            "gone.svg",
+            "nord.svg",
+            "sub",
+            "theme-previews",
+            "thesis.odt"
+        ]
+    );
+    for file in PRECIOUS {
+        assert_eq!(fs::read_to_string(disk.join(file)).unwrap(), "precious");
+    }
+    untouched(&theirs);
+}
+
 // The same for the pickers' thumbnails: a link at ~/.cache/nova/thumbnails had
 // `bg pick` delete each file in the folder it named untouched for 60 days.
 #[test]
