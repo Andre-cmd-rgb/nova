@@ -1,7 +1,9 @@
 #!/usr/bin/env bats
 
 # nova-doctor-services, with systemd and the notifications stubbed: which
-# failed units it says, in what words, and that it says each failure once.
+# failed units it says, in what words, and that it says each failure once;
+# and, from the units as the repository has them, that every failure of
+# Nova's starts it.
 
 load ../test_helper
 
@@ -14,9 +16,13 @@ setup() {
   # list-units answers from $SCRATCH/<scope>-failed, a unit a line; show
   # from $SCRATCH/transient (the transient units) and, for a unit's state,
   # $SCRATCH/states ("<unit> <state>"), then whether it is in the failed list.
+  # A unit in $SCRATCH/late fails just after the first list it is in would
+  # have been read: it is added to that scope's list as the list is read.
   stub systemctl 'scope=$1; shift
     case $1 in
-      list-units) cat "$SCRATCH/${scope#--}-failed" 2>/dev/null ;;
+      list-units)
+        cat "$SCRATCH/${scope#--}-failed" 2>/dev/null
+        if [[ -f $SCRATCH/late ]]; then cat "$SCRATCH/late" >>"$SCRATCH/${scope#--}-failed"; rm "$SCRATCH/late"; fi ;;
       show)
         case $2 in
           --property=Transient) if grep -qx -- "${!#}" "$SCRATCH/transient" 2>/dev/null; then echo yes; else echo no; fi ;;
@@ -167,7 +173,8 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
 @test "a snapshot error whose notification could not be sent is said at the next run" {
   echo "the ESP is full" >"$SCRATCH/snapshot-errors"
   stub nova-notification-send 'exit 1'
-  services
+  run services
+  [ "$status" -eq 75 ]
   stub nova-notification-send
   services
   [ "$(grep -c "^nova-notification-send.*snapshots could not" "$CALLS")" = 2 ]
@@ -175,10 +182,13 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
   [ "$(grep -c "^nova-notification-send.*snapshots could not" "$CALLS")" = 2 ]
 }
 
+# Its unit runs it again for a 75 (RestartForceExitStatus=).
 @test "a notification that could not be sent is said at the next run" {
   failing system nova-battery-limit.service
   stub nova-notification-send 'exit 1'
-  services
+  run services
+  [ "$status" -eq 75 ]
+  [ "$(told)" = 1 ]
   stub nova-notification-send
   services
   [ "$(told)" = 2 ]
@@ -205,9 +215,11 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
 @test "of two notices, the one sent is not sent again with the one that could not be" {
   failing user nova-apps-autoupdate.service
   failing system nova-powerd.service
-  # The App Center's notice could not be sent; Settings' could.
+  # The App Center's notice could not be sent; Settings' could. Its unit
+  # runs it again for the 75.
   stub nova-notification-send '[[ $* != *nova.store* ]]'
-  services
+  run services
+  [ "$status" -eq 75 ]
   [ "$(told)" = 2 ]
   : >"$CALLS"
   stub nova-notification-send
@@ -224,4 +236,46 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
   failing user nova-something-new.service
   services
   grep -q "Nova's service nova-something-new stopped" "$CALLS"
+}
+
+# A failure while it looks starts no run of its own (systemd merges that start
+# into the run under way), so the run looks again.
+@test "a unit that fails while it looks is said by the same run" {
+  failing system nova-powerd.service
+  printf '%s loaded failed failed A unit\n' nova-undervolt.service >"$SCRATCH/late"
+  run services
+  [ "$status" -eq 0 ]
+  [ "$(told)" = 2 ]
+  grep -q "Nova's power manager stopped" "$CALLS"
+  grep -q "The CPU's undervolt stopped" "$CALLS"
+  services
+  [ "$(told)" = 2 ]
+}
+
+# What starts it, as the repository has the units: every nova-*.service, the
+# system's and the user's, by a drop-in for the prefix, and limine-snapper's
+# runs; the system's by a file the user's path unit watches. Its own units
+# replace the prefix's drop-in with one of the same name, or a failure of its
+# own would start it again.
+@test "every failure of Nova's starts it, and its own do not" {
+  local systemd=$REPO_ROOT/data/systemd scope
+  for scope in system user; do
+    grep -qx 'OnFailure=nova-doctor-services.service' "$systemd/$scope/nova-.service.d/10-nova-doctor.conf"
+    grep -qx 'OnFailure=' "$systemd/$scope/nova-doctor-services.service.d/10-nova-doctor.conf"
+  done
+  grep -qx 'OnFailure=nova-doctor-services.service' "$systemd/system/limine-snapper-.service.d/10-nova-doctor.conf"
+  grep -qx 'OnSuccess=nova-doctor-services.service' "$systemd/system/limine-snapper-.service.d/10-nova-doctor.conf"
+  # The system's says so in the file the user's watches, which is there from
+  # the boot on, and snapper's plugin too.
+  grep -qx 'ExecStart=/usr/bin/touch /run/nova-doctor-services.look' "$systemd/system/nova-doctor-services.service"
+  grep -qx 'PathChanged=/run/nova-doctor-services.look' "$systemd/user/nova-doctor-services.path"
+  grep -qx 'f /run/nova-doctor-services.look 0644 root root -' "$systemd/tmpfiles.d/nova.conf"
+  grep -q 'touch /run/nova-doctor-services.look' "$REPO_ROOT/data/boot/snapper/plugins/90-nova-doctor"
+  # The user's at login, and again for a notification it could not send.
+  grep -qx 'RestartForceExitStatus=75' "$systemd/user/nova-doctor-services.service"
+  grep -q 'graphical-session.target.wants/nova-doctor-services.service$' "$systemd/install.mk"
+  grep -q 'graphical-session.target.wants/nova-doctor-services.path$' "$systemd/install.mk"
+  # No timer: it looks when told to.
+  [ ! -e "$systemd/user/nova-doctor-services.timer" ]
+  fails grep -q 'nova-doctor-services.timer' "$systemd/install.mk"
 }

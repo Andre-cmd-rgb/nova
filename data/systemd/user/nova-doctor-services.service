@@ -3,8 +3,14 @@ Description=Say when one of Nova's services has failed
 # A person's session only: never in a system account's user manager, the
 # greeter's (tests/unit/session/system-account.bats).
 ConditionUser=!@system
-# Run by nova-doctor-services.timer; each failure is said once.
+# Run at login, for what failed as the computer started; when one of this
+# user's nova-*.service fails (their OnFailure=, nova-.service.d); and when
+# the system's say so (nova-doctor-services.path): one of the system's has
+# failed, or a snapshot has changed. Each failure is said once. In a
+# graphical session only, which shows the notification, and stopped with it.
+Requisite=graphical-session.target
 After=graphical-session.target
+PartOf=graphical-session.target
 
 [Service]
 Type=oneshot
@@ -12,3 +18,13 @@ Type=oneshot
 Environment=PATH=/usr/lib/nova/bin:/usr/local/bin:/usr/bin
 ExecStart=/usr/lib/nova/bin/nova-doctor-services
 TimeoutStartSec=2min
+# 75: a notification it could not send, with the shell not up yet to show
+# it. Sent again half a minute later, then less and less often, up to every
+# ten minutes.
+RestartForceExitStatus=75
+RestartSec=30s
+RestartSteps=4
+RestartMaxDelaySec=10min
+
+[Install]
+WantedBy=graphical-session.target
