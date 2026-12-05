@@ -236,8 +236,10 @@ plugins/a/List.js" ]
 }
 
 # A time of day written by hand: a format with hours of its own (HH:mm, also
-# H:mm and h:mm; an hour alone, "h AP", or "HH" as a pattern), an hour put
-# together (":00", the hours and a colon added to a string: h + ":"), or the
+# H:mm and h:mm, HH.mm, and H 'h' mm with a word quoted between; an hour
+# alone, "h AP", or "HH" as a pattern), an hour put together (":00", the
+# hours and a colon added to a string: h + ":", or in a template, ${h}:),
+# in either quotes, or the
 # locale's time format: asked for (timeFormat, dateTimeFormat), or what Qt
 # and a Date give with no pattern or with one of the locale's
 # (Qt.formatTime(t), toLocaleString(locale, Locale.ShortFormat),
@@ -247,8 +249,10 @@ plugins/a/List.js" ]
 # a pattern held in a name are no time.
 ARGUMENTS='([^,()]|\(([^()]|\(([^()]|\([^()]*\))*\))*\))*'
 LOCALE_TIME='(formatTime|formatDateTime|toLocaleString)\('$ARGUMENTS'(\)|, *(Locale|Qt)\.[A-Z])|toString\('$ARGUMENTS', *(Locale|Qt)\.[A-Z]|[Ll]ocale(\([^()]*\))?\.toString\('$ARGUMENTS'\)|toTimeString\('
-HOUR_ALONE='"(HH?|hh?) *[Aa][Pp]?"|(formatTime|formatDateTime|toString)\('$ARGUMENTS', *"(HH?|hh?)"'
-HOURS_BY_HAND='\b(HH?|hh?):mm|":00"|(getHours\(\)|\b(h|hh|hours?))\)? *\+ *":"|padStart\(2, *"0"\) *\+ *":"|toLocaleTimeString|[Tt]imeFormat\(|'$HOUR_ALONE'|'$LOCALE_TIME
+Q="[\"']"
+HOUR_ALONE=$Q'(HH?|hh?) *[Aa][Pp]?'$Q'|(formatTime|formatDateTime|toString)\('$ARGUMENTS', *'$Q'(HH?|hh?)'$Q
+HOUR_JOINED=$Q':00'$Q'|(getHours\(\)|\b(h|hh|hours?))\)? *\+ *'$Q':'$Q'|padStart\(2, *'$Q'0'$Q'\) *\+ *'$Q':'$Q'|\$\{[^{}]*(\b[Hh]{1,2}\b|[Hh]ours?)[^{}]*\}:'
+HOURS_BY_HAND="\\b(HH?|hh?)([:.]| *'[^']*' *)mm|"$HOUR_JOINED'|toLocaleTimeString|[Tt]imeFormat\(|'$HOUR_ALONE'|'$LOCALE_TIME
 
 @test "a time of day takes its hours from the bar clock's format, through Commons/ClockFormat.js alone" {
   # The calendar showed 10:40 PM under en_US while the bar showed 22:40:
@@ -286,12 +290,20 @@ services/ShellJson.qml" ]
   printf 'var l = Qt.formatTime(new Date(Date.parse(String(x))))\n' >"$SCRATCH/shell/plugins/a/Sixteen.js"
   printf 'var l = h + ":" + m\n' >"$SCRATCH/shell/plugins/a/Seventeen.js"
   printf 'var l = Qt.formatTime(t, "HH") + "h"\n' >"$SCRATCH/shell/plugins/a/Eighteen.js"
+  printf 'Text { text: Qt.formatTime(t, "HH.mm") }\n' >"$SCRATCH/shell/plugins/a/Nineteen.qml"
+  printf "var l = h + ':' + m\\n" >"$SCRATCH/shell/plugins/a/Twenty.js"
+  printf 'var l = `${pad(d.getHours())}:${pad(d.getMinutes())}`\n' >"$SCRATCH/shell/plugins/a/TwentyOne.js"
+  printf "Text { text: Qt.formatTime(t, \"H 'h' mm\") }\\n" >"$SCRATCH/shell/plugins/a/TwentyTwo.qml"
+  printf "var l = String(n) + ':00'\\n" >"$SCRATCH/shell/plugins/a/TwentyThree.js"
+  printf "var f = 'h AP'\\n" >"$SCRATCH/shell/plugins/a/TwentyFour.js"
   printf 'Text { text: ClockFormat.timeOf(t, true) }\n// as "HH:mm"\n' >"$SCRATCH/shell/plugins/a/Good.qml"
   # A number in the locale's way, and a date in a pattern of its own.
   printf 'var n = Number(x).toLocaleString(Qt.locale(), "f", 2)\nvar d = Qt.formatDateTime(when, pattern)\nvar e = Qt.formatDate(when, Locale.LongFormat)\n' >"$SCRATCH/shell/plugins/a/Good.js"
   printf 'var h = n.toString(16)\nvar s = String(x).toString()\nvar d = Qt.formatDate(new Date(Date.now()), Locale.LongFormat)\nvar p = Qt.formatDateTime(new Date(Date.now()), pattern)\n' >>"$SCRATCH/shell/plugins/a/Good.js"
   # A key, a size and a duration's letters are no hours.
   printf 'if (text === "h" || t === "H") walk()\nvar w = width + ":" + height\nvar i = h + "H" + m + "M"\nvar n = Qt.locale().toString(n, "f", 2)\n' >>"$SCRATCH/shell/plugins/a/Good.js"
+  # Nor an address and its port in a template, a key's 'h', or a size.
+  printf "var u = \`\${host}:\${port}\`\\nif (key === 'h') walk()\\nvar s = w + 'x' + h\\n" >>"$SCRATCH/shell/plugins/a/Good.js"
   shell=$SCRATCH/shell
   run code_holders "$HOURS_BY_HAND" Commons/ClockFormat.js
   teardown_scratch
@@ -303,6 +315,7 @@ plugins/a/Five.js
 plugins/a/Four.js
 plugins/a/Fourteen.js
 plugins/a/Nine.js
+plugins/a/Nineteen.qml
 plugins/a/One.qml
 plugins/a/Seven.qml
 plugins/a/Seventeen.js
@@ -312,6 +325,11 @@ plugins/a/Ten.qml
 plugins/a/Thirteen.qml
 plugins/a/Three.js
 plugins/a/Twelve.js
+plugins/a/Twenty.js
+plugins/a/TwentyFour.js
+plugins/a/TwentyOne.js
+plugins/a/TwentyThree.js
+plugins/a/TwentyTwo.qml
 plugins/a/Two.js" ]
 }
 
