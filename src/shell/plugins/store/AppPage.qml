@@ -330,7 +330,7 @@ Column {
         source: shot.file ? Util.fileUrl(shot.file) : ""
         sourceSize.height: Math.ceil(shots.height * 2)
         fillMode: Image.PreserveAspectFit
-        asynchronous: true
+        asynchronous: Util.loadsAsync(source)
         smooth: true
         mipmap: true
       }

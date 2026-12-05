@@ -99,7 +99,7 @@ Item {
       fillMode: Image.PreserveAspectCrop
       // Turned as the camera says, as a picture drawn smaller is.
       autoTransform: true
-      asynchronous: true
+      asynchronous: Util.loadsAsync(source)
     }
 
     Rectangle {
