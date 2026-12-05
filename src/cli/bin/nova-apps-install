@@ -23,7 +23,9 @@
 # one built here is remembered (~/.local/state/nova/aur/), and a new release
 # is built unasked only when its recipe changed nothing but the version and
 # the checksums. Any other change is shown, every file of it as text, whatever
-# the recipe's .gitattributes say, and built only once you say so;
+# the recipe's .gitattributes say, with what a terminal would act on written
+# out (an escape, a carriage return, a right-to-left override), and built
+# only once you say so;
 # with --noconfirm, or with nobody to answer, that app waits. Before the first
 # build, what is compared is the recipe commit this Nova release was read
 # against (/usr/share/nova/aur/<app>, Chrome's); for an app without one, the
@@ -175,7 +177,12 @@ declare -A latest=()
 if [[ $mode == review ]]; then
   :
 elif versions=$(versions_kept) || versions=$(versions_now 2>/dev/null); then
-  while IFS=$'\t' read -r name version; do latest[$name]=$version; done <<<"$versions"
+  # A version as pacman writes one, [epoch:]version-release. Anything else
+  # the AUR, or the file its answer is kept in, says is none: it would be
+  # shown as it is, here and in the App Center's Updates.
+  while IFS=$'\t' read -r name version; do
+    if [[ $version =~ ^([0-9]+:)?[A-Za-z0-9._+~]+-[0-9]+(\.[0-9]+)?$ ]]; then latest[$name]=$version; fi
+  done <<<"$versions"
 elif [[ $mode == check || $mode == behind ]]; then
   exit 1
 else
@@ -278,11 +285,62 @@ built_from() { # app dir
   printf '%s\n' "$base"
 }
 
+# What the recipe says, as the terminal or the App Center is to show it: the
+# characters in it that would act there instead of being shown (move the
+# cursor, clear or overwrite a line, link a word elsewhere, turn a line
+# around) written out, \x1b for a byte, \u202e for a character. They are
+# ESC and the other control bytes but tab and newline, DEL, C1's (a byte
+# of its own, or in UTF-8, U+0080 to U+009F), the bidi controls (U+061C,
+# U+200E and U+200F, U+202A to U+202E, U+2066 to U+2069) and the line and
+# paragraph separators (U+2028, U+2029), which the App Center breaks a line
+# at. A byte that is no part of a UTF-8 character is written out too; the
+# rest of UTF-8, any language's text, is shown as it is. Bytes as they are,
+# in any locale.
+visible() {
+  LC_ALL=C awk '
+    function utf8(c) {
+      if (c < 128) return sprintf("%c", c)
+      if (c < 2048) return sprintf("%c%c", 192 + int(c / 64), 128 + c % 64)
+      return sprintf("%c%c%c", 224 + int(c / 4096), 128 + int(c / 64) % 64, 128 + c % 64)
+    }
+    function hide(from, to,   c) { for (c = from; c <= to; c++) hidden[utf8(c)] = sprintf("\\u%04x", c) }
+    BEGIN {
+      for (i = 0; i < 256; i++) byte[sprintf("%c", i)] = i
+      hide(128, 159); hide(1564, 1564); hide(8206, 8207); hide(8232, 8238); hide(8294, 8297)
+    }
+    {
+      line = $0
+      out = ""
+      while (line != "") {
+        if (match(line, /^[\t -~]+/)) {
+          out = out substr(line, 1, RLENGTH)
+        } else if (match(line, /^([\302-\337][\200-\277]|\340[\240-\277][\200-\277]|[\341-\354\356\357][\200-\277][\200-\277]|\355[\200-\237][\200-\277]|\360[\220-\277][\200-\277][\200-\277]|[\361-\363][\200-\277][\200-\277][\200-\277]|\364[\200-\217][\200-\277][\200-\277])/)) {
+          c = substr(line, 1, RLENGTH)
+          out = out (c in hidden ? hidden[c] : c)
+        } else {
+          RLENGTH = 1
+          out = out sprintf("\\x%02x", byte[substr(line, 1, 1)])
+        }
+        line = substr(line, RLENGTH + 1)
+      }
+      print out
+    }'
+}
+
 # The recipe commit this Nova release was read against, for an app it names
 # one for: the file's first line that is a commit, below its comments.
 reviewed_from() { # app
   [[ ! -s $state/$1 ]] && ! pacman -Q "$1" >/dev/null 2>&1 &&
     grep -m 1 -xE '[0-9a-f]{40,64}' "$reviewed/$1" 2>/dev/null
+}
+
+# The recipe's change since base, for someone to read: its commits, then the
+# change of each file, all of it as text, and visible.
+change() { # dir base [log's prefix]
+  {
+    git -C "$1" --no-pager log --format="${3:-}%h %ad %an: %s" --date=short "$2..HEAD" 2>/dev/null || true
+    git -C "$1" --no-pager diff --text --no-color --no-ext-diff --no-textconv "$2" HEAD "${recipe[@]}"
+  } | visible
 }
 
 # What changed in the recipe cloned into dir since it was last built here, for
@@ -295,8 +353,7 @@ review() { # app dir
     echo "$app is built here for the first time: all of its recipe is new."
     base=$(git -C "$dir" hash-object -t tree /dev/null)
   fi
-  git -C "$dir" --no-pager log --format='%h %ad %an: %s' --date=short "$base..HEAD" 2>/dev/null || true
-  git -C "$dir" --no-pager diff --text --no-color --no-ext-diff --no-textconv "$base" HEAD "${recipe[@]}"
+  change "$dir" "$base"
 }
 
 # Whether the recipe cloned into dir may be built.
@@ -336,8 +393,7 @@ approved() { # app dir
     fi
     return 1
   fi
-  git -C "$dir" --no-pager log --format='  %h %ad %an: %s' --date=short "$base..HEAD" 2>/dev/null || true
-  git -C "$dir" --no-pager diff --text --no-ext-diff --no-textconv "$base" HEAD "${recipe[@]}"
+  change "$dir" "$base" '  '
   # No answer at all (stdin closed) is a no.
   read -rp "Build $app from this recipe? It runs as you. [y/N] " answer || return 1
   [[ $answer == [yY]* ]]
