@@ -179,6 +179,20 @@ png_size() {
   [ "$output" = "$(printf '%s\n' 1 2 3 4 8)" ]
 }
 
+@test "Quick Look's copy of a photo up to its room squared in bytes is the photo itself" {
+  local s=$SCRATCH/sent o=$SCRATCH/out
+  # 6.3 MB, past the 5 MiB a file job keeps, under a room of 3000 px
+  # squared: Qt decodes it at the room's size sooner than librsvg would
+  # draw it, so it is kept as it is. A room of 2000 px is smaller: drawn.
+  noise "$s/photo.png" 1500 1400
+  run bash "$script" thumb 3000 "$s/photo.png" "$o/1" thumb 2000 "$s/photo.png" "$o/2"
+  [ "$output" = "$(printf '%s\n' ok ok)" ]
+  cmp "$o/1" "$s/photo.png"
+  [ "$(png_size "$o/2")" = "1500 1400" ]
+  run cmp -s "$o/2" "$s/photo.png"
+  [ "$status" -ne 0 ]
+}
+
 @test "a thumbnail drawn smaller is turned as the camera says" {
   local s=$SCRATCH/sent o=$SCRATCH/out turn
   # A JPEG of 400 by 200, black with its left quarter white, said by its

@@ -49,9 +49,10 @@ Item {
   // One more for each file opened: its copy is made anew, the file having
   // maybe changed since the last.
   property int opened: 0
-  // A picture Qt reads, its copy (Pictures.safe), drawn no larger than the
-  // room in the screen's pixels: "" while it is made, and for one refused,
-  // which bin/thumb makes a PNG of.
+  // A picture Qt reads, its copy (Pictures.safe): the picture itself when
+  // it is no more bytes than the room has pixels, else drawn no larger
+  // than the room; "" while it is made, and for one refused, which
+  // bin/thumb makes a PNG of.
   readonly property bool copies: info !== null && info.kind === "image" && !converted && info.path !== ""
   // The copy's pixels a side, as a picture's decoding size is: the room's,
   // up to the most a thumbnail is (4096).

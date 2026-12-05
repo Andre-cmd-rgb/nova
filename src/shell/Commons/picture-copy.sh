@@ -39,13 +39,15 @@
 # and not on a metered connection.
 #
 # A thumbnail (thumb) is of a file in a folder the user looks through, in
-# the file picker or the image picker: a download, a photo. It is read the
-# same way, 64 MiB at most within 3 s. A picture kept as it is stays so
-# when it is no bigger than a thumbnail drawn of it would be (<px> squared
-# bytes, 256 KiB at least, 5 MiB at most); any other is drawn as a PNG of
-# <px> a side at most by librsvg within 3 s, else it gets no copy: a PNG,
-# a JPEG, a GIF or a WebP in a frame of this script's own beside it, the
-# one file librsvg may load, an SVG from its standard input.
+# the file picker, the image picker or Quick Look: a download, a photo. It
+# is read the same way, 64 MiB at most within 3 s. A picture kept as it is
+# stays so when it is no bigger than a thumbnail drawn of it would be (<px>
+# squared bytes, 256 KiB at least: Quick Look's of most photos, which Qt
+# decodes at the room's size far sooner than librsvg draws them smaller);
+# any other is drawn as a PNG of <px> a side at most by librsvg within 3 s,
+# else it gets no copy: a PNG, a JPEG, a GIF or a WebP in a frame of this
+# script's own beside it, the one file librsvg may load, an SVG from its
+# standard input.
 #
 # Each `file`, `thumb`, `icon` and `web` job says "ok" or "no" on a line of
 # its own, in order.
@@ -285,15 +287,14 @@ place() {
 
 # The file read to <1>, in the job's own folder, put at <3> as a thumbnail
 # <2> px a side at most: as it is when it is a picture picture_type knows,
-# no bigger than <2> squared bytes (256 KiB at least, PICTURE_LIMIT at
-# most); a bigger PNG, JPEG, GIF or WebP drawn smaller by librsvg, in a
-# frame of this script's own that names it, the one file beside it
-# (librsvg loads a file named beside the one it draws, and nothing else),
-# turned as a camera says; anything else drawn as an SVG is.
+# no bigger than <2> squared bytes (256 KiB at least, 16 MiB at most, as <2>
+# is 4096 at most); a bigger PNG, JPEG, GIF or WebP drawn smaller by
+# librsvg, in a frame of this script's own that names it, the one file
+# beside it (librsvg loads a file named beside the one it draws, and nothing
+# else), turned as a camera says; anything else drawn as an SVG is.
 place_thumb() {
   local read=$1 px=$2 to=$3 type size width height turn as_is=$(($2 * $2))
   ((as_is >= 262144)) || as_is=262144
-  ((as_is <= PICTURE_LIMIT)) || as_is=$PICTURE_LIMIT
   type=$(picture_type "$read") || type=''
   if [[ -n $type ]] && (($(stat -c%s -- "$read") <= as_is)); then
     mv -f -- "$read" "$to"
