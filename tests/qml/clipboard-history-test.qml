@@ -60,6 +60,11 @@ ShellRoot {
       [true, "Screenshot from Monday 14:05", "Screenshot from Monday 14:05", ["Screenshot from Monday 2:05 PM", "Screenshot from Monday 14:05"], "image screenshot image/png monday 2:05 pm"]), "a picture's time, on the clock's hours")
     // One kept with no time, as 0, says none.
     check(same(Model.views([Model.entry({ type: "image", path: "/s/f.png", capturedAt: 0 })])[0].label, "Image"), "a picture with no time says none, not \"Screenshot from 0\"")
+    // An older entry() kept a 0 as "0", and a -5 as "-5": words that are
+    // only a number are that number, a time where it is above 0.
+    check(same(["0", "-5", " -5 ", "+0", "0.0", "-.5", " 1767359100 ", "+60", "1e9", "0x10", "5 PM", "-"].map(at => Model.entry({ type: "image", path: "/p.png", capturedAt: at }).capturedAt),
+      [undefined, undefined, undefined, undefined, undefined, undefined, 1767359100, 60, "1e9", "0x10", "5 PM", "-"]), "a time kept as a number's words")
+    check(same(Model.views(["0", "-5"].map(at => Model.entry({ type: "image", path: "/s/g.png", capturedAt: at }))).map(v => v.label), ["Image", "Image"]), "a picture an older Nova kept with \"0\" says none, not \"Screenshot from 0\"")
     check(same([Model.rows(Model.views(history()), "", 50).map(r => r.place), Model.rows(Model.views(history()), "  HELLO ", 50).map(r => r.place), Model.rows(Model.views(history()), "screenshot", 50).map(r => r.place), Model.rows(Model.views(history()), "image", 2).map(r => r.place), Model.rows(Model.views(history()), "2 files", 50).map(r => r.place), Model.rows(Model.views(history()), "jpeg", 50).map(r => r.place), Model.rows(Model.views(history()), null, 3).map(r => r.place), Model.rows(Model.views(history()), "nothing like it", 50).map(r => r.place), Model.rows(Model.views(history()), "", 0).map(r => r.place)], [[0,1,2,3,4,5,6],[4],[0,1,6],[0,1],[3],[1],[0,1,2],[],[]]), "and finds")
 
     seed.running = true

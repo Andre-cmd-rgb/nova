@@ -205,21 +205,48 @@ jobs:
       # does not hold up every push (daily.yml opens an issue on one, and
       # candidate.yml stops before its tag). The front page names apps by
       # Flathub's IDs, so Flathub's catalog too, in a flatpak folder of the
-      # check's own; Flathub stalls now and then.
+      # check's own. Flathub stalls now and then, and on 2026-12-04 every
+      # fetch of its catalog ended in a redirect loop. Adding Flathub reaches
+      # it too. Flathub has five minutes in all, and each flatpak call two of
+      # them at most, so a server that stalls cannot hold a job that has 40
+      # minutes, of which a run that builds Quickshell needs 30: after three
+      # tries, or once the five minutes are up, the check goes on without
+      # Flathub, with a warning, as a Flathub out of reach is no fault of the
+      # push. It then checks every recipe, and the front page's apps where
+      # Arch's catalog names them alike. What would be the push's fault does
+      # not pass here as an outage: flatpak itself is run first, and one
+      # missing or broken (the Tools step installs it) stops the step; the
+      # file Flathub is added from is checked offline
+      # (tests/unit/apps/flathub-repo.bats). recipes.yml, which the release,
+      # a candidate and daily.yml run, still stops without Flathub.
       - name: The App Center's recipes
         run: |
-          flathub() { sudo -u builder -H env FLATPAK_USER_DIR=/tmp/flathub flatpak --user "$@"; }
-          flathub remote-add --if-not-exists flathub src/apps/data/flathub.flatpakrepo
+          sudo -u builder -H timeout -k 10 120 flatpak --version ||
+            { echo "::error title=The App Center's recipes::flatpak itself does not run, so Flathub cannot be fetched; the Tools step installs it"; exit 1; }
+          # A flatpak call has two minutes, or what is left of Flathub's five.
+          flathub_end=$(($(date +%s) + 300))
+          flathub() {
+            local left=$((flathub_end - $(date +%s)))
+            ((left <= 120)) || left=120
+            ((left > 0)) || return 1
+            sudo -u builder -H env FLATPAK_USER_DIR=/tmp/flathub timeout -k 10 "$left" flatpak --user "$@"
+          }
+          catalog=(--flathub /tmp/flathub)
           for attempt in 1 2 3; do
-            flathub update --appstream --noninteractive flathub && break
-            ((attempt < 3)) || exit 1
+            flathub remote-add --if-not-exists flathub src/apps/data/flathub.flatpakrepo &&
+              flathub update --appstream --noninteractive flathub && break
+            if ((attempt == 3 || $(date +%s) + 30 >= flathub_end)); then
+              echo "::warning title=The App Center's recipes::Flathub's catalog could not be fetched (three tries at most, five minutes in all), so the front page's apps were checked only where Arch's catalog names them alike; the release's check still needs it"
+              catalog=()
+              break
+            fi
             sleep 30
           done
           # Status 1 is what today's Arch changed, which only warns here; any
           # other failure is the check itself not running to its end (it says so
           # with 2), and that stops CI.
           status=0
-          sudo -u builder -H tools/apps-recipes-check --flathub /tmp/flathub || status=$?
+          sudo -u builder -H tools/apps-recipes-check "${catalog[@]}" || status=$?
           if ((status == 1)); then
             echo "::warning title=The App Center's recipes::today's Arch has what the recipes do not decide (the step's log says what); the next release stops on it"
           elif ((status != 0)); then
@@ -246,11 +273,19 @@ jobs:
 
       # From half a year before the signing key expires, until a trusted key
       # with longer to go is in packaging/nova-keyring: replacing it takes a
-      # release of its own (docs/releasing.md, Replacing the key). Last, so
-      # the other checks still say how they went; candidate.yml runs this job
-      # too, so it is seen twice a month without a push.
+      # release of its own (docs/releasing.md, Replacing the key). Last, with
+      # Flathub's key's after it, so the other checks still say how they
+      # went; candidate.yml runs this job too, so both are seen twice a month
+      # without a push.
       - name: The signing key lasts half a year more
         run: tools/keyring-check
+
+      # Flathub's key, in the file the App Center adds Flathub from: a
+      # warning from half a year before it expires, as the file to take then
+      # is Flathub's own, and a failure once it has (docs/releasing.md,
+      # Flathub's key).
+      - name: Flathub's key lasts half a year more
+        run: tools/flathub-key-check
 
       - name: Keep the window screenshots
         if: always()

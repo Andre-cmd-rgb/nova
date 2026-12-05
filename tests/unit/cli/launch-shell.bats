@@ -134,6 +134,12 @@ STUB
 # A Quickshell that stops taking that flag says so and does not start ("The
 # following argument was not expected"): this fails then, in CI on the
 # Quickshell a release ships (packaging/quickshell).
+# Quickshell writes that log on a thread of its own, which nothing waits for
+# as it exits: a shell that warned and quit at once could leave a log without
+# the warning (CI on 2026-12-04; 14 runs in 300 with six shells on one CPU,
+# on Quickshell's code as released, without Nova's patches). So the shell
+# goes on until the warning is in its log, read here as it runs, and quits
+# only once the test makes a file for it.
 @test "Quickshell itself takes the launcher's flags: its levels in the journal, no debug lines of its own in its log" {
   local qs
   qs=$(PATH=${PATH#"$SCRATCH/bin:"} command -v quickshell) || needs Quickshell
@@ -149,16 +155,25 @@ ShellRoot {
   id: root
   property int reads: 0
   FileView { id: file; path: "/proc/self/stat" }
+  FileView {
+    id: stop
+    path: Quickshell.env("SCRATCH") + "/stop"
+    printErrors: false
+    onLoaded: Qt.quit()
+  }
   Timer {
     interval: 10
     repeat: true
     running: true
     onTriggered: {
+      if (root.reads >= 20) {
+        stop.reload()
+        return
+      }
       file.reload()
       if (++root.reads < 20) return
       console.debug("read", root.reads, "times")
       console.warn("a warning")
-      Qt.quit()
     }
   }
 }
@@ -169,7 +184,19 @@ EOF
     DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$SCRATCH/no-bus" \
     QT_QPA_PLATFORM=offscreen NOVA_PATH="$NOVA_PATH" NOVA_SHELL_ALLOC="$NOVA_SHELL_ALLOC" \
     SCRATCH="$SCRATCH" LOGGER="$LOGGER" JOURNAL="$JOURNAL" \
-    timeout 60 "$REPO_ROOT/src/cli/bin/nova-launch-shell"
+    timeout -k 10 60 "$REPO_ROOT/src/cli/bin/nova-launch-shell" &
+  local launcher=$! log='' text='' deadline=$((SECONDS + 30))
+  # Until the warning is in the log, or the shell has ended (one that does
+  # not take the flags never starts), for 30 seconds at most, however long
+  # each read takes.
+  while ((SECONDS < deadline)); do
+    log=$(find "$XDG_RUNTIME_DIR/quickshell/by-id" -name log.qslog 2>/dev/null || true)
+    [[ -z $log ]] || text=$(timeout -k 5 10 "$qs" log --no-color "$log" 2>/dev/null || true)
+    [[ $text != *"WARN qml: a warning"* && ! -e $JOURNAL.ended ]] || break
+    sleep 0.05
+  done
+  echo stop >"$SCRATCH/stop"
+  wait "$launcher"
   journal_ended
   [[ $(cat "$JOURNAL") != *"not expected"* ]]
   grep -qxF '<4>  WARN qml: a warning' "$JOURNAL"
@@ -177,7 +204,7 @@ EOF
   local log
   log=$(find "$XDG_RUNTIME_DIR/quickshell/by-id" -name log.qslog)
   [ -n "$log" ]
-  run "$qs" log --no-color -r '*.debug=true' "$log"
+  run timeout -k 5 10 "$qs" log --no-color -r '*.debug=true' "$log"
   [ "$status" -eq 0 ]
   [[ $output == *"WARN qml: a warning"* ]]
   [[ $output != *"quickshell.io.fileview"* ]]

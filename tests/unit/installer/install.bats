@@ -735,14 +735,33 @@ secure_boot() { # 0|1
   fails valid_hostname ""
 }
 
-@test "valid_timezone: must exist, and cannot climb out of zoneinfo" {
-  mkdir -p "$NOVA_ZONEINFO/Europe"
-  : >"$NOVA_ZONEINFO/Europe/Rome"
+# The installer listed its zones through timedatectl, over the system bus,
+# and took any name with a file for one. It offers and takes nova time's
+# now, from nova-zones: tzdata.zi's zones and links with their file, and
+# UTC, read with no bus.
+@test "the time zones are nova time's: tzdata's with their file, and UTC, with no bus" {
+  mkdir -p "$NOVA_ZONEINFO/Europe" "$SCRATCH/bin"
+  printf 'Z Europe/Rome 0:49:56 - LMT 1866 D 12\nL Europe/Rome Europe/Vatican\nZ Europe/Atlantis 1 - CET\n' >"$NOVA_ZONEINFO/tzdata.zi"
+  touch "$NOVA_ZONEINFO/Europe/Rome" "$NOVA_ZONEINFO/Europe/Vatican" "$NOVA_ZONEINFO/Europe/Paris"
   : >"$SCRATCH/passwd"
-  valid_timezone Europe/Rome
-  fails valid_timezone Europe/Atlantis
-  fails valid_timezone ../passwd
-  fails valid_timezone ""
+  printf '#!/bin/bash\necho "timedatectl $*" >>"$CALLS"\nexit 1\n' >"$SCRATCH/bin/timedatectl"
+  chmod +x "$SCRATCH/bin/timedatectl"
+  export CALLS=$SCRATCH/calls PATH=$SCRATCH/bin:$PATH
+  [ "$(zone_names)" = "$(printf '%s\n' Europe/Rome Europe/Vatican UTC)" ]
+  valid_zone Europe/Rome
+  valid_zone Europe/Vatican
+  valid_zone UTC
+  # A file tzdata does not name, a name with no file, and none at all.
+  fails valid_zone Europe/Paris
+  fails valid_zone Europe/Atlantis
+  fails valid_zone ../passwd
+  fails valid_zone ""
+  stub_gum UTC
+  choose_timezone Europe/Vatican >/dev/null 2>&1
+  [ "$(paste -sd' ' "$GUM_LOG.filter")" = "Europe/Vatican Europe/Rome UTC" ]
+  [ ! -e "$CALLS" ]
+  # The same list nova time offers.
+  [ "$(zone_names)" = "$(PATH="$REPO_ROOT/src/cli/bin:$PATH" "$REPO_ROOT/src/cli/bin/nova-time" zones)" ]
 }
 
 @test "xkb_layout: console keymaps map to XKB layouts and variants" {
@@ -783,6 +802,7 @@ plain() { sed $'s/\e\\[[0-9;]*m//g'; }
 # A live system with one disk, a few layouts and zones.
 questions_setup() {
   mkdir -p "$NOVA_ZONEINFO/Europe"
+  printf 'Z Europe/Rome 0:49:56 - LMT 1866 D 12\n' >"$NOVA_ZONEINFO/tzdata.zi"
   touch "$NOVA_ZONEINFO/UTC" "$NOVA_ZONEINFO/Europe/Rome"
   echo "MemTotal: 16000000 kB" >"$NOVA_MEMINFO"
   valid_keymap() { [[ $1 =~ ^(us|es|de|it)$ ]]; }
@@ -790,7 +810,6 @@ questions_setup() {
   lsblk_disks() { disks_json <<<"vda $((80 * GiB)) false false virtio Disk"; }
   disk_contents() { echo 'vda1  80G  ext4  "old"'; }
   disk_in_use() { return 1; }
-  timezones() { printf '%s\n' UTC Europe/Rome; }
   main_kernel() { echo linux-nova; }
   # No internet unless a test says so: nothing here reaches it, and asked
   # again, the internet is there once $SCRATCH/online is.
@@ -871,6 +890,26 @@ questions_setup() {
   run answers_from_file
   [ "$status" -ne 0 ]
   [[ $(said "$output") == *"a password of at least 8 characters"* ]]
+}
+
+# The answers file's time zone is one the question offers, from the same list
+# (nova-zones), as the installer took any name with a file for one: a file
+# tzdata does not name, tzdata's posix/ copy of a zone and a file of its own
+# (leapseconds) are in the zoneinfo folder, and are no zone timedated sets.
+@test "answers: the time zone is one of nova-zones' list, not any file in the zoneinfo folder" {
+  questions_setup
+  mkdir -p "$NOVA_ZONEINFO/posix/Europe"
+  touch "$NOVA_ZONEINFO/Europe/Paris" "$NOVA_ZONEINFO/posix/Europe/Rome" "$NOVA_ZONEINFO/leapseconds"
+  local zone
+  for zone in Europe/Paris posix/Europe/Rome leapseconds; do
+    answers disk=/dev/vda user=ada password=s3cret-pass "timezone=$zone"
+    run answers_from_file
+    [ "$status" -ne 0 ] || { echo "taken: $zone"; false; }
+    [[ $(said "$output") == *"the answers file: no time zone called '$zone'."* ]]
+  done
+  answers disk=/dev/vda user=ada password=s3cret-pass timezone=Europe/Rome
+  answers_from_file
+  [ "$TIMEZONE" = Europe/Rome ]
 }
 
 @test "answers: the disk has to be one the installer would offer, and free" {
@@ -1061,13 +1100,28 @@ sda $((477 * GiB)) false false sata Samsung"
 
 @test "the time zone: the one chosen before on top, else UTC, and the rest after" {
   questions_setup
-  timezones() { printf '%s\n' Africa/Abidjan Europe/Rome UTC; }
+  zone_names() { printf '%s\n' Africa/Abidjan Europe/Rome UTC; }
   stub_gum UTC
   [ "$(choose_timezone "" 2>/dev/null)" = UTC ]
   [ "$(paste -sd' ' "$GUM_LOG.filter")" = "UTC Africa/Abidjan Europe/Rome" ]
   stub_gum Europe/Rome
   choose_timezone Europe/Rome >/dev/null 2>&1
   [ "$(paste -sd' ' "$GUM_LOG.filter")" = "Europe/Rome Africa/Abidjan UTC" ]
+}
+
+# A zoneinfo folder without tzdata's lists is UTC alone, as nova time has it.
+# The list's rest, then, is none, and its grep's failure under pipefail made
+# the question fail: Enter on UTC went back a step instead of on.
+@test "the time zone: UTC alone is a list too, and choosing it goes on" {
+  questions_setup
+  rm "$NOVA_ZONEINFO/tzdata.zi"
+  [ "$(zone_names)" = UTC ]
+  stub_gum nova UTC
+  step_computer 2>/dev/null
+  [ "$COMPUTER" = nova ]
+  [ "$TIMEZONE" = UTC ]
+  [ "$(cat "$GUM_LOG.filter")" = UTC ]
+  [ "$(gum_replies_left)" -eq 0 ]
 }
 
 @test "screens: a portable install onto the disk nova usb picked, with encryption already chosen" {

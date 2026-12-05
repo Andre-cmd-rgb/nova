@@ -69,6 +69,7 @@ esac
 STUB
   chmod +x "$SCRATCH"/bin/*
   ln -s "$REPO_ROOT/src/cli/bin/nova-shell-config" "$SCRATCH/bin/nova-shell-config"
+  ln -s "$REPO_ROOT/src/cli/bin/nova-zones" "$SCRATCH/bin/nova-zones"
   export PATH="$SCRATCH/bin:$PATH"
 }
 
@@ -110,6 +111,31 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
   run time_ zone --automatic Europe/Paris
   [ "$status" -eq 1 ]
   fails grep -q 'set-timezone Europe/\(Atlantis\|Paris\)' "$CALLS"
+}
+
+@test "UTC is a zone with no file, and without tzdata.zi the zones are zone1970.tab's, as timedated has them" {
+  # timedated sets UTC whether its file is there or not, and reads
+  # zone1970.tab where a tzdata has no tzdata.zi.
+  rm "$NOVA_ZONEINFO/UTC"
+  run time_ zones
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' America/New_York Etc/GMT+5 Europe/Lisbon Europe/Rome Europe/Vatican UTC)" ]
+  run time_ zone UTC
+  [ "$status" -eq 0 ]
+  grep -qx 'timedatectl set-timezone UTC' "$CALLS"
+  # zone1970.tab's third field, where the first is no comment; a zone with
+  # no file is none there too.
+  rm "$NOVA_ZONEINFO/tzdata.zi"
+  printf '#codes\tcoordinates\tTZ\tcomments\nIT,SM,VA\t+4154+01229\tEurope/Rome\nPT\t+3843-00908\tEurope/Lisbon\tPortugal (mainland)\n# US\t+404251-0740023\tAmerica/New_York\nAQ\t-7824+10654\tAntarctica/Vostok\tVostok\n' \
+    >"$NOVA_ZONEINFO/zone1970.tab"
+  run time_ zones
+  [ "$output" = "$(printf '%s\n' Europe/Lisbon Europe/Rome UTC)" ]
+  run time_ zone Europe/Vatican
+  [ "$status" -eq 1 ]
+  # And with neither, UTC alone.
+  rm "$NOVA_ZONEINFO/zone1970.tab"
+  run time_ zones
+  [ "$output" = UTC ]
 }
 
 @test "a zone is set through timedated, the clock told, and a zone by hand turns the automatic one off" {

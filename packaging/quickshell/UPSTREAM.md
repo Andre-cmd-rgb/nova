@@ -1,6 +1,6 @@
 # Nova's Quickshell patches, offered to Quickshell
 
-`updates-on-stale-request.patch`, `desktop-entry-watch.patch` ([below](#desktop-entry-watchpatch)) and `pixel-data-sizes.patch` ([below](#pixel-data-sizespatch)), each for Andre to read, change and post himself, as a pull request of its own to Quickshell (<https://git.outfoxxed.me/quickshell/quickshell>). Nothing here has been posted.
+`updates-on-stale-request.patch`, `desktop-entry-watch.patch` ([below](#desktop-entry-watchpatch)) and `pixel-data-sizes.patch` ([below](#pixel-data-sizespatch)), each for Andre to read, change and post himself, as a pull request of its own to Quickshell (<https://git.outfoxxed.me/quickshell/quickshell>). And one bug with no patch, as Nova does not need one, for a bug report: [the log file loses its last lines at exit](#the-log-file-loses-its-last-lines-at-exit). Nothing here has been posted.
 
 ## Before posting
 
@@ -99,3 +99,24 @@ Nova's `tests/qml/pixel-data-test.qml`, offscreen, on a session bus of its own (
 - a notification of 2048x2048, loaded asynchronously, replaced 30 times by one of 1x4096 and back as fast as the server answers: Quickshell runs on, and the 2048x2048 picture shows (the patch before this lock crashed).
 
 Probes, sealed on a private bus: on 0.3.2, a segfault for a tray icon of 65535x65535 in 4 bytes and for notifications of 4000x4000 in 16 bytes and 65535x65535 in 4, and an abort for an `image-data` of the type `(i)`, `ai` or `a{sv}`; patched, for 28 pictures of sizes that do or do not hold, 14 hints of another type (and 6 in `image_data` and `icon_data`) and 12 tray icons' lists, the warnings and Quickshell running on, and each good picture loaded. The replacement race above, 3 runs: patched, Quickshell runs on, 31 pictures loaded in each. 200,000 tray pixmaps of no size with `NewIcon` twice a second for 14 seconds: one warning, a 2 KB log, the shell's timers on time, 84 MB of memory at most.
+
+# The log file loses its last lines at exit
+
+No patch: a bug report, with the facts below. Nova's shell does not need a fix, as `nova-launch-shell` sends Quickshell's output to the journal, which has every line, and Nova's tests read that output or wait for a line in the log while Quickshell runs (`tests/unit/cli/launch-shell.bats`).
+
+## The bug
+
+On 0.3.2, `LogManager::initThreadLogging()` (`src/core/logging.cpp`) moves the `ThreadLogging` that writes `log.qslog` onto a `QThread` of its own, and `ThreadLogging::initFs()` connects `LogManager::logMessage` to `ThreadLogging::onMessage` with `Qt::QueuedConnection`. Nothing stops that thread or waits for it as Quickshell exits: `launch()` (`src/launch/launch.cpp`) returns from `QGuiApplication::exec()`, deletes the application and returns. A message still queued for the thread then is never written, so `qs log` does not show the last lines a shell logged before it quit. The terminal output has them: `LogManager::messageHandler()` writes it at once, on the thread that logs.
+
+## How often
+
+A `shell.qml` whose `Timer` reads a `FileView` twenty times, then calls `console.debug(...)`, `console.warn("a warning")` and `Qt.quit()` at once, run offscreen with `quickshell -n --no-color --no-detailed-logs -p <dir>`, then read with `qs log --no-color <log.qslog>`. Quickshell 0.3.2 as released (Arch's 0.3.2-1 code, without Nova's patches, built against Qt 6.12.1), on a ThinkPad P1 Gen 4i:
+
+- six shells at once, all on one CPU (`taskset -c 3`): 14 runs of 300 had no warning in the log, one of them neither the debug line nor the warning;
+- four shells at once, on any CPU: 0 of 300.
+
+The warning was in the terminal output every time. On GitHub's runners Nova's CI met it once (2026-12-04), in a test that read the log right after such a shell quit.
+
+## A fix
+
+Have the log thread finish before Quickshell exits: after `exec()` returns (or on `QCoreApplication::aboutToQuit`), `quit()` the thread and `wait()` for it, which runs the queued messages first; or write the last messages on the thread that logs once the event loop has ended.

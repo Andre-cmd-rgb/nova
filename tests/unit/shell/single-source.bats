@@ -22,11 +22,16 @@ holders() {
     sed 's#^\./##' | grep -vxF -- "$home" | LC_ALL=C sort)
 }
 
-# The same, for code alone: a line that is a comment does not count.
+# The same, for code alone: a line that is a comment does not count. Given
+# <also>, a second pattern, only a line holding both counts. Given <mark>, a
+# line that says why it is none, in a `// <mark>: <why>` comment on it, does
+# not count either.
 code_holders() {
-  local pattern=$1 home=$2
+  local pattern=$1 home=$2 also=${3:-.} mark=${4:-}
   (cd "$shell" && grep -rnE --include='*.qml' --include='*.js' -e "$pattern" . |
-    grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | cut -d: -f1 | sed 's#^\./##' | grep -vxF -- "$home" | LC_ALL=C sort -u)
+    grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -E -- "^[^:]+:[0-9]+:.*($also)" |
+    if [[ -n $mark ]]; then grep -vE -- "//[[:space:]]*$mark:[[:space:]]*[^[:space:]]"; else cat; fi |
+    cut -d: -f1 | sed 's#^\./##' | grep -vxF -- "$home" | LC_ALL=C sort -u)
 }
 
 @test "a power mode is named, and given its icon, by Commons/PowerMode.js alone" {
@@ -239,20 +244,37 @@ plugins/a/List.js" ]
 # H:mm and h:mm, HH.mm, and H 'h' mm with a word quoted between; an hour
 # alone, "h AP", or "HH" as a pattern), an hour put together (":00", the
 # hours and a colon added to a string: h + ":", or in a template, ${h}:),
-# in either quotes, or the
-# locale's time format: asked for (timeFormat, dateTimeFormat), or what Qt
-# and a Date give with no pattern or with one of the locale's
-# (Qt.formatTime(t), toLocaleString(locale, Locale.ShortFormat),
-# locale.toString(d), locale.toString(d, Locale.ShortFormat),
-# toTimeString()), their arguments' brackets three deep. A number's
-# toLocaleString, with its "f", a toString without the locale's format, and
-# a pattern held in a name are no time.
+# each in either quotes, or the locale's time format: asked for
+# (timeFormat, dateTimeFormat), or what Qt and a Date give with no pattern
+# or with one of the locale's (Qt.formatTime(t), toLocaleString(locale,
+# Locale.ShortFormat), locale.toString(d), locale.toString(d,
+# Locale.ShortFormat), toTimeString()), their arguments' brackets three
+# deep. A number's toLocaleString, with its "f", a toString without the
+# locale's format, and a pattern held in a name are no time.
 ARGUMENTS='([^,()]|\(([^()]|\(([^()]|\([^()]*\))*\))*\))*'
 LOCALE_TIME='(formatTime|formatDateTime|toLocaleString)\('$ARGUMENTS'(\)|, *(Locale|Qt)\.[A-Z])|toString\('$ARGUMENTS', *(Locale|Qt)\.[A-Z]|[Ll]ocale(\([^()]*\))?\.toString\('$ARGUMENTS'\)|toTimeString\('
 Q="[\"']"
 HOUR_ALONE=$Q'(HH?|hh?) *[Aa][Pp]?'$Q'|(formatTime|formatDateTime|toString)\('$ARGUMENTS', *'$Q'(HH?|hh?)'$Q
 HOUR_JOINED=$Q':00'$Q'|(getHours\(\)|\b(h|hh|hours?))\)? *\+ *'$Q':'$Q'|padStart\(2, *'$Q'0'$Q'\) *\+ *'$Q':'$Q'|\$\{[^{}]*(\b[Hh]{1,2}\b|[Hh]ours?)[^{}]*\}:'
 HOURS_BY_HAND="\\b(HH?|hh?)([:.]| *'[^']*' *)mm|"$HOUR_JOINED'|toLocaleTimeString|[Tt]imeFormat\(|'$HOUR_ALONE'|'$LOCALE_TIME
+
+# And a second pass, for an hour joined to what follows in more ways than
+# one pattern can tell: a line that names an hour (h, hh, hours, hour12,
+# getUTCHours(), a % 12) and puts parts together with a colon or a dot, by
+# adding one to a string (+ ":", or a dot between two: + "." +), by a list
+# joined with one (join(":")), in Qt's "%1:%2", or in a template's
+# ${...}:${...} or ${...}.${...}. A dot that ends a sentence (hours + ".")
+# and a time read rather than written (split(":")) are none. A line that only
+# looks like one (a size's w + ":" + h) says why in a `// single-source:
+# <why>` comment on it; the first pass, a time's own pattern, takes none.
+JOINED_BY_HAND=$Q':'$Q' *\+|\+ *'$Q':'$Q'|\+ *'$Q'\.'$Q' *\+|join\( *'$Q'[:.]'$Q' *\)|'$Q'%[0-9][:.]%[0-9]|\}[:.]\$\{'
+HOUR_NAMED='[Hh]our|\b[Hh]{1,2}\b|% *12\b'
+
+# The files that write a time of day by hand, by either pass.
+hours_by_hand() {
+  { code_holders "$HOURS_BY_HAND" Commons/ClockFormat.js
+    code_holders "$JOINED_BY_HAND" Commons/ClockFormat.js "$HOUR_NAMED" single-source; } | LC_ALL=C sort -u
+}
 
 @test "a time of day takes its hours from the bar clock's format, through Commons/ClockFormat.js alone" {
   # The calendar showed 10:40 PM under en_US while the bar showed 22:40:
@@ -261,7 +283,7 @@ HOURS_BY_HAND="\\b(HH?|hh?)([:.]| *'[^']*' *)mm|"$HOUR_JOINED'|toLocaleTimeStrin
   # clock's own formats (its presets, the walk's last resort), Nova's
   # default shell.json in the shell, and Language & Region's example of a
   # region's own time.
-  run code_holders "$HOURS_BY_HAND" Commons/ClockFormat.js
+  run hours_by_hand
   [ "$status" -eq 0 ]
   [ "$output" = "plugins/panels/clock/Model.js
 plugins/settings/RegionModel.js
@@ -305,7 +327,7 @@ services/ShellJson.qml" ]
   # Nor an address and its port in a template, a key's 'h', or a size.
   printf "var u = \`\${host}:\${port}\`\\nif (key === 'h') walk()\\nvar s = w + 'x' + h\\n" >>"$SCRATCH/shell/plugins/a/Good.js"
   shell=$SCRATCH/shell
-  run code_holders "$HOURS_BY_HAND" Commons/ClockFormat.js
+  run hours_by_hand
   teardown_scratch
   [ "$output" = "plugins/a/Eight.qml
 plugins/a/Eighteen.js
@@ -331,6 +353,58 @@ plugins/a/TwentyOne.js
 plugins/a/TwentyThree.js
 plugins/a/TwentyTwo.qml
 plugins/a/Two.js" ]
+}
+
+@test "the check's second pass finds an hour joined to its minutes by hand, in each way" {
+  setup_scratch
+  mkdir -p "$SCRATCH/shell/Commons" "$SCRATCH/shell/plugins/b"
+  printf 'function hourOf(t) { return Qt.formatTime(t, "HH") + ":00" }\n' >"$SCRATCH/shell/Commons/ClockFormat.js"
+  local b=$SCRATCH/shell/plugins/b
+  printf '%s\n' 'var l = (h % 12 || 12) + ":" + two(m) + (h < 12 ? " AM" : " PM")' >"$b/Twelve.js"
+  printf '%s\n' 'var l = ("0" + h).slice(-2) + ":" + ("0" + m).slice(-2)' >"$b/Sliced.js"
+  printf '%s\n' 'var l = [pad(h), pad(m)].join(":")' >"$b/Joined.js"
+  printf '%s\n' 'Text { text: "%1:%2".arg(h).arg(m) }' >"$b/Arg.qml"
+  printf '%s\n' 'var l = `${h}.${m}`' >"$b/Template.js"
+  printf '%s\n' 'var l = h + "." + m' >"$b/Dot.js"
+  printf '%s\n' 'var l = d.getUTCHours() + ":" + d.getUTCMinutes()' >"$b/Utc.js"
+  printf '%s\n' "var l = hour12 + ':' + minutes" >"$b/HourTwelve.js"
+  # None: a key and its value, a section and its name, a sentence that ends
+  # with the hours, a time read rather than written, and one in a comment.
+  printf '%s\n' 'var k = kind + ":" + target.id' 'var c = shellValues[section + "." + key]' \
+    'var s = "Back in " + hours + "."' 'var [h, m] = text.split(":")' '// as h + ":" + m' >"$b/Good.js"
+  shell=$SCRATCH/shell
+  run hours_by_hand
+  teardown_scratch
+  [ "$output" = "plugins/b/Arg.qml
+plugins/b/Dot.js
+plugins/b/HourTwelve.js
+plugins/b/Joined.js
+plugins/b/Sliced.js
+plugins/b/Template.js
+plugins/b/Twelve.js
+plugins/b/Utc.js" ]
+}
+
+@test "a line the second pass would take says why it is none, and only that line is left out" {
+  setup_scratch
+  mkdir -p "$SCRATCH/shell/Commons" "$SCRATCH/shell/plugins/c"
+  printf 'function hourOf(t) { return Qt.formatTime(t, "HH") + ":00" }\n' >"$SCRATCH/shell/Commons/ClockFormat.js"
+  local c=$SCRATCH/shell/plugins/c
+  # Left out: a size joined with a colon, its h no hour, saying so.
+  printf '%s\n' 'var s = rect.w + ":" + rect.h // single-source: a size, width:height' >"$c/Size.js"
+  # Found: the same saying no why, or saying it on the line above; a file
+  # whose other line joins an hour; and the first pass's own find.
+  printf '%s\n' 'var s = rect.w + ":" + rect.h // single-source:' >"$c/NoWhy.js"
+  printf '%s\n' '// single-source: a size' 'var s = rect.w + ":" + rect.h' >"$c/Above.js"
+  printf '%s\n' 'var s = rect.w + ":" + rect.h // single-source: a size' 'var l = h + ":" + m' >"$c/Both.js"
+  printf '%s\n' 'Text { text: Qt.formatTime(t, "H:mm") } // single-source: its own' >"$c/First.qml"
+  shell=$SCRATCH/shell
+  run hours_by_hand
+  teardown_scratch
+  [ "$output" = "plugins/c/Above.js
+plugins/c/Both.js
+plugins/c/First.qml
+plugins/c/NoWhy.js" ]
 }
 
 @test "every place that shows a time of day takes its hours from ClockFormat.js" {

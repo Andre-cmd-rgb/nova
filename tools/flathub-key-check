@@ -1,0 +1,82 @@
+#!/bin/bash
+# flathub-key-check: warn from half a year before Flathub's signing key, in
+# the file the App Center adds Flathub from, expires, and fail once it has.
+#
+#   tools/flathub-key-check [--days <n>] [--repo <file>] [--now <date>]
+#
+# src/apps/data/flathub.flatpakrepo carries Flathub's public key: a Nova
+# system adds Flathub with it (nova-apps-job, nova-apps-refresh), and CI
+# fetches Flathub's catalog with it. Once that key has expired, flatpak can
+# no longer check what Flathub signs. Flathub publishes the file anew at
+# https://dl.flathub.org/repo/flathub.flatpakrepo, so this warns at every
+# push and every candidate (ci.yml's check job) from 182 days before the
+# key's last day, while there is time to take the new one, and fails from
+# that day on. The key lasts as long as its primary key and the last of its
+# keys that sign (the primary, or a subkey); one that never expires lasts.
+#
+# --days changes the 182, --repo the file it reads, and --now the time it
+# checks at (anything date -d reads), for a test. Under GitHub Actions the
+# warning and the failure are annotations as well.
+set -euo pipefail
+
+usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
+
+days=182
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+repo=$root/src/apps/data/flathub.flatpakrepo
+when=now
+while (($#)); do
+  case $1 in
+    --days) days=${2:?--days needs a number}; shift 2 ;;
+    --repo) repo=${2:?--repo needs a file}; shift 2 ;;
+    --now) when=${2:?--now needs a date}; shift 2 ;;
+    *) usage ;;
+  esac
+done
+[[ $days =~ ^[0-9]+$ ]] || usage
+now=$(date -u -d "$when" +%s) || usage
+
+say() { # level message
+  printf 'flathub-key-check: %s\n' "$2" >&2
+  [[ ${GITHUB_ACTIONS:-} != true ]] || printf '::%s title=Flathub'"'"'s key::%s\n' "$1" "$2"
+}
+fail() { say error "$*"; exit 1; }
+
+[[ -r $repo ]] || fail "no $repo"
+# The file as the repository names it, in what this says.
+file=${repo#"$root"/}
+
+# gpg reads the key without importing it, in a home of its own.
+GNUPGHOME=$(mktemp -d)
+export GNUPGHOME
+trap 'gpgconf --kill all 2>/dev/null || true; rm -rf -- "$GNUPGHOME"' EXIT
+sed -n 's/^GPGKey=//p' "$repo" | base64 -d >"$GNUPGHOME/key.gpg" 2>/dev/null || true
+
+# When the key stops signing, in seconds since the epoch, or "never": the
+# earlier of its primary key's end and the last end of its keys that sign
+# (s among a key's own capabilities), a revoked one left out.
+expires=$(gpg --batch --quiet --with-colons --fixed-list-mode --show-keys -- "$GNUPGHOME/key.gpg" 2>/dev/null |
+  awk -F: 'function end(field) { return field == "" ? 2 ^ 53 : field + 0 }
+    $1 == "pub" { keys++; primary = end($7); signs = 0 }
+    ($1 == "pub" || $1 == "sub") && $12 ~ /s/ && $2 != "r" && end($7) > signs { signs = end($7) }
+    END {
+      if (keys != 1) exit 1
+      last = primary < signs ? primary : signs
+      if (last == 2 ^ 53) print "never"; else printf "%.0f\n", last
+    }') || fail "$file holds no one key gpg can read (GPGKey=)"
+
+if [[ $expires == never ]]; then
+  echo "flathub-key-check: Flathub's key never expires"
+  exit 0
+fi
+day=$(date -u -d "@$expires" +%F)
+if ((now >= expires)); then
+  fail "Flathub's signing key in $file expired on $day, and flatpak cannot check what Flathub signs with it. Take the file Flathub publishes now, https://dl.flathub.org/repo/flathub.flatpakrepo, whose key lasts longer."
+fi
+# Whole days, by the calendar: from 182 days before the key's last day.
+left=$((expires / 86400 - now / 86400))
+if ((left > days)); then
+  echo "flathub-key-check: Flathub's key lasts until $day, $left days from now"
+  exit 0
+fi
+say warning "Flathub's signing key in $file expires on $day, in $left days; then flatpak cannot check what Flathub signs. Take the file Flathub publishes, https://dl.flathub.org/repo/flathub.flatpakrepo, once its key lasts longer."
