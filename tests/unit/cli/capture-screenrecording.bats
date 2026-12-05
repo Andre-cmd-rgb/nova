@@ -187,6 +187,21 @@ stop_it() {
   [ "$(cat "$output")" = DONE ]
 }
 
+@test "a recording that cannot be put into Videos is kept, said, and moved in as the next starts" {
+  record
+  file=$(asked | sed 's/.* -o \([^ ]*\).*/\1/')
+  mkdir -p "$SCRATCH/videos"
+  chmod a-w "$SCRATCH/videos"
+  run record --stop-recording
+  chmod u+w "$SCRATCH/videos"
+  [ "$status" -eq 1 ]
+  [ "$(cat "$file")" = DONE ]
+  grep -qx "notify -u critical -- The recording could not be saved in $SCRATCH/videos It is kept in $file, and moved into $SCRATCH/videos as the next recording starts. --exec nautilus --select $file" "$CALLS"
+  record
+  [ "$(cat "$SCRATCH/videos/${file##*/}")" = DONE ]
+  stop_it
+}
+
 @test "a recording a logout cut short is moved into Videos as the next starts" {
   mkdir -p "$WORK/cutoff"
   echo VIDEO >"$WORK/cutoff/screenrecording-2026-12-04_10-00-00.mp4"

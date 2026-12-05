@@ -15,7 +15,8 @@
 #
 # nova-user-dir --publish <file> <folder> <name>: <file>, made in a folder
 # of the caller's own, moved into <folder> as <name>, or as <name> with -2,
-# -3 … before its extension when that is taken; prints where it went. It
+# -3 … -100 before its extension when that is taken, then with a random
+# number there; prints where it went, or fails and leaves <file>. It
 # never goes over what is there, a file, a folder or a link an app that may
 # write the folder put there (mv -n -T: a rename that replaces nothing, or a
 # copy into a file it makes anew), and what it went to is not to be opened
@@ -31,8 +32,16 @@ usage() {
 publish() { # file folder name
   local file=$1 folder=$2 name=$3 to n stem=$3 extension=''
   if [[ $name == ?*.* ]]; then stem=${name%.*} extension=.${name##*.}; fi
-  to=$folder/$name
-  for ((n = 2; n <= 100; n++)); do
+  for ((n = 1; n <= 103; n++)); do
+    # The name, then -2 to -100, then three no app can foresee: one that put
+    # a hundred files at the names before does not keep it out.
+    if ((n == 1)); then
+      to=$folder/$name
+    elif ((n <= 100)); then
+      to=$folder/$stem-$n$extension
+    else
+      to=$folder/$stem-$(printf '%08x' "$SRANDOM")$extension
+    fi
     # mv -n says nothing when the name is taken, and exits 0: the file still
     # being where it was says so.
     mv -n -T -- "$file" "$to" 2>/dev/null || true
@@ -40,7 +49,6 @@ publish() { # file folder name
       echo "$to"
       return 0
     fi
-    to=$folder/$stem-$n$extension
   done
   echo "nova-user-dir: could not put ${file##*/} into $folder" >&2
   return 1
