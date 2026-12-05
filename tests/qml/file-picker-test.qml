@@ -228,6 +228,14 @@ ShellRoot {
     check(saving(test.sixtyFour).files.length === 64 && saving(seventy) === null && saving(["a.txt", ".vimrc"]) === null
       && saving(["a.txt", "../b"]) === null && saving(["a.txt", ""]) === null && saving(["a\nb"]) === null && saving(["a.txt", 7]) === null,
       "save-files: up to 64 names, each a plain file's, or no pick (67 names with .vimrc, a dot-file, a path)")
+    // R153: names are held to the table nova-sessiond holds them to.
+    var hiding = ["a\u3164b", "a\ufe0eb", "a\u034fb", "a\udb40\udc41b", "a\ud834\udd73b", "a\u2028b", "a\u00a0b", "invoice\u202efdp.desktop"]
+    var joined = ["\ud83d\udc69\u200d\ud83d\udcbb.txt", "\u2764\ufe0f.txt", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.txt"]
+    var taken = hiding.filter(function (n) { return saving([n]) !== null })
+    var lost = joined.filter(function (n) { return saving([n]) === null })
+    check(taken.length === 0 && lost.length === 0,
+      "a name with a character shown as nothing, a line break or another space is none; emoji's and Persian's joiners stay"
+      + (taken.length + lost.length > 0 ? " (taken: " + JSON.stringify(taken) + ", lost: " + JSON.stringify(lost) + ")" : ""))
     // R153: a glob costly to match is passed over, and a glob is matched in
     // one walk along the name, whatever its wildcards.
     var costly = m.parse(JSON.stringify(pick({ filters: [{ name: "Costly", globs: ["*?".repeat(20) + ".0", "*?*?.x", "*." + "x".repeat(63), "*.tar.gz", "a?b*c?", "*." + "x".repeat(62)] }] })))
