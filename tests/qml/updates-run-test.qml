@@ -26,8 +26,8 @@ ShellRoot {
   Waiter { id: waiter }
 
   // The run's service is up, as systemctl says.
-  FileView { id: active; path: test.home + "/systemctl-active"; printErrors: false }
-  FileView { id: status; path: test.dir + "/status.json"; printErrors: false }
+  FileView { id: active; path: test.home + "/systemctl-active"; blockWrites: true; printErrors: false }
+  FileView { id: status; path: test.dir + "/status.json"; blockWrites: true; printErrors: false }
 
   Process {
     id: folder

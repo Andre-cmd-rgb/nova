@@ -111,6 +111,7 @@ ShellRoot {
   FileView {
     id: nextFile
     path: test.home + "/rfkill-next"
+    blockWrites: true
     printErrors: false
   }
 

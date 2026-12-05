@@ -26,6 +26,16 @@
 # background and text() answers at once with the read before, so a check
 # counted one look behind (fresh-reads.awk). One the test waits for
 # (waitForJob()), or that hears its reads (onLoaded), is read as it is.
+#
+# What a test writes is in place before it goes on: a FileView it writes
+# (setText(), setData(), writeAdapter()) says blockWrites, or hears its
+# writes (onSaved, in its block or in a Connections block aimed at it) and
+# goes on from there (late-writes.awk). Otherwise Quickshell writes on
+# another thread, to a temporary copy that it syncs to disk and then
+# renames into place, and a stub the shell starts at once can still read
+# the old file: charge-test's second read of the charge limit found the old
+# answer on CI's disk, and failed there and on every run on this laptop's
+# disk, while a /tmp in memory, where the sync takes no time, hid it.
 
 load ../test_helper
 
@@ -133,6 +143,65 @@ EOF
   run awk -f "$BATS_TEST_DIRNAME/fresh-reads.awk" "$SCRATCH/A.qml"
   local want
   want=$(printf '%s\n' calls bare held multi | sed "s#^#$SCRATCH/A.qml #")
+  teardown_scratch
+  [ "$output" = "$want" ]
+}
+
+@test "a file a QML test writes is in place before the test goes on" {
+  run bash -c "cd '$qml' && find . -name '*.qml' -print0 | LC_ALL=C sort -z |
+    xargs -0 awk -f '$BATS_TEST_DIRNAME/late-writes.awk' | sed 's#^\./##'"
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
+@test "the late-write check sees a write that may land later, however it is held" {
+  setup_scratch
+  # Counted: bare (written by its id), multi (its own lines), held (by a
+  # property), bytes (setData), adapted (writeAdapter), loaded (a
+  # Connections that hears its reads, not its writes), other (in a file of
+  # its own). Not: blocked (blockWrites), saved (onSaved), connected (heard
+  # by a Connections), read (never written), gone (a comment and a string).
+  cat >"$SCRATCH/A.qml" <<'EOF'
+Item {
+  FileView { id: bare; path: "bare" }
+  FileView { id: blocked; path: "blocked"; blockWrites: true }
+  FileView { id: saved; path: "saved"; onSaved: next() }
+  FileView {
+    id: multi
+    path: "multi"
+  }
+  property FileView held: FileView { path: "held" }
+  FileView { id: bytes; path: "bytes" }
+  FileView { id: adapted; JsonAdapter { property int a } }
+  FileView { id: connected; path: "connected" }
+  FileView { id: loaded; path: "loaded" }
+  FileView { id: read; path: "read" }
+  FileView { id: gone; path: "gone" }
+  Connections {
+    target: connected
+    function onSaved() { next() }
+  }
+  Connections { target: loaded; function onLoaded() { next() } }
+  function go() {
+    bare.setText("a")
+    blocked.setText("a")
+    saved.setText("a")
+    multi . setText("a")
+    held.setText("a")
+    bytes.setData(stuff)
+    adapted.writeAdapter()
+    connected.setText("a")
+    loaded.setText("a")
+    // gone.setText("a")
+    console.info("gone.setText(1)")
+    return read.text()
+  }
+}
+EOF
+  printf 'Item {\n  FileView { id: other; path: "x" }\n  Component.onCompleted: other.setText("1")\n}\n' >"$SCRATCH/B.qml"
+  run awk -f "$BATS_TEST_DIRNAME/late-writes.awk" "$SCRATCH/A.qml" "$SCRATCH/B.qml"
+  local want
+  want=$(printf '%s\n' bare multi held bytes adapted loaded | sed "s#^#$SCRATCH/A.qml #"; echo "$SCRATCH/B.qml other")
   teardown_scratch
   [ "$output" = "$want" ]
 }

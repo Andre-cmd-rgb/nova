@@ -113,12 +113,14 @@ ShellRoot {
   FileView {
     id: status
     path: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/update/status.json"
+    blockWrites: true
     printErrors: false
   }
 
   FileView {
     id: appsStatus
     path: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/update/apps.json"
+    blockWrites: true
     printErrors: false
   }
 
