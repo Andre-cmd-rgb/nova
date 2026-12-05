@@ -183,12 +183,13 @@ ShellRoot {
 
   Component.onCompleted: copyFile.setText(installed.text())
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 8 s.
-  function when(ready, what, then) {
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 8 s,
+  // or after <seconds>.
+  function when(ready, what, then, seconds) {
     waiter.ready = ready
     waiter.what = what
     waiter.then = then
-    waiter.left = 160
+    waiter.left = (seconds || 8) * 20
     waiter.restart()
   }
 
@@ -351,9 +352,17 @@ ShellRoot {
     })
   }
 
+  // The first gdbus monitor has listened for half a minute or so by now: it
+  // runs until it is stopped, as the real one does, and the stub's too. One
+  // that ended by itself would be started again, and the look for what went
+  // unheard would be one too many for the checks above. The stub's monitor
+  // once ended by itself after some 30.5 s: 34 s on, it would be gone.
   function turnOff() {
-    answer(info("disabled", "radio=blocked\n"), () => changed("'State': <8>"))
-    when(() => service.wwanState === "disabled" && !service.monitor.running, "mobile data turned off is read, and gdbus ends", off)
+    when(() => Date.now() - service.listenSince > 34000, "34 s of gdbus monitor", () => {
+      check("one gdbus monitor all along, for 34 s: none ended by itself", [ran("monitor"), service.monitor.running], [1, true])
+      answer(info("disabled", "radio=blocked\n"), () => changed("'State': <8>"))
+      when(() => service.wwanState === "disabled" && !service.monitor.running, "mobile data turned off is read, and gdbus ends", off)
+    }, 15)
   }
 
   property int markOn: 0
