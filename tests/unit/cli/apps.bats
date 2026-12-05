@@ -443,8 +443,11 @@ reviewed() { # app commit
   recipe google-chrome 142.0 'echo hello'
   # Told to ask, which nova update does in a terminal: a y builds it.
   run script -qec "$REPO_ROOT/src/cli/bin/nova-apps-install --update --build $SCRATCH/out --ask" /dev/null <<<y
-  [[ $output == *"echo hello"* && $output == *"Build google-chrome from this recipe?"* ]]
+  [[ $output == *"echo hello"* && $output == *"Build google-chrome from this recipe? It is built apart from your account, then installed as root. [y/N]"* ]]
   [[ $(cat "$SCRATCH/out/result") == "built google-chrome "* ]]
+  # In a terminal alone, built by this account, for sudo.
+  run script -qec "$REPO_ROOT/src/cli/bin/nova-apps-install --update" /dev/null <<<n
+  [[ $output == *"Build google-chrome from this recipe? It runs as you. [y/N]"* ]]
   # Not told, it asks nothing, a terminal or not: it waits.
   rm -r "$SCRATCH/out"; mkdir "$SCRATCH/out"
   run script -qec "$REPO_ROOT/src/cli/bin/nova-apps-install --update --build $SCRATCH/out" /dev/null <<<y

@@ -404,7 +404,7 @@ review() { # app dir
 
 # Whether the recipe cloned into dir may be built.
 approved() { # app dir
-  local app=$1 dir=$2 base lines files answer first=0
+  local app=$1 dir=$2 base lines files answer question first=0
   # Reviewed in the App Center: that commit, and no other.
   if [[ -n ${approve[$app]:-} ]]; then
     [[ $(git -C "$dir" rev-parse HEAD) == "${approve[$app]}" ]] && return 0
@@ -442,7 +442,11 @@ approved() { # app dir
   fi
   change "$dir" "$base" '  '
   # No answer at all (stdin closed) is a no.
-  read -rp "Build $app from this recipe? It runs as you. [y/N] " answer || return 1
+  # Built for nova update by a user of its own (--build); in a terminal
+  # alone, by this account.
+  question="It runs as you."
+  [[ -z $build ]] || question="It is built apart from your account, then installed as root."
+  read -rp "Build $app from this recipe? $question [y/N] " answer || return 1
   [[ $answer == [yY]* ]]
 }
 
