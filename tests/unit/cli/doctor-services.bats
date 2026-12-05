@@ -12,22 +12,30 @@ setup() {
   export NOVA_BOOT_ID="$SCRATCH/boot_id"
   echo 1111 >"$NOVA_BOOT_ID"
   mkdir -p "$SCRATCH/bin" "$HOME"
-  # list-units answers from $SCRATCH/<scope>-failed, a unit a line; show
-  # from $SCRATCH/transient (the transient units) and, for a unit's state,
-  # $SCRATCH/states ("<unit> <state>"), then whether it is in the failed list.
+  # list-units answers from $SCRATCH/<scope>-failed, a unit a line as
+  # systemctl prints it (unit, load, active and sub state, description), the
+  # lines in a state --state names; show from $SCRATCH/transient (the
+  # transient units), $SCRATCH/restarts ("<unit> <NRestarts>") and, for a
+  # unit's state, $SCRATCH/states ("<unit> <state>"), then its list's line.
   # A unit in $SCRATCH/late fails just after the first list it is in would
   # have been read: it is added to that scope's list as the list is read.
   stub systemctl 'scope=$1; shift
+    list=$SCRATCH/${scope#--}-failed
     case $1 in
       list-units)
-        cat "$SCRATCH/${scope#--}-failed" 2>/dev/null
-        if [[ -f $SCRATCH/late ]]; then cat "$SCRATCH/late" >>"$SCRATCH/${scope#--}-failed"; rm "$SCRATCH/late"; fi ;;
+        states=""
+        for arg; do [[ $arg != --state=* ]] || states=${arg#--state=}; done
+        awk -v states=",$states," '"'"'index(states, "," $3 ",") || index(states, "," $4 ",")'"'"' "$list" 2>/dev/null
+        if [[ -f $SCRATCH/late ]]; then cat "$SCRATCH/late" >>"$list"; rm "$SCRATCH/late"; fi ;;
       show)
         case $2 in
           --property=Transient) if grep -qx -- "${!#}" "$SCRATCH/transient" 2>/dev/null; then echo yes; else echo no; fi ;;
+          --property=NRestarts)
+            restarts=$(awk -v u="${!#}" '"'"'$1 == u { print $2 }'"'"' "$SCRATCH/restarts" 2>/dev/null)
+            echo "${restarts:-0}" ;;
           --property=ActiveState)
             state=$(awk -v u="${!#}" '"'"'$1 == u { print $2 }'"'"' "$SCRATCH/states" 2>/dev/null)
-            if [[ -z $state ]] && grep -q "^${!#} " "$SCRATCH/${scope#--}-failed" 2>/dev/null; then state=failed; fi
+            [[ -n $state ]] || state=$(awk -v u="${!#}" '"'"'$1 == u { print $3 }'"'"' "$list" 2>/dev/null)
             echo "${state:-inactive}" ;;
         esac ;;
     esac'
@@ -61,6 +69,12 @@ failing() { # scope unit...: those units failed
 recovered() { # scope unit: no longer in the failed list, and in the state given
   sed -i "/^$2 /d" "$SCRATCH/$1-failed"
   echo "$2 ${3:-inactive}" >>"$SCRATCH/states"
+}
+
+looping() { # scope unit restarts: failed again, and waiting for systemd to start it again (Restart=)
+  sed -i "/^$2 /d" "$SCRATCH/$1-failed" "$SCRATCH/restarts" 2>/dev/null || true
+  printf '%s loaded activating auto-restart A unit\n' "$2" >>"$SCRATCH/$1-failed"
+  echo "$2 $3" >>"$SCRATCH/restarts"
 }
 
 told() { grep -c '^nova-notification-send' "$CALLS" 2>/dev/null || true; }
@@ -279,6 +293,37 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
   : >"$CALLS"
   services
   [ "$(told)" = 0 ]
+}
+
+# Restart= starts it again a few seconds after each failure: never failed
+# between tries, it is on its way to another (activating, auto-restart).
+@test "a unit that systemd starts again after each failure is said once it has been started again three times" {
+  looping user nova-sessiond.service 2
+  services
+  [ "$(told)" = 0 ]
+  looping user nova-sessiond.service 3
+  services
+  [ "$(told)" = 1 ]
+  grep -q "Nova's session helper stopped" "$CALLS"
+  # While it goes on, not again.
+  looping user nova-sessiond.service 8
+  services
+  [ "$(told)" = 1 ]
+  # Seen running, it has recovered: its next round of failures is new.
+  recovered user nova-sessiond.service active
+  services
+  : >"$SCRATCH/states"
+  looping user nova-sessiond.service 9
+  services
+  [ "$(told)" = 2 ]
+  # One of the system's too; not one that runs again, however often it was
+  # started again before.
+  looping system nova-powerd.service 3
+  printf 'nova-memory-pressure.service loaded active running A unit\n' >>"$SCRATCH/system-failed"
+  echo "nova-memory-pressure.service 5" >>"$SCRATCH/restarts"
+  services
+  [ "$(told)" = 3 ]
+  [ "$(grep -c "Nova's power manager stopped" "$CALLS")" = 1 ]
 }
 
 @test "a timer, socket or path unit is said by what it is for" {
