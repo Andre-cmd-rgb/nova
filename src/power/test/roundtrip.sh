@@ -785,9 +785,11 @@ chk "  and keyboards' lights are left alone" "$(cat "$USBHID_IGNORELED")" "0"
 # the battery's policy, which a USB-C charger gets under USB_C_CHARGER=battery.
 # Any charger keeps every USB device awake, a USB-C one on the battery's
 # policy too. On battery alone, input behind a monitor's or a dock's hub
-# (powered by itself, on a removable port) stays awake as well; behind a
-# travel hub, which the port powers, or a hub inside the computer, it sleeps
-# as before.
+# (powered by itself, on a removable port, with a monitor connected) stays awake
+# as well; behind a travel hub, which the port powers, or a hub inside the
+# computer, it sleeps as before, and so it does behind a self-powered hub
+# with no display but the laptop's own (a travel hub that passes a charger
+# through).
 usbhub() { # name vendor product bmAttributes removable
   usbdev "$1" "$2" "$3" auto 0 09
   echo "$4" >"$SYS_USB/$1/bmAttributes"; echo "$5" >"$SYS_USB/$1/removable"
@@ -813,6 +815,14 @@ chk "a USB-C charger on the battery's policy: input stays awake" \
   "$(cat "$SYS_USB"/{3-1,3-4.1,3-4.2,3-5.1}/power/control | paste -sd' ')" "on on on on"
 chk "  and nothing is set to sleep"           "$([[ -s $USB_PM_STATE ]] && echo some || echo none)" "none"
 plug 0 0
+mkdir -p "$DRM/card1-HDMI-A-1" "$DRM/card2-DP-5"
+echo connected >"$DRM/card1-eDP-1/status"; echo disconnected >"$DRM/card1-HDMI-A-1/status"
+echo disconnected >"$DRM/card2-DP-5/status"
+usb_pm_battery
+chk "on battery, no display but the laptop's: input behind a self-powered hub sleeps" \
+  "$(cat "$SYS_USB"/{3-4.1,3-4.2,3-4.3.1}/power/control | paste -sd' ')" "auto auto auto"
+usb_pm_ac
+echo connected >"$DRM/card2-DP-5/status"
 usb_pm_battery
 chk "on battery alone, the receiver in the laptop sleeps" "$(cat "$SYS_USB/3-1/power/control")" "auto"
 chk "  input in a monitor's hub stays awake" \
