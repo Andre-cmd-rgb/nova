@@ -60,6 +60,31 @@ fn colors_file(paths: &Paths, name: &str) -> Option<PathBuf> {
         .find(|f| f.is_file())
 }
 
+/// A theme's colors.toml that is a link (home-manager's, or stow's with
+/// --no-folding: each file of the user's theme a link into their dotfiles)
+/// is read through it, as `list` and `list --colors` read it, and what is
+/// staged is the palette as nova-theme reads it (Palette::to_toml), each
+/// value of its key's shape, never the bytes the link names: copy_tree
+/// leaves a link out, as one could name any file of the user's, and of such
+/// a file no more than the colors in it reaches the theme. A colors.toml
+/// that is a regular file is copied as it is.
+fn stage_linked_colors(paths: &Paths, name: &str, stage: &Path) -> Result<()> {
+    let Some(file) = colors_file(paths, name) else {
+        return Ok(());
+    };
+    if !fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Ok(());
+    }
+    let palette = Palette::load(&file)?;
+    write_atomic(
+        &stage.join("colors.toml"),
+        format!(
+            "# The theme's colors.toml, a link, as nova-theme reads it.\n{}",
+            palette.to_toml()
+        ),
+    )
+}
+
 pub fn list(paths: &Paths) -> Vec<String> {
     let mut names: Vec<String> = [paths.share.join("themes"), paths.config.join("themes")]
         .iter()
@@ -382,8 +407,9 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
 
     let mut stage = Stage::create(&rendered, &name)?;
     for src in &sources {
-        copy_tree(src, &stage.path)?;
+        copy_tree(src, &stage.path, &["colors.toml"])?;
     }
+    stage_linked_colors(paths, &name, &stage.path)?;
     if !stage.path.join("colors.toml").is_file() {
         bail!("theme '{name}' has no colors.toml");
     }

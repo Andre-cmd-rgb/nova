@@ -436,6 +436,58 @@ fn a_themes_link_to_a_secret_reaches_neither_the_theme_nor_the_login_screen() {
     );
 }
 
+// home-manager, and stow with --no-folding, make each file of a user's
+// theme a link into their dotfiles. A colors.toml that was one was listed,
+// read through the link, but left out of the render: `set` said the theme
+// had no colors.toml, or, over one of Nova's themes, drew Nova's colors. It
+// is read through the link now, as the list reads it, and what is staged
+// is the palette as nova-theme reads it, never the bytes the link names.
+#[test]
+fn a_colors_toml_that_is_a_link_is_read_through_it_as_the_list_reads_it() {
+    let s = Sandbox::new();
+    let dotfiles = s.root.join("home/dotfiles");
+    fs::create_dir_all(&dotfiles).unwrap();
+    fs::write(
+        dotfiles.join("colors.toml"),
+        "# mine\nbackground = \"#101010\"\nforeground = \"#eeeeee\"\naccent = \"#ff0000\"\n\
+         -----BEGIN OPENSSH PRIVATE KEY-----\ntoken = \"hunter2\"\n", // nova-ci: fake
+    )
+    .unwrap();
+    for theme in ["mine", "nord"] {
+        let dir = s.root.join("home/.config/nova/themes").join(theme);
+        fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink(dotfiles.join("colors.toml"), dir.join("colors.toml")).unwrap();
+    }
+    let listed = s.ok(&["list", "--colors"]);
+    for theme in ["mine", "nord"] {
+        assert!(
+            listed
+                .lines()
+                .any(|l| l == format!("{theme}\t#101010\t#eeeeee\t#ff0000")),
+            "{listed}"
+        );
+    }
+    for theme in ["mine", "nord"] {
+        let out = s.run(&["set", theme]);
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "set {theme}: {said}");
+        assert!(!said.contains("a link"), "set {theme}: {said}");
+        assert_eq!(s.color("background"), "#101010");
+        assert_eq!(s.color("accent"), "#ff0000");
+        let staged = s.state().join("current/theme/colors.toml");
+        assert!(!fs::symlink_metadata(&staged).unwrap().is_symlink());
+        let text = fs::read_to_string(&staged).unwrap();
+        assert!(text.contains("\naccent = \"#ff0000\"\n"), "{text}");
+        assert!(
+            !text.contains("hunter2") && !text.contains("PRIVATE") && !text.contains("# mine"),
+            "{text}"
+        );
+        // Rendered with it.
+        let foot = fs::read_to_string(s.state().join("current/theme/foot.ini")).unwrap();
+        assert!(foot.contains("\nbackground=101010\n"), "{foot}");
+    }
+}
+
 #[test]
 fn rejects_bad_and_unknown_names() {
     let s = Sandbox::new();
