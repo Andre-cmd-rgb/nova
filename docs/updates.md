@@ -10,7 +10,7 @@ Nova follows Arch Linux two weeks behind, tested:
 2. Once it has been tried on real hardware, it becomes a release.
 3. Your computer stays on its release's packages, and the Arch snapshot it was tested against, until you update.
 
-A notification says when a release is out, and a badge stays in the bar until it is installed. The bar looks every six hours, and once the computer is online again after a look that found it offline; Software Update looks each time it opens, and what it finds shows on the badge at once. The badge also lights when Chrome or VS Code has an update: a click on it opens Software Update while Nova has one, and the App Center's Updates when only the apps do.
+A notification says when a release is out, and a badge stays in the bar until it is installed. The bar looks every six hours, once the computer is online again after a look that found it offline, and half an hour after a look that failed online; Software Update looks each time it opens, and what it finds shows on the badge at once. The badge also lights when Chrome or VS Code has an update: a click on it opens Software Update while Nova has one, and the App Center's Updates when only the apps do.
 
 ## Installing an update
 

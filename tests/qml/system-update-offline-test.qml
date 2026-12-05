@@ -10,10 +10,11 @@ import "plugins/bar/widgets" as Widgets
 // "offline", and NetworkManager's connectivity a stand-in. A check with no
 // answer is asked again when the computer comes online, at once, and at no
 // other change; answered, coming online asks nothing. One that began offline
-// and ended online, as at login, is asked again as it ends, once. Each
-// "nothing" is read as the change is made: the service asks at once or
-// never. No update run's file is written here, so no other ask comes
-// between.
+// and ended online, as at login, is asked again as it ends, once. One that
+// fails online is asked once more half an hour on (a fifth of a second
+// here), and not again. Each "nothing" is read as the change is made: the
+// service asks at once or never, but for that retry, whose timer is read.
+// No update run's file is written here, so no other ask comes between.
 ShellRoot {
   id: test
 
@@ -160,7 +161,14 @@ ShellRoot {
   }
 
   function endedOnline() {
-    check("began online, no answer: missed, and not asked again", [service.missed, calls()], [true, 5])
+    check("began online, no answer: missed, not asked again at once, but half an hour on",
+      [service.missed, calls(), service.retry?.running, service.retry?.interval], [true, 5, true, 30 * 60 * 1000])
+    service.retryAfter = 200
+    when(() => calls() === 6 && !service.checker.running, "failed online: asked once more", retried)
+  }
+
+  function retried() {
+    check("failing again: missed, and no more retries", [service.missed, service.retry.running], [true, false])
     service.release(holder)
     check("let go, the service rests", [service.wanted, service.missed], [false, false])
     finish()

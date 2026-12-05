@@ -9,8 +9,9 @@ import "../../../Commons/Updates.js" as Updates
 // What the update badge (SystemUpdate.qml) shows, and where a click on it
 // goes, asked once for every screen's copy of it, while a copy holds it:
 // nova-update-check every six hours, again once an update run says it is
-// done, Nova's or the apps', and after a check that had no answer, once
-// NetworkManager says the computer is online. Its answers are said as a
+// done, Nova's or the apps', and after a check that had no answer: once
+// NetworkManager says the computer is online, or, online, once half an hour
+// on. Its answers are said as a
 // notification by the check itself (--notify), once. Settings → Software
 // Update asks the same check, and hands its answer to heard() here too; the
 // App Center hands what it finds of Chrome and VS Code to heardApps().
@@ -29,6 +30,7 @@ BarWidgetService {
   // Only while a copy holds it.
   function refresh() {
     if (!wanted || checker.running) return
+    retry.stop()
     onlineAtStart = online
     checker.running = true
   }
@@ -43,10 +45,17 @@ BarWidgetService {
   // asked every five minutes, an offline laptop ran the check (eighteen
   // programs) for nothing all day. One that began offline and ended online
   // (the network came up while it waited for its answer, as at login) is
-  // asked again as it ends, once. A check that fails online waits for the
-  // six-hourly one, or for the next time the computer comes online.
+  // asked again as it ends, once. One that fails online (the mirror or
+  // GitHub not answering, a network online in name only) is asked once more
+  // half an hour on; failing again, it waits for the six-hourly one, or for
+  // the next time the computer comes online.
   property bool missed: false
   property bool onlineAtStart: false
+  // The half-hour retry was asked since the last answer, or the last
+  // six-hourly check.
+  property bool retried: false
+  // A property, so that the test can wait less.
+  property int retryAfter: 30 * 60 * 1000
 
   function clear() {
     waiting = ""
@@ -90,18 +99,38 @@ BarWidgetService {
     }
     onExited: function(exitCode) {
       check.missed = exitCode !== 0
-      if (check.missed && check.online && !check.onlineAtStart) check.refresh()
+      if (!check.missed) {
+        check.retried = false
+        return
+      }
+      if (!check.online) return
+      if (!check.onlineAtStart) {
+        check.refresh()
+        return
+      }
+      if (check.retried) return
+      check.retried = true
+      check.retry.restart()
     }
   }
 
   onOnlineChanged: if (missed && online) refresh()
+
+  // Kept as a property: tests/qml/system-update-offline-test.qml sees it.
+  property Timer retry: Timer {
+    interval: check.retryAfter
+    onTriggered: check.refresh()
+  }
 
   Timer {
     interval: 6 * 60 * 60 * 1000
     running: check.wanted
     repeat: true
     triggeredOnStart: true
-    onTriggered: check.refresh()
+    onTriggered: {
+      check.retried = false
+      check.refresh()
+    }
   }
 
   // An update run keeps its state in $XDG_RUNTIME_DIR/nova/update/:
@@ -111,8 +140,11 @@ BarWidgetService {
   property bool runDirMade: false
 
   onWantedChanged: {
-    if (!wanted) missed = false
-    else if (!runDirMade && !mkdir.running) mkdir.running = true
+    if (!wanted) {
+      missed = false
+      retried = false
+      retry.stop()
+    } else if (!runDirMade && !mkdir.running) mkdir.running = true
   }
 
   Process {
