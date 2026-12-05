@@ -238,6 +238,18 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
   failing system nova-apps-autoupdate.service
   services
   [ "$(told)" = 4 ]
+  # Nor another unit of the user's: failing again after it ended well, it
+  # is said again, the file there or not.
+  [ -e "$XDG_STATE_HOME/nova/flathub-auto-failing" ]
+  failing user nova-something-new.service
+  services
+  [ "$(told)" = 5 ]
+  recovered user nova-something-new.service
+  services
+  : >"$SCRATCH/states"
+  failing user nova-something-new.service
+  services
+  [ "$(told)" = 6 ]
 }
 
 @test "of two notices, the one sent is not sent again with the one that could not be" {
