@@ -285,6 +285,27 @@ fn listed(dir: &Path) -> Vec<String> {
 }
 
 #[test]
+fn novas_own_folder_in_the_state_is_followed_where_the_user_made_it_a_link() {
+    let dir = scratch("state-link");
+    computer(&dir, FLATHUB, EXTRA);
+    let state = dir.join("state");
+    let vars = [("XDG_STATE_HOME", state.as_path())];
+    // ~/.local/state/nova kept elsewhere, as the rest of Nova's state is
+    // read and written there through it.
+    fs::create_dir_all(dir.join("elsewhere")).unwrap();
+    fs::create_dir_all(&state).unwrap();
+    std::os::unix::fs::symlink(dir.join("elsewhere"), state.join("nova")).unwrap();
+    let output = catalog_run(&dir, &["--force"], &vars);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(dir.join("elsewhere/apps/list.json").is_file());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_link_put_in_the_catalogs_folder_is_never_written_through() {
     let dir = scratch("links");
     computer(&dir, FLATHUB, EXTRA);
@@ -295,9 +316,9 @@ fn a_link_put_in_the_catalogs_folder_is_never_written_through() {
     let home = dir.join("victim");
     write(&home.join(".bashrc"), "mine");
     write(&home.join(".ssh/authorized_keys"), "ssh-ed25519 mine");
-    // A link in place of a folder on the way: no catalog, and nothing there.
-    fs::create_dir_all(&state).unwrap();
-    std::os::unix::fs::symlink(&home, state.join("nova")).unwrap();
+    // A link in place of its own folder: no catalog, and nothing there.
+    fs::create_dir_all(state.join("nova")).unwrap();
+    std::os::unix::fs::symlink(&home, state.join("nova/apps")).unwrap();
     let output = catalog_run(&dir, &["--force"], &vars);
     assert!(!output.status.success());
     assert!(
@@ -307,7 +328,7 @@ fn a_link_put_in_the_catalogs_folder_is_never_written_through() {
     );
     assert_eq!(listed(&home), [".bashrc", ".ssh"]);
     // Links in place of its files and its folder of pages: replaced.
-    fs::remove_file(state.join("nova")).unwrap();
+    fs::remove_file(state.join("nova/apps")).unwrap();
     let apps = state.join("nova/apps");
     fs::create_dir_all(&apps).unwrap();
     std::os::unix::fs::symlink(home.join(".bashrc"), apps.join("list.json")).unwrap();
