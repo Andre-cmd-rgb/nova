@@ -55,15 +55,27 @@ name_of() { # unit
 }
 
 # "<scope> <unit>" for each of Nova's units that has failed, the system's and
-# this user's.
+# this user's. One that systemd starts again by itself after each failure
+# (Restart=) is never in the failed state between tries: it counts once it
+# has been started again three times and waits for the next (auto-restart),
+# however long the wait. Each of those failures starts this anyway, a look
+# each, and a unit that fails once in a long while and runs again is said
+# only if it fails again while it is looked at.
 failed() {
-  local scope unit
+  local scope unit active sub restarts
   for scope in --system --user; do
-    while read -r unit _; do
+    while read -r unit _ active sub _; do
       [[ ($unit == nova-* || $unit == limine-snapper-sync.service) && $unit != nova-doctor-services.* ]] || continue
+      if [[ $active != failed ]]; then
+        [[ $sub == auto-restart* ]] || continue
+        restarts=$(systemctl "$scope" show --property=NRestarts --value -- "$unit" 2>/dev/null) || continue
+        [[ $restarts =~ ^[0-9]+$ ]] || continue
+        ((restarts >= 3)) || continue
+      fi
       [[ $(systemctl "$scope" show --property=Transient --value -- "$unit" 2>/dev/null) != yes ]] || continue
       printf '%s %s\n' "$scope" "$unit"
-    done < <(systemctl "$scope" list-units --state=failed --plain --no-legend --no-pager 'nova-*' limine-snapper-sync.service 2>/dev/null || true)
+    done < <(systemctl "$scope" list-units --state=failed,auto-restart,auto-restart-queued --plain --no-legend --no-pager \
+      'nova-*' limine-snapper-sync.service 2>/dev/null || true)
   done
 }
 
