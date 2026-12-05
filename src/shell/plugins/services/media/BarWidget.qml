@@ -252,8 +252,10 @@ BarWidget {
       anchors.fill: parent
       anchors.margins: Style.space(2)
       visible: status === Image.Ready
-      source: Pictures.safe(widget.player?.trackArtUrl, widget.player?.uniqueId, { web: true })
-      // Covers come as large as 1200 px square, for 64 here.
+      // Covers come as large as 1200 px square, for 64 here: one past twice
+      // its pixels a side is drawn no larger (Pictures.safe's room).
+      source: Pictures.safe(widget.player?.trackArtUrl, widget.player?.uniqueId,
+        { web: true, room: Math.max(width, height) * Screen.devicePixelRatio })
       sourceSize: Qt.size(width, height)
       fillMode: Image.PreserveAspectCrop
       asynchronous: true

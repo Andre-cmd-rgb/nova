@@ -127,10 +127,12 @@ ShellRoot {
   }
 
   // A pipe and a picture where a player would put them, and a picture and
-  // a page that is none on the web as the faked curl serves them.
+  // a page that is none on the web as the faked curl serves them; and a
+  // PNG of 256 by 256 in both places.
   Process {
     id: setup
-    command: ["sh", "-c", 'mkdir -p "$1" "$5" && mkfifo "$2" && cp "$3" "$4" && echo "$6" | base64 -d >"$5/cover.png" && echo "<html>" >"$5/page.png"',
+    command: ["sh", "-c", 'mkdir -p "$1" "$5" && mkfifo "$2" && cp "$3" "$4" && echo "$6" | base64 -d >"$5/cover.png" && echo "<html>" >"$5/page.png"'
+      + ' && vips black "$1/big.png" 256 256 && cp "$1/big.png" "$5/big.png"',
       "sh", test.home + "/sent", test.pipe, test.svg, test.photo, test.home + "/web", test.png]
     onExited: code => test.made(code)
   }
@@ -200,8 +202,37 @@ ShellRoot {
         check(String(cover().source) === "" && cover().status === Image.Null, "an address that gives no picture shows nothing")
         check(JSON.stringify(fetched()) === JSON.stringify(["https://1.1.1.1/cover.png", "https://1.1.1.1/page.png"]),
           "each https address is fetched once, and the http one never (" + fetched().join(" ") + ")")
-        end()
+        bigCovers()
       })
+    })
+  }
+
+  // A cover of 256 px a side, as a file and at an https address, for a
+  // cover of 60: shown from a copy drawn no larger than the cover's pixels.
+  // The probe has no sourceSize, so that its size is the copy's own.
+  property Item probeStage: Item {
+    Image { id: probe }
+  }
+  function drawnSmaller(what, then) {
+    when(() => cover().status === Image.Ready && answered(art.replace(/^file:\/\//, "")), what + " is shown", () => {
+      probe.source = cover().source
+      when(() => probe.status === Image.Ready, what + "'s copy loads", () => {
+        const room = Math.ceil(Math.max(cover().width, cover().height))
+        check(String(cover().source).startsWith(copies) && probe.implicitWidth === room && probe.implicitHeight === room,
+          what + " past twice the cover's pixels is shown from a copy drawn no larger (" + probe.implicitWidth + " by " + probe.implicitHeight
+            + " for " + room + ")")
+        probe.source = ""
+        then()
+      })
+    })
+  }
+  function bigCovers() {
+    art = "file://" + home + "/sent/big.png"
+    track = 9
+    drawnSmaller("a cover file", () => {
+      art = "https://1.1.1.1/big.png"
+      track = 10
+      drawnSmaller("a cover at an https address", end)
     })
   }
 
