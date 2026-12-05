@@ -201,11 +201,17 @@ hypr() { # lua
   [ "$(grep 'output=desc:Lenovo' <<<"$output" | tail -1)" = "monitor {mode=2560x1440@74.78,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1.25}" ]
 }
 
-@test "a catch-all of yours is yours: another mode or a set scale is left to Hyprland" {
+# docs/hardware.md, "What you set wins".
+@test "a catch-all of yours is yours: its mode and a set scale are kept, only preferred and auto worked out" {
   run hypr "monitors = { l27h() }
     load_config('hl.monitor({ output = \"\", mode = \"highrr\", position = \"auto\", scale = 1 })')"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$output" = "monitor {mode=highrr,output=,position=auto,scale=1}" ]
+  # highrr with Nova's scale: the mode yours, the scale for its size.
+  run hypr "monitors = { l27h() }
+    load_config('hl.monitor({ output = \"\", mode = \"highrr\", position = \"auto\", scale = \"auto\" })')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "${lines[1]}" = "monitor {mode=highrr,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1}" ]
   # Only the scale left to it: the mode is yours.
   run hypr "monitors = { l27h() }
     load_config('hl.monitor({ output = \"\", mode = \"1920x1080@60\", position = \"auto\", scale = \"auto\", transform = 1 })')"
