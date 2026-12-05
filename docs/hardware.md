@@ -87,7 +87,7 @@ Plug a display in and it works, on any graphics: Intel, AMD or NVIDIA, on a USB-
 
 ## A monitor's brightness
 
-The brightness keys set a monitor's own brightness, as its buttons do, over DDC/CI, which most monitors have. That works on Intel's, AMD's and NVIDIA's graphics, and through docks and most hubs that carry more than one display. The level shows at once; the monitor takes it a moment later, and a held key sets the last level, not every step. A monitor that has DDC/CI turned off in its menu, or none, shows "Set on the display itself". The ddcutil package lets the person at the computer reach monitors this way and loads the kernel's driver for it (i2c-dev); Nova finds a monitor's connection from the kernel's link for its connector, and asks ddcutil where there is no link, as with NVIDIA's driver.
+The brightness keys set a monitor's own brightness, as its buttons do, over DDC/CI, which most monitors have. That works on Intel's, AMD's and NVIDIA's graphics, and through docks and most hubs that carry more than one display. The level shows at once; the monitor takes it a moment later, and a held key sets the last level, not every step. A monitor that has DDC/CI turned off in its menu, or none, shows "Set on the display itself", and so does one that stops answering for five seconds. The ddcutil package lets the person at the computer reach monitors this way and loads the kernel's driver for it (i2c-dev); Nova finds a monitor's connection from the kernel's link for its connector, and asks ddcutil where there is no link, as with NVIDIA's driver.
 
 ## Keyboards and mice
 
