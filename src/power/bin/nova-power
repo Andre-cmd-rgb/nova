@@ -1888,8 +1888,11 @@ nmi_watchdog() {
 #
 # Set WIFI_POWERSAVE_ON_BAT=off in /etc/nova/power.conf to disagree.
 WIFI_POWERSAVE_ON_BAT=${WIFI_POWERSAVE_ON_BAT:-on}
-# Testing seams; there is no reason to set either in normal use.
-IW=${IW:-iw}
+# Testing seams; there is no reason to set either in normal use. The iw it
+# runs is root's own: NOVA_IW, a test's stand-in, is read only when not
+# root, as every NOVA_ seam here is (tests/unit/tools/installed-tree.bats).
+IW=iw
+((EUID == 0)) || IW=${NOVA_IW:-iw}
 WIFI_NET_DIR=${WIFI_NET_DIR:-/sys/class/net}
 
 # A wireless device is one with a wireless/ directory, which is what `iw dev`

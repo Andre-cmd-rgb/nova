@@ -182,9 +182,15 @@ SEAMS_DROPPED="for seam in \$(compgen -e -X '!NOVA_*'); do unset \"\$seam\"; don
 OWN_VARIABLES=(
   # NOVA_POWER_LOCKED marks its own run again under its lock, and
   # NOVA_POWER_BOOST_EXPIRY the boost's end, a unit it starts as root. Its
-  # seams have other names (SYS_PCI, IW, the files in /run) and are read as
-  # root too: not dropped yet.
+  # NOVA_ seams it reads only when not root; its other seams have other
+  # names (SYS_PCI, the files in /run) and are read as root too, but none
+  # names a program it runs.
   /usr/lib/nova/bin/nova-power
+)
+# The NOVA_ variables of its own each of those reads as root, as path:name.
+OWN_NAMES=(
+  /usr/lib/nova/bin/nova-power:NOVA_POWER_LOCKED
+  /usr/lib/nova/bin/nova-power:NOVA_POWER_BOOST_EXPIRY
 )
 # Settings given on purpose to a program that drops the seams, as path:name:
 # it reads each into a variable of its own (name=${NOVA_...:-}) before it
@@ -282,6 +288,55 @@ ENVIRONMENT=(
     done
   done < <({ root_programs; elevated_programs; } | sort -u)
   [ "${#wrong[@]}" -eq 0 ] || { printf 'a seam the guard does not drop: %s\n' "${wrong[@]}"; false; }
+}
+
+# The lines of <file>, comments aside, that read a NOVA_ variable other than
+# those <own> matches (a regex) where root would read it: neither after
+# "((EUID == 0)) ||" on the line nor inside "if ((EUID != 0)); then", as
+# "<number>:<line>".
+seams_read_as_root() { # file own
+  awk -v own="${2:-^$}" '
+    /^[[:space:]]*#/ { next }
+    inside && $0 ~ ("^" indent "fi([[:space:];]|$)") { inside = 0; next }
+    /^[[:space:]]*if \(\(EUID != 0\)\); then[[:space:]]*$/ { inside = 1; indent = $0; sub(/if.*/, "", indent); next }
+    {
+      line = $0
+      gsub(own, "", line)
+      if (!inside && line ~ /[$][{]?NOVA_[A-Z0-9_]/ && line !~ /^[[:space:]]*\(\(EUID == 0\)\) \|\| /) print NR ":" $0
+    }' "$1"
+}
+
+# The variables whose value <file> runs as a program (variable_commands),
+# a name a line, positional ones aside.
+command_variables() { # file
+  variable_commands "$1" | cut -d: -f2- |
+    grep -oE "${C}(exec[[:space:]]+)?\"?\\\$\{?[A-Za-z_][A-Za-z0-9_]*(\[@\])?\}?\"?([[:space:];)]|\$)" |
+    sed -E 's/.*\$\{?([A-Za-z_][A-Za-z0-9_]*).*/\1/' | sort -u
+}
+
+# A program in OWN_VARIABLES has no guard that drops the seams, and the two
+# checks above pass it by. So it reads each NOVA_ variable but its own
+# (OWN_NAMES) only when not root, as root_own takes a NOVA_ seam to be
+# dropped; and the programs it runs from a variable it sets itself, from no
+# variable of the environment's by its own name. nova-power ran the iw IW
+# named, which root read too (sec-root-2's follow-up): NOVA_IW now, read
+# only when not root.
+@test "a program with NOVA_ variables of its own reads its seams only when not root, and runs no program the environment names" {
+  local path file own name wrong=()
+  for path in "${OWN_VARIABLES[@]}"; do
+    file=$ROOT$path
+    [ -f "$file" ]
+    own=$(printf '%s\n' "${OWN_NAMES[@]}" | sed -n "s|^$path:||p" | paste -sd'|')
+    [ -n "$own" ] || wrong+=("$path: no variables of its own in OWN_NAMES")
+    while IFS= read -r name; do wrong+=("$path:$name"); done < <(seams_read_as_root "$file" "[\$][{]?($own)([^A-Z0-9_]|\$)")
+    for name in $(command_variables "$file"); do
+      if grep -v '^[[:space:]]*#' "$file" | grep -qE "\\\$\{$name:?[-=+?]"; then wrong+=("$path: runs \$$name, which the environment names"); fi
+      if ! code_lines "$file" | grep -qE "(^|[^A-Za-z0-9_\$-])$name(\[[^]]*\])?\+?=|(^|[^A-Za-z0-9_])for[[:space:]]+$name[[:space:]]+in([[:space:]]|\$)|(^|[^A-Za-z0-9_])(read|mapfile|readarray)[[:space:]]([^;&|]*[[:space:]])?$name([[:space:];]|\$)"; then
+        wrong+=("$path: runs \$$name, which it never sets")
+      fi
+    done
+  done
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
 }
 
 # --- What installs, mounts, unpacks or runs a file as root ---
@@ -628,11 +683,11 @@ ROOT_COPIES=(
   "/usr/lib/nova/nova-patch-apply|16b03051e9c9|tests/unit/cli/patch.bats|a patch's notes or files that are no files, or are swapped for a FIFO as root copies them, are refused at once"
 )
 ROOT_OWN=(
-  # Its settings in /etc/nova, and debugfs. iw is the one IW names, a seam
-  # it still reads as root (OWN_VARIABLES above), which only sudo -E or a
-  # root shell would hand it. run and prefer start the program their caller
-  # names, as that caller: the menu's, as the account.
-  "/usr/lib/nova/bin/nova-power|eefc7764b595|sources /etc/nova/power.conf, mounts debugfs, runs iw, and the program its caller names"
+  # Its settings in /etc/nova, and debugfs. As root, IW is iw, which root
+  # finds in its own PATH: NOVA_IW, a test's stand-in, it reads only when
+  # not root (OWN_VARIABLES above). run and prefer start the program their
+  # caller names, as that caller: the menu's, as the account.
+  "/usr/lib/nova/bin/nova-power|468aba9bf346|sources /etc/nova/power.conf, mounts debugfs, runs iw, and the program its caller names"
   # The files of this computer's hardware profile, from /usr/share/nova.
   "/usr/lib/nova/bin/nova-hw-apply|d76ffc297e89|installs its hardware profile's files into /etc"
   # put runs the function of its own that its caller names.

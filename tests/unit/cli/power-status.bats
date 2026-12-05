@@ -192,3 +192,24 @@ shown() { # label
   run "$POWER" status --json
   [ "$(jq -c '[.source, .governor.tier]' <<<"$output")" = '["ac",null]' ]
 }
+
+# The iw nova power runs was the one IW named, a seam without the NOVA_
+# prefix, which root read too (sec-root-2's follow-up). A test names its
+# stand-in with NOVA_IW, which is read only when not root
+# (tests/unit/tools/installed-tree.bats); IW names nothing.
+@test "Wi-Fi power save is read with the iw NOVA_IW names, and with none IW names" {
+  desktop
+  card 0000:03:00.0 0x1002 0x030000 active 1
+  export WIFI_NET_DIR=$SCRATCH/net
+  mkdir -p "$WIFI_NET_DIR/wlan-test0/wireless"
+  # The iw on PATH, and the test's own.
+  printf '#!/bin/bash\nprintf "\\tPower save: off\\n"\n' >"$SCRATCH/bin/iw"
+  printf '#!/bin/bash\nprintf "\\tPower save: on\\n"\n' >"$SCRATCH/iw-test"
+  chmod +x "$SCRATCH/bin/iw" "$SCRATCH/iw-test"
+  NOVA_IW=$SCRATCH/iw-test run "$POWER" status -v
+  [ "$status" -eq 0 ]
+  [[ $output == *"wifi ps"*"wlan-test0 on"* ]]
+  IW=$SCRATCH/iw-test run "$POWER" status -v
+  [ "$status" -eq 0 ]
+  [[ $output == *"wifi ps"*"wlan-test0 off"* ]]
+}

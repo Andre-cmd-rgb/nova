@@ -25,7 +25,9 @@ PATH=$T/bin:$PATH
 sed '/^cmd=\${1:-/,$d' "$TOOL" > "$T/lib.sh"
 grep -q '^aspm()' "$T/lib.sh" || { echo "could not extract the library half of $TOOL"; exit 1; }
 own_variables=$(compgen -v)
-NOVA_POWER_CONFIG=/dev/null NOVA_POWER_CONFIG_D=$T/no-conf.d . "$T/lib.sh"
+# The iw it runs: the stub below (Wi-Fi power save), named the way a test
+# names it, which root never reads.
+NOVA_IW=$T/bin/iw NOVA_POWER_CONFIG=/dev/null NOVA_POWER_CONFIG_D=$T/no-conf.d . "$T/lib.sh"
 
 # Every /run path the library consults has to be redirected before the first
 # tunable is exercised. This was learned the moment nova-powerd was
@@ -257,10 +259,11 @@ cpu_ceiling battery
 chk "caps return without a daemon" "$(cat "$RAPL_PL1")"    "30000000"
 
 # Wi-Fi power save. There is no file to inspect afterwards — the flag lives in
-# the driver — so `iw` is replaced by a stub that records its arguments. That
-# is the whole reason wifi_powersave calls "$IW" rather than iw: an untested
-# on/off mapping that turns the radio's power save off on battery would look
-# exactly like a working one.
+# the driver — so `iw` is replaced by a stub that records its arguments, which
+# NOVA_IW named as the library was sourced. That is the whole reason
+# wifi_powersave calls "$IW" rather than iw: an untested on/off mapping that
+# turns the radio's power save off on battery would look exactly like a
+# working one.
 mkdir -p "$T/bin"
 cat >"$T/bin/iw" <<'STUB'
 #!/bin/sh
@@ -270,7 +273,7 @@ echo "	Power save: on"
 STUB
 chmod +x "$T/bin/iw"
 export IW_LOG=$T/iw.log
-IW=$T/bin/iw
+chk "NOVA_IW names the iw it runs" "$IW" "$T/bin/iw"
 WIFI_NET_DIR=$T/net
 mkdir -p "$WIFI_NET_DIR/wlp9s0/wireless" "$WIFI_NET_DIR/lo"
 
