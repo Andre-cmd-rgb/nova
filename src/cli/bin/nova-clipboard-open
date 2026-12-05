@@ -7,7 +7,9 @@
 # A text is opened in the editor from a file of its own, in
 # ~/.local/state/nova/clipboard-open/. --forget takes those files away, as
 # the shell's Clear history does, so that what was cleared from the history
-# is not left on disk.
+# is not left on disk. A Clear while the file is being written would miss
+# it: so once it is written, the text is looked for in the history again,
+# and where it is gone, the file goes and nothing is opened.
 
 set -euo pipefail
 
@@ -93,6 +95,14 @@ case $kind in
     mkdir -p "$state/clipboard-open"
     file=$(mktemp --tmpdir="$state/clipboard-open" clipboard.XXXXXX.txt) || exit 1
     printf '%s' "$held" >"$file"
+    # Still in the history, wherever a copy since moved it: a text entry
+    # that is the file's, but for the newlines at its end.
+    # shellcheck disable=SC2016 # jq's own variables
+    if ! jq -e --rawfile held "$file" 'any(.[]?; .type == "text" and (.text | type) == "string"
+        and (.text | sub("\n+\\z"; "")) == $held)' "$history" >/dev/null 2>&1; then
+      rm -f -- "$file"
+      exit 1
+    fi
     exec nova-launch-editor "$file"
     ;;
   *)
