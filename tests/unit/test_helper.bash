@@ -70,9 +70,8 @@ fails() { if "$@"; then return 1; fi; }
 # CI installs what each such test needs, and a skip there would pass what
 # never ran. STRICT_TESTS in tests/unit/tools/workflows.bats lists each file
 # that calls this with the packages CI installs for it. A test CI may skip
-# (it has no Wi-Fi card, no Google Chrome, and no user namespaces in its
-# container) calls bats' own skip, its line listed with why in
-# tests/unit/allowed-skips.txt. Exits as skip does,
+# (it has no Google Chrome, and no user namespaces in its container) calls
+# bats' own skip, its line listed with why in tests/unit/allowed-skips.txt. Exits as skip does,
 # so it ends the test from a function called in an if as well; but in a
 # $( ), a ( ) or a part of a pipeline it would end that alone, and the test
 # would go on as though it had run, so there it fails the test: it signals
