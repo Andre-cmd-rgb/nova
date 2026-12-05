@@ -146,7 +146,9 @@ fn session_in(environ: &[u8]) -> Session {
 /// from it down (picture::Folder).
 /// Nova's state folder itself may be a link, as the folders above it may: a
 /// home whose ~/.local/state is kept elsewhere is the user's choice, and
-/// whatever could make that link could change the state folder itself.
+/// whatever could make that link could change the state folder itself. It
+/// must never be in a folder apps can write to (~/.cache, ~/Pictures):
+/// nothing in it would be Nova's alone then.
 /// Not ~/.cache, where they were: a Flatpak app given `xdg-cache` may write
 /// there, and could turn the folder into a link to one of the user's, whose
 /// files the pruning then deleted, or swap a thumbnail for a picture of its
