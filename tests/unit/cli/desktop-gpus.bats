@@ -264,6 +264,30 @@ process() {
   printf 'Name:\t%s\nUid:\t%s\t%s\t%s\t%s\n' "$2" "${3:-$(id -u)}" "${3:-$(id -u)}" "${3:-$(id -u)}" "${3:-$(id -u)}" >"$NOVA_PROC/$1/status"
 }
 
+# A program that opened the card while it was on the bus to look for a
+# display (NVML in btop, a CUDA probe), or one that had it at the unplug,
+# holds it on battery as surely: never left on unsaid. Named, as it is what
+# to close, once for each record; another account's is not this one's.
+@test "notice: a card held on battery by programs alone names them, once" {
+  process 4242 btop
+  process 5150 steam
+  process 777 ollama 0
+  echo "battery 4242" >"$NOVA_DGPU_HELD"
+  nova-hw-desktop-gpus notice
+  [ "$(cat "$SCRATCH/notified")" = "-u normal -g 󰢮 -- The discrete GPU stays on In use by btop (4242): it goes off once that is closed." ]
+  nova-hw-desktop-gpus notice
+  [ "$(wc -l <"$SCRATCH/notified")" -eq 1 ]
+  echo "battery 777 4242 5150" >"$NOVA_DGPU_HELD"
+  nova-hw-desktop-gpus notice
+  [ "$(tail -1 "$SCRATCH/notified")" = "-u normal -g 󰢮 -- The discrete GPU stays on In use by btop (4242), steam (5150): it goes off once that is closed." ]
+  rm "$SCRATCH/notified"
+  echo "battery 777" >"$NOVA_DGPU_HELD"
+  nova-hw-desktop-gpus notice
+  echo "ac 4242" >"$NOVA_DGPU_HELD"
+  nova-hw-desktop-gpus notice
+  [ ! -e "$SCRATCH/notified" ]
+}
+
 # After its display is unplugged, a desktop that started with the card holds
 # it until logout. On battery, with this user's Hyprland among the holders
 # nova-power put down at its decline, that is said once for each such record.
@@ -286,10 +310,8 @@ process() {
   nova-hw-desktop-gpus notice
   [ "$(wc -l <"$SCRATCH/notified")" -eq 2 ]
   rm "$SCRATCH/notified"
-  # Plugged in, or held by a program alone, or no decline: nothing to say.
+  # Plugged in, or no decline: nothing to say.
   echo "ac 1393" >"$NOVA_DGPU_HELD"
-  nova-hw-desktop-gpus notice
-  echo "battery 4242" >"$NOVA_DGPU_HELD"
   nova-hw-desktop-gpus notice
   rm "$NOVA_DGPU_HELD"
   nova-hw-desktop-gpus notice

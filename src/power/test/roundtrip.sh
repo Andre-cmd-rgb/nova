@@ -947,6 +947,19 @@ mkdir -p "$SYSFS$monitor"; gpu_look_note "$monitor"; gpu_off >/dev/null; acted >
 connectors disconnected; gpu_look_note "$monitor"
 gpu_off >/dev/null
 chk "the same port, nothing on it at its look: the card goes" "$(acted)" "stop-services,unload,remove"
+# Something that opens the card in the seconds it is on for a look (NVML in
+# btop, a CUDA probe) holds it: said, with why the card was on, put down for
+# the session's notice, and tried again.
+gpu_consumers() { echo "4242 "; }; name_pids_was=$(declare -f name_pids); name_pids() { printf ' %s (btop)' "$1"; }
+on_ac_was=$(declare -f on_ac); on_ac() { return 1; }
+BACK_WITH=disconnected; gpu_look_note "$monitor"; out=$(gpu_off)
+chk "held after a look: said, and why it was on" "$(tail -1 <<<"$out")" "dGPU in use by 4242 (btop) since it came on the bus to look for a display; leaving it powered"
+chk "  put down for the session's notice"  "$(cat "$DGPU_HELD")" "battery 4242"
+chk "  and tried again later"              "$(cat "$T/retry" 2>/dev/null)" "retry"
+out=$(QUIET=1 gpu_auto)
+chk "  the retry, still held: nothing said again" "$out" ""
+gpu_consumers() { :; }; eval "$name_pids_was"; eval "$on_ac_was"
+gpu_off >/dev/null; acted >/dev/null; rm -f "$T/retry"
 # A Thunderbolt dock's video comes up after bolt authorises it, after the
 # look its USB-C plug had found nothing: the authorisation is a look of its
 # own, and the dock what the display came on.

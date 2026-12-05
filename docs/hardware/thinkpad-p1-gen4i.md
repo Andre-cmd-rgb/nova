@@ -1553,7 +1553,12 @@ that is the card's full draw while its runtime sleep is off (fact 62), so
 `nova-power`'s record of the decline (`/run/nova-power.dgpu-held`, watched by
 the same path unit) brings "Log out to turn the discrete GPU off", with Log
 Out, once for each record, when this user's Hyprland is among the holders on
-battery. Until then
+battery. Programs of this user's alone holding it on battery are named
+instead ("The discrete GPU stays on", "In use by btop (4242): it goes off
+once that is closed"): one that opened the card in the seconds it was on the
+bus to look for a display (NVML in btop, a CUDA probe) keeps it on as surely,
+and `nova-power` says so in the journal with why the card was on ("since it
+came on the bus to look for a display"). Until then
 the desktop drives the card's ports itself: a monitor unplugged and plugged
 in again, or another on the card's other port, comes up at once, as on any
 card Hyprland has (aquamarine's own hotplug).

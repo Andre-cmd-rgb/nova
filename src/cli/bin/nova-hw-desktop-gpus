@@ -39,7 +39,8 @@
 #               did not start with is dark until the next login; and a card
 #               this desktop holds on battery, after its display was
 #               unplugged, stays on until logout. A notification says so,
-#               with Log Out on it, once for each.
+#               with Log Out on it, once for each. A card held on battery by
+#               programs of this user's alone is said too, naming them.
 
 set -euo pipefail
 
@@ -211,8 +212,10 @@ display_notice() {
 # side and the card's holders ("battery 1393"). A desktop that started with
 # the card for a display holds it until logout, after the display is gone
 # too, and with the card's runtime sleep off that is its full draw on
-# battery. Said when this user's Hyprland is among the holders on battery,
-# once for each such word.
+# battery. Said on battery, once for each such word: with this user's
+# Hyprland among the holders, as a logout; with programs of this user's
+# alone (one that opened the card while it was on to look for a display,
+# NVML in btop, a game), by their names, as they are what to close.
 #
 # Whose a process is: its real user, as the kernel says in its status. Another
 # account's desktop (a second login on the machine) is that account's to end.
@@ -225,22 +228,29 @@ proc_uid() { # pid
   printf '%s' "$uid"
 }
 held_notice() {
-  local side='' pids='' pid said='' me
+  local side='' pids='' pid name said='' me desktop='' named=''
   [[ -r $held ]] && read -r side pids <"$held"
   [[ $side == battery && -n $pids ]] || return 0
   me=$(id -u)
   for pid in $pids; do
-    [[ $(cat "$proc/$pid/comm" 2>/dev/null) == Hyprland && $(proc_uid "$pid" 2>/dev/null) == "$me" ]] && break
-    pid=''
+    [[ $(proc_uid "$pid" 2>/dev/null) == "$me" ]] || continue
+    name=$(cat "$proc/$pid/comm" 2>/dev/null) || continue
+    [[ $name != Hyprland ]] || desktop=$pid
+    named+="${named:+, }$name ($pid)"
   done
-  [[ -n $pid ]] || return 0
+  [[ -n $named ]] || return 0
   [[ -r $held_said ]] && read -r said <"$held_said"
   [[ $said != "$side $pids" ]] || return 0
   mkdir -p -- "${held_said%/*}"
   printf '%s\n' "$side $pids" >"$held_said"
-  nova-notification-send -u normal -g 󰢮 -- "Log out to turn the discrete GPU off" \
-    "The desktop took it for a display, and keeps it on until you log out." \
-    --button "Log Out" --exec nova-system-logout || true
+  if [[ -n $desktop ]]; then
+    nova-notification-send -u normal -g 󰢮 -- "Log out to turn the discrete GPU off" \
+      "The desktop took it for a display, and keeps it on until you log out." \
+      --button "Log Out" --exec nova-system-logout || true
+  else
+    nova-notification-send -u normal -g 󰢮 -- "The discrete GPU stays on" \
+      "In use by $named: it goes off once that is closed." || true
+  fi
 }
 
 case ${1:-} in

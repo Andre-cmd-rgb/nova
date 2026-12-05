@@ -835,7 +835,7 @@ gpu_look_for_display() {
 gpu_take_off() {
   GPU_KEPT_FOR=''
   [[ -n $NVIDIA_PCI ]] || { note "no discrete GPU found"; return 0; }
-  local looked=0 held_before='' users unsettled=0 came
+  local looked=0 held_before='' users unsettled=0 came brought=''
   # Once for each thing plugged in, whatever the look finds.
   gpu_look_take && looked=1
 
@@ -860,6 +860,7 @@ gpu_take_off() {
       return 0
     fi
     gpu_present || return 0
+    brought=' since it came on the bus to look for a display'
   fi
 
   # udev's queue did not settle before the driver registered the card, so
@@ -918,9 +919,12 @@ gpu_take_off() {
   # themselves the reason we decide the card is busy.
   stop_nvidia_services
 
+  # A program that opened the card while it was on for a look (NVML in btop,
+  # a CUDA probe) holds it as any other: said, put down for the session's
+  # notice, and tried again, never left on unsaid.
   users=$(gpu_consumers)
   if [[ -n ${users// /} ]]; then
-    gpu_held "$users"
+    gpu_held "$users" "$brought"
     return 1
   fi
 
@@ -960,7 +964,7 @@ gpu_held_now() { # [pids]
 
 # A decline, said once for each set of holders, and put down for the
 # session's notice and the next retry.
-gpu_held() { # pids
+gpu_held() { # pids [why]
   local now before='' named
   now=$(gpu_held_now "$1")
   named=$(name_pids "${now#* }")
@@ -969,7 +973,7 @@ gpu_held() { # pids
     note "dGPU still in use by$named; leaving it powered"
     return 0
   fi
-  log "dGPU in use by$named; leaving it powered"
+  log "dGPU in use by$named${2:-}; leaving it powered"
   printf '%s\n' "$now" >"$DGPU_HELD.tmp" && mv -f "$DGPU_HELD.tmp" "$DGPU_HELD"
 }
 
