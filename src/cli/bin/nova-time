@@ -16,9 +16,9 @@
 #                                tzdata names that has its file, as
 #                                timedated sets only those (timedatectl
 #                                list-timezones lists names with no file
-#                                too); as JSON, those of a country
-#                                (zone.tab) and UTC, each with its city and
-#                                country
+#                                too), and UTC; as JSON, those of a
+#                                country (zone.tab) and UTC, each with its
+#                                city and country
 #   nova time zone <Area/City>   the time zone, from now on; and the automatic
 #                                one off
 #   nova time zone automatic [on|off]
@@ -116,20 +116,26 @@ not_allowed() {
   fi
 }
 
-# The time zones there are, sorted: the names tzdata.zi gives its zones and
-# links, and UTC, each whose file is in the zoneinfo folder (timedated sets
-# only those). The names timedatectl list-timezones prints, from the same
-# file, less those with no file, and read here: timedatectl asks timedated
-# for them over the system bus, and a bus not answering made every zone
-# none, which the weather took for a zone that will never be set.
+# The time zones there are, sorted, as timedated reads them: the names
+# tzdata.zi gives its zones and links (zone1970.tab's, where a tzdata has no
+# tzdata.zi), each whose file is in the zoneinfo folder, as timedated sets
+# only those; and UTC, which it sets with no file too. The names
+# timedatectl list-timezones prints, less those with no file, and read
+# here: timedatectl asks timedated for them over the system bus, and a bus
+# not answering made every zone none, which the weather took for a zone
+# that will never be set.
 zone_names() {
   local name
   {
-    awk '$1 ~ /^[Zz]/ && NF >= 2 { print $2 } $1 ~ /^[Ll]/ && NF >= 3 { print $3 }' "$ZONEINFO/tzdata.zi" 2>/dev/null || true
+    if [[ -e $ZONEINFO/tzdata.zi ]]; then
+      awk '$1 ~ /^[Zz]/ && NF >= 2 { print $2 } $1 ~ /^[Ll]/ && NF >= 3 { print $3 }' "$ZONEINFO/tzdata.zi" 2>/dev/null || true
+    else
+      awk '$1 !~ /^#/ && NF >= 3 { print $3 }' "$ZONEINFO/zone1970.tab" 2>/dev/null || true
+    fi | while IFS= read -r name; do
+      [[ ! -f $ZONEINFO/$name ]] || printf '%s\n' "$name"
+    done
     echo UTC
-  } | while IFS= read -r name; do
-    [[ ! -f $ZONEINFO/$name ]] || printf '%s\n' "$name"
-  done | LC_ALL=C sort -u
+  } | LC_ALL=C sort -u
 }
 
 # A name the way the tables write one, and one there is.
