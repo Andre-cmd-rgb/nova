@@ -376,6 +376,9 @@ given_live() { # [from]
   cmd_remember eDP-1 scale 1.6
   [ "$(jq -c '."eDP-1" | [.position, .scale]' "$saved")" = '["0x0",1.6]' ]
   grep -qF 'scale = 1.6,' "$rules"
+  # A step written short is kept as the step itself, as Settings keeps it.
+  cmd_remember DP-2 scale 1.33333
+  [ "$(jq -c '."desc:Dell Inc. DELL U2724D 7XQ1234".scale' "$saved")" = 1.3333333333333333 ]
   # Anything but a scale is not kept.
   run cmd_remember eDP-1 scale big
   [ "$(jq '."eDP-1".scale' "$saved")" = 1.6 ]

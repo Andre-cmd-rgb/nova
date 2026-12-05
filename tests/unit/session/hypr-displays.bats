@@ -56,7 +56,32 @@ hypr() { # lua
     -- at the top. Two that cover each other are noted in <covered>, with
     -- <when>. plug() and unplug() lay out as Hyprland does: as a display
     -- comes, by the rules held then, and once the config has settled it.
+    -- Its scale and size as Hyprland gives them (Monitor.cpp,
+    -- applyMonitorRule): the rule says the scale as text, read as a float
+    -- ("auto": 2 above 200 pixels to the inch, 1.5 above 140, else 1); one
+    -- that does not divide the mode into whole pixels moves to the nearest
+    -- 1/120 step that does, the size rounded.
     covered = {}
+    local function f32(x) return (string.unpack("f", string.pack("f", x))) end
+    local function clean(w, h, s) return w / s == math.floor(w / s) and h / s == math.floor(h / s) end
+    function scale_of(d, w, h, given)
+      local auto = given == nil or tostring(given):sub(1, 4) == "auto"
+      local s
+      if auto then
+        local ppi = math.sqrt(w ^ 2 + h ^ 2) / math.sqrt((d.physical_width / 25.4) ^ 2 + (d.physical_height / 25.4) ^ 2)
+        s = ppi > 200 and 2 or ppi > 140 and 1.5 or 1
+      else
+        s = f32(tonumber(tostring(given)))
+      end
+      if clean(w, h, s) then return s end
+      local search = math.floor(s * 120 + 0.5)
+      if clean(w, h, search / 120) then return f32(search / 120) end
+      for i = 1, 89 do
+        if clean(w, h, (search + i) / 120) then return f32((search + i) / 120) end
+        if clean(w, h, (search - i) / 120) then return f32((search - i) / 120) end
+      end
+      error("no scale for " .. d.name)
+    end
     function lay_out(when)
       local boxes, auto, right = {}, {}, 0
       for _, d in ipairs(monitors) do
@@ -65,9 +90,9 @@ hypr() { # lua
           local w, h = tostring(r.mode or ""):match("^(%d+)x(%d+)")
           if not w and r.mode == "preferred" then w, h = d.available_modes[1].width, d.available_modes[1].height end
           w, h = tonumber(w) or d.width, tonumber(h) or d.height
+          local scale = scale_of(d, w, h, r.scale)
           if (tonumber(r.transform) or 0) % 2 == 1 then w, h = h, w end
-          local scale = tonumber(r.scale) or 1
-          local box = { name = d.name, w = w / scale, h = h / scale }
+          local box = { name = d.name, w = math.floor(w / scale + 0.5), h = math.floor(h / scale + 0.5) }
           local x, y = tostring(r.position or ""):match("^(%-?%d+)x(%-?%d+)$")
           if x then
             box.x, box.y = tonumber(x), tonumber(y)
@@ -1119,4 +1144,48 @@ if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(covered_line)" = "covered: " ]
   grep -qx $'at\t0x0\t2400x0' <<<"$output"
+}
+
+# Sizes as Hyprland makes them (Monitor.cpp): a scale that does not divide
+# the mode into whole pixels moves to the nearest 1/120 step that does, and
+# the size is rounded. Worked out from the scale as written, a display put
+# against another covers it, or one taken to cover another does not.
+
+@test "a scale Hyprland moves to a step (1.67, written by hand) puts the display next to it where Hyprland has it, not over it" {
+  local lenovo="desc:Lenovo Group Limited L27h-4A UPHTD4K5"
+  # 2560 / 1.67 is 1532.9; Hyprland takes 200/120, and the L27h-4A is 1536
+  # wide.
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "'"$lenovo"'", mode = "2560x1440@99.95", position = "0x0", scale = 1.67, transform = 0 })
+hl.monitor({ output = "eDP-1", mode = "3840x2400@60", position = "1536x0", scale = 2, transform = 0 })
+if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "1536x0", ["'"$lenovo"'"] = "0x0" }) end'
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')
+    lay_out('loaded')
+    print('covered: ' .. table.concat(covered, '; '))
+    print('at', rule_for(find('eDP-1')).position, rule_for(find('DP-5')).position)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(covered_line)" = "covered: " ]
+  grep -qx $'at\t1536x0\t0x0' <<<"$output"
+}
+
+@test "a scale key's step written short (1.33333) covers nothing it does not, and moves nothing" {
+  local lenovo="desc:Lenovo Group Limited L27h-4A UPHTD4K5" dell="desc:Dell Inc. DELL 1907FP ABC"
+  # The Dell at 125% from the key is 1280 / (160/120) = 960 wide: the
+  # L27h-4A, against it at 960x300, covers none of it.
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "'"$dell"'", mode = "1280x1024@60", position = "0x0", scale = 1, transform = 0 })
+hl.monitor({ output = "'"$lenovo"'", mode = "2560x1440@99.95", position = "1280x300", scale = 1, transform = 0 })
+if nova and nova.displays then nova.displays.arrangement({ ["'"$dell"'"] = "0x0", ["'"$lenovo"'"] = "1280x300" }) end'
+  run hypr "dell = function() return display('DP-2', 'Dell Inc. DELL 1907FP ABC', { 376, 301 }, { '1280x1024@60' }) end
+    monitors = { dell(), l27h() }
+    load_config('$catch_all')
+    $(scale_call DP-2 1280x1024@60 1.33333)
+    lay_out('after the key')
+    nova.displays.settle()
+    lay_out('settled again')
+    print('covered: ' .. table.concat(covered, '; '))
+    print('at', rule_for(find('DP-2')).position, rule_for(find('DP-5')).position)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(covered_line)" = "covered: " ]
+  fails grep -q 'would cover' <<<"$output"
+  grep -qx $'at\t0x0\t960x300' <<<"$output"
 }

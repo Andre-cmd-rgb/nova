@@ -70,7 +70,10 @@ set_to() { # scale as Hyprland is told it
   focused eDP-1 2560 1440 1
   run nova-hyprland-monitor-scaling 1.3
   [ "$status" -eq 0 ]
-  grep -qF 'set_scale("eDP-1", 1.33333)' "$CALLS"
+  # Exactly the step, 160/120, as Settings keeps it: 1.33333 would be a
+  # display a hair wider than Hyprland makes it.
+  grep -qF 'set_scale("eDP-1", 1.3333333333333333)' "$CALLS"
+  grep -qx "nova-monitor remember eDP-1 scale 1.3333333333333333" "$CALLS"
 }
 
 @test "anything but a scale from 1 to 4 is the usage, and nothing changes" {
