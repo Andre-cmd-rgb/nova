@@ -1254,6 +1254,117 @@ fn a_feed_nested_too_deep_is_refused_not_a_crash_and_the_sync_goes_on() {
     server.stop();
 }
 
+/// Half a million BEGIN lines, 8 MiB: a stack overflow, which aborts the
+/// whole sync, when it was read.
+fn nested_too_deep() -> String {
+    "BEGIN:VCALENDAR\r\n".repeat(1 << 19)
+}
+
+#[test]
+fn a_server_item_nested_too_deep_is_passed_over_and_the_rest_come_in() {
+    let pc = Pc::new("deep-item");
+    let server = Server::fake();
+    server.make_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
+    let phone = Phone::new(&server);
+    phone.put(
+        "home",
+        "e1.ics",
+        &vcal(&[&hour("e1", "Lunch", HOME_DAY[0], HOME_DAY[1])], ""),
+    );
+    phone.put("home", "deep.ics", &nested_too_deep());
+    pc.add(&server);
+    let done = pc.sync();
+    pc.check(
+        done.code == 0
+            && pc.status_of(&pc.account()).text("state") == "ok"
+            && pc.items("Home").uids() == ["e1"],
+        format!(
+            "a server's item nested too deep is passed over, the others come in ({}: {})",
+            done.code,
+            done.stderr.trim()
+        ),
+    );
+    phone.put(
+        "home",
+        "e2.ics",
+        &vcal(
+            &[&hour("e2", "Tea", ":20261111T100000Z", ":20261111T110000Z")],
+            "",
+        ),
+    );
+    let done = pc.sync();
+    pc.check(
+        done.code == 0 && pc.items("Home").contains("e2") && phone.all("home").len() == 3,
+        format!(
+            "and the next syncs go on, deleting nothing ({}: {})",
+            done.code,
+            done.stderr.trim()
+        ),
+    );
+    server.stop();
+}
+
+#[test]
+fn a_local_file_nested_too_deep_fails_its_own_calendar_and_no_other() {
+    let pc = Pc::new("deep-file");
+    let server = Server::fake();
+    server.make_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
+    server.make_calendar("work", "Work", &["VEVENT", "VTODO"], "#1BADF8FF");
+    let phone = Phone::new(&server);
+    phone.put(
+        "home",
+        "h1.ics",
+        &vcal(&[&hour("h1", "Lunch", HOME_DAY[0], HOME_DAY[1])], ""),
+    );
+    phone.put(
+        "work",
+        "w1.ics",
+        &vcal(&[&hour("w1", "Meeting", HOME_DAY[0], HOME_DAY[1])], ""),
+    );
+    pc.add(&server);
+    pc.sync();
+    pc.check(
+        pc.items("Home").contains("h1") && pc.items("Work").contains("w1"),
+        "both calendars come in",
+    );
+    let deep = nested_too_deep();
+    fs::write(pc.path("Home"), &deep).expect("the file is written");
+    for (cal, uid) in [("home", "h2"), ("work", "w2")] {
+        phone.put(
+            cal,
+            &format!("{uid}.ics"),
+            &vcal(
+                &[&hour(
+                    uid,
+                    "Later",
+                    ":20261112T100000Z",
+                    ":20261112T110000Z",
+                )],
+                "",
+            ),
+        );
+    }
+    let done = pc.sync();
+    // An account's calendars share its status: the first one's error.
+    let status = pc.status_of(&pc.account());
+    pc.check(
+        done.code == 1
+            && status.text("state") == "error"
+            && status.text("message").contains("nested")
+            && pc.text("Home") == deep,
+        format!(
+            "a local file nested too deep fails its own calendar's sync, the file kept ({}, {:?})",
+            done.code,
+            status.text("message")
+        ),
+    );
+    pc.check(
+        pc.items("Work").contains("w2") && phone.all("home").len() == 2,
+        "and no other calendar's, nor anything on the server",
+    );
+    server.stop();
+}
+
 #[test]
 fn the_password_is_in_no_file() {
     let pc = Pc::new("secrets");
