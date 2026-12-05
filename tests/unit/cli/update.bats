@@ -719,6 +719,17 @@ github_lists() { # tag...
   [ "$(cut -d' ' -f2- "$NOVA_UPDATE_CACHE")" = v1.0.1 ]
   printf '%s v1.0.2\033]8;;https://example.org\033\\\n' "$(date +%s)" >"$NOVA_UPDATE_CACHE"
   [ "$("$REPO_ROOT/src/cli/bin/nova-update" --check)" = "available 1.0.1" ]
+  # Nor one longer than a tag of Nova's: a 65-character candidate, a
+  # 10-digit number.
+  local long
+  long=$(printf 'r%.0s' {1..65})
+  for tag in "v1.0.2-$long" v1.0.2000000000; do
+    printf '%s %s\n' "$(date +%s)" "$tag" >"$NOVA_UPDATE_CACHE"
+    [ "$("$REPO_ROOT/src/cli/bin/nova-update" --check)" = "available 1.0.1" ]
+  done
+  # 64 is one.
+  printf '%s v1.0.2-%s\n' "$(date +%s)" "${long:1}" >"$NOVA_UPDATE_CACHE"
+  [ "$("$REPO_ROOT/src/cli/bin/nova-update" --check)" = "available 1.0.2-${long:1}" ]
   # From GitHub: refused, and nothing kept.
   rm "$NOVA_UPDATE_CACHE"
   echo '{"tag_name":"v2.0.0 apps evil"}' >"$SCRATCH/latest.json"
