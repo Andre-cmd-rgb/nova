@@ -52,15 +52,23 @@ CARRY=(
 # screen awake through org.freedesktop.ScreenSaver, which nova-sessiond
 # serves, and the desktop portal's Inhibit reports screensaver-active. So
 # SAVER_BESIDES, a sed -E program, takes out of each line the interface's
-# name, its object paths (/org/freedesktop/ScreenSaver, "/ScreenSaver"),
-# the portal's key, and the interface named in a sentence ("the
-# ScreenSaver's cookie"): ScreenSaver as one word, written so, that is not
-# part of a name (nova.ScreenSaver, ScreenSaver.qml, plugins/ScreenSaver/).
+# name, its object paths (/org/freedesktop/ScreenSaver, "/ScreenSaver") and
+# the portal's key; and, in nova-sessiond (src/session/daemon/) and the docs
+# alone, the interface named in a sentence ("the ScreenSaver's cookie"):
+# ScreenSaver as one word, written so, that is not part of a name
+# (nova.ScreenSaver, ScreenSaver.qml, plugins/ScreenSaver/). Anywhere else
+# that word is counted, as a Settings label (text: "ScreenSaver") would be.
+# It reads a line as git grep -n gives it: path:number:text.
 SAVER_WORD='screen[ _-]*saver'
 SAVER_BESIDES='s#org\.freedesktop\.ScreenSaver|/org/freedesktop/ScreenSaver|screensaver-active##g
+:p
+s#(^|[^[:alnum:]_./-])/ScreenSaver($|[^[:alnum:]_./])#\1\2#
+tp
+\#^(src/session/daemon/|docs/)[^:]*:[0-9]+:#{
 :a
-s#(^|[^[:alnum:]_./-])/?ScreenSaver($|[^.[:alnum:]_]|\.($|[^[:alnum:]_]))#\1\2#
-ta'
+s#(^|[^[:alnum:]_./-])ScreenSaver($|[^.[:alnum:]_]|\.($|[^[:alnum:]_]))#\1\2#
+ta
+}'
 SAVER=(
   src/cli/retired                    # ttfx, which its effects once needed, which nova update may remove
   src/cli/bin/nova-session-settle    # stops its terminals, should the update come while they show
@@ -183,27 +191,45 @@ still_named_in() { # [--besides program] word what file...
   still_named_in --besides "$SAVER_BESIDES" "$SAVER_WORD" "the screensaver" "${SAVER[@]}"
 }
 
-# Whether <line> names the screensaver, as the check reads a line.
-saver_in() { sed -E "$SAVER_BESIDES" <<<"$1" | grep -qi -e "$SAVER_WORD"; }
+# Whether <line> of <file> names the screensaver, as the check reads it.
+saver_in() { sed -E "$SAVER_BESIDES" <<<"$1:1:$2" | grep -qi -e "$SAVER_WORD"; }
 
 @test "the screensaver check sees it however it is written, and leaves the freedesktop interface alone" {
-  local line
-  # Counted: written whole, apart, with a hyphen or an underscore, in any
-  # case, beside the interface; and ScreenSaver as part of a name.
-  for line in 'nova-screensaver auto' 'a Screen Saver' 'the screen-saver' 'SCREENSAVER AFTER' \
-    'screen_saver = true' 'SCREEN_SAVER' 'org.freedesktop.ScreenSaver and the screensaver' \
-    'import qs.nova.ScreenSaver' 'plugins/./ScreenSaver.qml' 'ScreenSaver.qml' 'plugins/ScreenSaver/Service.qml' \
-    'nova-ScreenSaver' 'the ScreenSaver ScreenSaverView'; do
-    saver_in "$line"
+  local file line
+  # Counted, in any file: written whole, apart, with a hyphen or an
+  # underscore, in any case, beside the interface; and ScreenSaver as part
+  # of a name.
+  for file in src/shell/plugins/settings/Panel.qml src/session/daemon/src/idle.rs docs/ARCHITECTURE.md; do
+    for line in 'nova-screensaver auto' 'a Screen Saver' 'the screen-saver' 'SCREENSAVER AFTER' \
+      'screen_saver = true' 'SCREEN_SAVER' 'org.freedesktop.ScreenSaver and the screensaver' \
+      'import qs.nova.ScreenSaver' 'plugins/./ScreenSaver.qml' 'ScreenSaver.qml' 'plugins/ScreenSaver/Service.qml' \
+      'nova-ScreenSaver' 'the ScreenSaver ScreenSaverView' 'see /ScreenSaver.qml'; do
+      saver_in "$file" "$line"
+    done
   done
-  # Not: the interface, its object paths and its method calls; the
-  # interface in a sentence, at its end too, twice on a line; and the
-  # portal's key.
-  for line in 'org.freedesktop.ScreenSaver' '/org/freedesktop/ScreenSaver' '"/ScreenSaver"' \
-    'gdbus call --dest org.freedesktop.ScreenSaver --object-path /org/freedesktop/ScreenSaver --method org.freedesktop.ScreenSaver.GetActive' \
-    "/// The ScreenSaver's cookie, for idle." 'wait_until("the portal and the ScreenSaver on the bus", || {' \
-    'keeps the screen awake through the ScreenSaver.' 'the ScreenSaver, and the ScreenSaver again' \
-    '("screensaver-active", Value::Bool(self.locked)),' '.get("screensaver-active")'; do
-    fails saver_in "$line"
+  # Counted outside nova-sessiond and the docs: ScreenSaver as a word of
+  # its own, a Settings label's above all.
+  for file in src/shell/plugins/settings/Panel.qml src/cli/bin/nova-settings tests/unit/cli/settings.bats src/session/README.md; do
+    for line in 'text: "ScreenSaver"' 'keeps the screen awake through the ScreenSaver.' \
+      "/// The ScreenSaver's cookie, for idle."; do
+      saver_in "$file" "$line"
+    done
+  done
+  # Not, in any file: the interface, its object paths and its method calls,
+  # and the portal's key.
+  for file in src/shell/plugins/settings/Panel.qml src/session/daemon/src/inhibit.rs docs/ARCHITECTURE.md; do
+    for line in 'org.freedesktop.ScreenSaver' '/org/freedesktop/ScreenSaver' '"/ScreenSaver"' '"/ScreenSaver", "/ScreenSaver"' \
+      'gdbus call --dest org.freedesktop.ScreenSaver --object-path /ScreenSaver --method org.freedesktop.ScreenSaver.GetActive' \
+      '("screensaver-active", Value::Bool(self.locked)),' '.get("screensaver-active")'; do
+      fails saver_in "$file" "$line"
+    done
+  done
+  # Not, in nova-sessiond and the docs: the interface in a sentence, at its
+  # end too, twice on a line.
+  for file in src/session/daemon/src/inhibit.rs docs/ARCHITECTURE.md; do
+    for line in "/// The ScreenSaver's cookie, for idle." 'wait_until("the portal and the ScreenSaver on the bus", || {' \
+      'keeps the screen awake through the ScreenSaver.' 'the ScreenSaver, and the ScreenSaver again'; do
+      fails saver_in "$file" "$line"
+    done
   done
 }
