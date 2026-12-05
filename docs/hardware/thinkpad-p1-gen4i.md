@@ -1426,7 +1426,9 @@ The limit: this laptop's USB-C ports carry the discrete card's outputs, and
 the battery's policy has that card off the bus, its connectors with it. A
 desk plugged in on the battery's policy is a desk only once the card is
 back on the bus for its display (`auto` looks at the side again after each
-run), and nothing does that yet.
+run). Nothing did that then; since both landed on 12-05, a plug into USB-C
+brings the card back to look for a display (`nova-power look`, fact 62),
+and `auto`'s next look at the side finds the desk.
 
 The same review found the 2 s wait for a hub on every run with a brick in,
 each resume's included, and the policy run again for any USB device's bind
