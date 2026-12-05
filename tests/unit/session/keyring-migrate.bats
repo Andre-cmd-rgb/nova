@@ -8,26 +8,27 @@ load ../test_helper
 
 setup_file() {
   if command -v cargo >/dev/null; then
-    (cd "$REPO_ROOT" && cargo build --quiet --package nova-account)
+    (cd "$REPO_ROOT" && cargo build --quiet --package nova-account --bins --example secret-lookup)
   fi
 }
 
 setup() {
   setup_scratch
   MIGRATE=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-keyring-migrate
-  [[ -x $MIGRATE ]] || needs "cargo, to build nova-keyring-migrate"
+  LOOKUP=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/examples/secret-lookup
+  [[ -x $MIGRATE && -x $LOOKUP ]] || needs "cargo, to build nova-keyring-migrate and secret-lookup"
   export HOME=$SCRATCH/home
   export XDG_DATA_HOME=$HOME/.local/share XDG_STATE_HOME=$HOME/.local/state XDG_RUNTIME_DIR=$SCRATCH/run
   mkdir -p "$XDG_DATA_HOME/keyrings" "$XDG_STATE_HOME/nova"
   mkdir -m 700 "$XDG_RUNTIME_DIR"
   # What an app finds: the default keyring's alias, and each Chrome item with
-  # the folder it is in and its secret.
-  cat >"$SCRATCH/lookup" <<'EOF'
+  # the folder it is in and its secret. Asked as an app asks, a property of
+  # the service first (src/account/examples/secret-lookup.rs, and libsecret's
+  # secret-tool): gnome-keyring now and then refuses a method that is a
+  # client's first message, and busctl's one call always is.
+  cat >"$SCRATCH/lookup" <<EOF
 #!/bin/bash
-secrets=org.freedesktop.secrets
-service=org.freedesktop.Secret.Service
-echo "default: $(busctl --user --json=short call $secrets /org/freedesktop/secrets $service ReadAlias s default | jq -r .data[0])"
-busctl --user --json=short call $secrets /org/freedesktop/secrets $service SearchItems a{ss} 1 application chrome | jq -r '.data[0][] | "item: " + .'
+"$LOOKUP" application chrome || exit
 secret-tool search --all application chrome | sed -n 's/^secret = /secret: /p'
 EOF
   chmod +x "$SCRATCH/lookup"
