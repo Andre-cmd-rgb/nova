@@ -859,7 +859,7 @@ mod tests {
             fs::write(&path, bytes).unwrap();
             path
         };
-        let key = b"-----BEGIN OPENSSH PRIVATE KEY-----\n";
+        let key = b"-----BEGIN OPENSSH PRIVATE KEY-----\n"; // made up (nova-ci: fake)
         let jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF\0";
         let large = picture(&home, "Pictures/large.jpg");
         File::options()

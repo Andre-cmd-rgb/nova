@@ -1082,7 +1082,7 @@ fn adding_copies_only_a_picture_and_an_apps_only_through_no_link() {
     let key = ssh.join("id_ed25519");
     fs::write(
         &key,
-        b"-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEA\n",
+        b"-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEA\n", // made up (nova-ci: fake)
     )
     .unwrap();
     let app = s.root.join("home/.var/app/org.example.Photos");
@@ -1246,7 +1246,7 @@ fn the_greeters_copy_is_of_a_picture_never_of_a_file_an_app_linked_it_to() {
     // The picture shown swapped for a link to a key...
     let key = s.root.join("home/.ssh/id_ed25519");
     fs::create_dir_all(key.parent().unwrap()).unwrap();
-    fs::write(&key, b"-----BEGIN OPENSSH PRIVATE KEY-----\n").unwrap();
+    fs::write(&key, b"-----BEGIN OPENSSH PRIVATE KEY-----\n").unwrap(); // made up (nova-ci: fake)
     fs::remove_file(&shown).unwrap();
     std::os::unix::fs::symlink(&key, &shown).unwrap();
     let out = copy(&s);
@@ -1282,7 +1282,7 @@ fn the_greeters_copy_is_of_a_picture_never_of_a_file_an_app_linked_it_to() {
     // A file that is no picture, by its name only.
     fs::remove_file(&folder).unwrap();
     fs::create_dir_all(&folder).unwrap();
-    fs::write(&shown, b"-----BEGIN OPENSSH PRIVATE KEY-----\n").unwrap();
+    fs::write(&shown, b"-----BEGIN OPENSSH PRIVATE KEY-----\n").unwrap(); // made up (nova-ci: fake)
     let out = copy(&s);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
