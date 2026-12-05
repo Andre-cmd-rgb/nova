@@ -162,6 +162,13 @@ swapped() { # function args...
   echo "1 v1" | files_write runtime nova update-check
   kill "$!"
   [ "$(ls -A "$XDG_RUNTIME_DIR/nova" | sort | paste -sd' ')" = ".nova-$!-2.part .nova-notes update-check" ]
+  # A folder at such a name, which rm leaves: the write goes on, with
+  # nothing said.
+  mkdir "$XDG_RUNTIME_DIR/nova/.nova-999999999-3.part"
+  run sourced files_write runtime nova update-check <<<"2 v2"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(files_read runtime nova update-check)" = "2 v2" ]
 }
 
 @test "a time kept is fresh under its time to live, and never when it is ahead of now" {

@@ -87,10 +87,11 @@ files_write() { # root below name
   files_name "$3" || return 1
   (
     files_enter "$1" "$2" make || exit 1
-    # What a write killed midway left: of a process that is gone.
+    # What a write killed midway left: of a process that is gone. Anything
+    # else at such a name (a folder) is left, and stops nothing.
     for part in .nova-*.part; do
       pid=${part#.nova-} pid=${pid%%-*}
-      if [[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]; then rm -f -- "$part"; fi
+      if [[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]; then rm -f -- "$part" 2>/dev/null || true; fi
     done
     umask 077
     set -C
