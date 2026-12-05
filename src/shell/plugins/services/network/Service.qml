@@ -63,20 +63,27 @@ Item {
   // minute: on its own it asks again after a second, then twice as long
   // each time, up to the hour of 30-nova-connectivity.conf, and a sign-in
   // made in the browser half an hour on would read "Sign in required" for
-  // as long again. Online, or offline, it is not asked: a connection that
-  // changes is checked by NetworkManager itself, and the network panel asks
-  // as it opens.
+  // as long again. Online in part (Limited: a link, but no answer from the
+  // internet, as while the provider is down) it is asked every five
+  // minutes, for the same backoff: the internet back would read Limited for
+  // up to an hour, and what waits to be online (the update badge's check)
+  // would wait as long. Online, or offline, it is not asked: a connection
+  // that changes is checked by NetworkManager itself, and the network panel
+  // asks as it opens.
   //
   // Nor while the lock is up or the screens are dark (the lock service's
   // locked and darkened): nobody can sign in then, and each check wakes the
   // Wi-Fi, all night for a laptop left locked behind a hotel's portal. As
-  // the lock goes, or the screens light up, it is asked once at once.
+  // the lock goes, or the screens light up, it is asked once at once, if it
+  // would be asking.
   property var shell: null
   // The lock's service, or a test's stand-in; none, never away.
   property var lock: typeof shell?.serviceFor === "function" ? shell.serviceFor("nova.lock") : null
   readonly property bool away: !!lock && (lock.locked === true || lock.darkened === true)
   property int recheckEvery: 60000
-  readonly property bool rechecking: !away && connectivity === NetworkConnectivity.Portal && networking.canCheckConnectivity === true
+  property int limitedRecheckEvery: 300000
+  readonly property bool rechecking: !away && networking.canCheckConnectivity === true
+    && (connectivity === NetworkConnectivity.Portal || connectivity === NetworkConnectivity.Limited)
 
   function recheckNow() {
     if (typeof networking.checkConnectivity === "function") networking.checkConnectivity()
@@ -86,7 +93,7 @@ Item {
   onAwayChanged: if (!away) Qt.callLater(function() { if (root.rechecking) root.recheckNow() })
 
   property Timer recheck: Timer {
-    interval: root.recheckEvery
+    interval: root.connectivity === NetworkConnectivity.Limited ? root.limitedRecheckEvery : root.recheckEvery
     repeat: true
     running: root.rechecking
     onTriggered: root.recheckNow()

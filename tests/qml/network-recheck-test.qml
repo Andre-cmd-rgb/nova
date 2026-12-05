@@ -12,7 +12,8 @@ import "plugins/services/network" as Portal
 // meanwhile does not still read "Sign in required", nor a portal come back
 // read online. With the check off it asks nothing. Then the portal's
 // service, on a stand-in of its own: behind a portal it asks every minute
-// (every tenth of a second here), and online or offline not at all. Nor
+// (every tenth of a second here), online in part every five minutes (a
+// tenth of a second too), and online or offline not at all. Nor
 // under the lock or with the screens dark, the lock service a stand-in with
 // its locked and darkened, which the service finds by the shell's
 // serviceFor: as they go, it asks once at once.
@@ -147,6 +148,7 @@ ShellRoot {
 
   function portalRuns() {
     check("the portal's service asks every minute", portal.recheckEvery, 60000)
+    check("online in part, every five minutes", portal.limitedRecheckEvery, 300000)
     check("online: the service asks nothing", [portal.recheck.running, portalNetworking.checks], [false, 0])
     portal.recheckEvery = 100
     portalNetworking.connectivity = NetworkConnectivity.Portal
@@ -156,24 +158,43 @@ ShellRoot {
   // Under the lock, and with the screens dark, it is not asked, however
   // long; as each goes, once at once, and then every minute again (every
   // three seconds by then, so that what comes within one is the ask at once).
+  // What it would ask every minute it would ask every tenth of a second here.
   function locked() {
     lock.locked = true
-    away(() => { lock.locked = false }, "unlocked", darkened)
+    away("locked", () => { lock.locked = false }, "unlocked", darkened)
   }
 
   function darkened() {
     lock.darkened = true
-    away(() => { lock.darkened = false }, "lit again", signedIn)
+    away("the screens dark", () => { lock.darkened = false }, "lit again", limited)
   }
 
-  function away(back, what, then) {
+  // Online in part, NetworkManager's own backoff would say Limited for up
+  // to an hour after the internet is back: asked every five minutes (a
+  // tenth of a second, and every minute two tenths), and not under the lock
+  // either.
+  function limited() {
+    portal.limitedRecheckEvery = 100
+    portal.recheckEvery = 200
+    portalNetworking.connectivity = NetworkConnectivity.Limited
+    const checks = portalNetworking.checks
+    when(() => portalNetworking.checks >= checks + 2, "online in part: asked again and again", () => {
+      check("online in part: asked every five minutes, not every minute", portal.recheck.interval, 100)
+      lock.locked = true
+      away("online in part, locked", () => { lock.locked = false }, "online in part, unlocked", signedIn)
+    })
+  }
+
+  function away(name, back, what, then) {
     portal.recheckEvery = 100
+    portal.limitedRecheckEvery = 100
     const checks = portalNetworking.checks
     const at = Date.now()
-    check("away: not asked", portal.recheck.running, false)
-    when(() => Date.now() - at >= 400, "away for four of its minutes", () => {
-      check("away for four of its minutes: not asked once", portalNetworking.checks, checks)
+    check(name + ": not asked", portal.recheck.running, false)
+    when(() => Date.now() - at >= 400, name + " for four of its minutes", () => {
+      check(name + " for four of its minutes: not asked once", portalNetworking.checks, checks)
       portal.recheckEvery = 3000
+      portal.limitedRecheckEvery = 3000
       const backAt = Date.now()
       back()
       when(() => portalNetworking.checks > checks, what + ": asked at once", () => {
