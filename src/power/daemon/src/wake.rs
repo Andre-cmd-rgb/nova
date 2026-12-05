@@ -4,8 +4,9 @@
 // seen at the next second's look, told by the kernel instead of looked for.
 //
 // - **A load**: a trigger on /proc/pressure/cpu, which the kernel makes
-//   readable once tasks have waited for a CPU for 10 ms of a second. A build
-//   of as many jobs as the CPUs has threads makes its own tasks wait at once.
+//   readable once tasks have waited for a CPU for 20 ms of two seconds. A
+//   build of as many jobs as the CPUs has threads makes its own tasks wait at
+//   once.
 // - **A plug or an unplug, or a boost**: the udev rule touches
 //   /run/nova-powerd.mains, and `nova power boost` writes or removes
 //   /run/nova-power.boost, which an inotify watch on /run sees.
@@ -31,10 +32,35 @@ use std::time::{Duration, Instant};
 use crate::paths::{BOOST, MAINS_MARKER, PLATFORM_PROFILE};
 use crate::sysfs::say;
 
-// The CPU pressure trigger: 10 ms of waiting for a CPU in a one-second window.
-// Root may choose any window from half a second to ten; another user only
-// whole multiples of two seconds, which the second try asks for.
-const TRIGGERS: [&[u8]; 2] = [b"some 10000 1000000\0", b"some 20000 2000000\0"];
+// The CPU pressure trigger: 20 ms of waiting for a CPU in a two-second
+// window, seen within about two seconds. The kernel weighs it with the
+// averages it works out every two seconds anyway, as for any user's trigger,
+// so long as the file is opened without CAP_SYS_RESOURCE (open_pressure).
+// With that capability, root's, the kernel takes any window instead, and
+// polls for it in a thread of its own (psimon), a tenth of the window apart,
+// for as long as tasks keep waiting: on this machine at work, a one-second
+// trigger so cost about 200 more wakeups in 30 s, and this one none (fact 64
+// in the P1 Gen 4i notes).
+const TRIGGER: &[u8] = b"some 20000 2000000\0";
+
+// The capabilities' header and sets, as capget(2) and capset(2) take them
+// (version 3: two sets of 32 bits each).
+#[repr(C)]
+struct CapHeader {
+    version: u32,
+    pid: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct CapData {
+    effective: u32,
+    permitted: u32,
+    inheritable: u32,
+}
+
+const CAP_VERSION_3: u32 = 0x2008_0522;
+const CAP_SYS_RESOURCE: u32 = 24;
 
 #[repr(C)]
 struct PollFd {
@@ -57,6 +83,8 @@ struct ITimerSpec {
 }
 
 extern "C" {
+    fn capget(header: *mut CapHeader, data: *mut CapData) -> i32;
+    fn capset(header: *mut CapHeader, data: *const CapData) -> i32;
     fn poll(fds: *mut PollFd, count: u64, timeout_ms: i32) -> i32;
     fn inotify_init1(flags: i32) -> i32;
     fn inotify_add_watch(fd: i32, path: *const u8, mask: u32) -> i32;
@@ -221,19 +249,41 @@ fn or_say(what: &str, opened: std::io::Result<File>) -> Option<File> {
 }
 
 fn pressure_trigger(path: &Path) -> std::io::Result<File> {
-    let mut last = None;
-    for trigger in TRIGGERS {
-        let attempt = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(path)
-            .and_then(|mut file| file.write_all(trigger).map(|()| file));
-        match attempt {
-            Ok(file) => return Ok(file),
-            Err(e) => last = Some(e),
+    let mut file = open_pressure(path)?;
+    file.write_all(TRIGGER)?;
+    Ok(file)
+}
+
+// A pressure file, opened without CAP_SYS_RESOURCE: the kernel decides how
+// to weigh a trigger by what its file was opened with (TRIGGER). The
+// capability is out of this thread's effective set for the open alone, and
+// back after it; root keeps it, unasked for elsewhere.
+fn open_pressure(path: &Path) -> std::io::Result<File> {
+    let mut header = CapHeader {
+        version: CAP_VERSION_3,
+        pid: 0,
+    };
+    let mut caps = [CapData::default(); 2];
+    // SAFETY: a valid header and the two sets version 3 fills.
+    let read = unsafe { capget(&mut header, caps.as_mut_ptr()) } == 0;
+    let bit = 1 << CAP_SYS_RESOURCE;
+    let held = read && caps[0].effective & bit != 0;
+    if held {
+        let mut without = caps;
+        without[0].effective &= !bit;
+        // SAFETY: as above; taking a capability out of the effective set
+        // is always allowed.
+        if unsafe { capset(&mut header, without.as_ptr()) } != 0 {
+            say!("CAP_SYS_RESOURCE could not be set aside: the kernel polls for the CPU trigger");
         }
     }
-    Err(last.unwrap_or_else(|| ErrorKind::Unsupported.into()))
+    let opened = OpenOptions::new().read(true).write(true).open(path);
+    if held {
+        // SAFETY: as above; it is back in the effective set from the
+        // permitted one, where it stayed.
+        unsafe { capset(&mut header, caps.as_ptr()) };
+    }
+    opened
 }
 
 // An inotify watch on /run's entries: the markers are written, touched,
@@ -411,5 +461,55 @@ mod tests {
         std::fs::remove_file(dir.join("nova-power.boost")).unwrap();
         assert_eq!(waker.wait(Duration::from_secs(5)), Woke::Event);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    extern "C" {
+        fn fork() -> i32;
+        fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
+        fn unshare(flags: i32) -> i32;
+        fn _exit(code: i32) -> !;
+    }
+    const CLONE_NEWUSER: i32 = 0x1000_0000;
+    const EINVAL: i32 = 22;
+
+    // The trigger's file is opened without CAP_SYS_RESOURCE, or the kernel
+    // would poll for it (TRIGGER). A process with every capability in a user
+    // namespace of its own counts as having it, as root does: the kernel
+    // looks at the opener's effective set. So a child in one stands in for
+    // root. A trigger of one second, which only a holder of the capability
+    // may set, is taken on a file it opens itself, and refused on one
+    // open_pressure opens for it.
+    #[test]
+    fn the_trigger_is_set_as_any_user_s_even_by_root() {
+        const ONE_SECOND: &[u8] = b"some 10000 1000000\0";
+        let set = |file: std::io::Result<File>| {
+            file.and_then(|mut f| f.write_all(ONE_SECOND))
+                .map_err(|e| e.raw_os_error())
+        };
+        // SAFETY: the child, alone in its process, opens, writes and exits;
+        // glibc's fork leaves its allocator usable there.
+        let pid = unsafe { fork() };
+        assert!(pid >= 0);
+        if pid == 0 {
+            let code = if unsafe { unshare(CLONE_NEWUSER) } != 0 {
+                2 // no user namespace to be had here
+            } else if set(OpenOptions::new().read(true).write(true).open(PRESSURE)).is_err() {
+                3 // no pressure files, or the capability counted only as root's
+            } else if set(open_pressure(Path::new(PRESSURE))) == Err(Some(EINVAL)) {
+                0
+            } else {
+                1
+            };
+            // SAFETY: the child ends here, running nothing of the parent's.
+            unsafe { _exit(code) }
+        }
+        let mut status = 0;
+        // SAFETY: the child just forked, and a valid place for its status.
+        assert_eq!(unsafe { waitpid(pid, &mut status, 0) }, pid);
+        match (status >> 8) & 0xff {
+            0 => {}
+            2 | 3 => eprintln!("not checked: no user namespace here, or the kernel counts only root's capability"),
+            code => panic!("a one-second trigger was set on open_pressure's file ({code}): the kernel polls for it"),
+        }
     }
 }
