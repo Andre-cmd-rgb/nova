@@ -215,14 +215,46 @@ local function is_position(value)
   return type(value) == "string" and value:match("^%-?%d+x%-?%d+$") ~= nil
 end
 
-function displays.arrangement(map)
-  if type(map) ~= "table" then return end
+-- <map> as an arrangement, or nil where it is anything else.
+local function arrangement_of(map)
+  if type(map) ~= "table" then return nil end
   local kept, any = {}, false
   for key, position in pairs(map) do
-    if type(key) ~= "string" or key == "" or not is_position(position) then return end
+    if type(key) ~= "string" or key == "" or not is_position(position) then return nil end
     kept[key], any = position, true
   end
-  if any then arrangements[#arrangements + 1] = kept end
+  return any and kept or nil
+end
+
+-- An arrangement display-settings.lua gives, after the ones before it.
+function displays.arrangement(map)
+  local kept = arrangement_of(map)
+  if kept then arrangements[#arrangements + 1] = kept end
+end
+
+local function same_displays(one, other)
+  for key in pairs(one) do
+    if other[key] == nil then return false end
+  end
+  for key in pairs(other) do
+    if one[key] == nil then return false end
+  end
+  return true
+end
+
+-- An arrangement just made in Settings (nova monitor, through hyprctl eval,
+-- as it is tried and again as it is kept): in place of the one for the same
+-- displays, and first, as display-arrangements.json now has it, so that the
+-- displays go back to it, not to the one before, the next time they come
+-- (a lid opened, a display plugged in again), without a reload of the config.
+function displays.arrangement_kept(map)
+  local kept = arrangement_of(map)
+  if not kept then return end
+  for index = #arrangements, 1, -1 do
+    if same_displays(arrangements[index], kept) then table.remove(arrangements, index) end
+  end
+  table.insert(arrangements, 1, kept)
+  displays.settle()
 end
 
 -- The rule <display> goes by: the last made for it, else the one worked out
