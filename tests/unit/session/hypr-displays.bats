@@ -139,12 +139,31 @@ hypr() { # lua
   run hypr "monitors = { panel(), l27h() }
     load_config('$catch_all')"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  # The catch-all as monitors.lua makes it, then the L27h-4A's own: 2560x1440
-  # at 99.95 Hz, not its preferred mode's 59.95, and at 1, a 27" 1440p
-  # display's 109 to the inch. The laptop's panel has one mode, and its scale
-  # stays Hyprland's.
+  # The catch-all as monitors.lua makes it, then the laptop panel's own and
+  # the L27h-4A's. The panel has one mode; with no hardware profile naming
+  # it, it is scaled for its size as a laptop's panel, 136 to the inch: a 16"
+  # 3840x2400 one at 2. The L27h-4A: 2560x1440 at 99.95 Hz, not its preferred
+  # mode's 59.95, and at 1, a 27" 1440p display's 109 to the inch.
   [ "${lines[0]}" = "monitor {mode=preferred,output=,position=auto,scale=auto}" ]
-  [ "${lines[1]}" = "monitor {mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1}" ]
+  [ "${lines[1]}" = "monitor {mode=preferred,output=eDP-1,position=auto,scale=2}" ]
+  [ "${lines[2]}" = "monitor {mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1}" ]
+  [ "${#lines[@]}" -eq 3 ]
+}
+
+@test "the laptop's panel is scaled for its size only where nothing names it: a hardware profile's scale stays" {
+  run hypr "monitors = { display('eDP-1', 'AU Optronics 0x1234', { 302, 189 }, { '2880x1800@120', '2880x1800@60' }) }
+    load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  # A 14" 2880x1800 panel, 243 to the inch: 1.6, nearer than 2.
+  [ "${lines[1]}" = "monitor {mode=preferred,output=eDP-1,position=auto,scale=1.6}" ]
+  # A profile's rule for it (an X13 Gen 4's, hardware.lua, loaded with
+  # Nova's defaults): no scale worked out.
+  run hypr "monitors = { panel() }
+    load_config([[
+      hl.monitor({ output = \"eDP-1\", mode = \"preferred\", position = \"auto\", scale = 1.25 })
+      hl.monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = \"auto\" })
+    ]])"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "${#lines[@]}" -eq 2 ]
 }
 
