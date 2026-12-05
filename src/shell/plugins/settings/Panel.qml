@@ -1349,10 +1349,17 @@ Item {
         width: p.inner
         title: "LOCK WHEN UNUSED FOR"
         ButtonGroup {
+          id: lockAfter
           readonly property int seconds: IdleTimes.seconds(root.lock.seconds, "lock")
           options: IdleTimes.choices([1, 2, 5, 10, 15, 30], seconds)
           value: IdleTimes.chosen(seconds)
           onChanged: function (value) { root.run(["nova-idle-lock", value], { "lock.seconds": value === "never" ? 0 : Number(value) * 60 }) }
+        }
+        // The screen turns off only under the lock, so with Never it stays on.
+        footer: Caption {
+          width: parent.width
+          visible: lockAfter.seconds <= 0
+          text: "The screen stays on until you lock it."
         }
       }
 
