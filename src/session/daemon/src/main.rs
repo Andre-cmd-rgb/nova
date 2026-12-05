@@ -37,6 +37,11 @@ mod hypr;
 mod idle;
 mod inhibit;
 mod keyring;
+// What a picture is, as nova-theme holds one to before it copies it, and what
+// of a name shows as itself: the same file, so that no card asks about a
+// picture it would refuse, and the card and a copy's name show a name alike.
+#[path = "../../../theme/src/kind.rs"]
+mod kind;
 mod pinentry;
 mod printing;
 mod prompt;
