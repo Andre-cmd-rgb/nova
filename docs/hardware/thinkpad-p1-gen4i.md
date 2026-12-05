@@ -53,7 +53,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `/usr/share/uwsm/env.d/20-nova-thinkpad-p1-gen4i` | the profile's `uwsm-env`: the compositor pin and the hidden NVIDIA EGL vendor and Vulkan ICD (facts 1-3) |
 | `wayland-wm@hyprland.desktop.service.d/10-nova-desktop-gpus.conf` (user) | `nova-hw-desktop-gpus`: the NVIDIA card and its EGL added to Hyprland's own environment, not the session's, when a display is on it as the desktop starts; `nova-desktop-gpus.path` asks for a new login when one comes later (fact 63) |
 | the profile's `hyprland.lua` | VA-API and GLX on the iGPU, direct scanout, the panel at 2x (facts 31, 58); none on the NVIDIA card's monitor, by Nova's Hyprland (fact 63) |
-| the profile's `etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-nvidia-sleep.conf` (the card's runtime sleep, fact 61), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off on AC, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, fact 59) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
+| the profile's `etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-nvidia-sleep.conf` (the card's runtime sleep, fact 61), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off on AC, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, but a monitor or a dock, fact 59) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
 | `/usr/lib/systemd/{logind,sleep}.conf.d/10-nova.conf` | suspend-then-hibernate on the lid, never hibernating on AC (facts 26, 30, 38), for every Nova machine |
 | `nova-power-profile` | the power mode of each power source (fact 4): every unplug starts in saver, a mode chosen on battery lasts until the next plug-in; plugged in, performance unless another is chosen, which is kept; by the side `/run/nova-power.source` says, so a USB-C charger has the battery's mode (fact 59) |
 | `nova power gpu` | the switch, `status` and `run` |
@@ -1342,6 +1342,34 @@ the power mode follows the side `nova-power` applied, in
 comes online first on a USB-C plug-in. `nova-power` waits up to 2 s for a
 port before it puts the card on the bus, and its journal line "its port
 showed it after" will tell.
+
+On 2026-12-05 Andre found the laptop on the battery's policy with both the
+slim-tip adapter and his USB-C monitor (a Lenovo L27h-4A) plugged in. Read
+live then: `AC` online 1; `ucsi-source-psy-USBC000:001` type `USB`, online 1,
+`usb_type` `C [PD] PD_PPS`, and `:002` online 0;
+`/sys/class/typec/port0`'s `power_role` `[sink]` (it takes power in) and
+`data_role` `[host]`; `port0-partner` with no alternate modes listed (UCSI
+here does not list the monitor's DisplayPort mode), `usb_power_delivery`
+carrying no source capabilities, and a link `3-4` to the monitor's USB 2.1
+hub, which carries the keyboard's and the mouse's receivers. The monitor
+itself is `DP-5`, on the discrete card. So the monitor alone and the monitor
+beside the slim-tip adapter read the same, as before; what does tell apart is
+a desk from a brick or a power bank, which has no USB device behind its port.
+
+Now a monitor or a dock that charges the laptop over USB-C is the desk, and
+the plugged-in policy whatever else is in (decided on 2026-12-05):
+`usb_c_desk` in `nova-power`, and the same in `nova-powerd`, looks for
+a port that takes power in whose partner has a USB device linked under it,
+as the kernel links one. These are the kernel's own records, with no EC read.
+A brick or a power bank keeps the battery's policy, and so does a monitor
+without a USB hub, which this cannot see. Its hub may bind after its port's
+supply comes online, so the policy run coming from the battery's waits up to
+the same 2 s for it ("a USB device showed behind its port after" in the
+journal says when it did), and the hub's bind runs the policy again
+(`usb-added`, for a device on a USB-C connector's own port, while the
+battery's policy holds with a charger on USB-C), touching `nova-powerd`'s
+marker. Still not measured: which comes first at a plug-in, the hub or the
+port's supply.
 
 **60. On this panel the desktop in motion is bound by memory, not by the
 GPU's shaders.** Measured on 2026-11-30 in a nested Hyprland at the panel's

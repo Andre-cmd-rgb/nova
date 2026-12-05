@@ -202,12 +202,17 @@ nvidia_address
 # Device. A port's online is the state UCSI last reported, with no EC read.
 SUPPLIES=/sys/class/power_supply
 ((EUID == 0)) || SUPPLIES=${NOVA_POWER_SUPPLY:-$SUPPLIES}
+# The USB-C ports as the kernel's Type-C class has them (usb_c_desk).
+TYPEC=/sys/class/typec
+((EUID == 0)) || TYPEC=${NOVA_POWER_TYPEC:-$TYPEC}
 # What a charger on USB-C gets: the plugged-in policy (ac), or the battery's
 # while it charges (battery). The P1 Gen 4i's hardware profile sets battery
 # (fact 59): a 140 W brick or a power bank gives it less than it can draw,
 # and a power bank's charge is better spent on the battery than on the
-# discrete GPU and full clocks. A laptop that charges only on USB-C would
-# never have full power with it, so it is no default.
+# discrete GPU and full clocks. A monitor or a dock that charges it is the
+# desk, and has the plugged-in policy all the same (usb_c_desk). A laptop
+# that charges only on USB-C would never have full power with it, so it is
+# no default.
 USB_C_CHARGER=${USB_C_CHARGER:-ac}
 
 supply_online() { # <type> -> whether a supply of that type, not a device's, is online
@@ -221,16 +226,38 @@ supply_online() { # <type> -> whether a supply of that type, not a device's, is 
 
 usb_c_charging() { supply_online USB; }
 
+# Whether the charger on USB-C is a monitor or a dock rather than a brick or
+# a power bank: a port that takes power in (its power role [sink]) whose
+# partner, what is at the cable's other end, has a USB device behind it, the
+# monitor's or the dock's hub, which the kernel links under the partner. A
+# brick has none. Both are the kernel's own records, with no EC read. UCSI
+# here lists no DisplayPort mode on the partner, so a monitor without a hub
+# counts as a brick (fact 59).
+usb_c_desk() {
+  local port dev
+  for port in "$TYPEC"/port*; do
+    [[ ${port##*/} =~ ^port[0-9]+$ ]] || continue
+    [[ $(cat "$port/power_role" 2>/dev/null) == *'[sink]'* ]] || continue
+    for dev in "$port-partner"/*; do
+      [[ -e $dev/idVendor ]] && return 0
+    done
+  done
+  return 1
+}
+
 # Which side the power is on: ac, the policy plugged in (full power, the
 # discrete GPU on the bus); usb-c, a charger on USB-C under the battery's
 # policy (USB_C_CHARGER=battery), which a USB-C charger in beside the
 # slim-tip one is too, as the port cannot say which one the EC draws from;
-# or battery. With USB_C_CHARGER=ac the ports are not looked at, and the
-# mains supply alone decides, as before there was a choice. The ports first,
-# as they cost no EC read, and the mains supply, which does, at most once.
+# or battery. A monitor or a dock that charges it is the desk, and ac
+# whatever else is in: on 2026-12-05 Andre's, beside the slim-tip adapter,
+# had the battery's policy (fact 59). With USB_C_CHARGER=ac the ports are
+# not looked at, and the mains supply alone decides, as before there was a
+# choice. The ports first, as they cost no EC read, and the mains supply,
+# which does, at most once.
 power_side() {
   if [[ $USB_C_CHARGER == battery ]] && usb_c_charging; then
-    echo usb-c
+    if usb_c_desk; then echo ac; else echo usb-c; fi
   elif supply_online Mains; then
     echo ac
   else
@@ -1114,21 +1141,35 @@ source_applied() { # ac|battery -> whether that is a change from the last run
 }
 
 # A USB-C charger shows on the mains supply and on its port's by an event
-# each, in no set order. Coming from the battery's policy with USB-C chargers
-# under it, a charger that so far shows on the mains supply alone is given a
-# moment for its port to show: the discrete GPU would otherwise come on the
-# bus, only to be taken off again. The slim-tip adapter's full power comes
-# that much later. The journal says how long a port took, to set this by.
+# each, in no set order, and a monitor's or a dock's hub by a USB device's
+# bind, perhaps later still. Coming from the battery's policy with USB-C
+# chargers under it, a charger is given a moment for what may yet show: its
+# port, while it shows on the mains supply alone (the discrete GPU would
+# otherwise come on the bus, only to be taken off again), and then a USB
+# device behind that port (a monitor or a dock would otherwise keep the
+# battery's policy until its hub's bind runs the policy again, usb_added).
+# The slim-tip adapter's full power comes that much later, as does a brick's
+# battery policy, which it already had. The journal says how long each took,
+# to set this by.
 USB_C_SETTLE_TENTHS=${USB_C_SETTLE_TENTHS:-20}
 usb_c_settle() {
   [[ $USB_C_CHARGER == battery ]] || return 0
-  local last='' i
+  local last='' i shown=0
   [[ -r $POWER_SOURCE_STATE ]] && read -r last <"$POWER_SOURCE_STATE"
-  [[ $last == battery ]] && on_ac || return 0
-  for ((i = 1; i <= USB_C_SETTLE_TENTHS; i++)); do
-    sleep 0.1
-    if usb_c_charging; then
+  [[ $last == battery ]] || return 0
+  if usb_c_charging; then
+    shown=1
+  else
+    supply_online Mains || return 0
+  fi
+  for ((i = 0; i <= USB_C_SETTLE_TENTHS; i++)); do
+    ((i == 0)) || sleep 0.1
+    if ((!shown)) && usb_c_charging; then
+      shown=1
       log "the charger is on USB-C: its port showed it after $((i / 10)).$((i % 10)) s"
+    fi
+    if ((shown)) && usb_c_desk; then
+      log "the charger on USB-C is a monitor or a dock: a USB device showed behind its port after $((i / 10)).$((i % 10)) s"
       return 0
     fi
   done
@@ -1589,6 +1630,26 @@ usb_pm_summary() {
   [[ -r $USB_PM_STATE ]] && n=$(grep -c . "$USB_PM_STATE" 2>/dev/null)
   [[ $n =~ ^[0-9]+$ ]] || n=0
   ((n > 0)) && printf '%s devices set to auto' "$n" || printf 'kernel defaults'
+}
+
+# udev's, at every USB device's bind (99-nova-power.rules). A device plugged
+# in on battery is treated like the ones that were there at the unplug
+# (fact 54). And one on a USB-C connector's own port, a monitor's or a dock's
+# hub, may make the charger on that port the desk (usb_c_desk) after the
+# charger's policy run found nothing behind it and kept the battery's policy:
+# while that policy holds with a charger on USB-C, the policy is run again,
+# and nova-powerd told by its marker, without waiting, as udev must not. The
+# run waits for the kernel's link to the hub itself (usb_c_settle).
+POWERD_MAINS_MARKER=${POWERD_MAINS_MARKER:-/run/nova-powerd.mains}
+usb_added() { # <device, 3-4>
+  local last=''
+  usb_pm_added "$SYS_USB/$1"
+  [[ $USB_C_CHARGER == battery && -e $SYS_USB/$1/port/connector ]] || return 0
+  [[ -r $POWER_SOURCE_STATE ]] && read -r last <"$POWER_SOURCE_STATE"
+  [[ $last == battery ]] && usb_c_charging || return 0
+  touch "$POWERD_MAINS_MARKER" 2>/dev/null
+  systemctl --no-block start nova-power.service 2>/dev/null
+  return 0
 }
 
 # The one knob here with a real failure mode. Forcing L0s/L1 on every link can
@@ -2297,10 +2358,11 @@ ac)
   ;;
 usb-added)
   # A USB device plugged in on battery is treated like the ones that were there
-  # at the unplug (99-nova-power.rules, fact 54). Run on bind rather than add,
-  # because the interfaces, and with them the classes, exist only by then.
+  # at the unplug (99-nova-power.rules, fact 54), and a monitor's or a dock's
+  # hub may make a USB-C charger the desk (fact 59). Run on bind rather than
+  # add, because the interfaces, and with them the classes, exist only by then.
   [[ ${2:-} =~ ^[0-9]+-[0-9.]+$ ]] || die "usb-added wants a USB device name like 3-1, not '${2:-}'"
-  usb_pm_added "$SYS_USB/$2"
+  usb_added "$2"
   ;;
 display-changed)
   # A display connected or disconnected: input behind a monitor's or a
