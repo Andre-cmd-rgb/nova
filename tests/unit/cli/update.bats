@@ -165,10 +165,11 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   [[ $output == *"log out and back in"* ]]
 }
 
-# The apps' builds: Chrome built into the folder it is given.
+# The apps' builds: Chrome built by the build user (nova-apps-build), into
+# its folder, and listed in the folder it is given.
 build_chrome() {
   stub nova-apps-install 'case $1 in
-    --build) printf "built google-chrome %s %s\n" "$(printf a%.0s {1..40})" "$2/google-chrome-141.0-1-x86_64.pkg.tar.zst" >>"$2/result" ;;
+    --build) printf "built google-chrome %s %s\n" "$(printf a%.0s {1..40})" "/var/cache/private/nova-apps-build/google-chrome/google-chrome-141.0-1-x86_64.pkg.tar.zst" >>"$2/result" ;;
   esac'
 }
 
@@ -179,12 +180,12 @@ build_chrome() {
   [ "$status" -eq 0 ]
   [ "$(grep -oE '^(nova-apps-install --[a-z]+|pkexec|sudo)' "$CALLS" | paste -sd' ')" = \
     "nova-apps-install --build pkexec nova-apps-install --record" ]
-  grep -qE "^pkexec $NOVA_UPDATE_APPLY --tag v1.0.0-beta.2 .*--noconfirm --package /tmp/nova-update-build\.[^/]+/google-chrome-141.0-1-x86_64.pkg.tar.zst\$" "$CALLS"
+  grep -qE "^pkexec $NOVA_UPDATE_APPLY --tag v1.0.0-beta.2 .*--noconfirm --package /var/cache/private/nova-apps-build/google-chrome/google-chrome-141.0-1-x86_64.pkg.tar.zst\$" "$CALLS"
   grep -qx 'nova-apps-install --build .* --update --noconfirm' "$CALLS"
   grep -qx "nova-apps-install --record google-chrome $(printf a%.0s {1..40})" "$CALLS"
-  # Built in a folder of this account's own in /tmp, the one place root takes
-  # a package from, gone once the update is done; nothing in ~/.cache, where
-  # a Flatpak app given that folder could swap it.
+  # The build's list and output in a folder of this account's own in /tmp,
+  # gone once the update is done; nothing in ~/.cache, where a Flatpak app
+  # given that folder could change them.
   local build
   build=$(grep -m 1 -oE '/tmp/nova-update-build\.[^/ ]+' "$CALLS")
   [ ! -e "$build" ]
@@ -984,7 +985,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   # Built first, then one root step for both, then remembered.
   [ "$(grep -oE '^(nova-apps-install --[a-z]+|pkexec)' "$CALLS" | paste -sd' ')" = \
     "nova-apps-install --build pkexec nova-apps-install --record" ]
-  grep -qE "^pkexec $NOVA_UPDATE_APPLY --tag v1.0.0-beta.2 .*--noconfirm --package /tmp/nova-update-build\.[^/]+/google-chrome-141.0-1-x86_64.pkg.tar.zst\$" "$CALLS"
+  grep -qE "^pkexec $NOVA_UPDATE_APPLY --tag v1.0.0-beta.2 .*--noconfirm --package /var/cache/private/nova-apps-build/google-chrome/google-chrome-141.0-1-x86_64.pkg.tar.zst\$" "$CALLS"
   grep -qx 'nova-apps-install --build .* --update --noconfirm' "$CALLS"
   grep -qx "nova-apps-install --record google-chrome $(printf a%.0s {1..40})" "$CALLS"
   grep -q '^nova-notification-send .*Restart to finish the update Nova 1.0.0-beta.2 is installed.' "$CALLS"

@@ -1120,15 +1120,17 @@ package_version() { # app file
   printf '%s' "${name#"$1"-}"
 }
 
-# Chrome and VS Code, behind (or Chrome missing, with --apps-install), built into
-# $build; their files are in packages afterwards, for the root step, and each
-# app built is in built as "<app> <commit> <file>". What stopped the build
-# (watch_build) leaves the app it was at, and those after it, as they are.
-# $build is a folder of this account's own in /tmp, which only it can open,
-# and the only place nova-update-apply takes a package from: in ~/.cache, a
-# Flatpak app given the cache folder could swap the package before root
-# installed it (one given the home folder counts as outside its sandbox:
-# docs/ARCHITECTURE.md).
+# Chrome and VS Code, behind (or Chrome missing, with --apps-install), built by
+# a user that exists for the build alone (nova apps install --build, through
+# nova-apps-build), in its folder under the root-only /var/cache/private,
+# the only place nova-update-apply takes a package from through pkexec: no
+# program of the account's can have changed it. Their files are in packages
+# afterwards, for the root step, and each app built is in built as "<app>
+# <commit> <file>". What stopped the build (watch_build) leaves the app it
+# was at, and those after it, as they are: the build user's build stops as
+# its caller ends. $build, a folder of this account's own in /tmp, which only
+# it can open, holds the list and the output: in ~/.cache, a Flatpak app
+# given the cache folder could change them.
 build_apps() {
   build=$(mktemp -d /tmp/nova-update-build.XXXXXX)
   local -a flags=(--build "$build")

@@ -14,10 +14,10 @@
 #
 # makepkg refuses root, and a package the account built could be swapped by
 # any program of the account's before root installed it. So the recipe is
-# built by a user that exists for the build alone (nova-apps-build:
-# systemd-run's DynamicUser, in a folder only it can write, under the
-# root-only /var/cache/private, with no home or device in sight, for an hour
-# at most), and the package goes in from there
+# built by a user that exists for the build alone, as nova update's and the
+# App Center's are (nova-apps-build: systemd-run's DynamicUser, in a folder
+# only it can write, under the root-only /var/cache/private, with no home or
+# device in sight, for an hour at most), and the package goes in from there
 # as Settings' and the App Center's do (nova-update-apply --packages-only):
 # never as a partial upgrade, nor while an update runs. The recipe is the one
 # this release was read against at a new version, or it is not built (nova

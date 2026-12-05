@@ -284,6 +284,7 @@ STUB
   grep -qF '<annotate key="org.freedesktop.policykit.exec.path">/usr/lib/nova/nova-apps-build</annotate>' "$policy"
   # The account's half asks pkexec for that path, and nova-browser-install
   # runs it too.
+  grep -qx 'BUILDER=${NOVA_APPS_BUILD:-/usr/lib/nova/nova-apps-build}' "$REPO_ROOT/src/cli/bin/nova-apps-install"
   grep -qx 'BUILDER=${NOVA_APPS_BUILD:-/usr/lib/nova/nova-apps-build}' "$REPO_ROOT/data/browser/nova-browser-install"
   grep -q 'install -Dm755 $(APPS_SRC)/bin/nova-apps-build $(DESTDIR)$(NOVA_LIB)/nova-apps-build' "$REPO_ROOT/src/apps/install.mk"
 }
