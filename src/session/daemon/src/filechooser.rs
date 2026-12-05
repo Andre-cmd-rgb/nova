@@ -95,6 +95,15 @@ const REMEMBERED: usize = 50;
 pub const STRING: usize = 256;
 /// The most globs the window is given, every filter's together.
 const GLOBS: usize = 4096;
+/// The most wildcards (* and ?) a glob may have, and the most characters:
+/// the window's list matches every glob against every file's name in a
+/// thread of its own, which the window waits for as it closes, and each
+/// wildcard more can multiply what a match costs. 64 globs of "*?" twenty
+/// times held the whole shell for 33 s on 40 files. The shared MIME
+/// database's globs have at most 2 wildcards and 19 characters. The shell
+/// holds an app's globs to the same (FilePickerModel.js's plainGlob).
+pub const GLOB_WILDCARDS: usize = 3;
+pub const GLOB_LENGTH: usize = 64;
 /// The most rules (a glob or a MIME type each) read of one filter, and of
 /// every filter together: 50 000 rules of text/plain held the portal, and
 /// every app's call to it, for 27 s.
@@ -492,6 +501,15 @@ fn fits(text: &str) -> bool {
     text.char_indices().nth(STRING).is_none()
 }
 
+/// Whether <glob> is one the window is given: not empty, no "/" in it, at
+/// most `GLOB_LENGTH` characters and `GLOB_WILDCARDS` wildcards.
+pub fn plain_glob(glob: &str) -> bool {
+    !glob.is_empty()
+        && !glob.contains('/')
+        && glob.chars().count() <= GLOB_LENGTH
+        && glob.chars().filter(|c| matches!(c, '*' | '?')).count() <= GLOB_WILDCARDS
+}
+
 /// A label without GTK's mnemonic underscores.
 fn unmnemonic(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -512,7 +530,7 @@ fn unmnemonic(text: &str) -> String {
 /// A filter, (sa(us)): its name, and its patterns (0 a glob, 1 a MIME
 /// type), at most `RULES` of them and <budget> (what is left of
 /// `ALL_RULES`) read, a pattern given twice read once, and at most 2000
-/// globs kept. None once the budget is spent.
+/// globs kept, each a plain_glob(). None once the budget is spent.
 fn filter(value: &Value, mime: &dyn Fn() -> Rc<Mime>, budget: &mut usize) -> Option<Filter> {
     let Value::Struct(fields) = value.unvariant() else {
         return None;
@@ -552,7 +570,7 @@ fn filter(value: &Value, mime: &dyn Fn() -> Rc<Mime>, budget: &mut usize) -> Opt
             if globs.len() >= 2000 {
                 break;
             }
-            if !glob.is_empty() && !glob.contains('/') && fits(&glob) && !kept.contains(&glob) {
+            if plain_glob(&glob) && !kept.contains(&glob) {
                 kept.insert(glob.clone());
                 globs.push(glob);
             }
@@ -2173,6 +2191,39 @@ mod tests {
                 .collect(),
         );
         assert_eq!(p.filters.len(), GLOBS / (2 * 333 + 1));
+    }
+
+    /// A glob costly to match is dropped: more than `GLOB_WILDCARDS`
+    /// wildcards, or longer than `GLOB_LENGTH` (R153: 64 globs of "*?"
+    /// twenty times held the shell 33 s as its window closed).
+    #[test]
+    fn a_costly_glob_is_dropped() {
+        let dir = scratch("fc-costly");
+        let mime = Rc::new(Mime::load(&[mime_dir(&dir)]));
+        let load = || mime.clone();
+        let evil = format!("{}.0", "*?".repeat(20));
+        let long = format!("*.{}", "x".repeat(GLOB_LENGTH - 1));
+        let longest = &long[..GLOB_LENGTH];
+        let f = read_filter(
+            &filter_value(
+                "Mixed",
+                vec![
+                    rule(0, &evil),
+                    rule(0, "*?*?.x"),
+                    rule(0, "*.tar.gz"),
+                    rule(0, "a?b*c?"),
+                    rule(0, &long),
+                    rule(0, longest),
+                    rule(1, "application/pdf"),
+                ],
+            ),
+            &load,
+        )
+        .unwrap();
+        assert_eq!(f.globs, ["*.tar.gz", "a?b*c?", longest, "*.pdf"]);
+        // A filter of none but such globs shows everything.
+        let f = read_filter(&filter_value("Evil", vec![rule(0, &evil)]), &load).unwrap();
+        assert_eq!(f.globs, ["*"]);
     }
 
     #[test]

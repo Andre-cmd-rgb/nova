@@ -54,10 +54,43 @@ function capped(text) {
   return text.length > CAP ? text.slice(0, CAP - 1) + "…" : text
 }
 
-// An id or a glob as the window takes it: a string short enough to give
-// back as it is.
+// An id as the window takes it: a string short enough to give back as it
+// is.
 function short(value) {
   return typeof value === "string" && value !== "" && value.length <= CAP
+}
+
+// The most wildcards (* and ?) a glob may have, and the most characters, as
+// nova-sessiond holds an app's globs to them (filechooser.rs's
+// GLOB_WILDCARDS and GLOB_LENGTH): the list matches every glob against
+// every file's name in its thread, which the window waits for as it
+// closes, and each wildcard more can multiply what a match costs.
+var GLOB_WILDCARDS = 3
+var GLOB_LENGTH = 64
+
+// The characters of <text> as their code points, a pair of UTF-16 halves
+// one, as Rust counts a string's characters.
+function codePoints(text) {
+  var out = []
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i)
+    var d = i + 1 < text.length ? text.charCodeAt(i + 1) : 0
+    if (c >= 0xd800 && c <= 0xdbff && d >= 0xdc00 && d <= 0xdfff) {
+      out.push(0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00))
+      i++
+    } else {
+      out.push(c)
+    }
+  }
+  return out
+}
+
+// A glob the window takes: not empty, no "/", and within those.
+function plainGlob(glob) {
+  if (typeof glob !== "string" || glob === "" || glob.indexOf("/") >= 0) return false
+  var codes = codePoints(glob)
+  var wild = codes.filter(function (c) { return c === 0x2a || c === 0x3f }).length
+  return codes.length <= GLOB_LENGTH && wild <= GLOB_WILDCARDS
 }
 
 function absolute(path) {
@@ -119,7 +152,7 @@ function parse(line) {
   var filters = []
   list(said.filters).forEach(function (f) {
     if (f === null || typeof f !== "object" || typeof f.name !== "string") return
-    var globs = list(f.globs).filter(short)
+    var globs = list(f.globs).filter(plainGlob)
     filters.push({ name: capped(f.name), globs: globs })
   })
 
@@ -326,16 +359,31 @@ function stemLength(name) {
   return dot > 0 ? dot : name.length
 }
 
-// A glob as a test of a name, case-insensitive: * any run, ? any one.
+// A glob as a test of a name, case-insensitive: * any run, ? any one
+// character, the rest as it is. One walk along the two, going back only to
+// the last * seen, so that what it costs grows with their lengths and never
+// with the ways the wildcards could split the name, as a regular
+// expression's did ("*?" seven times took half a second on one name).
 function globMatches(glob, name) {
-  var re = ""
-  for (var i = 0; i < glob.length; i++) {
-    var c = glob.charAt(i)
-    if (c === "*") re += ".*"
-    else if (c === "?") re += "."
-    else re += c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  var g = codePoints(String(glob).toLowerCase())
+  var n = codePoints(String(name).toLowerCase())
+  var gi = 0, ni = 0, star = -1, mark = 0
+  while (ni < n.length) {
+    if (gi < g.length && g[gi] === 0x2a) {
+      star = gi++
+      mark = ni
+    } else if (gi < g.length && (g[gi] === 0x3f || g[gi] === n[ni])) {
+      gi++
+      ni++
+    } else if (star >= 0) {
+      gi = star + 1
+      ni = ++mark
+    } else {
+      return false
+    }
   }
-  return new RegExp("^" + re + "$", "i").test(name)
+  while (gi < g.length && g[gi] === 0x2a) gi++
+  return gi === g.length
 }
 
 // The extension a glob such as "*.png" names, or "" for any other glob.
