@@ -179,7 +179,7 @@ ShellRoot {
     () => {
       // Arch's Qt SVG draws the file: what follows would wait for good.
       if (looks(colours[0], [255, 0, 0])) {
-        console.log("NEEDS Nova's Qt SVG, which reads no file an SVG names: packaging/qt6-svg")
+        console.log("NEEDS Nova's Qt SVG, packaging/qt6-svg: this Qt SVG draws an <image> from a file")
         Qt.quit()
         return
       }
