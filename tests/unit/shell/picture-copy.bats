@@ -246,6 +246,32 @@ open(d + "/bomb.jpg", "wb").write(b"\xff\xd8\xff\xe0" + struct.pack(">H", 16) + 
   [ ! -e "$SCRATCH/sandboxed.log" ]
 }
 
+@test "a JPEG whose header a walker would misread is drawn, not kept: libjpeg skips FF 00, which hides a frame in a segment" {
+  local s=$SCRATCH/sent o=$SCRATCH/out
+  # SOI, then FF 00, which a walker of segments takes for a marker with a
+  # length, and libjpeg for a byte it skips: past it, libjpeg finds a frame
+  # of 20000 by 20000; the walker, a segment on, one of 8 by 8. And the
+  # same 8 by 8 alone, and a JPEG vips made, as they are.
+  python3 -I -c '
+import struct, sys
+def seg(marker, data): return b"\xff" + bytes([marker]) + struct.pack(">H", len(data) + 2) + data
+def body(w, h):
+    b = seg(0xDB, b"\x00" + b"\x01" * 64) + seg(0xC0, struct.pack(">BHHB", 8, h, w, 1) + b"\x01\x11\x00")
+    b += seg(0xC4, b"\x00" + bytes([1] + [0] * 15) + b"\x00") + seg(0xC4, b"\x10" + bytes([1] + [0] * 15) + b"\x00")
+    return b + seg(0xDA, b"\x01\x01\x00\x00\x3f\x00") + b"\x00" * 64 + b"\xff\xd9"
+hidden = body(20000, 20000)
+open(sys.argv[1] + "/desync.jpg", "wb").write(b"\xff\xd8\xff\x00" + struct.pack(">H", len(hidden) + 2) + hidden + body(8, 8))
+open(sys.argv[1] + "/small.jpg", "wb").write(b"\xff\xd8" + body(8, 8))' "$s"
+  vips black "$s/made.jpg" 40 30 2>/dev/null
+  run bash "$script" thumb 64 "$s/desync.jpg" "$o/1" thumb 64 "$s/small.jpg" "$o/2" thumb 64 "$s/made.jpg" "$o/3"
+  run cmp -s "$o/1" "$s/desync.jpg"
+  [ "$status" -ne 0 ]
+  cmp "$o/2" "$s/small.jpg"
+  cmp "$o/3" "$s/made.jpg"
+  # It went to vips, in the sandbox; the others to nothing.
+  [ "$(wc -l <"$SCRATCH/sandboxed.log")" -eq 1 ]
+}
+
 @test "a BMP past twice its room goes to vips, which draws it where it has a reader for one; a small one is kept as it is" {
   local s=$SCRATCH/sent o=$SCRATCH/out
   # 800 by 600, 1.4 MB, and 100 by 100, 30 KB. vips reads a BMP through
