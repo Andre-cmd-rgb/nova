@@ -403,11 +403,27 @@ fn bytes_text(value: Option<&Value>) -> String {
     String::from_utf8(bytes).unwrap_or_default()
 }
 
-/// Why <name> is no name SaveFiles saves under, or none for a plain file's
+/// Whether <c> changes how the text around it is shown, or hides: the marks
+/// that set the direction of what follows (U+202E shows
+/// "invoice\u{202E}fdp.desktop" as "invoicepotksed.pdf"), the spaces and
+/// joiners of no width (two names the same to the eye), the line and
+/// paragraph separators, the byte order mark, the soft hyphen and the
+/// invisible tags. The joiners of Persian words and of emoji (U+200C,
+/// U+200D) change no order and stay.
+pub fn unseen(c: char) -> bool {
+    matches!(c,
+        '\u{AD}' | '\u{61C}' | '\u{180E}' | '\u{200B}' | '\u{200E}' | '\u{200F}'
+        | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}'
+        | '\u{FEFF}' | '\u{E0001}' | '\u{E0020}'..='\u{E007F}')
+}
+
+/// Why <name> is no name a save goes under, or none for a plain file's
 /// name: a dot-file's is refused (the settings Nova and other programs keep
 /// in home, such as ~/.bashrc, run at the next login), as is one with a "/"
 /// (a path, not a name), an empty one, one too long for a file, or one with
-/// a control code, which the window could not show as it is.
+/// a control code or a mark that turns or hides text (unseen()), which the
+/// window could not show as it is. SaveFiles' names are held to it, and so
+/// is the name SaveFile suggests (current_name, current_file's), or none is.
 fn name_problem(name: &str) -> Option<&'static str> {
     if name.is_empty() {
         Some("an empty name")
@@ -419,6 +435,8 @@ fn name_problem(name: &str) -> Option<&'static str> {
         Some("a name longer than a file's")
     } else if name.chars().any(char::is_control) {
         Some("a name with a control code")
+    } else if name.chars().any(unseen) {
+        Some("a name with a mark that turns or hides text")
     } else {
         None
     }
@@ -856,10 +874,12 @@ pub fn pick(
     let current_file = Some(bytes_text(o.get("current_file")))
         .filter(|f| mode == Mode::Save && f.len() <= PATH_MAX)
         .unwrap_or_default();
+    // A suggested name that is no plain file's (.gitconfig, a turned one)
+    // is none: the user types one.
     let mut name = if mode == Mode::Save {
         o.get("current_name")
             .and_then(Value::as_str)
-            .filter(|n| n.len() <= 255)
+            .filter(|n| name_problem(n).is_none())
             .unwrap_or("")
             .to_owned()
     } else {
@@ -884,7 +904,7 @@ pub fn pick(
         let file_name = file
             .file_name()
             .and_then(|n| n.to_str())
-            .filter(|n| n.len() <= 255);
+            .filter(|n| name_problem(n).is_none());
         if name.is_empty() {
             name = file_name.unwrap_or_default().to_owned();
         }
@@ -2235,6 +2255,77 @@ mod tests {
             ),
         )]);
         assert!(save_files(&not_text).is_err(), "a name that is not text");
+    }
+
+    /// A save's suggested name is held to SaveFiles' rule, or is none: a
+    /// dot-file's (.gitconfig, R130-C), and then the file it names is not
+    /// chosen either, nor one with a mark that turns or hides text (U+202E,
+    /// U+200B, U+2066, U+FEFF, R130-E), which SaveFiles refuses outright.
+    #[test]
+    fn a_suggested_name_is_a_plain_files_or_none() {
+        let dir = scratch("fc-names");
+        let setup = setup(&dir);
+        let mime = Rc::new(Mime::load(&setup.data_dirs));
+        let load = || mime.clone();
+        let home = setup.home.to_string_lossy().into_owned();
+        fs::write(setup.home.join(".gitconfig"), "[user]").unwrap();
+        let save = |options: Vec<(&str, Value)>| {
+            let options = Value::options(options);
+            let request = Request {
+                mode: Mode::Save,
+                app_id: "",
+                title: "",
+                options: &options,
+            };
+            pick(
+                &request,
+                &load,
+                &Memory::default(),
+                Vec::new(),
+                String::new(),
+                &home,
+            )
+        };
+        let turned = [
+            "invoice\u{202E}fdp.desktop",
+            "a\u{200B}b.txt",
+            "\u{2066}x",
+            "\u{FEFF}y",
+            "line\u{2028}break",
+        ];
+        for name in [".gitconfig", ".config"].iter().chain(&turned) {
+            assert_eq!(
+                save(vec![("current_name", Value::str(*name))]).name,
+                "",
+                "{name:?}"
+            );
+            assert!(
+                save_files(&files_value(&["notes.txt", *name])).is_err(),
+                "{name:?} taken"
+            );
+        }
+        let p = save(vec![(
+            "current_file",
+            path_bytes(&format!("{home}/.gitconfig")),
+        )]);
+        assert_eq!(
+            (p.folder.as_str(), p.name.as_str(), p.select.as_str()),
+            (home.as_str(), "", "")
+        );
+        let p = save(vec![(
+            "current_file",
+            path_bytes(&format!("{home}/{}", turned[0])),
+        )]);
+        assert_eq!((p.name.as_str(), p.select.as_str()), ("", ""));
+        // Persian's and emoji's joiners turn nothing.
+        for plain in [
+            "Invoice.pdf",
+            "نامه\u{200C}ها.txt",
+            "👩\u{200D}💻 notes.txt",
+        ] {
+            assert_eq!(save(vec![("current_name", Value::str(plain))]).name, plain);
+            assert!(save_files(&files_value(&[plain])).is_ok(), "{plain:?}");
+        }
     }
 
     #[test]

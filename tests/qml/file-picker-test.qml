@@ -209,6 +209,14 @@ ShellRoot {
       "a folder with .. in it is no pick: the window would resolve it by the letters, the system through a link")
     var dotted = m.parse(JSON.stringify(pick({ mode: "save", folder: "/h", select: "/h/x/../.config/a", places: [{ label: "Up", path: "/h/../etc" }, { label: "Home", path: "/h" }] })))
     check(dotted.select === "" && dotted.places.length === 1 && dotted.places[0].path === "/h", "nor is a path to select, or a place, with .. in it")
+    var dot = m.parse(JSON.stringify(pick({ mode: "save", folder: "/h", name: ".gitconfig", select: "/h/.gitconfig" })))
+    check(dot.name === "" && dot.select === "", "a save's dot-file name is none, and the dot-file not chosen (R130-C)")
+    var turned = ["invoice\u202efdp.desktop", "a\u200bb.txt", "\u2066x", "\ufeffy", "line\u2028break"]
+    check(turned.every(function (n) { return saving(["a.txt", n]) === null && m.parse(JSON.stringify(pick({ mode: "save", name: n }))).name === "" }),
+      "a name with a mark that turns or hides text is refused in save-files, and none in a save (R130-E)")
+    check(saving(["\u0646\u0627\u0645\u0647\u200c\u0647\u0627.txt", "\ud83d\udc69\u200d\ud83d\udcbb notes.txt"]).files.length === 2
+      && m.parse(JSON.stringify(pick({ mode: "save", name: "Invoice.pdf" }))).name === "Invoice.pdf",
+      "Persian's and emoji's joiners turn nothing")
     check(m.placeFor([{ path: "/h" }, { path: "/h/Docs" }, { path: "/" }], "/h/Docs/x") === 1 && m.placeFor([{ path: "/h" }], "/hh") === -1, "the place holding a folder: the longest")
     check(m.resolveLocation("~", "/h", "/f") === "/h" && m.resolveLocation("~/x", "/h", "/f") === "/h/x" && m.resolveLocation("y", "/h", "/f") === "/f/y" && m.resolveLocation("/a/../b", "/h", "/f") === "/b",
       "a typed location")
