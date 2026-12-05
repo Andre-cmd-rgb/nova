@@ -50,7 +50,7 @@ USBHID_STATE=$T/ignoreled-state
 ASPM_STATE=$T/aspm.state NMI_STATE=$T/nmi.state RAPL_STATE=$T/rapl.state PSTATE_STATE=$T/cpupct
 LOCK=$T/lock MODPROBE_BLOCK=$T/modprobe-block NVIDIA_PCI_CACHE=$T/nvidia-pci
 DGPU_DISPLAY=$T/dgpu-display DGPU_LOOK=$T/look DGPU_HELD=$T/dgpu-held DGPU_EVENT=$T/dgpu-event
-DGPU_UNSETTLED=$T/dgpu-unsettled DGPU_DEVICES=$T/dgpu-devices SYSFS=$T/sysfs
+DGPU_UNSETTLED=$T/dgpu-unsettled DGPU_DEVICES=$T/dgpu-devices SYSFS=$T/sysfs PROC_DIR=$T/proc
 PPD_STATE=$T/ppd-state.ini
 # The kernel's: nothing, until a check makes its fixture there.
 SYS_PCI=$T/pci/devices ASPM_PCI=$T/pci-aspm SYS_USB=$T/usb DEV_DRI=$T/dri
@@ -65,8 +65,9 @@ RAPL=$T/rapl RAPL_PL1=$T/pl1 RAPL_PL2=$T/pl2 RAPL_WINDOW=$T/win RAPL_MMIO_PL1=$T
 DMI_ID=$T/dmi PORTABLE_MARKER=$T/portable
 mkdir -p "$DMI_ID"
 echo 'ThinkPad P1 Gen 4i' >"$DMI_ID/product_version"
-# The retry timer is noted, never started.
+# The retry timer is noted, never started, as is the wait for a desktop's end.
 gpu_retry_later() { echo retry >>"$T/retry"; }
+gpu_retry_at_logout() { echo "at logout $1" >>"$T/retry"; }
 # Nor is power-profiles-daemon asked, nor its saved state touched: the mode
 # is noted, with the side the shell had been told when it was set, and
 # "may start it" where the call could have started the daemon.
@@ -1035,11 +1036,14 @@ rm -f "$GPU_MANUAL" "$DGPU_DISPLAY" "$T/retry"; acted >/dev/null; eval "$on_ac_l
 
 # After an unplug the desktop that started with the card for it holds it to
 # logout. The decline is said once, and put down with the policy's side for
-# the session's notice; while the holders stay, the retries do not ask the
-# connectors again, which wakes a monitor each time. A plug into USB-C has
-# them asked, and the holders that change are said and put down again.
+# the session's notice; the GPU's run comes again when the desktop ends, not
+# every two minutes, and the retries there are do not ask the connectors
+# again, which wakes a monitor each time. A plug into USB-C has them asked,
+# and the holders that change are said and put down again.
 name_pids_lib=$(declare -f name_pids); probe_lib=$(declare -f gpu_connector_probe)
 name_pids() { printf ' %s (Hyprland)' "$1"; }
+mkdir -p "$PROC_DIR/1393" "$PROC_DIR/4242"
+echo Hyprland >"$PROC_DIR/1393/comm"; echo btop >"$PROC_DIR/4242/comm"
 gpu_connector_probe() { echo "probe ${1##*/}" >>"$T/acted"; }
 gpu_consumers() { echo "1393 "; }
 on_ac() { return 1; }
@@ -1048,7 +1052,14 @@ out=$(gpu_off)
 chk "held by the desktop: declined, and said" "$out" "dGPU in use by 1393 (Hyprland); leaving it powered"
 chk "  the connectors asked first"         "$(acted)" "probe card0-DP-5,probe card0-DP-6,probe card0-HDMI-A-2,stop-services"
 chk "  put down for the session's notice"  "$(cat "$DGPU_HELD")" "battery 1393"
-chk "  and tried again later"              "$(cat "$T/retry" 2>/dev/null)" "retry"
+chk "  and tried again when the desktop ends, not every two minutes" "$(cat "$T/retry" 2>/dev/null)" "at logout 1393"
+gpu_consumers() { echo "4242 1393 "; }
+gpu_off >/dev/null
+chk "  beside a program too"               "$(tail -1 "$T/retry")" "at logout 1393"
+gpu_consumers() { echo "4242 "; }; rm -f "$T/retry"
+gpu_off >/dev/null
+chk "  a program alone: every two minutes" "$(cat "$T/retry" 2>/dev/null)" "retry"
+gpu_consumers() { echo "1393 "; }; QUIET=1 gpu_off >/dev/null; acted >/dev/null; rm -f "$T/retry"
 touch -d @0 "$DGPU_HELD"
 out=$(QUIET=1 gpu_auto)
 chk "held the same, the timer's run: nothing said" "$out" ""
@@ -1078,6 +1089,15 @@ gpu_on >/dev/null
 chk "on for the policy: no decline either" "$([[ -e $DGPU_HELD ]] && echo left)" ""
 eval "$name_pids_lib"; eval "$probe_lib"; eval "$on_ac_lib"
 as_root() { return 1; }
+# The desktop's end: the wait puts down an event, and the GPU's run comes. A
+# PID and nothing else.
+waitpid() { echo "waitpid $*" >>"$T/acted"; }
+systemctl() { echo "systemctl $*" >>"$T/acted"; }
+rm -f "$DGPU_EVENT"; acted >/dev/null; gpu_wait 1393
+chk "the desktop's end: an event, and the GPU's run" "$(acted) $([[ -e $DGPU_EVENT ]] && echo event)" "waitpid --exited 1393,systemctl --no-block start nova-power-gpu.service event"
+rm -f "$DGPU_EVENT"; gpu_wait '1393 --help'; status=$?
+chk "  for a PID alone"                    "$status $(acted)$([[ -e $DGPU_EVENT ]] && echo event)" "2 "
+unset -f waitpid; rm -r "${PROC_DIR:?}"
 unset -f modprobe udevadm stop_nvidia_services start_nvidia_services gpu_consumers \
   unload_nvidia_modules remove_gpu_functions drop_nvidia_nodes connectors
 rm -rf "${SYS_PCI:?}" "$DGPU_DISPLAY" "$DGPU_HELD" "$GPU_MANUAL" "$GPU_MANUAL_OFF" "$T/acted" "$T/retry"; ppd_systemctl

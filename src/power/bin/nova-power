@@ -122,6 +122,8 @@ Usage: nova power [command] [args]
                       (udev runs this)
   look <devpath>      something plugged into USB-C: the GPU's next run looks
                       for a display on the card (udev runs this)
+  gpu-wait <pid>      the GPU's run once the desktop holding the card ends
+                      (nova-power-gpu-logout@.service runs this)
 
   -h, --help          this message
 
@@ -602,8 +604,9 @@ gpu_retry_later() {
 }
 
 gpu_off() {
+  GPU_AT_LOGOUT=0
   gpu_take_off && return 0
-  gpu_retry_later
+  ((GPU_AT_LOGOUT)) || gpu_retry_later
   return 1
 }
 
@@ -835,7 +838,7 @@ gpu_look_for_display() {
 gpu_take_off() {
   GPU_KEPT_FOR=''
   [[ -n $NVIDIA_PCI ]] || { note "no discrete GPU found"; return 0; }
-  local looked=0 held_before='' users unsettled=0 came brought=''
+  local looked=0 held_before='' users unsettled=0 came brought='' desktop
   # Once for each thing plugged in, whatever the look finds.
   gpu_look_take && looked=1
 
@@ -925,6 +928,9 @@ gpu_take_off() {
   users=$(gpu_consumers)
   if [[ -n ${users// /} ]]; then
     gpu_held "$users" "$brought"
+    if desktop=$(gpu_desktop_pid "$users") && gpu_retry_at_logout "$desktop"; then
+      GPU_AT_LOGOUT=1
+    fi
     return 1
   fi
 
@@ -960,6 +966,34 @@ gpu_held_now() { # [pids]
   on_ac && side=ac
   read -ra pids <<<"${1-$(gpu_consumers)}"
   printf '%s %s' "$side" "${pids[*]}"
+}
+
+# The desktop that started with the card for a display holds it until logout
+# (fact 63): its compositor among the holders, by name (the processes' own,
+# PROC_DIR). Rather than the retry timer's run every two minutes all
+# session, a few lines in the journal each, the GPU's run comes when that
+# process ends: nova-power-gpu-logout@<pid>.service waits for it (gpu-wait)
+# and puts down an event. A start of one already waiting is nothing.
+PROC_DIR=/proc
+GPU_AT_LOGOUT=0
+gpu_desktop_pid() { # pids
+  local pid
+  for pid in $1; do
+    [[ $(cat "$PROC_DIR/$pid/comm" 2>/dev/null) == Hyprland ]] || continue
+    printf '%s' "$pid"
+    return 0
+  done
+  return 1
+}
+gpu_retry_at_logout() { # pid
+  systemctl start --no-block "nova-power-gpu-logout@$1.service" >/dev/null 2>&1
+}
+gpu_wait() { # pid
+  [[ $1 =~ ^[0-9]+$ ]] || return 2
+  waitpid --exited "$1" >/dev/null 2>&1 || return 1
+  : >"$DGPU_EVENT"
+  # For a boot before the path unit runs, as the udev rules do.
+  systemctl --no-block start nova-power-gpu.service >/dev/null 2>&1 || true
 }
 
 # A decline, said once for each set of holders, and put down for the
@@ -2043,7 +2077,7 @@ exclusive() {
 # shell and nova-power-profile then trust over UPower until a restart.
 # As root, the real files only (policy_machine).
 case $cmd in
-usb-added | look)
+usb-added | look | gpu-wait)
   # udev's, on every USB device bound on a P1, a portable Nova's too: there
   # it is nothing to do, and no failure for udev to log each time.
   policy_machine || exit 0
@@ -2066,6 +2100,11 @@ usb-added | look)
   # GPU switch-off that takes seconds. One line appended to the state file
   # needs no lock.
   [[ $EUID -eq 0 ]] || die "$cmd requires root (udev runs it)"
+  ;;
+gpu-wait)
+  # Outside the lock: it waits all session, and the GPU's run it starts
+  # takes the lock itself.
+  [[ $EUID -eq 0 ]] || die 'gpu-wait requires root (nova-power-gpu-logout@.service runs it)'
   ;;
 *) exclusive "$@" ;;
 esac
@@ -2177,6 +2216,11 @@ gpu-auto)
     exec "$0" "$source_now"
   fi
   gpu_auto
+  ;;
+gpu-wait)
+  # nova-power-gpu-logout@<pid>.service's: the desktop holding the card has
+  # ended, and the GPU's run comes for it.
+  gpu_wait "${2:-}" || die "gpu-wait wants the PID of a process to wait for, not '${2:-}'"
   ;;
 look)
   # Something plugged into USB-C, or a Thunderbolt device authorised, for the

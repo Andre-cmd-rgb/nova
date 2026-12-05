@@ -152,3 +152,19 @@ power_path() {
   done
   fails grep -nE '\$\{DGPU_[A-Z_]*:-' "$POWER"
 }
+
+# The desktop that started with the card for a display holds it until
+# logout: the GPU's run comes when its compositor ends, by an event, not
+# every two minutes all session (recheck163). The wait is nova-power's own
+# command, a template's instance for the PID, enabled by nothing.
+@test "a card the desktop holds is tried again when the desktop ends, not on a clock" {
+  local unit=$REPO_ROOT/src/power/systemd/nova-power-gpu-logout@.service
+  grep -qx 'ExecStart=/usr/lib/nova/bin/nova-power gpu-wait %i' "$unit"
+  fails grep -q '^Type=oneshot' "$unit"
+  fails grep -q '^\[Install\]' "$unit"
+  fails grep -q 'nova-power-gpu-logout' "$REPO_ROOT/src/power/install.mk"
+  [ "$(grep '^ConditionFirmware=' "$unit")" = "$(grep '^ConditionFirmware=' "$REPO_ROOT/src/power/systemd/nova-power-gpu.service")" ]
+  sed -n '/^gpu_retry_at_logout() {/,/^}$/p' "$POWER" | grep -qF 'systemctl start --no-block "nova-power-gpu-logout@$1.service"'
+  sed -n '/^gpu_wait() {/,/^}$/p' "$POWER" | grep -qxF '  waitpid --exited "$1" >/dev/null 2>&1 || return 1'
+  sed -n '/^gpu-wait)$/,/^  ;;$/p' "$POWER" | grep -q 'gpu_wait "${2:-}" || die'
+}

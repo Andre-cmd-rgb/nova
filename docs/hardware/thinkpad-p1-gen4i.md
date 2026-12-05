@@ -44,6 +44,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `nova-power.service`, `nova-powerd.service` | enabled by the package, each with `ConditionFirmware=smbios-field(product_version $= "ThinkPad P1 Gen 4i")` |
 | `nova-power-gpu.timer` | the GPU retry, started by `nova-power` when there is something to retry (fact 7), and DMI-guarded the same way |
 | `nova-power-gpu.path` | the GPU half for a display that may have come or gone, while `/run/nova-power.dgpu-event` is there (fact 62); enabled by the package, DMI-guarded the same way |
+| `nova-power-gpu-logout@.service` | the GPU half again once the desktop holding the card ends, started by `nova-power` for its PID (fact 62), DMI-guarded the same way |
 | `99-nova-power.rules` | plug and unplug re-apply the policy, on the mains supply and on the USB-C ports' (fact 59); a USB device plugged in on battery may autosuspend (fact 54) (DMI-matched); a display plugged into or out of the discrete card, anything plugged into USB-C, a Thunderbolt device authorised, and what a display came on unplugged, run its GPU half where the policy has run (`/run/nova-power.source`, fact 62) |
 | `98-nova-igpu.rules` | `/dev/dri/igpu`, the colon-free name for the integrated card (fact 1) |
 | `72-nova-dgpu-no-seat.rules` | the discrete card's node is not the seat's, so the compositor cannot take it on hotplug (fact 53), but for a display `nova-power` found on it, until the card leaves the bus (fact 62) |
@@ -1492,16 +1493,23 @@ tags, go only when the card leaves the bus: logind would revoke the node from
 a desktop holding it.
 
 A desktop that took the card holds it until logout (fact 63), so after the
-unplug each retry declines. On 2026-12-05 this P1 still had the card's
+unplug the card stays. On 2026-12-05 this P1 still had the card's
 runtime sleep off (`DynamicPowerManagement` 3, without fact 61's
 `nova-hw-nvidia-sleep.conf`), so a card held so was fully on, about 6 W. The
 decline is said once for each set of holders, and put down with the policy's
 side in `/run/nova-power.dgpu-held` ("battery 1393"), for the session's
-notice (fact 63). While the holders stay those, the retry timer's runs do
-not ask the connectors again, which wakes a monitor each time. Every other
-run does, as what the kernel has of a connector nobody asked can be old: one
-for an event (anything plugged into or out of the card, or into USB-C), and
-the policy's at a plug-in or a resume.
+notice (fact 63). The retry timer's run every two minutes all session cost
+about three journal lines each, some 90 an hour, for a card that goes only
+at logout (recheck163): with Hyprland among the holders, `nova-power` starts
+`nova-power-gpu-logout@<pid>.service` instead, which waits for that process
+to end (`nova-power gpu-wait`, util-linux's `waitpid` on a pidfd) and then
+puts down an event, so the GPU's run comes as the desktop ends; a program
+alone (btop, a game) is still tried every two minutes, as it can close the
+card and go on. While the holders stay those, the retry timer's runs do not
+ask the connectors again, which wakes a monitor each time. Every other run
+does, as what the kernel has of a connector nobody asked can be old: one for
+an event (anything plugged into or out of the card, or into USB-C), and the
+policy's at a plug-in or a resume.
 
 **63. The desktop takes the NVIDIA card for a display, and keeps it to
 itself.** A monitor on the card's ports (fact 62) needs Hyprland to open the
@@ -1548,7 +1556,7 @@ EGL keeps `/dev/nvidia*` and the render node open for its life. So
 `nova-desktop-gpus.path` watches `/run/nova-power.dgpu-display`, and a display
 on a card this desktop did not start with brings a notification with Log
 Out. The same holds the other way: once the desktop has the card, an unplug
-does not free it until logout, and the retry timer finds it held. On battery
+does not free it until logout, when `nova-power` looks again (fact 62). On battery
 that is the card's full draw while its runtime sleep is off (fact 62), so
 `nova-power`'s record of the decline (`/run/nova-power.dgpu-held`, watched by
 the same path unit) brings "Log out to turn the discrete GPU off", with Log

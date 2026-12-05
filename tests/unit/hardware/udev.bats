@@ -35,7 +35,7 @@ rules() { sed -e '/^#/d' -e ':a' -e '/\\$/{N;s/\\\n *//;ba}' "$RULES"; }
   local unit rules_fields unit_fields
   rules_fields=$(rules | grep -o 'ATTR{\[dmi/id\][a-z_]*}!="[^"]*"' | sed -E 's/ATTR\{\[dmi\/id\]([a-z_]*)\}!="(.*)"/\1=\2/' | sort -u)
   [ -n "$rules_fields" ]
-  for unit in nova-power.service nova-powerd.service nova-power-gpu.service nova-power-gpu.path nova-power-gpu.timer; do
+  for unit in nova-power.service nova-powerd.service nova-power-gpu.service nova-power-gpu.path nova-power-gpu-logout@.service nova-power-gpu.timer; do
     unit_fields=$(sed -nE 's/^ConditionFirmware=smbios-field\(([a-z_]+) \$?= "(.*)"\)$/\1=\2/p' "$REPO_ROOT/src/power/systemd/$unit" | sort -u)
     [ "$unit_fields" = "$rules_fields" ]
   done

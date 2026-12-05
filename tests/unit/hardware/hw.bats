@@ -123,7 +123,7 @@ model() {
 
 @test "a portable Nova started on a P1 runs none of the P1's power services" {
   local unit
-  for unit in nova-power.service nova-power-gpu.service nova-power-gpu.path nova-power-gpu.timer nova-powerd.service nova-undervolt.service; do
+  for unit in nova-power.service nova-power-gpu.service nova-power-gpu.path nova-power-gpu-logout@.service nova-power-gpu.timer nova-powerd.service nova-undervolt.service; do
     grep -qx 'ConditionPathExists=!/etc/nova/portable' "$REPO_ROOT/src/power/systemd/$unit"
   done
 }

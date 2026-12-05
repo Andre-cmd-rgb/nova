@@ -1,0 +1,16 @@
+[Unit]
+Description=Put the discrete GPU where the policy wants it once the desktop holding it ends
+Documentation=https://github.com/Andre-cmd-rgb/nova/blob/main/docs/hardware/thinkpad-p1-gen4i.md
+ConditionFirmware=smbios-field(product_version $= "ThinkPad P1 Gen 4i")
+# A portable Nova started on a P1 is a guest there: no model's tuning, and no
+# NVIDIA driver for this to manage (the card is on nouveau).
+ConditionPathExists=!/etc/nova/portable
+
+# The desktop that started with the discrete card for a display holds it
+# until logout (fact 63). nova-power starts this for its compositor's PID
+# when that is why the card stays on, rather than the retry timer's run
+# every two minutes all session: it waits for the process to end (a pidfd,
+# util-linux's waitpid), and then the GPU's run comes, by its event. Stopped
+# before that (a shutdown), it does nothing.
+[Service]
+ExecStart=/usr/lib/nova/bin/nova-power gpu-wait %i
