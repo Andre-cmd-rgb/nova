@@ -365,54 +365,70 @@ ci_parts() {
   awk '/^  check:$/ { on = 1; next } on && /^  [^ ]/ { exit } on' "$ci" | grep -qxF '      fail-fast: false'
 }
 
-# The skips CI is allowed, each with why: what no runner of CI's has, or
-# what CI has and a user namespace (nova-verify's seal) cannot. Every
-# other skip in the tests is a needs (test_helper.bash), which fails under
-# CI's NOVA_STRICT_TESTS, so that a package CI stops installing fails the
-# test rather than passes it unseen: until 2026-12-05 a dozen bare skips
-# (socat, udevadm, pacman, polkit, visudo, Quickshell, dbus-run-session and
-# more) would each have passed so, and env-d.bats' did.
-# "<file>|<the skip's words, as written>|<why CI may skip it>".
-ALLOWED_SKIPS=(
-  "tests/unit/test_helper.bash|needs \$1|needs' own, which under NOVA_STRICT_TESTS fails first"
-  "tests/unit/cli/browser-handoff.bats|no /usr/bin/google-chrome-stable here|Google Chrome is not in Arch's repositories, only in the AUR"
-  "tests/unit/cli/browser-handoff.bats|/etc/chrome-flags.conf here has flags of its own|a computer's own Chrome flags, which a test may not move; CI has no Chrome"
-  "tests/unit/cli/doctor-units.bats|no user manager comes up here|CI's container was not booted with systemd, and systemd --user will not run there"
-  "tests/unit/cli/doctor.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
-  "tests/unit/cli/sandboxed.bats|no user namespaces here to make a sandbox in|CI's container makes no user namespace"
-  "tests/unit/cli/update-apply.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
-  "tests/unit/hardware/profiles.bats|no user namespaces here to mount a small disk in|CI's container makes no user namespace"
-  "tests/unit/hardware/profiles.bats|no group here besides its own to give a file|a user namespace (nova-verify's seal) maps one group alone; CI's builder is in users, which the test below checks"
-  "tests/unit/installer/boot-check.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
-  "tests/unit/network/status.bats|no wireless interface on this computer|CI's runner has no Wi-Fi card"
-  "tests/unit/session/system-account.bats|no user namespaces here to be a system account in|CI's container makes no user namespace"
-  "tests/unit/shell/join-enterprise.bats|no user namespaces here (unshare -c)|CI's container makes no user namespace"
-  "tests/unit/shell/picture-copy.bats|no user namespaces here to make a sandbox in|CI's container makes no user namespace"
-  "tests/unit/tools/test-helper.bats|no user namespaces here|CI's container makes no user namespace"
-)
+# The skips CI is allowed (tests/unit/allowed-skips.txt), a line each:
+# "<file>|<the skip's line>|<why>".
+allowed_skips() { grep -vE '^(#|$)' "$REPO_ROOT/tests/unit/allowed-skips.txt"; }
 
-@test "a test skips in CI only where ALLOWED_SKIPS says why; every other skip is a needs" {
-  local entry file line words src allowed=$'\n' seen=$'\n' bad=()
-  for entry in "${ALLOWED_SKIPS[@]}"; do
-    [[ $entry == *'|'?*'|'?* ]] || bad+=("$entry: an entry of ALLOWED_SKIPS names a file, the skip's words and why")
+# What is wrong with the skips under $REPO_ROOT/tests, a line each: one not
+# in allowed-skips.txt, one whose words are not in quotes on its line, and
+# an entry no test uses. A skip's line is matched whole, so that the words
+# of an allowed one given to another skip in the same file are found: until
+# 2026-12-05 the file and the words were all that was matched.
+unallowed_skips() {
+  local entry file line src allowed=$'\n' seen=$'\n'
+  while IFS= read -r entry; do
+    [[ $entry == ?*'|'?*'|'?* ]] || echo "$entry: a line of allowed-skips.txt names a file, the skip's line and why"
     allowed+="${entry%|*}"$'\n'
-  done
-  # A list that found nothing would leave each entry unseen, and fail.
+  done < <(allowed_skips)
   while IFS=: read -r file line _; do
     src=$(sed -n "${line}p" "$REPO_ROOT/$file")
-    words=''
-    if [[ $src =~ (^|[^[:alnum:]_])skip[[:space:]]+\"([^\"]*)\" || $src =~ (^|[^[:alnum:]_])skip[[:space:]]+\'([^\']*)\' ]]; then
-      words=${BASH_REMATCH[2]}
+    src=${src#"${src%%[![:space:]]*}"}
+    # Its words in quotes on its line, which tools/skips-check finds in
+    # bats' report of CI's run.
+    if [[ ! $src =~ (^|[^[:alnum:]_])skip[[:space:]]+(\"[^\"]+\"|\'[^\']+\') ]]; then
+      echo "$file:$line: a skip says why, in quotes on its line: $src"
+      continue
     fi
-    [[ -n $words ]] || { bad+=("$file:$line: a skip says why, in quotes on its line: $src"); continue; }
-    seen+="$file|$words"$'\n'
-    [[ $allowed == *$'\n'"$file|$words"$'\n'* ]] ||
-      bad+=("$file:$line: skips in CI too, and passes what never ran: needs (test_helper.bash) fails there instead; or list it in ALLOWED_SKIPS with why CI may skip it")
+    seen+="$file|$src"$'\n'
+    if [[ $allowed != *$'\n'"$file|$src"$'\n'* ]]; then
+      echo "$file:$line: skips in CI too, and passes what never ran: needs (test_helper.bash) fails there instead; or list its line in tests/unit/allowed-skips.txt with why CI may skip it: $src"
+    fi
   done < <(skips_and_needs | sed -n 's/: skip$//p')
-  for entry in "${ALLOWED_SKIPS[@]}"; do
-    [[ $seen == *$'\n'"${entry%|*}"$'\n'* ]] || bad+=("${entry%|*}: in ALLOWED_SKIPS, and no test skips so")
-  done
-  ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}" >&2; return 1; }
+  while IFS= read -r entry; do
+    [[ $seen == *$'\n'"${entry%|*}"$'\n'* ]] || echo "${entry%|*}: in allowed-skips.txt, and no test skips so"
+  done < <(allowed_skips)
+}
+
+@test "a test skips in CI only where allowed-skips.txt says why; every other skip is a needs" {
+  local found
+  # A list that found nothing would leave each entry unseen, and fail.
+  [ "$(allowed_skips | wc -l)" -gt 5 ]
+  found=$(unallowed_skips)
+  [ -z "$found" ] || { echo "$found" >&2; false; }
+}
+
+@test "the allowed-skips check matches a skip's whole line: its words under another guard are not allowed" {
+  setup_scratch
+  mkdir -p "$SCRATCH/tests/unit/tools"
+  cp "$REPO_ROOT/tests/unit/tools/silent-checks.awk" "$SCRATCH/tests/unit/tools/"
+  cat >"$SCRATCH/tests/unit/a.bats" <<'BATS'
+#!/usr/bin/env bats
+@test "x" {
+  unshare -r true 2>/dev/null || skip "no user namespaces here"
+  [[ -n $other ]] || skip "no user namespaces here"
+  skip no-quotes
+}
+BATS
+  printf '%s\n' '# a comment' \
+    'tests/unit/a.bats|unshare -r true 2>/dev/null || skip "no user namespaces here"|CI makes none' \
+    'tests/unit/a.bats|skip "gone"|no test has it' >"$SCRATCH/tests/unit/allowed-skips.txt"
+  REPO_ROOT=$SCRATCH run unallowed_skips
+  teardown_scratch
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "tests/unit/a.bats:4: skips in CI too, and passes what never ran: needs (test_helper.bash) fails there instead; or list its line in tests/unit/allowed-skips.txt with why CI may skip it: [[ -n \$other ]] || skip \"no user namespaces here\"" ]
+  [ "${lines[1]}" = "tests/unit/a.bats:5: a skip says why, in quotes on its line: skip no-quotes" ]
+  [ "${lines[2]}" = "tests/unit/a.bats|skip \"gone\": in allowed-skips.txt, and no test skips so" ]
+  [ "${#lines[@]}" -eq 3 ]
 }
 
 # What the docs tell a person to run by hand: a gh workflow run names a

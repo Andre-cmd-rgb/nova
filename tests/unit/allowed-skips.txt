@@ -1,0 +1,28 @@
+# The skips CI is allowed, each with why: what no runner of CI's has, or
+# what CI has and a user namespace (nova-verify's seal) cannot. Every other
+# skip in the tests is a needs (test_helper.bash), which fails under CI's
+# NOVA_STRICT_TESTS, so that a package CI stops installing fails the test
+# rather than passes it unseen: until 2026-12-05 a dozen bare skips (socat,
+# udevadm, pacman, polkit, visudo, Quickshell, dbus-run-session and more)
+# would each have passed so, and env-d.bats' did.
+#
+# A line each: <file>|<the skip's line, whole, without its indent>|<why>.
+# The whole line, so that the words of an allowed skip cannot be given to
+# another (tests/unit/tools/workflows.bats); a file may use one more than
+# once. tools/skips-check fails CI's run on any skip whose words are not
+# here.
+tests/unit/test_helper.bash|skip "needs $1"|needs' own, which under NOVA_STRICT_TESTS fails first
+tests/unit/cli/browser-handoff.bats|[[ -x /usr/bin/google-chrome-stable ]] || skip "no /usr/bin/google-chrome-stable here"|Google Chrome is not in Arch's repositories, only in the AUR
+tests/unit/cli/browser-handoff.bats|[[ ! -e /etc/chrome-flags.conf ]] || skip "/etc/chrome-flags.conf here has flags of its own"|a computer's own Chrome flags, which a test may not move; CI has no Chrome
+tests/unit/cli/doctor-units.bats|skip "no user manager comes up here"|CI's container was not booted with systemd, and systemd --user will not run there
+tests/unit/cli/doctor.bats|unshare -r true 2>/dev/null || skip "no user namespaces here to run it as root"|CI's container makes no user namespace
+tests/unit/cli/sandboxed.bats|bwrap --unshare-user --ro-bind / / /usr/bin/true 2>/dev/null || skip "no user namespaces here to make a sandbox in"|CI's container makes no user namespace
+tests/unit/cli/update-apply.bats|unshare -r true 2>/dev/null || skip "no user namespaces here to run it as root"|CI's container makes no user namespace
+tests/unit/hardware/profiles.bats|unshare -U --map-current-user --keep-caps -m true 2>/dev/null || skip "no user namespaces here to mount a small disk in"|CI's container makes no user namespace
+tests/unit/hardware/profiles.bats|[[ -n $group ]] || skip "no group here besides its own to give a file"|a user namespace (nova-verify's seal) maps one group alone; CI's builder is in users, which workflows.bats checks
+tests/unit/installer/boot-check.bats|unshare -r true 2>/dev/null || skip "no user namespaces here to run it as root"|CI's container makes no user namespace
+tests/unit/network/status.bats|[[ -n $wifi ]] || skip "no wireless interface on this computer"|CI's runner has no Wi-Fi card
+tests/unit/session/system-account.bats|unshare -U --map-user=963 --map-group=963 true 2>/dev/null || skip "no user namespaces here to be a system account in"|CI's container makes no user namespace
+tests/unit/shell/join-enterprise.bats|unshare -c true 2>/dev/null || skip "no user namespaces here (unshare -c)"|CI's container makes no user namespace
+tests/unit/shell/picture-copy.bats|bwrap --unshare-user --ro-bind / / /usr/bin/true 2>/dev/null || skip "no user namespaces here to make a sandbox in"|CI's container makes no user namespace
+tests/unit/tools/test-helper.bats|unshare -r true 2>/dev/null || skip "no user namespaces here"|CI's container makes no user namespace
