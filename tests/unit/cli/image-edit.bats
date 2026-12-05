@@ -1,0 +1,115 @@
+#!/usr/bin/env bats
+
+# nova-image-edit: the editor works on a copy of the image in a folder of its
+# own, and an edit saved there is moved beside the image under a name of its
+# own; nothing is read or written in Pictures by its name, where an app that
+# may write Pictures could have put a link. satty, the other editor,
+# nova-launch, setsid and the notification are stubs; nova-user-dir is
+# Nova's own.
+
+load ../test_helper
+
+setup() {
+  setup_scratch
+  export HOME=$SCRATCH/home CALLS=$SCRATCH/calls XDG_RUNTIME_DIR=$SCRATCH/run SHOTS=$SCRATCH/home/Shots
+  mkdir -p "$SCRATCH/bin" "$SHOTS"
+  mkdir -m 700 "$XDG_RUNTIME_DIR"
+  ln -s "$REPO_ROOT/src/cli/bin/nova-user-dir" "$SCRATCH/bin/"
+  echo PNG >"$SHOTS/shot.png"
+  echo 'my notes' >"$SCRATCH/victim"
+  stub setsid 'exec "$@"'
+  stub nova-launch '[[ $1 == -- ]] && shift; echo "launch $*" >>"$CALLS"; exec "$@"'
+  # satty saves its edit to --output-filename when $SCRATCH/edits is there,
+  # after running $SCRATCH/meanwhile, what an app does while it is open.
+  stub satty 'echo "satty $*" >>"$CALLS"; [[ ! -e $SCRATCH/meanwhile ]] || source "$SCRATCH/meanwhile"
+args=("$@"); for i in "${!args[@]}"; do [[ ${args[i]} == --output-filename && -e $SCRATCH/edits ]] && echo EDITED >"${args[i + 1]}"; done; true'
+  stub nova-notification-send 'echo "notify $*" >>"$CALLS"'
+  export PATH="$SCRATCH/bin:$PATH"
+}
+
+teardown() {
+  chmod -R u+w "$SCRATCH" 2>/dev/null || true
+  teardown_scratch
+}
+
+stub() { # name body
+  printf '#!/bin/bash\n%s\n' "$2" >"$SCRATCH/bin/$1"
+  chmod +x "$SCRATCH/bin/$1"
+}
+
+edit() { "$REPO_ROOT/src/cli/bin/nova-image-edit" "$@"; }
+
+@test "an edit is saved beside the image under the next free name, the image left as it is" {
+  touch "$SCRATCH/edits"
+  run edit "$SHOTS/shot.png"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SHOTS/shot.png")" = PNG ]
+  [ "$(cat "$SHOTS/shot-2.png")" = EDITED ]
+  # In a scope of its own, and satty on a copy which no app sees.
+  grep -qx "launch $REPO_ROOT/src/cli/bin/nova-image-edit --in-scope $SHOTS/shot.png" "$CALLS"
+  grep -qx "satty --filename $XDG_RUNTIME_DIR/nova-image-edit\.[A-Za-z0-9]\{6\}/edit/shot\.png --output-filename $XDG_RUNTIME_DIR/nova-image-edit\.[A-Za-z0-9]\{6\}/edit/shot\.png --copy-command wl-copy --disable-notifications" "$CALLS"
+  grep -qx "notify -- Edited image saved $SHOTS/shot-2.png --exec nautilus --select $SHOTS/shot-2.png" "$CALLS"
+  [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
+}
+
+@test "nothing saved, nothing moved" {
+  run edit "$SHOTS/shot.png"
+  [ "$status" -eq 0 ]
+  [ "$(ls "$SHOTS")" = shot.png ]
+  fails grep -q '^notify' "$CALLS"
+  [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
+}
+
+# An app given Pictures that swaps the screenshot for a link before Edit is
+# clicked: satty wrote its edit through it, over the file it led to.
+@test "a link swapped in before Edit leaves its target intact" {
+  touch "$SCRATCH/edits"
+  ln -sf "$SCRATCH/victim" "$SHOTS/shot.png"
+  run edit "$SHOTS/shot.png"
+  [ "$status" -eq 1 ]
+  [ "$(cat "$SCRATCH/victim")" = 'my notes' ]
+  fails grep -q '^satty' "$CALLS"
+  grep -qx "notify -u critical -- The image was not opened $SHOTS/shot.png is not a file of its own: a link, or gone." "$CALLS"
+  [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
+}
+
+@test "a link swapped in while it is edited is not written through" {
+  touch "$SCRATCH/edits"
+  echo '/usr/bin/ln -sf "$SCRATCH/victim" "$SHOTS/shot.png"' >"$SCRATCH/meanwhile"
+  run edit "$SHOTS/shot.png"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SCRATCH/victim")" = 'my notes' ]
+  [ "$(cat "$SHOTS/shot-2.png")" = EDITED ]
+  [[ -f $SHOTS/shot-2.png && ! -L $SHOTS/shot-2.png ]]
+}
+
+@test "an edit that cannot be moved in is kept, and where it is said" {
+  touch "$SCRATCH/edits"
+  chmod a-w "$SHOTS"
+  run edit "$SHOTS/shot.png"
+  [ "$status" -eq 1 ]
+  copy=$(echo "$XDG_RUNTIME_DIR"/nova-image-edit.*/edit/shot.png)
+  [ "$(cat "$copy")" = EDITED ]
+  grep -qx "notify -u critical -- The edited image was not saved It could not be put into $SHOTS; it is kept in $copy until you log out." "$CALLS"
+}
+
+@test "another editor gets the copy; a folder and a name given are where the edit goes" {
+  stub pinta 'echo "pinta $*" >>"$CALLS"; echo PINTA >"$1"'
+  mkdir "$SCRATCH/Pictures"
+  run edit "$SHOTS/shot.png" pinta "$SCRATCH/Pictures" clip.png
+  [ "$status" -eq 0 ]
+  grep -qx "pinta $XDG_RUNTIME_DIR/nova-image-edit\.[A-Za-z0-9]\{6\}/edit/clip\.png" "$CALLS"
+  [ "$(cat "$SCRATCH/Pictures/clip.png")" = PINTA ]
+  [ "$(ls "$SHOTS")" = shot.png ]
+  NOVA_SCREENSHOT_EDITOR=pinta run edit "$SHOTS/shot.png" ""
+  [ "$(cat "$SHOTS/shot-2.png")" = PINTA ]
+}
+
+@test "no image, or a name with a folder in it, is a usage error" {
+  for args in "" "$SCRATCH/none.png" "--in-scope" "--in-scope $SHOTS/shot.png satty $SHOTS a/b.png"; do
+    # shellcheck disable=SC2086 # the words of each case
+    run edit $args
+    [ "$status" -eq 2 ]
+  done
+  fails grep -q '^satty' "$CALLS"
+}

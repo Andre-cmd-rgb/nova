@@ -58,8 +58,12 @@ web='https?://[^[:space:]"'\''<>]+'
 domain='^[[:space:]]*([[:alnum:]][[:alnum:].-]+\.[[:alpha:]]{2,})(/[^[:space:]]*)?[[:space:]]*$'
 case $kind in
   image)
+    # An edit saved goes into Pictures, under the time it is opened: the
+    # image's own folder is the history's, whose files go with their entries.
     [[ -r $held ]] || exit 1
-    exec nova-image-edit "$held"
+    extension=''
+    if [[ ${held##*/} == ?*.* ]]; then extension=.${held##*.}; fi
+    exec nova-image-edit "$held" "" "$(nova-user-dir PICTURES)" "clipboard-$(date +%Y-%m-%d_%H-%M-%S)$extension"
     ;;
   text)
     if [[ $held =~ $web ]]; then
