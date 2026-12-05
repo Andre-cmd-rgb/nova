@@ -741,9 +741,10 @@ BATS
 
 # What bats skipped in CI's strict run, read from its report by
 # tools/skips-check in the step right after, which fails on a skip whose
-# words allowed-skips.txt does not have, or that more tests took than it
-# allows: a skip from a variable, a $( ) or an eval, which the tests above
-# cannot read.
+# file and words allowed-skips.txt does not have, or that more of the
+# file's tests took than it allows: a skip from a variable, a $( ) or an
+# eval, which the tests above cannot read. make test writes that report
+# with tools/bats-report, which names each test's file.
 @test "CI checks what bats skipped in each part of its strict run, in the step after it" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml report after
   # Each unit part's report by a name of its own under out/tests, as the
@@ -760,6 +761,10 @@ BATS
   # failing the job, or that runs in another part or only now and then,
   # would check nothing.
   [ "$(grep -E '^ *(continue-on-error|if):' <<<"$after")" = "        if: matrix.part == 'unit'" ]
+  # The report names each test's file, as skips-check needs.
+  run make -s -n -C "$REPO_ROOT" test BATS_REPORT=/nonexistent/report
+  [ "$status" -eq 0 ]
+  [[ $output == *"BATS_REPORT_FILENAME=report.tap bats "*" --report-formatter "*"/tools/bats-report --output /nonexistent/report "* ]]
 }
 
 # shell-smoke skips the boot lock where the lock's PAM service is not in

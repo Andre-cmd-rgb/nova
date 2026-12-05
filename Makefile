@@ -135,15 +135,15 @@ TEST_PART = $(TEST_LOG)/unit-$(subst /,of,$(TEST_SHARD))
 # No stdin of the caller's: CI gives the tests none, and a stub or a program
 # that read one here (a terminal, a pipe that stays open) made a test wait
 # for good on one machine and pass on the other. BATS_REPORT=<dir> keeps
-# bats' report of the run as well, in <dir>/report.tap, for CI's
-# tools/skips-check.
+# bats' report of the run as well, in <dir>/report.tap, with the file of
+# each test (tools/bats-report), for CI's tools/skips-check.
 test:
 	@set -e; files=$$(tools/test-shards $(TEST_SHARD) $(UNIT_TESTS)); \
 	bats=$$(printf '%s\n' $$files | grep '\.bats$$') || { echo "make test: part $(TEST_SHARD) has no bats file" >&2; exit 2; }; \
 	$(if $(TEST_LOG),mkdir -p $(TEST_LOG); printf '%s\n' $$files >$(TEST_PART).list; export PARALLEL='--joblog $(TEST_PART).joblog';) \
 	$(if $(BATS_REPORT),mkdir -p $(BATS_REPORT);) \
 	echo "bats, part $(TEST_SHARD): $$(printf '%s\n' $$bats | wc -l) files"; \
-	bats $(if $(BATS_JOBS),--jobs $(BATS_JOBS) --no-parallelize-within-files) $(if $(BATS_REPORT),--report-formatter tap --output $(BATS_REPORT)) $$bats </dev/null; \
+	$(if $(BATS_REPORT),BATS_REPORT_FILENAME=report.tap) bats $(if $(BATS_JOBS),--jobs $(BATS_JOBS) --no-parallelize-within-files) $(if $(BATS_REPORT),--report-formatter $(CURDIR)/tools/bats-report --output $(BATS_REPORT)) $$bats </dev/null; \
 	for t in $$files; do \
 	  case $$t in *.bats) continue ;; esac; \
 	  echo "$$t"; start=$$(date +%s.%N); bash "$$t" >/dev/null </dev/null; \
