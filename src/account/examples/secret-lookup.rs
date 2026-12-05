@@ -27,7 +27,7 @@ const SERVICE_IFACE: &str = "org.freedesktop.Secret.Service";
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     if words.is_empty() || !words.len().is_multiple_of(2) {
-        eprintln!("usage: secret-lookup <attribute> <value>...");
+        eprintln!("Usage: secret-lookup <attribute> <value>...");
         std::process::exit(2);
     }
     if let Err(error) = lookup(&words) {
