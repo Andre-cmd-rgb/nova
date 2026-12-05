@@ -314,3 +314,46 @@ UNIT
   [ "$(sc is-active graphical-session.target)" = inactive ]
   [ "$(sc show -p Result --value nova-test-stops-badly.service)" = exit-code ]
 }
+
+# A daemon of Nova's that crashes in a loop, as a unit of the test's manager:
+# <name>.service runs <command>, and systemd starts it again <restartsec>
+# seconds after each failure.
+crashing() { # name restartsec command (no single quote in it)
+  printf "[Service]\nType=exec\nExecStart=/bin/sh -c '%s'\nRestart=on-failure\nRestartSec=%s\n" "$3" "$2" >"$SCRATCH/units/$1.service"
+}
+
+# How many notifications have named it.
+said_of() { touch "$SCRATCH/said"; grep -c -- "$1" "$SCRATCH/said" || true; }
+
+# Up three seconds, then failed, and started again two seconds later: when
+# the doctor looks, three seconds after each failure, it is running again.
+@test "a daemon that crashes after a few seconds of running is said within about twenty seconds" {
+  manager
+  local start=$SECONDS
+  crashing nova-test-slow 2 'sleep 3; exit 1'
+  sc daemon-reload
+  sc start nova-test-slow.service
+  for _ in $(seq 30); do
+    (($(said_of nova-test-slow) == 0)) || break
+    sleep 1
+  done
+  echo "said after $((SECONDS - start)) s, $(sc show -p NRestarts --value nova-test-slow.service) restarts"
+  sc stop nova-test-slow.service
+  (($(said_of nova-test-slow) == 1))
+  ((SECONDS - start <= 25))
+}
+
+# Two at once, so that a look nearly always finds one of them running: that
+# is no recovery, and each is said once.
+@test "two daemons crashing at once are said once each" {
+  manager
+  crashing nova-test-fast 2 'exit 1'
+  crashing nova-test-mid 5 'sleep 2; exit 1'
+  sc daemon-reload
+  sc start nova-test-fast.service nova-test-mid.service || true
+  sleep 45
+  echo "fast $(said_of nova-test-fast), mid $(said_of nova-test-mid), $(runs) looks"
+  sc stop nova-test-fast.service nova-test-mid.service
+  (($(said_of nova-test-fast) == 1))
+  (($(said_of nova-test-mid) == 1))
+}
