@@ -1,10 +1,10 @@
 -- Nova: sound moves to a new output as it is plugged in, as on a Mac. That
 -- is a display's speakers (HDMI or DisplayPort, on any graphics card, through
--- a dock or a USB-C cable too), or a USB output: a dock's own sound, a USB
--- headset or DAC. It moves only from the computer's own speakers, or from no
--- output: headphones, Bluetooth, a USB headset or a display in use keep it.
--- When the new output goes, sound goes back to the output before it, and a
--- choice made after it is kept.
+-- a dock or a USB-C cable too), or a USB headset; never a dock's own sound,
+-- whose jack may have nothing in it. It moves only from the computer's own
+-- speakers, or from no output: headphones, Bluetooth, a USB headset or a
+-- display in use keep it. When the new output goes, sound goes back to the
+-- output before it, and a choice made after it is kept.
 --
 -- WirePlumber does the last two by itself: it keeps the outputs chosen, the
 -- newest first (default.configured.audio.sink and its history, in
@@ -114,9 +114,16 @@ local function is_builtin_speakers (props, devices_om)
   return props ["device.form-factor"] == "internal"
 end
 
+-- A USB output worn on the head, by its form factor: udev's sound rules give
+-- it from the device's name (78-sound-card.rules), and WirePlumber hands it
+-- on to the output. A dock's own sound, a DAC or a USB speaker is none of
+-- these, nor is a headset whose name does not say so: chosen once in
+-- Settings, WirePlumber's history brings that one back by itself.
+local HEADSETS = { headset = true, headphone = true, handset = true }
+
 -- What kind of new output a node of the default's candidates is: "display",
--- "usb", or nil for any other (the laptop's speakers, Bluetooth, a filter's
--- sink); and the name it is offered under. A display's port counts once a
+-- "headset", or nil for any other (the laptop's speakers, Bluetooth, a dock's
+-- sound, a filter's sink); and the name it is offered under. A display's port counts once a
 -- monitor is on it, as its jack says ("yes"), never on an unknown: a card
 -- that cannot tell would have its port taken for a display at every start.
 local function classify (props, devices_om)
@@ -132,8 +139,8 @@ local function classify (props, devices_om)
     local monitor = route_info (route.info, "device.product.name") or ""
     return "display", name .. "|" .. monitor
   end
-  if props ["device.bus"] == "usb" then
-    return "usb", name
+  if props ["device.bus"] == "usb" and HEADSETS [props ["device.form-factor"] or ""] then
+    return "headset", name
   end
   return nil
 end
@@ -169,8 +176,7 @@ SimpleEventHook {
     local source = event:get_source ()
     local devices_om = source:call ("get-object-manager", "device")
     -- Every new output is offered once; of those that came together (a
-    -- dock's display and its own sound), a display's first, then the higher
-    -- priority.
+    -- monitor and a headset), a display's first, then the higher priority.
     local best, best_rank, changed = nil, nil, false
     for _, node in ipairs (available) do
       local kind, offer = classify (node, devices_om)
