@@ -449,8 +449,16 @@ export HOME=$work/home XDG_CONFIG_HOME=$work/home/.config GIT_CONFIG_GLOBAL=/dev
 # change what TLS and the recipe's checksums check.
 own_env=(env -i "PATH=$PATH" "HOME=$HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" GIT_CONFIG_GLOBAL=/dev/null
   "TMPDIR=$work/tmp" PKGEXT=.pkg.tar)
-for name in LANG LC_ALL TERM GIT_TERMINAL_PROMPT http_proxy https_proxy no_proxy all_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY; do
+for name in TERM GIT_TERMINAL_PROMPT http_proxy https_proxy no_proxy all_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY; do
   [[ -z ${!name:-} ]] || own_env+=("$name=${!name}")
+done
+# The locale, a setting at a time: LANG, LC_ALL and each of glibc's
+# categories by name (a session may set LC_CTYPE alone), and no other LC_
+# variable. Each value is a locale's name: one with a slash in it is a
+# folder glibc loads the locale's files from, into git, makepkg and the
+# compilers they run.
+for name in LANG LC_ALL LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION; do
+  [[ ! ${!name:-} =~ ^[A-Za-z0-9_.@-]+$ ]] || own_env+=("$name=${!name}")
 done
 git() { "${own_env[@]}" git "$@"; }
 # Nor the recipe's own attributes (its .gitattributes): git reads them from

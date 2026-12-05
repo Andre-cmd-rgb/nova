@@ -835,6 +835,43 @@ build_stub() {
   done <"$SCRATCH/seen"
 }
 
+# review189: only LANG and LC_ALL got through, so a session that sets
+# LC_CTYPE alone built in the C locale. Each of glibc's categories goes
+# through by name, as a locale's name; no other LC_ variable, and no folder
+# for glibc to load a locale's files from.
+@test "git and makepkg get the session's locale, a category at a time, as names alone" {
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  local category
+  stub git 'env | grep -E "^(LANG|LC_[A-Z_]*)=" | sed "s/^/git: /" >>"$SCRATCH/seen"; exec /usr/bin/git "$@"'
+  stub makepkg 'env | grep -E "^(LANG|LC_[A-Z_]*)=" | sed "s/^/makepkg: /" >>"$SCRATCH/seen"
+    name=${PWD##*/}; version=$(sed -n "s/^pkgver=//p" PKGBUILD)
+    if [[ $* == *--packagelist* ]]; then
+      echo "$PKGDEST/$name-$version-1-x86_64$PKGEXT"
+    else
+      : >"$PKGDEST/$name-$version-1-x86_64$PKGEXT"; echo "built $name $version" >>"$CALLS"
+    fi'
+  : >"$SCRATCH/seen"
+  env -u LANG -u LC_ALL LC_CTYPE=en_US.UTF-8 LC_NUMERIC=de_DE.UTF-8 LC_TIME=en_GB.UTF-8 LC_COLLATE=C \
+    LC_MONETARY=de_DE.ISO-8859-15@euro LC_MESSAGES=en_US.UTF-8 LC_PAPER=de_DE.UTF-8 LC_NAME=POSIX \
+    LC_ADDRESS=de_DE.UTF-8 LC_TELEPHONE=de_DE.UTF-8 LC_MEASUREMENT=sr_RS@latin \
+    LC_IDENTIFICATION=/home/someone/.local/share/locale/evil LC_TERMINAL=iTerm2 \
+    "$REPO_ROOT/src/cli/bin/nova-apps-install" --update --noconfirm
+  [ "$(built)" = "built google-chrome 142.0" ]
+  for category in LC_CTYPE=en_US.UTF-8 LC_NUMERIC=de_DE.UTF-8 LC_TIME=en_GB.UTF-8 LC_COLLATE=C \
+    LC_MONETARY=de_DE.ISO-8859-15@euro LC_MESSAGES=en_US.UTF-8 LC_PAPER=de_DE.UTF-8 LC_NAME=POSIX \
+    LC_ADDRESS=de_DE.UTF-8 LC_TELEPHONE=de_DE.UTF-8 LC_MEASUREMENT=sr_RS@latin; do
+    grep -qx "git: $category" "$SCRATCH/seen" || { echo "git lacks $category"; false; }
+    grep -qx "makepkg: $category" "$SCRATCH/seen" || { echo "makepkg lacks $category"; false; }
+  done
+  fails grep -E 'LC_IDENTIFICATION|LC_TERMINAL|LANG|LC_ALL' "$SCRATCH/seen"
+  # LANG and LC_ALL, which went through before, still do.
+  : >"$SCRATCH/seen"
+  echo "google-chrome 141.0-1" >"$INSTALLED"
+  LANG=it_IT.UTF-8 LC_ALL=C.UTF-8 "$REPO_ROOT/src/cli/bin/nova-apps-install" --update --noconfirm
+  grep -qx 'makepkg: LANG=it_IT.UTF-8' "$SCRATCH/seen"
+  grep -qx 'git: LC_ALL=C.UTF-8' "$SCRATCH/seen"
+}
+
 @test "--build builds into the folder, installs nothing and remembers nothing yet" {
   build_stub
   echo "google-chrome 141.0-1" >>"$INSTALLED"
