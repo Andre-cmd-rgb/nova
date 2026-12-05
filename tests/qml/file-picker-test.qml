@@ -244,6 +244,13 @@ ShellRoot {
     check(["Invoice.pdf" + " ".repeat(200) + ".desktop", " lead.txt", "trail.txt ", "dots.", "CON", "con.txt", "Lpt9.tar.gz", "\u00e9".repeat(128)].every(function (n) { return saving([n]) === null })
       && saving(["Invoice  2.pdf", "CONTRACT.pdf", "com10.txt", "\u00e9".repeat(127)]).files.length === 4,
       "so is one whose end a run of spaces pushes out of sight, one Windows and FAT refuse, one past 255 bytes (R153)")
+    var nits = ["Invoice.pdf" + "\u2800".repeat(78) + ".desktop", "\u2800lead.txt", "a\u06001.txt", "a\ufff9b\ufffb.txt", "a\ud80d\udc30b", "a\ud804\udcbd1",
+      "con .txt", "COM\u00b9", "lpt\u00b3.log", "CONIN$", "conout$.txt", "COM0"]
+    var nitsTaken = nits.filter(function (n) { return saving([n]) !== null })
+    var nitsKept = saving(["a\u2800\u2800b.txt", "CONINX.txt", "COM\u00b90.txt"])
+    check(nitsTaken.length === 0 && nitsKept !== null && nitsKept.files.length === 3,
+      "and one with Braille's blank as a run of spaces, a format mark, or a name Windows keeps for a device (recheck165): taken "
+      + JSON.stringify(nitsTaken) + ", kept " + (nitsKept ? nitsKept.files.length : "none"))
     // recheck165: the question before an answer through a link into a
     // hidden folder names the one link, and where it leads as the granted
     // paths say, each as one plain line; more than one such link is refused.

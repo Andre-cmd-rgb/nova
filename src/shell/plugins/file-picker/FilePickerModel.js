@@ -116,17 +116,25 @@ function plainPath(path) {
   return absolute(path) && path.split("/").indexOf("..") < 0
 }
 
-// The characters shown as nothing, from and to: Unicode's default
-// ignorables but for Persian's and emoji's joiners (U+200C, U+200D) and the
-// selector of an emoji's picture (U+FE0F); among them the marks that set
-// the direction of what follows, the spaces of no width, the soft hyphen
-// and the invisible tags. nova-sessiond's table, kind.rs's INVISIBLE (the
-// one nova-theme and the portal's card use too), is the same, which a test
-// of filechooser.rs's checks.
+// The characters shown as nothing, or that change how the text by them is
+// shown, from and to: Unicode's default ignorables but for Persian's and
+// emoji's joiners (U+200C, U+200D) and the selector of an emoji's picture
+// (U+FE0F), and its other format characters (the signs drawn over the
+// digits after them, an interlinear note's marks, the Egyptian
+// hieroglyphs' controls and blanks); among them the marks that set the
+// direction of what follows, the spaces of no width, the soft hyphen and
+// the invisible tags. nova-sessiond's table, kind.rs's INVISIBLE (the one
+// nova-theme and the portal's card use too), is the same, which a test of
+// filechooser.rs's checks.
 var INVISIBLE = [
   [0x00AD, 0x00AD],
   [0x034F, 0x034F],
+  [0x0600, 0x0605],
   [0x061C, 0x061C],
+  [0x06DD, 0x06DD],
+  [0x070F, 0x070F],
+  [0x0890, 0x0891],
+  [0x08E2, 0x08E2],
   [0x115F, 0x1160],
   [0x17B4, 0x17B5],
   [0x180B, 0x180F],
@@ -138,7 +146,10 @@ var INVISIBLE = [
   [0xFE00, 0xFE0E],
   [0xFEFF, 0xFEFF],
   [0xFFA0, 0xFFA0],
-  [0xFFF0, 0xFFF8],
+  [0xFFF0, 0xFFFB],
+  [0x110BD, 0x110BD],
+  [0x110CD, 0x110CD],
+  [0x13430, 0x13455],
   [0x1BCA0, 0x1BCA3],
   [0x1D173, 0x1D17A],
   [0xE0000, 0xE0FFF]
@@ -196,12 +207,15 @@ var SPACES = [0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x20
 // (filechooser.rs's name_problem()): not empty, no dot-file's (.gitconfig),
 // no "/", no longer than a file's 255 bytes, no character the window could
 // not show as it is (unseen), no run of three spaces that could push its
-// end out of sight, no space first or last nor dot last, and none Windows
-// keeps for a device (CON, nul.txt), which a FAT drive refuses.
+// end out of sight, no space first or last nor dot last, Braille's blank
+// (U+2800) counted as a space, and none Windows keeps for a device (CON,
+// nul.txt), which a FAT drive refuses.
 function plainName(name) {
-  return typeof name === "string" && name !== "" && name.charAt(0) !== "." && name.indexOf("/") < 0
-    && utf8Length(name) <= 255 && !unseen(name) && name.indexOf("   ") < 0
-    && !/^ | $|\.$/.test(name) && !windowsDevice(name)
+  if (typeof name !== "string") return false
+  var spaced = name.replace(/\u2800/g, " ")
+  return name !== "" && name.charAt(0) !== "." && name.indexOf("/") < 0
+    && utf8Length(name) <= 255 && !unseen(name) && spaced.indexOf("   ") < 0
+    && !/^ | $/.test(spaced) && !/\.$/.test(name) && !windowsDevice(name)
 }
 
 // The bytes <text> takes in UTF-8, as the system counts a name.
@@ -211,10 +225,13 @@ function utf8Length(text) {
   }, 0)
 }
 
-// Whether <name>, up to its first dot, is one Windows keeps for a device,
-// in any case: CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9.
+// Whether <name>, up to its first dot and but for the spaces before it
+// (Windows reads "con .txt" as CON), is one Windows keeps for a device, in
+// any case: CON, PRN, AUX, NUL, CONIN$, CONOUT$, and COM and LPT each with
+// a digit or a superscript 1, 2 or 3 (COM0, COM¹), as filechooser.rs's
+// windows_device().
 function windowsDevice(name) {
-  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name.split(".")[0])
+  return /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])$/i.test(name.split(".")[0].replace(/ +$/, ""))
 }
 
 function list(value) {
