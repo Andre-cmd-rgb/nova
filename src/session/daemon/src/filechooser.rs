@@ -48,7 +48,7 @@
 //! (inhibit.rs): one bus name, one connection.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
@@ -95,6 +95,11 @@ const REMEMBERED: usize = 50;
 pub const STRING: usize = 256;
 /// The most globs the window is given, every filter's together.
 const GLOBS: usize = 4096;
+/// The most rules (a glob or a MIME type each) read of one filter, and of
+/// every filter together: 50 000 rules of text/plain held the portal, and
+/// every app's call to it, for 27 s.
+const RULES: usize = 256;
+const ALL_RULES: usize = 1024;
 /// The longest path the window is given: the system's own limit.
 const PATH_MAX: usize = 4096;
 /// The most names SaveFiles saves at once: as many as the window lists
@@ -246,12 +251,21 @@ impl Pick {
 
 // ---- the MIME database ---------------------------------------------------------
 
-/// The shared MIME database's globs, aliases and subtypes.
+/// The shared MIME database's globs, aliases and subtypes, and what is
+/// found from them once, so that a type's globs are found from the type
+/// down rather than by asking every type whether it is one (0.5 ms each,
+/// against a thousand types).
 #[derive(Debug, Default)]
 pub struct Mime {
     globs: BTreeMap<String, Vec<String>>,
     aliases: HashMap<String, String>,
     parents: HashMap<String, Vec<String>>,
+    /// Each type's direct subtypes, by their real names.
+    children: HashMap<String, Vec<String>>,
+    /// Every type known, by the part before its "/".
+    majors: HashMap<String, Vec<String>>,
+    /// The globs of each type, by its real name.
+    own: HashMap<String, Vec<String>>,
 }
 
 impl Mime {
@@ -286,6 +300,7 @@ impl Mime {
                 }
             }
         }
+        mime.index();
         mime
     }
 
@@ -293,48 +308,82 @@ impl Mime {
         self.aliases.get(kind).map_or(kind, String::as_str)
     }
 
-    /// Whether <kind> is <wanted> or one of its subtypes; "image/*" stands
-    /// for every image type.
-    fn is_a(&self, kind: &str, wanted: &str) -> bool {
-        let mut seen = BTreeSet::new();
-        let mut todo = vec![kind.to_owned()];
-        while let Some(kind) = todo.pop() {
-            let kind = self.canonical(&kind).to_owned();
-            if !seen.insert(kind.clone()) {
+    /// The subtypes, the types by their major part and each type's globs,
+    /// by the types' real names (an alias is its type).
+    fn index(&mut self) {
+        let mut kinds = BTreeSet::new();
+        let mut children: HashMap<String, Vec<String>> = HashMap::new();
+        for (kind, globs) in &self.globs {
+            let kind = self.canonical(kind).to_owned();
+            let own: &mut Vec<String> = self.own.entry(kind.clone()).or_default();
+            for glob in globs {
+                if !own.contains(glob) {
+                    own.push(glob.clone());
+                }
+            }
+            kinds.insert(kind);
+        }
+        for (kind, parents) in &self.parents {
+            // A type's parents are looked up by its real name only.
+            if self.canonical(kind) != kind {
                 continue;
             }
-            let matches = match wanted.strip_suffix("/*") {
-                Some(major) => kind.split('/').next() == Some(major),
-                None => kind == wanted,
-            };
-            if matches {
-                return true;
-            }
-            // Every text type is text/plain to GTK, as the spec says.
-            if wanted == "text/plain" && kind.starts_with("text/") {
-                return true;
-            }
-            if let Some(parents) = self.parents.get(&kind) {
-                todo.extend(parents.iter().cloned());
+            kinds.insert(kind.clone());
+            for parent in parents {
+                let parent = self.canonical(parent).to_owned();
+                kinds.insert(parent.clone());
+                children.entry(parent).or_default().push(kind.clone());
             }
         }
-        false
+        for kind in kinds {
+            let major = kind.split('/').next().unwrap_or_default().to_owned();
+            self.majors.entry(major).or_default().push(kind);
+        }
+        self.children = children;
     }
 
-    /// The globs of <wanted> and its subtypes.
+    /// The globs of <wanted> and its subtypes, as GTK matches it: with its
+    /// aliases and every type under it, "image/*" every image type, and
+    /// text/plain every text type, as the spec says.
+    #[cfg(test)]
     pub fn globs_of(&self, wanted: &str) -> Vec<String> {
+        self.globs_past(wanted, &mut HashSet::new())
+    }
+
+    /// As globs_of(), but for the types in <seen>, whose globs a filter has
+    /// already, and so those under them too; adds the types it finds to
+    /// <seen>. A filter's rules together find each type once, however many
+    /// name it or a type above it.
+    fn globs_past(&self, wanted: &str, seen: &mut HashSet<String>) -> Vec<String> {
         if wanted == "*" || wanted == "*/*" || wanted == "application/octet-stream" {
             return vec!["*".into()];
         }
         let wanted = self.canonical(wanted);
-        let mut out = Vec::new();
-        for (kind, globs) in &self.globs {
-            if self.is_a(kind, wanted) {
-                for glob in globs {
-                    if !out.contains(glob) {
-                        out.push(glob.clone());
-                    }
+        let major = |m: &str| self.majors.get(m).map_or(&[][..], Vec::as_slice);
+        let mut todo: Vec<&str> = match wanted.strip_suffix("/*") {
+            Some(m) => major(m).iter().map(String::as_str).collect(),
+            None if wanted == "text/plain" => major("text")
+                .iter()
+                .map(String::as_str)
+                .chain([wanted])
+                .collect(),
+            None => vec![wanted],
+        };
+        let mut found = BTreeSet::new();
+        while let Some(kind) = todo.pop() {
+            if !seen.contains(kind) {
+                seen.insert(kind.to_owned());
+                found.insert(kind);
+                if let Some(children) = self.children.get(kind) {
+                    todo.extend(children.iter().map(String::as_str));
                 }
+            }
+        }
+        let mut out: Vec<String> = Vec::new();
+        let mut listed = HashSet::new();
+        for glob in found.into_iter().filter_map(|k| self.own.get(k)).flatten() {
+            if listed.insert(glob) {
+                out.push(glob.clone());
             }
         }
         out
@@ -437,14 +486,28 @@ fn unmnemonic(text: &str) -> String {
     out
 }
 
-/// A filter, (sa(us)): its name, and its patterns (0 a glob, 1 a MIME type).
-fn filter(value: &Value, mime: &dyn Fn() -> Rc<Mime>) -> Option<Filter> {
+/// A filter, (sa(us)): its name, and its patterns (0 a glob, 1 a MIME
+/// type), at most `RULES` of them and <budget> (what is left of
+/// `ALL_RULES`) read, a pattern given twice read once, and at most 2000
+/// globs kept. None once the budget is spent.
+fn filter(value: &Value, mime: &dyn Fn() -> Rc<Mime>, budget: &mut usize) -> Option<Filter> {
     let Value::Struct(fields) = value.unvariant() else {
         return None;
     };
+    if *budget == 0 {
+        return None;
+    }
     let name = fields.first()?.as_str()?.to_owned();
     let mut globs = Vec::new();
-    for rule in fields.get(1)?.as_list()? {
+    let mut kept = HashSet::new();
+    let mut read = HashSet::new();
+    let mut types = HashSet::new();
+    let mut db: Option<Rc<Mime>> = None;
+    for rule in fields.get(1)?.as_list()?.iter().take(RULES) {
+        if *budget == 0 {
+            break;
+        }
+        *budget -= 1;
         let Value::Struct(rule) = rule else { continue };
         let (Some(kind), Some(pattern)) = (
             rule.first().and_then(Value::as_u64),
@@ -452,18 +515,22 @@ fn filter(value: &Value, mime: &dyn Fn() -> Rc<Mime>) -> Option<Filter> {
         ) else {
             continue;
         };
+        // A pattern too long to be given back is none; one read already
+        // adds nothing.
+        if !fits(pattern) || !read.insert((kind, pattern)) {
+            continue;
+        }
         let found = match kind {
             0 => vec![pattern.to_owned()],
-            1 => mime().globs_of(pattern),
+            1 => db.get_or_insert_with(mime).globs_past(pattern, &mut types),
             _ => continue,
         };
         for glob in found {
-            if !glob.is_empty()
-                && !glob.contains('/')
-                && fits(&glob)
-                && !globs.contains(&glob)
-                && globs.len() < 2000
-            {
+            if globs.len() >= 2000 {
+                break;
+            }
+            if !glob.is_empty() && !glob.contains('/') && fits(&glob) && !kept.contains(&glob) {
+                kept.insert(glob.clone());
                 globs.push(glob);
             }
         }
@@ -745,18 +812,22 @@ pub fn pick(
     if mode == Mode::Open && flag("directory") {
         mode = Mode::Folder;
     }
+    let mut budget = ALL_RULES;
     let mut filters: Vec<Filter> = o
         .get("filters")
         .and_then(Value::as_list)
         .unwrap_or(&[])
         .iter()
         .take(64)
-        .filter_map(|f| filter(f, mime))
+        .filter_map(|f| filter(f, mime, &mut budget))
         .collect();
     if mode == Mode::Folder || mode == Mode::SaveFiles {
         filters.clear();
     }
-    let current = o.get("current_filter").and_then(|f| filter(f, mime));
+    let mut budget = RULES;
+    let current = o
+        .get("current_filter")
+        .and_then(|f| filter(f, mime, &mut budget));
     let mut chosen = None;
     if let Some(current) = current.filter(|_| mode == Mode::Open || mode == Mode::Save) {
         chosen = filters.iter().position(|f| f.name == current.name);
@@ -1799,6 +1870,12 @@ mod tests {
         Value::Struct(vec![Value::str(name), Value::Array("(us)".into(), rules)])
     }
 
+    /// A filter read alone, with every rule of `ALL_RULES` left to read.
+    fn read_filter(value: &Value, mime: &dyn Fn() -> Rc<Mime>) -> Option<Filter> {
+        let mut budget = ALL_RULES;
+        filter(value, mime, &mut budget)
+    }
+
     fn filters_value(filters: Vec<Value>) -> Value {
         Value::Array("(sa(us))".into(), filters)
     }
@@ -1849,7 +1926,7 @@ mod tests {
         let dir = scratch("fc-filters");
         let mime = Rc::new(Mime::load(&[mime_dir(&dir)]));
         let load = || mime.clone();
-        let f = filter(
+        let f = read_filter(
             &filter_value(
                 "Images",
                 vec![rule(1, "image/png"), rule(0, "*.[gG][iI][fF]")],
@@ -1864,9 +1941,9 @@ mod tests {
                 vec!["*.png".to_string(), "*.[gG][iI][fF]".to_string()]
             )
         );
-        let f = filter(&filter_value("", vec![rule(0, "*.md")]), &load).unwrap();
+        let f = read_filter(&filter_value("", vec![rule(0, "*.md")]), &load).unwrap();
         assert_eq!(f.name, "*.md");
-        let f = filter(&filter_value("Sound", vec![rule(1, "audio/flac")]), &load).unwrap();
+        let f = read_filter(&filter_value("Sound", vec![rule(1, "audio/flac")]), &load).unwrap();
         assert_eq!(f.globs, ["*"]);
 
         let given = Value::Array(
@@ -1905,6 +1982,157 @@ mod tests {
             ("Encoding", "utf8")
         );
         assert_eq!((read[1].options.len(), read[1].value.as_str()), (0, "true"));
+    }
+
+    /// A MIME type of a database the size of the system's: a thousand,
+    /// a third text types (subtypes of text/plain), the rest in chains of
+    /// subtypes 333 long.
+    fn kind_of(i: usize) -> String {
+        match i % 3 {
+            0 => format!("text/x-t{i}"),
+            1 => format!("application/x-a{i}"),
+            _ => format!("image/x-i{i}"),
+        }
+    }
+
+    fn big_mime(dir: &Path) -> Mime {
+        let data = dir.join("data");
+        fs::create_dir_all(data.join("mime")).unwrap();
+        let (mut globs, mut subclasses) = (String::new(), String::new());
+        for i in 0..1000 {
+            let kind = kind_of(i);
+            globs += &format!("50:{kind}:*.e{i}\n50:{kind}:*.f{i}\n");
+            if i % 3 == 0 {
+                subclasses += &format!("{kind} text/plain\n");
+            } else if i >= 3 {
+                subclasses += &format!("{kind} {}\n", kind_of(i - 3));
+            }
+        }
+        fs::write(data.join("mime/globs2"), globs).unwrap();
+        fs::write(data.join("mime/subclasses"), subclasses).unwrap();
+        Mime::load(&[data])
+    }
+
+    /// An app's filters are read from at most RULES rules each and
+    /// ALL_RULES in all, a pattern given twice once: 50 000 rules of
+    /// text/plain held the portal, and every app's call to it, for 27 s
+    /// (R130-F).
+    #[test]
+    fn fifty_thousand_rules_are_read_in_no_time() {
+        let dir = scratch("fc-rules");
+        let mime = Rc::new(big_mime(&dir));
+        let load = || mime.clone();
+        // What is found is what GTK finds: text/plain is every text type,
+        // a type is its subtypes, down a chain of them.
+        let text = mime.globs_of("text/plain");
+        assert_eq!(text.len(), 2 * 334);
+        assert!(text.contains(&"*.e999".to_owned()) && !text.contains(&"*.e1".to_owned()));
+        let chain = mime.globs_of("application/x-a4");
+        assert_eq!(chain.len(), 2 * 332);
+        assert!(chain.contains(&"*.f997".to_owned()) && !chain.contains(&"*.e1".to_owned()));
+        assert_eq!(mime.globs_of("image/*").len(), 2 * 333);
+        let rules = |n: usize, rule: &dyn Fn(usize) -> Value| (0..n).map(rule).collect::<Vec<_>>();
+        let pick_of = |filters: Vec<Value>| {
+            let options = Value::options(vec![("filters", filters_value(filters))]);
+            let request = Request {
+                mode: Mode::Open,
+                app_id: "",
+                title: "",
+                options: &options,
+            };
+            let started = Instant::now();
+            let p = pick(
+                &request,
+                &load,
+                &Memory::default(),
+                Vec::new(),
+                String::new(),
+                "/",
+            );
+            (p, started.elapsed())
+        };
+        let cases: Vec<(&str, Vec<Value>)> = vec![
+            (
+                "50 000 rules of text/plain",
+                vec![filter_value(
+                    "Text",
+                    rules(50_000, &|_| rule(1, "text/plain")),
+                )],
+            ),
+            (
+                "50 000 rules of a thousand types",
+                vec![filter_value(
+                    "All",
+                    rules(50_000, &|i| rule(1, &kind_of(i % 1000))),
+                )],
+            ),
+            (
+                "64 filters of 782 globs",
+                (0..64)
+                    .map(|f| {
+                        filter_value(
+                            &format!("F{f}"),
+                            rules(782, &|i| rule(0, &format!("*.{f}x{i}"))),
+                        )
+                    })
+                    .collect(),
+            ),
+            (
+                "64 filters of 782 chains",
+                (0..64)
+                    .map(|f| {
+                        filter_value(
+                            &format!("F{f}"),
+                            rules(782, &|i| rule(1, &kind_of(3 * i + 1))),
+                        )
+                    })
+                    .collect(),
+            ),
+        ];
+        for (what, filters) in cases {
+            let (p, took) = pick_of(filters);
+            assert!(took < Duration::from_millis(100), "{what}: {took:?}");
+            let globs: usize = p.filters.iter().map(|f| f.globs.len()).sum();
+            assert!(globs <= GLOBS, "{what}: {globs} globs");
+            eprintln!(
+                "{what}: {took:?}, {} filters, {globs} globs",
+                p.filters.len()
+            );
+        }
+        let (p, _) = pick_of(vec![filter_value(
+            "Text",
+            rules(50_000, &|_| rule(1, "text/plain")),
+        )]);
+        assert_eq!(p.filters[0].globs, text);
+        let (p, _) = pick_of(
+            (0..64)
+                .map(|f| {
+                    filter_value(
+                        &format!("F{f}"),
+                        rules(782, &|i| rule(0, &format!("*.{f}x{i}"))),
+                    )
+                })
+                .collect(),
+        );
+        assert_eq!(
+            p.filters.len(),
+            ALL_RULES / RULES,
+            "at most {ALL_RULES} rules in all"
+        );
+        assert!(p.filters.iter().all(|f| f.globs.len() == RULES));
+        // Wide types: at most GLOBS globs in all, the filters past them
+        // not shown.
+        let (p, _) = pick_of(
+            (0..8)
+                .map(|f| {
+                    filter_value(
+                        &format!("W{f}"),
+                        vec![rule(1, "image/*"), rule(0, &format!("*.w{f}"))],
+                    )
+                })
+                .collect(),
+        );
+        assert_eq!(p.filters.len(), GLOBS / (2 * 333 + 1));
     }
 
     #[test]
@@ -2657,7 +2885,11 @@ mod tests {
         assert!(short(&p.title) && short(&p.accept) && short(&p.app));
         assert!(short(&p.filters[0].name));
         assert_eq!(p.filters[0].globs, ["*.txt"], "a glob too long is dropped");
-        assert_eq!(p.filters.len(), 3, "at most {GLOBS} globs in all");
+        assert_eq!(p.filters.len(), 4);
+        assert!(
+            p.filters[1..].iter().all(|f| f.globs.len() == RULES),
+            "at most {RULES} rules of a filter are read"
+        );
         assert_eq!(
             p.choices.len(),
             1,
