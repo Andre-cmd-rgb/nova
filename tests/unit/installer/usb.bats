@@ -665,6 +665,39 @@ STUB
   done
 }
 
+# N1 of the review of 2026-12-04: a writer killed before its cleanup ran
+# (SIGKILL, a power cut) left its copy of the ISO, gigabytes, in /var/tmp.
+# Each writer locks its folder while it runs, and the next takes away every
+# such folder that no writer holds, and nothing else.
+@test "the copy a killed writer left behind is taken away by the next writer, and one a running writer holds is not" {
+  release_plan
+  local left held other holder i
+  run bash -c 'source "$1"; trap writer_cleanup EXIT; checked_iso "$2"; echo "$ISO_COPY_DIR"; kill -KILL $$' _ \
+    "$REPO_ROOT/installer/nova-usb" "$PLAN"
+  left=${lines[-1]}
+  [[ $left == "$NOVA_USB_ISO_COPIES"/nova-usb-iso.* && -f $left/nova-1.0.0-x86_64.iso ]]
+  # A running writer's, which it holds; one of another mode, which no
+  # writer made; and a link to the left one.
+  held=$(mktemp -d -p "$NOVA_USB_ISO_COPIES" nova-usb-iso.XXXXXX)
+  other=$(mktemp -d -p "$NOVA_USB_ISO_COPIES" nova-usb-iso.XXXXXX)
+  chmod 0755 "$other"
+  ln -s "$left" "$NOVA_USB_ISO_COPIES/nova-usb-iso.link"
+  flock -w 10 "$held" sleep 300 3>&- &
+  holder=$!
+  for ((i = 0; i < 100; i++)); do
+    flock -n "$held" true || break
+    sleep 0.05
+  done
+  ((i < 100))
+  check_as_writer
+  kill "$holder"
+  [ "$status" -eq 0 ]
+  [ ! -e "$left" ]
+  [ -d "$held" ] && [ -d "$other" ] && [ -L "$NOVA_USB_ISO_COPIES/nova-usb-iso.link" ]
+  # The new writer's own went at its end.
+  [ "$(ls -A "$NOVA_USB_ISO_COPIES" | wc -l)" -eq 3 ]
+}
+
 # What runs as root can only be read here: each writer checks its copy
 # before it touches the stick, and mounts that copy alone.
 @test "the writers mount no ISO but the copy checked_iso checked" {

@@ -572,10 +572,11 @@ main() {
 WORK=''
 UDEV_RULE=${NOVA_USB_UDEV_RULE:-/run/udev/rules.d/90-nova-usb.rules}
 # The writer's own copy of the ISO (checked_iso): its folder, made in
-# ISO_COPIES, which is on disk where /tmp is in memory, and the copy itself,
-# the only ISO the writer mounts.
+# ISO_COPIES, which is on disk where /tmp is in memory, the lock it holds on
+# that folder while it runs (drop_old_copies), and the copy itself, the only
+# ISO the writer mounts.
 ISO_COPIES=${NOVA_USB_ISO_COPIES:-/var/tmp}
-ISO_COPY_DIR='' ISO_CHECKED=''
+ISO_COPY_DIR='' ISO_COPY_LOCK='' ISO_CHECKED=''
 # A portable stick's writer: the installer's root (installer_up), the name
 # nova-install --portable opens the stick's encrypted partition under, and
 # where the installer's log is kept when it stops.
@@ -627,6 +628,19 @@ copy_file() { # file copy max
   dd if="$1" of="$2" iflag=nofollow,nonblock,count_bytes count=$(($3 + 1)) bs=1M conv=excl status=none 2>/dev/null
 }
 
+# A writer killed before its cleanup ran (SIGKILL, the power cut) left its
+# copy of the ISO behind, gigabytes for /var/tmp's month. Each writer holds
+# a lock on its folder for as long as it runs, and the next takes away every
+# such folder of root's that no writer holds (the review of 2026-12-04, N1).
+drop_old_copies() {
+  local dir
+  for dir in "$ISO_COPIES"/nova-usb-iso.*; do
+    [[ -d $dir && ! -L $dir && $(stat -c '%u %a' -- "$dir") == "$EUID 700" ]] || continue
+    flock -n "$dir" true 2>/dev/null || continue
+    rm -rf --one-file-system -- "$dir"
+  done
+}
+
 # The ISO the plan names, copied into a folder of root's own and checked
 # there; the copy is ISO_CHECKED, the only ISO the writer mounts. Where the
 # wizard checked it, in the account's cache or wherever --iso found it, any
@@ -656,7 +670,10 @@ checked_iso() { # plan
     [[ $name =~ ^nova-[0-9A-Za-z.+-]+-x86_64\.iso$ ]] || die "the plan is incomplete"
   fi
   mkdir -p -- "$ISO_COPIES"
+  drop_old_copies
   ISO_COPY_DIR=$(mktemp -d -p "$ISO_COPIES" nova-usb-iso.XXXXXX)
+  exec {ISO_COPY_LOCK}<"$ISO_COPY_DIR" && flock -n "$ISO_COPY_LOCK" ||
+    die "could not lock $ISO_COPY_DIR; nothing was written."
   dir=$ISO_COPY_DIR
   copy=$dir/$name
   info "Checking ${iso##*/}"
