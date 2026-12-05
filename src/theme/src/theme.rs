@@ -25,6 +25,13 @@ use crate::picture;
 use crate::sharp;
 use crate::template;
 
+/// The longest name a theme may have, in bytes (its letters are ASCII).
+/// Files are named after a theme: its preview, `<theme>.svg`, and the copies
+/// of Nova's wallpaper drawn for it, some 55 bytes longer as they are
+/// written; a file's name is 255 bytes at most, and one theme's preview
+/// that could not be written stopped the picker for every theme.
+const NAME_MOST: usize = 128;
+
 /// "Tokyo Night" and "tokyo-night" name the same theme.
 pub fn slug(name: &str) -> Result<String> {
     let slug = name.trim().to_lowercase().replace(' ', "-");
@@ -36,6 +43,12 @@ pub fn slug(name: &str) -> Result<String> {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'));
     if !valid {
         return Err(Error::usage(format!("invalid theme name '{name}'")));
+    }
+    if slug.len() > NAME_MOST {
+        return Err(Error::usage(format!(
+            "a theme's name is {NAME_MOST} characters at most, not {}",
+            slug.len()
+        )));
     }
     Ok(slug)
 }
@@ -111,7 +124,17 @@ pub fn list(paths: &Paths) -> Vec<String> {
         .filter_map(|e| e.ok())
         .filter(|e| has_colors(&e.path().join("colors.toml")))
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| slug(n).is_ok_and(|s| &s == n))
+        .filter(|n| match slug(n) {
+            Ok(s) => &s == n,
+            Err(e) => {
+                // Left out with a word, as the folder is named as a theme's
+                // could be: only too long.
+                if n.len() > NAME_MOST {
+                    eprintln!("nova-theme: themes/{n}: left out: {e}");
+                }
+                false
+            }
+        })
         .collect();
     names.sort();
     names.dedup();
@@ -731,5 +754,7 @@ mod tests {
         assert!(slug("../etc").is_err());
         assert!(slug("").is_err());
         assert!(slug(".hidden").is_err());
+        assert_eq!(slug(&"a".repeat(128)).unwrap(), "a".repeat(128));
+        assert!(slug(&"a".repeat(129)).is_err());
     }
 }
