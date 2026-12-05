@@ -234,19 +234,28 @@ flatpak_says() { # line...
 # Where a download of Flathub's broke off.
 OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
 
+# <seconds> on, before the next run: the two times kept in
+# flathub-auto-failing that much earlier, the days as they are.
+later() { # seconds
+  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing first latest days
+  read -r first latest days <"$failing"
+  echo "$((first - $1)) $((latest - $1)) $days" >"$failing"
+}
+
 @test "a run that fails says so, and the next tries again" {
-  local now first latest
+  local now first latest days
   now=$(date +%s)
   flatpak_says "Error: Failed to update org.kde.krita: Writing content object: fallocate: No space left on device"
   run autoupdate --run
   [ "$status" -eq 1 ]
   [[ $output == *"nova-apps-autoupdate: Flathub's apps could not all be updated: a later run tries again"* ]]
   [ ! -e "$XDG_STATE_HOME/nova/flathub-auto-updated" ]
-  # The first run since the last that updated them all, and the latest
-  # that could not, kept: this one both.
-  [[ $(cat "$XDG_STATE_HOME/nova/flathub-auto-failing") =~ ^[0-9]+\ [0-9]+$ ]]
-  read -r first latest <"$XDG_STATE_HOME/nova/flathub-auto-failing"
-  (( first >= now && latest == first ))
+  # The first run since the last that updated them all, the latest that
+  # could not, and on how many days runs could not, kept: this one both,
+  # on one day.
+  [[ $(cat "$XDG_STATE_HOME/nova/flathub-auto-failing") =~ ^[0-9]+\ [0-9]+\ 1$ ]]
+  read -r first latest days <"$XDG_STATE_HOME/nova/flathub-auto-failing"
+  (( first >= now && latest == first && days == 1 ))
 }
 
 # Its unit failed would say so in a notification (nova-doctor-services),
@@ -336,19 +345,19 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
 # a failure that passes every time: it is said once the apps have gone a
 # week without a run that updated them all.
 @test "a week without a run that updated them all, a failure that passes fails the unit; one that updates starts again" {
-  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing now first latest
+  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing now first latest days
   now=$(date +%s)
   flatpak_says "Error: Failed to update com.example.App: While fetching https://gone.example.org/repo/summary.idx: [6] Could not resolve hostname"
   run autoupdate --run
   [ "$status" -eq 0 ]
-  read -r first latest <"$failing"
+  read -r first latest days <"$failing"
   (( first >= now && latest == first ))
   # Six days on, the latest run three hours ago: the same, and this run is
   # the latest.
   echo "$((now - 6 * 86400)) $((now - 3 * 3600))" >"$failing"
   run autoupdate --run
   [ "$status" -eq 0 ]
-  read -r first latest <"$failing"
+  read -r first latest days <"$failing"
   (( first == now - 6 * 86400 && latest >= now ))
   # A week on: said, for Flathub's error and for the network gone alike.
   echo "$((now - 7 * 86400)) $((now - 3 * 3600))" >"$failing"
@@ -369,7 +378,7 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
   touch "$SCRATCH/flatpak-fails"
   run autoupdate --run
   [ "$status" -eq 0 ]
-  read -r first latest <"$failing"
+  read -r first latest days <"$failing"
   (( first >= now ))
 }
 
@@ -377,34 +386,43 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
 # off, or away), then a hiccup: no server gone for good. The week starts
 # again from it.
 @test "after a break of two days with no run that could not, the week starts again" {
-  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing now first latest
+  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing now first latest days
   now=$(date +%s)
   mkdir -p "${failing%/*}"
   flatpak_says "Error: Failed to update org.kde.krita: While fetching $OBJECT: [28] Timeout was reached"
-  # Eight days ago, and nothing since: a file with one time has it for both.
+  # Eight days ago, and nothing since: a file with one time has it for
+  # both, and with no days, one day. This run's is the second.
   echo $((now - 8 * 86400)) >"$failing"
   run autoupdate --run
   [ "$status" -eq 0 ]
-  read -r first latest <"$failing"
-  (( first >= now && latest == first ))
-  # The first eight days ago, the latest two days and a minute ago.
-  echo "$((now - 8 * 86400)) $((now - 2 * 86400 - 60))" >"$failing"
+  read -r first latest days <"$failing"
+  (( first >= now && latest == first && days == 2 ))
+  # The first eight days ago, the latest two days and a minute ago, runs
+  # that could not on two days.
+  echo "$((now - 8 * 86400)) $((now - 2 * 86400 - 60)) 2" >"$failing"
   run autoupdate --run
   [ "$status" -eq 0 ]
-  read -r first latest <"$failing"
-  (( first >= now && latest == first ))
+  read -r first latest days <"$failing"
+  (( first >= now && latest == first && days == 3 ))
   # The latest a day ago: the week goes on from the first, and is over.
-  echo "$((now - 8 * 86400)) $((now - 86400))" >"$failing"
+  echo "$((now - 8 * 86400)) $((now - 86400)) 2" >"$failing"
   run autoupdate --run
   [ "$status" -eq 1 ]
-  read -r first latest <"$failing"
-  (( first == now - 8 * 86400 && latest >= now ))
+  read -r first latest days <"$failing"
+  (( first == now - 8 * 86400 && latest >= now && days == 3 ))
+  # On three days: a failure that lasts. No break starts the week again.
+  echo "$((now - 8 * 86400)) $((now - 2 * 86400 - 60)) 3" >"$failing"
+  run autoupdate --run
+  [ "$status" -eq 1 ]
+  [[ $output == *"Flathub could not be reached, and Flathub's apps have not all been updated for a week"* ]]
+  read -r first latest days <"$failing"
+  (( first == now - 8 * 86400 && latest >= now && days == 4 ))
 }
 
 # A failure that passes, at every run of the timer, every three hours: no
 # break, and once a week has gone, the unit fails.
 @test "a failure that passes at every run, three hours apart, fails the unit once a week has gone" {
-  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing first latest runs=0
+  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing first latest days runs=0
   flatpak_says "Error: Failed to update com.example.App: While fetching https://gone.example.org/repo/summary.idx: [6] Could not resolve hostname"
   # The account's installation alone, as 57 runs take a while.
   : >"$SCRATCH/flatpak-system"
@@ -412,32 +430,74 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
     run autoupdate --run
     runs=$((runs + 1))
     ((status == 0)) || break
-    # Three hours on: the times kept, three hours earlier.
-    read -r first latest <"$failing"
-    echo "$((first - 3 * 3600)) $((latest - 3 * 3600))" >"$failing"
+    later $((3 * 3600))
   done
   [ "$status" -eq 1 ]
-  # The 57th: 56 times three hours, a week, after the first.
+  # The 57th: 56 times three hours, a week, after the first, on the 8th
+  # day from it.
   [ "$runs" -eq 57 ]
+  read -r first latest days <"$failing"
+  ((days == 8))
+}
+
+# A computer used on weekdays alone, off from Friday evening to Monday
+# morning, its timer's runs at 09:20, 12:20, 15:20 and 18:00. A failure
+# that passes at every one (a remote gone for good): said on the second
+# Monday, a week after the first, as the weekend starts no week again once
+# runs could not on three days.
+@test "a failure that passes at every run of a computer used on weekdays alone is said on the second Monday" {
+  local day slot runs=0 gaps=(10800 10800 9600 55200)
+  flatpak_says "Error: Failed to update com.example.App: While fetching https://gone.example.org/repo/summary.idx: [6] Could not resolve hostname"
+  : >"$SCRATCH/flatpak-system"
+  for day in 1 2 3 4 5 6 7 8 9 10; do
+    for slot in 0 1 2 3; do
+      run autoupdate --run
+      runs=$((runs + 1))
+      ((status == 0)) || break 2
+      # The weekend after Friday's last.
+      if ((day == 5 && slot == 3)); then later $((63 * 3600 + 1200)); else later "${gaps[slot]}"; fi
+    done
+  done
+  [ "$status" -eq 1 ]
+  [[ $output == *"Flathub could not be reached, and Flathub's apps have not all been updated for a week"* ]]
+  # The second Monday's first.
+  [ "$runs" -eq 21 ]
+}
+
+# A computer on every other day, a run 49 hours after the last: the first
+# runs start the week again, and from the third day on, none does. Said at
+# the 7th run, a week after the 3rd.
+@test "a failure that passes at a run every 49 hours is said once a week has gone from the third" {
+  local runs=0
+  flatpak_says "Error: Failed to update com.example.App: While fetching https://gone.example.org/repo/summary.idx: Server returned HTTP 404"
+  : >"$SCRATCH/flatpak-system"
+  while ((runs < 20)); do
+    run autoupdate --run
+    runs=$((runs + 1))
+    ((status == 0)) || break
+    later $((49 * 3600))
+  done
+  [ "$status" -eq 1 ]
+  [ "$runs" -eq 7 ]
 }
 
 # The clock was ahead when the first run failed, and has been set right
 # since: the week counts from now, not from a time still to come.
 @test "a first failure kept from a time still to come counts from now" {
-  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing now first latest
+  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing now first latest days
   now=$(date +%s)
   mkdir -p "${failing%/*}"
   echo $((now + 30 * 86400)) >"$failing"
   flatpak_says "Error: Failed to update org.kde.krita: While fetching $OBJECT: [28] Timeout was reached"
   run autoupdate --run
   [ "$status" -eq 0 ]
-  read -r first latest <"$failing"
+  read -r first latest days <"$failing"
   (( first >= now && first < now + 86400 && latest == first ))
   # The latest still to come: the same.
   echo "$((now - 86400)) $((now + 86400))" >"$failing"
   run autoupdate --run
   [ "$status" -eq 0 ]
-  read -r first latest <"$failing"
+  read -r first latest days <"$failing"
   (( first >= now && first < now + 86400 && latest == first ))
   # A week on from there, said.
   echo "$((now - 7 * 86400)) $((now - 3600))" >"$failing"
@@ -450,26 +510,26 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
 # unit), and read one with a zero before it as octal, or fail on its 8s
 # and 9s.
 @test "a first failure kept with too many digits counts from now, and one with a zero before it is read as decimal" {
-  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing now first latest
+  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing now first latest days
   now=$(date +%s)
   mkdir -p "${failing%/*}"
   echo 18446744073709551617 >"$failing"
   flatpak_says "Error: Failed to update org.kde.krita: While fetching $OBJECT: [28] Timeout was reached"
   run autoupdate --run
   [ "$status" -eq 0 ]
-  read -r first latest <"$failing"
+  read -r first latest days <"$failing"
   (( first >= now && first < now + 86400 ))
   # The latest so too.
   echo "$((now - 86400)) 18446744073709551617" >"$failing"
   run autoupdate --run
   [ "$status" -eq 0 ]
-  read -r first latest <"$failing"
+  read -r first latest days <"$failing"
   (( first >= now && first < now + 86400 ))
   # A day ago, with a zero before it: within the week, and kept as decimal.
   echo "0$((now - 86400))" >"$failing"
   run autoupdate --run
   [ "$status" -eq 0 ]
-  read -r first latest <"$failing"
+  read -r first latest days <"$failing"
   (( first == now - 86400 ))
   # A week ago, so: said.
   echo "0$((now - 7 * 86400)) 0$((now - 3600))" >"$failing"
