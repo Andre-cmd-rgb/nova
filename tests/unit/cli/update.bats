@@ -1512,9 +1512,19 @@ stop_run() { # file arguments...
 
 @test "the App Center's Stop between the build and the password: none is asked for" {
   build_chrome
-  # Stop comes as the root step is made ready (pacman -Q nova, just before).
-  stub pacman 'if [[ $1 == -Q && $2 == nova ]]; then touch "$SCRATCH/readying"; /usr/bin/sleep 1; fi
-    case $2 in google-chrome) echo "google-chrome 140.0-1" ;; *) echo "nova $(cat "$PKGVER")-1" ;; esac'
+  # Stop comes as the root step is made ready: just before it, the version
+  # of nova installed is read from pacman's database (nova-pacman-local),
+  # here through a library that wraps that read.
+  cat >"$SCRATCH/pacman-local-lib" <<EOF
+source "$REPO_ROOT/src/cli/nova-pacman-local"
+eval "real_\$(declare -f pacman_local_version)"
+pacman_local_version() {
+  [[ \$1 != nova ]] || { touch "$SCRATCH/readying"; /usr/bin/sleep 1; }
+  real_pacman_local_version "\$@"
+}
+EOF
+  export NOVA_PACMAN_LOCAL=$SCRATCH/pacman-local-lib
+  stub pacman 'case $2 in google-chrome) echo "google-chrome 140.0-1" ;; *) echo "nova $(cat "$PKGVER")-1" ;; esac'
   local status=0
   stop_run "$SCRATCH/readying" --apps-only || status=$?
   [ "$status" -eq 2 ]
