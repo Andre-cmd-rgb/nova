@@ -119,32 +119,32 @@ set_scale() { # scale asked
     exit 1
   fi
 
-  # GTK takes whole scales only, so a GDK_SCALE kept in monitors.lua (below)
-  # is the nearest whole one.
+  # GTK takes whole scales only, so the nova_gdk_scale an older monitors.lua
+  # keeps (below) is the nearest whole one.
   new=$(awk -v asked="$1" -v width="$width" -v height="$height" "$usable_scale"'
     BEGIN { s = sprintf("%g", usable(asked)); printf "%s %d\n", s, int(s + 0.5) }')
   read -r new gdk <<<"$new"
 
-  hyprctl eval "hl.monitor({ output = \"$monitor\", mode = \"${width}x${height}@${rate}\", position = \"auto\", scale = $new })" >/dev/null
+  # That display alone, through Nova's config (data/hypr/displays.lua): its
+  # rule at the new scale, where it was, and the displays settled after it.
+  # A plain rule where Nova's config is not loaded.
+  hyprctl eval "if nova and nova.displays and nova.displays.set_scale then nova.displays.set_scale(\"$monitor\", $new) else hl.monitor({ output = \"$monitor\", mode = \"${width}x${height}@${rate}\", position = \"auto\", scale = $new }) end" >/dev/null
   log_change "$2" "$new" || true
-  # A display Settings → Displays keeps settings for keeps this scale there,
-  # or its rule would bring back the old one at the next reload.
+  # Kept in Settings → Displays for that display, or the next load of the
+  # config would bring back the old one. The catch-all in monitors.lua is
+  # left as it is: a scale written there would hold every display to it,
+  # and none would get a scale for its size again.
   nova-monitor remember "$monitor" scale "$new" 2>/dev/null || true
   # X11 apps follow, now.
   nova-hyprland-x11-scale 2>/dev/null || true
 
-  # A monitors.lua still on Nova's catch-all rule takes the scale too, so it
-  # lasts past a restart.
+  # An older monitors.lua whose catch-all takes its scale from
+  # nova_monitor_scale is a scale for every display already; it follows.
   [[ -f $lua ]] || return 0
   if grep -q '^local nova_monitor_scale = ' "$lua"; then
     sed -i -E \
       -e "s|^local nova_monitor_scale = .*|local nova_monitor_scale = $new|" \
       -e "s|^local nova_gdk_scale = .*|local nova_gdk_scale = $gdk|" \
-      "$lua"
-  elif grep -Eq '^hl\.monitor\(\{ output = "", mode = "preferred", position = "auto", scale = ("auto"|[0-9.]+) \}\)' "$lua"; then
-    sed -i -E \
-      -e 's|^(hl\.monitor\(\{ output = "", mode = "preferred", position = "auto", scale = )[^ ]+( \}\))|\1'"$new"'\2|' \
-      -e 's|^hl\.env\("GDK_SCALE", ".*"\)|hl.env("GDK_SCALE", "'"$gdk"'")|' \
       "$lua"
   fi
 }
