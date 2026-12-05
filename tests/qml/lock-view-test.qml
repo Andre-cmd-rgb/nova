@@ -147,6 +147,16 @@ ShellRoot {
     if (view.listing) view.listing.statusChanged.connect(() => { if (view.listing.status === FolderListModel.Ready) reads++ })
     view.pictureThereChanged.connect(() => flips++)
     view.waitedChanged.connect(() => waitedAt = Date.now())
+    revealedAt = 0
+    fullAt = 0
+    between = false
+    const made = view
+    made.revealedChanged.connect(() => { if (made === view && made.revealed && !revealedAt) revealedAt = Date.now() })
+    made.shownChanged.connect(() => {
+      if (made !== view) return
+      if (made.shown > 0 && made.shown < 1) between = true
+      if (made.shown === 1 && !fullAt) fullAt = Date.now()
+    })
     return view
   }
 
@@ -156,6 +166,11 @@ ShellRoot {
   property int flips: 0
   // When the view's wait for a picture was over.
   property double waitedAt: 0
+  // How the view came in, followed as it did: when it was revealed, when it
+  // was shown whole, and whether it was ever shown in part on the way.
+  property double revealedAt: 0
+  property double fullAt: 0
+  property bool between: false
 
   // A file written beside the picture: its folder read again.
   function beside(name, what) {
@@ -305,9 +320,14 @@ ShellRoot {
       check(view.backdropShown && !view.revealed, "a fade: not shown before the window's first frame")
       until(() => view.revealed, "a fade: shown after the window's first frame")
     },
+    () => until(() => view.shown === 1, "a fade: faded in"),
+    // Followed as it came: a look made once it was revealed comes late on a
+    // loaded machine, and finds the fade already over. A fade is seen part
+    // way, or takes its time; the picture put up at once is neither.
     () => {
-      check(view.shown < 1, "a fade: the picture comes in, not at once (" + view.shown.toFixed(2) + ")")
-      until(() => view.shown === 1, "a fade: faded in")
+      check(revealedAt > 0 && fullAt > 0 && (between || fullAt - revealedAt >= 100),
+        "a fade: the picture comes in, not at once (" + (fullAt - revealedAt) + " ms" + (between ? ", seen part way" : "") + ")")
+      next()
     },
     () => grab(seen => {
       check(seen.drawn === seen.cells && seen.right - seen.left > 60, "a fade: then the finished view (" + seen.drawn + " cells, " + Math.round(seen.left) + ", " + Math.round(seen.right) + ")")
@@ -331,7 +351,8 @@ ShellRoot {
   // Polls <ok> every 50 ms until it holds or a hundred looks pass; a check
   // either way. The deadline is the same for every look, and long: it is how
   // long a loaded machine may take (a fade's frames drawn in software,
-  // there), not the check. What is about time is measured (waitedAt, madeAt).
+  // there), not the check. What is about time is measured (waitedAt, madeAt),
+  // and a fade followed as it comes (revealedAt, fullAt, between).
   Timer {
     id: poll
     interval: 50
