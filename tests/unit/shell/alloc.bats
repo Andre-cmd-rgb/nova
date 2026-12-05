@@ -216,6 +216,49 @@ EOF
   [[ $output == *"SHELL true APP app=0 preload=unset conf=unset"* ]]
 }
 
+@test "Quickshell's crash handler is off in the shell: a crash ends it, for nova-launch-shell to start again with the library, and nothing goes to ~/.cache" {
+  # The crash signals the shell catches, of SIGILL, SIGTRAP, SIGABRT, SIGBUS,
+  # SIGFPE and SIGSEGV (SigCgt's bits 3 to 7 and 10, 0x4f8), as it reads them
+  # itself; and whether the setting reaches an app.
+  cat >"$SCRATCH/shell/shell.qml" <<'EOF'
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+ShellRoot {
+  FileView {
+    id: status
+    path: "/proc/self/status"
+    blockLoading: true
+  }
+  Process {
+    running: true
+    command: ["sh", "-c", "echo \"${QS_DISABLE_CRASH_HANDLER-unset}\""]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var caught = status.text().match(/^SigCgt:\s*([0-9a-f]+)$/m)[1]
+        console.log("SHELL caught=" + (parseInt(caught.slice(-4), 16) & 0x4f8).toString(16)
+          + " set=" + (Quickshell.env("QS_DISABLE_CRASH_HANDLER") || "unset") + " APP " + text.trim())
+        Qt.quit()
+      }
+    }
+  }
+}
+EOF
+  run preloaded "$QS" -n -p "$SCRATCH/shell/shell.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [[ $output == *"SHELL caught=0 set=1 APP unset"* ]]
+  [[ $output == *"Crash handling disabled."* ]]
+  [ ! -e "$HOME_DIR/.cache/quickshell" ]
+  # Without the library, the handler is Quickshell's: each signal caught, to
+  # write ~/.cache/quickshell/crashes and start the shell again without it.
+  run plain "$QS" -n -p "$SCRATCH/shell/shell.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [[ $output == *"SHELL caught=4f8 set=unset APP unset"* ]]
+}
+
 @test "the shell reads no depth or stencil buffer for Qt, and an app it starts reads neither" {
   # Quickshell.env() reads through getenv(), as Qt does for these.
   cat >"$SCRATCH/shell/shell.qml" <<'EOF'

@@ -51,9 +51,13 @@ is a link or not the user's alone; Qt's own caches of shaders are off.
 These answers come before the environment's: the shell keeps to its own
 folder whatever the session sets for every other program's shaders. It
 takes itself out of `LD_PRELOAD` as it loads, so the apps the shell starts
-inherit none of it. A shell started without it, as Quickshell's crash
-handler starts it again, keeps no cache at all, by the DefaultEnv pragmas at
-the top of `shell.qml`.
+inherit none of it. A shell started without it keeps no cache at all, by
+the DefaultEnv pragmas at the top of `shell.qml`. It also turns Quickshell's
+crash handler off (`QS_DISABLE_CRASH_HANDLER`), which wrote its reports to
+`~/.cache/quickshell/crashes` and started the shell again without the
+library: a crash ends the shell, systemd-coredump records it in the journal
+(`coredumpctl`), and `nova-launch-shell` starts it again, with the
+library.
 
 The plugins and what each one is are listed in [plugins/README.md](plugins/README.md).
 

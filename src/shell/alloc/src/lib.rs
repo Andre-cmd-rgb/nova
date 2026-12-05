@@ -54,6 +54,21 @@
 //! Either name in the environment, even empty, is the environment's:
 //! `QSG_NO_STENCIL_BUFFER=` gives the shell its buffers back.
 //!
+//! Nor does Quickshell catch the shell's crashes. Its crash handler, on a
+//! SIGSEGV, SIGABRT or another such signal, had a process of its own write
+//! a report and the log's last lines to ~/.cache/quickshell/crashes, where
+//! any app could read them (or, with a link put there, have them written
+//! where it pointed), and opened a window to say so; and it started the
+//! shell again in the same process, with the environment this library left,
+//! which no longer preloads it: a shell without these settings, and with no
+//! cache. QS_DISABLE_CRASH_HANDLER is answered "1" for the shell, as the
+//! buffers are (Quickshell asks only whether it is set, as it launches,
+//! before shell.qml's pragmas are applied). The shell then dies of the
+//! signal: systemd-coredump records it in the journal (`coredumpctl`, which
+//! nova doctor's report lists), and nova-launch-shell, which sees it end by
+//! the signal, starts it again, with this library, and says so in the
+//! journal too.
+//!
 //! And the library keeps the code the shell loads out of the user's cache
 //! (~/.cache). Qt kept there what it compiled of the shell's QML, a file for
 //! each file of a plugin, the lock's and polkit's among them
@@ -94,10 +109,9 @@
 //! it writes to. A cache's variable in the environment changes nothing for
 //! the shell, and its apps get the environment's.
 //!
-//! A Quickshell started without the library keeps no cache at all. Its crash
-//! handler starts the shell again in the same process, with the environment
-//! the library left, which no longer names it, and a shell may be started
-//! by hand. `shell.qml`'s DefaultEnv pragmas turn each cache off, and
+//! A Quickshell started without the library keeps no cache at all: by hand,
+//! or again by its crash handler, which is on in it. `shell.qml`'s
+//! DefaultEnv pragmas turn each cache off, and
 //! Quickshell sets such a variable only where getenv() gives none, which
 //! this library always gives: a switch on, or off where the folder was
 //! refused. Quickshell sets them after it took the environment its apps get,
@@ -182,11 +196,12 @@ fn leave_preload() {
     }
 }
 
-/// What the shell's getenv() answers for Qt's buffers where the environment
-/// does not have them, always.
-const BUFFERS: [(&CStr, &CStr); 2] = [
+/// What the shell's getenv() answers where the environment does not have
+/// them, always: Qt's buffers, and Quickshell's crash handler, off.
+const SETTINGS: [(&CStr, &CStr); 3] = [
     (c"QSG_NO_DEPTH_BUFFER", c"1"),
     (c"QSG_NO_STENCIL_BUFFER", c"1"),
+    (c"QS_DISABLE_CRASH_HANDLER", c"1"),
 ];
 
 /// The caches' answers: a name, and its value or none.
@@ -340,7 +355,7 @@ fn lookup<'a>(env: impl IntoIterator<Item = &'a CStr>, name: &[u8]) -> Option<&'
 }
 
 /// The shell's value of <name>: the caches' answer (<caches>, CACHES) where
-/// <name> is a cache's, whatever <env> has; else <env>'s; else the buffers'.
+/// <name> is a cache's, whatever <env> has; else <env>'s; else SETTINGS'.
 fn answer<'a>(
     env: impl IntoIterator<Item = &'a CStr>,
     name: &[u8],
@@ -349,7 +364,7 @@ fn answer<'a>(
     match caches.iter().find(|(key, _)| key.to_bytes() == name) {
         Some((_, value)) => value.as_deref(),
         None => lookup(env, name).or_else(|| {
-            BUFFERS
+            SETTINGS
                 .iter()
                 .find(|(key, _)| key.to_bytes() == name)
                 .map(|(_, value)| *value)
@@ -357,10 +372,10 @@ fn answer<'a>(
     }
 }
 
-/// libc's getenv(), with answer()'s values for the caches' names and the
-/// buffers'. It reads `environ` itself, as libc's does, and allocates
+/// libc's getenv(), with answer()'s values for the caches' names and
+/// SETTINGS'. It reads `environ` itself, as libc's does, and allocates
 /// nothing: the first calls come before main(), jemalloc's among them, and
-/// before on_load() has found the caches' folder, when only the buffers are
+/// before on_load() has found the caches' folder, when only SETTINGS are
 /// answered.
 ///
 /// # Safety
@@ -506,6 +521,19 @@ mod tests {
         }
         assert_eq!(read(c"PATH"), std::env::var("PATH").ok());
         assert_eq!(read(c"NOVA_SURELY_UNSET_NAME"), None);
+    }
+
+    #[test]
+    fn quickshells_crash_handler_is_off_unless_the_environment_names_it() {
+        assert_eq!(
+            value(answer([], b"QS_DISABLE_CRASH_HANDLER", &[])),
+            Some("1")
+        );
+        let e = env(&[c"QS_DISABLE_CRASH_HANDLER=yes"]);
+        assert_eq!(
+            value(answer(e, b"QS_DISABLE_CRASH_HANDLER", &[])),
+            Some("yes")
+        );
     }
 
     #[test]

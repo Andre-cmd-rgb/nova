@@ -1,10 +1,11 @@
 // The shell loads no compiled code from where an app can write: its library
 // (src/shell/alloc, preloaded by nova-launch-shell) keeps Qt's QML cache and
 // Mesa's shaders in ~/.local/state/nova/shell-cache, never ~/.cache. A shell
-// started without it (Quickshell's crash handler starts the shell again in
-// the same process, without the library) keeps no cache at all: Quickshell
-// sets each of these only where getenv() has nothing for it, and the library
-// always has something, so they are for that shell alone.
+// started without it (by hand; Quickshell's crash handler, which starts the
+// shell again without the library, is off where the library is) keeps no
+// cache at all: Quickshell sets each of these only where getenv() has
+// nothing for it, and the library always has something, so they are for that
+// shell alone.
 //@ pragma DefaultEnv QML_DISK_CACHE = aot
 //@ pragma DefaultEnv QT_DISABLE_SHADER_DISK_CACHE = 1
 //@ pragma DefaultEnv QSG_RHI_DISABLE_DISK_CACHE = 1

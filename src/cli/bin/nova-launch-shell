@@ -7,11 +7,14 @@ set -euo pipefail
 
 : "${NOVA_PATH:=/usr/share/nova}"
 
-# Quickshell starts itself again from its own signal handlers, but when its
-# Wayland connection fails Qt leaves through _exit(): no signal, no crash
-# report, no new shell, no bar. This stays to start one. A shell that exits
-# cleanly was stopped on purpose (nova-restart-shell starts the next one
-# itself). A signal to this means the session is ending, and goes on to the
+# This starts the shell again when it ends otherwise than cleanly. A crash
+# ends it by its signal: Quickshell's own crash handler, which started it
+# again in the same process without the library below, is off in the shell
+# (src/shell/alloc), and systemd-coredump records the crash in the journal
+# (`coredumpctl`). And when its Wayland connection fails, Qt leaves through
+# _exit(): no signal, no new shell, no bar. Each start says why in the
+# journal, five in a minute at most. A shell that exits cleanly was stopped
+# on purpose (nova-restart-shell starts the next one itself). A signal to this means the session is ending, and goes on to the
 # shell, which it reached when this used to exec it.
 shell=""
 ending=0

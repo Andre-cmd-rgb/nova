@@ -70,6 +70,25 @@ journal_ended() {
   [[ $(cat "$LOGGER") == "-t nova-shell -- sed -u -E "*" | LD_PRELOAD=unset" ]]
 }
 
+@test "a shell that crashed is started again with the library, and the journal says so" {
+  # Quickshell's crash handler is off in the shell (src/shell/alloc), so a
+  # crash ends it by its signal, which wait gives as 128 and the signal's
+  # number: 139 for SIGSEGV. The stub exits so the first time rather than
+  # crash, which would leave a core of it with the computer's
+  # systemd-coredump. The compositor is still there to start it into.
+  cat >"$SCRATCH/bin/quickshell" <<'STUB'
+#!/bin/bash
+printf '%s | LD_PRELOAD=%s\n' "$*" "${LD_PRELOAD-unset}" >>"$CALLS"
+[[ $(wc -l <"$CALLS") -gt 1 ]] || exit 139
+STUB
+  printf '#!/bin/sh\nexit 0\n' >"$SCRATCH/bin/hyprctl"
+  run launch
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CALLS")" = "-n --no-color --no-detailed-logs -p $NOVA_PATH/shell | LD_PRELOAD=$NOVA_SHELL_ALLOC
+-n --no-color --no-detailed-logs -p $NOVA_PATH/shell | LD_PRELOAD=$NOVA_SHELL_ALLOC" ]
+  [ "$(cat "$SCRATCH/logged")" = "-t nova-shell Nova shell exited with status 139; relaunching." ]
+}
+
 @test "a library the caller preloads stays preloaded, after Nova's" {
   LD_PRELOAD=/opt/other.so run launch
   [ "$status" -eq 0 ]
