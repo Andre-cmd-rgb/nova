@@ -31,11 +31,7 @@ pub fn named(path: &Path) -> bool {
 /// enough: no control character (a line break, a terminal's escape), no
 /// space but the space, no mark that turns text around (U+202E shows what
 /// follows it backwards) or has no width, nothing private or unassigned,
-/// which shows as a box. The one rule for what an app or a file's name puts
-/// in front of the person: the portal's card shows a character that does not
-/// as �, a copy's name leaves it out (a space of another kind is a space
-/// there), and nova-sessiond's list of what keeps the screen on (idle.rs)
-/// puts a space for it.
+/// which shows as a box. as_shown() is how it is used.
 pub fn shows_as_itself(c: char) -> bool {
     !(c.is_control()
         || (c.is_whitespace() && c != ' ')
@@ -101,6 +97,22 @@ fn svg(head: &[u8]) -> bool {
     }
 }
 
+/// <c> as the person is shown it: itself if it shows as itself, a plain
+/// space for a space of another kind (a no-break space, as in a macOS
+/// screenshot's "1.00.00 PM", a tab, a line break), else nothing. The one
+/// rule for what an app or a file's name puts in front of the person: the
+/// portal's card shows nothing as �, a copy's name leaves it out, and
+/// nova-sessiond's list of what keeps the screen on (idle.rs) puts a space.
+pub fn as_shown(c: char) -> Option<char> {
+    if shows_as_itself(c) {
+        Some(c)
+    } else if c.is_whitespace() {
+        Some(' ')
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,6 +147,13 @@ mod tests {
         for c in not.chars() {
             assert!(!shows_as_itself(c), "{c:?}");
         }
+        // As shown: spaces of other kinds as a space (recheck158: the card
+        // showed a no-break one as �, the copy's name a space), the rest not.
+        let shown: String = "1.00.00\u{202f}PM\u{a0}a\tb\nc\u{3000}d\u{200b}e\u{202e}f\u{1b}g"
+            .chars()
+            .map(|c| as_shown(c).unwrap_or('_'))
+            .collect();
+        assert_eq!(shown, "1.00.00 PM a b c d_e_f_g");
     }
 
     #[test]
