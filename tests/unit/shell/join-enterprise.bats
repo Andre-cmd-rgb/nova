@@ -794,7 +794,7 @@ notes.crt" ]
   done
 }
 
-@test "a certificate of root's in a folder with the sticky bit (/tmp), or below one, is copied as the user's are, never taken by its path: once it is gone, as /tmp's files go after 10 days, anyone could make a file of its name" {
+@test "a certificate of root's in a folder with the sticky bit (/tmp), or below one, is copied as the user's are, never taken by its path: once it is gone, as /tmp's files go after 10 days, anyone could make a file of its name; one in a folder anyone can write to, the sticky bit aside, checks too little" {
   unshare -c true 2>/dev/null || skip "needs user namespaces of its own (unshare -c)"
   # The user's own files stand in for root's: the tests name the user's uid
   # as root's too, which counts where no uid is root's (unshare -c).
@@ -815,6 +815,20 @@ notes.crt" ]
     [ "$status" -eq 0 ]
     calls | grep 'connection add' | grep -q " 802-1x.auth-timeout 8 802-1x.ca-cert $taken 802-1x.altsubject-matches DNS:radius.uni.it$"
   done
+  # Neither copied nor taken in a folder anyone can write to that has no
+  # sticky bit: anyone could rename it away and put theirs in its place.
+  mkdir -m 777 "$HOME/open"
+  chmod 777 "$HOME/open"
+  printf 'a certificate\n' >"$HOME/open/uni-ca.pem"
+  rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls" "$certs/$uuid.crt"
+  profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$HOME/open/uni-ca.pem" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
+  run unshare -c "$join" look eduroam </dev/null
+  [ "$status" -eq 0 ]
+  [ "$output" = unchecked ]
+  run unshare -c "$join" join eduroam wlp9s0 check uni.it <"$SCRATCH/in"
+  [ "$status" -eq 0 ]
+  [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
+  [ ! -e "$certs/$uuid.crt" ]
   eventually no_trace
 }
 

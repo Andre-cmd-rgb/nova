@@ -83,14 +83,27 @@
 # What makes a profile check too little, a check anyone on the computer
 # can undo:
 # - its certificate, a file, owned by anyone but root and the user, or
-#   writable by a group or others, or in a folder that is so, as written
-#   or where its links lead (a folder with the sticky bit, /tmp, is not:
-#   the user's own file there is copied as the join starts);
-# - its folder of certificates owned or writable so, a sticky one too, or
-#   in a folder that is, where its links lead; or a name in it that is so,
-#   or a link in it that passes through such a folder, followed a step at
-#   a time, or leads into one (where it leads to nothing yet, the folder
-#   that would hold it).
+#   writable by a group or others, or below a folder that is so, as
+#   written or where its links lead (the links between are not looked at:
+#   what is copied, or named in Nova's profile, is where they lead). A
+#   folder with the sticky bit (/tmp) is no such folder here: no one else
+#   can rename or delete a file in it, and the file there, the user's or
+#   root's, is copied as the join starts;
+# - its folder of certificates, or a folder above it, owned or writable
+#   so: as written, a folder with the sticky bit aside, as for a file;
+#   where its links lead, one with the sticky bit too, as Nova's profile
+#   names that folder. So /tmp, or any folder below it, checks too little
+#   as a folder of certificates: anyone could add a certificate there, or
+#   make the folder once it is gone;
+# - a name in that folder (but one that begins with a dot, which OpenSSL
+#   never reads) owned or writable so, or one whose way, taken a step at a
+#   time as the kernel takes it, passes through or below a folder that is
+#   so, one with the sticky bit too: the folder each link on the way is
+#   in, the one each ".." leaves, and where the way ends (where it leads
+#   to nothing yet, the folder that would hold it);
+# - a path the check found that is gone by the time it reads its owner and
+#   mode: another account that can change a folder on the way can move it
+#   away for that moment.
 # A copy goes with the profile it is for when Nova deletes it (a join that
 # failed, an earlier profile of Nova's for the network); one whose profile
 # was deleted otherwise (forgotten in the panel or Settings, by nmcli)
@@ -481,24 +494,23 @@ names_server() {
 }
 
 # Whether no one but root and the user can change what <path>s hold,
-# certificates or folders of them: each, followed through its links, and
-# every folder above it (as written, and where its links lead), owned by
-# one of them and writable by no group or other. As <how> is "now" (read
-# once, as the join starts: a certificate copied), a folder with the
-# sticky bit (/tmp) counts too, in which no one renames or deletes what is
-# not theirs. As it is "named" (by its path in Nova's profile, which
-# wpa_supplicant reads at every sign-in), it does not: anyone can make a
-# name there once it is gone, as /tmp's files go after 10 days, or add a
-# certificate to a folder of them. A folder named so has what is in it
-# looked at too: each name, a link followed a step at a time as the kernel
-# follows it, every folder a step passes through, and where it leads (or,
-# where it leads to nothing yet, the folder that would hold it). 1 when
-# another can change one, or when a path it found is gone by the time its
-# owner and mode are read (another account that can change a folder can
-# move it away for that moment); 2 when it cannot be told, a path given
-# leading nowhere the user can see (root's own, or none), or to what is
-# gone once found: realpath finds /proc/self/... in its own folder of
-# /proc, gone as it ends.
+# certificates or folders of them: each, as written and where its links
+# lead (the links between are not looked at), and every folder above
+# either, owned by one of them and writable by no group or other. As <how>
+# is "now" (read once, as the join starts: a certificate copied), a folder
+# with the sticky bit (/tmp) counts too, in which no one renames or
+# deletes what is not theirs. As it is "named" (by its path in Nova's
+# profile, which wpa_supplicant reads at every sign-in), it does not:
+# anyone can make a name there once it is gone, as /tmp's files go after
+# 10 days, or add a certificate to a folder of them. A folder named so has
+# what is in it looked at too: each name but those that begin with a dot
+# (OpenSSL reads none), its way taken a step at a time as the kernel takes
+# it (follow, below). 1 when another can change one, or when a path it
+# found is gone by the time its owner and mode are read (another account
+# that can change a folder can move it away for that moment); 2 when it
+# cannot be told, a path given leading nowhere the user can see (root's
+# own, or none), or to what is gone once found: realpath finds
+# /proc/self/... in its own folder of /proc, gone as it ends.
 kept() { # how path...
   local how=$1 one real line link owner mode type unseen=0 owners="$roots$EUID "
   local -a stats=()
