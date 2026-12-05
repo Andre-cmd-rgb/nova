@@ -1207,6 +1207,12 @@ mod tests {
         cyan = \"#89dceb\"\nblue = \"#89b4fa\"\naccent = \"#cba6f7\"\nmagenta = \"#f5c2e7\"\n";
     const DAY: &str = "mode = \"light\"\nbackground = \"#eff1f5\"\nforeground = \"#4c4f69\"\n\
         cyan = \"#04a5e5\"\nblue = \"#1e66f5\"\naccent = \"#8839ef\"\nmagenta = \"#ea76cb\"\n";
+    // Nord's colors, as theme/palettes/nord had them on 12-05: a muted
+    // palette, whose glass is held to its own colors, as NIGHT's and DAY's
+    // is not.
+    const NORD: &str = "mode = \"dark\"\nbackground = \"#2e3440\"\nforeground = \"#d8dee9\"\n\
+        cyan = \"#88c0d0\"\nblue = \"#81a1c1\"\naccent = \"#88c0d0\"\nmagenta = \"#b48ead\"\n\
+        wallpaper = \"cyan blue magenta\"\n";
 
     fn look(colors: &str) -> Look {
         Look::from_palette(&Palette::from_text(colors)).unwrap()
@@ -1624,7 +1630,12 @@ mod tests {
     fn a_small_picture_looks_as_it_did() {
         let size = (128, 80);
         let bless = std::env::var_os("NOVA_BLESS").is_some();
-        for (kind, colors) in [("dark", NIGHT), ("light", DAY)] {
+        // A muted palette's too (recheck134's nit 8), drawn held to its
+        // own colors, which a vivid one's never is.
+        let muted = look(NORD);
+        assert!(muted.boost == 1.0 && muted.cap.is_finite(), "{muted:?}");
+        assert!(look(NIGHT).cap.is_infinite() && look(DAY).cap.is_infinite());
+        for (kind, colors) in [("dark", NIGHT), ("light", DAY), ("nord", NORD)] {
             let mut drawn = format!("P6\n{} {}\n255\n", size.0, size.1).into_bytes();
             drawn.extend(render(&look(colors), Frame::screen(size)));
             let file = golden(kind, size);
