@@ -73,28 +73,39 @@ function plainPath(path) {
   return absolute(path) && path.split("/").indexOf("..") < 0
 }
 
+// The characters that turn or hide the text around them, unseen: the marks
+// that set the direction of what follows, the spaces of no width, the line
+// and paragraph separators, the byte order mark, the soft hyphen and the
+// invisible tags (filechooser.rs's unseen()). Persian's and emoji's joiners
+// (U+200C, U+200D) turn nothing and stay.
+var UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|\udb40[\udc01\udc20-\udc7f]/
+
+// A plain file's name, as nova-sessiond holds an app's names to it: not
+// empty, no dot-file's (.gitconfig), no "/", no longer than a file's, and no
+// control code or mark that turns or hides text.
+function plainName(name) {
+  return typeof name === "string" && name !== "" && name.charAt(0) !== "." && name.indexOf("/") < 0
+    && name.length <= 255 && !UNSEEN.test(name)
+}
+
 function list(value) {
   return Array.isArray(value) ? value.slice(0, LIMIT) : []
 }
 
 // A save-files pick's names, every one: null for more than LIMIT, or for
-// one that is no plain file's name (empty, a dot-file's, with a "/" or a
-// control code), as nova-sessiond refuses them: a name the window did not
-// list would be granted all the same.
+// one that is no plain file's name (plainName), as nova-sessiond refuses
+// them: a name the window did not list would be granted all the same.
 function savedNames(value) {
   if (value === undefined) return []
   if (!Array.isArray(value) || value.length > LIMIT) return null
-  var plain = value.every(function (name) {
-    return typeof name === "string" && name !== "" && name.charAt(0) !== "." && name.indexOf("/") < 0
-      && name.length <= 255 && !/[\u0000-\u001f\u007f-\u009f]/.test(name)
-  })
-  return plain ? value.slice() : null
+  return value.every(plainName) ? value.slice() : null
 }
 
 // The first line of a pick as the window uses it, or null for a line that
 // is not one: not JSON, not a pick, a mode it does not know, a folder that
-// is not a plain path, or names to save it would not list. A path to
-// select or a place that is no plain path is passed over.
+// is not a plain path, or names to save it would not list. A save's name
+// that is no plain file's is none, and a path to select or a place that is
+// no plain path is passed over.
 function parse(line) {
   var said
   try {
@@ -142,8 +153,8 @@ function parse(line) {
     app: text(said.app),
     accept: text(said.accept),
     folder: normalize(said.folder),
-    name: said.mode === "save" ? text(said.name) : "",
-    select: plainPath(said.select) ? normalize(said.select) : "",
+    name: said.mode === "save" && plainName(said.name) ? said.name : "",
+    select: plainPath(said.select) && plainName(baseName(said.select)) ? normalize(said.select) : "",
     files: files,
     filters: filters,
     filter: filter,
