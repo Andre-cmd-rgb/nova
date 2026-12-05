@@ -49,11 +49,12 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -1043,7 +1044,8 @@ pub fn save_names(folder: &str, files: &[String], exists: &dyn Fn(&str) -> bool)
 }
 
 /// Where no file of an app's is granted through a link the window did not
-/// show: home's hidden folders, and the session's runtime folder.
+/// show: a hidden folder (one whose name begins with a dot: ~/.config, a
+/// project's .git, anywhere), and the session's runtime folder.
 #[derive(Debug, Clone, Default)]
 pub struct Bounds {
     /// The user's home, as the window shows it.
@@ -1054,22 +1056,53 @@ pub struct Bounds {
 }
 
 impl Bounds {
-    /// Whether <path> is in one of home's hidden folders, at any depth, or
-    /// in the runtime folder; home and the runtime folder as they are
-    /// written, or as their real paths.
-    fn guard(&self, path: &Path) -> bool {
-        let both = |root: &Path| {
-            let real = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-            [root.to_path_buf(), real]
-        };
-        both(Path::new(&self.home))
-            .iter()
-            .any(|home| path.strip_prefix(home).is_ok_and(has_hidden_part))
-            || self
-                .runtime
-                .as_deref()
-                .is_some_and(|runtime| both(runtime).iter().any(|r| path.starts_with(r)))
+    /// The hidden parts of <path>, each part that begins with a dot; from
+    /// home on, where it is in home (as home is written, or its real path),
+    /// so that a home that is itself in a hidden folder hides nothing.
+    fn hidden_parts<'a>(&self, path: &'a Path) -> Vec<&'a OsStr> {
+        let real_home = fs::canonicalize(&self.home).ok();
+        let rest = path
+            .strip_prefix(&self.home)
+            .ok()
+            .or_else(|| real_home.as_deref().and_then(|h| path.strip_prefix(h).ok()))
+            .unwrap_or(path);
+        rest.components()
+            .filter_map(|part| match part {
+                Component::Normal(name) if name.as_encoded_bytes().starts_with(b".") => Some(name),
+                _ => None,
+            })
+            .collect()
     }
+
+    /// Whether <path> is in the runtime folder, as it is written or as its
+    /// real path.
+    fn in_runtime(&self, path: &Path) -> bool {
+        self.runtime.as_deref().is_some_and(|runtime| {
+            path.starts_with(runtime)
+                || fs::canonicalize(runtime).is_ok_and(|real| path.starts_with(real))
+        })
+    }
+
+    /// Whether <real>, what the window's <shown> path really is, is where
+    /// the window did not show: in a hidden folder <shown> is not in (a
+    /// hidden part <shown> lacks), or in the runtime folder <shown> is not.
+    fn unshown(&self, real: &Path, shown: &Path) -> bool {
+        let seen = self.hidden_parts(shown);
+        self.hidden_parts(real)
+            .iter()
+            .any(|part| !seen.contains(part))
+            || (self.in_runtime(real) && !self.in_runtime(shown))
+    }
+}
+
+/// The session's runtime folder: $XDG_RUNTIME_DIR, or where systemd makes
+/// it when that is not set, so that it is guarded all the same.
+fn runtime_dir(given: Option<PathBuf>) -> PathBuf {
+    use std::os::unix::fs::MetadataExt;
+    given.unwrap_or_else(|| {
+        let uid = fs::metadata("/proc/self").map_or(0, |m| m.uid());
+        PathBuf::from(format!("/run/user/{uid}"))
+    })
 }
 
 /// What the window answered with every link followed: the path itself,
@@ -1094,10 +1127,12 @@ pub type Granted = (Vec<(&'static str, Value)>, String);
 
 /// The window's answer as the portal's results, and the folder to remember;
 /// or why it is refused: it does not fit what was asked, or a path in it is
-/// really in a folder <bounds> guard while the path the window showed was
-/// not (a link the app made where it may write, or swapped in for its own
-/// folder once the window had started there, R130-D). What is granted is
-/// each path's real one, so that the portal follows no link of the app's.
+/// really where the window did not show (Bounds::unshown: a link the app
+/// made where it may write, or swapped in for its own folder once the
+/// window had started there, R130-D). The window asks the user about a
+/// link of theirs into a hidden folder, and then answers with its real
+/// path. What is granted is each path's real one, so that the portal
+/// follows no link of the app's.
 pub fn results(
     pick: &Pick,
     answer: &Json,
@@ -1127,7 +1162,7 @@ pub fn results(
     for shown in &paths {
         let found = real_path(shown, pick.mode == Mode::Save)
             .ok_or_else(|| format!("{shown:?} is not there"))?;
-        if bounds.guard(&found) && !bounds.guard(Path::new(shown)) {
+        if bounds.unshown(&found, Path::new(shown)) {
             return Err(format!(
                 "{shown:?} is really {found:?}, a folder the window did not show"
             ));
@@ -1248,7 +1283,8 @@ pub struct Setup {
     pub patience: Duration,
     /// The system bus's address, for logind; none for the computer's own.
     pub system_bus: Option<String>,
-    /// $XDG_RUNTIME_DIR, which no answer reaches through a link (Bounds).
+    /// $XDG_RUNTIME_DIR (runtime_dir()), which no answer reaches through a
+    /// link (Bounds).
     pub runtime: Option<PathBuf>,
 }
 
@@ -1268,7 +1304,7 @@ impl Setup {
             home,
             patience: PATIENCE,
             system_bus: None,
-            runtime: env("XDG_RUNTIME_DIR"),
+            runtime: Some(runtime_dir(env("XDG_RUNTIME_DIR"))),
         }
     }
 
@@ -2969,6 +3005,35 @@ mod tests {
         // A hidden folder the window showed, the user having gone there.
         let shown = autostart.join("x.desktop").to_string_lossy().into_owned();
         assert_eq!(granted(&save, &shown), Ok(Value::strings(&[uri(&shown)])));
+        // A hidden folder anywhere, not only in home: a project's .git/hooks
+        // through a link in Downloads (R153-N3); and one hidden folder
+        // shown, through a link into another.
+        let hooks = dir.join("data/projects/nova/.git/hooks");
+        fs::create_dir_all(&hooks).unwrap();
+        std::os::unix::fs::symlink(&hooks, at("Downloads/Hooks")).unwrap();
+        let why = granted(&save, &at("Downloads/Hooks/pre-commit")).unwrap_err();
+        assert!(why.contains("did not show"), "{why}");
+        let notes = setup.home.join(".local/share/notes");
+        fs::create_dir_all(&notes).unwrap();
+        std::os::unix::fs::symlink(&notes, autostart.join("Notes")).unwrap();
+        let through = autostart.join("Notes/x.md").to_string_lossy().into_owned();
+        assert!(granted(&save, &through).is_err());
+        // The user's own link into a hidden folder, once the window has
+        // asked them and answers with where it leads (R153-N4).
+        std::os::unix::fs::symlink(&notes, at("Notes")).unwrap();
+        assert!(granted(&save, &at("Notes/new.md")).is_err());
+        let real = notes.join("new.md").to_string_lossy().into_owned();
+        assert_eq!(granted(&save, &real), Ok(Value::strings(&[uri(&real)])));
+    }
+
+    /// With no $XDG_RUNTIME_DIR the runtime folder is guarded all the same,
+    /// where systemd makes it (R153).
+    #[test]
+    fn the_runtime_folder_is_known_without_its_variable() {
+        use std::os::unix::fs::MetadataExt;
+        let uid = fs::metadata("/proc/self").unwrap().uid();
+        assert_eq!(runtime_dir(None), PathBuf::from(format!("/run/user/{uid}")));
+        assert_eq!(runtime_dir(Some("/r".into())), PathBuf::from("/r"));
     }
 
     #[test]
