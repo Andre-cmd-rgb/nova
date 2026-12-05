@@ -379,6 +379,16 @@ ShellRoot {
     check(exports.question === "“Exports” is a link to ~/Documents. Choose it?" && String(exports.paths) === "/h/Documents"
       && notAbove.question === "“Photos” is a link to ~/Pictures. Choose it?" && String(latest.answer) === "/h/Downloads/latest/f.pdf",
       "a link out of its folder is asked about, one within it is not: " + JSON.stringify([exports, notAbove, latest]))
+    // A link that is one of the sidebar's places (~/Downloads itself a link
+    // to another drive) is the user's, and is not asked about.
+    var relocated = function (places) {
+      return linkCheck(["/h/Downloads/a.pdf"], { home: "/h", paths: { "/h/Downloads/a.pdf": "/d/Downloads/a.pdf" }, links: ["/h/Downloads"],
+        leads: leads("/h/Downloads", "/h", "/d/Downloads") }, "/h", "open", places)
+    }
+    check(String(relocated(["/h", "/h/Downloads"]).answer) === "/h/Downloads/a.pdf"
+      && relocated(["/h"]).question === "“Downloads” is a link to /d/Downloads. Open it?",
+      "a link that is a place of the sidebar's is not asked about, the same link that is none is: "
+      + JSON.stringify([relocated(["/h", "/h/Downloads"]), relocated(["/h"])]))
     var said = typeof m.realPaths === "function"
       ? m.realPaths("/h\0/h/Documents/a\0links\0/h/Downloads/Exports\0/h/Downloads\0/h/Documents\0", ["/h/Downloads/Exports/a"]) : null
     check(!!said && said.paths["/h/Downloads/Exports/a"] === "/h/Documents/a" && String(said.links) === "/h/Downloads/Exports"

@@ -382,11 +382,14 @@ function inside(real, folder) {
 // REAL_PATHS <found> it: ~/Downloads/Exports to ~/Documents does, a link
 // to a folder beside it in ~/Downloads does not. An app may have made the
 // link where it can write, so that what is granted is not where the window
-// seemed to be.
-function leadsOut(shown, found) {
+// seemed to be. A link that is one of <places>, the sidebar's (~/Downloads
+// itself a link to another drive), is the user's: an app able to make it
+// could write home itself.
+function leadsOut(shown, found, places) {
   return found.links.some(function (l) {
     var lead = found.leads ? found.leads[l] : undefined
     if (shown !== l && shown.indexOf(l + "/") !== 0) return false
+    if (Array.isArray(places) && places.indexOf(l) >= 0) return false
     return !lead || !inside(lead.to, lead.folder)
   })
 }
@@ -459,7 +462,8 @@ function linkOf(shown, real, links) {
   return best
 }
 
-// What to do with an answer of <paths>, given what REAL_PATHS <found>:
+// What to do with an answer of <paths>, given what REAL_PATHS <found> and
+// the paths of the sidebar's <places>:
 //   { answer: paths }                 answer, none leads where it does not
 //                                     show, nor through a link out of the
 //                                     folder it is in (or nothing is
@@ -470,8 +474,9 @@ function linkOf(shown, real, links) {
 //                                     or above (unshown()), which
 //                                     nova-sessiond refuses, an app could
 //                                     have made it; or through one that
-//                                     leads out of its folder (leadsOut():
-//                                     ~/Downloads/Exports to ~/Documents);
+//                                     leads out of its folder and is no
+//                                     place (leadsOut(): ~/Downloads/Exports
+//                                     to ~/Documents);
 //                                     on yes answer <paths>, those as
 //                                     their real paths, which it grants,
 //                                     the window having shown them
@@ -480,7 +485,7 @@ function linkOf(shown, real, links) {
 //                                     or one not found again
 // The question names the link and where it leads as one plain line each,
 // so that no name an app made pushes the rest out of sight.
-function linkCheck(paths, found, home, mode) {
+function linkCheck(paths, found, home, mode, places) {
   if (found === null) return { answer: paths }
   var realHome = found.home
   var asked = {}
@@ -488,7 +493,7 @@ function linkCheck(paths, found, home, mode) {
   paths.forEach(function (p) {
     var real = found.paths[p]
     if (typeof real !== "string" || real.charAt(0) !== "/") return
-    if (!unshown(real, p, home, realHome) && !leadsOut(p, found)) return
+    if (!unshown(real, p, home, realHome) && !leadsOut(p, found, places)) return
     asked[p] = real
     through.push(linkOf(p, real, found.links))
   })
