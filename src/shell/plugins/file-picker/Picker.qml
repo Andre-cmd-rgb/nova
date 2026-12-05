@@ -175,11 +175,12 @@ FloatingWindow {
 
   // An answer, once its paths' links are known: a path that is really in
   // a hidden folder it does not show (the user's own link, ~/Notes to
-  // ~/.local/share/notes) is asked about, the question starting on Cancel,
-  // and on yes answered as where it leads, as nova-sessiond refuses it
-  // otherwise (an app could have made the link). Paths through more than
-  // one such link are refused (Model.linkCheck). The rest, and every path
-  // when the links cannot be known, are answered as they are.
+  // ~/.local/share/notes), or home or above it, is asked about, the
+  // question starting on Cancel, and on yes answered as where it leads, as
+  // nova-sessiond refuses it otherwise (an app could have made the link).
+  // Paths through more than one such link are refused (Model.linkCheck).
+  // The rest, and every path when the links cannot be known, are answered
+  // as they are.
   function answer(paths) {
     if (done || linker.running) return
     linker.paths = paths

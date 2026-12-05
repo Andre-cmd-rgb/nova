@@ -1108,6 +1108,7 @@ pub fn start_folder(path: &str, bounds: &Bounds, roots: &[String]) -> Option<Str
 /// where one is there already, as GTK's portal does.
 pub fn save_names(folder: &str, files: &[String], exists: &dyn Fn(&str) -> bool) -> Vec<String> {
     let mut taken: Vec<String> = Vec::new();
+    let folder = folder.trim_end_matches('/');
     for file in files {
         let (stem, rest) = match file.find('.') {
             Some(0) | None => (file.as_str(), ""),
@@ -1126,8 +1127,9 @@ pub fn save_names(folder: &str, files: &[String], exists: &dyn Fn(&str) -> bool)
 
 /// Where no file of an app's is granted through a link the window did not
 /// show: a hidden folder (one whose name begins with a dot: ~/.config, a
-/// project's .git, anywhere), and the session's runtime folder; and where
-/// the window does not start (open_folder()).
+/// project's .git, anywhere), the session's runtime folder, home or a
+/// folder above it or the runtime folder, and /proc, /sys and /dev
+/// (Bounds::unshown); and where the window does not start (open_folder()).
 #[derive(Debug, Clone, Default)]
 pub struct Bounds {
     /// The user's home, as the window shows it.
@@ -1165,15 +1167,39 @@ impl Bounds {
         })
     }
 
+    /// Whether <path> holds home or the runtime folder whole: is one of
+    /// them, or a folder above one (`/`, `/home`, `/run/user`), each as it
+    /// is written or as its real path.
+    fn holds_guarded(&self, path: &Path) -> bool {
+        let home = PathBuf::from(&self.home);
+        let real_home = fs::canonicalize(&home).ok();
+        let real_runtime = self
+            .runtime
+            .as_deref()
+            .and_then(|r| fs::canonicalize(r).ok());
+        [Some(home), real_home, self.runtime.clone(), real_runtime]
+            .iter()
+            .flatten()
+            .any(|guarded| guarded.starts_with(path))
+    }
+
     /// Whether <real>, what the window's <shown> path really is, is where
     /// the window did not show: in a hidden folder <shown> is not in (a
-    /// hidden part <shown> lacks), or in the runtime folder <shown> is not.
+    /// hidden part <shown> lacks); in the runtime folder <shown> is not;
+    /// home, the runtime folder or a folder above one, which <shown> is not
+    /// (a link `~/Downloads/Photos` to home, or to `/`: a folder pick would
+    /// grant all of it, recheck165); or in `/proc`, `/sys` or `/dev`,
+    /// where <shown> is not (a link to `/proc/self/environ`, which the
+    /// portal's own process would read as its own).
     fn unshown(&self, real: &Path, shown: &Path) -> bool {
         let seen = self.hidden_parts(shown);
+        let kernel = |p: &Path| ["/proc", "/sys", "/dev"].iter().any(|k| p.starts_with(k));
         self.hidden_parts(real)
             .iter()
             .any(|part| !seen.contains(part))
             || (self.in_runtime(real) && !self.in_runtime(shown))
+            || (self.holds_guarded(real) && !self.holds_guarded(shown))
+            || (kernel(real) && !kernel(shown))
     }
 }
 
@@ -2713,6 +2739,10 @@ mod tests {
                 "/f/.hidden"
             ]
         );
+        // Into `/`, one slash (recheck165: "file:////x.desktop").
+        let at_root = save_names("/", &["x.desktop".into()], &|_| false);
+        assert_eq!(at_root, ["/x.desktop"]);
+        assert_eq!(uri(&at_root[0]), "file:///x.desktop");
     }
 
     fn setup(dir: &Path) -> Setup {
@@ -3337,6 +3367,31 @@ mod tests {
         assert!(granted(&save, &at("Notes/new.md")).is_err());
         let real = notes.join("new.md").to_string_lossy().into_owned();
         assert_eq!(granted(&save, &real), Ok(Value::strings(&[uri(&real)])));
+        // A link to home, to `/`, or to the folder above the runtime folder:
+        // a folder pick or a SaveFiles through it would grant all of it
+        // (recheck165-F2), so each is refused; home and `/` the window
+        // shows are granted, and a folder pick of a folder of the user's.
+        let photos = setup.home.join("Downloads/Photos");
+        let shown = at("Downloads/Photos");
+        for target in [&setup.home, Path::new("/"), &dir] {
+            let _ = fs::remove_file(&photos);
+            std::os::unix::fs::symlink(target, &photos).unwrap();
+            let why = granted(&folder, &shown).unwrap_err();
+            assert!(why.contains("did not show"), "{target:?}: {why}");
+            assert!(granted(&save_files, &shown).is_err(), "{target:?}");
+        }
+        assert_eq!(granted(&folder, &home), Ok(Value::strings(&[uri(&home)])));
+        assert_eq!(granted(&folder, "/"), Ok(Value::strings(&[uri("/")])));
+        let _ = fs::remove_file(&photos);
+        std::os::unix::fs::symlink(&elsewhere, &photos).unwrap();
+        let real = elsewhere.to_string_lossy().into_owned();
+        assert_eq!(granted(&folder, &shown), Ok(Value::strings(&[uri(&real)])));
+        // A link to /proc/self/environ, which the portal would read as its
+        // own (recheck165-F6), refused; /proc the window showed, granted.
+        std::os::unix::fs::symlink("/proc/self/environ", at("Downloads/env.txt")).unwrap();
+        let why = granted(&open, &at("Downloads/env.txt")).unwrap_err();
+        assert!(why.contains("did not show"), "{why}");
+        assert!(granted(&open, "/proc/self/status").is_ok());
     }
 
     /// With no $XDG_RUNTIME_DIR the runtime folder is guarded all the same,

@@ -360,12 +360,25 @@ function hiddenParts(path, home, realHome) {
   return split(rest).filter(function (part) { return part.charAt(0) === "." })
 }
 
+// Whether <path> is home or a folder above it (/, /home), as home is
+// written or as its real path.
+function holdsHome(path, home, realHome) {
+  return [home, realHome].some(function (h) {
+    return !!h && (path === "/" || h === path || h.indexOf(path + "/") === 0)
+  })
+}
+
 // Whether <real>, what the path <shown> really is, is in a hidden folder
-// <shown> does not show: nova-sessiond refuses such an answer, as an app
-// could have made the link (Bounds::unshown).
+// <shown> does not show, or is home or a folder above it, which <shown>
+// is not (a link ~/Downloads/Photos to home, whose folder pick would grant
+// all of it): nova-sessiond refuses such an answer, as an app could have
+// made the link (Bounds::unshown). It refuses too, and the window does not
+// ask about, a link into the runtime folder, to a folder above it, or into
+// /proc, /sys or /dev.
 function unshown(real, shown, home, realHome) {
   var seen = hiddenParts(shown, home, realHome)
   return hiddenParts(real, home, realHome).some(function (part) { return seen.indexOf(part) < 0 })
+    || (holdsHome(real, home, realHome) && !holdsHome(shown, home, realHome))
 }
 
 // A path in home as "~/…".
@@ -393,13 +406,14 @@ function linkOf(shown, real, links) {
 }
 
 // What to do with an answer of <paths>, given what REAL_PATHS <found>:
-//   { answer: paths }                 answer, none is in a hidden folder it
-//                                     does not show (or nothing is known:
+//   { answer: paths }                 answer, none leads where it does not
+//                                     show (unshown(); or nothing is known:
 //                                     nova-sessiond decides)
 //   { question, yes, paths }          ask first: the paths go through one
 //                                     link of the user's into a hidden
 //                                     folder (~/Notes to
-//                                     ~/.local/share/notes), which
+//                                     ~/.local/share/notes) or to home or
+//                                     above (unshown()), which
 //                                     nova-sessiond refuses, an app could
 //                                     have made it; on yes answer <paths>,
 //                                     those as their real paths, which it
@@ -424,7 +438,7 @@ function linkCheck(paths, found, home, mode) {
   var one = through[0]
   if (through.some(function (l) { return l === null })) return { refused: "Where a link chosen leads has changed. Choose it again." }
   if (through.some(function (l) { return l.link !== one.link || l.target !== one.target }))
-    return { refused: "More than one link into a hidden folder is chosen. Choose through one at a time." }
+    return { refused: "More than one link to a hidden folder or home is chosen. Choose through one at a time." }
   var saving = mode === "save" || mode === "save-files"
   return {
     question: "“" + oneLine(baseName(one.link), 48) + "” is a link to " + oneLine(tilde(one.target, realHome || home), 96) + ". "

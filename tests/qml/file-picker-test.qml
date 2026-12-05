@@ -263,6 +263,16 @@ ShellRoot {
     var plainQuestion = typeof crooked.question === "string" && !/[\n\u2028]/.test(crooked.question)
     check(plainQuestion && crooked.question.length < 160 && crooked.question.indexOf("…") > 0,
       "the link and where it leads are each one plain line, capped: " + JSON.stringify(crooked.question))
+    // recheck165-F2: a folder through a link to home, or to /, is asked
+    // about, as nova-sessiond refuses it: a folder pick would grant all.
+    var toHome = linkCheck(["/h/Downloads/Photos"], { home: "/h", paths: { "/h/Downloads/Photos": "/h" }, links: ["/h/Downloads/Photos"] }, "/h", "folder")
+    var toRoot = linkCheck(["/h/Downloads/Photos"], { home: "/h", paths: { "/h/Downloads/Photos": "/" }, links: ["/h/Downloads/Photos"] }, "/h", "folder")
+    var notAbove = linkCheck(["/h/Downloads/Photos"], { home: "/h", paths: { "/h/Downloads/Photos": "/h/Pictures" }, links: ["/h/Downloads/Photos"] }, "/h", "folder")
+    check(toHome.question === "“Photos” is a link to ~. Choose it?" && String(toHome.paths) === "/h"
+      && toRoot.question === "“Photos” is a link to /. Choose it?" && String(toRoot.paths) === "/"
+      && String(notAbove.answer) === "/h/Downloads/Photos" && String(linkCheck(["/h"], { home: "/h", paths: { "/h": "/h" }, links: [] }, "/h", "folder").answer) === "/h",
+      "a folder through a link to home or to / is asked about; home itself, and a folder of the user's, are not: "
+      + JSON.stringify([toHome, toRoot, notAbove]))
     var oneLine = typeof m.oneLine === "function" ? m.oneLine : function (s) { return s }
     check(oneLine("Look\n\n here\u200b\u2028now ", 48) === "Look here now" && oneLine("x".repeat(100), 48) === "x".repeat(24) + "…" + "x".repeat(23)
       && oneLine("\ud83d\ude00".repeat(60), 48).length === 47 * 2 + 1,
