@@ -2,9 +2,9 @@
 -- own modules. Updates change these; your files stay as you left them.
 
 require("default.hypr.lib")
--- Before any display rule: the displays' rules made from here on are noted,
--- so that one plugged in with none of its own comes up at its best
--- (displays.lua).
+-- Displays plugged in come up at their best, and their workspaces and
+-- arrangement follow them (displays.lua). The rules it goes by are noted from
+-- the config's first line (bootstrap.lua), so this may come anywhere.
 require("default.hypr.displays")
 
 require("default.hypr.session")

@@ -1,6 +1,7 @@
 -- Displays plugged in and taken away, made to work as they do on a Mac
--- (docs/hardware.md#displays). Nova's defaults require this before anything
--- else makes a display rule, and toggles.lua, the last of the config, calls
+-- (docs/hardware.md#displays). Nova's defaults require this; the rules it
+-- goes by are noted from the config's first line (monitor-rules.lua, which
+-- bootstrap.lua requires), and toggles.lua, the last of the config, calls
 -- nova.displays.settle().
 --
 -- A display that no rule names for itself (in a hardware profile,
@@ -34,32 +35,19 @@ require("default.hypr.lib")
 local displays = {}
 nova.displays = displays
 
--- The rules made this load for one display (by its connector, or "desc:"),
--- in order, and the last catch-all (output ""). Hyprland's own, unwrapped
--- hl.monitor makes the rules worked out here, so they are not among them.
-local made = {}
-local catch_all = nil
+-- The rules made this load, from the config's first line on
+-- (monitor-rules.lua, which bootstrap.lua requires first): those for one
+-- display, in order, and the last catch-all. Hyprland's own, unwrapped
+-- hl.monitor (rules.real) makes the rules worked out here, so they are not
+-- among them.
+local rules_made = require("default.hypr.monitor-rules")
+local made = rules_made.made
 local real_monitor = nil
 
 local function copy(table_)
   local out = {}
   for key, value in pairs(table_) do out[key] = value end
   return out
-end
-
--- A rule made again for the same output takes the old one's place, last, as
--- Hyprland keeps them: the bar switching a display off and on, or Settings
--- trying one scale after another, leaves one rule, not one for each time.
-local function record(spec)
-  if type(spec) ~= "table" then return end
-  if spec.output == nil or spec.output == "" then
-    catch_all = copy(spec)
-  else
-    for index = #made, 1, -1 do
-      if made[index].output == spec.output then table.remove(made, index) end
-    end
-    made[#made + 1] = copy(spec)
-  end
 end
 
 local function internal(name)
@@ -194,7 +182,7 @@ function displays.rule_for(display, all)
   -- Hyprland's own stand-in when there is no display, and an output made
   -- by hand, have no modes of a display.
   if #(display.available_modes or {}) == 0 then return nil end
-  local base = catch_all or { output = "", mode = "preferred", position = "auto", scale = "auto" }
+  local base = rules_made.catch_all or { output = "", mode = "preferred", position = "auto", scale = "auto" }
   local rule = copy(base)
   local changed = false
   local width, height = tonumber(display.width) or 0, tonumber(display.height) or 0
@@ -249,7 +237,7 @@ local function effective(display, rules)
       if names(rule.output, display) then found = rule end
     end
   end
-  return found or catch_all or { output = "", mode = "preferred", position = "auto", scale = "auto" }
+  return found or rules_made.catch_all or { output = "", mode = "preferred", position = "auto", scale = "auto" }
 end
 
 -- Where a display on would be, by its rule, in logical pixels; nil where
@@ -562,16 +550,12 @@ local function guarded(fn)
   end
 end
 
--- Notes every rule made from here on (the config's, and those `hyprctl eval`
--- gives later), settles each display as it is plugged in, and follows the
--- workspaces.
+-- Settles each display as it is plugged in, and follows the workspaces.
+-- Where there is no Hyprland to make rules (monitor-rules.lua found no
+-- hl.monitor), nothing.
 function displays.watch()
-  if real_monitor then return end
-  real_monitor = hl.monitor
-  hl.monitor = function(spec, ...)
-    record(spec)
-    return real_monitor(spec, ...)
-  end
+  if real_monitor or not rules_made.real then return end
+  real_monitor = rules_made.real
   load_state()
   guarded(look)()
   hl.on("monitor.added", guarded(function(display)
