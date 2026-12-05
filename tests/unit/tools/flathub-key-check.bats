@@ -43,6 +43,18 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
+# A new file from Flathub moves the key's dates, which the test above pins:
+# docs/releasing.md says so, and gives the key's last day as the check reads
+# it from the file.
+@test "docs/releasing.md gives the key's last day as the check reads it, and says to move the dates this test pins" {
+  local day section
+  day=$("$check" --now 2000-01-01 | sed -n 's/^flathub-key-check: Flathub.s key lasts until \([0-9-]*\), .*/\1/p')
+  [ -n "$day" ]
+  section=$(awk '/^### / { on = ($0 == "### Flathub'"'"'s key") } on' "$REPO_ROOT/docs/releasing.md")
+  [[ $section == *"That key expires on $day."* ]]
+  [[ $section == *'Move the dates `tests/unit/tools/flathub-key-check.bats` pins'* ]]
+}
+
 @test "with --warn-only an expired key only warns, as CI's check job has it; a file it cannot read still fails" {
   GITHUB_ACTIONS=true run "$check" --now 2027-06-15 --warn-only
   [ "$status" -eq 0 ]
