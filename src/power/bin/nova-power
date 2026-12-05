@@ -935,16 +935,23 @@ usb_classes() {
   return 0
 }
 
-# Whether a device sits behind a hub with a power supply of its own that is
-# no part of the computer: a monitor's or a dock's, a sign of a desk. Such a
-# hub says it is self-powered (bit 6 of bmAttributes) and sits on a port the
-# firmware calls removable, or does not say (a hub inside the computer is
-# fixed); a travel hub takes its power from the port. Any hub on the way up
-# counts, as a hub can hang off a monitor's.
+# Whether a device sits behind a monitor's or a dock's hub, at a desk: a hub
+# that says it has a power supply of its own (bit 6 of bmAttributes), on a
+# port the firmware calls removable, or does not say (a hub inside the
+# computer is fixed), while a display other than the computer's own is
+# connected. Any hub on the way up counts, as a hub can hang off a
+# monitor's. The display is what tells a desk from a bag: a travel hub that
+# can pass a charger through says it is self-powered too, whether a charger
+# is in it or not, and with no display on it is no desk. The limit: a
+# monitor whose USB cable goes in before its display cable, on battery
+# alone, has its keyboard and mouse sleep until the next charger plugged or
+# unplugged, as before there was a desk rule; one that charges the computer
+# keeps them awake as any charger does.
 usb_behind_desk_hub() {
   local name=${1%/}
   name=${name##*/}
   local hub attributes
+  external_display_connected || return 1
   while [[ $name == *.* ]]; do
     name=${name%.*}
     hub=$SYS_USB/$name
@@ -952,6 +959,19 @@ usb_behind_desk_hub() {
     attributes=$(cat "$hub/bmAttributes" 2>/dev/null)
     [[ $attributes =~ ^[0-9a-fA-F]{1,2}$ ]] || continue
     ((0x$attributes & 0x40)) && return 0
+  done
+  return 1
+}
+
+# Whether a display other than the computer's own panel (eDP, LVDS, DSI) is
+# connected, on any card.
+external_display_connected() {
+  local connector
+  for connector in "$DRM"/card*-*; do
+    case ${connector##*/} in
+    card*-eDP-* | card*-LVDS-* | card*-DSI-*) continue ;;
+    esac
+    [[ $(cat "$connector/status" 2>/dev/null) == connected ]] && return 0
   done
   return 1
 }
