@@ -614,13 +614,23 @@ kept() { # [-f] how path...
     fi
   done
   ((${#at[@]} + ${#written[@]})) || return 2
-  # Named, nothing where links lead is in /proc, /sys or /dev: what is
-  # there is each process's own (/proc/self), or anyone's to make (a
-  # terminal in /dev/pts), whoever owns the folder.
+  # Named, nothing where links lead is in /proc, /sys or /dev, or on such
+  # a filesystem of the kernel's mounted elsewhere (arch-chroot's
+  # /mnt/proc): what is there is each process's own (/proc/self), or
+  # anyone's to make (a terminal in /dev/pts), whoever owns the folder.
+  # Nor on a FUSE one (sshfs): its owners and modes are what the program
+  # serving it says, another computer's root shown as this one's.
   if [[ $how == named ]]; then
     for line in "${!at[@]}"; do
       case $line in /proc | /proc/* | /sys | /sys/* | /dev | /dev/*) return 1 ;; esac
     done
+    paths=("${!at[@]}")
+    mapfile -t stats < <(stat -f -c %T -- "${paths[@]}" 2>/dev/null)
+    ((${#stats[@]} == ${#paths[@]})) || return 1
+    for line in "${stats[@]}"; do
+      case $line in proc | sysfs | devpts | devtmpfs | fuse | fuseblk | fusectl) return 1 ;; esac
+    done
+    stats=()
   fi
   paths=("${!at[@]}")
   ((!${#paths[@]})) || mapfile -t stats < <(stat -c '%u %a %F' -- "${paths[@]}" 2>/dev/null)
