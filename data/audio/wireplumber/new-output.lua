@@ -1,10 +1,13 @@
 -- Nova: sound moves to a new output as it is plugged in, as on a Mac. That
--- is a display's speakers (HDMI or DisplayPort, on any graphics card, through
--- a dock or a USB-C cable too), or a USB headset; never a dock's own sound,
--- whose jack may have nothing in it. It moves only from the computer's own
--- speakers, or from no output: headphones, Bluetooth, a USB headset or a
--- display in use keep it. When the new output goes, sound goes back to the
--- output before it, and a choice made after it is kept.
+-- is a display's speakers (HDMI or DisplayPort, through a dock or a USB-C
+-- cable too, on any graphics card that gives a display an output of its own:
+-- NVIDIA's, AMD's, and Intel's under SOF and UCM; an older Intel card's is a
+-- profile of the laptop's own card, which this does not switch), or a USB
+-- headset; never a dock's own sound, whose jack may have nothing in it. It
+-- moves only from the computer's own speakers, or from no output:
+-- headphones, Bluetooth, a USB headset or a display in use keep it. When the
+-- new output goes, sound goes back to the output before it, and a choice
+-- made after it is kept.
 --
 -- WirePlumber does the last two by itself: it keeps the outputs chosen, the
 -- newest first (default.configured.audio.sink and its history, in
