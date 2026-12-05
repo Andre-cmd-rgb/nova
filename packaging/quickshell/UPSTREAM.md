@@ -84,6 +84,8 @@ Any app on the session bus can send any of these.
 
 1024 a side for a tray icon and 4096 for a notification's picture are caps of this patch's choosing, as large as either is drawn: 4 MiB and 64 MiB at 4 bytes a pixel, and a tray icon's list at most 64 MiB kept. The tray's cap also keeps `isValid()`'s width x height x 4 from overflowing, as it checks the sides first.
 
+Left as it is, a bug of its own for a separate report: Quickshell's map of image handles (`liveImages` in `src/core/imageprovider.cpp`), which every tray icon and notification picture is in, has no lock. The main thread adds and removes a handle as a tray item or notification comes and goes, while `QsImageProvider::requestImage()` looks one up on Qt's image thread, for an `Image` that loads asynchronously, and calls it, as the main thread may be destroying it (a notification closed while its picture loads). The lock this patch adds covers only a `NotificationImage`'s own picture.
+
 ## Test
 
 Nova's `tests/qml/pixel-data-test.qml`, offscreen, on a session bus of its own (`dbus-run-session`, `// bus: session` in `tests/qml/run`), with a stand-in app (`tests/qml/stubs/dbus-app`, D-Bus in Python's standard library) and `gdbus call` for the notifications. On 0.3.2 the first tray icon loaded crashes it: a good 8x8 pixmap in blue beside a 1024x1024 in 16 bytes. Patched:
