@@ -873,6 +873,13 @@ gpu_bring_back() { echo back >>"$T/acted"; connectors "${BACK_WITH:-disconnected
 sleep() { :; }
 out=$(QUIET=1 gpu_off)
 chk "off the bus, no plug: it stays off"   "$(acted)" ""
+# Off the bus, nothing of the card's is a display's or held: a record left
+# from before (an older nova-power's removal, a rescan that half failed)
+# goes, or the next rescan would bring the card back with its node the
+# seat's (fact 53) and the session's notice would speak of a decline.
+echo DP-5 >"$DGPU_DISPLAY"; echo "battery 1393" >"$DGPU_HELD"
+QUIET=1 gpu_off
+chk "  and no record of it left"           "$([[ -e $DGPU_DISPLAY ]] && echo display)$([[ -e $DGPU_HELD ]] && echo held)" ""
 : >"$DGPU_LOOK"; BACK_WITH=connected
 gpu_off >/dev/null
 chk "a plug: back to look, kept for a display" "$(acted)" "back,udevadm trigger --settle --action=change $SYS_PCI/$NVIDIA_PCI/drm/card0"

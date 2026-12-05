@@ -257,6 +257,13 @@ $REPO_ROOT/src/cli/bin/nova-hw-desktop-gpus" ]
   [ ! -e "$SCRATCH/notified" ]
 }
 
+# A process in the copy of /proc: <pid> <name> [its user, this one's if none].
+process() {
+  mkdir -p "$NOVA_PROC/$1"
+  echo "$2" >"$NOVA_PROC/$1/comm"
+  printf 'Name:\t%s\nUid:\t%s\t%s\t%s\t%s\n' "$2" "${3:-$(id -u)}" "${3:-$(id -u)}" "${3:-$(id -u)}" "${3:-$(id -u)}" >"$NOVA_PROC/$1/status"
+}
+
 # After its display is unplugged, a desktop that started with the card holds
 # it until logout. On battery, with this user's Hyprland among the holders
 # nova-power put down at its decline, that is said once for each such record.
@@ -266,9 +273,8 @@ $REPO_ROOT/src/cli/bin/nova-hw-desktop-gpus" ]
   grep -qx "PathChanged=$(sed -nE 's|^DGPU_HELD=(/run/.*)$|\1|p' "$power")" \
     "$REPO_ROOT/data/systemd/user/nova-desktop-gpus.path"
   grep -q 'NOVA_DGPU_HELD:-/run/nova-power.dgpu-held}' "$REPO_ROOT/src/cli/bin/nova-hw-desktop-gpus"
-  mkdir -p "$NOVA_PROC/1393" "$NOVA_PROC/4242"
-  echo Hyprland >"$NOVA_PROC/1393/comm"
-  echo steam >"$NOVA_PROC/4242/comm"
+  process 1393 Hyprland
+  process 4242 steam
   echo "battery 1393" >"$NOVA_DGPU_HELD"
   nova-hw-desktop-gpus notice
   [ "$(cat "$SCRATCH/notified")" = "-u normal -g 󰢮 -- Log out to turn the discrete GPU off The desktop took it for a display, and keeps it on until you log out. --button Log Out --exec nova-system-logout" ]
@@ -286,6 +292,11 @@ $REPO_ROOT/src/cli/bin/nova-hw-desktop-gpus" ]
   echo "battery 4242" >"$NOVA_DGPU_HELD"
   nova-hw-desktop-gpus notice
   rm "$NOVA_DGPU_HELD"
+  nova-hw-desktop-gpus notice
+  [ ! -e "$SCRATCH/notified" ]
+  # Another account's desktop: that account's to end, not this one's.
+  process 1393 Hyprland 0
+  echo "battery 1393" >"$NOVA_DGPU_HELD"
   nova-hw-desktop-gpus notice
   [ ! -e "$SCRATCH/notified" ]
 }
