@@ -42,6 +42,8 @@ FloatingWindow {
   readonly property alias confirm: sheet
   readonly property alias savesList: savesText
   readonly property alias savesWhere: whereText
+  readonly property alias savesWhereBox: whereView
+  readonly property alias fileList: list
 
   // ---------------------------------------------------------------- state
 
@@ -1041,16 +1043,34 @@ FloatingWindow {
           font.pixelSize: Style.font.body
         }
 
-        Text {
-          id: whereText
+        // Where a save goes, its whole path. A long one scrolls within
+        // three lines, so that the list above keeps its room.
+        Flickable {
+          id: whereView
           width: parent.width
           visible: win.saves || win.mode === "save-files"
-          text: Model.savesIn(win.saveFolder)
-          textFormat: Text.PlainText
-          wrapMode: Text.WrapAnywhere
-          color: Commons.Color.mutedText
-          font.family: Style.font.family
-          font.pixelSize: Style.font.body
+          height: Math.min(whereText.implicitHeight, Math.ceil(whereMetrics.lineSpacing * 3))
+          contentWidth: width
+          contentHeight: whereText.implicitHeight
+          clip: true
+          boundsBehavior: Flickable.StopAtBounds
+          Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+
+          FontMetrics {
+            id: whereMetrics
+            font: whereText.font
+          }
+
+          Text {
+            id: whereText
+            width: whereView.width
+            text: Model.savesIn(win.saveFolder)
+            textFormat: Text.PlainText
+            wrapMode: Text.WrapAnywhere
+            color: Commons.Color.mutedText
+            font.family: Style.font.family
+            font.pixelSize: Style.font.body
+          }
         }
 
         // Every name the app's files are saved under, none cut off: each is

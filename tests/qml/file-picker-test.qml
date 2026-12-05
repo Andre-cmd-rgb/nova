@@ -112,6 +112,13 @@ ShellRoot {
     }, extra)
   }
 
+  // A folder whose path takes some 40 lines: where a save goes.
+  readonly property string longFolder: {
+    var parts = []
+    for (var i = 0; i < 200; i++) parts.push("Folder number " + i)
+    return test.scratch + "/" + parts.join("/")
+  }
+
   readonly property var places: [
     { label: "Home", path: test.home, glyph: "home" },
     { label: "Pictures", path: test.home + "/scratch/Pictures", glyph: "pictures" }
@@ -583,6 +590,20 @@ ShellRoot {
         check(w.choices.length === 1 && short(w.choices[0].label) && w.choices[0].options.length === 1 && short(w.choices[0].options[0].label),
           "and a choice's words; a choice or an option whose id is too long to give back is passed over")
         check(took < 3000, "a 32 MiB title does not hold the shell up (" + took + " ms)")
+        w.cancel()
+      },
+      function () { return !picker.window && !appA.connected },
+      // ---- a long path to save in ----
+      function () { appA.connected = true },
+      function () { return appA.connected },
+      function () { say(appA, pick({ mode: "save", name: "x.txt", folder: test.longFolder, places: places })) },
+      function () { return !!win() && win().savesWhere.lineCount > 0 && win().height > 0 },
+      function () {
+        var w = win(), line = w.savesWhere, box = w.savesWhereBox, list = w.fileList
+        var lineHeight = line.height / line.lineCount
+        check(line.text === "Saves in " + test.longFolder && line.lineCount > 3, "a long path to save in is said whole (" + line.lineCount + " lines)")
+        check(!!box && box.height <= 3 * lineHeight + 1 && !!list && list.height >= 3 * w.rowHeight,
+          "in three lines, which scroll, and the list keeps its room (" + (box ? box.height : "no box") + " px, the list " + (list ? list.height : "none") + " px)")
         w.cancel()
       },
       function () { return !picker.window && !appA.connected },
