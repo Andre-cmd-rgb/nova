@@ -673,3 +673,59 @@ if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "${#lines[@]}" -eq 3 ]
 }
+
+# The rule worked out for each display, remembered from one session to the
+# next (display-modes.lua), and made as the config loads, before the display
+# comes: it lights at its best refresh and scale at once, not at the
+# catch-all's mode and then again a moment later.
+
+@test "a display's worked-out rule is remembered, and made as the next config loads, before the display comes" {
+  modes=$SCRATCH/home/.local/state/nova/display-modes.lua
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ -f "$modes" ]
+  # The next session: no display on yet as the config loads.
+  run hypr "load_config('$catch_all')
+    print('-- plugged')
+    plug(l27h())"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  loaded=$(sed '/^-- plugged/,$d' <<<"$output")
+  grep -qx 'monitor {mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1}' <<<"$loaded"
+  grep -qx 'monitor {mode=preferred,output=eDP-1,position=auto,scale=2}' <<<"$loaded"
+  [ "$(wc -l <<<"$loaded")" -eq 3 ]
+  # Plugged in, the same rule: nothing new to remember, nothing written.
+  touch -d '2000-01-01' "$modes"
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')"
+  [ "$(stat -c %Y "$modes")" -eq "$(date -d '2000-01-01' +%s)" ]
+  # Another catch-all of yours: none is made, until worked out from it.
+  run hypr "load_config('hl.monitor({ output = \"\", mode = \"highrr\", position = \"auto\", scale = \"auto\" })')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = "monitor {mode=highrr,output=,position=auto,scale=auto}" ]
+  # A rule of Settings' for the L27h-4A: its own, not the remembered one.
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "desc:Lenovo Group Limited L27h-4A UPHTD4K5", mode = "2560x1440@74.78", position = "auto", scale = 1.25, transform = 0 })'
+  run hypr "load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  fails grep -q '99.95' <<<"$output"
+  grep -qx 'monitor {mode=preferred,output=eDP-1,position=auto,scale=2}' <<<"$output"
+}
+
+@test "only displays known by make, model and serial, and the laptop's panel, are remembered; the file is only ever data" {
+  modes=$SCRATCH/home/.local/state/nova/display-modes.lua
+  run hypr "monitors = {
+      display('DP-1', 'Dell Inc. DELL P2422H', { 527, 296 }, { '1920x1080@60' }),
+      display('DP-2', 'Dell Inc. DELL P2422H', { 527, 296 }, { '1920x1080@60' }) }
+    load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ ! -e "$modes" ]
+  write_file "$modes" 'os.execute("touch '"$SCRATCH"'/ran")
+return {
+  { output = "desc:Evil", from = "mode=preferred,position=auto,scale=auto", rule = { output = "desc:Evil", mode = "1x1@1", scale = {} } },
+  { output = "DP-3", from = "mode=preferred,position=auto,scale=auto", rule = { output = "DP-4", mode = "1x1@1" } },
+}'
+  run hypr "load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ ! -e "$SCRATCH/ran" ]
+  [ "$output" = "monitor {mode=preferred,output=,position=auto,scale=auto}" ]
+}
