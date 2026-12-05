@@ -41,8 +41,9 @@ waits=(
   # alone without reading the clock (each test's header).
   # Against the failure's two seconds, started with them.
   "network-prompt-test.qml 2600"
-  # Against the battery service's countdown, started just before the wake.
-  "battery-service-test.qml 250"
+  # Against the battery service's countdown, started just before the wake,
+  # 5/8 of its wait, whatever the test makes that.
+  "battery-service-test.qml -"
 )
 
 @test "a QML test waits for what it checks: no fixed wait but the ones listed" {

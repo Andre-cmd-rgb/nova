@@ -37,6 +37,8 @@ ShellRoot {
 
   readonly property string soon: "nova-battery-critical soon 1"
   readonly property string now: "nova-battery-critical now"
+  // The notices given, whatever the wait they say (soon 2 for 1.6 s).
+  function notices() { return lines().filter(each => /^nova-battery-critical soon [0-9]+$/.test(each)).length }
 
   property int step: 0
   property int tries: 0
@@ -45,17 +47,18 @@ ShellRoot {
   property real since: 0
   property real armed: 0
 
-  // A wake within the wait (400 ms) begins it again, from then: the
-  // service's countdown, started again, ends 400 ms after the wake, after
-  // this one, started just before it; left as it was, it was due 150 ms
-  // after the wake at most (the wake is 250 ms into it), before this one.
-  // Qt ends timers in the order they are due, but those that one late tick
-  // finds due together, on a loaded machine whose event loop stalled, in
-  // the order they were started; either way the one due first here was
-  // also started first, so no time is measured.
+  // A wake within the wait begins it again, from then. The wake comes once
+  // the wait is 5/8 through, with this yardstick, 5/8 of the wait long,
+  // started just before it: begun again, the service's countdown ends a
+  // whole wait after the wake, after the yardstick, started first; left as
+  // it was, it was due 3/8 of the wait after the wake at most, before the
+  // yardstick, started after it. Qt ends timers in the order they are due,
+  // but those that one late tick finds due together, on a loaded machine
+  // whose event loop stalled, in the order they were started; either way
+  // the one due first here was also started first, so no time is measured.
   Timer {
     id: yardstick
-    interval: 250
+    interval: battery.grace * 5 / 8
   }
   // Whether the countdown ended after the yardstick, once heard.
   property var afterYardstick: null
@@ -65,6 +68,29 @@ ShellRoot {
     function onTriggered() {
       if (test.afterYardstick === null) test.afterYardstick = !yardstick.running
     }
+  }
+
+  // The wake waits for the notice's command to end, not for a time: one
+  // still running is not started again, and the wake's own notice is
+  // looked for. Where the wait ran out first (a machine slow to start a
+  // command), the try is made again, in a new discharge, with twice the
+  // wait, four times at most; the counts are from where each try began.
+  property int soonBefore: 0
+  property int nowBefore: 0
+  property int wakeTries: 0
+
+  // The service's countdown, and whether its command of <word> (soon, now)
+  // is running.
+  function countdown() { return battery.data.find(child => String(child).startsWith("QQmlTimer") && child.began !== undefined) || null }
+  function running(word) {
+    return battery.data.some(child => child.command !== undefined && child.command[0] === "nova-battery-critical" && child.command[1] === word && child.running)
+  }
+
+  function tryWake() {
+    soonBefore = notices()
+    nowBefore = count(now)
+    wakeTries++
+    battery.critical = true
   }
 
   // Each step waits up to 5 s for what it asked to land.
@@ -118,10 +144,12 @@ ShellRoot {
       test.check(count("nova-battery-low 9") === 2, "low: warned once each time it comes")
       test.armed = Date.now()
       battery.critical = true
+      // What it starts as it begins, not the lines its commands write, which
+      // a machine slow to start one may write in either order.
+      test.check(test.running("soon") && !test.running("now"), "down to where it hibernates: first the notice, nothing done yet")
       next()
     } else if (step === 3) {
       if (!waitFor(count(test.soon) >= 1)) return
-      test.check(count(test.soon) === 1 && count(test.now) === 0, "down to where it hibernates: first the notice, nothing done yet")
       next()
     } else if (step === 4) {
       if (!waitFor(count(test.now) >= 1)) return
@@ -142,41 +170,56 @@ ShellRoot {
       battery.plugged = true
       battery.plugged = false
       battery.critical = true
-      next()
-    } else if (step === 6) {
-      if (!waitFor(count(test.soon) >= 2)) return
-      test.check(count(test.soon) === 2, "a charger in and out: a new discharge, a new notice")
-      // The charger in within the wait: nothing done.
+      test.check(test.running("soon"), "a charger in and out: a new discharge, a new notice")
+      // The charger in within the wait, just begun, so that the notice's
+      // command, however slow to start, is no part of it: nothing done.
       battery.plugged = true
       battery.critical = false
       next()
-    } else if (step === 7) {
-      if (!waited(700)) return
-      test.check(count(test.now) === 1, "plugged in within the wait: it does nothing")
+    } else if (step === 6) {
+      // Past where the wait would have ended, its notice said and ended.
+      if (!waitFor(count(test.soon) >= 2 && !test.running("soon")) || !waited(700)) return
+      test.check(count(test.soon) === 2 && count(test.now) === 1, "plugged in within the wait: it does nothing")
       battery.plugged = false
-      battery.critical = true
+      test.tryWake()
       next()
+    } else if (step === 7) {
+      if (!waitFor(test.notices() > test.soonBefore && !test.running("soon"))) return
+      var countdown = test.countdown()
+      if (!countdown || countdown.running) {
+        // A wake within the wait, 5/8 through it: it begins again, from then.
+        if (countdown && Date.now() - countdown.began < battery.grace * 5 / 8) return
+        countdownHeard.target = countdown
+        test.afterYardstick = null
+        yardstick.restart()
+        Wake.woke()
+        next()
+      } else if (test.wakeTries >= 4) {
+        test.check(false, "the notice's command ended within the wait, of " + battery.grace + " ms at most")
+        poll.stop()
+        console.log("DONE")
+        Qt.quit()
+      } else if (!test.running("now")) {
+        // The wait ran out first, and the root unit's command, once ended,
+        // is not running as the next ends.
+        battery.critical = false
+        battery.plugged = true
+        battery.plugged = false
+        battery.grace *= 2
+        test.tryWake()
+      }
     } else if (step === 8) {
-      if (!waitFor(count(test.soon) >= 3)) return
-      if (!waited(250)) return
-      // A wake within the wait: it begins again, from then.
-      countdownHeard.target = battery.data.find(child => String(child).startsWith("QQmlTimer") && child.began !== undefined) || null
-      test.afterYardstick = null
-      yardstick.restart()
-      Wake.woke()
+      if (!waitFor(test.notices() >= test.soonBefore + 2)) return
+      test.check(test.notices() === test.soonBefore + 2, "woken within the wait: the notice again")
       next()
     } else if (step === 9) {
-      if (!waitFor(count(test.soon) >= 4)) return
-      test.check(count(test.soon) === 4, "woken within the wait: the notice again")
-      next()
-    } else if (step === 10) {
       if (!waitFor(test.afterYardstick !== null)) return
       test.check(countdownHeard.target !== null && test.afterYardstick === true, "  and the wait from the wake, not from before")
       next()
-    } else if (step === 11) {
-      if (!waitFor(count(test.now) >= 2)) return
-      test.check(count(test.now) === 2, "  then the root unit")
-      test.check(lines().filter(each => each.startsWith("nova-battery-critical") && each !== test.soon && each !== test.now).length === 0,
+    } else if (step === 10) {
+      if (!waitFor(count(test.now) >= test.nowBefore + 1)) return
+      test.check(count(test.now) === test.nowBefore + 1, "  then the root unit")
+      test.check(lines().filter(each => each.startsWith("nova-battery-critical") && !/^nova-battery-critical (soon [0-9]+|now)$/.test(each)).length === 0,
         "it gives the root half no number: only now")
       poll.stop()
       console.log("DONE")
