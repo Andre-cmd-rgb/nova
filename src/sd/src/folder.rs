@@ -1,15 +1,13 @@
-//! A folder of Nova's files that another program of the account's can
-//! write to (the cache, which Flatpak gives an app as xdg-cache), opened
-//! once, with everything in it done through that open folder, and no link
-//! ever followed below the folder it starts from.
+//! A folder of Nova's files, opened once, with everything in it done through
+//! that open folder, and no link ever followed below the folder it starts
+//! from: for one another program could put a link or a pipe in.
 //!
 //! A link put in place of a folder or a file Nova writes would have Nova
 //! write over what it leads to (an SSH key's authorized_keys, .bashrc), and
 //! a pipe put in place of a file it reads would have it wait for good. So:
 //!
-//! - The folder it starts from (`$XDG_CACHE_HOME`, `$XDG_STATE_HOME`) is the
-//!   user's own choice, and is followed as it is: no app can put a link in
-//!   its place without writing the home folder. Every folder below it is
+//! - The folder it starts from (the App Center's: `$XDG_STATE_HOME/nova`) is
+//!   the user's own, and is followed as it is. Every folder below it is
 //!   opened from the one above, none of them a link, and made (0700) where it
 //!   is missing.
 //! - A file is written whole: to a new file of its own, made only where
