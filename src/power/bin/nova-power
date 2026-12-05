@@ -1212,17 +1212,26 @@ source_applied() { # ac|battery -> whether that is a change from the last run
 
 # The USB-C ports that took power in when the policy last ran, a line each
 # (port0), for usb_c_settle to tell a charger plugged in since from one that
-# was there. Written by each run, ac or battery, whole, by a rename; /run is
-# a tmpfs. Only while USB_C_CHARGER=battery has the ports looked at.
+# was there; "port0 desk" for one that was a desk at a plugged-in run since
+# it began to take power in, for as long as it goes on (usb_c_desk_was).
+# Written by each run, ac or battery, whole, by a rename; /run is a tmpfs.
+# Only while USB_C_CHARGER=battery has the ports looked at.
 USB_C_STATE=${USB_C_STATE:-/run/nova-power.usb-c}
-usb_c_record() {
+usb_c_record() { # <the side applied: ac or battery>
   if [[ $USB_C_CHARGER != battery ]]; then
     rm -f "$USB_C_STATE"
     return 0
   fi
-  local now was=''
-  now=$(usb_c_sinks)
+  local port now='' was=''
   [[ -r $USB_C_STATE ]] && was=$(<"$USB_C_STATE")
+  for port in $(usb_c_sinks); do
+    if grep -qx "$port desk" <<<"$was" || { [[ ${1:-} == ac ]] && usb_c_port_desk "$port"; }; then
+      now+="$port desk"$'\n'
+    else
+      now+=$port$'\n'
+    fi
+  done
+  now=${now%$'\n'}
   [[ -e $USB_C_STATE && $now == "$was" ]] && return 0
   printf '%s' "${now:+$now$'\n'}" >"$USB_C_STATE.tmp" 2>/dev/null &&
     mv -f "$USB_C_STATE.tmp" "$USB_C_STATE" 2>/dev/null
@@ -1236,8 +1245,24 @@ usb_c_record() {
 usb_c_new_sink() {
   local port
   for port in $(usb_c_sinks); do
-    grep -qx "$port" "$USB_C_STATE" 2>/dev/null || return 0
+    grep -qxE "$port( desk)?" "$USB_C_STATE" 2>/dev/null || return 0
   done
+  return 1
+}
+
+# The port a desk was found on since it began to take power in, while it
+# still does (port0): a desk whose hub or display is away a moment, as after
+# a resume, at a KVM switch, or with the monitor's USB off in standby, while
+# its charge goes on.
+usb_c_desk_was() {
+  local port mark sinks
+  [[ $USB_C_CHARGER == battery && -r $USB_C_STATE ]] || return 1
+  sinks=$(usb_c_sinks)
+  while read -r port mark; do
+    [[ $mark == desk ]] && grep -qx "$port" <<<"$sinks" || continue
+    echo "$port"
+    return 0
+  done <"$USB_C_STATE"
   return 1
 }
 
@@ -1249,21 +1274,27 @@ usb_c_new_sink() {
 # come on the bus, only to be taken off again). And at a port's own plug-in,
 # from either side, a desk behind that port (a monitor or a dock would
 # otherwise have the battery's policy until its hub's bind runs the policy
-# again, usb_added). A charger that was there at the last run is not waited
-# for again: a brick's run at a resume, or at another charger's plug event,
-# is the battery's at once. The slim-tip adapter's full power comes that
+# again, usb_added). And on the plugged-in policy at a desk, the desk when
+# its hub or its display is away while its port still charges: its USB is
+# enumerated again after a resume, a KVM monitor switches it to another
+# computer, a monitor in standby turns it off, and the battery's policy
+# would take the discrete GPU from under the display for that moment. A
+# charger that was there at the last run is not waited for again otherwise:
+# a brick's run at a resume, or at another charger's plug event, is the
+# battery's at once. The slim-tip adapter's full power comes that
 # much later, as does a brick's battery policy at its plug-in. The journal
 # says how long each took, to set this by.
 USB_C_SETTLE_TENTHS=${USB_C_SETTLE_TENTHS:-20}
 usb_c_settle() {
   [[ $USB_C_CHARGER == battery ]] || return 0
-  local last='' i shown=0
+  local last='' i shown=0 desk=''
   [[ -r $POWER_SOURCE_STATE ]] && read -r last <"$POWER_SOURCE_STATE"
   if usb_c_charging; then
     shown=1
   elif [[ $last != battery ]] || ! supply_online Mains; then
     return 0
   fi
+  [[ $last == ac ]] && desk=$(usb_c_desk_was)
   for ((i = 0; i <= USB_C_SETTLE_TENTHS; i++)); do
     ((i == 0)) || sleep 0.1
     if ((!shown)) && usb_c_charging; then
@@ -1272,11 +1303,17 @@ usb_c_settle() {
     fi
     ((shown)) || continue
     if usb_c_desk; then
-      log "the charger on USB-C is a desk: its hub and a display showed after $((i / 10)).$((i % 10)) s"
+      if [[ -z $desk ]]; then
+        log "the charger on USB-C is a desk: its hub and a display showed after $((i / 10)).$((i % 10)) s"
+      elif ((i > 0)); then
+        log "the desk on $desk came back after $((i / 10)).$((i % 10)) s"
+      fi
       return 0
     fi
-    usb_c_new_sink || return 0
+    [[ -n $desk ]] || usb_c_new_sink || return 0
   done
+  [[ -z $desk ]] || log "the desk on $desk did not come back in $((USB_C_SETTLE_TENTHS / 10)) s: its hub or its display is gone"
+  return 0
 }
 
 # The policy's own "turn it off", which declines when the user has said
@@ -1288,6 +1325,16 @@ gpu_policy_off() {
     return 0
   fi
   gpu_off
+}
+
+# A plug-in resets the hand's overrides of the card: carrying "leave it on"
+# across a plug event would make the next unplug behave differently from the
+# one before it for no visible reason. A desk's hub or display back after a
+# moment away (usb_c_desk_was) is no plug-in: its charger never left, and a
+# choice made at the desk stands.
+gpu_plug_in() {
+  usb_c_desk_was >/dev/null && return 0
+  rm -f "$GPU_MANUAL" "$GPU_MANUAL_OFF"
 }
 
 # The card where the policy wants it, unless a hand has said otherwise since
@@ -2460,7 +2507,7 @@ esac
 case $cmd in
 battery)
   source_applied battery || true
-  usb_c_record
+  usb_c_record battery
   gpu_policy_off
   extras battery
   ;;
@@ -2470,8 +2517,8 @@ ac)
   # for no visible reason. Only a plug-in does: this runs after every resume
   # and on any Mains uevent too, and those kept neither a card turned on in
   # Always Off nor one turned off on AC.
-  if source_applied ac; then rm -f "$GPU_MANUAL" "$GPU_MANUAL_OFF"; fi
-  usb_c_record
+  if source_applied ac; then gpu_plug_in; fi
+  usb_c_record ac
   gpu_apply
   extras ac
   ;;

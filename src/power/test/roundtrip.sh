@@ -678,6 +678,42 @@ chk "from AC, a monitor's hub at its plug-in is waited for" "$(usb_c_settle)" "t
 USB_C_CHARGER=ac; usb_c_record
 chk "with USB-C full power, no ports are put down" "$([[ -e $USB_C_STATE ]] && echo there)" ""
 USB_C_CHARGER=battery; echo battery >"$POWER_SOURCE_STATE"
+
+# At the desk, the monitor's hub away a moment while it still charges (its
+# USB enumerated again after a resume, a KVM switch, its USB off in
+# standby): the run waits for it as at a plug-in, and keeps the plugged-in
+# policy, with no battery run between (recheck172's F1).
+rm -f "$USB_C_STATE"; typec_port 1 '[source]'
+typec_port 0 '[sink]' 3-4; plug 1 1; echo ac >"$POWER_SOURCE_STATE"
+usb_c_record ac
+chk "a desk is put down as one"                "$(cat "$USB_C_STATE")" "port0 desk"
+typec_port 0 '[sink]'
+sleep() { echo tick >>"$T/ticks"; (($(wc -l <"$T/ticks") == 5)) && typec_port 0 '[sink]' 3-4; return 0; }
+: >"$T/ticks"
+chk "at the desk, its hub away a moment is waited for" "$(usb_c_settle)" "the desk on port0 came back after 0.5 s"
+chk "  and the run is the plugged-in one"      "$(if on_ac; then echo ac; else echo battery; fi)" ac
+: >"$T/ticks"
+chk "  there at once: no wait, said not"       "$(usb_c_settle)" ""
+chk "  none"                                   "$(wc -l <"$T/ticks")" 0
+typec_port 0 '[sink]'
+sleep() { echo tick >>"$T/ticks"; }
+: >"$T/ticks"
+chk "  away longer: the battery's after 2 s"   "$(usb_c_settle)" "the desk on port0 did not come back in 2 s: its hub or its display is gone"
+chk "  its run"                                "$(if on_ac; then echo ac; else echo battery; fi)" battery
+echo battery >"$POWER_SOURCE_STATE"; usb_c_record battery
+chk "  still a desk while its port charges"    "$(cat "$USB_C_STATE")" "port0 desk"
+# Back, it is no plug-in: the hand's choice of the card made at the desk
+# stands. A plug-in resets it.
+typec_port 0 '[sink]' 3-4; : >"$GPU_MANUAL_OFF"
+gpu_plug_in
+chk "  back, the hand's choice of the card stands" "$([[ -e $GPU_MANUAL_OFF ]] && echo kept)" kept
+plug 1 0; usb_c_record battery
+chk "  unplugged, no port is put down"         "$(cat "$USB_C_STATE")" ""
+plug 1 1; gpu_plug_in
+chk "a plug-in resets the hand's choice"       "$([[ -e $GPU_MANUAL_OFF ]] && echo kept)" ""
+display disconnected; usb_c_record ac
+chk "  a brick on the plugged-in side is no desk" "$(cat "$USB_C_STATE")" port0
+display connected; rm -f "$USB_C_STATE"
 sleep() { :; }
 
 # The hub's bind runs usb-added, which has the policy run again while the

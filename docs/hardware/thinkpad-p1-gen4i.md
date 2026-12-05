@@ -1435,6 +1435,15 @@ slim-tip adapter is waited for too, where it had the battery's policy until
 its hub's bind. A bind runs the policy again only for a hub on a port that
 takes power in.
 
+And at the desk, a hub away a moment while its port still charged (the
+monitor's USB enumerated again after a resume, a KVM switch, a monitor's USB
+off in standby) gave the battery's policy at once: the discrete card, which
+drives the monitor (`DP-5`), taken off the bus, 30/60 W limits, and the
+hub's return cleared a choice of the card made by hand, as a plug-in does.
+A desk found on a port is now put down as one (`port0 desk`) for as long as
+that port charges, and on the plugged-in policy its hub and its display get
+the same 2 s to come back; their return after longer is no plug-in.
+
 **60. On this panel the desktop in motion is bound by memory, not by the
 GPU's shaders.** Measured on 2026-11-30 in a nested Hyprland at the panel's
 3840x2400 and 1.6 on this iGPU (GL timer queries for every frame and every
