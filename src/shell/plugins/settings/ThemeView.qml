@@ -115,7 +115,7 @@ Column {
       source: tile.shown ? Util.fileUrl(tile.modelData.thumbnail) : ""
       sourceSize: Qt.size(Math.round(tile.width * 2), Math.round(tile.height * 2))
       fillMode: Image.PreserveAspectCrop
-      asynchronous: true
+      asynchronous: Util.loadsAsync(source)
       smooth: true
       mipmap: true
     }
