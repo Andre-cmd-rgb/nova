@@ -1,5 +1,8 @@
+// stub: bin/curl weather-places
 import QtQuick
 import Quickshell
+import Quickshell.Io
+import Quickshell.Networking
 import qs.Commons as Commons
 import "plugins/panels/weather" as Weather
 
@@ -10,7 +13,10 @@ import "plugins/panels/weather" as Weather
 // the wake is said as Commons/Wake says it. "No round" is read as the
 // change is made, from the rounds' own timer, which is the only thing that
 // would bring one later. Then the weather's service: its rounds a quarter of
-// an hour apart, half an hour on battery, under the shell's lock.
+// an hour apart, half an hour on battery, under the shell's lock; and a
+// round whose tries all failed, offline (curl a stub that fails while
+// $HOME/curl-down says so), done again as the network, a stand-in, comes
+// back: at once, or under the lock once it goes.
 ShellRoot {
   id: test
 
@@ -33,10 +39,44 @@ ShellRoot {
     }
   }
 
+  QtObject {
+    id: network
+    property int connectivity: NetworkConnectivity.None
+  }
+
   property Weather.Forecast forecast: Weather.Forecast {
+    networking: network
     shell: QtObject {
       function serviceFor(id) { return id === "nova.lock" ? lock : null }
     }
+  }
+
+  // A copy of the widget, as the service sees one.
+  property QtObject holder: QtObject {
+    property bool opened: false
+    function setting(name, fallback) { return fallback }
+  }
+
+  // The answers the stub of curl gave, a line each.
+  function answers() {
+    answersFile.reload()
+    return answersFile.text().split("\n").filter(line => line !== "").length
+  }
+
+  FileView {
+    id: answersFile
+    path: Quickshell.env("HOME") + "/stub-calls"
+    blockAllReads: true
+    printErrors: false
+  }
+
+  // "down" while curl fails; what comes next once it is written.
+  property var next: null
+  FileView {
+    id: down
+    path: Quickshell.env("HOME") + "/curl-down"
+    printErrors: false
+    onSaved: test.next()
   }
 
   function check(name, got, want) {
@@ -146,6 +186,54 @@ ShellRoot {
     forecast.onBattery = true
     check("half an hour on battery", forecast.rounds.period, 30 * 60000)
     check("unheld, none", [forecast.rounds.going, forecast.rounds.timer.running], [false, false])
-    finish()
+    forecast.retryAfter = 50
+    next = offline
+    down.setText("down")
+  }
+
+  function offline() {
+    forecast.hold(holder)
+    when(() => forecast.spent, "held offline: a round, its tries all spent", spent)
+  }
+
+  function spent() {
+    check("offline: no answer", answers(), 0)
+    network.connectivity = NetworkConnectivity.Limited
+    check("online in part: nothing asked", forecast.spent, true)
+    next = online
+    down.setText("")
+  }
+
+  function online() {
+    network.connectivity = NetworkConnectivity.Full
+    check("online: the round is done again at once", forecast.spent, false)
+    when(() => answers() >= 1, "online, the weather comes", () => {
+      network.connectivity = NetworkConnectivity.None
+      next = offlineAgain
+      down.setText("down")
+    })
+  }
+
+  function offlineAgain() {
+    forecast.refresh()
+    when(() => forecast.spent, "offline again: the next round's tries spent", spentAgain)
+  }
+
+  function spentAgain() {
+    lock.locked = true
+    next = lockedOnline
+    down.setText("")
+  }
+
+  function lockedOnline() {
+    const before = answers()
+    network.connectivity = NetworkConnectivity.Full
+    check("online under the lock: owed, not done", [forecast.spent, forecast.rounds.timer.running], [true, false])
+    lock.locked = false
+    check("unlocked: the round owed is done at once", forecast.spent, false)
+    when(() => answers() > before, "unlocked, the weather comes", () => {
+      forecast.release(holder)
+      finish()
+    })
   }
 }
