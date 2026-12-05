@@ -29,14 +29,24 @@ setup() {
   # Online, not metered, unless a test writes otherwise.
   stub busctl 'case $6 in State) echo "u $(cat "$SCRATCH/network" 2>/dev/null || echo 70)" ;; Metered) echo "u $(cat "$SCRATCH/metered" 2>/dev/null || echo 4)" ;; esac'
   stub systemctl '[[ -e $SCRATCH/service-active ]]'
-  stub nova-session-pgrep '[[ -e $SCRATCH/terminal-update ]]'
+  # This session's processes: those in_terminal started whose command line
+  # has the pattern, as pgrep -f finds them.
+  stub nova-session-pgrep 'found=1
+    for pid in $(/usr/bin/cat "$SCRATCH/terminal" 2>/dev/null); do
+      line=$(/usr/bin/tr "\0" " " <"/proc/$pid/cmdline" 2>/dev/null) || continue
+      if /usr/bin/grep -qE -- "${!#}" <<<"${line% }"; then echo "$pid"; found=0; fi
+    done
+    exit "$found"'
   # polkit: every action of flatpak's allowed with no password, but those
   # named in $SCRATCH/denied.
   stub pkcheck 'action=$2; ! grep -qx "${action##*.}" "$SCRATCH/denied" 2>/dev/null'
   export PATH="$SCRATCH/bin:$PATH"
 }
 
-teardown() { teardown_scratch; }
+teardown() {
+  closed
+  teardown_scratch
+}
 
 stub() { # name body
   printf '#!/bin/bash\n%s\n' "$2" >"$SCRATCH/bin/$1"
@@ -44,6 +54,33 @@ stub() { # name body
 }
 
 autoupdate() { "$REPO_ROOT/src/cli/bin/nova-apps-autoupdate" "$@"; }
+
+# <name> run with <argument>... in a terminal of this session, as a script
+# of that name that waits (30 seconds at most), until closed ends it.
+in_terminal() { # name argument...
+  local pid
+  mkdir -p "$SCRATCH/terminal-bin"
+  printf '#!/bin/bash\nfor _ in $(seq 300); do sleep 0.1; done\n' >"$SCRATCH/terminal-bin/$1"
+  chmod +x "$SCRATCH/terminal-bin/$1"
+  "$SCRATCH/terminal-bin/$1" "${@:2}" </dev/null >/dev/null 2>&1 3>&- &
+  pid=$!
+  echo "$pid" >>"$SCRATCH/terminal"
+  # Once it runs the script, not the shell that started it.
+  for _ in $(seq 100); do
+    [[ $(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null) != *"/terminal-bin/$1"* ]] || return 0
+    sleep 0.05
+  done
+  return 1
+}
+
+closed() {
+  local pid
+  for pid in $(cat "$SCRATCH/terminal" 2>/dev/null); do
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+  rm -f "$SCRATCH/terminal"
+}
 
 @test "on unless turned off, for this account; on and off turn it so" {
   run autoupdate
@@ -105,10 +142,15 @@ autoupdate() { "$REPO_ROOT/src/cli/bin/nova-apps-autoupdate" "$@"; }
   rm "$SCRATCH/metered"; touch "$SCRATCH/service-active"
   run autoupdate --run
   [[ $output == *"Nova is being updated"* ]]
-  rm "$SCRATCH/service-active"; touch "$SCRATCH/terminal-update"
+  rm "$SCRATCH/service-active"
+  in_terminal nova-update --apps-only
   run autoupdate --run
   [[ $output == *"Nova is being updated"* ]]
-  rm "$SCRATCH/terminal-update"
+  closed
+  in_terminal nova-apps-update
+  run autoupdate --run
+  [[ $output == *"Nova is being updated"* ]]
+  closed
   # The root step's lock, held: seen without taking it. Its holder lives on
   # while it holds it (flock -o, waiting on a FIFO): in a PID namespace of
   # its own, as the sealed checks run, /proc/locks leaves out a lock whose
@@ -133,6 +175,34 @@ autoupdate() { "$REPO_ROOT/src/cli/bin/nova-apps-autoupdate" "$@"; }
   stub busctl 'exit 1'
   run autoupdate --run
   grep -q '^flatpak update --user' "$CALLS"
+}
+
+# The look at what waits that the bar and Settings take (nova-update-check,
+# which runs nova update --check) changes nothing: no update of Nova's, to
+# wait for, or to pass a failure as.
+@test "nova update --check is no update of Nova's: a run goes ahead beside it, and its failure fails the unit" {
+  in_terminal nova-update --check
+  flatpak_says "Error: Failed to update org.kde.krita: Not enough disk space to complete this operation"
+  run autoupdate --run
+  [ "$status" -eq 1 ]
+  [[ $output != *"Nova is being updated"* ]]
+  grep -q '^flatpak update --user' "$CALLS"
+  # The update itself, begun as flatpak failed: the failure passes.
+  stub flatpak 'echo "flatpak $*" >>"$CALLS"
+    case $1 in
+      list) cat "$SCRATCH/flatpak-${2#--}" 2>/dev/null ;;
+      update)
+        "$SCRATCH/terminal-bin/nova-update" --apps-only </dev/null >/dev/null 2>&1 3>&- &
+        echo $! >>"$SCRATCH/terminal"
+        for _ in $(seq 100); do
+          [[ $(tr "\0" " " <"/proc/$!/cmdline") != *--apps-only* ]] || break
+          sleep 0.05
+        done
+        exit 1 ;;
+    esac'
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  [[ $output == *"Nova is being updated: Flathub's apps were not all updated, and a later run tries again"* ]]
 }
 
 @test "the system's apps wait where polkit would ask for a password, and so does their clean-up" {
