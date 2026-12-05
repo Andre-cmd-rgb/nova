@@ -90,3 +90,30 @@ png() {
   "$plugin/prune-images.sh"
   [ "$(ls "$images")" = clipboard.AbC123 ]
 }
+
+@test "an image copied again just as the prune deletes it is kept: capture.sh and the prune take turns at the folder" {
+  local hash kept entry=$SCRATCH/entry
+  png again >"$SCRATCH/copied"
+  hash=$(sha256sum "$SCRATCH/copied" | cut -d' ' -f1)
+  kept=$images/$hash.png
+  cp "$SCRATCH/copied" "$kept"
+  touch -d '2 minutes ago' "$kept"
+  # An rm that, asked for that image, first has it copied again, as a copy
+  # made just then would: capture.sh, beside the prune, given a second to
+  # keep it. The prune found it a minute old, and capture.sh finds it there.
+  mkdir -p "$SCRATCH/race"
+  cat >"$SCRATCH/race/rm" <<STUB
+#!/bin/bash
+if [[ \${*: -1} == "$kept" && ! -e "$entry" ]]; then
+  "$plugin/capture.sh" image/png <"$SCRATCH/copied" >"$entry" &
+  for _ in \$(seq 10); do [[ -n \$(find "$kept" -mmin -1 2>/dev/null) ]] && break; /usr/bin/sleep 0.1; done
+fi
+exec /usr/bin/rm "\$@"
+STUB
+  chmod +x "$SCRATCH/race/rm"
+  PATH="$SCRATCH/race:$PATH" "$plugin/prune-images.sh"
+  for _ in $(seq 100); do [ -s "$entry" ] && break; sleep 0.1; done
+  # The entry names the image, and the image is there.
+  [ "$(jq -r .path "$entry")" = "$kept" ]
+  cmp "$kept" "$SCRATCH/copied"
+}

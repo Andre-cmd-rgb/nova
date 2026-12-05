@@ -24,9 +24,10 @@
 //                            a file, where <options> is { thumb: <px> } (a
 //                            picker's picture of a file in a folder the
 //                            user looks through, or Quick Look's): loaded
-//                            only from a copy, the file as it is when it
-//                            is no more than <px> squared bytes, else drawn
-//                            no larger than <px> a side (picture-copy.sh);
+//                            only from a copy, the file as it is when its
+//                            header says it is 4 times <px> squared pixels
+//                            at most, else drawn no larger than <px> a side
+//                            (picture-copy.sh: vips in Nova's sandbox);
 //                            a thumbnail is of a file alone, <px> rounded
 //                            up, 1 to 4096
 //

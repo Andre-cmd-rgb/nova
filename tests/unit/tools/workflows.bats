@@ -146,6 +146,7 @@ STRICT_TESTS=(
   "tests/unit/session/xdg-utils.bats|xdg-utils"
   "tests/unit/shell/alloc.bats|rust quickshell" # quickshell links jemalloc
   "tests/unit/shell/indicator-status.bats|rust"
+  "tests/unit/shell/picture-copy.bats|libvips libheif" # an AVIF's thumbnail, drawn by vips through libheif
   "tests/unit/sleep/report.bats|rust"
   "tests/unit/theme/cursor.bats|librsvg xorg-xcursorgen hyprcursor libarchive"
   "tests/unit/tools/apps-recipes-check.bats|pacman libarchive"
@@ -225,6 +226,7 @@ ALLOWED_SKIPS=(
   "tests/unit/installer/boot-check.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
   "tests/unit/network/status.bats|no wireless interface on this computer|CI's runner has no Wi-Fi card"
   "tests/unit/session/system-account.bats|no user namespaces here to be a system account in|CI's container makes no user namespace"
+  "tests/unit/shell/picture-copy.bats|no user namespaces here to make a sandbox in|CI's container makes no user namespace"
   "tests/unit/tools/test-helper.bats|no user namespaces here|CI's container makes no user namespace"
 )
 
