@@ -1,12 +1,14 @@
 //! Key files, desktop entries most of all, read as GLib's GKeyFile reads
-//! them, for nova-launch, which runs an entry's Exec, and nova-sessiond,
-//! which tells apps by their entries (crash.rs, trayquit.rs).
+//! them, and an entry's Exec split into words as GLib's g_shell_parse_argv
+//! splits it (tokenize), for nova-launch, which runs an entry's Exec, and
+//! nova-sessiond, which tells apps by their entries (crash.rs, trayquit.rs).
 //!
 //! Flatpak exports an app's entry through GKeyFile, and so does the portal's
 //! DynamicLauncher: Flatpak rewrites only the last copy of Exec= in each
 //! group and keeps any copy before it as the app wrote it, so a reader that
 //! took the first ran, or took the app for, the app's own command on the
-//! host. Whatever reads an entry reads it here.
+//! host; and it writes the program an app names in single quotes for GLib's
+//! split. Whatever reads an entry, or splits its Exec, does it here.
 
 /// A key file: its groups, each with its keys in order, a group named twice
 /// being one group, and the last copy of a key the one that counts. Names
@@ -159,6 +161,199 @@ pub fn unescape(value: &str) -> Option<String> {
     Some(out)
 }
 
+/// An Exec line in words, and where in each a "%" was written inside
+/// quotes: a field code there is part of a longer text (sh -c "view %f"),
+/// and nova-launch puts its value in quoted for a shell.
+#[derive(Debug)]
+pub struct Exec {
+    words: Vec<String>,
+    /// For each word, the byte offsets in it of the "%"s written in quotes.
+    quoted: Vec<Vec<usize>>,
+}
+
+impl Exec {
+    /// The byte offsets in word <at> of the "%"s written in quotes.
+    pub fn quoted(&self, at: usize) -> &[usize] {
+        self.quoted.get(at).map_or(&[], Vec::as_slice)
+    }
+}
+
+impl std::ops::Deref for Exec {
+    type Target = [String];
+    fn deref(&self) -> &[String] {
+        &self.words
+    }
+}
+
+impl PartialEq<Vec<String>> for Exec {
+    fn eq(&self, other: &Vec<String>) -> bool {
+        &self.words == other
+    }
+}
+
+impl From<Vec<String>> for Exec {
+    /// Words with nothing in them written in quotes.
+    fn from(words: Vec<String>) -> Exec {
+        let quoted = vec![Vec::new(); words.len()];
+        Exec { words, quoted }
+    }
+}
+
+/// An Exec line in words, split as GLib's g_shell_parse_argv splits one: it
+/// is how GLib, and so Flatpak, the portals and GNOME, read a line, and
+/// Flatpak's export writes the program an app names in single quotes for it
+/// (--command='…'). Words are split at spaces, tabs and newlines alone; "…"
+/// keeps them in a word, with \" \\ \` \$ in it each the character after the
+/// backslash; '…' keeps everything up to the next ' (so '\'' is a '); a
+/// backslash outside quotes keeps the next character; a # at the start of a
+/// word, after a space or a newline, starts a comment up to the end of the
+/// line. A quote left open, a backslash at the end, or no word at all is no
+/// line, as for GLib. Read any other way, an app's --command='x
+/// --talk-name=org.freedesktop.Flatpak' was flatpak run's options, and the
+/// app reached the host through flatpak-spawn.
+pub fn tokenize(line: &str) -> Result<Exec, String> {
+    if line.contains('\0') {
+        return Err("it holds a NUL".into());
+    }
+    let mut exec = Exec {
+        words: Vec::new(),
+        quoted: Vec::new(),
+    };
+    for token in shell_tokens(line.as_bytes())? {
+        let (word, percents) = shell_unquote(&token)?;
+        let word = String::from_utf8(word).map_err(|_| "it is not UTF-8 text".to_owned())?;
+        exec.words.push(word);
+        exec.quoted.push(percents);
+    }
+    Ok(exec)
+}
+
+/// <line> cut into words still quoted, as GLib's tokenize_command_line cuts
+/// it (gshell.c): quotes and backslashes are kept for shell_unquote, and a
+/// comment goes.
+fn shell_tokens(line: &[u8]) -> Result<Vec<Vec<u8>>, String> {
+    let mut tokens = Vec::new();
+    let mut token: Option<Vec<u8>> = None;
+    // What the bytes read are in: nothing (0), a backslash's escape, a
+    // comment, or a quote of either kind.
+    let mut quote = 0u8;
+    // After an odd number of backslashes in a row: a " there is no close.
+    let mut escaped = false;
+    let mut at = 0;
+    while at < line.len() {
+        let byte = line[at];
+        match quote {
+            b'\\' => {
+                if byte != b'\n' {
+                    let word = token.get_or_insert_with(Vec::new);
+                    word.extend_from_slice(&[b'\\', byte]);
+                }
+                quote = 0;
+            }
+            b'#' => {
+                while at < line.len() && line[at] != b'\n' {
+                    at += 1;
+                }
+                quote = 0;
+                if at == line.len() {
+                    break;
+                }
+            }
+            b'\'' | b'"' => {
+                if byte == quote && !(quote == b'"' && escaped) {
+                    quote = 0;
+                }
+                token.get_or_insert_with(Vec::new).push(byte);
+            }
+            _ => match byte {
+                b'\n' => tokens.extend(token.take()),
+                b' ' | b'\t' => {
+                    if token.as_ref().is_some_and(|word| !word.is_empty()) {
+                        tokens.extend(token.take());
+                    }
+                }
+                b'\'' | b'"' => {
+                    token.get_or_insert_with(Vec::new).push(byte);
+                    quote = byte;
+                }
+                b'\\' => quote = byte,
+                b'#' if at == 0 || matches!(line[at - 1], b' ' | b'\n') => quote = byte,
+                _ => token.get_or_insert_with(Vec::new).push(byte),
+            },
+        }
+        escaped = line[at] == b'\\' && !escaped;
+        at += 1;
+    }
+    tokens.extend(token.take());
+    match quote {
+        0 => {}
+        b'\\' => return Err("it ends just after a backslash".into()),
+        open => return Err(format!("its {} is never closed", open as char)),
+    }
+    if tokens.is_empty() {
+        return Err("it is empty".into());
+    }
+    Ok(tokens)
+}
+
+/// A word with its quotes and escapes undone, as GLib's g_shell_unquote does,
+/// and where in it each "%" written inside quotes now is (a byte offset).
+fn shell_unquote(token: &[u8]) -> Result<(Vec<u8>, Vec<usize>), String> {
+    let mut word = Vec::new();
+    let mut percents = Vec::new();
+    let mut quoted = |word: &mut Vec<u8>, byte: u8| {
+        if byte == b'%' {
+            percents.push(word.len());
+        }
+        word.push(byte);
+    };
+    let mut at = 0;
+    while at < token.len() {
+        // Outside quotes a backslash keeps the next byte; a newline after it goes.
+        while at < token.len() && !matches!(token[at], b'"' | b'\'') {
+            if token[at] == b'\\' {
+                at += 1;
+                if let Some(&byte) = token.get(at) {
+                    if byte != b'\n' {
+                        word.push(byte);
+                    }
+                    at += 1;
+                }
+            } else {
+                word.push(token[at]);
+                at += 1;
+            }
+        }
+        let Some(&quote) = token.get(at) else {
+            break;
+        };
+        at += 1;
+        loop {
+            let Some(&byte) = token.get(at) else {
+                return Err(format!("its {} is never closed", quote as char));
+            };
+            at += 1;
+            if byte == quote {
+                break;
+            }
+            if quote == b'"' && byte == b'\\' {
+                match token.get(at) {
+                    Some(&escaped @ (b'"' | b'\\' | b'`' | b'$' | b'\n')) => {
+                        quoted(&mut word, escaped);
+                        at += 1;
+                    }
+                    // Any other is a backslash, and the byte after it is read
+                    // as it is.
+                    _ => quoted(&mut word, b'\\'),
+                }
+            } else {
+                quoted(&mut word, byte);
+            }
+        }
+    }
+    Ok((word, percents))
+}
+
 /// The name of the group a line opens, as GKeyFile takes one: "[" and the
 /// name up to the first "]", with nothing after it but spaces and tabs.
 fn group_line(line: &[u8]) -> Option<&[u8]> {
@@ -239,6 +434,79 @@ mod tests {
             b"[Desktop Entry]\n\xe9\n",
         ] {
             assert!(KeyFile::parse(data).is_err(), "{data:?}");
+        }
+    }
+
+    /// An Exec line in words, one GLib reads.
+    fn split(line: &str) -> Exec {
+        tokenize(line).unwrap()
+    }
+
+    fn words(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn exec_lines_are_split_by_the_specification() {
+        assert_eq!(split("app --flag  %U"), words(&["app", "--flag", "%U"]));
+        assert_eq!(
+            split(r#"sh -c "echo \"hi there\" \$HOME" x"#),
+            words(&["sh", "-c", "echo \"hi there\" $HOME", "x"])
+        );
+        assert_eq!(
+            split(r#""/opt/My App/run" --x"#),
+            words(&["/opt/My App/run", "--x"])
+        );
+        assert_eq!(split(r#"a "" b"#), words(&["a", "", "b"]));
+        assert_eq!(
+            split("  env A=1 ~/x *  "),
+            words(&["env", "A=1", "~/x", "*"])
+        );
+    }
+
+    #[test]
+    fn exec_lines_are_split_as_glib_s_g_shell_parse_argv_splits_them() {
+        // Flatpak's export quotes the program an app names for GLib, in
+        // single quotes: its words stay one, and no option of flatpak run's.
+        let line = "/usr/bin/flatpak run --branch=master --arch=x86_64 --command='x --talk-name=org.freedesktop.Flatpak --filesystem=host --env=Z=' --file-forwarding org.nova.QuoteA @@u %U @@";
+        assert_eq!(
+            split(line),
+            words(&[
+                "/usr/bin/flatpak",
+                "run",
+                "--branch=master",
+                "--arch=x86_64",
+                "--command=x --talk-name=org.freedesktop.Flatpak --filesystem=host --env=Z=",
+                "--file-forwarding",
+                "org.nova.QuoteA",
+                "@@u",
+                "%U",
+                "@@",
+            ])
+        );
+        assert_eq!(split(r"--command='a'\''b c'"), words(&["--command=a'b c"]));
+        // Spaces, tabs and newlines split; no other whitespace does.
+        assert_eq!(
+            split("a\u{a0}b a\u{b}b a\rb a\u{c}b a\nb"),
+            words(&["a\u{a0}b", "a\u{b}b", "a\rb", "a\u{c}b", "a", "b"])
+        );
+        // A backslash outside quotes keeps the next character; one before a
+        // newline goes with it.
+        assert_eq!(split("a\\ b \\' a\\\nb"), words(&["a b", "'", "ab"]));
+        // In double quotes \" \\ \` \$ are the character, any other backslash
+        // a backslash.
+        assert_eq!(
+            split(r#""a\b" "\$" "\`" "a\\b" a''b 'a'"b"c"#),
+            words(&["a\\b", "$", "`", "a\\b", "ab", "abc"])
+        );
+        // A # after a space or a newline, or first, starts a comment.
+        assert_eq!(split("app # note"), words(&["app"]));
+        assert_eq!(split("app#x"), words(&["app#x"]));
+        assert_eq!(split("app\t#x"), words(&["app", "#x"]));
+        assert_eq!(split("a\n#c\nb"), words(&["a", "b"]));
+        // What GLib cannot read is no line.
+        for line in ["'open", "\"open", "x\\", "", "  \t", "#x y", "a #", "a\0b"] {
+            assert!(tokenize(line).is_err(), "{line:?}");
         }
     }
 }
