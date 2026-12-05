@@ -192,27 +192,53 @@ choose() { # name: as the volume menu does
   id=$(pw pw-cli ls Node | awk -v n="$1" '/^\tid /{ id = $2; sub(",", "", id) } $0 ~ "node.name = \"" n "\"" { print id }')
   pw wpctl set-default "$id"
 }
+# The output sound plays on, as the default metadata says. pw-metadata can
+# end before the values come, on a busy computer (CI, twenty tests at once):
+# a read that finds none is tried again, five times, before it says none.
+default_sink() {
+  local said='' now='' _
+  for _ in 1 2 3 4 5; do
+    said=$(pw pw-metadata -n default 0 default.audio.sink 2>&1)
+    now=$(sed -n "s/.*value:'{\"name\":\"\([^\"]*\)\"}'.*/\1/p" <<<"$said")
+    [ -n "$now" ] && break
+  done
+  [ -n "$now" ] || printf 'pw-metadata found no default output:\n%s\n' "$said" >&2
+  echo "$now"
+}
 # The output sound plays on, waited for a while to become the one wanted.
 default_is() { # name
   local now='' _
   for _ in {1..50}; do
-    now=$(pw pw-metadata -n default 0 default.audio.sink 2>/dev/null | sed -n "s/.*value:'{\"name\":\"\([^\"]*\)\"}'.*/\1/p")
+    now=$(default_sink 2>/dev/null)
     [ "$now" = "$1" ] && return 0
     sleep 0.1
   done
   echo "the default output is '$now', not '$1'" >&2
+  default_said
   return 1
+}
+# What PipeWire and WirePlumber said, for a failure: whether they still run,
+# and the end of their logs.
+default_said() {
+  local pid
+  for pid in "${pids[@]}"; do
+    if kill -0 "$pid" 2>/dev/null; then echo "process $pid runs" >&2; else echo "process $pid has ended" >&2; fi
+  done
+  tail -n 40 "$SCRATCH/pipewire.log" "$SCRATCH/wireplumber.log" >&2 2>/dev/null
 }
 # The output sound plays on is <name> now, and still is after two seconds,
 # looked at every 0.1 s: a change the hook would make comes well within
-# them, as WirePlumber looks for the default at once.
+# them, as WirePlumber looks for the default at once. A look that finds no
+# default output is no move to another (CI saw one, with Nova's hook turned
+# off too); the last look must find <name>.
 default_stays() { # name
   local now='' _
   for _ in {1..20}; do
-    now=$(pw pw-metadata -n default 0 default.audio.sink 2>/dev/null | sed -n "s/.*value:'{\"name\":\"\([^\"]*\)\"}'.*/\1/p")
-    [ "$now" = "$1" ] || { echo "the default output became '$now', not staying '$1'" >&2; return 1; }
+    now=$(default_sink 2>/dev/null)
+    [ -z "$now" ] || [ "$now" = "$1" ] || { echo "the default output became '$now', not staying '$1'" >&2; return 1; }
     sleep 0.1
   done
+  default_is "$1"
 }
 
 @test "WirePlumber loads it; a USB headset plugged in is the default, unplugged the one before, and the user's choice stays; a dock's sound is no new output" {
@@ -240,7 +266,7 @@ default_stays() { # name
   local state=$SCRATCH/home/.local/state/wireplumber/nova-new-output _
   for _ in {1..50}; do grep -qx 'headphones=headset' "$state" 2>/dev/null && break; sleep 0.1; done
   grep -qx 'headset=headset' "$state"
-  ! grep -q '^dock=' "$state"
+  fails grep -q '^dock=' "$state"
   ! grep -i 'new-output' "$SCRATCH/wireplumber.log" | grep -i 'error\|fail\|warn'
 }
 
