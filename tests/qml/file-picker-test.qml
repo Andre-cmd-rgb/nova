@@ -60,6 +60,8 @@ ShellRoot {
     running: true
     workingDirectory: test.home
     command: ["sh", "-c", [
+      "mkdir -p many",
+      "(cd many && i=0 && while [ $i -lt 1000 ]; do i=$((i + 1)); : > \"Quarterly report for the board 2026 part $i.pdf\"; done)",
       "mkdir -p scratch/docs scratch/empty scratch/locked scratch/Pictures",
       "cd scratch",
       "echo a > a.txt; echo bb > b.txt; echo pdf > report.pdf; echo md > notes.md; echo h > .hidden.txt; echo w > 'we#ird?%.txt'",
@@ -130,6 +132,22 @@ ShellRoot {
 
   property var steps: []
   property int tries: 0
+
+  // The longest the shell's thread went without a turn, from gapFrom on:
+  // this timer's ticks come late by as much.
+  property real gapFrom: 0
+  property real gapLast: 0
+  property real gapWorst: 0
+  Timer {
+    id: gapTimer
+    interval: 20
+    repeat: true
+    onTriggered: {
+      var now = Date.now()
+      test.gapWorst = Math.max(test.gapWorst, now - test.gapLast)
+      test.gapLast = now
+    }
+  }
 
   Timer {
     id: next
@@ -209,6 +227,17 @@ ShellRoot {
     check(saving(test.sixtyFour).files.length === 64 && saving(seventy) === null && saving(["a.txt", ".vimrc"]) === null
       && saving(["a.txt", "../b"]) === null && saving(["a.txt", ""]) === null && saving(["a\nb"]) === null && saving(["a.txt", 7]) === null,
       "save-files: up to 64 names, each a plain file's, or no pick (67 names with .vimrc, a dot-file, a path)")
+    // R153: a glob costly to match is passed over, and a glob is matched in
+    // one walk along the name, whatever its wildcards.
+    var costly = m.parse(JSON.stringify(pick({ filters: [{ name: "Costly", globs: ["*?".repeat(20) + ".0", "*?*?.x", "*." + "x".repeat(63), "*.tar.gz", "a?b*c?", "*." + "x".repeat(62)] }] })))
+    check(costly.filters[0].globs.join() === "*.tar.gz,a?b*c?,*." + "x".repeat(62),
+      "a glob of more than 3 wildcards, or longer than 64 characters, is passed over: " + costly.filters[0].globs.length + " kept")
+    var started = Date.now()
+    var matched = m.globMatches("*?".repeat(6) + ".", "Quarterly report for the board 2026.pdf")
+    var took = Date.now() - started
+    check(!matched && took < 50 && m.globMatches("*.TXT", "a.txt") && m.globMatches("a?c", "abc") && m.globMatches("*a*b", "xaxb")
+      && !m.globMatches("*a*b", "xaxbx") && m.globMatches("*", "") && !m.globMatches("?", "") && m.globMatches("we#ird?%.txt", "we#ird!%.TXT"),
+      "a glob is matched in one walk along the name (" + took + " ms)")
     // R130-A: by the letters, this is ~/.config/autostart; to the system,
     // through the link, a folder of the app's own.
     var trick = "/run/user/1000/app/com.evil/L/../../../../../../home/andre/.config/autostart"
@@ -607,6 +636,26 @@ ShellRoot {
         w.cancel()
       },
       function () { return !picker.window && !appA.connected },
+      // ---- a costly glob, the window closed as its list reads ----
+      function () { appA.connected = true },
+      function () { return appA.connected },
+      function () {
+        say(appA, pick({ folder: test.home + "/many", filters: [{ name: "Reports", globs: ["*?".repeat(20) + ".0", "*.pdf"] }] }))
+      },
+      function () { return !!win() && !!win().folderModel },
+      function () {
+        test.gapFrom = Date.now()
+        test.gapLast = test.gapFrom
+        test.gapWorst = 0
+        gapTimer.running = true
+        win().cancel()
+      },
+      function () { return !picker.window && Date.now() - test.gapFrom > 1000 },
+      function () {
+        gapTimer.running = false
+        check(test.gapWorst < 200, "the window closed as its list reads 1,000 files leaves the shell no gap over 200 ms (" + test.gapWorst + " ms, R153)")
+      },
+      function () { return !appA.connected },
       function () { unlock.running = true },
       function () { return !unlock.running }
     ]
