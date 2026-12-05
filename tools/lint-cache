@@ -68,6 +68,16 @@ src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	the same test's s
 src/theme/src/picker.rs	let folder = match CacheDir::open(&paths.cache, "thumbnails") {	the theme pickers' thumbnails, reached through no link, the prune removing only the names it makes (CacheDir)
 src/theme/src/theme.rs	let folder = CacheDir::open(&paths.cache, "adaptive")	the adaptive theme's palettes, reached through no link (CacheDir), one kept taken only where it is colours alone
 src/theme/src/theme.rs	let folder = CacheDir::open(&paths.cache, "theme-previews").or_else(|e| {	the theme picker's previews, reached through no link, removing only the names it makes (CacheDir), and made in the runtime folder where that folder is refused
+src/theme/src/sharp.rs	paths.cache.join("wallpapers")	the copies of Nova's wallpaper drawn at the screens' size, which an emptied cache only has drawn again: the folder opened once and refused when it is a link, each copy written to a new hidden file renamed into place and counted only as a file there, never a link, and only its own names removed (sharp.rs); what an app that can write the cache could do is change the picture a copy shows, as one that can write ~/Pictures/Wallpapers can, until the copies move to the state with the theme's other folders (sec-theme-2)
+src/theme/tests/cli.rs	let copies = s.root.join("home/.cache/nova/wallpapers");	a test: where the wallpaper's copies are drawn (sharp.rs)
+src/theme/tests/cli.rs	let copies = s.root.join("home/.cache/nova/wallpapers");	a test: the copies' folder an app makes a link, or fills with links (sharp.rs)
+src/theme/tests/cli.rs	fs::remove_dir_all(s.root.join("home/.cache/nova")).unwrap();	a test: the cache emptied, the copy shown gone with it
+src/theme/tests/cli.rs	fs::remove_dir_all(s.root.join("home/.cache/nova")).unwrap();	the same test: emptied before the next login
+src/theme/tests/cli.rs	fs::remove_dir_all(s.root.join("home/.cache/nova")).unwrap();	the same test: emptied while another copy is shown
+src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova");	a test: a copy that cannot be saved, the copies' place a file
+src/theme/tests/cli.rs	"c=$ROOT/home/.cache/nova/wallpapers p=$ROOT/home/private\n\	a test: a stand-in that plants a link in the copies' folder as one is drawn
+src/theme/tests/cli.rs	fs::rename(&copies, s.root.join("home/.cache/nova/moved")).unwrap();	a test: the copies' folder moved away and a link put in its place
+src/theme/tests/cli.rs	let cache = s.root.join("home/.cache");	a test: ~/.cache a link, for the greeter, which takes the installed picture, not the copy
 src/theme/tests/cli.rs	[s.root.join("home/.cache/nova"), s.state()]	a test: the theme's folder in the cache, or in the state, whichever it made
 src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova");	a test: a link an app put in the cache, at the previews' folder
 src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova");	a test: a link an app put in the cache, at the thumbnails' folder
