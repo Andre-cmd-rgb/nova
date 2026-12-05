@@ -84,6 +84,119 @@ hypr() { # lua
   [ -z "$output" ]
 }
 
+# The windows' look as the config leaves it: Nova's look.lua, then the
+# theme's hyprland.lua, then the toggles, in the order hyprland.lua runs them
+# (nova.lua, whose last step is the theme's file, then toggles.lua). Each
+# hl.config is laid over the ones before, as Hyprland sets only the options
+# it names; a colour or a gradient is one value. Prints every option set, a
+# line each ("general.border_size=2"), sorted.
+look() {
+  HOME=$SCRATCH/home NOVA_PATH=$SCRATCH/nova lua -e '
+    local set, lines = {}, {}
+    local function over(into, from)
+      for k, v in pairs(from) do
+        if type(v) == "table" and v.colors == nil then
+          if type(into[k]) ~= "table" then into[k] = {} end
+          over(into[k], v)
+        else
+          into[k] = v
+        end
+      end
+    end
+    local function show(v)
+      if type(v) ~= "table" then return tostring(v) end
+      return table.concat(v.colors, " ") .. (v.angle and " " .. v.angle .. "deg" or "")
+    end
+    local function flat(t, at)
+      for k, v in pairs(t) do
+        if type(v) == "table" and v.colors == nil then flat(v, at .. k .. ".")
+        else lines[#lines + 1] = at .. k .. "=" .. show(v) end
+      end
+    end
+    hl = setmetatable({ config = function(t) over(set, t) end }, { __index = function() return function() end end })
+    dofile(os.getenv("NOVA_PATH") .. "/default/hypr/bootstrap.lua")
+    require("default.hypr.lib")
+    require("default.hypr.look")
+    nova.run_if_present(nova.state .. "/current/theme/hyprland.lua")
+    require("default.hypr.toggles")
+    flat(set, "")
+    table.sort(lines)
+    print(table.concat(lines, "\n"))' </dev/null
+}
+
+# theme/templates/hyprland.lua.tpl as `nova theme` renders it for a palette
+# whose focused border is a gradient (the adaptive theme's), as the theme in
+# use.
+THEME_FILE=current/theme/hyprland.lua
+theme() {
+  local file=$SCRATCH/home/.local/state/nova/$THEME_FILE
+  mkdir -p "${file%/*}"
+  sed -E -e 's/\{\{ hypr_gradient hyprland_active_border [a-z_]+ \}\}/{ colors = { "#9fb8ff", "#d393db" }, angle = 45 }/' \
+    -e 's/\{\{ hypr_gradient [a-z_]+ [a-z_]+ \}\}/"#747282"/' -e 's/\{\{ [^}]+ \}\}/121212/g' \
+    "$REPO_ROOT/theme/templates/hyprland.lua.tpl" >"$file"
+  fails grep -q '{{' "$file"
+  luac -p "$file"
+}
+
+borders_off() {
+  mkdir -p "$TOGGLES"
+  cp "$REPO_ROOT/data/hypr/toggles/window-no-borders.lua" "$TOGGLES/"
+}
+
+@test "window borders off: its Lua compiles, and sets the border's width and nothing more" {
+  luac -p "$REPO_ROOT/data/hypr/toggles/window-no-borders.lua"
+  borders_off
+  run hypr 'require("default.hypr.toggles")'
+  [ "$status" -eq 0 ]
+  [ "$output" = "config {general={border_size=0}}" ]
+}
+
+@test "window borders off: no border; the gaps, the corners, the shadow, the blur and the theme's colours as they were" {
+  theme
+  on=$(look)
+  grep -qx 'general.border_size=2' <<<"$on"
+  grep -qx 'general.gaps_out=10' <<<"$on"
+  grep -qx 'decoration.rounding=8' <<<"$on"
+  grep -qx 'general.col.active_border=#9fb8ff #d393db 45deg' <<<"$on"
+  grep -qx 'general.col.inactive_border=#747282' <<<"$on"
+  borders_off
+  off=$(look)
+  [ "$off" != "$on" ]
+  [ "$off" = "${on/general.border_size=2/general.border_size=0}" ]
+}
+
+# No gaps takes the borders away with the gaps and the corners
+# (toggles/window-no-gaps.lua): a border shows only while both allow it.
+@test "window borders off and no gaps: each alone, both, and neither" {
+  theme
+  mkdir -p "$TOGGLES"
+  shown() { grep -E '^general\.(border_size|gaps_in|gaps_out)=|^decoration\.rounding=' <<<"$(look)" | paste -sd' '; }
+  [ "$(shown)" = "decoration.rounding=8 general.border_size=2 general.gaps_out=10" ]
+  borders_off
+  [ "$(shown)" = "decoration.rounding=8 general.border_size=0 general.gaps_out=10" ]
+  cp "$REPO_ROOT/data/hypr/toggles/window-no-gaps.lua" "$TOGGLES/"
+  [ "$(shown)" = "decoration.rounding=0 general.border_size=0 general.gaps_in=0 general.gaps_out=0" ]
+  rm "$TOGGLES/window-no-borders.lua"
+  [ "$(shown)" = "decoration.rounding=0 general.border_size=0 general.gaps_in=0 general.gaps_out=0" ]
+}
+
+# A theme may bring a hyprland.lua of its own (docs/themes.md), and a new
+# theme is a new file: the toggles run after it, so borders stay off.
+@test "window borders off holds over a theme's own hyprland.lua that sets a width, and keeps its colours" {
+  write_file "$SCRATCH/home/.local/state/nova/$THEME_FILE" 'hl.config({ general = { border_size = 4, col = { active_border = "#ff0000" } } })'
+  grep -qx 'general.border_size=4' <<<"$(look)"
+  borders_off
+  [ "$(look | grep -E '^general\.(border_size|col\.active_border)=' | paste -sd' ')" = "general.border_size=0 general.col.active_border=#ff0000" ]
+}
+
+# A window rule's border_size is that window's own, which general's does not
+# reach: a rule giving one a border would keep it with borders off.
+@test "no window rule gives a window a border of its own, which window borders off would leave" {
+  run hypr 'require("default.hypr.lib") require("default.hypr.rules")'
+  [ "$status" -eq 0 ]
+  [ "$(grep -o 'border_size=[^,}]*' <<<"$output" | sort -u)" = "border_size=0" ]
+}
+
 @test "your modules and Nova's are found, ahead of Lua's own" {
   write_file "$SCRATCH/home/.config/hypr/mine.lua" 'mine = true'
   run hypr '
