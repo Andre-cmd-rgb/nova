@@ -153,9 +153,9 @@ Q
   # Found: 3 (|| raw on the next line), 11 (? raw on the line after a blank
   # one), 16 (an Image's, set from a script), 19 (its own), 24 (a string,
   # not none), and Last.qml's 2 (the last line of a file). Not: 7 (the
-  # next line another property), 17 ("" sets none), 18 (Pictures.safe
-  # alone), 20 (a variable), 21 (a comparison), 23 (said above), 25 (a
-  # function's argument).
+  # next line another property), 17 ("" sets none), 18 (a binding of
+  # Pictures.safe alone), 20 (a variable), 21 (a comparison), 23 (said
+  # above), 25 (a function's argument).
   cat >"$SCRATCH/Script.qml" <<'Q'
 Item {
   Image {
@@ -174,7 +174,7 @@ Item {
   function show() {
     cover.source = raw
     cover.source = ""
-    cover.source = Pictures.safe(b)
+    cover.source = Qt.binding(() => Pictures.safe(b))
     source = raw
     const source = raw
     if (cover.source == raw) return
@@ -191,4 +191,34 @@ Q
   local lines
   lines=$(cut -d: -f1,2 <<<"$output" | tr '\n' ' ')
   [ "$lines" = "Last.qml:2 Script.qml:3 Script.qml:11 Script.qml:16 Script.qml:19 Script.qml:24 " ]
+}
+
+@test "a source a script sets is a binding of Pictures.safe, as one set once is never copied" {
+  setup_scratch
+  # Pictures lets go of a picture no binding asks for at each run, so
+  # Pictures.safe()'s answer set once from a script is never copied. Found:
+  # 3 and 4 (Pictures.safe set alone), 5 (a binding of a raw source), 6 (of
+  # Pictures.safe or a raw one), 10 (a binding over two lines: a script's
+  # source is read on its line alone). Not: 7, 8 and 9 (a binding of
+  # Pictures.safe alone, an arrow's or a function's).
+  cat >"$SCRATCH/Bound.qml" <<'Q'
+Item {
+  function show() {
+    cover.source = Pictures.safe(b)
+    source = Pictures.safe(b, v, { thumb: 64 });
+    cover.source = Qt.binding(() => raw)
+    cover.source = Qt.binding(() => Pictures.safe(b) || raw)
+    cover.source = Qt.binding(() => Pictures.safe(b, v, { thumb: 64 }))
+    cover.source = Qt.binding(() => { return Pictures.safe(b) });
+    cover.source = Qt.binding(function () { return Pictures.safe(b) })
+    cover.source = Qt.binding(() =>
+      Pictures.safe(b))
+  }
+}
+Q
+  run found "$SCRATCH"
+  [ "$status" -eq 0 ]
+  local lines
+  lines=$(cut -d: -f1,2 <<<"$output" | tr '\n' ' ')
+  [ "$lines" = "Bound.qml:3 Bound.qml:4 Bound.qml:5 Bound.qml:6 Bound.qml:10 " ]
 }

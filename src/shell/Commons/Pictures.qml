@@ -55,10 +55,12 @@ import "Pictures.js" as Plan
 // addresses fetched in another (fetcher), the newest asked for alone, and
 // thumbnails drawn in a third (thumbnailer), <thumbBatch> at a time, so that
 // a slow server or a folder of photos holds up no icon's copy. safe() is
-// called from a binding, the picture's source: as each run starts, every
-// binding on it asks again (a roll call), and what none asks for any more is
-// no longer waited on, so that an app whose tray icon changes a hundred times
-// a second holds up no other's copy with the pictures it no longer shows. A
+// called from a binding, the picture's source (from a script, as
+// Qt.binding(() => Pictures.safe(...)): an answer set once is never copied):
+// as each run starts, every binding on it asks again (a roll call), and what
+// none asks for any more is no longer waited on, so that an app whose tray
+// icon changes a hundred times a second holds up no other's copy with the
+// pictures it no longer shows. A
 // fetch that failed is tried again when asked for 2 minutes later (the next
 // track's cover, at the same address). A run's command line is kept to
 // <runBytes>, the rest waiting for the next run, and the jobs of one that

@@ -10,12 +10,14 @@
 #
 #   - the source of an Image (any type whose name ends in Image, a Sprite,
 #     an AnimatedSprite, the file's own components of one, and <images>, the
-#     files whose root is one), one a PropertyChanges sets, a grouped one
-#     (icon.source:) and one a script sets (image.source = ..., source =
-#     ...) is Pictures.safe(...) and nothing else (not
+#     files whose root is one), one a PropertyChanges sets and a grouped
+#     one (icon.source:) is Pictures.safe(...) and nothing else (not
 #     `c ? Pictures.safe(x) : x`, nor `Pictures.safe(x) || x`, nor that on
-#     the next line), or "" set from a script, or says where its picture
-#     comes from in a comment just above it that starts
+#     the next line); one a script sets (image.source = ..., source = ...)
+#     is "" or a binding of that, Qt.binding(() => Pictures.safe(...)), as
+#     Pictures lets go of a picture no binding asks for, so a copy set once
+#     is never made; or each says where its picture comes from in a comment
+#     just above it that starts
 #     `// picture-paths: <why>`: the shell's own file, a desktop entry's
 #     icon, a copy Pictures or files.sh made, a picture a tool of the
 #     shell's own made and checked (not a file merely in the user's
@@ -65,19 +67,39 @@ function image(type) {
   return type ~ /Image$/ || type ~ /^(AnimatedSprite|Sprite|PropertyChanges)$/ || isImage[type] || fileImage[type]
 }
 
-# Whether the source set in <text> ("source: ...") is Pictures.safe(...)
-# and nothing else: the call, then the end, a ; or a } with no bracket
-# open.
-function safe(text,   at, c, depth) {
-  sub(/^[A-Za-z0-9_.]*source[ \t]*:[ \t]*/, "", text)
-  if (text !~ /^Pictures\.safe[ \t]*\(/) return 0
+# What follows the call Pictures.safe(...) that <text> starts with; a
+# newline, which no line read has, when it starts with none or the call
+# does not close.
+function after_safe(text,   at, c, depth) {
+  if (text !~ /^Pictures\.safe[ \t]*\(/) return "\n"
   depth = 0
   for (at = index(text, "("); at <= length(text); at++) {
     c = substr(text, at, 1)
     if (c ~ /[[({]/) depth++
-    else if (c ~ /[])}]/ && --depth == 0) return substr(text, at + 1) ~ /^[ \t]*([;}].*)?$/
+    else if (c ~ /[])}]/ && --depth == 0) return substr(text, at + 1)
   }
-  return 0
+  return "\n"
+}
+
+# Whether the source set in <text> ("source: ...") is Pictures.safe(...)
+# and nothing else: the call, then the end, a ; or a } with no bracket
+# open.
+function safe(text) {
+  sub(/^[A-Za-z0-9_.]*source[ \t]*:[ \t]*/, "", text)
+  return after_safe(text) ~ /^[ \t]*([;}].*)?$/
+}
+
+# Whether <text>, the value a script sets as a source, is a binding of
+# Pictures.safe(...) and nothing else: Qt.binding(() => Pictures.safe(...)),
+# or a function's body that returns it (() => { return ... },
+# function () { return ... }), then the end, a ; or a }.
+function bound(text,   end) {
+  if (sub(/^Qt\.binding[ \t]*\([ \t]*(\([ \t]*\)[ \t]*=>|function[ \t]*\([ \t]*\))[ \t]*\{[ \t]*return[ \t]+/, "", text))
+    end = "^[ \t]*;?[ \t]*\\}[ \t]*\\)[ \t]*([;}].*)?$"
+  else if (sub(/^Qt\.binding[ \t]*\([ \t]*\([ \t]*\)[ \t]*=>[ \t]*/, "", text))
+    end = "^[ \t]*\\)[ \t]*([;}].*)?$"
+  else return 0
+  return after_safe(text) ~ end
 }
 
 function judge() {
@@ -124,13 +146,15 @@ END { if (pending) judge() }
     printf "%s:%d: an icon's URL built from a name that may be more than a name (../../ climbs out of the theme): Pictures.icon() takes a plain name alone, else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
   # A source a script sets, an Image's (image.source = ...) or its own
   # (source = ...), not a variable declared (const source = ...): "" (none)
-  # or Pictures.safe(...) alone, on its line.
+  # or Qt.binding(() => Pictures.safe(...)) alone, on its line. Set once,
+  # Pictures.safe()'s answer is never asked again, and Pictures lets go of
+  # a picture no binding asks for: its copy is never made.
   if (match(line, /(^|[^A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_]*\.)*source[ \t]*=([^=>]|$)/) && line !~ /(const|let|var)[ \t]+source[ \t]*=/ && !allowed) {
     set = substr(line, RSTART)
     sub(/^[^A-Za-z_]*/, "", set)
-    sub(/^([A-Za-z_][A-Za-z0-9_]*\.)*source[ \t]*=[ \t]*/, "source: ", set)
-    if (!safe(set) && $0 !~ /source[ \t]*=[ \t]*(""|'')[ \t]*([;}]|\/\/|$)/)
-      printf "%s:%d: a source set from a script says not where its picture comes from: set Pictures.safe(...) alone, or \"\", else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
+    sub(/^([A-Za-z_][A-Za-z0-9_]*\.)*source[ \t]*=[ \t]*/, "", set)
+    if (!bound(set) && $0 !~ /source[ \t]*=[ \t]*(""|'')[ \t]*([;}]|\/\/|$)/)
+      printf "%s:%d: a source set from a script says not where its picture comes from: set Qt.binding(() => Pictures.safe(...)), as a copy no binding asks for is never made, or \"\", else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
   }
   if ($0 ~ /property[ \t]*:[ \t]*["']source["']/ && !allowed)
     printf "%s:%d: a source set by its property's name, which this check cannot read: set the picture's own source to Pictures.safe(...), else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
