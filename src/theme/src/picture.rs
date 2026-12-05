@@ -87,6 +87,21 @@ fn c_name(name: &OsStr) -> io::Result<CString> {
     CString::new(name.as_bytes()).map_err(|_| io::Error::from(ErrorKind::InvalidInput))
 }
 
+/// A name of a file in a folder, for Folder's own *at calls: never empty,
+/// `.` or `..`, nor with a `/` in it, each of which reaches outside the
+/// open folder, or into it through a link in it (`folder("a/b")` followed
+/// a link `a`). Not c_name's rule: `reach` opens "/" with it.
+fn entry_name(name: &OsStr) -> io::Result<CString> {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes == b"." || bytes == b".." || bytes.contains(&b'/') {
+        return Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            format!("{:?} is no name of a file in a folder", name),
+        ));
+    }
+    c_name(name)
+}
+
 /// What an *at call returned: the descriptor, or the error it set.
 fn opened(fd: i32) -> io::Result<OwnedFd> {
     if fd < 0 {
@@ -436,7 +451,7 @@ impl Folder {
         links: Links,
         dir: PathBuf,
     ) -> Result<Folder> {
-        let name = c_name(name).context(dir.display())?;
+        let name = entry_name(name).context(dir.display())?;
         // SAFETY: an open folder and a valid name.
         if unsafe { mkdirat(above.as_raw_fd(), name.as_ptr(), 0o755) } != 0 {
             let e = io::Error::last_os_error();
@@ -501,7 +516,7 @@ impl Folder {
 
     /// Opens <name> in it, never following it if a link.
     fn open_at(&self, name: &OsStr, flags: i32, mode: u32) -> io::Result<File> {
-        let name = c_name(name)?;
+        let name = entry_name(name)?;
         // SAFETY: an open folder and a valid name.
         let fd = unsafe {
             openat(
@@ -515,7 +530,7 @@ impl Folder {
     }
 
     fn unlink(&self, name: &OsStr) -> io::Result<()> {
-        let name = c_name(name)?;
+        let name = entry_name(name)?;
         // SAFETY: an open folder and a valid name.
         done(unsafe { unlinkat(self.fd.as_raw_fd(), name.as_ptr(), 0) })
     }
@@ -549,7 +564,7 @@ impl Folder {
     /// <from> in it named <to>, over what had that name: a link there is
     /// replaced, never followed.
     pub fn rename(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
-        let (from, to) = (c_name(from)?, c_name(to)?);
+        let (from, to) = (entry_name(from)?, entry_name(to)?);
         // SAFETY: an open folder and valid names.
         done(unsafe {
             renameat2(
@@ -820,7 +835,7 @@ impl<'a> Part<'a> {
     /// Gives it the name <to>, which no file may have.
     fn keep_as(&mut self, to: &OsStr) -> io::Result<()> {
         let dir = self.folder.fd.as_raw_fd();
-        let name = c_name(to)?;
+        let name = entry_name(to)?;
         // SAFETY: an open folder and two valid names.
         let renamed = unsafe {
             renameat2(
@@ -936,6 +951,40 @@ mod tests {
         assert_eq!(previews.read(OsStr::new("a.svg")).unwrap(), b"<svg/>");
         assert_eq!(fs::read(dir.join("theirs/secret")).unwrap(), b"key");
         assert_eq!(previews.names(), [OsString::from("a.svg")]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A name with a / went through a link in the folder (`folder("a/b")`
+    /// and `write("a/x")` with `a` a link to a folder of the user's made
+    /// and wrote there), and `..` out of it: each of Folder's own calls
+    /// takes a plain name only.
+    #[test]
+    fn a_folder_takes_plain_names_only() {
+        let dir = std::env::temp_dir().join(format!("nova-folder-names-{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("theirs")).unwrap();
+        fs::write(dir.join("secret"), "key").unwrap();
+        let folder = Folder::open(&dir.join("nova"), Links::Refuse).unwrap();
+        std::os::unix::fs::symlink(dir.join("theirs"), dir.join("nova/a")).unwrap();
+        folder.write(OsStr::new("x"), b"mine").unwrap();
+        for name in ["", ".", "..", "a/b", "a/x", "a/", "../secret", "/tmp"] {
+            let n = OsStr::new(name);
+            assert!(folder.folder(name).is_err(), "folder({name:?})");
+            assert!(folder.write(n, b"x").is_err(), "write({name:?})");
+            assert!(folder.read(n).is_err(), "read({name:?})");
+            assert!(folder.look(n).is_err(), "look({name:?})");
+            assert!(!folder.has_file(n), "has_file({name:?})");
+            assert!(folder.create_new(n).is_err(), "create_new({name:?})");
+            assert!(folder.remove(n).is_err(), "remove({name:?})");
+            assert!(
+                folder.rename(OsStr::new("x"), n).is_err(),
+                "rename(x, {name:?})"
+            );
+            assert!(folder.rename(n, OsStr::new("y")).is_err(), "rename({name:?}, y)");
+        }
+        assert_eq!(fs::read_dir(dir.join("theirs")).unwrap().count(), 0);
+        assert_eq!(fs::read(dir.join("secret")).unwrap(), b"key");
+        assert_eq!(folder.read(OsStr::new("x")).unwrap(), b"mine");
         fs::remove_dir_all(&dir).unwrap();
     }
 
