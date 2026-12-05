@@ -157,12 +157,20 @@ reads_user_dirs() { # folder...
   local own
   own=$(mktemp -d /dev/shm/user-dir.XXXXXX)
   echo shot >"$own/shot.png"
+  # A private file stays private (nova doctor's report), and keeps its time.
+  chmod 600 "$own/shot.png"
+  touch -d '2026-01-02 03:04:05' "$own/shot.png"
   echo 'my notes' >"$SCRATCH/victim"
   ln -s "$SCRATCH/victim" "$SCRATCH/into/shot.png"
   run dir --publish "$own/shot.png" "$SCRATCH/into" shot.png
+  local left
+  left=$(ls -A "$own")
   rm -rf "$own"
   [ "$status" -eq 0 ]
   [ "$output" = "$SCRATCH/into/shot-2.png" ]
+  [ "$(cat "$SCRATCH/into/shot-2.png")" = shot ]
+  [ "$(stat -c '%a %y' "$SCRATCH/into/shot-2.png")" = "600 2026-01-02 03:04:05.000000000 $(date -d '2026-01-02 03:04:05' +%z)" ]
+  [ -z "$left" ]
   [ "$(cat "$SCRATCH/victim")" = 'my notes' ]
 }
 
@@ -174,27 +182,57 @@ reads_user_dirs() { # folder...
   [ -f "$SCRATCH/own/shot.png" ]
 }
 
-# A recording of gigabytes into a full Videos on another disk: every name
-# was tried, and the recording copied each time.
-@test "--publish stops at a failure that is no taken name, and takes away the part of a copy mv left" {
+# Across file systems: the rename refused, as mv --no-copy refuses one there,
+# before anything is written.
+cross_device_mv() {
   mkdir -p "$SCRATCH/bin"
   cat >"$SCRATCH/bin/mv" <<'STUB'
 #!/bin/bash
-# GNU mv across file systems, the disk full: part of the copy written, the
-# file left where it was.
 echo "mv $*" >>"$SCRATCH/mv.log"
-head -c 4096 /dev/zero >"${*: -1}"
-echo "mv: error writing '${*: -1}': No space left on device" >&2
+# Another publish of the same name makes it now, once.
+if [[ -e $SCRATCH/theirs ]]; then /usr/bin/mv -- "$SCRATCH/theirs" "${*: -1}"; fi
+echo "mv: cannot move '${*: -2:1}' to '${*: -1}': Invalid cross-device link" >&2
 exit 1
 STUB
   chmod +x "$SCRATCH/bin/mv"
+}
+
+# A recording of gigabytes into a full Videos on another disk: every name
+# was tried, and the recording copied each time.
+@test "--publish stops at a failure that is no taken name, and takes away the part of its copy" {
+  cross_device_mv
+  cat >"$SCRATCH/bin/cat" <<'STUB'
+#!/bin/bash
+# The disk full: part of the copy written.
+echo "cat $*" >>"$SCRATCH/cat.log"
+/usr/bin/head -c 4096 /dev/zero
+echo "cat: write error: No space left on device" >&2
+exit 1
+STUB
+  chmod +x "$SCRATCH/bin/cat"
   echo recording >"$SCRATCH/own/rec.mp4"
   PATH=$SCRATCH/bin:$PATH run dir --publish "$SCRATCH/own/rec.mp4" "$SCRATCH/into" rec.mp4
   [ "$status" -eq 1 ]
-  [[ $output == *"could not put rec.mp4 into $SCRATCH/into: error writing"*"No space left on device"* ]]
-  [ "$(wc -l <"$SCRATCH/mv.log")" -eq 1 ]
+  [ "$output" = "nova-user-dir: could not put rec.mp4 into $SCRATCH/into: No space left on device" ]
+  [ "$(wc -l <"$SCRATCH/cat.log")" -eq 1 ]
+  # mv only renames: a copy of mv's would be a part it left.
+  [ "$(grep -c -- ' --no-copy ' "$SCRATCH/mv.log")" -eq "$(wc -l <"$SCRATCH/mv.log")" ]
   [ "$(cat "$SCRATCH/own/rec.mp4")" = recording ]
   [ -z "$(ls -A "$SCRATCH/into")" ]
+}
+
+# Two publishes of one name at once, the first failing before its copy:
+# what it took away as a part of its copy was the second's file.
+@test "--publish takes away only a copy of its own, never a file another publish made meanwhile" {
+  cross_device_mv
+  echo theirs >"$SCRATCH/theirs"
+  echo ours >"$SCRATCH/own/rec.mp4"
+  PATH=$SCRATCH/bin:$PATH run dir --publish "$SCRATCH/own/rec.mp4" "$SCRATCH/into" rec.mp4
+  [ "$(cat "$SCRATCH/into/rec.mp4")" = theirs ]
+  [ "$status" -eq 0 ]
+  [ "$output" = "$SCRATCH/into/rec-2.mp4" ]
+  [ "$(cat "$SCRATCH/into/rec-2.mp4")" = ours ]
+  [ ! -e "$SCRATCH/own/rec.mp4" ]
 }
 
 @test "--publish across file systems, the copy failing: one try, and no part of it left" {
