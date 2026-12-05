@@ -26,7 +26,7 @@
 # next release unasked.
 #
 # A try that fails says why in the journal, and the next costs little: the
-# downloads (makepkg's SRCDEST) and a package that built but did not go in
+# downloads (nova apps install's --sources) and a package that built but did not go in
 # stay in the folder. The next try waits 3 minutes, then 15, then an hour; the
 # fifth failure gives up, and the file becomes /var/lib/nova/browser-failed,
 # so that the welcome and the App Center offer Chrome again. A Nova update
@@ -166,14 +166,15 @@ failed() { # why
 
 # The build, as a user that exists for it alone, with the downloads kept. It
 # sees no home and no device: makepkg needs neither, its HOME being the
-# folder.
+# folder. nova apps install builds in --build's folder, on disk, where the
+# service's own /tmp is in memory.
 build() {
   systemd-run --wait --pipe --quiet --collect --service-type=exec \
     --property=DynamicUser=yes --property=CacheDirectory="${BUILD##*/}" \
     --property=ProtectHome=yes --property=PrivateDevices=yes \
     --property=RuntimeMaxSec=1h --property=Nice=10 --property=IOSchedulingClass=idle \
-    --setenv=HOME="$BUILD" --setenv=TMPDIR="$BUILD/tmp" --setenv=SRCDEST="$BUILD/src" \
-    -- /bin/bash -c 'mkdir -p "$HOME/out" "$TMPDIR" "$SRCDEST" && exec "$1" --build "$HOME/out" --only "$2"' _ \
+    --setenv=HOME="$BUILD" \
+    -- /bin/bash -c 'mkdir -p "$HOME/out" "$HOME/src" && exec "$1" --build "$HOME/out" --sources "$HOME/src" --only "$2"' _ \
     "$BIN/nova-apps-install" "$APP"
 }
 

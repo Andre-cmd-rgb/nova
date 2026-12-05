@@ -208,7 +208,7 @@ finished() {
   grep -q -- '--property=ProtectHome=yes' "$CALLS"
   grep -q -- '--property=PrivateDevices=yes' "$CALLS"
   grep -q -- "--setenv=HOME=$NOVA_BROWSER_BUILD" "$CALLS"
-  grep -q -- "--setenv=SRCDEST=$NOVA_BROWSER_BUILD/src" "$CALLS"
+  grep -qF -- '--build "$HOME/out" --sources "$HOME/src"' "$CALLS"
   grep -q -- "$NOVA_BIN/nova-apps-install google-chrome" "$CALLS"
   grep -qx "nova-update-apply --packages-only --package $PACKAGE" "$CALLS"
   grep -qx -- "setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs -- env -u XDG_STATE_HOME HOME=/home/ada $NOVA_BIN/nova-apps-install --record google-chrome $COMMIT" "$CALLS"

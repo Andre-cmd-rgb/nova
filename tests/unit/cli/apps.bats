@@ -42,8 +42,11 @@ setup() {
 
 teardown() { teardown_scratch; }
 
+# A stub knows the test's files without its environment: git and makepkg
+# run with an environment of their own.
 stub() { # name body
-  printf '#!/bin/bash\n%s\n' "$2" >"$SCRATCH/bin/$1"
+  printf '#!/bin/bash\nCALLS=%q INSTALLED=%q AUR_JSON=%q SCRATCH=%q SYNC=%q\n%s\n' \
+    "$CALLS" "$INSTALLED" "$AUR_JSON" "$SCRATCH" "${SYNC:-}" "$2" >"$SCRATCH/bin/$1"
   chmod +x "$SCRATCH/bin/$1"
 }
 
@@ -690,7 +693,7 @@ build_stub() {
       echo "build in $BUILDDIR, downloads in $SRCDEST, from $PWD" >>"$CALLS"
       : >"$PKGDEST/$name-$version-1-x86_64$PKGEXT"
     fi'
-  BUILDDIR=$XDG_CACHE_HOME/makepkg run apps --update --noconfirm
+  BUILDDIR=$XDG_CACHE_HOME/makepkg SRCDEST=$XDG_CACHE_HOME/src TMPDIR=$XDG_CACHE_HOME run apps --update --noconfirm
   [ "$status" -eq 0 ]
   local line folder
   line=$(grep '^sudo ' "$CALLS")
@@ -701,12 +704,15 @@ build_stub() {
   [[ $line =~ ^build\ in\ (/[^ ]+/google-chrome),\ downloads\ in\ (/[^ ]+),\ from\ (/[^ ]+)$ ]]
   [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[3]}" ]
   [ "${BASH_REMATCH[2]}" = "${BASH_REMATCH[3]}" ]
+  [[ ${BASH_REMATCH[1]} == /tmp/.nova-apps.*/google-chrome ]]
   # A caller that says where the downloads go keeps them there
-  # (nova-browser-install, between its tries).
+  # (nova-browser-install, between its tries), and builds in the folder
+  # it builds into.
   : >"$CALLS"
-  SRCDEST=$SCRATCH/src run apps --update --noconfirm
+  mkdir -p "$SCRATCH/src"
+  run apps --update --noconfirm --build "$SCRATCH/out" --sources "$SCRATCH/src"
   [ "$status" -eq 0 ]
-  grep -q "^build in .*, downloads in $SCRATCH/src, from " "$CALLS"
+  grep -q "^build in $SCRATCH/out/.nova-apps.[A-Za-z0-9]*/google-chrome, downloads in $SCRATCH/src, from " "$CALLS"
 }
 
 # W1 of the review of 2026-12-04: git and makepkg read none of the account's
@@ -737,6 +743,43 @@ build_stub() {
   fails grep -q "makepkg.conf ran" "$CALLS"
   # What it remembers is still in the account's own home.
   [ "$(cat "$HOME/.local/state/nova/aur/google-chrome")" = "$(git -C "$NOVA_AUR/google-chrome.git" rev-parse HEAD)" ]
+}
+
+# The recheck of 2026-12-05: the account's environment reached git and
+# makepkg, which a file in ~/.config sets for the whole session
+# (environment.d): a makepkg.conf of its choosing, bash run first in every
+# bash script, git's settings, where git fetches from, and what a build
+# reads and where it writes.
+@test "git and makepkg run with an environment of their own, none of the account's" {
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  recipe elsewhere 666.0
+  local seen allowed=' PATH HOME XDG_CONFIG_HOME GIT_CONFIG_GLOBAL GIT_ATTR_SOURCE TMPDIR PKGEXT PKGDEST BUILDDIR SRCDEST LANG LC_ALL TERM GIT_TERMINAL_PROMPT http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY PWD OLDPWD SHLVL _ '
+  # Each says what it was given, by name.
+  stub git 'compgen -e | sed "s/^/git: /" >>"$SCRATCH/seen"; exec /usr/bin/git "$@"'
+  stub makepkg 'compgen -e | sed "s/^/makepkg: /" >>"$SCRATCH/seen"
+    name=${PWD##*/}; version=$(sed -n "s/^pkgver=//p" PKGBUILD)
+    if [[ $* == *--packagelist* ]]; then
+      echo "$PKGDEST/$name-$version-1-x86_64$PKGEXT"
+    else
+      : >"$PKGDEST/$name-$version-1-x86_64$PKGEXT"; echo "built $name $version" >>"$CALLS"
+    fi'
+  printf 'echo "the account'"'"'s makepkg.conf ran" >>%q\n' "$CALLS" >"$SCRATCH/makepkg.conf"
+  printf 'case $0 in */makepkg | */git) echo "BASH_ENV ran in ${0##*/}" >>%q ;; esac\n' "$CALLS" >"$SCRATCH/bash-env"
+  MAKEPKG_CONF=$SCRATCH/makepkg.conf BASH_ENV=$SCRATCH/bash-env \
+    GIT_CONFIG_PARAMETERS="'url.$NOVA_AUR/elsewhere.git.insteadof'='$NOVA_AUR/google-chrome.git'" \
+    GIT_SSH_COMMAND=false GNUPGHOME=$SCRATCH/gnupg MAKEFLAGS=-j64 CARGO_HOME=$SCRATCH/cargo \
+    TMPDIR=$XDG_CACHE_HOME GIT_TERMINAL_PROMPT=0 run apps --update --noconfirm
+  [ "$status" -eq 0 ]
+  # The recipe from the AUR's own address, as it is.
+  [ "$(built)" = "built google-chrome 142.0" ]
+  fails grep -qE "makepkg.conf ran|BASH_ENV ran" "$CALLS"
+  grep -q '^git: GIT_TERMINAL_PROMPT$' "$SCRATCH/seen"
+  # The empty tree's attributes, this script's own, still reach git.
+  grep -q '^git: GIT_ATTR_SOURCE$' "$SCRATCH/seen"
+  grep -q '^makepkg: TMPDIR$' "$SCRATCH/seen"
+  while read -r seen; do
+    [[ $allowed == *" ${seen#*: } "* ]] || { echo "$seen"; false; }
+  done <"$SCRATCH/seen"
 }
 
 @test "--build builds into the folder, installs nothing and remembers nothing yet" {
