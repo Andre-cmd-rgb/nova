@@ -45,19 +45,23 @@ impl Sandbox {
             .unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         }
-        // vipsthumbnail <image> --size <WxH> --path <out>: the tests' photos
-        // are PPMs behind a PNG's signature (`ppm`), handed on without it; an
-        // SVG (the wordmark) is a flat grey; anything else as it is.
+        // vipsthumbnail <image> --size <WxH> --path <out>[options]: written
+        // to <out>, as vips does, the [options] it is saved with (the
+        // picker's `[Q=82,strip]`) no part of the name, and the image noted
+        // in vipsthumbnail.log. The tests' photos are PPMs behind a PNG's
+        // signature (`ppm`), handed on without it; an SVG (the wordmark) is
+        // a flat grey; anything else as it is.
         let vips = bin.join("vipsthumbnail");
         fs::write(
             &vips,
             concat!(
-                "#!/bin/sh\nimage=$1\nwhile [ $# -gt 1 ]; do shift; done\n",
+                "#!/bin/sh\nimage=$1\nwhile [ $# -gt 1 ]; do shift; done\nout=${1%%\\[*}\n",
+                "echo \"$image\" >>\"${0%/bin/*}/vipsthumbnail.log\"\n",
                 "if [ \"$(head -c 8 \"$image\" | od -An -tx1 | tr -d ' \\n')\" = 89504e470d0a1a0a ]; then\n",
-                "  tail -c +9 \"$image\" >\"$1\"\n",
+                "  tail -c +9 \"$image\" >\"$out\"\n",
                 "elif grep -q '<svg' \"$image\"; then\n",
-                "  { printf 'P6\\n64 36\\n255\\n'; head -c 6912 /dev/zero | tr '\\0' '\\120'; } >\"$1\"\n",
-                "else\n  cp \"$image\" \"$1\"\nfi\n",
+                "  { printf 'P6\\n64 36\\n255\\n'; head -c 6912 /dev/zero | tr '\\0' '\\120'; } >\"$out\"\n",
+                "else\n  cp \"$image\" \"$out\"\nfi\n",
             ),
         )
         .unwrap();
@@ -1063,13 +1067,70 @@ fn lists_novas_wallpapers_first_and_the_users_after() {
         .collect();
     assert_eq!(origins, ["nova", "nova", "nova", "user", "user"]);
     assert!(rows.lines().all(|row| row.split('\t').count() == 4));
-    // The stand-in makes no thumbnail where the picker asks for one (its
-    // path has vips's options after it): none is listed, and never the
-    // picture itself, which the shell would decode.
+    // Each with a thumbnail in Nova's state folder, never the picture
+    // itself, which the shell would decode.
+    let thumbnails = s.state().join("thumbnails");
     assert!(
-        rows.lines().all(|row| row.split('\t').nth(1) == Some("")),
+        rows.lines().all(|row| row
+            .split('\t')
+            .nth(1)
+            .is_some_and(|t| Path::new(t).parent() == Some(thumbnails.as_path()))),
         "{rows}"
     );
+}
+
+// The stand-in for vipsthumbnail wrote to the path it was handed, options
+// and all (`thumbnail.jpg[Q=82,strip]`), where vips writes to the path
+// without them: no test made a thumbnail, and every list had none.
+#[test]
+fn a_thumbnail_is_made_once_kept_in_novas_state_folder_and_used_again() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let sea = s.root.join("home/Pictures/Wallpapers/sea.jpg");
+    fs::create_dir_all(sea.parent().unwrap()).unwrap();
+    fs::write(&sea, jpeg("the sea")).unwrap();
+    let thumbnail_of = |rows: &str| {
+        rows.lines()
+            .find(|row| row.starts_with(&format!("{}\t", sea.display())))
+            .and_then(|row| row.split('\t').nth(1))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| panic!("no row for the sea in {rows}"))
+    };
+    let made = || {
+        s.log("vipsthumbnail")
+            .lines()
+            .filter(|l| Path::new(l) == sea)
+            .count()
+    };
+
+    let thumbnail = thumbnail_of(&s.ok(&["bg", "list", "--thumbnails"]));
+    assert_eq!(
+        thumbnail.parent(),
+        Some(s.state().join("thumbnails").as_path())
+    );
+    let name = thumbnail.file_name().unwrap().to_str().unwrap();
+    assert!(
+        name.len() == 20 && name.ends_with(".jpg"),
+        "{}",
+        thumbnail.display()
+    );
+    assert!(!fs::symlink_metadata(&thumbnail).unwrap().is_symlink());
+    assert_eq!(fs::read(&thumbnail).unwrap(), jpeg("the sea"));
+    assert_eq!(made(), 1);
+
+    // Kept: listed again, it is not made again.
+    assert_eq!(
+        thumbnail_of(&s.ok(&["bg", "list", "--thumbnails"])),
+        thumbnail
+    );
+    assert_eq!(made(), 1);
+    // Nothing of the making is left in the runtime folder.
+    let left: Vec<_> = fs::read_dir(s.root.join("run/nova"))
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.starts_with("sample."))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
 }
 
 /// <path> last changed 90 days ago, past the age old thumbnails go at.
