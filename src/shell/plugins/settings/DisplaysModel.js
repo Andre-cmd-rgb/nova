@@ -119,7 +119,9 @@ function pick(list, name) {
 // The displays that are on, as they are arranged, fitted into a box of
 // <width> by <height> and centred in it.
 function layout(displays, width, height) {
-  // One showing another's picture is that one's box.
+  // One showing another's picture is that one's box. Its mirrorOf is the id
+  // Hyprland gives that one ("0" too), not its name; empty where it shows
+  // its own.
   var shown = (displays || []).filter(function (d) { return d.enabled && !d.mirrorOf && d.logicalWidth > 0 && d.logicalHeight > 0 })
   if (shown.length === 0 || width <= 0 || height <= 0) return []
   var left = Math.min.apply(null, shown.map(function (d) { return d.x }))

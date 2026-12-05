@@ -49,10 +49,10 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
 # A P1's panel at scale 2, and a 1440p display to its right; [description].
 live_two() {
   jq -n --arg desc "${1:-Dell Inc. DELL U2724D 7XQ1234}" '[
-    {name: "eDP-1", description: "LG Display 0x06AA", make: "LG Display", model: "0x06AA",
+    {id: 0, name: "eDP-1", description: "LG Display 0x06AA", make: "LG Display", model: "0x06AA",
      width: 3840, height: 2400, refreshRate: 60.0, x: 0, y: 0, scale: 2, transform: 0,
      disabled: false, focused: true, mirrorOf: "none", availableModes: ["3840x2400@60.00Hz"]},
-    {name: "DP-2", description: $desc, make: "Dell Inc.", model: "DELL U2724D",
+    {id: 1, name: "DP-2", description: $desc, make: "Dell Inc.", model: "DELL U2724D",
      width: 2560, height: 1440, refreshRate: 59.951, x: 1920, y: 0, scale: 1, transform: 0,
      disabled: false, focused: false, mirrorOf: "none",
      availableModes: ["2560x1440@59.95Hz", "2560x1440@120.00Hz", "1920x1080@60.00Hz"]}
@@ -71,12 +71,13 @@ live_two() {
   [ "$(jq -c '.displays[1].scales' <<<"$output")" = '[1,1.25,1.6,2]' ]
   [ "$(jq -c .pending <<<"$output")" = null ]
   # Which shows another's picture, for the page not to take it for one over
-  # the other.
+  # the other: Hyprland gives the id of the one it shows, not its name. Here
+  # the Dell shows the panel, id 0, as Nova's mirror does.
   [ "$(jq -c '[.displays[].mirrorOf]' <<<"$output")" = '["",""]' ]
-  jq '.[0].mirrorOf = "DP-2"' "$LIVE" >"$LIVE.new"
+  jq '.[1].mirrorOf = "0"' "$LIVE" >"$LIVE.new"
   mv "$LIVE.new" "$LIVE"
   run cmd_list --json
-  [ "$(jq -c '[.displays[].mirrorOf]' <<<"$output")" = '["DP-2",""]' ]
+  [ "$(jq -c '[.displays[].mirrorOf]' <<<"$output")" = '["","0"]' ]
 }
 
 @test "list: two displays with one description are matched by their connectors" {

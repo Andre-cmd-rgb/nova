@@ -41,7 +41,8 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   chmod +x "$SCRATCH/bin/$1"
 }
 
-# A display as `monitors all -j` lists it: name scale on|off [mirror-of]
+# A display as `monitors all -j` lists it: name scale on|off [the id of the
+# display it shows the picture of]
 display() {
   jq -cn --arg name "$1" --argjson scale "$2" --argjson off "$([[ $3 == off ]] && echo true || echo false)" --arg mirror "${4:-none}" \
     '{name: $name, width: 2880, height: 1800, refreshRate: 60, scale: $scale, disabled: $off, focused: false, mirrorOf: $mirror}'

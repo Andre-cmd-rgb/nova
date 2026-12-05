@@ -42,7 +42,8 @@ ShellRoot {
   }
 
   // Andre's: the L27h-4A at 0,0 and the panel at 2560,0 at 1.6; or both at
-  // one place, as Settings drew them.
+  // one place, as Settings drew them. <mirrorOf>: the id Hyprland gives the
+  // display the panel shows the picture of, as nova monitor lists it.
   function listing(panelX, mirrorOf) {
     return {
       displays: [
@@ -106,7 +107,7 @@ ShellRoot {
     same(view.recheck.running, true, "over each other: the read again is waited for")
     view.listing = listing(2560)
     same(view.recheck.running, false, "gone before the second: no read for it")
-    view.listing = listing(0, "DP-5")
+    view.listing = listing(0, "1")
     same(boxes(), 1, "a display showing another's picture is drawn as that one")
     same(note().visible, false, "and is not taken for one over the other")
     waiter.stays(() => rereads === 2, "nothing read for either", finish)
