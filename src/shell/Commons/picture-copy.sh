@@ -24,7 +24,9 @@
 #     file (Qt would take any other as what it says it is); anything else
 #     is drawn as a PNG by librsvg, from its standard input, where it has no
 #     file of its own to find another by and loads none, 512 px at most a
-#     side, within 1 s; what does not draw gets no copy;
+#     side, within 1 s, in Nova's sandbox (below), as an SVG may be any
+#     file whose first bytes are no picture's; what does not draw gets no
+#     copy;
 #   - read and drawn with memory capped (prlimit --as): a picture that
 #     says it is huge, or an SVG whose pattern is, is refused rather than
 #     take gigabytes;
@@ -49,11 +51,13 @@
 # squared pixels), as Qt decodes that at the room's size sooner than
 # anything would draw it smaller. Any other is drawn as a PNG of <px> a
 # side at most within 3 s, else it gets no copy: a picture (a PNG, a JPEG,
-# a GIF, a WebP, a TIFF, an AVIF, a HEIC) by vipsthumbnail in Nova's
-# sandbox, nova-sandboxed (the file and a folder to write in, nothing else
-# of the user's, no network), an SVG by librsvg from its standard input.
-# vips reads no BMP of its own (ImageMagick's reader, which Nova does not
-# install), so a BMP past the room gets none.
+# a GIF, a WebP, a TIFF, an AVIF, a HEIC) by vipsthumbnail, an SVG by
+# librsvg from its standard input, each in Nova's sandbox, nova-sandboxed
+# (the file and a folder to write in, nothing else of the user's, no
+# network). What a decoder draws is taken only as a PNG whose header says
+# it is the size asked for at most. vips reads no BMP of its own
+# (ImageMagick's reader, which Nova does not install), so a BMP past the
+# room gets none.
 #
 # Each `file`, `thumb`, `icon` and `web` job says "ok" or "no" on a line of
 # its own, in order.
@@ -296,12 +300,31 @@ picture_type() {
   esac
 }
 
-# The SVG <1> drawn by librsvg from its standard input, where it has no
-# file of its own to find another by and loads none, as the PNG <2>, <3> px
-# a side at most, within <4> s.
+# Whether the PNG <1> a decoder drew may be loaded: a regular file, not a
+# link, whose first bytes are a PNG's, and whose header says it is <2> px
+# a side at most. A decoder a crafted file took over could leave any
+# picture there, one of a billion pixels too.
+fits() {
+  local size width height
+  [[ ! -L $1 && -f $1 && $(picture_type "$1") == png ]] || return 1
+  size=$(held "$PYTHON_MEMORY" 1 python3 -I -c "$PICTURE_SIZE" "$1" 2>/dev/null) || return 1
+  read -r width height <<<"$size"
+  ((width <= $2 && height <= $2))
+}
+
+# The SVG <1>, in the job's own folder, drawn by librsvg from its standard
+# input, where it has no file of its own to find another by and loads none,
+# as the PNG <2>, <3> px a side at most, within <4> s: in Nova's sandbox
+# (SANDBOXED), which sees <1>, read-only, and an empty folder beside it,
+# and nothing else of the user's, nor the network, as what is taken for an
+# SVG is any file whose first bytes are no picture's (a picker's download);
+# its memory capped, what it writes 64 MiB at most.
 draw() {
-  held "$DRAW_MEMORY" "$4" rsvg-convert --width "$3" --height "$3" --keep-aspect-ratio --format png <"$1" >"$2" 2>/dev/null \
-    && [[ $(picture_type "$2") == png ]]
+  local out=${1%/*}/drawn
+  mkdir -- "$out" || return 1
+  { timeout -k 1 "$4" prlimit --as="$DRAW_MEMORY" --fsize="$THUMB_LIMIT" --core=0 -- \
+    "$SANDBOXED" "$1" "$out" rsvg-convert --width "$3" --height "$3" --keep-aspect-ratio --format png <"$1" >"$2"; } 2>/dev/null \
+    && fits "$2" "$3"
 }
 
 # The file read to <1>, in the job's own folder, put at <2> as a picture the
@@ -339,23 +362,18 @@ thumb_type() {
 # it to write in, and nothing else of the user's, nor the network; its
 # memory capped, its files 64 MiB at most, within 3 s, and nothing of it
 # left running after (the sandbox's processes end with it). What it leaves
-# is taken only as a regular file whose first bytes are a PNG's, and whose
-# header says it is <2> px a side at most: a decoder a crafted file took
-# over could leave any picture there, one of a billion pixels too. A
-# picture vips has no reader for (a BMP: its own goes through ImageMagick,
-# which Nova does not install) is drawn as none.
+# is taken only as fits says. A picture vips has no reader for (a BMP:
+# its own goes through ImageMagick, which Nova does not install) is drawn
+# as none.
 shrink() {
-  local read=$1 px=$2 out=${1%/*}/drawn size width height
+  local read=$1 px=$2 out=${1%/*}/drawn
   mkdir -- "$out" || return 1
   # In braces, so that bash's own word of a decoder killed ("Killed") goes
   # with the decoder's.
   { timeout -k 1 3 prlimit --as="$DRAW_MEMORY" --fsize="$THUMB_LIMIT" --core=0 -- \
     "$SANDBOXED" "$read" "$out" vipsthumbnail "$read" --vips-concurrency=2 --size "${px}x${px}>" -o "$out/thumb.png"; } \
     >/dev/null 2>&1 || return 1
-  [[ ! -L $out/thumb.png && -f $out/thumb.png && $(picture_type "$out/thumb.png") == png ]] || return 1
-  size=$(held "$PYTHON_MEMORY" 1 python3 -I -c "$PICTURE_SIZE" "$out/thumb.png" 2>/dev/null) || return 1
-  read -r width height <<<"$size"
-  ((width <= px && height <= px)) && mv -f -- "$out/thumb.png" "$read.png"
+  fits "$out/thumb.png" "$px" && mv -f -- "$out/thumb.png" "$read.png"
 }
 
 # The file read to <1>, in the job's own folder, put at <3> as a thumbnail

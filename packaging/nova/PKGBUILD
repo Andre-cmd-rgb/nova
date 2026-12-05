@@ -157,7 +157,7 @@ depends=(
   libnotify      # notify-send
   libpulse       # pactl
   libqalculate   # qalc, the sums and conversions in the menu's search and the Calculator
-  librsvg        # rsvg-convert: an SVG another program names, drawn as a PNG for the shell (Commons/picture-copy.sh)
+  librsvg        # rsvg-convert: an SVG another program names, drawn as a PNG for the shell in nova-sandboxed (Commons/picture-copy.sh)
   libxkbcommon   # xkbcli, for the keyboard layout widget and nova shortcuts
   lua            # nova shortcuts and Super+K's list read the Hyprland config with it
   mise

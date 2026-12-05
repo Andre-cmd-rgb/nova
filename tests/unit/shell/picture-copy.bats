@@ -166,6 +166,14 @@ rows = b"".join(b"\0" + os.urandom(w * 3) for _ in range(h))
 open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 0)) + chunk(b"IEND", b""))' "$@"
 }
 
+# A PNG at <1> that says it is 16000 by 16000, in 70 bytes.
+huge() {
+  python3 -I -c '
+import struct, sys, zlib
+def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16000, 16000, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"\0" * 64)) + chunk(b"IEND", b""))' "$1"
+}
+
 # <1>'s width and height, a PNG's, by its header.
 png_size() {
   od -An -tu1 -j 16 -N 8 "$1" | awk '{ print $1 * 16777216 + $2 * 65536 + $3 * 256 + $4, $5 * 16777216 + $6 * 65536 + $7 * 256 + $8 }'
@@ -662,7 +670,30 @@ STUB
   # vips's sandbox at 1 GiB, its files at 64 MiB.
   run sort -u "$SCRATCH/limits"
   [ "$output" = "$(printf '%s\n' 'python3 0 268435456 ' 'rsvg-convert 0 1073741824 ')" ]
-  [ "$(awk '{ print $(NF-2), $(NF-1), $NF }' "$SCRATCH/sandboxed.log")" = "67108864 0 1073741824" ]
+  # vips once, librsvg twice, each in the sandbox.
+  [ "$(wc -l <"$SCRATCH/sandboxed.log")" -eq 3 ]
+  [ "$(awk '{ print $(NF-2), $(NF-1), $NF }' "$SCRATCH/sandboxed.log" | sort -u)" = "67108864 0 1073741824" ]
+}
+
+@test "librsvg draws in the sandbox too, and what it draws is taken only at the size asked for" {
+  local s=$SCRATCH/sent o=$SCRATCH/out
+  run bash "$script" file "$s/naming.svg" "$o/1" thumb 64 "$s/naming.svg" "$o/2"
+  [ "$output" = "$(printf '%s\n' ok ok)" ]
+  is_png "$o/1"
+  is_png "$o/2" 64
+  # Each from the job's own copy, which it sees alone, and a folder of its
+  # own beside it.
+  [ "$(wc -l <"$SCRATCH/sandboxed.log")" -eq 2 ]
+  [ "$(grep -cE "^$o/\.copy\.[A-Za-z0-9]+/read $o/\.copy\.[A-Za-z0-9]+/drawn rsvg-convert " "$SCRATCH/sandboxed.log")" -eq 2 ]
+  # librsvg as one a crafted SVG took over: it prints a PNG of 16000 by
+  # 16000, which Qt would decode up to its own cap.
+  huge "$s/huge.png"
+  mkdir -p "$SCRATCH/bin"
+  printf '#!/bin/sh\nexec /usr/bin/cat %q\n' "$s/huge.png" >"$SCRATCH/bin/rsvg-convert"
+  chmod +x "$SCRATCH/bin/rsvg-convert"
+  run env PATH="$SCRATCH/bin:$PATH" bash "$script" file "$s/naming.svg" "$o/3" thumb 64 "$s/naming.svg" "$o/4"
+  [ "$output" = "$(printf '%s\n' no no)" ]
+  [ "$(ls -A "$o")" = "$(printf '%s\n' 1 2)" ]
 }
 
 @test "a cover is fetched past any proxy, straight from the address looked up" {
@@ -691,11 +722,7 @@ STUB
   local s=$SCRATCH/sent o=$SCRATCH/out mode began took
   mkdir -p "$SCRATCH/bin"
   noise "$s/photo.png" 600 400
-  # A PNG that says it is 16000 by 16000, in 70 bytes.
-  python3 -I -c '
-import struct, sys, zlib
-def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16000, 16000, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"\0" * 64)) + chunk(b"IEND", b""))' "$s/huge.png"
+  huge "$s/huge.png"
   # vipsthumbnail as one a crafted picture took over, writing to its last
   # argument (-o): a link to a picture of one pixel elsewhere, an SVG
   # that names a pipe, the huge PNG, or nothing, ignoring SIGTERM.

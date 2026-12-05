@@ -5,8 +5,8 @@
 # nova:hidden=true
 
 # A picture of a file from outside (a download, a stick, a screenshot from an
-# app maker's server) is made by a decoder: ffmpeg, poppler, libvips. A
-# crafted file that reaches a bug in one runs its own code as you, with your
+# app maker's server) is made by a decoder: ffmpeg, poppler, libvips, librsvg.
+# A crafted file that reaches a bug in one runs its own code as you, with your
 # files and the network. Run through this, the command sees the system's
 # programs and libraries (/usr, read-only), the fonts' settings, <file>,
 # read-only, at the path it was given, and <folder>, the one place it may
@@ -14,13 +14,13 @@
 # or display, no terminal to type into (--new-session), none of its caller's
 # open files but stdin, stdout and stderr, and it ends with its caller. The
 # rest of what it sees cannot be written to, but its own /tmp, which holds
-# 256 MiB at most: a folder in memory, which the decoder's memory cap does
-# not count. Both paths are absolute; <folder> is best a new, empty one, made
-# for this run. Quick Look's pictures (plugins/preview/bin/thumb), the
-# shell's copies of large pictures, the pickers' thumbnails among them
+# 256 MiB at most: a folder in memory, which the decoder's memory cap does not
+# count. Both paths are absolute; <folder> is best a new, empty one, made for
+# this run. Quick Look's pictures (plugins/preview/bin/thumb), the shell's
+# copies of large pictures and of SVGs, the pickers' thumbnails among them
 # (Commons/picture-copy.sh), the App Center's screenshots (nova-apps-shots)
-# and the background picker's thumbnails (nova-theme) are made so, as
-# GNOME's thumbnailers are.
+# and the background picker's thumbnails (nova-theme) are made so, as GNOME's
+# thumbnailers are.
 #
 # bubblewrap makes the sandbox in namespaces of the account's own. Where it
 # cannot (no bwrap, or user namespaces turned off), the command does not run:

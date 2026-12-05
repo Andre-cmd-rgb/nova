@@ -17,7 +17,7 @@ names: a regular file alone, looked at without opening it and opened
 without waiting (a lease or a pipe stops nothing), read within 1 s and 5 MiB
 at most, as a picture that names no other file (a PNG, JPEG, GIF, WebP, BMP,
 TIFF or XPM as it is; an SVG, which could name a pipe, drawn as a PNG by
-librsvg within 1 s more), the user's alone to read. The service's sweep as
+librsvg in Nova's sandbox within 1 s more), the user's alone to read. The service's sweep as
 the shell starts makes the folder and its copies the user's alone, and
 removes a copy a Nova before kept unchecked. The toast keeps the picture's
 room while its copy is made, and shows the app's icon in its place when the
