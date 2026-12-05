@@ -1,4 +1,5 @@
 // platform: wayland
+// stub: bin/stat stat-hang
 // warns: PeerClosedError
 // warns: QWaylandTextInputv3
 import QtQuick
@@ -12,7 +13,9 @@ import Quickshell.Io
 //     held 1.8 s at a time);
 //   - a folder of 25,000 files, one made or removed each second while the
 //     window is open (recheck193 H2: Qt's JS Map looks its keys up one by
-//     one, and the shell was held 7 s at a time on 60,000).
+//     one, and the shell was held 7 s at a time on 60,000);
+//   - a folder whose mount never answers, the window closed on it: nothing
+//     of its reading or watching may be left waiting.
 // The shell's longest gap is counted from the moment the window, already
 // drawn, is sent to the folder, and each read is timed.
 ShellRoot {
@@ -71,6 +74,23 @@ ShellRoot {
     return globs
   }
   readonly property int huge: 25000
+
+  // How many of the commands that read or watch a folder for a window are
+  // alive, found by this test's runtime folder in their environment (as
+  // file-picker-test.qml counts them); a stat that hangs is a sleep here.
+  property int listers: -1
+  Process {
+    id: listerCount
+    command: ["sh", "-c", "n=0; for e in $(grep -lxzF \"XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR\" /proc/[0-9]*/environ 2>/dev/null); do "
+      + "p=${e%/environ}; p=${p#/proc/}; [ \"$p\" = $$ ] && continue; "
+      + "case $(cat /proc/$p/comm 2>/dev/null) in find|head|sort|setpriv|sleep|stat) n=$((n + 1)) ;; "
+      + "sh) case $(tr '\\0' '\\n' < /proc/$p/cmdline 2>/dev/null | sed -n 4p) in nova-folder*) n=$((n + 1)) ;; esac ;; esac; done; echo $n"]
+    stdout: StdioCollector { onStreamFinished: test.listers = Number(this.text.trim()) }
+  }
+  function countListers() {
+    test.listers = -1
+    listerCount.running = true
+  }
 
   // The longest the shell's thread went without a turn, from gapStart() on:
   // this timer's ticks come late by as much.
@@ -190,7 +210,31 @@ ShellRoot {
           + w.count() + " rows, " + names.join())
         w.cancel()
       },
-      function () { return !picker.window && !app.connected }
+      function () { return !picker.window && !app.connected },
+      // ---- a folder whose mount does not answer, the window closed on it ----
+      function () { make("mkdir -p hang") },
+      function () { return !maker.running },
+      function () { app.connected = true },
+      function () { return app.connected },
+      function () { say(pick({ folder: test.home + "/hang" })) },
+      function () { return !!win() },
+      function () { test.t0 = Date.now() },
+      function () { return Date.now() - test.t0 > 1500 },
+      function () { test.countListers() },
+      function () { return test.listers >= 0 },
+      function () {
+        check(test.listers >= 2, "a folder whose mount does not answer holds its reading and watching: " + test.listers + " commands")
+        win().cancel()
+      },
+      function () { return !picker.window && !app.connected },
+      function () { test.t0 = Date.now() },
+      function () { return Date.now() - test.t0 > 500 },
+      function () { test.countListers() },
+      function () { return test.listers >= 0 },
+      function () {
+        check(test.listers === 0, "the window closed, nothing of them is left waiting on it: " + test.listers
+          + " commands (2 sh and 2 stat, recheck193)")
+      }
     ]
     next.start()
   }

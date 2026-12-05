@@ -1,0 +1,7 @@
+#!/bin/sh
+# stat for the file picker's load test: a folder named hang* never answers,
+# as on a mount that hangs; any other path is the real stat's.
+for word; do
+  case $word in */hang*) exec /usr/bin/sleep 30 ;; esac
+done
+exec /usr/bin/stat "$@"

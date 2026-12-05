@@ -728,9 +728,14 @@ function freeName(base, taken) {
 var MOST = 50000
 
 // The folder's stamp, for sh: its device, inode and times of change, which
-// a file made, removed or renamed in it changes; "none" for a folder that
-// is not there.
-var STAMP = "stat -L --printf '%d %i %.9Y %.9Z' -- \"$2\" 2>/dev/null || echo none"
+// a file made, removed or renamed in it changes; LIST and WATCH take
+// "none" for a folder that is not there. A command alone in its $( ), so
+// that sh runs it without a shell of its own in between, it ends with the
+// shell that waits for it (setpriv's parent-death signal): a folder whose
+// mount did not answer kept a stat and a shell waiting for each command of
+// a window closed on it (recheck193). Hence `|| now=none` outside, and the
+// commands' errors sent away once (`exec 2>/dev/null`), not by the stat.
+var STAMP = "setpriv --pdeathsig KILL -- stat -L --printf '%d %i %.9Y %.9Z' -- \"$2\""
 
 // A command for sh -c that lists a folder for FolderList.qml, run as
 //   sh -c LIST nova-folder-list <read> <folder> <hidden> <keys> <most>
@@ -741,19 +746,20 @@ var STAMP = "stat -L --printf '%d %i %.9Y %.9Z' -- \"$2\" 2>/dev/null || echo no
 // nothing, a pipe or a device is left out), as
 //   <0 for a folder, else 1>/<1 for a link, else 0>/<size>/<time>/<name>
 // in order, the name last as the only part that may hold anything but a
-// "/". Each command of the pipe ends with the shell that runs it, killed
-// or not (setpriv's parent-death signal), so that a read the window is done
-// with stops at once.
-var LIST = "set -f; printf '%s %s\\0' \"$1\" \"$(" + STAMP + ")\"; seen=; [ \"$3\" = 1 ] || seen='! -name .*'; "
+// "/". Each command of it ends with the shell that runs it, killed or not
+// (setpriv's parent-death signal), so that a read the window is done with
+// stops at once.
+var LIST = "set -f; exec 2>/dev/null; now=$(" + STAMP + ") || now=none; printf '%s %s\\0' \"$1\" \"$now\"; "
+  + "seen=; [ \"$3\" = 1 ] || seen='! -name .*'; "
   + "setpriv --pdeathsig KILL -- find -L \"$2\" -mindepth 1 -maxdepth 1 $seen \\( -type d -o -type f \\) "
-  + "\\( -type d -printf 0 -o -printf 1 \\) \\( -xtype l -printf /1 -o -printf /0 \\) -printf '/%s/%T@/%f\\0' 2>/dev/null "
+  + "\\( -type d -printf 0 -o -printf 1 \\) \\( -xtype l -printf /1 -o -printf /0 \\) -printf '/%s/%T@/%f\\0' "
   + "| setpriv --pdeathsig KILL -- head -z -n \"$5\" | LC_ALL=C setpriv --pdeathsig KILL -- sort -z -t/ $4"
 
 // A command for sh -c that watches a folder for FolderList.qml, run as
 //   sh -c WATCH nova-folder-watch <watch> <folder>
 // It says "<watch> <stamp>" on a line at once, and again whenever the
 // stamp has changed, looking once a second.
-var WATCH = "last=; while :; do now=$(" + STAMP + "); "
+var WATCH = "exec 2>/dev/null; last=; while :; do now=$(" + STAMP + ") || now=none; "
   + "[ \"$now\" = \"$last\" ] || printf '%s %s\\n' \"$1\" \"$now\" || exit; last=$now; "
   + "setpriv --pdeathsig KILL -- sleep 1; done"
 
