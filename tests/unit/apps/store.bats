@@ -445,7 +445,7 @@ status_of() { # id field
   [ "$(($(date +%s) - $(stat -c %Y "$shots/$hash.png")))" -lt 60 ]
 }
 
-@test "behind: Flathub's answer is never written through a link an app put in the cache" {
+@test "behind: Flathub's answer is never written through a link put where it is kept" {
   stub nova-apps-install 'true'
   stub flatpak 'case "$1 $2" in
     "list --user") printf "org.gimp.GIMP\t3.0.4\tGIMP\taaa\n" ;;
@@ -453,19 +453,37 @@ status_of() { # id field
     "remote-ls --user") printf "org.gimp.GIMP\t3.0.6\n" ;;
   esac'
   printf 'mine\n' >"$SCRATCH/bashrc"
-  mkdir -p "$XDG_CACHE_HOME/nova" "$SCRATCH/victim"
+  mkdir -p "$XDG_RUNTIME_DIR/nova" "$SCRATCH/victim"
   # In place of the file, and of the part it was once written to first.
-  ln -s "$SCRATCH/bashrc" "$XDG_CACHE_HOME/nova/flathub-updates-user"
-  ln -s "$SCRATCH/bashrc" "$XDG_CACHE_HOME/nova/flathub-updates-user.part"
+  ln -s "$SCRATCH/bashrc" "$XDG_RUNTIME_DIR/nova/flathub-updates-user"
+  ln -s "$SCRATCH/bashrc" "$XDG_RUNTIME_DIR/nova/flathub-updates-user.part"
   run nova-apps-behind
   [ "$(jq -c '[.apps[] | .newer]' <<<"$output")" = '["3.0.6"]' ]
   [ "$(cat "$SCRATCH/bashrc")" = mine ]
-  [ ! -L "$XDG_CACHE_HOME/nova/flathub-updates-user" ]
-  rm -r "$XDG_CACHE_HOME/nova"
-  ln -s "$SCRATCH/victim" "$XDG_CACHE_HOME/nova"
+  [ ! -L "$XDG_RUNTIME_DIR/nova/flathub-updates-user" ]
+  rm -r "$XDG_RUNTIME_DIR/nova"
+  ln -s "$SCRATCH/victim" "$XDG_RUNTIME_DIR/nova"
   run nova-apps-behind
   [ "$(jq -c '[.apps[] | .newer]' <<<"$output")" = '["3.0.6"]' ]
   [ -z "$(ls -A "$SCRATCH/victim")" ]
+}
+
+@test "behind: Flathub's answer is kept in the runtime folder: one an app put in the cache is never read" {
+  stub nova-apps-install 'true'
+  stub flatpak 'case "$1 $2" in
+    "list --user") printf "org.gimp.GIMP\t3.0.4\tGIMP\taaa\n" ;;
+    "list --system") ;;
+    "remote-ls --user") printf "org.gimp.GIMP\t3.0.6\n" ;;
+  esac'
+  # A Flatpak app given xdg-cache keeps an answer there, for the apps
+  # installed now, that has no update, and so hides GIMP's.
+  local key
+  key=$(printf 'org.gimp.GIMP\t3.0.4\tGIMP\taaa\n' | md5sum)
+  mkdir -p "$XDG_CACHE_HOME/nova"
+  printf '%s\n%s\n' "$(date +%s)" "${key%% *}" >"$XDG_CACHE_HOME/nova/flathub-updates-user"
+  run nova-apps-behind
+  [ "$(jq -c '[.apps[] | .newer]' <<<"$output")" = '["3.0.6"]' ]
+  [ "$(sed -n 3p "$XDG_RUNTIME_DIR/nova/flathub-updates-user")" = "org.gimp.GIMP	3.0.6" ]
 }
 
 @test "behind: Flathub's answer is kept half an hour, while its apps are the same; --refresh asks anew" {
@@ -495,7 +513,7 @@ status_of() { # id field
   NOVA_UPDATE_CHECK_TTL=0 run nova-apps-behind
   [ "$(grep -c remote-ls "$CALLS")" -eq 4 ]
   # Kept with a time ahead of now, which would keep it for good: asked again.
-  sed -i "1s/.*/$(($(date +%s) + 86400))/" "$XDG_CACHE_HOME/nova/flathub-updates-user"
+  sed -i "1s/.*/$(($(date +%s) + 86400))/" "$XDG_RUNTIME_DIR/nova/flathub-updates-user"
   run nova-apps-behind
   [ "$(grep -c remote-ls "$CALLS")" -eq 5 ]
   run nova-apps-behind --now

@@ -696,35 +696,67 @@ github_lists() { # tag...
   rm -f "$NOVA_UPDATE_CACHE"
 }
 
-@test "the check's answer is never written through a link an app put in the cache, nor read from one" {
+@test "the check's answer is never written through a link put where it is kept, nor read from one" {
   unset NOVA_UPDATE_CACHE
   check() { "$REPO_ROOT/src/cli/bin/nova-update" --check; }
   pkgver-set 1.0.0rc.15
   printf '%s v1.0.0-rc.99\n' "$(date +%s)" >"$SCRATCH/theirs"
   printf 'mine\n' >"$SCRATCH/bashrc"
-  mkdir -p "$XDG_CACHE_HOME/nova" "$SCRATCH/victim"
+  mkdir -p "$XDG_RUNTIME_DIR/nova" "$SCRATCH/victim"
   # In place of the file: the user's file is neither read nor written over.
-  ln -s "$SCRATCH/theirs" "$XDG_CACHE_HOME/nova/update-check"
+  ln -s "$SCRATCH/theirs" "$XDG_RUNTIME_DIR/nova/update-check"
   github_lists 1.0.0-rc.16 1.0.0-rc.15
   [ "$(check)" = "available 1.0.0-rc.16" ]
-  [ ! -L "$XDG_CACHE_HOME/nova/update-check" ]
-  rm "$XDG_CACHE_HOME/nova/update-check"
-  ln -s "$SCRATCH/bashrc" "$XDG_CACHE_HOME/nova/update-check"
+  [ ! -L "$XDG_RUNTIME_DIR/nova/update-check" ]
+  rm "$XDG_RUNTIME_DIR/nova/update-check"
+  ln -s "$SCRATCH/bashrc" "$XDG_RUNTIME_DIR/nova/update-check"
   [ "$(check)" = "available 1.0.0-rc.16" ]
   [ "$(cat "$SCRATCH/bashrc")" = mine ]
   # In place of the folder: nothing is kept, and the check still answers.
-  rm -r "$XDG_CACHE_HOME/nova"
-  ln -s "$SCRATCH/victim" "$XDG_CACHE_HOME/nova"
+  rm -r "$XDG_RUNTIME_DIR/nova"
+  ln -s "$SCRATCH/victim" "$XDG_RUNTIME_DIR/nova"
   [ "$(check)" = "available 1.0.0-rc.16" ]
   [ -z "$(ls -A "$SCRATCH/victim")" ]
   # Candidates switched on forget the answer: the link goes, not its file.
-  rm "$XDG_CACHE_HOME/nova"
-  mkdir "$XDG_CACHE_HOME/nova"
-  ln -s "$SCRATCH/bashrc" "$XDG_CACHE_HOME/nova/update-check"
+  rm "$XDG_RUNTIME_DIR/nova"
+  mkdir "$XDG_RUNTIME_DIR/nova"
+  ln -s "$SCRATCH/bashrc" "$XDG_RUNTIME_DIR/nova/update-check"
   export NOVA_UPDATE_CANDIDATES="$SCRATCH/config/update-candidates"
   "$REPO_ROOT/src/cli/bin/nova-update" --candidates on
-  [ ! -L "$XDG_CACHE_HOME/nova/update-check" ]
+  [ ! -L "$XDG_RUNTIME_DIR/nova/update-check" ]
   [ "$(cat "$SCRATCH/bashrc")" = mine ]
+}
+
+@test "the check's answer is kept in the runtime folder: one an app put in the cache is never read" {
+  unset NOVA_UPDATE_CACHE
+  pkgver-set 1.0.0rc.15
+  github_lists 1.0.0-rc.16 1.0.0-rc.15
+  # A Flatpak app given xdg-cache keeps an answer there that says Nova is
+  # current, and so hides rc.16.
+  mkdir -p "$XDG_CACHE_HOME/nova"
+  printf '%s v1.0.0-rc.15\n' "$(date +%s)" >"$XDG_CACHE_HOME/nova/update-check"
+  [ "$("$REPO_ROOT/src/cli/bin/nova-update" --check)" = "available 1.0.0-rc.16" ]
+  [ "$(cut -d' ' -f2 "$XDG_RUNTIME_DIR/nova/update-check")" = v1.0.0-rc.16 ]
+  [ "$(cut -d' ' -f2 "$XDG_CACHE_HOME/nova/update-check")" = v1.0.0-rc.15 ]
+}
+
+@test "a tag that is not a version is neither said nor kept" {
+  export NOVA_UPDATE_CACHE="$SCRATCH/cache"
+  pkgver-set 1.0.0
+  github_lists 1.0.1 1.0.0
+  # Kept: asked anew, and the badge never shows its text.
+  printf '%s v9.9.9 apps google-chrome\n' "$(date +%s)" >"$NOVA_UPDATE_CACHE"
+  [ "$("$REPO_ROOT/src/cli/bin/nova-update" --check)" = "available 1.0.1" ]
+  [ "$(cut -d' ' -f2- "$NOVA_UPDATE_CACHE")" = v1.0.1 ]
+  printf '%s v1.0.2\033]8;;https://example.org\033\\\n' "$(date +%s)" >"$NOVA_UPDATE_CACHE"
+  [ "$("$REPO_ROOT/src/cli/bin/nova-update" --check)" = "available 1.0.1" ]
+  # From GitHub: refused, and nothing kept.
+  rm "$NOVA_UPDATE_CACHE"
+  echo '{"tag_name":"v2.0.0 apps evil"}' >"$SCRATCH/latest.json"
+  run "$REPO_ROOT/src/cli/bin/nova-update" --check
+  [ "$status" -ne 0 ]
+  [[ $output == *"not a version"* && $output != *available* ]]
+  [ ! -e "$NOVA_UPDATE_CACHE" ]
 }
 
 @test "a check's answer kept with a time ahead of now is asked anew" {

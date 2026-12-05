@@ -116,15 +116,18 @@ PACMAN_LOCAL=${NOVA_PACMAN_LOCAL:-$HERE/../nova-pacman-local}
 # shellcheck source=src/cli/nova-pacman-local
 source "$PACMAN_LOCAL"
 CACHE_TTL=${NOVA_UPDATE_CHECK_TTL:-1800}
-# The check's answer, kept through nova-files (an app that can write to the
-# cache gets no file of the user's written over): where it is, as files_write
-# takes it, ~/.cache/nova/update-check (NOVA_UPDATE_CACHE, a test's file, as
-# it is).
+# The check's answer, kept through nova-files in the runtime folder,
+# $XDG_RUNTIME_DIR/nova/update-check, which no Flatpak app is given (in
+# ~/.cache, one could keep an answer there that hides a release): where it
+# is, as files_write takes it (NOVA_UPDATE_CACHE, a test's file, as it is).
 if [[ -n ${NOVA_UPDATE_CACHE:-} ]]; then
   CACHE_AT=("${NOVA_UPDATE_CACHE%/*}" '' "${NOVA_UPDATE_CACHE##*/}")
 else
-  CACHE_AT=(cache nova update-check)
+  CACHE_AT=(runtime nova update-check)
 fi
+# A release's tag, as Nova's are made: v1.2.0, v1.2.0-rc.3. Any other is
+# neither kept nor said (the badge and its notice show it).
+TAG_FORM='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
 CANDIDATES=${NOVA_UPDATE_CANDIDATES:-${XDG_CONFIG_HOME:-$HOME/.config}/nova/update-candidates}
 RELEASE_KEY=${NOVA_UPDATE_KEY:-/usr/share/pacman/keyrings/nova.gpg}
 # Beside the file itself, whatever link ran it.
@@ -284,7 +287,7 @@ fetch_release() {
   # flagged a pre-release): GitHub orders the list by commit date, and a
   # final release shares its candidate's commit.
   while IFS=$'\t' read -r tag pre; do
-    [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || continue
+    [[ $tag =~ $TAG_FORM ]] || continue
     if [[ -z $best ]] || tag_newer "$tag" "$best"; then best=$tag; fi
     if [[ $tag != *-* && $pre != true ]] && { [[ -z $final ]] || tag_newer "$tag" "$final"; }; then
       final=$tag
@@ -309,7 +312,8 @@ fetch_release() {
 # Nova's part, then the apps', as "available 1.2.0 apps google-chrome". Cached
 # so a polling widget does not burn the unauthenticated API rate limit (60
 # requests an hour); an answer kept with a time ahead of now is not used
-# (files_fresh), as it would hide every release after it for good.
+# (files_fresh), as it would hide every release after it for good, nor one
+# whose tag is not a version (TAG_FORM).
 check_only() {
   local want=$1 now kept cached_at cached_tag tag='' rc=0 apps plan nova=''
   # An update that did not finish (stopped, or its boot entries did not check
@@ -329,7 +333,7 @@ check_only() {
   fi
   now=$(date +%s)
   if [[ -z $want ]] && kept=$(files_read "${CACHE_AT[@]}") && read -r cached_at cached_tag <<<"$kept" &&
-     files_fresh "$cached_at" "$CACHE_TTL"; then
+     files_fresh "$cached_at" "$CACHE_TTL" && [[ $cached_tag =~ $TAG_FORM ]]; then
     tag=$cached_tag
   else
     # Not local: the EXIT trap runs after this function, when fetch_release dies.
@@ -339,6 +343,7 @@ check_only() {
     if (( rc != 4 )); then
       tag=$(jq -r '.tag_name // empty' "$tmp")
       [[ -n $tag ]] || { rm -f "$tmp"; die "the release has no tag"; }
+      [[ $tag =~ $TAG_FORM ]] || { rm -f "$tmp"; die "the release's tag is not a version: ${tag:0:64}"; }
       if [[ -z $want ]]; then
         printf '%s %s\n' "$now" "$tag" | files_write "${CACHE_AT[@]}" || true
       fi

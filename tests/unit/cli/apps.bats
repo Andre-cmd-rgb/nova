@@ -11,8 +11,9 @@ setup() {
   export CALLS="$SCRATCH/calls" INSTALLED="$SCRATCH/installed" AUR_JSON="$SCRATCH/aur.json"
   # No recipe commit read for the release, unless a test gives one.
   export NOVA_AUR="$SCRATCH/aur" NOVA_AUR_STATE="$SCRATCH/state" NOVA_AUR_REVIEWED="$SCRATCH/reviewed"
-  # The AUR's answer is kept in the scratch, and for no time unless a test
-  # says: each run asks the stand-in.
+  # The AUR's answer is kept in the scratch's runtime folder, and for no time
+  # unless a test says: each run asks the stand-in. The cache is the
+  # scratch's too, where an app could put one.
   export XDG_CACHE_HOME="$SCRATCH/cache" NOVA_UPDATE_CHECK_TTL=0
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
   export GIT_AUTHOR_NAME=AUR GIT_AUTHOR_EMAIL=aur@example.org GIT_COMMITTER_NAME=AUR GIT_COMMITTER_EMAIL=aur@example.org
@@ -124,27 +125,27 @@ installed() { grep '^sudo' "$CALLS" 2>/dev/null | paste -sd' '; }
   [ "$status" -ne 0 ]
   # Older than its time: asked anew, and kept again.
   aur google-chrome 143.0-1 visual-studio-code-bin 1.142.0-1
-  printf '%s\n' "$(( $(date +%s) - 1801 ))" "google-chrome	142.0-1" >"$XDG_CACHE_HOME/nova/aur-versions"
+  printf '%s\n' "$(( $(date +%s) - 1801 ))" "google-chrome	142.0-1" >"$XDG_RUNTIME_DIR/nova/aur-versions"
   run apps --behind
   [ "$output" = "google-chrome 141.0-1 143.0-1" ]
-  [ "$(head -n 1 "$XDG_CACHE_HOME/nova/aur-versions")" -ge "$(( $(date +%s) - 5 ))" ]
+  [ "$(head -n 1 "$XDG_RUNTIME_DIR/nova/aur-versions")" -ge "$(( $(date +%s) - 5 ))" ]
 }
 
-@test "the AUR's answer is never written through a link an app put in the cache" {
+@test "the AUR's answer is never written through a link put where it is kept" {
   export NOVA_UPDATE_CHECK_TTL=1800
   echo "google-chrome 141.0-1" >>"$INSTALLED"
   printf 'mine\n' >"$SCRATCH/bashrc"
-  mkdir -p "$XDG_CACHE_HOME/nova" "$SCRATCH/victim"
+  mkdir -p "$XDG_RUNTIME_DIR/nova" "$SCRATCH/victim"
   # In place of the file, and of the part it was once written to first.
-  ln -s "$SCRATCH/bashrc" "$XDG_CACHE_HOME/nova/aur-versions"
-  ln -s "$SCRATCH/bashrc" "$XDG_CACHE_HOME/nova/aur-versions.part"
+  ln -s "$SCRATCH/bashrc" "$XDG_RUNTIME_DIR/nova/aur-versions"
+  ln -s "$SCRATCH/bashrc" "$XDG_RUNTIME_DIR/nova/aur-versions.part"
   run apps --behind
   [ "$output" = "google-chrome 141.0-1 142.0-1" ]
   [ "$(cat "$SCRATCH/bashrc")" = mine ]
-  [ ! -L "$XDG_CACHE_HOME/nova/aur-versions" ]
+  [ ! -L "$XDG_RUNTIME_DIR/nova/aur-versions" ]
   # A link in place of the folder: nothing kept, and the answer still given.
-  rm -r "$XDG_CACHE_HOME/nova"
-  ln -s "$SCRATCH/victim" "$XDG_CACHE_HOME/nova"
+  rm -r "$XDG_RUNTIME_DIR/nova"
+  ln -s "$SCRATCH/victim" "$XDG_RUNTIME_DIR/nova"
   run apps --behind
   [ "$output" = "google-chrome 141.0-1 142.0-1" ]
   [ -z "$(ls -A "$SCRATCH/victim")" ]
@@ -154,14 +155,28 @@ installed() { grep '^sudo' "$CALLS" 2>/dev/null | paste -sd' '; }
   [ "$output" = "google-chrome 141.0-1 142.0-1" ]
 }
 
+@test "the AUR's answer is kept in the runtime folder: one an app put in the cache is never read" {
+  export NOVA_UPDATE_CHECK_TTL=1800
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  # A Flatpak app given xdg-cache keeps an answer there that has Chrome
+  # current, and so hides 142.0.
+  mkdir -p "$XDG_CACHE_HOME/nova"
+  printf '%s\n%s\n' "$(date +%s)" "google-chrome	141.0-1" >"$XDG_CACHE_HOME/nova/aur-versions"
+  run apps --behind
+  [ "$output" = "google-chrome 141.0-1 142.0-1" ]
+  run apps --check
+  [ "$output" = "apps google-chrome" ]
+  grep -qx "google-chrome	142.0-1" "$XDG_RUNTIME_DIR/nova/aur-versions"
+}
+
 @test "--check and --behind ask the AUR anew when its answer was kept with a time ahead of now" {
   export NOVA_UPDATE_CHECK_TTL=1800
   echo "google-chrome 141.0-1" >>"$INSTALLED"
-  mkdir -p "$XDG_CACHE_HOME/nova"
-  printf '%s\n%s\n' "$(($(date +%s) + 86400))" "google-chrome	141.0-1" >"$XDG_CACHE_HOME/nova/aur-versions"
+  mkdir -p "$XDG_RUNTIME_DIR/nova"
+  printf '%s\n%s\n' "$(($(date +%s) + 86400))" "google-chrome	141.0-1" >"$XDG_RUNTIME_DIR/nova/aur-versions"
   run apps --behind
   [ "$output" = "google-chrome 141.0-1 142.0-1" ]
-  [ "$(head -n 1 "$XDG_CACHE_HOME/nova/aur-versions")" -le "$(date +%s)" ]
+  [ "$(head -n 1 "$XDG_RUNTIME_DIR/nova/aur-versions")" -le "$(date +%s)" ]
 }
 
 @test "--check without the AUR says nothing and fails" {
