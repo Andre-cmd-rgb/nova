@@ -26,6 +26,7 @@ setup() {
   ln -s "$REPO_ROOT/src/cli/bin/nova-shell-config" "$SCRATCH/bin/nova-shell-config"
   ln -s "$REPO_ROOT/src/cli/bin/nova-hw-battery" "$SCRATCH/bin/nova-hw-battery"
   ln -s "$REPO_ROOT/data/hardware/bin/nova-hw-model" "$SCRATCH/bin/nova-hw-model"
+  ln -s "$REPO_ROOT/src/cli/bin/nova-hyprland-toggle-enabled" "$SCRATCH/bin/nova-hyprland-toggle-enabled"
   # The default apps' helpers, whose lists Settings offers.
   for tool in nova-default-browser nova-default-editor nova-default-terminal; do
     ln -s "$REPO_ROOT/src/cli/bin/$tool" "$SCRATCH/bin/$tool"
@@ -49,7 +50,7 @@ state() { nova-settings state | jq -c "$1"; }
 @test "state: everything missing still makes a whole answer" {
   run nova-settings state
   [ "$status" -eq 0 ]
-  [ "$(jq -c .appearance <<<"$output")" = '{"theme":"","themes":[],"background":"","backgrounds":0,"font":"","fonts":[],"textSize":12,"adaptive":""}' ]
+  [ "$(jq -c .appearance <<<"$output")" = '{"theme":"","themes":[],"background":"","backgrounds":0,"font":"","fonts":[],"textSize":12,"adaptive":"","windowBorders":true,"windowGaps":true}' ]
   [ "$(jq -c .battery <<<"$output")" = '{"present":false}' ]
   [ "$(jq -c .screenTime <<<"$output")" = false ]
   [ "$(jq -c .lock <<<"$output")" = '{"seconds":300,"screenOff":300,"screenOffOnBattery":60,"fingerprint":false}' ]
@@ -125,6 +126,28 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(state '.appearance.adaptive')" = '""' ]
   # The wordmark and a photo: one other to change to (the welcome offers it).
   [ "$(state '.appearance.backgrounds')" = 2 ]
+}
+
+# Appearance's Window borders switch runs nova-hyprland-toggle, which copies
+# Nova's own Lua for it among the toggles Hyprland loads; the state reads it
+# back. No gaps takes the borders away too, and the state says so.
+@test "state: window borders and gaps on, until their Hyprland toggles take them away" {
+  ln -s "$REPO_ROOT/data/hypr" "$NOVA_PATH/default/hypr"
+  ln -s "$REPO_ROOT/src/cli/bin/nova-hyprland-toggle" "$SCRATCH/bin/nova-hyprland-toggle"
+  stub hyprctl
+  # Its cp and mkdir are the system's; hyprctl is the stub, first on PATH.
+  toggle() { PATH=$SCRATCH/bin:/usr/bin nova-hyprland-toggle "$@"; }
+  [ "$(state '.appearance | [.windowBorders, .windowGaps]')" = '[true,true]' ]
+  toggle window-no-borders on
+  cmp "$REPO_ROOT/data/hypr/toggles/window-no-borders.lua" "$HOME/.local/state/nova/toggles/hypr/window-no-borders.lua"
+  [ "$(state '.appearance | [.windowBorders, .windowGaps]')" = '[false,true]' ]
+  toggle window-no-gaps on
+  [ "$(state '.appearance | [.windowBorders, .windowGaps]')" = '[false,false]' ]
+  toggle window-no-borders off
+  [ "$(state '.appearance | [.windowBorders, .windowGaps]')" = '[true,false]' ]
+  # Where XDG_STATE_HOME points, as Nova's tools and Hyprland's config read it.
+  XDG_STATE_HOME=$SCRATCH/state toggle window-no-borders on
+  [ "$(XDG_STATE_HOME=$SCRATCH/state state '.appearance | [.windowBorders, .windowGaps]')" = '[false,true]' ]
 }
 
 @test "state: whether an adaptive theme is dark, light or as its background is" {
