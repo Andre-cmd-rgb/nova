@@ -2,12 +2,15 @@
 
 # tools/lint-cache: Nova's code reaches the user's cache, which any Flatpak
 # given xdg-cache can write to, only on the lines it lists, each with why:
-# root's scripts and daemons and the readers that trust what they read alike
+# root's scripts and daemons and the readers that trust what they read alike,
+# in every kind of file Nova ships but pictures, fonts, keys and Markdown
 # (Bash, Rust, the shell's QML and JavaScript, Hyprland's Lua, awk, systemd's
-# units and drop-ins, packaging's install scripts, hooks and .desktop
-# files). The tree passes; each spelling of the cache fails; a comment does
-# not; and the list itself is kept short: a line on it that is no longer in
-# its file, or a file gone, fails the whole tree's check.
+# units and drop-ins, udev's and polkit's rules, the theme's templates,
+# packaging's PKGBUILDs, install scripts, hooks and .desktop files, the
+# session's environment, foot's settings). The tree passes; each spelling of
+# the cache fails; a comment does not; and the list itself is kept short: a
+# line on it that is no longer in its file, or a line there more times than
+# listed, or a file gone, fails the whole tree's check.
 
 load ../test_helper
 
@@ -162,6 +165,15 @@ lint_tree() {
   printf '# {{ accent }}\ninclude=~/.cache/new\n' >"$tree/theme/templates/new.ini.tpl"
   # A line listed twice, and there once.
   printf 'fn t() {\n    ("XDG_CACHE_HOME", cache.as_path()),\n}\n' >"$tree/src/apps/tests/catalog.rs"
+  # Any other kind is read, # its comment: the session's environment and
+  # foot's settings; pictures, fonts, keys, Markdown and binary files are
+  # not.
+  mkdir -p "$tree/data/session/uwsm" "$tree/data/skel/.config/foot" "$tree/theme/icons"
+  printf '# ~/.cache\nexport MESA_SHADER_CACHE_DIR=$HOME/.cache/mesa\n' >"$tree/data/session/uwsm/10-nova"
+  printf '[main]\n; ~/.cache\ninclude=~/.cache/nova/foot.ini\n' >"$tree/data/skel/.config/foot/foot.ini"
+  printf '<svg><text>~/.cache</text></svg>\n' >"$tree/theme/icons/new.svg"
+  printf 'Kept in ~/.cache.\n' >"$tree/theme/README.md"
+  printf '\0~/.cache\n' >"$tree/theme/icons/new.bin"
   ln -s /usr/lib/systemd/system/gone.service "$tree/data/systemd/user/gone.service"
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git -C "$tree" init -q
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git -C "$tree" add -A
@@ -176,6 +188,9 @@ lint_tree() {
   [[ $output == *'data/udev/70-nova-new.rules:1:ACTION=="add", RUN+="/bin/rm /home/a/.cache/new" (the cache, '* ]]
   [[ $output == *'data/systemd/user/new.mount:2:What=%C/new (the cache, '* ]]
   [[ $output == *'data/systemd/user/new.target:2:RequiresMountsFor=%C/new (the cache, '* ]]
+  [[ $output == *'data/session/uwsm/10-nova:2:export MESA_SHADER_CACHE_DIR=$HOME/.cache/mesa (the cache, '* ]]
+  [[ $output == *'data/skel/.config/foot/foot.ini:3:include=~/.cache/nova/foot.ini (the cache, '* ]]
+  [[ $output != *new.svg* && $output != *README.md* && $output != *new.bin* && $output != *':1:# ~/.cache'* && $output != *'; ~/.cache'* ]]
   [[ $output == *'src/apps/tests/catalog.rs: listed in tools/lint-cache 2 times with a line it has 1 times: ("XDG_CACHE_HOME", cache.as_path()),: take the others off the list'* ]]
   [[ $output != *gone.service* ]]
   [[ $output == *'tools/latency-check: listed in tools/lint-cache with a line it no longer has, or no longer uses the cache on: cache=${XDG_CACHE_HOME:-$HOME/.cache}: take it off the list'* ]]
