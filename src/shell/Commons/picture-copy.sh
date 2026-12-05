@@ -53,7 +53,7 @@
 # its own, in order.
 #
 #   file <from> <to>             the picture file <from>
-#   thumb <px> <from> <to>       a thumbnail of the file <from>, <px> a side
+#   thumb <px> <from> <to>       a thumbnail of the file <from> for <px> a side
 #   web <url> <to>               the picture at the https address <url>
 #   icon <dirs> <name> <to>      the icon <name> an app keeps outside an icon
 #                                theme (a tray icon's IconThemePath, folders
@@ -287,12 +287,13 @@ place() {
 }
 
 # The file read to <1>, in the job's own folder, put at <3> as a thumbnail
-# <2> px a side at most: as it is when it is a picture picture_type knows,
-# no bigger than <2> squared bytes (256 KiB at least, 16 MiB at most, as <2>
-# is 4096 at most); a bigger PNG, JPEG, GIF or WebP drawn smaller by
-# librsvg, in a frame of this script's own that names it, the one file
-# beside it (librsvg loads a file named beside the one it draws, and nothing
-# else), turned as a camera says; anything else drawn as an SVG is.
+# for <2> px a side: as it is when it is a picture picture_type knows, no
+# bigger than <2> squared bytes (256 KiB at least, 16 MiB at most, as <2>
+# is 4096 at most), whatever its pixels; a bigger PNG, JPEG, GIF or WebP
+# drawn <2> px a side at most by librsvg, in a frame of this script's own
+# that names it, the one file beside it (librsvg loads a file named beside
+# the one it draws, and nothing else), turned as a camera says; anything
+# else drawn as an SVG is.
 place_thumb() {
   local read=$1 px=$2 to=$3 type size width height turn as_is=$(($2 * $2))
   ((as_is >= 262144)) || as_is=262144
@@ -356,7 +357,7 @@ copy_first() { # to from...
 # <from> copied to <to> (copy_first).
 copy() { copy_first "$2" "$1"; }
 
-# A thumbnail of <from>, <px> a side at most, at <to>: read as copy_first
+# A thumbnail of <from> for <px> a side, at <to>: read as copy_first
 # reads it, THUMB_LIMIT at most within 3 s, and put in place by place_thumb.
 thumbnail() { # px from to
   local px=$1 from=$2 to=$3 work status=1

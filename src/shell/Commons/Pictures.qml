@@ -33,9 +33,12 @@ import "Pictures.js" as Plan
 //                          two pictures under one name apart (a player's
 //                          covers, track by track); an address is one
 //                          picture whatever it is. With { thumb: <px> }, a
-//                          file's thumbnail, <px> a side at most (the file
-//                          picker's, the image picker's): a file of any
-//                          size, up to 64 MiB, drawn smaller.
+//                          file's picture for a room <px> a side (a
+//                          thumbnail in the file picker or the image
+//                          picker, Quick Look's picture): a file up to 64
+//                          MiB, kept as it is when it is no more than <px>
+//                          squared bytes (256 KiB at least), else drawn
+//                          no larger than <px> a side.
 //   waiting(source, version, options)
 //                          whether safe()'s copy of <source> is still being
 //                          made: "" now, and maybe a picture soon.

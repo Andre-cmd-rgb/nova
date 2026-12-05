@@ -23,10 +23,12 @@
 //   { kind: "thumb", path, px }
 //                            a file, where <options> is { thumb: <px> } (a
 //                            picker's picture of a file in a folder the
-//                            user looks through): loaded only from a copy
-//                            no larger than <px> a side, as it is or drawn
-//                            smaller (picture-copy.sh); a thumbnail is of a
-//                            file alone, <px> rounded up, 1 to 4096
+//                            user looks through, or Quick Look's): loaded
+//                            only from a copy, the file as it is when it
+//                            is no more than <px> squared bytes, else drawn
+//                            no larger than <px> a side (picture-copy.sh);
+//                            a thumbnail is of a file alone, <px> rounded
+//                            up, 1 to 4096
 //
 // A data: URL is none: its picture may be an SVG that names a file, which
 // Qt's SVG reader opens. So is a path over 4096 bytes (PATH_MAX, counted
