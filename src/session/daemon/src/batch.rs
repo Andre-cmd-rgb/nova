@@ -718,6 +718,7 @@ mod tests {
     #[test]
     fn a_job_of_threads() {
         if std::env::var_os("NOVA_BATCH_JOB").is_none() {
+            // lint-patterns: returned the next test's job, run as ffmpeg with NOVA_BATCH_JOB
             return;
         }
         let threads: Vec<_> = (0..3)

@@ -917,7 +917,7 @@ mod tests {
     #[test]
     fn a_rule_as_rrules() {
         if zone("Europe/Rome").is_none() {
-            return;
+            return nova_sd::testing::needs("tzdata, the zone database");
         }
         let tz = vtimezone("Europe/Rome").unwrap();
         let text = crate::ical::serialize(&[tz]);
