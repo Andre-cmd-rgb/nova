@@ -10,8 +10,8 @@
 # that is a shell script (by its first line: a sh or bash #!, or shellcheck's
 # `# shellcheck shell=` for one that is sourced), QML or JavaScript; finding
 # none is an error, not a pass; every Rust file there, for runnable,
-# skipped and returned; and every file there or under packaging/ but
-# Markdown, for logout.
+# skipped, returned and ignored; and every file there or under packaging/
+# but Markdown, for logout.
 # --list prints the others and checks none (tests/unit/tools/
 # shell-sources.bats takes the shell scripts from it).
 # Prints each finding as file:line: what, and exits 1 if there was one.
@@ -166,6 +166,9 @@
 #             either: `// lint-patterns: returned <why>` (a test that is
 #             another's child, run with a variable of its own). Functions
 #             are read by their indents, as rustfmt writes them
+#   ignored   an #[ignore] with no reason: cargo never runs the test, in CI
+#             neither, and nothing says why or how it is run. Say both:
+#             #[ignore = "measures this computer; run with --ignored"]
 #   logout    what ends every session of the account, or of a seat, the
 #             desktop with it, whoever asks: loginctl's terminate-user,
 #             kill-user or terminate-seat, a terminate- or kill- built from a
@@ -881,10 +884,10 @@ awk '
   END { flush(); checkUses(); exit found }
 ' "${files[@]}" || found=$?
 
-# runnable, skipped and returned, in Rust's tests. A hit in a file that is
-# not a test as far as it has been read waits for the end: another file may
-# name it as a test module; and so does a return, until the functions of
-# its file that hand on PrivateBus::start's None are known.
+# runnable, skipped, returned and ignored, in Rust's tests. A hit in a file
+# that is not a test as far as it has been read waits for the end: another
+# file may name it as a test module; and so does a return, until the
+# functions of its file that hand on PrivateBus::start's None are known.
 if ((${#rust[@]})); then
   awk '
     # how: for runnable, how the file came to be runnable.
@@ -893,6 +896,8 @@ if ((${#rust[@]})); then
         printf "%s:%d: runnable: a file %s by the test itself: another test\047s child holds it open for writing until its exec, and running it fails with Text file busy; write it with nova_sd::testing::runnable, or say why it runs nothing: // lint-patterns: runnable <why>\n", file, line, how
       else if (kind == "skipped")
         printf "%s:%d: skipped: a test that says it skipped and returns passes, in CI as well; return nova_sd::testing::needs(...), which fails under NOVA_STRICT_TESTS\n", file, line
+      else if (kind == "ignored")
+        printf "%s:%d: ignored: a test cargo never runs, in CI neither, and nothing says why or how it is run: #[ignore = \"<why; how to run it>\"]\n", file, line
       else
         printf "%s:%d: returned: a test that finds what it needs missing and returns passes, in CI as well; return nova_sd::testing::needs(...), which fails under NOVA_STRICT_TESTS, or say why it may: // lint-patterns: returned <why>\n", file, line
       found = 1
@@ -980,6 +985,7 @@ if ((${#rust[@]})); then
         next
       }
       track(line)
+      if (line ~ /^[[:space:]]*#\[ignore[[:space:]]*\]/) report(FILENAME, FNR, "ignored")
       if (line ~ /^[[:space:]]*#\[cfg\(test\)\]/) {
         pending = 1
         sub(/^[[:space:]]*#\[cfg\(test\)\][[:space:]]*/, "", line)

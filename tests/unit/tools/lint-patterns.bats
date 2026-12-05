@@ -1347,6 +1347,35 @@ EOF2
   [ -z "$output" ]
 }
 
+# cargo never runs a test #[ignore]d, nor does CI: one with no reason says
+# neither why nor how it is run (launch.rs's timing test said it only in a
+# comment above).
+@test "ignored: an #[ignore] with no reason is found; one with a reason passes" {
+  mkdir -p "$SCRATCH/tests"
+  cat >"$SCRATCH/tests/launch.rs" <<'EOF2'
+#[test]
+#[ignore]
+fn timing() {}
+
+#[test]
+#[ignore = "measures this computer; run with --ignored"]
+fn measured() {}
+
+#[test]
+    #[ignore ]
+fn indented() {}
+
+// #[ignore]
+#[test]
+fn runs() {}
+EOF2
+  run "$LINT" "$SCRATCH/tests/launch.rs"
+  [ "$status" -eq 1 ]
+  [ "${#lines[@]}" -eq 2 ]
+  [[ ${lines[0]} == "$SCRATCH/tests/launch.rs:2: ignored: "* ]]
+  [[ ${lines[1]} == "$SCRATCH/tests/launch.rs:10: ignored: "* ]]
+}
+
 @test "logout: ending every session of the account is found, in whatever language it is asked" {
   sh=$(sample bad.sh <<'EOF2'
 #!/bin/bash
