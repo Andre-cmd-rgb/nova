@@ -64,8 +64,8 @@ impl Sandbox {
         // monitors.next, if `screens_after_a_draw` wrote one. hyprctl
         // monitors -j: the screens in monitors.json, written by `screens`;
         // none, as outside Hyprland, until then.
-        // systemd-run [options] -- <command>: the call noted, and the
-        // command run.
+        // systemd-run [options] -- <command>: the call noted, the command
+        // run, and its end noted (in systemd-run-ended.log).
         for (stub, script) in [
             (
                 "vips",
@@ -85,8 +85,9 @@ impl Sandbox {
             (
                 "systemd-run",
                 format!(
-                    "echo \"$*\" >> \"{}/systemd-run.log\"\n\
-                     while [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"",
+                    "echo \"$*\" >> \"{0}/systemd-run.log\"\n\
+                     while [ \"$1\" != -- ]; do shift; done\nshift\n\"$@\"\nstatus=$?\n\
+                     echo \"$*\" >> \"{0}/systemd-run-ended.log\"\nexit $status",
                     root.display()
                 ),
             ),
@@ -190,16 +191,24 @@ impl Sandbox {
 
     /// current/background once it is no longer `shown`: a copy of Nova's
     /// wallpaper drawn and shown in the background, or the installed
-    /// picture back in its place.
+    /// picture back in its place; and once every `sharpen` started in the
+    /// background has ended. The one that changed it goes on to remove the
+    /// copies no longer shown and tell the shell, and under load a check
+    /// made the moment the background changed came before that (a copy
+    /// still there that it was about to remove: sec-portal's nova-verify).
     fn background_after(&self, shown: &Path) -> PathBuf {
         for _ in 0..300 {
             let now = self.background();
-            if now != shown {
+            let lines = |log: &str| self.log(log).lines().count();
+            if now != shown && lines("systemd-run-ended") == lines("systemd-run") {
                 return now;
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        panic!("the background stayed {}", shown.display());
+        panic!(
+            "the background stayed {}, or a sharpen in the background did not end",
+            shown.display()
+        );
     }
 }
 
@@ -1790,6 +1799,32 @@ fn novas_wallpaper_is_drawn_again_at_the_screens_size() {
         .contains("not one of Nova's wallpapers"));
     assert!(s.ok(&["sharpen"]).contains("not one of Nova's wallpapers"));
     assert_eq!(s.background(), photo);
+}
+
+// The `sharpen` that changes the background goes on after it: it removes
+// the copies no longer shown and tells the shell. background_after() waits
+// for it to end, so that a check after it sees all it did: here the shell
+// is slow to be told, as any step after the change can be under load
+// (sec-portal's nova-verify saw a copy not yet removed). Waiting for the
+// change alone, the check found the shell not told.
+#[test]
+fn a_new_background_is_checked_once_its_sharpen_has_ended() {
+    let s = Sandbox::new();
+    let (white, _) = nova_wallpapers(&s);
+    fs::write(
+        s.root.join("bin/nova-shell"),
+        format!(
+            "#!/bin/sh\n/usr/bin/sleep 0.5\necho \"$*\" >> \"{}/nova-shell.log\"\n",
+            s.root.display()
+        ),
+    )
+    .unwrap();
+    s.screens(&[(160, 100, 0)]);
+    s.ok(&["set", "white"]);
+    let copy = s.background_after(&white);
+    assert!(s
+        .log("nova-shell")
+        .contains(&format!("background swap {}", copy.display())));
 }
 
 #[test]
