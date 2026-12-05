@@ -40,7 +40,6 @@ GPU_MODE_FILE=$T/gpu-mode
 RUNTIME_PM_STATE=$T/runtime-pm
 USBHID_IGNORELED=$T/ignoreled
 USBHID_STATE=$T/ignoreled-state
-POWERD_MAINS_MARKER=$T/powerd-mains
 # And the one /sys path the charger's side reads beyond the supplies: a
 # monitor charging this computer on USB-C would otherwise make the side ac.
 TYPEC=$T/typec
@@ -581,20 +580,18 @@ chk "a monitor there at once: no wait"         "$(usb_c_settle)" "the charger on
 chk "  none"                                   "$(wc -l <"$T/ticks")" 0
 sleep() { :; }
 
-# The hub's bind runs usb-added, which has the policy run again, and
-# nova-powerd told, while the battery's policy holds with a charger on
-# USB-C, for a device on a USB-C connector's own port alone; the run waits
-# for the hub's link itself.
+# The hub's bind runs usb-added, which has the policy run again while the
+# battery's policy holds with a charger on USB-C, for a device on a USB-C
+# connector's own port alone; the run waits for the hub's link itself.
 SYS_USB=$T/usb-c-bus
 mkdir -p "$SYS_USB/3-4/port/connector" "$SYS_USB/3-4.1/port"
 systemctl() { echo "$*" >>"$T/usb-c-runs"; }
-on_bind() { # device -> the runs it started, and whether it touched the marker
-  rm -f "$T/usb-c-runs" "$POWERD_MAINS_MARKER"; usb_added "$1"
-  paste -sd, "$T/usb-c-runs" 2>/dev/null | tr -d '\n'
-  [[ ! -e $POWERD_MAINS_MARKER ]] || printf ' +marker'
+on_bind() { # device -> the runs it started
+  rm -f "$T/usb-c-runs"; usb_added "$1"
+  paste -sd, "$T/usb-c-runs" 2>/dev/null
 }
 typec_port 0 '[sink]'; plug 1 1; echo battery >"$POWER_SOURCE_STATE"
-chk "a hub's bind on a USB-C port runs the policy again" "$(on_bind 3-4)" "--no-block start nova-power.service +marker"
+chk "a hub's bind on a USB-C port runs the policy again" "$(on_bind 3-4)" "--no-block start nova-power.service"
 chk "  a device behind it does not"            "$(on_bind 3-4.1)" ""
 echo ac >"$POWER_SOURCE_STATE"
 chk "  nor one on the plugged-in policy"       "$(on_bind 3-4)" ""
@@ -602,7 +599,7 @@ echo battery >"$POWER_SOURCE_STATE"; plug 0 0
 chk "  nor one with no charger on USB-C"       "$(on_bind 3-4)" ""
 plug 1 1; USB_C_CHARGER=ac
 chk "  nor one with USB-C full power"          "$(on_bind 3-4)" ""
-rm -rf "$TYPEC" "$T/usb-c-runs" "$POWERD_MAINS_MARKER"
+rm -rf "$TYPEC" "$T/usb-c-runs"
 ppd_systemctl
 plug 1 0; echo battery >"$POWER_SOURCE_STATE"
 
@@ -733,6 +730,28 @@ chk "readout, a tier plugged in"   "$(status_json | jq -c '[.source, .governor.t
 rm -f "$DAEMON_OWNS_CPU"
 chk "readout without the governor" "$(status_json | jq -c .governor)" "null"
 chk "readout on a USB-C charger"   "$(power_side() { echo usb-c; }; status_json | jq -c '[.source, .batteryWatts]')" '["usb-c",null]'
+# The side shown is the one the policy applied, which the shell and the
+# governor follow, not the one it would apply now (12-05: a USB_C_CHARGER=ac
+# added after the last run); before the policy's first run, that one.
+echo battery >"$POWER_SOURCE_STATE"
+chk "the side shown is the one applied" "$(power_side() { echo ac; }; shown_side)" battery
+chk "  usb-c where the battery's is a charger on USB-C" "$(power_side() { echo usb-c; }; shown_side)" usb-c
+echo ac >"$POWER_SOURCE_STATE"
+chk "  plugged in, whatever the supplies say now" "$(power_side() { echo usb-c; }; shown_side)" ac
+rm -f "$POWER_SOURCE_STATE"
+chk "  before the first run, the side to apply" "$(power_side() { echo usb-c; }; shown_side)" usb-c
+# And Settings' side is the governor's own while it runs, so its words and
+# the limits beside them are for one side: never "Plugged in" with the
+# battery's (12-05: "Plugged in: 30 W sustained, 60 W in bursts").
+echo ac >"$POWER_SOURCE_STATE"
+: >"$DAEMON_OWNS_CPU"; echo 'battery/turbo 80 70 5 40.2' >"$DAEMON_STATE"
+chk "readout: the governor on the battery's side" "$(power_side() { echo ac; }; status_json | jq -c '[.source, .governor.tier]')" '["battery","turbo"]'
+echo battery >"$POWER_SOURCE_STATE"
+chk "  on a charger on USB-C, said so" "$(power_side() { echo usb-c; }; status_json | jq -r .source)" usb-c
+echo 'ac 80 70 5 40.2' >"$DAEMON_STATE"
+chk "  and plugged in when it is" "$(power_side() { echo usb-c; }; status_json | jq -r .source)" ac
+rm -f "$DAEMON_OWNS_CPU" "$DAEMON_STATE"
+echo battery >"$POWER_SOURCE_STATE"
 unset -f power_side
 
 # A battery that gives its current and voltage, not its power, and counts a
