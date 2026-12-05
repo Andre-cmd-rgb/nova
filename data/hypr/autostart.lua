@@ -39,7 +39,26 @@ local function x11_scale()
   if whole >= 2 and (os.getenv("J2D_UISCALE") or "") == "" then hl.env("J2D_UISCALE", tostring(whole)) end
 end
 
+-- A card Hyprland was started with for a display plugged into it, and that
+-- card's EGL driver (a discrete card a hardware profile keeps the session
+-- off), are Hyprland's alone (nova-hw-desktop-gpus, before it starts): what
+-- it starts gets the session's values back, so no app loads that card's EGL
+-- and wakes it. Hyprland read its own as it started, long before this.
+local apps_values = {
+  AQ_DRM_DEVICES = "NOVA_APPS_AQ_DRM_DEVICES",
+  __EGL_VENDOR_LIBRARY_FILENAMES = "NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES",
+}
+
+local function apps_environment()
+  for _, name in ipairs({ "AQ_DRM_DEVICES", "__EGL_VENDOR_LIBRARY_FILENAMES" }) do
+    local value = os.getenv(apps_values[name])
+    if value then hl.env(name, value) end
+  end
+end
+
 hl.on("hyprland.start", function()
+  -- Before anything is started or the environment is handed on.
+  pcall(apps_environment)
   -- First, so all that follows has it; a failure here must not cost the shell.
   pcall(x11_scale)
 

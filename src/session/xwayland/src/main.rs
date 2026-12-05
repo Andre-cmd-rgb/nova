@@ -235,13 +235,24 @@ fn real_xwayland() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/usr/bin/Xwayland"))
 }
 
+/// The EGL drivers an app gets: a card Hyprland was started with for a
+/// display plugged into it brings that card's driver into Hyprland's
+/// environment alone (nova-hw-desktop-gpus), with the session's list beside
+/// it. Hyprland starts this before its session hands that list back
+/// (data/hypr/autostart.lua), and the X server is an app's: NVIDIA's EGL in
+/// it would hold a discrete card awake for the whole session.
+fn apps_egl_vendors() -> Option<OsString> {
+    env::var_os("NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES").filter(|list| !list.is_empty())
+}
+
 /// Becomes Xwayland with these arguments; returns only if that failed.
 fn become_xwayland(arguments: &[OsString]) -> ! {
     let xwayland = real_xwayland();
-    let error = Command::new(&xwayland)
-        .arg0("Xwayland")
-        .args(arguments)
-        .exec();
+    let mut command = Command::new(&xwayland);
+    if let Some(vendors) = apps_egl_vendors() {
+        command.env("__EGL_VENDOR_LIBRARY_FILENAMES", vendors);
+    }
+    let error = command.arg0("Xwayland").args(arguments).exec();
     say(&format!("could not start {}: {error}", xwayland.display()));
     process::exit(1);
 }

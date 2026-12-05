@@ -1,5 +1,8 @@
-# systemd: the session's user units, Nova's logind and sleep policy, PID 1's
-# restart without a hardware watchdog (system.conf.d), the
+# systemd: the session's user units (with the graphics cards Hyprland alone
+# starts with, nova-hw-desktop-gpus, in a drop-in for uwsm's unit, and the
+# notice for a display it could not take, nova-desktop-gpus.path), Nova's
+# logind and sleep policy, PID 1's restart without a hardware watchdog
+# (system.conf.d), the
 # memory setup (zram, the reclaim sysctls and the reserve nova-memory-reserve
 # sizes at boot, systemd-oomd), the desktop's larger share of the CPU
 # (session.slice.d, docs/performance.md), BBR for what the computer sends
@@ -32,14 +35,16 @@ SHELL_SOURCES   += data/systemd/nova-memory-reserve
 
 .PHONY: install-systemd
 install-systemd:
-	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER) data/systemd/user/*.service data/systemd/user/*.timer
+	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER) data/systemd/user/*.service data/systemd/user/*.timer data/systemd/user/*.path
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/app.slice.d data/systemd/user/app.slice.d/*.conf
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/session.slice.d data/systemd/user/session.slice.d/*.conf
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/app-.service.d data/systemd/user/app-.service.d/*.conf
+	install -Dm644 -t '$(DESTDIR)$(SYSTEMD_USER)/wayland-wm@hyprland.desktop.service.d' 'data/systemd/user/wayland-wm@hyprland.desktop.service.d/10-nova-desktop-gpus.conf'
 	install -d $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants $(DESTDIR)$(SYSTEMD_USER)/graphical-session-pre.target.wants
 	ln -sf ../nova-speaker-tuning-auto.service $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/nova-speaker-tuning-auto.service
 	ln -sf ../nova-doctor-services.timer $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/nova-doctor-services.timer
 	ln -sf ../nova-flatpak-gl.service $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/nova-flatpak-gl.service
+	ln -sf ../nova-desktop-gpus.path $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/nova-desktop-gpus.path
 	ln -sf ../nova-apps-autoupdate.timer $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/nova-apps-autoupdate.timer
 	ln -sf ../nova-recover-internal-monitor.service $(DESTDIR)$(SYSTEMD_USER)/graphical-session-pre.target.wants/nova-recover-internal-monitor.service
 	for name in $(AUTOSTART_OFF); do \

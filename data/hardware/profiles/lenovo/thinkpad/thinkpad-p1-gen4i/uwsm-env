@@ -14,6 +14,10 @@ if [ "$_nova_maker" = LENOVO ] && [ "$_nova_model" = "ThinkPad P1 Gen 4i" ]; the
   # AQ_DRM_DEVICES splits on ":", so the card is named by the colon-free udev
   # symlink (98-nova-igpu.rules). Pinned only when that card really has a
   # connected display: a pin that resolves to nothing stops the compositor.
+  # A monitor on the NVIDIA card's ports (USB-C, Thunderbolt, HDMI) is lit by
+  # that card, which nova-hw-desktop-gpus adds, with its EGL driver, to
+  # Hyprland's environment alone as it starts: never here, which every app
+  # gets (docs/hardware/thinkpad-p1-gen4i.md, fact 63).
   for _nova_status in /sys/class/drm/card*-eDP-*/status; do
     [ -e /dev/dri/igpu ] || break
     _nova_card=${_nova_status#/sys/class/drm/}

@@ -8,11 +8,11 @@ a login screen.
 
 ## At a glance
 
-- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 62 numbered facts, and what was measured.
+- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 63 numbered facts, and what was measured.
 - **The facts are cited by number** from code comments and commit messages ("fact 54"), so their numbers never change.
 - **The discrete GPU off the bus** reclaims about 6.2 W on battery: 3.0 h on a 60.4 Wh charge, where it was about 2.3 h.
 - **Sleep** cost 1.26 W in S3 (fact 26), so Nova suspends, then hibernates after 2 h on battery. On 2026-12-03 (BIOS 1.36) the firmware offered only s2idle, where fact 38 found S3: likely its Sleep State setting (Config → Power), which decides. What a night costs, `nova sleep report` says ([Power and battery](../power.md#how-a-night-went)).
-- **A monitor on one of the NVIDIA card's outputs stays dark.** The desktop runs on the Intel GPU and never drives that card's three outputs (`DP-5`, `DP-6`, `HDMI-A-2`; fact 53). Which of the laptop's ports they are, HDMI or USB-C, has not been tried port by port.
+- **A monitor on USB-C, Thunderbolt or HDMI is the NVIDIA card's** (`DP-5`, `DP-6`, `HDMI-A-2`). The card stays on the bus for it, on battery too, and goes after the unplug (fact 62). The desktop drives it when the monitor is there as the desktop starts; plugged in later, a notification asks for a new login (fact 63). Apps stay on the Intel GPU either way.
 - **The idle desktop** fell from 10.7 W to 8.5 W once two USB devices could autosuspend and the package reached PC10 (fact 54).
 - **Three hard lock-ups had one cause**: a PCI access to the discrete GPU's power domain after it was gone (facts 9 and 10).
 - **Ruled out, so nobody re-tries them:** keeping the fingerprint reader powered through suspend (25), the 48 Hz mode (39), forcing VP9 or h264ify (31), `thermald`, and `supergfxctl` (6).
@@ -22,7 +22,7 @@ a login screen.
 - [How Nova wires it](#how-nova-wires-it): where each piece installs
 - [The machine](#the-machine)
 - [Hard-won facts](#hard-won-facts), by topic:
-  - the compositor and the discrete GPU: 1-3, 6-10, 12, 15, 29, 37, 44-46, 48, 49, 53, 55, 60-62
+  - the compositor and the discrete GPU: 1-3, 6-10, 12, 15, 29, 37, 44-46, 48, 49, 53, 55, 60-63
   - power profiles and the battery's mode: 4, 5, 52
   - chargers: 59
   - the CPU's limits, the governor and the fans: 13, 16, 34-36, 50, 51, 56
@@ -49,6 +49,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `/usr/lib/systemd/system-sleep/nova-power` | the hibernate rescan (fact 29) |
 | `data/hardware/profiles/lenovo/thinkpad/thinkpad-p1-gen4i/` | its hardware profile ([how profiles work](README.md)): `match` (`sys_vendor` LENOVO, `product_version` "ThinkPad P1 Gen 4i"), `packages` (`fprintd`), and the three below |
 | `/usr/share/uwsm/env.d/20-nova-thinkpad-p1-gen4i` | the profile's `uwsm-env`: the compositor pin and the hidden NVIDIA EGL vendor and Vulkan ICD (facts 1-3) |
+| `wayland-wm@hyprland.desktop.service.d/10-nova-desktop-gpus.conf` (user) | `nova-hw-desktop-gpus`: the NVIDIA card and its EGL added to Hyprland's own environment, not the session's, when a display is on it as the desktop starts; `nova-desktop-gpus.path` asks for a new login when one comes later (fact 63) |
 | the profile's `hyprland.lua` | VA-API and GLX on the iGPU, direct scanout, the panel at 2x (facts 31, 58) |
 | the profile's `etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-nvidia-sleep.conf` (the card's runtime sleep, fact 61), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off on AC, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, fact 59) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
 | `/usr/lib/systemd/{logind,sleep}.conf.d/10-nova.conf` | suspend-then-hibernate on the lid, never hibernating on AC (facts 26, 30, 38), for every Nova machine |
@@ -1075,6 +1076,8 @@ the `AQ_DRM_DEVICES` pin had already decided at every login. The hotplug was
 the only way that ever happened. `udevadm test` with the rule in `/run`:
 `card0` `CURRENT_TAGS=:uaccess:`, `card1` unchanged. It applies to a card node
 created after it is installed; a card already held stays held until logout.
+Since fact 62 the tags stay for a display `nova-power` found on the card, and
+fact 63 is how the desktop then takes it.
 
 A card held this way still sits in runtime D3 while nothing renders on it (82
 min suspended against 4.5 active). So the cost is smaller than it looks,
@@ -1449,6 +1452,69 @@ leaves the tags on while the record exists (`TEST!=`). logind then lets the desk
 starts next take the card. The record, and with it the seat's tags, go only
 when the card leaves the bus: logind would revoke the node from a desktop
 holding it.
+
+**63. The desktop takes the NVIDIA card for a display, and keeps it to
+itself.** A monitor on the card's ports (fact 62) needs Hyprland to open the
+card and NVIDIA's EGL to draw for it. Andre's hand-made setup of 2026-12-04
+did that for the whole session: `AQ_DRM_DEVICES=/dev/dri/igpu:/dev/dri/card0`
+and NVIDIA's vendor file first in `__EGL_VENDOR_LIBRARY_FILENAMES`, in
+`~/.config/uwsm/env-hyprland`, with `72-nova-dgpu-no-seat.rules` masked, and
+`DP-5` came up at 2560x1440, 100 Hz. But uwsm hands its `env.d` and
+`env-hyprland` values to the user's systemd (its `prepare-env`), so every app
+started by systemd or D-Bus, Chrome among them, would load NVIDIA's EGL,
+which opens `/dev/nvidia*` (fact 2) and keeps them open: the card held by
+every app, and never off the bus.
+
+So the values are Hyprland's alone. A drop-in for uwsm's unit for Hyprland
+(`wayland-wm@hyprland.desktop.service.d/10-nova-desktop-gpus.conf`) runs
+`nova-hw-desktop-gpus env` just before Hyprland starts. For a card the
+session leaves out (`AQ_DRM_DEVICES`), with a display plugged in by the
+kernel's last word (which `nova-power` keeps fresh on this card), and whose
+node is the seat's (fact 62), it writes the card into `AQ_DRM_DEVICES` and
+the card's EGL vendor file ahead of the session's list, in
+`$XDG_RUNTIME_DIR/nova/desktop-gpus.env`, which the unit reads
+(`EnvironmentFile=`) and no other unit does. A unit's file is above the
+manager's environment for that unit only. The session's own values go
+beside them (`NOVA_APPS_AQ_DRM_DEVICES`, `NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES`),
+and Hyprland hands them back to what it starts: `autostart.lua` puts them
+back first thing at `hyprland.start`, before the session's environment is
+imported into systemd, and `nova-xwayland`, which Hyprland starts earlier,
+gives them to Xwayland. glvnd reads the vendor list once, at the first EGL
+call, so Hyprland itself keeps NVIDIA's. Vulkan is not added: neither
+Hyprland 0.57 nor aquamarine 0.16 uses it.
+
+At boot the first login can start while `nova-power` still looks at the card,
+so the helper waits for `nova-power.service` and `nova-power-gpu.service`
+while they are starting, 10 s at most. Nothing else waits: with no pin (any
+other computer, the X13 Gen 4 AMD with its one card) it writes an empty file
+and asks nothing.
+
+A monitor plugged in after the desktop started is not taken: aquamarine
+takes a GPU added while it runs only at its udev `add` (fact 53), and the
+card node is not the seat's then. Taking it at every login instead, monitor
+or not, would hold the card from login to logout, as Hyprland with NVIDIA's
+EGL keeps `/dev/nvidia*` and the render node open for its life. So
+`nova-desktop-gpus.path` watches `/run/nova-power.dgpu-display`, and a display
+on a card this desktop did not start with brings a notification with Log
+Out. The same holds the other way: once the desktop has the card, an unplug
+does not free it until logout, and the retry timer finds it held. Until then
+the desktop drives the card's ports itself: a monitor unplugged and plugged
+in again, or another on the card's other port, comes up at once, as on any
+card Hyprland has (aquamarine's own hotplug).
+
+Nothing of this knows the P1. `nova-hw-desktop-gpus` reads the session's
+`AQ_DRM_DEVICES`, sysfs and udev's current tags (`CURRENT_TAGS`: udev's
+`TAGS` keep the seat's tag that `72-nova-dgpu-no-seat.rules` takes away), so
+any profile that pins the desktop to some cards gets the same, and a session
+that pins none (a computer with one card, the X13 Gen 4 AMD, a hybrid laptop
+without a profile) is left alone: Hyprland then takes every card itself. A
+card whose EGL driver has no vendor file is left out, where the session names
+its EGL drivers, as Hyprland could not draw on it and would only hold it.
+
+What replaces the hand-made setup, and how to take it away once a Nova with
+this is installed: delete `~/.config/uwsm/env-hyprland`; delete the mask
+`/etc/udev/rules.d/72-nova-dgpu-no-seat.rules` (a link to `/dev/null`, with
+sudo); then restart. With the monitor plugged in, it lights at login.
 
 ## Working here
 
