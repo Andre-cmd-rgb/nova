@@ -45,16 +45,31 @@ teardown() {
 
 # A .flatpakrepo of the test's own, with a new key made as gpg is told: a
 # primary key that signs, or one that only certifies with a subkey that
-# signs, each lasting as long as it says (100d, 3y, never).
+# signs, each lasting as long as it says (100d, 3y, never). The key's
+# fingerprint is left in $fpr.
 keys=0
 repo_with_key() { # primary-expiry [subkey-expiry]
-  local fpr usage=sign
+  local usage=sign
   keys=$((keys + 1))
   (($# == 1)) || usage=cert
   gpg --batch --quiet --passphrase '' --quick-gen-key "Test $keys <test$keys@example.org>" ed25519 "$usage" "$1" 2>/dev/null
   fpr=$(gpg --batch --with-colons --list-keys "test$keys@example.org" | awk -F: '$1 == "fpr" { print $10; exit }')
   (($# == 1)) || gpg --batch --quiet --passphrase '' --quick-add-key "$fpr" ed25519 sign "$2" 2>/dev/null
-  printf '[Flatpak Repo]\nUrl=https://example.org/repo/\nGPGKey=%s\n' "$(gpg --batch --export "$fpr" | base64 -w0)" >"$SCRATCH/test.flatpakrepo"
+  repo_of "$fpr"
+}
+
+# The .flatpakrepo again, with the key <fpr> as the keyring has it now.
+repo_of() { # fpr
+  printf '[Flatpak Repo]\nUrl=https://example.org/repo/\nGPGKey=%s\n' "$(gpg --batch --export "$1" | base64 -w0)" >"$SCRATCH/test.flatpakrepo"
+}
+
+# Revokes key <fpr>'s first subkey, as gpg's own menu does, and says how gpg
+# reads the key then: its primary's and its subkeys' validity and uses.
+revoke_subkey() { # fpr
+  printf 'key 1\nrevkey\ny\n0\n\ny\nsave\n' |
+    gpg --batch --pinentry-mode loopback --passphrase '' --command-fd 0 --edit-key "$1" >/dev/null 2>&1
+  gpg --batch --with-colons --fixed-list-mode --show-keys <(gpg --batch --export "$1") 2>/dev/null |
+    awk -F: '$1 == "pub" || $1 == "sub" { print $1 ":" $2 ":" $12 }'
 }
 
 @test "a key lasts as long as its primary key and the last of its keys that sign; one that never ends lasts" {
@@ -77,6 +92,17 @@ repo_with_key() { # primary-expiry [subkey-expiry]
   run "$check" --repo "$SCRATCH/test.flatpakrepo"
   [ "$status" -eq 0 ]
   [[ $output =~ expires\ on\ [0-9-]+,\ in\ (99|100)\ days ]]
+}
+
+@test "a revoked key that signs lasts for nothing: a primary that only certifies, its one signing subkey revoked, fails" {
+  # Counted as lasting, a key Flathub revoked would pass for three years.
+  repo_with_key 3y 3y
+  run revoke_subkey "$fpr"
+  [[ ${lines[0]} =~ ^pub:[^r]:cC$ && ${lines[1]} == sub:r:s && ${#lines[@]} -eq 2 ]]
+  repo_of "$fpr"
+  run "$check" --repo "$SCRATCH/test.flatpakrepo"
+  [ "$status" -eq 1 ]
+  [[ $output != *"lasts until"* && $output != *"holds no one key"* ]]
 }
 
 @test "a file with no key it can read fails, and so does an unknown argument" {
