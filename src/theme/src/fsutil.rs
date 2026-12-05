@@ -97,14 +97,28 @@ pub fn copy_tree(src: &Path, dst: &Path, staged: &[&str]) -> Result<()> {
 
 /// What a decoder wrote at <path>, in the folder of Nova's own it was given
 /// (crate::sandbox): a regular file of at most <most> bytes, opened without
-/// following a link and checked as the file opened, never by its path
-/// first, so that nothing put at the path meanwhile is read instead: a link
-/// to a file of the user's, a pipe that would hold the read, a file without
-/// end.
+/// following a link (read_capped), so that nothing put at the path
+/// meanwhile is read instead: a link to a file of the user's, a pipe that
+/// would hold the read, a file without end.
 pub fn read_decoded(path: &Path, most: u64) -> io::Result<Vec<u8>> {
+    read_capped(path, most, O_NOFOLLOW)
+}
+
+/// A file of the user's, its links followed: a regular file of at most
+/// <most> bytes (read_capped), never a pipe that would hold the read, a
+/// device, or a file without end, whatever the path names by the time it is
+/// opened.
+pub fn read_regular(path: &Path, most: u64) -> io::Result<Vec<u8>> {
+    read_capped(path, most, 0)
+}
+
+/// <path> opened with <flags>, and without waiting for a pipe's writer or
+/// taking a terminal, then checked as the file opened, never by its path
+/// first: a regular file, read to <most> bytes at most.
+fn read_capped(path: &Path, most: u64, flags: i32) -> io::Result<Vec<u8>> {
     let file = OpenOptions::new()
         .read(true)
-        .custom_flags(O_NOFOLLOW | O_NONBLOCK | O_NOCTTY)
+        .custom_flags(flags | O_NONBLOCK | O_NOCTTY)
         .open(path)?;
     let meta = file.metadata()?;
     if !meta.is_file() {

@@ -127,12 +127,38 @@ impl Sandbox {
     }
 
     fn run_after_reading(&self, first: &str, args: &[&str], input: Stdio) -> Output {
-        Command::new("/bin/sh")
+        self.command(first, args).stdin(input).output().unwrap()
+    }
+
+    /// As run(), killed if it has not ended within <limit>: None then.
+    fn run_within(&self, limit: std::time::Duration, args: &[&str]) -> Option<Output> {
+        let mut child = self
+            .command("", args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let started = std::time::Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            if started.elapsed() > limit {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        Some(child.wait_with_output().unwrap())
+    }
+
+    /// nova-theme with <args>, the shell running <first> before it.
+    fn command(&self, first: &str, args: &[&str]) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command
             .arg("-c")
             .arg(format!("{first}\nexec \"$0\" \"$@\""))
             .arg(env!("CARGO_BIN_EXE_nova-theme"))
             .args(args)
-            .stdin(input)
             .env_clear()
             .env("ROOT", &self.root)
             .env(
@@ -143,9 +169,8 @@ impl Sandbox {
             .env("NOVA_PATH", self.root.join("share"))
             .env("NOVA_SANDBOXED", self.root.join("bin/nova-sandboxed"))
             .env("XDG_RUNTIME_DIR", self.root.join("run"))
-            .env("HYPRLAND_INSTANCE_SIGNATURE", "nova-theme-test")
-            .output()
-            .unwrap()
+            .env("HYPRLAND_INSTANCE_SIGNATURE", "nova-theme-test");
+        command
     }
 
     fn ok(&self, args: &[&str]) -> String {
@@ -226,6 +251,15 @@ fn listed(screens: &[(u32, u32, u32)]) -> String {
         })
         .collect();
     format!("[{}]", listed.join(","))
+}
+
+/// A pipe at <path>, made by mkfifo.
+fn mkfifo(path: &Path) {
+    assert!(Command::new("/usr/bin/mkfifo")
+        .arg(path)
+        .status()
+        .unwrap()
+        .success());
 }
 
 /// A photo as the engine reads one: 64 by 36 pixels, the top five rows of
@@ -485,6 +519,61 @@ fn a_colors_toml_that_is_a_link_is_read_through_it_as_the_list_reads_it() {
         // Rendered with it.
         let foot = fs::read_to_string(s.state().join("current/theme/foot.ini")).unwrap();
         assert!(foot.contains("\nbackground=101010\n"), "{foot}");
+    }
+}
+
+// A palette was read with fs::read_to_string, its links followed, which
+// waits for a writer when what it reads is a pipe: `color --file` on one
+// never ended, and a theme's colors.toml that is a link, made to name one
+// as `set` read it, held the theme's lock for good. It is read now as a
+// regular file of 64 KiB at most, opened without waiting.
+#[test]
+fn a_palette_is_read_from_a_regular_file_never_a_pipe_and_of_64_kib_at_most() {
+    let s = Sandbox::new();
+    let limit = std::time::Duration::from_secs(2);
+    let fifo = s.root.join("pipe.toml");
+    mkfifo(&fifo);
+    let out = s
+        .run_within(
+            limit,
+            &["color", "--file", fifo.to_str().unwrap(), "background"],
+        )
+        .expect("color --file on a pipe was still waiting after 2 s");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && said.contains("pipe.toml: not a regular file"),
+        "{said}"
+    );
+
+    let big = s.root.join("big.toml");
+    let mut text = "background = \"#101010\"\n".to_owned();
+    while text.len() <= 64 << 10 {
+        text.push_str("# a comment, as long as a palette never is\n");
+    }
+    fs::write(&big, &text).unwrap();
+    let out = s.run(&["color", "--file", big.to_str().unwrap(), "background"]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && said.contains("big.toml: larger than 65536 bytes"),
+        "{said}"
+    );
+    let fits = s.root.join("fits.toml");
+    fs::write(&fits, &text[..64 << 10]).unwrap();
+    assert_eq!(
+        s.ok(&["color", "--file", fits.to_str().unwrap(), "background"]),
+        "#101010\n"
+    );
+
+    // A theme whose colors.toml is a link to a pipe holds up neither `set`
+    // nor the list.
+    let mine = s.root.join("home/.config/nova/themes/mine");
+    fs::create_dir_all(&mine).unwrap();
+    std::os::unix::fs::symlink(&fifo, mine.join("colors.toml")).unwrap();
+    for args in [&["set", "mine"][..], &["list", "--colors"]] {
+        assert!(
+            s.run_within(limit, args).is_some(),
+            "{args:?} was still waiting after 2 s"
+        );
     }
 }
 
