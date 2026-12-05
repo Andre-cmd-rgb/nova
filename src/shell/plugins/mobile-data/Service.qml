@@ -436,7 +436,7 @@ BarWidgetService {
     // the data counter is sampled from the interface.
     if (signal && line.indexOf(bearerPath) === 0) return
     if (!signal || stateSaid.test(line)) {
-      if (!lookSoon.running) lookSoon.start()
+      lookForState()
       return
     }
     lookSpaced()
@@ -444,21 +444,39 @@ BarWidgetService {
 
   // A change of state is looked at a second after ModemManager says it: a
   // modem going from one state to the next says several things at once, and
-  // they are one look. Any other (signal, operator, technology, registration,
-  // the SIM) waits until <lookEvery> after the last look, a second at least,
-  // as the look every ten seconds did: the signal's quality can change every
-  // second or two. With the panel open, its own looks come every 1.5 s.
+  // they are one look. One that keeps changing (a modem at a weak signal,
+  // between searching and registered, every second or so) is looked at
+  // <stateEvery> after the last look for a change of state, not a second
+  // after each, which came about once a second, ten times as often as the
+  // poll this replaced. Any other change (signal, operator, technology,
+  // registration, the SIM) waits until <lookEvery> after the last look, a
+  // second at least, as the look every ten seconds did: the signal's
+  // quality can change every second or two. With the panel open, its own
+  // looks come every 1.5 s.
   Timer {
     id: lookSoon
-    interval: 1000
-    onTriggered: if (!modem.panelOpen) modem.refresh()
+    onTriggered: {
+      if (modem.panelOpen) return
+      modem.lastStateLook = Date.now()
+      modem.refresh()
+    }
   }
 
-  // When the last look began, by the wall clock; and the least time between
-  // two looks for what is no change of state. A property, so that the test
-  // can wait less.
+  // A last look ahead of the clock (a clock set back) waits <stateEvery>.
+  function lookForState() {
+    if (lookSoon.running) return
+    lookSoon.interval = Math.min(stateEvery, Math.max(1000, lastStateLook + stateEvery - Date.now()))
+    lookSoon.start()
+  }
+
+  // When the last look began, by the wall clock, and the last for a change
+  // of state; the least time between two looks for what is no change of
+  // state, and between two for a change of state. Properties, so that the
+  // test can wait less.
   property double lastLook: 0
+  property double lastStateLook: 0
   property int lookEvery: 10000
+  property int stateEvery: 4000
 
   function lookSpaced() {
     if (lookSoon.running || lookLater.running) return

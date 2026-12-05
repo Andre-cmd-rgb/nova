@@ -23,7 +23,8 @@ import Quickshell.Io
 // says of nothing the bar shows (location, the signal's readings, the time,
 // calls, firmware) is no look; a change that is no change of state is looked
 // at ten seconds after the last look (four here), a change of state a
-// second on. The samples, and the
+// second on, and a state that keeps changing four seconds after the last
+// look for one (two here). The samples, and the
 // reads of messages, are what the test waits for while it checks that
 // nothing else was asked: the poll this replaces looked every 2 s. The service is a copy of the real one beside
 // the stub, which it finds by its own path.
@@ -222,6 +223,8 @@ ShellRoot {
     service = made.createObject(stage)
     check("what is no change of state waits ten seconds from the last look", service.lookEvery, 10000)
     service.lookEvery = 4000
+    check("a state that keeps changing waits four seconds from the last look for one", service.stateEvery, 4000)
+    service.stateEvery = 2000
     service.hold(holder)
     // gdbus started, and has said whose ModemManager's name is (named): what
     // the test says from then on, it says.
@@ -287,6 +290,61 @@ ShellRoot {
     mark = asked().length
     when(() => count("meter wwan0", mark) >= 2, "two samples of the counter after the step", () => {
       check("the step done, nothing more is due: no look", count("info", mark), 0)
+      flapping()
+    })
+  }
+
+  // A modem at a weak signal, between searching and registered: its state
+  // said every 0.3 s, sixteen times. One look a second after the first,
+  // then each <stateEvery> after the last (2 s here), the last after the
+  // last change: three, where a look a second after each was five.
+  property var lookTimes: []
+  property Connections looks: Connections {
+    target: test.service
+    function onLastLookChanged() { test.lookTimes = test.lookTimes.concat([Date.now()]) }
+  }
+
+  property int flaps: 0
+  property double flapFirst: 0
+  property double flapLast: 0
+
+  function flap() {
+    flapLast = Date.now()
+    changed("'State': <" + (flaps % 2 === 0 ? 7 : 8) + ">")
+    if (++flaps >= 16) flapper.stop()
+  }
+
+  Timer {
+    id: flapper
+    interval: 300
+    repeat: true
+    onTriggered: test.flap()
+  }
+
+  function flapping() {
+    mark = asked().length
+    lookTimes = []
+    flaps = 0
+    flapFirst = Date.now()
+    flap()
+    flapper.start()
+    when(() => flaps >= 16 && service.lastLook > flapLast, "a state said again and again is looked at, after the last change too", () => {
+      const gaps = lookTimes.map((at, i) => at - (i === 0 ? flapFirst : lookTimes[i - 1]))
+      check("said sixteen times in " + (flapLast - flapFirst) + " ms: looked at " + count("info", mark) + " times, " + JSON.stringify(gaps) + " ms apart",
+        [count("info", mark) <= 3, gaps[0] >= 900 && gaps[0] < 2000, gaps.slice(1).every(gap => gap >= service.stateEvery - 150)], [true, true, true])
+      clockBack()
+    })
+  }
+
+  // The clock set back an hour: the last look for a state is an hour ahead
+  // of it, and the next waits <stateEvery>, not the hour.
+  function clockBack() {
+    service.lastStateLook = Date.now() + 3600000
+    const at = Date.now()
+    answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=5G\nsignal=62\n"), () => changed("'State': <11>"))
+    when(() => service.info.signal === "62", "after the clock went back, a change of state is looked at", () => {
+      const took = Date.now() - at
+      check("after the clock went back, " + service.stateEvery + " ms on at most: " + took + " ms", took < service.stateEvery + 1000, true)
       receive()
     })
   }

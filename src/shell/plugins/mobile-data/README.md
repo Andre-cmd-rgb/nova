@@ -270,8 +270,10 @@ technology changed (`PropertiesChanged`), a modem come or gone
 (`InterfacesAdded`, `InterfacesRemoved`), a message come (`Messaging.Added`) —
 and the modem is looked at a second after a change of state (the modem's
 state, a modem or connection come or gone), a burst of them being one look,
-and at most once every ten seconds for the rest (signal, operator,
-technology), which the look every ten seconds did too; ModemManager itself
+and four seconds after the last such look for a state that keeps changing (a
+modem at a weak signal, between searching and registered); at most once
+every ten seconds for the rest (signal, operator, technology), which the
+look every ten seconds did too. ModemManager itself
 started or stopped (its name's owner) is heard as a change of state, so
 "ModemManager is not running" waits for it rather than asking.
 `gdbus monitor` asks the bus to start ModemManager as it starts, should
