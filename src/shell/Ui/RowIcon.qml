@@ -35,7 +35,7 @@ Item {
       // picture-paths: the row's icon, as its owner hands it: an app's by
       // its desktop entry (AppLibrary), or one by a plain name
       source: icon.source
-      asynchronous: true
+      asynchronous: Util.loadsAsync(source)
     }
   }
 

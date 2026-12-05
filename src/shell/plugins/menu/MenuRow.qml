@@ -61,7 +61,7 @@ BorderSurface {
     // a package, Flatpak (which checks the name) or the user's own programs
     // wrote: one that can write it runs as the user already
     source: row.kind === "app" && row.menu.apps ? row.menu.apps.iconSource(row.appIcon) : ""
-    asynchronous: true
+    asynchronous: Util.loadsAsync(source)
   }
 
   // An app with no icon, or one that will not draw: its initial on a tile,

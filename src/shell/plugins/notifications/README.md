@@ -25,6 +25,10 @@ copy is refused (`Service.refused`).
 A picture held in memory is shown as it is, and an icon by its plain name
 (`Pictures.icon()`: a name with a folder in it could climb out of the theme
 to such a file); one on the network never.
+A picture held in memory (`image://qsimage`, sent as data) loads on the main
+thread, a file's copy in the background (`Util.loadsAsync`): Quickshell's map
+of the pictures it holds has no lock, and one loaded on Qt's image thread
+while its sender closed the notification could crash the shell.
 
 ## What a notification runs
 
@@ -91,7 +95,9 @@ only its name and version, and the history keeps no name.
 
 Tests: `tests/qml/notifications-test.qml` (the rules),
 `tests/qml/notifications-picture-test.qml` (a picture from its copy, never
-from a pipe), `tests/qml/notifications-commands-test.qml` (the service
+from a pipe), `tests/qml/notifications-flood-test.qml` (an app that floods
+the toasts with pictures it closes at once, on a bus of the test's own),
+`tests/qml/notifications-commands-test.qml` (the service
 against the installed `nova-notification-send`),
 `tests/qml/notifications-keep-test.qml` (what the files keep across the
 history and a restart, and whose a command is),

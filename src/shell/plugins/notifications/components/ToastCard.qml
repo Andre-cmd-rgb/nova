@@ -203,7 +203,10 @@ BorderSurface {
         sourceSize.width: badge.width * Screen.devicePixelRatio
         sourceSize.height: badge.height * Screen.devicePixelRatio
         fillMode: Image.PreserveAspectFit
-        asynchronous: true
+        // A file in the background; a picture sent as data, which Quickshell
+        // holds, on the main thread (Util.loadsAsync): one a sender closes
+        // as it loads could crash the shell on the image thread.
+        asynchronous: Util.loadsAsync(source)
         // A picture loaded anew (the toast written again) does not blink.
         retainWhileLoading: true
         smooth: true

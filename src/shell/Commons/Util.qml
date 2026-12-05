@@ -157,6 +157,22 @@ QtObject {
     return "file://" + String(path).split("/").map(part => encodeURIComponent(part)).join("/")
   }
 
+  // Whether an Image may load <source> on Qt's image thread, as every Image
+  // that loads in the background asks (`asynchronous:
+  // Util.loadsAsync(source)`; tools/lint-patterns checks it): a file, a web
+  // address or a data: URL may, a picture from an image provider
+  // (image://) may not. Quickshell looks its own pictures up (image://qsimage:
+  // a notification's sent as data, a tray menu's) in a map that has no lock,
+  // which the main thread changes as notifications come and go, so an app
+  // sending and closing them fast could crash the shell loading one on the
+  // image thread (packaging/quickshell/UPSTREAM.md). Such a picture is a copy
+  // of at most 256 pixels a side by then, little for the main thread. Given
+  // the Image's own source, the answer is there before the load: Qt says a
+  // new source has come before it loads it.
+  function loadsAsync(source) {
+    return !/^\s*image:/i.test(String(source || ""))
+  }
+
   // <text> quoted for bash: in single quotes, each quote in it closed,
   // escaped and opened again.
   function shellQuote(text) {

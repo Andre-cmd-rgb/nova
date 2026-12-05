@@ -30,7 +30,7 @@ Item {
     source: icon.source
     sourceSize: Qt.size(Math.ceil(icon.size * 2), Math.ceil(icon.size * 2))
     fillMode: Image.PreserveAspectFit
-    asynchronous: true
+    asynchronous: Util.loadsAsync(source)
     smooth: true
     mipmap: true
     visible: status === Image.Ready
