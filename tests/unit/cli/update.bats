@@ -361,6 +361,22 @@ build_chrome() {
   [ "$(grep -oE '^(pkexec|nova-apps-install --update)' "$CALLS" | paste -sd,)" = "pkexec,nova-apps-install --update" ]
 }
 
+# Run as root, nova update sources the library beside it and reads pacman's
+# own database, whatever the environment says: the seams go first, on the
+# line the check reads, and under the real EUID alone (NOVA_UPDATE_EUID=0,
+# the tests' root, keeps the test's database).
+@test "as root, nova update drops the NOVA_PACMAN_ seams before it reads one, and only those" {
+  local first
+  first=$(grep -nE -m 1 '^[^#]*NOVA_PACMAN_' "$REPO_ROOT/src/cli/bin/nova-update")
+  [[ $first == *':if ((EUID == 0)); then unset "${!NOVA_PACMAN_@}"; fi' ]]
+  # The line where EUID is 0, here where it is not.
+  local line=${first#*:}
+  run env -i NOVA_PACMAN_LOCAL="$SCRATCH/lib" NOVA_PACMAN_DB="$SCRATCH/db" NOVA_PACMAN_CONF="$SCRATCH/conf" NOVA_UPDATE_APPLY="$SCRATCH/apply" \
+    /usr/bin/bash -c "${line/'((EUID == 0))'/true}; compgen -e -X '!NOVA_*'"
+  [ "$status" -eq 0 ]
+  [ "$output" = NOVA_UPDATE_APPLY ]
+}
+
 @test "run as root, the apps behind are named and left for nova apps update, which is no problem" {
   export NOVA_UPDATE_EUID=0
   stub nova-apps-install '[[ $1 == --check ]] && echo "apps google-chrome visual-studio-code-bin"'

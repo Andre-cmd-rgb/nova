@@ -86,7 +86,7 @@
 # silence, and its whole time), NOVA_PACMAN_LOCAL (the library that reads
 # pacman's database, src/cli/nova-pacman-local), and that library's
 # NOVA_PACMAN_DB and NOVA_PACMAN_CONF (the database, and the pacman.conf
-# that says where it is).
+# that says where it is); those three not as root, which drops them.
 set -euo pipefail
 # The App Center's Stop (nova-update-run --stop, a SIGUSR1 to the run's
 # service) is heeded by an apps' run alone, once it is ready for it
@@ -105,7 +105,12 @@ APPS=${NOVA_UPDATE_APPS:-$HERE/nova-apps-install}
 # pacman's database, read: the version of Nova installed (installed_pkgver),
 # by the library in the folder above this file's own (/usr/lib/nova, or
 # src/cli in the tree). Run through a link elsewhere, the folder above the
-# file the link names (scripts-alike.bats).
+# file the link names (scripts-alike.bats). As root (a root shell, su, sudo
+# -E), the library and the database are Nova's and pacman's own: the
+# NOVA_PACMAN_ seams would have root source a file whoever set them named,
+# and read the version installed from another database. sudo without -E,
+# and pkexec, empty the environment anyway.
+if ((EUID == 0)); then unset "${!NOVA_PACMAN_@}"; fi
 PACMAN_LOCAL=${NOVA_PACMAN_LOCAL:-$HERE/../nova-pacman-local}
 [[ -r $PACMAN_LOCAL ]] || PACMAN_LOCAL=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../nova-pacman-local
 # shellcheck source=src/cli/nova-pacman-local
