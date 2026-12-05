@@ -12,7 +12,9 @@
 // All but type are optional. <cancel> is the Cancel answer's words; <alone>
 // leaves the duty's answer alone on the card (a message, which Escape
 // answers too); <grants>, an answer that gives an app something (a
-// background, a look at the screen), has the card start on Cancel. A
+// background, a look at the screen), has the card start on Cancel, and such
+// a question has no fields (any are left out: Return there must not answer
+// yes, and keys typed in a field do not hold the card longer). A
 // choice's id is the answer's "choice"; a toggle's is "true" or "false"
 // under its id.
 
@@ -91,7 +93,7 @@ function parse(line) {
     title: text(raw.title, 200),
     text: text(raw.text, 300),
     code: text(raw.code, 20),
-    fields: fields,
+    fields: raw.grants === true ? [] : fields,
     accept: text(raw.accept, 40),
     cancel: text(raw.cancel, 40) || "Cancel",
     alone: raw.alone === true && text(raw.accept, 40) !== "",

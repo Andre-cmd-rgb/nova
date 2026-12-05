@@ -230,6 +230,8 @@ ShellRoot {
         check(m('{"type":"ask","alone":true}').alone === false && m('{"type":"ask"}').cancel === "Cancel", "a message needs its one answer; Cancel is Cancel unless the duty says")
         check(m('{"type":"ask","grants":true}').grants === true && m('{"type":"ask","grants":"yes"}').grants === false && m('{"type":"ask"}').grants === false,
           "an answer grants an app something only when the duty says so")
+        check(m(JSON.stringify({ type: "ask", grants: true, fields: [{ id: "a" }] })).fields.length === 0 && m(JSON.stringify({ type: "ask", fields: [{ id: "a" }] })).fields.length === 1,
+          "a question that grants an app something has no field")
         dutyA.connected = true
       },
       function () { return dutyA.connected },
