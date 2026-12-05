@@ -70,11 +70,11 @@ fails() { if "$@"; then return 1; fi; }
 # CI installs what each such test needs, and a skip there would pass what
 # never ran. STRICT_TESTS in tests/unit/tools/workflows.bats lists each file
 # that calls this with the packages CI installs for it. A test CI may skip
-# (it has no Wi-Fi card, and no Google Chrome) calls bats' own skip, listed
-# there with why in ALLOWED_SKIPS. Exits as skip does, so it ends the test
-# from a function called in an if as well; but in a $( ) or ( ) it would
-# end that alone, and the test would go on as though it had run, so there
-# it fails.
+# (it has no Wi-Fi card, and no Google Chrome) calls bats' own skip, its
+# line listed with why in tests/unit/allowed-skips.txt. Exits as skip does,
+# so it ends the test from a function called in an if as well; but in a
+# $( ) or ( ) it would end that alone, and the test would go on as though
+# it had run, so there it fails.
 needs() { # what
   if ((BASHPID != $$)); then
     echo "needs $1, asked in a \$( ) or ( ), where a skip ends that alone and not the test" >&2
