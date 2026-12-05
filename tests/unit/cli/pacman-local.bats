@@ -62,6 +62,51 @@ owns() { # name version path...
   [ "$(pacman_local_db)" = /var/lib/pacman/local ]
 }
 
+@test "an Include in [options] is read in its place, as pacman reads it" {
+  package nova 2.0-1
+  mkdir -p "$SCRATCH/db" "$SCRATCH/conf d"
+  mv "$NOVA_PACMAN_DB" "$SCRATCH/db/local"
+  unset NOVA_PACMAN_DB
+  export NOVA_PACMAN_CONF=$SCRATCH/pacman.conf
+  # A pattern, its folder with a space in it: each file it matches, in turn.
+  printf '%s\n' '# none here' >"$SCRATCH/conf d/10-none.conf"
+  printf '%s\n' "DBPath = $SCRATCH/db/" >"$SCRATCH/conf d/20-db.conf"
+  printf '%s\n' 'DBPath = /later/' >"$SCRATCH/conf d/30-later.conf"
+  printf '%s\n' '[options]' "Include = $SCRATCH/conf d/*.conf  # the folder's" 'DBPath = /after/' >"$NOVA_PACMAN_CONF"
+  [ "$(pacman_local_db)" = "$SCRATCH/db/local" ]
+  [ "$(pacman_local_version nova)" = 2.0-1 ]
+  # The first DBPath wins, one before the Include as one in it.
+  printf '%s\n' '[options]' 'DBPath = /before/' "Include = $SCRATCH/conf d/*.conf" >"$NOVA_PACMAN_CONF"
+  [ "$(pacman_local_db)" = /before/local ]
+  # An Include in an included file is read too; a RootDir there counts.
+  printf '%s\n' "Include = $SCRATCH/root.conf" >"$SCRATCH/nested.conf"
+  printf '%s\n' "RootDir = $SCRATCH/root" >"$SCRATCH/root.conf"
+  printf '%s\n' '[options]' "Include = $SCRATCH/nested.conf" >"$NOVA_PACMAN_CONF"
+  [ "$(pacman_local_db)" = "$SCRATCH/root/var/lib/pacman/local" ]
+  # A section begun in an included file goes on after it, as in pacman.
+  printf '%s\n' '[core]' 'Server = https://example.org/$repo' >"$SCRATCH/core.conf"
+  printf '%s\n' '[options]' "Include = $SCRATCH/core.conf" 'DBPath = /in-core/' >"$NOVA_PACMAN_CONF"
+  [ "$(pacman_local_db)" = /var/lib/pacman/local ]
+  # One that matches nothing says nothing.
+  printf '%s\n' '[options]' "Include = $SCRATCH/none/*.conf" "DBPath = $SCRATCH/db" >"$NOVA_PACMAN_CONF"
+  [ "$(pacman_local_db)" = "$SCRATCH/db/local" ]
+}
+
+@test "Includes are read ten deep, as far as pacman goes, and a pacman.conf that includes itself ends" {
+  unset NOVA_PACMAN_DB
+  export NOVA_PACMAN_CONF=$SCRATCH/0.conf
+  local n
+  printf '%s\n' '[options]' "Include = $SCRATCH/1.conf" >"$NOVA_PACMAN_CONF"
+  for n in {1..10}; do printf '%s\n' "Include = $SCRATCH/$((n + 1)).conf" >"$SCRATCH/$n.conf"; done
+  echo 'DBPath = /ten/' >>"$SCRATCH/10.conf"
+  echo 'DBPath = /eleven/' >"$SCRATCH/11.conf"
+  [ "$(pacman_local_db)" = /ten/local ]
+  printf '%s\n' '[options]' "Include = $NOVA_PACMAN_CONF" 'DBPath = /self/' >"$NOVA_PACMAN_CONF"
+  run timeout 20 bash -c 'source "$1"; pacman_local_db' _ "$REPO_ROOT/src/cli/nova-pacman-local"
+  [ "$status" -eq 0 ]
+  [ "$output" = /self/local ]
+}
+
 # Read in a command substitution, a failure there is the substitution's
 # alone; a caller that runs it directly under set -e would end with it.
 @test "no pacman.conf is no failure, even to a caller under set -e: the database is pacman's default" {
