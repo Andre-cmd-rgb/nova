@@ -582,6 +582,63 @@ fn a_palette_is_read_from_a_regular_file_never_a_pipe_and_of_64_kib_at_most() {
     }
 }
 
+// A colors.toml that is a link to no regular file (a dotfile manager's
+// file moved away, a pipe, a folder) was passed over without a word: a
+// theme of the user's was missing from the list, and one over Nova's drew
+// Nova's colors. The list and `set` say so now.
+#[test]
+fn a_colors_toml_linked_to_no_regular_file_is_said_to_be_left_out() {
+    let s = Sandbox::new();
+    let themes = s.root.join("home/.config/nova/themes");
+    let fifo = s.root.join("pipe.toml");
+    mkfifo(&fifo);
+    let folder = s.root.join("a-folder");
+    fs::create_dir_all(&folder).unwrap();
+    for (theme, target) in [
+        ("mine", fifo),
+        ("nord", s.root.join("moved/colors.toml")),
+        ("other", folder),
+    ] {
+        fs::create_dir_all(themes.join(theme)).unwrap();
+        std::os::unix::fs::symlink(&target, themes.join(theme).join("colors.toml")).unwrap();
+    }
+    let limit = std::time::Duration::from_secs(2);
+    let listed = s
+        .run_within(limit, &["list"])
+        .expect("list was still waiting after 2 s");
+    let said = String::from_utf8_lossy(&listed.stderr);
+    for theme in ["mine", "nord", "other"] {
+        assert!(
+            said.contains(&format!(
+                "themes/{theme}/colors.toml: a link to no regular file"
+            )),
+            "{said}"
+        );
+    }
+    let names = String::from_utf8_lossy(&listed.stdout);
+    assert!(names.lines().any(|l| l == "nord"), "{names}");
+    assert!(!names.lines().any(|l| l == "mine" || l == "other"), "{names}");
+
+    let out = s.run(&["set", "nord"]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(
+        said.contains("themes/nord/colors.toml: a link to no regular file"),
+        "{said}"
+    );
+    assert_eq!(s.color("background"), "#2e3440");
+    let out = s
+        .run_within(limit, &["set", "mine"])
+        .expect("set was still waiting after 2 s");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{said}");
+    assert!(
+        said.contains("themes/mine/colors.toml: a link to no regular file")
+            && said.contains("has no colors.toml"),
+        "{said}"
+    );
+}
+
 #[test]
 fn rejects_bad_and_unknown_names() {
     let s = Sandbox::new();
