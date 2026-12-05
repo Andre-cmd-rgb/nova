@@ -8,7 +8,7 @@ a login screen.
 
 ## At a glance
 
-- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 61 numbered facts, and what was measured.
+- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 62 numbered facts, and what was measured.
 - **The facts are cited by number** from code comments and commit messages ("fact 54"), so their numbers never change.
 - **The discrete GPU off the bus** reclaims about 6.2 W on battery: 3.0 h on a 60.4 Wh charge, where it was about 2.3 h.
 - **Sleep** cost 1.26 W in S3 (fact 26), so Nova suspends, then hibernates after 2 h on battery. On 2026-12-03 (BIOS 1.36) the firmware offered only s2idle, where fact 38 found S3: likely its Sleep State setting (Config → Power), which decides. What a night costs, `nova sleep report` says ([Power and battery](../power.md#how-a-night-went)).
@@ -22,7 +22,7 @@ a login screen.
 - [How Nova wires it](#how-nova-wires-it): where each piece installs
 - [The machine](#the-machine)
 - [Hard-won facts](#hard-won-facts), by topic:
-  - the compositor and the discrete GPU: 1-3, 6-10, 12, 15, 29, 37, 44-46, 48, 49, 53, 55, 60, 61
+  - the compositor and the discrete GPU: 1-3, 6-10, 12, 15, 29, 37, 44-46, 48, 49, 53, 55, 60-62
   - power profiles and the battery's mode: 4, 5, 52
   - chargers: 59
   - the CPU's limits, the governor and the fans: 13, 16, 34-36, 50, 51, 56
@@ -43,9 +43,9 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `/usr/lib/nova/bin/nova-power`, `/usr/lib/nova/nova-powerd` | the policy and the governor |
 | `nova-power.service`, `nova-powerd.service` | enabled by the package, each with `ConditionFirmware=smbios-field(product_version $= "ThinkPad P1 Gen 4i")` |
 | `nova-power-gpu.timer` | the GPU retry, started by `nova-power` when there is something to retry (fact 7), and DMI-guarded the same way |
-| `99-nova-power.rules` | plug and unplug re-apply the policy, on the mains supply and on the USB-C ports' (fact 59); a USB device plugged in on battery may autosuspend (fact 54) (DMI-matched) |
+| `99-nova-power.rules` | plug and unplug re-apply the policy, on the mains supply and on the USB-C ports' (fact 59); a USB device plugged in on battery may autosuspend (fact 54) (DMI-matched); a display plugged into or out of the discrete card, and anything plugged into USB-C, run its GPU half where the policy has run (`/run/nova-power.source`, fact 62) |
 | `98-nova-igpu.rules` | `/dev/dri/igpu`, the colon-free name for the integrated card (fact 1) |
-| `72-nova-dgpu-no-seat.rules` | the discrete card's node is not the seat's, so the compositor cannot take it on hotplug (fact 53) |
+| `72-nova-dgpu-no-seat.rules` | the discrete card's node is not the seat's, so the compositor cannot take it on hotplug (fact 53), but for a display `nova-power` found on it, until the card leaves the bus (fact 62) |
 | `/usr/lib/systemd/system-sleep/nova-power` | the hibernate rescan (fact 29) |
 | `data/hardware/profiles/lenovo/thinkpad/thinkpad-p1-gen4i/` | its hardware profile ([how profiles work](README.md)): `match` (`sys_vendor` LENOVO, `product_version` "ThinkPad P1 Gen 4i"), `packages` (`fprintd`), and the three below |
 | `/usr/share/uwsm/env.d/20-nova-thinkpad-p1-gen4i` | the profile's `uwsm-env`: the compositor pin and the hidden NVIDIA EGL vendor and Vulkan ICD (facts 1-3) |
@@ -1402,6 +1402,53 @@ in the owner's profile, which replaces Nova's
 (`/etc/nova/hardware/lenovo/thinkpad/thinkpad-p1-gen4i/etc/modprobe.d/nova-hw-nvidia-sleep.conf`,
 holding only a comment for the driver's default), then `sudo nova hw apply`,
 `sudo limine-update` and a restart ([how](README.md#a-profile-of-your-own)).
+
+**62. A monitor on USB-C is the NVIDIA card's, and the battery's policy
+pulled the card out from under it.** On 2026-12-04 a monitor on one of the
+Thunderbolt/USB-C ports came up as `card0-DP-5`: the laptop's external ports
+carry the discrete card's outputs (`DP-5`, `DP-6`, `HDMI-A-2`), not the Intel
+card's, so a monitor there is lit by the NVIDIA card or not at all. That
+monitor also charges the laptop over the same cable, which on this machine is
+a USB-C charger and the battery's policy (fact 59): `gpu_off` every two
+minutes, each time stopping `nvidia-powerd` (about a second of CPU) and then
+declining, as the desktop Andre had set up by hand held the card.
+
+`nova-power` now asks the card's connectors before it takes the card off
+(`gpu_displays`: as root, `detect` into each `status` first, as `nvidia-drm`
+learns a connector's state only when something probes it; a writeback
+connector has no monitor). At boot `nova-power.service` can start while udev
+is still loading the driver (`nvidia-drm` registered the card 0.2 s before it
+on 2026-12-05), so a card on the bus with no DRM card yet is given udev's
+queue first (`udevadm settle`, 10 s at most). A display there keeps the card
+on the bus on either power source and in either GPU mode, and by hand too
+(`nova power gpu-off` refuses and says why). That is no failure: nothing of
+taking the card off is begun, NVIDIA's daemons stay up, and the retry timer
+is not started. What it found goes in `/run/nova-power.dgpu-display`, the
+connectors on one line, emptied at the unplug, and `nova power status` shows
+it. Plugging in or out is an event: `nvidia-drm` sends a `change` of the card
+node with `HOTPLUG=1`, and `99-nova-power.rules` runs `gpu-auto` for it, so
+the unplug lets the card go as any battery run would (unless something holds
+it, as ever). That rule, and the USB-C one below, name no model: they follow
+the policy by its own record, `/run/nova-power.source`, which only a run of
+the policy writes, and the policy runs only where its units start.
+
+The card off the bus hears of no monitor. Anything plugged into a USB-C port
+is a `typec_partner` (UCSI reports no alternate modes here, so a monitor
+cannot be told from a charger or a dock), and the rule touches
+`/run/nova-power.look` and runs `gpu-auto`: the next run that finds the card
+off the bus brings it back, asks its connectors up to five times, a second
+apart, while DisplayPort settles, keeps it for a display, and takes it off
+again otherwise. Once per plug: the file goes either way. An HDMI monitor
+plugged in on battery gives no event at all, and stays dark until the next
+plug-in to the charger, the next boot, or `nova power gpu`.
+
+The first display found since the card came onto the bus also makes the
+card's node the seat's: the record is written, then `udevadm trigger
+--settle --action=change` on the node, and `72-nova-dgpu-no-seat.rules`
+leaves the tags on while the record exists (`TEST!=`). logind then lets the desktop that
+starts next take the card. The record, and with it the seat's tags, go only
+when the card leaves the bus: logind would revoke the node from a desktop
+holding it.
 
 ## Working here
 

@@ -9,8 +9,18 @@
 # seat, and keeps it until logout. One plug-in in a session that started on
 # battery was enough for every later unplug to leave the card powered (fact 53).
 #
+# But for a display on one of its ports, which only the card can light (the
+# USB-C/Thunderbolt and HDMI ports, fact 62): once nova-power has found one
+# since the card came onto the bus, it puts down /run/nova-power.dgpu-display
+# and has udev apply the rules again (a "change"), and the node keeps the
+# seat's tags, so the desktop that starts next can take the card
+# (nova-hw-desktop-gpus). The file goes when the card leaves the bus, and the
+# card comes back without the tags. Never taken away while the card is on the
+# bus: logind would take the node back from a desktop that holds it.
+#
 # After 71-seat.rules, which adds the tags.
 SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ENV{DEVTYPE}=="drm_minor", \
   SUBSYSTEMS=="pci", ATTRS{vendor}=="0x10de", \
   ATTR{[dmi/id]product_version}=="ThinkPad P1 Gen 4i", \
+  TEST!="/run/nova-power.dgpu-display", \
   TAG-="seat", TAG-="master-of-seat"

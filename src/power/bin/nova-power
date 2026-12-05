@@ -8,6 +8,9 @@
 #
 #   battery : the discrete GPU is unloaded and taken off the PCI bus.
 #   AC      : the card is rescanned back.
+#   a display on one of its ports (USB-C, Thunderbolt, HDMI): it stays on
+#             the bus whatever the power source, and leaves it after the
+#             display is unplugged (fact 62).
 #
 # The power profile follows the power source as well, but that belongs to
 # nova-power-profile, which the shell runs on every plug and unplug (fact 4).
@@ -18,7 +21,9 @@
 # on a 74 Wh battery. Removing it from the bus is the only way to reach zero:
 # runtime power management cannot park a card while a compositor holds it open.
 #
-# Run by udev on a power-supply change, once at boot, and again after resume.
+# Run by udev on a power-supply change, on a display plugged into or out of
+# the card, on anything plugged into USB-C, once at boot, and again after
+# resume.
 # "fact N" in the comments refers to docs/hardware/thinkpad-p1-gen4i.md.
 # Root; no user session required.
 
@@ -111,7 +116,8 @@ Usage: nova power [command] [args]
   gpu-on, gpu-off     put the discrete GPU on or off the PCI bus
   gpu-toggle          whichever it is not
   gpu-mode [auto|off] print or set the policy for the card: auto puts it on
-                      with AC and off on battery, off keeps it off on both
+                      with AC and off on battery, off keeps it off on both;
+                      a display on one of its ports keeps it on in either
   usb-added <dev>     on battery, let a USB device just plugged in autosuspend
                       (udev runs this)
 
@@ -599,7 +605,117 @@ gpu_off() {
   return 1
 }
 
+# ----------------------------------------------------------- a display on it
+#
+# A laptop's external ports can be the discrete card's, not the integrated
+# one's: a monitor there is lit by that card or not at all (on the P1 Gen 4i,
+# USB-C/Thunderbolt and HDMI, fact 62). So a display on the card keeps it on
+# the bus, on battery too, as the monitor is in use; and something plugged
+# into a USB-C port while the card is off the bus has it come back to look,
+# as nothing else can tell a monitor there from a charger.
+
+# What was found, for the rest of the boot (/run is a tmpfs): the connectors
+# with a display on them at the last look, on one line, or nothing once they
+# were unplugged. The file being there at all means a display was found since
+# the card last came onto the bus, and the card's node is the seat's while it
+# is (72-nova-dgpu-no-seat.rules), so a desktop that starts then can take the
+# card; it goes when the card leaves the bus. The desktop's start
+# (nova-hw-desktop-gpus) and its notice read it.
+DGPU_DISPLAY=${DGPU_DISPLAY:-/run/nova-power.dgpu-display}
+# Something was plugged into a USB-C port (99-nova-power.rules touches it):
+# the next run that finds the card off the bus brings it back to look.
+DGPU_LOOK=${DGPU_LOOK:-/run/nova-power.look}
+# Set by gpu_take_off when a display kept the card: its connectors.
+GPU_KEPT_FOR=''
+
+# The card's connectors with a display on them now, a name a line (DP-5).
+# As root each is asked first ("detect" into its status): nvidia-drm learns
+# a connector's state when something probes it, and with the desktop on the
+# integrated card nothing may have, so what the kernel keeps can be "unknown"
+# or old. The probe wakes the card, which a run that may unload it does
+# anyway. A writeback connector shows the display engine's own picture back
+# to a program, with no monitor on it.
+#
+# The connectors are there once nvidia_drm has registered the card. At boot
+# nova-power.service starts while udev may still be loading the driver (on
+# 2026-12-05 nvidia-drm came 0.2 s before it), so a card on the bus without
+# them is given udev's queue first, 10 s at most: a display not seen there
+# was a card taken off under a lit monitor.
+gpu_connector_probe() { echo detect >"$1/status" 2>/dev/null; }
+gpu_displays() {
+  local card connector name state
+  [[ -n $NVIDIA_PCI ]] || return 0
+  if as_root && gpu_present && ! compgen -G "$SYS_PCI/$NVIDIA_PCI/drm/card[0-9]*" >/dev/null; then
+    udevadm settle --timeout=10 >/dev/null 2>&1 || true
+  fi
+  for card in "$SYS_PCI/$NVIDIA_PCI/drm/"card*; do
+    [[ -d $card && ${card##*/} =~ ^card[0-9]+$ ]] || continue
+    for connector in "$card/${card##*/}"-*; do
+      [[ -e $connector/status ]] || continue
+      name=${connector##*/}
+      name=${name#*-}
+      [[ $name == Writeback-* ]] && continue
+      if as_root; then gpu_connector_probe "$connector"; fi
+      state=''
+      read -r state <"$connector/status" 2>/dev/null
+      [[ $state == connected ]] && printf '%s\n' "$name"
+    done
+  done
+  return 0
+}
+
+# Puts down what gpu_displays finds, saying when it changed, and returns
+# whether a display is on the card. The first one found since the card came
+# onto the bus also makes its node the seat's: udev applies its rules again at
+# a "change", 72-nova-dgpu-no-seat.rules then leaves the seat's tags on, and
+# logind lets the desktop that starts next take the card (it waits for this
+# run, nova-hw-desktop-gpus, hence --settle). Never the other way
+# while the card is on the bus: logind would take the node back from a
+# desktop that holds it.
+gpu_display_record() {
+  local now was='' had=0 card
+  now=$(gpu_displays | paste -sd' ' -)
+  if [[ -e $DGPU_DISPLAY ]]; then
+    had=1
+    read -r was <"$DGPU_DISPLAY" 2>/dev/null || true
+  fi
+  if [[ -z $now ]]; then
+    if [[ -n $was ]]; then
+      : >"$DGPU_DISPLAY"
+      log "no display on the dGPU any more ($was unplugged)"
+    fi
+    return 1
+  fi
+  if [[ $now != "$was" || $had == 0 ]]; then
+    printf '%s\n' "$now" >"$DGPU_DISPLAY.tmp" && mv -f "$DGPU_DISPLAY.tmp" "$DGPU_DISPLAY"
+    log "a display is on the dGPU: $now"
+  fi
+  if ((!had)); then
+    for card in "$SYS_PCI/$NVIDIA_PCI/drm/"card*; do
+      [[ ${card##*/} =~ ^card[0-9]+$ ]] || continue
+      udevadm trigger --settle --action=change "$card" >/dev/null 2>&1 || true
+    done
+  fi
+  return 0
+}
+
+# Something was plugged into USB-C with the card off the bus: it comes back,
+# and its connectors are asked a few times while DisplayPort over USB-C
+# settles. Kept for a display; otherwise the caller takes it off again.
+gpu_look_for_display() {
+  local try
+  log "something was plugged into USB-C: looking for a display on the dGPU"
+  gpu_bring_back || return 1
+  for try in 1 2 3 4 5; do
+    gpu_display_record && return 0
+    ((try == 5)) || sleep 1
+  done
+  log "no display on the dGPU"
+  return 1
+}
+
 gpu_take_off() {
+  GPU_KEPT_FOR=''
   [[ -n $NVIDIA_PCI ]] || { note "no discrete GPU found"; return 0; }
 
   if ! gpu_present; then
@@ -612,7 +728,26 @@ gpu_take_off() {
     fi
     block_nvidia_autoload
     drop_nvidia_nodes
-    note "dGPU already off the bus"
+    rm -f "$DGPU_DISPLAY"
+    if [[ ! -e $DGPU_LOOK ]]; then
+      note "dGPU already off the bus"
+      return 0
+    fi
+    # Once for each thing plugged in, whatever the look finds.
+    rm -f "$DGPU_LOOK"
+    if gpu_look_for_display; then
+      GPU_KEPT_FOR=$(<"$DGPU_DISPLAY")
+      return 0
+    fi
+    gpu_present || return 0
+  fi
+  rm -f "$DGPU_LOOK"
+
+  # A display on it is in use, whatever the power source: the card stays, and
+  # is no failure to retry. Its unplug runs this again (99-nova-power.rules).
+  if gpu_display_record; then
+    GPU_KEPT_FOR=$(<"$DGPU_DISPLAY")
+    note "a display is on the dGPU ($GPU_KEPT_FOR); leaving it on the bus"
     return 0
   fi
 
@@ -639,6 +774,9 @@ gpu_take_off() {
 
   remove_gpu_functions || { unblock_if_gpu_present; return 1; }
   drop_nvidia_nodes
+  # Off the bus nothing holds its node: the next time it comes back, it is
+  # the seat's only once a display is found on it again.
+  rm -f "$DGPU_DISPLAY"
   log "dGPU removed from the PCI bus"
 }
 
@@ -740,6 +878,7 @@ usb_c_settle() {
 gpu_policy_off() {
   if [[ -e $GPU_MANUAL ]]; then
     note 'discrete GPU was turned on by hand; leaving it alone'
+    gpu_present && { gpu_display_record || true; }
     return 0
   fi
   gpu_off
@@ -750,6 +889,7 @@ gpu_policy_off() {
 gpu_apply() {
   if [[ -e $GPU_MANUAL ]]; then
     note 'discrete GPU was turned on by hand; leaving it alone'
+    gpu_present && { gpu_display_record || true; }
     return 0
   fi
   if gpu_wanted && [[ ! -e $GPU_MANUAL_OFF ]]; then
@@ -769,7 +909,23 @@ gpu_hand_off() {
 
 gpu_on() {
   [[ -n $NVIDIA_PCI ]] || { note "no discrete GPU configured"; return 0; }
+  gpu_bring_back || return 1
+  # On the bus, there is nothing to come back to look for.
+  rm -f "$DGPU_LOOK"
+  # A display on it now makes its node the seat's, for the next desktop.
+  gpu_display_record || true
+  # On is on: whatever a hand turned off before, this one asks for it.
+  rm -f "$GPU_MANUAL_OFF"
+  if ! gpu_wanted; then
+    : >"$GPU_MANUAL"
+    log 'kept on until the next plug-in to full power, or run: nova power gpu-off'
+  fi
+  return 0
+}
 
+# The card back on the bus with its driver, and no more: what gpu_on does, and
+# what a look for a display on it needs.
+gpu_bring_back() {
   # The block stays on through the rescan. The card is on the bus before it
   # can take a driver, and udev loads nvidia for it then: the load finds no
   # card to probe and fails, twice, for some 100 MB of module each time.
@@ -804,12 +960,6 @@ gpu_on() {
   start_nvidia_services
 
   ((rescanned)) && log "dGPU back on the bus" || note "dGPU already on the bus"
-  # On is on: whatever a hand turned off before, this one asks for it.
-  rm -f "$GPU_MANUAL_OFF"
-  if ! gpu_wanted; then
-    : >"$GPU_MANUAL"
-    log 'kept on until the next plug-in to full power, or run: nova power gpu-off'
-  fi
   return 0
 }
 
@@ -1854,9 +2004,13 @@ gpu-on) gpu_on ;;
 # An explicit off cancels an explicit on. Anything else would leave the override
 # in place with the card already gone, so the next manual on would be sticky for
 # a reason nobody could see.
-gpu-off) gpu_hand_off ;;
-gpu-toggle)
-  if gpu_present; then gpu_hand_off; else gpu_on; fi
+# A display on the card keeps it, by hand too: it would go dark.
+gpu-off | gpu-toggle)
+  if [[ $cmd == gpu-toggle ]] && ! gpu_present; then gpu_on; exit; fi
+  gpu_hand_off
+  status=$?
+  [[ -z $GPU_KEPT_FOR ]] || die "a display is on the discrete GPU ($GPU_KEPT_FOR): it stays on until that display is unplugged"
+  exit "$status"
   ;;
 status)
   # Read-only and side-effect free. Notably it does not call nvidia-smi: that
@@ -1912,7 +2066,10 @@ status)
     # declines; with the card off, a function still listed is the orphan that
     # used to hang this machine.
     held=$(gpu_consumers_named)
+    shown=''
+    [[ -r $DGPU_DISPLAY ]] && read -r shown <"$DGPU_DISPLAY"
     if gpu_present; then
+      [[ -n $shown ]] && row 'display on it' "$shown — keeps it on"
       [[ $held != nothing ]] && row 'held by' "$held"
     else
       [[ -n $functions ]] && row 'left on bus' "$functions"
@@ -2117,6 +2274,13 @@ switch)
   # it wants one thing — the card on, or off — so this says what it is, asks,
   # and says what it now is. Detail lives behind `status -v`.
   if gpu_present; then
+    shown=''
+    [[ -r $DGPU_DISPLAY ]] && read -r shown <"$DGPU_DISPLAY"
+    if [[ -n $shown ]]; then
+      printf '\n  A display is on the discrete GPU (%s).\n' "$shown"
+      printf '  It stays on while that display is plugged in.\n\n'
+      exit 1
+    fi
     held=$(gpu_consumers_named)
     if [[ $held != nothing ]]; then
       printf '\n  The discrete GPU is in use by %s.\n' "$held"

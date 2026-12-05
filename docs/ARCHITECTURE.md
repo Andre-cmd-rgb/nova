@@ -315,7 +315,7 @@ The governor is two halves:
 
 | Half | Runs | Owns |
 |---|---|---|
-| `nova-power`, the policy | on each plug and unplug, at boot and after resume | the dGPU off the PCI bus on battery, CPU and platform tunables, Wi-Fi power save, the hibernate rescan |
+| `nova-power`, the policy | on each plug and unplug (a charger, a display on the dGPU, anything on USB-C), at boot and after resume | the dGPU off the PCI bus on battery, but never while a display is on it (it comes back to look when something is plugged into USB-C), CPU and platform tunables, Wi-Fi power save, the hibernate rescan |
 | `nova-powerd` | throughout | PL1, PL2, the frequency ceiling, the iGPU ceiling and the fans |
 
 Its tiers and limits are measured on the ThinkPad P1 Gen 4i, so today it starts only there: each unit has a DMI `ConditionFirmware=`, and the udev rule and sleep hook check the model themselves. The facts behind every choice are in [hardware/thinkpad-p1-gen4i.md](hardware/thinkpad-p1-gen4i.md).
