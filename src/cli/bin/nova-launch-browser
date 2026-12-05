@@ -18,7 +18,12 @@ default_browser=$(nova-cmd-default-browser) || {
 # (as GLib does: the last Exec, words split as g_shell_parse_argv splits
 # them, its field codes gone): the pages and the flag go after. Read here
 # another way, a Flatpak's entry ran its first Exec, the one Flatpak's
-# export leaves as the app wrote it, on the host.
+# export leaves as the app wrote it, on the host. It is the entry's own
+# command, its first word the browser's program, which the handoff, the
+# private window's flag and the window found after go by: nothing of
+# Nova's before it (nova-power prefer for PrefersNonDefaultGPU, which a
+# browser started here goes without), and no Path (it starts in this
+# folder; nova-launch refuses one whose program is relative to its Path).
 mapfile -d '' -t browser < <(nova-launch --words "$default_browser")
 if ((${#browser[@]} == 0)); then
   echo "nova-launch-browser: cannot find the command for $default_browser" >&2
