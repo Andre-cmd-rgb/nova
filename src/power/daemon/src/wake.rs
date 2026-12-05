@@ -587,11 +587,12 @@ mod tests {
 
     // Whether open_pressure sets the capability aside: a one-second trigger
     // is taken on a file opened as it is, and refused on open_pressure's.
-    // Exit codes for the child below: 0 yes, 1 no, 3 not even the plain
-    // open took it (no capability counted, or no pressure files).
+    // As a code, for the child below to exit with: 0 yes, 1 no (taken on
+    // open_pressure's too), 100 and the error when even the plain open's was
+    // refused (no capability counted, or no pressure files).
     fn sets_the_capability_aside() -> i32 {
-        if one_second(OpenOptions::new().read(true).write(true).open(PRESSURE)).is_err() {
-            3
+        if let Err(errno) = one_second(OpenOptions::new().read(true).write(true).open(PRESSURE)) {
+            100 + errno.unwrap_or(0)
         } else if one_second(open_pressure(Path::new(PRESSURE))) == Err(Some(EINVAL)) {
             0
         } else {
@@ -633,9 +634,16 @@ mod tests {
         };
         match code {
             0 => {}
-            1 => panic!("a one-second trigger was set on open_pressure's file: the kernel polls for it"),
-            2 => panic!("not checked: no CAP_SYS_RESOURCE here, and no user namespace to have it in"),
-            _ => panic!("not checked: a one-second trigger was refused even with the capability (no pressure files?)"),
+            1 => panic!(
+                "a one-second trigger was set on open_pressure's file: the kernel polls for it"
+            ),
+            2 => {
+                panic!("not checked: no CAP_SYS_RESOURCE here, and no user namespace to have it in")
+            }
+            _ => panic!(
+                "not checked: a one-second trigger was refused even with the capability: {}",
+                std::io::Error::from_raw_os_error(code - 100)
+            ),
         }
     }
 }
