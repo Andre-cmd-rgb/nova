@@ -1126,8 +1126,10 @@ on the laptop. It applied at his desk too, where his USB-C monitor charges
 the laptop and was then the battery's policy (fact 59). With the setting off,
 nothing USB is changed on battery: no device's `power/control` or delay, no
 `usbhid` ignoreled, and a device plugged in on battery is left as the kernel
-set it. The Bluetooth controller stays awake on both sides, by the btusb
-option. The cost is the table above: with any device awake the xHCI
+set it. What the policy had let sleep before the setting came (the state file
+of a boot that began with the old one) is woken at the next run, once, as on
+AC (review 172). The Bluetooth controller stays awake on both sides, by the
+btusb option. The cost is the table above: with any device awake the xHCI
 controller and the package stay out of PC10, about 2 W more at idle on
 battery. `USB_AUTOSUSPEND_ON_BAT=yes` in `/etc/nova/power.conf` lets them
 sleep again. The USB controllers' own runtime PM, as PCI devices, is still
