@@ -300,10 +300,15 @@ fetch_release_files() ( # release-json
   iso=nova-$version-x86_64.iso
   enter_folder "$CACHE_ROOT" "${CACHE_BELOW:+$CACHE_BELOW/}$tag" ||
     die "could not use $CACHE/$tag for the download: a link is in its way. Remove it and run nova usb again."
-  # What a download killed midway left: of a process that is gone.
+  # What a download killed midway left: of a process that is gone, and an
+  # older nova usb's parts, <file>.part, which are never resumed now (rm
+  # takes a link there, not what it leads to).
   for name in .nova-*.part; do
     pid=${name#.nova-} pid=${pid%%-*}
     if [[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]; then rm -f -- "$name" 2>/dev/null || true; fi
+  done
+  for name in release.toml "$iso.sha256" "$iso"; do
+    rm -f -- "$name.part" "$name.sig.part" 2>/dev/null || true
   done
   say "Nova $version"
   for name in release.toml "$iso.sha256"; do
