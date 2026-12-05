@@ -15,6 +15,7 @@ mod picker;
 mod picture;
 mod sandbox;
 mod sharp;
+mod sys;
 mod template;
 mod theme;
 mod wallpaper;
