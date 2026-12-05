@@ -17,7 +17,7 @@ import qs.Ui
 // themselves inside the frame (they read `groupRows` on what holds them).
 //
 // A section that holds no row, only a button group, a chart or a few words
-// (Power Mode, Screensaver After, the displays' arrangement), is bare: its
+// (Power Mode, Lock When Unused For, the displays' arrangement), is bare: its
 // pieces one under another under the title, inset as a framed row's text
 // is. Which it is follows from what shows, so a list that empties out (no
 // devices) leaves its words bare, and one that fills is framed. Every

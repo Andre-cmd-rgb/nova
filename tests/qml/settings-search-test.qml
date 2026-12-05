@@ -448,7 +448,7 @@ Column {
   // its charge limit (none: no CHARGE LIMIT section).
   function state(empty, limit) {
     return JSON.stringify({
-      lock: { screensaver: 180, seconds: 300, fingerprint: false },
+      lock: { seconds: 300, fingerprint: false },
       apps: { browser: "chrome", browsers: ["chrome"] },
       battery: { present: true, health: 90, empty: { percent: empty }, lid: "sleep", button: "menu", limit: limit || null }
     })

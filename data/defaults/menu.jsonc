@@ -103,7 +103,7 @@
   "settings.screentime": {"icon":"󰥔","label":"Screen Time","aliases":["usage"],"action":"nova-settings screentime"},
   "settings.appearance": {"icon":"󰸌","label":"Appearance","aliases":["dark mode","light mode","accent","text size","fonts"],"action":"nova-settings appearance"},
   "settings.bar": {"icon":"󰍜","label":"Menu Bar","aliases":["widgets"],"action":"nova-settings bar"},
-  "settings.lock": {"icon":"󰌾","label":"Lock Screen","aliases":["password","screensaver","idle","fingerprint"],"action":"nova-settings lock"},
+  "settings.lock": {"icon":"󰌾","label":"Lock Screen","aliases":["password","idle","fingerprint"],"action":"nova-settings lock"},
   "settings.privacy": {"icon":"󰞀","label":"Privacy","aliases":["permissions","camera","microphone access","location","screen sharing"],"action":"nova-settings privacy"},
   "settings.apps": {"icon":"󰀻","label":"Default Apps","aliases":["browser","editor","terminal"],"action":"nova-settings apps"},
   "settings.language": {"icon":"󰗊","label":"Language & Region","aliases":["locale","translation","formats","currency","units","metric"],"action":"nova-settings language"},
