@@ -7,13 +7,15 @@ import Quickshell.Io
 import "lib"
 import "plugins/prompts" as Prompts
 
-// The prompts card's keys and clicks as a question comes. An app can time
-// Set as Background, or a screen to share, just before a key it can foresee
-// (Return, as the person types in its window). Both start on Cancel. The
-// moment the card is up, Return and Space answer nothing and turn no switch,
-// nor does a click on the duty's answer or a double click in the list,
-// though the arrows still go between the answers; once the question has
-// been on screen 0.8 s, they answer. The presses and clicks are QtTest's, to
+// The prompts card's keys, clicks and pointer as a question comes. An app can
+// time Set as Background, or a screen to share, just before a key it can
+// foresee (Return, as the person types in its window). Both start on Cancel,
+// and on them the pointer chooses no answer. The moment the card is up,
+// Return and Space answer nothing and turn no switch, nor does a click on
+// the duty's answer or a double click in the list, though the arrows still
+// go between the answers; once the question has been on screen 0.8 s, they
+// answer. A question that grants nothing starts on the duty's answer, and
+// the pointer chooses there. The presses, clicks and moves are QtTest's, to
 // the card's window.
 ShellRoot {
   id: test
@@ -72,6 +74,17 @@ ShellRoot {
     for (const key of keys) input.keyClick(key)
   }
 
+  // The pointer moved onto <item>'s middle, no button pressed.
+  function point(item) {
+    if (input.parent !== window()) input.parent = window()
+    input.mouseMove(item, item.width / 2, item.height / 2)
+  }
+
+  function click(item) {
+    if (input.parent !== window()) input.parent = window()
+    input.mouseClick(item)
+  }
+
   // The card is up, and has the keys.
   function up() {
     return prompts.surface !== null && prompts.surface.visible && prompts.surface.keyCatcher.activeFocus
@@ -101,21 +114,34 @@ ShellRoot {
     return duty.connected
   }
 
-  Component.onCompleted: waiter.when(connected, "the card listens", background)
+  // The dialog the card is on ends (the duty says done, unless the card
+  // ended it), and the card listens again; then <then>.
+  function end(then, done) {
+    if (done) say({ type: "done" })
+    waiter.when(() => !duty.connected && prompts.current === null, "the dialog ends",
+      () => waiter.when(connected, "the card listens again", then))
+  }
 
   function background() {
     say({ type: "ask", glyph: "picture", title: "Set as Background",
       text: "“Photos” asks to use a picture in ~/Pictures as the background: “sea.jpg”.", accept: "Set Background", grants: true })
+  }
+
+  Component.onCompleted: waiter.when(connected, "the card listens", firstCard)
+
+  function firstCard() {
+    background()
     waiter.when(up, "the card comes up with the keys", () => {
       check(prompts.held, "a question is held as it comes")
       check(prompts.choice === 0, "one that grants the app something starts on Cancel")
-      const first = prompts.choice
+      point(shownItem("Set Background"))
+      check(prompts.choice === 0, "and the pointer on its duty's answer does not choose it")
+      const before = prompts.choice
       press(Qt.Key_Right, Qt.Key_Return, Qt.Key_Enter)
-      check(prompts.choice === 1 - first && !prompts.checking && prompts.current !== null,
+      check(prompts.choice === 1 - before && !prompts.checking && prompts.current !== null,
         "at once, Return answers nothing, though the arrows go between the answers")
       const yes = shownItem("Set Background")
-      if (input.parent !== window()) input.parent = window()
-      input.mouseClick(yes)
+      click(yes)
       check(yes !== null && !prompts.checking && prompts.current !== null, "nor does a click on the duty's answer")
       waiter.when(() => !prompts.held, "the question is let go", () => {
         check(test.freedAt - test.heldAt >= 750, "once it has been on screen 0.8 s (held " + (test.freedAt - test.heldAt) + " ms)")
@@ -125,41 +151,80 @@ ShellRoot {
         check(prompts.checking, "then Return answers")
         waiter.when(() => test.heard.length === 1, "the duty hears the answer", () => {
           check(test.heard[0] === '{"type":"answer","values":{}}', "with the duty's answer, and nothing before it")
-          say({ type: "done" })
-          waiter.when(() => !duty.connected && prompts.current === null, "the dialog ends", share)
+          end(resting, true)
+        })
+      })
+    })
+  }
+
+  // recheck134's W1: the card maps under a pointer resting where the app's
+  // own button was, and the person presses Return after the hold.
+  function resting() {
+    background()
+    waiter.when(() => up() && shownItem("Set Background") !== null, "the second card comes up", () => {
+      check(prompts.held && prompts.choice === 0, "it is held, on Cancel")
+      point(shownItem("Set Background"))
+      waiter.when(() => !prompts.held, "the second card is let go", () => {
+        point(shownItem("Cancel"))
+        point(shownItem("Set Background"))
+        check(prompts.choice === 0, "the pointer resting on the duty's answer, or moved onto it after the hold, chooses nothing")
+        const n = test.heard.length
+        press(Qt.Key_Return)
+        waiter.when(() => test.heard.length === n + 1, "the duty hears the Return", () => {
+          check(test.heard[n] === '{"type":"cancel"}', "so Return after the hold cancels")
+          end(share, false)
         })
       })
     })
   }
 
   function share() {
-    waiter.when(connected, "the card listens again", () => {
-      say({ type: "ask", glyph: "share", title: "Share Screen", text: "Choose what the app will see.", accept: "Share", grants: true,
-        choices: [{ id: "screen:eDP-1", label: "Built-in display", glyph: "monitor", section: "Screens" },
-                  { id: "window:93", label: "Notes", glyph: "window", section: "Windows" }],
-        toggles: [{ id: "remember", label: "Let the app share it again without asking", value: false }] })
-      waiter.when(() => up() && shownItem("Notes") !== null, "the share card comes up with the keys", () => {
-        check(prompts.held && prompts.choice === 0, "the next question is held as it comes too, on Cancel")
-        const first = prompts.choice
-        press(Qt.Key_Space, Qt.Key_Right, Qt.Key_Return)
-        check(prompts.toggleStates[0] === false && prompts.choice === 1 - first && !prompts.checking,
-          "at once, Space turns no switch and Return answers nothing")
-        const notes = shownItem("Notes")
-        if (input.parent !== window()) input.parent = window()
-        input.mouseDoubleClickSequence(notes)
-        check(prompts.chosenId === "window:93" && !prompts.checking, "a double click in the list chooses, and answers nothing")
-        waiter.when(() => !prompts.held, "the share question is let go", () => {
-          check(test.heard.length === 1, "nothing was answered while it was held")
-          press(Qt.Key_Space)
-          chooseAnswer()
-          press(Qt.Key_Return)
-          waiter.when(() => test.heard.length === 2, "the duty hears the share's answer", () => {
-            check(test.heard[1] === '{"type":"answer","values":{"choice":"window:93","remember":"true"}}',
-              "then Space turns the switch, and Return answers")
-            console.log("DONE")
-            Qt.quit()
-          })
+    say({ type: "ask", glyph: "share", title: "Share Screen", text: "Choose what the app will see.", accept: "Share", grants: true,
+      choices: [{ id: "screen:eDP-1", label: "Built-in display", glyph: "monitor", section: "Screens" },
+                { id: "window:93", label: "Notes", glyph: "window", section: "Windows" }],
+      toggles: [{ id: "remember", label: "Let the app share it again without asking", value: false }] })
+    waiter.when(() => up() && shownItem("Notes") !== null, "the share card comes up with the keys", () => {
+      const n = test.heard.length
+      check(prompts.held && prompts.choice === 0, "the next question is held as it comes too, on Cancel")
+      const before = prompts.choice
+      press(Qt.Key_Space, Qt.Key_Right, Qt.Key_Return)
+      check(prompts.toggleStates[0] === false && prompts.choice === 1 - before && !prompts.checking,
+        "at once, Space turns no switch and Return answers nothing")
+      if (input.parent !== window()) input.parent = window()
+      input.mouseDoubleClickSequence(shownItem("Notes"))
+      check(prompts.chosenId === "window:93" && !prompts.checking, "a double click in the list chooses, and answers nothing")
+      waiter.when(() => !prompts.held, "the share question is let go", () => {
+        check(test.heard.length === n, "nothing was answered while it was held")
+        press(Qt.Key_Space)
+        chooseAnswer()
+        press(Qt.Key_Return)
+        waiter.when(() => test.heard.length === n + 1, "the duty hears the share's answer", () => {
+          check(test.heard[n] === '{"type":"answer","values":{"choice":"window:93","remember":"true"}}',
+            "then Space turns the switch, and Return answers")
+          end(plain, true)
         })
+      })
+    })
+  }
+
+  // A question that grants nothing: the pointer chooses there. The pointer
+  // leaves the list first, so that the card does not come up under it.
+  function plain() {
+    if (window()) {
+      input.parent = window()
+      input.mouseMove(window(), 2, 2)
+    }
+    say({ type: "ask", glyph: "drive", title: "Unlock", text: "Mount the drive “Backup”?", accept: "Mount" })
+    waiter.when(() => up() && shownItem("Mount") !== null, "a question that grants nothing comes up", () => {
+      check(prompts.choice === 1, "it starts on the duty's answer")
+      point(shownItem("Cancel"))
+      check(prompts.choice === 0, "and the pointer on Cancel chooses it")
+      const n = test.heard.length
+      press(Qt.Key_Escape)
+      waiter.when(() => test.heard.length === n + 1, "the duty hears Escape", () => {
+        check(test.heard[n] === '{"type":"cancel"}', "Escape cancels")
+        console.log("DONE")
+        Qt.quit()
       })
     })
   }
