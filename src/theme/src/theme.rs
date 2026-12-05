@@ -69,6 +69,9 @@ fn colors_file(paths: &Paths, name: &str) -> Option<PathBuf> {
 /// a file no more than the colors in it reaches the theme. A colors.toml
 /// that is a regular file is copied as it is.
 fn stage_linked_colors(paths: &Paths, name: &str, stage: &Path) -> Result<()> {
+    for dir in sources(paths, name) {
+        has_colors(&dir.join("colors.toml"));
+    }
     let Some(file) = colors_file(paths, name) else {
         return Ok(());
     };
@@ -85,13 +88,28 @@ fn stage_linked_colors(paths: &Paths, name: &str, stage: &Path) -> Result<()> {
     )
 }
 
+/// Whether a theme's colors.toml <file> is there, a regular file, its links
+/// followed. One that is a link to anything else (a link left by a dotfile
+/// manager whose file moved, a pipe, a folder) is said to be left out, as a
+/// theme of Nova's then draws in its own colors without a word otherwise.
+fn has_colors(file: &Path) -> bool {
+    let regular = file.is_file();
+    if !regular && fs::symlink_metadata(file).is_ok_and(|m| m.file_type().is_symlink()) {
+        eprintln!(
+            "nova-theme: {}: a link to no regular file, so no colors are read from it",
+            file.display()
+        );
+    }
+    regular
+}
+
 pub fn list(paths: &Paths) -> Vec<String> {
     let mut names: Vec<String> = [paths.share.join("themes"), paths.config.join("themes")]
         .iter()
         .filter_map(|dir| fs::read_dir(dir).ok())
         .flatten()
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().join("colors.toml").is_file())
+        .filter(|e| has_colors(&e.path().join("colors.toml")))
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|n| slug(n).is_ok_and(|s| &s == n))
         .collect();
