@@ -577,14 +577,14 @@ table_keys() { # page
 
 # The files under src and data in <root> (the repository, by default) that
 # read the clock's hours: a QML or JavaScript file that imports
-# Commons/ClockFormat.js, under whatever name, and so finds it however it
-# calls it (ClockFormat.timeOf(t), CF.timeOf(t), a map(CF.timeOf)), and a
-# script that runs nova-clock-time or reads nova-shell-config's
-# clock_hours. Read with grep, not git, which in a tree it cannot read
-# would find none.
+# Commons/ClockFormat.js, in either quotes and under whatever name, and so
+# finds it however it calls it (ClockFormat.timeOf(t), CF.timeOf(t), a
+# map(CF.timeOf)), and a script that runs nova-clock-time or reads
+# nova-shell-config's clock_hours. Read with grep, not git, which in a tree
+# it cannot read would find none.
 clock_readers() { # [root]
   (cd "${1:-$REPO_ROOT}" && grep -rlE --exclude-dir=target \
-    -e '^[[:space:]]*\.?import[[:space:]]+"[^"]*ClockFormat\.js"' -e 'nova-clock-time|\bclock_hours\b' -- src data) |
+    -e "^[[:space:]]*\\.?import[[:space:]]+([\"'])[^\"']*ClockFormat\\.js\\1" -e 'nova-clock-time|\bclock_hours\b' -- src data) |
     LC_ALL=C sort
 }
 
@@ -637,6 +637,7 @@ clock_readers() { # [root]
   printf '%s\n' 'import "../../Commons/ClockFormat.js" as Hours' 'Text { text: Hours.timeOf(t, true) }' >"$a/Alias.qml"
   printf '%s\n' '.import "../../Commons/ClockFormat.js" as CF' 'function labels(times) { return times.map(CF.timeOf) }' >"$a/Passed.js"
   printf '%s\n' '  import  "../../Commons/ClockFormat.js"  as ClockFormat' >"$a/Spaced.qml"
+  printf '%s\n' "import '../../Commons/ClockFormat.js' as Hours" 'Text { text: Hours.timeOf(t, true) }' >"$a/Single.qml"
   printf '%s\n' '#!/bin/bash' 'at=$(nova-clock-time "$1")' >"$SCRATCH/src/cli/bin/nova-x"
   printf '%s\n' '#!/bin/bash' 'source nova-shell-config' '[[ $(clock_hours) == 12 ]]' >"$SCRATCH/data/x/hours"
   # None: a comment that names it, another file imported, a function of the
@@ -651,5 +652,6 @@ clock_readers() { # [root]
 src/cli/bin/nova-x
 src/shell/plugins/a/Alias.qml
 src/shell/plugins/a/Passed.js
+src/shell/plugins/a/Single.qml
 src/shell/plugins/a/Spaced.qml" ]
 }
