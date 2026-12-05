@@ -191,7 +191,8 @@ FloatingWindow {
 
   function linked(output) {
     if (done) return
-    var asked = Model.linkCheck(linker.paths, Model.realPaths(output, linker.paths), home, mode)
+    var asked = Model.linkCheck(linker.paths, Model.realPaths(output, linker.paths), home, mode,
+      places.map(function (p) { return p.path }))
     if (asked.answer) {
       answerNow(asked.answer)
       return
