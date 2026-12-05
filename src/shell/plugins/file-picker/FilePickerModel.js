@@ -148,10 +148,43 @@ var INVISIBLE = [
 // space other than the space, or shown as nothing (INVISIBLE): what the
 // window could not show as it is.
 function unseen(name) {
-  return codePoints(name).some(function (code) {
-    return code < 0x20 || (code >= 0x7f && code <= 0x9f) || SPACES.indexOf(code) >= 0
-      || INVISIBLE.some(function (r) { return code >= r[0] && code <= r[1] })
-  })
+  return codePoints(name).some(unseenCode)
+}
+
+// Whether the character <code> is one unseen() refuses.
+function unseenCode(code) {
+  return code < 0x20 || (code >= 0x7f && code <= 0x9f) || SPACES.indexOf(code) >= 0
+    || INVISIBLE.some(function (r) { return code >= r[0] && code <= r[1] })
+}
+
+// <text> as one plain line of at most <max> characters: each run of what
+// unseen() refuses (a line break, a mark shown as nothing) one space, and
+// the middle of a longer one an ellipsis. A name an app made is shown so,
+// that no line break of its pushes the rest out of sight.
+function oneLine(text, max) {
+  var parts = []
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i)
+    var d = i + 1 < text.length ? text.charCodeAt(i + 1) : 0
+    var ch = text.charAt(i)
+    var code = c
+    if (c >= 0xd800 && c <= 0xdbff && d >= 0xdc00 && d <= 0xdfff) {
+      ch = text.substr(i, 2)
+      code = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00)
+      i++
+    }
+    if (code === 0x20 || unseenCode(code)) {
+      if (parts.length > 0 && parts[parts.length - 1] !== " ") parts.push(" ")
+    } else {
+      parts.push(ch)
+    }
+  }
+  if (parts.length > 0 && parts[parts.length - 1] === " ") parts.pop()
+  if (parts.length > max) {
+    var head = Math.ceil((max - 1) / 2)
+    parts = parts.slice(0, head).concat(["…"], parts.slice(parts.length - (max - 1 - head)))
+  }
+  return parts.join("")
 }
 
 // Unicode's spaces and line breaks but the space and the control codes, as
@@ -293,31 +326,24 @@ function answerPaths(request, folder, name, selected, dirs) {
 
 // A command for sh -c, with home and then the paths of an answer as its
 // arguments, that says, each ended by NUL: the real path of home and of
-// each path, in that order; "links", and each link on the way to one of
-// them; "reals", and the real path of each such link. Three programs
-// started, however many paths.
-var REAL_PATHS = "set -f; realpath -m -z -- \"$@\" || exit 1; first=1; "
-  + "for p in \"$@\"; do if [ $first = 1 ]; then set --; first=0; fi; q=; IFS=/; "
-  + "for part in ${p#/}; do q=$q/$part; if [ -L \"$q\" ]; then set -- \"$@\" \"$q\"; fi; done; unset IFS; done; "
-  + "printf 'links\\0'; if [ $# -gt 0 ]; then printf '%s\\0' \"$@\"; printf 'reals\\0'; realpath -m -z -- \"$@\"; fi"
+// each path, in that order; then "links", and each link on the way to one
+// of the paths. Two programs started, however many paths.
+var REAL_PATHS = "set -f; realpath -m -z -- \"$@\" || exit 1; shift; printf 'links\\0'; "
+  + "for p in \"$@\"; do q=; IFS=/; for part in ${p#/}; do q=$q/$part; "
+  + "if [ -L \"$q\" ]; then printf '%s\\0' \"$q\"; fi; done; unset IFS; done"
 
 // What REAL_PATHS said of home and <paths>: { home: its real path, paths:
-// { shown: real }, links: [{ path, real }] }; null where it did not say it
-// all, so that the paths are answered as they are.
+// { shown: real }, links: [path] }; null where it did not say it all, so
+// that the paths are answered as they are and nova-sessiond decides.
 function realPaths(output, paths) {
   var f = String(output).split("\0")
   var at = f.indexOf("links")
   if (at !== paths.length + 1) return null
   var out = { home: f[0], paths: {}, links: [] }
   paths.forEach(function (p, i) { out.paths[p] = f[i + 1] })
-  var reals = f.indexOf("reals", at)
-  if (reals > at) {
-    var count = reals - at - 1
-    for (var i = 0; i < count; i++) {
-      var real = f[reals + 1 + i]
-      if (typeof real === "string" && real.charAt(0) === "/") out.links.push({ path: f[at + 1 + i], real: real })
-    }
-  }
+  f.slice(at + 1).forEach(function (l) {
+    if (l.charAt(0) === "/" && out.links.indexOf(l) < 0) out.links.push(l)
+  })
   return out
 }
 
@@ -348,32 +374,63 @@ function tilde(path, home) {
   return "~" + path.slice(home.length)
 }
 
-// The question before an answer one of whose paths is a link into a
-// hidden folder that the path does not show (the user's own link: ~/Notes
-// to ~/.local/share/notes): null for none; else its words, the button's,
-// and the paths to answer with on yes, each such one as its real path, which
-// nova-sessiond grants, the window having shown where it goes.
-function linkQuestion(paths, found, home, mode) {
-  if (found === null) return null
-  var realHome = found.home
-  var first = null
-  var answer = paths.map(function (p) {
-    var real = found.paths[p]
-    if (typeof real !== "string" || real.charAt(0) !== "/" || !unshown(real, p, home, realHome)) return p
-    if (first === null) first = p
-    return real
+// The link <shown> goes through to <real>, its real path, and where that
+// link leads, as <real> itself says: the deepest of <links> on <shown>'s
+// way whose rest of <shown> <real> ends with, { link, target }; null for
+// none. Where it leads is <real> without that rest, so that what the
+// question shows is what is granted, not what another look at the link
+// found (it may have been swapped in between).
+function linkOf(shown, real, links) {
+  var best = null
+  links.forEach(function (l) {
+    if (shown !== l && shown.indexOf(l + "/") !== 0) return
+    var rest = shown.slice(l.length)
+    if (rest !== "" && real.slice(-rest.length) !== rest) return
+    var target = real.slice(0, real.length - rest.length) || "/"
+    if (!best || l.length > best.link.length) best = { link: l, target: target }
   })
-  if (first === null) return null
-  var link = found.links.filter(function (l) {
-    return (first === l.path || first.indexOf(l.path + "/") === 0) && unshown(l.real, l.path, home, realHome)
-  })[0]
-  var name = baseName(link ? link.path : first)
-  var target = tilde(link ? link.real : found.paths[first], realHome || home)
+  return best
+}
+
+// What to do with an answer of <paths>, given what REAL_PATHS <found>:
+//   { answer: paths }                 answer, none is in a hidden folder it
+//                                     does not show (or nothing is known:
+//                                     nova-sessiond decides)
+//   { question, yes, paths }          ask first: the paths go through one
+//                                     link of the user's into a hidden
+//                                     folder (~/Notes to
+//                                     ~/.local/share/notes), which
+//                                     nova-sessiond refuses, an app could
+//                                     have made it; on yes answer <paths>,
+//                                     those as their real paths, which it
+//                                     grants, the window having shown them
+//   { refused }                       say <refused> and answer nothing: they
+//                                     go through more than one such link,
+//                                     or one not found again
+// The question names the link and where it leads as one plain line each,
+// so that no name an app made pushes the rest out of sight.
+function linkCheck(paths, found, home, mode) {
+  if (found === null) return { answer: paths }
+  var realHome = found.home
+  var asked = {}
+  var through = []
+  paths.forEach(function (p) {
+    var real = found.paths[p]
+    if (typeof real !== "string" || real.charAt(0) !== "/" || !unshown(real, p, home, realHome)) return
+    asked[p] = real
+    through.push(linkOf(p, real, found.links))
+  })
+  if (through.length === 0) return { answer: paths }
+  var one = through[0]
+  if (through.some(function (l) { return l === null })) return { refused: "Where a link chosen leads has changed. Choose it again." }
+  if (through.some(function (l) { return l.link !== one.link || l.target !== one.target }))
+    return { refused: "More than one link into a hidden folder is chosen. Choose through one at a time." }
   var saving = mode === "save" || mode === "save-files"
   return {
-    question: "“" + name + "” is a link to " + target + ". " + (saving ? "Save there?" : mode === "open" ? "Open it?" : "Choose it?"),
+    question: "“" + oneLine(baseName(one.link), 48) + "” is a link to " + oneLine(tilde(one.target, realHome || home), 96) + ". "
+      + (saving ? "Save there?" : mode === "open" ? "Open it?" : "Choose it?"),
     yes: saving ? "Save There" : mode === "open" ? "Open" : "Choose",
-    paths: answer
+    paths: paths.map(function (p) { return asked.hasOwnProperty(p) ? asked[p] : p })
   }
 }
 

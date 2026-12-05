@@ -8,9 +8,13 @@ import qs.Commons as Commons
 // urgent colour as the one that does something.
 //
 // The answer under the pointer, or the one the arrows and Tab moved to, is
-// <choice> (0 Cancel, 1 <yes>); each asking starts on <yes>. A click on an
-// answer, or Return, gives it: kept() or confirmed(). Escape and a click on
-// the dimmed surface keep. While it asks, the host passes its keys to key().
+// <choice> (0 Cancel, 1 <yes>); each asking starts on <startOn>, <yes>
+// unless the host says Cancel. A click on an answer, or Return, gives it:
+// kept() or confirmed(). Escape and a click on the dimmed surface keep.
+// While it asks, the host passes its keys to key().
+//
+// The question is at most six lines, a word too long for one broken, so
+// that a long name in it (an app's, a file's) leaves the answers in sight.
 Item {
   id: dialog
 
@@ -18,6 +22,7 @@ Item {
   property string question: ""
   property string yes: "Confirm"
   property int choice: 1
+  property int startOn: 1
 
   signal kept()
   signal confirmed()
@@ -51,7 +56,7 @@ Item {
   }
 
   visible: asking
-  onAskingChanged: if (asking) choice = 1
+  onAskingChanged: if (asking) choice = startOn
 
   Rectangle {
     anchors.fill: parent
@@ -87,7 +92,9 @@ Item {
       width: card.width - card.inset.left - card.inset.right
       text: dialog.question
       textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
+      wrapMode: Text.Wrap
+      maximumLineCount: 6
+      elide: Text.ElideRight
       color: Commons.Color.menu.text
       font.family: Style.font.menuFamily
       font.pixelSize: Style.font.title

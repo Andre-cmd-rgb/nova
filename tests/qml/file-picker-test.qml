@@ -63,6 +63,7 @@ ShellRoot {
     workingDirectory: test.home
     command: ["sh", "-c", [
       "mkdir -p many crafted .local/share/notes && echo t > .local/share/notes/todo.md && ln -sfn .local/share/notes Notes",
+      "mkdir -p pair .local/share/keys && echo k > .local/share/keys/key.txt && ln -sfn ../.local/share/notes/todo.md pair/a.md && ln -sfn ../.local/share/keys/key.txt pair/b.txt",
       "(cd crafted && for i in 1 2 3 4; do : > \"bcdefghijk$i$(printf 'a%.0s' $(seq 240))\"; done)",
       "mkdir -p slow && (cd slow && a=$(printf 'a%.0s' $(seq 240)) && i=1000 && while [ $i -lt 1600 ]; do : > \"bcdefghijk$i$a\"; i=$((i + 1)); done)",
       "(cd many && i=0 && while [ $i -lt 1000 ]; do i=$((i + 1)); : > \"Quarterly report for the board 2026 part $i.pdf\"; done)",
@@ -243,6 +244,30 @@ ShellRoot {
     check(["Invoice.pdf" + " ".repeat(200) + ".desktop", " lead.txt", "trail.txt ", "dots.", "CON", "con.txt", "Lpt9.tar.gz", "\u00e9".repeat(128)].every(function (n) { return saving([n]) === null })
       && saving(["Invoice  2.pdf", "CONTRACT.pdf", "com10.txt", "\u00e9".repeat(127)]).files.length === 4,
       "so is one whose end a run of spaces pushes out of sight, one Windows and FAT refuse, one past 255 bytes (R153)")
+    // recheck165: the question before an answer through a link into a
+    // hidden folder names the one link, and where it leads as the granted
+    // paths say, each as one plain line; more than one such link is refused.
+    var linkCheck = typeof m.linkCheck === "function" ? m.linkCheck : function () { return {} }
+    var throughOne = linkCheck(["/h/Notes/todo.md", "/h/Notes/b.md", "/h/c.md"],
+      { home: "/h", paths: { "/h/Notes/todo.md": "/h/.b/todo.md", "/h/Notes/b.md": "/h/.b/b.md", "/h/c.md": "/h/c.md" }, links: ["/h/Notes"] }, "/h", "open")
+    check(throughOne.question === "“Notes” is a link to ~/.b. Open it?" && throughOne.yes === "Open"
+      && String(throughOne.paths) === "/h/.b/todo.md,/h/.b/b.md,/h/c.md",
+      "the link question names where the link leads as the paths granted say: " + JSON.stringify(throughOne))
+    var throughTwo = linkCheck(["/h/Notes/todo.md", "/h/Keys/id"],
+      { home: "/h", paths: { "/h/Notes/todo.md": "/h/.b/todo.md", "/h/Keys/id": "/h/.ssh/id" }, links: ["/h/Notes", "/h/Keys"] }, "/h", "open")
+    check(typeof throughTwo.refused === "string" && throughTwo.question === undefined && throughTwo.answer === undefined,
+      "an answer through two links into hidden folders is refused, not granted on one yes: " + JSON.stringify(throughTwo))
+    var lost = linkCheck(["/h/x/f"], { home: "/h", paths: { "/h/x/f": "/h/.b/g" }, links: ["/h/x"] }, "/h", "save")
+    check(typeof lost.refused === "string", "as is one whose link no longer leads where its path does: " + JSON.stringify(lost))
+    var crooked = linkCheck(["/h/L"], { home: "/h", paths: { "/h/L": "/h/.b/" + "y\n".repeat(150) }, links: ["/h/L"] }, "/h", "save")
+    var plainQuestion = typeof crooked.question === "string" && !/[\n\u2028]/.test(crooked.question)
+    check(plainQuestion && crooked.question.length < 160 && crooked.question.indexOf("…") > 0,
+      "the link and where it leads are each one plain line, capped: " + JSON.stringify(crooked.question))
+    var oneLine = typeof m.oneLine === "function" ? m.oneLine : function (s) { return s }
+    check(oneLine("Look\n\n here\u200b\u2028now ", 48) === "Look here now" && oneLine("x".repeat(100), 48) === "x".repeat(24) + "…" + "x".repeat(23)
+      && oneLine("\ud83d\ude00".repeat(60), 48).length === 47 * 2 + 1,
+      "a name an app made is one plain line of at most 48 characters, a pair of halves one")
+
     // R153: a glob costly to match is passed over, and a glob is matched in
     // one walk along the name, whatever its wildcards.
     var costly = m.parse(JSON.stringify(pick({ filters: [{ name: "Costly", globs: ["*?".repeat(20) + ".0", "*?*?.x", "*." + "x".repeat(31), "*.tar.gz", "a?b*c?", "*." + "x".repeat(30),
@@ -761,6 +786,7 @@ ShellRoot {
         check(asked === "“Notes” is a link to ~/.local/share/notes. Open it?" && w.confirm.yes === "Open",
           "opening through the user's own link into a hidden folder asks first: " + asked)
         if (!w) return
+        check(w.confirm.choice === 0, "the question starts on Cancel (recheck165)")
         key(Qt.Key_Escape)
         check(!w.confirm.asking && !w.done, "Escape keeps the window, answering nothing")
         w.cancel()
@@ -780,12 +806,38 @@ ShellRoot {
         var asked = !!w && w.confirm.asking ? w.confirm.question : "no question"
         check(asked === "“Notes” is a link to ~/.local/share/notes. Save there?" && w.confirm.yes === "Save There",
           "so does saving there: " + asked)
-        if (w && w.confirm.asking) key(Qt.Key_Return)
+        if (w && w.confirm.asking) {
+          key(Qt.Key_Tab)
+          key(Qt.Key_Return)
+        }
       },
       function () { return heardA.length > test.heardBefore },
       function () {
         check(heardA[test.heardBefore] === JSON.stringify({ type: "answer", paths: [test.home + "/.local/share/notes/new.md"], filter: -1, choices: {}, hidden: false }),
           "and yes answers with where the link leads, which nova-sessiond grants: " + heardA[test.heardBefore])
+      },
+      function () { return !picker.window && !appA.connected },
+      // recheck165: two links into hidden folders in one answer are refused.
+      function () {
+        test.heardBefore = heardA.length
+        appA.connected = true
+      },
+      function () { return appA.connected },
+      function () { say(appA, pick({ multiple: true, folder: test.home + "/pair" })) },
+      function () { return ready() && win().count() === 2 },
+      function () {
+        var w = win()
+        w.choose(rowOf("a.md"), Qt.NoModifier)
+        w.choose(rowOf("b.txt"), Qt.ControlModifier)
+        key(Qt.Key_Return)
+      },
+      function () { return !win() || win().confirm.asking || win().message !== "" },
+      function () {
+        var w = win()
+        check(!!w && !w.confirm.asking && !w.done && w.message.indexOf("More than one link") === 0 && heardA.length === test.heardBefore,
+          "an answer through two links into hidden folders is refused, not asked about one: "
+          + (w ? (w.confirm.asking ? w.confirm.question : w.message) : heardA.slice(test.heardBefore).join()))
+        if (w) w.cancel()
       },
       function () { return !picker.window && !appA.connected },
       function () { unlock.running = true },
