@@ -195,10 +195,10 @@ units_that_fail() { # manager
 }
 
 # A user manager is started only where nothing of a real session answers:
-# no system bus, logind or user manager, as inside bin/seal or CI's
-# container. On 12-04 one started beside a real session loaded the installed
-# units, and the session guard among them ended that session. (The session's
-# bus is test_helper's, one that is not there.)
+# no system bus, logind or user manager, as inside bin/seal, where
+# nova-verify runs the tests. On 12-04 one started beside a real session
+# loaded the installed units, and the session guard among them ended that
+# session. (The session's bus is test_helper's, one that is not there.)
 alone() {
   [[ ! -e /run/dbus/system_bus_socket && ! -e /var/run/dbus/system_bus_socket ]] || return 1
   [[ -z ${DBUS_SYSTEM_BUS_ADDRESS:-} && ${DBUS_SESSION_BUS_ADDRESS:-} == *nonexistent* ]] || return 1
@@ -216,7 +216,7 @@ sc() { env -i XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" PATH=/usr/bin timeout 20 system
 # doctor's script under a stand-in that counts its runs, the notifications
 # and the journal stubbed, and the file it watches a scratch one.
 manager() {
-  alone || skip "a system bus, logind or a user manager answers here: this runs in bin/seal and in CI"
+  alone || skip "a system bus, logind or a user manager answers here: this runs in bin/seal"
   needs_systemd
   local tree=$ROOT/usr/lib/systemd/user units=$SCRATCH/units dir target
   mkdir -p "$units/graphical-session.target.wants" "$SCRATCH/bin" "$SCRATCH/home" "$SCRATCH/state" "$SCRATCH/none"
@@ -249,6 +249,8 @@ manager() {
     sc is-active --quiet graphical-session.target 2>/dev/null && break
     sleep 0.1
   done
+  # Where a user manager cannot run (a container may give it no cgroup of
+  # its own), the checks of the units above still stand, even strictly.
   sc is-active --quiet graphical-session.target || skip "no user manager comes up here: $(tail -n 2 "$SCRATCH/manager.log")"
   idle
 }
