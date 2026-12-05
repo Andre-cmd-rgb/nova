@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- The build of Chrome or VS Code for nova update and the App Center: the
+     person at the computer may have one built, by a user that exists for the
+     build alone, without a password. It builds the recipe commit the account
+     read and approved, and installs nothing: the install is the update's
+     root step (org.nova.update), which asks for the password. -->
+<policyconfig>
+  <vendor>Nova</vendor>
+  <action id="org.nova.apps-build">
+    <description>Build Chrome or VS Code from its recipe</description>
+    <message>Authentication is required to build an app</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/nova/nova-apps-build</annotate>
+  </action>
+</policyconfig>

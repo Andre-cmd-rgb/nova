@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # nova-browser-install: Chrome, once online, after an install that could not
-# build it. Every command it runs is a stub; the build's is told what to have
-# built.
+# build it. Every command it runs is a stub, but nova-apps-build, which builds
+# as a user of its own (tests/unit/apps/build.bats), with its seams: its
+# systemd-run is told what to have built.
 
 load ../test_helper
 
@@ -10,7 +11,8 @@ COMMIT=0123456789abcdef0123456789abcdef01234567
 setup() {
   setup_scratch
   export NOVA_BROWSER_PENDING="$SCRATCH/var/lib/nova/browser-pending"
-  export NOVA_BROWSER_BUILD="$SCRATCH/cache/nova-browser-build"
+  export NOVA_APPS_BUILD=$REPO_ROOT/src/apps/bin/nova-apps-build NOVA_APPS_BUILD_DIR="$SCRATCH/cache/nova-apps-build"
+  export NOVA_APPS_BUILD_LOCK=$SCRATCH/run/nova-apps-build.lock
   export NOVA_UPDATE_LOCK="$SCRATCH/run/nova-update.lock" NOVA_LOCK_WAIT=1
   export NOVA_BIN="$SCRATCH/lib" CALLS="$SCRATCH/calls" NOVA_FLATPAK="$SCRATCH/flatpak"
   TRIES=$SCRATCH/var/lib/nova/browser-tries FAILED=$SCRATCH/var/lib/nova/browser-failed
@@ -18,9 +20,9 @@ setup() {
   # The build's folder as systemd makes a DynamicUser's CacheDirectory: a
   # link into private/, which makepkg resolves (pwd -P), so that the result
   # names the package under the real folder.
-  REAL_BUILD=$SCRATCH/cache/private/nova-browser-build
+  REAL_BUILD=$SCRATCH/cache/private/nova-apps-build
   mkdir -p "$REAL_BUILD"
-  ln -s private/nova-browser-build "$NOVA_BROWSER_BUILD"
+  ln -s private/nova-apps-build "$NOVA_APPS_BUILD_DIR"
   : >"$CALLS"
   echo ada >"$NOVA_BROWSER_PENDING"
   # Each stub notes how it was run.
@@ -31,7 +33,8 @@ setup() {
   # As the account: its Flatpak exports are read through it, here as the
   # test's own account.
   note setpriv 'while (($#)) && [[ $1 != -- ]]; do shift; done; shift; [[ ${1:-} != find ]] || exec "$@"' "$SCRATCH/bin/setpriv"
-  note systemctl '' "$SCRATCH/bin/systemctl"
+  # No build left running by an earlier one (is-active).
+  note systemctl '[[ $1 != --quiet ]]' "$SCRATCH/bin/systemctl"
   # NetworkManager: a connection that is not metered.
   note busctl 'echo "u 4"' "$SCRATCH/bin/busctl"
   note nova-update-apply '' "$NOVA_BIN/nova-update-apply"
@@ -39,12 +42,12 @@ setup() {
   note nova-default-browser '' "$NOVA_BIN/nova-default-browser"
   # The build: what systemd-run is asked, a download, and a package with its
   # result line.
-  note systemd-run 'mkdir -p "$NOVA_BROWSER_BUILD/out" "$NOVA_BROWSER_BUILD/src"
-: >"$NOVA_BROWSER_BUILD/src/google-chrome-stable_1-1_amd64.deb"
-[[ -z ${BUILT:-} ]] || { : >"$NOVA_BROWSER_BUILD/out/google-chrome-1-1-x86_64.pkg.tar"; echo "$BUILT" >"$NOVA_BROWSER_BUILD/out/result"; }' \
+  note systemd-run 'mkdir -p "$NOVA_APPS_BUILD_DIR/google-chrome" "$NOVA_APPS_BUILD_DIR/sources"
+: >"$NOVA_APPS_BUILD_DIR/sources/google-chrome-stable_1-1_amd64.deb"
+[[ -z ${BUILT:-} ]] || { : >"$NOVA_APPS_BUILD_DIR/google-chrome/google-chrome-1-1-x86_64.pkg.tar"; echo "$BUILT" >"$NOVA_APPS_BUILD_DIR/google-chrome/result"; }' \
     "$SCRATCH/bin/systemd-run"
   export PATH="$SCRATCH/bin:$PATH"
-  PACKAGE=$REAL_BUILD/out/google-chrome-1-1-x86_64.pkg.tar
+  PACKAGE=$REAL_BUILD/google-chrome/google-chrome-1-1-x86_64.pkg.tar
   export BUILT="built google-chrome $COMMIT $PACKAGE"
 }
 
@@ -63,7 +66,7 @@ later() {
 # Done: no more tries, the build's folder empty, and the timer stopped.
 finished() {
   [ ! -e "$TRIES" ]
-  [ -z "$(ls -A "$NOVA_BROWSER_BUILD")" ]
+  [ -z "$(ls -A "$NOVA_APPS_BUILD_DIR")" ]
   grep -qx 'systemctl --no-block stop nova-browser-install.timer' "$CALLS"
 }
 
@@ -105,7 +108,8 @@ finished() {
 
 @test "Chrome already in: the file goes, nothing is built, and the timer stops" {
   note pacman 'exit 0' "$SCRATCH/bin/pacman"
-  touch "$NOVA_BROWSER_BUILD/left"
+  mkdir -p "$REAL_BUILD/google-chrome"
+  touch "$REAL_BUILD/google-chrome/left"
   run installer
   [ "$status" -eq 0 ]
   [ ! -e "$NOVA_BROWSER_PENDING" ]
@@ -228,13 +232,13 @@ finished() {
   # A user that exists for the build alone, in a folder of its own, for an
   # hour at most, its downloads in that folder.
   grep -q -- '--property=DynamicUser=yes' "$CALLS"
-  grep -q -- '--property=CacheDirectory=nova-browser-build' "$CALLS"
+  grep -q -- '--property=CacheDirectory=nova-apps-build' "$CALLS"
   grep -q -- '--property=RuntimeMaxSec=1h' "$CALLS"
   # Nobody's home, and no device, for the build.
   grep -q -- '--property=ProtectHome=yes' "$CALLS"
   grep -q -- '--property=PrivateDevices=yes' "$CALLS"
-  grep -q -- "--setenv=HOME=$NOVA_BROWSER_BUILD" "$CALLS"
-  grep -qF -- '--build "$HOME/out" --sources "$HOME/src"' "$CALLS"
+  grep -q -- "--setenv=HOME=$NOVA_APPS_BUILD_DIR" "$CALLS"
+  grep -qF -- '--here --build "$HOME/$2" --sources "$HOME/sources" --only "$2"' "$CALLS"
   grep -q -- "$NOVA_BIN/nova-apps-install google-chrome" "$CALLS"
   grep -qx "nova-update-apply --packages-only --package $PACKAGE" "$CALLS"
   grep -qx -- "setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs -- env -u XDG_STATE_HOME HOME=/home/ada $NOVA_BIN/nova-apps-install --record google-chrome $COMMIT" "$CALLS"
@@ -245,17 +249,17 @@ finished() {
 }
 
 @test "the package makepkg names under the folder's real path, as DynamicUser links it, goes in" {
-  [ -L "$NOVA_BROWSER_BUILD" ]
+  [ -L "$NOVA_APPS_BUILD_DIR" ]
   run installer
   [ "$status" -eq 0 ]
-  grep -qx "nova-update-apply --packages-only --package $REAL_BUILD/out/google-chrome-1-1-x86_64.pkg.tar" "$CALLS"
+  grep -qx "nova-update-apply --packages-only --package $REAL_BUILD/google-chrome/google-chrome-1-1-x86_64.pkg.tar" "$CALLS"
   [ ! -e "$TRIES" ]
   [ ! -e "$NOVA_BROWSER_PENDING" ]
   # Kept from a try before, it goes in too, unbuilt.
   echo ada >"$NOVA_BROWSER_PENDING"
-  mkdir -p "$REAL_BUILD/out"
+  mkdir -p "$REAL_BUILD/google-chrome"
   : >"$PACKAGE"
-  echo "$BUILT" >"$REAL_BUILD/out/result"
+  echo "$BUILT" >"$REAL_BUILD/google-chrome/result"
   : >"$CALLS"
   run installer
   [ "$status" -eq 0 ]
@@ -268,8 +272,8 @@ finished() {
   [ "$status" -eq 1 ]
   [[ $output == *"Chrome did not build; it is tried again in 3 minutes"* ]]
   [ -e "$NOVA_BROWSER_PENDING" ]
-  [ -e "$NOVA_BROWSER_BUILD/src/google-chrome-stable_1-1_amd64.deb" ]
-  fails grep -q 'nova-update-apply\|systemctl' "$CALLS"
+  [ -e "$NOVA_APPS_BUILD_DIR/sources/google-chrome-stable_1-1_amd64.deb" ]
+  fails grep -q 'nova-update-apply\|nova-browser-install.timer' "$CALLS"
   [ "$(cut -d' ' -f1 "$TRIES")" = 1 ]
   # A run before the wait is over ends at once.
   : >"$CALLS"
@@ -357,28 +361,18 @@ finished() {
   [ "$status" -eq 1 ]
   fails grep -q 'nova-update-apply' "$CALLS"
   later
-  BUILT="built google-chrome $COMMIT $NOVA_BROWSER_BUILD/out/../../../etc/passwd" run installer
+  BUILT="built google-chrome $COMMIT $NOVA_APPS_BUILD_DIR/google-chrome/../../../etc/passwd" run installer
   [ "$status" -eq 1 ]
   fails grep -q 'nova-update-apply' "$CALLS"
   later
-  # Beside the real folder, not in it: there by a way out of it, from the
-  # real folder or through the link, or in a folder whose name starts as
-  # its does.
-  local beside
-  mkdir -p "$SCRATCH/cache/private/other/out" "$REAL_BUILD/out.evil"
-  : >"$SCRATCH/cache/private/other/out/google-chrome-1-1-x86_64.pkg.tar"
-  : >"$REAL_BUILD/out.evil/google-chrome-1-1-x86_64.pkg.tar"
-  for beside in "$SCRATCH/cache/private/other/out" "$REAL_BUILD/out/../../other/out" \
-    "$NOVA_BROWSER_BUILD/out/../../other/out" "$REAL_BUILD/out.evil" "$NOVA_BROWSER_BUILD/out.evil"; do
-    mkdir -p "$REAL_BUILD/out"
-    [ -f "$beside/google-chrome-1-1-x86_64.pkg.tar" ]
-    BUILT="built google-chrome $COMMIT $beside/google-chrome-1-1-x86_64.pkg.tar" run installer
-    [ "$status" -eq 1 ]
-    fails grep -q 'nova-update-apply' "$CALLS"
-    # Each a first failure: five would give up.
-    rm "$TRIES"
-    : >"$CALLS"
-  done
+  # Beside the app's folder, not in it (nova-apps-build checks the rest:
+  # tests/unit/apps/build.bats).
+  mkdir -p "$SCRATCH/cache/private/other"
+  : >"$SCRATCH/cache/private/other/google-chrome-1-1-x86_64.pkg.tar"
+  BUILT="built google-chrome $COMMIT $SCRATCH/cache/private/other/google-chrome-1-1-x86_64.pkg.tar" run installer
+  [ "$status" -eq 1 ]
+  fails grep -q 'nova-update-apply' "$CALLS"
+  later
   BUILT="built google-chrome not-a-commit $PACKAGE" run installer
   [ "$status" -eq 1 ]
   fails grep -q 'nova-update-apply' "$CALLS"

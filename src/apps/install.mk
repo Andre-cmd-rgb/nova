@@ -7,7 +7,10 @@
 # install and remove, as user services (nova-apps-run, nova-apps-job); the
 # updates themselves are nova update's (nova-update-run --apps-only).
 # nova-apps-apply is the root half of an install from Arch's repositories,
-# through pkexec. featured is the front page, chosen by hand; recipes says
+# through pkexec; nova-apps-build builds Chrome or VS Code as a user that
+# exists for the build alone, for nova update, the App Center and
+# nova-browser-install, through pkexec too, which asks the person at the
+# computer nothing. featured is the front page, chosen by hand; recipes says
 # what an Arch app installs with it and where it is offered from first, read
 # root-owned by nova-apps-apply and the catalog (tools/apps-recipes-check
 # keeps it whole); flathub.flatpakrepo adds Flathub with its key, from this
@@ -24,10 +27,12 @@ SHELL_SOURCES   += $(wildcard $(APPS_SRC)/bin/*)
 .PHONY: install-apps
 install-apps:
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-apps-catalog $(DESTDIR)$(NOVA_BIN)/nova-apps-catalog
-	install -Dm755 -t $(DESTDIR)$(NOVA_BIN) $(filter-out %/nova-apps-common %/nova-apps-apply,$(wildcard $(APPS_SRC)/bin/*))
+	install -Dm755 -t $(DESTDIR)$(NOVA_BIN) $(filter-out %/nova-apps-common %/nova-apps-apply %/nova-apps-build,$(wildcard $(APPS_SRC)/bin/*))
 	install -Dm644 $(APPS_SRC)/bin/nova-apps-common $(DESTDIR)$(NOVA_BIN)/nova-apps-common
 	install -Dm755 $(APPS_SRC)/bin/nova-apps-apply $(DESTDIR)$(NOVA_LIB)/nova-apps-apply
+	install -Dm755 $(APPS_SRC)/bin/nova-apps-build $(DESTDIR)$(NOVA_LIB)/nova-apps-build
 	install -Dm644 $(APPS_SRC)/polkit/org.nova.apps.policy $(DESTDIR)$(PREFIX)/share/polkit-1/actions/org.nova.apps.policy
+	install -Dm644 $(APPS_SRC)/polkit/org.nova.apps-build.policy $(DESTDIR)$(PREFIX)/share/polkit-1/actions/org.nova.apps-build.policy
 	install -Dm644 $(APPS_SRC)/data/featured $(DESTDIR)$(NOVA_SHARE)/apps/featured
 	install -Dm644 $(APPS_SRC)/data/recipes $(DESTDIR)$(NOVA_SHARE)/apps/recipes
 	install -Dm644 $(APPS_SRC)/data/flathub.flatpakrepo $(DESTDIR)$(NOVA_SHARE)/apps/flathub.flatpakrepo

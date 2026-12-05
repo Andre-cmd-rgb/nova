@@ -146,6 +146,7 @@ YML
 # gives the tests, a folder not below /tmp, which has the sticky bit.
 STRICT_TESTS=(
   "tests/qml/run|sway quickshell dbus python" # sway for the bar's panels; quickshell, built with Nova's patches (packaging/quickshell); dbus and python for a test's own bus and its stub app (tests/qml/stubs/dbus-app)
+  "tests/unit/apps/build.bats|systemd" # systemd-tmpfiles
   "tests/unit/battery/info.bats|rust"
   "tests/unit/cli/launch-browser.bats|rust" # cargo builds nova-launch, whose --words it runs
   "tests/unit/cli/launch-shell.bats|quickshell"
