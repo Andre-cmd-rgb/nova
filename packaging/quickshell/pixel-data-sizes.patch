@@ -48,14 +48,17 @@ Test: on a private session bus, a tray item with a good 8x8 pixmap and a
 1024x1024 one of 16 bytes, shown in a 16-pixel Image: before, the second
 was picked, the larger, and Quickshell crashed; now the first is drawn,
 in its colour. A tray item whose only pixmap is 65535x65535 in 4 bytes:
-before, a crash; now the missing-icon picture. Items with 64 pixmaps of
-1x1 and a 16x16 after them, and with 16 of 2x2 and the 16x16 after them:
-the small ones are drawn. Six items' dropped pixmaps, 200 of them in one
-list: one warning. A notification whose image-data is 4000x4000 in 16
-bytes: before, a crash; now no picture, and so for 65535x65535 in 4
-bytes, 4097x1 in 16388 bytes, a rowstride of 8 at a width of 4, alpha
-with 3 channels, and hints of the types (i), ai, a{sv} (image_data) and
-(iii) (icon_data). A 4x2 picture of 4 channels at a rowstride of 20, a
+before, a crash; now the missing-icon picture. An item with a 1x1
+pixmap, 63 of no size and a 16x16 after them, and one with 16 of 2x2
+and the 16x16 after them: the small ones are drawn. Items with a 1x1
+pixmap and a whole one of 1025x1, and with a 1x1 and one of
+2147483647x2147483647 in 4 bytes: the 1x1 is drawn (without the side
+cap, the 1025x1, and the other aborts Quickshell). Eight items' dropped
+pixmaps, 200 of them in one list: one warning. A notification whose
+image-data is 4000x4000 in 16 bytes: before, a crash; now no picture,
+and so for 65535x65535 in 4 bytes, 4097x1 in 16388 bytes, a rowstride
+of 8 at a width of 4, alpha with 3 channels, 16 bits a sample, and
+hints of the types (i), ai, a{sv} (image_data) and (iii) (icon_data). A 4x2 picture of 4 channels at a rowstride of 20, a
 3x2 of 3 at 9, and a 3x2 of 3 at 12 with its last row unpadded (21
 bytes): each row drawn in its colours. A 2048x2048 picture loaded
 asynchronously while the notification is replaced 30 times by a 1x4096
@@ -296,7 +299,7 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
  	// don't store giant byte arrays longer than necessary
 --- a/src/services/status_notifier/dbus_item_types.cpp
 +++ b/src/services/status_notifier/dbus_item_types.cpp
-@@ -2,13 +2,59 @@
+@@ -2,13 +2,63 @@
  
  #include <qdbusargument.h>
  #include <qdebug.h>
@@ -348,6 +351,10 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
 +} // namespace
 +
 +bool DBusSniIconPixmap::isValid() const {
++	// The sides are checked before the bytes: at most 1024 pixels each,
++	// width x height x 4 cannot overflow. Without that cap it does: at
++	// 2147483647 a side it wraps to a negative count, which 4 bytes pass,
++	// and createImage() aborts the shell asking for that many pixels.
 +	return this->width > 0 && this->height > 0 && this->width <= MAX_PIXMAP_SIDE
 +	    && this->height <= MAX_PIXMAP_SIDE
 +	    && this->data.size() >= qsizetype(this->width) * this->height * 4;
@@ -356,7 +363,7 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
  bool DBusSniIconPixmap::operator==(const DBusSniIconPixmap& other) const {
  	return this->width == other.width && this->height == other.height && this->data == other.data;
  }
-@@ -19,12 +65,15 @@ bool DBusSniTooltip::operator==(const DBusSniTooltip& other) const {
+@@ -19,12 +69,15 @@ bool DBusSniTooltip::operator==(const DBusSniTooltip& other) const {
  }
  
  QImage DBusSniIconPixmap::createImage() const {
@@ -374,7 +381,7 @@ tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
  			newbuf[i] = qFromBigEndian(oldbuf[i]); // NOLINT
  		}
  
-@@ -68,10 +117,19 @@ const QDBusArgument& operator>>(const QDBusArgument& argument, DBusSniIconPixmap
+@@ -68,10 +121,19 @@ const QDBusArgument& operator>>(const QDBusArgument& argument, DBusSniIconPixmap
  	argument.beginArray();
  	pixmaps.clear();
  

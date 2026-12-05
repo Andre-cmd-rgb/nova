@@ -28,12 +28,16 @@ import "lib"
 //     Quickshell 0.3.2 would have picked for being the larger;
 //   - of a tray icon's list, the first 64 pictures are read and the first
 //     16 good ones kept: a better one after them is not drawn;
+//   - a tray icon's picture over 1024 pixels a side is dropped, whole as it
+//     may be; without that cap, one of 2147483647 by 2147483647 in 4 bytes
+//     would abort the shell, its width x height x 4 overflowing to a
+//     negative size, which 4 bytes pass;
 //   - the tray's dropped pictures are one warning, however many there are
 //     (200 in one list), not one each (// warns once, above);
 //   - a notification's picture that is short, over 4096 pixels a side,
 //     narrower in its rows than its width, of other channels than its
-//     alpha says, or of another D-Bus type (image-data, image_data or
-//     icon_data) is no picture;
+//     alpha says, of 16 bits a sample, or of another D-Bus type
+//     (image-data, image_data or icon_data) is no picture;
 //   - a notification's good picture shows each row in its colour, read at
 //     the rowstride its sender gives: four channels with 4 bytes past each
 //     row, three with none, and three with each row padded to 4 bytes but
@@ -105,10 +109,10 @@ ShellRoot {
   }
 
   // An image-data hint: width, height, bytes a row, alpha, channels and the
-  // bytes.
-  function picture(w, h, stride, alpha, channels, bytes) {
+  // bytes, at 8 bits a sample or <bits>.
+  function picture(w, h, stride, alpha, channels, bytes, bits = 8) {
     return "{'image-data': <(int32 " + w + ", int32 " + h + ", int32 " + stride + ", " + alpha
-      + ", int32 8, int32 " + channels + ", [byte " + bytes.join(", ") + "])>}"
+      + ", int32 " + bits + ", int32 " + channels + ", [byte " + bytes.join(", ") + "])>}"
   }
 
   readonly property var red: [255, 0, 0, 255]
@@ -125,6 +129,9 @@ ShellRoot {
     ["wide", picture(4097, 1, 16388, true, 4, fill(16388, [7]))],
     ["narrow rows", picture(4, 4, 8, true, 4, fill(64, [7]))],
     ["channels", picture(4, 4, 16, true, 3, fill(64, [7]))],
+    // As many bytes as it says at 16 bits a sample, which Quickshell would
+    // read as 8.
+    ["bits", picture(4, 4, 32, true, 4, fill(128, [7]), 16)],
     ["type struct", "{'image-data': <(int32 4,)>}"],
     ["type array", "{'image-data': <[int32 4, 4]>}"],
     ["type map", "{'image_data': <@a{sv} {}>}"],
@@ -137,7 +144,7 @@ ShellRoot {
     // libnotify's GdkPixbuf: rows padded to 4 bytes, the last not.
     ["gdk rows", picture(3, 2, 12, false, 3, rows(12, fill(3, [green]), fill(3, [cyan])))],
   ]
-  readonly property var dropped: ["short", "huge", "wide", "narrow rows", "channels",
+  readonly property var dropped: ["short", "huge", "wide", "narrow rows", "channels", "bits",
     "type struct", "type array", "type map", "type icon_data"]
 
   function notify(note) {
@@ -182,18 +189,25 @@ ShellRoot {
 
   // The app, its icons: one with a good picture of 8 pixels in blue and a
   // short one larger; one with a short picture alone; one with a short
-  // picture and a name; one with 64 good pictures of a pixel in red and a
-  // better one in green after them, and one with 16 of 2 pixels in red and
-  // the green one after them (neither shows the green); and one with a name
-  // and 200 pictures of no size.
+  // picture and a name; one with a good picture of a pixel in red, 63 of no
+  // size and a better one in green after them, and one with 16 of 2 pixels
+  // in red and the green one after them (neither shows the green); one with
+  // the red pixel and a green picture of 1025 by 1, and one with the red
+  // pixel and a picture of 2147483647 by 2147483647 in 4 bytes (neither
+  // shows the larger, which Quickshell would pick); and one with a name and
+  // 200 pictures of no size.
+  readonly property string redPixel: "1x1:4:ffff0000"
+  readonly property string greenSquare: "16x16:1024:ff00ff00"
   Process {
     id: app
     running: true
     command: ["dbus-app", "tray", "pair", "", "8x8:256:ff0000ff", "1024x1024:16",
       "--", "short", "", "65535x65535:4",
       "--", "named", "nova-calculator", "65535x65535:4",
-      "--", "many", ""].concat(Array(64).fill("1x1:4:ffff0000"), ["16x16:1024:ff00ff00",
-      "--", "kept", ""], Array(16).fill("2x2:16:ffff0000"), ["16x16:1024:ff00ff00",
+      "--", "many", "", test.redPixel].concat(Array(63).fill("0x0:0"), [test.greenSquare,
+      "--", "kept", ""], Array(16).fill("2x2:16:ffff0000"), [test.greenSquare,
+      "--", "wide", "", test.redPixel, "1025x1:4100:ff00ff00",
+      "--", "giant", "", test.redPixel, "2147483647x2147483647:4",
       "--", "flood", "nova-calculator"], Array(200).fill("0x0:0"))
     stderr: StdioCollector { id: appErrors }
     onExited: {
@@ -210,13 +224,13 @@ ShellRoot {
   // ----- where the pictures show -----
 
   FloatingWindow {
-    implicitWidth: 120
+    implicitWidth: 152
     implicitHeight: 40
     color: "black"
 
     Item {
       id: cells
-      width: 112
+      width: 144
       height: 16
 
       Image { id: pairIcon; x: 0; width: 16; height: 16; sourceSize: Qt.size(16, 16) }
@@ -227,6 +241,8 @@ ShellRoot {
       Image { id: rgbaPicture; x: 64; width: 16; height: 16; smooth: false }
       Image { id: rgbPicture; x: 80; width: 16; height: 16; smooth: false }
       Image { id: gdkPicture; x: 96; width: 16; height: 16; smooth: false }
+      Image { id: wideIcon; x: 112; width: 16; height: 16; sourceSize: Qt.size(16, 16) }
+      Image { id: giantIcon; x: 128; width: 16; height: 16; sourceSize: Qt.size(16, 16) }
     }
 
     // Loaded on Qt's image thread, as a toast's picture is.
@@ -250,7 +266,7 @@ ShellRoot {
   // The colour drawn at each point, as [r, g, b]: the tray icons' at their
   // middle, but for the stand-in, whose top right quarter is purple (and
   // its top left black); the notifications' at the first pixel of each row.
-  readonly property var points: [[8, 8], [28, 4], [40, 8], [56, 8], [66, 4], [66, 12], [82, 4], [82, 12], [98, 4], [98, 12]]
+  readonly property var points: [[8, 8], [28, 4], [40, 8], [56, 8], [66, 4], [66, 12], [82, 4], [82, 12], [98, 4], [98, 12], [120, 8], [136, 8]]
   property var colours: null
   function grab() {
     cells.grabToImage(result => {
@@ -294,21 +310,29 @@ ShellRoot {
 
   property int step: 0
   readonly property var steps: [
-    () => waiter.when(() => ["pair", "short", "named", "many", "kept", "flood"].every(id => trayItem(id)?.icon), "the app's six tray icons are there", next),
+    () => waiter.when(() => ["pair", "short", "named", "many", "kept", "wide", "giant", "flood"].every(id => trayItem(id)?.icon), "the app's eight tray icons are there", next),
     () => {
       same(trayItem("named").icon.startsWith("image://icon/nova-calculator"), true, "a tray icon with a name and a short picture shows the name")
       // One at a time, so that a crash says which.
       pairIcon.source = trayItem("pair").icon
-      waiter.when(() => pairIcon.status === Image.Ready, "a tray icon with a good picture and a short one loads", next)
+      loads([pairIcon], "a tray icon with a good picture and a short one loads")
     },
     () => {
       shortIcon.source = trayItem("short").icon
-      waiter.when(() => shortIcon.status === Image.Ready, "a tray icon with a short picture alone loads", next)
+      loads([shortIcon], "a tray icon with a short picture alone loads")
     },
     () => {
       manyIcon.source = trayItem("many").icon
       keptIcon.source = trayItem("kept").icon
-      waiter.when(() => manyIcon.status === Image.Ready && keptIcon.status === Image.Ready, "tray icons of many pictures load", next)
+      loads([manyIcon, keptIcon], "tray icons of many pictures load")
+    },
+    () => {
+      wideIcon.source = trayItem("wide").icon
+      loads([wideIcon], "a tray icon with a picture over 1024 pixels a side loads")
+    },
+    () => {
+      giantIcon.source = trayItem("giant").icon
+      loads([giantIcon], "a tray icon with a picture of 2147483647 by 2147483647 in 4 bytes loads")
     },
     () => {
       send.exec(notify(sent[0]))
@@ -331,7 +355,7 @@ ShellRoot {
     () => {
       shows(0, [0, 0, 255], "a tray icon's good picture shows, in blue, beside a short one")
       shows(1, [217, 0, 216], "a tray icon with a short picture alone draws Quickshell's stand-in for none")
-      shows(2, [255, 0, 0], "a tray icon's 65th picture is not read: its first 64, in red, show")
+      shows(2, [255, 0, 0], "a tray icon's 65th picture, in green, is not read: its first, in red, shows")
       shows(3, [255, 0, 0], "a tray icon's 17th good picture is not kept: its first 16, in red, show")
       shows(4, [255, 0, 0], "a picture of four channels, 4 bytes past each row, shows its first row in red")
       shows(5, [255, 255, 0], "and its second in yellow, from where the sender put it")
@@ -339,6 +363,8 @@ ShellRoot {
       shows(7, [0, 0, 255], "and its second in blue, from where the sender put it")
       shows(8, [0, 255, 0], "libnotify's picture of three channels, rows padded but the last, shows its first row in green")
       shows(9, [0, 255, 255], "and its second in cyan")
+      shows(10, [255, 0, 0], "a tray icon's picture of 1025 by 1, in green, is dropped: its other, in red, shows")
+      shows(11, [255, 0, 0], "a tray icon's picture of 2147483647 by 2147483647 in 4 bytes is dropped: its other, in red, shows")
       replacer.running = true
       waiter.seconds = 40
       waiter.when(() => replaced, "the app replaces its notification 60 times", next)
@@ -355,6 +381,15 @@ ShellRoot {
 
   function next() {
     steps[step++]()
+  }
+
+  // The next step once <images> have loaded, said as a check: a crash as
+  // one loads ends the run with the one before it the last said.
+  function loads(images, what) {
+    waiter.when(() => images.every(image => image.status === Image.Ready), what, () => {
+      check(true, what)
+      next()
+    })
   }
 
   Component.onCompleted: next()
