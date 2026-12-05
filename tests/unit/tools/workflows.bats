@@ -155,6 +155,7 @@ STRICT_TESTS=(
   "tests/unit/hardware/packages.bats|pacman"
   "tests/unit/hardware/udev.bats|systemd"
   "tests/unit/installer/install.bats|pacman libarchive"
+  "tests/unit/installer/usb.bats|systemd" # systemd-tmpfiles
   "tests/unit/packaging/linux-nova-release.bats|rsync"
   "tests/unit/preview/front.bats|dbus rust" # dbus-run-session, and cargo
   "tests/unit/session/env-d.bats|uwsm"

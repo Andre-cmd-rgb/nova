@@ -714,6 +714,28 @@ STUB
   [ "$(ls -A "$NOVA_USB_ISO_COPIES" | wc -l)" -eq 4 ]
 }
 
+# The recheck of 2026-12-05: a writer stopped hard (the power went) left its
+# copy, 3.7 GB, in /var/tmp until the next nova usb, and every snapshot of
+# / that pacman took meanwhile kept it as long as it was kept. At boot no
+# writer runs, and systemd-tmpfiles takes such folders away then, and
+# never else (a pacman hook's run, say, while a writer copies).
+@test "a copy a writer stopped hard left in /var/tmp goes at the next boot, and only then" {
+  command -v systemd-tmpfiles >/dev/null || needs systemd-tmpfiles
+  local root=$SCRATCH/root copies left
+  # Where the writer makes its folder, and the name it gives it.
+  copies=$(sed -nE 's/^ISO_COPIES=\$\{NOVA_USB_ISO_COPIES:-(\/[^}]+)\}$/\1/p' "$REPO_ROOT/installer/nova-usb")
+  [ "$copies" = /var/tmp ]
+  grep -qF 'mktemp -d -p "$ISO_COPIES" nova-usb-iso.XXXXXX' "$REPO_ROOT/installer/nova-usb"
+  mkdir -p "$root$copies/other" "$root/etc/sudoers.d"
+  left=$(mktemp -d -p "$root$copies" nova-usb-iso.XXXXXX)
+  echo an ISO >"$left/nova-1.0.0-x86_64.iso"
+  systemd-tmpfiles --remove --root="$root" "$REPO_ROOT/data/systemd/tmpfiles.d/nova.conf"
+  [ -f "$left/nova-1.0.0-x86_64.iso" ]
+  systemd-tmpfiles --boot --remove --root="$root" "$REPO_ROOT/data/systemd/tmpfiles.d/nova.conf"
+  [ ! -e "$left" ]
+  [ -d "$root$copies/other" ]
+}
+
 # The recheck of 2026-12-05: a writer's folder is there a moment before it
 # holds the lock on it, and a second writer starting in that moment took it
 # away as a killed writer's, so the first one failed.
