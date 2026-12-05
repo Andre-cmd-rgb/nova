@@ -36,6 +36,7 @@ ShellRoot {
   property real sentAt: 0
   property var heardB: []
   property int heardBefore: 0
+  property int retiringMost: 0
 
   Socket {
     id: appA
@@ -63,6 +64,7 @@ ShellRoot {
     command: ["sh", "-c", [
       "mkdir -p many crafted .local/share/notes && echo t > .local/share/notes/todo.md && ln -sfn .local/share/notes Notes",
       "(cd crafted && for i in 1 2 3 4; do : > \"bcdefghijk$i$(printf 'a%.0s' $(seq 240))\"; done)",
+      "mkdir -p slow && (cd slow && a=$(printf 'a%.0s' $(seq 240)) && i=1000 && while [ $i -lt 1600 ]; do : > \"bcdefghijk$i$a\"; i=$((i + 1)); done)",
       "(cd many && i=0 && while [ $i -lt 1000 ]; do i=$((i + 1)); : > \"Quarterly report for the board 2026 part $i.pdf\"; done)",
       "mkdir -p scratch/docs scratch/empty scratch/locked scratch/Pictures",
       "cd scratch",
@@ -148,6 +150,7 @@ ShellRoot {
       var now = Date.now()
       test.gapWorst = Math.max(test.gapWorst, now - test.gapLast)
       test.gapLast = now
+      test.retiringMost = Math.max(test.retiringMost, picker.retiring)
     }
   }
 
@@ -704,6 +707,43 @@ ShellRoot {
         check(test.gapWorst < 200, "nor does one closed on 4 names made for its 512 globs (" + test.gapWorst + " ms, recheck165)")
       },
       function () { return !appA.connected },
+      // ---- a list slow to read is told no change and not ended as it reads ----
+      function () { appA.connected = true },
+      function () { return appA.connected },
+      function () {
+        // 512 globs of one "*" and 31 letters each, within every rule, on
+        // 600 names of 254 letters: a second or so of reading.
+        var letters = "bcdefghijk", globs = [], run = "a".repeat(28)
+        for (var x = 0; x < 10; x++) for (var y = 0; y < 10; y++) for (var z = 0; z < 10; z++)
+          if (globs.length < 512) globs.push("*" + run + letters[x] + letters[y] + letters[z])
+        say(appA, pick({ folder: test.home + "/slow", filters: [{ name: "Slow", globs: globs }] }))
+      },
+      function () { return !!win() && !!win().folderModel && win().loading() },
+      function () {
+        var w = win()
+        test.gapFrom = Date.now()
+        test.gapLast = test.gapFrom
+        test.gapWorst = 0
+        test.retiringMost = 0
+        gapTimer.running = true
+        w.toggleHidden()
+        w.sortBy(w.sortField)
+      },
+      function () { return Date.now() - test.gapFrom > 300 },
+      function () {
+        win().navigate(test.scratch)
+      },
+      function () { return Date.now() - test.gapFrom > 600 },
+      function () { win().cancel() },
+      function () { return !picker.window && Date.now() - test.gapFrom > 1500 },
+      function () {
+        gapTimer.running = false
+        check(test.gapWorst < 200 && test.retiringMost > 0,
+          "a list slow to read is not told the hidden files, the order nor a new folder, nor ended, as it reads: the shell's longest gap "
+          + test.gapWorst + " ms, at most " + test.retiringMost + " lists done with but still reading (recheck165)")
+      },
+      function () { return !appA.connected && picker.retiring === 0 },
+      function () { check(picker.retiring === 0, "and each is ended once it has read its folder") },
       // ---- the user's own link into a hidden folder ----
       function () { appA.connected = true },
       function () { return appA.connected },
