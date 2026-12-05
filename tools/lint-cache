@@ -56,13 +56,17 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 ALLOWED=$(cat <<'LIST'
 installer/nova-usb	CACHE_ROOT=${XDG_CACHE_HOME:-$USB_HOME/.cache} CACHE_BELOW=nova/usb	the stick's download, gigabytes, which the runtime folder has no room for: each folder entered with no link followed, each file written to a new one of its own; root trusts none of it, but copies the ISO, its .sha256 and .sig into a folder of its own and checks them there (checked_iso)
 src/shell/plugins/panels/network/bin/join-enterprise	edited=$(LC_ALL=C XDG_CACHE_HOME=/dev/null INPUTRC=/dev/null nmcli connection edit uuid "$u" < <(told 8>&- 9>&-) 2>&1) || stop	points nmcli's history at /dev/null, so that nmcli keeps none
-src/theme/src/paths.rs	cache: xdg("XDG_CACHE_HOME", ".cache"),	the theme's previews, thumbnails and adaptive palette: unsafe until theme-hotfix or sec-theme-2 lands (their lines below say why)
+src/theme/src/paths.rs	cache: xdg("XDG_CACHE_HOME", ".cache"),	the theme's previews, thumbnails and adaptive palette, each folder reached through no link (CacheDir), until sec-theme-2 moves them out of the cache
 data/browser/nova-browser-install	--property=DynamicUser=yes --property=CacheDirectory="${BUILD##*/}" \	root's build of the browser, in systemd's /var/cache/private, which no user's app reaches
 src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	a test: an older Nova's catalog in the cache, which must not be read
 src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	the same test's second run
-src/theme/src/picker.rs	let dir = paths.cache.join("thumbnails");	the theme's thumbnails: unsafe until theme-hotfix or sec-theme-2 lands, as its prune follows a link an app put at the folder and deletes the old files where it leads
-src/theme/src/theme.rs	let dir = paths.cache.join("adaptive");	the theme's adaptive palette: unsafe until theme-hotfix or sec-theme-2 lands, as a palette an app wrote is taken as the theme's colours
-src/theme/src/theme.rs	let dir = paths.cache.join("theme-previews");	the theme's previews: unsafe until theme-hotfix or sec-theme-2 lands, as it follows a link an app put at the folder and deletes every other file where it leads
+src/theme/src/picker.rs	let folder = match CacheDir::open(&paths.cache, "thumbnails") {	the theme pickers' thumbnails, reached through no link, the prune removing only the names it makes (CacheDir)
+src/theme/src/theme.rs	let folder = CacheDir::open(&paths.cache, "adaptive")	the adaptive theme's palettes, reached through no link (CacheDir), one kept taken only where it is colours alone
+src/theme/src/theme.rs	let folder = CacheDir::open(&paths.cache, "theme-previews")?;	the theme picker's previews, reached through no link, removing only the names it makes (CacheDir)
+src/theme/tests/cli.rs	[s.root.join("home/.cache/nova"), s.state()]	a test: the theme's folder in the cache, or in the state, whichever it made
+src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova");	a test: a link an app put in the cache, at the previews' folder
+src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova");	a test: a link an app put in the cache, at the thumbnails' folder
+src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova/adaptive");	a test: a palette an app put in the cache, which must be colours alone
 src/cli/bin/nova-doctor	(if .core == null then "" elif .core == .cache then "\(.core) mV" else "\(.core) mV on the core and \(.cache) mV on the cache" end),	jq's .cache, the undervolt of the processor's cache, no folder
 src/shell/alloc/src/lib.rs	c"QML_DISK_CACHE_PATH=/home/u/.cache/quickshell/qmlcache",	a test: a path into the cache in the environment, which the shell's library must not take (lint-patterns: shellenv the test's line, quoted in this list)
 tools/lint-patterns	printf "%s:%d: shellenv: a setting the shell\047s library (src/shell/alloc) answers for the shell alone: set here, it reaches every app the shell starts, and a cache it moves to ~/.cache has the shell load what any app put there; change it in the library, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR	a message of the lint's, which names the cache to say why a setting may not move a cache back there
