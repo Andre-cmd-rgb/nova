@@ -286,6 +286,13 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
     [[ $output == *"nova-apps-autoupdate: Flathub could not be reached: Flathub's apps were not all updated, and a later run tries again"* ]]
     [ ! -e "$XDG_STATE_HOME/nova/flathub-auto-updated" ]
   done
+  # Beside a warning it went past, logged, whose reason would not pass:
+  # none of its failures.
+  flatpak_says \
+    "F: Warning: Treating remote fetch error as non-fatal since app/com.example.Old/x86_64/stable is already installed: Unable to load summary from remote old: GPG signatures found, but none are in trusted keyring" \
+    "Error: Failed to update org.kde.krita: While fetching $OBJECT: [28] Timeout was reached"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
 }
 
 # What passes is read from flatpak's lines for a failure, each of them: a

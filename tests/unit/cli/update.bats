@@ -1458,6 +1458,40 @@ stop_run() { # file arguments...
   fails running "$(cat "$SCRATCH/sleep")"
 }
 
+# A Stop as Flathub's step begins, as the drivers' GL is looked up: seen
+# before flatpak starts, which then never does. TERM is ignored in the run,
+# and so in all it starts, for this test alone: a flatpak started and ended
+# at once (Stop's check as it starts) is then still seen.
+@test "the App Center's Stop just before Flathub's download starts no flatpak" {
+  echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
+  stub nova-apps-install
+  stub nova-flatpak-gl 'touch "$SCRATCH/drivers"; /usr/bin/sleep 1'
+  local status=0
+  (trap '' TERM; stop_run "$SCRATCH/drivers" --apps-only) || status=$?
+  [ "$status" -eq 2 ]
+  [ "$(field state)" = '"cancelled"' ]
+  [ "$(field failed)" = '[]' ]
+  grep -q '^nova-flatpak-gl' "$CALLS"
+  fails grep -q '^flatpak update' "$CALLS"
+}
+
+# A Stop that comes once that look is past, but before the run knows the
+# download's PID, finds none to end: the download is ended as it starts.
+# No signal falls there at will, so a DEBUG trap stands in for Stop's
+# trap, at the line that keeps the PID, in a shell of its own.
+@test "the App Center's Stop as Flathub's download starts, before its PID is known, ends it" {
+  cat >"$SCRATCH/starting" <<'SH'
+source "$1/src/cli/bin/nova-update"
+stop_watch=1
+set -o functrace
+trap '[[ $BASH_COMMAND != "child=\$!" ]] || stop_asked=1' DEBUG
+stoppable bash -c 'sleep 2; touch "$0"' "$2/downloaded" </dev/null >/dev/null 2>&1
+SH
+  run bash "$SCRATCH/starting" "$REPO_ROOT" "$SCRATCH"
+  [ "$status" -eq 143 ]
+  [ ! -e "$SCRATCH/downloaded" ]
+}
+
 @test "the App Center's Stop never cuts a root step short: it goes through, and Flathub's are left" {
   echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
   build_chrome
