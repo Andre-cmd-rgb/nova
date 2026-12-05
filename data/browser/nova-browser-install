@@ -57,18 +57,33 @@ WAITS=(180 900 3600 3600)
 
 say() { printf 'nova-browser-install: %s\n' "$*" >&2; }
 
+# The words that run a command as <account> (AS): setpriv with its uid and
+# group, no other group, and no privilege to gain back through a setuid
+# program. Not runuser or su: each opened a PAM session for the account
+# (pam_systemd, a "session opened" in the journal) every few minutes while
+# Chrome waited, offline too (the review of 2026-12-04, W4).
+as_account() { # account
+  local uid gid
+  IFS=: read -r _ _ uid gid _ < <(getent passwd "$1") || return 1
+  [[ $uid =~ ^[0-9]+$ && $gid =~ ^[0-9]+$ ]] || return 1
+  AS=(setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs --)
+}
+
 # The Flatpak apps among the desktop entries in <folder> that open web
 # links, a line each. Flatpak's exports are links into its apps' own
 # folders, read through them; what is not a file in the end (a FIFO, a
 # device, a socket) is skipped, never opened: find's -xtype, and grep -D
 # skip, which opens none of them. The account's are read as the account
-# (runuser, as --record writes for it): it can plant anything there, and
+# (as_account, as --record writes for it): it can plant anything there, and
 # root once read it all, a link to a device opened as root and a FIFO
 # hanging the job for good (security sweep, 2026-12-04). All of it in 20
 # seconds or not at all.
 web_apps() { # folder [account]
   local -a as=()
-  [[ -z ${2:-} ]] || as=(runuser -u "$2" --)
+  if [[ -n ${2:-} ]]; then
+    as_account "$2" || return 0
+    as=("${AS[@]}")
+  fi
   timeout -k 5 20 "${as[@]}" find "$1" -maxdepth 1 -name '*.desktop' -xtype f \
     -exec grep -lsD skip -E '^MimeType=(.*;)?x-scheme-handler/https(;|$)' -- {} + 2>/dev/null |
     sed -nE 's|^.*/([^/]+)\.desktop$|\1|p' || true
@@ -235,7 +250,7 @@ main() {
   fi
   rm -f -- "$PENDING"
   finish
-  runuser -u "$account" -- env -u XDG_STATE_HOME HOME="$home" "$BIN/nova-apps-install" --record "$APP" "$commit" ||
+  { as_account "$account" && "${AS[@]}" env -u XDG_STATE_HOME HOME="$home" "$BIN/nova-apps-install" --record "$APP" "$commit"; } ||
     say "Chrome is in, but its recipe's commit was not remembered for $account"
   say "Chrome is installed"
 }

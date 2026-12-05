@@ -617,3 +617,18 @@ EOF
   done < <(elevations)
   [ "${#wrong[@]}" -eq 0 ] || { printf 'installs, mounts or runs a file as root: %s\n' "${wrong[@]}"; false; }
 }
+
+# A root program that acts as an account does it with setpriv, which opens
+# no session for it: runuser and su open a PAM one, which
+# nova-browser-install's timer did every few minutes (the review of
+# 2026-12-04, W4).
+@test "no program run as root switches to an account through PAM, as runuser or su do" {
+  local path file found wrong=()
+  while IFS= read -r path; do
+    file=$ROOT$path
+    [[ -f $file ]] && head -n 1 "$file" | grep -q bash || continue
+    found=$(code_of "$file" | grep -nE "${W}(runuser|su)${E}" || true)
+    [[ -z $found ]] || wrong+=("$path: $found")
+  done < <(root_set)
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+}

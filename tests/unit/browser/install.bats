@@ -30,7 +30,7 @@ setup() {
   note getent '[[ $2 == ada ]] && echo "ada:x:1000:1000:Ada:/home/ada:/bin/bash"' "$SCRATCH/bin/getent"
   # As the account: its Flatpak exports are read through it, here as the
   # test's own account.
-  note runuser '[[ ${4:-} != find ]] || { shift 3; exec "$@"; }' "$SCRATCH/bin/runuser"
+  note setpriv 'while (($#)) && [[ $1 != -- ]]; do shift; done; shift; [[ ${1:-} != find ]] || exec "$@"' "$SCRATCH/bin/setpriv"
   note systemctl '' "$SCRATCH/bin/systemctl"
   # NetworkManager: a connection that is not metered.
   note busctl 'echo "u 4"' "$SCRATCH/bin/busctl"
@@ -167,7 +167,33 @@ finished() {
   run timeout 60 "$REPO_ROOT/data/browser/nova-browser-install"
   [ "$status" -eq 0 ]
   [[ $output == *"a browser went in since the install (org.example.Web)"* ]]
-  grep -qxF -- "runuser -u ada -- find $mine -maxdepth 1 -name *.desktop -xtype f -exec grep -lsD skip -E ^MimeType=(.*;)?x-scheme-handler/https(;|\$) -- {} +" "$CALLS"
+  grep -qxF -- "setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs -- find $mine -maxdepth 1 -name *.desktop -xtype f -exec grep -lsD skip -E ^MimeType=(.*;)?x-scheme-handler/https(;|\$) -- {} +" "$CALLS"
+}
+
+# W4 of the review of 2026-12-04: what ran as the account went through
+# runuser, a PAM session for it (pam_systemd, a "session opened" in the
+# journal) every few minutes while Chrome waited, offline too. setpriv
+# opens none: the account's uid and group, no other group, and no new
+# privilege.
+@test "what runs as the account opens no PAM session for it, offline or online" {
+  local mine=$SCRATCH/home/ada/.local/share/flatpak/exports/share/applications
+  note getent "[[ \$2 == ada ]] && echo 'ada:x:1001:1002:Ada:$SCRATCH/home/ada:/bin/bash'" "$SCRATCH/bin/getent"
+  mkdir -p "$mine"
+  local tool
+  for tool in runuser su sudo; do note "$tool" 'exit 1' "$SCRATCH/bin/$tool"; done
+  # Offline: the exports are read as the account all the same.
+  note curl 'exit 6' "$SCRATCH/bin/curl"
+  run installer
+  [ "$status" -eq 0 ]
+  grep -q "^setpriv --reuid=1001 --regid=1002 --clear-groups --no-new-privs -- find $mine " "$CALLS"
+  # Online: built, installed, and remembered for the account.
+  note curl '' "$SCRATCH/bin/curl"
+  : >"$CALLS"
+  run installer
+  [ "$status" -eq 0 ]
+  grep -q "^setpriv --reuid=1001 --regid=1002 --clear-groups --no-new-privs -- env -u XDG_STATE_HOME HOME=$SCRATCH/home/ada $NOVA_BIN/nova-apps-install --record google-chrome $COMMIT\$" "$CALLS"
+  [[ $output != *"was not remembered"* ]]
+  fails grep -qE '^(runuser|su|sudo) ' "$CALLS"
 }
 
 @test "online: built by a user of its own, installed as an update's packages are, remembered for the account, and the file goes" {
@@ -185,7 +211,7 @@ finished() {
   grep -q -- "--setenv=SRCDEST=$NOVA_BROWSER_BUILD/src" "$CALLS"
   grep -q -- "$NOVA_BIN/nova-apps-install google-chrome" "$CALLS"
   grep -qx "nova-update-apply --packages-only --package $PACKAGE" "$CALLS"
-  grep -qx "runuser -u ada -- env -u XDG_STATE_HOME HOME=/home/ada $NOVA_BIN/nova-apps-install --record google-chrome $COMMIT" "$CALLS"
+  grep -qx -- "setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs -- env -u XDG_STATE_HOME HOME=/home/ada $NOVA_BIN/nova-apps-install --record google-chrome $COMMIT" "$CALLS"
   [ ! -e "$NOVA_BROWSER_PENDING" ]
   [[ $output == *"Chrome is installed"* ]]
   # The downloads and the package go once it is in.
@@ -271,7 +297,7 @@ finished() {
   [[ $output == *"Chrome built, but did not go in; it is tried again in 3 minutes"* ]]
   [ -e "$NOVA_BROWSER_PENDING" ]
   [ -e "$PACKAGE" ]
-  fails grep -q 'runuser .*--record' "$CALLS"
+  fails grep -q 'setpriv .*--record' "$CALLS"
   later
   note nova-update-apply '' "$NOVA_BIN/nova-update-apply"
   run installer
