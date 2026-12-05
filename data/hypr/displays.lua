@@ -609,6 +609,35 @@ function displays.switch(name, on)
   hl.monitor(rule)
 end
 
+-- A display's scale from the scale keys or the bar's Display menu
+-- (nova-hyprland-monitor-scaling), through hyprctl eval, for that display
+-- alone: the rule it goes by now (Settings', a profile's, yours, or the one
+-- worked out for it) at the new scale, by its make, model and serial, and
+-- where it was, not "auto". The displays are settled after it, so an
+-- arrangement is fitted to the new size and nothing else moves. nova monitor
+-- keeps the scale in Settings for the next load.
+function displays.set_scale(name, scale)
+  scale = tonumber(scale)
+  if not scale or scale <= 0 then return end
+  local all = hl.get_monitors({ all = true }) or {}
+  local display
+  for _, each in ipairs(all) do
+    if each.name == name then display = each end
+  end
+  if not display then return end
+  local rule
+  for _, spec in ipairs(made) do
+    if names(spec.output, display) and spec.disabled ~= true then rule = copy(spec) end
+  end
+  rule = rule or displays.rule_for(display, all) or copy(rules_made.catch_all or nova_catch_all)
+  rule.output, rule.scale, rule.disabled = displays.key(display, all), scale, nil
+  hl.monitor(rule)
+  -- The rule just made takes the place of the one that put the display
+  -- where its arrangement has it: put them all there again.
+  placed_before = {}
+  displays.settle()
+end
+
 -- ------------------------------------------------------------- workspaces
 
 -- A display's workspaces go back to it when it comes back, the one it

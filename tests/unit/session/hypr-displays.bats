@@ -734,3 +734,37 @@ return {
   [ ! -e "$SCRATCH/ran" ]
   [ "$output" = "monitor {mode=preferred,output=,position=auto,scale=auto}" ]
 }
+
+# The scale keys and the bar's scale (nova-hyprland-monitor-scaling), through
+# hyprctl eval, as it writes the call (tests/unit/cli/monitor-scaling.bats).
+scale_call() { # display mode scale
+  echo "if nova and nova.displays and nova.displays.set_scale then nova.displays.set_scale(\"$1\", $3) else hl.monitor({ output = \"$1\", mode = \"$2\", position = \"auto\", scale = $3 }) end"
+}
+
+@test "the scale key changes that display alone, where it is, and the displays are settled after it" {
+  local lenovo="desc:Lenovo Group Limited L27h-4A UPHTD4K5"
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "eDP-1", mode = "3840x2400@60", position = "0x0", scale = 2, transform = 0 })
+hl.monitor({ output = "'"$lenovo"'", mode = "2560x1440@99.95", position = "1920x0", scale = 1, transform = 0 })
+if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["'"$lenovo"'"] = "1920x0" }) end'
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')
+    print('-- the scale key on the panel')
+    $(scale_call eDP-1 3840x2400@60 1.6)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  # The panel at 1.6 where Settings has it, not "auto"; the L27h-4A against
+  # its new right edge.
+  [ "$(sed -n '/^-- the scale key/,$p' <<<"$output" | grep 'output=eDP-1' | head -1)" = "monitor {mode=3840x2400@60,output=eDP-1,position=0x0,scale=1.6,transform=0}" ]
+  [ "$(last_positions)" = "$lenovo 2400x0
+eDP-1 0x0" ]
+  fails grep -q 'position=auto,scale=1.6' <<<"$output"
+  # A display with no rule of its own: its worked-out rule at the new scale,
+  # by its make, model and serial, nothing for its port.
+  rm "$TOGGLES/display-settings.lua"
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')
+    print('-- the scale key on the L27h-4A')
+    $(scale_call DP-5 2560x1440@99.946 1.25)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(sed -n '/^-- the scale key/{n;p}' <<<"$output")" = "monitor {mode=2560x1440@99.95,output=$lenovo,position=auto,scale=1.25}" ]
+  fails grep -q 'output=DP-5' <<<"$output"
+}

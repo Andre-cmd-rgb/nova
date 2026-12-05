@@ -366,16 +366,21 @@ cmd_reset() {
   hyprctl reload >/dev/null
 }
 
-# What the bar's Display menu changed live, kept for a display Settings has
-# settings for, so the next reload does not take it back: nova-hyprland-
-# monitor-scaling's scale.
+# What the scale keys and the bar's Display menu changed live
+# (nova-hyprland-monitor-scaling's scale), kept for that display so the next
+# load of the config does not take it back: in its settings, or, for a
+# display Settings keeps none for, in new ones at the mode it shows, placed
+# as Hyprland places it ("auto"), so it moves nowhere it would not.
 cmd_remember() { # <display> scale <value>
-  local name=${1:-} value=${3:-} live key
-  [[ ${2:-} == scale && $value =~ ^[0-9]+([.][0-9]+)?$ && -f $SAVED ]] || return 0
+  local name=${1:-} value=${3:-} live key kept entry
+  [[ ${2:-} == scale && $value =~ ^[0-9]+([.][0-9]+)?$ ]] || return 0
   live=$(monitors)
   key=$(key_of "$live" "$name")
-  [[ -n $key ]] && jq -e --arg key "$key" 'has($key)' "$SAVED" >/dev/null || return 0
-  save "$(jq -c --arg key "$key" --argjson s "$value" '.[$key].scale = $s' "$SAVED")"
+  [[ -n $key ]] || return 0
+  kept=$([[ -f $SAVED ]] && jq -c 'if type == "object" then . else {} end' "$SAVED" 2>/dev/null || echo '{}')
+  entry=$(jq -c --arg key "$key" '.[$key] // empty' <<<"$kept")
+  [[ -n $entry ]] || entry=$(entry_now "$live" "$name" | jq -c '.position = "auto"')
+  save "$(jq -c --arg key "$key" --argjson entry "$entry" --argjson s "$value" '.[$key] = ($entry | .scale = $s)' <<<"$kept")"
 }
 
 main() {

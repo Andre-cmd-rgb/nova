@@ -335,12 +335,20 @@ given_live() { # [from]
   grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "2560x0", scale = 1.6 })' "$CALLS"
 }
 
-@test "remember: the bar's scale is kept for a display Settings has settings for, and only then" {
-  run cmd_remember eDP-1 scale 1.6
-  [ ! -e "$saved" ]
+@test "remember: the bar's scale is kept for that display, in its settings or in new ones placed as Hyprland places it" {
+  # Settings keeps nothing for the Dell: new settings, at the mode it shows,
+  # at "auto", so it moves nowhere it would not.
+  run cmd_remember DP-2 scale 1.25
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '."desc:Dell Inc. DELL U2724D 7XQ1234" | [.mode, .position, .scale, .transform]' "$saved")" = '["2560x1440@59.95","auto",1.25,0]' ]
+  grep -qxF 'hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", mode = "2560x1440@59.95", position = "auto", scale = 1.25, transform = 0 })' "$rules"
+  # The panel, kept where Settings has it: only its scale changes.
   cmd_set eDP-1 scale 2
   cmd_keep
   cmd_remember eDP-1 scale 1.6
-  [ "$(jq '."eDP-1".scale' "$saved")" = 1.6 ]
+  [ "$(jq -c '."eDP-1" | [.position, .scale]' "$saved")" = '["0x0",1.6]' ]
   grep -qF 'scale = 1.6,' "$rules"
+  # Anything but a scale is not kept.
+  run cmd_remember eDP-1 scale big
+  [ "$(jq '."eDP-1".scale' "$saved")" = 1.6 ]
 }
