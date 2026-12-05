@@ -649,11 +649,16 @@ copy_file() { # file copy max
 # A writer killed before its cleanup ran (SIGKILL, the power cut) left its
 # copy of the ISO behind, gigabytes for /var/tmp's month. Each writer holds
 # a lock on its folder for as long as it runs, and the next takes away every
-# such folder of root's that no writer holds (the review of 2026-12-04, N1).
+# such folder of root's that no writer holds (the review of 2026-12-04, N1),
+# and that has not changed for ten minutes: a writer's folder is there a
+# moment before its lock is (mktemp, then flock), and a second writer
+# starting in that moment took the first one's away (the recheck of
+# 2026-12-05).
 drop_old_copies() {
   local dir
   for dir in "$ISO_COPIES"/nova-usb-iso.*; do
     [[ -d $dir && ! -L $dir && $(stat -c '%u %a' -- "$dir") == "$EUID 700" ]] || continue
+    [[ -n $(find "$dir" -maxdepth 0 -mmin +10 2>/dev/null) ]] || continue
     flock -n "$dir" true 2>/dev/null || continue
     rm -rf --one-file-system -- "$dir"
   done
