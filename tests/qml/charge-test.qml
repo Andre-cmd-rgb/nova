@@ -37,7 +37,6 @@ ShellRoot {
   FileView { id: holdFile; path: Quickshell.env("HOME") + "/battery-empty.hold"; blockWrites: true; printErrors: false }
   Process { id: remover }
   property int asked: 0
-  property real since: 0
 
   function calls() {
     callsFile.reload()
@@ -117,12 +116,12 @@ ShellRoot {
 
   function go() {
     if (step === 0) {
-      // Half a second for a read that should not come.
-      if (++tries < 10) return
-      tries = 0
+      // A read of the limit would have begun as Charge was made, or once it
+      // watches Battery Life's folder: none is running, and none has run.
+      if (!waitFor(Charge.learnedWatched)) return
       check(!Charge.present && Charge.level === 0 && Charge.percent === 0 && !Charge.resting,
         "with no battery, nothing to show")
-      check(calls().length === 0 && !Charge.limited, "nor any limit read")
+      check(!Charge.limitRead.running && calls().length === 0 && !Charge.limited, "nor any limit read")
       Charge.ipc.limitChanged()
       step = 1
     } else if (step === 1) {
@@ -156,7 +155,6 @@ ShellRoot {
       learnedFile.setText("battery\tMaker Pack_1 2895 90090000\nfull\t91120000\nempty\t11.18\nruns\t2\nhibernate\t14.40\n")
       step = 5
     } else if (step === 5) {
-      // The calls file is read a turn behind what is written to it.
       if (!waitFor(Charge.empty > 0 && calls().indexOf("nova-battery empty --json") >= 0)) return
       check(Math.abs(Charge.empty - 0.1118) < 1e-9 && Math.abs(Charge.hibernateAt - 0.144) < 1e-9,
         "Battery Life's file, followed as it is written, and read through nova battery empty --json")
@@ -195,11 +193,12 @@ ShellRoot {
       step = 10
     } else if (step === 10) {
       if (remover.running || !waitFor(!Charge.learnedThere)) return
-      since = Date.now()
       step = 11
     } else if (step === 11) {
-      // Past the second look WatchedFile takes after a change.
-      if (Date.now() - since < 500) return
+      // Past the second look WatchedFile takes after a change: every change
+      // it heard answered, and its timer for one more look run out.
+      const watched = Charge.learnedFile
+      if (!waitFor(watched.answered === watched.heard && !watched.again.running)) return
       check(Charge.learnedRead.running, "  (the read still running well after the file went)")
       remover.command = ["rm", "-f", holdFile.path]
       remover.running = true
