@@ -43,7 +43,9 @@ jobs:
       # process a test stops stays a zombie, which `kill -0` still finds, so
       # a test waiting for it to end waits out its time (settings-search on
       # 12-04). Arch's sway carries cap_sys_nice, and exec fails without it.
-      options: --init --cap-add=SYS_NICE
+      # CAP_SYS_RESOURCE: for the step that checks nova-powerd's trigger as
+      # root has it; the steps run as builder have no capability at all.
+      options: --init --cap-add=SYS_NICE --cap-add=SYS_RESOURCE
     # Some 15 minutes; up to 10 more on a run that builds Quickshell (a new
     # Qt, a library it links with a new soname, or a change to
     # packaging/quickshell), and 5 on one that builds Qt SVG (a new Qt, or a
@@ -232,6 +234,18 @@ jobs:
           sudo -u builder -H cargo fmt --check
           sudo -u builder -H cargo clippy --locked --workspace --all-targets -- -D warnings
           sudo -u builder -H cargo test --locked --workspace
+
+      # nova-powerd's CPU-pressure trigger, set by root with CAP_SYS_RESOURCE,
+      # as nova-powerd runs: opened with the capability set aside, a
+      # one-second trigger, which only a holder of it may set, is refused, so
+      # the kernel never polls for nova-powerd's in a thread of its own
+      # (src/power/daemon/src/wake.rs). The test fails where it cannot check,
+      # so a plain cargo test leaves it out. Root's build in a folder of its
+      # own, out of builder's.
+      - name: nova-powerd's trigger, as root
+        run: |
+          env CARGO_TARGET_DIR=/tmp/root-target cargo test --locked -p nova-powerd -- \
+            --ignored --exact wake::tests::the_trigger_is_set_as_any_user_s_even_by_root
 
       # NOVA_STRICT_TESTS: a test that needs what this machine lacks (a tool,
       # a program built from Nova's Rust; test_helper.bash's needs) fails here
