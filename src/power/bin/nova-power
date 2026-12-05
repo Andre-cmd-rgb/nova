@@ -1390,14 +1390,20 @@ usb_behind_powered_hub() {
 }
 
 # Whether a display other than the computer's own panel (eDP, LVDS, DSI) is
-# connected, on any card.
+# connected, on any card: its connector says so, and has the display's EDID.
+# A travel hub's HDMI converter can say "connected" with nothing in its port,
+# and then no EDID comes through it. Its modes would tell nothing: the kernel
+# gives a connected connector without an EDID modes of its own (1024x768).
+# Both files are the kernel's copies, read with no probe of the display.
 external_display_connected() {
-  local connector
+  local connector header
   for connector in "$DRM"/card*-*; do
     case ${connector##*/} in
     card*-eDP-* | card*-LVDS-* | card*-DSI-*) continue ;;
     esac
-    [[ $(cat "$connector/status" 2>/dev/null) == connected ]] && return 0
+    [[ $(cat "$connector/status" 2>/dev/null) == connected ]] || continue
+    header=$(od -An -tx1 -N8 "$connector/edid" 2>/dev/null)
+    [[ ${header//[[:space:]]/} == 00ffffffffffff00 ]] && return 0
   done
   return 1
 }

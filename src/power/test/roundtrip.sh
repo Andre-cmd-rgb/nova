@@ -818,10 +818,20 @@ plug 0 0
 mkdir -p "$DRM/card1-HDMI-A-1" "$DRM/card2-DP-5"
 echo connected >"$DRM/card1-eDP-1/status"; echo disconnected >"$DRM/card1-HDMI-A-1/status"
 echo disconnected >"$DRM/card2-DP-5/status"
+# The monitor's EDID, as far as its header; the HDMI port has none.
+printf '\0\377\377\377\377\377\377\0' >"$DRM/card2-DP-5/edid"; : >"$DRM/card1-HDMI-A-1/edid"
 usb_pm_battery
 chk "on battery, no display but the laptop's: input behind a self-powered hub sleeps" \
   "$(cat "$SYS_USB"/{3-4.1,3-4.2,3-4.3.1}/power/control | paste -sd' ')" "auto auto auto"
 usb_pm_ac
+# A travel hub's HDMI converter that says connected with nothing in its
+# port: no EDID comes through it, and it is no desk (recheck 168).
+echo connected >"$DRM/card1-HDMI-A-1/status"
+usb_pm_battery
+chk "  nor with a connector that says connected and has no EDID" \
+  "$(cat "$SYS_USB"/{3-4.1,3-4.2,3-4.3.1}/power/control | paste -sd' ')" "auto auto auto"
+usb_pm_ac
+echo disconnected >"$DRM/card1-HDMI-A-1/status"
 echo connected >"$DRM/card2-DP-5/status"
 usb_pm_battery
 chk "on battery alone, the receiver in the laptop sleeps" "$(cat "$SYS_USB/3-1/power/control")" "auto"
