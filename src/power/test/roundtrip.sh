@@ -910,6 +910,56 @@ echo e0 >"$SYS_USB/3-4/bmAttributes"
 usb_pm_ac
 ppd_systemctl
 
+# A USB-C monitor plugged in on battery alone, through nova-power's dispatch
+# as udev runs it (99-nova-power.rules), not its functions called by hand:
+# the monitor's port has `look` put down for the card's next run (the
+# display is the discrete card's), and each device bound in its hub runs
+# `usb-added`, which lets it sleep on battery alone but keeps input behind a
+# monitor's hub awake while a display is connected, and never lets a device
+# sleep with a charger in, a USB-C one on the battery's policy too. Both
+# halves take effect on the one plug, and each command is checked for root
+# outside the lock and gated to the P1 like udev's others: a merge that kept
+# one branch's dispatch lines and not the other's fails here. Each refusal
+# is noted rather than an exit, so the checks are seen and the command's own
+# lines still run on the stand-in files.
+sed -n '/^cmd=\${1:-/,$p' "$TOOL" >"$T/dispatch.sh"
+dispatch() { # command args...: the dispatch's refusals, a line each
+  (
+    die() { echo "$*"; }
+    systemctl() { echo "systemctl $*"; }
+    waitpid() { echo "waitpid $*"; }
+    policy_machine() { return "${P1:-0}"; }
+    eval "$(sed -n -e '/^on_ac()/p' -e '/^power_side() {/,/^}/p' "$T/lib.sh")"
+    NOVA_POWER_LOCKED=1
+    . "$T/dispatch.sh"
+  ) 2>&1
+}
+partner=/devices/platform/USBC000:00/typec/port0/port0-partner
+receiver() { cat "$SYS_USB/3-4.1/power/control" "$SYS_USB/3-4.1/power/autosuspend_delay_ms" | paste -sd' '; }
+USB_C_CHARGER=battery; plug 0 0; rm -f "$USB_PM_STATE" "$DGPU_LOOK" "$DGPU_EVENT"
+echo disconnected >"$DRM/card2-DP-5/status"; echo on >"$SYS_USB/3-4.1/power/control"
+out=$(dispatch look "$partner"; dispatch usb-added 3-4.1)
+chk "a USB-C monitor on battery alone: its look and its hub's input, outside the lock" \
+  "$out" "look requires root (udev runs it)"$'\n'"usb-added requires root (udev runs it)"
+chk "  the look put down for the card's next run" \
+  "$(cat "$DGPU_LOOK") $([[ -e $DGPU_EVENT ]] && echo event)" "$partner event"
+chk "  its hub's input sleeps, its display not lit yet" "$(receiver)" "auto 10000"
+usb_pm_ac; echo connected >"$DRM/card2-DP-5/status"
+dispatch usb-added 3-4.1 >/dev/null
+chk "  bound with the display lit: awake"       "$(receiver)" "on 2000"
+echo disconnected >"$DRM/card2-DP-5/status"; plug 0 1
+dispatch usb-added 3-4.1 >/dev/null
+chk "  with the monitor's USB-C power, on the battery's policy: awake" "$(receiver)" "on 2000"
+plug 0 0; rm -f "$DGPU_LOOK" "$DGPU_EVENT" "$USB_PM_STATE"
+echo on >"$SYS_USB/3-4.1/power/control"; echo 2000 >"$SYS_USB/3-4.1/power/autosuspend_delay_ms"
+out=$(dispatch display-changed; dispatch gpu-wait)
+chk "  display-changed and gpu-wait outside the lock too" "$out" \
+  "display-changed requires root (udev runs it)"$'\n'"systemctl --no-block start nova-power.service"$'\n'"gpu-wait requires root (nova-power-gpu-logout@.service runs it)"$'\n'"gpu-wait wants the PID of a process to wait for, not ''"
+out=$(P1=1 dispatch look "$partner"; P1=1 dispatch usb-added 3-4.1; P1=1 dispatch display-changed; P1=1 dispatch gpu-wait 1)
+chk "  and on another computer, none does anything" \
+  "$out $(receiver) $([[ -e $DGPU_LOOK || -e $DGPU_EVENT ]] && echo look)" " on 2000 "
+usb_pm_ac; ppd_systemctl
+
 # ------------------------------------------------------- a display on the card
 #
 # A laptop's external ports can be the discrete card's (the P1's USB-C,
