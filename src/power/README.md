@@ -177,7 +177,7 @@ Two other devices resume badly and are worth knowing about, though neither gates
 
 #### The opt-in knobs
 
-The tunables are read from the hardware profile's drop-ins in `/etc/nova/power.conf.d/*.conf`, then from `/etc/nova/power.conf`, which wins. `nova-power` reads them at each run, and `nova-powerd` again within a second of a change to any of those files, with no restart (`systemctl reload nova-powerd` asks at once). The remaining knobs are **opt-in**, in `/etc/nova/power.conf`. `PL1_ON_BAT`, `PL2_ON_BAT` and `CPU_MAX_PCT_ON_BAT` do nothing while `nova-powerd` runs, which is the default: its tiers set those registers.
+The tunables are read from the hardware profile's drop-ins in `/etc/nova/power.conf.d/*.conf`, then from `/etc/nova/power.conf`, which wins. `nova-power` reads them at each run, and `nova-powerd` again at its next look after a change to any of those files, a second away while anything moves and five at most once all is still, with no restart (`systemctl reload nova-powerd` asks at once). A side `nova-power` applies ends its wait at once, by the rename that puts `/run/nova-power.source` in place. The remaining knobs are **opt-in**, in `/etc/nova/power.conf`. `PL1_ON_BAT`, `PL2_ON_BAT` and `CPU_MAX_PCT_ON_BAT` do nothing while `nova-powerd` runs, which is the default: its tiers set those registers.
 
 ```sh
 PL1_ON_BAT=30                # sustained CPU power limit on battery, in watts

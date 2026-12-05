@@ -7,9 +7,11 @@
 //   readable once tasks have waited for a CPU for 20 ms of two seconds. A
 //   build of as many jobs as the CPUs has threads makes its own tasks wait at
 //   once.
-// - **A plug or an unplug, or a boost**: the udev rule touches
-//   /run/nova-powerd.mains, and `nova power boost` writes or removes
-//   /run/nova-power.boost, which an inotify watch on /run sees.
+// - **A plug or an unplug, a side applied, or a boost**: the udev rule
+//   touches /run/nova-powerd.mains, nova-power puts /run/nova-power.source
+//   in place by a rename at each side it applies (modes.rs), a USB-C desk's
+//   too, and `nova power boost` writes or removes /run/nova-power.boost,
+//   which an inotify watch on /run sees.
 // - **A change of mode**: power-profiles-daemon writes the platform profile,
 //   and the kernel notifies the file's readers (sysfs_notify), which poll()
 //   hears as POLLPRI.
@@ -33,7 +35,7 @@ use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crate::paths::{BOOST, MAINS_MARKER, PLATFORM_PROFILE};
+use crate::paths::{BOOST, MAINS_MARKER, PLATFORM_PROFILE, SOURCE};
 use crate::sysfs::say;
 
 // The CPU pressure trigger: 20 ms of waiting for a CPU in a two-second
@@ -317,8 +319,11 @@ fn open_pressure(path: &Path) -> std::io::Result<File> {
     opened
 }
 
+// The files a wait ends at, each in /run, the one folder watched.
+const MARKERS: [&str; 3] = [BOOST, MAINS_MARKER, SOURCE];
+
 // An inotify watch on /run's entries: the markers are written, touched,
-// created and removed there.
+// created, removed and renamed onto there.
 fn watch_markers(dir: &Path) -> std::io::Result<File> {
     // SAFETY: no pointers.
     let fd = unsafe { inotify_init1(CLOEXEC | NONBLOCK) };
@@ -339,7 +344,7 @@ fn watch_markers(dir: &Path) -> std::io::Result<File> {
 
 // Reads the watch's events, all there are: whether one was a marker's.
 fn marker_touched(watch: &mut File) -> bool {
-    let names = [BOOST, MAINS_MARKER].map(|p| {
+    let names = MARKERS.map(|p| {
         Path::new(p)
             .file_name()
             .map(|n| n.as_bytes().to_vec())
@@ -491,7 +496,29 @@ mod tests {
         assert_eq!(waker.wait(Duration::from_millis(20)), Woke::Time);
         std::fs::remove_file(dir.join("nova-power.boost")).unwrap();
         assert_eq!(waker.wait(Duration::from_secs(5)), Woke::Event);
+        // nova-power's side, as source_applied puts it in place: the file
+        // beside it written does not wake, its rename onto the name does.
+        std::fs::write(dir.join("nova-power.source.tmp"), "ac\n").unwrap();
+        assert_eq!(waker.wait(Duration::from_millis(20)), Woke::Time);
+        std::fs::rename(
+            dir.join("nova-power.source.tmp"),
+            dir.join("nova-power.source"),
+        )
+        .unwrap();
+        assert_eq!(waker.wait(Duration::from_secs(5)), Woke::Event);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // Each marker in the one folder the daemon watches.
+    #[test]
+    fn every_marker_is_in_run() {
+        for marker in MARKERS {
+            assert_eq!(
+                Path::new(marker).parent(),
+                Some(Path::new("/run")),
+                "{marker}"
+            );
+        }
     }
 
     // A long wait is waited on the wakes, and ends at the first; a second's

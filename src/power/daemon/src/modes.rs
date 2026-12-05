@@ -130,7 +130,9 @@ impl IGpu {
 // 2026-12-05 they did disagree: the daemon decided for itself, from the
 // settings it had read at its start, and kept the battery's limits under a
 // USB_C_CHARGER=ac added after it, with nova-power, the shell and Settings
-// all plugged in. The file is on tmpfs, and read every poll for nothing.
+// all plugged in. The file is on tmpfs, and read every poll for nothing;
+// nova-power puts it in place by a rename, which ends a long wait (wake.rs),
+// so a side applied is the governor's at once.
 //
 // Before nova-power's first run at boot there is no such file, and until
 // then the mains supply alone decides, with no rule for USB-C. Reading its

@@ -183,9 +183,11 @@ fn read_config(dir: impl AsRef<Path>, file: impl AsRef<Path>) -> HashMap<String,
 /// The settings files as they are, to tell when they change: each one read,
 /// by name, inode, size and change times. A file added, removed, written or
 /// put in place by a rename changes it; another file in the folder does not.
-/// Polled by the main loop, so a change takes effect within a second with no
-/// restart and no reload asked for (on 2026-12-05 a drop-in added under a
-/// running daemon was never read). A stat is all it costs, and no EC read.
+/// Looked at by the main loop at each of its looks, so a change takes effect
+/// at the next, a second away while anything moves and five at most once
+/// all is still (pace.rs), with no restart and no reload asked for (on
+/// 2026-12-05 a drop-in added under a running daemon was never read). A stat
+/// is all it costs, and no EC read.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Stamp(Vec<(PathBuf, Option<[i64; 6]>)>);
 

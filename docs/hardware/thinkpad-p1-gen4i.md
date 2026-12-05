@@ -1401,10 +1401,11 @@ itself, from the `USB_C_CHARGER` it had read at its start. Now `nova-power`
 alone decides the side, and `nova-powerd` follows the one it applied, in
 `/run/nova-power.source`, as the shell's power modes already did; it falls
 back on the mains supply only before `nova-power`'s first run at boot.
-`nova-powerd` also reads its settings again within a second of a change to
-`/etc/nova/power.conf` or a drop-in (a stamp of the files, polled), and
-`nova power status` says the side applied rather than the one it would
-apply now. Settings' readout takes the side from the governor's own state
+`nova-powerd` also reads its settings again at its next look after a change
+to `/etc/nova/power.conf` or a drop-in (a stamp of the files, polled), five
+seconds at most once all is still (fact 64), wakes at the rename that puts
+the side `nova-power` applied in place, and `nova power status` says the
+side applied rather than the one it would apply now. Settings' readout takes the side from the governor's own state
 while it runs, so its words and the limits beside them are for one side.
 
 Review 172 (12-05) found the hub alone too wide. A travel hub that passes a
