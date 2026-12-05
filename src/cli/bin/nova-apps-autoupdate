@@ -140,15 +140,20 @@ lock_held() {
 }
 
 # Whether nova update, or nova apps update, runs in a terminal of this
-# session. Not nova update --check, the look at what waits that the bar and
-# Settings take (nova-update-check), which changes nothing: it would put a
-# run off, and pass a failure as Nova's update begun.
+# session: the script itself, as the kernel runs it (bash, then the
+# script's path), or under its own name. No other program with such a path
+# on its command line: an editor open on Nova's source, or less on the
+# script, would put every run off for as long as it is open, and pass
+# every failure. Nor a process gone since pgrep found it, whose command
+# line is empty. Not nova update --check, the look at what waits that the
+# bar and Settings take (nova-update-check), which changes nothing: it
+# would put a run off, and pass a failure as Nova's update begun.
 updating_here() {
   local pid arg
   local -a args
   for pid in $(nova-session-pgrep -f -- '/nova-(update|apps-update)( |$)' 2>/dev/null); do
     mapfile -d '' -t args 2>/dev/null <"/proc/$pid/cmdline" || continue
-    ((${#args[@]})) || continue
+    is_update "${args[0]-}" || { [[ ${args[0]-} =~ ^(.*/)?(ba)?sh$ ]] && is_update "${args[1]-}"; } || continue
     for arg in "${args[@]}"; do
       [[ $arg != --check ]] || continue 2
     done
@@ -156,6 +161,8 @@ updating_here() {
   done
   return 1
 }
+
+is_update() { [[ $1 == */nova-update || $1 == */nova-apps-update ]]; }
 
 # Why a run would be in the way, or would cost, now; nothing when it may go.
 held_by() {
