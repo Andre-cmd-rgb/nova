@@ -86,6 +86,17 @@ autoupdate() { "$REPO_ROOT/src/cli/bin/nova-apps-autoupdate" "$@"; }
   fails grep -q '^flatpak update --system' "$CALLS"
 }
 
+@test "a day kept with a time ahead of now holds no update off" {
+  # Written while the clock was a day ahead, and put right since: it would
+  # hold every update off until the clock came to it.
+  mkdir -p "$XDG_STATE_HOME/nova"
+  echo $(($(date +%s) + 86400)) >"$XDG_STATE_HOME/nova/flathub-auto-updated"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  grep -q '^flatpak update --user' "$CALLS"
+  [ "$(cat "$XDG_STATE_HOME/nova/flathub-auto-updated")" -le "$(date +%s)" ]
+}
+
 @test "turned off, a run does nothing" {
   autoupdate off
   run autoupdate --run
