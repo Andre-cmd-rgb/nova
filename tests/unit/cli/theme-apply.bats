@@ -603,6 +603,31 @@ argv() { grep -vE '^[[:space:]]*//' "$1" | sed -E 's/,([[:space:]]*\})/\1/' | jq
   [ "$(ls -A "$NOVA_GREETER_DIR" | sort | tr '\n' ' ')" = 'background chromium.theme colors.toml shell.toml ' ]
 }
 
+# A palette file nova-theme could not make ended the greeter's step (set -e)
+# before the background and the backdrop, and the greeter kept an older
+# background. Every step runs now, and the apply fails at the end.
+@test "a greeter file that cannot be made stops neither the background nor the backdrop" {
+  export NOVA_GREETER_DIR=$SCRATCH/greeter
+  mkdir -p "$NOVA_GREETER_DIR"
+  stub getent "echo \"user:x:$UID:$UID::$HOME:/bin/bash\""
+  stub nova-theme 'case $1 in
+    greeter-file) [[ $2 != colors.toml ]] || exit 1; echo "made $2" ;;
+    greeter-copy) cat -- "$2" ;;
+    *) echo light ;;
+  esac'
+  write_file "$NOVA_GREETER_DIR/background" 'an older photo'
+  write_file "$SCRATCH/photo.jpg" 'a photo'
+  ln -s "$SCRATCH/photo.jpg" "$XDG_STATE_HOME/nova/current/background"
+  write_file "$XDG_STATE_HOME/nova/current/backdrop.ppm" 'P6 the backdrop'
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 1 ]
+  [ "$(cat "$NOVA_GREETER_DIR/background")" = 'a photo' ]
+  [ "$(cat "$NOVA_GREETER_DIR/backdrop.ppm")" = 'P6 the backdrop' ]
+  [ "$(cat "$NOVA_GREETER_DIR/shell.toml")" = 'made shell.toml' ]
+  [ "$(cat "$NOVA_GREETER_DIR/chromium.theme")" = 'made chromium.theme' ]
+  [ ! -e "$NOVA_GREETER_DIR/colors.toml" ]
+}
+
 # The backdrop is nova-theme's own file in the state folder. One that is a
 # link, to an SSH key, was copied through it into the mirror, readable by
 # all; it is refused now, and the greeter keeps no older backdrop either.
