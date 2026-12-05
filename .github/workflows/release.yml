@@ -199,11 +199,13 @@ jobs:
           name: packages-whisper-cpp
           path: out/pkgs/*.pkg.tar.zst
 
-  # Hyprland with Nova's patch, at Arch's pkgrel and Nova's revision of it
+  # Hyprland with Nova's patches, at Arch's pkgrel and Nova's revision of it
   # (packaging/hyprland). Built only while the snapshot's Hyprland is the
-  # version the patch is for: a newer one is released as Arch's, without
-  # xwayland:scale, until the patch is moved onto it, rather than holding the
-  # release up. 45 CPU-minutes, some 15 to 20 on a hosted runner, once per snapshot.
+  # build the PKGBUILD is made from, or a rebuild of it whose packaging is
+  # the same but for its pkgrel (tools/hyprland-check): another version, or
+  # Arch's recipe changed, is released as Arch's, without the patches, until
+  # they are moved onto it, rather than holding the release up. 45
+  # CPU-minutes, some 15 to 20 on a hosted runner, once per snapshot.
   hyprland:
     needs: pin
     runs-on: ubuntu-latest
@@ -217,7 +219,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: out/pkgs
-          key: hyprland-${{ needs.pin.outputs.snapshot }}-${{ hashFiles('packaging/hyprland/**', 'tools/build-package', 'tools/ci-setup') }}
+          key: hyprland-${{ needs.pin.outputs.snapshot }}-${{ hashFiles('packaging/hyprland/**', 'tools/hyprland-check', 'tools/build-package', 'tools/ci-setup') }}
       - name: Build hyprland
         if: steps.built.outputs.cache-hit != 'true'
         env:
@@ -225,19 +227,21 @@ jobs:
         run: |
           tools/ci-setup --date "$ARCH_DATE"
           chown -R builder:builder "$GITHUB_WORKSPACE"
-          arch=$(pacman -Si hyprland | sed -n 's/^Version *: //p')
-          ours=$(sed -n 's/^pkgver=//p' packaging/hyprland/PKGBUILD)
-          if [[ ${arch%-*} != "$ours" || ! ${arch##*-} =~ ^[0-9]+$ ]]; then
-            echo "::warning::Arch's Hyprland is $arch and packaging/hyprland is for $ours: this release has Arch's, without xwayland:scale, until the patch is moved onto it (docs/packaging.md)"
-            exit 0
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          if why=$(tools/hyprland-check --write); then
+            echo "$why"
+            tools/build-package packaging/hyprland out/pkgs
+          else
+            case $? in
+              1) echo "::warning::$why; this release has Arch's, without Nova's patches (xwayland:scale among them)" ;;
+              *) exit 1 ;; # no answer: tools/hyprland-check said why
+            esac
           fi
-          sed -i "s/^pkgrel=[0-9]*\./pkgrel=${arch##*-}./" packaging/hyprland/PKGBUILD
-          tools/build-package packaging/hyprland out/pkgs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-hyprland
           path: out/pkgs/*.pkg.tar.zst
-          if-no-files-found: ignore # a newer Hyprland in Arch: none built
+          if-no-files-found: ignore # Arch's Hyprland released: none built
 
   # Qt SVG with Nova's patch (packaging/qt6-svg): an SVG drawn as a picture
   # reads no file it names. Built only while the snapshot's qt6-svg is the

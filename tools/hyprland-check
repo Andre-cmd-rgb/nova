@@ -1,0 +1,108 @@
+#!/bin/bash
+# hyprland-check: whether Nova's Hyprland may take the place of Arch's in
+# the snapshot, and at what pkgrel.
+#
+#   tools/hyprland-check [--write] [--arch-git <url>]
+#
+# packaging/hyprland is Arch's PKGBUILD at one build, <pkgver>-<n>, with
+# Nova's patches, and its pkgrel says which: n, a dot, then Nova's revision
+# (1.10). Arch raises its pkgrel when a library Hyprland links changes its
+# soname (0.57.0-2 and -3, 0.57.2-2): Nova's is then built against the
+# snapshot's libraries and numbered after Arch's (2.10), or pacman would
+# keep Arch's build on a system that has it. But Arch raises it as well
+# when it changes the recipe (0.54.2-2 changed a dependency, 0.56.2-3 split
+# hyprpm out), and a build of the older recipe numbered after Arch's would
+# take its place without the change. So Nova's takes Arch's pkgrel only
+# while Arch's packaging at that build is the one at n, but for the pkgrel:
+# every file of Arch's git (<url>, its tags <pkgver>-<pkgrel>) the same,
+# but .SRCINFO, which makepkg writes from the PKGBUILD, and those the build
+# does not read (.nvchecker.toml, REUSE.toml, licenses). A pkgrel of
+# Arch's with a dot (2.1) cannot be followed by Nova's revision, as makepkg
+# takes one dot alone.
+#
+# Arch's build is the one pacman's sync database has (pacman -Si
+# extra/hyprland: a release's snapshot). --write writes the pkgrel Nova's
+# is built at into packaging/hyprland/PKGBUILD. --arch-git is Arch's git of
+# Hyprland's packaging, gitlab.archlinux.org's by default.
+#
+# Says on stdout whether Nova's is built, and exits 0 when it is, 1 when it
+# is not (another version, or another recipe); 2 when the PKGBUILD's
+# pkgrel is not Arch's and a revision, pacman knows no hyprland, or Arch's
+# git does not answer or lacks a build's tag.
+set -euo pipefail
+
+usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
+broken() { echo "hyprland-check: $*" >&2; exit 2; }
+
+write='' git_url=https://gitlab.archlinux.org/archlinux/packaging/packages/hyprland.git
+while (($#)); do
+  case $1 in
+    --write) write=1; shift ;;
+    --arch-git) (($# >= 2)) || usage; git_url=$2; shift 2 ;;
+    *) usage ;;
+  esac
+done
+recipe=$(cd "$(dirname "$0")/.." && pwd)/packaging/hyprland/PKGBUILD
+
+# The PKGBUILD's version, as makepkg reads it.
+read -r epoch pkgver pkgrel < <(env -i PATH="$PATH" CARCH=x86_64 bash -c \
+  'source "$1" >/dev/null 2>&1; printf "%s %s %s\n" "${epoch:--}" "$pkgver" "$pkgrel"' bash "$recipe")
+[[ $epoch == - ]] || broken "packaging/hyprland/PKGBUILD has an epoch, which Arch's Hyprland has not"
+[[ $pkgrel =~ ^([0-9]+)\.([0-9]+)$ ]] ||
+  broken "pkgrel=$pkgrel in packaging/hyprland/PKGBUILD is not Arch's pkgrel, a dot, and Nova's revision (1.10)"
+base=${BASH_REMATCH[1]} rev=${BASH_REMATCH[2]}
+
+# In C, as pacman's labels are translated.
+arch=$(LC_ALL=C pacman -Si extra/hyprland 2>/dev/null | sed -n 's/^Version *: //p') || true
+[[ -n $arch ]] || broken "pacman knows no hyprland"
+arch_rel=${arch##*-}
+
+not_novas() { # why
+  echo "hyprland-check: Arch's Hyprland is $arch, $1: not Nova's, until packaging/hyprland is moved onto it (docs/packaging.md, hyprland)"
+  exit 1
+}
+[[ ${arch%-*} == "$pkgver" ]] || not_novas "and packaging/hyprland is for $pkgver"
+[[ $arch_rel =~ ^[0-9]+$ ]] || not_novas "whose pkgrel has a dot, which Nova's revision cannot follow (makepkg takes one)"
+
+if ((10#$arch_rel != 10#$base)); then
+  # Arch's two builds, from its git, compared file by file.
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  git init -q --bare "$work/git"
+  from=$pkgver-$base to=$pkgver-$arch_rel
+  GIT_TERMINAL_PROMPT=0 git -C "$work/git" fetch -q --depth=1 --no-tags -- "$git_url" \
+    "refs/tags/$from:refs/tags/$from" "refs/tags/$to:refs/tags/$to" 2>"$work/err" ||
+    broken "Arch's git of Hyprland's packaging gave no builds $from and $to ($git_url): $(tr '\n' ' ' <"$work/err")"
+  # Read whole first: a git that fails here stops the check, where a loop
+  # reading from it would have found no file changed.
+  files=$(git -C "$work/git" diff --name-only "refs/tags/$from" "refs/tags/$to" --) ||
+    broken "Arch's git of Hyprland's packaging could not compare $from and $to"
+  changed=()
+  while IFS= read -r file; do
+    [[ -n $file ]] || continue
+    case $file in
+      .SRCINFO | .nvchecker.toml | REUSE.toml | LICENSE | LICENSE.* | LICENSES/*) ;;
+      PKGBUILD)
+        # Its pkgrel aside.
+        if ! cmp -s <(git -C "$work/git" show "refs/tags/$from:PKGBUILD" | grep -v '^pkgrel=') \
+          <(git -C "$work/git" show "refs/tags/$to:PKGBUILD" | grep -v '^pkgrel='); then
+          changed+=("$file")
+        fi
+        ;;
+      *) changed+=("$file") ;;
+    esac
+  done <<<"$files"
+  if ((${#changed[@]})); then
+    printf -v list '%s, ' "${changed[@]}"
+    not_novas "whose packaging is not the one of $from, the build packaging/hyprland is made from (${list%, })"
+  fi
+  how="a rebuild of $from, the build packaging/hyprland is made from"
+else
+  how="the build packaging/hyprland is made from"
+fi
+
+rel=$((10#$arch_rel)).$rev
+if [[ -n $write ]]; then
+  sed -i "s/^pkgrel=.*/pkgrel=$rel/" "$recipe"
+fi
+echo "hyprland-check: Arch's Hyprland is $arch, $how: Nova's is $pkgver-$rel"

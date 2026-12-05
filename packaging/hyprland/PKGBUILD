@@ -122,11 +122,14 @@
 # pacman takes a package from the first repository that has it, and [nova]
 # comes first in pacman.conf, so this is the one installed; being newer than
 # Arch's build of the same pkgrel, it replaces Arch's on a system that had
-# it, as an ordinary update. The release workflow writes Arch's pkgrel from
-# the snapshot (Arch raises it when a library Hyprland links changes its
-# soname), and builds this only while pkgver is the snapshot's: a newer
-# Hyprland in Arch is released as Arch's, unpatched, until the patches are
-# moved onto it (docs/packaging.md has how).
+# it, as an ordinary update. The pkgrel's first part names Arch's build this
+# is made from (0.57.2-1, its packaging commit above). The release workflow
+# builds this only while the snapshot's Hyprland is that build, or a rebuild
+# of it whose packaging is the same but for its pkgrel (Arch raises it when
+# a library Hyprland links changes its soname), and then at Arch's pkgrel
+# (tools/hyprland-check): another version, or a later build of Arch's whose
+# recipe changed, is released as Arch's, unpatched, until this is moved
+# onto it (docs/packaging.md has how).
 
 pkgname=hyprland
 pkgver=0.57.2
