@@ -211,12 +211,16 @@ jobs:
       # stalls cannot hold the job: after three tries the check goes on
       # without Flathub, with a warning, as a Flathub out of reach is no fault
       # of the push. It then checks every recipe, and the front page's apps
-      # where Arch's catalog names them alike. The file Flathub is added from
-      # is checked offline (tests/unit/apps/flathub-repo.bats), so a broken
-      # one does not pass here as an outage. recipes.yml, which the release,
+      # where Arch's catalog names them alike. What would be the push's fault
+      # does not pass here as an outage: flatpak itself is run first, and one
+      # missing or broken (the Tools step installs it) stops the step; the
+      # file Flathub is added from is checked offline
+      # (tests/unit/apps/flathub-repo.bats). recipes.yml, which the release,
       # a candidate and daily.yml run, still stops without Flathub.
       - name: The App Center's recipes
         run: |
+          sudo -u builder -H timeout -k 10 120 flatpak --version ||
+            { echo "::error title=The App Center's recipes::flatpak itself does not run, so Flathub cannot be fetched; the Tools step installs it"; exit 1; }
           flathub() { sudo -u builder -H env FLATPAK_USER_DIR=/tmp/flathub timeout -k 10 120 flatpak --user "$@"; }
           catalog=(--flathub /tmp/flathub)
           for attempt in 1 2 3; do
