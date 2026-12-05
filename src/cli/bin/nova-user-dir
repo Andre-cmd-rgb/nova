@@ -7,11 +7,14 @@
 # nova-user-dir <NAME> [<home>]: the folder XDG_<NAME>_DIR names in
 # user-dirs.dirs (in ${XDG_CONFIG_HOME:-<home>/.config}, <home> being $HOME
 # unless one is given), else the folder of its usual name in the home:
-# PICTURES is ~/Pictures. The file is read, never run, as a shell would run
-# it once sourced: a value is "$HOME/<path>", "$HOME" or a whole path, as
-# xdg-user-dirs-update writes it, and anything else ($(…), a word with no /)
-# counts as none. An app that may write ~/.config (a Flatpak given
-# xdg-config) could otherwise run a command in every script that sourced it.
+# PICTURES is ~/Pictures. The file is read as text, never run, as a shell
+# that sourced it would run it: a value is "$HOME/<path>", "$HOME" or a
+# whole path, as xdg-user-dirs-update writes it, the rest of it the very
+# characters written (a $(…) in a path is part of a folder's name, not a
+# command), and anything else (a value that starts with $(…) or `, a word
+# with no /) counts as none. An app that may write ~/.config (a Flatpak
+# given xdg-config) could otherwise run a command in every script that
+# sourced it.
 #
 # nova-user-dir --publish <file> <folder> <name>: <file>, made in a folder
 # of the caller's own, moved into <folder> as <name>, or as <name> with -2,
