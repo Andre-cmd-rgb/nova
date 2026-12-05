@@ -1,0 +1,26 @@
+#!/bin/bash
+# bats-report: bats' report of a run, as TAP with the file of each test, for
+# tools/skips-check, which matches a skip by its file and its words.
+#
+#   BATS_REPORT_FILENAME=report.tap bats --report-formatter "$PWD/tools/bats-report" --output <dir> <tests...>
+#
+# (make test BATS_REPORT=<dir> runs it so.) bats hands a report formatter
+# its own stream: TAP, with a "suite <file>" line before each file's tests
+# and a "begin <n> <name>" line before each test. This writes all of it but
+# the begin lines, each file named from the folder bats was run in
+# (tests/unit/cli/doctor.bats, as tests/unit/allowed-skips.txt names it).
+# bats' own TAP report has no file: a skip there is known by its words
+# alone, which any test may say.
+set -euo pipefail
+
+usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
+(($# == 0)) || usage
+
+here=${BATS_CWD:-$PWD}/
+while IFS= read -r line; do
+  case $line in
+    'begin '*) ;;
+    'suite '*) printf 'suite %s\n' "${line#"suite $here"}" ;;
+    *) printf '%s\n' "$line" ;;
+  esac
+done
