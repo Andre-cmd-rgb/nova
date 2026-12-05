@@ -42,7 +42,9 @@
 # the file picker, the image picker or Quick Look: a download, a photo. It
 # is read the same way, 64 MiB at most within 3 s, and its size read from
 # its header, nothing of it decoded: one that says it is past 16384 by
-# 16384 pixels is refused at once. A picture kept as it is stays so when
+# 16384 pixels is refused at once, and one a decoder would read as another
+# size (a GIF's frame past its screen, a JPEG marker libjpeg reads
+# otherwise) is of a size unknown. A picture kept as it is stays so when
 # its header says it is twice the room a side at most (4 times <px>
 # squared pixels), as Qt decodes that at the room's size sooner than
 # anything would draw it smaller. Any other is drawn as a PNG of <px> a
@@ -152,7 +154,8 @@ sys.exit(1)
 
 # python3 -I -c "$PICTURE_SIZE" <file>: a PNG's, a JPEG's, a GIF's, a
 # WebP's, a BMP's or an XPM's width and height, by its header alone, nothing
-# of it decoded, on a line (each 2^31 at most); 1 for none.
+# of it decoded, on a line (each 2^31 at most); 1 for none, and for one a
+# decoder would read as another size (a GIF's frame past its screen).
 PICTURE_SIZE='
 import re, struct, sys
 def say(w, h):
@@ -165,7 +168,25 @@ with open(sys.argv[1], "rb") as f:
     if head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
         say(*struct.unpack(">II", head[16:24]))
     if head[:6] in (b"GIF87a", b"GIF89a"):
-        say(*struct.unpack("<HH", head[6:10]))
+        # Its logical screen, when every frame is inside it: Qt decodes a
+        # frame whole, past the screen too, and shows the screen.
+        w, h = struct.unpack("<HH", head[6:10])
+        data = head + f.read()
+        at = 13 + (3 << ((data[10] & 7) + 1) if data[10] & 0x80 else 0)
+        while at < len(data) and data[at] != 0x3B:
+            if data[at] == 0x21:
+                at += 2
+            elif data[at] == 0x2C and at + 10 <= len(data):
+                x, y, fw, fh, flags = struct.unpack("<HHHHB", data[at + 1:at + 10])
+                if x + fw > w or y + fh > h:
+                    sys.exit(1)
+                at += 11 + (3 << ((flags & 7) + 1) if flags & 0x80 else 0)
+            else:
+                sys.exit(1)
+            while at < len(data) and data[at]:
+                at += data[at] + 1
+            at += 1
+        say(w, h)
     if head[:4] == b"RIFF" and head[8:12] == b"WEBP" and len(head) >= 30:
         if head[12:16] == b"VP8X":
             say(1 + int.from_bytes(head[24:27], "little"), 1 + int.from_bytes(head[27:30], "little"))
