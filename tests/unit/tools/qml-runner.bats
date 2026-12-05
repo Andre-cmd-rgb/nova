@@ -9,7 +9,11 @@
 # line as it ends: qs writes that file on a thread of its own, and under
 # load a test that had passed failed as "(exit 0)", its last lines and DONE
 # missing. And it runs qs with its crash handler off, so that a test that
-# crashes Quickshell leaves no crash reporter, or shell started again, behind.
+# crashes Quickshell leaves no crash reporter, or shell started again, behind,
+# and tells it the uid root's files show as where no uid is root's
+# (NOVA_TEST_ROOT_UID), as bin/join-enterprise's tests do: in the tests'
+# sandbox, without it, no certificate a test gives the network panel is one
+# only root and the user can change.
 # A test that says NEEDS is skipped only when nothing went wrong before it.
 
 load ../test_helper
@@ -60,6 +64,13 @@ ok   b-test (1 checks)" ]
   run runner handler
   [ "$status" -eq 0 ]
   [ "$output" = "ok   handler-test (1 checks)" ]
+}
+
+@test "a test's qs is told the uid root's files show as where no uid is root's, the overflow uid (NOVA_TEST_ROOT_UID)" {
+  printf '// env: NOVA_TEST_ROOT_UID=%s\n// says: ok   one\n// says: DONE\n' "$(</proc/sys/kernel/overflowuid)" >"$SCRATCH/qml/root-uid-test.qml"
+  run runner root-uid
+  [ "$status" -eq 0 ]
+  [ "$output" = "ok   root-uid-test (1 checks)" ]
 }
 
 # A process a test left running (a command it started detached) writes into
