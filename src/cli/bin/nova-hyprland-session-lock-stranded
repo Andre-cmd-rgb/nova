@@ -15,14 +15,16 @@ set -euo pipefail
 # shell asks nothing behind it (its lock service's sessionOpen).
 #
 # Exits 0 stranded, 1 unlocked, 2 when it cannot be told. The caller passes its
-# own pid: a shell that crashed starts again in the same process. NOVA_PROC
-# stands in for /proc in the tests.
+# own pid: a shell that crashed starts again in the same process.
+# In the tests NOVA_SESSION_PROC stands in for /proc, as it does for
+# nova-session-pgrep, which finds the processes read here. (NOVA_PROC is the
+# made-up computer tools/screenshots gives its session, with no processes.)
 if [[ -z ${1:-} ]]; then
   echo "Usage: nova-hyprland-session-lock-stranded <own-pid>" >&2
   exit 2
 fi
 own=$1
-proc=${NOVA_PROC:-/proc}
+proc=${NOVA_SESSION_PROC:-/proc}
 
 # Unlocked, and cannot tell, are the answer as they are.
 nova-hyprland-session-locked || exit

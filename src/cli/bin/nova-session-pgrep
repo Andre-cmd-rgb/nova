@@ -21,8 +21,13 @@
 # Flatpak's scope (app-flatpak-<id>-<n>.scope, which Flatpak names and
 # nothing in the sandbox can change) is none of the session's. The rest of
 # the session is not one slice: nova-launch's apps are in app.slice,
-# Hyprland, Xwayland and the shell in session.slice. NOVA_PROC points it at
-# a fixture /proc (tests/unit/cli/session-pgrep.bats).
+# Hyprland, Xwayland and the shell in session.slice.
+#
+# NOVA_SESSION_PROC points it at a fixture /proc for the session's processes
+# (tests/unit/cli/session-pgrep.bats). It is a seam of its own, not NOVA_PROC:
+# tools/screenshots gives its whole session NOVA_PROC, a made-up computer's
+# /proc with no processes in it, and the processes pgrep found there were
+# looked for in that, and none was the session's.
 #
 # Prints their process IDs, as pgrep does; with --signal, sends them the
 # signal instead, as pkill does. Exits 1 when there are none, as both do.
@@ -39,8 +44,8 @@ fi
 (($# > 0)) || { echo "Usage: nova-session-pgrep [--signal SIG] pgrep-options... pattern" >&2; exit 2; }
 
 # As root, no test seam: the /proc it reads is the computer's.
-((EUID != 0)) || unset NOVA_PROC
-proc=${NOVA_PROC:-/proc}
+((EUID != 0)) || unset NOVA_SESSION_PROC
+proc=${NOVA_SESSION_PROC:-/proc}
 
 # <pid> is in a Flatpak's sandbox, or gone: its cgroup has a Flatpak's scope
 # on its path, or cannot be read.

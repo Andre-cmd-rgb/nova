@@ -150,7 +150,7 @@ window() { # width [side]
 
 @test "session lock: stranded only while no other locker runs" {
   echo '[{"name": "eDP-1", "solitaryBlockedBy": ["LOCK"]}]' >"$HYPR/monitors.json"
-  export NOVA_PROC=$SCRATCH/proc
+  export NOVA_SESSION_PROC=$SCRATCH/proc
   stub nova-session-pgrep 'echo 100'
   run nova-hyprland-session-lock-stranded 100
   [ "$status" -eq 0 ]
@@ -164,11 +164,13 @@ window() { # width [side]
 
 @test "session lock: a Quickshell that only speaks to a shell is no locker, another shell is" {
   echo '[{"name": "eDP-1", "solitaryBlockedBy": ["LOCK"]}]' >"$HYPR/monitors.json"
-  export NOVA_PROC=$SCRATCH/proc
-  mkdir -p "$NOVA_PROC"/{200,300,400}
-  printf 'qs\0ipc\0-n\0-p\0/usr/share/nova/shell\0call\0--\0lock\0state\0' >"$NOVA_PROC/300/cmdline"
-  printf 'quickshell\0kill\0-p\0/usr/share/nova/shell\0--any-display\0' >"$NOVA_PROC/400/cmdline"
-  printf 'quickshell\0-n\0-p\0/usr/share/nova/shell\0' >"$NOVA_PROC/200/cmdline"
+  # The processes' /proc, which nova-session-pgrep found them in; NOVA_PROC is
+  # the made-up computer tools/screenshots gives its session, with none.
+  export NOVA_SESSION_PROC=$SCRATCH/proc NOVA_PROC=$SCRATCH/computer
+  mkdir -p "$NOVA_SESSION_PROC"/{200,300,400} "$NOVA_PROC"
+  printf 'qs\0ipc\0-n\0-p\0/usr/share/nova/shell\0call\0--\0lock\0state\0' >"$NOVA_SESSION_PROC/300/cmdline"
+  printf 'quickshell\0kill\0-p\0/usr/share/nova/shell\0--any-display\0' >"$NOVA_SESSION_PROC/400/cmdline"
+  printf 'quickshell\0-n\0-p\0/usr/share/nova/shell\0' >"$NOVA_SESSION_PROC/200/cmdline"
   stub nova-session-pgrep 'printf "100\n300\n400\n"'
   run nova-hyprland-session-lock-stranded 100
   [ "$status" -eq 0 ]

@@ -67,6 +67,17 @@ teardown() {
   [ "$output" = "$ours" ]
 }
 
+# tools/screenshots gives its whole session NOVA_PROC, a made-up computer's
+# /proc with no processes in it: the processes pgrep found were looked for
+# there, and none was the session's.
+@test "a made-up computer's /proc in NOVA_PROC is not where the session's processes are read" {
+  mkdir -p "$SCRATCH/computer"
+  echo 'MemTotal: 32000000 kB' >"$SCRATCH/computer/meminfo"
+  NOVA_PROC=$SCRATCH/computer run "$PGREP" -x novasleeper
+  [ "$status" -eq 0 ]
+  [ "$output" = "$ours" ]
+}
+
 # A fixture /proc for the cgroup check: pgrep stands in, naming its
 # processes, each with an environment and a cgroup of the fixture's.
 fixture_process() { # pid cgroup [home]
@@ -91,14 +102,14 @@ fixture_process() { # pid cgroup [home]
   mkdir -p "$SCRATCH/fixture-bin"
   printf '#!/bin/bash\ncat "%s"\n' "$SCRATCH/pids" >"$SCRATCH/fixture-bin/pgrep"
   chmod +x "$SCRATCH/fixture-bin/pgrep"
-  run env NOVA_PROC="$SCRATCH/proc" PATH="$SCRATCH/fixture-bin:$PATH" "$PGREP" -x slurp
+  run env NOVA_SESSION_PROC="$SCRATCH/proc" PATH="$SCRATCH/fixture-bin:$PATH" "$PGREP" -x slurp
   [ "$status" -eq 0 ]
   [ "$output" = "101
 103
 107" ]
   # None but a Flatpak's: none, as pgrep says it.
   printf '%s\n' 102 104 >"$SCRATCH/pids"
-  run env NOVA_PROC="$SCRATCH/proc" PATH="$SCRATCH/fixture-bin:$PATH" "$PGREP" -x slurp
+  run env NOVA_SESSION_PROC="$SCRATCH/proc" PATH="$SCRATCH/fixture-bin:$PATH" "$PGREP" -x slurp
   [ "$status" -eq 1 ]
   [ -z "$output" ]
 }
