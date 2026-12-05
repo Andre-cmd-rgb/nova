@@ -153,9 +153,10 @@ CONF
 
 pw() { timeout 10 "${run_env[@]}" "$@"; }
 
-# An output as a USB device's sound shows to WirePlumber, or the laptop's.
-sink() { # name [bus] [priority]
-  pw pw-cli create-node adapter "{ factory.name = support.null-audio-sink node.name = $1 media.class = Audio/Sink object.linger = true audio.position = [ FL FR ] priority.session = ${3:-1000} ${2:+device.bus = $2} }" >/dev/null
+# An output as a USB device's sound shows to WirePlumber (a headset's with
+# its form factor), or the laptop's.
+sink() { # name [bus] [priority] [form-factor]
+  pw pw-cli create-node adapter "{ factory.name = support.null-audio-sink node.name = $1 media.class = Audio/Sink object.linger = true audio.position = [ FL FR ] priority.session = ${3:-1000} ${2:+device.bus = $2} ${4:+device.form-factor = $4} }" >/dev/null
 }
 unplug() { # name
   local id
@@ -179,29 +180,34 @@ default_is() { # name
   return 1
 }
 
-@test "WirePlumber loads it; a dock's sound plugged in is the default, unplugged the one before, and the user's choice stays" {
+@test "WirePlumber loads it; a USB headset plugged in is the default, unplugged the one before, and the user's choice stays; a dock's sound is no new output" {
   wireplumber_up
   sink nova_speaker_tuning "" 1009
   default_is nova_speaker_tuning
   choose nova_speaker_tuning
-  sink dock usb 900
-  default_is dock
-  unplug dock
-  default_is nova_speaker_tuning
-  sink dock usb 900
-  default_is dock
-  choose nova_speaker_tuning
-  default_is nova_speaker_tuning
-  unplug dock
-  sink dock usb 900
+  # A dock's own sound, its jack perhaps empty, of a higher priority even.
+  sink dock usb 1109
   sleep 0.5
   default_is nova_speaker_tuning
-  sink headset usb 800
+  sink headset usb 900 headset
   default_is headset
+  unplug headset
+  default_is nova_speaker_tuning
+  sink headset usb 900 headset
+  default_is headset
+  choose nova_speaker_tuning
+  default_is nova_speaker_tuning
+  unplug headset
+  sink headset usb 900 headset
+  sleep 0.5
+  default_is nova_speaker_tuning
+  sink headphones usb 800 headphone
+  default_is headphones
   # What was offered is kept across restarts, a moment later.
-  local _
-  for _ in {1..50}; do grep -qx 'dock=usb' "$SCRATCH/home/.local/state/wireplumber/nova-new-output" 2>/dev/null && break; sleep 0.1; done
-  grep -qx 'dock=usb' "$SCRATCH/home/.local/state/wireplumber/nova-new-output"
+  local state=$SCRATCH/home/.local/state/wireplumber/nova-new-output _
+  for _ in {1..50}; do grep -qx 'headphones=headset' "$state" 2>/dev/null && break; sleep 0.1; done
+  grep -qx 'headset=headset' "$state"
+  ! grep -q '^dock=' "$state"
   ! grep -i 'new-output' "$SCRATCH/wireplumber.log" | grep -i 'error\|fail\|warn'
 }
 
@@ -213,7 +219,7 @@ default_is() { # name
   sink nova_speaker_tuning "" 1009
   choose nova_speaker_tuning
   default_is nova_speaker_tuning
-  sink dock usb 900
+  sink headset usb 900 headset
   sleep 1
   default_is nova_speaker_tuning
 }
@@ -318,15 +324,35 @@ with_current() { # name node-props [device-id route]
   [ "${lines[1]}" = 'selected alsa_output.pci-0000_c4_00.1.hdmi-stereo-extra2' ]
 }
 
-@test "a dock's own sound, or a USB headset: new; a dock's display before its sound" {
-  look "{ nodes = { $SPEAKERS, { [\"node.name\"] = \"alsa_output.usb-Lenovo_ThinkPad_Dock_USB_Audio-00.analog-stereo\", [\"device.bus\"] = \"usb\", [\"priority.session\"] = \"1009\" } } }"
-  [ "${lines[1]}" = 'selected alsa_output.usb-Lenovo_ThinkPad_Dock_USB_Audio-00.analog-stereo' ]
-  : >"$STATE"
-  look "{ $(nvidia L27h-4A yes | sed 's/^nodes = { /nodes = { { ["node.name"] = "alsa_output.usb-Dock-00.analog-stereo", ["device.bus"] = "usb", ["priority.session"] = "1009" }, /') }"
+# A dock's own sound: an ALSA output on USB, of no form factor; and its
+# display's.
+DOCK='{ ["node.name"] = "alsa_output.usb-Lenovo_ThinkPad_Dock_USB_Audio-00.analog-stereo", ["device.api"] = "alsa", ["device.bus"] = "usb", ["priority.session"] = "1109" }'
+with_dock() { # [monitor-available]
+  nvidia L27h-4A "${1:-yes}" | sed "1s|^nodes = { |selected = \"nova_speaker_tuning\", nodes = { $DOCK, |"
+}
+
+@test "a USB headset is a new output; a dock's own sound, a USB DAC or speaker is not" {
+  look "{ selected = \"nova_speaker_tuning\", nodes = { $SPEAKERS, $DOCK } }"
+  [ "$output" = 'selected nova_speaker_tuning' ]
+  [ ! -s "$STATE" ]
+  look "{ selected = \"nova_speaker_tuning\", nodes = { $SPEAKERS, { [\"node.name\"] = \"alsa_output.usb-Topping_D10s-00.analog-stereo\", [\"device.bus\"] = \"usb\", [\"device.form-factor\"] = \"speaker\" } } }"
+  [ "$output" = 'selected nova_speaker_tuning' ]
+  look "{ selected = \"nova_speaker_tuning\", nodes = { $SPEAKERS, { [\"node.name\"] = \"alsa_output.usb-Logitech_USB_Headset-00.analog-stereo\", [\"device.bus\"] = \"usb\", [\"device.form-factor\"] = \"headset\" } } }"
+  [ "${lines[1]}" = 'selected alsa_output.usb-Logitech_USB_Headset-00.analog-stereo' ]
+  grep -qx 'alsa_output.usb-Logitech_USB_Headset-00.analog-stereo=headset' "$STATE"
+}
+
+@test "a dock's display and its own sound, in one look or two: the sound ends on the display" {
+  look "{ $(with_dock) }"
   [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
-  grep -q '^alsa_output.usb-Dock-00.analog-stereo=usb$' "$STATE"
-  look "{ $(nvidia L27h-4A yes | sed 's/^nodes = { /nodes = { { ["node.name"] = "alsa_output.usb-Dock-00.analog-stereo", ["device.bus"] = "usb", ["priority.session"] = "1009" }, /') }"
-  [ "$output" = 'selected nil' ]
+  : >"$STATE"
+  # The display first; its sound is then what WirePlumber chose, the dock's
+  # a moment later.
+  look "{ selected = \"nova_speaker_tuning\", $(nvidia L27h-4A yes) }"
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
+  look "{ $(with_dock | sed '1s|selected = "nova_speaker_tuning"|selected = "alsa_output.pci-0000_01_00.1.hdmi-stereo"|') }"
+  [ "$output" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
+  ! grep -q 'usb-Lenovo' "$STATE"
 }
 
 @test "the laptop's speakers, Bluetooth and a filter's sink are no new output; nor is a microphone" {

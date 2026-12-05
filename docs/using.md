@@ -172,7 +172,7 @@ Settings → Printers. A modern USB or network printer needs no setting up; an o
 
 ### Sound on a display or a dock
 
-Plug in a monitor with speakers, a dock with its own sound or a USB headset while the sound plays on the computer's own speakers, and the sound moves to it; unplug it, and the sound goes back to the output before it. Sound on headphones, Bluetooth, a USB headset or another monitor stays there. Pick another output in Settings → Sound while it is plugged in, and that choice stays: plugged in again, it gets the sound only if you pick it again. Another monitor on the same port counts as new. To turn this off, put `wireplumber.profiles = { main = { hooks.nova.new-output = disabled } }` in a file in `~/.config/wireplumber/wireplumber.conf.d/`.
+Plug in a monitor with speakers or a USB headset while the sound plays on the computer's own speakers, and the sound moves to it; unplug it, and the sound goes back to the output before it. Sound on headphones, Bluetooth, a USB headset or another monitor stays there. A dock's own sound, a USB speaker or DAC, and a USB headset that does not call itself one, get the sound once you pick them in Settings → Sound, and again each time they are plugged in. Pick another output in Settings → Sound while it is plugged in, and that choice stays: plugged in again, it gets the sound only if you pick it again. Another monitor on the same port counts as new. To turn this off, put `wireplumber.profiles = { main = { hooks.nova.new-output = disabled } }` in a file in `~/.config/wireplumber/wireplumber.conf.d/`.
 
 ## Apps that come with Nova
 
