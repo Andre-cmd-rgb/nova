@@ -56,13 +56,13 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 ALLOWED=$(cat <<'LIST'
 installer/nova-usb	CACHE_ROOT=${XDG_CACHE_HOME:-$USB_HOME/.cache} CACHE_BELOW=nova/usb	the stick's download, gigabytes, which the runtime folder has no room for: each folder entered with no link followed, each file written to a new one of its own; root trusts none of it, but copies the ISO, its .sha256 and .sig into a folder of its own and checks them there (checked_iso)
 src/shell/plugins/panels/network/bin/join-enterprise	edited=$(LC_ALL=C XDG_CACHE_HOME=/dev/null INPUTRC=/dev/null nmcli connection edit uuid "$u" < <(told 8>&- 9>&-) 2>&1) || stop	points nmcli's history at /dev/null, so that nmcli keeps none
-src/theme/src/paths.rs	cache: xdg("XDG_CACHE_HOME", ".cache"),	the theme's previews, thumbnails and adaptive palette, until they move out of the cache
+src/theme/src/paths.rs	cache: xdg("XDG_CACHE_HOME", ".cache"),	the theme's previews, thumbnails and adaptive palette: unsafe until theme-hotfix or sec-theme-2 lands (their lines below say why)
 data/browser/nova-browser-install	--property=DynamicUser=yes --property=CacheDirectory="${BUILD##*/}" \	root's build of the browser, in systemd's /var/cache/private, which no user's app reaches
 src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	a test: an older Nova's catalog in the cache, which must not be read
 src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	the same test's second run
-src/theme/src/picker.rs	let dir = paths.cache.join("thumbnails");	the theme's thumbnails, until they move out of the cache
-src/theme/src/theme.rs	let dir = paths.cache.join("adaptive");	the theme's adaptive palette, until it moves out of the cache
-src/theme/src/theme.rs	let dir = paths.cache.join("theme-previews");	the theme's previews, until they move out of the cache
+src/theme/src/picker.rs	let dir = paths.cache.join("thumbnails");	the theme's thumbnails: unsafe until theme-hotfix or sec-theme-2 lands, as its prune follows a link an app put at the folder and deletes the old files where it leads
+src/theme/src/theme.rs	let dir = paths.cache.join("adaptive");	the theme's adaptive palette: unsafe until theme-hotfix or sec-theme-2 lands, as a palette an app wrote is taken as the theme's colours
+src/theme/src/theme.rs	let dir = paths.cache.join("theme-previews");	the theme's previews: unsafe until theme-hotfix or sec-theme-2 lands, as it follows a link an app put at the folder and deletes every other file where it leads
 src/cli/bin/nova-doctor	(if .core == null then "" elif .core == .cache then "\(.core) mV" else "\(.core) mV on the core and \(.cache) mV on the cache" end),	jq's .cache, the undervolt of the processor's cache, no folder
 tools/latency-check	cache=${XDG_CACHE_HOME:-$HOME/.cache}	a maintainer tool, not shipped: its VM's disk image, removed at the end
 tools/site-palettes	XDG_CACHE_HOME="$work/home/.cache" LANG=C.UTF-8 PATH="$PATH")	a maintainer tool, not shipped: its scratch run's cache, in a folder of its own
