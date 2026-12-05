@@ -89,7 +89,7 @@ No gaps between windows (Super+Shift+Backspace, or the menu's Toggle → Window 
 
 ## Making a theme
 
-A theme is a folder with a `colors.toml` of `key = "value"` color lines. Nova's are in `/usr/share/nova/themes/`; a folder in `~/.config/nova/themes/` is yours. Every value is a `#rrggbb` color but `mode` (`light` or `dark`), `adaptive`, `wallpaper` (below) and Hyprland's window borders, `hyprland_active_border` and `hyprland_inactive_border`, which may be a gradient such as `"#cba6ff #12bff4 45deg"`; a line with anything else is left out, with a warning, and so is a key ending in `_strip` or `_rgb`, names templates keep for a color without its `#` and as `r,g,b`. With a new name it is a new theme; with the name of one of Nova's it replaces that theme's files one by one.
+A theme is a folder with a `colors.toml` of `key = "value"` color lines. Nova's are in `/usr/share/nova/themes/`; a folder in `~/.config/nova/themes/` is yours, named in lowercase letters, digits, `.`, `_` and `-`, 128 characters at most. Every value is a `#rrggbb` color but `mode` (`light` or `dark`), `adaptive`, `wallpaper` (below) and Hyprland's window borders, `hyprland_active_border` and `hyprland_inactive_border`, which may be a gradient such as `"#cba6ff #12bff4 45deg"`; a line with anything else is left out, with a warning, and so is a key ending in `_strip` or `_rgb`, names templates keep for a color without its `#` and as `r,g,b`. With a new name it is a new theme; with the name of one of Nova's it replaces that theme's files one by one.
 
 ```sh
 mkdir -p ~/.config/nova/themes
