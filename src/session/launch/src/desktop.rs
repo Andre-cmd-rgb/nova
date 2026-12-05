@@ -398,7 +398,7 @@ fn is_key_name(key: &str) -> bool {
 
 /// An Exec line in words, and where in each a "%" was written inside
 /// quotes: a field code there is part of a longer text (sh -c "view %f"),
-/// and its value goes in quoted for a shell, as GLib gives it.
+/// and its value goes in quoted for a shell (commands).
 #[derive(Debug)]
 pub struct Exec {
     words: Vec<String>,
@@ -711,11 +711,13 @@ pub struct Fields<'a> {
 ///
 /// A file code written inside quotes, double or single (sh -c "view %f"), is
 /// in a text that a program reads again, a shell's script most often, and
-/// gets its value quoted for a shell, as GLib gives it: '/tmp/a b' in the
-/// word, each file of %F or %U so, a space between, and nothing for no file.
-/// A file named "x; rm -r ~" is then a name there, not a command. (GLib's
-/// own reading of the line after puts a \\ or a " in the name wrong, and in
-/// single quotes splits the word at the name's spaces; this does neither.)
+/// gets its value quoted for a shell: '/tmp/a b' in the word, each file of
+/// %F or %U so, a space between, and nothing for no file. A file named
+/// "x; rm -r ~" is then a name there, not a command. In double quotes that is
+/// the very word GLib 2.90 gives, a " or a \\ in the name too. In single
+/// quotes GLib puts the name in as it is, one word, where a ' in the name
+/// ends the script's quoting and what follows is the shell's to run; here
+/// it is quoted there as well.
 pub fn commands(
     exec: &Exec,
     files: &[OsString],
@@ -793,8 +795,9 @@ pub fn commands(
 
 /// A word with %c %k and %% done; none when it holds a deprecated code. A
 /// %c or %k written inside quotes (<quoted>, the offsets of such "%"s) gets
-/// its value quoted for a shell, as a file's code does, and as GLib quotes
-/// every value: an app's name is then a name in a script, not a command.
+/// its value quoted for a shell, as a file's code does: an app's name is
+/// then a name in a script, not a command. GLib 2.90 gives the same in
+/// double quotes, and in single quotes the name as it is.
 fn other_codes(word: &str, quoted: &[usize], fields: &Fields) -> Option<String> {
     let mut out = String::new();
     let mut chars = word.char_indices();
