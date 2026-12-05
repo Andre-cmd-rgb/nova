@@ -190,6 +190,17 @@ yes_no() { if "$@" >/dev/null 2>&1; then echo true; else echo false; fi; }
 
 fonts_json() { quiet nova-font-list | lines_json; }
 
+# The windows' borders and the gaps between them, each on unless the
+# Hyprland toggle that takes it away is (nova-hyprland-toggle window-no-borders,
+# window-no-gaps). No gaps takes the borders away too, which Appearance says
+# beside its switch for them.
+windows_json() {
+  local borders=true gaps=true
+  if nova-hyprland-toggle-enabled window-no-borders 2>/dev/null; then borders=false; fi
+  if nova-hyprland-toggle-enabled window-no-gaps 2>/dev/null; then gaps=false; fi
+  printf '{"borders":%s,"gaps":%s}\n' "$borders" "$gaps"
+}
+
 # Whether this system tests release candidates: nova update's own file
 # (CANDIDATES there), which `nova update --candidates on` makes; that
 # command says it in a sentence, for people.
@@ -281,6 +292,7 @@ state() {
   part font quiet nova-font-current
   part fonts fonts_json
   part textSize text_size
+  part windows windows_json
   part battery battery_json
   part performance performance_json
   part radios radios_json
@@ -305,6 +317,7 @@ state() {
     --arg font "$(<"$dir/font")" \
     --argjson fonts "$(<"$dir/fonts")" \
     --argjson textSize "$(<"$dir/textSize")" \
+    --arg windows "$(<"$dir/windows")" \
     --argjson battery "$(<"$dir/battery")" \
     --argjson performance "$(<"$dir/performance")" \
     --argjson radios "$(<"$dir/radios")" \
@@ -324,8 +337,10 @@ state() {
     --argjson firmware "$(command -v fwupdmgr >/dev/null && echo true || echo false)" \
     "$JSON_OR"' ($config | json_or({})) as $config | ($idleDefaults | json_or({})) as $nova | ($bluetooth | json_or(null)) as $bluetooth
       | ($displays | json_or({displays: [], pending: null})) as $displays | ($input | json_or({})) as $input
+      | ($windows | json_or({})) as $windows
       | {appearance: {theme: $theme, themes: $themes, background: $background, backgrounds: $backgrounds,
-                   font: $font, fonts: $fonts, textSize: $textSize, adaptive: $adaptive},
+                   font: $font, fonts: $fonts, textSize: $textSize, adaptive: $adaptive,
+                   windowBorders: ($windows.borders != false), windowGaps: ($windows.gaps != false)},
       battery: $battery,
       performance: $performance,
       radios: $radios,
