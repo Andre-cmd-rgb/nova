@@ -1039,11 +1039,21 @@ STAT
   [ ! -L "$HOME/shared/A" ]
 }
 
-@test "a certificate, or a folder of them, that leads nowhere the user can see, below a folder another account owns or anyone can write to, checks too little: that account can put one there, which NetworkManager would read; below the user's own, it counts for nothing" {
+@test "a certificate, or a folder of them, that leads nowhere the user can see, below a folder another account owns or anyone can write to, one with the sticky bit too, as written or where the user's links lead, checks too little: that account can put one there, which NetworkManager would read (/tmp's, once a restart empties it); below the user's own, it counts for nothing" {
+  if sticky_above "$HOME"; then
+    needs "a home with no folder with the sticky bit above it (a TMPDIR not below /tmp)"
+  fi
   mkdir -m 777 "$HOME/open"
   chmod 777 "$HOME/open"
+  mkdir -m 1777 "$HOME/sticky"
+  chmod 1777 "$HOME/sticky"
   mkdir -m 700 "$HOME/other"
   mkdir -m 755 "$HOME/mine"
+  # The user's links: into the other account's home, to nothing the user
+  # can see there; and to nothing yet in a folder of the user's own.
+  ln -s "$HOME/other/certs" "$HOME/mine/link"
+  ln -s "$HOME/other/ca.pem" "$HOME/mine/to-other.pem"
+  ln -s "$HOME/mine/later.pem" "$HOME/mine/to-mine.pem"
   # As the check reads it, $HOME/other is another account's (its home,
   # 0700: the user sees nothing in it).
   cat >"$SCRATCH/bin/stat" <<STAT
@@ -1065,7 +1075,10 @@ exit \$status
 STAT
   chmod 755 "$SCRATCH/bin/stat"
   for one in "$HOME/open/later.pem||unchecked" "|802-1x.ca-path=$HOME/open/later;|unchecked" \
-    "$HOME/other/ca.pem||unchecked" "|802-1x.ca-path=$HOME/other/certs;|unchecked" "$HOME/mine/gone.pem||"; do
+    "$HOME/sticky/later.pem||unchecked" "|802-1x.ca-path=$HOME/sticky/later;|unchecked" \
+    "$HOME/other/ca.pem||unchecked" "|802-1x.ca-path=$HOME/other/certs;|unchecked" \
+    "$HOME/mine/link/ca.pem||unchecked" "$HOME/mine/to-other.pem||unchecked" "|802-1x.ca-path=$HOME/mine/link;|unchecked" \
+    "$HOME/mine/gone.pem||" "$HOME/mine/to-mine.pem||" "|802-1x.ca-path=$HOME/mine/gone;|"; do
     IFS='|' read -r cert others said <<<"$one"
     rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
     profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes "${others}802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
@@ -1082,11 +1095,16 @@ STAT
   : >"$SCRATCH/empty.pem"
   head -c 1048577 /dev/zero >"$SCRATCH/big.pem"
   for cert in '<hidden>' "$SCRATCH/gone.pem" "$SCRATCH" "$SCRATCH/empty.pem" /proc/self/environ "$SCRATCH/big.pem"; do
+    said=''
+    # One not there below a folder with the sticky bit (the tests' /tmp,
+    # outside CI) checks too little: anyone could put one there once the
+    # folders between are gone.
+    if [[ $cert == "$SCRATCH/gone.pem" ]] && sticky_above "$SCRATCH"; then said=unchecked; fi
     rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
     profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
     run "$join" look eduroam </dev/null
     [ "$status" -eq 0 ]
-    [ -z "$output" ]
+    [ "$output" = "$said" ]
     run joining secret eduroam ana@uni.it wlp9s0 check uni.it
     [ "$status" -eq 0 ]
     [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
