@@ -1,0 +1,187 @@
+#!/bin/bash
+# test-shards: Nova's tests in parts that CI runs side by side, each test
+# file in exactly one part, and the parts about as long as each other.
+#
+#   tools/test-shards <k>/<n> <file>...
+#   tools/test-shards check <dir>
+#   tools/test-shards times <dir>...
+#
+# <k>/<n> prints the files of part k of n, a line each, the longest first,
+# as bats and the QML runner should start them. The files are split by how
+# long each took in CI (tests/test-times, "<seconds> <file>" a line): the
+# longest is dealt first, each to the part with the least time so far (the
+# first of them, by number). A file not listed there counts as long as the
+# mean of those that are, so a file added later lands in a part of its own
+# accord. Only the files given, their times and n decide the split: every
+# job of CI's makes the same one, and each file is dealt once, so it is in
+# one part alone. A file given twice, or a part that is not one of 1..n,
+# is refused (2).
+#
+# check <dir> reads the lists CI's parts kept of what they ran there,
+# <kind>-<k>of<n>.list, a file a line, and fails (1) unless each kind has
+# one list for each part of 1..n, all of one n, and every file of the kind
+# is in exactly one of them: unit, the bats files under tests/unit and
+# make's TEST_SCRIPTS (make test TEST_SHARD=<k>/<n> TEST_LOG=<dir> writes
+# its list); qml, tests/qml/*-test.qml (CI's QML step writes its own). It
+# says which file is in none, which in two, and which is no test file of
+# the kind (one gone, or a name made wrong). Run in the repository.
+#
+# times <dir>... prints tests/test-times anew from the times the parts kept
+# in each <dir> (gh run download <run> -p 'tests-*' -D <dir> fetches them):
+# GNU parallel's job log of bats' files (<kind>-<k>of<n>.joblog, from make
+# test TEST_LOG=<dir>) and "<seconds> <file>" lines (*.times: the scripts
+# make test runs after bats, and the QML runner's, NOVA_QML_TIMES). A file
+# timed twice keeps its longer time.
+set -euo pipefail
+
+usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
+die() { echo "test-shards: $*" >&2; exit 2; }
+
+top=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+times=$top/tests/test-times
+
+# Every file of a kind, a line each, by its path from the top of the
+# repository, as CI's parts name them: make's UNIT_TESTS, which make test
+# splits, and the QML runner's tests.
+kind_files() { # unit|qml
+  case $1 in
+    unit) make -s --no-print-directory -C "$top" --eval='test-shards-%: ; @printf "%s\n" $($*)' test-shards-UNIT_TESTS ;;
+    qml) (cd "$top" && printf '%s\n' tests/qml/*-test.qml) ;;
+  esac | LC_ALL=C sort
+}
+
+split() { # k n file...
+  local k=$1 n=$2
+  shift 2
+  printf '%s\n' "$@" | awk -v k="$k" -v n="$n" -v times="$times" '
+    BEGIN {
+      while ((getline line < times) > 0) {
+        if (line ~ /^[[:space:]]*(#|$)/) continue
+        split(line, f, " ")
+        took[f[2]] = f[1] + 0
+      }
+    }
+    {
+      if ($0 in seen) { print "test-shards: " $0 " is given twice: it would run in two parts" > "/dev/stderr"; bad = 1; exit 2 }
+      seen[$0] = 1
+      file[++count] = $0
+      if ($0 in took) { known += took[$0]; nknown++ }
+    }
+    END {
+      if (bad) exit 2
+      mean = nknown ? known / nknown : 1
+      for (i = 1; i <= count; i++) weight[i] = file[i] in took ? took[file[i]] : mean
+      # The longest first, by name among the same (an insertion sort: a
+      # few thousand files at most, and mawk has no sort of its own).
+      for (i = 1; i <= count; i++) order[i] = i
+      for (i = 2; i <= count; i++) {
+        j = i; o = order[i]
+        while (j > 1 && (weight[order[j - 1]] < weight[o] || (weight[order[j - 1]] == weight[o] && file[order[j - 1]] > file[o]))) {
+          order[j] = order[j - 1]; j--
+        }
+        order[j] = o
+      }
+      for (p = 1; p <= n; p++) load[p] = 0
+      for (i = 1; i <= count; i++) {
+        o = order[i]; least = 1
+        for (p = 2; p <= n; p++) if (load[p] < load[least]) least = p
+        load[least] += weight[o]
+        if (least == k) print file[o]
+      }
+    }'
+}
+
+check() { # dir
+  local dir=$1 kind list name k n parts problems=0
+  for kind in unit qml; do
+    n='' parts=()
+    for list in "$dir/$kind"-*of*.list; do
+      [[ -e $list ]] || continue
+      name=${list##*/}
+      name=${name%.list}
+      name=${name#"$kind"-}
+      [[ $name =~ ^([1-9][0-9]*)of([1-9][0-9]*)$ ]] || { echo "test-shards: $list is no list of a part: <kind>-<k>of<n>.list"; problems=1; continue; }
+      k=${BASH_REMATCH[1]}
+      if [[ -n $n && ${BASH_REMATCH[2]} != "$n" ]]; then
+        echo "test-shards: $kind's parts are split in $n and in ${BASH_REMATCH[2]}: $list"
+        problems=1
+      fi
+      n=${BASH_REMATCH[2]}
+      parts+=("$k")
+    done
+    if [[ -z $n ]]; then
+      echo "test-shards: no list of $kind's parts in $dir: none of them ran"
+      problems=1
+      continue
+    fi
+    for ((k = 1; k <= n; k++)); do
+      [[ " ${parts[*]} " == *" $k "* ]] || { echo "test-shards: $kind's part $k of $n kept no list: it never ran"; problems=1; }
+    done
+    for k in "${parts[@]}"; do
+      ((k <= n)) || { echo "test-shards: $kind's part $k is past its $n parts"; problems=1; }
+    done
+    # Each file of the kind and where it ran.
+    said=$(awk -v kind="$kind" '
+      FNR == NR { all[$0] = 1; next }
+      $0 == "" { next }
+      {
+        part = FILENAME; sub(/.*\//, "", part); sub(/\.list$/, "", part)
+        if (($0, part) in listed) print "test-shards: " $0 " is twice in the list of " kind " " part
+        listed[$0, part] = 1
+        # Worked out before the assignment: some awks make where[$0] as
+        # they read its left side.
+        if ($0 in where) at = where[$0] ", " part
+        else at = part
+        where[$0] = at
+        count[$0]++
+      }
+      END {
+        for (f in where) if (!(f in all)) print "test-shards: " f " ran in " where[f] ", and is no " kind " test file"
+        for (f in all) {
+          if (!(f in count)) print "test-shards: " f " ran in none of the parts of " kind
+          else if (count[f] > 1) print "test-shards: " f " ran in " count[f] " parts of " kind ": " where[f]
+        }
+      }' <(kind_files "$kind") "$dir/$kind"-*of*.list | LC_ALL=C sort)
+    [[ -z $said ]] || { echo "$said"; problems=1; }
+  done
+  ((problems == 0)) || exit 1
+  echo "test-shards: every unit and QML test file ran in exactly one part"
+}
+
+times_from() { # dir...
+  local dir
+  for dir in "$@"; do [[ -d $dir ]] || die "no folder $dir"; done
+  {
+    echo "# How long each test file took in CI, in seconds: tools/test-shards splits"
+    echo "# the tests into CI's parts by it. Made by tools/test-shards times from what"
+    echo "# a run's parts kept (gh run download <run> -p 'tests-*' -D <dir>)."
+    for dir in "$@"; do
+      # GNU parallel's job log: Seq Host Starttime JobRuntime Send Receive
+      # Exitval Signal Command, the command bats' own, with the file in it.
+      find "$dir" -name '*.joblog' -exec awk -F '\t' 'FNR > 1 && match($9, /tests\/unit\/[^ "]*\.bats/) {
+        printf "%.1f %s\n", $4, substr($9, RSTART, RLENGTH) }' {} +
+      find "$dir" -name '*.times' -exec awk 'NF == 2 { printf "%.1f %s\n", $1, $2 }' {} +
+    done | LC_ALL=C sort -k2,2 -k1,1gr | awk '$2 != last { print; last = $2 }'
+  }
+}
+
+case ${1:-} in
+  check)
+    (($# == 2)) || usage
+    check "$2"
+    ;;
+  times)
+    (($# >= 2)) || usage
+    shift
+    times_from "$@"
+    ;;
+  [1-9]*/[1-9]*)
+    [[ $1 =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || usage
+    k=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
+    ((k <= n)) || die "part $k of $n: a part is one of 1..$n"
+    shift
+    (($# > 0)) || die "no files to split"
+    split "$k" "$n" "$@"
+    ;;
+  *) usage ;;
+esac

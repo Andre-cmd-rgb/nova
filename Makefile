@@ -119,9 +119,30 @@ check-doc-paths:
 # four jobs no faster than one.
 BATS_JOBS := $(shell parallel --version 2>/dev/null | grep -q 'GNU parallel' && nproc)
 
+# The unit tests: every bats file under TEST_DIRS, and TEST_SCRIPTS.
+UNIT_TESTS = $(sort $(shell find -L $(TEST_DIRS) -type f -name '*.bats')) $(TEST_SCRIPTS)
+
+# TEST_SHARD=<k>/<n>: part k of n of them alone, as CI runs them in n jobs
+# side by side; tools/test-shards splits them, each file into one part, the
+# parts about as long as each other, and starts the longest first. With
+# TEST_LOG=<dir>, the part keeps there the list of what it ran
+# (unit-<k>of<n>.list), which CI checks every file is in once, and how long
+# each took (GNU parallel's job log of bats' files, .joblog, and the
+# scripts' .times), which tests/test-times is made from.
+TEST_SHARD := 1/1
+TEST_PART = $(TEST_LOG)/unit-$(subst /,of,$(TEST_SHARD))
+
 # No stdin of the caller's: CI gives the tests none, and a stub or a program
 # that read one here (a terminal, a pipe that stays open) made a test wait
 # for good on one machine and pass on the other.
 test:
-	bats $(if $(BATS_JOBS),--jobs $(BATS_JOBS) --no-parallelize-within-files) --recursive $(TEST_DIRS) </dev/null
-	@set -e; for t in $(TEST_SCRIPTS); do echo "$$t"; bash "$$t" >/dev/null </dev/null; done
+	@set -e; files=$$(tools/test-shards $(TEST_SHARD) $(UNIT_TESTS)); \
+	bats=$$(printf '%s\n' $$files | grep '\.bats$$') || { echo "make test: part $(TEST_SHARD) has no bats file" >&2; exit 2; }; \
+	$(if $(TEST_LOG),mkdir -p $(TEST_LOG); printf '%s\n' $$files >$(TEST_PART).list; export PARALLEL='--joblog $(TEST_PART).joblog';) \
+	echo "bats, part $(TEST_SHARD): $$(printf '%s\n' $$bats | wc -l) files"; \
+	bats $(if $(BATS_JOBS),--jobs $(BATS_JOBS) --no-parallelize-within-files) $$bats </dev/null; \
+	for t in $$files; do \
+	  case $$t in *.bats) continue ;; esac; \
+	  echo "$$t"; start=$$(date +%s.%N); bash "$$t" >/dev/null </dev/null; \
+	  if [ -n "$(TEST_LOG)" ]; then echo "$$start $$(date +%s.%N) $$t" | awk '{ printf "%.1f %s\n", $$2 - $$1, $$3 }' >>"$(TEST_PART).times"; fi; \
+	done
