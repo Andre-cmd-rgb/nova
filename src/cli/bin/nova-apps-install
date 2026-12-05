@@ -21,13 +21,16 @@
 #
 # For nova update and the App Center (--build), it is built by a user that
 # exists for the build alone, not by you: nova-apps-build, as root through
-# pkexec, which asks you nothing, builds the recipe commit read and approved
-# here, and the root step takes the package from root's folder for you
-# alone, where that build put it. Then nothing of yours, a git or a makepkg
-# put first on your PATH, BASH_ENV or LD_PRELOAD, reaches the package root
-# installs. Alone in a terminal, as above, the build is still yours: sudo,
-# which installs it, runs as root whatever you have it run, and is found on
-# the same PATH.
+# pkexec, which asks you nothing at the computer, builds the recipe commit
+# read and approved here, and the root step takes the package from root's
+# folder for you alone, where that build put it. Then nothing of yours, a
+# git or a makepkg put first on your PATH, BASH_ENV or LD_PRELOAD, reaches
+# the package root installs. From elsewhere (over ssh, or a session switched
+# away from), pkexec would ask for the administrator's password where
+# nothing can ask it, and no such build is asked for: the app is not built,
+# and says why. Alone in a terminal, as above, the build is still yours:
+# sudo, which installs it, runs as root whatever you have it run, and is
+# found on the same PATH.
 #
 # A recipe is a script that runs as you, and the AUR is open to anyone. Each
 # one built here is remembered (~/.local/state/nova/aur/), and a new release
@@ -540,12 +543,20 @@ printable() { local LC_ALL=C; [[ $1 =~ ^[[:print:]]{1,2048}$ ]]; }
 # nothing for a caller that is gone (--caller); pkexec hands on no
 # environment, so the proxy variables go on its stdin, never on its command
 # line, which every account reads in /proc and pkexec writes to the journal.
-# The build's output goes to stderr.
+# Only from the session at the computer: anywhere else polkit wants the
+# administrator's password for it (allow_any), which nothing here can ask,
+# so it says so rather than fail without a word. The build's output goes to
+# stderr.
 built_apart() { # app commit
   local name me line proxies=''
   for name in http_proxy https_proxy all_proxy no_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY; do
     ! printable "${!name:-}" || proxies+="$name=${!name}"$'\n'
   done
+  if ! pkcheck --action-id org.nova.apps-build --process "$$" >/dev/null 2>&1; then
+    echo "nova-apps-install: $1: not built: nova update and the App Center build Chrome and VS Code only from the session at the computer, not over ssh or from one switched away from; nova apps update builds them as you, with sudo" >&2
+    echo "failed $1"
+    return 0
+  fi
   me=$BASHPID
   pkexec "$BUILDER" "$1" --commit "$2" --caller "$me" --proxies <<<"$proxies" >"$work/built-$1" &
   wait "$!" || true

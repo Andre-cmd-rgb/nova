@@ -42,20 +42,22 @@ setup() {
   export PATH="$SCRATCH/bin:$PATH"
 }
 
-# The build user's half, for --build: pkexec runs nova-apps-build itself, in
-# its own process, as this account, with an environment of pkexec's own
-# (the caller's ID, a PATH of its own) and the helper's seams, the build's
-# folder linked into private/ as systemd links a DynamicUser's; systemd-run
-# runs the build in place, with what it is told to set and the environment
-# file it is given, read as systemd reads one, and nothing else, the AUR
-# this test's. The package ends in root's folder for this account
-# (BUILT_IN).
+# The build user's half, for --build: polkit lets this account have one
+# built unasked (pkcheck), unless $SCRATCH/not-at-seat says it is elsewhere;
+# pkexec runs nova-apps-build itself, in its own process, as this account,
+# with an environment of pkexec's own (the caller's ID, a PATH of its own)
+# and the helper's seams, the build's folder linked into private/ as systemd
+# links a DynamicUser's; systemd-run runs the build in place, with what it
+# is told to set and the environment file it is given, read as systemd
+# reads one, and nothing else, the AUR this test's. The package ends in
+# root's folder for this account (BUILT_IN).
 build_user() {
   export NOVA_APPS_BUILD=$REPO_ROOT/src/apps/bin/nova-apps-build
   BUILT_IN=$SCRATCH/var/cache/nova-apps-built/$(id -u)
   mkdir -p "$SCRATCH/var/cache/private/nova-apps-build"
   chmod 700 "$SCRATCH/var/cache/private"
   ln -sfn private/nova-apps-build "$SCRATCH/var/cache/nova-apps-build"
+  stub pkcheck 'echo "pkcheck $*" >>"$CALLS"; [[ ! -e $SCRATCH/not-at-seat ]] || exit 2'
   stub pkexec 'echo "pkexec $*" >>"$CALLS"
     [[ ! -e $SCRATCH/no-pkexec ]] || { echo "Error executing command as another user: Not authorized" >&2; exit 127; }
     exec /usr/bin/env -i PATH="$SCRATCH/bin:/usr/bin" PKEXEC_UID="$(id -u)" CALLS="$CALLS" \
@@ -967,6 +969,22 @@ build_stub() {
   # The build had it, as the account set it.
   grep -qx 'makepkg: https_proxy=http://proxy.lan:3128' "$SCRATCH/build-env"
   grep -qx 'makepkg: no_proxy=localhost, .lan' "$SCRATCH/build-env"
+}
+
+# review192: from a session that is not the one at the computer (ssh, one
+# switched away from), polkit asks for the administrator's password for the
+# build, which pkexec, with no terminal and no agent, cannot: the app was
+# "not built", and nothing said why.
+@test "--build from elsewhere than the session at the computer: not built, and it says why, the build user never asked" {
+  build_stub
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  touch "$SCRATCH/not-at-seat"
+  run apps --update --noconfirm --build "$SCRATCH/out"
+  [ "$status" -eq 1 ]
+  [ "$(cat "$SCRATCH/out/result")" = "failed google-chrome" ]
+  [[ $output == *"google-chrome: not built: nova update and the App Center build Chrome and VS Code only from the session at the computer, not over ssh or from one switched away from; nova apps update builds them as you, with sudo"* ]]
+  grep -q '^pkcheck --action-id org.nova.apps-build --process [0-9]' "$CALLS"
+  fails grep -q '^pkexec' "$CALLS"
 }
 
 # review192: env -i, which gave git and makepkg their environment, had the

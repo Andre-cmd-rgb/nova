@@ -5,7 +5,10 @@
      person at the computer may have one built, by a user that exists for the
      build alone, without a password. It builds the recipe commit the account
      read and approved, and installs nothing: the install is the update's
-     root step (org.nova.update), which asks for the password. -->
+     root step (org.nova.update), which asks for the password. Elsewhere (over
+     ssh, a session switched away from) nothing could ask for the password
+     this wants then: nova apps install asks polkit first (pkcheck), and says
+     the app is not built. -->
 <policyconfig>
   <vendor>Nova</vendor>
   <action id="org.nova.apps-build">
