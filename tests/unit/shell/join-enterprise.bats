@@ -833,6 +833,33 @@ notes.crt" ]
   eventually no_trace
 }
 
+@test "the check of a certificate of root's, as it runs where no user namespace can be made (CI's container): one in a folder with the sticky bit, or below one, is copied, never taken by its path; one below no such folder is taken by its path" {
+  # The script's own check, the user's uid counted as root's: the user's
+  # files stand in for root's, with no namespace to map them.
+  source <(sed -n '/^roots=" 0 "$/p; /^root_unmapped() {/,/^}/p; /^\[\[ ! \${NOVA_TEST_ROOT_UID-}/p; /^kept() {/,/^}/p; /^by_root() {/,/^}/p; /^found() {/,/^}/p; /^certs_kept() {/,/^}/p' "$join")
+  roots+="$(id -u) "
+  declare -A field
+  mkdir -m 1777 "$HOME/tmp"
+  chmod 1777 "$HOME/tmp"
+  mkdir -m 755 "$HOME/tmp/dl" "$HOME/etc"
+  for file in "$HOME/tmp/uni-ca.pem" "$HOME/tmp/dl/uni-ca.pem" "$HOME/etc/uni-ca.pem"; do printf 'a certificate\n' >"$file"; done
+  for cert in "$HOME/tmp/uni-ca.pem" "$HOME/tmp/dl/uni-ca.pem"; do
+    field=([802-1x.ca-cert]=$cert)
+    found
+    [ "$ca_real" = "$(realpath -e "$cert")" ]
+    by_root "$ca_real"
+    [ "$ca_by_path" = 0 ]
+    # And it is kept, to copy.
+    certs_kept
+  done
+  # Taken by its path where no folder above it has the sticky bit.
+  if ! sticky_above "$HOME"; then
+    field=([802-1x.ca-cert]=$HOME/etc/uni-ca.pem)
+    found
+    [ "$ca_by_path" = 1 ]
+  fi
+}
+
 @test "a folder of certificates with a name in it that leads through a folder others can change, followed a step at a time (a link's target read whole), or to nothing there yet, or into /proc, /sys or /dev, checks too little: that step could be pointed, or that name made, at a certificate of anyone's" {
   if sticky_above "$HOME"; then
     # CI gives the tests a TMPDIR not below /tmp (ci.yml), and there a test
