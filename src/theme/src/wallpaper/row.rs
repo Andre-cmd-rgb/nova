@@ -50,7 +50,7 @@ pub(super) fn design() -> Option<Design> {
             gap: -0.022,
             stagger: |t| 0.035 - 0.07 * t,
             grow: 1.0,
-            wall: (0.17, 0.02),
+            wall: (0.19, 0.025),
             light: unit(0.55, -0.83),
             right_in_front: false,
             hue_span: 0.22,
@@ -64,7 +64,7 @@ pub(super) fn design() -> Option<Design> {
             gap: -0.014,
             stagger: |t| 0.024 * (std::f32::consts::TAU * t).sin(),
             grow: 1.0,
-            wall: (-0.17, 0.02),
+            wall: (-0.19, 0.025),
             light: unit(-0.6, -0.8),
             right_in_front: true,
             hue_span: 0.16,
@@ -79,7 +79,7 @@ pub(super) fn design() -> Option<Design> {
             gap: 0.028,
             stagger: |_| 0.0,
             grow: 0.74,
-            wall: (0.15, 0.04),
+            wall: (0.06, -0.14),
             light: unit(0.15, -1.0),
             right_in_front: false,
             hue_span: 0.2,
@@ -182,7 +182,7 @@ impl Tints {
                     let t = TINT_FROM + (TINT_TO - TINT_FROM) * i as f32 / (TINTS - 1) as f32;
                     // No channel quite none: raised to a small power
                     // (`deeper`), one that leaves none would jump.
-                    tint(look, f64::from(t)).map(|c| 0.035 + 0.965 * c)
+                    vivid(look, f64::from(t)).map(|c| 0.035 + 0.965 * c)
                 })
                 .collect(),
         )
@@ -196,14 +196,39 @@ impl Tints {
     }
 }
 
+/// The glass's color at `t` along the row: the row's color at a middle
+/// lightness and more colorful than it, its hue kept, so that a muted
+/// palette's glass is as rich as its own accents allow and a clear one's
+/// vivid; as the share of each channel the glass lets through, the
+/// strongest 1. A grey stays clear glass.
+fn vivid(look: &Look, t: f64) -> Linear {
+    let color = look.along(t);
+    if color.c < GREY {
+        return tint(look, t);
+    }
+    let (lift, most) = if look.boost < MOST_BOOST {
+        (1.8, 0.22)
+    } else {
+        (1.7, 0.25)
+    };
+    let rgb = linear(Oklch::new(0.6, (color.c * lift).clamp(0.13, most), color.h));
+    let most = rgb[0].max(rgb[1]).max(rgb[2]).max(1e-4);
+    rgb.map(|c| c / most)
+}
+
 /// On a dark ground, the light inside the glass `v` of the way down from its
 /// top: pale near the top, where the light is, in its color through the
 /// middle, deep and near black at the foot.
 fn inside(tint: Linear, v: f32) -> Linear {
     let v = v.clamp(-0.2, 1.2);
-    let depth = 0.2 + 3.4 * v.max(0.0).powf(2.2);
-    let strength = 0.95 * (-(v.max(0.0) / 0.56).powi(4)).exp() + 0.004;
-    scale(deeper(tint, depth), strength)
+    let depth = 0.3 + 2.7 * v.max(0.0).powf(1.5);
+    let strength = 1.1 * (-(v.max(0.0) / 0.6).powi(4)).exp() + 0.003;
+    // A small pale crown where the light is.
+    let crown = 0.35 * (-(v / 0.13).powi(2)).exp();
+    add(
+        scale(deeper(tint, depth), strength),
+        scale(mix([1.0; 3], tint, 0.4), crown),
+    )
 }
 
 /// On a light ground, the share of the ground's light the glass lets through
@@ -211,8 +236,8 @@ fn inside(tint: Linear, v: f32) -> Linear {
 /// foot.
 fn passing(tint: Linear, v: f32) -> Linear {
     let v = v.clamp(0.0, 1.0);
-    let depth = 0.04 + 2.3 * v.powf(1.5);
-    scale(deeper(tint, depth), 1.0 - 0.4 * v * v)
+    let depth = 0.2 + 2.2 * v.powf(1.3);
+    scale(deeper(tint, depth), 1.0 - 0.35 * v * v)
 }
 
 /// The picture `frame` shows, as `render` draws it, in `design`.
@@ -261,7 +286,7 @@ pub(super) fn render(look: &Look, frame: Frame, design: &Design) -> Vec<u8> {
                                 shade(look, design, caps, order, tints, under, p, pixel);
                             let mut shown = color.map(shoulder);
                             if glassy {
-                                shown = held(shown, look.cap);
+                                shown = held(shown, look.cap * 1.8);
                             }
                             for (c, value) in shown.iter().enumerate() {
                                 let dither =
@@ -332,121 +357,126 @@ fn shade(
             color = add(color, scale(light, k * strength));
         }
         let covered = cover(body, pixel);
-        // The rims, wherever they fall: the front face's outline, a fainter
-        // line just inside it (the glass's thickness), and the back face's
-        // where it shows.
-        let rim_w = 0.0009 + 0.25 * pixel;
-        let facing = ((fx * design.light.0 + fy * design.light.1).max(0.0)).powi(2);
-        let facing_back = ((bx * design.light.0 + by * design.light.1).max(0.0)).powi(2);
-        let top_ness = (1.0 - v.clamp(0.0, 1.0)).powi(3);
-        let rim = line(front + 1.1 * rim_w, rim_w, pixel)
-            * (if look.light { 0.45 } else { 0.2 }
-                + 1.2 * facing * facing.sqrt()
-                + 0.15 * top_ness);
-        let inner = line(
-            front + 0.012 * c.radius / 0.125,
-            0.0007 + 0.25 * pixel,
-            pixel,
-        ) * (0.03 + 0.3 * facing);
-        let back_rim = if front > -rim_w {
-            line(back + 1.1 * rim_w, rim_w, pixel)
-                * (0.15 + 0.9 * facing_back)
-                * smoothstep(-rim_w, rim_w * 2.0, front)
-        } else {
-            0.0
-        };
+        // The rims: the front face's outline and the back face's where it
+        // shows, crisp lines of light in the slab's own hue, white-hot where
+        // they face the light; and a soft glow round each.
+        let rim_w = 0.0006 + 0.25 * pixel;
+        let lit = |nx: f32, ny: f32| (nx * design.light.0 + ny * design.light.1).max(0.0);
+        let facing = lit(fx, fy).powf(1.5);
+        let facing_back = lit(bx, by).powf(1.5);
+        let floor = if look.light { 0.55 } else { 0.4 };
+        let rim = (line(front + rim_w, rim_w, pixel)
+            + 0.18 * line(front + rim_w, 5.0 * rim_w, pixel))
+            * (floor + 2.0 * facing);
+        let showing = smoothstep(-rim_w, rim_w * 2.0, front);
+        let back_rim = (line(back + rim_w, rim_w, pixel)
+            + 0.18 * line(back + rim_w, 5.0 * rim_w, pixel))
+            * (floor + 2.2 * facing_back)
+            * showing;
         if covered <= 0.0 && rim + back_rim < 1e-4 {
             continue;
         }
         glassy = glassy || covered > 0.0;
-        let rim_color = mix(
-            [1.0; 3],
-            mix(tint, tints.at(t + 0.12), 0.5),
-            0.5 + 0.35 * v.clamp(0.0, 1.0),
-        );
+        let hue_of = |k: f32| {
+            let c = deeper(tints.at(t + 0.05), 0.55);
+            let most = c[0].max(c[1]).max(c[2]).max(1e-4);
+            mix(scale(c, 1.0 / most), [1.0; 3], 0.5 * k * k)
+        };
+        let rim_color = hue_of(facing.min(1.0));
+        let back_rim_color = hue_of(facing_back.min(1.0));
 
         // Toward the outline, the glass shows its light from higher up, as
         // its rounded edge bends it, and more of it on the side the light
         // outside is.
         let edge = (1.0 + front / (0.5 * c.radius)).clamp(0.0, 1.0).powi(2);
-        let lit_side = (fx * design.light.0 + fy * design.light.1).max(0.0);
-        let seen_v = v - 0.13 * edge * (0.4 + 0.6 * lit_side) - 0.07 * u * u + design.lean * u;
-        // The foot's glints: thin arcs that follow its curve inside, rising a
-        // little way up the sides, brightest away from the light.
+        let lit_side = lit(fx, fy);
+        let seen_v = v - 0.1 * edge * (0.4 + 0.6 * lit_side) - 0.05 * u * u + design.lean * u;
+        // Caustics along the inner foot: a few soft streaks of colored light
+        // on its curve, each its own length, place and brightness, brighter
+        // away from the light.
         let foot_c = c.foot;
-        let dy = p.1 - foot_c.1;
-        let (rho, away, fade) = if dy > 0.0 {
-            let d = distance(p, foot_c);
-            let dir = ((p.0 - foot_c.0) / d.max(1e-6), dy / d.max(1e-6));
-            (
-                d / c.radius,
-                (-(dir.0 * design.light.0 + dir.1 * design.light.1)).max(0.0),
-                1.0,
-            )
-        } else {
-            let side = if u < 0.0 { -1.0 } else { 1.0 };
-            (
-                u.abs(),
-                (-(side * design.light.0)).max(0.0),
-                (dy / (0.3 * c.radius)).exp(),
-            )
-        };
-        let mut glint = 0.0;
-        for (at, strength) in [(0.6, 0.35), (0.79, 1.0)] {
-            glint += strength * line((rho - at) * c.radius, 0.0008 + 0.25 * pixel, pixel);
+        let (gx, gy) = (p.0 - foot_c.0, p.1 - foot_c.1);
+        let rho = (gx * gx + gy * gy).sqrt() / c.radius;
+        let theta = gx.atan2(gy);
+        let mut glint = [0.0f32; 3];
+        if covered > 0.0 && front < 0.0 && v > 0.55 {
+            for k in 0..4u32 {
+                let r = |n: u32| noise(i as u32 * 7 + 11, k, n);
+                let at = 0.52 + 0.4 * r(0);
+                // Spread round the curve, a quarter each, from one side up
+                // to the other.
+                let angle = ((k as f32 + 0.2 + 0.6 * r(1)) / 4.0 * 2.0 - 1.0) * 1.45;
+                let length = 0.14 + 0.24 * r(2);
+                let width = (0.001 + 0.0026 * r(3)) * c.radius / 0.125;
+                let away =
+                    (-(angle.sin() * design.light.0 + angle.cos() * design.light.1)).max(0.0);
+                let bright = (0.3 + 0.7 * r(4)) * (0.35 + 0.65 * away);
+                let along = (-((theta - angle) / length).powi(2)).exp();
+                let across = (rho - at) * c.radius;
+                let k_light = bright
+                    * along
+                    * (line(across, width, pixel) + 0.22 * line(across, 4.0 * width, pixel));
+                if k_light > 1e-4 {
+                    let hue = deeper(tints.at(t + 0.08 + 0.2 * r(5)), 0.6);
+                    let most = hue[0].max(hue[1]).max(hue[2]).max(1e-4);
+                    let color = mix(scale(hue, 1.0 / most), [1.0; 3], 0.12);
+                    glint = add(glint, scale(color, k_light));
+                }
+            }
         }
-        let glint = glint * fade * away.powf(1.5) * smoothstep(0.6, 0.9, v);
-        let glint_color = mix(pale, tints.at(t + 0.18), 0.7);
 
         let glass = if look.light {
             let through = passing(tint, seen_v);
             let mut g = times(color, through);
             // A little light near the top, from inside.
-            g = add(
-                g,
-                scale(pale, 0.12 * (1.0 - seen_v.clamp(0.0, 1.0)).powi(3)),
-            );
-            g = add(g, scale(glint_color, 0.5 * glint));
-            g = add(g, scale(pale, 0.12 * edge * lit_side));
+            g = add(g, scale(pale, 0.1 * (1.0 - seen_v.clamp(0.0, 1.0)).powi(4)));
+            g = add(g, scale(glint, 0.5));
+            g = add(g, scale(pale, 0.1 * edge * lit_side));
             if front >= 0.0 {
-                // The side: more glass, at a slant.
-                let wall = times(color, deeper(passing(tint, v - 0.15), 1.4));
+                // The side: more glass, at a slant, lit on the side the
+                // light is.
+                let wall = times(color, deeper(passing(tint, v - 0.1), 1.5));
+                let wall = add(
+                    wall,
+                    scale(mix([1.0; 3], tint, 0.5), 0.12 + 0.3 * facing_back),
+                );
                 let f = cover(front, pixel);
-                g = mix(add(wall, scale(pale, 0.08)), g, f);
+                g = mix(wall, g, f);
             }
             g
         } else {
             let lit = scale(
                 inside(tint, seen_v),
-                1.0 + 0.18 * u * design.light.0.signum() * design.light.0.abs().sqrt(),
+                1.0 + 0.15 * u * design.light.0.signum() * design.light.0.abs().sqrt(),
             );
-            let through = scale(times(color, deeper(tint, 0.9)), 0.3);
+            let through = scale(times(color, deeper(tint, 0.9)), 0.28);
             let mut g = add(lit, through);
-            g = add(g, scale(pale, 0.06 * edge * lit_side));
-            // Light gathered along the inner foot.
-            let gathered = 0.05 * (-((rho - 0.78) / 0.25).powi(2)).exp() * smoothstep(0.6, 0.9, v);
-            g = add(g, scale(tints.at(t + 0.15), gathered));
-            g = add(g, scale(glint_color, 1.5 * glint));
+            g = add(g, scale(pale, 0.05 * edge * lit_side));
+            g = add(g, scale(glint, 1.6));
             if front >= 0.0 {
-                // The side: what is inside, seen at a slant, paler, and its
-                // light from the top.
+                // The side, the slab's thickness on the side the light is:
+                // bright glass in its hue, paler at the top, deeper and
+                // still lit at the foot.
+                let side_tint = tints.at(t + 0.06);
+                let vv = v.clamp(0.0, 1.0);
+                let wall = scale(deeper(side_tint, 0.45 + 1.1 * vv), 0.6 - 0.22 * vv);
                 let wall = add(
-                    scale(inside(tint, v - 0.18), 0.75),
-                    scale(times(color, deeper(tint, 1.2)), 0.35),
+                    wall,
+                    scale(mix([1.0; 3], side_tint, 0.45), 0.08 + 0.35 * facing_back),
                 );
-                let wall = add(wall, scale(mix(pale, tint, 0.4), 0.05 + 0.22 * facing_back));
+                let wall = add(wall, scale(times(color, deeper(tint, 1.0)), 0.3));
                 let f = cover(front, pixel);
                 g = mix(wall, g, f);
             }
             g
         };
         color = mix(color, glass, covered);
-        color = add(color, scale(rim_color, 1.15 * rim + 0.6 * back_rim));
-        color = add(color, scale(rim_color, inner * covered));
+        color = add(color, scale(rim_color, rim));
+        color = add(color, scale(back_rim_color, back_rim));
         if look.light {
             // A dark line on the side away from the light keeps the edge
             // from melting into a pale ground.
-            let shadow_side = 1.0 - facing.sqrt();
+            let shadow_side = 1.0 - facing.min(1.0);
             color = scale(
                 color,
                 1.0 - 0.18 * line(front - 0.3 * rim_w, rim_w, pixel) * shadow_side,
