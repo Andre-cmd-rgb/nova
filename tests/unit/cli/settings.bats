@@ -517,7 +517,8 @@ state() { nova-settings state | jq -c "$1"; }
   nova-idle-lock 10
   [ "$(jq .idle.lock "$HOME/.config/nova/shell.json")" = 600 ]
   [ "$(nova-idle-lock)" = "10 min" ]
-  nova-idle-lock never
+  # Never locks, and so never turns the screen off, which goes by the lock.
+  [ "$(nova-idle-lock never)" = "The computer no longer locks by itself, and the screen stays on until you lock it." ]
   [ "$(nova-idle-lock)" = never ]
   for bad in 0 721 abc -5 "1 2"; do
     run nova-idle-lock "$bad"
