@@ -22,10 +22,11 @@
 # A recipe is a script that runs as you, and the AUR is open to anyone. Each
 # one built here is remembered (~/.local/state/nova/aur/), and a new release
 # is built unasked only when its recipe changed nothing but the version and
-# the checksums. Any other change is shown, every file of it as text, whatever
-# the recipe's .gitattributes say, with what a terminal would act on written
-# out (an escape, a carriage return, a right-to-left override), and built
-# only once you say so;
+# the checksums, and added, deleted or changed the mode of no file. Any other
+# change is shown, every file of it as text, whatever the recipe's
+# .gitattributes say, with what a terminal would act on written out (an
+# escape, a carriage return, a right-to-left override), and built only once
+# you say so;
 # with --noconfirm, or with nobody to answer, that app waits. Before the first
 # build, what is compared is the recipe commit this Nova release was read
 # against (/usr/share/nova/aur/<app>, Chrome's); for an app without one, the
@@ -334,12 +335,22 @@ reviewed_from() { # app
     grep -m 1 -xE '[0-9a-f]{40,64}' "$reviewed/$1" 2>/dev/null
 }
 
-# The recipe's change since base, for someone to read: its commits, then the
-# change of each file, all of it as text, and visible.
+# The files a recipe's change adds, deletes, or makes executable or a link,
+# a line each, as git diff --summary says them: such a change has no line
+# of its own in the diff when the file is empty, or its content stayed.
+changed_files() { # dir base
+  git -C "$1" diff --summary --no-color --no-renames "$2" HEAD "${recipe[@]}"
+}
+
+# The recipe's change since base, for someone to read: its commits, the files
+# it adds, deletes or changes the mode of, then the change of each, all of
+# it as text, every file added shown whole (no renames, which would show a
+# file's new name alone), and visible.
 change() { # dir base [log's prefix]
   {
     git -C "$1" --no-pager log --format="${3:-}%h %ad %an: %s" --date=short "$2..HEAD" 2>/dev/null || true
-    git -C "$1" --no-pager diff --text --no-color --no-ext-diff --no-textconv "$2" HEAD "${recipe[@]}"
+    changed_files "$1" "$2"
+    git -C "$1" --no-pager diff --text --no-color --no-ext-diff --no-textconv --no-renames "$2" HEAD "${recipe[@]}"
   } | visible
 }
 
@@ -358,7 +369,7 @@ review() { # app dir
 
 # Whether the recipe cloned into dir may be built.
 approved() { # app dir
-  local app=$1 dir=$2 base lines answer first=0
+  local app=$1 dir=$2 base lines files answer first=0
   # Reviewed in the App Center: that commit, and no other.
   if [[ -n ${approve[$app]:-} ]]; then
     [[ $(git -C "$dir" rev-parse HEAD) == "${approve[$app]}" ]] && return 0
@@ -370,7 +381,8 @@ approved() { # app dir
     return 0
   fi
   lines=$(changed_lines "$dir" "$base") || return 1
-  if [[ -z $lines ]] || only_new_version "$dir" "$base" <<<"$lines"; then
+  files=$(changed_files "$dir" "$base") || return 1
+  if [[ -z $files ]] && { [[ -z $lines ]] || only_new_version "$dir" "$base" <<<"$lines"; }; then
     return 0
   fi
 
