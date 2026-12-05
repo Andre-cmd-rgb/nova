@@ -119,7 +119,9 @@ pub struct Toggle {
 /// field, the card answers with Cancel (in <cancel>'s words, when given) or
 /// <accept>; <alone>, with <accept> only (a message). <accept> is chosen at
 /// first, but Cancel is where it <grants> an app something (a background, a
-/// look at the screen).
+/// look at the screen); such a question has no fields, and any are left out
+/// of its line: there Return must give Cancel, and keys typed in a field
+/// would not hold the card longer (the shell leaves them out too).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     pub glyph: Glyph,
@@ -158,6 +160,7 @@ impl Ask {
         let fields: Vec<String> = self
             .fields
             .iter()
+            .filter(|_| !self.grants)
             .map(|f| {
                 format!(
                     r#"{{"id":{},"label":{},"secret":{},"value":{}}}"#,
@@ -514,6 +517,24 @@ mod tests {
         assert_eq!(fields[1].get("value").and_then(Json::as_str), Some("andre"));
         assert_eq!(doc.get("accept").and_then(Json::as_str), Some("Unlock"));
         assert_eq!(doc.get("grants"), Some(&Json::Bool(false)));
+    }
+
+    // recheck158: nothing stopped a card that grants an app something from
+    // having a field, where Return answers yes and typing holds it no longer.
+    #[test]
+    fn a_question_that_grants_an_app_something_has_no_fields() {
+        let mut ask = Ask::new(Glyph::Share, "Share Screen");
+        ask.accept = "Share".into();
+        ask.fields.push(Field::plain("user", "User name", "andre"));
+        let fields = |ask: &Ask| {
+            let doc = json::parse(&ask.line()).unwrap();
+            doc.get("fields")
+                .and_then(Json::as_array)
+                .map(<[Json]>::len)
+        };
+        assert_eq!(fields(&ask), Some(1));
+        ask.grants = true;
+        assert_eq!(fields(&ask), Some(0));
     }
 
     #[test]
