@@ -1,4 +1,5 @@
 // stub: bin/nova-toggle-nightlight record
+// zone: Asia/Tokyo
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -13,12 +14,21 @@ import "plugins/services/nightlight" as NightLight
 // again in the same session makes no turn already made.
 // nova-toggle-nightlight is a stub that notes each call. Each step waits for
 // the switches it checks, and for none more coming: none runs, and none
-// waits for the one running.
+// waits for the one running; and for the turn kept as it checks it, which
+// Quickshell writes on a thread of its own, to a copy synced to disk and
+// then renamed into place, so that on a slow disk it can come after the
+// switch: a shell started again before it read the turn before (CI: "got
+// 10, want 9").
+// The hours are set from one reading of the clock, a turn 55 minutes from it
+// at the nearest, in a zone with no summer time: a test that ends within the
+// hour finds the same turns whenever it runs, across a minute, an hour or
+// midnight, and none moved by a change of the clocks.
 ShellRoot {
   id: test
 
   readonly property string home: Quickshell.env("HOME")
-  readonly property int minute: new Date().getHours() * 60 + new Date().getMinutes()
+  readonly property real start: Date.now()
+  readonly property int minute: new Date(start).getHours() * 60 + new Date(start).getMinutes()
 
   // From <fromNow> minutes from now to <toNow>, as shell.json has them.
   function hours(fromNow, toNow) {
@@ -30,7 +40,7 @@ ShellRoot {
   }
 
   // An hour ago, moved five minutes the way that keeps it on the same day.
-  readonly property int moved: new Date(Date.now() - 55 * 60000).getDate() === new Date(Date.now() - 60 * 60000).getDate() ? -55 : -65
+  readonly property int moved: new Date(start - 55 * 60000).getDate() === new Date(start - 60 * 60000).getDate() ? -55 : -65
 
   property QtObject fakeShell: QtObject {
     property var shellConfig: test.hours(-60, 60)
@@ -122,8 +132,9 @@ ShellRoot {
   // step whose check is that nothing came asks for it a turn after the
   // hours were set: the service follows new hours a turn after they change
   // (Qt.callLater), and this is asked after it.
-  function switched(count, what, then) {
-    Qt.callLater(() => when(() => made().length >= count && quiet(first), what, then))
+  // <keeps>, where given, is the turn kept that the step checks.
+  function switched(count, what, then, keeps) {
+    Qt.callLater(() => when(() => made().length >= count && quiet(first) && (keeps === undefined || kept() === keeps), what, then))
   }
 
   function step1() {
@@ -159,7 +170,7 @@ ShellRoot {
         first.setNightlight(true)
         switched(8, "off and on by hand", step7)
       })
-    })
+    }, "")
   }
 
   function step7() {
@@ -171,11 +182,15 @@ ShellRoot {
       fakeShell.shellConfig = hours(-60, 60)
       switched(9, "on again: its turn, though the night is on already", () => {
         check("on again: its turn, though the night is on already", made().slice(8), ["on"])
-        first.destroy()
-        // Gone at the end of the turn.
-        Qt.callLater(restarted)
+        // The turn kept before the shell goes, as it is when one is
+        // started again.
+        when(() => kept() === first.made, "  its turn kept", () => {
+          first.destroy()
+          // Gone at the end of the turn.
+          Qt.callLater(restarted)
+        })
       })
-    })
+    }, "")
   }
 
   // Started again, it has read the turn kept once it aims its timer at the
