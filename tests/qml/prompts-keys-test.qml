@@ -33,7 +33,8 @@ import "plugins/prompts" as Prompts
 // The presses, clicks, touches and moves are QtTest's, to the card's
 // window. QtTest has no key that repeats, so the card's key() is given one;
 // and headless sway gives no window the keys (none is ever active), so the
-// card is told of them coming and going (keysMoved()).
+// card is told of them coming and going (keysMoved()). The wiring from Qt's
+// own events to both is pinned in tests/unit/shell/prompts-wiring.bats.
 ShellRoot {
   id: test
 
