@@ -112,9 +112,9 @@
 #
 # Arch's PKGBUILD at its packaging commit 77a60031 (0.57.2-1,
 # https://gitlab.archlinux.org/archlinux/packaging/packages/hyprland), with
-# three changes: the patches, applied in prepare(); hyprland alone, without
-# hyprpm (Arch's hyprpm depends on any hyprland, so it works with this one);
-# and no debug package.
+# three changes: the patches, applied in prepare() and checked in check();
+# hyprland alone, without hyprpm (Arch's hyprpm depends on any hyprland, so
+# it works with this one); and no debug package.
 #
 # pkgrel is Arch's, then Nova's revision of the patches: 1.1 was Arch's
 # 0.57.2-1 with xwayland-scale.patch, 1.2 adds release-bind.patch, 1.3
@@ -201,6 +201,8 @@ makedepends=(cmake
              meson
              ninja
              xorgproto)
+# check() builds the workspace policy's cases with gtest.
+checkdepends=(gtest)
 optdepends=('hyprpm: build and install plugins'
             'hyprshutdown: clean logout and shutdown helper'
             'xdg-desktop-portal-hyprland: xdg-desktop-portal backend for hyprland')
@@ -287,9 +289,9 @@ check() {
   # card's display has no direct scanout (symbols and strings of the
   # patches; draw-straight-precomputed-blur.patch has none of its own, and
   # tools/straight-check is its test; which lines aquamarine-event-lines.patch
-  # leaves out is tests/unit/packaging/hyprland-aquamarine-lines.bats; the
-  # cases workspace-return-by-description.patch adds to hyprland_gtests are
-  # its test).
+  # leaves out is tests/unit/packaging/hyprland-aquamarine-lines.bats). Then
+  # the workspace policy's cases, workspace-return-by-description.patch's
+  # among them, which fail the build if one fails (_policy_tests).
   "$_archive/build/Hyprland" --version >/dev/null
   grep -qa 'xwayland:scale' "$_archive/build/Hyprland"
   grep -qa '_XWAYLAND_RANDR_EMU_MONITOR_RECTS' "$_archive/build/Hyprland"
@@ -302,6 +304,24 @@ check() {
   grep -qa ': device removed' "$_archive/build/Hyprland"
   grep -qa 'CMonitorLifecyclePolicy13byDescription' "$_archive/build/Hyprland"
   grep -qa "another card's display" "$_archive/build/Hyprland"
+  _policy_tests
+}
+
+# Hyprland's cases for its workspace policy (tests/state/WorkspaceLifecyclePolicy.cpp),
+# the policy and its test built alone with gtest and run: seconds, where
+# hyprland_gtests is a debug build of all of Hyprland. The headers make a
+# logger; its constructor is all else they need, and it logs nothing here.
+# tests/unit/packaging/hyprland-policy-tests.bats runs check() on cases of
+# its own, one of them failing.
+_policy_tests() {
+  local out=$srcdir/policy-tests
+  mkdir -p "$out"
+  printf '#include "debug/log/Logger.hpp"\nLog::CLogger::CLogger() {}\n' >"$out/logger.cpp"
+  # shellcheck disable=SC2086 # makepkg's flags, a word each
+  ${CXX:-g++} -std=c++26 $CXXFLAGS $LDFLAGS -I"$_archive/src" \
+    "$_archive/src/state/workspace/LifecyclePolicy.cpp" "$_archive/tests/state/WorkspaceLifecyclePolicy.cpp" \
+    "$out/logger.cpp" -lgtest -lgtest_main -lhyprutils -o "$out/policy-tests"
+  "$out/policy-tests"
 }
 
 package() {
