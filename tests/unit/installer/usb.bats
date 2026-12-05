@@ -693,7 +693,9 @@ STUB
   kill "$holder"
   [ "$status" -eq 0 ]
   [ ! -e "$left" ]
-  [ -d "$held" ] && [ -d "$other" ] && [ -L "$NOVA_USB_ISO_COPIES/nova-usb-iso.link" ]
+  [ -d "$held" ]
+  [ -d "$other" ]
+  [ -L "$NOVA_USB_ISO_COPIES/nova-usb-iso.link" ]
   # The new writer's own went at its end.
   [ "$(ls -A "$NOVA_USB_ISO_COPIES" | wc -l)" -eq 3 ]
 }

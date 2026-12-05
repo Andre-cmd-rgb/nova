@@ -613,7 +613,7 @@ EOF
   while read -r program target n; do
     [[ $target == system:* ]] || continue
     line=$(code_of "$ROOT$program" | sed -n "${n}p")
-    ! grep -qE "$SINKS" <<<"$line" || wrong+=("$program:$n: $line")
+    if grep -qE "$SINKS" <<<"$line"; then wrong+=("$program:$n: $line"); fi
   done < <(elevations)
   [ "${#wrong[@]}" -eq 0 ] || { printf 'installs, mounts or runs a file as root: %s\n' "${wrong[@]}"; false; }
 }
