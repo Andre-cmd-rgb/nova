@@ -518,3 +518,17 @@ session_start() { # display...
   grep -qx 'allow_session_lock_restore=true' <<<"$output"
   fails grep -q 'session_lock_xray' <<<"$output"
 }
+
+# Variable refresh for a fullscreen game or video only (misc:vrr 3, as
+# Hyprland calls it fullscreen_game): not always (1), nor for any fullscreen
+# window (2), where some displays flicker as the rate changes.
+@test "variable refresh is on for a fullscreen game or video, and only there" {
+  run hypr '
+    hl.config = function(t) if t.misc then for k, v in pairs(t.misc) do print(k .. "=" .. tostring(v)) end end end
+    require("default.hypr.behavior")'
+  [ "$status" -eq 0 ]
+  [ "$(grep '^vrr=' <<<"$output")" = "vrr=3" ]
+  # Nothing else of Nova's sets it, for a display or the whole.
+  run bash -c "grep -rnE --exclude='*.md' '\\bvrr\\b' '$REPO_ROOT/data' '$REPO_ROOT/src' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(--|#|//)' | grep -v 'data/hypr/behavior.lua'"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+}
