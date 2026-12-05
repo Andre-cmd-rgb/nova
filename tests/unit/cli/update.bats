@@ -1515,6 +1515,26 @@ stop_run() { # file arguments...
   [ -z "$(find "$SCRATCH/run" -name 'asking.*')" ]
 }
 
+@test "the App Center's Stop as the password's step ends leaves no file behind" {
+  echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
+  build_chrome
+  stub pacman 'case $2 in google-chrome) echo "google-chrome 141.0-1" ;; *) echo "nova $(cat "$PKGVER")-1" ;; esac'
+  # Stop comes as the file where Stop and pkexec met is removed: from the
+  # rm that removes it, to the run (its parent), as it ends. On the run's
+  # PATH alone: bats's own rm must still be found once the scratch is gone.
+  mkdir "$SCRATCH/hook"
+  printf '#!/bin/bash\n/usr/bin/rm "$@" || exit\n[[ $* != *asking.* ]] || { echo "rm $*" >>"$CALLS"; kill -USR1 "$PPID"; }\n' >"$SCRATCH/hook/rm"
+  chmod +x "$SCRATCH/hook/rm"
+  local status=0
+  PATH="$SCRATCH/hook:$PATH" "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release.toml" --status "$SCRATCH/run/status.json" --apps-only || status=$?
+  [ "$status" -eq 2 ]
+  [ "$(field state)" = '"cancelled"' ]
+  [ "$(field apps)" = '["google-chrome"]' ]
+  grep -q '^rm .*asking\.' "$CALLS"
+  fails grep -q '^flatpak update' "$CALLS"
+  [ -z "$(find "$SCRATCH/run" -name 'asking.*')" ]
+}
+
 @test "a Stop that comes as Nova's own run starts is no notice to it either" {
   stub nova-update-apply 'echo 1.0.0beta.2 >"$PKGVER"'
   # Stop comes as the run starts: at its first command (dirname, as it

@@ -1285,7 +1285,7 @@ settings_update() {
     root=(--packages-only "${packages[@]}")
   fi
 
-  local cur_pkgver status=0 entry app commit file
+  local cur_pkgver status=0 entry app commit file meet
   local -a installing=()
   for entry in "${built[@]}"; do installing+=("${entry%% *}"); done
   cur_pkgver=$(installed_pkgver)
@@ -1312,8 +1312,10 @@ settings_update() {
       # Ended by Stop while it asked (TERM, 143): nothing was installed.
       (( ! asked_away || status != 143 )) || status=126
     fi
-    rm -f -- "$asking"
-    asking=''
+    # Forgotten before it is removed: a Stop from here on has no file to
+    # write to, where it would make one again that nothing removes.
+    meet=$asking asking=''
+    rm -f -- "$meet"
   fi
   # 4: the release went in, and an app did not (it is among st_failed below).
   case $status in
