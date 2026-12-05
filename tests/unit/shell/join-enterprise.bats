@@ -924,6 +924,55 @@ STAT
   done
 }
 
+@test "a path the certificate check found where links lead that is a link when it looks at its owner and mode, as another account can swap a folder or file of its own for a link to a good one for that moment, is not kept: nothing of that account's is copied" {
+  # A folder of the user's with the sticky bit that another account can
+  # write to (1770, its group's): that account cannot touch the user's
+  # files there, but can swap its own folder (A, 0777, its certificate in
+  # it) or file (f.pem, 0666) for a link to a good one, and back.
+  mkdir -m 1770 "$HOME/shared"
+  chmod 1770 "$HOME/shared"
+  mkdir -m 755 "$HOME/good"
+  printf 'GOOD\n' >"$HOME/good/ca.pem"
+  mkdir -m 777 "$HOME/shared/A"
+  chmod 777 "$HOME/shared/A"
+  printf 'EVIL\n' >"$HOME/shared/A/ca.pem"
+  printf 'EVIL\n' >"$HOME/shared/f.pem"
+  chmod 666 "$HOME/shared/f.pem"
+  ln -s "$HOME/good" "$HOME/shared/A.lnk"
+  ln -s "$HOME/good/ca.pem" "$HOME/shared/f.lnk"
+  # The other account swaps them while stat looks at what the check found,
+  # and back after.
+  cat >"$SCRATCH/bin/stat" <<STAT
+#!/bin/bash
+if [[ \$* == *'%u %a %F'* ]]; then
+  /usr/bin/mv -T --exchange -- "$HOME/shared/A" "$HOME/shared/A.lnk" &&
+    /usr/bin/mv -T --exchange -- "$HOME/shared/f.pem" "$HOME/shared/f.lnk" && echo swapped >>"$SCRATCH/swaps"
+  /usr/bin/stat "\$@"
+  status=\$?
+  /usr/bin/mv -T --exchange -- "$HOME/shared/A" "$HOME/shared/A.lnk"
+  /usr/bin/mv -T --exchange -- "$HOME/shared/f.pem" "$HOME/shared/f.lnk"
+  exit \$status
+fi
+exec /usr/bin/stat "\$@"
+STAT
+  chmod 755 "$SCRATCH/bin/stat"
+  for cert in "$HOME/shared/A/ca.pem" "$HOME/shared/f.pem"; do
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls" "$SCRATCH/swaps"
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
+    run "$join" look eduroam </dev/null
+    [ "$status" -eq 0 ]
+    [ "$output" = unchecked ]
+    run joining secret eduroam ana@uni.it wlp9s0 check uni.it
+    [ "$status" -eq 0 ]
+    [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
+    [ -z "$(ls -A "$certs" 2>/dev/null)" ]
+    # The swap was made.
+    [ -s "$SCRATCH/swaps" ]
+  done
+  [ ! -L "$HOME/shared/A" ]
+  [ -d "$HOME/shared/A" ]
+}
+
 @test "a profile of anything else's whose certificate cannot be taken by its path (one only root can read, one NetworkManager keeps as bytes, one with nothing in it, a file of the kernel's, one to copy over 1 MB) counts for nothing; a PKCS#11 one is taken as it is" {
   : >"$SCRATCH/empty.pem"
   head -c 1048577 /dev/zero >"$SCRATCH/big.pem"

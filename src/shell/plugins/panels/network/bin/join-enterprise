@@ -87,8 +87,8 @@
 #   written or where its links lead (the links between are not looked at:
 #   what is copied, or named in Nova's profile, is where they lead). A
 #   folder with the sticky bit (/tmp) is no such folder here: no one else
-#   can rename or delete a file in it, and the file there, the user's or
-#   root's, is copied as the join starts;
+#   can rename or delete what is the user's or root's in it, and the file
+#   there, the user's or root's, is copied as the join starts;
 # - its folder of certificates, or a folder above it, owned or writable
 #   so: as written, a folder with the sticky bit aside, as for a file;
 #   where its links lead, one with the sticky bit too, as Nova's profile
@@ -101,9 +101,11 @@
 #   so, one with the sticky bit too: the folder each link on the way is
 #   in, the one each ".." leaves, and where the way ends (where it leads
 #   to nothing yet, the folder that would hold it);
-# - a path the check found that is gone by the time it reads its owner and
-#   mode: another account that can change a folder on the way can move it
-#   away for that moment.
+# - a path the check found where links lead that is gone, or is a link, by
+#   the time it reads its owner and mode: another account that can change
+#   a folder on the way can move it away for that moment, or swap a folder
+#   of its own (in a folder with the sticky bit too) for a link to a good
+#   one, and back once it is read.
 # A copy goes with the profile it is for when Nova deletes it (a join that
 # failed, an earlier profile of Nova's for the network); one whose profile
 # was deleted otherwise (forgotten in the panel or Settings, by nmcli)
@@ -496,31 +498,35 @@ names_server() {
 # Whether no one but root and the user can change what <path>s hold,
 # certificates or folders of them: each, as written and where its links
 # lead (the links between are not looked at), and every folder above
-# either, owned by one of them and writable by no group or other. As <how>
-# is "now" (read once, as the join starts: a certificate copied), a folder
-# with the sticky bit (/tmp) counts too, in which no one renames or
-# deletes what is not theirs. As it is "named" (by its path in Nova's
-# profile, which wpa_supplicant reads at every sign-in), it does not:
-# anyone can make a name there once it is gone, as /tmp's files go after
-# 10 days, or add a certificate to a folder of them. A folder named so has
-# what is in it looked at too: each name but those that begin with a dot
-# (OpenSSL reads none), its way taken a step at a time as the kernel takes
-# it (follow, below). 1 when another can change one, or when a path it
-# found is gone by the time its owner and mode are read (another account
-# that can change a folder can move it away for that moment); 2 when it
-# cannot be told, a path given leading nowhere the user can see (root's
-# own, or none), or to what is gone once found: realpath finds
-# /proc/self/... in its own folder of /proc, gone as it ends.
+# either, owned by one of them and writable by no group or other. What is
+# where links lead (realpath's, follow's) is read as it is, and is no link
+# itself: another account could swap a folder of its own for a link to a
+# good one while it is read. As <how> is "now" (read once, as the join
+# starts: a certificate copied), a folder with the sticky bit (/tmp)
+# counts too, in which no one renames or deletes what is not theirs. As
+# it is "named" (by its path in Nova's profile, which wpa_supplicant reads
+# at every sign-in), it does not: anyone can make a name there once it is
+# gone, as /tmp's files go after 10 days, or add a certificate to a folder
+# of them. A folder named so has what is in it looked at too: each name
+# but those that begin with a dot (OpenSSL reads none), its way taken a
+# step at a time as the kernel takes it (follow, below). 1 when another
+# can change one, or when a path it found is gone, or a link, by the time
+# its owner and mode are read (another account that can change a folder
+# can move it away for that moment); 2 when it cannot be told, a path
+# given leading nowhere the user can see (root's own, or none), or to
+# what is gone once found: realpath finds /proc/self/... in its own folder
+# of /proc, gone as it ends.
 kept() { # how path...
   local how=$1 one real line link owner mode type unseen=0 owners="$roots$EUID "
   local -a stats=()
-  local -A at=() links=()
+  local -A at=() written=() links=()
   shift
-  # Into <at>, <path> and the folders above it.
-  chain() { # path
+  # Into <at>, <path> and the folders above it; with "written", into
+  # <written> instead: a path as written, read through its links.
+  chain() { # path [written]
     local p=$1
     while :; do
-      at[$p]=1
+      if (($# > 1)); then written[$p]=1; else at[$p]=1; fi
       [[ $p == */* && $p != / ]] || return 0
       p=${p%/*} p=${p:-/}
     done
@@ -563,7 +569,7 @@ kept() { # how path...
   }
   for one; do
     real=$(realpath -e -- "$one" 2>/dev/null) && [[ $one == /* && -e $real ]] || { unseen=1; continue; }
-    chain "$one"
+    chain "$one" written
     chain "$real"
     if [[ $how == named && -d $real && $real != / ]]; then
       links=()
@@ -575,12 +581,14 @@ kept() { # how path...
       done
     fi
   done
-  ((${#at[@]})) || return 2
-  mapfile -t stats < <(stat -L -c '%u %a %F' -- "${!at[@]}" 2>/dev/null)
+  ((${#at[@]} + ${#written[@]})) || return 2
+  ((!${#at[@]})) || mapfile -t stats < <(stat -c '%u %a %F' -- "${!at[@]}" 2>/dev/null)
   ((${#stats[@]} == ${#at[@]})) || return 1
+  ((!${#written[@]})) || mapfile -t -O "${#stats[@]}" stats < <(stat -L -c '%u %a %F' -- "${!written[@]}" 2>/dev/null)
+  ((${#stats[@]} == ${#at[@]} + ${#written[@]})) || return 1
   for line in "${stats[@]}"; do
     read -r owner mode type <<<"$line"
-    [[ $owners == *" $owner "* ]] || return 1
+    [[ $owners == *" $owner "* && $type != 'symbolic link' ]] || return 1
     (((8#$mode & 8#022) == 0)) || { [[ $how == now && $type == directory ]] && (((8#$mode & 8#1000) != 0)); } || return 1
   done
   ((!unseen)) || return 2
