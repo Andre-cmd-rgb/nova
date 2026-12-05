@@ -123,6 +123,8 @@ STRICT_TESTS=(
   "tests/unit/session/env-d.bats|uwsm"
   "tests/unit/session/mime.bats|glib2 gtk3 shared-mime-info" # gtk3 brings desktop-file-utils
   "tests/unit/session/responsive.bats|systemd"
+  "tests/unit/session/session-guard.bats|systemd"
+  "tests/unit/session/system-account.bats|systemd"
   "tests/unit/session/unit-order.bats|systemd"
   "tests/unit/session/xdg-utils.bats|xdg-utils"
   "tests/unit/theme/cursor.bats|librsvg xorg-xcursorgen hyprcursor libarchive"
