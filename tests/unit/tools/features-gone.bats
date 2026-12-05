@@ -47,13 +47,20 @@ CARRY=(
   tests/unit/tools/features-gone.bats # this check
 )
 
-# The screensaver, by its word, written whole, apart or with a hyphen. The
-# freedesktop interface of that name stays: apps keep the screen awake
-# through org.freedesktop.ScreenSaver, which nova-sessiond serves, so the
-# name as that interface and its object paths spell it (.ScreenSaver,
-# /ScreenSaver) does not count.
-SAVER_WORD='screen[ -]*saver'
-SAVER_INTERFACE='[./]ScreenSaver'
+# The screensaver, by its word, written whole, apart, with a hyphen or an
+# underscore. The freedesktop interface of that name stays: apps keep the
+# screen awake through org.freedesktop.ScreenSaver, which nova-sessiond
+# serves, and the desktop portal's Inhibit reports screensaver-active. So
+# SAVER_BESIDES, a sed -E program, takes out of each line the interface's
+# name, its object paths (/org/freedesktop/ScreenSaver, "/ScreenSaver"),
+# the portal's key, and the interface named in a sentence ("the
+# ScreenSaver's cookie"): ScreenSaver as one word, written so, that is not
+# part of a name (nova.ScreenSaver, ScreenSaver.qml, plugins/ScreenSaver/).
+SAVER_WORD='screen[ _-]*saver'
+SAVER_BESIDES='s#org\.freedesktop\.ScreenSaver|/org/freedesktop/ScreenSaver|screensaver-active##g
+:a
+s#(^|[^[:alnum:]_./-])/?ScreenSaver($|[^.[:alnum:]_]|\.($|[^[:alnum:]_]))#\1\2#
+ta'
 SAVER=(
   src/cli/retired                    # ttfx, which its effects once needed, which nova update may remove
   tests/unit/cli/settings.bats       # an older shell.json's idle.screensaver, read without a word and ignored
@@ -71,23 +78,23 @@ setup() {
 }
 
 # The files, tracked or new, that name <word> in their words or their name.
-# With --besides <pattern> (grep -E), what matches it on a line is taken out
-# of the line before <word> is looked for in what is left.
+# With --besides <program>, a sed -E program, each line is run through it
+# before <word> is looked for in what is left.
 OURS=':(exclude,attr:linguist-vendored)'
-naming() { # [--besides pattern] word
+naming() { # [--besides program] word
   local besides=''
   [[ $1 != --besides ]] || { besides=$2; shift 2; }
   if [[ -z $besides ]]; then
     git -C "$REPO_ROOT" grep --untracked -I -il -e "$1" -- "$OURS"
   else
     git -C "$REPO_ROOT" grep --untracked -I -i -n -e "$1" -- "$OURS" |
-      sed -E "s#$besides##g" | grep -i -e "$1" | cut -d: -f1
+      sed -E "$besides" | grep -i -e "$1" | cut -d: -f1
   fi
   { git -C "$REPO_ROOT" ls-files -- "$OURS"; git -C "$REPO_ROOT" ls-files --others --exclude-standard -- "$OURS"; } | grep -i -e "$1"
 }
 
 # Nothing names <word> but the files listed after it; <what> is what it is.
-named_only_in() { # [--besides pattern] word what file...
+named_only_in() { # [--besides program] word what file...
   local besides=() path wrong=()
   [[ $1 != --besides ]] || { besides=("$1" "$2"); shift 2; }
   local word=$1 what=$2
@@ -99,7 +106,7 @@ named_only_in() { # [--besides pattern] word what file...
 }
 
 # Each file listed after <what> still names <word>.
-still_named_in() { # [--besides pattern] word what file...
+still_named_in() { # [--besides program] word what file...
   local besides='' path stale=()
   [[ $1 != --besides ]] || { besides=$2; shift 2; }
   local word=$1 what=$2
@@ -108,7 +115,7 @@ still_named_in() { # [--besides pattern] word what file...
     if [[ -z $besides ]]; then
       grep -qi -e "$word" "$REPO_ROOT/$path" || stale+=("$path")
     else
-      sed -E "s#$besides##g" "$REPO_ROOT/$path" | grep -qi -e "$word" || stale+=("$path")
+      sed -E "$besides" "$REPO_ROOT/$path" | grep -qi -e "$word" || stale+=("$path")
     fi
   done
   [ "${#stale[@]}" -eq 0 ] || { echo "no longer names $what: take it off the list: ${stale[*]}"; false; }
@@ -148,26 +155,34 @@ still_named_in() { # [--besides pattern] word what file...
 }
 
 @test "nothing in the tree names the screensaver but ttfx's retirement and the tests that an older setting of it is ignored" {
-  named_only_in --besides "$SAVER_INTERFACE" "$SAVER_WORD" "the screensaver (its freedesktop interface aside)" "${SAVER[@]}"
+  named_only_in --besides "$SAVER_BESIDES" "$SAVER_WORD" "the screensaver (its freedesktop interface aside)" "${SAVER[@]}"
 }
 
 @test "each place allowed to name the screensaver still does" {
-  still_named_in --besides "$SAVER_INTERFACE" "$SAVER_WORD" "the screensaver" "${SAVER[@]}"
+  still_named_in --besides "$SAVER_BESIDES" "$SAVER_WORD" "the screensaver" "${SAVER[@]}"
 }
 
 # Whether <line> names the screensaver, as the check reads a line.
-saver_in() { sed -E "s#$SAVER_INTERFACE##g" <<<"$1" | grep -qi -e "$SAVER_WORD"; }
+saver_in() { sed -E "$SAVER_BESIDES" <<<"$1" | grep -qi -e "$SAVER_WORD"; }
 
 @test "the screensaver check sees it however it is written, and leaves the freedesktop interface alone" {
   local line
-  # Counted: written whole, apart, with a hyphen, in any case, beside the interface.
+  # Counted: written whole, apart, with a hyphen or an underscore, in any
+  # case, beside the interface; and ScreenSaver as part of a name.
   for line in 'nova-screensaver auto' 'a Screen Saver' 'the screen-saver' 'SCREENSAVER AFTER' \
-    'org.freedesktop.ScreenSaver and the screensaver'; do
+    'screen_saver = true' 'SCREEN_SAVER' 'org.freedesktop.ScreenSaver and the screensaver' \
+    'import qs.nova.ScreenSaver' 'plugins/./ScreenSaver.qml' 'ScreenSaver.qml' 'plugins/ScreenSaver/Service.qml' \
+    'nova-ScreenSaver' 'the ScreenSaver ScreenSaverView'; do
     saver_in "$line"
   done
-  # Not: the interface, and its object paths.
+  # Not: the interface, its object paths and its method calls; the
+  # interface in a sentence, at its end too, twice on a line; and the
+  # portal's key.
   for line in 'org.freedesktop.ScreenSaver' '/org/freedesktop/ScreenSaver' '"/ScreenSaver"' \
-    'gdbus call --dest org.freedesktop.ScreenSaver --object-path /org/freedesktop/ScreenSaver'; do
+    'gdbus call --dest org.freedesktop.ScreenSaver --object-path /org/freedesktop/ScreenSaver --method org.freedesktop.ScreenSaver.GetActive' \
+    "/// The ScreenSaver's cookie, for idle." 'wait_until("the portal and the ScreenSaver on the bus", || {' \
+    'keeps the screen awake through the ScreenSaver.' 'the ScreenSaver, and the ScreenSaver again' \
+    '("screensaver-active", Value::Bool(self.locked)),' '.get("screensaver-active")'; do
     fails saver_in "$line"
   done
 }
