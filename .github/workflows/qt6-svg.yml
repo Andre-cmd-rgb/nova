@@ -1,0 +1,66 @@
+# Whether Nova's qt6-svg can take Arch's place on yesterday's Arch Linux
+# Archive snapshot: only while Arch's qt6-svg there is the very build
+# packaging/qt6-svg is made from (tools/qt6-svg-check). Called by
+# candidate.yml before it tags, on the snapshot its release will pin, so that
+# a candidate whose release's qt6-svg job would fail stops in minutes, before
+# a tag; the release checks again on the date it pins, for a run that
+# crosses midnight. And by daily.yml, which opens an issue while Arch's has
+# moved on.
+name: qt6-svg
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+      stop:
+        description: Fail when it is another build; false only warns (a candidate cut with arch_qt6_svg, and daily.yml)
+        type: boolean
+        default: true
+    outputs:
+      problem:
+        description: What tools/qt6-svg-check said when Arch's is another build; empty when it is that one
+        value: ${{ jobs.check.outputs.problem }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
+    timeout-minutes: 20
+    outputs:
+      problem: ${{ steps.check.outputs.problem }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+      - id: check
+        name: Arch's qt6-svg is the build packaging/qt6-svg is made from
+        env:
+          STOP: ${{ inputs.stop }}
+        run: |
+          tools/ci-setup --date "$(date -u -d yesterday +%Y/%m/%d)"
+          # Status 1 is another build, the PKGBUILD's to move onto; any other
+          # failure is no answer (tools/qt6-svg-check said why), which fails
+          # the run whatever it was asked.
+          if why=$(tools/qt6-svg-check snapshot); then
+            echo "$why"
+            echo problem= >>"$GITHUB_OUTPUT"
+          else
+            status=$?
+            ((status == 1)) || exit "$status"
+            echo "problem=$why" >>"$GITHUB_OUTPUT"
+            if [[ $STOP == false ]]; then
+              echo "::warning title=Nova's qt6-svg::$why"
+            else
+              echo "::error title=Nova's qt6-svg::$why; or cut the candidate with arch_qt6_svg, to release Arch's without Nova's patch (docs/releasing.md)"
+              exit 1
+            fi
+          fi

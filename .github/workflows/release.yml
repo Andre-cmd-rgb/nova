@@ -239,9 +239,10 @@ jobs:
   # very build the PKGBUILD is made from, pkgrel and all
   # (tools/qt6-svg-check): Arch's later pkgrel of a Qt is most often a fix,
   # which a build from the release's tarball lacks. With another, the job
-  # fails, and the release with it, until the PKGBUILD is moved onto it;
-  # a run by hand with arch_qt6_svg releases Arch's, without the patch. Some
-  # 5 minutes, once per snapshot.
+  # fails, and the release with it, until the PKGBUILD is moved onto it (a
+  # candidate stops before its tag on the same check, qt6-svg.yml); a run
+  # with arch_qt6_svg, a candidate's or one by hand, releases Arch's,
+  # without the patch. Some 5 minutes, once per snapshot.
   qt6-svg:
     needs: pin
     runs-on: ubuntu-latest
@@ -269,7 +270,7 @@ jobs:
             case $?:${ARCH_QT6_SVG:-} in
               1:true) echo "::warning::$why; this release has Arch's, whose SVG pictures read the files they name, as the run asked (arch_qt6_svg)" ;;
               1:*)
-                echo "::error::$why; to release Arch's instead, without Nova's patch, run the release by hand with arch_qt6_svg (docs/releasing.md)"
+                echo "::error::$why; to release Arch's instead, without Nova's patch, run it with arch_qt6_svg (docs/releasing.md)"
                 exit 1
                 ;;
               *) exit 1 ;; # no answer: tools/qt6-svg-check said why

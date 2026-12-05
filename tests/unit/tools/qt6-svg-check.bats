@@ -3,9 +3,9 @@
 # tools/qt6-svg-check: Nova's qt6-svg takes Arch's place only while Arch's is
 # the very build packaging/qt6-svg is made from. A copy of the tool runs in a
 # scratch tree with a PKGBUILD's version lines, beside a stand-in pacman that
-# answers -Si and -Q with the version a test gives it. The release's step
-# and CI's that decide whether to build Nova's run there too, as GitHub runs
-# them, with stand-ins for what they set up and build.
+# answers -Si and -Q with the version a test gives it. The workflows' steps
+# that decide whether to build Nova's, or to go on without it, run there
+# too, as GitHub runs them, with stand-ins for what they set up and build.
 
 load ../test_helper
 
@@ -227,4 +227,39 @@ run_step() { # version
   done
   run run_step ''
   [ "$status" -eq 1 ]
+}
+
+# The snapshot a candidate's release will pin, yesterday's, by the date at
+# either end of a step that may cross midnight.
+yesterday() { date -u -d yesterday +%Y/%m/%d; }
+
+@test "a candidate checks qt6-svg on yesterday's snapshot before its tag, and stops on another build unless asked for Arch's" {
+  local wf=$REPO_ROOT/.github/workflows job before after
+  job=$(sed -n '/^  qt6-svg:$/,/^  [a-z0-9-]*:$/p' "$wf/candidate.yml")
+  [[ $job == *"uses: ./.github/workflows/qt6-svg.yml"* ]]
+  [[ $job == *'stop: ${{ inputs.arch_qt6_svg != true }}'* ]]
+  sed -n '/^  tag:$/,/needs:/p' "$wf/candidate.yml" | grep -qE '^    needs: \[.*\<qt6-svg\>.*\]$'
+  sed -n '/^  release:$/,$p' "$wf/candidate.yml" | grep -qF 'arch_qt6_svg: ${{ inputs.arch_qt6_svg == true }}'
+  take_step qt6-svg.yml check "Arch's qt6-svg is the build packaging/qt6-svg is made from"
+  before=$(yesterday)
+  STOP=true run run_step 6.12.1-1
+  after=$(yesterday)
+  [ "$status" -eq 0 ]
+  [ "$output" = "qt6-svg-check: Arch's qt6-svg is 6.12.1-1, the build packaging/qt6-svg is made from" ]
+  [ "$(cat "$SCRATCH/output")" = problem= ]
+  grep -qx -e "ci-setup --date $before" -e "ci-setup --date $after" "$SCRATCH/calls"
+  rm "$SCRATCH/output"
+  STOP=true run run_step 6.12.1-2
+  [ "$status" -eq 1 ]
+  [[ $output == "::error title=Nova's qt6-svg::qt6-svg-check: Arch's qt6-svg is 6.12.1-2, "*"arch_qt6_svg"* ]]
+  [[ $(cat "$SCRATCH/output") == "problem=qt6-svg-check: Arch's qt6-svg is 6.12.1-2, and packaging/qt6-svg is made from 6.12.1-1: "* ]]
+  rm "$SCRATCH/output"
+  STOP=false run run_step 6.12.1-2
+  [ "$status" -eq 0 ]
+  [[ $output == "::warning title=Nova's qt6-svg::qt6-svg-check: Arch's qt6-svg is 6.12.1-2, "* ]]
+  [[ $(cat "$SCRATCH/output") == "problem=qt6-svg-check: Arch's qt6-svg is 6.12.1-2, "* ]]
+  # No answer fails the run, whatever it was asked.
+  STOP=false run run_step ''
+  [ "$status" -eq 2 ]
+  [[ $output == *"qt6-svg-check: pacman knows no qt6-svg (snapshot)"* ]]
 }

@@ -33,9 +33,10 @@
 # later pkgrel of Arch's is most often a fix taken from Qt after the
 # release (6.9.2-2's two CVE fixes), which this build, from the release's
 # tarball, lacks, and nothing writes Arch's new pkgrel in here. With
-# another in Arch, a release fails, unless run by hand with arch_qt6_svg to
-# ship Arch's, without the patch, until this PKGBUILD is moved onto it,
-# Arch's changes with it (docs/packaging.md has how). CI's check builds it
+# another in Arch, a candidate stops before its tag, and a release fails,
+# unless cut with arch_qt6_svg to ship Arch's, without the patch, until this
+# PKGBUILD is moved onto it, Arch's changes with it (docs/packaging.md has
+# how). CI's check builds it
 # too and runs the shell's tests on it.
 
 pkgname=qt6-svg
