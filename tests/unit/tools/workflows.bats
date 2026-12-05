@@ -309,37 +309,63 @@ ALLOWED_SKIPS=(
   }
 }
 
-# Each line of a step's run: script with an expression (${{ ... }}) that
-# reads more than the job's matrix: "file:line: text". GitHub writes an
-# expression's value into the script before bash reads it, so a value with
-# a quote or a $( ) in it would run as code; through env: it is a
+# Each line of a step's run: script where an expression (${{ ... }})
+# begins that reads more than the job's matrix: "file:line: text". GitHub
+# writes an expression's value into the script before bash reads it, so a
+# value with a quote or a $( ) in it would run as code; through env: it is a
 # variable's value and nothing more. A matrix's values are the workflow's
-# own words. Quoted strings in an expression are not read.
+# own words.
+#
+# A run: value is its line and every line after it indented further, blank
+# ones among them, as YAML scopes a value of any style: a block (| or >,
+# with any indicators), a plain or a quoted value over lines. An expression
+# may go on over lines. One that reads more is one that names anything but
+# the matrix outside its strings ('...'): a context, whole (toJSON(inputs))
+# or by index (inputs['tag']); a property (after a dot), a function (before
+# a bracket), true, false and null are no names. A run: value this cannot
+# read, an alias (*name) or a tag (!tag), is reported as one.
 expressions_in_run() { # workflow...
   awk -v q="'" '
-    function check(text,   start, end, body, word) {
-      while ((start = index(text, "${{")) > 0) {
-        text = substr(text, start + 3)
-        end = index(text, "}}")
-        body = end ? substr(text, 1, end - 1) : text
-        text = end ? substr(text, end + 2) : ""
-        gsub(q "[^" q "]*" q, "", body)
-        while (match(body, /[A-Za-z_][A-Za-z0-9_-]*[.]/)) {
-          word = substr(body, RSTART, RLENGTH - 1)
-          body = substr(body, RSTART + RLENGTH)
-          if (word != "matrix") { print FILENAME ":" FNR ": " $0; return }
-        }
+    function reads_more(body,   word, before, rest) {
+      gsub(q "[^" q "]*" q, " ", body)
+      while (match(body, /[A-Za-z_][A-Za-z0-9_-]*/)) {
+        word = tolower(substr(body, RSTART, RLENGTH))
+        before = RSTART > 1 ? substr(body, RSTART - 1, 1) : ""
+        rest = substr(body, RSTART + RLENGTH)
+        body = rest
+        if (before ~ /[.0-9]/ || rest ~ /^[[:space:]]*\(/) continue
+        if (word !~ /^(matrix|true|false|null)$/) return 1
       }
+      return 0
     }
-    FNR == 1 { inrun = 0 }
+    function report() { if (!(at in told)) { told[at] = 1; print at } }
+    # A line of a run: value, or the text after run: on its own line.
+    function feed(text,   i, c) {
+      for (i = 1; i <= length(text); i++) {
+        if (!open) {
+          if (substr(text, i, 3) == "${{") { open = 1; instring = 0; body = ""; at = FILENAME ":" FNR ": " $0; i += 2 }
+          continue
+        }
+        c = substr(text, i, 1)
+        if (c == q) instring = !instring
+        if (!instring && substr(text, i, 2) == "}}") { open = 0; i++; if (reads_more(body)) report(); continue }
+        body = body c
+      }
+      if (open) body = body " "
+    }
+    function done() { if (open) report(); inrun = open = 0 }
+    FNR == 1 { done() }
     inrun && /^[[:space:]]*$/ { next }
-    inrun { match($0, /^ */); if (RLENGTH > indent) { check($0); next } inrun = 0 }
-    /^[[:space:]]*(- )?run:/ {
-      match($0, /^ *(- )?/); indent = RLENGTH
-      rest = $0; sub(/^[[:space:]]*(- )?run:[[:space:]]*/, "", rest)
-      if (rest ~ /^[|>][-+]?[[:space:]]*(#.*)?$/) inrun = 1
-      else check(rest)
-    }' "$@"
+    inrun { match($0, /^ */); if (RLENGTH > indent) { feed($0); next } done() }
+    /^[[:space:]]*(-[[:space:]]+)?run:([[:space:]]|$)/ {
+      match($0, /^[[:space:]]*(-[[:space:]]+)?/); indent = RLENGTH
+      rest = $0; sub(/^[[:space:]]*(-[[:space:]]+)?run:[[:space:]]*/, "", rest)
+      sub(/^&[^[:space:]]+[[:space:]]*/, "", rest)
+      if (rest ~ /^[*!]/) { at = FILENAME ":" FNR ": " $0; report(); next }
+      inrun = 1
+      if (rest !~ /^[|>]/) feed(rest)
+    }
+    END { done() }' "$@"
 }
 
 @test "no step's script has an expression in it but the matrix's: what it reads comes through env:" {
@@ -380,4 +406,64 @@ YML
   [ "$output" = "$SCRATCH/w.yml:8:       - run: echo \"\${{ inputs.tag }}\"
 $SCRATCH/w.yml:16:           tools/ci-setup --date \"\${{ needs.pin.outputs.arch_date }}\"
 $SCRATCH/w.yml:19:           echo \${{ format('{0}.', matrix.disk) }} \${{ matrix.disk == 'x' && github.event.issue.title || '' }}" ]
+}
+
+# review177: each of these was missed, while the check claimed to find them.
+@test "the expression check finds one in any form YAML and GitHub take, and reports a run: it cannot read" {
+  setup_scratch
+  cat >"$SCRATCH/w.yml" <<'YML'
+jobs:
+  one:
+    runs-on: ubuntu-latest
+    steps:
+      - name: By index
+        run: |
+          echo "${{ inputs['candidate'] }}"
+      - name: A whole context, in a function
+        run: |
+          echo '${{ toJSON(inputs) }}'
+      - name: By index, in a function
+        run: echo "${{ format('{0}', github['event']['issue']['title']) }}"
+      - name: A plain value on the next line
+        run:
+          echo "${{ inputs.tag }}"
+      - name: A block with an indentation indicator
+        run: |2
+            echo "${{ inputs.tag }}"
+      - name: An expression over lines
+        run: |
+          echo "${{
+            inputs.tag }}"
+      - name: A quoted value over lines
+        run: "echo
+          ${{ Inputs.tag }}"
+      - name: A context written in capitals
+        run: echo ${{ GITHUB.ref }}
+      - name: An alias
+        run: *script
+      - name: A tag
+        run: !!str echo
+      - name: The matrix's, in capitals too, a function's, a number and a string with braces
+        run: |-
+          echo ${{ MATRIX.cpu }} ${{ hashFiles('x') }} ${{ fromJSON('0x1F') }} ${{ 0x1F }} ${{ format('{{0}}', matrix.disk) }}
+        env:
+          A: ${{ inputs.tag }}
+      - name: Not a run
+        with:
+          script: |
+            ${{ inputs.tag }}
+YML
+  run expressions_in_run "$SCRATCH/w.yml"
+  teardown_scratch
+  [ "$status" -eq 0 ]
+  [ "$output" = "$SCRATCH/w.yml:7:           echo \"\${{ inputs['candidate'] }}\"
+$SCRATCH/w.yml:10:           echo '\${{ toJSON(inputs) }}'
+$SCRATCH/w.yml:12:         run: echo \"\${{ format('{0}', github['event']['issue']['title']) }}\"
+$SCRATCH/w.yml:15:           echo \"\${{ inputs.tag }}\"
+$SCRATCH/w.yml:18:             echo \"\${{ inputs.tag }}\"
+$SCRATCH/w.yml:21:           echo \"\${{
+$SCRATCH/w.yml:25:           \${{ Inputs.tag }}\"
+$SCRATCH/w.yml:27:         run: echo \${{ GITHUB.ref }}
+$SCRATCH/w.yml:29:         run: *script
+$SCRATCH/w.yml:31:         run: !!str echo" ]
 }
