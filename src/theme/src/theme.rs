@@ -555,11 +555,18 @@ fn hold_previous_background(paths: &Paths) -> Option<PathBuf> {
 /// the picker labels it with the theme's name, in ~/.cache/nova/theme-previews,
 /// a folder reached through no link (crate::cachedir). Files are rewritten only
 /// when they change, which keeps their thumbnails cached, and only previews
-/// are removed: those of themes no longer listed.
+/// are removed: those of themes no longer listed. Where that folder is refused
+/// (~/.cache/nova a link, as a user may make it to keep the cache on another
+/// disk, and an app could too), the previews are made the same way in the
+/// runtime folder's theme-previews, and the picker opens all the same: nothing
+/// is written or removed through the link.
 fn previews(paths: &Paths) -> Result<Vec<PathBuf>> {
     let tpl = paths.share.join("wordmark/nova.svg.tpl");
     let wordmark = fs::read_to_string(&tpl).context(tpl.display())?;
-    let folder = CacheDir::open(&paths.cache, "theme-previews")?;
+    let folder = CacheDir::open(&paths.cache, "theme-previews").or_else(|e| {
+        eprintln!("nova-theme: {e}; the previews are made in the runtime folder");
+        CacheDir::open(&paths.runtime, "theme-previews")
+    })?;
 
     let names = list(paths);
     let mut previews = Vec::with_capacity(names.len());
