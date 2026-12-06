@@ -74,7 +74,9 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
 }
 
 # The secure file is read with no process started: a lock secure within the
-# first half second is never asked about over IPC, and no `sleep` runs.
+# first half second is never asked about over IPC, and no `sleep` runs. Until
+# the shell writes it, the file is not there, which says nothing (each look
+# would be a line in nova-sessiond's journal).
 @test "a lock up in time is seen in the secure file, with no status asked and no sleep run" {
   stub sleep 'exec /usr/bin/sleep "$@"'
   SECURE_IN=0.2 run "$lock" 3000
@@ -83,6 +85,23 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   [[ $(grep '^nova-shell' "$CALLS") =~ ^'nova-shell lock sleep '[0-9a-f]{16}$ ]]
   fails grep -q '^sleep' "$CALLS"
   [ ! -s "$POLLS" ]
+  [ -z "$output" ]
+}
+
+# Nothing that starts a process or opens a file comes before the lock is
+# asked for, as one that fails would end the script with the machine about
+# to sleep unlocked. Here no file descriptor past the first ten opens, so the
+# wait's pipe cannot be had: the lock is asked for first, and seen secure,
+# `sleep` waiting instead; logind's window is asked after it.
+@test "the wait's pipe not to be had: the lock is still asked for first, and seen secure" {
+  stub sleep 'exec /usr/bin/sleep "$@"'
+  SECURE_IN=0.2 run bash -c 'ulimit -n 10 && exec "$1"' _ "$lock"
+  [ "$status" -eq 0 ]
+  [ "$(grep -m1 -oE '^(nova-shell|busctl)' "$CALLS")" = nova-shell ]
+  [[ $(grep -m1 '^nova-shell' "$CALLS") == 'nova-shell lock sleep '* ]]
+  grep -qx 'sleep 0.02' "$CALLS"
+  [ ! -s "$POLLS" ]
+  [ ! -e "$marker" ]
 }
 
 # A token is the run's own: what an earlier run's lock wrote, or a shell

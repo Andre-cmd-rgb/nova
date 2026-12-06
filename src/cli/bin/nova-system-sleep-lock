@@ -20,6 +20,9 @@ set -euo pipefail
 # window leaves (see logind_budget); woken without a secure lock, two minutes.
 budget_max_ms=36000
 resumed_budget_ms=120000
+# What logind's default window, 5 s, leaves (see logind_budget): the budget
+# until logind is asked, which is after the lock is.
+default_budget_ms=4000
 # Without a secure lock this long, the screens go off, and again every second
 # after, as a key press turns them on.
 blank_after_ms=2000
@@ -66,15 +69,16 @@ case ${1:-} in
     budget_ms=$resumed_budget_ms
     ;;
   *)
+    # One given, or logind's, asked once the lock has been (below).
     budget_ms=${1:-}
     if [[ ! $budget_ms =~ ^[0-9]+$ ]] || ((budget_ms < 1 || budget_ms > budget_max_ms)); then
-      budget_ms=$(logind_budget)
+      budget_ms=''
     fi
     ;;
 esac
 clock
 started=$now
-deadline=$((now + budget_ms))
+deadline=$((now + ${budget_ms:-$default_budget_ms}))
 
 # The shell asked, given at most limit-ms and never past the deadline: with no
 # time left, a 1 without asking.
@@ -128,7 +132,9 @@ lock() {
 # process started, so it can be looked at often.
 told_secure() {
   local line=''
-  $told && read -r line <"$secure_file" 2>/dev/null
+  # The file opened inside the braces, so that a file not written yet in
+  # this login says nothing in the journal.
+  $told && { read -r line <"$secure_file"; } 2>/dev/null
   [[ -n $line && $line == "$token" ]]
 }
 
@@ -204,16 +210,28 @@ give_up() { # why
 }
 
 # A wait of seconds, with no process started for it: a read, from a pipe
-# nothing writes to, that times out. One process, at the start, for the pipe.
-exec {idle}<> <(:)
+# nothing writes to, that times out. One process, once the lock has been
+# asked for, for the pipe; where it cannot be had (no process or file
+# descriptor left), `sleep` waits instead, a process each time.
+idle=''
+open_idle() {
+  { exec {idle}<> <(:); } 2>/dev/null || idle=''
+}
 nap() { # seconds
-  read -r -t "$1" -u "$idle" _ || true
+  if [[ -n $idle ]]; then
+    read -r -t "$1" -u "$idle" _ || true
+  else
+    sleep "$1"
+  fi
 }
 
 # The lock first, before anything to do with the monitors, so that a Hyprland
 # IPC call that hangs cannot use up the time before the shell has started to
-# lock. The clamshell's check runs beside the wait, which it used to hold up
-# by as much as its 0.4 s: a lock up in a tenth of a second waited for it.
+# lock. Before anything else that starts a process or opens a file too
+# (logind's window, the wait's pipe): one that fails then finds the lock
+# asked for, and the wait goes on without it (logind's default window,
+# `sleep`). The clamshell's check runs beside the wait, which it used to hold
+# up by as much as its 0.4 s: a lock up in a tenth of a second waited for it.
 # Then the secure file is looked at every 20 ms, and the shell asked how the
 # lock stands every half second, from the first half second on: a shell that
 # has gone, or started again, and so knows nothing of the lock asked for, is
@@ -221,6 +239,12 @@ nap() { # seconds
 # second, as before. The last wait goes past the deadline by at most one,
 # well within what the budget leaves logind.
 lock
+if [[ -z $budget_ms ]]; then
+  budget_ms=$(logind_budget) || true
+  [[ $budget_ms =~ ^[0-9]+$ ]] || budget_ms=$default_budget_ms
+  deadline=$((started + budget_ms))
+fi
+open_idle
 clamshell &
 clock
 asked_at=$now
