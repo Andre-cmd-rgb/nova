@@ -420,8 +420,9 @@ from `/etc/profile` and `~/.profile`, and what the login shell sets, from
 to a profile reaches them at the next login, and an action at once. Those
 about the shell's own state, written as Nova's
 `menu.jsonc` writes them (do not disturb, Caffeine, Screen Time, the
-see-through bar), the shell answers itself, at once
-(`MenuModel.js`'s `SHELL_ANSWERS`); a `when:` of an entry marked `"once":
+see-through bar, and a screen recording running, as the bar's recording
+indicator last found while it is on the bar), the shell answers itself, at
+once (`MenuModel.js`'s `SHELL_ANSWERS`); a `when:` of an entry marked `"once":
 true` (whether the computer is a laptop) is asked at the first opening and
 kept. A row's `action:` runs in bash as a login shell. The menu
 is kept loaded, so opening it is an IPC call to the running shell with

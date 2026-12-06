@@ -525,7 +525,8 @@ const SHELL_ANSWERS = new Map([
   ['[[ "$(nova-shell notifications dndState)" == on ]]', "doNotDisturb"],
   ["nova-caffeine armed", "caffeine"],
   ["nova-screentime enabled", "screenTime"],
-  ['[[ "$(nova-bar transparent)" == on ]]', "transparentBar"]
+  ['[[ "$(nova-bar transparent)" == on ]]', "transparentBar"],
+  ["nova-session-pgrep -f '^gpu-screen-recorder'", "recording"]
 ])
 
 // The answers known without bash: the guards about the shell's own state,

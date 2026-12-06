@@ -218,11 +218,17 @@ Item {
   // for what it does not know just now (its service switched off, its state
   // or the config not read yet), which bash is asked instead. Screen Time's
   // answer is whether its service runs, as the plugin switched on is what
-  // `nova-screentime enabled` asks.
+  // `nova-screentime enabled` asks. Whether a screen recording runs is the
+  // bar's recording indicator's answer while it is on the bar and has
+  // looked: it looks as it comes, as nova-capture-screenrecording starts
+  // and stops one, and every few seconds while one runs.
   function shellFacts() {
     const service = id => shell && typeof shell.serviceFor === "function" ? shell.serviceFor(id) : null
     const notifications = service("nova.notifications")
     const idle = service("nova.idle")
+    // The bar's recording indicator's look (RecorderSearch.qml): what it
+    // lights is what the menu says, its Stop Recording row.
+    const recorder = service("nova.indicators")
     const bar = shell && shell.barConfig
     // The config in effect has its defaults' bar before shell.json is read.
     const configRead = !!shell && !!shell.shellJson && shell.shellJson.ready === true
@@ -230,7 +236,8 @@ Item {
       doNotDisturb: notifications ? notifications.doNotDisturb === true : null,
       caffeine: idle && idle.switchRead === true ? idle.caffeine === true : null,
       screenTime: shell ? service("nova.screentime") !== null : null,
-      transparentBar: configRead ? !!bar && bar.transparent === true : null
+      transparentBar: configRead ? !!bar && bar.transparent === true : null,
+      recording: recorder && recorder.wanted === true && recorder.looked === true ? recorder.found === true : null
     }
   }
 
