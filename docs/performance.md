@@ -1,6 +1,6 @@
 # Performance
 
-This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, and which of CachyOS's tunings Nova takes and which it leaves.
+This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, which of CachyOS's tunings Nova takes and which it leaves, and what makes the terminal quicker.
 
 The aim: a compile may take a few seconds longer, but the pointer, the windows and typing must not wait for it.
 
@@ -238,6 +238,27 @@ Measured on 2026-12-06 and 12-07 (the tables above), from a list of suggestions 
 | Transparent huge pages only for programs that ask (`madvise`), on 16 GB | **Left out** | Under memory pressure it swapped as much or more, and the desktop stalled as long or longer. At rest it saves about 10 MiB. |
 | zram with lz4, and zstd to recompress idle pages | **Left out, for now** | lz4 halves the time to push a page out and read it back, but needs half as much memory again, and recompressing needs a timer of Nova's own: the gain is for pages read back within minutes, while a page that stays out is compressed twice. |
 | `audit=0` on the kernel's command line | **Left out** | Audit is off already, and a system call cost the same. It would also drop the kernel's own audit records from the journal, such as the line for a process seccomp killed. |
+
+## The terminal
+
+### The prompt in a git repository
+
+At every Enter in a repository, the prompt (`data/bash/bashrc`) ran three git processes: git's own prompt (`__git_ps1`, for the branch), `git config` (the check that no program the repository's own settings name runs) and `git status` (the marks). Now, once a prompt has seen a repository, `git status` is the one process, as a rule:
+
+- **The branch** is read from `HEAD`, as git's prompt reads it, wherever git's prompt would say the branch alone. A commit checked out, something under way (a rebase, a merge, a bisect), refs in reftable, `GIT_DIR`, a repository that is not the user's, and the user's own `GIT_PS1_*` settings for more still go to git's prompt.
+- **The check of the settings** is kept per repository, while what it read is as it was: the system's, the user's, the repository's and its worktree's settings files, compared by their words (a file unpacked or copied keeps an old time), the `.git` file and `commondir` that say where those are, and the environment that names them. A repository whose settings read another file (`include.path`, `includeIf`) is checked at every prompt.
+
+The prompt as drawn is the same, byte for byte, with and without colour, at every prompt of 26 scripted sessions: clean, changed, staged and new files, a commit or tag checked out, a rebase, merge, cherry-pick and bisect under way, a repository `GIT_DIR` names, inside `.git`, no repository, one not the user's (`safe.directory`), 40,000 files, a worktree, a submodule, no commit yet, a file watcher and a filter of the repository's, settings read from another file, a branch name with control characters, reftable, `GIT_PS1_SHOWUPSTREAM` and the like, and settings changed while the shell sits there. The one difference: with `GIT_CONFIG` set, the old check read that file alone and missed a filter of the repository's, which `git status` then ran; it is found now.
+
+Time per Enter, from the prompt's hooks to its text, in an interactive bash (median of 61 prompts, median of three rounds, the P1 under other agents' load):
+
+| | Before | After |
+|---|---|---|
+| This tree (2,061 files), without mise | 7.97 ms | 5.47 ms |
+| `~/Projects/nova`, without mise | 7.96 ms | 5.37 ms |
+| This tree, with mise's own hook | 18.1 ms | 15.3 ms |
+
+What is left is `git status` itself (about 4.3 ms here) and, where mise is installed, mise's hook, which runs `mise hook-env` at every prompt (about 10 ms, inside or outside a repository).
 
 ## What could go further
 
