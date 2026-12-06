@@ -6,7 +6,10 @@ import "DisplaysModel.js" as Model
 
 // Displays' page in Settings, over `nova monitor`: each display's resolution,
 // refresh rate, scale and rotation, where it sits next to the others, and
-// whether it is on. A change applies at once and goes back by itself unless
+// whether it is on; for the laptop's own display, whether it stays on when a
+// monitor is plugged in (`nova monitor plugged-in`), which applies at once
+// and needs no keeping: in Monitor only, the monitor that lights is the
+// whole desktop, and the laptop's display comes back as it goes. A change applies at once and goes back by itself unless
 // it is kept, so a mode a display cannot show, which leaves it black, undoes
 // itself. Kept, it is a rule after ~/.config/hypr/monitors.lua's.
 //
@@ -27,6 +30,9 @@ Column {
   readonly property var pending: listing.pending || null
   readonly property var enabledDisplays: displays.filter(function (d) { return d.enabled })
   readonly property var labels: Model.labels(displays)
+  // "both" or "monitor-only": what the laptop's display does while a
+  // monitor is plugged in.
+  readonly property string pluggedIn: Model.pluggedInValue(listing)
 
   // A `nova monitor` command, which the window runs and then reads the state.
   // <changes>: what it sets, by its path in what this view was given, which
@@ -207,12 +213,27 @@ Column {
       Toggle {
         width: parent.width
         visible: root.displays.length > 1
-        // Never the only display on.
+        // Never the only display on; and the laptop's own in Monitor only,
+        // which that turns off and on.
         enabled: !(section.d.enabled && root.enabledDisplays.length === 1)
+          && !(section.d.internal && root.pluggedIn === "monitor-only")
         opacity: enabled ? 1 : 0.5
         label: "Use this display"
         checked: section.d.enabled
         onClicked: root.set(section.d, checked ? "off" : "on")
+      }
+
+      Line {
+        visible: section.d.internal === true
+        label: "When a monitor is plugged in"
+        ButtonGroup {
+          id: pluggedInChoice
+          options: Model.pluggedIn
+          value: root.pluggedIn
+          onChanged: function (value) {
+            if (value !== pluggedInChoice.value) root.command(["nova-monitor", "plugged-in", value], { pluggedIn: value })
+          }
+        }
       }
 
       Line {

@@ -6,8 +6,8 @@ import "plugins/settings/DisplaysModel.js" as Model
 // 1440p display with two rates at its own resolution, the resolution and
 // rate a change asks for, scales in percent, where one display sits next to
 // another, the arrangement drawn small, two displays over each other in the
-// listing, the events that have the displays read again, and the clock on a
-// change.
+// listing, the events that have the displays read again, the clock on a
+// change, and what the laptop's display does with a monitor plugged in.
 ShellRoot {
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
@@ -78,6 +78,11 @@ ShellRoot {
     check(["monitoradded", "monitoraddedv2", "monitorremoved", "monitorremovedv2", "configreloaded"].every(function (n) { return Model.displaysEvent(n, "") })
       && Model.displaysEvent("custom", "nova-displays"), "the events that mean the displays are read again")
     check(!Model.displaysEvent("workspace", "2") && !Model.displaysEvent("custom", "other") && !Model.displaysEvent("focusedmon", "DP-5,2"), "and not others")
+
+    check(JSON.stringify(Model.pluggedIn.map(function (o) { return o.value })) === '["both","monitor-only"]', "a monitor plugged in: both, or the monitor only")
+    check(Model.pluggedInValue({ pluggedIn: "monitor-only" }) === "monitor-only" && Model.pluggedInValue({ pluggedIn: "both" }) === "both"
+      && Model.pluggedInValue({}) === "both" && Model.pluggedInValue(null) === "both" && Model.pluggedInValue({ pluggedIn: "mirror" }) === "both",
+      "as listed, and both for anything else")
 
     check(Model.secondsLeft(1000, 990000) === 10 && Model.secondsLeft(1000, 999500) === 1 && Model.secondsLeft(1000, 1002000) === 0, "the clock in whole seconds")
     check(Model.countdown(12) === "Going back in 12 seconds." && Model.countdown(1) === "Going back in 1 second." && Model.countdown(0) === "Going back…", "and in words")
