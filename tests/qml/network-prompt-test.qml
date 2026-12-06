@@ -231,9 +231,10 @@ ShellRoot {
     }
   }
 
+  // The panel's PanelSurface while it is made: from its opening until it
+  // has faded out (Ui/Panel.qml).
   function surface() {
-    for (const child of panel.data) if (child.keys !== undefined && child.host !== undefined) return child
-    return null
+    return panel.surfaceItem
   }
 
   function find(item, test) {

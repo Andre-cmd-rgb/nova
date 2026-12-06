@@ -28,7 +28,9 @@ Panel {
 
   // ---- the radio ----------------------------------------------------------
 
-  readonly property var radio: Bluetooth.defaultAdapter
+  // Quickshell's Bluetooth, or a test's stand-in: its adapter and devices.
+  property var bluez: Bluetooth
+  readonly property var radio: bluez.defaultAdapter
   readonly property bool live: !!radio && radio.enabled
   readonly property bool scanning: !!radio && radio.discovering === true
 
@@ -55,7 +57,7 @@ Panel {
 
   // ---- devices ------------------------------------------------------------
 
-  readonly property var everyDevice: Bluetooth.devices ? Bluetooth.devices.values : []
+  readonly property var everyDevice: bluez.devices ? bluez.devices.values : []
   readonly property var groups: Model.lists(everyDevice)
   readonly property var listsShown: shownNow()
   // The connected devices sit above a list that scrolls: the paired ones,
@@ -343,7 +345,7 @@ Panel {
 
   // ---- the panel ----------------------------------------------------------
 
-  PanelSurface {
+  surface: PanelSurface {
     id: card
     widget: button
     host: bluetooth

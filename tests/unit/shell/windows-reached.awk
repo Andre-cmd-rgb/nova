@@ -11,9 +11,17 @@
 # is. A file counts when it makes one inside it, or is a root that is one;
 # a file that is a window counts where it is used.
 #
+# A window made only once it is wanted does not count, nor do the files it
+# alone reaches: one inside a LazyLoader (or Ui/CardLoader.qml, which is
+# one) or a Component, or a bar panel's card, given to Ui/Panel.qml as its
+# `surface:`, which makes it as the panel opens. One made at login all the
+# same counts: in a LazyLoader set `active: true` or `loading: true`, in a
+# CardLoader set `wanted: true` or `kept:` (anything but false), or the card
+# of a Panel set `kept:` (anything but false) in its own file.
+#
 # What it cannot see: a file made from its address (a Loader's source or
-# setSource, Qt.createComponent), and whether a window inside a Loader, a
-# LazyLoader or a Component is made at login or later; the list says which.
+# setSource, Qt.createComponent), and whether a window inside a Loader is
+# made at login or later; the list says which.
 # POSIX awk, as the test may run under mawk.
 function strip(line) {
   gsub(/\\./, "", line)
@@ -79,6 +87,7 @@ FNR == 1 {
   imports[file] = 0
   uses[file] = 0
   top[file] = ""
+  depth = 0
 }
 
 # The folders it imports: one of its own (import "dir") or the shell's
@@ -105,17 +114,65 @@ FNR == 1 {
   next
 }
 
-# The objects it is made of: the first is its top one.
+# The objects it is made of, the first its top one, each in the block its
+# brace opens: the braces are followed, and a block opened by a LazyLoader,
+# a CardLoader, a Component or `surface:` is made later, with all inside it,
+# unless what is set in it makes it at login (seen at the end, once the
+# file's top type is known).
+function sets(text, id,   kind) {
+  kind = blockType[id]
+  if (kind == "LazyLoader" && text ~ /(^|[^A-Za-z0-9_.])(active|loading)[ \t]*:[ \t]*true[ \t]*(;|$)/) blockMade[id] = 1
+  if (kind == "CardLoader" && (text ~ /(^|[^A-Za-z0-9_.])wanted[ \t]*:[ \t]*true[ \t]*(;|$)/ || keeps(text))) blockMade[id] = 1
+  if (id == fileBlock[file] && keeps(text)) fileKept[file] = 1
+}
+
+function keeps(text) {
+  return text ~ /(^|[^A-Za-z0-9_.])kept[ \t]*:/ && text !~ /(^|[^A-Za-z0-9_.])kept[ \t]*:[ \t]*false[ \t]*(;|$)/
+}
+
 {
   line = strip($0)
-  while (match(line, /(^|[^A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_]*\.)?[A-Z][A-Za-z0-9_]*[ \t]*\{/)) {
-    type = substr(line, RSTART, RLENGTH)
-    sub(/[ \t]*\{$/, "", type)
-    sub(/^[^A-Za-z_]/, "", type)
-    line = substr(line, RSTART + RLENGTH)
+  while (match(line, /[{}]/)) {
+    head = substr(line, 1, RSTART - 1)
+    brace = substr(line, RSTART, 1)
+    line = substr(line, RSTART + 1)
+    if (depth > 0) sets(head, block[depth])
+    if (brace == "}") {
+      if (depth > 0) depth--
+      continue
+    }
+    type = ""
+    if (match(head, /(^|[^A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_]*\.)?[A-Z][A-Za-z0-9_]*[ \t]*$/)) {
+      type = substr(head, RSTART, RLENGTH)
+      sub(/[ \t]*$/, "", type)
+      sub(/^[^A-Za-z_]/, "", type)
+    }
+    depth++
+    block[depth] = ++blocks
+    blockUp[blocks] = depth > 1 ? block[depth - 1] : 0
+    blockType[blocks] = type
+    blockFile[blocks] = file
+    blockSurface[blocks] = head ~ /(^|[^A-Za-z0-9_])surface[ \t]*:[ \t]*([A-Za-z_][A-Za-z0-9_]*\.)?[A-Z][A-Za-z0-9_]*[ \t]*$/
+    if (depth == 1) fileBlock[file] = blocks
+    if (type == "") continue
     if (top[file] == "") top[file] = type
-    else used[file, ++uses[file]] = type
+    else {
+      used[file, ++uses[file]] = type
+      usedIn[file, uses[file]] = blocks
+    }
   }
+  if (depth > 0) sets(line, block[depth])
+}
+
+# Whether block <id> is made only once wanted: it or a block round it.
+function later(id,   kind) {
+  for (; id; id = blockUp[id]) {
+    kind = blockType[id]
+    if ((kind == "LazyLoader" || kind == "CardLoader") && !blockMade[id]) return 1
+    if (kind == "Component") return 1
+    if (blockSurface[id] && !fileKept[blockFile[id]] && resolve(blockFile[id], top[blockFile[id]]) == "Ui/Panel.qml") return 1
+  }
+  return 0
 }
 
 END {
@@ -138,6 +195,7 @@ END {
       if (target != "" && !(target in seen)) { seen[target] = 1; queue[++count] = target }
     }
     for (k = 1; k <= uses[file]; k++) {
+      if (later(usedIn[file, k])) continue
       if (!(file in windowFile) && isWindow(file, used[file, k])) reported = 1
       target = resolve(file, used[file, k])
       if (target != "" && !(target in seen)) { seen[target] = 1; queue[++count] = target }

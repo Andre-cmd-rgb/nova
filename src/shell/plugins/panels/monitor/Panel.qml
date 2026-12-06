@@ -72,8 +72,10 @@ Panel {
 
   // Touchpad scrolling smaller than a notch, carried to the next event.
   property real wheelRest: 0
-  // Where the brightness slider's knob is while it is held.
-  readonly property real shownLevel: lightRow.held ? lightRow.knobAt : level
+  // Where the brightness slider's knob is while it is held (the slider is
+  // the card's, while it is made).
+  readonly property var lightSlider: surfaceItem ? surfaceItem.lightSlider : null
+  readonly property real shownLevel: lightSlider?.held ? lightSlider.knobAt : level
 
   // The level set stands: it is not read back once set, which could catch
   // the backlight mid-change and show an empty answer as 0. The poll while
@@ -239,7 +241,8 @@ Panel {
   // The row the cursor lands on scrolled into view, 6 px clear of the edge,
   // when the displays make the card taller than it may be.
   function reveal(item) {
-    const list = scroller.contentItem
+    const list = surfaceItem?.list.contentItem
+    if (!list) return
     const top = item.mapToItem(list.contentItem, 0, 0).y
     const bottom = top + item.height
     if (top < list.contentY + 6) list.contentY = Math.max(0, top - 6)
@@ -277,13 +280,17 @@ Panel {
 
   // --------------------------------------------------------------- the panel
 
-  PanelSurface {
+  surface: PanelSurface {
     id: popup
     widget: button
     host: display
     keys: keys
     wantHeight: sheet.implicitHeight
     tallest: Style.space(560)
+
+    // What the widget reads of the card.
+    readonly property alias lightSlider: lightRow
+    readonly property alias list: scroller
 
     PanelKeys {
       id: keys

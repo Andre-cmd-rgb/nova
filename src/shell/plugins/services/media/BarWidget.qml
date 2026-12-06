@@ -41,6 +41,15 @@ BarWidget {
   // The text on the card, whose face is the popups' background.
   readonly property color ink: Commons.Color.popups.text
 
+  // The card's cover, asked for and loaded here while the card is shut, as
+  // it was while the card was kept: the card, made as it opens, finds the
+  // picture copied and in Qt's cache, and shows it in its first frame.
+  readonly property real coverSide: Style.space(64) - 2 * Style.space(2)
+
+  // The widget itself, for its card's own <widget>, which is the name
+  // `widget` inside the card (Ui/CardLoader.qml).
+  readonly property Item itself: widget
+
   function close() {
     cardOpen = false
   }
@@ -134,85 +143,104 @@ BarWidget {
     }
   }
 
-  BarPopup {
-    id: card
-    widget: widget
-    host: widget
-    open: widget.cardOpen
-    wantHeight: sheet.implicitHeight
+  Image {
+    id: coverKept
+    visible: false
+    // Covers come as large as 1200 px square, for 64 on the card: one past
+    // twice its pixels a side is drawn no larger (Pictures.safe's room).
+    source: Pictures.safe(widget.player?.trackArtUrl, widget.player?.uniqueId,
+      { web: true, room: widget.coverSide * Screen.devicePixelRatio })
+    sourceSize: Qt.size(widget.coverSide, widget.coverSide)
+    fillMode: Image.PreserveAspectCrop
+    asynchronous: Util.loadsAsync(source)
+  }
 
-    Column {
-      id: sheet
-      anchors.fill: parent
-      spacing: Style.space(10)
+  // The card, made as it opens and let go once it has faded out: every
+  // screen's bar has a copy of the widget (Ui/CardLoader.qml says why).
+  CardLoader {
+    id: cardLoader
+    wanted: widget.cardOpen
 
-      Row {
-        width: parent.width
-        spacing: Style.space(10)
-
-        Cover {}
-
-        Column {
-          width: parent.width - Style.space(74)
-          spacing: Style.space(4)
-
-          CardLine {
-            text: widget.title || "Nothing playing"
-            font.pixelSize: Style.font.subtitle
-            font.bold: true
-          }
-          CardLine {
-            text: widget.artist
-            dim: 1.3
-            font.pixelSize: Style.font.bodySmall
-          }
-          CardLine {
-            text: widget.player && widget.player.trackAlbum ? widget.player.trackAlbum : ""
-            dim: 1.6
-            font.pixelSize: Style.font.caption
-          }
-        }
-      }
-
-      // Back, play or pause, and on, for the player shown, each there when
-      // it says it can.
-      Row {
-        anchors.horizontalCenter: parent.horizontalCenter
-        spacing: Style.space(6)
-
-        Repeater {
-          model: ["previous", "playPause", "next"]
-
-          Button {
-            required property string modelData
-            readonly property bool middle: modelData === "playPause"
-
-            foreground: widget.ink
-            iconText: middle ? widget.mark(widget.playing) : modelData === "next" ? "\u{F04AD}" : "\u{F04AE}"
-            iconSize: middle ? Style.font.iconLarge : Style.font.icon
-            padX: middle ? Style.spacing.panelGap : Style.spacing.controlPaddingX
-            enabled: Media.can(widget.player, modelData)
-            opacity: enabled ? 1.0 : 0.4
-            onClicked: widget.act(modelData, true)
-          }
-        }
-      }
-
-      // Every player, with more than one: a click makes it the one shown
-      // and played.
-      PanelSeparator {
-        visible: widget.listed.length > 1
-        foreground: widget.ink
-      }
+    BarPopup {
+      id: card
+      widget: itself
+      host: itself
+      open: widget.cardOpen
+      wantHeight: sheet.implicitHeight
 
       Column {
-        visible: widget.listed.length > 1
-        width: parent.width
-        spacing: Style.space(4)
+        id: sheet
+        anchors.fill: parent
+        spacing: Style.space(10)
 
-        Repeater {
-          model: widget.listed
-          delegate: PlayerChoice {}
+        Row {
+          width: parent.width
+          spacing: Style.space(10)
+
+          Cover {}
+
+          Column {
+            width: parent.width - Style.space(74)
+            spacing: Style.space(4)
+
+            CardLine {
+              text: widget.title || "Nothing playing"
+              font.pixelSize: Style.font.subtitle
+              font.bold: true
+            }
+            CardLine {
+              text: widget.artist
+              dim: 1.3
+              font.pixelSize: Style.font.bodySmall
+            }
+            CardLine {
+              text: widget.player && widget.player.trackAlbum ? widget.player.trackAlbum : ""
+              dim: 1.6
+              font.pixelSize: Style.font.caption
+            }
+          }
+        }
+
+        // Back, play or pause, and on, for the player shown, each there when
+        // it says it can.
+        Row {
+          anchors.horizontalCenter: parent.horizontalCenter
+          spacing: Style.space(6)
+
+          Repeater {
+            model: ["previous", "playPause", "next"]
+
+            Button {
+              required property string modelData
+              readonly property bool middle: modelData === "playPause"
+
+              foreground: widget.ink
+              iconText: middle ? widget.mark(widget.playing) : modelData === "next" ? "\u{F04AD}" : "\u{F04AE}"
+              iconSize: middle ? Style.font.iconLarge : Style.font.icon
+              padX: middle ? Style.spacing.panelGap : Style.spacing.controlPaddingX
+              enabled: Media.can(widget.player, modelData)
+              opacity: enabled ? 1.0 : 0.4
+              onClicked: widget.act(modelData, true)
+            }
+          }
+        }
+
+        // Every player, with more than one: a click makes it the one shown
+        // and played.
+        PanelSeparator {
+          visible: widget.listed.length > 1
+          foreground: widget.ink
+        }
+
+        Column {
+          visible: widget.listed.length > 1
+          width: parent.width
+          spacing: Style.space(4)
+
+          Repeater {
+            model: widget.listed
+            delegate: PlayerChoice {}
+          }
         }
       }
     }
@@ -252,11 +280,9 @@ BarWidget {
       anchors.fill: parent
       anchors.margins: Style.space(2)
       visible: status === Image.Ready
-      // Covers come as large as 1200 px square, for 64 here: one past twice
-      // its pixels a side is drawn no larger (Pictures.safe's room).
-      source: Pictures.safe(widget.player?.trackArtUrl, widget.player?.uniqueId,
-        { web: true, room: Math.max(width, height) * Screen.devicePixelRatio })
-      sourceSize: Qt.size(width, height)
+      // picture-paths: the cover the widget keeps loaded (coverKept), from Pictures.safe
+      source: coverKept.source
+      sourceSize: Qt.size(widget.coverSide, widget.coverSide)
       fillMode: Image.PreserveAspectCrop
       // The player names its cover, which may be any address, a picture
       // Quickshell holds too (image://qsimage): only a file or a web

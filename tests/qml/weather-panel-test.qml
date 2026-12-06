@@ -67,10 +67,10 @@ ShellRoot {
     return null
   }
 
-  // <host>'s PanelSurface, which a panel keeps among its data.
+  // <host>'s PanelSurface while it is made: from its opening until it has
+  // faded out (Ui/Panel.qml).
   function surfaceOf(host) {
-    for (const child of host.data) if (child.keys !== undefined && child.host !== undefined) return child
-    return null
+    return host.surfaceItem
   }
 
   function headerOf(host) {
@@ -130,7 +130,14 @@ ShellRoot {
     second.destroy()
     check("with no forecast the widget is out of the bar", weather.visible, false)
     check("closed at first", weather.opened, false)
+    // The card is made as the panel opens (Ui/CardLoader.qml), once the
+    // widget is up: Quickshell readies its loader a turn after the widget is
+    // made, as in the bar it is long before a click.
     weather.open()
+    when(() => surfaceOf(weather) !== null, "opened: the card is made", opened)
+  }
+
+  function opened() {
     check("opened: the surface is up", surfaceOf(weather).open, true)
     check("opened: the bar knows it is the panel open", test.fakeBar.popup === weather, true)
     const keys = surfaceOf(weather).keys

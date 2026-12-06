@@ -65,10 +65,10 @@ ShellRoot {
     return null
   }
 
-  // <host>'s PanelSurface, which a panel keeps among its data.
+  // <host>'s PanelSurface while it is made: from its opening until it has
+  // faded out (Ui/Panel.qml).
   function surfaceOf(host) {
-    for (const child of host.data) if (child.keys !== undefined && child.host !== undefined) return child
-    return null
+    return host.surfaceItem
   }
 
   function headerOf(host) {
@@ -99,7 +99,7 @@ ShellRoot {
     check("no battery: the widget is out of the bar", [panel.present, panel.visible], [false, false])
     check("no battery: no size", [panel.implicitWidth, panel.implicitHeight], [0, 0])
     panel.open()
-    check("no battery: there is no panel to open", [panel.opened, surfaceOf(panel).open], [false, false])
+    check("no battery: there is no panel to open, and no card is made", [panel.opened, surfaceOf(panel)], [false, null])
     check("no battery: the bar has no open panel from it", test.fakeBar.popup, null)
     panel.toggle()
     check("no battery: toggling opens nothing either", panel.opened, false)

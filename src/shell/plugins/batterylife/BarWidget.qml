@@ -445,7 +445,7 @@ Panel {
 
   // ---- popup --------------------------------------------------------------
 
-  PanelSurface {
+  surface: PanelSurface {
     id: panel
     widget: button
     host: battery

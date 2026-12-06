@@ -10,10 +10,14 @@
 // stub: bin/curl record
 // stub: bin/nova-weather-location record
 // stub: bin/gdbus gdbus
+// stub: bin/nova-audio-sink-availability record
+// warns: hyprland_focus_grab_v1
+// warns: XDG_CURRENT_DESKTOP sucks
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons as Commons
+import "lib"
 import "plugins/panels/power" as Power
 import "plugins/batterylife" as Batterylife
 import "plugins/panels/audio" as Audio
@@ -36,11 +40,15 @@ import "plugins/services/media" as MediaWidget
 // Text and field under its card is blended over the card's background and
 // measured. A text that took the bar's colour comes out at 1:1.
 //
-// The card's content exists while the card is closed (the card creates it with
-// itself), so the panels are not opened; the texts of sections that show only
-// with data (a device, a forecast, a player) are measured all the same, which
-// is stricter, for they show once there is data. The media card is given a
-// fake service with two players, so that its track and player list exist.
+// A card is made as its panel opens (Ui/CardLoader.qml), so each panel is
+// opened, as its widget would be (even one with nothing to show here, such
+// as the battery's or mobile data's), and measured once its card is made,
+// from the card in, its own fade left out; the texts of
+// sections that show only with data (a device, a forecast, a player) are
+// measured all the same, which is stricter, for they show once there is
+// data. The media card is given a fake service with two players, so that
+// its track and player list exist. Opened under sway, the media card asks
+// for Hyprland's focus grab, which sway has not: Quickshell says so.
 //
 // 3.0:1 is the least WCAG asks of large text and of marks, and the floor for
 // the quietest text here (dates out of the month, notes): below it the text is
@@ -165,13 +173,15 @@ ShellRoot {
   }
 
   // The card (the PopupFace of a PanelSurface or a BarPopup) among <object>'s
-  // descendants, which are its data and, for a window, its content item.
+  // descendants, which are its data, for a window its content item, and for
+  // a loader what it made.
   function cardOf(object, seen) {
     if (seen.has(object)) return null
     seen.add(object)
     if (object.contentShown !== undefined && object.edgeColor !== undefined) return object
     const below = object.data ? Array.from(object.data) : []
     if (object.contentItem) below.push(object.contentItem)
+    if (object.item) below.push(object.item)
     for (const child of below) {
       const found = cardOf(child, seen)
       if (found) return found
@@ -197,13 +207,8 @@ ShellRoot {
     for (const child of below) measure(child, here, face, seen, found)
   }
 
-  function audit(theme, panel) {
-    const widget = panel.made.createObject(stage)
+  function audit(theme, panel, widget) {
     const card = cardOf(widget, new Set())
-    if (!card) {
-      console.log("FAIL " + panel.name + " under " + theme.name + ": no card found")
-      return
-    }
     const found = []
     const seen = new Set()
     for (const child of Array.from(card.data)) measure(child, 1, Commons.Color.popups.background, seen, found)
@@ -218,19 +223,37 @@ ShellRoot {
       console.log("FAIL " + panel.name + " under " + theme.name + ": " + bad.length + " of " + found.length + " texts under " + floor.toFixed(1) + ":1, worst "
         + bad.slice(0, 4).map(t => JSON.stringify(t.text) + " " + t.colour + " " + t.ratio.toFixed(2) + ":1").join("; "))
     }
-    widget.destroy()
   }
+
+  Waiter { id: waiter }
+
+  // The next panel under the theme in turn, of all of them under each.
+  property int next: 0
 
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
-    for (let i = 0; i < themes.length; i++) {
-      const theme = themes[i]
-      Commons.Color.loadColors(files.objectAt(i).text())
-      wrong = theme.light ? "white" : "black"
-      for (const panel of panels) audit(theme, panel)
+    if (next === themes.length * panels.length) {
+      console.log("DONE")
+      Qt.quit()
+      return
     }
-    console.log("DONE")
-    Qt.quit()
+    const theme = themes[Math.floor(next / panels.length)]
+    const panel = panels[next % panels.length]
+    if (next % panels.length === 0) {
+      Commons.Color.loadColors(files.objectAt(Math.floor(next / panels.length)).text())
+      wrong = theme.light ? "white" : "black"
+    }
+    next++
+    const widget = panel.made.createObject(stage)
+    if (widget.cardOpen !== undefined) widget.cardOpen = true
+    else widget.opened = true
+    waiter.when(() => cardOf(widget, new Set()) !== null, panel.name + " under " + theme.name + ": its card is made", () => {
+      audit(theme, panel, widget)
+      if (widget.cardOpen !== undefined) widget.cardOpen = false
+      else widget.opened = false
+      widget.destroy()
+      run()
+    })
   }
 }

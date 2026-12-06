@@ -412,6 +412,46 @@ Measured on the P1 on 12-06; each number is a median.
 - **The menu opens as fast as before:** 31 ms before and 32 ms after (opened and closed 11 times, three rounds; the first opening, which reads the menu's files, 150 to 250 ms either way). Its Apps list's work in the library (the rows, and each row's icon) is 0.06 to 0.13 ms either way.
 - **A launch's OSD** (up after two seconds with no window, down when one comes) is called up and put away in the shell, where each was a `nova-shell osd` run. Since `nova-shell` is Rust (below), that saves little: with no shell to answer, in the seal, a call took 5.2 ms, and `/usr/bin/true` 5.0 ms measured the same way (15 runs each); the Bash `nova-shell` took 28.6 ms, about 20 ms of it CPU.
 
+## The shell's memory: the bar's cards
+
+Every screen's bar has a copy of every bar widget. Each widget with a card (a panel's, the tray's menu, the media card), the bar's tooltip and the overlay a dragged widget is drawn on used to be made with the bar at login and kept, hidden; a card once shown kept its window and all drawn in it after it closed. Now most cards are made as they open and let go once they have faded out (`src/shell/Ui/CardLoader.qml`, a `LazyLoader`; `Ui/Panel.qml`'s `surface:`), and the drag overlay is made while it shows. Four stay made at login and kept, as before, because their first frame came later on a new window (the times below): the clock's card, the network card and the tray's menu (CardLoader's `kept`), and the tooltip. `tests/unit/shell/idle-work.bats` fails on a window made at login other than the bar's and its tooltip's, the clock's card, the network card, the tray's menu, the background's, the animation clock's, the lock's and the toasts'.
+
+**Memory.** Measured on 2026-12-06 with every card made as it opened, before the three above were kept, so the saving now is somewhat smaller than this (not measured again). A sealed headless sway (1920x1080 screens, pixman, the shell started as `nova-launch-shell` starts it, its allocator preloaded), the old and the new shell alternated round after round, the median of 3 runs on one screen and of 2 on two (MiB, from `/proc/<pid>/smaps_rollup`; JS heap is the resident part of the `JSGCHeap` mappings):
+
+| | One screen: before | after | Two screens: before | after |
+| :--- | ---: | ---: | ---: | ---: |
+| At rest, 25 s after start: private dirty | 200.1 | 195.9 | 321.0 | 306.7 |
+| At rest: RSS | 379.6 | 372.0 | 510.2 | 493.4 |
+| At rest: JS heap | 8.7 | 8.4 | 10.1 | 9.0 |
+| The clock, network, audio and Bluetooth panels each opened and closed twice, 20 s later: private dirty | 264.5 | 220.4 | | |
+| The same: RSS | 444.4 | 398.3 | | |
+
+PSS moved with the other sealed runs on the laptop, which share the shell's libraries, so it is left out. At rest the saving is about 4 MiB on one screen and 14 on two, less than the 8 to 18 MiB (twice that on two screens) the audit expected: a card never shown had drawn nothing yet, and cost only its items. The bigger part is after use: on one screen the old shell kept about 64 MiB more than at rest once its panels had been opened and closed, the new one about 25 (the medians of each run's rise). On two screens, where the panels open on one, the two runs' rises were 4.3 and 27.9 MiB for the old shell and 6.3 and 42.7 for the new, so no saving after use is claimed there.
+
+**Opening, on the GPU.** Measured on 2026-12-06 on the P1's Intel GPU: a sealed headless sway drawing with GLES on its render node (the only one the run could see), the shell on it with Qt's threaded render loop and Mesa's shader cache warm, a warm-up run of each shell left out, then 2 runs of each, alternated. The time runs from the open call in the shell (an IPC target added to the test copies alone) to the card's first frame committed (`WAYLAND_DEBUG`), the median of 8 openings (16 for audio):
+
+| Card | Kept, as before | Made as it opens | |
+| :--- | ---: | ---: | :--- |
+| Clock | 13.6 ms | 24.4 ms | kept |
+| Audio | 10.2 | 12.3 | made as it opens |
+| Network | 10.5 | 11.4 | kept (below) |
+| Bluetooth | 9.7 | 11.1 | made as it opens |
+| Tooltip | 8.1 | 8.7 | kept |
+| Tray menu (a stub app) | 8.8 | 11.8 | kept: a real app also answers for its menu again at each opening |
+
+The other cards are 1 to 2 ms later, under the 5 ms kept for. Software drawing (pixman and llvmpipe, the first measure) had the clock 25 ms later and the rest within 2 ms. In this headless sway the battery, power, monitor and mobile data panels do not show, so they were not timed.
+
+**Switching panels.** Opening network while audio is open (as a click on its icon does), the frames drawn were recorded (wlroots' screencopy, every frame with damage). The old shell drew one frame with neither card (the old card went at once, the new card's window was up about 14 ms later), then network at once. Made as it opened, network was also there about 14 ms on, but faded in over some 130 ms after a blank frame, as the card did not know yet that it took another's place. Now the card knows before it shows, so it is there at once, and the bar gives it the place (and the old card goes) only once its window has drawn its first frame, or 100 ms on (`Ui/PanelSurface.qml`). Measured the same way, 8 switches each: the old shell drew a frame with neither card in all 8; now none does, network's card is up about 13 ms after the call, as before, and the old card goes about 1 ms after its first frame, so one frame shows both. That frame is the one visible change; side-by-side frames are in `~/Pictures/nova-preview/perf-bar-lazy/` on the P1.
+
+**A card's first frame, with its rows.** On the P1 (12-06, Andre) the network card drew its header first and its list about 0.2 s later. That came from the panel, at every opening, the card kept or not: Quickshell lists a network that is neither known nor joined only while the device's scanner is on (`nm/wireless.cpp`'s `registerNetwork`, 0.3.2), and the panel turned the scanner off as it opened and on again 100 ms later, so it drew the joined and known networks first and the rest once the scanner was on. Now it turns the scanner on before it takes its rows, and takes them once after the scanner has turned, not once for each network that comes into the list (`plugins/panels/network/Panel.qml`'s `scanWith`). Otherwise, what a card lists (the networks, the devices, the streams, as last read) lives on its widget, and the card binds to it as it is made, so its first frame should have it all. Sealed, that held: in the QML tests' sway and on the GPU (as above, at the P1's scale of 1.6, the card's fade off so that a frame of the whole card is the card as it stays), with a stand-in radio holding 12 networks and a stand-in BlueZ 8 devices, every card made as it opened drew all its rows in its first frame, and no frame showed part of a card (those stand-ins listed every network, with the scanner on or off). What was measured is that the network card, the heaviest to make, is complete later. The time runs from the open call to the first frame recorded on screen (wlroots' screencopy) that shows the whole card, the median of 8 openings, 2 runs of each shell alternated after a warm-up run:
+
+| Card complete on screen | Kept, as before | Made as it opens | Now |
+| :--- | ---: | ---: | :--- |
+| Network, 12 networks | 38.9 ms | 57.7 ms | kept: 39.0 |
+| Bluetooth, 8 devices | 24.0 | 32.5 | made as it opens: 32.2 |
+
+So the network card is kept again, as Andre had it, complete about 19 ms sooner; the open's scan changes its rows in place. The Bluetooth card stays made as it opens; with its rows it is about 8 ms later, over the 5 ms above, which Andre is to judge on the P1. Audio takes its rows from lists its widget keeps through a moment with none; power, monitor, battery and mobile data keep their last reading on the widget and read again as they open, the weather card shows the forecast service's, and the media card the widget's cover, so each first frame has what the shell knew. `tests/qml/panel-first-frame-test.qml` checks the network and Bluetooth cards' first frames against the card once faded in, its stand-in radio listing networks as Quickshell does, and that the network card is made before its panel first opens. A row counts there once its list has placed it: a ListView makes the rows past its end ahead of need, between frames, and Qt hides each until the view places it, half made at the list's top meanwhile, where on CI's slower runner the test counted one.
+
 ## What could go further
 
 - **The compositor at real-time priority** cut its 99th percentile from 3.0 ms to 0.11 ms in the VM. KWin does this, as `SCHED_RR` with the capability it is given. Hyprland has no such code: it would be a patch to Nova's Hyprland package plus `setcap cap_sys_nice` on its binary. rtkit cannot do it safely, because it needs an `RLIMIT_RTTIME` that kills a compositor busy for longer.

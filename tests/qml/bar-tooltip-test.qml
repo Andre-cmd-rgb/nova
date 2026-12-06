@@ -11,7 +11,8 @@ import "plugins/bar" as Bar
 // widgets, shows a tooltip for a widget, and its window holds a
 // ToolTipFace, of the size, corner, padding, frame and fill of a panel's
 // tooltip's card with the same words, in the bar's font, its lines centred;
-// the window is as big as the card, and goes when the pointer leaves.
+// the window is as big as the card, and goes when the pointer leaves. The
+// overlay a dragged widget is drawn on is made for the drag alone.
 ShellRoot {
   id: test
 
@@ -61,12 +62,19 @@ ShellRoot {
     height: 20
   }
 
+  // The place of a widget dragged.
+  Item {
+    id: slot
+    property Item widget: widget
+  }
+
   // A panel's tooltip with the same words, in the bar's font.
   PanelToolTip { id: panelTip; text: "Volume 40%\nHeadphones" }
 
+  // The tooltip's window, made with the bar and kept, and its card.
   function bubbleWindow() { return screenBar.tipWindow }
   function bubble() { return screenBar.tipCard }
-  function strip() { return screenBar.tipWindow.anchor.window }
+  function strip() { return screenBar.barWindow }
 
   function face(card) {
     return JSON.stringify({
@@ -80,13 +88,31 @@ ShellRoot {
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
   Component.onCompleted: Qt.callLater(start)
 
+  // A widget dragged on this screen: the overlay is made for the drag, and
+  // goes with it.
+  function dragged() {
+    check(screenBar.dragWindow === null, "no drag overlay is made before a widget is dragged")
+    drag.screen = screenBar.screen
+    drag.slot = slot
+    waiter.when(() => !!screenBar.dragWindow && screenBar.dragWindow.visible, "a widget dragged shows on an overlay", () => {
+      check(true, "a widget dragged shows on an overlay")
+      drag.slot = null
+      waiter.when(() => screenBar.dragWindow === null, "the overlay goes once the drag ends", () => {
+        check(true, "the overlay goes once the drag ends")
+        console.log("DONE")
+        Qt.quit()
+      })
+    })
+  }
+
   function start() {
     // As after the boot's lock: the bar is held back until then.
     BootLock.pending = false
     waiter.when(() => strip().visible, "the bar's window is up", () => {
       widget.parent = strip().contentItem
+      check(!!bubbleWindow() && !bubbleWindow().visible, "the tooltip's window is made with the bar, hidden")
       tipItem.ask(widget, "Volume 40%\nHeadphones")
-      waiter.when(() => bubbleWindow().visible, "the tooltip shows, in a window of its own", () => {
+      waiter.when(() => !!bubbleWindow() && bubbleWindow().visible, "the tooltip shows, in a window of its own", () => {
         check(true, "the tooltip shows, in a window of its own")
         const card = bubble()
         check(card.text === "Volume 40%\nHeadphones" && card.fontFamily === stubBar.fontFamily
@@ -96,12 +122,12 @@ ShellRoot {
         check(same, "and is a panel's tooltip's card" + (same ? "" : ": " + face(card) + ", not " + face(panelTip.contentItem)))
         check(bubbleWindow().implicitWidth === Math.ceil(card.implicitWidth)
           && bubbleWindow().implicitHeight === Math.ceil(card.implicitHeight), "the window is as big as the card")
+        check(bubbleWindow().anchor.window === strip(), "it pops out of the bar's window")
         widget.pointedAt = false
         tipItem.withdraw(widget)
         waiter.when(() => !bubbleWindow().visible, "it goes once the pointer leaves", () => {
           check(true, "it goes once the pointer leaves")
-          console.log("DONE")
-          Qt.quit()
+          dragged()
         })
       })
     })

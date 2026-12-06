@@ -74,7 +74,8 @@ ShellRoot {
     asynchronous: true
   }
 
-  // The card's cover: the widget's one cropped picture, in its card.
+  // The cover: the widget's one cropped picture, which it keeps loaded
+  // while its card is shut, for the card to show as it opens.
   function cover() {
     const seen = new Set()
     const look = object => {

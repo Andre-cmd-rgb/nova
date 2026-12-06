@@ -488,7 +488,7 @@ Ui.Panel {
       if (ssid !== "") network.look(ssid)
       if (ssid !== "" || !network.opened) return
       passphrase = ""
-      Qt.callLater(function() { if (keys) keys.forceActiveFocus() })
+      Qt.callLater(function() { network.surfaceItem?.keys?.forceActiveFocus() })
     }
   }
 
@@ -497,13 +497,28 @@ Ui.Panel {
   // The radio's scanner is the device's, shared by the bar on every screen
   // and counted by none: a panel turns it on only while open, and turns off
   // only the one it turned on, whichever device that was.
+  //
+  // Quickshell lists a network that is neither known nor joined only while
+  // its device's scanner is on (nm/wireless.cpp's registerNetwork, 0.3.2):
+  // as it turns on, every such network NetworkManager last found comes into
+  // the list, one at a time, and as it turns off they go. The rows are not
+  // taken while it turns (<hushed>); whoever turns it takes them once after.
+  // So the panel opens with the scanner on and its rows complete: turned on
+  // a beat after the panel opened, it drew the joined and known networks
+  // first and the rest about 0.2 s later (Andre, 12-06).
   property var scanner: null
+  property bool hushed: false
 
   function scanWith(on) {
     var mine = opened ? wireless : null
-    if (scanner && scanner !== mine) scanner.scannerEnabled = false
-    scanner = mine
-    if (scanner) scanner.scannerEnabled = on
+    hushed = true
+    try {
+      if (scanner && scanner !== mine) scanner.scannerEnabled = false
+      scanner = mine
+      if (scanner) scanner.scannerEnabled = on
+    } finally {
+      hushed = false
+    }
   }
 
   Component.onDestruction: if (scanner) scanner.scannerEnabled = false
@@ -513,20 +528,20 @@ Ui.Panel {
     syncRows()
   }
 
-  onInRangeChanged: syncRows()
+  onInRangeChanged: if (!hushed) syncRows()
 
-  // Reads the networks again. With `rescan` the scanner goes off, and on
-  // again a beat later, so that the open panel lists what is in range now;
-  // the beat lets it draw before NetworkManager's flood of networks.
+  // Reads the networks again. With `rescan` the scanner goes off and on
+  // again at once, which asks NetworkManager for a scan (Quickshell asks no
+  // more often than its interval): the rows change as the scan finds
+  // networks come or go, and are taken again once it is done.
   function refresh(rescan) {
     if (opened && wireless) {
-      if (!rescan) {
-        scanWith(true)
-      } else {
+      if (rescan) {
         scanning = true
         scanWith(false)
-        scanBeat.start()
+        scanWindow.restart()
       }
+      scanWith(true)
     }
     syncRows()
   }
@@ -557,12 +572,12 @@ Ui.Panel {
       cursor.home()
       return
     }
-    // A rescan asked for by this open goes with it, or a quick reopen would
-    // find the scanner on already.
-    scanBeat.stop()
+    // The rows are taken again as the scanner goes (an action on a network
+    // that goes from the list is over), though the closed panel keeps them.
     scanWindow.stop()
     scanning = false
     scanWith(false)
+    syncRows()
   }
 
   // ---- the cursor ----------------------------------------------------------
@@ -747,17 +762,8 @@ Ui.Panel {
     ask.otherUnchecked = said.unchecked
   }
 
-  Timer {
-    id: scanBeat
-    interval: 100
-    onTriggered: {
-      if (!network.opened || !network.wireless) return
-      network.scanWith(true)
-      scanWindow.start()
-    }
-  }
-
-  // The rows are taken again once the scan this open started is done.
+  // The rows are taken again once the scan this open asked for is done:
+  // the networks' signals moved meanwhile.
   Timer {
     id: scanWindow
     interval: 1500
@@ -786,8 +792,7 @@ Ui.Panel {
 
   // ---- the bar -------------------------------------------------------------
 
-  // A click opens the panel, or closes it; opened, it rescans a beat after
-  // it shows.
+  // A click opens the panel, or closes it; opened, it asks for a scan.
   BarIcon {
     id: button
     anchors.fill: parent
@@ -801,7 +806,12 @@ Ui.Panel {
 
   // ---- the panel -----------------------------------------------------------
 
-  PanelSurface {
+  // Made at login and kept (Ui/CardLoader.qml), as before: made as it
+  // opened, with 12 networks, a sealed run had it complete 19 ms later than
+  // a kept one (docs/performance.md). The open's scan changes its rows in
+  // place.
+  kept: true
+  surface: PanelSurface {
     id: card
     widget: button
     host: network

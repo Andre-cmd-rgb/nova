@@ -9,7 +9,7 @@ one bar along the top of every screen, each with the same widgets.
 | File | What it is |
 |---|---|
 | `Bar.qml` | The bar as a whole: its part of `shell.json`, its look, the slots of every widget on every screen, the panels and the one popup open, the tooltip, the peek, and all that a widget reads on `bar` |
-| `ScreenBar.qml` | One screen's bar: the window along the top, the tooltip that comes out of it, and the overlay drawn while a widget is dragged |
+| `ScreenBar.qml` | One screen's bar: the window along the top, the tooltip that comes out of it, and the overlay drawn while a widget is dragged, made only while it shows |
 | `BarFrame.qml` | The frame that overlay draws, and the slot a dragged widget leaves |
 | `Sections.qml` | The left, centre and right sections in that window |
 | `WidgetSlot.qml` | One widget's place: it loads the widget, hands it the bar and its settings, marks it while its panel is open, and drags it |

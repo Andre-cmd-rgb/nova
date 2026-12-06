@@ -134,9 +134,10 @@ ShellRoot {
     return null
   }
 
+  // The panel's PanelSurface while it is made: from its opening until it
+  // has faded out (Ui/Panel.qml).
   function surface() {
-    for (const child of widget.data) if (child.keys !== undefined && child.host !== undefined) return child
-    return null
+    return widget.surfaceItem
   }
 
   function toggleSwitch() {
