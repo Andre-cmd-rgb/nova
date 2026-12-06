@@ -50,6 +50,13 @@
 #                                    SWAYSOCK's; a machine without sway
 #                                    skips such a test, saying so, and one
 #                                    whose sway gives no display fails it
+#   // scale: 1.6                    with platform: wayland, sway's screen
+#                                    at that scale for this test (the
+#                                    P1's panel's), and at 1 again after
+#                                    it; the test reads it as
+#                                    NOVA_TEST_SCALE (1 without the line).
+#                                    One that is no number, or a test not
+#                                    on wayland, fails the test
 #
 #   // quickshell: <patch>           needs Nova's Quickshell with this patch
 #                                    of packaging/quickshell, which names
@@ -262,6 +269,12 @@ for test in "${tests[@]}"; do
   else
     display=(QT_QPA_PLATFORM=offscreen)
   fi
+  scale=$(sed -n 's#^// scale: ##p' "$test" | head -n 1)
+  if [[ -n $scale ]] && ! [[ ${platform:-offscreen} == wayland && $scale =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    echo "FAIL $name (bad scale: $scale, a number, for a test on platform: wayland)"
+    failed=1
+    continue
+  fi
   # The stubs it asks for, every line checked before anything of the test's
   # is made: a bad one fails it and leaves nothing, no stub of its others on
   # PATH for the tests after it.
@@ -302,11 +315,22 @@ for test in "${tests[@]}"; do
   # across a change to or from it; a test names another on a line of its
   # own, as "// zone: America/Santiago".
   zone=$(sed -n 's#^// zone: ##p' "$test" | head -n 1)
-  env -i HOME="$home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 TZ="${zone:-Europe/Rome}" PATH="$work/bin:$work/default:/usr/bin" "${display[@]}" \
-    QS_DISABLE_CRASH_HANDLER=1 DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/no-bus" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-bus" \
-    NOVA_TEST_ROOT_UID="$(</proc/sys/kernel/overflowuid)" \
-    NOVA_POWER_SOURCE="$power" NOVA_SANDBOXED="$work/default/nova-sandboxed" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$(jq length "$plugins/index.json")" \
-    timeout 60 "${session[@]}" "$qs" --no-color -p "$work/shell/$name.qml" >"$said" 2>&1 || status=$?
+  # A test's scale is sway's for it alone: set before it, and 1 again after.
+  if [[ -n $scale ]] && ! swaymsg -s "$ipc" output HEADLESS-1 scale "$scale" >/dev/null 2>&1; then
+    echo "FAIL sway took no scale of $scale" >"$said"
+    status=1
+  else
+    env -i HOME="$home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 TZ="${zone:-Europe/Rome}" PATH="$work/bin:$work/default:/usr/bin" "${display[@]}" \
+      NOVA_TEST_SCALE="${scale:-1}" \
+      QS_DISABLE_CRASH_HANDLER=1 DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/no-bus" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-bus" \
+      NOVA_TEST_ROOT_UID="$(</proc/sys/kernel/overflowuid)" \
+      NOVA_POWER_SOURCE="$power" NOVA_SANDBOXED="$work/default/nova-sandboxed" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$(jq length "$plugins/index.json")" \
+      timeout 60 "${session[@]}" "$qs" --no-color -p "$work/shell/$name.qml" >"$said" 2>&1 || status=$?
+  fi
+  if [[ -n $scale ]] && ! swaymsg -s "$ipc" output HEADLESS-1 scale 1 >/dev/null 2>&1; then
+    echo "FAIL sway's screen not back at a scale of 1" >>"$said"
+    status=1
+  fi
   if [[ -n ${NOVA_QML_TIMES:-} ]]; then
     took=$((${EPOCHREALTIME//[!0-9]/} - started))
     printf '%d.%d tests/qml/%s.qml\n' $((took / 1000000)) $((took % 1000000 / 100000)) "$name" >>"$NOVA_QML_TIMES"

@@ -260,3 +260,53 @@ tmpdir_for() { # bytes
   [ "$status" -eq 0 ]
   [ ! -e "$SCRATCH/times" ]
 }
+
+# A test on sway's screen may name a scale (// scale: 1.6, the P1's panel's),
+# which sway's screen has for that test alone, and which the test is told
+# (NOVA_TEST_SCALE): pill-size-p1-test.qml measures the pills there. Here a
+# stand-in sway makes its two sockets, and a stand-in swaymsg says what it
+# was asked, refusing a scale of 9.
+fake_sway() {
+  cat >"$SCRATCH/bin/sway" <<'EOS'
+#!/bin/bash
+exec python3 -c 'import os, socket, time
+here = os.environ["XDG_RUNTIME_DIR"]
+held = [socket.socket(socket.AF_UNIX) for _ in range(2)]
+held[0].bind(here + "/wayland-1")
+held[1].bind(here + "/sway-ipc.1.sock")
+time.sleep(600)'
+EOS
+  cat >"$SCRATCH/bin/swaymsg" <<EOS
+#!/bin/bash
+echo "\${*:3}" >>"$SCRATCH/swaymsg.log"
+[[ \$* != *" scale 9" ]]
+EOS
+  chmod +x "$SCRATCH/bin/sway" "$SCRATCH/bin/swaymsg"
+}
+
+@test "a test with a scale runs on sway's screen at it, told so, and the next at 1" {
+  fake_sway
+  printf '// platform: wayland\n// scale: 1.6\n// env: NOVA_TEST_SCALE=1.6\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/a-test.qml"
+  printf '// platform: wayland\n// env: NOVA_TEST_SCALE=1\n// says: ok   two\n// says: DONE\n' >"$SCRATCH/qml/b-test.qml"
+  run runner a b
+  [ "$status" -eq 0 ]
+  [ "$output" = "ok   a-test (1 checks)
+ok   b-test (1 checks)" ]
+  [ "$(<"$SCRATCH/swaymsg.log")" = "output HEADLESS-1 scale 1.6
+output HEADLESS-1 scale 1" ]
+}
+
+@test "a scale sway does not take, one that is no number, or one off sway's screen fails the test, saying so" {
+  fake_sway
+  printf '// platform: wayland\n// scale: 9\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/refused-test.qml"
+  printf '// platform: wayland\n// scale: big\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/word-test.qml"
+  printf '// scale: 1.6\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/offscreen-test.qml"
+  run runner refused word offscreen
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL refused-test (exit 1)
+FAIL sway took no scale of 9
+FAIL word-test (bad scale: big, a number, for a test on platform: wayland)
+FAIL offscreen-test (bad scale: 1.6, a number, for a test on platform: wayland)" ]
+  [ "$(<"$SCRATCH/swaymsg.log")" = "output HEADLESS-1 scale 9
+output HEADLESS-1 scale 1" ]
+}
