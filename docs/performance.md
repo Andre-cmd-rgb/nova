@@ -433,9 +433,10 @@ with `nova display-timing` (before the fix):
   desktop draws on unprobed and reads no EDID there, and its GPU run waits
   for no sleep. Expected: each event about 3 s quicker, a plug about
   1–1.2 s (one modeset of 0.5–1.2 s, link training), an unplug well under
-  1 s; the wake keeps its 3.0 s in the kernel. nvidia-drm itself is
-  unchanged: a patch that takes no lock there is held back until the P1
-  shows a stall remains (fact 65 says what the fix does not cover).
+  1 s; the wake keeps its 3.0 s in the kernel. nvidia-drm is patched as
+  well, to take no lock there (`packaging/nvidia-open-nova`,
+  `docs/packaging.md`), for `linux-nova` alone; fact 65 says what neither
+  covers.
 - **Left:** the second modeset of each plug and wake (0.25–1.2 s), and the
   kernel's 1.38 s after the tasks restart on a wake, which needs the P1 to
   find (`pm_print_times`). The numbers after the fix come from the P1:
