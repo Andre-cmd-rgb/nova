@@ -173,8 +173,9 @@ STRICT_TESTS=(
   "tests/unit/cli/x11-scale.bats|socat"
   "tests/unit/hardware/dgpu-display.bats|systemd" # udevadm
   "tests/unit/hardware/hid-config.bats|systemd" # udevadm
-  "tests/unit/hardware/hw.bats|shellcheck"
+  "tests/unit/hardware/hw.bats|shellcheck systemd" # systemd-analyze
   "tests/unit/hardware/packages.bats|pacman"
+  "tests/unit/hardware/power-path.bats|systemd"
   "tests/unit/hardware/profiles.bats|glibc en_US.UTF-8 acl" # setfacl
   "tests/unit/hardware/udev.bats|systemd"
   "tests/unit/installer/install.bats|pacman libarchive"

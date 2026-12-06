@@ -112,6 +112,17 @@ A program held 3 or 4 GB and asked for 256 MB more every two seconds, beside the
 | CUBIC, 1% of packets lost | 3.8 Mbit/s | 50 ms |
 | BBR, 1% of packets lost | 48.7 Mbit/s | 51 ms |
 
+## The power policy (the P1)
+
+Measured on the P1, plugged in, a monitor on the discrete card and Hyprland holding it, with other work running: the median of 9 runs, by the clock around the command, and the programs it started by `strace -f -e trace=execve`.
+
+| | Before | After | What changed |
+|---|---|---|---|
+| `nova power status` | 314 ms, 28 programs | 48 ms, 11 programs | One `fuser` for every node of the card rather than one a node (each walks every process's open files, about 25 ms), and the power mode from the bus by `busctl` rather than `powerprofilesctl`, which is Python (80 ms). The output is the same, byte for byte. |
+| `nova power status -v` | 328 ms, 47 programs | 67 ms, 30 programs | The same two. |
+| A boot at a desk (a USB-C monitor that charges it, on the discrete card) | `nova-power.service` 2.83 s, uwsm held 2.0 s for `graphical.target` (the journal of 2026-12-06) | the 2 s wait gone, by the tests (`src/power/test/roundtrip.sh`: 20 ticks of 0.1 s to none); the boot itself is Andre's to time | The wait for a desk asks the discrete card's connectors first: nvidia-drm, with no desktop yet, had the monitor `unknown` for the whole wait, and the battery's policy ran before the plugged-in one (fact 59). |
+| The GPU's retry after every plug, boot and resume | a run of `nova-power gpu-auto` two minutes after each run of the policy (107 ms of CPU, and a look at the discrete card's connectors while it is on the bus); the journal has 26 runs of the policy in 18 hours of 12-05 and 29 in 27 hours of 12-03 | none: only after a card that would not go, as before, or one turned on that its driver has not registered (five runs at most) | A plug event merged into a run under way is the next run's by `nova-power.path`, at once rather than two minutes later. |
+
 ## CachyOS: what Nova takes and what it leaves
 
 | CachyOS | Nova | Why |

@@ -89,7 +89,7 @@ real_power() {
   export NOVA_POWER_SUPPLY=$fixture/supplies NOVA_PORTABLE_MARKER=$fixture/portable
   export NOVA_POWER_CONFIG=/dev/null NOVA_POWER_CONFIG_D=$fixture/no-conf.d
   export NOVA_DGPU_DISPLAY=$fixture/dgpu-display POWER_SOURCE_STATE=$fixture/source
-  stub bin/powerprofilesctl 'echo balanced'
+  stub bin/busctl "echo 's \"balanced\"'"
   stub lib/nova-power "exec '$REPO_ROOT/src/power/bin/nova-power' \"\$@\""
 }
 
