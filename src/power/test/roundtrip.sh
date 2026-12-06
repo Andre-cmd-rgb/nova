@@ -670,6 +670,35 @@ display disconnected
 sleep() { echo tick >>"$T/ticks"; (($(wc -l <"$T/ticks") == 6)) && display connected; return 0; }
 : >"$T/ticks"
 chk "its display, after the hub, is waited for" "$(usb_c_settle)" "the charger on USB-C is a desk: its hub and a display showed after 0.6 s"
+# At boot nvidia-drm keeps the desk's display, on the discrete card's DP-5,
+# "unknown" until something asks: the run asks the card's connectors first,
+# once its driver has registered it, and the desk is there at once. Every
+# boot at a desk waited the full 2 s for it (2026-12-06), then had the
+# battery's policy before the plugged-in one. A card not registered yet is
+# not waited for here, nor asked; nor by anyone but root.
+had_card=0; [[ -e $SYS_PCI/$NVIDIA_PCI ]] && had_card=1
+root_was=$(declare -f as_root); probe_was=$(declare -f gpu_connector_probe)
+mkdir -p "$SYS_PCI/$NVIDIA_PCI/drm/card0"
+ln -sfn "$DRM/card0-DP-5" "$SYS_PCI/$NVIDIA_PCI/drm/card0/card0-DP-5"
+as_root() { return 0; }
+gpu_connector_probe() { echo "probe ${1##*/}" >>"$T/acted"; display connected; }
+sleep() { echo tick >>"$T/ticks"; }
+rm -f "$POWER_SOURCE_STATE"; display unknown; : >"$T/ticks"; : >"$T/acted"
+chk "at boot, a desk's display on the dGPU asked for: no wait" "$(usb_c_settle)" "the charger on USB-C is a desk: its hub and a display showed after 0.0 s"
+chk "  none"                                   "$(wc -l <"$T/ticks")" 0
+chk "  its connectors asked once"              "$(cat "$T/acted")" "probe card0-DP-5"
+display unknown; : >"$T/ticks"; : >"$T/acted"
+rm "$SYS_PCI/$NVIDIA_PCI/drm/card0/card0-DP-5"; rmdir "$SYS_PCI/$NVIDIA_PCI/drm/card0"
+chk "  its driver not there yet: the wait"     "$(usb_c_settle)" ""
+chk "  of two seconds"                         "$(wc -l <"$T/ticks")" 20
+chk "  and nothing asked"                      "$(cat "$T/acted")" ""
+mkdir -p "$SYS_PCI/$NVIDIA_PCI/drm/card0"
+ln -sfn "$DRM/card0-DP-5" "$SYS_PCI/$NVIDIA_PCI/drm/card0/card0-DP-5"
+eval "$root_was"; : >"$T/ticks"
+chk "  not root: nothing asked"                "$(usb_c_settle; cat "$T/acted")" ""
+eval "$probe_was"
+rm -rf "${SYS_PCI:?}/${NVIDIA_PCI:?}/drm"; ((had_card)) || rm -rf "${SYS_PCI:?}/${NVIDIA_PCI:?}"
+echo battery >"$POWER_SOURCE_STATE"; display connected
 # A charger there at the last run is not waited for again: a brick's run at
 # a resume, or at another charger's plug event, is the battery's at once
 # (recheck172's P4). Each run puts down the ports that take power in.
