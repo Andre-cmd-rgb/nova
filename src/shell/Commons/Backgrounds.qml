@@ -17,7 +17,11 @@ import "ThemeThumbnails.js" as ThemeThumbnails
 // update, the first login): about a second for 43 thumbnails, and nothing
 // once they are made. Asked while it reads, it reads once more after. An
 // answer the same as the last changes nothing, so the tiles shown stay as
-// they are, their pictures loaded.
+// they are, their pictures loaded. Only a whole answer is taken: one from
+// a nova-theme that failed, or was stopped, leaves the list as it was. A
+// listing still running after `patience` is stopped (nova-theme gives each
+// picture's decoder 10 s; this is for anything else that holds it), what it
+// made kept, and one asked for meanwhile runs then.
 //
 // A thumbnail or a tile is taken only when it is nova-theme's own, a file in
 // its thumbnails folder by the name it gives (ThemeThumbnails.js), as the
@@ -37,6 +41,8 @@ QtObject {
   property bool known: false
   property int answers: 0
   property string text: ""
+  // How long a listing may run, in ms: 43 thumbnails take about a second.
+  property int patience: 60000
 
   function read() {
     if (listing.running) listing.again = true
@@ -63,9 +69,18 @@ QtObject {
   property Process listing: Process {
     property bool again: false
     command: ["nova-theme", "bg", "list", "--thumbnails"]
-    stdout: StdioCollector {
-      onStreamFinished: backgrounds.take(text)
+    // Read whole before exited is said (Quickshell's Process).
+    stdout: StdioCollector {}
+    // A process a signal ended has its number as its code, never 0.
+    onRunningChanged: running ? backgrounds.overdue.restart() : backgrounds.overdue.stop()
+    onExited: function (exitCode) {
+      if (exitCode === 0) backgrounds.take(stdout.text)
+      if (again) { again = false; running = true }
     }
-    onExited: if (again) { again = false; running = true }
+  }
+
+  property Timer overdue: Timer {
+    interval: backgrounds.patience
+    onTriggered: backgrounds.listing.running = false
   }
 }

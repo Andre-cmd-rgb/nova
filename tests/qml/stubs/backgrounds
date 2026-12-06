@@ -2,9 +2,14 @@
 # nova-theme as Settings' backgrounds and the desktop's need it: `bg list
 # --thumbnails` (and `bg list`) answers
 # with what the test wrote to $HOME/bg-list; anything else is noted in
-# $HOME/theme-ran, a line each.
+# $HOME/theme-ran, a line each. With $HOME/bg-hang there, the next listing
+# never ends; with $HOME/bg-fail, it prints half a row and fails. Either
+# file goes as it is used.
 case "$1 $2" in
-  'bg list') cat "$HOME/bg-list" 2>/dev/null ;;
+  'bg list')
+    if [ -e "$HOME/bg-hang" ]; then rm -f "$HOME/bg-hang"; exec sleep 600; fi
+    if [ -e "$HOME/bg-fail" ]; then rm -f "$HOME/bg-fail"; echo /n/half.jpg; exit 1; fi
+    cat "$HOME/bg-list" 2>/dev/null ;;
   *) echo "$*" >>"$HOME/theme-ran" ;;
 esac
 exit 0
