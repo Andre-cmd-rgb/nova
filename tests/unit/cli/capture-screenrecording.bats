@@ -55,6 +55,9 @@ STUB
   stub nova-notification-send 'echo "notify $*" >>"$CALLS"'
   stub ffprobe 'case $* in *packet=flags*) cat "$SCRATCH/flags" 2>/dev/null ;; *codec_type*) [[ ! -e $SCRATCH/sound ]] || echo audio ;; esac; true'
   stub ffmpeg 'echo "ffmpeg $*" >>"$CALLS"; out=""; for a; do [[ $a == -loglevel ]] && break; out=$a; done; echo DONE >"$out"'
+  # A user manager's scope: what it was asked, then the command, as
+  # systemd-run --scope runs it; none at all with $SCRATCH/no-manager.
+  stub systemd-run '[[ ! -e $SCRATCH/no-manager ]] || exit 1; args=(); while [[ $1 != -- ]]; do args+=("$1"); shift; done; shift; [[ $1 == true ]] || echo "scope ${args[*]}" >>"$CALLS"; exec "$@"'
   export PATH="$SCRATCH/bin:$PATH"
 }
 
@@ -316,6 +319,20 @@ stop_it() {
   touch "$SCRATCH/sound"
   stop_it
   grep -qx "ffmpeg -y -ss 0.1 -i $file -c:v libx264 -preset veryfast -crf 20 -af volume=enable='lt(t,0.4)':volume=0,afade=t=in:st=0.4:d=0.05,loudnorm=I=-14:TP=-1.5:LRA=11 ${file%.mp4}-processed.mp4 -loglevel quiet" "$CALLS"
+  # Behind the apps: not in the shell's slice, which weighs ten times an app.
+  grep -qx 'scope --user --scope --quiet --collect --expand-environment=no --slice=background.slice' "$CALLS"
+  [ "$(grep -c '^scope ' "$CALLS")" = 1 ]
+}
+
+@test "with no user manager to make a scope, the finishing pass runs where the recording stopped" {
+  record
+  file=$(asked | sed 's/.* -o \([^ ]*\).*/\1/')
+  touch "$SCRATCH/no-manager"
+  run record --stop-recording
+  [ "$status" -eq 0 ]
+  grep -qx "ffmpeg -y -ss 0.1 -i $file -c:v copy ${file%.mp4}-processed.mp4 -loglevel quiet" "$CALLS"
+  [ "$(grep -c '^scope ' "$CALLS")" = 0 ]
+  [ "$(cat "$SCRATCH/videos/${file##*/}")" = DONE ]
 }
 
 @test "run again while recording, it stops whatever it is given; --stop-recording alone with none fails" {
