@@ -452,6 +452,7 @@ fn the_x_server_gets_the_apps_egl_drivers_not_the_compositors() {
 #[test]
 fn gpu_process_stand_in() {
     let Some(socket) = std::env::var_os("NOVA_XWAYLAND_TEST_CONNECT") else {
+        // lint-patterns: returned a stand-in the tests below run, with NOVA_XWAYLAND_TEST_CONNECT
         return;
     };
     let mut connection = UnixStream::connect(socket).unwrap();
