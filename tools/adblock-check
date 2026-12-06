@@ -19,16 +19,28 @@
 # Chrome itself refuses names such as youtube.com, which it knows to be
 # HTTPS only). Its page loads scripts and images from ad and tracking
 # servers (Google's ads and analytics, Amazon's, comScore's, a path EasyList
-# and EasyList Italy name), which must be blocked, and others (the page's
-# own, a CDN's, YouTube's player), which must load; and it has the boxes ad
-# networks fill, which the stylesheet must hide, beside a site's own box
-# named "ad", which it must not. Frames of other sites hold such a box too:
-# one the stylesheet must hide; one on a site the lists say not to hide it
-# on (the first of the manifest's exclude_matches), which it must not; and
-# one on each of two pages only the manifest's exclude_globs take
-# (music.amazon.ch, a search on www.google.it), which it must not either.
-# A glob frame that an exclude_matches pattern takes too, or that no glob
-# takes any more, would prove nothing of the globs: the check stops there.
+# and EasyList Italy name, an address only a list's regular expression
+# names), which must be blocked; Chartbeat's script, which must be the
+# extension's empty stand-in, never the server's; and others (the page's
+# own, a CDN's, YouTube's player), which must load. It has the boxes ad
+# networks fill and one a generic rule of the lists names, which the
+# generic sheet must hide, beside a site's own box named "ad", which it must
+# not. Frames of other sites hold boxes too:
+#
+# - an ad network's box, which must be hidden; and the same on a site whose
+#   generic hiding the lists turn off (the first of the generic entry's
+#   exclude_matches), and on each of two pages only its exclude_globs take
+#   (music.amazon.ch, a search on www.google.it), which must show. A glob
+#   frame that an exclude_matches pattern takes too, or that no glob takes
+#   any more, would prove nothing of the globs: the check stops there;
+# - a box a site's own rule names, hidden on that site, shown on another;
+# - a box a generic rule names, shown on a site whose exception (#@#) takes
+#   it off there, hidden elsewhere;
+# - a box a site's :has() rule names, hidden with what the rule asks it to
+#   have, shown without.
+#
+# Each of these is chosen from the build, and the check stops when the build
+# has none.
 #
 # The page is opened first in a Chrome without Nova's policies, where all of
 # it must load and show, so that what is blocked after is the extension's
@@ -75,13 +87,14 @@ trap finish EXIT
 
 "$here/src/adblock/build" "$work/build" ${rules:+"$rules"} 2>"$work/build.log" || { cat "$work/build.log" >&2; die "the build failed"; }
 id=$(jq -r '.ExtensionSettings | keys[0]' "$work/build/policy.json")
-exempt=$(jq -r '.content_scripts[0].exclude_matches[0] // empty' "$work/build/extension/manifest.json")
-[[ $exempt =~ ^\*://\*\.([a-z0-9._-]+)/\*$ ]] || die "the build's exclude_matches start with no site: \"$exempt\""
+generic='.content_scripts[] | select(.css == ["hiding/generic.css"])'
+exempt=$(jq -r "$generic | .exclude_matches[0] // empty" "$work/build/extension/manifest.json")
+[[ $exempt =~ ^\*://\*\.([a-z0-9._-]+)/\*$ ]] || die "the generic entry's exclude_matches start with no site: \"$exempt\""
 exempt=${BASH_REMATCH[1]}
 
 # The frames: "<id> <shown or hidden> <URL>" a line.
-mapfile -t matches < <(jq -r '.content_scripts[0].exclude_matches[]' "$work/build/extension/manifest.json")
-mapfile -t globs < <(jq -r '.content_scripts[0].exclude_globs[]?' "$work/build/extension/manifest.json")
+mapfile -t matches < <(jq -r "$generic | .exclude_matches[]" "$work/build/extension/manifest.json")
+mapfile -t globs < <(jq -r "$generic | .exclude_globs[]?" "$work/build/extension/manifest.json")
 {
   echo "framed hidden https://frame.nova-check.test/nova-frame?nf=framed"
   echo "exempt shown https://$exempt/nova-frame?nf=exempt"
@@ -104,6 +117,74 @@ for page in 'glob-amazon=https://music.amazon.ch/nova-frame?nf=glob-amazon' \
   [[ -n $taken ]] || die "no exclude_glob takes $url any more: choose a page one does"
   echo "$frame shown $url" >>"$work/frames"
 done
+# The boxes rules of the lists name, chosen from the build: the generic
+# one into the page, the others into frames.
+python3 -I - "$work/build/extension" "$here/src/adblock/lists" >>"$work/frames" 2>"$work/choose.log" <<'EOF' ||
+import glob, json, os, re, sys
+ext, lists = sys.argv[1:]
+entries = json.load(open(f"{ext}/hiding.json"))
+def sheet(entry):
+    text = open(os.path.join(ext, entry["css"][0])).read()
+    return [s for rule in re.findall(r"([^{}]+)\{", text) for s in rule.split(",")]
+def site(pattern):
+    m = re.fullmatch(r"\*://\*\.([a-z0-9.-]+)/\*", pattern)
+    return m and m.group(1)
+plain = re.compile(r"\.[A-Za-z][A-Za-z0-9_-]*")
+generic = [e for e in entries if e["css"][0].startswith("hiding/generic")]
+everywhere = {s for e in generic for s in sheet(e)}
+anywhere = {s for e in entries for s in sheet(e)}
+off = set(next(e for e in generic if e["css"] == ["hiding/generic.css"])["exclude_matches"])
+sites = [e for e in entries if e not in generic]
+def fail(what):
+    sys.exit(f"the build has no {what} to check")
+# A generic rule's box, in the page.
+box = next((s for s in sheet(generic[0]) if plain.fullmatch(s)), None) or fail("generic rule of a plain class")
+print(f"generic-rule hidden page:{box[1:]}")
+# A site's rule: the largest sheet with a plain class no generic one has.
+for e in sorted(sites, key=lambda e: -len(sheet(e))):
+    own = [s for s in sheet(e) if plain.fullmatch(s) and s not in everywhere]
+    if own and not e["exclude_matches"] and not e["exclude_globs"]:
+        host = site(e["matches"][0])
+        print(f"site-rule hidden https://{host}/nova-frame?nf=site-rule&box={own[0][1:]}")
+        print(f"site-rule-elsewhere shown https://frame.nova-check.test/nova-frame?nf=site-rule-elsewhere&box={own[0][1:]}")
+        break
+else:
+    fail("site rule of a plain class")
+# A site's exception of a generic rule's plain class, on a site the
+# generic entry is not off on and with no sheet of its own.
+own_sites = {site(m) for e in sites for m in e["matches"]}
+found = None
+for path in sorted(glob.glob(f"{lists}/*.txt")):
+    for line in open(path, encoding="utf-8"):
+        m = re.fullmatch(r"([a-z0-9.,-]+)#@#(\.[A-Za-z][A-Za-z0-9_-]*)\n?", line)
+        if not m or m.group(2) not in everywhere:
+            continue
+        for host in m.group(1).split(","):
+            entry = next(e for e in generic if m.group(2) in sheet(e))
+            if (f"*://*.{host}/*" in entry["exclude_matches"] and f"*://*.{host}/*" not in off
+                    and host not in own_sites and "." in host):
+                found = found or (host, m.group(2))
+if not found:
+    fail("site exception of a generic rule's plain class")
+host, box = found
+print(f"excepted shown https://{host}/nova-frame?nf=excepted&box={box[1:]}")
+print(f"excepted-elsewhere hidden https://frame.nova-check.test/nova-frame?nf=excepted-elsewhere&box={box[1:]}")
+# A site's :has() rule of plain classes.
+for e in sorted(sites, key=lambda e: e["css"][0]):
+    for s in sheet(e):
+        m = re.fullmatch(r"\.([A-Za-z][\w-]*):has\(\.([A-Za-z][\w-]*)\)", s)
+        if m and "." + m.group(1) not in anywhere and not e["exclude_matches"]:
+            host = site(e["matches"][0])
+            print(f"has hidden https://{host}/nova-frame?nf=has&box={m.group(1)}&child={m.group(2)}")
+            print(f"has-not shown https://{host}/nova-frame?nf=has-not&box={m.group(1)}")
+            break
+    else:
+        continue
+    break
+else:
+    fail(":has() rule of plain classes")
+EOF
+  die "$(cat "$work/choose.log")"
 mkdir -p "$work/managed" "$work/adblock" "$work/none"
 cp "$work/build/policy.json" "$work/managed/nova-adblock.json"
 cp "$here/data/browser/nova-first-run.json" "$work/managed/"
@@ -116,13 +197,31 @@ import http.server, os, ssl, sys
 
 work = sys.argv[1]
 PAGE = open(os.path.join(work, "page.html"), "rb").read()
-# A frame of another site, with a box an ad network fills: it tells the page
-# whether the box shows.
+# A frame of another site, with a box: one an ad network fills, or one of
+# the classes its address names (box, and a box of the class child in it).
+# It tells the page whether the box shows.
 FRAME = b"""<!doctype html>
-<ins class="adsbygoogle" id="box" style="display:block;width:300px;height:250px"></ins>
+<body>
 <script>
-parent.postMessage({ frame: new URLSearchParams(location.search).get("nf"),
-  shown: getComputedStyle(document.getElementById("box")).display !== "none" }, "*");
+const q = new URLSearchParams(location.search);
+let box;
+if (q.get("box")) {
+  box = document.createElement("div");
+  box.className = q.get("box");
+  if (q.get("child")) {
+    const child = document.createElement("div");
+    child.className = q.get("child");
+    box.append(child);
+  }
+} else {
+  box = document.createElement("ins");
+  box.className = "adsbygoogle";
+  box.dataset.adClient = "ca-pub-0000000000000000";
+  box.dataset.adSlot = "1234567890";
+}
+box.style.cssText = "display:block;width:300px;height:250px";
+document.body.append(box);
+parent.postMessage({ frame: q.get("nf"), shown: getComputedStyle(box).display !== "none" }, "*");
 </script>
 """
 GIF = bytes.fromhex("47494638396101000100800000ffffff00000021f90401000000002c00000000010001000002024401003b")
@@ -151,7 +250,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif "image/" in self.headers.get("Accept", ""):
             self.reply(GIF, "image/gif")
         else:
-            self.reply(b"/* served */", "application/javascript")
+            # A script that says it came from here, which no stand-in does.
+            self.reply(b"document.currentScript.dataset.served = 'yes';", "application/javascript")
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
@@ -193,6 +293,8 @@ block script https://www.google-analytics.com/analytics.js Google Analytics (Eas
 block script https://www.googletagmanager.com/gtag/js?id=G-NOVA Google's tag manager (EasyPrivacy)
 block image https://sb.scorecardresearch.com/p?c1=2 comScore's beacon (EasyPrivacy)
 block image https://nova-check.test/banner-pubblicitari/top.gif an Italian ad path (EasyList Italy)
+block script https://static.novacdn.test/0123456789abcdef0123456789abcdef/invoke.js an address a regular expression names (EasyList)
+stand-in script https://static.chartbeat.com/js/chartbeat.js Chartbeat's script, redirected to a stand-in (EasyPrivacy)
 load script https://nova-check.test/app.js the page's own script
 load image https://static.nova-check.test/photo.gif the page's own image
 load script https://cdn.jsdelivr.net/npm/lit@3/index.js a CDN's library
@@ -203,6 +305,9 @@ python3 -I - "$work" <<'EOF'
 import json, sys
 work = sys.argv[1]
 frames = [dict(zip(("id", "want", "url"), line.split())) for line in open(f"{work}/frames")]
+# The generic rule's box goes into the page itself.
+boxes = [f["url"][len("page:"):] for f in frames if f["url"].startswith("page:")]
+frames = [f for f in frames if not f["url"].startswith("page:")]
 tests = []
 for line in open(f"{work}/urls"):
     want, kind, url, what = line.rstrip("\n").split(" ", 3)
@@ -211,8 +316,9 @@ page = """<!doctype html>
 <title>Nova Ad Block check</title>
 <div id="content">The page's own text.</div>
 <div class="ad" id="own-ad">A box the site names "ad" for its own content.</div>
-<ins class="adsbygoogle" id="adsense" style="display:block;width:300px;height:250px"></ins>
+<ins class="adsbygoogle" id="adsense" data-ad-client="ca-pub-0000000000000000" data-ad-slot="1234567890" style="display:block;width:300px;height:250px"></ins>
 <div id="div-gpt-ad-1234567890-0" style="width:300px;height:250px"></div>
+<div class="GENERIC" id="generic-rule" style="width:300px;height:250px"></div>
 <script>
 const tests = TESTS;
 const params = new URLSearchParams(location.search);
@@ -234,7 +340,9 @@ for (const f of FRAMES) {
 function load(t) {
   return new Promise(done => {
     const el = t.kind === "image" ? new Image() : document.createElement("script");
-    el.onload = () => done("loaded");
+    // A script the server sent says so; the stand-in the extension
+    // redirects to says nothing.
+    el.onload = () => done(t.kind === "image" || el.dataset.served === "yes" ? "loaded" : "stand-in");
     el.onerror = () => done("blocked");
     el.src = t.url + (t.url.includes("?") ? "&" : "?") + "attempt=" + attempt;
     if (t.kind !== "image") document.head.appendChild(el);
@@ -250,12 +358,12 @@ Promise.all([...tests.map(load), framed]).then(got => {
     attempt,
     results: tests.map((t, i) => ({ ...t, got: got[i] })),
     elements: { content: shown("content"), "own-ad": shown("own-ad"), adsense: shown("adsense"),
-                "div-gpt-ad": shown("div-gpt-ad-1234567890-0") },
+                "div-gpt-ad": shown("div-gpt-ad-1234567890-0"), "generic-rule": shown("generic-rule") },
     frames: Object.fromEntries(FRAMES.map(f => [f.id, f.id in frames ? frames[f.id] : null])),
   }) });
 });
 </script>
-""".replace("TESTS", json.dumps(tests)).replace("FRAMES", json.dumps([{"id": f["id"], "url": f["url"]} for f in frames]))
+""".replace("GENERIC", boxes[0]).replace("TESTS", json.dumps(tests)).replace("FRAMES", json.dumps([{"id": f["id"], "url": f["url"]} for f in frames]))
 open(f"{work}/page.html", "w").write(page)
 EOF
 
@@ -303,7 +411,8 @@ printf 'page       loaded %s times before the rules took hold\n' "$(jq .attempt 
 
 failed=0
 while IFS=$'\t' read -r want got url what; do
-  if [[ $want == block && $got == blocked ]] || [[ $want == load && $got == loaded ]]; then
+  if [[ $want == block && $got == blocked ]] || [[ $want == load && $got == loaded ]] ||
+    [[ $want == stand-in && $got == stand-in ]]; then
     printf 'ok    %-8s %s: %s\n' "$got" "$what" "$url"
   else
     printf 'FAIL  %-8s %s: %s\n' "$got" "$what" "$url"
@@ -312,7 +421,7 @@ while IFS=$'\t' read -r want got url what; do
 done < <(jq -r '.results[] | [.want, .got, .url, .what] | @tsv' "$work/report-with.json")
 while IFS=$'\t' read -r element shown; do
   want=shown
-  [[ $element == adsense || $element == div-gpt-ad ]] && want=hidden
+  [[ $element == adsense || $element == div-gpt-ad || $element == generic-rule ]] && want=hidden
   got=$([[ $shown == true ]] && echo shown || echo hidden)
   if [[ $got == "$want" ]]; then
     printf 'ok    %-8s the box %s\n' "$got" "$element"
@@ -322,6 +431,7 @@ while IFS=$'\t' read -r element shown; do
   fi
 done < <(jq -r '.elements | to_entries[] | [.key, .value] | @tsv' "$work/report-with.json")
 while read -r frame want url; do
+  [[ $url == page:* ]] && continue
   got=$(jq -r --arg frame "$frame" '.frames[$frame] | if . == null then "missing" elif . then "shown" else "hidden" end' "$work/report-with.json")
   if [[ $got == "$want" ]]; then
     printf 'ok    %-8s the box in a frame of %s\n' "$got" "$url"
