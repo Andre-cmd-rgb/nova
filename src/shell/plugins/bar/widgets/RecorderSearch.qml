@@ -12,8 +12,11 @@ import qs.Ui
 BarWidgetService {
   id: recorder
 
-  // What the search found when it last looked.
+  // What the search found when it last looked, and whether it has looked
+  // since it was wanted: while not, what it found is not known (the
+  // menu's Stop Recording asks bash then, MenuSource.shellFacts).
   property bool found: false
+  property bool looked: false
   // Asked while it looked: it looks once more after, as the recorder may
   // have started or stopped after it did.
   property bool askedAgain: false
@@ -30,13 +33,17 @@ BarWidgetService {
     else search.running = true
   }
 
-  onWantedChanged: if (wanted) look()
+  onWantedChanged: {
+    if (wanted) look()
+    else looked = false
+  }
 
   // The look; tests/qml/screen-recording-test.qml sees it end.
   property Process search: Process {
     command: ["nova-session-pgrep", "-f", "^gpu-screen-recorder"]
     onExited: function(exitCode) {
       recorder.found = exitCode === 0
+      recorder.looked = recorder.wanted
       if (!recorder.askedAgain) return
       recorder.askedAgain = false
       running = true
