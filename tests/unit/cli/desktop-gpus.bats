@@ -216,6 +216,28 @@ NOVA_APPS_AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu" ]
   [ ! -e "$SCRATCH/notified" ]
 }
 
+# The NVIDIA card first, as the Hyprland wiki has it for a docked laptop:
+# aquamarine draws on its first card and tells apps to draw there too. With
+# Mesa's EGL alone they could not, and the shell, Chrome and Xwayland would
+# draw in software, so the apps keep the session's values whole.
+@test "a session that names nova-power's card first: Hyprland draws on it, and the apps keep both lists whole" {
+  export AQ_DRM_DEVICES=$NOVA_DEV_DRI/card0:$NOVA_DEV_DRI/igpu __EGL_VENDOR_LIBRARY_FILENAMES=$NVIDIA:$MESA
+  run nova-hw-desktop-gpus env "$ENV_FILE"
+  [ "$status" -eq 0 ]
+  [ -f "$ENV_FILE" ]
+  [ ! -s "$ENV_FILE" ]
+  [[ $output != *"the apps are given"* ]]
+  # With a display on it too: nothing added, nothing taken away.
+  plug card0-DP-5 connected
+  : >"$SCRATCH/seat-card0"
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ ! -s "$ENV_FILE" ]
+  # An entry that is not there is skipped by aquamarine as well: the first
+  # card that is there is the one it draws on.
+  AQ_DRM_DEVICES=$NOVA_DEV_DRI/card9:$NOVA_DEV_DRI/card0:$NOVA_DEV_DRI/igpu nova-hw-desktop-gpus env "$ENV_FILE"
+  [ ! -s "$ENV_FILE" ]
+}
+
 @test "a pinned card that is not nova-power's, or the only one, and a driver that is the only one, stay the apps' too" {
   export AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu:$NOVA_DEV_DRI/card0 __EGL_VENDOR_LIBRARY_FILENAMES=$NVIDIA:$MESA
   # Where nova-power does not run, the list is its owner's.

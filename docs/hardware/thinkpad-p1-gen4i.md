@@ -1668,7 +1668,10 @@ the shell, Xwayland and Chrome's GPU process each had NVIDIA's EGL
 libraries loaded (`libnvidia-gpucomp`, `libnvidia-eglcore` and the rest):
 39 MiB resident in each, 13 MiB of it each one's proportional share, read
 from `/proc/<pid>/smaps`. The list is left whole where the card is its only
-one, and NVIDIA's file where it is the only vendor named.
+one, and NVIDIA's file where it is the only vendor named. Both are left whole
+where the card is the list's first: aquamarine draws on its first card and
+tells apps to draw there too, and with Mesa's EGL alone they could not, and
+would draw in software (zink or llvmpipe).
 
 At boot the first login can start while `nova-power` still looks at the card,
 so the helper waits for `nova-power.service` and `nova-power-gpu.service`

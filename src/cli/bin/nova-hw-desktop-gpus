@@ -25,11 +25,12 @@
 #               nova-power's own record of it as well as in sysfs, whose
 #               status can be stale: a session's list is otherwise the
 #               owner's choice, left as it is.
-#               That is Hyprland's environment alone: the session's, which
-#               every app started by systemd or D-Bus gets, is uwsm's, and
-#               Hyprland's own children get the session's values back, from
-#               NOVA_APPS_AQ_DRM_DEVICES and NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES
-#               (data/hypr/autostart.lua, and nova-xwayland for X11 apps).
+#               That is Hyprland's environment alone: Hyprland hands the
+#               apps' values in <file>, NOVA_APPS_AQ_DRM_DEVICES and
+#               NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES, to all it starts and
+#               on to systemd and D-Bus (data/hypr/autostart.lua, and
+#               nova-xwayland for X11 apps). For a card added here they are
+#               the session's own values, uwsm's.
 #               A session that names nova-power's card itself (a hand-made
 #               ~/.config/uwsm/env-hyprland, which uwsm hands to every app
 #               too, for a monitor on that card at every login) keeps it for
@@ -39,7 +40,9 @@
 #               Xwayland and in Chrome's GPU process was 39 MiB resident in
 #               each (13 MiB its proportional share) on the P1. The card is
 #               left in the apps' list where it is the only one, and the
-#               driver where it is the only one.
+#               driver where it is the only one. Where the card is the
+#               list's first, Hyprland draws on it and tells apps to draw
+#               there too, so the apps keep both lists whole.
 #               With no card left out or pinned, or no AQ_DRM_DEVICES at all
 #               (Hyprland then takes every card itself, as on a computer with
 #               one card or with no profile), <file> is empty and nothing is
@@ -193,13 +196,22 @@ without() { # list entry
 # the list without the card, and the vendor list without the files of the
 # card's EGL library, unless a card left in the list uses that library too.
 # Neither is ever left empty: the card alone in the list, or its driver alone
-# in the vendor list, stays.
+# in the vendor list, stays. Where the card is the first of the list that is
+# there, both stay whole: aquamarine draws on its first card and tells apps
+# to draw there too, and with Mesa's EGL alone they could not, and would draw
+# in software instead.
 apps_aq='' apps_egl=''
 apps_values() { # list vendor-list
   local entry card library kept='' file rest=''
   apps_aq=$1 apps_egl=$2
   local -a entries
   IFS=: read -ra entries <<<"$1"
+  for entry in "${entries[@]}"; do
+    [[ -n $entry && -e $entry ]] || continue
+    card=$(readlink -f -- "$entry" 2>/dev/null) || continue
+    managed_card "${card##*/}" && return 0
+    break
+  done
   for entry in "${entries[@]}"; do
     [[ -n $entry ]] || continue
     card=$(readlink -f -- "$entry" 2>/dev/null) || continue
