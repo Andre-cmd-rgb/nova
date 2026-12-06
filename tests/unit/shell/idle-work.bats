@@ -12,9 +12,12 @@
 # binding (running: root.monitor), or that something other than its part's
 # Component.onCompleted starts (a click, a reply) and nothing stops; a
 # window made from a file's address (a Loader's source); and whether a
-# window listed is made at login or only once it is wanted (inside a Loader,
-# a LazyLoader or a Component). A Settings page's Timers run only while the
-# page is shown, as the window makes its page only while it is open.
+# window inside a Loader is made at login or only once it is wanted. A
+# window inside a LazyLoader (a CardLoader too) or a Component, or a bar
+# panel's card (its `surface:`), is made only once it is wanted, and is left
+# out. A Settings
+# page's Timers run only while the page is shown, as the window makes its
+# page only while it is open.
 
 load ../test_helper
 
@@ -34,29 +37,17 @@ kept=(
   nova.preview     # Space in Files; lets the file go after two minutes shut
 )
 
-# The windows made by the parts loaded all the time (shell.qml, the
-# services, the bar and its widgets), a file each, and why. A window plugin
-# kept loaded is in the list above instead.
+# The windows made at login by the parts loaded all the time (shell.qml,
+# the services, the bar and its widgets), a file each, and why. A window
+# plugin kept loaded is in the list above instead. The bar's panels, its
+# tooltip and its drag overlay, the file picker, the password card and the
+# prompts are made only while they show, and are not here.
 windows=(
   Ui/AnimationClock.qml                # two pixels a screen, never drawn, for the animations' clock under a still desktop
   plugins/background/Background.qml    # the background, on screen all the time
-  plugins/bar/ScreenBar.qml            # the bar, on screen all the time
-  plugins/bar/widgets/Tray.qml         # a bar panel (the tray's menus)
-  plugins/batterylife/BarWidget.qml    # a bar panel: made with the bar, hidden, so that a click opens it at once
-  plugins/file-picker/FilePicker.qml   # the file picker, made only while an app asks for a file, and gone after
-  plugins/lock/Service.qml             # the lock, whose surfaces come only when locked, and its preview, made only while shown
-  plugins/mobile-data/BarWidget.qml    # a bar panel
+  plugins/bar/ScreenBar.qml            # the bar, on screen all the time, and the shade under a see-through one
+  plugins/lock/Service.qml             # the lock, whose surfaces come only when locked
   plugins/notifications/Service.qml    # a toast window for each screen, shown only while a toast is
-  plugins/panels/audio/Panel.qml       # a bar panel
-  plugins/panels/bluetooth/Panel.qml   # a bar panel
-  plugins/panels/clock/BarWidget.qml   # a bar panel
-  plugins/panels/monitor/Panel.qml     # a bar panel
-  plugins/panels/network/Panel.qml     # a bar panel
-  plugins/panels/power/Panel.qml       # a bar panel
-  plugins/panels/weather/BarWidget.qml # a bar panel
-  plugins/polkit/PolkitAgent.qml       # the password card, made only while an app asks for rights
-  plugins/prompts/Prompts.qml          # the card nova-sessiond asks on, made only while it asks
-  plugins/services/media/BarWidget.qml # a bar panel
 )
 
 # The Timers that start with their part and go on by themselves, a file
@@ -183,6 +174,27 @@ QML
   cd "$BATS_TEST_DIRNAME"
   teardown_scratch
   [ "$output" = "Bare.qml"$'\n'"Inner.qml"$'\n'"Shown.qml"$'\n'"Svc.qml" ]
+}
+
+@test "the window check leaves out a window made only once it is wanted" {
+  setup_scratch
+  mkdir -p "$SCRATCH/shell"
+  cd "$SCRATCH/shell"
+  # Made later: in a LazyLoader or a CardLoader, a Component, or a bar panel's surface, and
+  # what Deep makes only from inside one. Made at login: Eager's window,
+  # beside a closed LazyLoader, and After's, past a function's braces.
+  printf 'PanelWindow {\n  PopupWindow {}\n}\n' >Card.qml
+  printf 'Item {\n  Card {}\n}\n' >Deep.qml
+  printf 'Item {\n  LazyLoader {\n    active: false\n    PanelWindow {}\n  }\n  CardLoader { Card {} }\n}\n' >InLoader.qml
+  printf 'Item {\n  property Component made: Component {\n    Item { Deep {} }\n  }\n}\n' >InComponent.qml
+  printf 'Item {\n  surface: Card {\n    Item {}\n  }\n}\n' >InSurface.qml
+  printf 'Item {\n  LazyLoader { Card {} }\n  PanelWindow {}\n}\n' >Eager.qml
+  printf 'Item {\n  function f() { if (true) { return { a: 1 } } }\n  Card {}\n}\n' >After.qml
+  run bash -c "find . -name '*.qml' -print0 |
+    xargs -0 awk -v roots='InLoader.qml InComponent.qml InSurface.qml Eager.qml After.qml' -f '$BATS_TEST_DIRNAME/windows-reached.awk' | LC_ALL=C sort"
+  cd "$BATS_TEST_DIRNAME"
+  teardown_scratch
+  [ "$output" = "After.qml"$'\n'"Eager.qml" ]
 }
 
 @test "only the Timers listed start with their part and go on by themselves" {
