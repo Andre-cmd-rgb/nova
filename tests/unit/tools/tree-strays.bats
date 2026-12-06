@@ -17,11 +17,13 @@ TOP=(
   NOTICE README.md data docs installer packaging site src tests theme tools
 )
 
-# The files meant to be empty: a marker the first login reads, and the
-# keyring's list of revoked keys, empty until one is.
+# The files meant to be empty: a marker the first login reads, the
+# keyring's list of revoked keys, empty until one is, and Nova Ad Block's
+# empty text a blocked request is answered with (`$redirect=noop.txt`).
 EMPTY=(
   data/skel/.local/state/nova/welcome-pending
   packaging/nova-keyring/nova-revoked
+  src/adblock/extension/stand-ins/noop.txt
 )
 
 files() { # repo
