@@ -123,7 +123,7 @@ model() {
 
 @test "a portable Nova started on a P1 runs none of the P1's power services" {
   local unit
-  for unit in nova-power.service nova-power-gpu.service nova-power-gpu.path nova-power-gpu-logout@.service nova-power-gpu.timer nova-powerd.service nova-undervolt.service; do
+  for unit in nova-power.service nova-power.path nova-power-gpu.service nova-power-gpu.path nova-power-gpu-logout@.service nova-power-gpu.timer nova-powerd.service nova-undervolt.service; do
     grep -qx 'ConditionPathExists=!/etc/nova/portable' "$REPO_ROOT/src/power/systemd/$unit"
   done
 }
@@ -133,6 +133,41 @@ model() {
   fails grep -q 'OnUnitActiveSec\|OnBootSec' "$REPO_ROOT/src/power/systemd/nova-power-gpu.timer"
   fails grep -q 'nova-power-gpu.timer' "$REPO_ROOT/src/power/install.mk"
   grep -q 'systemctl restart --no-block nova-power-gpu.timer' "$REPO_ROOT/src/power/bin/nova-power"
+}
+
+# A charger plugged in or out while the policy runs had its start merged by
+# systemd into that run, and was lost: the GPU's retry, started after every
+# run of the policy for it, found the side never applied two minutes on.
+# Now udev's rule, and nova-power's own asks, put down an event's file that
+# the run takes as it starts, and nova-power.path starts the policy while
+# it is there, after a run too; the retry is for a card that would not go.
+@test "a plug event that lands during a run of the policy is the next run's by the path unit, with no retry for it" {
+  local power=$REPO_ROOT/src/power/bin/nova-power units=$SCRATCH/install/usr/lib/systemd/system event line
+  event=$(sed -nE 's|^POWER_EVENT=(/run/[^ ]*)$|\1|p' "$power")
+  [ "$event" = /run/nova-power.event ]
+  mkdir -p "$SCRATCH/target/release"
+  printf '#!/bin/sh\n' >"$SCRATCH/target/release/nova-powerd"
+  printf '#!/bin/sh\n' >"$SCRATCH/target/release/nova-undervolt"
+  make -s -C "$REPO_ROOT" DESTDIR="$SCRATCH/install" CARGO_TARGET_DIR="$SCRATCH/target" install-power >/dev/null
+  [ "$(readlink "$units/multi-user.target.wants/nova-power.path")" = ../nova-power.path ]
+  grep -qx "PathExists=$event" "$units/nova-power.path"
+  grep -qx 'Unit=nova-power.service' "$units/nova-power.path"
+  [ "$(grep '^Condition' "$units/nova-power.path")" = "$(grep '^Condition' "$units/nova-power.service")" ]
+  # The unit takes the event before the run, and is started as often as the
+  # path unit asks, two seconds apart at least (power-path.bats runs both in
+  # systemd).
+  grep -qx "ExecStartPre=-/usr/bin/rm -f $event" "$units/nova-power.service"
+  grep -qx 'StartLimitIntervalSec=0' "$units/nova-power.service"
+  # udev's rule puts it down before it starts the run.
+  line=$(sed -e '/^#/d' -e ':a' -e '/\\$/{N;s/\\\n *//;ba}' "$REPO_ROOT/src/power/udev/99-nova-power.rules" | grep 'SUBSYSTEM=="power_supply"')
+  [[ $line == *"RUN+=\"/usr/bin/touch /run/nova-powerd.mains $event\", RUN+=\"/usr/bin/systemctl --no-block start nova-power.service\"" ]]
+  [ "$(sed -n '/^auto)$/,/^  ;;$/p' "$power" | grep -v '^ *#' | sed -n 2p)" = '  rm -f "$POWER_EVENT"' ]
+  # No retry of the GPU's after every run: a decline's and a failed rescan's.
+  fails grep -q gpu_retry_later <(sed -n '/^auto)$/,/^  ;;$/p' "$power")
+  command -v systemd-analyze >/dev/null || needs systemd-analyze
+  run systemd-analyze verify --root="$SCRATCH/install" nova-power.path nova-power.service
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
 }
 
 @test "apply --remove: takes everything back off" {

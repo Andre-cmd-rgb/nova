@@ -22,7 +22,13 @@
 //!     narenas:2,thp:never                    144 MB
 //!
 //! Returning freed pages sooner (dirty_decay_ms:1000,muzzy_decay_ms:0) took
-//! nothing off at rest, and is not set.
+//! nothing off at rest, and is not set. Nor did dirty_decay_ms:500 on
+//! 2026-12-06 (the installed shell under a headless sway at 3840x2400,
+//! Intel's iris, medians of five; docs/performance.md): the same at rest,
+//! 3 MiB less 6 s after Settings closed and the same 25 s after, as
+//! jemalloc's own decay returns those pages a few seconds later; and one
+//! arena (narenas:1, with that decay) held 11 MiB more than two at rest,
+//! drawn with the CPU (llvmpipe).
 //!
 //! The setting is the program's own `malloc_conf`, which jemalloc reads
 //! before /etc/malloc.conf and MALLOC_CONF, so either still has the last

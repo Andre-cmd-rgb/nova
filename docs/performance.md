@@ -1,10 +1,6 @@
 # Performance
 
-This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, which of CachyOS's tunings Nova takes and which it leaves, and what makes the terminal quicker, and what the compositor holds in graphics memory.
-
-This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, and which of CachyOS's tunings Nova takes and which it leaves. Its last part covers the work the menu and the Calculator do at each key.
-
-This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, how long Nova's own sleep hook holds up a sleep and a wake, which of CachyOS's tunings Nova takes and which it leaves, and what makes the terminal quicker.
+This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, how long Nova's own sleep hook holds up a sleep and a wake, which of CachyOS's tunings Nova takes and which it leaves, what makes the terminal quicker, what the compositor holds in graphics memory, and what was cut from the boot. It also covers the work the menu and the Calculator do at each key.
 
 The aim: a compile may take a few seconds longer, but the pointer, the windows and typing must not wait for it.
 
@@ -235,6 +231,23 @@ Nova's own settings ranged from 45.0 to 47.8 between rounds, so neither change s
 
 Audit costs a system call only once something turns it on. On Nova nothing does: the P1's kernel log says `audit_enabled=0` from boot, auditd and journald's audit socket are off, and journald collects no audit messages.
 
+### The shell's memory, and the GPU its apps load (2026-12-06)
+
+What the shell's process holds at rest, and what each setting of its environment changed. The installed shell, started sealed under a headless sway at the P1's 3840x2400 and scale 1.6, drawing with the Intel GPU (iris), with its library preloaded as `nova-launch-shell` does (`src/shell/alloc`) and Mesa's EGL alone. Five runs of each, turn and turn about; memory read 15 s after the start (`/proc/<pid>/smaps_rollup`), then again 6 s and 25 s after Settings was opened for 3 s and closed. "Settled" is the start of the first second with under 30 ms of CPU. Medians, MiB:
+
+| The shell's environment | Settled | Resident | PSS | Anonymous | Threads | Settings closed +6 s | +25 s |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| As it is: Qt's threaded render loop, two never-drawn windows a screen (`Ui/AnimationClock.qml`), GTK's Qt theme | 358 ms | 194 | 110 | 85 | 37 | 213 | 207 |
+| Left out: the basic loop (Qt draws on its main thread), those windows gone | 359 ms | 184 | 100 | 76 | 26 | 200 | 198 |
+| The basic loop with the windows kept | 412 ms | 191 | 109 | 83 | 34 | 211 | 203 |
+| Left out: no Qt platform theme (`QT_QPA_PLATFORMTHEME` unset) | 359 ms | 178 | 103 | 81 | 35 | 196 | 188 |
+| Left out: jemalloc's `dirty_decay_ms:500,muzzy_decay_ms:0` | 358 ms | 195 | 109 | 85 | 38 | 210 | 207 |
+
+- **The basic loop** would save 10 MiB and eleven threads, and animations stayed as smooth: Qt's own frame times (`qt.scenegraph.time.renderloop`) at 60 Hz while the OSD stepped, three panels opened and closed, and the OSD animated while Settings was being made, three runs of each, gave 62 frames a second at the median of each animation either way and 54 for the slowest tenth either way. It also keeps the shell's animations and timers going beside a still window alone without the two extra windows (a 1 s animation ended in 1009 ms; threaded without them it never ended). But `tests/qml/background-test.qml` failed four runs of four on it, and passed four of four threaded: as the desktop hides (a screen that moves, the boot lock), `Ui/DrawOnChange.qml` turns its updates on for a turn before the window goes, and on the main thread Qt draws a frame in that turn, without the picture, which the background has let go. Taking it needs that gate changed first.
+- **No platform theme** saved 16 MiB, and the shell no longer started GTK 3, the accessibility bus and gvfs. But it left the shell with no icon theme: `folder`, `user-home`, `text-x-generic` and the symbolic icons found nothing, where GTK's theme found each in the user's theme (`gsettings` `icon-theme`). `QS_ICON_THEME` would find them, but not follow the theme as `nova-theme-apply` changes it, so the shell keeps GTK's theme.
+- **Faster decay** gave back 3 MiB 6 s after Settings closed and nothing 25 s after: jemalloc's own decay returns the same pages a few seconds later. One arena (`narenas:1`) held 11 MiB more than two (drawn with the CPU, llvmpipe).
+- **NVIDIA's EGL in the apps.** A session that names the discrete card itself for Hyprland (an `env-hyprland` with `AQ_DRM_DEVICES` and the NVIDIA vendor file first, for a monitor wired to the NVIDIA GPU) handed both to every app too: the shell, Xwayland and Chrome's GPU process each mapped NVIDIA's EGL, 39 MiB resident and 13 MiB PSS each, while only Hyprland used the card. `nova-hw-desktop-gpus` now gives the apps the list without the card and its driver, unless the card is the list's first, which Hyprland then draws on (`docs/hardware/thinkpad-p1-gen4i.md`).
+
 ## Settings: opening, searching and changing
 
 Settings is a shell window that is unloaded when it closes, so everything it does as it opens it does again at every open, on the shell's UI thread: while it runs, the shell draws nothing.
@@ -295,6 +308,17 @@ Old and new wrote the same entries and left the same files on 21 scenarios (the 
 
 Leaving the logging to run on after the wake, as first planned, would save nothing: the hooks run inside `systemd-suspend.service`, a oneshot, and in a test under systemd 262 a child left behind was killed as the unit ended, its entry lost, or, ignoring that, waited for.
 
+## The power policy (the P1)
+
+Measured on the P1, plugged in, a monitor on the discrete card and Hyprland holding it, with other work running: the median of 9 runs, by the clock around the command, and the programs it started by `strace -f -e trace=execve`.
+
+| | Before | After | What changed |
+|---|---|---|---|
+| `nova power status` | 314 ms, 28 programs | 48 ms, 11 programs | One `fuser` for every node of the card rather than one a node (each walks every process's open files, about 25 ms), and the power mode from the bus by `busctl` rather than `powerprofilesctl`, which is Python (80 ms). The output is the same, byte for byte. |
+| `nova power status -v` | 328 ms, 47 programs | 67 ms, 30 programs | The same two. |
+| A boot at a desk (a USB-C monitor that charges it, on the discrete card) | `nova-power.service` 2.83 s, uwsm held 2.0 s for `graphical.target` (the journal of 2026-12-06) | the 2 s wait gone, by the tests (`src/power/test/roundtrip.sh`: 20 ticks of 0.1 s to none); the boot itself is Andre's to time | The wait for a desk asks the discrete card's connectors first: nvidia-drm, with no desktop yet, had the monitor `unknown` for the whole wait, and the battery's policy ran before the plugged-in one (fact 59). |
+| The GPU's retry after every plug, boot and resume | a run of `nova-power gpu-auto` two minutes after each run of the policy (107 ms of CPU, and a look at the discrete card's connectors while it is on the bus); the journal has 26 runs of the policy in 18 hours of 12-05 and 29 in 27 hours of 12-03 | none: only after a card that would not go, as before, or one turned on that its driver has not registered (five runs at most) | A plug event merged into a run under way is the next run's by `nova-power.path`, at once rather than two minutes later. |
+
 ## CachyOS: what Nova takes and what it leaves
 
 | CachyOS | Nova | Why |
@@ -323,6 +347,7 @@ What the session's helpers and the system's daemons cost at rest, read on the P1
 | ModemManager | 17.8 MB RSS | Kept: it reads the modem's SIM slot. |
 | CUPS | 10.2 MB RSS | Started by the first program that asks for printers, and kept running: Arch's `cupsd.conf` already sets `IdleExitTimeout 60`, but CUPS never exits on idle while its web interface (`WebInterface Yes`) is on. |
 | Avahi | 6.5 MB RSS | Kept running from boot: it gives the computer its `.local` name on the network. |
+| Xwayland, with xsettingsd beside it, woken by every browser | 29.4 MB PSS (89.6 MB RSS) and 6.1 MiB of graphics memory, xsettingsd 0.4 MB PSS (4.5 MB RSS), from the first browser start on, with no X11 app open | Left asleep: a browser's GPU process on Wayland opened X only to ask for NVIDIA's driver, and the starter now closes that connection unanswered (`src/session/xwayland`, see `ARCHITECTURE.md`). Chrome with Nova's flags in a sealed headless sway, three runs each: before, it woke the X server 3 times in 3, which then held 24.4 MB PSS (58.3 MB RSS, the median); after, the server slept 3 times in 3, and an X11 client (`xprop`) still woke it 3 times in 3. |
 
 ## Dictation
 
@@ -481,3 +506,22 @@ How it was measured:
 - After: the shell's own part of a key, `ShellKeys.press()` on a stand-in shell, takes 0.4 to 1.2 µs (median of 5 runs of 20,000 presses). Hyprland hands the key over as one Wayland event, and the window keys run inside Hyprland; neither can be timed without a Hyprland, which the seal does not run, so those are not measured.
 - What the shell then does (opening a menu or a panel) is the same before and after, and is not in these times.
 - The shell's memory 5 s after it starts did not change: 655 MB before, 653 MB after (median of 5 runs each).
+
+## The boot
+
+Measured on the P1 from the journal of eight boots (2026-12-02 to 12-06), each step's median:
+
+| Step on the way to the desktop | Before | After |
+|---|---|---|
+| `/boot` mounted, which `local-fs.target` waits for (P1 notes, fact 65) | 1.01 s | not timed yet: it takes a restart on the P1 |
+| systemd's TPM measurements: `leave-initrd`, `sysinit`, the login's (fact 66) | 77 + 38 + 61 ms | skipped without `nova.tpm2`; not timed yet |
+
+- **The EFI partition's `vfat` loads in the initramfs** (`data/boot/mkinitcpio/10-nova.conf`). Loaded from the real root, it waited for the NVIDIA driver's own load, and the boot waited with it.
+- **systemd's PCR measurements run only with `nova.tpm2`**, like the TPM's key setup (`data/systemd/system/tpm2-measure.conf`).
+- **Left as they are, and why:**
+  - **`/boot` as an automount** would not help: `systemd-boot-random-seed.service`, ordered before `sysinit.target`, opens `/boot` as soon as it can, and would wait for the same mount.
+  - **Limine's `timeout: 0`** boots without looking at the keyboard at all (Limine 12.11's `menu.c` goes straight to the entry), so a held key could no longer open the menu, and with it the snapshots, when the system no longer starts. `nova recovery`'s one-shot menu works with any timeout.
+  - **`NetworkManager-wait-online`** never ran at boot: nothing the boot starts wants `network-online.target`, only the timers that need the network.
+  - **`greetd` after the network:** systemd's own `systemd-user-sessions.service` waits for `network.target`, and the autologin's PAM stack refuses a login until it has run (`pam_nologin`). That wait is NetworkManager's start, a median 0.4 s past the step before it, and its Wi-Fi backend is where it can shrink.
+  - **`linux-modules-cleanup`** is on no unit's path: nothing waits for it. It takes 0.2 to 0.3 s beside the boot, and about a second once after a kernel update.
+  - **logind's 15 s `HoldoffTimeoutSec`** gives a dock's displays time to come back after a wake before a shut lid means sleep. No docked wake has been timed yet, and a docked start here spends 3.3 s in one NVIDIA flip timeout alone, so 5 s would leave a slow dock almost no room.

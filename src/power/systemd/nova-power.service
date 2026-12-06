@@ -15,10 +15,41 @@ ConditionPathExists=!/etc/nova/portable
 # mode of the side goes in the state it starts from (side_mode), and the
 # shell puts back a mode chosen at login.
 After=suspend.target hibernate.target suspend-then-hibernate.target
+# Started as often as it is asked. nova-power.path starts it for each plug
+# event, again at a run's end with a new one there, and a start refused for
+# coming too often would fail the .path for the rest of the boot (systemd's
+# rule for a path unit whose unit hit its start limit): every charger
+# plugged in after it would go unseen (tests/unit/cli/doctor-units.bats
+# holds every unit a path unit starts to this). A charger that renegotiates
+# without end is bounded by the pause below instead.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
+# Two seconds between runs at least: a run that starts sooner after the last
+# one ended (/run/nova-power.ran, written as each run ends) waits out the
+# rest first, counted in hundredths by /proc/uptime, which setting the clock
+# does not move and a suspend does. A charger that renegotiates without end
+# has the policy run every two seconds or so, not back to back, and the
+# events that land in the pause are this run's, as the event is taken after
+# it; a plug more than two seconds after the last run, any but such a
+# charger's, runs at once. The pause can fail nothing ("-").
+ExecStartPre=-/usr/bin/sh -c '\
+  IFS=". " read -r up up_c _ </proc/uptime && \
+  IFS=". " read -r ran ran_c _ 2>/dev/null </run/nova-power.ran || exit 0; \
+  left=$$((200 - (up - ran) * 100 - 1$$up_c + 1$$ran_c)); \
+  [ "$$left" -gt 0 ] && [ "$$left" -le 200 ] || exit 0; \
+  exec /usr/bin/sleep "$${left}e-2"'
+# The event taken before anything of the run can fail: a run that died
+# first, leaving the file, had nova-power.path start it again some 200
+# times in two seconds, and then fail for the rest of the boot. Taken here,
+# an event that lands after it is either seen by this run, which reads the
+# supplies later, or is the next run's. auto takes it too, for a run by
+# hand.
+ExecStartPre=-/usr/bin/rm -f /run/nova-power.event
 ExecStart=/usr/lib/nova/bin/nova-power auto
+# When this run ended, for the next one's pause; written however it ended.
+ExecStopPost=-/usr/bin/cp --no-preserve=mode /proc/uptime /run/nova-power.ran
 TimeoutStartSec=2min
 
 [Install]
