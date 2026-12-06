@@ -1449,6 +1449,25 @@ A desk found on a port is now put down as one (`port0 desk`) for as long as
 that port charges, and on the plugged-in policy its hub and its display get
 the same 2 s to come back; their return after longer is no plug-in.
 
+Every boot at the desk still waited the whole 2 s (2026-12-06, read from
+the journal): `nova-power.service` ran 2.83 s, from 5.21 s to 8.03 s, and
+uwsm waited from 6.24 s to 8.24 s for `graphical.target`, which waits for it.
+nvidia-drm had registered the card at 5.19 s, but with `fbdev=N` nothing
+probes its connectors before a desktop does, so `DP-5` read `unknown` for
+the whole wait and no desk was found. The battery's policy came first
+("starts in power-saver" at 7.71 s); its own look at the card, which asks
+each connector, found `DP-5`; and the next round of `auto` found the desk
+at once and applied the plugged-in policy. Now the wait asks the card's
+connectors once itself, as root, as soon as the driver has registered the
+card (`gpu_displays`), and a desk is there at its first look. It waits for
+no driver: a card not registered yet is asked when it is, within the 2 s,
+and its run's own look waits for udev as before. The wait is kept for a
+brick at boot, and for a desk's hub or display that is late: the desktop
+starts once the policy has run (`uwsm` waits for `graphical.target`), and
+takes the discrete card only if a display was found on it by then (fact
+63), so a decision made sooner could leave the monitor dark until the next
+login.
+
 Left as it is: the governor follows a plug event only once `nova-power`
 has applied it. A plug event whose run is lost (one that lands as an
 `auto` run ends is merged into it by systemd) leaves it on the old side

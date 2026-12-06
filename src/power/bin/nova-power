@@ -1292,10 +1292,19 @@ usb_c_desk_was() {
 # battery's at once. The slim-tip adapter's full power comes that
 # much later, as does a brick's battery policy at its plug-in. The journal
 # says how long each took, to set this by.
+#
+# A display on the discrete card's ports, which the P1's USB-C ports are, is
+# asked for first, once its driver has registered the card (gpu_displays):
+# nvidia-drm learns a connector's state only when something probes it, and
+# at boot, before any desktop, nothing has, so the display a desk needs read
+# "unknown" for the whole wait. Every boot at a desk waited the full 2 s
+# (2026-12-06: nova-power.service 2.83 s, uwsm held as long for
+# graphical.target), applied the battery's policy, and then the plugged-in
+# one, when that run's own look found the display.
 USB_C_SETTLE_TENTHS=${USB_C_SETTLE_TENTHS:-20}
 usb_c_settle() {
   [[ $USB_C_CHARGER == battery ]] || return 0
-  local last='' i shown=0 desk=''
+  local last='' i shown=0 desk='' asked=0
   [[ -r $POWER_SOURCE_STATE ]] && read -r last <"$POWER_SOURCE_STATE"
   if usb_c_charging; then
     shown=1
@@ -1310,6 +1319,10 @@ usb_c_settle() {
       log "the charger is on USB-C: its port showed it after $((i / 10)).$((i % 10)) s"
     fi
     ((shown)) || continue
+    if ((!asked)) && as_root && gpu_present && gpu_registered; then
+      asked=1
+      gpu_displays >/dev/null
+    fi
     if usb_c_desk; then
       if [[ -z $desk ]]; then
         log "the charger on USB-C is a desk: its hub and a display showed after $((i / 10)).$((i % 10)) s"

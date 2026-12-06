@@ -320,6 +320,7 @@ Measured on the P1, plugged in, a monitor on the discrete card and Hyprland hold
 |---|---|---|---|
 | `nova power status` | 314 ms, 28 programs | 48 ms, 11 programs | One `fuser` for every node of the card rather than one a node (each walks every process's open files, about 25 ms), and the power mode from the bus by `busctl` rather than `powerprofilesctl`, which is Python (80 ms). The output is the same, byte for byte. |
 | `nova power status -v` | 328 ms, 47 programs | 67 ms, 30 programs | The same two. |
+| A boot at a desk (a USB-C monitor that charges it, on the discrete card) | `nova-power.service` 2.83 s, uwsm held 2.0 s for `graphical.target` (the journal of 2026-12-06) | the 2 s wait gone, by the tests (`src/power/test/roundtrip.sh`: 20 ticks of 0.1 s to none); the boot itself is Andre's to time | The wait for a desk asks the discrete card's connectors first: nvidia-drm, with no desktop yet, had the monitor `unknown` for the whole wait, and the battery's policy ran before the plugged-in one (fact 59). |
 
 ## CachyOS: what Nova takes and what it leaves
 
