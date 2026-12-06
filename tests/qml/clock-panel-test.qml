@@ -8,8 +8,10 @@ import "plugins/panels/clock" as Clock
 // The clock's bar widget with its month panel, the real BarWidget.qml and
 // Panel.qml on a fake bar: the label, the panel opened and closed, its keys
 // turning the month, and the clicks that change the format or ask for a time
-// zone. The panel's card is made as it opens and let go once it has faded
-// out, as every screen's bar has a copy of the widget (Ui/Panel.qml).
+// zone. The test's clock is set `kept: false`, to walk a bar panel's card
+// made as it opens and let go once it has faded out, as every screen's bar
+// has a copy of the widget (Ui/Panel.qml); the clock as shipped makes its
+// card at login and keeps it (Ui/CardLoader.qml's <kept>).
 ShellRoot {
   id: test
 
@@ -100,6 +102,11 @@ ShellRoot {
 
   Component {
     id: made
+    Clock.BarWidget { bar: test.fakeBar; kept: false }
+  }
+
+  Component {
+    id: shipped
     Clock.BarWidget { bar: test.fakeBar }
   }
 
@@ -187,13 +194,42 @@ ShellRoot {
     check("a click opens the panel, on a card made at once, on today's month", [clock.opened, cards(clock).length, surfaceOf(clock)?.keys.onToday], [true, 1, true])
     button().click(Qt.LeftButton)
     check("a second click closes it", clock.opened, false)
+    const fading = surfaceOf(clock)
     clock.open()
-    check("opened again at once, one card", cards(clock).length, 1)
+    check("opened again at once, one card", [cards(clock).length, surfaceOf(clock) === fading], [1, true])
+    until(() => surfaceOf(clock) === fading && fading.showing && fading.visible && faceOf(fading).opacity === 1,
+      "reopened while it fades out, the card shows again", handedOver)
+  }
+
+  // The PopupFace of <card>, the card drawn.
+  function faceOf(card) {
+    return find(card, item => item.contentShown !== undefined)
+  }
+
+  function handedOver() {
     clock.handOver()
     until(() => {
       if (cards(clock).length === 0) return true
       const card = surfaceOf(clock)
       throw new Error(card ? "a card, visible " + card.visible + ", showing " + card.showing + ", taking over " + card._takingOver : "a card, not the widget's")
-    }, "handed over to another panel, the card is let go", finish)
+    }, "handed over to another panel, the card is let go", keptAsShipped)
+  }
+
+  // The clock as shipped: its card made at login, hidden, and kept through
+  // an opening and a fade out.
+  function keptAsShipped() {
+    const kept = shipped.createObject(stage)
+    until(() => cards(kept).length === 1 && !!surfaceOf(kept), "the clock as shipped makes its card at login", () => {
+      const card = surfaceOf(kept)
+      check("hidden while the panel is shut", card.visible, false)
+      kept.open()
+      until(() => card.showing && card.visible, "it opens on that card", () => {
+        kept.close()
+        until(() => !card.visible, "closed, the card fades out", () => {
+          check("and is kept", [cards(kept).length, surfaceOf(kept) === card], [1, true])
+          finish()
+        })
+      })
+    })
   }
 }

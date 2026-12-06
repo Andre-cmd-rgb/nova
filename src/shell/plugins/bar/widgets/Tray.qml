@@ -28,8 +28,9 @@ BarWidget {
 
   // The icon whose menu is open, its tray item, and the menu's card; the
   // card is the tray's own, so the bar does not close it for another. The
-  // card is made as a menu opens and let go once it has faded out: every
-  // screen's bar has a copy of the tray (Ui/CardLoader.qml says why).
+  // card is made with the bar and kept (CardLoader's <kept>): made as it
+  // opened, its first frame came later and it asked the app for its menu
+  // again each time (docs/performance.md).
   property Item menuTile: null
   property var menuItem: null
   property bool menuOpen: false
@@ -41,8 +42,7 @@ BarWidget {
   }
 
   // A menu open for another icon goes first, giving the bar back the tray's
-  // place, which the new one then takes. A card still fading out loads the
-  // new menu; a new card loads it as it is made.
+  // place, which the new one then takes.
   function openMenu(tile) {
     menuOpen = false
     menuItem = tile.modelData
@@ -53,6 +53,7 @@ BarWidget {
 
   CardLoader {
     id: menuLoader
+    kept: true
     wanted: tray.menuOpen
 
     TrayMenu {
@@ -63,7 +64,7 @@ BarWidget {
       face: tray.face
       onChosen: tray.close()
       onUnwanted: tray.close()
-      Component.onCompleted: load(tray.menuItem)
+      Component.onCompleted: if (tray.menuItem) load(tray.menuItem)
     }
   }
 

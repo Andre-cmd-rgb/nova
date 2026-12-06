@@ -20,8 +20,10 @@ BarWidget {
   // its card goes at once rather than fading.
   property bool handingOver: false
 
-  // The panel's card: a PanelSurface, made from this as the panel opens.
+  // The panel's card: a PanelSurface, made from this as the panel opens,
+  // or at login and kept when <kept> is set (CardLoader.qml says when).
   property Component surface: null
+  property bool kept: false
   // The card while it is made: from the opening until it has faded out.
   readonly property var surfaceItem: surfaceLoader.item
 
@@ -51,6 +53,7 @@ BarWidget {
   CardLoader {
     id: surfaceLoader
     component: widget.surface
+    kept: !!widget.surface && widget.kept
     wanted: !!widget.surface && widget.opened
   }
 }

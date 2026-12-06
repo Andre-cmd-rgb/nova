@@ -147,7 +147,10 @@ Ui.Panel {
     }
   }
 
-  // Over the bar's centre, whichever widget it opens from.
+  // Over the bar's centre, whichever widget it opens from. Made at login
+  // and kept: made as it opens, its calendar's first frame came later
+  // (docs/performance.md).
+  kept: true
   surface: PanelSurface {
     id: popup
     widget: button

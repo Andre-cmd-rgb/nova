@@ -71,7 +71,7 @@ ShellRoot {
   // A panel's tooltip with the same words, in the bar's font.
   PanelToolTip { id: panelTip; text: "Volume 40%\nHeadphones" }
 
-  // The tooltip's window and card are made only while it shows.
+  // The tooltip's window, made with the bar and kept, and its card.
   function bubbleWindow() { return screenBar.tipWindow }
   function bubble() { return screenBar.tipCard }
   function strip() { return screenBar.barWindow }
@@ -110,7 +110,7 @@ ShellRoot {
     BootLock.pending = false
     waiter.when(() => strip().visible, "the bar's window is up", () => {
       widget.parent = strip().contentItem
-      check(bubbleWindow() === null, "no tooltip window is made before a tooltip shows")
+      check(!!bubbleWindow() && !bubbleWindow().visible, "the tooltip's window is made with the bar, hidden")
       tipItem.ask(widget, "Volume 40%\nHeadphones")
       waiter.when(() => !!bubbleWindow() && bubbleWindow().visible, "the tooltip shows, in a window of its own", () => {
         check(true, "the tooltip shows, in a window of its own")
@@ -125,8 +125,8 @@ ShellRoot {
         check(bubbleWindow().anchor.window === strip(), "it pops out of the bar's window")
         widget.pointedAt = false
         tipItem.withdraw(widget)
-        waiter.when(() => bubbleWindow() === null, "it goes once the pointer leaves, and its window with it", () => {
-          check(true, "it goes once the pointer leaves, and its window with it")
+        waiter.when(() => !bubbleWindow().visible, "it goes once the pointer leaves", () => {
+          check(true, "it goes once the pointer leaves")
           dragged()
         })
       })

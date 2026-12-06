@@ -137,10 +137,16 @@ out (`Ui/CardLoader.qml`), so a bar holds no panel's window between
 openings, on any screen. What must outlive a closing (a scan, a half-typed
 password, a process) lives on the widget, and the card only shows it; the
 widget reaches into the card through `surfaceItem`, null while there is
-none. The tray's menus and the media card are made the same way, in a
-`CardLoader` of their own, and the bar's tooltip and its drag overlay in a
-`LazyLoader`, while they show. `tests/unit/shell/idle-work.bats` fails on a
-window that the bar or a service makes at login, other than those it lists.
+none. The media card is made the same way, in a `CardLoader` of its own,
+and the bar's drag overlay in a `LazyLoader`, while it shows. A card whose
+first frame comes later on a new window is made at login and kept instead,
+with `kept: true` (the clock's on its Panel, the tray's menu on its
+CardLoader; the bar's tooltip is a window of the bar's):
+docs/performance.md has the times. Inside the card, a bare name is the
+card's own property first (`open`, `widget`, `host`, `keys`, `bar`,
+`close`), then the file's (Ui/CardLoader.qml).
+`tests/unit/shell/idle-work.bats` fails on a window that the bar or a
+service makes at login, other than those it lists.
 
 ## The plugins
 

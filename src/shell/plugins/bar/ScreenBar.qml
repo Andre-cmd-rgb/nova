@@ -9,9 +9,10 @@ import "BarModel.js" as BarModel
 // One screen's bar: its window along the top of the screen, the shade under
 // a see-through one, the tooltip that pops out of it, and an overlay over the
 // whole screen, drawn while a widget is dragged on it: the picture of the
-// widget and the place it would land. The tooltip's window and the overlay
-// are made only while they show: every screen has its own
-// (Ui/CardLoader.qml says why).
+// widget and the place it would land. The overlay is made only while it
+// shows: every screen has its own (Ui/CardLoader.qml says why). The
+// tooltip's window is made with the bar and kept: made as it shows, its
+// first frame came later (docs/performance.md).
 Scope {
   id: screenBar
 
@@ -19,11 +20,11 @@ Scope {
   required property Item bar
 
   readonly property var screen: modelData
-  // The bar's window, and the tooltip's window and card while it shows, for
+  // The bar's window, and the tooltip's window and card, for
   // tests/qml/bar-tooltip-test.qml.
   readonly property alias barWindow: strip
-  readonly property var tipWindow: tipLoader.item
-  readonly property var tipCard: tipWindow ? tipWindow.card : null
+  readonly property alias tipWindow: bubbleWindow
+  readonly property alias tipCard: bubble
   // The overlay a dragged widget is drawn on, made only during the drag.
   readonly property var dragWindow: dragLoader.item
 
@@ -101,49 +102,43 @@ Scope {
 
     // The tooltip, for a widget on this screen's bar: 6 px below it, slid
     // along to stay on the screen.
-    LazyLoader {
-      id: tipLoader
-      active: screenBar.bar.tip.shown && screenBar.bar.inWindow(screenBar.bar.tip.target, strip) && screenBar.bar.tip.text !== ""
+    PopupWindow {
+      id: bubbleWindow
 
-      PopupWindow {
-        id: bubbleWindow
+      readonly property Tip tip: screenBar.bar.tip
+      readonly property Item widget: screenBar.bar.inWindow(tip.target, strip) ? tip.target : null
 
-        readonly property Tip tip: screenBar.bar.tip
-        readonly property Item widget: screenBar.bar.inWindow(tip.target, strip) ? tip.target : null
-        readonly property Item card: bubble
+      visible: tip.shown && widget !== null && tip.text !== ""
+      color: "transparent"
+      implicitWidth: Math.ceil(bubble.implicitWidth)
+      implicitHeight: Math.ceil(bubble.implicitHeight)
 
-        visible: tip.shown && widget !== null && tip.text !== ""
-        color: "transparent"
-        implicitWidth: Math.ceil(bubble.implicitWidth)
-        implicitHeight: Math.ceil(bubble.implicitHeight)
+      anchor {
+        id: bubbleAnchor
 
-        anchor {
-          id: bubbleAnchor
+        window: strip
+        adjustment: PopupAdjustment.Slide
+        edges: Edges.Top | Edges.Left
+        gravity: Edges.Bottom | Edges.Right
+        rect.width: 1
+        rect.height: 1
 
-          window: strip
-          adjustment: PopupAdjustment.Slide
-          edges: Edges.Top | Edges.Left
-          gravity: Edges.Bottom | Edges.Right
-          rect.width: 1
-          rect.height: 1
-
-          onAnchoring: {
-            const widget = bubbleWindow.widget
-            if (!widget) return
-            const corner = BarModel.tipCorner(widget.width, widget.height, bubbleWindow.implicitWidth, 6)
-            const at = strip.contentItem.mapFromItem(widget, corner.x, corner.y)
-            bubbleAnchor.rect.x = Math.round(at.x)
-            bubbleAnchor.rect.y = Math.round(at.y)
-          }
+        onAnchoring: {
+          const widget = bubbleWindow.widget
+          if (!widget) return
+          const corner = BarModel.tipCorner(widget.width, widget.height, bubbleWindow.implicitWidth, 6)
+          const at = strip.contentItem.mapFromItem(widget, corner.x, corner.y)
+          bubbleAnchor.rect.x = Math.round(at.x)
+          bubbleAnchor.rect.y = Math.round(at.y)
         }
+      }
 
-        // A panel's tooltip's card (PanelToolTip's), the lines centred.
-        ToolTipFace {
-          id: bubble
-          text: bubbleWindow.tip.text
-          fontFamily: screenBar.bar.fontFamily
-          horizontalAlignment: Text.AlignHCenter
-        }
+      // A panel's tooltip's card (PanelToolTip's), the lines centred.
+      ToolTipFace {
+        id: bubble
+        text: bubbleWindow.tip.text
+        fontFamily: screenBar.bar.fontFamily
+        horizontalAlignment: Text.AlignHCenter
       }
     }
   }
