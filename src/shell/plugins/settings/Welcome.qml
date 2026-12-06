@@ -179,9 +179,9 @@ Item {
     textFormat: Text.PlainText
   }
 
-  // Four of Appearance's theme tiles across (ThemeView), so that they fill
-  // their rows; every page's parts are as wide, in the middle.
-  readonly property real column: Style.space(118) * 4 + Style.space(10) * 3
+  // How wide every page's parts are, in the middle: a little wider than the
+  // narrowest width Appearance's grids (ThemeView) keep six tiles across at.
+  readonly property real column: Style.space(502)
 
   // ---- window -------------------------------------------------------------
 

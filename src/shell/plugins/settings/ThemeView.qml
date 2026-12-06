@@ -5,7 +5,8 @@ import qs.Commons as Commons
 import qs.Ui
 
 // The theme and the background, on Settings' Appearance page and the
-// welcome's, in even grids as wide as the page's text column: a tile for each
+// welcome's, in even grids as wide as the page's text column, with as many
+// columns at any width (the tiles smaller on a narrower page): a tile for each
 // theme in its own colours, the adaptive theme's mode while one is in use,
 // and a tile for each background, its tile. BACKGROUND shows the current
 // theme's own backgrounds large (the wordmark, then Nova's three wallpapers
@@ -120,8 +121,8 @@ Column {
       // Twice the tile's size, which a 2x screen doubles again. The 640x360
       // thumbnail covers a tile up to 288x180 on a 1x screen and 144x90 on a
       // 2x one; a larger tile is drawn up from it. On a 2x screen with type a
-      // quarter larger, BACKGROUND's tiles are always larger, and the other
-      // grids' too while Settings is the size it opens at on a laptop.
+      // sixth larger (14 px), BACKGROUND's tiles are larger as Settings opens
+      // on a laptop; the six-across grids' only in a window made wider.
       sourceSize: Qt.size(Math.round(tile.width * 2), Math.round(tile.height * 2))
       fillMode: Image.PreserveAspectCrop
       asynchronous: Util.loadsAsync(source)
@@ -190,16 +191,18 @@ Column {
   }
 
   // An even grid across the width it is given, its edges those of the
-  // column it stands in: the first of <counts> columns whose tiles are at
-  // least <least> wide (six on the Appearance page, four or three in the
-  // welcome's narrower one), every tile as wide, 16:10. Each count divides
-  // the twelve themes and the 36 wallpapers of Nova's drawn for them, so
-  // their rows are always full.
+  // column it stands in: <across> columns, every tile as wide, 16:10, as
+  // small as the width makes them, so that the page looks the same at any
+  // width, Settings' on a laptop and the welcome's as on a large monitor.
+  // Below six tiles <least> wide and their gaps, narrower than the
+  // welcome's page (Settings made smaller by hand), every grid has half its
+  // columns. Six and three divide the twelve themes and the 36 wallpapers of
+  // Nova's drawn for them, so their rows are always full.
   component Tiles: Grid {
-    property var counts: [6, 4, 3]
-    readonly property real least: Style.space(100)
+    property int across: 6
+    readonly property real least: Style.space(64)
     readonly property real gap: Style.space(12)
-    readonly property int count: counts.find(n => n * least + (n - 1) * gap <= width) || counts[counts.length - 1]
+    readonly property int count: 6 * least + 5 * gap <= width ? across : Math.ceil(across / 2)
     readonly property int cellWidth: Math.max(1, Math.floor((width - (count - 1) * gap) / count))
     readonly property int cellHeight: Math.round(cellWidth * 10 / 16)
     width: parent ? parent.width : 0
@@ -210,11 +213,14 @@ Column {
   }
 
   // A theme's tile in its grid: its background, a bar of its accent and its
-  // name, in its own colours.
+  // name, in its own colours. The bar, the name and their margins are as
+  // large as on a tile 100 wide, where the longest names fit, and smaller in
+  // proportion on a smaller tile.
   component ThemeSwatch: Rectangle {
     id: swatch
     required property var modelData
     readonly property bool current: root.appearance.theme === modelData.name
+    readonly property real fit: Math.min(1, width / Style.space(100))
     objectName: "theme-tile"
     width: parent ? parent.cellWidth : 0
     height: parent ? parent.cellHeight : 0
@@ -225,23 +231,25 @@ Column {
     Ring { visible: swatch.current }
 
     Rectangle {
+      objectName: "accent"
       anchors.left: parent.left
       anchors.top: parent.top
-      anchors.margins: Style.space(10)
-      width: Style.space(26)
-      height: Style.space(6)
+      anchors.margins: Style.space(10) * swatch.fit
+      width: Style.space(26) * swatch.fit
+      height: Style.space(6) * swatch.fit
       radius: height / 2
       color: swatch.modelData.accent || Commons.Color.accent
     }
     Text {
+      objectName: "name"
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.bottom: parent.bottom
-      anchors.margins: Style.space(10)
+      anchors.margins: Style.space(10) * swatch.fit
       text: swatch.modelData.name.replace(/-/g, " ")
       color: swatch.modelData.foreground || Commons.Color.foreground
       font.family: Style.font.family
-      font.pixelSize: Style.font.bodySmall
+      font.pixelSize: Math.max(1, Math.round(Style.font.bodySmall * swatch.fit))
       // Two words that do not fit on one line ("catppuccin latte")
       // take two, which the tile has room for.
       wrapMode: Text.Wrap
@@ -283,7 +291,7 @@ Column {
     visible: root.background
     Tiles {
       objectName: "theme-backgrounds"
-      counts: [4]
+      across: 4
       Repeater {
         model: root.forTheme
         delegate: BackgroundTile {}
@@ -298,7 +306,6 @@ Column {
     visible: root.background
     Tiles {
       objectName: "nova-backgrounds"
-      counts: [6, 3]
       Repeater {
         model: root.designs
         delegate: BackgroundTile {}

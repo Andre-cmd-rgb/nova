@@ -9,11 +9,14 @@ import "plugins/settings" as Settings
 
 // Settings → Appearance's backgrounds against stubs of nova-theme and the
 // file picker, with Nova's twelve themes, in even grids whose rows are full
-// at any width: the themes six across (four on the welcome's narrower page);
-// BACKGROUND the current theme's own four (the wordmark, then its three
-// wallpapers); NOVA all 36 of Nova's wallpapers, six rows of six, each
-// theme's three together in the order of the themes, which a change of theme
-// leaves as it is; then YOUR PICTURES. The theme and the background in use
+// at any width: the themes six across; BACKGROUND the current theme's own
+// four (the wordmark, then its three wallpapers); NOVA all 36 of Nova's
+// wallpapers, six rows of six, each theme's three together in the order of
+// the themes, which a change of theme leaves as it is; then YOUR PICTURES,
+// six across. As many columns at every width Settings and the welcome give
+// the page, the tiles smaller on a narrower one and a theme's name with
+// them; half as many only on a page narrower than the welcome's. The theme
+// and the background in use
 // have the accent's ring, and no other tile has, the ring following a new
 // pick; a tile chosen sets its picture. Add Pictures… opens the picker on
 // its own, not among Settings' commands, which run one at a time, and only
@@ -121,6 +124,14 @@ ShellRoot {
   function ringedFiles() {
     return named(view, "background-tile").filter(ringed).map(t => t.modelData.file)
   }
+  function themeTiles() { return named(grid("themes"), "theme-tile") }
+  // A theme's name is in its tile, under the bar, whole words to a line.
+  function nameFits(t) {
+    const name = named(t, "name")[0]
+    const bar = named(t, "accent")[0]
+    return !name.truncated && name.lineCount <= name.text.split(" ").length
+      && name.y >= bar.y + bar.height && name.y + name.height <= t.height
+  }
   function ringedThemes() {
     return named(view, "theme-tile").filter(ringed).map(t => t.modelData.name)
   }
@@ -203,14 +214,28 @@ ShellRoot {
       && all(view, i => i.text === "YOUR PICTURES" && i.visible).length === 1,
       "the user's pictures are under YOUR PICTURES")
 
-    // Every row full however wide the page is: fewer columns on a narrow
-    // one (the welcome's), never more than six on a wide one.
-    const widths = [[502, 4, 3], [640, 4, 3], [780, 6, 6], [1400, 6, 6], [2600, 6, 6]]
-    widths.forEach(([width, themes, nova]) => {
+    // As many columns at every width the page gives the view, the tiles
+    // smaller on a narrower one: the welcome's 502; Settings' 563 as it
+    // opens on a screen up to 1600 wide, 645 on a 1920x1080 or 1920x1200
+    // one, 715 on a 2560x1440 one with type a sixth larger, 768 with the
+    // type as it is; and a window made wider. The grids are a section's
+    // insets narrower (474 to 740). THEME, NOVA and YOUR PICTURES' tiles as
+    // large, BACKGROUND's larger. In Settings made as small as it goes
+    // (423), narrower than the welcome's, half as many.
+    const widths = [[423, 3, 2], [502, 6, 4], [563, 6, 4], [645, 6, 4], [715, 6, 4], [768, 6, 4], [1400, 6, 4], [2600, 6, 4]]
+    widths.forEach(([width, six, four]) => {
       view.width = width
-      check(full(grid("themes"), themes, 12) && full(grid("nova-backgrounds"), nova, 36)
-        && full(grid("theme-backgrounds"), 4, 4),
-        width + " wide: the themes " + themes + " across and NOVA " + nova + " across, every row full")
+      const size = name => tiles(name)[0].width
+      check(full(grid("themes"), six, 12) && full(grid("nova-backgrounds"), six, 36)
+        && full(grid("theme-backgrounds"), four, 4) && grid("your-backgrounds").columns === six,
+        width + " wide: THEME, NOVA and YOUR PICTURES " + six + " across, BACKGROUND " + four + ", every row full: "
+        + [grid("themes").columns, grid("theme-backgrounds").columns, grid("nova-backgrounds").columns, grid("your-backgrounds").columns])
+      check(themeTiles()[0].width === size("nova-backgrounds") && size("your-backgrounds") === size("nova-backgrounds")
+        && size("theme-backgrounds") > size("nova-backgrounds"),
+        width + " wide: the themes', NOVA's and the user's tiles as large, BACKGROUND's larger")
+      check(themeTiles().every(nameFits),
+        width + " wide: each theme's name in its tile, under its bar, whole words to a line: "
+        + themeTiles().filter(t => !nameFits(t)).map(t => t.modelData.name))
     })
     view.width = 780
     const nova = tiles("nova-backgrounds")
