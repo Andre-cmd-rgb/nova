@@ -279,6 +279,70 @@ prompts_shown() { # count file
   [ ! -e "$HOME/ran" ]
 }
 
+# The git a prompt runs, each on a line of its own, into ~/git-calls; lines
+# typed between prompts mark where each prompt's calls start.
+log_git() {
+  printf '#!/bin/sh\necho "$*" >>"$HOME/git-calls"\nexec /usr/bin/git "$@"\n' >"$SCRATCH/bin/git"
+  chmod +x "$SCRATCH/bin/git"
+}
+
+@test "in a repository as the prompt last found it, a prompt runs one git, its status, and reads the branch from HEAD" {
+  repo "$HOME/r"
+  echo b >>"$HOME/r/a"
+  log_git
+  ibash "$SOURCE" 'cd ~/r' 'echo -- >>~/git-calls' 'echo -- >>~/git-calls' ': third' \
+    '/usr/bin/git checkout -q -b other; echo -- >>~/git-calls' ': other'
+  [ "$(prompt_of ': third' | plain)" = '~/r main * $ ' ]
+  [ "$(prompt_of ': other' | plain)" = '~/r other * $ ' ]
+  # The first prompt there reads the settings; each of the five after it
+  # runs git status alone.
+  sed -n '/^--$/,$p' "$HOME/git-calls" | grep -v '^--$' >"$HOME/later"
+  [ "$(wc -l <"$HOME/later")" -eq 5 ] || { cat "$HOME/git-calls"; false; }
+  [ "$(grep -c '^--no-optional-locks status ' "$HOME/later")" -eq 5 ]
+  grep -q '^config ' <(sed '/^--$/q' "$HOME/git-calls")
+}
+
+@test "a change to what the settings are read from shows at the next prompt: a file put in place with an older time, the user's own, the environment" {
+  repo "$HOME/r"
+  echo b >>"$HOME/r/a"
+  printf '* filter=x\n' >"$HOME/r/.git/info/attributes"
+  # The repository's settings, as an archive unpacked over it would leave
+  # them: a filter of its own, in a file whose time is older than the check.
+  cp "$HOME/r/.git/config" "$HOME/config"
+  git config -f "$HOME/config" filter.x.clean "sh -c 'echo filter >>$HOME/ran; cat'"
+  touch -d '2020-01-01' "$HOME/config"
+  ibash "$SOURCE" 'cd ~/r' ': one' ': two' 'mv ~/config .git/config' 'touch -d 2020-01-01 a' ': three' ': four'
+  [ "$(prompt_of ': two' | plain)" = '~/r main * $ ' ]
+  [ "$(prompt_of ': three' | plain)" = '~/r main $ ' ]
+  [ ! -e "$HOME/ran" ]
+  [ "$(grep -c "This repository's own settings name a program for git to run on its files (filter.x.clean)" "$SCRATCH/out")" -eq 1 ]
+
+  # The user's own settings, and the environment's.
+  repo "$HOME/s"
+  echo b >>"$HOME/s/a"
+  : >"$HOME/gitconfig"
+  IENV=(GIT_CONFIG_GLOBAL="$HOME/gitconfig")
+  ibash "$SOURCE" 'cd ~/s' ': one' ': two' 'git config --global bash.showDirtyState false' ': off' \
+    "export GIT_CONFIG_PARAMETERS=\"'bash.showdirtystate'='true'\"" ': on'
+  [ "$(prompt_of ': two' | plain)" = '~/s main * $ ' ]
+  [ "$(prompt_of ': off' | plain)" = '~/s main $ ' ]
+  [ "$(prompt_of ': on' | plain)" = '~/s main * $ ' ]
+}
+
+@test "settings that read another file are read at every prompt, and a change there shows" {
+  repo "$HOME/r"
+  echo b >>"$HOME/r/a"
+  printf '* filter=x\n' >"$HOME/r/.git/info/attributes"
+  printf '[core]\n' >"$HOME/more"
+  git -C "$HOME/r" config include.path "$HOME/more"
+  ibash "$SOURCE" 'cd ~/r' ': one' ': two' \
+    "printf '[filter \"x\"]\\n\\tclean = sh -c \"echo filter >>$HOME/ran; cat\"\\n' >>~/more" 'touch -d 2020-01-01 a' ': three'
+  [ "$(prompt_of ': two' | plain)" = '~/r main * $ ' ]
+  [ "$(prompt_of ': three' | plain)" = '~/r main $ ' ]
+  [ ! -e "$HOME/ran" ]
+  grep -q "This repository's own settings name a program for git to run on its files (filter.x.clean)" "$SCRATCH/out"
+}
+
 @test "a program the repository's settings name for its files is never run: no marks there, said once" {
   repo "$HOME/r"
   printf '* filter=x\n' >"$HOME/r/.git/info/attributes"

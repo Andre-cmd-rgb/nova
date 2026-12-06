@@ -1,6 +1,6 @@
 # Performance
 
-This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, and which of CachyOS's tunings Nova takes and which it leaves.
+This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, which of CachyOS's tunings Nova takes and which it leaves, and what makes the terminal quicker.
 
 The aim: a compile may take a few seconds longer, but the pointer, the windows and typing must not wait for it.
 
@@ -125,6 +125,27 @@ A program held 3 or 4 GB and asked for 256 MB more every two seconds, beside the
 | I/O schedulers (BFQ, ADIOS) and I/O weights | **Left out** | On NVMe the CPU, not the disk, is what makes the desktop wait. BFQ and blk-iocost cut a big write to a tenth for a shorter tail on saves. The user manager does not delegate the `io` controller either, so weights would need a system drop-in too. |
 | A clang, ThinLTO and AutoFDO kernel | **Left out** | Not measured: one kernel build takes an hour of the heavy slot. CachyOS reports a few percent of throughput, while the lag here is a matter of scheduling. AutoFDO needs a profile per CPU family, and `nvidia-open-nova` would have to be built with the same clang. |
 | x86-64-v3 packages | **The kernel only** (`-march=x86-64-v3`, already) | Rebuilding Arch's packages for v3 is a distribution's worth of work for a few percent in some programs, and nothing for lateness. |
+
+## The terminal
+
+### The prompt in a git repository
+
+At every Enter in a repository, the prompt (`data/bash/bashrc`) ran three git processes: git's own prompt (`__git_ps1`, for the branch), `git config` (the check that no program the repository's own settings name runs) and `git status` (the marks). Now, once a prompt has seen a repository, `git status` is the one process, as a rule:
+
+- **The branch** is read from `HEAD`, as git's prompt reads it, wherever git's prompt would say the branch alone. A commit checked out, something under way (a rebase, a merge, a bisect), refs in reftable, `GIT_DIR`, a repository that is not the user's, and the user's own `GIT_PS1_*` settings for more still go to git's prompt.
+- **The check of the settings** is kept per repository, while what it read is as it was: the system's, the user's, the repository's and its worktree's settings files, compared by their words (a file unpacked or copied keeps an old time), the `.git` file and `commondir` that say where those are, and the environment that names them. A repository whose settings read another file (`include.path`, `includeIf`) is checked at every prompt.
+
+The prompt as drawn is the same, byte for byte, with and without colour, at every prompt of 26 scripted sessions: clean, changed, staged and new files, a commit or tag checked out, a rebase, merge, cherry-pick and bisect under way, a repository `GIT_DIR` names, inside `.git`, no repository, one not the user's (`safe.directory`), 40,000 files, a worktree, a submodule, no commit yet, a file watcher and a filter of the repository's, settings read from another file, a branch name with control characters, reftable, `GIT_PS1_SHOWUPSTREAM` and the like, and settings changed while the shell sits there. The one difference: with `GIT_CONFIG` set, the old check read that file alone and missed a filter of the repository's, which `git status` then ran; it is found now.
+
+Time per Enter, from the prompt's hooks to its text, in an interactive bash (median of 61 prompts, median of three rounds, the P1 under other agents' load):
+
+| | Before | After |
+|---|---|---|
+| This tree (2,061 files), without mise | 7.97 ms | 5.47 ms |
+| `~/Projects/nova`, without mise | 7.96 ms | 5.37 ms |
+| This tree, with mise's own hook | 18.1 ms | 15.3 ms |
+
+What is left is `git status` itself (about 4.3 ms here) and, where mise is installed, mise's hook, which runs `mise hook-env` at every prompt (about 10 ms, inside or outside a repository).
 
 ## What could go further
 
