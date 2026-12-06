@@ -1,7 +1,7 @@
 # Maintainer: Andre-cmd-rgb <https://github.com/Andre-cmd-rgb/nova>
 # Arch's packaging: Caleb Maclennan, ThatOneCalculator, Brenno Lemos, Gabriel Fox
 #
-# hyprland: Arch's Hyprland with eighteen patches.
+# hyprland: Arch's Hyprland with nineteen patches.
 # - xwayland-scale.patch adds the option xwayland:scale. X11 windows are then
 #   drawn at one scale on every display, 1:1 on a display of that scale and
 #   shrunk to the size of one of a lower scale, as GNOME and KDE draw them.
@@ -106,7 +106,14 @@
 #   Chrome, fullscreen on the monitor of a ThinkPad P1's NVIDIA card, with
 #   the profile's direct_scanout = 1). The card Hyprland draws with keeps its
 #   direct scanout; hyprctl monitors says "another card's display".
-# The seventeen of Nova's own are offered to Hyprland (UPSTREAM.md); once a
+# - short-time-slice.patch asks the kernel for a time slice of 100 µs for
+#   Hyprland's main thread, the one that draws. With a shorter slice than
+#   the tasks around it, it is let in sooner when it wakes while a build keeps
+#   every CPU busy, with no larger share of the CPU and no capability; the
+#   threads and programs it starts keep the default. A compositor's frames
+#   beside a build were late by 1.06 ms at the 99th percentile instead of
+#   2.05 (docs/performance.md). HYPRLAND_NO_SHORT_SLICE=1 turns it off.
+# The eighteen of Nova's own are offered to Hyprland (UPSTREAM.md); once a
 # Hyprland release has them all, this package goes and Arch's comes back.
 # Upstream: https://github.com/hyprwm/Hyprland, BSD-3-Clause.
 #
@@ -126,9 +133,9 @@
 # blur-stencil-when-needed.patch, precomputed-blur-opaque.patch,
 # draw-straight-precomputed-blur.patch and aquamarine-event-lines.patch,
 # 1.10 workspace-return-by-description.patch, 1.11
-# direct-scanout-own-card.patch, and 1.12 the second version of
+# direct-scanout-own-card.patch, 1.12 the second version of
 # workspace-return-by-description.patch (twins, the workspace a display
-# showed, a display without EDID).
+# showed, a display without EDID), and 1.13 short-time-slice.patch.
 # pacman takes a package from the first repository that has it, and [nova]
 # comes first in pacman.conf, so this is the one installed; being newer than
 # Arch's build of the same pkgrel, it replaces Arch's on a system that had
@@ -144,8 +151,8 @@
 
 pkgname=hyprland
 pkgver=0.57.2
-pkgrel=1.12
-pkgdesc="a highly customizable dynamic tiling Wayland compositor (Nova's build, with xwayland:scale, games' own resolutions and mouse, a release-bind fix, and 200 MiB less graphics memory at 4K: one-pixel-wide group tab gradients, no unused depth buffer on Intel; fullscreen windows drawn with alpha sent straight to the display at a scale above 1, and back without black frames; a frame without effects drawn straight into the display's buffer; a closing window that fades with its contents, border and blur together; a see-through window's blur drawn over nothing it hides, without a stencil, straight into the display's buffer; a log without a line for each touch on the touchpad; workspaces that go back to their display, not to its connector; no pink flashes from a fullscreen window on a second graphics card's display)"
+pkgrel=1.13
+pkgdesc="a highly customizable dynamic tiling Wayland compositor (Nova's build, with xwayland:scale, games' own resolutions and mouse, a release-bind fix, and 200 MiB less graphics memory at 4K: one-pixel-wide group tab gradients, no unused depth buffer on Intel; fullscreen windows drawn with alpha sent straight to the display at a scale above 1, and back without black frames; a frame without effects drawn straight into the display's buffer; a closing window that fades with its contents, border and blur together; a see-through window's blur drawn over nothing it hides, without a stencil, straight into the display's buffer; a log without a line for each touch on the touchpad; workspaces that go back to their display, not to its connector; no pink flashes from a fullscreen window on a second graphics card's display; a main thread let in sooner while a build keeps the CPUs busy)"
 arch=(x86_64)
 url='https://github.com/hyprwm/Hyprland'
 license=(BSD-3-Clause)
@@ -228,7 +235,8 @@ source=("$_archive.tar.gz::$url/releases/download/v$pkgver/source-v$pkgver.tar.g
         draw-straight-precomputed-blur.patch
         aquamarine-event-lines.patch
         workspace-return-by-description.patch
-        direct-scanout-own-card.patch)
+        direct-scanout-own-card.patch
+        short-time-slice.patch)
 sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             '43cad455964609aece7a5066cf4a66ecbfba8ab06a66ec314f525fb2c4ff218d'
             '0c8a64a127c9684420bcabd780d2e251df6836290a51516f67cbe64253539e63'
@@ -247,7 +255,8 @@ sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             'cbdeff1b2a41ccf6fa7c69125d6b2849e747cfa3e917edcfc7b6376451ecd0d9'
             'cbe8fde1475e385379256db442d49a6606c2bdf6d38dcdf1522752b2748c0548'
             '7883c49dc303f406dac73a90c2e3057408409c5ba4e500e3f92516c46965b458'
-            'e27576deccb69da929164b6a2789906210bfaee08303e64e70c1bd76a14b923f')
+            'e27576deccb69da929164b6a2789906210bfaee08303e64e70c1bd76a14b923f'
+            'b2a302903f417488476d88e1c4318ad11adeda9cfc9f64f96778c1607135e134')
 
 prepare() {
   ln -sf hyprland-source "$_archive"
@@ -272,6 +281,7 @@ prepare() {
   patch -Np1 -i "$srcdir/aquamarine-event-lines.patch"
   patch -Np1 -i "$srcdir/workspace-return-by-description.patch"
   patch -Np1 -i "$srcdir/direct-scanout-own-card.patch"
+  patch -Np1 -i "$srcdir/short-time-slice.patch"
 }
 
 build() {
@@ -286,11 +296,14 @@ check() {
   # blur needs the stencil, counts a precomputed blur as opaque, with the
   # option that turns that off, knows aquamarine's lines for each cursor
   # buffer and libinput's for a device removed, asks whether a display's
-  # description tells it from the others, and knows the reason a second
-  # card's display has no direct scanout (symbols and strings of the
-  # patches; draw-straight-precomputed-blur.patch has none of its own, and
+  # description tells it from the others, knows the reason a second
+  # card's display has no direct scanout, and has the switch that keeps the
+  # kernel's time slice (symbols and strings of the patches;
+  # draw-straight-precomputed-blur.patch has none of its own, and
   # tools/straight-check is its test; which lines aquamarine-event-lines.patch
-  # leaves out is tests/unit/packaging/hyprland-aquamarine-lines.bats). Then
+  # leaves out is tests/unit/packaging/hyprland-aquamarine-lines.bats, and
+  # the slice short-time-slice.patch asks for is
+  # tests/unit/packaging/hyprland-short-slice.bats). Then
   # the workspace policy's cases, workspace-return-by-description.patch's
   # among them, which fail the build if one fails (_policy_tests).
   "$_archive/build/Hyprland" --version >/dev/null
@@ -305,6 +318,7 @@ check() {
   grep -qa ': device removed' "$_archive/build/Hyprland"
   grep -qa 'CMonitorLifecyclePolicy13byDescription' "$_archive/build/Hyprland"
   grep -qa "another card's display" "$_archive/build/Hyprland"
+  grep -qa 'HYPRLAND_NO_SHORT_SLICE' "$_archive/build/Hyprland"
   _policy_tests
 }
 

@@ -25,7 +25,9 @@
 #           group of its own, as once any app's unit has a CPU setting) |
 #           bg (the build in the background group, weight 30, as the batch
 #           duty moves it) | boost<N> (front app's weight) | eevdf (BORE
-#           off) | lavd | bpfland (sched_ext) | rt (S at SCHED_RR)
+#           off) | lavd | bpfland (sched_ext) | rt (S at SCHED_RR) |
+#           slice<N> (S asks for a time slice of N µs, as Hyprland's main
+#           thread does: packaging/hyprland/short-time-slice.patch)
 #   memory  ttl<ms>:<MiB>[+thp<mode>]: MGLRU's min_ttl_ms, and a program
 #           holding that much memory and asking for 256 MiB more every two
 #           seconds, beside the build; the probes keep 64 MiB of their own and
