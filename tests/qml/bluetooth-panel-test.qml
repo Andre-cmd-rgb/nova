@@ -66,10 +66,10 @@ ShellRoot {
     return null
   }
 
-  // <host>'s PanelSurface, which a panel keeps among its data.
+  // <host>'s PanelSurface while it is made: from its opening until it has
+  // faded out (Ui/Panel.qml).
   function surfaceOf(host) {
-    for (const child of host.data) if (child.keys !== undefined && child.host !== undefined) return child
-    return null
+    return host.surfaceItem
   }
 
   function headerOf(host) {
@@ -105,8 +105,16 @@ ShellRoot {
   function first() {
     panel = made.createObject(stage)
     check("no adapter: the widget is out of the bar", panel.visible, false)
+    // The card is made as the panel opens (Ui/CardLoader.qml), once the
+    // widget is up: Quickshell readies its loader a turn after the widget is
+    // made, as in the bar it is long before a click.
     panel.open()
-    check("no adapter: the panel opens", surfaceOf(panel).open, true)
+    until(() => surfaceOf(panel) !== null, firstOpened)
+  }
+
+  function firstOpened() {
+    check("no adapter: the panel opens", surfaceOf(panel)?.open, true)
+    if (!surfaceOf(panel)) return finish()
     check("no adapter: the header's title", headerOf(panel)?.title, "Bluetooth")
     check("no adapter: the header's note says so plainly", headerOf(panel)?.note, "No adapter")
     const keys = surfaceOf(panel).keys

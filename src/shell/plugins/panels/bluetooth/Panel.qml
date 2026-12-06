@@ -343,7 +343,7 @@ Panel {
 
   // ---- the panel ----------------------------------------------------------
 
-  PanelSurface {
+  surface: PanelSurface {
     id: card
     widget: button
     host: bluetooth

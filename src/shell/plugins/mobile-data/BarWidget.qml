@@ -119,7 +119,7 @@ Panel {
     }
   }
 
-  PanelSurface {
+  surface: PanelSurface {
     id: panel
     widget: button
     host: mobile

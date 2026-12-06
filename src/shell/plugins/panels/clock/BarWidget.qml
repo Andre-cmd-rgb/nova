@@ -62,7 +62,7 @@ Ui.Panel {
 
   function refresh() {
     stamp = new Date()
-    view.item?.refresh()
+    surfaceItem?.view.item?.refresh()
   }
 
   // The format after this one, kept, so the label shown is the one kept;
@@ -83,15 +83,16 @@ Ui.Panel {
 
   // ---- the panel
 
-  // It opens on today.
+  // It opens on today: a card made at the opening starts there, and one
+  // opened again while it fades out goes back to it.
   function open() {
-    view.item?.refresh()
+    surfaceItem?.view.item?.refresh()
     opened = true
   }
 
   // A life's measures half typed are dropped, not kept for the next time.
   function close() {
-    view.item?.dropLife()
+    surfaceItem?.view.item?.dropLife()
     opened = false
   }
 
@@ -147,7 +148,7 @@ Ui.Panel {
   }
 
   // Over the bar's centre, whichever widget it opens from.
-  PanelSurface {
+  surface: PanelSurface {
     id: popup
     widget: button
     host: clock
@@ -156,6 +157,9 @@ Ui.Panel {
     // style-values: wider than a panel, for the month and its ISO weeks
     wantWidth: Style.space(560)
     wantHeight: view.item ? view.item.implicitHeight : 0
+
+    // What the widget reaches of the card.
+    readonly property alias view: view
 
     // What it shows, and its keys. Loaded by the file's address: by name,
     // Panel would be qs.Ui's.

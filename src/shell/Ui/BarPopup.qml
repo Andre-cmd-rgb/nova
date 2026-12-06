@@ -18,7 +18,10 @@ import "Popups.js" as Popups
 // content would like, fitted to the screen (and the height to <tallest>
 // when set); <wantWidth> is a bar panel's width, Style.spacing.panelWidth,
 // unless the panel says why its own differs. <edgeColor> stands in for the
-// theme's popup border.
+// theme's popup border. A card made only as it opens (in a CardLoader, as
+// the tray's menu and the media card are) shows once it is complete
+// (<showing>), so that it fades in and takes the bar's place as one made
+// earlier does.
 PopupWindow {
   id: popup
 
@@ -34,6 +37,11 @@ PopupWindow {
   default property alias content: card.content
 
   readonly property QtObject bar: host ? host.bar : null
+
+  // Open, and complete: what the card follows.
+  readonly property bool showing: open && _complete
+  property bool _complete: false
+  Component.onCompleted: _complete = true
   readonly property var _barWindow: widget ? widget.QsWindow.window : null
   readonly property var _screen: _barWindow ? _barWindow.screen : null
 
@@ -42,7 +50,7 @@ PopupWindow {
   }
 
   // Mapped through the fade out.
-  visible: open || card.opacity > 0
+  visible: showing || card.opacity > 0
   color: "transparent"
   // The room along each side: the screen, less the bar across its top, less
   // a gap at each end.
@@ -50,12 +58,12 @@ PopupWindow {
   implicitHeight: Popups.cardHeight(wantHeight, card.verticalInset, Popups.room(_screen ? _screen.height : 0, (_barWindow?.height ?? 0) + Style.gapsOut, Style.gapsOut), tallest)
 
   // The bar has one card or panel open at a time.
-  onOpenChanged: bar?.claimPopup(host || popup, open)
+  onShowingChanged: bar?.claimPopup(host || popup, showing)
 
   // While Hyprland's focus grab holds, input goes to the card and the bar
   // alone; a click anywhere else clears it, and the card closes.
   HyprlandFocusGrab {
-    active: popup.open
+    active: popup.showing
     windows: popup._barWindow ? [popup, popup._barWindow] : [popup]
     onCleared: popup.close()
   }
@@ -89,6 +97,6 @@ PopupWindow {
     anchors.fill: parent
     padding: popup.padding
     edgeColor: popup.edgeColor
-    shown: popup.open
+    shown: popup.showing
   }
 }

@@ -1,6 +1,7 @@
 // platform: wayland
 import QtQuick
 import Quickshell
+import "lib"
 import "plugins/panels/network"
 
 // The network panel, the real Panel.qml on a fake bar, opened and driven by
@@ -39,15 +40,17 @@ ShellRoot {
 
   property Panel panel: Panel { bar: test.fakeBar }
 
+  Waiter { id: waiter }
+
   function check(name, got, want) {
     const same = JSON.stringify(got) === JSON.stringify(want)
     console.log((same ? "ok   " : "FAIL ") + name + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
-  // The panel's PanelSurface, which its widget keeps among its data.
+  // The panel's PanelSurface while it is made: from its opening until it
+  // has faded out (Ui/Panel.qml).
   function surface() {
-    for (const child of panel.data) if (child.keys !== undefined && child.host !== undefined) return child
-    return null
+    return panel.surfaceItem
   }
 
   // The first Item under <item>, the surface's content included, for which
@@ -79,11 +82,18 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
-    const card = surface()
-    check("the panel has its surface", card !== null, true)
+    check("no card is made before the panel opens", surface(), null)
     check("closed at first", panel.opened, false)
 
+    // The card is made as the panel opens (Ui/CardLoader.qml), once the
+    // widget is up: Quickshell readies its loader a turn after the widget is
+    // made, as in the bar it is long before a click.
     panel.open()
+    waiter.when(() => surface() !== null, "opened: the card is made", opened)
+  }
+
+  function opened() {
+    const card = surface()
     check("opened: the surface is up", card.open, true)
     check("opened: the bar knows it is the panel open", fakeBar.popup === panel, true)
     check("the header's title with no NetworkManager", header()?.title, "Network")

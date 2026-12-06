@@ -15,7 +15,10 @@ import "Popups.js" as Popups
 // of the bar rather than at the widget. <keys> is the item to have the
 // keyboard while the card is open, mostly the PanelKeys round the content:
 // the compositor gives the surface the keyboard, and Qt needs an item with
-// the focus to hand the keys to.
+// the focus to hand the keys to. A bar panel's card is made only as the
+// panel opens (Ui/Panel.qml): it shows once it is complete (<showing>), so
+// that one made already open fades in and takes the bar's place as one made
+// earlier does.
 //
 // It is a layer-shell surface over the whole screen with the card on it,
 // not a popup of the bar: a popup hears keys only once a click or the pointer
@@ -39,6 +42,11 @@ PanelWindow {
   default property alias content: card.content
 
   readonly property QtObject bar: host ? host.bar : null
+
+  // Open, and complete: what the card follows.
+  readonly property bool showing: open && _complete
+  property bool _complete: false
+  Component.onCompleted: _complete = true
 
   // Where things are, on this screen.
   readonly property var _barWindow: widget ? widget.QsWindow.window : null
@@ -106,7 +114,7 @@ PanelWindow {
 
   screen: _barWindow ? _barWindow.screen : null
   // Up while open, while the card fades, and while it takes another's place.
-  visible: open || card.opacity > 0 || _takingOver
+  visible: showing || card.opacity > 0 || _takingOver
   color: "transparent"
   exclusionMode: ExclusionMode.Ignore
   anchors { left: true; right: true; top: true; bottom: true }
@@ -114,23 +122,23 @@ PanelWindow {
 
   WlrLayershell.namespace: "nova-keyboard-panel"
   WlrLayershell.layer: WlrLayer.Overlay
-  // The keyboard goes with <open>, not <visible>: the surface stays up for
+  // The keyboard goes with <showing>, not <visible>: the surface stays up for
   // the fade, but must let go of the keyboard and the pointer the moment the
   // card closes. Exclusive first, then OnDemand: Hyprland hands an OnDemand
   // surface the focus when it maps, not when one still up from its fade asks
   // again, and Exclusive also takes it from an app holding the pointer.
-  WlrLayershell.keyboardFocus: !open ? WlrKeyboardFocus.None : _settled ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
+  WlrLayershell.keyboardFocus: !showing ? WlrKeyboardFocus.None : _settled ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
 
-  // The bar has one panel open at a time. The hand-over follows <open>;
+  // The bar has one panel open at a time. The hand-over follows <showing>;
   // following <visible>, which lags through the fade, it raced the next one.
-  onOpenChanged: {
-    if (open && keys) Qt.callLater(() => { if (surface.open && surface.keys) surface.keys.forceActiveFocus() })
-    if (!open) _settled = false
+  onShowingChanged: {
+    if (showing && keys) Qt.callLater(() => { if (surface.showing && surface.keys) surface.keys.forceActiveFocus() })
+    if (!showing) _settled = false
     if (!bar) return
     const key = host || surface
-    _handingOver = !open && !!host && host.handingOver === true
-    _takingOver = open && !!bar.popup && bar.popup !== key
-    bar.claimPopup(key, open)
+    _handingOver = !showing && !!host && host.handingOver === true
+    _takingOver = showing && !!bar.popup && bar.popup !== key
+    bar.claimPopup(key, showing)
   }
 
   TransformWatcher {
@@ -144,7 +152,7 @@ PanelWindow {
   // summoning while the fade still shows the surface, starts it again.
   Timer {
     interval: 75
-    running: surface.open && surface.backingWindowVisible && !surface._settled
+    running: surface.showing && surface.backingWindowVisible && !surface._settled
     onTriggered: surface._settled = true
   }
 
@@ -168,7 +176,7 @@ PanelWindow {
     property bool overBar: false
 
     anchors.fill: parent
-    enabled: surface.open
+    enabled: surface.showing
     hoverEnabled: true
     acceptedButtons: Qt.AllButtons
     cursorShape: overBar ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -196,7 +204,7 @@ PanelWindow {
   // keyboard, or the pointer crossing to its monitor would take it from the
   // card.
   Variants {
-    model: surface.open ? Quickshell.screens : []
+    model: surface.showing ? Quickshell.screens : []
 
     PanelWindow {
       required property var modelData
@@ -204,7 +212,7 @@ PanelWindow {
       screen: modelData
       // Told apart by the output's name: before the card's own screen is
       // known, one of these could otherwise cover the card's monitor.
-      visible: surface.open && !!surface.screen && modelData.name !== surface.screen.name
+      visible: surface.showing && !!surface.screen && modelData.name !== surface.screen.name
       color: "transparent"
       exclusionMode: ExclusionMode.Ignore
       anchors { left: true; right: true; top: true; bottom: true }
@@ -226,9 +234,9 @@ PanelWindow {
     y: surface._cardAt.y
     width: surface._cardWidth
     height: surface._cardHeight
-    shown: surface.open || surface._takingOver
+    shown: surface.showing || surface._takingOver
     fades: !surface._takingOver && !surface._handingOver
-    contentShown: surface.open || !surface._takingOver
+    contentShown: surface.showing || !surface._takingOver
     contentFades: surface._takingOver
   }
 }

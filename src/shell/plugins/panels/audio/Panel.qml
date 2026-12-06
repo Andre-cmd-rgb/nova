@@ -69,9 +69,12 @@ Panel {
   readonly property bool audible: (speaker.present && !speaker.muted) || (mic.present && !mic.muted)
   readonly property string speakerGlyph: Model.speakerIcon(defaultSink, speaker.muted, speaker.volume)
   // The output's and the input's volume as their sliders show it: where the
-  // knob is while it is dragged.
-  readonly property real outputLevel: speakerSlider.held ? speakerSlider.knobAt : speaker.volume
-  readonly property real inputLevel: micSlider.held ? micSlider.knobAt : mic.volume
+  // knob is while it is dragged (the sliders are the card's, while it is
+  // made).
+  readonly property var outputSlider: surfaceItem ? surfaceItem.outputSlider : null
+  readonly property var inputSlider: surfaceItem ? surfaceItem.inputSlider : null
+  readonly property real outputLevel: outputSlider?.held ? outputSlider.knobAt : speaker.volume
+  readonly property real inputLevel: inputSlider?.held ? inputSlider.knobAt : mic.volume
 
   // The switch, and a right click on the bar, mute both channels at once or
   // unmute them.
@@ -225,7 +228,7 @@ Panel {
       takeRows()
       cursor.place = Model.at("output", -1)
       cursor.shown = false
-      Qt.callLater(scroller.toTop)
+      Qt.callLater(() => sound.surfaceItem?.list.toTop())
     } else {
       settle.stop()
       rows = { outputs: [], inputs: [], streams: [] }
@@ -326,13 +329,18 @@ Panel {
 
   // ---- the panel ----------------------------------------------------------
 
-  PanelSurface {
+  surface: PanelSurface {
     id: card
     widget: button
     host: sound
     keys: keys
     wantHeight: content.implicitHeight
     tallest: Style.space(560)
+
+    // What the widget reads of the card.
+    readonly property alias outputSlider: speakerSlider
+    readonly property alias inputSlider: micSlider
+    readonly property alias list: scroller
 
     // j and k walk, h and l move a slider, Return or Space acts, m mutes.
     PanelKeys {

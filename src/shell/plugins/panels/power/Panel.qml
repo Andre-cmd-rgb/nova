@@ -153,7 +153,7 @@ Panel {
 
   // -------------------------------------------------------------- the panel
 
-  PanelSurface {
+  surface: PanelSurface {
     id: popup
     widget: button
     host: power

@@ -66,10 +66,10 @@ ShellRoot {
     return null
   }
 
-  // <host>'s PanelSurface, which a panel keeps among its data.
+  // <host>'s PanelSurface while it is made: from its opening until it has
+  // faded out (Ui/Panel.qml).
   function surfaceOf(host) {
-    for (const child of host.data) if (child.keys !== undefined && child.host !== undefined) return child
-    return null
+    return host.surfaceItem
   }
 
   function headerOf(host) {

@@ -33,19 +33,12 @@ Ui.Panel {
   // The panel, with the field for another place open.
   function edit() {
     open()
-    view.item?.edit()
+    surfaceItem?.view.item?.edit()
   }
 
   // ---- the panel
 
-  onForecastChanged: loadView()
-
-  // With no forecast (the weather switched off, its service gone before
-  // the bar has heard), the panel goes too: it reads the forecast.
-  function loadView() {
-    if (!forecast) view.source = ""
-    else if (!view.item) view.setSource(Qt.resolvedUrl("Panel.qml"), { weather: weather })
-  }
+  onForecastChanged: surfaceItem?.loadView()
 
   // Its card covers the bar's centre, which keeps the peek shut.
   readonly property bool hidesPeek: true
@@ -60,7 +53,8 @@ Ui.Panel {
 
   // A field left open goes, and the place being set with it stops waiting.
   function close() {
-    if (view.item?.editing) view.item.leave()
+    const shown = surfaceItem?.view.item
+    if (shown?.editing) shown.leave()
     opened = false
   }
 
@@ -80,7 +74,7 @@ Ui.Panel {
   }
 
   // Over the bar's centre, whichever widget it opens from.
-  PanelSurface {
+  surface: PanelSurface {
     id: popup
     widget: button
     host: weather
@@ -90,12 +84,22 @@ Ui.Panel {
     wantWidth: Style.space(480)
     wantHeight: view.item ? view.item.implicitHeight : 0
 
+    // What the widget reaches of the card.
+    readonly property alias view: view
+
+    // With no forecast (the weather switched off, its service gone before
+    // the bar has heard), the panel goes too: it reads the forecast.
+    function loadView() {
+      if (!weather.forecast) view.source = ""
+      else if (!view.item) view.setSource(Qt.resolvedUrl("Panel.qml"), { weather: weather })
+    }
+
     // What it shows, and its keys, once there is a forecast to show. Loaded
     // by the file's address: by name, Panel would be qs.Ui's.
     Loader {
       id: view
       anchors.fill: parent
-      Component.onCompleted: weather.loadView()
+      Component.onCompleted: popup.loadView()
     }
   }
 }

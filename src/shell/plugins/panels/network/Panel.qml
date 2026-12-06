@@ -488,7 +488,7 @@ Ui.Panel {
       if (ssid !== "") network.look(ssid)
       if (ssid !== "" || !network.opened) return
       passphrase = ""
-      Qt.callLater(function() { if (keys) keys.forceActiveFocus() })
+      Qt.callLater(function() { network.surfaceItem?.keys?.forceActiveFocus() })
     }
   }
 
@@ -801,7 +801,7 @@ Ui.Panel {
 
   // ---- the panel -----------------------------------------------------------
 
-  PanelSurface {
+  surface: PanelSurface {
     id: card
     widget: button
     host: network

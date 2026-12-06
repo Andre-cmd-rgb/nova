@@ -2,12 +2,14 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "lib"
 import "plugins/panels/clock" as Clock
 
 // The clock's bar widget with its month panel, the real BarWidget.qml and
 // Panel.qml on a fake bar: the label, the panel opened and closed, its keys
 // turning the month, and the clicks that change the format or ask for a time
-// zone.
+// zone. The panel's card is made as it opens and let go once it has faded
+// out, as every screen's bar has a copy of the widget (Ui/Panel.qml).
 ShellRoot {
   id: test
 
@@ -61,10 +63,30 @@ ShellRoot {
     return null
   }
 
-  // <host>'s PanelSurface, which a panel keeps among its data.
+  // <host>'s PanelSurface while it is made: from its opening until it has
+  // faded out (Ui/Panel.qml).
   function surfaceOf(host) {
-    for (const child of host.data) if (child.keys !== undefined && child.host !== undefined) return child
-    return null
+    return host.surfaceItem
+  }
+
+  // The panel cards made under <object>, a card in a loader with it.
+  function cards(object) {
+    let found = []
+    for (const one of Array.from(object.data || []).concat(object.item ? [object.item] : [])) {
+      if (one.wantWidth !== undefined) found.push(one)
+      else found = found.concat(cards(one))
+    }
+    return found
+  }
+
+  Waiter { id: waiter }
+
+  // <ready> asked again until it holds, then <then>; a failure after 3 s.
+  function until(ready, what, then) {
+    waiter.when(ready, what, () => {
+      check(what, true, true)
+      then()
+    })
   }
 
   function headerOf(host) {
@@ -118,8 +140,17 @@ ShellRoot {
     clock.settings = {}
     clock.moveTo(new Date())
     check("closed at first", clock.opened, false)
+    check("no card is made before the panel opens", cards(clock).length, 0)
+    // The card is made as the panel opens (Ui/CardLoader.qml), once the
+    // widget is up: Quickshell readies its loader a turn after the widget is
+    // made, as in the bar it is long before a click. From then on it is made
+    // at once (below).
     clock.open()
-    check("opened: the surface is up", surfaceOf(clock).open, true)
+    until(() => surfaceOf(clock) !== null, "opened: the card is made", opened)
+  }
+
+  function opened() {
+    check("opened: one card, and it is up", [cards(clock).length, surfaceOf(clock).open], [1, true])
     check("opened: the bar knows it is the panel open", test.fakeBar.popup === clock, true)
     const sheet = surfaceOf(clock).keys
     check("it opens on today's month", sheet.onToday, true)
@@ -142,16 +173,27 @@ ShellRoot {
     check("w switches the day weeks start on", clock.weekStart !== before, true)
     surfaceOf(clock).close()
     check("the surface's close closes the panel", clock.opened, false)
+    check("the card stays while it fades out", [cards(clock).length, surfaceOf(clock).visible], [1, true])
+    until(() => cards(clock).length === 0 && surfaceOf(clock) === null, "the card is let go once it has faded out", clicks)
+  }
 
+  function clicks() {
     const label = clock.label
     button().click(Qt.RightButton)
     check("a right click goes on to the next format", clock.label !== label, true)
     button().click(Qt.MiddleButton)
     check("a middle click asks for a time zone", test.fakeBar.ran, ["nova-menu-timezone"])
     button().click(Qt.LeftButton)
-    check("a click opens the panel", clock.opened, true)
+    check("a click opens the panel, on a card made at once, on today's month", [clock.opened, cards(clock).length, surfaceOf(clock)?.keys.onToday], [true, 1, true])
     button().click(Qt.LeftButton)
     check("a second click closes it", clock.opened, false)
-    finish()
+    clock.open()
+    check("opened again at once, one card", cards(clock).length, 1)
+    clock.handOver()
+    until(() => {
+      if (cards(clock).length === 0) return true
+      const card = surfaceOf(clock)
+      throw new Error(card ? "a card, visible " + card.visible + ", showing " + card.showing + ", taking over " + card._takingOver : "a card, not the widget's")
+    }, "handed over to another panel, the card is let go", finish)
   }
 }

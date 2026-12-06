@@ -1,12 +1,16 @@
 // platform: wayland
+// stub: bin/nova-audio-sink-availability record
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "lib"
 import "plugins/panels/audio"
 
 // The audio panel, the real Panel.qml on a fake bar, opened and driven by its
 // keys. With no system bus there is no PipeWire graph, so it is as on a
-// computer with no sound device: no output, no input, no streams.
+// computer with no sound device: no output, no input, no streams. While it
+// is open it asks which outputs are plugged in, of a stub that answers
+// nothing.
 ShellRoot {
   id: test
 
@@ -59,10 +63,10 @@ ShellRoot {
     return null
   }
 
-  // <host>'s PanelSurface, which a panel keeps among its data.
+  // <host>'s PanelSurface while it is made: from its opening until it has
+  // faded out (Ui/Panel.qml).
   function surfaceOf(host) {
-    for (const child of host.data) if (child.keys !== undefined && child.host !== undefined) return child
-    return null
+    return host.surfaceItem
   }
 
   function headerOf(host) {
@@ -74,12 +78,21 @@ ShellRoot {
     Qt.quit()
   }
 
+  Waiter { id: waiter }
+
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
     panel = audioMade.createObject(stage)
     check("closed at first", panel.opened, false)
+    // The card is made as the panel opens (Ui/CardLoader.qml), once the
+    // widget is up: Quickshell readies its loader a turn after the widget is
+    // made, as in the bar it is long before a click.
     panel.open()
+    waiter.when(() => surfaceOf(panel) !== null, "opened: the card is made", opened)
+  }
+
+  function opened() {
     check("opened: the surface is up", surfaceOf(panel).open, true)
     check("the header's title", headerOf(panel)?.title, "Audio")
     check("the header's note with no sink says so plainly", headerOf(panel)?.note, "No output")
