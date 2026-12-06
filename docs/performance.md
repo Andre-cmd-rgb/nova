@@ -132,6 +132,17 @@ Measured on the P1 on 12-06, sealed from the session; each number is a median.
 
 - **The paste** (`nova-dictationd --paste`, `src/dictation/src/paste.rs`) is Rust, and asks Hyprland on its socket. It was a Bash script that started seven programs (itself, wl-copy, hyprctl and jq for the window's tags, hyprctl for each key, a `sleep` between them), and wl-copy started a dozen more, through xdg-mime, to guess the words' type: 20 programs and 26 forks in all. Now wl-copy is told the words are text and is the one program started (with its own `cat`, which hands the words over): 3 programs and 3 forks. Against a stand-in Hyprland on a headless sway, 20 pastes each: the paste key went down 21 to 27 ms after the start (two runs), and now 2.6 ms. The requests are hyprctl's, byte for byte, and the clipboard offers the same kinds as before.
   - The 50 ms between the press and the release stays: the words are pasted as the keys go down, so it costs no wait, and SUPER + V holds its keys as long (`data/hypr/keys/clipboard.lua`).
+- **The model is still unloaded once the words are out** (`IDLE` in `src/dictation/src/main.rs`). It loads in 0.25 to 0.35 s (0.3 to 0.5 s in the session's journal) while the microphone starts and the first words are said, so it is ready before the let-go. With JFK's 11-second sample as the microphone, the words came this long after the let-go (5 dictations each):
+
+  | Held | Loaded at the start | Kept from the dictation before |
+  | :--- | ---: | ---: |
+  | 0.5 s | 183 ms | 280 ms |
+  | 1 s | 281 ms | 245 ms |
+  | 2 s | 283 ms | 266 ms |
+  | 4 s | 275 ms | 270 ms |
+
+  Kept, the model held 750 to 850 MB of graphics memory (the computer's own memory, on an integrated GPU) and 60 to 90 MB besides, and the words came no sooner: the differences go both ways, and at most 36 ms in its favour.
+- **The pill's wave keeps its `Behavior on height`.** Its 18 bars take a new height about 290 times a second (not the 1,080 an audit counted), and with the Behavior or without, the frames were the same: 62 a second, the median 16.0 ms and the 99th percentile 17.4 ms apart. The shell's main thread spent about 2 ms of CPU a second less without it (5.0 against 6.9 ms, three runs each, which varied by 4 ms among themselves). Without it the bars step a whole pixel at a time and jump with each loudness reading, every 45 ms.
 
 ## What could go further
 
