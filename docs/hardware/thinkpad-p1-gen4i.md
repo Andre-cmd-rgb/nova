@@ -55,7 +55,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `/usr/share/uwsm/env.d/20-nova-thinkpad-p1-gen4i` | the profile's `uwsm-env`: the compositor pin and the hidden NVIDIA EGL vendor and Vulkan ICD (facts 1-3) |
 | `wayland-wm@hyprland.desktop.service.d/10-nova-desktop-gpus.conf` (user) | `nova-hw-desktop-gpus`: the NVIDIA card and its EGL added to Hyprland's own environment, not the session's, when a display is on it as the desktop starts; `nova-desktop-gpus.path` asks for a new login when one comes later (fact 63) |
 | the profile's `hyprland.lua` | VA-API and GLX on the iGPU, direct scanout, the panel at 2x (facts 31, 58); none on the NVIDIA card's monitor, by Nova's Hyprland (fact 63) |
-| the profile's `etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-nvidia-sleep.conf` (the card's runtime sleep, fact 61), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off, on battery too with the setting below, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, but a desk, fact 59; USB autosuspend off on battery, fact 54) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
+| the profile's `etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-nvidia-sleep.conf` (the card's runtime sleep, fact 61, and its S0ix sleep in a suspend, fact 67), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off, on battery too with the setting below, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, but a desk, fact 59; USB autosuspend off on battery, fact 54) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
 | `/usr/lib/systemd/{logind,sleep}.conf.d/10-nova.conf` | suspend-then-hibernate on the lid, never hibernating on AC (facts 26, 30, 38), for every Nova machine |
 | `nova-power-profile` | the power mode of each power source (fact 4): every unplug starts in saver, a mode chosen on battery lasts until the next plug-in; plugged in, performance unless another is chosen, which is kept; by the side `/run/nova-power.source` says, so a USB-C charger has the battery's mode (fact 59) |
 | `nova power gpu` | the switch, `status` and `run` |
@@ -1859,6 +1859,60 @@ gives nothing (fact 20), so they run only with `nova.tpm2` too
 hold these measurements, as every later boot's do. One enrolled the other way
 round no longer matches and asks for its passphrase, which always works,
 until it is enrolled again.
+
+**67. In a suspend with the card on the bus, the driver kept the platform
+out of S0ix: NVIDIA's S0ix sleep was off.** Read on 2026-12-06, plugged in
+(driver 620.85.02, the open kernel modules, kernel 7.3.6),
+`/proc/driver/nvidia/gpus/0000:01:00.0/power` said `Runtime D3 status:
+Enabled (fine-grained)`, `Video Memory Self Refresh: Supported` and `S0ix
+Power Management: Platform Support: Supported, Status: Disabled`;
+`/proc/driver/nvidia/params` had `EnableS0ixPowerManagement: 0` (the
+driver's default), `S0ixPowerManagementVideoMemoryThreshold: 256` and
+`PreserveVideoMemoryAllocations: 1` (from gpu-screen-recorder's
+`/usr/lib/modprobe.d/gsr-nvidia.conf`), and `/sys/power/mem_sleep` was
+`[s2idle]`. NVIDIA's README asks four things of its S0ix sleep (the card's
+own low-power state through a suspend, its memory kept in self-refresh when
+no more than the threshold, 256 MB, is in use, and copied out otherwise):
+the platform's support, s2idle, the memory's self-refresh, and runtime D3,
+which is on here by fact 61's line alone. All four hold, and nothing in the
+profile's history kept it off on purpose: `nova doctor`'s warning (since
+fact 61's change) names this very state, "Platform Support: Supported,
+Status: Disabled", as the one that keeps a docked suspend out of S0ix. On
+battery nothing changes, as the card is off the bus.
+
+Nova's: `NVreg_EnableS0ixPowerManagement=1` beside fact 61's line in the
+profile's `nova-hw-nvidia-sleep.conf`, from the restart after the update.
+
+Not tried yet, and only the P1 can try it (never with the card held by a
+game or a render):
+1. Before the update, with S0ix off, the baseline: three suspends of 15
+   minutes in s2idle docked (the monitor on USB-C, so the card stays on the
+   bus) and three undocked on battery, each with the lid shut. After each,
+   `nova sleep report` gives the sleep's share in S0ix and the hardware's
+   sleep; by hand, the difference across the suspend of
+   `/sys/devices/system/cpu/cpuidle/low_power_idle_system_residency_us`
+   (µs in S0ix), `/sys/power/suspend_stats/last_hw_sleep`, and
+   `sudo cat /sys/kernel/debug/pmc_core/slp_s0_residency_usec`, with
+   `sudo cat /sys/kernel/debug/pmc_core/substate_residencies` for which
+   S0ix depth it reached.
+2. Update and restart. `cat /proc/driver/nvidia/gpus/0000:01:00.0/power`
+   should say `Status: Enabled` under S0ix, and
+   `grep EnableS0ix /proc/driver/nvidia/params` `1`.
+3. The same six suspends. After each, `journalctl -b -k | grep -iE
+   'NVRM|nvidia'` should show no `Xid` and no error about video memory or
+   the procfs suspend interface; the external monitor and the windows on it
+   come back whole, and so does a program on the card (`nova power run
+   glxgears`, started before the suspend).
+4. It works if docked S0ix residency goes from about none to most of each
+   sleep, the undocked ones stay as they were, and the wake is no slower.
+
+To undo it: a file of the same name in the owner's profile,
+`/etc/nova/hardware/lenovo/thinkpad/thinkpad-p1-gen4i/etc/modprobe.d/nova-hw-nvidia-sleep.conf`,
+holding only `options nvidia NVreg_DynamicPowerManagement=0x02` (fact 61's
+line, kept), then `sudo nova hw apply`, `sudo limine-update` and a restart
+([how](README.md#a-profile-of-your-own)). For one boot,
+`nvidia.NVreg_EnableS0ixPowerManagement=0` added to the entry's command
+line at the boot menu (E edits it) does the same.
 
 ## Working here
 
