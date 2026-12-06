@@ -44,6 +44,16 @@ teardown() { teardown_scratch; }
   [ "$status" -eq 2 ]
 }
 
+@test "kernel arguments a shell would read are refused before the VM boots" {
+  run "$TOOL" --append 'audit=0;reboot' idle base
+  [ "$status" -eq 2 ]
+  [[ $output == *"not kernel arguments: audit=0;reboot"* ]]
+  run "$TOOL" --append '$(id)' idle base
+  [ "$status" -eq 2 ]
+  run "$TOOL" --append '' idle base
+  [ "$status" -eq 2 ]
+}
+
 @test "a folder to keep is taken by its whole path, and one the VM cannot be handed is refused before it is made" {
   run "$TOOL" --keep "$SCRATCH/a,b" cpu base
   [ "$status" -eq 2 ]

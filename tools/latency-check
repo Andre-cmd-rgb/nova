@@ -3,8 +3,8 @@
 # in a VM that boots this computer's own kernel on its own root, read-only,
 # so that every setting can be tried as root without touching the computer.
 #
-#   tools/latency-check [--rounds N] [--secs S] [--cpus N] [--memory MiB] [--keep <dir>] \
-#     cpu|memory|io|net <config>...
+#   tools/latency-check [--rounds N] [--secs S] [--cpus N] [--memory MiB] [--append ARGS] \
+#     [--keep <dir>] cpu|memory|io|net|idle|zram <config>...
 #
 # Each config runs once per round, round after round, so that a laptop's
 # other load falls on all of them alike; the table at the end has each
@@ -23,21 +23,41 @@
 #           SCHED_BATCH) | idlecls (build SCHED_IDLE) | perapp (each app a
 #           group of its own) | boost<N> (front app's weight) | eevdf (BORE
 #           off) | lavd | bpfland (sched_ext) | rt (S at SCHED_RR)
-#   memory  ttl<ms>:<MiB>: MGLRU's min_ttl_ms, and a program holding that
-#           much memory and asking for 256 MiB more every two seconds, beside
-#           the build; the probes keep 64 MiB of their own and 64 MiB of a
-#           file in use, as a program's code is.
+#   memory  ttl<ms>:<MiB>[+thp<mode>]: MGLRU's min_ttl_ms, and a program
+#           holding that much memory and asking for 256 MiB more every two
+#           seconds, beside the build; the probes keep 64 MiB of their own and
+#           64 MiB of a file in use, as a program's code is. thpalways |
+#           thpmadvise | thpnever: transparent huge pages (Nova's: always).
 #   io      a 2 GiB write in the apps' group while S saves 4 KiB with
 #           fdatasync every 20 ms and fio reads 200 4 KiB blocks a second from
 #           the session's: none | mq-deadline | bfq (scheduler) | w (session
 #           IO weight 1000, apps 100) | iocost (blk-iocost on) | ddidle (the
 #           write at idle IO priority)
-#   net     <cc>:<loss%>: an upload through a 50 Mbit/s link with a 1000-packet
-#           queue and 25 ms each way, with a ping beside it
+#   net     <cc>:<loss%>[:<qdisc>]: an upload through a 50 Mbit/s link with a
+#           1000-packet queue and 25 ms each way, with a ping beside it. With
+#           no qdisc the slow link is the sender's own device (netem on it);
+#           with fq or fqcodel the sender's device has that qdisc, as
+#           net.core.default_qdisc gives it, and the slow link with its queue
+#           is a router's further on; fq+local or fqcodel+local makes the
+#           sender's own device the slow link again, under that qdisc.
+#   idle    nothing runs: how often the CPUs wake (interrupts a second, all
+#           CPUs together, and the timer's and NMIs of those) and what a
+#           system call costs (perf bench syscall basic): base | nmi0
+#           (kernel.nmi_watchdog off) | stat<N> (vm.stat_interval)
+#   zram    real programs' memory pushed out to zram and read back, in a
+#           group of its own: a headless Chrome with this tree's site and four
+#           of the system's manuals open, and a Python holding the package
+#           databases and the ad block lists as objects of its own. The ratio,
+#           how fast reclaim pushes it out, and what reading a page back
+#           costs: <algorithm>[+<recompression algorithm>] (the second
+#           recompresses every page once out, as it would idle ones)
+#
+# --append adds to the VM's kernel command line (audit=0, for one).
 #
 # Needs qemu-system-x86_64 and virtiofsd (Arch's qemu-system-x86 and
 # virtiofsd, on PATH or unpacked somewhere QEMU_ROOT names), /dev/kvm, and,
-# for io and net, fio and iperf3 on PATH. The probe is tools/latency
+# for io and net, fio and iperf3 on PATH; for idle, perf; for zram,
+# google-chrome-stable. The probe is tools/latency
 # (nova-latency), built here. Heavy: run it alone. The numbers in
 # docs/performance.md came from it.
 
@@ -47,7 +67,7 @@ usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/.." && pwd)
-rounds=3 secs=20 cpus=4 memory=4096 keep=''
+rounds=3 secs=20 cpus=4 memory=4096 keep='' append=''
 # An option's value, or the usage.
 value() { (($# > 1)) && [[ -n $2 ]] || { usage >&2; exit 2; }; }
 while (($# > 0)); do
@@ -56,6 +76,7 @@ while (($# > 0)); do
     --secs) value "$@"; secs=$2; shift 2 ;;
     --cpus) value "$@"; cpus=$2; shift 2 ;;
     --memory) value "$@"; memory=$2; shift 2 ;;
+    --append) value "$@"; append=$2; shift 2 ;;
     --keep) value "$@"; keep=$2; shift 2 ;;
     -h | --help) usage; exit 0 ;;
     -*) usage >&2; exit 2 ;;
@@ -64,10 +85,12 @@ while (($# > 0)); do
 done
 experiment=${1:-}
 shift || true
-[[ $experiment =~ ^(cpu|memory|io|net)$ && $# -gt 0 ]] || { usage >&2; exit 2; }
+[[ $experiment =~ ^(cpu|memory|io|net|idle|zram)$ && $# -gt 0 ]] || { usage >&2; exit 2; }
 for n in "$rounds" "$secs" "$cpus" "$memory"; do
   [[ $n =~ ^[1-9][0-9]*$ ]] || { echo "latency-check: not a number: $n" >&2; exit 2; }
 done
+# Words of the kernel's own: no quote or anything else a shell would read.
+[[ $append =~ ^[A-Za-z0-9_.=:,/\ -]*$ ]] || { echo "latency-check: not kernel arguments: $append" >&2; exit 2; }
 for config in "$@"; do
   [[ $config =~ ^[a-z0-9][a-z0-9:+.-]*$ ]] || { echo "latency-check: not a config: $config" >&2; exit 2; }
 done
@@ -125,13 +148,14 @@ timeout "$limit" "$qemu" -enable-kvm -cpu host -smp "$cpus" -m "${memory}M" \
   -chardev socket,id=fs,path="$work/fs.sock" -device vhost-user-fs-pci,chardev=fs,tag=hostroot \
   -drive file="$work/disk.img",if=virtio,format=raw,cache=none,aio=io_uring \
   -kernel "$kernel" \
-  -append "console=ttyS0 rootfstype=virtiofs root=hostroot ro init=$here/latency-check.guest quiet loglevel=3 panic=-1 zswap.enabled=0 nova.args=$args" \
+  -append "console=ttyS0 rootfstype=virtiofs root=hostroot ro init=$here/latency-check.guest quiet loglevel=3 panic=-1 zswap.enabled=0 nova.args=$args${append:+ $append}" \
   -display none -serial stdio -monitor none -no-reboot -nodefaults | tee "$work/console.log" | grep --line-buffered '^RESULT' || true
 grep -q '^RESULT' "$work/console.log" || { echo "latency-check: the VM gave no results; its console: $work/console.log" >&2; exit 1; }
 
 # Each config's medians over the rounds, of every number in its RESULT
 # lines ("name=value": S.late_p99_us is the session probe's).
 awk '
+  { sub(/\r$/, "") } # the serial console ends its lines with a carriage return
   $1 == "RESULT" {
     config = $3
     if (!(config in seen)) { seen[config] = 1; order[++n] = config }

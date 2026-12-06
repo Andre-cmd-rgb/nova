@@ -46,8 +46,17 @@ setup_memory() {
   awk '$1 == "w!" { print $2, $7 }' "$repo/data/systemd/tmpfiles.d/nova-huge-pages.conf" |
     while read -r path value; do echo "$value" >"$path"; done
   # As zram-generator.conf.d/10-nova.conf: zstd, the size of memory, before any disk.
+  zram_on zstd
+}
+
+# zram_on <algorithm> [recompression algorithm]: swap on zram, the size of
+# memory, before any disk, set up anew.
+zram_on() {
   modprobe zram
-  echo zstd >/sys/block/zram0/comp_algorithm
+  swapoff /dev/zram0 2>/dev/null
+  echo 1 >/sys/block/zram0/reset
+  echo "$1" >/sys/block/zram0/comp_algorithm || return
+  [[ -z ${2:-} ]] || echo "algo=$2 priority=1" >/sys/block/zram0/recomp_algorithm || return
   awk '/MemTotal/ { print $2 "K" }' /proc/meminfo >/sys/block/zram0/disksize
   mkswap -q /dev/zram0 >/dev/null && swapon -p 100 /dev/zram0
 }
@@ -149,12 +158,21 @@ memory_setup() {
 vmstat() { awk -v k="$1" '$1 == k { print $2 }' /proc/vmstat; }
 psi_ms() { awk -F'total=' -v k="$1" '$0 ~ "^" k { print int($2 / 1000) }' /proc/pressure/memory; }
 
-memory_run() { # ttl<ms>:<MiB> round
-  local ttl=${1%%:*} hog=${1#*:}
+memory_run() { # ttl<ms>:<MiB>[+thp<mode>] round
+  local ttl=${1%%:*} hog=${1#*:} thp=always token
   ttl=${ttl#ttl}
+  for token in $(tr + ' ' <<<"${hog#*+}"); do
+    case $token in
+      thpalways | thpmadvise | thpnever) thp=${token#thp} ;;
+      *) [[ $token == "$hog" ]] || { echo "latency-check: unknown token $token"; return; } ;;
+    esac
+  done
+  hog=${hog%%+*}
+  echo "$thp" >/sys/kernel/mm/transparent_hugepage/enabled
   echo 3 >/proc/sys/vm/drop_caches
   echo "$ttl" >/sys/kernel/mm/lru_gen/min_ttl_ms
-  local kills; kills=$(vmstat oom_kill)
+  local kills thps; kills=$(vmstat oom_kill)
+  thps="$(vmstat thp_fault_alloc) $(vmstat thp_split_page) $(vmstat compact_stall)"
   start_build app/build
   in_group app/hog "$probe" hog --mib "$hog" --touch-percent 20 --burst-mib 256 --burst-ms 2000 \
     --secs $((secs + 8)) >"$TMPDIR/H.json" 2>/dev/null &
@@ -172,6 +190,10 @@ memory_run() { # ttl<ms>:<MiB> round
   local line
   line="build_cpu_ms=$(($(usage_ms app/build) - before)) majflt=$(($(vmstat pgmajfault) - faults))"
   line+=" pswpin=$(($(vmstat pswpin) - swapins)) psi_some_ms=$(($(psi_ms some) - some)) psi_full_ms=$(($(psi_ms full) - full))"
+  line+=" $(awk -v before="$thps" 'BEGIN { split(before, b, " ") }
+    $1 == "thp_fault_alloc" { a = $2 - b[1] } $1 == "thp_split_page" { p = $2 - b[2] } $1 == "compact_stall" { c = $2 - b[3] }
+    END { printf "thp_faults=%d thp_splits=%d compact_stalls=%d", a, p, c }' /proc/vmstat)"
+  line+=" huge_mib=$(awk '/AnonHugePages/ { print int($2 / 1024) }' /proc/meminfo)"
   wait $h
   stop_build
   local killed
@@ -245,29 +267,60 @@ io_run() { # config round
 
 # --- net ---------------------------------------------------------------------
 
+# The sender (a) reaches the receiver (b) through a router (r).
 net_setup() {
   modprobe tcp_bbr
   modprobe sch_netem
+  modprobe sch_fq
   ip link set lo up
-  ip netns add a
-  ip netns add b
-  ip link add va netns a type veth peer name vb netns b
+  local ns
+  for ns in a r b; do ip netns add $ns; ip -n $ns link set lo up; done
+  ip link add va netns a type veth peer name ra netns r
+  ip link add rb netns r type veth peer name vb netns b
   ip -n a addr add 10.9.0.1/24 dev va
-  ip -n b addr add 10.9.0.2/24 dev vb
-  for ns in a b; do ip -n $ns link set lo up; done
-  ip -n a link set va up
-  ip -n b link set vb up
+  ip -n r addr add 10.9.0.254/24 dev ra
+  ip -n r addr add 10.9.1.254/24 dev rb
+  ip -n b addr add 10.9.1.2/24 dev vb
+  for dev in a:va r:ra r:rb b:vb; do ip -n "${dev%:*}" link set "${dev#*:}" up; done
+  ip -n a route add default via 10.9.0.254
+  ip -n b route add default via 10.9.1.254
+  ip netns exec r sysctl -q -w net.ipv4.ip_forward=1
   ip netns exec b iperf3 -s -D
   sleep 0.5
 }
 
-net_run() { # <cc>:<loss> round
-  local cc=${1%%:*} loss=${1#*:}
-  tc -n a qdisc replace dev va root netem delay 25ms rate 50mbit limit 1000 loss "$loss%"
+net_run() { # <cc>:<loss>[:<qdisc>[+local]] round
+  local cc=${1%%:*} rest=${1#*:} loss qdisc='' local='' token
+  loss=${rest%%:*}
+  [[ $rest != *:* ]] || for token in $(tr + ' ' <<<"${rest#*:}"); do
+    case $token in
+      fq) qdisc=fq ;;
+      fqcodel) qdisc=fq_codel ;;
+      local) local=1 ;;
+      *) echo "latency-check: unknown token $token"; return ;;
+    esac
+  done
+  local slow="delay 25ms rate 50mbit limit 1000 loss $loss%"
+  tc -n a qdisc del dev va root 2>/dev/null
+  tc -n r qdisc del dev rb root 2>/dev/null
   tc -n b qdisc replace dev vb root netem delay 25ms
-  ip netns exec a ping -i 0.1 -c $((secs * 10)) 10.9.0.2 >"$TMPDIR/ping" 2>&1 &
+  if [[ -z $qdisc ]]; then
+    # shellcheck disable=SC2086 # the words of netem's settings
+    tc -n a qdisc replace dev va root netem $slow
+  elif [[ -n $local ]]; then
+    # The sender's own device is the slow link: its rate, and the qdisc under it.
+    tc -n a qdisc replace dev va root handle 1: htb default 1
+    tc -n a class add dev va parent 1: classid 1:1 htb rate 50mbit
+    tc -n a qdisc add dev va parent 1:1 "$qdisc"
+    tc -n r qdisc replace dev rb root netem delay 25ms loss "$loss%"
+  else
+    tc -n a qdisc replace dev va root "$qdisc"
+    # shellcheck disable=SC2086
+    tc -n r qdisc replace dev rb root netem $slow
+  fi
+  ip netns exec a ping -i 0.1 -c $((secs * 10)) 10.9.1.2 >"$TMPDIR/ping" 2>&1 &
   local p=$!
-  ip netns exec a iperf3 -c 10.9.0.2 -C "$cc" -t "$secs" >"$TMPDIR/iperf" 2>&1
+  ip netns exec a iperf3 -c 10.9.1.2 -C "$cc" -t "$secs" >"$TMPDIR/iperf" 2>&1
   wait $p
   local sent rtt
   sent=$(awk '/sender$/ { for (i = 1; i <= NF; i++) if ($i ~ /bits\/sec/) { v = $(i - 1); u = $i }
@@ -275,6 +328,170 @@ net_run() { # <cc>:<loss> round
   rtt=$(grep -o 'time=[0-9.]*' "$TMPDIR/ping" | cut -d= -f2 | sort -n |
     awk '{ a[NR] = $1 } END { printf "ping_p50_ms=%d ping_p99_ms=%d", a[int(NR * 0.5) + 1], a[int(NR * 0.99) + 1] }')
   echo "RESULT net $1 $2 $sent $rtt"
+}
+
+# --- idle --------------------------------------------------------------------
+
+idle_setup() { setup_memory; dmesg | awk '/NMI watchdog/ && !n++ { print "NOTE " $0 }'; }
+
+# Interrupts so far, all CPUs together: every one (each wakes a CPU that is
+# idle), or those of one row of /proc/interrupts.
+interrupts() {
+  awk -v row="${1:-}" -v n="$(nproc)" 'NR > 1 && (row == "" || $1 == row ":") {
+    for (i = 2; i <= n + 1 && $i ~ /^[0-9]+$/; i++) s += $i } END { print s + 0 }' /proc/interrupts
+}
+
+idle_run() { # config round
+  local token
+  sysctl -q -w kernel.nmi_watchdog=1 vm.stat_interval=1
+  for token in ${1//+/ }; do
+    case $token in
+      base) ;;
+      nmi0) sysctl -q -w kernel.nmi_watchdog=0 ;;
+      stat[0-9]*) sysctl -q -w vm.stat_interval="${token#stat}" ;;
+      *) echo "latency-check: unknown token $token"; return ;;
+    esac
+  done
+  sleep 3
+  local all timer nmi
+  cp /proc/interrupts "$TMPDIR/interrupts"
+  all=$(interrupts) timer=$(interrupts LOC) nmi=$(interrupts NMI)
+  sleep "$secs"
+  all=$(($(interrupts) - all)) timer=$(($(interrupts LOC) - timer)) nmi=$(($(interrupts NMI) - nmi))
+  # Which rows woke the CPUs, a second, for the console only.
+  awk -v n="$(nproc)" -v s="$secs" 'FNR > 1 { t = 0; for (i = 2; i <= n + 1 && $i ~ /^[0-9]+$/; i++) t += $i
+    if (NR == FNR) was[$1] = t; else if (t > was[$1]) printf "%s%.1f ", $1, (t - was[$1]) / s }
+    END { print "" }' "$TMPDIR/interrupts" /proc/interrupts | sed "s/^/ROWS idle $1 $2 /"
+  # perf's own figure is in microseconds a call, to three places.
+  local call
+  call=$(perf bench syscall basic 2>/dev/null | awk '/usecs\/op/ { printf "%d", $1 * 1000 }')
+  echo "RESULT idle $1 $2 wakeups_s=$(awk -v a=$all -v s="$secs" 'BEGIN { printf "%.1f", a / s }')" \
+    "timer_s=$(awk -v a=$timer -v s="$secs" 'BEGIN { printf "%.1f", a / s }')" \
+    "nmi_s=$(awk -v a=$nmi -v s="$secs" 'BEGIN { printf "%.2f", a / s }') syscall_ns=${call:-0}"
+}
+
+# --- zram --------------------------------------------------------------------
+
+zram_setup() {
+  sysctl -q -p "$repo/data/systemd/sysctl.d/90-nova.conf"
+  awk '$1 == "w!" { print $2, $7 }' "$repo/data/systemd/tmpfiles.d/nova-huge-pages.conf" |
+    while read -r path value; do echo "$value" >"$path"; done
+  setup_disk noatime
+  setup_groups
+  echo +memory >$CG/app/cgroup.subtree_control
+  mkdir -p /dev/shm
+  mount -t tmpfs -o size=1g tmpfs /dev/shm
+  ln -s /proc/self/fd /dev/fd
+}
+
+# The programs, in app/hog: Chromes with a page open each, and a Python holding the
+# package databases and the ad block lists, each line an object of its own,
+# eight times over (zram compresses a page alone, so the copies do not help).
+zram_load() {
+  local pages=("file://$repo/site/index.html" file:///usr/share/doc/ffmpeg/ffmpeg-all.html
+    file:///usr/share/doc/bash/bashref.html file:///usr/share/doc/lua/manual.html
+    file:///usr/share/doc/fontconfig/fontconfig-devel.html)
+  local page n=0
+  # Headless Chrome opens one page: a browser of its own for each.
+  for page in "${pages[@]}"; do
+    rm -rf "/mnt/chrome$n"
+    in_group app/hog setsid google-chrome-stable --headless=new --no-sandbox --disable-gpu --no-first-run \
+      --user-data-dir="/mnt/chrome$n" "$page" >>"$TMPDIR/chrome.log" 2>&1 &
+    n=$((n + 1))
+  done
+  in_group app/hog setsid python3 -I -c '
+import sys, tarfile, time
+held = []
+for _ in range(8):
+    for db in ("core", "extra", "multilib"):
+        with tarfile.open(f"/var/lib/pacman/sync/{db}.db") as t:
+            for m in t:
+                if m.isfile():
+                    held.append({k: v.split("\n") for k, _, v in (f.partition("%\n") for f in t.extractfile(m).read().decode().split("\n\n%")) if v})
+    for name in sys.argv[1:]:
+        held.append([tuple(line.split("##")) for line in open(name, encoding="utf-8")])
+time.sleep(3600)
+' "$repo"/src/adblock/lists/*.txt >/dev/null 2>&1 &
+  sleep 45
+}
+
+# The swapped-out pages of these processes, read back one at a time through
+# /proc/<pid>/mem, and then again now that they are in: what each read took.
+swapin() {
+  python3 -I - "$@" <<'PY'
+import os, struct, sys, time
+pages = []
+for pid in sys.argv[1:]:
+    try:
+        maps = open(f"/proc/{pid}/maps").read().splitlines()
+        pagemap = os.open(f"/proc/{pid}/pagemap", os.O_RDONLY)
+        mem = os.open(f"/proc/{pid}/mem", os.O_RDONLY)
+    except OSError:
+        continue
+    for line in maps:
+        span, perms = line.split()[:2]
+        if perms[0] != "r":
+            continue
+        low, high = (int(x, 16) for x in span.split("-"))
+        entries = os.pread(pagemap, (high - low) // 4096 * 8, low // 4096 * 8)
+        for i, (entry,) in enumerate(struct.iter_unpack("Q", entries)):
+            if entry >> 62 & 1:
+                pages.append((mem, low + i * 4096))
+def read_all():
+    took = []
+    for mem, at in pages:
+        began = time.perf_counter_ns()
+        try:
+            os.pread(mem, 4096, at)
+        except OSError:
+            continue
+        took.append(time.perf_counter_ns() - began)
+    return sorted(took)
+out, back = read_all(), read_all()
+if out and back:
+    base = back[len(back) // 2]
+    print(f"read_pages={len(out)} read_p50_us={(out[len(out) // 2] - base) / 1000:.1f}"
+          f" read_p99_us={(out[len(out) * 99 // 100] - base) / 1000:.1f}"
+          f" read_mean_us={(sum(out) - sum(back)) / len(out) / 1000:.1f}")
+PY
+}
+
+# zram's mm_stat: what it holds (MiB) and the memory that takes.
+zram_held() { awk '{ printf "%d %d", $1 / 1048576, $3 / 1048576 }' /sys/block/zram0/mm_stat; }
+
+zram_run() { # <algorithm>[+<recompression algorithm>] round
+  local algo=${1%%+*} recomp=''
+  [[ $1 != *+* ]] || recomp=${1#*+}
+  zram_on "$algo" "$recomp" || { echo "latency-check: zram has no $1"; return; }
+  zram_load
+  local pids anon began ended held used line
+  pids=$(cat $CG/app/hog/cgroup.procs)
+  anon=$(awk '$1 == "anon" { print $2 }' $CG/app/hog/memory.stat)
+  began=$(date +%s%N)
+  echo "$anon swappiness=200" >$CG/app/hog/memory.reclaim 2>/dev/null || echo "$anon" >$CG/app/hog/memory.reclaim 2>/dev/null
+  ended=$(date +%s%N)
+  read -r held used <<<"$(zram_held)"
+  # How many of each program ran: Chrome's processes, and the Python.
+  local names
+  names=$(xargs -I{} cat /proc/{}/comm <$CG/app/hog/cgroup.procs 2>/dev/null)
+  line="chrome=$(grep -c chrome <<<"$names") python=$(grep -c python <<<"$names")"
+  grep -q chrome <<<"$names" || tail -n 5 "$TMPDIR/chrome.log" | sed 's/^/NOTE chrome: /'
+  line+=" anon_mib=$((anon >> 20)) out_mib=$held zram_mib=$used out_ms=$(((ended - began) / 1000000))"
+  line+=" ratio=$(awk -v h="$held" -v u="$used" 'BEGIN { printf "%.2f", u ? h / u : 0 }')"
+  if [[ -n $recomp ]]; then
+    echo all >/sys/block/zram0/idle
+    began=$(date +%s%N)
+    echo type=idle >/sys/block/zram0/recompress
+    ended=$(date +%s%N)
+    read -r held used <<<"$(zram_held)"
+    line+=" recomp_ms=$(((ended - began) / 1000000)) recomp_zram_mib=$used"
+    line+=" recomp_ratio=$(awk -v h="$held" -v u="$used" 'BEGIN { printf "%.2f", u ? h / u : 0 }')"
+  fi
+  # shellcheck disable=SC2086 # one pid a word
+  line+=" $(swapin $pids)"
+  echo 1 >$CG/app/hog/cgroup.kill
+  for _ in $(seq 50); do [[ -s $CG/app/hog/cgroup.procs ]] || break; sleep 0.2; done
+  echo "RESULT zram $1 $2 $line"
 }
 
 # --- run ---------------------------------------------------------------------
