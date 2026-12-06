@@ -132,9 +132,9 @@ Usage: nova power [command] [args]
 
 status, switch, run, prefer and a bare gpu-mode need no privileges; every other
 command requires root.
-The policy is applied on plug and unplug, at boot, after resume, and by a
-retry timer two minutes after each of those and after a card that would not
-go where it was sent, until it does.
+The policy is applied on plug and unplug, at boot and after resume; a card
+that would not go where it was sent is tried again two minutes later, until
+it does.
 USAGE
 }
 
@@ -1173,6 +1173,21 @@ GPU_MANUAL_OFF=${GPU_MANUAL_OFF:-/run/nova-power.gpu-manual-off}
 # from the runs on AC that are none: every resume, a Mains uevent with no
 # change. Only a plug-in clears what a hand chose.
 POWER_SOURCE_STATE=${POWER_SOURCE_STATE:-/run/nova-power.source}
+# A charger plugged in or out, or a desk's hub or display that may change
+# the side: 99-nova-power.rules touches it for each charger, and
+# policy_again for the rest, and nova-power.path starts the policy (auto)
+# while it is there, after a run too. auto takes it as it starts, so one
+# that lands while a run goes is the next run's: a start of the unit, all
+# there was before, was merged by systemd into the run under way and lost,
+# and the GPU's run two minutes after every run of the policy was what
+# found that side never applied.
+POWER_EVENT=/run/nova-power.event
+((EUID == 0)) || POWER_EVENT=${NOVA_POWER_EVENT:-$POWER_EVENT}
+policy_again() {
+  : 2>/dev/null >"$POWER_EVENT"
+  # For a boot before the path unit runs, as the udev rule does.
+  systemctl --no-block start nova-power.service 2>/dev/null
+}
 
 # The power mode each side starts in: full power plugged in, Power Saver on
 # battery (nova-power-profile). Set at a change of side, before the file
@@ -1725,7 +1740,7 @@ display_changed() {
   for dev in "$SYS_USB"/*-*; do
     [[ ${dev##*/} != *:* && -e $dev/idVendor ]] || continue
     if usb_behind_powered_hub "$dev" && usb_input "$dev"; then
-      systemctl --no-block start nova-power.service 2>/dev/null
+      policy_again
       return 0
     fi
   done
@@ -1824,7 +1839,7 @@ usb_added() { # <device, 3-4>
   grep -qx "${connector##*/}" <<<"$(usb_c_sinks)" || return 0
   [[ -r $POWER_SOURCE_STATE ]] && read -r last <"$POWER_SOURCE_STATE"
   [[ $last == battery ]] || return 0
-  systemctl --no-block start nova-power.service 2>/dev/null
+  policy_again
   return 0
 }
 
@@ -2638,9 +2653,9 @@ gpu-auto)
   # profile is never overwritten behind your back. A card still in use is no
   # failure: the log says who holds it, and the timer tries again.
   #
-  # It also catches a plug event that was lost: one that lands as an `auto`
-  # run finishes is merged into it by systemd and never applied, and then the
-  # whole policy, not the GPU alone, is on the wrong side until the next edge.
+  # It also catches a side never applied, with the whole policy rather than
+  # the GPU alone: a plug event is the next run's by nova-power.path, but the
+  # side can change with no event at all (USB_C_CHARGER set under it).
   if on_ac; then source_now=ac; else source_now=battery; fi
   source_last=''
   [[ -r $POWER_SOURCE_STATE ]] && read -r source_last <"$POWER_SOURCE_STATE"
@@ -2678,7 +2693,10 @@ auto)
   # A plug event that lands while this runs is merged into this run by systemd
   # (the udev rule starts the same oneshot), not queued after it. So the source
   # is read again at the end, and the policy applied again if it changed; three
-  # rounds at most, for an adapter that will not make up its mind.
+  # rounds at most, for an adapter that will not make up its mind. One that
+  # lands as it ends leaves POWER_EVENT, taken here, for nova-power.path to
+  # start the next run.
+  rm -f "$POWER_EVENT"
   for _ in 1 2 3; do
     usb_c_settle
     if on_ac; then source_was=ac; else source_was=battery; fi
@@ -2687,10 +2705,6 @@ auto)
     if on_ac; then source_now=ac; else source_now=battery; fi
     [[ $source_now != "$source_was" ]] || break
   done
-  # And a look two minutes on, which gpu-auto makes: a plug event that lands
-  # as this run ends is merged into it all the same, too late to be read, and
-  # only that look finds its source never applied.
-  gpu_retry_later
   exit "$status"
   ;;
 post-hibernate)

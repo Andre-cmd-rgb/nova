@@ -44,6 +44,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `/usr/lib/nova/bin/nova-power`, `/usr/lib/nova/nova-powerd` | the policy and the governor |
 | `nova-power.service`, `nova-powerd.service` | enabled by the package, each with `ConditionFirmware=smbios-field(product_version $= "ThinkPad P1 Gen 4i")` |
 | `nova-power-gpu.timer` | the GPU retry, started by `nova-power` when there is something to retry (fact 7), and DMI-guarded the same way |
+| `nova-power.path` | the policy again for a charger plugged in or out while a run went, while `/run/nova-power.event` is there (fact 7); enabled by the package, DMI-guarded the same way |
 | `nova-power-gpu.path` | the GPU half for a display that may have come or gone, while `/run/nova-power.dgpu-event` is there (fact 62); enabled by the package, DMI-guarded the same way |
 | `nova-power-gpu-logout@.service` | the GPU half again once the desktop holding the card ends, started by `nova-power` for its PID (fact 62), DMI-guarded the same way |
 | `99-nova-power.rules` | plug and unplug re-apply the policy, on the mains supply and on the USB-C ports' (fact 59); a USB device plugged in on battery alone may autosuspend (fact 54), and a display connected or disconnected on any card runs the policy again for the input in a monitor's or a dock's hub (`display-changed`) (both DMI-matched); a display plugged into or out of the discrete card, anything plugged into USB-C, a Thunderbolt device authorised, and what a display came on unplugged, run its GPU half where the policy has run (`/run/nova-power.source`, fact 62) |
@@ -144,9 +145,14 @@ shown by the model (`nova-hw-detect`), not by counting GPUs: a count with
 refuses while anything holds the card, rather than pulling it from under a
 running program. A plug event is one edge that never repeats, so
 `nova-power-gpu.timer` retries 2 min later, GPU only, never touching the
-profile, and again after each retry that fails; also once 2 min after every
-run of the whole policy, which finds a plug event merged into that run. It
-used to fire every 2 min all day, the card in place or not.
+profile, and again after each retry that fails. It used to fire every 2 min
+all day, the card in place or not, and later once 2 min after every run of
+the whole policy, for a plug event merged into that run (twice on
+2026-12-05 it found the side never applied). That one is
+`nova-power.path`'s now, at once: the udev rule puts down
+`/run/nova-power.event` before it starts the run, the run takes the file as
+it starts, and the path unit starts the policy again when a run ends with
+the file there.
 
 **8. Use `nova power run`, not `prime-run`.** The session hides the NVIDIA
 EGL vendor and Vulkan ICD; `prime-run` does not know to restore them. Steam
@@ -1469,10 +1475,10 @@ takes the discrete card only if a display was found on it by then (fact
 login.
 
 Left as it is: the governor follows a plug event only once `nova-power`
-has applied it. A plug event whose run is lost (one that lands as an
-`auto` run ends is merged into it by systemd) leaves it on the old side
-until `gpu-auto`'s look two minutes on, where before 12-05 it read the
-mains supply at its next poll. Reading the supplies again in the governor
+has applied it. A plug event that lands as an `auto` run ends, merged into
+it by systemd, left it on the old side until `gpu-auto`'s look two minutes
+on, where before 12-05 it read the mains supply at its next poll; since
+12-07 the run after it comes at once (`nova-power.path`, fact 7). Reading the supplies again in the governor
 would be a second copy of the rule, and the two copies are what disagreed
 that evening.
 
