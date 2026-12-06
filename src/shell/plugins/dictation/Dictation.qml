@@ -514,13 +514,17 @@ Item {
     }
   }
 
+  // Whether the wave runs through the bars. Not read-only, for
+  // tests/qml/lib/PillSizes.qml, which holds it still to measure it.
+  property bool waving: phase === "listening" || phase === "transcribing"
+
   NumberAnimation on wave {
     from: 0
     to: 2 * Math.PI
     // style-values: the wave's own pace, one swing through the bars
     duration: 1100
     loops: Animation.Infinite
-    running: root.phase === "listening" || root.phase === "transcribing"
+    running: root.waving
   }
 
   IpcHandler {
