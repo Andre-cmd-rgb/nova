@@ -7,14 +7,19 @@ import qs.Commons
 import qs.Commons as Commons
 import "plugins/settings" as Settings
 
-// Settings → Appearance's background tiles against stubs of nova-theme and
-// the file picker: Nova's wallpapers, then "Your pictures"; the one in use
-// outlined in the accent, and only that one, the outline following a new
-// pick; a tile chosen sets its picture. Add… opens the picker on its own,
-// not among Settings' commands, which run one at a time, and only then asks
-// for the pictures chosen to be added, the first set; a cancel adds nothing,
-// and a picker that cannot open is said. The backgrounds are kept
-// (Commons/Backgrounds.qml): a page made again shows them at once, each
+// Settings → Appearance's backgrounds against stubs of nova-theme and the
+// file picker, with Nova's twelve themes, in even grids whose rows are full
+// at any width: the themes six across (four on the welcome's narrower page);
+// BACKGROUND the current theme's own four (the wordmark, then its three
+// wallpapers); NOVA all 36 of Nova's wallpapers, six rows of six, each
+// theme's three together in the order of the themes, which a change of theme
+// leaves as it is; then YOUR PICTURES. The theme and the background in use
+// have the accent's ring, and no other tile has, the ring following a new
+// pick; a tile chosen sets its picture. Add Pictures… opens the picker on
+// its own, not among Settings' commands, which run one at a time, and only
+// then asks for the pictures chosen to be added, the first set; a cancel
+// adds nothing, and a picker that cannot open is said. The backgrounds are
+// kept (Commons/Backgrounds.qml): a page made again shows them at once, each
 // tile its tile's thumbnail (the thumbnail, from a nova-theme that sends
 // none), and an answer the same as the last leaves the tiles as they are.
 // A thumbnail or a tile that is not a file in nova-theme's thumbnails
@@ -24,18 +29,55 @@ ShellRoot {
   id: test
 
   readonly property string home: Quickshell.env("HOME")
+  readonly property var themeNames: ["adaptive", "catppuccin", "catppuccin-latte", "everforest", "flexoki-light",
+    "gruvbox", "kanagawa", "miasma", "nord", "rose-pine", "tokyo-night", "white"]
+  readonly property var designs: ["", "+wave", "+depth"]
+  // All of Nova's wallpapers in the order NOVA shows them, whichever theme.
+  readonly property var novaOrder: {
+    var files = []
+    themeNames.forEach(t => { files = files.concat(designs.map(d => "/n/" + t + d + ".jpg")) })
+    return files
+  }
   readonly property string thumbnails: (Quickshell.env("XDG_STATE_HOME") || home + "/.local/state") + "/nova/thumbnails/"
   readonly property string thumb: thumbnails + "0123456789abcdef.jpg"
   readonly property string tileFile: thumbnails + "0123456789abcdef.tile.jpg"
   property var commands: []
   property var failures: []
+  property var saved: null
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
-  // Which writing of the list this is: the first, the one with thumbnails,
-  // then the shorter.
-  property int writing: 0
-  FileView { id: listFile; path: test.home + "/bg-list"; printErrors: false; onSaved: [test.listed, test.relisted, test.shortened][test.writing]() }
+  // nova-theme's list for <theme>, in its order: the theme's three
+  // wallpapers, its wordmark, the other themes' three each, then the user's
+  // picture. No thumbnails (nova-theme could make none): each tile says its
+  // name.
+  function listFor(theme) {
+    const row = (path, kind, file) => path + "\t\t" + kind + "\t" + file + "\n"
+    const three = t => designs.map(d => row("/n/" + t + d + ".jpg", "nova", "/n/" + t + d + ".jpg")).join("")
+    return three(theme)
+      + row("/s/" + theme + "/backgrounds/nova.svg", "nova", "/r/" + theme + "/nova.svg")
+      + themeNames.filter(t => t !== theme).map(three).join("")
+      + row(test.home + "/Pictures/Wallpapers/sea.jpg", "user", "/p/sea.jpg")
+  }
+  function appearance(theme, background) {
+    return { theme: theme, background: background, themes: themeNames.map(name => ({ name: name })) }
+  }
+  // <next> once nova-theme's stub answers with <text>.
+  function write(text, next) {
+    saved = next
+    listFile.setText(text)
+  }
+  // <next> once nova-theme's stub answers with <theme>'s list.
+  function list(theme, next) {
+    write(listFor(theme), next)
+  }
+
+  FileView {
+    id: listFile
+    path: test.home + "/bg-list"
+    printErrors: false
+    onSaved: { const next = test.saved; test.saved = null; if (next) next() }
+  }
   // A picture for the thumbnails and the tiles, in nova-theme's thumbnails
   // folder, and one elsewhere.
   Process {
@@ -54,27 +96,47 @@ ShellRoot {
     id: loader
     active: false
     sourceComponent: Settings.ThemeView {
-      width: 700
-      appearance: ({ theme: "nord", background: "/n/nord.jpg", themes: [{ name: "nord" }] })
+      width: 780
+      appearance: test.appearance("nord", "/n/nord.jpg")
       onCommand: function (argv, changes) { test.commands = test.commands.concat([argv.join(" ")]) }
       onFailed: function (message) { test.failures = test.failures.concat([message]) }
     }
   }
 
-  function all(item, name, found) {
+  function all(item, ok, found) {
     found = found || []
     if (!item) return found
-    if (item.objectName === name) found.push(item)
+    if (ok(item)) found.push(item)
     const kids = item.children || []
-    for (let i = 0; i < kids.length; i++) all(kids[i], name, found)
+    for (let i = 0; i < kids.length; i++) all(kids[i], ok, found)
     return found
   }
-  function tiles() { return all(view, "background-tile") }
-  function tile(file) { return tiles().find(t => t.modelData.file === file) }
-  function outline(t) { return all(t, "outline")[0] }
-  function outlined(t) {
-    const o = outline(t)
-    return o.border.width === Style.chosenBorderWidth && Qt.colorEqual(o.border.color, Commons.Color.accent)
+  function named(item, name) { return all(item, i => i.objectName === name) }
+  function grid(name) { return named(view, name)[0] }
+  function tiles(name) { return named(grid(name), "background-tile") }
+  function allTiles() { return named(view, "background-tile") }
+  function files(name) { return tiles(name).map(t => t.modelData.file) }
+  function tile(name, file) { return tiles(name).find(t => t.modelData.file === file) }
+  function ringed(item) { return named(item, "ring").filter(r => r.visible && r.parent === item).length === 1 }
+  function ringedFiles() {
+    return named(view, "background-tile").filter(ringed).map(t => t.modelData.file)
+  }
+  function ringedThemes() {
+    return named(view, "theme-tile").filter(ringed).map(t => t.modelData.name)
+  }
+  // How many tiles each row of a grid has, top to bottom.
+  function rows(g) {
+    g.forceLayout()
+    const count = {}
+    for (let i = 0; i < g.children.length; i++) {
+      const c = g.children[i]
+      if (c.visible && c.width > 0) count[c.y] = (count[c.y] || 0) + 1
+    }
+    return Object.keys(count).map(Number).sort((a, b) => a - b).map(y => count[y])
+  }
+  function full(g, columns, n) {
+    const r = rows(g)
+    return g.columns === columns && r.length === n / columns && r.every(k => k === columns)
   }
 
   // <next> once <ready> holds, looked at every 50 ms for up to 5 s.
@@ -111,33 +173,88 @@ ShellRoot {
     Qt.quit()
   }
 
-  Component.onCompleted: listFile.setText(
-    // No thumbnails (nova-theme could make none): each tile says its name.
-    "/n/nord.jpg\t\tnova\t/n/nord.jpg\n"
-    + "/n/white.jpg\t\tnova\t/n/white.jpg\n"
-    + test.home + "/Pictures/Wallpapers/sea.jpg\t\tuser\t/p/sea.jpg\n")
-
-  function listed() {
+  Component.onCompleted: list("nord", () => {
     loader.active = true
-    when(() => tiles().length === 3, shown, "the three backgrounds are tiles")
+    when(() => named(view, "background-tile").length === 4 + 36 + 1, shown, "the backgrounds are tiles")
+  })
+
+  // Settings reads its state again after a command, a new appearance with
+  // the same theme and background: the tiles it has stay (looked at a moment
+  // later, when tiles made anew would have taken the old ones' place).
+  function shown() {
+    const first = tiles("nova-backgrounds")[0]
+    view.appearance = Object.assign(appearance("nord", "/n/nord.jpg"), { font: "Noto Sans Mono" })
+    when(() => true, () => {
+      check(tiles("nova-backgrounds").length === 36 && tiles("nova-backgrounds")[0] === first,
+        "Settings reading its state again, with the same theme and background, keeps the tiles it has")
+      laidOut()
+    }, "")
   }
 
-  function shown() {
-    check(all(view, "yours")[0].text === "Your pictures", "the user's pictures are captioned \"Your pictures\"")
-    check(outlined(tile("/n/nord.jpg")) && !outlined(tile("/n/white.jpg")) && !outlined(tile("/p/sea.jpg")),
-      "the background in use is outlined in the accent, and no other")
-    check(outline(tile("/n/white.jpg")).border.width === 1, "the others have a hairline")
-    tile("/n/nord.jpg").choose()
-    tile("/p/sea.jpg").choose()
+  function laidOut() {
+    check(full(grid("themes"), 6, 12), "the twelve themes are two full rows of six")
+    check(JSON.stringify(files("theme-backgrounds")) === JSON.stringify(["/r/nord/nova.svg", "/n/nord.jpg", "/n/nord+wave.jpg", "/n/nord+depth.jpg"])
+      && full(grid("theme-backgrounds"), 4, 4),
+      "BACKGROUND is the current theme's wordmark and its three wallpapers, in a row: " + files("theme-backgrounds"))
+    check(full(grid("nova-backgrounds"), 6, 36), "NOVA is all 36 of Nova's wallpapers, six full rows of six: " + rows(grid("nova-backgrounds")))
+    check(JSON.stringify(files("nova-backgrounds")) === JSON.stringify(novaOrder),
+      "NOVA has each theme's three together, in the order of the themes, so a row is two whole themes")
+    check(JSON.stringify(files("your-backgrounds")) === JSON.stringify(["/p/sea.jpg"])
+      && all(view, i => i.text === "YOUR PICTURES" && i.visible).length === 1,
+      "the user's pictures are under YOUR PICTURES")
+
+    // Every row full however wide the page is: fewer columns on a narrow
+    // one (the welcome's), never more than six on a wide one.
+    const widths = [[502, 4, 3], [640, 4, 3], [780, 6, 6], [1400, 6, 6], [2600, 6, 6]]
+    widths.forEach(([width, themes, nova]) => {
+      view.width = width
+      check(full(grid("themes"), themes, 12) && full(grid("nova-backgrounds"), nova, 36)
+        && full(grid("theme-backgrounds"), 4, 4),
+        width + " wide: the themes " + themes + " across and NOVA " + nova + " across, every row full")
+    })
+    view.width = 780
+    const nova = tiles("nova-backgrounds")
+    check(nova.every(t => t.width === nova[0].width && t.height === nova[0].height && Math.abs(t.width / t.height - 1.6) < 0.02),
+      "every tile of a grid is as large, 16:10")
+
+    check(JSON.stringify(ringedFiles()) === JSON.stringify(["/n/nord.jpg", "/n/nord.jpg"]),
+      "the background in use is ringed in the accent (in BACKGROUND and NOVA), and no other: " + ringedFiles())
+    const ring = named(tile("nova-backgrounds", "/n/nord.jpg"), "ring")[0]
+    check(Qt.colorEqual(ring.border.color, Commons.Color.accent) && ring.border.width === Style.chosenBorderWidth
+      && ring.x < -ring.border.width && ring.width > tile("nova-backgrounds", "/n/nord.jpg").width + 2 * ring.border.width,
+      "the ring is the accent's, a gap out from the tile")
+    check(JSON.stringify(ringedThemes()) === JSON.stringify(["nord"]), "the theme in use is ringed, and no other: " + ringedThemes())
+    check(named(view, "outline").every(o => o.border.width === 1), "every tile has a hairline")
+
+    tile("nova-backgrounds", "/n/nord.jpg").choose()
+    tile("your-backgrounds", "/p/sea.jpg").choose()
     check(commands.length === 1 && commands[0] === "nova-theme bg set " + test.home + "/Pictures/Wallpapers/sea.jpg",
       "a tile chosen sets its picture; the one in use sets nothing: " + JSON.stringify(commands))
-    view.appearance = ({ theme: "nord", background: "/p/sea.jpg", themes: [{ name: "nord" }] })
-    check(outlined(tile("/p/sea.jpg")) && !outlined(tile("/n/nord.jpg")), "the outline follows the new pick")
+    view.appearance = appearance("nord", "/p/sea.jpg")
+    check(JSON.stringify(ringedFiles()) === JSON.stringify(["/p/sea.jpg"]), "the ring follows the new pick: " + ringedFiles())
+
+    // Another theme: its own in BACKGROUND, NOVA as it was.
+    list("white", () => {
+      view.appearance = appearance("white", "/p/sea.jpg")
+      when(() => files("theme-backgrounds")[0] === "/r/white/nova.svg" && named(view, "background-tile").length === 41, () => {
+        check(JSON.stringify(files("theme-backgrounds")) === JSON.stringify(["/r/white/nova.svg", "/n/white.jpg", "/n/white+wave.jpg", "/n/white+depth.jpg"]),
+          "BACKGROUND follows the theme: " + files("theme-backgrounds"))
+        check(JSON.stringify(files("nova-backgrounds")) === JSON.stringify(novaOrder) && full(grid("nova-backgrounds"), 6, 36),
+          "NOVA stays in the same order, six rows of six, when the theme changes")
+        check(JSON.stringify(ringedThemes()) === JSON.stringify(["white"]) && JSON.stringify(ringedFiles()) === JSON.stringify(["/p/sea.jpg"]),
+          "the rings mark the new theme and the background still in use")
+        addPictures()
+      }, "the list is read again for the new theme")
+    })
+  }
+
+  function addPictures() {
     commands = []
     picked.setText("/home/ann/a b.jpg\n/home/ann/--c.png\n")
-    const add = all(view, "add")[0]
+    const add = named(view, "add")[0]
+    check(add.text === "Add Pictures…", "Add Pictures… is under the user's pictures")
     add.clicked()
-    when(() => add.text === "Adding…" && !add.enabled, picking, "Add… waits for the picker, and says so")
+    when(() => add.text === "Adding…" && !add.enabled, picking, "Add Pictures… waits for the picker, and says so")
   }
 
   function picking() {
@@ -149,20 +266,20 @@ ShellRoot {
   function added() {
     check(commands[0] === "nova-theme bg add --set -- /home/ann/a b.jpg /home/ann/--c.png",
       "the pictures chosen are added as one command, the first set: " + commands[0])
-    const add = all(view, "add")[0]
-    when(() => add.enabled && add.text === "Add…", () => {
+    const add = named(view, "add")[0]
+    when(() => add.enabled && add.text === "Add Pictures…", () => {
       picked.setText("")
       add.clicked()
       when(() => !add.enabled, () => {
         pickStatus.setText("1\n")
         when(() => add.enabled, cancelled, "a cancel ends the wait")
-      }, "Add… opens the picker again")
-    }, "Add… is there again")
+      }, "Add Pictures… opens the picker again")
+    }, "Add Pictures… is there again")
   }
 
   function cancelled() {
     check(commands.length === 1 && failures.length === 0, "a cancel adds nothing, and is no failure")
-    const add = all(view, "add")[0]
+    const add = named(view, "add")[0]
     pickError.setText("nova-file-picker: no window to ask on\n")
     add.clicked()
     when(() => !add.enabled, () => {
@@ -173,7 +290,7 @@ ShellRoot {
         loader.active = false
         making.running = true
       }, "the failure is said")
-    }, "Add… opens the picker a third time")
+    }, "Add Pictures… opens the picker a third time")
   }
 
   // Nord and white with their tiles; the sea from a nova-theme that sends
@@ -181,12 +298,11 @@ ShellRoot {
   // a picture elsewhere, and the pond's thumbnail elsewhere.
   function made(code) {
     check(code === 0, "a picture for the thumbnails")
-    writing = 1
-    listFile.setText("/n/nord.jpg\t" + thumb + "\tnova\t/n/nord.jpg\t" + tileFile + "\n"
+    write("/n/nord.jpg\t" + thumb + "\tnova\t/n/nord.jpg\t" + tileFile + "\n"
       + "/n/white.jpg\t" + thumb + "\tnova\t/n/white.jpg\t" + tileFile + "\n"
       + home + "/Pictures/Wallpapers/sea.jpg\t" + thumb + "\tuser\t/p/sea.jpg\n"
       + "/p/lake.jpg\t\tuser\t/p/a\t" + home + "/tile.png\t" + tileFile + "\n"
-      + "/p/pond.jpg\t" + home + "/tile.png\tuser\t/p/pond.jpg\t" + home + "/tile.png\n")
+      + "/p/pond.jpg\t" + home + "/tile.png\tuser\t/p/pond.jpg\t" + home + "/tile.png\n", relisted)
   }
 
   function picture(t) {
@@ -195,39 +311,42 @@ ShellRoot {
     return null
   }
 
-  function shows(file) {
-    const t = tile(file)
+  function shows(t) {
     return t && t.shown && picture(t).status === Image.Ready
   }
 
+  // The page made again, for nord: at once the 41 tiles of the list kept
+  // (white's, with no thumbnails), then the new answer's six, nord in
+  // BACKGROUND and NOVA, white in NOVA, and the user's three.
   function relisted() {
     loader.active = true
-    check(tiles().length === 3 && tiles().every(t => !t.shown), "a page made again shows the backgrounds kept, at once")
-    when(() => tiles().length === 5 && ["/n/nord.jpg", "/n/white.jpg", "/p/sea.jpg"].every(shows), () => {
-      check(String(picture(tile("/n/nord.jpg")).source) === "file://" + tileFile
-        && String(picture(tile("/n/white.jpg")).source) === "file://" + tileFile,
+    check(allTiles().length === 41 && allTiles().every(t => !t.shown), "a page made again shows the backgrounds kept, at once")
+    const withTiles = () => [tile("theme-backgrounds", "/n/nord.jpg"), tile("nova-backgrounds", "/n/nord.jpg"), tile("nova-backgrounds", "/n/white.jpg")]
+    when(() => allTiles().length === 6 && withTiles().concat([tile("your-backgrounds", "/p/sea.jpg")]).every(shows), () => {
+      check(withTiles().every(t => String(picture(t).source) === "file://" + tileFile),
         "a tile shows its tile's thumbnail, not the picker's")
-      check(String(picture(tile("/p/sea.jpg")).source) === "file://" + thumb,
+      check(String(picture(tile("your-backgrounds", "/p/sea.jpg")).source) === "file://" + thumb,
         "a tile with none shows the thumbnail")
-      const lake = tiles().find(t => t.modelData.path === "/p/lake.jpg")
-      const pond = tile("/p/pond.jpg")
+      const lake = tiles("your-backgrounds").find(t => t.modelData.path === "/p/lake.jpg")
+      const pond = tile("your-backgrounds", "/p/pond.jpg")
       check(lake && !lake.shown && String(picture(lake).source) === "" && pond && !pond.shown && String(picture(pond).source) === "",
         "a tile or a thumbnail not in nova-theme's thumbnails folder is never shown: "
         + (lake ? String(picture(lake).source) : "no lake") + ", " + (pond ? String(picture(pond).source) : "no pond"))
-      const kept = tiles()
+      const kept = allTiles()
       const answers = Commons.Backgrounds.answers
       Commons.Backgrounds.read()
       when(() => Commons.Backgrounds.answers > answers, () => {
-        check(tiles().length === 5 && tiles().every((t, i) => t === kept[i]),
+        check(allTiles().length === 6 && allTiles().every((t, i) => t === kept[i]),
           "an answer the same as the last leaves the tiles as they are")
-        writing = 2
-        listFile.setText("/n/nord.jpg\t" + thumb + "\tnova\t/n/nord.jpg\t" + tileFile + "\n")
+        write("/n/nord.jpg\t" + thumb + "\tnova\t/n/nord.jpg\t" + tileFile + "\n", shortened)
       }, "the backgrounds read again")
     }, "the tiles show their thumbnails once read again")
   }
 
+  // Nord alone: in BACKGROUND and NOVA.
   function shortened() {
     Commons.Backgrounds.read()
-    when(() => tiles().length === 1, finish, "a new answer is shown")
+    when(() => allTiles().length === 2 && files("theme-backgrounds")[0] === "/n/nord.jpg"
+      && files("nova-backgrounds")[0] === "/n/nord.jpg", finish, "a new answer is shown")
   }
 }

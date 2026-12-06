@@ -1,5 +1,5 @@
 #!/bin/sh
-# nova-file-picker for Settings' Add…: its arguments go to $HOME/picker-ran;
+# nova-file-picker for Settings' Add Pictures…: its arguments go to $HOME/picker-ran;
 # it waits until $HOME/pick-status is there, then prints $HOME/picked and
 # ends with that status, after the words in $HOME/pick-error on stderr.
 echo "$*" >>"$HOME/picker-ran"

@@ -5,15 +5,20 @@ import qs.Commons as Commons
 import qs.Ui
 
 // The theme and the background, on Settings' Appearance page and the
-// welcome's: a tile for each theme in its own colours, the adaptive theme's
-// mode while one is in use, and a tile for each background, its tile:
-// Nova's wallpapers (the one drawn for the theme first), then the user's
-// (Pictures › Wallpapers, and the folders of Nova before), and Add…, which
-// copies pictures in from the file picker. The background picker's list,
-// with a 640x360 tile made from each thumbnail (`nova-theme bg list
-// --thumbnails`), kept by Commons/Backgrounds.qml, so that the tiles are there as the page
-// is made, and read again then and as the theme, the background or their
-// number changes.
+// welcome's, in even grids as wide as the page's text column: a tile for each
+// theme in its own colours, the adaptive theme's mode while one is in use,
+// and a tile for each background, its tile. BACKGROUND shows the current
+// theme's own backgrounds large (the wordmark, then Nova's three wallpapers
+// drawn for it); NOVA shows all of Nova's wallpapers, each theme's three
+// together in the order of the themes, which stays the same whichever theme
+// is in use; YOUR PICTURES shows the user's (Pictures › Wallpapers, and the
+// folders of Nova before), with Add Pictures… under them, which copies
+// pictures in from the file picker. The theme and the background in use have
+// a ring in the accent a little way out. The background picker's list, with
+// a 640x360 tile made from each thumbnail (`nova-theme bg list
+// --thumbnails`), kept by Commons/Backgrounds.qml, so that the tiles are
+// there as the page is made, and read again then and as the theme, the
+// background or their number changes.
 Column {
   id: root
   spacing: Style.space(22)
@@ -34,9 +39,24 @@ Column {
   readonly property var backgrounds: root.background ? Commons.Backgrounds.rows : []
   readonly property var novas: backgrounds.filter(b => b.nova)
   readonly property var yours: backgrounds.filter(b => !b.nova)
-  // A background's tile is a theme's size.
-  readonly property real tileWidth: Style.space(118)
-  readonly property real tileHeight: Style.space(70)
+  readonly property var themeNames: (appearance.themes || []).map(t => t.name)
+  // The current theme's own backgrounds: the ones named for no theme (the
+  // wordmark), then Nova's wallpapers drawn for it.
+  readonly property var forTheme: novas.filter(b => themeNames.indexOf(themeOf(b)) < 0)
+    .concat(novas.filter(b => themeOf(b) === appearance.theme))
+  // All of Nova's wallpapers drawn for a theme, each theme's together, in the
+  // order of the themes: the same whichever theme is in use.
+  readonly property var designs: {
+    var list = []
+    themeNames.forEach(name => { list = list.concat(novas.filter(b => themeOf(b) === name)) })
+    return list
+  }
+
+  // The theme a wallpaper of Nova's is drawn for, from its name: <theme>,
+  // <theme>+wave or <theme>+depth, as nova-theme lists them.
+  function themeOf(b) {
+    return String(b.path).split("/").pop().replace(/\.[^.]*$/, "").split("+")[0]
+  }
 
   // The appearance the backgrounds were last asked for by.
   property string readFor: ""
@@ -54,8 +74,9 @@ Column {
     readBackgrounds()
   }
 
-  // Add…'s file picker, outside the window's commands, which run one at a
-  // time: the pictures chosen are then added as one of them, the first set.
+  // The file picker of Add Pictures…, outside the window's commands, which
+  // run one at a time: the pictures chosen are then added as one of them,
+  // the first set.
   Process {
     id: picking
     command: ["nova-file-picker", "--title", "Add Pictures", "--accept", "Add", "--multiple", "--images", "--pictures"]
@@ -68,10 +89,11 @@ Column {
     }
   }
 
-  // A background's tile: its tile's thumbnail, outlined in the accent while
-  // it is the one in use. One with no thumbnail (nova-theme could not make
-  // one, and sends none) shows its name: the picture is never decoded in the
-  // shell, whatever a Pictures app put in Wallpapers.
+  // A background's tile in a grid: its tile's thumbnail, with a hairline
+  // round it and the accent's ring a little way out while it is the one in
+  // use. One with no thumbnail (nova-theme could not make one, and sends
+  // none) shows its name: the picture is never decoded in the shell,
+  // whatever a Pictures app put in Wallpapers.
   component BackgroundTile: Rectangle {
     id: tile
     required property var modelData
@@ -82,11 +104,10 @@ Column {
       if (!current) root.command(["nova-theme", "bg", "set", modelData.path], { background: modelData.file })
     }
     objectName: "background-tile"
-    width: root.tileWidth
-    height: root.tileHeight
+    width: parent ? parent.cellWidth : 0
+    height: parent ? parent.cellHeight : 0
     radius: Style.cornerRadius
     color: Qt.alpha(Commons.Color.foreground, 0.06)
-    clip: true
 
     Image {
       anchors.fill: parent
@@ -103,6 +124,7 @@ Column {
       asynchronous: Util.loadsAsync(source)
       smooth: true
       mipmap: true
+      clip: true
     }
     Text {
       anchors.fill: parent
@@ -115,15 +137,35 @@ Column {
       wrapMode: Text.WrapAnywhere
       elide: Text.ElideRight
       textFormat: Text.PlainText
+      clip: true
+    }
+    // The picture's corners, rounded as the tile's: what is outside the
+    // radius painted in the page's ground (a ring as wide as the corner,
+    // from the tile's edge out, cut at the tile's edge), so that no layer is
+    // needed to cut it.
+    Item {
+      anchors.fill: parent
+      visible: tile.radius > 0
+      clip: true
+      Rectangle {
+        objectName: "corners"
+        anchors.fill: parent
+        anchors.margins: -border.width
+        radius: tile.radius + border.width
+        color: "transparent"
+        border.width: Math.ceil(tile.radius)
+        border.color: Commons.Color.background
+      }
     }
     Rectangle {
       objectName: "outline"
       anchors.fill: parent
       radius: parent.radius
       color: "transparent"
-      border.width: tile.current ? Style.chosenBorderWidth : 1
-      border.color: tile.current ? Commons.Color.accent : Qt.alpha(Commons.Color.foreground, pointer.hovered ? 0.4 : 0.15)
+      border.width: 1
+      border.color: Qt.alpha(Commons.Color.foreground, pointer.hovered ? 0.4 : 0.15)
     }
+    Ring { visible: tile.current }
     HoverHandler {
       id: pointer
       cursorShape: Qt.PointingHandCursor
@@ -131,51 +173,89 @@ Column {
     TapHandler { onTapped: tile.choose() }
   }
 
+  // The mark of the theme or the background in use: the accent's ring a
+  // little way out from its tile.
+  component Ring: Rectangle {
+    readonly property real gap: Style.space(3)
+    objectName: "ring"
+    anchors.fill: parent
+    anchors.margins: -(gap + border.width)
+    radius: Style.cornerRadius > 0 ? Style.cornerRadius + gap + border.width : 0
+    color: "transparent"
+    border.width: Style.chosenBorderWidth
+    border.color: Commons.Color.accent
+  }
+
+  // An even grid across the width it is given, its edges those of the
+  // column it stands in: the first of <counts> columns whose tiles are at
+  // least <least> wide (six on the Appearance page, four or three in the
+  // welcome's narrower one), every tile as wide, 16:10. Each count divides
+  // the twelve themes and the 36 wallpapers of Nova's drawn for them, so
+  // their rows are always full.
+  component Tiles: Grid {
+    property var counts: [6, 4, 3]
+    readonly property real least: Style.space(100)
+    readonly property real gap: Style.space(12)
+    readonly property int count: counts.find(n => n * least + (n - 1) * gap <= width) || counts[counts.length - 1]
+    readonly property int cellWidth: Math.max(1, Math.floor((width - (count - 1) * gap) / count))
+    readonly property int cellHeight: Math.round(cellWidth * 10 / 16)
+    width: parent ? parent.width : 0
+    columns: count
+    rowSpacing: gap
+    // What is left of the width over the columns goes into their gaps.
+    columnSpacing: count > 1 ? Math.floor((width - count * cellWidth) / (count - 1)) : 0
+  }
+
+  // A theme's tile in its grid: its background, a bar of its accent and its
+  // name, in its own colours.
+  component ThemeSwatch: Rectangle {
+    id: swatch
+    required property var modelData
+    readonly property bool current: root.appearance.theme === modelData.name
+    objectName: "theme-tile"
+    width: parent ? parent.cellWidth : 0
+    height: parent ? parent.cellHeight : 0
+    radius: Style.cornerRadius
+    color: modelData.background || Commons.Color.background
+    border.width: 1
+    border.color: Qt.alpha(Commons.Color.foreground, 0.15)
+    Ring { visible: swatch.current }
+
+    Rectangle {
+      anchors.left: parent.left
+      anchors.top: parent.top
+      anchors.margins: Style.space(10)
+      width: Style.space(26)
+      height: Style.space(6)
+      radius: height / 2
+      color: swatch.modelData.accent || Commons.Color.accent
+    }
+    Text {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      anchors.margins: Style.space(10)
+      text: swatch.modelData.name.replace(/-/g, " ")
+      color: swatch.modelData.foreground || Commons.Color.foreground
+      font.family: Style.font.family
+      font.pixelSize: Style.font.bodySmall
+      // Two words that do not fit on one line ("catppuccin latte")
+      // take two, which the tile has room for.
+      wrapMode: Text.Wrap
+      maximumLineCount: 2
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+    }
+    TapHandler { onTapped: if (!swatch.current) root.command(["nova-theme", "set", swatch.modelData.name], { theme: swatch.modelData.name }) }
+  }
+
   Section {
     title: "THEME"
-    Flow {
-      width: parent.width
-      spacing: Style.space(10)
+    Tiles {
+      objectName: "themes"
       Repeater {
         model: root.appearance.themes || []
-        delegate: Rectangle {
-          id: swatch
-          required property var modelData
-          readonly property bool current: root.appearance.theme === modelData.name
-          width: root.tileWidth
-          height: root.tileHeight
-          radius: Style.cornerRadius
-          color: modelData.background || Commons.Color.background
-          border.width: current ? Style.chosenBorderWidth : 1
-          border.color: current ? Commons.Color.accent : Qt.alpha(Commons.Color.foreground, 0.15)
-
-          Rectangle {
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.margins: Style.space(10)
-            width: Style.space(26)
-            height: Style.space(6)
-            radius: height / 2
-            color: swatch.modelData.accent || Commons.Color.accent
-          }
-          Text {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.margins: Style.space(10)
-            text: swatch.modelData.name.replace(/-/g, " ")
-            color: swatch.modelData.foreground || Commons.Color.foreground
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-            // Two words that do not fit on one line ("catppuccin latte")
-            // take two, which the tile has room for.
-            wrapMode: Text.Wrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-          }
-          TapHandler { onTapped: if (!swatch.current) root.command(["nova-theme", "set", swatch.modelData.name], { theme: swatch.modelData.name }) }
-        }
+        delegate: ThemeSwatch {}
       }
     }
   }
@@ -194,41 +274,56 @@ Column {
     }
   }
 
+  // The current theme's own backgrounds, large: the ones it changes with it.
   Section {
     title: "BACKGROUND"
     visible: root.background
-    Flow {
-      width: parent.width
-      spacing: Style.space(10)
+    Tiles {
+      objectName: "theme-backgrounds"
+      counts: [4]
       Repeater {
-        model: root.novas
+        model: root.forTheme
         delegate: BackgroundTile {}
       }
     }
-    Caption {
-      objectName: "yours"
-      width: parent.width
-      topPadding: Style.space(6)
-      text: "Your pictures"
+  }
+
+  // All of Nova's wallpapers, whole themes to a row, in an order a change of
+  // theme leaves as it is.
+  Section {
+    title: "NOVA"
+    visible: root.background
+    Tiles {
+      objectName: "nova-backgrounds"
+      counts: [6, 3]
+      Repeater {
+        model: root.designs
+        delegate: BackgroundTile {}
+      }
     }
-    Flow {
-      width: parent.width
-      spacing: Style.space(10)
+  }
+
+  // The user's pictures, and Add Pictures…, which copies more in, under
+  // them as Settings' other lists have their Add buttons.
+  Section {
+    title: "YOUR PICTURES"
+    visible: root.background
+    Tiles {
+      objectName: "your-backgrounds"
       Repeater {
         model: root.yours
         delegate: BackgroundTile {}
       }
-      // Add…: pictures from the file picker, copied into Pictures ›
-      // Wallpapers; the first becomes the background.
-      Button {
-        objectName: "add"
-        width: root.tileWidth
-        height: root.tileHeight
-        text: picking.running ? "Adding…" : "Add…"
-        bordered: true
-        enabled: !picking.running
-        onClicked: picking.running = true
-      }
+    }
+    // Pictures from the file picker, copied into Pictures › Wallpapers; the
+    // first becomes the background.
+    footer: Button {
+      objectName: "add"
+      anchors.right: parent.right
+      text: picking.running ? "Adding…" : "Add Pictures…"
+      bordered: true
+      enabled: !picking.running
+      onClicked: picking.running = true
     }
   }
 }
