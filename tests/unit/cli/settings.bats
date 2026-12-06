@@ -78,6 +78,20 @@ state() { nova-settings state | jq -c "$1"; }
   [[ $output == *"no section 'wallpaper' of the state; the sections are: appearance battery "* ]]
 }
 
+@test "state: Settings reads it by the sections it has (StateSections.js)" {
+  local js=$REPO_ROOT/src/shell/plugins/settings/StateSections.js listed made
+  # Every section, in the state's order.
+  listed=$(sed -n '/^var SECTIONS = \[/,/\]/p' "$js" | grep -o '"[A-Za-z]*"' | tr -d '"' | paste -sd' ')
+  [ "$listed" = "$(nova-settings state | jq -r 'keys_unsorted | join(" ")')" ]
+  # What shell.json makes (the config part), and Screen Time.
+  listed=$(sed -n 's/^var SHELL_JSON = \[\(.*\)\]/\1/p' "$js" | grep -o '"[A-Za-z]*"' | tr -d '"' | sort | paste -sd' ')
+  made=$({
+    grep -oE '\[[A-Za-z]+\]=("[a-zA-Z ]*)?\bconfig\b' "$REPO_ROOT/src/cli/bin/nova-settings" | grep -oE '^\[[A-Za-z]+\]' | tr -d '[]'
+    echo screenTime
+  } | sort | paste -sd' ')
+  [ "$listed" = "$made" ]
+}
+
 @test "state: the displays as nova monitor lists them" {
   stub nova-monitor '[[ $* == "list --json" ]] && echo "{\"displays\":[{\"name\":\"eDP-1\"}],\"pending\":{\"until\":99}}"'
   [ "$(state .displays)" = '{"displays":[{"name":"eDP-1"}],"pending":{"until":99}}' ]

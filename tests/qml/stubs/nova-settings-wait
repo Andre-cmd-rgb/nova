@@ -1,6 +1,12 @@
 #!/bin/sh
-# `nova-settings state` as stubs/nova-settings gives it, after the seconds
-# in $HOME/state-wait, if the test wrote any.
+# `nova-settings state` as stubs/nova-settings gives it, the sections named
+# alone when some are, after the seconds in $HOME/state-wait, if the test
+# wrote any.
 if [ "$1" = state ] && [ -s "$HOME/state-wait" ]; then /usr/bin/sleep "$(/usr/bin/cat "$HOME/state-wait")"; fi
-if [ "$1" = state ]; then exec /usr/bin/cat "$HOME/settings-state.json"; fi
+if [ "$1" = state ]; then
+  printf '%s\n' "$*" >>"$HOME/state-reads"
+  shift
+  if [ $# -eq 0 ]; then exec /usr/bin/cat "$HOME/settings-state.json"; fi
+  exec /usr/bin/jq -c 'with_entries(select(.key as $key | $ARGS.positional | index($key)))' "$HOME/settings-state.json" --args "$@"
+fi
 printf 'nova-settings %s\n' "$*" >>"$HOME/stub-calls"

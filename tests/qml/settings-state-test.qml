@@ -1,4 +1,8 @@
 // stub: bin/nova-settings nova-settings
+// stub: bin/nova-hyprland-toggle record
+// stub: bin/nova-battery-limit record
+// stub: bin/nova-screentime record
+// stub: bin/nova-locale record
 // warns: Process failed to start, likely because the binary could not be found. Command: QList("nova-no-such-command")
 import QtQuick
 import Quickshell
@@ -12,7 +16,12 @@ import "plugins/settings" as Settings
 // when a read that began before its command was done comes back; a command
 // that cannot start, said, and the changes after it run all the same; and
 // a read that fails, which keeps a change that took and not one that failed,
-// and says so unless a change's failure is said.
+// and says so unless a change's failure is said. Then by section: the whole
+// is read as Settings opens; after a change, the sections it can alter
+// (StateSections.js), those of changes run one after another together, in
+// one read; Screen Time switched on reads the bar again, which it is put on;
+// a command not known there reads the whole; and a read that fails leaves
+// its sections owed, read with the next.
 ShellRoot {
   id: test
 
@@ -163,10 +172,122 @@ ShellRoot {
         when(settled, () => {
           same(state.info.lock.seconds, 300, "read again: what is set is shown")
           same(state.failure, "", "and the failed read is no longer said")
-          finish()
+          sections()
         }, "the state is read again")
       }, "the change that takes runs")
     }, "the failing change runs")
+  }
+
+  // ------------------------------------------------------------ by section
+
+  // The reads of the state since forget(), as the stub notes them:
+  // "state", "state bar lock".
+  FileView {
+    id: readsFile
+    path: test.home + "/state-reads"
+    printErrors: false
+    blockAllReads: true
+  }
+
+  property int readsBefore: 0
+
+  function allReads() {
+    readsFile.reload()
+    return (readsFile.text() || "").split("\n").filter(Boolean)
+  }
+
+  function reads() {
+    return allReads().slice(readsBefore)
+  }
+
+  function forget() {
+    readsBefore = allReads().length
+  }
+
+  // A state of more sections, with <over> laid on it, by section.
+  function sectioned(over) {
+    const whole = {
+      appearance: { windowBorders: false }, battery: { limit: { on: false } }, nightlight: { schedule: "off" },
+      doNotDisturb: { schedule: "off" }, screenTime: false, bar: { transparent: false, shown: ["nova.clock"] },
+      lock: { seconds: 300 }, locale: { language: "en_US.UTF-8" }, clock: { hours: 24 }
+    }
+    return JSON.stringify(Object.assign(whole, over || {}))
+  }
+
+  function sections() {
+    stateFile.setText(sectioned())
+    forget()
+    state.load()
+    when(settled, () => {
+      same(reads(), ["state"], "Settings opening reads the whole state")
+      // Set elsewhere: the borders, which the change sets, and the charge
+      // limit, which it cannot alter.
+      stateFile.setText(sectioned({ appearance: { windowBorders: true }, battery: { limit: { on: true } } }))
+      forget()
+      const bar = state.info.bar
+      state.run(["nova-hyprland-toggle", "window-no-borders", "off"], { "appearance.windowBorders": true })
+      when(settled, () => {
+        same(reads(), ["state appearance"], "a change reads again the sections it can alter alone")
+        same(state.info.appearance.windowBorders, true, "and shows what they are")
+        same(state.info.battery.limit.on, false, "the others are as read before")
+        check(state.info.bar === bar, "the very objects")
+        screenTimeOn()
+      }, "the change runs and its section is read again")
+    }, "the state is read")
+  }
+
+  // Screen Time switched on is put on the bar: the bar is read again too.
+  function screenTimeOn() {
+    stateFile.setText(sectioned({ screenTime: true, bar: { transparent: false, shown: ["nova.clock", "nova.screentime"] } }))
+    forget()
+    state.run(["nova-screentime", "on"], { screenTime: true })
+    when(settled, () => {
+      same(reads(), ["state nightlight doNotDisturb screenTime bar lock clock"], "Screen Time switched on reads again all shell.json gives")
+      same(state.info.screenTime, true, "Screen Time is on")
+      same(state.info.bar.shown, ["nova.clock", "nova.screentime"], "and on the bar")
+      together()
+    }, "Screen Time is switched on")
+  }
+
+  // Changes run one after another: one read, once the last is done, of
+  // what any of them can alter; and of what each says it sets.
+  function together() {
+    forget()
+    state.run(["nova-hyprland-toggle", "window-no-borders", "on"], { "appearance.windowBorders": false })
+    state.run(["nova-battery-limit", "off"], { "battery.limit.on": false })
+    state.run(["nova-locale", "time", "C"], { "clock.hours": 12 })
+    when(settled, () => {
+      same(reads(), ["state appearance battery locale clock"], "changes one after another are read again together, once the last is done")
+      unknown()
+    }, "the changes run")
+  }
+
+  // A command StateSections.js does not name reads the whole.
+  function unknown() {
+    forget()
+    state.run(["sh", "-c", "true"], { "bar.transparent": true })
+    when(settled, () => {
+      same(reads(), ["state"], "a command not known there reads the whole state again")
+      owedAgain()
+    }, "the change runs")
+  }
+
+  // A read of some sections that fails: they are owed, and read with the
+  // next.
+  function owedAgain() {
+    stateFile.setText("{broken")
+    forget()
+    state.run(["nova-hyprland-toggle", "window-no-borders", "off"], { "appearance.windowBorders": true })
+    when(() => idle() && state.done === state.numbered, () => {
+      same(state.failure, "Could not read the settings.", "a read of a section that fails is said")
+      stateFile.setText(sectioned({ appearance: { windowBorders: true }, battery: { limit: { on: true } } }))
+      state.run(["nova-battery-limit", "on"], { "battery.limit.on": true })
+      when(settled, () => {
+        same(reads(), ["state appearance", "state appearance battery"], "its sections are read with the next")
+        same([state.info.appearance.windowBorders, state.info.battery.limit.on, state.failure], [true, true, ""], "and shown, the failure no longer said")
+        finish()
+      }, "the next change runs")
+    }, "the change runs, its read fails")
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.

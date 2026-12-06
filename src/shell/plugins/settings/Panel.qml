@@ -22,9 +22,10 @@ import "../../Commons/IdleTimes.js" as IdleTimes
 // and nova nightlight's, Keyboard & Mouse nova input's, Notifications nova
 // notification schedule's, Printers nova-printers' (CUPS's own tools).
 //
-// It reads the state when it opens, after each change, when a change waiting
-// on Displays goes back, and the displays alone again as Hyprland says they
-// changed while it is open (DisplaysWatch).
+// It reads the state when it opens, after each change (the sections of it
+// the change can alter, StateSections.js), when a change waiting on Displays
+// goes back, and the displays alone again as Hyprland says they changed
+// while it is open (DisplaysWatch).
 //
 // The search at the top of the sidebar finds pages by their names and other
 // words, and the sections and rows on them by what they say, read from the

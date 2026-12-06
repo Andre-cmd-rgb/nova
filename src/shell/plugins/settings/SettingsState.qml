@@ -2,13 +2,16 @@ import QtQuick
 import Quickshell.Io
 import qs.Commons
 import "Asked.js" as Asked
+import "StateSections.js" as Sections
 
 // What Settings' window and the welcome show, and how they change it.
 // `nova-settings state` fills <info>; a change is the same command the CLI
 // offers (nova-theme set, nova battery limit, ...), run one at a time and in
 // order, and the state is read again once the last is done, so what the
 // window shows is what is set. A command that fails leaves its last line in
-// <failure>.
+// <failure>. The whole state is read as the window opens; after a change,
+// the sections of it the change can alter (StateSections.js), each
+// command's together, in one read once the last is done.
 //
 // A change shows at once: what it sets (run's <changes>, by path in the
 // state, "bar.transparent": true) is laid over what was read, so that a
@@ -43,7 +46,19 @@ QtObject {
   property int done: 0
   property int readFrom: 0
 
+  // The sections owed a read, as StateSections.js names them: [] none,
+  // null the whole; and those the read under way reads.
+  property var owed: []
+  property var reading: null
+
   function load() {
+    reread(null)
+  }
+
+  // Reads <sections> again (null: the whole), with any owed, or, while a
+  // read runs, once it is done: that one may have begun before the change.
+  function reread(sections) {
+    owed = Sections.union(owed, sections)
     if (stateProc.running) reloadWanted = true
     else startRead()
   }
@@ -56,9 +71,14 @@ QtObject {
   property int wholeFrom: 0
   property int wholeHad: 0
 
+  // Until the whole has been read once, a read is of the whole.
   function startRead() {
+    reading = loaded ? owed : null
+    if (reading !== null && reading.length === 0) return
+    owed = []
     readFrom = done
     wholeFrom = displaysAsked
+    stateProc.command = ["nova-settings", "state"].concat(reading || [])
     stateProc.heard = false
     stateProc.running = true
   }
@@ -102,7 +122,9 @@ QtObject {
   readonly property string readFailure: "Could not read the settings."
 
   // The read is done: <text> is what it printed, null for one that never
-  // started.
+  // started. A read of some sections lays them over the rest as last read.
+  // Every change done before it began is in what it read, or in a read
+  // before it: each one's sections are owed from its end to the next read.
   function readEnded(text) {
     var parsed = null
     try {
@@ -112,14 +134,18 @@ QtObject {
     }
     if (parsed && typeof parsed === "object") {
       asked = asked.filter(function (change) { return change.number > readFrom })
-      // A read of the displays begun after this one began is newer.
-      if (displaysHad > wholeFrom && read.displays !== undefined) parsed.displays = read.displays
-      wholeHad = wholeFrom
-      read = parsed
+      if (reading === null || parsed.displays !== undefined) {
+        // A read of the displays begun after this one began is newer.
+        if (displaysHad > wholeFrom && read.displays !== undefined) parsed.displays = read.displays
+        wholeHad = wholeFrom
+      }
+      read = reading === null ? parsed : Object.assign({}, read, parsed)
       loaded = true
       if (failure === readFailure) failure = ""
-    } else if (failure === "") {
-      failure = readFailure
+    } else {
+      // Owed again, to be read with the next.
+      owed = Sections.union(owed, reading)
+      if (failure === "") failure = readFailure
     }
     if (reloadWanted) {
       reloadWanted = false
@@ -137,7 +163,7 @@ QtObject {
       asked = more
     }
     var next = queue.slice()
-    next.push({ argv: argv, number: numbered })
+    next.push({ argv: argv, number: numbered, sections: Sections.after(argv, changes) })
     queue = next
     pump()
   }
@@ -148,6 +174,7 @@ QtObject {
     var change = next.shift()
     actionProc.command = change.argv
     actionProc.number = change.number
+    actionProc.sections = change.sections
     actionProc.over = false
     queue = next
     actionProc.running = true
@@ -163,8 +190,9 @@ QtObject {
       failure = message
       asked = asked.filter(function (change) { return change.number !== number })
     }
+    owed = Sections.union(owed, actionProc.sections)
     if (queue.length > 0) pump()
-    else load()
+    else reread([])
   }
 
   property Process stateProc: Process {
@@ -209,6 +237,8 @@ QtObject {
 
   property Process actionProc: Process {
     property int number: 0
+    // What it can alter, to read again once it is done (StateSections.js).
+    property var sections: null
     // Whether the change running is done with: a command that cannot start
     // is never heard to exit, only to stop running.
     property bool over: true
