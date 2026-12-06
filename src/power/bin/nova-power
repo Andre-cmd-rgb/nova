@@ -778,6 +778,18 @@ DGPU_HELD=/run/nova-power.dgpu-held
 # the card, which a run that may unload it does anyway. A writeback connector
 # is never asked.
 #
+# Not while a program holds the card's display node (gpu_kms_held): that is
+# the desktop drawing on a display there, which asks the connectors itself at
+# every plug, and whose asking changes the kernel's state with a "change" that
+# runs this again. Our probe would only get in its way. It takes the kernel's
+# lock of the card's connectors and waits there for the desktop's change of
+# mode, and nvidia-drm hands that change's completion over behind the same
+# lock: the desktop then froze for the driver's 3 s timeout at every plug,
+# unplug and wake (`Flip event timeout on head 0`, 2026-12-06). At a sleep it
+# was worse: a probe that reached the card after the driver had put it to sleep
+# waited there, the lock held, and the desktop asking for a connector could not
+# be frozen, so the sleep failed after 20 s and was tried again.
+#
 # The connectors are there once nvidia_drm has registered the card. At boot
 # nova-power.service starts while udev may still be loading the driver (on
 # 2026-12-05 nvidia-drm registered the card 1.1 s after nova-power.service
@@ -809,10 +821,16 @@ gpu_card_ready() {
   [[ $GPU_SETTLE == settled ]] || gpu_registered
 }
 gpu_connector_probe() { echo detect >"$1/status" 2>/dev/null; }
+gpu_kms_held() {
+  local nodes
+  mapfile -t nodes < <(gpu_drm_nodes card)
+  [[ -n $(holders_of "${nodes[@]}") ]]
+}
 gpu_displays() {
-  local card connector name
+  local card connector name probe=0
   [[ -n $NVIDIA_PCI ]] || return 0
   gpu_card_ready || true
+  if as_root && ((GPU_PROBE)) && ! gpu_kms_held; then probe=1; fi
   for card in "$SYS_PCI/$NVIDIA_PCI/drm/"card*; do
     [[ -d $card && ${card##*/} =~ ^card[0-9]+$ ]] || continue
     for connector in "$card/${card##*/}"-*; do
@@ -820,7 +838,7 @@ gpu_displays() {
       name=${connector##*/}
       name=${name#*-}
       [[ $name == Writeback-* ]] && continue
-      if as_root && ((GPU_PROBE)); then gpu_connector_probe "$connector"; fi
+      ((!probe)) || gpu_connector_probe "$connector"
       external_display_connected "$connector" && printf '%s\n' "$name"
     done
   done
