@@ -17,10 +17,30 @@
 //! 1000), in either layout. The scope is background-graphical.slice's for a
 //! job from the graphical session's apps, which ends with the session as
 //! theirs do, else background.slice's; one per job (process group) while
-//! the load lasts, each process found later joining it. A process in a
-//! scope given a CPU setting of its own (nova-heavy's weight of 1), in a
-//! user service or in a group a scope made for itself (a container's) only
-//! steps back where it is.
+//! the load lasts, each process found later joining it.
+//!
+//! Only a process right in an app's or a terminal's scope moves (app-*.scope
+//! in app.slice or app-graphical.slice, as nova-launch and uwsm name them),
+//! and only from one that keeps systemd's defaults. Elsewhere it steps back
+//! where it is, inside the limits it runs under: in a scope not made for an
+//! app (systemd-run's: a user's `systemd-run --scope -p MemoryMax=8G make`),
+//! in an app's scope given a CPU or memory setting of its own, in a user
+//! service, in a group a scope made for itself (a container's), and in a
+//! Flatpak app's scope, which its sandbox's processes run right in: the
+//! tray's Quit ends that scope, and the camera's indicator names the app by
+//! it.
+//!
+//! The job's driver moves first and alone (make, ninja: what it starts
+//! later starts in the scope), then the rest of the job. systemd refuses a
+//! whole request if one of its processes has ended since it was found, as
+//! the compilers of a parallel build do all the time, so a refused request
+//! is made again with those still there. systemd-oomd may end a moved job
+//! as it may an app (app.slice.d/10-oomd.conf), with the same limits
+//! (oomd.conf.d/10-nova.conf): each scope is watched itself, on its own
+//! memory pressure and on the swap, and nothing else in background.slice
+//! is. A moved job no longer ends with its app's or terminal's scope: the
+//! tray's Quit leaves it running, and `make &` outlives the terminal it was
+//! started in (one in the foreground still hears the terminal hang up).
 //!
 //! What steps back is a short list of names (JOBS), not a database of every
 //! program: the build drivers with the processes they have started directly
@@ -91,6 +111,7 @@
 //! (BFQ, mq-deadline); on an NVMe drive's "none" it changes nothing, and the
 //! CPU's share is what matters (docs/performance.md).
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_int;
 use std::fs::{self, File, OpenOptions};
@@ -98,6 +119,7 @@ use std::io::{self, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use nova_sd::poll::{poll, sooner, PollFd, POLLPRI};
@@ -209,6 +231,11 @@ pub fn is_job(name: &str) -> bool {
     JOBS.contains(&name)
 }
 
+/// Whether <name> is a build driver's: what it has started comes with it.
+fn is_driver(name: &str) -> bool {
+    matches!(name, "make" | "gmake" | "ninja" | "samu" | "makepkg")
+}
+
 /// Whether <p> was put ahead on purpose: a negative nice; SCHED_FIFO,
 /// SCHED_RR or SCHED_DEADLINE.
 fn ahead(p: &Proc) -> bool {
@@ -242,10 +269,7 @@ pub fn behind(procs: &[Proc]) -> Vec<u32> {
         }
         // Only a driver's children come with it: what rustc or ffmpeg
         // starts is its own business.
-        if matches!(
-            p.name.as_str(),
-            "make" | "gmake" | "ninja" | "samu" | "makepkg"
-        ) {
+        if is_driver(&p.name) {
             if let Some(kids) = children.get(&p.pid) {
                 stack.extend(kids.iter().copied());
             }
@@ -275,14 +299,17 @@ pub fn processes(proc: &Path) -> Vec<Proc> {
 /// Where a process of the user's runs, as far as stepping back goes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Place {
-    /// Directly in the scope of an app or a terminal that keeps systemd's
-    /// share of the CPU: it steps back and moves into a scope of the slice
-    /// named (background-graphical.slice from app-graphical.slice, which
-    /// ends with the graphical session as it does; else background.slice).
+    /// Right in the scope of an app or a terminal (app-*.scope in app.slice
+    /// or app-graphical.slice, but a Flatpak's) that keeps systemd's
+    /// defaults: it steps back and moves into a scope of the slice named
+    /// (background-graphical.slice from app-graphical.slice, which ends
+    /// with the graphical session as it does; else background.slice).
     Scope(&'static str),
-    /// Elsewhere among the apps: a user service, a group a scope made for
-    /// itself (a container's), or a scope given a CPU setting of its own
-    /// (nova-heavy's weight of 1, a quota): it steps back where it is.
+    /// Elsewhere among the apps: a scope not made for an app (systemd-run's),
+    /// an app's scope given a CPU or memory setting of its own (a weight, a
+    /// quota, a MemoryMax), a Flatpak app's scope, a user service, or a group
+    /// a scope made for itself (a container's): it steps back where it is,
+    /// inside its limits.
     Apps,
     /// In background.slice: moved already, or started there.
     Background,
@@ -310,26 +337,33 @@ pub fn place(proc: &Path, cgroups: &Path, root: &str, pid: u32, uid: u32) -> Opt
         return Some(Place::Background);
     }
     let apps = rest.strip_prefix("app.slice/")?;
-    let parts: Vec<&str> = apps.split('/').collect();
-    let (unit, slices) = parts.split_last()?;
-    let scope = unit.ends_with(".scope") && slices.iter().all(|s| s.ends_with(".slice"));
-    if !scope || !default_share(&cgroups.join(path.trim_start_matches('/'))) {
+    let (slice, unit) = match apps.strip_prefix("app-graphical.slice/") {
+        Some(unit) => ("background-graphical.slice", unit),
+        None => ("background.slice", apps),
+    };
+    let an_apps = unit.starts_with("app-")
+        && unit.ends_with(".scope")
+        && !unit.contains('/')
+        && !unit.starts_with("app-flatpak-");
+    if !an_apps || !defaults(&cgroups.join(path.trim_start_matches('/'))) {
         return Some(Place::Apps);
     }
-    Some(Place::Scope(if apps.starts_with("app-graphical.slice/") {
-        "background-graphical.slice"
-    } else {
-        "background.slice"
-    }))
+    Some(Place::Scope(slice))
 }
 
-/// Whether the CPU group at <dir> keeps systemd's share: a weight of 100,
-/// not idle, no quota; or no CPU group of its own at all.
-fn default_share(dir: &Path) -> bool {
+/// Whether the cgroup at <dir> keeps systemd's defaults for what a move
+/// would take its processes out of: the CPU's share (a weight of 100, not
+/// idle, no quota) and no memory limit; a controller it has no files of
+/// counts as kept.
+fn defaults(dir: &Path) -> bool {
     let read = |file: &str| fs::read_to_string(dir.join(file)).ok();
+    let unlimited = |file: &str| read(file).is_none_or(|m| m.trim() == "max");
     read("cpu.weight").is_none_or(|w| w.trim() == "100")
         && read("cpu.idle").is_none_or(|i| i.trim() == "0")
         && read("cpu.max").is_none_or(|m| m.starts_with("max "))
+        && ["memory.max", "memory.high", "memory.swap.max"]
+            .into_iter()
+            .all(unlimited)
 }
 
 /// The processes of one job (process group) that move together, and where
@@ -338,16 +372,19 @@ fn default_share(dir: &Path) -> bool {
 pub struct Move {
     pub slice: &'static str,
     pub group: u32,
-    /// The first that stepped back's name.
+    /// The first to move's name: the job's driver's, if it has one.
     pub name: String,
+    /// The driver first, then the oldest: those likeliest to last.
     pub pids: Vec<u32>,
 }
 
-/// The user's systemd, as the duty asks it to move processes.
+/// The user's systemd, as the duty asks it to move processes. A request
+/// with a process that has ended is refused whole.
 pub trait Units {
     /// Its own cgroup, which app.slice and background.slice are under.
     fn root(&mut self) -> Result<String, String>;
-    /// Makes scope <unit> of <pids> in <slice>, said to be <description>.
+    /// Makes scope <unit> of <pids> in <slice>, said to be <description>,
+    /// and waits until it runs.
     fn start(
         &mut self,
         unit: &str,
@@ -382,25 +419,68 @@ impl<U: Units> Mover<U> {
         self.units.root().unwrap_or_else(|_| usual_root(uid))
     }
 
-    /// Moves <job>'s processes: into the scope made for the job earlier in
-    /// the load, if it is still there, else into a new one. Its name.
-    pub fn moved(&mut self, job: &Move) -> Result<String, String> {
+    /// Moves <job>'s processes, of which <alive> says whether each is still
+    /// the one found: into the scope made for the job earlier in the load,
+    /// if it is still there, else into a new one, made of the first of them
+    /// alone (the driver: what it starts later starts there), which the
+    /// rest then join. Its name; none if every process ended first.
+    pub fn moved(
+        &mut self,
+        job: &Move,
+        alive: impl Fn(u32) -> bool,
+    ) -> Result<Option<String>, String> {
         let key = (job.group, job.slice);
-        if let Some(unit) = self.scopes.get(&key) {
-            if self.units.attach(unit, &job.pids).is_ok() {
-                return Ok(unit.clone());
+        let mut left = job.pids.clone();
+        if let Some(unit) = self.scopes.get(&key).cloned() {
+            if self.join(&unit, &mut left, &alive).is_ok() {
+                return Ok(Some(unit));
+            }
+            // Its scope ended meanwhile (each process in it did): a new one.
+        }
+        let unit = loop {
+            let Some(&first) = left.first() else {
+                return Ok(None);
+            };
+            let unit = format!("nova-batch-{}-{first}.scope", job.group);
+            let description = format!(
+                "{} {first} and the rest of its job, behind the apps while the computer is busy",
+                job.name
+            );
+            match self.units.start(&unit, job.slice, &description, &[first]) {
+                Ok(()) => break unit,
+                Err(_) if !alive(first) => {
+                    left.remove(0);
+                }
+                Err(e) => return Err(e),
+            }
+        };
+        self.scopes.insert(key, unit.clone());
+        left.remove(0);
+        // The rest that could not join is still among the apps, stepped
+        // back, and moves at a later look.
+        let _ = self.join(&unit, &mut left, &alive);
+        Ok(Some(unit))
+    }
+
+    /// Moves <pids> into scope <unit>, and again with those still there as
+    /// long as one has ended since the last try.
+    fn join(
+        &mut self,
+        unit: &str,
+        pids: &mut Vec<u32>,
+        alive: &impl Fn(u32) -> bool,
+    ) -> Result<(), String> {
+        while !pids.is_empty() {
+            let Err(e) = self.units.attach(unit, pids) else {
+                return Ok(());
+            };
+            let before = pids.len();
+            pids.retain(|&pid| alive(pid));
+            if pids.len() == before {
+                return Err(e);
             }
         }
-        let first = job.pids.first().ok_or("no process to move")?;
-        let unit = format!("nova-batch-{}-{first}.scope", job.group);
-        let description = format!(
-            "{} {first} and the rest of its job, behind the apps while the computer is busy",
-            job.name
-        );
-        self.units
-            .start(&unit, job.slice, &description, &job.pids)?;
-        self.scopes.insert(key, unit.clone());
-        Ok(unit)
+        Ok(())
     }
 
     /// The load is over: the next job's scope is a new one.
@@ -458,17 +538,21 @@ impl UserBus {
         self.bus.as_ref().ok_or_else(|| "no bus".into())
     }
 
-    fn call(&mut self, member: &str, args: &[Value]) -> Result<(), String> {
+    fn call(&mut self, member: &str, args: &[Value]) -> Result<Vec<Value>, String> {
         let (bus, _) = self.connected()?;
         let answer = bus.call_timeout(SYSTEMD, SYSTEMD_PATH, MANAGER, member, args, Some(PATIENCE));
-        // Whatever else came meanwhile (the bus's own signals) is let go.
+        // Whatever else came meanwhile (the bus's own signals) is let go,
+        // or heard where something listens.
         let _ = bus.dispatch();
-        answer.map(|_| ()).map_err(|e| {
-            if e.is_disconnect() {
-                self.bus = None;
-            }
-            e.to_string()
-        })
+        answer.map_err(|e| self.lost(e))
+    }
+
+    /// What went wrong on the bus, said; a connection that is gone is let go.
+    fn lost(&mut self, e: nova_sd::Error) -> String {
+        if e.is_disconnect() {
+            self.bus = None;
+        }
+        e.to_string()
     }
 }
 
@@ -493,15 +577,44 @@ impl Units for UserBus {
         members: &[u32],
     ) -> Result<(), String> {
         // Delegate: what is found of the job later may join the scope
-        // (AttachProcessesToUnit), which systemd allows only so.
+        // (AttachProcessesToUnit), which systemd allows only so. The memory
+        // kill policy the apps have from app.slice (app.slice.d/10-oomd.conf),
+        // on the scope itself: background.slice holds more than the moved
+        // jobs (uwsm's lifeline of the session among them), and none of
+        // that is to be ended.
         let properties = vec![
             property("Description", Value::str(description)),
             property("Slice", Value::str(slice)),
             property("CollectMode", Value::str("inactive-or-failed")),
             property("Delegate", Value::Bool(true)),
+            property("ManagedOOMMemoryPressure", Value::str("kill")),
+            property("ManagedOOMSwap", Value::str("kill")),
             property("PIDs", pids(members)),
         ];
-        self.call(
+        // The start is a job of systemd's, run after it answers, and a
+        // scope may be joined only once it runs. Listened for before the
+        // call, so that a job that ends at once is heard.
+        let bus = self.connected()?.0.clone();
+        let removed: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
+        let heard = removed.clone();
+        let _slot = bus
+            .match_signal(
+                None,
+                Some(SYSTEMD_PATH),
+                Some(MANAGER),
+                Some("JobRemoved"),
+                move |signal| {
+                    if let Ok(args) = signal.args() {
+                        if let (Some(Value::Path(job)), Some(Value::Str(result))) =
+                            (args.get(1), args.get(3))
+                        {
+                            heard.borrow_mut().push((job.clone(), result.clone()));
+                        }
+                    }
+                },
+            )
+            .map_err(|e| self.lost(e))?;
+        let answer = self.call(
             "StartTransientUnit",
             &[
                 Value::str(unit),
@@ -509,7 +622,26 @@ impl Units for UserBus {
                 Value::Array("(sv)".into(), properties),
                 Value::Array("(sa(sv))".into(), vec![]),
             ],
-        )
+        )?;
+        let Some(Value::Path(job)) = answer.first() else {
+            return Err(format!("systemd gave no job for {unit}"));
+        };
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            if let Some((_, result)) = removed.borrow().iter().find(|(path, _)| path == job) {
+                return match result.as_str() {
+                    "done" => Ok(()),
+                    _ => Err(format!("systemd's start of {unit} ended as {result}")),
+                };
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(format!("systemd did not start {unit} in time"));
+            }
+            bus.wait(Some(left))
+                .and_then(|()| bus.dispatch())
+                .map_err(|e| self.lost(e))?;
+        }
     }
 
     fn attach(&mut self, unit: &str, members: &[u32]) -> Result<(), String> {
@@ -517,6 +649,7 @@ impl Units for UserBus {
             "AttachProcessesToUnit",
             &[Value::str(unit), Value::str(""), pids(members)],
         )
+        .map(|_| ())
     }
 
     fn close(&mut self) {
@@ -531,13 +664,10 @@ impl Units for UserBus {
 /// meanwhile is no error, nor one that took its number since, and neither is
 /// tried.
 pub fn step_back(proc: &Path, pid: u32, start: u64) -> io::Result<bool> {
-    let dir = proc.join(pid.to_string());
-    let now = fs::read_to_string(dir.join("stat"))
-        .ok()
-        .and_then(|s| parse_stat(pid, &s));
-    if now.is_none_or(|p| p.start != start) {
+    if !is_there(proc, pid, start) {
         return Ok(false);
     }
+    let dir = proc.join(pid.to_string());
     let tasks = match fs::read_dir(dir.join("task")) {
         Ok(tasks) => tasks,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
@@ -576,6 +706,15 @@ pub fn step_back(proc: &Path, pid: u32, start: u64) -> io::Result<bool> {
     Ok(true)
 }
 
+/// Whether process <pid>, started at <start>, is still there: not ended,
+/// and not another that took its number since.
+fn is_there(proc: &Path, pid: u32, start: u64) -> bool {
+    fs::read_to_string(proc.join(pid.to_string()).join("stat"))
+        .ok()
+        .and_then(|s| parse_stat(pid, &s))
+        .is_some_and(|p| p.start == start)
+}
+
 /// What one look found: whether the user runs a batch job at all (among
 /// the apps, or moved behind them), the processes it stepped back, and the
 /// jobs that could not be moved, with why.
@@ -587,27 +726,33 @@ pub struct Look {
 }
 
 /// The jobs <moving> (each process with where it runs) move as: those of
-/// one process group and one slice together, in the order found.
+/// one process group and one slice together, in the order found; in each,
+/// the driver first, then the oldest.
 pub fn moves(moving: &[(Proc, Place)]) -> Vec<Move> {
-    let mut moves: Vec<Move> = Vec::new();
+    let mut jobs: Vec<(&'static str, Vec<&Proc>)> = Vec::new();
     for (p, place) in moving {
         let Place::Scope(slice) = *place else {
             continue;
         };
-        match moves
+        match jobs
             .iter_mut()
-            .find(|m| m.group == p.group && m.slice == slice)
+            .find(|(s, procs)| *s == slice && procs[0].group == p.group)
         {
-            Some(job) => job.pids.push(p.pid),
-            None => moves.push(Move {
-                slice,
-                group: p.group,
-                name: p.name.clone(),
-                pids: vec![p.pid],
-            }),
+            Some((_, procs)) => procs.push(p),
+            None => jobs.push((slice, vec![p])),
         }
     }
-    moves
+    jobs.into_iter()
+        .map(|(slice, mut procs)| {
+            procs.sort_by_key(|p| (!is_driver(&p.name), p.start, p.pid));
+            Move {
+                slice,
+                group: procs[0].group,
+                name: procs[0].name.clone(),
+                pids: procs.iter().map(|p| p.pid).collect(),
+            }
+        })
+        .collect()
 }
 
 /// One look at the processes: each batch job of the user's apps steps back,
@@ -641,8 +786,13 @@ pub fn sweep(proc: &Path, cgroups: &Path, uid: u32, mover: &mut Mover<impl Units
         }
         moving.push(((*p).clone(), place));
     }
+    let alive = |pid| {
+        by_pid
+            .get(&pid)
+            .is_some_and(|p| is_there(proc, pid, p.start))
+    };
     for job in moves(&moving) {
-        if let Err(e) = mover.moved(&job) {
+        if let Err(e) = mover.moved(&job, alive) {
             look.unmoved.push((job, e));
         }
     }
@@ -1389,10 +1539,8 @@ mod tests {
                 1,
                 format!("{apps}/app-graphical.slice/app-Hyprland-foot-1a.scope"),
             ),
-            (
-                2,
-                format!("{apps}/app-flatpak-org.gimp.GIMP-1234.scope/sub"),
-            ),
+            // A Flatpak's sandbox, right in its app's scope.
+            (2, format!("{apps}/app-flatpak-org.gimp.GIMP-1234.scope")),
             (
                 3,
                 format!("{root}/session.slice/wayland-wm@hyprland.desktop.service"),
@@ -1413,6 +1561,15 @@ mod tests {
             (
                 12,
                 format!("{apps}/app-graphical.slice/app-Hyprland-foot-3c.scope"),
+            ),
+            (
+                13,
+                format!("{apps}/app-graphical.slice/app-Hyprland-podman-4d.scope/container"),
+            ),
+            (14, format!("{apps}/app-nova-x-5e.scope")),
+            (
+                15,
+                format!("{apps}/app-graphical.slice/app-Hyprland-foot-6f.scope"),
             ),
         ] {
             let at = proc.join(pid.to_string());
@@ -1439,15 +1596,37 @@ mod tests {
             "cpu.max",
             "50000 100000\n",
         );
+        // A terminal at systemd's defaults, as its files say them; and one
+        // given a memory limit (`systemctl --user set-property`).
+        let foot = "app-graphical.slice/app-Hyprland-foot-1a.scope";
+        for (file, value) in [
+            ("cpu.weight", "100\n"),
+            ("cpu.idle", "0\n"),
+            ("cpu.max", "max 100000\n"),
+            ("memory.max", "max\n"),
+            ("memory.high", "max\n"),
+            ("memory.swap.max", "max\n"),
+        ] {
+            set(foot, file, value);
+        }
+        set(
+            "app-graphical.slice/app-Hyprland-foot-6f.scope",
+            "memory.max",
+            "8589934592\n",
+        );
         let at = |pid| place(&proc, &cgroups, &root, pid, uid);
         // A terminal's scope in the graphical session's slice: behind the
         // apps, in the slice that ends with the session as the apps' does.
         assert_eq!(at(1), Some(Place::Scope("background-graphical.slice")));
-        // A scope of systemd-run's beside the apps, keeping its share.
-        assert_eq!(at(7), Some(Place::Scope("background.slice")));
-        // A group a scope made for itself, a user service, a scope set
-        // apart on purpose (a weight, idle, a quota): it steps back there.
-        for pid in [2, 8, 9, 11, 12] {
+        // An app's scope outside the graphical session's slice.
+        assert_eq!(at(14), Some(Place::Scope("background.slice")));
+        // A scope that is not an app's (systemd-run's, even at systemd's
+        // weight: `systemd-run --scope -p MemoryMax=8G make` keeps its
+        // limit), a Flatpak's sandbox (the tray's Quit ends its scope), a
+        // group a scope made for itself, a user service, an app's scope set
+        // apart on purpose (a weight, idle, a quota, a memory limit): it
+        // steps back there.
+        for pid in [7, 2, 13, 8, 9, 11, 12, 15] {
             assert_eq!(at(pid), Some(Place::Apps), "{pid}");
         }
         // Moved already: still the user's job, and left as it is.
@@ -1465,19 +1644,23 @@ mod tests {
 
     #[test]
     fn a_looks_jobs_move_by_process_group_and_slice() {
-        let p = |pid, group, name: &str| Proc {
+        let p = |pid, group, name: &str, start| Proc {
             group,
+            start,
             ..proc(pid, 1, name, 0, 0)
         };
         let graphical = Place::Scope("background-graphical.slice");
         let stepped = [
-            (p(10, 10, "make"), graphical),
-            (p(11, 10, "sh"), graphical),
-            (p(21, 20, "rustc"), graphical),
+            // A make whose number is above its compilers' (the numbers came
+            // round): the driver first all the same, then the oldest.
+            (p(11, 10, "sh", 300), graphical),
+            (p(12, 10, "cc1", 500), graphical),
+            (p(15, 10, "make", 100), graphical),
+            (p(22, 20, "rustc", 900), graphical),
+            (p(23, 20, "rustc", 800), graphical),
             // Stepped back where it is: no move.
-            (p(30, 30, "ninja"), Place::Apps),
-            (p(12, 10, "cc1"), graphical),
-            (p(13, 10, "cc1"), Place::Scope("background.slice")),
+            (p(30, 30, "ninja", 100), Place::Apps),
+            (p(13, 10, "cc1", 600), Place::Scope("background.slice")),
         ];
         let job = |slice, group, name: &str, pids: Vec<u32>| Move {
             slice,
@@ -1488,19 +1671,41 @@ mod tests {
         assert_eq!(
             moves(&stepped),
             [
-                job("background-graphical.slice", 10, "make", vec![10, 11, 12]),
-                job("background-graphical.slice", 20, "rustc", vec![21]),
+                job("background-graphical.slice", 10, "make", vec![15, 11, 12]),
+                job("background-graphical.slice", 20, "rustc", vec![23, 22]),
                 job("background.slice", 10, "cc1", vec![13]),
             ]
         );
     }
 
     /// A systemd of the test's own: what it was asked, and what it refuses.
+    /// Before each request the next of <ending> ends (into <ended>), as the
+    /// compilers of a parallel build do between a look and the move; a
+    /// request with a process that has ended is refused whole, as systemd
+    /// refuses it.
     #[derive(Default)]
     struct Fake {
         asked: Vec<String>,
         gone: HashSet<String>,
         refuse: bool,
+        ending: std::collections::VecDeque<u32>,
+        ended: Rc<RefCell<HashSet<u32>>>,
+    }
+
+    impl Fake {
+        fn asked(&mut self, request: String, pids: &[u32]) -> Result<(), String> {
+            self.asked.push(request);
+            if let Some(pid) = self.ending.pop_front() {
+                self.ended.borrow_mut().insert(pid);
+            }
+            if self.refuse {
+                return Err("refused".into());
+            }
+            if pids.iter().any(|pid| self.ended.borrow().contains(pid)) {
+                return Err("No such process".into());
+            }
+            Ok(())
+        }
     }
 
     impl Units for Fake {
@@ -1512,20 +1717,15 @@ mod tests {
         }
 
         fn start(&mut self, unit: &str, slice: &str, _: &str, pids: &[u32]) -> Result<(), String> {
-            self.asked
-                .push(format!("start {unit} in {slice}: {pids:?}"));
-            if self.refuse {
-                return Err("refused".into());
-            }
-            Ok(())
+            self.asked(format!("start {unit} in {slice}: {pids:?}"), pids)
         }
 
         fn attach(&mut self, unit: &str, pids: &[u32]) -> Result<(), String> {
-            self.asked.push(format!("attach {unit}: {pids:?}"));
             if self.gone.contains(unit) {
+                self.asked.push(format!("attach {unit}: {pids:?}"));
                 return Err("not loaded".into());
             }
-            Ok(())
+            self.asked(format!("attach {unit}: {pids:?}"), pids)
         }
 
         fn close(&mut self) {
@@ -1541,32 +1741,36 @@ mod tests {
             name: "rustc".into(),
             pids,
         };
+        let unit = |name: &str| Ok(Some(name.to_owned()));
+        let alive = |_| true;
         let mut mover = Mover::new(Fake::default());
         assert_eq!(mover.root(1000), "/the/root");
+        // The first alone, then the rest of its job.
         assert_eq!(
-            mover.moved(&job(vec![501, 502])).unwrap(),
-            "nova-batch-500-501.scope"
+            mover.moved(&job(vec![501, 502]), alive),
+            unit("nova-batch-500-501.scope")
         );
         // The same build's next compiler, a look later: it joins.
         assert_eq!(
-            mover.moved(&job(vec![503])).unwrap(),
-            "nova-batch-500-501.scope"
+            mover.moved(&job(vec![503]), alive),
+            unit("nova-batch-500-501.scope")
         );
         // Its scope ended meanwhile (each compiler in it did): a new one.
         mover.units.gone.insert("nova-batch-500-501.scope".into());
         assert_eq!(
-            mover.moved(&job(vec![504])).unwrap(),
-            "nova-batch-500-504.scope"
+            mover.moved(&job(vec![504]), alive),
+            unit("nova-batch-500-504.scope")
         );
         mover.over();
         assert_eq!(
-            mover.moved(&job(vec![505])).unwrap(),
-            "nova-batch-500-505.scope"
+            mover.moved(&job(vec![505]), alive),
+            unit("nova-batch-500-505.scope")
         );
         assert_eq!(
             mover.units.asked,
             [
-                "start nova-batch-500-501.scope in background.slice: [501, 502]",
+                "start nova-batch-500-501.scope in background.slice: [501]",
+                "attach nova-batch-500-501.scope: [502]",
                 "attach nova-batch-500-501.scope: [503]",
                 "attach nova-batch-500-501.scope: [504]",
                 "start nova-batch-500-504.scope in background.slice: [504]",
@@ -1580,7 +1784,7 @@ mod tests {
             ..Fake::default()
         });
         assert_eq!(mover.root(1000), usual_root(1000));
-        assert!(mover.moved(&job(vec![501])).is_err());
+        assert_eq!(mover.moved(&job(vec![501]), alive), Err("refused".into()));
         let mut episode = Episode::default();
         let unmoved = [(job(vec![501]), "refused".to_string())];
         assert_eq!(
@@ -1588,6 +1792,65 @@ mod tests {
             ["rustc 501 stays among the apps, stepped back there: refused"]
         );
         assert!(episode.unmoved(&unmoved).is_empty());
+    }
+
+    #[test]
+    fn a_parallel_builds_driver_moves_while_its_compilers_end_all_the_time() {
+        // make -j6 (10) and the compilers it started, one more of which ends
+        // before each request.
+        let ended: Rc<RefCell<HashSet<u32>>> = Rc::default();
+        let alive = |pid| !ended.borrow().contains(&pid);
+        let mut mover = Mover::new(Fake {
+            ending: [11, 12, 13, 14].into(),
+            ended: ended.clone(),
+            ..Fake::default()
+        });
+        let job = |group, name: &str, pids: Vec<u32>| Move {
+            slice: "background-graphical.slice",
+            group,
+            name: name.into(),
+            pids,
+        };
+        assert_eq!(
+            mover.moved(&job(10, "make", (10..=16).collect()), alive),
+            Ok(Some("nova-batch-10-10.scope".into()))
+        );
+        assert_eq!(
+            mover.units.asked,
+            [
+                // The driver alone: what it starts from now on starts there.
+                "start nova-batch-10-10.scope in background-graphical.slice: [10]",
+                // Then the rest, again with those still there as long as
+                // one has ended since.
+                "attach nova-batch-10-10.scope: [11, 12, 13, 14, 15, 16]",
+                "attach nova-batch-10-10.scope: [13, 14, 15, 16]",
+                "attach nova-batch-10-10.scope: [14, 15, 16]",
+                "attach nova-batch-10-10.scope: [15, 16]",
+            ]
+        );
+        // A job whose first ended before its scope was made: the next one
+        // makes it.
+        mover.units.asked.clear();
+        ended.borrow_mut().insert(20);
+        assert_eq!(
+            mover.moved(&job(19, "rustc", vec![20, 21, 22]), alive),
+            Ok(Some("nova-batch-19-21.scope".into()))
+        );
+        assert_eq!(
+            mover.units.asked,
+            [
+                "start nova-batch-19-20.scope in background-graphical.slice: [20]",
+                "start nova-batch-19-21.scope in background-graphical.slice: [21]",
+                "attach nova-batch-19-21.scope: [22]",
+            ]
+        );
+        // A job each process of which ended first: nothing moves, and that
+        // is no error.
+        ended.borrow_mut().extend([30, 31]);
+        assert_eq!(
+            mover.moved(&job(29, "rustc", vec![30, 31]), alive),
+            Ok(None)
+        );
     }
 
     #[test]
@@ -1605,15 +1868,37 @@ mod tests {
                     call: &nova_sd::Message,
                     args: Vec<Value>,
                 ) -> nova_sd::Result<Vec<Value>> {
+                    let unit = args.first().cloned().unwrap_or(Value::str(""));
                     let mut said = vec![Value::str(call.member().unwrap_or(""))];
                     said.extend(args);
+                    let n = self.0.lock().unwrap().len() as u32;
                     self.0.lock().unwrap().push(said);
-                    Ok(match call.member() {
-                        Some("StartTransientUnit") => {
-                            vec![Value::path("/org/freedesktop/systemd1/job/1")]
-                        }
-                        _ => vec![],
-                    })
+                    if call.member() != Some("StartTransientUnit") {
+                        return Ok(vec![]);
+                    }
+                    // The start's job, run and gone before the answer, after
+                    // another's; the scope of a process that ended meanwhile
+                    // fails to start.
+                    let job = format!("/org/freedesktop/systemd1/job/{n}");
+                    let result = match unit == Value::str("nova-batch-5-9.scope") {
+                        true => "failed",
+                        false => "done",
+                    };
+                    let other = "/org/freedesktop/systemd1/job/99";
+                    for (path, result) in [(other, "done"), (job.as_str(), result)] {
+                        call.bus().emit_signal(
+                            SYSTEMD_PATH,
+                            MANAGER,
+                            "JobRemoved",
+                            &[
+                                Value::Uint32(n),
+                                Value::path(path),
+                                unit.clone(),
+                                Value::str(result),
+                            ],
+                        )?;
+                    }
+                    Ok(vec![Value::path(&job)])
                 }
 
                 fn get(&mut self, _: &str, property: &str) -> Option<Value> {
@@ -1624,6 +1909,7 @@ mod tests {
             let manager = nova_sd::Interface::new(MANAGER)
                 .method("StartTransientUnit", "ssa(sv)a(sa(sv))", "o")
                 .method("AttachProcessesToUnit", "ssau", "")
+                .signal("JobRemoved", "uoss")
                 .property("ControlGroup", "s");
             let slot = bus
                 .export(SYSTEMD_PATH, vec![manager], Manager(kept))
@@ -1645,6 +1931,10 @@ mod tests {
             )
             .unwrap();
         units.attach("nova-batch-5-6.scope", &[8]).unwrap();
+        assert_eq!(
+            units.start("nova-batch-5-9.scope", "background.slice", "make 9", &[9]),
+            Err("systemd's start of nova-batch-5-9.scope ended as failed".into())
+        );
         units.close();
         let heard = heard.lock().unwrap();
         let start = &heard[0];
@@ -1670,6 +1960,9 @@ mod tests {
         assert_eq!(said("Slice"), Some(Value::str("background.slice")));
         assert_eq!(said("Delegate"), Some(Value::Bool(true)));
         assert_eq!(said("CollectMode"), Some(Value::str("inactive-or-failed")));
+        // The apps' memory kill policy, on the scope itself.
+        assert_eq!(said("ManagedOOMMemoryPressure"), Some(Value::str("kill")));
+        assert_eq!(said("ManagedOOMSwap"), Some(Value::str("kill")));
         assert_eq!(said("PIDs"), Some(pids(&[6, 7])));
         assert_eq!(
             heard[1],
@@ -1719,11 +2012,57 @@ mod tests {
             }
             dir
         };
+        /// The user's systemd, before which process <doomed> ends once it
+        /// is among those asked for: a compiler of a parallel build that
+        /// ends between the look and the move.
+        struct Ending {
+            units: UserBus,
+            doomed: u32,
+        }
+        impl Ending {
+            fn end(&self, pids: &[u32]) {
+                extern "C" {
+                    fn kill(pid: c_int, signal: c_int) -> c_int;
+                }
+                if pids.contains(&self.doomed) {
+                    // SAFETY: no pointers; SIGKILL to the job's own process.
+                    unsafe { kill(self.doomed as c_int, 9) };
+                    // Gone, not a zombie: its parent, make, takes its end.
+                    let dir = PathBuf::from(format!("/proc/{}", self.doomed));
+                    crate::testing::wait_until("the doomed process's end", || !dir.exists());
+                }
+            }
+        }
+        impl Units for Ending {
+            fn root(&mut self) -> Result<String, String> {
+                self.units.root()
+            }
+            fn start(
+                &mut self,
+                unit: &str,
+                slice: &str,
+                about: &str,
+                pids: &[u32],
+            ) -> Result<(), String> {
+                self.end(pids);
+                self.units.start(unit, slice, about, pids)
+            }
+            fn attach(&mut self, unit: &str, pids: &[u32]) -> Result<(), String> {
+                self.end(pids);
+                self.units.attach(unit, pids)
+            }
+            fn close(&mut self) {
+                self.units.close()
+            }
+        }
         // SAFETY: no arguments.
         let uid = unsafe { getuid() };
-        let (shell, make) = (pid("shell"), pid("make"));
+        let (shell, make, doomed) = (pid("shell"), pid("make"), pid("doomed"));
         let terminal = cgroup(shell);
-        let mut mover = Mover::new(UserBus::at(&address));
+        let mut mover = Mover::new(Ending {
+            units: UserBus::at(&address),
+            doomed,
+        });
         let root = mover.root(uid);
         // Its own root, not the real session's, which the test never reaches.
         assert_ne!(root, usual_root(uid));
@@ -1739,18 +2078,27 @@ mod tests {
         let now = |pid: u32| processes(&only(&[pid])).remove(0);
         let (before, at_first) = (now(shell), now(make));
         let steps = |p: &Proc| if settled(p) { vec![] } else { vec![p.pid] };
+        let mut stepping = [steps(&at_first), steps(&now(doomed))].concat();
+        stepping.sort_unstable();
 
-        let look = sweep(&only(&[shell, make]), Path::new(CGROUPS), uid, &mut mover);
+        // make and a compiler of its, which ends as the move is asked for.
+        let look = sweep(
+            &only(&[shell, make, doomed]),
+            Path::new(CGROUPS),
+            uid,
+            &mut mover,
+        );
         assert!(look.jobs);
         assert!(look.unmoved.is_empty(), "{:?}", look.unmoved);
         let stepped: Vec<u32> = look.stepped.iter().map(|p| p.pid).collect();
-        assert_eq!(stepped, steps(&at_first));
+        assert_eq!(stepped, stepping);
         let group = at_first.group;
         let scope = format!(
             "{root}/background.slice/background-graphical.slice/nova-batch-{group}-{make}.scope"
         );
-        // The scope's start is a job of systemd's, run after it answers.
-        crate::testing::wait_until("the job's move", || cgroup(make) == scope);
+        // Moved by the time the start's job is over, which the move waits for.
+        assert_eq!(cgroup(make), scope);
+        assert!(!Path::new(&format!("/proc/{doomed}")).exists());
         // The terminal's shell stays where it is, at its own priority.
         assert_eq!(cgroup(shell), terminal);
         assert!(settled(&now(make)));

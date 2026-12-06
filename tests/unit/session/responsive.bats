@@ -58,14 +58,21 @@ user_setting() { # unit property
   [ "$found" -ge 2 ]
 }
 
-@test "systemd-oomd may end a build moved behind the apps, as it may an app" {
-  local dir=$SCRATCH/root/usr/lib/systemd/user
-  for slice in app.slice background.slice; do
-    grep -qx 'ManagedOOMMemoryPressure=kill' "$dir/$slice.d/10-oomd.conf"
-    grep -qx 'ManagedOOMSwap=kill' "$dir/$slice.d/10-oomd.conf"
+@test "systemd-oomd may end an app, and nothing in background.slice or the desktop's slice" {
+  # A build nova-sessiond moves behind the apps carries the apps' two
+  # settings on its own scope (batch.rs, proved in batch-move.bats).
+  # background.slice also holds uwsm's lifeline of the session, whose end is
+  # the whole session's, and session.slice the compositor.
+  local property slice
+  for property in ManagedOOMMemoryPressure ManagedOOMSwap; do
+    user_setting app.slice "$property"
+    [ "$setting" = kill ]
+    for slice in background.slice background-graphical.slice session.slice; do
+      user_setting "$slice" "$property"
+      echo "$slice $property=$setting"
+      [ "$setting" = auto ]
+    done
   done
-  # Never the desktop's own.
-  [ "$(cat "$dir"/session.slice.d/*.conf | grep -c ManagedOOM)" = 0 ]
 }
 
 @test "what the computer sends is paced by BBR, whose module is loaded before the setting" {

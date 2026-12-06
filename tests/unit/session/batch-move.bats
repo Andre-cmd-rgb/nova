@@ -15,8 +15,11 @@ setup() {
 }
 
 teardown() {
-  local pid
-  for pid in ${JOB_PIDS:-} ${MANAGER:-}; do
+  local pid name
+  for name in shell make doomed child cc1; do
+    [[ ! -s ${JOB:-/nonexistent}/$name ]] || JOB_PIDS+=" $(<"$JOB/$name")"
+  done
+  for pid in ${TERMINAL:-} ${JOB_PIDS:-} ${MANAGER:-}; do
     kill -KILL "$pid" 2>/dev/null || true
   done
   [[ -z ${MANAGER:-} ]] || wait "$MANAGER" 2>/dev/null || true
@@ -27,6 +30,13 @@ teardown() {
 
 # systemctl and systemd-run, to the test's own user manager.
 sc() { env -i XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" PATH=/usr/bin timeout 20 "$@"; }
+
+# Builds nova-sessiond's test before anything of the job starts, so that
+# the job waits for nothing (a cold build on a busy computer takes minutes).
+build() {
+  command -v cargo >/dev/null || needs "cargo, to build nova-sessiond's test"
+  cargo test --quiet --no-run --manifest-path "$REPO_ROOT/Cargo.toml" -p nova-sessiond --bin nova-sessiond
+}
 
 # Starts a user manager of the test's own with its own session bus (the
 # installed dbus.socket and the broker's or the daemon's service, as a
@@ -40,6 +50,12 @@ manager() {
   for target in basic default shutdown exit; do
     printf '[Unit]\nDescription=%s\n' "$target" >"$units/$target.target"
   done
+  # The slices as Nova ships them, and uwsm's lifeline of the session, which
+  # runs in background.slice; loaded, never started.
+  make -s -C "$REPO_ROOT" DESTDIR="$SCRATCH/root" install-systemd >/dev/null
+  cp -r "$SCRATCH"/root/usr/lib/systemd/user/*.slice.d "$units/"
+  [[ ! -e /usr/lib/systemd/user/wayland-session-bindpid@.service ]] ||
+    cp /usr/lib/systemd/user/wayland-session-bindpid@.service "$units/"
   for service in dbus-broker.service dbus-daemon.service; do
     if [[ -e /usr/lib/systemd/user/$service ]]; then
       cp "/usr/lib/systemd/user/dbus.socket" "/usr/lib/systemd/user/$service" "$units/"
@@ -72,8 +88,10 @@ manager() {
 
 # A terminal in the graphical session, as uwsm starts one (a scope in
 # app-graphical.slice), whose shell runs `make` and, once told (go2), a
-# `cc1` of the same job; make starts a child once told (go). Each writes
-# its PID into $JOB.
+# `cc1` of the same job; make starts a compiler of its own at once (doomed:
+# the test ends it as the move is asked for), and a child once told (go).
+# Each writes its PID into $JOB. No timeout around it: one would end the
+# whole job with its process group; teardown ends it.
 terminal() {
   JOB=$SCRATCH/job
   mkdir -p "$JOB/bin"
@@ -89,6 +107,7 @@ EOF
   cat >"$JOB/bin/make" <<EOF
 #!/bin/bash
 JOB=$JOB NAME=make; $tell
+bash -c 'JOB=$JOB NAME=doomed; $tell; while :; do sleep 1; done' &
 until [[ -e \$JOB/go ]]; do sleep 0.05; done
 bash -c 'JOB=$JOB NAME=child; $tell; while :; do sleep 1; done' &
 while :; do sleep 1; done
@@ -99,31 +118,52 @@ JOB=$JOB NAME=cc1; $tell
 while :; do sleep 1; done
 EOF
   chmod +x "$JOB"/bin/*
-  sc systemd-run --user --scope --quiet --slice=app-graphical.slice \
-    --unit=app-Hyprland-foot-test.scope -- "$JOB/bin/shell" >"$SCRATCH/terminal.log" 2>&1 3>&- &
+  env -i XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" PATH=/usr/bin systemd-run --user --scope --quiet \
+    --slice=app-graphical.slice --unit=app-Hyprland-foot-test.scope -- "$JOB/bin/shell" \
+    >"$SCRATCH/terminal.log" 2>&1 3>&- &
+  TERMINAL=$!
+}
+
+# The manager's <property> of each <unit>: "<unit> <value>" a line.
+shown() { # property unit...
+  local property=$1 unit
+  shift
+  for unit; do
+    echo "$unit $(sc systemctl --user show -p "$property" --value "$unit")"
+  done
 }
 
 @test "a build moves out of its terminal's scope behind the apps, and what it starts later follows" {
   manager
   [[ -n $MANAGER_UP ]] || skip "no user manager comes up here"
-  command -v cargo >/dev/null || needs "cargo, to build nova-sessiond's test"
+  build
   terminal
   run env NOVA_TEST_USER_BUS="$BUS" NOVA_TEST_JOB="$JOB" \
     cargo test --quiet --manifest-path "$REPO_ROOT/Cargo.toml" -p nova-sessiond --bin nova-sessiond -- \
     --ignored --exact batch::tests::a_real_user_manager_moves_a_job_and_what_it_starts_later
-  local name
-  for name in shell make child cc1; do
-    [[ ! -s $JOB/$name ]] || JOB_PIDS+=" $(<"$JOB/$name")"
-  done
   echo "$output"
   [ "$status" -eq 0 ]
   [[ $output == *"1 passed"* ]]
   # The manager made the scope as asked, in the session's background slice,
   # and lets it go once its processes end.
-  local unit
-  unit=$(sc systemctl --user list-units --plain --no-legend 'nova-batch-*.scope' | awk '{print $1}')
+  local units unit
+  units=$(sc systemctl --user list-units --plain --no-legend 'nova-batch-*.scope' | awk '{print $1}')
+  [ "$(wc -l <<<"$units")" = 1 ]
+  unit=$units
   [[ $unit == nova-batch-*.scope ]]
   [ "$(sc systemctl --user show -p Slice --value "$unit")" = background-graphical.slice ]
   [ "$(sc systemctl --user show -p Delegate --value "$unit")" = yes ]
   [ "$(sc systemctl --user show -p CollectMode --value "$unit")" = inactive-or-failed ]
+  # systemd-oomd may end the moved build as it may an app, by the scope's
+  # own memory pressure and the swap, and nothing else in background.slice:
+  # neither the slices nor uwsm's lifeline of the session, whose end is the
+  # whole session's.
+  local property others=(background.slice background-graphical.slice wayland-session-bindpid@1.service)
+  [[ -e $SCRATCH/units/wayland-session-bindpid@.service ]] || others=("${others[@]:0:2}")
+  for property in ManagedOOMMemoryPressure ManagedOOMSwap; do
+    [ "$(shown "$property" "$unit")" = "$unit kill" ]
+    run shown "$property" "${others[@]}"
+    echo "$output"
+    [ "$output" = "$(printf '%s auto\n' "${others[@]}")" ]
+  done
 }
