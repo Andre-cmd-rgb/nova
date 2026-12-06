@@ -37,9 +37,22 @@ const shots = Array.from(document.querySelectorAll(".shot[data-for]"))
 for (const shot of shots) { shot.setAttribute("role", "button"); shot.setAttribute("aria-pressed", "false") }
 const shotOf = new Map(shots.map(shot => [shot.dataset.for, shot]))
 
+// A layer that is a <picture> shows, before this script runs, its <source>
+// on a light system (the wallpaper a light system opens on) and its <img>'s
+// src on a dark one. From here this script alone says what each shows: the
+// <img> takes the src the browser chose, and the <source>s go. So a layer's
+// src is what it shows, and the system turning light or dark changes no
+// picture but through show(), which puts back the wallpaper picked.
+for (const picture of document.querySelectorAll("picture.layer")) {
+  const sources = Array.from(picture.querySelectorAll("source"))
+  const chosen = sources.find(source => !source.media || matchMedia(source.media).matches)
+  const img = picture.querySelector("img")
+  if (img && chosen) img.setAttribute("src", chosen.getAttribute("srcset"))
+  for (const source of sources) source.remove()
+}
+
 // A picture shown in place of another: the next is loaded in a layer on top,
-// and faded in once it has come. The layer is the <img> or <picture> given;
-// a <picture>'s <source> (the light system's) gives way to the src given.
+// and faded in once it has come. The layer is the <img> or <picture> given.
 function fade(layer, src, { alt } = {}) {
   if (!layer) return
   const box = layer.parentElement
@@ -58,7 +71,6 @@ function fade(layer, src, { alt } = {}) {
   // On top of the one it replaces, so that the two cross.
   box.append(next)
   const nextImg = img(next)
-  for (const source of next.querySelectorAll("source")) source.remove()
   nextImg.loading = "eager"
   nextImg.alt = ""
   const swap = () => {
@@ -113,7 +125,6 @@ function place(picture, src, alt) {
   }
   const shown = picture.querySelector(".layer.on") || picture.querySelector(".layer")
   const img = shown.tagName === "IMG" ? shown : shown.querySelector("img")
-  for (const source of shown.querySelectorAll("source")) source.remove()
   img.loading = "lazy"
   if (img.getAttribute("src") !== src) img.src = src
   img.alt = alt
@@ -224,7 +235,10 @@ function pick(theme, from) {
 }
 
 // A wallpaper picked: Nova over it, in the adaptive theme, and the page in
-// its colors.
+// its colors. The one shown already is picked too, and kept on the page as
+// well as for the next visit: the page opens on a wallpaper of the system's
+// mode, and without the pick it would follow the system when that turns
+// light or dark.
 function pickWallpaper(name, from) {
   if (!wallOf.has(name)) return
   try {
