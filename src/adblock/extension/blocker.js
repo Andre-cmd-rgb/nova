@@ -20,8 +20,7 @@
 //
 // Chrome keeps the rule across restarts and updates, and the stylesheet
 // across restarts but not across an update of the extension: the service
-// worker calls sync() whenever the extension is installed or updated, and
-// at each start.
+// worker calls sync() each time Chrome loads the extension.
 
 // Above every list rule's priority: src/adblock/build reads this line.
 export const OFF_PRIORITY = 1000000;
@@ -52,10 +51,11 @@ export async function offSites() {
   return off;
 }
 
-// Whether the blocker is off for the site of <url>.
-export async function isOff(url) {
+// Whether the blocker is off for the site of <url>, by the list in storage
+// or the one given.
+export async function isOff(url, sites) {
   const site = siteOf(url);
-  return site !== null && (await offSites()).some(s => covers(s, site));
+  return site !== null && (sites || (await offSites())).some(s => covers(s, site));
 }
 
 // Turns the blocker off (or on again) for the site of <url>. On again, every

@@ -6,7 +6,7 @@
 // puts no script in pages, only that stylesheet: the extension's pages and
 // this worker may connect to nothing (the manifest's
 // content_security_policy).
-import { OFF_PRIORITY, isOff, starIcon, sync, toolbar } from "./blocker.js";
+import { OFF_PRIORITY, isOff, offSites, starIcon, sync, toolbar } from "./blocker.js";
 
 const WEB = ["http://*/*", "https://*/*"];
 const OWN = chrome.runtime.getURL("");
@@ -106,28 +106,47 @@ async function pageOf(documentId) {
 // colors it; hollow on a page of a site the blocker is off for. Chrome
 // forgets a tab's own picture at each navigation, so it is set again as
 // each page of such a site commits.
+async function hollow(tabId, tone) {
+  await chrome.action.setIcon({ tabId, path: starIcon(tone, true) });
+  await chrome.action.setTitle({ tabId, title: "Nova Ad Block is off on this site" });
+}
+
+// Every star: the toolbar's, and each open tab's on a site the blocker is
+// off for.
 async function paint() {
   const bar = await toolbar();
   await chrome.action.setIcon({ path: starIcon(bar && bar.tone, false) });
+  const sites = await offSites();
+  if (!sites.length) return;
+  for (const tab of await chrome.tabs.query({})) {
+    if (tab.url && (await isOff(tab.url, sites))) await hollow(tab.id, bar && bar.tone).catch(() => {});
+  }
 }
 
 chrome.webNavigation.onCommitted.addListener(async page => {
   if (page.frameId !== 0 || !(await isOff(page.url))) return;
   const bar = await toolbar();
-  await chrome.action.setIcon({ tabId: page.tabId, path: starIcon(bar && bar.tone, true) });
-  await chrome.action.setTitle({ tabId: page.tabId, title: "Nova Ad Block is off on this site" });
+  await hollow(page.tabId, bar && bar.tone);
 }, { url: [{ schemes: ["http", "https"] }] });
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "managed") paint();
 });
 
-function start() {
-  paint();
-  sync();
-}
-chrome.runtime.onInstalled.addListener(start);
-chrome.runtime.onStartup.addListener(start);
+// What Chrome forgets when it unloads the extension (to update it, when it
+// quits, when the extension is turned off in chrome://extensions): the
+// stars, and at an update the switch's stylesheet. Chrome empties
+// storage.session then too, so a mark there tells each start of this
+// worker whether it is the first since Chrome loaded the extension; the
+// first one paints the stars and makes the switch again.
+const starting = chrome.storage.session.get("started").then(async ({ started }) => {
+  if (started) return;
+  await chrome.storage.session.set({ started: true });
+  await Promise.all([paint(), sync()]);
+});
+// Chrome starts the worker for these, so the first start comes at once.
+chrome.runtime.onInstalled.addListener(() => starting);
+chrome.runtime.onStartup.addListener(() => starting);
 
 // A measurement cut short leaves no tab unblocked.
 chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [MEASURE_RULE] });
