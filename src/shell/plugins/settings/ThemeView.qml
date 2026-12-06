@@ -117,8 +117,11 @@ Column {
       // list --thumbnails`, run by Commons/Backgrounds.qml, never another
       // program's rows)
       source: tile.shown ? Util.fileUrl(tile.modelData.tile) : ""
-      // Twice the tile: 590x350 on a 2x screen with type a quarter larger,
-      // which the 640x360 thumbnail covers.
+      // Twice the tile's size, which a 2x screen doubles again. The 640x360
+      // thumbnail covers a tile up to 288x180 on a 1x screen and 144x90 on a
+      // 2x one; a larger tile is drawn up from it. On a 2x screen with type a
+      // quarter larger, BACKGROUND's tiles are always larger, and the other
+      // grids' too while Settings is the size it opens at on a laptop.
       sourceSize: Qt.size(Math.round(tile.width * 2), Math.round(tile.height * 2))
       fillMode: Image.PreserveAspectCrop
       asynchronous: Util.loadsAsync(source)
