@@ -146,7 +146,7 @@ Item {
   }
 
   // The screens have settled: there is one, every one is up, and none has
-  // come or gone for as long as a lock otherwise waits (screensQuiet).
+  // come or gone for 500 ms (screensQuiet).
   function screensSettled() {
     const known = (Quickshell.screens || []).length
     return known > 0 && screensUp() === known && !screensQuiet.running
@@ -157,11 +157,11 @@ Item {
     screensQuiet.restart()
   }
 
-  // Runs for as long as a lock otherwise waits from the screens' last
-  // change. A Timer keeps the monotonic clock, which a wall clock set
-  // forward cannot cut short; it stands still while the computer sleeps,
-  // so a change just before a sleep reads as recent after it, which costs
-  // the next lock no more than the wait any lock has.
+  // Runs for 500 ms from the screens' last change. A Timer keeps the
+  // monotonic clock, which a wall clock set forward cannot cut short; it
+  // stands still while the computer sleeps, so a change just before a sleep
+  // reads as recent after it, which costs the next lock no more than what
+  // is left of those 500 ms.
   property Timer screensQuiet: Timer {
     interval: settling.interval
     // A lock waiting for the screens is asked for as they settle.

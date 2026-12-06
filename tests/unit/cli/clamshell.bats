@@ -5,8 +5,10 @@
 # that lights, and brings it back at its scale, never leaving no screen at
 # all; nova-hyprland-monitor-internal and -mirror (Super+Ctrl+Delete and
 # Super+Ctrl+Alt+Delete) turn it off, light it over Monitor only, or mirror it
-# by hand, through that pass. (The passes as displays come and go are
-# nova-sessiond's, tested in src/session/daemon.) Hyprland is a stub that
+# by hand, through that pass, the panel switched in one hyprctl eval, not a
+# reload; and nova-system-wake, the lock's waker, runs the pass after a key
+# but not after a wake the pass has just made. (The passes as displays come
+# and go are nova-sessiond's, tested in src/session/daemon.) Hyprland is a stub that
 # answers `monitors` from $LIVE and logs every call, and so is the shell's
 # lock; the lid and the DRM connectors are directories.
 
