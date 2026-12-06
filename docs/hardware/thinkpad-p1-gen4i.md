@@ -1807,8 +1807,10 @@ behind it until the 3 s timeout. The program was `nova-power`, whose
   loads (`nv_drm_add_encoder`), and for content-protection and topology
   changes. So a probe from anything else, or from `nova-power` in the moment
   the desktop takes the card at login, can still meet a modeset there and
-  wait out the 3 s. A patch to nvidia-drm that looks the display up without
-  the lock was written, and is held back until the P1 shows a stall remains.
+  wait out the 3 s. `packaging/nvidia-open-nova` patches nvidia-drm to look
+  the display up for its change without the lock, which closes that for
+  the display's change alone, on `linux-nova` alone (`docs/packaging.md`).
+  Built, not yet loaded on the P1.
 - **At a sleep it was worse.** `nova-power-gpu.service`, started by the
   driver's own hotplug event, probed the card after the driver had suspended
   it (`UseKernelSuspendNotifiers=1`), and froze there with the mode lock held;

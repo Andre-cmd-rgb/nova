@@ -402,7 +402,8 @@ jobs:
           retry pacman -U --noconfirm out/kernel/linux-nova-headers-*.pkg.tar.zst
           nvidia=$(pacman -Si nvidia-open-dkms | sed -n 's/^Version *: \(.*\)-[^-]*$/\1/p')
           kernel=$(pacman -Q linux-nova-headers | awk '{ print $2 }')
-          sed -i "s/^pkgver=.*/pkgver=${nvidia}_${kernel//-/_}/; s/^pkgrel=.*/pkgrel=1/" packaging/nvidia-open-nova/PKGBUILD
+          # pkgrel is the recipe's own, raised with each change to it (its patch).
+          sed -i "s/^pkgver=.*/pkgver=${nvidia}_${kernel//-/_}/" packaging/nvidia-open-nova/PKGBUILD
           tools/build-package packaging/nvidia-open-nova out/pkgs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
