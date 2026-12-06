@@ -41,8 +41,8 @@
 //! does it, with no entry and every wake-up as it was.
 //!
 //! NOVA_SYS, NOVA_PROC, NOVA_RUN and NOVA_SLEEP_JOURNAL (a file the entry
-//! goes to in place of the journal) are test seams, read only when not root
-//! (tests/unit/sleep/hook.bats).
+//! goes to in place of the journal) are test seams (tests/unit/sleep/
+//! hook.bats), read only when not root (`Places`, and its test here).
 
 mod ac;
 mod files;
@@ -551,6 +551,35 @@ fn has_network(device: &[u8]) -> bool {
         .any(|interface| !glob(&join(interface, b"net"), |_| true).is_empty())
 }
 
+/// Where it reads and writes: /sys, /proc, its run folder, and a file its
+/// entry goes to in place of the journal (none: the journal).
+struct Places {
+    sys: Vec<u8>,
+    proc: Vec<u8>,
+    run: Vec<u8>,
+    journal: Vec<u8>,
+}
+
+impl Places {
+    /// The real ones, or the test seams' that <var> gives (NOVA_SYS,
+    /// NOVA_PROC, NOVA_RUN, NOVA_SLEEP_JOURNAL), never as root: a root shell
+    /// with one left exported (`sudo -E`) would have the hook write where it
+    /// names.
+    fn new(var: impl Fn(&str) -> Option<std::ffi::OsString>, root: bool) -> Places {
+        let seam = |name: &str, default: &[u8]| -> Vec<u8> {
+            var(name)
+                .filter(|v| !root && !v.is_empty())
+                .map_or_else(|| default.to_vec(), |v| v.into_vec())
+        };
+        Places {
+            sys: seam("NOVA_SYS", b"/sys"),
+            proc: seam("NOVA_PROC", b"/proc"),
+            run: seam("NOVA_RUN", b"/run/nova/sleep"),
+            journal: seam("NOVA_SLEEP_JOURNAL", b""),
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<Vec<u8>> = env::args_os().skip(1).map(|a| a.into_vec()).collect();
     let phase = args.first().cloned().unwrap_or_default();
@@ -564,17 +593,11 @@ fn main() -> ExitCode {
         b"post" => false,
         _ => return ExitCode::SUCCESS,
     };
-    // The test seams, never read as root.
-    let root = files::root();
-    let seam = |name: &str, default: &[u8]| -> Vec<u8> {
-        env::var_os(name)
-            .filter(|v| !root && !v.is_empty())
-            .map_or_else(|| default.to_vec(), |v| v.into_vec())
-    };
+    let places = Places::new(|name| env::var_os(name), files::root());
     let mut hook = Hook {
-        sys: seam("NOVA_SYS", b"/sys"),
-        proc: seam("NOVA_PROC", b"/proc"),
-        run: seam("NOVA_RUN", b"/run/nova/sleep"),
+        sys: places.sys,
+        proc: places.proc,
+        run: places.run,
         fields: Vec::new(),
     };
 
@@ -629,11 +652,10 @@ fn main() -> ExitCode {
         (b"PRIORITY".to_vec(), b"6".to_vec()),
     ];
     entry.append(&mut hook.fields);
-    let file = seam("NOVA_SLEEP_JOURNAL", b"");
-    if file.is_empty() {
+    if places.journal.is_empty() {
         let _ = journal::send(journal::SOCKET, &entry);
     } else {
-        journal::append_to(&file, &entry);
+        journal::append_to(&places.journal, &entry);
     }
     ExitCode::SUCCESS
 }
@@ -641,6 +663,24 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_test_seams_never_as_root() {
+        let set = |name: &str| Some(std::ffi::OsString::from(format!("/scratch/{name}")));
+        let user = Places::new(set, false);
+        assert_eq!(user.sys, b"/scratch/NOVA_SYS");
+        assert_eq!(user.proc, b"/scratch/NOVA_PROC");
+        assert_eq!(user.run, b"/scratch/NOVA_RUN");
+        assert_eq!(user.journal, b"/scratch/NOVA_SLEEP_JOURNAL");
+        let root = Places::new(set, true);
+        assert_eq!(root.sys, b"/sys");
+        assert_eq!(root.proc, b"/proc");
+        assert_eq!(root.run, b"/run/nova/sleep");
+        assert_eq!(root.journal, b"");
+        // Set but empty is not set.
+        let empty = Places::new(|_| Some(std::ffi::OsString::new()), false);
+        assert_eq!((empty.sys, empty.journal), (b"/sys".to_vec(), Vec::new()));
+    }
 
     #[test]
     fn the_bracketed_sleep() {

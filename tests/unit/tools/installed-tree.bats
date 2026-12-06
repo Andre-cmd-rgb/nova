@@ -178,7 +178,8 @@ root_programs() {
 # This covers the bash programs. The Rust ones that run as root read their
 # environment under systemd alone, which empties it: nova-memory-pressure's
 # NOVA_PROC and NOVA_RUN are seams it still reads as root; the nova-sleep
-# hook reads its seams only when not root, as the bash version did.
+# hook reads its seams only when not root, as the bash version did (its
+# `Places`, which a Rust test holds to that).
 SEAMS_DROPPED="for seam in \$(compgen -e -X '!NOVA_*'); do unset \"\$seam\"; done"
 OWN_VARIABLES=(
   # NOVA_POWER_LOCKED marks its own run again under its lock, and
