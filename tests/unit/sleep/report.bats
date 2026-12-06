@@ -29,7 +29,8 @@ setup() {
 
 teardown() { teardown_scratch; }
 
-# The clock the logger stub stamps the hook's entries with.
+# The clock the hook's entries are stamped with as they reach the journal
+# (fake-computer.bash's stand-in for it).
 at() { echo "$1" >"$SCRATCH/now"; }
 
 # An entry of the journal's export format at <µs>, its fields as name=value.

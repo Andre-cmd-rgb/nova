@@ -3,9 +3,11 @@
 # nova-sleep, the system-sleep hook, against a made-up /sys and /proc: what it
 # writes in the journal before and after a sleep (to a file the test reads,
 # NOVA_SLEEP_JOURNAL), the wake-ups it turns off while the lid is shut and
-# puts back, and the kernel's messages it turns on for the sleep alone. Its
-# Rust tests (cargo test) try its parts one by one: the journal's protocol,
-# the charger as systemd-ac-power decides it, a device's label.
+# puts back, and the kernel's messages it turns on for the sleep alone. What
+# each test expects is what the bash version of the hook wrote (but for the
+# charger, which that one asked systemd-ac-power). Its Rust tests (cargo
+# test) try its parts one by one: the journal's protocol, the charger as
+# systemd-ac-power decides it, a device's label, the test seams.
 
 load ../test_helper
 load fake-computer
@@ -102,6 +104,66 @@ $NOVA_SYS/bus/i2c/devices/i2c-ELAN067A:00" ]
   [ "$(field 1 NOVA_SLEEP_PERCENT)" = 83 ]
 }
 
+@test "two batteries of the computer's own are added up, and the share is of both" {
+  node class/power_supply/BAT1 devices/LNXSYSTM:00/LNXSYBUS:00/PNP0C0A:01/power_supply/BAT1
+  put "$NOVA_SYS/class/power_supply/BAT1/type" Battery
+  put "$NOVA_SYS/class/power_supply/BAT1/energy_now" 1234567
+  put "$NOVA_SYS/class/power_supply/BAT1/energy_full" 45000000
+  # The firmware's own share of one battery is not the share of both.
+  put "$NOVA_SYS/class/power_supply/BAT1/capacity" 3
+  rm "$NOVA_SYS/class/power_supply/BAT0/capacity"
+  "$hook" pre suspend
+  [ "$(field 1 NOVA_SLEEP_ENERGY)" = 81234567 ]
+  [ "$(field 1 NOVA_SLEEP_ENERGY_FULL)" = 135000000 ]
+  [ "$(field 1 NOVA_SLEEP_PERCENT)" = 60 ]
+  [ "$(field 1 MESSAGE)" = 'Going to sleep (suspend), battery 60%' ]
+}
+
+@test "a battery that says it holds nothing: its energy written down, its share empty and not in the message" {
+  put "$NOVA_SYS/class/power_supply/BAT0/energy_now" 0
+  put "$NOVA_SYS/class/power_supply/BAT0/energy_full" 0
+  rm "$NOVA_SYS/class/power_supply/BAT0/capacity"
+  "$hook" pre suspend
+  [ "$(field 1 NOVA_SLEEP_ENERGY)" = 0 ]
+  [ "$(field 1 NOVA_SLEEP_ENERGY_FULL)" = 0 ]
+  grep -qx 'NOVA_SLEEP_PERCENT=' "$JOURNAL"
+  [ "$(field 1 MESSAGE)" = 'Going to sleep (suspend)' ]
+}
+
+@test "odd values: the bracketed sleep, a counter's first line, and what is no number left out" {
+  put "$NOVA_SYS/power/mem_sleep" 's2idle [deep]'
+  put "$NOVA_SYS/devices/system/cpu/cpuidle/low_power_idle_system_residency_us" $'7\n8'
+  put "$NOVA_SYS/firmware/acpi/interrupts/sci" '  12x'
+  # Energy that is no number, and no charge to work it out from: no battery.
+  put "$NOVA_SYS/class/power_supply/BAT0/energy_now" ' 800'
+  "$hook" pre suspend
+  [ "$(field 1 NOVA_SLEEP_MODE)" = deep ]
+  [ "$(field 1 NOVA_SLEEP_S0IX_US)" = 7 ]
+  [ "$(field 1 MESSAGE)" = 'Going to sleep (suspend)' ]
+  fails grep -qE '^NOVA_SLEEP_(SCI|ENERGY|ENERGY_FULL|PERCENT)=' "$JOURNAL"
+}
+
+@test "a battery that never answers holds the sleep up a second a read, then is left out of the entry" {
+  # Its energy files are pipes nothing writes to: a read of either waits for
+  # good, as one held up by a busy embedded controller can.
+  local file start took entry=$SCRATCH/entry
+  for file in energy_now energy_full; do
+    rm "$NOVA_SYS/class/power_supply/BAT0/$file"
+    mkfifo "$NOVA_SYS/class/power_supply/BAT0/$file"
+  done
+  start=${EPOCHREALTIME//[!0-9]/}
+  NOVA_SLEEP_JOURNAL=$entry run /usr/bin/timeout 10 "$nova_sleep" pre suspend
+  took=$(((${EPOCHREALTIME//[!0-9]/} - start) / 1000))
+  echo "took $took ms"
+  [ "$status" -eq 0 ]
+  # Two reads, a second each, and nothing else that waits.
+  ((took >= 1000 && took < 3000))
+  /usr/bin/grep -qx 'MESSAGE=Going to sleep (suspend)' "$entry"
+  /usr/bin/grep -qx 'NOVA_SLEEP_LID=closed' "$entry"
+  fails /usr/bin/grep -q '^NOVA_SLEEP_ENERGY' "$entry"
+  [ "$(wake bus/usb/devices/3-1)" = disabled ]
+}
+
 @test "the lid shut with no other display: the keyboard, USB devices and an I2C touchpad cannot wake it, until the wake" {
   run "$hook" pre suspend
   [ "$status" -eq 0 ]
@@ -190,6 +252,50 @@ $NOVA_SYS/bus/i2c/devices/i2c-ELAN067A:00" ]
   [ "$(field 2 NOVA_SLEEP_HW_SLEEP_US)" = 7000000 ]
   [ "$(field 2 NOVA_SLEEP_FAILED)" = 0 ]
   [ ! -e "$NOVA_RUN/wakeups" ]
+}
+
+@test "after: the interrupt's name as /proc/interrupts gives it, at each wake" {
+  "$hook" pre suspend
+  put "$NOVA_SYS/power/pm_wakeup_irq" 9
+  "$hook" post suspend
+  put "$NOVA_SYS/power/pm_wakeup_irq" 156
+  "$hook" pre suspend
+  "$hook" post suspend
+  [ "$(field 2 NOVA_SLEEP_WAKE_IRQ)" = 9 ]
+  [ "$(field 2 NOVA_SLEEP_WAKE_IRQ_NAME)" = acpi ]
+  [ "$(field 4 NOVA_SLEEP_WAKE_IRQ)" = 156 ]
+  [ "$(field 4 NOVA_SLEEP_WAKE_IRQ_NAME)" = xhci_hcd ]
+  # The interrupts of the sleeps are no wake-up source's events.
+  fails grep -q '^NOVA_SLEEP_WAKERS=' "$JOURNAL"
+}
+
+@test "NVIDIA's S0ix switch from /proc where the module's parameters lack it, and a second card" {
+  rm "$NOVA_SYS/module/nvidia/parameters/NVreg_EnableS0ixPowerManagement" "$NOVA_SYS/bus/pci/devices/0000:01:00.0/driver"
+  put "$NOVA_PROC/driver/nvidia/params" $'ResmanDebugLevel: 4294967295\nEnableS0ixPowerManagement: 1\nS0ixPowerManagementVideoMemoryThreshold: 256'
+  # A 3D controller with no driver and no runtime state.
+  node bus/pci/devices/0000:02:00.0 devices/pci0000:00/0000:00:1c.0/0000:02:00.0
+  put "$NOVA_SYS/bus/pci/devices/0000:02:00.0/class" 0x030200
+  "$hook" pre suspend
+  [ "$(field 1 NOVA_SLEEP_DGPU)" = '0000:01:00.0 none suspended;0000:02:00.0 none ' ]
+  [ "$(field 1 NOVA_SLEEP_NVIDIA_S0IX)" = 1 ]
+}
+
+@test "a run folder it cannot make: both entries, and nothing turned off that it could not put back" {
+  mkdir -m 555 "$SCRATCH/locked"
+  export NOVA_RUN=$SCRATCH/locked/run
+  "$hook" pre suspend
+  [ "$(wake bus/serio/devices/serio0)" = enabled ]
+  [ "$(wake bus/usb/devices/3-1)" = enabled ]
+  [ "$(wake bus/i2c/devices/i2c-ELAN067A:00)" = enabled ]
+  [ "$(cat "$NOVA_SYS/power/pm_debug_messages")" = 0 ]
+  [ "$(cat "$NOVA_SYS/module/intel_pmc_core/parameters/warn_on_s0ix_failures")" = N ]
+  "$hook" post suspend
+  [ "$(wake bus/serio/devices/serio0)" = enabled ]
+  [ "$(cat "$NOVA_SYS/power/pm_debug_messages")" = 0 ]
+  [ "$(field 1 MESSAGE)" = 'Going to sleep (suspend), battery 89%' ]
+  [ "$(field 2 MESSAGE)" = 'Woke from sleep (suspend), battery 89%' ]
+  fails grep -q '^NOVA_SLEEP_WAKE_OFF=' "$JOURNAL"
+  [ ! -e "$NOVA_RUN" ]
 }
 
 @test "the kernel says more for the sleep alone: its sleep messages on, then as they were; Intel's PMC says why it missed S0ix" {
