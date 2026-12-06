@@ -126,8 +126,10 @@ Keys of your own go in `~/.config/hypr/bindings.lua`, which Hyprland reads after
 
 ```lua
 hl.unbind("SUPER + SPACE")
-nova.bind("SUPER + SPACE", "Nova menu", "nova-menu toggle root")
+nova.bind("SUPER + SPACE", "Nova menu", hl.dsp.global("nova:menu-root"))
 ```
+
+Nova's keys for the menus, the panels, the notifications and the media player are the shell's own shortcuts, `nova:<name>`, and `hyprctl globalshortcuts` lists them. A command that does the same, such as `nova-menu toggle root`, works on a key too, but starts a few programs each time it is pressed.
 
 A key of yours with a description shows in Settings under Your Own. Nova's own are in `/usr/share/nova/default/hypr/keys/`.
 

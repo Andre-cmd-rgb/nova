@@ -30,6 +30,7 @@ shell/
     BarWidgets.qml          the bar widgets' components
     AppLibrary.qml          the installed apps, sorted, launched and removed, for the menu
     AppSearch.js            which of them the menu lists, and in what order
+    ShellKeys.qml           the menu, panel, notification and media keys, as Hyprland's global shortcuts
     hidden-entries.sh       the desktop entries the menu hides (helper apps too), and those for the discrete GPU
   Commons/  Ui/             shared singletons and controls
   plugins/
@@ -153,6 +154,19 @@ nova-shell shell summon nova.settings '{"page":"updates"}'
 nova-shell shell setPluginEnabled nova.screentime true
 quickshell ipc -p $NOVA_PATH/shell call shell listPlugins
 ```
+
+Most of Nova's own keys that ask something of the shell do not go through
+the IPC: they are Hyprland global shortcuts, `nova:<name>`, which Hyprland
+hands to the shell with no process started (`hl.dsp.global("nova:menu-root")`
+in `data/hypr/keys/`). The volume, brightness and keyboard light keys are the
+`nova.keys` service's; the menus (`menu-root`, `menu-apps`, `menu-system`,
+`menu-toggle`, `menu-background`, `menu-theme`), the panels (`panel-audio`
+and the others, `panel-right-1` to `9`), the notifications
+(`notification-dismiss`, `-dismiss-all`, `-open`, `-history`) and the media
+player (`media-play-pause`, `media-next`, `media-previous`,
+`media-next-player`) are `services/ShellKeys.qml`'s, which makes the same
+calls as the IPC verbs above. `hyprctl globalshortcuts` lists them all. A key
+of your own can use them too, or the command, which still works.
 
 `nova-restart-shell` stops the running shell and starts a fresh one; the shell
 does not reload itself when its files change, so a package upgrade restarts it.

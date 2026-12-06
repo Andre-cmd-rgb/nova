@@ -19,15 +19,13 @@ SAFE=(
   nova:brightness-up nova:brightness-down nova:brightness-max nova:brightness-min
   nova:brightness-up-fine nova:brightness-down-fine
   nova:keyboard-up nova:keyboard-down nova:keyboard-cycle
+  # The shell's media service: the player it shows, and the next player.
+  nova:media-play-pause nova:media-next nova:media-previous nova:media-next-player
   'nova-audio-input-mute'           # the microphone, and the OSD
   'nova-audio-output-switch'        # the next speaker, and the OSD
-  'nova-audio-source-switch'        # the media service's next player
   'nova-toggle-touchpad'            # the touchpad, and the OSD
   'nova-toggle-touchpad on'
   'nova-toggle-touchpad off'
-  'nova-shell media next'           # the player the shell shows
-  'nova-shell media previous'
-  'nova-shell media playPause'
   'eject'                           # the tray of a drive
   'nova-caffeine close'             # the lid shut: locks, or sleeps
   'nova-caffeine open'              # the lid opened: the displays

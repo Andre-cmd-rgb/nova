@@ -569,6 +569,20 @@ Item {
     while (toasts.count > 0) dismiss(0)
   }
 
+  // The newest toast dismissed, or clicked (SUPER + comma, SUPER + ALT +
+  // comma, and their IPC verbs): false when there is none.
+  function dismissNewest() {
+    if (toasts.count === 0) return false
+    dismiss(0)
+    return true
+  }
+
+  function invokeNewest() {
+    if (toasts.count === 0) return false
+    invoke(0)
+    return true
+  }
+
   // A click on toast `index`: the command it carries, run apart from the
   // shell (an installer's restarts it); else its sender's default action;
   // else its app brought forward, as chat apps expect. Then it goes. One
@@ -759,16 +773,12 @@ Item {
 
     // The newest toast.
     function dismissOne(): string {
-      if (notifications.toasts.count === 0) return "none"
-      notifications.dismiss(0)
-      return "ok"
+      return notifications.dismissNewest() ? "ok" : "none"
     }
 
     // The newest toast, clicked.
     function invokeLast(): string {
-      if (notifications.toasts.count === 0) return "none"
-      notifications.invoke(0)
-      return "ok"
+      return notifications.invokeNewest() ? "ok" : "none"
     }
   }
 

@@ -40,6 +40,7 @@ import "services/Layout.js" as Layout
 //   Panels          a loader for each panel, overlay and menu that is on
 //   BarWidgets      a component for each bar widget that is on
 //   AppLibrary      the menu's apps
+//   ShellKeys       the keys Hyprland hands to the shell (global shortcuts)
 //
 // and the bar. This file wires them together, and holds what the plugins
 // reach of the shell (they are handed it as `shell`) and the IPC targets
@@ -69,6 +70,19 @@ ShellRoot {
 
   function hide(id) {
     return panels.hide(id)
+  }
+
+  function toggle(id, payload) {
+    return panels.toggle(id, payload)
+  }
+
+  // Toggles the panel of the widget at <index> in a bar <section>: a hotkey
+  // can mean "the third panel on the right", and keep meaning it when the
+  // bar is rearranged. Answers the id toggled, or "" when no panel is there.
+  function togglePanelAt(section, index) {
+    var plugin = bar.panelAt(section, index)
+    if (plugin) panels.toggle(plugin, "{}")
+    return plugin || ""
   }
 
   // Calls change(config) with a copy of the config in effect to change, and
@@ -202,6 +216,13 @@ ShellRoot {
     }
   }
 
+  // The keys Hyprland hands to the shell as global shortcuts (the menus, the
+  // panels, the notifications and the media player), made with the IPC
+  // target below, whose calls they make.
+  ShellKeys {
+    shell: nova
+  }
+
   // nova-shell's verbs.
   IpcHandler {
     target: "shell"
@@ -261,17 +282,12 @@ ShellRoot {
     }
 
     function toggle(plugin: string, payload: string): void {
-      nova.panels.toggle(plugin, payload)
+      nova.toggle(plugin, payload)
     }
 
-    // Toggles the panel of the widget at <index> in a bar <section>: a
-    // hotkey can mean "the third panel on the right", and keep meaning it
-    // when the bar is rearranged. Answers the id toggled, or "unknown" when
-    // no panel is there.
+    // The id toggled, or "unknown".
     function togglePanelAt(section: string, index: string): string {
-      var plugin = nova.bar.panelAt(section, index)
-      if (plugin) nova.panels.toggle(plugin, "{}")
-      return plugin || "unknown"
+      return nova.togglePanelAt(section, index) || "unknown"
     }
 
     // A method of a loaded plugin.

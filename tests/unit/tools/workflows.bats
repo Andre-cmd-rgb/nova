@@ -204,6 +204,7 @@ STRICT_TESTS=(
   "tests/unit/shell/clipboard-text.bats|rust" # cargo builds nova-clipboard-capture
   "tests/unit/shell/indicator-status.bats|rust"
   "tests/unit/shell/join-enterprise.bats|" # no package: a TMPDIR not below /tmp
+  "tests/unit/shell/keys.bats|rust" # cargo builds nova-shell, which runs the old commands of the shell's keys
   "tests/unit/shell/picture-copy.bats|libvips libheif" # an AVIF's thumbnail, drawn by vips through libheif
   "tests/unit/sleep/fake-computer.bash|rust" # cargo builds nova-sleep, which hook.bats runs through it
   "tests/unit/sleep/report.bats|rust"
