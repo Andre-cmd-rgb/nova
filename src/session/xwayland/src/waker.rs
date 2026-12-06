@@ -2,7 +2,9 @@
 //! of the sockets Hyprland handed over, named before Xwayland takes them.
 //! The kernel says, for a listening socket, the inode of each queued
 //! connection's other end (sock_diag, UNIX_DIAG_ICONS); /proc says which
-//! process holds that end. Asked once, when the first app comes.
+//! process holds that end. Asked when a connection comes while the server
+//! sleeps: is it a browser's GPU process's, turned away (first, below), or an
+//! app's, which wakes the server (waiting)?
 
 use std::fs;
 use std::io;

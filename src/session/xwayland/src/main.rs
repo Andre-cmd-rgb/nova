@@ -10,7 +10,7 @@
 //!
 //! 1. It waits, asleep, on the sockets Hyprland handed over. A connection
 //!    waits in the socket's queue, where the kernel keeps it.
-//! 2. With the first one it becomes Xwayland (the next one on PATH), given
+//! 2. With the first app's it becomes Xwayland (the next one on PATH), given
 //!    `-noreset` and one more socket, `-initfd`, at
 //!    $XDG_RUNTIME_DIR/nova/xwayland-N.init.
 //!    Xwayland listens there at once, and on the apps' sockets only when

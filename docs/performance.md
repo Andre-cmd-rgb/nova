@@ -340,6 +340,7 @@ What the session's helpers and the system's daemons cost at rest, read on the P1
 | ModemManager | 17.8 MB RSS | Kept: it reads the modem's SIM slot. |
 | CUPS | 10.2 MB RSS | Started by the first program that asks for printers, and kept running: Arch's `cupsd.conf` already sets `IdleExitTimeout 60`, but CUPS never exits on idle while its web interface (`WebInterface Yes`) is on. |
 | Avahi | 6.5 MB RSS | Kept running from boot: it gives the computer its `.local` name on the network. |
+| Xwayland, with xsettingsd beside it, woken by every browser | 29.4 MB PSS (89.6 MB RSS) and 6.1 MiB of graphics memory, xsettingsd 0.4 MB PSS (4.5 MB RSS), from the first browser start on, with no X11 app open | Left asleep: a browser's GPU process on Wayland opened X only to ask for NVIDIA's driver, and the starter now closes that connection unanswered (`src/session/xwayland`, see `ARCHITECTURE.md`). Chrome with Nova's flags in a sealed headless sway, three runs each: before, it woke the X server 3 times in 3, which then held 24.4 MB PSS (58.3 MB RSS, the median); after, the server slept 3 times in 3, and an X11 client (`xprop`) still woke it 3 times in 3. |
 
 ## Dictation
 
