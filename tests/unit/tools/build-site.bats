@@ -3,6 +3,11 @@
 # tools/build-site: the site, built from a scratch copy of site/, docs/, src/,
 # the palettes and the menu's entries, so that a test can break a doc without
 # touching the repository's.
+#
+# These check the markup the site is built into. What the landing page's
+# script makes of it (site/site.js: the wallpaper it opens on, one kept or
+# clicked, the system turning light or dark) is tools/site-check's, in
+# Chrome, by hand: CI has no Chrome.
 
 load ../test_helper
 

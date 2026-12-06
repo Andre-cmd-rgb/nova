@@ -1,0 +1,287 @@
+#!/bin/bash
+# site-check: the landing page's script in this computer's Chrome, on a dark
+# system and on a light one: the wallpaper the page opens on, one kept from an
+# earlier visit, one clicked, and each when the system turns from dark to
+# light or back, as an automatic switch at sunset does. tools/build-site
+# checks the page's markup; this checks what its script makes of it. CI has
+# no Chrome, so it runs by hand, after a change to site/site.js, to the
+# landing page's pictures or to site/wallpapers/list.
+#
+#   tools/site-check [--chrome <binary>] [--site <dir>] [--shots <dir>]
+#
+# It builds the site (tools/build-site, which needs cmark-gfm) unless --site
+# names one built already, and opens its landing page from its files in
+# Chrome headless, in a sandbox of its own (bubblewrap): a new profile, a home
+# and runtime folder of its own, no network, no D-Bus, no GPU. Over Chrome's
+# DevTools protocol on a pipe, each case in a browser context of its own
+# (nothing kept from another), it sets the system's mode
+# (prefers-color-scheme, with reduced motion, so that a pick is shown at
+# once), what an earlier visit kept (localStorage), clicks a wallpaper, turns
+# the mode over, and reads what the page then shows: the wallpaper under its
+# top, the glow behind the stage, the stage's picture of Nova, the wallpaper
+# marked picked and the mode of the page's colors. Each must be that of the
+# wallpaper expected: the first of the list that Nova shows in the system's
+# mode (data-mode) when nothing was picked, and the one picked otherwise,
+# whatever the system's mode. On a first visit the page must show it at once,
+# without a picture faded over the same picture.
+#
+# A line a case, "ok" or "FAIL" with what the page showed instead; it fails
+# when any case does. --shots saves each case's page as <case>.png there.
+# Needs google-chrome-stable (or --chrome), bwrap and python3; nothing of the
+# computer's Chrome is read or changed.
+set -euo pipefail
+
+usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+chrome=google-chrome-stable site='' shots=''
+while (($# > 0)); do
+  case $1 in
+    --chrome) chrome=${2:?}; shift 2 ;;
+    --site) site=${2:?}; shift 2 ;;
+    --shots) shots=${2:?}; shift 2 ;;
+    -h | --help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+die() { printf 'site-check: %s\n' "$*" >&2; exit 1; }
+chrome=$(command -v "$chrome") || die "no Chrome to check"
+for tool in bwrap python3; do command -v "$tool" >/dev/null || die "needs $tool"; done
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+if [[ -z $site ]]; then
+  site=$work/site
+  "$here/tools/build-site" --out "$site" >"$work/build.log" 2>&1 || { cat "$work/build.log" >&2; die "the site's build failed"; }
+fi
+[[ -f $site/index.html ]] || die "no landing page in $site"
+site=$(cd "$site" && pwd)
+if [[ -n $shots ]]; then
+  mkdir -p "$shots"
+  shots=$(cd "$shots" && pwd)
+fi
+mkdir -p "$work/home" "$work/run"
+chmod 700 "$work/run"
+
+# The driver, inside the sandbox: Chrome on a pipe (--remote-debugging-pipe:
+# no port, nothing to connect to from outside), a browser context a case.
+cat >"$work/drive.py" <<'EOF'
+import base64, fcntl, json, os, re, select, subprocess, sys, time
+
+work, chrome, site, shots = sys.argv[1:5]
+page = open(f"{site}/index.html", encoding="utf-8").read()
+# The list's wallpapers as the page has them, in its order: name and mode.
+walls = []
+for tag in re.findall(r'<a class="wall"[^>]*>', page):
+    name = re.search(r'data-wallpaper="([^"]*)"', tag)
+    mode = re.search(r'data-mode="([^"]*)"', tag)
+    if name and mode:
+        walls.append((name.group(1), mode.group(1)))
+mode_of = dict(walls)
+opening = {}
+for name, mode in walls:
+    opening.setdefault(mode, name)
+for mode in ("dark", "light"):
+    if mode not in opening:
+        print(f"site-check: no wallpaper of the page has data-mode=\"{mode}\"", file=sys.stderr)
+        sys.exit(1)
+dark, light = opening["dark"], opening["light"]
+kept = lambda name: {"nova-theme": "adaptive", "nova-wallpaper": name}
+
+# A case: its name, the system's mode as the page opens, what an earlier
+# visit kept, what happens then ("click": the wallpaper shown; "dark",
+# "light": the system turns so), and the wallpaper it must show.
+CASES = [
+    ("dark-first", "a dark system's first visit opens on the first dark ground, at once", "dark", {}, [], dark),
+    ("light-first", "a light system's first visit opens on the first pale ground, at once", "light", {}, [], light),
+    ("light-kept-dark", f"a light system shows {dark}, kept from an earlier visit, throughout", "light", kept(dark), [], dark),
+    ("dark-kept-light", f"a dark system shows {light}, kept from an earlier visit, throughout", "dark", kept(light), [], light),
+    ("kept-dark-turns-light", f"{dark} kept stays when the system turns light", "dark", kept(dark), ["light"], dark),
+    ("kept-light-turns-dark", f"{light} kept stays when the system turns dark", "light", kept(light), ["dark"], light),
+    ("first-turns-light", "with nothing picked, the system turning light takes the page to the first pale ground", "dark", {}, ["light"], light),
+    ("first-turns-dark", "with nothing picked, the system turning dark takes the page to the first dark ground", "light", {}, ["dark"], dark),
+    ("clicked-turns-dark", f"{light} clicked where it is shown stays when the system turns dark", "light", {}, ["click", "dark"], light),
+    ("clicked-turns-light", f"{dark} clicked where it is shown stays when the system turns light", "dark", {}, ["click", "light"], dark),
+]
+
+
+class Chrome:
+    def __init__(self):
+        cmd_r, cmd_w = os.pipe()
+        out_r, out_w = os.pipe()
+        # Chrome's ends above 4, so that putting them at 3 and 4 closes
+        # neither before it is moved.
+        low = cmd_r, out_w
+        cmd_r, out_w = (fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 10) for fd in low)
+        for fd in low:
+            os.close(fd)
+        args = [chrome, "--headless", f"--user-data-dir={work}/profile", "--disable-gpu", "--no-first-run",
+                "--no-default-browser-check", "--password-store=basic", "--disable-background-networking",
+                "--disable-component-update", "--disable-sync", "--hide-scrollbars", "--mute-audio",
+                "--window-size=1440,900", "--remote-debugging-pipe", "about:blank"]
+        log = open(f"{work}/chrome.log", "ab")
+        # Chrome reads the protocol on fd 3 and writes it on fd 4.
+        self.proc = subprocess.Popen(["bash", "-c", f'exec 3<&{cmd_r} 4>&{out_w} {cmd_r}<&- {out_w}>&-; exec "$@"', "bash", *args],
+                                     pass_fds=(cmd_r, out_w), stdout=log, stderr=log)
+        os.close(cmd_r)
+        os.close(out_w)
+        self.w, self.r, self.n, self.buf = cmd_w, out_r, 0, b""
+
+    def send(self, method, params=None, session=None, timeout=30):
+        self.n += 1
+        msg = {"id": self.n, "method": method, "params": params or {}}
+        if session:
+            msg["sessionId"] = session
+        os.write(self.w, json.dumps(msg).encode() + b"\0")
+        end = time.time() + timeout
+        while True:
+            while b"\0" not in self.buf:
+                if not select.select([self.r], [], [], max(0, end - time.time()))[0]:
+                    raise TimeoutError(method)
+                chunk = os.read(self.r, 1 << 20)
+                if not chunk:
+                    raise EOFError(method)
+                self.buf += chunk
+            raw, self.buf = self.buf.split(b"\0", 1)
+            reply = json.loads(raw)
+            if reply.get("id") == self.n:
+                if "error" in reply:
+                    raise RuntimeError(f"{method}: {reply['error']}")
+                return reply["result"]
+
+    def eval(self, session, expression):
+        r = self.send("Runtime.evaluate", {"expression": expression, "awaitPromise": True, "returnByValue": True}, session)
+        if "exceptionDetails" in r:
+            raise RuntimeError(r["exceptionDetails"].get("exception", {}).get("description") or r["exceptionDetails"]["text"])
+        return r["result"].get("value")
+
+    def close(self):
+        try:
+            self.send("Browser.close", timeout=10)
+            self.proc.wait(15)
+        except Exception:
+            self.proc.kill()
+            self.proc.wait()
+        os.close(self.w)
+        os.close(self.r)
+
+
+# What the page shows, once it has stopped changing: for the wallpaper under
+# its top, the glow and the stage, the picture of the layer shown (its path
+# in the site) and how many layers it has; the wallpapers marked picked; the
+# mode of its colors.
+READ = r"""
+(async () => {
+  const base = new URL(".", document.baseURI).href
+  const box = selector => {
+    const el = document.querySelector(selector)
+    if (!el) return { shows: "nothing (no " + selector + ")", layers: 0, busy: false }
+    const on = el.querySelectorAll(".layer.on")
+    const img = on.length === 1 ? (on[0].tagName === "IMG" ? on[0] : on[0].querySelector("img")) : null
+    const src = img ? img.currentSrc : ""
+    return {
+      shows: img ? (src.startsWith(base) ? src.slice(base.length) : src || "nothing") : on.length + " layers at once",
+      layers: el.querySelectorAll(".layer").length,
+      busy: Array.from(el.querySelectorAll("img")).some(each => !each.complete)
+    }
+  }
+  const read = () => ({
+    hero: box(".hero-wall"), glow: box(".glow"), stage: box(".stage-screen"),
+    picked: Array.from(document.querySelectorAll('.wall[aria-checked="true"]'), wall => wall.dataset.wallpaper),
+    mode: getComputedStyle(document.documentElement).colorScheme
+  })
+  let last = "", still = 0
+  for (let i = 0; i < 100 && still < 5; i++) {
+    await new Promise(done => setTimeout(done, 50))
+    const now = read(), text = JSON.stringify(now)
+    const busy = document.readyState !== "complete" || now.hero.busy || now.glow.busy || now.stage.busy
+    still = text === last && !busy ? still + 1 : 0
+    last = text
+  }
+  return JSON.parse(last)
+})()
+"""
+
+
+def media(browser, session, mode):
+    browser.send("Emulation.setEmulatedMedia", {"features": [
+        {"name": "prefers-color-scheme", "value": mode},
+        {"name": "prefers-reduced-motion", "value": "reduce"}]}, session)
+
+
+def run(browser, key, mode, storage, steps, want):
+    context = browser.send("Target.createBrowserContext")["browserContextId"]
+    target = browser.send("Target.createTarget", {"url": "about:blank", "browserContextId": context})["targetId"]
+    session = browser.send("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+    try:
+        browser.send("Page.enable", session=session)
+        browser.send("Emulation.setDeviceMetricsOverride", {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False}, session)
+        media(browser, session, mode)
+        seed = "try { localStorage.clear(); const kept = %s; for (const k in kept) localStorage.setItem(k, kept[k]) } catch (e) {}" % json.dumps(storage)
+        browser.send("Page.addScriptToEvaluateOnNewDocument", {"source": seed}, session)
+        browser.send("Page.navigate", {"url": "file://" + site + "/index.html"}, session)
+        state = browser.eval(session, READ)
+        for step in steps:
+            if step == "click":
+                shown = (state["picked"] or [""])[0]
+                browser.eval(session, "document.querySelector(%s).click()" % json.dumps(f'.wall[data-wallpaper="{shown}"]'))
+            else:
+                media(browser, session, step)
+            state = browser.eval(session, READ)
+        if shots != "-":
+            shot = browser.send("Page.captureScreenshot", {"format": "png"}, session)
+            with open(f"{shots}/{key}.png", "wb") as out:
+                out.write(base64.b64decode(shot["data"]))
+        return state
+    finally:
+        browser.send("Target.disposeBrowserContext", {"browserContextId": context})
+
+
+def wrong(state, want, first):
+    path = want.replace("+", "%2B")
+    found = []
+    for part, words, expected in (("hero", "the wallpaper under the top", f"wallpapers/{path}.webp"),
+                                  ("glow", "the glow behind the stage", f"wallpapers/thumbs/{path}.webp"),
+                                  ("stage", "the stage's picture of Nova", f"images/looks/{path}/desktop.webp")):
+        if state[part]["shows"] != expected:
+            found.append(f"{words} shows {state[part]['shows']}, where {expected}")
+        elif first and state[part]["layers"] != 1:
+            found.append(f"{words} was faded over itself ({state[part]['layers']} layers)")
+    if state["picked"] != [want]:
+        found.append(f"the wallpaper marked picked is {', '.join(state['picked']) or 'none'}, where {want}")
+    if state["mode"] != mode_of[want]:
+        found.append(f"the page's colors are {state['mode']}, where {mode_of[want]}, as Nova shows {want}")
+    return found
+
+
+browser = Chrome()
+failed = 0
+try:
+    for key, words, mode, storage, steps, want in CASES:
+        try:
+            found = wrong(run(browser, key, mode, storage, steps, want), want, not storage and not steps)
+        except Exception as e:
+            found = [f"the check stopped: {type(e).__name__}: {e}"]
+        if found:
+            failed += 1
+            print(f"FAIL  {words}:")
+            for each in found:
+                print(f"        {each}")
+        else:
+            print(f"ok    {words}")
+finally:
+    browser.close()
+print(f"site-check: {len(CASES) - failed} of {len(CASES)} cases ok")
+sys.exit(1 if failed else 0)
+EOF
+
+# Chrome with a home and runtime folder of its own (and so the XDG folders,
+# which env -i leaves at their places in that home), no network, no D-Bus
+# (the system's or the session's), no devices but the basic ones (no GPU, so
+# the NVIDIA card sleeps). The site is read where it is, the shots written
+# where --shots says.
+env -i HOME="$work/home" PATH=/usr/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="$work/run" \
+  bwrap --dev-bind / / --dev /dev --tmpfs /dev/shm --tmpfs /run/dbus --tmpfs /run/user \
+  --bind "$work" "$work" --ro-bind "$site" "$site" ${shots:+--bind "$shots" "$shots"} \
+  --unshare-net --unshare-pid --die-with-parent -- \
+  python3 -I "$work/drive.py" "$work" "$chrome" "$site" "${shots:--}"
