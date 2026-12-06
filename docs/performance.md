@@ -445,13 +445,13 @@ The lock's own costs, measured sealed on a headless sway (request to `secure`, t
 | :--- | :--- | :--- | :--- |
 | Super+Ctrl+L on one screen | 505 ms | 13 ms | The compositor is asked at once where the screens have settled. Only a lock taken while a screen comes or goes waits the 500 ms. |
 | The boot's lock on two screens | 508 ms | 17 ms | Asked at once where every screen it knows of is up, as it already was for one. |
-| fprintd asked at a lock, a finger enrolled | every lock | none | Kept from the last answer, and asked again only as `plugins/lock/Service.qml` lists. `fprintd-list` starts fprintd, which resets the reader. |
+| `fprintd-list` run at a lock, a finger enrolled | every lock | none | Whether a finger is enrolled is kept from the last answer, and asked again only as `plugins/lock/Service.qml` lists. The scan itself still asks fprintd at every lock (`pam_fprintd`), and starts it again where it has exited after 30 s idle. What is saved is the `fprintd-list` process, not fprintd's start. |
 | fprintd before a sleep | asked and scanning as the computer froze | left alone until the wake | `lock sleep` and `lock now` hold the reader until the wake, the lid opening, or 10 s. |
-| `nova-system-wake` at an unlock with the screens on | about one in three unlocks (each finger unlock more than 2 s after the last) | none | Run only where the lock turned the screens off. |
+| `nova-system-wake` at an unlock with the screens on | most finger unlocks (no key or pointer move in the 2 s before), few password ones | none | Run only where the lock turned the screens off. |
 | Before a sleep: from the lock secure to the script done | 62 ms | 11 ms | The shell writes the script's token to `$XDG_RUNTIME_DIR/nova/lock-secure`, and the script reads it every 20 ms with no process started. The figure is the mean over eight lock times from 10 to 185 ms. |
 | Processes the sleep's lock script starts | 13 to 17, four more for every 100 ms the lock takes | 6 | Its old poll started `nova-shell`, `timeout`, `qs`, `jq` and `sleep` every tenth of a second. With the real `qs ipc`, slower than the stand-in, the old poll cost more than shown. |
 
-`tests/qml/lock-fingerprint-test.qml`, `lock-sleep-test.qml`, `lock-screens-test.qml` and `tests/unit/session/sleep-lock.bats` check each of these, and the orderings the lock keeps.
+`tests/qml/lock-fingerprint-test.qml`, `lock-sleep-test.qml`, `lock-screens-test.qml` and `tests/unit/session/sleep-lock.bats` check the behaviour behind each row (the lock asked at once, fprintd's answer kept, the reader held before a sleep, the token, `nova-system-wake` run only where the lock darkened the screens) and the orderings the lock keeps. The timings and process counts come from benches run for this change, which are not in the repository.
 
 ## What could go further
 
