@@ -17,7 +17,8 @@
 //! one. Docked, the lid moving as logind says, and the seconds after any of
 //! these, are a look: Hyprland asked over its socket, the lid and the
 //! kernel's connectors read, and a pass only where those changed since the
-//! last one.
+//! last pass that did its work (one that failed is passed again), or where
+//! no display is lit.
 
 use std::cell::RefCell;
 use std::fs;
@@ -184,7 +185,8 @@ fn read(path: &Path) -> String {
 struct Asked {
     /// A pass, whatever the look.
     pass: bool,
-    /// A pass where the look changed since the last pass.
+    /// A pass where the look changed since the last pass that did its
+    /// work, or finds no display lit.
     check: bool,
     /// The panel switched by a pass of someone else's: fitted to, and the
     /// look taken as decided. With no display lit, a pass all the same.
@@ -210,17 +212,7 @@ impl Worker {
         told.set_nonblocking(true).map_err(|e| e.to_string())?;
         let asked = Arc::new((Mutex::new(Asked::default()), Condvar::new()));
         let docked = Arc::new(Mutex::new(false));
-        let mut passes = Passes {
-            ctx,
-            hypr,
-            setup,
-            decided: None,
-            fitted: None,
-            laptop: None,
-            docked: false,
-            shared: docked.clone(),
-            tell,
-        };
+        let mut passes = Passes::new(ctx, hypr, setup, docked.clone(), tell);
         let inbox = asked.clone();
         thread::Builder::new()
             .name("display-passes".into())
@@ -276,11 +268,11 @@ struct Passes {
     ctx: Context,
     hypr: PathBuf,
     setup: Setup,
-    /// The look after the last pass, and the one X11 and the wallpaper were
-    /// last fitted to.
+    /// The look after the last pass that did its work (None after one that
+    /// failed), and the one X11 and the wallpaper were last fitted to.
     decided: Option<String>,
     fitted: Option<String>,
-    /// A laptop, asked once (nova-hw-laptop): that does not change.
+    /// A laptop, as nova-hw-laptop answered once: that does not change.
     laptop: Option<bool>,
     docked: bool,
     shared: Arc<Mutex<bool>>,
@@ -288,6 +280,26 @@ struct Passes {
 }
 
 impl Passes {
+    fn new(
+        ctx: Context,
+        hypr: PathBuf,
+        setup: Setup,
+        shared: Arc<Mutex<bool>>,
+        tell: UnixStream,
+    ) -> Passes {
+        Passes {
+            ctx,
+            hypr,
+            setup,
+            decided: None,
+            fitted: None,
+            laptop: None,
+            docked: false,
+            shared,
+            tell,
+        }
+    }
+
     fn serve(&mut self, inbox: &(Mutex<Asked>, Condvar)) {
         let (lock, wake) = inbox;
         loop {
@@ -311,14 +323,26 @@ impl Passes {
     fn serve_one(&mut self, asked: &Asked) {
         let mut look = Look::now(&self.hypr, &self.setup);
         let key = look.as_ref().map(|l| l.key.clone());
-        let pass = asked.pass
-            || (asked.check && (key.is_none() || key != self.decided))
-            || (asked.fit && look.as_ref().is_none_or(|l| l.lit == 0));
+        // Never no screen: a look or a fit that finds none lit is a pass,
+        // whatever the last one decided.
+        let dark = look.as_ref().is_none_or(|l| l.lit == 0);
+        let pass =
+            asked.pass || (asked.check && (dark || key != self.decided)) || (asked.fit && dark);
         if pass {
-            if clamshell_pass(&self.ctx) {
-                look = Look::now(&self.hypr, &self.setup);
+            match clamshell_pass(&self.ctx) {
+                // Decided only where the pass did its work: one that failed
+                // (Hyprland not answering it, a panel that did not come)
+                // is passed again at the next look, as the old follow-ups
+                // and the drift check were whole passes.
+                Pass::Ran(succeeded) => {
+                    look = Look::now(&self.hypr, &self.setup);
+                    self.decided = look.as_ref().filter(|_| succeeded).map(|l| l.key.clone());
+                }
+                // Another pass under way read the displays before this
+                // change, perhaps: it is not taken as decided, so the next
+                // look passes for it.
+                Pass::Skipped => {}
             }
-            self.decided = look.as_ref().map(|l| l.key.clone());
         } else if asked.fit {
             self.decided = key;
         }
@@ -328,11 +352,13 @@ impl Passes {
             self.fitted = key;
         }
         if let Some(look) = look {
-            let ctx = &self.ctx;
-            let laptop = *self
-                .laptop
-                .get_or_insert_with(|| ctx.run(&["nova-hw-laptop"]) == Some(0));
-            let docked = laptop && look.other_on;
+            // Kept once it has answered: one that could not start, or was
+            // killed, is asked again at the next look, so that a fork that
+            // failed once does not leave the lid unwatched all session.
+            if self.laptop.is_none() {
+                self.laptop = self.ctx.run(&["nova-hw-laptop"]).map(|code| code == 0);
+            }
+            let docked = self.laptop == Some(true) && look.other_on;
             if docked != self.docked {
                 self.docked = docked;
                 if let Ok(mut shared) = self.shared.lock() {
@@ -344,20 +370,25 @@ impl Passes {
     }
 }
 
+/// A clamshell pass: whether it succeeded, or skipped.
+enum Pass {
+    Ran(bool),
+    Skipped,
+}
+
 /// One clamshell pass, unless another is under way (here or in another
-/// watcher: the lock is the file the old one took): whether it ran. A pass
-/// that fails leaves the watch running, as nothing would start it again; the
-/// looks after it try again.
-fn clamshell_pass(ctx: &Context) -> bool {
+/// watcher: the lock is the file the old one took). A pass that fails
+/// leaves the watch running, as nothing would start it again; the looks
+/// after it try again.
+fn clamshell_pass(ctx: &Context) -> Pass {
     let lock = ctx
         .runtime_dir()
         .ok()
         .and_then(|dir| FileLock::try_take(&dir.join("monitor-clamshell.lock")));
     if lock.is_none() {
-        return false;
+        return Pass::Skipped;
     }
-    ctx.run(&["nova-hyprland-monitor-clamshell"]);
-    true
+    Pass::Ran(ctx.run(&["nova-hyprland-monitor-clamshell"]) == Some(0))
 }
 
 /// X11 apps told the scale of the displays as they are, and Nova's
@@ -543,8 +574,10 @@ impl Watch<'_> {
     /// more once the burst has been quiet for a moment (`debounce`); the
     /// same display announced again does not. The laptop's panel coming or
     /// going is a pass someone else made, which is fitted to. Looks follow
-    /// 1, 3 and 7 seconds after the newest event, for a display slow to come
-    /// up; each is a pass only where something changed.
+    /// 1, 4 and 11 seconds after the newest event (pauses of 1, 3 and 7),
+    /// for a display slow to come up; each is a pass only where something
+    /// changed since the last pass that succeeded, or where no display is
+    /// lit.
     fn display_event(&mut self, change: &str, name: &str) {
         let now = Instant::now();
         if self
@@ -779,7 +812,6 @@ mod tests {
             "nova-hyprland-monitor-modeless",
             "nova-hyprland-reload-guard",
             "nova-hw-laptop",
-            "nova-hyprland-monitor-external-active",
             "nova-theme",
             "hyprctl",
         ] {
@@ -851,19 +883,21 @@ mod tests {
     }
 
     /// A Hyprland that answers `j/monitors all` on its request socket with
-    /// what <displays> holds then.
+    /// what <displays> holds then, or <dir>/displays.json where a stub has
+    /// written one (a pass that lit the panel).
     fn hyprland_answers(dir: &Path, displays: &str) -> Arc<Mutex<String>> {
         let hypr = dir.join("hypr");
         fs::create_dir_all(&hypr).unwrap();
         let listener = UnixListener::bind(hypr.join(".socket.sock")).unwrap();
         let answer = Arc::new(Mutex::new(displays.to_owned()));
         let given = answer.clone();
+        let written = dir.join("displays.json");
         thread::spawn(move || {
             for mut asked in listener.incoming().flatten() {
                 let mut request = [0u8; 64];
                 let n = std::io::Read::read(&mut asked, &mut request).unwrap_or(0);
                 let reply = if &request[..n] == b"j/monitors all" {
-                    given.lock().unwrap().clone()
+                    fs::read_to_string(&written).unwrap_or_else(|_| given.lock().unwrap().clone())
                 } else {
                     "unknown request".to_owned()
                 };
@@ -875,6 +909,8 @@ mod tests {
 
     const PANEL_ONLY: &str =
         r#"[{"name":"eDP-1","disabled":false,"width":2880,"height":1800,"scale":2}]"#;
+    /// Monitor only, the monitor unplugged: the panel still off, nothing lit.
+    const PANEL_OFF: &str = r#"[{"name":"eDP-1","disabled":true}]"#;
     const DOCKED: &str = r#"[{"name":"eDP-1","disabled":false,"width":2880,"height":1800,"scale":2},{"name":"DP-2","disabled":false,"width":2560,"height":1440,"scale":1}]"#;
 
     /// Runs the watch against a Hyprland that sends <events>, until <done>
@@ -1025,31 +1061,161 @@ mod tests {
             .all(|c| c.split(' ').next() != Some("nova-theme") || c == "nova-theme sharpen"));
     }
 
+    /// The worker's side alone, asked as the watch asks it (a pass for an
+    /// event, a look after it). Each ask is done when it returns, so these
+    /// tests wait for nothing and count on no timing.
+    fn worker_side(dir: &Path, ctx: &Context) -> (Passes, UnixStream) {
+        let (told, tell) = UnixStream::pair().unwrap();
+        let setup = quick(dir, Arc::new(Mutex::new(Vec::new())));
+        let shared = Arc::new(Mutex::new(false));
+        let passes = Passes::new(ctx.clone(), dir.join("hypr"), setup, shared, tell);
+        (passes, told)
+    }
+
+    fn a_pass() -> Asked {
+        Asked {
+            pass: true,
+            ..Asked::default()
+        }
+    }
+
+    fn a_look() -> Asked {
+        Asked {
+            check: true,
+            ..Asked::default()
+        }
+    }
+
+    /// A clamshell pass that fails its first time (Hyprland's IPC stalled
+    /// in a modeset), and does <then> after.
+    fn fails_once(dir: &Path, then: &str) -> String {
+        format!(
+            "[[ -e '{0}/failed' ]] || {{ : >'{0}/failed'; exit 1; }}\n{then}",
+            dir.display()
+        )
+    }
+
     #[test]
     fn a_look_that_finds_the_lid_moved_is_a_pass() {
         let dir = scratch("displays");
-        let ctx = stubs(
-            &dir,
-            &[
-                ("nova-hw-laptop", "exit 1"),
-                ("nova-hyprland-monitor-modeless", "exit 1"),
-            ],
-        );
+        let ctx = stubs(&dir, &[("nova-hw-laptop", "exit 1")]);
         hyprland_answers(&dir, DOCKED);
         let state = dir.join("lid/LID0/state");
         fs::create_dir_all(state.parent().unwrap()).unwrap();
         fs::write(&state, "state:      open\n").unwrap();
-        let mut setup = quick(&dir, Arc::new(Mutex::new(Vec::new())));
-        setup.follow_ups = [Duration::from_millis(100); 3];
-        run_watch(&dir, &ctx, setup, &[], || {
-            // Shut once the start's pass is done, before the looks after it.
-            if count(&dir, "nova-hyprland-monitor-clamshell") == 1 {
-                fs::write(&state, "state:      closed\n").unwrap();
-            }
-            count(&dir, "nova-hyprland-monitor-clamshell") >= 2
-        });
-        thread::sleep(Duration::from_millis(250));
+        let (mut passes, _told) = worker_side(&dir, &ctx);
+        passes.serve_one(&a_pass());
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 1);
+        // Shut after the pass, where the lid's binding missed it.
+        fs::write(&state, "state:      closed\n").unwrap();
+        passes.serve_one(&a_look());
+        passes.serve_one(&a_look());
         assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 2);
+    }
+
+    #[test]
+    fn monitor_only_unplugged_a_pass_that_fails_has_the_panel_lit_by_the_look_after_it() {
+        let dir = scratch("displays");
+        let lights = format!(
+            "printf '%s' '{PANEL_ONLY}' >'{}/displays.json'",
+            dir.display()
+        );
+        let ctx = stubs(
+            &dir,
+            &[
+                ("nova-hw-laptop", "exit 0"),
+                (
+                    "nova-hyprland-monitor-clamshell",
+                    &fails_once(&dir, &lights),
+                ),
+            ],
+        );
+        hyprland_answers(&dir, PANEL_OFF);
+        let (mut passes, _told) = worker_side(&dir, &ctx);
+        // The unplug's pass fails, and leaves the panel off: no screen.
+        passes.serve_one(&a_pass());
+        assert!(!dir.join("displays.json").exists());
+        // The look after it passes again, and the panel is lit.
+        passes.serve_one(&a_look());
+        assert_eq!(
+            fs::read_to_string(dir.join("displays.json")).unwrap(),
+            PANEL_ONLY
+        );
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 2);
+    }
+
+    #[test]
+    fn a_pass_that_failed_is_passed_again_at_the_next_look_where_nothing_else_changed() {
+        let dir = scratch("displays");
+        let ctx = stubs(
+            &dir,
+            &[
+                ("nova-hw-laptop", "exit 0"),
+                (
+                    "nova-hyprland-monitor-clamshell",
+                    &fails_once(&dir, "exit 0"),
+                ),
+            ],
+        );
+        hyprland_answers(&dir, DOCKED);
+        let (mut passes, _told) = worker_side(&dir, &ctx);
+        passes.serve_one(&a_pass());
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 2);
+        // That one did its work: the looks after it find nothing to do.
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 2);
+    }
+
+    #[test]
+    fn a_pass_left_to_one_under_way_is_not_taken_as_done() {
+        let dir = scratch("displays");
+        let ctx = stubs(&dir, &[("nova-hw-laptop", "exit 0")]);
+        hyprland_answers(&dir, DOCKED);
+        let (mut passes, _told) = worker_side(&dir, &ctx);
+        // Another watcher's pass holds the lock, and may have read the
+        // displays before this change.
+        let held = FileLock::try_take(&ctx.runtime_dir().unwrap().join("monitor-clamshell.lock"));
+        assert!(held.is_some());
+        passes.serve_one(&a_pass());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 0);
+        drop(held);
+        passes.serve_one(&a_look());
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 1);
+    }
+
+    #[test]
+    fn a_look_that_finds_no_display_lit_is_a_pass_every_time() {
+        let dir = scratch("displays");
+        let ctx = stubs(&dir, &[("nova-hw-laptop", "exit 0")]);
+        hyprland_answers(&dir, PANEL_OFF);
+        let (mut passes, _told) = worker_side(&dir, &ctx);
+        passes.serve_one(&a_pass());
+        passes.serve_one(&a_look());
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 3);
+    }
+
+    #[test]
+    fn whether_this_is_a_laptop_is_asked_again_after_an_answer_that_never_came() {
+        let dir = scratch("displays");
+        // Killed the first time (no exit status), a laptop after.
+        let laptop = format!(
+            "[[ -e '{0}/asked' ]] || {{ : >'{0}/asked'; kill -9 $$; }}\nexit 0",
+            dir.display()
+        );
+        let ctx = stubs(&dir, &[("nova-hw-laptop", &laptop)]);
+        hyprland_answers(&dir, DOCKED);
+        let (mut passes, _told) = worker_side(&dir, &ctx);
+        passes.serve_one(&a_pass());
+        assert!(!passes.docked);
+        passes.serve_one(&a_look());
+        assert!(passes.docked);
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hw-laptop"), 2);
     }
 
     #[test]
