@@ -1,0 +1,13 @@
+[package]
+name = "nova-clipboard-capture"
+version = "1.0.0"
+edition = "2021"
+description = "A text copied, as the line of JSON the shell's clipboard history adds: run by wl-paste at every copy"
+license = "MIT"
+rust-version = "1.89"
+
+# No crates, as everywhere in Nova: bytes in, a line of JSON out.
+
+[[bin]]
+name = "nova-clipboard-capture"
+path = "src/main.rs"

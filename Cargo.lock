@@ -35,6 +35,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-clipboard-capture"
+version = "1.0.0"
+
+[[package]]
 name = "nova-dictation"
 version = "1.0.0"
 dependencies = [

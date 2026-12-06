@@ -11,6 +11,9 @@
 # nova-shell, which calls a function of the running shell for scripts, keys
 # and the shell itself, is a program of its own (ipc/, Rust too): it speaks
 # Quickshell's IPC itself rather than start a Quickshell for each call.
+# The clipboard history's text watcher runs nova-clipboard-capture
+# (clipboard/, Rust, the same workspace) at every text copied, by name from
+# Nova's bin.
 
 INSTALL_TARGETS += install-shell
 QML_DIRS        += src/shell
@@ -38,3 +41,4 @@ install-shell:
 	install -Dm644 src/shell/plugins/calculator/nova-calculator.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/nova-calculator.svg
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/libnova_shell_alloc.so $(DESTDIR)$(NOVA_LIB)/libnova_shell_alloc.so
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-shell $(DESTDIR)$(NOVA_BIN)/nova-shell
+	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-clipboard-capture $(DESTDIR)$(NOVA_BIN)/nova-clipboard-capture

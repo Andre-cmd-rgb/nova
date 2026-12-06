@@ -47,7 +47,8 @@ function parse(text) {
   return Array.isArray(list) ? list.map(item => entry(item)).filter(Boolean) : []
 }
 
-// An entry from a line capture.sh printed, or null.
+// An entry from a line a watcher printed (nova-clipboard-capture, capture.sh),
+// or null.
 function parseLine(line) {
   const text = String(line || "").trim()
   return text ? entry(json(text)) : null

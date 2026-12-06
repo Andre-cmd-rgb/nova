@@ -162,7 +162,7 @@ depends=(
   libxkbcommon   # xkbcli, for the keyboard layout widget and nova shortcuts
   lua            # nova shortcuts and Super+K's list read the Hyprland config with it
   mise
-  perl           # nova-menu-select, clipboard capture
+  perl           # nova-menu-select
   procps-ng      # pgrep, pkill
   psmisc         # fuser, for nova-power
   python         # Commons/picture-copy.sh opens a file another program names without waiting on it (O_PATH, O_NONBLOCK)

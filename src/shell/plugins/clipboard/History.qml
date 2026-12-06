@@ -6,12 +6,13 @@ import "ClipboardHistory.js" as ClipboardHistory
 
 // What was copied, text and images, newest first, as
 // $XDG_STATE_HOME/nova/clipboard-history.json keeps it, 300 entries at
-// most. Two wl-paste watchers run capture.sh at every copy, and the entry
-// it prints goes on top. Images no entry names any more are deleted, by
-// prune-images.sh, five seconds after the history last changed or was read;
-// and so are the files Open made for the editor of texts no entry holds any
-// more (nova-clipboard-open --prune, with the md5 of each text the history
-// holds, its newlines at the end dropped, as the file holds it).
+// most. Two wl-paste watchers print each copy as the entry that goes on
+// top: nova-clipboard-capture a text's, capture.sh an image's. Images no
+// entry names any more are deleted, by prune-images.sh, five seconds after
+// the history last changed or was read; and so are the files Open made for
+// the editor of texts no entry holds any more (nova-clipboard-open --prune,
+// with the md5 of each text the history holds, its newlines at the end
+// dropped, as the file holds it).
 Item {
   id: history
 
@@ -115,14 +116,15 @@ Item {
 
   // ---------------------------------------------------------------- watchers
 
-  // Watchers a shell before this one left are ended first. Ours end with
-  // the shell however it ends: setpriv has the kernel signal them when it
-  // goes.
+  // Watchers a shell before this one left are ended first, an older Nova's
+  // too, which ran capture.sh for text. Ours end with the shell however it
+  // ends: setpriv has the kernel signal them when it goes. (The pattern is
+  // in this command's own line, which it would find but for the brackets.)
   Component.onCompleted: reap.running = true
 
   Process {
     id: reap
-    command: ["nova-session-pgrep", "--signal", "TERM", "-f", "wl-paste .*--watch .*/shell/plugins/clipboard/capture\\.sh"]
+    command: ["nova-session-pgrep", "--signal", "TERM", "-f", "wl-paste .*--watch .*(/shell/plugins/clipboard/capture\\.sh|nova-clipboard-captur[e])( |$)"]
     onExited: {
       startup.running = true
       textWatch.running = true
@@ -140,9 +142,11 @@ Item {
     }
   }
 
+  // A text copied, as one program wl-paste runs (src/shell/clipboard), not
+  // a script: the copy is read, decoded and printed with no other started.
   Process {
     id: textWatch
-    command: ["setpriv", "--pdeathsig", "TERM", "wl-paste", "--type", "text", "--watch", history.helpers + "capture.sh", "text"]
+    command: ["setpriv", "--pdeathsig", "TERM", "wl-paste", "--type", "text", "--watch", "nova-clipboard-capture", "text"]
     onExited: rewatch.restart()
     stdout: SplitParser {
       onRead: function (line) { history.add(line) }

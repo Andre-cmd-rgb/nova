@@ -21,13 +21,15 @@ readonly bin=${NOVA_BIN:-/usr/lib/nova/bin}
 # by; nova-launch starts every app, from keys, the menu and the
 # helpers, and takes a command, not a verb; nova-calendar-sync is the
 # Calendar's; nova-battery-info is the power panel's and the battery
-# notification's. A compiled helper missing here is listed with no summary
-# (tests/unit/cli/dispatcher.bats).
+# notification's; nova-clipboard-capture the clipboard history's, run at
+# every text copied. A compiled helper missing here is listed with no
+# summary (tests/unit/cli/dispatcher.bats).
 declare -A compiled=(
   [nova-apps-catalog]=""
   [nova-battery]="Battery Life: measured runtime, draw and health of this battery"
   [nova-battery-info]=""
   [nova-calendar-sync]=""
+  [nova-clipboard-capture]=""
   [nova-file-picker]=""
   [nova-keyring-migrate]=""
   [nova-launch]=""
