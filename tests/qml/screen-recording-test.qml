@@ -3,13 +3,16 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "plugins/bar/widgets" as Widgets
+import "plugins/menu" as Menu
 
 // The screen recording indicator, in two copies of the real Indicators.qml
 // on a fake bar, as on two screens, and the indicators' service, the real
 // RecorderSearch.qml, with nova-session-pgrep a stub. The service looks for
 // the recorder once for all the copies as they come; a refresh through one
 // copy looks once more, and a recorder found lights the indicator on both;
-// with the copies gone it rests. A second look would start as the first
+// with the copies gone it rests. The menu's Stop Recording (MenuSource's
+// shellFacts) is what the service found once it has looked while held, and
+// bash's to answer before and after. A second look would start as the first
 // ends (asked again meanwhile), so "once" is counted when the first has
 // ended with nothing asked again and no look running.
 ShellRoot {
@@ -18,6 +21,10 @@ ShellRoot {
   property Item stage: Item {}
   property Widgets.RecorderSearch service: Widgets.RecorderSearch {}
   property var copies: []
+  property Menu.MenuSource source: Menu.MenuSource {
+    apps: null
+    shell: test.fakeBar.shell
+  }
 
   property QtObject fakeBar: QtObject {
     readonly property int thickness: 30
@@ -110,6 +117,7 @@ ShellRoot {
 
   function begin() {
     copies = [indicators.createObject(stage, { bar: fakeBar }), indicators.createObject(stage, { bar: fakeBar })]
+    check("before the service has looked, the menu asks bash whether a recording runs", source.shellFacts().recording, null)
     when(() => calls().length > 0 && !service.search.running && !service.askedAgain, "held, the service looks", held)
   }
 
@@ -117,14 +125,17 @@ ShellRoot {
     check("the copies hold the one service", service.holders.length, 2)
     check("which looked once for both", calls(), ["nova-session-pgrep -f ^gpu-screen-recorder"])
     check("nothing lit", copies.map(copy => copy.order.length), [0, 0])
+    check("and the menu has no Stop Recording, without asking bash", source.shellFacts().recording, false)
     recording.setText("on\n")
   }
 
   function lit() {
+    check("lit, the menu has Stop Recording", source.shellFacts().recording, true)
     for (const copy of copies) copy.destroy()
     copies = []
     when(() => service.holders.length === 0, "with the copies gone, the service rests", () => {
       check("with the copies gone, the service rests", [service.holders.length, service.wanted], [0, false])
+      check("and the menu asks bash again", source.shellFacts().recording, null)
       finish()
     })
   }

@@ -478,6 +478,20 @@ function choiceRows(options, query) {
   }).filter(row => !wanted || holds(row))
 }
 
+// What makes a row the same row from one list to the next, for the window to
+// keep it as it is typed into (MenuWindow.show): its key; for a chooser's
+// options, which have none, the label and the line. A second row of the
+// same is told apart by its count.
+function rowIds(rows) {
+  const seen = new Map()
+  return rows.map(row => {
+    const id = row.key ? "key\n" + row.key : "option\n" + row.label + "\t" + row.line
+    const count = seen.get(id) || 0
+    seen.set(id, count + 1)
+    return count ? id + "\n" + count : id
+  })
+}
+
 // --------------------------------------------------------- the list's height
 
 // How tall the list is in <room>: all of it when it fits. When it does not,
@@ -511,7 +525,8 @@ const SHELL_ANSWERS = new Map([
   ['[[ "$(nova-shell notifications dndState)" == on ]]', "doNotDisturb"],
   ["nova-caffeine armed", "caffeine"],
   ["nova-screentime enabled", "screenTime"],
-  ['[[ "$(nova-bar transparent)" == on ]]', "transparentBar"]
+  ['[[ "$(nova-bar transparent)" == on ]]', "transparentBar"],
+  ["nova-session-pgrep -f '^gpu-screen-recorder'", "recording"]
 ])
 
 // The answers known without bash: the guards about the shell's own state,

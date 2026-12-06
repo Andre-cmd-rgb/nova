@@ -380,6 +380,7 @@ Item {
     id: source
     apps: plugin.apps
     shell: plugin.shell
+    open: plugin.opened
   }
 
   ChooserRequest {

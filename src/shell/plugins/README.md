@@ -420,8 +420,9 @@ from `/etc/profile` and `~/.profile`, and what the login shell sets, from
 to a profile reaches them at the next login, and an action at once. Those
 about the shell's own state, written as Nova's
 `menu.jsonc` writes them (do not disturb, Caffeine, Screen Time, the
-see-through bar), the shell answers itself, at once
-(`MenuModel.js`'s `SHELL_ANSWERS`); a `when:` of an entry marked `"once":
+see-through bar, and a screen recording running, as the bar's recording
+indicator last found while it is on the bar), the shell answers itself, at
+once (`MenuModel.js`'s `SHELL_ANSWERS`); a `when:` of an entry marked `"once":
 true` (whether the computer is a laptop) is asked at the first opening and
 kept. A row's `action:` runs in bash as a login shell. The menu
 is kept loaded, so opening it is an IPC call to the running shell with
@@ -438,9 +439,11 @@ Center's entry (`nova apps store %u`) stands for the menu's own App Center
 in a search, and two entries of one command are one app; two apps of one
 name that run two commands stay two. A search
 from the root that reads as a sum or a conversion (`calculator/Calculator.js`
-says which, and turns "in" into qalc's "to") goes to `qalc` once the keys
-have rested 50 ms, one run at a time, and without currencies, whose rates
-would need the network; qalc keeps its settings in
+says which, and turns "in" into qalc's "to") is worked out at each key:
+plain arithmetic by the menu itself (`Calculator.js`'s `quick`, which
+prints what qalc would), the rest by a `qalc` that stays while the menu is
+open (`calculator/Qalc.qml`), one sum at a time, and without currencies,
+whose rates would need the network; qalc keeps its settings in
 `$XDG_RUNTIME_DIR/nova/calculator`. Its answer is the first row: Return
 copies it with `wl-copy`, Ctrl+Return opens the sum in the Calculator. While the next sum is worked out, the last answer
 stays, and Return waits for the new one.

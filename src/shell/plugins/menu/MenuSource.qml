@@ -11,8 +11,9 @@ import "../../Commons/PowerMode.js" as PowerMode
 // Where the menu's items come from: Nova's menu.jsonc with the user's laid
 // over it, each read again when it changes; the apps of the shell's
 // library and the rows of the two bash providers, added to a menu as it is
-// first shown or searched; the answers of every when: and checked:; and
-// qalc's answer to a sum typed.
+// first shown or searched; the answers of every when: and checked:; and the
+// answer to a sum typed, plain arithmetic's worked out here
+// (Calculator.quick), the rest qalc's.
 //
 // The providers and the guards run in plain bash, with the shell's environment,
 // which is the session's: uwsm read /etc/profile and ~/.profile as the session
@@ -29,6 +30,8 @@ Item {
   // The shell, once it has set it: its services answer the guards about
   // its own state.
   property var shell: null
+  // Whether the menu is open: qalc stays for its sums meanwhile (Qalc.qml).
+  property bool open: false
 
   // The catalog (MenuModel.js): none, and not ready, until a file is read.
   property var catalog: MenuModel.catalogFrom([])
@@ -215,11 +218,17 @@ Item {
   // for what it does not know just now (its service switched off, its state
   // or the config not read yet), which bash is asked instead. Screen Time's
   // answer is whether its service runs, as the plugin switched on is what
-  // `nova-screentime enabled` asks.
+  // `nova-screentime enabled` asks. Whether a screen recording runs is the
+  // bar's recording indicator's answer while it is on the bar and has
+  // looked: it looks as it comes, as nova-capture-screenrecording starts
+  // and stops one, and every few seconds while one runs.
   function shellFacts() {
     const service = id => shell && typeof shell.serviceFor === "function" ? shell.serviceFor(id) : null
     const notifications = service("nova.notifications")
     const idle = service("nova.idle")
+    // The bar's recording indicator's look (RecorderSearch.qml): what it
+    // lights is what the menu says, its Stop Recording row.
+    const recorder = service("nova.indicators")
     const bar = shell && shell.barConfig
     // The config in effect has its defaults' bar before shell.json is read.
     const configRead = !!shell && !!shell.shellJson && shell.shellJson.ready === true
@@ -227,7 +236,8 @@ Item {
       doNotDisturb: notifications ? notifications.doNotDisturb === true : null,
       caffeine: idle && idle.switchRead === true ? idle.caffeine === true : null,
       screenTime: shell ? service("nova.screentime") !== null : null,
-      transparentBar: configRead ? !!bar && bar.transparent === true : null
+      transparentBar: configRead ? !!bar && bar.transparent === true : null,
+      recording: recorder && recorder.wanted === true && recorder.looked === true ? recorder.found === true : null
     }
   }
 
@@ -279,8 +289,8 @@ Item {
 
   // --------------------------------------------------------------- answers
 
-  // The sum the search is ("" for none: Calculator.js); qalc's answers to
-  // the sums typed since the search became one, { sum: answer }, an answer
+  // The sum the search is ("" for none: Calculator.js); the answers to the
+  // sums typed since the search became one, { sum: answer }, an answer
   // being { label, copy }, or null for none; and the answer shown last.
   property string sum: ""
   property var worked: ({})
@@ -288,11 +298,12 @@ Item {
   // A sum asked and not answered yet.
   readonly property bool calculating: sum !== "" && !worked.hasOwnProperty(sum)
 
-  // The answer to <query>, once the keys have rested 50 ms: qalc takes some
-  // 30 ms, and a sum typed fast is one run, not one a key. One asked for
-  // while qalc runs waits for it, and only the latest waits. Nothing is run
-  // for a search that is not a sum, as an app's name is not, and a search
-  // that stops being one drops the answers.
+  // The answer to <query>: plain arithmetic's at once, worked out here
+  // (Calculator.quick), as qalc would answer it; the rest qalc's, in a
+  // millisecond or so from the qalc that stays while the menu is open. One
+  // asked for while qalc works another out waits for it, and only the latest
+  // waits. Nothing is worked out for a search that is not a sum, as an
+  // app's name is not, and a search that stops being one drops the answers.
   function calculate(query) {
     const next = Calculator.expression(query)
     if (next === sum) return
@@ -300,16 +311,25 @@ Item {
     // is not watched until it is there.
     if (!sum && next) angleFile.reload()
     sum = next
-    pondered.stop()
     calculator.drop()
     if (!sum) {
       worked = {}
       shown = null
-    } else if (worked.hasOwnProperty(sum)) {
-      shown = worked[sum]
     } else {
-      pondered.restart()
+      work()
     }
+  }
+
+  // The sum's answer, known already, worked out here, or asked of qalc.
+  function work() {
+    if (!worked.hasOwnProperty(sum)) {
+      const found = Calculator.quick(sum)
+      if (found === undefined) return calculator.ask(sum)
+      const next = Object.assign({}, worked)
+      next[sum] = found
+      worked = next
+    }
+    shown = worked[sum]
   }
 
   // The answer while <query> is the sum. While a sum typed since is worked
@@ -318,12 +338,6 @@ Item {
   function answerFor(query) {
     if (!sum || Calculator.expression(query) !== sum) return null
     return worked.hasOwnProperty(sum) ? worked[sum] : shown
-  }
-
-  Timer {
-    id: pondered
-    interval: 50
-    onTriggered: calculator.ask(source.sum)
   }
 
   // An answer that comes once the search is no longer a sum is dropped.
@@ -345,7 +359,7 @@ Item {
     worked = {}
     if (sum) {
       calculator.drop()
-      pondered.restart()
+      work()
     }
   }
 
@@ -362,6 +376,7 @@ Item {
 
   Calc.Qalc {
     id: calculator
+    active: source.open
     settings: ["angle " + source.angle]
     onAnswered: (sum, found) => source.settle(sum, found)
   }
