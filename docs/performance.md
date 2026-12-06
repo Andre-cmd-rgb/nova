@@ -284,3 +284,28 @@ Measured against a real Quickshell, offscreen, in a sealed run on the P1 while o
 | After | 0.9 ms | 1.6 ms | 1 | 0.04 s | 1.1 ms |
 
 `nova-session-guard` asks the lock for its state until the shell says it is secure, which took 8.7 s at this boot: an ask about every quarter of a second, each of which started a Quickshell beside the shell that was starting. It asks 75 times at most, as before, now 240 ms apart rather than 200, so that its deadline while no shell runs stays the 18 seconds it was when each ask took some 40 ms of its own (32 to 44 ms above). An inotify watch on a file the lock would write was not built: the guard would then trust a file any of the user's programs can write, rather than the shell's own answer.
+
+## The shell's copies of pictures (`nova-picture-copy`)
+
+Every picture another program names (a tray icon, a player's cover, a notification's picture, a clipboard image, a picker's thumbnail, Quick Look's picture) is loaded from a copy (`Commons/Pictures.qml`, [Architecture](ARCHITECTURE.md) has the rules). The copies were made by `Commons/picture-copy.sh`, which started `python3 -I` once a picture to open it without waiting on it, and a second time for a thumbnail or a picture for a room, to read its size from its header. `nova-picture-copy` (`src/shell/pictures`, Rust, std only) now does every job of a run in one process, check for check: the same look and open, limits, header rules, decoders in `nova-sandboxed` and names and modes of the copies. Old and new gave the same answers and byte-identical copies, mode 0600, for 118 jobs on hostile files: links to a picture, to a pipe and to nothing, pipes, a folder, `/dev/null` and `/dev/zero`, a sparse 10 GiB file, files just past and at 5 MiB, an SVG and an SVGZ that name a pipe, an SVG and a JPEG named `.png` and `.gif`, words named `.png`, XPMs, PNG, JPEG and GIF headers cut short, a decompression bomb, a GIF frame past its screen, control characters in a name, rooms and sizes out of range, and icons by name.
+
+Sealed runs on the P1 while other agents built. Each "One" figure is the median of 20 runs of one job, and each "Batch" figure is the median of 5 runs of 20 jobs, per picture. The two rounds of each ran interleaved, old and new:
+
+| Job | One, before | One, after | Batch, before | Batch, after |
+|---|---|---|---|---|
+| A tray icon (`file`) | 15.9–16.6 ms | 1.2 ms | 14.5–18.4 ms | 0.15 ms |
+| An icon for a room of 32 px | 31.3–33.4 ms | 1.2 ms | 30.4–44.2 ms | 0.15 ms |
+| A thumbnail kept as it is (128 px) | 31.8–33.0 ms | 1.3 ms | 31.7–33.2 ms | 0.22 ms |
+| A thumbnail vips draws (a 2000 by 1500 JPEG) | 105–112 ms | 55 ms | 109–113 ms | 55 ms |
+| An SVG librsvg draws for a room of 32 px | 45.9–47.0 ms | 12.7–13.6 ms | 47.8–48.4 ms | 12.3–12.6 ms |
+
+A picture drawn by vips or librsvg still takes the decoder's time, in its sandbox: those are 2× and 4× faster, not 15× to 20×.
+
+The shell's side: every binding on `Pictures.safe()` read one table of copies, which each run's end replaced and the next run's start replaced again, so that each batch re-ran the binding of every picture the shell showed. Each picture now has a note of its own that its bindings read. A run's end tells the pictures it answered, the next run's start asks again only for the pictures it would copy, and pruning asks only for the ones it would let go. The figures below are for a picker's folder of thumbnails and a tray of 12 icons, offscreen, with the bindings counted (median of 5 runs):
+
+| Pictures shown | Binding runs a batch, before | After | The shell's time a batch, before | After |
+|---|---|---|---|---|
+| 200 thumbnails and 12 icons | 424 | 115 | 2.18 ms | 1.00 ms |
+| 60 thumbnails and 12 icons | 144 | 43 | 0.75 ms | 0.31 ms |
+
+What is left is mostly the thumbnails' own check: a thumbnail goes as soon as no picture on screen shows it, so every one is asked whether it is still shown.
