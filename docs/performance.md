@@ -54,6 +54,11 @@ To run the VM experiments again (heavy, alone):
 
 ```sh
 tools/latency-check --rounds 3 --secs 20 cpu base s1000 batch s1000+batch
+tools/latency-check --rounds 3 --secs 20 net bbr:0:fq bbr:0:fqcodel bbr:1:fq bbr:1:fqcodel bbr:0:fq+local bbr:0:fqcodel+local
+tools/latency-check --rounds 3 --secs 60 idle base nmi0 stat10
+tools/latency-check --rounds 5 --secs 5 --append audit=0 idle base   # and with no --append, and audit=1
+tools/latency-check --rounds 3 --secs 20 memory ttl0:2560+thpalways ttl0:2560+thpmadvise ttl0:3072+thpalways ttl0:3072+thpmadvise
+tools/latency-check --rounds 3 --memory 16384 zram zstd lz4 lz4+zstd
 ```
 
 `tools/latency-check --help` lists every experiment and configuration.
@@ -93,6 +98,31 @@ A program held 3 or 4 GB and asked for 256 MB more every two seconds, beside the
 - With the kernel's default (0), it never ended. The machine thrashed: 18 to 34% of the time fully stalled on memory, and the compositor's worst frame was 21 to 89 ms.
 - At 1000 (CachyOS's value), the kernel's OOM killer ended the program in 3 of 6 runs, and the desktop stayed smooth (worst frame 6 to 10 ms). In the other 3 it thrashed as before.
 
+### Memory: huge pages under pressure (VM, 4 GB, zram)
+
+The same program and build, MGLRU at its default, with transparent huge pages for every program (`always`, Nova's) or only for those that ask (`madvise`). The VM has 4 GB: a 16 GB laptop meets the same pressure with four times the programs.
+
+| | Swapped in | Stalled on memory: some / full | Compositor: p99 / worst / missed frames | App in front: p99 / worst / missed frames | 256 MB more took: median / worst |
+|---|---|---|---|---|---|
+| 2.5 GB held, `always` | 95 MiB | 0.50 / 0.39 s | 3.4 / 11.6 ms / 6 | 8.2 / 34.9 ms / 9 | 104 / 263 ms |
+| 2.5 GB held, `madvise` | 350 MiB | 0.85 / 0.63 s | 3.5 / 7.5 ms / 4 | 8.3 / 14.0 ms / 2 | 181 / 625 ms |
+| 3 GB held, `always` | 3,200 MiB | 5.4 / 4.3 s | 3.5 / 46.6 ms / 8 | 9.8 / 20.6 ms / 4 | 425 / 907 ms |
+| 3 GB held, `madvise` | 2,968 MiB | 6.4 / 5.0 s | 3.8 / 40.9 ms / 21 | 9.7 / 17.9 ms / 10 | 678 / 1,185 ms |
+
+Under pressure `madvise` did no better: the program waited longer for more memory, and the desktop stalled on memory as long or longer. So huge pages stay on for every program (`data/systemd/tmpfiles.d/nova-huge-pages.conf` has what they cost at rest).
+
+### Memory: zram's compression (VM, 16 GB)
+
+Real programs' memory pushed out to zram and read back a page at a time: five headless Chromes with Nova's web site and four long manuals open, 55 processes, and a Python holding the package databases as its own objects, 1.9 GiB in all, of which 1.6 GiB went out (`tools/latency-check zram`). "lz4, then zstd" recompressed every page with zstd once it was out, as a timer would recompress the idle ones.
+
+| | Ratio | zram's memory for the 1.6 GiB | Pushing it out | Reading a page back: median / p99 |
+|---|---|---|---|---|
+| zstd (Nova's) | 4.70 | 348 MiB | 6.6 s | 5.5 / 15.8 µs |
+| lz4 | 3.08 | 529 MiB | 3.1 s | 2.7 / 9.7 µs |
+| lz4, then zstd | 3.10, then 4.54 | 525, then 355 MiB | 3.0 s, then 5.8 s to recompress | 5.5 / 20.3 µs |
+
+lz4 pushes memory out and reads it back twice as fast, and holds the same memory in half as much again. Recompressed, a page costs what zstd's does, but only once something recompresses it: zram-generator sets the second algorithm up and never runs it, so it would take a timer of Nova's own (mark the pages idle for some minutes, then write `type=idle` to `/sys/block/zram0/recompress`). Its gain is then for pages that went out in the last minutes and are read back soon; every page that stays out is compressed twice. Nova keeps zstd.
+
 ### Disk (VM: a 2 GB write beside small saves with `fdatasync` every 20 ms)
 
 | Scheduler | The write | A save, p99 | A 4 KiB read, p99 |
@@ -111,6 +141,44 @@ A program held 3 or 4 GB and asked for 256 MB more every two seconds, beside the
 | BBR | 46.3 Mbit/s | 52 ms |
 | CUBIC, 1% of packets lost | 3.8 Mbit/s | 50 ms |
 | BBR, 1% of packets lost | 48.7 Mbit/s | 51 ms |
+
+### Network: the sender's qdisc (VM, the same link)
+
+BBR paces what it sends whether or not the device's qdisc is fq: since Linux 4.13 TCP paces itself when the qdisc does not. Here the sender's device had fq or fq_codel (`net.core.default_qdisc`), and the slow link with its deep queue was a router's further on, or the sender's own device (`net cc:loss:qdisc[+local]`).
+
+| BBR, the sender's qdisc | Upload | A ping beside it: median / p99 |
+|---|---|---|
+| fq | 47.9 Mbit/s | 52 / 153 ms |
+| fq_codel (the kernel's default) | 48.0 Mbit/s | 51 / 153 ms |
+| fq, 1% of packets lost | 47.7 Mbit/s | 52 / 152 ms |
+| fq_codel, 1% of packets lost | 47.1 Mbit/s | 51 / 153 ms |
+| fq, the sender's own link the slow one | 47.7 Mbit/s | 50 / 51 ms |
+| fq_codel, the sender's own link the slow one | 47.8 Mbit/s | 50 / 52 ms |
+
+The qdisc made no difference. On a laptop it would not even apply: the P1's Wi-Fi card, its only link, has no qdisc (`noqueue`), because the Wi-Fi stack keeps a fair queue of its own for each station.
+
+### Idle wakeups (VM, 4 CPUs, nothing running for a minute)
+
+| | Wakeups a second, all CPUs | Of those, the timer's |
+|---|---|---|
+| As Nova ships (NMI watchdog on, `vm.stat_interval = 1`) | 47.5 | 17.5 |
+| `kernel.nmi_watchdog = 0` | 46.8 | 17.8 |
+| `vm.stat_interval = 10` | 46.8 | 17.6 |
+
+Nova's own settings ranged from 45.0 to 47.8 between rounds, so neither change shows.
+
+- The NMI watchdog interrupts a CPU after 10 s of its busy cycles, never an idle one. The VM's kernel started no NMI watchdog, so the P1's own count stands in: 3,855 NMIs in 4.3 hours over all 16 CPUs, 0.25 a second while agents built on it, against about 16,000 timer interrupts a second.
+- `vm.stat_interval`'s work on each CPU waits for that CPU to be awake anyway. What is left is one timer a second on one CPU.
+
+### System calls and the kernel's audit (VM)
+
+| The kernel's command line | One system call (`perf bench syscall basic`) |
+|---|---|
+| As Nova ships (no `audit=`) | 82 ns |
+| `audit=0` | 83 ns |
+| `audit=1` (audit on, as auditd turns it on) | 93 ns |
+
+Audit costs a system call only once something turns it on. On Nova nothing does: the P1's kernel log says `audit_enabled=0` from boot, auditd and journald's audit socket are off, and journald collects no audit messages.
 
 ## CachyOS: what Nova takes and what it leaves
 
@@ -157,6 +225,19 @@ Measured on the P1 on 12-06, sealed from the session; each number is a median.
 
   Kept, the model held 750 to 850 MB of graphics memory (the computer's own memory, on an integrated GPU) and 60 to 90 MB besides, and the words came no sooner: the differences go both ways, and at most 36 ms in its favour.
 - **The pill's wave keeps its `Behavior on height`.** Its 18 bars take a new height about 290 times a second (not the 1,080 an audit counted), and with the Behavior or without, the frames were the same: 62 a second, the median 16.0 ms and the 99th percentile 17.4 ms apart. The shell's main thread spent about 2 ms of CPU a second less without it (5.0 against 6.9 ms, three runs each, which varied by 4 ms among themselves). Without it the bars step a whole pixel at a time and jump with each loudness reading, every 45 ms.
+
+## Other kernel settings: what Nova takes and what it leaves
+
+Measured on 2026-12-06 and 12-07 (the tables above), from a list of suggestions for Nova.
+
+| Suggestion | Nova | Why |
+|---|---|---|
+| `net.core.default_qdisc = fq` for BBR | **Left out** | BBR paces itself without fq, and fq and fq_codel gave the same upload and ping. A Wi-Fi card has no qdisc for it to change. |
+| `kernel.nmi_watchdog = 0` | **Left out** | No change in idle wakeups, and 0.25 NMIs a second on the whole P1 under load. It is the only thing that reports a CPU stuck with interrupts off, which counts on a laptop that has hung. |
+| `vm.stat_interval = 10` | **Left out** | No change in idle wakeups, and the memory figures in `/proc/meminfo` and `/proc/vmstat` would lag up to 10 s. |
+| Transparent huge pages only for programs that ask (`madvise`), on 16 GB | **Left out** | Under memory pressure it swapped as much or more, and the desktop stalled as long or longer. At rest it saves about 10 MiB. |
+| zram with lz4, and zstd to recompress idle pages | **Left out, for now** | lz4 halves the time to push a page out and read it back, but needs half as much memory again, and recompressing needs a timer of Nova's own: the gain is for pages read back within minutes, while a page that stays out is compressed twice. |
+| `audit=0` on the kernel's command line | **Left out** | Audit is off already, and a system call cost the same. It would also drop the kernel's own audit records from the journal, such as the line for a process seccomp killed. |
 
 ## What could go further
 
