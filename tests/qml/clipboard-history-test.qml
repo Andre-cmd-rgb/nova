@@ -134,6 +134,11 @@ ShellRoot {
         },
         function () {
           check(test.updates === 4 && holder.item.entries === kept, "the history's own writes are not read back: once a copy, not twice")
+          // Nor kept twice: what it wrote and has not read back is known by
+          // its md5, not held whole (a history of 150 is 200 KiB of JSON,
+          // and eight copies of it were kept).
+          const written = JSON.stringify(holder.item.entries) + "\n"
+          check(!test.holdsText(holder.item, written), "the history keeps no copy of what it wrote, only the entries")
           disk.running = true
           return true
         },
@@ -213,6 +218,16 @@ ShellRoot {
     }
   }
   property var kept: null
+  // A property of <object>'s, or an item of a list one holds, that is the
+  // string <text>.
+  function holdsText(object, text) {
+    for (const name of Object.keys(object)) {
+      const value = object[name]
+      if (value === text) return true
+      if (Array.isArray(value) && value.indexOf(text) >= 0) return true
+    }
+    return false
+  }
   // History's --forget, found among what it holds.
   function forgetting() {
     const held = holder.item.resources
@@ -259,7 +274,7 @@ ShellRoot {
   Connections {
     target: holder.item ? holder.item.file : null
     function onLoaded() {
-      if (test.kept && holder.item.file.text() === holder.item.held) test.ownRead = true
+      if (test.kept && Qt.md5(holder.item.file.text()) === holder.item.heldSum) test.ownRead = true
     }
     function onSaved() {
       if (test.clearing) test.savedCleared = true

@@ -23,27 +23,30 @@ Item {
   // The file was read again, or a copy came in.
   signal updated()
 
-  // What this history wrote to its file and has not read back yet, oldest
-  // first, and the text it holds now: the last it wrote, or read from
-  // elsewhere (null until the first). Each change to the file comes back to
-  // the FileView, which reads it again: a text of its own is not parsed a
-  // second time (300 entries, and the picker's rows rebuilt, at every copy).
-  // Copies close together write the file more than once, and a read may
-  // come back between two writes, or once more after the last: the earlier
-  // text is not taken for a change from elsewhere (it would put the history
-  // back a copy or two, and the next save would lose them). Nor is any text
-  // read twice in a row: a file moved into place by another writer (as
-  // `mv` and every atomic write do) says it changed more than once, and the
-  // reads after the first find the same text. The unread ones are forgotten
-  // when a read finds something else. Compact, as nothing reads the file by
-  // eye: jq reads it for the paste helpers.
-  property var unread: []
-  property var held: null
+  // The md5 of each text this history wrote to its file and has not read
+  // back yet, oldest first, and of the text it holds now: the last it
+  // wrote, or read from elsewhere ("" until the first). The md5s and not
+  // the texts, of up to 300 entries each (a history of 150 is 200 KiB of
+  // JSON): eight such texts were kept here. Each change to the file comes
+  // back to the FileView, which reads it again: a text of its own is not
+  // parsed a second time (300 entries, and the picker's rows rebuilt, at
+  // every copy). Copies close together write the file more than once, and
+  // a read may come back between two writes, or once more after the last:
+  // the earlier text is not taken for a change from elsewhere (it would put
+  // the history back a copy or two, and the next save would lose them).
+  // Nor is any text read twice in a row: a file moved into place by
+  // another writer (as `mv` and every atomic write do) says it changed more
+  // than once, and the reads after the first find the same text. The
+  // unread ones are forgotten when a read finds something else. Compact,
+  // as nothing reads the file by eye: jq reads it for the paste helpers.
+  property var unreadSums: []
+  property string heldSum: ""
 
   function save() {
-    held = JSON.stringify(entries.slice(0, limit)) + "\n"
-    unread = unread.slice(-7).concat([held])
-    file.setText(held)
+    const text = JSON.stringify(entries.slice(0, limit)) + "\n"
+    heldSum = Qt.md5(text)
+    unreadSums = unreadSums.slice(-7).concat([heldSum])
+    file.setText(text)
     pruneSoon.restart()
   }
 
@@ -94,18 +97,19 @@ Item {
     printErrors: false
     onLoaded: {
       const text = history.file.text()
-      const at = history.unread.indexOf(text)
+      const sum = Qt.md5(text)
+      const at = history.unreadSums.indexOf(sum)
       if (at >= 0) {
-        history.unread = history.unread.slice(at + 1)
-      } else if (text !== history.held) {
-        history.unread = []
-        history.held = text
+        history.unreadSums = history.unreadSums.slice(at + 1)
+      } else if (sum !== history.heldSum) {
+        history.unreadSums = []
+        history.heldSum = sum
         history.read(text)
       }
     }
     onLoadFailed: {
-      history.unread = []
-      history.held = null
+      history.unreadSums = []
+      history.heldSum = ""
       history.read("[]")
     }
     onFileChanged: reload()
