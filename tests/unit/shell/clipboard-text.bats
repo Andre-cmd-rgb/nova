@@ -87,13 +87,15 @@ teardown() { teardown_scratch; }
 @test "a password an app marks is no entry, by wl-paste's word for the copy or, without one, the types offered" {
   # wl-paste's watch says "sensitive" for a copy offering the hint.
   CLIPBOARD_STATE=sensitive run nova-clipboard-capture text <<<"hunter2"
-  [ "$status" -eq 0 ] && [ -z "$output" ]
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
   [ ! -e "$SCRATCH/asked" ]
   # Without its word (capture.sh as the shell starts, an older wl-paste),
   # the types on the clipboard.
   printf 'text/plain\nx-kde-passwordManagerHint\n' >"$SCRATCH/types"
   run nova-clipboard-capture text <<<"hunter2"
-  [ "$status" -eq 0 ] && [ -z "$output" ]
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
   [ "$(cat "$SCRATCH/asked")" = "--list-types" ]
   run "$plugin/capture.sh" text <<<"hunter2"
   [ -z "$output" ]
@@ -137,6 +139,9 @@ teardown() { teardown_scratch; }
   done
   for line in "nova-session-pgrep --signal TERM -f $pattern" "wl-paste --type text --watch nova-clipboard-capturer text" \
     "wl-paste --type text nova-clipboard-capture text"; do
-    ! grep -qE -- "$pattern" <<<"$line" || { echo "found: $line"; false; }
+    if grep -qE -- "$pattern" <<<"$line"; then
+      echo "found: $line"
+      false
+    fi
   done
 }

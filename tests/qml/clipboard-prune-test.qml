@@ -61,28 +61,35 @@ ShellRoot {
   // words' count ("prune-images 0", "nova-clipboard-open --prune 299"),
   // sorted: the two prunes start together, in no order.
   property int seen: 0
+  property int all: 0
   property var calls: []
   Process {
     id: reader
-    property var then: null
     command: ["cat", test.home + "/stub-calls"]
     stdout: StdioCollector {
       onStreamFinished: {
         const lines = text.split("\n").filter(line => line !== "" && !line.startsWith("nova-session-pgrep "))
-        test.calls = lines.slice(test.seen).map(line => {
+        test.all = lines.length
+        test.calls = lines.map(line => {
           const words = line.split(" ")
           return words[0] === "prune-images" ? "prune-images " + (words.length - 1)
             : words.slice(0, 2).join(" ") + (words[1] === "--prune" ? " " + (words.length - 2) : "")
-        }).sort()
-        test.seen = lines.length
-        reader.then()
+        }).slice(test.seen).sort()
       }
     }
   }
 
-  // Each step acts, then, a second on (the prune and the one after it
-  // done), checks what ran.
+  // Each step acts, then waits for the calls it expects to have arrived (the
+  // last of them the late prune), looking every 50 ms, a failure after 10 s,
+  // and checks them exactly: a call too many is there with the rest, as the
+  // late prune is the last thing a step starts. A step that expects nothing
+  // has nothing to wait for, so what it ran is checked with the calls of the
+  // next step that expects some (a call it ran would be one too many there).
   property var steps: []
+  property var want: []
+  property string what: ""
+  property string carried: ""
+  property int left: 0
   function next() {
     if (steps.length === 0) {
       console.log("DONE")
@@ -92,20 +99,33 @@ ShellRoot {
     const step = steps[0]
     steps = steps.slice(1)
     step.act()
-    wait.then = () => {
-      reader.then = () => {
-        check(JSON.stringify(test.calls) === JSON.stringify(step.calls.slice().sort()), step.what + " (ran: " + JSON.stringify(test.calls) + ")")
-        test.next()
-      }
-      reader.running = true
+    what = carried === "" ? step.what : carried + ", then " + step.what
+    if (step.calls.length === 0) {
+      carried = what
+      next()
+      return
     }
-    wait.restart()
+    carried = ""
+    want = step.calls
+    calls = []
+    left = 200
+    look.start()
   }
   Timer {
-    id: wait
-    property var then: null
-    interval: 1000
-    onTriggered: then()
+    id: look
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (reader.running) return
+      if (test.calls.length < test.want.length && --test.left > 0) {
+        reader.running = true
+        return
+      }
+      stop()
+      test.check(JSON.stringify(test.calls) === JSON.stringify(test.want.slice().sort()), test.what + " (ran: " + JSON.stringify(test.calls) + ")")
+      test.seen = test.all
+      test.next()
+    }
   }
 
   function add(text) {
