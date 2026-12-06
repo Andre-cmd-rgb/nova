@@ -2,14 +2,21 @@
 // (background.js) and the menu (popup.js).
 //
 // A site turned off is kept in storage.local ("off", a list of host names).
-// Two things follow from that list, and sync() makes both again from it:
+// It is the site of the page that counts, the tab's top-level document's,
+// never a frame's own: on a page of a site turned off, every frame in it is
+// let through and shown too, whatever its site; a site turned off and shown
+// in a frame on another site's page is blocked as that page is. Two things
+// follow from the list, and sync() makes both again from it:
 //
-//   - one dynamic rule, allowAllRequests for every page and frame of those
-//     sites, at a priority above every rule the lists make (the build stops
-//     if a list's rule reaches it), so their requests load;
-//   - one registered stylesheet, off.css, on the same sites, which sets the
-//     custom property every hiding stylesheet is wrapped in a container
-//     query against (src/adblock/build), so their boxes show.
+//   - one dynamic rule, allowAllRequests for the pages of those sites, at a
+//     priority above every rule the lists make (the build stops if a list's
+//     rule reaches it). Chrome takes it for the page's whole frame tree:
+//     every request of the page and of its frames loads;
+//   - one registered stylesheet, off.css, on those sites' pages (the top
+//     frame alone), which sets the custom property every hiding stylesheet
+//     is wrapped in a container query against (src/adblock/build), so their
+//     boxes show. The frames of such a page get the same sheet as each one
+//     loads, from the service worker (background.js).
 //
 // Chrome keeps the rule across restarts and updates, and the stylesheet
 // across restarts but not across an update of the extension: the service
@@ -70,7 +77,7 @@ export async function sync(sites) {
     removeRuleIds: [OFF_RULE],
     addRules: sites.length
       ? [{ id: OFF_RULE, priority: OFF_PRIORITY, action: { type: "allowAllRequests" },
-           condition: { requestDomains: sites, resourceTypes: ["main_frame", "sub_frame"] } }]
+           condition: { requestDomains: sites, resourceTypes: ["main_frame"] } }]
       : [],
   });
   const registered = await chrome.scripting.getRegisteredContentScripts({ ids: ["off"] });
@@ -80,7 +87,7 @@ export async function sync(sites) {
   }
   const sheet = {
     id: "off", css: ["off.css"], matches: sites.flatMap(s => [`*://${s}/*`, `*://*.${s}/*`]),
-    allFrames: true, matchOriginAsFallback: true, runAt: "document_start",
+    allFrames: false, runAt: "document_start",
   };
   if (registered.length) await chrome.scripting.updateContentScripts([sheet]);
   else await chrome.scripting.registerContentScripts([sheet]);

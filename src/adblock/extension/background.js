@@ -1,9 +1,11 @@
 // Nova Ad Block's service worker. Chrome's own engine blocks (the rulesets
 // in the manifest); this keeps the count the menu shows, draws the toolbar
-// star, keeps the switch for one site in step after a start or an update,
-// and measures a page's load time for the menu. It sends nothing anywhere:
-// the extension's pages and this worker may connect to nothing (the
-// manifest's content_security_policy).
+// star, puts the switch for one site's stylesheet in the frames of the
+// site's pages and keeps the switch in step after a start or an update, and
+// measures a page's load time for the menu. It sends nothing anywhere, and
+// puts no script in pages, only that stylesheet: the extension's pages and
+// this worker may connect to nothing (the manifest's
+// content_security_policy).
 import { OFF_PRIORITY, isOff, starIcon, sync, toolbar } from "./blocker.js";
 
 const WEB = ["http://*/*", "https://*/*"];
@@ -23,10 +25,29 @@ const KEPT = 2000;
 // storage.session, which the menu reads and Chrome empties when it quits;
 // the latest KEPT documents only.
 let documents = null;
-const loaded = chrome.storage.session.get("documents").then(({ documents: kept = [] }) => {
-  documents = new Map(kept);
+// Whether the blocker was off for each page (top-level document) as it
+// loaded (below). In storage.session too, the latest KEPT pages.
+let pages = null;
+const loaded = chrome.storage.session.get(["documents", "pages"]).then(({ documents: d = [], pages: p = [] }) => {
+  documents = new Map(d);
+  pages = new Map(p);
 });
 let writing = 0;
+
+// <value> for <key> in <map> (documents or pages), as its newest entry, the
+// oldest dropped past KEPT; both written to storage.session a moment later.
+function keep(map, key, value) {
+  map.delete(key);
+  map.set(key, value);
+  for (const old of map.keys()) {
+    if (map.size <= KEPT) break;
+    map.delete(old);
+  }
+  writing ||= setTimeout(() => {
+    writing = 0;
+    chrome.storage.session.set({ documents: [...documents], pages: [...pages] });
+  }, 200);
+}
 
 function count(request) {
   const frame = request.type === "sub_frame";
@@ -35,16 +56,7 @@ function count(request) {
   const parent = frame ? "" : request.parentDocumentId || "";
   loaded.then(() => {
     const [n, before] = documents.get(doc) || [0, ""];
-    documents.delete(doc);
-    documents.set(doc, [n + 1, parent || before]);
-    for (const old of documents.keys()) {
-      if (documents.size <= KEPT) break;
-      documents.delete(old);
-    }
-    writing ||= setTimeout(() => {
-      writing = 0;
-      chrome.storage.session.set({ documents: [...documents] });
-    }, 200);
+    keep(documents, doc, [n + 1, parent || before]);
   });
 }
 
@@ -54,6 +66,41 @@ chrome.webRequest.onErrorOccurred.addListener(request => {
 chrome.webRequest.onBeforeRedirect.addListener(request => {
   if (request.redirectUrl.startsWith(OWN)) count(request);
 }, { urls: WEB });
+
+// The switch for one site in the frames of its pages (blocker.js): every
+// frame of a page of a site the blocker is off for gets off.css as it
+// loads, whatever the frame's own site, so that what the page lets through
+// shows too. The page itself has the sheet from its start, registered.
+// Whether the blocker is off for a page is settled as the page loads, by
+// its site then, and kept for that document: a frame added later follows
+// the page as it loaded, and a page back from Chrome's cache, or a
+// prerendered page as it is shown, keeps what it had. The menu loads the
+// page again when its switch is turned.
+chrome.webNavigation.onCommitted.addListener(async nav => {
+  if (nav.tabId < 0) return;
+  await loaded;
+  if (nav.parentFrameId === -1) {
+    keep(pages, nav.documentId, pages.has(nav.documentId) ? pages.get(nav.documentId) : await isOff(nav.url));
+    return;
+  }
+  const page = await pageOf(nav.parentDocumentId);
+  if (!page || !(pages.has(page.documentId) ? pages.get(page.documentId) : await isOff(page.url))) return;
+  // Refused for a frame already gone, or one no extension may reach.
+  await chrome.scripting.insertCSS({ target: { tabId: nav.tabId, documentIds: [nav.documentId] }, files: ["off.css"] })
+    .catch(() => {});
+});
+
+// The page (top-level document) that the document <documentId> is in, or
+// is: its document and address; null for one gone.
+async function pageOf(documentId) {
+  for (let hops = 0; documentId && hops < 32; hops++) {
+    const frame = await chrome.webNavigation.getFrame({ documentId }).catch(() => null);
+    if (!frame) return null;
+    if (!frame.parentDocumentId) return { documentId, url: frame.url };
+    documentId = frame.parentDocumentId;
+  }
+  return null;
+}
 
 // The star: dark on a light toolbar, light on a dark one, as Nova's theme
 // colors it; hollow on a page of a site the blocker is off for. Chrome

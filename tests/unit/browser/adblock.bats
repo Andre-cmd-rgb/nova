@@ -459,6 +459,16 @@ png_size() { # file
   [ "$(jq -c '.host_permissions' "$ext/manifest.json")" = '["<all_urls>"]' ]
 }
 
+# The switch for one site goes by the site of the page, never a frame's own
+# (tools/adblock-check shows it in Chrome): its rule is on pages alone, and
+# Chrome takes it for their frame trees; its sheet is registered on pages
+# alone, and the service worker puts it in each frame of such a page.
+@test "the switch for one site goes by the page's site, and its frames follow" {
+  grep -qF 'condition: { requestDomains: sites, resourceTypes: ["main_frame"] } }' "$REPO_ROOT/src/adblock/extension/blocker.js"
+  grep -qF 'allFrames: false, runAt: "document_start",' "$REPO_ROOT/src/adblock/extension/blocker.js"
+  grep -qF 'files: ["off.css"] })' "$REPO_ROOT/src/adblock/extension/background.js"
+}
+
 @test "every hiding sheet is wrapped in a query on the property off.css sets, a name of each version's" {
   build "$SCRATCH/out"
   local ext=$SCRATCH/out/extension name
