@@ -439,9 +439,33 @@ Super+Space's menu and the Calculator window are typed into a key at a time, so 
 | Menu: opening, to its rows laid out | 2.2 ms after a search; 3.5 ms reopened as left | 1.9 ms; 0.3 ms | sealed, median of 3 runs of 30 rounds |
 | Menu: the guard script at each opening | 52.3 ms, 31 processes | 24.8 ms, 28 processes | the P1's tools, interleaved, median of 41 (a load average of 4; 39.6 ms before at a lower load) |
 
-The shell's own answers are checked against qalc's: `tests/qml/calculator-quick-test.qml` gives some 550 sums to both (CI installs `libqalculate` for it), and a run of 7,500 random sums found no difference. Opening the menu is an IPC call from the key's binding to the running shell, which these changes do not touch and which was not measured, as it would open the menu on the running session.
+The shell's own answers are checked against qalc's: `tests/qml/calculator-quick-test.qml` gives some 550 sums to both (CI installs `libqalculate` for it), and a run of 7,500 random sums found no difference. Opening the menu is the key's global shortcut, which the shell takes with no process started (see the keys below); these changes do not touch it.
 
 Left as they are, measured:
 
 - **Guards marked `"once"`.** Most guards can change while the shell runs: a program installed (`command -v tesseract`, which bash answers without starting anything), a Bluetooth touchpad or a USB Wi-Fi stick plugged in, hibernation as swap and memory change, power-profiles-daemon stopping. `nova-hw-battery` comes closest to fixed, but it is written for a battery that goes away (a Surface Book's base), and it takes about 1.2 ms of the script.
 - **The other guards from the shell's state.** The three rfkill reads take about 0.7 ms each, and the power modes are read by the shell only while something shows them.
+
+## Keys: no process for a press
+
+Many of Nova's keys started a command for every press. Now:
+
+- **The menus, the panels, the notifications and the media player** (35 keys in `data/hypr/keys/desktop.lua` and `media.lua`) are the shell's global shortcuts, `nova:<name>`, handled in `src/shell/services/ShellKeys.qml`, as the volume and brightness keys already were. Before, Hyprland started a process for each press, which ran `sh`, then `nova-shell` (and, for a menu, `nova-menu`'s bash first) to make the call above.
+- **Four window keys** (SUPER + O, CTRL + ALT + DELETE, SUPER + CTRL + F, SUPER + BACKSPACE) are Lua run inside Hyprland (`nova.actions` in `data/hypr/keys/windows.lua`), the same steps their `nova-hyprland-window-*` scripts sent. Before, a press started bash, `jq` and a `hyprctl` for each step.
+- **Without the shell** (starting, restarting, or gone) a shell key does nothing, as its command did then: the command had nothing to reach either, and its error went nowhere. The lock, power button, lid and session keys are still commands and work without the shell, and closing every window is now Hyprland's own.
+
+| Key | Processes a press, before | After | Before: time until the shell or Hyprland has it (median) |
+|---|---|---|---|
+| A notification or media key (`nova-shell …`) | 1 (`sh`, `nova-shell`) | 0 | 2.3 to 2.4 ms |
+| A menu key, Shift + Play (`nova-menu …`, `nova-audio-source-switch`) | 1 (`sh`, bash, `nova-shell`) | 0 | 3.4 to 3.7 ms |
+| SUPER + O (pop out) | 10, 7 of them `hyprctl` | 0 | about 57 ms (9.7 ms with a stand-in `hyprctl`) |
+| CTRL + ALT + DELETE, 3 windows | 8, 5 of them `hyprctl` | 0 | 6.9 ms with a stand-in `hyprctl` |
+| SUPER + CTRL + F, SUPER + BACKSPACE | 5, 2 of them `hyprctl` | 0 | 4.9 and 4.3 ms with a stand-in `hyprctl` |
+
+How it was measured:
+
+- In the seal (`bin/seal`: nice 10 and the lowest CPU weight, so the times are high and noisy), with the shell running on a headless sway: each command timed 31 times (the window scripts 21 times) as Hyprland runs it, `/bin/sh -c '<command>'`, and its processes counted once under `strace -f`. The process Hyprland forks for the command is the one counted for a shell key: `sh` runs the rest in it.
+- The window scripts ran against a stand-in `hyprctl` (a bash script, 1.3 ms a call), since no Hyprland runs in the seal. A real `hyprctl activewindow -j` on the P1 took 8.1 ms (median of 31, 3.1 ms at best, while agents were building), so SUPER + O's seven calls cost about 57 ms there.
+- After: the shell's own part of a key, `ShellKeys.press()` on a stand-in shell, takes 0.4 to 1.2 µs (median of 5 runs of 20,000 presses). Hyprland hands the key over as one Wayland event, and the window keys run inside Hyprland; neither can be timed without a Hyprland, which the seal does not run, so those are not measured.
+- What the shell then does (opening a menu or a panel) is the same before and after, and is not in these times.
+- The shell's memory 5 s after it starts did not change: 655 MB before, 653 MB after (median of 5 runs each).
