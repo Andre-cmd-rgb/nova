@@ -63,9 +63,11 @@ stylesheets (rules/*.json, hiding.json and hiding/*.css, in
 (nova-adblock-rules), which turns their network filters into Chrome's rules and their
 element hiding into stylesheets, and leaves out what Chrome cannot express; they are
 distributed under the Creative Commons Attribution-ShareAlike 3.0 Unported License.
-The extension's own selectors (hide.css), its stand-ins (stand-ins/: an empty script,
-text and JSON, a clear pixel, a blank video Nova made), icon and build are Nova's own,
-under the MIT License.
+The extension's star (star.svg, and the icons drawn from it) is Material Design Icons'
+star-four-points, by Pictogrammers (https://pictogrammersdesign.com), under the Apache
+License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Its own selectors (hide.css),
+its stand-ins (stand-ins/: an empty script, text and JSON, a clear pixel, a blank video
+Nova made), menu, service worker and build are Nova's own, under the MIT License.
 
 Dictation (src/shell/plugins/dictation) downloads, at its first use and not with Nova,
 NVIDIA's Parakeet TDT 0.6B v3 speech model (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3),
