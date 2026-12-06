@@ -212,7 +212,23 @@ ShellRoot {
       if (cards(clock).length === 0) return true
       const card = surfaceOf(clock)
       throw new Error(card ? "a card, visible " + card.visible + ", showing " + card.showing + ", taking over " + card._takingOver : "a card, not the widget's")
-    }, "handed over to another panel, the card is let go", keptAsShipped)
+    }, "handed over to another panel, the card is let go", takesOver)
+  }
+
+  // Opened while another card holds the bar's place: the card is there at
+  // once, not faded in, and the other keeps the place until the card's
+  // window has drawn (Ui/PanelSurface.qml), so no frame shows neither.
+  function takesOver() {
+    const other = { handOver() {} }
+    test.fakeBar.popup = other
+    clock.open()
+    const card = surfaceOf(clock)
+    check("opened in another's place, the card is there at once", [!!card && card._takingOver, !!card && faceOf(card).opacity], [true, 1])
+    check("and the other keeps the place until the card has drawn", test.fakeBar.popup === other, true)
+    until(() => test.fakeBar.popup === clock, "then the card takes the place", () => {
+      clock.close()
+      until(() => cards(clock).length === 0, "and is let go once it has faded out", keptAsShipped)
+    })
   }
 
   // The clock as shipped: its card made at login, hidden, and kept through

@@ -43,10 +43,17 @@ PanelWindow {
 
   readonly property QtObject bar: host ? host.bar : null
 
-  // Open, and complete: what the card follows.
+  // Open, and complete: what the card follows. One made as it takes another
+  // card's place knows so before it shows, so that it is there at once, not
+  // faded in: <_cutIn> stops the fade first, as the card's face may hear
+  // that it shows before it hears that it takes over (onShowingChanged).
   readonly property bool showing: open && _complete
   property bool _complete: false
-  Component.onCompleted: _complete = true
+  property bool _cutIn: false
+  Component.onCompleted: {
+    _cutIn = open && !!bar && !!bar.popup && bar.popup !== (host || surface)
+    _complete = true
+  }
 
   // Where things are, on this screen.
   readonly property var _barWindow: widget ? widget.QsWindow.window : null
@@ -86,6 +93,17 @@ PanelWindow {
   property bool _takingOver: false
   // Closed for another to open in its place: for a tick it goes at once.
   property bool _handingOver: false
+  // Opened in another's place, the card claims the place (and the other
+  // goes) only once its window has drawn its first frame, or 100 ms on: a
+  // card's window is made as it opens, and until it draws, a frame with
+  // neither card would blink.
+  property bool _claiming: false
+
+  function _claim() {
+    if (!_claiming) return
+    _claiming = false
+    if (showing && bar) bar.claimPopup(host || surface, true)
+  }
 
   function close() {
     Popups.dismiss(surface)
@@ -138,7 +156,19 @@ PanelWindow {
     const key = host || surface
     _handingOver = !showing && !!host && host.handingOver === true
     _takingOver = showing && !!bar.popup && bar.popup !== key
-    bar.claimPopup(key, showing)
+    _claiming = _takingOver
+    if (!_claiming) bar.claimPopup(key, showing)
+  }
+
+  Connections {
+    target: surface._claiming ? card.Window.window : null
+    function onFrameSwapped() { surface._claim() }
+  }
+
+  Timer {
+    interval: 100
+    running: surface._claiming
+    onTriggered: surface._claim()
   }
 
   TransformWatcher {
@@ -159,7 +189,10 @@ PanelWindow {
   Timer {
     interval: 150
     running: surface._takingOver
-    onTriggered: surface._takingOver = false
+    onTriggered: {
+      surface._takingOver = false
+      surface._cutIn = false
+    }
   }
 
   Timer {
@@ -235,7 +268,7 @@ PanelWindow {
     width: surface._cardWidth
     height: surface._cardHeight
     shown: surface.showing || surface._takingOver
-    fades: !surface._takingOver && !surface._handingOver
+    fades: !surface._takingOver && !surface._handingOver && !surface._cutIn
     contentShown: surface.showing || !surface._takingOver
     contentFades: surface._takingOver
   }
