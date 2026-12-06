@@ -10,8 +10,9 @@
 // A section another one is made from too is read with it: everything
 // shell.json holds (the bar, the clock on it, the lock's and the screen's
 // times, the night light, Do Not Disturb, and the plugins switched on,
-// Screen Time among them) is read again after any change to shell.json,
-// as `nova bar put nova.screentime` switches Screen Time on and
+// Screen Time among them) is read again after a change by any command that
+// writes shell.json (nova-time too, but it writes only the automatic zone,
+// which only `time` reads, so it has that alone), as `nova bar put nova.screentime` switches Screen Time on and
 // `nova-screentime on` puts it on the bar. The sections a change says it
 // sets (run's <changes>, "bar.transparent") are always read again too.
 

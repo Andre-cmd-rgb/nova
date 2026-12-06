@@ -98,9 +98,9 @@ QtObject {
   // Shortcuts' list, as the page shows it) hands its answer here: the
   // search takes its rows from it, rather than run the command again. One
   // running already for the search is left to answer for itself, and a
-  // view's later answers (the list read again after a change) add nothing:
-  // what is searched is the labels, which a change of keys leaves as they
-  // are.
+  // view's later answers (the list read again after a change) are not
+  // taken: a shortcut added on the page is searchable from the next open,
+  // as it was when the search ran once per open.
   function told(command, answer) {
     const key = JSON.stringify(command)
     if (answers[key] !== undefined) return

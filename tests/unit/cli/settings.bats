@@ -65,6 +65,9 @@ state() { nova-settings state | jq -c "$1"; }
 
 @test "state <section>...: those sections alone, as the whole gives them, in its order" {
   local whole section
+  # About's free disk space is df's, which changes whenever anything writes
+  # (other tests, run side by side): fixed, so the reads can match.
+  stub df 'printf "x x\n100 50\n"'
   whole=$(nova-settings state | jq -cS .)
   for section in $(jq -r 'keys_unsorted[]' <<<"$whole"); do
     [ "$(nova-settings state "$section" | jq -cS .)" = "$(jq -cS --arg s "$section" '{($s): .[$s]}' <<<"$whole")" ]

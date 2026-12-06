@@ -30,9 +30,10 @@ source nova-shell-config
 
 PAGES="wifi bluetooth mobile-data notifications sound displays keyboard shortcuts dictation printers battery performance screentime appearance bar lock privacy apps language date-time updates about"
 
-# Settings reads all of this each time it opens and after every change made
-# in it, so the JSON is made with as few jq as can make it: each is some 6 ms
-# of a processor's time. A part hands its command's text on as it is, and jq
+# Settings reads all of this each time it opens, and after a change made in it
+# the sections that change can alter (`state <section>...`, StateSections.js),
+# so the JSON is made with as few jq as can make it: each is some 6 ms of a
+# processor's time. A part hands its command's text on as it is, and jq
 # makes it JSON once, here or in the jq that puts the parts together.
 #
 # A text's lines, in jq: what `jq -R . | jq -s .` makes of it, an empty line
