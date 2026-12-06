@@ -1901,6 +1901,48 @@ fn a_backgrounds_tile_is_drawn_from_its_thumbnail_at_a_tiles_size() {
     assert!(!tile.exists());
 }
 
+// A picture vipsthumbnail never finished (an SVG whose filter is huge) held
+// `bg list --thumbnails` with it, forever: Settings' list, made ahead at
+// each login, waited all session, and a core spun. A decoder has a time,
+// and the picture is then listed without a thumbnail.
+#[test]
+fn a_picture_that_never_decodes_is_listed_in_time_without_a_thumbnail() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let sea = s.root.join("home/Pictures/Wallpapers/sea.jpg");
+    fs::create_dir_all(sea.parent().unwrap()).unwrap();
+    fs::write(&sea, jpeg("the sea")).unwrap();
+    let vips = s.root.join("bin/vipsthumbnail");
+    fs::rename(&vips, s.root.join("bin/vipsthumbnail.real")).unwrap();
+    runnable(
+        &vips,
+        concat!(
+            "#!/bin/sh
+case \"$1\" in */sea.jpg) echo $$ >\"${0%/bin/*}/stuck.pid\"; exec sleep 600 ;; esac\n",
+            "exec \"$0.real\" \"$@\"\n"
+        ),
+    );
+
+    let out = s
+        .run_within(
+            std::time::Duration::from_secs(40),
+            &["bg", "list", "--thumbnails"],
+        )
+        .expect("the listing never ended");
+    assert!(out.status.success(), "{out:?}");
+    let fields = row_of(&String::from_utf8_lossy(&out.stdout), &sea);
+    assert_eq!(
+        (fields[1].as_str(), fields[4].as_str()),
+        ("", ""),
+        "{fields:?}"
+    );
+    let stuck = fs::read_to_string(s.root.join("stuck.pid")).unwrap();
+    assert!(
+        !Path::new(&format!("/proc/{}", stuck.trim())).exists(),
+        "the decoder was left running"
+    );
+}
+
 // A thumbnail an earlier Nova made has no tile: the tile is drawn from that
 // thumbnail, and the picture is not decoded again.
 #[test]

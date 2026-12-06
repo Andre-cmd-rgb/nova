@@ -8,7 +8,7 @@
 use std::fs::{self, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
-use std::process::{self, Stdio};
+use std::process;
 
 use crate::error::{bail, Context, Result};
 use crate::fsutil::{read_decoded, DECODED_MOST};
@@ -93,9 +93,6 @@ impl Pixels {
             .args((!rotate).then_some("--no-rotate"))
             .arg("--path")
             .arg(&tmp)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
             .status();
         let bytes = read_decoded(&tmp, DECODED_MOST);
         let _ = fs::remove_dir_all(&work);

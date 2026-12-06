@@ -329,15 +329,13 @@ fn generate(paths: &Paths, folder: &Folder, image: &Path, names: &Names, tiles: 
 }
 
 /// <from> drawn as the JPEG <to>, <size> (WxH) cut from its middle, by
-/// vipsthumbnail in the sandbox, which may write in <work> alone.
+/// vipsthumbnail in the sandbox, which may write in <work> alone, within
+/// the sandbox's time and memory.
 fn shrink(from: &Path, work: &Path, to: &Path, size: &str) -> bool {
     sandbox::decoder("vipsthumbnail", from, work, &[("VIPS_CONCURRENCY", "1")])
         .arg(from)
         .args(["--size", size, "--smartcrop", "centre", "--path"])
         .arg(format!("{}[Q=82,strip]", to.display()))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
         .status()
         .is_ok_and(|s| s.success())
 }
