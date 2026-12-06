@@ -437,7 +437,25 @@ Measured on the P1 on 12-06; each number is a median.
 - **The menu opens as fast as before:** 31 ms before and 32 ms after (opened and closed 11 times, three rounds; the first opening, which reads the menu's files, 150 to 250 ms either way). Its Apps list's work in the library (the rows, and each row's icon) is 0.06 to 0.13 ms either way.
 - **A launch's OSD** (up after two seconds with no window, down when one comes) is called up and put away in the shell, where each was a `nova-shell osd` run. Since `nova-shell` is Rust (below), that saves little: with no shell to answer, in the seal, a call took 5.2 ms, and `/usr/bin/true` 5.0 ms measured the same way (15 runs each); the Bash `nova-shell` took 28.6 ms, about 20 ms of it CPU.
 
+## The lock screen
+
+The lock's own costs, measured sealed on a headless sway (request to `secure`, the median of nine runs), and the sleep's lock script against a stand-in shell that answers at once:
+
+| What | Before | After | What changed |
+| :--- | :--- | :--- | :--- |
+| Super+Ctrl+L on one screen | 505 ms | 13 ms | The compositor is asked at once where the screens have settled. Only a lock taken while a screen comes or goes waits the 500 ms. |
+| The boot's lock on two screens | 508 ms | 17 ms | Asked at once where every screen it knows of is up, as it already was for one. |
+| fprintd asked at a lock, a finger enrolled | every lock | none | Kept from the last answer, and asked again only as `plugins/lock/Service.qml` lists. `fprintd-list` starts fprintd, which resets the reader. |
+| fprintd before a sleep | asked and scanning as the computer froze | left alone until the wake | `lock sleep` and `lock now` hold the reader until the wake, the lid opening, or 10 s. |
+| `nova-system-wake` at an unlock with the screens on | about one in three unlocks (each finger unlock more than 2 s after the last) | none | Run only where the lock turned the screens off. |
+| Before a sleep: from the lock secure to the script done | 62 ms | 11 ms | The shell writes the script's token to `$XDG_RUNTIME_DIR/nova/lock-secure`, and the script reads it every 20 ms with no process started. The figure is the mean over eight lock times from 10 to 185 ms. |
+| Processes the sleep's lock script starts | 13 to 17, four more for every 100 ms the lock takes | 6 | Its old poll started `nova-shell`, `timeout`, `qs`, `jq` and `sleep` every tenth of a second. With the real `qs ipc`, slower than the stand-in, the old poll cost more than shown. |
+
+`tests/qml/lock-fingerprint-test.qml`, `lock-sleep-test.qml`, `lock-screens-test.qml` and `tests/unit/session/sleep-lock.bats` check each of these, and the orderings the lock keeps.
+
 ## What could go further
+
+- **The lock's backdrop is read twice** (`plugins/lock/LockView.qml`): once in full to learn that it is there (about 2 ms a screen, mostly copying 271 KB into a JavaScript buffer), then by the picture itself (0.2 ms). With the lock now taking about 13 ms, that is about 15% of it. A cheaper look that still says nothing in the log for a missing file, and still shows the backdrop in the first frame, is the next step.
 
 - **The compositor at real-time priority** cut its 99th percentile from 3.0 ms to 0.11 ms in the VM. KWin does this, as `SCHED_RR` with the capability it is given. Hyprland has no such code: it would be a patch to Nova's Hyprland package plus `setcap cap_sys_nice` on its binary. rtkit cannot do it safely, because it needs an `RLIMIT_RTTIME` that kills a compositor busy for longer.
 - **A shorter EEVDF slice for the compositor's thread** (`sched_setattr`'s runtime for a normal task) is not measured yet: `tools/latency-check cpu s1000 s1000+slice500`.
