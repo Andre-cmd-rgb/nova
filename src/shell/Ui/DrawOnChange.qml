@@ -39,18 +39,24 @@ import QtQuick
 // or after a second all the same, as what it shows may never be read (a
 // background that is a pipe, or on a mount that hangs): a desktop with an
 // old frame or none beats no desktop. That frame, drawn without it, does
-// not count as the change's: read at last, it is drawn then. It is mapped a
-// turn after <ready>, not as <ready> is set: mapping makes the window, and a
-// picture read before there was one is read again for it when its ratio is
-// not the one Qt read it for (the highest of all screens', without a
-// window), which sets <ready> again while it is being set (a binding loop).
+// not count as the change's: read at last, it is drawn then. What is ready
+// before the window is made has to be there still once it is, for that
+// first frame to have it: Qt reads a picture again for a window whose ratio
+// is not the one it read it for (the highest of all screens', without a
+// window), and one not held meanwhile (Image's retainWhileLoading) leaves
+// the frame without it (Background's Desktop holds it, and reads it at the
+// screen's ratio before the window is made). That read sets <ready> again,
+// so the window is mapped a turn after <ready>, not as <ready> is set:
+// mapping makes the window, and <ready> would be set again while it is
+// being set (a binding loop).
 //
 // The window shows while <shown>: its visible binds to <mapped>, which goes
-// true once <shown> and <ready> (or <shown> for a second), and false a turn
-// after <shown> goes, once updates are on again. Hidden with its updates
-// off, a window keeps its render thread's swapchain for the surface that
-// hiding destroys, and draws into nothing when shown again: a black desktop
-// until the shell restarts.
+// true a turn after <ready> while <shown> (at once as <shown> comes with
+// <ready> already set), or once <shown> for a second without it; and false
+// a turn after <shown> goes, once updates are on again. Hidden with its
+// updates off, a window keeps its render thread's swapchain for the surface
+// that hiding destroys, and draws into nothing when shown again: a black
+// desktop until the shell restarts.
 Item {
   id: gate
 

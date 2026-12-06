@@ -31,11 +31,13 @@ PanelWindow {
   // waits for the picture to be read again, keeping the old buffer meanwhile;
   // the window is mapped again (Ui/Remap) once it is read, a second at most,
   // and its reading starts as the screen moves, so the frame Qt draws as it
-  // maps the window has the picture. (At the shell's start, before the link
-  // is read, there is no picture yet: that first frame has none.) A slot reads at the size it was given: at a new
-  // size, the picture in front stays shown while the other slot reads it
-  // again, and they trade. A picture that cannot be read never holds a
-  // change up, nor leaves a frame without one (imageStatus).
+  // maps the window has the picture. A screen plugged in has it read at its
+  // own scale before its window is first shown (ratio). (At the shell's
+  // start, before the link is read, there is no picture yet: that first
+  // frame has none.) A slot reads at the size it was given: at a new size,
+  // the picture in front stays shown while the other slot reads it again,
+  // and they trade. A picture that cannot be read never holds a change up,
+  // nor leaves a frame without one (imageStatus).
   property int front: 0
   // The URL each slot is to read, "" for none, and the size it reads at.
   property url urlA: ""
@@ -50,13 +52,33 @@ PanelWindow {
   // A frame may be drawn: the picture in front has to be there for it. And
   // while the screen moves, for the window's mapping again (Ui/Remap).
   readonly property bool needed: changing || !drawing.still || remap.pending
-  // The window's ratio of pixels to points, the screen's scale, fractional
-  // too (Qt's Screen rounds it up): the last one its window had. A layer
-  // window not shown has none (Quickshell makes it anew each time it is
-  // shown), and Quickshell then gives the screen's, rounded up; before the
-  // window is first shown, the screen's all the same.
-  property real ratio: modelData.devicePixelRatio || 1
-  onDevicePixelRatioChanged: if (backingWindowVisible) ratio = devicePixelRatio
+  // The window's ratio of pixels to points: the screen's scale, fractional
+  // too. Only a window shown on the screen has it, from its first frame on:
+  // the compositor gives it with the window's first size. Before, a window
+  // has the screen's as Qt's Screen gives it, rounded up (2 for the P1's
+  // 1.6), and a layer window not shown has none (Quickshell makes it anew
+  // each time it is shown). So it is the one this window drew with last;
+  // before it ever drew, and when the screen's size in points changes while
+  // the window draws on it no more (a scale or resolution changed while it
+  // is hidden: the boot's lock, a remap), the one of a pixel shown on the
+  // screen for that (screenScale, below). Unknown until then (<scaled>
+  // false), and nothing is read meanwhile (place()).
+  property real ratio: 1
+  property bool scaled: false
+  // The window drew: its ratio is the screen's. If it is not the one its
+  // picture was read at (the scale changed while it was not shown, the
+  // screen's points the same), the frame it drew does not count
+  // (DrawOnChange's ready), and it draws again with the picture read at
+  // this one.
+  function rescaled() {
+    if (!backingWindowVisible || drawing.syncs === 0) return
+    ratio = devicePixelRatio
+    scaled = true
+  }
+  onDevicePixelRatioChanged: rescaled()
+  onScaledChanged: Qt.callLater(place)
+  readonly property size points: Qt.size(modelData.width, modelData.height)
+  onPointsChanged: if (!backingWindowVisible || drawing.syncs === 0) scaled = false
   // The size a picture is read at: the screen's own pixels, one image pixel
   // to each of the screen's at a fractional scale too, as the window covers
   // the screen. Never the window's own size: a window not shown (a screen
@@ -73,12 +95,20 @@ PanelWindow {
   onShowingChanged: if (showing) plugin.settle()
 
   // <slot> to read <url> at <size>: the size first, so that a new picture
-  // is read once.
+  // is read once. Let go (<url> ""), the picture first: given the size
+  // first, a slot let go as the other comes to the front (resized()) read
+  // its picture again at the other's size, from Qt's cache at once, and
+  // came back to the front, the other let go in its place, then itself:
+  // no picture in either, and the window was mapped without one a second
+  // later (12-06, a monitor rescaled while hidden).
   function setSlot(slot, url, size) {
+    const letGo = String(url) === ""
     if (slot === 0) {
+      if (letGo) urlA = url
       sizeA = size
       urlA = url
     } else {
+      if (letGo) urlB = url
       sizeB = size
       urlB = url
     }
@@ -89,8 +119,9 @@ PanelWindow {
     return size.width === want.width && size.height === want.height
   }
 
-  // What each slot reads now.
+  // What each slot reads now: nothing before the screen's scale is known.
   function place() {
+    if (!scaled) return
     if (changing && !swapped) {
       // The old picture stays in front if it is still read; let go at rest,
       // it is read again from the copy the change holds of it.
@@ -115,8 +146,8 @@ PanelWindow {
     }
   }
 
-  // At rest, the shown picture read at the window's new size behind: it
-  // comes to the front, and the one read at the old size is let go.
+  // At rest, the shown picture read at the screen's new pixels (want) behind:
+  // it comes to the front, and the one read at the old size is let go.
   function resized() {
     if (changing || backImage.status !== Image.Ready || urlOf(1 - front) !== String(plugin.shownSource) || !sized(1 - front)) return
     const old = front
@@ -200,6 +231,7 @@ PanelWindow {
   DrawOnChange {
     id: drawing
     window: desktop
+    onSyncsChanged: if (syncs === 1) desktop.rescaled()
     // Not before the boot's lock is up (Commons/BootLock.qml).
     shown: !BootLock.pending && !remap.remapping
     // The picture, and the size it is read at.
@@ -210,13 +242,55 @@ PanelWindow {
     // No frame without the picture in front: the window keeps the buffer it
     // has until it is read, and is not mapped before. One that cannot be
     // read is never there: another is looked for meanwhile (imageStatus).
-    // At rest, read at the screen's size too: a frame with the picture read
-    // at another (the screen's last) does not count as the change's, and
-    // the window does not stand still with it while the other slot reads
-    // it again (resized()).
+    // At rest, read at the screen's size too: with the picture read at
+    // another (the screen's last, as its resolution or scale changed while
+    // the window was hidden), the window is not mapped, a frame does not
+    // count as the change's, and the window does not stand still while the
+    // other slot reads it again (resized()).
     ready: String(desktop.frontImage.source) === ""
       ? !desktop.needed || String(desktop.plugin.shownSource) === ""
       : desktop.frontImage.status === Image.Ready && (desktop.changing || desktop.sized(desktop.front))
+  }
+
+  // The screen's scale, before the window is first shown (or shown again
+  // on a screen of another size, ratio): a pixel shown on the screen for
+  // that alone, clear and with no input, until a window drew there (its own
+  // or this one). The compositor gives a window the screen's scale with its
+  // first size, before its first frame, so the picture is read once, at the
+  // screen's own pixels, and the frame Qt draws as it first maps the window
+  // has it: on a screen plugged in, a panel turned on again, and at the
+  // shell's start. Read at the scale Qt's Screen gives (2 for 1.6), it was
+  // read again at 1.6 once the window was shown, and that first frame had
+  // the picture read at another size.
+  PanelWindow {
+    id: screenScale
+    screen: desktop.modelData
+    visible: !desktop.scaled
+    implicitWidth: 1
+    implicitHeight: 1
+    anchors { top: true; left: true }
+    color: "transparent"
+    mask: Region { }
+    exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.layer: WlrLayer.Background
+    WlrLayershell.namespace: "nova-screen-scale"
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+    Item {
+      id: scaleInside
+      readonly property var backing: Window.window
+    }
+
+    // Its first frame on screen: its ratio is the screen's. (Not as Qt
+    // syncs it: hiding a window then would end it inside its own frame.)
+    Connections {
+      target: scaleInside.backing
+      function onFrameSwapped() {
+        if (desktop.scaled) return
+        desktop.ratio = screenScale.devicePixelRatio
+        desktop.scaled = true
+      }
+    }
   }
 
   // An image as the screen draws it: over all of it, cropped to fill it,
@@ -229,11 +303,24 @@ PanelWindow {
   // they cover (sharp.rs), as scaled down smoothly while decoded and then
   // drawn pixel for pixel, they are as sharp as a copy drawn at the
   // screen's size (12-06: 0.55 of 255 apart at 2560x1440).
+  //
+  // Qt reads a picture again for a window whose ratio is not the one it was
+  // read for: one read before its window was shown (for the highest of all
+  // screens', without a window), as the window is made (at the screen's,
+  // rounded up) and as the compositor gives its own. Read again from the
+  // file, it would leave the window's first frame without a picture: black
+  // for the length of a read (12-06, on each monitor plugged in beside the
+  // P1's panel at 1.6, on the panel turned on again and on a remap). Held
+  // while read again (retainWhileLoading), the picture is the one Qt finds
+  // in its cache for the same file and size, ready at once: no read, and the
+  // frame has it. A slot given another picture keeps the one it had until
+  // it is read.
   component ScreenImage: Image {
     anchors.fill: parent
     fillMode: Image.PreserveAspectCrop
     asynchronous: Util.loadsAsync(source)
     cache: true
+    retainWhileLoading: true
   }
 
   // A slot: in front, or behind and seen through the band while it widens.
