@@ -20,8 +20,14 @@ setup() {
   echo 'Not a P1' >"$NOVA_DMI_PATH/product_version"
   # systemd's answer on the plug: plugged in until a test says (0 in $SCRATCH/ac).
   printf '#!/bin/bash\n[[ $(cat "$SCRATCH/ac" 2>/dev/null) != 0 ]]\n' >"$SCRATCH/bin/systemd-ac-power"
-  printf '#!/bin/bash\necho balanced\n' >"$SCRATCH/bin/powerprofilesctl"
-  chmod +x "$SCRATCH/bin/systemd-ac-power" "$SCRATCH/bin/powerprofilesctl"
+  # power-profiles-daemon's answer on the bus, to the one question status
+  # asks it.
+  cat >"$SCRATCH/bin/busctl" <<'EOF'
+#!/bin/bash
+[[ $1 == --system && $2 == get-property && ${*: -1} == ActiveProfile ]] || exit 1
+echo 's "balanced"'
+EOF
+  chmod +x "$SCRATCH/bin/systemd-ac-power" "$SCRATCH/bin/busctl"
   ln -s "$REPO_ROOT/src/cli/bin/nova-hw-laptop" "$SCRATCH/bin/"
   export PATH="$SCRATCH/bin:$PATH"
   POWER=$REPO_ROOT/src/power/bin/nova-power
@@ -147,6 +153,43 @@ shown() { # label
   echo 0000:01:00.0 >"$NVIDIA_PCI_CACHE"
   rm -r "$SYS_PCI/0000:01:00.0"
   [ -z "$(shown 'display on it')" ]
+}
+
+# The whole of status on the P1 with a program on the card, as it was when
+# it took 250 ms: a fuser for each node and powerprofilesctl, Python, for the
+# mode. Now one fuser for every node, and the mode from the bus.
+@test "the P1: what holds the card, by one fuser for every node, and the mode by the bus" {
+  laptop
+  echo 'ThinkPad P1 Gen 4i' >"$NOVA_DMI_PATH/product_version"
+  card 0000:00:02.0 0x8086 0x030000 active 1
+  card 0000:01:00.0 0x10de 0x030000 active
+  mkdir -p "$SYS_PCI/0000:01:00.0/drm/card1" "$SYS_PCI/0000:01:00.0/drm/renderD129" "$SCRATCH/dri"
+  : >"$SCRATCH/dri/card1"
+  : >"$SCRATCH/dri/renderD129"
+  # None of this computer's records of the card.
+  export DEV_DRI=$SCRATCH/dri NOVA_DGPU_DISPLAY=$SCRATCH/dgpu-display
+  export GPU_MANUAL=$SCRATCH/gpu-manual GPU_MANUAL_OFF=$SCRATCH/gpu-manual-off
+  mkdir -p "$NOVA_POWER_SUPPLY/AC"
+  echo Mains >"$NOVA_POWER_SUPPLY/AC/type"
+  echo 1 >"$NOVA_POWER_SUPPLY/AC/online"
+  # A program on the render node; fuser names it once for each node it has.
+  /usr/bin/sleep 60 &
+  holder=$!
+  cat >"$SCRATCH/bin/fuser" <<EOF
+#!/bin/bash
+echo "\$*" >>"$SCRATCH/fuser-calls"
+for node; do [[ \$node == */renderD129 ]] && printf ' %s %s' $holder $holder; done
+exit 0
+EOF
+  printf '#!/bin/bash\necho slow >>"%s/ppctl-calls"\n' "$SCRATCH" >"$SCRATCH/bin/powerprofilesctl"
+  chmod +x "$SCRATCH/bin/fuser" "$SCRATCH/bin/powerprofilesctl"
+  run "$POWER" status
+  kill "$holder"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '\n  power source   AC (balanced)\n  discrete GPU   on\n  held by         %s (sleep)\n' "$holder")" ]
+  [ "$(wc -l <"$SCRATCH/fuser-calls")" -eq 1 ]
+  grep -q "$SCRATCH/dri/renderD129" "$SCRATCH/fuser-calls"
+  [ ! -e "$SCRATCH/ppctl-calls" ]
 }
 
 # Settings reads it every two seconds where the governor may run, the P1,
