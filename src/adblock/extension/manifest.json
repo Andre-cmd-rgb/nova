@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Nova Ad Block",
   "description": "Blocks ads and trackers on websites with Chrome's own engine, and hides what is left of them, from EasyList, EasyPrivacy and EasyList Italy.",
-  "version": "2026.12.3",
+  "version": "2026.12.6",
   "minimum_chrome_version": "121",
   "update_url": "file:///usr/share/nova/browser/adblock/updates.xml",
   "icons": {
