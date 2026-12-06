@@ -2219,3 +2219,21 @@ EOF2
   for line in 2 3 4 5 6; do [[ $output == *"among.sh:$line: logout"* ]]; done
   for line in 2 3 4; do [[ $output == *"among.rs:$line: logout"* ]]; done
 }
+
+@test "secrets: a one-shot D-Bus call to the Secret Service is found; one to another service is not" {
+  file=$(sample secrets.sh <<'EOF2'
+#!/bin/bash
+locked=$(busctl --user get-property org.freedesktop.secrets \
+  /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked)
+gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets \
+  --method org.freedesktop.Secret.Service.ReadAlias default
+busctl --user get-property org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.Settings version
+# busctl --user get-property org.freedesktop.secrets, in a comment
+nova-keyring-migrate --check-login
+EOF2
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 1 ]
+  [ "$output" = "$file:2: secrets: a one-shot D-Bus call to the Secret Service: gnome-keyring can refuse a client's first question, or abort on it, and busctl's one call always is: ask on one connection, a property of the service first (nova-keyring-migrate --check-login)
+$file:4: secrets: a one-shot D-Bus call to the Secret Service: gnome-keyring can refuse a client's first question, or abort on it, and busctl's one call always is: ask on one connection, a property of the service first (nova-keyring-migrate --check-login)" ]
+}

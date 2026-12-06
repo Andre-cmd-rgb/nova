@@ -17,9 +17,10 @@ mkdir -p "$runtime"
 # Reported, not fatal: apps then ask for the keyring password themselves. The
 # login keyring by name: until a passwordless keyring has moved into it, the
 # default is that one, which reads as locked even though it has no password.
-locked=$(busctl --user get-property org.freedesktop.secrets \
-  /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked 2>/dev/null || true)
-if [[ $locked != "b false" ]]; then
+# Never asked with busctl: its one call is a new client's first question,
+# which gnome-keyring can refuse, or abort on, coming back with every keyring
+# locked (nova-keyring-migrate says why; tools/lint-patterns, secrets).
+if ! nova-keyring-migrate --check-login 2>/dev/null; then
   logger -t nova-session -p user.warning "the login keyring is still locked after the first unlock"
 fi
 

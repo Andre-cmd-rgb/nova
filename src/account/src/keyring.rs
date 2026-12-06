@@ -9,6 +9,17 @@
 // only then deletes the old keyring and the marker. The Secret Service is
 // D-Bus only: it is reached through nova-sd. Tests live in
 // tests/unit/session/keyring-migrate.bats.
+//
+// `nova-keyring-migrate --check-login` only says whether the login keyring is
+// open, for nova-session-first-unlock: it exits 1, with why on stderr, when it
+// is locked, missing or out of reach. It asks as the migration does, on one
+// connection whose first question is a property of the service. gnome-keyring
+// takes a new client in on an idle callback it queues as the client's first
+// message comes, and GLib may handle that message first: a method that needs
+// the client is then refused as "not implemented", and a collection's
+// property makes gnome-keyring 51 abort (GLib asserts on the error it does
+// not set), to come back with every keyring locked. busctl's one call is
+// always a client's first; a property of the service needs no client.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -334,8 +345,34 @@ fn migrate() -> Result<(), Failed> {
     Ok(())
 }
 
+/// Whether the login keyring is open: Err says why not.
+fn check_login() -> Result<(), Failed> {
+    let bus = Bus::user()?;
+    let secrets = Secrets {
+        bus: &bus,
+        session: String::new(),
+    };
+    let collections = path_list(&secrets.property(ROOT, SERVICE_IFACE, "Collections")?);
+    if !collections.iter().any(|c| c == LOGIN) {
+        return fail("there is no login keyring");
+    }
+    if secrets.flag(LOGIN, COLLECTION_IFACE, "Locked")? {
+        return fail("the login keyring is locked");
+    }
+    Ok(())
+}
+
 fn main() {
-    if let Err(Failed(message)) = migrate() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let result = match words.as_slice() {
+        [] => migrate(),
+        [flag] if flag == "--check-login" => check_login(),
+        _ => {
+            eprintln!("Usage: nova-keyring-migrate [--check-login]");
+            std::process::exit(2);
+        }
+    };
+    if let Err(Failed(message)) = result {
         eprintln!("nova-keyring-migrate: {message}");
         std::process::exit(1);
     }

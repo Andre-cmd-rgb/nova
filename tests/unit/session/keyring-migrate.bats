@@ -148,3 +148,23 @@ EOF
   [ ! -e "$XDG_STATE_HOME/nova/keyring-migrate-pending" ]
   [ -e "$XDG_DATA_HOME/keyrings/Default_keyring.keyring" ]
 }
+
+# --check-login, as nova-session-first-unlock asks after the first unlock: in
+# the session the lock screen leaves, the login keyring open; then in a later
+# one whose gnome-keyring had no password, where that keyring stays locked.
+@test "--check-login passes for an open login keyring, and fails for a locked one" {
+  run dbus-run-session -- bash -c '
+    printf "a login password" | gnome-keyring-daemon --login >/dev/null 2>&1
+    gnome-keyring-daemon --start --components=secrets >/dev/null 2>&1
+    "$1" --check-login' _ "$MIGRATE"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -e "$XDG_DATA_HOME/keyrings/login.keyring" ]
+  export XDG_RUNTIME_DIR=$SCRATCH/run-later
+  mkdir -m 700 "$XDG_RUNTIME_DIR"
+  run dbus-run-session -- bash -c '
+    gnome-keyring-daemon --start --components=secrets >/dev/null 2>&1
+    "$1" --check-login' _ "$MIGRATE"
+  [ "$status" -eq 1 ]
+  [ "$output" = "nova-keyring-migrate: the login keyring is locked" ]
+}
