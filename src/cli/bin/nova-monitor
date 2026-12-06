@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # nova:summary=Displays: resolution, refresh rate, scale, rotation and arrangement
-# nova:args=[list [--json] | set <display> <setting> <value> | keep | revert | reset <display>]
+# nova:args=[list [--json] | set <display> <setting> <value> | keep | revert | reset <display> | plugged-in [both | monitor-only]]
 
 # What Settings → Displays changes, and how it is kept. A change applies at
 # once and is written down only when it is kept (`keep`, the page's Keep
@@ -20,11 +20,18 @@
 # desk or back from it. The running config, which reads that file only as it
 # loads, is given the arrangement too, as it is tried and as it is kept.
 #
+# `plugged-in` is what a laptop's own display does while a monitor is
+# plugged in: on beside it (both, the default), or off while the monitor
+# lights the desktop (monitor-only), every workspace on the monitor, and
+# back on as it goes. It applies at once and needs no keeping; with no
+# argument it says which is set.
+#
 #   nova monitor set DP-2 mode 2560x1440@143.97
 #   nova monitor set DP-2 scale 1.25
 #   nova monitor set DP-2 rotate 90
 #   nova monitor set DP-2 position right-of eDP-1
 #   nova monitor set DP-2 off
+#   nova monitor plugged-in monitor-only
 
 set -euo pipefail
 
@@ -34,6 +41,9 @@ RULES=$STATE_DIR/toggles/hypr/display-settings.lua
 ARRANGEMENTS=$STATE_DIR/display-arrangements.json
 # How many arrangements are kept: one for each set of displays, the latest.
 ARRANGEMENTS_KEPT=16
+# "monitor-only", or "both" (also when missing): nova-hyprland-monitor-clamshell
+# reads it.
+PLUGGED_IN=$STATE_DIR/monitor-plugged-in
 PENDING=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/monitors-pending.json
 REVERT_AFTER=${NOVA_MONITOR_REVERT_AFTER:-15}
 SELF=$(realpath -- "${BASH_SOURCE[0]}")
@@ -124,8 +134,17 @@ saved() {
   fi
 }
 
+# What the laptop's display does while a monitor is plugged in → REPLY: both,
+# or monitor-only.
+plugged_in() {
+  local value=""
+  { read -r value <"$PLUGGED_IN"; } 2>/dev/null || true
+  if [[ $value == monitor-only ]]; then REPLY=monitor-only; else REPLY=both; fi
+}
+
 # Every display, with what Settings offers for each: its resolutions, the
-# rates of each, the scales it takes, and whether a change waits to be kept.
+# rates of each, the scales it takes, and whether a change waits to be kept;
+# and what the laptop's display does while a monitor is plugged in.
 cmd_list() {
   local json=false live
   [[ ${1:-} == --json ]] && json=true
@@ -135,7 +154,8 @@ cmd_list() {
     [[ ! -f $PENDING ]] || echo "A change waits to be kept: nova monitor keep, or nova monitor revert."
     return 0
   fi
-  jq -c --argjson saved "$(saved)" --argjson pending "$(jq -c '{until}' "$PENDING" 2>/dev/null || echo null)" "$JQ_LIB"'
+  plugged_in
+  jq -c --argjson saved "$(saved)" --argjson pending "$(jq -c '{until}' "$PENDING" 2>/dev/null || echo null)" --arg pluggedIn "$REPLY" "$JQ_LIB"'
     . as $all |
     {displays: [.[] | . as $d | (key($all)) as $key | {
       name, description, key: $key,
@@ -156,7 +176,7 @@ cmd_list() {
         then [1, 1.25, 1.5, 1.6, 2, 2.5, 3] | map(clean($d.width; $d.height)) | map(select(. == 1 or ([$d.width, $d.height] | min) / . >= 720)) | unique
         else [1] end),
       saved: ($saved | has($key))
-    }], pending: $pending}' <<<"$live"
+    }], pending: $pending, pluggedIn: $pluggedIn}' <<<"$live"
 }
 
 arrangements() {
@@ -408,6 +428,28 @@ cmd_remember() { # <display> scale <value>
     first($live[] | select(.name == $name)) as $d | .[$key] = ($entry | .scale = ($s | clean($d.width; $d.height)))' <<<"$kept")"
 }
 
+# The laptop's display beside a monitor plugged in: on (both) or off
+# (monitor-only), kept and applied at once by the pass every plug, lid and
+# wake runs. The panel comes back by itself the moment no monitor lights, so
+# nothing waits to be kept. With no argument, which is set.
+cmd_plugged_in() {
+  local tmp
+  case $# in
+    0)
+      plugged_in
+      echo "$REPLY"
+      return 0
+      ;;
+    1) [[ $1 == both || $1 == monitor-only ]] || { echo "Usage: nova monitor plugged-in [both | monitor-only]" >&2; exit 2; } ;;
+    *) echo "Usage: nova monitor plugged-in [both | monitor-only]" >&2; exit 2 ;;
+  esac
+  mkdir -p "$STATE_DIR"
+  tmp=$(mktemp "$PLUGGED_IN.XXXXXX")
+  printf '%s\n' "$1" >"$tmp"
+  mv "$tmp" "$PLUGGED_IN"
+  nova-hyprland-monitor-clamshell >/dev/null 2>&1 || true
+}
+
 main() {
   case ${1:-list} in
     list) cmd_list "${@:2}" ;;
@@ -416,6 +458,7 @@ main() {
     revert) cmd_revert "${@:2}" ;;
     reset) cmd_reset "${@:2}" ;;
     remember) cmd_remember "${@:2}" ;;
+    plugged-in) cmd_plugged_in "${@:2}" ;;
     -h | --help | help) help ;;
     *)
       echo "nova-monitor: no command '$1'; try nova monitor --help" >&2
