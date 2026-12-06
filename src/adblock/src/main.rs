@@ -14,6 +14,7 @@
 mod exempt;
 mod filter;
 mod hiding;
+mod regex;
 mod ruleset;
 mod selector;
 
@@ -36,6 +37,9 @@ that put each on pages, in the form of a manifest's content_scripts.
 /// rulesets, and its most rulesets enabled at once.
 const MAX_RULES: usize = 30_000;
 const MAX_RULESETS: usize = 50;
+/// Rules with a regular expression Chrome takes, of all rulesets together
+/// (its limit counts them for each, at most).
+const MAX_REGEX_RULES: usize = 1000;
 
 fn run(args: &[String]) -> Result<(), String> {
     let (hiding, args) = match args {
@@ -72,6 +76,9 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
         let set = Ruleset::from_list(&text);
+        if let Some(error) = set.errors.first() {
+            return Err(format!("{path}: {error}"));
+        }
         if set.rules.is_empty() {
             return Err(format!(
                 "{path}: no filter became a rule; is it a filter list?"
@@ -98,12 +105,28 @@ fn run(args: &[String]) -> Result<(), String> {
             "{total} rules in all: Chrome is sure to enable {MAX_RULES} at most"
         ));
     }
+    let regex_rules: usize = made
+        .iter()
+        .map(|(_, set)| {
+            set.rules
+                .iter()
+                .filter(|r| r.condition.regex_filter.is_some())
+                .count()
+        })
+        .sum();
+    if regex_rules > MAX_REGEX_RULES {
+        return Err(format!(
+            "{regex_rules} rules with a regular expression: Chrome takes {MAX_REGEX_RULES} at most"
+        ));
+    }
     std::fs::create_dir_all(out).map_err(|e| format!("{out}: {e}"))?;
     for (name, set) in made {
         let path = Path::new(out).join(format!("{name}.json"));
         std::fs::write(&path, set.to_json()).map_err(|e| format!("{}: {e}", path.display()))?;
     }
-    eprintln!("{total} rules in all, of the {MAX_RULES} Chrome is sure to enable");
+    eprintln!(
+        "{total} rules in all, of the {MAX_RULES} Chrome is sure to enable; {regex_rules} with a regular expression"
+    );
     if let Some((css, dir)) = hiding {
         let ours =
             exempt::selectors(&std::fs::read_to_string(css).map_err(|e| format!("{css}: {e}"))?);

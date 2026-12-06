@@ -7,7 +7,7 @@
 # Into <out dir>:
 #   extension/            the extension unpacked: manifest.json (with the
 #                         public key, which fixes its ID), the icons drawn
-#                         from icon.svg, and what
+#                         from icon.svg, the stand-ins, and what
 #                         nova-adblock-rules (the Rust in src/adblock, built
 #                         by cargo; target/release's unless named) makes from
 #                         each list in lists/: rules/<list>.json, Chrome's
@@ -57,7 +57,7 @@ done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 ext=$work/extension
-mkdir -p "$ext/rules" "$ext/icons"
+mkdir -p "$ext/rules" "$ext/icons" "$ext/stand-ins"
 
 key=$here/signing-key.pem
 openssl pkey -in "$key" -pubout -outform DER -out "$work/public.der"
@@ -71,6 +71,7 @@ update_url=$(jq -er .update_url "$manifest")
 [[ $update_url == file:///*/updates.xml ]] || die "the manifest's update_url is no file:// URL of updates.xml"
 crx_url=${update_url%/updates.xml}/nova-adblock.crx
 
+install -m644 "$here"/extension/stand-ins/* "$ext/stand-ins/"
 for size in 16 32 48 128; do
   rsvg-convert -w "$size" -h "$size" "$here/extension/icon.svg" -o "$ext/icons/$size.png"
 done

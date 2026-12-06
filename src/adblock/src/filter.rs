@@ -2,10 +2,17 @@
 //! read as Chrome's blocking rules (declarativeNetRequest).
 //!
 //! A filter Chrome's rules cannot say as the list means it is left out, never
-//! guessed at: element hiding (Nova's stylesheet does its own), regular
-//! expressions, popups, whole pages, and options that rewrite, redirect or
-//! need a script. A filter that would be broader without what it cannot say
-//! is left out too, so a rule never blocks more than its filter.
+//! guessed at: element hiding (hiding.rs makes stylesheets of it), regular
+//! expressions Chrome would refuse (regex.rs), popups, whole pages, and
+//! options that need a script. A filter that would be broader without what
+//! it cannot say is left out too, so a rule never blocks more than its
+//! filter.
+//!
+//! A filter that redirects (`$redirect=noop.js`, `$rewrite=abp-resource:
+//! blank-mp4`) sends the request to one of the extension's stand-ins, files
+//! that do nothing: an empty script, an empty text, a clear pixel, a blank
+//! video. A page waiting for what it asked for gets an answer and goes on;
+//! no stand-in runs a script. A name with no stand-in stops the build.
 
 /// What a rule does with a request it matches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -15,6 +22,8 @@ pub enum Action {
     Allow,
     /// An exception for a page or frame and everything it loads.
     AllowAllRequests,
+    /// To a stand-in: its path in the extension.
+    Redirect(&'static str),
 }
 
 impl Action {
@@ -23,6 +32,7 @@ impl Action {
             Action::Block => "block",
             Action::Allow => "allow",
             Action::AllowAllRequests => "allowAllRequests",
+            Action::Redirect(_) => "redirect",
         }
     }
 }
@@ -32,6 +42,7 @@ impl Action {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Condition {
     pub url_filter: Option<String>,
+    pub regex_filter: Option<String>,
     pub case_sensitive: bool,
     pub request_domains: Vec<String>,
     pub initiator_domains: Vec<String>,
@@ -50,16 +61,41 @@ pub struct Rule {
     pub condition: Condition,
 }
 
-/// Exceptions win over blocks of the same priority (Chrome's order), as in
-/// the lists; `$important` blocks win over exceptions.
+/// As in the lists: a redirect wins over a block of the same request, an
+/// exception over both, and `$important` over exceptions, its redirect over
+/// its block. Chrome takes the rule of the highest priority.
 pub const PRIORITY: u32 = 1;
-pub const PRIORITY_IMPORTANT: u32 = 2;
+pub const PRIORITY_REDIRECT: u32 = 2;
+pub const PRIORITY_EXCEPTION: u32 = 3;
+pub const PRIORITY_IMPORTANT: u32 = 4;
+pub const PRIORITY_IMPORTANT_REDIRECT: u32 = 5;
+
+/// The stand-ins, under the extension's stand-ins/, for each name the lists
+/// redirect to. Scripts that pages call (chartbeat.js, googletagmanager_gtm.js,
+/// fingerprint2.js) get the empty one too: a stand-in that does what they
+/// do would be a script in the page.
+pub fn stand_in(name: &str) -> Option<&'static str> {
+    Some(match name.strip_prefix("abp-resource:").unwrap_or(name) {
+        "noop.js"
+        | "noopjs"
+        | "blank-js"
+        | "chartbeat.js"
+        | "fingerprint2.js"
+        | "googletagmanager_gtm.js" => "/stand-ins/noop.js",
+        "noop.json" | "noopjson" => "/stand-ins/noop.json",
+        "noop.txt" | "nooptext" | "blank-text" => "/stand-ins/noop.txt",
+        "1x1.gif" | "1x1-transparent.gif" | "1x1-transparent-gif" => "/stand-ins/1x1.gif",
+        "blank-mp4" | "noopmp4-1s" | "noop-1s.mp4" => "/stand-ins/blank.mp4",
+        _ => return None,
+    })
+}
 
 /// Why a filter was left out.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Skip {
     /// Element hiding, or an exception from it.
     Cosmetic,
+    /// A regular expression Chrome would refuse.
     Regex,
     /// Only popups, which Chrome's rules cannot block.
     Popup,
@@ -73,6 +109,8 @@ pub enum Skip {
     Domain,
     /// Nothing left to narrow it: it would block everywhere.
     TooBroad,
+    /// A redirect to a name with no stand-in: not left out, an error.
+    NoStandIn(String),
 }
 
 pub enum Parsed {
@@ -80,6 +118,8 @@ pub enum Parsed {
     Nothing,
     Rules(Vec<Rule>),
     Skipped(Skip),
+    /// A filter that stops the build: it says why.
+    Error(String),
 }
 
 /// The types a filter can name, the page itself and popups aside.
@@ -205,6 +245,7 @@ struct Options {
     case_sensitive: bool,
     important: bool,
     cosmetic: bool,
+    redirect: Option<String>,
 }
 
 fn parse_options(text: &str) -> Result<Options, Skip> {
@@ -261,6 +302,10 @@ fn parse_options(text: &str) -> Result<Options, Skip> {
                     }
                 }
             }
+            ("redirect", Some(name)) if !negated => o.redirect = Some(name.to_string()),
+            ("rewrite", Some(name)) if !negated && name.starts_with("abp-resource:") => {
+                o.redirect = Some(name.to_string())
+            }
             ("method", Some(list)) if !negated => {
                 for method in list.split('|') {
                     let (not, method) = match method.strip_prefix('~') {
@@ -306,6 +351,9 @@ pub fn parse(line: &str) -> Parsed {
     }
     match rules(line) {
         Ok(rules) => Parsed::Rules(rules),
+        Err(Skip::NoStandIn(name)) => {
+            Parsed::Error(format!("{line}: no stand-in for {name} in the extension"))
+        }
         Err(skip) => Parsed::Skipped(skip),
     }
 }
@@ -319,9 +367,13 @@ fn rules(line: &str) -> Result<Vec<Rule>, Skip> {
     // them (`/^https?:\/\/ads\./$script`), or none (`/ads[0-9]$/`).
     let (pattern, options) = split_options(text);
     let regex = |p: &str| p.len() > 2 && p.starts_with('/') && p.ends_with('/');
-    if regex(pattern) || regex(text) {
-        return Err(Skip::Regex);
-    }
+    let (pattern, options, expression) = if regex(pattern) {
+        (pattern, options, Some(&pattern[1..pattern.len() - 1]))
+    } else if regex(text) {
+        (text, None, Some(&text[1..text.len() - 1]))
+    } else {
+        (pattern, options, None)
+    };
     let o = match options {
         Some(options) => parse_options(options)?,
         None => Options::default(),
@@ -329,6 +381,11 @@ fn rules(line: &str) -> Result<Vec<Rule>, Skip> {
     if o.cosmetic {
         return Err(Skip::Cosmetic);
     }
+    let redirect = match &o.redirect {
+        Some(_) if exception => return Err(Skip::Option("redirect".into())),
+        Some(name) => Some(stand_in(name).ok_or_else(|| Skip::NoStandIn(name.clone()))?),
+        None => None,
+    };
 
     let mut condition = Condition {
         case_sensitive: o.case_sensitive,
@@ -341,21 +398,27 @@ fn rules(line: &str) -> Result<Vec<Rule>, Skip> {
     };
     // `*` or nothing: any address, narrowed by the options alone.
     let any_url = pattern.is_empty() || pattern.chars().all(|c| c == '*');
-    if !any_url {
+    if let Some(expression) = expression {
+        crate::regex::check(expression).map_err(|_| Skip::Regex)?;
+        condition.regex_filter = Some(expression.to_string());
+    } else if !any_url {
         match site_pattern(pattern).filter(|_| !o.case_sensitive) {
             Some(site) => condition.request_domains = vec![site],
             None => condition.url_filter = Some(url_filter(pattern).ok_or(Skip::Pattern)?),
         }
     }
-    if !condition.case_sensitive || condition.url_filter.is_none() {
+    if condition.url_filter.is_none() && condition.regex_filter.is_none() {
         condition.case_sensitive = false;
     }
 
-    let priority = if o.important && !exception {
-        PRIORITY_IMPORTANT
-    } else {
-        PRIORITY
+    let priority = match (exception, o.important, redirect.is_some()) {
+        (true, _, _) => PRIORITY_EXCEPTION,
+        (false, true, true) => PRIORITY_IMPORTANT_REDIRECT,
+        (false, true, false) => PRIORITY_IMPORTANT,
+        (false, false, true) => PRIORITY_REDIRECT,
+        (false, false, false) => PRIORITY,
     };
+    let block = redirect.map_or(Action::Block, Action::Redirect);
     let types = sorted(
         o.types
             .iter()
@@ -381,11 +444,7 @@ fn rules(line: &str) -> Result<Vec<Rule>, Skip> {
     if named {
         if !types.is_empty() {
             out.push(Rule {
-                action: if exception {
-                    Action::Allow
-                } else {
-                    Action::Block
-                },
+                action: if exception { Action::Allow } else { block },
                 priority,
                 condition: Condition {
                     resource_types: types,
@@ -400,11 +459,7 @@ fn rules(line: &str) -> Result<Vec<Rule>, Skip> {
             excluded.push("main_frame");
         }
         out.push(Rule {
-            action: if exception {
-                Action::Allow
-            } else {
-                Action::Block
-            },
+            action: if exception { Action::Allow } else { block },
             priority,
             condition: Condition {
                 excluded_resource_types: sorted(excluded),
@@ -423,6 +478,7 @@ fn rules(line: &str) -> Result<Vec<Rule>, Skip> {
         });
     }
     let narrowed = condition.url_filter.is_some()
+        || condition.regex_filter.is_some()
         || !condition.request_domains.is_empty()
         || !condition.initiator_domains.is_empty();
     if !exception && !narrowed {
@@ -441,6 +497,7 @@ mod tests {
             Parsed::Rules(rules) => panic!("{line}: {} rules", rules.len()),
             Parsed::Skipped(skip) => panic!("{line}: left out, {skip:?}"),
             Parsed::Nothing => panic!("{line}: nothing"),
+            Parsed::Error(error) => panic!("{error}"),
         }
     }
 
@@ -562,10 +619,86 @@ mod tests {
     fn exceptions_allow_and_important_blocks_win_over_them() {
         let allow = one("@@||example.com/ads.js$script");
         assert_eq!(allow.action, Action::Allow);
-        assert_eq!(allow.priority, PRIORITY);
+        let block = one("||example.com/ads.js$script");
+        assert!(allow.priority > block.priority);
         let important = one("||ads.example^$important");
         assert_eq!(important.action, Action::Block);
         assert!(important.priority > allow.priority);
+    }
+
+    #[test]
+    fn a_redirect_sends_the_request_to_a_stand_in() {
+        let rule = one("||static.chartbeat.com/js/chartbeat.js$redirect=chartbeat.js,script");
+        assert_eq!(rule.action, Action::Redirect("/stand-ins/noop.js"));
+        assert_eq!(rule.condition.resource_types, ["script"]);
+        for (line, path) in [
+            ("||x.example^$redirect=noopjs,script", "/stand-ins/noop.js"),
+            (
+                "||x.example^$redirect=noopjson,xmlhttprequest",
+                "/stand-ins/noop.json",
+            ),
+            (
+                "||x.example^$image,redirect=nooptext",
+                "/stand-ins/noop.txt",
+            ),
+            (
+                "||x.example^$redirect=noop.txt,xmlhttprequest",
+                "/stand-ins/noop.txt",
+            ),
+            (
+                "||x.example/t.gif?$image,redirect=1x1.gif",
+                "/stand-ins/1x1.gif",
+            ),
+            (
+                "||x.example^$rewrite=abp-resource:blank-js",
+                "/stand-ins/noop.js",
+            ),
+            (
+                "||x.example/*.mp4$rewrite=abp-resource:blank-mp4,domain=a.example",
+                "/stand-ins/blank.mp4",
+            ),
+        ] {
+            assert_eq!(one(line).action, Action::Redirect(path), "{line}");
+        }
+        // It wins over a block of the same request, an exception over it,
+        // and $important over an exception.
+        let block = one("||chartbeat.com^$third-party");
+        let allow = one("@@||static.chartbeat.com^");
+        let important = one("||x.example^$important,redirect=noop.js,script");
+        assert!(block.priority < rule.priority && rule.priority < allow.priority);
+        assert!(allow.priority < important.priority);
+        assert!(one("||x.example^$important,script").priority < important.priority);
+        // An exception's redirect, or one only where another filter blocks,
+        // is left out; a name with no stand-in stops the build.
+        assert_eq!(
+            skipped("@@||x.example^$redirect=noop.js"),
+            Skip::Option("redirect".into())
+        );
+        assert_eq!(
+            skipped("||x.example^$redirect-rule=noop.js"),
+            Skip::Option("redirect-rule".into())
+        );
+        assert!(matches!(
+            parse("||x.example^$redirect=amazon_apstag.js,script"),
+            Parsed::Error(e) if e.contains("amazon_apstag.js")
+        ));
+    }
+
+    #[test]
+    fn a_regular_expression_chrome_takes_is_a_regex_filter() {
+        let rule = one("/^https?:\\/\\/.*\\.(club|xyz|top|casa)\\//$script,third-party");
+        assert_eq!(
+            rule.condition.regex_filter.as_deref(),
+            Some("^https?:\\/\\/.*\\.(club|xyz|top|casa)\\/")
+        );
+        assert_eq!(rule.condition.url_filter, None);
+        assert_eq!(rule.condition.resource_types, ["script"]);
+        assert_eq!(
+            one("/ads[0-9]$/").condition.regex_filter.as_deref(),
+            Some("ads[0-9]$")
+        );
+        assert_eq!(one("@@/ads/$script").action, Action::Allow);
+        assert!(one("/Ads[0-9]/$match-case").condition.case_sensitive);
     }
 
     #[test]
@@ -608,10 +741,8 @@ mod tests {
         assert_eq!(skipped("##.banner-ad"), Skip::Cosmetic);
         assert_eq!(skipped("example.com#?#div:-abp-has(.ad)"), Skip::Cosmetic);
         assert_eq!(skipped("@@||example.com^$generichide"), Skip::Cosmetic);
-        assert_eq!(skipped("/^https?:\\/\\/ads\\./$script"), Skip::Regex);
-        assert_eq!(skipped("/banner[0-9]+/"), Skip::Regex);
-        assert_eq!(skipped("/ads[0-9]$/"), Skip::Regex);
-        assert_eq!(skipped("@@/ads/$script"), Skip::Regex);
+        assert_eq!(skipped("/\\w{30,}\\.me\\//$script"), Skip::Regex);
+        assert_eq!(skipped("/a(?=b)/"), Skip::Regex);
         assert_eq!(skipped("||popup.example^$popup"), Skip::Popup);
         assert_eq!(skipped("||scam.example^$document"), Skip::Document);
         assert_eq!(
@@ -619,11 +750,7 @@ mod tests {
             Skip::Option("csp".into())
         );
         assert_eq!(
-            skipped("||x.example/ga.js$script,redirect=noop.js"),
-            Skip::Option("redirect".into())
-        );
-        assert_eq!(
-            skipped("||x.example^$rewrite=abp-resource:blank-js"),
+            skipped("||x.example^$rewrite=/other"),
             Skip::Option("rewrite".into())
         );
         assert_eq!(skipped("||x.example^$domain=example.*"), Skip::Domain);

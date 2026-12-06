@@ -132,14 +132,17 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
   [ "$status" -eq 0 ]
   [ "$output" = "Verified OK" ]
   # The zip is the extension: its manifest with the key and the hiding
-  # entries as its content scripts, the sheets, and a ruleset a list.
+  # entries as its content scripts, the sheets, the stand-ins the rules
+  # redirect to, and a ruleset a list.
   bsdtar -xf "$SCRATCH/archive.zip" -C "$SCRATCH" manifest.json hiding.json
   [ "$(jq -r .key "$SCRATCH/manifest.json")" = "$(base64 -w0 "$SCRATCH/public.der")" ]
   [ "$(jq -c .content_scripts "$SCRATCH/manifest.json")" = "$(jq -c . "$SCRATCH/hiding.json")" ]
   [ "$(jq -c '.content_scripts[0].exclude_matches' "$SCRATCH/manifest.json")" = '["*://*.keeps-its-boxes.example/*"]' ]
   [ "$(jq -c '[.content_scripts[].css[]]' "$SCRATCH/manifest.json")" = '["hiding/generic.css","hiding/sites/one.example.css"]' ]
+  [ "$(jq -c '.web_accessible_resources[0].resources' "$SCRATCH/manifest.json")" = '["stand-ins/*"]' ]
   run bsdtar -tf "$SCRATCH/archive.zip"
   for name in hiding.json hiding/generic.css hiding/sites/one.example.css \
+    stand-ins/noop.js stand-ins/noop.json stand-ins/noop.txt stand-ins/1x1.gif stand-ins/blank.mp4 \
     icons/16.png icons/128.png rules/easylist.json rules/easyprivacy.json rules/easylistitaly.json; do
     [[ $'\n'$output$'\n' == *$'\n'"$name"$'\n'* ]]
   done
@@ -153,6 +156,12 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
   grep -qF 'hiding.json names hiding/sites/one.example.css' "$SCRATCH/build.log"
 }
 
+@test "every stand-in a rule may redirect to is in the extension" {
+  local path
+  while read -r path; do
+    [ -f "$REPO_ROOT/src/adblock/extension$path" ] || { echo "no $path"; return 1; }
+  done < <(grep -oE '"/stand-ins/[^"]+"' "$REPO_ROOT/src/adblock/src/filter.rs" | tr -d '"' | sort -u)
+}
 
 @test "make install puts the CRX where the update manifest says, and the policy installs it in Chrome and Chromium" {
   make -s -C "$REPO_ROOT" DESTDIR="$SCRATCH/root" install-adblock

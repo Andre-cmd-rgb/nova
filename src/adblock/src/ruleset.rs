@@ -20,6 +20,8 @@ pub struct Ruleset {
     pub used: usize,
     /// Filters left out, by why.
     pub skipped: BTreeMap<Skip, usize>,
+    /// Filters that stop the build, each with why.
+    pub errors: Vec<String>,
 }
 
 impl Ruleset {
@@ -36,6 +38,7 @@ impl Ruleset {
             match filter::parse(line) {
                 Parsed::Nothing => {}
                 Parsed::Skipped(skip) => *set.skipped.entry(skip).or_default() += 1,
+                Parsed::Error(error) => set.errors.push(error),
                 Parsed::Rules(found) => {
                     set.used += 1;
                     rules.extend(found);
@@ -138,10 +141,16 @@ fn write_rule(out: &mut String, id: usize, rule: &Rule) {
     let c = &rule.condition;
     let _ = write!(
         out,
-        "{{\"id\":{id},\"priority\":{},\"action\":{{\"type\":\"{}\"}},\"condition\":{{",
+        "{{\"id\":{id},\"priority\":{},\"action\":{{\"type\":\"{}\"",
         rule.priority,
         rule.action.name()
     );
+    if let Action::Redirect(path) = rule.action {
+        out.push_str(",\"redirect\":{\"extensionPath\":");
+        write_string(out, path);
+        out.push('}');
+    }
+    out.push_str("},\"condition\":{");
     // Every condition has at least one key: a rule that blocks names a
     // pattern, a site or the sites it is on (filter.rs), and an exception
     // its types. The first key opens without a comma.
@@ -149,6 +158,10 @@ fn write_rule(out: &mut String, id: usize, rule: &Rule) {
     if let Some(pattern) = &c.url_filter {
         body.push_str(",\"urlFilter\":");
         write_string(&mut body, pattern);
+    }
+    if let Some(expression) = &c.regex_filter {
+        body.push_str(",\"regexFilter\":");
+        write_string(&mut body, expression);
     }
     if c.case_sensitive {
         body.push_str(",\"isUrlFilterCaseSensitive\":true");
@@ -177,7 +190,9 @@ fn write_rule(out: &mut String, id: usize, rule: &Rule) {
     );
     out.push_str(body.strip_prefix(',').unwrap_or(&body));
     out.push_str("}}");
-    debug_assert!(rule.action != Action::Block || !body.is_empty());
+    debug_assert!(
+        matches!(rule.action, Action::Allow | Action::AllowAllRequests) || !body.is_empty()
+    );
 }
 
 #[cfg(test)]
@@ -243,7 +258,7 @@ mod tests {
     #[test]
     fn json_as_chrome_reads_it() {
         let set = Ruleset::from_list(
-            "||a.example^$script,third-party,domain=x.com|~y.x.com\n@@||b.example/\"q\\$document\n/ad.js$match-case,~image\n",
+            "||a.example^$script,third-party,domain=x.com|~y.x.com\n@@||b.example/\"q\\$document\n/ad.js$match-case,~image\n/^https?:\\/\\/[a-z]{8}\\.com\\//$script\n||c.example^$redirect=noop.js,script\n",
         );
         assert_eq!(
             set.to_json(),
@@ -251,11 +266,26 @@ mod tests {
                 "[\n",
                 r#"{"id":1,"priority":1,"action":{"type":"block"},"condition":{"requestDomains":["a.example"],"initiatorDomains":["x.com"],"excludedInitiatorDomains":["y.x.com"],"resourceTypes":["script"],"domainType":"thirdParty"}},"#,
                 "\n",
-                r#"{"id":2,"priority":1,"action":{"type":"allowAllRequests"},"condition":{"urlFilter":"||b.example/\"q\\","resourceTypes":["main_frame","sub_frame"]}},"#,
+                r#"{"id":2,"priority":3,"action":{"type":"allowAllRequests"},"condition":{"urlFilter":"||b.example/\"q\\","resourceTypes":["main_frame","sub_frame"]}},"#,
                 "\n",
-                r#"{"id":3,"priority":1,"action":{"type":"block"},"condition":{"urlFilter":"/ad.js","isUrlFilterCaseSensitive":true,"excludedResourceTypes":["image","main_frame"]}}"#,
+                r#"{"id":3,"priority":1,"action":{"type":"block"},"condition":{"urlFilter":"/ad.js","isUrlFilterCaseSensitive":true,"excludedResourceTypes":["image","main_frame"]}},"#,
+                "\n",
+                r#"{"id":4,"priority":1,"action":{"type":"block"},"condition":{"regexFilter":"^https?:\\/\\/[a-z]{8}\\.com\\/","resourceTypes":["script"]}},"#,
+                "\n",
+                r#"{"id":5,"priority":2,"action":{"type":"redirect","redirect":{"extensionPath":"/stand-ins/noop.js"}},"condition":{"requestDomains":["c.example"],"resourceTypes":["script"]}}"#,
                 "\n]\n"
             )
+        );
+    }
+
+    #[test]
+    fn a_redirect_to_no_stand_in_is_an_error() {
+        let set = Ruleset::from_list("||a.example^\n||b.example^$redirect=nothing.js\n");
+        assert_eq!(set.errors.len(), 1);
+        assert!(
+            set.errors[0].starts_with("||b.example^$redirect=nothing.js:"),
+            "{:?}",
+            set.errors
         );
     }
 
