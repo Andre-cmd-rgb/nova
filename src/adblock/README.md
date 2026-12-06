@@ -98,6 +98,7 @@ Measured in Chrome 158, sandboxed as `tools/adblock-check` runs it, on a page of
 - Every page process holds the entries and their 1,500 exclusions, whether it shows a page or not: 1.9 MB more (5.9 MB to 7.8 MB for one with no page yet).
 - Every document, a page or a frame in it, parses the generic sheet again. The page with no frames took 4.7 MB more (40.4 MB to 45.1 MB); with 20 small frames of its own site, 31 MB more (59.6 MB to 91.0 MB), about 1.3 MB a frame.
 - With no frames, the page was ready and loaded as fast as before (65 ms and 356 ms). With 20 frames it was ready 13% later (116 ms to 131 ms) and loaded 1% later (392 ms to 397 ms). Styling the whole page again took 2.9 ms more (9.7 ms to 12.6 ms).
+- The menu's service worker and the wrapping of every sheet for the switch for one site (2026.12.6.1) moved none of these past the runs' own spread, measured the same way against 2026.12.6: the start 0.20 s with and without, the page 44 MB with no frames and 89 MB with 20, and styling the whole page again 12 to 14 ms both.
 
 ## New lists
 
