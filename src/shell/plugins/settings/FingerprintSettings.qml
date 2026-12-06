@@ -79,6 +79,7 @@ Section {
     id: deleteProc
     environment: ({ LC_ALL: "C" })
     onExited: function (exitCode) {
+      Commons.BootLock.fingersChanged()
       if (exitCode === 0) root.refresh()
       else root.error = "Could not remove the fingerprint."
     }
@@ -117,7 +118,11 @@ Section {
     z: 100
     stages: root.stages
     enrolled: root.enrolled
-    onSaved: root.refresh()
+    // The lock asks fprintd again too (Commons/BootLock.qml).
+    onSaved: {
+      Commons.BootLock.fingersChanged()
+      root.refresh()
+    }
   }
 
   SettingsSheet {

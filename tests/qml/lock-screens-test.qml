@@ -23,7 +23,10 @@ import "lib"
 //   - a lock before a sleep asked at once, an output made and unplugged
 //     under it: the lock stays secure, and the output made gets a lock
 //     surface of its own (a display plugged in under the lock shows the
-//     lock, never the desktop), which goes with the output.
+//     lock, never the desktop), which goes with the output;
+//   - the boot's own lock with two screens up, one just made (a second
+//     display found as the session starts): asked at once, with no wait
+//     for the screens, and secure with a lock surface on each.
 //
 // Each output made here is unplugged before the end, so the tests after
 // find sway's one screen as they did.
@@ -148,11 +151,32 @@ ShellRoot {
               waiter.when(() => test.same(test.service.coveredScreens(), ["HEADLESS-1"]), "its lock surface goes with it", () => {
                 test.service.unlock()
                 waiter.when(() => test.unlocked() && test.service.coveredScreens().length === 0,
-                  "unlocked, and no lock surface left", test.finish)
+                  "unlocked, and no lock surface left", test.bootOnTwo)
               })
             }))
         })
     })
+  }
+
+  // The boot's lock on two screens, the second just come up: every screen
+  // the compositor has is up, so it is asked at once; secure only with a
+  // lock surface on each (ext-session-lock: the compositor says the lock is
+  // secure once every output shows it).
+  function bootOnTwo() {
+    sway.run("create_output", () => waiter.when(() => test.screens() === 2 && test.service.screensUp() === 2,
+      "a second output comes up", () => {
+      test.check(!test.service.screensSettled(), "just come: not settled")
+      test.service.lockSession(true)
+      test.check(test.service.compositorLock.locked && !test.service.waiting && !test.service.settleTimer.running,
+        "the boot's lock with both screens up asks the compositor at once")
+      waiter.when(() => test.service.compositorLock.secure && test.same(test.service.coveredScreens(), test.names()),
+        "and is secure, a lock surface on each of the two", () => {
+        const made = test.made()
+        test.service.unlock()
+        waiter.when(test.unlocked, "unlocked", () => sway.run("output " + made + " unplug",
+          () => waiter.when(() => test.screens() === 1, "the output goes", test.finish)))
+      })
+    }))
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
