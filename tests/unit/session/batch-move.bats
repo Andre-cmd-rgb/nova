@@ -49,9 +49,14 @@ manager() {
   # systemd-oomd over /run/systemd/oom, which the seal leaves in view: the
   # test's scope would be in a live service's books. An empty directory over
   # it, in the manager's own mount namespace, leaves the settings on the
-  # units (what the test reads) and nowhere to send them.
-  command -v bwrap >/dev/null && bwrap --dev-bind / / --tmpfs /run/systemd/oom true 2>/dev/null ||
-    needs "bwrap, with user namespaces, to hide systemd-oomd's socket from the manager"
+  # units (what the test reads) and nowhere to send them. Where there is no
+  # /run/systemd/oom (CI's container) there is nothing to hide.
+  local hide=()
+  if [[ -e /run/systemd/oom ]]; then
+    hide=(bwrap --dev-bind / / --tmpfs /run/systemd/oom --die-with-parent)
+    command -v bwrap >/dev/null || needs "bwrap, to hide systemd-oomd's socket from the manager"
+    "${hide[@]}" true 2>/dev/null || needs "user namespaces for bwrap, to hide systemd-oomd's socket from the manager"
+  fi
   local units=$SCRATCH/units target service
   mkdir -p "$units/default.target.wants" "$SCRATCH/home" "$SCRATCH/none"
   for target in basic default shutdown exit; do
@@ -76,8 +81,7 @@ manager() {
     PATH=/usr/bin SYSTEMD_UNIT_PATH="$units" \
     SYSTEMD_GENERATOR_PATH="$SCRATCH/none" SYSTEMD_ENVIRONMENT_GENERATOR_PATH="$SCRATCH/none" \
     SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=info \
-    bwrap --dev-bind / / --tmpfs /run/systemd/oom --die-with-parent \
-    /usr/lib/systemd/systemd --user --unit=default.target >"$SCRATCH/manager.log" 2>&1 3>&- &
+    "${hide[@]}" /usr/lib/systemd/systemd --user --unit=default.target >"$SCRATCH/manager.log" 2>&1 3>&- &
   MANAGER=$!
   # Where a user manager cannot run (CI's container: "the system has not
   # been booted with systemd"), MANAGER_UP stays empty, and the test skips
