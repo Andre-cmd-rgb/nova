@@ -1,0 +1,11 @@
+#!/bin/sh
+# fprintd-list as the lock service asks it, answering as fprintd's does for
+# what the test writes into $HOME/enrolled: 0 a finger enrolled, 1 none (a
+# success too), 2 no reader on the bus (a failure, as fprintd's is for a
+# reader not there, or for fprintd unreachable).
+{ read -r answer <"$HOME/enrolled"; } 2>/dev/null || answer=2
+case $answer in
+  0) printf 'Fingerprints for user %s on Test Reader (press):\n - #0: right-index-finger\n' "$1" ;;
+  1) printf 'User %s has no fingers enrolled for Test Reader.\n' "$1" ;;
+  *) echo "No devices available"; exit 1 ;;
+esac

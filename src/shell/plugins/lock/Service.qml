@@ -764,6 +764,7 @@ Item {
     }
 
     config: "nova-lock-fingerprint"
+    configDirectory: service.fingerprintPamDirectory
     user: service.user
 
     onCompleted: function(result) { fingerprint.scanned(result) }
@@ -793,17 +794,31 @@ Item {
     }
   }
 
-  // Whether a finger is enrolled: its PAM file is there, and fprintd lists
-  // one for this user (exit 0). Tests give a command of their own.
-  property var enrolmentCommand: ["bash", "-c", "[[ -f /etc/pam.d/nova-lock-fingerprint ]] && command -v fprintd-list >/dev/null && fprintd-list \"$USER\" 2>/dev/null | grep -qE '^ *- #[0-9]+: '"]
+  // Whether a finger is enrolled, as fprintd-list says: 0 one is; 1 none is,
+  // or there is no fingerprint PAM file or no fprintd; 2 fprintd could not
+  // say, as for a reader not on the bus (for a moment after a wake, or
+  // plugged in again) or fprintd unreachable. fprintd-list fails then, and
+  // only then: it lists no finger with success.
+  // The folder nova-lock-fingerprint is read from, by the scan's PAM and the
+  // check here alike: the system's, or a test's own, so that no test reads
+  // the machine's (CI's has none; a test passed on a laptop with Nova
+  // installed and failed there, PAM refusing to start).
+  property string fingerprintPamDirectory: "/etc/pam.d"
+  readonly property var enrolmentCommand: ["bash", "-c",
+    "[[ -f $1/nova-lock-fingerprint ]] && command -v fprintd-list >/dev/null || exit 1\n"
+    + "list=$(LC_ALL=C fprintd-list \"$USER\" 2>/dev/null) || exit 2\n"
+    + "grep -qE '^ *- #[0-9]+: ' <<<\"$list\"",
+    "nova-lock-fingerprint", fingerprintPamDirectory]
 
   // A scan waiting its turn (rescan) keeps it: the answer does not cut the
-  // wait short.
+  // wait short. One that says nothing of the fingers keeps the last: a
+  // finger known is tried again as before (scanAgain), not given up on for
+  // the rest of the lock because the reader was away when fprintd was asked.
   Command {
     id: enrolment
     command: service.enrolmentCommand
     onExited: function(exitCode) {
-      fingerprint.enrolled = exitCode === 0
+      if (exitCode === 0 || exitCode === 1) fingerprint.enrolled = exitCode === 0
       if (!fingerprint.enrolled) fingerprint.stop()
       else if (service.wanted && !rescan.running) fingerprint.scan()
     }
@@ -1007,7 +1022,10 @@ Item {
 
   Component.onCompleted: {
     if (bootLockDone) Commons.BootLock.pending = false
-    // An autologin's boot asks once its first unlock is done.
+    // fprintd is asked at the start once the boot's first unlock is done (a
+    // password login, a shell started again). An autologin's boot asks as
+    // its lock is taken, as any lock with no finger known does
+    // (lockSession), and again once that first unlock is done.
     if (boot.unlockedOnce) fingerprint.recheck()
     boot.askStranded()
     service.automount.apply()

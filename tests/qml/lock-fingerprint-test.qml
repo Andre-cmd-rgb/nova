@@ -1,7 +1,7 @@
 // platform: wayland
 // stub: bin/nova-hyprland-session-lock-stranded stranded
 // stub: bin/nova-automount record
-// stub: bin/fprintd-list record
+// stub: bin/fprintd-list fprintd-list
 // stub: bin/busctl record
 // stub: bin/nova-system-wake record
 // stub: bin/nova-brightness-keyboard record
@@ -18,6 +18,9 @@ import "lib"
 //
 //   - whether a finger is enrolled is asked once the boot's first unlock is
 //     done, and kept: a lock with one known asks nothing;
+//   - fprintd unable to say (no reader on the bus: one slow to come back
+//     after a wake, plugged in again): the finger known is kept, and the
+//     reader tried again, as ever;
 //   - a finger removed since (the cache stale) shows as the reader failing
 //     at once: fprintd is asked again, once in the lock, and the scans stop;
 //   - one enrolled since, while none is known, is asked about at the next
@@ -36,10 +39,12 @@ import "lib"
 //   - an unlock wakes the screens (nova-system-wake) only where the lock
 //     turned them off.
 //
-// fprintd is the test's own command (enrolmentCommand), its answer
-// $HOME/enrolled (0 a finger, 1 none), each ask counted as it starts. The
-// fingerprint PAM service fails at once here (no system bus, or no such
-// service: pam_deny), as a reader with no finger left does.
+// fprintd-list is a stub (tests/qml/stubs/fprintd-list), its answer
+// $HOME/enrolled (0 a finger, 1 none, 2 no reader), asked by the service's
+// own command; each ask is counted as it starts. The fingerprint PAM file
+// is the test's own, in $HOME/pam (fingerprintPamDirectory), never the
+// machine's, which CI has none of: it is pam_deny, so a scan fails at once,
+// as a reader with no finger left does.
 ShellRoot {
   id: test
 
@@ -140,15 +145,36 @@ ShellRoot {
 
   Process {
     id: prepare
-    command: ["sh", "-c", "mkdir -p \"$XDG_RUNTIME_DIR/nova\" && echo 1 >\"$XDG_RUNTIME_DIR/nova/unlocked-once\" && echo 1 >\"$HOME/stranded\" && echo 0 >\"$HOME/enrolled\""]
+    command: ["sh", "-c", "mkdir -p \"$XDG_RUNTIME_DIR/nova\" && echo 1 >\"$XDG_RUNTIME_DIR/nova/unlocked-once\" && echo 1 >\"$HOME/stranded\" && echo 0 >\"$HOME/enrolled\" && mkdir \"$HOME/pam\" && echo 'auth requisite pam_deny.so' >\"$HOME/pam/nova-lock-fingerprint\""]
     onExited: {
       test.service = maker.createObject(test.stage, {
-        enrolmentCommand: ["sh", "-c", "exit \"$(cat \"$HOME/enrolled\")\""]
+        fingerprintPamDirectory: Quickshell.env("HOME") + "/pam"
       })
       waiter.when(() => test.service.sessionOpen && test.service.screensSettled() && test.service.fingerprintState.enrolled
         && test.idle(),
-        "the boot's first unlock done, fprintd is asked at the start, and says a finger is enrolled", test.knownLock)
+        "the boot's first unlock done, fprintd is asked at the start, and says a finger is enrolled", test.readerAway)
     }
+  }
+
+  // fprintd unable to say, the reader not on the bus: a lock's reader
+  // failing at once has fprintd asked, once in the lock as ever, and the
+  // finger known is kept, and the reader tried again, as before the answer
+  // was kept between locks.
+  function readerAway() {
+    service.passwordState.pamReady = true
+    enrolled(2, () => {
+      const f = test.service.fingerprintState
+      const before = test.asks
+      test.service.lockSession()
+      waiter.when(() => test.asks === before + 1 && test.idle(),
+        "the reader failing at once has fprintd asked, which finds no reader", () => {
+        const scansBefore = test.scans
+        test.check(f.enrolled, "  the finger known is kept")
+        waiter.when(() => test.scans > scansBefore && f.enrolled, "  and the reader is tried again", () => {
+          test.unlockThen(test.knownLock)
+        })
+      })
+    })
   }
 
   // A finger known: the lock asks fprintd nothing. Removed since (stale),
