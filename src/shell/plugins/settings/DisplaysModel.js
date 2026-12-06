@@ -1,8 +1,9 @@
 // What the Displays page offers for each display, from `nova monitor list
 // --json`: its resolutions and the rates of each, its scales in percent, its
 // rotation, where it sits next to another, the arrangement drawn small (or
-// why it is not), the events that mean the displays are read again, and the
-// clock on a change not kept yet.
+// why it is not), the events that mean the displays are read again, the
+// clock on a change not kept yet, and what the laptop's display does while a
+// monitor is plugged in.
 
 var rotations = [
   { value: "0", label: "Normal" },
@@ -10,6 +11,19 @@ var rotations = [
   { value: "180", label: "180°" },
   { value: "270", label: "270°" }
 ]
+
+// What the laptop's own display does while a monitor is plugged in (nova
+// monitor plugged-in): stays on beside it, or turns off while the monitor
+// shows the desktop.
+var pluggedIn = [
+  { value: "both", label: "Use both" },
+  { value: "monitor-only", label: "Monitor only" }
+]
+
+// The choice as the listing gives it; anything else is the default, both.
+function pluggedInValue(listing) {
+  return listing && listing.pluggedIn === "monitor-only" ? "monitor-only" : "both"
+}
 
 var places = [
   { value: "left-of", label: "Left" },

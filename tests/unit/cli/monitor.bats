@@ -81,6 +81,47 @@ live_two() {
   [ "$(jq -c '[.displays[].mirrorOf]' <<<"$output")" = '["","0"]' ]
 }
 
+@test "plugged-in: both by default; Monitor only kept, applied at once by the panel's pass, and listed for Settings" {
+  stub nova-hyprland-monitor-clamshell
+  run cmd_plugged_in
+  [ "$status" -eq 0 ]
+  [ "$output" = both ]
+  run cmd_list --json
+  [ "$(jq -r .pluggedIn <<<"$output")" = both ]
+  run cmd_plugged_in monitor-only
+  [ "$status" -eq 0 ]
+  [ "$(cat "$XDG_STATE_HOME/nova/monitor-plugged-in")" = monitor-only ]
+  [ "$(grep -c '^nova-hyprland-monitor-clamshell' "$CALLS")" -eq 1 ]
+  run cmd_plugged_in
+  [ "$output" = monitor-only ]
+  run cmd_list --json
+  [ "$(jq -r .pluggedIn <<<"$output")" = monitor-only ]
+  run cmd_plugged_in both
+  [ "$status" -eq 0 ]
+  [ "$(cat "$XDG_STATE_HOME/nova/monitor-plugged-in")" = both ]
+  [ "$(grep -c '^nova-hyprland-monitor-clamshell' "$CALLS")" -eq 2 ]
+}
+
+@test "plugged-in: anything else is the usage and changes nothing; a file with anything else in it is both" {
+  stub nova-hyprland-monitor-clamshell
+  local usage="Usage: nova monitor plugged-in [both | monitor-only]"
+  run cmd_plugged_in mirror
+  [ "$status" -eq 2 ]
+  [ "$output" = "$usage" ]
+  run cmd_plugged_in both monitor-only
+  [ "$status" -eq 2 ]
+  [ "$output" = "$usage" ]
+  run cmd_plugged_in ""
+  [ "$status" -eq 2 ]
+  [ "$output" = "$usage" ]
+  [ ! -e "$XDG_STATE_HOME/nova/monitor-plugged-in" ]
+  [ ! -s "$CALLS" ]
+  mkdir -p "$XDG_STATE_HOME/nova"
+  echo mirror >"$XDG_STATE_HOME/nova/monitor-plugged-in"
+  run cmd_plugged_in
+  [ "$output" = both ]
+}
+
 @test "list: two displays with one description are matched by their connectors" {
   jq '.[0].description = .[1].description | .[0].name = "DP-1"' "$LIVE" >"$LIVE.new"
   mv "$LIVE.new" "$LIVE"

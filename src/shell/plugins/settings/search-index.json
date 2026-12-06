@@ -47,6 +47,7 @@
     "displays": [
       {"kind":"section","label":"ARRANGEMENT","section":"","words":[],"conditional":true},
       {"kind":"row","label":"Use this display","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"When a monitor is plugged in","section":"","words":[],"conditional":true},
       {"kind":"row","label":"Resolution","section":"","words":[],"conditional":true},
       {"kind":"row","label":"Refresh rate","section":"","words":[],"conditional":true},
       {"kind":"row","label":"Scale","section":"","words":[],"conditional":true},

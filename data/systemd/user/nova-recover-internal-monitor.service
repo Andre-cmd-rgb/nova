@@ -5,7 +5,10 @@ Description=Turn the laptop's own display back on when it is off and nothing els
 ConditionUser=!@system
 # Before Hyprland starts, which would otherwise come up with no display at all.
 Before=graphical-session-pre.target
-ConditionPathExists=%S/nova/toggles/hypr/internal-monitor-disable.lua
+# The panel off by hand, or for another display (the lid shut on a dock, or
+# Monitor only): either is enough.
+ConditionPathExists=|%S/nova/toggles/hypr/internal-monitor-disable.lua
+ConditionPathExists=|%S/nova/toggles/hypr/internal-monitor-clamshell.lua
 
 [Service]
 Type=oneshot

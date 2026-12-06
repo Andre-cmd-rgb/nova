@@ -73,7 +73,7 @@ Open it from the menu, or with `nova settings <page>`. A page shows only where t
 | Mobile Data | on or off, the SIM's PIN, signal and data used | `mobile-data` |
 | Notifications | [Do Not Disturb](#do-not-disturb) and its hours | `notifications` |
 | Sound | outputs, inputs, volumes | `sound` |
-| Displays | resolution, refresh rate, scale, rotation, arrangement (kept for each set of displays); the [night light](#night-light) | `displays` |
+| Displays | resolution, refresh rate, scale, rotation, arrangement (kept for each set of displays); whether the laptop's display stays on when a monitor is plugged in; the [night light](#night-light) | `displays` |
 | Keyboard & Mouse | layouts, key repeat, pointer speed, scrolling, tap to click | `keyboard` |
 | Keyboard Shortcuts | every shortcut by section, its keys changed or turned off; Restore Default ([keys](keys.md#changing-a-key)) | `shortcuts` |
 | Dictation | the speech model, the microphone, the last dictation, your spellings | `dictation` |

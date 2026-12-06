@@ -2,8 +2,8 @@
 //! and the X11 scale right as they do.
 //!
 //! A display coming or going runs a clamshell pass (nova-hyprland-monitor-
-//! clamshell turns the laptop's panel off with the lid shut on a dock, and
-//! brings it back), X11 apps are told the scale of the displays the pass
+//! clamshell turns the laptop's panel off with the lid shut on a dock, or in
+//! Settings' Monitor only for a monitor that lights, and brings it back), X11 apps are told the scale of the displays the pass
 //! left on (nova-hyprland-x11-scale), and Nova's wallpaper, when it is the
 //! background, is drawn again at their size (`nova-theme sharpen`, which
 //! draws in the background and returns at once). A reload of Hyprland's
