@@ -12,6 +12,10 @@ POWER=$REPO_ROOT/src/power/bin/nova-power
 NO_SEAT=$REPO_ROOT/src/power/udev/72-nova-dgpu-no-seat.rules
 PLUG=$REPO_ROOT/src/power/udev/99-nova-power.rules
 
+setup() { setup_scratch; }
+
+teardown() { teardown_scratch; }
+
 # A file's rules as udev reads them: comments out, continued lines joined.
 rules() { sed -e '/^#/d' -e ':a' -e '/\\$/{N;s/\\\n *//;ba}' "$1" | sed '/^$/d'; }
 
@@ -170,4 +174,17 @@ power_path() {
   sed -n '/^gpu_retry_at_logout() {/,/^}$/p' "$POWER" | grep -qF 'systemctl start --no-block "nova-power-gpu-logout@$1.service"'
   sed -n '/^gpu_wait() {/,/^}$/p' "$POWER" | grep -qxF '  waitpid --exited "$1" >/dev/null 2>&1 || return 1'
   sed -n '/^gpu-wait)$/,/^  ;;$/p' "$POWER" | grep -q 'gpu_wait "${2:-}" || die'
+}
+
+# The GPU's run, while the system goes to sleep or wakes, ends before it
+# reads anything: NVIDIA has put the card to sleep by then, and a run that
+# reached it held the lock of its connectors and failed the sleep after 20 s
+# (gpu_awake, which src/power/test/roundtrip.sh runs). It is in the script,
+# not an ExecCondition=, which would leave the event for nova-power-gpu.path
+# to start the run again at once, over and over.
+@test "the GPU's run ends at once while the system goes to sleep or wakes" {
+  [ "$(sed -n '/^gpu-auto)$/,/^  ;;$/p' "$POWER" | grep -v '^ *#' | sed -n 2p)" = '  gpu_awake || exit 0' ]
+  sed -n '/^gpu_awake() {/,/^}$/p' "$POWER" | grep -qxF '  systemctl is-active --quiet sleep.target || return 0'
+  sed -n '/^gpu_awake() {/,/^}$/p' "$POWER" | grep -qxF '  rm -f "$DGPU_EVENT"'
+  fails grep -q '^ExecCondition=' "$REPO_ROOT/src/power/systemd/nova-power-gpu.service"
 }
