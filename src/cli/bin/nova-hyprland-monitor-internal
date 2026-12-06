@@ -15,7 +15,9 @@ esac
 
 # The panel off is a toggle of its own: a rule among the toggles, which the
 # Hyprland config loads at every reload, written here with the panel's name.
-# Mirroring the panel is another toggle, and needs it on.
+# Mirroring the panel is another toggle, and needs it on. Monitor only
+# (Settings → Displays) has the panel off without that rule, and lights it,
+# and puts it back off, in its own pass (nova-hyprland-monitor-clamshell).
 toggles=${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/hypr
 rule=$toggles/internal-monitor-disable.lua
 mirrored=$toggles/internal-monitor-mirror.lua
@@ -31,12 +33,19 @@ wake() { hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })' >/dev/null 2>&1 |
 # The rule gone, and Hyprland reloaded without it.
 drop_rule() { nova-hyprland-toggle internal-monitor-disable off; }
 
-panel_on() {
+# The panel on by hand: its rule gone, and where Monitor only has it off for
+# a monitor, lit over that until a monitor is plugged in or out or the
+# setting changes, the way back to a screen when the monitor shows nothing.
+# False where neither had it off.
+light() {
+  local lit=false
   if [[ -f $rule ]]; then
     drop_rule
-    say "Laptop display enabled"
+    lit=true
   fi
-  wake
+  if nova-hyprland-monitor-clamshell on; then lit=true; fi
+  $lit || return 1
+  say "Laptop display enabled"
 }
 
 # Never the only display on; and the name goes into Lua the config runs, so
@@ -44,6 +53,12 @@ panel_on() {
 panel_off() {
   [[ -n $panel ]] || refuse "No laptop display found"
   [[ $panel =~ ^[A-Za-z0-9._-]+$ ]] || refuse "Refusing unsafe monitor name"
+  # Lit by hand over Monitor only: off for it again, with no rule of its own,
+  # so that Use both, chosen later, has the panel on.
+  if nova-hyprland-monitor-clamshell off; then
+    say "Laptop display disabled"
+    return 0
+  fi
   nova-hyprland-monitor-external-active || refuse "Can't disable the only active display"
   [[ ! -f $rule && ! -f $mirrored ]] || return 0
   mkdir -p "$toggles"
@@ -63,8 +78,11 @@ panel_back() {
 }
 
 case $1 in
-  on) panel_on ;;
+  on)
+    light || true
+    wake
+    ;;
   off) panel_off ;;
-  toggle) if [[ -f $rule ]]; then panel_on; else panel_off; fi ;;
+  toggle) if light; then wake; else panel_off; fi ;;
   recover) panel_back ;;
 esac

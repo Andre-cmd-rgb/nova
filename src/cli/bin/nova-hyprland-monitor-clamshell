@@ -1,21 +1,43 @@
 #!/bin/bash
 
 # nova:summary=Turn the laptop's panel off or on for the displays plugged in and the lid
+# nova:args=[reload | on | off]
 # nova:hidden=true
 
 set -euo pipefail
 
-# The one place that decides whether the laptop's panel is on beside other
-# displays. Docked, with the lid shut and another display on, the panel is
-# turned off. With the lid open it is on beside them ("Use both", the
-# default), unless Settings → Displays says "Monitor only" (nova monitor
-# plugged-in): then a monitor that lights turns it off, and the monitor is
-# the whole desktop, every workspace moved to it. Undocked, or with nothing
-# else lit, it comes back, at the scale it is meant to have, or, the lid
-# still shut, is left to what a lid shutting does (panel_on). The lid,
-# nova-sessiond's display watch, a wake from sleep and that setting all run
-# this, and nearly always nothing has moved, so it asks Hyprland once and
-# does no more than that answer calls for.
+# Whether the laptop's panel is on beside other displays. Docked, with the
+# lid shut and another display on, the panel is turned off. With the lid open
+# it is on beside them ("Use both", the default), unless Settings → Displays
+# says "Monitor only" (nova monitor plugged-in): then a monitor that lights
+# turns it off, and the monitor is the whole desktop, every workspace moved
+# to it. Undocked, or with nothing else lit, it comes back, at the scale it is
+# meant to have, or, the lid still shut, is left to what a lid shutting does
+# (panel_on). The lid (nova caffeine, nova-system-lid-close), nova-sessiond's
+# display watch, a wake from sleep (nova-system-wake, nova-system-sleep-lock),
+# that setting and the panel's keys (nova-hyprland-monitor-internal and
+# -mirror) all run this, and nearly always nothing has moved, so it asks
+# Hyprland once and does no more than that answer calls for. (The bar's
+# Display menu switches a display on or off itself.)
+#
+#   reload  a toggle the caller has just changed is taken up: Hyprland is
+#           reloaded once, by the pass or after it
+#   on      the panel lit by hand where Monitor only has it off, with the lid
+#           open (Super+Ctrl+Delete), until a monitor is plugged in or out or
+#           the setting changes: a monitor can say it is lit and show nothing
+#           (a TV on standby, one switched off at its button that still says
+#           it is plugged in, a link that failed). Elsewhere it fails, and does
+#           nothing
+#   off     the panel lit so goes off again for Monitor only; it fails where
+#           the panel was not lit so, or stays on
+
+case ${1:-} in
+  "" | reload | on | off) action=${1:-} ;;
+  *)
+    echo "Usage: ${0##*/} [reload | on | off]" >&2
+    exit 2
+    ;;
+esac
 
 toggles=${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/hypr
 # The panel off for another display: the lid shut on a dock, or Monitor only.
@@ -33,21 +55,27 @@ display_settings=${XDG_STATE_HOME:-$HOME/.local/state}/nova/monitors.json
 # "monitor-only", or "both" (also when missing): what the panel does while a
 # monitor is plugged in (nova monitor plugged-in).
 plugged_in=${XDG_STATE_HOME:-$HOME/.local/state}/nova/monitor-plugged-in
+# The panel lit by hand over Monitor only (on, above), and the monitors
+# plugged in then: the session's alone, as a new one starts with the setting.
+lit_by_hand=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/internal-monitor-lit
 
 # Hyprland's displays in one line: whether a display other than the panel is
 # on; whether a monitor lights the desktop, which Monitor only needs before
 # the panel goes off: one plugged into a port (not a headless or virtual
 # output, nor Hyprland's stand-in with no display at all), on, with a mode
 # (one still at 0x0 shows nothing) and its own picture, not a mirror of the
-# panel's; the panel's name; and its scale while it is on. `monitors all`
+# panel's; the monitors plugged into a port, on or off, as a JSON list of
+# their names; the panel's name; and its scale while it is on. `monitors all`
 # lists the panel when it is off too. Fields that can be empty come last, as
 # read merges tabs.
 displays() {
   jq -r '
     (first(.[].name | select(test("^(eDP|LVDS|DSI)-"))) // "") as $panel
+    | "^(DP|HDMI|DVI|VGA|TV|SVIDEO|Component|DIN)-" as $port
     | [any(.[]; .disabled == false and (.name | test("^(eDP|LVDS|DSI)-") | not)),
-       any(.[]; .disabled == false and (.name | test("^(DP|HDMI|DVI|VGA|TV|SVIDEO|Component|DIN)-"))
+       any(.[]; .disabled == false and (.name | test($port))
          and (.width // 0) > 0 and (.height // 0) > 0 and (.mirrorOf // "none") == "none"),
+       ([.[].name | select(test($port))] | sort | tojson),
        $panel,
        (first(.[] | select(.name == $panel and .disabled != true)).scale // "")]
     | @tsv'
@@ -58,11 +86,11 @@ displays() {
 look_again() {
   local answer
   answer=$({ hyprctl monitors all -j 2>/dev/null || true; } | displays)
-  IFS=$'\t' read -r other_on monitor_lit _ panel_scale <<<"$answer" || true
+  IFS=$'\t' read -r other_on monitor_lit _ _ panel_scale <<<"$answer" || true
 }
 
 answer=$(hyprctl monitors all -j | displays)
-IFS=$'\t' read -r other_on monitor_lit panel panel_scale <<<"$answer" || true
+IFS=$'\t' read -r other_on monitor_lit plugged panel panel_scale <<<"$answer" || true
 
 # The name goes into Lua the config runs, and into what Hyprland is told: a
 # headless output made by hand can be called anything.
@@ -205,8 +233,15 @@ sync_panel_scale() {
   enable_panel_at "$desired"
 }
 
+# Hyprland reloaded, and that noted for `reload` (above).
+reloaded_once=false
+reload_hyprland() {
+  hyprctl reload >/dev/null 2>&1 || true
+  reloaded_once=true
+}
+
 panel_off() {
-  [[ -n $panel ]] || exit 0
+  [[ -n $panel ]] || return 0
   # Off by hand already, which says more than the clamshell.
   [[ ! -f $manual_flag ]] || return 0
 
@@ -216,7 +251,7 @@ panel_off() {
   local rule="hl.monitor({ output = \"$panel\", disabled = true })"
   if [[ ! -f $clamshell_flag || $(<"$clamshell_flag") != "$rule" ]]; then
     printf '%s\n' "$rule" >"$clamshell_flag"
-    hyprctl reload >/dev/null 2>&1 || true
+    reload_hyprland
   fi
 }
 
@@ -224,7 +259,7 @@ panel_on() {
   local reloaded=false
   if [[ -f $clamshell_flag ]]; then
     rm -f "$clamshell_flag"
-    hyprctl reload >/dev/null 2>&1 || true
+    reload_hyprland
     reloaded=true
     look_again
   fi
@@ -240,8 +275,42 @@ panel_on() {
     # and its panel lit. So this is the lid shutting now, as the bind has it.
     if nova-hw-laptop-closed; then exec nova-caffeine close; fi
     hyprctl dispatch "hl.dsp.dpms({ action = \"enable\", monitor = \"$panel\" })" >/dev/null 2>&1 || true
+    # The lock, where it is up, is told, as nova caffeine open tells it: it
+    # may have darkened every screen, and the panel lit here, a monitor gone
+    # (one in deep sleep once dark, a cable pulled), would stay lit under it
+    # all night, as nothing starts its time to dark again. Told, it lights
+    # its screens and darkens them, the panel too, after that time; with no
+    # lock up it does nothing.
+    nova-shell -q lock wake >/dev/null 2>&1 || true
   fi
 }
+
+# Monitor only, chosen in Settings.
+monitor_only() {
+  local value=""
+  { read -r value <"$plugged_in"; } 2>/dev/null || true
+  [[ $value == monitor-only ]]
+}
+
+# Lit by hand over Monitor only holds for the monitors plugged in then, and
+# for that setting: one plugged in or out, or the setting changed, ends it.
+if [[ -f $lit_by_hand ]]; then
+  kept=""
+  { read -r kept <"$lit_by_hand"; } 2>/dev/null || true
+  if [[ $kept != "$plugged" ]] || ! monitor_only; then rm -f "$lit_by_hand"; fi
+fi
+
+case $action in
+  on)
+    if [[ ! -f $clamshell_flag || -f $manual_flag ]] || ! monitor_only || nova-hw-laptop-closed; then exit 1; fi
+    mkdir -p "${lit_by_hand%/*}"
+    printf '%s\n' "$plugged" >"$lit_by_hand"
+    ;;
+  off)
+    [[ -f $lit_by_hand && ! -f $clamshell_flag ]] || exit 1
+    rm -f "$lit_by_hand"
+    ;;
+esac
 
 # The panel off by hand, or mirrored, for a display that has gone. Each of
 # these acts only while its own flag is there, and may reload.
@@ -251,23 +320,25 @@ if [[ -f $manual_flag || -f $mirror_flag ]]; then
   look_again
 fi
 
-# Monitor only, chosen in Settings.
-monitor_only() {
-  local value=""
-  { read -r value <"$plugged_in"; } 2>/dev/null || true
-  [[ $value == monitor-only ]]
-}
-
 # The panel goes off only where another screen shows the desktop: with the
 # lid shut on a dock, as before; or in Monitor only, for a monitor that
 # lights (above) and that the kernel too has plugged in and on, which a
 # virtual output is not. Mirroring the panel by hand (Super+Ctrl+Alt+Delete)
-# is left as it is. Anything else, a monitor that does not light among it,
-# has the panel on: never no screen at all.
+# has it on, and so does lighting it by hand (on, above). Anything else, a
+# monitor that does not light among it, has the panel on: never no screen at
+# all.
 if nova-hw-clamshell && [[ $other_on == true ]]; then
   panel_off
-elif [[ $monitor_lit == true && ! -f $mirror_flag ]] && monitor_only && nova-hw-external-monitors; then
+elif [[ $monitor_lit == true && ! -f $mirror_flag && ! -f $lit_by_hand ]] && monitor_only && nova-hw-external-monitors; then
   panel_off
 else
   panel_on
 fi
+
+if [[ $action == reload ]] && ! $reloaded_once; then hyprctl reload >/dev/null 2>&1 || true; fi
+
+# The key's answer: whether the panel is now lit, or off.
+case $action in
+  on) [[ ! -f $clamshell_flag ]] ;;
+  off) [[ -f $clamshell_flag ]] ;;
+esac

@@ -69,7 +69,7 @@ The number keys, minus, equals and slash are bound by position (the keys a US ke
 | Super+Shift+Alt+arrows | move the workspace to the display that way |
 | Ctrl+Alt+Tab, Ctrl+Alt+Shift+Tab | the next, previous display |
 | Super+slash, Super+Alt+slash | scale the display up, down |
-| Super+Ctrl+Delete | the laptop's display on or off |
+| Super+Ctrl+Delete | the laptop's display on or off; in Monitor only, on until a monitor is plugged in or out ([Displays](hardware.md#displays)) |
 | Super+Ctrl+Alt+Delete | mirror the laptop's display, or stop |
 | Super+Ctrl+Z, Super+Ctrl+Alt+Z | zoom in, back to normal |
 

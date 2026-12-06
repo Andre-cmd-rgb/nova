@@ -275,8 +275,8 @@ cmd_set() {
   [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || die "no display '$name'"
   live=$(monitors)
   jq -e --arg name "$name" 'any(.[]; .name == $name)' <<<"$live" >/dev/null || die "no display '$name'"
-  # The laptop's panel has its own switch, which also knows about clamshell
-  # mode and mirroring.
+  # The laptop's panel has its own switch, which also knows about Monitor
+  # only and mirroring.
   if [[ $setting == on || $setting == off ]] && [[ $name =~ ^(eDP|LVDS|DSI)- ]]; then
     exec nova-hyprland-monitor-internal "$setting"
   fi

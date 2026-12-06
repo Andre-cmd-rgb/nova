@@ -3,10 +3,12 @@
 # The laptop's panel beside other displays: nova-hyprland-monitor-clamshell
 # turns it off with the lid shut on a dock, or in Monitor only for a monitor
 # that lights, and brings it back at its scale, never leaving no screen at
-# all; nova-hyprland-monitor-internal and -mirror turn it off or mirror it by
-# hand. (The passes as displays come and go are nova-sessiond's, tested in
-# src/session/daemon.) Hyprland is a stub that answers `monitors` from $LIVE
-# and logs every call; the lid and the DRM connectors are directories.
+# all; nova-hyprland-monitor-internal and -mirror (Super+Ctrl+Delete and
+# Super+Ctrl+Alt+Delete) turn it off, light it over Monitor only, or mirror it
+# by hand, through that pass. (The passes as displays come and go are
+# nova-sessiond's, tested in src/session/daemon.) Hyprland is a stub that
+# answers `monitors` from $LIVE and logs every call, and so is the shell's
+# lock; the lid and the DRM connectors are directories.
 
 load ../test_helper
 
@@ -30,6 +32,7 @@ case $1 in
 esac
 exit 0'
   stub nova-notification-send
+  stub nova-shell
   : >"$CALLS"
   export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:/usr/bin"
   toggles=$HOME/.local/state/nova/toggles/hypr
@@ -102,7 +105,8 @@ modeless() { display "$@" | jq -c '.width = 0 | .height = 0'; }
   [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
   [ "$(grep -v '^hyprctl monitors' "$CALLS")" = 'hyprctl reload
 hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 1.5 }); if nova and nova.displays and nova.displays.changed then nova.displays.changed() end
-hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
+hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })
+nova-shell -q lock wake' ]
 }
 
 @test "clamshell: undocked with the lid still shut, the panel is not lit: it is the lid shutting now" {
@@ -230,12 +234,16 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   [ "$status" -eq 0 ]
   [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
   [ "$(grep -v '^hyprctl monitors' "$CALLS")" = 'hyprctl reload
-hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
+hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })
+nova-shell -q lock wake' ]
 }
 
-@test "monitor only: under the lock, the monitor unplugged brings the panel back lit, for the lock to show on" {
-  # The pass asks nothing of the lock: locked or not, the panel comes back.
-  stub nova-shell 'echo "{\"secure\": true}"'
+@test "monitor only: under the lock, the panel back for a monitor gone is the lock's to darken; a pass that moves nothing tells it nothing" {
+  # The lock may have darkened every screen, and the monitor then dropped
+  # out (deep sleep once dark): the panel lit here would stay lit under it
+  # all night. Told, the lock lights its screens and darkens them again in
+  # its time. A wake runs this pass too, from the lock's own waking: that one
+  # finds nothing moved, and says nothing back.
   plugged_in monitor-only
   write_file "$toggles/internal-monitor-clamshell.lua" "$panel_rule"$'\n'
   displays "$(display eDP-1 2 off)"
@@ -244,7 +252,11 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   clamshell
   [ "$status" -eq 0 ]
   [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
-  grep -qxF 'hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' "$CALLS"
+  [ "$(grep -v '^hyprctl monitors' "$CALLS" | tail -n 2)" = 'hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })
+nova-shell -q lock wake' ]
+  : >"$CALLS"
+  clamshell
+  [ "$status" -eq 0 ]
   fails grep -q '^nova-shell' "$CALLS"
 }
 
@@ -258,9 +270,6 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   [ "$status" -eq 0 ]
   [ -e "$toggles/internal-monitor-clamshell.lua" ]
   fails grep -q 'eval\|dispatch\|reload' "$CALLS"
-  # The lid's own command runs this pass (nova caffeine open), after lighting
-  # what is on: the panel, off by its rule, is not.
-  grep -q 'nova-hyprland-monitor-clamshell' "$REPO_ROOT/data/caffeine/nova-caffeine"
 }
 
 @test "monitor only: the lid shut on a dock is the clamshell as before" {
@@ -283,6 +292,139 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   [ "$status" -eq 0 ]
   [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
   fails grep -q 'reload' "$CALLS"
+}
+
+# Monitor only with the lid open, and the panel off for DP-2, lit.
+off_for_monitor() {
+  rm -f "$SCRATCH/after-reload.json"
+  plugged_in monitor-only
+  write_file "$toggles/internal-monitor-clamshell.lua" "$panel_rule"$'\n'
+  displays "$(display eDP-1 2 off)" "$(display DP-2 1 on)"
+  lid open
+  docked
+}
+# What the notifications said, one a line.
+toasts() { sed -n 's/^nova-notification-send -g 󰍹 //p' "$CALLS"; }
+
+@test "monitor only: Super+Ctrl+Delete lights the panel it has off, the passes after leave it lit, and a second press puts it back off" {
+  # A monitor can say it is lit and show nothing (a TV on standby, one off at
+  # its button that still says it is plugged in, a link that failed): the
+  # key is the way back to a screen.
+  off_for_monitor
+  after_reload "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
+  run nova-hyprland-monitor-internal toggle
+  [ "$status" -eq 0 ]
+  [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
+  grep -qxF 'hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' "$CALLS"
+  [ "$(toasts)" = "Laptop display enabled" ]
+  # The passes the reload sets off (nova-sessiond's), a wake, the lid: the
+  # same monitors plugged in, and the panel stays lit.
+  : >"$CALLS"
+  clamshell
+  [ "$status" -eq 0 ]
+  [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
+  fails grep -q reload "$CALLS"
+  after_reload "$(display eDP-1 2 off)" "$(display DP-2 1 on)"
+  : >"$CALLS"
+  run nova-hyprland-monitor-internal toggle
+  [ "$status" -eq 0 ]
+  [ -e "$toggles/internal-monitor-clamshell.lua" ]
+  [ "$(toasts)" = "Laptop display disabled" ]
+  # Neither press is the panel turned off by hand.
+  [ ! -e "$toggles/internal-monitor-disable.lua" ]
+}
+
+@test "monitor only: after Super+Ctrl+Delete, pressed any number of times, Use both has the panel lit" {
+  local presses i
+  for presses in 0 1 2 3; do
+    rm -f "$XDG_RUNTIME_DIR/nova/internal-monitor-lit"
+    off_for_monitor
+    for ((i = 0; i < presses; i++)); do
+      if [ -e "$toggles/internal-monitor-clamshell.lua" ]; then
+        after_reload "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
+      else
+        after_reload "$(display eDP-1 2 off)" "$(display DP-2 1 on)"
+      fi
+      run nova-hyprland-monitor-internal toggle
+      [ "$status" -eq 0 ]
+    done
+    [ ! -e "$toggles/internal-monitor-clamshell.lua" ] || after_reload "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
+    run nova-monitor plugged-in both
+    [ "$status" -eq 0 ]
+    [ ! -e "$toggles/internal-monitor-clamshell.lua" ] || { echo "$presses presses, then Use both: the panel is off"; false; }
+    [ ! -e "$toggles/internal-monitor-disable.lua" ] || { echo "$presses presses, then Use both: the panel is off by hand"; false; }
+  done
+}
+
+@test "monitor only: the panel lit by hand stays so until a monitor is plugged in or out, or the setting changes" {
+  local change
+  for change in unplugged plugged-in setting; do
+    rm -f "$XDG_RUNTIME_DIR/nova/internal-monitor-lit"
+    off_for_monitor
+    after_reload "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
+    run nova-hyprland-monitor-internal toggle
+    [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
+    case $change in
+      unplugged)
+        displays "$(display eDP-1 2 on)"
+        clamshell
+        displays "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
+        ;;
+      plugged-in) displays "$(display eDP-1 2 on)" "$(display DP-2 1 on)" "$(display HDMI-A-1 1 on)" ;;
+      setting)
+        run nova-monitor plugged-in both
+        [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
+        run nova-monitor plugged-in monitor-only
+        ;;
+    esac
+    clamshell
+    [ "$status" -eq 0 ]
+    [ -e "$toggles/internal-monitor-clamshell.lua" ] || { echo "$change: the panel stayed lit"; false; }
+  done
+}
+
+@test "monitor only: Super+Ctrl+Alt+Delete with the panel off lights it for the monitor to mirror, in one reload; stopped, the panel is off again" {
+  off_for_monitor
+  after_reload "$(display eDP-1 2 on)" "$(display DP-2 1 on 0)"
+  run nova-hyprland-monitor-internal-mirror toggle
+  [ "$status" -eq 0 ]
+  [ "$(cat "$toggles/internal-monitor-mirror.lua")" = 'hl.monitor({ output = "DP-2", mode = "preferred", position = "auto", scale = 1, mirror = "eDP-1" })' ]
+  [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
+  [ "$(grep -c '^hyprctl reload' "$CALLS")" -eq 1 ]
+  grep -qxF 'hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' "$CALLS"
+  [ "$(toasts)" = "Mirroring enabled (DP-2)" ]
+  # Stopped: the monitor shows its own picture again, and Monitor only has
+  # the panel off for it.
+  after_reload "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
+  : >"$CALLS"
+  run nova-hyprland-monitor-internal-mirror toggle
+  [ "$status" -eq 0 ]
+  [ ! -e "$toggles/internal-monitor-mirror.lua" ]
+  [ -e "$toggles/internal-monitor-clamshell.lua" ]
+  [ "$(toasts)" = "Mirroring disabled" ]
+}
+
+# nova monitor writes the setting and this pass reads it, each with the
+# file's path and its values: run together, neither can change them alone.
+@test "monitor only: what nova monitor plugged-in sets is what the pass reads" {
+  displays "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
+  after_reload "$(display eDP-1 2 off)" "$(display DP-2 1 on)"
+  lid open
+  docked
+  run nova-monitor plugged-in monitor-only
+  [ "$status" -eq 0 ]
+  [ "$(cat "$toggles/internal-monitor-clamshell.lua")" = "$panel_rule" ]
+  after_reload "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
+  run nova-monitor plugged-in both
+  [ "$status" -eq 0 ]
+  [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
+}
+
+@test "the pass: a wrong action is the usage, before Hyprland is asked" {
+  run nova-hyprland-monitor-clamshell sideways
+  [ "$status" -eq 2 ]
+  [ "$output" = "Usage: nova-hyprland-monitor-clamshell [reload | on | off]" ]
+  [ ! -s "$CALLS" ]
 }
 
 # Never no screen at all. For each setting, with the lid open, and the panel
@@ -434,7 +576,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable" })' ]
   grep -qF "Mirroring enabled (DP-2)" "$CALLS"
   run nova-hyprland-monitor-internal-mirror toggle
   [ ! -e "$toggles/internal-monitor-mirror.lua" ]
-  grep -qF "Extended mode restored" "$CALLS"
+  grep -qF "Mirroring disabled" "$CALLS"
 }
 
 @test "internal and mirror: a wrong action is the usage, before Hyprland is asked" {
