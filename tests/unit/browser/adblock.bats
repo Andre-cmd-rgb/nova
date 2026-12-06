@@ -440,12 +440,18 @@ png_size() { # file
 }
 
 # It runs no script in pages and sends nothing anywhere: no content script
-# but stylesheets, no API that sends in its code, and its pages and service
-# worker may connect to nothing (tools/adblock-check tries, in Chrome).
-@test "the extension has no way to send anything" {
+# but stylesheets, in the manifest or put in while Chrome runs, no API that
+# sends in its code, and its pages and service worker may connect to nothing
+# (tools/adblock-check tries, in Chrome).
+@test "the extension runs no script in pages and has no way to send anything" {
   build "$SCRATCH/out"
   local ext=$SCRATCH/out/extension
   [ "$(jq '[.content_scripts[] | select(has("js"))] | length' "$ext/manifest.json")" -eq 0 ]
+  # The scripting API puts stylesheets in (insertCSS, content scripts of css
+  # alone), never a script: no executeScript, no js in what
+  # registerContentScripts or updateContentScripts takes.
+  run grep -nE '\bexecuteScript\b|(^|[^A-Za-z0-9_$."'"'"'])js *:|["'"'"']js["'"'"'] *:' "$REPO_ROOT"/src/adblock/extension/*.js
+  [ "$status" -eq 1 ]
   run grep -nE '\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|RTCPeerConnection|WebTransport)\b' \
     "$REPO_ROOT"/src/adblock/extension/*.js "$REPO_ROOT"/src/adblock/extension/*.html
   [ "$status" -eq 1 ]
