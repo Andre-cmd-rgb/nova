@@ -2,7 +2,8 @@ pragma Singleton
 import QtQuick
 import Quickshell
 
-// The boot's own lock, as the shell's parts need to know it.
+// The boot's own lock, as the shell's parts need to know it, and what the
+// lock needs to hear from them.
 QtObject {
   // Whether the boot's own lock is still to come. A session nobody signed into
   // (greetd's autologin, NOVA_LOGIN other than "password") is locked before
@@ -35,4 +36,9 @@ QtObject {
   // read back from the runtime folder in a shell started again, and it stays
   // set: a later lock leaves the keyring open.
   property bool unlocked: Quickshell.env("NOVA_LOGIN") === "password"
+
+  // Said by Settings once a finger is added or removed: the lock keeps
+  // whether one is enrolled rather than ask fprintd at every lock, and asks
+  // again then (plugins/lock/Service.qml).
+  signal fingersChanged()
 }

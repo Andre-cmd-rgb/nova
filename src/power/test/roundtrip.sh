@@ -44,7 +44,7 @@ DAEMON_FIRMWARE=$T/dfirmware
 GPU_MANUAL=$T/gpu-manual
 GPU_MANUAL_OFF=$T/gpu-manual-off
 GPU_MODE_FILE=$T/gpu-mode
-POWER_SOURCE_STATE=$T/source
+POWER_SOURCE_STATE=$T/source POWER_EVENT=$T/power-event
 RUNTIME_PM_STATE=$T/runtime-pm
 USB_PM_STATE=$T/usb-pm
 USBHID_IGNORELED=$T/ignoreled
@@ -446,14 +446,26 @@ chk "card nodes alone"                 "$(gpu_drm_nodes card | tr '\n' ' ')" \
 
 # fuser is shadowed to put holders on the card node and nowhere else — the
 # exact shape that declined every two minutes for five hours on 2026-09-04.
-fuser() { case $1 in */card0) echo ' 814 1393' ;; *) return 1 ;; esac; }
+fuser() { local node; for node; do case $node in */card0) echo ' 814 1393' ;; esac; done; }
 chk "card-node holders do not veto"    "$(gpu_consumers)" ""
 chk "  and are still named on failure" "$(gpu_users)" "814 1393 "
 
 # A holder on the render node is a real user, and switching off underneath it
 # is the thing this tool must not do.
-fuser() { case $1 in */renderD128) echo ' 40094' ;; *) return 1 ;; esac; }
+fuser() { local node; for node; do case $node in */renderD128) echo ' 40094' ;; esac; done; }
 chk "render-node holder vetoes"        "$(gpu_consumers)" "40094 "
+
+# fuser is asked once for every node, as the real one is: a run walks every
+# process's open files (25 ms on the P1), and status ran it once a node. A
+# PID on two nodes is named once, in order.
+fuser() {
+  local node
+  echo call >>"$T/fuser-calls"
+  for node; do case $node in */card0) echo ' 1393 814' ;; */renderD128) echo ' 1393' ;; esac; done
+}
+: >"$T/fuser-calls"
+chk "holders of two nodes, each once"  "$(gpu_users)" "814 1393 "
+chk "  by one fuser for both"          "$(wc -l <"$T/fuser-calls")" 1
 unset -f fuser
 
 # A connector directory is not a node. Listing card0-DP-1 would hand fuser a
@@ -658,6 +670,35 @@ display disconnected
 sleep() { echo tick >>"$T/ticks"; (($(wc -l <"$T/ticks") == 6)) && display connected; return 0; }
 : >"$T/ticks"
 chk "its display, after the hub, is waited for" "$(usb_c_settle)" "the charger on USB-C is a desk: its hub and a display showed after 0.6 s"
+# At boot nvidia-drm keeps the desk's display, on the discrete card's DP-5,
+# "unknown" until something asks: the run asks the card's connectors first,
+# once its driver has registered it, and the desk is there at once. Every
+# boot at a desk waited the full 2 s for it (2026-12-06), then had the
+# battery's policy before the plugged-in one. A card not registered yet is
+# not waited for here, nor asked; nor by anyone but root.
+had_card=0; [[ -e $SYS_PCI/$NVIDIA_PCI ]] && had_card=1
+root_was=$(declare -f as_root); probe_was=$(declare -f gpu_connector_probe)
+mkdir -p "$SYS_PCI/$NVIDIA_PCI/drm/card0"
+ln -sfn "$DRM/card0-DP-5" "$SYS_PCI/$NVIDIA_PCI/drm/card0/card0-DP-5"
+as_root() { return 0; }
+gpu_connector_probe() { echo "probe ${1##*/}" >>"$T/acted"; display connected; }
+sleep() { echo tick >>"$T/ticks"; }
+rm -f "$POWER_SOURCE_STATE"; display unknown; : >"$T/ticks"; : >"$T/acted"
+chk "at boot, a desk's display on the dGPU asked for: no wait" "$(usb_c_settle)" "the charger on USB-C is a desk: its hub and a display showed after 0.0 s"
+chk "  none"                                   "$(wc -l <"$T/ticks")" 0
+chk "  its connectors asked once"              "$(cat "$T/acted")" "probe card0-DP-5"
+display unknown; : >"$T/ticks"; : >"$T/acted"
+rm "$SYS_PCI/$NVIDIA_PCI/drm/card0/card0-DP-5"; rmdir "$SYS_PCI/$NVIDIA_PCI/drm/card0"
+chk "  its driver not there yet: the wait"     "$(usb_c_settle)" ""
+chk "  of two seconds"                         "$(wc -l <"$T/ticks")" 20
+chk "  and nothing asked"                      "$(cat "$T/acted")" ""
+mkdir -p "$SYS_PCI/$NVIDIA_PCI/drm/card0"
+ln -sfn "$DRM/card0-DP-5" "$SYS_PCI/$NVIDIA_PCI/drm/card0/card0-DP-5"
+eval "$root_was"; : >"$T/ticks"
+chk "  not root: nothing asked"                "$(usb_c_settle; cat "$T/acted")" ""
+eval "$probe_was"
+rm -rf "${SYS_PCI:?}/${NVIDIA_PCI:?}/drm"; ((had_card)) || rm -rf "${SYS_PCI:?}/${NVIDIA_PCI:?}"
+echo battery >"$POWER_SOURCE_STATE"; display connected
 # A charger there at the last run is not waited for again: a brick's run at
 # a resume, or at another charger's plug event, is the battery's at once
 # (recheck172's P4). Each run puts down the ports that take power in.
@@ -738,11 +779,17 @@ on_bind() { # device -> the runs it started
   paste -sd, "$T/usb-c-runs" 2>/dev/null
 }
 typec_port 0 '[sink]'; typec_port 1 '[source]'; plug 1 1; echo battery >"$POWER_SOURCE_STATE"
+rm -f "$POWER_EVENT"
 chk "a hub's bind on a USB-C port runs the policy again" "$(on_bind 3-4)" "--no-block start nova-power.service"
+# By the event's file first, which nova-power.path starts the policy for
+# while it is there: a start alone, merged into a run under way, was lost.
+chk "  and puts down the event, for a run under way" "$([[ -e $POWER_EVENT ]] && echo there)" there
+rm -f "$POWER_EVENT"
 chk "  a device behind it does not"            "$(on_bind 3-4.1)" ""
 chk "  nor a USB stick on that port"           "$(on_bind 3-9)" ""
 chk "  nor one on the other port"              "$(on_bind 3-2)" ""
 chk "  nor a hub on a port giving power out"   "$(on_bind 3-5)" ""
+chk "  none puts down the event"               "$([[ -e $POWER_EVENT ]] && echo there)" ""
 echo ac >"$POWER_SOURCE_STATE"
 chk "  nor one on the plugged-in policy"       "$(on_bind 3-4)" ""
 echo battery >"$POWER_SOURCE_STATE"; plug 0 0
@@ -1476,6 +1523,20 @@ gpu_consumers() { :; }; eval "$name_pids_was"; rm -f "$DGPU_HELD"; gpu_off >/dev
 eval "$probe_was"
 udevadm() { [[ $1 != trigger && $1 != settle ]] || echo "udevadm $*" >>"$T/acted"; }
 rm -f "$T/retry"; GPU_SETTLE=''
+# On, the same: a card its driver has not registered has no connectors to
+# find a display on, and the desktop would start without it, a monitor on it
+# dark. The retry comes back for it, five runs at most, and the count goes
+# once the card is registered.
+connectors disconnected; rm -rf "${SYS_PCI:?}/$NVIDIA_PCI/drm"; rm -f "$DGPU_DISPLAY"
+udevadm() { [[ $1 != trigger && $1 != settle ]] || echo "udevadm $*" >>"$T/acted"; [[ $1 != settle ]]; }
+for run in 1 2 3 4 5 6; do GPU_SETTLE=''; gpu_on >/dev/null; done
+chk "on, the card unregistered: looked for again later" "$(head -1 "$T/retry" 2>/dev/null)" retry
+chk "  five runs at most"                  "$(wc -l <"$T/retry" 2>/dev/null)" 5
+rm -f "$T/retry"; GPU_SETTLE=''; connectors disconnected
+gpu_on >/dev/null
+chk "  registered: no retry, the count gone" "$(cat "$T/retry" 2>/dev/null)|$([[ -e $DGPU_UNSETTLED ]] && echo left)" "|"
+udevadm() { [[ $1 != trigger && $1 != settle ]] || echo "udevadm $*" >>"$T/acted"; }
+rm -f "$T/retry" "$GPU_MANUAL" "$GPU_MANUAL_OFF" "$DGPU_DISPLAY"; GPU_SETTLE=''; acted >/dev/null
 
 # An off by hand refused for a display is a failure, said, and leaves the
 # hand's marks as they were: an off kept until the next plug-in would take

@@ -47,7 +47,13 @@
 #                                    started once, in a runtime folder of
 #                                    its own, which the tests reach by its
 #                                    socket's whole path, and swaymsg by
-#                                    SWAYSOCK's; a machine without sway
+#                                    SWAYSOCK's, and started anew, in a
+#                                    folder of its own again, after a test
+#                                    on it fails: what that test left (a
+#                                    session lock left up, which outlives
+#                                    its client and holds every screen)
+#                                    fails no test after it; a machine
+#                                    without sway
 #                                    skips such a test, saying so, and one
 #                                    whose sway gives no display fails it
 #   // scale: 1.6                    with platform: wayland, sway's screen
@@ -153,8 +159,7 @@ if (($(printf %s "$longest" | wc -c) > 106)); then
   echo "qml tests: the scratch folder's path is too long ($work): Quickshell's socket in a test's runtime folder, as $longest, would pass the 106 bytes Qt takes for a socket's path; set TMPDIR to a shorter folder" >&2
   exit 2
 fi
-mkdir -p "$work/sway" "$work/shell" "$work/bin" "$work/default"
-chmod 700 "$work/sway"
+mkdir -p "$work/shell" "$work/bin" "$work/default"
 # No Hyprland here, on a desktop or in CI: what asks it (Style's rounding and
 # gaps) gets the answer it gets without a session, whether or not hyprctl is
 # installed. Such stand-ins for every test live in a folder of their own, on
@@ -191,28 +196,50 @@ cat >"$work/bus.conf" <<EOF
 EOF
 
 # Starts sway on its headless backend, the way tools/shell-smoke does, in a
-# runtime folder of its own (the tests' are made anew for each), and sets
-# <socket> to the display it opened and <ipc> to the path swaymsg reaches
-# it by (SWAYSOCK, as a test's runtime folder has no sway-ipc.*.sock);
-# false when it gives none, and then it is not asked again.
-socket='' ipc='' no_display=0
+# runtime folder of its own (the tests' are made anew for each, and so is
+# sway's, each time it starts: no socket an earlier one left is found), and
+# sets <socket> to the display it opened and <ipc> to the path swaymsg
+# reaches it by (SWAYSOCK, as a test's runtime folder has no
+# sway-ipc.*.sock); false when it gives none, and then it is not asked again.
+socket='' ipc='' no_display=0 sway_dir='' sways=0
 start_compositor() {
   [[ -z $socket ]] || return 0
   ((!no_display)) || return 1
+  sways=$((sways + 1))
+  sway_dir=$work/sway.$sways
+  mkdir -m 700 "$sway_dir"
   printf 'output HEADLESS-1 resolution 1280x720\ndefault_border none\n' >"$work/sway.conf"
-  env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK XDG_RUNTIME_DIR="$work/sway" WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
+  env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK XDG_RUNTIME_DIR="$sway_dir" WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
     sway -c "$work/sway.conf" >"$work/sway.log" 2>&1 &
   compositor=$!
   local i
   for ((i = 0; i < 100; i++)); do
-    socket=$(find "$work/sway" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | head -n 1)
-    ipc=$(find "$work/sway" -maxdepth 1 -type s -name 'sway-ipc.*.sock' | head -n 1)
+    socket=$(find "$sway_dir" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | head -n 1)
+    ipc=$(find "$sway_dir" -maxdepth 1 -type s -name 'sway-ipc.*.sock' | head -n 1)
     [[ -z $socket || -z $ipc ]] || return 0
     sleep 0.1
   done
   kill "$compositor" 2>/dev/null || true
   socket='' ipc='' compositor='' no_display=1
   return 1
+}
+
+# Ends sway, after a test on it failed: the next test on its screen starts
+# another (start_compositor). A session lock the test left up, which the
+# protocol keeps after its client is gone, holding every screen, failed
+# three tests on sway after lock-fingerprint-test in CI, none of them with a
+# fault of its own. Two seconds to end, then it is killed.
+stop_compositor() {
+  [[ -n $compositor ]] || return 0
+  kill "$compositor" 2>/dev/null || true
+  local i
+  for ((i = 0; i < 20; i++)); do
+    kill -0 "$compositor" 2>/dev/null || break
+    sleep 0.1
+  done
+  kill -KILL "$compositor" 2>/dev/null || true
+  wait "$compositor" 2>/dev/null || true
+  socket='' ipc='' compositor=''
 }
 
 # A test this machine cannot run: skipped, saying why, or failed under
@@ -265,7 +292,7 @@ for test in "${tests[@]}"; do
       failed=1
       continue
     fi
-    display=(QT_QPA_PLATFORM=wayland WAYLAND_DISPLAY="$work/sway/$socket" SWAYSOCK="$ipc" LIBGL_ALWAYS_SOFTWARE=1)
+    display=(QT_QPA_PLATFORM=wayland WAYLAND_DISPLAY="$sway_dir/$socket" SWAYSOCK="$ipc" LIBGL_ALWAYS_SOFTWARE=1)
   else
     display=(QT_QPA_PLATFORM=offscreen)
   fi
@@ -363,6 +390,7 @@ for test in "${tests[@]}"; do
     grep -E '(ok|FAIL) ' <<<"$log" | sed -E 's/^.*(scene|qml): /  /' || true
     [[ -z $problems ]] || grep -vE '(ok|FAIL) ' <<<"$problems" | sed 's/^/  /' || true
     failed=1
+    [[ ${platform:-offscreen} != wayland ]] || stop_compositor
   else
     echo "ok   $name ($(grep -c 'ok   ' <<<"$log") checks)"
   fi

@@ -10,7 +10,7 @@
 //!
 //! 1. It waits, asleep, on the sockets Hyprland handed over. A connection
 //!    waits in the socket's queue, where the kernel keeps it.
-//! 2. With the first one it becomes Xwayland (the next one on PATH), given
+//! 2. With the first app's it becomes Xwayland (the next one on PATH), given
 //!    `-noreset` and one more socket, `-initfd`, at
 //!    $XDG_RUNTIME_DIR/nova/xwayland-N.init.
 //!    Xwayland listens there at once, and on the apps' sockets only when
@@ -30,6 +30,17 @@
 //! It says in the session's journal which app woke it (its name, pid,
 //! parent and program), asked of the kernel before Xwayland takes the
 //! connection (waker.rs).
+//!
+//! A GPU process of Chromium's on Wayland (Chrome's, Brave's, an Electron
+//! app's) connects as it starts only to ask for NVIDIA's own X driver, which
+//! no Xwayland has, and woke the X server for the whole session with every
+//! browser opened. While the X server sleeps its connection is closed, the
+//! question fails as it would have failed with the server there, and the
+//! starter sleeps on, saying so in the journal ("not woken by"). Only the
+//! connection first in a queue is ever taken, and only once the kernel has
+//! named the process that made it: an app's is left for Xwayland, and so is
+//! one nobody can name (its app gone before it was asked, a kernel without
+//! unix_diag), which starts the X server as an app's does.
 //!
 //! While it waits, $XDG_RUNTIME_DIR/nova/xwayland-N.wait says so:
 //! nova-hyprland-x11-scale then writes the settings down and wakes nothing.
@@ -82,6 +93,9 @@ const F_SETFL: i32 = 4;
 const O_NONBLOCK: i32 = 0o4000;
 const PR_SET_PDEATHSIG: i32 = 1;
 const SIGTERM: u64 = 15;
+const SOCK_CLOEXEC: i32 = 0o2000000;
+const SOL_SOCKET: i32 = 1;
+const SO_PEERCRED: i32 = 17;
 
 extern "C" {
     fn poll(fds: *mut PollFd, count: u64, timeout: i32) -> i32;
@@ -91,6 +105,8 @@ extern "C" {
     fn prctl(option: i32, argument: u64, a3: u64, a4: u64, a5: u64) -> i32;
     fn getppid() -> i32;
     fn close(fd: i32) -> i32;
+    fn accept4(fd: i32, address: *mut u8, length: *mut u32, flags: i32) -> i32;
+    fn getsockopt(fd: i32, level: i32, name: i32, value: *mut u8, length: *mut u32) -> i32;
     fn _exit(code: i32) -> !;
 }
 
@@ -235,12 +251,13 @@ fn real_xwayland() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/usr/bin/Xwayland"))
 }
 
-/// The EGL drivers an app gets: a card Hyprland was started with for a
-/// display plugged into it brings that card's driver into Hyprland's
-/// environment alone (nova-hw-desktop-gpus), with the session's list beside
-/// it. Hyprland starts this before its session hands that list back
-/// (data/hypr/autostart.lua), and the X server is an app's: NVIDIA's EGL in
-/// it would hold a discrete card awake for the whole session.
+/// The EGL drivers an app gets: the driver of a card that is Hyprland's alone
+/// (one it was started with for a display plugged into it, or one the session
+/// names itself after another card) is in Hyprland's environment only, with
+/// the apps' list beside it (nova-hw-desktop-gpus). Hyprland starts this
+/// before its session hands that list on (data/hypr/autostart.lua), and the X
+/// server is an app's: NVIDIA's EGL in it would hold a discrete card awake for
+/// the whole session.
 fn apps_egl_vendors() -> Option<OsString> {
     env::var_os("NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES").filter(|list| !list.is_empty())
 }
@@ -325,6 +342,93 @@ fn wait_for_an_app(listen: &[RawFd], compositor: Option<RawFd>) -> bool {
             return false;
         }
     }
+}
+
+/// The pid of the process that made this connection, as the kernel has it.
+fn peer(connection: RawFd) -> Option<u32> {
+    // struct ucred: pid, uid, gid.
+    let mut credentials = [0u32; 3];
+    let mut length = std::mem::size_of_val(&credentials) as u32;
+    let found = unsafe {
+        getsockopt(
+            connection,
+            SOL_SOCKET,
+            SO_PEERCRED,
+            credentials.as_mut_ptr().cast(),
+            &mut length,
+        )
+    };
+    (found == 0 && credentials[0] != 0).then_some(credentials[0])
+}
+
+/// Closes, while the X server sleeps, each connection first in a queue that
+/// comes from a GPU process of Chromium's on Wayland (waker.rs): it opens X
+/// only to ask for NVIDIA's own X driver, which no Xwayland has, so the
+/// answer is no either way. Its XOpenDisplay fails at once, and the browser
+/// goes on as it would with the X server there. Only what waits first is
+/// taken, the connection `accept` takes next, and only once <first> (the
+/// kernel, waker::first) has said whose it is. Sleep on (true) only with
+/// every queue empty, as poll finds it; start the X server (false) for any
+/// other connection first in a queue, an app's or one nobody can name (its
+/// app gone, or a kernel that cannot say), which is left for Xwayland.
+fn turn_away_gpu_processes(
+    listen: &[RawFd],
+    told: &mut Vec<u32>,
+    first: impl Fn(RawFd) -> waker::First,
+) -> bool {
+    for &socket in listen {
+        // Whether a connection waits is poll's to say, not the kernel's
+        // list: one left in a queue would wake the next poll at once, and
+        // the starter would spin with the server asleep.
+        while waits(socket) {
+            let pids = match first(socket) {
+                waker::First::Held(pids)
+                    if pids.iter().all(|pid| waker::draws_on_wayland_alone(*pid)) =>
+                {
+                    pids
+                }
+                _ => return false,
+            };
+            let connection = unsafe {
+                accept4(
+                    socket,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    SOCK_CLOEXEC,
+                )
+            };
+            if connection < 0 {
+                return false;
+            }
+            let made_by = peer(connection);
+            unsafe { close(connection) };
+            // Taken in the order the kernel listed it, so never another's.
+            let Some(pid) = made_by.filter(|pid| pids.contains(pid)) else {
+                say("a connection taken as a GPU process's was not one; the X server starts");
+                return false;
+            };
+            if !told.contains(&pid) {
+                told.push(pid);
+                say(&format!(
+                    "not woken by {}: a GPU process on Wayland, asking X only for NVIDIA's driver",
+                    waker::describe(pid)
+                ));
+            }
+        }
+    }
+    true
+}
+
+/// Whether a connection waits in the queue of the listening socket, asked at
+/// once. Where poll fails, perhaps: what is first in the queue decides.
+fn waits(socket: RawFd) -> bool {
+    let mut fd = PollFd {
+        fd: socket,
+        events: POLLIN,
+        revents: 0,
+    };
+    let ready = unsafe { poll(&mut fd, 1, 0) };
+    ready < 0 || (ready > 0 && fd.revents & POLLIN != 0)
 }
 
 /// The settings pass for a new X server, given until <deadline>: whether it
@@ -450,9 +554,15 @@ fn main() {
         // Gone with the compositor: told by the kernel when it ends, and by
         // its end of the Wayland socket closing.
         unsafe { prctl(PR_SET_PDEATHSIG, SIGTERM, 0, 0, 0) };
-        if !wait_for_an_app(&plan.listen, compositor) {
-            let _ = fs::remove_file(waiting);
-            process::exit(0);
+        let mut told = Vec::new();
+        loop {
+            if !wait_for_an_app(&plan.listen, compositor) {
+                let _ = fs::remove_file(waiting);
+                process::exit(0);
+            }
+            if !turn_away_gpu_processes(&plan.listen, &mut told, waker::first) {
+                break;
+            }
         }
         // Said in the session's journal, so an app that wakes the server
         // with no X11 window to show for it is found at once.
@@ -550,6 +660,32 @@ mod tests {
 
     fn arguments(text: &str) -> Vec<OsString> {
         text.split_whitespace().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn a_connection_in_a_queue_is_never_slept_on_whatever_the_kernel_lists() {
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::{SocketAddr, UnixStream};
+        let name = format!("nova-xwayland-queue-{}", process::id());
+        let address = SocketAddr::from_abstract_name(name).unwrap();
+        let listener = UnixListener::bind_addr(&address).unwrap();
+        let listen = [listener.as_raw_fd()];
+        let mut told = Vec::new();
+        // Nothing waits: sleep on, and nothing is asked.
+        assert!(turn_away_gpu_processes(&listen, &mut told, |_| {
+            panic!("asked of an empty queue")
+        }));
+        // Something waits that the kernel lists as nothing, or that nobody
+        // can name: the X server starts, and the connection is left for it.
+        let _app = UnixStream::connect_addr(&address).unwrap();
+        assert!(!turn_away_gpu_processes(&listen, &mut told, |_| {
+            waker::First::Nobody
+        }));
+        assert!(!turn_away_gpu_processes(&listen, &mut told, |_| {
+            waker::First::Unknown
+        }));
+        assert!(waits(listener.as_raw_fd()));
+        assert!(told.is_empty());
     }
 
     #[test]

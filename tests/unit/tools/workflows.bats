@@ -174,8 +174,9 @@ STRICT_TESTS=(
   "tests/unit/cli/x11-scale.bats|socat"
   "tests/unit/hardware/dgpu-display.bats|systemd" # udevadm
   "tests/unit/hardware/hid-config.bats|systemd" # udevadm
-  "tests/unit/hardware/hw.bats|shellcheck"
+  "tests/unit/hardware/hw.bats|shellcheck systemd" # systemd-analyze
   "tests/unit/hardware/packages.bats|pacman"
+  "tests/unit/hardware/power-path.bats|systemd"
   "tests/unit/hardware/profiles.bats|glibc en_US.UTF-8 acl" # setfacl
   "tests/unit/hardware/udev.bats|systemd"
   "tests/unit/installer/install.bats|pacman libarchive"
@@ -198,6 +199,7 @@ STRICT_TESTS=(
   "tests/unit/session/session-profile.bats|bash" # useradd's login shell, builder's
   "tests/unit/session/shader-cache.bats|flatpak" # flatpak's own override file
   "tests/unit/session/system-account.bats|systemd"
+  "tests/unit/session/tpm2-measure.bats|systemd"
   "tests/unit/session/unit-order.bats|systemd"
   "tests/unit/session/xdg-utils.bats|xdg-utils"
   "tests/unit/shell/alloc.bats|rust quickshell sway mesa" # quickshell links jemalloc; sway, and mesa's llvmpipe, draw the shell's shaders
