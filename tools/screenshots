@@ -8,10 +8,10 @@
 # into it (`make install-wallpapers DESTDIR=<dir>`); the doc pictures go to
 # docs/images unless --out names another folder. Every picture is of Nova over
 # its own wallpapers, the tree's /usr/share/nova/wallpapers. --background is
-# the picture behind the opening desktop: the wallpaper the site opens on, the
-# first of site/wallpapers/list (adaptive.jpg), or another JPEG, PNG or SVG
-# named here. Nova over it is in the adaptive theme's dark mode, as the site
-# opens: the opening desktop (docs/images/desktop.jpg) is three terminals
+# the picture behind the opening desktop: the wallpaper the site opens on on a
+# dark system, the first of site/wallpapers/list (adaptive.jpg), or another
+# JPEG, PNG or SVG named here. Nova over it is in the adaptive theme's dark
+# mode: the opening desktop (docs/images/desktop.jpg) is three terminals
 # Hyprland tiles, running btop, fastfetch and cmatrix. The README's four
 # pictures under it (docs/images/readme-*.jpg) are the menu, the Calendar,
 # the App Center and Quick Look of the doc pictures, each cropped to its
@@ -25,8 +25,9 @@
 # its scenes (the opening desktop, the menu, the Calendar, the Calculator,
 # Quick Look, the App Center, three pages of Settings and the terminal with
 # Settings at Appearance) in each of its looks, the adaptive theme over each
-# wallpaper <dir>/list names (the first, which it opens on, dark and light,
-# the others in the mode Nova picks for them). Each is the scene's windows
+# wallpaper <dir>/list names, in the mode Nova picks for it, as the page
+# shows it (it opens on a dark ground on a dark system, on a pale one on a
+# light system). Each is the scene's windows
 # and bar alone, with how much of the background shows through them, into
 # --site-out (default site/images) as looks/<look>/<scene>.webp, which the
 # page lays over its own copy of the wallpaper. Into <dir> it writes those
@@ -96,8 +97,8 @@ root=$(cd "$root" && pwd)
 # `make install-wallpapers`.
 nova_walls=${root%/}/usr/share/nova/wallpapers
 # The site's wallpapers, in its order (site/wallpapers/list, or --wallpapers'
-# list): the first is the one it opens on, the background of the opening
-# desktop.
+# list): the first is the one it opens on on a dark system, the background of
+# the opening desktop.
 site_list=${wallpapers:-$here/site/wallpapers}/list
 [[ -f $site_list ]] || { echo "screenshots: no list of the site's wallpapers, $site_list" >&2; exit 2; }
 site_walls=()
@@ -1117,14 +1118,14 @@ for name in "${wallpaper_list[@]}" "${themes[@]}" "${features[@]#*=}"; do
 done
 
 # The landing page's looks and scenes (--wallpapers): it shows each scene in
-# each look a visitor can pick, the adaptive theme over one of its wallpapers:
-# the opening one dark and light, as the page wears it on a dark and a light
-# system, every other one in the mode Nova picks for it. Each scene is shot
-# over a black background and a white one, which the shell shows by its IPC.
+# each look a visitor can pick, the adaptive theme over one of its wallpapers
+# in the mode Nova picks for it, as Nova would show it, whatever the
+# visitor's system: never a light theme over a dark ground, nor a dark one
+# over a pale ground. Each scene is shot over a black background and a white
+# one, which the shell shows by its IPC.
 looks=() scenes=()
 if [[ -n $wallpapers ]]; then
-  looks=("$backdrop-dark:$backdrop:dark" "$backdrop-light:$backdrop:light")
-  for name in "${wallpaper_list[@]:1}"; do
+  for name in "${wallpaper_list[@]}"; do
     looks+=("$name:$name:auto")
   done
   scenes=(menu calendar calculator quicklook store)
@@ -1733,9 +1734,9 @@ session() {
   }
 
   # The opening desktop: tiled terminals running btop, fastfetch and cmatrix.
-  # Over BACKDROP, in the adaptive theme's dark mode as the site opens,
-  # whichever mode Nova would pick for the wallpaper; in --wallpapers mode, then
-  # in each of the landing page's looks, the scene the page opens on.
+  # Over BACKDROP, in the adaptive theme's dark mode, as the site opens on a
+  # dark system; in --wallpapers mode, then in each of the landing page's
+  # looks, the scene the page opens on.
   local over='' look scene
   nova-theme adaptive dark >/dev/null 2>&1 || true
   sleep 1.2
@@ -1762,7 +1763,7 @@ session() {
       nova-session-pgrep --signal CONT -x btop || true
       matrix CONT
     done
-    look_set "$BACKDROP-dark:$BACKDROP:dark"
+    look_set "$BACKDROP:$BACKDROP:dark"
   fi
   desk_close
 
@@ -1775,10 +1776,6 @@ session() {
   ipc shell hide nova.settings >/dev/null || true
   close_term
   pointed=()
-
-  # The adaptive palettes for BACKDROP (dark and light).
-  nova-theme palette "$HOME/backgrounds/$BACKDROP.png" dark >"$WORK/shots/palette-dark.toml" 2>/dev/null || true
-  nova-theme palette "$HOME/backgrounds/$BACKDROP.png" light >"$WORK/shots/palette-light.toml" 2>/dev/null || true
 
   # Every other picture in the mode Nova picks for its wallpaper.
   nova-theme adaptive auto >/dev/null 2>&1 || true
@@ -2104,19 +2101,6 @@ if [[ -n $wallpapers ]]; then
     rm -f "$copy"
   done
   "$here/tools/site-palettes" --root "$root" --dir "$wallpapers"
-fi
-
-# The adaptive theme's palettes over the opening background, dark and light,
-# when running standalone without --wallpapers (otherwise site-palettes already
-# wrote them into --wallpapers).
-if [[ -z $wallpapers ]]; then
-  for mode in dark light; do
-    palette=$work/shots/palette-$mode.toml
-    grep -q '^background = ' "$palette" 2>/dev/null || continue
-    { printf '# The adaptive theme'\''s %s colors over %s, as `nova theme palette` gives them.\n' "$mode" "${background##*/}"
-      printf '# Written by tools/screenshots; tools/build-site draws the site'\''s adaptive theme with it.\n'
-      grep -v '^#' "$palette"; } >"$out/$backdrop.$mode.colors.toml"
-  done
 fi
 
 # The README's pictures below the first: the window of four of the docs'
