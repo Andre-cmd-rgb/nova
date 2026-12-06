@@ -1536,7 +1536,8 @@ declining, as the desktop Andre had set up by hand held the card.
 `nova-power` now asks the card's connectors before it takes the card off
 (`gpu_displays`: as root, `detect` into each `status` first, as `nvidia-drm`
 learns a connector's state only when something probes it; a writeback
-connector has no monitor). A connector counts as a display with the
+connector has no monitor; not on a card the desktop draws on, which asks
+them itself, fact 65). A connector counts as a display with the
 display's EDID too, by the one check a desk's input is kept awake by as well
 (`external_display_connected`, src/power/README.md): a travel hub's HDMI
 converter on USB-C can say `connected` with nothing in its port, and no EDID
@@ -1778,9 +1779,11 @@ wait is only at the lowest tier and 10 °C under anything that acts.
 **65. Every plug, unplug and wake of the monitor on the NVIDIA card froze the
 desktop 3 s: the flip-done event waited behind a lock.** On 2026-12-06
 (rc.18, driver 620.85.02, the L27h-4A on DP-5 through the dock) each of them
-logged `nv_drm_atomic_commit … Flip event timeout on head 0`, the WARN for
-the late event (`nvidia-drm-crtc.h:371`, `nv_flip == NULL`) 0.05–3 ms
-after it, and the next hotplug uevent within 0.3 s. A blocking modeset
+logged `nv_drm_atomic_commit … Flip event timeout on head 0`, then the WARN
+for the late event (`nvidia-drm-crtc.h:371`, `nv_flip == NULL`), and the
+next hotplug uevent within 0.3 s. The WARN came 0.07–3.2 ms after the
+timeout five times, 103 ms after it at the 22:34:37 plug, and 341–422 ms
+after it at the three timeouts as a sleep began. A blocking modeset
 (Hyprland's disable of the unplugged output, its modeset of the plugged one)
 holds the connector lock until its flip event comes. NVKMS hands its events
 to nvidia-drm one at a time on one kthread, and the display's change before
@@ -1789,16 +1792,32 @@ connector held while it waited for the connector lock: the flip event sat
 behind it until the 3 s timeout. The program was `nova-power`, whose
 `echo detect` into each connector's status lands 8 ms after each timeout.
 
-- **The fix is in two places.** `packaging/nvidia-open-nova` patches
-  nvidia-drm to look the display up without the mode lock (any program's
-  probe is then harmless), and `nova-power` no longer probes a card whose
-  display node the desktop holds (`gpu_kms_held`).
+- **The fix, to be confirmed on the P1.** `nova-power` no longer probes a
+  card the desktop draws on (`gpu_desktop_on_card`: a Hyprland that holds
+  the card's display node and was started on that card), and reads only
+  each connector's status there, not its EDID, which the kernel shows under
+  the same mode lock. The desktop asks those connectors itself at every
+  plug. A card the desktop does not draw on is probed as before, whoever
+  holds its node (systemd, logind and aquamarine hold it all session, fact
+  48). This was checked against the driver's source and the logs, not yet
+  on the P1: `nova display-timing` and `journalctl -b -k -g 'Flip event
+  timeout'` after an unplug, a plug and a sleep will tell.
+- **What it does not cover.** nvidia-drm's own handlers on that kthread still
+  take the mode lock: for the first plug of an MST display after the driver
+  loads (`nv_drm_add_encoder`), and for content-protection and topology
+  changes. So a probe from anything else, or from `nova-power` in the moment
+  the desktop takes the card at login, can still meet a modeset there and
+  wait out the 3 s. A patch to nvidia-drm that looks the display up without
+  the lock was written, and is held back until the P1 shows a stall remains.
 - **At a sleep it was worse.** `nova-power-gpu.service`, started by the
   driver's own hotplug event, probed the card after the driver had suspended
   it (`UseKernelSuspendNotifiers=1`), and froze there with the mode lock held;
   Hyprland, asking for a connector, sat in `D` state and could not be frozen,
   so the sleep failed after 20 s (`Freezing user space processes failed after
   20.003 seconds`) and was tried again: two sleeps of three that evening.
+  The GPU's run now ends at once while `sleep.target` is active
+  (`gpu_awake`), and `nova-power.service` runs the whole policy after the
+  wake.
 - **The kernel's part of a wake here is 3.0 s, not fact 22's 188 ms** (that
   was S3 with the card off the bus): devices back in 1.23 s (`noirq` 832 ms,
   the rest 402 ms), then 1.38 s from `Restarting tasks: Done` to `PM: suspend
@@ -1807,8 +1826,9 @@ behind it until the 3 s timeout. The program was `nova-power`, whose
   `pm_print_times` on the P1 (`docs/performance.md`).
 - **Each plug still modesets the monitor twice** (1.16 s, then again;
   boot, wake and plug alike), and the second carries an HDR metadata change
-  (`Infoframe changed … hdr=1`): Hyprland applies the monitor's rule, then
-  Nova's display settling sends it a changed one.
+  (`Infoframe changed … hdr=1`). Something changes the monitor's settings
+  after Hyprland first applies them; what is not in the logs, as Hyprland's
+  own debug lines were off. Finding it needs those lines on, on the P1.
 - `nova display-timing` prints the seconds from the last unplug, plug and
   wake to a picture, from this boot's logs.
 

@@ -429,11 +429,13 @@ with `nova display-timing` (before the fix):
   change ahead of the flip event waited for the DRM mode lock, held by
   `nova-power`'s connector probe, itself waiting for the modeset
   (`docs/hardware/thinkpad-p1-gen4i.md` fact 65).
-- **Fixed twice:** nvidia-drm patched to take no lock there
-  (`packaging/nvidia-open-nova`, `docs/packaging.md`), and `nova-power`
-  leaving a card the desktop holds unprobed. Expected: each event about 3 s
-  quicker, a plug about 1–1.2 s (one modeset of 0.5–1.2 s, link training),
-  an unplug well under 1 s; the wake keeps its 3.0 s in the kernel.
+- **The fix, to be confirmed on the P1:** `nova-power` leaves a card the
+  desktop draws on unprobed and reads no EDID there, and its GPU run waits
+  for no sleep. Expected: each event about 3 s quicker, a plug about
+  1–1.2 s (one modeset of 0.5–1.2 s, link training), an unplug well under
+  1 s; the wake keeps its 3.0 s in the kernel. nvidia-drm itself is
+  unchanged: a patch that takes no lock there is held back until the P1
+  shows a stall remains (fact 65 says what the fix does not cover).
 - **Left:** the second modeset of each plug and wake (0.25–1.2 s), and the
   kernel's 1.38 s after the tasks restart on a wake, which needs the P1 to
   find (`pm_print_times`). The numbers after the fix come from the P1:
