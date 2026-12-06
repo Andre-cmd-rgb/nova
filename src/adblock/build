@@ -221,7 +221,7 @@ field 0x0a -- "$work/crx_id" >"$work/signed_data"
 
 mkdir -p "$out"
 rm -rf "$out/extension"
-cp -r "$ext" "$out/extension"
+cp -R "$ext" "$out/extension"
 {
   printf 'Cr24'
   le32 3

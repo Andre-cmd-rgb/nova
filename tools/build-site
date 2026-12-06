@@ -608,7 +608,7 @@ join() { local IFS=,; echo "$*"; }
 for f in "$here"/site/*; do
   base=${f##*/}
   [[ $base == index.html || $base == wallpapers ]] && continue
-  cp -r "$f" "$site/"
+  cp -R "$f" "$site/"
 done
 mkdir -p "$site/wallpapers/thumbs"
 for wslug in "${wallpaper_slugs[@]}"; do
@@ -1144,5 +1144,5 @@ if [[ -e $out || -L $out ]]; then
 fi
 echo "made by tools/build-site: it replaces this folder" >"$site/.nova-site"
 mkdir -p "$(dirname "$out")"
-cp -r "$site" "$out"
+cp -R "$site" "$out"
 echo "build-site: $out: the landing page, ${#pages[@]} docs and ${#themes[@]} themes"

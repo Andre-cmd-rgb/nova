@@ -221,6 +221,6 @@ env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 PATH="$work/bi
   timeout 120 dbus-run-session --config-file="$work/bus.conf" -- bash -c "$(declare -f session); session" || status=$?
 if [[ -n $keep ]]; then
   mkdir -p "$keep"
-  cp -r "$work/out/." "$keep/"
+  cp -R "$work/out/." "$keep/"
 fi
 exit "$status"

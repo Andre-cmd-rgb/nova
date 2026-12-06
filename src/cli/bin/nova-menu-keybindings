@@ -286,8 +286,8 @@ picked=$(cut -f1 <<<"$records" | nova-menu-select 'Keybindings' -- --width 800 -
 [[ -n $picked ]] || exit 0
 
 while IFS=$'\t' read -r line dispatcher; do
-  [[ $line == "$picked" ]] || continue
-  [[ -n $dispatcher ]] || exit 1
-  exec hyprctl dispatch "$dispatcher"
+  if [[ $line == "$picked" ]]; then break; fi
 done <<<"$records"
-exit 1
+# Past the end, read left both empty.
+[[ $line == "$picked" && -n $dispatcher ]] || exit 1
+exec hyprctl dispatch "$dispatcher"
