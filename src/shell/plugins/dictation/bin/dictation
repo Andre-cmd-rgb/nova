@@ -5,9 +5,10 @@
 
 # dictation — the user's side of Nova's dictation (nova.dictation), run as
 # `nova dictation <command>`: the speech model's download, the words of the
-# last dictation, and the paste. The shell owns the shortcut and the pill at
-# the bottom of the screen; nova-dictationd (src/dictation) records and
-# hears, while the words are said, and hands the shell the words.
+# last dictation, and the paste (nova-dictationd's). The shell owns the
+# shortcut and the pill at the bottom of the screen; nova-dictationd
+# (src/dictation) records and hears, while the words are said, hands the
+# shell the words, and pastes them.
 #
 # All of it happens on this computer: the recording is in nova-dictationd's
 # memory only, and Parakeet (whisper-cpp's libparakeet) hears it on the
@@ -86,32 +87,14 @@ cmd_check() {
   fi
 }
 
-# Pastes <text> where the cursor is, as SUPER + V does (default/hypr/keys/
-# clipboard.lua): from the clipboard, with Hyprland sending the paste keys
-# with modifiers of their own, Shift+Insert to a terminal and Ctrl+V to the
-# rest, down and up apart. Typed by wtype instead, the words would merge with
-# the SUPER still held from the shortcut into shortcuts.
-#
-# The text stays on the clipboard, so a paste that went to the wrong window
-# can be made again (and `nova dictation last` has it), marked sensitive, as
-# a password manager marks a password: the clipboard's history passes it
-# over, so that dictations do not fill it. What was on the clipboard before
-# is not put back. Its paste is the app's to ask for, whenever it gets to the
-# keys, and nothing says when it has: put back after a guess, a slow app
-# pastes the old clipboard, maybe a password, into the text; and wl-copy can
-# put back only one of the kinds an image or a document offers.
+# Pastes <text> where the cursor is, as SUPER + V does: nova-dictationd's
+# paste (src/dictation/src/paste.rs), which the shell's pill runs itself.
+# The words go on the clipboard, marked sensitive, and stay there; what was
+# there before is not put back (paste.rs says why).
 cmd_insert() {
-  local text=${1-} mods=CTRL key=V state
+  local text=${1-}
   [[ -n $text ]] || return 0
-  printf '%s' "$text" | wl-copy --sensitive
-  # Dynamic tags carry a trailing "*".
-  if hyprctl activewindow -j 2>/dev/null | jq -e '(.tags // []) | map(sub("\\*$"; "")) | index("terminal") != null' >/dev/null; then
-    mods=SHIFT key=Insert
-  fi
-  for state in down up; do
-    hyprctl dispatch "hl.dsp.send_key_state({ mods = \"$mods\", key = \"$key\", state = \"$state\" })" >/dev/null
-    [[ $state == up ]] || sleep 0.05
-  done
+  exec "$DAEMON" --paste "$text"
 }
 
 # ---------------------------------------------------------------- yours

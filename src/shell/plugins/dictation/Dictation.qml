@@ -13,14 +13,14 @@ import "DictationModel.js" as Model
 // nova-dictationd (src/dictation) does the listening, on a connection of its
 // socket for each dictation: it records, hears what is said while it is
 // said, and answers with the words when the key is let go, which
-// `nova dictation insert` (bin/dictation) pastes where the cursor is. The
-// pill at the bottom of the screen is a wave, which rises with the voice
-// while it listens and runs on its own while the last words are worked
-// out, and a check once they are in. The microphone is nova-dictationd's
-// choice (src/dictation/src/mic.rs: not Bluetooth headphones' while they
-// play music), asked for ahead, whenever the microphones change, and named
-// in the start, so that the daemon asks PipeWire nothing then; the wave
-// follows the one it says it records from. A Bluetooth headset's microphone
+// `nova-dictationd --paste` (src/dictation/src/paste.rs) pastes where the
+// cursor is. The pill at the bottom of the screen is a wave, which rises
+// with the voice while it listens and runs on its own while the last words
+// are worked out, and a check once they are in. The microphone is
+// nova-dictationd's choice (src/dictation/src/mic.rs: not Bluetooth
+// headphones' while they play music), asked for ahead, whenever the
+// microphones change, and named in the start, so that the daemon asks
+// PipeWire nothing then; the wave follows the one it says it records from. A Bluetooth headset's microphone
 // hears nothing until the headset's call is up, a second or two on: the
 // pill says it is getting the headset ready until its first sound.
 Item {
@@ -31,6 +31,9 @@ Item {
 
   // Not read-only, for tests/qml/dictation-socket-test.qml.
   property string helper: decodeURIComponent(String(Qt.resolvedUrl("bin/dictation")).replace(/^file:\/\//, ""))
+  // nova-dictationd, for its paste. Not read-only, for
+  // tests/qml/dictation-socket-test.qml.
+  property string dictationd: "/usr/lib/nova/nova-dictationd"
   // nova-dictationd's, which systemd holds (nova-dictationd.socket) and
   // starts it on.
   readonly property string socketPath: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/dictation.sock"
@@ -267,7 +270,7 @@ Item {
   // stopped before the let-go (unplugged, turned off), and these are the
   // words said till then.
   function deliver(text, stopped) {
-    if (text !== "") Quickshell.execDetached([helper, "insert", text])
+    if (text !== "") Quickshell.execDetached([dictationd, "--paste", text])
     if (stopped) {
       say("󰍭", "The microphone stopped", "")
       return

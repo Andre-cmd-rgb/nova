@@ -2,12 +2,13 @@
 
 # `nova dictation`, the user's side of the shell's dictation: whether it can
 # start, the model's download and its checksum, the last dictation's words,
-# and the text pasted through Hyprland. Every outside command is a stub that
+# and the paste, handed to nova-dictationd. Every outside command is a stub that
 # logs its call to $CALLS; the model is a small file of the test's own, with
 # its size and SHA-256 put in place of Parakeet's, and the speech engine a
 # file of the test's own, which a stub nova-dictationd --engine finds usable.
-# Recording and hearing are nova-dictationd's, and tested there
-# (src/dictation; its engine check in tests/engine.rs).
+# Recording, hearing and the paste are nova-dictationd's, and tested there
+# (src/dictation; its engine check in tests/engine.rs, the paste in
+# tests/paste.rs).
 
 load ../test_helper
 
@@ -23,8 +24,6 @@ setup() {
   stub nova-shell
   stub nova-dictationd
   export NOVA_DICTATIOND="$SCRATCH/bin/nova-dictationd"
-  stub hyprctl
-  stub wl-copy 'cat >"$SCRATCH/clipboard"'
   # The server: what was asked for after the part already there (-C -).
   stub curl 'out=""; while (($#)); do [[ $1 == -o ]] && out=$2; shift; done
     have=$(stat -c %s "$out" 2>/dev/null || echo 0)
@@ -326,24 +325,10 @@ PipeWire did not say which microphones there are." ]
   [ ! -e "$file" ]
 }
 
-@test "insert puts the text on the clipboard and has Hyprland press Ctrl+V, down then up" {
-  stub hyprctl '[[ $1 == activewindow ]] && echo "{\"class\":\"google-chrome\",\"tags\":[\"default-opacity*\"]}"; true'
+@test "insert hands the words to nova-dictationd's paste, as the shell's pill does" {
   run cmd_insert "Hola, ¿qué tal? "
   [ "$status" -eq 0 ]
-  [ "$(cat "$SCRATCH/clipboard")" = "Hola, ¿qué tal? " ]
-  # Marked as a password manager marks one: the clipboard's history passes
-  # it over.
-  grep -qx "wl-copy --sensitive" "$CALLS"
-  [ "$(grep dispatch "$CALLS")" = "$(printf '%s\n' \
-    'hyprctl dispatch hl.dsp.send_key_state({ mods = "CTRL", key = "V", state = "down" })' \
-    'hyprctl dispatch hl.dsp.send_key_state({ mods = "CTRL", key = "V", state = "up" })')" ]
-}
-
-@test "insert into a terminal pastes with Shift+Insert, as SUPER + V does" {
-  stub hyprctl '[[ $1 == activewindow ]] && echo "{\"class\":\"foot\",\"tags\":[\"terminal*\"]}"; true'
-  run cmd_insert "ls -la"
-  [ "$status" -eq 0 ]
-  grep -qx 'hyprctl dispatch hl.dsp.send_key_state({ mods = "SHIFT", key = "Insert", state = "down" })' "$CALLS"
+  [ "$(cat "$CALLS")" = "nova-dictationd --paste Hola, ¿qué tal? " ]
 }
 
 @test "insert with nothing to say pastes nothing" {

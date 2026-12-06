@@ -140,6 +140,13 @@ What the session's helpers and the system's daemons cost at rest, read on the P1
 | CUPS | 10.2 MB RSS | Started by the first program that asks for printers, and kept running: Arch's `cupsd.conf` already sets `IdleExitTimeout 60`, but CUPS never exits on idle while its web interface (`WebInterface Yes`) is on. |
 | Avahi | 6.5 MB RSS | Kept running from boot: it gives the computer its `.local` name on the network. |
 
+## Dictation
+
+Measured on the P1 on 12-06, sealed from the session; each number is a median.
+
+- **The paste** (`nova-dictationd --paste`, `src/dictation/src/paste.rs`) is Rust, and asks Hyprland on its socket. It was a Bash script that started seven programs (itself, wl-copy, hyprctl and jq for the window's tags, hyprctl for each key, a `sleep` between them), and wl-copy started a dozen more, through xdg-mime, to guess the words' type: 20 programs and 26 forks in all. Now wl-copy is told the words are text and is the one program started (with its own `cat`, which hands the words over): 3 programs and 3 forks. Against a stand-in Hyprland on a headless sway, 20 pastes each: the paste key went down 21 to 27 ms after the start (two runs), and now 2.6 ms. The requests are hyprctl's, byte for byte, and the clipboard offers the same kinds as before.
+  - The 50 ms between the press and the release stays: the words are pasted as the keys go down, so it costs no wait, and SUPER + V holds its keys as long (`data/hypr/keys/clipboard.lua`).
+
 ## What could go further
 
 - **The compositor at real-time priority** cut its 99th percentile from 3.0 ms to 0.11 ms in the VM. KWin does this, as `SCHED_RR` with the capability it is given. Hyprland has no such code: it would be a patch to Nova's Hyprland package plus `setcap cap_sys_nice` on its binary. rtkit cannot do it safely, because it needs an `RLIMIT_RTTIME` that kills a compositor busy for longer.
