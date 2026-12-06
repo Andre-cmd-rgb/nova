@@ -481,3 +481,17 @@ How it was measured:
 - After: the shell's own part of a key, `ShellKeys.press()` on a stand-in shell, takes 0.4 to 1.2 µs (median of 5 runs of 20,000 presses). Hyprland hands the key over as one Wayland event, and the window keys run inside Hyprland; neither can be timed without a Hyprland, which the seal does not run, so those are not measured.
 - What the shell then does (opening a menu or a panel) is the same before and after, and is not in these times.
 - The shell's memory 5 s after it starts did not change: 655 MB before, 653 MB after (median of 5 runs each).
+
+## The laptop's panel: no reload of Hyprland's config
+
+The clamshell pass (`nova-hyprland-monitor-clamshell`) turns the laptop's panel off, or back on, when the lid shuts or opens on a dock, and in Monitor only when a monitor comes or goes. It used to do that with `hyprctl reload`, which runs the whole Lua config again. The reload's `configreloaded` then had nova-sessiond fit the X11 scale and draw the wallpaper again. With the panel back on, the pass asked Hyprland once more (`monitors` + `jq`) and sent the scale in a second `hyprctl eval`.
+
+Now the pass sends the clamshell's rule in one `hyprctl eval`, through `nova.displays.panel` in `data/hypr/displays.lua`, and keeps the file for the loads to come. Back on, the panel gets the rule it had (its profile's, `monitors.lua`'s, Settings'), or the one worked out for it. A Hyprland that does not answer `ok` is reloaded, as before. The panel's DPMS is still a dispatch of its own after the eval: Hyprland applies a rule at its next frame, so in the same eval the panel would still be off.
+
+| The pass, per transition | Programs started, before | After | Reloads, before | After |
+|---|---|---|---|---|
+| Lid shut on a dock, or a monitor plugged in with Monitor only (panel off) | 17 | 17 | 1 | 0 |
+| Lid opened on a dock, or the monitor unplugged with Monitor only (panel back on) | 31 | 19 | 1 | 0 |
+| Nothing moved (a wake, a second pass) | 15 | 15 | 0 | 0 |
+
+How it was measured: the pass in a scratch home against a stand-in `hyprctl` that answers at once and logs each call, with every program it runs behind a logging shim, 7 runs each (`~/.cache/nova-dev/scratch/display-hotpath/measure.sh`). The table counts the programs started (a `$(…)` fork without one is not counted). A real reload also re-runs the config inside Hyprland, and set off nova-sessiond's own X11-scale and wallpaper run; neither shows in a stand-in's times.
