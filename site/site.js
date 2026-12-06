@@ -245,7 +245,10 @@ function pickWallpaper(name, from) {
     localStorage.setItem("nova-theme", "adaptive")
     localStorage.setItem("nova-wallpaper", name)
   } catch (blocked) { }
-  if (current() === "adaptive" && picked() === name) return show("adaptive")
+  if (current() === "adaptive" && picked() === name) {
+    root.dataset.wallpaper = name
+    return show("adaptive")
+  }
   spread(from, () => { root.dataset.wallpaper = name; show("adaptive") })
 }
 
