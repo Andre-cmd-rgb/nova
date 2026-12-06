@@ -3,3 +3,11 @@
 # settings portal. Its own default, held here so that it stays so.
 [org.gnome.TextEditor]
 style-variant='follow'
+
+# LocalSearch, the index Files searches, indexes while the laptop is plugged
+# in: a file added or changed on battery is indexed once it is plugged in
+# again. A new account's first index still runs on battery
+# (index-on-battery-first-time), and it indexes the whole home folder as
+# before, so Files' search finds what it found.
+[org.freedesktop.Tracker3.Miner.Files]
+index-on-battery=false

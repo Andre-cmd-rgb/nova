@@ -98,6 +98,41 @@ default_for() { # type
     "$REPO_ROOT/data/mime/install.mk"
 }
 
+# LocalSearch's settings as GLib reads them, with Nova's override compiled
+# beside LocalSearch's own schema, as the package's hook compiles them. Its
+# schema where it is installed; elsewhere (CI) a stand-in with its keys and
+# defaults as LocalSearch 3.12 has them, so that a key named wrong is still
+# caught.
+@test "LocalSearch indexes on AC only, and still the whole home folder" {
+  command -v glib-compile-schemas >/dev/null && command -v gsettings >/dev/null || needs "glib-compile-schemas and gsettings"
+  local schemas=$SCRATCH/schemas
+  mkdir -p "$schemas"
+  local real=/usr/share/glib-2.0/schemas/org.freedesktop.Tracker3.Miner.Files.gschema.xml
+  if [[ -r $real ]]; then
+    cp "$real" "$schemas/"
+  else
+    cat >"$schemas/org.freedesktop.Tracker3.Miner.Files.gschema.xml" <<'EOF'
+<schemalist>
+  <schema id="org.freedesktop.Tracker3.Miner.Files" path="/org/freedesktop/tracker/miner/files/">
+    <key name="index-on-battery" type="b"><default>true</default></key>
+    <key name="index-on-battery-first-time" type="b"><default>true</default></key>
+    <key name="index-recursive-directories" type="as"><default>[ '$HOME' ]</default></key>
+  </schema>
+</schemalist>
+EOF
+  fi
+  cp "$REPO_ROOT/data/mime/90_nova.gschema.override" "$schemas/"
+  glib-compile-schemas "$schemas" 2>/dev/null
+  read_key() { env -i HOME="$SCRATCH/home" GSETTINGS_SCHEMA_DIR="$schemas" GSETTINGS_BACKEND=memory \
+    gsettings get org.freedesktop.Tracker3.Miner.Files "$1"; }
+  run read_key index-on-battery
+  [ "$output" = false ]
+  run read_key index-on-battery-first-time
+  [ "$output" = true ]
+  run read_key index-recursive-directories
+  [ "$output" = "['\$HOME']" ]
+}
+
 # Nova's xdg-open, as an app runs it from the session (Chrome, to open a
 # download; any app, a link): its PATH and its DE (env.lua's), and no X
 # server to ask (xprop and dbus-send write down that they were run).

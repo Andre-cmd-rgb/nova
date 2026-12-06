@@ -126,6 +126,20 @@ A program held 3 or 4 GB and asked for 256 MB more every two seconds, beside the
 | A clang, ThinLTO and AutoFDO kernel | **Left out** | Not measured: one kernel build takes an hour of the heavy slot. CachyOS reports a few percent of throughput, while the lag here is a matter of scheduling. AutoFDO needs a profile per CPU family, and `nvidia-open-nova` would have to be built with the same clang. |
 | x86-64-v3 packages | **The kernel only** (`-march=x86-64-v3`, already) | Rebuilding Arch's packages for v3 is a distribution's worth of work for a few percent in some programs, and nothing for lateness. |
 
+## Background services
+
+What the session's helpers and the system's daemons cost at rest, read on the P1 on 2026-12-06 four hours after login (PSS from `/proc/<pid>/smaps_rollup`, the median of three readings; `ps` RSS for the system's daemons, whose PSS a user cannot read):
+
+| Service | Cost | What Nova does |
+| :--- | :--- | :--- |
+| The speaker tuning's own PipeWire (`nova-speaker-tuning.service`) | 7.8 MB PSS | Kept for now. Hosting the graph inside WirePlumber instead (its `LocalModule`, as WirePlumber's own `software-dsp.lua` does) would save most of it and keep the live switch, but it has to be heard on the P1 first. |
+| LocalSearch, the index Files searches | 20.6 MB PSS, once Files has started it | Indexes on AC only (`index-on-battery=false`, `data/mime/90_nova.gschema.override`). It still indexes the whole home folder. `throttle` does nothing in LocalSearch 3.12. |
+| at-spi, the accessibility bus (four processes) | 2.6 MB PSS | Kept: apps start it as they ask for the accessibility bus, and one started without it would need a restart to be read aloud. |
+| The mobile data widget's `gdbus monitor` | 0.7 MB PSS | Kept: with no SIM the modem is parked, and the widget listens so that a SIM put in brings it back. |
+| ModemManager | 17.8 MB RSS | Kept: it reads the modem's SIM slot. |
+| CUPS | 10.2 MB RSS | Started by the first program that asks for printers, and kept running: Arch's `cupsd.conf` already sets `IdleExitTimeout 60`, but CUPS never exits on idle while its web interface (`WebInterface Yes`) is on. |
+| Avahi | 6.5 MB RSS | Kept running from boot: it gives the computer its `.local` name on the network. |
+
 ## What could go further
 
 - **The compositor at real-time priority** cut its 99th percentile from 3.0 ms to 0.11 ms in the VM. KWin does this, as `SCHED_RR` with the capability it is given. Hyprland has no such code: it would be a patch to Nova's Hyprland package plus `setcap cap_sys_nice` on its binary. rtkit cannot do it safely, because it needs an `RLIMIT_RTTIME` that kills a compositor busy for longer.

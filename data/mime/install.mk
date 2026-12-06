@@ -1,8 +1,9 @@
 # Which app opens a file nobody has picked one for: photos in Loupe, video and
 # music in mpv, text in Text Editor. Beside the data dirs' desktop entries,
 # where every user's own choice comes first. And mpv's system-wide settings,
-# for the video it opens: decoded on the graphics card (mpv.conf); and Text
-# Editor's, which follows the theme's light or dark (90_nova.gschema.override).
+# for the video it opens: decoded on the graphics card (mpv.conf). And two
+# apps' defaults (90_nova.gschema.override): Text Editor's, which follows the
+# theme's light or dark, and LocalSearch's, which indexes on AC only.
 # Tests live in tests/unit/session/mime.bats.
 
 INSTALL_TARGETS += install-mime
