@@ -31,6 +31,21 @@ ShellRoot {
     check(same(["", "lake", "city", "zzz", "w"].map(f => Model.positions(Model.parse(rows()), f)), [[0,1,2,3,4,5,6,7,8,9],[0,-1,1,-1,-1,-1,-1,-1,-1,-1],[-1,0,-1,-1,-1,-1,-1,-1,-1,-1],[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],[-1,-1,0,-1,-1,-1,-1,-1,-1,-1]]), "where")
     check(same(["", "lake", "for", "zzz", "more"].map(f => Model.firstKept(Model.parse(rows()), f)).concat([Model.firstKept([], "")]), [0,0,3,-1,9,-1]), "the first kept")
     check(same(["/w/forest.png", "/w/none.png", "/w/city.jpg", "", null].map(p => Model.indexOf(Model.parse(rows()), p)).concat([Model.indexOf([], "/a")]), [3,0,1,0,0,0]), "an image's place")
+    // Shown as it is only when it is nova-theme's own thumbnail, by its
+    // exact path in the state folder; any other path a request names, from
+    // a copy.
+    const state = "/home/ann/.local/state"
+    const own = state + "/nova/thumbnails/0123456789abcdef.jpg"
+    check(Model.isThemeThumbnail(own, state) && Model.isThemeThumbnail("/s/nova/thumbnails/fedcba9876543210.jpg", "/s"),
+      "nova-theme's own thumbnail is shown as it is")
+    check(same([state + "/nova/thumbnails/0123456789abcdef.tile.jpg", state + "/nova/thumbnails/0123456789ABCDEF.jpg",
+      state + "/nova/thumbnails/0123456789abcde.jpg", state + "/nova/thumbnails/0123456789abcdef.png",
+      state + "/nova/thumbnails/../thumbnails/0123456789abcdef.jpg", state + "/nova/thumbnails/x/0123456789abcdef.jpg",
+      state + "/nova/thumbnails/0123456789abcdef.jpg/", "/home/ann/Downloads/nova/thumbnails/0123456789abcdef.jpg",
+      state + "/nova/theme-previews/0123456789abcdef.jpg", "", null].map(p => Model.isThemeThumbnail(p, state))
+      .concat([Model.isThemeThumbnail(own, ""), Model.isThemeThumbnail("nova/thumbnails/0123456789abcdef.jpg", ""),
+        Model.isThemeThumbnail(own, "/home/ann/.local")]), [false, false, false, false, false, false, false, false, false, false, false, false, false, false]),
+      "any other path, or one with no state folder known, is shown from a copy")
 
     console.log("DONE")
     Qt.quit()

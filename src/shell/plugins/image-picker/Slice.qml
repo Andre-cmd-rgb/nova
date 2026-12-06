@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 import qs.Commons
+import qs.Commons as Commons
 import "ImagePickerModel.js" as Model
 
 // One image of the picker's carousel: a slanted slice of it, or, chosen,
@@ -16,6 +17,7 @@ Item {
 
   readonly property var image: picker.images[index]
   readonly property string thumbnail: image ? image.thumbnail : ""
+  readonly property bool themeThumbnail: Model.isThemeThumbnail(thumbnail, Commons.Color.stateHome)
   readonly property bool kept: picker.positions[index] >= 0
   readonly property bool chosen: kept && index === picker.chosen
   // How far it is from the chosen one, among the images the filter keeps:
@@ -27,6 +29,8 @@ Item {
   // keeps it, so that moving through the carousel does not have Qt drop
   // and decode textures again, until the picker lets them all go.
   property bool loads: false
+  // Its picture is asked for: loaded, and not let go.
+  readonly property bool shows: !picker.thumbnailsReleased && loads
   onNearbyChanged: if (nearby) loads = true
   Component.onCompleted: loads = nearby
 
@@ -106,13 +110,18 @@ Item {
 
     Image {
       anchors.fill: parent
-      // A copy of the thumbnail, or of the picture with none, drawn no
-      // larger than the open slice on a 2x screen (Commons/Pictures.qml):
-      // the rows and the folders come from whoever asks, and a file there
-      // may be a pipe, or an SVG naming one, which Qt would open and wait
-      // on. A 50-megapixel photo is drawn smaller first.
-      source: Pictures.safe(!slice.picker.thumbnailsReleased && slice.loads ? slice.thumbnail : "", "",
-        { thumb: 2 * Math.max(slice.picker.expandedWidth, slice.picker.expandedHeight) })
+      // picture-paths: nova-theme's own thumbnail as it is
+      // (Model.isThemeThumbnail: made through nova-sandboxed, in its state
+      // folder, as Settings › Appearance shows it), so that the background
+      // and theme pickers open with no copy to wait for; any other, or the
+      // picture with none, from a copy drawn no larger than the open slice
+      // on a 2x screen (Commons/Pictures.qml): the rows and the folders come
+      // from whoever asks, and a file there may be a pipe, or an SVG naming
+      // one, which Qt would open and wait on. A 50-megapixel photo is drawn
+      // smaller first.
+      source: slice.themeThumbnail ? (slice.shows ? Util.fileUrl(slice.thumbnail) : "")
+        : Pictures.safe(slice.shows ? slice.thumbnail : "", "",
+          { thumb: 2 * Math.max(slice.picker.expandedWidth, slice.picker.expandedHeight) })
       // Decoded at the open slice's size, the largest any slice is drawn,
       // so that moving the choice reloads none: the 1536x864 thumbnails
       // are made for a 2x screen. It is decoded off the main thread, so

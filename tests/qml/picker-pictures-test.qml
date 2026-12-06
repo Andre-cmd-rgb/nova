@@ -21,7 +21,10 @@ import "plugins/preview" as Preview
 // a picture and an SVG that says it is a PNG are shown as copies drawn as
 // PNGs, or not at all, and a picture asked for afterwards still loads, as
 // does the quit. Qt's picture loading is one thread: an open that waits on
-// a pipe stops every picture the shell loads after it, and the quit.
+// a pipe stops every picture the shell loads after it, and the quit. The
+// image picker shows nova-theme's own thumbnails, in its state folder, as
+// they are, with no copy to wait for, and a file by the same name anywhere
+// else from a copy.
 ShellRoot {
   id: test
 
@@ -36,6 +39,8 @@ ShellRoot {
 
   readonly property string home: Quickshell.env("HOME")
   readonly property string downloads: home + "/Downloads"
+  readonly property string stateHome: Quickshell.env("XDG_STATE_HOME") || home + "/.local/state"
+  readonly property string themeThumbnail: stateHome + "/nova/thumbnails/0123456789abcdef.jpg"
   readonly property string folder: "file://" + Quickshell.env("XDG_RUNTIME_DIR") + "/nova/pictures/"
   readonly property string socket: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/file-picker.sock"
 
@@ -61,8 +66,11 @@ ShellRoot {
         + "sys.stdout.buffer.write(b\"\\x89PNG\\r\\n\\x1a\\n\" + chunk(b\"IHDR\", struct.pack(\">IIBBBBB\", w, h, 8, 2, 0, 0, 0)) + chunk(b\"IDAT\", zlib.compress(rows, 0)) + chunk(b\"IEND\", b\"\"))' >photo.png",
       "printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4/58BAAT/Af9jgNErAAAAAElFTkSuQmCC' | base64 -d >small.png",
       "mkfifo pipe.png",
-      "cp small.png ../control.png"
-    ].join("; ")]
+      "cp small.png ../control.png",
+      "mkdir -p \"$1/nova/thumbnails\" ../elsewhere/nova/thumbnails",
+      "cp small.png \"$1/nova/thumbnails/0123456789abcdef.jpg\"",
+      "cp small.png ../elsewhere/nova/thumbnails/0123456789abcdef.jpg"
+    ].join("; "), "sh", test.stateHome]
     onExited: code => test.made(code)
   }
 
@@ -146,6 +154,21 @@ ShellRoot {
     const list = images(windowOf(imagePicker))
     check(true, "the image picker's slices of the SVG and the photo are shown from copies")
     check(originals(list).length === 0, "  and the pipe's not at all, nor any file itself")
+    imagePicker.close()
+    // As `nova-theme bg pick` asks: each picture with its thumbnail.
+    imagePicker.start("/nowhere", [test.downloads + "/photo.png\t" + test.themeThumbnail,
+      test.downloads + "/small.png\t" + test.home + "/elsewhere/nova/thumbnails/0123456789abcdef.jpg"].join("\n"),
+      "", "", "", false, false)
+    const own = image => String(image.source) === "file://" + test.themeThumbnail && image.status === Image.Ready
+    waiter.when(() => images(windowOf(imagePicker)).some(own) && copies(images(windowOf(imagePicker))).length === 1,
+      "the image picker shows nova-theme's thumbnail as it is, and the other from a copy", themesPicked)
+  }
+
+  function themesPicked() {
+    const list = images(windowOf(imagePicker))
+    check(true, "the image picker shows nova-theme's own thumbnail as it is, with no copy")
+    check(list.filter(image => String(image.source).indexOf("/elsewhere/") >= 0).length === 0 && originals(list).length === 0,
+      "  and a file by the same name elsewhere from a copy, never as it is")
     imagePicker.close()
     // A pipe that says it is a PNG, and an SVG that does: what
     // nova-previewer looked at may be either by the time it is shown.
