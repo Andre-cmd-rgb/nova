@@ -33,7 +33,7 @@ The PCI and USB IDs are the Arch wiki's; the rest is Lenovo's specification (PSR
 |---|---|
 | `data/hardware/profiles/lenovo/thinkpad/thinkpad-x13-gen4-amd/match` | `sys_vendor` LENOVO, `product_version` starting "ThinkPad X13", and `product_name` starting 21J3 or 21J4, as the kernel's own quirk for this model matches it |
 | its `packages` | `fprintd`, for the fingerprint reader |
-| its `hyprland.lua` | the panel, `eDP-1`, at scale 1.25; direct scanout of a fullscreen window (`render:direct_scanout = 1`) |
+| its `hyprland.lua` | the panel, `eDP-1`, at scale 1.25 |
 | general support | `amd-ucode` and `vulkan-radeon` from the hardware scan (`nova-hw-packages`); power-profiles-daemon; zram for the 16 GB ([Memory](#memory)) |
 
 ## Power: amd-pstate and the power modes
@@ -50,9 +50,9 @@ Nova's power governor (`nova-powerd`) starts only on models whose tiers have bee
 
 The Radeon 780M is the only GPU: no NVIDIA, no switch, nothing to hide. The hardware scan installs `vulkan-radeon` (RADV); Mesa's `radeonsi` decodes video through VA-API. Dictation hears on the integrated GPU through ggml's Vulkan backend, as on the P1's Iris Xe, and picks it by itself (`src/dictation/src/engine.rs`). Its memory is the system's: see [Memory](#memory) for the firmware's share.
 
-**Direct scanout** is on (`render:direct_scanout = 1` in the profile's `hyprland.lua`, as on the P1): a fullscreen window the display can read goes to it without a frame of Hyprland's. The Radeon is the only GPU, so the P1's case of a window's buffer shown on another card's display cannot arise. Nova's window opacity does not block it: its rules give two values, focused and not, and a fullscreen window keeps an opacity of 1 (Hyprland copies a single value to fullscreen, never two). In a nested Nova Hyprland at this panel's 1920x1200 and 1.25 (on the P1's Intel GPU), a fullscreen window in a GPU buffer went to direct scanout under Nova's `0.985 0.96`, as without it.
+**Direct scanout is off** here, Hyprland's own default, until it has been tried on this machine. With it on (`render:direct_scanout = 1`, as on the P1), a fullscreen window the display can read goes to it without a frame of Hyprland's. It was tried only in a nested Nova Hyprland on an Intel GPU, at this panel's 1920x1200 and 1.25, where a fullscreen window in a GPU buffer went to direct scanout under Nova's `0.985 0.96` as without it (Nova's window opacity does not block it: a fullscreen window keeps an opacity of 1). Nothing has run on the Radeon, and amdgpu has open reports of black screens and flicker in fullscreen games and video with it, so Nova does not turn it on. Step 5 below is the opt-in, with its undo.
 
-**Untested:** that dictation's log names the Radeon 780M and not the CPU, VA-API decode in Chrome and mpv, and direct scanout on the Radeon itself (step 5 below).
+**Untested:** that dictation's log names the Radeon 780M and not the CPU, VA-API decode in Chrome and mpv, and direct scanout on the Radeon itself, which is off until then (step 5 below).
 
 ## Sleep: s2idle
 
@@ -135,7 +135,7 @@ In this order, with the results added here and to the profile:
 2. `nova doctor` and `cat /sys/class/dmi/id/{product_name,product_version,product_family}`: the profile is named (`thinkpad-x13-gen4-amd`), and the fields are as written here.
 3. **Sleep:** close the lid for ten minutes on battery, then `nova sleep report` (how deep, and what it cost), `nova doctor` (hardware sleep reached?) and `sudo nova power doctor`; then plug and unplug the charger while asleep, and see whether it wakes.
 4. **Power:** `nova power status -v` in each mode; on battery at idle, the draw (`upower -d`, energy-rate) in Power Saver; plugged in, fan and heat in Performance under a build.
-5. **Graphics:** dictate once (Super+D), then its log (`journalctl --user -u nova-dictationd`) for the Radeon; a 4K video in Chrome, with `chrome://media-internals` naming a hardware decoder (`VaapiVideoDecoder`). Then the same video fullscreen: `hyprctl monitors` gives eDP-1 a `directScanoutTo` other than 0 while nothing is drawn over it, and the video plays without flicker, black frames or wrong colours, also when it leaves fullscreen and after a workspace switch. If it does not, `hl.config({ render = { direct_scanout = 0 } })` in `~/.config/hypr/monitors.lua` turns it off (Super+Shift+R or a new login), and the line comes out of the profile.
+5. **Graphics:** dictate once (Super+D), then its log (`journalctl --user -u nova-dictationd`) for the Radeon; a 4K video in Chrome, with `chrome://media-internals` naming a hardware decoder (`VaapiVideoDecoder`). Then, optionally, try direct scanout, which Nova leaves off: put `hl.config({ render = { direct_scanout = 1 } })` in `~/.config/hypr/monitors.lua` and run `hyprctl reload`. With the same video fullscreen, `hyprctl monitors` gives eDP-1 a `directScanoutTo` other than 0 while nothing is drawn over it, and the video plays without flicker, black frames or wrong colours, also when it leaves fullscreen and after a workspace switch. If it does not, take that line out of `monitors.lua` (or set `direct_scanout = 0`) and run `hyprctl reload` (or log in again): that is the undo. If it passes, the line goes into the profile's `hyprland.lua` and this page says so.
 6. **The panel:** 1.25 against 1.5 (Super+/ and Super+Alt+/, or Settings → Displays).
 7. **The fingerprint reader:** enrol, lock, unlock with it; wake with the power button.
 8. **Keys:** F4's light, Fn+Space, F8, Fn+L/M/H (and the menu's power mode after them).

@@ -54,11 +54,14 @@ rules() { # [profile]
   [ "${lines[1]}" = "render direct_scanout=1" ]
 }
 
-@test "hypr: the ThinkPad X13 Gen 4 AMD sends a fullscreen window straight to the display" {
+# Direct scanout was tried only on an Intel GPU, and amdgpu has open reports
+# of black and flickering fullscreen windows with it: it stays off here until
+# someone has tried it on the machine (docs/hardware/thinkpad-x13-gen4-amd.md).
+@test "hypr: the ThinkPad X13 Gen 4 AMD leaves direct scanout off" {
   run rules lenovo/thinkpad/thinkpad-x13-gen4-amd
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "opacity 0.985 0.96 for default-opacity" ]
-  [ "${lines[1]}" = "render direct_scanout=1" ]
+  [ "${lines[1]}" = "render " ]
 }
 
 # A profile knows the laptop's own panel; a display plugged in into one of
