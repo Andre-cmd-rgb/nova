@@ -40,7 +40,9 @@
 #   have, shown without.
 #
 # Each of these is chosen from the build, and the check stops when the build
-# has none.
+# has none. A box counts as shown only when nothing that holds it is hidden
+# either, and the page's own body must show: a sheet that hid the page
+# itself (a list's `##body`) fails the check.
 #
 # The page is opened first in a Chrome without Nova's policies, where all of
 # it must load and show, so that what is blocked after is the extension's
@@ -221,7 +223,12 @@ if (q.get("box")) {
 }
 box.style.cssText = "display:block;width:300px;height:250px";
 document.body.append(box);
-parent.postMessage({ frame: q.get("nf"), shown: getComputedStyle(box).display !== "none" }, "*");
+// Shown: neither the box nor anything that holds it, up to the frame's
+// html, has display none, so a sheet that hid the page itself shows here.
+// (Not checkVisibility(), which is false in all of a frame whose iframe
+// the page's own sheet hides, as it does some of these by their address.)
+const shown = el => !el || getComputedStyle(el).display !== "none" && shown(el.parentElement);
+parent.postMessage({ frame: q.get("nf"), shown: shown(box) }, "*");
 </script>
 """
 GIF = bytes.fromhex("47494638396101000100800000ffffff00000021f90401000000002c00000000010001000002024401003b")
@@ -353,11 +360,15 @@ Promise.all([...tests.map(load), framed]).then(got => {
     setTimeout(() => { location.search = "?run=with&n=" + (attempt + 1); }, 1000);
     return;
   }
-  const shown = id => getComputedStyle(document.getElementById(id)).display !== "none";
+  // Shown: neither the element nor anything that holds it has display
+  // none (a sheet that hid the body would hide the page's own content too,
+  // and fail here).
+  const visible = el => !el || getComputedStyle(el).display !== "none" && visible(el.parentElement);
+  const shown = id => visible(document.getElementById(id));
   fetch("/report?" + run, { method: "POST", body: JSON.stringify({
     attempt,
     results: tests.map((t, i) => ({ ...t, got: got[i] })),
-    elements: { content: shown("content"), "own-ad": shown("own-ad"), adsense: shown("adsense"),
+    elements: { page: visible(document.body), content: shown("content"), "own-ad": shown("own-ad"), adsense: shown("adsense"),
                 "div-gpt-ad": shown("div-gpt-ad-1234567890-0"), "generic-rule": shown("generic-rule") },
     frames: Object.fromEntries(FRAMES.map(f => [f.id, f.id in frames ? frames[f.id] : null])),
   }) });
