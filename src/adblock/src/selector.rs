@@ -142,6 +142,115 @@ pub fn check(selector: &str) -> Result<(), Reject> {
     }
 }
 
+/// Whether a selector Chrome takes (one, no top-level comma) would hide a
+/// whole page, or any element at all: its subject, the compound after its
+/// last combinator, is `html` or `body`, has `:root`, or names no type, id,
+/// class or attribute of its own (`*`, `:not(.a)`, `*:has(+ .b)`). In the
+/// generic sheet, one such selector from a list in error would blank every
+/// page until the next update.
+pub fn page_wide(selector: &str) -> bool {
+    let chars: Vec<char> = selector.chars().collect();
+    // Where the subject starts: after the last combinator outside brackets,
+    // parentheses and strings.
+    let mut start = 0;
+    scan(&chars, |i, c, depth| {
+        if depth == 0 && matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c' | '>' | '+' | '~') {
+            start = i + 1;
+        }
+    });
+    let subject = &chars[start..];
+    // Its type, as Chrome reads it (`b\ody` and `\62 ody` are `body`).
+    let mut element = String::new();
+    let mut n = 0;
+    while let Some(&c) = subject.get(n) {
+        if c == '\\' {
+            let (decoded, used) = escape(&subject[n..]);
+            element.push(decoded);
+            n += used;
+        } else if c == '*' || c == '-' || c == '_' || c.is_alphanumeric() || !c.is_ascii() {
+            element.push(c);
+            n += 1;
+        } else {
+            break;
+        }
+    }
+    let element = element.to_ascii_lowercase();
+    if element == "html" || element == "body" {
+        return true;
+    }
+    // Whether it names an id, a class or an attribute at its own level, or
+    // has `:root`.
+    let mut own = !element.is_empty() && element != "*";
+    let mut root = false;
+    let rest = &subject[n..];
+    scan(rest, |i, c, depth| match c {
+        '#' | '.' | '[' if depth == 0 => own = true,
+        ':' if depth == 0 => {
+            let name: String = rest[i + 1..]
+                .iter()
+                .take_while(|c| c.is_alphanumeric() || **c == '-')
+                .collect();
+            root |= name.eq_ignore_ascii_case("root");
+        }
+        _ => {}
+    });
+    root || !own
+}
+
+/// Each char of a selector outside strings and escapes, with its depth in
+/// brackets and parentheses (a bracket or parenthesis itself at the outer
+/// one).
+fn scan(chars: &[char], mut each: impl FnMut(usize, char, usize)) {
+    let (mut depth, mut quote, mut i) = (0usize, None, 0);
+    while let Some(&c) = chars.get(i) {
+        match (quote, c) {
+            (_, '\\') => {
+                i += escape(&chars[i..]).1;
+                continue;
+            }
+            (Some(q), _) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '(' | '[') => {
+                each(i, c, depth);
+                depth += 1;
+            }
+            (None, ')' | ']') => {
+                depth = depth.saturating_sub(1);
+                each(i, c, depth);
+            }
+            (None, _) => each(i, c, depth),
+        }
+        i += 1;
+    }
+}
+
+/// An escape at the start of `chars` (a backslash, then up to six hex
+/// digits and one space, or one char): the char it stands for, and how
+/// many chars it takes.
+fn escape(chars: &[char]) -> (char, usize) {
+    let hex: String = chars[1..]
+        .iter()
+        .take(6)
+        .take_while(|c| c.is_ascii_hexdigit())
+        .collect();
+    if hex.is_empty() {
+        return (
+            chars.get(1).copied().unwrap_or('\u{fffd}'),
+            chars.len().min(2),
+        );
+    }
+    let mut used = 1 + hex.len();
+    if chars.get(used).is_some_and(|c| c.is_whitespace()) {
+        used += 1;
+    }
+    let decoded = u32::from_str_radix(&hex, 16)
+        .ok()
+        .and_then(char::from_u32)
+        .unwrap_or('\u{fffd}');
+    (decoded, used)
+}
+
 /// A rule's text cut at its top-level commas, outside strings, brackets and
 /// parentheses; None when one of those is left open.
 fn top_level_parts(text: &str) -> Option<Vec<&str>> {
@@ -515,6 +624,52 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_subject_that_is_the_page_or_any_element_is_page_wide() {
+        for s in [
+            "body",
+            "HTML",
+            ":root",
+            "*",
+            ":not(.a)",
+            "*:has(~ *)",
+            "html > body",
+            "div > :has(.a)",
+            "b\\ody",
+            "\\62 ody",
+            ".page :not(.keep)",
+            "body.ad-page",
+            "html[lang]",
+            "*:not(div)",
+            ":root > body",
+            "div ~ *",
+            ":is(.a, .b)",
+            "*::before",
+            ":nth-child(2)",
+        ] {
+            assert!(page_wide(s), "{s}");
+            assert_eq!(check(s), Ok(()), "{s} is one Chrome takes");
+        }
+        for s in [
+            ".ad",
+            "#ad",
+            "div",
+            "*.ad",
+            "[id^=\"ad-\"]",
+            "div:has(.a)",
+            "body > .ad",
+            "html .ad:not(.keep)",
+            ".\\31 23",
+            "a[href*=\"x y\"]",
+            "div:not(.a)",
+            "td:nth-child(2n+1)",
+            ".a:has(+ *)",
+            "ins.adsbygoogle[data-ad-client]",
+        ] {
+            assert!(!page_wide(s), "{s}");
+        }
+    }
 
     #[test]
     fn what_chrome_takes() {

@@ -57,6 +57,9 @@ pub enum LeftOut {
     AnyDomain,
     /// A site's selectors, for a site past the MAX_SITES with the most.
     PastMaxSites,
+    /// A generic selector that would hide a whole page, or any element
+    /// (`body`, `*`, `:not(.a)`; selector::page_wide).
+    PageWide,
 }
 
 /// One sheet: `hiding/<name>.css`.
@@ -238,7 +241,11 @@ pub fn plan(lists: &[&str], ours: &[String]) -> Result<Plan, String> {
         }
         if pos.is_empty() {
             for s in selectors {
-                add_generic(s, except.clone());
+                if selector::page_wide(&s) {
+                    count(&mut plan, LeftOut::PageWide);
+                } else {
+                    add_generic(s, except.clone());
+                }
             }
             continue;
         }
@@ -721,6 +728,22 @@ mod tests {
         assert_eq!(plan.left_out[&LeftOut::Procedural], 2);
         assert_eq!(plan.left_out[&LeftOut::Script], 2);
         assert_eq!(plan.left_out[&LeftOut::AnyDomain], 1);
+    }
+
+    #[test]
+    fn a_generic_selector_that_would_hide_every_page_is_left_out() {
+        let plan = plan_of(
+            "##body\n##HTML\n##:root\n##*\n##:not(.a)\n##*:has(~ *)\n##.ok, html > body\n\
+             ##div > :has(.a)\n##b\\ody\n##\\62 ody\n##.page :not(.keep)\n\
+             news.example##body\n##div:has(.a)\n##*.ad\n##[id^=\"ad-\"]\n",
+        );
+        assert_eq!(
+            sheet(&plan, "generic"),
+            ["*.ad", ".ok", "[id^=\"ad-\"]", "div:has(.a)"]
+        );
+        assert_eq!(plan.left_out[&LeftOut::PageWide], 11);
+        // A site's own rule hides on that site only, and stays.
+        assert_eq!(sheet(&plan, "sites/news.example"), ["body"]);
     }
 
     #[test]
