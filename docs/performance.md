@@ -412,6 +412,33 @@ Measured on the P1 on 12-06; each number is a median.
 - **The menu opens as fast as before:** 31 ms before and 32 ms after (opened and closed 11 times, three rounds; the first opening, which reads the menu's files, 150 to 250 ms either way). Its Apps list's work in the library (the rows, and each row's icon) is 0.06 to 0.13 ms either way.
 - **A launch's OSD** (up after two seconds with no window, down when one comes) is called up and put away in the shell, where each was a `nova-shell osd` run. Since `nova-shell` is Rust (below), that saves little: with no shell to answer, in the seal, a call took 5.2 ms, and `/usr/bin/true` 5.0 ms measured the same way (15 runs each); the Bash `nova-shell` took 28.6 ms, about 20 ms of it CPU.
 
+## Displays: plug, unplug and wake (the P1's monitor, 12-06)
+
+The monitor on the P1's NVIDIA card took 4–7 s to come back after a plug and
+a wake, and the panel as long after an unplug. Read from that evening's logs
+with `nova display-timing` (before the fix):
+
+| Event | Seconds to a picture | Of which nvidia-drm's flip timeout |
+|---|---|---|
+| Unplug (cable out → panel drawn again) | 3.62, 3.68 | 3 s each time |
+| Plug (Hyprland sees it → last modeset done) | 4.59; 1.03 when no timeout fired | 3 s |
+| Wake (wake → last modeset done) | ≥ 3.89 with no timeout, the kernel 3.0 s of it; another ended 4.15 s after `PM: suspend exit` | 3 s |
+
+- **The 3 s was a lock, not the hardware.** A blocking modeset waits for its
+  flip-done event; NVKMS delivers events one at a time, and the display
+  change ahead of the flip event waited for the DRM mode lock, held by
+  `nova-power`'s connector probe, itself waiting for the modeset
+  (`docs/hardware/thinkpad-p1-gen4i.md` fact 65).
+- **Fixed twice:** nvidia-drm patched to take no lock there
+  (`packaging/nvidia-open-nova`, `docs/packaging.md`), and `nova-power`
+  leaving a card the desktop holds unprobed. Expected: each event about 3 s
+  quicker, a plug about 1–1.2 s (one modeset of 0.5–1.2 s, link training),
+  an unplug well under 1 s; the wake keeps its 3.0 s in the kernel.
+- **Left:** the second modeset of each plug and wake (0.25–1.2 s), and the
+  kernel's 1.38 s after the tasks restart on a wake, which needs the P1 to
+  find (`pm_print_times`). The numbers after the fix come from the P1:
+  `nova display-timing` after an unplug, a plug and a sleep.
+
 ## What could go further
 
 - **The compositor at real-time priority** cut its 99th percentile from 3.0 ms to 0.11 ms in the VM. KWin does this, as `SCHED_RR` with the capability it is given. Hyprland has no such code: it would be a patch to Nova's Hyprland package plus `setcap cap_sys_nice` on its binary. rtkit cannot do it safely, because it needs an `RLIMIT_RTTIME` that kills a compositor busy for longer.
