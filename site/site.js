@@ -11,21 +11,26 @@ const base = document.body.dataset.root || ""
 
 // --------------------------------------------------- wallpapers and themes
 
-const themeColor = document.querySelector('meta[name="theme-color"]')
+const themeColors = document.querySelectorAll('meta[name="theme-color"]')
 const radios = () => document.querySelectorAll('[role="radio"][data-theme]')
 const known = new Set(Array.from(document.querySelectorAll(".theme-list [data-theme]"), button => button.dataset.theme))
 const current = () => known.has(root.dataset.theme) ? root.dataset.theme : "adaptive"
 const listeners = []
 
-// The wallpapers: links to each, made the buttons of a radio group. The
-// first is the one the page opens on.
+// The wallpapers: links to each, made the buttons of a radio group. The page
+// opens on the first that Nova shows in the visitor's system's mode (its
+// data-mode): a dark ground on a dark system, a pale one on a light system.
 const walls = Array.from(document.querySelectorAll(".wall[data-wallpaper]"))
 const wallOf = new Map(walls.map(wall => [wall.dataset.wallpaper, wall]))
-const opening = walls.length ? walls[0].dataset.wallpaper : ""
+const opening = () => {
+  const mode = lightScheme.matches ? "light" : "dark"
+  const wall = walls.find(each => each.dataset.mode === mode) || walls[0]
+  return wall ? wall.dataset.wallpaper : ""
+}
 const wallGroup = document.querySelector(".walls")
 if (wallGroup) wallGroup.setAttribute("role", "radiogroup")
 for (const wall of walls) wall.setAttribute("role", "radio")
-const picked = () => wallOf.has(root.dataset.wallpaper) ? root.dataset.wallpaper : opening
+const picked = () => wallOf.has(root.dataset.wallpaper) ? root.dataset.wallpaper : opening()
 
 // The theme pictures: links to the whole screenshot, made toggle buttons.
 const shots = Array.from(document.querySelectorAll(".shot[data-for]"))
@@ -34,7 +39,7 @@ const shotOf = new Map(shots.map(shot => [shot.dataset.for, shot]))
 
 // A picture shown in place of another: the next is loaded in a layer on top,
 // and faded in once it has come. The layer is the <img> or <picture> given;
-// a <picture>'s <source> (the light look's) gives way to the src given.
+// a <picture>'s <source> (the light system's) gives way to the src given.
 function fade(layer, src, { alt } = {}) {
   if (!layer) return
   const box = layer.parentElement
@@ -67,36 +72,23 @@ function fade(layer, src, { alt } = {}) {
   if (nextImg.complete && nextImg.naturalWidth) swap()
 }
 
-// The palette of the wallpaper picked, as `nova theme palette` gave it: the
-// opening wallpaper's light one where the visitor's system is light.
-function paletteOf(wall) {
-  const own = wall.dataset.wallpaper === opening && lightScheme.matches && wall.dataset.paletteLight
-  return (own || wall.dataset.palette || "").split(" ")
-}
-
 const heroWall = document.querySelector(".hero-wall .layer")
 const stageGlow = document.querySelector(".glow .layer")
 const themeShot = document.getElementById("theme-shot")
 
 // The pictures of Nova: each a scene's windows and bar, a layer over the
 // page's own copy of the wallpaper (style.css), in the look the page is in. A
-// look is the adaptive theme over the wallpaper picked, the opening one dark
-// or light as the visitor's system is, or a fixed theme that has layers of
-// its own (its button's data-look, its layers in images/looks/theme-<it>);
-// any other fixed theme leaves them in the wallpaper's.
+// look is the adaptive theme over the wallpaper picked, in the mode Nova picks
+// for it, or a fixed theme that has layers of its own (its button's
+// data-look, its layers in images/looks/theme-<it>); any other fixed theme
+// leaves them in the wallpaper's.
 const lookThemes = new Set(Array.from(document.querySelectorAll(".theme-list [data-theme][data-look]"), button => button.dataset.theme))
 const looks = Array.from(document.querySelectorAll(".look[data-scene]")).filter(look => !look.contains(themeShot))
 const labelOf = theme => ((document.querySelector(`.theme-list [data-theme="${theme}"]`) || {}).textContent || theme).trim()
 
 function adaptiveLook() {
   const wall = wallOf.get(picked())
-  const both = wall.dataset.wallpaper === opening
-  const lit = both && lightScheme.matches
-  return {
-    key: both ? `${opening}-${lit ? "light" : "dark"}` : wall.dataset.wallpaper,
-    words: `the adaptive theme${both ? (lit ? "'s light mode" : "'s dark mode") : ""}`,
-    wall
-  }
+  return { key: wall.dataset.wallpaper, words: "the adaptive theme", wall }
 }
 const themeLook = theme => ({ key: `theme-${theme}`, words: `the ${labelOf(theme)} theme`, wall: wallOf.get(picked()) })
 const lookNow = () => current() !== "adaptive" && lookThemes.has(current()) ? themeLook(current()) : adaptiveLook()
@@ -155,7 +147,7 @@ function showWallpaper() {
   fade(stageGlow, wall.querySelector("img").getAttribute("src"))
   showLooks()
   if (palette) {
-    const colors = paletteOf(wall)
+    const colors = (wall.dataset.palette || "").split(" ")
     palette.querySelectorAll("li").forEach((item, i) => {
       if (!colors[i]) return
       item.style.setProperty("--c", colors[i])
@@ -201,7 +193,10 @@ function show(theme) {
   }
   showWallpaper()
   showThemeShot(theme)
-  if (themeColor) themeColor.content = getComputedStyle(root).getPropertyValue("--bg").trim() || themeColor.content
+  // The color drawn around the page, for whichever of the head's two (the
+  // dark system's and the light one's) the browser takes.
+  const bg = getComputedStyle(root).getPropertyValue("--bg").trim()
+  if (bg) for (const meta of themeColors) meta.content = bg
   for (const listener of listeners) listener(theme)
 }
 

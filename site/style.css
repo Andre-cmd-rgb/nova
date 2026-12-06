@@ -383,7 +383,7 @@ main > section + section { border-top: 1px solid var(--line); }
   background: var(--wall-bg);
 }
 .hero-wall .layer { position: absolute; inset: 0; transition: opacity 1.1s var(--ease); }
-.hero-wall img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 60%; }
+.hero-wall img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 60%; }
 .hero-wall::after {
   content: "";
   position: absolute;
@@ -462,7 +462,8 @@ main > section + section { border-top: 1px solid var(--line); }
   filter: blur(clamp(36px, 6vw, 110px)) saturate(1.35);
   pointer-events: none;
 }
-.glow .layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 1s var(--ease); }
+.glow .layer { position: absolute; inset: 0; transition: opacity 1s var(--ease); }
+.glow img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .stage-screen { box-shadow: 0 0 0 1px color-mix(in srgb, var(--wall-fg) 18%, transparent), 0 50px 120px -30px rgb(0 0 0 / 0.65), 0 14px 40px -14px rgb(0 0 0 / 0.4); }
 @media (prefers-reduced-motion: no-preference) {
   .stage-screen { animation: rise 1.2s var(--ease) 0.1s both; }
@@ -541,10 +542,13 @@ main > section + section { border-top: 1px solid var(--line); }
 .palette li:nth-child(4) { margin-right: 8px; }
 .palette span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .palette code { background: none; padding: 0; color: var(--fg); font-size: 0.82rem; }
-.palette.for-light { display: none; }
+/* Without scripts, the palette and name of the wallpaper the page opens on
+   on the visitor's system, dark or light. */
+.palette.for-light, .wall-said.for-light { display: none; }
 @media (prefers-color-scheme: light) {
-  .palette.for-dark { display: none; }
+  .palette.for-dark, .wall-said.for-dark { display: none; }
   .palette.for-light { display: flex; }
+  .wall-said.for-light { display: inline; }
 }
 .js .palette.for-light, .js .palette.for-dark { display: flex; }
 
