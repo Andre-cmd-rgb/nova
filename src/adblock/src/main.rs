@@ -8,12 +8,14 @@
 //! (GUARANTEED_MINIMUM_STATIC_RULES; above it, only while other extensions
 //! leave room), so the build fails above that.
 //!
-//! With --exclusions, it also writes where the extension's stylesheet stays
-//! off: the sites the lists say not to hide such boxes on (hiding.rs).
+//! With --hiding, it also writes the lists' element hiding as stylesheets,
+//! and the entries that put them on pages (hiding.rs).
 
+mod exempt;
 mod filter;
 mod hiding;
 mod ruleset;
+mod selector;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -21,13 +23,13 @@ use std::process::ExitCode;
 use ruleset::Ruleset;
 
 const USAGE: &str = "\
-Usage: nova-adblock-rules [--exclusions <stylesheet> <out file>] <out dir> <name>=<list file>...
+Usage: nova-adblock-rules [--hiding <stylesheet> <extension dir>] <out dir> <name>=<list file>...
 
 Writes <out dir>/<name>.json, Chrome's rules made from each filter list, and
 says how many rules each gave and how many filters it left out, and why.
-With --exclusions, writes <out file> too: where the lists say not to hide what
-<stylesheet> hides, a JSON object: matches, the sites' match patterns, and
-globs, for what a match pattern cannot name.
+With --hiding, writes the lists' element hiding, with <stylesheet>'s own
+selectors, into <extension dir>: hiding/*.css, and hiding.json, the entries
+that put each on pages, in the form of a manifest's content_scripts.
 ";
 
 /// Chrome's guaranteed rule count for an extension's enabled static
@@ -36,8 +38,8 @@ const MAX_RULES: usize = 30_000;
 const MAX_RULESETS: usize = 50;
 
 fn run(args: &[String]) -> Result<(), String> {
-    let (exclusions, args) = match args {
-        [flag, css, file, rest @ ..] if flag == "--exclusions" => (Some((css, file)), rest),
+    let (hiding, args) = match args {
+        [flag, css, dir, rest @ ..] if flag == "--hiding" => (Some((css, dir)), rest),
         _ => (None, args),
     };
     let [out, lists @ ..] = args else {
@@ -102,19 +104,26 @@ fn run(args: &[String]) -> Result<(), String> {
         std::fs::write(&path, set.to_json()).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     eprintln!("{total} rules in all, of the {MAX_RULES} Chrome is sure to enable");
-    if let Some((css, file)) = exclusions {
+    if let Some((css, dir)) = hiding {
         let ours =
-            hiding::selectors(&std::fs::read_to_string(css).map_err(|e| format!("{css}: {e}"))?);
-        if ours.is_empty() {
-            return Err(format!("{css}: no selectors"));
-        }
+            exempt::selectors(&std::fs::read_to_string(css).map_err(|e| format!("{css}: {e}"))?);
         let lists: Vec<&str> = texts.iter().map(String::as_str).collect();
-        let found = hiding::exclusions(&lists, &ours)?;
-        std::fs::write(file, found.to_json()).map_err(|e| format!("{file}: {e}"))?;
+        let plan = hiding::plan(&lists, &ours)?;
+        let bytes = plan.write(Path::new(dir))?;
+        let why: Vec<String> = plan
+            .left_out
+            .iter()
+            .map(|(why, n)| format!("{n} {why:?}"))
+            .collect();
         eprintln!(
-            "the stylesheet stays off on {} sites and {} globs",
-            found.patterns.len(),
-            found.globs.len()
+            "hiding: {} generic selectors; {} of the {} sites the lists name have a sheet of their own; \
+             {} sheets, {} entries, {bytes} bytes; left out: {}",
+            plan.generic,
+            plan.sites_with_sheet,
+            plan.sites_named,
+            plan.sheets.len(),
+            plan.entries.len(),
+            why.join(", ")
         );
     }
     Ok(())

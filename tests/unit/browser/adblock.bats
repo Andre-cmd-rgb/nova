@@ -12,13 +12,22 @@ setup() {
   setup_scratch
   export CARGO_TARGET_DIR=$SCRATCH/target
   mkdir -p "$CARGO_TARGET_DIR/release"
-  # One rule a list, as the real one writes them, and one site where the
-  # stylesheet stays off.
+  # One rule a list, as the real one writes them, and two hiding entries:
+  # the generic sheet, off on one site, and one site's sheet.
   cat >"$CARGO_TARGET_DIR/release/nova-adblock-rules" <<'EOF'
 #!/bin/bash
-if [[ $1 == --exclusions ]]; then
+if [[ $1 == --hiding ]]; then
   [[ -f $2 ]] || exit 1
-  echo '{"matches":["*://*.keeps-its-boxes.example/*"],"globs":["*://keeps.*/*"]}' >"$3"
+  mkdir -p "$3/hiding/sites"
+  echo '.ad-banner{display:none!important}' >"$3/hiding/generic.css"
+  echo '.box{display:none!important}' >"$3/hiding/sites/one.example.css"
+  cat >"$3/hiding.json" <<'JSON'
+[
+{"css":["hiding/generic.css"],"matches":["http://*/*","https://*/*"],"exclude_matches":["*://*.keeps-its-boxes.example/*"],"exclude_globs":["*://keeps.*/*"],"all_frames":true,"match_origin_as_fallback":true,"run_at":"document_start"},
+{"css":["hiding/sites/one.example.css"],"matches":["*://*.one.example/*"],"exclude_matches":[],"exclude_globs":[],"all_frames":true,"match_origin_as_fallback":true,"run_at":"document_start"}
+]
+JSON
+  [[ -z ${NO_SITE_SHEET:-} ]] || rm "$3/hiding/sites/one.example.css"
   shift 3
 fi
 out=$1; shift
@@ -122,18 +131,28 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
   run openssl dgst -sha256 -verify "$SCRATCH/public.pem" -signature "$SCRATCH/signature" "$SCRATCH/signed"
   [ "$status" -eq 0 ]
   [ "$output" = "Verified OK" ]
-  # The zip is the extension: its manifest with the key and the sites where
-  # the stylesheet stays off, and a ruleset a list.
-  bsdtar -xf "$SCRATCH/archive.zip" -C "$SCRATCH" manifest.json
+  # The zip is the extension: its manifest with the key and the hiding
+  # entries as its content scripts, the sheets, and a ruleset a list.
+  bsdtar -xf "$SCRATCH/archive.zip" -C "$SCRATCH" manifest.json hiding.json
   [ "$(jq -r .key "$SCRATCH/manifest.json")" = "$(base64 -w0 "$SCRATCH/public.der")" ]
+  [ "$(jq -c .content_scripts "$SCRATCH/manifest.json")" = "$(jq -c . "$SCRATCH/hiding.json")" ]
   [ "$(jq -c '.content_scripts[0].exclude_matches' "$SCRATCH/manifest.json")" = '["*://*.keeps-its-boxes.example/*"]' ]
-  [ "$(jq -c '.content_scripts[0].exclude_globs' "$SCRATCH/manifest.json")" = '["*://keeps.*/*"]' ]
-  [ "$(jq -c '.content_scripts[0].css' "$SCRATCH/manifest.json")" = '["hide.css"]' ]
+  [ "$(jq -c '[.content_scripts[].css[]]' "$SCRATCH/manifest.json")" = '["hiding/generic.css","hiding/sites/one.example.css"]' ]
   run bsdtar -tf "$SCRATCH/archive.zip"
-  for name in hide.css icons/16.png icons/128.png rules/easylist.json rules/easyprivacy.json rules/easylistitaly.json; do
+  for name in hiding.json hiding/generic.css hiding/sites/one.example.css \
+    icons/16.png icons/128.png rules/easylist.json rules/easyprivacy.json rules/easylistitaly.json; do
     [[ $'\n'$output$'\n' == *$'\n'"$name"$'\n'* ]]
   done
+  # hide.css's selectors are in the generic sheet; it is not shipped alone.
+  [[ $'\n'$output$'\n' != *$'\n'hide.css$'\n'* ]]
 }
+
+@test "the build stops when a hiding entry names a sheet that was not written" {
+  NO_SITE_SHEET=1 run build "$SCRATCH/out"
+  [ "$status" -eq 1 ]
+  grep -qF 'hiding.json names hiding/sites/one.example.css' "$SCRATCH/build.log"
+}
+
 
 @test "make install puts the CRX where the update manifest says, and the policy installs it in Chrome and Chromium" {
   make -s -C "$REPO_ROOT" DESTDIR="$SCRATCH/root" install-adblock

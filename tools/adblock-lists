@@ -173,7 +173,7 @@ done
 # take leaves the old ones in place.
 args=()
 for name in "${names[@]}"; do args+=("$name=$work/$name.txt"); done
-"$rules" --exclusions "$dir/extension/hide.css" "$work/exclusions.json" "$work/rules" "${args[@]}"
+"$rules" --hiding "$dir/extension/hide.css" "$work/extension" "$work/rules" "${args[@]}"
 
 mkdir -p "$dir/lists"
 for name in "${names[@]}"; do

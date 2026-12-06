@@ -1,613 +1,774 @@
-//! Where the stylesheet stays off: the sites a list says not to hide
-//! anything on, or not what the stylesheet hides, as Chrome's match
-//! patterns for the content script's exclude_matches.
+//! Element hiding: the lists' `##` rules made into stylesheets, and the
+//! entries that put them on pages (the extension's hiding.json, in the form
+//! of a manifest's content_scripts), with no script in the page.
 //!
-//! The stylesheet (extension/hide.css) is injected on every page, and the
-//! lists know pages where hiding breaks something. Three kinds of their
-//! lines say so, and each of those sites gets `*://*.<site>/*`:
+//! - A generic rule (`##.ad-banner`) hides on every page. Its selectors go
+//!   into the generic sheet, which is off where the lists turn generic
+//!   hiding off (`@@||site^$generichide`, `$elemhide`, `$document`).
+//! - A site's exception (`site#@#.ad-banner`) takes one selector off one
+//!   site. The selectors some site excepts are few (about 300 of 14,000),
+//!   and go into a few small sheets of their own, each off on the sites
+//!   that except one of its selectors: a site loses the other selectors of
+//!   that small sheet, never the generic sheet. A site with a sheet of its
+//!   own (below) gets those others back in it.
+//! - A site's rule (`site.com,other.it##.box`) hides on those sites only,
+//!   with a sheet and an entry for the site. Each entry costs every one of
+//!   Chrome's page processes some 5.6 KB and Chrome's start some time (10,000
+//!   sites: 60 MB a process, and a start of over 40 seconds), so only the
+//!   MAX_SITES sites with the most rules get one; the build counts the
+//!   rest as left out.
+//! - `#?#` rules are taken when their only extended syntax is
+//!   `:-abp-has()`, which is CSS's own `:has()`.
 //!
-//! - `@@||site^$generichide` (or `$elemhide`, `$ghide`, `$ehide`): no
-//!   generic hiding there, which is all the stylesheet does;
-//! - `@@||site^$document`: nothing of the blocker's there at all;
-//! - `site,site#@#selector`, where the selector is one the stylesheet has
-//!   (`#@#[id^="div-gpt-ad"]`), or a narrower form of one
-//!   (`#@#ins.adsbygoogle[data-ad-slot]`, `#@##taboola-below-article-1`):
-//!   that site shows that box on purpose.
-//!
-//! An exception for a path is taken for its whole site, the safe side: the
-//! stylesheet is off on more pages, never on more. What a match pattern
-//! cannot say (`example.*`, `://10.0.0.`, a host with a wildcard) becomes
-//! globs, for exclude_globs. An exception for no one site (`||com^`,
-//! `||co.uk^`, `|https://`, `*.info^`) stops the build: taken, it would turn
-//! the stylesheet off on a whole domain's pages, or on all of them.
+//! Every selector is read as Chrome would (selector.rs) before it goes into
+//! a sheet, and a rule of a sheet holds at most RULE_SELECTORS of them, so
+//! that one Chrome refused anyway would drop few others.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::Path;
 
+use crate::exempt::{self, Places};
 use crate::filter::plain_domain;
+use crate::selector::{self, Reject};
 
-#[derive(Debug, Default, PartialEq)]
-pub struct Exclusions {
-    /// The match patterns, sorted: exclude_matches.
-    pub patterns: BTreeSet<String>,
-    /// What a match pattern cannot say, as globs: exclude_globs.
-    pub globs: BTreeSet<String>,
+/// The sites with a sheet of their own, the ones with the most rules.
+pub const MAX_SITES: usize = 150;
+/// The small sheets of the selectors some site excepts.
+pub const EXCEPTED_SHEETS: usize = 4;
+/// Selectors in one rule of a sheet.
+pub const RULE_SELECTORS: usize = 50;
+
+/// Why a hiding rule, or one of its selectors, was left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum LeftOut {
+    /// Extended syntax, which needs a script in the page.
+    Procedural,
+    /// A selector Chrome would not read.
+    Invalid,
+    /// A script (`##+js()`, `#$#`, `#%#`) or an HTML filter (`##^`).
+    Script,
+    /// For sites a match pattern cannot name (`example.*`), and no other.
+    AnyDomain,
+    /// A site's selectors, for a site past the MAX_SITES with the most.
+    PastMaxSites,
 }
 
-impl Exclusions {
-    /// `{"matches": [...], "globs": [...]}`.
-    pub fn to_json(&self) -> String {
-        let list = |set: &BTreeSet<String>| {
-            let quoted: Vec<String> = set.iter().map(|p| format!("{p:?}")).collect();
-            format!("[{}]", quoted.join(","))
-        };
-        format!(
-            "{{\"matches\":{},\"globs\":{}}}\n",
-            list(&self.patterns),
-            list(&self.globs)
-        )
-    }
+/// One sheet: `hiding/<name>.css`.
+#[derive(Debug, PartialEq)]
+pub struct Sheet {
+    pub name: String,
+    pub selectors: Vec<String>,
 }
 
-/// The selectors of a stylesheet: what comes before each `{`, split at
-/// commas, comments taken out.
-pub fn selectors(css: &str) -> Vec<String> {
-    let mut text = String::new();
-    let mut rest = css;
-    while let Some(start) = rest.find("/*") {
-        text.push_str(&rest[..start]);
-        rest = rest[start + 2..]
-            .split_once("*/")
-            .map_or("", |(_, after)| after);
-    }
-    text.push_str(rest);
-    let mut found = Vec::new();
-    for block in text.split('}') {
-        let Some((head, _)) = block.split_once('{') else {
-            continue;
-        };
-        found.extend(
-            head.split(',')
-                .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
-                .filter(|s| !s.is_empty()),
-        );
-    }
-    found
+/// One entry of hiding.json: a sheet, where it goes and where not.
+#[derive(Debug, PartialEq)]
+pub struct Entry {
+    pub sheet: String,
+    pub matches: Vec<String>,
+    pub exclude_matches: Vec<String>,
+    pub exclude_globs: Vec<String>,
 }
 
-/// A selector's tag, and the rest: `ins.adsbygoogle` is `ins` and
-/// `.adsbygoogle`, `[id^="x"]` no tag and itself.
-fn tagged(selector: &str) -> (&str, &str) {
-    let rest = selector.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '-');
-    (&selector[..selector.len() - rest.len()], rest)
+#[derive(Debug, Default)]
+pub struct Plan {
+    pub sheets: Vec<Sheet>,
+    pub entries: Vec<Entry>,
+    /// Generic selectors, in the generic sheet and the excepted ones.
+    pub generic: usize,
+    /// Sites the lists' site rules name, and those with a sheet.
+    pub sites_named: usize,
+    pub sites_with_sheet: usize,
+    /// Rules or selectors left out, by why.
+    pub left_out: BTreeMap<LeftOut, usize>,
 }
 
-/// The prefix of an `[id^="prefix"]`.
-fn id_prefix(selector: &str) -> Option<&str> {
-    selector
-        .strip_prefix("[id^=\"")?
-        .split_once("\"]")
-        .map(|(prefix, _)| prefix)
-}
-
-/// Whether the exception's <selector> and <ours> name elements in common, so
-/// that hiding ours goes against it: the same selector, either narrowed by
-/// attributes (`ins.adsbygoogle[data-ad-slot]`) or by a tag
-/// (`div[id^="div-gpt-ad"]`), or the other way round (`.adsbygoogle`); an
-/// id prefix inside ours or around it (`#taboola-below-article-1`,
-/// `[id^="ezoic-pub-ad-"]`). Different tags name different elements; a
-/// selector with more to it (descendants, :not) is another's.
-fn concerns(selector: &str, ours: &str) -> bool {
-    if selector.contains(|c: char| c.is_whitespace() || matches!(c, '>' | '+' | '~' | ':' | ',')) {
-        return false;
-    }
-    let ((their_tag, theirs), (our_tag, mine)) = (tagged(selector), tagged(ours));
-    if !their_tag.is_empty() && !our_tag.is_empty() && !their_tag.eq_ignore_ascii_case(our_tag) {
-        return false;
-    }
-    // A tag alone (amp-ad) is that element's, not an attribute's.
-    if (theirs.is_empty() || mine.is_empty()) && (their_tag.is_empty() || our_tag.is_empty()) {
-        return false;
-    }
-    let narrows =
-        |a: &str, b: &str| a == b || a.strip_prefix(b).is_some_and(|rest| rest.starts_with('['));
-    if narrows(theirs, mine) || narrows(mine, theirs) {
-        return true;
-    }
-    let Some(prefix) = id_prefix(mine) else {
-        return false;
-    };
-    if let Some(their_prefix) = id_prefix(theirs) {
-        return their_prefix.starts_with(prefix) || prefix.starts_with(their_prefix);
-    }
-    // #div-gpt-ad-123 is one of [id^="div-gpt-ad"].
-    theirs.strip_prefix('#').is_some_and(|id| {
-        let id = id.split('[').next().unwrap_or(id);
-        id.starts_with(prefix) && !id.contains(['.', '#'])
+/// The line's hiding marker, where it starts, and its length; None for a
+/// network filter.
+fn marker(line: &str) -> Option<(usize, &'static str)> {
+    const MARKERS: [&str; 10] = [
+        "#@$?#", "#@?#", "#@$#", "#@%#", "#$?#", "#@#", "#?#", "#$#", "#%#", "##",
+    ];
+    line.match_indices('#').find_map(|(at, _)| {
+        MARKERS
+            .iter()
+            .find(|m| line[at..].starts_with(*m))
+            .map(|m| (at, *m))
     })
 }
 
-/// The site an `@@` filter's pattern is for: `||site^`, `||site/path`,
-/// `||site`, `://localhost/`; None for what a match pattern cannot name.
-fn exception_site(pattern: &str) -> Option<String> {
-    let rest = pattern
-        .strip_prefix("||")
-        .or_else(|| pattern.strip_prefix("|http://"))
-        .or_else(|| pattern.strip_prefix("|https://"))
-        .or_else(|| pattern.strip_prefix("://"))?;
-    let end = rest
-        .find(['^', '/', ':', '?', '|', '*'])
-        .unwrap_or(rest.len());
-    let site = rest[..end].to_ascii_lowercase();
-    // A name cut short (`10.0.0.`, `music.amazon.`) is the start of many,
-    // one with a wildcard (`cdn*.example`) names none, and an address takes
-    // no subdomains.
-    let address = site
-        .split('.')
-        .all(|label| label.bytes().all(|b| b.is_ascii_digit()));
-    (plain_domain(&site) && !rest[end..].starts_with('*') && !address).then_some(site)
+fn count(plan: &mut Plan, why: LeftOut) {
+    *plan.left_out.entry(why).or_default() += 1;
 }
 
-/// The second-level labels registries sell names under, in a country's
-/// domain (co.uk, com.au, co.jp, com.br, ne.jp, gob.mx), and the first
-/// labels many sites share (www.): a host of one of them and a country code,
-/// or of one alone before any top-level domain (www.*, co.*), is no site's.
-/// A short rule, not the Public Suffix List: a hosting service's domain
-/// (github.io, blogspot.com) is a site to it, so easylist's
-/// `@@||github.io^$generichide` is taken for all of github.io, as uBlock
-/// Origin takes it too.
-const SHARED: &[&str] = &[
-    "ac", "co", "com", "edu", "gob", "go", "gouv", "gov", "info", "ltd", "m", "mil", "ne", "net",
-    "nic", "or", "org", "plc", "web", "www",
-];
-
-/// Whether a host names some site. A last label empty or a wildcard
-/// (`music.amazon.`, `rt.*`) stands for any top-level domain; a label with a
-/// wildcard in it (`*.example.com`, `cdn*.example.com`, `www*.`) names none
-/// of its own, nor do those before it. A site has a name of its own before
-/// its top-level domain: never a top-level domain alone (`com`, `*.com`), a
-/// registry's (`co.uk`, `x*.co.uk`), a label many share (`www.`), or
-/// nothing (`https://`); on any top-level domain, a name of two characters
-/// or more, a letter among them (`rt.*`, not `a.*`, nor `1.`, an address's
-/// first number).
-fn names_a_site(host: &str) -> bool {
-    let labels: Vec<&str> = host.split('.').collect();
-    let Some(first) = labels
-        .iter()
-        .position(|label| label.bytes().any(|b| b.is_ascii_alphanumeric()))
-    else {
-        return false;
-    };
-    let mut named = &labels[first..];
-    let any_domain = named
-        .last()
-        .is_some_and(|last| last.bytes().all(|b| b == b'*'));
-    if any_domain {
-        named = &named[..named.len() - 1];
-    }
-    if let Some(wild) = named.iter().rposition(|label| label.contains('*')) {
-        named = &named[wild + 1..];
-    }
-    let shared = |label: &str| SHARED.contains(&label.to_ascii_lowercase().as_str());
-    let country = |label: &str| label.len() == 2 && label.bytes().all(|b| b.is_ascii_alphabetic());
-    match named {
-        [] => false,
-        [one] => {
-            any_domain
-                && !shared(one)
-                && one.len() >= 2
-                && one.bytes().any(|b| b.is_ascii_alphabetic())
-        }
-        [sld, tld] => !(shared(sld) && country(tld)),
-        _ => true,
-    }
+/// A generic selector: where it stays off.
+struct Generic {
+    except: Places,
 }
 
-/// The globs of an `@@` filter's pattern no match pattern can name
-/// (`||music.amazon.`, `||www.google.*/search?`, `://192.168.`), as
-/// exclude_globs take them, against the whole URL: `*` for the pattern's
-/// wildcards, `^` and `?`, which only ever makes them match more. None for a
-/// pattern that names no site (`*`, `|https://`, `||com^`).
-fn exception_globs(pattern: &str) -> Option<Vec<String>> {
-    let (anchored, start, rest) = if let Some(rest) = pattern.strip_prefix("||") {
-        (true, "*://", rest)
-    } else if let Some(rest) = pattern.strip_prefix('|') {
-        (false, "", rest)
-    } else {
-        (false, "*", pattern)
-    };
-    let rest = rest.trim_end_matches('|');
-    // The host: after `||`, or after a scheme's `://`, or else the pattern's
-    // start, which may be the end of a longer name (`a.co` is in
-    // nvidia.com): its first label names nothing of its own, as if it
-    // had a wildcard before it (`ads.example.com/` names example.com, and
-    // `example.com/`, `.online/` or `*.info^` nothing).
-    let host = if anchored {
-        rest.to_string()
-    } else if let Some((_, after)) = rest.split_once("://") {
-        after.to_string()
-    } else {
-        format!("*{rest}")
-    };
-    let host = host
-        .split(['/', '^', '?', '|', ':'])
-        .next()
-        .unwrap_or_default();
-    if !names_a_site(host) {
-        return None;
-    }
-    let glob: String = rest
-        .chars()
-        .map(|c| if matches!(c, '^' | '?') { '*' } else { c })
-        .collect::<String>()
-        .to_ascii_lowercase();
-    let globs = if anchored {
-        vec![format!("{start}{glob}*"), format!("{start}*.{glob}*")]
-    } else {
-        vec![format!("{start}{glob}*")]
-    };
-    // One * for many: they match the same.
-    Some(
-        globs
-            .into_iter()
-            .map(|mut glob| {
-                while glob.contains("**") {
-                    glob = glob.replace("**", "*");
-                }
-                glob
-            })
-            .collect(),
-    )
-}
+/// A site's selector: where on the site it stays off.
+type SiteSheet = BTreeMap<String, Places>;
+/// A site's selectors with where each stays off, in order.
+type SiteRules = Vec<(String, Places)>;
 
-/// The exclusions the lists ask for, for a stylesheet of <ours>. An error
-/// when a list stops hiding one of ours everywhere, so that it comes out of
-/// the stylesheet rather than stay on against the list; and for an
-/// exception too broad to take (all of .com, every https page), which would
-/// turn the stylesheet off far beyond any one site.
-pub fn exclusions(lists: &[&str], ours: &[String]) -> Result<Exclusions, String> {
-    let mut found = Exclusions::default();
-    // A site by its match pattern, or else by the globs of its pattern.
-    let add = |pattern: &str, line: &str, found: &mut Exclusions| {
-        match exception_site(pattern) {
-            Some(site) if site == "localhost" || names_a_site(&site) => {
-                found.patterns.insert(format!("*://*.{site}/*"));
-                return Ok(());
-            }
-            Some(_) => {}
-            None => {
-                if let Some(globs) = exception_globs(pattern) {
-                    found.globs.extend(globs);
-                    return Ok(());
-                }
-            }
-        }
-        Err(format!(
-            "{line}: an exception for no one site; taken, it would turn the stylesheet \
-             off on every page of a domain, or on all of them"
-        ))
-    };
+/// The hiding the lists ask for, and <ours>, the stylesheet's own
+/// selectors (extension/hide.css), on every page as generic ones. An error
+/// when an exception names no one site (exempt.rs), when a list stops
+/// hiding one of ours everywhere, so that it comes out of the stylesheet
+/// rather than stay on against the list, and for a selector of ours Chrome
+/// would not read.
+pub fn plan(lists: &[&str], ours: &[String]) -> Result<Plan, String> {
+    let mut plan = Plan::default();
+    let off = exempt::off(lists)?;
+    let mut hides: Vec<(Vec<String>, Vec<String>, String)> = Vec::new();
+    let mut excepted: BTreeMap<String, Places> = BTreeMap::new();
+    let mut everywhere: BTreeSet<String> = BTreeSet::new();
+
     for line in lists.iter().flat_map(|list| list.lines()).map(str::trim) {
-        if let Some((sites, selector)) = line.split_once("#@#") {
-            let selector = selector.trim();
-            if !ours.iter().any(|o| concerns(selector, o)) {
+        if line.starts_with('!') || line.starts_with('[') {
+            continue;
+        }
+        let Some((at, mark)) = marker(line) else {
+            continue;
+        };
+        let (sites, mut text) = (&line[..at], line[at + mark.len()..].trim().to_string());
+        let sites: Vec<String> = sites
+            .split(',')
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+        match mark {
+            "##" | "#?#" => {
+                if text.starts_with("+js(") || text.starts_with('^') {
+                    count(&mut plan, LeftOut::Script);
+                    continue;
+                }
+                if mark == "#?#" {
+                    text = text.replace(":-abp-has(", ":has(");
+                }
+                let (neg, pos): (Vec<String>, Vec<String>) =
+                    sites.into_iter().partition(|s| s.starts_with('~'));
+                let neg = neg.into_iter().map(|s| s[1..].to_string()).collect();
+                hides.push((pos, neg, text));
+            }
+            "#@#" | "#@?#" => {
+                if mark == "#@?#" {
+                    text = text.replace(":-abp-has(", ":has(");
+                }
+                let named = !sites.is_empty();
+                let sites: Vec<&String> = sites.iter().filter(|s| !s.starts_with('~')).collect();
+                if named && sites.is_empty() {
+                    return Err(format!(
+                        "{line}: an exception for no one site; taken, it would turn hiding \
+                         off on every page but a few"
+                    ));
+                }
+                if sites.is_empty() {
+                    if ours.iter().any(|o| exempt::concerns(&text, o)) {
+                        return Err(format!(
+                            "the lists no longer hide {text} anywhere: take it out of the stylesheet"
+                        ));
+                    }
+                    everywhere.insert(text);
+                    continue;
+                }
+                let places = excepted.entry(text).or_default();
+                for site in sites {
+                    places.extend(&exempt::excepting_site(site, line)?);
+                }
+            }
+            _ => {
+                // Scripts and their exceptions.
+                if !mark.contains('@') {
+                    count(&mut plan, LeftOut::Script);
+                }
+            }
+        }
+    }
+
+    // The generic selectors, and where each stays off: the list's
+    // exceptions of its rule, or of any rule of ours it concerns.
+    let mut generic: BTreeMap<String, Generic> = BTreeMap::new();
+    let mut add_generic = |selector: String, except: Places| {
+        generic
+            .entry(selector)
+            .and_modify(|g| {
+                // Two rules hide it: it stays off only where both do.
+                g.except.sites.retain(|s| except.sites.contains(s));
+                g.except.globs.retain(|s| except.globs.contains(s));
+            })
+            .or_insert(Generic { except });
+    };
+    for o in ours {
+        selector::check(o)
+            .map_err(|why| format!("{o}: a selector of ours Chrome would not read ({why:?})"))?;
+        let mut except = Places::default();
+        for (text, places) in &excepted {
+            if exempt::concerns(text, o) {
+                except.extend(places);
+            }
+        }
+        add_generic(o.clone(), except);
+    }
+    let mut site_rules: BTreeMap<String, SiteSheet> = BTreeMap::new();
+    for (pos, neg, text) in &hides {
+        if everywhere.contains(text) {
+            continue;
+        }
+        let mut selectors = Vec::new();
+        for part in selector::split(text) {
+            match part {
+                Ok(s) => selectors.push(s),
+                Err(Reject::Procedural) => count(&mut plan, LeftOut::Procedural),
+                Err(Reject::Invalid) => count(&mut plan, LeftOut::Invalid),
+            }
+        }
+        if selectors.is_empty() {
+            continue;
+        }
+        let mut except = excepted.get(text).cloned().unwrap_or_default();
+        let line = format!("{}##{text}", neg.join(","));
+        for site in neg {
+            except.extend(&exempt::site(site, &line)?);
+        }
+        if pos.is_empty() {
+            for s in selectors {
+                add_generic(s, except.clone());
+            }
+            continue;
+        }
+        let mut taken = false;
+        for site in pos {
+            if !plain_domain(site) {
                 continue;
             }
-            let sites: Vec<&str> = sites
-                .split(',')
-                .filter(|s| !s.is_empty() && !s.starts_with('~'))
-                .collect();
-            if sites.is_empty() {
-                return Err(format!(
-                    "the lists no longer hide {selector} anywhere: take it out of the stylesheet"
-                ));
+            taken = true;
+            let sheet = site_rules.entry(site.clone()).or_default();
+            for s in &selectors {
+                if except.cover(site) {
+                    continue;
+                }
+                // Where the rule stays off under the site: its ~sub.site, and
+                // the subdomains that except it.
+                let mut under = Places::default();
+                under.sites.extend(
+                    except
+                        .sites
+                        .iter()
+                        .filter(|e| exempt::within(e, site))
+                        .cloned(),
+                );
+                under.globs.extend(
+                    except
+                        .globs
+                        .iter()
+                        .filter(|g| {
+                            let one = Places {
+                                globs: [g.to_string()].into(),
+                                ..Places::default()
+                            };
+                            one.touch(site)
+                        })
+                        .cloned(),
+                );
+                // Two rules hide it: it stays off only where both say.
+                sheet
+                    .entry(s.clone())
+                    .and_modify(|places| {
+                        places.sites.retain(|p| under.sites.contains(p));
+                        places.globs.retain(|p| under.globs.contains(p));
+                    })
+                    .or_insert(under);
             }
-            for site in sites {
-                add(&format!("||{site}^"), line, &mut found)?;
-            }
-            continue;
         }
-        let Some(filter) = line.strip_prefix("@@") else {
-            continue;
-        };
-        let (pattern, Some(options)) = filter
-            .rsplit_once('$')
-            .map_or((filter, None), |(p, o)| (p, Some(o)))
-        else {
-            continue;
-        };
-        let options: Vec<&str> = options.split(',').collect();
-        let off = options.iter().any(|o| {
-            matches!(
-                o.to_ascii_lowercase().as_str(),
-                "generichide" | "ghide" | "elemhide" | "ehide" | "document" | "doc"
-            )
-        });
-        if !off {
-            continue;
-        }
-        // Sites named by domain=, or else the pattern's own.
-        let named: Vec<&str> = options
-            .iter()
-            .filter_map(|o| {
-                o.strip_prefix("domain=")
-                    .or_else(|| o.strip_prefix("from="))
-            })
-            .flat_map(|list| list.split('|'))
-            .filter(|site| !site.starts_with('~'))
-            .collect();
-        if !named.is_empty() {
-            for site in named {
-                add(&format!("||{site}^"), line, &mut found)?;
-            }
-        } else {
-            add(pattern, line, &mut found)?;
+        if !taken {
+            count(&mut plan, LeftOut::AnyDomain);
         }
     }
-    Ok(found)
+    plan.sites_named = site_rules.len();
+    plan.generic = generic.len();
+
+    // A site's rules: off where its own hiding is, and none the generic
+    // sheets already apply there.
+    let generic_on = |selector: &str, site: &str| {
+        generic
+            .get(selector)
+            .is_some_and(|g| !g.except.touch(site) && !off.generic.touch(site))
+    };
+    let mut sites: Vec<(String, SiteSheet)> = Vec::new();
+    for (site, sheet) in site_rules {
+        if off.specific.cover(&site) {
+            continue;
+        }
+        let mut under = Places::default();
+        under.sites.extend(
+            off.specific
+                .sites
+                .iter()
+                .filter(|s| exempt::within(s, &site))
+                .cloned(),
+        );
+        let sheet: SiteSheet = sheet
+            .into_iter()
+            .filter(|(s, _)| !generic_on(s, &site))
+            .map(|(s, mut places)| {
+                places.extend(&under);
+                (s, places)
+            })
+            .collect();
+        if !sheet.is_empty() {
+            sites.push((site, sheet));
+        }
+    }
+    // The sites with the most rules, then by name.
+    sites.sort_by(|(a, x), (b, y)| y.len().cmp(&x.len()).then(a.cmp(b)));
+    for (_, sheet) in sites.iter().skip(MAX_SITES) {
+        *plan.left_out.entry(LeftOut::PastMaxSites).or_default() += sheet.len();
+    }
+    sites.truncate(MAX_SITES);
+    plan.sites_with_sheet = sites.len();
+
+    // The generic sheet, and the excepted ones.
+    let (free, mut chunked): (Vec<_>, Vec<_>) =
+        generic.into_iter().partition(|(_, g)| g.except.is_empty());
+    let chunks = chunk(&mut chunked);
+    let generic_excludes = |extra: &Places| {
+        let mut all = off.generic.clone();
+        all.extend(extra);
+        (all.patterns(), all.globs.into_iter().collect::<Vec<_>>())
+    };
+    let everywhere_matches = vec!["http://*/*".to_string(), "https://*/*".to_string()];
+    if !free.is_empty() {
+        let (exclude_matches, exclude_globs) = generic_excludes(&Places::default());
+        plan.sheets.push(Sheet {
+            name: "generic".into(),
+            selectors: free.into_iter().map(|(s, _)| s).collect(),
+        });
+        plan.entries.push(Entry {
+            sheet: "generic".into(),
+            matches: everywhere_matches.clone(),
+            exclude_matches,
+            exclude_globs,
+        });
+    }
+    for (n, chunk) in chunks.iter().enumerate() {
+        let name = format!("generic-{}", n + 1);
+        let mut places = Places::default();
+        for (_, g) in chunk {
+            places.extend(&g.except);
+        }
+        let (exclude_matches, exclude_globs) = generic_excludes(&places);
+        plan.sheets.push(Sheet {
+            name: name.clone(),
+            selectors: chunk.iter().map(|(s, _)| s.clone()).collect(),
+        });
+        plan.entries.push(Entry {
+            sheet: name,
+            matches: everywhere_matches.clone(),
+            exclude_matches,
+            exclude_globs,
+        });
+    }
+
+    // Each site's sheet, with the excepted sheets' selectors it is kept
+    // from by another's exception, and entries for the sites whose sheets
+    // are alike.
+    let mut alike: BTreeMap<Vec<(String, Places)>, Vec<String>> = BTreeMap::new();
+    for (site, mut sheet) in sites {
+        if !off.generic.touch(&site) {
+            for chunk in &chunks {
+                if !chunk.iter().any(|(_, g)| g.except.cover(&site)) {
+                    continue;
+                }
+                for (s, g) in chunk {
+                    if !g.except.touch(&site) {
+                        sheet.entry(s.clone()).or_default();
+                    }
+                }
+            }
+        }
+        alike
+            .entry(sheet.into_iter().collect())
+            .or_default()
+            .push(site);
+    }
+    let mut site_entries: Vec<(Vec<String>, SiteRules)> = alike
+        .into_iter()
+        .map(|(sheet, sites)| (sites, sheet))
+        .collect();
+    site_entries.sort();
+    for (sites, sheet) in site_entries {
+        // One entry for each set of places a selector stays off on.
+        let mut by_off: BTreeMap<Places, Vec<String>> = BTreeMap::new();
+        for (s, places) in sheet {
+            by_off.entry(places).or_default().push(s);
+        }
+        for (n, (places, selectors)) in by_off.into_iter().enumerate() {
+            let name = match n {
+                0 => format!("sites/{}", sites[0]),
+                n => format!("sites/{}-{n}", sites[0]),
+            };
+            plan.sheets.push(Sheet {
+                name: name.clone(),
+                selectors,
+            });
+            plan.entries.push(Entry {
+                sheet: name,
+                matches: sites.iter().map(|s| format!("*://*.{s}/*")).collect(),
+                exclude_matches: places.patterns(),
+                exclude_globs: places.globs.into_iter().collect(),
+            });
+        }
+    }
+    Ok(plan)
+}
+
+/// The excepted selectors in EXCEPTED_SHEETS sheets, so that a site loses
+/// as few others as can be: those that the same sites except together,
+/// the most excepted first, each into the sheet it adds the fewest losses
+/// to (a loss: a selector of the sheet that a site it is off on does not
+/// except).
+fn chunk(selectors: &mut [(String, Generic)]) -> Vec<Vec<(String, Generic)>> {
+    let mut groups: BTreeMap<&Places, Vec<usize>> = BTreeMap::new();
+    for (i, (_, g)) in selectors.iter().enumerate() {
+        groups.entry(&g.except).or_default().push(i);
+    }
+    let size = |p: &Places| p.sites.len() + p.globs.len();
+    let mut groups: Vec<(&Places, Vec<usize>)> = groups.into_iter().collect();
+    groups.sort_by(|(a, x), (b, y)| {
+        size(b)
+            .cmp(&size(a))
+            .then(y.len().cmp(&x.len()))
+            .then(a.cmp(b))
+    });
+    let mut sheets: Vec<(Places, Vec<usize>)> =
+        vec![(Places::default(), Vec::new()); EXCEPTED_SHEETS];
+    for (places, members) in groups {
+        let added = |(sheet_places, sheet): &(Places, Vec<usize>)| {
+            let new = places.sites.difference(&sheet_places.sites).count()
+                + places.globs.difference(&sheet_places.globs).count();
+            let old = sheet_places.sites.difference(&places.sites).count()
+                + sheet_places.globs.difference(&places.globs).count();
+            new * sheet.len() + old * members.len()
+        };
+        let best = (0..sheets.len())
+            .min_by_key(|&i| (added(&sheets[i]), i))
+            .unwrap_or(0);
+        sheets[best].0.extend(places);
+        sheets[best].1.extend(members);
+    }
+    let mut taken: Vec<Option<(String, Generic)>> = selectors
+        .iter_mut()
+        .map(|(s, g)| {
+            Some((
+                std::mem::take(s),
+                Generic {
+                    except: std::mem::take(&mut g.except),
+                },
+            ))
+        })
+        .collect();
+    sheets
+        .into_iter()
+        .filter(|(_, members)| !members.is_empty())
+        .map(|(_, mut members)| {
+            members.sort();
+            members
+                .into_iter()
+                .filter_map(|i| taken[i].take())
+                .collect()
+        })
+        .collect()
+}
+
+impl Plan {
+    /// A sheet as Chrome reads it: rules of RULE_SELECTORS selectors at
+    /// most, each hiding what it names.
+    pub fn css(sheet: &Sheet) -> String {
+        let mut out = String::new();
+        for rule in sheet.selectors.chunks(RULE_SELECTORS) {
+            out.push_str(&rule.join(","));
+            out.push_str("{display:none!important}\n");
+        }
+        out
+    }
+
+    /// hiding.json: the entries in a manifest's content_scripts form.
+    pub fn json(&self) -> String {
+        let list = |items: &[String]| {
+            let quoted: Vec<String> = items.iter().map(|p| json_string(p)).collect();
+            format!("[{}]", quoted.join(","))
+        };
+        let mut out = String::from("[\n");
+        for (n, e) in self.entries.iter().enumerate() {
+            if n > 0 {
+                out.push_str(",\n");
+            }
+            let _ = write!(
+                out,
+                "{{\"css\":[{}],\"matches\":{},\"exclude_matches\":{},\"exclude_globs\":{},\
+                 \"all_frames\":true,\"match_origin_as_fallback\":true,\"run_at\":\"document_start\"}}",
+                json_string(&format!("hiding/{}.css", e.sheet)),
+                list(&e.matches),
+                list(&e.exclude_matches),
+                list(&e.exclude_globs)
+            );
+        }
+        out.push_str("\n]\n");
+        out
+    }
+
+    /// hiding.json and hiding/<sheet>.css into <dir>; the bytes written.
+    pub fn write(&self, dir: &Path) -> Result<usize, String> {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let mut bytes = 0;
+        for sheet in &self.sheets {
+            let path = dir.join("hiding").join(format!("{}.css", sheet.name));
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("{}: {e}", parent.display()))?;
+            }
+            let css = Plan::css(sheet);
+            bytes += css.len();
+            std::fs::write(&path, css).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        let path = dir.join("hiding.json");
+        let json = self.json();
+        bytes += json.len();
+        std::fs::write(&path, json).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(bytes)
+    }
+}
+
+fn json_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn ours() -> Vec<String> {
-        selectors(
-            "/* a comment, with { and , */\nins.adsbygoogle,\n[id^=\"div-gpt-ad\"],\n[id^=\"taboola-\"],\n.OUTBRAIN {\n  display: none !important;\n}\n",
-        )
+    fn plan_of(list: &str) -> Plan {
+        plan(&[list], &[]).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    fn sheet<'a>(plan: &'a Plan, name: &str) -> &'a [String] {
+        &plan
+            .sheets
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap_or_else(|| panic!("no sheet {name}: {:?}", plan.sheets))
+            .selectors
+    }
+
+    fn entry<'a>(plan: &'a Plan, name: &str) -> &'a Entry {
+        plan.entries
+            .iter()
+            .find(|e| e.sheet == name)
+            .unwrap_or_else(|| panic!("no entry {name}: {:?}", plan.entries))
     }
 
     #[test]
-    fn the_stylesheets_selectors_are_read_without_its_comments() {
-        assert_eq!(
-            ours(),
-            [
-                "ins.adsbygoogle",
-                "[id^=\"div-gpt-ad\"]",
-                "[id^=\"taboola-\"]",
-                ".OUTBRAIN"
-            ]
+    fn a_generic_rule_hides_on_every_page_but_where_generic_hiding_is_off() {
+        let plan = plan_of(
+            "##.ad-banner\n##.sponsored-box, #top-ad\n@@||news.example^$generichide\n@@||all.example^$elemhide\n",
         );
-    }
-
-    #[test]
-    fn a_site_that_takes_generic_hiding_or_everything_off_keeps_its_page() {
-        let list = "\
-@@||apkmirror.com^$generichide
-@@||Example.org^$ghide
-@@||bing.com/search?$generichide
-@@||whole.example^$document
-@@://localhost/$generichide
-@@$generichide,domain=a.example|b.example|~c.example
-@@||ads.example^$script
-";
-        let found = exclusions(&[list], &ours()).unwrap();
         assert_eq!(
-            found
-                .patterns
-                .iter()
-                .map(String::as_str)
-                .collect::<Vec<_>>(),
-            [
-                "*://*.a.example/*",
-                "*://*.apkmirror.com/*",
-                "*://*.b.example/*",
-                "*://*.bing.com/*",
-                "*://*.example.org/*",
-                "*://*.localhost/*",
-                "*://*.whole.example/*"
-            ]
+            sheet(&plan, "generic"),
+            ["#top-ad", ".ad-banner", ".sponsored-box"]
         );
-    }
-
-    #[test]
-    fn what_a_match_pattern_cannot_name_becomes_globs() {
-        let list = "\
-@@://10.0.0.$generichide
-@@://127.0.0.1$generichide
-@@||music.amazon.$generichide
-@@||www.google.*/search?$generichide
-shop.*#@#ins.adsbygoogle
-";
-        let found = exclusions(&[list], &ours()).unwrap();
-        assert!(found.patterns.is_empty(), "{:?}", found.patterns);
+        let e = entry(&plan, "generic");
+        assert_eq!(e.matches, ["http://*/*", "https://*/*"]);
         assert_eq!(
-            found.globs.iter().map(String::as_str).collect::<Vec<_>>(),
-            [
-                "*://*.music.amazon.*",
-                "*://*.shop.*",
-                "*://*.www.google.*/search*",
-                "*://10.0.0.*",
-                "*://127.0.0.1*",
-                "*://music.amazon.*",
-                "*://shop.*",
-                "*://www.google.*/search*"
-            ]
+            e.exclude_matches,
+            ["*://*.all.example/*", "*://*.news.example/*"]
         );
+        assert_eq!(plan.entries.len(), 1);
     }
 
     #[test]
-    fn an_exception_for_no_one_site_stops_the_build() {
-        // A top-level domain, a registry's, a label many share, or nothing.
-        for line in [
-            "@@||com^$generichide",
-            "@@|https://$generichide",
-            "@@||*.com^$generichide",
-            "@@*.com^$generichide",
-            "@@*.com$generichide",
-            "*.com#@#ins.adsbygoogle",
-            "@@$generichide,domain=it",
-            "com#@#ins.adsbygoogle",
-            "@@*$generichide",
-            "@@||*^$generichide",
-            "@@^$generichide",
-            "@@||co.uk^$generichide",
-            "@@||*.co.uk^$generichide",
-            "@@$generichide,domain=co.uk",
-            "co.uk#@#ins.adsbygoogle",
-            "@@*.info^$generichide",
-            "@@.online/$generichide",
-            "@@.co.uk/$generichide",
-            "@@|https://www.$generichide",
-            "@@|http://*.it/$generichide",
-            "@@://*.com/$generichide",
-            "@@|https://*$generichide",
-            "@@||*.*^$generichide",
-            "@@||xn--p1ai^$generichide",
-            "@@/ads/*$generichide",
-            "@@$generichide,domain=~example.com",
-            "~example.com#@#ins.adsbygoogle",
-            "@@$document",
-            "@@|http:$generichide",
-            "@@||com/$elemhide",
-            "@@||COM^$GENERICHIDE",
-        ] {
-            assert!(exclusions(&[line], &ours()).is_err(), "{line} was taken");
+    fn a_site_rule_hides_on_its_sites_only_and_not_where_a_list_says() {
+        let plan = plan_of(
+            "shop.example,news.example##.promo\n\
+             news.example,~m.news.example##.side\n\
+             forum.example##.side-ad\n\
+             alike.example##.side-ad\n\
+             news.example#@#.gone\n\
+             news.example##.gone\n\
+             blog.example,~m.blog.example##.top\n\
+             blog.example##.top\n",
+        );
+        assert!(!plan.sheets.iter().any(|s| s.name == "generic"));
+        assert_eq!(sheet(&plan, "sites/shop.example"), [".promo"]);
+        assert_eq!(
+            entry(&plan, "sites/shop.example").matches,
+            ["*://*.shop.example/*"]
+        );
+        // What a ~ site keeps: an entry of its own, off there.
+        let e = entry(&plan, "sites/news.example");
+        assert_eq!(e.matches, ["*://*.news.example/*"]);
+        assert!(e.exclude_matches.is_empty());
+        assert_eq!(sheet(&plan, "sites/news.example"), [".promo"]);
+        let e = entry(&plan, "sites/news.example-1");
+        assert_eq!(e.exclude_matches, ["*://*.m.news.example/*"]);
+        assert_eq!(sheet(&plan, "sites/news.example-1"), [".side"]);
+        // Sites with the same rules: one entry.
+        assert_eq!(
+            entry(&plan, "sites/alike.example").matches,
+            ["*://*.alike.example/*", "*://*.forum.example/*"]
+        );
+        // Another rule hides it on m.blog.example too.
+        assert!(entry(&plan, "sites/blog.example")
+            .exclude_matches
+            .is_empty());
+        // The excepted rule is in no sheet.
+        assert!(!plan
+            .sheets
+            .iter()
+            .any(|s| s.selectors.contains(&".gone".to_string())));
+        assert_eq!(plan.sites_named, 5);
+        assert_eq!(plan.entries.len(), 5);
+    }
+
+    #[test]
+    fn a_sites_exception_takes_a_generic_selector_off_there_only() {
+        let plan = plan_of(
+            "##.ad-banner\n##.ad-box\n##.ad-side\nnews.example#@#.ad-box\nnews.example##.own-ad\n",
+        );
+        assert_eq!(sheet(&plan, "generic"), [".ad-banner", ".ad-side"]);
+        assert!(entry(&plan, "generic").exclude_matches.is_empty());
+        let excepted = plan
+            .entries
+            .iter()
+            .find(|e| e.sheet.starts_with("generic-"))
+            .unwrap();
+        assert_eq!(excepted.exclude_matches, ["*://*.news.example/*"]);
+        assert_eq!(sheet(&plan, &excepted.sheet), [".ad-box"]);
+    }
+
+    #[test]
+    fn a_site_with_a_sheet_gets_back_what_anothers_exception_takes() {
+        // .a and .b share an excepted sheet: off on news.example for .a,
+        // news.example keeps .b in its own sheet.
+        let mut list = String::from(
+            "##.a\n##.b\nnews.example,other.example#@#.a\nother.example#@#.b\nnews.example##.own\n",
+        );
+        for n in 0..EXCEPTED_SHEETS * 2 {
+            list.push_str(&format!("##.x{n}\nsite{n}.example#@#.x{n}\n"));
         }
-        // A label with a wildcard names none, nor those before it; a short
-        // name on any top-level domain, or an address's first number, none;
-        // an unanchored start may be the end of any name.
-        for line in [
-            "@@||*e*.*^$generichide",
-            "@@||e*.*^$generichide",
-            "@@||www*.$generichide",
-            "@@|https://ww*.$generichide",
-            "@@|https://*e*.*$generichide",
-            "@@||*e*.com^$generichide",
-            "@@||*a*.co.uk^$generichide",
-            "@@||x*.co.uk^$generichide",
-            "@@||co.*.uk^$generichide",
-            "@@||example.c*^$generichide",
-            "@@||a.*^$generichide",
-            "@@||1.^$generichide",
-            "@@||10.*^$generichide",
-            "@@a.co^$generichide",
-            "@@e.com^$generichide",
-            "@@e*.com^$generichide",
-            "@@example.com/$generichide",
-        ] {
-            assert!(exclusions(&[line], &ours()).is_err(), "{line} was taken");
+        let plan = plan_of(&list);
+        let own = sheet(&plan, "sites/news.example");
+        assert!(own.contains(&".own".to_string()), "{own:?}");
+        let with_a = plan
+            .sheets
+            .iter()
+            .find(|s| s.selectors.contains(&".a".to_string()))
+            .unwrap();
+        for s in &with_a.selectors {
+            if s != ".a" && !own.contains(s) {
+                panic!("news.example loses {s}: {own:?}");
+            }
         }
-        // What stops for that says so, with the line.
-        let error = exclusions(&["@@||co.uk^$generichide"], &ours()).unwrap_err();
-        assert!(
-            error.starts_with("@@||co.uk^$generichide: an exception for no one site"),
-            "{error}"
-        );
+        assert!(!own.contains(&".a".to_string()));
     }
 
     #[test]
-    fn an_exception_for_one_site_is_taken() {
-        for line in [
-            "@@||example.co.uk^$generichide",
-            "@@||sub.example.com^$generichide",
-            "@@||example.com/path^$generichide",
-            "@@|https://example.com/$generichide",
-            "example.com,~sub.example.com#@#ins.adsbygoogle",
-            "@@||localhost^$generichide",
-            "@@||192.168.0.1^$generichide",
-            "@@||example.*^$generichide",
-            "@@||t.co^$generichide",
-            "@@||x.com^$document",
-            "@@$generichide,domain=example.com|~foo.example.com",
-            "google.*#@#ins.adsbygoogle",
-            "@@://10.0.0.$generichide",
-            "@@|http://localhost:8080/$generichide",
-            "@@|http://127.0.0.1^$generichide",
-            "@@||amazon.*/gp/$generichide",
-            "@@||music.amazon.$generichide",
-            "@@||www.google.*/search?$generichide",
-            "@@||cdn*.example.com^$generichide",
-            "@@||rt.*^$generichide",
-            "@@||my_site.example.com^$generichide",
-            "@@ads.example.com/$generichide",
-            // A hosting service's domain is a site to the rule, as easylist
-            // means it.
-            "@@||github.io^$generichide",
-        ] {
-            let found = exclusions(&[line], &ours()).unwrap_or_else(|e| panic!("{line}: {e}"));
-            assert!(
-                !found.patterns.is_empty() || !found.globs.is_empty(),
-                "{line}: nothing"
-            );
+    fn an_exception_with_no_site_takes_a_selector_off_everywhere() {
+        let plan = plan_of("##.ad-banner\n##.wide\nshop.example##.wide\n#@#.wide\n");
+        assert_eq!(sheet(&plan, "generic"), [".ad-banner"]);
+        assert_eq!(plan.entries.len(), 1);
+    }
+
+    #[test]
+    fn has_is_taken_and_other_extended_syntax_left_out() {
+        let plan = plan_of(
+            "news.example#?#.post:-abp-has(.sponsored)\n\
+             news.example#?#.post:-abp-contains(Ad)\n\
+             ##.card:has-text(Sponsored)\n\
+             news.example##+js(set-constant, x, 1)\n\
+             news.example#$#abort-on-property-read x\n\
+             shop.*##.promo\n",
+        );
+        assert_eq!(
+            sheet(&plan, "sites/news.example"),
+            [".post:has(.sponsored)"]
+        );
+        assert_eq!(plan.left_out[&LeftOut::Procedural], 2);
+        assert_eq!(plan.left_out[&LeftOut::Script], 2);
+        assert_eq!(plan.left_out[&LeftOut::AnyDomain], 1);
+    }
+
+    #[test]
+    fn one_selector_chrome_would_not_read_drops_no_other() {
+        let plan = plan_of(
+            "##.good, a:nth-child(x), .also-good\n##div::-moz-selection\n##.x:fake-class\n",
+        );
+        assert_eq!(sheet(&plan, "generic"), [".also-good", ".good"]);
+        assert_eq!(plan.left_out[&LeftOut::Invalid], 3);
+        // A rule of a sheet holds RULE_SELECTORS at most.
+        let many: String = (0..RULE_SELECTORS + 1)
+            .map(|n| format!("##.ad{n}\n"))
+            .collect();
+        let css = Plan::css(&plan_of(&many).sheets[0]);
+        assert_eq!(css.lines().count(), 2);
+        assert!(css.ends_with("{display:none!important}\n"));
+    }
+
+    #[test]
+    fn only_the_sites_with_the_most_rules_get_a_sheet() {
+        let mut list = String::new();
+        for n in 0..MAX_SITES + 2 {
+            list.push_str(&format!("site{n}.example##.a{n}\n"));
         }
-        // A short name on any top-level domain is one, by its glob; an
-        // address and localhost too, and a name after an unanchored start.
-        let found = exclusions(
-            &["@@||rt.*^$generichide\n@@://localhost/$generichide\n@@://10.0.0.$generichide\n@@ads.example.com/$generichide"],
-            &ours(),
-        )
-        .unwrap();
-        assert_eq!(
-            found.patterns.iter().collect::<Vec<_>>(),
-            ["*://*.localhost/*"]
-        );
-        assert_eq!(
-            found.globs.iter().map(String::as_str).collect::<Vec<_>>(),
-            [
-                "*://*.rt.*",
-                "*://10.0.0.*",
-                "*://rt.*",
-                "*ads.example.com/*"
-            ]
-        );
+        list.push_str("big.example##.one\nbig.example##.two\n");
+        let plan = plan_of(&list);
+        assert_eq!(plan.sites_named, MAX_SITES + 3);
+        assert_eq!(plan.sites_with_sheet, MAX_SITES);
+        assert_eq!(plan.left_out[&LeftOut::PastMaxSites], 3);
+        assert!(plan.sheets.iter().any(|s| s.name == "sites/big.example"));
     }
 
     #[test]
-    fn a_hiding_exception_counts_for_what_it_shares_with_the_stylesheet() {
-        let list = "\
-apkmirror.com,cdromance.com#@#ins.adsbygoogle[data-ad-slot]
-amazon.com,mit.edu,olx.pl#@#[id^=\"div-gpt-ad\"]
-indianexpress.com#@##taboola-below-article-1
-news.example#@#div[id^=\"div-gpt-ad\"]
-dailysportscar.com#@#.ad-wrap:not(#google_ads_iframe_checktag)
-other.example#@#.ad-banner
-deep.example#@#.content ins.adsbygoogle
-xdpedia.com#@#div[id^=\"div-gpt\"]
-wide.example#@#.adsbygoogle
-divs.example#@#div.adsbygoogle
-data.example#@#[data-ad]
-";
-        let found = exclusions(&[list], &ours()).unwrap();
-        assert_eq!(
-            found
-                .patterns
-                .iter()
-                .map(String::as_str)
-                .collect::<Vec<_>>(),
-            [
-                "*://*.amazon.com/*",
-                "*://*.apkmirror.com/*",
-                "*://*.cdromance.com/*",
-                "*://*.indianexpress.com/*",
-                "*://*.mit.edu/*",
-                "*://*.news.example/*",
-                "*://*.olx.pl/*",
-                "*://*.wide.example/*",
-                "*://*.xdpedia.com/*"
-            ]
-        );
+    fn a_site_rule_the_generic_sheet_already_applies_is_left_to_it() {
+        let plan = plan_of("##.ad-banner\nnews.example##.ad-banner\n@@||news.example^$specifichide\nnews.example##.own\n");
+        assert_eq!(plan.entries.len(), 1);
+        assert_eq!(plan.sites_with_sheet, 0);
     }
 
     #[test]
-    fn a_list_that_stops_hiding_one_of_ours_everywhere_stops_the_build() {
-        let error = exclusions(&["#@#.OUTBRAIN"], &ours()).unwrap_err();
-        assert!(error.contains(".OUTBRAIN"), "{error}");
+    fn ours_go_into_the_generic_sheet_and_must_be_css() {
+        let plan = plan(&["##.ad-banner\n"], &["amp-embed".to_string()]).unwrap();
+        assert_eq!(sheet(&plan, "generic"), [".ad-banner", "amp-embed"]);
+        assert!(super::plan(&[""], &[".bad[".to_string()]).is_err());
     }
 
     #[test]
-    fn the_patterns_are_a_json_array() {
-        let found = exclusions(
-            &["@@||a.example^$generichide\n@@||shopping.*^$generichide"],
-            &ours(),
-        )
-        .unwrap();
-        assert_eq!(
-            found.to_json(),
-            "{\"matches\":[\"*://*.a.example/*\"],\"globs\":[\"*://*.shopping.*\",\"*://shopping.*\"]}\n"
+    fn hiding_json_is_content_scripts() {
+        let plan = plan_of(
+            "##.ad\n@@||a.example^$generichide\n@@||shopping.*^$generichide\nb.example##.box\n",
         );
         assert_eq!(
-            Exclusions::default().to_json(),
-            "{\"matches\":[],\"globs\":[]}\n"
+            plan.json(),
+            "[\n\
+             {\"css\":[\"hiding/generic.css\"],\"matches\":[\"http://*/*\",\"https://*/*\"],\
+             \"exclude_matches\":[\"*://*.a.example/*\"],\"exclude_globs\":[\"*://*.shopping.*\",\"*://shopping.*\"],\
+             \"all_frames\":true,\"match_origin_as_fallback\":true,\"run_at\":\"document_start\"},\n\
+             {\"css\":[\"hiding/sites/b.example.css\"],\"matches\":[\"*://*.b.example/*\"],\
+             \"exclude_matches\":[],\"exclude_globs\":[],\
+             \"all_frames\":true,\"match_origin_as_fallback\":true,\"run_at\":\"document_start\"}\n\
+             ]\n"
         );
     }
 }
