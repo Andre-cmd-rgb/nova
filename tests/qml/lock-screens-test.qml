@@ -26,7 +26,8 @@ import "lib"
 //     lock, never the desktop), which goes with the output.
 //
 // Each output made here is unplugged before the end, so the tests after
-// find sway's one screen as they did.
+// find sway's one screen as they did (and the runner puts it so after a
+// test that fails on the way).
 ShellRoot {
   id: test
 

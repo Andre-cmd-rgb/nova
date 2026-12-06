@@ -265,7 +265,8 @@ tmpdir_for() { # bytes
 # which sway's screen has for that test alone, and which the test is told
 # (NOVA_TEST_SCALE): pill-size-p1-test.qml measures the pills there. Here a
 # stand-in sway makes its two sockets, and a stand-in swaymsg says what it
-# was asked, refusing a scale of 9.
+# was asked, refusing a scale of 9; asked for sway's outputs, it gives those
+# in outputs, or else HEADLESS-1 alone and on, as a test leaves them.
 fake_sway() {
   cat >"$SCRATCH/bin/sway" <<'EOS'
 #!/bin/bash
@@ -278,6 +279,10 @@ time.sleep(600)'
 EOS
   cat >"$SCRATCH/bin/swaymsg" <<EOS
 #!/bin/bash
+if [[ \$3 == -t ]]; then
+  cat "$SCRATCH/outputs" 2>/dev/null || echo '[{"name": "HEADLESS-1", "active": true}]'
+  exit 0
+fi
 echo "\${*:3}" >>"$SCRATCH/swaymsg.log"
 [[ \$* != *" scale 9" ]]
 EOS
@@ -309,4 +314,20 @@ FAIL word-test (bad scale: big, a number, for a test on platform: wayland)
 FAIL offscreen-test (bad scale: 1.6, a number, for a test on platform: wayland)" ]
   [ "$(<"$SCRATCH/swaymsg.log")" = "output HEADLESS-1 scale 9
 output HEADLESS-1 scale 1" ]
+}
+
+# A test that fails on the way skips its own cleanup: the outputs it made,
+# turned off or on are put back after it, so that the tests after find
+# sway's one screen as every test does, and it fails, saying what it left.
+@test "outputs a test leaves changed are put back after it, and it fails, saying so" {
+  fake_sway
+  echo '[{"name": "HEADLESS-1", "active": false}, {"name": "HEADLESS-2", "active": true}]' >"$SCRATCH/outputs"
+  printf '// platform: wayland\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/left-test.qml"
+  run runner left
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL left-test (exit 0)
+  ok   one
+FAIL sway's outputs left changed, put back: HEADLESS-1 on again, HEADLESS-2 unplugged" ]
+  [ "$(<"$SCRATCH/swaymsg.log")" = "output HEADLESS-1 enable
+output HEADLESS-2 unplug" ]
 }
