@@ -13,7 +13,10 @@ import "plugins/settings" as Settings
 // pick; a tile chosen sets its picture. Add… opens the picker on its own,
 // not among Settings' commands, which run one at a time, and only then asks
 // for the pictures chosen to be added, the first set; a cancel adds nothing,
-// and a picker that cannot open is said.
+// and a picker that cannot open is said. The backgrounds are kept
+// (Commons/Backgrounds.qml): a page made again shows them at once, each
+// tile its tile's thumbnail (the thumbnail, from a nova-theme that sends
+// none), and an answer the same as the last leaves the tiles as they are.
 ShellRoot {
   id: test
 
@@ -23,7 +26,17 @@ ShellRoot {
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
-  FileView { id: listFile; path: test.home + "/bg-list"; printErrors: false; onSaved: test.listed() }
+  // Which writing of the list this is: the first, the one with thumbnails,
+  // then the shorter.
+  property int writing: 0
+  FileView { id: listFile; path: test.home + "/bg-list"; printErrors: false; onSaved: [test.listed, test.relisted, test.shortened][test.writing]() }
+  // A picture for the thumbnails and the tiles.
+  Process {
+    id: making
+    workingDirectory: test.home
+    command: ["sh", "-c", "printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4/58BAAT/Af9jgNErAAAAAElFTkSuQmCC' | base64 -d >tile.png && cp tile.png thumb.png"]
+    onExited: code => test.made(code)
+  }
   FileView { id: picked; path: test.home + "/picked"; blockWrites: true; printErrors: false }
   FileView { id: pickError; path: test.home + "/pick-error"; blockWrites: true; printErrors: false }
   FileView { id: pickStatus; path: test.home + "/pick-status"; blockWrites: true; printErrors: false }
@@ -149,8 +162,51 @@ ShellRoot {
       when(() => failures.length === 1, () => {
         check(failures[0] === "No window to ask on.", "a picker that cannot open is said: " + failures[0])
         check(commands.length === 1, "and nothing is added")
-        finish()
+        loader.active = false
+        making.running = true
       }, "the failure is said")
     }, "Add… opens the picker a third time")
+  }
+
+  // Nord and white with their tiles' thumbnails; the sea from a nova-theme
+  // that sends none.
+  function made(code) {
+    check(code === 0, "a picture for the thumbnails")
+    writing = 1
+    listFile.setText("/n/nord.jpg\t" + home + "/thumb.png\tnova\t/n/nord.jpg\t" + home + "/tile.png\n"
+      + "/n/white.jpg\t" + home + "/thumb.png\tnova\t/n/white.jpg\t" + home + "/tile.png\n"
+      + home + "/Pictures/Wallpapers/sea.jpg\t" + home + "/thumb.png\tuser\t/p/sea.jpg\n")
+  }
+
+  function picture(t) {
+    for (let i = 0; i < t.children.length; i++)
+      if (t.children[i].fillMode !== undefined && t.children[i].sourceSize !== undefined) return t.children[i]
+    return null
+  }
+
+  function relisted() {
+    loader.active = true
+    check(tiles().length === 3 && tiles().every(t => !t.shown), "a page made again shows the backgrounds kept, at once")
+    when(() => tiles().length === 3 && tiles().every(t => t.shown && picture(t).status === Image.Ready), () => {
+      check(String(picture(tile("/n/nord.jpg")).source) === "file://" + home + "/tile.png"
+        && String(picture(tile("/n/white.jpg")).source) === "file://" + home + "/tile.png",
+        "a tile shows its tile's thumbnail, not the picker's")
+      check(String(picture(tile("/p/sea.jpg")).source) === "file://" + home + "/thumb.png",
+        "a tile with none shows the thumbnail")
+      const kept = tiles()
+      const answers = Commons.Backgrounds.answers
+      Commons.Backgrounds.read()
+      when(() => Commons.Backgrounds.answers > answers, () => {
+        check(tiles().length === 3 && tiles().every((t, i) => t === kept[i]),
+          "an answer the same as the last leaves the tiles as they are")
+        writing = 2
+        listFile.setText("/n/nord.jpg\t" + home + "/thumb.png\tnova\t/n/nord.jpg\t" + home + "/tile.png\n")
+      }, "the backgrounds read again")
+    }, "the tiles show their thumbnails once read again")
+  }
+
+  function shortened() {
+    Commons.Backgrounds.read()
+    when(() => tiles().length === 1, finish, "a new answer is shown")
   }
 }

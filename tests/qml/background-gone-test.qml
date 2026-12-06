@@ -1,4 +1,5 @@
 // platform: wayland
+// stub: bin/nova-theme backgrounds
 // warns: Cannot open
 // warns: Cannot set file position
 import QtQuick

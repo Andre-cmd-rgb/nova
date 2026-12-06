@@ -1,4 +1,5 @@
 // platform: wayland
+// stub: bin/nova-theme backgrounds
 import QtQuick
 import Quickshell
 import Quickshell.Io

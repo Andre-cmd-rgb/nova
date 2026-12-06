@@ -236,6 +236,18 @@ Item {
     }
   }
 
+  // A while after each new background (the first as the shell starts: at
+  // login, after an update's restart), nova-theme makes what Settings and
+  // the background picker would wait for as they open: the thumbnails of a
+  // picture just added, of Nova's wallpapers after an update
+  // (Commons/Backgrounds.qml, which keeps the list for Settings).
+  onChosenChanged: aheadOfPickers.restart()
+  Timer {
+    id: aheadOfPickers
+    interval: 10000
+    onTriggered: Commons.Backgrounds.read()
+  }
+
   // The theme's colours come in even if no screen gets to start the reveal.
   Timer {
     id: themeFallback

@@ -1,5 +1,6 @@
 #!/bin/sh
-# nova-theme as Settings' backgrounds need it: `bg list --thumbnails` answers
+# nova-theme as Settings' backgrounds and the desktop's need it: `bg list
+# --thumbnails` (and `bg list`) answers
 # with what the test wrote to $HOME/bg-list; anything else is noted in
 # $HOME/theme-ran, a line each.
 case "$1 $2" in

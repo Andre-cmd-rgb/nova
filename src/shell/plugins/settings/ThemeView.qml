@@ -11,7 +11,9 @@ import qs.Ui
 // (Pictures › Wallpapers, and the folders of Nova before), and Add…, which
 // copies pictures in from the file picker. The same list, and the same
 // thumbnails, as the background picker (`nova-theme bg list --thumbnails`),
-// read again as the theme, the background or their number changes.
+// kept by Commons/Backgrounds.qml, so that the tiles are there as the page
+// is made, and read again then and as the theme, the background or their
+// number changes.
 Column {
   id: root
   spacing: Style.space(22)
@@ -28,36 +30,27 @@ Column {
   // What went wrong outside those commands, to say as Settings says theirs.
   signal failed(string message)
 
-  // The backgrounds offered: {path, thumbnail, nova, file}.
-  property var backgrounds: []
+  // The backgrounds offered: {path, thumbnail, tile, nova, file}.
+  readonly property var backgrounds: root.background ? Commons.Backgrounds.rows : []
   readonly property var novas: backgrounds.filter(b => b.nova)
   readonly property var yours: backgrounds.filter(b => !b.nova)
   // A background's tile is a theme's size.
   readonly property real tileWidth: Style.space(118)
   readonly property real tileHeight: Style.space(70)
 
-  function readBackgrounds() {
-    if (!root.background) return
-    if (listing.running) listing.again = true
-    else listing.running = true
-  }
+  // The appearance the backgrounds were last asked for by.
+  property string readFor: ""
 
-  function takeBackgrounds(text) {
-    var rows = []
-    String(text || "").split("\n").forEach(function (line) {
-      var parts = line.split("\t")
-      if (parts.length < 4 || !parts[0]) return
-      rows.push({ path: parts[0], thumbnail: parts[1], nova: parts[2] === "nova", file: parts[3] })
-    })
-    backgrounds = rows
+  function readBackgrounds() {
+    if (root.background) Commons.Backgrounds.read()
   }
 
   onBackgroundChanged: readBackgrounds()
   Component.onCompleted: readBackgrounds()
   onAppearanceChanged: {
     var key = [appearance.theme, appearance.background, appearance.backgrounds].join("\n")
-    if (key === listing.readFor) return
-    listing.readFor = key
+    if (key === root.readFor) return
+    root.readFor = key
     readBackgrounds()
   }
 
@@ -75,26 +68,15 @@ Column {
     }
   }
 
-  Process {
-    id: listing
-    property bool again: false
-    property string readFor: ""
-    command: ["nova-theme", "bg", "list", "--thumbnails"]
-    stdout: StdioCollector {
-      onStreamFinished: root.takeBackgrounds(text)
-    }
-    onExited: if (again) { again = false; running = true }
-  }
-
-  // A background's tile: its thumbnail, outlined in the accent while it is
-  // the one in use. One with no thumbnail (nova-theme could not make one,
-  // and sends none) shows its name: the picture is never decoded in the
+  // A background's tile: its tile's thumbnail, outlined in the accent while
+  // it is the one in use. One with no thumbnail (nova-theme could not make
+  // one, and sends none) shows its name: the picture is never decoded in the
   // shell, whatever a Pictures app put in Wallpapers.
   component BackgroundTile: Rectangle {
     id: tile
     required property var modelData
     readonly property bool current: root.appearance.background === modelData.file
-    readonly property bool shown: modelData.thumbnail !== "" && modelData.thumbnail !== modelData.path
+    readonly property bool shown: modelData.tile !== "" && modelData.tile !== modelData.path
     // The background this tile is, unless it is already.
     function choose() {
       if (!current) root.command(["nova-theme", "bg", "set", modelData.path], { background: modelData.file })
@@ -109,10 +91,13 @@ Column {
     Image {
       anchors.fill: parent
       visible: tile.shown
-      // picture-paths: nova-theme's thumbnail, which it made in its own
-      // cache through nova-sandboxed (`nova-theme bg list --thumbnails`,
-      // run here, never another program's rows)
-      source: tile.shown ? Util.fileUrl(tile.modelData.thumbnail) : ""
+      // picture-paths: nova-theme's thumbnail for a tile, 640x360, which it
+      // made in its own state folder through nova-sandboxed (`nova-theme bg
+      // list --thumbnails`, run by Commons/Backgrounds.qml, never another
+      // program's rows)
+      source: tile.shown ? Util.fileUrl(tile.modelData.tile) : ""
+      // Twice the tile: 590x350 on a 2x screen with type a quarter larger,
+      // which the 640x360 thumbnail covers.
       sourceSize: Qt.size(Math.round(tile.width * 2), Math.round(tile.height * 2))
       fillMode: Image.PreserveAspectCrop
       asynchronous: Util.loadsAsync(source)
