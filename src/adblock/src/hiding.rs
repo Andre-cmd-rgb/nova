@@ -38,6 +38,11 @@ pub const MAX_SITES: usize = 150;
 pub const EXCEPTED_SHEETS: usize = 4;
 /// Selectors in one rule of a sheet.
 pub const RULE_SELECTORS: usize = 50;
+/// Entries in hiding.json at most. Chrome reads them all at each start
+/// before it loads a page: 1,000 took 0.8 seconds, 3,000 four, and 10,000
+/// loaded no page in two minutes. The extension's build refuses more too.
+pub const MAX_ENTRIES: usize = 1000;
+const _: () = assert!(1 + EXCEPTED_SHEETS + MAX_SITES <= MAX_ENTRIES);
 
 /// Why a hiding rule, or one of its selectors, was left out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -420,6 +425,14 @@ pub fn plan(lists: &[&str], ours: &[String]) -> Result<Plan, String> {
             });
         }
     }
+    // A site's selectors off on other places each take an entry of their
+    // own, so the sites' count alone does not bound the entries.
+    if plan.entries.len() > MAX_ENTRIES {
+        return Err(format!(
+            "{} hiding entries, more than the {MAX_ENTRIES} Chrome can start with in a second: lower MAX_SITES in src/hiding.rs",
+            plan.entries.len()
+        ));
+    }
     Ok(plan)
 }
 
@@ -738,6 +751,18 @@ mod tests {
         assert_eq!(plan.sites_with_sheet, MAX_SITES);
         assert_eq!(plan.left_out[&LeftOut::PastMaxSites], 3);
         assert!(plan.sheets.iter().any(|s| s.name == "sites/big.example"));
+    }
+
+    #[test]
+    fn more_entries_than_chrome_starts_with_stop_the_build() {
+        let mut list = String::new();
+        for n in 0..MAX_ENTRIES {
+            list.push_str(&format!("big.example,~s{n}.big.example##.a{n}\n"));
+        }
+        assert_eq!(plan_of(&list).entries.len(), MAX_ENTRIES);
+        list.push_str("big.example,~more.big.example##.more\n");
+        let e = plan(&[&list], &[]).expect_err("past MAX_ENTRIES");
+        assert!(e.contains("1001 hiding entries"), "{e}");
     }
 
     #[test]

@@ -83,7 +83,7 @@ There is no switch for one site yet. To see a site as it is, turn the extension 
 
 Measured in Chrome 158, sandboxed as `tools/adblock-check` runs it, on a page of 7,200 elements, twice each, against the version before hiding (2026.12.3, one sheet of 15 selectors):
 
-- Chrome's start, to the page's first request: 0.17 seconds before, 0.20 with the 151 entries. With a sheet for each of the 10,600 sites the lists name it was over 40 seconds, and every page process took 55 MB more: the reason for the 150.
+- Chrome's start, to the page's first request: 0.17 seconds before, 0.20 with the 151 entries. With a sheet for each of the 10,600 sites the lists name it was over 40 seconds, and every page process took 55 MB more: the reason for the 150. The build stops at more than 1,000 entries (`MAX_ENTRIES` in `src/hiding.rs`), with which Chrome took 0.8 seconds to start.
 - Every page process holds the entries and their 1,500 exclusions, whether it shows a page or not: 1.9 MB more (5.9 MB to 7.8 MB for one with no page yet).
 - Every document, a page or a frame in it, parses the generic sheet again. The page with no frames took 4.7 MB more (40.4 MB to 45.1 MB); with 20 small frames of its own site, 31 MB more (59.6 MB to 91.0 MB), about 1.3 MB a frame.
 - With no frames, the page was ready and loaded as fast as before (65 ms and 356 ms). With 20 frames it was ready 13% later (116 ms to 131 ms) and loaded 1% later (392 ms to 397 ms). Styling the whole page again took 2.9 ms more (9.7 ms to 12.6 ms).
