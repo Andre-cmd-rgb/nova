@@ -5,10 +5,10 @@
 //! reached through no link (picture::Folder): `<hash>.jpg`, 1536x864, for the
 //! pickers' open slice on a 2x screen, and for a background's tile in
 //! Settings › Appearance `<hash>.tile.jpg`, 640x360, made from it, which has a
-//! fifth of its pixels to decode. The shell shows both as they are, as files
-//! nova-theme made (plugins/image-picker/ImagePickerModel.js). It reports a
-//! choice by writing the chosen path to a selection file and then creating a
-//! done file.
+//! fifth of its pixels to decode. The image picker shows a thumbnail as it
+//! is, and Settings a tile, each only by its exact name in that folder
+//! (Commons/ThemeThumbnails.js). The picker reports a choice by writing the
+//! chosen path to a selection file and then creating a done file.
 
 use std::ffi::{OsStr, OsString};
 use std::fs;

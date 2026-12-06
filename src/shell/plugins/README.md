@@ -248,8 +248,9 @@ search field (`true` or `false`). From inside the shell, summon
 A row's thumbnail is shown from a copy (`Commons/Pictures.qml`), as the
 rows come from whoever asks, but for one of nova-theme's own, by its exact
 path in its state folder (`<state>/nova/thumbnails/<16 hex digits>.jpg`,
-`ImagePickerModel.js`'s `isThemeThumbnail`), which is shown as it is: the
-background and theme pickers open with no copies to wait for.
+`Commons/ThemeThumbnails.js`, the rule Settings' tiles are held to too),
+which is shown as it is: the background and theme pickers open with no
+copies to wait for.
 
 The answer goes through files the caller makes: the chosen path is written
 to the answer file and then the done file is made, which is what the caller
