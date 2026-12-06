@@ -882,7 +882,7 @@ LUA
 
 # The P1's pieces moved into the tree as they were: the files it gets, from
 # the tree as `make install` lays it out, are the ones it had before, with the
-# card's sleep its profile asks for since (fact 61), and no plugins for its
+# card's sleep its profile asks for since (facts 61, 65), and no plugins for its
 # speaker tuning, which is all PipeWire's own nodes since.
 @test "the ThinkPad P1 Gen 4i gets exactly its files: those it had before the profiles tree, its card's sleep, and no plugins" {
   local root=$SCRATCH/installed module
@@ -903,6 +903,11 @@ LUA
     modprobe.d/nova-hw-xe.conf \
     nova/power.conf.d/50-nova-hw.conf)" ]
   [ "$(cd "$NOVA_ROOT/etc" && find . -type f | sort)" = "$(sed 's|^|./|' "$NOVA_ROOT/var/lib/nova/hardware-files" | sort)" ]
+  # The card's sleep: runtime D3 (fact 61), and its S0ix sleep in a suspend
+  # (fact 67).
+  [ "$(grep -v '^#' "$NOVA_ROOT/etc/modprobe.d/nova-hw-nvidia-sleep.conf")" = "$(lines \
+    'options nvidia NVreg_DynamicPowerManagement=0x02' \
+    'options nvidia NVreg_EnableS0ixPowerManagement=1')" ]
   run "$root/usr/lib/nova/bin/nova-hw-packages" --profile --kernel linux-nova
   [ "$output" = fprintd ]
   [ "$(ls "$root/usr/share/uwsm/env.d")" = 20-nova-thinkpad-p1-gen4i ]

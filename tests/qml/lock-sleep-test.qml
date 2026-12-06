@@ -12,16 +12,18 @@ import Quickshell.Io
 import "plugins/lock" as Lock
 import "lib"
 
-// The lock just before a sleep (lockBeforeSleep: `nova-shell lock now`, from
-// the lid's binding and nova-system-sleep-lock), on a headless sway with one
-// screen, and the fingerprint reader's tries after a wake:
+// The lock just before a sleep (lockBeforeSleep: `nova-shell lock now` from
+// the lid's binding, `lock sleep` from nova-system-sleep-lock), and an
+// ordinary one, on a headless sway with one screen, and the fingerprint
+// reader's tries after a wake:
 //
-//   - the screens settled (none come or gone for the 500 ms an ordinary
-//     lock waits): the compositor is asked at once, and the lock is secure;
+//   - the screens settled (none come or gone for the 500 ms a lock waits
+//     for them): the compositor is asked at once, and the lock is secure;
+//     an ordinary lock (Super+Ctrl+L, the idle lock) the same;
 //   - a screen just come or gone (a dock unplugged as the lid shuts): it
 //     waits for them as any lock does, and asks after;
-//   - an ordinary lock waiting for them: cut short where they have settled,
-//     not where one has just moved;
+//   - a lock waiting for them: cut short by one before a sleep where they
+//     have settled since, not where one has just moved;
 //   - after a wake, a reader that fails at once (gone from the bus, coming
 //     back) is tried again within a second, 250 ms first, and those
 //     failures count for nothing after the wake's seconds: the first quick
@@ -107,15 +109,24 @@ ShellRoot {
   }
 
   function cutShort() {
-    service.screensQuiet.stop()
     service.lockSession(false)
-    check(service.settleTimer.running && !service.compositorLock.locked, "an ordinary lock waits for the screens")
+    check(service.compositorLock.locked && !service.waiting && !service.settleTimer.running,
+      "an ordinary lock on settled screens asks the compositor at once")
+    unlockThen(waitCutShort)
+  }
+
+  function waitCutShort() {
+    service.screensMoved()
+    service.lockSession(false)
+    check(service.settleTimer.running && !service.compositorLock.locked,
+      "an ordinary lock just after the screens moved waits for them")
+    service.screensQuiet.stop()
     service.lockBeforeSleep()
     check(!service.settleTimer.running && service.compositorLock.locked,
       "a lock before a sleep cuts that wait short, the screens settled")
     unlockThen(() => {
-      test.service.lockSession(false)
       test.service.screensMoved()
+      test.service.lockSession(false)
       test.service.lockBeforeSleep()
       test.check(test.service.settleTimer.running && !test.service.compositorLock.locked,
         "and not where a screen has just come or gone")

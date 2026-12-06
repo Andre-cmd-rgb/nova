@@ -53,6 +53,17 @@ found() { printf '%s\n' "${!_autodetect_cache[@]}" | sort | tr '\n' ' '; }
   [[ $output == "base systemd autodetect nova-blacklist "* ]]
 }
 
+# mkinitcpio reads /etc/mkinitcpio.conf and its drop-ins as one file, and its
+# systemd hook writes the MODULES that come out into the image's
+# modules-load.d, which loads them in the initramfs.
+@test "10-nova.conf: the EFI partition's vfat loads in the initramfs, beside the administrator's modules" {
+  printf 'MODULES=(dm_mod)\nHOOKS=(base udev)\n' >"$SCRATCH/mkinitcpio.conf"
+  cat "$SCRATCH/mkinitcpio.conf" "$REPO_ROOT/data/boot/mkinitcpio/10-nova.conf" >"$SCRATCH/merged.conf"
+  run bash -c '. "$1"; echo "${MODULES[*]}"' _ "$SCRATCH/merged.conf"
+  [ "$status" -eq 0 ]
+  [ "$output" = "dm_mod vfat" ]
+}
+
 @test "install: the hook lands where mkinitcpio looks for it" {
   grep -q 'mkinitcpio/install/nova-blacklist $(DESTDIR)$(PREFIX)/lib/initcpio/install/nova-blacklist' "$REPO_ROOT/data/boot/install.mk"
 }

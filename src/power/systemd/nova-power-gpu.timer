@@ -9,11 +9,12 @@ ConditionPathExists=!/etc/nova/portable
 # Unplugging while something still has the GPU open leaves it powered: the
 # policy declines rather than pulling the card out from under a running
 # program, and a plug event is a single edge that never comes again. So
-# nova-power starts this when the card did not go where it was sent, and
-# after each run of the whole policy, for a plug event merged into one: it
+# nova-power starts this when the card did not go where it was sent: it
 # fires once, two minutes on, and a retry that fails starts it again. That
 # is also what catches the gap between logging out and logging back in.
 # Nothing enables it: a card where it should be has nothing waking for it.
+# A plug event merged into a run of the whole policy is nova-power.path's,
+# at once; this ran two minutes after every such run for it.
 [Timer]
 OnActiveSec=2min
 AccuracySec=30s

@@ -8,7 +8,7 @@ a login screen.
 
 ## At a glance
 
-- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 64 numbered facts, and what was measured.
+- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 66 numbered facts, and what was measured.
 - **The facts are cited by number** from code comments and commit messages ("fact 54"), so their numbers never change.
 - **The discrete GPU off the bus** reclaims about 6.2 W on battery: 3.0 h on a 60.4 Wh charge, where it was about 2.3 h.
 - **Sleep** cost 1.26 W in S3 (fact 26), so Nova suspends, then hibernates after 2 h on battery. On 2026-12-03 (BIOS 1.36) the firmware offered only s2idle, where fact 38 found S3: likely its Sleep State setting (Config → Power), which decides. What a night costs, `nova sleep report` says ([Power and battery](../power.md#how-a-night-went)).
@@ -27,7 +27,7 @@ a login screen.
   - power profiles and the battery's mode: 4, 5, 52
   - chargers: 59
   - the CPU's limits, the governor and the fans: 13, 16, 34-36, 50, 51, 56, 64
-  - the boot: 19-21, 24, 57
+  - the boot: 19-21, 24, 57, 65, 66
   - sleep and wake: 22, 23, 25-28, 30, 38
   - the display, video and the browser: 31, 33, 39, 40, 43, 58
   - idle power and Wi-Fi: 17, 18, 32, 54
@@ -44,6 +44,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `/usr/lib/nova/bin/nova-power`, `/usr/lib/nova/nova-powerd` | the policy and the governor |
 | `nova-power.service`, `nova-powerd.service` | enabled by the package, each with `ConditionFirmware=smbios-field(product_version $= "ThinkPad P1 Gen 4i")` |
 | `nova-power-gpu.timer` | the GPU retry, started by `nova-power` when there is something to retry (fact 7), and DMI-guarded the same way |
+| `nova-power.path` | the policy again for a charger plugged in or out while a run went, while `/run/nova-power.event` is there (fact 7); enabled by the package, DMI-guarded the same way |
 | `nova-power-gpu.path` | the GPU half for a display that may have come or gone, while `/run/nova-power.dgpu-event` is there (fact 62); enabled by the package, DMI-guarded the same way |
 | `nova-power-gpu-logout@.service` | the GPU half again once the desktop holding the card ends, started by `nova-power` for its PID (fact 62), DMI-guarded the same way |
 | `99-nova-power.rules` | plug and unplug re-apply the policy, on the mains supply and on the USB-C ports' (fact 59); a USB device plugged in on battery alone may autosuspend (fact 54), and a display connected or disconnected on any card runs the policy again for the input in a monitor's or a dock's hub (`display-changed`) (both DMI-matched); a display plugged into or out of the discrete card, anything plugged into USB-C, a Thunderbolt device authorised, and what a display came on unplugged, run its GPU half where the policy has run (`/run/nova-power.source`, fact 62) |
@@ -54,7 +55,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `/usr/share/uwsm/env.d/20-nova-thinkpad-p1-gen4i` | the profile's `uwsm-env`: the compositor pin and the hidden NVIDIA EGL vendor and Vulkan ICD (facts 1-3) |
 | `wayland-wm@hyprland.desktop.service.d/10-nova-desktop-gpus.conf` (user) | `nova-hw-desktop-gpus`: the NVIDIA card and its EGL added to Hyprland's own environment, not the session's, when a display is on it as the desktop starts; `nova-desktop-gpus.path` asks for a new login when one comes later (fact 63) |
 | the profile's `hyprland.lua` | VA-API and GLX on the iGPU, direct scanout, the panel at 2x (facts 31, 58); none on the NVIDIA card's monitor, by Nova's Hyprland (fact 63) |
-| the profile's `etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-nvidia-sleep.conf` (the card's runtime sleep, fact 61), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off, on battery too with the setting below, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, but a desk, fact 59; USB autosuspend off on battery, fact 54) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
+| the profile's `etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-nvidia-sleep.conf` (the card's runtime sleep, fact 61, and its S0ix sleep in a suspend, fact 67), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off, on battery too with the setting below, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, but a desk, fact 59; USB autosuspend off on battery, fact 54) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
 | `/usr/lib/systemd/{logind,sleep}.conf.d/10-nova.conf` | suspend-then-hibernate on the lid, never hibernating on AC (facts 26, 30, 38), for every Nova machine |
 | `nova-power-profile` | the power mode of each power source (fact 4): every unplug starts in saver, a mode chosen on battery lasts until the next plug-in; plugged in, performance unless another is chosen, which is kept; by the side `/run/nova-power.source` says, so a USB-C charger has the battery's mode (fact 59) |
 | `nova power gpu` | the switch, `status` and `run` |
@@ -144,9 +145,27 @@ shown by the model (`nova-hw-detect`), not by counting GPUs: a count with
 refuses while anything holds the card, rather than pulling it from under a
 running program. A plug event is one edge that never repeats, so
 `nova-power-gpu.timer` retries 2 min later, GPU only, never touching the
-profile, and again after each retry that fails; also once 2 min after every
-run of the whole policy, which finds a plug event merged into that run. It
-used to fire every 2 min all day, the card in place or not.
+profile, and again after each retry that fails. So it does for a card
+turned on that its driver has not registered (udev's queue not settled, a
+failed `modprobe`), five runs at most: no display on it is recorded, the
+desktop starts without it (fact 63), and a monitor there stays dark until
+the retry finds it. It used to fire every 2 min all day, the card in place
+or not, and later once 2 min after every run of the whole policy, for a
+plug event merged into that run (twice on 2026-12-05 it found the side
+never applied). That one is `nova-power.path`'s now, at once: the udev
+rule puts down `/run/nova-power.event` before it starts the run,
+`nova-power.service` takes the file before the run, and the path unit
+starts the policy again when a run ends with the file there. A run that
+failed before it took the file had the path unit start it some 200 times
+in 2 s and then fail for the boot; the unit's take, ahead of anything that
+can fail, is why. For a charger that renegotiates without end, a run that
+starts within 2 s of the last one's end waits out the rest of the 2 s
+first (`/run/nova-power.ran`, by `/proc/uptime`), the events of the wait
+its own, so the policy runs every 2 s or so rather than back to back; any
+other plug runs at once. Not by systemd's start limit: a start refused for
+it stops the path unit too, and every charger after it would go unseen
+(`tests/unit/cli/doctor-units.bats` holds every unit a path unit starts to
+`StartLimitIntervalSec=0`).
 
 **8. Use `nova power run`, not `prime-run`.** The session hides the NVIDIA
 EGL vendor and Vulkan ICD; `prime-run` does not know to restore them. Steam
@@ -337,7 +356,8 @@ policy, and the SRK has been cached since install, so this was not first-boot
 generation — it was 4.1 s per boot for a key with no consumer. Nova skips both
 with a drop-in, `ConditionKernelCommandLine=nova.tpm2`
 (`data/systemd/system/tpm2-setup.conf`), so adding `nova.tpm2` to the command
-line brings them back for TPM-bound disk unlock. They are `static` units:
+line brings them back for TPM-bound disk unlock (and, since fact 66, systemd's
+PCR measurements with them). They are `static` units:
 `disable` is a no-op, so a condition or a mask is the only thing that works.
 
 **21. `systemd-analyze`'s boot split does not add up here — use the loader's own
@@ -1449,11 +1469,30 @@ A desk found on a port is now put down as one (`port0 desk`) for as long as
 that port charges, and on the plugged-in policy its hub and its display get
 the same 2 s to come back; their return after longer is no plug-in.
 
+Every boot at the desk still waited the whole 2 s (2026-12-06, read from
+the journal): `nova-power.service` ran 2.83 s, from 5.21 s to 8.03 s, and
+uwsm waited from 6.24 s to 8.24 s for `graphical.target`, which waits for it.
+nvidia-drm had registered the card at 5.19 s, but with `fbdev=N` nothing
+probes its connectors before a desktop does, so `DP-5` read `unknown` for
+the whole wait and no desk was found. The battery's policy came first
+("starts in power-saver" at 7.71 s); its own look at the card, which asks
+each connector, found `DP-5`; and the next round of `auto` found the desk
+at once and applied the plugged-in policy. Now the wait asks the card's
+connectors once itself, as root, as soon as the driver has registered the
+card (`gpu_displays`), and a desk is there at its first look. It waits for
+no driver: a card not registered yet is asked when it is, within the 2 s,
+and its run's own look waits for udev as before. The wait is kept for a
+brick at boot, and for a desk's hub or display that is late: the desktop
+starts once the policy has run (`uwsm` waits for `graphical.target`), and
+takes the discrete card only if a display was found on it by then (fact
+63), so a decision made sooner could leave the monitor dark until the next
+login.
+
 Left as it is: the governor follows a plug event only once `nova-power`
-has applied it. A plug event whose run is lost (one that lands as an
-`auto` run ends is merged into it by systemd) leaves it on the old side
-until `gpu-auto`'s look two minutes on, where before 12-05 it read the
-mains supply at its next poll. Reading the supplies again in the governor
+has applied it. A plug event that lands as an `auto` run ends, merged into
+it by systemd, left it on the old side until `gpu-auto`'s look two minutes
+on, where before 12-05 it read the mains supply at its next poll; since
+12-07 the run after it comes at once (`nova-power.path`, fact 7). Reading the supplies again in the governor
 would be a second copy of the rule, and the two copies are what disagreed
 that evening.
 
@@ -1549,7 +1588,9 @@ stays on, for the retry timer to look again, five runs at most
 (`/run/nova-power.dgpu-unsettled` counts them): a queue that never settles,
 a rule hanging on some other device, would otherwise keep the card on for
 good, each run waiting its 10 s. One that settles with no DRM card is a card
-without its driver, and goes, as does the card after those five runs. A display there keeps the card
+without its driver, and goes, as does the card after those five runs. A
+card turned on that its driver has not registered counts there too, and
+asks the retry timer to look for a display on it again (fact 7). A display there keeps the card
 on the bus on either power source and in either GPU mode, and by hand too:
 `nova power gpu-off` fails and says why, before it sets anything a hand's off
 leaves behind (the off kept until the next plug-in would otherwise take the
@@ -1659,6 +1700,19 @@ imported into systemd, and `nova-xwayland`, which Hyprland starts earlier,
 gives them to Xwayland. glvnd reads the vendor list once, at the first EGL
 call, so Hyprland itself keeps NVIDIA's. Vulkan is not added: neither
 Hyprland 0.57 nor aquamarine 0.16 uses it.
+
+A session that names the card itself, as the hand-made `env-hyprland` above
+still does, is treated the same way: Hyprland keeps the list it was given,
+and the apps' values are that list without the card and the vendor list
+without NVIDIA's file. Before this, on 2026-12-06 with that file in place,
+the shell, Xwayland and Chrome's GPU process each had NVIDIA's EGL
+libraries loaded (`libnvidia-gpucomp`, `libnvidia-eglcore` and the rest):
+39 MiB resident in each, 13 MiB of it each one's proportional share, read
+from `/proc/<pid>/smaps`. The list is left whole where the card is its only
+one, and NVIDIA's file where it is the only vendor named. Both are left whole
+where the card is the list's first: aquamarine draws on its first card and
+tells apps to draw there too, and with Mesa's EGL alone they could not, and
+would draw in software (zink or llvmpipe).
 
 At boot the first login can start while `nova-power` still looks at the card,
 so the helper waits for `nova-power.service` and `nova-power-gpu.service`
@@ -1774,6 +1828,123 @@ not one, and the ladder's first rung, eight seconds of load later, comes up
 to two seconds later than it did (the kernel's next two-second tick, where a
 look every second saw the load within one). Heat is no part of it: the long
 wait is only at the lowest tier and 10 °C under anything that acts.
+
+**65. `/boot` took a second to mount, waiting for the NVIDIA driver's load.**
+In the eight boots of 2026-12-02 to 12-06 (the journal, read-only), `boot.mount`
+took 0.82 to 1.10 s, median 1.01 s, and `local-fs.target`, so everything after
+it, waited for it; the other mounts of the same moment took 20 ms. In all eight
+`Mounted /boot` came 5 to 18 ms after `NVRM: loading`. The mount needs the
+`vfat` module, which `autodetect` leaves out of the initramfs (it keeps the
+root's filesystem only), so the real root loaded it as `/boot` was mounted,
+while udev was loading the 18 MB `nvidia` module, and it finished only once
+that had: `/proc/modules` has `fat` added after `nvidia` and `vfat` after
+`nvidia_modeset`. Nova's initramfs now loads `vfat` itself
+(`data/boot/mkinitcpio/10-nova.conf`), where nothing else is loading. An
+automount (`x-systemd.automount`) would not have helped:
+`systemd-boot-random-seed.service`, ordered before `sysinit.target`, opens
+`/boot` right after `local-fs.target`, and so would have waited for the same
+mount.
+
+**66. systemd's TPM measurements cost about 0.18 s of every boot, for nothing
+that reads them.** systemd extends PCRs in the initramfs (the OS separator,
+the NvPCR separator, the `enter-initrd` and `leave-initrd` phases) and after it
+(the machine ID, the product ID, `sysinit`, `ready`, each login). Three sit on
+the path to the desktop, medians of the same eight boots: `leave-initrd`
+before the switch to the real root (77 ms), `sysinit` between
+`sysinit.target` and `basic.target` (38 ms), and the login's NvPCR before the
+user's runtime folder (61 ms). They are for TPM-bound secrets, which Nova
+gives nothing (fact 20), so they run only with `nova.tpm2` too
+(`data/systemd/system/tpm2-measure.conf`). So a disk is tied to the TPM with
+`nova.tpm2` already on the command line: the PCR values it is sealed to then
+hold these measurements, as every later boot's do. One enrolled the other way
+round no longer matches and asks for its passphrase, which always works,
+until it is enrolled again.
+
+**67. In a suspend with the card on the bus, the driver kept the platform
+out of S0ix: NVIDIA's S0ix sleep was off.** Read on 2026-12-06, plugged in
+(driver 620.85.02, the open kernel modules, kernel 7.3.6),
+`/proc/driver/nvidia/gpus/0000:01:00.0/power` said `Runtime D3 status:
+Enabled (fine-grained)`, `Video Memory Self Refresh: Supported` and `S0ix
+Power Management: Platform Support: Supported, Status: Disabled`;
+`/proc/driver/nvidia/params` had `EnableS0ixPowerManagement: 0` (the
+driver's default), `S0ixPowerManagementVideoMemoryThreshold: 256` and
+`PreserveVideoMemoryAllocations: 1` (from gpu-screen-recorder's
+`/usr/lib/modprobe.d/gsr-nvidia.conf`), and `/sys/power/mem_sleep` was
+`[s2idle]`. NVIDIA's README asks four things of its S0ix sleep (the card's
+own low-power state through a suspend, its memory kept in self-refresh when
+no more than the threshold, 256 MB, is in use, and copied out otherwise):
+the platform's support, s2idle, the memory's self-refresh, and runtime D3,
+which is on here by fact 61's line alone. All four hold, and nothing in the
+profile's history kept it off on purpose: `nova doctor`'s warning (since
+fact 61's change) names this very state, "Platform Support: Supported,
+Status: Disabled", as the one that keeps a docked suspend out of S0ix. On
+battery nothing changes, as the card is off the bus.
+
+Nova's: `NVreg_EnableS0ixPowerManagement=1` beside fact 61's line in the
+profile's `nova-hw-nvidia-sleep.conf`, from the restart after the update.
+
+Not tried yet, and only the P1 can try it (never with the card held by a
+game or a render). How each suspend is run and read:
+- Docked (the monitor on USB-C, so the card stays on the bus), logind
+  ignores the lid (`HandleLidSwitchDocked`), so the suspend is asked for
+  (`systemctl suspend`, or the power menu). With a display connected,
+  `nova-sleep` leaves the USB wake-ups on, so a touch of the dock's mouse
+  or keyboard ends the 15 minutes early: leave them be, or unplug them.
+- Undocked, on battery: the lid shut.
+- After each, `nova sleep report` gives the sleep's share in S0ix and the
+  hardware's sleep. By hand: the difference across the suspend of
+  `/sys/devices/system/cpu/cpuidle/low_power_idle_system_residency_us` (µs
+  in S0ix) and of `sudo cat /sys/kernel/debug/pmc_core/slp_s0_residency_usec`;
+  `/sys/power/suspend_stats/last_hw_sleep`, which is the last suspend's
+  alone, as it is; and `sudo cat /sys/kernel/debug/pmc_core/substate_residencies`
+  for which S0ix depth it reached.
+
+1. The baseline, with S0ix off: three suspends of 15 minutes docked and
+   three undocked. Before the update is simplest. After it, the same holds
+   for one boot with `nvidia.NVreg_EnableS0ixPowerManagement=0` added to
+   the entry's command line at the boot menu (E edits it), so the order
+   does not matter.
+2. Update and restart. A docked sleep's `nova sleep report` no longer gives
+   the card's S0ix support being off as a likely cause, and its entry's
+   `NOVA_SLEEP_NVIDIA_S0IX` is `1` (`journalctl -b -t nova-sleep -o
+   verbose | grep NVIDIA_S0IX`). The driver's own word:
+   `cat /proc/driver/nvidia/gpus/0000:01:00.0/power` says `Status: Enabled`
+   under S0ix.
+3. The same six suspends. After each, `journalctl -b -k | grep -iE
+   'NVRM|nvidia'` should show no `Xid` and no error about video memory or
+   the procfs suspend interface; the external monitor and the windows on it
+   come back whole, and so does a program on the card (`nova power run
+   glxgears`, started before the suspend).
+4. The moves that take the driver down other paths, each once, docked,
+   checked as in step 3:
+   - Unplugged while asleep: unplug the dock and the charger during the
+     suspend, then wake it on battery. The governor takes the card off the
+     bus just after the driver's S0ix resume, the same race of governor and
+     card as fact 62's. The card should go (`nova power gpu status`) with no
+     `Xid` and no hang.
+   - The hibernate half of a suspend-then-hibernate with the card on the
+     bus, where NVIDIA's own hook (`/usr/lib/systemd/system-sleep/nvidia`)
+     asks the driver to hibernate. For this one try, a file
+     `/etc/systemd/sleep.conf.d/90-s0ix-test.conf` holding `[Sleep]`,
+     `HibernateDelaySec=10min` and `HibernateOnACPower=yes`; then
+     `systemctl suspend-then-hibernate`, and after 10 minutes it
+     hibernates. Wake it with the power button, check, and delete the file.
+   - More than 256 MB of video memory in use, which the driver copies out to
+     `/var/tmp` (`TemporaryFilePath`) instead of keeping it in self-refresh:
+     a browser full screen on the external monitor, with a few videos open,
+     until `nvidia-smi --query-gpu=memory.used --format=csv` says more than
+     256 MiB, then a suspend.
+5. It works if docked S0ix residency goes from about none to most of each
+   sleep, the undocked ones stay as they were, the wake is no slower, and
+   none of step 4's moves leaves an error or a hang.
+
+To undo it: a file of the same name in the owner's profile,
+`/etc/nova/hardware/lenovo/thinkpad/thinkpad-p1-gen4i/etc/modprobe.d/nova-hw-nvidia-sleep.conf`,
+holding only `options nvidia NVreg_DynamicPowerManagement=0x02` (fact 61's
+line, kept), then `sudo nova hw apply`, `sudo limine-update` and a restart
+([how](README.md#a-profile-of-your-own)). For one boot,
+`nvidia.NVreg_EnableS0ixPowerManagement=0` added to the entry's command
+line at the boot menu (E edits it) does the same.
 
 ## Working here
 

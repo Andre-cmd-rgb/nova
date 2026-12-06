@@ -27,6 +27,7 @@ POWER_WANTS := multi-user.target:nova-power.service \
                suspend.target:nova-power.service \
                hibernate.target:nova-power.service \
                suspend-then-hibernate.target:nova-power.service \
+               multi-user.target:nova-power.path \
                multi-user.target:nova-power-gpu.path \
                multi-user.target:nova-powerd.service \
                multi-user.target:nova-undervolt.service

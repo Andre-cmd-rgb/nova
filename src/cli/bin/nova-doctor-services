@@ -62,7 +62,7 @@ held() { # scope unit
 name_of() { # unit
   case $1 in
     nova-powerd.service) echo "Nova's power manager" ;;
-    nova-power.service) echo "Nova's power settings" ;;
+    nova-power.service | nova-power.path) echo "Nova's power settings" ;;
     nova-power-gpu.service | nova-power-gpu.timer) echo "the graphics card's power setting" ;;
     nova-undervolt.service) echo "the CPU's undervolt" ;;
     nova-battery-limit.service) echo "the battery's charge limit" ;;

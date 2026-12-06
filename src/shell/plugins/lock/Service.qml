@@ -108,15 +108,21 @@ Item {
   // ---------------------------------------------------------------- locking
 
   // A lock starts with an empty field and the time to dark running
-  // (screenOffAfter), and the compositor is asked once the screens have
-  // settled. Without the
-  // password's PAM file nothing could open it, so none is taken.
+  // (screenOffAfter), and the compositor is asked at once where the screens
+  // have settled (Super+Ctrl+L, the idle lock, mostly), and otherwise once
+  // they have. Without the password's PAM file nothing could open it, so
+  // none is taken.
   //
-  // The boot's own lock (`atBoot`) does not wait where one screen is up and
-  // no other is coming: the wait is for a lid or a dock moving the screens
-  // about as the lock starts, which nothing has done yet at boot, and until
-  // the lock is up the boot goes on looking black (the bar and the desktop
-  // wait for it: Commons/BootLock.qml).
+  // The boot's own lock (`atBoot`) does not wait where every screen it knows
+  // of is up, one or more: the wait is for a lid or a dock moving the screens
+  // about as the lock starts, which nothing has done yet at boot (a display
+  // that comes up later gets a lock surface of its own, as one plugged in
+  // under the lock does), and until the lock is up the boot goes on looking
+  // black (the bar and the desktop wait for it: Commons/BootLock.qml).
+  //
+  // Whether a finger is enrolled is kept from the last look (`fingerprint`):
+  // fprintd is asked again here only where none was, as one may have been
+  // since; a finger removed shows as the reader failing at once.
   function lockSession(atBoot, beforeSleep) {
     if (!password.pamReady) {
       note("lock-denied: missing-pam")
@@ -126,22 +132,22 @@ Item {
     wanted = true
     blankTimer.arm()
     note("lock-requested")
-    if (atBoot === true && (Quickshell.screens || []).length === 1 && screensUp() === 1) askCompositor()
-    else if (beforeSleep === true && screensSettled()) askCompositor()
+    if (beforeSleep === true) fingerprint.holdForSleep()
+    if (screensSettled() || (atBoot === true && screensAllUp())) askCompositor()
     else waitForScreens()
-    Qt.callLater(fingerprint.recheck)
+    if (!fingerprint.enrolled) Qt.callLater(fingerprint.recheck)
     return true
   }
 
   // The lock as the computer is about to sleep: the lid shut with no other
   // display (nova-system-lid-close), or logind's PrepareForSleep
-  // (nova-system-sleep-lock). Where the screens have already settled, the
-  // compositor is asked at once, not after the 500 ms they are otherwise
-  // given: half of the time from the lid shutting to the sleep. A lock
-  // already waiting for them stops waiting, once they have settled. A dock
-  // unplugged as the lid shuts moves them, and gets the wait.
+  // (nova-system-sleep-lock). A lock already waiting for the screens stops
+  // waiting, once they have settled; a dock unplugged as the lid shuts moves
+  // them, and gets the wait. The fingerprint reader is let be until the
+  // wake (fingerprint.holdForSleep), a lock already up included.
   function lockBeforeSleep() {
     if (!locked) return lockSession(false, true)
+    fingerprint.holdForSleep()
     if (waiting && settling.running && screensSettled()) {
       settling.stop()
       askCompositor()
@@ -149,11 +155,62 @@ Item {
     return true
   }
 
-  // The screens have settled: there is one, every one is up, and none has
-  // come or gone for as long as a lock otherwise waits (screensQuiet).
-  function screensSettled() {
+  // The lock asked for by nova-system-sleep-lock (`lock sleep` before a
+  // sleep, `lock resumed` after one it was not up for), with a token of its
+  // own, which is written to $XDG_RUNTIME_DIR/nova/lock-secure once the lock
+  // is secure, at once where it is already: the script reads that file
+  // rather than ask the shell, a process each time, until it is. A new
+  // token for each run, so that what an earlier lock wrote there, or a shell
+  // since gone, never answers for this one; the file is emptied before the
+  // lock ends, and the token forgotten with it.
+  property string secureToken: ""
+  property bool secureTold: false
+
+  function lockFor(token, beforeSleep) {
+    if (!password.pamReady) return "missing-pam"
+    if (!/^[A-Za-z0-9]{1,64}$/.test(String(token))) return "bad-token"
+    secureToken = token
+    if (beforeSleep) lockBeforeSleep()
+    else if (!locked) lockSession()
+    tellSecure()
+    return "ok"
+  }
+
+  function tellSecure() {
+    if (!session.secure || secureToken === "") return
+    secureFile.setText(secureToken + "\n")
+    secureTold = true
+  }
+
+  function forgetSecure() {
+    secureToken = ""
+    if (!secureTold) return
+    secureTold = false
+    secureFile.setText("")
+  }
+
+  // Written before the call returns (blockWrites): an unlock has emptied it
+  // (release) before the compositor hears of the unlock, which the event
+  // loop sends after.
+  FileView {
+    id: secureFile
+    path: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/lock-secure"
+    preload: false
+    blockWrites: true
+    atomicWrites: true
+    printErrors: false
+  }
+
+  // Every screen Quickshell knows of is up, and there is one.
+  function screensAllUp() {
     const known = (Quickshell.screens || []).length
-    return known > 0 && screensUp() === known && !screensQuiet.running
+    return known > 0 && screensUp() === known
+  }
+
+  // The screens have settled: every one is up, and none has come or gone
+  // for as long as a lock otherwise waits (screensQuiet).
+  function screensSettled() {
+    return screensAllUp() && !screensQuiet.running
   }
 
   // A screen came or went (Quickshell's screens changed).
@@ -170,9 +227,9 @@ Item {
     interval: settling.interval
   }
 
-  // Screens come and go around a lid or a dock. The compositor is asked
-  // 500 ms after the lock starts, and then only once there is a real screen,
-  // looked for every 100 ms and whenever the screens change.
+  // Screens come and go around a lid or a dock. A lock taken while they do
+  // asks the compositor 500 ms after it starts, and then only once there is
+  // a real screen, looked for every 100 ms and whenever the screens change.
   function waitForScreens() {
     waiting = true
     if (!settling.running) note("lock-pending: screen-stabilizing")
@@ -205,6 +262,8 @@ Item {
     wanted = false
     stopWaiting()
     forgetAttempts()
+    fingerprint.letGo()
+    forgetSecure()
     blankTimer.stop()
     Commons.BootLock.first = false
   }
@@ -212,15 +271,19 @@ Item {
   // The compositor's lock goes first. WlSessionLock then reads unlocked but
   // announces only secure=false, which would leave `locked` true and the
   // next lock taken for one already up; `wanted` changing after it makes
-  // `locked` look again.
+  // `locked` look again. The screens are woken (nova-system-wake, some
+  // eight processes) only where the lock turned them off and nothing has
+  // woken them since: otherwise they are on, the keyboard's light with
+  // them.
   function unlock() {
     if (!locked) return
+    const dark = darkened
     unlocking = true
     session.locked = false
     unlocking = false
     release()
     note("unlocked")
-    wake()
+    if (dark) wake()
   }
 
   // The compositor ended the lock itself: Hyprland's forced unlock, from a
@@ -332,11 +395,13 @@ Item {
     onSecureStateChanged: {
       service.note("secure=" + secure)
       if (!secure) {
+        service.forgetSecure()
         service.noticeEnd()
         return
       }
       service.stopWaiting()
       service.securedOnce = true
+      service.tellSecure()
       fingerprint.scan()
       // Whichever lock comes first in a boot (the autologin one, a stranded
       // lock taken back, one over IPC) ends the boot submap.
@@ -539,11 +604,38 @@ Item {
 
   // ---------------------------------------------------------------- fingerprint
 
+  // Whether a finger is enrolled is asked of fprintd (fprintd-list, which
+  // starts fprintd where it is not running, and fprintd resets the reader
+  // as it starts) and kept, not asked again at every lock. It is asked:
+  //   - once the boot's first unlock is done (only after it does a finger
+  //     open the lock);
+  //   - at a lock while no finger is known, as one may have been enrolled
+  //     since;
+  //   - once in a lock where the reader fails at once, other than in the
+  //     seconds after a wake: it does so for a user with no finger left;
+  //   - when Settings adds or removes a finger (Commons/BootLock.qml's
+  //     fingersChanged).
+  //
+  // Before a sleep (lockBeforeSleep) the reader is let be until the wake:
+  // fprintd is not asked or started, and a scan under way ends. fprintd
+  // started as the computer goes to sleep is too late to take its own sleep
+  // inhibitor, and so to put the reader to sleep. The scan starts at the
+  // wake (Commons/Wake.qml), when the lid opens (`lock wake`), or, should
+  // neither come, after holdLimit.
   QtObject {
     id: fingerprint
 
-    // Its PAM file is there and fprintd has a finger enrolled for this user.
+    // Its PAM file is there and fprintd has a finger enrolled for this user,
+    // as last asked.
     property bool enrolled: false
+    // Asked about once in this lock after the reader failed at once.
+    property bool askedInLock: false
+    // Let be for a sleep.
+    property bool held: false
+    property Timer holdLimit: Timer {
+      interval: 10000
+      onTriggered: fingerprint.letGo()
+    }
     // A scan under way: PAM is waiting for a finger.
     property bool reading: false
     property double startedAt: 0
@@ -566,13 +658,34 @@ Item {
     }
 
     function recheck() {
-      enrolment.run()
+      if (!held) enrolment.run()
+    }
+
+    // Before a sleep: the scan under way, if any, ends, and none starts, nor
+    // is fprintd asked anything, until letGo().
+    function holdForSleep() {
+      held = true
+      holdLimit.restart()
+      rescan.stop()
+      fingerCheck.drop()
+      reading = false
+    }
+
+    // Held no longer: the scan starts, under a lock that wants one, and
+    // fprintd is asked first where no finger is known.
+    function letGo() {
+      if (!held) return
+      held = false
+      holdLimit.stop()
+      if (!service.wanted) return
+      if (enrolled) scan()
+      else recheck()
     }
 
     // Only under a lock the compositor holds, and after the boot's first
     // unlock: that one takes the password, which opens the keyring too.
     function scan() {
-      if (!service.wanted || !session.secure || !enrolled || !boot.unlockedOnce) return
+      if (held || !service.wanted || !session.secure || !enrolled || !boot.unlockedOnce) return
       if (fingerCheck.active || reading) return
       reading = true
       listening = false
@@ -596,6 +709,8 @@ Item {
     // and at most a second, so that the reader is listened to as soon as it
     // is back, and fprintd, which logs each claim it refuses, is asked a
     // few times, not twenty. Those failures count for nothing after them.
+    // One at other times may be no finger left (removed since fprintd was
+    // last asked): fprintd is asked, once in a lock.
     function scanAgain() {
       if (!service.wanted || !enrolled) return
       const quick = Date.now() - startedAt < 1000
@@ -607,16 +722,23 @@ Item {
         wakeFailures = 0
         quickFailures = quick ? quickFailures + 1 : 0
         rescan.interval = Math.min(250 * Math.pow(2, quickFailures), 30000)
+        if (quick && !askedInLock) {
+          askedInLock = true
+          recheck()
+        }
       }
       rescan.restart()
     }
 
-    // Woken (Commons/Wake.qml): a scan waiting for its turn starts at once.
+    // Woken (Commons/Wake.qml): a reader let be for the sleep is listened
+    // to again, and a scan waiting for its turn starts at once.
     function woke() {
       afterWake.restart()
       quickFailures = 0
       wakeFailures = 0
-      if (rescan.running) {
+      if (held) {
+        letGo()
+      } else if (rescan.running) {
         rescan.stop()
         scan()
       }
@@ -630,6 +752,7 @@ Item {
       reading = false
       quickFailures = 0
       wakeFailures = 0
+      askedInLock = false
     }
   }
 
@@ -641,6 +764,7 @@ Item {
     }
 
     config: "nova-lock-fingerprint"
+    configDirectory: service.fingerprintPamDirectory
     user: service.user
 
     onCompleted: function(result) { fingerprint.scanned(result) }
@@ -670,14 +794,40 @@ Item {
     }
   }
 
+  // Whether a finger is enrolled, as fprintd-list says: 0 one is; 1 none is,
+  // or there is no fingerprint PAM file or no fprintd; 2 fprintd could not
+  // say, as for a reader not on the bus (for a moment after a wake, or
+  // plugged in again) or fprintd unreachable. fprintd-list fails then, and
+  // only then: it lists no finger with success.
+  // The folder nova-lock-fingerprint is read from, by the scan's PAM and the
+  // check here alike: the system's, or a test's own, so that no test reads
+  // the machine's (CI's has none; a test passed on a laptop with Nova
+  // installed and failed there, PAM refusing to start).
+  property string fingerprintPamDirectory: "/etc/pam.d"
+  readonly property var enrolmentCommand: ["bash", "-c",
+    "[[ -f $1/nova-lock-fingerprint ]] && command -v fprintd-list >/dev/null || exit 1\n"
+    + "list=$(LC_ALL=C fprintd-list \"$USER\" 2>/dev/null) || exit 2\n"
+    + "grep -qE '^ *- #[0-9]+: ' <<<\"$list\"",
+    "nova-lock-fingerprint", fingerprintPamDirectory]
+
+  // A scan waiting its turn (rescan) keeps it: the answer does not cut the
+  // wait short. One that says nothing of the fingers keeps the last: a
+  // finger known is tried again as before (scanAgain), not given up on for
+  // the rest of the lock because the reader was away when fprintd was asked.
   Command {
     id: enrolment
-    command: ["bash", "-c", "[[ -f /etc/pam.d/nova-lock-fingerprint ]] && command -v fprintd-list >/dev/null && fprintd-list \"$USER\" 2>/dev/null | grep -qE '^ *- #[0-9]+: '"]
+    command: service.enrolmentCommand
     onExited: function(exitCode) {
-      fingerprint.enrolled = exitCode === 0
+      if (exitCode === 0 || exitCode === 1) fingerprint.enrolled = exitCode === 0
       if (!fingerprint.enrolled) fingerprint.stop()
-      else if (service.wanted) fingerprint.scan()
+      else if (service.wanted && !rescan.running) fingerprint.scan()
     }
+  }
+
+  // A finger added or removed in Settings.
+  Connections {
+    target: Commons.BootLock
+    function onFingersChanged() { fingerprint.recheck() }
   }
 
   // ---------------------------------------------------------------- the boot
@@ -690,7 +840,11 @@ Item {
     // directory keeps it for a shell started again. What reads the keyring
     // of itself waits for it (Commons/BootLock.qml).
     property bool unlockedOnce: !service.autologin
-    onUnlockedOnceChanged: if (unlockedOnce) Commons.BootLock.unlocked = true
+    onUnlockedOnceChanged: {
+      if (!unlockedOnce) return
+      Commons.BootLock.unlocked = true
+      fingerprint.recheck()
+    }
     property bool known: false
     // The autologin lock, until it is secure and the boot submap can go.
     property bool holding: false
@@ -742,14 +896,16 @@ Item {
     }
   }
 
-  // The parts tests/qml/lock-sleep-test.qml and lock-screens-test.qml look
-  // at and set: the compositor's lock, the screens' wait, the password's
-  // PAM file found, and the fingerprint reader's tries.
+  // The parts tests/qml/lock-sleep-test.qml, lock-screens-test.qml and
+  // lock-fingerprint-test.qml look at and set: the compositor's lock, the
+  // screens' wait, the password's PAM file found, the fingerprint reader's
+  // tries, and fprintd asked whether a finger is enrolled.
   readonly property QtObject compositorLock: session
   readonly property Timer settleTimer: settling
   readonly property QtObject passwordState: password
   readonly property QtObject fingerprintState: fingerprint
   readonly property Timer fingerprintRescan: rescan
+  readonly property Process fingerprintEnrolment: enrolment
 
   // Kept as properties, the question, its timer and the drives' mounting:
   // tests/qml/lock-stranded-test.qml sees each ask and end.
@@ -866,7 +1022,11 @@ Item {
 
   Component.onCompleted: {
     if (bootLockDone) Commons.BootLock.pending = false
-    fingerprint.recheck()
+    // fprintd is asked at the start once the boot's first unlock is done (a
+    // password login, a shell started again). An autologin's boot asks as
+    // its lock is taken, as any lock with no finger known does
+    // (lockSession), and again once that first unlock is done.
+    if (boot.unlockedOnce) fingerprint.recheck()
     boot.askStranded()
     service.automount.apply()
   }
@@ -880,12 +1040,27 @@ Item {
       return "ok"
     }
 
-    // The same lock just before a sleep, with no wait for the screens to
-    // settle (lockBeforeSleep).
+    // The same lock just before a sleep (lockBeforeSleep): a lock waiting
+    // for the screens is cut short once they have settled, and the
+    // fingerprint reader is let be until the wake.
     function now(): string {
       if (!password.pamReady) return "missing-pam"
       service.lockBeforeSleep()
       return "ok"
+    }
+
+    // The same for nova-system-sleep-lock, which then waits for <token> in
+    // $XDG_RUNTIME_DIR/nova/lock-secure (lockFor): "ok", "missing-pam", or
+    // "bad-token" for one that is not 1 to 64 letters and digits.
+    function sleep(token: string): string {
+      return service.lockFor(token, true)
+    }
+
+    // The lock asked for again after a sleep it was not up for
+    // (nova-system-sleep-lock --resumed), told the same way, with the
+    // fingerprint reader not let be: the computer is awake.
+    function resumed(token: string): string {
+      return service.lockFor(token, false)
     }
 
     function isLocked(): string {
@@ -920,9 +1095,13 @@ Item {
 
     // Something lit a screen under the lock that was no key or touch (the
     // lid opened: nova caffeine open): every screen comes on, and the time
-    // to dark starts again, which nothing else would start.
+    // to dark starts again, which nothing else would start. A lid opened on
+    // a lock taken as it shut, and no sleep after (plugged in with the lid
+    // set to lock), has the fingerprint reader listened to again.
     function wake(): string {
-      if (service.wanted) service.wake()
+      if (!service.wanted) return "ok"
+      service.wake()
+      fingerprint.letGo()
       return "ok"
     }
 

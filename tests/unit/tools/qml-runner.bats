@@ -264,11 +264,13 @@ tmpdir_for() { # bytes
 # A test on sway's screen may name a scale (// scale: 1.6, the P1's panel's),
 # which sway's screen has for that test alone, and which the test is told
 # (NOVA_TEST_SCALE): pill-size-p1-test.qml measures the pills there. Here a
-# stand-in sway makes its two sockets, and a stand-in swaymsg says what it
-# was asked, refusing a scale of 9.
+# stand-in sway makes its two sockets, noting the runtime folder it was
+# started in (sway.starts), and a stand-in swaymsg says what it was asked,
+# refusing a scale of 9.
 fake_sway() {
   cat >"$SCRATCH/bin/sway" <<'EOS'
 #!/bin/bash
+echo "$XDG_RUNTIME_DIR" >>"${0%/bin/sway}/sway.starts"
 exec python3 -c 'import os, socket, time
 here = os.environ["XDG_RUNTIME_DIR"]
 held = [socket.socket(socket.AF_UNIX) for _ in range(2)]
@@ -309,4 +311,28 @@ FAIL word-test (bad scale: big, a number, for a test on platform: wayland)
 FAIL offscreen-test (bad scale: 1.6, a number, for a test on platform: wayland)" ]
   [ "$(<"$SCRATCH/swaymsg.log")" = "output HEADLESS-1 scale 9
 output HEADLESS-1 scale 1" ]
+}
+
+# A test on sway that fails, as lock-fingerprint-test did in CI, may leave a
+# session lock up, which outlives its client and holds every screen: the
+# tests on sway after it failed, none with a fault of its own. Sway is
+# started anew after such a test, in a runtime folder of its own, and only
+# then: a test that passes leaves it be.
+@test "a test on sway's screen that fails has the next on a new sway, in a folder of its own; one that passes does not" {
+  fake_sway
+  printf '// platform: wayland\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/a-test.qml"
+  printf '// platform: wayland\n// says: FAIL two\n// says: DONE\n' >"$SCRATCH/qml/b-test.qml"
+  printf '// says: ok   three\n// says: DONE\n' >"$SCRATCH/qml/c-test.qml"
+  printf '// platform: wayland\n// says: ok   four\n// says: DONE\n' >"$SCRATCH/qml/d-test.qml"
+  printf '// platform: wayland\n// says: ok   five\n// says: DONE\n' >"$SCRATCH/qml/e-test.qml"
+  run runner a b c d e
+  [ "$status" -eq 1 ]
+  [ "$output" = "ok   a-test (1 checks)
+FAIL b-test (exit 0)
+  FAIL two
+ok   c-test (1 checks)
+ok   d-test (1 checks)
+ok   e-test (1 checks)" ]
+  [ "$(wc -l <"$SCRATCH/sway.starts")" -eq 2 ]
+  [ "$(sed -n 1p "$SCRATCH/sway.starts")" != "$(sed -n 2p "$SCRATCH/sway.starts")" ]
 }
