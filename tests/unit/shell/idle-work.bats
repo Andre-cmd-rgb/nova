@@ -50,6 +50,7 @@ windows=(
   plugins/lock/Service.qml             # the lock, whose surfaces come only when locked
   plugins/notifications/Service.qml    # a toast window for each screen, shown only while a toast is
   plugins/panels/clock/BarWidget.qml   # the clock's card, kept: made as it opens, its first frame came later
+  plugins/panels/network/Panel.qml     # the network card, kept: made as it opens, its list came after its header
 )
 
 # The Timers that start with their part and go on by themselves, a file

@@ -47,8 +47,7 @@ ShellRoot {
     console.log((same ? "ok   " : "FAIL ") + name + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
-  // The panel's PanelSurface while it is made: from its opening until it
-  // has faded out (Ui/Panel.qml).
+  // The panel's PanelSurface, made at login and kept (Ui/Panel.qml).
   function surface() {
     return panel.surfaceItem
   }
@@ -82,14 +81,16 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
-    check("no card is made before the panel opens", surface(), null)
     check("closed at first", panel.opened, false)
 
-    // The card is made as the panel opens (Ui/CardLoader.qml), once the
-    // widget is up: Quickshell readies its loader a turn after the widget is
-    // made, as in the bar it is long before a click.
-    panel.open()
-    waiter.when(() => surface() !== null, "opened: the card is made", opened)
+    // The card is made at login and kept (Ui/CardLoader.qml's <kept>), once
+    // the widget is up: Quickshell readies its loader a turn after the
+    // widget is made, as in the bar it is long before a click.
+    waiter.when(() => surface() !== null, "the card is made before the panel opens", () => {
+      check("the card is made before the panel opens", surface().visible, false)
+      panel.open()
+      opened()
+    })
   }
 
   function opened() {

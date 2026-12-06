@@ -135,13 +135,15 @@ in use. The widget gives its card, a `PanelSurface`, as its `surface:`:
 `Ui/Panel.qml` makes it as the panel opens and lets it go once it has faded
 out (`Ui/CardLoader.qml`), so a bar holds no panel's window between
 openings, on any screen. What must outlive a closing (a scan, a half-typed
-password, a process) lives on the widget, and the card only shows it; the
-widget reaches into the card through `surfaceItem`, null while there is
-none. The media card is made the same way, in a `CardLoader` of its own,
+password, a process) and what the card lists (the devices, the networks,
+the streams, as last read) live on the widget, and the card only shows
+them, so that its first frame already has them; the widget reaches into
+the card through `surfaceItem`, null while there is none
+(`tests/qml/panel-first-frame-test.qml` checks a first frame's rows). The media card is made the same way, in a `CardLoader` of its own,
 and the bar's drag overlay in a `LazyLoader`, while it shows. A card whose
 first frame comes later on a new window is made at login and kept instead,
-with `kept: true` (the clock's on its Panel, the tray's menu on its
-CardLoader; the bar's tooltip is a window of the bar's):
+with `kept: true` (the clock's and the network's on their Panel, the
+tray's menu on its CardLoader; the bar's tooltip is a window of the bar's):
 docs/performance.md has the times. Inside the card, a bare name is the
 card's own property first (`open`, `widget`, `host`, `keys`, `bar`,
 `close`), then the file's (Ui/CardLoader.qml).

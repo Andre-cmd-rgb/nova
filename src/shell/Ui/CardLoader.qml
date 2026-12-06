@@ -23,7 +23,8 @@ import Quickshell
 //
 // A card with <kept> set is made at login and kept, as before: one whose
 // first frame would come later on a new window than on one made already
-// (the clock's, the tray's menu; docs/performance.md has the times).
+// (the clock's, the network's, the tray's menu; docs/performance.md has
+// the times).
 // tests/unit/shell/idle-work.bats lists it among the windows made at login.
 LazyLoader {
   id: loader

@@ -801,6 +801,12 @@ Ui.Panel {
 
   // ---- the panel -----------------------------------------------------------
 
+  // Made at login and kept (Ui/CardLoader.qml), as before: made as it
+  // opened, its list came about 0.2 s after its header on the P1, and with
+  // 12 networks a sealed run had it complete 19 ms later than a kept one
+  // (docs/performance.md). Kept, a reopened card shows its rows at once,
+  // and the open's scan changes them in place.
+  kept: true
   surface: PanelSurface {
     id: card
     widget: button
