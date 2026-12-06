@@ -55,7 +55,7 @@ A page that waits for a tracker's script, or plays a video ad before its own, br
 
 Other ad blockers answer `chartbeat.js` and the two after it with a script that stands in for the tracker's own, so that a page that calls it goes on; Nova runs no script on pages, so they get the empty one. A name with no stand-in stops the build (`src/filter.rs` maps them). In the lists of 3 December 2026, 37 filters redirect, all taken: 7 in EasyList, video ads swapped for a blank video, and 30 in EasyPrivacy, trackers' scripts swapped for empty ones (Chartbeat's everywhere, 18 small sites that serve a tracker from their own name, Bitdefender's statistics, …). One more, `@@…$redirect-rule`, takes back a redirect it has none of, and is left out.
 
-Chrome redirects a request only when the extension may reach both the site asked and the page asking, so the manifest asks for every site (`host_permissions`). The extension has no script, so it reads nothing there. Without it, Chrome would drop the redirect, and since the redirect outranks the block, the request would load. Chrome gives an extension its policy installs a new permission without asking: an update from 2026.12.3, which had none, stays on, with every site granted (tested in a sandbox). The stand-ins are `web_accessible_resources`, which a redirect needs: a page can load one, and so tell that Nova Ad Block is there, as it can for any extension that has them.
+Chrome redirects a request only when the extension may reach both the site asked and the page asking, so the manifest asks for every site (`host_permissions`), and `chrome://extensions` says it may read and change all data on all websites. The extension has no script, so it reads nothing there. Without it, Chrome would drop the redirect, and since the redirect outranks the block, the request would load. Chrome gives an extension its policy installs a new permission without asking: an update from 2026.12.3, which had none, stays on, with every site granted (tested in a sandbox). The stand-ins are `web_accessible_resources`, which a redirect needs: a page can load one, and so tell that Nova Ad Block is there, as it can for any extension that has them.
 
 ## Hiding
 
@@ -81,11 +81,12 @@ There is no switch for one site yet. To see a site as it is, turn the extension 
 
 ## What it costs
 
-Measured in Chrome 158, sandboxed as `tools/adblock-check` runs it, on a page of 7,200 elements:
+Measured in Chrome 158, sandboxed as `tools/adblock-check` runs it, on a page of 7,200 elements, twice each, against the version before hiding (2026.12.3, one sheet of 15 selectors):
 
-- Chrome's start, to the page's first request: 0.20 seconds without hiding, 0.21 with its 151 entries. With a sheet for each of the 10,600 sites the lists name it was over 40 seconds, and every page process took 55 MB more: the reason for the 150.
-- Each entry costs every page process about 5.6 KB, an excluded site about 0.5 KB: the 151 entries and their 1,500 exclusions are about 1.2 MB a process.
-- The generic sheet is parsed again in each page and frame: about 1.4 MB and 1 ms a document. A page with no frames loaded 0.6% later with it (370 ms to 372 ms); one with 20 frames of its own site was ready 9% later (133 ms to 146 ms) and loaded 1% later.
+- Chrome's start, to the page's first request: 0.17 seconds before, 0.20 with the 151 entries. With a sheet for each of the 10,600 sites the lists name it was over 40 seconds, and every page process took 55 MB more: the reason for the 150.
+- Every page process holds the entries and their 1,500 exclusions, whether it shows a page or not: 1.9 MB more (5.9 MB to 7.8 MB for one with no page yet).
+- Every document, a page or a frame in it, parses the generic sheet again. The page with no frames took 4.7 MB more (40.4 MB to 45.1 MB); with 20 small frames of its own site, 31 MB more (59.6 MB to 91.0 MB), about 1.3 MB a frame.
+- With no frames, the page was ready and loaded as fast as before (65 ms and 356 ms). With 20 frames it was ready 13% later (116 ms to 131 ms) and loaded 1% later (392 ms to 397 ms). Styling the whole page again took 2.9 ms more (9.7 ms to 12.6 ms).
 
 ## New lists
 
