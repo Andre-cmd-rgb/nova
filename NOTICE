@@ -57,12 +57,15 @@ the EasyList authors (https://easylist.to): EasyList, EasyPrivacy and EasyList I
 kept in src/adblock/lists as they are published. They are dual licensed under the GNU
 General Public License version 3 or later (https://www.gnu.org/licenses/gpl-3.0.html)
 and the Creative Commons Attribution-ShareAlike 3.0 Unported License or later
-(https://creativecommons.org/licenses/by-sa/3.0/). The extension's rules
-(rules/*.json, in /usr/share/nova/browser/adblock/nova-adblock.crx) are adapted from
-them by src/adblock (nova-adblock-rules), which turns their network filters into
-Chrome's rules and leaves out what Chrome's rules cannot express, and are distributed
-under the Creative Commons Attribution-ShareAlike 3.0 Unported License. The
-extension's stylesheet, icon and build are Nova's own, under the MIT License.
+(https://creativecommons.org/licenses/by-sa/3.0/). The extension's rules and
+stylesheets (rules/*.json, hiding.json and hiding/*.css, in
+/usr/share/nova/browser/adblock/nova-adblock.crx) are adapted from them by src/adblock
+(nova-adblock-rules), which turns their network filters into Chrome's rules and their
+element hiding into stylesheets, and leaves out what Chrome cannot express; they are
+distributed under the Creative Commons Attribution-ShareAlike 3.0 Unported License.
+The extension's own selectors (hide.css), its stand-ins (stand-ins/: an empty script,
+text and JSON, a clear pixel, a blank video Nova made), icon and build are Nova's own,
+under the MIT License.
 
 Dictation (src/shell/plugins/dictation) downloads, at its first use and not with Nova,
 NVIDIA's Parakeet TDT 0.6B v3 speech model (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3),

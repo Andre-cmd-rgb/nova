@@ -1,12 +1,12 @@
 # Nova Ad Block
 
-Nova's own ad blocker for Chrome (and Chromium): a Manifest V3 extension with no script. Chrome's own engine (declarativeNetRequest) matches every request against static rulesets made from filter lists when Nova is built, and a stylesheet hides the room pages keep for ads. It makes no request of its own and sends nothing anywhere.
+Nova's own ad blocker for Chrome (and Chromium): a Manifest V3 extension with no script. Chrome's own engine (declarativeNetRequest) matches every request against static rulesets made from filter lists when Nova is built, and stylesheets made from the same lists hide what is left of ads on the page. It makes no request of its own and sends nothing anywhere.
 
 | File | What it is |
 |---|---|
 | `lists/` | EasyList, EasyPrivacy and EasyList Italy, as their authors publish them (`tools/adblock-lists`) |
-| `src/` | `nova-adblock-rules`: each list made into one of Chrome's rulesets, and the sites the stylesheet stays off |
-| `extension/` | the manifest, the stylesheet (`hide.css`) and the icon |
+| `src/` | `nova-adblock-rules`: each list made into one of Chrome's rulesets, and the lists' element hiding into stylesheets |
+| `extension/` | the manifest, Nova's own selectors (`hide.css`), the stand-ins requests are redirected to, and the icon |
 | `signing-key.pem` | the key the CRX is signed with, which fixes the extension's ID |
 | `build` | the extension built, packed as a CRX3, signed, with its update manifest and policy |
 | `version-sum` | the extension's version, and a sum of what it is made from (`tools/adblock-lists`) |
@@ -34,23 +34,58 @@ The signing key is in the repository on purpose: a CRX3 must be signed, and the 
 
 - `||site^` with the same options become one rule with every site in `requestDomains`. That is most of each list, and what fits them under Chrome's limit: the three lists' ~110,000 network filters are some 14,000 rules. Chrome enables an extension's rulesets for sure only up to 30,000 rules in all, so the build fails above that.
 - Any other pattern is a `urlFilter`, written as the list writes it. The options become their conditions: the resource types, `third-party`, `domain=`, `match-case`, `method=`.
-- An exception (`@@`) is an `allow` rule of the same priority, which Chrome prefers to a block; `$document` exceptions allow all a page loads (`allowAllRequests`); `$important` blocks win over exceptions.
-- Left out, never guessed at: element hiding (the stylesheet does its own), regular expressions, popups, whole pages blocked (`$document`), redirects, `csp=`, `rewrite=`, and a filter whose site is no plain name (`example.*`). A filter is left out whole rather than made broader. The build says how many of each.
+- A regular expression (`/^https?:\/\/.*\.(club|xyz)\//`) is a `regexFilter` when Chrome takes it: RE2's syntax (no lookarounds, no backreferences), and under the memory Chrome gives each one. `src/regex.rs` reads the expression and estimates its size, fitted to what Chrome 158 says of the lists' own (its tests hold them). Of the 34 in the lists of 3 December 2026, 13 are rules, 16 are too big for Chrome (`\w{30,}`, `.{100,}`, 25 alternatives) and 5 are popups. Chrome takes 1,000 at most, and the build fails above that.
+- A redirect (`$redirect=noop.js`, `$rewrite=abp-resource:blank-mp4`) sends the request to a stand-in in the extension (below).
+- A redirect wins over a block of the same request, an exception (`@@`) over both, and `$important` over exceptions, its redirect over its block: the rules' priorities are 1 to 5 in that order. `$document` exceptions allow all a page loads (`allowAllRequests`).
+- Left out, never guessed at: popups, whole pages blocked (`$document`), `csp=`, `redirect-rule=`, and a filter whose site is no plain name (`example.*`). A filter is left out whole rather than made broader. The build says how many of each.
 
-What is left out loads as it would without the blocker. The redirects and rewrites are the ones that matter, because the lists answer those requests with a stand-in (an empty script, a blank video) where blocking them would break the page, and Chrome's rules could only redirect to a stand-in the extension carried. In the lists of 3 December 2026 they are 37 (`grep -E '\$(.*,)?(redirect|redirect-rule|rewrite)=' lists/*.txt` names them):
+What is left out loads as it would without the blocker.
 
-- EasyList, 7: video ads swapped for a blank video, on laurelberninteriors.com (2mdn.net's and googlevideo.com's), ktla.com (innovid.com's) and four adult sites.
-- EasyPrivacy, 30: trackers' scripts swapped for empty ones. Chartbeat's (`chartbeat.js`, everywhere); Google's tag on redstoneonline.jp; Bitdefender's statistics; a Rakuten pixel; a fingerprinting script on curos.ca; voici.fr's, pcoptimizedsettings.com's, metrics.streaks.jp and ipcheck.blogsys.jp; a CloudFront tracker; and 18 small sites that serve a tracker from their own name (askdriver.com, backtension.com, curbneon.com, …). One more, `@@…$redirect-rule`, takes back a redirect, and has none to take back.
+## Redirects
 
-Carrying those stand-ins in the extension, and redirecting to them, is a later step.
+A page that waits for a tracker's script, or plays a video ad before its own, breaks when the request is blocked; the lists answer it with a stand-in instead. Nova's are in `extension/stand-ins`, and each does nothing:
 
-## The stylesheet
+| Stand-in | For the lists' names |
+|---|---|
+| `noop.js`, a script that is only a comment | `noop.js`, `noopjs`, `abp-resource:blank-js`, and `chartbeat.js`, `googletagmanager_gtm.js`, `fingerprint2.js` |
+| `noop.json`, `{}` | `noopjson` |
+| `noop.txt`, empty | `noop.txt`, `nooptext` |
+| `1x1.gif`, a clear pixel | `1x1.gif` |
+| `blank.mp4`, one black frame (made with ffmpeg) | `abp-resource:blank-mp4` |
 
-`hide.css` hides what an ad network's own markup names (`ins.adsbygoogle`, Google's `div-gpt-ad` slots, AMP's `amp-ad`, Taboola's and Outbrain's widgets), never a class a site may use for its own content, such as `ad` or `banner`.
+Other ad blockers answer `chartbeat.js` and the two after it with a script that stands in for the tracker's own, so that a page that calls it goes on; Nova runs no script on pages, so they get the empty one. A name with no stand-in stops the build (`src/filter.rs` maps them). In the lists of 3 December 2026, 37 filters redirect, all taken: 7 in EasyList, video ads swapped for a blank video, and 30 in EasyPrivacy, trackers' scripts swapped for empty ones (Chartbeat's everywhere, 18 small sites that serve a tracker from their own name, Bitdefender's statistics, …). One more, `@@…$redirect-rule`, takes back a redirect it has none of, and is left out.
 
-It is on every page except where the lists say not to hide such boxes, which the build makes into the content script's `exclude_matches` and `exclude_globs` (`src/hiding.rs`): a site with `@@||site^$generichide` (or `$elemhide`, or `$document`, nothing at all), and a site with a `#@#` exception that names elements the stylesheet hides too: the same selector, a narrower one (`amazon.com,mit.edu,olx.pl#@#[id^="div-gpt-ad"]`, `apkmirror.com,…#@#ins.adsbygoogle[data-ad-slot]`, `indianexpress.com#@##taboola-below-article-1`) or a broader one (`xdpedia.com#@#div[id^="ezoic-pub-ad-"]`). An exception for one path is taken for its whole site: the stylesheet is off on more pages, never on more. What a match pattern cannot name (`||music.amazon.`, `||www.google.*/search?`, `://192.168.`) becomes a glob, with the list's `^` and `?` as `*`. In the lists of 3 December 2026 that is 212 sites and 8 globs. Two things stop the build instead: an exception for no one site, which would turn the stylesheet off on every page of a domain or on all of them, and a list that stops hiding one of the stylesheet's selectors everywhere, where the selector comes out. An exception names no one site when its host is a top-level domain alone (`@@||com^`, `@@*.info^`), a registry's second level under a country code (`@@||co.uk^`, `domain=com.au`), a label many sites share before any domain (`@@|https://www.`), a name of one character on any top-level domain (`@@||a.*^`), or nothing (`@@|https://`, `@@.online/`). A label with a wildcard in it names nothing of its own (`@@||www*.`, `@@||x*.co.uk^`), and neither does the first of a pattern with no `||` or `://`, which may be the end of a longer name (`a.co` is in every nvidia.com address; `@@ads.example.com/` names example.com). The registries' labels are a short rule in `src/hiding.rs` (co, com, net, org, ac, gov, ne, or, …), not the Public Suffix List, so a hosting service's domain is a site to it: easylist's `@@||github.io^$generichide` turns the stylesheet off on every github.io page, as the list means and as uBlock Origin does too.
+Chrome redirects a request only when the extension may reach both the site asked and the page asking, so the manifest asks for every site (`host_permissions`). The extension has no script, so it reads nothing there. Without it, Chrome would drop the redirect, and since the redirect outranks the block, the request would load. Chrome gives an extension its policy installs a new permission without asking: an update from 2026.12.3, which had none, stays on, with every site granted (tested in a sandbox). The stand-ins are `web_accessible_resources`, which a redirect needs: a page can load one, and so tell that Nova Ad Block is there, as it can for any extension that has them.
 
-There is no switch for one site yet. To see a site as it is, turn the extension off in `chrome://extensions`, reload the page, and turn it back on; a button that lets one site's ads through (an `allowAllRequests` rule of its own, and the stylesheet off there) is a later step.
+## Hiding
+
+The lists' element hiding (`##`) is made into stylesheets in the extension's `hiding/`, and `hiding.json` says where each goes, in the form of a manifest's `content_scripts`; the build makes it the manifest's. Chrome injects the CSS itself: no script runs. `src/hiding.rs`:
+
+- A generic rule (`##.ad-banner`, some 14,000) hides on every page, in `hiding/generic.css`. It is off on the sites whose generic hiding the lists turn off: `@@||site^$generichide` (or `$elemhide`, or `$document`), 187 sites and 8 globs.
+- A site's exception (`site#@#.ad_box`) takes one selector off on that site. Some 300 generic selectors have one, from about 480 sites. They go into four small sheets (`generic-1.css` to `generic-4.css`), sorted so that the sites that except them together share one; each is off on the sites that except one of its selectors. Such a site loses the other selectors of that small sheet too (89 at most), never the generic sheet's, and gets them back in its own sheet when it has one. An exception with no site (`#@#.ad_box`) takes the selector off everywhere.
+- A site's rule (`msn.com,bing.com##.box`, `~m.site.com` for where not) hides on its sites only, in a sheet for the site; sites with the same rules share one. Each sheet is an entry of the manifest, which costs every Chrome page process memory and Chrome's start time (below), so only the 150 sites with the most rules have one: msn.com, yahoo.com, bing.com, youtube.com, x.com, linkedin.com, nytimes.com, corriere.it, subito.it, and 14 more Italian ones among them. The other 10,450 sites' rules, some 19,000 selectors, are left out: their ads are blocked all the same, and an empty box may stay.
+- `#?#` rules whose only extended syntax is `:-abp-has()` become CSS's own `:has()`. The rest of the extended syntax (`:has-text()`, `:xpath()`, style changes) needs a script, and is left out with rules for `example.*` sites, which a match pattern cannot name, and scripts (`##+js()`).
+- Every selector is read as Chrome reads it (`src/selector.rs`), and one Chrome would refuse (a `:has()` inside another, a pseudo-class it has not) is left out alone: in CSS one bad selector drops the whole rule. A rule of a sheet holds 50 selectors at most.
+
+In the lists of 3 December 2026 that is 14,082 generic selectors, 150 sites' sheets in 146 files, 151 entries and 350 KB; left out, 370 selectors with extended syntax, 5 Chrome would refuse, 40 scripts, 244 rules for `example.*` sites and 19,347 site selectors past the 150.
+
+`hide.css` holds Nova's own selectors, which go into the generic sheet: what the lists do not hide on every page. They are the boxes of ad frames the rules block, which Chrome would fill with an error page (`iframe[src*="googlesyndication.com"]`, `doubleclick.net`'s, `amazon-adsystem.com`'s), AMP's `amp-embed` and `amp-sticky-ad`, and Taboola's `[id^="taboola-"]`: an ad network's own markup, never a class a site may use for its own content, such as `ad` or `banner`. The others it had are the lists' own now, often narrower (`ins.adsbygoogle[data-ad-client]` for `ins.adsbygoogle`), as the lists' exceptions are written for them.
+
+### Where hiding stays off
+
+`src/exempt.rs` makes the lists' exceptions into `exclude_matches` and `exclude_globs`. An exception for one path is taken for its whole site: hiding is off on more pages, never on more. What a match pattern cannot name (`||music.amazon.`, `||www.google.*/search?`, `://192.168.`) becomes a glob, with the list's `^` and `?` as `*`. The exceptions count for `hide.css` too: a `#@#` that names one of its selectors, or a narrower or broader one (`indianexpress.com#@##taboola-below-article-1`), takes it off there.
+
+Two things stop the build instead: an exception for no one site, which would turn hiding off on every page of a domain or on all of them, and a list that stops hiding one of `hide.css`'s selectors everywhere, where the selector comes out. An exception names no one site when its host is a top-level domain alone (`@@||com^`, `@@*.info^`), a registry's second level under a country code (`@@||co.uk^`, `domain=com.au`), a label many sites share before any domain (`@@|https://www.`), a name of one character on any top-level domain (`@@||a.*^`), or nothing (`@@|https://`, `@@.online/`). A label with a wildcard in it names nothing of its own (`@@||www*.`, `@@||x*.co.uk^`), and neither does the first of a pattern with no `||` or `://`, which may be the end of a longer name (`a.co` is in every nvidia.com address; `@@ads.example.com/` names example.com). The registries' labels are a short rule in `src/exempt.rs` (co, com, net, org, ac, gov, ne, or, …), not the Public Suffix List, so a hosting service's domain is a site to it: easylist's `@@||github.io^$generichide` turns hiding off on every github.io page, as the list means and as uBlock Origin does too. A country's government and schools (`gov.uk`, `edu.au`) are one site to an exception of one selector, which costs only that selector there, but not to one that turns all hiding off.
+
+There is no switch for one site yet. To see a site as it is, turn the extension off in `chrome://extensions`, reload the page, and turn it back on; a button that lets one site's ads through (an `allowAllRequests` rule of its own, and hiding off there) is a later step.
+
+## What it costs
+
+Measured in Chrome 158, sandboxed as `tools/adblock-check` runs it, on a page of 7,200 elements:
+
+- Chrome's start, to the page's first request: 0.20 seconds without hiding, 0.21 with its 151 entries. With a sheet for each of the 10,600 sites the lists name it was over 40 seconds, and every page process took 55 MB more: the reason for the 150.
+- Each entry costs every page process about 5.6 KB, an excluded site about 0.5 KB: the 151 entries and their 1,500 exclusions are about 1.2 MB a process.
+- The generic sheet is parsed again in each page and frame: about 1.4 MB and 1 ms a document. A page with no frames loaded 0.6% later with it (370 ms to 372 ms); one with 20 frames of its own site was ready 9% later (133 ms to 146 ms) and loaded 1% later.
 
 ## New lists
 
@@ -59,9 +94,9 @@ Before each release candidate (`docs/releasing.md`):
 ```sh
 cargo build --release -p nova-adblock
 tools/adblock-lists      # the lists, checked, and the version moved on
-tools/adblock-check      # in Chrome: ads blocked, the page's own things not
+tools/adblock-check      # in Chrome: ads blocked, hidden and redirected, the page's own things not
 ```
 
-Chrome takes a new copy only when the version grows. It looks at each start (in a sandboxed test, a new copy was in 4 seconds after Chrome started) and every five hours while it runs. `tools/adblock-lists` sets it to the day (`2026.12.3`, then `2026.12.3.1` the same day). A change between lists to anything the extension is made from (the stylesheet, the manifest, the build, `nova-adblock-rules`) needs a new version too: `version-sum` pairs the version with a sum of all of them, and `tools/adblock-lists --new-version` moves the version on and writes the sum. `tools/adblock-lists --check-version` fails when they no longer pair (`tests/unit/browser/adblock.bats` runs it), and when the sum is not the last tag's while the version is not newer than that tag's; that needs the tags, which CI's shallow clone has not, and candidate.yml's checkout has.
+Chrome takes a new copy only when the version grows. It looks at each start (in a sandboxed test, a new copy was in 4 seconds after Chrome started) and every five hours while it runs. `tools/adblock-lists` sets it to the day (`2026.12.3`, then `2026.12.3.1` the same day). A change between lists to anything the extension is made from (`hide.css`, the stand-ins, the manifest, the build, `nova-adblock-rules`) needs a new version too: `version-sum` pairs the version with a sum of all of them, and `tools/adblock-lists --new-version` moves the version on and writes the sum. `tools/adblock-lists --check-version` fails when they no longer pair (`tests/unit/browser/adblock.bats` runs it), and when the sum is not the last tag's while the version is not newer than that tag's; that needs the tags, which CI's shallow clone has not, and candidate.yml's checkout has.
 
 The lists are brought up to date before each candidate, every 14 days. `candidate.yml` runs `tools/adblock-lists --check`, which fails when a list was last modified more than 21 days ago (or names a day to come), and `--check-version`, in a job that waits for nothing: it fails in seconds, and no candidate is tagged without it.
