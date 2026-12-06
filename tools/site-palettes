@@ -78,7 +78,8 @@ write_palette() { # <picture> <out> [mode]
 }
 
 written=() count=0
-while IFS='|' read -r name _; do
+# The last line too, saved without a newline at its end.
+while IFS='|' read -r name _ || [[ -n $name ]]; do
   [[ -n $name && $name != \#* ]] || continue
   [[ -f $from/$name.jpg ]] || { echo "site-palettes: no wallpaper $from/$name.jpg (make install-wallpapers DESTDIR=<dir>)" >&2; exit 1; }
   if ((${#written[@]} == 0)); then

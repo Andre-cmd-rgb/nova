@@ -34,6 +34,18 @@ code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
   done
 }
 
+@test "a list of the site's wallpapers saved without a newline at its end keeps its last wallpaper" {
+  # A tree with no wallpaper drawn: the tool stops at the opening one's
+  # picture, the last line of a list of one.
+  mkdir -p "$SCRATCH/root/usr/share/nova/shell" "$SCRATCH/walls"
+  touch "$SCRATCH/root/usr/share/nova/shell/shell.qml"
+  printf '%s' '# The site'"'"'s wallpapers.
+nord+wave|Nord|Its words' >"$SCRATCH/walls/list"
+  run "$REPO_ROOT/tools/screenshots" --root "$SCRATCH/root" --wallpapers "$SCRATCH/walls" --version v1.0.0
+  [ "$status" -eq 2 ]
+  [[ $output == *"screenshots: no background $SCRATCH/root/usr/share/nova/wallpapers/nord+wave.jpg"* ]]
+}
+
 @test "every notification in the pictures is sent by Nova's own code, in its words" {
   # None made up here: no notify-send, and Nova's sender only behind the
   # stand-in that passes on, as they are, what the session's programs say.

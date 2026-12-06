@@ -240,7 +240,8 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   [ -n "$plus" ]
   grep -qF "<a class=\"wall\" href=\"wallpapers/${plus/+/%2B}.webp\" data-wallpaper=\"$plus\"" <<<"$links"
   grep -qF "<img src=\"wallpapers/thumbs/${plus/+/%2B}.webp\" width=\"360\" height=\"225\" loading=\"lazy\" alt=\"Nova's " "$OUT/index.html"
-  [ -s "$OUT/wallpapers/$plus.webp" ] && [ -s "$OUT/wallpapers/thumbs/$plus.webp" ]
+  [ -s "$OUT/wallpapers/$plus.webp" ]
+  [ -s "$OUT/wallpapers/thumbs/$plus.webp" ]
   [ "$(grep -c '^:root\[data-wallpaper="[^"]*"\]{[^}]*--wall-picture:url("wallpapers/[^"]*\.webp");' "$OUT/themes.css")" -eq "$walls" ]
   grep -qF ";--wall-picture:url(\"wallpapers/${plus/+/%2B}.webp\");" "$OUT/themes.css"
   grep -q '^:root{--wall-bg:[^}]*--wall-picture:url("wallpapers/adaptive.webp");' "$OUT/themes.css"
@@ -476,6 +477,30 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   run build
   [ "$status" -eq 1 ]
   [[ $output == *"site/wallpapers/list names no wallpaper for the landing page"* ]]
+}
+
+@test "a list saved without a newline at its end keeps its last wallpaper" {
+  last=$(grep -o '^[a-z][^|]*' "$REPO/site/wallpapers/list" | tail -1)
+  walls=$(grep -c '^[a-z]' "$REPO/site/wallpapers/list")
+  printf '%s' "$(cat "$REPO/site/wallpapers/list")" >"$SCRATCH/list"
+  [ -n "$(tail -c 1 "$SCRATCH/list")" ]
+  cp "$SCRATCH/list" "$REPO/site/wallpapers/list"
+  run build
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '<a class="wall" ' "$OUT/index.html")" -eq "$walls" ]
+  grep -qF "data-wallpaper=\"$last\"" "$OUT/index.html"
+  [ -s "$OUT/wallpapers/$last.webp" ]
+}
+
+@test "a script that builds an address of the site's pictures with a name as it is fails" {
+  # A + in a wallpaper's name (nord+wave) left as it is in an address can
+  # be read as a space; the pages write it %2B, and so must a script.
+  printf '%s\n' 'const raw = `images/looks/${key}/${encodeURIComponent(scene)}.webp`' >>"$REPO/site/site.js"
+  run build
+  [ "$status" -eq 1 ]
+  [[ $output == *'site.js: builds an address with a name as it is (give it through encodeURIComponent): '*'images/looks/${key}/'* ]]
+  # The site's own scripts give every name through it.
+  fails grep -nE '`[^`]*(images|wallpapers)/[^`]*\$\{[^e]' "$REPO_ROOT/site/site.js" "$REPO_ROOT/site/init.js"
 }
 
 @test "a tab panel without a heading of its own fails: with scripts off nothing names it" {

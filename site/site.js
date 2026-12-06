@@ -102,10 +102,11 @@ const themeLook = theme => ({ key: `theme-${theme}`, words: `the ${labelOf(theme
 const lookNow = () => current() !== "adaptive" && lookThemes.has(current()) ? themeLook(current()) : adaptiveLook()
 
 // A scene's layer in a look, and what it shows: first what is open, then
-// the look and the wallpaper.
+// the look and the wallpaper. A name goes into the address encoded, as the
+// pages write it: a + left in one (nord+wave) can be read as a space.
 function lookPicture(picture, look) {
   return {
-    src: `images/looks/${look.key}/${picture.dataset.scene}.webp`,
+    src: `images/looks/${encodeURIComponent(look.key)}/${encodeURIComponent(picture.dataset.scene)}.webp`,
     alt: `${picture.dataset.open}, on Nova's desktop in ${look.words}, over ${look.wall.dataset.shows}, with the bar along the top`
   }
 }

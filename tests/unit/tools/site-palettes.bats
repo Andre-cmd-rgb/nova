@@ -60,6 +60,16 @@ said() { sed -n "s/^$1 = \"\\(.*\\)\"$/\\1/p" "$2"; }
   [ -z "$(find "$WALLS" -name '*.colors.toml.*')" ]
 }
 
+@test "a list saved without a newline at its end keeps its last wallpaper's palette" {
+  printf '%s' "$(cat "$WALLS/list")" >"$WALLS/list.new"
+  mv "$WALLS/list.new" "$WALLS/list"
+  [ "$(tail -n 1 "$WALLS/list")" = 'nord+wave|Nord|Its words' ]
+  run palettes
+  [ "$status" -eq 0 ]
+  [[ $output == *"wrote palettes for 2 wallpapers"* ]]
+  [ -f "$WALLS/nord+wave.colors.toml" ]
+}
+
 @test "a wallpaper the tree does not have, or a list naming none, fails" {
   printf '%s\n' 'adaptive|Adaptive|Its words' 'coast|Coast|Its words' >"$WALLS/list"
   run palettes

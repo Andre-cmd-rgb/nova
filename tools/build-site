@@ -382,7 +382,8 @@ AWK
 declare -A wall_label=() wall_scene=()
 wallpaper_slugs=()
 if [[ -f $here/site/wallpapers/list ]]; then
-  while IFS='|' read -r wslug wlbl wsc; do
+  # The last line too, saved without a newline at its end.
+  while IFS='|' read -r wslug wlbl wsc || [[ -n $wslug ]]; do
     [[ -n $wslug && $wslug != \#* ]] || continue
     if [[ ! $wslug =~ ^[a-z0-9]+(-[a-z0-9]+)*(\+[a-z0-9]+)?$ ]]; then
       problem "site/wallpapers/list: $wslug is no name of Nova's wallpapers (lowercase letters, digits and dashes, and a design after a +)"
@@ -1062,6 +1063,15 @@ while IFS= read -r css; do
     esac
   done < <(grep -o 'url([^)]*)' "$css" | sed -E 's/^url\((["'\'']?)(.*)\1\)$/\2/')
 done < <(find "$site" -name '*.css' | sort)
+
+# A script's address of the site's pictures takes each name in it as an
+# address does (encodeURIComponent), as the pages' do: a wallpaper's +
+# (nord+wave) left in one can be read as a space.
+while IFS= read -r js; do
+  while IFS= read -r line; do
+    problem "${js#"$site"/}: builds an address with a name as it is (give it through encodeURIComponent): $line"
+  done < <(grep -noE '`[^`]*(images|wallpapers)/[^`]*`' "$js" | grep -P '\$\{(?!encodeURIComponent\()' || true)
+done < <(find "$site" -name '*.js' | sort)
 
 # Scripts that fetch nothing from another site: no fetch, import, worker or
 # socket of an address, and no picture or script given one.

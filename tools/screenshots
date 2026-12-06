@@ -101,7 +101,8 @@ nova_walls=${root%/}/usr/share/nova/wallpapers
 site_list=${wallpapers:-$here/site/wallpapers}/list
 [[ -f $site_list ]] || { echo "screenshots: no list of the site's wallpapers, $site_list" >&2; exit 2; }
 site_walls=()
-while IFS='|' read -r name _; do
+# The last line too, saved without a newline at its end.
+while IFS='|' read -r name _ || [[ -n $name ]]; do
   [[ -n $name && $name != \#* ]] && site_walls+=("$name")
 done <"$site_list"
 ((${#site_walls[@]} > 0)) || { echo "screenshots: $site_list names no wallpaper" >&2; exit 2; }
