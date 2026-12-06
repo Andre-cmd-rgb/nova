@@ -2,6 +2,8 @@
 
 This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, which of CachyOS's tunings Nova takes and which it leaves, and what makes the terminal quicker.
 
+This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, and which of CachyOS's tunings Nova takes and which it leaves. Its last part covers the work the menu and the Calculator do at each key.
+
 The aim: a compile may take a few seconds longer, but the pointer, the windows and typing must not wait for it.
 
 ## What was wrong
@@ -335,3 +337,26 @@ Measured against a real Quickshell, offscreen, in a sealed run on the P1 while o
 | After | 0.9 ms | 1.6 ms | 1 | 0.04 s | 1.1 ms |
 
 `nova-session-guard` asks the lock for its state until the shell says it is secure, which took 8.7 s at this boot: an ask about every quarter of a second, each of which started a Quickshell beside the shell that was starting. It asks 75 times at most, as before, now 240 ms apart rather than 200, so that its deadline while no shell runs stays the 18 seconds it was when each ask took some 40 ms of its own (32 to 44 ms above). An inotify watch on a file the lock would write was not built: the guard would then trust a file any of the user's programs can write, rather than the shell's own answer.
+
+## The menu and the Calculator
+
+Super+Space's menu and the Calculator window are typed into a key at a time, so the work done at each key is what makes them feel slow. Three things were measured (December 2026, the P1 and the sealed QML tests under a headless sway):
+
+- **Sums.** The menu waited for the keys to rest 50 ms, then started a `qalc` for the sum, which took about 34 ms to start and answer. The Calculator window started one at every key. Now plain arithmetic (numbers, `+ - × ÷ * /`, `^` to a whole power, brackets, signs) is worked out in the shell (`Calculator.js`'s `quick`), and only when it prints exactly what qalc would; anything else goes to a `qalc` that stays while the menu or the window is open (`Qalc.qml`) and answers in well under a millisecond. It is started with `setpriv --pdeathsig TERM`, so it ends with the shell, and it is ended as the menu or the window closes. A sum that starts with a name (`pi*2`) or uses qalc's history (`ans`) still gets a `qalc` of its own.
+- **The list.** Each key cleared the menu's list and made every row again. The list is now changed in place (`MenuWindow.show`, `MenuModel.rowIds`): a row still listed keeps its delegate and icon, and only what changed is set.
+- **The guards.** Every `when:` and `checked:` runs in one bash script each time the menu opens, after it is shown. The slowest, Stop Recording's `nova-session-pgrep`, is now answered by the bar's recording indicator, which already looks for the same recorder, whenever it is on the bar and has looked.
+
+| | Before | After | How |
+| :--- | :--- | :--- | :--- |
+| Menu: a key to a sum's answer | 86–96 ms | 0 ms (plain arithmetic); 2–3 ms (a conversion, 37–39 ms for the first after opening, which starts qalc) | sealed, real qalc, median of 25 |
+| A sum through qalc | 33.9 ms (a qalc started for it) | 0.35 ms (the qalc that stays; 29 ms to start it, once an opening) | median of 21 |
+| Menu: the list at each key typed ("settings" and back) | 1.7 ms | 1.1 ms | sealed, `menu.filter` and a layout, median of 3 runs of 30 rounds |
+| Menu: opening, to its rows laid out | 2.2 ms after a search; 3.5 ms reopened as left | 1.9 ms; 0.3 ms | sealed, median of 3 runs of 30 rounds |
+| Menu: the guard script at each opening | 52.3 ms, 31 processes | 24.8 ms, 28 processes | the P1's tools, interleaved, median of 41 (a load average of 4; 39.6 ms before at a lower load) |
+
+The shell's own answers are checked against qalc's: `tests/qml/calculator-quick-test.qml` gives some 550 sums to both (CI installs `libqalculate` for it), and a run of 7,500 random sums found no difference. Opening the menu is an IPC call from the key's binding to the running shell, which these changes do not touch and which was not measured, as it would open the menu on the running session.
+
+Left as they are, measured:
+
+- **Guards marked `"once"`.** Most guards can change while the shell runs: a program installed (`command -v tesseract`, which bash answers without starting anything), a Bluetooth touchpad or a USB Wi-Fi stick plugged in, hibernation as swap and memory change, power-profiles-daemon stopping. `nova-hw-battery` comes closest to fixed, but it is written for a battery that goes away (a Surface Book's base), and it takes about 1.2 ms of the script.
+- **The other guards from the shell's state.** The three rfkill reads take about 0.7 ms each, and the power modes are read by the shell only while something shows them.
