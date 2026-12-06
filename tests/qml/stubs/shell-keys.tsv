@@ -1,0 +1,39 @@
+# The shell's keys that Hyprland hands over as global shortcuts (nova:<name>,
+# src/shell/services/ShellKeys.qml), with the command each ran before. A
+# line each, tab-separated: the name; its keys (data/hypr/keys/desktop.lua
+# and media.lua); the command; the IPC call that command made (target,
+# function, arguments); and what that call did in the shell, the shell's
+# function or a service's (its id, function, arguments).
+# tests/unit/shell/keys.bats runs each command and checks the call, and that
+# the IPC handler does the last; tests/qml/shell-keys-test.qml presses each
+# shortcut and checks it does the last, once.
+menu-root	SUPER + SPACE; SUPER + SHIFT + code:201	nova-menu toggle	shell toggle nova.menu {"menu":"root"}	shell toggle nova.menu {"menu":"root"}
+menu-apps	SUPER + ALT + SPACE	nova-menu toggle apps	shell toggle nova.menu {"menu":"apps"}	shell toggle nova.menu {"menu":"apps"}
+menu-system	SUPER + ESCAPE	nova-menu toggle system	shell toggle nova.menu {"menu":"system"}	shell toggle nova.menu {"menu":"system"}
+menu-toggle	SUPER + CTRL + O	nova-menu toggle toggle	shell toggle nova.menu {"menu":"toggle"}	shell toggle nova.menu {"menu":"toggle"}
+menu-background	SUPER + CTRL + SPACE	nova-menu toggle background	shell toggle nova.menu {"menu":"background"}	shell toggle nova.menu {"menu":"background"}
+menu-theme	SUPER + SHIFT + CTRL + SPACE	nova-menu toggle theme	shell toggle nova.menu {"menu":"theme"}	shell toggle nova.menu {"menu":"theme"}
+panel-emojis	SUPER + CTRL + E	nova-shell shell toggle nova.emojis	shell toggle nova.emojis {}	shell toggle nova.emojis {}
+panel-audio	SUPER + CTRL + A	nova-shell shell toggle nova.audio	shell toggle nova.audio {}	shell toggle nova.audio {}
+panel-bluetooth	SUPER + CTRL + B	nova-shell shell toggle nova.bluetooth	shell toggle nova.bluetooth {}	shell toggle nova.bluetooth {}
+panel-network	SUPER + CTRL + W	nova-shell shell toggle nova.network	shell toggle nova.network {}	shell toggle nova.network {}
+panel-power	SUPER + CTRL + P	nova-shell shell toggle nova.power	shell toggle nova.power {}	shell toggle nova.power {}
+panel-monitor	SUPER + CTRL + D	nova-shell shell toggle nova.monitor	shell toggle nova.monitor {}	shell toggle nova.monitor {}
+panel-weather	SUPER + CTRL + ALT + W	nova-shell shell toggle nova.weather	shell toggle nova.weather {}	shell toggle nova.weather {}
+panel-right-1	SUPER + CTRL + code:10	nova-shell -q shell togglePanelAt right 1	shell togglePanelAt right 1	shell togglePanelAt right 1
+panel-right-2	SUPER + CTRL + code:11	nova-shell -q shell togglePanelAt right 2	shell togglePanelAt right 2	shell togglePanelAt right 2
+panel-right-3	SUPER + CTRL + code:12	nova-shell -q shell togglePanelAt right 3	shell togglePanelAt right 3	shell togglePanelAt right 3
+panel-right-4	SUPER + CTRL + code:13	nova-shell -q shell togglePanelAt right 4	shell togglePanelAt right 4	shell togglePanelAt right 4
+panel-right-5	SUPER + CTRL + code:14	nova-shell -q shell togglePanelAt right 5	shell togglePanelAt right 5	shell togglePanelAt right 5
+panel-right-6	SUPER + CTRL + code:15	nova-shell -q shell togglePanelAt right 6	shell togglePanelAt right 6	shell togglePanelAt right 6
+panel-right-7	SUPER + CTRL + code:16	nova-shell -q shell togglePanelAt right 7	shell togglePanelAt right 7	shell togglePanelAt right 7
+panel-right-8	SUPER + CTRL + code:17	nova-shell -q shell togglePanelAt right 8	shell togglePanelAt right 8	shell togglePanelAt right 8
+panel-right-9	SUPER + CTRL + code:18	nova-shell -q shell togglePanelAt right 9	shell togglePanelAt right 9	shell togglePanelAt right 9
+notification-dismiss	SUPER + comma	nova-shell notifications dismissOne	notifications dismissOne	nova.notifications dismissNewest
+notification-dismiss-all	SUPER + SHIFT + comma	nova-shell notifications dismissAll	notifications dismissAll	nova.notifications dismissAll
+notification-open	SUPER + ALT + comma	nova-shell notifications invokeLast	notifications invokeLast	nova.notifications invokeNewest
+notification-history	SUPER + SHIFT + ALT + comma	nova-shell notifications showHistory	notifications showHistory	nova.notifications showHistory
+media-play-pause	XF86AudioPause; XF86AudioPlay	nova-shell media playPause	media playPause	nova.media press playPause
+media-next	XF86AudioNext; ALT + XF86AudioPlay	nova-shell media next	media next	nova.media press next
+media-previous	XF86AudioPrev; ALT + SHIFT + XF86AudioPlay	nova-shell media previous	media previous	nova.media press previous
+media-next-player	SHIFT + XF86AudioPause; SHIFT + XF86AudioPlay	nova-audio-source-switch	media sourceSwitch	nova.media stepSource 1

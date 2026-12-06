@@ -41,6 +41,40 @@ user_setting() { # unit property
   [ "$setting" = 18446744073709551615 ]
 }
 
+@test "Nova's own background work runs behind the apps, not only niced among them" {
+  # A nice level or the idle I/O class counts only within one CPU group, and
+  # each unit of app.slice may be one: a service that is to step back for
+  # the apps must run in background.slice (docs/performance.md).
+  make -s -C "$REPO_ROOT" DESTDIR="$SCRATCH/root" install-session >/dev/null
+  local unit found=0 wrong=()
+  for unit in "$SCRATCH"/root/usr/lib/systemd/user/*.service; do
+    grep -Eqx 'Nice=[1-9][0-9]*|IOSchedulingClass=(idle|3)' "$unit" || continue
+    found=$((found + 1))
+    grep -qx 'Slice=background.slice' "$unit" || wrong+=("${unit##*/}")
+  done
+  printf 'not in background.slice: %s\n' "${wrong[@]}"
+  [ "${#wrong[@]}" = 0 ]
+  # The autoupdate and the Flatpak driver check, at least.
+  [ "$found" -ge 2 ]
+}
+
+@test "systemd-oomd may end an app, and nothing in background.slice or the desktop's slice" {
+  # A build nova-sessiond moves behind the apps carries the apps' two
+  # settings on its own scope (batch.rs, proved in batch-move.bats).
+  # background.slice also holds uwsm's lifeline of the session, whose end is
+  # the whole session's, and session.slice the compositor.
+  local property slice
+  for property in ManagedOOMMemoryPressure ManagedOOMSwap; do
+    user_setting app.slice "$property"
+    [ "$setting" = kill ]
+    for slice in background.slice background-graphical.slice session.slice; do
+      user_setting "$slice" "$property"
+      echo "$slice $property=$setting"
+      [ "$setting" = auto ]
+    done
+  done
+}
+
 @test "what the computer sends is paced by BBR, whose module is loaded before the setting" {
   local root=$SCRATCH/root
   grep -qx 'net.ipv4.tcp_congestion_control = bbr' "$root/usr/lib/sysctl.d/90-nova.conf"

@@ -1,7 +1,8 @@
 # The `nova` dispatcher and the helpers it runs, and the pacman hooks that
 # write Nova's name and version into /etc/os-release (nova-os-release);
-# nova-pacman-local, sourced by nova update and the shell's
-# hidden-entries.sh, reads pacman's database where they would ask pacman.
+# nova-pacman-local, sourced by nova update, reads pacman's database where it
+# would ask pacman (the shell's nova-app-library reads it the same way, in
+# Rust).
 
 INSTALL_TARGETS += install-cli
 SHELL_SOURCES   += src/cli/nova $(wildcard src/cli/bin/*) src/cli/nova-pacman-local

@@ -70,8 +70,8 @@
 //! next login.
 //!
 //! The drawing runs at the lowest priority there is, in a scope of its own in
-//! background.slice, where systemd-oomd can end it if memory runs short and
-//! the session's own services are not charged for it.
+//! background.slice, behind the apps, where the session's own services are
+//! not charged for it.
 //!
 //! Only current/background points at a copy. The picks keep the installed
 //! picture, `bg current` names it, the lock's backdrop is made of it and the

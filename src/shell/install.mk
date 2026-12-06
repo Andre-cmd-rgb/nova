@@ -13,7 +13,9 @@
 # Quickshell's IPC itself rather than start a Quickshell for each call.
 # The clipboard history's text watcher runs nova-clipboard-capture
 # (clipboard/, Rust, the same workspace) at every text copied, by name from
-# Nova's bin.
+# Nova's bin. The menu's apps are read by nova-app-library (app-library/,
+# Rust too), which services/AppLibrary.qml runs as services/app-library, a
+# link to it.
 
 INSTALL_TARGETS += install-shell
 QML_DIRS        += src/shell
@@ -42,3 +44,5 @@ install-shell:
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/libnova_shell_alloc.so $(DESTDIR)$(NOVA_LIB)/libnova_shell_alloc.so
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-shell $(DESTDIR)$(NOVA_BIN)/nova-shell
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-clipboard-capture $(DESTDIR)$(NOVA_BIN)/nova-clipboard-capture
+	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-app-library $(DESTDIR)$(NOVA_LIB)/nova-app-library
+	ln -sfn ../../../../lib/nova/nova-app-library $(DESTDIR)$(NOVA_SHARE)/shell/services/app-library

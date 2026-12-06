@@ -1,6 +1,6 @@
 # The desktop entries the menu never lists, a desktop ID a line, each under a
 # line that says why: tools, not apps, that come with Nova's own packages or
-# with theirs. hidden-entries.sh hides an entry that came in for another app,
+# with theirs. nova-app-library hides an entry that came in for another app,
 # but never one of a package Nova depends on, which may be an app (Files,
 # Foot), and none while pacman cannot say what Nova depends on (as while it
 # updates Nova). A reason stands on a line of its own: an older shell, still

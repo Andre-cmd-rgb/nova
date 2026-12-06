@@ -1,0 +1,13 @@
+[package]
+name = "nova-app-library"
+version = "1.0.0"
+edition = "2021"
+description = "The menu's apps, read for the shell: the desktop entries it leaves out, those that ask for the discrete GPU, and the file of each app's icon"
+license = "MIT"
+rust-version = "1.89"
+
+# No crates, as everywhere in Nova: it reads folders and a few small files.
+
+[[bin]]
+name = "nova-app-library"
+path = "src/main.rs"

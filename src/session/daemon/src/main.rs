@@ -15,7 +15,7 @@
 //   automount        removable drives mounted, while somebody has unlocked
 //   bluetooth-pairing  the questions of a pairing the user picked, on the shell's card
 //   printing         a printer out of paper or jammed, and a held job's password on the card, while jobs are queued
-//   batch-jobs       builds, compilers and encodes step back while something waits for a CPU
+//   batch-jobs       builds, compilers and encodes move behind the apps while something waits for a CPU
 //   camera-watch     which apps hold a camera, for the shell's privacy indicator
 //   file-chooser     the desktop portal: files to open and save, Set as Background, what apps hold off
 //

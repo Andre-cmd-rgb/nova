@@ -10,8 +10,10 @@
 # (HL.Dispatcher(exec_cmd), 61) that nothing can run again.
 #
 # A pick sends Hyprland the dispatcher its key runs, as the Lua expression the
-# config made it with. A key that runs a Lua function of the config's own
-# (SUPER + C) is listed, but there is nothing to send for it.
+# config made it with, or the name of the Lua function in nova.actions it
+# runs (nova.actions.window_pop: SUPER + O). A key that runs another Lua
+# function of the config's own (SUPER + CTRL + Z) is listed, but there is
+# nothing to send for it.
 
 set -euo pipefail
 
@@ -222,6 +224,9 @@ hl = setmetatable({
       entry.dispatcher = action.expression
     elseif type(action) == "string" and action ~= "" then
       entry.dispatcher = "hl.dsp.exec_cmd(" .. quote(action) .. ")"
+    elseif type(action) == "function" then
+      entry.action = action
+      entry.dispatcher = ""
     else
       entry.dispatcher = ""
     end
@@ -258,8 +263,18 @@ if there then
   if not done then io.stderr:write("nova-menu-keybindings: ", tostring(problem), "\n") end
 end
 
+-- A function of nova.actions is sent by its name, which Hyprland's Lua has
+-- too: nova.actions.window_pop.
+local named = {}
+for name, action in pairs(type(nova) == "table" and type(nova.actions) == "table" and nova.actions or {}) do
+  if type(action) == "function" then
+    named[action] = "nova.actions" .. (type(name) == "string" and name:match("^[%a_][%w_]*$") and "." .. name or "[" .. literal(name) .. "]")
+  end
+end
+
 local seen = {}
 for _, entry in ipairs(keys) do
+  if entry.action then entry.dispatcher = named[entry.action] or "" end
   if entry.live then
     local combo = (modifiers(entry.mask) .. " + " .. key_name(entry.key)):gsub("^[ \t]*%+?[ \t]*", ""):gsub("[ \t]+$", "")
     local line = combo .. string.rep(" ", 35 - (utf8.len(combo) or #combo)) .. " → " .. entry.description
@@ -286,8 +301,8 @@ picked=$(cut -f1 <<<"$records" | nova-menu-select 'Keybindings' -- --width 800 -
 [[ -n $picked ]] || exit 0
 
 while IFS=$'\t' read -r line dispatcher; do
-  [[ $line == "$picked" ]] || continue
-  [[ -n $dispatcher ]] || exit 1
-  exec hyprctl dispatch "$dispatcher"
+  if [[ $line == "$picked" ]]; then break; fi
 done <<<"$records"
-exit 1
+# Past the end, read left both empty.
+[[ $line == "$picked" && -n $dispatcher ]] || exit 1
+exec hyprctl dispatch "$dispatcher"

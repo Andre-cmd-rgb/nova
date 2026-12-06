@@ -5,21 +5,91 @@
 
 local dsp = hl.dsp
 
+-- Four of the keys below are Lua of Hyprland's own, each the commands of its
+-- nova-hyprland-window-* script, step for step: a press starts no process
+-- (it started bash, jq and a hyprctl for each step: ten processes for
+-- SUPER + O, seven of them hyprctl, one after another). The scripts stay,
+-- for `nova hyprland window` and the logout's close-all. Like them, each
+-- acts on the focused window as `hyprctl activewindow` names it (none when
+-- it is not mapped), and does nothing without one. In nova.actions, so that
+-- SUPER + K can run them too.
+
+-- Every window asked to close, as its close button would, then the first
+-- workspace, for whatever opens next.
+function nova.actions.window_close_all()
+  for _, window in ipairs(hl.get_windows()) do
+    hl.dispatch(dsp.window.close({ window = window }))
+  end
+  hl.dispatch(dsp.focus({ workspace = "1" }))
+end
+
+local function focused()
+  local window = hl.get_active_window()
+  if window and window.mapped then return window end
+end
+
+-- The window told it is fullscreen (client state 2) while Hyprland keeps it
+-- in its tile (internal state 0), so a video or a game fills only that tile;
+-- or told it is not, when it was.
+function nova.actions.window_tiled_fullscreen_toggle()
+  local window = focused()
+  local told = window and window.fullscreen_client or 0
+  hl.dispatch(dsp.window.fullscreen_state({ internal = 0, client = told == 2 and 0 or 2 }))
+end
+
+-- The focused window floated at 1300x900 in the middle of its display,
+-- pinned on every workspace, on top and tagged pop; or, the one popped
+-- (pinned), back into the tiling, untagged. A step Hyprland refuses with an
+-- error ends it there, as it ended the script; one it only warns about (a
+-- window it will not pin) does not.
+function nova.actions.window_pop()
+  local window = focused()
+  if not window then return end
+  local steps
+  if window.pinned then
+    steps = {
+      dsp.window.pin({ window = window }),
+      dsp.window.float({ window = window, action = "toggle" }),
+      dsp.window.tag({ window = window, tag = "-pop" }),
+    }
+  else
+    steps = {
+      dsp.window.float({ window = window, action = "toggle" }),
+      dsp.window.resize({ window = window, x = 1300, y = 900 }),
+      dsp.window.center({ window = window }),
+      dsp.window.pin({ window = window }),
+      dsp.window.alter_zorder({ window = window, mode = "top" }),
+      dsp.window.tag({ window = window, tag = "+pop" }),
+    }
+  end
+  for _, step in ipairs(steps) do
+    local result = hl.dispatch(step)
+    if type(result) == "table" and result.ok == false and result.level == "error" then return end
+  end
+end
+
+-- The focused window drawn opaque, or see-through as before.
+function nova.actions.window_transparency_toggle()
+  local window = focused()
+  if not window then return end
+  hl.dispatch(dsp.window.set_prop({ window = window, prop = "opaque", value = "toggle" }))
+end
+
 nova.section("Windows")
 
 nova.bind("SUPER + W", "Close window", dsp.window.close(), { id = "close-window" })
-nova.bind("CTRL + ALT + DELETE", "Close all windows", "nova-hyprland-window-close-all", { id = "close-all-windows" })
+nova.bind("CTRL + ALT + DELETE", "Close all windows", nova.actions.window_close_all, { id = "close-all-windows" })
 
 nova.bind("SUPER + T", "Float or tile window", dsp.window.float({ action = "toggle" }), { id = "float-or-tile" })
 nova.bind("SUPER + F", "Full screen", dsp.window.fullscreen({ mode = "fullscreen" }), { id = "full-screen" })
-nova.bind("SUPER + CTRL + F", "Full screen within the tile", "nova-hyprland-window-tiled-fullscreen-toggle", { id = "full-screen-in-tile" })
+nova.bind("SUPER + CTRL + F", "Full screen within the tile", nova.actions.window_tiled_fullscreen_toggle, { id = "full-screen-in-tile" })
 nova.bind("SUPER + ALT + F", "Full width", dsp.window.fullscreen({ mode = "maximized" }), { id = "full-width" })
-nova.bind("SUPER + O", "Pop window out, floating on every workspace", "nova-hyprland-window-pop", { id = "pop-window-out" })
+nova.bind("SUPER + O", "Pop window out, floating on every workspace", nova.actions.window_pop, { id = "pop-window-out" })
 nova.bind("SUPER + J", "Split the other way", dsp.layout("togglesplit"), { id = "split-other-way" })
 nova.bind("SUPER + P", "Window at its own size in its tile", dsp.window.pseudo(), { id = "window-own-size" })
 nova.bind("SUPER + ALT + Home", "Remember window width", "nova-hyprland-window-width save", { id = "remember-window-width" })
 nova.bind("SUPER + Home", "Restore window width", "nova-hyprland-window-width restore", { id = "restore-window-width" })
-nova.bind("SUPER + BACKSPACE", "Make window see-through or solid", "nova-hyprland-window-transparency-toggle", { id = "see-through-or-solid" })
+nova.bind("SUPER + BACKSPACE", "Make window see-through or solid", nova.actions.window_transparency_toggle, { id = "see-through-or-solid" })
 nova.bind("SUPER + SHIFT + BACKSPACE", "Gaps between windows on or off", "nova-hyprland-window-gaps-toggle", { id = "gaps-on-or-off" })
 nova.bind("SUPER + CTRL + BACKSPACE", "Lone window square or full size", "nova-hyprland-window-single-square-aspect-toggle", { id = "lone-window-square" })
 

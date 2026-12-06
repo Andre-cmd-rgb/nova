@@ -23,7 +23,7 @@ if [[ ${1:-} == --forget ]]; then
     mkdir -p "$runtime" 2>/dev/null || true
     echo "$EPOCHREALTIME $$" >"$forgotten.era" 2>/dev/null || true
   else
-    rm -f "$runtime"/*
+    rm -f "${runtime:?}"/*
   fi
   exit 0
 fi

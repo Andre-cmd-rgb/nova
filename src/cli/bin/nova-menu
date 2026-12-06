@@ -13,7 +13,7 @@ route=${2-root}
 case $verb in
   toggle | summon)
     # An item id needs no JSON escaping, which saves starting jq on every
-    # SUPER + SPACE; anything else goes through it.
+    # call; anything else goes through it.
     if [[ $route =~ ^[A-Za-z0-9._-]*$ ]]; then
       payload="{\"menu\":\"$route\"}"
     else

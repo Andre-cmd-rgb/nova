@@ -181,8 +181,10 @@ STRICT_TESTS=(
   "tests/unit/installer/install.bats|pacman libarchive"
   "tests/unit/installer/usb.bats|systemd" # systemd-tmpfiles
   "tests/unit/packaging/hyprland-policy-tests.bats|gtest hyprutils" # the PKGBUILD's check() builds the policy's cases against them
+  "tests/unit/packaging/hyprland-short-slice.bats|" # no package: a kernel of 6.12 or later that names a task's slice, which the runner has
   "tests/unit/packaging/linux-nova-release.bats|rsync"
   "tests/unit/preview/front.bats|dbus rust" # dbus-run-session, and cargo
+  "tests/unit/session/batch-move.bats|systemd rust" # a user manager of its own, and cargo for nova-sessiond's test
   "tests/unit/session/env-d.bats|uwsm"
   "tests/unit/session/font-cache.bats|fontconfig noto-fonts" # fc-cache and fc-list, and two fonts of two families
   "tests/unit/session/keyring-migrate.bats|rust"
@@ -199,10 +201,13 @@ STRICT_TESTS=(
   "tests/unit/session/unit-order.bats|systemd"
   "tests/unit/session/xdg-utils.bats|xdg-utils"
   "tests/unit/shell/alloc.bats|rust quickshell sway mesa" # quickshell links jemalloc; sway, and mesa's llvmpipe, draw the shell's shaders
+  "tests/unit/shell/app-library.bats|rust" # cargo builds nova-app-library
   "tests/unit/shell/clipboard-text.bats|rust" # cargo builds nova-clipboard-capture
   "tests/unit/shell/indicator-status.bats|rust"
   "tests/unit/shell/join-enterprise.bats|" # no package: a TMPDIR not below /tmp
+  "tests/unit/shell/keys.bats|rust" # cargo builds nova-shell, which runs the old commands of the shell's keys
   "tests/unit/shell/picture-copy.bats|libvips libheif" # an AVIF's thumbnail, drawn by vips through libheif
+  "tests/unit/sleep/fake-computer.bash|rust" # cargo builds nova-sleep, which hook.bats runs through it
   "tests/unit/sleep/report.bats|rust"
   "tests/unit/theme/cursor.bats|librsvg xorg-xcursorgen hyprcursor libarchive"
   "tests/unit/theme/wallpapers-render.bats|libvips"

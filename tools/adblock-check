@@ -96,7 +96,7 @@ finish() {
   if [[ -n $keep ]]; then
     mkdir -p "$keep"
     cp "$work"/*.log "$work"/report*.json "$keep/" 2>/dev/null || true
-    cp -r "$work/profile-with/Default/Extensions" "$keep/" 2>/dev/null || true
+    cp -R "$work/profile-with/Default/Extensions" "$keep/" 2>/dev/null || true
     cp "$work/profile-with/Default/Preferences" "$keep/preferences.json" 2>/dev/null || true
   fi
   rm -rf "$work"
@@ -107,7 +107,7 @@ trap finish EXIT
 # The next version, for the update: the same sources with the version moved
 # on, built by a copy of the build, which takes everything from beside it.
 mkdir -p "$work/src"
-cp -r "$here/src/adblock" "$work/src/"
+cp -R "$here/src/adblock" "$work/src/"
 jq --indent 2 '.version |= (split(".") | if length < 4 then . + ["9"] else .[3] |= (tonumber + 1 | tostring) end | join("."))' "$here/src/adblock/extension/manifest.json" >"$work/src/adblock/extension/manifest.json"
 "$work/src/adblock/build" "$work/next" "${rules:-${CARGO_TARGET_DIR:-$here/target}/release/nova-adblock-rules}" 2>>"$work/build.log" ||
   { cat "$work/build.log" >&2; die "the next version's build failed"; }

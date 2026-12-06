@@ -1,23 +1,39 @@
 # A made-up computer for nova-sleep, the system-sleep hook, and for
 # `nova sleep report` reading what it wrote: /sys and /proc of a ThinkPad,
-# and a logger that writes each entry in journalctl's export format, with
-# the time in $SCRATCH/now (µs), boot "b1" and root's uid, to $JOURNAL.
+# and the hook's entry, which it writes to a file there in place of the
+# journal (NOVA_SLEEP_JOURNAL), stamped as the journal stamps it, with the
+# time in $SCRATCH/now (µs), boot "b1" and root's uid, and added to
+# $JOURNAL in journalctl's export format.
 
-hook=$REPO_ROOT/src/sleep/system-sleep/nova-sleep
+# The hook as cargo builds it, which the files that load this build once,
+# from setup_file (build_hook).
+nova_sleep=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-sleep
+
+build_hook() {
+  if command -v cargo >/dev/null; then
+    (cd "$REPO_ROOT" && cargo build --quiet --package nova-sleep)
+  fi
+}
 
 fake_computer() {
+  [[ -x $nova_sleep ]] || needs "cargo, to build nova-sleep"
   export NOVA_SYS=$SCRATCH/sys NOVA_PROC=$SCRATCH/proc NOVA_RUN=$SCRATCH/run/nova/sleep
-  export JOURNAL=$SCRATCH/journal
+  export JOURNAL=$SCRATCH/journal nova_sleep
   mkdir -p "$SCRATCH/bin"
   echo 1796252400000000 >"$SCRATCH/now"
-  cat >"$SCRATCH/bin/logger" <<'STUB'
+  # $hook: the hook, its entry stamped and added to the journal.
+  hook=$SCRATCH/bin/nova-sleep
+  cat >"$hook" <<'STUB'
 #!/bin/bash
-[[ $1 == --journald ]] || exit 1
-{ echo "__REALTIME_TIMESTAMP=$(cat "$SCRATCH/now")"; echo "_BOOT_ID=b1"; echo "_UID=0"; cat; echo; } >>"$JOURNAL"
+/usr/bin/rm -f "$SCRATCH/entry"
+NOVA_SLEEP_JOURNAL=$SCRATCH/entry "$nova_sleep" "$@"
+status=$?
+if [[ -s $SCRATCH/entry ]]; then
+  { echo "__REALTIME_TIMESTAMP=$(/usr/bin/cat "$SCRATCH/now")"; echo "_BOOT_ID=b1"; echo "_UID=0"; /usr/bin/cat "$SCRATCH/entry"; } >>"$JOURNAL"
+fi
+exit "$status"
 STUB
-  printf '#!/bin/bash\nexit "$(cat "$SCRATCH/ac" 2>/dev/null || echo 1)"\n' >"$SCRATCH/bin/systemd-ac-power"
-  chmod +x "$SCRATCH/bin/logger" "$SCRATCH/bin/systemd-ac-power"
-  export PATH=$SCRATCH/bin:$PATH
+  chmod +x "$hook"
   computer
 }
 
@@ -34,9 +50,10 @@ node() { # link real
   ln -s "$NOVA_SYS/$2" "$NOVA_SYS/$1"
 }
 
-# A ThinkPad as the hook sees it: on battery, the lid shut, the panel the
-# only display, the keyboard, a USB receiver and an I2C touchpad able to
-# wake it, an NVIDIA card asleep.
+# A ThinkPad as the hook sees it: on battery (its charger offline, the
+# battery discharging), the lid shut, the panel the only display, the
+# keyboard, a USB receiver and an I2C touchpad able to wake it, an NVIDIA
+# card asleep.
 computer() {
   local sys=$NOVA_SYS proc=$NOVA_PROC
   local pci=devices/pci0000:00 acpi=devices/LNXSYSTM:00/LNXSYBUS:00
@@ -67,6 +84,9 @@ computer() {
   put "$sys/class/power_supply/BAT0/energy_now" 80000000
   put "$sys/class/power_supply/BAT0/energy_full" 90000000
   put "$sys/class/power_supply/BAT0/capacity" 89
+  put "$sys/class/power_supply/BAT0/status" Discharging
+  put "$sys/class/power_supply/AC/type" Mains
+  put "$sys/class/power_supply/AC/online" 0
   # A mouse's battery is the mouse's.
   put "$sys/class/power_supply/hidpp_battery_0/type" Battery
   put "$sys/class/power_supply/hidpp_battery_0/scope" Device

@@ -205,8 +205,15 @@ finish() { # file
   if [[ $(probe "$file" -select_streams a -show_entries stream=codec_type) == *audio* ]]; then
     pass+=(-af "volume=enable='lt(t,0.4)':volume=0,afade=t=in:st=0.4:d=0.05,loudnorm=I=-14:TP=-1.5:LRA=11")
   fi
+  # Behind the apps, in a scope of its own in background.slice: this runs
+  # where the shell or Hyprland started it, in session.slice, which weighs
+  # ten times an app, and a re-encode takes every CPU for a while
+  # (docs/performance.md). The recorder itself stays there, so that it never
+  # drops a frame. Where systemd makes no scope it runs here.
+  local -a behind=(systemd-run --user --scope --quiet --collect --expand-environment=no --slice=background.slice --)
+  "${behind[@]}" true >/dev/null 2>&1 || behind=()
   # lint-patterns: decoder the recording gpu-screen-recorder has just made
-  ffmpeg "${pass[@]}" "$ready" -loglevel quiet 2>/dev/null || {
+  "${behind[@]}" ffmpeg "${pass[@]}" "$ready" -loglevel quiet 2>/dev/null || {
     rm -f "$ready"
     return 0
   }

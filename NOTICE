@@ -97,9 +97,9 @@ folder under packaging/ (Nova's own are packaging/nova and packaging/nova-keyrin
   fadeout-blur-like-window.patch, fadeout-fullscreen-place.patch,
   blur-stencil-when-needed.patch, precomputed-blur-opaque.patch,
   draw-straight-precomputed-blur.patch, aquamarine-event-lines.patch,
-  workspace-return-by-description.patch and direct-scanout-own-card.patch, and
-  close-snapshot-before-unmap.patch, a part of Hyprland's own commit cdf50901 after
-  the release, by packaging/hyprland.
+  workspace-return-by-description.patch, direct-scanout-own-card.patch and
+  short-time-slice.patch, and close-snapshot-before-unmap.patch, a part of Hyprland's
+  own commit cdf50901 after the release, by packaging/hyprland.
 - Qt SVG (https://code.qt.io/cgit/qt/qtsvg.git, LGPL-3.0-only or GPL-3.0-only), from its
   release tarball, with Nova's patch packaging/qt6-svg/untrusted-files.patch, after Arch
   Linux's packaging of it (0BSD), by packaging/qt6-svg.
