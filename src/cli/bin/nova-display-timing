@@ -20,7 +20,15 @@ set -euo pipefail
 # (nvidia-drm's "Flip event timeout", 3 s each) in each are counted. The
 # kernel's lines printed while the system slept carry the time journald read
 # them, so the wake's start is worked out from the kernel's own clock: the
-# time of "PM: suspend exit" less the kernel time between the two.
+# time of "PM: suspend exit" less the kernel time between the two. A wake
+# with no monitor's modeset in the 30 s after it showed no picture there.
+#
+# The kernel's lines carry the date; Hyprland's only the time of day. Its
+# days are counted back from the log's last write: the last line is of that
+# day (or of the day before, past midnight), and each time the clock goes
+# back by more than half a day is a day before. A day or more with no line
+# (a weekend asleep) still counts as one, so only what came after it is
+# matched with the kernel's lines then. Each log keeps its own order.
 #
 # NOVA_HYPRLAND_LOG names Hyprland's log; it is otherwise the running
 # Hyprland's, or the newest in $XDG_RUNTIME_DIR/hypr.
@@ -51,7 +59,7 @@ if [[ -z $log || ! -r $log ]]; then
     if [[ -r $newest && ( -z $log || $newest -nt $log ) ]]; then log=$newest; fi
   done
 fi
-[[ -n $log && -r $log ]] || { echo "nova display-timing: no Hyprland log to read" >&2; exit 1; }
+[[ -n $log && -r $log ]] || { echo "nova-display-timing: no Hyprland log to read" >&2; exit 1; }
 
 # The kernel's lines that matter, as "<realtime µs>\t<kernel µs>\t<message>".
 kernel() {
@@ -60,17 +68,34 @@ kernel() {
     jq -r '[.__REALTIME_TIMESTAMP, (._SOURCE_MONOTONIC_TIMESTAMP // .__MONOTONIC_TIMESTAMP // "0"), (.MESSAGE | tostring)] | @tsv' 2>/dev/null || true
 }
 
-# Both, as "<seconds into the day> <source> <text>", in time order.
+# Both, as "<seconds since 1970> <source> <text>", in time order: each log's
+# times made never to go back (a line a little behind the one before it is
+# taken as at that one's time), so the stable sort keeps each log's order.
+written=$(stat -c %Y -- "$log")
 {
   kernel | gawk -F'\t' '{
-    s = $1 / 1e6; t = strftime("%H %M %S", int(s))
-    split(t, p, " "); printf "%.6f K %s %s\n", p[1] * 3600 + p[2] * 60 + p[3] + (s - int(s)), $2, $3
+    s = $1 / 1e6; if (s < last) s = last; last = s
+    printf "%.6f K %s %s\n", s, $2, $3
   }'
-  gawk 'match($0, /^[A-Z]+ @ ([0-9][0-9]):([0-9][0-9]):([0-9][0-9]\.[0-9]+) from aquamarine \]: (.*)$/, m) {
-    printf "%.6f H %s\n", m[1] * 3600 + m[2] * 60 + m[3], m[4]
-  }' "$log"
+  gawk -v written="$written" '
+    match($0, /^[A-Z]+ @ ([0-9][0-9]):([0-9][0-9]):([0-9][0-9])(\.[0-9]+)? from aquamarine \]: (.*)$/, m) {
+      tod = m[1] * 3600 + m[2] * 60 + m[3]
+      if (n && tod < day_s[n] - 43200) day++
+      n++; day_s[n] = tod; day_n[n] = day; h[n] = m[1]; mi[n] = m[2]; sec[n] = m[3]; frac[n] = m[4] + 0; text[n] = m[5]
+    }
+    END {
+      if (!n) exit
+      split(strftime("%Y %m %d %H %M %S", written), w, " ")
+      # The last line is of the day of the last write, or of the day before.
+      back = (day_s[n] > w[4] * 3600 + w[5] * 60 + w[6] + 60)
+      for (i = 1; i <= n; i++) {
+        s = mktime(sprintf("%d %d %d %d %d %d -1", w[1], w[2], w[3] - back - (day - day_n[i]), h[i], mi[i], sec[i])) + frac[i]
+        if (s < last) s = last; last = s
+        printf "%.6f H %s\n", s, text[i]
+      }
+    }' "$log"
 } | sort -s -n -k1,1 | gawk '
-function clock(t,   h, m) { t = int(t * 1000 + 0.5) / 1000; h = int(t / 3600); m = int((t - h * 3600) / 60); return sprintf("%02d:%02d:%06.3f", h, m, t - h * 3600 - m * 60) }
+function clock(t,   ms, s) { ms = int(t * 1000 + 0.5); s = int(ms / 1000); return strftime("%H:%M:%S", s) sprintf(".%03d", ms - s * 1000) }
 function internal(c) { return c ~ /^(eDP|LVDS|DSI)-/ }
 # The end of a modeset: Hyprland back after a pause.
 # Past 3.6 s with no flip timeout, Hyprland had just nothing to say: the end
@@ -126,9 +151,11 @@ END {
     else printf "plug    %-6s %s  %s %s → %s %s, %d modeset(s)%s\n", plc, took(end - start), from, clock(start), done(), clock(end), modesets(pl, last, plc), note(timeouts(start, end))
   } else print "plug    none this boot"
   if (ex) {
-    for (j = ex; j <= n; j++) if (src[j] == "H" && match(txt[j], /^drm: Modesetting ([^ ]+) with/, m) && !internal(m[1])) break
-    last = (j <= n ? last_modeset(j, m[1]) : 0); end = (last ? settle_after(last) : -1)
-    if (end < 0) printf "wake    %-6s %8.2f  the wake %s → kernel done (PM: suspend exit) %s, no monitor modeset after\n", "", t[ex] - wake, clock(wake), clock(t[ex])
+    # The first modeset of a monitor within 30 s of the kernel being done:
+    # a later one is for a plug, or by hand.
+    for (j = ex; j <= n && t[j] - t[ex] <= 30; j++) if (src[j] == "H" && match(txt[j], /^drm: Modesetting ([^ ]+) with/, m) && !internal(m[1])) break
+    last = (j <= n && t[j] - t[ex] <= 30 ? last_modeset(j, m[1]) : 0); end = (last ? settle_after(last) : -1)
+    if (end < 0) printf "wake    %-6s %8.2f  the wake %s → kernel done (PM: suspend exit) %s, no picture seen on a monitor in the 30 s after\n", "", t[ex] - wake, clock(wake), clock(t[ex])
     else printf "wake    %-6s %s  the wake %s → %s %s; the kernel %.2f of it, %d modeset(s)%s\n", m[1], took(end - wake), clock(wake), done(), clock(end), t[ex] - wake, modesets(j, last, m[1]), note(timeouts(wake, end))
   } else print "wake    none this boot"
 }
