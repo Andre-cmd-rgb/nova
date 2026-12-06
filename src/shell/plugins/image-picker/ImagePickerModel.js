@@ -1,3 +1,5 @@
+.import "../../Commons/ThemeThumbnails.js" as ThemeThumbnails
+
 // The image picker's list: the images a request brings, what each is called,
 // and which of them a filter keeps.
 
@@ -30,16 +32,12 @@ function parse(text) {
   })
 }
 
-// Whether <thumbnail> is one of nova-theme's own: a file it made through
-// nova-sandboxed and wrote whole in its thumbnails folder in <stateHome>
-// (`<stateHome>/nova/thumbnails/<16 hex digits>.jpg`, picker.rs), the same
-// file Settings › Appearance shows as it is. The path is that exactly, with
-// nothing that climbs out of the folder. Any other path a request names may
-// be anything (a pipe, an SVG naming one), and is shown from a copy.
+// Whether <thumbnail> is one of nova-theme's own, shown as it is
+// (Commons/ThemeThumbnails.js; a tile is not one). Any other path a request
+// names may be anything (a pipe, an SVG naming one), and is shown from a
+// copy.
 function isThemeThumbnail(thumbnail, stateHome) {
-  const folder = String(stateHome || "") + "/nova/thumbnails/"
-  const path = String(thumbnail || "")
-  return folder.charAt(0) === "/" && path.startsWith(folder) && /^[0-9a-f]{16}\.jpg$/.test(path.slice(folder.length))
+  return ThemeThumbnails.isThumbnail(thumbnail, stateHome)
 }
 
 // Whether <filter> keeps <image>: what is typed, lower-cased, found in its

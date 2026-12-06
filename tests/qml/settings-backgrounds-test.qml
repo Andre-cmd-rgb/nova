@@ -17,10 +17,16 @@ import "plugins/settings" as Settings
 // (Commons/Backgrounds.qml): a page made again shows them at once, each
 // tile its tile's thumbnail (the thumbnail, from a nova-theme that sends
 // none), and an answer the same as the last leaves the tiles as they are.
+// A thumbnail or a tile that is not a file in nova-theme's thumbnails
+// folder, by its name, is never shown: a row with a column too many (a tab
+// in a path) shows the tile's name.
 ShellRoot {
   id: test
 
   readonly property string home: Quickshell.env("HOME")
+  readonly property string thumbnails: (Quickshell.env("XDG_STATE_HOME") || home + "/.local/state") + "/nova/thumbnails/"
+  readonly property string thumb: thumbnails + "0123456789abcdef.jpg"
+  readonly property string tileFile: thumbnails + "0123456789abcdef.tile.jpg"
   property var commands: []
   property var failures: []
 
@@ -30,11 +36,13 @@ ShellRoot {
   // then the shorter.
   property int writing: 0
   FileView { id: listFile; path: test.home + "/bg-list"; printErrors: false; onSaved: [test.listed, test.relisted, test.shortened][test.writing]() }
-  // A picture for the thumbnails and the tiles.
+  // A picture for the thumbnails and the tiles, in nova-theme's thumbnails
+  // folder, and one elsewhere.
   Process {
     id: making
     workingDirectory: test.home
-    command: ["sh", "-c", "printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4/58BAAT/Af9jgNErAAAAAElFTkSuQmCC' | base64 -d >tile.png && cp tile.png thumb.png"]
+    command: ["sh", "-c", "printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4/58BAAT/Af9jgNErAAAAAElFTkSuQmCC' | base64 -d >tile.png"
+      + " && mkdir -p \"$1\" && cp tile.png \"$1/0123456789abcdef.jpg\" && cp tile.png \"$1/0123456789abcdef.tile.jpg\"", "sh", test.thumbnails]
     onExited: code => test.made(code)
   }
   FileView { id: picked; path: test.home + "/picked"; blockWrites: true; printErrors: false }
@@ -168,14 +176,17 @@ ShellRoot {
     }, "Add… opens the picker a third time")
   }
 
-  // Nord and white with their tiles' thumbnails; the sea from a nova-theme
-  // that sends none.
+  // Nord and white with their tiles; the sea from a nova-theme that sends
+  // none; the lake's file with a tab in its path, which makes a column of
+  // a picture elsewhere, and the pond's thumbnail elsewhere.
   function made(code) {
     check(code === 0, "a picture for the thumbnails")
     writing = 1
-    listFile.setText("/n/nord.jpg\t" + home + "/thumb.png\tnova\t/n/nord.jpg\t" + home + "/tile.png\n"
-      + "/n/white.jpg\t" + home + "/thumb.png\tnova\t/n/white.jpg\t" + home + "/tile.png\n"
-      + home + "/Pictures/Wallpapers/sea.jpg\t" + home + "/thumb.png\tuser\t/p/sea.jpg\n")
+    listFile.setText("/n/nord.jpg\t" + thumb + "\tnova\t/n/nord.jpg\t" + tileFile + "\n"
+      + "/n/white.jpg\t" + thumb + "\tnova\t/n/white.jpg\t" + tileFile + "\n"
+      + home + "/Pictures/Wallpapers/sea.jpg\t" + thumb + "\tuser\t/p/sea.jpg\n"
+      + "/p/lake.jpg\t\tuser\t/p/a\t" + home + "/tile.png\t" + tileFile + "\n"
+      + "/p/pond.jpg\t" + home + "/tile.png\tuser\t/p/pond.jpg\t" + home + "/tile.png\n")
   }
 
   function picture(t) {
@@ -184,23 +195,33 @@ ShellRoot {
     return null
   }
 
+  function shows(file) {
+    const t = tile(file)
+    return t && t.shown && picture(t).status === Image.Ready
+  }
+
   function relisted() {
     loader.active = true
     check(tiles().length === 3 && tiles().every(t => !t.shown), "a page made again shows the backgrounds kept, at once")
-    when(() => tiles().length === 3 && tiles().every(t => t.shown && picture(t).status === Image.Ready), () => {
-      check(String(picture(tile("/n/nord.jpg")).source) === "file://" + home + "/tile.png"
-        && String(picture(tile("/n/white.jpg")).source) === "file://" + home + "/tile.png",
+    when(() => tiles().length === 5 && ["/n/nord.jpg", "/n/white.jpg", "/p/sea.jpg"].every(shows), () => {
+      check(String(picture(tile("/n/nord.jpg")).source) === "file://" + tileFile
+        && String(picture(tile("/n/white.jpg")).source) === "file://" + tileFile,
         "a tile shows its tile's thumbnail, not the picker's")
-      check(String(picture(tile("/p/sea.jpg")).source) === "file://" + home + "/thumb.png",
+      check(String(picture(tile("/p/sea.jpg")).source) === "file://" + thumb,
         "a tile with none shows the thumbnail")
+      const lake = tiles().find(t => t.modelData.path === "/p/lake.jpg")
+      const pond = tile("/p/pond.jpg")
+      check(lake && !lake.shown && String(picture(lake).source) === "" && pond && !pond.shown && String(picture(pond).source) === "",
+        "a tile or a thumbnail not in nova-theme's thumbnails folder is never shown: "
+        + (lake ? String(picture(lake).source) : "no lake") + ", " + (pond ? String(picture(pond).source) : "no pond"))
       const kept = tiles()
       const answers = Commons.Backgrounds.answers
       Commons.Backgrounds.read()
       when(() => Commons.Backgrounds.answers > answers, () => {
-        check(tiles().length === 3 && tiles().every((t, i) => t === kept[i]),
+        check(tiles().length === 5 && tiles().every((t, i) => t === kept[i]),
           "an answer the same as the last leaves the tiles as they are")
         writing = 2
-        listFile.setText("/n/nord.jpg\t" + home + "/thumb.png\tnova\t/n/nord.jpg\t" + home + "/tile.png\n")
+        listFile.setText("/n/nord.jpg\t" + thumb + "\tnova\t/n/nord.jpg\t" + tileFile + "\n")
       }, "the backgrounds read again")
     }, "the tiles show their thumbnails once read again")
   }

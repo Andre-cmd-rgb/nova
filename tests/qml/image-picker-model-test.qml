@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import "plugins/image-picker/ImagePickerModel.js" as Model
+import "Commons/ThemeThumbnails.js" as ThemeThumbnails
 
 // The image picker's rules: names and captions, the rows read, what a
 // filter keeps and where, and an image's place. The answers are those of the
@@ -46,6 +47,16 @@ ShellRoot {
       .concat([Model.isThemeThumbnail(own, ""), Model.isThemeThumbnail("nova/thumbnails/0123456789abcdef.jpg", ""),
         Model.isThemeThumbnail(own, "/home/ann/.local")]), [false, false, false, false, false, false, false, false, false, false, false, false, false, false]),
       "any other path, or one with no state folder known, is shown from a copy")
+    // A background's tile (Settings, Commons/Backgrounds.qml) by the same
+    // rule, its own name.
+    const tile = state + "/nova/thumbnails/0123456789abcdef.tile.jpg"
+    check(ThemeThumbnails.isTile(tile, state) && !ThemeThumbnails.isThumbnail(tile, state) && !ThemeThumbnails.isTile(own, state),
+      "a tile is nova-theme's by its own name, and is no thumbnail")
+    check(same([state + "/nova/thumbnails/0123456789abcdef.tile.tile.jpg", state + "/nova/thumbnails/0123456789ABCDEF.tile.jpg",
+      state + "/nova/thumbnails/0123456789abcde.tile.jpg", state + "/nova/thumbnails/../thumbnails/0123456789abcdef.tile.jpg",
+      state + "/nova/thumbnails/0123456789abcdef.tile.jpg/", "/home/ann/tile.png", "/tmp/nova/thumbnails/0123456789abcdef.tile.jpg",
+      ""].map(p => ThemeThumbnails.isTile(p, state)).concat([ThemeThumbnails.isTile(tile, ""), ThemeThumbnails.isTile(tile, "relative")]),
+      [false, false, false, false, false, false, false, false, false, false]), "and no other path is a tile")
 
     console.log("DONE")
     Qt.quit()
