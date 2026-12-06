@@ -63,6 +63,21 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(jq -c .bluetooth <<<"$output")" = null ]
 }
 
+@test "state <section>...: those sections alone, as the whole gives them, in its order" {
+  local whole section
+  whole=$(nova-settings state | jq -cS .)
+  for section in $(jq -r 'keys_unsorted[]' <<<"$whole"); do
+    [ "$(nova-settings state "$section" | jq -cS .)" = "$(jq -cS --arg s "$section" '{($s): .[$s]}' <<<"$whole")" ]
+  done
+  [ "$(nova-settings state lock bar appearance | jq -c 'keys_unsorted')" = '["appearance","bar","lock"]' ]
+}
+
+@test "state <section>: one it has not is refused, naming those it has" {
+  run nova-settings state bar wallpaper
+  [ "$status" -eq 2 ]
+  [[ $output == *"no section 'wallpaper' of the state; the sections are: appearance battery "* ]]
+}
+
 @test "state: the displays as nova monitor lists them" {
   stub nova-monitor '[[ $* == "list --json" ]] && echo "{\"displays\":[{\"name\":\"eDP-1\"}],\"pending\":{\"until\":99}}"'
   [ "$(state .displays)" = '{"displays":[{"name":"eDP-1"}],"pending":{"until":99}}' ]

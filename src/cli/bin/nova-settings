@@ -1,12 +1,15 @@
 #!/bin/bash
 
 # nova:summary=Open Settings
-# nova:args=[wifi|bluetooth|mobile-data|notifications|sound|displays|keyboard|shortcuts|dictation|printers|battery|performance|screentime|appearance|bar|lock|privacy|apps|language|date-time|updates|about] | state
+# nova:args=[wifi|bluetooth|mobile-data|notifications|sound|displays|keyboard|shortcuts|dictation|printers|battery|performance|screentime|appearance|bar|lock|privacy|apps|language|date-time|updates|about] | state [<section>...]
 
 # Settings is a shell window (shell/plugins/settings). `state` is the one call
 # it makes to fill itself: everything it shows, as JSON, read through the same
 # commands the CLI offers, so the window and the CLI never disagree. Any piece
 # that cannot be read comes back empty rather than failing the whole call.
+# `state <section>...` gives those sections of it alone (appearance, bar,
+# lock, ...: the keys of the whole), which is what Settings reads again after
+# a change.
 
 set -euo pipefail
 
@@ -261,19 +264,50 @@ about_json() {
       disk: ($disk | split("\t") | {size: ((.[0] // "0") | tonumber), free: ((.[1] // "0") | tonumber)})}'
 }
 
+# The state's sections, the keys of its JSON in their order, and the parts
+# each is made from. `nova-settings state <section>...` reads those alone:
+# Settings reads the whole as it opens, and after a change only the
+# sections the change can alter (settings/StateSections.js): a few of the
+# processes the whole starts.
+SECTIONS="appearance battery performance radios bluetooth displays input nightlight doNotDisturb screenTime bar lock apps time locale clock updates about"
+declare -A PARTS_OF=(
+  [appearance]="theme themes background backgrounds adaptive font fonts textSize windows"
+  [battery]=battery [performance]=performance [radios]=radios [bluetooth]=bluetooth
+  [displays]=displays [input]=input [nightlight]=config [doNotDisturb]=config
+  [screenTime]=screenTime [bar]="config widgets" [lock]="config idleDefaults fingerprint"
+  [apps]=defaults [time]=time [locale]=locale [clock]=config [updates]=candidates [about]=about
+)
+# The parts that are JSON (--argjson below), null where not read; the others
+# are text, none where not read.
+JSON_PARTS="themes backgrounds fonts textSize battery performance radios screenTime widgets fingerprint defaults about candidates"
+
 # Each part is read at once, all of them side by side, into a file of its own:
 # the whole takes as long as the slowest part, not as long as all of them one
 # after another. A part runs without errexit, as a command substitution
 # would: one that stumbles halfway gives what it has, never an empty file
 # that breaks the whole. The parts that are a command's JSON as it is are
-# checked in the jq that puts them together (json_or there).
+# checked in the jq that puts them together (json_or there). A part no
+# section asked for is not read, and the answer leaves out the sections it
+# would have made.
 state() {
-  local dir
+  local dir section name sections=${*:-$SECTIONS} wanted=' '
+  for section in $sections; do
+    if [[ -z ${PARTS_OF[$section]:-} ]]; then
+      echo "nova-settings: no section '$section' of the state; the sections are: $SECTIONS" >&2
+      return 2
+    fi
+    wanted+="${PARTS_OF[$section]} "
+  done
   dir=$(mktemp -d)
   # shellcheck disable=SC2064 # the folder made now
   trap "rm -rf -- '$dir'" EXIT
+  # shellcheck disable=SC2068 # each section's parts are words
+  for name in ${PARTS_OF[@]}; do
+    if [[ " $JSON_PARTS " == *" $name "* ]]; then printf null >"$dir/$name"; else : >"$dir/$name"; fi
+  done
   part() { # name command...
     local name=$1
+    [[ $wanted == *" $name "* ]] || return 0
     shift
     (
       # No errexit: a part that stumbles halfway gives what it has (above).
@@ -335,6 +369,7 @@ state() {
     --arg time "$(<"$dir/time")" \
     --arg locale "$(<"$dir/locale")" \
     --argjson firmware "$(command -v fwupdmgr >/dev/null && echo true || echo false)" \
+    --arg sections "$sections" \
     "$JSON_OR"' ($config | json_or({})) as $config | ($idleDefaults | json_or({})) as $nova | ($bluetooth | json_or(null)) as $bluetooth
       | ($displays | json_or({displays: [], pending: null})) as $displays | ($input | json_or({})) as $input
       | ($windows | json_or({})) as $windows
@@ -369,12 +404,17 @@ state() {
         | if . == null then {} else {format: ((.format | strings) // ""), formatAlt: ((.formatAlt | strings) // ""),
           hours: (if (.hours | tostring) == "12" then 12 else 24 end)} end),
       updates: {candidates: $candidates, firmware: $firmware},
-      about: $about}'
+      about: $about}
+      | ($sections | [splits(" +") | select(. != "")]) as $sections
+      | with_entries(select(.key as $key | $sections | index($key)))'
 }
 
 case ${1:-} in
-  state) state ;;
-  -h | --help) echo "Usage: nova settings [${PAGES// /|}] | nova settings state" ;;
+  state)
+    shift
+    state "$@"
+    ;;
+  -h | --help) echo "Usage: nova settings [${PAGES// /|}] | nova settings state [${SECTIONS// /|}]..." ;;
   *)
     page=${1:-}
     if [[ -n $page && " $PAGES " != *" $page "* ]]; then
