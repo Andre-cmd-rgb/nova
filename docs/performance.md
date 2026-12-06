@@ -302,6 +302,20 @@ With an include, the prompt runs the same three git processes as before, and the
 
 What is left is mostly `git status` itself and, where mise is installed, mise's hook, which runs `mise hook-env` at every prompt (about 10 ms, inside or outside a repository).
 
+## The clipboard history
+
+What a copy cost, measured on the P1 on 2026-12-06 in a seal with a headless sway (the median of two series of 41 runs; the programs started counted under `strace -f`), and what the shell holds with a history like the P1's (150 entries, 28 of them images; six runs each way):
+
+| What | Before | Now |
+| :--- | :--- | :--- |
+| A text copied | 18 ms and six programs started: `capture.sh`, and through it mkdir, dirname, `wl-paste --list-types`, grep and Perl with Encode and JSON::PP | 0.5 ms and one program, `nova-clipboard-capture` |
+| Cleaning up after copies | `prune-images.sh` (52 ms and 144 forks, with 28 images) and `nova-clipboard-open --prune` (6 ms), five seconds after every copy | Only once an entry leaves the history (dropped off the end of a full one, deleted, or cleared), only for the kind that left, and once more a minute on for the files a prune spares as new |
+| What the history keeps of its own writes, after ten copies in a row | The whole history's JSON for each write not read back yet (eight, 1.42 M characters, in three runs of six) and for the one it holds (181 K) | Their md5s, 32 characters each |
+
+`nova-clipboard-capture` prints the Perl's line byte for byte. It was compared with it on about 34 million inputs (every string of up to three bytes, 17 million four- to six-byte strings of the bytes that matter, 240,009 random copies), and `tests/unit/shell/clipboard-text.bats` keeps the Perl as its reference for a corpus of 570 copies. It is a program of its own rather than part of `nova-sessiond`: `wl-paste --watch` starts a program per copy either way, and the daemon would need a Wayland clipboard client of its own and would hold every copy in a process that never ends.
+
+Left as it was: the picker keeps its rows, and their pictures, while it is shut. Dropping them at each close freed less than the shell's heap moves between runs of the same code (a reading three seconds after start went from 40 to 75 MB), and the pictures then came back more slowly at the next open on a busy computer (up to seconds, against 0.2 s), as their thumbnails had to be made again.
+
 ## What could go further
 
 - **The compositor at real-time priority** cut its 99th percentile from 3.0 ms to 0.11 ms in the VM. KWin does this, as `SCHED_RR` with the capability it is given. Hyprland has no such code: it would be a patch to Nova's Hyprland package plus `setcap cap_sys_nice` on its binary. rtkit cannot do it safely, because it needs an `RLIMIT_RTTIME` that kills a compositor busy for longer.
