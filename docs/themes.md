@@ -2,7 +2,7 @@
 
 One theme colors the whole desktop at once. Pick one, let the adaptive theme take its colors from your photo, or make your own.
 
-<img src="images/themes.jpg" alt="Settings at Appearance, with its themes, beside the corner of a terminal, in four themes over four photos: adaptive, Tokyo Night, Catppuccin Latte with light windows, and Gruvbox" width="100%">
+<img src="images/themes.jpg" alt="Settings at Appearance, with its themes, beside the corner of a terminal, in four themes, each over its own wallpaper: adaptive, Tokyo Night, Catppuccin Latte with light windows, and Gruvbox" width="100%">
 
 ## Choosing a theme
 
