@@ -41,6 +41,33 @@ user_setting() { # unit property
   [ "$setting" = 18446744073709551615 ]
 }
 
+@test "Nova's own background work runs behind the apps, not only niced among them" {
+  # A nice level or the idle I/O class counts only within one CPU group, and
+  # each unit of app.slice may be one: a service that is to step back for
+  # the apps must run in background.slice (docs/performance.md).
+  make -s -C "$REPO_ROOT" DESTDIR="$SCRATCH/root" install-session >/dev/null
+  local unit found=0 wrong=()
+  for unit in "$SCRATCH"/root/usr/lib/systemd/user/*.service; do
+    grep -Eqx 'Nice=[1-9][0-9]*|IOSchedulingClass=(idle|3)' "$unit" || continue
+    found=$((found + 1))
+    grep -qx 'Slice=background.slice' "$unit" || wrong+=("${unit##*/}")
+  done
+  printf 'not in background.slice: %s\n' "${wrong[@]}"
+  [ "${#wrong[@]}" = 0 ]
+  # The autoupdate and the Flatpak driver check, at least.
+  [ "$found" -ge 2 ]
+}
+
+@test "systemd-oomd may end a build moved behind the apps, as it may an app" {
+  local dir=$SCRATCH/root/usr/lib/systemd/user
+  for slice in app.slice background.slice; do
+    grep -qx 'ManagedOOMMemoryPressure=kill' "$dir/$slice.d/10-oomd.conf"
+    grep -qx 'ManagedOOMSwap=kill' "$dir/$slice.d/10-oomd.conf"
+  done
+  # Never the desktop's own.
+  [ "$(cat "$dir"/session.slice.d/*.conf | grep -c ManagedOOM)" = 0 ]
+}
+
 @test "what the computer sends is paced by BBR, whose module is loaded before the setting" {
   local root=$SCRATCH/root
   grep -qx 'net.ipv4.tcp_congestion_control = bbr' "$root/usr/lib/sysctl.d/90-nova.conf"
