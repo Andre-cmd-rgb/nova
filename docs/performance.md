@@ -412,6 +412,24 @@ Measured on the P1 on 12-06; each number is a median.
 - **The menu opens as fast as before:** 31 ms before and 32 ms after (opened and closed 11 times, three rounds; the first opening, which reads the menu's files, 150 to 250 ms either way). Its Apps list's work in the library (the rows, and each row's icon) is 0.06 to 0.13 ms either way.
 - **A launch's OSD** (up after two seconds with no window, down when one comes) is called up and put away in the shell, where each was a `nova-shell osd` run. Since `nova-shell` is Rust (below), that saves little: with no shell to answer, in the seal, a call took 5.2 ms, and `/usr/bin/true` 5.0 ms measured the same way (15 runs each); the Bash `nova-shell` took 28.6 ms, about 20 ms of it CPU.
 
+## The shell's memory: the bar's cards
+
+Every screen's bar has a copy of every bar widget. Each widget with a card (a panel's, the tray's menu, the media card), the bar's tooltip and the overlay a dragged widget is drawn on used to be made with the bar at login and kept, hidden; a card once shown kept its window and all drawn in it after it closed. Now a card is made as it opens and let go once it has faded out (`src/shell/Ui/CardLoader.qml`, a `LazyLoader`; `Ui/Panel.qml`'s `surface:`), and the tooltip and the drag overlay are made while they show. `tests/unit/shell/idle-work.bats` fails on a window made at login other than the bar's, the background's, the animation clock's, the lock's and the toasts'.
+
+Measured on 2026-12-06 in a sealed headless sway (1920x1080 screens, pixman, the shell started as `nova-launch-shell` starts it, its allocator preloaded), the old and the new shell alternated round after round, the median of 3 runs on one screen and of 2 on two (MiB, from `/proc/<pid>/smaps_rollup`; JS heap is the resident part of the `JSGCHeap` mappings):
+
+| | One screen: before | after | Two screens: before | after |
+| :--- | ---: | ---: | ---: | ---: |
+| At rest, 25 s after start: private dirty | 200.1 | 195.9 | 321.0 | 306.7 |
+| At rest: RSS | 379.6 | 372.0 | 510.2 | 493.4 |
+| At rest: JS heap | 8.7 | 8.4 | 10.1 | 9.0 |
+| The clock, network, audio and Bluetooth panels each opened and closed twice, 20 s later: private dirty | 264.5 | 220.4 | 337.1 | 331.2 |
+| The same: RSS | 444.4 | 398.3 | 526.3 | 519.5 |
+
+PSS moved with the other sealed runs on the laptop, which share the shell's libraries, so it is left out. At rest the saving is about 4 MiB on one screen and 14 on two, less than the 8 to 18 MiB (twice that on two screens) the audit expected: a card never shown had drawn nothing yet, and cost only its items. The bigger part is after use: on one screen the old shell kept about 64 MiB more than at rest once its panels had been opened and closed, the new one about 25 (the medians of each run's rise). On two screens, where the panels open on one, the runs went both ways for either shell.
+
+What it costs is the opening: a card is made each time its panel opens. From the IPC call to the card's first frame (`WAYLAND_DEBUG`'s times, every opening of 4 runs pooled, 16 to 18 a panel), the median went from 64 to 90 ms for the clock (its month grid), from 73 to 80 ms for the weather and stayed within 2 ms for audio, network and Bluetooth; the fade in had as many frames as before. In this headless sway the battery, power, monitor and mobile data panels do not show, so they were not timed. No card is made ahead: if the clock's 25 ms are felt, making its card as the pointer comes to rest on it is the way back.
+
 ## What could go further
 
 - **The compositor at real-time priority** cut its 99th percentile from 3.0 ms to 0.11 ms in the VM. KWin does this, as `SCHED_RR` with the capability it is given. Hyprland has no such code: it would be a patch to Nova's Hyprland package plus `setcap cap_sys_nice` on its binary. rtkit cannot do it safely, because it needs an `RLIMIT_RTTIME` that kills a compositor busy for longer.
