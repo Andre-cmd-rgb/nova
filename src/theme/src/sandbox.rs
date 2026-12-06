@@ -168,13 +168,20 @@ mod tests {
         let left = std::fs::read_to_string(&pids).unwrap();
         let _ = std::fs::remove_file(&pids);
         // Killed and, its parent gone, reaped: no longer there, or a zombie
-        // init has yet to reap.
-        let state =
-            std::fs::read_to_string(format!("/proc/{}/stat", left.trim())).unwrap_or_default();
-        assert!(
-            state.is_empty() || state.split(") ").nth(1).is_some_and(|s| s.starts_with('Z')),
-            "{state}"
-        );
+        // init has yet to reap. A SIGKILL takes effect when the process is
+        // next scheduled, so on a busy machine (CI) it can still read as
+        // running for a moment: give it up to 2 s, far below its 600.
+        let dead = |state: &str| {
+            state.is_empty() || state.split(") ").nth(1).is_some_and(|s| s.starts_with('Z'))
+        };
+        let stat = format!("/proc/{}/stat", left.trim());
+        let waited = Instant::now();
+        let mut state = std::fs::read_to_string(&stat).unwrap_or_default();
+        while !dead(&state) && waited.elapsed() < Duration::from_secs(2) {
+            thread::sleep(Duration::from_millis(10));
+            state = std::fs::read_to_string(&stat).unwrap_or_default();
+        }
+        assert!(dead(&state), "{state}");
     }
 
     #[test]
