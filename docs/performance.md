@@ -205,7 +205,7 @@ What the session's helpers and the system's daemons cost at rest, read on the P1
 | at-spi, the accessibility bus (four processes) | 2.6 MB PSS | Kept: apps start it as they ask for the accessibility bus, and one started without it would need a restart to be read aloud. |
 | The mobile data widget's `gdbus monitor` | 0.7 MB PSS | Kept: with no SIM the modem is parked, and the widget listens so that a SIM put in brings it back. |
 | ModemManager | 17.8 MB RSS | Kept: it reads the modem's SIM slot. |
-| CUPS | 10.2 MB RSS | Started by the first program that asks for printers, and kept running: Arch's `cupsd.conf` already sets `IdleExitTimeout 60`, but CUPS never exits on idle while its web interface (`WebInterface Yes`) is on. |
+| CUPS | 7.1 MB RSS, and two listening sockets (`localhost:631`), on the P1 from 82 s after boot to shutdown | Its web pages are off (`data/printing`, `WebInterface No`), and that is what lets it end: CUPS never ends on idle while they are on, though Arch's `cupsd.conf` sets `IdleExitTimeout 60`. Now cupsd ends a minute after it is last asked, and `cups.socket` starts it again for the next question. In a CUPS of its own (2.4.20, an IPP Everywhere printer added) it was still running 150 s after its last request with the pages on, and ended 91 s after with them off (its files written 30 s after the change, then 60 s idle). For a day after a job is printed it stays, until CUPS removes the job's files (`PreserveJobFiles`, one day). |
 | Avahi | 6.5 MB RSS | Kept running from boot: it gives the computer its `.local` name on the network. |
 
 ## Dictation

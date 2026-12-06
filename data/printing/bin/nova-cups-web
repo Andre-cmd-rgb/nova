@@ -1,0 +1,58 @@
+#!/bin/bash
+
+# nova:summary=Turn CUPS's web pages off, once, so that it ends when idle
+# nova:hidden=true
+
+# CUPS's web pages (http://localhost:631) are a second way to manage the
+# printers, beside Settings > Printers, and while they are on cupsd never
+# ends on its own: under systemd it stays from the first program that asks
+# for printers until shutdown, although Arch's cupsd.conf has
+# IdleExitTimeout 60 (CUPS 2.4, scheduler/main.c). Off, it ends a minute
+# after its last job or question, and cups.socket starts it again for the
+# next. Printing, and adding a printer (IPP Everywhere, driverless, a PPD),
+# from Settings, system-config-printer or lpadmin, all go through IPP, and
+# cupsctl through CUPS's own files, which stay.
+#
+# cupsd.conf is the cups package's, and pacman keeps the admin's edits to it;
+# CUPS reads no drop-in folder. So every WebInterface line is set to No (one
+# is added where there is none, as CUPS's own default is Yes), and every
+# other line is left as it is. Once: the marker it leaves means pages turned
+# back on afterwards (sudo cupsctl WebInterface=yes) stay on. A cupsd running
+# is asked to read its configuration again, as cupsctl's own change asks it,
+# which it does once its jobs are printed. Run by a pacman hook after every
+# transaction with nova or cups, so a new install and a system installed
+# before this both get it.
+#
+# NOVA_CUPSD_CONF and NOVA_STATE_DIR exist for the tests.
+
+set -euo pipefail
+# As root, commands come from root's own folders alone, whatever PATH it was
+# given: sudo keeps the caller's (tests/unit/tools/installed-tree.bats).
+((EUID != 0)) || export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
+
+# As root, no NOVA_ variable is read, here or by what this runs: they are
+# test seams (tests/unit/tools/installed-tree.bats).
+if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
+
+CONF=${NOVA_CUPSD_CONF:-/etc/cups/cupsd.conf}
+STATE_DIR=${NOVA_STATE_DIR:-/var/lib/nova}
+MARKER=$STATE_DIR/cups-web-off
+
+# No cupsd.conf yet: the hook runs again with the cups package that brings it.
+[[ ! -e $MARKER && -f $CONF ]] || exit 0
+
+# CUPS reads a directive's name in any case, with spaces before it.
+directive='^[[:space:]]*webinterface([[:space:]]|$)'
+if grep -Eqi "$directive" "$CONF"; then
+  # sed -i keeps the file's owner, group and mode (root:cups 0640).
+  sed -i -E "/$directive/I c WebInterface No" "$CONF"
+else
+  printf '\n# Nova: CUPS'\''s web pages off, so that it ends when idle (nova-cups-web).\nWebInterface No\n' >>"$CONF"
+fi
+mkdir -p "$STATE_DIR"
+: >"$MARKER"
+
+# Not in the installer's chroot, where nothing runs.
+if systemctl is-active --quiet cups.service 2>/dev/null; then
+  systemctl kill --kill-whom=main --signal=SIGHUP cups.service >/dev/null 2>&1 || true
+fi
