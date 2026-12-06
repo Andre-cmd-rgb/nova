@@ -299,3 +299,5 @@ Measured on the ThinkPad P1 against its own catalog (4,061 apps), the median of 
 | `nova apps search image photographs` | 544 ms | 23 ms |
 
 Most of what is left is pacman's: each `pacman -Q` starts seven GnuPG helpers (`gpgconf`, `gpg`, `gpgsm`) as it begins, 21 of the 28 programs above.
+
+An older Nova kept the catalog, its pages, Arch's icons and the pictures in `~/.cache/nova/apps`, which nothing reads since they moved to the state: 47 MB and about 5,400 files on the ThinkPad P1. `nova-apps-catalog` removes them (`src/apps/src/old_cache.rs`): only the names Nova wrote there, a file only where it is a file and a folder only once it is empty, and no link followed or removed, as any Flatpak given `xdg-cache` can write there (`src/apps/tests/catalog.rs` plants links to the user's files at those names).

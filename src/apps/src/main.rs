@@ -5,11 +5,13 @@
 //! the state followed as it is, apps/ below it never through a link, and the
 //! catalog, the list and the pages each written whole in it. Arch's icons,
 //! which vipsthumbnail makes into apps/icons/, are written by their path.
+//! What an older Nova kept in ~/.cache/nova/apps goes (`old_cache`).
 
 mod appstream;
 mod catalog;
 mod installed;
 mod json;
+mod old_cache;
 mod query;
 mod sources;
 mod xml;
@@ -173,6 +175,9 @@ fn made(dir: &Folder, stamp: &str) -> bool {
 fn run(force: bool, list: bool) -> Result<(Folder, String), String> {
     let (base, below) = sources::catalog_folder();
     let dir = Folder::open(&base, &below).map_err(|e| e.to_string())?;
+    if let Some(cache) = sources::old_cache() {
+        old_cache::clear(&cache, &dir);
+    }
     let path = dir
         .path()
         .join(if list { "list.json" } else { "catalog.json" });
