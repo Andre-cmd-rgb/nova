@@ -235,12 +235,13 @@ fn real_xwayland() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/usr/bin/Xwayland"))
 }
 
-/// The EGL drivers an app gets: a card Hyprland was started with for a
-/// display plugged into it brings that card's driver into Hyprland's
-/// environment alone (nova-hw-desktop-gpus), with the session's list beside
-/// it. Hyprland starts this before its session hands that list back
-/// (data/hypr/autostart.lua), and the X server is an app's: NVIDIA's EGL in
-/// it would hold a discrete card awake for the whole session.
+/// The EGL drivers an app gets: the driver of a card that is Hyprland's alone
+/// (one it was started with for a display plugged into it, or one the session
+/// names itself after another card) is in Hyprland's environment only, with
+/// the apps' list beside it (nova-hw-desktop-gpus). Hyprland starts this
+/// before its session hands that list on (data/hypr/autostart.lua), and the X
+/// server is an app's: NVIDIA's EGL in it would hold a discrete card awake for
+/// the whole session.
 fn apps_egl_vendors() -> Option<OsString> {
     env::var_os("NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES").filter(|list| !list.is_empty())
 }
