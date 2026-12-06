@@ -1,13 +1,16 @@
 #!/bin/bash
 
-# nova:summary=Clear the internal-monitor-disable toggle if no external display is connected
+# nova:summary=Turn the laptop's panel back on before the session starts if no external display is connected
 # nova:hidden=true
 
 set -euo pipefail
 
 # Run before the session starts: the laptop's panel turned off for a display
-# that is no longer plugged in would leave it with no screen at all.
-flag=${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/hypr/internal-monitor-disable.lua
-if [[ -f $flag ]] && ! nova-hw-external-monitors; then
-  rm -f -- "$flag"
+# that is no longer plugged in, by hand or for another display (the lid shut
+# on a dock, or Monitor only, nova-hyprland-monitor-clamshell), would leave
+# it with no screen at all until the session's first display pass.
+toggles=${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/hypr
+flags=("$toggles/internal-monitor-disable.lua" "$toggles/internal-monitor-clamshell.lua")
+if [[ -f ${flags[0]} || -f ${flags[1]} ]] && ! nova-hw-external-monitors; then
+  rm -f -- "${flags[@]}"
 fi

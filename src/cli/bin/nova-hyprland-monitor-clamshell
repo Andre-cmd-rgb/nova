@@ -1,18 +1,24 @@
 #!/bin/bash
 
-# nova:summary=Apply clamshell display state to Hyprland monitors
+# nova:summary=Turn the laptop's panel off or on for the displays plugged in and the lid
 # nova:hidden=true
 
 set -euo pipefail
 
-# Docked, with the lid shut and another display on, the laptop's panel is
-# turned off; undocked, it comes back, at the scale it is meant to have, or,
-# the lid still shut, is left to what a lid shutting does (panel_on). The
-# lid, nova-sessiond's display watch and a wake from sleep all run this,
-# and nearly always nothing has moved, so it asks Hyprland once and does no
-# more than that answer calls for.
+# The one place that decides whether the laptop's panel is on beside other
+# displays. Docked, with the lid shut and another display on, the panel is
+# turned off. With the lid open it is on beside them ("Use both", the
+# default), unless Settings → Displays says "Monitor only" (nova monitor
+# plugged-in): then a monitor that lights turns it off, and the monitor is
+# the whole desktop, every workspace moved to it. Undocked, or with nothing
+# else lit, it comes back, at the scale it is meant to have, or, the lid
+# still shut, is left to what a lid shutting does (panel_on). The lid,
+# nova-sessiond's display watch, a wake from sleep and that setting all run
+# this, and nearly always nothing has moved, so it asks Hyprland once and
+# does no more than that answer calls for.
 
 toggles=${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/hypr
+# The panel off for another display: the lid shut on a dock, or Monitor only.
 clamshell_flag=$toggles/internal-monitor-clamshell.lua
 # The panel turned off by hand, and mirrored (nova-hyprland-monitor-internal
 # and -mirror).
@@ -24,15 +30,24 @@ monitors_lua=$HOME/.config/hypr/monitors.lua
 # What Settings → Displays keeps (nova monitor). Its rules load after
 # monitors.lua's, so they win.
 display_settings=${XDG_STATE_HOME:-$HOME/.local/state}/nova/monitors.json
+# "monitor-only", or "both" (also when missing): what the panel does while a
+# monitor is plugged in (nova monitor plugged-in).
+plugged_in=${XDG_STATE_HOME:-$HOME/.local/state}/nova/monitor-plugged-in
 
 # Hyprland's displays in one line: whether a display other than the panel is
-# on, the panel's name, and its scale while it is on. `monitors all` lists the
-# panel when it is off too. Fields that can be empty come last, as read
-# merges tabs.
+# on; whether a monitor lights the desktop, which Monitor only needs before
+# the panel goes off: one plugged into a port (not a headless or virtual
+# output, nor Hyprland's stand-in with no display at all), on, with a mode
+# (one still at 0x0 shows nothing) and its own picture, not a mirror of the
+# panel's; the panel's name; and its scale while it is on. `monitors all`
+# lists the panel when it is off too. Fields that can be empty come last, as
+# read merges tabs.
 displays() {
   jq -r '
     (first(.[].name | select(test("^(eDP|LVDS|DSI)-"))) // "") as $panel
     | [any(.[]; .disabled == false and (.name | test("^(eDP|LVDS|DSI)-") | not)),
+       any(.[]; .disabled == false and (.name | test("^(DP|HDMI|DVI|VGA|TV|SVIDEO|Component|DIN)-"))
+         and (.width // 0) > 0 and (.height // 0) > 0 and (.mirrorOf // "none") == "none"),
        $panel,
        (first(.[] | select(.name == $panel and .disabled != true)).scale // "")]
     | @tsv'
@@ -43,11 +58,11 @@ displays() {
 look_again() {
   local answer
   answer=$({ hyprctl monitors all -j 2>/dev/null || true; } | displays)
-  IFS=$'\t' read -r other_on _ panel_scale <<<"$answer" || true
+  IFS=$'\t' read -r other_on monitor_lit _ panel_scale <<<"$answer" || true
 }
 
 answer=$(hyprctl monitors all -j | displays)
-IFS=$'\t' read -r other_on panel panel_scale <<<"$answer" || true
+IFS=$'\t' read -r other_on monitor_lit panel panel_scale <<<"$answer" || true
 
 # The name goes into Lua the config runs, and into what Hyprland is told: a
 # headless output made by hand can be called anything.
@@ -236,7 +251,22 @@ if [[ -f $manual_flag || -f $mirror_flag ]]; then
   look_again
 fi
 
+# Monitor only, chosen in Settings.
+monitor_only() {
+  local value=""
+  { read -r value <"$plugged_in"; } 2>/dev/null || true
+  [[ $value == monitor-only ]]
+}
+
+# The panel goes off only where another screen shows the desktop: with the
+# lid shut on a dock, as before; or in Monitor only, for a monitor that
+# lights (above) and that the kernel too has plugged in and on, which a
+# virtual output is not. Mirroring the panel by hand (Super+Ctrl+Alt+Delete)
+# is left as it is. Anything else, a monitor that does not light among it,
+# has the panel on: never no screen at all.
 if nova-hw-clamshell && [[ $other_on == true ]]; then
+  panel_off
+elif [[ $monitor_lit == true && ! -f $mirror_flag ]] && monitor_only && nova-hw-external-monitors; then
   panel_off
 else
   panel_on
