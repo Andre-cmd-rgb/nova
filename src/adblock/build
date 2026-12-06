@@ -153,7 +153,9 @@ entries=$(jq length "$ext/hiding.json")
 # putting off.css in them and in their frames (blocker.js, background.js),
 # and every sheet stays a static content script, which (unlike one
 # registered at run time) can be kept off pages by globs.
-# Each version has a name of its own, so that no site can set it for good.
+# The name is a hash of the version, new with each version, and a page can
+# work it out: set on itself, it turns off its own hiding and nothing else,
+# never a network block, which Chrome's rules make.
 # Every element is a style container, and a custom property is inherited:
 # set on the root, it holds for every element below it.
 off_name=--nova-off-$(printf 'nova-adblock %s' "$version" | sha256sum | cut -c1-12)
