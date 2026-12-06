@@ -39,7 +39,11 @@ import QtQuick
 // or after a second all the same, as what it shows may never be read (a
 // background that is a pipe, or on a mount that hangs): a desktop with an
 // old frame or none beats no desktop. That frame, drawn without it, does
-// not count as the change's: read at last, it is drawn then.
+// not count as the change's: read at last, it is drawn then. It is mapped a
+// turn after <ready>, not as <ready> is set: mapping makes the window, and a
+// picture read before there was one is read again for it when its ratio is
+// not the one Qt read it for (the highest of all screens', without a
+// window), which sets <ready> again while it is being set (a binding loop).
 //
 // The window shows while <shown>: its visible binds to <mapped>, which goes
 // true once <shown> and <ready> (or <shown> for a second), and false a turn
@@ -101,7 +105,7 @@ Item {
   onContentChanged: changed()
   onReadyChanged: {
     if (ready) Qt.callLater(gate.ask)
-    map()
+    Qt.callLater(gate.map)
   }
   onBusyChanged: changed()
   onShownChanged: {

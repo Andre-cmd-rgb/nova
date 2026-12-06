@@ -50,13 +50,21 @@ PanelWindow {
   // A frame may be drawn: the picture in front has to be there for it. And
   // while the screen moves, for the window's mapping again (Ui/Remap).
   readonly property bool needed: changing || !drawing.still || remap.pending
-  // The size a picture is read at: the window's own pixels, one image pixel
-  // to each of the screen's at a fractional scale too (the window's ratio,
-  // which is the scale; Qt's Screen rounds it up); before the window has a
-  // size, its screen's.
-  readonly property size want: width > 0 && height > 0
-    ? Qt.size(Math.round(width * devicePixelRatio), Math.round(height * devicePixelRatio))
-    : Qt.size(Math.round(modelData.width * (modelData.devicePixelRatio || 1)), Math.round(modelData.height * (modelData.devicePixelRatio || 1)))
+  // The window's ratio of pixels to points, the screen's scale, fractional
+  // too (Qt's Screen rounds it up): the last one its window had. A layer
+  // window not shown has none (Quickshell makes it anew each time it is
+  // shown), and Quickshell then gives the screen's, rounded up; before the
+  // window is first shown, the screen's all the same.
+  property real ratio: modelData.devicePixelRatio || 1
+  onDevicePixelRatioChanged: if (backingWindowVisible) ratio = devicePixelRatio
+  // The size a picture is read at: the screen's own pixels, one image pixel
+  // to each of the screen's at a fractional scale too, as the window covers
+  // the screen. Never the window's own size: a window not shown (a screen
+  // plugged in, before its picture is read; a remap) has no size, and
+  // Quickshell then gives the 100x100 it starts with (12-06: Nova's
+  // 3840x2400 wallpaper read at 160x100 on each screen plugged in, and
+  // drawn so until the next background).
+  readonly property size want: Qt.size(Math.round(modelData.width * ratio), Math.round(modelData.height * ratio))
 
   // Whether this screen has the shown image as it is now: the change's new
   // picture in front, or with no change, the shown one, read or let go.
@@ -194,16 +202,21 @@ PanelWindow {
     window: desktop
     // Not before the boot's lock is up (Commons/BootLock.qml).
     shown: !BootLock.pending && !remap.remapping
-    content: [desktop.plugin.shownSource]
+    // The picture, and the size it is read at.
+    content: [desktop.plugin.shownSource, desktop.want]
     // A change of background, from the band's first frame to its images
     // let go.
     busy: desktop.changing || desktop.plugin.outgoing !== ""
     // No frame without the picture in front: the window keeps the buffer it
     // has until it is read, and is not mapped before. One that cannot be
     // read is never there: another is looked for meanwhile (imageStatus).
+    // At rest, read at the screen's size too: a frame with the picture read
+    // at another (the screen's last) does not count as the change's, and
+    // the window does not stand still with it while the other slot reads
+    // it again (resized()).
     ready: String(desktop.frontImage.source) === ""
       ? !desktop.needed || String(desktop.plugin.shownSource) === ""
-      : desktop.frontImage.status === Image.Ready
+      : desktop.frontImage.status === Image.Ready && (desktop.changing || desktop.sized(desktop.front))
   }
 
   // An image as the screen draws it: over all of it, cropped to fill it,
