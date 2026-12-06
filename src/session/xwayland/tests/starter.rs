@@ -456,6 +456,10 @@ fn gpu_process_stand_in() {
         return;
     };
     let mut connection = UnixStream::connect(socket).unwrap();
+    // Said, for a test that needs it in the queue before the starter looks.
+    if let Some(mark) = std::env::var_os("NOVA_XWAYLAND_TEST_CONNECTED") {
+        fs::write(mark, b"").unwrap();
+    }
     connection
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
@@ -466,7 +470,26 @@ fn gpu_process_stand_in() {
 /// This test binary as a process whose command line is <line>, all in
 /// argv[0] as Chrome writes its own, connecting to <socket>.
 fn stand_in(line: &str, socket: &Path) -> Child {
-    Command::new(std::env::current_exe().unwrap())
+    stand_in_command(line, socket).spawn().unwrap()
+}
+
+/// The same, back once its connection waits in the socket's queue.
+fn queued_stand_in(line: &str, socket: &Path, session: &Session) -> Child {
+    let mark = session.out(&format!(
+        "connected-{}",
+        SCRATCHES.fetch_add(1, Ordering::SeqCst)
+    ));
+    let child = stand_in_command(line, socket)
+        .env("NOVA_XWAYLAND_TEST_CONNECTED", &mark)
+        .spawn()
+        .unwrap();
+    wait_for("the GPU process's connection", || mark.exists());
+    child
+}
+
+fn stand_in_command(line: &str, socket: &Path) -> Command {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
         .arg0(line)
         .args([
             "--exact",
@@ -475,9 +498,66 @@ fn stand_in(line: &str, socket: &Path) -> Child {
             "--quiet",
         ])
         .env("NOVA_XWAYLAND_TEST_CONNECT", socket)
-        .stdout(std::process::Stdio::null())
-        .spawn()
+        .stdout(std::process::Stdio::null());
+    command
+}
+
+const GPU_ON_WAYLAND: &str =
+    "/opt/google/chrome/chrome --type=gpu-process --ozone-platform=wayland";
+
+/// The fields of /proc/<pid>/stat after its name, the state first.
+fn stat(pid: i32) -> Vec<String> {
+    fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|stat| {
+            stat.rsplit_once(") ")
+                .map(|(_, rest)| rest.split(' ').map(String::from).collect())
+        })
+        .unwrap_or_default()
+}
+
+/// The starter itself: the one child of the shell named Hyprland, there
+/// once it has made its mark.
+fn starter(session: &Session) -> i32 {
+    let parent = session.child.id().to_string();
+    fs::read_dir("/proc")
         .unwrap()
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
+        .find(|pid| stat(*pid).get(1) == Some(&parent))
+        .expect("the starter, the shell's child")
+}
+
+/// The CPU time the process has had, user and system, in the kernel's clock
+/// ticks (hundredths of a second).
+fn cpu_ticks(pid: i32) -> u64 {
+    let stat = stat(pid);
+    stat[11].parse::<u64>().unwrap() + stat[12].parse::<u64>().unwrap()
+}
+
+/// Runs <what> with the starter stopped, so that the connections it makes
+/// wait in the queue unseen, as they would if they came all at once, and
+/// then lets the starter go on.
+fn while_stopped<T>(starter: i32, what: impl FnOnce() -> T) -> T {
+    unsafe { kill(starter, 19) }; // SIGSTOP
+    wait_for("the starter stopped", || {
+        stat(starter).first().is_some_and(|state| state == "T")
+    });
+    let done = what();
+    unsafe { kill(starter, 18) }; // SIGCONT
+    done
+}
+
+/// Whether the connection is open with nothing to read: still waiting for
+/// its X server.
+fn waits_for_its_server(connection: &UnixStream) -> bool {
+    connection.set_nonblocking(true).unwrap();
+    let mut reader = connection;
+    let mut byte = [0u8; 1];
+    matches!(
+        reader.read(&mut byte),
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+    )
 }
 
 #[test]
@@ -557,4 +637,124 @@ fn an_app_behind_a_gpu_process_wakes_the_server_and_keeps_its_connection() {
     assert!(!said.contains("not woken by"), "{said}");
     unsafe { kill(gpu.id() as i32, 15) };
     let _ = gpu.wait();
+}
+
+#[test]
+fn a_connection_whose_app_has_gone_wakes_the_server_and_nothing_spins() {
+    let mut session = start(Parent::Hyprland, None);
+    wait_for("the waiting mark", || {
+        session.state("xwayland-7.wait").exists()
+    });
+    let starter = starter(&session);
+    // An app gone before the starter could name it (killed as it starts, a
+    // check that connects and leaves): its connection stays in the queue,
+    // and the kernel no longer says whose it was. Not a GPU process's, as
+    // far as anyone can tell: the X server starts, as for any app.
+    while_stopped(starter, || {
+        drop(UnixStream::connect(&session.apps).unwrap());
+    });
+    let before = cpu_ticks(starter);
+    std::thread::sleep(Duration::from_secs(1));
+    let spent = cpu_ticks(starter) - before;
+    assert!(
+        spent < 25,
+        "the starter spun: {spent} hundredths of a second of CPU in one second"
+    );
+    wait_for("the X server's start", || session.out("arguments").exists());
+    let mut word = [0u8; 2];
+    session.ready.read_exact(&mut word).unwrap();
+    assert_eq!(&word, b"7\n");
+    let said = fs::read_to_string(session.out("said")).unwrap();
+    assert!(!said.contains("not woken by"), "{said}");
+}
+
+#[test]
+fn a_connection_whose_app_has_gone_ahead_of_a_gpu_process_wakes_the_server() {
+    let mut session = start(Parent::Hyprland, None);
+    wait_for("the waiting mark", || {
+        session.state("xwayland-7.wait").exists()
+    });
+    let starter = starter(&session);
+    // The connection `accept` takes next is the gone app's, whatever waits
+    // behind it: the GPU process's is never closed in its place.
+    let mut gpu = while_stopped(starter, || {
+        drop(UnixStream::connect(&session.apps).unwrap());
+        queued_stand_in(GPU_ON_WAYLAND, &session.apps, &session)
+    });
+    let mut word = [0u8; 2];
+    session.ready.read_exact(&mut word).unwrap();
+    assert_eq!(&word, b"7\n");
+    let said = fs::read_to_string(session.out("said")).unwrap();
+    assert!(!said.contains("was not one"), "{said}");
+    assert!(!said.contains("not woken by"), "{said}");
+    // The GPU process's connection is Xwayland's to answer: still open.
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        gpu.try_wait().unwrap().is_none(),
+        "its connection was closed"
+    );
+    unsafe { kill(gpu.id() as i32, 15) };
+    let _ = gpu.wait();
+}
+
+#[test]
+fn a_gpu_process_on_one_socket_is_turned_away_and_an_app_on_the_other_wakes_the_server() {
+    let mut session = start(Parent::Hyprland, None);
+    wait_for("the waiting mark", || {
+        session.state("xwayland-7.wait").exists()
+    });
+    let starter = starter(&session);
+    // Hyprland's two sockets, the file and the abstract one: a GPU process
+    // waits on the first, an app on the second, both before the starter looks.
+    let (mut gpu, app) = while_stopped(starter, || {
+        let gpu = queued_stand_in(GPU_ON_WAYLAND, &session.apps, &session);
+        (
+            gpu,
+            UnixStream::connect(session.dir.join("run/X7_")).unwrap(),
+        )
+    });
+    assert!(
+        gpu.wait().unwrap().success(),
+        "the GPU process's connection was never closed"
+    );
+    let mut word = [0u8; 2];
+    session.ready.read_exact(&mut word).unwrap();
+    assert_eq!(&word, b"7\n");
+    assert!(waits_for_its_server(&app), "the app's connection was taken");
+    let said = fs::read_to_string(session.out("said")).unwrap();
+    assert_eq!(
+        said.matches("nova-xwayland: not woken by ").count(),
+        1,
+        "{said}"
+    );
+    assert!(said.contains("nova-xwayland: woken by "), "{said}");
+}
+
+#[test]
+fn a_connection_a_gpu_process_shares_with_an_app_wakes_the_server() {
+    let mut session = start(Parent::Hyprland, None);
+    wait_for("the waiting mark", || {
+        session.state("xwayland-7.wait").exists()
+    });
+    let starter = starter(&session);
+    // The app's connection, held by a process that looks like a GPU process
+    // on Wayland as well: not all its holders are, so it is an app's.
+    let (app, mut holder) = while_stopped(starter, || {
+        let app = UnixStream::connect(&session.apps).unwrap();
+        let holder = Command::new("/usr/bin/sleep")
+            .arg0(GPU_ON_WAYLAND)
+            .arg("60")
+            .stdin(OwnedFd::from(app.try_clone().unwrap()))
+            .spawn()
+            .unwrap();
+        (app, holder)
+    });
+    let mut word = [0u8; 2];
+    session.ready.read_exact(&mut word).unwrap();
+    assert_eq!(&word, b"7\n");
+    assert!(waits_for_its_server(&app), "the app's connection was taken");
+    let said = fs::read_to_string(session.out("said")).unwrap();
+    assert!(!said.contains("not woken by"), "{said}");
+    unsafe { kill(holder.id() as i32, 15) };
+    let _ = holder.wait();
 }

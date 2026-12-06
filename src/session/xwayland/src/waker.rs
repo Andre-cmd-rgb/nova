@@ -7,7 +7,6 @@
 //! app's, which wakes the server (waiting)?
 
 use std::fs;
-use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::MetadataExt;
 
@@ -18,7 +17,6 @@ const SOCK_CLOEXEC: i32 = 0o2000000;
 const NETLINK_SOCK_DIAG: i32 = 4;
 const SOCK_DIAG_BY_FAMILY: u16 = 20;
 const NLM_F_REQUEST: u16 = 1;
-const NLMSG_ERROR: u16 = 2;
 const UDIAG_SHOW_ICONS: u32 = 0x08;
 const UNIX_DIAG_ICONS: u16 = 3;
 const TCP_LISTEN: u32 = 10;
@@ -56,7 +54,10 @@ pub fn waiting(listen: &[RawFd]) -> Vec<Waiting> {
     let ends: Vec<u64> = listen
         .iter()
         .filter_map(|fd| fs::metadata(format!("/proc/self/fd/{fd}")).ok())
-        .flat_map(|socket| queued(socket.ino()).unwrap_or_default())
+        .filter_map(|socket| queued(socket.ino()))
+        .flatten()
+        // A connection whose app has closed it: nobody holds its other end.
+        .filter(|end| *end != 0)
         .collect();
     if ends.is_empty() {
         return Vec::new();
@@ -71,11 +72,15 @@ pub fn waiting(listen: &[RawFd]) -> Vec<Waiting> {
 /// `accept` would take next.
 #[derive(Debug, PartialEq)]
 pub enum First {
-    /// Nothing waits.
+    /// Nothing waits: the kernel lists the queue, and it is empty.
     Nobody,
     /// The processes that hold its other end.
     Held(Vec<u32>),
-    /// Something waits, and the kernel or /proc cannot say whose it is.
+    /// Whether anything waits, or whose it is, nobody can say: the kernel
+    /// answered with an error (one without unix_diag, or not a listening
+    /// socket of its), the app has closed its end already (killed as it
+    /// started, a check that connects and leaves), or no process this one
+    /// can look into holds it.
     Unknown,
 }
 
@@ -85,11 +90,14 @@ pub fn first(listen: RawFd) -> First {
     let Ok(socket) = fs::metadata(format!("/proc/self/fd/{listen}")) else {
         return First::Unknown;
     };
-    let Ok(ends) = queued(socket.ino()) else {
+    let Some(ends) = queued(socket.ino()) else {
         return First::Unknown;
     };
-    let Some(&end) = ends.first() else {
-        return First::Nobody;
+    let end = match ends.first() {
+        None => return First::Nobody,
+        // Its app has closed it: whose it was, the kernel no longer says.
+        Some(0) => return First::Unknown,
+        Some(&end) => end,
     };
     let pids: Vec<u32> = holders(&[end]).into_iter().map(|(_, pid)| pid).collect();
     if pids.is_empty() {
@@ -121,24 +129,25 @@ fn is_wayland_gpu_process(cmdline: &[u8]) -> bool {
 }
 
 /// The inodes of the other ends of the connections queued on the listening
-/// socket with this inode.
-fn queued(inode: u64) -> io::Result<Vec<u64>> {
+/// socket with this inode, in the order `accept` takes them, 0 for one
+/// whose app has closed it; none where the kernel cannot list them.
+fn queued(inode: u64) -> Option<Vec<u64>> {
     let fd = unsafe { socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC, NETLINK_SOCK_DIAG) };
     if fd < 0 {
-        return Err(io::Error::last_os_error());
+        return None;
     }
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     let request = request(inode as u32);
     if unsafe { send(fd.as_raw_fd(), request.as_ptr(), request.len(), 0) } < 0 {
-        return Err(io::Error::last_os_error());
+        return None;
     }
     let mut reply = vec![0u8; 65536];
     let length = unsafe { recv(fd.as_raw_fd(), reply.as_mut_ptr(), reply.len(), 0) };
     if length < 0 {
-        return Err(io::Error::last_os_error());
+        return None;
     }
     reply.truncate(length as usize);
-    Ok(icons(&reply))
+    icons(&reply)
 }
 
 /// A netlink request for one AF_UNIX socket by its inode, listening, with
@@ -161,8 +170,13 @@ fn request(inode: u32) -> Vec<u8> {
 
 /// The UNIX_DIAG_ICONS of the kernel's reply: nlmsghdr, unix_diag_msg (16
 /// bytes), then attributes, each its length, its type and its data, padded
-/// to four bytes. An error reply, or anything short, has none.
-fn icons(reply: &[u8]) -> Vec<u64> {
+/// to four bytes. A listening socket's reply always has it, its queue
+/// listed, empty or not, with 0 for a connection whose app has closed it
+/// (sock_i_ino of a socket no file holds). An error reply (NLMSG_ERROR: no
+/// unix_diag, no socket of the kernel's by that inode), a reply without it
+/// (a socket not listening) or anything short lists nothing: None, never
+/// an empty queue.
+fn icons(reply: &[u8]) -> Option<Vec<u64>> {
     let u16_at = |at: usize| {
         reply
             .get(at..at + 2)
@@ -173,15 +187,13 @@ fn icons(reply: &[u8]) -> Vec<u64> {
             .get(at..at + 4)
             .map(|b| u32::from_ne_bytes([b[0], b[1], b[2], b[3]]))
     };
-    let (Some(length), Some(kind)) = (u32_at(0), u16_at(4)) else {
-        return Vec::new();
-    };
-    if kind == NLMSG_ERROR || kind != SOCK_DIAG_BY_FAMILY {
-        return Vec::new();
+    let (length, kind) = (u32_at(0)?, u16_at(4)?);
+    if kind != SOCK_DIAG_BY_FAMILY {
+        return None;
     }
     let end = (length as usize).min(reply.len());
     let mut at = 16 + 16;
-    let mut found = Vec::new();
+    let mut found = None;
     while at + 4 <= end {
         let (Some(size), Some(kind)) = (u16_at(at), u16_at(at + 2)) else {
             break;
@@ -191,11 +203,10 @@ fn icons(reply: &[u8]) -> Vec<u64> {
             break;
         }
         if kind == UNIX_DIAG_ICONS {
-            found.extend(
+            found.get_or_insert_with(Vec::new).extend(
                 (at + 4..at + size)
                     .step_by(4)
                     .filter_map(u32_at)
-                    .filter(|inode| *inode != 0)
                     .map(u64::from),
             );
         }
@@ -364,6 +375,33 @@ mod tests {
     }
 
     #[test]
+    fn what_the_kernel_cannot_list_or_name_is_unknown_never_nobody() {
+        // An error from the kernel, as on one without unix_diag: no socket
+        // of its has a pipe's inode.
+        let (pipe, _other) = std::io::pipe().unwrap();
+        assert_eq!(first(pipe.as_raw_fd()), First::Unknown);
+        // A socket with no queue to list: not a listening one.
+        let (connected, _peer) = UnixStream::pair().unwrap();
+        assert_eq!(first(connected.as_raw_fd()), First::Unknown);
+        // A connection whose app closed it before anyone asked: it waits in
+        // the queue, and `accept` takes it next, whatever waits behind it.
+        use std::os::linux::net::SocketAddrExt;
+        let name = format!("nova-xwayland-gone-{}", std::process::id());
+        let address = std::os::unix::net::SocketAddr::from_abstract_name(name).unwrap();
+        let listener = UnixListener::bind_addr(&address).unwrap();
+        drop(UnixStream::connect_addr(&address).unwrap());
+        assert_eq!(first(listener.as_raw_fd()), First::Unknown);
+        let _app = UnixStream::connect_addr(&address).unwrap();
+        assert_eq!(first(listener.as_raw_fd()), First::Unknown);
+        // Taken, the app's is next.
+        drop(listener.accept().unwrap());
+        assert_eq!(
+            first(listener.as_raw_fd()),
+            First::Held(vec![std::process::id()])
+        );
+    }
+
+    #[test]
     fn a_gpu_process_on_wayland_is_told_by_its_type_and_platform_as_whole_words() {
         // Chrome's, its whole command line in argv[0] (live, 2026-12-06).
         assert!(is_wayland_gpu_process(
@@ -472,26 +510,38 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_with_no_queue_or_an_error_names_nobody() {
-        assert_eq!(icons(&[]), Vec::<u64>::new());
-        let mut error = vec![0u8; 36];
-        error[0..4].copy_from_slice(&36u32.to_ne_bytes());
-        error[4..6].copy_from_slice(&NLMSG_ERROR.to_ne_bytes());
-        assert_eq!(icons(&error), Vec::<u64>::new());
-        // A listening socket's reply: two connections queued, then an
-        // attribute of another kind.
-        let mut reply = vec![0u8; 32];
-        reply[4..6].copy_from_slice(&SOCK_DIAG_BY_FAMILY.to_ne_bytes());
-        reply.extend_from_slice(&12u16.to_ne_bytes());
-        reply.extend_from_slice(&UNIX_DIAG_ICONS.to_ne_bytes());
-        reply.extend_from_slice(&41u32.to_ne_bytes());
-        reply.extend_from_slice(&42u32.to_ne_bytes());
-        reply.extend_from_slice(&5u16.to_ne_bytes());
-        reply.extend_from_slice(&0u16.to_ne_bytes());
-        reply.extend_from_slice(&[9, 0, 0, 0]);
-        let length = reply.len() as u32;
-        reply[0..4].copy_from_slice(&length.to_ne_bytes());
-        assert_eq!(icons(&reply), [41, 42]);
+    fn a_reply_lists_the_queue_or_nothing_never_an_empty_one_it_does_not_have() {
+        // nlmsghdr and unix_diag_msg, then the attributes given.
+        let reply = |kind: u16, attributes: &[u8]| {
+            let mut reply = vec![0u8; 32];
+            reply[4..6].copy_from_slice(&kind.to_ne_bytes());
+            reply.extend_from_slice(attributes);
+            let length = reply.len() as u32;
+            reply[0..4].copy_from_slice(&length.to_ne_bytes());
+            reply
+        };
+        let attribute = |kind: u16, data: &[u32]| {
+            let mut attribute = (4 + 4 * data.len() as u16).to_ne_bytes().to_vec();
+            attribute.extend_from_slice(&kind.to_ne_bytes());
+            data.iter()
+                .for_each(|d| attribute.extend_from_slice(&d.to_ne_bytes()));
+            attribute
+        };
+        // Short, an error (NLMSG_ERROR, 2), or no queue listed (a socket
+        // not listening): nothing.
+        assert_eq!(icons(&[]), None);
+        assert_eq!(icons(&reply(SOCK_DIAG_BY_FAMILY, &[])[..4]), None);
+        assert_eq!(icons(&reply(2, &[])), None);
+        assert_eq!(icons(&reply(SOCK_DIAG_BY_FAMILY, &[])), None);
+        // A listening socket's: its queue, empty or not, a gone app's 0
+        // kept, in the order accept takes them; other attributes skipped.
+        let empty = attribute(UNIX_DIAG_ICONS, &[]);
+        assert_eq!(icons(&reply(SOCK_DIAG_BY_FAMILY, &empty)), Some(vec![]));
+        let mut two = attribute(UNIX_DIAG_ICONS, &[0, 42]);
+        two.extend_from_slice(&5u16.to_ne_bytes());
+        two.extend_from_slice(&0u16.to_ne_bytes());
+        two.extend_from_slice(&[9, 0, 0, 0]);
+        assert_eq!(icons(&reply(SOCK_DIAG_BY_FAMILY, &two)), Some(vec![0, 42]));
     }
 
     #[test]

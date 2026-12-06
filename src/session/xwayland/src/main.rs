@@ -38,7 +38,9 @@
 //! question fails as it would have failed with the server there, and the
 //! starter sleeps on, saying so in the journal ("not woken by"). Only the
 //! connection first in a queue is ever taken, and only once the kernel has
-//! named the process that made it: an app's is left for Xwayland.
+//! named the process that made it: an app's is left for Xwayland, and so is
+//! one nobody can name (its app gone before it was asked, a kernel without
+//! unix_diag), which starts the X server as an app's does.
 //!
 //! While it waits, $XDG_RUNTIME_DIR/nova/xwayland-N.wait says so:
 //! nova-hyprland-x11-scale then writes the settings down and wakes nothing.
@@ -364,14 +366,22 @@ fn peer(connection: RawFd) -> Option<u32> {
 /// only to ask for NVIDIA's own X driver, which no Xwayland has, so the
 /// answer is no either way. Its XOpenDisplay fails at once, and the browser
 /// goes on as it would with the X server there. Only what waits first is
-/// taken, the connection `accept` takes next, and only once the kernel has
-/// said whose it is; an app's connection is never taken. Whether every
-/// queue is empty now (sleep on), or an app waits (start the X server).
-fn turn_away_gpu_processes(listen: &[RawFd], told: &mut Vec<u32>) -> bool {
+/// taken, the connection `accept` takes next, and only once <first> (the
+/// kernel, waker::first) has said whose it is. Sleep on (true) only with
+/// every queue empty, as poll finds it; start the X server (false) for any
+/// other connection first in a queue, an app's or one nobody can name (its
+/// app gone, or a kernel that cannot say), which is left for Xwayland.
+fn turn_away_gpu_processes(
+    listen: &[RawFd],
+    told: &mut Vec<u32>,
+    first: impl Fn(RawFd) -> waker::First,
+) -> bool {
     for &socket in listen {
-        loop {
-            let pids = match waker::first(socket) {
-                waker::First::Nobody => break,
+        // Whether a connection waits is poll's to say, not the kernel's
+        // list: one left in a queue would wake the next poll at once, and
+        // the starter would spin with the server asleep.
+        while waits(socket) {
+            let pids = match first(socket) {
                 waker::First::Held(pids)
                     if pids.iter().all(|pid| waker::draws_on_wayland_alone(*pid)) =>
                 {
@@ -407,6 +417,18 @@ fn turn_away_gpu_processes(listen: &[RawFd], told: &mut Vec<u32>) -> bool {
         }
     }
     true
+}
+
+/// Whether a connection waits in the queue of the listening socket, asked at
+/// once. Where poll fails, perhaps: what is first in the queue decides.
+fn waits(socket: RawFd) -> bool {
+    let mut fd = PollFd {
+        fd: socket,
+        events: POLLIN,
+        revents: 0,
+    };
+    let ready = unsafe { poll(&mut fd, 1, 0) };
+    ready < 0 || (ready > 0 && fd.revents & POLLIN != 0)
 }
 
 /// The settings pass for a new X server, given until <deadline>: whether it
@@ -538,7 +560,7 @@ fn main() {
                 let _ = fs::remove_file(waiting);
                 process::exit(0);
             }
-            if !turn_away_gpu_processes(&plan.listen, &mut told) {
+            if !turn_away_gpu_processes(&plan.listen, &mut told, waker::first) {
                 break;
             }
         }
@@ -638,6 +660,32 @@ mod tests {
 
     fn arguments(text: &str) -> Vec<OsString> {
         text.split_whitespace().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn a_connection_in_a_queue_is_never_slept_on_whatever_the_kernel_lists() {
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::{SocketAddr, UnixStream};
+        let name = format!("nova-xwayland-queue-{}", process::id());
+        let address = SocketAddr::from_abstract_name(name).unwrap();
+        let listener = UnixListener::bind_addr(&address).unwrap();
+        let listen = [listener.as_raw_fd()];
+        let mut told = Vec::new();
+        // Nothing waits: sleep on, and nothing is asked.
+        assert!(turn_away_gpu_processes(&listen, &mut told, |_| {
+            panic!("asked of an empty queue")
+        }));
+        // Something waits that the kernel lists as nothing, or that nobody
+        // can name: the X server starts, and the connection is left for it.
+        let _app = UnixStream::connect_addr(&address).unwrap();
+        assert!(!turn_away_gpu_processes(&listen, &mut told, |_| {
+            waker::First::Nobody
+        }));
+        assert!(!turn_away_gpu_processes(&listen, &mut told, |_| {
+            waker::First::Unknown
+        }));
+        assert!(waits(listener.as_raw_fd()));
+        assert!(told.is_empty());
     }
 
     #[test]
