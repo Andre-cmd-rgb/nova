@@ -29,7 +29,8 @@ import "../../Commons/IdleTimes.js" as IdleTimes
 //
 // The search at the top of the sidebar finds pages by their names and other
 // words, and the sections and rows on them by what they say, read from the
-// pages' own QML (SettingsSearch.js); a result opens its page there.
+// pages' own QML (SettingsSearch.js) ahead of time (search-index.json); a
+// result opens its page there.
 //
 // Summoned by the shell, from the menu or the CLI; `range` is Screen Time's
 // and Battery Life's, "today" or "week", and Printers opens at the `printer`

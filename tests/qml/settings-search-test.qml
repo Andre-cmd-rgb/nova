@@ -16,7 +16,9 @@ import "lib"
 // label, a section by its title, a row by an option it offers, About's rows
 // from their Repeater, nothing of a sheet nor a row that is only a message;
 // every label and title the pages' files write is found, or left out for a
-// reason the reader says. A page by its name and by its other words,
+// reason the reader says. What Settings reads as it runs is that index as
+// tools/settings-index wrote it (search-index.json), which is what the
+// pages' QML gives now. A page by its name and by its other words,
 // menu.jsonc's aliases. A page written later, as any page is written, is
 // found with no list kept for it, rows that may not show ranked after those
 // that do, and the rows a page's command lists. Pages that cannot be read
@@ -173,7 +175,39 @@ ShellRoot {
 
   Component.onCompleted: Qt.callLater(indexed)
 
+  // The pages as SettingsSearch.index() reads them from their QML now.
+  function fromQml() {
+    return Search.index(index.text(index.folder + "Panel.qml"), type => /^[A-Z]\w*$/.test(type) ? index.text(index.folder + type + ".qml") : "")
+  }
+
+  // Where <built>, read from the QML, and <shipped>, search-index.json,
+  // differ: a line each, "" for none.
+  function differences(built, shipped) {
+    const lines = []
+    const ids = Object.keys(built.pages)
+    for (const id of Object.keys(shipped.pages || {})) if (ids.indexOf(id) < 0) ids.push(id)
+    for (const id of ids) {
+      const a = built.pages[id] || []
+      const b = (shipped.pages || {})[id] || []
+      for (let i = 0; i < Math.max(a.length, b.length); i++) {
+        if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) {
+          lines.push(id + " #" + i + ": the QML gives " + JSON.stringify(a[i] || null) + ", the file " + JSON.stringify(b[i] || null))
+          break
+        }
+      }
+    }
+    if (JSON.stringify(built.commands) !== JSON.stringify(shipped.commands)) lines.push("commands: the QML gives " + JSON.stringify(built.commands) + ", the file " + JSON.stringify(shipped.commands))
+    return lines.join("; ")
+  }
+
   function indexed() {
+    let shipped = {}
+    try {
+      shipped = JSON.parse(index.text(index.folder + "search-index.json"))
+    } catch (notRead) {
+      shipped = {}
+    }
+    same(differences(fromQml(), shipped), "", "search-index.json is what the pages' QML gives (after changing a page, run tools/settings-index)")
     const read = index.get()
     check(index.took > 0, "the pages are read once asked for (" + index.took + " ms, every page)")
     same(index.failure, "", "and read without a failure")
@@ -231,7 +265,7 @@ ShellRoot {
   // sidebar). What is left out is pinned: a part of a file the reader lost
   // would be neither, or would be left out as something else.
   function covered() {
-    const whole = index.reader(index.text(index.folder + "Panel.qml"), type => /^[A-Z]\w*$/.test(type) ? index.text(index.folder + type + ".qml") : "")
+    const whole = fromQml()
     const have = new Map()
     const count = text => have.set(text.trim(), (have.get(text.trim()) || 0) + 1)
     test.pages.forEach(page => count(page.label))

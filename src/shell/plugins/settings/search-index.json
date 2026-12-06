@@ -1,0 +1,211 @@
+{
+  "pages": {
+    "wifi": [
+      {"kind":"row","label":"Wi-Fi","section":"","words":[],"conditional":false},
+      {"kind":"section","label":"CONNECTED","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"KNOWN NETWORKS","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"OTHER NETWORKS","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"CONNECTION","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"IP address","section":"CONNECTION","words":[],"conditional":true},
+      {"kind":"row","label":"Gateway","section":"CONNECTION","words":[],"conditional":true},
+      {"kind":"section","label":"WI-FI BAND","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"DNS","section":"","words":["Automatic","Cloudflare","Google","Custom"],"conditional":true},
+      {"kind":"row","label":"DNS servers","section":"DNS","words":[],"conditional":true}
+    ],
+    "bluetooth": [
+      {"kind":"row","label":"Bluetooth","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Bluetooth Low Energy","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"MY DEVICES","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"NEARBY DEVICES","section":"","words":[],"conditional":true}
+    ],
+    "mobile-data": [
+      {"kind":"row","label":"Mobile Data","section":"","words":["No SIM"],"conditional":true},
+      {"kind":"row","label":"Mobile Data","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"PIN","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"APN","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"CONNECTION","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Network","section":"CONNECTION","words":[],"conditional":true},
+      {"kind":"row","label":"Technology","section":"CONNECTION","words":[],"conditional":true},
+      {"kind":"row","label":"Signal","section":"CONNECTION","words":[],"conditional":true},
+      {"kind":"row","label":"IP address","section":"CONNECTION","words":[],"conditional":true},
+      {"kind":"row","label":"Used this month","section":"CONNECTION","words":[],"conditional":true}
+    ],
+    "notifications": [
+      {"kind":"section","label":"DO NOT DISTURB","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Do Not Disturb","section":"DO NOT DISTURB","words":[],"conditional":true},
+      {"kind":"row","label":"Schedule","section":"DO NOT DISTURB","words":["Off","Set Hours"],"conditional":true},
+      {"kind":"row","label":"Hours","section":"DO NOT DISTURB","words":[],"conditional":true}
+    ],
+    "sound": [
+      {"kind":"section","label":"OUTPUT","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Device","section":"OUTPUT","words":[],"conditional":false},
+      {"kind":"row","label":"Volume","section":"OUTPUT","words":[],"conditional":false},
+      {"kind":"section","label":"INPUT","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Device","section":"INPUT","words":[],"conditional":false},
+      {"kind":"row","label":"Volume","section":"INPUT","words":[],"conditional":false}
+    ],
+    "displays": [
+      {"kind":"section","label":"ARRANGEMENT","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Use this display","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Resolution","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Refresh rate","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Scale","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Rotation","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Position","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Defaults","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"NIGHT LIGHT","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Night Light","section":"NIGHT LIGHT","words":[],"conditional":true},
+      {"kind":"row","label":"Schedule","section":"NIGHT LIGHT","words":["Off","Sunset to Sunrise","Set Hours"],"conditional":true},
+      {"kind":"row","label":"Hours","section":"NIGHT LIGHT","words":[],"conditional":true},
+      {"kind":"row","label":"Warmth","section":"NIGHT LIGHT","words":[],"conditional":true}
+    ],
+    "keyboard": [
+      {"kind":"section","label":"KEYBOARD LAYOUTS","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Next layout","section":"KEYBOARD LAYOUTS","words":[],"conditional":true},
+      {"kind":"section","label":"KEY REPEAT","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Delay until repeat","section":"KEY REPEAT","words":[],"conditional":false},
+      {"kind":"row","label":"Repeat rate","section":"KEY REPEAT","words":[],"conditional":false},
+      {"kind":"section","label":"POINTER","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Speed","section":"POINTER","words":[],"conditional":false},
+      {"kind":"row","label":"Natural scrolling with a mouse","section":"POINTER","words":[],"conditional":false},
+      {"kind":"section","label":"TOUCHPAD","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Natural scrolling","section":"TOUCHPAD","words":[],"conditional":true},
+      {"kind":"row","label":"Tap to click","section":"TOUCHPAD","words":[],"conditional":true}
+    ],
+    "shortcuts": [
+      {"kind":"section","label":"YOUR OWN","section":"","words":[],"conditional":true}
+    ],
+    "dictation": [
+      {"kind":"row","label":"Speech model","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Hold Super+D and speak","section":"","words":["The words are pasted when you let go. A tap listens until the next press; Esc cancels."],"conditional":true},
+      {"kind":"row","label":"Microphone","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"In memory","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"LAST DICTATION","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Kept until you log out","section":"LAST DICTATION","words":["nova dictation last prints it too"],"conditional":true},
+      {"kind":"section","label":"YOUR SPELLINGS","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Words dictation writes another way","section":"YOUR SPELLINGS","words":["~/.config/nova/dictation/vocab.toml"],"conditional":true}
+    ],
+    "printers": [
+      {"kind":"section","label":"PRINTERS","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Default printer","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"INK AND TONER","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"WAITING TO PRINT","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"YOUR DEFAULTS","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Paper size","section":"YOUR DEFAULTS","words":[],"conditional":true},
+      {"kind":"row","label":"Two-sided","section":"YOUR DEFAULTS","words":[],"conditional":true},
+      {"kind":"row","label":"Color","section":"YOUR DEFAULTS","words":[],"conditional":true},
+      {"kind":"row","label":"Remove this printer","section":"","words":[],"conditional":true}
+    ],
+    "battery": [
+      {"kind":"section","label":"HEALTH","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Battery health","section":"HEALTH","words":[],"conditional":false},
+      {"kind":"row","label":"Runs out early","section":"HEALTH","words":[],"conditional":true},
+      {"kind":"section","label":"CHARGE LIMIT","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Limit charging","section":"CHARGE LIMIT","words":[],"conditional":true},
+      {"kind":"row","label":"Stop charging at","section":"CHARGE LIMIT","words":[],"conditional":true},
+      {"kind":"row","label":"Stop charging at","section":"CHARGE LIMIT","words":[],"conditional":true},
+      {"kind":"section","label":"LID AND POWER BUTTON","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Closing the lid, plugged in","section":"LID AND POWER BUTTON","words":["Sleep","Lock, Keep Running"],"conditional":true},
+      {"kind":"row","label":"Power button","section":"LID AND POWER BUTTON","words":["Menu","Sleep","Shut Down"],"conditional":false},
+      {"kind":"row","label":"Asleep on battery, hibernate after","section":"LID AND POWER BUTTON","words":["1 Hour","2 Hours","4 Hours","Never"],"conditional":true}
+    ],
+    "performance": [
+      {"kind":"section","label":"RIGHT NOW","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Processor","section":"RIGHT NOW","words":[],"conditional":true},
+      {"kind":"row","label":"Limits","section":"RIGHT NOW","words":[],"conditional":true},
+      {"kind":"row","label":"Fans","section":"RIGHT NOW","words":[],"conditional":true},
+      {"kind":"row","label":"Draw","section":"RIGHT NOW","words":[],"conditional":true},
+      {"kind":"section","label":"DISCRETE GPU","section":"","words":["On When Plugged In","Always Off"],"conditional":true},
+      {"kind":"section","label":"UNDERVOLT","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Core","section":"UNDERVOLT","words":[],"conditional":true},
+      {"kind":"row","label":"Cache","section":"UNDERVOLT","words":[],"conditional":true}
+    ],
+    "screentime": [
+      {"kind":"row","label":"Screen Time","section":"","words":[],"conditional":false},
+      {"kind":"section","label":"MOST USED","section":"","words":[],"conditional":true}
+    ],
+    "appearance": [
+      {"kind":"section","label":"THEME","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Adaptive theme","section":"","words":["Auto","Dark","Light"],"conditional":true},
+      {"kind":"section","label":"BACKGROUND","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"NOVA","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"YOUR PICTURES","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"TEXT","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Font","section":"TEXT","words":[],"conditional":false},
+      {"kind":"row","label":"Text size","section":"TEXT","words":[],"conditional":false},
+      {"kind":"section","label":"WINDOWS","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Window borders","section":"WINDOWS","words":[],"conditional":false}
+    ],
+    "bar": [
+      {"kind":"row","label":"Transparent","section":"","words":[],"conditional":false},
+      {"kind":"section","label":"IN THE BAR","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"TRAY ICONS","section":"","words":[],"conditional":true}
+    ],
+    "lock": [
+      {"kind":"row","label":"Password","section":"","words":[],"conditional":false},
+      {"kind":"section","label":"LOCK WHEN UNUSED FOR","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Plugged in","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"On battery","section":"","words":[],"conditional":true},
+      {"kind":"section","label":"FINGERPRINT","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Unlock with your fingerprint","section":"FINGERPRINT","words":[],"conditional":true}
+    ],
+    "privacy": [
+      {"kind":"section","label":"CAMERA","section":"","words":[],"conditional":false},
+      {"kind":"section","label":"MICROPHONE","section":"","words":[],"conditional":false},
+      {"kind":"section","label":"SCREEN SHARING","section":"","words":[],"conditional":false},
+      {"kind":"section","label":"LOCATION","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Location services","section":"LOCATION","words":[],"conditional":false},
+      {"kind":"row","label":"Weather","section":"LOCATION","words":[],"conditional":true},
+      {"kind":"row","label":"Night light","section":"LOCATION","words":[],"conditional":true},
+      {"kind":"section","label":"SANDBOXED APPS","section":"","words":[],"conditional":false}
+    ],
+    "apps": [
+      {"kind":"row","label":"Web browser","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Editor","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Terminal","section":"","words":[],"conditional":false}
+    ],
+    "language": [
+      {"kind":"section","label":"LANGUAGE","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Language for apps","section":"LANGUAGE","words":[],"conditional":false},
+      {"kind":"section","label":"REGION","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Region","section":"REGION","words":[],"conditional":false},
+      {"kind":"row","label":"Dates","section":"REGION","words":[],"conditional":false},
+      {"kind":"row","label":"Times","section":"REGION","words":[],"conditional":false},
+      {"kind":"row","label":"Numbers","section":"REGION","words":[],"conditional":false},
+      {"kind":"row","label":"Currency","section":"REGION","words":[],"conditional":false},
+      {"kind":"row","label":"Measurement units","section":"REGION","words":[],"conditional":false},
+      {"kind":"row","label":"First day of the week","section":"REGION","words":[],"conditional":false}
+    ],
+    "date-time": [
+      {"kind":"section","label":"DATE AND TIME","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Set time and date automatically","section":"DATE AND TIME","words":[],"conditional":false},
+      {"kind":"row","label":"Date and time","section":"DATE AND TIME","words":[],"conditional":false},
+      {"kind":"section","label":"TIME ZONE","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Set time zone automatically","section":"TIME ZONE","words":[],"conditional":false},
+      {"kind":"row","label":"Time zone","section":"TIME ZONE","words":[],"conditional":false},
+      {"kind":"section","label":"MENU BAR CLOCK","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Show in the menu bar","section":"MENU BAR CLOCK","words":[],"conditional":false},
+      {"kind":"row","label":"24-hour time","section":"MENU BAR CLOCK","words":[],"conditional":true},
+      {"kind":"row","label":"Show the date","section":"MENU BAR CLOCK","words":[],"conditional":true}
+    ],
+    "updates": [
+      {"kind":"row","label":"Apps","section":"","words":["App updates are in the App Center."],"conditional":true},
+      {"kind":"row","label":"Test release candidates","section":"","words":[],"conditional":false},
+      {"kind":"section","label":"FIRMWARE","section":"","words":[],"conditional":true},
+      {"kind":"row","label":"Restart to finish","section":"FIRMWARE","words":[],"conditional":true},
+      {"kind":"section","label":"RECOVERY","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Check for problems","section":"RECOVERY","words":[],"conditional":false},
+      {"kind":"row","label":"Bug report","section":"RECOVERY","words":[],"conditional":false},
+      {"kind":"row","label":"Restart to recovery","section":"RECOVERY","words":[],"conditional":false}
+    ],
+    "about": [
+      {"kind":"row","label":"Computer","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Processor","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Memory","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Storage","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Name","section":"","words":[],"conditional":false},
+      {"kind":"row","label":"Kernel","section":"","words":[],"conditional":false}
+    ]
+  },
+  "commands": {"shortcuts":[["nova-shortcuts","--json"]]}
+}

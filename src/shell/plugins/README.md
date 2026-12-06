@@ -354,33 +354,35 @@ only the light follows the row. A row the page still does not show then is
 said in a line under the page ("… is not shown now"); should it show while
 the line is up, the line goes and the row is revealed.
 
-Nothing keeps a list of what is on a page. `SettingsIndex.qml` reads
-`Panel.qml` and the views it uses as text, once, a moment after the window
-opens (some 40 ms for every page on a ThinkPad P1, then a millisecond or
-two a key), and `SettingsSearch.js` takes each page's Component apart: a
-`title` given as plain text becomes a section, a `label` given as plain
-text a row, with its `detail` and its options' labels (written in it, or
-in a property it names, `options: root.providers`) as words to find it by.
-An inline component (Privacy's `component Kind: Section`) is read where it
-is used. So a page added later, written as the others are, is found with
-nothing more to do. A row that says when it shows (`visible:`) comes after
-one that always shows. A label worked out as the page runs (a device's
-name) is not read, nor a button, nor a sheet, nor a row that asks a
-question or says there is nothing; the reader says what it left out and
-why, and
-`tests/qml/settings-search-test.qml` checks that every label and title the
-pages write is found, or left out, as often as it is written, and pins what
-is left out. A page whose rows all come as it runs names a command that
-lists them, as JSON with a `label` or a `description` (and a `section`) for
-each: `property var searchCommand: ["nova-shortcuts", "--json"]` on its
-view; it is run once, with the reading, and its rows added as it answers
-(it runs under `timeout`: one that has not answered in five seconds is
-stopped with whatever it started, as is one still running when Settings
-unloads). Should the pages not read at all, the search
-finds them by their names and other words, and says so once in the shell's
-log. A page's other words are its `settings.<page>` aliases in `menu.jsonc`,
-the very words the menu's search finds the page by: add one there, and both
-find it.
+Nothing keeps a list of what is on a page by hand. `SettingsSearch.js`
+reads `Panel.qml` and the views it uses as text, and takes each page's
+Component apart: a `title` given as plain text becomes a section, a `label`
+given as plain text a row, with its `detail` and its options' labels
+(written in it, or in a property it names, `options: root.providers`) as
+words to find it by. An inline component (Privacy's `component Kind:
+Section`) is read where it is used. It does so ahead of time, not as
+Settings runs: `tools/settings-index` writes what it reads to
+`settings/search-index.json`, which is committed, and `SettingsIndex.qml`
+reads that file, once, a moment after the window opens. So a page added
+later, written as the others are, is found once `tools/settings-index` has
+run again, with nothing more to do; until it has,
+`tests/qml/settings-search-test.qml` fails, saying so. A row that says when
+it shows (`visible:`) comes after one that always shows. A label worked out
+as the page runs (a device's name) is not read, nor a button, nor a sheet,
+nor a row that asks a question or says there is nothing; the reader says
+what it left out and why, and `tests/qml/settings-search-test.qml` checks
+that every label and title the pages write is found, or left out, as often
+as it is written, and pins what is left out. A page whose rows all come as
+it runs names a command that lists them, as JSON with a `label` or a
+`description` (and a `section`) for each: `property var searchCommand:
+["nova-shortcuts", "--json"]` on its view; it is run once, with the
+reading, and its rows added as it answers (it runs under `timeout`: one
+that has not answered in five seconds is stopped with whatever it started,
+as is one still running when Settings unloads). Should the pages not read
+at all, the search finds them by their names and other words, and says so
+once in the shell's log. A page's other words are its `settings.<page>`
+aliases in `menu.jsonc`, the very words the menu's search finds the page
+by: add one there, and both find it.
 
 ### Welcome
 

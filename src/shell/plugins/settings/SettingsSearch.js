@@ -23,7 +23,11 @@
 // too.
 //
 // index() reads the pages; find() lists what a search finds; targetIn()
-// finds the row a result names on the page as it is drawn.
+// finds the row a result names on the page as it is drawn. index() runs
+// ahead of time, not as Settings does: tools/settings-index writes what it
+// reads to search-index.json, committed, which SettingsIndex.qml reads, and
+// tests/qml/settings-search-test.qml fails while that file is not what
+// index() reads from the pages now.
 
 // ---------------------------------------------------------------- reading
 

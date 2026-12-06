@@ -5,17 +5,19 @@ import "SettingsSearch.js" as Search
 import "../menu/MenuModel.js" as MenuModel
 
 // What Settings' search looks through (SettingsSearch.js): every page's
-// sections and rows, read from Settings' own QML files, and each page's
-// other words, from the menu's files. Read once, the first time it is asked
-// for (a moment after Settings opens, or at a search's first key), and kept
-// while Settings is: nothing is read while Settings is closed, when it is
-// not loaded. A page that names a command for its rows (searchCommand) has
-// it run then, once, and its rows added as it answers (grew()). It runs
-// under coreutils' timeout, in a process group of its own: one that has not
-// answered in <patience> is stopped, with whatever it started, and so is
-// one still running when Settings unloads.
+// sections and rows, and each page's other words, from the menu's files. The
+// pages' sections and rows are read from Settings' own QML ahead of time,
+// not as Settings runs: tools/settings-index writes them to
+// search-index.json, committed beside this file, which is read here. Read
+// once, the first time it is asked for (a moment after Settings opens, or at
+// a search's first key), and kept while Settings is: nothing is read while
+// Settings is closed, when it is not loaded. A page that names a command for
+// its rows (searchCommand) has it run then, once, and its rows added as it
+// answers (grew()). It runs under coreutils' timeout, in a process group of
+// its own: one that has not answered in <patience> is stopped, with whatever
+// it started, and so is one still running when Settings unloads.
 //
-// Should the pages not read (a file Settings' reader cannot follow), the
+// Should the pages not read (search-index.json missing or broken), the
 // search finds the pages by their names and other words alone, and says
 // so once.
 QtObject {
@@ -26,9 +28,10 @@ QtObject {
   // Nova's menu file, and the user's laid over it, as the menu reads them.
   property string menuFile: Quickshell.env("NOVA_PATH") + "/default/menu.jsonc"
   property string userMenuFile: Quickshell.env("HOME") + "/.config/nova/menu.jsonc"
-  // What reads the pages: SettingsSearch.index(), which a test swaps for
-  // one that fails.
-  property var reader: Search.index
+  // What reads the pages, { pages, commands } as SettingsSearch.index()
+  // gives them: search-index.json, read; a test swaps it for one that
+  // fails.
+  property var reader: () => JSON.parse(settingsIndex.text(settingsIndex.folder + "search-index.json"))
 
   // How long the reading took, in milliseconds; 0 until it is read.
   property int took: 0
@@ -63,8 +66,10 @@ QtObject {
     }
     let found = { pages: {}, commands: {} }
     try {
-      found = reader(text(folder + "Panel.qml"), type => /^[A-Z]\w*$/.test(type) ? text(folder + type + ".qml") : "")
+      found = reader()
+      if (!found || typeof found.pages !== "object" || !found.pages) throw new Error("no pages in " + folder + "search-index.json")
     } catch (error) {
+      found = { pages: {}, commands: {} }
       failure = String(error)
       console.warn("Settings' search could not read the pages, and finds them by their names alone: " + failure)
     }
