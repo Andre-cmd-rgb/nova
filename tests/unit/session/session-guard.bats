@@ -233,15 +233,18 @@ terminated() { grep '^loginctl \(terminate\|kill\)-' "$CALLS" || true; }
   [[ $output == *"session 8 is not this user's (unknown)"* ]]
 }
 
-@test "a deadline from outside is never later than the guard's own 75 asks" {
-  # No answer, and no waiting between asks: what counts is how many.
+@test "a deadline from outside is never later than the guard's own 75 asks, 240 ms apart" {
+  # No answer, and no waiting between asks: what counts is how many, and
+  # the wait asked for each time. 75 asks of 240 ms are its 18 seconds.
   rm "$SCRATCH/bin/sleep"
-  printf '#!/bin/bash\n' >"$SCRATCH/bin/sleep"
+  printf '#!/bin/bash\necho "sleep $*" >>"$CALLS"\n' >"$SCRATCH/bin/sleep"
   chmod +x "$SCRATCH/bin/sleep"
   export XDG_SESSION_ID=3
   session 3 "$GUARD_UID"
   ATTEMPTS=99999999 guard
   [ "$(grep -c '^nova-shell lock state$' "$CALLS")" -eq 75 ]
+  [ "$(grep -c '^sleep 0.24$' "$CALLS")" -eq 75 ]
+  [ "$(grep -c '^sleep' "$CALLS")" -eq 75 ]
   [ "$(terminated)" = 'loginctl terminate-session 3' ]
 }
 

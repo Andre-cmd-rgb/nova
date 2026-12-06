@@ -56,6 +56,10 @@ fi
 # QML cache; until then Hyprland sits in a submap with no binds. About 18
 # seconds while no shell runs; while one runs and does not answer yet, each
 # ask waits out its two seconds, so up to three minutes (the unit lets it).
+# An ask took about 40 ms while nova-shell started a Quickshell to make it,
+# and takes about 1 ms now that it speaks to the shell's socket itself
+# (docs/performance.md): the wait between asks is 240 ms rather than 200, so
+# that the 75 asks still take those 18 seconds.
 # NOVA_SESSION_GUARD_ATTEMPTS is for the tests, which ask fewer times, and the
 # unit does not pass it on either. Two digits at most and never more than 75:
 # a deadline put off for good would leave the session unguarded, and bash's
@@ -64,7 +68,7 @@ attempts=75
 if [[ ${NOVA_SESSION_GUARD_ATTEMPTS:-} =~ ^[0-9]{1,2}$ ]] && ((10#$NOVA_SESSION_GUARD_ATTEMPTS < attempts)); then
   attempts=$((10#$NOVA_SESSION_GUARD_ATTEMPTS))
 fi
-readonly attempts interval=0.2
+readonly attempts interval=0.24
 
 if [[ ${NOVA_LOGIN:-} == password ]]; then
   exec nova-session-first-unlock

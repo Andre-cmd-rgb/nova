@@ -175,3 +175,5 @@ Measured against a real Quickshell, offscreen, in a sealed run on the P1 while o
 |---|---|---|---|---|---|
 | Before (Bash, `timeout`, `qs ipc`) | 44 ms | 34 ms | 3 (bash, timeout, qs) | 1.69 s | 32 ms |
 | After | 0.9 ms | 1.6 ms | 1 | 0.04 s | 1.1 ms |
+
+`nova-session-guard` asks the lock for its state until the shell says it is secure, which took 8.7 s at this boot: an ask about every quarter of a second, each of which started a Quickshell beside the shell that was starting. It asks 75 times at most, as before, now 240 ms apart rather than 200, so that its deadline while no shell runs stays the 18 seconds it was when each ask took some 40 ms of its own (32 to 44 ms above). An inotify watch on a file the lock would write was not built: the guard would then trust a file any of the user's programs can write, rather than the shell's own answer.
