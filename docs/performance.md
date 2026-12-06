@@ -414,21 +414,34 @@ Measured on the P1 on 12-06; each number is a median.
 
 ## The shell's memory: the bar's cards
 
-Every screen's bar has a copy of every bar widget. Each widget with a card (a panel's, the tray's menu, the media card), the bar's tooltip and the overlay a dragged widget is drawn on used to be made with the bar at login and kept, hidden; a card once shown kept its window and all drawn in it after it closed. Now a card is made as it opens and let go once it has faded out (`src/shell/Ui/CardLoader.qml`, a `LazyLoader`; `Ui/Panel.qml`'s `surface:`), and the tooltip and the drag overlay are made while they show. `tests/unit/shell/idle-work.bats` fails on a window made at login other than the bar's, the background's, the animation clock's, the lock's and the toasts'.
+Every screen's bar has a copy of every bar widget. Each widget with a card (a panel's, the tray's menu, the media card), the bar's tooltip and the overlay a dragged widget is drawn on used to be made with the bar at login and kept, hidden; a card once shown kept its window and all drawn in it after it closed. Now most cards are made as they open and let go once they have faded out (`src/shell/Ui/CardLoader.qml`, a `LazyLoader`; `Ui/Panel.qml`'s `surface:`), and the drag overlay is made while it shows. Three stay made at login and kept, as before, because their first frame came later on a new window (the times below): the clock's card and the tray's menu (CardLoader's `kept`), and the tooltip. `tests/unit/shell/idle-work.bats` fails on a window made at login other than the bar's and its tooltip's, the clock's card, the tray's menu, the background's, the animation clock's, the lock's and the toasts'.
 
-Measured on 2026-12-06 in a sealed headless sway (1920x1080 screens, pixman, the shell started as `nova-launch-shell` starts it, its allocator preloaded), the old and the new shell alternated round after round, the median of 3 runs on one screen and of 2 on two (MiB, from `/proc/<pid>/smaps_rollup`; JS heap is the resident part of the `JSGCHeap` mappings):
+**Memory.** Measured on 2026-12-06 with every card made as it opened, before the three above were kept, so the saving now is somewhat smaller than this (not measured again). A sealed headless sway (1920x1080 screens, pixman, the shell started as `nova-launch-shell` starts it, its allocator preloaded), the old and the new shell alternated round after round, the median of 3 runs on one screen and of 2 on two (MiB, from `/proc/<pid>/smaps_rollup`; JS heap is the resident part of the `JSGCHeap` mappings):
 
 | | One screen: before | after | Two screens: before | after |
 | :--- | ---: | ---: | ---: | ---: |
 | At rest, 25 s after start: private dirty | 200.1 | 195.9 | 321.0 | 306.7 |
 | At rest: RSS | 379.6 | 372.0 | 510.2 | 493.4 |
 | At rest: JS heap | 8.7 | 8.4 | 10.1 | 9.0 |
-| The clock, network, audio and Bluetooth panels each opened and closed twice, 20 s later: private dirty | 264.5 | 220.4 | 337.1 | 331.2 |
-| The same: RSS | 444.4 | 398.3 | 526.3 | 519.5 |
+| The clock, network, audio and Bluetooth panels each opened and closed twice, 20 s later: private dirty | 264.5 | 220.4 | | |
+| The same: RSS | 444.4 | 398.3 | | |
 
-PSS moved with the other sealed runs on the laptop, which share the shell's libraries, so it is left out. At rest the saving is about 4 MiB on one screen and 14 on two, less than the 8 to 18 MiB (twice that on two screens) the audit expected: a card never shown had drawn nothing yet, and cost only its items. The bigger part is after use: on one screen the old shell kept about 64 MiB more than at rest once its panels had been opened and closed, the new one about 25 (the medians of each run's rise). On two screens, where the panels open on one, the runs went both ways for either shell.
+PSS moved with the other sealed runs on the laptop, which share the shell's libraries, so it is left out. At rest the saving is about 4 MiB on one screen and 14 on two, less than the 8 to 18 MiB (twice that on two screens) the audit expected: a card never shown had drawn nothing yet, and cost only its items. The bigger part is after use: on one screen the old shell kept about 64 MiB more than at rest once its panels had been opened and closed, the new one about 25 (the medians of each run's rise). On two screens, where the panels open on one, the two runs' rises were 4.3 and 27.9 MiB for the old shell and 6.3 and 42.7 for the new, so no saving after use is claimed there.
 
-What it costs is the opening: a card is made each time its panel opens. From the IPC call to the card's first frame (`WAYLAND_DEBUG`'s times, every opening of 4 runs pooled, 16 to 18 a panel), the median went from 64 to 90 ms for the clock (its month grid), from 73 to 80 ms for the weather and stayed within 2 ms for audio, network and Bluetooth; the fade in had as many frames as before. In this headless sway the battery, power, monitor and mobile data panels do not show, so they were not timed. No card is made ahead: if the clock's 25 ms are felt, making its card as the pointer comes to rest on it is the way back.
+**Opening, on the GPU.** Measured on 2026-12-06 on the P1's Intel GPU: a sealed headless sway drawing with GLES on its render node (the only one the run could see), the shell on it with Qt's threaded render loop and Mesa's shader cache warm, a warm-up run of each shell left out, then 2 runs of each, alternated. The time runs from the open call in the shell (an IPC target added to the test copies alone) to the card's first frame committed (`WAYLAND_DEBUG`), the median of 8 openings (16 for audio):
+
+| Card | Kept, as before | Made as it opens | |
+| :--- | ---: | ---: | :--- |
+| Clock | 13.6 ms | 24.4 ms | kept |
+| Audio | 10.2 | 12.3 | made as it opens |
+| Network | 10.5 | 11.4 | made as it opens |
+| Bluetooth | 9.7 | 11.1 | made as it opens |
+| Tooltip | 8.1 | 8.7 | kept |
+| Tray menu (a stub app) | 8.8 | 11.8 | kept: a real app also answers for its menu again at each opening |
+
+The other cards are 1 to 2 ms later, under the 5 ms kept for. Software drawing (pixman and llvmpipe, the first measure) had the clock 25 ms later and the rest within 2 ms. In this headless sway the battery, power, monitor and mobile data panels do not show, so they were not timed.
+
+**Switching panels.** Opening network while audio is open (as a click on its icon does), the frames drawn were recorded (wlroots' screencopy, every frame with damage). The old shell drew one frame with neither card (the old card went at once, the new card's window was up about 14 ms later), then network at once. Made as it opened, network was also there about 14 ms on, but faded in over some 130 ms after a blank frame, as the card did not know yet that it took another's place. Now the card knows before it shows, so it is there at once, and the bar gives it the place (and the old card goes) only once its window has drawn its first frame, or 100 ms on (`Ui/PanelSurface.qml`). Measured the same way, 8 switches each: the old shell drew a frame with neither card in all 8; now none does, network's card is up about 13 ms after the call, as before, and the old card goes about 1 ms after its first frame, so one frame shows both. That frame is the one visible change; side-by-side frames are in `~/Pictures/nova-preview/perf-bar-lazy/` on the P1.
 
 ## What could go further
 
