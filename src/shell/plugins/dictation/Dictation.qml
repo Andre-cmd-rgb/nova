@@ -2,7 +2,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pipewire
-import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -65,13 +64,17 @@ Item {
   // How loud the voice is, 0 to 1, for the wave.
   property real loud: 0
   property real wave: 0
-  // How far the wave swings: with the voice while listening, on its own after.
-  readonly property real swing: look === "listening" ? 0.18 + 0.62 * loud : 0.45
+  // How far the wave swings, a share of its height above its least (0.15):
+  // with the voice while listening, the loudest to its full height; on its
+  // own after.
+  readonly property real swing: look === "listening" ? 0.2 + 0.65 * loud : 0.45
 
   readonly property int barCount: 18
   readonly property int barWidth: Math.max(2, Style.space(3))
   readonly property int barGap: Math.max(2, Style.space(3))
   readonly property int rowHeight: card.rowHeight
+  // The pill, for its sizes.
+  readonly property Pill card: window.pill
   readonly property bool shown: phase !== "idle"
   // Drawn only while it holds the bottom of the screen: a message or the
   // volume's card takes the place for its moment, and the pill is back
@@ -535,129 +538,104 @@ Item {
     function downloadState(): string { return root.downloadState() }
   }
 
-  PanelWindow {
-    id: panel
-    visible: root.seen || card.opacity > 0
-    anchors.bottom: true
-    // Room for the widest pill and its pop; the pill sizes itself inside.
-    implicitWidth: Style.space(640)
-    implicitHeight: card.height + card.anchors.bottomMargin + Style.space(12)
-    color: "transparent"
-    WlrLayershell.namespace: "nova-dictation"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-    exclusionMode: ExclusionMode.Ignore
-    // Visual only: clicks go through to what is under it, and the keyboard
-    // stays with the window the words are for.
-    mask: Region {}
+  // Visual only: clicks go through it to what is under it, and the
+  // keyboard stays with the window the words are for.
+  PillWindow {
+    id: window
+    name: "nova-dictation"
+    shown: root.seen
+    pops: true
+    rowWidth: row.implicitWidth
 
-    Pill {
-      id: card
-      rowWidth: row.implicitWidth
-      anchors.horizontalCenter: parent.horizontalCenter
-      anchors.bottom: parent.bottom
-      anchors.bottomMargin: Bottom.foot
-      opacity: root.seen ? 1 : 0
-      scale: root.seen ? 1 : 0.88
-      transform: Translate {
-        y: root.seen ? 0 : Style.space(10)
-        Behavior on y { NumberAnimation { duration: Style.motion.pop; easing.type: Easing.OutCubic } }
-      }
+    Row {
+      id: row
+      anchors.centerIn: parent
+      height: card.rowHeight
+      spacing: card.gap
 
-      Behavior on opacity { NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic } }
-      Behavior on scale { NumberAnimation { duration: Style.motion.pop; easing.type: Easing.OutBack } }
-      // The row keeps its own width while the pill grows or shrinks to it,
-      // and the pill clips it rather than spill it during the change.
-      Behavior on width { NumberAnimation { duration: Style.motion.pop; easing.type: Easing.OutCubic } }
+      // A wave running through the bars: as tall as the voice while it
+      // listens, and on its own while the last words are worked out. At its
+      // tallest it is the pill's inkHeight, the volume card's speaker: one
+      // that filled the row made the pill look bigger than the volume's.
+      Item {
+        visible: root.look === "listening" && root.readying === "" || root.look === "transcribing"
+        width: root.barCount * root.barWidth + (root.barCount - 1) * root.barGap
+        height: root.rowHeight
 
-      Row {
-        id: row
-        anchors.centerIn: parent
-        height: card.rowHeight
-        spacing: card.gap
+        Repeater {
+          model: root.barCount
 
-        // A wave running through the bars: as tall as the voice while it
-        // listens, and on its own while the last words are worked out.
-        Item {
-          visible: root.look === "listening" && root.readying === "" || root.look === "transcribing"
-          width: root.barCount * root.barWidth + (root.barCount - 1) * root.barGap
-          height: root.rowHeight
+          Rectangle {
+            id: bar
+            required property int index
+            readonly property real value: 0.15 + root.swing * (0.5 + 0.5 * Math.sin(root.wave - bar.index * 0.55))
+            x: bar.index * (root.barWidth + root.barGap)
+            // In the middle, to the whole pixel: a bar half a pixel off is
+            // drawn a pixel taller, its ends blurred.
+            y: Math.round((parent.height - height) / 2)
+            width: root.barWidth
+            height: Math.max(root.barWidth, Math.round(bar.value * root.card.inkHeight))
+            radius: root.barWidth / 2
+            color: Commons.Color.accent
 
-          Repeater {
-            model: root.barCount
-
-            Rectangle {
-              id: bar
-              required property int index
-              readonly property real value: 0.15 + root.swing * (0.5 + 0.5 * Math.sin(root.wave - bar.index * 0.55))
-              x: bar.index * (root.barWidth + root.barGap)
-              anchors.verticalCenter: parent.verticalCenter
-              width: root.barWidth
-              height: Math.max(root.barWidth, Math.round(bar.value * root.rowHeight))
-              radius: root.barWidth / 2
-              color: Commons.Color.accent
-
-              Behavior on height { NumberAnimation { duration: Style.motion.follow; easing.type: Easing.OutQuad } }
-            }
+            Behavior on height { NumberAnimation { duration: Style.motion.follow; easing.type: Easing.OutQuad } }
           }
         }
+      }
 
-        // Square, the pill at its smallest.
-        Text {
-          visible: root.look === "done"
-          width: root.rowHeight
-          anchors.verticalCenter: parent.verticalCenter
-          horizontalAlignment: Text.AlignHCenter
-          textFormat: Text.PlainText
-          text: "󰄬"
-          font.family: Style.font.family
-          font.pixelSize: card.glyphSize
-          color: Commons.Color.accent
-        }
+      // A check once the words are in, in a pill the volume card's size.
+      Text {
+        visible: root.look === "done"
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: "󰄬"
+        font.family: Style.font.family
+        font.pixelSize: card.glyphSize
+        color: Commons.Color.accent
+      }
 
-        Text {
-          visible: root.look === "message" || root.look === "offer" || root.look === "downloading" || root.readying !== ""
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          text: root.readying !== "" ? "󰋋" : root.look === "downloading" ? "󰇚" : root.messageIcon
-          font.family: Style.font.family
-          font.pixelSize: card.glyphSize
-          color: Commons.Color.accent
-        }
+      Text {
+        visible: root.look === "message" || root.look === "offer" || root.look === "downloading" || root.readying !== ""
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.readying !== "" ? "󰋋" : root.look === "downloading" ? "󰇚" : root.messageIcon
+        font.family: Style.font.family
+        font.pixelSize: card.glyphSize
+        color: Commons.Color.accent
+      }
 
-        Text {
-          visible: root.look === "message" || root.look === "offer" || root.look === "downloading" || root.readying !== ""
-          width: Math.min(implicitWidth, card.wordsMax)
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          text: root.readying !== "" ? "Getting " + root.readying + " ready…"
-            : root.look !== "downloading" ? root.message
-            : (root.verifying ? "Checking the speech model" : "Downloading the speech model")
-          font.family: Style.font.family
-          font.pixelSize: card.wordsSize
-          color: Commons.Color.popups.text
-          elide: Text.ElideRight
-          maximumLineCount: 1
-        }
+      Text {
+        visible: root.look === "message" || root.look === "offer" || root.look === "downloading" || root.readying !== ""
+        width: Math.min(implicitWidth, card.wordsMax)
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.readying !== "" ? "Getting " + root.readying + " ready…"
+          : root.look !== "downloading" ? root.message
+          : (root.verifying ? "Checking the speech model" : "Downloading the speech model")
+        font.family: Style.font.family
+        font.pixelSize: card.wordsSize
+        color: Commons.Color.popups.text
+        elide: Text.ElideRight
+        maximumLineCount: 1
+      }
 
-        ProgressLine {
-          visible: root.look === "downloading" && !root.verifying
-          width: card.barLength
-          anchors.verticalCenter: parent.verticalCenter
-          ink: Commons.Color.popups.text
-          fraction: root.progress / 100
-        }
+      ProgressLine {
+        visible: root.look === "downloading" && !root.verifying
+        width: card.barLength
+        anchors.verticalCenter: parent.verticalCenter
+        ink: Commons.Color.popups.text
+        fraction: root.progress / 100
+      }
 
-        Text {
-          visible: (root.look === "message" || root.look === "offer") && root.hint !== ""
-            || root.look === "downloading" && !root.verifying
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          text: root.look === "downloading" ? root.progress + "%" : root.hint
-          font.family: Style.font.family
-          font.pixelSize: card.wordsSize
-          color: Util.alpha(Commons.Color.popups.text, 0.6)
-        }
+      Text {
+        visible: (root.look === "message" || root.look === "offer") && root.hint !== ""
+          || root.look === "downloading" && !root.verifying
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.look === "downloading" ? root.progress + "%" : root.hint
+        font.family: Style.font.family
+        font.pixelSize: card.wordsSize
+        color: Util.alpha(Commons.Color.popups.text, 0.6)
       }
     }
   }
