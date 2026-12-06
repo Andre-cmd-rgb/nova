@@ -225,19 +225,6 @@ units_that_fail() { # manager
   [ "$status" -eq 0 ]
 }
 
-# A user manager is started only where nothing of a real session answers:
-# no system bus, logind or user manager, as inside bin/seal, where
-# nova-verify runs the tests. On 12-04 one started beside a real session
-# loaded the installed units, and the session guard among them ended that
-# session. (The session's bus is test_helper's, one that is not there.)
-alone() {
-  [[ ! -e /run/dbus/system_bus_socket && ! -e /var/run/dbus/system_bus_socket ]] || return 1
-  [[ -z ${DBUS_SYSTEM_BUS_ADDRESS:-} && ${DBUS_SESSION_BUS_ADDRESS:-} == *nonexistent* ]] || return 1
-  ! timeout 5 busctl --system --no-pager status >/dev/null 2>&1 || return 1
-  ! timeout 5 loginctl --no-pager list-sessions >/dev/null 2>&1 || return 1
-  ! XDG_RUNTIME_DIR=/run/user/$(id -u) timeout 5 systemctl --user --no-pager is-system-running >/dev/null 2>&1 || return 1
-}
-
 # systemctl, to the test's own user manager.
 sc() { env -i XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" PATH=/usr/bin timeout 20 systemctl --user --no-pager "$@"; }
 
