@@ -363,29 +363,32 @@ words to find it by. An inline component (Privacy's `component Kind:
 Section`) is read where it is used. It does so ahead of time, not as
 Settings runs: `tools/settings-index` writes what it reads to
 `settings/search-index.json`, which is committed, and `SettingsIndex.qml`
-reads that file, once, a moment after the window opens. So a page added
-later, written as the others are, is found once `tools/settings-index` has
-run again, with nothing more to do; until it has,
-`tests/qml/settings-search-test.qml` fails, saying so. A row that says when
-it shows (`visible:`) comes after one that always shows. A label worked out
-as the page runs (a device's name) is not read, nor a button, nor a sheet,
-nor a row that asks a question or says there is nothing; the reader says
-what it left out and why, and `tests/qml/settings-search-test.qml` checks
-that every label and title the pages write is found, or left out, as often
-as it is written, and pins what is left out. A page whose rows all come as
-it runs names a command that lists them, as JSON with a `label` or a
-`description` (and a `section`) for each: `property var searchCommand:
-["nova-shortcuts", "--json"]` on its view; it is run once, with the
-reading, and its rows added as it answers (it runs under `timeout`: one
-that has not answered in five seconds is stopped with whatever it started,
-as is one still running when Settings unloads). A view that runs the
-command itself, as Keyboard Shortcuts does for the list it shows, hands its
-answer over (its `answered` signal, to `SettingsIndex.told()`), and the
-search takes the rows from that rather than run the command again. Should
-the pages not read at all, the search finds them by their names and other
-words, and says so once in the shell's log. A page's other words are its
-`settings.<page>` aliases in `menu.jsonc`, the very words the menu's search
-finds the page by: add one there, and both find it.
+reads that file, once, a moment after the window opens (17 ms of the UI
+thread, against 161 ms for reading the QML, then about 3 ms a key:
+[docs/performance.md](../../../docs/performance.md#settings-opening-searching-and-changing)).
+So a page added later, written as the others are, is found once
+`tools/settings-index` has run again, with nothing more to do; until it
+has, `tests/qml/settings-search-test.qml` fails, saying so. A row that says
+when it shows (`visible:`) comes after one that always shows. A label
+worked out as the page runs (a device's name) is not read, nor a button,
+nor a sheet, nor a row that asks a question or says there is nothing; the
+reader says what it left out and why, and
+`tests/qml/settings-search-test.qml` checks that every label and title the
+pages write is found, or left out, as often as it is written, and pins what
+is left out. A page whose rows all come as it runs names a command that
+lists them, as JSON with a `label` or a `description` (and a `section`) for
+each: `property var searchCommand: ["nova-shortcuts", "--json"]` on its
+view; it is run once, with the reading, and its rows added as it answers
+(it runs under `timeout`: one that has not answered in five seconds is
+stopped with whatever it started, as is one still running when Settings
+unloads). A view that runs the command itself, as Keyboard Shortcuts does
+for the list it shows, hands its answer over (its `answered` signal, to
+`SettingsIndex.told()`), and the search takes the rows from that rather
+than run the command again. Should the pages not read at all, the search
+finds them by their names and other words, and says so once in the shell's
+log. A page's other words are its `settings.<page>` aliases in
+`menu.jsonc`, the very words the menu's search finds the page by: add one
+there, and both find it.
 
 ### Welcome
 

@@ -180,6 +180,43 @@ Nova's own settings ranged from 45.0 to 47.8 between rounds, so neither change s
 
 Audit costs a system call only once something turns it on. On Nova nothing does: the P1's kernel log says `audit_enabled=0` from boot, auditd and journald's audit socket are off, and journald collects no audit messages.
 
+## Settings: opening, searching and changing
+
+Settings is a shell window that is unloaded when it closes, so everything it does as it opens it does again at every open, on the shell's UI thread: while it runs, the shell draws nothing.
+
+**What was wrong:**
+
+- **The search's index:** 300 ms after every open, Settings read `Panel.qml` and every page's QML and took them apart (`SettingsSearch.js`) to know what each page says. That was most of the open's UI-thread time, and it came again whatever was on the pages.
+- **Keyboard Shortcuts' list:** opened on that page, Settings ran `nova-shortcuts --json` twice, once for the page and once for the search.
+- **After each change:** Settings read the whole of `nova-settings state` again, some 300 processes, though a change to the window borders can alter only the appearance.
+
+**What changed:**
+
+- **The index is made ahead of time.** `tools/settings-index` runs the same `SettingsSearch.js` under Quickshell and writes `settings/search-index.json`, committed; Settings reads that file. `tests/qml/settings-search-test.qml` fails while the file is not what the pages' QML gives now, so a page's new row cannot be forgotten. The search finds the same: 861 searches (every page's name, every alias, every row's and section's label and option, each whole, in lower case, its first and last word and its first three letters) list the same rows in the same order before and after.
+- **Keyboard Shortcuts hands its list to the search** (`ShortcutsView`'s `answered`, `SettingsIndex.told()`), which runs the command only when the page has not.
+- **A change reads back only what it can alter.** `nova-settings state <section>...` reads those sections alone, and Settings names the ones a change's command can alter (`settings/StateSections.js`). Sections that depend on each other are read together: whatever `shell.json` makes (the bar, its clock, the lock's times, the night light, Do Not Disturb, Screen Time) after any change to `shell.json`, since switching Screen Time on also puts it on the bar. A command not named there has the whole read again, and so does every open.
+
+**How it was measured:** sealed (`bin/seal`: its own home, no session bus, offscreen Quickshell), on the P1 while other builds ran (a load average of 6 to 11), main's tree and this one back to back in the same run. The UI thread's time is its CPU time (`/proc/<pid>/task/<pid>/schedstat`) over the 2.5 s after `open()`; processes are counted in the seal's own PID namespace. Medians of 9 runs (15 for the command alone), with the default Hyprland config's 187 shortcuts.
+
+| | Before | After |
+|---|---|---|
+| Open on Wi-Fi: UI-thread time until idle | 127 ms | 51 ms |
+| The search's index, read | 161 ms (170 ms wall) | 17 ms (17 ms wall) |
+| The first key, the index not read yet | 155 ms | 37 ms |
+| Each key after it | 3.6 ms | 3.3 ms |
+| Open on Keyboard Shortcuts: `nova-shortcuts` runs | 2 | 1 |
+| Open on Keyboard Shortcuts: UI-thread time until idle | 1,888 ms (795 to 4,168, mostly rising from run to run) | 584 ms (462 to 670; the rest is the page's own work) |
+| A change of the window borders, read back | 171 ms, 315 processes | 22 ms, 44 processes |
+| A change of the lock's time, read back | 173 ms, 315 processes | 18 ms, 21 processes |
+| A change of what the lid does, read back | 155 ms, 315 processes | 45 ms, 44 processes |
+| `nova-settings state`, the whole | 172 ms, 314 processes | 154 ms, 313 processes (the same answer) |
+
+The sections alone, as a change reads them: `appearance` 19 ms (43 processes), `shell.json`'s six 16 ms (20), `battery` 34 ms (43), `performance` 13 ms (14), `displays` 13 ms (11), `time` 29 ms (23), `input` 20 ms (20), `apps` 145 ms (80: the list of default apps is most of the whole's time).
+
+What it costs: something changed outside Settings while it is open (a battery's health, a fingerprint reader plugged in) used to show at the next change of anything; now it shows at the next open, or the next change in its own section. The displays still follow Hyprland as they change.
+
+The bench is not in the tree: a QML file that opens Settings through its `Panel` as the shell does and reads those counters, and `nova-settings state` timed alone.
+
 ## CachyOS: what Nova takes and what it leaves
 
 | CachyOS | Nova | Why |
