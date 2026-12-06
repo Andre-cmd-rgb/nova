@@ -11,8 +11,8 @@ import "ColorText.js" as ColorText
 // and [controls] sections of the shell.toml Color reads; how long things
 // take to move is the shell's own. A size, a corner or a time is taken
 // from here, not written again as a number, and the pill at the bottom of
-// the screen is Ui/Pill.qml: tests/unit/shell/style-values.bats finds a
-// place that does otherwise.
+// the screen is Ui/Pill.qml, in a Ui/PillWindow.qml:
+// tests/unit/shell/style-values.bats finds a place that does otherwise.
 QtObject {
   id: style
 
@@ -244,8 +244,8 @@ QtObject {
     readonly property int panelPadding: style.spacingToken("panel-padding", 18)
     readonly property int popupPadding: style.spacingToken("popup-padding", 14)
     // The pill a little above the bottom of the screen, one row high, its
-    // pieces a gap apart: the dictation's and every card of the OSD, which
-    // are one size (Ui/Pill.qml).
+    // pieces a gap apart: the dictation's and every card of the OSD, each
+    // the volume card's size (Ui/Pill.qml).
     readonly property int pillPadding: style.spacingToken("pill-padding", 10)
     readonly property int pillRowHeight: style.spacingToken("pill-row-height", 22)
     readonly property int pillGap: style.spacingToken("pill-gap", 9)

@@ -28,6 +28,7 @@ PanelSeparator PanelSeparator.qml
 PanelSurface PanelSurface.qml
 PanelToolTip PanelToolTip.qml
 Pill Pill.qml
+PillWindow PillWindow.qml
 PluggedOutputs PluggedOutputs.qml
 PointerMoveGate PointerMoveGate.qml
 ProgressLine ProgressLine.qml
