@@ -176,45 +176,15 @@ power_path() {
   sed -n '/^gpu-wait)$/,/^  ;;$/p' "$POWER" | grep -q 'gpu_wait "${2:-}" || die'
 }
 
-# nova-power's look at the card's connectors, as root, run here by its own
-# functions: as_root and the card's readiness answered yes, fuser a stub that
-# names a holder of the card's display node when HOLDER is set. A probe is
-# "detect" written into a connector's status, as the kernel takes it.
-connectors_looked_at() {
-  local bin=$SCRATCH/bin card=$SCRATCH/sys/0000:01:00.0/drm/card0
-  mkdir -p "$bin" "$card/card0-DP-5" "$card/card0-HDMI-A-2" "$SCRATCH/dev/dri"
-  : >"$SCRATCH/dev/dri/card0"
-  printf '#!/bin/bash\n[[ -z ${HOLDER:-} ]] || echo "$HOLDER"\n' >"$bin/fuser"
-  chmod +x "$bin/fuser"
-  echo connected >"$card/card0-DP-5/status"
-  printf '\x00\xff\xff\xff\xff\xff\xff\x00' >"$card/card0-DP-5/edid"
-  echo disconnected >"$card/card0-HDMI-A-2/status"
-  (
-    PATH=$bin:$PATH SYS_PCI=$SCRATCH/sys DEV_DRI=$SCRATCH/dev/dri
-    NVIDIA_PCI=0000:01:00.0 GPU_PROBE=1
-    eval "$(sed -n -e '/^gpu_drm_nodes() {/,/^}$/p' -e '/^holders_of() {/,/^}$/p' \
-      -e '/^gpu_connector_probe() /p' -e '/^gpu_kms_held() {/,/^}$/p' \
-      -e '/^gpu_displays() {/,/^}$/p' -e '/^external_display_connected() {/,/^}$/p' "$POWER")"
-    as_root() { true; }
-    gpu_card_ready() { true; }
-    gpu_displays
-  )
-}
-
-@test "the card's connectors are asked first, unless the desktop holds its display node" {
-  run connectors_looked_at
-  [ "$status" -eq 0 ]
-  [ "$(cat "$SCRATCH/sys/0000:01:00.0/drm/card0/card0-DP-5/status")" = detect ]
-  [ "$(cat "$SCRATCH/sys/0000:01:00.0/drm/card0/card0-HDMI-A-2/status")" = detect ]
-}
-
-# A desktop holding the card asks the connectors itself at every plug, and our
-# probe, waiting behind its change of mode, held up that change's completion
-# for nvidia-drm's 3 s timeout and failed sleeps (gpu_displays).
-@test "a desktop holding the card's display node: its connectors read as they are, not asked" {
-  HOLDER=1628 run connectors_looked_at
-  [ "$status" -eq 0 ]
-  [ "$output" = DP-5 ]
-  [ "$(cat "$SCRATCH/sys/0000:01:00.0/drm/card0/card0-DP-5/status")" = connected ]
-  [ "$(cat "$SCRATCH/sys/0000:01:00.0/drm/card0/card0-HDMI-A-2/status")" = disconnected ]
+# The GPU's run, while the system goes to sleep or wakes, ends before it
+# reads anything: NVIDIA has put the card to sleep by then, and a run that
+# reached it held the lock of its connectors and failed the sleep after 20 s
+# (gpu_awake, which src/power/test/roundtrip.sh runs). It is in the script,
+# not an ExecCondition=, which would leave the event for nova-power-gpu.path
+# to start the run again at once, over and over.
+@test "the GPU's run ends at once while the system goes to sleep or wakes" {
+  [ "$(sed -n '/^gpu-auto)$/,/^  ;;$/p' "$POWER" | grep -v '^ *#' | sed -n 2p)" = '  gpu_awake || exit 0' ]
+  sed -n '/^gpu_awake() {/,/^}$/p' "$POWER" | grep -qxF '  systemctl is-active --quiet sleep.target || return 0'
+  sed -n '/^gpu_awake() {/,/^}$/p' "$POWER" | grep -qxF '  rm -f "$DGPU_EVENT"'
+  fails grep -q '^ExecCondition=' "$REPO_ROOT/src/power/systemd/nova-power-gpu.service"
 }

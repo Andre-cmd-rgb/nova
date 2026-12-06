@@ -11,6 +11,9 @@ ConditionPathExists=!/etc/nova/portable
 # .path for the rest of the boot: every display plugged in after it would go
 # unseen. A run takes the event first, so none runs it again for nothing.
 StartLimitIntervalSec=0
+# A run started while the system goes to sleep or wakes ends at once and
+# takes its event (nova-power's gpu_awake): an ExecCondition= here would
+# leave the event, and the .path would start the run again, over and over.
 
 [Service]
 Type=oneshot

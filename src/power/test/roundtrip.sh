@@ -78,9 +78,13 @@ gpu_retry_at_logout() { echo "at logout $1" >>"$T/retry"; }
 # "may start it" where the call could have started the daemon.
 # A stub of systemctl further down hands back this one when it is done.
 PPD_UP=1 PPD_STATE=$T/ppd-state.ini
+# A sleep under way is sleep.target active: never, unless a check says so.
+SLEEPING=0
 ppd_systemctl() {
   systemctl() {
-    if [[ $* == "is-active --quiet power-profiles-daemon.service" ]]; then ((PPD_UP)); else command systemctl "$@"; fi
+    if [[ $* == "is-active --quiet power-profiles-daemon.service" ]]; then ((PPD_UP))
+    elif [[ $* == "is-active --quiet sleep.target" ]]; then ((SLEEPING))
+    else command systemctl "$@"; fi
   }
 }
 ppd_systemctl
@@ -1288,6 +1292,67 @@ chk "  with them, no wait"                 "$(acted)" "probe card0-DP-5,probe ca
 rm -rf "${SYS_PCI:?}/$NVIDIA_PCI"; gpu_displays >/dev/null
 chk "  nor for a card off the bus"         "$(acted)" ""
 as_root() { return 1; }
+
+# Not on a card the desktop draws on: it asks the connectors itself at every
+# plug, our probe waiting behind its change of mode held that change up for
+# nvidia-drm's 3 s timeout, and the kernel shows an EDID under the same lock.
+# The holders of the card's display node as fuser names them (CARD_HOLDERS),
+# each EDID read put down, and Hyprland's environment as root reads it.
+fuser() { [[ $1 != "$DEV_DRI/card0" ]] || echo "${CARD_HOLDERS:-}"; }
+od() { local file=${*: -1}; file=${file%/edid}; echo "edid ${file##*/}" >>"$T/acted"; command od "$@"; }
+hyprland() { # pid, its AQ_DRM_DEVICES or - for none
+  mkdir -p "$PROC_DIR/$1"; echo Hyprland >"$PROC_DIR/$1/comm"
+  if [[ $2 == - ]]; then printf 'HOME=/home/a\0'; else printf 'HOME=/home/a\0AQ_DRM_DEVICES=%s\0LANG=C' "$2"; fi >"$PROC_DIR/$1/environ"
+}
+mkdir -p "$DEV_DRI" "$PROC_DIR/1" "$PROC_DIR/814"; : >"$DEV_DRI/card0"; : >"$DEV_DRI/card1"; ln -s card1 "$DEV_DRI/igpu"
+echo systemd >"$PROC_DIR/1/comm"; echo systemd-logind >"$PROC_DIR/814/comm"
+as_root() { return 0; }
+probe_lib=$(declare -f gpu_connector_probe)
+gpu_connector_probe() { echo "probe ${1##*/}" >>"$T/acted"; }
+asked="probe card0-DP-5,edid card0-DP-5,probe card0-DP-6,edid card0-DP-6,probe card0-HDMI-A-2"
+connectors connected no-edid
+# The P1 with a monitor on the card: the desktop started on it as well
+# (nova-hw-desktop-gpus).
+hyprland 1393 "$DEV_DRI/igpu:$DEV_DRI/card0"; CARD_HOLDERS=1393
+chk "the desktop drawing on the card: its displays as the kernel has them" "$(gpu_displays | paste -sd' ')" "DP-5 DP-6"
+chk "  none asked, no EDID read"           "$(acted)" ""
+# A laptop whose desktop is pinned to the integrated card: systemd, logind
+# and aquamarine hold the discrete card's node all session, drawing nothing
+# there (fact 48), and nothing else asks its connectors.
+hyprland 1393 "$DEV_DRI/igpu"; CARD_HOLDERS="1 814 1393"
+chk "the card's node held, the desktop on another card: asked" "$(gpu_displays | paste -sd' ')" "DP-5"
+chk "  each, and each EDID read"           "$(acted)" "$asked"
+CARD_HOLDERS="1 814"
+gpu_displays >/dev/null
+chk "  as with no desktop among them"      "$(acted)" "$asked"
+# A desktop with no AQ_DRM_DEVICES takes every card, this one too.
+hyprland 1393 -; CARD_HOLDERS="1 814 1393"
+chk "a desktop on every card draws on this one" "$(gpu_displays | paste -sd' ')" "DP-5 DP-6"
+chk "  none asked"                         "$(acted)" ""
+# A status read beside the desktop before its own asking has caught up (a
+# monitor unplugged, still "connected" there) keeps the card no longer than
+# the desktop does: the run at its logout asks again.
+on_ac_was=$(declare -f on_ac); on_ac() { return 1; }
+gpu_connector_probe() { echo "probe ${1##*/}" >>"$T/acted"; echo disconnected >"$1/status"; }
+hyprland 1393 "$DEV_DRI/igpu:$DEV_DRI/card0"; CARD_HOLDERS=1393
+connectors connected; echo DP-5 >"$DGPU_DISPLAY"
+out=$(QUIET=1 gpu_off; echo "kept for $GPU_KEPT_FOR")
+chk "an old status beside the desktop keeps the card" "$out" "kept for DP-5"
+CARD_HOLDERS=''
+QUIET=1 gpu_off >/dev/null
+chk "  until the desktop ends: asked, and the card goes" "$(acted)" "probe card0-DP-5,probe card0-DP-6,probe card0-HDMI-A-2,stop-services,unload,remove"
+eval "$on_ac_was"; eval "$probe_lib"; as_root() { return 1; }; unset -f fuser od
+rm -rf "${SYS_PCI:?}/$NVIDIA_PCI" "$DGPU_DISPLAY" "$T/retry"; rm -r "${PROC_DIR:?}" "${DEV_DRI:?}"; acted >/dev/null
+
+# The GPU's run while the system goes to sleep or wakes: none, and its event
+# taken, or nova-power-gpu.path would start it again at once, over and over.
+SLEEPING=1; : >"$DGPU_EVENT"
+chk "a run while the system sleeps or wakes: none" "$(QUIET=1 gpu_awake || echo none)$(acted)" "none"
+chk "  its event taken"                    "$([[ -e $DGPU_EVENT ]] && echo left)" ""
+SLEEPING=0; : >"$DGPU_EVENT"
+chk "  awake, it goes"                     "$(QUIET=1 gpu_awake && echo goes)" "goes"
+chk "  the event left for it"              "$([[ -e $DGPU_EVENT ]] && echo left)" "left"
+rm -f "$DGPU_EVENT"
 
 # On battery with a monitor on it: the card stays, and no step of taking it
 # off is begun (NVIDIA's daemons stopped would be stopped for nothing, every

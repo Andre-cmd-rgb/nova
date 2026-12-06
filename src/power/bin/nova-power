@@ -778,17 +778,28 @@ DGPU_HELD=/run/nova-power.dgpu-held
 # the card, which a run that may unload it does anyway. A writeback connector
 # is never asked.
 #
-# Not while a program holds the card's display node (gpu_kms_held): that is
-# the desktop drawing on a display there, which asks the connectors itself at
-# every plug, and whose asking changes the kernel's state with a "change" that
-# runs this again. Our probe would only get in its way. It takes the kernel's
-# lock of the card's connectors and waits there for the desktop's change of
-# mode, and nvidia-drm hands that change's completion over behind the same
-# lock: the desktop then froze for the driver's 3 s timeout at every plug,
-# unplug and wake (`Flip event timeout on head 0`, 2026-12-06). At a sleep it
-# was worse: a probe that reached the card after the driver had put it to sleep
-# waited there, the lock held, and the desktop asking for a connector could not
-# be frozen, so the sleep failed after 20 s and was tried again.
+# Not on a card the desktop draws on itself (gpu_desktop_on_card): it asks
+# the card's connectors at every plug, and a status its asking changes sends
+# a "change" that runs this again. Our probe would only get in its way. It
+# takes the kernel's lock of the card's connectors and waits there behind the
+# desktop's change of mode, and nvidia-drm hands that change's completion
+# over behind the same lock: the desktop then froze for the driver's 3 s
+# timeout at every plug, unplug and wake (`Flip event timeout on head 0`,
+# 2026-12-06). There each connector's status is read as the kernel has it,
+# and its EDID is not: the kernel takes the same lock to show it, and a
+# reader waiting there at a sleep left the sleep failing after 20 s, as a
+# probe did. A connected one counts, EDID or not: the desktop holds the card
+# for its display until logout (fact 63), so a travel hub's empty converter
+# counted there keeps nothing on that was not on already, and a status read
+# before the desktop's own asking lasts no longer than the desktop does (the
+# run at its logout asks again).
+#
+# Only the desktop's taking the card counts, not a holder of its node:
+# systemd, logind and aquamarine hold that node all session on a card the
+# desktop never draws on (gpu_consumers), and with nobody asking there the
+# state the kernel keeps goes old, which once had a card taken off the bus
+# under a lit monitor. A desktop switched away to another VT asks again when
+# it is back.
 #
 # The connectors are there once nvidia_drm has registered the card. At boot
 # nova-power.service starts while udev may still be loading the driver (on
@@ -821,16 +832,47 @@ gpu_card_ready() {
   [[ $GPU_SETTLE == settled ]] || gpu_registered
 }
 gpu_connector_probe() { echo detect >"$1/status" 2>/dev/null; }
-gpu_kms_held() {
-  local nodes
+# Whether the desktop draws on the card: a Hyprland holding its display node
+# that was started on it, its AQ_DRM_DEVICES naming the card, or unset, when
+# Hyprland takes every card. Hyprland's own environment, as root reads it.
+gpu_desktop_on_card() {
+  local nodes pid comm var list entry node
+  local -a entries
   mapfile -t nodes < <(gpu_drm_nodes card)
-  [[ -n $(holders_of "${nodes[@]}") ]]
+  ((${#nodes[@]})) || return 1
+  for pid in $(holders_of "${nodes[@]}"); do
+    comm=''
+    read -r comm <"$PROC_DIR/$pid/comm" 2>/dev/null || true
+    [[ $comm == Hyprland ]] || continue
+    list='' var=''
+    { while IFS= read -r -d '' var || [[ -n $var ]]; do
+      if [[ $var == AQ_DRM_DEVICES=* ]]; then list=${var#*=}; fi
+      var=''
+    done <"$PROC_DIR/$pid/environ"; } 2>/dev/null || continue
+    [[ -n $list ]] || return 0
+    IFS=: read -ra entries <<<"$list"
+    for entry in "${entries[@]}"; do
+      [[ -n $entry ]] || continue
+      entry=$(readlink -f -- "$entry") || continue
+      for node in "${nodes[@]}"; do
+        [[ $entry == "$(readlink -f -- "$node")" ]] && return 0
+      done
+    done
+  done
+  return 1
 }
+# Whether external_display_connected reads a connected connector's EDID: not
+# on a card the desktop draws on (gpu_displays).
+READ_EDID=1
 gpu_displays() {
-  local card connector name probe=0
+  local card connector name probe=0 READ_EDID=1
   [[ -n $NVIDIA_PCI ]] || return 0
   gpu_card_ready || true
-  if as_root && ((GPU_PROBE)) && ! gpu_kms_held; then probe=1; fi
+  if gpu_desktop_on_card; then
+    READ_EDID=0
+  elif as_root && ((GPU_PROBE)); then
+    probe=1
+  fi
   for card in "$SYS_PCI/$NVIDIA_PCI/drm/"card*; do
     [[ -d $card && ${card##*/} =~ ^card[0-9]+$ ]] || continue
     for connector in "$card/${card##*/}"-*; do
@@ -856,8 +898,10 @@ gpu_displays() {
 # kernel gives a connected connector without an EDID modes of its own
 # (1024x768). Both files are the kernel's copies, read with no probe of the
 # display; the card's own are filled in by gpu_connector_probe first, as
-# root. A writeback connector shows the display engine's own picture back to
-# a program, with no monitor on it. A card off the bus has no connectors to
+# root. On a card the desktop draws on, the status alone (READ_EDID): the
+# kernel shows the EDID under the lock of the card's modes. A writeback
+# connector shows the display engine's own picture back to a program, with
+# no monitor on it. A card off the bus has no connectors to
 # read, so on the P1 Gen 4i, whose USB-C ports carry the discrete card's
 # outputs, a monitor there shows only while that card is on the bus (a plug
 # into USB-C brings it back to look, gpu_look_for_display).
@@ -871,6 +915,7 @@ external_display_connected() { # [connector folder...]
     state=''
     read -r state <"$connector/status" 2>/dev/null
     [[ $state == connected ]] || continue
+    ((READ_EDID)) || return 0
     header=$(od -An -tx1 -N8 "$connector/edid" 2>/dev/null)
     [[ ${header//[[:space:]]/} == 00ffffffffffff00 ]] && return 0
   done
@@ -1387,6 +1432,22 @@ gpu_auto() {
   else
     gpu_apply || true
   fi
+}
+
+# Whether the GPU's run may go (gpu-auto, before anything else): not while
+# the system goes to sleep or wakes (sleep.target active). NVIDIA puts the
+# card to sleep before userspace is frozen, and a run that reached the card
+# then waited in the driver with the lock of its connectors held: the sleep
+# failed after 20 s, twice on 2026-12-06. The event is taken, not left:
+# nova-power-gpu.path would start the run again at once, over and over,
+# until systemd failed the .path for the rest of the boot (which is why no
+# ExecCondition= in the unit does this). nova-power.service runs the whole
+# policy after the wake.
+gpu_awake() {
+  systemctl is-active --quiet sleep.target || return 0
+  rm -f "$DGPU_EVENT"
+  note "the system is going to sleep or waking: the policy's run after the wake looks at the dGPU"
+  return 1
 }
 
 # `gpu-off` and `gpu-toggle`, by hand. A display on the card keeps it, by
@@ -2639,6 +2700,7 @@ gpu-auto)
   # It also catches a plug event that was lost: one that lands as an `auto`
   # run finishes is merged into it by systemd and never applied, and then the
   # whole policy, not the GPU alone, is on the wrong side until the next edge.
+  gpu_awake || exit 0
   if on_ac; then source_now=ac; else source_now=battery; fi
   source_last=''
   [[ -r $POWER_SOURCE_STATE ]] && read -r source_last <"$POWER_SOURCE_STATE"
