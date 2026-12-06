@@ -1,5 +1,5 @@
 #!/bin/sh
-# busctl as Commons/picture-copy.sh asks NetworkManager whether the
+# busctl as nova-picture-copy asks NetworkManager whether the
 # connection is metered: not ("u 2"); asked anything else, it fails.
 case " $* " in
   *" Metered "*) echo "u 2" ;;

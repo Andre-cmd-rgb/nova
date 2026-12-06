@@ -25,8 +25,8 @@ A picture a sender names as a file (its app icon, an image) is shown from
 the toast's own copy in the state folder, once `files.sh` has made it, and
 never read where the sender put it: the file may be a pipe, which would
 stall every picture the shell loads and its quit. `files.sh` copies it with
-`Commons/picture-copy.sh`, the shell's one copy of a picture another program
-names: a regular file alone, looked at without opening it and opened
+`nova-picture-copy` (through `Commons/picture-copy.sh`'s `copy`), the shell's
+one copy of a picture another program names: a regular file alone, looked at without opening it and opened
 without waiting (a lease or a pipe stops nothing), read within 1 s and 5 MiB
 at most, as a picture that names no other file (a PNG, JPEG, GIF, WebP, BMP,
 TIFF or XPM as it is, when its header says it is 512 px a side at most,

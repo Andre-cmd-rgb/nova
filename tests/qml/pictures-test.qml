@@ -1,6 +1,6 @@
 // stub: bin/curl curl
 // stub: bin/busctl unmetered
-// warns: /nonexistent/bash
+// warns: /nonexistent/nova-picture-copy
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -316,11 +316,11 @@ ShellRoot {
   function unstarted() {
     const key = Plan.key(Plan.plan(sent + "/photo.svg"), "unstarted")
     const began = Date.now()
-    Pictures.program = "/nonexistent/bash"
+    Pictures.program = "/nonexistent/nova-picture-copy"
     asking = [photo("unstarted")]
     when(() => Pictures.made[key] !== undefined, "a run that cannot start is answered", () => {
       const took = Date.now() - began
-      Pictures.program = "bash"
+      Pictures.program = "nova-picture-copy"
       check(Pictures.made[key] === "" && took >= 1900, "a run that cannot start is tried again, and its jobs refused after the third (" + took + " ms)")
       asking = []
       thumbs()
@@ -423,10 +423,10 @@ ShellRoot {
   function alone() {
     const keys = ["a", "b", "c"].map(version => photoKey("alone " + version))
     runs = []
-    Pictures.program = "/nonexistent/bash"
+    Pictures.program = "/nonexistent/nova-picture-copy"
     asking = ["a", "b", "c"].map(version => photo("alone " + version))
     when(() => runs.length >= 2, "a run that cannot start is tried again", () => {
-      Pictures.program = "bash"
+      Pictures.program = "nova-picture-copy"
       check(runs[0] === 3 && runs[1] === 1, "a run of three that cannot start is tried again a job at a time (" + runs.join(" ") + ")")
       when(() => keys.every(key => Pictures.made[key] !== undefined), "the three are answered", () => {
         check(keys.every(key => Pictures.made[key] !== "") && runs.slice(1).every(n => n === 1), "  and each copied in a run of its own")

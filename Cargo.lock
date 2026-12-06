@@ -57,6 +57,10 @@ name = "nova-memory-pressure"
 version = "1.0.0"
 
 [[package]]
+name = "nova-picture-copy"
+version = "1.0.0"
+
+[[package]]
 name = "nova-powerd"
 version = "1.0.0"
 

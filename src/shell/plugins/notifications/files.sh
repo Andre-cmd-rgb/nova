@@ -39,7 +39,7 @@ TOAST_ROOM=256
 
 # The pictures <from>, copied to <to>, saying "ok <to>" or "no <to>" for
 # each (Notes.refusedCopies). A sender names the file, which may grow, block,
-# be a pipe or an SVG that names one: picture-copy.sh takes a regular file
+# be a pipe or an SVG that names one: nova-picture-copy takes a regular file
 # alone, read within 1 s and 5 MiB at most, as a picture that names no other
 # file (an SVG drawn as a PNG), for a toast's room (one past twice it a side
 # drawn no larger, one past 16384 by 16384 refused), and only then does it

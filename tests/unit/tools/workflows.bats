@@ -201,7 +201,7 @@ STRICT_TESTS=(
   "tests/unit/shell/alloc.bats|rust quickshell sway mesa" # quickshell links jemalloc; sway, and mesa's llvmpipe, draw the shell's shaders
   "tests/unit/shell/indicator-status.bats|rust"
   "tests/unit/shell/join-enterprise.bats|" # no package: a TMPDIR not below /tmp
-  "tests/unit/shell/picture-copy.bats|libvips libheif" # an AVIF's thumbnail, drawn by vips through libheif
+  "tests/unit/shell/picture-copy.bats|libvips libheif rust" # an AVIF's thumbnail, drawn by vips through libheif; cargo builds nova-picture-copy
   "tests/unit/sleep/report.bats|rust"
   "tests/unit/theme/cursor.bats|librsvg xorg-xcursorgen hyprcursor libarchive"
   "tests/unit/theme/wallpapers-render.bats|libvips"

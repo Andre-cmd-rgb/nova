@@ -158,14 +158,14 @@ depends=(
   libnotify      # notify-send
   libpulse       # pactl
   libqalculate   # qalc, the sums and conversions in the menu's search and the Calculator
-  librsvg        # rsvg-convert: an SVG another program names, drawn as a PNG for the shell in nova-sandboxed (Commons/picture-copy.sh)
+  librsvg        # rsvg-convert: an SVG another program names, drawn as a PNG for the shell in nova-sandboxed (nova-picture-copy)
   libxkbcommon   # xkbcli, for the keyboard layout widget and nova shortcuts
   lua            # nova shortcuts and Super+K's list read the Hyprland config with it
   mise
   perl           # nova-menu-select, clipboard capture
   procps-ng      # pgrep, pkill
   psmisc         # fuser, for nova-power
-  python         # Commons/picture-copy.sh opens a file another program names without waiting on it (O_PATH, O_NONBLOCK)
+  python         # no script of Nova's runs it since nova-picture-copy took Commons/picture-copy.sh's Python; kept so an update removes nothing
   socat          # Hyprland event socket
   systemd
   util-linux     # setpriv, flock, rfkill, logger, prlimit
