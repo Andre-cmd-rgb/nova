@@ -16,12 +16,14 @@ import "lib"
 // the lid's binding and nova-system-sleep-lock), on a headless sway with one
 // screen, and the fingerprint reader's tries after a wake:
 //
-//   - the screens settled (none come or gone for the 500 ms an ordinary
-//     lock waits): the compositor is asked at once, and the lock is secure;
+//   - the screens settled (none come or gone for the last 500 ms): the
+//     compositor is asked at once, and the lock is secure; an ordinary lock
+//     too;
 //   - a screen just come or gone (a dock unplugged as the lid shuts): it
 //     waits for them as any lock does, and asks after;
-//   - an ordinary lock waiting for them: cut short where they have settled,
-//     not where one has just moved;
+//   - a lock waiting for them is asked for the moment they have been quiet
+//     for 500 ms, not 500 ms after it was asked; screens that go on moving
+//     hold it back no longer than 500 ms from the ask;
 //   - after a wake, a reader that fails at once (gone from the bus, coming
 //     back) is tried again within a second, 250 ms first, and those
 //     failures count for nothing after the wake's seconds: the first quick
@@ -30,7 +32,9 @@ import "lib"
 //
 // A screen's coming or going is the service's own screensMoved(), which
 // Quickshell's screens changing calls (lock-screens-test.qml moves real
-// ones), and the wake's seconds its Timer, stopped here for their end. The
+// ones); the end of their quiet time and of the wait from the ask are their
+// Timers, stopped and run here at once; and the wake's seconds its Timer,
+// stopped here for their end. The
 // boot's first unlock is marked done and the stranded-lock helper says
 // none was left, so the service starts with the session open. What it runs
 // as it locks and unlocks (logind's hint, the screens' wake) are stubs.
@@ -109,18 +113,42 @@ ShellRoot {
   function cutShort() {
     service.screensQuiet.stop()
     service.lockSession(false)
-    check(service.settleTimer.running && !service.compositorLock.locked, "an ordinary lock waits for the screens")
+    check(service.compositorLock.locked && !service.waiting && !service.settleTimer.running,
+      "an ordinary lock, the screens settled, is asked for at once too")
+    unlockThen(quiet)
+  }
+
+  // Waiting for screens that moved, the compositor is asked as they go
+  // quiet (screensQuiet's end, run here at once), with the 500 ms from the
+  // ask still to run: never a fresh 500 ms of its own.
+  function quiet() {
+    service.screensMoved()
+    service.lockSession(false)
+    check(service.waiting && service.settleTimer.running && !service.compositorLock.locked,
+      "an ordinary lock just after the screens moved waits for them")
     service.lockBeforeSleep()
-    check(!service.settleTimer.running && service.compositorLock.locked,
-      "a lock before a sleep cuts that wait short, the screens settled")
-    unlockThen(() => {
-      test.service.lockSession(false)
-      test.service.screensMoved()
-      test.service.lockBeforeSleep()
-      test.check(test.service.settleTimer.running && !test.service.compositorLock.locked,
-        "and not where a screen has just come or gone")
-      test.unlockThen(test.fingerprintTries)
-    })
+    check(service.waiting && !service.compositorLock.locked,
+      "a lock before a sleep does not cut that wait short, a screen just come or gone")
+    service.screensQuiet.stop()
+    service.screensQuiet.triggered()
+    check(service.compositorLock.locked && !service.waiting && !service.settleTimer.running,
+      "the screens quiet: the compositor is asked then, not 500 ms after the lock was")
+    unlockThen(stillMoving)
+  }
+
+  // Screens that go on moving (a dock that keeps coming and going) hold the
+  // lock back no longer than the 500 ms from the ask (its end, run here at
+  // once).
+  function stillMoving() {
+    service.screensMoved()
+    service.lockSession(false)
+    service.screensMoved()
+    check(!service.compositorLock.locked && service.screensQuiet.running, "the screens still moving: the lock waits")
+    service.settleTimer.stop()
+    service.settleTimer.triggered()
+    check(service.compositorLock.locked && !service.waiting,
+      "  for 500 ms from the ask at most, a screen up")
+    unlockThen(fingerprintTries)
   }
 
   function fingerprintTries() {

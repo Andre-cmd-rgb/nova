@@ -108,8 +108,8 @@ Item {
   // ---------------------------------------------------------------- locking
 
   // A lock starts with an empty field and the time to dark running
-  // (screenOffAfter), and the compositor is asked once the screens have
-  // settled. Without the
+  // (screenOffAfter), and the compositor is asked at once where the screens
+  // have settled, and otherwise once they have (waitForScreens). Without the
   // password's PAM file nothing could open it, so none is taken.
   //
   // The boot's own lock (`atBoot`) does not wait where one screen is up and
@@ -117,7 +117,7 @@ Item {
   // about as the lock starts, which nothing has done yet at boot, and until
   // the lock is up the boot goes on looking black (the bar and the desktop
   // wait for it: Commons/BootLock.qml).
-  function lockSession(atBoot, beforeSleep) {
+  function lockSession(atBoot) {
     if (!password.pamReady) {
       note("lock-denied: missing-pam")
       return false
@@ -126,8 +126,8 @@ Item {
     wanted = true
     blankTimer.arm()
     note("lock-requested")
-    if (atBoot === true && (Quickshell.screens || []).length === 1 && screensUp() === 1) askCompositor()
-    else if (beforeSleep === true && screensSettled()) askCompositor()
+    if (atBoot === true && (Quickshell.screens || []).length === 1 && screensUp() === 1) takeLock()
+    else if (screensSettled()) takeLock()
     else waitForScreens()
     Qt.callLater(fingerprint.recheck)
     return true
@@ -135,17 +135,13 @@ Item {
 
   // The lock as the computer is about to sleep: the lid shut with no other
   // display (nova-system-lid-close), or logind's PrepareForSleep
-  // (nova-system-sleep-lock). Where the screens have already settled, the
-  // compositor is asked at once, not after the 500 ms they are otherwise
-  // given: half of the time from the lid shutting to the sleep. A lock
-  // already waiting for them stops waiting, once they have settled. A dock
-  // unplugged as the lid shuts moves them, and gets the wait.
+  // (nova-system-sleep-lock). It is any lock: asked at once where the
+  // screens have settled. A lock already waiting for them is asked now
+  // where they have settled since (askCompositor), rather than at the next
+  // look. A dock unplugged as the lid shuts moves them, and gets the wait.
   function lockBeforeSleep() {
-    if (!locked) return lockSession(false, true)
-    if (waiting && settling.running && screensSettled()) {
-      settling.stop()
-      askCompositor()
-    }
+    if (!locked) return lockSession(false)
+    askCompositor()
     return true
   }
 
@@ -168,11 +164,18 @@ Item {
   // the next lock no more than the wait any lock has.
   property Timer screensQuiet: Timer {
     interval: settling.interval
+    // A lock waiting for the screens is asked for as they settle.
+    onTriggered: if (service.waiting) service.askCompositor()
   }
 
-  // Screens come and go around a lid or a dock. The compositor is asked
-  // 500 ms after the lock starts, and then only once there is a real screen,
-  // looked for every 100 ms and whenever the screens change.
+  // Screens come and go around a lid or a dock. A lock asked for while
+  // they move waits for them to settle: the moment none has come or gone
+  // for 500 ms (screensQuiet's end), or a screen known but not up yet comes
+  // up (looked for every 100 ms), never a fresh 500 ms of its own. Screens
+  // that go on moving hold it back no longer than 500 ms from the ask
+  // (settling), the wait every lock once had. It is never asked with no
+  // real screen up: then it waits for one, looked for every 100 ms and
+  // whenever the screens change.
   function waitForScreens() {
     waiting = true
     if (!settling.running) note("lock-pending: screen-stabilizing")
@@ -181,15 +184,22 @@ Item {
   }
 
   function askCompositor() {
-    if (!wanted || session.locked || session.secure || settling.running) return
+    if (!wanted || session.locked || session.secure) return
     if (screensUp() > 0) {
-      stopWaiting()
-      session.locked = true
+      if (screensSettled() || !settling.running) takeLock()
       return
     }
     if (!waiting || last.event !== "lock-pending: no-real-screen") note("lock-pending: no-real-screen")
     waiting = true
     if (!polling.running) polling.start()
+  }
+
+  // The compositor asked for the lock, over the screens up; the callers
+  // have made sure there is one.
+  function takeLock() {
+    if (!wanted || session.locked || session.secure) return
+    stopWaiting()
+    session.locked = true
   }
 
   function stopWaiting() {
@@ -880,8 +890,8 @@ Item {
       return "ok"
     }
 
-    // The same lock just before a sleep, with no wait for the screens to
-    // settle (lockBeforeSleep).
+    // The same lock just before a sleep; a lock waiting for the screens is
+    // asked for now, where they have settled (lockBeforeSleep).
     function now(): string {
       if (!password.pamReady) return "missing-pam"
       service.lockBeforeSleep()
