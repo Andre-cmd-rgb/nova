@@ -127,13 +127,15 @@ jobs:
           # (tests/unit/cli/font-set.bats).
           # acl: setfacl, for a hardware profile's file given an ACL
           # (tests/unit/hardware/profiles.bats).
+          # libqalculate: qalc, which the sums the shell works out itself are
+          # checked against (tests/qml/calculator-quick-test.qml).
           # multilib, as well: nova depends on nothing in it
           # (tests/unit/cli/update-apply.bats).
           printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >>/etc/pacman.conf
           pacman -Syu --noconfirm --needed git sudo shellcheck actionlint bats parallel jq lua rust qt6-declarative \
             quickshell ttf-jetbrains-mono-nerd noto-fonts sway grim mesa gnome-keyring glib2 libsecret socat libpulse tzdata dbus gtk3 cmark-gfm \
             archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips libheif rsync shared-mime-info zram-generator pipewire-audio uwsm polkit python wireplumber \
-            fontconfig gtest hyprutils libxml2 acl
+            fontconfig gtest hyprutils libxml2 acl libqalculate
           # en_US.UTF-8, as the image has the C locales alone: one whose
           # [0-9a-f] takes other digits (tests/unit/cli/patch-ram.bats), whose
           # order is not C's (tests/unit/hardware/profiles.bats), and whose a-z

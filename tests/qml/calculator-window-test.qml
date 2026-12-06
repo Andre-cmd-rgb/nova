@@ -9,9 +9,11 @@ import Quickshell.Io
 import "plugins/calculator" as Calculator
 
 // The Calculator's window, with a stand-in qalc: opened on a sum, its
-// answer shown under it as typed, = and = again, Error, the keyboard, the
-// angle's unit, Ctrl+C and Ctrl+V, the history and what else is kept, read
-// back by the next opening, and Esc.
+// answer shown under it as typed, plain arithmetic's without qalc, the
+// rest's from the qalc that stays while the window is open, gone with it;
+// = and = again, Error, the keyboard, the angle's unit, Ctrl+C and Ctrl+V,
+// the history and what else is kept, read back by the next opening, and
+// Esc.
 ShellRoot {
   id: test
 
@@ -35,12 +37,22 @@ ShellRoot {
 
   FileView { id: callsFile; path: test.home + "/stub-calls"; blockAllReads: true; printErrors: false }
   FileView { id: runsFile; path: test.home + "/qalc-calls"; blockAllReads: true; printErrors: false }
+  FileView { id: startsFile; path: test.home + "/qalc-starts"; blockAllReads: true; printErrors: false }
+  FileView { id: procFile; blockAllReads: true; printErrors: false }
   FileView { id: keptFile; path: test.kept; blockAllReads: true; printErrors: false }
   FileView { id: clipboard; path: test.home + "/clipboard"; blockWrites: true; printErrors: false }
 
   function lines(file) {
     file.reload()
     return file.text().trim().split("\n").filter(Boolean)
+  }
+
+  // Whether process <pid> runs: it is there, and not a zombie.
+  function runs(pid) {
+    procFile.path = "/proc/" + pid + "/stat"
+    procFile.reload()
+    const stat = procFile.text()
+    return stat !== "" && !/\) Z /.test(stat)
   }
 
   function key(code, text, modifiers) {
@@ -95,11 +107,10 @@ ShellRoot {
   }
 
   function previewed() {
-    const runs = lines(runsFile)
-    check(calc.preview.label === "14" && runs.length === 1 && runs[0] === "2×(3+4)|C.UTF-8|" + Quickshell.env("XDG_RUNTIME_DIR") + "/nova/calculator",
-      "its answer comes from one run of qalc, as the menu runs it (" + runs.join("; ") + ")")
+    check(calc.preview.label === "14" && lines(runsFile).length === 0,
+      "plain arithmetic's answer is worked out as the menu works it out, without qalc")
     check(key(Qt.Key_Return, "\r"), "Return is taken")
-    check(calc.calc.done && calc.calc.typed === "14" && calc.calc.previous === "2×(3+4)" && lines(runsFile).length === 1,
+    check(calc.calc.done && calc.calc.typed === "14" && calc.calc.previous === "2×(3+4)" && lines(runsFile).length === 0,
       "Return works the sum out with the answer already come, and shows the sum over it, its bracket closed")
     check(calc.history.length === 1 && calc.history[0].expression === "2×(3+4)" && calc.history[0].result === "14", "the sum goes into the history")
     let saved = {}
@@ -138,7 +149,10 @@ ShellRoot {
     check(calc.calc.typed === "1÷0", "/ types ÷")
     calc.tap("=")
     when(() => calc.failed, () => {
+      const runs = lines(runsFile)
       check(calc.calc.typed === "1÷0" && !calc.calc.done && calc.history.length === 3, "a sum qalc cannot work out says Error, and stays to be changed")
+      check(runs.length === 1 && runs[0] === "1÷0|C.UTF-8|" + Quickshell.env("XDG_RUNTIME_DIR") + "/nova/calculator" && lines(startsFile).length === 1,
+        "the rest is qalc's, as the menu runs it: the qalc that stays while the window is open (" + runs.join("; ") + ")")
       key(Qt.Key_Backspace, "\b")
       check(!calc.failed, "and Error goes at the next key")
       angles()
@@ -177,15 +191,32 @@ ShellRoot {
       check(calc.calc.done && calc.calc.typed === "14" && calc.calc.previous === "2×(3+4)", "a sum of the history clicked comes back")
       calc.showsHistory = true
       calc.save()
+      const stayed = lines(startsFile)
+      check(stayed.length >= 1 && runs(stayed[stayed.length - 1]), "the qalc that stays runs while the window is open")
       loader.active = false
-      loader.active = true
-      calc.open("{}")
-      check(calc.mode === "scientific" && calc.angle === "rad" && calc.showsHistory && calc.history.length === 3 && calc.calc.typed === "",
-        "the next opening has the scientific keys, radians, the history and its sums, and an empty display")
-      check(window().implicitWidth > 3 * calc.historyWidth, "and is wider for them")
+      when(() => !runs(stayed[stayed.length - 1]), () => reopened(stayed), "the qalc that stays goes with the Calculator")
+    }, "the conversion is answered")
+  }
+
+  // The next opening, with what the last one kept; Esc closes it, and its
+  // qalc goes with it.
+  function reopened(stayed) {
+    check(true, "and goes with the Calculator")
+    loader.active = true
+    calc.open("{}")
+    check(calc.mode === "scientific" && calc.angle === "rad" && calc.showsHistory && calc.history.length === 3 && calc.calc.typed === "",
+      "the next opening has the scientific keys, radians, the history and its sums, and an empty display")
+    check(window().implicitWidth > 3 * calc.historyWidth, "and is wider for them")
+    type("sin(30)")
+    when(() => calc.previewShown && lines(startsFile).length === stayed.length + 1, () => {
+      const started = lines(startsFile)
+      key(Qt.Key_Escape, "\u001b")
       key(Qt.Key_Escape, "\u001b")
       check(!window().visible, "Esc with nothing to clear closes it")
-      finish()
-    }, "the conversion is answered")
+      when(() => !runs(started[started.length - 1]), () => {
+        check(true, "and the qalc that stayed while it was open is gone")
+        finish()
+      }, "the qalc that stays ends as the window closes")
+    }, "the next opening's qalc answers")
   }
 }

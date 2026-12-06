@@ -10,12 +10,15 @@ import "plugins/menu/MenuModel.js" as MenuModel
 
 // What the menu's search answers besides apps and menus: a sum or a
 // conversion, put the way qalc reads it, its answer read back, and the menu
-// with a stand-in qalc: one run for a sum typed fast, none for a word, the
-// answer first with the cursor on it, the one before kept while the next is
-// worked out, and Return copying it with a plain minus, the new one once it
-// comes, Ctrl+Return opening it in the Calculator. And Settings' pages,
-// which Nova's menu.jsonc offers to a search under the words their pages
-// are called by.
+// with a stand-in qalc: plain arithmetic answered as it is typed, without
+// qalc; the rest by the one qalc that stays while the menu is open, gone
+// when it closes, and ended with a sum it takes too long at; while it works
+// one out, the latest typed waits, none for a word; the answer first with
+// the cursor on it, the one before kept while the next is worked out, and
+// Return copying it with a plain minus, the new one once it comes,
+// Ctrl+Return opening it in the Calculator. And Settings' pages, which
+// Nova's menu.jsonc offers to a search under the words their pages are
+// called by.
 ShellRoot {
   id: test
 
@@ -27,6 +30,8 @@ ShellRoot {
 
   FileView { id: callsFile; path: test.home + "/stub-calls"; blockAllReads: true; printErrors: false }
   FileView { id: runsFile; path: test.home + "/qalc-calls"; blockAllReads: true; printErrors: false }
+  FileView { id: startsFile; path: test.home + "/qalc-starts"; blockAllReads: true; printErrors: false }
+  FileView { id: procFile; blockAllReads: true; printErrors: false }
   FileView {
     id: shippedMenu
     path: Quickshell.env("TEST_PLUGINS") + "/../../default/menu.jsonc"
@@ -36,6 +41,14 @@ ShellRoot {
   function lines(file) {
     file.reload()
     return file.text().trim().split("\n").filter(Boolean)
+  }
+
+  // Whether process <pid> runs: it is there, and not a zombie.
+  function runs(pid) {
+    procFile.path = "/proc/" + pid + "/stat"
+    procFile.reload()
+    const stat = procFile.text()
+    return stat !== "" && !/\) Z /.test(stat)
   }
 
   // <next> once <ready> holds, looked at every 50 ms for up to 5 s.
@@ -176,44 +189,52 @@ ShellRoot {
       "a service is found by its menu's word and its own (" + first("restart shell") + ")")
 
     menu.open("{}")
-    menu.filter("2*(3+4)")
+    menu.filter("5 km in miles")
     check(menu.calculating && menu.rows.length === 0, "a sum's answer is a moment coming, meanwhile without a word of no matches")
     when(() => menu.rows.length === 1, answered, "a sum is answered")
   }
 
   function answered() {
     const runs = lines(runsFile)
-    check(menu.rows[0].kind === "answer" && menu.rows[0].label === "14" && menu.cursor === 0 && !menu.calculating,
-      "the answer is the first row, and the cursor is on it")
-    check(runs.length === 1 && runs[0] === "2*(3+4)|C.UTF-8|" + Quickshell.env("XDG_RUNTIME_DIR") + "/nova/calculator",
-      "qalc ran once, in English, writing only into the runtime folder (" + runs.join("; ") + ")")
+    check(menu.rows[0].kind === "answer" && menu.rows[0].label === "3.106855961 mi" && menu.cursor === 0 && !menu.calculating,
+      "the answer is the first row, in the unit asked for, and the cursor is on it")
+    check(runs.length === 1 && runs[0] === "5 km to -miles|C.UTF-8|" + Quickshell.env("XDG_RUNTIME_DIR") + "/nova/calculator" && lines(startsFile).length === 1,
+      "qalc worked it out, in English, writing only into the runtime folder: the qalc that stays while the menu is open (" + runs.join("; ") + ")")
+    menu.filter("2*(3+4)")
+    check(!menu.calculating && menu.rows.length === 1 && menu.rows[0].label === "14" && menu.cursor === 0 && lines(runsFile).length === 1,
+      "plain arithmetic is answered as it is typed, without qalc (calculator-quick-test checks it against qalc)")
     menu.press({ key: Qt.Key_Return, modifiers: Qt.NoModifier, text: "\r" })
     when(() => lines(callsFile).length === 1, copied, "Return copies the answer")
   }
 
   function copied() {
+    const stayed = lines(startsFile)
     check(lines(callsFile)[0] === "wl-copy -- 14" && !menu.opened, "Return copies the answer, and the menu closes")
-    menu.open("{}")
-    for (const typed of ["1", "12", "12*", "12*3"]) menu.filter(typed)
-    menu.filter("firefox")
-    menu.filter("12*3")
-    when(() => menu.rows.length === 1, fast, "a sum typed fast is answered")
+    when(() => stayed.length === 1 && !runs(stayed[0]), () => {
+      check(true, "and the qalc that stayed while it was open is gone")
+      menu.open("{}")
+      for (const typed of ["5", "5 ", "5 k", "5 km", "5 km in", "5 km in m", "5 km in mi"]) menu.filter(typed)
+      menu.filter("firefox")
+      menu.filter("5 km in miles")
+      when(() => menu.rows.length === 1 && !menu.calculating, fast, "a conversion typed fast is answered")
+    }, "the qalc that stays ends as the menu closes")
   }
 
   function fast() {
     const runs = lines(runsFile).map(line => line.split("|")[0])
-    check(runs.length === 2 && runs[1] === "12*3" && menu.rows[0].label === "36",
-      "a sum typed fast is one run of qalc, and a word none (" + runs.join("; ") + ")")
-    menu.filter("5 km in miles")
-    when(() => menu.rows.length === 1 && menu.rows[0].label !== "36", conversion, "a conversion is answered")
+    check(runs.length === 3 && runs[2] === "5 km to -miles" && menu.rows[0].label === "3.106855961 mi" && lines(startsFile).length === 2,
+      "while qalc works out the first sum typed, only the latest waits, a word none, and the next opening starts it again (" + runs.join("; ") + ")")
+    conversion()
   }
 
   function conversion() {
-    check(menu.rows[0].label === "3.106855961 mi", "a conversion is answered in the unit asked for")
     const runs = lines(runsFile).length
     menu.filter("12*3")
     check(!menu.calculating && menu.rows.length === 1 && menu.rows[0].label === "36" && lines(runsFile).length === runs,
-      "a sum worked out earlier in the same search is answered at once, without qalc")
+      "a sum is answered at once, without qalc")
+    menu.filter("5 km in miles")
+    check(!menu.calculating && menu.rows.length === 1 && menu.rows[0].label === "3.106855961 mi" && lines(runsFile).length === runs,
+      "and so is one worked out earlier in the same search")
     menu.filter("12*3x")
     when(() => !menu.calculating, () => {
       check(menu.rows.length === 0, "a sum qalc cannot work out has no row, and leaves none of the last")
@@ -241,13 +262,13 @@ ShellRoot {
       menu.filter("5 km in miles")
       check(menu.calculating && menu.rows.length === 0, "a word in between leaves no answer before to show")
       when(() => menu.rows.length === 1 && !menu.calculating, () => {
-        menu.filter("2*(3+4)")
+        menu.filter("log10(100)")
         check(menu.calculating && menu.rows.length === 1 && menu.rows[0].label === "3.106855961 mi" && menu.cursor === 0,
           "while the next sum is worked out, the answer before stays, with the cursor on it")
         menu.press({ key: Qt.Key_Return, modifiers: Qt.NoModifier, text: "\r" })
         check(menu.opened && lines(callsFile).length === 2, "Return meanwhile copies nothing yet")
         when(() => lines(callsFile).length === 3, () => {
-          check(lines(callsFile)[2] === "wl-copy -- 14" && !menu.opened, "and copies the new answer once it comes")
+          check(lines(callsFile)[2] === "wl-copy -- 2" && !menu.opened, "and copies the new answer once it comes")
           calculator()
         }, "Return copies the answer that came")
       }, "a conversion is answered again")
@@ -286,6 +307,27 @@ ShellRoot {
     }, "sin(30) is in degrees, as the Calculator starts")
   }
 
+  // A sum qalc takes more than half a second at has no answer, as a qalc of
+  // its own gives up then (-time 500): the qalc that stays is ended, and
+  // another works out the next sum.
+  function slow() {
+    const before = lines(startsFile)
+    const asked = Date.now()
+    menu.filter("slow(1)")
+    when(() => !menu.calculating, () => {
+      const took = Date.now() - asked
+      check(menu.rows.length === 0 && took >= 450 && took < 2500 && !runs(before[before.length - 1]),
+        "a sum qalc takes too long at has no answer after half a second, and that qalc is ended (" + took + " ms)")
+      menu.filter("log10(100)")
+      when(() => menu.rows.length === 1 && !menu.calculating, () => {
+        const runs = lines(runsFile)
+        check(menu.rows[0].label === "2" && runs[runs.length - 1].split("|")[0] === "log10(100)" && !test.runs(before[before.length - 1]),
+          "and the next sum is answered by another qalc")
+        test.finish()
+      }, "the sum after is answered")
+    }, "the slow sum is given up")
+  }
+
   Process {
     id: kept
     command: ["sh", "-c", 'mkdir -p "${1%/*}" && printf "%s\\n" "$2" >"$1"', "sh",
@@ -293,7 +335,7 @@ ShellRoot {
       JSON.stringify({ mode: "scientific", angle: "rad" })]
     onExited: {
       menu.filter("sin(30)")
-      test.when(() => menu.rows.length === 1 && menu.rows[0].label === "−0.9880316241", test.finish,
+      test.when(() => menu.rows.length === 1 && menu.rows[0].label === "−0.9880316241", test.slow,
         "the Calculator turned to radians, a sum in the menu is worked out in them")
     }
   }

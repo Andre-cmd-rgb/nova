@@ -10,9 +10,10 @@ import "Keypad.js" as Keypad
 
 // Calculator: the sum as it is typed, its answer under it as it changes,
 // and the keys, in a window of its own size; the scientific keys beside
-// them, and the sums worked out before, at a click. qalc works each sum
-// out, as it does the menu's (Calculator.js, Qalc.qml), with the angle the
-// angle key says; Keypad.js is what each key does.
+// them, and the sums worked out before, at a click. Plain arithmetic is
+// worked out here, the rest by qalc, as the menu's sums are (Calculator.js,
+// Qalc.qml), with the angle the angle key says; Keypad.js is what each key
+// does.
 //
 // Summoned by the shell, from the menu's answer (Ctrl+Return), the apps or
 // the CLI; `expression` is a sum to start with:
@@ -42,8 +43,8 @@ Item {
   // What is typed (Keypad.js), and whether 2nd is on.
   property var calc: Keypad.blank()
   property bool second: false
-  // qalc's answers, by the sum as qalc read it, for this opening and this
-  // angle; those of runs before freshFrom were for another angle.
+  // The answers, by the sum as qalc reads it, for this opening and this
+  // angle; those of qalc's sums before freshFrom were for another angle.
   property var answers: ({})
   property int freshFrom: 0
   // The answer shown under the sum, kept while the next is worked out so
@@ -192,7 +193,7 @@ Item {
   }
 
   // The answer under the sum: none for a number alone, which is its own,
-  // and for an answer; else qalc's, at once when it has given it already.
+  // and for an answer; else the sum's, at once when it is known.
   function refresh() {
     var wanted = calc.done ? "" : Keypad.ready(calc.typed)
     if (!wanted || Keypad.plain(wanted)) {
@@ -200,8 +201,20 @@ Item {
       return
     }
     var sum = qalcForm(wanted)
-    if (answers.hasOwnProperty(sum)) preview = answers[sum]
+    if (known(sum)) preview = answers[sum]
     else calculator.ask(sum)
+  }
+
+  // Whether the answer to <sum> is known: given before, or plain
+  // arithmetic, worked out here (Calculator.quick) as qalc would.
+  function known(sum) {
+    if (answers.hasOwnProperty(sum)) return true
+    var found = Calculator.quick(sum)
+    if (found === undefined) return false
+    var next = Object.assign({}, answers)
+    next[sum] = found
+    answers = next
+    return true
   }
 
   // = works the sum out, waiting for qalc if it has not answered yet; a
@@ -215,7 +228,7 @@ Item {
     }
     var form = qalcForm(sum)
     awaited = sum
-    if (answers.hasOwnProperty(form)) finish()
+    if (known(form)) finish()
     else calculator.ask(form)
   }
 
@@ -246,6 +259,7 @@ Item {
 
   Qalc {
     id: calculator
+    active: window.visible
     settings: ["angle " + root.angle]
     onAnswered: (sum, found, round) => root.answered(sum, found, round)
   }
