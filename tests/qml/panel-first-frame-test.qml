@@ -14,9 +14,15 @@ import "plugins/panels/bluetooth" as Bluetooth
 // afterAnimating: the items as they are synced to be drawn) is compared
 // with the card once it has faded in: as many rows shown, and as tall. A
 // row counts when it is drawn inside its list's clip. The network card is
-// made at login and kept (Ui/CardLoader.qml's <kept>): made as it opened,
-// its list came after its header on the P1. So it is there before the
-// panel first opens, and reopened, its first frame has its rows.
+// made at login and kept (Ui/CardLoader.qml's <kept>), so it is there
+// before the panel first opens.
+//
+// The radio lists the networks as Quickshell does (nm/wireless.cpp's
+// registerNetwork, 0.3.2): one neither known nor joined only while the
+// scanner is on. What is in range stays the same throughout, so the rows
+// a card settles with are those of its first frame, at each opening. On
+// the P1 the card drew the joined and known networks, and the rest about
+// 0.2 s later: the panel turned the scanner on a beat after it opened.
 ShellRoot {
   id: test
 
@@ -95,7 +101,9 @@ ShellRoot {
     property int type: DeviceType.Wifi
     property bool connected: true
     property bool scannerEnabled: false
-    property ScriptModel networks: ScriptModel { values: test.inRange }
+    property ScriptModel networks: ScriptModel {
+      values: test.inRange.filter(n => radio.scannerEnabled || n.known || n.connected)
+    }
   }
 
   QtObject {
@@ -139,9 +147,23 @@ ShellRoot {
     return (item.ssid !== undefined && item.eap !== undefined) || (item.slot !== undefined && item.canForget !== undefined)
   }
 
-  // Visible, and inside the clip of the list it is in.
+  // Whether a ListView's row is one the view has placed: a ListView makes
+  // the rows past its end ahead of need, a little between frames, and each
+  // is under the list's top, half made and hidden by Qt (culled), until the
+  // view places it. A row in no ListView is placed where it is.
+  function placed(item) {
+    for (let cell = item; cell && cell.parent; cell = cell.parent) {
+      const view = cell.parent.parent
+      if (!view || typeof view.itemAtIndex !== "function" || cell.parent !== view.contentItem) continue
+      for (let i = 0; i < view.count; i++) if (view.itemAtIndex(i) === cell) return true
+      return false
+    }
+    return true
+  }
+
+  // Visible, placed, and inside the clip of the list it is in.
   function drawn(card, item) {
-    if (!item.visible || item.height <= 0) return false
+    if (!item.visible || item.height <= 0 || !placed(item)) return false
     let clip = null
     for (let up = item.parent; up && !clip; up = up.parent) if (up.clip) clip = up
     if (!clip) return true
