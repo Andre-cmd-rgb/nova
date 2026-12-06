@@ -112,6 +112,15 @@ A program held 3 or 4 GB and asked for 256 MB more every two seconds, beside the
 | CUBIC, 1% of packets lost | 3.8 Mbit/s | 50 ms |
 | BBR, 1% of packets lost | 48.7 Mbit/s | 51 ms |
 
+## The power policy (the P1)
+
+Measured on the P1, plugged in, a monitor on the discrete card and Hyprland holding it, with other work running: the median of 9 runs, by the clock around the command, and the programs it started by `strace -f -e trace=execve`.
+
+| | Before | After | What changed |
+|---|---|---|---|
+| `nova power status` | 314 ms, 28 programs | 48 ms, 11 programs | One `fuser` for every node of the card rather than one a node (each walks every process's open files, about 25 ms), and the power mode from the bus by `busctl` rather than `powerprofilesctl`, which is Python (80 ms). The output is the same, byte for byte. |
+| `nova power status -v` | 328 ms, 47 programs | 67 ms, 30 programs | The same two. |
+
 ## CachyOS: what Nova takes and what it leaves
 
 | CachyOS | Nova | Why |
