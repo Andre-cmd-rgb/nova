@@ -445,3 +445,115 @@ fn the_x_server_gets_the_apps_egl_drivers_not_the_compositors() {
         );
     }
 }
+
+/// Run as a stand-in for a GPU process (below), with the socket to connect
+/// to in its environment: it connects and ends well only once the other end
+/// closes the connection. Run as a test of its own, it does nothing.
+#[test]
+fn gpu_process_stand_in() {
+    let Some(socket) = std::env::var_os("NOVA_XWAYLAND_TEST_CONNECT") else {
+        return;
+    };
+    let mut connection = UnixStream::connect(socket).unwrap();
+    connection
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut byte = [0u8; 1];
+    assert_eq!(connection.read(&mut byte).expect("never closed"), 0);
+}
+
+/// This test binary as a process whose command line is <line>, all in
+/// argv[0] as Chrome writes its own, connecting to <socket>.
+fn stand_in(line: &str, socket: &Path) -> Child {
+    Command::new(std::env::current_exe().unwrap())
+        .arg0(line)
+        .args([
+            "--exact",
+            "gpu_process_stand_in",
+            "--test-threads=1",
+            "--quiet",
+        ])
+        .env("NOVA_XWAYLAND_TEST_CONNECT", socket)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+#[test]
+fn a_gpu_process_on_wayland_is_turned_away_and_the_next_app_wakes_the_server() {
+    let mut session = start(Parent::Hyprland, None);
+    wait_for("the waiting mark", || {
+        session.state("xwayland-7.wait").exists()
+    });
+    // Chrome's GPU process on Wayland, asking X for NVIDIA's driver as it
+    // starts: its connection is closed, and it goes on.
+    let gpu = "/opt/google/chrome/chrome --type=gpu-process --ozone-platform=wayland --render-node-override=/dev/dri/renderD128";
+    for _ in 0..3 {
+        let status = stand_in(gpu, &session.apps).wait().unwrap();
+        assert!(status.success(), "its connection was never closed");
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        !session.out("arguments").exists(),
+        "a GPU process on Wayland started the X server"
+    );
+    assert!(session.state("xwayland-7.wait").exists());
+    assert!(session.child.try_wait().unwrap().is_none());
+    // Said in the journal, once a process, and never as a waking.
+    let said = fs::read_to_string(session.out("said")).unwrap();
+    assert_eq!(
+        said.matches("nova-xwayland: not woken by ").count(),
+        3,
+        "{said}"
+    );
+    assert!(
+        said.contains("a GPU process on Wayland, asking X only for NVIDIA's driver"),
+        "{said}"
+    );
+    assert!(!said.contains("nova-xwayland: woken by"), "{said}");
+
+    // One on X11 draws through X: it is an app, and wakes the server.
+    let mut x11 = stand_in(
+        "/opt/google/chrome/chrome --type=gpu-process --ozone-platform=x11",
+        &session.apps,
+    );
+    let mut word = [0u8; 2];
+    session.ready.read_exact(&mut word).unwrap();
+    assert_eq!(&word, b"7\n");
+    assert!(session.out("arguments").exists());
+    let said = fs::read_to_string(session.out("said")).unwrap();
+    assert!(said.contains("nova-xwayland: woken by "), "{said}");
+    // Its connection is Xwayland's to take: the stand-in Xwayland here takes
+    // none, and the test is done with it.
+    unsafe { kill(x11.id() as i32, 15) };
+    let _ = x11.wait();
+}
+
+#[test]
+fn an_app_behind_a_gpu_process_wakes_the_server_and_keeps_its_connection() {
+    let mut session = start(Parent::Hyprland, None);
+    wait_for("the waiting mark", || {
+        session.state("xwayland-7.wait").exists()
+    });
+    // An app connected first; a GPU process on Wayland after it. Neither is
+    // taken by the starter: the app's is Xwayland's, and so is all behind it.
+    let app = UnixStream::connect(&session.apps).unwrap();
+    let mut gpu = stand_in(
+        "/opt/google/chrome/chrome --type=gpu-process --ozone-platform=wayland",
+        &session.apps,
+    );
+    let mut word = [0u8; 2];
+    session.ready.read_exact(&mut word).unwrap();
+    assert_eq!(&word, b"7\n");
+    // The app's connection is still open, waiting for its X server.
+    app.set_nonblocking(true).unwrap();
+    let mut byte = [0u8; 1];
+    assert_eq!(
+        (&app).read(&mut byte).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    let said = fs::read_to_string(session.out("said")).unwrap();
+    assert!(!said.contains("not woken by"), "{said}");
+    unsafe { kill(gpu.id() as i32, 15) };
+    let _ = gpu.wait();
+}

@@ -31,6 +31,15 @@
 //! parent and program), asked of the kernel before Xwayland takes the
 //! connection (waker.rs).
 //!
+//! A GPU process of Chromium's on Wayland (Chrome's, Brave's, an Electron
+//! app's) connects as it starts only to ask for NVIDIA's own X driver, which
+//! no Xwayland has, and woke the X server for the whole session with every
+//! browser opened. While the X server sleeps its connection is closed, the
+//! question fails as it would have failed with the server there, and the
+//! starter sleeps on, saying so in the journal ("not woken by"). Only the
+//! connection first in a queue is ever taken, and only once the kernel has
+//! named the process that made it: an app's is left for Xwayland.
+//!
 //! While it waits, $XDG_RUNTIME_DIR/nova/xwayland-N.wait says so:
 //! nova-hyprland-x11-scale then writes the settings down and wakes nothing.
 //! Before this has begun (Hyprland runs it seconds after it names the
@@ -82,6 +91,9 @@ const F_SETFL: i32 = 4;
 const O_NONBLOCK: i32 = 0o4000;
 const PR_SET_PDEATHSIG: i32 = 1;
 const SIGTERM: u64 = 15;
+const SOCK_CLOEXEC: i32 = 0o2000000;
+const SOL_SOCKET: i32 = 1;
+const SO_PEERCRED: i32 = 17;
 
 extern "C" {
     fn poll(fds: *mut PollFd, count: u64, timeout: i32) -> i32;
@@ -91,6 +103,8 @@ extern "C" {
     fn prctl(option: i32, argument: u64, a3: u64, a4: u64, a5: u64) -> i32;
     fn getppid() -> i32;
     fn close(fd: i32) -> i32;
+    fn accept4(fd: i32, address: *mut u8, length: *mut u32, flags: i32) -> i32;
+    fn getsockopt(fd: i32, level: i32, name: i32, value: *mut u8, length: *mut u32) -> i32;
     fn _exit(code: i32) -> !;
 }
 
@@ -328,6 +342,73 @@ fn wait_for_an_app(listen: &[RawFd], compositor: Option<RawFd>) -> bool {
     }
 }
 
+/// The pid of the process that made this connection, as the kernel has it.
+fn peer(connection: RawFd) -> Option<u32> {
+    // struct ucred: pid, uid, gid.
+    let mut credentials = [0u32; 3];
+    let mut length = std::mem::size_of_val(&credentials) as u32;
+    let found = unsafe {
+        getsockopt(
+            connection,
+            SOL_SOCKET,
+            SO_PEERCRED,
+            credentials.as_mut_ptr().cast(),
+            &mut length,
+        )
+    };
+    (found == 0 && credentials[0] != 0).then_some(credentials[0])
+}
+
+/// Closes, while the X server sleeps, each connection first in a queue that
+/// comes from a GPU process of Chromium's on Wayland (waker.rs): it opens X
+/// only to ask for NVIDIA's own X driver, which no Xwayland has, so the
+/// answer is no either way. Its XOpenDisplay fails at once, and the browser
+/// goes on as it would with the X server there. Only what waits first is
+/// taken, the connection `accept` takes next, and only once the kernel has
+/// said whose it is; an app's connection is never taken. Whether every
+/// queue is empty now (sleep on), or an app waits (start the X server).
+fn turn_away_gpu_processes(listen: &[RawFd], told: &mut Vec<u32>) -> bool {
+    for &socket in listen {
+        loop {
+            let pids = match waker::first(socket) {
+                waker::First::Nobody => break,
+                waker::First::Held(pids)
+                    if pids.iter().all(|pid| waker::draws_on_wayland_alone(*pid)) =>
+                {
+                    pids
+                }
+                _ => return false,
+            };
+            let connection = unsafe {
+                accept4(
+                    socket,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    SOCK_CLOEXEC,
+                )
+            };
+            if connection < 0 {
+                return false;
+            }
+            let made_by = peer(connection);
+            unsafe { close(connection) };
+            // Taken in the order the kernel listed it, so never another's.
+            let Some(pid) = made_by.filter(|pid| pids.contains(pid)) else {
+                say("a connection taken as a GPU process's was not one; the X server starts");
+                return false;
+            };
+            if !told.contains(&pid) {
+                told.push(pid);
+                say(&format!(
+                    "not woken by {}: a GPU process on Wayland, asking X only for NVIDIA's driver",
+                    waker::describe(pid)
+                ));
+            }
+        }
+    }
+    true
+}
+
 /// The settings pass for a new X server, given until <deadline>: whether it
 /// ended well having started xsettingsd ("xsettingsd" on its output), whose
 /// settings are then still to come.
@@ -451,9 +532,15 @@ fn main() {
         // Gone with the compositor: told by the kernel when it ends, and by
         // its end of the Wayland socket closing.
         unsafe { prctl(PR_SET_PDEATHSIG, SIGTERM, 0, 0, 0) };
-        if !wait_for_an_app(&plan.listen, compositor) {
-            let _ = fs::remove_file(waiting);
-            process::exit(0);
+        let mut told = Vec::new();
+        loop {
+            if !wait_for_an_app(&plan.listen, compositor) {
+                let _ = fs::remove_file(waiting);
+                process::exit(0);
+            }
+            if !turn_away_gpu_processes(&plan.listen, &mut told) {
+                break;
+            }
         }
         // Said in the session's journal, so an app that wakes the server
         // with no X11 window to show for it is found at once.
