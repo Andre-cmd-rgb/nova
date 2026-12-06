@@ -38,6 +38,24 @@ ShellRoot {
     var catalog = Model.read(text)
     var apps = catalog.apps
     check(Model.read("{") === null && Model.read('{"apps":3}') === null, "a file that is not a catalog")
+
+    // Read a part at a time, as the window reads list.json: the same
+    // catalog, <size> apps a part from the layout nova-apps-catalog writes
+    // (an app to a line), read whole from any other, and none from what is
+    // none.
+    function inParts(text, size) {
+      var reader = Model.listReader(text, size), counts = []
+      for (var n = 0; n < 100 && !Model.readMore(reader); n++) counts.push(reader.apps.length)
+      return { catalog: reader.catalog, counts: counts.join(",") }
+    }
+    var lines = '{"format":1,"runtimes":{},"apps":[' + apps.map(function (a) { return JSON.stringify(a) }).join(",\n") + ']}\n'
+    var parts = inParts(lines, 3)
+    check(parts.counts === "3,6,7" && JSON.stringify(parts.catalog.apps) === JSON.stringify(apps) && parts.catalog.format === 1
+      && parts.catalog.byId["foot"] === parts.catalog.apps[5], "the list read three apps at a time, an app to a line, is the list read whole")
+    var pretty = inParts(JSON.stringify(JSON.parse(text), null, 1), 3)
+    check(JSON.stringify(pretty.catalog.apps) === JSON.stringify(apps) && pretty.catalog.byId["paint"].name === "Paint", "a list laid out otherwise is read whole")
+    check(inParts('{"format":1,"apps":[]}', 3).catalog.apps.length === 0, "an empty list")
+    check(["{", '{"apps":3}', '{"apps":[{"id":"a"},\n{"id":"b"}]}x', '{"apps":[{"id":"a"},\n{"id":', ""].every(function (t) { return inParts(t, 1).catalog === null }), "and no catalog from a file that is not one")
     check(catalog.byId["org.kde.krita"].name === "Krita", "read with an index by ID")
     var pageText = JSON.stringify({ id: "org.gimp.GIMP", name: "GIMP", sources: [arch, flathub], description: ["x"] })
     check(Model.readPage(pageText, catalog.byId["org.gimp.GIMP"]).description[0] === "x", "an app's page file read")

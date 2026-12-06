@@ -389,10 +389,28 @@ Item {
     }
   }
 
+  // The list is read a part at a time, a turn of the event loop each
+  // (Model.listReader): read whole, it held the shell 30 ms each time the
+  // App Center opened.
   WatchedFile {
     id: catalogFile
     onLoaded: {
-      var read = Model.read(text())
+      catalogReader.reader = Model.listReader(text(), 250)
+      catalogReader.restart()
+    }
+  }
+
+  Timer {
+    id: catalogReader
+    property var reader: null
+    // A turn each (a Timer of 0 ms did not fire).
+    interval: 1
+    repeat: true
+    onTriggered: {
+      if (!Model.readMore(reader)) return
+      stop()
+      var read = reader.catalog
+      reader = null
       if (read) {
         root.catalog = read
         root.catalogFailed = false

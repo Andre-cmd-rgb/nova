@@ -301,3 +301,12 @@ Measured on the ThinkPad P1 against its own catalog (4,061 apps), the median of 
 Most of what is left is pacman's: each `pacman -Q` starts seven GnuPG helpers (`gpgconf`, `gpg`, `gpgsm`) as it begins, 21 of the 28 programs above.
 
 An older Nova kept the catalog, its pages, Arch's icons and the pictures in `~/.cache/nova/apps`, which nothing reads since they moved to the state: 47 MB and about 5,400 files on the ThinkPad P1. `nova-apps-catalog` removes them (`src/apps/src/old_cache.rs`): only the names Nova wrote there, a file only where it is a file and a folder only once it is empty, and no link followed or removed, as any Flatpak given `xdg-cache` can write there (`src/apps/tests/catalog.rs` plants links to the user's files at those names).
+
+The window read `list.json` (1.9 MB, 4,073 apps) whole as it opened, on the shell's UI thread, which drew nothing else meanwhile: the bar, the clock and every other window stood still. It reads it 250 apps at a time now, a turn of the event loop each (`StoreModel.js`'s `listReader`; `nova-apps-catalog` writes an app to a line, which `catalog.rs`'s test pins). Measured with the P1's own list in a sealed Quickshell, offscreen, as the longest gap between the ticks of a 1 ms timer, the median of 11 runs each, while other builds ran (in the five quietest runs, 33 ms whole and 4 ms in parts):
+
+| | Longest stall | List read in | Memory held after |
+|---|---|---|---|
+| Whole, before | 71 ms | 67 ms | 16.0 MB |
+| 250 apps a part | 5 ms | 46 ms | 12.6 MB |
+
+Parsing it in a `WorkerScript` instead was measured too and left: the parsed list came back to the UI thread through Qt's own copy, which held it 19 to 29 ms, and the worker's heap added 20 MB more while the window was open.
