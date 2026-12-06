@@ -364,6 +364,23 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   grep -qF "@media (prefers-color-scheme: light){:root,[data-theme=\"adaptive\"]{color-scheme:light;--bg:$pick_bg;" "$OUT/themes.css"
 }
 
+@test "the list's first wallpaper is a dark ground: a dark system's, and the opening desktop's, shot in dark mode" {
+  run build
+  [ "$status" -eq 0 ]
+  first=$(grep -m 1 '^[a-z]' "$REPO/site/wallpapers/list" | cut -d'|' -f1)
+  grep -qx 'mode = "dark"' "$REPO/site/wallpapers/$first.colors.toml"
+  # A pale wallpaper moved to the top, to feature it, fails, though the page
+  # still opens on the first dark ground on a dark system: tools/screenshots
+  # would shoot the opening desktop over it in dark mode.
+  pale=$(grep -m 1 '^[a-z].*on a pale ground' "$REPO/site/wallpapers/list" | cut -d'|' -f1)
+  grep -qx 'mode = "light"' "$REPO/site/wallpapers/$pale.colors.toml"
+  { grep -v '^[a-z]' "$REPO/site/wallpapers/list"; grep "^$pale|" "$REPO/site/wallpapers/list"; grep '^[a-z]' "$REPO/site/wallpapers/list" | grep -v "^$pale|"; } >"$SCRATCH/list"
+  cp "$SCRATCH/list" "$REPO/site/wallpapers/list"
+  run build
+  [ "$status" -eq 1 ]
+  [[ $output == *"site/wallpapers/list starts with $pale, which Nova does not show in dark mode"*"so it must be a dark ground such as $first"* ]]
+}
+
 @test "a light system never opens the page on a dark ground, nor in a mode Nova does not pick for its wallpaper" {
   run build
   [ "$status" -eq 0 ]

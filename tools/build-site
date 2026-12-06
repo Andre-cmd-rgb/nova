@@ -24,8 +24,9 @@
 #                   theme's are those of the wallpaper the page opens on: of
 #                   site/wallpapers/list, the first that Nova shows in the
 #                   visitor's system's mode, a dark ground's on a dark system
-#                   and a pale one's on a light system, each in the palette
-#                   Nova picks for it (site/wallpapers/<name>.colors.toml).
+#                   (the list's first, which must be one) and a pale one's on
+#                   a light system, each in the palette Nova picks for it
+#                   (site/wallpapers/<name>.colors.toml).
 #                   A block for each wallpaper puts the page, once it is
 #                   picked, in Nova's real palette for it, with the colors of
 #                   the text set on it, and the wallpaper itself, under the
@@ -59,14 +60,14 @@
 # when a theme is left out or its text does not read on it, when a wallpaper
 # of the list has no palette or copy, or a name other than Nova's (lowercase
 # letters, digits and dashes, and a design after a +), when site/wallpapers
-# holds a file of no wallpaper the list names, when the landing page as
-# written does not open on the first wallpaper of the list that Nova shows in
-# the visitor's system's mode (a dark ground on a dark system, a pale one on a
-# light system), in that mode, when a picture of
-# Nova lacks its layer in a look the page has, or a folder of layers is no
-# look of the page's, when a tab panel has no heading of its own (with
-# scripts off its tab is hidden), or when the menu's code lacks a function
-# the playground runs.
+# holds a file of no wallpaper the list names, when the list's first is not
+# a dark ground, when the landing page as written does not open on the first
+# wallpaper of the list that Nova shows in the visitor's system's mode (a
+# dark ground on a dark system, a pale one on a light system), in that mode,
+# when a picture of Nova lacks its layer in a look the page has, or a
+# folder of layers is no look of the page's, when a tab panel has no heading
+# of its own (with scripts off its tab is hidden), or when the menu's code
+# lacks a function the playground runs.
 
 set -euo pipefail
 # GitHub's heading ids keep the letters beyond ASCII, and so does this.
@@ -422,6 +423,12 @@ done
 for mode in dark light; do
   [[ -n ${opening[$mode]:-} ]] || problem "site/wallpapers/list names no wallpaper Nova shows in $mode mode: a $mode system has none to open the page on"
 done
+# The first of the list is the dark system's: tools/screenshots shoots the
+# opening desktop (docs/images/desktop.jpg, the README's and the page's
+# first picture of Nova) over it in dark mode, so it must be a dark ground.
+if [[ -n ${opening[dark]:-} && ${opening[dark]} != "${wallpaper_slugs[0]}" ]]; then
+  problem "site/wallpapers/list starts with ${wallpaper_slugs[0]}, which Nova does not show in dark mode: the first is the wallpaper a dark system opens the page on, and the opening desktop's (tools/screenshots), so it must be a dark ground such as ${opening[dark]}"
+fi
 open_dark=${opening[dark]:-} open_light=${opening[light]:-}
 # A wallpaper's address: its +, a design's, as %2B.
 wall_url() { printf '%s' "${1//+/%2B}"; }

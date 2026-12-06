@@ -5,12 +5,14 @@
 # alt text of its picture, which the pictures of Nova over it end with.
 #
 # The page opens on the first that Nova shows in the visitor's system's mode:
-# on a dark system the first with a dark ground, on a light one the first with
-# a pale ground. Its adaptive palette, in the mode Nova picks for it, is the
-# site's adaptive theme. tools/screenshots --wallpapers site/wallpapers takes
-# the landing page's pictures of Nova over each, in that mode, and writes
-# beside this list each one's copies (<name>.webp, thumbs/<name>.webp) and
-# palette (tools/site-palettes); tools/build-site shows them.
+# on a dark system the first line, which must have a dark ground (the opening
+# desktop of tools/screenshots is shot over it, in dark mode; tools/build-site
+# fails otherwise), on a light one the first with a pale ground. Its adaptive
+# palette, in the mode Nova picks for it, is the site's adaptive theme.
+# tools/screenshots --wallpapers site/wallpapers takes the landing page's
+# pictures of Nova over each, in that mode, and writes beside this list each
+# one's copies (<name>.webp, thumbs/<name>.webp) and palette
+# (tools/site-palettes); tools/build-site shows them.
 adaptive|Adaptive|Nova's Adaptive wallpaper, five glass capsules rising in steps, cyan to violet
 gruvbox+depth|Gruvbox|Nova's Gruvbox wallpaper, five glass capsules seen from one end, yellow to pink
 nord+wave|Nord|Nova's Nord wallpaper, seven glass capsules in a wave, cyan to lilac

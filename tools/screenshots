@@ -98,7 +98,7 @@ root=$(cd "$root" && pwd)
 nova_walls=${root%/}/usr/share/nova/wallpapers
 # The site's wallpapers, in its order (site/wallpapers/list, or --wallpapers'
 # list): the first is the one it opens on on a dark system, the background of
-# the opening desktop.
+# the opening desktop, a dark ground (tools/build-site fails otherwise).
 site_list=${wallpapers:-$here/site/wallpapers}/list
 [[ -f $site_list ]] || { echo "screenshots: no list of the site's wallpapers, $site_list" >&2; exit 2; }
 site_walls=()
