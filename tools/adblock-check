@@ -54,7 +54,8 @@
 # Then the menu, in that Chrome, driven over its DevTools protocol on a
 # pipe: the number it shows against what the page saw blocked; the theme's
 # toolbar color, from a policy nova-browser-theme writes, reaching it; the
-# extension's service worker and menu unable to fetch anything; its switch
+# extension's service worker and menu unable to fetch anything; the
+# warnings Chrome shows for its permissions, which the docs name; its switch
 # turned off for nova-check.test, after which the page's ads load and its
 # boxes show, in its frames of another site too, while another site's page
 # stays blocked and hidden, nova-check.test's frame in it too, and stay so
@@ -519,6 +520,9 @@ def report(name, wait=90):
     raise TimeoutError(f"no report {name} in {wait} s")
 
 
+WARNINGS = ["Read and change all your data on all websites"]
+
+
 def say(ok, what):
     menu.write(f"{'ok  ' if ok else 'FAIL'}  {what}\n")
     menu.flush()
@@ -606,6 +610,14 @@ def main():
         got = c.eval(session, "Promise.race([fetch('https://nova-check.test/csp-probe').then(() => 'sent', () => 'refused'),"
                               " new Promise(r => setTimeout(() => r('no answer'), 5000))])")
         say(got == "refused", f"the {who} cannot fetch: {got}")
+    # The warnings Chrome shows for its permissions, as docs/using.md and
+    # src/adblock/README.md name them: the one for every site, which takes
+    # in what webNavigation and declarativeNetRequest would warn of alone.
+    try:
+        warns = c.eval(worker(c), "chrome.management.getPermissionWarningsByManifest(JSON.stringify(chrome.runtime.getManifest()))")
+        say(sorted(warns) == sorted(WARNINGS), f"Chrome warns of: {'; '.join(warns)}")
+    except RuntimeError as e:
+        say(False, f"Chrome's warnings for its permissions: {e}")
     # Off on this site, then another site, then a restart.
     flip(c, "off")
     s = popup(c)
