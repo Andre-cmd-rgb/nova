@@ -1,24 +1,37 @@
 //! Watches Hyprland's displays come and go, and keeps the laptop's panel
 //! and the X11 scale right as they do.
 //!
-//! A display coming or going runs a clamshell pass (nova-hyprland-monitor-
-//! clamshell turns the laptop's panel off with the lid shut on a dock, or in
-//! Settings' Monitor only for a monitor that lights, and brings it back), X11 apps are told the scale of the displays the pass
-//! left on (nova-hyprland-x11-scale), and Nova's wallpaper, when it is the
-//! background, is drawn again at their size (`nova-theme sharpen`, which
-//! draws in the background and returns at once). A reload of Hyprland's
-//! (monitors.lua changed, a change in Settings → Displays put back) does
-//! the last two. A display with no mode has Hyprland reload until it has
-//! one. Docked, the lid moving as logind says is a pass too.
+//! A display plugged in or taken away runs a clamshell pass at once
+//! (nova-hyprland-monitor-clamshell turns the laptop's panel off with the lid
+//! shut on a dock, or in Settings' Monitor only for a monitor that lights, and
+//! brings it back), and one more shortly after a burst of them, should the
+//! burst have brought a display the first pass did not see. X11 apps are then
+//! told the scale of the displays the pass left on (nova-hyprland-x11-scale),
+//! and Nova's wallpaper, when it is the background, is drawn again at their
+//! size (`nova-theme sharpen`, which draws in the background and returns at
+//! once): once for each change of the displays, not once for each pass. The
+//! panel itself coming or going is a pass someone else has just made (the
+//! lid's binding, a key, the bar), so it is only fitted to. A reload of
+//! Hyprland's (monitors.lua changed, a change in Settings → Displays put
+//! back) fits too. A display with no mode has Hyprland reload until it has
+//! one. Docked, the lid moving as logind says, and the seconds after any of
+//! these, are a look: Hyprland asked over its socket, the lid and the
+//! kernel's connectors read, and a pass only where those changed since the
+//! last pass that did its work (one that failed is passed again), or where
+//! no display is lit.
 
 use std::cell::RefCell;
-use std::path::Path;
+use std::fs;
+use std::io::{Read, Write};
+use std::os::unix::io::AsRawFd;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use nova_sd::json::{self, Json};
 use nova_sd::poll::{poll, sooner, PollFd, POLLIN};
 use nova_sd::{Bus, Slot, Value};
 
@@ -28,13 +41,16 @@ use crate::say;
 
 pub const DUTY: &str = "display-watch";
 
-/// How long things wait, as the old watcher had them, and where logind is;
-/// tests make the waits short and logind theirs.
+/// How long things wait, and where logind, the lid and the kernel's
+/// connectors are; tests make the waits short and the rest theirs.
 #[derive(Clone)]
 pub struct Setup {
     /// An event this soon after another is part of its burst.
     pub burst: Duration,
-    /// The pauses before each of the passes that follow a burst.
+    /// How long a burst that brought another display stays quiet before
+    /// the pass after it.
+    pub debounce: Duration,
+    /// The pauses before each of the looks that follow a burst.
     pub follow_ups: [Duration; 3],
     /// The pause after the first reload for a display with no mode; it
     /// doubles while under `double_below`, then is `longest`.
@@ -43,7 +59,7 @@ pub struct Setup {
     pub longest: Duration,
     /// Hyprland not answering this many times in a row has gone.
     pub silent_limit: u32,
-    /// Docked, a pass after this long without a word from logind.
+    /// Docked, a look after this long without a word from logind.
     pub lid_quiet: Duration,
     /// A system bus that went is listened to again after this.
     pub lid_retry: Duration,
@@ -51,6 +67,10 @@ pub struct Setup {
     pub sleep: Arc<dyn Fn(Duration) + Send + Sync>,
     /// The bus logind is on.
     pub system_bus: Arc<dyn Fn() -> nova_sd::Result<Bus> + Send + Sync>,
+    /// The lid's state files (<lid>/*/state), as nova-hw-laptop-closed reads them.
+    pub lid: PathBuf,
+    /// The kernel's connectors, as nova-hw-external-monitors reads them.
+    pub drm: PathBuf,
 }
 
 impl Default for Setup {
@@ -58,6 +78,7 @@ impl Default for Setup {
         let s = Duration::from_secs;
         Setup {
             burst: Duration::from_millis(500),
+            debounce: Duration::from_millis(75),
             follow_ups: [s(1), s(3), s(7)],
             first_reload: s(3),
             double_below: s(30),
@@ -67,99 +88,313 @@ impl Default for Setup {
             lid_retry: s(5),
             sleep: Arc::new(thread::sleep),
             system_bus: Arc::new(Bus::system),
+            lid: PathBuf::from("/proc/acpi/button/lid"),
+            drm: PathBuf::from("/sys/class/drm"),
         }
     }
 }
 
-/// What the pass worker is given.
-enum Job {
-    Pass,
-    Scale,
+fn internal(name: &str) -> bool {
+    ["eDP-", "LVDS-", "DSI-"]
+        .iter()
+        .any(|p| name.starts_with(p))
 }
 
-/// Runs passes and scale changes one at a time, on a thread of its own, so
-/// that the events keep being read meanwhile. A pass asked for while one is
-/// waiting or running is that one: one clamshell pass at a time.
+/// What the clamshell's pass decides from, read without starting a program:
+/// Hyprland's displays (each one's name, whether it is on, its size, scale
+/// and mirror), the lid, and the kernel's connectors. None where Hyprland
+/// does not answer, which is never taken for nothing changed.
+struct Look {
+    key: String,
+    /// A display other than the laptop's panel is on.
+    other_on: bool,
+    /// Displays on that show something (not Hyprland's stand-in).
+    lit: usize,
+}
+
+impl Look {
+    fn now(hypr: &Path, setup: &Setup) -> Option<Look> {
+        let answer = hypr::request(hypr, "j/monitors all").ok()?;
+        let doc = json::parse(&answer)?;
+        let mut rows = Vec::new();
+        let (mut other_on, mut lit) = (false, 0);
+        for display in doc.as_array()? {
+            let Some(name) = display.get("name").and_then(Json::as_str) else {
+                continue;
+            };
+            let on = !matches!(display.get("disabled"), Some(Json::Bool(true)));
+            let number = |key: &str| display.get(key).and_then(Json::as_f64).unwrap_or(0.0);
+            let mirror = display.get("mirrorOf").and_then(Json::as_str).unwrap_or("");
+            if on && !internal(name) {
+                other_on = true;
+            }
+            if on && !name.starts_with("FALLBACK") {
+                lit += 1;
+            }
+            rows.push(format!(
+                "{name} {on} {}x{} {} {mirror}",
+                number("width"),
+                number("height"),
+                number("scale")
+            ));
+        }
+        rows.sort();
+        let lid = sorted_entries(&setup.lid)
+            .iter()
+            .map(|dir| read(&dir.join("state")))
+            .collect::<Vec<_>>()
+            .join(",");
+        let connectors = sorted_entries(&setup.drm)
+            .iter()
+            .filter(|dir| dir.join("status").exists())
+            .map(|dir| {
+                let name = dir.file_name().unwrap_or_default().to_string_lossy();
+                format!(
+                    "{name}={}/{}",
+                    read(&dir.join("status")),
+                    read(&dir.join("enabled"))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        Some(Look {
+            key: format!("{}|lid {lid}|{connectors}", rows.join(";")),
+            other_on,
+            lit,
+        })
+    }
+}
+
+fn sorted_entries(dir: &Path) -> Vec<PathBuf> {
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
+        .map(|list| list.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    entries.sort();
+    entries
+}
+
+fn read(path: &Path) -> String {
+    fs::read_to_string(path)
+        .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+        .unwrap_or_default()
+}
+
+/// What the worker is asked for. Asked again before it gets to it, it is
+/// the same ask; it takes all of them at once.
+#[derive(Default)]
+struct Asked {
+    /// A pass, whatever the look.
+    pass: bool,
+    /// A pass where the look changed since the last pass that did its
+    /// work, or finds no display lit.
+    check: bool,
+    /// The panel switched by a pass of someone else's: fitted to, and the
+    /// look taken as decided. With no display lit, a pass all the same.
+    fit: bool,
+    /// A reload: fitted to, changed or not.
+    scale: bool,
+    ended: bool,
+}
+
+/// Runs passes and fits one at a time, on a thread of its own, so that the
+/// events keep being read meanwhile, and nothing that starts a program runs
+/// on the watch's own loop. Docked or not, as the worker last saw it, comes
+/// back to the loop as a byte on `told`.
 struct Worker {
-    jobs: Sender<Job>,
-    queued: Arc<Mutex<(bool, bool)>>,
+    asked: Arc<(Mutex<Asked>, Condvar)>,
+    docked: Arc<Mutex<bool>>,
+    told: UnixStream,
 }
 
 impl Worker {
-    fn start(ctx: Context) -> Worker {
-        let (jobs, inbox): (Sender<Job>, Receiver<Job>) = mpsc::channel();
-        let queued = Arc::new(Mutex::new((false, false)));
-        let flags = queued.clone();
-        let started = thread::Builder::new()
+    fn start(ctx: Context, hypr: PathBuf, setup: Setup) -> Result<Worker, String> {
+        let (told, tell) = UnixStream::pair().map_err(|e| e.to_string())?;
+        told.set_nonblocking(true).map_err(|e| e.to_string())?;
+        let asked = Arc::new((Mutex::new(Asked::default()), Condvar::new()));
+        let docked = Arc::new(Mutex::new(false));
+        let mut passes = Passes::new(ctx, hypr, setup, docked.clone(), tell);
+        let inbox = asked.clone();
+        thread::Builder::new()
             .name("display-passes".into())
-            .spawn(move || {
-                for job in inbox {
-                    match job {
-                        Job::Pass => {
-                            if let Ok(mut q) = flags.lock() {
-                                q.0 = false;
-                            }
-                            clamshell_pass(&ctx);
-                        }
-                        Job::Scale => {
-                            if let Ok(mut q) = flags.lock() {
-                                q.1 = false;
-                            }
-                            fit_to_displays(&ctx);
-                        }
-                    }
-                }
-            });
-        if let Err(e) = started {
-            say!(DUTY, "could not start the passes' thread: {e}");
+            .spawn(move || passes.serve(&inbox))
+            .map_err(|e| format!("could not start the passes' thread: {e}"))?;
+        Ok(Worker {
+            asked,
+            docked,
+            told,
+        })
+    }
+
+    fn ask(&self, what: impl FnOnce(&mut Asked)) {
+        let (lock, wake) = &*self.asked;
+        if let Ok(mut asked) = lock.lock() {
+            what(&mut asked);
+            wake.notify_one();
         }
-        Worker { jobs, queued }
     }
 
     fn pass(&self) {
-        self.ask(Job::Pass);
+        self.ask(|a| a.pass = true);
+    }
+
+    fn check(&self) {
+        self.ask(|a| a.check = true);
+    }
+
+    fn fit(&self) {
+        self.ask(|a| a.fit = true);
     }
 
     fn scale(&self) {
-        self.ask(Job::Scale);
+        self.ask(|a| a.scale = true);
     }
 
-    fn ask(&self, job: Job) {
-        let Ok(mut queued) = self.queued.lock() else {
-            return;
-        };
-        let flag = match job {
-            Job::Pass => &mut queued.0,
-            Job::Scale => &mut queued.1,
-        };
-        if *flag {
-            return;
-        }
-        *flag = true;
-        let _ = self.jobs.send(job);
+    /// Docked as last told, the bytes saying so read.
+    fn docked(&mut self) -> bool {
+        let mut bytes = [0u8; 16];
+        while matches!(self.told.read(&mut bytes), Ok(n) if n > 0) {}
+        self.docked.lock().map(|d| *d).unwrap_or(false)
     }
 }
 
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.ask(|a| a.ended = true);
+    }
+}
+
+/// The worker's side.
+struct Passes {
+    ctx: Context,
+    hypr: PathBuf,
+    setup: Setup,
+    /// The look after the last pass that did its work (None after one that
+    /// failed), and the one X11 and the wallpaper were last fitted to.
+    decided: Option<String>,
+    fitted: Option<String>,
+    /// A laptop, as nova-hw-laptop answered once: that does not change.
+    laptop: Option<bool>,
+    docked: bool,
+    shared: Arc<Mutex<bool>>,
+    tell: UnixStream,
+}
+
+impl Passes {
+    fn new(
+        ctx: Context,
+        hypr: PathBuf,
+        setup: Setup,
+        shared: Arc<Mutex<bool>>,
+        tell: UnixStream,
+    ) -> Passes {
+        Passes {
+            ctx,
+            hypr,
+            setup,
+            decided: None,
+            fitted: None,
+            laptop: None,
+            docked: false,
+            shared,
+            tell,
+        }
+    }
+
+    fn serve(&mut self, inbox: &(Mutex<Asked>, Condvar)) {
+        let (lock, wake) = inbox;
+        loop {
+            let asked = {
+                let Ok(mut asked) = lock.lock() else { return };
+                while !(asked.pass || asked.check || asked.fit || asked.scale || asked.ended) {
+                    asked = match wake.wait(asked) {
+                        Ok(asked) => asked,
+                        Err(_) => return,
+                    };
+                }
+                std::mem::take(&mut *asked)
+            };
+            if asked.ended {
+                return;
+            }
+            self.serve_one(&asked);
+        }
+    }
+
+    fn serve_one(&mut self, asked: &Asked) {
+        let mut look = Look::now(&self.hypr, &self.setup);
+        let key = look.as_ref().map(|l| l.key.clone());
+        // Never no screen: a look or a fit that finds none lit is a pass,
+        // whatever the last one decided.
+        let dark = look.as_ref().is_none_or(|l| l.lit == 0);
+        let pass =
+            asked.pass || (asked.check && (dark || key != self.decided)) || (asked.fit && dark);
+        if pass {
+            match clamshell_pass(&self.ctx) {
+                // Decided only where the pass did its work: one that failed
+                // (Hyprland not answering it, a panel that did not come)
+                // is passed again at the next look, as the old follow-ups
+                // and the drift check were whole passes.
+                Pass::Ran(succeeded) => {
+                    look = Look::now(&self.hypr, &self.setup);
+                    self.decided = look.as_ref().filter(|_| succeeded).map(|l| l.key.clone());
+                }
+                // Another pass under way read the displays before this
+                // change, perhaps: it is not taken as decided, so the next
+                // look passes for it.
+                Pass::Skipped => {}
+            }
+        } else if asked.fit {
+            self.decided = key;
+        }
+        let key = look.as_ref().map(|l| l.key.clone());
+        if asked.scale || key.is_none() || key != self.fitted {
+            fit_to_displays(&self.ctx);
+            self.fitted = key;
+        }
+        if let Some(look) = look {
+            // Kept once it has answered: one that could not start, or was
+            // killed, is asked again at the next look, so that a fork that
+            // failed once does not leave the lid unwatched all session.
+            if self.laptop.is_none() {
+                self.laptop = self.ctx.run(&["nova-hw-laptop"]).map(|code| code == 0);
+            }
+            let docked = self.laptop == Some(true) && look.other_on;
+            if docked != self.docked {
+                self.docked = docked;
+                if let Ok(mut shared) = self.shared.lock() {
+                    *shared = docked;
+                }
+                let _ = self.tell.write_all(&[1]);
+            }
+        }
+    }
+}
+
+/// A clamshell pass: whether it succeeded, or skipped.
+enum Pass {
+    Ran(bool),
+    Skipped,
+}
+
 /// One clamshell pass, unless another is under way (here or in another
-/// watcher: the lock is the file the old one took). A pass that fails leaves
-/// the watch running, as nothing would start it again; the passes after it
-/// try again. X11 apps then take the scale of the displays the pass left on,
-/// and Nova's wallpaper is drawn for their size.
-fn clamshell_pass(ctx: &Context) {
+/// watcher: the lock is the file the old one took). A pass that fails
+/// leaves the watch running, as nothing would start it again; the looks
+/// after it try again.
+fn clamshell_pass(ctx: &Context) -> Pass {
     let lock = ctx
         .runtime_dir()
         .ok()
         .and_then(|dir| FileLock::try_take(&dir.join("monitor-clamshell.lock")));
     if lock.is_none() {
-        return;
+        return Pass::Skipped;
     }
-    ctx.run(&["nova-hyprland-monitor-clamshell"]);
-    fit_to_displays(ctx);
+    Pass::Ran(ctx.run(&["nova-hyprland-monitor-clamshell"]) == Some(0))
 }
 
 /// X11 apps told the scale of the displays as they are, and Nova's
 /// wallpaper, when it is the background, drawn for their size: after a
-/// pass, and after a reload, which may bring other scales, modes or turns.
+/// pass that changed them, and after a reload, which may bring other
+/// scales, modes or turns.
 fn fit_to_displays(ctx: &Context) {
     ctx.run(&["nova-hyprland-x11-scale"]);
     ctx.run_for(&["nova-theme", "sharpen"], None, Duration::from_secs(10));
@@ -262,7 +497,7 @@ fn reload_while_modeless(ctx: &Context, setup: &Setup) {
 }
 
 /// logind on the system bus, listened to while docked: the lid moving (its
-/// LidClosed changes) is a pass.
+/// LidClosed changes) is a look.
 struct Lid {
     bus: Bus,
     _match: Slot,
@@ -305,12 +540,27 @@ fn lid_moved(args: &[Value]) -> bool {
         || invalidated.iter().any(|v| v.as_str() == Some("LidClosed"))
 }
 
+/// A display event's name: "monitoraddedv2>>2,DP-2,Dell" names DP-2.
+fn display_named(data: &str, v2: bool) -> &str {
+    if v2 {
+        data.split(',').nth(1).unwrap_or("")
+    } else {
+        data
+    }
+}
+
 struct Watch<'a> {
     ctx: &'a Context,
     setup: Setup,
     worker: Worker,
     modeless: Modeless,
     last_event: Option<Instant>,
+    /// The displays come or gone in this burst ("added DP-2"), and whether
+    /// it has had its pass at once.
+    burst: Vec<String>,
+    passed: bool,
+    /// The pass after a burst that brought another display, once it is quiet.
+    trailing: Option<Instant>,
     follow_ups: Vec<Instant>,
     docked: bool,
     lid: Option<Lid>,
@@ -318,28 +568,43 @@ struct Watch<'a> {
 }
 
 impl Watch<'_> {
-    /// What a display coming or going sets off, and the start, which may
-    /// follow one this did not see.
-    fn displays_changed(&mut self) {
-        self.after_display_change();
-        self.watch_lid_while_docked();
-        self.modeless.ask(self.ctx, &self.setup);
-    }
-
     /// Hyprland announces each display twice (v1 and v2), and a dock brings
-    /// several at once. The first event of a burst runs a pass; one moments
-    /// after another leaves it to the passes 1, 3 and 7 seconds later, which
-    /// start over from the newest event. A pass they are in the middle of
-    /// finishes.
-    fn after_display_change(&mut self) {
+    /// several at once. The first display plugged in or taken away in a
+    /// burst runs a pass at once. Another display in the same burst runs one
+    /// more once the burst has been quiet for a moment (`debounce`); the
+    /// same display announced again does not. The laptop's panel coming or
+    /// going is a pass someone else made, which is fitted to. Looks follow
+    /// 1, 4 and 11 seconds after the newest event (pauses of 1, 3 and 7),
+    /// for a display slow to come up; each is a pass only where something
+    /// changed since the last pass that succeeded, or where no display is
+    /// lit.
+    fn display_event(&mut self, change: &str, name: &str) {
         let now = Instant::now();
         if self
             .last_event
             .is_none_or(|last| now.duration_since(last) >= self.setup.burst)
         {
-            self.worker.pass();
+            self.burst.clear();
+            self.passed = false;
         }
         self.last_event = Some(now);
+        let seen = format!("{change} {name}");
+        if internal(name) {
+            self.worker.fit();
+        } else if !self.passed {
+            self.passed = true;
+            self.worker.pass();
+        } else if !self.burst.contains(&seen) || self.trailing.is_some() {
+            self.trailing = Some(now + self.setup.debounce);
+        }
+        if !self.burst.contains(&seen) {
+            self.burst.push(seen);
+        }
+        self.look_after(now);
+        self.modeless.ask(self.ctx, &self.setup);
+    }
+
+    fn look_after(&mut self, now: Instant) {
         let mut at = now;
         self.follow_ups = self
             .setup
@@ -354,11 +619,11 @@ impl Watch<'_> {
 
     /// The panel goes off only on a laptop with another display on, so only
     /// then is there anything for the lid's watch to catch. Hyprland's lid
-    /// switch binds handle the lid itself; the watch catches what they miss,
-    /// across a sleep and a wake.
+    /// switch binds handle the lid itself (nova caffeine, which runs the
+    /// pass); the watch catches what they miss, across a sleep and a wake.
+    /// The worker says which, after each pass or look.
     fn watch_lid_while_docked(&mut self) {
-        self.docked = self.ctx.run(&["nova-hw-laptop"]) == Some(0)
-            && self.ctx.run(&["nova-hyprland-monitor-external-active"]) == Some(0);
+        self.docked = self.worker.docked();
         if !self.docked {
             self.lid = None;
             self.lid_retry = None;
@@ -385,23 +650,32 @@ impl Watch<'_> {
             .lid
             .as_ref()
             .map(|lid| lid.last_word + self.setup.lid_quiet);
-        [self.follow_ups.first().copied(), quiet, self.lid_retry]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.trailing,
+            self.follow_ups.first().copied(),
+            quiet,
+            self.lid_retry,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
-    /// The passes and lid checks whose time has come.
+    /// The passes, looks and lid checks whose time has come.
     fn on_time(&mut self, now: Instant) {
+        if self.trailing.is_some_and(|at| at <= now) {
+            self.trailing = None;
+            self.worker.pass();
+        }
         while self.follow_ups.first().is_some_and(|at| *at <= now) {
             self.follow_ups.remove(0);
-            self.worker.pass();
+            self.worker.check();
         }
         // After five minutes without a word, for drift the lid does not show.
         if let Some(lid) = &mut self.lid {
             if now.duration_since(lid.last_word) >= self.setup.lid_quiet {
                 lid.last_word = now;
-                self.worker.pass();
+                self.worker.check();
             }
         }
         if self.lid_retry.is_some_and(|at| at <= now) {
@@ -412,6 +686,10 @@ impl Watch<'_> {
         }
     }
 
+    /// The lid moved as logind says. Hyprland's lid binding has run the pass
+    /// for it already, and the panel it switched is fitted to as it comes or
+    /// goes; so this is the looks after it, a pass only where the binding
+    /// missed it (a lid opened in sleep).
     fn on_lid(&mut self) {
         let Some(lid) = &mut self.lid else { return };
         if let Err(e) = lid.bus.dispatch() {
@@ -426,18 +704,19 @@ impl Watch<'_> {
             lid.last_word = Instant::now();
         }
         if words.into_iter().any(|moved| moved) {
-            self.worker.pass();
+            self.look_after(Instant::now());
         }
     }
 
     fn on_event(&mut self, line: &str) {
-        match hypr::split(line).0 {
-            "monitoradded" | "monitoraddedv2" | "monitorremoved" | "monitorremovedv2" => {
-                self.displays_changed()
-            }
+        match hypr::split(line) {
+            ("monitoradded", name) => self.display_event("added", display_named(name, false)),
+            ("monitoraddedv2", data) => self.display_event("added", display_named(data, true)),
+            ("monitorremoved", name) => self.display_event("removed", display_named(name, false)),
+            ("monitorremovedv2", data) => self.display_event("removed", display_named(data, true)),
             // A reload may bring other scales, modes or turns (monitors.lua,
             // Settings putting one back).
-            "configreloaded" => {
+            ("configreloaded", _) => {
                 self.modeless.ask(self.ctx, &self.setup);
                 self.worker.scale();
             }
@@ -451,18 +730,28 @@ pub fn watch(ctx: &Context, hypr: &Path, setup: Setup) -> Result<(), String> {
     let mut events = Events::connect(hypr).map_err(|e| format!("Hyprland's events: {e}"))?;
     let mut watch = Watch {
         ctx,
-        worker: Worker::start(ctx.clone()),
+        worker: Worker::start(ctx.clone(), hypr.to_path_buf(), setup.clone())?,
         modeless: Modeless::new(),
         setup,
         last_event: None,
+        burst: Vec::new(),
+        passed: false,
+        trailing: None,
         follow_ups: Vec::new(),
         docked: false,
         lid: None,
         lid_retry: None,
     };
-    watch.displays_changed();
+    // The start may follow a change this did not see: a pass, and the looks
+    // after it.
+    watch.worker.pass();
+    watch.look_after(Instant::now());
+    watch.modeless.ask(ctx, &watch.setup);
     loop {
-        let mut fds = vec![PollFd::new(events.fd(), POLLIN)];
+        let mut fds = vec![
+            PollFd::new(events.fd(), POLLIN),
+            PollFd::new(watch.worker.told.as_raw_fd(), POLLIN),
+        ];
         if let Some(lid) = &watch.lid {
             fds.push(lid.bus.poll_fd());
         }
@@ -483,7 +772,11 @@ pub fn watch(ctx: &Context, hypr: &Path, setup: Setup) -> Result<(), String> {
                 watch.on_event(&line);
             }
         }
-        if fds.get(1).is_some_and(PollFd::ready) || bus_timeout.is_some_and(|t| t.is_zero()) {
+        let lid_ready = fds.get(2).is_some_and(PollFd::ready);
+        if fds[1].ready() {
+            watch.watch_lid_while_docked();
+        }
+        if lid_ready || bus_timeout.is_some_and(|t| t.is_zero()) {
             watch.on_lid();
         }
         watch.on_time(Instant::now());
@@ -519,7 +812,6 @@ mod tests {
             "nova-hyprland-monitor-modeless",
             "nova-hyprland-reload-guard",
             "nova-hw-laptop",
-            "nova-hyprland-monitor-external-active",
             "nova-theme",
             "hyprctl",
         ] {
@@ -563,10 +855,11 @@ mod tests {
             .count()
     }
 
-    fn quick(pauses: Arc<Mutex<Vec<Duration>>>) -> Setup {
+    fn quick(dir: &Path, pauses: Arc<Mutex<Vec<Duration>>>) -> Setup {
         let ms = Duration::from_millis;
         Setup {
             burst: ms(150),
+            debounce: ms(20),
             follow_ups: [ms(100), ms(100), ms(100)],
             first_reload: ms(3),
             double_below: ms(30),
@@ -584,8 +877,41 @@ mod tests {
                     "no system bus in tests",
                 ))
             }),
+            lid: dir.join("lid"),
+            drm: dir.join("drm"),
         }
     }
+
+    /// A Hyprland that answers `j/monitors all` on its request socket with
+    /// what <displays> holds then, or <dir>/displays.json where a stub has
+    /// written one (a pass that lit the panel).
+    fn hyprland_answers(dir: &Path, displays: &str) -> Arc<Mutex<String>> {
+        let hypr = dir.join("hypr");
+        fs::create_dir_all(&hypr).unwrap();
+        let listener = UnixListener::bind(hypr.join(".socket.sock")).unwrap();
+        let answer = Arc::new(Mutex::new(displays.to_owned()));
+        let given = answer.clone();
+        let written = dir.join("displays.json");
+        thread::spawn(move || {
+            for mut asked in listener.incoming().flatten() {
+                let mut request = [0u8; 64];
+                let n = std::io::Read::read(&mut asked, &mut request).unwrap_or(0);
+                let reply = if &request[..n] == b"j/monitors all" {
+                    fs::read_to_string(&written).unwrap_or_else(|_| given.lock().unwrap().clone())
+                } else {
+                    "unknown request".to_owned()
+                };
+                let _ = asked.write_all(reply.as_bytes());
+            }
+        });
+        answer
+    }
+
+    const PANEL_ONLY: &str =
+        r#"[{"name":"eDP-1","disabled":false,"width":2880,"height":1800,"scale":2}]"#;
+    /// Monitor only, the monitor unplugged: the panel still off, nothing lit.
+    const PANEL_OFF: &str = r#"[{"name":"eDP-1","disabled":true}]"#;
+    const DOCKED: &str = r#"[{"name":"eDP-1","disabled":false,"width":2880,"height":1800,"scale":2},{"name":"DP-2","disabled":false,"width":2560,"height":1440,"scale":1}]"#;
 
     /// Runs the watch against a Hyprland that sends <events>, until <done>
     /// holds (five seconds at most: on a busy machine the stubs are slow to
@@ -624,7 +950,7 @@ mod tests {
     }
 
     #[test]
-    fn a_burst_of_display_events_is_one_pass_at_once_then_the_passes_after_it() {
+    fn a_display_plugged_in_is_one_pass_at_once_and_another_in_its_burst_one_more_after_it() {
         let dir = scratch("displays");
         let ctx = stubs(
             &dir,
@@ -633,25 +959,26 @@ mod tests {
                 ("nova-hyprland-monitor-modeless", "exit 1"),
             ],
         );
-        // A burst as long as the test, and the passes after it later still:
-        // how quickly the events are taken in does not matter.
-        let mut setup = quick(Arc::new(Mutex::new(Vec::new())));
+        let displays = hyprland_answers(&dir, PANEL_ONLY);
+        // A burst as long as the test, and the looks after it later still.
+        let mut setup = quick(&dir, Arc::new(Mutex::new(Vec::new())));
         setup.burst = Duration::from_secs(10);
         setup.follow_ups = [Duration::from_secs(60); 3];
         let hypr = dir.join("hypr");
-        fs::create_dir_all(&hypr).unwrap();
         let listener = UnixListener::bind(hypr.join(".socket2.sock")).unwrap();
         let (ctx2, hypr2) = (ctx.clone(), hypr.clone());
         let watcher = thread::spawn(move || watch(&ctx2, &hypr2, setup));
         let (mut hyprland, _) = listener.accept().unwrap();
-        // The start counts as the first event of the burst: one pass, X11
-        // apps told the scale after it, Nova's wallpaper drawn for the
-        // displays, and a look for displays with no mode.
+        // The start: one pass, X11 apps told the scale after it, Nova's
+        // wallpaper drawn for the displays, and a look for displays with no
+        // mode.
         crate::testing::wait_until("the start's look", || {
             count(&dir, "nova-hyprland-monitor-modeless") == 1
                 && count(&dir, "nova-hyprland-x11-scale") == 1
                 && count(&dir, "nova-theme") == 1
         });
+        // A display plugged in, announced twice: one pass, at once.
+        *displays.lock().unwrap() = DOCKED.to_owned();
         for event in [
             "monitoradded>>DP-2",
             "monitoraddedv2>>2,DP-2,Dell",
@@ -659,29 +986,37 @@ mod tests {
         ] {
             hyprland.write_all(format!("{event}\n").as_bytes()).unwrap();
         }
-        // A display event in the burst is no pass of its own, but a look for
-        // displays with no mode after it (those asked for while one looks
-        // are looked at once more after it).
-        settled(|| count(&dir, "nova-hyprland-monitor-modeless") >= 2);
+        crate::testing::wait_until("the display's pass and its fit", || {
+            count(&dir, "nova-hyprland-monitor-clamshell") == 2
+                && count(&dir, "nova-hyprland-x11-scale") == 2
+        });
+        thread::sleep(Duration::from_millis(150));
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 2);
+        // Another display in the same burst: one more pass once it is quiet.
+        hyprland
+            .write_all(b"monitoradded>>DP-3\nmonitoraddedv2>>3,DP-3,LG\n")
+            .unwrap();
+        settled(|| count(&dir, "nova-hyprland-monitor-clamshell") >= 3);
         drop(hyprland);
         assert_eq!(
             watcher.join().unwrap().unwrap_err(),
             "Hyprland's events ended"
         );
-        assert!(count(&dir, "nova-hyprland-monitor-modeless") >= 2);
-        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 1);
-        assert_eq!(count(&dir, "nova-hyprland-x11-scale"), 1);
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 3);
+        // Fitted once for each change of the displays: the start, DP-2. The
+        // last pass found them as they were.
+        assert_eq!(count(&dir, "nova-hyprland-x11-scale"), 2);
         assert_eq!(
             calls(&dir)
                 .iter()
                 .filter(|c| *c == "nova-theme sharpen")
                 .count(),
-            1
+            2
         );
     }
 
     #[test]
-    fn the_passes_after_a_burst_come_after_their_pauses_and_a_reload_fits_the_displays() {
+    fn the_looks_after_a_burst_pass_only_where_something_changed_and_a_reload_fits_the_displays() {
         let dir = scratch("displays");
         let ctx = stubs(
             &dir,
@@ -690,23 +1025,237 @@ mod tests {
                 ("nova-hyprland-monitor-modeless", "exit 1"),
             ],
         );
-        let pauses = Arc::new(Mutex::new(Vec::new()));
-        run_watch(&dir, &ctx, quick(pauses), &["configreloaded>>"], || {
-            count(&dir, "nova-hyprland-monitor-clamshell") >= 4
-                && count(&dir, "nova-hyprland-x11-scale") >= 5
-                && count(&dir, "nova-theme") >= 5
+        hyprland_answers(&dir, DOCKED);
+        let mut setup = quick(&dir, Arc::new(Mutex::new(Vec::new())));
+        setup.follow_ups = [Duration::from_millis(30); 3];
+        let hypr = dir.join("hypr");
+        let listener = UnixListener::bind(hypr.join(".socket2.sock")).unwrap();
+        let (ctx2, hypr2) = (ctx.clone(), hypr.clone());
+        let watcher = thread::spawn(move || watch(&ctx2, &hypr2, setup));
+        let (mut hyprland, _) = listener.accept().unwrap();
+        // The reload once the start is fitted to: one asked for before the
+        // worker has taken the start's pass is the same ask, one fit after
+        // both, which is all a reload then needs.
+        crate::testing::wait_until("the start's fit", || {
+            count(&dir, "nova-hyprland-x11-scale") == 1 && count(&dir, "nova-theme") == 1
         });
-        // The start's pass and the three after it, each with the scale and
-        // Nova's wallpaper after it, and the reload's scale and wallpaper (a
-        // mode or turn put back by Settings comes with a reload).
-        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 4);
-        assert_eq!(count(&dir, "nova-hyprland-x11-scale"), 5);
-        assert_eq!(count(&dir, "nova-theme"), 5);
+        let started = Instant::now();
+        hyprland.write_all(b"configreloaded>>\n").unwrap();
+        settled(|| {
+            count(&dir, "nova-hyprland-x11-scale") >= 2
+                && started.elapsed() > Duration::from_millis(300)
+        });
+        drop(hyprland);
+        assert_eq!(
+            watcher.join().unwrap().unwrap_err(),
+            "Hyprland's events ended"
+        );
+        // The start's pass; the three looks after it found nothing changed.
+        // The reload is fitted to all the same (a mode or turn put back by
+        // Settings comes with one).
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 1);
+        assert_eq!(count(&dir, "nova-hyprland-x11-scale"), 2);
+        assert_eq!(count(&dir, "nova-theme"), 2);
         assert!(calls(&dir)
             .iter()
             .all(|c| c.split(' ').next() != Some("nova-theme") || c == "nova-theme sharpen"));
     }
 
+    /// The worker's side alone, asked as the watch asks it (a pass for an
+    /// event, a look after it). Each ask is done when it returns, so these
+    /// tests wait for nothing and count on no timing.
+    fn worker_side(dir: &Path, ctx: &Context) -> (Passes, UnixStream) {
+        let (told, tell) = UnixStream::pair().unwrap();
+        let setup = quick(dir, Arc::new(Mutex::new(Vec::new())));
+        let shared = Arc::new(Mutex::new(false));
+        let passes = Passes::new(ctx.clone(), dir.join("hypr"), setup, shared, tell);
+        (passes, told)
+    }
+
+    fn a_pass() -> Asked {
+        Asked {
+            pass: true,
+            ..Asked::default()
+        }
+    }
+
+    fn a_look() -> Asked {
+        Asked {
+            check: true,
+            ..Asked::default()
+        }
+    }
+
+    /// A clamshell pass that fails its first time (Hyprland's IPC stalled
+    /// in a modeset), and does <then> after.
+    fn fails_once(dir: &Path, then: &str) -> String {
+        format!(
+            "[[ -e '{0}/failed' ]] || {{ : >'{0}/failed'; exit 1; }}\n{then}",
+            dir.display()
+        )
+    }
+
+    #[test]
+    fn a_look_that_finds_the_lid_moved_is_a_pass() {
+        let dir = scratch("displays");
+        let ctx = stubs(&dir, &[("nova-hw-laptop", "exit 1")]);
+        hyprland_answers(&dir, DOCKED);
+        let state = dir.join("lid/LID0/state");
+        fs::create_dir_all(state.parent().unwrap()).unwrap();
+        fs::write(&state, "state:      open\n").unwrap();
+        let (mut passes, _told) = worker_side(&dir, &ctx);
+        passes.serve_one(&a_pass());
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 1);
+        // Shut after the pass, where the lid's binding missed it.
+        fs::write(&state, "state:      closed\n").unwrap();
+        passes.serve_one(&a_look());
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 2);
+    }
+
+    #[test]
+    fn monitor_only_unplugged_a_pass_that_fails_has_the_panel_lit_by_the_look_after_it() {
+        let dir = scratch("displays");
+        let lights = format!(
+            "printf '%s' '{PANEL_ONLY}' >'{}/displays.json'",
+            dir.display()
+        );
+        let ctx = stubs(
+            &dir,
+            &[
+                ("nova-hw-laptop", "exit 0"),
+                (
+                    "nova-hyprland-monitor-clamshell",
+                    &fails_once(&dir, &lights),
+                ),
+            ],
+        );
+        hyprland_answers(&dir, PANEL_OFF);
+        let (mut passes, _told) = worker_side(&dir, &ctx);
+        // The unplug's pass fails, and leaves the panel off: no screen.
+        passes.serve_one(&a_pass());
+        assert!(!dir.join("displays.json").exists());
+        // The look after it passes again, and the panel is lit.
+        passes.serve_one(&a_look());
+        assert_eq!(
+            fs::read_to_string(dir.join("displays.json")).unwrap(),
+            PANEL_ONLY
+        );
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 2);
+    }
+
+    #[test]
+    fn a_pass_that_failed_is_passed_again_at_the_next_look_where_nothing_else_changed() {
+        let dir = scratch("displays");
+        let ctx = stubs(
+            &dir,
+            &[
+                ("nova-hw-laptop", "exit 0"),
+                (
+                    "nova-hyprland-monitor-clamshell",
+                    &fails_once(&dir, "exit 0"),
+                ),
+            ],
+        );
+        hyprland_answers(&dir, DOCKED);
+        let (mut passes, _told) = worker_side(&dir, &ctx);
+        passes.serve_one(&a_pass());
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 2);
+        // That one did its work: the looks after it find nothing to do.
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 2);
+    }
+
+    #[test]
+    fn a_pass_left_to_one_under_way_is_not_taken_as_done() {
+        let dir = scratch("displays");
+        let ctx = stubs(&dir, &[("nova-hw-laptop", "exit 0")]);
+        hyprland_answers(&dir, DOCKED);
+        let (mut passes, _told) = worker_side(&dir, &ctx);
+        // Another watcher's pass holds the lock, and may have read the
+        // displays before this change.
+        let held = FileLock::try_take(&ctx.runtime_dir().unwrap().join("monitor-clamshell.lock"));
+        assert!(held.is_some());
+        passes.serve_one(&a_pass());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 0);
+        drop(held);
+        passes.serve_one(&a_look());
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 1);
+    }
+
+    #[test]
+    fn a_look_that_finds_no_display_lit_is_a_pass_every_time() {
+        let dir = scratch("displays");
+        let ctx = stubs(&dir, &[("nova-hw-laptop", "exit 0")]);
+        hyprland_answers(&dir, PANEL_OFF);
+        let (mut passes, _told) = worker_side(&dir, &ctx);
+        passes.serve_one(&a_pass());
+        passes.serve_one(&a_look());
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 3);
+    }
+
+    #[test]
+    fn whether_this_is_a_laptop_is_asked_again_after_an_answer_that_never_came() {
+        let dir = scratch("displays");
+        // Killed the first time (no exit status), a laptop after.
+        let laptop = format!(
+            "[[ -e '{0}/asked' ]] || {{ : >'{0}/asked'; kill -9 $$; }}\nexit 0",
+            dir.display()
+        );
+        let ctx = stubs(&dir, &[("nova-hw-laptop", &laptop)]);
+        hyprland_answers(&dir, DOCKED);
+        let (mut passes, _told) = worker_side(&dir, &ctx);
+        passes.serve_one(&a_pass());
+        assert!(!passes.docked);
+        passes.serve_one(&a_look());
+        assert!(passes.docked);
+        passes.serve_one(&a_look());
+        assert_eq!(count(&dir, "nova-hw-laptop"), 2);
+    }
+
+    #[test]
+    fn the_panel_coming_or_going_is_fitted_to_and_no_pass_unless_no_display_is_lit() {
+        let dir = scratch("displays");
+        let ctx = stubs(
+            &dir,
+            &[
+                ("nova-hw-laptop", "exit 1"),
+                ("nova-hyprland-monitor-modeless", "exit 1"),
+            ],
+        );
+        let displays = hyprland_answers(&dir, DOCKED);
+        let mut setup = quick(&dir, Arc::new(Mutex::new(Vec::new())));
+        setup.follow_ups = [Duration::from_secs(60); 3];
+        let hypr = dir.join("hypr");
+        let listener = UnixListener::bind(hypr.join(".socket2.sock")).unwrap();
+        let (ctx2, hypr2) = (ctx.clone(), hypr.clone());
+        let watcher = thread::spawn(move || watch(&ctx2, &hypr2, setup));
+        let (mut hyprland, _) = listener.accept().unwrap();
+        crate::testing::wait_until("the start's pass", || {
+            count(&dir, "nova-hyprland-x11-scale") == 1
+        });
+        // The lid's binding turned the panel off: fitted to, no pass.
+        *displays.lock().unwrap() = r#"[{"name":"eDP-1","disabled":true},{"name":"DP-2","disabled":false,"width":2560,"height":1440,"scale":1}]"#.to_owned();
+        hyprland
+            .write_all(b"monitorremoved>>eDP-1\nmonitorremovedv2>>1,eDP-1,Panel\n")
+            .unwrap();
+        crate::testing::wait_until("the fit", || count(&dir, "nova-hyprland-x11-scale") == 2);
+        thread::sleep(Duration::from_millis(150));
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 1);
+        // The panel gone with nothing else lit: never no screen, a pass.
+        *displays.lock().unwrap() =
+            r#"[{"name":"eDP-1","disabled":true},{"name":"DP-2","disabled":true}]"#.to_owned();
+        hyprland.write_all(b"monitorremoved>>eDP-1\n").unwrap();
+        settled(|| count(&dir, "nova-hyprland-monitor-clamshell") >= 2);
+        drop(hyprland);
+        assert!(watcher.join().unwrap().is_err());
+        assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 2);
+    }
     #[test]
     fn a_display_with_no_mode_has_hyprland_reloaded_less_often_each_time_until_it_has_one() {
         let dir = scratch("displays");
@@ -724,7 +1273,7 @@ mod tests {
             ],
         );
         let pauses = Arc::new(Mutex::new(Vec::new()));
-        run_watch(&dir, &ctx, quick(pauses.clone()), &[], || {
+        run_watch(&dir, &ctx, quick(&dir, pauses.clone()), &[], || {
             count(&dir, "hyprctl") >= 6 && pauses.lock().unwrap().len() >= 6
         });
         assert_eq!(count(&dir, "hyprctl"), 6);
@@ -755,7 +1304,7 @@ mod tests {
             ],
         );
         let pauses = Arc::new(Mutex::new(Vec::new()));
-        run_watch(&dir, &ctx, quick(pauses.clone()), &[], || {
+        run_watch(&dir, &ctx, quick(&dir, pauses.clone()), &[], || {
             pauses.lock().unwrap().len() >= 3
         });
         assert_eq!(count(&dir, "hyprctl"), 0);
@@ -778,7 +1327,7 @@ mod tests {
             ],
         );
         let pauses = Arc::new(Mutex::new(Vec::new()));
-        run_watch(&dir, &ctx, quick(pauses), &[], || {
+        run_watch(&dir, &ctx, quick(&dir, pauses), &[], || {
             count(&dir, "nova-hyprland-monitor-modeless") >= 21
         });
         assert_eq!(count(&dir, "nova-hyprland-monitor-modeless"), 21);
@@ -792,7 +1341,7 @@ mod tests {
             &dir,
             &[("nova-hyprland-monitor-modeless", "sleep 0.5; exit 1")],
         );
-        let setup = quick(Arc::new(Mutex::new(Vec::new())));
+        let setup = quick(&dir, Arc::new(Mutex::new(Vec::new())));
         let modeless = Modeless::new();
         modeless.ask(&ctx, &setup);
         // The others once the first loop is under way: asked before it
@@ -809,7 +1358,7 @@ mod tests {
     }
 
     #[test]
-    fn docked_the_lid_moving_as_logind_says_is_a_pass_and_the_lids_watch_ends_with_the_watch() {
+    fn docked_the_lid_moving_as_logind_says_is_a_look_and_the_lids_watch_ends_with_the_watch() {
         let Some(private) = nova_sd::testing::PrivateBus::start() else {
             return;
         };
@@ -819,13 +1368,16 @@ mod tests {
             assert!(bus.request_name("org.freedesktop.login1", 0).unwrap());
             Box::new(())
         });
-        let mut setup = quick(Arc::new(Mutex::new(Vec::new())));
-        // The passes after the start's are not this test's.
-        setup.follow_ups = [Duration::from_secs(60); 3];
+        // Docked: a laptop (nova-hw-laptop says so) with a monitor on.
+        hyprland_answers(&dir, DOCKED);
+        let state = dir.join("lid/LID0/state");
+        fs::create_dir_all(state.parent().unwrap()).unwrap();
+        fs::write(&state, "state:      open\n").unwrap();
+        let mut setup = quick(&dir, Arc::new(Mutex::new(Vec::new())));
+        setup.follow_ups = [Duration::from_millis(50); 3];
         let address = private.address.clone();
         setup.system_bus = Arc::new(move || Bus::connect(&address));
         let hypr = dir.join("hypr");
-        fs::create_dir_all(&hypr).unwrap();
         let listener = UnixListener::bind(hypr.join(".socket2.sock")).unwrap();
         let (ctx2, hypr2) = (ctx.clone(), hypr.clone());
         let watcher = thread::spawn(move || watch(&ctx2, &hypr2, setup));
@@ -853,13 +1405,15 @@ mod tests {
                 .unwrap()
             }
         };
-        // The start's pass, then a change that is not the lid, then the lid shut.
+        // The start's pass, then a change that is not the lid, then the lid
+        // shut where the binding missed it: the looks after it find it moved.
         crate::testing::wait_until("the start's pass", || {
             count(&dir, "nova-hyprland-monitor-clamshell") == 1
         });
         logind.send(changed("IdleHint"));
-        thread::sleep(Duration::from_millis(100));
+        thread::sleep(Duration::from_millis(300));
         assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 1);
+        fs::write(&state, "state:      closed\n").unwrap();
         // Said again until it is heard: the watch is on the bus before its
         // match is, and a word said in between reaches nobody.
         let mut said: Option<std::time::Instant> = None;

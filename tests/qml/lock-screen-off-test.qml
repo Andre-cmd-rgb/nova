@@ -22,6 +22,8 @@ import "plugins/lock" as Lock
 // off, and what must not happen is read from the timer itself. Plugged in or
 // out under a lit lock, the new time counts from then; dark, the screens stay
 // dark. A password being checked keeps them on, and the time starts again.
+// A wake the panel's pass has just made (the lid opening) runs the waker
+// without that pass; a key's runs it with it.
 // The boot's first unlock is marked done, so nothing locks by itself.
 ShellRoot {
   id: test
@@ -191,9 +193,44 @@ ShellRoot {
       service.password.checking = false
       when(() => blanks() === 5, () => {
         check(about(ended, 1000), "  and they are off a full time after the check ends")
-        letGo()
+        litWake()
       }, "the screens off after the check")
     }, "a password checked")
+  }
+
+  // The lines of the screens' waker run with <args>: "" for a key's wake,
+  // "lit" for one the panel's pass has just made.
+  function wakers(args) {
+    calls.reload()
+    const line = args === "" ? "nova-system-wake" : "nova-system-wake " + args
+    return String(calls.text() || "").split("\n").filter(each => each === line).length
+  }
+
+  // The lid opening (nova caffeine open), or the panel back for a monitor
+  // gone (nova-hyprland-monitor-clamshell), tells the lock to wake just
+  // after the panel's pass: the waker leaves that pass out (nova-system-wake
+  // lit), so one lid opening decides the panel once. A key's wake runs it.
+  Process {
+    id: lockWake
+    command: ["qs", "ipc", "--pid", String(Quickshell.processId), "call", "lock", "wake"]
+  }
+
+  function litWake() {
+    const keys = wakers("")
+    service.wanted = true
+    service.darkened = true
+    // As nova caffeine open and the clamshell's pass ask: `nova-shell lock
+    // wake`, through the shell's IPC.
+    lockWake.running = true
+    when(() => wakers("lit") === 1, () => {
+      check(wakers("") === keys, "the lid's wake runs the waker without the panel's pass (nova-system-wake lit)")
+      service.darkened = true
+      service.wake()
+      when(() => wakers("") === keys + 1, () => {
+        check(wakers("lit") === 1, "  and a key's wake runs it with the pass")
+        letGo()
+      }, "a key's wake runs nova-system-wake")
+    }, "the lid's wake runs nova-system-wake lit")
   }
 
   // The lock let go, as an unlock does: the time to dark ends with it.

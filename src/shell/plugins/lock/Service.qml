@@ -108,8 +108,8 @@ Item {
   // ---------------------------------------------------------------- locking
 
   // A lock starts with an empty field and the time to dark running
-  // (screenOffAfter), and the compositor is asked once the screens have
-  // settled. Without the
+  // (screenOffAfter), and the compositor is asked at once where the screens
+  // have settled, and otherwise once they have (waitForScreens). Without the
   // password's PAM file nothing could open it, so none is taken.
   //
   // The boot's own lock (`atBoot`) does not wait where one screen is up and
@@ -117,7 +117,7 @@ Item {
   // about as the lock starts, which nothing has done yet at boot, and until
   // the lock is up the boot goes on looking black (the bar and the desktop
   // wait for it: Commons/BootLock.qml).
-  function lockSession(atBoot, beforeSleep) {
+  function lockSession(atBoot) {
     if (!password.pamReady) {
       note("lock-denied: missing-pam")
       return false
@@ -126,8 +126,8 @@ Item {
     wanted = true
     blankTimer.arm()
     note("lock-requested")
-    if (atBoot === true && (Quickshell.screens || []).length === 1 && screensUp() === 1) askCompositor()
-    else if (beforeSleep === true && screensSettled()) askCompositor()
+    if (atBoot === true && (Quickshell.screens || []).length === 1 && screensUp() === 1) takeLock()
+    else if (screensSettled()) takeLock()
     else waitForScreens()
     Qt.callLater(fingerprint.recheck)
     return true
@@ -135,22 +135,18 @@ Item {
 
   // The lock as the computer is about to sleep: the lid shut with no other
   // display (nova-system-lid-close), or logind's PrepareForSleep
-  // (nova-system-sleep-lock). Where the screens have already settled, the
-  // compositor is asked at once, not after the 500 ms they are otherwise
-  // given: half of the time from the lid shutting to the sleep. A lock
-  // already waiting for them stops waiting, once they have settled. A dock
-  // unplugged as the lid shuts moves them, and gets the wait.
+  // (nova-system-sleep-lock). It is any lock: asked at once where the
+  // screens have settled. A lock already waiting for them is asked now
+  // where they have settled since (askCompositor), rather than at the next
+  // look. A dock unplugged as the lid shuts moves them, and gets the wait.
   function lockBeforeSleep() {
-    if (!locked) return lockSession(false, true)
-    if (waiting && settling.running && screensSettled()) {
-      settling.stop()
-      askCompositor()
-    }
+    if (!locked) return lockSession(false)
+    askCompositor()
     return true
   }
 
   // The screens have settled: there is one, every one is up, and none has
-  // come or gone for as long as a lock otherwise waits (screensQuiet).
+  // come or gone for 500 ms (screensQuiet).
   function screensSettled() {
     const known = (Quickshell.screens || []).length
     return known > 0 && screensUp() === known && !screensQuiet.running
@@ -161,17 +157,24 @@ Item {
     screensQuiet.restart()
   }
 
-  // Runs for as long as a lock otherwise waits from the screens' last
-  // change. A Timer keeps the monotonic clock, which a wall clock set
-  // forward cannot cut short; it stands still while the computer sleeps,
-  // so a change just before a sleep reads as recent after it, which costs
-  // the next lock no more than the wait any lock has.
+  // Runs for 500 ms from the screens' last change. A Timer keeps the
+  // monotonic clock, which a wall clock set forward cannot cut short; it
+  // stands still while the computer sleeps, so a change just before a sleep
+  // reads as recent after it, which costs the next lock no more than what
+  // is left of those 500 ms.
   property Timer screensQuiet: Timer {
     interval: settling.interval
+    // A lock waiting for the screens is asked for as they settle.
+    onTriggered: if (service.waiting) service.askCompositor()
   }
 
-  // Screens come and go around a lid or a dock. The compositor is asked
-  // 500 ms after the lock starts, and then only once there is a real screen,
+  // Screens come and go around a lid or a dock. A lock asked for while
+  // they move waits for them to settle (screensSettled): every screen it
+  // knows up, and none come or gone for 500 ms (screensQuiet's end, or the
+  // first look after it, every 100 ms, where a known screen is not up yet),
+  // never a fresh 500 ms of its own. Screens that go on moving hold it back
+  // no longer than 500 ms from the ask (settling), the wait every lock once
+  // had. It is never asked with no real screen up: then it waits for one,
   // looked for every 100 ms and whenever the screens change.
   function waitForScreens() {
     waiting = true
@@ -181,15 +184,22 @@ Item {
   }
 
   function askCompositor() {
-    if (!wanted || session.locked || session.secure || settling.running) return
+    if (!wanted || session.locked || session.secure) return
     if (screensUp() > 0) {
-      stopWaiting()
-      session.locked = true
+      if (screensSettled() || !settling.running) takeLock()
       return
     }
     if (!waiting || last.event !== "lock-pending: no-real-screen") note("lock-pending: no-real-screen")
     waiting = true
     if (!polling.running) polling.start()
+  }
+
+  // The compositor asked for the lock, over the screens up; the callers
+  // have made sure there is one.
+  function takeLock() {
+    if (!wanted || session.locked || session.secure) return
+    stopWaiting()
+    session.locked = true
   }
 
   function stopWaiting() {
@@ -248,7 +258,11 @@ Item {
   // ---------------------------------------------------------------- the screens
 
   // A key or a touch under the lock: the screens come on, and the time to
-  // dark starts again.
+  // dark starts again. <lit>: something else lit them just now, after the
+  // panel's pass (the lid opening: nova caffeine open, or the clamshell's
+  // pass lighting the panel, through the lock's wake), so the waker leaves
+  // that pass out (nova-system-wake lit), and one lid opening decides the
+  // panel once.
   //
   // Every pointer move and key comes here, and nova-system-wake is some eight
   // processes (brightness, the keyboard's light, the clamshell's check): run
@@ -257,12 +271,13 @@ Item {
   property bool darkened: false
   property double wokenAt: 0
 
-  function wake() {
+  function wake(lit) {
     const since = Date.now() - wokenAt
     if (darkened || since > 2000) {
       darkened = false
       wokenAt = Date.now()
-      waker.run()
+      if (lit === true) litWaker.run()
+      else waker.run()
     }
     if (wanted) blankTimer.arm()
   }
@@ -827,6 +842,11 @@ Item {
   }
 
   Command {
+    id: litWaker
+    command: ["nova-system-wake", "lit"]
+  }
+
+  Command {
     id: blanker
     command: ["bash", "-c", "nova-brightness-keyboard off; nova-brightness-display off"]
   }
@@ -880,8 +900,8 @@ Item {
       return "ok"
     }
 
-    // The same lock just before a sleep, with no wait for the screens to
-    // settle (lockBeforeSleep).
+    // The same lock just before a sleep; a lock waiting for the screens is
+    // asked for now, where they have settled (lockBeforeSleep).
     function now(): string {
       if (!password.pamReady) return "missing-pam"
       service.lockBeforeSleep()
@@ -919,10 +939,12 @@ Item {
     }
 
     // Something lit a screen under the lock that was no key or touch (the
-    // lid opened: nova caffeine open): every screen comes on, and the time
-    // to dark starts again, which nothing else would start.
+    // lid opened: nova caffeine open; the panel back for a monitor gone:
+    // nova-hyprland-monitor-clamshell), each just after the panel's pass:
+    // every screen comes on, and the time to dark starts again, which
+    // nothing else would start; the pass is not run again (wake).
     function wake(): string {
-      if (service.wanted) service.wake()
+      if (service.wanted) service.wake(true)
       return "ok"
     }
 

@@ -44,8 +44,9 @@ turn_on() {
 
   # A panel that is off has nothing to mirror. Only where it is off by hand:
   # taking the rule away reloads the config. Off for Monitor only, the pass
-  # below lights it, in the same reload that takes the mirror's rule up, so
-  # the monitor never mirrors a panel that is off.
+  # below (`reload`) lights it in the same reload that takes the mirror's
+  # rule up, with no eval of its own before it, so the monitor never mirrors
+  # a panel that is off.
   ! nova-hyprland-toggle-enabled internal-monitor-disable || nova-hyprland-toggle internal-monitor-disable off
   if nova-hyprland-toggle-disabled "$toggle"; then
     mkdir -p "${flag%/*}"

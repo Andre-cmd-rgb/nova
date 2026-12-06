@@ -1009,6 +1009,34 @@ function displays.changed()
   if not displays.settle() then tell() end
 end
 
+-- The laptop's panel off for another display, or back on, from the
+-- clamshell pass (nova-hyprland-monitor-clamshell) and from SUPER+CTRL+Delete
+-- (nova-hyprland-monitor-internal), each through one hyprctl eval, in place
+-- of a reload of the whole config: off is the rule the clamshell's or the
+-- key's file makes at the next load. Hyprland makes a rule for the same output
+-- over the old one, so back on, disabled = false gives back the keys the
+-- panel's rule had (its profile's, monitors.lua's, Settings'). A rule that
+-- was the clamshell's alone, made at a load while the panel was off, is
+-- forgotten here, so the panel's rule is worked out again, as at a load
+-- without it. The displays settle in the same go. (A rule of yours that
+-- names the panel by its make and model, "desc:", is not made again after
+-- it: until the next load, the panel goes by its rule by connector, where
+-- a load would have that "desc:" rule win.)
+function displays.panel(name, on)
+  hl.monitor({ output = name, disabled = not on })
+  if on then
+    for index = #made, 1, -1 do
+      local spec = made[index]
+      if spec.output == name then
+        local own = false
+        for key in pairs(spec) do own = own or (key ~= "output" and key ~= "disabled") end
+        if not own then table.remove(made, index) end
+      end
+    end
+  end
+  displays.changed()
+end
+
 -- ------------------------------------------------------------- workspaces
 
 -- A display's workspaces go back to it when it comes back, the one it showed

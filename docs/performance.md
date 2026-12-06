@@ -481,3 +481,52 @@ How it was measured:
 - After: the shell's own part of a key, `ShellKeys.press()` on a stand-in shell, takes 0.4 to 1.2 µs (median of 5 runs of 20,000 presses). Hyprland hands the key over as one Wayland event, and the window keys run inside Hyprland; neither can be timed without a Hyprland, which the seal does not run, so those are not measured.
 - What the shell then does (opening a menu or a panel) is the same before and after, and is not in these times.
 - The shell's memory 5 s after it starts did not change: 655 MB before, 653 MB after (median of 5 runs each).
+
+## The laptop's panel: no reload of Hyprland's config
+
+The clamshell pass (`nova-hyprland-monitor-clamshell`) turns the laptop's panel off, or back on, when the lid shuts or opens on a dock, and in Monitor only when a monitor comes or goes. It used to do that with `hyprctl reload`, which runs the whole Lua config again. The reload's `configreloaded` then had nova-sessiond fit the X11 scale and draw the wallpaper again. With the panel back on, the pass asked Hyprland once more (`monitors` + `jq`) and sent the scale in a second `hyprctl eval`.
+
+Now the pass sends the clamshell's rule in one `hyprctl eval`, through `nova.displays.panel` in `data/hypr/displays.lua`, and keeps the file for the loads to come. Back on, the panel gets the rule it had (its profile's, `monitors.lua`'s, Settings'), or the one worked out for it. A Hyprland that does not answer `ok` is reloaded, as before. The panel's DPMS is still a dispatch of its own after the eval: Hyprland applies a rule at its next frame, so in the same eval the panel would still be off.
+
+Super+Ctrl+Delete (`nova-hyprland-monitor-internal`) switches the panel the same way: its rule's file for the loads to come, one eval now. `nova-hyprland-toggle` still reloads, for every other toggle: its files are any Lua at all, and a toggle turned off has nothing an eval could undo.
+
+The lid opening runs `nova caffeine open`: the pass, then `nova-shell lock wake`. Under the lock, that wake ran `nova-system-wake`, which ran the pass a second time. The lock's IPC wake now runs `nova-system-wake lit`, which brings the brightness back and leaves the pass out; a key under the lock still runs the whole wake.
+
+| Per transition, Nova's scripts | Programs started, before | After | Reloads, before | After | ms, before | After |
+|---|---|---|---|---|---|---|
+| Lid shut on a dock (panel off) | 17 | 17 | 1 | 0 | 18 | 18 |
+| A monitor plugged in with Monitor only (panel off) | 17 | 17 | 1 | 0 | 17 | 18 |
+| Lid opened on a dock (panel back on) | 31 | 19 | 1 | 0 | 29 | 22 |
+| The monitor unplugged with Monitor only (panel back on) | 31 | 19 | 1 | 0 | 29 | 22 |
+| Lid opened on a dock under the lock (the pass, then the lock's waker) | 49 | 22 | 1 | 0 | 47 | 27 |
+| Super+Ctrl+Delete, panel off | 22 | 22 | 1 | 0 | 26 | 26 |
+| Super+Ctrl+Delete, panel back on | 21 | 20 | 1 | 0 | 24 | 23 |
+| A wake with nothing moved (`nova-system-wake`) | 18 | 18 | 0 | 0 | 19 | 19 |
+
+How it was measured: each transition's scripts in a scratch home, sealed, against a stand-in `hyprctl` that answers at once and logs each call, with every program they run behind a logging shim; median of 9 runs, the branch's base and its tip run the same way. Each shim is a script of the program's name, first on `PATH`, that appends its name and arguments to a log and then runs the real program by its full path: one for each of Nova's display scripts (`nova-hw-*`, `nova-hyprland-monitor-*`, `nova-hyprland-toggle`, `nova-system-wake`) and for `hyprctl`, `nova-shell`, `nova-notification-send` (these three stand-ins), the brightness commands, `jq`, `awk`, `mkdir`, `rm`, `cat`, `mv` and `cp`. The stand-in `hyprctl` answers `monitors` from a file, and takes the displays' next state from another at a reload or at the panel's eval, as the one in `tests/unit/cli/clamshell.bats` does. The table counts the programs started (a `$(…)` fork without one is not counted). A real reload also re-runs the config inside Hyprland, and set off nova-sessiond's own X11-scale and wallpaper run; neither shows in a stand-in's times.
+
+### nova-sessiond's display watch
+
+The watch (`src/session/daemon/src/displays.rs`) ran the clamshell pass at the first event of a burst, then again 1, 4 and 11 seconds after the burst's last event, each pass followed by `nova-hyprland-x11-scale` and `nova-theme sharpen`, and it started `nova-hw-laptop` and `nova-hyprland-monitor-external-active` on its event loop for every event. A pass is about 15 programs (the wake's row above, less the brightness), and the X11 scale several more. Now the first event of a burst passes at once, and the looks after it ask Hyprland over its request socket and read the lid and the kernel's connectors, with no program, and pass only where something changed since the last pass that succeeded, or where no display is lit: a pass that fails, or that another pass under way left undone, is made again at the next look. The panel itself coming or going is the lid's binding or a key that has just made the pass, so the watch only fits the X11 scale and the wallpaper to it. X11 and the wallpaper run once per change of the displays.
+
+| Per transition, the display watch | Passes, before | After | X11 scale + wallpaper, before | After | Programs the watch starts, before | After |
+|---|---|---|---|---|---|---|
+| A monitor plugged in | 4 | 1 | 4 + 4 | 1 + 1 | 18 | 5 |
+| A monitor unplugged | 4 | 1 | 4 + 4 | 1 + 1 | 18 | 5 |
+| Lid shut on a dock (the panel goes) | 4 | 0 | 4 + 4 | 1 + 1 | 18 | 4 |
+| Lid opened on a dock (the panel comes) | 4 | 0 | 4 + 4 | 1 + 1 | 18 | 4 |
+
+The first pass came 1 ms after the event, before and after; before, the last came 11 s later. How it was measured: the watch run in its own test harness, sealed, at its real timings, against a stand-in Hyprland that sends the events (each display announced twice, v1 and v2) and answers on its request socket, with every program it starts a stub that logs it (a pass counts as one program here), for 13 s after the event; the branch's base and its tip the same way. The two programs left in each row are `nova-hyprland-monitor-modeless`, the check for a display with no mode, once per event as before.
+
+### The lock's wait for the screens
+
+Every lock but the one before a sleep waited a fresh 500 ms (`settling`) before it asked the compositor, whether or not a screen had moved. Now every lock asks at once where every screen is up and none has come or gone for 500 ms. Asked while they move, it asks as they go quiet: what is left of the 500 ms since the last change, not 500 ms from the ask. Screens that go on moving hold it back no longer than 500 ms from the ask, as before, and it is never asked with no real screen up.
+
+| The wait from the ask to the compositor's lock | Before | After |
+|---|---|---|
+| Super+Ctrl+L, the idle lock, a stranded lock taken back, nothing moved | 500 ms | none: asked in the same turn |
+| A screen came or went *t* ms before the ask | 500 ms | 500 − *t* ms |
+| The screens still moving | 500 ms | 500 ms at most |
+| No real screen up | until one is | until one is |
+
+These are the lock's timers, not a measurement; `tests/qml/lock-sleep-test.qml` checks the first three rows against the real lock on a headless sway.

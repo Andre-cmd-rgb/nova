@@ -787,6 +787,42 @@ switch_call() { # name on|off
   [ "$(sed -n '/^-- on/{n;p}' <<<"$output" | tail -1)" = "monitor {disabled=false,mode=preferred,output=eDP-1,position=auto,scale=2}" ]
 }
 
+@test "the lid's clamshell: the panel off and back in one eval, with the rule it had, as a reload would give it" {
+  # Its profile's rule (the P1's), and Settings' scale for it, by its
+  # connector as Settings keeps the panel's.
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "eDP-1", scale = 1.75 })'
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all hl.monitor({ output = \"eDP-1\", mode = \"preferred\", position = \"auto\", scale = 2 })')
+    nova.displays.panel('eDP-1', false)
+    print('off ' .. rule('eDP-1'))
+    nova.displays.panel('eDP-1', true)
+    print('on ' .. rule('eDP-1'))"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx 'off {disabled=true,mode=preferred,output=eDP-1,position=auto,scale=1.75}' <<<"$output"
+  grep -qx 'on {disabled=false,mode=preferred,output=eDP-1,position=auto,scale=1.75}' <<<"$output"
+}
+
+@test "the lid's clamshell: a panel off at the load with no rule of its own comes back with the one worked out for it" {
+  # The rule a load without the clamshell's file gives the panel.
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')
+    print('fresh ' .. rule('eDP-1'))"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  fresh=$(sed -n 's/^fresh {\(.*\)}$/\1/p' <<<"$output" | sed 's/disabled=false,//')
+  [ -n "$fresh" ]
+  write_file "$TOGGLES/internal-monitor-clamshell.lua" 'hl.monitor({ output = "eDP-1", disabled = true })'
+  run hypr "monitors = { panel(), l27h() }
+    find('eDP-1').enabled = false
+    load_config('$catch_all')
+    print('off ' .. rule('eDP-1'))
+    nova.displays.panel('eDP-1', true)
+    print('on ' .. rule('eDP-1'))"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx 'off {disabled=true,output=eDP-1}' <<<"$output"
+  on=$(sed -n 's/^on {\(.*\)}$/\1/p' <<<"$output")
+  [ "$on" = "disabled=false,$fresh" ] || { echo "on: $on"; echo "fresh: $fresh"; false; }
+}
+
 @test "switched off in the bar, a display whose description starts another's goes off alone" {
   # The same model twice, one without a serial: "desc:" of the one without
   # would name both, so it is matched by its connector.
