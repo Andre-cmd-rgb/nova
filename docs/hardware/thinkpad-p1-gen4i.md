@@ -158,10 +158,14 @@ rule puts down `/run/nova-power.event` before it starts the run,
 starts the policy again when a run ends with the file there. A run that
 failed before it took the file had the path unit start it some 200 times
 in 2 s and then fail for the boot; the unit's take, ahead of anything that
-can fail, is why. The policy runs 30 times a minute at most
-(`StartLimitBurst=30`), for a charger that renegotiates without end; a
-start refused for that stops the path unit too, and the udev rule starts
-it again with the policy at the next plug.
+can fail, is why. For a charger that renegotiates without end, a run that
+starts within 2 s of the last one's end waits out the rest of the 2 s
+first (`/run/nova-power.ran`, by `/proc/uptime`), the events of the wait
+its own, so the policy runs every 2 s or so rather than back to back; any
+other plug runs at once. Not by systemd's start limit: a start refused for
+it stops the path unit too, and every charger after it would go unseen
+(`tests/unit/cli/doctor-units.bats` holds every unit a path unit starts to
+`StartLimitIntervalSec=0`).
 
 **8. Use `nova power run`, not `prime-run`.** The session hides the NVIDIA
 EGL vendor and Vulkan ICD; `prime-run` does not know to restore them. Steam

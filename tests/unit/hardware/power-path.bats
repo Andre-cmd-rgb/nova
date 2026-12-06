@@ -2,10 +2,10 @@
 
 # nova-power.path and nova-power.service, the P1's policy run for a plug
 # event (fact 7), in a user manager of the test's own: the units as they are
-# installed, with the event's file a scratch one and the policy a stand-in
-# that counts its runs. What the units ask of systemd, its start limit and
-# when the event is taken, is systemd's to keep, so systemd is what runs
-# them here. The rest of their wiring is hw.bats'.
+# installed, with the event's and the last run's files scratch ones and the
+# policy a stand-in that counts its runs. What the units ask of systemd, the
+# pause between runs and when the event is taken, is systemd's to keep, so
+# systemd is what runs them here. The rest of their wiring is hw.bats'.
 
 load ../test_helper
 
@@ -51,7 +51,7 @@ manager() {
   # manager's.
   for unit in nova-power.service nova-power.path; do
     sed -e '/^Condition/d' -e '/^After=suspend/d' -e '/^\[Install\]/,$d' \
-      -e "s|/run/nova-power.event|$event|g" \
+      -e "s|/run/nova-power.event|$event|g" -e "s|/run/nova-power.ran|$SCRATCH/ran|g" \
       -e "s|^ExecStart=.*|ExecStart=$SCRATCH/bin/policy|" "$installed/$unit" >"$units/$unit"
   done
   grep -qx "PathExists=$event" "$units/nova-power.path"
@@ -91,7 +91,7 @@ EOF
 runs() { wc -l <"$SCRATCH/runs"; }
 
 # A plug event: the file put down, and the run it brings over, or none
-# within two seconds (a start refused).
+# within two seconds (a start refused, or a pause too long).
 plug() {
   touch "$SCRATCH/event"
   for _ in $(seq 40); do
@@ -121,23 +121,49 @@ plug() {
   [ "$(runs)" -eq 2 ]
 }
 
-@test "a charger that renegotiates without end has the policy run thirty times a minute at most, and the next plug brings it all back" {
+# A clock in microseconds, for the test's own timing.
+now_us() { echo "${EPOCHREALTIME/./}"; }
+
+@test "a charger that renegotiates without end has the policy run two seconds apart, its last event served, the path unit watching, and a plug after it at once" {
+  local start end before
   manager
   [[ -n $MANAGER_UP ]] || skip "no user manager comes up here"
   echo ok >"$SCRATCH/mode"
   sc start nova-power.path
-  for _ in $(seq 40); do
-    plug || break
+  # An event every 50 ms for some five seconds: back to back, the policy ran
+  # for nearly each, a hundred times; with a start limit (thirty a minute)
+  # the limit refused one and stopped the path unit with it.
+  start=$(now_us)
+  for _ in $(seq 100); do
+    touch "$SCRATCH/event"
+    sleep 0.05
   done
-  [ "$(runs)" -eq 30 ]
-  [ "$(sc show -p Result --value nova-power.service)" = start-limit-hit ]
-  # The minute out (as reset-failed clears the count), the udev rule's
-  # start, the path unit's with the policy's, runs the policy and has the
-  # path unit watching again.
-  sc reset-failed nova-power.service
-  sc start nova-power.service nova-power.path
-  [ "$(runs)" -eq 31 ]
+  # The last event is a run's too, after its pause.
+  for _ in $(seq 100); do
+    if [[ ! -e $SCRATCH/event ]] &&
+      [[ $(sc show -p ActiveState --value nova-power.service) != activating ]]; then
+      break
+    fi
+    sleep 0.05
+  done
+  end=$(now_us)
+  [ ! -e "$SCRATCH/event" ]
+  # One at once, then one each two seconds at most (one more for rounding
+  # to hundredths).
+  echo "$(runs) runs in $(((end - start) / 1000)) ms"
+  [ "$(runs)" -ge 2 ]
+  [ "$(runs)" -le $((2 + (end - start) / 2000000)) ]
+  [ "$(sc show -p Result --value nova-power.service)" = success ]
   [ "$(sc show -p ActiveState --value nova-power.path)" = active ]
+  # A plug two seconds and more after the last run is run at once, with no
+  # pause.
+  sleep 2.5
+  before=$(runs)
+  start=$(now_us)
   plug
-  [ "$(runs)" -eq 32 ]
+  end=$(now_us)
+  [ "$(runs)" -eq $((before + 1)) ]
+  echo "a plug after the pause: $(((end - start) / 1000)) ms"
+  [ $((end - start)) -lt 1500000 ]
+  [ "$(sc show -p ActiveState --value nova-power.path)" = active ]
 }
