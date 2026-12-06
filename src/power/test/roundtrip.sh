@@ -446,14 +446,26 @@ chk "card nodes alone"                 "$(gpu_drm_nodes card | tr '\n' ' ')" \
 
 # fuser is shadowed to put holders on the card node and nowhere else — the
 # exact shape that declined every two minutes for five hours on 2026-09-04.
-fuser() { case $1 in */card0) echo ' 814 1393' ;; *) return 1 ;; esac; }
+fuser() { local node; for node; do case $node in */card0) echo ' 814 1393' ;; esac; done; }
 chk "card-node holders do not veto"    "$(gpu_consumers)" ""
 chk "  and are still named on failure" "$(gpu_users)" "814 1393 "
 
 # A holder on the render node is a real user, and switching off underneath it
 # is the thing this tool must not do.
-fuser() { case $1 in */renderD128) echo ' 40094' ;; *) return 1 ;; esac; }
+fuser() { local node; for node; do case $node in */renderD128) echo ' 40094' ;; esac; done; }
 chk "render-node holder vetoes"        "$(gpu_consumers)" "40094 "
+
+# fuser is asked once for every node, as the real one is: a run walks every
+# process's open files (25 ms on the P1), and status ran it once a node. A
+# PID on two nodes is named once, in order.
+fuser() {
+  local node
+  echo call >>"$T/fuser-calls"
+  for node; do case $node in */card0) echo ' 1393 814' ;; */renderD128) echo ' 1393' ;; esac; done
+}
+: >"$T/fuser-calls"
+chk "holders of two nodes, each once"  "$(gpu_users)" "814 1393 "
+chk "  by one fuser for both"          "$(wc -l <"$T/fuser-calls")" 1
 unset -f fuser
 
 # A connector directory is not a node. Listing card0-DP-1 would hand fuser a

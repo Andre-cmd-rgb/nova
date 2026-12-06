@@ -312,6 +312,15 @@ Old and new wrote the same entries and left the same files on 21 scenarios (the 
 
 Leaving the logging to run on after the wake, as first planned, would save nothing: the hooks run inside `systemd-suspend.service`, a oneshot, and in a test under systemd 262 a child left behind was killed as the unit ended, its entry lost, or, ignoring that, waited for.
 
+## The power policy (the P1)
+
+Measured on the P1, plugged in, a monitor on the discrete card and Hyprland holding it, with other work running: the median of 9 runs, by the clock around the command, and the programs it started by `strace -f -e trace=execve`.
+
+| | Before | After | What changed |
+|---|---|---|---|
+| `nova power status` | 314 ms, 28 programs | 48 ms, 11 programs | One `fuser` for every node of the card rather than one a node (each walks every process's open files, about 25 ms), and the power mode from the bus by `busctl` rather than `powerprofilesctl`, which is Python (80 ms). The output is the same, byte for byte. |
+| `nova power status -v` | 328 ms, 47 programs | 67 ms, 30 programs | The same two. |
+
 ## CachyOS: what Nova takes and what it leaves
 
 | CachyOS | Nova | Why |

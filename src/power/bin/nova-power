@@ -563,14 +563,21 @@ start_nvidia_services() {
 # fuser only reports processes the caller may see, so an unprivileged run
 # misses root's. `status` says so rather than printing a reassuring blank.
 #
-# One PID can hold several of the nodes; report each of them once.
+# One PID can hold several of the nodes; report each of them once, in
+# order. One fuser for all of them: each run walks every process's open
+# files, about 25 ms on the P1, and status asked it once a node, six times.
+# A PID as an index of a bash array is its own sort.
 holders_of() {
-  local node held=""
+  local node pid nodes=() held=()
   for node in "$@"; do
-    [[ -e $node ]] || continue
-    held+=" $(fuser "$node" 2>/dev/null)"
+    [[ -e $node ]] && nodes+=("$node")
   done
-  printf '%s' "$(tr ' ' '\n' <<<"$held" | grep -E '^[0-9]+$' | sort -un | tr '\n' ' ')"
+  ((${#nodes[@]})) || return 0
+  for pid in $(fuser "${nodes[@]}" 2>/dev/null); do
+    [[ $pid =~ ^[0-9]+$ ]] && held[pid]=1
+  done
+  ((${#held[@]})) || return 0
+  printf '%s ' "${!held[@]}"
 }
 
 # The nodes that mean somebody is actually drawing or computing on the card,
@@ -2718,7 +2725,11 @@ status)
   verbose=''
   [[ ${2:-} == -v || ${2:-} == --verbose ]] && verbose=1
 
-  profile=$(powerprofilesctl get 2>/dev/null)
+  # The power mode by the bus, as side_mode sets it: powerprofilesctl is
+  # Python, 80 ms of the 250 status took, for one word. Its answer is
+  # 's "balanced"'.
+  profile=$(busctl --system get-property "${PPD[@]}" ActiveProfile 2>/dev/null)
+  profile=${profile#s \"} profile=${profile%\"}
   echo
   side=$(shown_side)
   case $side in
