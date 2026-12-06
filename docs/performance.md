@@ -1,6 +1,6 @@
 # Performance
 
-This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, which of CachyOS's tunings Nova takes and which it leaves, and what makes the terminal quicker.
+This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, which of CachyOS's tunings Nova takes and which it leaves, and what makes the terminal quicker, and what the compositor holds in graphics memory.
 
 This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, and which of CachyOS's tunings Nova takes and which it leaves. Its last part covers the work the menu and the Calculator do at each key.
 
@@ -270,6 +270,14 @@ What it costs: something changed outside Settings while it is open (a battery's 
 
 The bench is not in the tree: a QML file that opens Settings through its `Panel` as the shell does and reads those counters, and `nova-settings state` timed alone.
 
+### Hyprland's graphics memory (the P1's Intel GPU)
+
+What the kernel counts for Hyprland on the render node (`/proc/<pid>/fdinfo`, `drm-total-system0`) is mostly other programs' memory: every buffer it shows, a window's or the shell's, is imported, and counted there as well as in the program that made it.
+
+- On the P1 (2026-12-06, read only, one 2560x1440 display at 100 Hz, six windows): 405.8 MiB in all, of which 265.1 MiB shared with its clients. Hyprland's own is the rest, 140.8 MiB.
+- In a nested Hyprland at 3840x2400 and scale 2: 21 MiB at the start. The shell's wallpaper on the background layer brought it to 308 MiB, 200 MiB of it the wallpaper's buffers, shared. Two windows that draw in shared memory (foot) added 172 MiB of Hyprland's own, about five times their size each; at 2560x1440 and scale 1, 56 MiB, about four times.
+- Nothing there is Nova's to cut: Hyprland's logo and splash are off already (`data/hypr/behavior.lua`), and the group bar's and the stencil's patches took 208 MiB off at 4K before (`packaging/hyprland/PKGBUILD`).
+
 ## CachyOS: what Nova takes and what it leaves
 
 | CachyOS | Nova | Why |
@@ -283,6 +291,7 @@ The bench is not in the tree: a QML file that opens Settings through its `Panel`
 | I/O schedulers (BFQ, ADIOS) and I/O weights | **Left out** | On NVMe the CPU, not the disk, is what makes the desktop wait. BFQ and blk-iocost cut a big write to a tenth for a shorter tail on saves. The user manager does not delegate the `io` controller either, so weights would need a system drop-in too. |
 | A clang, ThinLTO and AutoFDO kernel | **Left out** | Not measured: one kernel build takes an hour of the heavy slot. CachyOS reports a few percent of throughput, while the lag here is a matter of scheduling. AutoFDO needs a profile per CPU family, and `nvidia-open-nova` would have to be built with the same clang. |
 | x86-64-v3 packages | **The kernel only** (`-march=x86-64-v3`, already) | Rebuilding Arch's packages for v3 is a distribution's worth of work for a few percent in some programs, and nothing for lateness. |
+| `-O3`, LTO and x86-64-v3 for the compositor | **Left as it is** | Hyprland builds at `-O3` already (its `CMakeLists.txt` adds it to every build but Debug) and turns LTO off itself, as it may break plugins, which Nova supports. Built for v3, Hyprland and Quickshell would not start on the older CPUs Nova installs on ([hardware](hardware.md#what-every-computer-needs)). |
 
 ## Background services
 
