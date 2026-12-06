@@ -17,7 +17,7 @@ pkgrel=1
 pkgdesc='A small, fast Arch Linux desktop: Hyprland, a Quickshell shell, one CLI and a laptop power manager'
 arch=(x86_64)
 url='https://github.com/Andre-cmd-rgb/nova'
-license=(MIT CC-BY-SA-3.0 Unicode-3.0)  # Nova's own; Nova Ad Block's rules (EasyList); the emoji data (NOTICE)
+license=(MIT CC-BY-SA-3.0 Unicode-3.0 Apache-2.0)  # Nova's own; Nova Ad Block's rules (EasyList); the emoji data; Nova Ad Block's star (Material Design Icons) (NOTICE)
 depends=(
   nova-keyring   # trusts the [nova] repository's key
 

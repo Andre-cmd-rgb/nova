@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "properties": {
+    "toolbar": {
+      "type": "string",
+      "title": "Toolbar color",
+      "description": "The color of Chrome's toolbar as #rrggbb, which Nova's theme sets (nova-browser-theme): the toolbar star is drawn dark on a light toolbar and light on a dark one, and the menu takes the color."
+    }
+  }
+}

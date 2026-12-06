@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <!-- Material Design Icons' star-four-points (Pictogrammers, Apache-2.0),
+       the star of Nova's bar. The build draws every icon from this path. -->
+  <path fill="#e59fdc" d="M12,1L9,9L1,12L9,15L12,23L15,15L23,12L15,9L12,1Z"/>
+</svg>

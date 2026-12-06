@@ -143,12 +143,15 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
   [ "$(jq -r .key "$SCRATCH/manifest.json")" = "$(base64 -w0 "$SCRATCH/public.der")" ]
   [ "$(jq -c .content_scripts "$SCRATCH/manifest.json")" = "$(jq -c . "$SCRATCH/hiding.json")" ]
   [ "$(jq -c '.content_scripts[0].exclude_matches' "$SCRATCH/manifest.json")" = '["*://*.keeps-its-boxes.example/*"]' ]
+  [ "$(jq -c '.content_scripts[0].exclude_globs' "$SCRATCH/manifest.json")" = '["*://keeps.*/*"]' ]
   [ "$(jq -c '[.content_scripts[].css[]]' "$SCRATCH/manifest.json")" = '["hiding/generic.css","hiding/sites/one.example.css"]' ]
   [ "$(jq -c '.web_accessible_resources[0].resources' "$SCRATCH/manifest.json")" = '["stand-ins/*"]' ]
   run bsdtar -tf "$SCRATCH/archive.zip"
-  for name in hiding.json hiding/generic.css hiding/sites/one.example.css \
+  for name in hiding.json hiding/generic.css hiding/sites/one.example.css off.css \
     stand-ins/noop.js stand-ins/noop.json stand-ins/noop.txt stand-ins/1x1.gif stand-ins/blank.mp4 \
-    icons/16.png icons/128.png rules/easylist.json rules/easyprivacy.json rules/easylistitaly.json; do
+    background.js blocker.js popup.html popup.css popup.js managed.json \
+    icons/16.png icons/128.png icons/star-dark-16.png icons/star-light-off-32.png \
+    rules/easylist.json rules/easyprivacy.json rules/easylistitaly.json; do
     [[ $'\n'$output$'\n' == *$'\n'"$name"$'\n'* ]]
   done
   # hide.css's selectors are in the generic sheet; it is not shipped alone.
@@ -195,12 +198,14 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
     grep -qxF "  etc/$browser/policies/managed/nova-adblock.json" "$REPO_ROOT/packaging/nova/PKGBUILD"
   done
   # The rules are adapted from EasyList, and carry its license; so does the
-  # emoji data Unicode's (NOTICE says both).
+  # emoji data Unicode's, and the star Material Design Icons' (NOTICE says
+  # all three).
   local licenses
   licenses=$(cd "$REPO_ROOT/packaging/nova" && env -i PATH="$PATH" bash -c 'source ./PKGBUILD >/dev/null 2>&1; printf "%s\n" "${license[@]}"')
   grep -qxF CC-BY-SA-3.0 <<<"$licenses"
   grep -qxF Unicode-3.0 <<<"$licenses"
   grep -qxF MIT <<<"$licenses"
+  grep -qxF Apache-2.0 <<<"$licenses"
 }
 
 # So the package's CRX can be built again and compared, on any computer.
@@ -316,7 +321,7 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
   [ "$status" -eq 1 ]
   [[ $output == *"the extension changed since v1.0.0, whose version was"* ]]
   # A version older than the tag's is no better.
-  jq --indent 2 '.version = "2020.1.1"' "$MANIFEST" >"$repo/src/adblock/extension/manifest.json"
+  jq --indent 2 '.version = "2019.1.1"' "$MANIFEST" >"$repo/src/adblock/extension/manifest.json"
   "$repo/tools/adblock-lists" --sum >"$repo/src/adblock/version-sum"
   run "$repo/tools/adblock-lists" --check-version
   [ "$status" -eq 1 ]
@@ -397,4 +402,116 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
   [ "$status" -eq 1 ]
   # Hidden for good: display none, which the page's own style cannot undo.
   grep -qF 'display: none !important;' "$css"
+}
+
+# The width and height of a PNG, from its header.
+png_size() { # file
+  [ "$(head -c 8 "$1" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ]
+  echo "$(od -An -tu1 -j 16 -N 4 "$1" | awk '{print $1 * 16777216 + $2 * 65536 + $3 * 256 + $4}') $(od -An -tu1 -j 20 -N 4 "$1" | awk '{print $1 * 16777216 + $2 * 65536 + $3 * 256 + $4}')"
+}
+
+@test "the icons: the pink star for chrome://extensions, and the toolbar's star for each tone, filled and hollow" {
+  build "$SCRATCH/out"
+  local ext=$SCRATCH/out/extension size path tone
+  for size in 16 32 48 128; do
+    path=$(jq -r --arg s "$size" '.icons[$s]' "$ext/manifest.json")
+    [ "$(png_size "$ext/$path")" = "$size $size" ]
+  done
+  # The toolbar's star until the service worker knows the toolbar's tone:
+  # dark, for Nova's light toolbar.
+  [ "$(jq -c '.action.default_icon' "$ext/manifest.json")" = '{"16":"icons/star-dark-16.png","32":"icons/star-dark-32.png"}' ]
+  # Every picture background.js may set (blocker.js's starIcon).
+  for tone in dark light dark-off light-off; do
+    for size in 16 32; do
+      [ "$(png_size "$ext/icons/star-$tone-$size.png")" = "$size $size" ]
+    done
+  done
+  grep -qF 'const name = `icons/star-${tone === "dark" ? "light" : "dark"}${off ? "-off" : ""}`;' "$REPO_ROOT/src/adblock/extension/blocker.js"
+  # All drawn from Material Design Icons' star-four-points, as Nova's bar.
+  grep -qF 'd="M12,1L9,9L1,12L9,15L12,23L15,15L23,12L15,9L12,1Z"' "$REPO_ROOT/src/adblock/extension/star.svg"
+}
+
+@test "the star is pinned in the toolbar and opens the menu" {
+  build "$SCRATCH/out"
+  [ "$(jq -r '.ExtensionSettings[].toolbar_pin' "$SCRATCH/out/policy.json")" = force_pinned ]
+  [ "$(jq -r '.action.default_popup' "$SCRATCH/out/extension/manifest.json")" = popup.html ]
+  [ -f "$SCRATCH/out/extension/popup.html" ]
+  [ "$(jq -r '.background.service_worker' "$SCRATCH/out/extension/manifest.json")" = background.js ]
+}
+
+# It runs no script in pages and sends nothing anywhere: no content script
+# but stylesheets, no API that sends in its code, and its pages and service
+# worker may connect to nothing (tools/adblock-check tries, in Chrome).
+@test "the extension has no way to send anything" {
+  build "$SCRATCH/out"
+  local ext=$SCRATCH/out/extension
+  [ "$(jq '[.content_scripts[] | select(has("js"))] | length' "$ext/manifest.json")" -eq 0 ]
+  run grep -nE '\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|RTCPeerConnection|WebTransport)\b' \
+    "$REPO_ROOT"/src/adblock/extension/*.js "$REPO_ROOT"/src/adblock/extension/*.html
+  [ "$status" -eq 1 ]
+  local csp
+  csp=$(jq -r '.content_security_policy.extension_pages' "$ext/manifest.json")
+  [[ "; $csp;" == *"; connect-src 'none';"* ]]
+  [[ "; $csp;" == *"; default-src 'self';"* ]]
+  # Only the permissions it uses: no tabs (the host permissions show it a
+  # page's address), no cookies, no history, no downloads.
+  [ "$(jq -c '.permissions' "$ext/manifest.json")" = '["declarativeNetRequest","scripting","storage","webNavigation","webRequest"]' ]
+  [ "$(jq -c '.host_permissions' "$ext/manifest.json")" = '["<all_urls>"]' ]
+}
+
+@test "every hiding sheet is wrapped in a query on the property off.css sets, a name of each version's" {
+  build "$SCRATCH/out"
+  local ext=$SCRATCH/out/extension name
+  name=$(sed -n 's/^:root { \(--nova-off-[0-9a-f]\{12\}\): 1 !important; }$/\1/p' "$ext/off.css")
+  [ -n "$name" ]
+  local sheet
+  for sheet in generic sites/one.example; do
+    [ "$(sed -n 1p "$ext/hiding/$sheet.css")" = "@container not style($name: 1) {" ]
+    [ "$(tail -n 1 "$ext/hiding/$sheet.css")" = "}" ]
+  done
+  [ "$(sed -n 2p "$ext/hiding/generic.css")" = '.ad-banner{display:none!important}' ]
+  # The switch registers off.css by that file name (blocker.js).
+  grep -qF 'css: ["off.css"]' "$REPO_ROOT/src/adblock/extension/blocker.js"
+  # Another version, another name.
+  mkdir -p "$SCRATCH/tree"
+  cp -r "$REPO_ROOT/src/adblock" "$SCRATCH/tree/"
+  jq '.version = "2000.1.1"' "$MANIFEST" >"$SCRATCH/tree/adblock/extension/manifest.json"
+  "$SCRATCH/tree/adblock/build" "$SCRATCH/other" 2>"$SCRATCH/build.log"
+  [ -n "$(sed -n 's/^:root { \(--nova-off-[0-9a-f]\{12\}\): 1.*/\1/p' "$SCRATCH/other/extension/off.css")" ]
+  ! grep -qF -- "$name" "$SCRATCH/other/extension/off.css"
+}
+
+# hiding.json as nova-adblock-rules may write it, beside rules/: entries
+# with globs, none with hide.css. Up to 1,000 go into the manifest, each
+# sheet wrapped; more stop the build, as Chrome's start would slow by their
+# square.
+@test "hiding.json from nova-adblock-rules: a thousand entries go in, wrapped; more stop the build" {
+  # The stub, writing also <ENTRIES> sheets, each on a site of its own.
+  cat >>"$CARGO_TARGET_DIR/release/nova-adblock-rules" <<'EOF'
+mkdir -p "$out/../hiding"
+for ((i = 0; i < ENTRIES; i++)); do
+  echo ".s$i-ad { display: none !important; }" >"$out/../hiding/s$i.css"
+done
+jq -n --argjson n "$ENTRIES" '[range($n) | {css: ["hiding/s\(.).css"], matches: ["*://*.s\(.).example/*"],
+  exclude_matches: [], exclude_globs: ["*://s\(.).example.*/x*"], all_frames: true,
+  match_origin_as_fallback: true, run_at: "document_start"}]' >"$out/../hiding.json"
+EOF
+  export ENTRIES=1000
+  build "$SCRATCH/out"
+  local ext=$SCRATCH/out/extension name
+  [ "$(jq '.content_scripts | length' "$ext/manifest.json")" -eq 1000 ]
+  [ "$(jq -r '.content_scripts[999].exclude_globs[0]' "$ext/manifest.json")" = '*://s999.example.*/x*' ]
+  [ ! -e "$ext/hiding/hide.css" ]
+  name=$(sed -n 's/^:root { \(--nova-off-[0-9a-f]\{12\}\): 1.*/\1/p' "$ext/off.css")
+  [ "$(grep -l "^@container not style($name: 1) {$" "$ext"/hiding/*.css | wc -l)" -eq 1000 ]
+  ENTRIES=1001 run build "$SCRATCH/more"
+  [ "$status" -ne 0 ]
+  grep -qF 'hiding.json has 1001 entries' "$SCRATCH/build.log"
+}
+
+@test "a list rule as high as the switch for one site stops the build" {
+  sed -i 's/{"id":1,"priority":1,/{"id":1,"priority":1000000,/' "$CARGO_TARGET_DIR/release/nova-adblock-rules"
+  run build "$SCRATCH/out"
+  [ "$status" -ne 0 ]
+  grep -qF 'which the switch for one site (priority 1000000) would not override' "$SCRATCH/build.log"
 }

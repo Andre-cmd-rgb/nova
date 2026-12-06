@@ -1,0 +1,78 @@
+/* Nova Ad Block's menu. */
+/* Nova's look (src/shell/Commons/Style.qml at the default scale): the
+   theme's background and foreground, controls filled with the foreground at
+   4 % and framed at 40 %, the selected state at 18 %, corners of 8 px, rows
+   12 px in from the frame and at least 28 + 2 × 6 px high, small capitals
+   for a section's name, and the "monospace" font Nova sets. The colors
+   follow the toolbar's, light or dark, as Nova's theme sets them; without a
+   color from it, the system's choice of light or dark. */
+:root {
+  --bg: #eff1f5; --fg: 76 79 105; --muted: #7c7f93; --accent: #8839ef;
+  --radius: 8px; --pad: 14px; --row-x: 12px; --row-y: 6px; --control: 28px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) { --bg: #151926; --fg: 221 225 236; --muted: #8b91a6; --accent: #cba6ff; color-scheme: dark; }
+}
+:root.dark { --bg: #151926; --fg: 221 225 236; --muted: #8b91a6; --accent: #cba6ff; color-scheme: dark; }
+
+* { box-sizing: border-box; margin: 0; }
+html, body { background: var(--bg); }
+body {
+  width: 336px; padding: var(--pad);
+  font: 13px/1.35 monospace; color: rgb(var(--fg));
+  display: flex; flex-direction: column; gap: 14px;
+}
+.head { display: flex; align-items: center; gap: 10px; }
+.head svg { width: 18px; height: 18px; flex: none; fill: rgb(var(--fg)); }
+.off .head svg { fill: none; stroke: rgb(var(--fg)); stroke-width: 1.6; stroke-linejoin: round; }
+.head .words { flex: 1; min-width: 0; }
+.site { font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.caption { font-size: 11px; color: var(--muted); }
+
+.section h2 {
+  font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+  margin: 0 0 6px 2px; color: rgb(var(--fg) / .8);
+}
+.group {
+  border: 1px solid rgb(var(--fg) / .4); border-radius: var(--radius);
+  background: rgb(var(--fg) / .04);
+}
+.row {
+  display: flex; align-items: center; gap: 12px;
+  min-height: calc(var(--control) + 2 * var(--row-y)); padding: var(--row-y) var(--row-x);
+}
+.row + .row { border-top: 1px solid rgb(var(--fg) / .2); }
+.row .label { flex: 1; min-width: 0; }
+.row .detail { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.count { font-size: 24px; font-weight: 700; line-height: 1; min-width: 2ch; text-align: right; }
+.figures { display: grid; grid-template-columns: 1fr auto auto; column-gap: 14px; row-gap: 4px; width: 100%; }
+.figures .num { text-align: right; font-variant-numeric: tabular-nums; }
+.figures .strong { font-weight: 700; }
+.result { font-weight: 700; }
+
+button {
+  font: inherit; color: inherit; height: var(--control); padding: 0 10px;
+  border: 1px solid rgb(var(--fg) / .4); border-radius: var(--radius);
+  background: rgb(var(--fg) / .04); cursor: pointer;
+}
+button:hover { background: rgb(var(--fg) / .08); border-color: rgb(var(--fg) / .25); }
+
+/* The switch of Ui/ToggleSwitch.qml: a pill 22 px high and 1.9 times as
+   long, filled in the selected state while on, the knob at the end that is
+   on. */
+.switch { position: relative; width: 42px; height: 22px; flex: none; border-radius: 11px;
+  background: rgb(var(--fg) / .18); cursor: pointer; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 23px; width: 16px; height: 16px;
+  border-radius: 50%; background: rgb(var(--fg)); transition: left 140ms; }
+.switch[aria-checked="false"] { background: rgb(var(--fg) / .04); box-shadow: inset 0 0 0 1px rgb(var(--fg) / .4); }
+.switch[aria-checked="false"]::after { left: 3px; background: rgb(var(--fg) / .55); }
+
+.progress { height: 4px; border-radius: 2px; background: rgb(var(--fg) / .12); overflow: hidden; margin-top: 6px; }
+.progress::before { content: ""; display: block; width: 45%; height: 100%; background: rgb(var(--fg)); border-radius: 2px; }
+[hidden] { display: none !important; }
+
+/* The toolbar's own color, when Nova's theme gives one (popup.js). */
+:root.themed { --bg: var(--toolbar); }
+.count[data-n="?"] { color: var(--muted); }
+.error { color: var(--muted); }

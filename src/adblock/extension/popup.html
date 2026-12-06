@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Nova Ad Block</title>
+<link rel="stylesheet" href="popup.css">
+<script type="module" src="popup.js"></script>
+
+<body>
+<div class="head">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,1L9,9L1,12L9,15L12,23L15,15L23,12L15,9L12,1Z"/></svg>
+  <div class="words">
+    <div class="site" id="site">Nova Ad Block</div>
+    <div class="caption" id="status"></div>
+  </div>
+  <div class="switch" role="switch" aria-checked="true" aria-label="Block ads on this site" tabindex="0" id="switch" hidden></div>
+</div>
+
+<div class="section" id="page" hidden>
+  <h2>This page</h2>
+  <div class="group">
+    <div class="row">
+      <span class="count" id="count" data-n="?">…</span>
+      <span class="label" id="count-label">ads and trackers blocked on this page</span>
+    </div>
+  </div>
+</div>
+
+<div class="section" id="speed" hidden>
+  <h2>Speed</h2>
+  <div class="group" id="speed-before">
+    <div class="row">
+      <div class="label">Is it faster?<div class="detail">Loads the page with and without blocking</div></div>
+      <button id="measure">Measure</button>
+    </div>
+  </div>
+  <div class="group" id="speed-busy" hidden>
+    <div class="row">
+      <div class="label">Loading without blocking, then with it…<div class="progress"></div></div>
+    </div>
+  </div>
+  <div class="group" id="speed-after" hidden>
+    <div class="row">
+      <div class="figures">
+        <span>With blocking</span><span class="num strong" id="with"></span><span></span>
+        <span>Without blocking</span><span class="num" id="without"></span><span></span>
+      </div>
+    </div>
+    <div class="row">
+      <div class="label"><span class="result" id="result"></span>
+        <div class="detail">Loaded twice just now. Each load differs a little.</div></div>
+      <button id="again">Again</button>
+    </div>
+  </div>
+  <div class="group" id="speed-failed" hidden>
+    <div class="row">
+      <div class="label"><span class="error" id="speed-error">The page did not finish loading.</span></div>
+      <button id="retry">Again</button>
+    </div>
+  </div>
+</div>
+
+<div class="section" id="offnote" hidden>
+  <div class="group">
+    <div class="row">
+      <div class="label">Ads and trackers load on this site.<div class="detail">Nova Ad Block stays on for every other site.</div></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

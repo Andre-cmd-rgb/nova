@@ -6,21 +6,23 @@
 #
 # Into <out dir>:
 #   extension/            the extension unpacked: manifest.json (with the
-#                         public key, which fixes its ID), the icons drawn
-#                         from icon.svg, the stand-ins, and what
-#                         nova-adblock-rules (the Rust in src/adblock, built
-#                         by cargo; target/release's unless named) makes from
-#                         each list in lists/: rules/<list>.json, Chrome's
-#                         rules, and hiding/*.css, the stylesheets that hide
-#                         what is left of ads, with hiding.json, the entries
-#                         that put them on pages, which the manifest's
-#                         content_scripts are
+#                         public key, which fixes its ID), the service
+#                         worker and the menu (*.js, popup.*), the icons
+#                         drawn from star.svg, the stand-ins, off.css, and
+#                         what nova-adblock-rules (the Rust in src/adblock,
+#                         built by cargo; target/release's unless named)
+#                         makes from each list in lists/: rules/<list>.json,
+#                         Chrome's rules, and hiding/*.css, the stylesheets
+#                         that hide what is left of ads, with hiding.json,
+#                         the entries that put them on pages, which the
+#                         manifest's content_scripts are
 #   nova-adblock.crx      the extension as a CRX3 file, signed with
 #                         signing-key.pem
 #   updates.xml           the update manifest Chrome reads from the manifest's
 #                         update_url: the CRX's place and version
 #   policy.json           Chrome's managed policy (ExtensionSettings) that
-#                         installs it for every profile, from that update URL
+#                         installs it for every profile, from that update URL,
+#                         its star pinned in the toolbar
 #
 # Chrome on Linux installs an extension from outside its Web Store only by
 # policy, from an update manifest at an http, https or file URL, and checks
@@ -34,6 +36,8 @@
 #
 # The policy installs it "normal_installed": in every profile, on at first,
 # and turned off and on again in chrome://extensions; it cannot be removed.
+# Its star is pinned in the toolbar ("force_pinned"), where it opens the
+# menu.
 #
 # Two builds of the same sources make the same bytes, whoever builds them:
 # the zip's entries are dated by a fixed time and given fixed modes and
@@ -71,9 +75,37 @@ update_url=$(jq -er .update_url "$manifest")
 [[ $update_url == file:///*/updates.xml ]] || die "the manifest's update_url is no file:// URL of updates.xml"
 crx_url=${update_url%/updates.xml}/nova-adblock.crx
 
+install -m644 -t "$ext" "$here"/extension/{background.js,blocker.js,popup.html,popup.css,popup.js,managed.json}
 install -m644 "$here"/extension/stand-ins/* "$ext/stand-ins/"
-for size in 16 32 48 128; do
-  rsvg-convert -w "$size" -h "$size" "$here/extension/icon.svg" -o "$ext/icons/$size.png"
+
+# The icons, all of Material Design Icons' star-four-points (star.svg), the
+# star of Nova's bar: the picture chrome://extensions shows, pink, alone;
+# the toolbar's star, dark for a light toolbar and light for a dark one,
+# filled, and hollow for a site the blocker is off on (background.js picks).
+star=$(sed -n 's/.* d="\(M[0-9A-Z.,]*Z\)".*/\1/p' "$here/extension/star.svg")
+[[ -n $star ]] || die "star.svg has no path"
+# The hollow star: the star with a smaller one cut out of it.
+hole='M12,6.5L10.6,10.6L6.5,12L10.6,13.4L12,17.5L13.4,13.4L17.5,12L13.4,10.6Z'
+draw() { # <out.svg> <color> [hole]: the star in a 24 × 24 picture
+  printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="%s" fill-rule="evenodd" d="%s%s"/></svg>\n' \
+    "$2" "$star" "${3:+ $hole}" >"$1"
+}
+draw "$work/pink.svg" '#e59fdc'
+for size in 16 32 48; do
+  rsvg-convert -w "$size" -h "$size" "$work/pink.svg" -o "$ext/icons/$size.png"
+done
+# At 128 px, the star 96 px wide in the middle, as Chrome's guidelines draw
+# an extension's picture: room around it, no tile.
+printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><g transform="translate(16 16) scale(4)"><path fill="#e59fdc" d="%s"/></g></svg>\n' \
+  "$star" >"$work/pink-128.svg"
+rsvg-convert -w 128 -h 128 "$work/pink-128.svg" -o "$ext/icons/128.png"
+for tone in dark=#4c4f69 light=#dde1ec; do
+  draw "$work/star.svg" "${tone#*=}"
+  draw "$work/star-off.svg" "${tone#*=}" hole
+  for size in 16 32; do
+    rsvg-convert -w "$size" -h "$size" "$work/star.svg" -o "$ext/icons/star-${tone%%=*}-$size.png"
+    rsvg-convert -w "$size" -h "$size" "$work/star-off.svg" -o "$ext/icons/star-${tone%%=*}-off-$size.png"
+  done
 done
 
 # One ruleset a list, each as the manifest names it.
@@ -87,11 +119,50 @@ for list in "${lists[@]}"; do
   jq -e 'type == "array" and length > 0' "$ext/rules/${list%%=*}.json" >/dev/null 2>&1 ||
     die "$rules made no rules for ${list%%=*}"
 done
-jq -e 'type == "array" and length > 0 and all(.css | length > 0)' "$ext/hiding.json" >/dev/null 2>&1 ||
-  die "$rules wrote no hiding entries"
+# hiding.json: the hiding stylesheets as content scripts in Chrome's
+# manifest form, an entry a sheet or group of sheets with the pages it is
+# on (exclude_matches, and exclude_globs for what a match pattern cannot
+# name, such as music.amazon.*), its sheets in hiding/.
+jq -e 'type == "array" and length > 0 and all(.[];
+    (.css | type == "array" and length > 0 and all(type == "string" and test("^hiding/[A-Za-z0-9._/-]+[.]css$")))
+    and (.matches | type == "array" and length > 0 and all(type == "string"))
+    and ([.exclude_matches, .exclude_globs] | all(type == "array" and all(type == "string"))))' \
+  "$ext/hiding.json" >/dev/null 2>&1 || die "$rules wrote no hiding.json of content scripts, each with its sheets under hiding/ and its pages"
 while read -r css; do
   [[ -f $ext/$css ]] || die "hiding.json names $css, which $rules did not write"
-done < <(jq -r '.[].css[]' "$ext/hiding.json")
+done < <(jq -r '[.[].css[]] | unique[]' "$ext/hiding.json")
+
+# The switch for one site lets a site's requests through with a rule above
+# every list rule (blocker.js): no list rule may reach its priority.
+off_priority=$(sed -n 's/^export const OFF_PRIORITY = \([0-9]\{1,\}\);$/\1/p' "$here/extension/blocker.js")
+[[ -n $off_priority ]] || die "blocker.js says no OFF_PRIORITY"
+for list in "${lists[@]}"; do
+  top=$(jq '[.[].priority] | max' "$ext/rules/${list%%=*}.json")
+  ((top < off_priority)) || die "${list%%=*} has a rule of priority $top, which the switch for one site (priority $off_priority) would not override"
+done
+
+# Chrome starts the slower the more content scripts an extension's
+# manifest has, by about the square of their number: in a sandboxed Chrome
+# 158, 1,000 took its start from 0.3 s to 0.8 s, 3,000 to 4 s, and with
+# 10,000 the first page had not loaded two minutes later.
+entries=$(jq length "$ext/hiding.json")
+((entries <= 1000)) || die "hiding.json has $entries entries: Chrome's start slows with the square of their number (10,000 held it for minutes); group them"
+
+# Every hiding sheet wrapped in a container query on a custom property that
+# only off.css sets: the switch turns hiding off for a site by registering
+# off.css on its pages, and every sheet stays a static content script,
+# which (unlike one registered at run time) can be kept off pages by globs.
+# Each version has a name of its own, so that no site can set it for good.
+# Every element is a style container, and a custom property is inherited:
+# set on the root, it holds for every element below it.
+off_name=--nova-off-$(printf 'nova-adblock %s' "$version" | sha256sum | cut -c1-12)
+printf ':root { %s: 1 !important; }\n' "$off_name" >"$ext/off.css"
+while IFS= read -r sheet; do
+  css=$(<"$ext/$sheet")
+  # What may stand only at a stylesheet's top cannot go in the wrapper.
+  [[ $css != *@import* && $css != *@charset* && $css != *@namespace* ]] || die "$sheet has an @import, @charset or @namespace"
+  printf '@container not style(%s: 1) {\n%s\n}\n' "$off_name" "$css" >"$ext/$sheet"
+done < <(jq -r '[.[].css[]] | unique[]' "$ext/hiding.json")
 
 # The manifest as Chrome reads it: the public key, which fixes the ID, and
 # the hiding entries as its content scripts.
@@ -170,5 +241,6 @@ cat >"$out/updates.xml" <<EOF
 EOF
 
 jq -n --arg id "$id" --arg url "$update_url" \
-  '{ExtensionSettings: {($id): {installation_mode: "normal_installed", update_url: $url, override_update_url: true}}}' >"$out/policy.json"
+  '{ExtensionSettings: {($id): {installation_mode: "normal_installed", update_url: $url, override_update_url: true,
+     toolbar_pin: "force_pinned"}}}' >"$out/policy.json"
 chmod 644 "$out/nova-adblock.crx" "$out/updates.xml" "$out/policy.json"
