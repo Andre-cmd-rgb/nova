@@ -205,6 +205,7 @@ STRICT_TESTS=(
   "tests/unit/shell/indicator-status.bats|rust"
   "tests/unit/shell/join-enterprise.bats|" # no package: a TMPDIR not below /tmp
   "tests/unit/shell/picture-copy.bats|libvips libheif" # an AVIF's thumbnail, drawn by vips through libheif
+  "tests/unit/sleep/fake-computer.bash|rust" # cargo builds nova-sleep, which hook.bats runs through it
   "tests/unit/sleep/report.bats|rust"
   "tests/unit/theme/cursor.bats|librsvg xorg-xcursorgen hyprcursor libarchive"
   "tests/unit/theme/wallpapers-render.bats|libvips"
