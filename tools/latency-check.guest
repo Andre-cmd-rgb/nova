@@ -2,7 +2,8 @@
 # latency-check.guest: PID 1 of tools/latency-check's VM. The root is the
 # host's own, read-only; this sets the VM up as an installed Nova is (the
 # sysctls, huge pages and zram from this tree's data/systemd), makes the
-# groups a session has (session, app/front, app/build), runs one experiment's
+# groups a session has (session, app/front, app/term, app/build, and
+# background at systemd's weight of 30), runs one experiment's
 # configs round after round, prints a RESULT line for each, and powers off.
 #
 # Not run by hand: tools/latency-check boots it with the experiment, the
@@ -69,7 +70,9 @@ setup_disk() { # mount options
 
 setup_groups() {
   echo "+cpu +memory +io +pids" >$CG/cgroup.subtree_control
-  mkdir -p $CG/session $CG/app/front $CG/app/build $CG/app/hog
+  mkdir -p $CG/session $CG/app/front $CG/app/term $CG/app/build $CG/app/hog $CG/background
+  # background.slice's weight, as systemd ships it.
+  echo 30 >$CG/background/cpu.weight
 }
 
 # in_group <group> <command...>
@@ -106,7 +109,7 @@ warm_toolchain() { timeout 30 bash -c "$(declare -f build_loop); build_loop" >/d
 cpu_setup() { setup_memory; setup_disk noatime,compress=zstd:1; setup_groups; warm_toolchain; }
 
 cpu_run() { # config round
-  local token wrap=() swrap=() sargs=() scx='' with_build=1
+  local token wrap=() swrap=() sargs=() scx='' with_build=1 group=app/build
   echo 100 >$CG/session/cpu.weight
   echo -cpu >$CG/app/cgroup.subtree_control 2>/dev/null
   sysctl -q -w kernel.sched_bore=1
@@ -119,6 +122,7 @@ cpu_run() { # config round
       batch) wrap=(nice -n 10 chrt -b 0) ;;
       idlecls) wrap=(chrt -i 0) ;;
       perapp) echo +cpu >$CG/app/cgroup.subtree_control ;;
+      bg) group=background ;;
       boost*) echo +cpu >$CG/app/cgroup.subtree_control; echo "${token#boost}" >$CG/app/front/cpu.weight ;;
       eevdf) sysctl -q -w kernel.sched_bore=0 ;;
       rt) swrap=(chrt -r 1) ;;
@@ -129,20 +133,23 @@ cpu_run() { # config round
       *) echo "latency-check: unknown token $token"; return ;;
     esac
   done
-  if [[ -n $with_build ]]; then start_build app/build "${wrap[@]}"; sleep 3; fi
+  if [[ -n $with_build ]]; then start_build "$group" "${wrap[@]}"; sleep 3; fi
   local before after
-  before=$(usage_ms app/build)
+  before=$(usage_ms "$group")
   in_group session "${swrap[@]}" "$probe" probe --period-us 8333 --work-us 1500 --secs "$secs" --warmup-secs 1 \
     --label S "${sargs[@]}" >"$TMPDIR/S.json" &
   local s=$!
   in_group app/front "$probe" probe --period-us 16667 --work-us 4000 --secs "$secs" --warmup-secs 1 \
     --label F >"$TMPDIR/F.json" &
-  wait $s $!
-  after=$(usage_ms app/build)
+  local f=$!
+  in_group app/term "$probe" probe --period-us 50000 --work-us 1000 --secs "$secs" --warmup-secs 1 \
+    --label T >"$TMPDIR/T.json" &
+  wait $s $f $!
+  after=$(usage_ms "$group")
   [[ -z $with_build ]] || stop_build
   [[ -z $scx ]] || { kill -INT "$scx"; wait "$scx" 2>/dev/null; }
   echo 100 >$CG/app/front/cpu.weight 2>/dev/null
-  echo "RESULT cpu $1 $2 build_cpu_ms=$((after - before)) $(words "$TMPDIR/S.json")$(words "$TMPDIR/F.json")"
+  echo "RESULT cpu $1 $2 build_cpu_ms=$((after - before)) $(words "$TMPDIR/S.json")$(words "$TMPDIR/F.json")$(words "$TMPDIR/T.json")"
 }
 
 # --- memory ------------------------------------------------------------------
