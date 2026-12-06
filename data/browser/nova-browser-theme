@@ -6,7 +6,10 @@
 # owns, so switching themes never needs root. nova-browser-theme.path runs this
 # as root when the file changes (and the service once at boot): it writes
 # {"BrowserThemeColor": "#rrggbb"} into Chrome's and Chromium's managed policy
-# directories, which the browsers watch and reload by themselves.
+# directories, which the browsers watch and reload by themselves. The same
+# color goes to Nova Ad Block as policy of its own ("3rdparty", its
+# managed storage): it draws its toolbar star dark on a light toolbar and
+# light on a dark one, and colors its menu alike (src/adblock).
 #
 # The file is the user's, so nothing in it is trusted: unless it is a plain
 # file whose first line is three numbers from 0 to 255, the policy stays as
@@ -23,6 +26,9 @@ if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam";
 SOURCE=${NOVA_BROWSER_THEME_SOURCE:-/var/lib/nova/greeter/chromium.theme}
 read -ra POLICY_DIRS <<<"${NOVA_BROWSER_POLICY_DIRS:-/etc/opt/chrome/policies/managed /etc/chromium/policies/managed}"
 POLICY=nova-theme.json
+# Nova Ad Block's ID, which its signing key fixes (src/adblock/build;
+# tests/unit/browser/theme.bats checks they agree).
+ADBLOCK_ID=peopcflolomdhcjkmfhejaghbefodjnm
 
 theme_hex() { # "r,g,b" -> #rrggbb
   local r g b
@@ -43,7 +49,8 @@ main() {
   }
   for dir in "${POLICY_DIRS[@]}"; do
     [[ -d $dir ]] || continue
-    printf '{"BrowserThemeColor": "%s"}\n' "$hex" >"$dir/.$POLICY.tmp"
+    printf '{"BrowserThemeColor": "%s", "3rdparty": {"extensions": {"%s": {"toolbar": "%s"}}}}\n' \
+      "$hex" "$ADBLOCK_ID" "$hex" >"$dir/.$POLICY.tmp"
     chmod 644 "$dir/.$POLICY.tmp"
     mv -f -- "$dir/.$POLICY.tmp" "$dir/$POLICY"
   done

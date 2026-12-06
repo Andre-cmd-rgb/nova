@@ -13,6 +13,24 @@ setup() {
 
 teardown() { teardown_scratch; }
 
+# The policy file for <color>: Chrome's toolbar, and the same color for Nova
+# Ad Block's star and menu, as the extension's own policy.
+policy() { # #rrggbb
+  printf '{"BrowserThemeColor": "%s", "3rdparty": {"extensions": {"%s": {"toolbar": "%s"}}}}' "$1" "$ADBLOCK_ID" "$1"
+}
+
+# The ID the script names is the one the extension's signing key fixes:
+# with another, Chrome would hand the color to no extension, and the star
+# would stay dark on a dark toolbar.
+@test "the toolbar color goes to Nova Ad Block's ID, as its key makes it" {
+  local id
+  id=$(openssl pkey -in "$REPO_ROOT/src/adblock/signing-key.pem" -pubout -outform DER | sha256sum | cut -c1-32 | tr '0-9a-f' 'a-p')
+  [ "$ADBLOCK_ID" = "$id" ]
+  # And the extension reads it under the name the policy gives it.
+  jq -e '.properties.toolbar.type == "string"' "$REPO_ROOT/src/adblock/extension/managed.json"
+  grep -qF 'chrome.storage.managed.get("toolbar")' "$REPO_ROOT/src/adblock/extension/blocker.js"
+}
+
 @test "theme_hex: three numbers from 0 to 255, nothing else" {
   [ "$(theme_hex 255,255,255)" = "#ffffff" ]
   [ "$(theme_hex 30,30,46)" = "#1e1e2e" ]
@@ -25,8 +43,8 @@ teardown() { teardown_scratch; }
 @test "the policy follows the mirrored color, in every browser directory there is" {
   echo 30,30,46 >"$NOVA_BROWSER_THEME_SOURCE"
   main
-  [ "$(cat "$SCRATCH/chrome/nova-theme.json")" = '{"BrowserThemeColor": "#1e1e2e"}' ]
-  [ "$(cat "$SCRATCH/chromium/nova-theme.json")" = '{"BrowserThemeColor": "#1e1e2e"}' ]
+  [ "$(cat "$SCRATCH/chrome/nova-theme.json")" = "$(policy '#1e1e2e')" ]
+  [ "$(cat "$SCRATCH/chromium/nova-theme.json")" = "$(policy '#1e1e2e')" ]
   [ "$(stat -c %a "$SCRATCH/chrome/nova-theme.json")" = 644 ]
   [ ! -e "$SCRATCH/absent" ]
   [ "$(ls -A "$SCRATCH/chrome")" = nova-theme.json ]
@@ -44,13 +62,13 @@ teardown() { teardown_scratch; }
   main
   rm "$NOVA_BROWSER_THEME_SOURCE"
   main
-  [ "$(cat "$SCRATCH/chrome/nova-theme.json")" = '{"BrowserThemeColor": "#ffffff"}' ]
+  [ "$(cat "$SCRATCH/chrome/nova-theme.json")" = "$(policy '#ffffff')" ]
 }
 
 @test "only the first line, and only so much of it, is read" {
   { echo 1,2,3; echo 4,5,6; } >"$NOVA_BROWSER_THEME_SOURCE"
   main
-  [ "$(cat "$SCRATCH/chrome/nova-theme.json")" = '{"BrowserThemeColor": "#010203"}' ]
+  [ "$(cat "$SCRATCH/chrome/nova-theme.json")" = "$(policy '#010203')" ]
   printf '%0100d\n' 0 >"$NOVA_BROWSER_THEME_SOURCE"
   run main
   [ "$status" -eq 1 ]
