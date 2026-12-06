@@ -25,9 +25,11 @@
 # own, a CDN's, YouTube's player), which must load. It has the boxes ad
 # networks fill and one a generic rule of the lists names, which the
 # generic sheet must hide, beside a site's own box named "ad", which it must
-# not. Frames of other sites hold boxes too:
+# not. Frames hold boxes too:
 #
-# - an ad network's box, which must be hidden; and the same on a site whose
+# - an ad network's box, which must be hidden, in two frames that also ask
+#   for Google's ads, which must be blocked: one of a subdomain of the
+#   page's site, one of another site; and the same box on a site whose
 #   generic hiding the lists turn off (the first of the generic entry's
 #   exclude_matches), and on each of two pages only its exclude_globs take
 #   (music.amazon.ch, a search on www.google.it), which must show. A glob
@@ -54,11 +56,12 @@
 # toolbar color, from a policy nova-browser-theme writes, reaching it; the
 # extension's service worker and menu unable to fetch anything; its switch
 # turned off for nova-check.test, after which the page's ads load and its
-# boxes show while another site's stay blocked, and stay so after a restart
-# and after an update to a next version (built from a copy of the sources
-# with the version moved on); the switch on again; and Measure, which must
-# give two load times, let the ads through for the one without blocking,
-# and leave no rule behind.
+# boxes show, in its frames of another site too, while another site's page
+# stays blocked and hidden, nova-check.test's frame in it too, and stay so
+# after a restart and after an update to a next version (built from a copy
+# of the sources with the version moved on); the switch on again; and
+# Measure, which must give two load times, let the ads through for the one
+# without blocking, and leave no rule behind.
 #
 # Needs google-chrome-stable (or --chrome), bwrap, python3, jq, openssl and
 # the build's tools; nothing runs as root and nothing of the computer's
@@ -116,8 +119,10 @@ exempt=${BASH_REMATCH[1]}
 # The frames: "<id> <shown or hidden> <URL>" a line.
 mapfile -t matches < <(jq -r "$generic | .exclude_matches[]" "$work/build/extension/manifest.json")
 mapfile -t globs < <(jq -r "$generic | .exclude_globs[]?" "$work/build/extension/manifest.json")
+# A frame whose address has nfs= also asks for Google's ads (server.py).
 {
-  echo "framed hidden https://frame.nova-check.test/nova-frame?nf=framed"
+  echo "framed hidden https://frame.nova-check.test/nova-frame?nf=framed&nfs=1"
+  echo "other hidden https://frame.widgets.test/nova-frame?nf=other&nfs=1"
   echo "exempt shown https://$exempt/nova-frame?nf=exempt"
 } >"$work/frames"
 for page in 'glob-amazon=https://music.amazon.ch/nova-frame?nf=glob-amazon' \
@@ -223,9 +228,12 @@ import http.server, os, ssl, sys
 
 work = sys.argv[1]
 PAGE = open(os.path.join(work, "page.html"), "rb").read()
-# A frame of another site, with a box: one an ad network fills, or one of
-# the classes its address names (box, and a box of the class child in it).
-# It tells the page whether the box shows.
+# A frame, with a box: one an ad network fills, or one of the classes its
+# address names (box, and a box of the class child in it); with nfs= in its
+# address, Google's ads too. It tells the page whether the box shows and
+# whether the ads loaded, a second after it loads: the switch for one
+# site's stylesheet reaches a frame from the service worker, a moment after
+# the frame starts.
 FRAME = b"""<!doctype html>
 <body>
 <script>
@@ -252,7 +260,16 @@ document.body.append(box);
 // (Not checkVisibility(), which is false in all of a frame whose iframe
 // the page's own sheet hides, as it does some of these by their address.)
 const shown = el => !el || getComputedStyle(el).display !== "none" && shown(el.parentElement);
-parent.postMessage({ frame: q.get("nf"), shown: shown(box) }, "*");
+const ads = q.has("nfs") && new Promise(done => {
+  const s = document.createElement("script");
+  s.onload = () => done("loaded");
+  s.onerror = () => done("blocked");
+  s.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js";
+  document.head.append(s);
+});
+const loaded = new Promise(done => addEventListener("load", done));
+Promise.all([ads, loaded]).then(([ads]) => setTimeout(() => parent.postMessage({ frame: q.get("nf"), ads: ads || null,
+  shown: shown(box) }, "*"), 1000));
 </script>
 """
 GIF = bytes.fromhex("47494638396101000100800000ffffff00000021f90401000000002c00000000010001000002024401003b")
@@ -356,9 +373,11 @@ const params = new URLSearchParams(location.search);
 const run = params.get("run");
 const attempt = Number(params.get("n") || 0);
 const frames = {};
+const frameAds = {};
 const framed = new Promise(done => {
   addEventListener("message", m => {
     frames[m.data.frame] = m.data.shown;
+    frameAds[m.data.frame] = m.data.ads;
     if (FRAMES.every(f => f.id in frames)) done();
   });
   setTimeout(done, 15000);
@@ -395,10 +414,11 @@ Promise.all([...tests.map(load), framed]).then(got => {
     elements: { page: visible(document.body), content: shown("content"), "own-ad": shown("own-ad"), adsense: shown("adsense"),
                 "div-gpt-ad": shown("div-gpt-ad-1234567890-0"), "generic-rule": shown("generic-rule") },
     frames: Object.fromEntries(FRAMES.map(f => [f.id, f.id in frames ? frames[f.id] : null])),
+    frameAds: Object.fromEntries(FRAMES.filter(f => f.ads).map(f => [f.id, frameAds[f.id] || null])),
   }) });
 });
 </script>
-""".replace("GENERIC", boxes[0]).replace("TESTS", json.dumps(tests)).replace("FRAMES", json.dumps([{"id": f["id"], "url": f["url"]} for f in frames]))
+""".replace("GENERIC", boxes[0]).replace("TESTS", json.dumps(tests)).replace("FRAMES", json.dumps([{"id": f["id"], "url": f["url"], "ads": "nfs=" in f["url"]} for f in frames]))
 open(f"{work}/page.html", "w").write(page)
 EOF
 
@@ -575,7 +595,8 @@ def main():
     report("with")
     # The count: the menu's number is what the page saw blocked.
     seen = visit(c, "https://nova-check.test/?run=counted", "counted")
-    blocked = sum(r["got"] == "blocked" for r in seen["results"])
+    # A request sent to a stand-in counts as one blocked, as the menu counts it.
+    blocked = sum(r["got"] in ("blocked", "stand-in") for r in seen["results"]) + sum(a == "blocked" for a in seen["frameAds"].values())
     s = popup(c)
     ok = until(c, s, f"document.getElementById('count').dataset.n === '{blocked}'", 10)
     say(ok, f"the menu counts {text(c, s, 'count')} {text(c, s, 'count-label')} (the page saw {blocked})")
@@ -668,14 +689,19 @@ open_page() {
 }
 
 failed=0
+# Every request of the page and its frames loaded, every box showed; and
+# what did not.
+all_shown='[(.results[] | .got == "loaded"), (.frameAds[] == "loaded"), (.elements[]), (.frames[] == true)] | all'
+not_shown='(.results[]? | select(.got != "loaded") | "  \(.url)"),
+  (.frameAds | to_entries[]? | select(.value != "loaded") | "  Google'"'"'s ads in the frame \(.key): \(.value)"),
+  (.elements + .frames | to_entries[]? | select(.value != true) | "  the box \(.key)")'
 # open_ok <report> <what>: every request of the page loaded, every box showed.
 open_ok() {
-  if jq -e '[(.results[] | .got == "loaded"), (.elements[]), (.frames[] == true)] | all' "$work/report-$1.json" >/dev/null 2>&1; then
-    printf 'ok    %s: every request loads, every box shows\n' "$2"
+  if jq -e "$all_shown" "$work/report-$1.json" >/dev/null 2>&1; then
+    printf 'ok    %s: every request loads, every box shows, in its frames of any site too\n' "$2"
   else
     printf 'FAIL  %s: not all of it loads and shows\n' "$2"
-    jq -r '(.results[]? | select(.got != "loaded") | "  \(.url)"), (.elements + .frames | to_entries[]? | select(.value != true) | "  the box \(.key)")' \
-      "$work/report-$1.json" 2>/dev/null
+    jq -r "$not_shown" "$work/report-$1.json" 2>/dev/null
     failed=1
   fi
 }
@@ -704,7 +730,6 @@ blocked_ok() {
       failed=1
     fi
   done < <(jq -r '.elements | to_entries[] | [.key, .value] | @tsv' "$work/report-$1.json")
-  [[ $1 == elsewhere ]] && return # its frames are nova-check.test's, which is off then
   while read -r frame want url; do
     [[ $url == page:* ]] && continue
     got=$(jq -r --arg frame "$frame" '.frames[$frame] | if . == null then "missing" elif . then "shown" else "hidden" end' "$work/report-$1.json")
@@ -714,14 +739,21 @@ blocked_ok() {
       printf 'FAIL  %-8s the box in a frame of %s (%s)\n' "$got" "$url" "$2"
       failed=1
     fi
+    [[ $url == *nfs=* ]] || continue
+    got=$(jq -r --arg frame "$frame" '.frameAds[$frame] // "missing"' "$work/report-$1.json")
+    if [[ $got == blocked ]]; then
+      printf 'ok    %-8s Google'"'"'s ads in a frame of %s\n' "$got" "$url"
+    else
+      printf 'FAIL  %-8s Google'"'"'s ads in a frame of %s (%s)\n' "$got" "$url" "$2"
+      failed=1
+    fi
   done <"$work/frames"
 }
 
 # Without the extension all of it loads and shows, or the check proves nothing.
 open_page without "$work/none" "$work/none"
-if ! jq -e '[(.results[] | .got == "loaded"), (.elements[]), (.frames[] == true)] | all' "$work/report-without.json" >/dev/null; then
-  jq -r '(.results[] | select(.got != "loaded") | "  \(.url)"), (.elements + .frames | to_entries[] | select(.value != true) | "  the box \(.key)")' \
-    "$work/report-without.json" >&2
+if ! jq -e "$all_shown" "$work/report-without.json" >/dev/null; then
+  jq -r "$not_shown" "$work/report-without.json" >&2
   die "these fail without the extension too: the check is wrong, not the ad blocker"
 fi
 printf 'without    all %s requests load, every box shows\n' "$(jq '.results | length' "$work/report-without.json")"
@@ -737,7 +769,8 @@ echo '-- the menu'
 cat "$work/menu.log"
 grep -q '^FAIL' "$work/menu.log" && failed=1
 open_ok off "off on nova-check.test"
-blocked_ok elsewhere "another site, while nova-check.test is off"
+# Its frames of nova-check.test (frame.nova-check.test) follow elsewhere.test.
+blocked_ok elsewhere "another site, with nova-check.test off and in a frame of it"
 open_ok restarted "off on nova-check.test after a restart"
 open_ok updated "off on nova-check.test after an update"
 blocked_ok again "on again"
