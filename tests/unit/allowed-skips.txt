@@ -28,6 +28,7 @@ tests/unit/cli/update-apply.bats|1|unshare -r true 2>/dev/null || skip "no user 
 tests/unit/hardware/profiles.bats|2|unshare -U --map-current-user --keep-caps -m true 2>/dev/null || skip "no user namespaces here to mount a small disk in"|CI's container makes no user namespace
 tests/unit/hardware/profiles.bats|1|[[ -n $group ]] || skip "no group here besides its own to give a file"|a user namespace (nova-verify's seal) maps one group alone; CI's builder is in users, which workflows.bats checks
 tests/unit/installer/boot-check.bats|1|unshare -r true 2>/dev/null || skip "no user namespaces here to run it as root"|CI's container makes no user namespace
+tests/unit/session/bashrc.bats|1|unshare -U --map-current-user --keep-caps -m true 2>/dev/null || skip "no user namespaces here to mount a small disk in"|CI's container makes no user namespace
 tests/unit/session/system-account.bats|1|unshare -U --map-user=963 --map-group=963 true 2>/dev/null || skip "no user namespaces here to be a system account in"|CI's container makes no user namespace
 tests/unit/shell/join-enterprise.bats|2|unshare -c true 2>/dev/null || skip "no user namespaces here (unshare -c)"|CI's container makes no user namespace
 tests/unit/shell/picture-copy.bats|1|bwrap --unshare-user --ro-bind / / /usr/bin/true 2>/dev/null || skip "no user namespaces here to make a sandbox in"|CI's container makes no user namespace

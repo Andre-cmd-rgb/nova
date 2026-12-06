@@ -298,8 +298,18 @@ log_git() {
   # runs git status alone.
   sed -n '/^--$/,$p' "$HOME/git-calls" | grep -v '^--$' >"$HOME/later"
   [ "$(wc -l <"$HOME/later")" -eq 5 ] || { cat "$HOME/git-calls"; false; }
-  [ "$(grep -c '^--no-optional-locks status ' "$HOME/later")" -eq 5 ]
+  [ "$(grep -c -e '--no-optional-locks status ' "$HOME/later")" -eq 5 ]
   grep -q '^config ' <(sed '/^--$/q' "$HOME/git-calls")
+
+  # A worktree of its own, whose .git is a file that names its folder in the
+  # repository: the same.
+  /usr/bin/git -C "$HOME/r" worktree add -q "$HOME/wt" -b wt
+  rm "$HOME/git-calls"
+  ibash "$SOURCE" 'cd ~/wt' 'echo -- >>~/git-calls' ': second'
+  [ "$(prompt_of ': second' | plain)" = '~/wt wt $ ' ]
+  sed -n '/^--$/,$p' "$HOME/git-calls" | grep -v '^--$' >"$HOME/later"
+  [ "$(wc -l <"$HOME/later")" -eq 2 ] || { cat "$HOME/git-calls"; false; }
+  [ "$(grep -c -e '--no-optional-locks status ' "$HOME/later")" -eq 2 ]
 }
 
 @test "a change to what the settings are read from shows at the next prompt: a file put in place with an older time, the user's own, the environment" {
@@ -341,6 +351,162 @@ log_git() {
   [ "$(prompt_of ': three' | plain)" = '~/r main $ ' ]
   [ ! -e "$HOME/ran" ]
   grep -q "This repository's own settings name a program for git to run on its files (filter.x.clean)" "$SCRATCH/out"
+}
+
+# A program of the repository's, for git to run on its files (a filter's
+# clean) and to watch them (core.fsmonitor), each writing to ~/ran where it
+# runs; a file whose time git did not see last, as after unpacking, which
+# git status reads through the filter.
+hostile() { # git dir: the repository's own settings and attributes
+  printf '* filter=x\n' >"$1/info/attributes"
+  git config -f "$1/config" core.fsmonitor "sh -c 'echo watcher >>$HOME/ran'"
+  git config -f "$1/config" filter.x.clean "sh -c 'echo filter >>$HOME/ran; cat'"
+}
+
+# The prompt keeps what a repository's settings say only where git, from
+# the folder the prompt is in, will open that same repository. Each of
+# these once had git status open another, with the first one's settings.
+@test "a folder laid out as a repository of its own inside a cloned one: git takes it for one, and the prompt reads its settings, running nothing of it" {
+  repo "$HOME/src"
+  e=$HOME/src/evil
+  mkdir -p "$e/objects/info" "$e/refs/tags" "$e/info" "$e/wt"
+  printf 'ref: refs/heads/main\n' >"$e/HEAD"
+  : >"$e/objects/info/keep"
+  : >"$e/refs/tags/.keep"
+  echo a >"$e/wt/a"
+  git config -f "$e/config" core.repositoryformatversion 0
+  git config -f "$e/config" core.bare false
+  git config -f "$e/config" core.worktree wt
+  git --git-dir="$e" --work-tree="$e/wt" add a
+  hostile "$e"
+  git -C "$HOME/src" add evil
+  git -C "$HOME/src" commit -q -m evil
+  git clone -q "$HOME/src" "$HOME/c"
+  touch -d 2020-01-01 "$HOME/c/evil/wt/a"
+  ibash "$SOURCE" 'cd ~/c' ': top' ': again' 'cd evil' ': inside' ': again'
+  [ ! -e "$HOME/ran" ]
+  [ "$(prompt_of ': again' | plain)" = '~/c main $ ' ]
+  [ "$(prompt_of ': inside' | plain)" = '~/c/evil GIT_DIR! $ ' ]
+}
+
+@test "a folder that is a link into another repository: git goes there, and the prompt reads that one's settings" {
+  repo "$HOME/outer"
+  repo "$HOME/inner"
+  mkdir "$HOME/inner/sub"
+  hostile "$HOME/inner/.git"
+  touch -d 2020-01-01 "$HOME/inner/a"
+  ln -s ../inner/sub "$HOME/outer/link"
+  ibash "$SOURCE" 'cd ~/outer' ': top' ': again' 'cd link' ': linked' ': again'
+  [ ! -e "$HOME/ran" ]
+  [ "$(prompt_of ': linked' | plain)" = '~/outer/link main $ ' ]
+  [ "$(grep -c "This repository's own settings name a program for git to run on its files (filter.x.clean)" "$SCRATCH/out")" -eq 1 ]
+}
+
+@test "with GIT_DIR a path from the folder, each repository it names in turn has its settings read" {
+  repo "$HOME/mine"
+  repo "$HOME/evil"
+  hostile "$HOME/evil/.git"
+  touch -d 2020-01-01 "$HOME/evil/a"
+  ibash "$SOURCE" 'export GIT_DIR=.git' 'cd ~/mine' ': mine' ': again' 'cd ~/evil' ': evil' ': again'
+  [ ! -e "$HOME/ran" ]
+  [ "$(prompt_of ': evil' | plain)" = '~/evil main $ ' ]
+  grep -q "This repository's own settings name a program for git to run on its files (filter.x.clean)" "$SCRATCH/out"
+
+  # Two folders up: from one folder the repository the prompt would find
+  # by itself, from the one above it the repository around that.
+  repo "$HOME/evil/mine"
+  mkdir -p "$HOME/evil/mine/x/y"
+  echo a >"$HOME/evil/mine/x/a"
+  touch -d 2020-01-01 "$HOME/evil/mine/x/a"
+  ibash "$SOURCE" 'export GIT_DIR=../../.git' 'cd ~/evil/mine/x/y' ': mine' ': again' 'cd ..' ': evil' ': again'
+  [ ! -e "$HOME/ran" ]
+  grep -q "This repository's own settings name a program for git to run on its files (filter.x.clean)" "$SCRATCH/out"
+}
+
+@test "a .git that is a link, or a .git file whose path goes through one, pointed at another repository: that one's settings are read" {
+  repo "$HOME/good"
+  repo "$HOME/evil"
+  hostile "$HOME/evil/.git"
+  mkdir "$HOME/top" "$HOME/top2"
+  echo a >"$HOME/top/a"
+  echo a >"$HOME/top2/a"
+  touch -d 2020-01-01 "$HOME/top/a" "$HOME/top2/a"
+  ln -s ../good/.git "$HOME/top/.git"
+  ln -s good "$HOME/which"
+  printf 'gitdir: ../which/.git\n' >"$HOME/top2/.git"
+  ibash "$SOURCE" 'cd ~/top' ': one' ': two' 'ln -sfn ../evil/.git .git' ': three' \
+    'cd ~/top2' ': four' ': five' 'ln -sfn evil ~/which' ': six'
+  [ ! -e "$HOME/ran" ]
+  [ "$(prompt_of ': two' | plain)" = '~/top main $ ' ]
+  [ "$(prompt_of ': three' | plain)" = '~/top main $ ' ]
+  [ "$(prompt_of ': six' | plain)" = '~/top2 main $ ' ]
+  [ "$(grep -c "This repository's own settings name a program for git to run on its files (filter.x.clean)" "$SCRATCH/out")" -eq 2 ]
+}
+
+@test "with GIT_CEILING_DIRECTORIES, below a folder it names git finds no repository, and the prompt shows none" {
+  repo "$HOME/r"
+  mkdir "$HOME/r/sub"
+  IENV=(GIT_CEILING_DIRECTORIES="$HOME/r")
+  ibash "$SOURCE" 'cd ~/r' ': top' ': again' 'cd sub' ': below'
+  [ "$(prompt_of ': again' | plain)" = '~/r main $ ' ]
+  [ "$(prompt_of ': below' | plain)" = '~/r/sub $ ' ]
+}
+
+# A user namespace of the test's own, mapped to its own user, never root,
+# for a file system of its own (a small tmpfs) inside the repository.
+@test "a folder on another file system inside a repository: git stops there, and the prompt shows no repository" {
+  unshare -U --map-current-user --keep-caps -m true 2>/dev/null || skip "no user namespaces here to mount a small disk in"
+  repo "$HOME/r"
+  mkdir "$HOME/r/m"
+  (cd "$HOME" && printf '%s\n' "$SOURCE" '[ "$(id -u)" != 0 ] && mount -t tmpfs -o size=64k tmpfs ~/r/m' \
+    'cd ~/r' ': top' ': again' 'cd m' ': mounted' 'export GIT_DISCOVERY_ACROSS_FILESYSTEM=1' ': across' |
+    shell_env unshare -U --map-current-user --keep-caps -m bash --norc --noprofile -i >"$SCRATCH/out" 2>&1)
+  [ "$(prompt_of ': again' | plain)" = '~/r main $ ' ]
+  [ "$(prompt_of ': mounted' | plain)" = '~/r/m $ ' ]
+  [ "$(prompt_of ': across' | plain)" = '~/r/m main $ ' ]
+}
+
+# git takes a .git only if it is a repository by its own test (a HEAD that
+# names a branch or a commit, read to its first NUL); else it goes on to the
+# folder above.
+@test "a repository inside another whose HEAD is gone, or no HEAD to git: git goes on to the one around it, whose settings are read" {
+  repo "$HOME/outer"
+  hostile "$HOME/outer/.git"
+  touch -d 2020-01-01 "$HOME/outer/a"
+  repo "$HOME/outer/inner"
+  ibash "$SOURCE" 'cd ~/outer/inner' ': one' ': two' 'mv .git/HEAD ~/HEAD' ': gone' ': again'
+  [ ! -e "$HOME/ran" ]
+  [ "$(prompt_of ': two' | plain)" = '~/outer/inner main $ ' ]
+  [ "$(grep -c "This repository's own settings name a program for git to run on its files (filter.x.clean)" "$SCRATCH/out")" -eq 1 ]
+
+  mv "$HOME/HEAD" "$HOME/outer/inner/.git/HEAD"
+  ibash "$SOURCE" 'cd ~/outer/inner' ': one' ': two' "printf 'ref: \\0refs/heads/main\\n' >.git/HEAD" ': nul' ': again'
+  [ ! -e "$HOME/ran" ]
+  [ "$(grep -c "This repository's own settings name a program for git to run on its files (filter.x.clean)" "$SCRATCH/out")" -eq 1 ]
+}
+
+@test "a repository the prompt has seen whose HEAD or settings file cannot be read, or whose HEAD is gone: no error at the prompt" {
+  repo "$HOME/r"
+  ibash "$SOURCE" 'cd ~/r' ': one' ': two' 'chmod 000 .git/HEAD' ': unreadable' \
+    'chmod 644 .git/HEAD; mv .git/HEAD ~/HEAD' ': gone' \
+    'mv ~/HEAD .git/HEAD' ': back' ': again' ': >.git/config.worktree; chmod 000 .git/config.worktree' ': settings'
+  [ "$(prompt_of ': unreadable' | plain)" = '~/r $ ' ]
+  [ "$(prompt_of ': gone' | plain)" = '~/r $ ' ]
+  [ "$(prompt_of ': settings' | plain)" = '~/r main $ ' ]
+  fails grep -E 'denied|No such' "$SCRATCH/out"
+}
+
+@test "settings that read another file, in the user's own: read at every prompt, with no more git than before the prompt kept them" {
+  repo "$HOME/r"
+  printf '[core]\n' >"$HOME/more"
+  printf '[include]\n\tpath = %s\n' "$HOME/more" >"$HOME/gitconfig"
+  IENV=(GIT_CONFIG_GLOBAL="$HOME/gitconfig")
+  log_git
+  ibash "$SOURCE" 'cd ~/r' ': one' 'echo -- >>~/git-calls'
+  # git's prompt, git config and git status.
+  sed -n '/^--$/,$p' "$HOME/git-calls" | grep -v '^--$' >"$HOME/later"
+  [ "$(wc -l <"$HOME/later")" -eq 3 ] || { cat "$HOME/git-calls"; false; }
+  grep -q '^config ' "$HOME/later"
 }
 
 @test "a program the repository's settings name for its files is never run: no marks there, said once" {
@@ -405,11 +571,18 @@ log_git() {
   [[ $rest == *'x]52;c;ZXZpbA==[5A[2Jy'* ]] || { cat -v <<<"$line"; false; }
 }
 
-@test "the prompt leaves the user's shell as it was: BASH_REMATCH, an ERR trap, and few lines under set -x" {
+@test "the prompt leaves the user's shell as it was: BASH_REMATCH, an ERR trap, stat, and few lines under set -x" {
   repo "$HOME/r"
   ibash "$SOURCE" 'cd ~/r' '[[ key=value =~ ^([a-z]+)=(.*)$ ]]' 'echo "matched ${BASH_REMATCH[*]}"' \
-    'trap "echo err-trap-\$((1+1))" ERR; set -E' ': quiet' ': quiet too' 'trap - ERR; set +E'
+    'trap "echo err-trap-\$((1+1))" ERR; set -E' ': quiet' ': quiet too' 'trap - ERR; set +E' \
+    'PS0=' ': plain' 'echo "stat is a $(type -t stat)"' \
+    'enable stat; __nova_prompt_stat=2' 'echo "after Ctrl+C there, stat is a $(type -t stat)"'
   grep -qx 'matched key=value key value' "$SCRATCH/out"
+  # bash's own stat, which the prompt uses, is off outside it, with a PS0
+  # of the user's own too, and once more by the next prompt where Ctrl+C
+  # cut the prompt short while it was on.
+  grep -qx 'stat is a file' "$SCRATCH/out"
+  grep -qx 'after Ctrl+C there, stat is a file' "$SCRATCH/out"
   # What the trap would print, which the line typed to set it does not hold.
   fails grep -q 'err-trap-2' "$SCRATCH/out"
 
@@ -499,7 +672,7 @@ log_git() {
 }
 
 @test "reading it twice changes nothing" {
-  state='{ declare -p PS1 PS0 PROMPT_COMMAND; alias; shopt; for m in emacs vi-insert vi-command; do bind -m $m -p; done; bind -v; }'
+  state='{ declare -p PS1 PS0 PROMPT_COMMAND; alias; shopt; enable -a; for m in emacs vi-insert vi-command; do bind -m $m -p; done; bind -v; }'
   ibash "$SOURCE" "$state >~/once" "$SOURCE" "$state >~/twice"
   [ -s "$HOME/once" ]
   diff "$HOME/once" "$HOME/twice"

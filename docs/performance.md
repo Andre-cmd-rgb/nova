@@ -246,19 +246,24 @@ Measured on 2026-12-06 and 12-07 (the tables above), from a list of suggestions 
 At every Enter in a repository, the prompt (`data/bash/bashrc`) ran three git processes: git's own prompt (`__git_ps1`, for the branch), `git config` (the check that no program the repository's own settings name runs) and `git status` (the marks). Now, once a prompt has seen a repository, `git status` is the one process, as a rule:
 
 - **The branch** is read from `HEAD`, as git's prompt reads it, wherever git's prompt would say the branch alone. A commit checked out, something under way (a rebase, a merge, a bisect), refs in reftable, `GIT_DIR`, a repository that is not the user's, and the user's own `GIT_PS1_*` settings for more still go to git's prompt.
-- **The check of the settings** is kept per repository, while what it read is as it was: the system's, the user's, the repository's and its worktree's settings files, compared by their words (a file unpacked or copied keeps an old time), the `.git` file and `commondir` that say where those are, and the environment that names them. A repository whose settings read another file (`include.path`, `includeIf`) is checked at every prompt.
+- **The check of the settings** is kept per repository, while what it read is as it was: the system's, the user's, the repository's and its worktree's settings files, compared by their words (a file unpacked or copied keeps an old time), and the environment that names them.
 
-The prompt as drawn is the same, byte for byte, with and without colour, at every prompt of 26 scripted sessions: clean, changed, staged and new files, a commit or tag checked out, a rebase, merge, cherry-pick and bisect under way, a repository `GIT_DIR` names, inside `.git`, no repository, one not the user's (`safe.directory`), 40,000 files, a worktree, a submodule, no commit yet, a file watcher and a filter of the repository's, settings read from another file, a branch name with control characters, reftable, `GIT_PS1_SHOWUPSTREAM` and the like, and settings changed while the shell sits there. The one difference: with `GIT_CONFIG` set, the old check read that file alone and missed a filter of the repository's, which `git status` then ran; it is found now.
+What is kept is used only where the prompt can tell, without running git, that git will open that same repository from the folder. The prompt looks as git looks: from the folder's real path, not the path through a link; up to the first `.git`, a folder or a `.git` file as git reads it, that passes git's own test of a repository; and it gives up at a folder with a `HEAD` in it (git may take that folder for a repository), at another file system (where git stops), and at a `.git` that is a link. Nothing is kept with `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES` or any other of git's variables for where to look, nor where any settings file reads another (`include.path`, `includeIf`), the user's own too. There the prompt runs its three git processes, as before. As a second guard, the prompt's `git status` takes no bare repository git finds by itself (`safe.bareRepository=explicit`).
+
+The prompt as drawn is the same, byte for byte, with and without colour, at every prompt of 38 scripted sessions, and nothing a repository's settings name ran in any. The sessions are: clean, changed, staged and new files; a commit or tag checked out; a rebase, merge, cherry-pick and bisect under way; a repository `GIT_DIR` names, and `GIT_DIR` as a path from the folder; inside `.git`; no repository; one not the user's (`safe.directory`); 40,000 files; a worktree; a submodule; no commit yet; a file watcher and a filter of the repository's; settings read from another file, the repository's or the user's; a branch name with control characters; reftable; `GIT_PS1_SHOWUPSTREAM` and the like; settings changed while the shell sits there; a folder laid out as a repository inside a cloned one; a folder that is a link into another repository; a path through a link; a `.git` link or `.git` file pointed elsewhere; `GIT_CEILING_DIRECTORIES`; a repository inside another, and one whose `HEAD` is gone, unreadable or not a `HEAD` to git. The one difference: with `GIT_CONFIG` set, the old check read that file alone and missed a filter of the repository's, which `git status` then ran; it is found now.
 
 Time per Enter, from the prompt's hooks to its text, in an interactive bash (median of 61 prompts, median of three rounds, the P1 under other agents' load):
 
 | | Before | After |
 |---|---|---|
-| This tree (2,061 files), without mise | 7.97 ms | 5.47 ms |
-| `~/Projects/nova`, without mise | 7.96 ms | 5.37 ms |
-| This tree, with mise's own hook | 18.1 ms | 15.3 ms |
+| This tree (a worktree, 2,061 files), without mise | 8.07 ms | 5.39 ms |
+| `~/Projects/nova`, without mise | 7.87 ms | 5.46 ms |
+| This tree, with mise's own hook | 19.2 ms | 16.7 ms |
+| This tree, an include in the user's `~/.gitconfig` (five rounds) | 7.98 ms | 8.71 ms |
 
-What is left is `git status` itself (about 4.3 ms here) and, where mise is installed, mise's hook, which runs `mise hook-env` at every prompt (about 10 ms, inside or outside a repository).
+With an include, the prompt runs the same three git processes as before, and the rest is its own look at where git will find the repository and at what it would keep.
+
+What is left is mostly `git status` itself and, where mise is installed, mise's hook, which runs `mise hook-env` at every prompt (about 10 ms, inside or outside a repository).
 
 ## What could go further
 

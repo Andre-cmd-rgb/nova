@@ -31,10 +31,16 @@
 # is the one process a prompt there starts, as a rule: the branch is read
 # from HEAD (git's prompt, which runs git, says what HEAD alone does not: a
 # commit checked out, a rebase under way), and the repository's settings are
-# read again only when they change. A repository whose changes take longer
-# than NOVA_PROMPT_GIT_BUDGET milliseconds (500) to find, at two prompts in a
-# row, gets no marks for the rest of that shell, said once; git's own
-# switches keep them off there for good (bash.showDirtyState: * and +;
+# read again only when they change. That holds only where the prompt can tell,
+# without running git, that git finds that same repository from the folder:
+# not with GIT_DIR or another of git's variables for where to look, nor past a
+# folder git would take for a repository, another file system, or a .git that
+# is a link; nor where a settings file reads another, the user's own too.
+# There the prompt runs git as it did before it kept anything.
+# A repository whose changes take longer than NOVA_PROMPT_GIT_BUDGET
+# milliseconds (500) to find, at two prompts in a row, gets no marks for the
+# rest of that shell, said once; git's own switches keep them off there for
+# good (bash.showDirtyState: * and +;
 # bash.showUntrackedFiles: %):
 #   git config bash.showDirtyState false; git config bash.showUntrackedFiles false
 #
@@ -118,13 +124,30 @@ fi
 # which writes the index where a file's time changed and its content did not.
 : "${GIT_PS1_SHOWCOLORHINTS=1}" "${GIT_PS1_OMITSPARSESTATE=1}"
 
-declare -gA __nova_prompt_slow __nova_prompt_seen __nova_prompt_read __nova_prompt_found
+declare -gA __nova_prompt_slow __nova_prompt_seen __nova_prompt_found
+
+# bash's own stat (a builtin it brings as a file to load), for the prompt's
+# look at which file system a folder is on, which git stops at: off at once,
+# and on only while the prompt looks (2 says it is), so that stat stays the
+# program the user knows. Should Ctrl+C cut the prompt short there, the next
+# command line, or prompt, turns it off first.
+if [[ -z ${__nova_prompt_stat-} && ${ type -t stat; } != builtin ]] && enable -f /usr/lib/bash/stat stat 2>/dev/null; then
+  enable -n stat
+  __nova_prompt_stat=1
+fi
+__nova_prompt_stat_off() {
+  if [[ ${__nova_prompt_stat-} == 2 ]]; then
+    enable -n stat 2>/dev/null
+    __nova_prompt_stat=1
+  fi
+}
 
 # PS0, as a command line starts: the time, for how long it took, and the line
 # into the history file, where a terminal opened now finds it. The last
 # prompt's parts go, so that a PROMPT_COMMAND set anew without the hook below
 # leaves the plain prompt, not one that stays as it was.
 __nova_prompt_preexec() {
+  __nova_prompt_stat_off
   __nova_prompt_start=${EPOCHREALTIME//[!0-9]/}
   __nova_prompt_ran='' __nova_prompt_took='' __nova_prompt_git=''
   builtin history -a 2>/dev/null || :
@@ -148,6 +171,7 @@ __nova_prompt_preexec() {
 __nova_prompt_precmd() {
   local now=${EPOCHREALTIME//[!0-9]/} long=${NOVA_PROMPT_LONG:-5} s took REPLY -
   { set +exET; } 2>/dev/null
+  __nova_prompt_stat_off
   case $long in '' | *[!0-9]*) long=5 ;; esac
   # Colour 8 (90) is the theme's muted: what the prompt says of the last
   # command, which should not pull the eye.
@@ -196,8 +220,8 @@ __nova_prompt_paint() { # colour text
 # are not looked into. + is green and the others yellow, where git's prompt
 # has them red: a change is no fault.
 __nova_prompt_repo() {
-  local dir=$PWD key t0 slow value said='' branch hints own='' known='' gitdir=''
-  local -a quiet=()
+  local dir=$PWD key t0 slow value said='' branch hints own='' known='' top='' gitdir=''
+  local -a quiet=() files=()
   local w='' i='' u='' dirty=1 untracked=normal budget=${NOVA_PROMPT_GIT_BUDGET:-500}
   local GIT_PS1_SHOWDIRTYSTATE='' GIT_PS1_SHOWUNTRACKEDFILES=''
   # A repository cloned in part fetches what it lacks when asked, with the
@@ -216,10 +240,11 @@ __nova_prompt_repo() {
   [[ -n $__nova_prompt_reset ]] || hints=''
   local GIT_PS1_SHOWCOLORHINTS=''
   key=${GIT_DIR:-${dir:-/}}
-  # A repository as the prompt last found it has its branch read from HEAD,
-  # where git's prompt would say no more; in any other, git's prompt says it.
-  if __nova_prompt_known "$key"; then known=1; fi
-  if [[ -z $known ]] || ! __nova_prompt_head "$gitdir" "$dir"; then said=${ __git_ps1 '%s'; }; fi
+  # A repository as the prompt last found it, where git will find it for
+  # certain, has its branch read from HEAD, where git's prompt would say no
+  # more; in any other, git's prompt says it.
+  if __nova_prompt_where && __nova_prompt_known; then known=1; fi
+  if [[ -z $known ]] || ! __nova_prompt_head "$gitdir" "$top"; then said=${ __git_ps1 '%s'; }; fi
   said=${said//[[:cntrl:]]/}
   [[ -n $said ]] || return 0
   branch=${said%%|*}
@@ -239,7 +264,11 @@ __nova_prompt_repo() {
   # nothing to mark, and git status would only fail.
   [[ $said != *'GIT_DIR!'* && $said != *BARE:* ]] || return 0
   case $budget in '' | *[!0-9]*) budget=500 ;; esac
-  [[ -n $known ]] || __nova_prompt_settings "$key" "$dir"
+  [[ -n $known ]] || __nova_prompt_settings
+  # git takes no folder for a repository with no files of its own (bare)
+  # unless GIT_DIR names it: should it ever find another repository than the
+  # one whose settings were read, one laid out bare inside the user's own,
+  # it opens none.
   t0=${EPOCHREALTIME//[!0-9]/}
   if [[ -n $dirty ]]; then
     if [[ -n $own ]]; then
@@ -249,14 +278,14 @@ __nova_prompt_repo() {
         "To not be told: git config bash.showDirtyState false" >&2
       return 0
     fi
-    value=$'\n'${ git "${quiet[@]}" --no-optional-locks status --porcelain=v2 --untracked-files="$untracked" --ignore-submodules=dirty 2>/dev/null; }
+    value=$'\n'${ git -c safe.bareRepository=explicit "${quiet[@]}" --no-optional-locks status --porcelain=v2 --untracked-files="$untracked" --ignore-submodules=dirty 2>/dev/null; }
     # "1 XY …": X is the index, Y the files; u a conflict, ? a new file.
     [[ $value != *$'\n'[12u]' '?[!.]* ]] || w='*'
     [[ $value != *$'\n'[12]' '[!.]* ]] || i='+'
     [[ $value != *$'\n?'* ]] || u='%'
   elif [[ $untracked == normal ]]; then
     # New files alone: no file's content is read, so no filter runs.
-    ! git "${quiet[@]}" ls-files --others --exclude-standard --directory --no-empty-directory --error-unmatch -- ':/*' >/dev/null 2>&1 || u='%'
+    ! git -c safe.bareRepository=explicit "${quiet[@]}" ls-files --others --exclude-standard --directory --no-empty-directory --error-unmatch -- ':/*' >/dev/null 2>&1 || u='%'
   else
     return 0
   fi
@@ -288,30 +317,24 @@ __nova_prompt_repo() {
 # on a line of its own, the value), so that a value of several lines is one
 # value and not a setting made up.
 #
-# git config is a process, so what it found is kept for the repository, and
-# holds while what it read is as it was then: the files git reads settings
-# from (the system's, the user's, the repository's and its worktree's, and
-# the .git file and commondir that say where those are) and the environment
-# that names them. Each file is compared by its words, not its time, which a
-# file unpacked or copied keeps from before. Settings that read another file
-# (include.path, includeIf) are read again at every prompt, as that file
-# could change unseen; so are those of a repository whose files cannot be
-# read as files.
-__nova_prompt_settings() { # key top
-  local key=$1 top=$2 scope entry name value on paths file seen='' REPLY
-  local -a files=()
-  __nova_prompt_seen["$key"]=''
-  # Where git reads the repository's settings, as it says: before they are
-  # read, so that a change made while git reads them shows next time.
-  paths=${ git rev-parse --path-format=absolute --git-path config --git-path config.worktree 2>/dev/null; }
-  if [[ $paths == /*$'\n'/* && $paths != *$'\n'*$'\n'* ]]; then
-    file=${paths#*$'\n'}
-    files=("${paths%%$'\n'*}" "$file" "${file%/*}/commondir" /etc/gitconfig
-      "${XDG_CONFIG_HOME:-$HOME/.config}/git/config" "$HOME/.gitconfig")
-    [[ -z ${GIT_CONFIG_SYSTEM-} ]] || files+=("$GIT_CONFIG_SYSTEM")
-    [[ -z ${GIT_CONFIG_GLOBAL-} ]] || files+=("$GIT_CONFIG_GLOBAL")
-    [[ -n ${GIT_DIR-} || ! -f $top/.git ]] || files+=("$top/.git")
-    [[ ${files[*]} == *$'\n'* ]] || ! __nova_prompt_state "${files[@]}" || seen=$REPLY
+# git config is a process, so where git will find the repository for
+# certain (__nova_prompt_where, into the caller's top and files), what it
+# found is kept for that folder, and holds while what it read is as it was
+# then: the files git reads settings from (the system's, the user's, the
+# repository's and its worktree's) and the environment that names them.
+# Each file is compared by its words, not its time, which a file unpacked or
+# copied keeps from before. Settings that read another file (include.path,
+# includeIf), in any of those files, the user's own too, are read again at
+# every prompt, as that file could change unseen; so are those of a
+# repository whose files cannot be read as files, or that git could find
+# otherwise than the prompt can tell.
+__nova_prompt_settings() {
+  local scope entry name value on seen='' key=${top:-/} REPLY
+  # Before they are read, so that a change made while git reads them shows
+  # next time.
+  if ((${#files[@]})); then
+    __nova_prompt_seen["$key"]=''
+    ! __nova_prompt_state "${files[@]}" || seen=$REPLY
   fi
   while IFS= read -r -d '' scope && IFS= read -r -d '' entry; do
     name=${entry%%$'\n'*} value='' on=1
@@ -340,28 +363,107 @@ __nova_prompt_settings() { # key top
     git config -z --show-scope --get-regexp '^(bash\.show(dirtystate|untrackedfiles)|core\.fsmonitor|filter\..*\.(clean|process)|include(if\..*)?\.path)$' 2>/dev/null
   )
   if [[ -n $seen ]]; then
-    local IFS=$'\n'
     __nova_prompt_seen["$key"]=$seen
-    __nova_prompt_read["$key"]=${files[*]}
     __nova_prompt_found["$key"]=$dirty/$untracked/${quiet[*]:+1}/$own
   fi
 }
 
-# What the check found for the repository, into the caller's dirty,
-# untracked, quiet, own and gitdir (the repository's own folder, where HEAD
-# is), if nothing it read has changed since.
-__nova_prompt_known() { # key
-  local value
-  local -a files
-  [[ -n ${__nova_prompt_seen["$1"]-} ]] || return 1
-  mapfile -t files <<<"${__nova_prompt_read["$1"]}"
-  __nova_prompt_state "${files[@]}" && [[ $REPLY == "${__nova_prompt_seen["$1"]}" ]] || return 1
-  value=${__nova_prompt_found["$1"]}
+# Where git, started in this folder, will find the repository, told without
+# running git, and only where it can be told for certain: into the caller's
+# top (the folder whose .git git takes), gitdir (the repository's own
+# folder, where HEAD is) and files (where its settings are read); else it
+# fails. git (setup.c) starts from the folder's own path, with no link in
+# it, and looks at each folder upward: its .git first, then whether the
+# folder is itself a repository with no files of its own (HEAD, objects,
+# refs), as a folder laid out so in a repository, and cloned with it, would
+# be. It stops at a folder on another file system, and at those
+# GIT_CEILING_DIRECTORIES names, and takes a .git only if that is a
+# repository by the same test: else it looks further up. So here no folder
+# on the way up has a HEAD or is on another file system, and the .git is a
+# folder, or a file that names one ("gitdir: …", a worktree's or a
+# submodule's), but no link, read as git reads it, and a repository by
+# git's own test. And none of git's variables is set but those for the
+# user, the settings and the prompt: GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR,
+# GIT_CEILING_DIRECTORIES, GIT_DISCOVERY_ACROSS_FILESYSTEM and others move
+# the search or bound it.
+__nova_prompt_where() {
+  local name here t dev='' g common
+  local -A s=()
+  for name in "${!GIT_@}"; do
+    case $name in
+      GIT_PS1_* | GIT_CONFIG* | GIT_AUTHOR_* | GIT_COMMITTER_* | GIT_NO_LAZY_FETCH | GIT_EDITOR | \
+        GIT_SEQUENCE_EDITOR | GIT_PAGER | GIT_ASKPASS | GIT_SSH | GIT_SSH_COMMAND | GIT_TERMINAL_PROMPT) ;;
+      *) return 1 ;;
+    esac
+  done
+  [[ ${__nova_prompt_stat-} == 1 ]] || return 1
+  here=${ builtin pwd -P 2>/dev/null; }
+  [[ $here == /* && $here -ef . ]] || return 1
+  t=${here%/}
+  __nova_prompt_stat=2
+  if enable stat 2>/dev/null && builtin stat -A s "${t:-/}" 2>/dev/null; then dev=${s[device]-}; fi
+  while [[ -n $dev && ! -e $t/.git && ! -L $t/.git ]]; do
+    if [[ -z $t || -e $t/HEAD || -L $t/HEAD ]]; then
+      dev=''
+    else
+      t=${t%/*}
+      builtin stat -A s "${t:-/}" 2>/dev/null && [[ ${s[device]-} == "$dev" ]] || dev=''
+    fi
+  done
+  __nova_prompt_stat_off
+  [[ -n $dev ]] || return 1
+  if [[ -d $t/.git && ! -L $t/.git ]]; then
+    g=$t/.git
+  elif [[ -f $t/.git && ! -L $t/.git ]] && __nova_prompt_line "$t/.git" && [[ $REPLY == 'gitdir: '?* ]]; then
+    g=${REPLY#gitdir: }
+    [[ $g == /* ]] || g=$t/$g
+  else
+    return 1
+  fi
+  common=$g
+  if [[ -e $g/commondir || -L $g/commondir ]]; then
+    [[ ! -L $g/commondir ]] && __nova_prompt_line "$g/commondir" && [[ -n $REPLY ]] || return 1
+    common=$REPLY
+    [[ $common == /* ]] || common=$g/$common
+  fi
+  # git's test of a repository: a HEAD that names a branch or a commit, up
+  # to its first NUL, where git stops reading it; objects; refs.
+  [[ -f $g/HEAD && ! -L $g/HEAD && -r $g/HEAD && -x $common/objects && -x $common/refs ]] || return 1
+  REPLY=''
+  { IFS= read -r -d '' -n 64 REPLY <"$g/HEAD"; } 2>/dev/null
+  [[ $REPLY == 'ref: refs/'* || (${#REPLY} -ge 40 && ${REPLY:0:40} != *[!0123456789abcdef]*) ]] || return 1
+  files=("$common/config" "$g/config.worktree" /etc/gitconfig "${XDG_CONFIG_HOME:-${HOME-}/.config}/git/config" "${HOME-}/.gitconfig")
+  [[ -z ${GIT_CONFIG_SYSTEM-} ]] || files+=("$GIT_CONFIG_SYSTEM")
+  [[ -z ${GIT_CONFIG_GLOBAL-} ]] || files+=("$GIT_CONFIG_GLOBAL")
+  if [[ ${files[*]} == *$'\n'* ]]; then
+    files=()
+    return 1
+  fi
+  top=$t gitdir=$g
+}
+
+# A file git reads whole, as one line (a .git file, commondir), into REPLY,
+# without the line ends git takes off its end. It fails on one that cannot be
+# read, or that has a NUL, where git's reading stops short.
+__nova_prompt_line() { # file
+  REPLY=''
+  [[ -r $1 ]] || return 1
+  { IFS= read -r -d '' REPLY <"$1"; } 2>/dev/null && return 1
+  while [[ $REPLY == *[$'\r\n'] ]]; do REPLY=${REPLY%?}; done
+}
+
+# What the check found for the repository __nova_prompt_where found, into
+# the caller's dirty, untracked, quiet and own, if nothing it read has
+# changed since.
+__nova_prompt_known() {
+  local value key=${top:-/}
+  [[ -n ${__nova_prompt_seen["$key"]-} ]] || return 1
+  __nova_prompt_state "${files[@]}" && [[ $REPLY == "${__nova_prompt_seen["$key"]}" ]] || return 1
+  value=${__nova_prompt_found["$key"]}
   dirty=${value%%/*} value=${value#*/}
   untracked=${value%%/*} value=${value#*/}
   [[ ${value%%/*} != 1 ]] || quiet=(-c core.fsmonitor=false)
   own=${value#*/}
-  gitdir=${files[1]%/*}
 }
 
 # The branch checked out, into the caller's said, as git's prompt would give
@@ -376,10 +478,10 @@ __nova_prompt_head() { # gitdir top
   local g=$1 head
   [[ -n $g && -z ${GIT_DIR-}${GIT_WORK_TREE-}${GIT_COMMON_DIR-} && $PWD/ != */.git/* ]] || return 1
   [[ -z ${GIT_PS1_SHOWSTASHSTATE-}${GIT_PS1_SHOWUPSTREAM-}${GIT_PS1_SHOWCONFLICTSTATE-}${GIT_PS1_HIDE_IF_PWD_IGNORED-}${GIT_PS1_COMPRESSSPARSESTATE-} && -n ${GIT_PS1_OMITSPARSESTATE-} ]] || return 1
-  [[ -O $g && -O $2 && ! -h $g/HEAD && ! -e $g/reftable ]] || return 1
+  [[ -O $g && -O ${2:-/} && -O $2/.git && ! -h $g/HEAD && ! -e $g/reftable ]] || return 1
   [[ ! -e $g/rebase-merge && ! -e $g/rebase-apply && ! -e $g/MERGE_HEAD && ! -e $g/CHERRY_PICK_HEAD &&
     ! -e $g/REVERT_HEAD && ! -e $g/sequencer && ! -e $g/BISECT_LOG ]] || return 1
-  IFS=$'\r\n' read -r head <"$g/HEAD" || return 1
+  { IFS=$'\r\n' read -r head <"$g/HEAD"; } 2>/dev/null || return 1
   [[ $head == 'ref: refs/heads/'?* && $head != 'ref: refs/heads/.invalid' ]] || return 1
   said=${head#ref: refs/heads/}
 }
@@ -398,7 +500,7 @@ __nova_prompt_state() { # file...
     if [[ $file -ef /dev/null ]]; then
       REPLY+=$'\n'"$file null"
     elif [[ -f $file ]]; then
-      mapfile -d '' parts <"$file" || return 1
+      { mapfile -d '' parts <"$file"; } 2>/dev/null || return 1
       REPLY+=$'\n'"$file ${#parts[@]}"
       for part in "${parts[@]}"; do REPLY+=" ${#part}:$part"; done
     elif [[ -e $file || -L $file ]]; then
