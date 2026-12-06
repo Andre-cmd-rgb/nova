@@ -43,7 +43,7 @@ pub struct Entry {
     pub fields: BTreeMap<String, String>,
 }
 
-/// The hook's fields (src/sleep/system-sleep/nova-sleep).
+/// The hook's fields (src/sleep/src/hook/main.rs).
 pub const HOOK_FIELDS: &[&str] = &[
     "PHASE",
     "OPERATION",

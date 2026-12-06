@@ -2,12 +2,17 @@
 name = "nova-sleep"
 version = "1.0.0"
 edition = "2021"
-description = "nova sleep report: each recent sleep in plain words, from what nova-sleep, the kernel and logind wrote in the journal"
+description = "nova-sleep, the system-sleep hook that writes each sleep down, and nova sleep report, which says each in plain words from what it, the kernel and logind wrote in the journal"
 license = "MIT"
 rust-version = "1.89"
 
-# No crates, as everywhere in Nova: the journal comes from the system's
-# libsystemd, through nova-sd.
+# No crates, as everywhere in Nova: the report reads the journal through
+# the system's libsystemd (nova-sd); the hook, which runs before and after
+# each sleep, starts with libc alone and writes to the journal's socket.
+
+[[bin]]
+name = "nova-sleep"
+path = "src/hook/main.rs"
 
 [[bin]]
 name = "nova-sleep-report"

@@ -1,12 +1,16 @@
 #!/usr/bin/env bats
 
 # nova-sleep, the system-sleep hook, against a made-up /sys and /proc: what it
-# writes in the journal before and after a sleep (logger is a stub that keeps
-# the entry), the wake-ups it turns off while the lid is shut and puts back,
-# and the kernel's messages it turns on for the sleep alone.
+# writes in the journal before and after a sleep (to a file the test reads,
+# NOVA_SLEEP_JOURNAL), the wake-ups it turns off while the lid is shut and
+# puts back, and the kernel's messages it turns on for the sleep alone. Its
+# Rust tests (cargo test) try its parts one by one: the journal's protocol,
+# the charger as systemd-ac-power decides it, a device's label.
 
 load ../test_helper
 load fake-computer
+
+setup_file() { build_hook; }
 
 setup() {
   setup_scratch
@@ -43,6 +47,47 @@ wake() { cat "$NOVA_SYS/$1/power/wakeup"; }
   [ "$(field 1 NOVA_SLEEP_DISPLAYS)" = 0 ]
   [ "$(field 1 NOVA_SLEEP_DGPU)" = '0000:01:00.0 nvidia suspended' ]
   [ "$(field 1 NOVA_SLEEP_NVIDIA_S0IX)" = 0 ]
+}
+
+@test "on its charger as systemd-ac-power says it: a charger online, a full battery; not a USB-C port that powers a phone" {
+  put "$NOVA_SYS/class/power_supply/AC/online" 1
+  "$hook" pre suspend
+  [ "$(field 1 NOVA_SLEEP_AC)" = yes ]
+  put "$NOVA_SYS/class/power_supply/AC/online" 0
+  put "$NOVA_SYS/class/power_supply/BAT0/status" Full
+  "$hook" pre suspend
+  [ "$(field 2 NOVA_SLEEP_AC)" = yes ]
+  put "$NOVA_SYS/class/power_supply/BAT0/status" Discharging
+  # The laptop powers a phone through a Type-C port: that supply is online,
+  # and no charger.
+  node class/power_supply/ucsi-source-psy-USBC000:001 devices/platform/USBC000:00/power_supply/ucsi-source-psy-USBC000:001
+  node class/typec/port0 devices/platform/USBC000:00/typec/port0
+  put "$NOVA_SYS/devices/platform/USBC000:00/uevent" ''
+  put "$NOVA_SYS/class/power_supply/ucsi-source-psy-USBC000:001/type" USB
+  put "$NOVA_SYS/class/power_supply/ucsi-source-psy-USBC000:001/online" 1
+  put "$NOVA_SYS/class/typec/port0/power_role" 'sink [source]'
+  "$hook" pre suspend
+  [ "$(field 3 NOVA_SLEEP_AC)" = no ]
+  # The same port taking power in is a charger.
+  put "$NOVA_SYS/class/typec/port0/power_role" '[sink] source'
+  "$hook" pre suspend
+  [ "$(field 4 NOVA_SLEEP_AC)" = yes ]
+}
+
+@test "it starts no program: with none to be found, the entry is whole" {
+  local entry=$SCRATCH/entry
+  PATH=$SCRATCH/nothing NOVA_SLEEP_JOURNAL=$entry "$nova_sleep" pre suspend
+  /usr/bin/grep -qx 'MESSAGE=Going to sleep (suspend), battery 89%' "$entry"
+  /usr/bin/grep -qx 'SYSLOG_IDENTIFIER=nova-sleep' "$entry"
+  /usr/bin/grep -qx 'PRIORITY=6' "$entry"
+  /usr/bin/grep -qx 'NOVA_SLEEP_AC=no' "$entry"
+  /usr/bin/grep -qx 'NOVA_SLEEP_WAKE_OFF=3-1=USB Receiver;serio0=AT Translated Set 2 keyboard;i2c-ELAN067A:00=ELAN067A:00 04F3:3197 Touchpad' "$entry"
+  [ "$(/usr/bin/cat "$NOVA_RUN/wake-off")" = "$NOVA_SYS/bus/usb/devices/3-1
+$NOVA_SYS/bus/serio/devices/serio0
+$NOVA_SYS/bus/i2c/devices/i2c-ELAN067A:00" ]
+  PATH=$SCRATCH/nothing NOVA_SLEEP_JOURNAL=$entry "$nova_sleep" post suspend
+  /usr/bin/grep -qx 'MESSAGE=Woke from sleep (suspend), battery 89%' "$entry"
+  [ "$(wake bus/usb/devices/3-1)" = enabled ]
 }
 
 @test "a battery that gives its charge: times its design voltage, in µWh" {

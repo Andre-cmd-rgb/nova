@@ -4,6 +4,8 @@ This page covers how Nova keeps the desktop responsive while something heavy run
 
 This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, and which of CachyOS's tunings Nova takes and which it leaves. Its last part covers the work the menu and the Calculator do at each key.
 
+This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, how long Nova's own sleep hook holds up a sleep and a wake, which of CachyOS's tunings Nova takes and which it leaves, and what makes the terminal quicker.
+
 The aim: a compile may take a few seconds longer, but the pointer, the windows and typing must not wait for it.
 
 ## What was wrong
@@ -277,6 +279,21 @@ What the kernel counts for Hyprland on the render node (`/proc/<pid>/fdinfo`, `d
 - On the P1 (2026-12-06, read only, one 2560x1440 display at 100 Hz, six windows): 405.8 MiB in all, of which 265.1 MiB shared with its clients. Hyprland's own is the rest, 140.8 MiB.
 - In a nested Hyprland at 3840x2400 and scale 2: 21 MiB at the start. The shell's wallpaper on the background layer brought it to 308 MiB, 200 MiB of it the wallpaper's buffers, shared. Two windows that draw in shared memory (foot) added 172 MiB of Hyprland's own, about five times their size each; at 2560x1440 and scale 1, 56 MiB, about four times.
 - Nothing there is Nova's to cut: Hyprland's logo and splash are off already (`data/hypr/behavior.lua`), and the group bar's and the stencil's patches took 208 MiB off at 4K before (`packaging/hyprland/PKGBUILD`).
+
+### Around a sleep: the `nova-sleep` hook (a fake `/sys`, on the P1)
+
+systemd-sleep runs its hooks side by side and waits for all of them twice: before the suspend, and after the wake before logind tells the session it is awake (`PrepareForSleep(false)`, on which the network and the fingerprint reader come back). `nova-sleep` was bash: on a fake `/sys` the size of the P1's (87 wakeup sources, 29 USB devices, 24 I2C, 28 PCI, 9 DRM connectors, 27 inputs, `tests/unit/sleep/fake-computer.bash` grown) it started 255 processes before a sleep and 199 after, 95 and 87 of them programs (`timeout`, `systemd-ac-power`, `logger`, `sort`, `find`, `awk`), counted with `strace -f`. It is Rust now and starts none: it reads the files itself, decides whether it is on its charger as `systemd-ac-power` does, and sends its entry to the journal's socket.
+
+Medians of 21 runs, the old and the new taking turns, each on a fresh fake computer, the old with the real `timeout` and `systemd-ac-power` (its `logger` a stand-in that appends to a file), on the P1 under a load of about 3:
+
+| | before the sleep | after the wake |
+|---|---|---|
+| the tests' ThinkPad (`fake-computer.bash`) | 37.2 → 1.6 ms | 36.7 → 1.3 ms |
+| the P1's size | 99.0 → 2.5 ms | 85.7 → 1.9 ms |
+
+Old and new wrote the same entries and left the same files on 21 scenarios (every test of `hook.bats`, two batteries, odd values, an unwritable run folder, names with control characters and bytes that are no UTF-8, the P1's size), and on this computer's real `/sys`, read as an ordinary account, where `systemd-ac-power` agreed. Where they part: the old globbed and sorted in the system manager's language (en_US), the new in C's byte order, which changes only the order of names in a field.
+
+Leaving the logging to run on after the wake, as first planned, would save nothing: the hooks run inside `systemd-suspend.service`, a oneshot, and in a test under systemd 262 a child left behind was killed as the unit ended, its entry lost, or, ignoring that, waited for.
 
 ## CachyOS: what Nova takes and what it leaves
 

@@ -177,7 +177,8 @@ root_programs() {
 #
 # This covers the bash programs. The Rust ones that run as root read their
 # environment under systemd alone, which empties it: nova-memory-pressure's
-# NOVA_PROC and NOVA_RUN are seams it still reads as root.
+# NOVA_PROC and NOVA_RUN are seams it still reads as root; the nova-sleep
+# hook reads its seams only when not root, as the bash version did.
 SEAMS_DROPPED="for seam in \$(compgen -e -X '!NOVA_*'); do unset \"\$seam\"; done"
 OWN_VARIABLES=(
   # NOVA_POWER_LOCKED marks its own run again under its lock, and
@@ -660,6 +661,7 @@ NOT_BASH=(
   "/usr/lib/nova/nova-powerd|src/power/daemon/src|reads sysfs and root's settings, and writes sysfs"
   "/usr/lib/nova/bin/nova-undervolt|src/power/undervolt/src|writes the CPU's voltage offset, from root's settings"
   "/usr/lib/nova/nova-memory-pressure|src/memory/src|reads the kernel's memory pressure, and sets its reserve"
+  "/usr/lib/systemd/system-sleep/nova-sleep|src/sleep/src/hook|reads sysfs, turns wake-ups and the kernel's sleep messages off and on, and writes an entry to the journal's socket"
 )
 
 # The root programs with a line that installs, mounts, unpacks or runs a
