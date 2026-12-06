@@ -16,7 +16,12 @@ import qs.Commons as Commons
 //
 // What it shows goes in it, on a row <rowWidth> wide and the pill's row
 // high, in the middle of the pill, inside the padding, clipped to it while
-// the pill grows or shrinks. Its pieces are drawn at the pill's sizes: an
+// the pill grows or shrinks. Its window grows or shrinks it about its
+// middle, and the row keeps still meanwhile. The pill's size and the row's
+// place are whole pixels of the screen's at its scale, <ratio> (1.6 on
+// the P1's panel), so that its edges are sharp: at 1.6 a pill 54 px tall
+// is 86.4 of the screen's, and its lower edge, between two of them, was
+// drawn soft. Its pieces are drawn at the pill's sizes: an
 // icon at <glyphSize> (<glyphType>), its ink at most <inkMax> wide, words at
 // <wordsSize> (<wordsType>) and cut short at <wordsMax>, <gap> apart, and a
 // level or a progress line <barLength> long.
@@ -26,6 +31,8 @@ BorderSurface {
   // How wide what it shows is: the pill is that, or the volume's row if
   // that is wider, and its padding and frame.
   property real rowWidth: 0
+  // How many of the screen's pixels one of the pill's is: its window's.
+  property real ratio: 1
   default property alias content: row.data
 
   readonly property int rowHeight: Style.spacing.pillRowHeight
@@ -50,9 +57,17 @@ BorderSurface {
   // How tall a piece's ink is drawn: the speaker's.
   readonly property int inkHeight: Math.max(1, Math.round(speaker.tightBoundingRect.height))
 
-  // The pill's full size, for the window that holds it.
-  readonly property real fullWidth: inset.left + Math.max(rowWidth, levelRowWidth) + inset.right
-  readonly property real fullHeight: inset.top + rowHeight + inset.bottom
+  // The pill's full size, for the window that holds it: what it shows to
+  // the whole pixel up, as the volume's row is, and the pill to the
+  // screen's whole pixel.
+  readonly property real fullWidth: snap(inset.left + Math.max(Math.ceil(rowWidth), levelRowWidth) + inset.right)
+  readonly property real fullHeight: snap(inset.top + rowHeight + inset.bottom)
+
+  // <v> to the nearest whole pixel of the screen's.
+  function snap(v) {
+    const r = ratio > 0 ? ratio : 1
+    return Math.round(v * r) / r
+  }
 
   padding: Style.spacing.pillPadding
   width: fullWidth
@@ -83,7 +98,12 @@ BorderSurface {
 
     Item {
       id: row
-      x: Math.round((parent.width - width) / 2)
+      // In the middle of the pill as it is at its full width, and as far
+      // back as the pill's left edge has moved out of its place there:
+      // each set to the pixel on its own, the pill's place and the row's
+      // in it moved a pixel apart and back as the pill grew or shrank.
+      x: pill.snap(pill.inset.left + (pill.fullWidth - pill.inset.left - pill.inset.right - width) / 2)
+        - pill.inset.left - (pill.fullWidth - pill.width) / 2
       width: pill.rowWidth
       height: pill.rowHeight
     }
