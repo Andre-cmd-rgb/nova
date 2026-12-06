@@ -8,8 +8,11 @@
 # ends on its own: under systemd it stays from the first program that asks
 # for printers until shutdown, although Arch's cupsd.conf has
 # IdleExitTimeout 60 (CUPS 2.4, scheduler/main.c). Off, it ends a minute
-# after its last job or question, and cups.socket starts it again for the
-# next. Printing, and adding a printer (IPP Everywhere, driverless, a PPD),
+# after it is last asked, and cups.socket starts it again for the next. A
+# shared printer (Browsing Yes with BrowseLocalProtocols dnssd) or a client
+# holding a connection open (up to Timeout, 900 s) keeps it up, and so does
+# a finished job's file for a day (PreserveJobFiles). Printing, and adding
+# a printer (IPP Everywhere, driverless, a PPD),
 # from Settings, system-config-printer or lpadmin, all go through IPP, and
 # cupsctl through CUPS's own files, which stay.
 #
@@ -21,7 +24,8 @@
 # is asked to read its configuration again, as cupsctl's own change asks it,
 # which it does once its jobs are printed. Run by a pacman hook after every
 # transaction with nova or cups, so a new install and a system installed
-# before this both get it.
+# before this both get it. Taking cupsd.conf.pacnew after a cups update
+# (pacdiff) turns the pages back on, as the marker stays.
 #
 # NOVA_CUPSD_CONF and NOVA_STATE_DIR exist for the tests.
 
@@ -44,8 +48,10 @@ MARKER=$STATE_DIR/cups-web-off
 # CUPS reads a directive's name in any case, with spaces before it.
 directive='^[[:space:]]*webinterface([[:space:]]|$)'
 if grep -Eqi "$directive" "$CONF"; then
-  # sed -i keeps the file's owner, group and mode (root:cups 0640).
-  sed -i -E "/$directive/I c WebInterface No" "$CONF"
+  # sed -i keeps the file's owner, group and mode (root:cups 0640), and
+  # --follow-symlinks edits the target of a symlinked cupsd.conf, where
+  # plain -i would replace the link with a regular file.
+  sed --follow-symlinks -i -E "/$directive/I c WebInterface No" "$CONF"
 else
   printf '\n# Nova: CUPS'\''s web pages off, so that it ends when idle (nova-cups-web).\nWebInterface No\n' >>"$CONF"
 fi

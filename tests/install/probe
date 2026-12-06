@@ -129,6 +129,7 @@ probe() {
   check "ipp-usb is installed, for a USB printer to be driverless" pacman -Q ipp-usb
   # CUPS's web pages off, so that cupsd ends a minute after it is last asked (data/printing).
   check "CUPS's web pages are off" grep -qx 'WebInterface No' /etc/cups/cupsd.conf
+  check "cups.socket also listens on localhost:631" grep -qx 'ListenStream=127.0.0.1:631' /usr/lib/systemd/system/cups.socket.d/10-nova.conf
   # Every theme's own wallpaper, from the nova-wallpapers package; the
   # installer's theme, catppuccin, shows its own at the first login.
   check "Nova's wallpaper is installed for every theme" bash -c '

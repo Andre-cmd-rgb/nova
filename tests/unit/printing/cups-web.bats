@@ -70,6 +70,19 @@ arch_conf() {
   grep -qx "systemctl kill --kill-whom=main --signal=SIGHUP cups.service" "$CALLS"
 }
 
+@test "a symlinked cupsd.conf stays a link, its target edited" {
+  arch_conf
+  mv "$NOVA_CUPSD_CONF" "$SCRATCH/real.conf"
+  chmod 640 "$SCRATCH/real.conf"
+  ln -s real.conf "$NOVA_CUPSD_CONF"
+  "$helper"
+  [ -L "$NOVA_CUPSD_CONF" ]
+  [ "$(readlink "$NOVA_CUPSD_CONF")" = real.conf ]
+  grep -qx 'WebInterface No' "$SCRATCH/real.conf"
+  ! grep -qx 'WebInterface Yes' "$SCRATCH/real.conf"
+  [ "$(stat -c %a "$SCRATCH/real.conf")" = 640 ]
+}
+
 @test "no cupsd.conf yet: nothing written, nothing marked" {
   "$helper"
   [ ! -e "$NOVA_CUPSD_CONF" ]
@@ -82,4 +95,10 @@ arch_conf() {
   grep -qx 'Target = cups' "$hook"
   grep -qx 'When = PostTransaction' "$hook"
   grep -qx 'Exec = /usr/lib/nova/bin/nova-cups-web' "$hook"
+}
+
+@test "cups.socket also listens on localhost:631, the addresses of Arch's Listen localhost:631, and is installed" {
+  conf=$REPO_ROOT/data/printing/systemd/cups-socket.conf
+  [ "$(grep -v '^#' "$conf")" = "$(printf '%s\n' '[Socket]' 'ListenStream=127.0.0.1:631' 'ListenStream=[::1]:631')" ]
+  grep -q 'cups-socket.conf.*cups.socket.d/10-nova.conf' "$REPO_ROOT/data/printing/install.mk"
 }
