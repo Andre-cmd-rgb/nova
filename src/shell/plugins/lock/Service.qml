@@ -169,13 +169,13 @@ Item {
   }
 
   // Screens come and go around a lid or a dock. A lock asked for while
-  // they move waits for them to settle: the moment none has come or gone
-  // for 500 ms (screensQuiet's end), or a screen known but not up yet comes
-  // up (looked for every 100 ms), never a fresh 500 ms of its own. Screens
-  // that go on moving hold it back no longer than 500 ms from the ask
-  // (settling), the wait every lock once had. It is never asked with no
-  // real screen up: then it waits for one, looked for every 100 ms and
-  // whenever the screens change.
+  // they move waits for them to settle (screensSettled): every screen it
+  // knows up, and none come or gone for 500 ms (screensQuiet's end, or the
+  // first look after it, every 100 ms, where a known screen is not up yet),
+  // never a fresh 500 ms of its own. Screens that go on moving hold it back
+  // no longer than 500 ms from the ask (settling), the wait every lock once
+  // had. It is never asked with no real screen up: then it waits for one,
+  // looked for every 100 ms and whenever the screens change.
   function waitForScreens() {
     waiting = true
     if (!settling.running) note("lock-pending: screen-stabilizing")

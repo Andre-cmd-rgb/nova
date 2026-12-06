@@ -282,7 +282,7 @@ may. The session is the one Hyprland runs in, `$XDG_SESSION_ID`, or logind's
 
 A lock asks the compositor at once where every screen is up and none has
 come or gone for 500 ms. Asked while a lid or a dock moves them, it waits
-until they have been quiet that long, or a screen it knows comes up, and no
+until they have been quiet that long with every screen it knows up, and no
 more than 500 ms from the ask while they go on moving; never with no real
 screen up. The lock before a sleep (`nova-shell lock now`: the lid shut with
 no other display, logind's PrepareForSleep) is the same lock, and asks for
