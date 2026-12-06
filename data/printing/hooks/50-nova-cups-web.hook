@@ -1,0 +1,14 @@
+# For new installs and for systems installed before: CUPS's web pages off,
+# once (nova-cups-web says why). After the transaction, so cupsd.conf is
+# there even when pacstrap installs cups beside nova.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = nova
+Target = cups
+
+[Action]
+Description = Turning CUPS's web pages off, so that it ends when idle...
+When = PostTransaction
+Exec = /usr/lib/nova/bin/nova-cups-web

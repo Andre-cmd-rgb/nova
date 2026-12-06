@@ -12,7 +12,7 @@ avahi-discover
 bssh
 # Avahi's list of the VNC servers on the network
 bvnc
-# CUPS's web page; Settings → Printers sets up printers
+# CUPS's web page, off in Nova (data/printing); Settings → Printers sets up printers
 cups
 # a second Foot, which works only while foot's server runs
 footclient
