@@ -6,12 +6,12 @@ import qs.Ui
 
 // The theme and the background, on Settings' Appearance page and the
 // welcome's: a tile for each theme in its own colours, the adaptive theme's
-// mode while one is in use, and a tile for each background, its thumbnail:
+// mode while one is in use, and a tile for each background, its tile:
 // Nova's wallpapers (the one drawn for the theme first), then the user's
 // (Pictures › Wallpapers, and the folders of Nova before), and Add…, which
-// copies pictures in from the file picker. The same list, and the same
-// thumbnails, as the background picker (`nova-theme bg list --thumbnails`),
-// kept by Commons/Backgrounds.qml, so that the tiles are there as the page
+// copies pictures in from the file picker. The background picker's list,
+// with a 640x360 tile made from each thumbnail (`nova-theme bg list
+// --thumbnails`), kept by Commons/Backgrounds.qml, so that the tiles are there as the page
 // is made, and read again then and as the theme, the background or their
 // number changes.
 Column {
