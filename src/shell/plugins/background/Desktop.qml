@@ -211,7 +211,11 @@ PanelWindow {
   // screen's own pixels). Sharp, and a large photo costs a screen's worth of
   // memory, no more: decoded larger, it would only be scaled down again to
   // draw. Screens of one size share it (cache); one let go is not kept in
-  // Qt's cache, which holds only small images it is done with.
+  // Qt's cache, which holds only small images it is done with. Nova's
+  // 3840x2400 wallpapers count on it: nova-theme draws no copy for a screen
+  // they cover (sharp.rs), as scaled down smoothly while decoded and then
+  // drawn pixel for pixel, they are as sharp as a copy drawn at the
+  // screen's size (12-06: 0.55 of 255 apart at 2560x1440).
   component ScreenImage: Image {
     anchors.fill: parent
     fillMode: Image.PreserveAspectCrop

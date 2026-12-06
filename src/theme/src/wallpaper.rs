@@ -41,7 +41,8 @@
 //! render), into /usr/share/nova/wallpapers/: the stepped row as
 //! <theme>.jpg, the others as <theme>+wave.jpg and <theme>+depth.jpg
 //! (`Design::name`); `nova-theme sharpen` draws the one in use again at the
-//! screen's size (sharp.rs).
+//! screens' size where they need more pixels than that, or another shape
+//! (sharp.rs).
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -176,19 +177,54 @@ impl Frame {
             full: most.round() as u32,
         })
     }
+
+    /// Whether `screen` shows the installed picture as a copy drawn for it
+    /// alone would be: scaled to fill it and cropped, the row as large and
+    /// where `screen` frames it (within a pixel of the design's height: the
+    /// screen is neither wider than `WIDEST` nor narrower than the widest
+    /// row), and scaled down or not at all, so that every pixel of the
+    /// screen has one of the picture's or more. The shell scales it down
+    /// smoothly, as sharp as a copy drawn at the screen's size.
+    pub fn shows_installed(screen: Size) -> bool {
+        let filled = filled(screen);
+        filled <= f64::from(SHIPPED.1) && filled - full(screen) < 1.0
+    }
+
+    /// This frame, or where it has more than `most` pixels, the same view
+    /// of the design drawn smaller, with as many as fit: every screen shows
+    /// the row as large and where it was, scaled up a little.
+    pub fn within(self, most: u64) -> Frame {
+        let (width, height) = self.size;
+        let pixels = u64::from(width) * u64::from(height);
+        if pixels <= most {
+            return self;
+        }
+        let k = (most as f64 / pixels as f64).sqrt();
+        let less = |n: u32| ((f64::from(n) * k).floor() as u32).max(1);
+        Frame {
+            size: (less(width), less(height)),
+            full: ((f64::from(self.full) * k).round() as u32).max(1),
+        }
+    }
+}
+
+/// The design's height in pixels on a screen `size` that shows the installed
+/// picture scaled to fill it, as the shell does: as wide as the screen, or
+/// as tall.
+fn filled((width, height): Size) -> f64 {
+    let aspect = f64::from(SHIPPED.0) / f64::from(SHIPPED.1);
+    (f64::from(width) / aspect).max(f64::from(height))
 }
 
 /// The design's height in pixels for a screen `size` shows alone: the
-/// installed picture's scaled to fill it (as wide as the screen, or as
-/// tall), less on a screen wider than `WIDEST` and on one narrower than the
-/// widest row with its margin.
+/// installed picture's scaled to fill it (`filled`), less on a screen wider
+/// than `WIDEST` and on one narrower than the widest row with its margin.
 fn full((width, height): Size) -> f64 {
     let (w, h) = (f64::from(width), f64::from(height));
     let aspect = f64::from(SHIPPED.0) / f64::from(SHIPPED.1);
-    let filled = (w / aspect).max(h);
     let widest = h * f64::from(WIDEST) / aspect;
     let narrowest = w * f64::from(MOST_OF_WIDTH) / f64::from(widest_row());
-    filled.min(widest).min(narrowest)
+    filled((width, height)).min(widest).min(narrowest)
 }
 
 /// What a palette's wallpaper is made of.

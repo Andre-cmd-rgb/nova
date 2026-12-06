@@ -14,11 +14,13 @@
 # without a word, the installer's default (catppuccin) among them.
 #
 # 3840x2400 (wallpaper::SHIPPED), the ThinkPad P1's panel, crops to 16:9 and
-# 21:9 with the row whole; `nova-theme sharpen` draws the one in use again at
-# the screens' size. JPEG at quality 95, 97 on a light ground, with its
-# colors at full resolution (wallpaper::save): the rims stay crisp and the
-# dither that keeps the long gradients free of bands survives, at about a
-# tenth of a PNG's size.
+# 21:9 with the row whole, and the shell scales it down smoothly for screens
+# up to 3840 pixels wide from 4:3 to 21:9 (1080p, 1440p, 4K), as sharp as a
+# picture drawn at their size; `nova-theme sharpen` draws the one in use
+# again only for screens that need more pixels or another shape (sharp.rs).
+# JPEG at quality 95, 97 on a light ground, with its colors at full
+# resolution (wallpaper::save): the rims stay crisp and the dither that keeps
+# the long gradients free of bands survives, at about a tenth of a PNG's size.
 set -euo pipefail
 
 (($# >= 2)) || { echo "Usage: render <nova-theme> <out-dir> [<theme-dir>...]" >&2; exit 2; }

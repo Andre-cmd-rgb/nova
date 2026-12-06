@@ -1,11 +1,24 @@
-//! Nova's wallpapers drawn again at the size of the screens.
+//! Nova's wallpapers drawn again at the size of the screens, where the
+//! installed picture cannot be shown as it is.
 //!
 //! The nova-wallpapers package draws each theme's three wallpapers at
-//! 3840x2400 (`wallpaper::SHIPPED`), and that picture is shown at once. When one of
-//! them is the background and the screens are another size, the same picture
-//! is drawn again at their size, in the background, by a `nova-theme
-//! sharpen` that `set`, `bg set`, `refresh`, the session's display watch (a
-//! screen plugged in or out, Hyprland reloading) and Settings → Displays (a
+//! 3840x2400 (`wallpaper::SHIPPED`), and the shell shows a picture scaled to
+//! fill each screen and cropped to its shape, decoded at the screen's own
+//! pixels and scaled down smoothly (Desktop.qml). So screens that need no
+//! more pixels than the installed picture has, and see the row whole in it,
+//! are shown it as it is (`Frame::shows_installed`): 1080p, 1440p, 4K, a P1
+//! with an ultrawide. A copy drawn at their size looks the same: on 12-06,
+//! the shell's decoding of the 3840x2400 picture at 2560x1440 and a copy
+//! drawn at that size differed by 0.55 of 255 on average, and their rims by
+//! under 2% in contrast, as vips's Lanczos scaling does; each copy took
+//! 2-2.7 s of CPU and swapped the picture a second after a pick.
+//!
+//! When one of them is the background and a screen needs more pixels (5K,
+//! 6K, 8K, 5120x1440) or has a shape the installed picture shows the row cut
+//! off in (wider than 21:9, or turned on its side), the same picture is
+//! drawn again at their size, in the background, by a `nova-theme sharpen`
+//! that `set`, `bg set`, `refresh`, the session's display watch (a screen
+//! plugged in or out, Hyprland reloading) and Settings → Displays (a
 //! screen's mode or turn changed) start, and then shown in its place, in
 //! the same design. Only the sharpness changes: the copy frames the row as
 //! the shell shows the installed picture on that screen, scaled to fill it
@@ -18,9 +31,13 @@
 //! cropped to its own shape. So the copy is drawn at the scale the screen
 //! that needs the most pixels needs, as large as every screen's view of it
 //! (`Frame::screens`): each shows the row as it would alone, and none scales
-//! the picture up. Screens the installed picture shows pixel for pixel (one
-//! 3840 wide, a P1 with an ultrawide) show it, and so do screens past 8K,
-//! for which a copy would take more memory than it is worth.
+//! the picture up, up to `LARGEST` pixels (an 8K screen with a 16:10 one
+//! beside it); screens that would need more get a copy that large, which
+//! they scale up a little. Until it is drawn, the screens show whichever of
+//! the installed picture and the copies drawn before is closest to it
+//! (`stand_in`): on an 8K screen, a copy drawn for a 5K one rather than the
+//! installed picture; on a 5K screen, the installed picture rather than a
+//! copy drawn for a smaller one.
 //!
 //! The copies are kept in Nova's state folder, $XDG_STATE_HOME/nova/wallpapers/
 //! (`picture::state_folder`: no link followed from it down), as
@@ -44,9 +61,11 @@
 //! theme's, and its design's after a +), drawn again when the screens
 //! change, when an update changes the renderer (`wallpaper::VERSION`) or
 //! when the theme's colors change (`Look::fingerprint`). Each of Nova's
-//! wallpapers keeps the copy in use, and the one shown before it, which the
-//! shell may still be reading as it moves to the new one, until the next
-//! copy is shown. A copy that could not be saved (a full
+//! wallpapers keeps the copy in use, the picture shown before it, which the
+//! shell may still be reading as it moves to the new one, and the copy
+//! drawn last before it in the same colors, shown again at once when the
+//! screens go back (a dock and undock), until the next copy is shown. A
+//! copy that could not be saved (a full
 //! disk, a folder that cannot be written to) is not tried again until the
 //! next login.
 //!
@@ -77,10 +96,14 @@ use crate::paths::Paths;
 use crate::picture::{state_folder, Folder};
 use crate::wallpaper::{self, Design, Frame, Look, Size};
 
-/// The largest copy drawn, either way round: 8K. At this size the drawing
-/// takes some 100 MB, and saving it, once the drawing has let its pixels go,
-/// 140 MB.
-const LARGEST: Size = (7680, 4320);
+/// The most pixels a copy is drawn with: as many as an 8K screen (7680x4320)
+/// with a 16:10 one beside it needs, 7680x4800 (37 Mpx), or an 8K screen
+/// alone either way round. Drawing and saving that took 15 s of CPU (4 s
+/// on 4 threads) and 144 MB at most on the P1 (12-06; 8K alone, 14 s and
+/// 132 MB). Screens that would need more (past 8K, or 8K with a screen
+/// wider than 21:9 or turned beside it) get a copy this large that frames
+/// the row as theirs would, and scale it up a little (`Frame::within`).
+const LARGEST: u64 = 7680 * 4800;
 
 /// A copy waits this long after the background last changed before it is
 /// shown, so that it does not cut short the shell's cross-fade to it.
@@ -271,49 +294,27 @@ struct Redrawn {
     file: PathBuf,
 }
 
-/// Why the installed picture is shown as it is.
-enum Installed {
-    /// The screens show it pixel for pixel.
-    Fits,
-    /// They are larger than the largest copy drawn.
-    TooLarge,
-}
-
-/// Whether screens framed so are shown a copy, or why the installed picture
-/// as it is.
-fn needs_copy(frame: Frame) -> std::result::Result<(), Installed> {
-    // At the installed picture's scale, and no larger: it is shown as it is,
-    // cropped.
-    let (width, height) = frame.size;
-    if frame.full == Frame::SHIPPED.full
-        && width <= wallpaper::SHIPPED.0
-        && height <= wallpaper::SHIPPED.1
-    {
-        return Err(Installed::Fits);
+/// The frame the copy for `screens` is drawn at, or None where they show the
+/// installed picture as it is: where each one shows it as a copy drawn for
+/// it would be, at no more than its own pixels (`Frame::shows_installed`).
+/// Past `LARGEST` pixels the copy is drawn smaller (`Frame::within`).
+fn copy_frame(screens: &[Size]) -> Option<Frame> {
+    if screens.iter().all(|&screen| Frame::shows_installed(screen)) {
+        return None;
     }
-    let (long, short) = (width.max(height), width.min(height));
-    if long > LARGEST.0 || short > LARGEST.1 {
-        return Err(Installed::TooLarge);
-    }
-    Ok(())
+    Frame::screens(screens).map(|frame| frame.within(LARGEST))
 }
 
 /// The copy of the wallpaper named `wallpaper` for screens framed so.
-fn copy_of(
-    paths: &Paths,
-    wallpaper: &str,
-    frame: Frame,
-) -> std::result::Result<Redrawn, Installed> {
-    needs_copy(frame)?;
+fn copy_of(paths: &Paths, wallpaper: &str, frame: Frame) -> Option<Redrawn> {
     // A palette that cannot be read draws no copy: the installed picture,
     // drawn from it when it could be, is shown.
-    let (theme, design) = wallpaper::named(wallpaper).ok_or(Installed::Fits)?;
+    let (theme, design) = wallpaper::named(wallpaper)?;
     let look = Palette::load(&palette_of(paths, theme))
         .ok()
-        .and_then(|palette| Look::from_palette(&palette).ok())
-        .ok_or(Installed::Fits)?;
+        .and_then(|palette| Look::from_palette(&palette).ok())?;
     let file = copies(paths).join(name(wallpaper, frame, &look));
-    Ok(Redrawn {
+    Some(Redrawn {
         look,
         design,
         frame,
@@ -340,27 +341,95 @@ pub fn original(paths: &Paths, shown: &Path) -> Option<PathBuf> {
     fs::canonicalize(background::nova_wallpaper(paths, wallpaper)?).ok()
 }
 
-/// What to show for the background `image` on `screens`: its copy for them
-/// when it is one of Nova's wallpapers and the copy is drawn already, else
+/// What to show for the background `image` on `screens`: when it is one of
+/// Nova's wallpapers that they are shown a copy of, that copy if it is drawn
+/// already, else what stands in for it until it is (`stand_in`); else
 /// `image` itself.
 pub fn sharpest(paths: &Paths, image: &Path, screens: Option<&[Size]>) -> PathBuf {
     screens
-        .and_then(Frame::screens)
         .zip(drawn_for(paths, image))
-        .and_then(|(frame, wallpaper)| copy_of(paths, &wallpaper, frame).ok())
-        .map(|copy| copy.file)
-        .filter(|file| drawn(paths, file))
+        .and_then(|(screens, wallpaper)| {
+            let copy = copy_of(paths, &wallpaper, copy_frame(screens)?)?;
+            Some(if drawn(paths, &copy.file) {
+                copy.file
+            } else {
+                stand_in(paths, image, &copy, screens)
+            })
+        })
         .unwrap_or_else(|| image.to_path_buf())
 }
 
-/// What current/background should be for a frame.
+/// How far the picture framed `picture` is from the copy for `screens`, on
+/// the screen it suits least: how much that screen scales it up (1 for not
+/// at all) times how much larger or smaller it shows the row there than a
+/// copy for that screen alone would (`Frame::screen`). The copy for them is
+/// 1, or a little more where it is drawn smaller (`LARGEST`).
+fn apart(picture: Frame, screens: &[Size]) -> f64 {
+    let (width, height) = (f64::from(picture.size.0), f64::from(picture.size.1));
+    screens
+        .iter()
+        .map(|&(w, h)| {
+            let scale = (f64::from(w) / width).max(f64::from(h) / height);
+            let row =
+                f64::from(picture.full) * scale / f64::from(Frame::screen((w, h)).full.max(1));
+            scale.max(1.0) * row.max(1.0 / row)
+        })
+        .fold(1.0, f64::max)
+}
+
+/// What the screens show while `copy`, the copy of the installed picture
+/// `image` for them, is drawn: of that picture and the copies of it drawn
+/// already in the same colors by the same renderer (for other screens), the
+/// one closest to `copy` (`apart`, to a hundredth); of those as close, the
+/// one with the fewest pixels, the installed picture before a copy as
+/// large. So a newly plugged 8K screen keeps a copy drawn for a 5K one
+/// rather than the installed picture, scaled up 2x, and a 5K screen is
+/// shown the installed picture rather than a copy drawn for a smaller one.
+fn stand_in(paths: &Paths, image: &Path, copy: &Redrawn, screens: &[Size]) -> PathBuf {
+    let mut pictures = vec![(Frame::SHIPPED, image.to_path_buf())];
+    let wanted = copy
+        .file
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(parse);
+    // No folder is made for this: with none, no copy is drawn.
+    let folder = Some(copies(paths))
+        .filter(|folder| folder.is_dir())
+        .and_then(|_| copies_folder(paths).ok());
+    if let (Some((wallpaper, _, tag)), Some(folder)) = (wanted, folder) {
+        let mut names: Vec<String> = folder
+            .names()
+            .into_iter()
+            .filter_map(|n| n.into_string().ok())
+            .collect();
+        names.sort();
+        for name in names {
+            if let Some((of, frame, drawn_tag)) = parse(&name) {
+                if of == wallpaper && drawn_tag == tag && folder.has_file(name.as_ref()) {
+                    pictures.push((frame, copies(paths).join(&name)));
+                }
+            }
+        }
+    }
+    pictures
+        .into_iter()
+        .min_by_key(|(frame, _)| {
+            (
+                (apart(*frame, screens) * 100.0).round() as u64,
+                u64::from(frame.size.0) * u64::from(frame.size.1),
+            )
+        })
+        .map_or_else(|| image.to_path_buf(), |(_, file)| file)
+}
+
+/// What current/background should be for the screens.
 enum Wanted {
     /// Not one of Nova's wallpapers: nothing to do.
     Other,
-    /// The installed picture, and why.
-    Installed(PathBuf, Installed),
-    /// A copy of it.
-    Copy(Redrawn),
+    /// The installed picture.
+    Installed(PathBuf),
+    /// A copy of the installed picture `image`.
+    Copy { copy: Redrawn, image: PathBuf },
 }
 
 /// Nova's wallpaper in use, copy or not, and its name.
@@ -371,13 +440,13 @@ fn in_use(paths: &Paths) -> Option<(PathBuf, String)> {
     Some((image, wallpaper))
 }
 
-fn wanted(paths: &Paths, frame: Frame) -> Wanted {
+fn wanted(paths: &Paths, screens: &[Size]) -> Wanted {
     let Some((image, wallpaper)) = in_use(paths) else {
         return Wanted::Other;
     };
-    match copy_of(paths, &wallpaper, frame) {
-        Ok(copy) => Wanted::Copy(copy),
-        Err(why) => Wanted::Installed(image, why),
+    match copy_frame(screens).and_then(|frame| copy_of(paths, &wallpaper, frame)) {
+        Some(copy) => Wanted::Copy { copy, image },
+        None => Wanted::Installed(image),
     }
 }
 
@@ -413,16 +482,22 @@ pub fn mend(paths: &Paths) {
     if drawn(paths, &shown) {
         return;
     }
+    show_instead(paths, &shown, &image);
+}
+
+/// Shows `picture` now in place of `shown`, if current/background still
+/// names that, and tells the shell, waiting for it.
+fn show_instead(paths: &Paths, shown: &Path, picture: &Path) {
     let told = {
         let Ok(_lock) = fsutil::lock(&paths.lock_file()) else {
             return;
         };
         if !fs::read_link(paths.background()).is_ok_and(|now| now == shown)
-            || replace_symlink(&image, &paths.background()).is_err()
+            || replace_symlink(picture, &paths.background()).is_err()
         {
             return;
         }
-        tell_shell(&image)
+        tell_shell(picture)
     };
     if let Some(mut shell) = told {
         let _ = shell.wait();
@@ -446,8 +521,9 @@ fn tell_shell(picture: &Path) -> Option<Child> {
 
 /// Starts a `nova-theme sharpen` for `screens`, on its own, when the
 /// background in use is one of Nova's wallpapers that is not yet shown drawn
-/// for them. It outlives this command, which does not wait for it. Says why
-/// nothing was started, when `say`.
+/// for them, showing meanwhile what is closest to the copy for them
+/// (`stand_in`). It outlives this command, which does not wait for it. Says
+/// why nothing was started, when `say`.
 pub fn start(paths: &Paths, screens: Option<Vec<Size>>, say: bool) {
     let tell = |what: &str| {
         if say {
@@ -455,29 +531,32 @@ pub fn start(paths: &Paths, screens: Option<Vec<Size>>, say: bool) {
         }
     };
     mend(paths);
-    let Some((screens, frame)) = screens.and_then(|s| Frame::screens(&s).map(|f| (s, f))) else {
+    let Some(screens) = screens.filter(|s| !s.is_empty()) else {
         tell("not in a Hyprland session, or the background is not one of Nova's wallpapers");
         return;
     };
     let shown = fs::read_link(paths.background()).ok();
-    let (target, drawn) = match wanted(paths, frame) {
+    let (target, drawn) = match wanted(paths, &screens) {
         Wanted::Other => {
             return tell("the background is not one of Nova's wallpapers");
         }
-        Wanted::Installed(image, why) => {
+        Wanted::Installed(image) => {
             if shown.as_ref() == Some(&image) {
-                return tell(match why {
-                    Installed::Fits => "the screens show the installed picture as it is",
-                    Installed::TooLarge => {
-                        "the screens are larger than 8K: the installed picture is shown"
-                    }
-                });
+                return tell("the screens show the installed picture as it is");
             }
             (image, true)
         }
-        Wanted::Copy(copy) => {
+        Wanted::Copy { copy, image } => {
             if shown.as_ref() == Some(&copy.file) {
                 return tell(&format!("{} is shown already", copy.file.display()));
+            }
+            let drawn = drawn(paths, &copy.file);
+            if let (false, Some(shown)) = (drawn, &shown) {
+                let meanwhile = stand_in(paths, &image, &copy, &screens);
+                if meanwhile != *shown {
+                    show_instead(paths, shown, &meanwhile);
+                    tell(&format!("showing {} meanwhile", meanwhile.display()));
+                }
             }
             if failed_before(paths, &copy.file) {
                 return tell(&format!(
@@ -485,7 +564,6 @@ pub fn start(paths: &Paths, screens: Option<Vec<Size>>, say: bool) {
                     copy.file.display()
                 ));
             }
-            let drawn = drawn(paths, &copy.file);
             (copy.file, drawn)
         }
     };
@@ -568,20 +646,21 @@ pub fn sharpen(paths: &Paths, given: &[Size]) -> Result<()> {
         println!("the background is not one of Nova's wallpapers: nothing to draw");
         return Ok(());
     }
-    let frame_now = || {
-        let screens = screens().unwrap_or_else(|| given.to_vec());
-        Frame::screens(&screens).ok_or_else(|| Error::new("no screens"))
+    let screens_now = || {
+        Some(screens().unwrap_or_else(|| given.to_vec()))
+            .filter(|screens| !screens.is_empty())
+            .ok_or_else(|| Error::new("no screens"))
     };
-    let mut frame = frame_now()?;
+    let mut screens = screens_now()?;
     let mut draws = 0;
     let target = loop {
-        let target = match wanted(paths, frame) {
+        let target = match wanted(paths, &screens) {
             Wanted::Other => {
                 println!("the background is not one of Nova's wallpapers: nothing to draw");
                 return Ok(());
             }
-            Wanted::Installed(image, _) => image,
-            Wanted::Copy(copy) => {
+            Wanted::Installed(image) => image,
+            Wanted::Copy { copy, .. } => {
                 if !drawn(paths, &copy.file) {
                     if failed_before(paths, &copy.file) {
                         println!(
@@ -610,19 +689,19 @@ pub fn sharpen(paths: &Paths, given: &[Size]) -> Result<()> {
         {
             thread::sleep(AFTER_A_CHANGE.saturating_sub(age));
         }
-        let now = frame_now()?;
-        if now == frame {
+        let now = screens_now()?;
+        if copy_frame(&now) == copy_frame(&screens) {
             break target;
         }
-        frame = now;
+        screens = now;
     };
 
     let told = {
         let _lock = fsutil::lock(&paths.lock_file())?;
-        let still = match wanted(paths, frame) {
+        let still = match wanted(paths, &screens) {
             Wanted::Other => None,
-            Wanted::Installed(image, _) => Some(image),
-            Wanted::Copy(copy) => Some(copy.file),
+            Wanted::Installed(image) => Some(image),
+            Wanted::Copy { copy, .. } => Some(copy.file),
         };
         if still.as_ref() != Some(&target) {
             println!("the background changed meanwhile: nothing to show");
@@ -729,32 +808,52 @@ fn at_idle<T: Send>(work: impl FnOnce() -> T + Send) -> T {
 /// Removes the copies that will not be shown again: the other copies of
 /// `shown`'s wallpaper (for other screens, other colors, another renderer),
 /// and those of wallpapers Nova no longer has. Never the one in use, nor the
-/// one shown `before` it.
+/// one shown `before` it, nor, when a copy is shown, the copy of it drawn
+/// last before that one in the same colors: the screens it was drawn for
+/// may come back (a dock and undock), and another picture may have stood
+/// in for it while this one was drawn (`stand_in`), so that it was not the
+/// one shown before.
 fn prune(paths: &Paths, shown: &Path, before: Option<&Path>) {
     let Ok(folder) = copies_folder(paths) else {
         return;
     };
-    let current = shown
+    let shown_name = shown
         .file_name()
         .and_then(|n| n.to_str())
-        .filter(|_| shown.parent() == Some(copies(paths).as_path()))
-        .and_then(parse)
-        .map(|(wallpaper, _, _)| wallpaper.to_owned());
+        .filter(|_| shown.parent() == Some(copies(paths).as_path()));
+    let current = shown_name.and_then(parse);
     let mut names: Vec<String> = folder
         .names()
         .into_iter()
         .filter_map(|n| n.into_string().ok())
         .collect();
     names.sort();
-    let wallpaper_shown = current.or_else(|| {
-        // The installed picture is shown again: its copies go.
-        drawn_for(paths, shown)
+    let last = current.and_then(|(wallpaper, _, tag)| {
+        names
+            .iter()
+            .filter(|name| {
+                Some(name.as_str()) != shown_name
+                    && parse(name).is_some_and(|(of, _, t)| of == wallpaper && t == tag)
+            })
+            .filter_map(|name| {
+                let meta = folder.look(name.as_ref()).ok()??;
+                meta.is_file()
+                    .then_some((meta.modified().ok()?, name.as_str()))
+            })
+            .max()
+            .map(|(_, name)| name)
     });
+    let wallpaper_shown = current
+        .map(|(wallpaper, _, _)| wallpaper.to_owned())
+        .or_else(|| {
+            // The installed picture is shown again: its copies go.
+            drawn_for(paths, shown)
+        });
     for name in stale(&names, wallpaper_shown.as_deref(), |wallpaper| {
         background::nova_wallpaper(paths, wallpaper).is_some()
     }) {
         let file = copies(paths).join(name);
-        if file != shown && Some(file.as_path()) != before {
+        if file != shown && Some(file.as_path()) != before && Some(name) != last {
             let _ = folder.remove(name.as_ref());
         }
     }
@@ -950,28 +1049,75 @@ mod tests {
     }
 
     #[test]
-    fn screens_the_installed_picture_shows_pixel_for_pixel_or_past_8k_get_no_copy() {
-        let copy = |screens: &[Size]| needs_copy(Frame::screens(screens).unwrap());
-        assert!(matches!(copy(&[(7681, 4320)]), Err(Installed::TooLarge)));
-        assert!(matches!(copy(&[(4320, 7681)]), Err(Installed::TooLarge)));
-        // The P1's panel, a 4K screen (the installed picture cropped), and a
-        // P1 with an ultrawide.
+    fn screens_the_installed_picture_serves_get_no_copy() {
+        // Each screen shows it at no more than its own pixels, the row whole.
         for screens in [
             &[wallpaper::SHIPPED][..],
             &[(3840, 2160)],
             &[(3840, 2400), (3440, 1440)],
-        ] {
-            assert!(matches!(copy(screens), Err(Installed::Fits)), "{screens:?}");
-        }
-        // An ultrawide alone, which would show the installed picture scaled
-        // down, a smaller screen, and 8K: a copy.
-        for screens in [
-            &[(3440, 1440)][..],
             &[(2560, 1440)],
+            &[(2560, 1600), (1920, 1080)],
             &[(1920, 1200), (1920, 1200)],
-            &[(7680, 4320)],
+            &[(3440, 1440)],
+            &[(2560, 1080)],
+            &[(1600, 1200)],
+            &[(1366, 768)],
         ] {
-            assert!(copy(screens).is_ok(), "{screens:?}");
+            assert_eq!(copy_frame(screens), None, "{screens:?}");
+        }
+        // More pixels than it has, or a shape it shows the row cut off in.
+        for (screens, size, full) in [
+            (&[(5120, 2880)][..], (5120, 2880), 3200),
+            (&[(6016, 3384)], (6016, 3384), 3760),
+            (&[(7680, 4320)], (7680, 4320), 4800),
+            (&[(5120, 1440)], (5120, 1440), 2160),
+            (&[(3840, 1080)], (3840, 1080), 1620),
+            (&[(2560, 1440), (5120, 2880)], (5120, 2880), 3200),
+        ] {
+            assert_eq!(
+                copy_frame(screens),
+                Some(Frame { size, full }),
+                "{screens:?}"
+            );
+        }
+        let turned = copy_frame(&[(1080, 1920)]).unwrap();
+        assert_eq!(turned.size, (1080, 1920));
+        assert!(turned.full < 1920);
+    }
+
+    #[test]
+    fn an_8k_screen_with_a_16_10_one_has_its_copy_drawn_at_their_size() {
+        // The P1 beside it sees the copy as tall as 8K is wide at 16:10: it
+        // was 7680x4800, past the 7680x4320 the cap allowed, and the 8K
+        // screen showed the installed picture scaled up 2x.
+        for beside in [(3840, 2400), (2560, 1600), (1920, 1200), (1280, 800)] {
+            assert_eq!(
+                copy_frame(&[(7680, 4320), beside]),
+                Some(Frame {
+                    size: (7680, 4800),
+                    full: 4800
+                }),
+                "{beside:?}"
+            );
+        }
+        // Screens that would need more: a copy as large as the cap allows,
+        // framed as theirs would be, which they scale up a little.
+        for screens in [
+            &[(15360, 8640)][..],
+            &[(7680, 4320), (5120, 1440)],
+            &[(7680, 4320), (2400, 3840)],
+        ] {
+            let full = Frame::screens(screens).unwrap();
+            let drawn = copy_frame(screens).unwrap();
+            let (w, h) = drawn.size;
+            assert!(u64::from(w) * u64::from(h) <= LARGEST, "{screens:?}");
+            assert!(
+                u64::from(w) * u64::from(h) > LARGEST * 99 / 100,
+                "{screens:?}"
+            );
+            let k = f64::from(drawn.full) / f64::from(full.full);
+            assert!((f64::from(w) / f64::from(full.size.0) - k).abs() < 0.01);
+            assert!((f64::from(h) / f64::from(full.size.1) - k).abs() < 0.01);
         }
     }
 }

@@ -2773,14 +2773,14 @@ fn each_of_a_themes_wallpapers_is_drawn_again_in_its_own_design() {
     let (wave, _) = designs(&s, "nord");
     let name = |file: &Path| file.file_name().unwrap().to_str().unwrap().to_owned();
     let real = |image: &Path| fs::canonicalize(image).unwrap().display().to_string();
-    s.screens(&[(160, 100, 0)]);
+    s.screens(&[(240, 80, 0)]);
     s.ok(&["set", "nord"]);
     let own = s.background_after(&nord);
-    assert!(name(&own).starts_with("nord-160x100-100-v"), "{own:?}");
+    assert!(name(&own).starts_with("nord-240x80-120-v"), "{own:?}");
     s.ok(&["bg", "set", wave.to_str().unwrap()]);
     let copy = s.background_after(&wave);
     assert!(
-        name(&copy).starts_with("nord+wave-160x100-100-v"),
+        name(&copy).starts_with("nord+wave-240x80-120-v"),
         "{copy:?}"
     );
     // The wave drawn at the screen's size, as the engine draws it.
@@ -2794,7 +2794,7 @@ fn each_of_a_themes_wallpapers_is_drawn_again_in_its_own_design() {
             .to_str()
             .unwrap(),
         drawn.to_str().unwrap(),
-        "160x100",
+        "240x80",
     ]);
     assert_eq!(fs::read(&copy).unwrap(), fs::read(&drawn).unwrap());
     assert_ne!(fs::read(&copy).unwrap(), fs::read(&own).unwrap());
@@ -2844,22 +2844,22 @@ fn novas_wallpaper_is_drawn_again_at_the_screens_size() {
 
     // On a screen of another size it is shown at once, then drawn again at
     // that size in the background and shown in its place.
-    s.screens(&[(160, 100, 0)]);
+    s.screens(&[(240, 80, 0)]);
     s.ok(&["set", "white"]);
     assert_eq!(s.background(), white);
     let white_copy = s.background_after(&white);
-    named(&white_copy, "white-160x100-100-v");
+    named(&white_copy, "white-240x80-120-v");
     // Drawn in a scope of its own in background.slice.
     let scoped = s.log("systemd-run");
     assert!(
         scoped.lines().any(|l| l.contains("--scope")
             && l.contains("--slice=background.slice")
-            && l.ends_with("sharpen 160x100")),
+            && l.ends_with("sharpen 240x80")),
         "{scoped}"
     );
     assert!(fs::read(&white_copy)
         .unwrap()
-        .starts_with(b"P6\n160 100\n255\n"));
+        .starts_with(b"P6\n240 80\n255\n"));
     assert!(s
         .log("nova-shell")
         .contains(&format!("background swap {}", white_copy.display())));
@@ -2876,7 +2876,7 @@ fn novas_wallpaper_is_drawn_again_at_the_screens_size() {
     // Once drawn, it is shown at once.
     s.ok(&["set", "nord"]);
     let nord_copy = s.background_after(&nord);
-    named(&nord_copy, "nord-160x100-100-v");
+    named(&nord_copy, "nord-240x80-120-v");
     s.ok(&["set", "white"]);
     assert_eq!(
         s.background(),
@@ -2899,27 +2899,32 @@ fn novas_wallpaper_is_drawn_again_at_the_screens_size() {
     fs::write(&colors, changed).unwrap();
     s.ok(&["set", "nord"]);
     let redrawn = s.background_after(&nord);
-    named(&redrawn, "nord-160x100-100-v");
+    named(&redrawn, "nord-240x80-120-v");
     assert_ne!(redrawn, nord_copy);
     assert!(!nord_copy.exists());
     assert!(white_copy.exists());
 
     // A screen turned on its side, seen as the session starts: a copy of
-    // its shape, the row smaller to fit its width. The copy shown until
-    // then stays, as the shell may read it again until it has moved on.
-    s.screens(&[(160, 100, 1)]);
+    // its shape, the row smaller to fit its width. Until it is drawn, the
+    // installed picture stands in, which the turned screen scales up less
+    // than the copy for the wide one. That copy stays, the last drawn, for
+    // when the screen turns back.
+    s.screens(&[(240, 80, 1)]);
     s.ok(&["refresh"]);
-    let turned = s.background_after(&redrawn);
-    named(&turned, "nord-100x160-76-v");
+    assert_eq!(s.background(), nord);
+    let turned = s.background_after(&nord);
+    named(&turned, "nord-80x240-61-v");
     assert!(redrawn.exists());
     // Two screens, a wide one and a tall one: drawn at the scale the wide
     // one needs, the larger, and as large as each one's view of it, so that
     // each shows the row as it would alone. The session's display watch runs `sharpen`
     // when one comes or goes. Only now does the copy before last go.
-    s.screens(&[(160, 100, 0), (160, 100, 1)]);
-    assert!(s.ok(&["sharpen"]).contains("in the background"));
-    let both = s.background_after(&turned);
-    named(&both, "nord-160x211-100-v");
+    s.screens(&[(240, 80, 0), (240, 80, 1)]);
+    let said = s.ok(&["sharpen"]);
+    assert!(said.contains("in the background"), "{said}");
+    assert_eq!(s.background(), nord);
+    let both = s.background_after(&nord);
+    named(&both, "nord-240x474-120-v");
     assert!(!redrawn.exists() && turned.exists());
     // Back to one screen of the package's size: the wallpaper as installed,
     // and its copies gone but the last shown.
@@ -2930,13 +2935,155 @@ fn novas_wallpaper_is_drawn_again_at_the_screens_size() {
 
     // Any other picture is shown as it is.
     let photo = s.photo("mountain.jpg");
-    s.screens(&[(160, 100, 0)]);
+    s.screens(&[(240, 80, 0)]);
     s.ok(&["bg", "set", photo.to_str().unwrap()]);
     assert!(s
-        .ok(&["sharpen", "320x200"])
+        .ok(&["sharpen", "480x160"])
         .contains("not one of Nova's wallpapers"));
     assert!(s.ok(&["sharpen"]).contains("not one of Nova's wallpapers"));
     assert_eq!(s.background(), photo);
+}
+
+/// Holds `sharpen`'s place in the queue (run/nova/sharpen.waiting), so that
+/// a `sharpen` started meanwhile ends at once and draws nothing: what is
+/// chosen for the screens is seen without a copy drawn at their size.
+fn queue_held(s: &Sandbox) -> fs::File {
+    let waiting = s.root.join("run/nova/sharpen.waiting");
+    fs::create_dir_all(waiting.parent().unwrap()).unwrap();
+    let held = fs::File::create(&waiting).unwrap();
+    held.lock().unwrap();
+    held
+}
+
+// The shell shows the installed 3840x2400 picture scaled to fill each screen
+// and cropped, scaled down smoothly at the screen's own pixels: a copy drawn
+// at their size looked the same (0.5 of 255 apart at 2560x1440) and took 20
+// s of CPU. Only screens that need more pixels, or a shape the installed
+// picture cuts the row off in, have one drawn.
+#[test]
+fn only_screens_the_installed_picture_cannot_serve_have_a_copy_drawn() {
+    let s = Sandbox::new();
+    let (_, nord) = nova_wallpapers(&s);
+    s.ok(&["set", "nord"]);
+    let _queue = queue_held(&s);
+    for screens in [
+        &[(2560, 1440, 0)][..],
+        &[(1920, 1080, 0)],
+        &[(3840, 2160, 0)],
+        &[(3840, 2400, 0), (3440, 1440, 0)],
+        &[(2560, 1600, 0), (1920, 1080, 0)],
+        &[(1600, 1200, 0)],
+        &[(2560, 1080, 0)],
+    ] {
+        s.screens(screens);
+        let said = s.ok(&["sharpen"]);
+        assert!(
+            said.contains("the screens show the installed picture as it is"),
+            "{screens:?}: {said}"
+        );
+        assert_eq!(s.background(), nord);
+    }
+    assert!(!s.state().join("wallpapers").exists());
+    for (screens, copy) in [
+        // 5K, 8K, a 16:10 screen beside 8K (7680x4800, which was past
+        // the cap: the 8K screen showed the installed picture scaled up
+        // 2x), and past the cap's 7680x4800 pixels: a copy that large,
+        // scaled up a little.
+        (&[(5120, 2880, 0)][..], "nord-5120x2880-3200-v"),
+        (&[(7680, 4320, 0)], "nord-7680x4320-4800-v"),
+        (&[(7680, 4320, 0), (3840, 2400, 0)], "nord-7680x4800-4800-v"),
+        (&[(15360, 8640, 0)], "nord-8095x4553-5060-v"),
+        // Wider than 21:9, and turned on its side: the row drawn smaller,
+        // whole, where the installed picture cuts it off.
+        (&[(5120, 1440, 0)], "nord-5120x1440-2160-v"),
+        (&[(3840, 1080, 0)], "nord-3840x1080-1620-v"),
+        (&[(1920, 1200, 1)], "nord-1200x1920-912-v"),
+    ] {
+        s.screens(screens);
+        let said = s.ok(&["sharpen"]);
+        let drawing = format!("drawing {}", s.state().join("wallpapers").display());
+        assert!(
+            said.lines()
+                .any(|l| l.starts_with(&format!("{drawing}/{copy}"))
+                    && l.ends_with("in the background")),
+            "{screens:?}: {said}"
+        );
+        assert_eq!(s.background(), nord);
+    }
+}
+
+// While the copy for the screens is drawn (minutes at 8K, at the lowest
+// priority), they show the picture closest to it: the installed one or a
+// copy drawn before, scaled up the least, the row as large as can be.
+#[test]
+fn while_a_copy_is_drawn_the_picture_closest_to_it_is_shown() {
+    let s = Sandbox::new();
+    let (white, nord) = nova_wallpapers(&s);
+    let copies = s.state().join("wallpapers");
+    s.ok(&["set", "nord"]);
+    s.screens(&[(240, 80, 0)]);
+    s.ok(&["sharpen", "240x80"]);
+    let small = s.background();
+    let name = small.file_name().unwrap().to_str().unwrap().to_owned();
+    let tag = name.strip_prefix("nord-240x80-120-").unwrap().to_owned();
+    let drawn = |size: &str| {
+        let copy = copies.join(format!("nord-{size}-{tag}"));
+        fs::write(&copy, ppm(DEEP_BLUE, DEEP_BLUE)).unwrap();
+        copy
+    };
+    let _queue = queue_held(&s);
+    let sharpen = |screens: &[(u32, u32, u32)], shown: &Path| {
+        s.screens(screens);
+        let said = s.ok(&["sharpen"]);
+        assert!(said.contains("in the background"), "{screens:?}: {said}");
+        assert_eq!(s.background(), shown, "{screens:?}: {said}");
+    };
+
+    // A 5K screen plugged in: the installed picture, which it scales up
+    // 1.33x, rather than the copy for the small screen.
+    sharpen(&[(5120, 2880, 0)], &nord);
+    assert!(s
+        .log("nova-shell")
+        .ends_with(&format!("-q background swap {}\n", nord.display())));
+    // An 8K screen, with a copy for 5K drawn: that copy, scaled up 1.5x,
+    // rather than the installed picture, 2x.
+    let five_k = drawn("5120x2880-3200");
+    sharpen(&[(7680, 4320, 0)], &five_k);
+    assert!(s
+        .log("nova-shell")
+        .ends_with(&format!("-q background swap {}\n", five_k.display())));
+    // Picked again on it, the same at once.
+    s.ok(&["bg", "set", white.to_str().unwrap()]);
+    s.ok(&["bg", "set", nord.to_str().unwrap()]);
+    assert_eq!(s.background(), five_k);
+    // A 6K screen, with a copy for 8K drawn too: the one it does not scale
+    // up at all.
+    let eight_k = drawn("7680x4320-4800");
+    sharpen(&[(6016, 3384, 0)], &eight_k);
+    // The laptop's own screen open beside the 8K one: the 8K copy, which
+    // shows the row a tenth larger on the laptop meanwhile, rather than the
+    // installed picture scaled up 2x on the 8K screen, or the 5K copy.
+    s.screens(&[(7680, 4320, 0), (3840, 2400, 0)]);
+    s.ok(&["bg", "set", white.to_str().unwrap()]);
+    s.ok(&["bg", "set", nord.to_str().unwrap()]);
+    assert_eq!(s.background(), eight_k);
+    // A copy in other colors, even one drawn for these screens, is none.
+    let version = tag.split('-').next().unwrap();
+    let other = copies.join(format!(
+        "nord-7680x4800-4800-{version}-00000000000000aa.jpg"
+    ));
+    fs::write(&other, ppm(DUSK_PINK, DUSK_PINK)).unwrap();
+    sharpen(&[(7680, 4320, 0), (3840, 2400, 0)], &eight_k);
+    s.ok(&["bg", "set", white.to_str().unwrap()]);
+    s.ok(&["bg", "set", nord.to_str().unwrap()]);
+    assert_eq!(s.background(), eight_k);
+    // A screen turned on its side, with a copy for a smaller one turned
+    // too: that copy, the row whole and a ninth larger, scaled up 1.33x,
+    // rather than the installed picture, which cuts the row off, or the
+    // copies for 5K and 8K, which it would scale down but which show the
+    // row 2.6 times as large.
+    let turned = drawn("1200x1920-912");
+    sharpen(&[(2560, 1440, 1)], &turned);
 }
 
 // The `sharpen` that changes the background goes on after it: it removes
@@ -2957,7 +3104,7 @@ fn a_new_background_is_checked_once_its_sharpen_has_ended() {
         ),
     )
     .unwrap();
-    s.screens(&[(160, 100, 0)]);
+    s.screens(&[(240, 80, 0)]);
     s.ok(&["set", "white"]);
     let copy = s.background_after(&white);
     assert!(s
@@ -2977,7 +3124,7 @@ fn a_copy_gone_gives_way_to_the_installed_picture() {
             .unwrap_or_default()
             .to_owned()
     };
-    s.screens(&[(160, 100, 0)]);
+    s.screens(&[(240, 80, 0)]);
     s.ok(&["set", "nord"]);
     let copy = s.background_after(&nord);
     let backdrop = fs::read(s.state().join("current/backdrop.ppm")).unwrap();
@@ -3018,8 +3165,8 @@ fn a_copy_gone_gives_way_to_the_installed_picture() {
     // so that no copy follows: the shell is told of it, which reads the
     // picture again at the next change of screens and would find nothing.
     for again in [&["refresh"][..], &["sharpen"]] {
-        s.screens(&[(160, 100, 0)]);
-        s.ok(&["sharpen", "160x100"]);
+        s.screens(&[(240, 80, 0)]);
+        s.ok(&["sharpen", "240x80"]);
         assert_eq!(s.background(), copy, "{again:?}");
         fs::remove_dir_all(&copies).unwrap();
         s.screens(&[(3840, 2400, 0)]);
@@ -3041,12 +3188,12 @@ fn a_copy_that_cannot_be_saved_is_not_tried_again_until_the_next_login() {
     // A folder that cannot take it: it is a file.
     let copies = s.state().join("wallpapers");
     fs::write(&copies, "").unwrap();
-    let failed = s.run(&["sharpen", "160x100"]);
+    let failed = s.run(&["sharpen", "240x80"]);
     assert!(!failed.status.success());
     assert!(s
-        .ok(&["sharpen", "160x100"])
+        .ok(&["sharpen", "240x80"])
         .contains("not tried again until the next login"));
-    s.screens(&[(160, 100, 0)]);
+    s.screens(&[(240, 80, 0)]);
     assert!(s
         .ok(&["sharpen"])
         .contains("not tried again until the next login"));
@@ -3054,7 +3201,7 @@ fn a_copy_that_cannot_be_saved_is_not_tried_again_until_the_next_login() {
     // At the next login (a new runtime folder) it is tried again.
     fs::remove_file(s.root.join("run/nova/sharpen.failed")).unwrap();
     fs::remove_file(&copies).unwrap();
-    s.ok(&["sharpen", "160x100"]);
+    s.ok(&["sharpen", "240x80"]);
     assert_ne!(s.background(), nord);
 }
 
@@ -3080,19 +3227,19 @@ fn a_copy_is_written_through_no_link_nor_into_a_folder_that_is_one() {
         );
         assert_eq!(fs::read_to_string(&bashrc).unwrap(), "export PATH\n");
     };
-    s.ok(&["sharpen", "160x100"]);
+    s.ok(&["sharpen", "240x80"]);
     let first = s.background();
     let name = first.file_name().unwrap().to_str().unwrap().to_owned();
-    let tag = name.strip_prefix("nord-160x100-100-").unwrap();
+    let tag = name.strip_prefix("nord-240x80-120-").unwrap();
     // The next copy's own name and its hidden ones, each a link.
-    let next = format!("nord-320x200-200-{tag}");
+    let next = format!("nord-480x160-240-{tag}");
     let plant = format!(
         "c=$ROOT/home/.local/state/nova/wallpapers p=$ROOT/home/private\n\
          ln -s \"$p/authorized_keys\" \"$c/.{next}.$$.jpg\"\n\
          ln -s \"$p/bashrc\" \"$c/.{next}.$$.ppm\"\n\
          ln -s \"$p/bashrc\" \"$c/{next}\""
     );
-    let out = s.run_after(&plant, &["sharpen", "320x200"]);
+    let out = s.run_after(&plant, &["sharpen", "480x160"]);
     assert!(
         out.status.success(),
         "{}",
@@ -3105,7 +3252,7 @@ fn a_copy_is_written_through_no_link_nor_into_a_folder_that_is_one() {
     assert!(drawn.is_file());
     assert!(fs::read(copies.join(&next))
         .unwrap()
-        .starts_with(b"P6\n320 200\n255\n"));
+        .starts_with(b"P6\n480 160\n255\n"));
     assert!(s
         .log("vips")
         .lines()
@@ -3127,10 +3274,10 @@ fn a_copy_is_written_through_no_link_nor_into_a_folder_that_is_one() {
     for kept in theirs {
         fs::write(pictures.join(kept), "theirs").unwrap();
     }
-    fs::write(pictures.join(format!("nord-160x100-100-{tag}")), "theirs").unwrap();
+    fs::write(pictures.join(format!("nord-240x80-120-{tag}")), "theirs").unwrap();
     fs::rename(&copies, s.state().join("moved")).unwrap();
     std::os::unix::fs::symlink(&pictures, &copies).unwrap();
-    let refused = s.run(&["sharpen", "480x300"]);
+    let refused = s.run(&["sharpen", "720x240"]);
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("a link, which is not followed here"));
     s.ok(&["refresh"]);
@@ -3141,7 +3288,7 @@ fn a_copy_is_written_through_no_link_nor_into_a_folder_that_is_one() {
         .collect();
     left.sort();
     let mut expected: Vec<String> = theirs.iter().map(|n| n.to_string()).collect();
-    expected.push(format!("nord-160x100-100-{tag}"));
+    expected.push(format!("nord-240x80-120-{tag}"));
     expected.sort();
     assert_eq!(left, expected);
     untouched();
@@ -3171,7 +3318,7 @@ fn a_cache_that_is_a_link_is_neither_drawn_into_nor_pruned() {
     fs::create_dir_all(s.root.join("home/.cache")).unwrap();
     std::os::unix::fs::symlink(&theirs, s.root.join("home/.cache/nova")).unwrap();
     let mut shown = Vec::new();
-    for size in ["160x100", "320x200", "3840x2400"] {
+    for size in ["240x80", "480x160", "3840x2400"] {
         s.ok(&["sharpen", size]);
         shown.push(s.background());
     }
@@ -3202,20 +3349,20 @@ fn a_file_put_at_a_copys_name_in_the_cache_is_never_shown() {
     let s = Sandbox::new();
     nova_wallpapers(&s);
     s.ok(&["set", "nord"]);
-    s.ok(&["sharpen", "160x100"]);
+    s.ok(&["sharpen", "240x80"]);
     let first = s.background();
     let name = first.file_name().unwrap().to_str().unwrap().to_owned();
-    let tag = name.strip_prefix("nord-160x100-100-").unwrap();
-    let next = format!("nord-320x200-200-{tag}");
+    let tag = name.strip_prefix("nord-240x80-120-").unwrap();
+    let next = format!("nord-480x160-240-{tag}");
     let cache = s.root.join("home/.cache/nova/wallpapers");
     fs::create_dir_all(&cache).unwrap();
     let planted = ppm(DUSK_PINK, DUSK_PINK);
     fs::write(cache.join(&next), &planted).unwrap();
-    s.ok(&["sharpen", "320x200"]);
+    s.ok(&["sharpen", "480x160"]);
     assert_eq!(s.background(), s.state().join("wallpapers").join(&next));
     assert!(fs::read(s.background())
         .unwrap()
-        .starts_with(b"P6\n320 200\n255\n"));
+        .starts_with(b"P6\n480 160\n255\n"));
     assert_eq!(fs::read(cache.join(&next)).unwrap(), planted);
 }
 
@@ -3231,7 +3378,7 @@ fn a_copies_folder_in_the_state_folder_that_is_a_link_is_refused() {
     let theirs = s.root.join("home/private/pictures");
     fs::create_dir_all(&theirs).unwrap();
     let refused = |s: &Sandbox| {
-        for size in ["160x100", "320x200"] {
+        for size in ["240x80", "480x160"] {
             let out = s.run(&["sharpen", size]);
             let said = String::from_utf8_lossy(&out.stderr);
             assert!(!out.status.success(), "{said}");
@@ -3251,7 +3398,7 @@ fn a_copies_folder_in_the_state_folder_that_is_a_link_is_refused() {
     // that could not be saved are not tried again until then.)
     fs::remove_file(&copies).unwrap();
     fs::remove_file(s.root.join("run/nova/sharpen.failed")).unwrap();
-    s.ok(&["sharpen", "160x100"]);
+    s.ok(&["sharpen", "240x80"]);
     let copy = s.background();
     assert_eq!(copy.parent(), Some(copies.as_path()));
     fs::write(theirs.join(copy.file_name().unwrap()), "theirs").unwrap();
@@ -3279,7 +3426,7 @@ fn a_copies_folder_in_the_state_folder_that_is_a_link_is_refused() {
 fn a_copy_an_older_nova_kept_in_the_cache_is_drawn_again_in_the_state_folder() {
     let s = Sandbox::new();
     let (_, nord) = nova_wallpapers(&s);
-    s.screens(&[(160, 100, 0)]);
+    s.screens(&[(240, 80, 0)]);
     s.ok(&["set", "nord"]);
     let copy = s.background_after(&nord);
     let name = copy.file_name().unwrap().to_owned();
@@ -3298,7 +3445,7 @@ fn a_copy_an_older_nova_kept_in_the_cache_is_drawn_again_in_the_state_folder() {
     s.ok(&["refresh"]);
     assert_eq!(s.background(), nord);
     assert_eq!(s.background_after(&nord), copy);
-    assert!(fs::read(&copy).unwrap().starts_with(b"P6\n160 100\n255\n"));
+    assert!(fs::read(&copy).unwrap().starts_with(b"P6\n240 80\n255\n"));
     assert_eq!(fs::read(&old).unwrap(), ppm(DUSK_PINK, DUSK_PINK));
 }
 
@@ -3319,7 +3466,7 @@ fn a_picture_drawn_by_hand_is_written_through_no_link() {
             "wallpaper",
             colors.to_str().unwrap(),
             out.to_str().unwrap(),
-            "160x100",
+            "240x80",
         ],
     );
     assert!(
@@ -3332,7 +3479,7 @@ fn a_picture_drawn_by_hand_is_written_through_no_link() {
         "ssh-ed25519 AAAA the user\n"
     );
     assert!(fs::symlink_metadata(&out).unwrap().is_file());
-    assert!(fs::read(&out).unwrap().starts_with(b"P6\n160 100\n255\n"));
+    assert!(fs::read(&out).unwrap().starts_with(b"P6\n240 80\n255\n"));
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
     assert!(s
         .log("vips")
@@ -3349,11 +3496,11 @@ fn while_one_sharpen_waits_for_its_turn_another_leaves_it_to_it() {
     let held = fs::File::create(&waiting).unwrap();
     held.lock().unwrap();
     assert!(s
-        .ok(&["sharpen", "160x100"])
+        .ok(&["sharpen", "240x80"])
         .contains("another sharpen is waiting for its turn"));
     assert_eq!(s.background(), nord);
     drop(held);
-    assert!(s.ok(&["sharpen", "160x100"]).contains("showing"));
+    assert!(s.ok(&["sharpen", "240x80"]).contains("showing"));
     assert_ne!(s.background(), nord);
 }
 
@@ -3365,8 +3512,8 @@ fn a_sharpen_whose_turn_comes_late_draws_for_the_screens_there_are_then() {
     // Started for a screen that has gone since (quick changes queue their
     // drawings, and a later one may take its turn first): Hyprland is asked
     // again once its turn comes.
-    s.screens(&[(160, 100, 0)]);
-    assert!(s.ok(&["sharpen", "320x200"]).contains("showing"));
+    s.screens(&[(240, 80, 0)]);
+    assert!(s.ok(&["sharpen", "480x160"]).contains("showing"));
     let copy = s.background();
     assert_ne!(copy, nord);
     assert!(copy
@@ -3374,8 +3521,8 @@ fn a_sharpen_whose_turn_comes_late_draws_for_the_screens_there_are_then() {
         .unwrap()
         .to_str()
         .unwrap()
-        .starts_with("nord-160x100-100-v"));
-    assert!(s.ok(&["sharpen", "320x200"]).contains("is shown already"));
+        .starts_with("nord-240x80-120-v"));
+    assert!(s.ok(&["sharpen", "480x160"]).contains("is shown already"));
 }
 
 #[test]
@@ -3385,26 +3532,30 @@ fn a_copy_for_screens_gone_while_it_was_drawn_is_not_shown() {
     let real = |image: &Path| fs::canonicalize(image).unwrap().display().to_string();
     let name = |file: &Path| file.file_name().unwrap().to_str().unwrap().to_owned();
     s.ok(&["set", "nord"]);
-    // Drawn for a screen of 160x100 that, meanwhile, gave way to one the
+    // Drawn for a screen of 240x80 that, meanwhile, gave way to one the
     // installed picture fits: that stays, and the shell is not told of
     // the copy, which it would show scaled up.
-    s.screens(&[(160, 100, 0)]);
+    s.screens(&[(240, 80, 0)]);
     s.screens_after_a_draw(&[(3840, 2400, 0)]);
-    assert!(s.ok(&["sharpen", "160x100"]).contains("is shown already"));
+    assert!(s.ok(&["sharpen", "240x80"]).contains("is shown already"));
     assert_eq!(real(&s.background()), real(&nord));
-    assert!(!s.log("nova-shell").contains("nord-160x100"));
-    // Drawn for one of 320x200 that gave way to one turned on its side:
-    // drawn again for that one, and only that one shown and kept.
-    s.screens(&[(320, 200, 0)]);
-    s.screens_after_a_draw(&[(160, 100, 1)]);
-    assert!(s.ok(&["sharpen", "320x200"]).contains("showing"));
+    assert!(!s.log("nova-shell").contains("nord-240x80"));
+    // Drawn for one of 480x160 that gave way to one turned on its side:
+    // drawn again for that one, and only that one shown. The first is kept,
+    // the last drawn before it, for when that screen comes back.
+    s.screens(&[(480, 160, 0)]);
+    s.screens_after_a_draw(&[(240, 80, 1)]);
+    assert!(s.ok(&["sharpen", "480x160"]).contains("showing"));
     let copy = s.background();
-    assert!(name(&copy).starts_with("nord-100x160-76-v"), "{copy:?}");
-    let kept: Vec<String> = fs::read_dir(copy.parent().unwrap())
+    assert!(name(&copy).starts_with("nord-80x240-61-v"), "{copy:?}");
+    assert!(!s.log("nova-shell").contains("nord-480x160"));
+    let mut kept: Vec<String> = fs::read_dir(copy.parent().unwrap())
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
-    assert_eq!(kept, [name(&copy)]);
+    kept.sort();
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    assert!(kept[0].starts_with("nord-480x160-240-v") && kept[1] == name(&copy));
 }
 
 // The greeter shows the installed picture for a copy of Nova's wallpaper, as
@@ -3416,7 +3567,7 @@ fn a_copy_for_screens_gone_while_it_was_drawn_is_not_shown() {
 fn the_greeter_is_given_the_installed_picture_for_a_copy() {
     let s = Sandbox::new();
     let (_, nord) = nova_wallpapers(&s);
-    s.screens(&[(160, 100, 0)]);
+    s.screens(&[(240, 80, 0)]);
     s.ok(&["set", "nord"]);
     let copy = s.background_after(&nord);
     let link = s.state().join("current/background");

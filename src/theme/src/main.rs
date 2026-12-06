@@ -84,9 +84,11 @@ Usage: nova-theme <command> [args]
                             render templates into <dir> with <dir>/colors.toml
   sharpen [<width>x<height>...]
                             draw Nova's wallpaper in use again for the screens
-                            (Hyprland's, else of those sizes), at the lowest
-                            priority, and show it; with no size, in the
-                            background
+                            (Hyprland's, else of those sizes) where one needs
+                            more pixels than the installed picture has or
+                            another shape, at the lowest priority, and show
+                            it; with no size, in the background, the closest
+                            picture there is shown until then
   wallpaper [--design stepped|wave|depth] <colors.toml> <out> [<width>x<height>]
                             draw one of Nova's wallpapers (stepped by
                             default) in a palette's colors (3840x2400 by
