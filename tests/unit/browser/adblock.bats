@@ -57,6 +57,11 @@ lists_tree() { # days
   mkdir -p "$tree/tools" "$tree/src/adblock/lists"
   cp "$REPO_ROOT/tools/adblock-lists" "$tree/tools/"
   cp -r "$REPO_ROOT"/src/adblock/{extension,src,build,Cargo.toml} "$tree/src/adblock/"
+  # A version from before any test day: the repository's may be today's,
+  # and --new-version then gives today's with a fourth number.
+  local manifest=$tree/src/adblock/extension/manifest.json edited
+  edited=$(jq --indent 2 '.version = "2025.1.1"' "$manifest")
+  printf '%s\n' "$edited" >"$manifest"
   while read -r name; do
     list_modified "$name" "$1"
   done < <(jq -r '.declarative_net_request.rule_resources[].id' "$MANIFEST")
