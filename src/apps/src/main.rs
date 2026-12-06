@@ -8,10 +8,13 @@
 
 mod appstream;
 mod catalog;
+mod installed;
 mod json;
+mod query;
 mod sources;
 mod xml;
 
+use std::io::Write;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -26,10 +29,29 @@ $XDG_STATE_HOME/nova/apps/catalog.json (~/.local/state/nova/apps).
 
 --list prints the App Center window's file instead: list.json, each app in
 brief with the name of its page in pages/, which has the rest of it.
+
+What the App Center's commands print, read from the catalog and from what
+flatpak and pacman say is installed:
+
+  --installed         what is installed, as JSON (nova-apps-installed)
+  --list-installed    the apps installed, a line each (nova apps list)
+  --search <words>... the apps that match every word (nova apps search)
 ";
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    match args.first().map(String::as_str) {
+        Some("--installed") if args.len() == 1 => {
+            print!("{}", installed::read(installed::Want::ALL).json());
+            return ExitCode::SUCCESS;
+        }
+        Some("--list-installed") if args.len() == 1 => return list_installed(),
+        Some("--search") if args.len() > 1 => return search(&args[1..]),
+        _ => {}
+    }
     let (force, list) = match args
         .iter()
         .map(String::as_str)
@@ -50,7 +72,7 @@ fn main() -> ExitCode {
         }
     };
     match run(force, list) {
-        Ok(path) => {
+        Ok((_, path)) => {
             println!("{path}");
             ExitCode::SUCCESS
         }
@@ -59,6 +81,78 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The catalog's list, made first if what it is made from changed, read
+/// through its folder; on stderr, as the jq versions of the commands said,
+/// why there is none.
+fn apps(command: &str) -> Option<Vec<query::Brief>> {
+    let made = run(false, true).map_err(|e| eprintln!("nova-apps-catalog: {e}"));
+    let read = made
+        .ok()
+        .and_then(|(dir, _)| dir.read("list.json", LIST_MOST).ok().flatten());
+    match read.filter(|bytes| !bytes.is_empty()) {
+        None => {
+            eprintln!("{command}: the App Center's catalog could not be made");
+            None
+        }
+        Some(bytes) => {
+            let apps = query::read_list(&String::from_utf8_lossy(&bytes));
+            if apps.is_none() {
+                eprintln!("{command}: the App Center's catalog could not be read");
+            }
+            apps
+        }
+    }
+}
+
+/// The largest list read: Flathub's and Arch's 4,000 apps make 1.9 MB.
+const LIST_MOST: u64 = 256 << 20;
+
+/// nova apps list: what is installed is asked while the catalog is read.
+fn list_installed() -> ExitCode {
+    let by_chars = query::multibyte_locale();
+    let want = installed::Want {
+        nova: true,
+        ..installed::Want::NONE
+    };
+    let (apps, have) = std::thread::scope(|s| {
+        let have = s.spawn(move || installed::read(want));
+        (apps("nova-apps-list"), have.join())
+    });
+    let (Some(apps), Ok(have)) = (apps, have) else {
+        return ExitCode::FAILURE;
+    };
+    print!("{}", query::list_lines(&apps, &have, by_chars));
+    ExitCode::SUCCESS
+}
+
+/// nova apps search <words>...: the twenty best matches, or that there are
+/// none.
+fn search(args: &[String]) -> ExitCode {
+    let words = query::words(args);
+    let (apps, have) = std::thread::scope(|s| {
+        let have = s.spawn(|| installed::read(installed::Want::NONE));
+        (apps("nova-apps-search"), have.join())
+    });
+    let (Some(apps), Ok(have)) = (apps, have) else {
+        return ExitCode::FAILURE;
+    };
+    let found = query::search(&apps, &words);
+    if found.is_empty() {
+        // The words as they were given, whatever their bytes.
+        let given: Vec<Vec<u8>> = std::env::args_os()
+            .skip(2)
+            .map(std::os::unix::ffi::OsStringExt::into_vec)
+            .collect();
+        let mut line = b"Nothing found for: ".to_vec();
+        line.extend(given.join(&b' '));
+        line.push(b'\n');
+        let _ = std::io::stdout().lock().write_all(&line);
+        return ExitCode::FAILURE;
+    }
+    print!("{}", query::search_lines(&found, &have));
+    ExitCode::SUCCESS
 }
 
 /// Whether the files in the catalog's folder are the ones for these inputs:
@@ -76,7 +170,7 @@ fn made(dir: &Folder, stamp: &str) -> bool {
             .is_some_and(|s| s == stamp.as_bytes())
 }
 
-fn run(force: bool, list: bool) -> Result<String, String> {
+fn run(force: bool, list: bool) -> Result<(Folder, String), String> {
     let (base, below) = sources::catalog_folder();
     let dir = Folder::open(&base, &below).map_err(|e| e.to_string())?;
     let path = dir
@@ -84,7 +178,7 @@ fn run(force: bool, list: bool) -> Result<String, String> {
         .join(if list { "list.json" } else { "catalog.json" });
     let stamp = sources::stamp();
     if !force && made(&dir, &stamp) {
-        return Ok(path.display().to_string());
+        return Ok((dir, path.display().to_string()));
     }
     let inputs = sources::gather(dir.path())?;
     let apps = catalog::build(&inputs);
@@ -116,7 +210,7 @@ fn run(force: bool, list: bool) -> Result<String, String> {
     .map_err(written)?;
     dir.write("catalog.stamp", stamp.as_bytes())
         .map_err(written)?;
-    Ok(path.display().to_string())
+    Ok((dir, path.display().to_string()))
 }
 
 #[cfg(test)]

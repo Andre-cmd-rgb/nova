@@ -161,6 +161,7 @@ $SCRATCH/w.yml:16: late:      - run: echo \${{ hashFiles('x') }} && tools/kernel
 STRICT_TESTS=(
   "tests/qml/run|sway quickshell dbus python" # sway for the bar's panels; quickshell, built with Nova's patches (packaging/quickshell); dbus and python for a test's own bus and its stub app (tests/qml/stubs/dbus-app)
   "tests/unit/apps/build.bats|systemd" # systemd-tmpfiles
+  "tests/unit/apps/catalog-commands.bats|rust" # cargo builds nova-apps-catalog, which the jq versions are checked against
   "tests/unit/battery/info.bats|rust"
   "tests/unit/browser/adblock.bats|glibc en_US.UTF-8"
   "tests/unit/cli/doctor-units.bats|systemd"
