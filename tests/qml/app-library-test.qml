@@ -82,8 +82,11 @@ ShellRoot {
     shell('mkdir -p "$1" "$2"\n'
       + 'printf "[Desktop Entry]\\nType=Application\\nName=Shown\\nExec=true\\nIcon=nova-shown\\n" >"$1/nova-shown.desktop"\n'
       + 'printf "[Desktop Entry]\\nType=Application\\nName=Hidden\\nExec=true\\nNoDisplay=true\\n" >"$1/nova-hidden.desktop"\n'
-      + 'printf "[Desktop Entry]\\nType=Application\\nName=Game\\nExec=true\\nPrefersNonDefaultGPU=true\\n" >"$1/nova-game.desktop"\n'
+      + 'printf "[Desktop Entry]\\nType=Application\\nName=Game\\nExec=true\\nPrefersNonDefaultGPU=true\\nIcon=nova-sized\\n" >"$1/nova-game.desktop"\n'
+      // An app whose icon comes with a theme installed later, alone.
+      + 'printf "[Desktop Entry]\\nType=Application\\nName=Themed\\nExec=true\\nIcon=nova-themed\\n" >"$1/nova-themed.desktop"\n'
       + 'printf "<svg/>" >"$2/nova-shown.svg"\n'
+      + 'printf "<svg/>" >"$2/nova-unnamed.svg"\n'
       // An icon in PNGs alone, the small one found first or not: the biggest is taken.
       + 'for s in 16 128 22; do mkdir -p "$2/../../${s}x${s}/apps"; printf png >"$2/../../${s}x${s}/apps/nova-sized.png"; done', start)
   }
@@ -109,6 +112,9 @@ ShellRoot {
     // it cannot find as a checkerboard; the menu draws the app's initial.
     check(library.iconSource("nova-no-such-icon") === "", "an icon name with no file is no icon")
     check(library.iconSource("") === "", "an entry with no icon has none")
+    // The shell keeps the files of the names its entries give, not one for
+    // every icon on disk (4,070 on the P1, for some forty names).
+    check(library.iconFiles["nova-unnamed"] === undefined, "an icon no entry names is not kept")
     // An install: the entry, and its icon two seconds later, as a package
     // with much between its applications and its icons writes them.
     const before = iconSearches
@@ -123,8 +129,9 @@ ShellRoot {
     })
   }
 
-  // An icon theme installed on its own: a folder beside the others, and no
-  // entry changes (the folder watched is this test's own, for /usr/share/icons).
+  // An icon theme installed on its own, with the icon of an app there
+  // already: a folder beside the others, and no entry changes (the folder
+  // watched is this test's own, for /usr/share/icons).
   function themeAlone() {
     shell('mkdir -p "$2/../../../NovaTheme/apps" && printf "<svg/>" >"$2/../../../NovaTheme/apps/nova-themed.svg"', () => {
       when(() => library.iconFiles["nova-themed"] !== undefined, 10,

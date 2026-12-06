@@ -1,4 +1,9 @@
 #!/bin/bash
+# The shell's services/hidden-entries.sh as it was until 12-07, when
+# nova-app-library (src/shell/app-library) took its place, kept as it was for
+# app-library-parity-test.qml, which runs both on the same tree. What it said
+# of itself:
+#
 # Two lists of desktop entries, from one read of them, a line each:
 #
 #   hidden <id>    an entry this desktop does not list: one marked Hidden or

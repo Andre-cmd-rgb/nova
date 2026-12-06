@@ -8,7 +8,7 @@ import "AppSearch.js" as AppSearch
 // The menu's apps: the desktop entries its Apps list shows, the icon drawn
 // for each, and launching or removing one. Two lists of desktop IDs keep an
 // entry out: Nova's launcher.hides, the tools of its own packages that are
-// not apps, and the entries this desktop does not list (hidden-entries.sh).
+// not apps, and the entries this desktop does not list (the scan, below).
 // The lists and the icons are found again when the entries change (an
 // install or a removal), and the icons when an icon theme is installed or
 // removed, never as the menu opens.
@@ -29,12 +29,12 @@ Item {
   // The IDs whose entries ask for the discrete GPU, as { id: true }.
   property var prefersDiscrete: ({})
 
-  // Icon name to file, for the app and device icons on disk. Qt reads the
-  // icon theme once, when the shell starts, and never sees an icon installed
+  // Icon name to file, for the icons the entries name. Qt reads the icon
+  // theme once, when the shell starts, and never sees an icon installed
   // later; this, found again whenever the apps or the icon themes change, is
-  // how a new app's icon still shows. Each time it is a new object, so that every binding on
-  // iconSource() reads it again. It is every icon theme's, whichever is set,
-  // so a change of theme changes nothing here.
+  // how a new app's icon still shows. Each change is a new object, so that
+  // every binding on iconSource() reads it again. It is every icon theme's,
+  // whichever is set, so a change of theme changes nothing here.
   property var iconFiles: ({})
 
   function entryName(entry) {
@@ -65,7 +65,10 @@ Item {
     if (!name) return ""
     if (/^(file|image):\/\//.test(name)) return name
     if (name[0] === "/") return Util.fileUrl(name)
-    return iconFiles[name] ? Util.fileUrl(iconFiles[name]) : ""
+    // A file is a string: a name such as "constructor" finds the object's
+    // own function, never a file.
+    var file = iconFiles[name]
+    return typeof file === "string" ? Util.fileUrl(file) : ""
   }
 
   // Straight to nova-launch, which finds the entry (AppSearch.launchWords): a
@@ -93,123 +96,120 @@ Item {
     return ids
   }
 
-  // ------------------------------------------------------- the searches
+  // ------------------------------------------------------- the scan
 
-  // A bash script run for its output, a line an item. Asked for while it
-  // runs, it runs once more when it ends, as the run under way may have read
-  // the entries before the change that asked. Bash without a login shell:
-  // a login shell reads the user's profile, and a tool such as mise touches
-  // ~/.local/share as it starts, which Arch's Quickshell's desktop entry
-  // watcher sees (Nova's reads them again only for a change in a folder of
-  // them: packaging/quickshell/desktop-entry-watch.patch), and each run would
-  // set off the next.
-  component Search: Process {
-    id: search
+  // nova-app-library (src/shell/app-library), installed beside this file:
+  // the entries this desktop leaves out, for this session's desktop names,
+  // those that ask for the discrete GPU (PrefersNonDefaultGPU), and the file
+  // of each icon the entries name, in one run that reads the entries,
+  // pacman's database and the icon folders, and answers in JSON with only
+  // those. It stood in on 12-07 for a bash script (74 ms on the P1) and a
+  // find of every app and device icon on disk (68 ms, 4,070 lines the shell
+  // sorted through on its own thread, for the forty-odd names it looks up):
+  // docs/performance.md, "The menu's apps". (A test sets its own.)
+  property string scanner: novaPath + "/shell/services/app-library"
 
-    property var found: []
+  // The icon names the entries give that a file could have, each once, as
+  // the scanner takes them: each ended by a NUL, an empty one the last.
+  function iconNames() {
+    var seen = new Set()
+    var names = ""
+    for (var entry of DesktopEntries.applications.values || []) {
+      var name = String(entry && entry.icon || "")
+      if (!name || name.indexOf("/") >= 0 || name.indexOf("\0") >= 0 || seen.has(name)) continue
+      seen.add(name)
+      names += name + "\0"
+    }
+    return names + "\0"
+  }
+
+  // Asked for while it runs, it runs once more when it ends, as the run
+  // under way may have read the entries before the change that asked.
+  Process {
+    id: scan
+
     property bool askedAgain: false
-    signal searched(var lines)
 
-    function request() {
-      if (running) askedAgain = true
-      else running = true
+    command: {
+      var names = [Quickshell.env("XDG_CURRENT_DESKTOP"), Quickshell.env("XDG_SESSION_DESKTOP"), Quickshell.env("DESKTOP_SESSION")]
+      return [library.scanner, names.filter(Boolean).join(":")]
     }
-
-    stdout: SplitParser {
-      onRead: function(line) { search.found.push(line) }
-    }
-    onStarted: found = []
-    onExited: {
+    // The names go in as it starts; it reads them up to the empty one, so
+    // stdin stays open.
+    stdinEnabled: true
+    onStarted: write(library.iconNames())
+    // Read whole before exited is said (Quickshell's Process).
+    stdout: StdioCollector {}
+    onExited: function(exitCode) {
       var rerun = askedAgain
       askedAgain = false
-      searched(found)
+      if (exitCode === 0) library.take(stdout.text)
       if (rerun) running = true
     }
   }
 
-  // The entries this desktop leaves out, for this session's desktop names,
-  // and those that ask for the discrete GPU (PrefersNonDefaultGPU), from one
-  // read of the entries.
-  Search {
-    id: entrySearch
-    command: {
-      var names = [Quickshell.env("XDG_CURRENT_DESKTOP"), Quickshell.env("XDG_SESSION_DESKTOP"), Quickshell.env("DESKTOP_SESSION")]
-      return ["bash", library.novaPath + "/shell/services/hidden-entries.sh", names.filter(Boolean).join(":")]
-    }
-    onSearched: function(lines) {
-      var lists = { hidden: [], discrete: [] }
-      for (var line of lines) {
-        var space = line.indexOf(" ")
-        var list = lists[line.substring(0, space)]
-        if (list) list.push(line.substring(space + 1))
-      }
-      library.hiddenHere = library.idSet(lists.hidden.join("\n"))
-      library.prefersDiscrete = library.idSet(lists.discrete.join("\n"))
-      library.appsChanged()
-    }
+  function request() {
+    if (scan.running) scan.askedAgain = true
+    else scan.running = true
   }
 
-  // Every app, device, category and legacy icon file, SVGs before PNGs: under ~/.icons,
-  // ~/.local/share/icons and each XDG data dir's icons (each folder once),
-  // then in /usr/share/pixmaps, but not below it. A name keeps the first
-  // file found for it, or for a name with PNGs alone, its biggest. Device,
-  // category and legacy icons count, as some entries name one ("printer",
-  // "applications-system", and Adwaita's old "utilities-terminal" in
-  // AdwaitaLegacy's legacy/ folders). One find for them all; the SVGs are
-  // taken first here.
-  Search {
-    id: iconSearch
-    command: ["bash", "-c", [
-      'declare -A seen; icons=() roots=()',
-      'IFS=: read -ra shares <<<"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"',
-      'for share in "${shares[@]}"; do icons+=("${share%/}/icons"); done',
-      'for root in "$HOME/.icons" "$HOME/.local/share/icons" "${icons[@]}" /usr/share/pixmaps; do',
-      '  [[ -d $root && -z ${seen[$root]:-} ]] || continue',
-      '  seen[$root]=1; roots+=("$root")',
-      'done',
-      '((${#roots[@]})) || exit 0',
-      'exec find "${roots[@]}" -path "/usr/share/pixmaps/*" -type d -prune -o \\( -path "*/apps/*" -o -path "*/devices/*" -o -path "*/categories/*" -o -path "*/legacy/*" -o -path "/usr/share/pixmaps/*" \\) \\( -name "*.svg" -o -name "*.png" \\) -print 2>/dev/null'
-    ].join("\n")]
-    onSearched: function(lines) {
-      var files = ({})
-      // A PNG's size, from its folder ("48x48", or Breeze's "48"); a file
-      // with none (pixmaps) counts as small.
-      var size = function(file) {
-        var match = /\/(\d+)(?:x\d+)?(?:@\d+x?)?\//.exec(file)
-        return match ? Number(match[1]) : 0
-      }
-      for (var type of [".svg", ".png"]) {
-        for (var line of lines) {
-          var file = line.trim()
-          if (!file.endsWith(type)) continue
-          var base = file.substring(file.lastIndexOf("/") + 1)
-          var name = base.substring(0, base.length - type.length)
-          if (!name) continue
-          // Of the PNGs alone for a name, the biggest: the first found
-          // could be the 16-pixel one, soft at the menu's size on a HiDPI
-          // screen.
-          if (!(name in files) || (type === ".png" && files[name].endsWith(".png") && size(file) > size(files[name])))
-            files[name] = file
-        }
-      }
-      library.iconFiles = files
+  // The scan's answer. One that is not one changes nothing; a list or the
+  // icons as they were are left as they are, so that nothing bound to them
+  // is worked out again, and the menu is not told.
+  function take(text) {
+    var answer
+    try {
+      answer = JSON.parse(text)
+    } catch (e) {
+      return
     }
+    if (!answer || !Array.isArray(answer.hidden) || !Array.isArray(answer.discrete)
+        || !answer.icons || typeof answer.icons !== "object" || Array.isArray(answer.icons)) return
+    var hidden = idsOf(answer.hidden)
+    var discrete = idsOf(answer.discrete)
+    var changed = false
+    if (!same(hidden, hiddenHere)) {
+      hiddenHere = hidden
+      changed = true
+    }
+    if (!same(discrete, prefersDiscrete)) {
+      prefersDiscrete = discrete
+      changed = true
+    }
+    if (!same(answer.icons, iconFiles)) iconFiles = answer.icons
+    if (changed) appsChanged()
   }
 
-  // An install changes many entries at once: one icon search for them all,
-  // and another a while after the last change, for the icons a package
-  // writes after its entry (applications comes before icons in a package),
-  // or a slow one between the two.
+  // IDs as { id: true }.
+  function idsOf(list) {
+    var ids = ({})
+    for (var id of list) {
+      if (typeof id === "string" && id) ids[id] = true
+    }
+    return ids
+  }
+
+  // Whether two objects have the same keys, each with the same value.
+  function same(a, b) {
+    var keys = Object.keys(a)
+    if (keys.length !== Object.keys(b).length) return false
+    return keys.every(function(key) { return Object.prototype.hasOwnProperty.call(b, key) && b[key] === a[key] })
+  }
+
+  // An install changes many entries at once, and a package writes its
+  // icons after its entries (applications comes before icons in it), or a
+  // slow one between two: the scan runs as the entries change, again a
+  // while after, and once more well after the last change.
   Timer {
-    id: iconSearchSoon
+    id: scanSoon
     interval: 750
-    onTriggered: iconSearch.request()
+    onTriggered: library.request()
   }
 
   Timer {
-    id: iconSearchLater
+    id: scanLater
     interval: 10000
-    onTriggered: iconSearch.request()
+    onTriggered: library.request()
   }
 
   // An icon theme a package installs or removes, with no entry changing, is
@@ -229,31 +229,28 @@ Item {
     printErrors: false
     onFileChanged: {
       if (!library.searched) return
-      iconSearchSoon.restart()
-      iconSearchLater.restart()
+      scanSoon.restart()
+      scanLater.restart()
     }
   }
 
-  // Each search waits for the entries: there is nothing to leave out or
-  // draw before there is one, and the entries' first reading, as the shell
-  // starts, would have each run a second time. The first icon search runs
-  // with the entries' first reading; each change after it is an install or
-  // a removal.
+  // The scan waits for the entries: there is nothing to leave out or draw
+  // before there is one, and the entries' first reading, as the shell
+  // starts, would have it run a second time. Each change after the first
+  // reading is an install or a removal.
   property bool searched: false
 
   function search() {
-    entrySearch.request()
-    if (!searched) {
-      searched = true
-      iconSearch.request()
-    } else {
-      iconSearchSoon.restart()
-      iconSearchLater.restart()
+    request()
+    if (searched) {
+      scanSoon.restart()
+      scanLater.restart()
     }
+    searched = true
   }
 
   // Quickshell says so once for each entry it adds, many in one turn as it
-  // reads them: the searches and the menu's list are made once for them all,
+  // reads them: the scan and the menu's list are made once for them all,
   // the turn after.
   function entriesChanged() {
     search()

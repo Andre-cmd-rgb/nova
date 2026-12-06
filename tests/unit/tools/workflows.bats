@@ -201,6 +201,7 @@ STRICT_TESTS=(
   "tests/unit/session/unit-order.bats|systemd"
   "tests/unit/session/xdg-utils.bats|xdg-utils"
   "tests/unit/shell/alloc.bats|rust quickshell sway mesa" # quickshell links jemalloc; sway, and mesa's llvmpipe, draw the shell's shaders
+  "tests/unit/shell/app-library.bats|rust" # cargo builds nova-app-library
   "tests/unit/shell/clipboard-text.bats|rust" # cargo builds nova-clipboard-capture
   "tests/unit/shell/indicator-status.bats|rust"
   "tests/unit/shell/join-enterprise.bats|" # no package: a TMPDIR not below /tmp

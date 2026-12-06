@@ -31,7 +31,8 @@ shell/
     AppLibrary.qml          the installed apps, sorted, launched and removed, for the menu
     AppSearch.js            which of them the menu lists, and in what order
     ShellKeys.qml           the menu, panel, notification and media keys, as Hyprland's global shortcuts
-    hidden-entries.sh       the desktop entries the menu hides (helper apps too), and those for the discrete GPU
+    app-library             a link to nova-app-library (app-library/, Rust), which reads the desktop entries
+                            the menu hides (helper apps too), those for the discrete GPU, and the icons' files
   Commons/  Ui/             shared singletons and controls
   plugins/
     index.json              every manifest below, collected when Nova is built

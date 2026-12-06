@@ -1,8 +1,9 @@
 # shellcheck shell=bash
 # nova-pacman-local: what pacman's local database says of the packages
 # installed, read from its files. Sourced, never run: by nova update (the
-# version of Nova installed) and by the shell's hidden-entries.sh (the
-# helpers the menu hides). Each answer is one pacman -Q, -Qqd, -Qi or -Qo
+# version of Nova installed); the shell's nova-app-library
+# (src/shell/app-library/src/pacman.rs) reads the helpers the menu hides
+# the same way, in Rust. Each answer is one pacman -Q, -Qqd, -Qi or -Qo
 # would give; pacman, asked, starts gpgconf three times, gpg three times and
 # gpgsm as it starts, whatever the question: seven programs, for a file read.
 #
