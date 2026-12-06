@@ -2,8 +2,8 @@
 
 # Quick Look's plugins/preview/bin/thumb: a PNG made in nova-sandboxed of a
 # file Qt does not show as it is. libvips draws an image there as
-# Commons/picture-copy.sh has it draw one, two threads in 1 GiB of address
-# space, with no core dump: it gets every picture picture-copy.sh refuses,
+# nova-picture-copy has it draw one, two threads in 1 GiB of address
+# space, with no core dump: it gets every picture nova-picture-copy refuses,
 # the huge ones among them. nova-sandboxed is a stand-in that notes what it
 # runs and the limits it runs under, as CI's container makes no user
 # namespace for bubblewrap.

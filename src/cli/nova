@@ -14,7 +14,8 @@ readonly bin=${NOVA_BIN:-/usr/lib/nova/bin}
 # one out of the help. nova-undervolt is nova power undervolt's own half,
 # nova-apps-catalog the App Center's list of apps; nova-keyring-migrate and
 # nova-password-change are the session's and Settings' own, and the second
-# reads passwords on a stdin a terminal would echo; nova-pinentry,
+# reads passwords on a stdin a terminal would echo; nova-picture-copy is the
+# shell's copier of pictures (Commons/Pictures.qml); nova-pinentry,
 # nova-share-picker, nova-sim-pin, nova-tray-quit and nova-file-picker are
 # nova-sessiond under the names gpg-agent, the screen-sharing portal,
 # mobile-data, the tray's menu and Settings' Add Pictures… run it
@@ -32,6 +33,7 @@ declare -A compiled=(
   [nova-keyring-migrate]=""
   [nova-launch]=""
   [nova-password-change]=""
+  [nova-picture-copy]=""
   [nova-pinentry]=""
   [nova-share-picker]=""
   [nova-shell]="Send an IPC call to the running Nova shell"

@@ -18,7 +18,7 @@ import "Pictures.js" as Plan
 //                          what may be loaded of <source> (a path, a file://
 //                          URL, an image:// URL as Quickshell hands a tray
 //                          icon over): a file only from a copy
-//                          picture-copy.sh made of it, once made ("" until
+//                          nova-picture-copy made of it, once made ("" until
 //                          then, and for one that cannot be copied); an
 //                          icon by a plain name and pixels Quickshell holds
 //                          as they are, but "" for a name the icon theme
@@ -28,7 +28,7 @@ import "Pictures.js" as Plan
 //                          Nothing from the network, but with
 //                          <options> { web: true } (a player's cover) a
 //                          picture at an https address, which
-//                          picture-copy.sh fetches into a copy too: Qt
+//                          nova-picture-copy fetches into a copy too: Qt
 //                          never loads an address itself. <version> tells
 //                          two pictures under one name apart (a player's
 //                          covers, track by track); an address is one
@@ -64,12 +64,13 @@ import "Pictures.js" as Plan
 // once only while one takes the other's place). A copy goes once more than
 // <keep> are made, oldest first, but never one a picture on screen still
 // shows (a tray icon's); a thumbnail goes as soon as none does. Files are
-// copied in one run of picture-copy.sh at a time (copier), <batch> at most,
-// addresses fetched in another (fetcher), the newest asked for alone, and
-// thumbnails drawn in a third (thumbnailer), <thumbBatch> at a time, so that
-// a slow server or a folder of photos holds up no icon's copy. safe() is
-// called from a binding, the picture's source (from a script, as
-// Qt.binding(() => Pictures.safe(...)): an answer set once is never copied):
+// copied in one run of nova-picture-copy (src/shell/pictures) at a time
+// (copier), <batch> at most, addresses fetched in another (fetcher), the
+// newest asked for alone, and thumbnails drawn in a third (thumbnailer),
+// <thumbBatch> at a time, so that a slow server or a folder of photos holds
+// up no icon's copy. safe() is called from a binding, the picture's source
+// (from a script, as Qt.binding(() => Pictures.safe(...)): an answer set
+// once is never copied):
 // as each run starts, every binding on it asks again (a roll call), and what
 // none asks for any more is no longer waited on, so that an app whose tray
 // icon changes a hundred times a second holds up no other's copy with the
@@ -88,8 +89,6 @@ QtObject {
 
   readonly property string folder: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/pictures/"
   readonly property string mark: Date.now().toString(36) + Math.floor(Math.random() * 1679616).toString(36)
-  // Beside this file, decoded: resolvedUrl percent-encodes.
-  readonly property string script: decodeURIComponent(String(Qt.resolvedUrl("picture-copy.sh")).replace(/^file:\/\//, ""))
   readonly property int keep: 32
   readonly property int batch: 16
   readonly property int thumbBatch: 4
@@ -97,10 +96,11 @@ QtObject {
   // the kernel takes (ARG_MAX, a quarter of the stack's limit, 2 MiB at
   // 8 MiB).
   readonly property int runBytes: 262144
-  // Set apart for the tests: how long a failed fetch is kept, and what runs
-  // picture-copy.sh (one that is not there cannot start).
+  // Set apart for the tests: how long a failed fetch is kept, and the
+  // copier, found on PATH (/usr/lib/nova/bin; one that is not there cannot
+  // start).
   property int retryAfter: 120000
-  property string program: "bash"
+  property string program: "nova-picture-copy"
 
   // What each picture asked for has become, by its key (Pictures.js): the
   // copy's URL, or "" for none. A new object each time, so that every
@@ -188,7 +188,7 @@ QtObject {
     return key !== "" && (made[key] === undefined || asked[key] !== undefined)
   }
 
-  // The pictures asked for, copied in one run of picture-copy.sh a lane
+  // The pictures asked for, copied in one run of nova-picture-copy a lane
   // (the files', the thumbnails', the addresses'), each once its run before
   // has ended.
   function copyAsked() {
@@ -256,7 +256,7 @@ QtObject {
     }
     lane.jobs = jobs
     lane.heard = false
-    lane.command = [program, script].concat(args)
+    lane.command = [program].concat(args)
     lane.running = true
   }
 
@@ -327,7 +327,7 @@ QtObject {
     }
   }
 
-  // A run of picture-copy.sh. One that cannot start is never heard to
+  // A run of nova-picture-copy. One that cannot start is never heard to
   // exit, only to stop (docs/ARCHITECTURE.md).
   component Lane: Process {
     id: lane

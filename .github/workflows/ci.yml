@@ -99,7 +99,8 @@ jobs:
           # libvips: the landing page's layers, taken apart from their pictures
           # as tools/screenshots does it, in its test; Nova's wallpapers,
           # saved as JPEGs (theme/wallpapers/render); and the shell's
-          # thumbnails, drawn by vipsthumbnail (tests/unit/shell/picture-copy.bats).
+          # thumbnails, drawn by vipsthumbnail for nova-picture-copy
+          # (tests/unit/shell/picture-copy.bats).
           # libheif: libvips's reader of an AVIF or a HEIC, for an AVIF's
           # thumbnail in the same test.
           # rsync: kernel-modules-hook's commands, run around a kernel update in

@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 
-# Commons/picture-copy.sh, the one copy of a picture another program names
-# (Commons/Pictures.qml, notifications' files.sh): a regular file alone,
+# nova-picture-copy (src/shell/pictures), the one copy of a picture another
+# program names (Commons/Pictures.qml; notifications' files.sh, through
+# Commons/picture-copy.sh's copy): a regular file alone,
 # looked at without opening it and opened without waiting, 5 MiB at most
 # read within 1 s, a copy taking its place only whole, the user's alone to
 # read; a pipe, a link to one, a device, a file under a lease and a file too big
@@ -13,12 +14,26 @@
 # internet alone, 1 MiB at most within 3 s, following no redirect, and not
 # on a metered connection, nor one NetworkManager says nothing of: checked
 # against a server of the test's own on 127.0.0.1, with a certificate of
-# its own, which curl is told to trust (CURL_CA_BUNDLE) and the script, in
-# its source tree alone, to take (NOVA_PICTURE_TEST_ADDRESS), and no
-# network.
+# its own, which curl is told to trust (CURL_CA_BUNDLE) and the copier, a
+# debug build alone, to take (NOVA_PICTURE_TEST_ADDRESS), and no network.
+# How a header says a picture's size, and which addresses are on the
+# internet, are the crate's own tests (cargo test -p nova-picture-copy).
 
 load ../test_helper
 
+setup_file() {
+  if command -v cargo >/dev/null; then
+    (cd "$REPO_ROOT" && cargo build --quiet --package nova-picture-copy)
+  else
+    # Without cargo, a nova-picture-copy left in target/ would be of other
+    # code.
+    export NOVA_PICTURE_COPY_UNBUILT=1
+  fi
+}
+
+# The copier, a debug build: the one that takes the test's address.
+copier=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-picture-copy
+# What files.sh sources, whose copy runs nova-picture-copy from PATH.
 script=$REPO_ROOT/src/shell/Commons/picture-copy.sh
 
 # A PNG of one pixel.
@@ -38,9 +53,13 @@ teardown() {
 }
 
 setup() {
+  [[ -z ${NOVA_PICTURE_COPY_UNBUILT:-} ]] || needs "cargo, to build nova-picture-copy"
   setup_scratch
   local s=$SCRATCH/sent
-  mkdir -p "$s" "$SCRATCH/icons" "$SCRATCH/out"
+  mkdir -p "$s" "$SCRATCH/icons" "$SCRATCH/out" "$SCRATCH/copier"
+  # nova-picture-copy on PATH, as the shell has it in /usr/lib/nova/bin.
+  ln -s "$copier" "$SCRATCH/copier/nova-picture-copy"
+  export PATH=$SCRATCH/copier:$PATH
   base64 -d <<<"$png" >"$s/real.png"
   mkfifo "$s/pipe.png"
   ln -s "$s/pipe.png" "$s/link.png"
@@ -56,6 +75,8 @@ setup() {
   cat >"$SCRATCH/sandboxed" <<STUB
 #!/bin/bash
 { printf '%s ' "\$@"; awk '/^Max (file size|core file size|address space)/ { printf "%s ", \$(NF-2) }' /proc/self/limits; echo; } >>"$SCRATCH/sandboxed.log"
+# The limits of the copier that ran it, its parent.
+awk '/^Max (core file size|address space)/ { printf "%s ", \$(NF-2) } END { print "" }' /proc/\$PPID/limits >>"$SCRATCH/copier.limits"
 shift 2
 exec "\$@"
 STUB
@@ -72,7 +93,7 @@ is_png() {
 @test "a regular file that is a picture is copied, and a pipe, a link to one, a device, a file too big or none is not" {
   local s=$SCRATCH/sent o=$SCRATCH/out
   SECONDS=0
-  run bash "$script" file "$s/real.png" "$o/1" file "$s/pipe.png" "$o/2" file "$s/link.png" "$o/3" \
+  run "$copier" file "$s/real.png" "$o/1" file "$s/pipe.png" "$o/2" file "$s/link.png" "$o/3" \
     file /dev/zero "$o/4" file "$s/big.png" "$o/5" file "$s/most.png" "$o/6" file "$s/gone.png" "$o/7"
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf '%s\n' ok no no no no ok no)" ]
@@ -85,19 +106,78 @@ is_png() {
   [ "$output" = "$(printf '%s\n' 1 6)" ]
 }
 
+@test "hostile files get what any file gets: a sparse 10 GiB one none at once, a cut header no room, names with control characters their copy" {
+  local s=$SCRATCH/sent o=$SCRATCH/out
+  truncate -s 10G "$s/sparse.png"
+  printf '\x89PNG\r\n\x1a\n' | dd of="$s/sparse.png" conv=notrunc status=none
+  # Headers cut short: a PNG's signature without its IHDR, a JPEG's first
+  # three bytes, a GIF's six.
+  base64 -d <<<"$png" | head -c 12 >"$s/cut.png"
+  printf '\xff\xd8\xff' >"$s/cut.jpg"
+  printf 'GIF89a' >"$s/cut.gif"
+  # A name and a copy's name with a line's end, a tab and a terminal's
+  # escape in them, which no answer ever shows.
+  local odd=$'odd\n\tname\e[2J.png'
+  cp "$s/real.png" "$s/$odd"
+  SECONDS=0
+  run "$copier" file "$s/sparse.png" "$o/1" thumb 64 "$s/sparse.png" "$o/2" \
+    file "$s/cut.png" "$o/3" room 64 file "$s/cut.png" "$o/4" thumb 64 "$s/cut.png" "$o/5" thumb 64 "$s/cut.jpg" "$o/6" \
+    thumb 64 "$s/cut.gif" "$o/7" file "$s/$odd" "$o/$odd"
+  [ "$status" -eq 0 ]
+  # Kept as it is, a cut PNG is one Qt shows nothing of, as it would of a
+  # whole one that is broken; for a room, or as a thumbnail, its size is
+  # unknown and vips, which draws it, draws nothing.
+  [ "$output" = "$(printf '%s\n' no no ok no no no no ok)" ]
+  ((SECONDS < 5))
+  cmp "$o/3" "$s/cut.png"
+  cmp "$o/$odd" "$s/real.png"
+  # Those two alone, and nothing left of the jobs.
+  [ "$(find "$o" -mindepth 1 -printf x | wc -c)" -eq 2 ]
+}
+
+@test "a file swapped for a pipe as it is copied, again and again, is never opened as the pipe: each copy is the picture or none" {
+  local s=$SCRATCH/sent o=$SCRATCH/out i jobs=()
+  cp "$s/real.png" "$s/swap.png"
+  # Its name taken by the picture, then by a pipe, over and over, as the
+  # copier looks at it and opens what it looked at.
+  (
+    while :; do
+      /usr/bin/ln -f "$s/real.png" "$s/swap.a"
+      /usr/bin/mv -f "$s/swap.a" "$s/swap.png"
+      /usr/bin/mkfifo "$s/swap.b"
+      /usr/bin/mv -f "$s/swap.b" "$s/swap.png"
+    done
+  ) 2>/dev/null &
+  holder=$!
+  for ((i = 0; i < 200; i++)); do jobs+=(file "$s/swap.png" "$o/$i"); done
+  SECONDS=0
+  run timeout 30 "$copier" "${jobs[@]}"
+  kill "$holder"
+  wait "$holder" 2>/dev/null || true
+  holder=''
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 200 ]
+  ((SECONDS < 10))
+  # Every answer is ok or no, and every copy the whole picture.
+  [ -z "$(printf '%s\n' "${lines[@]}" | grep -vx -e ok -e no)" ]
+  for ((i = 0; i < 200; i++)); do
+    if [[ ${lines[i]} == ok ]]; then cmp "$o/$i" "$s/real.png"; else [ ! -e "$o/$i" ]; fi
+  done
+  # Nothing left of the jobs' folders.
+  [ -z "$(find "$o" -name '.copy.*')" ]
+}
+
 @test "a copy is of what was opened, and nothing waits: a pipe with a writer, a device and a file under a lease get none" {
   local s=$SCRATCH/sent
-  open() { bash -c 'source "$1"; shift; timeout 10 python3 -I -c "$PICTURE_OPEN" "$@"' _ "$script" "$@"; }
   # A pipe with a writer, which an open would not wait on: looked at, it is
   # no regular file, and nothing reads it.
   exec 4<>"$s/pipe.png"
   printf 'PNG' >&4
-  run open "$SCRATCH/out/x" 10 "$s/pipe.png"
-  [ "$status" -eq 1 ]
-  run open "$SCRATCH/out/y" 10 /dev/zero
-  [ "$status" -eq 1 ]
+  run timeout 10 "$copier" file "$s/pipe.png" "$SCRATCH/out/x" file /dev/zero "$SCRATCH/out/y" file /dev/null "$SCRATCH/out/n"
+  [ "$output" = "$(printf '%s\n' no no no)" ]
   [ ! -e "$SCRATCH/out/x" ]
   [ ! -e "$SCRATCH/out/y" ]
+  [ ! -e "$SCRATCH/out/n" ]
   run timeout 5 head -c 3 <&4
   exec 4<&-
   [ "$output" = PNG ]
@@ -119,18 +199,25 @@ time.sleep(60)' "$s/leased.png" "$SCRATCH/held" &
   done
   [ -e "$SCRATCH/held" ]
   local began=$EPOCHREALTIME
-  run bash "$script" file "$s/leased.png" "$SCRATCH/out/z" file "$s/real.png" "$SCRATCH/out/w"
+  run "$copier" file "$s/leased.png" "$SCRATCH/out/z" file "$s/real.png" "$SCRATCH/out/w"
   [ "$output" = "$(printf '%s\n' no ok)" ]
   # Refused at once, not at the end of the copy's second.
   (((${EPOCHREALTIME/./} - ${began/./}) / 1000 < 800))
-  # A regular file, and the first of several that is one.
-  run open "$SCRATCH/out/v" 100 "$s/gone.png" "$s/pipe.png" "$s/real.png"
-  [ "$status" -eq 0 ]
+  # A regular file, and the first of several that is one (an icon's: a
+  # pipe of its name first, the picture with an ending after).
+  mkdir "$SCRATCH/several"
+  mkfifo "$SCRATCH/several/app"
+  cp "$s/real.png" "$SCRATCH/several/app.png"
+  run timeout 10 "$copier" icon "$SCRATCH/gone:$SCRATCH/several" app "$SCRATCH/out/v"
+  [ "$output" = ok ]
   cmp "$SCRATCH/out/v" "$s/real.png"
-  # Its copy is made new: a link left where it goes is not followed.
+  # The copy takes the place of what is where it goes whole: a link left
+  # there is replaced, never followed.
   ln -s "$SCRATCH/elsewhere" "$SCRATCH/out/u"
-  run open "$SCRATCH/out/u" 100 "$s/real.png"
-  [ "$status" -ne 0 ]
+  run "$copier" file "$s/real.png" "$SCRATCH/out/u"
+  [ "$output" = ok ]
+  [ ! -L "$SCRATCH/out/u" ]
+  cmp "$SCRATCH/out/u" "$s/real.png"
   [ ! -e "$SCRATCH/elsewhere" ]
 }
 
@@ -142,7 +229,7 @@ time.sleep(60)' "$s/leased.png" "$SCRATCH/held" &
   printf 'not a picture\n' >"$s/words.png"
   printf '/* XPM */\nstatic char *x[] = { "1 1 1 1", "a c #ff0000", "a" };\n' >"$s/old.xpm"
   SECONDS=0
-  run bash "$script" file "$s/naming.svg" "$o/1" file "$s/svg-named.png" "$o/2" file "$s/naming.svgz" "$o/3" \
+  run "$copier" file "$s/naming.svg" "$o/1" file "$s/svg-named.png" "$o/2" file "$s/naming.svgz" "$o/3" \
     file "$s/huge.svg" "$o/4" file "$s/words.png" "$o/5" file "$s/old.xpm" "$o/6"
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf '%s\n' ok ok ok ok no ok)" ]
@@ -187,7 +274,7 @@ png_size() {
   truncate -s 67108865 "$s/huge.png"
   printf '\x89PNG\r\n\x1a\n' | dd of="$s/huge.png" conv=notrunc status=none
   SECONDS=0
-  run bash "$script" thumb 64 "$s/real.png" "$o/1" thumb 64 "$s/photo.png" "$o/2" thumb 64 "$s/naming.svg" "$o/3" \
+  run "$copier" thumb 64 "$s/real.png" "$o/1" thumb 64 "$s/photo.png" "$o/2" thumb 64 "$s/naming.svg" "$o/3" \
     thumb 64 "$s/drawn.png" "$o/4" thumb 64 "$s/pipe.png" "$o/5" thumb 64 "$s/link.png" "$o/6" thumb 64 "$s/huge.png" "$o/7" \
     thumb 1000 "$s/photo.png" "$o/8" thumb 0 "$s/real.png" "$o/9" thumb 5000 "$s/real.png" "$o/10" thumb x "$s/real.png" "$o/11"
   [ "$status" -eq 0 ]
@@ -213,7 +300,7 @@ png_size() {
   # sooner than vips would draw it, so it is kept as it is. A room of 700
   # px is smaller: drawn, by vips in the sandbox.
   noise "$s/photo.png" 1500 1400
-  run bash "$script" thumb 750 "$s/photo.png" "$o/1" thumb 700 "$s/photo.png" "$o/2"
+  run "$copier" thumb 750 "$s/photo.png" "$o/1" thumb 700 "$s/photo.png" "$o/2"
   [ "$output" = "$(printf '%s\n' ok ok)" ]
   cmp "$o/1" "$s/photo.png"
   [ "$(png_size "$o/2")" = "700 653" ]
@@ -230,7 +317,7 @@ png_size() {
 import struct, sys, zlib
 def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 100000, 100000, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"\0" * 300)) + chunk(b"IEND", b""))' "$s/bomb.png"
-  run bash "$script" room 64 file "$s/photo.png" "$o/1" room 64 file "$s/real.png" "$o/2" room 64 file "$s/bomb.png" "$o/3" \
+  run "$copier" room 64 file "$s/photo.png" "$o/1" room 64 file "$s/real.png" "$o/2" room 64 file "$s/bomb.png" "$o/3" \
     room 64 file "$s/naming.svg" "$o/4" room 64 icon "$i" app "$o/5" room 300 file "$s/photo.png" "$o/6" \
     room 0 file "$s/real.png" "$o/7" room 4097 file "$s/real.png" "$o/8" room x icon "$i" app "$o/9"
   [ "$output" = "$(printf '%s\n' ok ok no ok ok ok no no no)" ]
@@ -242,7 +329,7 @@ open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(
   [ "$(png_size "$o/5")" = "64 43" ]
   cmp "$o/6" "$s/photo.png"
   # The room is the next job's alone: the job after it has none.
-  run bash "$script" room 64 file "$s/photo.png" "$o/10" file "$s/photo.png" "$o/11"
+  run "$copier" room 64 file "$s/photo.png" "$o/10" file "$s/photo.png" "$o/11"
   [ "$output" = "$(printf '%s\n' ok ok)" ]
   [ "$(png_size "$o/10")" = "64 43" ]
   cmp "$o/11" "$s/photo.png"
@@ -266,7 +353,7 @@ row = b"\0" * (1 + 3 * w)
 data = b"".join(pack.compress(row) for _ in range(h)) + pack.flush()
 open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", data) + chunk(b"IEND", b""))' "$s/black.png"
   (($(stat -c%s "$s/black.png") < 200000))
-  run bash "$script" thumb 1000 "$s/black.png" "$o/1"
+  run "$copier" thumb 1000 "$s/black.png" "$o/1"
   [ "$output" = ok ]
   [ "$(png_size "$o/1")" = "1000 1000" ]
   run cmp -s "$o/1" "$s/black.png"
@@ -285,7 +372,7 @@ open(d + "/bomb.png", "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.p
 open(d + "/bomb.bmp", "wb").write(b"BM" + struct.pack("<IHHI", 300, 0, 0, 54) + struct.pack("<IiiHHIIiiII", 40, 70000, 70000, 1, 24, 0, 0, 2835, 2835, 0, 0) + b"\0" * 246)
 open(d + "/bomb.jpg", "wb").write(b"\xff\xd8\xff\xe0" + struct.pack(">H", 16) + b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0" + b"\xff\xc0" + struct.pack(">HBHHB", 17, 8, 65500, 65500, 3) + b"\x01\x11\0\x02\x11\0\x03\x11\0" + b"\0" * 200 + b"\xff\xd9")' "$s"
   started=$(date +%s%N)
-  run bash "$script" thumb 64 "$s/bomb.png" "$o/1" thumb 64 "$s/bomb.bmp" "$o/2" thumb 64 "$s/bomb.jpg" "$o/3"
+  run "$copier" thumb 64 "$s/bomb.png" "$o/1" thumb 64 "$s/bomb.bmp" "$o/2" thumb 64 "$s/bomb.jpg" "$o/3"
   took=$((($(date +%s%N) - started) / 1000000))
   [ "$output" = "$(printf '%s\n' no no no)" ]
   ((took < 1500))
@@ -309,7 +396,7 @@ hidden = body(20000, 20000)
 open(sys.argv[1] + "/desync.jpg", "wb").write(b"\xff\xd8\xff\x00" + struct.pack(">H", len(hidden) + 2) + hidden + body(8, 8))
 open(sys.argv[1] + "/small.jpg", "wb").write(b"\xff\xd8" + body(8, 8))' "$s"
   vips black "$s/made.jpg" 40 30 2>/dev/null
-  run bash "$script" thumb 64 "$s/desync.jpg" "$o/1" thumb 64 "$s/small.jpg" "$o/2" thumb 64 "$s/made.jpg" "$o/3"
+  run "$copier" thumb 64 "$s/desync.jpg" "$o/1" thumb 64 "$s/small.jpg" "$o/2" thumb 64 "$s/made.jpg" "$o/3"
   run cmp -s "$o/1" "$s/desync.jpg"
   [ "$status" -ne 0 ]
   cmp "$o/2" "$s/small.jpg"
@@ -331,7 +418,7 @@ def gif(fw, fh, x):
 open(sys.argv[1] + "/past.gif", "wb").write(gif(20000, 20000, 0))
 open(sys.argv[1] + "/moved.gif", "wb").write(gif(16, 16, 1))' "$s"
   vips black "$s/made.gif" 40 30 2>/dev/null
-  run bash "$script" thumb 64 "$s/past.gif" "$o/1" thumb 64 "$s/moved.gif" "$o/2" thumb 64 "$s/made.gif" "$o/3"
+  run "$copier" thumb 64 "$s/past.gif" "$o/1" thumb 64 "$s/moved.gif" "$o/2" thumb 64 "$s/made.gif" "$o/3"
   run cmp -s "$o/1" "$s/past.gif"
   [ "$status" -ne 0 ]
   run cmp -s "$o/2" "$s/moved.gif"
@@ -348,10 +435,7 @@ open(sys.argv[1] + "/moved.gif", "wb").write(gif(16, 16, 1))' "$s"
   # XPM: past twice the room, it gets none.
   printf '/* XPM */\nstatic char *s = "4000 4000 1 1";\nstatic char *x[] = {\n"1 1 1 1",\n"1 c #ff0000",\n"1"};\n' >"$s/first.xpm"
   printf '/* XPM */\nstatic char *x[] = { "1 1 1 1", "a c #ff0000", "a" };\n' >"$s/old.xpm"
-  run bash -c 'source "$1"; for f in "${@:2}"; do python3 -I -c "$PICTURE_SIZE" "$f" || echo unknown; done' _ "$script" \
-    "$s/first.xpm" "$s/old.xpm"
-  [ "$output" = "$(printf '%s\n' '4000 4000' '1 1')" ]
-  run bash "$script" thumb 64 "$s/first.xpm" "$o/1" thumb 64 "$s/old.xpm" "$o/2"
+  run "$copier" thumb 64 "$s/first.xpm" "$o/1" thumb 64 "$s/old.xpm" "$o/2"
   [ "$output" = "$(printf '%s\n' no ok)" ]
   cmp "$o/2" "$s/old.xpm"
 }
@@ -366,7 +450,7 @@ for name, w, h in (("big", 800, 600), ("small", 100, 100)):
     row = (w * 3 + 3) // 4 * 4
     data = b"\x80" * row * h
     open("%s/%s.bmp" % (sys.argv[1], name), "wb").write(b"BM" + struct.pack("<IHHI", 54 + len(data), 0, 0, 54) + struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(data), 2835, 2835, 0, 0) + data)' "$s"
-  run bash "$script" thumb 64 "$s/big.bmp" "$o/1" thumb 64 "$s/small.bmp" "$o/2"
+  run "$copier" thumb 64 "$s/big.bmp" "$o/1" thumb 64 "$s/small.bmp" "$o/2"
   if vipsheader "$s/big.bmp" >/dev/null 2>&1; then
     [ "$output" = "$(printf '%s\n' ok ok)" ]
     [ "$(png_size "$o/1")" = "64 48" ]
@@ -384,7 +468,7 @@ for name, w, h in (("big", 800, 600), ("small", 100, 100)):
   local s=$SCRATCH/sent o=$SCRATCH/out
   vips -l foreign 2>/dev/null | grep -q '(heifload)' || needs libheif
   base64 -d <<<"$avif" >"$s/photo.avif"
-  run bash "$script" thumb 64 "$s/photo.avif" "$o/1" thumb 1000 "$s/photo.avif" "$o/2"
+  run "$copier" thumb 64 "$s/photo.avif" "$o/1" thumb 1000 "$s/photo.avif" "$o/2"
   [ "$output" = "$(printf '%s\n' ok ok)" ]
   # Never kept as it is, whatever its size: Qt may read no AVIF.
   [ "$(png_size "$o/1")" = "64 43" ]
@@ -406,10 +490,15 @@ for turn in (1, 3, 6, 8):
     with open("%s/turned-%d.jpg" % (sys.argv[1], turn), "wb") as out:
         out.write(plain[:2] + b"\xff\xe1" + struct.pack(">H", len(app1) + 2) + app1 + plain[2:] + b"\x00" * 300000)
 ' "$s"
-  run bash -c 'source "$1"; for turn in 1 3 6 8; do python3 -I -c "$PICTURE_SIZE" "$2/turned-$turn.jpg"; done' _ "$script" "$s"
-  [ "$output" = "$(printf '%s\n' '400 200' '400 200' '400 200' '400 200')" ]
+  # Each says it is 400 by 200, past its EXIF: in a room of 200 px, 4 times
+  # whose square it is under, kept as it is.
   for turn in 1 3 6 8; do
-    run bash "$script" thumb 64 "$s/turned-$turn.jpg" "$o/$turn"
+    run "$copier" thumb 200 "$s/turned-$turn.jpg" "$o/kept-$turn"
+    [ "$output" = ok ]
+    cmp "$o/kept-$turn" "$s/turned-$turn.jpg"
+  done
+  for turn in 1 3 6 8; do
+    run "$copier" thumb 64 "$s/turned-$turn.jpg" "$o/$turn"
     [ "$output" = ok ]
   done
   [ "$(png_size "$o/1") $(png_size "$o/3") $(png_size "$o/6") $(png_size "$o/8")" = "64 32 64 32 32 64 32 64" ]
@@ -428,7 +517,7 @@ for turn in (1, 3, 6, 8):
   chmod 600 "$s/key"
   ln -s "$s/key" "$s/key.png"
   rmdir "$o"
-  run bash -c 'umask 022; bash "$@"' _ "$script" clear "$o" file "$s/real.png" "$o/1" file "$s/key.png" "$o/2" file "$s/naming.svg" "$o/3"
+  run bash -c 'umask 022; "$@"' _ "$copier" clear "$o" file "$s/real.png" "$o/1" file "$s/key.png" "$o/2" file "$s/naming.svg" "$o/3"
   [ "$output" = "$(printf '%s\n' ok ok ok)" ]
   [ "$(stat -c %a "$o" "$o/1" "$o/2" "$o/3" | paste -sd ' ')" = "700 600 600 600" ]
   # Sourced, as files.sh does, under the caller's umask.
@@ -444,7 +533,7 @@ for turn in (1, 3, 6, 8):
   mkfifo "$i/piped.png"
   cp "$SCRATCH/sent/real.png" "$i/piped.svg"
   cp "$SCRATCH/sent/real.png" "$SCRATCH/sent/escape.png"
-  run bash "$script" icon "/nowhere:$i" app "$o/1" icon "$i" other "$o/2" icon "$i" piped "$o/3" \
+  run "$copier" icon "/nowhere:$i" app "$o/1" icon "$i" other "$o/2" icon "$i" piped "$o/3" \
     icon "$i" ../sent/escape "$o/4" icon "relative:$i" missing "$o/5"
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf '%s\n' ok ok ok no no)" ]
@@ -458,7 +547,7 @@ for turn in (1, 3, 6, 8):
   printf 'old' >"$o/9"
   mkdir "$o/.copy.left"
   printf 'old' >"$o/.copy.left/read"
-  run bash "$script" clear "$o" file "$SCRATCH/sent/real.png" "$o/1" drop "$o/1"
+  run "$copier" clear "$o" file "$SCRATCH/sent/real.png" "$o/1" drop "$o/1"
   [ "$status" -eq 0 ]
   [ "$output" = ok ]
   run ls -A "$o"
@@ -499,17 +588,6 @@ for turn in (1, 3, 6, 8):
   [ "$status" -eq 0 ]
   [ "$(ls -A "$i")" = 1-2-image ]
   [ "$(stat -c %a "$i" "$i/1-2-image" | paste -sd ' ')" = "700 600" ]
-}
-
-@test "only an address on the internet is fetched from: not this computer's, a private network's, nor one inside another" {
-  run bash -c 'source "$1"; for host in "${@:2}"; do python3 -I -c "$PICTURE_PUBLIC" "$host" 443 || echo "no $host"; done' _ "$script" \
-    127.0.0.1 ::1 0.0.0.0 10.1.2.3 172.16.0.1 192.168.1.1 169.254.169.254 100.64.0.1 fd00::1 fe80::1 \
-    ::ffff:127.0.0.1 64:ff9b::7f00:1 192.0.2.1 224.0.0.251 233.252.0.1 ff0e::1 fec0::1 ::8.8.8.8 ::7f00:1 \
-    ::ffff:0:127.0.0.1 ::ffff:0:8.8.8.8 8.8.8.8 2606:4700:4700::1111 ::ffff:8.8.8.8
-  [ "$output" = "$(printf '%s\n' 'no 127.0.0.1' 'no ::1' 'no 0.0.0.0' 'no 10.1.2.3' 'no 172.16.0.1' 'no 192.168.1.1' \
-    'no 169.254.169.254' 'no 100.64.0.1' 'no fd00::1' 'no fe80::1' 'no ::ffff:127.0.0.1' 'no 64:ff9b::7f00:1' 'no 192.0.2.1' \
-    'no 224.0.0.251' 'no 233.252.0.1' 'no ff0e::1' 'no fec0::1' 'no ::8.8.8.8' 'no ::7f00:1' \
-    'no ::ffff:0:127.0.0.1' 'no ::ffff:0:8.8.8.8' 8.8.8.8 2606:4700:4700::1111 ::ffff:8.8.8.8)" ]
 }
 
 # A server on 127.0.0.1, https on $https and plain http on $http, with a
@@ -635,7 +713,7 @@ asked() {
 @test "a cover at an https address is fetched into a copy of its own, when it is a picture, following no redirect" {
   serve
   local u=https://127.0.0.1:$https o=$SCRATCH/out
-  run bash -c 'umask 022; bash "$@"' _ "$script" web "$u/good.png" "$o/1" web "$u/naming.svg" "$o/2" \
+  run bash -c 'umask 022; "$@"' _ "$copier" web "$u/good.png" "$o/1" web "$u/naming.svg" "$o/2" \
     web "$u/moved" "$o/3" web "http://127.0.0.1:$http/good.png" "$o/4" web "$u/to-http" "$o/5" web "$u/to-file" "$o/6" \
     web "$u/page" "$o/7" web "$u/gone" "$o/8" web "file://$SCRATCH/server/good.png" "$o/9" \
     web "https://user@127.0.0.1:$https/good.png" "$o/10"
@@ -655,7 +733,7 @@ asked() {
 @test "a cover fetched for a room is kept by its pixels, as a thumbnail is" {
   serve
   local u=https://127.0.0.1:$https o=$SCRATCH/out
-  run bash "$script" room 64 web "$u/photo.png" "$o/1" room 64 web "$u/good.png" "$o/2" room 32 web "$u/naming.svg" "$o/3" \
+  run "$copier" room 64 web "$u/photo.png" "$o/1" room 64 web "$u/good.png" "$o/2" room 32 web "$u/naming.svg" "$o/3" \
     web "$u/photo.png" "$o/4" room 0 web "$u/good.png" "$o/5"
   [ "$output" = "$(printf '%s\n' ok ok ok ok no)" ]
   [ "$(png_size "$o/1")" = "64 43" ]
@@ -667,12 +745,12 @@ asked() {
 @test "a cover bigger than 1 MiB is refused, said or not, and one that does not come within 3 s" {
   serve
   local u=https://127.0.0.1:$https o=$SCRATCH/out began took
-  run bash "$script" web "$u/big" "$o/1" web "$u/endless" "$o/2"
+  run "$copier" web "$u/big" "$o/1" web "$u/endless" "$o/2"
   [ "$output" = "$(printf '%s\n' no no)" ]
   # curl let go of the endless one at 1 MiB: it never read the 64 MiB.
   [ "$(asked '/endless let go')" -eq 1 ]
   began=$EPOCHREALTIME
-  run bash "$script" web "$u/slow" "$o/3" web "$u/good.png" "$o/4"
+  run "$copier" web "$u/slow" "$o/3" web "$u/good.png" "$o/4"
   took=$(((${EPOCHREALTIME/./} - ${began/./}) / 1000))
   [ "$output" = "$(printf '%s\n' no ok)" ]
   # Cut at 3 s, not at the 10 s the server would take.
@@ -685,34 +763,29 @@ asked() {
   serve
   local o=$SCRATCH/out
   # Without the test's word, its own server is this computer's.
-  run env -u NOVA_PICTURE_TEST_ADDRESS bash "$script" web "https://127.0.0.1:$https/good.png" "$o/1" \
+  run env -u NOVA_PICTURE_TEST_ADDRESS "$copier" web "https://127.0.0.1:$https/good.png" "$o/1" \
     web "https://localhost:$https/good.png" "$o/2" web "https://[::1]:$https/good.png" "$o/3"
   [ "$output" = "$(printf '%s\n' no no no)" ]
   # NetworkManager says the connection is metered, or says nothing.
   printf '#!/bin/sh\necho "u 1"\n' >"$SCRATCH/bin/busctl"
-  run bash "$script" web "https://127.0.0.1:$https/good.png" "$o/4"
+  run "$copier" web "https://127.0.0.1:$https/good.png" "$o/4"
   [ "$output" = no ]
   printf '#!/bin/sh\nexit 1\n' >"$SCRATCH/bin/busctl"
-  run bash "$script" web "https://127.0.0.1:$https/good.png" "$o/5"
+  run "$copier" web "https://127.0.0.1:$https/good.png" "$o/5"
   [ "$output" = no ]
   [ "$(asked /good.png)" -eq 0 ]
-  # The test's word is taken by the script in its source tree alone: a copy
-  # of it elsewhere, as installed, fetches nothing from this computer.
-  printf '#!/bin/sh\necho "u 2"\n' >"$SCRATCH/bin/busctl"
-  mkdir -p "$SCRATCH/installed/Commons"
-  cp "$script" "$SCRATCH/installed/Commons/"
-  run bash "$SCRATCH/installed/Commons/picture-copy.sh" web "https://127.0.0.1:$https/good.png" "$o/6"
-  [ "$output" = no ]
-  [ "$(asked /good.png)" -eq 0 ]
+  # The test's word is taken by a debug build alone, never by the release
+  # build the package installs: the crate's tests pin that
+  # (the_tests_address_is_never_taken_by_a_release_build).
   run ls -A "$o"
   [ "$output" = "" ]
 }
 
-@test "python, librsvg and vips read and draw with their memory capped, and dump no core" {
+@test "the copier, librsvg and vips read and draw with their memory capped, and dump no core" {
   local s=$SCRATCH/sent o=$SCRATCH/out cmd
   # Stand-ins that note the limits they run under, then run the real one.
   mkdir -p "$SCRATCH/bin"
-  for cmd in python3 rsvg-convert; do
+  for cmd in rsvg-convert; do
     cat >"$SCRATCH/bin/$cmd" <<STUB
 #!/bin/sh
 { printf '%s ' $cmd; awk '/^Max (core file size|address space)/ { printf "%s ", \$(NF-2) }' /proc/self/limits; echo; } >>"$SCRATCH/limits"
@@ -723,13 +796,16 @@ STUB
   noise "$s/photo.png" 600 400
   # An SVG whose pattern, drawn, would take some 3 GB.
   printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" width="512" height="512"><pattern id="p" patternUnits="userSpaceOnUse" width="60" height="60"><rect width="60" height="60" fill="red"/></pattern><rect width="1" height="1" fill="url(#p)"/></svg>\n' >"$s/pattern.svg"
-  run env PATH="$SCRATCH/bin:$PATH" bash "$script" file "$s/real.png" "$o/1" file "$s/naming.svg" "$o/2" thumb 64 "$s/photo.png" "$o/3" \
+  run env PATH="$SCRATCH/bin:$PATH" "$copier" file "$s/real.png" "$o/1" file "$s/naming.svg" "$o/2" thumb 64 "$s/photo.png" "$o/3" \
     file "$s/pattern.svg" "$o/4"
   [ "$output" = "$(printf '%s\n' ok ok ok no)" ]
-  # Every run of each was capped: python at 256 MiB, librsvg at 1 GiB, and
-  # vips's sandbox at 1 GiB, its files at 64 MiB.
+  # Every run of each was capped: the copier, which reads and checks each
+  # picture, at 256 MiB, librsvg at 1 GiB, and vips's sandbox at 1 GiB, its
+  # files at 64 MiB.
   run sort -u "$SCRATCH/limits"
-  [ "$output" = "$(printf '%s\n' 'python3 0 268435456 ' 'rsvg-convert 0 1073741824 ')" ]
+  [ "$output" = 'rsvg-convert 0 1073741824 ' ]
+  run sort -u "$SCRATCH/copier.limits"
+  [ "$output" = '0 268435456 ' ]
   # vips once, librsvg twice, each in the sandbox.
   [ "$(wc -l <"$SCRATCH/sandboxed.log")" -eq 3 ]
   [ "$(awk '{ print $(NF-2), $(NF-1), $NF }' "$SCRATCH/sandboxed.log" | sort -u)" = "67108864 0 1073741824" ]
@@ -737,7 +813,7 @@ STUB
 
 @test "librsvg draws in the sandbox too, and what it draws is taken only at the size asked for" {
   local s=$SCRATCH/sent o=$SCRATCH/out
-  run bash "$script" file "$s/naming.svg" "$o/1" thumb 64 "$s/naming.svg" "$o/2"
+  run "$copier" file "$s/naming.svg" "$o/1" thumb 64 "$s/naming.svg" "$o/2"
   [ "$output" = "$(printf '%s\n' ok ok)" ]
   is_png "$o/1"
   is_png "$o/2" 64
@@ -751,7 +827,7 @@ STUB
   mkdir -p "$SCRATCH/bin"
   printf '#!/bin/sh\nexec /usr/bin/cat %q\n' "$s/huge.png" >"$SCRATCH/bin/rsvg-convert"
   chmod +x "$SCRATCH/bin/rsvg-convert"
-  run env PATH="$SCRATCH/bin:$PATH" bash "$script" file "$s/naming.svg" "$o/3" thumb 64 "$s/naming.svg" "$o/4"
+  run env PATH="$SCRATCH/bin:$PATH" "$copier" file "$s/naming.svg" "$o/3" thumb 64 "$s/naming.svg" "$o/4"
   [ "$output" = "$(printf '%s\n' no no)" ]
   [ "$(ls -A "$o")" = "$(printf '%s\n' 1 2)" ]
 }
@@ -761,21 +837,28 @@ STUB
   # A proxy that is not there: curl, sent to it, would get no cover, and a
   # proxy that is would be sent the host's name to look up as it pleases.
   run env https_proxy=http://127.0.0.1:1 HTTPS_PROXY=http://127.0.0.1:1 ALL_PROXY=http://127.0.0.1:1 all_proxy=http://127.0.0.1:1 \
-    bash "$script" web "https://127.0.0.1:$https/good.png" "$SCRATCH/out/1"
+    "$copier" web "https://127.0.0.1:$https/good.png" "$SCRATCH/out/1"
   [ "$output" = ok ]
   [ "$(asked /good.png)" -eq 1 ]
 }
 
-@test "a decoder that will not end when told is killed a second later" {
-  local s=$SCRATCH/sent o=$SCRATCH/out
+@test "a decoder that will not end when told is killed at its time, with what it started" {
+  local s=$SCRATCH/sent o=$SCRATCH/out pid
   mkdir -p "$SCRATCH/bin"
-  # librsvg as one that ignores SIGTERM.
-  printf '#!/bin/sh\ntrap "" TERM\nwhile :; do /usr/bin/sleep 1; done\n' >"$SCRATCH/bin/rsvg-convert"
+  # librsvg as one that ignores SIGTERM, and starts a process of its own.
+  printf '#!/bin/sh\ntrap "" TERM\necho $$ >>"%s"\n/usr/bin/sleep 30 &\necho $! >>"%s"\nwhile :; do /usr/bin/sleep 1; done\n' \
+    "$SCRATCH/decoders" "$SCRATCH/decoders" >"$SCRATCH/bin/rsvg-convert"
   chmod +x "$SCRATCH/bin/rsvg-convert"
   SECONDS=0
-  run timeout -k 1 20 env PATH="$SCRATCH/bin:$PATH" bash "$script" file "$s/naming.svg" "$o/1" file "$s/real.png" "$o/2"
+  run timeout -k 1 20 env PATH="$SCRATCH/bin:$PATH" "$copier" file "$s/naming.svg" "$o/1" file "$s/real.png" "$o/2"
   [ "$output" = "$(printf '%s\n' no ok)" ]
   ((SECONDS < 5))
+  # Neither the decoder nor the sleep it started is left (gone, or dead and
+  # not yet reaped).
+  [ "$(wc -l <"$SCRATCH/decoders")" -eq 2 ]
+  while read -r pid; do
+    [[ ! -e /proc/$pid/stat || $(awk '{ print $3 }' "/proc/$pid/stat" 2>/dev/null) == Z ]] || { kill -KILL "$pid"; false; }
+  done <"$SCRATCH/decoders"
 }
 
 @test "what vips leaves is taken only as a PNG of the room's size, made within 3 s: a link, an SVG, a huge PNG or a vips that hangs get none" {
@@ -807,7 +890,7 @@ STUB
   for mode in link svg huge stuck; do
     echo "$mode" >"$SCRATCH/mode"
     began=$EPOCHREALTIME
-    run timeout -k 1 10 env PATH="$SCRATCH/bin:$PATH" bash "$script" thumb 64 "$s/photo.png" "$o/$mode"
+    run timeout -k 1 10 env PATH="$SCRATCH/bin:$PATH" "$copier" thumb 64 "$s/photo.png" "$o/$mode"
     took=$(((${EPOCHREALTIME/./} - ${began/./}) / 1000))
     echo "$mode: $output in $took ms"
     [ "$output" = no ]
@@ -875,12 +958,12 @@ STUB
     "$home" "$SCRATCH/key" "$key" "$SCRATCH/vipsthumbnail" >"$SCRATCH/outside"
   chmod +x "$SCRATCH/in-sandbox" "$SCRATCH/outside"
   noise "$s/photo.png" 600 400
-  run env NOVA_SANDBOXED="$SCRATCH/outside" bash "$script" thumb 64 "$s/photo.png" "$o/1"
+  run env NOVA_SANDBOXED="$SCRATCH/outside" "$copier" thumb 64 "$s/photo.png" "$o/1"
   [ "$output" = no ]
   [ "$(cat "$SCRATCH/tried")" = "read=yes net=yes" ]
   [ "$(cat "$SCRATCH/connected")" = connected ]
   : >"$SCRATCH/connected"
-  run env NOVA_SANDBOXED="$SCRATCH/in-sandbox" bash "$script" thumb 64 "$s/photo.png" "$o/2"
+  run env NOVA_SANDBOXED="$SCRATCH/in-sandbox" "$copier" thumb 64 "$s/photo.png" "$o/2"
   [ "$output" = ok ]
   [ "$(png_size "$o/2")" = "7 5" ]
   [ ! -s "$SCRATCH/connected" ]

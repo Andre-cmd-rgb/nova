@@ -37,7 +37,7 @@ trap 'rm -rf "$work"' EXIT
 part=$work/picture.png
 sandboxed() { timeout -k 1 10 "${NOVA_SANDBOXED:-/usr/lib/nova/bin/nova-sandboxed}" "$file" "$work" "$@" 2>/dev/null || return 1; }
 # The same, its address space capped at 1 GiB and no core dump, as
-# Commons/picture-copy.sh caps libvips: a picture that says it is huge is
+# nova-picture-copy caps libvips: a picture that says it is huge is
 # refused rather than take gigabytes.
 capped() {
   timeout -k 1 10 prlimit --as=1073741824 --core=0 -- "${NOVA_SANDBOXED:-/usr/lib/nova/bin/nova-sandboxed}" "$file" "$work" "$@" \

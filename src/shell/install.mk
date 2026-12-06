@@ -11,6 +11,9 @@
 # nova-shell, which calls a function of the running shell for scripts, keys
 # and the shell itself, is a program of its own (ipc/, Rust too): it speaks
 # Quickshell's IPC itself rather than start a Quickshell for each call.
+# nova-picture-copy (pictures/, Rust, the same workspace) makes every copy of
+# a picture another program names that the shell loads (Commons/Pictures.qml,
+# Commons/picture-copy.sh), found on PATH in $(NOVA_BIN).
 
 INSTALL_TARGETS += install-shell
 QML_DIRS        += src/shell
@@ -38,3 +41,4 @@ install-shell:
 	install -Dm644 src/shell/plugins/calculator/nova-calculator.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/nova-calculator.svg
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/libnova_shell_alloc.so $(DESTDIR)$(NOVA_LIB)/libnova_shell_alloc.so
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-shell $(DESTDIR)$(NOVA_BIN)/nova-shell
+	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-picture-copy $(DESTDIR)$(NOVA_BIN)/nova-picture-copy

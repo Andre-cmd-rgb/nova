@@ -18,7 +18,7 @@
 # count. Both paths are absolute; <folder> is best a new, empty one, made for
 # this run. Quick Look's pictures (plugins/preview/bin/thumb), the shell's
 # copies of large pictures and of SVGs, the pickers' thumbnails among them
-# (Commons/picture-copy.sh), the App Center's screenshots (nova-apps-shots)
+# (nova-picture-copy), the App Center's screenshots (nova-apps-shots)
 # and the background picker's thumbnails (nova-theme) are made so, as GNOME's
 # thumbnailers are.
 #

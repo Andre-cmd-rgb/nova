@@ -169,6 +169,10 @@ chmod +x "$work/default/hyprctl"
 # tests/unit/shell/picture-copy.bats.
 printf '#!/bin/sh\nshift 2\nexec "$@"\n' >"$work/default/nova-sandboxed"
 chmod +x "$work/default/nova-sandboxed"
+# The shell's copies of pictures (Commons/Pictures.qml, the toasts'
+# files.sh) are made by the tree's own nova-picture-copy, found on PATH as
+# the shell finds it in /usr/lib/nova/bin.
+ln -s "$root/usr/lib/nova/bin/nova-picture-copy" "$work/default/nova-picture-copy"
 for d in Commons Ui services plugins; do ln -s "$root/usr/share/nova/shell/$d" "$work/shell/$d"; done
 # What tests share (lib/Waiter.qml, a wait for a condition), beside each.
 ln -s "$here/lib" "$work/shell/lib"

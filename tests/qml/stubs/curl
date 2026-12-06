@@ -1,6 +1,6 @@
 #!/bin/sh
-# curl as Commons/picture-copy.sh fetches a player's cover with it, with no
-# network: https://1.1.1.1/<name> (an address on the internet, as the script
+# curl as nova-picture-copy fetches a player's cover with it, with no
+# network: https://1.1.1.1/<name> (an address on the internet, as the copier
 # fetches from no other, never reached) is the file $HOME/web/<name>,
 # written where --output says, with 200 for its answer; one with no file is
 # a 404.
