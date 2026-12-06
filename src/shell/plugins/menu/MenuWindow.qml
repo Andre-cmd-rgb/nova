@@ -17,6 +17,7 @@ PanelWindow {
   readonly property MenuLook look: MenuLook {}
   readonly property alias card: card
   readonly property alias question: question
+  readonly property alias list: list
 
   visible: menu.opened && menu.ready
   anchors { top: true; bottom: true; left: true; right: true }
@@ -68,13 +69,39 @@ PanelWindow {
     return room
   }
 
-  // The list takes <rows> from its top. Rows put back into a list still
-  // scrolled are laid out from where it was scrolled to, and its origin
-  // would move that far on with each new list.
+  // The list takes <rows> from its top. It is changed, not made again: a
+  // row listed before, the same row by MenuModel.rowIds, keeps its delegate
+  // (its icon read, nothing made anew), moved to its place and its text
+  // changed where that changed; a row gone is taken out, a new one put in.
+  // Each key typed into a search was a whole new list, every row made
+  // again. Rows put back into a list still scrolled are laid out from where
+  // it was scrolled to, and its origin would move that far on with each new
+  // list.
   function show(rows) {
-    shown.clear()
+    const ids = MenuModel.rowIds(rows)
+    const listed = new Set(ids)
+    for (let i = shown.count - 1; i >= 0; i--) {
+      if (listed.has(shownIds[i])) continue
+      shown.remove(i)
+      shownIds.splice(i, 1)
+    }
+    for (let i = 0; i < rows.length; i++) {
+      if (shownIds[i] === ids[i]) {
+        const row = shown.get(i)
+        for (const role in rows[i]) if (row[role] !== rows[i][role]) shown.setProperty(i, role, rows[i][role])
+        continue
+      }
+      const from = shownIds.indexOf(ids[i], i + 1)
+      if (from < 0) {
+        shown.insert(i, rows[i])
+        shownIds.splice(i, 0, ids[i])
+      } else {
+        shown.move(from, i, 1)
+        shownIds.splice(i, 0, shownIds.splice(from, 1)[0])
+        i -= 1
+      }
+    }
     list.contentY = list.originY
-    if (rows.length > 0) shown.append(rows)
   }
 
   // Scrolls the cursor's row into view with the next row's peek past it,
@@ -99,6 +126,8 @@ PanelWindow {
   }
 
   ListModel { id: shown }
+  // The rows' ids (MenuModel.rowIds), as <shown> has them.
+  property var shownIds: []
 
   Rectangle {
     anchors.fill: parent
