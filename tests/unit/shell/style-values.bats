@@ -73,6 +73,23 @@ Item {
   }
 }
 EOF
+  # The same under the modules' names, as a panel that imports qs.Ui as Ui
+  # writes them: a Pill in a window of its own (found, both), and a card
+  # in a PillWindow (not).
+  cat >"$SCRATCH/shell/plugins/a/Named.qml" <<'EOF'
+Item {
+  onShownChanged: Commons.Bottom.claim("weather", 0)
+  PanelWindow {
+    Ui.Pill { rowWidth: row.implicitWidth }
+  }
+}
+EOF
+  cat >"$SCRATCH/shell/plugins/a/Card.qml" <<'EOF'
+Item {
+  onShownChanged: Bottom.claim("card", 0)
+  Ui.PillWindow { rowWidth: row.implicitWidth }
+}
+EOF
   # The PillWindow itself holds the Pill.
   cat >"$SCRATCH/shell/Ui/PillWindow.qml" <<'EOF'
 PanelWindow {
@@ -155,6 +172,8 @@ EOF
   teardown_scratch
   [ "$status" -eq 0 ]
   diff <(printf '%s\n' "$output" | cut -d: -f1-3) - <<'EOF'
+plugins/a/Named.qml:4: pill
+plugins/a/Named.qml:2: pill
 plugins/a/Old.qml:4: pill
 plugins/a/Old.qml:2: pill
 plugins/a/View.qml:3: type

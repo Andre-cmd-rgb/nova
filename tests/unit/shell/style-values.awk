@@ -369,9 +369,10 @@ FILENAME ~ /(^|\/)Commons\/Style\.qml$/ { next }
   allowed = meant || raw ~ /\/\/[ \t]*style-values:/
   meant = raw ~ /^[ \t]*\/\/[ \t]*style-values:/
 
-  if (line ~ /(^|[^A-Za-z0-9_.])Bottom\.claim\(/ && !claimed) claimed = FNR
-  if (line ~ /(^|[^A-Za-z0-9_.])PillWindow[ \t]*\{/) pilled = 1
-  if (!pillWindowFile() && line ~ /(^|[^A-Za-z0-9_.])Pill[ \t]*\{/)
+  # Each by its name alone or under its module's (Ui.Pill, Commons.Bottom).
+  if (line ~ /(^|[^A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_]*\.)?Bottom\.claim\(/ && !claimed) claimed = FNR
+  if (line ~ /(^|[^A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_]*\.)?PillWindow[ \t]*\{/) pilled = 1
+  if (!pillWindowFile() && line ~ /(^|[^A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_]*\.)?Pill[ \t]*\{/)
     report(FNR, "pill", "a Pill shows in a PillWindow (Ui/PillWindow.qml), which places every pill alike")
 
   # A Border call, read whole.
