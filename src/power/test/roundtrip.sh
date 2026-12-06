@@ -44,7 +44,7 @@ DAEMON_FIRMWARE=$T/dfirmware
 GPU_MANUAL=$T/gpu-manual
 GPU_MANUAL_OFF=$T/gpu-manual-off
 GPU_MODE_FILE=$T/gpu-mode
-POWER_SOURCE_STATE=$T/source
+POWER_SOURCE_STATE=$T/source POWER_EVENT=$T/power-event
 RUNTIME_PM_STATE=$T/runtime-pm
 USB_PM_STATE=$T/usb-pm
 USBHID_IGNORELED=$T/ignoreled
@@ -779,11 +779,17 @@ on_bind() { # device -> the runs it started
   paste -sd, "$T/usb-c-runs" 2>/dev/null
 }
 typec_port 0 '[sink]'; typec_port 1 '[source]'; plug 1 1; echo battery >"$POWER_SOURCE_STATE"
+rm -f "$POWER_EVENT"
 chk "a hub's bind on a USB-C port runs the policy again" "$(on_bind 3-4)" "--no-block start nova-power.service"
+# By the event's file first, which nova-power.path starts the policy for
+# while it is there: a start alone, merged into a run under way, was lost.
+chk "  and puts down the event, for a run under way" "$([[ -e $POWER_EVENT ]] && echo there)" there
+rm -f "$POWER_EVENT"
 chk "  a device behind it does not"            "$(on_bind 3-4.1)" ""
 chk "  nor a USB stick on that port"           "$(on_bind 3-9)" ""
 chk "  nor one on the other port"              "$(on_bind 3-2)" ""
 chk "  nor a hub on a port giving power out"   "$(on_bind 3-5)" ""
+chk "  none puts down the event"               "$([[ -e $POWER_EVENT ]] && echo there)" ""
 echo ac >"$POWER_SOURCE_STATE"
 chk "  nor one on the plugged-in policy"       "$(on_bind 3-4)" ""
 echo battery >"$POWER_SOURCE_STATE"; plug 0 0

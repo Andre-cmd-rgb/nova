@@ -1,0 +1,18 @@
+[Unit]
+Description=Apply the AC/battery power policy when a charger may have come or gone
+Documentation=https://github.com/Andre-cmd-rgb/nova/blob/main/docs/hardware/thinkpad-p1-gen4i.md
+ConditionFirmware=smbios-field(product_version $= "ThinkPad P1 Gen 4i")
+# A portable Nova started on a P1 is a guest there: no model's tuning, and no
+# NVIDIA driver for this to manage (the card is on nouveau).
+ConditionPathExists=!/etc/nova/portable
+
+# 99-nova-power.rules touches the file for each charger plugged in or out,
+# and nova-power for a desk's hub or display that may change the side; the
+# policy's run (auto) takes it as it starts. While it is there the run is
+# started, and again when a run ends with it there: a plug that lands while
+# a run goes was merged by systemd into that run, a start from udev alone,
+# and lost. Before, nova-power-gpu.timer fired two minutes after every run
+# of the policy, a plug event lost or not, to find the side never applied.
+[Path]
+PathExists=/run/nova-power.event
+Unit=nova-power.service
