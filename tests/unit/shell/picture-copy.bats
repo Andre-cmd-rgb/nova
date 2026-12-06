@@ -819,14 +819,22 @@ STUB
 }
 
 @test "vips's sandbox reads no other file of the user's and reaches no network: a stand-in vips tries both" {
-  local s=$SCRATCH/sent o=$SCRATCH/out sandbox=$REPO_ROOT/src/cli/bin/nova-sandboxed port key=$BATS_TEST_FILENAME
-  # The file of the user's it tries to read is outside /tmp, which the
-  # sandbox always covers with a /tmp of its own: this test's own, in the
-  # repo, which a sandbox that let the home in would show.
-  [[ $key != /tmp/* ]] || { echo "the repo is under /tmp, which the sandbox always hides: the test would prove nothing" >&2; return 1; }
+  local s=$SCRATCH/sent o=$SCRATCH/out sandbox=$REPO_ROOT/src/cli/bin/nova-sandboxed port home='' dir key
   # Skipped only where bubblewrap makes no namespace at all (CI's
   # container): any other failure of the sandbox fails the test.
   bwrap --unshare-user --ro-bind / / /usr/bin/true 2>/dev/null || skip "no user namespaces here to make a sandbox in"
+  # The file of the user's it tries to read is outside /tmp, which the
+  # sandbox always covers with a /tmp of its own: a key in a home, which
+  # each view of this computer below has (a folder in memory over the first
+  # of these that holds neither the tree nor the scratch, whose /tmp they
+  # are in where a package is built), and a sandbox that let the home in
+  # would show.
+  for dir in /home /srv /mnt /opt; do
+    if [[ -d $dir && $REPO_ROOT/ != "$dir"/* && $SCRATCH/ != "$dir"/* ]]; then home=$dir; break; fi
+  done
+  [[ -n $home ]] || { echo "no folder outside /tmp here to hold the key: the test would prove nothing" >&2; return 1; }
+  key=$home/key
+  echo secret >"$SCRATCH/key"
   mkdir "$SCRATCH/drawn"
   "$sandbox" "$s/real.png" "$SCRATCH/drawn" /usr/bin/true
   # A server on 127.0.0.1 that notes each connection.
@@ -858,13 +866,13 @@ echo "read=\$read net=\$net" >>"$SCRATCH/tried" 2>/dev/null
 exec /usr/bin/vips black "\${@: -1}" 7 5
 STUB
   chmod +x "$SCRATCH/vipsthumbnail"
-  # Each shows it as /usr/bin/vipsthumbnail, in a view of this computer of
-  # its own (bubblewrap): run in the sandbox, and, to show it tries, run
-  # outside one.
-  printf '#!/bin/bash\nexec bwrap --dev-bind / / --ro-bind %q /usr/bin/vipsthumbnail -- %q "$@"\n' \
-    "$SCRATCH/vipsthumbnail" "$sandbox" >"$SCRATCH/in-sandbox"
-  printf '#!/bin/bash\nshift 2\nexec bwrap --dev-bind / / --ro-bind %q /usr/bin/vipsthumbnail -- "$@"\n' \
-    "$SCRATCH/vipsthumbnail" >"$SCRATCH/outside"
+  # Each shows it as /usr/bin/vipsthumbnail, and the key in the home, in a
+  # view of this computer of its own (bubblewrap): run in the sandbox, and,
+  # to show it tries, run outside one.
+  printf '#!/bin/bash\nexec bwrap --dev-bind / / --tmpfs %q --ro-bind %q %q --ro-bind %q /usr/bin/vipsthumbnail -- %q "$@"\n' \
+    "$home" "$SCRATCH/key" "$key" "$SCRATCH/vipsthumbnail" "$sandbox" >"$SCRATCH/in-sandbox"
+  printf '#!/bin/bash\nshift 2\nexec bwrap --dev-bind / / --tmpfs %q --ro-bind %q %q --ro-bind %q /usr/bin/vipsthumbnail -- "$@"\n' \
+    "$home" "$SCRATCH/key" "$key" "$SCRATCH/vipsthumbnail" >"$SCRATCH/outside"
   chmod +x "$SCRATCH/in-sandbox" "$SCRATCH/outside"
   noise "$s/photo.png" 600 400
   run env NOVA_SANDBOXED="$SCRATCH/outside" bash "$script" thumb 64 "$s/photo.png" "$o/1"

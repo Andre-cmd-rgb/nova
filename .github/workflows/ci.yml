@@ -326,9 +326,13 @@ jobs:
       # nothing: there it fails instead. The Tools step makes it, so that
       # this step stays one line. Its name is no longer than /tmp: the
       # tests' paths, in what a tool says, are no longer than below /tmp.
+      # CARGO_TARGET_DIR: relative, as the package's check() exports it
+      # (packaging/nova/PKGBUILD), the same folder as cargo's own here: a
+      # test that took it for a whole path passed here and failed only in
+      # the release build (rc.18).
       - name: Unit tests
         if: matrix.part == 'unit'
-        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test TEST_SHARD=${{ matrix.shard }} TEST_LOG=out/tests BATS_REPORT=out/tests/unit-${{ matrix.shard }}
+        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t CARGO_TARGET_DIR=target make test TEST_SHARD=${{ matrix.shard }} TEST_LOG=out/tests BATS_REPORT=out/tests/unit-${{ matrix.shard }}
 
       # What bats skipped, from its report of the step above: a test skips
       # only where tests/unit/allowed-skips.txt says why, as workflows.bats

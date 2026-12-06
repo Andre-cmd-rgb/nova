@@ -16,8 +16,13 @@ setup() {
   root=$SCRATCH/root
   mkdir -p "$SCRATCH/bin" "$SCRATCH/pam.d" "$root/usr/share/nova/shell" "$root/usr/bin"
   : >"$root/usr/share/nova/shell/shell.qml"
-  local tool
-  for tool in sway qs dbus-run-session dbus-test-tool dbus-send lua jq; do
+  # Each tool it asks for, read from its own list: one missing here was
+  # looked for on the computer, and where that has no sway (the package's
+  # check()) the run stopped there, at "needs swaymsg".
+  local tool tools
+  tools=$(sed -n 's/^for tool in \(.*\); do$/\1/p' "$REPO_ROOT/tools/shell-smoke")
+  [[ $tools == *' lua '* ]]
+  for tool in $tools; do
     printf '#!/bin/sh\necho "%s ran" >>"%s/ran"\nexit 1\n' "$tool" "$SCRATCH" >"$SCRATCH/bin/$tool"
     chmod +x "$SCRATCH/bin/$tool"
   done

@@ -14,6 +14,18 @@ export REPO_ROOT
 FIXTURES="$BATS_TEST_DIRNAME/fixtures"
 export FIXTURES
 
+# Where cargo puts what it builds, as a whole path. The package's check()
+# (packaging/nova/PKGBUILD) exports CARGO_TARGET_DIR=target, which cargo
+# reads from the folder it runs in, and a test that runs a program built
+# there from another folder, or links to one (a link's target is read from
+# the link's own folder), would find nothing: launch-browser.bats' link to
+# nova-launch did so in the rc.18 build. Read from the folder bats runs in,
+# as cargo would there.
+if [[ -n ${CARGO_TARGET_DIR:-} && $CARGO_TARGET_DIR != /* ]]; then
+  CARGO_TARGET_DIR=$PWD/$CARGO_TARGET_DIR
+  export CARGO_TARGET_DIR
+fi
+
 # A session exports these with the real home's folders: a test that gives a
 # tool a scratch HOME would still have it read and write the real ones.
 unset XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME

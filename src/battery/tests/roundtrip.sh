@@ -14,7 +14,12 @@ set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd -- "$HERE/../../.." && pwd)
 # nova-battery, built here where cargo is (as tests/unit builds its Rust), or
-# the one BATTERYLIFE_CLI names.
+# the one BATTERYLIFE_CLI names. A relative CARGO_TARGET_DIR (the package's
+# check() exports target) made whole first, as cargo reads it here: cargo
+# runs in $ROOT below, and the program is run from here.
+if [[ -n ${CARGO_TARGET_DIR:-} && $CARGO_TARGET_DIR != /* ]]; then
+  export CARGO_TARGET_DIR=$PWD/$CARGO_TARGET_DIR
+fi
 if [[ -z ${BATTERYLIFE_CLI:-} ]] && command -v cargo >/dev/null; then
   (cd -- "$ROOT" && cargo build --quiet --package nova-battery) || exit 1
 fi

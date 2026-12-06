@@ -253,7 +253,7 @@ strict_files() {
 }
 
 @test "CI installs the tools of every test that fails there rather than skips" {
-  local line file package installed strict listed=' ' bad=() packages
+  local line file package installed strict listed=' ' bad=() packages target
   installed=" $(ci_packages | tr '\n' ' ') $(ci_locales | tr '\n' ' ') $(ci_repos | tr '\n' ' ') $IMAGE_PACKAGES "
   strict=" $(strict_files | tr '\n' ' ') "
   # The list read is the right one, and CI runs the tests strictly, in a
@@ -262,7 +262,11 @@ strict_files() {
   # And every QML test runs strictly but svg-files where a candidate asked
   # for Arch's qt6-svg (tests/unit/tools/qt6-svg-check.bats).
   [[ $installed == *" bats "* && $installed == *" shellcheck "* && $installed == *" en_US.UTF-8 "* && $installed == *" [multilib] "* ]]
-  grep -q '^ *run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test' "$REPO_ROOT/.github/workflows/ci.yml"
+  # With the CARGO_TARGET_DIR the package's check() exports, so that a test
+  # that would fail in the release build fails here first.
+  target=$(sed -n '/^check() {/,/^}/s/^ *export CARGO_TARGET_DIR=\(.*\)$/\1/p' "$REPO_ROOT/packaging/nova/PKGBUILD")
+  [ -n "$target" ]
+  grep -q "^ *run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t CARGO_TARGET_DIR=$target make test" "$REPO_ROOT/.github/workflows/ci.yml"
   grep -qx ' *install -d -m 700 -o builder /t' "$REPO_ROOT/.github/workflows/ci.yml"
   grep -qE '^ *sudo -u builder -H env NOVA_STRICT_TESTS=1 ([A-Z_]+="?[^ ]*"? )*tests/qml/run --root /tmp/nova-root "\$\{names\[@\]\}"$' "$REPO_ROOT/.github/workflows/ci.yml"
   # And the Rust tests, whose needs (nova_sd::testing) panics under it.
@@ -344,7 +348,7 @@ ci_parts() {
   # Each part's share, and what it ran kept for the tests job, when a test
   # failed too.
   workflow_step ci.yml check 'Unit tests' | grep -qx "        if: matrix.part == 'unit'"
-  workflow_step ci.yml check 'Unit tests' | grep -qxF '        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test TEST_SHARD=${{ matrix.shard }} TEST_LOG=out/tests BATS_REPORT=out/tests/unit-${{ matrix.shard }}'
+  workflow_step ci.yml check 'Unit tests' | grep -qxF '        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t CARGO_TARGET_DIR=target make test TEST_SHARD=${{ matrix.shard }} TEST_LOG=out/tests BATS_REPORT=out/tests/unit-${{ matrix.shard }}'
   workflow_step ci.yml check "Shell logic and the bar's panels" | grep -qx "        if: matrix.part == 'qml'"
   workflow_step ci.yml check "Shell logic and the bar's panels" | grep -qxF '          SHARD: ${{ matrix.shard }}'
   workflow_step ci.yml check "Shell logic and the bar's panels" | grep -qxF '          files=$(tools/test-shards "$SHARD" tests/qml/*-test.qml | LC_ALL=C sort)'
@@ -749,10 +753,10 @@ BATS
   local ci=$REPO_ROOT/.github/workflows/ci.yml report after
   # Each unit part's report by a name of its own under out/tests, as the
   # tests job gathers every part's out/tests into one folder.
-  report=$(sed -n 's|^ *run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test TEST_SHARD=.* TEST_LOG=out/tests BATS_REPORT=\(.*\)$|\1|p' "$ci")
+  report=$(sed -n 's|^ *run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t CARGO_TARGET_DIR=target make test TEST_SHARD=.* TEST_LOG=out/tests BATS_REPORT=\(.*\)$|\1|p' "$ci")
   [ "$report" = 'out/tests/unit-${{ matrix.shard }}' ]
   # From the unit tests' run: line to the end of the step that checks.
-  after=$(awk '/env NOVA_STRICT_TESTS=1 TMPDIR=\/t make test .* BATS_REPORT=/ { on = 1; next }
+  after=$(awk '/env NOVA_STRICT_TESTS=1 TMPDIR=\/t CARGO_TARGET_DIR=target make test .* BATS_REPORT=/ { on = 1; next }
     on && seen && /^      - / { exit }
     on { print; if (/skips-check/) seen = 1 }' "$ci")
   [ "$(grep -m1 '^ *run:' <<<"$after")" = "        run: sudo -u builder -H tools/skips-check $report/report.tap" ]
