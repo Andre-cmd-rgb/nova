@@ -23,9 +23,12 @@ import "lib"
 //   - one enrolled since, while none is known, is asked about at the next
 //     lock, and Settings adding or removing one has it asked at once;
 //   - a lock before a sleep (`lock sleep`, `lock now`) asks fprintd nothing
-//     and starts no scan; the scan starts at the wake (nova-sessiond's
+//     and starts no scan, and one already up (the idle lock, Super+Ctrl+L)
+//     ends the scan under way; the scan starts at the wake (nova-sessiond's
 //     stamp, as Commons/Wake.qml reads it), or after the hold's limit with
 //     no wake (the lid shut on a lock, plugged in, no sleep);
+//   - a reader failing at once in the seconds after a wake is coming back,
+//     not a finger gone: fprintd is asked nothing then;
 //   - the token nova-system-sleep-lock gives (`lock sleep <token>`) is
 //     written to $XDG_RUNTIME_DIR/nova/lock-secure once the lock is secure,
 //     at once where it is already, and emptied before the unlock lets go of
@@ -205,7 +208,41 @@ ShellRoot {
       const before = test.asks
       Commons.BootLock.fingersChanged()
       waiter.when(() => test.asks === before + 1 && test.idle(),
-        "a finger added or removed in Settings has fprintd asked at once", test.beforeSleep)
+        "a finger added or removed in Settings has fprintd asked at once", test.lockedThenSleep)
+    })
+  }
+
+  // nova-sessiond's stamp, as it writes it on logind's PrepareForSleep(false),
+  // new each time.
+  function woke(at, then) {
+    shell.run("printf 'woke " + at + "\\n' >\"$XDG_RUNTIME_DIR/nova/clock.new\" && mv -f \"$XDG_RUNTIME_DIR/nova/clock.new\" \"$XDG_RUNTIME_DIR/nova/clock\"", then)
+  }
+
+  // A lock already up and scanning (the idle lock, Super+Ctrl+L), then the
+  // lid shut (`lock now`) or logind's PrepareForSleep (`lock sleep`): the
+  // scan under way ends, and none starts, nor is fprintd asked, until the
+  // wake.
+  function lockedThenSleep() {
+    const f = service.fingerprintState
+    const rescan = service.fingerprintRescan
+    const before = asks
+    service.lockSession()
+    // Its reader failing at once has fprintd asked, once in the lock (the
+    // finger is still there): every ask after that would be the sleep's.
+    waiter.when(() => test.service.compositorLock.secure && test.asks === before + 1 && test.idle()
+      && (f.reading || rescan.running), "a lock up, its scan under way or waiting its turn", () => {
+      const asked = test.asks
+      const scansBefore = test.scans
+      test.check(test.service.lockBeforeSleep() && f.held && !f.reading && !rescan.running,
+        "a lock up before a sleep: its scan ends, the reader let be")
+      waiter.stays(() => f.held && !f.reading && !rescan.running && test.scans === scansBefore && test.asks === asked,
+        "  no scan starts, nor is fprintd asked, until the wake", () => {
+        test.woke(1000, () => {
+          waiter.when(() => !f.held && test.scans > scansBefore, "  the wake has the reader listened to again", () => {
+            test.unlockThen(test.beforeSleep)
+          })
+        })
+      })
     })
   }
 
@@ -221,11 +258,17 @@ ShellRoot {
       test.check(!test.readingAtSecure, "no scan as it is secure")
       waiter.stays(() => test.asks === before && test.scans === scansBefore && !f.reading && f.held,
         "no fprintd asked and no scan started while the computer goes to sleep", () => {
-        // nova-sessiond's stamp, as it writes it on logind's PrepareForSleep(false).
-        shell.run("printf 'woke 2000\\n' >\"$XDG_RUNTIME_DIR/nova/clock.new\" && mv -f \"$XDG_RUNTIME_DIR/nova/clock.new\" \"$XDG_RUNTIME_DIR/nova/clock\"", () => {
+        test.woke(2000, () => {
           waiter.when(() => !f.held && test.scans > scansBefore, "the wake has the reader listened to", () => {
             test.check(f.afterWake.running, "  with the wake's quick tries")
-            test.unlockThen(test.holdLimit)
+            // The reader failing at once then is coming back (the P1's is
+            // off the bus for some 0.6 s), not a finger gone.
+            const scansAtWake = test.scans
+            waiter.when(() => test.scans >= scansAtWake + 2, "  tried again as it fails at once", () => {
+              test.check(test.asks === before && f.enrolled && f.afterWake.running,
+                "  and fprintd is asked nothing in the wake's seconds: " + (test.asks - before))
+              test.unlockThen(test.holdLimit)
+            })
           })
         })
       })
