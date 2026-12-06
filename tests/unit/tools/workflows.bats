@@ -183,6 +183,7 @@ STRICT_TESTS=(
   "tests/unit/packaging/hyprland-policy-tests.bats|gtest hyprutils" # the PKGBUILD's check() builds the policy's cases against them
   "tests/unit/packaging/linux-nova-release.bats|rsync"
   "tests/unit/preview/front.bats|dbus rust" # dbus-run-session, and cargo
+  "tests/unit/session/batch-move.bats|systemd rust" # a user manager of its own, and cargo for nova-sessiond's test
   "tests/unit/session/env-d.bats|uwsm"
   "tests/unit/session/font-cache.bats|fontconfig noto-fonts" # fc-cache and fc-list, and two fonts of two families
   "tests/unit/session/keyring-migrate.bats|rust"
