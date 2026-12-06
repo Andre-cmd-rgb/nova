@@ -1,0 +1,28 @@
+--- a/kernel-open/nvidia-drm/nvidia-drm-encoder.c
++++ b/kernel-open/nvidia-drm/nvidia-drm-encoder.c
+@@ -284,12 +284,21 @@
+     struct drm_device *dev = nv_dev->dev;
+     struct nv_drm_encoder *nv_encoder = NULL;
+ 
+-    mutex_lock(&dev->mode_config.mutex);
+-
++    /*
++     * Nova: no mode_config.mutex here. This runs on nvkms_kthread_q, which
++     * also delivers every FLIP_OCCURRED event, one event at a time. A DRM
++     * client probing a connector holds mode_config.mutex while it waits for
++     * the connection_mutex that a blocking commit holds until its flip event
++     * arrives, so waiting for the mutex here stalled that flip behind this
++     * event, and the commit for the full 3 s "Flip event timeout". Encoders
++     * are added at load, before event handling starts, and by this
++     * kthread's events, both under nv_dev->lock, which this handler runs
++     * under too (nv_drm_handle_dynamic_display_connected() looks them up
++     * without mode_config.mutex as well); they are removed only after event
++     * handling has stopped. So the walk needs no mode_config.mutex.
++     */
+     nv_encoder = get_nv_encoder_from_nvkms_display(dev, hDisplay);
+ 
+-    mutex_unlock(&dev->mode_config.mutex);
+-
+     if (nv_encoder == NULL) {
+         return;
+     }

@@ -85,8 +85,9 @@ folder under packaging/ (Nova's own are packaging/nova and packaging/nova-keyrin
   Nova's changes to Arch's configuration (packaging/linux-nova/nova-config.sh) and to
   the release name in its Makefile (prepare() in packaging/linux-nova/PKGBUILD).
 - NVIDIA's open GPU kernel modules (https://github.com/NVIDIA/open-gpu-kernel-modules,
-  MIT and GPL-2.0-only), unmodified, built from Arch's nvidia-open-dkms sources for
-  linux-nova, after Arch's nvidia-open packaging (0BSD), by packaging/nvidia-open-nova.
+  MIT and GPL-2.0-only), built from Arch's nvidia-open-dkms sources for linux-nova with
+  Nova's patch nvidia-drm-display-change-without-mode-config-lock.patch, after Arch's
+  nvidia-open packaging (0BSD), by packaging/nvidia-open-nova.
 - whisper.cpp (https://github.com/ggml-org/whisper.cpp, MIT, with the copy of ggml, MIT,
   that the release carries), from its release tag, unmodified, by packaging/whisper-cpp.
 - Hyprland (https://github.com/hyprwm/Hyprland, BSD-3-Clause), from its release tag, with

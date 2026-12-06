@@ -13,10 +13,20 @@
 # for, by a release or by hand after a kernel update. Out of
 # step, the build fails loudly: it cannot resolve nvidia-open-dkms=$_nvidia, or
 # finds other linux-nova-headers than the kernel's half names.
+#
+# One change to NVIDIA's source, a patch here (prepare()): nvidia-drm hands a
+# display's change over without taking the DRM mode lock, which made every
+# modeset during a plug, an unplug or a wake wait out its 3 s flip timeout
+# (docs/performance.md). It is to nvidia-drm alone and touches no interface, so
+# the modules still match the snapshot's nvidia-utils. A new NVIDIA release the
+# patch no longer applies to fails the build in prepare(), loudly.
 
 pkgname=nvidia-open-nova
 pkgver=620.73.04_7.3.6.arch1_1
-pkgrel=1
+# Raised with each change to the recipe itself, the patch above all: the
+# release writes pkgver alone, so a rebuild for the same NVIDIA and kernel
+# still reaches systems that have the build before it.
+pkgrel=2
 _nvidia=${pkgver%%_*}
 # Modules are specific to one kernel build, so the package depends on exactly the
 # linux-nova they were built against: the package version pkgver names, 7.3.6.arch1-1
@@ -36,6 +46,14 @@ makedepends=("linux-nova-headers=$_kernel" "nvidia-open-dkms=$_nvidia")
 options=('!strip' '!debug')
 conflicts=(nvidia)
 provides=(NVIDIA-MODULE)
+source=(nvidia-drm-display-change-without-mode-config-lock.patch)
+sha256sums=('1ae8c8af54e67150794d10eb7251b0deb637f6844fccc00545364587bc6a8971')
+
+# dkms builds what nvidia-open-dkms installs in /usr/src, copied here to be patched.
+prepare() {
+  cp -a "/usr/src/nvidia-${_nvidia}" "${srcdir}/"
+  patch -d "${srcdir}/nvidia-${_nvidia}" -Np1 <"${srcdir}/nvidia-drm-display-change-without-mode-config-lock.patch"
+}
 
 build() {
   # makedepends asks for these headers, but makepkg --nodeps would build against
@@ -48,7 +66,7 @@ build() {
   fi
   _kernver=$(</usr/src/linux-nova/version)
 
-  fakeroot dkms build --dkmstree "${srcdir}" -m nvidia/${_nvidia} -k ${_kernver}
+  fakeroot dkms build --dkmstree "${srcdir}" --sourcetree "${srcdir}" -m nvidia/${_nvidia} -k ${_kernver}
 }
 
 package() {
