@@ -1,10 +1,6 @@
 # Performance
 
-This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, which of CachyOS's tunings Nova takes and which it leaves, and what makes the terminal quicker, and what the compositor holds in graphics memory.
-
-This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, and which of CachyOS's tunings Nova takes and which it leaves. Its last part covers the work the menu and the Calculator do at each key.
-
-This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, how long Nova's own sleep hook holds up a sleep and a wake, which of CachyOS's tunings Nova takes and which it leaves, and what makes the terminal quicker.
+This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, how long Nova's own sleep hook holds up a sleep and a wake, which of CachyOS's tunings Nova takes and which it leaves, what makes the terminal quicker, what the compositor holds in graphics memory, and what was cut from the boot. It also covers the work the menu and the Calculator do at each key.
 
 The aim: a compile may take a few seconds longer, but the pointer, the windows and typing must not wait for it.
 
@@ -510,3 +506,22 @@ How it was measured:
 - After: the shell's own part of a key, `ShellKeys.press()` on a stand-in shell, takes 0.4 to 1.2 µs (median of 5 runs of 20,000 presses). Hyprland hands the key over as one Wayland event, and the window keys run inside Hyprland; neither can be timed without a Hyprland, which the seal does not run, so those are not measured.
 - What the shell then does (opening a menu or a panel) is the same before and after, and is not in these times.
 - The shell's memory 5 s after it starts did not change: 655 MB before, 653 MB after (median of 5 runs each).
+
+## The boot
+
+Measured on the P1 from the journal of eight boots (2026-12-02 to 12-06), each step's median:
+
+| Step on the way to the desktop | Before | After |
+|---|---|---|
+| `/boot` mounted, which `local-fs.target` waits for (P1 notes, fact 65) | 1.01 s | not timed yet: it takes a restart on the P1 |
+| systemd's TPM measurements: `leave-initrd`, `sysinit`, the login's (fact 66) | 77 + 38 + 61 ms | skipped without `nova.tpm2`; not timed yet |
+
+- **The EFI partition's `vfat` loads in the initramfs** (`data/boot/mkinitcpio/10-nova.conf`). Loaded from the real root, it waited for the NVIDIA driver's own load, and the boot waited with it.
+- **systemd's PCR measurements run only with `nova.tpm2`**, like the TPM's key setup (`data/systemd/system/tpm2-measure.conf`).
+- **Left as they are, and why:**
+  - **`/boot` as an automount** would not help: `systemd-boot-random-seed.service`, ordered before `sysinit.target`, opens `/boot` as soon as it can, and would wait for the same mount.
+  - **Limine's `timeout: 0`** boots without looking at the keyboard at all (Limine 12.11's `menu.c` goes straight to the entry), so a held key could no longer open the menu, and with it the snapshots, when the system no longer starts. `nova recovery`'s one-shot menu works with any timeout.
+  - **`NetworkManager-wait-online`** never ran at boot: nothing the boot starts wants `network-online.target`, only the timers that need the network.
+  - **`greetd` after the network:** systemd's own `systemd-user-sessions.service` waits for `network.target`, and the autologin's PAM stack refuses a login until it has run (`pam_nologin`). That wait is NetworkManager's start, a median 0.4 s past the step before it, and its Wi-Fi backend is where it can shrink.
+  - **`linux-modules-cleanup`** is on no unit's path: nothing waits for it. It takes 0.2 to 0.3 s beside the boot, and about a second once after a kernel update.
+  - **logind's 15 s `HoldoffTimeoutSec`** gives a dock's displays time to come back after a wake before a shut lid means sleep. No docked wake has been timed yet, and a docked start here spends 3.3 s in one NVIDIA flip timeout alone, so 5 s would leave a slow dock almost no room.
