@@ -645,6 +645,30 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable" })' ]
   grep -qF "Mirroring disabled" "$CALLS"
 }
 
+@test "wake: the brightness back and the panel's pass; lit, just after a pass, the pass is left out" {
+  # The lock's waker: a key under it runs the pass, a wake the lid's pass
+  # has just made (nova caffeine open, then nova-shell lock wake) does not
+  # run it again (tests/qml/lock-screen-off-test.qml).
+  stub nova-brightness-display
+  stub nova-brightness-keyboard
+  stub nova-hyprland-monitor-clamshell
+  run nova-system-wake
+  [ "$status" -eq 0 ]
+  [ "$(cut -d' ' -f1,2 "$CALLS")" = "nova-brightness-display on
+nova-brightness-keyboard restore
+nova-hyprland-monitor-clamshell " ]
+  : >"$CALLS"
+  run nova-system-wake lit
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CALLS")" = "nova-brightness-display on
+nova-brightness-keyboard restore" ]
+  : >"$CALLS"
+  run nova-system-wake sideways
+  [ "$status" -eq 2 ]
+  [ "$output" = "Usage: nova-system-wake [lit]" ]
+  [ ! -s "$CALLS" ]
+}
+
 @test "internal and mirror: a wrong action is the usage, before Hyprland is asked" {
   for script in nova-hyprland-monitor-internal nova-hyprland-monitor-internal-mirror; do
     run "$script" sideways

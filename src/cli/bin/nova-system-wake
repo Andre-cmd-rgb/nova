@@ -1,12 +1,24 @@
 #!/bin/bash
 
 # nova:summary=Wake displays and restore brightness after idle
+# nova:args=[lit]
 # nova:hidden=true
 
 set -euo pipefail
+
+# lit: the panel's pass has just run (nova caffeine open, the clamshell's own
+# pass lighting the panel, each of which then tells the lock to wake), so
+# only the brightness comes back, and the lid opening decides the panel once.
+case ${1:-} in
+  "" | lit) ;;
+  *)
+    echo "Usage: ${0##*/} [lit]" >&2
+    exit 2
+    ;;
+esac
 
 # Best effort: a laptop without a keyboard backlight must still get its
 # displays back.
 nova-brightness-display on || true
 nova-brightness-keyboard restore || true
-nova-hyprland-monitor-clamshell >/dev/null 2>&1 || true
+[[ ${1:-} == lit ]] || nova-hyprland-monitor-clamshell >/dev/null 2>&1 || true

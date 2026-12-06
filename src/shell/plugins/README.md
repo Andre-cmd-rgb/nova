@@ -292,6 +292,12 @@ back yet, is tried again within a second. `tests/qml/lock-sleep-test.qml`
 checks both, and `lock-screens-test.qml` the lock against screens that
 really come and go.
 
+`nova-shell lock wake` (the lid opening, `nova caffeine open`; the panel
+back for a monitor gone, `nova-hyprland-monitor-clamshell`) comes just after
+the panel's pass, so the lock wakes the screens with `nova-system-wake lit`,
+which leaves that pass out; a key or a touch runs `nova-system-wake`, pass
+and all (`tests/qml/lock-screen-off-test.qml`).
+
 The view (`lock/LockView.qml`, the greeter's too) draws nothing over its
 black surface until its picture is ready. That picture is the backdrop
 `nova-theme` makes whenever the background changes

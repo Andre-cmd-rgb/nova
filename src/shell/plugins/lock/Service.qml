@@ -258,7 +258,11 @@ Item {
   // ---------------------------------------------------------------- the screens
 
   // A key or a touch under the lock: the screens come on, and the time to
-  // dark starts again.
+  // dark starts again. <lit>: something else lit them just now, after the
+  // panel's pass (the lid opening: nova caffeine open, or the clamshell's
+  // pass lighting the panel, through the lock's wake), so the waker leaves
+  // that pass out (nova-system-wake lit), and one lid opening decides the
+  // panel once.
   //
   // Every pointer move and key comes here, and nova-system-wake is some eight
   // processes (brightness, the keyboard's light, the clamshell's check): run
@@ -267,12 +271,13 @@ Item {
   property bool darkened: false
   property double wokenAt: 0
 
-  function wake() {
+  function wake(lit) {
     const since = Date.now() - wokenAt
     if (darkened || since > 2000) {
       darkened = false
       wokenAt = Date.now()
-      waker.run()
+      if (lit === true) litWaker.run()
+      else waker.run()
     }
     if (wanted) blankTimer.arm()
   }
@@ -837,6 +842,11 @@ Item {
   }
 
   Command {
+    id: litWaker
+    command: ["nova-system-wake", "lit"]
+  }
+
+  Command {
     id: blanker
     command: ["bash", "-c", "nova-brightness-keyboard off; nova-brightness-display off"]
   }
@@ -929,10 +939,12 @@ Item {
     }
 
     // Something lit a screen under the lock that was no key or touch (the
-    // lid opened: nova caffeine open): every screen comes on, and the time
-    // to dark starts again, which nothing else would start.
+    // lid opened: nova caffeine open; the panel back for a monitor gone:
+    // nova-hyprland-monitor-clamshell), each just after the panel's pass:
+    // every screen comes on, and the time to dark starts again, which
+    // nothing else would start; the pass is not run again (wake).
     function wake(): string {
-      if (service.wanted) service.wake()
+      if (service.wanted) service.wake(true)
       return "ok"
     }
 
