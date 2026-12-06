@@ -23,14 +23,16 @@ import "Calculator.js" as Calculator
 // (Calculator.session). A sum it may not be asked (Calculator.piped),
 // and every sum while not active, runs in a qalc of its own, as before.
 //
-// A sum that takes more than half a second has no answer: a qalc of its own
-// gives up then (-time 500), and the one that stays, which keeps no time
-// limit (and would read the next sum as the Enter that stops it), is ended
-// then; the next sum starts another.
+// A sum the one that stays gives no answer to is worked out by a qalc of its
+// own, as before one stayed, and what that answers is the sum's answer: one
+// it printed another sum for, one it ended at, and one it took more than
+// half a second at (it keeps no time limit, and would read the next sum as
+// the Enter that stops it), when it is ended. The next sum starts another.
+// A qalc of its own gives up after half a second (-time 500).
 //
 // qalc in English with a dot for decimals, whatever the locale, as sums are
 // typed so; and with its settings and history in the runtime folder, gone at
-// logout, rather than in the home.
+// logout, rather than in the home (Calculator.environment).
 Item {
   id: qalc
 
@@ -101,6 +103,18 @@ Item {
     if (next && !busy) ask(next)
   }
 
+  // The sum of <round>, which the qalc that stays gave no answer to, asked
+  // of a qalc of its own, once; with the settings changed since, it is
+  // asked again instead (tell()).
+  function again(round) {
+    if (round !== qalc.round || said || run.round === round) return
+    if (askedWith !== JSON.stringify(settings)) return tell(round, null)
+    run.round = round
+    run.printed = ""
+    run.command = Calculator.command(sum, settings)
+    run.running = true
+  }
+
   function start() {
     stay.priming = true
     stay.startedWith = askedWith
@@ -122,15 +136,15 @@ Item {
     id: limit
     onTriggered: {
       qalc.end()
-      qalc.tell(stay.round, null)
+      qalc.again(stay.round)
     }
   }
 
   // The qalc that stays. What it prints for a sum ends at the blank line
   // and the prompt after its answer. A sum it does not print again first is
-  // not the sum it answers: it is ended, the sum has no answer, and the next
-  // sum starts another. <round> is the sum written to it last, which its
-  // end, or its being ended, leaves with no answer.
+  // not the sum it answers: it is ended, and the sum goes to a qalc of its
+  // own (again()). <round> is the sum written to it last, which its end, or
+  // its being ended, sends there too.
   Process {
     id: stay
     property int round: 0
@@ -138,7 +152,7 @@ Item {
     property bool ending: false
     property bool priming: false
     stdinEnabled: true
-    environment: ({ LC_ALL: "C.UTF-8", QALCULATE_USER_DIR: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/calculator" })
+    environment: Calculator.sessionEnvironment(Quickshell.env("XDG_RUNTIME_DIR"))
     stdout: SplitParser {
       splitMarker: "\n\n> "
       onRead: data => stay.heard(data)
@@ -149,7 +163,7 @@ Item {
     }
     onExited: {
       ending = false
-      qalc.tell(round, null)
+      qalc.again(round)
     }
 
     function heard(data) {
@@ -161,7 +175,7 @@ Item {
       const lines = Calculator.sessionLines(data, qalc.sum)
       if (lines === null || round !== qalc.round) {
         qalc.end()
-        qalc.tell(round, null)
+        qalc.again(round)
       } else {
         qalc.tell(round, Calculator.answer(lines, qalc.sum))
       }
@@ -173,7 +187,7 @@ Item {
     id: run
     property int round: 0
     property string printed: ""
-    environment: stay.environment
+    environment: Calculator.environment(Quickshell.env("XDG_RUNTIME_DIR"))
     stdout: SplitParser {
       onRead: line => run.printed += line + "\n"
     }

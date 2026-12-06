@@ -11,7 +11,8 @@ import "plugins/calculator" as Calculator
 // The Calculator's window, with a stand-in qalc: opened on a sum, its
 // answer shown under it as typed, plain arithmetic's without qalc, the
 // rest's from the qalc that stays while the window is open, gone with it;
-// = and = again, Error, the keyboard, the angle's unit, Ctrl+C and Ctrl+V,
+// = and = again, Error, the keyboard, the angle's unit, Ctrl+C and Ctrl+V
+// (a sum longer than a screen's line too, answered as any other),
 // the history and what else is kept, read back by the next opening, and
 // Esc.
 ShellRoot {
@@ -187,15 +188,28 @@ ShellRoot {
     check(lines(callsFile)[1] === "wl-paste --no-newline --type text", "Ctrl+V asks for text")
     when(() => calc.previewShown, () => {
       check(calc.preview.label === "3.106855961 mi", "a conversion typed as in the menu is worked out as the menu does it")
-      calc.recall(calc.history[2])
-      check(calc.calc.done && calc.calc.typed === "14" && calc.calc.previous === "2×(3+4)", "a sum of the history clicked comes back")
-      calc.showsHistory = true
-      calc.save()
-      const stayed = lines(startsFile)
-      check(stayed.length >= 1 && runs(stayed[stayed.length - 1]), "the qalc that stays runs while the window is open")
-      loader.active = false
-      when(() => !runs(stayed[stayed.length - 1]), () => reopened(stayed), "the qalc that stays goes with the Calculator")
+      const started = lines(startsFile)
+      calc.tap("C")
+      calc.tap("C")
+      clipboard.setText("log10(100)" + "+0".repeat(100))
+      key(Qt.Key_V, "v", Qt.ControlModifier)
+      when(() => calc.calc.typed.length >= 150 && calc.previewShown && calc.preview.label === "2", () => {
+        check(lines(startsFile).length === started.length && runs(started[started.length - 1]),
+          "a pasted sum of " + calc.calc.typed.length + " characters is answered by the qalc that stays, which goes on")
+        recalled()
+      }, "the long sum pasted is answered")
     }, "the conversion is answered")
+  }
+
+  function recalled() {
+    calc.recall(calc.history[2])
+    check(calc.calc.done && calc.calc.typed === "14" && calc.calc.previous === "2×(3+4)", "a sum of the history clicked comes back")
+    calc.showsHistory = true
+    calc.save()
+    const stayed = lines(startsFile)
+    check(stayed.length >= 1 && runs(stayed[stayed.length - 1]), "the qalc that stays runs while the window is open")
+    loader.active = false
+    when(() => !runs(stayed[stayed.length - 1]), () => reopened(stayed), "the qalc that stays goes with the Calculator")
   }
 
   // The next opening, with what the last one kept; Esc closes it, and its

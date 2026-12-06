@@ -10,7 +10,13 @@
 # sum a line and prints it as qalc does then, the sum again, a blank line,
 # the answer two spaces in, a blank line and the prompt; at the end of its
 # input it ends. What it is given as it starts (Calculator.primer) is not
-# noted. slow(1) takes three seconds there, as a sum qalc works at.
+# noted. slow(1) takes three seconds there, as a sum qalc works at. As
+# qalc's readline does, it prints a sum longer than the screen ($COLUMNS, 80
+# when not set) moved sideways ("\r<" and its end), not as it was written;
+# it prints garbled(1) as garbled(2), as a qalc answering another sum would.
+# The sums of the menu's and the Calculator's tests the one-shot qalc
+# answers it answers too: log10(100) with any number of +0 after it is 2,
+# garbled(1) is 1.
 angle=rad piped=1
 for word; do
   [ "$word" = "angle deg" ] && angle=deg
@@ -27,6 +33,8 @@ answer() {
   case $1 in
     "5 km to -miles") echo "5 kilometers ≈ 3.106855961 mi" ;;
     "log10(100)") echo "log10(100) = 2" ;;
+    "log10(100)+0"*) echo "$1 = 2" ;;
+    "garbled(1)") echo "garbled(1) = 1" ;;
     "1÷0") printf 'warning: Division by zero.\n1 / 0 = 1 / 0\n' ;;
     "255 to hex") echo "255 = 0xFF" ;;
     "sin(30)")
@@ -47,7 +55,13 @@ fi
 echo $$ >>"$HOME/qalc-starts"
 printf '> '
 while IFS= read -r sum; do
-  printf '%s\n\n' "$sum"
+  if [ $((${#sum} + 2)) -ge "${COLUMNS:-80}" ]; then
+    printf '\r<%s\n\n' "$(printf %s "$sum" | /usr/bin/tail -c 60)"
+  elif [ "$sum" = "garbled(1)" ]; then
+    printf 'garbled(2)\n\n'
+  else
+    printf '%s\n\n' "$sum"
+  fi
   if [ "$sum" = "1/-1^1" ] || [ "$sum" = "0" ] || [ "$sum" = "1+1" ]; then
     echo "  primed"
   elif [ "$sum" = "slow(1)" ]; then

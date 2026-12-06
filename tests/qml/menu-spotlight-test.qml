@@ -12,7 +12,9 @@ import "plugins/menu/MenuModel.js" as MenuModel
 // conversion, put the way qalc reads it, its answer read back, and the menu
 // with a stand-in qalc: plain arithmetic answered as it is typed, without
 // qalc; the rest by the one qalc that stays while the menu is open, gone
-// when it closes, and ended with a sum it takes too long at; while it works
+// when it closes, a sum longer than a screen's line too, and ended with a
+// sum it takes too long at or answers another sum for, which then goes to
+// a qalc of its own; while it works
 // one out, the latest typed waits, none for a word; the answer first with
 // the cursor on it, the one before kept while the next is worked out, and
 // Return copying it with a plain minus, the new one once it comes,
@@ -308,8 +310,8 @@ ShellRoot {
   }
 
   // A sum qalc takes more than half a second at has no answer, as a qalc of
-  // its own gives up then (-time 500): the qalc that stays is ended, and
-  // another works out the next sum.
+  // its own gives up then (-time 500): the qalc that stays is ended, the sum
+  // goes to a qalc of its own, and another that stays works out the next.
   function slow() {
     const before = lines(startsFile)
     const asked = Date.now()
@@ -323,9 +325,41 @@ ShellRoot {
         const runs = lines(runsFile)
         check(menu.rows[0].label === "2" && runs[runs.length - 1].split("|")[0] === "log10(100)" && !test.runs(before[before.length - 1]),
           "and the next sum is answered by another qalc")
-        test.finish()
+        test.long()
       }, "the sum after is answered")
     }, "the slow sum is given up")
+  }
+
+  // A sum longer than readline's 80 columns, which it prints again moved
+  // sideways unless told the screen is wider, is answered by the qalc that
+  // stays, which goes on.
+  function long() {
+    const started = lines(startsFile)
+    const sum = "log10(100)" + "+0".repeat(100)
+    menu.filter(sum)
+    when(() => !menu.calculating, () => {
+      const runs = lines(runsFile)
+      check(menu.rows.length === 1 && menu.rows[0].label === "2" && runs[runs.length - 1].split("|")[0] === sum
+        && lines(startsFile).length === started.length && test.runs(started[started.length - 1]),
+        "a sum of " + sum.length + " characters is answered by the qalc that stays, which goes on")
+      garbled()
+    }, "the long sum is worked out")
+  }
+
+  // A sum the qalc that stays answers another sum for has the answer a qalc
+  // of its own gives it, kept as any other; the one that stays is ended.
+  function garbled() {
+    const started = lines(startsFile)
+    menu.filter("garbled(1)")
+    when(() => !menu.calculating, () => {
+      const runs = lines(runsFile).filter(run => run.split("|")[0] === "garbled(1)")
+      check(menu.rows.length === 1 && menu.rows[0].label === "1" && runs.length === 2 && !test.runs(started[started.length - 1]),
+        "a sum the qalc that stays answers wrongly is answered by a qalc of its own (" + runs.length + " asked)")
+      menu.filter("garbled(1)+")
+      menu.filter("garbled(1)")
+      check(!menu.calculating && menu.rows.length === 1 && menu.rows[0].label === "1", "and that answer is kept")
+      test.finish()
+    }, "the garbled sum is worked out")
   }
 
   Process {

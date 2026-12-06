@@ -15,7 +15,9 @@ import "plugins/calculator/Calculator.js" as Calculator
 // And the qalc that stays while the menu or the Calculator is open
 // (Calculator.session) answers each sum it is asked as a qalc of its own
 // does, one sum after another, and is not asked those it would answer
-// otherwise (ans, its commands, a name it would keep); and it ends with the
+// otherwise (ans, its commands, a name it would keep, a line that starts
+// as no sum does, a control character its line editor would take for a
+// key), a sum longer than a screen's line among them; and it ends with the
 // shell, however the shell ends, even at a sum, when it would not end at
 // the end of its input.
 ShellRoot {
@@ -91,9 +93,11 @@ ShellRoot {
   // Sums the qalc that stays is asked in turn, and what it is not asked.
   readonly property var piped: ["255 to hex", "5 km in miles", "sin(30)", "sqrt(2)", "2^0.5", "10%3", "50%",
     "1/0", "2 foo", "3 > 2", "log10(100)", "17 mod 5", "2*e^2", "100 kph in mph", "12!", "1 m + 1 ft", "2+2",
-    "1/3 to fraction", "−5 − 2", " -5 - 2", "7/-2^2", "5 m/2 s", "1/2x", "ln(10)", "15% of 200", "0b101 + 1", "(1+2)*3 m in cm"]
+    "1/3 to fraction", "−5 − 2", " -5 - 2", "7/-2^2", "5 m/2 s", "1/2x", "ln(10)", "15% of 200", "0b101 + 1", "(1+2)*3 m in cm",
+    "sqrt(2)" + "+1".repeat(110), "2" + "+sin(30)".repeat(30) + " m in cm", "√2+1"]
   readonly property var unpiped: ["ans+1", "answer", "ans2*2", "MR+1", "set precision 3", "factor 12",
-    "x := 5", "f(x) := x^2", "/help", "save(5, a)", "pi*2", "", "> 2", "plot(x)", "exrates"]
+    "x := 5", "f(x) := x^2", "/help", "save(5, a)", "pi*2", "", "> 2", "plot(x)", "exrates",
+    "1+\u0015exrates", "1+\u0001\u000bset base 16", "comm\u0002\u0006and(1)", "2\u007f+1", "→ bin", "? 1", "# 1", "* 2", "π*2"]
 
   // Runs <sums>, each in a qalc of its own as Calculator.command words it
   // with <settings>, four at a time, each into a file of its own; <then>
@@ -146,7 +150,7 @@ ShellRoot {
   Process {
     id: staying
     property var then: null
-    environment: test.qalcs
+    environment: Calculator.sessionEnvironment(Quickshell.env("XDG_RUNTIME_DIR"))
     stdout: StdioCollector {
       onStreamFinished: {
         const printed = text.split("\n\n> ")
@@ -156,7 +160,7 @@ ShellRoot {
 
     function ask(sums, then) {
       staying.then = then
-      environment = Object.assign({ primer: Calculator.primer() }, test.qalcs)
+      environment = Object.assign({ primer: Calculator.primer() }, Calculator.sessionEnvironment(Quickshell.env("XDG_RUNTIME_DIR")))
       const words = Calculator.session(["angle deg"])
       command = ["bash", "-c", 'n=$1; shift; words=("${@:1:n}"); shift "$n"; { printf %s "$primer"; printf "%s\\n" "$@"; } | env PATH=/usr/bin "${words[@]}"',
         "bash", String(words.length)].concat(words, sums)
@@ -164,8 +168,8 @@ ShellRoot {
     }
   }
 
-  // qalc as the shell runs it (Qalc.qml).
-  readonly property var qalcs: ({ LC_ALL: "C.UTF-8", QALCULATE_USER_DIR: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/calculator" })
+  // qalc as the shell runs it for one sum (Qalc.qml).
+  readonly property var qalcs: Calculator.environment(Quickshell.env("XDG_RUNTIME_DIR"))
 
   function shown(found) {
     return found === null || found === undefined ? String(found) : found.label + "|" + found.copy
@@ -211,7 +215,7 @@ ShellRoot {
   Process {
     id: shell
     stdinEnabled: true
-    environment: test.qalcs
+    environment: Calculator.sessionEnvironment(Quickshell.env("XDG_RUNTIME_DIR"))
     command: ["bash", "-c", '"$@" 0<&0 >/dev/null & echo "$!"; wait', "bash"].concat(Calculator.session([]))
     stdout: SplitParser {
       onRead: pid => {

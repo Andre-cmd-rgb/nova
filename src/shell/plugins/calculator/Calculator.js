@@ -92,15 +92,37 @@ function session(settings) {
 // run a command (save, load, export, command, plot) or keep a stack
 // (register, stack), are run as before, in a qalc of their own; so is one
 // that names a variable or a function of its own (:=), which it would keep.
-// A sum that starts with a word is one only when the word is a function's,
-// as sin(30).
+// It may be asked only a sum that starts as a sum does (FIRST): a digit, a
+// point, a bracket, a sign, a root, or a function's name and its bracket, as
+// sin(30); a line that starts otherwise may be read otherwise (→ converts the
+// answer before, ? is its help, # a comment). And none with a control
+// character in it (CONTROL), which its line editor (readline) would take for
+// a key before qalc reads the line: Ctrl+U clears what is before it.
 const NAMES = /[A-Za-z_][A-Za-z0-9_]*/g
 const KEPT = /^(?:ans\d*|answer|mr|save|load|export|command|plot|register|stack)$/i
+const FIRST = /^(?:[\d.(+\-−√∛]|[A-Za-z_][A-Za-z0-9_]*\()/
+const CONTROL = /[\x00-\x1f\x7f-\x9f]/
 
 function piped(expression) {
-  const text = String(expression || "").trim()
-  if (!text || /[\n\r]|:=/.test(text) || /^[\/>]/.test(text) || /^[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_(])/.test(text)) return false
+  const written = String(expression || "")
+  const text = written.trim()
+  if (!text || CONTROL.test(written) || /:=/.test(text) || !FIRST.test(text)) return false
   return !(text.match(NAMES) || []).some(name => KEPT.test(name))
+}
+
+// The environment qalc runs in, as the shell starts it, under <runtime>
+// ($XDG_RUNTIME_DIR): in English with a dot for decimals, whatever the
+// locale, and with its settings and history in the runtime folder. The one
+// that stays reads its sums through readline, which takes the screen for 80
+// columns wide when it has none and, at a line longer, prints the sum again
+// moved sideways ("\r<…"), not as it was written: it is told the screen is
+// far wider, and given no inputrc of the user's.
+function environment(runtime) {
+  return { LC_ALL: "C.UTF-8", QALCULATE_USER_DIR: runtime + "/nova/calculator" }
+}
+
+function sessionEnvironment(runtime) {
+  return Object.assign({ COLUMNS: "100000", INPUTRC: "/dev/null" }, environment(runtime))
 }
 
 // What the qalc that stays is given as it starts, before any sum. The first
