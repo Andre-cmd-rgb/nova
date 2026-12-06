@@ -1,0 +1,23 @@
+# The wallpapers on Nova's site: Nova's own, as the nova-wallpapers package
+# draws them (theme/wallpapers/render), one for each theme, in the order the
+# landing page shows them. A line a wallpaper: its name as Nova names it
+# (<theme>, <theme>+wave or <theme>+depth) | its label | what it shows, the
+# alt text of its picture, which the pictures of Nova over it end with.
+#
+# The first is the one the page opens on: its adaptive palette, dark and
+# light, is the site's adaptive theme. tools/screenshots --wallpapers
+# site/wallpapers takes the landing page's pictures of Nova over each, and
+# writes beside this list each one's copies (<name>.webp, thumbs/<name>.webp)
+# and palette (tools/site-palettes); tools/build-site shows them.
+adaptive|Adaptive|Nova's Adaptive wallpaper, five glass capsules rising in steps, cyan to violet
+gruvbox+depth|Gruvbox|Nova's Gruvbox wallpaper, five glass capsules seen from one end, yellow to pink
+nord+wave|Nord|Nova's Nord wallpaper, seven glass capsules in a wave, cyan to lilac
+catppuccin-latte|Catppuccin Latte|Nova's Catppuccin Latte wallpaper, five glass capsules rising in steps on a pale ground, cyan to magenta
+tokyo-night+depth|Tokyo Night|Nova's Tokyo Night wallpaper, five glass capsules seen from one end, cyan to red
+everforest|Everforest|Nova's Everforest wallpaper, five glass capsules rising in steps, amber to teal
+rose-pine+wave|Rose Pine|Nova's Rose Pine wallpaper, seven glass capsules in a wave on a pale ground, blue to red
+kanagawa|Kanagawa|Nova's Kanagawa wallpaper, five glass capsules rising in steps, teal to violet
+miasma+wave|Miasma|Nova's Miasma wallpaper, seven glass capsules in a wave, green to orange
+flexoki-light+depth|Flexoki Light|Nova's Flexoki Light wallpaper, five glass capsules seen from one end on a pale ground, teal to orange
+catppuccin+wave|Catppuccin|Nova's Catppuccin wallpaper, seven glass capsules in a wave, teal to pink
+white+depth|White|Nova's White wallpaper, five clear glass capsules seen from one end on a white ground

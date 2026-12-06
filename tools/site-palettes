@@ -2,38 +2,41 @@
 # site-palettes: the adaptive palettes for the site's wallpapers, from Nova's
 # own `nova theme palette`.
 #
-#   tools/site-palettes [--root <dir>] [--dir <dir>] [--default <name>]
+#   tools/site-palettes [--root <dir>] [--dir <dir>] [--from <dir>]
 #
-# For each JPEG in site/wallpapers (or --dir), writes <name>.colors.toml, the
-# palette Nova picks for it, using `nova-theme palette` from --root (a `make
-# install DESTDIR=<dir>` tree) or from PATH when --root is omitted. For the
-# opening wallpaper (peaks, or --default) it writes <name>.dark.colors.toml
-# and <name>.light.colors.toml instead: the site's adaptive theme is its
-# dark palette, and its light one on a light system (prefers-color-scheme),
-# whichever Nova would pick for the photo. Each file is written beside itself
-# and renamed into place, so a failed run leaves the one there whole; once
-# all are written, a palette no photo has any more is removed (the opening
-# photo's own, another's dark and light).
+# For each wallpaper site/wallpapers/list names (or --dir's list), Nova's own
+# (<name>.jpg in the tree's /usr/share/nova/wallpapers, which `make
+# install-wallpapers DESTDIR=<dir>` draws, or in --from), writes
+# <name>.colors.toml beside the list: the palette Nova picks for it, from
+# `nova-theme palette` of --root (a `make install DESTDIR=<dir>` tree), or of
+# PATH and the computer's own wallpapers when --root is omitted. For the first of the list, the one
+# the site opens on, it writes <name>.dark.colors.toml and
+# <name>.light.colors.toml instead: the site's adaptive theme is its dark
+# palette, and its light one on a light system (prefers-color-scheme),
+# whichever Nova would pick for it. Each file is written beside itself and
+# renamed into place, so a failed run leaves the one there whole; once all
+# are written, every other palette in the folder (of a wallpaper no longer
+# listed, or the opening one's of another) is removed.
 #
 # nova-theme runs in a home and a runtime folder of its own, which go when
-# this ends: `palette` makes its sample of the photo in $XDG_RUNTIME_DIR/nova,
+# this ends: `palette` makes its sample of the picture in $XDG_RUNTIME_DIR/nova,
 # which, run from a session, would be that session's. Nothing of the caller's
 # reaches it but PATH: no bus, no display, no settings, no NOVA_SANDBOXED.
-# With --root it reads the photo through the tree's own nova-sandboxed, as the
-# computer this runs on may have none, or an older one; without, through the
-# one installed.
+# With --root it reads the picture through the tree's own nova-sandboxed, as
+# the computer this runs on may have none, or an older one; without, through
+# the one installed.
 
 set -euo pipefail
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-root='' dir=$here/site/wallpapers default_wall=peaks
+root='' dir=$here/site/wallpapers from=''
 while (($# > 0)); do
   case $1 in
     --root) root=${2:?}; shift 2 ;;
     --dir) dir=${2:?}; shift 2 ;;
-    --default) default_wall=${2:?}; shift 2 ;;
+    --from) from=${2:?}; shift 2 ;;
     -h | --help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
@@ -47,6 +50,8 @@ else
   nova_theme=$(command -v nova-theme || true)
   [[ -n $nova_theme ]] || { echo "site-palettes: needs nova-theme (pass --root <dir>)" >&2; exit 1; }
 fi
+[[ -n $from ]] || from=${root%/}/usr/share/nova/wallpapers
+[[ -f $dir/list ]] || { echo "site-palettes: $dir has no list of the site's wallpapers" >&2; exit 1; }
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -57,13 +62,13 @@ sealed=(env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$w
   XDG_CACHE_HOME="$work/home/.cache" LANG=C.UTF-8 PATH="$PATH")
 [[ -z $root ]] || sealed+=(NOVA_SANDBOXED="$root/usr/lib/nova/bin/nova-sandboxed")
 
-write_palette() { # <photo> <out> [mode]
-  local photo=$1 out=$2 mode=${3:-} raw tmp
-  raw=$("${sealed[@]}" "$nova_theme" palette "$photo" ${mode:+"$mode"})
-  grep -q '^background = ' <<<"$raw" || { echo "site-palettes: no palette for $photo" >&2; return 1; }
+write_palette() { # <picture> <out> [mode]
+  local picture=$1 out=$2 mode=${3:-} raw tmp
+  raw=$("${sealed[@]}" "$nova_theme" palette "$picture" ${mode:+"$mode"} </dev/null)
+  grep -q '^background = ' <<<"$raw" || { echo "site-palettes: no palette for $picture" >&2; return 1; }
   tmp=$(mktemp "$out.XXXXXX")
   if ! {
-    printf '# The adaptive theme'\''s%s colors over %s, as `nova theme palette` gives them.\n' "${mode:+ $mode}" "${photo##*/}"
+    printf '# The adaptive theme'\''s%s colors over Nova'\''s wallpaper %s, as `nova theme palette` gives them.\n' "${mode:+ $mode}" "${picture##*/}"
     printf '# Written by tools/site-palettes; tools/build-site draws the site with it.\n'
     grep -v '^#' <<<"$raw"
   } >"$tmp" || ! chmod 644 "$tmp" || ! mv -f "$tmp" "$out"; then
@@ -72,20 +77,23 @@ write_palette() { # <photo> <out> [mode]
   fi
 }
 
-count=0 stale=()
-for photo in "$dir"/*.jpg; do
-  [[ -f $photo ]] || continue
-  slug=$(basename "$photo" .jpg)
-  if [[ $slug == "$default_wall" ]]; then
-    write_palette "$photo" "$dir/$slug.dark.colors.toml" dark
-    write_palette "$photo" "$dir/$slug.light.colors.toml" light
-    stale+=("$dir/$slug.colors.toml")
+written=() count=0
+while IFS='|' read -r name _; do
+  [[ -n $name && $name != \#* ]] || continue
+  [[ -f $from/$name.jpg ]] || { echo "site-palettes: no wallpaper $from/$name.jpg (make install-wallpapers DESTDIR=<dir>)" >&2; exit 1; }
+  if ((${#written[@]} == 0)); then
+    write_palette "$from/$name.jpg" "$dir/$name.dark.colors.toml" dark
+    write_palette "$from/$name.jpg" "$dir/$name.light.colors.toml" light
+    written+=("$name.dark.colors.toml" "$name.light.colors.toml")
   else
-    write_palette "$photo" "$dir/$slug.colors.toml"
-    stale+=("$dir/$slug.dark.colors.toml" "$dir/$slug.light.colors.toml")
+    write_palette "$from/$name.jpg" "$dir/$name.colors.toml"
+    written+=("$name.colors.toml")
   fi
   count=$((count + 1))
+done <"$dir/list"
+((count > 0)) || { echo "site-palettes: $dir/list names no wallpaper" >&2; exit 1; }
+for palette in "$dir"/*.colors.toml; do
+  [[ -f $palette && " ${written[*]} " != *" ${palette##*/} "* ]] || continue
+  rm -f "$palette"
 done
-((count > 0)) || { echo "site-palettes: no *.jpg wallpapers in $dir" >&2; exit 1; }
-rm -f "${stale[@]}"
 echo "site-palettes: wrote palettes for $count wallpapers in $dir"

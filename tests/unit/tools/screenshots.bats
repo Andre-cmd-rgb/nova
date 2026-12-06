@@ -2,7 +2,7 @@
 
 # tools/screenshots: what its pictures show is Nova's own. It needs a whole
 # nested session to run, so these read the tool (and run the parts of it that
-# stand alone): the photos read through the tree's own nova-sandboxed, every
+# stand alone): the pictures read through the tree's own nova-sandboxed, every
 # notification sent by Nova's own code, the battery's record kept by day, the
 # layers taken apart, and the made-up computer's system bus and PipeWire, the
 # session's own, which reach none of the computer's.
@@ -19,7 +19,7 @@ teardown() {
 # The tool's code, its comments left out.
 code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
 
-@test "the photos are read through the tree's own nova-sandboxed, never the computer's own" {
+@test "the pictures are read through the tree's own nova-sandboxed, never the computer's own" {
   # The session is started with the tree's helper...
   grep -qxF 'sandboxed=$root/usr/lib/nova/bin/nova-sandboxed' <<<"$(code screenshots)"
   session=$(sed -n '/^env -i /,/dbus-run-session/p' "$REPO_ROOT/tools/screenshots")
@@ -27,7 +27,7 @@ code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
   grep -qF 'NOVA_SANDBOXED="$sandboxed"' <<<"$session"
   # ...and neither tool names the computer's own Nova (/usr/lib/nova/bin)
   # but under the tree's root: where none is installed, or an older one, it
-  # read no photo at all (tests/unit/tools/site-palettes.bats runs that one).
+  # read no picture at all (tests/unit/tools/site-palettes.bats runs that one).
   for tool in screenshots site-palettes; do
     host=$(code "$tool" | sed 's#\$root/usr/lib/nova/bin##g' | grep -n '/usr/lib/nova/bin' || true)
     [ -z "$host" ] || { echo "tools/$tool: $host"; return 1; }

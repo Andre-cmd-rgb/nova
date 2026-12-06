@@ -4,34 +4,40 @@
 #   tools/screenshots --root <dir> [--out <dir>] [--background <image>]
 #                     [--wallpapers <dir>] [--site-out <dir>] [--version <v>]
 #
-# --root is a `make install DESTDIR=<dir>` tree; the doc pictures go to
-# docs/images unless --out names another folder. --background is the picture
-# behind the windows: the photo the site opens on, peaks.jpg (from
-# --wallpapers, else site/wallpapers), or another JPEG, PNG or SVG named here.
-# Nova over it is in the adaptive theme's dark mode, as the site opens: the
-# opening desktop (docs/images/desktop.jpg) is three terminals Hyprland tiles,
-# running btop, fastfetch and cmatrix. The README's four pictures under it
-# (docs/images/readme-*.jpg) are the menu, the Calendar, the App Center and
-# Quick Look of the doc pictures, each cropped to its window at 3:2. The last
-# two doc pictures have updates waiting: the App Center's Updates
-# (store-updates), and Settings → Software Update (software-update) with the
-# next release out; every other one has none.
-# When --wallpapers <dir> is given (typically site/wallpapers), the same
-# session takes the landing page's pictures, which follow what its visitor
-# picks: each of its scenes (the opening desktop, the menu, the Calendar, the
-# Calculator, Quick Look, the App Center, three pages of Settings and the
-# terminal with Settings at Appearance) in each of its looks, the adaptive
-# theme over each JPEG photo of that folder (the opening one dark and light,
+# --root is a `make install DESTDIR=<dir>` tree with Nova's wallpapers drawn
+# into it (`make install-wallpapers DESTDIR=<dir>`); the doc pictures go to
+# docs/images unless --out names another folder. Every picture is of Nova over
+# its own wallpapers, the tree's /usr/share/nova/wallpapers. --background is
+# the picture behind the opening desktop: the wallpaper the site opens on, the
+# first of site/wallpapers/list (adaptive.jpg), or another JPEG, PNG or SVG
+# named here. Nova over it is in the adaptive theme's dark mode, as the site
+# opens: the opening desktop (docs/images/desktop.jpg) is three terminals
+# Hyprland tiles, running btop, fastfetch and cmatrix. The README's four
+# pictures under it (docs/images/readme-*.jpg) are the menu, the Calendar,
+# the App Center and Quick Look of the doc pictures, each cropped to its
+# window at 3:2. The doc pictures are in the adaptive theme over other
+# wallpapers of Nova's, one each, and the themes' pictures each in its theme
+# over its own wallpaper. The last two doc pictures have updates waiting: the
+# App Center's Updates (store-updates), and Settings → Software Update
+# (software-update) with the next release out; every other one has none.
+# When --wallpapers <dir> is given (site/wallpapers), the same session takes
+# the landing page's pictures, which follow what its visitor picks: each of
+# its scenes (the opening desktop, the menu, the Calendar, the Calculator,
+# Quick Look, the App Center, three pages of Settings and the terminal with
+# Settings at Appearance) in each of its looks, the adaptive theme over each
+# wallpaper <dir>/list names (the first, which it opens on, dark and light,
 # the others in the mode Nova picks for them). Each is the scene's windows
 # and bar alone, with how much of the background shows through them, into
 # --site-out (default site/images) as looks/<look>/<scene>.webp, which the
-# page lays over its own photo. It pairs fixed themes with photos that suit
-# them, spreads the doc pictures across different photos, and writes each
-# photo's real adaptive colors.toml from `nova theme palette`.
+# page lays over its own copy of the wallpaper. Into <dir> it writes those
+# copies, each listed wallpaper as the page shows it (<name>.webp, 1920x1200)
+# and in its row (thumbs/<name>.webp, 360x225), with those of a wallpaper no
+# longer listed removed, and each one's real adaptive colors.toml from `nova
+# theme palette` (tools/site-palettes).
 #
-# Every picture on a new tree, the docs' and the site's, with each photo's palette:
+# Every picture on a new tree, the docs' and the site's, with each wallpaper's palette:
 #
-#   make DESTDIR=/tmp/nova-root install
+#   make DESTDIR=/tmp/nova-root install install-wallpapers
 #   tools/screenshots --root /tmp/nova-root --wallpapers site/wallpapers
 #
 # The shell runs on a Hyprland of its own, given Nova's look, cursor and window
@@ -84,11 +90,32 @@ while (($# > 0)); do
     *) usage >&2; exit 2 ;;
   esac
 done
-if [[ -z $background ]]; then
-  background=$here/site/wallpapers/peaks.jpg
-  [[ -n $wallpapers && -f $wallpapers/peaks.jpg ]] && background=$wallpapers/peaks.jpg
-fi
 [[ -n $root && -f $root/usr/share/nova/shell/shell.qml ]] || { usage >&2; exit 2; }
+root=$(cd "$root" && pwd)
+# Nova's own wallpapers, which every picture is over: the tree's, drawn by
+# `make install-wallpapers`.
+nova_walls=${root%/}/usr/share/nova/wallpapers
+# The site's wallpapers, in its order (site/wallpapers/list, or --wallpapers'
+# list): the first is the one it opens on, the background of the opening
+# desktop.
+site_list=${wallpapers:-$here/site/wallpapers}/list
+[[ -f $site_list ]] || { echo "screenshots: no list of the site's wallpapers, $site_list" >&2; exit 2; }
+site_walls=()
+while IFS='|' read -r name _; do
+  [[ -n $name && $name != \#* ]] && site_walls+=("$name")
+done <"$site_list"
+((${#site_walls[@]} > 0)) || { echo "screenshots: $site_list names no wallpaper" >&2; exit 2; }
+if [[ -z $background ]]; then
+  background=$nova_walls/${site_walls[0]}.jpg
+elif [[ -n $wallpapers && ${background##*/} != "${site_walls[0]}".* ]]; then
+  echo "screenshots: with --wallpapers, the background is the first of its list, ${site_walls[0]}" >&2
+  exit 2
+fi
+# The doc pictures' wallpapers: the fixed themes' each over its own, and the
+# others in the adaptive theme over one each.
+themes=(tokyo-night catppuccin-latte gruvbox nord rose-pine)
+features=(menu=tokyo-night+wave calendar=catppuccin calculator=gruvbox+depth quicklook=nord+wave
+  store=kanagawa+depth welcome=catppuccin dictation=everforest+wave software-update=miasma+depth)
 # v1.0.0-rc.15 is 1.0.0rc.15 to pacman (packaging/nova/PKGBUILD, pkgver).
 if [[ -z $version ]]; then
   version=$(git -C "$here" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v1.0.0)
@@ -106,7 +133,7 @@ fi
 version=${tag#v}
 version=${version/-/}
 version=${version//-/.}
-[[ -f $background ]] || { echo "screenshots: no background $background" >&2; exit 2; }
+[[ -f $background ]] || { echo "screenshots: no background $background (make install-wallpapers DESTDIR=<dir> draws Nova's wallpapers into the tree)" >&2; exit 2; }
 # The fixtures' days and hours (the battery's record, the calendar's week) in
 # the time zone the session's clock shows.
 export TZ=${TZ:-Europe/Rome}
@@ -120,7 +147,6 @@ for tool in labwc wlr-randr start-hyprland hyprctl qs dbus-run-session dbus-daem
   fastfetch btop cmatrix cc rsvg-convert vips pipewire pw-metadata pw-dump pw-cli; do
   command -v "$tool" >/dev/null || { echo "screenshots: needs $tool" >&2; exit 1; }
 done
-root=$(cd "$root" && pwd)
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 
@@ -145,7 +171,7 @@ ln -s "$root/usr/share/icons/Nova" "$work/home/.local/share/icons/Nova"
 # the runtime dir, and this one's holds only the Hyprland started here. lspci
 # is: Hyprland lists the graphics cards with it as it starts, which wakes one
 # that sleeps.
-for stub in systemctl dbus-update-activation-environment loginctl powerprofilesctl pkexec sudo \
+for stub in systemctl systemd-run dbus-update-activation-environment loginctl powerprofilesctl pkexec sudo \
   systemd-inhibit nmcli bluetoothctl mmcli rfkill brightnessctl ddcutil uwsm nova-launch lspci \
   flatpak nova-apps-refresh fwupdmgr nova-power-gpu; do
   printf '#!/bin/sh\nexit 0\n' >"$work/bin/$stub"
@@ -1066,7 +1092,10 @@ context.objects = [
 ]
 EOF
 
-# Prepare stripped PNG copies of the main background and any wallpapers folder.
+# Stripped PNG copies of the backgrounds, in the home: the opening one, and
+# each of Nova's wallpapers the pictures are over. As pictures of the home,
+# not Nova's own, nova-theme shows each as it is, drawn again at the screen's
+# size for no theme.
 prepare_bg() { # <src> <dest-no-ext>
   local src=$1 dst=$2
   case $src in
@@ -1077,29 +1106,25 @@ prepare_bg() { # <src> <dest-no-ext>
 backdrop=${background##*/}
 backdrop=${backdrop%.*}
 prepare_bg "$background" "$work/home/backgrounds/$backdrop"
-
 wallpaper_list=()
-if [[ -n $wallpapers ]]; then
-  # Put the opening backdrop first, then the rest sorted by name.
-  [[ -f $wallpapers/$backdrop.jpg ]] && wallpaper_list+=("$backdrop")
-  for wp in "$wallpapers"/*.jpg; do
-    [[ -f $wp ]] || continue
-    slug=$(basename "$wp" .jpg)
-    [[ $slug == "$backdrop" ]] || wallpaper_list+=("$slug")
-    [[ -f $work/home/backgrounds/$slug.png ]] || prepare_bg "$wp" "$work/home/backgrounds/$slug"
-  done
-fi
+[[ -z $wallpapers ]] || wallpaper_list=("${site_walls[@]}")
+for name in "${wallpaper_list[@]}" "${themes[@]}" "${features[@]#*=}"; do
+  [[ -f $work/home/backgrounds/$name.png ]] && continue
+  [[ -f $nova_walls/$name.jpg ]] ||
+    { echo "screenshots: no wallpaper $nova_walls/$name.jpg (make install-wallpapers DESTDIR=<dir>)" >&2; exit 2; }
+  prepare_bg "$nova_walls/$name.jpg" "$work/home/backgrounds/$name"
+done
 
 # The landing page's looks and scenes (--wallpapers): it shows each scene in
-# each look a visitor can pick, the adaptive theme over one of its photos:
+# each look a visitor can pick, the adaptive theme over one of its wallpapers:
 # the opening one dark and light, as the page wears it on a dark and a light
 # system, every other one in the mode Nova picks for it. Each scene is shot
 # over a black background and a white one, which the shell shows by its IPC.
 looks=() scenes=()
 if [[ -n $wallpapers ]]; then
   looks=("$backdrop-dark:$backdrop:dark" "$backdrop-light:$backdrop:light")
-  for slug in "${wallpaper_list[@]}"; do
-    [[ $slug == "$backdrop" ]] || looks+=("$slug:$slug:auto")
+  for name in "${wallpaper_list[@]:1}"; do
+    looks+=("$name:$name:auto")
   done
   scenes=(menu calendar calculator quicklook store)
   ! grep -q 'id: "dictation"' "$root/usr/share/nova/shell/plugins/settings/Panel.qml" || scenes+=(dictation)
@@ -1109,8 +1134,8 @@ if [[ -n $wallpapers ]]; then
 fi
 
 # What Quick Look shows: some code of Nova's own, one of the files the
-# terminal's git status lists, in the repository it is in. Never a photo,
-# which over a photo reads as one picture inside another.
+# terminal's git status lists, in the repository it is in. Never a picture,
+# which over a wallpaper reads as one picture inside another.
 ql_code=$work/home/Projects/nova/src/theme/src/adaptive.rs
 mkdir -p "${ql_code%/*}"
 cp "$here/src/theme/src/adaptive.rs" "$ql_code"
@@ -1205,14 +1230,14 @@ task() { # days from today, or none for no day; summary
 # with changes; tests/unit/session/bashrc.bats holds the two the same.
 cat >"$work/bin/demo" <<'EOF'
 #!/bin/bash
-photo=${1:-${BACKDROP}}
+wall=${1:-${BACKDROP}}
 active_theme=${2:-adaptive}
 mode=${3:-}
 c() { printf '\e[%sm%s\e[0m' "$1" "$2"; }
 prompt() { printf '%s %s %s $ %s\n' "$(c '1;34' '~/Projects/nova')" "$(c 32 main)" "$(c 33 '*')" "$1"; }
 # --fastfetch: fastfetch run at the same prompt, which then waits as the shell
 # it is drawn as would (the opening desktop's, where btop lists it as bash).
-if [[ $photo == --fastfetch ]]; then
+if [[ $wall == --fastfetch ]]; then
   prompt fastfetch
   fastfetch
   printf '%s ' "$(prompt '')"
@@ -1222,11 +1247,11 @@ prompt "nova theme set $active_theme"
 prompt 'git status --short'
 printf ' %s src/theme/src/adaptive.rs\n %s src/theme/src/bar.rs\n %s docs/themes.md\n' "$(c 32 A)" "$(c 32 A)" "$(c 33 M)"
 prompt 'ls'
-printf '%s  %s  %s  %s  %s  %s\n' "$(c '1;34' data)" "$(c '1;34' docs)" "$(c '1;34' src)" "$(c '36' 'theme@')" "$(c '1;32' 'nova*')" "$(c 35 "$photo.jpg")"
+printf '%s  %s  %s  %s  %s  %s\n' "$(c '1;34' data)" "$(c '1;34' docs)" "$(c '1;34' src)" "$(c '36' 'theme@')" "$(c '1;32' 'nova*')" "$(c 35 "$wall.jpg")"
 prompt 'git diff'
 printf '%s\n%s\n%s\n' "$(c 36 '@@ -12,3 +12,4 @@')" "$(c 31 '-    let accent = fixed();')" "$(c 32 '+    let accent = reading.accent;')"
-prompt "nova theme palette $photo.jpg${mode:+ $mode} | head -4"
-nova-theme palette "$HOME/backgrounds/$photo.png" ${mode:+"$mode"} | sed -n '3,6p'
+prompt "nova theme palette $wall.jpg${mode:+ $mode} | head -4"
+nova-theme palette "$HOME/backgrounds/$wall.png" ${mode:+"$mode"} | sed -n '3,6p'
 prompt ''
 exec sleep 3600
 EOF
@@ -1340,7 +1365,7 @@ session() {
   close_term() {
     if [[ -n $term ]]; then kill "$term" 2>/dev/null || true; wait "$term" 2>/dev/null || true; term=''; fi
   }
-  open_term() { # <photo> [theme] [adaptive mode]
+  open_term() { # <wallpaper> [theme] [adaptive mode]
     close_term
     foot --app-id=org.nova.demo demo "$1" "${2:-adaptive}" "${3:-}" >/dev/null 2>&1 &
     term=$!
@@ -1626,14 +1651,14 @@ session() {
   matrix() { nova-session-pgrep --signal "$1" -x cmatrix || true; }
 
   # The landing page's looks (LOOKS, in --wallpapers mode), in each of which
-  # it shows every scene: <name>:<photo>:<mode>, the adaptive theme over one
-  # of its photos in the mode the page wears it in (dark, light, or auto, the
-  # one Nova picks for the photo).
+  # it shows every scene: <name>:<wallpaper>:<mode>, the adaptive theme over
+  # one of its wallpapers in the mode the page wears it in (dark, light, or
+  # auto, the one Nova picks for the wallpaper).
   look_set() { # <look>
-    local photo mode
-    IFS=: read -r _ photo mode <<<"$1"
+    local wall mode
+    IFS=: read -r _ wall mode <<<"$1"
     nova-theme adaptive "$mode" >/dev/null 2>&1 || true
-    nova-theme bg set "$HOME/backgrounds/$photo.png" >/dev/null 2>&1 || true
+    nova-theme bg set "$HOME/backgrounds/$wall.png" >/dev/null 2>&1 || true
     over=''
     sleep 1.2
   }
@@ -1641,7 +1666,7 @@ session() {
   # white one (the shell's own, set by its IPC, which the theme does not
   # follow): from the two, the pictures below the session take apart what
   # Nova draws and how much of the background shows through it, a layer the
-  # page lays over its own photo. A pair a minute apart (the bar's clock) is
+  # page lays over its own copy of the wallpaper. A pair a minute apart (the bar's clock) is
   # taken again.
   look_pair() { # <look> <scene> [settle]
     local first second minute
@@ -1665,9 +1690,9 @@ session() {
   # A scene of the landing page (SCENES) opened, taken in a look, and closed:
   # its window alone over the background, the bar above it, but for the
   # terminal and Settings at Appearance, where the terminal says the look's
-  # photo and mode.
+  # wallpaper and mode.
   look_scene() { # <look> <scene>
-    local name=${1%%:*} photo mode
+    local name=${1%%:*} wall mode
     set -- "$name" "$2" "$1"
     case $2 in
       menu)
@@ -1691,8 +1716,8 @@ session() {
         look_pair "$1" store 6
         ipc shell hide nova.store >/dev/null || true ;;
       appearance)
-        IFS=: read -r _ photo mode <<<"$3"
-        open_term "$photo" adaptive "${mode#auto}"
+        IFS=: read -r _ wall mode <<<"$3"
+        open_term "$wall" adaptive "${mode#auto}"
         settings appearance
         pointer 1180 616
         look_pair "$1" appearance 2.5
@@ -1708,7 +1733,7 @@ session() {
 
   # The opening desktop: tiled terminals running btop, fastfetch and cmatrix.
   # Over BACKDROP, in the adaptive theme's dark mode as the site opens,
-  # whichever mode Nova would pick for the photo; in --wallpapers mode, then
+  # whichever mode Nova would pick for the wallpaper; in --wallpapers mode, then
   # in each of the landing page's looks, the scene the page opens on.
   local over='' look scene
   nova-theme adaptive dark >/dev/null 2>&1 || true
@@ -1754,7 +1779,7 @@ session() {
   nova-theme palette "$HOME/backgrounds/$BACKDROP.png" dark >"$WORK/shots/palette-dark.toml" 2>/dev/null || true
   nova-theme palette "$HOME/backgrounds/$BACKDROP.png" light >"$WORK/shots/palette-light.toml" 2>/dev/null || true
 
-  # Every other picture in the mode Nova picks for its photo.
+  # Every other picture in the mode Nova picks for its wallpaper.
   nova-theme adaptive auto >/dev/null 2>&1 || true
   sleep 1.2
   # The App Center's catalog made once, before it first opens: the first time
@@ -1773,89 +1798,83 @@ session() {
     nova-theme adaptive auto >/dev/null 2>&1 || true
   fi
 
-  # Fixed themes, each paired with a wallpaper that suits it when --wallpapers
-  # is set (otherwise all over BACKDROP). Set the theme before the background
-  # so the theme's remembered wallpaper does not overwrite it.
-  local pair name bg_for
-  for pair in "tokyo-night:stars" "catppuccin-latte:forest" "gruvbox:dunes" "nord:spires" "rose-pine:matterhorn"; do
-    name=${pair%%:*}
-    bg_for=${pair#*:}
-    if [[ -n ${WALLPAPERS_LIST:-} && -f $HOME/backgrounds/$bg_for.png ]]; then
-      ipc shell hide nova.settings >/dev/null || true
-      theme "$name"
-      use_bg "$bg_for"
-      open_term "$bg_for" "$name"
-    else
-      theme "$name"
-    fi
+  # The fixed themes (THEMES), each over its own wallpaper. The theme is set
+  # before the background, so that the wallpaper it remembers does not take
+  # its place.
+  local name
+  for name in $THEMES; do
+    ipc shell hide nova.settings >/dev/null || true
+    theme "$name"
+    use_bg "$name"
+    open_term "$name" "$name"
     settings appearance
     pointer 1180 616
     shot "theme-$name" 2
   done
   ipc shell hide nova.settings >/dev/null || true
+  close_term
   pointed=()
 
-  # Helper: switch to adaptive first, then apply the desired wallpaper (which
-  # updates the adaptive theme to match that photo) and open a matching terminal.
+  # The adaptive theme, over the wallpaper FEATURES names for a picture (the
+  # theme reads its colors from it), with a terminal over it.
   stage_feature() {
-    local want=$1
+    local want=$BACKDROP feature
+    for feature in $FEATURES; do
+      [[ ${feature%%=*} != "$1" ]] || want=${feature#*=}
+    done
     theme adaptive
-    if [[ -n ${WALLPAPERS_LIST:-} && -f $HOME/backgrounds/$want.png ]]; then
-      use_bg "$want"
-      open_term "$want"
-    else
-      use_bg "$BACKDROP"
-      open_term "$BACKDROP"
-    fi
+    use_bg "$want"
+    open_term "$want"
   }
 
-  # Menu (Super+Space) over aurora.
-  stage_feature aurora
+  # Menu (Super+Space).
+  stage_feature menu
   ipc shell summon nova.menu '{"menu":"root"}' >/dev/null
   shot menu 1.8
   ipc shell hide nova.menu >/dev/null || true
 
-  # Calendar over lake.
-  stage_feature lake
+  # Calendar.
+  stage_feature calendar
   ipc shell summon nova.calendar '{"page":"week","date":""}' >/dev/null
   shot calendar 3
   ipc shell hide nova.calendar >/dev/null || true
 
-  # Calculator over reflection.
-  stage_feature reflection
+  # Calculator.
+  stage_feature calculator
   ipc shell summon nova.calculator '{"expression":"1234*5678"}' >/dev/null
   shot calculator 2.2
   ipc shell hide nova.calculator >/dev/null || true
 
-  # Quick Look over forest, on some of Nova's code.
-  stage_feature forest
+  # Quick Look, on some of Nova's code.
+  stage_feature quicklook
   quicklook "$QL_CODE" text/rust "Rust source code" text-rust
   shot quicklook 2.5
   ipc shell hide nova.preview >/dev/null || true
 
-  # App Center over ridge.
-  stage_feature ridge
+  # App Center.
+  stage_feature store
   ipc shell summon nova.store '{}' >/dev/null
   shot store 6
   ipc shell hide nova.store >/dev/null || true
 
-  # Welcome wizard over matterhorn.
-  stage_feature matterhorn
+  # Welcome wizard.
+  stage_feature welcome
   ipc shell summon nova.welcome '{}' >/dev/null
   shot welcome 2.5
   ipc shell hide nova.welcome >/dev/null || true
 
-  # Settings -> Dictation over harbour.
+  # Settings -> Dictation.
   if grep -q 'id: "dictation"' "$SHELL_DIR/plugins/settings/Panel.qml"; then
-    stage_feature harbour
+    stage_feature dictation
     settings dictation
     shot dictation 2.5
     ipc shell hide nova.settings >/dev/null || true
   fi
 
   # Last, as what they find lights the bar's update badge: the App Center's
-  # Updates over ridge, with Chrome, VS Code and two of Flathub's apps behind.
-  stage_feature ridge
+  # Updates, over the App Center's wallpaper, with Chrome, VS Code and two of
+  # Flathub's apps behind.
+  stage_feature store
   jq -nc '{apps: [
       {kind: "nova", package: "google-chrome", version: "142.0.7444.59-1", newer: "142.0.7444.175-1"},
       {kind: "nova", package: "visual-studio-code-bin", version: "1.106.0-1", newer: "1.106.3-1"},
@@ -1867,9 +1886,9 @@ session() {
   ipc shell hide nova.store >/dev/null || true
   rm -f "$WORK/behind.json"
 
-  # Settings -> Software Update over harbour: the next release out, and the
-  # apps' updates said to be in the App Center.
-  stage_feature harbour
+  # Settings -> Software Update: the next release out, and the apps' updates
+  # said to be in the App Center.
+  stage_feature software-update
   printf 'available %s apps google-chrome visual-studio-code-bin\n' "$NEXT" >"$WORK/update-check"
   settings updates
   shot software-update 2.5
@@ -1950,7 +1969,7 @@ fi
 renderer=(WLR_RENDERER="${WLR_RENDERER:-gles2}" WLR_RENDER_DRM_DEVICE="$render" __EGL_VENDOR_LIBRARY_FILENAMES="$egl")
 [[ -z ${LD_LIBRARY_PATH:-} ]] || renderer+=("LD_LIBRARY_PATH=$LD_LIBRARY_PATH")
 # The tree's own nova-sandboxed runs the decoders (nova-theme's vipsthumbnail,
-# which reads each photo's palette; Quick Look's): the one at
+# which reads each wallpaper's palette; Quick Look's): the one at
 # /usr/lib/nova/bin, which they look for otherwise, is the computer's own
 # Nova's, or none where this runs on another system, and without it there is
 # no palette, rather than one read outside the sandbox.
@@ -1967,7 +1986,7 @@ env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 TZ="$TZ" \
   XCURSOR_THEME=Nova XCURSOR_SIZE=24 \
   DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/run/system_bus_socket" \
   "${renderer[@]}" WORK="$work" BACKDROP="$backdrop" SHELL_DIR="$root/usr/share/nova/shell" PIXELS="$pixels" \
-  WALLPAPERS_LIST="${wallpaper_list[*]}" LOOKS="${looks[*]}" SCENES="${scenes[*]}" QL_CODE="$ql_code" \
+  THEMES="${themes[*]}" FEATURES="${features[*]}" LOOKS="${looks[*]}" SCENES="${scenes[*]}" QL_CODE="$ql_code" \
   PC_HOST="$pc_host" PC_THREADS="$pc_threads" PC_MEM_KB="$pc_mem_kb" PC_AVAIL_KB="$pc_avail_kb" \
   BTIME="$(($(date +%s) - 7560))" NOVA_MODULES_DIR="$work/modules" \
   timeout $((420 + 60 * ${#looks[@]})) dbus-run-session -- bash -c "$(declare -f session); session"
@@ -2020,7 +2039,7 @@ done
 # transparency, site/images/looks/<look>/<scene>.webp, the smaller of a
 # lossy one and a near-lossless one (a terminal's text keeps smaller in the
 # second); as many at once as there are processors. The page lays each over
-# its own photo.
+# its own copy of the wallpaper.
 cat >"$work/matte" <<'EOF'
 #!/bin/bash
 # matte <over black> <over white> <layer.webp>
@@ -2060,15 +2079,30 @@ if ((${#looks[@]} > 0)); then
   mv "$work/looks" "$site_out/looks"
 fi
 
-# The fixed themes' whole pictures, for the themes' big picture; the page's
-# other pictures of Nova are layers now, over whichever photo it shows.
+# The fixed themes' whole pictures, for the themes' big picture (the page's
+# other pictures of Nova are layers, over whichever wallpaper it shows); the
+# site's copies of its wallpapers, as the page shows them and in its row of
+# them, WebP, with those of a wallpaper no longer listed removed; and each
+# one's palette.
 if [[ -n $wallpapers ]]; then
   rm -f "$site_out"/desktop-*.jpg "$site_out/updates.jpg" "$site_out/battery.jpg"
-  for name in tokyo-night catppuccin-latte gruvbox nord rose-pine; do
-    [[ -f $work/shots/theme-$name.png ]] || continue
+  for name in "${themes[@]}"; do
     save "theme-$name" "$site_out" "theme-$name" 84
   done
-  "$here/tools/site-palettes" --root "$root" --dir "$wallpapers" --default "$backdrop"
+  mkdir -p "$wallpapers/thumbs"
+  for name in "${site_walls[@]}"; do
+    vips thumbnail "$nova_walls/$name.jpg" "$work/$name.webp[Q=82,effort=6,strip]" 1920
+    vips thumbnail "$nova_walls/$name.jpg" "$work/$name.thumb.webp[Q=82,effort=6,strip]" 360
+    mv -f "$work/$name.webp" "$wallpapers/$name.webp"
+    mv -f "$work/$name.thumb.webp" "$wallpapers/thumbs/$name.webp"
+  done
+  for copy in "$wallpapers"/*.webp "$wallpapers"/thumbs/*.webp; do
+    name=${copy##*/}
+    name=${name%.webp}
+    [[ -f $copy && " ${site_walls[*]} " != *" $name "* ]] || continue
+    rm -f "$copy"
+  done
+  "$here/tools/site-palettes" --root "$root" --dir "$wallpapers"
 fi
 
 # The adaptive theme's palettes over the opening background, dark and light,
@@ -2085,7 +2119,7 @@ if [[ -z $wallpapers ]]; then
 fi
 
 # The README's pictures below the first: the window of four of the docs'
-# pictures, with some of its photo around it, at 3:2, so that it reads at the
+# pictures, with some of its wallpaper around it, at 3:2, so that it reads at the
 # half width GitHub gives each of two side by side. The windows stand where
 # their rules and the shell put them (the Calendar's 1160x760 points at
 # 140,100, times 4/3), the same in every run.
