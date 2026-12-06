@@ -159,12 +159,19 @@ pub fn images_in(dir: &Path) -> Vec<PathBuf> {
     let mut images: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| is_image(p) && p.is_file())
-        // Picker rows and `bg list` are lines of tab-separated text, read in
-        // a terminal too: no tab, line break or escape in a name.
-        .filter(|p| p.to_str().is_some_and(|s| !s.chars().any(char::is_control)))
+        .filter(|p| printable(p))
         .collect();
     images.sort();
     images
+}
+
+/// Whether <path> can be a field of a line nova-theme prints: UTF-8, with
+/// no control character. Picker rows and `bg list` are lines of
+/// tab-separated text, read in a terminal too, and a tab, a line break or
+/// an escape in a path would make columns, rows or commands of its own.
+pub fn printable(path: &Path) -> bool {
+    path.to_str()
+        .is_some_and(|s| !s.chars().any(char::is_control))
 }
 
 /// Holds the theme lock until dropped: one theme or background change at a

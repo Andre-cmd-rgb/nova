@@ -20,7 +20,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::error::{bail, Context, Result};
-use crate::fsutil::{base64, fnv1a, read_decoded, remove_if_present, DECODED_MOST};
+use crate::fsutil::{base64, fnv1a, printable, read_decoded, remove_if_present, DECODED_MOST};
 use crate::image;
 use crate::paths::Paths;
 use crate::picture::{state_folder, Folder};
@@ -237,10 +237,13 @@ fn made(paths: &Paths, images: &[PathBuf], tiles: bool) -> Vec<Shown> {
         .collect()
 }
 
-/// A thumbnail as a row has it: its path, or nothing for none.
+/// A thumbnail as a row has it: its path, or nothing for none, and for one
+/// whose path a row cannot carry (fsutil::printable: a state folder named
+/// with a tab).
 pub fn shown(thumbnail: &Option<PathBuf>) -> String {
     thumbnail
         .as_ref()
+        .filter(|t| printable(t))
         .map(|t| t.display().to_string())
         .unwrap_or_default()
 }

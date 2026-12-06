@@ -2611,6 +2611,53 @@ fn names_are_printed_without_control_characters() {
     );
 }
 
+// An app that can write to Pictures made a link in Wallpapers to a picture
+// in a folder named with a tab (or a line break): `bg list --thumbnails`
+// printed the file the link names as its fourth column, and the tab in it
+// made a fifth of the app's choosing, a path the shell then decoded as the
+// tile (a pipe there stops every picture in the shell). A background whose
+// file's path holds a control character is not offered at all.
+#[test]
+fn a_link_to_a_path_with_a_tab_or_a_line_break_adds_no_column_or_row() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let wallpapers = s.root.join("home/Pictures/Wallpapers");
+    fs::create_dir_all(&wallpapers).unwrap();
+    let sea = wallpapers.join("sea.jpg");
+    fs::write(&sea, jpeg("the sea")).unwrap();
+    let pipe = wallpapers.join("pipe.jpg");
+    mkfifo(&pipe);
+    let mut links = Vec::new();
+    for (name, odd) in [("tab.jpg", "a\t"), ("line.jpg", "a\n")] {
+        // <odd><pipe>, a folder of folders down to a picture: the link's
+        // file is "<odd>" then the pipe's path, which the tab or the line
+        // break makes a field, or a row, of its own.
+        let folder = s
+            .root
+            .join("home")
+            .join(format!("{odd}{}", pipe.parent().unwrap().display()));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("pipe.jpg"), jpeg("a picture")).unwrap();
+        let link = wallpapers.join(name);
+        std::os::unix::fs::symlink(folder.join("pipe.jpg"), &link).unwrap();
+        links.push(link);
+    }
+
+    let rows = s.ok(&["bg", "list", "--thumbnails"]);
+    for row in rows.lines() {
+        assert_eq!(row.split('\t').count(), 5, "{rows:?}");
+        assert!(!row.contains(pipe.to_str().unwrap()), "{rows:?}");
+    }
+    row_of(&rows, &sea);
+    let listed = s.ok(&["bg", "list"]);
+    for link in &links {
+        let name = link.to_str().unwrap();
+        assert!(!rows.contains(name), "{rows:?}");
+        assert!(!listed.contains(name), "{listed:?}");
+    }
+    assert_eq!(rows.lines().count(), listed.lines().count(), "{rows:?}");
+}
+
 #[test]
 fn a_background_deleted_is_replaced_by_the_themes_own_at_the_next_login() {
     let s = Sandbox::new();

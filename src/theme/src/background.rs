@@ -119,11 +119,22 @@ impl Origin {
     }
 }
 
+/// A background offered: the path it is offered by, whose it is, and the
+/// file it is, links followed.
+pub struct Offered {
+    pub image: PathBuf,
+    pub origin: Origin,
+    pub file: PathBuf,
+}
+
 /// Every background offered for the current theme, in display order: Nova's
 /// three wallpapers for it, its own first, the theme's own backgrounds,
 /// Nova's others, then the user's. A picture reached by two paths is offered
-/// once.
-pub fn offered(paths: &Paths) -> Result<Vec<(PathBuf, Origin)>> {
+/// once. One whose path or file holds a control character is not offered
+/// (fsutil::printable): a link an app put in Wallpapers names any file it
+/// likes, and a tab or a line break in that file's path would add columns
+/// or rows of the app's to `bg list --thumbnails`, which the shell decodes.
+pub fn offered(paths: &Paths) -> Result<Vec<Offered>> {
     let theme = current_theme(paths)?;
     let user = paths.config.join("backgrounds");
     let own = all_made_for(paths, &theme);
@@ -141,20 +152,28 @@ pub fn offered(paths: &Paths) -> Result<Vec<(PathBuf, Origin)>> {
         .into_iter()
         .flat_map(|dir| images_in(&dir));
     all.extend(mine.map(|image| (image, Origin::User)));
-    let mut seen = Vec::new();
-    all.retain(|(image, _)| {
-        let real = fs::canonicalize(image).unwrap_or_else(|_| image.clone());
-        let new = !seen.contains(&real);
-        seen.push(real);
-        new
-    });
-    Ok(all)
+    let mut seen: Vec<PathBuf> = Vec::new();
+    Ok(all
+        .into_iter()
+        .filter_map(|(image, origin)| {
+            let file = fs::canonicalize(&image).unwrap_or_else(|_| image.clone());
+            if !fsutil::printable(&image) || !fsutil::printable(&file) || seen.contains(&file) {
+                return None;
+            }
+            seen.push(file.clone());
+            Some(Offered {
+                image,
+                origin,
+                file,
+            })
+        })
+        .collect())
 }
 
 pub fn list(paths: &Paths) -> Result<Vec<PathBuf>> {
     Ok(offered(paths)?
         .into_iter()
-        .map(|(image, _)| image)
+        .map(|offered| offered.image)
         .collect())
 }
 
@@ -165,19 +184,18 @@ pub fn list(paths: &Paths) -> Result<Vec<PathBuf>> {
 /// tab-separated.
 pub fn list_with_thumbnails(paths: &Paths) -> Result<Vec<String>> {
     let offered = offered(paths)?;
-    let images: Vec<PathBuf> = offered.iter().map(|(image, _)| image.clone()).collect();
+    let images: Vec<PathBuf> = offered.iter().map(|o| o.image.clone()).collect();
     let shown = picker::with_tiles(paths, &images);
     Ok(offered
         .iter()
         .zip(shown)
-        .map(|((image, origin), shown)| {
-            let real = fs::canonicalize(image).unwrap_or_else(|_| image.clone());
+        .map(|(offered, shown)| {
             format!(
                 "{}\t{}\t{}\t{}\t{}",
-                image.display(),
+                offered.image.display(),
                 picker::shown(&shown.thumbnail),
-                origin.word(),
-                real.display(),
+                offered.origin.word(),
+                offered.file.display(),
                 picker::shown(&shown.tile)
             )
         })
