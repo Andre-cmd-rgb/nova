@@ -45,6 +45,13 @@ build() {
 manager() {
   alone || needs "no system bus, logind or user manager answering, as in bin/seal"
   [[ -x /usr/lib/systemd/systemd ]] || needs systemd
+  # A manager reports the ManagedOOM settings of its units to the computer's
+  # systemd-oomd over /run/systemd/oom, which the seal leaves in view: the
+  # test's scope would be in a live service's books. An empty directory over
+  # it, in the manager's own mount namespace, leaves the settings on the
+  # units (what the test reads) and nowhere to send them.
+  command -v bwrap >/dev/null && bwrap --dev-bind / / --tmpfs /run/systemd/oom true 2>/dev/null ||
+    needs "bwrap, with user namespaces, to hide systemd-oomd's socket from the manager"
   local units=$SCRATCH/units target service
   mkdir -p "$units/default.target.wants" "$SCRATCH/home" "$SCRATCH/none"
   for target in basic default shutdown exit; do
@@ -69,6 +76,7 @@ manager() {
     PATH=/usr/bin SYSTEMD_UNIT_PATH="$units" \
     SYSTEMD_GENERATOR_PATH="$SCRATCH/none" SYSTEMD_ENVIRONMENT_GENERATOR_PATH="$SCRATCH/none" \
     SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=info \
+    bwrap --dev-bind / / --tmpfs /run/systemd/oom --die-with-parent \
     /usr/lib/systemd/systemd --user --unit=default.target >"$SCRATCH/manager.log" 2>&1 3>&- &
   MANAGER=$!
   # Where a user manager cannot run (CI's container: "the system has not
