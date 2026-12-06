@@ -5,8 +5,9 @@
 -- No program maximizes itself; the layout decides a window's size.
 nova.window(".*", { suppress_event = "maximize" })
 
--- Every window starts a little see-through (the rule at the end). A rule
--- below that takes the tag off a window keeps it opaque, or gives it its own.
+-- Every window starts a little see-through while not focused, a terminal
+-- while focused too (the rules at the end). A rule below that takes the tag
+-- off a window keeps it opaque, or gives it its own.
 nova.window(".*", { tag = "+default-opacity" })
 
 -- What an X11 program drags (an icon, a tab) is a nameless floating window,
@@ -139,13 +140,20 @@ nova.window(
   { tag = "+terminal" }
 )
 
--- Whatever still has the tag is a little see-through: 0.985 focused, 0.96 not.
-nova.window({ tag = "default-opacity" }, { opacity = "0.985 0.96" })
+-- Whatever still has the tag is opaque while focused and a little
+-- see-through while not (0.96). A window that is see-through hides nothing:
+-- Hyprland draws the wallpaper and every window under it again in each frame
+-- it redraws, and blends it over them; an opaque one lets it skip what it
+-- covers (docs/performance.md, "Window opacity").
+nova.window({ tag = "default-opacity" }, { opacity = "1.0 0.96" })
+-- Terminals keep a little of it while focused too (0.985), over their blur,
+-- which Hyprland draws in place of what is under them anyway.
+nova.window({ tag = "terminal" }, { opacity = "0.985 0.96" })
 
 -- Blur behind terminals, and behind nothing else:
--- every window is a little see-through, and blur behind each would cost GPU
--- work for all of them, for a difference too faint to see. A terminal asks
--- for its blur too (blur=yes in the theme's foot.ini), without which
--- Hyprland draws none behind it.
+-- every window is a little see-through while not focused, and blur behind
+-- each would cost GPU work for all of them, for a difference too faint to
+-- see. A terminal asks for its blur too (blur=yes in the theme's foot.ini),
+-- without which Hyprland draws none behind it.
 nova.window(".*", { no_blur = true })
 nova.window({ tag = "terminal" }, { no_blur = false })

@@ -582,7 +582,7 @@ session_start() { # display...
   local tagged games seen
   tagged=$(grep -n 'tag=+default-opacity' <<<"$output" | head -1 | cut -d: -f1)
   games=$(grep -n 'content=game' <<<"$output" | cut -d: -f1)
-  seen=$(grep -n 'opacity=0.985 0.96' <<<"$output" | cut -d: -f1)
+  seen=$(grep -n 'opacity=1.0 0.96' <<<"$output" | cut -d: -f1)
   ((tagged < games && games < seen))
 }
 

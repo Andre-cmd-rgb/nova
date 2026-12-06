@@ -1,6 +1,6 @@
 # Performance
 
-This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, which of CachyOS's tunings Nova takes and which it leaves, and what the compositor holds in graphics memory.
+This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, which of CachyOS's tunings Nova takes and which it leaves, and what the compositor holds in graphics memory and spends on see-through windows.
 
 The aim: a compile may take a few seconds longer, but the pointer, the windows and typing must not wait for it.
 
@@ -136,6 +136,23 @@ What the kernel counts for Hyprland on the render node (`/proc/<pid>/fdinfo`, `d
 - On the P1 (2026-12-06, read only, one 2560x1440 display at 100 Hz, six windows): 405.8 MiB in all, of which 265.1 MiB shared with its clients. Hyprland's own is the rest, 140.8 MiB.
 - In a nested Hyprland at 3840x2400 and scale 2: 21 MiB at the start. The shell's wallpaper on the background layer brought it to 308 MiB, 200 MiB of it the wallpaper's buffers, shared. Two windows that draw in shared memory (foot) added 172 MiB of Hyprland's own, about five times their size each; at 2560x1440 and scale 1, 56 MiB, about four times.
 - Nothing there is Nova's to cut: Hyprland's logo and splash are off already (`data/hypr/behavior.lua`), and the group bar's and the stencil's patches took 208 MiB off at 4K before (`packaging/hyprland/PKGBUILD`).
+
+## Window opacity
+
+Every window but browsers, video apps, games and a few others was a little see-through while focused (0.985), as well as while not (0.96). A see-through window hides nothing from Hyprland: in each frame it redraws, it draws the wallpaper and every window under that window again, and blends the window over them. An opaque one lets it skip what it covers. So focused windows are opaque now, and unfocused ones keep 0.96 (`data/hypr/rules.lua`).
+
+- **Terminals keep 0.985 while focused too.** Their blur stands in for what is under them, and Hyprland skips that already (`precomputed-blur-opaque.patch`), so their opacity costs next to nothing.
+- **A fullscreen window was never affected.** A rule of two values leaves a fullscreen window at 1, so direct scanout took it either way.
+- **The look:** in pictures of the same windows, the focused window's pixels differ by 0.75 of 255 levels on average, 4 at most; unfocused windows are the same.
+
+Measured in a nested Hyprland on the P1's Intel GPU, with Nova's look and the wallpaper on the shell's background layer: a focused window over half the screen that redraws every frame (foot scrolling, under the rule other windows get), beside a still one. The GPU's render time in each second of it, the median of five rounds of 10 s, each round at both opacities:
+
+| | Focused at 0.985 (before) | Focused opaque | Hyprland's CPU, before → after |
+|---|---|---|---|
+| 2560x1440, scale 1 | 169 ms | 122 ms (−28%) | 117 → 115 ms |
+| 3840x2400, scale 2 | 405 ms | 300 ms (−26%) | 304 → 273 ms |
+
+Opaque was lower in every round at both sizes.
 
 ## CachyOS: what Nova takes and what it leaves
 
