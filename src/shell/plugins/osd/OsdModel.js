@@ -28,12 +28,6 @@ var ICONS = {
   "media-previous": "\u{F04AE}", "player-previous": "\u{F04AE}"
 }
 
-// The widest icon a level is shown with, and the widest readout. The card
-// keeps their room beside a level, so that the bar stays put as the
-// speaker's waves come and go and the percentage grows.
-var widestIcon = ICONS["volume-high"]
-var widestReadout = "100%"
-
 // The speaker by the level: the first of these it is at or under, else
 // its three waves.
 var SPEAKER = [[0, "volume-muted"], [33, "volume-low"], [66, "volume-medium"]]
@@ -80,15 +74,19 @@ function parse(request) {
 
 // Where the pill's pieces go, from the left of its row, for a face of
 // parse() and what the OSD measured of it:
-//   ink, widestInk        the icon's ink, and the widest level icon's
+//   ink, widestInk        the icon's ink, and the widest level icon's (the
+//                         speaker with three waves, Ui/Pill.qml's levelInk)
 //   inkMax                the most ink an icon is given, if set
-//   readout, words        the widest readout's advance, and the words'
+//   readout, words        the widest readout's advance ("100%", the pill's
+//                         readoutWidth), and the words'
 //   gap, bar, wordsMax    the pill's gap, its level's length, the words'
 //                         most room
 // The icon sits in a column, as wide as its ink, or beside a level the
 // widest icon's, and no wider than inkMax. Each piece starts a gap after
 // the one before: the level after the icon, and its readout after it, as
-// wide as the widest readout; words after the icon, cut at wordsMax.
+// wide as the widest readout, so that the bar stays put as the speaker's
+// waves come and go and the percentage grows; words after the icon, cut at
+// wordsMax.
 function layout(face, sizes) {
   var most = sizes.inkMax === undefined ? Infinity : sizes.inkMax
   var ink = Math.min(Math.ceil(sizes.ink), most)
@@ -107,10 +105,3 @@ function layout(face, sizes) {
   }
 }
 
-// The widest row any face makes: a notice's (an icon of inkMax, a gap and
-// its words' most room) or a level's (an icon of inkMax, the level between
-// two gaps, the widest readout). The window holds that much, and its
-// padding, whatever it shows, so that it keeps its size.
-function room(sizes) {
-  return sizes.inkMax + sizes.gap + Math.max(sizes.wordsMax, sizes.bar + sizes.gap + Math.ceil(sizes.readout))
-}

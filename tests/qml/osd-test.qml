@@ -56,19 +56,17 @@ ShellRoot {
     check(Face.layout(Face.parse({ icon: "media-play", message: "Song" }), sizes).textX === long.textX,
       "a player's words start where any notice's do")
 
-    // The window keeps one size, so no face is wider than the room: an icon's
-    // ink stops at inkMax, and a level's readout is the widest readout's.
+    // The window keeps one size (Ui/PillWindow.qml), so no face is wider
+    // than its room: an icon's ink stops at inkMax, and a level's readout is
+    // the widest readout's.
     check(Face.layout(keys, sizes).textWidth === 41, "a level's readout as wide as the widest, whatever it says")
     sizes.inkMax = 24
     sizes.ink = 40
     check(Face.layout(message, sizes).column === 24 && Face.layout(keys, sizes).column === 24,
       "an icon's ink no wider than its most")
-    var pill = { inkMax: 28, gap: 9, bar: 110, readout: 40.5, wordsMax: 420 }
-    check(Face.room(pill) === 457 && Face.room(Object.assign({}, pill, { bar: 600 })) === 687,
-      "the room is the wider of the widest notice and the widest level")
-    sizes = { ink: 20, widestInk: 25, inkMax: 28, readout: 40.5, words: 9999, gap: 9, bar: 110, wordsMax: 420 }
-    check(Face.layout(message, sizes).width <= Face.room(pill) && Face.layout(keys, sizes).width <= Face.room(pill),
-      "no face is wider than the room")
+    sizes = { ink: 40, widestInk: 25, inkMax: 28, readout: 40.5, words: 9999, gap: 9, bar: 110, wordsMax: 420 }
+    check(Face.layout(message, sizes).width === 28 + 9 + 420 && Face.layout(keys, sizes).width === 28 + 9 + 110 + 9 + 41,
+      "the widest a face gets: an icon of its most, and words cut at their room or a level")
     console.log("DONE")
     Qt.quit()
   }
