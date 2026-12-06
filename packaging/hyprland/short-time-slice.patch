@@ -17,6 +17,11 @@ and processes it starts later (Mesa's, what exec runs) get the kernel's
 default. A thread at another policy (started under chrt, SCHED_BATCH or
 real-time) is left as it is. HYPRLAND_NO_SHORT_SLICE=1 turns it off.
 
+A later change that sets this thread's policy or priority (a SCHED_RR patch,
+a plugin, chrt -p) must keep SCHED_FLAG_RESET_ON_FORK in mind: once the
+thread has asked, an unprivileged sched_setscheduler without that flag fails
+with EPERM, because the kernel will not let a thread clear reset-on-fork.
+
 Measured with a probe that works as a compositor does (a frame every 8.3 ms,
 1.5 ms of CPU each) beside a clean cargo build -j4, on 4 CPUs of a VM
 running Linux 7.3 with BORE, the probe's group weighted 1000 and the build's

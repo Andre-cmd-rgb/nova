@@ -50,7 +50,7 @@ Now a build moves out of its terminal's scope into a scope of its own in `backgr
   - That thread draws every frame; Hyprland has no render thread of its own. It asks the kernel's scheduler for a slice of 100 µs, the shortest it takes, instead of the default (2 ms on the P1), so that when it wakes for a frame while a build keeps every CPU busy, it is let in sooner. Its share of the CPU stays the same.
   - Any program may ask this for its own threads, with no capability, and it starves nothing: the thread stays a normal one, at its own nice level.
   - The threads and programs Hyprland starts later (Mesa's, what a key binding runs) get the default slice again.
-  - In the VM beside a build, with the desktop's slice at 1000, the compositor's 99th percentile fell from 2.05 ms to 1.06 ms and its worst frame from 4.5 ms to 2.6 ms, and the build's CPU time did not change (the table below).
+  - In the VM beside a build, with the desktop's slice at 1000, a single-threaded probe that works as a compositor does (not Hyprland itself) had its 99th percentile fall from 2.05 ms to 1.06 ms and its worst frame from 4.5 ms to 2.6 ms, and the build's CPU time did not change (the table below). Mesa's driver thread, which does part of each frame's work, keeps the default slice, so Hyprland's own gain may be smaller. Nothing was measured on hardware, or on a kernel without BORE (`linux-lts`).
   - `export HYPRLAND_NO_SHORT_SLICE=1` in `~/.config/uwsm/env-hyprland` turns it off from the next login.
 - **BBR paces what the computer sends** (`net.ipv4.tcp_congestion_control = bbr` in `90-nova.conf`, the module loaded at boot by `modules-load.d/nova-tcp-bbr.conf`). See the network results below.
 

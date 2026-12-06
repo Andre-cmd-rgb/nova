@@ -110,9 +110,11 @@
 #   Hyprland's main thread, the one that draws. With a shorter slice than
 #   the tasks around it, it is let in sooner when it wakes while a build keeps
 #   every CPU busy, with no larger share of the CPU and no capability; the
-#   threads and programs it starts keep the default. A compositor's frames
-#   beside a build were late by 1.06 ms at the 99th percentile instead of
-#   2.05 (docs/performance.md). HYPRLAND_NO_SHORT_SLICE=1 turns it off.
+#   threads and programs it starts keep the default (Mesa's driver thread
+#   too). A single-threaded probe that works as a compositor does, in a VM
+#   beside a build, was late by 1.06 ms at the 99th percentile instead of
+#   2.05; Hyprland itself and real hardware were not measured
+#   (docs/performance.md). HYPRLAND_NO_SHORT_SLICE=1 turns it off.
 # The eighteen of Nova's own are offered to Hyprland (UPSTREAM.md); once a
 # Hyprland release has them all, this package goes and Arch's comes back.
 # Upstream: https://github.com/hyprwm/Hyprland, BSD-3-Clause.
@@ -256,7 +258,7 @@ sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             'cbe8fde1475e385379256db442d49a6606c2bdf6d38dcdf1522752b2748c0548'
             '7883c49dc303f406dac73a90c2e3057408409c5ba4e500e3f92516c46965b458'
             'e27576deccb69da929164b6a2789906210bfaee08303e64e70c1bd76a14b923f'
-            'b2a302903f417488476d88e1c4318ad11adeda9cfc9f64f96778c1607135e134')
+            '0a284b1128e4062fdcbeae8b21dd3137a61e6a5f0d7a6d164a51d4965fc0c041')
 
 prepare() {
   ln -sf hyprland-source "$_archive"
