@@ -240,6 +240,20 @@ reload_hyprland() {
   reloaded_once=true
 }
 
+# The panel off (false) or back on (true) at once, in one hyprctl eval
+# (data/hypr/displays.lua's panel), the displays settled in the same go. The
+# clamshell's file is for the loads to come: a reload here would run the
+# whole config again, and nova-sessiond would answer its configreloaded with
+# a pass of its own. A Hyprland that does not take the eval is reloaded, as
+# before. The panel's power is a dispatch of its own after it: Hyprland
+# applies the rule at its next frame, so in the same eval the panel would
+# still be off, and no display to wake.
+switch_panel() { # true|false
+  local answer
+  answer=$(hyprctl eval "if nova and nova.displays and nova.displays.panel then nova.displays.panel(\"$panel\", $1) else hl.monitor({ output = \"$panel\", disabled = not $1 }) end" 2>/dev/null) || answer=""
+  [[ $answer == ok ]] || reload_hyprland
+}
+
 panel_off() {
   [[ -n $panel ]] || return 0
   # Off by hand already, which says more than the clamshell.
@@ -251,24 +265,36 @@ panel_off() {
   local rule="hl.monitor({ output = \"$panel\", disabled = true })"
   if [[ ! -f $clamshell_flag || $(<"$clamshell_flag") != "$rule" ]]; then
     printf '%s\n' "$rule" >"$clamshell_flag"
-    reload_hyprland
+    switch_panel false
   fi
 }
 
 panel_on() {
-  local reloaded=false
+  local lit=false
   if [[ -f $clamshell_flag ]]; then
     rm -f "$clamshell_flag"
-    reload_hyprland
-    reloaded=true
-    look_again
+    if [[ -f $manual_flag ]]; then
+      # Off by hand too: its own rule keeps the panel off, and its recover
+      # (above) lights it once nothing else shows the desktop.
+      :
+    elif [[ -n $panel ]]; then
+      # Back with the rule it had, its scale too (displays.lua's panel).
+      switch_panel true
+      lit=true
+    else
+      reload_hyprland
+      lit=true
+      look_again
+    fi
   fi
 
   # Off by hand stays off while there is another display to use.
   if [[ -f $manual_flag && $other_on == true ]]; then return 0; fi
-  sync_panel_scale
+  # Lit just now, the panel has its configured rule, and Hyprland, which
+  # lights it at its next frame, may not list it on yet.
+  [[ $lit == true && -n $panel ]] || sync_panel_scale
 
-  if $reloaded && [[ -n $panel ]]; then
+  if $lit && [[ -n $panel ]]; then
     # Undocked with the lid still shut. The lid did not move, so Hyprland's lid
     # bind never fires; logind sleeps now, unless something holds the lid (an
     # update, Caffeine), and then the computer would stay up in a bag, unlocked

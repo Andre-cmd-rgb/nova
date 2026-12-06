@@ -23,12 +23,17 @@ setup() {
   unset HYPRLAND_INSTANCE_SIGNATURE XDG_STATE_HOME
   mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$SCRATCH/bin"
   # Without `all`, Hyprland leaves out the displays that are off or mirror
-  # another. A reload takes up $SCRATCH/after-reload.json when there is one.
+  # another. A reload, or the panel switched in an eval, takes up
+  # $SCRATCH/after-reload.json when there is one.
   stub hyprctl '
 case $1 in
   monitors)
     if [[ ${2:-} == all ]]; then cat "$LIVE"; else jq "map(select(.disabled == false and .mirrorOf == \"none\"))" "$LIVE"; fi ;;
   reload) [[ ! -e $SCRATCH/after-reload.json ]] || mv "$SCRATCH/after-reload.json" "$LIVE" ;;
+  # The panel switched at once (displays.lua'"'"'s panel) is taken up as a reload is.
+  eval)
+    [[ $2 != *nova.displays.panel* || ! -e $SCRATCH/after-reload.json ]] || mv "$SCRATCH/after-reload.json" "$LIVE"
+    echo ok ;;
 esac
 exit 0'
   stub nova-notification-send
@@ -65,6 +70,9 @@ docked() {
   done
 }
 panel_rule='hl.monitor({ output = "eDP-1", disabled = true })'
+# The panel switched at once, in one eval, rather than by a reload.
+off_eval='hyprctl eval if nova and nova.displays and nova.displays.panel then nova.displays.panel("eDP-1", false) else hl.monitor({ output = "eDP-1", disabled = not false }) end'
+on_eval='hyprctl eval if nova and nova.displays and nova.displays.panel then nova.displays.panel("eDP-1", true) else hl.monitor({ output = "eDP-1", disabled = not true }) end'
 clamshell() { run nova-hyprland-monitor-clamshell; }
 # Settings → Displays' "When a monitor is plugged in" (nova monitor
 # plugged-in): both, or monitor-only.
@@ -80,7 +88,24 @@ modeless() { display "$@" | jq -c '.width = 0 | .height = 0'; }
   [ "$status" -eq 0 ]
   [ "$(cat "$toggles/internal-monitor-clamshell.lua")" = "$panel_rule" ]
   [ "$(cat "$toggles/internal-monitor-scale")" = 1.6 ]
-  grep -qx "hyprctl reload" "$CALLS"
+  [ "$(grep -v '^hyprctl monitors' "$CALLS")" = "$off_eval" ]
+}
+
+@test "clamshell: a Hyprland that does not take the eval is reloaded, as before" {
+  stub hyprctl '
+case $1 in
+  monitors) cat "$LIVE" ;;
+  eval) echo "lua error" ;;
+esac
+exit 0'
+  displays "$(display eDP-1 1.6 on)" "$(display DP-2 1 on)"
+  lid closed
+  docked
+  clamshell
+  [ "$status" -eq 0 ]
+  [ "$(cat "$toggles/internal-monitor-clamshell.lua")" = "$panel_rule" ]
+  [ "$(grep -v '^hyprctl monitors' "$CALLS")" = "$off_eval
+hyprctl reload" ]
 }
 
 @test "clamshell: with nothing moved, Hyprland is asked once and told nothing" {
@@ -93,7 +118,7 @@ modeless() { display "$@" | jq -c '.width = 0 | .height = 0'; }
   [ "$(cat "$CALLS")" = "hyprctl monitors all -j" ]
 }
 
-@test "clamshell: the lid opened, the rule goes and the panel comes back at the scale monitors.lua sets" {
+@test "clamshell: the lid opened, the rule goes and the panel comes back with its own, in one eval and no reload" {
   write_file "$HOME/.config/hypr/monitors.lua" $'hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 1.5 })\n'
   write_file "$toggles/internal-monitor-clamshell.lua" "$panel_rule"$'\n'
   displays "$(display eDP-1 2 off)" "$(display DP-2 1 on)"
@@ -103,8 +128,9 @@ modeless() { display "$@" | jq -c '.width = 0 | .height = 0'; }
   clamshell
   [ "$status" -eq 0 ]
   [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
-  [ "$(grep -v '^hyprctl monitors' "$CALLS")" = 'hyprctl reload
-hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 1.5 }); if nova and nova.displays and nova.displays.changed then nova.displays.changed() end
+  # Its scale and place are its rule's (displays.lua's panel, tested in
+  # tests/unit/session/hypr-displays.bats): nothing more to send.
+  [ "$(grep -v '^hyprctl monitors' "$CALLS")" = "$on_eval"'
 hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })
 nova-shell -q lock wake' ]
 }
@@ -200,7 +226,7 @@ nova-shell -q lock wake' ]
   [ "$status" -eq 0 ]
   [ "$(cat "$toggles/internal-monitor-clamshell.lua")" = "$panel_rule" ]
   [ "$(cat "$toggles/internal-monitor-scale")" = 1.6 ]
-  [ "$(grep -v '^hyprctl monitors' "$CALLS")" = 'hyprctl reload' ]
+  [ "$(grep -v '^hyprctl monitors' "$CALLS")" = "$off_eval" ]
   # A login, a wake or a reload with the monitor still plugged in: the same
   # state, and nothing done.
   : >"$CALLS"
@@ -233,7 +259,7 @@ nova-shell -q lock wake' ]
   clamshell
   [ "$status" -eq 0 ]
   [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
-  [ "$(grep -v '^hyprctl monitors' "$CALLS")" = 'hyprctl reload
+  [ "$(grep -v '^hyprctl monitors' "$CALLS")" = "$on_eval"'
 hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })
 nova-shell -q lock wake' ]
 }
