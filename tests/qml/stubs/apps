@@ -14,7 +14,11 @@
 #                        noted in $HOME/stub-calls, with --refresh
 #   nova-apps-autoupdate $HOME/autoupdate, or on; on or off written there,
 #                        and noted
-#   nova-apps-refresh, nova-apps-shots, nova-apps-size: nothing to say
+#   nova-apps-shots      with $HOME/shots-held there, a line for each
+#                        picture asked, $HOME/shot-<n>.png (a dot of a PNG):
+#                        the first at once, the others once $HOME/shots-go
+#                        is there (ten seconds at most); otherwise nothing
+#   nova-apps-refresh, nova-apps-size: nothing to say
 name=$(basename "$0")
 case $name in
   nova-apps-catalog)
@@ -23,7 +27,7 @@ case $name in
     # Krita's page is not there, as when one cannot be read.
     mkdir -p "$HOME/pages"
     cat >"$HOME/pages/org.gimp.GIMP.json" <<'EOF'
-{"id":"org.gimp.GIMP","name":"GIMP","summary":"Create images and edit photographs","developer":"The GIMP team","category":"create","keywords":"photoshop paint","license":"GPL-3.0+ AND LGPL-3.0+","homepage":"https://www.gimp.org/","description":["GIMP edits pictures.","• Layers"],"shots":[{"url":"https://dl.flathub.org/media/gimp.png"}],
+{"id":"org.gimp.GIMP","name":"GIMP","summary":"Create images and edit photographs","developer":"The GIMP team","category":"create","keywords":"photoshop paint","license":"GPL-3.0+ AND LGPL-3.0+","homepage":"https://www.gimp.org/","description":["GIMP edits pictures.","• Layers"],"shots":[{"url":"https://dl.flathub.org/media/gimp.png"},{"url":"https://dl.flathub.org/media/gimp-2.png"}],
  "sources":[{"kind":"arch","package":"gimp","repo":"extra","version":"3.0.4-1"},{"kind":"flathub","app":"org.gimp.GIMP","ref":"app/org.gimp.GIMP/x86_64/stable","version":"3.0.4","download":100000000,"installed":300000000,"runtime":"org.gnome.Platform/x86_64/48","verified":true}],
  "featured":"create","position":0,"rank":1085,
  "runtimes":{"org.gnome.Platform/x86_64/48":{"download":300000000,"installed":900000000}}}
@@ -63,6 +67,21 @@ EOF
         mv -f "$dir/status.json.part" "$dir/status.json"
       ) >/dev/null 2>&1 &
     fi
+    ;;
+  nova-apps-shots)
+    [ -f "$HOME/shots-held" ] || exit 0
+    n=0
+    for url in "$@"; do
+      n=$((n + 1))
+      echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg== |
+        /usr/bin/base64 -d >"$HOME/shot-$n.png"
+      looks=0
+      while [ "$n" -gt 1 ] && [ ! -f "$HOME/shots-go" ] && [ "$looks" -lt 200 ]; do
+        /usr/bin/sleep 0.05
+        looks=$((looks + 1))
+      done
+      printf '%s\t%s\n' "$url" "$HOME/shot-$n.png"
+    done
     ;;
   nova-apps-size) echo "0 0" ;;
   nova-apps-behind)

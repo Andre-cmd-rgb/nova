@@ -417,6 +417,32 @@ status_of() { # id field
   [ "$(($(date +%s) - $(stat -c %Y "$shots/$hash.png")))" -lt 60 ]
 }
 
+@test "shots: each said as soon as it is there, the kept ones first, so a slow one holds back none" {
+  export XDG_STATE_HOME="$SCRATCH/state"
+  # The slow picture's download ends once the test lets it (go), ten
+  # seconds at most.
+  stub curl 'while (($#)); do [[ $1 == -o ]] && out=$2; [[ $1 == -- ]] && url=$2; shift; done
+    if [[ $url == */slow.png ]]; then
+      for ((i = 0; i < 200; i++)); do [[ -e $SCRATCH/go ]] && break; /usr/bin/sleep 0.05; done
+    fi
+    printf picture >"$out"'
+  local shots=$SCRATCH/state/nova/apps/shots kept=https://dl.flathub.org/media/kept.png
+  local slow=https://dl.flathub.org/media/slow.png fast=https://dl.flathub.org/media/fast.png
+  mkdir -p "$shots"
+  printf picture >"$shots/$(printf '%s' "$kept" | sha256sum | cut -c1-32).png"
+  nova-apps-shots "$slow" "$kept" "$fast" >"$SCRATCH/said" &
+  local pid=$! i
+  for ((i = 0; i < 100; i++)); do [[ $(wc -l <"$SCRATCH/said") -ge 2 ]] && break; /usr/bin/sleep 0.05; done
+  # The kept one and the fast one are said while the slow one is still on
+  # its way.
+  [ "$(cut -f1 "$SCRATCH/said" | paste -sd' ')" = "$kept $fast" ]
+  touch "$SCRATCH/go"
+  wait "$pid"
+  [ "$(cut -f1 "$SCRATCH/said" | paste -sd' ')" = "$kept $fast $slow" ]
+  local file
+  for file in $(cut -f2 "$SCRATCH/said"); do [ "$(cat "$file")" = picture ]; done
+}
+
 @test "behind: Flathub's answer is never written through a link put where it is kept" {
   stub nova-apps-install 'true'
   stub flatpak 'case "$1 $2" in

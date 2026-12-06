@@ -310,3 +310,5 @@ The window read `list.json` (1.9 MB, 4,073 apps) whole as it opened, on the shel
 | 250 apps a part | 5 ms | 46 ms | 12.6 MB |
 
 Parsing it in a `WorkerScript` instead was measured too and left: the parsed list came back to the UI thread through Qt's own copy, which held it 19 to 29 ms, and the worker's heap added 20 MB more while the window was open.
+
+An app's page drew its pictures all at once, when the slowest download had ended (up to 30 s each). `nova-apps-shots` now prints each picture's line as soon as it is there, the ones already kept first, and the page draws each as its line comes (`tests/qml/store-shots-test.qml`, `store.bats`).

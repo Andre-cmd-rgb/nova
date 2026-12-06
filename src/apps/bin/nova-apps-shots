@@ -4,15 +4,18 @@
 # nova:args=<url>...
 # nova:hidden=true
 
-# Prints "<url><TAB><file>" for each picture there is now, in the order
-# asked, so that the shell draws files and never reaches the network
-# itself. Flathub's pictures are its thumbnails, drawn as they are; any
-# other (Arch's catalog points at the makers' own) is made a PNG 1248
+# Prints "<url><TAB><file>" for each picture there is, a line as soon as
+# that one is: the ones kept first, in the order asked, then each download
+# as it ends, so that the App Center draws each picture as it comes rather
+# than once the slowest is in. The shell draws files and never reaches the
+# network itself. Flathub's pictures are its thumbnails, drawn as they are;
+# any other (Arch's catalog points at the makers' own) is made a PNG 1248
 # pixels wide, which Qt draws whatever it was. Kept by the address's hash
 # beside the catalog, in ~/.local/state/nova/apps/shots: not in the cache,
 # which Flatpak gives an app whole, and where one could put a picture of its
 # own in place of an app's (an older Nova's ~/.cache/nova/apps/shots is never
-# read). A picture not shown for 30 days goes.
+# read, and nova-apps-catalog clears it). A picture not shown for 30 days
+# goes.
 #
 # A picture from a maker's own server is whatever that server sends, so
 # libvips reads it in nova-sandboxed: that file and a folder of its own to
@@ -54,17 +57,22 @@ fetch() { # url file
   rm -f -- "$tmp"
 }
 
+# A picture there is: kept another 30 days, as it is shown now, and said.
+# Each line is written whole at once, so that two downloads that end
+# together never mix theirs.
+shown() { # url file
+  [[ -s $2 ]] || return 0
+  touch -c -- "$2"
+  printf '%s\t%s\n' "$1" "$2"
+}
+
 for url in "$@"; do
   [[ $url == https://* ]] || continue
   file=$(file_for "$url")
-  [[ -s $file ]] || fetch "$url" "$file" &
+  if [[ -s $file ]]; then
+    shown "$url" "$file"
+  else
+    { fetch "$url" "$file"; shown "$url" "$file"; } &
+  fi
 done
 wait
-for url in "$@"; do
-  [[ $url == https://* ]] || continue
-  file=$(file_for "$url")
-  [[ -s $file ]] || continue
-  # Shown now: kept another 30 days.
-  touch -c -- "$file"
-  printf '%s\t%s\n' "$url" "$file"
-done

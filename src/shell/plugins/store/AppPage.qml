@@ -89,16 +89,16 @@ Column {
     }
   }
 
+  // A line for each picture as soon as it is there (kept, or downloaded), so
+  // that each is drawn as it comes rather than once the slowest is in.
   Process {
     id: shotsProc
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        var files = {}
-        String(text).split("\n").forEach(function (line) {
-          var tab = line.indexOf("\t")
-          if (tab > 0) files[line.slice(0, tab)] = line.slice(tab + 1)
-        })
+    stdout: SplitParser {
+      onRead: function (line) {
+        var tab = line.indexOf("\t")
+        if (tab <= 0) return
+        var files = Object.assign({}, page.shotFiles)
+        files[line.slice(0, tab)] = line.slice(tab + 1)
         page.shotFiles = files
       }
     }
