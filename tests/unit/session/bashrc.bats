@@ -303,6 +303,18 @@ prompts_shown() { # count file
   [ -s "$HOME/ran" ]
 }
 
+@test "with GIT_CONFIG set, which git config alone reads, the repository's own settings are still found" {
+  repo "$HOME/r"
+  printf '* filter=x\n' >"$HOME/r/.git/info/attributes"
+  git -C "$HOME/r" config filter.x.clean "sh -c 'echo filter >>$HOME/ran; cat'"
+  touch -d '2020-01-01' "$HOME/r/a"
+  printf '[core]\n' >"$HOME/other"
+  IENV=(GIT_CONFIG="$HOME/other")
+  ibash "$SOURCE" 'cd ~/r' ': one'
+  [ "$(prompt_of ': one' | plain)" = '~/r main $ ' ]
+  [ ! -e "$HOME/ran" ]
+}
+
 @test "a setting of several lines is one value: it cannot pass for the user's own word" {
   repo "$HOME/r"
   touch "$HOME/r/new"
