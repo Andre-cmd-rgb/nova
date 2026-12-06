@@ -38,25 +38,22 @@ palettes() { "$REPO_ROOT/tools/site-palettes" --root "$ROOT" --dir "$WALLS" "$@"
 # The value of <key> in a palette the stand-in wrote.
 said() { sed -n "s/^$1 = \"\\(.*\\)\"$/\\1/p" "$2"; }
 
-@test "each listed wallpaper gets the palette Nova picks for its picture, and the first its dark and light ones" {
+@test "each listed wallpaper gets the palette Nova picks for its picture, the first too" {
   run palettes
   [ "$status" -eq 0 ]
   [[ $output == *"wrote palettes for 2 wallpapers"* ]]
-  # Another wallpaper: no mode asked, as Nova picks it, of the tree's own
-  # picture.
-  [ -f "$WALLS/nord+wave.colors.toml" ]
-  [ -z "$(said asked "$WALLS/nord+wave.colors.toml")" ]
-  [ "$(said picture "$WALLS/nord+wave.colors.toml")" = "$ROOT/usr/share/nova/wallpapers/nord+wave.jpg" ]
-  [ ! -e "$WALLS/nord+wave.dark.colors.toml" ]
-  [ ! -e "$WALLS/nord+wave.light.colors.toml" ]
-  # The opening one, the first of the list: each mode asked for, whichever
-  # Nova would pick.
-  [ "$(said asked "$WALLS/adaptive.dark.colors.toml")" = dark ]
-  [ "$(said asked "$WALLS/adaptive.light.colors.toml")" = light ]
-  [ ! -e "$WALLS/adaptive.colors.toml" ]
+  # Each wallpaper, the first one the site opens on too: no mode asked, as
+  # Nova picks it, of the tree's own picture.
+  for name in adaptive nord+wave; do
+    [ -f "$WALLS/$name.colors.toml" ]
+    [ -z "$(said asked "$WALLS/$name.colors.toml")" ]
+    [ "$(said picture "$WALLS/$name.colors.toml")" = "$ROOT/usr/share/nova/wallpapers/$name.jpg" ]
+    [ ! -e "$WALLS/$name.dark.colors.toml" ]
+    [ ! -e "$WALLS/$name.light.colors.toml" ]
+  done
   # Its comment is the tool's, not the stand-in's.
   fails grep -q 'stand-in' "$WALLS/nord+wave.colors.toml"
-  grep -qx "# The adaptive theme's dark colors over Nova's wallpaper adaptive.jpg, as \`nova theme palette\` gives them." "$WALLS/adaptive.dark.colors.toml"
+  grep -qx "# The adaptive theme's colors over Nova's wallpaper adaptive.jpg, as \`nova theme palette\` gives them." "$WALLS/adaptive.colors.toml"
   [ -z "$(find "$WALLS" -name '*.colors.toml.*')" ]
 }
 
@@ -86,24 +83,23 @@ said() { sed -n "s/^$1 = \"\\(.*\\)\"$/\\1/p" "$2"; }
 }
 
 @test "a palette of a wallpaper no longer listed goes, once the others are written, and only then" {
-  # From an earlier list: nord+wave the opening one, and aurora in it.
-  touch "$WALLS/nord+wave.dark.colors.toml" "$WALLS/nord+wave.light.colors.toml" "$WALLS/adaptive.colors.toml" "$WALLS/aurora.colors.toml"
+  # From an earlier run: the first one's dark and light palettes, which it
+  # once wrote, and aurora, in its list.
+  touch "$WALLS/adaptive.dark.colors.toml" "$WALLS/adaptive.light.colors.toml" "$WALLS/aurora.colors.toml"
   # A run that fails removes none of them.
   printf '%s\n' 'broken|Broken|Its words' >>"$WALLS/list"
   run palettes
   [ "$status" -ne 0 ]
-  [ -e "$WALLS/nord+wave.dark.colors.toml" ]
-  [ -e "$WALLS/nord+wave.light.colors.toml" ]
-  [ -e "$WALLS/adaptive.colors.toml" ]
+  [ -e "$WALLS/adaptive.dark.colors.toml" ]
+  [ -e "$WALLS/adaptive.light.colors.toml" ]
   [ -e "$WALLS/aurora.colors.toml" ]
   sed -i '/^broken|/d' "$WALLS/list"
   run palettes
   [ "$status" -eq 0 ]
-  [ ! -e "$WALLS/nord+wave.dark.colors.toml" ]
-  [ ! -e "$WALLS/nord+wave.light.colors.toml" ]
-  [ ! -e "$WALLS/adaptive.colors.toml" ]
+  [ ! -e "$WALLS/adaptive.dark.colors.toml" ]
+  [ ! -e "$WALLS/adaptive.light.colors.toml" ]
   [ ! -e "$WALLS/aurora.colors.toml" ]
-  [ -f "$WALLS/nord+wave.colors.toml" ] && [ -f "$WALLS/adaptive.dark.colors.toml" ] && [ -f "$WALLS/adaptive.light.colors.toml" ]
+  [ -f "$WALLS/nord+wave.colors.toml" ] && [ -f "$WALLS/adaptive.colors.toml" ]
 }
 
 @test "a write that fails, or a picture with no palette, leaves the palette there as it was" {
