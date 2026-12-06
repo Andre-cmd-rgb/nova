@@ -49,7 +49,11 @@
 #                                    socket's whole path, and swaymsg by
 #                                    SWAYSOCK's; a machine without sway
 #                                    skips such a test, saying so, and one
-#                                    whose sway gives no display fails it
+#                                    whose sway gives no display fails it;
+#                                    after it, the runner puts sway's
+#                                    outputs back (HEADLESS-1 alone, on),
+#                                    and a test that left them changed
+#                                    fails, saying what it left
 #   // scale: 1.6                    with platform: wayland, sway's screen
 #                                    at that scale for this test (the
 #                                    P1's panel's), and at 1 again after
@@ -215,6 +219,29 @@ start_compositor() {
   return 1
 }
 
+# Sway's outputs put back as every test finds them, HEADLESS-1 alone and on:
+# every other output unplugged, HEADLESS-1 enabled. Says what it changed,
+# comma-separated, nothing when it found them so; false when swaymsg fails.
+put_back_outputs() {
+  local outputs name active seen=0 changed=''
+  outputs=$(swaymsg -s "$ipc" -t get_outputs --raw | jq -r '.[] | "\(.name) \(.active)"') || return 1
+  while read -r name active; do
+    [[ -n $name ]] || continue
+    if [[ $name != HEADLESS-1 ]]; then
+      swaymsg -s "$ipc" output "$name" unplug >/dev/null 2>&1 || return 1
+      changed+="${changed:+, }$name unplugged"
+    else
+      seen=1
+      if [[ $active != true ]]; then
+        swaymsg -s "$ipc" output HEADLESS-1 enable >/dev/null 2>&1 || return 1
+        changed+="${changed:+, }HEADLESS-1 on again"
+      fi
+    fi
+  done <<<"$outputs"
+  ((seen)) || changed+="${changed:+, }HEADLESS-1 gone"
+  printf '%s' "$changed"
+}
+
 # A test this machine cannot run: skipped, saying why, or failed under
 # NOVA_STRICT_TESTS.
 skip() {
@@ -330,6 +357,19 @@ for test in "${tests[@]}"; do
   if [[ -n $scale ]] && ! swaymsg -s "$ipc" output HEADLESS-1 scale 1 >/dev/null 2>&1; then
     echo "FAIL sway's screen not back at a scale of 1" >>"$said"
     status=1
+  fi
+  # The outputs a test plugs in, turns off or on are sway's for it alone
+  # too: after it, whatever it left is put back. A test that fails on the
+  # way (a wait that ran out) skips its own cleanup, and left so, every
+  # wayland test after it would fail as well. One that had to be put back
+  # fails, saying what was left.
+  if [[ ${platform:-offscreen} == wayland ]]; then
+    if ! left=$(put_back_outputs); then
+      echo "FAIL sway's outputs not put back (swaymsg failed)" >>"$said"
+      status=1
+    elif [[ -n $left ]]; then
+      echo "FAIL sway's outputs left changed, put back: $left" >>"$said"
+    fi
   fi
   if [[ -n ${NOVA_QML_TIMES:-} ]]; then
     took=$((${EPOCHREALTIME//[!0-9]/} - started))
