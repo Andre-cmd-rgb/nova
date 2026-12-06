@@ -12,7 +12,7 @@
 //! sandboxed app made in its own folder to a file it cannot read itself, an
 //! SSH key, so for it no link is followed anywhere in the path
 //! (openat2's RESOLVE_NO_SYMLINKS); the user's own (`nova theme bg add`,
-//! Settings' Add…) may come through one. Either way it is a regular file of
+//! Settings' Add Pictures…) may come through one. Either way it is a regular file of
 //! at most `MOST` bytes that begins as a JPEG, PNG, GIF, WebP or SVG
 //! does, and nothing else is copied: no device, pipe or /proc file, no key or
 //! text named .jpg, and no BMP, which the libvips the thumbnails and colors

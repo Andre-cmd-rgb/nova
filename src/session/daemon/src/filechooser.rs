@@ -2039,8 +2039,8 @@ pub fn cli_options(args: &[String]) -> Result<(String, Value), String> {
 }
 
 /// nova-file-picker: this window for Nova's own programs, asked straight on
-/// the shell's socket rather than through the portal (Settings' Add… for
-/// backgrounds). Prints the paths chosen, a line each; ends 1 when
+/// the shell's socket rather than through the portal (Settings' Add
+/// Pictures…). Prints the paths chosen, a line each; ends 1 when
 /// cancelled, 2 when there was no window to ask on. --pictures starts in the
 /// Pictures folder, as the sidebar has it.
 ///

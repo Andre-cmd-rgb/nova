@@ -13,7 +13,7 @@
 # nova-sim-pin, the SIM's PIN to ModemManager for mobile-data, from the
 # standard input rather than an argument, nova-tray-quit, which ends the
 # app behind a tray icon for its menu's Quit, and nova-file-picker, the file
-# picker's window for Nova's own programs (Settings' Add… for backgrounds).
+# picker's window for Nova's own programs (Settings' Add Pictures…).
 #
 # nova-launch (src/session/launch) is not part of it: it starts every app
 # Nova starts, as a systemd scope of its own, and is a program of its own so

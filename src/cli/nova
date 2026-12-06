@@ -17,7 +17,7 @@ readonly bin=${NOVA_BIN:-/usr/lib/nova/bin}
 # reads passwords on a stdin a terminal would echo; nova-pinentry,
 # nova-share-picker, nova-sim-pin, nova-tray-quit and nova-file-picker are
 # nova-sessiond under the names gpg-agent, the screen-sharing portal,
-# mobile-data, the tray's menu and Settings' Add… for backgrounds run it
+# mobile-data, the tray's menu and Settings' Add Pictures… run it
 # by; nova-launch starts every app, from keys, the menu and the
 # helpers, and takes a command, not a verb; nova-calendar-sync is the
 # Calendar's; nova-battery-info is the power panel's and the battery
