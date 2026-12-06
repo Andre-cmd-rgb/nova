@@ -992,11 +992,28 @@ mod tests {
         hyprland_answers(&dir, DOCKED);
         let mut setup = quick(&dir, Arc::new(Mutex::new(Vec::new())));
         setup.follow_ups = [Duration::from_millis(30); 3];
+        let hypr = dir.join("hypr");
+        let listener = UnixListener::bind(hypr.join(".socket2.sock")).unwrap();
+        let (ctx2, hypr2) = (ctx.clone(), hypr.clone());
+        let watcher = thread::spawn(move || watch(&ctx2, &hypr2, setup));
+        let (mut hyprland, _) = listener.accept().unwrap();
+        // The reload once the start is fitted to: one asked for before the
+        // worker has taken the start's pass is the same ask, one fit after
+        // both, which is all a reload then needs.
+        crate::testing::wait_until("the start's fit", || {
+            count(&dir, "nova-hyprland-x11-scale") == 1 && count(&dir, "nova-theme") == 1
+        });
         let started = Instant::now();
-        run_watch(&dir, &ctx, setup, &["configreloaded>>"], || {
+        hyprland.write_all(b"configreloaded>>\n").unwrap();
+        settled(|| {
             count(&dir, "nova-hyprland-x11-scale") >= 2
                 && started.elapsed() > Duration::from_millis(300)
         });
+        drop(hyprland);
+        assert_eq!(
+            watcher.join().unwrap().unwrap_err(),
+            "Hyprland's events ended"
+        );
         // The start's pass; the three looks after it found nothing changed.
         // The reload is fitted to all the same (a mode or turn put back by
         // Settings comes with one).
