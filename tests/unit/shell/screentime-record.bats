@@ -30,7 +30,27 @@ record() { "$REPO_ROOT/src/shell/plugins/screentime/bin/screentime" record "$@";
 }
 
 @test "a pair without an hour is this hour's, and a malformed hour is dropped" {
+  export TZ=UTC NOVA_SCREENTIME_NOW=1792834200 # 2026-10-24 09:30
   record foot=60 code=60@2026-10-24T24 code=60@yesterday
-  [ "$(cat "$days/$(date +%F).tsv")" = "$(printf 'foot\t%d\t60' "$((10#$(date +%H)))")" ]
-  [ "$(ls "$days")" = "$(date +%F).tsv" ]
+  [ "$(cat "$days/2026-10-24.tsv")" = "$(printf 'foot\t9\t60')" ]
+  [ "$(ls "$days")" = 2026-10-24.tsv ]
+}
+
+# The clock turns midnight between two reads: date answers 23:59:59 the first
+# time, 00:00:00 after it. A pair without an hour goes into the day and the
+# hour of one moment, never into yesterday's file at hour 0.
+@test "a pair without an hour, recorded as midnight turns, goes into the day of its hour" {
+  export TZ=UTC NOVA_SCREENTIME_NOW=1792713599 # 2026-10-22 23:59:59
+  real=$(command -v date)
+  mkdir -p "$SCRATCH/bin"
+  cat >"$SCRATCH/bin/date" <<STUB
+#!/bin/bash
+for arg; do [[ \$arg == -d* || \$arg == --date* ]] && exec "$real" "\$@"; done
+if [[ -e "$SCRATCH/read" ]]; then at=1792713600; else at=$NOVA_SCREENTIME_NOW; : >"$SCRATCH/read"; fi
+exec "$real" -d "@\$at" "\$@"
+STUB
+  chmod +x "$SCRATCH/bin/date"
+  PATH=$SCRATCH/bin:$PATH record foot=60
+  [ "$(ls "$days")" = 2026-10-22.tsv ]
+  [ "$(cat "$days/2026-10-22.tsv")" = "$(printf 'foot\t23\t60')" ]
 }

@@ -444,7 +444,22 @@ annotate_names() {
 # Small enough (a few hundred lines) to rewrite whole on every flush, which
 # keeps the merge trivial and the file always complete.
 
-today_date() { date +%F; }
+# The clock, read once: a record's day and hour, and a report's days, all come
+# from this one moment. Read for each, a pair recorded as midnight turned went
+# into yesterday's file at hour 0. NOVA_SCREENTIME_NOW (seconds since 1970)
+# sets it, for tests.
+NOW=${NOVA_SCREENTIME_NOW:-$EPOCHSECONDS}
+printf -v TODAY '%(%F)T' "$NOW"
+
+# The day <n> days before today, in a strftime format (%F by default). Counted
+# from today's noon, which a day of 23 or 25 hours (the clocks changing) moves
+# by an hour, never into another day.
+day_before() { # n [format]
+  local noon
+  noon=$(date -d "$TODAY 12:00" +%s) || return 1
+  printf "%(${2:-%F})T" $((noon - $1 * 86400))
+}
+
 day_file() { printf '%s/%s.tsv' "$DAYS_DIR" "$1"; }
 
 is_ignored() {
@@ -464,10 +479,9 @@ is_ignored() {
 # hours it was written to.
 cmd_record() {
   (($# > 0)) || return 0
-  local today hour pair app secs at day lock
+  local today=$TODAY hour pair app secs at day lock
   local -A deltas=()
-  today=$(today_date)
-  hour=$((10#$(date +%H)))
+  printf -v hour '%(%H)T' "$NOW"
 
   for pair in "$@"; do
     app=${pair%%=*}
@@ -477,7 +491,7 @@ cmd_record() {
     [[ $secs != *@* ]] || at=${secs#*@} secs=${secs%%@*}
     [[ $secs =~ ^-?[0-9]+$ ]] || continue
     if [[ -z $at ]]; then
-      at=${today}T$(printf '%02d' "$hour")
+      at=${today}T$hour
     elif [[ ! $at =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3])$ ]]; then
       continue
     fi
@@ -532,7 +546,7 @@ prune_history() {
   local keep cutoff name
   keep=$(cfg_number RETENTION_DAYS 90)
   ((keep > 0)) || return 0
-  cutoff=$(date -d "-$keep day" +%F) || return 0
+  cutoff=$(day_before "$keep") || return 0
   [[ -d $DAYS_DIR ]] || return 0
   for name in "$DAYS_DIR"/*.tsv; do
     [[ -e $name ]] || continue
@@ -573,15 +587,15 @@ hours_csv() {
 days_tsv() {
   local span=$1 index date
   for ((index = span - 1; index >= 0; index--)); do
-    date=$(date -d "-$index day" +%F) || continue
-    printf '%s\t%s\t%s\n' "$date" "$(date -d "$date" +%a)" "$(sum_seconds "$(day_file "$date")")"
+    date=$(day_before "$index") || continue
+    printf '%s\t%s\t%s\n' "$date" "$(day_before "$index" %a)" "$(sum_seconds "$(day_file "$date")")"
   done
 }
 
 files_for_span() {
   local span=$1 index date
   for ((index = span - 1; index >= 0; index--)); do
-    date=$(date -d "-$index day" +%F) || continue
+    date=$(day_before "$index") || continue
     printf '%s\n' "$(day_file "$date")"
   done
 }
@@ -616,7 +630,7 @@ format_short() {
 
 cmd_today() {
   local file total
-  file=$(day_file "$(today_date)")
+  file=$(day_file "$TODAY")
   total=$(sum_seconds "$file")
 
   if [[ ${1:-} == --short ]]; then
@@ -652,7 +666,7 @@ cmd_week() {
 cmd_top() {
   local count=${1:-10} file
   [[ $count =~ ^[0-9]+$ ]] && ((count > 0)) || count=10
-  file=$(day_file "$(today_date)")
+  file=$(day_file "$TODAY")
   while IFS=$'\t' read -r _ name seconds; do
     printf '%-24s %s\n' "$name" "$(format_duration "$seconds")"
   done < <(apps_tsv "$file" | head -n "$count")
@@ -672,7 +686,7 @@ cmd_json() {
     shift
   done
 
-  today=$(today_date)
+  today=$TODAY
   file=$(day_file "$today")
   mapfile -t files < <(files_for_span "$span")
 
