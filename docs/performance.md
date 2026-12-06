@@ -164,3 +164,14 @@ Measured on the P1 on 12-06, sealed from the session; each number is a median.
 - **A shorter EEVDF slice for the compositor's thread** (`sched_setattr`'s runtime for a normal task) is not measured yet: `tools/latency-check cpu s1000 s1000+slice500`.
 - **The shell's heavy helpers run with the desktop's weight.** The screen recording's `ffmpeg` (its encode and finishing pass) and Quick Look's decoders are started by the shell or Hyprland, so they run in `session.slice` with its weight of 1000, and the batch duty leaves them alone there. They should be started in `app.slice` or `background.slice` instead (`systemd-run --user --slice=…`).
 - **The duty itself in the VM.** The "batch" rows above are its best case. Running `nova-sessiond`'s `batch::run` in the guest would measure the time before it acts.
+
+## Calls to the shell (`nova-shell`)
+
+Scripts, Hyprland's keys, the shell's own processes and `nova-session-guard` call a function of the running shell with `nova-shell <target> <function>`. It was a Bash script that ran `timeout` and `qs ipc call`: a Quickshell that loads its Qt libraries to write a message of some 30 bytes to the shell's socket. `nova-shell` is now a Rust program (`src/shell/ipc`) that writes the same bytes to the same socket itself, found as `qs ipc -n` finds it, and words the answer as the script did. What it does not read as Quickshell 0.3.2 writes it (another Quickshell's lock file, two shells to choose from, arguments the function cannot take) it leaves to `qs ipc`, as the script ran it.
+
+Measured against a real Quickshell, offscreen, in a sealed run on the P1 while other builds ran (`lock state`, which answers a word):
+
+| | One call: median of 50 | The first call | Programs started | CPU for 50 calls | One ask of the guard's with no shell (median of 20) |
+|---|---|---|---|---|---|
+| Before (Bash, `timeout`, `qs ipc`) | 44 ms | 34 ms | 3 (bash, timeout, qs) | 1.69 s | 32 ms |
+| After | 0.9 ms | 1.6 ms | 1 | 0.04 s | 1.1 ms |

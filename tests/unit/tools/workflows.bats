@@ -169,6 +169,7 @@ STRICT_TESTS=(
   "tests/unit/cli/launch-shell.bats|quickshell"
   "tests/unit/cli/monitor.bats|lua"
   "tests/unit/cli/patch-ram.bats|glibc en_US.UTF-8"
+  "tests/unit/cli/shell-ipc.bats|rust quickshell socat" # cargo builds nova-shell, which is compared with qs ipc against a real Quickshell; socat binds a Wayland socket
   "tests/unit/cli/update-apply.bats|pacman [multilib]"
   "tests/unit/cli/x11-scale.bats|socat"
   "tests/unit/hardware/dgpu-display.bats|systemd" # udevadm

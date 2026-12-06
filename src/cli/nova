@@ -34,6 +34,7 @@ declare -A compiled=(
   [nova-password-change]=""
   [nova-pinentry]=""
   [nova-share-picker]=""
+  [nova-shell]="Send an IPC call to the running Nova shell"
   [nova-sim-pin]=""
   [nova-sleep-report]="How each recent sleep went: how deep, what it cost the battery, what woke it"
   [nova-theme]="Switch themes and backgrounds, and read theme colors"

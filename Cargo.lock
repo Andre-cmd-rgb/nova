@@ -83,6 +83,13 @@ name = "nova-shell-alloc"
 version = "1.0.0"
 
 [[package]]
+name = "nova-shell-ipc"
+version = "1.0.0"
+dependencies = [
+ "nova-sd",
+]
+
+[[package]]
 name = "nova-sleep"
 version = "1.0.0"
 dependencies = [

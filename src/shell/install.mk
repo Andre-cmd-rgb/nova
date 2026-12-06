@@ -8,6 +8,9 @@
 # Calculator's desktop entry and icon put it among the apps. The allocator's,
 # Qt's buffer and the caches' settings (alloc/, Rust, built by the root cargo
 # workspace) are a library nova-launch-shell preloads into Quickshell.
+# nova-shell, which calls a function of the running shell for scripts, keys
+# and the shell itself, is a program of its own (ipc/, Rust too): it speaks
+# Quickshell's IPC itself rather than start a Quickshell for each call.
 
 INSTALL_TARGETS += install-shell
 QML_DIRS        += src/shell
@@ -34,3 +37,4 @@ install-shell:
 	install -Dm644 src/shell/plugins/calculator/nova-calculator.desktop $(DESTDIR)$(PREFIX)/share/applications/nova-calculator.desktop
 	install -Dm644 src/shell/plugins/calculator/nova-calculator.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/nova-calculator.svg
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/libnova_shell_alloc.so $(DESTDIR)$(NOVA_LIB)/libnova_shell_alloc.so
+	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-shell $(DESTDIR)$(NOVA_BIN)/nova-shell

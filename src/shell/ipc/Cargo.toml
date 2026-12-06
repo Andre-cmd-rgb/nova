@@ -1,0 +1,18 @@
+[package]
+name = "nova-shell-ipc"
+version = "1.0.0"
+edition = "2021"
+description = "nova-shell: a call to a function of the running shell, over Quickshell's own IPC socket, without starting a Quickshell to make it"
+license = "MIT"
+rust-version = "1.89"
+
+# No crates, as everywhere in Nova, and no library of the system's but libc:
+# scripts, keys and the shell itself run it many times a minute.
+
+[[bin]]
+name = "nova-shell"
+path = "src/main.rs"
+
+# Only for the tests' runnable stub, written as the workspace's tests write one.
+[dev-dependencies]
+nova-sd = { path = "../../sd" }

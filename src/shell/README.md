@@ -124,9 +124,14 @@ shell's services with `bar.shell.serviceFor(id)`.
 The shell answers two IPC targets of its own: `shell`, below, and
 `image-picker`, whose `open` is how `nova theme` opens the image picker.
 Plugins add theirs, such as the bar's `bar`.
-[`nova-shell`](../cli/bin/nova-shell) passes a call on to the shell that is
+[`nova-shell`](ipc/src/main.rs) passes a call on to the shell that is
 running, and never starts one; `nova bar` and `nova menu` are made of these
-calls.
+calls. It is a program of its own (Rust) that writes the call to
+Quickshell's IPC socket itself, as `qs ipc call` would, in about a
+millisecond; what it does not read as Quickshell 0.3.2 writes it, it leaves
+to `qs ipc`, with the same words and status either way
+(`tests/unit/cli/shell-ipc.bats` compares the two against a real
+Quickshell).
 
 | Call                                           | Answer           | What it does                                              |
 |------------------------------------------------|------------------|-----------------------------------------------------------|
