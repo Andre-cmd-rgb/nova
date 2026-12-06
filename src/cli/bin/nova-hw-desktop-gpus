@@ -30,9 +30,20 @@
 #               Hyprland's own children get the session's values back, from
 #               NOVA_APPS_AQ_DRM_DEVICES and NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES
 #               (data/hypr/autostart.lua, and nova-xwayland for X11 apps).
-#               With no card left out, or no AQ_DRM_DEVICES at all (Hyprland
-#               then takes every card itself, as on a computer with one card
-#               or with no profile), <file> is empty and nothing is asked.
+#               A session that names nova-power's card itself (a hand-made
+#               ~/.config/uwsm/env-hyprland, which uwsm hands to every app
+#               too, for a monitor on that card at every login) keeps it for
+#               Hyprland, and the apps' values are its list without the
+#               card, and without the card's EGL driver where no other card
+#               of the list uses it: NVIDIA's EGL loaded in the shell, in
+#               Xwayland and in Chrome's GPU process was 39 MiB resident in
+#               each (13 MiB its proportional share) on the P1. The card is
+#               left in the apps' list where it is the only one, and the
+#               driver where it is the only one.
+#               With no card left out or pinned, or no AQ_DRM_DEVICES at all
+#               (Hyprland then takes every card itself, as on a computer with
+#               one card or with no profile), <file> is empty and nothing is
+#               asked.
 #   notice      Run when nova-power's record of a display on the discrete card,
 #               or of what held it at its last decline, changes
 #               (nova-desktop-gpus.path). A display on a card this desktop
@@ -90,14 +101,21 @@ has_display() { # card
   return 1
 }
 
-# Whether the card is the one nova-power manages, with a display on its
-# record: where nova-power does not run, or for another card, there is none.
-power_card() { # card
-  local address='' found=''
+# Whether the card is the one nova-power manages: where nova-power does not
+# run, or for another card, there is none.
+managed_card() { # card
+  local address=''
   [[ -r $managed ]] && read -r address <"$managed"
-  [[ -r $record ]] && read -r found <"$record"
-  [[ -n $address && -n $found ]] || return 1
+  [[ -n $address ]] || return 1
   [[ $(readlink -f -- "$drm/$1/device" 2>/dev/null) == */"$address" ]]
+}
+
+# Whether the card is the one nova-power manages, with a display on its
+# record.
+power_card() { # card
+  local found=''
+  [[ -r $record ]] && read -r found <"$record"
+  [[ -n $found ]] && managed_card "$1"
 }
 
 # The cards with a display that a desktop started on <list> leaves out, a
@@ -122,12 +140,18 @@ on_seat() { # card
     grep '^CURRENT_TAGS=.*:seat:' >/dev/null
 }
 
-# The EGL vendor file of a card's driver: NVIDIA's for nvidia, Mesa's for any
+# The EGL library of a card's driver: NVIDIA's for nvidia, Mesa's for any
 # other.
-vendor_of() { # card
-  local driver library=libEGL_mesa dir file
+library_of() { # card
+  local driver
   driver=$(readlink -- "$drm/$1/device/driver" 2>/dev/null) || driver=''
-  [[ ${driver##*/} == nvidia ]] && library=libEGL_nvidia
+  if [[ ${driver##*/} == nvidia ]]; then echo libEGL_nvidia; else echo libEGL_mesa; fi
+}
+
+# The EGL vendor file of a card's driver.
+vendor_of() { # card
+  local library dir file
+  library=$(library_of "$1")
   local -a dirs
   IFS=: read -ra dirs <<<"$vendor_dirs"
   for dir in "${dirs[@]}"; do
@@ -154,6 +178,51 @@ wait_for_power() {
   done
 }
 
+# <list> without <entry>, both colon-separated.
+without() { # list entry
+  local item rest=''
+  local -a items
+  IFS=: read -ra items <<<"$1"
+  for item in "${items[@]}"; do
+    [[ -n $item && $item != "$2" ]] && rest+=${rest:+:}$item
+  done
+  printf '%s' "$rest"
+}
+
+# The apps' values where the session's list names nova-power's card itself:
+# the list without the card, and the vendor list without the files of the
+# card's EGL library, unless a card left in the list uses that library too.
+# Neither is ever left empty: the card alone in the list, or its driver alone
+# in the vendor list, stays.
+apps_aq='' apps_egl=''
+apps_values() { # list vendor-list
+  local entry card library kept='' file rest=''
+  apps_aq=$1 apps_egl=$2
+  local -a entries
+  IFS=: read -ra entries <<<"$1"
+  for entry in "${entries[@]}"; do
+    [[ -n $entry ]] || continue
+    card=$(readlink -f -- "$entry" 2>/dev/null) || continue
+    card=${card##*/}
+    managed_card "$card" || continue
+    rest=$(without "$apps_aq" "$entry")
+    [[ -n $rest ]] || continue
+    apps_aq=$rest
+    library=$(library_of "$card")
+    for kept in $(cards_of "$apps_aq"); do
+      [[ $(library_of "$kept") != "$library" ]] || continue 2
+    done
+    local -a files
+    IFS=: read -ra files <<<"$apps_egl"
+    rest=''
+    for file in "${files[@]}"; do
+      [[ -n $file ]] || continue
+      grep -q "\"$library\.so" "$file" 2>/dev/null || rest+=${rest:+:}$file
+    done
+    [[ -z $rest ]] || apps_egl=$rest
+  done
+}
+
 desktop_env() { # file
   local file=$1 card devices egl vendor added=''
   mkdir -p -- "$(dirname -- "$file")"
@@ -161,6 +230,7 @@ desktop_env() { # file
   if [[ -n $session_aq ]]; then
     wait_for_power
     devices=$session_aq egl=$session_egl
+    apps_values "$session_aq" "$session_egl"
     for card in $(left_out "$session_aq"); do
       on_seat "$card" || continue
       # A session that names its EGL drivers is given this card's too, first,
@@ -177,16 +247,17 @@ desktop_env() { # file
       devices+=":$dri/$card"
       added+=" $card"
     done
-    if [[ -n $added ]]; then
+    if [[ -n $added || $apps_aq != "$session_aq" ]]; then
       {
         printf 'AQ_DRM_DEVICES=%s\n' "$devices"
-        printf 'NOVA_APPS_AQ_DRM_DEVICES=%s\n' "$session_aq"
-        if [[ $egl != "$session_egl" ]]; then
+        printf 'NOVA_APPS_AQ_DRM_DEVICES=%s\n' "$apps_aq"
+        if [[ $egl != "$apps_egl" ]]; then
           printf '__EGL_VENDOR_LIBRARY_FILENAMES=%s\n' "$egl"
-          printf 'NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES=%s\n' "$session_egl"
+          printf 'NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES=%s\n' "$apps_egl"
         fi
       } >"$file.tmp"
-      echo "the desktop starts on${added} as well, for the display plugged into it" >&2
+      [[ -z $added ]] || echo "the desktop starts on${added} as well, for the display plugged into it" >&2
+      [[ $apps_aq == "$session_aq" ]] || echo "the session names the discrete card itself: the desktop keeps it, the apps are given $apps_aq" >&2
     fi
   fi
   mv -f -- "$file.tmp" "$file"

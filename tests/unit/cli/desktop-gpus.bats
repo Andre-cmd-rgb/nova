@@ -188,6 +188,56 @@ NOVA_APPS_AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu" ]
   [ "$(sed -n 3p "$ENV_FILE")" = "__EGL_VENDOR_LIBRARY_FILENAMES=$NVIDIA:$MESA" ]
 }
 
+# A hand-made ~/.config/uwsm/env-hyprland that names the NVIDIA card for a
+# monitor on its ports at every login: uwsm hands it to the whole session, so
+# without this every app the session starts loaded NVIDIA's EGL.
+@test "a session that names nova-power's card itself: Hyprland keeps it, the apps get the list without it and its EGL driver" {
+  export AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu:$NOVA_DEV_DRI/card0 __EGL_VENDOR_LIBRARY_FILENAMES=$NVIDIA:$MESA
+  run nova-hw-desktop-gpus env "$ENV_FILE"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$ENV_FILE")" = "AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu:$NOVA_DEV_DRI/card0
+NOVA_APPS_AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu
+__EGL_VENDOR_LIBRARY_FILENAMES=$NVIDIA:$MESA
+NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES=$MESA" ]
+  [[ $output == *"the apps are given $NOVA_DEV_DRI/igpu"* ]]
+  # With a display on it too: the same, nothing added twice.
+  plug card0-DP-5 connected
+  : >"$SCRATCH/seat-card0"
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ "$(sed -n 1p "$ENV_FILE")" = "AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu:$NOVA_DEV_DRI/card0" ]
+  [ "$(sed -n 2p "$ENV_FILE")" = "NOVA_APPS_AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu" ]
+  # A session that names no EGL drivers: the card alone is the desktop's.
+  unset __EGL_VENDOR_LIBRARY_FILENAMES
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ "$(cat "$ENV_FILE")" = "AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu:$NOVA_DEV_DRI/card0
+NOVA_APPS_AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu" ]
+  # The desktop that started so lights the display itself: no notice.
+  nova-hw-desktop-gpus notice
+  [ ! -e "$SCRATCH/notified" ]
+}
+
+@test "a pinned card that is not nova-power's, or the only one, and a driver that is the only one, stay the apps' too" {
+  export AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu:$NOVA_DEV_DRI/card0 __EGL_VENDOR_LIBRARY_FILENAMES=$NVIDIA:$MESA
+  # Where nova-power does not run, the list is its owner's.
+  rm "$NOVA_DGPU_PCI"
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ -f "$ENV_FILE" ]
+  [ ! -s "$ENV_FILE" ]
+  echo 0000:01:00.0 >"$NOVA_DGPU_PCI"
+  # The NVIDIA card alone: the whole desktop is on it, and so are the apps.
+  AQ_DRM_DEVICES=$NOVA_DEV_DRI/card0 nova-hw-desktop-gpus env "$ENV_FILE"
+  [ ! -s "$ENV_FILE" ]
+  # NVIDIA's EGL alone named: an empty list would break EGL for every app.
+  __EGL_VENDOR_LIBRARY_FILENAMES=$NVIDIA nova-hw-desktop-gpus env "$ENV_FILE"
+  [ "$(cat "$ENV_FILE")" = "AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu:$NOVA_DEV_DRI/card0
+NOVA_APPS_AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu" ]
+  # Another card left in the list on NVIDIA's driver keeps its EGL.
+  card card2 0000:02:00.0 nvidia DP-1:disconnected
+  AQ_DRM_DEVICES=$NOVA_DEV_DRI/card2:$NOVA_DEV_DRI/card0 nova-hw-desktop-gpus env "$ENV_FILE"
+  [ "$(cat "$ENV_FILE")" = "AQ_DRM_DEVICES=$NOVA_DEV_DRI/card2:$NOVA_DEV_DRI/card0
+NOVA_APPS_AQ_DRM_DEVICES=$NOVA_DEV_DRI/card2" ]
+}
+
 @test "at boot it waits while nova-power's policy still runs, ten seconds at most" {
   plug card0-DP-5 connected
   : >"$SCRATCH/seat-card0"

@@ -41,9 +41,10 @@ end
 
 -- A card Hyprland was started with for a display plugged into it, and that
 -- card's EGL driver (a discrete card a hardware profile keeps the session
--- off), are Hyprland's alone (nova-hw-desktop-gpus, before it starts): what
--- it starts gets the session's values back, so no app loads that card's EGL
--- and wakes it. Hyprland read its own as it started, long before this.
+-- off, or one the session names itself), are Hyprland's alone
+-- (nova-hw-desktop-gpus, before it starts): what it starts gets the apps'
+-- values back, so no app loads that card's EGL and wakes it. Hyprland read
+-- its own as it started, long before this.
 local apps_values = {
   AQ_DRM_DEVICES = "NOVA_APPS_AQ_DRM_DEVICES",
   __EGL_VENDOR_LIBRARY_FILENAMES = "NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES",
