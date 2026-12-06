@@ -2,10 +2,12 @@
 
 # One look, one home. Each of the shell's sizes, corners and animation times
 # is a value of src/shell/Commons/Style.qml, and the pill at the bottom of
-# the screen is one component, Ui/Pill.qml. Written out again in a file, a
-# value drifts from the others: the OSD's volume card had a padding and a
-# row of its own and came out twice the dictation's pill, which it stands
-# in for at the bottom of the screen. style-values.awk finds a place that
+# the screen is one component, Ui/Pill.qml, in one window, Ui/PillWindow.qml.
+# Written out again in a file, a value drifts from the others: the OSD's
+# volume card had a padding and a row of its own and came out twice the
+# dictation's pill, which it stands in for at the bottom of the screen, and
+# the dictation's pill, in a window of its own, came out a pixel taller than
+# the volume's at a scale of 1.6. style-values.awk finds a place that
 # writes one again; a line that means its own number says why, in a
 # `// style-values: <why>` comment, and the shell has few of those.
 
@@ -19,7 +21,7 @@ found() {
     xargs -0 awk -f "$BATS_TEST_DIRNAME/style-values.awk" | sed 's#^\./##')
 }
 
-@test "the shell's QML takes its sizes, corners and times from Style, and its pills are Pills" {
+@test "the shell's QML takes its sizes, corners and times from Style, and its pills are Pills in PillWindows" {
   run found "$shell"
   [ "$status" -eq 0 ]
   [ "$output" = "" ]
@@ -54,11 +56,27 @@ Item {
   }
 }
 EOF
-  # The dictation as it is: its pill a Pill.
+  # The dictation as it is: its pill a Pill in a PillWindow.
   cat >"$SCRATCH/shell/plugins/dictation/Dictation.qml" <<'EOF'
 Item {
   onShownChanged: Bottom.claim("dictation", 0)
-  Pill { rowWidth: row.implicitWidth }
+  PillWindow { rowWidth: row.implicitWidth }
+}
+EOF
+  # The dictation as it was: a Pill in a window of its own (found, as a
+  # claim of the bottom with no PillWindow, and the Pill outside one).
+  cat >"$SCRATCH/shell/plugins/a/Old.qml" <<'EOF'
+Item {
+  onShownChanged: Bottom.claim("dictation", 0)
+  PanelWindow {
+    Pill { rowWidth: row.implicitWidth }
+  }
+}
+EOF
+  # The PillWindow itself holds the Pill.
+  cat >"$SCRATCH/shell/Ui/PillWindow.qml" <<'EOF'
+PanelWindow {
+  Pill { id: card }
 }
 EOF
   # The Pill itself may use the pill's own values.
@@ -137,6 +155,8 @@ EOF
   teardown_scratch
   [ "$status" -eq 0 ]
   diff <(printf '%s\n' "$output" | cut -d: -f1-3) - <<'EOF'
+plugins/a/Old.qml:4: pill
+plugins/a/Old.qml:2: pill
 plugins/a/View.qml:3: type
 plugins/a/View.qml:4: corner
 plugins/a/View.qml:5: size

@@ -34,6 +34,11 @@ ShellRoot {
   }
 
   function card(plugin) { return windowOf(plugin).contentItem.children[0] }
+  // How far the card's lower edge is from the screen's.
+  function foot(plugin) {
+    const w = windowOf(plugin), c = card(plugin)
+    return w.margins.bottom + w.implicitHeight - c.y - c.height
+  }
 
   Waiter { id: waiter }
 
@@ -65,7 +70,7 @@ ShellRoot {
 
   function messageHolds() {
     check(true, "the pill's card is faded out")
-    check(Math.abs(windowOf(osd).margins.bottom - Bottom.foot) < 0.5, "the card's foot is the pill's")
+    check([osd, dictation].every(p => Math.abs(foot(p) - Bottom.foot) < 0.5), "the card's foot is the pill's")
     // The pill claims and lets go of the place as its phase changes
     // (Dictation.qml's onShownChanged): had it taken it back, it would hold
     // it as the phase is set, or soon after.

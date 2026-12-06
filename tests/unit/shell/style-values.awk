@@ -36,9 +36,11 @@
 #           width of its own
 #   pill    the pill's sizes or its face (pill-padding, pill-row-height,
 #           pill-gap, the popups' background at 0.97) outside Ui/Pill.qml,
-#           or a pop-up at the bottom of the screen (Bottom.claim) in a file
-#           that draws no Pill: the OSD's volume card was once twice the
-#           dictation's pill, each sized by itself
+#           a pop-up at the bottom of the screen (Bottom.claim) in a file
+#           that draws no PillWindow, or a Pill outside Ui/PillWindow.qml:
+#           the OSD's volume card was once twice the dictation's pill, each
+#           sized by itself, and the dictation's pill, in a window of its
+#           own, a pixel taller than the volume's at a scale of 1.6
 #
 # Commons/Style.qml, where the values are, is not read. A line with
 # `// style-values: <why>` at its end, or under a comment line
@@ -336,10 +338,14 @@ function pillFile() {
   return FILENAME ~ /(^|\/)Ui\/Pill\.qml$/
 }
 
-# The file read before: a claim of the bottom with no Pill drawn.
+function pillWindowFile() {
+  return FILENAME ~ /(^|\/)Ui\/PillWindow\.qml$/
+}
+
+# The file read before: a claim of the bottom with no PillWindow drawn.
 function finish() {
   if (file != "" && claimed && !pilled)
-    printf "%s:%d: pill: a pop-up at the bottom of the screen is a Pill (Ui/Pill.qml)\n", file, claimed
+    printf "%s:%d: pill: a pop-up at the bottom of the screen is a Pill in a PillWindow (Ui/PillWindow.qml)\n", file, claimed
 }
 
 FNR == 1 {
@@ -364,7 +370,9 @@ FILENAME ~ /(^|\/)Commons\/Style\.qml$/ { next }
   meant = raw ~ /^[ \t]*\/\/[ \t]*style-values:/
 
   if (line ~ /(^|[^A-Za-z0-9_.])Bottom\.claim\(/ && !claimed) claimed = FNR
-  if (line ~ /(^|[^A-Za-z0-9_.])Pill[ \t]*\{/) pilled = 1
+  if (line ~ /(^|[^A-Za-z0-9_.])PillWindow[ \t]*\{/) pilled = 1
+  if (!pillWindowFile() && line ~ /(^|[^A-Za-z0-9_.])Pill[ \t]*\{/)
+    report(FNR, "pill", "a Pill shows in a PillWindow (Ui/PillWindow.qml), which places every pill alike")
 
   # A Border call, read whole.
   if (call == "" && match(line, /Border\.(surfaceSpec|popupSpec)\(/)) {
