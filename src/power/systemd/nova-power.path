@@ -7,8 +7,8 @@ ConditionFirmware=smbios-field(product_version $= "ThinkPad P1 Gen 4i")
 ConditionPathExists=!/etc/nova/portable
 
 # 99-nova-power.rules touches the file for each charger plugged in or out,
-# and nova-power for a desk's hub or display that may change the side; the
-# policy's run (auto) takes it as it starts. While it is there the run is
+# and nova-power for a desk's hub or display that may change the side;
+# nova-power.service takes it before the run. While it is there the run is
 # started, and again when a run ends with it there: a plug that lands while
 # a run goes was merged by systemd into that run, a start from udev alone,
 # and lost. Before, nova-power-gpu.timer fired two minutes after every run

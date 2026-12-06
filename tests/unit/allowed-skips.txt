@@ -25,6 +25,7 @@ tests/unit/cli/doctor-units.bats|4|[[ -n $MANAGER_UP ]] || skip "no user manager
 tests/unit/cli/doctor.bats|1|unshare -r true 2>/dev/null || skip "no user namespaces here to run it as root"|CI's container makes no user namespace
 tests/unit/cli/sandboxed.bats|3|bwrap --unshare-user --ro-bind / / /usr/bin/true 2>/dev/null || skip "no user namespaces here to make a sandbox in"|CI's container makes no user namespace
 tests/unit/cli/update-apply.bats|1|unshare -r true 2>/dev/null || skip "no user namespaces here to run it as root"|CI's container makes no user namespace
+tests/unit/hardware/power-path.bats|2|[[ -n $MANAGER_UP ]] || skip "no user manager comes up here"|CI's container was not booted with systemd, and systemd --user will not run there
 tests/unit/hardware/profiles.bats|2|unshare -U --map-current-user --keep-caps -m true 2>/dev/null || skip "no user namespaces here to mount a small disk in"|CI's container makes no user namespace
 tests/unit/hardware/profiles.bats|1|[[ -n $group ]] || skip "no group here besides its own to give a file"|a user namespace (nova-verify's seal) maps one group alone; CI's builder is in users, which workflows.bats checks
 tests/unit/installer/boot-check.bats|1|unshare -r true 2>/dev/null || skip "no user namespaces here to run it as root"|CI's container makes no user namespace

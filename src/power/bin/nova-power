@@ -698,11 +698,13 @@ unload_nvidia_modules() {
 }
 
 # A card that did not go where it was sent, held by a program or not back on
-# a rescan, is tried again two minutes on, by nova-power-gpu.timer: nothing
-# else would, as a plug event is a single edge and a card let go of is no
-# event at all. The timer fires once; a retry that fails starts it again, and
-# one that does not leaves it be, so a card where it should be has nothing
-# waking for it. A restart, as a timer that has fired stays started.
+# a rescan, or turned on with no driver registered to find a display on it
+# (gpu_on_unregistered), is tried again two minutes on, by
+# nova-power-gpu.timer: nothing else would, as a plug event is a single edge
+# and a card let go of is no event at all. The timer fires once; a retry
+# that fails starts it again, and one that does not leaves it be, so a card
+# where it should be has nothing waking for it. A restart, as a timer that
+# has fired stays started.
 gpu_retry_later() {
   systemctl restart --no-block nova-power-gpu.timer >/dev/null 2>&1 || true
 }
@@ -795,11 +797,11 @@ DGPU_HELD=/run/nova-power.dgpu-held
 # that settled with no DRM card is a card without its driver, where no
 # display can be.
 #
-# Five such retries at most, counted here: a queue that never settles (a
-# rule hanging on some other device) had each retry wait its 10 s and keep
-# the card on for good. After that the card is taken as one whose queue
-# settled with no driver, with no wait, until it is registered or leaves the
-# bus.
+# Five such retries at most, counted here, with gpu_on's for a card it
+# turned on unregistered: a queue that never settles (a rule hanging on
+# some other device) had each retry wait its 10 s and keep the card on for
+# good. After that the card is taken as one whose queue settled with no
+# driver, with no wait, until it is registered or leaves the bus.
 DGPU_UNSETTLED=/run/nova-power.dgpu-unsettled
 ((EUID == 0)) || DGPU_UNSETTLED=${NOVA_DGPU_UNSETTLED:-$DGPU_UNSETTLED}
 GPU_UNSETTLED_MAX=5
@@ -1176,11 +1178,12 @@ POWER_SOURCE_STATE=${POWER_SOURCE_STATE:-/run/nova-power.source}
 # A charger plugged in or out, or a desk's hub or display that may change
 # the side: 99-nova-power.rules touches it for each charger, and
 # policy_again for the rest, and nova-power.path starts the policy (auto)
-# while it is there, after a run too. auto takes it as it starts, so one
-# that lands while a run goes is the next run's: a start of the unit, all
-# there was before, was merged by systemd into the run under way and lost,
-# and the GPU's run two minutes after every run of the policy was what
-# found that side never applied.
+# while it is there, after a run too. nova-power.service takes it before
+# the run, and auto as it starts (for a run by hand), so one that lands
+# while a run goes is the next run's: a start of the unit, all there was
+# before, was merged by systemd into the run under way and lost, and the
+# GPU's run two minutes after every run of the policy was what found that
+# side never applied.
 POWER_EVENT=/run/nova-power.event
 ((EUID == 0)) || POWER_EVENT=${NOVA_POWER_EVENT:-$POWER_EVENT}
 policy_again() {
@@ -1442,6 +1445,7 @@ gpu_on() {
   rm -f "$DGPU_HELD"
   # A display on it now makes its node the seat's, for the next desktop.
   if gpu_display_record; then gpu_came_record with; else gpu_came_record without; fi
+  gpu_on_unregistered
   # On is on: whatever a hand turned off before, this one asks for it.
   rm -f "$GPU_MANUAL_OFF"
   if ! gpu_wanted; then
@@ -1449,6 +1453,28 @@ gpu_on() {
     log 'kept on until the next plug-in to full power, or run: nova power gpu-off'
   fi
   return 0
+}
+
+# A card on the bus that its driver has not registered (udev's queue not
+# settled in gpu_card_ready's 10 s, or a modprobe that failed) has no
+# connectors to find a display on: the desktop starts without it (fact 63),
+# and a monitor on it stays dark. No plug event is due to come back for it,
+# so the retry does, as for a decline, counted with gpu_take_off's runs
+# (DGPU_UNSETTLED): five at most, then the next plug, resume or hand.
+gpu_on_unregistered() {
+  local unsettled=''
+  as_root && gpu_present || return 0
+  if gpu_registered; then
+    rm -f "$DGPU_UNSETTLED"
+    return 0
+  fi
+  [[ -r $DGPU_UNSETTLED ]] && read -r unsettled <"$DGPU_UNSETTLED"
+  [[ $unsettled =~ ^[0-9]+$ ]] || unsettled=0
+  ((unsettled < GPU_UNSETTLED_MAX)) || return 0
+  unsettled=$((unsettled + 1))
+  printf '%s\n' "$unsettled" >"$DGPU_UNSETTLED"
+  log "the dGPU's driver has not registered it yet; looking for a display on it again in two minutes"
+  gpu_retry_later
 }
 
 # The card back on the bus with its driver, and no more: what gpu_on does, and
@@ -2694,8 +2720,8 @@ auto)
   # (the udev rule starts the same oneshot), not queued after it. So the source
   # is read again at the end, and the policy applied again if it changed; three
   # rounds at most, for an adapter that will not make up its mind. One that
-  # lands as it ends leaves POWER_EVENT, taken here, for nova-power.path to
-  # start the next run.
+  # lands as it ends leaves POWER_EVENT, taken here and by the unit before
+  # the run, for nova-power.path to start the next run.
   rm -f "$POWER_EVENT"
   for _ in 1 2 3; do
     usb_c_settle
