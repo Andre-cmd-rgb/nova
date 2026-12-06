@@ -84,6 +84,16 @@ hyprctl dispatch hl.dsp.exec_cmd("nova-menu-keybindings")' ]
   [ "$(grep -c '^hyprctl' "$CALLS")" -eq 0 ]
 }
 
+# Hyprland's Lua has nova.actions too, and `hyprctl dispatch` takes a
+# function as it takes a dispatcher.
+@test "a key that runs one of nova.actions sends it by its name" {
+  pick "Pop window out, floating on every workspace"
+  [ "$status" -eq 0 ]
+  [ "$(tail -n 1 "$CALLS")" = 'hyprctl dispatch nova.actions.window_pop' ]
+  pick "Close all windows"
+  [ "$(tail -n 1 "$CALLS")" = 'hyprctl dispatch nova.actions.window_close_all' ]
+}
+
 @test "the menu put away, or nothing picked, runs nothing" {
   run keybindings
   [ "$status" -eq 0 ]

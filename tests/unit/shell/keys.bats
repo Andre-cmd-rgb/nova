@@ -8,6 +8,10 @@
 # nowhere. Each of the second kind ran a command before, which asked the
 # shell the same over IPC: tests/qml/stubs/shell-keys.tsv lists them, with
 # the call, which tests/qml/shell-keys-test.qml checks the shortcut makes.
+#
+# And the window keys that are Lua of Hyprland's own (nova.actions in
+# data/hypr/keys/windows.lua) send Hyprland what their
+# nova-hyprland-window-* script sent it, step for step.
 
 load ../test_helper
 
@@ -192,4 +196,152 @@ shell_keys() {
   all=$(binds media.lua | wc -l)
   [ "$all" -gt 22 ]
   [ "$(binds media.lua | cut -f3 | grep -cx locked)" -eq "$all" ]
+}
+
+# ----------------------------------------------------------- window keys
+
+# One window key's steps, as the Lua sends them and as its script did, both
+# written the same way: each dispatcher as the expression that makes it, its
+# fields in order, a window as "address:<address>". A scenario is the
+# focused window (address, pinned, the fullscreen state it is told, whether
+# it is mapped; none for none), the windows (addresses), and a step Hyprland
+# refuses (its number, and error or warning).
+dispatchers_lua='
+  local Window = {}
+  local function literal(value)
+    if type(value) == "string" then return string.format("%q", value) end
+    if type(value) ~= "table" then return tostring(value) end
+    if getmetatable(value) == Window then return string.format("%q", "address:" .. value.address) end
+    local fields = {}
+    for key in pairs(value) do fields[#fields + 1] = key end
+    table.sort(fields)
+    for index, key in ipairs(fields) do fields[index] = key .. " = " .. literal(value[key]) end
+    return "{ " .. table.concat(fields, ", ") .. " }"
+  end
+  local function dispatchers(path)
+    return setmetatable({}, {
+      __index = function(_, name) return dispatchers(path .. "." .. name) end,
+      __call = function(_, args) return { expression = path .. "(" .. literal(args) .. ")" } end,
+    })
+  end
+  dsp = dispatchers("hl.dsp")
+  function window(fields) return setmetatable(fields, Window) end
+'
+
+# The Lua's steps: nova.actions.<name>() under a stand-in hl.
+lua_steps() { # action
+  HYPR=$REPO_ROOT/data/hypr ACTION=$1 lua -e "$dispatchers_lua"'
+    local active, windows, refuse, level = os.getenv("ACTIVE") or "", {}, tonumber(os.getenv("REFUSE") or ""), os.getenv("LEVEL")
+    for address in (os.getenv("WINDOWS") or ""):gmatch("%S+") do windows[#windows + 1] = window({ address = address, mapped = true }) end
+    local steps = 0
+    hl = setmetatable({
+      dsp = dsp,
+      bind = function() return {} end,
+      get_windows = function() return windows end,
+      get_active_window = function()
+        if active == "" then return nil end
+        local address, pinned, told, mapped = active:match("(%S+) (%S+) (%S+) (%S+)")
+        return window({ address = address, pinned = pinned == "true", fullscreen_client = tonumber(told), mapped = mapped == "true" })
+      end,
+      dispatch = function(step)
+        steps = steps + 1
+        print(step.expression)
+        if steps == refuse then return { ok = false, level = level, error = "no" } end
+        return { ok = true }
+      end,
+    }, { __index = function() return function() return {} end end })
+    dofile(os.getenv("HYPR") .. "/lib.lua")
+    dofile(os.getenv("HYPR") .. "/keys/windows.lua")
+    nova.actions[os.getenv("ACTION")]()' </dev/null
+}
+
+# The script's steps: nova-hyprland-window-<name>, as Hyprland ran it, with
+# hyprctl a stub that answers from the scenario as Hyprland 0.57 does
+# (`activewindow -j` is {} for a window not mapped, and a refused step says
+# "error:" and fails, or says "warning:" and does not; a dispatcher by its
+# old name is not Lua, and fails), then each step it was sent written as
+# the Lua's are.
+script_steps() { # script
+  local dir
+  dir=$(mktemp -d "$SCRATCH/script.XXXXXX")
+  mkdir "$dir/bin"
+  cat >"$dir/bin/hyprctl" <<'STUB'
+#!/bin/bash
+case "$1 $2" in
+  "activewindow -j")
+    read -r address pinned told mapped <<<"$ACTIVE"
+    if [[ -n $ACTIVE && $mapped == true ]]; then
+      printf '{"address":"%s","pinned":%s,"fullscreenClient":%s}\n' "$address" "$pinned" "$told"
+    else
+      echo '{}'
+    fi ;;
+  "clients -j")
+    printf '['; sep=''; for address in $WINDOWS; do printf '%s{"address":"%s"}' "$sep" "$address"; sep=,; done; echo ']' ;;
+  dispatch*)
+    [[ $2 == *"("* ]] || { echo "error: not Lua"; exit 7; }
+    echo "$2" >>"$STEPS"
+    count=$(wc -l <"$STEPS")
+    if [[ $count == "${REFUSE:-}" ]]; then echo "$LEVEL: no"; [[ $LEVEL == warning ]] || exit 7; exit 0; fi
+    echo ok ;;
+  *) exit 1 ;;
+esac
+STUB
+  chmod +x "$dir/bin/hyprctl"
+  : >"$dir/steps"
+  STEPS=$dir/steps PATH="$dir/bin:/usr/bin" /bin/sh -c "$REPO_ROOT/src/cli/bin/nova-hyprland-window-$1" >/dev/null 2>&1 || true
+  [ -s "$dir/steps" ] || return 0
+  STEPS=$dir/steps lua -e "$dispatchers_lua"'
+    hl = { dsp = dsp }
+    for line in io.lines(os.getenv("STEPS")) do print(load("return " .. line)().expression) end' </dev/null 2>&1
+}
+
+# The same steps from both, in every scenario.
+alike() { # action script
+  local scenario lua script wrong=() ACTIVE WINDOWS REFUSE LEVEL
+  for scenario in "${SCENARIOS[@]}"; do
+    eval "$scenario"
+    export ACTIVE WINDOWS REFUSE LEVEL
+    lua=$(lua_steps "$1")
+    script=$(script_steps "$2")
+    [ "$lua" = "$script" ] || wrong+=("[$scenario] Lua: ${lua:-nothing} | script: ${script:-nothing}")
+  done
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+}
+
+SCENARIOS=(
+  'ACTIVE="" WINDOWS="" REFUSE="" LEVEL=""'                                       # nothing focused, no window
+  'ACTIVE="0xa1 false 0 true" WINDOWS="0xa1" REFUSE="" LEVEL=""'                  # a tiled or floating window
+  'ACTIVE="0xa1 true 0 true" WINDOWS="0xa1 0xb2" REFUSE="" LEVEL=""'              # the one popped
+  'ACTIVE="0xa1 false 2 true" WINDOWS="0xa1 0xb2 0xc3" REFUSE="" LEVEL=""'        # told it is fullscreen
+  'ACTIVE="0xa1 false 1 true" WINDOWS="0xa1" REFUSE="" LEVEL=""'                  # maximized
+  'ACTIVE="0xa1 false 0 false" WINDOWS="0xb2" REFUSE="" LEVEL=""'                 # focused, but not mapped
+  'ACTIVE="0xa1 false 0 true" WINDOWS="0xa1" REFUSE="2" LEVEL="error"'            # a step refused
+  'ACTIVE="0xa1 false 0 true" WINDOWS="0xa1" REFUSE="4" LEVEL="warning"'          # a step warned about (pin)
+  'ACTIVE="0xa1 true 0 true" WINDOWS="0xa1" REFUSE="1" LEVEL="error"'             # the first step back refused
+)
+
+@test "the window keys run Lua of Hyprland's own, no script" {
+  [ "$(binds | awk -F'\t' '$1 == "SUPER + O" || $1 == "CTRL + ALT + DELETE" || $1 == "SUPER + CTRL + F" || $1 == "SUPER + BACKSPACE" { print $2 }')" = $'function\nfunction\nfunction\nfunction' ]
+  fails grep -E '^nova-hyprland-window-(pop|close-all|transparency-toggle|tiled-fullscreen-toggle)$' <(binds | cut -f2)
+}
+
+@test "SUPER + O sends what nova-hyprland-window-pop sent" {
+  alike window_pop pop
+  [ "$(ACTIVE="0xa1 false 0 true" lua_steps window_pop | wc -l)" -eq 6 ]
+  [ "$(ACTIVE="0xa1 true 0 true" lua_steps window_pop | wc -l)" -eq 3 ]
+}
+
+@test "CTRL + ALT + DELETE sends what nova-hyprland-window-close-all sent" {
+  alike window_close_all close-all
+  [ "$(WINDOWS="0xa1 0xb2 0xc3" lua_steps window_close_all | tail -n 1)" = 'hl.dsp.focus({ workspace = "1" })' ]
+}
+
+@test "SUPER + CTRL + F sends what nova-hyprland-window-tiled-fullscreen-toggle sent" {
+  alike window_tiled_fullscreen_toggle tiled-fullscreen-toggle
+  [ "$(ACTIVE="0xa1 false 2 true" lua_steps window_tiled_fullscreen_toggle)" = 'hl.dsp.window.fullscreen_state({ client = 0, internal = 0 })' ]
+}
+
+@test "SUPER + BACKSPACE sends what nova-hyprland-window-transparency-toggle sent" {
+  alike window_transparency_toggle transparency-toggle
+  [ -z "$(ACTIVE="" lua_steps window_transparency_toggle)" ]
 }

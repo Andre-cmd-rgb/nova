@@ -8,6 +8,7 @@
 --   nova.launch(command)            the command as an app of its own
 --   nova.launch_on_start(command)   that, once the session has started
 --   nova.exec_on_start(command)     the command as is, once the session has started
+--   nova.actions                    Lua functions Nova's keys run, by name
 
 local function setting(name, default)
   local value = os.getenv(name)
@@ -25,6 +26,11 @@ nova = {
   state = setting("XDG_STATE_HOME", home .. "/.local/state") .. "/nova",
 }
 o = nova
+
+-- The Lua functions Nova's keys run (keys/windows.lua), by name: SUPER + K
+-- runs one as Hyprland's `hyprctl dispatch nova.actions.<name>`, which takes
+-- a function as it takes a dispatcher.
+nova.actions = {}
 
 -- A value as one shell word.
 function nova.quote(value)
