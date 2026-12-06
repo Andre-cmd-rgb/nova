@@ -1884,27 +1884,59 @@ Nova's: `NVreg_EnableS0ixPowerManagement=1` beside fact 61's line in the
 profile's `nova-hw-nvidia-sleep.conf`, from the restart after the update.
 
 Not tried yet, and only the P1 can try it (never with the card held by a
-game or a render):
-1. Before the update, with S0ix off, the baseline: three suspends of 15
-   minutes in s2idle docked (the monitor on USB-C, so the card stays on the
-   bus) and three undocked on battery, each with the lid shut. After each,
-   `nova sleep report` gives the sleep's share in S0ix and the hardware's
-   sleep; by hand, the difference across the suspend of
-   `/sys/devices/system/cpu/cpuidle/low_power_idle_system_residency_us`
-   (µs in S0ix), `/sys/power/suspend_stats/last_hw_sleep`, and
-   `sudo cat /sys/kernel/debug/pmc_core/slp_s0_residency_usec`, with
-   `sudo cat /sys/kernel/debug/pmc_core/substate_residencies` for which
-   S0ix depth it reached.
-2. Update and restart. `cat /proc/driver/nvidia/gpus/0000:01:00.0/power`
-   should say `Status: Enabled` under S0ix, and
-   `grep EnableS0ix /proc/driver/nvidia/params` `1`.
+game or a render). How each suspend is run and read:
+- Docked (the monitor on USB-C, so the card stays on the bus), logind
+  ignores the lid (`HandleLidSwitchDocked`), so the suspend is asked for
+  (`systemctl suspend`, or the power menu). With a display connected,
+  `nova-sleep` leaves the USB wake-ups on, so a touch of the dock's mouse
+  or keyboard ends the 15 minutes early: leave them be, or unplug them.
+- Undocked, on battery: the lid shut.
+- After each, `nova sleep report` gives the sleep's share in S0ix and the
+  hardware's sleep. By hand: the difference across the suspend of
+  `/sys/devices/system/cpu/cpuidle/low_power_idle_system_residency_us` (µs
+  in S0ix) and of `sudo cat /sys/kernel/debug/pmc_core/slp_s0_residency_usec`;
+  `/sys/power/suspend_stats/last_hw_sleep`, which is the last suspend's
+  alone, as it is; and `sudo cat /sys/kernel/debug/pmc_core/substate_residencies`
+  for which S0ix depth it reached.
+
+1. The baseline, with S0ix off: three suspends of 15 minutes docked and
+   three undocked. Before the update is simplest. After it, the same holds
+   for one boot with `nvidia.NVreg_EnableS0ixPowerManagement=0` added to
+   the entry's command line at the boot menu (E edits it), so the order
+   does not matter.
+2. Update and restart. A docked sleep's `nova sleep report` no longer gives
+   the card's S0ix support being off as a likely cause, and its entry's
+   `NOVA_SLEEP_NVIDIA_S0IX` is `1` (`journalctl -b -t nova-sleep -o
+   verbose | grep NVIDIA_S0IX`). The driver's own word:
+   `cat /proc/driver/nvidia/gpus/0000:01:00.0/power` says `Status: Enabled`
+   under S0ix.
 3. The same six suspends. After each, `journalctl -b -k | grep -iE
    'NVRM|nvidia'` should show no `Xid` and no error about video memory or
    the procfs suspend interface; the external monitor and the windows on it
    come back whole, and so does a program on the card (`nova power run
    glxgears`, started before the suspend).
-4. It works if docked S0ix residency goes from about none to most of each
-   sleep, the undocked ones stay as they were, and the wake is no slower.
+4. The moves that take the driver down other paths, each once, docked,
+   checked as in step 3:
+   - Unplugged while asleep: unplug the dock and the charger during the
+     suspend, then wake it on battery. The governor takes the card off the
+     bus just after the driver's S0ix resume, the same race of governor and
+     card as fact 62's. The card should go (`nova power gpu status`) with no
+     `Xid` and no hang.
+   - The hibernate half of a suspend-then-hibernate with the card on the
+     bus, where NVIDIA's own hook (`/usr/lib/systemd/system-sleep/nvidia`)
+     asks the driver to hibernate. For this one try, a file
+     `/etc/systemd/sleep.conf.d/90-s0ix-test.conf` holding `[Sleep]`,
+     `HibernateDelaySec=10min` and `HibernateOnACPower=yes`; then
+     `systemctl suspend-then-hibernate`, and after 10 minutes it
+     hibernates. Wake it with the power button, check, and delete the file.
+   - More than 256 MB of video memory in use, which the driver copies out to
+     `/var/tmp` (`TemporaryFilePath`) instead of keeping it in self-refresh:
+     a browser full screen on the external monitor, with a few videos open,
+     until `nvidia-smi --query-gpu=memory.used --format=csv` says more than
+     256 MiB, then a suspend.
+5. It works if docked S0ix residency goes from about none to most of each
+   sleep, the undocked ones stay as they were, the wake is no slower, and
+   none of step 4's moves leaves an error or a hang.
 
 To undo it: a file of the same name in the owner's profile,
 `/etc/nova/hardware/lenovo/thinkpad/thinkpad-p1-gen4i/etc/modprobe.d/nova-hw-nvidia-sleep.conf`,
