@@ -530,19 +530,59 @@ toasts() { sed -n 's/^nova-notification-send -g 󰍹 //p' "$CALLS"; }
   fails grep -qE 'disabled|toggles|monitor-plugged-in|XDG_STATE_HOME|nova\.state|\.local/state' "$config"
 }
 
-@test "internal off: never the only display, and with another one on, a rule and a reload" {
+@test "internal off: never the only display, and with another one on, a rule and one eval, no reload" {
   displays "$(display eDP-1 2 on)"
   run nova-hyprland-monitor-internal off
   [ "$status" -eq 1 ]
   grep -qF "nova-notification-send -g 󰍹 Can't disable the only active display" "$CALLS"
+  fails grep -q '^hyprctl \(eval\|reload\)' "$CALLS"
   displays "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
+  : >"$CALLS"
   run nova-hyprland-monitor-internal off
   [ "$status" -eq 0 ]
   [ "$(cat "$toggles/internal-monitor-disable.lua")" = "$panel_rule" ]
-  grep -qx "hyprctl reload" "$CALLS"
+  # The rule's file is for the loads to come; the panel goes off at once.
+  [ "$(grep '^hyprctl \(eval\|reload\)' "$CALLS")" = "$off_eval" ]
+  : >"$CALLS"
   run nova-hyprland-monitor-internal on
+  [ "$status" -eq 0 ]
   [ ! -e "$toggles/internal-monitor-disable.lua" ]
-  grep -qxF 'hyprctl dispatch hl.dsp.dpms({ action = "enable" })' "$CALLS"
+  [ "$(grep '^hyprctl \(eval\|reload\|dispatch\)' "$CALLS")" = "$on_eval"'
+hyprctl dispatch hl.dsp.dpms({ action = "enable" })' ]
+}
+
+@test "internal off and on: a Hyprland that does not take the eval is reloaded, as before" {
+  stub hyprctl '
+case $1 in
+  monitors) cat "$LIVE" ;;
+  eval) echo "lua error" ;;
+esac
+exit 0'
+  displays "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
+  run nova-hyprland-monitor-internal off
+  [ "$status" -eq 0 ]
+  [ "$(grep '^hyprctl \(eval\|reload\)' "$CALLS")" = "$off_eval
+hyprctl reload" ]
+  : >"$CALLS"
+  run nova-hyprland-monitor-internal on
+  [ "$status" -eq 0 ]
+  [ "$(grep '^hyprctl \(eval\|reload\)' "$CALLS")" = "$on_eval
+hyprctl reload" ]
+}
+
+@test "internal on: off by hand and for another display too, the panel stays off for that one, with nothing sent" {
+  # The lid shut on a dock: the clamshell's rule has the panel off, as a
+  # reload would keep it; its pass lights the panel when it is time.
+  write_file "$toggles/internal-monitor-disable.lua" "$panel_rule"$'\n'
+  write_file "$toggles/internal-monitor-clamshell.lua" "$panel_rule"$'\n'
+  displays "$(display eDP-1 2 off)" "$(display DP-2 1 on)"
+  lid closed
+  docked
+  run nova-hyprland-monitor-internal on
+  [ "$status" -eq 0 ]
+  [ ! -e "$toggles/internal-monitor-disable.lua" ]
+  [ -e "$toggles/internal-monitor-clamshell.lua" ]
+  fails grep -q '^hyprctl \(eval\|reload\)' "$CALLS"
 }
 
 @test "internal toggle: off when on, on when off; off while mirrored is left as it is" {
@@ -584,7 +624,7 @@ toasts() { sed -n 's/^nova-notification-send -g 󰍹 //p' "$CALLS"; }
   run nova-hyprland-monitor-internal recover
   [ "$status" -eq 0 ]
   [ ! -e "$toggles/internal-monitor-disable.lua" ]
-  [ "$(grep -v '^hyprctl monitors' "$CALLS")" = 'hyprctl reload
+  [ "$(grep -v '^hyprctl monitors' "$CALLS")" = "$on_eval"'
 hyprctl dispatch hl.dsp.dpms({ action = "enable" })' ]
   # Nothing off by hand: nothing done, and no wake.
   : >"$CALLS"

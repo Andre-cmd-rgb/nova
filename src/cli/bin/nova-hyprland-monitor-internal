@@ -21,6 +21,8 @@ esac
 toggles=${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/hypr
 rule=$toggles/internal-monitor-disable.lua
 mirrored=$toggles/internal-monitor-mirror.lua
+# The panel off for another display (the lid shut on a dock, Monitor only).
+clamshell=$toggles/internal-monitor-clamshell.lua
 # Looked up whatever the action: one Hyprland cannot answer changes nothing.
 panel=$(nova-hyprland-monitor-laptop)
 
@@ -30,8 +32,29 @@ refuse() { say "$1"; exit 1; }
 # Every display awake, the panel brought back included.
 wake() { hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })' >/dev/null 2>&1 || true; }
 
-# The rule gone, and Hyprland reloaded without it.
-drop_rule() { nova-hyprland-toggle internal-monitor-disable off; }
+# The panel off (false) or back on (true) at once, in one hyprctl eval
+# (data/hypr/displays.lua's panel), the displays settled in the same go, as
+# the clamshell's pass switches it: the rule's file is for the loads to
+# come, and a reload would run the whole config again, and have
+# nova-sessiond fit the displays to it once more. A Hyprland that does not
+# take the eval, or a panel whose name cannot go into it, is reloaded, as
+# before. (nova-hyprland-toggle reloads for any other toggle: its files are
+# any Lua at all, and one turned off has nothing an eval could undo.)
+switch_panel() { # true|false
+  local answer=""
+  if [[ $panel =~ ^[A-Za-z0-9._-]+$ ]]; then
+    answer=$(hyprctl eval "if nova and nova.displays and nova.displays.panel then nova.displays.panel(\"$panel\", $1) else hl.monitor({ output = \"$panel\", disabled = not $1 }) end" 2>/dev/null) || answer=""
+  fi
+  [[ $answer == ok ]] || hyprctl reload >/dev/null 2>&1 || true
+}
+
+# The rule gone, and the panel lit without it, unless the clamshell's own
+# rule has it off for another display: that stays, as a reload would keep
+# it, and the clamshell's pass lights the panel when it is time.
+drop_rule() {
+  rm -f "$rule"
+  [[ -f $clamshell ]] || switch_panel true
+}
 
 # The panel on by hand: its rule gone, and where Monitor only has it off for
 # a monitor, lit over that until a monitor is plugged in or out or the
@@ -64,7 +87,7 @@ panel_off() {
   mkdir -p "$toggles"
   printf 'hl.monitor({ output = "%s", disabled = true })\n' "$panel" >"$rule"
   say "Laptop display disabled"
-  hyprctl reload
+  switch_panel false
 }
 
 # The panel back on once nothing else shows the desktop. The lid watcher asks
