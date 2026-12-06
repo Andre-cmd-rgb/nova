@@ -72,7 +72,8 @@ docked() {
   done
 }
 panel_rule='hl.monitor({ output = "eDP-1", disabled = true })'
-# The panel switched at once, in one eval, rather than by a reload.
+# The panel switched at once, in one eval, rather than by a reload: the
+# pass and Super+Ctrl+Delete (nova-hyprland-monitor-internal) send the same.
 off_eval='hyprctl eval if nova and nova.displays and nova.displays.panel then nova.displays.panel("eDP-1", false) else hl.monitor({ output = "eDP-1", disabled = not false }) end'
 on_eval='hyprctl eval if nova and nova.displays and nova.displays.panel then nova.displays.panel("eDP-1", true) else hl.monitor({ output = "eDP-1", disabled = not true }) end'
 clamshell() { run nova-hyprland-monitor-clamshell; }
@@ -108,6 +109,34 @@ exit 0'
   [ "$(cat "$toggles/internal-monitor-clamshell.lua")" = "$panel_rule" ]
   [ "$(grep -v '^hyprctl monitors' "$CALLS")" = "$off_eval
 hyprctl reload" ]
+}
+
+@test "clamshell: back on where Hyprland does not take the eval, it is reloaded, asked again and given its scale, as before" {
+  stub hyprctl '
+case $1 in
+  monitors) cat "$LIVE" ;;
+  reload) [[ ! -e $SCRATCH/after-reload.json ]] || mv "$SCRATCH/after-reload.json" "$LIVE" ;;
+  eval) echo "lua error" ;;
+esac
+exit 0'
+  write_file "$toggles/internal-monitor-clamshell.lua" "$panel_rule"$'\n'
+  write_file "$toggles/internal-monitor-scale" $'1.6\n'
+  displays "$(display eDP-1 1.6 off)" "$(display DP-2 1 on)"
+  # Hyprland lights the panel at its next frame: just after the reload it
+  # is not listed on yet, and gets the scale it had.
+  after_reload "$(display eDP-1 2 off)" "$(display DP-2 1 on)"
+  lid open
+  docked
+  clamshell
+  [ "$status" -eq 0 ]
+  [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
+  [ "$(cat "$CALLS")" = "hyprctl monitors all -j
+$on_eval
+hyprctl reload
+hyprctl monitors all -j
+"'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.6 }); if nova and nova.displays and nova.displays.changed then nova.displays.changed() end
+hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })
+nova-shell -q lock wake' ]
 }
 
 @test "clamshell: with nothing moved, Hyprland is asked once and told nothing" {
@@ -418,7 +447,9 @@ toasts() { sed -n 's/^nova-notification-send -g 󰍹 //p' "$CALLS"; }
   [ "$status" -eq 0 ]
   [ "$(cat "$toggles/internal-monitor-mirror.lua")" = 'hl.monitor({ output = "DP-2", mode = "preferred", position = "auto", scale = 1, mirror = "eDP-1" })' ]
   [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
+  # The panel's switch rides on that reload, with no eval of its own first.
   [ "$(grep -c '^hyprctl reload' "$CALLS")" -eq 1 ]
+  fails grep -qF 'nova.displays.panel' "$CALLS"
   grep -qxF 'hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' "$CALLS"
   [ "$(toasts)" = "Mirroring enabled (DP-2)" ]
   # Stopped: the monitor shows its own picture again, and Monitor only has
@@ -570,6 +601,21 @@ hyprctl reload" ]
   [ "$status" -eq 0 ]
   [ "$(grep '^hyprctl \(eval\|reload\)' "$CALLS")" = "$on_eval
 hyprctl reload" ]
+}
+
+@test "the panel's switch: the pass and Super+Ctrl+Delete send Hyprland the same eval" {
+  displays "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
+  lid closed
+  docked
+  clamshell
+  [ "$status" -eq 0 ]
+  pass=$(grep '^hyprctl eval' "$CALLS")
+  rm "$toggles/internal-monitor-clamshell.lua"
+  : >"$CALLS"
+  run nova-hyprland-monitor-internal off
+  [ "$status" -eq 0 ]
+  [ -n "$pass" ]
+  [ "$(grep '^hyprctl eval' "$CALLS")" = "$pass" ]
 }
 
 @test "internal on: off by hand and for another display too, the panel stays off for that one, with nothing sent" {
