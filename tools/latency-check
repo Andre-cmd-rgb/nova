@@ -15,13 +15,16 @@
 # What a config can say, per experiment (tokens joined by "+";
 # tools/latency-check.guest has the details):
 #
-#   cpu     two probes beside a clean -j4 cargo build of this tree: S, the
+#   cpu     three probes beside a clean -j4 cargo build of this tree: S, the
 #           compositor (in the session's group: a frame every 8.3 ms, 1.5 ms
-#           of CPU each), and F, the app in front (in the apps' group, with
-#           the build: a frame every 16.7 ms, 4 ms each).
+#           of CPU each), F, the app in front (in the apps' group, with
+#           the build: a frame every 16.7 ms, 4 ms each), and T, a terminal
+#           typed in (in the apps' group too: a key every 50 ms, 1 ms each).
 #           idle | base | s<N> (session weight) | batch (build at nice 10,
 #           SCHED_BATCH) | idlecls (build SCHED_IDLE) | perapp (each app a
-#           group of its own) | boost<N> (front app's weight) | eevdf (BORE
+#           group of its own, as once any app's unit has a CPU setting) |
+#           bg (the build in the background group, weight 30, as the batch
+#           duty moves it) | boost<N> (front app's weight) | eevdf (BORE
 #           off) | lavd | bpfland (sched_ext) | rt (S at SCHED_RR)
 #   memory  ttl<ms>:<MiB>: MGLRU's min_ttl_ms, and a program holding that
 #           much memory and asking for 256 MiB more every two seconds, beside

@@ -49,6 +49,7 @@ SHELL_SOURCES   += data/systemd/nova-memory-reserve
 install-systemd:
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER) data/systemd/user/*.service data/systemd/user/*.timer data/systemd/user/*.path
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/app.slice.d data/systemd/user/app.slice.d/*.conf
+	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/background.slice.d data/systemd/user/background.slice.d/*.conf
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/session.slice.d data/systemd/user/session.slice.d/*.conf
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/app-.service.d data/systemd/user/app-.service.d/*.conf
 	install -Dm644 -t '$(DESTDIR)$(SYSTEMD_USER)/wayland-wm@hyprland.desktop.service.d' 'data/systemd/user/wayland-wm@hyprland.desktop.service.d/10-nova-desktop-gpus.conf'
