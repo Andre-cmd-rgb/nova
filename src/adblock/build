@@ -122,7 +122,9 @@ done
 # hiding.json: the hiding stylesheets as content scripts in Chrome's
 # manifest form, an entry a sheet or group of sheets with the pages it is
 # on (exclude_matches, and exclude_globs for what a match pattern cannot
-# name, such as music.amazon.*), its sheets in hiding/.
+# name, such as music.amazon.*), its sheets in hiding/. nova-adblock-rules
+# writes no more entries than Chrome starts with quickly (MAX_ENTRIES in
+# src/hiding.rs).
 jq -e 'type == "array" and length > 0 and all(.[];
     (.css | type == "array" and length > 0 and all(type == "string" and test("^hiding/[A-Za-z0-9._/-]+[.]css$")))
     and (.matches | type == "array" and length > 0 and all(type == "string"))
@@ -140,13 +142,6 @@ for list in "${lists[@]}"; do
   top=$(jq '[.[].priority] | max' "$ext/rules/${list%%=*}.json")
   ((top < off_priority)) || die "${list%%=*} has a rule of priority $top, which the switch for one site (priority $off_priority) would not override"
 done
-
-# Chrome starts the slower the more content scripts an extension's
-# manifest has, by about the square of their number: in a sandboxed Chrome
-# 158, 1,000 took its start from 0.3 s to 0.8 s, 3,000 to 4 s, and with
-# 10,000 the first page had not loaded two minutes later.
-entries=$(jq length "$ext/hiding.json")
-((entries <= 1000)) || die "hiding.json has $entries entries: Chrome's start slows with the square of their number (10,000 held it for minutes); group them"
 
 # Every hiding sheet wrapped in a container query on a custom property that
 # only off.css sets: the switch turns hiding off on a site's pages by

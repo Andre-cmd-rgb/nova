@@ -40,7 +40,8 @@ pub const EXCEPTED_SHEETS: usize = 4;
 pub const RULE_SELECTORS: usize = 50;
 /// Entries in hiding.json at most. Chrome reads them all at each start
 /// before it loads a page: 1,000 took 0.8 seconds, 3,000 four, and 10,000
-/// loaded no page in two minutes. The extension's build refuses more too.
+/// loaded no page in two minutes, by about the square of their number.
+/// The one limit: the extension's build takes what this writes.
 pub const MAX_ENTRIES: usize = 1000;
 const _: () = assert!(1 + EXCEPTED_SHEETS + MAX_SITES <= MAX_ENTRIES);
 

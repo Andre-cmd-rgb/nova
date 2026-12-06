@@ -497,12 +497,16 @@ png_size() { # file
   ! grep -qF -- "$name" "$SCRATCH/other/extension/off.css"
 }
 
-# hiding.json as nova-adblock-rules may write it, beside rules/: entries
-# with globs, none with hide.css. Up to 1,000 go into the manifest, each
-# sheet wrapped; more stop the build, as Chrome's start would slow by their
-# square.
-@test "hiding.json from nova-adblock-rules: a thousand entries go in, wrapped; more stop the build" {
-  # The stub, writing also <ENTRIES> sheets, each on a site of its own.
+# hiding.json as nova-adblock-rules may write it, beside rules/: as many
+# entries as it writes at most (MAX_ENTRIES, src/hiding.rs, whose own test
+# shows it stops past them), with globs. All go into the manifest, each
+# sheet wrapped.
+@test "hiding.json from nova-adblock-rules: as many entries as it may write go in, wrapped" {
+  ENTRIES=$(sed -n 's/^pub const MAX_ENTRIES: usize = \([0-9]\{1,\}\);$/\1/p' "$REPO_ROOT/src/adblock/src/hiding.rs")
+  ((ENTRIES >= 100))
+  export ENTRIES
+  # The stub, writing <ENTRIES> sheets in place of its own, each on a site
+  # of its own.
   cat >>"$CARGO_TARGET_DIR/release/nova-adblock-rules" <<'EOF'
 mkdir -p "$out/../hiding"
 for ((i = 0; i < ENTRIES; i++)); do
@@ -512,17 +516,12 @@ jq -n --argjson n "$ENTRIES" '[range($n) | {css: ["hiding/s\(.).css"], matches: 
   exclude_matches: [], exclude_globs: ["*://s\(.).example.*/x*"], all_frames: true,
   match_origin_as_fallback: true, run_at: "document_start"}]' >"$out/../hiding.json"
 EOF
-  export ENTRIES=1000
   build "$SCRATCH/out"
   local ext=$SCRATCH/out/extension name
-  [ "$(jq '.content_scripts | length' "$ext/manifest.json")" -eq 1000 ]
-  [ "$(jq -r '.content_scripts[999].exclude_globs[0]' "$ext/manifest.json")" = '*://s999.example.*/x*' ]
-  [ ! -e "$ext/hiding/hide.css" ]
+  [ "$(jq '.content_scripts | length' "$ext/manifest.json")" -eq "$ENTRIES" ]
+  [ "$(jq -r ".content_scripts[$((ENTRIES - 1))].exclude_globs[0]" "$ext/manifest.json")" = "*://s$((ENTRIES - 1)).example.*/x*" ]
   name=$(sed -n 's/^:root { \(--nova-off-[0-9a-f]\{12\}\): 1.*/\1/p' "$ext/off.css")
-  [ "$(grep -l "^@container not style($name: 1) {$" "$ext"/hiding/*.css | wc -l)" -eq 1000 ]
-  ENTRIES=1001 run build "$SCRATCH/more"
-  [ "$status" -ne 0 ]
-  grep -qF 'hiding.json has 1001 entries' "$SCRATCH/build.log"
+  [ "$(grep -l "^@container not style($name: 1) {$" "$ext"/hiding/s*.css | wc -l)" -eq "$ENTRIES" ]
 }
 
 @test "a list rule as high as the switch for one site stops the build" {
