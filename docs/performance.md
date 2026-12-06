@@ -30,6 +30,12 @@ So the lag was the desktop waiting for a CPU. systemd gives the compositor's sli
   - The journal hears, at debug priority, the first process of each job that steps back, and how many stepped back once the load is over: two lines for a build. The pressure can drop for two windows in the middle of a build too (a long link, a configure step). The journal then hears the count so far, and the build's next step back starts a new one; nothing steps forward.
   - So a build steps back within about two seconds of filling the CPUs. When it starts during another load that a look found no job in, it can take up to the current rest (at most 8 s) and a window, or less once its pressure rises over that load. A compiler that lives less than that may end before it is found. A driver's are caught through the driver.
   - With the build stepped back from its start, the app in front's 99th percentile under it fell from 8.0 ms to 3.8 ms, and the build's CPU time did not change. That is the duty's best case: the measurement started the build stepped back rather than running the duty.
+- **Hyprland's main thread asks for a short time slice** (`packaging/hyprland/short-time-slice.patch`).
+  - That thread draws every frame; Hyprland has no render thread of its own. It asks the kernel's scheduler for a slice of 100 µs, the shortest it takes, instead of the default (2 ms on the P1), so that when it wakes for a frame while a build keeps every CPU busy, it is let in sooner. Its share of the CPU stays the same.
+  - Any program may ask this for its own threads, with no capability, and it starves nothing: the thread stays a normal one, at its own nice level.
+  - The threads and programs Hyprland starts later (Mesa's, what a key binding runs) get the default slice again.
+  - In the VM beside a build, with the desktop's slice at 1000, the compositor's 99th percentile fell from 2.05 ms to 1.06 ms and its worst frame from 4.5 ms to 2.6 ms, and the build's CPU time did not change (the table below).
+  - `export HYPRLAND_NO_SHORT_SLICE=1` in `~/.config/uwsm/env-hyprland` turns it off from the next login.
 - **BBR paces what the computer sends** (`net.ipv4.tcp_congestion_control = bbr` in `90-nova.conf`, the module loaded at boot by `modules-load.d/nova-tcp-bbr.conf`). See the network results below.
 
 Nothing here changes how fast a build runs alone: weights and nice levels count only while two things want the same CPU.
@@ -85,6 +91,17 @@ A run has 2,400 compositor frames and 1,200 of the app's. The 15 and 17 missed b
 | sched_ext `scx_bpfland` | 1.9 ms | 3.3 ms | 51 s |
 | BORE with Nova's two settings (batch as its best case) | 2.2 ms | 3.7 ms | 58 s |
 | The compositor at `SCHED_RR` | 0.11 ms | 7.2 ms | 56 s |
+
+### The compositor's time slice (VM, the desktop's slice at 1000)
+
+| Compositor's thread | Compositor: median / p99 / p99.9 / worst | App in front: p99 | Build's CPU in 20 s |
+|---|---|---|---|
+| The default slice (before) | 0.04 / 2.05 / 2.54 / 4.5 ms | 7.5 ms | 60.1 s |
+| 500 µs | 0.09 / 1.08 / 2.11 / 3.5 ms | 7.4 ms | 59.6 s |
+| **100 µs (what Nova ships)** | **0.07 / 1.06 / 1.68 / 2.6 ms** | **7.4 ms** | **60.6 s** |
+| `SCHED_RR` | 0.02 / 0.13 / 0.83 / 1.1 ms | 7.0 ms | 59.4 s |
+
+The median of five rounds (`tools/latency-check --rounds 5 cpu s1000 s1000+slice500 s1000+slice100 s1000+rt`), each 2,400 compositor frames. A shorter slice halves the 99th percentile and costs the build nothing; its median frame waits a few hundredths of a millisecond longer, far inside a frame. The two slices differ in the tail: at 500 µs two of the five rounds had frames 8.7 and 21.5 ms late, and missed 2 and 10 of them; at 100 µs no frame was over 3.3 ms, and none missed. A second run, in the opposite order, agreed in the two rounds the laptop's other load left alone (99th percentile 2.08 and 2.15 ms before, 1.62 and 1.50 ms at 500 µs, 1.11 and 1.12 ms at 100 µs); that load disturbed its other three (up to hundreds of missed frames, the build at as little as half its CPU), which are left out.
 
 ### Memory: MGLRU's `min_ttl_ms` (VM, 4 GB, zram)
 
@@ -160,7 +177,6 @@ Measured on the P1 on 12-06, sealed from the session; each number is a median.
 
 ## What could go further
 
-- **The compositor at real-time priority** cut its 99th percentile from 3.0 ms to 0.11 ms in the VM. KWin does this, as `SCHED_RR` with the capability it is given. Hyprland has no such code: it would be a patch to Nova's Hyprland package plus `setcap cap_sys_nice` on its binary. rtkit cannot do it safely, because it needs an `RLIMIT_RTTIME` that kills a compositor busy for longer.
-- **A shorter EEVDF slice for the compositor's thread** (`sched_setattr`'s runtime for a normal task) is not measured yet: `tools/latency-check cpu s1000 s1000+slice500`.
+- **The compositor at real-time priority** cut its 99th percentile from 3.0 ms to 0.11 ms in the VM, and to 0.13 ms against the short slice's 1.06 ms (the time slice table). KWin does this, as `SCHED_RR` with the capability it is given. Hyprland has no such code: it would be a patch to Nova's Hyprland package plus `setcap cap_sys_nice` on its binary, a capability Hyprland would have to drop again before it loads plugins and its Lua config, and a compositor that spins at `SCHED_RR` holds a CPU. rtkit cannot do it safely, because it needs an `RLIMIT_RTTIME` that kills a compositor busy for longer. The short slice takes half the lateness with none of that.
 - **The shell's heavy helpers run with the desktop's weight.** The screen recording's `ffmpeg` (its encode and finishing pass) and Quick Look's decoders are started by the shell or Hyprland, so they run in `session.slice` with its weight of 1000, and the batch duty leaves them alone there. They should be started in `app.slice` or `background.slice` instead (`systemd-run --user --slice=…`).
 - **The duty itself in the VM.** The "batch" rows above are its best case. Running `nova-sessiond`'s `batch::run` in the guest would measure the time before it acts.

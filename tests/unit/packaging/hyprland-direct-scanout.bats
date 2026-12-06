@@ -54,11 +54,10 @@ reasons() { # DS_REASONS_JSON | DS_REASONS_TEXT
   [ "$(grep -c '^-[^-]' "$PATCH")" -eq 2 ]
 }
 
-@test "the PKGBUILD applies it last, has its checksum's place, and checks the built Hyprland for its name" {
-  local pkgbuild=$DIR/PKGBUILD last
-  last=$(sed -n '/^prepare()/,/^}/p' "$pkgbuild" | grep 'patch -Np1' | tail -1)
-  [ "$last" = '  patch -Np1 -i "$srcdir/direct-scanout-own-card.patch"' ]
-  grep -qx '        direct-scanout-own-card.patch)' "$pkgbuild"
+@test "the PKGBUILD applies it, has its checksum's place, and checks the built Hyprland for its name" {
+  local pkgbuild=$DIR/PKGBUILD
+  sed -n '/^prepare()/,/^}/p' "$pkgbuild" | grep -qxF '  patch -Np1 -i "$srcdir/direct-scanout-own-card.patch"'
+  grep -qx '        direct-scanout-own-card.patch)\{0,1\}' "$pkgbuild"
   grep -qxF "  grep -qa \"another card's display\" \"\$_archive/build/Hyprland\"" "$pkgbuild"
   grep -q '^# No direct scanout to a second card.s display$' "$DIR/UPSTREAM.md"
 }

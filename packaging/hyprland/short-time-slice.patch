@@ -1,0 +1,135 @@
+init: ask the scheduler for a short time slice for the main thread
+
+Hyprland draws on its main thread. While a build keeps every CPU busy, that
+thread wakes for a frame and waits for a CPU behind the build's tasks, which
+run for the kernel's default slice.
+
+Since Linux 6.12, EEVDF takes the sched_runtime of a SCHED_OTHER task's
+sched_attr as the time slice it asks for: a task with a shorter one is let in
+sooner when it wakes, with no larger share of the CPU. A program may ask for
+it for its own threads without a capability, and nothing can starve. SCHED_RR
+would need CAP_SYS_NICE, and a compositor that spins at it holds a CPU. An
+older kernel ignores the field.
+
+The main thread asks for 100 µs, the shortest the kernel takes, once, after
+the compositor is made, with SCHED_FLAG_RESET_ON_FORK, so that the threads
+and processes it starts later (Mesa's, what exec runs) get the kernel's
+default. A thread at another policy (started under chrt, SCHED_BATCH or
+real-time) is left as it is. HYPRLAND_NO_SHORT_SLICE=1 turns it off.
+
+Measured with a probe that works as a compositor does (a frame every 8.3 ms,
+1.5 ms of CPU each) beside a clean cargo build -j4, on 4 CPUs of a VM
+running Linux 7.3 with BORE, the probe's group weighted 1000 and the build's
+100; the median of 5 rounds of 20 s, at the default slice, 500 µs and
+100 µs: the probe's 99th percentile of lateness 2.05, 1.08 and 1.06 ms, its
+99.9th 2.54, 2.11 and 1.68 ms, its worst frame 4.5, 3.5 and 2.6 ms, and the
+build's CPU time the same (60.1, 59.6 and 60.6 s). At 500 µs two of the
+rounds had frames 8.7 and 21.5 ms late; at 100 µs no frame was over 3.3 ms.
+
+Test: Nova's tests/unit/packaging/hyprland-short-slice.bats builds
+src/init/ShortSlice.hpp into a probe: the thread that asks gets 100 µs in
+/proc/self/task/<tid>/sched, a thread and a process it starts after get the
+default, and a SCHED_BATCH thread keeps its slice.
+
+For Nova: packaging/hyprland/PKGBUILD applies this to Hyprland 0.57.2's
+release tarball (patch -Np1), last. Made against the tag v0.57.2.
+
+diff --git a/src/init/ShortSlice.hpp b/src/init/ShortSlice.hpp
+new file mode 100644
+--- /dev/null
++++ b/src/init/ShortSlice.hpp
+@@ -0,0 +1,67 @@
++#pragma once
++
++#include <cerrno>
++#include <cstdint>
++#include <cstring>
++
++#if defined(__linux__)
++#include <sched.h>
++#include <sys/resource.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++#endif
++
++namespace NInit {
++    // The time slice Hyprland's main thread asks for, in nanoseconds: the
++    // shortest the kernel takes. That thread draws every frame.
++    inline constexpr uint64_t SHORT_SLICE_NS = 100'000;
++
++    // Asks the kernel's fair scheduler for a time slice of SHORT_SLICE_NS for
++    // the calling thread alone. Since Linux 6.12 (EEVDF), a task with a
++    // shorter slice is let in sooner when it wakes, ahead of tasks that keep
++    // a CPU busy (a build), without a larger share of the CPU; an older
++    // kernel ignores it. Any program may ask for it for its own threads: no
++    // capability, and nothing to starve, as the policy stays SCHED_OTHER at
++    // the thread's own nice level.
++    // SCHED_FLAG_RESET_ON_FORK: the threads and processes it starts later
++    // (Mesa's, the programs exec runs) get the kernel's default slice, and a
++    // nice level of 0 where it was below.
++    // A thread at another policy (SCHED_BATCH, a real-time one) is left as it
++    // is. Returns nullptr once asked, else why not.
++    inline const char* askShortSlice() {
++#if defined(__linux__) && defined(SYS_sched_setattr)
++        if (sched_getscheduler(0) != SCHED_OTHER)
++            return "the thread's policy is not SCHED_OTHER";
++        errno          = 0;
++        const int nice = getpriority(PRIO_PROCESS, 0);
++        if (nice == -1 && errno != 0)
++            return strerror(errno);
++        // struct sched_attr as of Linux 3.14 (SCHED_ATTR_SIZE_VER0).
++        struct {
++            uint32_t size;
++            uint32_t policy;
++            uint64_t flags;
++            int32_t  nice;
++            uint32_t priority;
++            uint64_t runtime;
++            uint64_t deadline;
++            uint64_t period;
++        } attr = {
++            .size     = 48,
++            .policy   = SCHED_OTHER,
++            .flags    = 0x01, // SCHED_FLAG_RESET_ON_FORK
++            .nice     = nice,
++            .priority = 0,
++            .runtime  = SHORT_SLICE_NS,
++            .deadline = 0,
++            .period   = 0,
++        };
++        static_assert(sizeof(attr) == 48);
++        if (syscall(SYS_sched_setattr, 0, &attr, 0) != 0)
++            return strerror(errno);
++        return nullptr;
++#else
++        return "not on Linux";
++#endif
++    }
++}
+diff --git a/src/main.cpp b/src/main.cpp
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -4,6 +4,7 @@
+ #include "Compositor.hpp"
+ #include "config/ConfigManager.hpp"
+ #include "init/initHelpers.hpp"
++#include "init/ShortSlice.hpp"
+ #include "ipc/s1/S1.hpp"
+ #include "helpers/env/Env.hpp"
+ 
+@@ -269,6 +270,15 @@
+         return 1;
+     }
+ 
++    // A short time slice for this thread, which draws: let in sooner while
++    // other programs keep the CPUs busy (init/ShortSlice.hpp).
++    if (Env::envEnabled("HYPRLAND_NO_SHORT_SLICE"))
++        LOG(Log::DEBUG, "HYPRLAND_NO_SHORT_SLICE: the main thread keeps the kernel's time slice");
++    else if (const auto WHY = NInit::askShortSlice(); WHY)
++        LOG(Log::WARN, "The main thread keeps the kernel's time slice: {}", WHY);
++    else
++        LOG(Log::DEBUG, "The main thread asked for a time slice of {} us", NInit::SHORT_SLICE_NS / 1000);
++
+     reapZombieChildrenAutomatically();
+ 
+     bool watchdogOk = watchdogFd > 0;
