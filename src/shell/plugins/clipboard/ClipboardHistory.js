@@ -73,6 +73,20 @@ function added(history, item, limit) {
   return next
 }
 
+// The entries of <before> that <after> no longer holds: dropped off the
+// end, or removed. One copied again is still held, by the copy on top (an
+// entry of the same key). Told apart by the objects themselves, as added()
+// and removed() keep those they keep: a copy of 300 entries with none
+// dropped reads no entry's key.
+function left(before, after) {
+  const held = new Set(after)
+  const gone = before.filter(item => !held.has(item))
+  if (gone.length === 0) return gone
+  const was = new Set(before)
+  const keys = new Set(after.filter(item => !was.has(item)).map(entryKey))
+  return gone.filter(item => !keys.has(entryKey(item)))
+}
+
 function removed(history, index) {
   var next = history.slice()
   if (!(index >= 0 && index < history.length)) return next

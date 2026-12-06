@@ -7,12 +7,16 @@ import "ClipboardHistory.js" as ClipboardHistory
 // What was copied, text and images, newest first, as
 // $XDG_STATE_HOME/nova/clipboard-history.json keeps it, 300 entries at
 // most. Two wl-paste watchers print each copy as the entry that goes on
-// top: nova-clipboard-capture a text's, capture.sh an image's. Images no
-// entry names any more are deleted, by prune-images.sh, five seconds after
-// the history last changed or was read; and so are the files Open made for
-// the editor of texts no entry holds any more (nova-clipboard-open --prune,
-// with the md5 of each text the history holds, its newlines at the end
-// dropped, as the file holds it).
+// top: nova-clipboard-capture a text's, capture.sh an image's. When an
+// entry leaves the history (it drops off the end, is deleted, or the
+// history is cleared), or the history is read, what it leaves behind goes
+// five seconds on (and a minute after that, for a file made in the last
+// minute, which both spare): images no entry names any more, deleted by
+// prune-images.sh, and the files Open made for the editor of texts no entry
+// holds any more (nova-clipboard-open --prune, with the md5 of each text
+// the history holds, its newlines at the end dropped, as the file holds
+// it). A copy that drops no entry, as none does until the history is full,
+// starts neither.
 Item {
   id: history
 
@@ -47,12 +51,13 @@ Item {
     heldSum = Qt.md5(text)
     unreadSums = unreadSums.slice(-7).concat([heldSum])
     file.setText(text)
-    pruneSoon.restart()
   }
 
   function drop(index) {
+    const gone = entries.slice(index, index + 1)
     entries = ClipboardHistory.removed(entries, index)
     save()
+    pruneFor(gone)
   }
 
   // Clear history: the texts Open made from it for the editor go too
@@ -64,9 +69,11 @@ Item {
   // then: so the wait begins once this save has.
   property bool forgetWhenSaved: false
   function clear() {
+    const gone = entries
     entries = []
     save()
     forgetWhenSaved = true
+    pruneFor(gone)
   }
   function written() {
     if (!forgetWhenSaved) return
@@ -74,19 +81,27 @@ Item {
     forget.running = true
   }
 
+  // The history in <text>, read as the shell starts or written from
+  // elsewhere: whatever it no longer holds goes.
   function read(text) {
     entries = ClipboardHistory.parse(text)
     updated()
+    pruneImages = true
+    pruneTexts = true
     pruneSoon.restart()
   }
 
-  // A line capture.sh printed: the entry copied.
+  // A line a watcher printed: the entry copied. One that falls off the end
+  // for it leaves its image or its text's file behind; the same entry
+  // further down is the copy itself, gone to the top.
   function add(line) {
     var entry = ClipboardHistory.parseLine(line)
     if (!entry) return
-    entries = ClipboardHistory.added(entries, entry, limit)
+    var before = entries
+    entries = ClipboardHistory.added(before, entry, limit)
     save()
     updated()
+    pruneFor(ClipboardHistory.left(before, entries))
   }
 
   // The file; tests/qml/clipboard-history-test.qml hears its reads.
@@ -178,29 +193,77 @@ Item {
     }
   }
 
+  // What is to go with the next prune: the images no entry names (an image
+  // entry left), and the files Open made of texts no entry holds (a text
+  // entry left). <pruneDelay> after the last entry left, or the last read.
+  // Both spare a file written in the last minute (its entry may be on its
+  // way), so a prune is run once more <lateDelay> after it: an entry
+  // deleted, or the history cleared, within a minute of its copy leaves no
+  // file behind until the next. A copy that drops nothing prunes nothing:
+  // until the history is full, most copies.
+  property bool pruneImages: false
+  property bool pruneTexts: false
+  property bool lateImages: false
+  property bool lateTexts: false
+  property int pruneDelay: 5000
+  property int lateDelay: 65000
+  // Set apart for the tests: what deletes the images.
+  property string imagesPruner: helpers + "prune-images.sh"
+
+  // The entries <gone> left the history: what they leave behind goes with
+  // the next prune.
+  function pruneFor(gone) {
+    for (const entry of gone) {
+      if (entry.type === "image") pruneImages = true
+      else pruneTexts = true
+    }
+    if (gone.length > 0) pruneSoon.restart()
+  }
+
   Timer {
     id: pruneSoon
-    interval: 5000
+    interval: history.pruneDelay
     onTriggered: {
-      if (prune.running || pruneOpened.running) {
-        restart()
-        return
-      }
-      history.pruneNow()
+      if (prune.running || pruneOpened.running) return restart()
+      history.pruneNow(history.pruneImages, history.pruneTexts)
     }
   }
 
-  function pruneNow() {
-    var kept = [], texts = []
-    for (var i = 0; i < entries.length; i++) {
-      var entry = entries[i]
-      if (entry.type === "image") kept.push(entry.path)
-      else if (entry.type === "text" && typeof entry.text === "string") texts.push(Qt.md5(entry.text.replace(/\n+$/, "")))
+  Timer {
+    id: pruneLate
+    interval: history.lateDelay
+    onTriggered: {
+      if (prune.running || pruneOpened.running) return restart()
+      const images = history.lateImages, texts = history.lateTexts
+      history.lateImages = history.lateTexts = false
+      history.pruneRun(images, texts)
     }
-    prune.command = [helpers + "prune-images.sh"].concat(kept)
-    prune.running = true
-    pruneOpened.command = ["nova-clipboard-open", "--prune"].concat(texts)
-    pruneOpened.running = true
+  }
+
+  // The images no entry names deleted (<images>), and the files Open made of
+  // texts no entry holds (<texts>); and once more <lateDelay> on.
+  function pruneNow(images, texts) {
+    pruneImages = pruneImages && !images
+    pruneTexts = pruneTexts && !texts
+    lateImages = lateImages || images
+    lateTexts = lateTexts || texts
+    if (images || texts) pruneLate.restart()
+    pruneRun(images, texts)
+  }
+
+  function pruneRun(images, texts) {
+    if (images) {
+      var kept = []
+      for (const entry of entries) if (entry.type === "image") kept.push(entry.path)
+      prune.command = [imagesPruner].concat(kept)
+      prune.running = true
+    }
+    if (texts) {
+      var sums = []
+      for (const entry of entries) if (entry.type === "text" && typeof entry.text === "string") sums.push(Qt.md5(entry.text.replace(/\n+$/, "")))
+      pruneOpened.command = ["nova-clipboard-open", "--prune"].concat(sums)
+      pruneOpened.running = true
+    }
   }
 
   Process { id: prune }

@@ -202,7 +202,7 @@ ShellRoot {
           // (md5sum's, of "picked"); not an image.
           holder.item.add(JSON.stringify({ type: "text", text: "picked\n\n" }))
           holder.item.add(JSON.stringify({ type: "image", path: "/nowhere/x.png" }))
-          holder.item.pruneNow()
+          holder.item.pruneNow(true, true)
           return true
         },
         function () {

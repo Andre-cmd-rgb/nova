@@ -10,7 +10,8 @@
 # Clear history does, so that what was cleared from the history is not left
 # on disk; --prune takes away those of texts the history no longer holds,
 # deleted from it or dropped off its end (the shell runs it with the md5s of
-# the texts it holds, as it prunes the images). A Clear while the file is
+# the texts it holds once a text leaves the history, and as it reads the
+# history). A Clear while the file is
 # being written would miss it: so once it is written, the text is looked
 # for in the history again, and where it is gone, the file goes and nothing
 # is opened.

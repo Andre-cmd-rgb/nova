@@ -2,17 +2,18 @@
 
 # Deletes the clipboard images no history entry names any more: dropped off
 # the end of the history, removed from it, or cleared with it. The shell runs
-# this with the paths its history holds. An image written in the last minute
-# stays, since capture.sh writes the file before the shell adds its entry;
-# capture.sh touches one it reuses for the same reason, and a part of one
-# capture.sh is still writing (clipboard.XXXXXX) is no image's name. Those
-# are found and deleted holding the folder's lock, which capture.sh takes
-# to keep an image: one it reuses is either touched before they are found,
-# and stays, or after they are gone, and is written anew. An
-# image (its hash, then its type: <sha256>.<ext>) whose first bytes are not
-# of the type its name says goes too, kept before capture.sh checked them:
-# shown, Qt would take it as what its bytes say (an SVG, which can name a
-# pipe).
+# this with the paths its history holds, once an image leaves the history
+# (and a minute later) and as it reads the history (History.qml). An image
+# written in the last minute stays, since capture.sh writes the file before
+# the shell adds its entry; capture.sh touches one it reuses for the same
+# reason, and a part of one capture.sh is still writing (clipboard.XXXXXX)
+# is no image's name. Those are found and deleted holding the folder's
+# lock, which capture.sh takes to keep an image: one it reuses is either
+# touched before they are found, and stays, or after they are gone, and is
+# written anew. An image (its hash, then its type: <sha256>.<ext>) whose
+# first bytes are not of the type its name says goes too, kept before
+# capture.sh checked them: shown, Qt would take it as what its bytes say (an
+# SVG, which can name a pipe).
 
 set -euo pipefail
 
