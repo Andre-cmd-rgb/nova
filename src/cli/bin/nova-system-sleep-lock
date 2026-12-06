@@ -25,6 +25,9 @@ resumed_budget_ms=120000
 blank_after_ms=2000
 blank_every_ms=1000
 unsecured=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/sleep-unsecured
+# Where the shell writes this run's token once the lock is secure
+# (plugins/lock/Service.qml's lockFor).
+secure_file=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/lock-secure
 
 # The time now, in milliseconds, in $now. EPOCHREALTIME has the locale's
 # decimal separator, which a comma would turn into bash's comma operator, so
@@ -85,23 +88,48 @@ shell() { # limit-ms argument...
   NOVA_SHELL_IPC_TIMEOUT=$seconds timeout --kill-after=0.1s "$seconds" nova-shell "$@"
 }
 
-# The lock asked for, with a second to answer: `lock now`, which skips the
-# half second a lock otherwise gives the screens to settle where they have
-# not moved for that long. A shell from before it (an update installs this
-# while the old shell runs on) answers nothing of it, and is asked for `lock
-# lock` in what is left of the second. The shell turns one down with a zero
-# exit, and says why: only that is looked for. Whether it locked is for the
-# status to say, and asking again does no harm.
+# This run's token, new each time, so that the secure file, which an
+# earlier run's lock may have left, answers for this lock alone. $SRANDOM is
+# the kernel's randomness; no process is started for it.
+printf -v token '%08x%08x' "$SRANDOM" "$SRANDOM"
+
+# The lock asked for, with a second to answer: `lock sleep <token>` before a
+# sleep (`lock resumed <token>` after one), which the shell answers by
+# writing the token to $secure_file once the lock is secure, and which takes
+# the lock at once where the screens have settled. A shell from before it
+# (an update installs this while the old shell runs on) answers nothing of
+# it, and is asked for `lock now`, and then `lock lock`, in what is left of
+# the second; it is then watched over IPC alone ($told false). The shell
+# turns one down with a zero exit, and says why: only that is looked for.
+# Whether it locked is for the status to say, and asking again does no harm.
+told=true verb=sleep
+if $resumed; then verb=resumed; fi
 lock() {
   local reply asked
   clock
   asked=$now
-  reply=$(shell 1000 lock now 2>/dev/null) || true
+  reply=''
+  if $told; then
+    reply=$(shell 1000 lock "$verb" "$token" 2>/dev/null) || true
+    [[ $reply == ok || $reply == missing-pam ]] || told=false
+  fi
+  if [[ $reply != ok && $reply != missing-pam ]]; then
+    clock
+    reply=$(shell $((1000 - (now - asked))) lock now 2>/dev/null) || true
+  fi
   if [[ $reply != ok && $reply != missing-pam ]]; then
     clock
     reply=$(shell $((1000 - (now - asked))) lock lock 2>/dev/null) || true
   fi
   [[ $reply != missing-pam ]] || give_up "no lock screen is configured"
+}
+
+# The shell has written this run's token: the lock is secure. A read with no
+# process started, so it can be looked at often.
+told_secure() {
+  local line=''
+  $told && read -r line <"$secure_file" 2>/dev/null
+  [[ -n $line && $line == "$token" ]]
 }
 
 # How the lock stands, in two words as in nova-restart-shell: $secure once its
@@ -175,20 +203,37 @@ give_up() { # why
   exit 1
 }
 
+# A wait of seconds, with no process started for it: a read, from a pipe
+# nothing writes to, that times out. One process, at the start, for the pipe.
+exec {idle}<> <(:)
+nap() { # seconds
+  read -r -t "$1" -u "$idle" _ || true
+}
+
 # The lock first, before anything to do with the monitors, so that a Hyprland
 # IPC call that hangs cannot use up the time before the shell has started to
 # lock. The clamshell's check runs beside the wait, which it used to hold up
 # by as much as its 0.4 s: a lock up in a tenth of a second waited for it.
-# Then the lock is watched every tenth of a second, the last sleep going past
-# the deadline by one poll, well within what the budget leaves logind.
+# Then the secure file is looked at every 20 ms, and the shell asked how the
+# lock stands every half second, from the first half second on: a shell that
+# has gone, or started again, and so knows nothing of the lock asked for, is
+# asked again. A shell from before the secure file is asked every tenth of a
+# second, as before. The last wait goes past the deadline by at most one,
+# well within what the budget leaves logind.
 lock
 clamshell &
+clock
+asked_at=$now
 while woke && ((now < deadline)); do
-  lock_status
-  if $secure; then secured; fi
-  $asked || lock
+  if told_secure; then secured; fi
+  if ! $told || ((now - asked_at >= 500)); then
+    asked_at=$now
+    lock_status
+    if $secure; then secured; fi
+    $asked || lock
+  fi
   blank_while_waiting
-  sleep 0.1
+  if $told; then nap 0.02; else nap 0.1; fi
 done
 
 give_up "the shell did not secure the session within ${budget_ms}ms"
