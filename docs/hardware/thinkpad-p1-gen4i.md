@@ -8,7 +8,7 @@ a login screen.
 
 ## At a glance
 
-- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 65 numbered facts, and what was measured.
+- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 66 numbered facts, and what was measured.
 - **The facts are cited by number** from code comments and commit messages ("fact 54"), so their numbers never change.
 - **The discrete GPU off the bus** reclaims about 6.2 W on battery: 3.0 h on a 60.4 Wh charge, where it was about 2.3 h.
 - **Sleep** cost 1.26 W in S3 (fact 26), so Nova suspends, then hibernates after 2 h on battery. On 2026-12-03 (BIOS 1.36) the firmware offered only s2idle, where fact 38 found S3: likely its Sleep State setting (Config → Power), which decides. What a night costs, `nova sleep report` says ([Power and battery](../power.md#how-a-night-went)).
@@ -27,7 +27,7 @@ a login screen.
   - power profiles and the battery's mode: 4, 5, 52
   - chargers: 59
   - the CPU's limits, the governor and the fans: 13, 16, 34-36, 50, 51, 56, 64
-  - the boot: 19-21, 24, 57, 65
+  - the boot: 19-21, 24, 57, 65, 66
   - sleep and wake: 22, 23, 25-28, 30, 38
   - the display, video and the browser: 31, 33, 39, 40, 43, 58
   - idle power and Wi-Fi: 17, 18, 32, 54
@@ -356,7 +356,8 @@ policy, and the SRK has been cached since install, so this was not first-boot
 generation — it was 4.1 s per boot for a key with no consumer. Nova skips both
 with a drop-in, `ConditionKernelCommandLine=nova.tpm2`
 (`data/systemd/system/tpm2-setup.conf`), so adding `nova.tpm2` to the command
-line brings them back for TPM-bound disk unlock. They are `static` units:
+line brings them back for TPM-bound disk unlock (and, since fact 66, systemd's
+PCR measurements with them). They are `static` units:
 `disable` is a no-op, so a condition or a mask is the only thing that works.
 
 **21. `systemd-analyze`'s boot split does not add up here — use the loader's own
@@ -1843,6 +1844,21 @@ automount (`x-systemd.automount`) would not have helped:
 `systemd-boot-random-seed.service`, ordered before `sysinit.target`, opens
 `/boot` right after `local-fs.target`, and so would have waited for the same
 mount.
+
+**66. systemd's TPM measurements cost about 0.18 s of every boot, for nothing
+that reads them.** systemd extends PCRs in the initramfs (the OS separator,
+the NvPCR separator, the `enter-initrd` and `leave-initrd` phases) and after it
+(the machine ID, the product ID, `sysinit`, `ready`, each login). Three sit on
+the path to the desktop, medians of the same eight boots: `leave-initrd`
+before the switch to the real root (77 ms), `sysinit` between
+`sysinit.target` and `basic.target` (38 ms), and the login's NvPCR before the
+user's runtime folder (61 ms). They are for TPM-bound secrets, which Nova
+gives nothing (fact 20), so they run only with `nova.tpm2` too
+(`data/systemd/system/tpm2-measure.conf`). So a disk is tied to the TPM with
+`nova.tpm2` already on the command line: the PCR values it is sealed to then
+hold these measurements, as every later boot's do. One enrolled the other way
+round no longer matches and asks for its passphrase, which always works,
+until it is enrolled again.
 
 ## Working here
 

@@ -42,6 +42,15 @@
 # 2026-12-04: bash, two systemctl calls and the journal each time.
 AUTOSTART_OFF := print-applet limine-snapper-notify
 
+# systemd's units that measure into the TPM's PCRs (every one with
+# ConditionSecurity=measured-os but the key setup's and the TPM's clear),
+# which run only with nova.tpm2 (system/tpm2-measure.conf).
+TPM2_MEASURE_UNITS := systemd-pcrphase-initrd.service systemd-pcrphase-sysinit.service \
+  systemd-pcrphase.service systemd-pcrphase-factory-reset.service \
+  systemd-pcrphase-storage-target-mode.service systemd-pcrosseparator.service \
+  systemd-pcrnvdone.service systemd-pcrmachine.service systemd-pcrproduct.service \
+  systemd-pcrfs-root.service systemd-pcrfs@.service systemd-pcrlogin@.service
+
 INSTALL_TARGETS += install-systemd
 SHELL_SOURCES   += data/systemd/nova-memory-reserve
 
@@ -78,6 +87,9 @@ install-systemd:
 	install -Dm644 data/systemd/sleep.conf.d/10-nova.conf $(DESTDIR)$(PREFIX)/lib/systemd/sleep.conf.d/10-nova.conf
 	install -Dm644 data/systemd/system/tpm2-setup.conf $(DESTDIR)$(SYSTEMD_SYSTEM)/systemd-tpm2-setup.service.d/10-nova.conf
 	install -Dm644 data/systemd/system/tpm2-setup.conf $(DESTDIR)$(SYSTEMD_SYSTEM)/systemd-tpm2-setup-early.service.d/10-nova.conf
+	for unit in $(TPM2_MEASURE_UNITS); do \
+	  install -Dm644 data/systemd/system/tpm2-measure.conf "$(DESTDIR)$(SYSTEMD_SYSTEM)/$$unit.d/10-nova.conf" || exit; \
+	done
 	install -Dm644 data/systemd/zram-generator.conf.d/10-nova.conf $(DESTDIR)$(PREFIX)/lib/systemd/zram-generator.conf.d/10-nova.conf
 	install -Dm644 data/systemd/oomd.conf.d/10-nova.conf $(DESTDIR)$(PREFIX)/lib/systemd/oomd.conf.d/10-nova.conf
 	install -Dm644 data/systemd/sysctl.d/90-nova.conf $(DESTDIR)$(PREFIX)/lib/sysctl.d/90-nova.conf

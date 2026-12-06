@@ -199,6 +199,7 @@ STRICT_TESTS=(
   "tests/unit/session/session-profile.bats|bash" # useradd's login shell, builder's
   "tests/unit/session/shader-cache.bats|flatpak" # flatpak's own override file
   "tests/unit/session/system-account.bats|systemd"
+  "tests/unit/session/tpm2-measure.bats|systemd"
   "tests/unit/session/unit-order.bats|systemd"
   "tests/unit/session/xdg-utils.bats|xdg-utils"
   "tests/unit/shell/alloc.bats|rust quickshell sway mesa" # quickshell links jemalloc; sway, and mesa's llvmpipe, draw the shell's shaders
