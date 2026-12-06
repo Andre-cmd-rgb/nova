@@ -52,7 +52,7 @@ ShellRoot {
 
   // --------------------------------------------------- what plugins reach
 
-  readonly property AppLibrary appLibrary: AppLibrary { }
+  readonly property AppLibrary appLibrary: AppLibrary { shell: nova }
 
   // The config in effect, and its bar part.
   readonly property var shellConfig: shellJson.current

@@ -282,10 +282,15 @@ Item {
 
   // ------------------------------------------------------- launch feedback
 
+  // The shell (shell.qml hands it), whose OSD shows a launch slow to show.
+  property var shell: null
+
   // An OSD for a launch slow to show: up when no window has opened or taken
   // the focus two seconds after it, and down once one does, or fifteen
   // seconds after it. It is shown with no time limit, so only end() takes
-  // it down, also after a later launch.
+  // it down, also after a later launch. The shell's own OSD, called up and
+  // put away here: `nova-shell osd` was a program started each time, to
+  // reach this same shell through its IPC socket.
   QtObject {
     id: launchWatch
 
@@ -293,11 +298,6 @@ Item {
     property var focusBefore: null
     property string osdText: ""
     property bool osdUp: false
-
-    // nova-shell osd <words...>.
-    function osd(words) {
-      Quickshell.execDetached(["nova-shell", "osd"].concat(words))
-    }
 
     function windowCount() {
       try {
@@ -328,7 +328,7 @@ Item {
       giveUp.stop()
       if (!osdUp) return
       osdUp = false
-      osd(["close"])
+      if (library.shell) library.shell.hide("nova.osd")
     }
 
     function check() {
@@ -340,7 +340,7 @@ Item {
       onTriggered: {
         if (launchWatch.windowCame()) return
         launchWatch.osdUp = true
-        launchWatch.osd(["show", JSON.stringify({ icon: "󱓞", message: launchWatch.osdText, duration: 0 })])
+        if (library.shell) library.shell.summon("nova.osd", JSON.stringify({ icon: "󱓞", message: launchWatch.osdText, duration: 0 }))
       }
     }
 
