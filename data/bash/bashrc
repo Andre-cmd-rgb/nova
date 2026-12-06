@@ -258,7 +258,11 @@ __nova_prompt_repo() {
         ;;
       filter.*) [[ -z $scope || -z $value ]] || own=$name ;;
     esac
-  done < <(git config -z --show-scope --get-regexp '^(bash\.show(dirtystate|untrackedfiles)|core\.fsmonitor|filter\..*\.(clean|process))$' 2>/dev/null)
+  done < <(
+    # GIT_CONFIG, where set, would have git config read that file alone.
+    unset GIT_CONFIG
+    git config -z --show-scope --get-regexp '^(bash\.show(dirtystate|untrackedfiles)|core\.fsmonitor|filter\..*\.(clean|process))$' 2>/dev/null
+  )
   t0=${EPOCHREALTIME//[!0-9]/}
   if [[ -n $dirty ]]; then
     if [[ -n $own ]]; then
