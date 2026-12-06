@@ -181,6 +181,7 @@ STRICT_TESTS=(
   "tests/unit/installer/install.bats|pacman libarchive"
   "tests/unit/installer/usb.bats|systemd" # systemd-tmpfiles
   "tests/unit/packaging/hyprland-policy-tests.bats|gtest hyprutils" # the PKGBUILD's check() builds the policy's cases against them
+  "tests/unit/packaging/hyprland-short-slice.bats|" # no package: a kernel of 6.12 or later that names a task's slice, which the runner has
   "tests/unit/packaging/linux-nova-release.bats|rsync"
   "tests/unit/preview/front.bats|dbus rust" # dbus-run-session, and cargo
   "tests/unit/session/batch-move.bats|systemd rust" # a user manager of its own, and cargo for nova-sessiond's test

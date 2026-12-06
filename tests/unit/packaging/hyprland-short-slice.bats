@@ -66,9 +66,9 @@ EOF
   version=$(uname -r)
   [[ $version =~ ^([0-9]+)\.([0-9]+) ]]
   if ((BASH_REMATCH[1] < 6 || (BASH_REMATCH[1] == 6 && BASH_REMATCH[2] < 12))); then
-    skip "Linux $version takes no slice from sched_attr (6.12 and later do)"
+    needs "Linux 6.12 or later, which takes a slice from sched_attr (this is $version)"
   fi
-  grep -q '^se.slice' /proc/self/sched || skip "no se.slice in /proc/self/sched here"
+  grep -q '^se.slice' /proc/self/sched || needs "se.slice in /proc/self/sched (a kernel that says a task's slice)"
 }
 
 teardown() { teardown_scratch; }
