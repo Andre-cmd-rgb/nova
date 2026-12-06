@@ -9,7 +9,9 @@ import "BarModel.js" as BarModel
 // One screen's bar: its window along the top of the screen, the shade under
 // a see-through one, the tooltip that pops out of it, and an overlay over the
 // whole screen, drawn while a widget is dragged on it: the picture of the
-// widget and the place it would land.
+// widget and the place it would land. The tooltip's window and the overlay
+// are made only while they show: every screen has its own
+// (Ui/CardLoader.qml says why).
 Scope {
   id: screenBar
 
@@ -17,9 +19,18 @@ Scope {
   required property Item bar
 
   readonly property var screen: modelData
-  // The tooltip's window and card, for tests/qml/bar-tooltip-test.qml.
-  readonly property alias tipWindow: bubbleWindow
-  readonly property alias tipCard: bubble
+  // The bar's window, and the tooltip's window and card while it shows, for
+  // tests/qml/bar-tooltip-test.qml.
+  readonly property alias barWindow: strip
+  readonly property var tipWindow: tipLoader.item
+  readonly property var tipCard: tipWindow ? tipWindow.card : null
+  // The overlay a dragged widget is drawn on, made only during the drag.
+  readonly property var dragWindow: dragLoader.item
+
+  // A widget dragged on this screen's bar, and its widget.
+  readonly property WidgetDrag drag: bar.widgetDrag
+  readonly property bool dragHere: !!drag.slot && BarModel.sameScreen(drag.screen, screen)
+  readonly property Item dragged: drag.slot ? drag.slot.widget : null
 
   // A layer window along the top of the screen, as deep as <depth>, drawn
   // over whatever the screen shows there.
@@ -90,43 +101,49 @@ Scope {
 
     // The tooltip, for a widget on this screen's bar: 6 px below it, slid
     // along to stay on the screen.
-    PopupWindow {
-      id: bubbleWindow
+    LazyLoader {
+      id: tipLoader
+      active: screenBar.bar.tip.shown && screenBar.bar.inWindow(screenBar.bar.tip.target, strip) && screenBar.bar.tip.text !== ""
 
-      readonly property Tip tip: screenBar.bar.tip
-      readonly property Item widget: screenBar.bar.inWindow(tip.target, strip) ? tip.target : null
+      PopupWindow {
+        id: bubbleWindow
 
-      visible: tip.shown && widget !== null && tip.text !== ""
-      color: "transparent"
-      implicitWidth: Math.ceil(bubble.implicitWidth)
-      implicitHeight: Math.ceil(bubble.implicitHeight)
+        readonly property Tip tip: screenBar.bar.tip
+        readonly property Item widget: screenBar.bar.inWindow(tip.target, strip) ? tip.target : null
+        readonly property Item card: bubble
 
-      anchor {
-        id: bubbleAnchor
+        visible: tip.shown && widget !== null && tip.text !== ""
+        color: "transparent"
+        implicitWidth: Math.ceil(bubble.implicitWidth)
+        implicitHeight: Math.ceil(bubble.implicitHeight)
 
-        window: strip
-        adjustment: PopupAdjustment.Slide
-        edges: Edges.Top | Edges.Left
-        gravity: Edges.Bottom | Edges.Right
-        rect.width: 1
-        rect.height: 1
+        anchor {
+          id: bubbleAnchor
 
-        onAnchoring: {
-          const widget = bubbleWindow.widget
-          if (!widget) return
-          const corner = BarModel.tipCorner(widget.width, widget.height, bubbleWindow.implicitWidth, 6)
-          const at = strip.contentItem.mapFromItem(widget, corner.x, corner.y)
-          bubbleAnchor.rect.x = Math.round(at.x)
-          bubbleAnchor.rect.y = Math.round(at.y)
+          window: strip
+          adjustment: PopupAdjustment.Slide
+          edges: Edges.Top | Edges.Left
+          gravity: Edges.Bottom | Edges.Right
+          rect.width: 1
+          rect.height: 1
+
+          onAnchoring: {
+            const widget = bubbleWindow.widget
+            if (!widget) return
+            const corner = BarModel.tipCorner(widget.width, widget.height, bubbleWindow.implicitWidth, 6)
+            const at = strip.contentItem.mapFromItem(widget, corner.x, corner.y)
+            bubbleAnchor.rect.x = Math.round(at.x)
+            bubbleAnchor.rect.y = Math.round(at.y)
+          }
         }
-      }
 
-      // A panel's tooltip's card (PanelToolTip's), the lines centred.
-      ToolTipFace {
-        id: bubble
-        text: bubbleWindow.tip.text
-        fontFamily: screenBar.bar.fontFamily
-        horizontalAlignment: Text.AlignHCenter
+        // A panel's tooltip's card (PanelToolTip's), the lines centred.
+        ToolTipFace {
+          id: bubble
+          text: bubbleWindow.tip.text
+          fontFamily: screenBar.bar.fontFamily
+          horizontalAlignment: Text.AlignHCenter
+        }
       }
     }
   }
@@ -196,52 +213,57 @@ Scope {
 
   // A widget being dragged: its picture under the pointer, framed, and a
   // line where it would land.
-  Overlay {
-    id: dragLayer
+  LazyLoader {
+    id: dragLoader
+    active: screenBar.dragHere && screenBar.dragged !== null
 
-    readonly property WidgetDrag drag: screenBar.bar.widgetDrag
-    readonly property bool here: !!drag.slot && BarModel.sameScreen(drag.screen, screenBar.screen)
-    readonly property Item widget: drag.slot ? drag.slot.widget : null
-    readonly property int pad: Style.space(1)
+    Overlay {
+      id: dragLayer
 
-    visible: here && widget !== null
-    WlrLayershell.namespace: "nova-bar-widget-drag"
+      readonly property WidgetDrag drag: screenBar.drag
+      readonly property bool here: screenBar.dragHere
+      readonly property Item widget: screenBar.dragged
+      readonly property int pad: Style.space(1)
 
-    Item {
-      visible: dragLayer.visible
-      x: Math.round(dragLayer.drag.pointer.x - dragLayer.drag.grip.x - dragLayer.pad)
-      y: Math.round(dragLayer.drag.pointer.y - dragLayer.drag.grip.y - dragLayer.pad)
-      width: (dragLayer.widget ? Math.max(1, Math.ceil(dragLayer.widget.width)) : 1) + dragLayer.pad * 2
-      height: (dragLayer.widget ? Math.max(1, Math.ceil(dragLayer.widget.height)) : 1) + dragLayer.pad * 2
+      visible: here && widget !== null
+      WlrLayershell.namespace: "nova-bar-widget-drag"
 
-      BarFrame {
-        bar: screenBar.bar
-        rounded: true
-        anchors.fill: parent
-        opacity: screenBar.bar.transparent ? 0.45 : 0.94
+      Item {
+        visible: dragLayer.visible
+        x: Math.round(dragLayer.drag.pointer.x - dragLayer.drag.grip.x - dragLayer.pad)
+        y: Math.round(dragLayer.drag.pointer.y - dragLayer.drag.grip.y - dragLayer.pad)
+        width: (dragLayer.widget ? Math.max(1, Math.ceil(dragLayer.widget.width)) : 1) + dragLayer.pad * 2
+        height: (dragLayer.widget ? Math.max(1, Math.ceil(dragLayer.widget.height)) : 1) + dragLayer.pad * 2
+
+        BarFrame {
+          bar: screenBar.bar
+          rounded: true
+          anchors.fill: parent
+          opacity: screenBar.bar.transparent ? 0.45 : 0.94
+        }
+
+        // The picture, a little faded, inside the frame.
+        Image {
+          anchors.fill: parent
+          anchors.margins: dragLayer.pad
+          // picture-paths: the widget's own picture, grabbed by the shell
+          source: dragLayer.drag.picture
+          smooth: true
+          opacity: 0.84
+        }
       }
 
-      // The picture, a little faded, inside the frame.
-      Image {
-        anchors.fill: parent
-        anchors.margins: dragLayer.pad
-        // picture-paths: the widget's own picture, grabbed by the shell
-        source: dragLayer.drag.picture
-        smooth: true
-        opacity: 0.84
+      Rectangle {
+        readonly property var line: dragLayer.drag.line
+
+        visible: dragLayer.here && line !== null
+        x: line ? Math.round(line.x) : 0
+        y: line ? Math.round(line.y) : 0
+        width: line ? line.width : 0
+        height: line ? line.height : 0
+        color: Commons.Color.accent
+        radius: dragLayer.drag.lineWidth / 2
       }
-    }
-
-    Rectangle {
-      readonly property var line: dragLayer.drag.line
-
-      visible: dragLayer.here && line !== null
-      x: line ? Math.round(line.x) : 0
-      y: line ? Math.round(line.y) : 0
-      width: line ? line.width : 0
-      height: line ? line.height : 0
-      color: Commons.Color.accent
-      radius: dragLayer.drag.lineWidth / 2
     }
   }
 }

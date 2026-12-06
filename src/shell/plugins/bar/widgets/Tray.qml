@@ -26,10 +26,14 @@ BarWidget {
   readonly property var hidden: TrayList.list(settings.hidden)
   readonly property var icons: TrayList.shown(SystemTray.items.values.filter(item => item.status !== Status.Passive), hidden)
 
-  // The icon whose menu is open, and the menu's card; the card is the tray's
-  // own, so the bar does not close it for another.
+  // The icon whose menu is open, its tray item, and the menu's card; the
+  // card is the tray's own, so the bar does not close it for another. The
+  // card is made as a menu opens and let go once it has faded out: every
+  // screen's bar has a copy of the tray (Ui/CardLoader.qml says why).
   property Item menuTile: null
+  property var menuItem: null
   property bool menuOpen: false
+  readonly property var menu: menuLoader.item
 
   // The bar's way to close the tray's card, and the card's own.
   function close() {
@@ -37,23 +41,30 @@ BarWidget {
   }
 
   // A menu open for another icon goes first, giving the bar back the tray's
-  // place, which the new one then takes.
+  // place, which the new one then takes. A card still fading out loads the
+  // new menu; a new card loads it as it is made.
   function openMenu(tile) {
     menuOpen = false
-    menu.load(tile.modelData)
+    menuItem = tile.modelData
+    menu?.load(menuItem)
     menuTile = tile
     menuOpen = true
   }
 
-  TrayMenu {
-    id: menu
-    widget: tray.menuTile || tray
-    host: tray
+  CardLoader {
+    id: menuLoader
     wanted: tray.menuOpen
-    ink: tray.menuInk
-    face: tray.face
-    onChosen: tray.close()
-    onUnwanted: tray.close()
+
+    TrayMenu {
+      widget: tray.menuTile || tray
+      host: tray
+      wanted: tray.menuOpen
+      ink: tray.menuInk
+      face: tray.face
+      onChosen: tray.close()
+      onUnwanted: tray.close()
+      Component.onCompleted: load(tray.menuItem)
+    }
   }
 
   // ----- the bar -----
