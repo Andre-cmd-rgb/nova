@@ -2,7 +2,7 @@
    from Nova's palettes and site/wallpapers/*.colors.toml); the font is Nova's
    own, Noto Sans Mono, cut to the characters the pages use (tools/site-fonts).
    The pictures of Nova are screenshots: the page frames and scales them (a
-   corner, a shadow, a glow of the photo behind), and never draws on them. */
+   corner, a shadow, a glow of the wallpaper behind), and never draws on them. */
 
 @font-face {
   font-family: "Noto Sans Mono";
@@ -171,15 +171,15 @@ html:not(.js) .js-only { display: none !important; }
    font where the site's does not load. The opening has a Download button of
    its own, and the install guide links the releases. */
 @media (max-width: 959px) { .head-get { display: none !important; } }
-.js:not(.scrolled) .landing .head-get { background: var(--photo-accent); border-color: var(--photo-accent); color: var(--photo-bg); }
+.js:not(.scrolled) .landing .head-get { background: var(--wall-accent); border-color: var(--wall-accent); color: var(--wall-bg); }
 .search-open svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .search-open kbd { font-size: 0.74rem; }
 /* On a phone the search is its icon alone; the theme keeps its word, which is
    all it has. */
 @media (max-width: 480px) { .search-open span, .search-open kbd { display: none; } }
 
-/* On the landing page the header stands on the opening photo, in the photo's
-   own colors, until the page is scrolled (site.js); without scripts it keeps
+/* On the landing page the header stands on the opening wallpaper, in the
+   wallpaper's own colors, until the page is scrolled (site.js); without scripts it keeps
    its bar. */
 .landing .top { position: fixed; inset: 0 0 auto; }
 .js:not(.scrolled) .landing .top {
@@ -189,15 +189,15 @@ html:not(.js) .js-only { display: none !important; }
   backdrop-filter: none;
 }
 .js:not(.scrolled) .landing .brand,
-.js:not(.scrolled) .landing .top-nav a { color: var(--photo-fg); }
-.js:not(.scrolled) .landing .top-nav a:not(:hover) { color: color-mix(in srgb, var(--photo-fg) 84%, transparent); }
+.js:not(.scrolled) .landing .top-nav a { color: var(--wall-fg); }
+.js:not(.scrolled) .landing .top-nav a:not(:hover) { color: color-mix(in srgb, var(--wall-fg) 84%, transparent); }
 .js:not(.scrolled) .landing .search-open,
 .js:not(.scrolled) .landing .theme-open {
-  border-color: color-mix(in srgb, var(--photo-fg) 26%, transparent);
-  background: color-mix(in srgb, var(--photo-bg) 38%, transparent);
-  color: var(--photo-fg);
+  border-color: color-mix(in srgb, var(--wall-fg) 26%, transparent);
+  background: color-mix(in srgb, var(--wall-bg) 38%, transparent);
+  color: var(--wall-fg);
 }
-.js:not(.scrolled) .landing .search-open kbd { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--photo-fg) 40%, transparent); }
+.js:not(.scrolled) .landing .search-open kbd { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--wall-fg) 40%, transparent); }
 
 /* A theme's two colors side by side, its background and its accent, split
    down the middle: at 9 px, a whole pixel at 1x and 2x, so the edge is sharp
@@ -338,15 +338,15 @@ main > section + section { border-top: 1px solid var(--line); }
 .screen > .layer { grid-area: 1 / 1; transition: opacity 0.8s var(--ease); }
 .layer:not(.on) { opacity: 0; }
 /* A picture of Nova that follows the look picked: its windows and bar, a
-   layer with the photo showing through, over the page's own photo (themes.css
-   names it for the photo picked). */
+   layer with the wallpaper showing through, over the page's own copy of the
+   wallpaper (themes.css names it for the wallpaper picked). */
 .look { isolation: isolate; }
 .look::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: var(--wall-photo) center / cover no-repeat;
+  background: var(--wall-picture) center / cover no-repeat;
   transition: transform 0.8s var(--ease);
 }
 /* A phone's screen is narrow: a screenshot takes all of it. */
@@ -365,53 +365,53 @@ main > section + section { border-top: 1px solid var(--line); }
 
 /* ------------------------------------------------------------ the opening */
 
-/* The words in the middle over the photo, Nova's desktop large below them,
-   and the photos to pick in a row under it. */
+/* The words in the middle over the wallpaper, Nova's desktop large below
+   them, and the wallpapers to pick in a row under it. */
 .hero {
   position: relative;
   isolation: isolate;
   padding: calc(var(--header) + clamp(36px, 8vh, 120px)) var(--gutter) clamp(56px, 7vw, 112px);
 }
-/* The photo, edge to edge, down behind the desktop's upper part; a shade
+/* The wallpaper, edge to edge, down behind the desktop's upper part; a shade
    under the words, the page's color at its foot. */
-.hero-photo {
+.hero-wall {
   position: absolute;
   z-index: -2;
   inset: 0 0 auto;
   height: min(100%, calc(var(--header) + clamp(36px, 8vh, 120px) + 360px + 32vw));
   overflow: hidden;
-  background: var(--photo-bg);
+  background: var(--wall-bg);
 }
-.hero-photo .layer { position: absolute; inset: 0; transition: opacity 1.1s var(--ease); }
-.hero-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 60%; }
-.hero-photo::after {
+.hero-wall .layer { position: absolute; inset: 0; transition: opacity 1.1s var(--ease); }
+.hero-wall img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 60%; }
+.hero-wall::after {
   content: "";
   position: absolute;
   inset: 0;
   background:
     linear-gradient(to bottom,
-      color-mix(in srgb, var(--photo-bg) 66%, transparent) 0,
-      color-mix(in srgb, var(--photo-bg) 30%, transparent) 30%,
+      color-mix(in srgb, var(--wall-bg) 66%, transparent) 0,
+      color-mix(in srgb, var(--wall-bg) 30%, transparent) 30%,
       transparent 50%,
       color-mix(in srgb, var(--bg) 55%, transparent) 78%,
       var(--bg) 100%);
 }
-/* Narrower, the words stand over the photo's bright middle: a deeper shade
+/* Narrower, the words stand over the wallpaper's bright middle: a deeper shade
    behind them keeps them readable. */
 @media (max-width: 899px) {
-  .hero-photo::after {
+  .hero-wall::after {
     background:
       linear-gradient(to bottom,
-        color-mix(in srgb, var(--photo-bg) 78%, transparent) 0,
-        color-mix(in srgb, var(--photo-bg) 62%, transparent) 30%,
-        color-mix(in srgb, var(--photo-bg) 20%, transparent) 52%,
+        color-mix(in srgb, var(--wall-bg) 78%, transparent) 0,
+        color-mix(in srgb, var(--wall-bg) 62%, transparent) 30%,
+        color-mix(in srgb, var(--wall-bg) 20%, transparent) 52%,
         transparent 62%,
         color-mix(in srgb, var(--bg) 70%, transparent) 88%,
         var(--bg) 100%);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .hero-photo img { animation: drift 46s ease-in-out infinite alternate; transform-origin: 58% 48%; }
+  .hero-wall img { animation: drift 46s ease-in-out infinite alternate; transform-origin: 58% 48%; }
 }
 @keyframes drift {
   from { transform: scale(1.1) translate3d(-1.4%, 0.6%, 0); }
@@ -424,13 +424,13 @@ main > section + section { border-top: 1px solid var(--line); }
   gap: 18px;
   max-width: 900px;
   margin: 0 auto clamp(40px, 5.5vw, 76px);
-  color: var(--photo-fg);
+  color: var(--wall-fg);
   text-align: center;
-  text-shadow: 0 1px 30px color-mix(in srgb, var(--photo-bg) 55%, transparent);
+  text-shadow: 0 1px 30px color-mix(in srgb, var(--wall-bg) 55%, transparent);
 }
 .hero-mark { margin: 0; line-height: 0; }
-.hero-mark svg { width: clamp(176px, 16vw, 300px); height: auto; filter: drop-shadow(0 2px 28px color-mix(in srgb, var(--photo-bg) 50%, transparent)); }
-.hero-mark .spark { fill: var(--photo-accent); }
+.hero-mark svg { width: clamp(176px, 16vw, 300px); height: auto; filter: drop-shadow(0 2px 28px color-mix(in srgb, var(--wall-bg) 50%, transparent)); }
+.hero-mark .spark { fill: var(--wall-accent); }
 .lede {
   max-width: 34ch;
   margin: 0;
@@ -441,17 +441,17 @@ main > section + section { border-top: 1px solid var(--line); }
   text-wrap: balance;
 }
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 6px 0 0; text-shadow: none; }
-.hero .button.primary { background: var(--photo-accent); border-color: var(--photo-accent); color: var(--photo-bg); box-shadow: 0 12px 44px -8px color-mix(in srgb, var(--photo-accent) 45%, transparent); }
+.hero .button.primary { background: var(--wall-accent); border-color: var(--wall-accent); color: var(--wall-bg); box-shadow: 0 12px 44px -8px color-mix(in srgb, var(--wall-accent) 45%, transparent); }
 .hero .button.ghost {
-  border-color: color-mix(in srgb, var(--photo-fg) 30%, transparent);
-  background: color-mix(in srgb, var(--photo-bg) 40%, transparent);
-  color: var(--photo-fg);
+  border-color: color-mix(in srgb, var(--wall-fg) 30%, transparent);
+  background: color-mix(in srgb, var(--wall-bg) 40%, transparent);
+  color: var(--wall-fg);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
 }
-.hero .button.ghost:hover { background: color-mix(in srgb, var(--photo-bg) 60%, transparent); }
+.hero .button.ghost:hover { background: color-mix(in srgb, var(--wall-bg) 60%, transparent); }
 
-/* The desktop, large, with its photo's light behind it. */
+/* The desktop, large, with its wallpaper's light behind it. */
 .stage-row { max-width: var(--wide); margin: 0 auto; }
 .stage { position: relative; isolation: isolate; margin: 0; }
 .glow {
@@ -463,7 +463,7 @@ main > section + section { border-top: 1px solid var(--line); }
   pointer-events: none;
 }
 .glow .layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 1s var(--ease); }
-.stage-screen { box-shadow: 0 0 0 1px color-mix(in srgb, var(--photo-fg) 18%, transparent), 0 50px 120px -30px rgb(0 0 0 / 0.65), 0 14px 40px -14px rgb(0 0 0 / 0.4); }
+.stage-screen { box-shadow: 0 0 0 1px color-mix(in srgb, var(--wall-fg) 18%, transparent), 0 50px 120px -30px rgb(0 0 0 / 0.65), 0 14px 40px -14px rgb(0 0 0 / 0.4); }
 @media (prefers-reduced-motion: no-preference) {
   .stage-screen { animation: rise 1.2s var(--ease) 0.1s both; }
   .glow { animation: fade-in 2s ease 0.3s both; }
@@ -471,9 +471,9 @@ main > section + section { border-top: 1px solid var(--line); }
 @keyframes rise { from { opacity: 0; transform: translate3d(0, 56px, 0) scale(0.985); } }
 @keyframes fade-in { from { opacity: 0; } }
 
-/* The photos: a row under the desktop, which scrolls sideways on a narrow
-   screen and holds all of them on a wide one, from where each is wide
-   enough for its name (Reflection, Matterhorn: 77 pixels). */
+/* The wallpapers: a row under the desktop, which scrolls sideways on a
+   narrow screen and holds all of them on a wide one. A name too long for its
+   column there (Catppuccin Latte) takes two lines. */
 .walls {
   display: grid;
   grid-auto-flow: column;
@@ -500,7 +500,6 @@ main > section + section { border-top: 1px solid var(--line); }
   scroll-snap-align: start;
   border-radius: 10px;
 }
-.wall picture { display: block; border-radius: 9px; }
 .wall img {
   width: 100%;
   aspect-ratio: 16 / 10;
@@ -513,7 +512,7 @@ main > section + section { border-top: 1px solid var(--line); }
 .wall[aria-checked="true"] { color: var(--fg); font-weight: 700; }
 .wall[aria-checked="true"] img { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent), 0 16px 34px -14px var(--glow); }
 .wall:focus-visible { outline-offset: 5px; }
-.wall span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wall span { text-wrap: balance; overflow-wrap: anywhere; }
 
 .stage-foot {
   display: grid;
@@ -598,7 +597,7 @@ main > section + section { border-top: 1px solid var(--line); }
   border-radius: var(--radius);
   overflow: hidden;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent), 0 30px 80px -30px rgb(0 0 0 / 0.55);
-  background: var(--bg-deep) var(--wall-photo) center / cover no-repeat;
+  background: var(--bg-deep) var(--wall-picture) center / cover no-repeat;
 }
 .menu-stage::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--bg-deep) 30%, transparent); }
 html:not(.js) .menu-stage { display: none; }
@@ -766,9 +765,9 @@ html:not(.js) .tour .tab-panel + .tab-panel { margin-top: 64px; }
 /* ---------------------------------------------------------------- install */
 
 .install { position: relative; isolation: isolate; padding-block: clamp(96px, 14vw, 220px); }
-.install-photo { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: var(--photo-bg); }
-.install-photo picture, .install-photo img { width: 100%; height: 100%; object-fit: cover; }
-.install-photo::after {
+.install-wall { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: var(--wall-bg); }
+.install-wall img { width: 100%; height: 100%; object-fit: cover; }
+.install-wall::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -899,8 +898,6 @@ footer p { margin: 0; }
 .docs-nav a[aria-current="page"] { background: var(--sel); color: var(--sel-fg); }
 .nav-group { display: none; margin: 18px 12px 6px; color: var(--muted); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
 .doc { min-width: 0; max-width: 78ch; padding: 32px 0 64px; }
-.credits-doc { max-width: 1000px; margin: 0 auto; padding: 40px var(--gutter) 80px; }
-.credits-doc td:last-child { white-space: nowrap; }
 .toc { display: none; }
 .toc-inline details { margin: 0 0 24px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-deep); }
 .toc-inline summary { cursor: pointer; color: var(--fg-soft); font-size: 0.9rem; }

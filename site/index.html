@@ -8,11 +8,11 @@
 <meta property="og:title" content="Nova">
 <meta property="og:description" content="A light Arch Linux desktop for x86-64 PCs, with what a computer needs to run properly. The rest comes from the App Center.">
 <meta property="og:image" content="https://andre-cmd-rgb.github.io/nova/images/desktop.jpg">
-<meta name="theme-color" content="#151a21">
+<meta name="theme-color" content="#191821">
 <script src="init.js"></script>
 <link rel="preload" href="fonts/noto-sans-mono-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/noto-sans-mono-700.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="wallpapers/peaks.webp" as="image" type="image/webp" fetchpriority="high">
+<link rel="preload" href="wallpapers/adaptive.webp" as="image" type="image/webp" fetchpriority="high">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="themes.css">
 <link rel="stylesheet" href="style.css">
@@ -49,8 +49,8 @@
 
 <main id="main">
   <section class="hero" aria-labelledby="hero-title">
-    <div class="hero-photo" aria-hidden="true">
-      <picture class="layer on"><source srcset="wallpapers/peaks.webp" type="image/webp"><img src="wallpapers/peaks.jpg" width="1920" height="1200" fetchpriority="high" alt=""></picture>
+    <div class="hero-wall" aria-hidden="true">
+      <img class="layer on" src="wallpapers/adaptive.webp" width="1920" height="1200" fetchpriority="high" alt="">
     </div>
     <div class="hero-copy">
       <h1 class="hero-mark" id="hero-title"><svg viewBox="1416 864 1176 528" role="img" aria-label="Nova"><use href="#wm-letters" class="letters"/><use href="#wm-spark" class="spark"/></svg></h1>
@@ -63,18 +63,18 @@
 
     <div class="stage-row" id="adaptive">
       <div class="stage">
-        <div class="glow" aria-hidden="true"><img class="layer on" src="wallpapers/thumbs/peaks.jpg" width="360" height="225" alt=""></div>
-        <div class="screen stage-screen look" data-scene="desktop" data-open="Tiled terminals running btop, fastfetch and cmatrix"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/peaks-light/desktop.webp"><img src="images/looks/peaks-dark/desktop.webp" width="1920" height="1200" fetchpriority="high" alt="Tiled terminals running btop, fastfetch and cmatrix, on Nova's desktop in the adaptive theme, over a photo of snowy peaks among clouds, with the bar along the top"></picture></div>
+        <div class="glow" aria-hidden="true"><img class="layer on" src="wallpapers/thumbs/adaptive.webp" width="360" height="225" alt=""></div>
+        <div class="screen stage-screen look" data-scene="desktop" data-open="Tiled terminals running btop, fastfetch and cmatrix"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/adaptive-light/desktop.webp"><img src="images/looks/adaptive-dark/desktop.webp" width="1920" height="1200" fetchpriority="high" alt="Tiled terminals running btop, fastfetch and cmatrix, on Nova's desktop in the adaptive theme, over Nova's Adaptive wallpaper, five glass capsules rising in steps, cyan to violet, with the bar along the top"></picture></div>
       </div>
-      <div class="walls" role="group" aria-label="Photos">
+      <div class="walls" role="group" aria-label="Wallpapers">
         <!-- wallpapers -->
       </div>
     </div>
 
     <div class="stage-foot">
-      <p class="stage-said"><span class="theme-said">Nova's adaptive theme takes its colors from your background, for the bar, the terminal and the apps at once. This page wears it too.</span> <span class="js-only pick-said">Pick a photo: Nova and this page take its colors.</span></p>
+      <p class="stage-said"><span class="theme-said">Nova's adaptive theme takes its colors from your background, for the bar, the terminal and the apps at once. This page wears it too.</span> <span class="js-only pick-said">Pick a wallpaper: Nova and this page take its colors.</span></p>
       <div class="palette-box">
-        <p class="palette-title"><b class="wall-said">Peaks</b>, as <code>nova theme palette</code> reads it:</p>
+        <p class="palette-title"><b class="wall-said">Adaptive</b>, as <code>nova theme palette</code> reads it:</p>
         <!-- palette -->
       </div>
     </div>
@@ -105,7 +105,7 @@
       <a class="head-link" href="docs/using/">Using Nova <span aria-hidden="true">→</span></a>
     </div>
     <div class="menu-grid reveal">
-      <figure class="screen menu-real look" data-scene="menu" data-open="Nova's menu in the middle of the screen, a search field above Apps, Capture, Toggle, Style, Power Mode, Settings, App Center, Update and System"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/peaks-light/menu.webp"><img src="images/looks/peaks-dark/menu.webp" width="1920" height="1200" loading="lazy" alt="Nova's menu in the middle of the screen, a search field above Apps, Capture, Toggle, Style, Power Mode, Settings, App Center, Update and System, on Nova's desktop in the adaptive theme, over a photo of snowy peaks among clouds, with the bar along the top"></picture></figure>
+      <figure class="screen menu-real look" data-scene="menu" data-open="Nova's menu in the middle of the screen, a search field above Apps, Capture, Toggle, Style, Power Mode, Settings, App Center, Update and System"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/adaptive-light/menu.webp"><img src="images/looks/adaptive-dark/menu.webp" width="1920" height="1200" loading="lazy" alt="Nova's menu in the middle of the screen, a search field above Apps, Capture, Toggle, Style, Power Mode, Settings, App Center, Update and System, on Nova's desktop in the adaptive theme, over Nova's Adaptive wallpaper, five glass capsules rising in steps, cyan to violet, with the bar along the top"></picture></figure>
       <div class="menu-live">
         <div class="menu-stage" id="menu-stage">
           <div class="menu-card" id="menu-card" hidden>
@@ -145,7 +145,7 @@
       <!-- theme-picker -->
     </div>
     <figure class="theme-stage reveal">
-      <div class="screen look" data-scene="appearance" data-open="A terminal and Settings at Appearance, with Nova's themes"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/peaks-light/appearance.webp"><img id="theme-shot" src="images/looks/peaks-dark/appearance.webp" width="1920" height="1200" loading="lazy" alt="A terminal and Settings at Appearance, with Nova's themes, on Nova's desktop in the adaptive theme, over a photo of snowy peaks among clouds, with the bar along the top"></picture></div>
+      <div class="screen look" data-scene="appearance" data-open="A terminal and Settings at Appearance, with Nova's themes"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/adaptive-light/appearance.webp"><img id="theme-shot" src="images/looks/adaptive-dark/appearance.webp" width="1920" height="1200" loading="lazy" alt="A terminal and Settings at Appearance, with Nova's themes, on Nova's desktop in the adaptive theme, over Nova's Adaptive wallpaper, five glass capsules rising in steps, cyan to violet, with the bar along the top"></picture></div>
       <figcaption><span class="shot-said">Adaptive</span>, one of the six Nova was photographed in here.</figcaption>
     </figure>
     <div class="shots reveal" role="group" aria-label="Nova in six themes">
@@ -169,28 +169,28 @@
         <button type="button" role="tab" id="tab-store" aria-controls="panel-store" aria-selected="false" tabindex="-1">App Center</button>
       </div>
       <div class="tab-panel" role="tabpanel" id="panel-calendar" aria-labelledby="tab-calendar">
-        <figure class="screen look" data-scene="calendar" data-open="Nova's calendar at a week, with events on each of its days and the tasks beside it"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/peaks-light/calendar.webp"><img src="images/looks/peaks-dark/calendar.webp" width="1920" height="1200" loading="lazy" alt="Nova's calendar at a week, with events on each of its days and the tasks beside it, on Nova's desktop in the adaptive theme, over a photo of snowy peaks among clouds, with the bar along the top"></picture></figure>
+        <figure class="screen look" data-scene="calendar" data-open="Nova's calendar at a week, with events on each of its days and the tasks beside it"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/adaptive-light/calendar.webp"><img src="images/looks/adaptive-dark/calendar.webp" width="1920" height="1200" loading="lazy" alt="Nova's calendar at a week, with events on each of its days and the tasks beside it, on Nova's desktop in the adaptive theme, over Nova's Adaptive wallpaper, five glass capsules rising in steps, cyan to violet, with the bar along the top"></picture></figure>
         <div class="panel-copy">
           <h3>A calendar</h3>
           <p>Events and tasks on your computer, kept in step both ways with iCloud or any CalDAV calendar. Reminders come as notifications; the clock in the bar opens it.</p>
         </div>
       </div>
       <div class="tab-panel" role="tabpanel" id="panel-calculator" aria-labelledby="tab-calculator">
-        <figure class="screen look" data-scene="calculator" data-open="Nova's Calculator, with 1234×5678 worked out and its keypad below"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/peaks-light/calculator.webp"><img src="images/looks/peaks-dark/calculator.webp" width="1920" height="1200" loading="lazy" alt="Nova's Calculator, with 1234×5678 worked out and its keypad below, on Nova's desktop in the adaptive theme, over a photo of snowy peaks among clouds, with the bar along the top"></picture></figure>
+        <figure class="screen look" data-scene="calculator" data-open="Nova's Calculator, with 1234×5678 worked out and its keypad below"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/adaptive-light/calculator.webp"><img src="images/looks/adaptive-dark/calculator.webp" width="1920" height="1200" loading="lazy" alt="Nova's Calculator, with 1234×5678 worked out and its keypad below, on Nova's desktop in the adaptive theme, over Nova's Adaptive wallpaper, five glass capsules rising in steps, cyan to violet, with the bar along the top"></picture></figure>
         <div class="panel-copy">
           <h3>A Calculator</h3>
           <p>Basic or scientific, typed or clicked, with your last 100 sums, and units converted as in the menu. Ctrl+Return on a sum in the menu opens it there.</p>
         </div>
       </div>
       <div class="tab-panel" role="tabpanel" id="panel-quicklook" aria-labelledby="tab-quicklook">
-        <figure class="screen look" data-scene="quicklook" data-open="Quick Look showing the start of adaptive.rs, some of Nova's Rust code, in a floating window with its name above it"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/peaks-light/quicklook.webp"><img src="images/looks/peaks-dark/quicklook.webp" width="1920" height="1200" loading="lazy" alt="Quick Look showing the start of adaptive.rs, some of Nova's Rust code, in a floating window with its name above it, on Nova's desktop in the adaptive theme, over a photo of snowy peaks among clouds, with the bar along the top"></picture></figure>
+        <figure class="screen look" data-scene="quicklook" data-open="Quick Look showing the start of adaptive.rs, some of Nova's Rust code, in a floating window with its name above it"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/adaptive-light/quicklook.webp"><img src="images/looks/adaptive-dark/quicklook.webp" width="1920" height="1200" loading="lazy" alt="Quick Look showing the start of adaptive.rs, some of Nova's Rust code, in a floating window with its name above it, on Nova's desktop in the adaptive theme, over Nova's Adaptive wallpaper, five glass capsules rising in steps, cyan to violet, with the bar along the top"></picture></figure>
         <div class="panel-copy">
           <h3>Quick Look</h3>
           <p>Space on a file in Files shows it in a floating window, with nothing else on it: a picture, a PDF's first page, a video's first frame, the start of a text. The arrows go to the next file.</p>
         </div>
       </div>
       <div class="tab-panel" role="tabpanel" id="panel-store" aria-labelledby="tab-store">
-        <figure class="screen look" data-scene="store" data-open="The App Center at Discover, with popular apps such as Chrome, Firefox, VS Code, Spotify, Discord and Steam, each with a Get button, and the categories down the side"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/peaks-light/store.webp"><img src="images/looks/peaks-dark/store.webp" width="1920" height="1200" loading="lazy" alt="The App Center at Discover, with popular apps such as Chrome, Firefox, VS Code, Spotify, Discord and Steam, each with a Get button, and the categories down the side, on Nova's desktop in the adaptive theme, over a photo of snowy peaks among clouds, with the bar along the top"></picture></figure>
+        <figure class="screen look" data-scene="store" data-open="The App Center at Discover, with popular apps such as Chrome, Firefox, VS Code, Spotify, Discord and Steam, each with a Get button, and the categories down the side"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/adaptive-light/store.webp"><img src="images/looks/adaptive-dark/store.webp" width="1920" height="1200" loading="lazy" alt="The App Center at Discover, with popular apps such as Chrome, Firefox, VS Code, Spotify, Discord and Steam, each with a Get button, and the categories down the side, on Nova's desktop in the adaptive theme, over Nova's Adaptive wallpaper, five glass capsules rising in steps, cyan to violet, with the bar along the top"></picture></figure>
         <div class="panel-copy">
           <h3>The App Center</h3>
           <p>Apps from Arch's repositories and from Flathub, in one window: find them, install them, keep them up to date, open them and remove them. What Nova does not carry, it installs.</p>
@@ -209,17 +209,17 @@
     </div>
     <div class="cards">
       <article class="card reveal">
-        <figure class="screen look" data-scene="dictation" data-open="Settings at Dictation, with the speech model on this computer, the keys to hold, and the last dictation"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/peaks-light/dictation.webp"><img src="images/looks/peaks-dark/dictation.webp" width="1920" height="1200" loading="lazy" alt="Settings at Dictation, with the speech model on this computer, the keys to hold, and the last dictation, on Nova's desktop in the adaptive theme, over a photo of snowy peaks among clouds, with the bar along the top"></picture></figure>
+        <figure class="screen look" data-scene="dictation" data-open="Settings at Dictation, with the speech model on this computer, the keys to hold, and the last dictation"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/adaptive-light/dictation.webp"><img src="images/looks/adaptive-dark/dictation.webp" width="1920" height="1200" loading="lazy" alt="Settings at Dictation, with the speech model on this computer, the keys to hold, and the last dictation, on Nova's desktop in the adaptive theme, over Nova's Adaptive wallpaper, five glass capsules rising in steps, cyan to violet, with the bar along the top"></picture></figure>
         <h3>Dictation on your computer</h3>
         <p>Hold Super+D and speak; let go, and what you said is pasted where you were writing. It runs on your computer, and the speech model, 669 MB, is downloaded once, at the first use.</p>
       </article>
       <article class="card reveal">
-        <figure class="screen look" data-scene="updates" data-open="Settings at Updates, with the release in use, a switch for test release candidates, and the recovery tools"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/peaks-light/updates.webp"><img src="images/looks/peaks-dark/updates.webp" width="1920" height="1200" loading="lazy" alt="Settings at Updates, with the release in use, a switch for test release candidates, and the recovery tools, on Nova's desktop in the adaptive theme, over a photo of snowy peaks among clouds, with the bar along the top"></picture></figure>
+        <figure class="screen look" data-scene="updates" data-open="Settings at Updates, with the release in use, a switch for test release candidates, and the recovery tools"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/adaptive-light/updates.webp"><img src="images/looks/adaptive-dark/updates.webp" width="1920" height="1200" loading="lazy" alt="Settings at Updates, with the release in use, a switch for test release candidates, and the recovery tools, on Nova's desktop in the adaptive theme, over Nova's Adaptive wallpaper, five glass capsules rising in steps, cyan to violet, with the bar along the top"></picture></figure>
         <h3>Updates you can undo</h3>
         <p>A tested release every two weeks, and a snapshot before each update. The boot menu's Snapshots start the system as it was before.</p>
       </article>
       <article class="card reveal">
-        <figure class="screen look" data-scene="battery" data-open="Settings at Battery, with the time left, the draw hour by hour, the battery's health and the charge limit"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/peaks-light/battery.webp"><img src="images/looks/peaks-dark/battery.webp" width="1920" height="1200" loading="lazy" alt="Settings at Battery, with the time left, the draw hour by hour, the battery's health and the charge limit, on Nova's desktop in the adaptive theme, over a photo of snowy peaks among clouds, with the bar along the top"></picture></figure>
+        <figure class="screen look" data-scene="battery" data-open="Settings at Battery, with the time left, the draw hour by hour, the battery's health and the charge limit"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/looks/adaptive-light/battery.webp"><img src="images/looks/adaptive-dark/battery.webp" width="1920" height="1200" loading="lazy" alt="Settings at Battery, with the time left, the draw hour by hour, the battery's health and the charge limit, on Nova's desktop in the adaptive theme, over Nova's Adaptive wallpaper, five glass capsules rising in steps, cyan to violet, with the bar along the top"></picture></figure>
         <h3>Made for laptops</h3>
         <p>Power Saver on battery, a charge limit, sleep that hibernates after two hours, and a sleeping discrete GPU. Tuned in depth for the ThinkPad P1 Gen 4i.</p>
       </article>
@@ -237,7 +237,7 @@
   </section>
 
   <section class="install" id="install" aria-labelledby="install-title">
-    <div class="install-photo" aria-hidden="true"><picture><source srcset="wallpapers/canyon.webp" type="image/webp"><img src="wallpapers/canyon.jpg" width="1920" height="1200" loading="lazy" alt=""></picture></div>
+    <div class="install-wall" aria-hidden="true"><img src="wallpapers/tokyo-night%2Bdepth.webp" width="1920" height="1200" loading="lazy" alt=""></div>
     <div class="install-panel reveal">
       <div class="copy">
         <p class="eyebrow">Install</p>
@@ -281,9 +281,9 @@ bash nova-usb</code></pre></li>
   <nav class="foot-links" aria-label="More">
     <div><p class="foot-title">Nova</p><a href="https://github.com/Andre-cmd-rgb/nova/releases/latest">Releases</a> <a href="docs/install/">Installing Nova</a> <a href="docs/updates/">Updates</a></div>
     <div><p class="foot-title">Documentation</p><a href="docs/">All the docs</a> <a href="docs/using/">Using Nova</a> <a href="docs/themes/">Themes</a></div>
-    <div><p class="foot-title">Project</p><a href="https://github.com/Andre-cmd-rgb/nova">Source</a> <a href="https://github.com/Andre-cmd-rgb/nova/issues">Issues</a> <a href="credits/">Photo credits</a></div>
+    <div><p class="foot-title">Project</p><a href="https://github.com/Andre-cmd-rgb/nova">Source</a> <a href="https://github.com/Andre-cmd-rgb/nova/issues">Issues</a></div>
   </nav>
-  <p class="footnote">MIT licensed. Every picture of Nova on these pages is a screenshot of it, unretouched. The photos are CC0, from Wikimedia Commons.</p>
+  <p class="footnote">MIT licensed. Every picture of Nova on these pages is a screenshot of it, unretouched, over its own wallpapers.</p>
 </footer>
 <script src="site.js" defer></script>
 <script src="menu-model.js" defer></script>

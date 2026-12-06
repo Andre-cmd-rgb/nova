@@ -138,7 +138,7 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   [ "$status" -eq 0 ]
   palettes=$(find "$REPO/theme/palettes" -mindepth 1 -maxdepth 1 -type d | wc -l)
   [ "$(grep -c '^\[data-theme="' "$OUT/themes.css")" -eq $((palettes - 1)) ] # adaptive is :root's
-  grep -qF ':root,[data-theme="adaptive"]{color-scheme:dark;--bg:#151a21;' "$OUT/themes.css"
+  grep -qE '^:root,\[data-theme="adaptive"\]\{color-scheme:dark;--bg:#[0-9a-f]{6};' "$OUT/themes.css"
   grep -qF '@media (prefers-color-scheme: light){:root,[data-theme="adaptive"]{color-scheme:light;' "$OUT/themes.css"
   [ "$(grep -o 'role="radio" aria-checked="false" data-theme="[a-z-]*"' "$OUT/docs/power/index.html" | wc -l)" -eq "$palettes" ]
   order=$(grep -o 'data-theme="[a-z-]*"><span class="swatch"' "$OUT/docs/index.html" | sed 's/data-theme="\([a-z-]*\)".*/\1/' | head -3 | tr '\n' ' ')
@@ -152,24 +152,24 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   grep -qF '>Test Theme</button>' "$OUT/index.html"
 }
 
-@test "the adaptive theme's swatch shows the colors it would wear now: light on a light system, the photo picked" {
+@test "the adaptive theme's swatch shows the colors it would wear now: light on a light system, the wallpaper picked" {
   run build
   [ "$status" -eq 0 ]
   # The swatch takes them from the page...
   grep -qF 'data-theme="adaptive"><span class="swatch" style="--swatch-bg:var(--adaptive-bg);--swatch-accent:var(--adaptive-accent)"' "$OUT/docs/index.html"
   # ...which sets them on :root alone, never on a [data-theme] the picker's
-  # own adaptive button would match and so set anew: the opening photo's,
-  # dark and light, and each photo's while it is picked.
+  # own adaptive button would match and so set anew: the opening wallpaper's,
+  # dark and light, and each wallpaper's while it is picked.
   selectors=$(grep -o '[^{}]*{[^{}]*--adaptive-bg' "$OUT/themes.css" | sed 's/{.*//')
-  bad=$(grep -vxE ':root(\[data-wallpaper="[a-z0-9-]+"\])?' <<<"$selectors" || true)
+  bad=$(grep -vxE ':root(\[data-wallpaper="[a-z0-9+-]+"\])?' <<<"$selectors" || true)
   [ -z "$bad" ] || { echo "$bad"; return 1; }
-  photos=$(find "$REPO/site/wallpapers" -maxdepth 1 -name '*.jpg' | wc -l)
+  walls=$(grep -c '^[a-z]' "$REPO/site/wallpapers/list")
   [ "$(grep -c '^:root$' <<<"$selectors")" -eq 2 ]
-  [ "$(grep -c 'data-wallpaper' <<<"$selectors")" -eq $((photos + 1)) ]
-  # On a light system, the opening photo's light palette, picked or not.
+  [ "$(grep -c 'data-wallpaper' <<<"$selectors")" -eq $((walls + 1)) ]
+  # On a light system, the opening wallpaper's light palette, picked or not.
   light=$(grep -o '@media (prefers-color-scheme: light){:root,\[data-theme="adaptive"\]{color-scheme:light;--bg:#[0-9a-f]\{6\}' "$OUT/themes.css" | sed 's/.*--bg://')
   [ -n "$light" ]
-  open=$(grep -o '<a class="wall" href="wallpapers/[a-z0-9-]*\.jpg" data-wallpaper="[a-z0-9-]*"' "$OUT/index.html" | head -1 | sed 's/.*data-wallpaper="//; s/"$//')
+  open=$(grep -o '<a class="wall" href="wallpapers/[^"]*\.webp" data-wallpaper="[a-z0-9+-]*"' "$OUT/index.html" | head -1 | sed 's/.*data-wallpaper="//; s/"$//')
   [ -n "$open" ]
   grep -qF "}:root{--adaptive-bg:$light;" "$OUT/themes.css"
   grep -qF "@media (prefers-color-scheme: light){:root[data-wallpaper=\"$open\"]{--adaptive-bg:$light;" "$OUT/themes.css"
@@ -216,141 +216,163 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   grep -qF 'src="../../images/menu.jpg"' "$OUT/docs/using/index.html"
   grep -q '<img [^>]*src="../../images/menu.jpg"[^>]* width="720" height="450"' "$OUT/docs/using/index.html"
   grep -qF '<img loading="lazy" width="1913" height="1200" src="../../images/themes.jpg"' "$OUT/docs/themes/index.html"
-  sed -i 's,src="images/looks/peaks-dark/appearance.webp" width="1920" height="1200",src="images/looks/peaks-dark/appearance.webp" width="1920",' "$REPO/site/index.html"
+  sed -i 's,src="images/looks/adaptive-dark/appearance.webp" width="1920" height="1200",src="images/looks/adaptive-dark/appearance.webp" width="1920",' "$REPO/site/index.html"
   run build
   [ "$status" -eq 1 ]
   [[ $output == *"site/index.html: a picture without its width and height"* ]]
 }
 
-@test "every photo is on the landing page with its palette, a credit line, what shows it is CC0, and its author in NOTICE" {
+@test "every wallpaper of the list is on the landing page with its palette and copies, and a file of none fails" {
   run build
   [ "$status" -eq 0 ]
-  walls=$(find "$REPO/site/wallpapers" -maxdepth 1 -name '*.jpg' | wc -l)
+  walls=$(grep -c '^[a-z]' "$REPO/site/wallpapers/list")
   [ "$walls" -ge 6 ]
   [ "$(grep -c '^:root\[data-theme="adaptive"\]\[data-wallpaper="' "$OUT/themes.css")" -eq "$walls" ]
-  [ "$(grep -c '^:root\[data-wallpaper="[a-z]*"\]{--photo-bg:#[0-9a-f]\{6\};--photo-fg:#[0-9a-f]\{6\};' "$OUT/themes.css")" -eq "$walls" ]
-  # A link to each photo, with the ten colors `nova theme palette` gave for
-  # it, the opening one first; and the photo itself in each one's block of
-  # themes.css, under the pictures of Nova.
-  [ "$(grep -o '<a class="wall" href="wallpapers/[a-z]*\.jpg" data-wallpaper="[a-z]*"' "$OUT/index.html" | wc -l)" -eq "$walls" ]
-  [ "$(grep -o '<a class="wall" href="wallpapers/[a-z]*\.jpg" data-wallpaper="[a-z]*"' "$OUT/index.html" | head -1)" = '<a class="wall" href="wallpapers/peaks.jpg" data-wallpaper="peaks"' ]
-  [ "$(grep -c '^:root\[data-wallpaper="[a-z]*"\]{[^}]*--wall-photo:url("wallpapers/[a-z]*\.webp");' "$OUT/themes.css")" -eq "$walls" ]
-  grep -qF ':root{--photo-bg:' "$OUT/themes.css"
-  grep -q '^:root{--photo-bg:[^}]*--wall-photo:url("wallpapers/peaks.webp");' "$OUT/themes.css"
+  [ "$(grep -c '^:root\[data-wallpaper="[a-z0-9+-]*"\]{--wall-bg:#[0-9a-f]\{6\};--wall-fg:#[0-9a-f]\{6\};' "$OUT/themes.css")" -eq "$walls" ]
+  # A link to each one's copy, in the list's order, with the ten colors
+  # `nova theme palette` gave for it; and the wallpaper itself in each one's
+  # block of themes.css, under the pictures of Nova. A design's + is %2B in
+  # an address.
+  links=$(grep -o '<a class="wall" href="wallpapers/[^"]*\.webp" data-wallpaper="[^"]*"' "$OUT/index.html")
+  [ "$(sed 's/.*data-wallpaper="//; s/"$//' <<<"$links" | tr '\n' ' ')" = "$(grep -o '^[a-z][^|]*' "$REPO/site/wallpapers/list" | tr '\n' ' ')" ]
+  [ "$(head -1 <<<"$links")" = '<a class="wall" href="wallpapers/adaptive.webp" data-wallpaper="adaptive"' ]
+  plus=$(grep -o '^[a-z][^|]*+[^|]*' "$REPO/site/wallpapers/list" | head -1)
+  [ -n "$plus" ]
+  grep -qF "<a class=\"wall\" href=\"wallpapers/${plus/+/%2B}.webp\" data-wallpaper=\"$plus\"" <<<"$links"
+  grep -qF "<img src=\"wallpapers/thumbs/${plus/+/%2B}.webp\" width=\"360\" height=\"225\" loading=\"lazy\" alt=\"Nova's " "$OUT/index.html"
+  [ -s "$OUT/wallpapers/$plus.webp" ] && [ -s "$OUT/wallpapers/thumbs/$plus.webp" ]
+  [ "$(grep -c '^:root\[data-wallpaper="[^"]*"\]{[^}]*--wall-picture:url("wallpapers/[^"]*\.webp");' "$OUT/themes.css")" -eq "$walls" ]
+  grep -qF ";--wall-picture:url(\"wallpapers/${plus/+/%2B}.webp\");" "$OUT/themes.css"
+  grep -q '^:root{--wall-bg:[^}]*--wall-picture:url("wallpapers/adaptive.webp");' "$OUT/themes.css"
   [ "$(grep -o 'data-palette="\(#[0-9a-f]\{6\} \)\{9\}#[0-9a-f]\{6\}"' "$OUT/index.html" | wc -l)" -eq "$walls" ]
-  grep -qF "data-palette=\"$(sed -n 's/^background = "\(#[0-9a-f]*\)".*/\1/p' "$REPO/site/wallpapers/aurora.colors.toml") " "$OUT/index.html"
+  grep -qF "data-palette=\"$(sed -n 's/^background = "\(#[0-9a-f]*\)".*/\1/p' "$REPO/site/wallpapers/$plus.colors.toml") " "$OUT/index.html"
   # Nova in light mode over the opening one, which a light system sees
   # first, scripts or not.
-  grep -qF '<source media="(prefers-color-scheme: light)" srcset="images/looks/peaks-light/desktop.webp">' "$OUT/index.html"
-  [ -f "$OUT/credits/index.html" ]
-  grep -qF 'href="credits/"' "$OUT/index.html"
-  grep -qF 'href="../credits/"' "$OUT/docs/index.html"
-  # Each credit's author is named in NOTICE.
-  notice=$(tr -s ' \n' '  ' <"$REPO_ROOT/NOTICE")
-  while IFS='|' read -r _ name _ author _; do
-    author=$(xargs <<<"$author")
-    [[ $notice == *"$author"* ]] || { echo "NOTICE does not name $author ($name)"; return 1; }
-  done < <(grep '^| `' "$REPO/site/wallpapers/CREDITS.md")
-  [ "$(grep -c '^| `' "$REPO/site/wallpapers/CREDITS.md")" -eq "$walls" ]
-  # Removing a photo's credit line fails the build.
-  sed -i '/| `aurora` |/d' "$REPO/site/wallpapers/CREDITS.md"
+  grep -qF '<source media="(prefers-color-scheme: light)" srcset="images/looks/adaptive-light/desktop.webp">' "$OUT/index.html"
+  # The copies served are the WebP ones the page shows, the wallpaper and
+  # its row's, and nothing else: no photo's credits either.
+  [ "$(find "$OUT/wallpapers" -type f | wc -l)" -eq $((walls * 2)) ]
+  [ ! -e "$OUT/credits" ]
+  # A copy the list's wallpaper lacks fails, and so does its palette.
+  rm "$REPO/site/wallpapers/thumbs/$plus.webp"
   run build
   [ "$status" -eq 1 ]
-  [[ $output == *"site/wallpapers/CREDITS.md has no credit line with source URL for wallpaper aurora"* ]]
-  # So does taking out what shows a photo is CC0: the date it was published
-  # on Unsplash, which Commons' tag does not prove.
-  cp "$REPO_ROOT/site/wallpapers/CREDITS.md" "$REPO/site/wallpapers/CREDITS.md"
-  [ "$(grep -c '^- `' "$REPO/site/wallpapers/CREDITS.md")" -eq "$walls" ]
-  sed -i '/^- `ridge`: /d' "$REPO/site/wallpapers/CREDITS.md"
+  [[ $output == *"site/wallpapers/thumbs/$plus.webp is missing for wallpaper $plus"* ]]
+  cp "$REPO_ROOT/site/wallpapers/thumbs/$plus.webp" "$REPO/site/wallpapers/thumbs/"
+  mv "$REPO/site/wallpapers/$plus.colors.toml" "$SCRATCH/palette"
   run build
   [ "$status" -eq 1 ]
-  [[ $output == *"site/wallpapers/CREDITS.md does not say how wallpaper ridge is known to be CC0"* ]]
+  [[ $output == *"site/wallpapers/$plus.colors.toml is missing: run tools/site-palettes"* ]]
+  mv "$SCRATCH/palette" "$REPO/site/wallpapers/$plus.colors.toml"
+  # So does a file of a wallpaper the list does not name: an old photo's,
+  # left behind.
+  cp "$REPO/site/wallpapers/$plus.webp" "$REPO/site/wallpapers/peaks.webp"
+  touch "$REPO/site/wallpapers/peaks.jpg" "$REPO/site/wallpapers/thumbs/peaks.jpg" "$REPO/site/wallpapers/CREDITS.md"
+  run build
+  [ "$status" -eq 1 ]
+  [[ $output == *"site/wallpapers/peaks.webp is of no wallpaper site/wallpapers/list names"* ]]
+  [[ $output == *"site/wallpapers/peaks.jpg is of no wallpaper site/wallpapers/list names"* ]]
+  [[ $output == *"site/wallpapers/thumbs/peaks.jpg is of no wallpaper site/wallpapers/list names"* ]]
+  [[ $output == *"site/wallpapers/CREDITS.md is of no wallpaper site/wallpapers/list names"* ]]
 }
 
-@test "the page opens on the first photo of the list, in its dark palette, and its light one on a light system" {
+@test "the page opens on the first wallpaper of the list, in its dark palette, and its light one on a light system" {
   run build
   [ "$status" -eq 0 ]
-  # Peaks, whose own palette is light: the page's dark one is its dark
-  # palette, picked again too, and its light one on a light system.
-  dark=$(sed -n 's/^background = "\(#[0-9a-f]*\)".*/\1/p' "$REPO/site/wallpapers/peaks.dark.colors.toml")
-  light=$(sed -n 's/^background = "\(#[0-9a-f]*\)".*/\1/p' "$REPO/site/wallpapers/peaks.light.colors.toml")
+  # The adaptive theme's dark palette for it is the page's, picked again
+  # too, and its light one on a light system.
+  first=$(grep -m 1 '^[a-z]' "$REPO/site/wallpapers/list")
+  IFS='|' read -r open label shows <<<"$first"
+  second=$(grep '^[a-z]' "$REPO/site/wallpapers/list" | sed -n '2s/|.*//p')
+  [ "$open" = adaptive ]
+  dark=$(sed -n 's/^background = "\(#[0-9a-f]*\)".*/\1/p' "$REPO/site/wallpapers/$open.dark.colors.toml")
+  light=$(sed -n 's/^background = "\(#[0-9a-f]*\)".*/\1/p' "$REPO/site/wallpapers/$open.light.colors.toml")
   grep -qF ":root,[data-theme=\"adaptive\"]{color-scheme:dark;--bg:$dark;" "$OUT/themes.css"
-  grep -qF ":root[data-theme=\"adaptive\"][data-wallpaper=\"peaks\"]{color-scheme:dark;--bg:$dark;" "$OUT/themes.css"
+  grep -qF ":root[data-theme=\"adaptive\"][data-wallpaper=\"$open\"]{color-scheme:dark;--bg:$dark;" "$OUT/themes.css"
   grep -qF "@media (prefers-color-scheme: light){:root,[data-theme=\"adaptive\"]{color-scheme:light;--bg:$light;" "$OUT/themes.css"
-  grep -qF "@media (prefers-color-scheme: light){:root[data-theme=\"adaptive\"][data-wallpaper=\"peaks\"]{color-scheme:light;--bg:$light;" "$OUT/themes.css"
+  grep -qF "@media (prefers-color-scheme: light){:root[data-theme=\"adaptive\"][data-wallpaper=\"$open\"]{color-scheme:light;--bg:$light;" "$OUT/themes.css"
   # The color drawn around the page before its script runs, on every page.
   grep -qF "<meta name=\"theme-color\" content=\"$dark\">" "$OUT/index.html"
   grep -qF "<meta name=\"theme-color\" content=\"$dark\">" "$OUT/docs/install/index.html"
   # What site/index.html names by hand where it opens follows the list: a
-  # photo there that is not the first, or a color not its own, fails.
+  # wallpaper there that is not the first, or a color not its own, fails.
   cp "$REPO/site/index.html" "$SCRATCH/index.html"
-  sed -i 's,<link rel="preload" href="wallpapers/peaks.webp",<link rel="preload" href="wallpapers/matterhorn.webp",' "$REPO/site/index.html"
+  sed -i "s,<link rel=\"preload\" href=\"wallpapers/$open.webp\",<link rel=\"preload\" href=\"wallpapers/$second.webp\"," "$REPO/site/index.html"
   run build
   [ "$status" -eq 1 ]
-  [[ $output == *'site/index.html does not open on peaks, the first photo of tools/build-site'"'"'s list: it lacks <link rel="preload" href="wallpapers/peaks.webp"'* ]]
+  [[ $output == *"site/index.html does not open on $open, the first wallpaper of site/wallpapers/list: it lacks <link rel=\"preload\" href=\"wallpapers/$open.webp\""* ]]
   cp "$SCRATCH/index.html" "$REPO/site/index.html"
   sed -i 's,<meta name="theme-color" content="#[0-9a-f]*">,<meta name="theme-color" content="#1b1820">,' "$REPO/site/index.html"
   run build
   [ "$status" -eq 1 ]
   [[ $output == *"it lacks <meta name=\"theme-color\" content=\"$dark\">"* ]]
   cp "$SCRATCH/index.html" "$REPO/site/index.html"
-  sed -i 's,<b class="wall-said">Peaks</b>,<b class="wall-said">Matterhorn</b>,' "$REPO/site/index.html"
+  sed -i "s,<b class=\"wall-said\">$label</b>,<b class=\"wall-said\">Another</b>," "$REPO/site/index.html"
   run build
   [ "$status" -eq 1 ]
-  [[ $output == *'it lacks <b class="wall-said">Peaks</b>'* ]]
-  # Every picture of Nova opens in its look, and says it is over that photo.
+  [[ $output == *"it lacks <b class=\"wall-said\">$label</b>"* ]]
+  # Every picture of Nova opens in its look, and says it is over that
+  # wallpaper, in the list's words.
   cp "$SCRATCH/index.html" "$REPO/site/index.html"
-  sed -i 's,<img src="images/looks/peaks-dark/calendar.webp",<img src="images/looks/aurora/calendar.webp",' "$REPO/site/index.html"
+  sed -i "s,<img src=\"images/looks/$open-dark/calendar.webp\",<img src=\"images/looks/$second/calendar.webp\"," "$REPO/site/index.html"
   run build
   [ "$status" -eq 1 ]
-  [[ $output == *'<img src="images/looks/aurora/calendar.webp"'*'is not its look, or does not say so'* ]]
+  [[ $output == *"<img src=\"images/looks/$second/calendar.webp\""*'is not its look, or does not say so'* ]]
   cp "$SCRATCH/index.html" "$REPO/site/index.html"
-  sed -i 's/the tasks beside it, on Nova'"'"'s desktop in the adaptive theme, over a photo of snowy peaks among clouds/the tasks beside it, on Nova'"'"'s desktop in the adaptive theme, over a photo of a lake/' "$REPO/site/index.html"
+  grep -qF "the tasks beside it, on Nova's desktop in the adaptive theme, over $shows, with the bar along the top\"" "$REPO/site/index.html"
+  sed -i "s/the tasks beside it, on Nova's desktop in the adaptive theme, over $shows/the tasks beside it, on Nova's desktop in the adaptive theme, over a photo of a lake/" "$REPO/site/index.html"
   run build
   [ "$status" -eq 1 ]
-  [[ $output == *'<img src="images/looks/peaks-dark/calendar.webp"'*'is not its look, or does not say so'* ]]
+  [[ $output == *"<img src=\"images/looks/$open-dark/calendar.webp\""*'is not its look, or does not say so'* ]]
 }
 
 @test "every picture of Nova has its layer in each look the page has, and a folder of layers for none fails" {
   run build
   [ "$status" -eq 0 ]
-  # The looks: the opening photo dark and light, and every other photo.
-  walls=$(find "$REPO/site/wallpapers" -maxdepth 1 -name '*.jpg' | wc -l)
+  # The looks: the opening wallpaper dark and light, and every other one.
+  walls=$(grep -c '^[a-z]' "$REPO/site/wallpapers/list")
+  second=$(grep '^[a-z]' "$REPO/site/wallpapers/list" | sed -n '2s/|.*//p')
   scenes=$(grep -oE ' data-scene="[^"]*"' "$OUT/index.html" | sort -u | wc -l)
   [ "$scenes" -ge 8 ]
   [ "$(find "$OUT/images/looks" -name '*.webp' | wc -l)" -eq $(((walls + 1) * scenes)) ]
-  for look in peaks-dark peaks-light aurora; do [ -s "$OUT/images/looks/$look/calendar.webp" ]; done
-  # A layer missing fails, and so does a folder of layers no look has.
-  rm "$REPO/site/images/looks/aurora/calendar.webp"
+  for look in adaptive-dark adaptive-light "$second"; do [ -s "$OUT/images/looks/$look/calendar.webp" ]; done
+  # A wallpaper's look is the adaptive theme over it, never the fixed theme
+  # it is named for (catppuccin-latte, the Catppuccin Latte theme's own).
+  while IFS='|' read -r name _; do
+    fails grep -qF "data-theme=\"$name\" data-look" "$OUT/docs/index.html"
+  done < <(grep '^[a-z]' "$REPO/site/wallpapers/list")
+  # A layer missing fails, and so does a folder of layers no look has (an
+  # old photo's).
+  rm "$REPO/site/images/looks/$second/calendar.webp"
   run build
   [ "$status" -eq 1 ]
-  [[ $output == *"site/images/looks/aurora/calendar.webp is not there: tools/screenshots takes it"* ]]
-  cp "$REPO_ROOT/site/images/looks/aurora/calendar.webp" "$REPO/site/images/looks/aurora/"
-  mkdir "$REPO/site/images/looks/matterhorn-light"
-  cp "$REPO/site/images/looks/aurora/"*.webp "$REPO/site/images/looks/matterhorn-light/"
+  [[ $output == *"site/images/looks/$second/calendar.webp is not there: tools/screenshots takes it"* ]]
+  cp "$REPO_ROOT/site/images/looks/$second/calendar.webp" "$REPO/site/images/looks/$second/"
+  mkdir "$REPO/site/images/looks/peaks-light"
+  cp "$REPO/site/images/looks/$second/"*.webp "$REPO/site/images/looks/peaks-light/"
   run build
   [ "$status" -eq 1 ]
-  [[ $output == *"site/images/looks/matterhorn-light is no look of the landing page's"* ]]
+  [[ $output == *"site/images/looks/peaks-light is no look of the landing page's"* ]]
   # A fixed theme with layers of its own is a look too: marked on the
   # picker, and then it has them all.
-  mv "$REPO/site/images/looks/matterhorn-light" "$REPO/site/images/looks/nord"
+  mv "$REPO/site/images/looks/peaks-light" "$REPO/site/images/looks/theme-nord"
   run build
   [ "$status" -eq 0 ]
   grep -qF 'data-theme="nord" data-look><span class="swatch"' "$OUT/docs/index.html"
   fails grep -qF 'data-theme="gruvbox" data-look' "$OUT/docs/index.html"
-  rm "$REPO/site/images/looks/nord/menu.webp"
+  rm "$REPO/site/images/looks/theme-nord/menu.webp"
   run build
   [ "$status" -eq 1 ]
-  [[ $output == *"site/images/looks/nord/menu.webp is not there: tools/screenshots takes it"* ]]
+  [[ $output == *"site/images/looks/theme-nord/menu.webp is not there: tools/screenshots takes it"* ]]
 }
 
 @test "every picture the landing page names is in the site, and a missing one fails" {
   run build
   [ "$status" -eq 0 ]
-  named=$(grep -oE ' (src|srcset|href|data-wall-webp|data-wall-jpg|data-thumb)="(images|wallpapers)/[^"]*"' "$OUT/index.html" | sed -E 's/^ [a-z-]+="(.*)"$/\1/' | sort -u)
+  named=$(grep -oE ' (src|srcset|href)="(images|wallpapers)/[^"]*"' "$OUT/index.html" | sed -E 's/^ [a-z-]+="(.*)"$/\1/' | sort -u)
   [ "$(wc -l <<<"$named")" -ge 40 ]
   while IFS= read -r picture; do
-    [ -s "$OUT/$picture" ] || { echo "the landing page names $picture, which the site does not have"; return 1; }
+    [ -s "$OUT/${picture//%2B/+}" ] || { echo "the landing page names $picture, which the site does not have"; return 1; }
   done <<<"$named"
   rm -f "$REPO/docs/images/desktop.jpg"
   run build
@@ -372,15 +394,15 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   scripts=$(grep -rnE "(fetch|import|Worker|EventSource|WebSocket|sendBeacon|open)\(\s*[\"'\`](https?:)?//|\.(src|href)\s*=\s*[\"'\`](https?:)?//" "$OUT" --include='*.js' || true)
   [ -z "$scripts" ] || { echo "$scripts"; return 1; }
   [ -z "$(grep -rlF '@import' "$OUT" --include='*.css' || true)" ]
-  # And the pages do load from here: the opening photo, the fonts, the scripts.
-  grep -qF '<link rel="preload" href="wallpapers/peaks.webp" as="image"' "$OUT/index.html"
+  # And the pages do load from here: the opening wallpaper, the fonts, the scripts.
+  grep -qF '<link rel="preload" href="wallpapers/adaptive.webp" as="image"' "$OUT/index.html"
   grep -qF '<script src="site.js" defer></script>' "$OUT/index.html"
   # Nothing runs from the page itself, so a script-src 'self' policy takes
   # every page as it is: the head's theme script is a file too, on each page.
   [ -z "$(grep -rhoiE '<script[^>]*>' "$OUT" --include='*.html' | grep -viE ' src="[^"]+"' || true)" ]
   grep -qF '<script src="init.js"></script>' "$OUT/index.html"
   grep -qF '<script src="../../init.js"></script>' "$OUT/docs/install/index.html"
-  grep -qF '<script src="../init.js"></script>' "$OUT/credits/index.html"
+  grep -qF '<script src="../init.js"></script>' "$OUT/docs/index.html"
 }
 
 @test "a script in the page itself fails: inline, an on...= handler, a javascript: link" {
@@ -424,25 +446,36 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   grep -qF 'width="512" height="256" src="../../images/padded.jpg"' "$OUT/docs/patches/index.html"
 }
 
-@test "what goes into an attribute is escaped: a page's description, a photo's words" {
+@test "what goes into an attribute is escaped: a page's description, a wallpaper's words" {
   # Raw HTML in a doc's first paragraph leaves a quote once its tags are
   # taken out; cmark-gfm escapes the quotes of its own text.
   { head -n 1 "$REPO/docs/patches.md"; printf '\n%s\n' 'Before <b title=">">bold</b> after.'; tail -n +2 "$REPO/docs/patches.md"; } >"$SCRATCH/patches.md"
   mv "$SCRATCH/patches.md" "$REPO/docs/patches.md"
-  sed -i 's/^  "forest|Forest|An evergreen forest in fog"$/  "forest|Forest \& \\"Co\\"|A <misty> forest"/' "$REPO/tools/build-site"
-  grep -qF '"forest|Forest & \"Co\"|A <misty> forest"' "$REPO/tools/build-site"
+  last=$(grep '^[a-z]' "$REPO/site/wallpapers/list" | tail -n 1 | cut -d '|' -f 1)
+  sed -i "s/^$last|.*\$/$last|Its \\& \"Co\"|A <misty> wallpaper/" "$REPO/site/wallpapers/list"
+  grep -qxF "$last|Its & \"Co\"|A <misty> wallpaper" "$REPO/site/wallpapers/list"
   run build
   [ "$status" -eq 0 ]
   grep -qF '<meta name="description" content="Before &quot;&gt;bold after.">' "$OUT/docs/patches/index.html"
-  grep -qF 'data-wallpaper="forest" data-label="Forest &amp; &quot;Co&quot;" data-shows="A &lt;misty&gt; forest"' "$OUT/index.html"
-  grep -qF 'alt="A &lt;misty&gt; forest"></picture><span>Forest &amp; &quot;Co&quot;</span>' "$OUT/index.html"
+  grep -qF "data-wallpaper=\"$last\" data-label=\"Its &amp; &quot;Co&quot;\" data-shows=\"A &lt;misty&gt; wallpaper\"" "$OUT/index.html"
+  grep -qF 'alt="A &lt;misty&gt; wallpaper"><span>Its &amp; &quot;Co&quot;</span>' "$OUT/index.html"
 }
 
-@test "a photo whose name is not lowercase letters, digits and dashes fails" {
-  cp "$REPO/site/wallpapers/forest.jpg" "$REPO/site/wallpapers/My Photo.jpg"
+@test "a wallpaper the list names other than as Nova names it, or twice, fails" {
+  cp "$REPO/site/wallpapers/list" "$SCRATCH/list"
+  printf '%s\n' 'My Photo|Mine|A photo of mine' '../nord|Nord|Its words' 'nord+wave+depth|Nord|Its words' >>"$REPO/site/wallpapers/list"
+  grep -m 1 '^[a-z]' "$SCRATCH/list" >>"$REPO/site/wallpapers/list"
   run build
   [ "$status" -eq 1 ]
-  [[ $output == *"site/wallpapers/My Photo.jpg: a photo's name is lowercase letters, digits and dashes"* ]]
+  [[ $output == *"site/wallpapers/list: My Photo is no name of Nova's wallpapers (lowercase letters, digits and dashes, and a design after a +)"* ]]
+  [[ $output == *"site/wallpapers/list: ../nord is no name of Nova's wallpapers"* ]]
+  [[ $output == *"site/wallpapers/list: nord+wave+depth is no name of Nova's wallpapers"* ]]
+  [[ $output == *"site/wallpapers/list names adaptive twice"* ]]
+  # And a list with none, or no list, leaves the page with no wallpaper.
+  grep -v '^[a-z]' "$SCRATCH/list" >"$REPO/site/wallpapers/list"
+  run build
+  [ "$status" -eq 1 ]
+  [[ $output == *"site/wallpapers/list names no wallpaper for the landing page"* ]]
 }
 
 @test "a tab panel without a heading of its own fails: with scripts off nothing names it" {

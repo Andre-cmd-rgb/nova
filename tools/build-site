@@ -21,13 +21,14 @@
 # What is made from the rest of the repository, so that it cannot drift:
 #   themes.css      every theme's colors, from theme/palettes/*/colors.toml as
 #                   Nova derives them (src/theme/src/palette.rs). The adaptive
-#                   theme's are those of the photo the page opens on, the
-#                   first of the list below, dark and light as the visitor's
-#                   system is (site/wallpapers/<it>.{dark,light}.colors.toml),
-#                   with a block for each other photo (<photo>.colors.toml),
-#                   so that a photo picked puts the page in Nova's real palette
-#                   for it, the colors of the text set on each photo, and the
-#                   photo itself, under the pictures of Nova laid over it.
+#                   theme's are those of the wallpaper the page opens on, the
+#                   first of site/wallpapers/list, dark and light as the
+#                   visitor's system is (site/wallpapers/<it>.{dark,light}.colors.toml),
+#                   with a block for each other wallpaper (<name>.colors.toml),
+#                   so that a wallpaper picked puts the page in Nova's real
+#                   palette for it, the colors of the text set on each
+#                   wallpaper, and the wallpaper itself, under the pictures of
+#                   Nova laid over it.
 #                   Text colors too faint on a theme's surfaces are blended
 #                   toward its text until they read (4.5:1, WCAG AA).
 #   menu-model.js   the menu's own code (src/shell/plugins/menu/MenuModel.js,
@@ -35,16 +36,18 @@
 #                   modes' names from src/shell/Commons/PowerMode.js) and its entries
 #                   (data/defaults/menu.jsonc), which the landing page's
 #                   Super+Space runs (site/playground.js).
-#   the photos      on the landing page (the list below): each a link to the
-#                   photo that the page's script makes a choice, its palette
-#                   as `nova theme palette` gives it, and its line on the
-#                   credits page (credits/, from site/wallpapers/CREDITS.md).
+#   the wallpapers  on the landing page, Nova's own, in the order of
+#                   site/wallpapers/list (name|label|what it shows): each a
+#                   link to its copy (site/wallpapers/<name>.webp, which
+#                   tools/screenshots writes) that the page's script makes a
+#                   choice, with its palette as `nova theme palette` gives it.
 #   the theme picker on every page, and the theme pictures.
 #
 # The landing page's pictures of Nova follow what its visitor picks: each is
 # a scene's windows and bar, a layer of site/images/looks/<look>/<scene>.webp
-# (tools/screenshots), laid over the page's own photo, in the look picked:
-# the adaptive theme over a photo, or a fixed theme with layers of its own.
+# (tools/screenshots), laid over the page's own copy of the wallpaper, in the
+# look picked: the adaptive theme over a wallpaper, or a fixed theme with
+# layers of its own.
 #
 # The build fails, and leaves the folder as it was, when a link to a page of
 # the site or to its #anchor leads nowhere (the search index's and the
@@ -52,10 +55,11 @@
 # link into the repository names a file it does not have, when a page would
 # load anything from another site or run a script of its own (inline, an
 # on...= handler, a javascript: link) rather than one of the site's files,
-# when a theme is left out or its text does not read on it, when a photo has
-# no palette, credit line or line on how it is known to be CC0, or a name
-# other than lowercase letters, digits and dashes, when the landing page as
-# written does not open on the first photo of the list, when a picture of
+# when a theme is left out or its text does not read on it, when a wallpaper
+# of the list has no palette or copy, or a name other than Nova's (lowercase
+# letters, digits and dashes, and a design after a +), when site/wallpapers
+# holds a file of no wallpaper the list names, when the landing page as
+# written does not open on the first wallpaper of the list, when a picture of
 # Nova lacks its layer in a look the page has, or a folder of layers is no
 # look of the page's, when a tab panel has no heading of its own (with
 # scripts off its tab is hidden), or when the menu's code lacks a function
@@ -328,29 +332,33 @@ ENDFILE {
   n = split("bg bg-deep bg-raised sel sel-fg fg fg-soft muted line edge accent link focus red orange yellow green cyan blue magenta", order, " ")
   for (i = 1; i <= n; i++) block = block sprintf("--%s:%s;", order[i], out[order[i]])
   # The adaptive theme's swatch: the colors it would wear now (light on a
-  # light system, the photo picked), whatever theme the page is in. Set on
+  # light system, the wallpaper picked), whatever theme the page is in. Set on
   # :root alone, as the picker's own adaptive button would take them anew.
   swatch = sprintf("--adaptive-bg:%s;--adaptive-accent:%s;", out["bg"], out["accent"])
   if (theme == "adaptive") print ":root,[data-theme=\"adaptive\"]{" block "}:root{" swatch "}" > css
   else if (theme == "adaptive-light") {
     print "@media (prefers-color-scheme: light){:root,[data-theme=\"adaptive\"]{" block "}:root{" swatch "}}" > css
-    # The opening photo picked again keeps the light palette it opened with.
+    # The opening wallpaper picked again keeps the light palette it opened with.
     light_block = block
     light_swatch = swatch
     wallrow(opening ".light")
   }
   else if (index(theme, "wall:") == 1) {
     # A wallpaper: the page's colors while it is picked, and the text and
-    # shade over the photo itself (its own palette's, whatever the theme),
-    # and the photo, under the pictures of Nova that are layers over it.
+    # shade over the wallpaper itself (its own palette's, whatever the
+    # theme), and the wallpaper, under the pictures of Nova that are layers
+    # over it. Its + (a design's) is %2B in its address, as a + there can be
+    # read as a space.
     wname = substr(theme, 6)
+    wurl = wname
+    gsub(/\+/, "%2B", wurl)
     print ":root[data-theme=\"adaptive\"][data-wallpaper=\"" wname "\"]{" block "}" > css
-    photo = sprintf("--photo-bg:%s;--photo-fg:%s;--photo-accent:%s;--wall-photo:url(\"wallpapers/%s.webp\");", out["bg"], fg, out["link"], wname)
+    own = sprintf("--wall-bg:%s;--wall-fg:%s;--wall-accent:%s;--wall-picture:url(\"wallpapers/%s.webp\");", out["bg"], fg, out["link"], wurl)
     if (wname == opening) {
-      print ":root{" photo "}" > css
+      print ":root{" own "}" > css
       if (light_block != "") print "@media (prefers-color-scheme: light){:root[data-theme=\"adaptive\"][data-wallpaper=\"" wname "\"]{" light_block "}}" > css
     }
-    print ":root[data-wallpaper=\"" wname "\"]{" photo swatch "}" > css
+    print ":root[data-wallpaper=\"" wname "\"]{" own swatch "}" > css
     if (wname == opening && light_swatch != "")
       print "@media (prefers-color-scheme: light){:root[data-wallpaper=\"" wname "\"]{" light_swatch "}}" > css
     wallrow(wname)
@@ -366,25 +374,34 @@ ENDFILE {
 END { exit bad }
 AWK
 
-# The photographs of site/wallpapers, in the order the landing page shows
-# them: name|label|what it shows (its picture's alt text). The first is the
-# one the page opens on, its adaptive theme the site's. A photo not listed
-# here is shown after these, under its file's name.
-wallpaper_catalog=(
-  "peaks|Peaks|Snowy peaks among clouds"
-  "matterhorn|Matterhorn|Snowy mountains under a pink dusk sky"
-  "reflection|Reflection|A mountain ridge reflected in a still lake at sunset"
-  "stars|Stars|The Milky Way over a granite dome at night"
-  "lake|Lake|Snowy cliffs and fog over a still mountain lake"
-  "ridge|Ridge|A sunlit ridge above a long lake among mountains"
-  "spires|Spires|Granite spires in snow and cloud"
-  "aurora|Aurora|Green polar lights over dark trees"
-  "canyon|Canyon|A beam of light in a sandstone slot canyon"
-  "dunes|Dunes|Desert dunes under a low sun"
-  "forest|Forest|An evergreen forest in fog"
-  "harbour|Harbour|A city's lights across the water at night"
-)
-default_wall=${wallpaper_catalog[0]%%|*}
+# The site's wallpapers, Nova's own, in the order the landing page shows them
+# (site/wallpapers/list: name|label|what it shows, its picture's alt text).
+# The first is the one the page opens on, its adaptive theme the site's. A
+# name goes into paths, attributes and CSS selectors as it is: Nova's, of a
+# theme (lowercase letters, digits and dashes) and a design after a +.
+declare -A wall_label=() wall_scene=()
+wallpaper_slugs=()
+if [[ -f $here/site/wallpapers/list ]]; then
+  while IFS='|' read -r wslug wlbl wsc; do
+    [[ -n $wslug && $wslug != \#* ]] || continue
+    if [[ ! $wslug =~ ^[a-z0-9]+(-[a-z0-9]+)*(\+[a-z0-9]+)?$ ]]; then
+      problem "site/wallpapers/list: $wslug is no name of Nova's wallpapers (lowercase letters, digits and dashes, and a design after a +)"
+      continue
+    fi
+    if [[ -n ${wall_label[$wslug]+set} ]]; then
+      problem "site/wallpapers/list names $wslug twice"
+      continue
+    fi
+    [[ -n $wlbl && -n $wsc ]] || problem "site/wallpapers/list: $wslug lacks its label or what it shows"
+    wall_label[$wslug]=$wlbl
+    wall_scene[$wslug]=$wsc
+    wallpaper_slugs+=("$wslug")
+  done <"$here/site/wallpapers/list"
+fi
+((${#wallpaper_slugs[@]} > 0)) || problem "site/wallpapers/list names no wallpaper for the landing page"
+default_wall=${wallpaper_slugs[0]:-}
+# A wallpaper's address: its +, a design's, as %2B.
+wall_url() { printf '%s' "${1//+/%2B}"; }
 
 theme_files=()
 # By name, as Settings lists them: catppuccin before catppuccin-latte.
@@ -393,7 +410,7 @@ while IFS= read -r name; do
   [[ -f $palette ]] || continue
   case $name in
     adaptive)
-      # The site's adaptive theme is the opening photo's, dark or light as
+      # The site's adaptive theme is the opening wallpaper's, dark or light as
       # the visitor's system prefers, whichever Nova would pick for it.
       for mode in dark light; do
         [[ -f $here/site/wallpapers/$default_wall.$mode.colors.toml ]] ||
@@ -409,52 +426,29 @@ done < <(find "$here/theme/palettes" -mindepth 1 -maxdepth 1 -type d -printf '%f
 
 # Every wallpaper's real adaptive palette (from `nova theme palette`), verified
 # for WCAG AA contrast by the same AWK pass and emitted as
-# [data-theme="adaptive"][data-wallpaper="<slug>"].
-declare -A wall_label=() wall_scene=()
-for entry in "${wallpaper_catalog[@]}"; do
-  IFS='|' read -r wslug wlbl wsc <<<"$entry"
-  wall_label[$wslug]=$wlbl
-  wall_scene[$wslug]=$wsc
+# [data-theme="adaptive"][data-wallpaper="<name>"], with its copies: the one
+# the page shows and the one in its row. A file in site/wallpapers that is
+# none of theirs (of a wallpaper no longer listed) fails, kept for nothing.
+wall_files=(list)
+for wslug in "${wallpaper_slugs[@]}"; do
+  # The opening wallpaper, picked again, in the palette it opened with.
+  palette=$wslug.colors.toml
+  [[ $wslug != "$default_wall" ]] || palette=$wslug.dark.colors.toml
+  if [[ -f $here/site/wallpapers/$palette ]]; then
+    theme_files+=("theme=wall:$wslug" "$here/site/wallpapers/$palette")
+  else
+    problem "site/wallpapers/$palette is missing: run tools/site-palettes"
+  fi
+  [[ $wslug != "$default_wall" ]] || wall_files+=("$wslug.light.colors.toml")
+  wall_files+=("$palette" "$wslug.webp" "thumbs/$wslug.webp")
+  for req in "$wslug.webp" "thumbs/$wslug.webp"; do
+    [[ -f $here/site/wallpapers/$req ]] || problem "site/wallpapers/$req is missing for wallpaper $wslug: tools/screenshots --wallpapers site/wallpapers writes it"
+  done
 done
-wallpaper_slugs=()
 if [[ -d $here/site/wallpapers ]]; then
-  # Keep the showcase catalog order first, then any extra wallpapers sorted.
-  for entry in "${wallpaper_catalog[@]}"; do
-    wslug=${entry%%|*}
-    [[ -f $here/site/wallpapers/$wslug.jpg ]] && wallpaper_slugs+=("$wslug")
-  done
-  while IFS= read -r wp; do
-    wslug=$(basename "$wp" .jpg)
-    # The name goes into paths, attributes and CSS selectors as it is.
-    if [[ ! $wslug =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
-      problem "site/wallpapers/${wp##*/}: a photo's name is lowercase letters, digits and dashes"
-      continue
-    fi
-    [[ " ${wallpaper_slugs[*]} " == *" $wslug "* ]] || wallpaper_slugs+=("$wslug")
-  done < <(find "$here/site/wallpapers" -maxdepth 1 -name '*.jpg' | sort)
-  for wslug in "${wallpaper_slugs[@]}"; do
-    # The opening photo, picked again, in the palette it opened with.
-    palette=$wslug.colors.toml
-    [[ $wslug != "$default_wall" ]] || palette=$wslug.dark.colors.toml
-    if [[ -f $here/site/wallpapers/$palette ]]; then
-      theme_files+=("theme=wall:$wslug" "$here/site/wallpapers/$palette")
-    else
-      problem "site/wallpapers/$palette is missing: run tools/site-palettes"
-    fi
-    for req in "$wslug.webp" "thumbs/$wslug.webp" "thumbs/$wslug.jpg"; do
-      [[ -f $here/site/wallpapers/$req ]] || problem "site/wallpapers/$req is missing for wallpaper $wslug"
-    done
-    if [[ ! -f $here/site/wallpapers/CREDITS.md ]] ||
-      ! grep -qE "^\|[[:space:]]*\`${wslug}\`[[:space:]]*\|.*https://" "$here/site/wallpapers/CREDITS.md"; then
-      problem "site/wallpapers/CREDITS.md has no credit line with source URL for wallpaper $wslug"
-    fi
-    # And what shows it is CC0: for one of Unsplash's, that it was published
-    # there before 5 June 2017, which the tag Commons gives it does not prove.
-    if [[ -f $here/site/wallpapers/CREDITS.md ]] &&
-      ! grep -qE "^- \`${wslug}\`: .*[[:graph:]]" "$here/site/wallpapers/CREDITS.md"; then
-      problem "site/wallpapers/CREDITS.md does not say how wallpaper $wslug is known to be CC0"
-    fi
-  done
+  while IFS= read -r file; do
+    [[ " ${wall_files[*]} " == *" $file "* ]] || problem "site/wallpapers/$file is of no wallpaper site/wallpapers/list names"
+  done < <(cd "$here/site/wallpapers" && find . -mindepth 1 ! -type d ! -path './thumbs/*' -printf '%P\n' && find thumbs -mindepth 1 2>/dev/null)
 fi
 
 {
@@ -468,18 +462,19 @@ while IFS=$'\t' read -r name _; do themes+=("$name"); done <"$work/themes"
 
 # The theme picker, on every page: a radio button a theme, its swatch in the
 # theme's own background and accent. A fixed theme the landing page's
-# pictures of Nova can show (site/images/looks/<theme>) is marked data-look.
+# pictures of Nova can show (site/images/looks/theme-<theme>; a look named
+# for a wallpaper is the adaptive theme over it) is marked data-look.
 while IFS=$'\t' read -r name label bg accent; do
   look=''
-  [[ $name == adaptive || ! -d $here/site/images/looks/$name ]] || look=' data-look'
+  [[ $name == adaptive || ! -d $here/site/images/looks/theme-$name ]] || look=' data-look'
   printf '<button type="button" role="radio" aria-checked="false" data-theme="%s"%s><span class="swatch" style="--swatch-bg:%s;--swatch-accent:%s" aria-hidden="true"></span>%s</button>\n' \
     "$(html "$name")" "$look" "$bg" "$accent" "$(html "$label")"
 done <"$work/themes" >"$work/picker.html"
 
-# The landing page's photos, each a link to the photo itself (what it shows
-# with JavaScript off); site.js makes them the buttons that put Nova and the
-# page in that photo's adaptive theme. Each carries the palette `nova theme
-# palette` gave for it, in the order of the swatches below; the opening photo
+# The landing page's wallpapers, each a link to its copy (what it shows with
+# JavaScript off); site.js makes them the buttons that put Nova and the page
+# in that wallpaper's adaptive theme. Each carries the palette `nova theme
+# palette` gave for it, in the order of the swatches below; the opening one
 # also its light palette, which the page wears on a light system.
 palette_names=(Background Surface Text Accent Red Yellow Green Cyan Blue Magenta)
 declare -A wall_line=()
@@ -487,21 +482,22 @@ while IFS=$'\t' read -r wslug rest; do wall_line[$wslug]=$rest; done <"$work/wal
 for wslug in "${wallpaper_slugs[@]}"; do
   [[ -n ${wall_line[$wslug]:-} ]] || continue
   read -r wmode colors <<<"${wall_line[$wslug]//$'\t'/ }"
-  wlbl=$(html "${wall_label[$wslug]:-$wslug}")
-  wsc=$(html "${wall_scene[$wslug]:-${wall_label[$wslug]:-$wslug}}")
+  wlbl=$(html "${wall_label[$wslug]}")
+  wsc=$(html "${wall_scene[$wslug]}")
+  wurl=$(wall_url "$wslug")
   more=''
   if [[ -n ${wall_line[$wslug.light]:-} ]]; then
     read -r _ lcolors <<<"${wall_line[$wslug.light]//$'\t'/ }"
     more=" data-palette-light=\"$lcolors\""
   fi
-  printf '<a class="wall" href="wallpapers/%s.jpg" data-wallpaper="%s" data-label="%s" data-shows="%s" data-mode="%s" data-palette="%s"%s data-wall-webp="wallpapers/%s.webp" data-wall-jpg="wallpapers/%s.jpg" data-thumb="wallpapers/thumbs/%s.jpg">' \
-    "$wslug" "$wslug" "$wlbl" "$wsc" "$wmode" "$colors" "$more" "$wslug" "$wslug" "$wslug"
-  printf '<picture><source srcset="wallpapers/thumbs/%s.webp" type="image/webp"><img src="wallpapers/thumbs/%s.jpg" width="360" height="225" loading="lazy" alt="%s"></picture><span>%s</span></a>\n' \
-    "$wslug" "$wslug" "$wsc" "$wlbl"
+  printf '<a class="wall" href="wallpapers/%s.webp" data-wallpaper="%s" data-label="%s" data-shows="%s" data-mode="%s" data-palette="%s"%s>' \
+    "$wurl" "$wslug" "$wlbl" "$wsc" "$wmode" "$colors" "$more"
+  printf '<img src="wallpapers/thumbs/%s.webp" width="360" height="225" loading="lazy" alt="%s"><span>%s</span></a>\n' \
+    "$wurl" "$wsc" "$wlbl"
 done >"$work/wallpapers.html"
-[[ -s $work/wallpapers.html ]] || problem "site/wallpapers has no photo with its palette for the landing page"
+[[ -s $work/wallpapers.html ]] || problem "site/wallpapers has no wallpaper with its palette for the landing page"
 
-# The opening photo's palette, as the page shows it before one is picked: a
+# The opening wallpaper's palette, as the page shows it before one is picked: a
 # swatch a color, the first four with their value. Dark, and light where the
 # visitor's system is.
 swatches() { # <mode class> <colors...>
@@ -526,7 +522,8 @@ swatches() { # <mode class> <colors...>
 } >"$work/palette.html"
 
 # The landing page's pictures of Nova in a fixed theme: each theme
-# tools/screenshots took over a photo, its corner as the link to the whole.
+# tools/screenshots took over its own wallpaper, its corner as the link to the
+# whole.
 : >"$work/shots.html"
 while IFS=$'\t' read -r name label _; do
   if [[ $name == adaptive ]]; then
@@ -599,13 +596,12 @@ for f in "$here"/site/*; do
   [[ $base == index.html || $base == wallpapers ]] && continue
   cp -r "$f" "$site/"
 done
-if [[ -d $here/site/wallpapers ]]; then
-  mkdir -p "$site/wallpapers/thumbs"
-  for ext in webp jpg; do
-    for wp in "$here"/site/wallpapers/*."$ext"; do [[ -f $wp ]] && cp "$wp" "$site/wallpapers/"; done
-    for th in "$here"/site/wallpapers/thumbs/*."$ext"; do [[ -f $th ]] && cp "$th" "$site/wallpapers/thumbs/"; done
+mkdir -p "$site/wallpapers/thumbs"
+for wslug in "${wallpaper_slugs[@]}"; do
+  for copy in "$wslug.webp" "thumbs/$wslug.webp"; do
+    [[ ! -f $here/site/wallpapers/$copy ]] || cp "$here/site/wallpapers/$copy" "$site/wallpapers/$copy"
   done
-fi
+done
 fill "$here/site/index.html" "themes=$work/picker.html" "theme-picker=$work/picker.html" "theme-shots=$work/shots.html" "wallpapers=$work/wallpapers.html" "palette=$work/palette.html" >"$site/index.html"
 landing=$site/index.html
 # The landing page's pictures: served from site/images/ or copied from docs/images/.
@@ -621,16 +617,17 @@ done
 
 # The landing page's pictures of Nova follow what its visitor picks: each is
 # a scene (its data-scene) whose windows and bar are a layer over the page's
-# own photo, one for each look the page has (images/looks/<look>/<scene>.webp,
-# which tools/screenshots takes): the opening photo's adaptive theme dark and
-# light, every other photo's, and a fixed theme's where it has any. A folder
+# own copy of the wallpaper, one for each look the page has
+# (images/looks/<look>/<scene>.webp, which tools/screenshots takes): the
+# opening wallpaper's adaptive theme dark and light, every other
+# wallpaper's, and a fixed theme's where it has any (theme-<theme>). A folder
 # of layers that is no look of the page's fails, kept for nothing.
 page_looks=("$default_wall-dark" "$default_wall-light")
 for wslug in "${wallpaper_slugs[@]}"; do
   [[ $wslug == "$default_wall" ]] || page_looks+=("$wslug")
 done
 for name in "${themes[@]}"; do
-  [[ $name == adaptive || ! -d $here/site/images/looks/$name ]] || page_looks+=("$name")
+  [[ $name == adaptive || ! -d $here/site/images/looks/theme-$name ]] || page_looks+=("theme-$name")
 done
 mapfile -t page_scenes < <(grep -oE ' data-scene="[^"]*"' "$landing" | sed -E 's/^ data-scene="(.*)"$/\1/' | sort -u)
 ((${#page_scenes[@]} > 0)) || problem "site/index.html has no picture of Nova that follows the look picked (a data-scene)"
@@ -658,30 +655,31 @@ part() { # <sed address range> <what>
 }
 theme_color=$(part '/<meta name="theme-color"/' 'theme-color meta')
 
-# The page as written opens on the first photo of the list: the photo itself
-# (and the copy fetched early), the glow and Nova over it, dark and light,
-# every picture of Nova in its look and saying it is over that photo (as
-# site.js says of it, with no mode), the name over its palette, and the color
-# a browser draws around the page before its script runs (the adaptive
-# theme's dark background).
+# The page as written opens on the first wallpaper of the list: the
+# wallpaper itself (and the copy fetched early), the glow and Nova over it,
+# dark and light, every picture of Nova in its look and saying it is over
+# that wallpaper (as site.js says of it, with no mode), the name over its
+# palette, and the color a browser draws around the page before its script
+# runs (the adaptive theme's dark background).
 opening_bg=$(grep -oE '^:root,\[data-theme="adaptive"\]\{color-scheme:[a-z]+;--bg:#[0-9a-f]{6}' "$site/themes.css" | sed 's/.*--bg://' || true)
+opening_url=$(wall_url "$default_wall")
 opening_says=(
-  "<link rel=\"preload\" href=\"wallpapers/$default_wall.webp\""
-  "<source srcset=\"wallpapers/$default_wall.webp\" type=\"image/webp\"><img src=\"wallpapers/$default_wall.jpg\""
-  "src=\"wallpapers/thumbs/$default_wall.jpg\""
+  "<link rel=\"preload\" href=\"wallpapers/$opening_url.webp\""
+  "<img class=\"layer on\" src=\"wallpapers/$opening_url.webp\""
+  "src=\"wallpapers/thumbs/$opening_url.webp\""
   "srcset=\"images/looks/$default_wall-light/desktop.webp\""
   "<img src=\"images/looks/$default_wall-dark/desktop.webp\""
-  "<b class=\"wall-said\">$(html "${wall_label[$default_wall]}")</b>"
+  "<b class=\"wall-said\">$(html "${wall_label[$default_wall]:-}")</b>"
   "<meta name=\"theme-color\" content=\"$opening_bg\">"
 )
 for said in "${opening_says[@]}"; do
   grep -qF "$said" "$here/site/index.html" ||
-    problem "site/index.html does not open on $default_wall, the first photo of tools/build-site's list: it lacks $said"
+    problem "site/index.html does not open on $default_wall, the first wallpaper of site/wallpapers/list: it lacks $said"
 done
-opening_over=", on Nova's desktop in the adaptive theme, over a photo of $(html "${wall_scene[$default_wall],}"), with the bar along the top\""
+opening_over=", on Nova's desktop in the adaptive theme, over $(html "${wall_scene[$default_wall]:-}"), with the bar along the top\""
 while IFS= read -r picture; do
   [[ $picture == *"src=\"images/looks/$default_wall-dark/"* && $picture == *"$opening_over"* ]] ||
-    problem "site/index.html does not open on $default_wall, the first photo of tools/build-site's list: $picture is not its look, or does not say so"
+    problem "site/index.html does not open on $default_wall, the first wallpaper of site/wallpapers/list: $picture is not its look, or does not say so"
 done < <(grep -oE '<img src="images/looks/[^>]*>' "$here/site/index.html")
 theme_script=$(part '/^<script src="init.js"><\/script>$/' 'init.js script in its <head>')
 preloads=$(part '/<link rel="preload" href="fonts\//' 'font preload')
@@ -959,45 +957,6 @@ $(relocate "$root" <<<"$footer")
 EOF
 done
 
-# Photo credits page, rendered from site/wallpapers/CREDITS.md when present.
-if [[ -f $here/site/wallpapers/CREDITS.md ]]; then
-  mkdir -p "$site/credits"
-  source[$site/credits/index.html]=site/wallpapers/CREDITS.md
-  credits_body=$(cmark-gfm --unsafe -e table -e autolink -e strikethrough -e tagfilter "$here/site/wallpapers/CREDITS.md" |
-    sed -e 's,^<table>,<div class="table"><table>,' -e 's,^</table>$,</table></div>,')
-  cat >"$site/credits/index.html" <<EOF
-<!doctype html>
-<html lang="en" data-theme="adaptive">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Photo credits · Nova</title>
-<meta name="description" content="Credits, sources and licences for the photographs on Nova's website and screenshots.">
-$theme_color
-$(relocate "../" <<<"$theme_script")
-$(relocate "../" <<<"$preloads")
-<link rel="icon" href="../favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../themes.css">
-<link rel="stylesheet" href="../style.css">
-</head>
-<body data-root="../">
-<a class="skip" href="#main">Skip to the page</a>
-$wordmark
-
-$(relocate "../" <<<"$header")
-
-<main class="doc credits-doc" id="main">
-$credits_body
-<p class="source"><a href="$github/blob/main/site/wallpapers/CREDITS.md">This list on GitHub</a></p>
-</main>
-
-$(relocate "../" <<<"$footer")
-<script src="../site.js" defer></script>
-</body>
-</html>
-EOF
-fi
-
 # The search index: a section of a page a row, its link from the site's
 # root, its page's title, its heading and its text.
 for name in "${pages[@]}"; do
@@ -1014,12 +973,18 @@ done | gawk -F '\t' '
 
 # ------------------------------------------------------------------ check
 
+# An address's path as the server reads it: each %XX the character it stands for.
+unescape() { # <path>
+  local path=${1//\\/\\\\}
+  printf '%b' "${path//%/\\x}"
+}
+
 # A link from a page of the site, followed as a browser would: to a file the
 # site has (a folder is its index.html), and to an id in it. Prints the
 # problem, if any.
 follow() { # <page> <url> <from>
   local page=$1 url=$2 from=$3 path frag='' target
-  path=${url%%#*}
+  path=$(unescape "${url%%#*}")
   [[ $url == *#* ]] && frag=${url#*#}
   if [[ -z $path ]]; then
     target=$page
@@ -1040,7 +1005,7 @@ while IFS= read -r page; do
   while IFS= read -r url; do
     [[ $url == *:* || $url == '#' ]] && continue # https:, mailto:
     follow "$page" "$url" "$from"
-  done < <(grep -oE ' (href|src|srcset|data-wall-webp|data-wall-jpg|data-thumb)="[^"]*"' "$page" | sed -E 's/^ [a-z-]+="(.*)"$/\1/')
+  done < <(grep -oE ' (href|src|srcset)="[^"]*"' "$page" | sed -E 's/^ [a-z-]+="(.*)"$/\1/')
   # Every picture with its size, so the page does not move as it comes.
   while IFS= read -r tag; do
     [[ $tag == *' width="'[0-9]* && $tag == *' height="'[0-9]* ]] || problem "$from: a picture without its width and height: $tag"
@@ -1091,7 +1056,7 @@ while IFS= read -r css; do
       data:*) ;;
       *:* | //*) problem "$from: url($url) loads from another site" ;;
       *)
-        target=$(realpath -m "$(dirname "$css")/${url%%[?#]*}")
+        target=$(realpath -m "$(dirname "$css")/$(unescape "${url%%[?#]*}")")
         [[ $target == "$site"/* && -f $target ]] || problem "$from: url($url) is no file of the site"
         ;;
     esac

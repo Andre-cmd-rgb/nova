@@ -117,10 +117,3 @@ kernel-modules-hook's two pacman hooks (https://github.com/saber-nyan/kernel-mod
 Unlicense), as Arch Linux's kernel-modules-hook 0.1.7-3 installs them, unmodified, are in
 this repository as a test's fixture (tests/unit/packaging/fixtures); the nova package
 depends on Arch's package and does not carry them.
-
-The website's background photographs (site/wallpapers) and the wallpapers shown in the
-documentation screenshots are CC0 1.0 (Public Domain Dedication) photographs from
-Wikimedia Commons (authors: Sam Ferrara, Vincent Guth, Milo McDowell, Giorgio
-Parravicini, Alex Wong, Sylwia Bartyzel, Justin Luebke, Johannes Plenio, Robert
-Magnusson, Teddy Kelley, Christopher Burns, Kimon Maritz); full source URLs and dates
-are recorded in site/wallpapers/CREDITS.md.

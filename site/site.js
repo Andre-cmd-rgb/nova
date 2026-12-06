@@ -1,5 +1,5 @@
-// The site's moving parts, each only where its page has it: the photos and
-// themes of the landing page, the theme picker, the docs' search, the tabs,
+// The site's moving parts, each only where its page has it: the wallpapers
+// and themes of the landing page, the theme picker, the docs' search, the tabs,
 // the copy buttons, what eases in as it comes into view, and the headings
 // followed beside a doc. Every page reads and works without this; it adds to it.
 "use strict"
@@ -9,7 +9,7 @@ const reduced = matchMedia("(prefers-reduced-motion: reduce)")
 const lightScheme = matchMedia("(prefers-color-scheme: light)")
 const base = document.body.dataset.root || ""
 
-// ------------------------------------------------------- photos and themes
+// --------------------------------------------------- wallpapers and themes
 
 const themeColor = document.querySelector('meta[name="theme-color"]')
 const radios = () => document.querySelectorAll('[role="radio"][data-theme]')
@@ -17,8 +17,8 @@ const known = new Set(Array.from(document.querySelectorAll(".theme-list [data-th
 const current = () => known.has(root.dataset.theme) ? root.dataset.theme : "adaptive"
 const listeners = []
 
-// The photos: links to each, made the buttons of a radio group. The first is
-// the one the page opens on.
+// The wallpapers: links to each, made the buttons of a radio group. The
+// first is the one the page opens on.
 const walls = Array.from(document.querySelectorAll(".wall[data-wallpaper]"))
 const wallOf = new Map(walls.map(wall => [wall.dataset.wallpaper, wall]))
 const opening = walls.length ? walls[0].dataset.wallpaper : ""
@@ -33,8 +33,9 @@ for (const shot of shots) { shot.setAttribute("role", "button"); shot.setAttribu
 const shotOf = new Map(shots.map(shot => [shot.dataset.for, shot]))
 
 // A picture shown in place of another: the next is loaded in a layer on top,
-// and faded in once it has come. The layer is the <img> or <picture> given.
-function fade(layer, src, { webp, alt } = {}) {
+// and faded in once it has come. The layer is the <img> or <picture> given;
+// a <picture>'s <source> (the light look's) gives way to the src given.
+function fade(layer, src, { alt } = {}) {
   if (!layer) return
   const box = layer.parentElement
   const now = box.querySelector(".layer.on") || layer
@@ -52,8 +53,7 @@ function fade(layer, src, { webp, alt } = {}) {
   // On top of the one it replaces, so that the two cross.
   box.append(next)
   const nextImg = img(next)
-  const source = next.querySelector("source")
-  if (source) { if (webp) source.srcset = webp; else source.remove() }
+  for (const source of next.querySelectorAll("source")) source.remove()
   nextImg.loading = "eager"
   nextImg.alt = ""
   const swap = () => {
@@ -67,22 +67,23 @@ function fade(layer, src, { webp, alt } = {}) {
   if (nextImg.complete && nextImg.naturalWidth) swap()
 }
 
-// The palette of the photo picked, as `nova theme palette` gave it: the
-// opening photo's light one where the visitor's system is light.
+// The palette of the wallpaper picked, as `nova theme palette` gave it: the
+// opening wallpaper's light one where the visitor's system is light.
 function paletteOf(wall) {
   const own = wall.dataset.wallpaper === opening && lightScheme.matches && wall.dataset.paletteLight
   return (own || wall.dataset.palette || "").split(" ")
 }
 
-const heroPhoto = document.querySelector(".hero-photo .layer")
+const heroWall = document.querySelector(".hero-wall .layer")
 const stageGlow = document.querySelector(".glow .layer")
 const themeShot = document.getElementById("theme-shot")
 
 // The pictures of Nova: each a scene's windows and bar, a layer over the
-// page's own photo (style.css), in the look the page is in. A look is the
-// adaptive theme over the photo picked, the opening one dark or light as the
-// visitor's system is, or a fixed theme that has layers of its own (its
-// button's data-look); any other fixed theme leaves them in the photo's.
+// page's own copy of the wallpaper (style.css), in the look the page is in. A
+// look is the adaptive theme over the wallpaper picked, the opening one dark
+// or light as the visitor's system is, or a fixed theme that has layers of
+// its own (its button's data-look, its layers in images/looks/theme-<it>);
+// any other fixed theme leaves them in the wallpaper's.
 const lookThemes = new Set(Array.from(document.querySelectorAll(".theme-list [data-theme][data-look]"), button => button.dataset.theme))
 const looks = Array.from(document.querySelectorAll(".look[data-scene]")).filter(look => !look.contains(themeShot))
 const labelOf = theme => ((document.querySelector(`.theme-list [data-theme="${theme}"]`) || {}).textContent || theme).trim()
@@ -97,16 +98,15 @@ function adaptiveLook() {
     wall
   }
 }
-const themeLook = theme => ({ key: theme, words: `the ${labelOf(theme)} theme`, wall: wallOf.get(picked()) })
+const themeLook = theme => ({ key: `theme-${theme}`, words: `the ${labelOf(theme)} theme`, wall: wallOf.get(picked()) })
 const lookNow = () => current() !== "adaptive" && lookThemes.has(current()) ? themeLook(current()) : adaptiveLook()
 
 // A scene's layer in a look, and what it shows: first what is open, then
-// the look and the photo.
+// the look and the wallpaper.
 function lookPicture(picture, look) {
-  const shows = look.wall.dataset.shows.charAt(0).toLowerCase() + look.wall.dataset.shows.slice(1)
   return {
     src: `images/looks/${look.key}/${picture.dataset.scene}.webp`,
-    alt: `${picture.dataset.open}, on Nova's desktop in ${look.words}, over a photo of ${shows}, with the bar along the top`
+    alt: `${picture.dataset.open}, on Nova's desktop in ${look.words}, over ${look.wall.dataset.shows}, with the bar along the top`
   }
 }
 
@@ -137,7 +137,7 @@ function showLooks() {
 }
 
 const palettes = Array.from(document.querySelectorAll(".palette"))
-// One list of swatches, filled from the photo picked.
+// One list of swatches, filled from the wallpaper picked.
 const palette = palettes[0]
 for (const extra of palettes.slice(1)) extra.remove()
 
@@ -150,8 +150,8 @@ function showWallpaper() {
     each.setAttribute("aria-checked", String(on && adaptive))
     each.tabIndex = on ? 0 : -1
   }
-  fade(heroPhoto, wall.dataset.wallJpg, { webp: wall.dataset.wallWebp })
-  fade(stageGlow, wall.dataset.thumb)
+  fade(heroWall, wall.getAttribute("href"))
+  fade(stageGlow, wall.querySelector("img").getAttribute("src"))
   showLooks()
   if (palette) {
     const colors = paletteOf(wall)
@@ -166,9 +166,10 @@ function showWallpaper() {
 }
 
 // The big picture of the themes: Nova in the theme picked, where it was
-// photographed in it (the adaptive theme over the photo picked, or a fixed
-// theme in its own layer over it, or else its whole picture), and else in the
-// adaptive theme over the photo, as the other pictures of Nova then are.
+// taken in it (the adaptive theme over the wallpaper picked, or a fixed
+// theme in its own layer over it, or else its whole picture, over its own
+// wallpaper), and else in the adaptive theme over the wallpaper picked, as
+// the other pictures of Nova then are.
 function showThemeShot(theme) {
   const stage = themeShot && themeShot.closest(".look")
   if (!stage || !wallOf.size) return
@@ -179,7 +180,7 @@ function showThemeShot(theme) {
   const look = theme === "adaptive" ? adaptiveLook() : lookThemes.has(theme) ? themeLook(theme) : null
   const desktop = look ? lookPicture(stage, look) : {
     src: shot.getAttribute("href"),
-    alt: `Nova in the ${shot.dataset.label} theme: a terminal and Settings at Appearance over a photo, with the bar along the top`
+    alt: `Nova in the ${shot.dataset.label} theme: a terminal and Settings at Appearance over the theme's own wallpaper, with the bar along the top`
   }
   place(stage, desktop.src, desktop.alt)
   for (const said of document.querySelectorAll(".shot-said")) said.textContent = shot.dataset.label
@@ -195,7 +196,7 @@ function show(theme) {
   for (const said of document.querySelectorAll(".theme-said")) {
     said.textContent = theme === "adaptive"
       ? "Nova's adaptive theme takes its colors from your background, for the bar, the terminal and the apps at once. This page wears it too."
-      : `This page wears ${labelOf(theme)}, one of Nova's fixed themes. A photo puts it back in the adaptive theme.`
+      : `This page wears ${labelOf(theme)}, one of Nova's fixed themes. Picking a wallpaper puts it back in the adaptive theme.`
   }
   showWallpaper()
   showThemeShot(theme)
@@ -218,7 +219,7 @@ function spread(from, change) {
 }
 
 // A theme picked, kept for the next page and visit. A fixed theme leaves the
-// photo where it is: the adaptive theme picked again takes its colors again.
+// wallpaper where it is: the adaptive theme picked again takes its colors again.
 function pick(theme, from) {
   if (!known.has(theme)) return
   try { localStorage.setItem("nova-theme", theme) } catch (blocked) { }
@@ -226,8 +227,8 @@ function pick(theme, from) {
   spread(from, () => show(theme))
 }
 
-// A photo picked: Nova over it, in the adaptive theme, and the page in its
-// colors.
+// A wallpaper picked: Nova over it, in the adaptive theme, and the page in
+// its colors.
 function pickWallpaper(name, from) {
   if (!wallOf.has(name)) return
   try {
@@ -241,7 +242,7 @@ function pickWallpaper(name, from) {
 show(current())
 lightScheme.addEventListener("change", () => show(current()))
 
-// A photo or a theme chosen, by a click or from the keyboard.
+// A wallpaper or a theme chosen, by a click or from the keyboard.
 function choose(el) {
   if (el.matches(".wall[data-wallpaper]")) return pickWallpaper(el.dataset.wallpaper, el)
   if (el.dataset.theme) return pick(el.dataset.theme, el)
@@ -258,7 +259,7 @@ document.addEventListener("click", event => {
 
 // The arrows move along a group of radios, as in any radio group, choosing
 // as they go (with no click, which in the header's picker would close it);
-// Space and Return pick a photo or a theme picture, as on a button.
+// Space and Return pick a wallpaper or a theme picture, as on a button.
 document.addEventListener("keydown", event => {
   const target = event.target.closest ? event.target : null
   if (!target) return
@@ -305,7 +306,7 @@ if (opener && list) {
   })
 }
 
-// On the landing page the header stands on the photo until the page moves.
+// On the landing page the header stands on the wallpaper until the page moves.
 if (document.body.classList.contains("landing")) {
   let queued = false
   const mark = () => { queued = false; root.classList.toggle("scrolled", scrollY > 24) }
