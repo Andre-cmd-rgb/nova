@@ -49,10 +49,21 @@
 # doing; then in one with them. Until the extension is in, the ads load, and
 # the page loads again, for a minute at most.
 #
+# Then the menu, in that Chrome, driven over its DevTools protocol on a
+# pipe: the number it shows against what the page saw blocked; the theme's
+# toolbar color, from a policy nova-browser-theme writes, reaching it; the
+# extension's service worker and menu unable to fetch anything; its switch
+# turned off for nova-check.test, after which the page's ads load and its
+# boxes show while another site's stay blocked, and stay so after a restart
+# and after an update to a next version (built from a copy of the sources
+# with the version moved on); the switch on again; and Measure, which must
+# give two load times, let the ads through for the one without blocking,
+# and leave no rule behind.
+#
 # Needs google-chrome-stable (or --chrome), bwrap, python3, jq, openssl and
 # the build's tools; nothing runs as root and nothing of the computer's
-# Chrome is read or changed. --keep keeps Chrome's logs, the server's and
-# the reports.
+# Chrome is read or changed. --keep keeps Chrome's logs, the server's, the
+# reports and the profile's copies of the extension.
 set -euo pipefail
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
@@ -81,6 +92,7 @@ finish() {
   if [[ -n $keep ]]; then
     mkdir -p "$keep"
     cp "$work"/*.log "$work"/report*.json "$keep/" 2>/dev/null || true
+    cp -r "$work/profile-with/Default/Extensions" "$keep/" 2>/dev/null || true
     cp "$work/profile-with/Default/Preferences" "$keep/preferences.json" 2>/dev/null || true
   fi
   rm -rf "$work"
@@ -88,6 +100,13 @@ finish() {
 trap finish EXIT
 
 "$here/src/adblock/build" "$work/build" ${rules:+"$rules"} 2>"$work/build.log" || { cat "$work/build.log" >&2; die "the build failed"; }
+# The next version, for the update: the same sources with the version moved
+# on, built by a copy of the build, which takes everything from beside it.
+mkdir -p "$work/src"
+cp -r "$here/src/adblock" "$work/src/"
+jq --indent 2 '.version |= (split(".") | if length < 4 then . + ["9"] else .[3] |= (tonumber + 1 | tostring) end | join("."))' "$here/src/adblock/extension/manifest.json" >"$work/src/adblock/extension/manifest.json"
+"$work/src/adblock/build" "$work/next" "${rules:-${CARGO_TARGET_DIR:-$here/target}/release/nova-adblock-rules}" 2>>"$work/build.log" ||
+  { cat "$work/build.log" >&2; die "the next version's build failed"; }
 id=$(jq -r '.ExtensionSettings | keys[0]' "$work/build/policy.json")
 generic='.content_scripts[] | select(.css == ["hiding/generic.css"])'
 exempt=$(jq -r "$generic | .exclude_matches[0] // empty" "$work/build/extension/manifest.json")
@@ -190,6 +209,11 @@ EOF
 mkdir -p "$work/managed" "$work/adblock" "$work/none"
 cp "$work/build/policy.json" "$work/managed/nova-adblock.json"
 cp "$here/data/browser/nova-first-run.json" "$work/managed/"
+# The theme's toolbar color, as nova-browser-theme writes it: a dark one,
+# which the extension's star and menu must follow.
+mkdir -p "$work/theme"
+echo 21,25,38 >"$work/theme/chromium.theme"
+NOVA_BROWSER_THEME_SOURCE=$work/theme/chromium.theme NOVA_BROWSER_POLICY_DIRS=$work/managed "$here/data/browser/nova-browser-theme"
 cp "$work/build/nova-adblock.crx" "$work/build/updates.xml" "$work/adblock/"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 \
   -subj /CN=nova-check.test -keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null
@@ -250,7 +274,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with open(os.path.join(work, "server.log"), "a") as log:
             log.write(f"{host}{self.path}\n")
         path = self.path.split("?")[0]
-        if host == "nova-check.test" and path == "/":
+        if host in ("nova-check.test", "elsewhere.test") and path == "/":
             self.reply(PAGE, "text/html")
         elif "nf=" in self.path:
             self.reply(FRAME, "text/html")
@@ -264,8 +288,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         # Chrome's own requests reach this server too (all names lead here):
         # only the page's reports are kept.
-        name = {"/report?with": "with", "/report?without": "without"}.get(self.path)
-        if self.headers.get("Host", "") == "nova-check.test" and name:
+        name = self.path.removeprefix("/report?")
+        if self.headers.get("Host", "") in ("nova-check.test", "elsewhere.test") and name.isalpha():
             with open(os.path.join(work, "report.part"), "wb") as report:
                 report.write(body)
             os.replace(os.path.join(work, "report.part"), os.path.join(work, f"report-{name}.json"))
@@ -378,31 +402,319 @@ Promise.all([...tests.map(load), framed]).then(got => {
 open(f"{work}/page.html", "w").write(page)
 EOF
 
-cat >"$work/inside" <<'EOF'
-set -euo pipefail
-work=$1 chrome=$2 run=$3
-python3 -I "$work/server.py" "$work" & server=$!
-trap 'kill $server ${browser:-} 2>/dev/null; wait 2>/dev/null' EXIT
-"$chrome" --headless=new --user-data-dir="$work/profile-$run" --disable-gpu --no-first-run \
-  --host-resolver-rules='MAP * 127.0.0.1:8137' --ignore-certificate-errors \
-  --enable-logging=stderr "https://nova-check.test/?run=$run" >"$work/chrome-$run.log" 2>&1 & browser=$!
-for ((i = 0; i < 90; i++)); do
-  [[ -s $work/report-$run.json ]] && break
-  sleep 1
-done
+# The driver, inside the sandbox: the server, and Chrome driven over its
+# DevTools protocol on a pipe (--remote-debugging-pipe: no port, nothing
+# to connect to from outside). "without" and "with" open the page and wait
+# for its report. "with" then goes on to the menu, as a user would, in the
+# same profile: the real menu (chrome.action.openPopup, which a policy
+# installed extension may call), its count against what the page saw
+# blocked, its switch turned off (the page's ads load and its boxes show;
+# another site's are still blocked), the state after a restart and after
+# an update to the next version, the switch on again, Measure, and that
+# neither the service worker nor the menu can send anything. Each page's
+# report is report-<name>.json; the menu's findings, a line each with
+# "ok" or "FAIL", are menu.log.
+cat >"$work/drive.py" <<'EOF'
+import json, os, select, signal, subprocess, sys, time
+
+work, chrome, run = sys.argv[1:4]
+ext = sys.argv[4] if len(sys.argv) > 4 else ""
+server = subprocess.Popen([sys.executable, "-I", f"{work}/server.py", work])
+log = open(f"{work}/chrome-{run}.log", "ab")
+menu = open(f"{work}/menu.log", "a")
+
+
+class Chrome:
+    def __init__(self, url, *extra):
+        cmd_r, cmd_w = os.pipe()
+        out_r, out_w = os.pipe()
+        args = [chrome, "--headless=new", f"--user-data-dir={work}/profile-{run}", "--disable-gpu", "--no-first-run",
+                "--host-resolver-rules=MAP * 127.0.0.1:8137", "--ignore-certificate-errors", "--enable-logging=stderr",
+                "--remote-debugging-pipe", *extra, url]
+        # Chrome reads the protocol on fd 3 and writes it on fd 4.
+        self.proc = subprocess.Popen(["bash", "-c", f'exec 3<&{cmd_r} 4>&{out_w} {cmd_r}<&- {out_w}>&-; exec "$@"', "bash", *args],
+                                     pass_fds=(cmd_r, out_w), stdout=log, stderr=log)
+        os.close(cmd_r)
+        os.close(out_w)
+        self.w, self.r, self.n, self.buf = cmd_w, out_r, 0, b""
+
+    def send(self, method, params=None, session=None, timeout=60):
+        self.n += 1
+        msg = {"id": self.n, "method": method, "params": params or {}}
+        if session:
+            msg["sessionId"] = session
+        os.write(self.w, json.dumps(msg).encode() + b"\0")
+        end = time.time() + timeout
+        while True:
+            while b"\0" not in self.buf:
+                if not select.select([self.r], [], [], max(0, end - time.time()))[0]:
+                    raise TimeoutError(method)
+                chunk = os.read(self.r, 1 << 20)
+                if not chunk:
+                    raise EOFError(method)
+                self.buf += chunk
+            raw, self.buf = self.buf.split(b"\0", 1)
+            reply = json.loads(raw)
+            if reply.get("id") == self.n:
+                if "error" in reply:
+                    raise RuntimeError(f"{method}: {reply['error']}")
+                return reply["result"]
+
+    def targets(self):
+        return self.send("Target.getTargets")["targetInfos"]
+
+    def target(self, test, wait=30):
+        end = time.time() + wait
+        while time.time() < end:
+            for t in self.targets():
+                if test(t):
+                    return self.send("Target.attachToTarget", {"targetId": t["targetId"], "flatten": True})["sessionId"]
+            time.sleep(0.25)
+        raise TimeoutError("no such target")
+
+    def eval(self, session, expression, timeout=60):
+        r = self.send("Runtime.evaluate", {"expression": expression, "awaitPromise": True, "returnByValue": True}, session, timeout)
+        if "exceptionDetails" in r:
+            raise RuntimeError(r["exceptionDetails"].get("exception", {}).get("description") or r["exceptionDetails"]["text"])
+        return r["result"].get("value")
+
+    def close(self):
+        try:
+            self.send("Browser.close", timeout=10)
+            self.proc.wait(15)
+        except Exception:
+            self.proc.kill()
+            self.proc.wait()
+        os.close(self.w)
+        os.close(self.r)
+
+
+def report(name, wait=90):
+    path = f"{work}/report-{name}.json"
+    end = time.time() + wait
+    while time.time() < end:
+        if os.path.exists(path) and os.path.getsize(path):
+            return json.load(open(path))
+        time.sleep(0.25)
+    raise TimeoutError(f"no report {name} in {wait} s")
+
+
+def say(ok, what):
+    menu.write(f"{'ok  ' if ok else 'FAIL'}  {what}\n")
+    menu.flush()
+    return ok
+
+
+def page(c):
+    return c.target(lambda t: t["type"] == "page" and t["url"].startswith(("https://nova-check.test/", "https://elsewhere.test/")))
+
+
+def worker(c):
+    return c.target(lambda t: t["type"] == "service_worker" and t["url"] == f"chrome-extension://{ext}/background.js")
+
+
+def visit(c, url, name):
+    """The tab sent to <url>, whose page reports as <name>."""
+    c.eval(page(c), f"location.href = {json.dumps(url)}; 0")
+    return report(name)
+
+
+def popup(c):
+    """The menu, opened as a click on the star opens it."""
+    # One menu at a time: Chrome refuses to open another while one closes.
+    for attempt in range(20):
+        open_ = [t for t in c.targets() if t["url"].endswith("/popup.html")]
+        for t in open_:
+            c.send("Target.closeTarget", {"targetId": t["targetId"]})
+        if not open_:
+            try:
+                c.eval(worker(c), "chrome.action.openPopup().then(() => 0)")
+                break
+            except RuntimeError:
+                pass
+        time.sleep(0.5)
+    s = c.target(lambda t: t["url"] == f"chrome-extension://{ext}/popup.html")
+    # Ready once it says the site's state: its switch works from then on.
+    if not until(c, s, "document.getElementById('status').textContent !== ''", 15):
+        raise TimeoutError("the menu says nothing")
+    return s
+
+
+def text(c, s, id):
+    return c.eval(s, f"document.getElementById({json.dumps(id)}).textContent")
+
+
+def until(c, s, expression, wait=30):
+    end = time.time() + wait
+    while time.time() < end:
+        try:
+            if c.eval(s, expression):
+                return True
+        except RuntimeError:
+            pass  # the menu reloading
+        time.sleep(0.25)
+    return False
+
+
+def flip(c, name):
+    """The page reporting as <name>, the menu's switch, and the page as the
+    switch reloads it."""
+    visit(c, f"https://nova-check.test/?run={name}", name)
+    os.remove(f"{work}/report-{name}.json")
+    s = popup(c)
+    c.eval(s, "document.getElementById('switch').click(); 0")
+    return report(name)
+
+
+def main():
+    if run != "with":
+        c = Chrome(f"https://nova-check.test/?run={run}")
+        report(run)
+        return c.close()
+    c = Chrome("https://nova-check.test/?run=with")
+    report("with")
+    # The count: the menu's number is what the page saw blocked.
+    seen = visit(c, "https://nova-check.test/?run=counted", "counted")
+    blocked = sum(r["got"] == "blocked" for r in seen["results"])
+    s = popup(c)
+    ok = until(c, s, f"document.getElementById('count').dataset.n === '{blocked}'", 10)
+    say(ok, f"the menu counts {text(c, s, 'count')} {text(c, s, 'count-label')} (the page saw {blocked})")
+    say(text(c, s, "site") == "nova-check.test", f"the menu names the site: {text(c, s, 'site')}")
+    # Nothing goes out: neither the worker nor the menu may connect anywhere.
+    for who, session in (("service worker", worker(c)), ("menu", s)):
+        got = c.eval(session, "Promise.race([fetch('https://nova-check.test/csp-probe').then(() => 'sent', () => 'refused'),"
+                              " new Promise(r => setTimeout(() => r('no answer'), 5000))])")
+        say(got == "refused", f"the {who} cannot fetch: {got}")
+    # Off on this site, then another site, then a restart.
+    flip(c, "off")
+    s = popup(c)
+    say(until(c, s, "document.getElementById('status').textContent === 'Off on this site'", 10),
+        f"the menu says: {text(c, s, 'status')}")
+    visit(c, "https://elsewhere.test/?run=elsewhere", "elsewhere")
+    c.close()
+    c = Chrome("https://nova-check.test/?run=restarted")
+    report("restarted")
+    # Nova's theme reaches the extension: the policy's dark toolbar, which
+    # Chrome hands the extension once it knows its schema (after the start
+    # that installed it, here).
+    s = popup(c)
+    theme = c.eval(s, "[document.documentElement.className, getComputedStyle(document.documentElement).getPropertyValue('--toolbar')].join(' ')")
+    managed = c.eval(worker(c), "chrome.storage.managed.get(null).then(JSON.stringify)")
+    say(theme == "themed dark #151926", f"the menu takes the toolbar's color from the theme's policy: {theme} (managed storage: {managed})")
+    c.close()
+    # An update to the next version, which wipes what the extension
+    # registered: the worker registers off.css again.
+    os.replace(f"{work}/next/nova-adblock.crx", f"{work}/adblock/nova-adblock.crx")
+    os.replace(f"{work}/next/updates.xml", f"{work}/adblock/updates.xml")
+    want = json.load(open(f"{work}/next/extension/manifest.json"))["version"]
+    # Chrome looks for updates at its start, unless it looked a short while
+    # ago, as at the install above; then every five hours. Here every 5 s.
+    # It installs what it found once the extension is idle, or at its next
+    # start: here the next start, as nothing may hold the extension busy
+    # (a debugger attached to it does) while it waits.
+    c = Chrome("about:blank", "--extensions-update-frequency=5")
+    end = time.time() + 120
+    while time.time() < end and not os.path.exists(f"{work}/profile-with/Default/Extensions/{ext}/{want}_0/manifest.json"):
+        time.sleep(1)
+    c.close()
+    c = Chrome("about:blank")
+    end, version = time.time() + 60, ""
+    while time.time() < end and version != want:
+        try:
+            version = c.eval(worker(c), "chrome.runtime.getManifest().version")
+        except Exception:
+            time.sleep(1)
+    say(version == want, f"Chrome took the update to {want}: {version or 'no'}")
+    say(until(c, worker(c), "chrome.scripting.getRegisteredContentScripts().then(s => s.some(x => x.id === 'off'))", 20),
+        "the switch's stylesheet is registered again after the update")
+    c.send("Target.createTarget", {"url": "https://nova-check.test/?run=updated"})
+    report("updated")
+    # On again, and Measure.
+    flip(c, "again")
+    s = popup(c)
+    ads = lambda: sum("googlesyndication.com" in line for line in open(f"{work}/server.log"))
+    before = ads()
+    c.eval(s, "document.getElementById('measure').click(); 0")
+    ok = until(c, s, "!document.getElementById('speed-after').hidden", 90)
+    w, wo = text(c, s, "with"), text(c, s, "without")
+    say(ok and w.endswith(" s") and wo.endswith(" s"), f"Measure: {w or '-'} with blocking, {wo or '-'} without; {text(c, s, 'result') or '-'}")
+    say(ads() > before, "Measure's load without blocking let the ads through")
+    say(c.eval(worker(c), "chrome.declarativeNetRequest.getSessionRules().then(r => r.length)") == 0,
+        "Measure leaves no rule letting the tab's requests through")
+    c.close()
+
+
+try:
+    main()
+except Exception as e:
+    say(False, f"the menu's check stopped: {type(e).__name__}: {e}")
+finally:
+    server.terminate()
 EOF
 
 # open_page <run> <policies> <ad blocker's files>: the page in a Chrome with a
 # home and runtime folder of its own, no network but the sandbox's, no
 # D-Bus, no devices but the basic ones (no GPU, so the NVIDIA card sleeps),
-# and the given folders in place of the computer's.
+# and the given folders in place of the computer's. The ad blocker's is
+# writable inside, where the driver puts the next version.
 open_page() {
   env -i HOME="$work/profile-$1" PATH=/usr/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="$work" \
     bwrap --dev-bind / / --dev /dev --tmpfs /dev/shm \
     --tmpfs /etc/opt/chrome/policies --ro-bind "$2" /etc/opt/chrome/policies/managed \
-    --tmpfs /usr/share/nova --ro-bind "$3" /usr/share/nova/browser/adblock \
-    --tmpfs /run/dbus --unshare-net --unshare-pid --die-with-parent -- bash "$work/inside" "$work" "$chrome" "$1"
+    --tmpfs /usr/share/nova --bind "$3" /usr/share/nova/browser/adblock \
+    --tmpfs /run/dbus --unshare-net --unshare-pid --die-with-parent -- \
+    python3 -I "$work/drive.py" "$work" "$chrome" "$1" "$id"
   [[ -s $work/report-$1.json ]] || die "no report from the page $1 the extension in 90 seconds (Chrome's log: --keep)"
+}
+
+failed=0
+# open_ok <report> <what>: every request of the page loaded, every box showed.
+open_ok() {
+  if jq -e '[(.results[] | .got == "loaded"), (.elements[]), (.frames[] == true)] | all' "$work/report-$1.json" >/dev/null 2>&1; then
+    printf 'ok    %s: every request loads, every box shows\n' "$2"
+  else
+    printf 'FAIL  %s: not all of it loads and shows\n' "$2"
+    jq -r '(.results[]? | select(.got != "loaded") | "  \(.url)"), (.elements + .frames | to_entries[]? | select(.value != true) | "  the box \(.key)")' \
+      "$work/report-$1.json" 2>/dev/null
+    failed=1
+  fi
+}
+# blocked_ok <report> <what>: the ads blocked, the page's own things not, the
+# boxes hidden where they must be.
+blocked_ok() {
+  local want got url what element shown frame
+  [[ -s $work/report-$1.json ]] || { printf 'FAIL  %s: no report\n' "$2"; failed=1; return; }
+  while IFS=$'\t' read -r want got url what; do
+    if [[ $want == block && $got == blocked ]] || [[ $want == load && $got == loaded ]] ||
+      [[ $want == stand-in && $got == stand-in ]]; then
+      printf 'ok    %-8s %s: %s\n' "$got" "$what" "$url"
+    else
+      printf 'FAIL  %-8s %s: %s (%s)\n' "$got" "$what" "$url" "$2"
+      failed=1
+    fi
+  done < <(jq -r '.results[] | [.want, .got, .url, .what] | @tsv' "$work/report-$1.json")
+  while IFS=$'\t' read -r element shown; do
+    want=shown
+    [[ $element == adsense || $element == div-gpt-ad || $element == generic-rule ]] && want=hidden
+    got=$([[ $shown == true ]] && echo shown || echo hidden)
+    if [[ $got == "$want" ]]; then
+      printf 'ok    %-8s the box %s\n' "$got" "$element"
+    else
+      printf 'FAIL  %-8s the box %s (%s)\n' "$got" "$element" "$2"
+      failed=1
+    fi
+  done < <(jq -r '.elements | to_entries[] | [.key, .value] | @tsv' "$work/report-$1.json")
+  [[ $1 == elsewhere ]] && return # its frames are nova-check.test's, which is off then
+  while read -r frame want url; do
+    [[ $url == page:* ]] && continue
+    got=$(jq -r --arg frame "$frame" '.frames[$frame] | if . == null then "missing" elif . then "shown" else "hidden" end' "$work/report-$1.json")
+    if [[ $got == "$want" ]]; then
+      printf 'ok    %-8s the box in a frame of %s\n' "$got" "$url"
+    else
+      printf 'FAIL  %-8s the box in a frame of %s (%s)\n' "$got" "$url" "$2"
+      failed=1
+    fi
+  done <"$work/frames"
 }
 
 # Without the extension all of it loads and shows, or the check proves nothing.
@@ -417,38 +729,16 @@ printf 'without    all %s requests load, every box shows\n' "$(jq '.results | le
 open_page with "$work/managed" "$work/adblock"
 installed=$(find "$work/profile-with" -path "*/Extensions/$id/*/manifest.json" -printf '%h\n' 2>/dev/null | sed -n 1p)
 [[ -n $installed ]] || die "Chrome did not install the extension $id"
-printf 'installed  %s, version %s, from the policy\n' "$id" "$(jq -r .version "$installed/manifest.json")"
+printf 'installed  %s, from the policy\n' "$id"
 printf 'page       loaded %s times before the rules took hold\n' "$(jq .attempt "$work/report-with.json")"
+blocked_ok with "the page"
 
-failed=0
-while IFS=$'\t' read -r want got url what; do
-  if [[ $want == block && $got == blocked ]] || [[ $want == load && $got == loaded ]] ||
-    [[ $want == stand-in && $got == stand-in ]]; then
-    printf 'ok    %-8s %s: %s\n' "$got" "$what" "$url"
-  else
-    printf 'FAIL  %-8s %s: %s\n' "$got" "$what" "$url"
-    failed=1
-  fi
-done < <(jq -r '.results[] | [.want, .got, .url, .what] | @tsv' "$work/report-with.json")
-while IFS=$'\t' read -r element shown; do
-  want=shown
-  [[ $element == adsense || $element == div-gpt-ad || $element == generic-rule ]] && want=hidden
-  got=$([[ $shown == true ]] && echo shown || echo hidden)
-  if [[ $got == "$want" ]]; then
-    printf 'ok    %-8s the box %s\n' "$got" "$element"
-  else
-    printf 'FAIL  %-8s the box %s\n' "$got" "$element"
-    failed=1
-  fi
-done < <(jq -r '.elements | to_entries[] | [.key, .value] | @tsv' "$work/report-with.json")
-while read -r frame want url; do
-  [[ $url == page:* ]] && continue
-  got=$(jq -r --arg frame "$frame" '.frames[$frame] | if . == null then "missing" elif . then "shown" else "hidden" end' "$work/report-with.json")
-  if [[ $got == "$want" ]]; then
-    printf 'ok    %-8s the box in a frame of %s\n' "$got" "$url"
-  else
-    printf 'FAIL  %-8s the box in a frame of %s\n' "$got" "$url"
-    failed=1
-  fi
-done <"$work/frames"
+echo '-- the menu'
+cat "$work/menu.log"
+grep -q '^FAIL' "$work/menu.log" && failed=1
+open_ok off "off on nova-check.test"
+blocked_ok elsewhere "another site, while nova-check.test is off"
+open_ok restarted "off on nova-check.test after a restart"
+open_ok updated "off on nova-check.test after an update"
+blocked_ok again "on again"
 exit "$failed"
