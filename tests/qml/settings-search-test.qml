@@ -21,8 +21,10 @@ import "lib"
 // pages' QML gives now. A page by its name and by its other words,
 // menu.jsonc's aliases. A page written later, as any page is written, is
 // found with no list kept for it, rows that may not show ranked after those
-// that do, and the rows a page's command lists. Pages that cannot be read
-// are still found by their names, read once. Then the window: a key that
+// that do, and the rows a page's command lists; a command whose answer its
+// page has handed over is not run again, and Keyboard Shortcuts hands its
+// list over. Pages that cannot be read are still found by their names,
+// read once. Then the window: a key that
 // types starts a search (not while a sheet is up), Up, Down and Return go
 // along what it found, Escape clears it and then closes; a result opens its
 // page scrolled to the row, lit a moment (a row of a framed group inside
@@ -116,10 +118,43 @@ ShellRoot {
     }
   }
 
+  // A page's command that notes each run of it in $HOME/<name>, and
+  // answers with a shortcut.
+  function noting(name) {
+    return ["sh", "-c", "echo ran >>\"$HOME/" + name + "\"; printf '%s' '" + test.closeWindow + "'"]
+  }
+
+  readonly property string closeWindow: '{"shortcuts":[{"section":"Windows","description":"Close window"}]}'
+
+  // One whose page's view hands over its command's answer before it reads.
+  Settings.SettingsIndex {
+    id: handed
+    menuFile: index.menuFile
+    reader: function () {
+      return { pages: { shortcuts: [] }, commands: { shortcuts: [test.noting("handed.runs")] } }
+    }
+  }
+
+  // One whose page's view hands it over while it waits behind another.
+  Settings.SettingsIndex {
+    id: waiting
+    menuFile: index.menuFile
+    reader: function () {
+      return { pages: {}, commands: { apps: [["sh", "-c", "sleep 0.5"]], shortcuts: [test.noting("waiting.runs")] } }
+    }
+  }
+
   FileView {
     id: pidFile
     printErrors: false
     blockAllReads: true
+  }
+
+  // What $HOME/<name> holds, "" for none.
+  function said(name) {
+    pidFile.path = test.home + "/" + name
+    pidFile.reload()
+    return pidFile.text() || ""
   }
 
   // The pids a command wrote to $HOME/<name>, once it has written all three.
@@ -461,8 +496,63 @@ Column {
     once.get()
     when(() => pids("passing.pids") !== "", () => {
       once.destroy()
-      ended("passing.pids", "a page's command still running as Settings unloads is stopped, with the commands it started", window)
+      ended("passing.pids", "a page's command still running as Settings unloads is stopped, with the commands it started", handedFirst)
     }, "a page's command runs")
+  }
+
+  // The answer a page's view handed over before the search read: its rows
+  // are there at once, and its command is not run.
+  function handedFirst() {
+    handed.told(test.noting("handed.runs"), test.closeWindow)
+    const read = handed.get()
+    same(read.pages.shortcuts.map(entry => entry.label + "|" + entry.section), ["Close window|Windows"],
+      "the rows of an answer a page's view handed over are there as the search reads")
+    waiter.stays(() => said("handed.runs") === "", "and its command is not run again", handedWaiting)
+  }
+
+  // Handed over while it waits behind another command: taken at once, and
+  // not run once that one is done.
+  function handedWaiting() {
+    const read = waiting.get()
+    same(read.pages.shortcuts, undefined, "a command that waits behind another has no rows yet")
+    waiting.told(test.noting("waiting.runs"), test.closeWindow)
+    same((read.pages.shortcuts || []).map(entry => entry.label), ["Close window"], "its page's view's answer is taken at once")
+    when(() => !waiting.lister.running && waiting.asking.length === 0, () => {
+      waiter.stays(() => said("waiting.runs") === "", "and it is not run once the one before it is done", shortcutsHanded)
+    }, "the command before it is done")
+  }
+
+  // Settings' search, in the window.
+  function searchOf(panel) {
+    for (const part of panel.data) if (part && typeof part.told === "function") return part
+    return null
+  }
+
+  // Keyboard Shortcuts' view, on the page shown.
+  function shortcutsView() {
+    const queue = shownPage() ? [shownPage()] : []
+    while (queue.length) {
+      const item = queue.shift()
+      if (item.searchCommand !== undefined && item.listing !== undefined) return item
+      for (const child of item.children) queue.push(child)
+    }
+    return null
+  }
+
+  // Keyboard Shortcuts hands the list it reads to the search, which finds
+  // its rows there.
+  function shortcutsHanded() {
+    stateFile.setText(state(0))
+    settings.open(JSON.stringify({ page: "shortcuts" }))
+    when(() => shortcutsView() !== null && shortcutsView().loaded, () => {
+      check(searchOf(settings).answers[JSON.stringify(["nova-shortcuts", "--json"])] !== undefined, "Keyboard Shortcuts hands the list it read to the search")
+      settings.query = "close window"
+      when(() => settings.found.rows.some(row => row.label === "Close window"), () => {
+        check(true, "which finds a shortcut by what it does")
+        settings.query = ""
+        window()
+      }, "the search finds a shortcut")
+    }, "Keyboard Shortcuts reads its list")
   }
 
   // ------------------------------------------------------------ the window

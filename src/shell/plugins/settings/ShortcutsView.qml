@@ -25,8 +25,12 @@ Column {
   spacing: Style.space(22)
 
   // Settings' search reads the shortcuts from the same answer, so that
-  // "close window" finds its row (SettingsSearch.js, rowsOf).
+  // "close window" finds its row (SettingsSearch.js, rowsOf): the page's
+  // own, handed over (answered), when it has read them first.
   property var searchCommand: ["nova-shortcuts", "--json"]
+  // The list read, as `nova shortcuts --json` printed it: <command> is
+  // searchCommand.
+  signal answered(var command, string answer)
   // `nova shortcuts --json`: { shortcuts, yours, file, changes, problem }.
   property var listing: ({ shortcuts: [], yours: [], changes: false, problem: "" })
   property bool loaded: false
@@ -94,7 +98,7 @@ Column {
 
   Process {
     id: reader
-    command: ["nova-shortcuts", "--json"]
+    command: root.searchCommand
     stdout: StdioCollector {
       id: readOut
       waitForEnd: true
@@ -105,6 +109,7 @@ Column {
         if (parsed && Array.isArray(parsed.shortcuts)) {
           root.listing = parsed
           root.loaded = true
+          root.answered(root.searchCommand, readOut.text)
         }
       } catch (e) {
         // A read that gives no list keeps what is shown.

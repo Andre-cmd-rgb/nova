@@ -13,9 +13,11 @@ import "../menu/MenuModel.js" as MenuModel
 // a search's first key), and kept while Settings is: nothing is read while
 // Settings is closed, when it is not loaded. A page that names a command for
 // its rows (searchCommand) has it run then, once, and its rows added as it
-// answers (grew()). It runs under coreutils' timeout, in a process group of
-// its own: one that has not answered in <patience> is stopped, with whatever
-// it started, and so is one still running when Settings unloads.
+// answers (grew()), unless its view has run it already and handed its answer
+// over (told(): Keyboard Shortcuts' list). It runs under coreutils' timeout,
+// in a process group of its own: one that has not answered in <patience> is
+// stopped, with whatever it started, and so is one still running when
+// Settings unloads.
 //
 // Should the pages not read (search-index.json missing or broken), the
 // search finds the pages by their names and other words alone, and says
@@ -78,9 +80,42 @@ QtObject {
     for (const id in found.pages) for (const entry of found.pages[id]) labels.push(entry.label, ...entry.words)
     read = { pages: found.pages, keywords: catalog ? Search.keywordsOf(catalog) : {}, forms: Search.capitalised(labels) }
     took = Math.max(1, Date.now() - started)
-    for (const id in found.commands || {}) for (const command of found.commands[id]) asking.push({ page: id, command: command })
+    // A command a view has answered already is not run again: its rows
+    // are there from the start.
+    for (const id in found.commands || {}) for (const command of found.commands[id]) {
+      const answer = answers[JSON.stringify(command)]
+      if (answer === undefined) asking.push({ page: id, command: command })
+      else read.pages[id] = (read.pages[id] || []).concat(Search.rowsOf(answer))
+    }
     ask()
     return read
+  }
+
+  // What the views heard their commands answer, by the command (as JSON).
+  property var answers: ({})
+
+  // A view that runs its page's command itself (searchCommand: Keyboard
+  // Shortcuts' list, as the page shows it) hands its answer here: the
+  // search takes its rows from it, rather than run the command again. One
+  // running already for the search is left to answer for itself, and a
+  // view's later answers (the list read again after a change) add nothing:
+  // what is searched is the labels, which a change of keys leaves as they
+  // are.
+  function told(command, answer) {
+    const key = JSON.stringify(command)
+    if (answers[key] !== undefined) return
+    answers[key] = String(answer)
+    const waiting = asking.findIndex(next => JSON.stringify(next.command) === key)
+    if (waiting >= 0) add(asking.splice(waiting, 1)[0].page, answers[key])
+  }
+
+  // <answer>'s rows (SettingsSearch.rowsOf()) added to <page>.
+  function add(page, answer) {
+    const rows = Search.rowsOf(answer)
+    if (rows.length > 0 && read) {
+      read.pages[page] = (read.pages[page] || []).concat(rows)
+      grew()
+    }
   }
 
   // A file's text, "" for one that is not there.
@@ -121,12 +156,7 @@ QtObject {
     }
     onExited: function (code) {
       heard = true
-      const rows = code === 0 ? Search.rowsOf(listed.text) : []
-      if (rows.length > 0 && settingsIndex.read) {
-        const pages = settingsIndex.read.pages
-        pages[page] = (pages[page] || []).concat(rows)
-        settingsIndex.grew()
-      }
+      if (code === 0) settingsIndex.add(page, listed.text)
       settingsIndex.ask()
     }
     onRunningChanged: if (!running && !heard) {

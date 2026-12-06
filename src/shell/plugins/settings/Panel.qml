@@ -1010,7 +1010,10 @@ Item {
     Page {
       id: p
       title: "Keyboard Shortcuts"
-      ShortcutsView { width: p.inner }
+      ShortcutsView {
+        width: p.inner
+        onAnswered: (command, answer) => searchIndex.told(command, answer)
+      }
     }
   }
 

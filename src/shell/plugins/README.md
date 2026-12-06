@@ -378,11 +378,14 @@ it runs names a command that lists them, as JSON with a `label` or a
 ["nova-shortcuts", "--json"]` on its view; it is run once, with the
 reading, and its rows added as it answers (it runs under `timeout`: one
 that has not answered in five seconds is stopped with whatever it started,
-as is one still running when Settings unloads). Should the pages not read
-at all, the search finds them by their names and other words, and says so
-once in the shell's log. A page's other words are its `settings.<page>`
-aliases in `menu.jsonc`, the very words the menu's search finds the page
-by: add one there, and both find it.
+as is one still running when Settings unloads). A view that runs the
+command itself, as Keyboard Shortcuts does for the list it shows, hands its
+answer over (its `answered` signal, to `SettingsIndex.told()`), and the
+search takes the rows from that rather than run the command again. Should
+the pages not read at all, the search finds them by their names and other
+words, and says so once in the shell's log. A page's other words are its
+`settings.<page>` aliases in `menu.jsonc`, the very words the menu's search
+finds the page by: add one there, and both find it.
 
 ### Welcome
 
