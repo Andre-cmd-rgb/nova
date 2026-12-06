@@ -46,16 +46,19 @@ impl Sandbox {
         }
         // vipsthumbnail <image> --size <WxH> --path <out>[options]: written
         // to <out>, as vips does, the [options] it is saved with (the
-        // picker's `[Q=82,strip]`) no part of the name, and the image noted
-        // in vipsthumbnail.log. The tests' photos are PPMs behind a PNG's
+        // picker's `[Q=82,strip]`) no part of the name, the image noted in
+        // vipsthumbnail.log, and the size and the image in
+        // vipsthumbnail-sizes.log. The tests' photos are PPMs behind a PNG's
         // signature (`ppm`), handed on without it; an SVG (the wordmark) is
         // a flat grey; anything else as it is.
         let vips = bin.join("vipsthumbnail");
         runnable(
             &vips,
             concat!(
-                "#!/bin/sh\nimage=$1\nwhile [ $# -gt 1 ]; do shift; done\nout=${1%%\\[*}\n",
+                "#!/bin/sh\nimage=$1\nsize=\nfor word; do [ \"$last\" != --size ] || size=$word; last=$word; done\n",
+                "while [ $# -gt 1 ]; do shift; done\nout=${1%%\\[*}\n",
                 "echo \"$image\" >>\"${0%/bin/*}/vipsthumbnail.log\"\n",
+                "echo \"$size $image\" >>\"${0%/bin/*}/vipsthumbnail-sizes.log\"\n",
                 "if [ \"$(head -c 8 \"$image\" | od -An -tx1 | tr -d ' \\n')\" = 89504e470d0a1a0a ]; then\n",
                 "  tail -c +9 \"$image\" >\"$out\"\n",
                 "elif grep -q '<svg' \"$image\"; then\n",
@@ -1772,7 +1775,7 @@ fn lists_novas_wallpapers_first_and_the_users_after() {
         .map(|row| row.split('\t').nth(2).unwrap())
         .collect();
     assert_eq!(origins, ["nova", "nova", "nova", "user", "user"]);
-    assert!(rows.lines().all(|row| row.split('\t').count() == 4));
+    assert!(rows.lines().all(|row| row.split('\t').count() == 5));
     // Each with a thumbnail in Nova's state folder, never the picture
     // itself, which the shell would decode.
     let thumbnails = s.state().join("thumbnails");
@@ -1837,6 +1840,141 @@ fn a_thumbnail_is_made_once_kept_in_novas_state_folder_and_used_again() {
         .filter(|n| n.starts_with("sample."))
         .collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+/// The fields of the row `bg list --thumbnails` gave for <image>.
+fn row_of(rows: &str, image: &Path) -> Vec<String> {
+    rows.lines()
+        .find(|row| row.starts_with(&format!("{}\t", image.display())))
+        .map(|row| row.split('\t').map(str::to_owned).collect())
+        .unwrap_or_else(|| panic!("no row for {} in {rows}", image.display()))
+}
+
+// Settings' tiles decoded the pickers' 1536x864 thumbnail, five times the
+// pixels a tile shows on a 2x screen, 57 megapixels for 43 tiles at each
+// open. A tile has its own, 640x360, drawn in the sandbox from the
+// thumbnail, never from the picture again, and kept beside it.
+#[test]
+fn a_backgrounds_tile_is_drawn_from_its_thumbnail_at_a_tiles_size() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let sea = s.root.join("home/Pictures/Wallpapers/sea.jpg");
+    fs::create_dir_all(sea.parent().unwrap()).unwrap();
+    fs::write(&sea, jpeg("the sea")).unwrap();
+
+    let fields = row_of(&s.ok(&["bg", "list", "--thumbnails"]), &sea);
+    let (thumbnail, tile) = (Path::new(&fields[1]), Path::new(&fields[4]));
+    assert_eq!(tile.parent(), Some(s.state().join("thumbnails").as_path()));
+    assert_eq!(
+        tile.file_name().unwrap().to_str().unwrap(),
+        thumbnail
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .replace(".jpg", ".tile.jpg")
+    );
+    assert!(!fs::symlink_metadata(tile).unwrap().is_symlink());
+    assert_eq!(fs::read(tile).unwrap(), jpeg("the sea"));
+    // The sea drawn once, at the pickers' size; its tile from that, at a
+    // tile's.
+    let sizes = s.log("vipsthumbnail-sizes");
+    let drawn: Vec<&str> = sizes
+        .lines()
+        .filter(|line| line.ends_with(&format!(" {}", sea.display())))
+        .collect();
+    assert_eq!(drawn, [format!("1536x864 {}", sea.display())], "{sizes}");
+    assert!(
+        sizes
+            .lines()
+            .any(|line| line.starts_with("640x360 ") && line.ends_with("/thumbnail.jpg")),
+        "{sizes}"
+    );
+
+    // Kept: listed again, neither is drawn again.
+    let before = s.log("vipsthumbnail").lines().count();
+    assert_eq!(row_of(&s.ok(&["bg", "list", "--thumbnails"]), &sea), fields);
+    assert_eq!(s.log("vipsthumbnail").lines().count(), before);
+    // The pickers show the thumbnail alone, and make no tile of their own.
+    fs::remove_file(tile).unwrap();
+    s.run(&["bg", "pick"]);
+    assert!(!tile.exists());
+}
+
+// A thumbnail an earlier Nova made has no tile: the tile is drawn from that
+// thumbnail, and the picture is not decoded again.
+#[test]
+fn a_tile_is_drawn_from_the_thumbnail_made_before() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let sea = s.root.join("home/Pictures/Wallpapers/sea.jpg");
+    fs::create_dir_all(sea.parent().unwrap()).unwrap();
+    fs::write(&sea, jpeg("the sea")).unwrap();
+    let fields = row_of(&s.ok(&["bg", "list", "--thumbnails"]), &sea);
+    fs::remove_file(&fields[4]).unwrap();
+    fs::write(&fields[1], jpeg("as kept")).unwrap();
+
+    assert_eq!(row_of(&s.ok(&["bg", "list", "--thumbnails"]), &sea), fields);
+    assert_eq!(fs::read(&fields[4]).unwrap(), jpeg("as kept"));
+    let drawn = s.log("vipsthumbnail");
+    assert_eq!(
+        drawn.lines().filter(|line| Path::new(line) == sea).count(),
+        1,
+        "{drawn}"
+    );
+}
+
+/// A JPEG's width and height, from its frame's header.
+fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut at = 2;
+    while at + 9 < bytes.len() && bytes[at] == 0xff {
+        let marker = bytes[at + 1];
+        let length = u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]) as usize;
+        if (0xc0..=0xcf).contains(&marker) && ![0xc4, 0xc8, 0xcc].contains(&marker) {
+            let height = u16::from_be_bytes([bytes[at + 5], bytes[at + 6]]);
+            let width = u16::from_be_bytes([bytes[at + 7], bytes[at + 8]]);
+            return Some((width.into(), height.into()));
+        }
+        at += 2 + length;
+    }
+    None
+}
+
+// What Settings decodes for a tile, with vips itself drawing: from a
+// picture the size of Nova's wallpapers (3840x2400), a tile of 640x360,
+// under a fifth of the pickers' 1536x864 thumbnail. The grid of 43 tiles
+// decoded 57 megapixels at each open; this holds it to 10, whatever the
+// machine's speed (on the P1, 56 ms of decoding then, 22 ms now).
+#[test]
+fn a_tile_drawn_by_vips_is_under_a_fifth_of_the_pickers_pixels() {
+    if !Path::new("/usr/bin/vipsthumbnail").exists() {
+        return nova_sd::testing::needs("vipsthumbnail (libvips)");
+    }
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    fs::remove_file(s.root.join("bin/vipsthumbnail")).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/vipsthumbnail", s.root.join("bin/vipsthumbnail")).unwrap();
+    let sea = s.root.join("home/Pictures/Wallpapers/sea.svg");
+    fs::create_dir_all(sea.parent().unwrap()).unwrap();
+    fs::write(
+        &sea,
+        concat!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"3840\" height=\"2400\">",
+            "<linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"#123\"/>",
+            "<stop offset=\"1\" stop-color=\"#9ab\"/></linearGradient>",
+            "<rect width=\"3840\" height=\"2400\" fill=\"url(#g)\"/></svg>\n"
+        ),
+    )
+    .unwrap();
+
+    let fields = row_of(&s.ok(&["bg", "list", "--thumbnails"]), &sea);
+    let size = |path: &str| {
+        jpeg_size(&fs::read(path).unwrap()).unwrap_or_else(|| panic!("{path}: no JPEG"))
+    };
+    let (thumbnail, tile) = (size(&fields[1]), size(&fields[4]));
+    assert_eq!(thumbnail, (1536, 864));
+    assert_eq!(tile, (640, 360));
+    assert!(tile.0 * tile.1 * 5 <= thumbnail.0 * thumbnail.1);
 }
 
 // What vipsthumbnail wrote was read by its path after a look at what the
@@ -1969,8 +2107,10 @@ fn the_pickers_delete_nothing_through_a_link_nor_what_nova_did_not_make() {
     let previews = s.state().join("theme-previews");
     for (folder, file) in [
         (&thumbnails, "0123456789abcdef.jpg"),
+        (&thumbnails, "0123456789abcdef.tile.jpg"),
         (&thumbnails, "notes.txt"),
         (&thumbnails, "0123456789ABCDEF.jpg"),
+        (&thumbnails, "0123456789ABCDEF.tile.jpg"),
         (&previews, "gone.svg"),
         (&previews, "notes.md"),
         (&previews, "Nord.svg"),
@@ -1982,10 +2122,12 @@ fn the_pickers_delete_nothing_through_a_link_nor_what_nova_did_not_make() {
     s.ok(&["bg", "list", "--thumbnails"]);
     s.run(&["pick"]);
     assert!(!thumbnails.join("0123456789abcdef.jpg").exists());
+    assert!(!thumbnails.join("0123456789abcdef.tile.jpg").exists());
     assert!(!previews.join("gone.svg").exists());
     for kept in [
         thumbnails.join("notes.txt"),
         thumbnails.join("0123456789ABCDEF.jpg"),
+        thumbnails.join("0123456789ABCDEF.tile.jpg"),
         previews.join("notes.md"),
         previews.join("Nord.svg"),
         previews.join("nord.svg"),

@@ -160,23 +160,25 @@ pub fn list(paths: &Paths) -> Result<Vec<PathBuf>> {
 
 /// `bg list --thumbnails`: each background, its thumbnail (made where it is
 /// missing; empty where none can be), whose it is ("nova" or
-/// "user") and the file it is, as `bg current` prints the one in use;
+/// "user"), the file it is, as `bg current` prints the one in use, and its
+/// tile's thumbnail, smaller, for Settings' tiles (picker::with_tiles);
 /// tab-separated.
 pub fn list_with_thumbnails(paths: &Paths) -> Result<Vec<String>> {
     let offered = offered(paths)?;
     let images: Vec<PathBuf> = offered.iter().map(|(image, _)| image.clone()).collect();
-    let thumbnails = picker::thumbnails(paths, &images);
+    let shown = picker::with_tiles(paths, &images);
     Ok(offered
         .iter()
-        .zip(thumbnails)
-        .map(|((image, origin), thumb)| {
+        .zip(shown)
+        .map(|((image, origin), shown)| {
             let real = fs::canonicalize(image).unwrap_or_else(|_| image.clone());
             format!(
-                "{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}",
                 image.display(),
-                picker::shown(&thumb),
+                picker::shown(&shown.thumbnail),
                 origin.word(),
-                real.display()
+                real.display(),
+                picker::shown(&shown.tile)
             )
         })
         .collect())

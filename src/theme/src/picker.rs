@@ -1,9 +1,14 @@
 //! The shell's image picker, driven over IPC.
 //!
-//! The picker shows small JPEG thumbnails, made once per image by vipsthumbnail
-//! and kept by path, size and mtime in ~/.local/state/nova/thumbnails, a
-//! folder reached through no link (picture::Folder). It reports a choice by
-//! writing the chosen path to a selection file and then creating a done file.
+//! The picker shows JPEG thumbnails, made once per image by vipsthumbnail and
+//! kept by path, size and mtime in ~/.local/state/nova/thumbnails, a folder
+//! reached through no link (picture::Folder): `<hash>.jpg`, 1536x864, for the
+//! pickers' open slice on a 2x screen, and for a background's tile in
+//! Settings › Appearance `<hash>.tile.jpg`, 640x360, made from it, which has a
+//! fifth of its pixels to decode. The shell shows both as they are, as files
+//! nova-theme made (plugins/image-picker/ImagePickerModel.js). It reports a
+//! choice by writing the chosen path to a selection file and then creating a
+//! done file.
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -30,6 +35,14 @@ pub struct Options {
 
 /// Thumbnails untouched this long are deleted when they are not in use.
 const THUMBNAIL_MAX_AGE: Duration = Duration::from_secs(60 * 24 * 60 * 60);
+
+/// A picker's thumbnail: the open slice of the image picker, 768x475 at
+/// most, on a 2x screen (plugins/image-picker/ImagePicker.qml).
+const THUMBNAIL_SIZE: &str = "1536x864";
+
+/// A tile's: Settings' background tile, 118x70, drawn from a picture twice
+/// its size, on a 2x screen with text a quarter larger (ThemeView.qml).
+const TILE_SIZE: (u32, u32) = (640, 360);
 
 /// Removes the request files however the picker ends.
 struct Request {
@@ -148,18 +161,46 @@ fn session_in(environ: &[u8]) -> Session {
 /// decode (a picture in Wallpapers may be anything an app that can write to
 /// Pictures put there).
 pub fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<Option<PathBuf>> {
+    made(paths, images, false)
+        .into_iter()
+        .map(|shown| shown.thumbnail)
+        .collect()
+}
+
+/// What an image is shown by: its thumbnail, and its tile's.
+pub struct Shown {
+    pub thumbnail: Option<PathBuf>,
+    pub tile: Option<PathBuf>,
+}
+
+/// As thumbnails(), with each one's tile too, made with it, or from it where
+/// it was made before.
+pub fn with_tiles(paths: &Paths, images: &[PathBuf]) -> Vec<Shown> {
+    made(paths, images, true)
+}
+
+fn made(paths: &Paths, images: &[PathBuf], tiles: bool) -> Vec<Shown> {
+    let none = || {
+        images
+            .iter()
+            .map(|_| Shown {
+                thumbnail: None,
+                tile: None,
+            })
+            .collect()
+    };
     let folder = match state_folder(paths, "thumbnails") {
         Ok(folder) => folder,
         Err(e) => {
             eprintln!("nova-theme: {e}");
-            return vec![None; images.len()];
+            return none();
         }
     };
-    let planned: Vec<OsString> = images.iter().map(|i| thumbnail_name(i)).collect();
-    let missing: Vec<(&PathBuf, &OsString)> = images
+    let planned: Vec<Names> = images.iter().map(|i| names(i)).collect();
+    let missing: Vec<(&PathBuf, &Names)> = images
         .iter()
         .zip(&planned)
-        .filter(|(_, t)| !folder.has_file(t))
+        .filter(|(_, n)| !folder.has_file(&n.thumbnail) || (tiles && !folder.has_file(&n.tile)))
         .collect();
 
     if !missing.is_empty() && image::samples_folder(&paths.runtime).is_ok() {
@@ -170,20 +211,29 @@ pub fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<Option<PathBuf>> {
         thread::scope(|scope| {
             for _ in 0..workers {
                 scope.spawn(|| {
-                    while let Some((image, thumb)) =
+                    while let Some((image, names)) =
                         missing.get(next.fetch_add(1, Ordering::Relaxed))
                     {
-                        generate(paths, &folder, image, thumb);
+                        generate(paths, &folder, image, names, tiles);
                     }
                 });
             }
         });
     }
 
-    prune(&folder, &planned);
+    // A listed image's tile is in use whether or not this list shows it.
+    let in_use: Vec<OsString> = planned
+        .iter()
+        .flat_map(|n| [n.thumbnail.clone(), n.tile.clone()])
+        .collect();
+    prune(&folder, &in_use);
+    let kept = |name: &OsStr| folder.has_file(name).then(|| folder.path().join(name));
     planned
-        .into_iter()
-        .map(|t| folder.has_file(&t).then(|| folder.path().join(t)))
+        .iter()
+        .map(|n| Shown {
+            thumbnail: kept(&n.thumbnail),
+            tile: if tiles { kept(&n.tile) } else { None },
+        })
         .collect()
 }
 
@@ -195,8 +245,14 @@ pub fn shown(thumbnail: &Option<PathBuf>) -> String {
         .unwrap_or_default()
 }
 
-/// `<hash>.jpg`, by the image's path, size and time.
-fn thumbnail_name(image: &Path) -> OsString {
+/// An image's thumbnail and tile, by name in the thumbnails folder.
+struct Names {
+    thumbnail: OsString,
+    tile: OsString,
+}
+
+/// `<hash>.jpg` and `<hash>.tile.jpg`, by the image's path, size and time.
+fn names(image: &Path) -> Names {
     let (size, mtime, nsec) =
         fs::metadata(image).map_or((0, 0, 0), |m| (m.size(), m.mtime(), m.mtime_nsec()));
     let hash = fnv1a(&[
@@ -205,13 +261,17 @@ fn thumbnail_name(image: &Path) -> OsString {
         &mtime.to_le_bytes(),
         &nsec.to_le_bytes(),
     ]);
-    format!("{hash:016x}.jpg").into()
+    Names {
+        thumbnail: format!("{hash:016x}.jpg").into(),
+        tile: format!("{hash:016x}.tile.jpg").into(),
+    }
 }
 
-/// A name thumbnail_name gives, the only files pruned.
+/// A name names() gives, the only files pruned.
 fn is_thumbnail(name: &OsStr) -> bool {
     name.to_str()
         .and_then(|n| n.strip_suffix(".jpg"))
+        .map(|n| n.strip_suffix(".tile").unwrap_or(n))
         .is_some_and(|hash| {
             hash.len() == 16 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         })
@@ -221,15 +281,17 @@ fn is_thumbnail(name: &OsStr) -> bool {
 /// It runs in a sandbox (crate::sandbox), writing in a folder of its own in
 /// the runtime folder (`sample.<pid>.<thumbnail>`, which image::samples_folder
 /// clears when a nova-theme killed midway left it), and the thumbnail is
-/// then written into <folder>, whole, as <name>: what it wrote read as a
+/// then written into <folder>, whole, as its name: what it wrote read as a
 /// regular file of at most fsutil::DECODED_MOST bytes, never through a link
-/// (fsutil::read_decoded).
-fn generate(paths: &Paths, folder: &Folder, image: &Path, name: &OsStr) {
+/// (fsutil::read_decoded). With <tiles>, its tile is drawn from it the same
+/// way, in the sandbox: from the thumbnail just made, or from the one made
+/// before, copied into that folder from <folder>, through no link.
+fn generate(paths: &Paths, folder: &Folder, image: &Path, names: &Names, tiles: bool) {
     let image = std::path::absolute(image).unwrap_or_else(|_| image.to_path_buf());
     let work = paths.runtime.join(format!(
         "sample.{}.{}",
         process::id(),
-        name.to_string_lossy()
+        names.thumbnail.to_string_lossy()
     ));
     let tmp = work.join("thumbnail.jpg");
     // vipsthumbnail puts the image's name where its output path has a %s.
@@ -240,21 +302,41 @@ fn generate(paths: &Paths, folder: &Folder, image: &Path, name: &OsStr) {
     if fs::create_dir(&work).is_err() {
         return;
     }
-    let made = sandbox::decoder("vipsthumbnail", &image, &work, &[("VIPS_CONCURRENCY", "1")])
-        .arg(&image)
-        .args(["--size", "1536x864", "--smartcrop", "centre", "--path"])
-        .arg(format!("{}[Q=82,strip]", tmp.display()))
+    let made = if folder.has_file(&names.thumbnail) {
+        folder
+            .read(&names.thumbnail, DECODED_MOST)
+            .and_then(|bytes| fs::write(&tmp, bytes))
+            .is_ok()
+    } else {
+        shrink(&image, &work, &tmp, THUMBNAIL_SIZE)
+            && read_decoded(&tmp, DECODED_MOST)
+                .and_then(|bytes| folder.write(&names.thumbnail, &bytes))
+                .is_ok()
+    };
+    if made && tiles && !folder.has_file(&names.tile) {
+        let tile = work.join("tile.jpg");
+        let (width, height) = TILE_SIZE;
+        if shrink(&tmp, &work, &tile, &format!("{width}x{height}")) {
+            if let Ok(bytes) = read_decoded(&tile, DECODED_MOST) {
+                let _ = folder.write(&names.tile, &bytes);
+            }
+        }
+    }
+    let _ = fs::remove_dir_all(&work);
+}
+
+/// <from> drawn as the JPEG <to>, <size> (WxH) cut from its middle, by
+/// vipsthumbnail in the sandbox, which may write in <work> alone.
+fn shrink(from: &Path, work: &Path, to: &Path, size: &str) -> bool {
+    sandbox::decoder("vipsthumbnail", from, work, &[("VIPS_CONCURRENCY", "1")])
+        .arg(from)
+        .args(["--size", size, "--smartcrop", "centre", "--path"])
+        .arg(format!("{}[Q=82,strip]", to.display()))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .is_ok_and(|s| s.success());
-    if made {
-        if let Ok(bytes) = read_decoded(&tmp, DECODED_MOST) {
-            let _ = folder.write(name, &bytes);
-        }
-    }
-    let _ = fs::remove_dir_all(&work);
+        .is_ok_and(|s| s.success())
 }
 
 /// Thumbnails not in use and untouched for THUMBNAIL_MAX_AGE go; nothing in
@@ -295,13 +377,25 @@ mod tests {
 
     #[test]
     fn only_a_thumbnails_own_name_is_pruned() {
-        let name = thumbnail_name(Path::new("/nonexistent/sea.jpg"));
-        assert!(is_thumbnail(&name), "{name:?}");
+        let names = names(Path::new("/nonexistent/sea.jpg"));
+        assert!(is_thumbnail(&names.thumbnail), "{:?}", names.thumbnail);
+        assert!(is_thumbnail(&names.tile), "{:?}", names.tile);
+        assert_eq!(
+            names.tile.to_str().unwrap(),
+            names
+                .thumbnail
+                .to_str()
+                .unwrap()
+                .replace(".jpg", ".tile.jpg")
+        );
         for other in [
             "0123456789ABCDEF.jpg",
             "0123456789abcde.jpg",
             "0123456789abcdef.jpeg",
             "0123456789abcdef.jpg.1.making",
+            "0123456789abcdef.tile.tile.jpg",
+            "0123456789abcdef.small.jpg",
+            "0123456789ABCDEF.tile.jpg",
             ".nova.1.0.part",
             "thesis.odt",
         ] {

@@ -41,7 +41,8 @@ Usage: nova-theme <command> [args]
   pick                      choose a theme in the picker
   bg list [--thumbnails]    list the backgrounds offered for the current theme;
                             --thumbnails adds each one's thumbnail, whose it is
-                            (nova or user) and its file, tab-separated
+                            (nova or user), its file and its tile's thumbnail,
+                            tab-separated
   bg current                print the background in use
   bg set <image>            use an image as the background
   bg add [--set] [--no-symlinks] [--] <image>...
