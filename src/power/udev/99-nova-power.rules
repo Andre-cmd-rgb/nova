@@ -15,10 +15,11 @@
 # takes it as it starts, and nova-power.path runs it again while it is
 # there, so a plug that lands while a run goes, its start merged by systemd
 # into that run, is the next run's and not lost. The start itself is for
-# the boot that installed these rules, before the path unit runs.
+# the boot that installed these rules, before the path unit runs; the path
+# unit's, for one stopped by the policy's start limit (nova-power.service).
 SUBSYSTEM=="power_supply", ATTR{type}=="Mains|USB", ATTR{[dmi/id]product_version}=="ThinkPad P1 Gen 4i", \
   RUN+="/usr/bin/touch /run/nova-powerd.mains /run/nova-power.event", \
-  RUN+="/usr/bin/systemctl --no-block start nova-power.service"
+  RUN+="/usr/bin/systemctl --no-block start nova-power.service nova-power.path"
 
 # The four below follow the policy wherever it runs, by its own records, the
 # side it last applied (nova-power's POWER_SOURCE_STATE) or what a display

@@ -145,14 +145,23 @@ shown by the model (`nova-hw-detect`), not by counting GPUs: a count with
 refuses while anything holds the card, rather than pulling it from under a
 running program. A plug event is one edge that never repeats, so
 `nova-power-gpu.timer` retries 2 min later, GPU only, never touching the
-profile, and again after each retry that fails. It used to fire every 2 min
-all day, the card in place or not, and later once 2 min after every run of
-the whole policy, for a plug event merged into that run (twice on
-2026-12-05 it found the side never applied). That one is
-`nova-power.path`'s now, at once: the udev rule puts down
-`/run/nova-power.event` before it starts the run, the run takes the file as
-it starts, and the path unit starts the policy again when a run ends with
-the file there.
+profile, and again after each retry that fails. So it does for a card
+turned on that its driver has not registered (udev's queue not settled, a
+failed `modprobe`), five runs at most: no display on it is recorded, the
+desktop starts without it (fact 63), and a monitor there stays dark until
+the retry finds it. It used to fire every 2 min all day, the card in place
+or not, and later once 2 min after every run of the whole policy, for a
+plug event merged into that run (twice on 2026-12-05 it found the side
+never applied). That one is `nova-power.path`'s now, at once: the udev
+rule puts down `/run/nova-power.event` before it starts the run,
+`nova-power.service` takes the file before the run, and the path unit
+starts the policy again when a run ends with the file there. A run that
+failed before it took the file had the path unit start it some 200 times
+in 2 s and then fail for the boot; the unit's take, ahead of anything that
+can fail, is why. The policy runs 30 times a minute at most
+(`StartLimitBurst=30`), for a charger that renegotiates without end; a
+start refused for that stops the path unit too, and the udev rule starts
+it again with the policy at the next plug.
 
 **8. Use `nova power run`, not `prime-run`.** The session hides the NVIDIA
 EGL vendor and Vulkan ICD; `prime-run` does not know to restore them. Steam
@@ -1574,7 +1583,9 @@ stays on, for the retry timer to look again, five runs at most
 (`/run/nova-power.dgpu-unsettled` counts them): a queue that never settles,
 a rule hanging on some other device, would otherwise keep the card on for
 good, each run waiting its 10 s. One that settles with no DRM card is a card
-without its driver, and goes, as does the card after those five runs. A display there keeps the card
+without its driver, and goes, as does the card after those five runs. A
+card turned on that its driver has not registered counts there too, and
+asks the retry timer to look for a display on it again (fact 7). A display there keeps the card
 on the bus on either power source and in either GPU mode, and by hand too:
 `nova power gpu-off` fails and says why, before it sets anything a hand's off
 leaves behind (the off kept until the next plug-in would otherwise take the

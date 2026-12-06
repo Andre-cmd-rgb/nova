@@ -1523,6 +1523,20 @@ gpu_consumers() { :; }; eval "$name_pids_was"; rm -f "$DGPU_HELD"; gpu_off >/dev
 eval "$probe_was"
 udevadm() { [[ $1 != trigger && $1 != settle ]] || echo "udevadm $*" >>"$T/acted"; }
 rm -f "$T/retry"; GPU_SETTLE=''
+# On, the same: a card its driver has not registered has no connectors to
+# find a display on, and the desktop would start without it, a monitor on it
+# dark. The retry comes back for it, five runs at most, and the count goes
+# once the card is registered.
+connectors disconnected; rm -rf "${SYS_PCI:?}/$NVIDIA_PCI/drm"; rm -f "$DGPU_DISPLAY"
+udevadm() { [[ $1 != trigger && $1 != settle ]] || echo "udevadm $*" >>"$T/acted"; [[ $1 != settle ]]; }
+for run in 1 2 3 4 5 6; do GPU_SETTLE=''; gpu_on >/dev/null; done
+chk "on, the card unregistered: looked for again later" "$(head -1 "$T/retry" 2>/dev/null)" retry
+chk "  five runs at most"                  "$(wc -l <"$T/retry" 2>/dev/null)" 5
+rm -f "$T/retry"; GPU_SETTLE=''; connectors disconnected
+gpu_on >/dev/null
+chk "  registered: no retry, the count gone" "$(cat "$T/retry" 2>/dev/null)|$([[ -e $DGPU_UNSETTLED ]] && echo left)" "|"
+udevadm() { [[ $1 != trigger && $1 != settle ]] || echo "udevadm $*" >>"$T/acted"; }
+rm -f "$T/retry" "$GPU_MANUAL" "$GPU_MANUAL_OFF" "$DGPU_DISPLAY"; GPU_SETTLE=''; acted >/dev/null
 
 # An off by hand refused for a display is a failure, said, and leaves the
 # hand's marks as they were: an off kept until the next plug-in would take

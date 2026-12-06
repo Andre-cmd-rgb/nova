@@ -15,15 +15,26 @@ ConditionPathExists=!/etc/nova/portable
 # mode of the side goes in the state it starts from (side_mode), and the
 # shell puts back a mode chosen at login.
 After=suspend.target hibernate.target suspend-then-hibernate.target
-# Started as often as it is asked. nova-power.path starts it for each plug
-# event, again at a run's end with a new one there, and a start refused for
-# coming too often (five in ten seconds, systemd's default) would fail the
-# .path for the rest of the boot: every charger plugged in after it would go
-# unseen. A run takes the event first, so none runs it again for nothing.
-StartLimitIntervalSec=0
+# nova-power.path starts it for each plug event, and again at a run's end
+# with a new one there. Thirty runs a minute at most: far more than any
+# plugging in and out, or a dock's events, ask for (systemd's default, five
+# in ten seconds, refused a dock's), but a charger that renegotiates without
+# end no longer has the policy run back to back for as long as it does. A
+# start refused for that also stops nova-power.path (systemd's rule for a
+# path unit whose unit hit its limit); the udev rule starts it again with
+# the policy, at the next plug once the minute is out.
+StartLimitIntervalSec=60
+StartLimitBurst=30
 
 [Service]
 Type=oneshot
+# The event taken before anything of the run can fail: a run that died
+# first, leaving the file, had nova-power.path start it again some 200
+# times in two seconds, and then fail for the rest of the boot. Taken here,
+# an event that lands after it is either seen by this run, which reads the
+# supplies later, or is the next run's. auto takes it too, for a run by
+# hand.
+ExecStartPre=-/usr/bin/rm -f /run/nova-power.event
 ExecStart=/usr/lib/nova/bin/nova-power auto
 TimeoutStartSec=2min
 

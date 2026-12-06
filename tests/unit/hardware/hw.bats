@@ -153,13 +153,15 @@ model() {
   grep -qx "PathExists=$event" "$units/nova-power.path"
   grep -qx 'Unit=nova-power.service' "$units/nova-power.path"
   [ "$(grep '^Condition' "$units/nova-power.path")" = "$(grep '^Condition' "$units/nova-power.service")" ]
-  # Started as often as the path unit asks: a start refused for coming too
-  # often would fail the path unit for the rest of the boot.
-  grep -qx 'StartLimitIntervalSec=0' "$units/nova-power.service"
-  # udev's rule puts it down before it starts the run, and the run takes it
-  # before anything else.
+  # The unit takes the event before the run, and runs thirty times a minute
+  # at most (power-path.bats runs both in systemd).
+  grep -qx "ExecStartPre=-/usr/bin/rm -f $event" "$units/nova-power.service"
+  grep -qx 'StartLimitIntervalSec=60' "$units/nova-power.service"
+  grep -qx 'StartLimitBurst=30' "$units/nova-power.service"
+  # udev's rule puts it down before it starts the run, and starts the path
+  # unit with it: one stopped by the policy's start limit watches again.
   line=$(sed -e '/^#/d' -e ':a' -e '/\\$/{N;s/\\\n *//;ba}' "$REPO_ROOT/src/power/udev/99-nova-power.rules" | grep 'SUBSYSTEM=="power_supply"')
-  [[ $line == *"RUN+=\"/usr/bin/touch /run/nova-powerd.mains $event\", RUN+=\"/usr/bin/systemctl --no-block start nova-power.service\"" ]]
+  [[ $line == *"RUN+=\"/usr/bin/touch /run/nova-powerd.mains $event\", RUN+=\"/usr/bin/systemctl --no-block start nova-power.service nova-power.path\"" ]]
   [ "$(sed -n '/^auto)$/,/^  ;;$/p' "$power" | grep -v '^ *#' | sed -n 2p)" = '  rm -f "$POWER_EVENT"' ]
   # No retry of the GPU's after every run: a decline's and a failed rescan's.
   fails grep -q gpu_retry_later <(sed -n '/^auto)$/,/^  ;;$/p' "$power")
