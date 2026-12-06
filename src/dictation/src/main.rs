@@ -28,6 +28,11 @@
 //                                       "microphone" (<node> <name> <"not
 //                                       connected" or nothing>); 1 where
 //                                       PipeWire did not answer
+//   nova-dictationd --paste <words>     pastes the words where the cursor is,
+//                                       through the clipboard and Hyprland's
+//                                       paste keys (paste.rs), for the
+//                                       shell's pill and `nova dictation
+//                                       insert`
 //
 // For tests: NOVA_DICTATION_RECORDER (what records, in pw-record's place),
 // NOVA_DICTATION_GRAPH (what says which microphones there are, in pw-dump's
@@ -47,6 +52,7 @@ use std::time::{Duration, Instant};
 use nova_dictation::dictation::{Dictation, Next};
 use nova_dictation::engine::{self, Ear, Engine, LIBRARY, RATE};
 use nova_dictation::mic;
+use nova_dictation::paste;
 use nova_dictation::server::{Config, Server};
 use nova_dictation::system::{self, Pressure, System};
 use nova_dictation::tidy;
@@ -317,6 +323,15 @@ fn microphones() {
     }
 }
 
+/// Pastes <words> where the cursor is (paste.rs).
+fn paste_words(words: &str) {
+    let copy = ["wl-copy", "--sensitive", "--type", "text/plain"].map(str::to_owned);
+    let socket = paste::hyprland_socket();
+    if let Err(e) = paste::paste(words, &copy, socket.as_deref()) {
+        fail(format!("the paste: {e}"));
+    }
+}
+
 /// Plays <path> on stdout at its own pace (<speed> times it), 20 ms at a
 /// time, then silence, as pw-record would from a microphone, until it is
 /// stopped.
@@ -355,13 +370,14 @@ fn main() {
         ["--hear", path] => hear(path),
         ["--engine"] => engine_check(),
         ["--microphones"] => microphones(),
+        ["--paste", words] => paste_words(words),
         ["--play", path] => play(path, 1.0),
         ["--play", path, speed] => match speed.parse::<f64>() {
             Ok(speed) if speed > 0.0 => play(path, speed),
             _ => fail(format!("{speed}: not a speed")),
         },
         _ => {
-            eprintln!("Usage: nova-dictationd [--socket <path> | --hear <recording.pcm> | --play <recording.pcm> [<speed>] | --engine | --microphones]");
+            eprintln!("Usage: nova-dictationd [--socket <path> | --hear <recording.pcm> | --play <recording.pcm> [<speed>] | --engine | --microphones | --paste <words>]");
             std::process::exit(2);
         }
     }

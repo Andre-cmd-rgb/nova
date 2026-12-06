@@ -126,6 +126,13 @@ A program held 3 or 4 GB and asked for 256 MB more every two seconds, beside the
 | A clang, ThinLTO and AutoFDO kernel | **Left out** | Not measured: one kernel build takes an hour of the heavy slot. CachyOS reports a few percent of throughput, while the lag here is a matter of scheduling. AutoFDO needs a profile per CPU family, and `nvidia-open-nova` would have to be built with the same clang. |
 | x86-64-v3 packages | **The kernel only** (`-march=x86-64-v3`, already) | Rebuilding Arch's packages for v3 is a distribution's worth of work for a few percent in some programs, and nothing for lateness. |
 
+## Dictation
+
+Measured on the P1 on 12-06, sealed from the session; each number is a median.
+
+- **The paste** (`nova-dictationd --paste`, `src/dictation/src/paste.rs`) is Rust, and asks Hyprland on its socket. It was a Bash script that started seven programs (itself, wl-copy, hyprctl and jq for the window's tags, hyprctl for each key, a `sleep` between them), and wl-copy started a dozen more, through xdg-mime, to guess the words' type: 20 programs and 26 forks in all. Now wl-copy is told the words are text and is the one program started (with its own `cat`, which hands the words over): 3 programs and 3 forks. Against a stand-in Hyprland on a headless sway, 20 pastes each: the paste key went down 21 to 27 ms after the start (two runs), and now 2.6 ms. The requests are hyprctl's, byte for byte, and the clipboard offers the same kinds as before.
+  - The 50 ms between the press and the release stays: the words are pasted as the keys go down, so it costs no wait, and SUPER + V holds its keys as long (`data/hypr/keys/clipboard.lua`).
+
 ## What could go further
 
 - **The compositor at real-time priority** cut its 99th percentile from 3.0 ms to 0.11 ms in the VM. KWin does this, as `SCHED_RR` with the capability it is given. Hyprland has no such code: it would be a patch to Nova's Hyprland package plus `setcap cap_sys_nice` on its binary. rtkit cannot do it safely, because it needs an `RLIMIT_RTTIME` that kills a compositor busy for longer.

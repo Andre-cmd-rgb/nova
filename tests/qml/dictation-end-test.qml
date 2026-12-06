@@ -50,6 +50,7 @@ ShellRoot {
   DictationPlugin.Dictation {
     id: dictation
     helper: "dictation-helper"
+    dictationd: "dictation-helper"
     source: ({ audio: { muted: false } })
   }
 
