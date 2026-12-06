@@ -1,10 +1,11 @@
 #!/usr/bin/env bats
 
 # The App Center's helpers against a catalog of six apps (fixtures) and
-# stubbed flatpak, pkexec, systemd-run and pacman: searching, an app's
-# facts, installing and removing from each place it comes from, in a
-# terminal and as the App Center follows it, and what each says when it
-# cannot.
+# stubbed flatpak, pkexec, systemd-run and pacman: an app's facts,
+# installing and removing from each place it comes from, in a terminal and
+# as the App Center follows it, and what each says when it cannot. Search,
+# the list and what is installed are the catalog's Rust's
+# (catalog-commands.bats).
 
 load ../test_helper
 
@@ -50,26 +51,7 @@ status_of() { # id field
   jq -r --arg id "$1" ".[\$id].$2" "$XDG_RUNTIME_DIR/nova/apps/status.json"
 }
 
-# --- search and info -------------------------------------------------------------
-
-@test "search: every word must match, the front page's first" {
-  run nova-apps-search paint
-  [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "Pinta  com.github.PintaProject.Pinta  (Flathub)" ]
-  [ "${lines[2]}" = "Tux Paint  tuxpaint.desktop  (Arch Linux)" ]
-  run nova-apps-search image photographs
-  [ "${lines[0]}" = "GNU Image Manipulation Program  org.gimp.GIMP  (Arch Linux, Flathub)" ]
-  [ "${lines[1]}" = "    Create images and edit photographs" ]
-}
-
-@test "search: what is installed says so, and nothing found says that" {
-  have '[]' '{"firefox":"145.0-1"}'
-  run nova-apps-search firefox
-  [ "${lines[0]}" = "Firefox  org.mozilla.firefox  (Arch Linux, Flathub)  installed" ]
-  run nova-apps-search nothing-like-it
-  [ "$status" -eq 1 ]
-  [ "$output" = "Nothing found for: nothing-like-it" ]
-}
+# --- info -------------------------------------------------------------
 
 @test "info: where it comes from, by ID, package or name; one word for one app" {
   have '[{"app":"org.gimp.GIMP","installation":"user","version":"3.0.4"}]' '{}'
@@ -84,16 +66,6 @@ status_of() { # id field
   run nova-apps-info nothing
   [ "$status" -eq 1 ]
   [[ $output == *"no app called 'nothing'; nova apps search nothing looks for it"* ]]
-}
-
-@test "list: the installed apps, where from, and Nova's own said" {
-  have '[{"app":"org.gimp.GIMP","installation":"user","version":"3.0.4"}]' '{"firefox":"145.0-1","tuxpaint":"1"}' '["firefox"]' '["tuxpaint"]'
-  run nova-apps-list
-  [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -eq 3 ]
-  [[ ${lines[0]} == "Firefox "*"Arch Linux "*"org.mozilla.firefox" ]]
-  [[ ${lines[1]} == "GNU Image Manipulation Program "*"Flathub "*"org.gimp.GIMP" ]]
-  [[ ${lines[2]} == "Tux Paint "*"Arch Linux, part of Nova "*"tuxpaint.desktop" ]]
 }
 
 # --- installing ------------------------------------------------------------------
@@ -521,42 +493,12 @@ status_of() { # id field
   [[ $output == "Usage: nova-apps-behind [--refresh]" ]]
 }
 
-@test "installed: Chrome to come, as the browser service waits for it, or given up on, from its marks" {
-  export NOVA_BROWSER_PENDING=$SCRATCH/browser-pending NOVA_BROWSER_FAILED=$SCRATCH/browser-failed
-  stub pacman 'exit 0'
-  # NetworkManager's answers, from files: online and not metered by default.
-  stub busctl 'case $6 in State) echo "u $(cat "$SCRATCH/state" 2>/dev/null || echo 70)" ;; Metered) echo "u $(cat "$SCRATCH/metered" 2>/dev/null || echo 4)" ;; esac'
-  run "$BIN/nova-apps-installed"
-  [ "$(jq -r .browser <<<"$output")" = "" ]
-  touch "$NOVA_BROWSER_FAILED"
-  run "$BIN/nova-apps-installed"
-  [ "$(jq -r .browser <<<"$output")" = failed ]
-  # To come: online, the service tries on its own; Get tries now.
-  touch "$NOVA_BROWSER_PENDING"
-  run "$BIN/nova-apps-installed"
-  [ "$(jq -r .browser <<<"$output")" = later ]
-  echo 3 >"$SCRATCH/metered"
-  run "$BIN/nova-apps-installed"
-  [ "$(jq -r .browser <<<"$output")" = metered ]
-  echo 20 >"$SCRATCH/state"
-  run "$BIN/nova-apps-installed"
-  [ "$(jq -r .browser <<<"$output")" = offline ]
-  # No NetworkManager to ask: as the service, which then tries the AUR.
-  stub busctl 'exit 1'
-  run "$BIN/nova-apps-installed"
-  [ "$(jq -r .browser <<<"$output")" = later ]
-  # Installed, however it came: no mark is said.
-  stub pacman '[[ $1 == -Q && -z ${2:-} ]] && echo "google-chrome 142.0-1"; exit 0'
-  run "$BIN/nova-apps-installed"
-  [ "$(jq -r .browser <<<"$output")" = "" ]
-}
-
 @test "Chrome given up on after setup is no longer, once it is installed: a pacman hook clears the mark" {
   local hook=$REPO_ROOT/src/apps/hooks/50-nova-browser-installed.hook
   [ "$(sed -n 's/^Target = //p' "$hook")" = google-chrome ]
   [ "$(sed -n 's/^Operation = //p' "$hook" | paste -sd,)" = Install,Upgrade ]
   [ "$(sed -n 's/^Exec = //p' "$hook")" = "/usr/bin/rm -f /var/lib/nova/browser-failed" ]
-  grep -qx 'BROWSER_FAILED=${NOVA_BROWSER_FAILED:-/var/lib/nova/browser-failed}' "$BIN/nova-apps-installed"
+  grep -qx 'pub const BROWSER_FAILED: &str = "/var/lib/nova/browser-failed";' "$REPO_ROOT/src/apps/src/installed.rs"
 }
 
 # --- the front page's file -----------------------------------------------------------

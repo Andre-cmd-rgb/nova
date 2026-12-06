@@ -40,7 +40,8 @@ pub fn nova_path() -> PathBuf {
 /// link), and apps below it, where no link is followed (`NOVA_APPS_DIR`, a
 /// test's, as it is). Not the cache: Flatpak gives an app the whole of that
 /// (xdg-cache), and an app's entry in the list is what Open runs. What an
-/// older Nova left in ~/.cache/nova/apps is never read.
+/// older Nova left in ~/.cache/nova/apps is never read, and is removed
+/// (`old_cache`).
 pub fn catalog_folder() -> (PathBuf, PathBuf) {
     if let Some(dir) = env_path("NOVA_APPS_DIR") {
         return (dir, PathBuf::new());
@@ -49,6 +50,20 @@ pub fn catalog_folder() -> (PathBuf, PathBuf) {
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| home().join(".local/state"));
     (state.join("nova"), PathBuf::from("apps"))
+}
+
+/// The user's cache ($XDG_CACHE_HOME, else ~/.cache), where an older Nova
+/// kept the catalog; None with a test's own catalog folder (NOVA_APPS_DIR),
+/// so that no run of a test's ever reaches the cache of whoever runs it.
+pub fn old_cache() -> Option<PathBuf> {
+    if env_path("NOVA_APPS_DIR").is_some() {
+        return None;
+    }
+    Some(
+        env_path("XDG_CACHE_HOME")
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| home().join(".cache")),
+    )
 }
 
 /// A flatpak installation: "user" or "system", and its folder.

@@ -1355,6 +1355,22 @@ mod tests {
         // Chrome has a description; the list does not.
         assert!(!text.contains("Fast"));
         assert!(text.len() < write(&apps, &i, 7).len());
+        // An app to a line, `,\n` between two and nowhere else: the App
+        // Center reads it a few hundred lines at a time (StoreModel.js's
+        // listReader).
+        let lines: Vec<&str> = text.trim_end().split('\n').collect();
+        assert_eq!(lines.len(), apps.len());
+        assert_eq!(text.matches(",\n").count(), apps.len() - 1);
+        for (n, line) in lines.iter().enumerate() {
+            let line = line
+                .strip_prefix(r#"{"format":1"#)
+                .map_or(*line, |_| &line[line.find(r#""apps":["#).unwrap() + 8..]);
+            assert!(
+                line.starts_with(&format!(r#"{{"id":"{}","#, apps[n].meta.id)),
+                "{line}"
+            );
+            assert!(line.ends_with(if n + 1 == apps.len() { "}]}" } else { "}," }));
+        }
     }
 
     #[test]

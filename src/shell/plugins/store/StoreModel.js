@@ -66,6 +66,74 @@ function read(text) {
   return catalog
 }
 
+// The same, read a part at a time, so that the shell is never held for
+// long: read whole, list.json (1.9 MB, 4,000 apps) held the shell's UI
+// thread for 30 ms each time the App Center opened. nova-apps-catalog writes
+// it an app to a line (`,\n` between two apps, which JSON has nowhere else:
+// a line break in a string is written \n), so each part is the next <size>
+// apps' lines, parsed as an array of its own. A text laid out otherwise is
+// read whole at the end: a part cut inside an app is never valid JSON.
+//
+//   var reader = listReader(text, 250)
+//   while (!readMore(reader)) wait a turn
+//   reader.catalog: what read(text) gives
+function listReader(text, size) {
+  text = String(text || "")
+  var reader = { text: text, size: Math.max(1, size || 1), head: null, at: -1, end: -1, apps: [], catalog: null }
+  var key = text.indexOf('"apps":[')
+  var end = text.lastIndexOf("]}")
+  if (key < 0 || end < key || text.slice(end + 2).trim() !== "") return reader
+  try {
+    reader.head = JSON.parse(text.slice(0, key) + '"apps":[]}')
+  } catch (e) {
+    return reader
+  }
+  reader.at = key + 8
+  reader.end = end
+  return reader
+}
+
+// The next part of what <reader> reads; true once it is all read, and its
+// catalog in reader.catalog (null when the text is no catalog).
+function readMore(reader) {
+  if (!reader.head) {
+    reader.catalog = read(reader.text)
+    return true
+  }
+  if (reader.at >= reader.end) {
+    var catalog = reader.head
+    catalog.apps = reader.apps
+    var byId = Object.create(null)
+    for (var i = 0; i < catalog.apps.length; i++) byId[catalog.apps[i].id] = catalog.apps[i]
+    catalog.byId = byId
+    reader.catalog = catalog
+    return true
+  }
+  // The end of the <size>th app from here: the line break after it, or the
+  // list's end.
+  var cut = reader.at
+  for (var n = 0; n < reader.size; n++) {
+    cut = reader.text.indexOf(",\n", n === 0 ? cut : cut + 2)
+    if (cut < 0 || cut >= reader.end) {
+      cut = reader.end
+      break
+    }
+  }
+  var part = null
+  try {
+    part = JSON.parse("[" + reader.text.slice(reader.at, cut) + "]")
+  } catch (e) {
+    // Not an app to a line: read whole, next.
+  }
+  if (!part) {
+    reader.head = null
+    return false
+  }
+  for (var j = 0; j < part.length; j++) reader.apps.push(part[j])
+  reader.at = cut >= reader.end ? reader.end : cut + 2
+  return false
+}
+
 // An app's page file's text as its entry, or null when it is not the one for
 // <app>.
 function readPage(text, app) {

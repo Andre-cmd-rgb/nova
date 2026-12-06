@@ -18,6 +18,9 @@
 //! - A folder of files is put in place of another whole, and the old one
 //!   removed through the folder it is in: a link in it is removed, never
 //!   followed.
+//! - A folder that is only cleared (`find`) is never made, and in it a file
+//!   is removed only where it is one, and a folder only once it is empty: a
+//!   link there stays.
 //! - What a process killed midway left (a name beginning `.nova-`, then the
 //!   process's number) goes when the folder is next opened. The names Nova
 //!   writes under first carry 64 bits no other program can guess, so none
@@ -155,22 +158,46 @@ impl Folder {
     /// (0700) where it is missing, none of them a link. <below> is folders'
     /// names alone ("nova/apps"), "" for <base> itself.
     pub fn open(base: &Path, below: &Path) -> io::Result<Folder> {
+        let folder = Folder::walk(base, below, true)?.ok_or_else(|| {
+            io::Error::new(ErrorKind::NotFound, format!("{}: not made", base.display()))
+        })?;
+        folder.clear_stale();
+        Ok(folder)
+    }
+
+    /// Opens <below> in <base> as `open` does, but makes nothing and clears
+    /// nothing: None where <base> or a folder of <below> is not there. For
+    /// a folder of Nova's that is only read or removed (what an older Nova
+    /// kept in the cache).
+    pub fn find(base: &Path, below: &Path) -> io::Result<Option<Folder>> {
+        Folder::walk(base, below, false)
+    }
+
+    /// <below> in <base>, each folder of it made where it is missing when
+    /// <make>, and otherwise None where one is not there.
+    fn walk(base: &Path, below: &Path, make: bool) -> io::Result<Option<Folder>> {
         if !base.is_absolute() {
             return Err(io::Error::new(
                 ErrorKind::InvalidInput,
                 format!("{}: not an absolute path", base.display()),
             ));
         }
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(base)
-            .map_err(|e| at(base, e))?;
+        if make {
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(base)
+                .map_err(|e| at(base, e))?;
+        }
         let name = c_path(base.as_os_str()).map_err(|e| at(base, e))?;
         // SAFETY: a valid name.
-        let mut fd =
-            opened(unsafe { openat(AT_FDCWD, name.as_ptr(), O_RDONLY | O_DIRECTORY | O_CLOEXEC) })
-                .map_err(|e| at(base, e))?;
+        let mut fd = match opened(unsafe {
+            openat(AT_FDCWD, name.as_ptr(), O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        }) {
+            Ok(fd) => fd,
+            Err(e) if !make && e.raw_os_error() == Some(ENOENT) => return Ok(None),
+            Err(e) => return Err(at(base, e)),
+        };
         let mut path = base.to_path_buf();
         for part in below.components() {
             let name = match part {
@@ -186,25 +213,26 @@ impl Folder {
             path.push(name);
             let name = c_name(name).map_err(|e| at(&path, e))?;
             // SAFETY: an open folder and a valid name.
-            if unsafe { mkdirat(fd.as_raw_fd(), name.as_ptr(), 0o700) } != 0 {
+            if make && unsafe { mkdirat(fd.as_raw_fd(), name.as_ptr(), 0o700) } != 0 {
                 let e = io::Error::last_os_error();
                 if e.raw_os_error() != Some(EEXIST) {
                     return Err(at(&path, e));
                 }
             }
             // SAFETY: as above.
-            fd = opened(unsafe {
+            fd = match opened(unsafe {
                 openat(
                     fd.as_raw_fd(),
                     name.as_ptr(),
                     O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC,
                 )
-            })
-            .map_err(|e| link_or(&path, e))?;
+            }) {
+                Ok(fd) => fd,
+                Err(e) if !make && e.raw_os_error() == Some(ENOENT) => return Ok(None),
+                Err(e) => return Err(link_or(&path, e)),
+            };
         }
-        let folder = Folder { fd, path };
-        folder.clear_stale();
-        Ok(folder)
+        Ok(Some(Folder { fd, path }))
     }
 
     /// Its path, as it was opened by: for what is said, and for a reader
@@ -356,7 +384,7 @@ impl Folder {
     }
 
     /// The folder <name> in it, open, where it is one and no link.
-    fn child(&self, name: &str) -> io::Result<Folder> {
+    pub fn child(&self, name: &str) -> io::Result<Folder> {
         let path = self.path.join(name);
         let c = c_name(OsStr::new(name))?;
         // SAFETY: an open folder and a valid name.
@@ -407,8 +435,8 @@ impl Folder {
         File::from(fd).metadata().ok().map(|m| m.file_type())
     }
 
-    /// The names in it.
-    fn names(&self) -> Vec<String> {
+    /// The names in it (those that are UTF-8).
+    pub fn names(&self) -> Vec<String> {
         fs::read_dir(format!("/proc/self/fd/{}", self.fd.as_raw_fd()))
             .map(|entries| {
                 entries
@@ -440,6 +468,40 @@ impl Folder {
         } else {
             self.unlink(name)
         }
+    }
+
+    /// <name> in it removed where it is a file: a link, a folder, a pipe or
+    /// a device there is left as it is, and nothing is followed. Whether a
+    /// file was removed. (Should another put a link in the file's place
+    /// between the look and the removal, it is the link that goes, never
+    /// what it leads to.)
+    pub fn remove_file(&self, name: &str) -> io::Result<bool> {
+        if !self.is_file(name) {
+            return Ok(false);
+        }
+        self.unlink(name).map(|()| true)
+    }
+
+    /// The folder <name> in it removed where it is empty; a link there is
+    /// no folder, and is left.
+    pub fn remove_empty(&self, name: &str) -> io::Result<()> {
+        let c = c_name(OsStr::new(name))?;
+        // SAFETY: an open folder and a valid name.
+        done(unsafe { unlinkat(self.fd.as_raw_fd(), c.as_ptr(), AT_REMOVEDIR) })
+    }
+
+    /// Whether <other> is this same folder, by whatever path each was
+    /// opened.
+    pub fn same(&self, other: &Folder) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let id = |folder: &Folder| {
+            folder
+                .fd
+                .try_clone()
+                .and_then(|fd| File::from(fd).metadata())
+                .map(|m| (m.dev(), m.ino()))
+        };
+        matches!((id(self), id(other)), (Ok(a), Ok(b)) if a == b)
     }
 
     /// What a process of Nova's left as it was killed: `.nova-<pid>-…` of a
@@ -647,6 +709,62 @@ mod tests {
         let mut kept = vec![mine, ".nova-notes".to_string(), "list.json".to_string()];
         kept.sort();
         assert_eq!(listed(&dir.join("apps")), kept);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_found_is_never_made_and_a_link_below_is_refused() {
+        let dir = scratch("find");
+        assert!(Folder::find(&dir.join("cache"), Path::new("nova/apps"))
+            .unwrap()
+            .is_none());
+        fs::create_dir_all(dir.join("cache/nova")).unwrap();
+        assert!(Folder::find(&dir.join("cache"), Path::new("nova/apps"))
+            .unwrap()
+            .is_none());
+        assert_eq!(listed(&dir.join("cache/nova")), Vec::<String>::new());
+        fs::create_dir_all(dir.join("elsewhere")).unwrap();
+        symlink(dir.join("elsewhere"), dir.join("cache/nova/apps")).unwrap();
+        assert!(Folder::find(&dir.join("cache"), Path::new("nova/apps")).is_err());
+        fs::remove_file(dir.join("cache/nova/apps")).unwrap();
+        fs::create_dir(dir.join("cache/nova/apps")).unwrap();
+        // Found, and what a process that is gone left there is not cleared.
+        fs::write(dir.join("cache/nova/apps/.nova-999999999-0.part"), "{").unwrap();
+        let found = Folder::find(&dir.join("cache"), Path::new("nova/apps"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.path(), dir.join("cache/nova/apps"));
+        assert_eq!(found.names(), [".nova-999999999-0.part"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_file_or_an_empty_folder_is_removed_and_no_link_is_followed() {
+        let dir = scratch("remove");
+        let folder = Folder::open(&dir, Path::new("apps")).unwrap();
+        fs::write(dir.join("mine"), "kept").unwrap();
+        fs::create_dir_all(dir.join("theirs")).unwrap();
+        fs::write(dir.join("theirs/file"), "kept").unwrap();
+        fs::write(dir.join("apps/list.json"), "{}").unwrap();
+        symlink(dir.join("mine"), dir.join("apps/catalog.json")).unwrap();
+        symlink(dir.join("theirs"), dir.join("apps/pages")).unwrap();
+        fs::create_dir_all(dir.join("apps/full")).unwrap();
+        fs::write(dir.join("apps/full/a.json"), "{}").unwrap();
+        fs::create_dir_all(dir.join("apps/empty")).unwrap();
+        assert!(folder.remove_file("list.json").unwrap());
+        assert!(!folder.remove_file("list.json").unwrap());
+        assert!(!folder.remove_file("catalog.json").unwrap());
+        assert!(!folder.remove_file("full").unwrap());
+        assert!(folder.remove_empty("pages").is_err());
+        assert!(folder.remove_empty("full").is_err());
+        folder.remove_empty("empty").unwrap();
+        assert_eq!(listed(&dir.join("apps")), ["catalog.json", "full", "pages"]);
+        assert_eq!(fs::read_to_string(dir.join("mine")).unwrap(), "kept");
+        assert_eq!(listed(&dir.join("theirs")), ["file"]);
+        // The same folder by another path; another folder is not.
+        let again = Folder::open(&dir, Path::new("apps")).unwrap();
+        assert!(folder.same(&again));
+        assert!(!folder.same(&folder.child("full").unwrap()));
         let _ = fs::remove_dir_all(&dir);
     }
 }

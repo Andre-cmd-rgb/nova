@@ -18,7 +18,8 @@
 name=$(basename "$0")
 case $name in
   nova-apps-catalog)
-    # What `--list` prints: the apps in brief, and the folder of the pages.
+    # What `--list` prints: the apps in brief, an app to a line as the real
+    # one writes them, and the folder of the pages.
     # Krita's page is not there, as when one cannot be read.
     mkdir -p "$HOME/pages"
     cat >"$HOME/pages/org.gimp.GIMP.json" <<'EOF'
@@ -28,30 +29,13 @@ case $name in
  "runtimes":{"org.gnome.Platform/x86_64/48":{"download":300000000,"installed":900000000}}}
 EOF
     cat >"$HOME/list.json" <<EOF
-{"format":1,"built":1,"flathub":true,"arch":true,"pages":"$HOME/pages",
- "apps":[
-  {"id":"org.gimp.GIMP","name":"GIMP","summary":"Create images and edit photographs","category":"create","keywords":"photoshop paint","page":"org.gimp.GIMP.json",
-   "sources":[{"kind":"arch","package":"gimp"},{"kind":"flathub","app":"org.gimp.GIMP"}],
-   "featured":"create","position":0,"rank":1085},
-  {"id":"org.inkscape.Inkscape","name":"Inkscape","summary":"Vector graphics editor","category":"create","page":"org.inkscape.Inkscape.json",
-   "sources":[{"kind":"flathub","app":"org.inkscape.Inkscape"}],
-   "featured":"create","position":1,"rank":1020},
-  {"id":"org.kde.krita","name":"Krita","summary":"Digital painting","category":"create","keywords":"paint","page":"org.kde.krita.json",
-   "sources":[{"kind":"flathub","app":"org.kde.krita"}],
-   "rank":40},
-  {"id":"com.google.Chrome","name":"Google Chrome","summary":"The browser built by Google","category":"internet","desktop":"google-chrome.desktop","iconName":"google-chrome","page":"com.google.Chrome.json",
-   "sources":[{"kind":"nova","package":"google-chrome"}],
-   "featured":"internet","position":0,"popular":1,"rank":1060},
-  {"id":"org.mozilla.firefox","name":"Firefox","summary":"Fast, private and safe web browser","category":"internet","desktop":"firefox.desktop","page":"org.mozilla.firefox.json",
-   "sources":[{"kind":"arch","package":"firefox","desktop":"firefox.desktop"},{"kind":"flathub","app":"org.mozilla.firefox"}],
-   "featured":"internet","position":1,"rank":1065},
-  {"id":"com.valvesoftware.Steam","name":"Steam","summary":"Launcher for the Steam software distribution service","category":"play","page":"com.valvesoftware.Steam.json",
-   "sources":[{"kind":"flathub","app":"com.valvesoftware.Steam"}],
-   "featured":"play","position":0,"popular":2,"rank":1000},
-  {"id":"foot","name":"Foot","summary":"Fast, lightweight and minimalistic Wayland terminal emulator","category":"utilities","desktop":"foot.desktop","page":"foot.json",
-   "sources":[{"kind":"arch","package":"foot","desktop":"foot.desktop"}],
-   "rank":25}
- ]}
+{"format":1,"built":1,"flathub":true,"arch":true,"pages":"$HOME/pages","apps":[{"id":"org.gimp.GIMP","name":"GIMP","summary":"Create images and edit photographs","category":"create","keywords":"photoshop paint","page":"org.gimp.GIMP.json","sources":[{"kind":"arch","package":"gimp"},{"kind":"flathub","app":"org.gimp.GIMP"}],"featured":"create","position":0,"rank":1085},
+{"id":"org.inkscape.Inkscape","name":"Inkscape","summary":"Vector graphics editor","category":"create","page":"org.inkscape.Inkscape.json","sources":[{"kind":"flathub","app":"org.inkscape.Inkscape"}],"featured":"create","position":1,"rank":1020},
+{"id":"org.kde.krita","name":"Krita","summary":"Digital painting","category":"create","keywords":"paint","page":"org.kde.krita.json","sources":[{"kind":"flathub","app":"org.kde.krita"}],"rank":40},
+{"id":"com.google.Chrome","name":"Google Chrome","summary":"The browser built by Google","category":"internet","desktop":"google-chrome.desktop","iconName":"google-chrome","page":"com.google.Chrome.json","sources":[{"kind":"nova","package":"google-chrome"}],"featured":"internet","position":0,"popular":1,"rank":1060},
+{"id":"org.mozilla.firefox","name":"Firefox","summary":"Fast, private and safe web browser","category":"internet","desktop":"firefox.desktop","page":"org.mozilla.firefox.json","sources":[{"kind":"arch","package":"firefox","desktop":"firefox.desktop"},{"kind":"flathub","app":"org.mozilla.firefox"}],"featured":"internet","position":1,"rank":1065},
+{"id":"com.valvesoftware.Steam","name":"Steam","summary":"Launcher for the Steam software distribution service","category":"play","page":"com.valvesoftware.Steam.json","sources":[{"kind":"flathub","app":"com.valvesoftware.Steam"}],"featured":"play","position":0,"popular":2,"rank":1000},
+{"id":"foot","name":"Foot","summary":"Fast, lightweight and minimalistic Wayland terminal emulator","category":"utilities","desktop":"foot.desktop","page":"foot.json","sources":[{"kind":"arch","package":"foot","desktop":"foot.desktop"}],"rank":25}]}
 EOF
     echo "$HOME/list.json"
     ;;

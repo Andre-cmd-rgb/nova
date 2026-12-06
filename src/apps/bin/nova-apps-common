@@ -2,10 +2,10 @@
 # nova:hidden=true
 # nova:summary=What the App Center's commands share (sourced, not run)
 #
-# The catalog (nova-apps-catalog), finding an app in it by a word, the
-# names of the places an app comes from, and how each is searched: the
-# order here is the App Center's own (StoreModel.js), so that `nova apps
-# search` and the window list alike.
+# The catalog (nova-apps-catalog), finding an app in it by a word, and the
+# names of the places an app comes from. The search is the catalog's own
+# (nova-apps-catalog --search), which orders as the App Center's
+# StoreModel.js does, so that `nova apps search` and the window list alike.
 
 # The catalog's file, made first if what it is made from changed.
 apps_catalog() {
@@ -58,27 +58,3 @@ apps_source_name() { # kind
     *) echo "$1" ;;
   esac
 }
-
-# jq's half of the search: how well an app matches the words, 0 for not at
-# all. Each word must match its name, a keyword, its summary or its ID; a
-# match at the start of the name counts most. A match is then ordered by
-# that and a quarter of the app's rank, so that an app of the front page
-# that matches at all comes before one that only has the word for a name.
-# The App Center's StoreModel.js orders the same.
-# shellcheck disable=SC2016,SC2034 # jq's $ variables; used by what sources this
-APPS_SCORE='
-  def word_score($w):
-    (.name | ascii_downcase) as $n
-    | if $n == $w then 100
-      elif ($n | startswith($w)) then 80
-      elif ($n | split(" ") | any(startswith($w))) then 60
-      elif ((.keywords // "") | ascii_downcase | split(" ") | any(startswith($w))) then 40
-      elif ((.summary // "") | ascii_downcase | contains($w)) then 20
-      elif (.id | ascii_downcase | contains($w)) then 10
-      else 0 end;
-  def score($words):
-    [$words[] as $w | word_score($w)] as $s
-    | if ($s | length) == 0 or ($s | any(. == 0)) then 0 else ($s | add) end;
-  def order($words):
-    score($words) as $s | if $s == 0 then 0 else $s + ((.rank // 0) / 4 | floor) end;
-'

@@ -10,8 +10,8 @@
 //! the shell's, PipeWire's graph. And desktop entries, read as GLib reads
 //! them (`keyfile`), for nova-launch and the daemon alike. And a folder of
 //! Nova's that another program of the account's can write to, the cache
-//! (`Folder`): files written whole and read where they are files, no link
-//! followed below the folder it starts from.
+//! (`Folder`): files written whole, read and removed where they are files,
+//! no link followed below the folder it starts from.
 //!
 //! ```no_run
 //! use nova_sd::{Bus, Value};

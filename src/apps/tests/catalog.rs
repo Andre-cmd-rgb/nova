@@ -355,7 +355,7 @@ fn a_link_put_in_the_catalogs_folder_is_never_written_through() {
 }
 
 #[test]
-fn the_catalog_is_kept_in_the_users_state_and_the_caches_is_never_read() {
+fn the_catalog_is_kept_in_the_users_state_and_the_caches_is_never_read_but_removed() {
     let dir = scratch("state");
     computer(&dir, FLATHUB, EXTRA);
     let (cache, state) = (dir.join("xdg-cache"), dir.join("xdg-state"));
@@ -397,10 +397,153 @@ fn the_catalog_is_kept_in_the_users_state_and_the_caches_is_never_read() {
     assert!(state
         .join("nova/apps/icons/extra/plan9port_acme.png")
         .is_file());
-    // And the cache's is left as it was, neither read nor removed.
-    assert_eq!(
-        fs::read_to_string(cache.join("nova/apps/list.json")).unwrap(),
-        planted
+    // And the cache's is not read, but removed, with the rest of what was
+    // made there; the cache's folder of Nova's stays.
+    assert!(!cache.join("nova/apps").exists());
+    assert!(cache.join("nova").is_dir());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_older_novas_cache_goes_its_own_names_alone_and_no_link_is_followed() {
+    let dir = scratch("old-cache");
+    computer(&dir, FLATHUB, EXTRA);
+    let (cache, state) = (dir.join("xdg-cache"), dir.join("xdg-state"));
+    let vars = [
+        ("XDG_CACHE_HOME", cache.as_path()),
+        ("XDG_STATE_HOME", state.as_path()),
+    ];
+    let hash = "0123456789abcdef0123456789abcdef";
+    let old = cache.join("nova/apps");
+    // What older versions of Nova left there.
+    let novas = [
+        "catalog.json".to_string(),
+        "catalog.stamp".to_string(),
+        "list.json".to_string(),
+        "list.part.4242".to_string(),
+        ".nova-999999999-1-0123456789abcdef".to_string(),
+        "pages/org.gimp.GIMP.json".to_string(),
+        "pages/gimp.desktop.json".to_string(),
+        "pages.old.4242/org.gimp.GIMP.json".to_string(),
+        ".nova-999999999-0.new/org.gimp.GIMP.json".to_string(),
+        "icons/extra/gimp_gimp.png".to_string(),
+        "icons/multilib/steam_steam.png".to_string(),
+        format!("shots/{hash}.png"),
+        format!("shots/{hash}.jpeg"),
+        format!("shots/{hash}.png.Ab3dE9"),
+        format!("shots/{hash}.png.making.Xy12Zw/made.png"),
+    ];
+    for name in &novas {
+        write(&old.join(name), "old");
+    }
+    // What is another's, by its name, beside Nova's: kept, with its folder.
+    write(&old.join("shots/holiday.png"), "mine");
+    write(&cache.join("nova/update-check"), "mine");
+    // Links at Nova's names, to the user's files and folders: left, and
+    // never followed.
+    let victim = dir.join("victim");
+    write(&victim.join(".bashrc"), "mine");
+    write(&victim.join("gimp_gimp.png"), "mine");
+    write(&victim.join(format!("{hash}.png")), "mine");
+    write(&victim.join("made.png"), "mine");
+    std::os::unix::fs::symlink(victim.join(".bashrc"), old.join("catalog.part.7")).unwrap();
+    std::os::unix::fs::symlink(&victim, old.join("icons/core")).unwrap();
+    std::os::unix::fs::symlink(&victim, old.join("pages.new.7")).unwrap();
+    let other = "fedcba9876543210fedcba9876543210";
+    std::os::unix::fs::symlink(
+        victim.join(format!("{hash}.png")),
+        old.join(format!("shots/{other}.png")),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        &victim,
+        old.join(format!("shots/{other}.png.making.Ab3dE9")),
+    )
+    .unwrap();
+
+    let output = catalog_run(&dir, &["--list"], &vars);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
     );
+    assert!(state.join("nova/apps/list.json").is_file());
+    assert_eq!(
+        listed(&old),
+        ["catalog.part.7", "icons", "pages.new.7", "shots"]
+    );
+    assert_eq!(listed(&old.join("icons")), ["core"]);
+    assert_eq!(
+        listed(&old.join("shots")),
+        [
+            format!("{other}.png"),
+            format!("{other}.png.making.Ab3dE9"),
+            "holiday.png".to_string()
+        ]
+    );
+    let shot = format!("{hash}.png");
+    assert_eq!(
+        listed(&victim),
+        [".bashrc", shot.as_str(), "gimp_gimp.png", "made.png"]
+    );
+    for file in listed(&victim) {
+        assert_eq!(fs::read_to_string(victim.join(file)).unwrap(), "mine");
+    }
+    assert_eq!(
+        fs::read_to_string(cache.join("nova/update-check")).unwrap(),
+        "mine"
+    );
+
+    // The rest is the user's own: once it is gone, so is the folder; the
+    // cache's folder of Nova's stays.
+    for name in [
+        "catalog.part.7",
+        "icons/core",
+        "pages.new.7",
+        "shots/holiday.png",
+    ] {
+        fs::remove_file(old.join(name)).unwrap();
+    }
+    fs::remove_file(old.join(format!("shots/{other}.png"))).unwrap();
+    fs::remove_file(old.join(format!("shots/{other}.png.making.Ab3dE9"))).unwrap();
+    let output = catalog_run(&dir, &["--list"], &vars);
+    assert!(output.status.success());
+    assert!(!old.exists());
+    assert_eq!(listed(&cache.join("nova")), ["update-check"]);
+
+    // A link in place of the cache's folder of Nova's, or of apps/ in it:
+    // not followed, and what it leads to stays.
+    write(&victim.join("list.json"), "mine");
+    std::os::unix::fs::symlink(&victim, &old).unwrap();
+    let output = catalog_run(&dir, &["--list"], &vars);
+    assert!(output.status.success());
+    fs::remove_file(&old).unwrap();
+    fs::remove_dir_all(cache.join("nova")).unwrap();
+    std::os::unix::fs::symlink(dir.join("elsewhere"), cache.join("nova")).unwrap();
+    write(&dir.join("elsewhere/apps/list.json"), "mine");
+    let output = catalog_run(&dir, &["--list"], &vars);
+    assert!(output.status.success());
+    assert_eq!(
+        fs::read_to_string(victim.join("list.json")).unwrap(),
+        "mine"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("elsewhere/apps/list.json")).unwrap(),
+        "mine"
+    );
+
+    // A cache that is the state (its user made it so): the catalog there
+    // is the one made now, and stays.
+    let output = catalog_run(
+        &dir,
+        &["--list"],
+        &[
+            ("XDG_CACHE_HOME", state.as_path()),
+            ("XDG_STATE_HOME", state.as_path()),
+        ],
+    );
+    assert!(output.status.success());
+    assert!(state.join("nova/apps/list.json").is_file());
+    assert!(state.join("nova/apps/catalog.json").is_file());
     let _ = fs::remove_dir_all(&dir);
 }

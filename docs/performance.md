@@ -284,3 +284,29 @@ Measured against a real Quickshell, offscreen, in a sealed run on the P1 while o
 | After | 0.9 ms | 1.6 ms | 1 | 0.04 s | 1.1 ms |
 
 `nova-session-guard` asks the lock for its state until the shell says it is secure, which took 8.7 s at this boot: an ask about every quarter of a second, each of which started a Quickshell beside the shell that was starting. It asks 75 times at most, as before, now 240 ms apart rather than 200, so that its deadline while no shell runs stays the 18 seconds it was when each ask took some 40 ms of its own (32 to 44 ms above). An inotify watch on a file the lock would write was not built: the guard would then trust a file any of the user's programs can write, rather than the shell's own answer.
+
+## The App Center's commands
+
+`nova-apps-installed` (what the App Center reads each time it opens, and after each install), `nova apps list` and `nova apps search` were bash scripts of jq calls, and search ran jq over the whole 6.9 MB catalog. `nova-apps-catalog` answers all three now (`src/apps/src/installed.rs`, `query.rs`): it reads `list.json`, asks flatpak and pacman side by side, each only where the answer needs it, and prints what the jq versions printed, byte for byte (`tests/unit/apps/catalog-commands.bats`).
+
+Measured on the ThinkPad P1 against its own catalog (4,061 apps), the median of 11 runs before and 21 after:
+
+| Command | Before | After |
+|---|---|---|
+| `nova-apps-installed` | 102 ms, 43 programs started | 27 ms, 28 |
+| `nova apps list` | 180 ms, 49 | 28 ms, 19 |
+| `nova apps search paint` | 388 ms, 47 | 23 ms, 11 |
+| `nova apps search image photographs` | 544 ms | 23 ms |
+
+Most of what is left is pacman's: each `pacman -Q` starts seven GnuPG helpers (`gpgconf`, `gpg`, `gpgsm`) as it begins, 21 of the 28 programs above.
+
+An older Nova kept the catalog, its pages, Arch's icons and the pictures in `~/.cache/nova/apps`, which nothing reads since they moved to the state: 47 MB and about 5,400 files on the ThinkPad P1. `nova-apps-catalog` removes them (`src/apps/src/old_cache.rs`): only the names Nova wrote there, a file only where it is a file and a folder only once it is empty, and no link followed or removed, as any Flatpak given `xdg-cache` can write there (`src/apps/tests/catalog.rs` plants links to the user's files at those names).
+
+The window read `list.json` (1.9 MB, 4,073 apps) whole as it opened, on the shell's UI thread, which drew nothing else meanwhile: the bar, the clock and every other window stood still. It reads it 250 apps at a time now, a turn of the event loop each (`StoreModel.js`'s `listReader`; `nova-apps-catalog` writes an app to a line, which `catalog.rs`'s test pins). Measured with the P1's own list in a sealed Quickshell, offscreen, as the longest gap between the ticks of a 1 ms timer, the median of 11 runs each, while other builds ran (in the five quietest runs, 33 ms whole and 4 ms in parts):
+
+| | Longest stall | List read in | Memory held after |
+|---|---|---|---|
+| Whole, before | 71 ms | 67 ms | 16.0 MB |
+| 250 apps a part | 5 ms | 46 ms | 12.6 MB |
+
+Parsing it in a `WorkerScript` instead was measured too and left: the parsed list came back to the UI thread through Qt's own copy, which held it 19 to 29 ms, and the worker's heap added 20 MB more while the window was open.
