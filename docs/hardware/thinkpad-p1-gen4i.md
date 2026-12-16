@@ -1660,6 +1660,19 @@ gives them to Xwayland. glvnd reads the vendor list once, at the first EGL
 call, so Hyprland itself keeps NVIDIA's. Vulkan is not added: neither
 Hyprland 0.57 nor aquamarine 0.16 uses it.
 
+A session that names the card itself, as the hand-made `env-hyprland` above
+still does, is treated the same way: Hyprland keeps the list it was given,
+and the apps' values are that list without the card and the vendor list
+without NVIDIA's file. Before this, on 2026-12-06 with that file in place,
+the shell, Xwayland and Chrome's GPU process each had NVIDIA's EGL
+libraries loaded (`libnvidia-gpucomp`, `libnvidia-eglcore` and the rest):
+39 MiB resident in each, 13 MiB of it each one's proportional share, read
+from `/proc/<pid>/smaps`. The list is left whole where the card is its only
+one, and NVIDIA's file where it is the only vendor named. Both are left whole
+where the card is the list's first: aquamarine draws on its first card and
+tells apps to draw there too, and with Mesa's EGL alone they could not, and
+would draw in software (zink or llvmpipe).
+
 At boot the first login can start while `nova-power` still looks at the card,
 so the helper waits for `nova-power.service` and `nova-power-gpu.service`
 while they are starting, 10 s at most. Nothing else waits: with no pin (any
