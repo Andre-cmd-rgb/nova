@@ -51,7 +51,8 @@ nova.bind("SUPER + ALT + code:61", "Scale display down", "nova-hyprland-monitor-
 
 nova.bind("SUPER + CTRL + Z", "Zoom in", function()
   local zoom = hl.get_config("cursor.zoom_factor") or 1
-  hl.config({ cursor = { zoom_factor = zoom + 1 } })
+  -- Hyprland takes 10 at most, and shows an error for more.
+  hl.config({ cursor = { zoom_factor = math.min(zoom + 1, 10) } })
 end, { id = "zoom-in" })
 nova.bind("SUPER + CTRL + ALT + Z", "Zoom back to normal", function()
   hl.config({ cursor = { zoom_factor = 1 } })

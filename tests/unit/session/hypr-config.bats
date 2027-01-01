@@ -291,6 +291,20 @@ fullscreen_state 0, float enable, resize 1300x900, center, pin, alter_zorder
 fullscreen_state 0, pin, float disable' ] || { echo "$output"; false; }
 }
 
+@test "the zoom key stops at the most Hyprland takes, 10" {
+  run hypr '
+    local keys, zoom = {}, 8
+    hl.bind = function(combo, action) keys[combo] = action end
+    hl.dsp.global = function() end
+    hl.get_config = function() return zoom end
+    hl.config = function(set) zoom = set.cursor.zoom_factor print(zoom) end
+    require("default.hypr.keys.desktop")
+    for _ = 1, 3 do keys["SUPER + CTRL + Z"]() end
+    keys["SUPER + CTRL + ALT + Z"]()'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = $'9\n10\n10\n1' ]
+}
+
 # PRINT goes to the shell's screen picker, which freezes the screen as the key
 # goes down; without the shell's backgrounds on screen (it is restarting, or
 # stopped), to the command, which picks with slurp.
