@@ -85,7 +85,7 @@ UNITS = installed("lib/systemd/*/*")
 CRATES = {name: os.path.dirname(f) + "/src/" for f in FILES if f.startswith("src/") and f.endswith("/Cargo.toml")
           for name in re.findall(r'(?m)^name = "([\w-]+)"', TEXT[f])}
 # The names one program goes by, and what comes with a package of its own.
-CRATES["nova-file-picker"] = CRATES["nova-share-picker"] = CRATES["nova-sessiond"]
+CRATES["nova-file-picker"] = CRATES["nova-share-picker"] = CRATES["nova-open-download"] = CRATES["nova-sessiond"]
 CRATES["nova-battery-info"] = CRATES["nova-battery"]
 DICTATION = {"nova-dictate": None, "nova-dictation": SHELL + "plugins/dictation/bin/dictation"}
 SCRIPTS = {name: path for name, path in (PROGRAMS | DICTATION).items() if path and read(path).startswith("#!/bin/bash")}
@@ -96,7 +96,7 @@ def source(program):
     if program in SCRIPTS:
         return read(SCRIPTS[program])
     return "\n".join(text for f, text in CODE.items() if f.startswith(CRATES[program])
-                     and os.path.basename(f) in ("main.rs", "lib.rs", "cli.rs", "filechooser.rs", "share.rs", "password.rs"))
+                     and os.path.basename(f) in ("main.rs", "lib.rs", "cli.rs", "download.rs", "filechooser.rs", "share.rs", "password.rs"))
 
 
 # ---- every call of one of Nova's programs: where, which, and its arguments

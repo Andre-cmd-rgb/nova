@@ -4,7 +4,10 @@
 # browser, nor Markdown in Okular: these name each kind, which counts before
 # the choice for all text.
 # Who chose one of them for text has it for all of these as well.
+# An AppImage is Nova's to open, and not CachyOS's Package Installer's.
 [Removed Associations]
+application/vnd.appimage=cachyos-pi.desktop;
+application/x-iso9660-appimage=cachyos-pi.desktop;
 application/json=firefox.desktop;
 text/markdown=okularApplication_md.desktop;
 text/x-python=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;

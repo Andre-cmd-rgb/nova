@@ -10,6 +10,8 @@ Open it from the menu. Search, look at an app's pictures, its size and where it 
 
 Apps come from CachyOS's own repositories, or from [Flathub](https://flathub.org), whose apps are kept apart from the rest of the system. Where an app is in both, its page lets you choose. A search can go on to the AUR, where anybody can upload a package and nobody checks it: the App Center says so before it builds one.
 
+An app from a website opens too, if it is an **AppImage**: open it in Files, and Nova asks once whether you trust it. It can move to your Applications folder and be in the menu from then on; **Delete** on it there puts it in the trash. What a website has for Debian, Fedora or Windows does not run here: Nova says so, and looks for the same app in the App Center.
+
 It is the same system as everywhere else in CachyOS: `pacman`, `paru`, `flatpak` and Octopi go on working beside it, and what they install shows there too.
 
 ## Nova's own

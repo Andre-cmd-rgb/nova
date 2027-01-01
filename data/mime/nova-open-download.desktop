@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Nova
+Comment=Opens an app from a website, or says where to find it
+Icon=nova-app-store
+Exec=/usr/lib/nova/bin/nova-open-download %f
+Terminal=false
+StartupNotify=false
+NoDisplay=true
+OnlyShowIn=Nova;

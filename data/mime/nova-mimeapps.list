@@ -44,5 +44,18 @@ x-scheme-handler/https=firefox.desktop;
 text/html=firefox.desktop;
 application/xhtml+xml=firefox.desktop;
 # The App Center's own entry claims no links: KDE and GNOME would open them in
-# it too, where it does not run.
+# it too, where it does not run. The others are Flathub's Install button.
 x-scheme-handler/appstream=nova-app-store.desktop;
+x-scheme-handler/flatpak+https=nova-app-store.desktop;
+application/vnd.flatpak.ref=nova-app-store.desktop;
+# An app from a website: Nova asks before an AppImage runs, and says of the
+# others where to find the same app. What runs Windows programs comes first.
+application/vnd.appimage=nova-open-download.desktop;
+application/x-iso9660-appimage=nova-open-download.desktop;
+application/vnd.debian.binary-package=nova-open-download.desktop;
+application/x-rpm=nova-open-download.desktop;
+application/vnd.microsoft.portable-executable=wine.desktop;com.usebottles.bottles.desktop;nova-open-download.desktop;
+application/x-msdownload=wine.desktop;com.usebottles.bottles.desktop;nova-open-download.desktop;
+application/x-msi=wine.desktop;com.usebottles.bottles.desktop;nova-open-download.desktop;
+application/x-apple-diskimage=nova-open-download.desktop;
+application/vnd.android.package-archive=nova-open-download.desktop;

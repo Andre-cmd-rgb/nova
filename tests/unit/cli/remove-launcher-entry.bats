@@ -93,6 +93,20 @@ stub() {
   [[ $(cat "$CALLS") == *'It did not come from a repository'* ]]
 }
 
+@test "an AppImage that was kept goes to the trash with its entry and icon" {
+  stub gio 'rm "$3"'
+  local image="$HOME/Applications/Sketch Book.AppImage" id=appimage-Sketch-Book
+  write_file "$image" ''
+  write_file "$XDG_DATA_HOME/icons/$id.svg" ''
+  write_file "$XDG_DATA_HOME/applications/$id.desktop" $'[Desktop Entry]\nX-Nova-AppImage='"$image"
+  run "$remove" "$id" Sketchbook
+  [ "$status" -eq 0 ]
+  [ ! -e "$image" ]
+  [ ! -e "$XDG_DATA_HOME/icons/$id.svg" ]
+  [ ! -e "$XDG_DATA_HOME/applications/$id.desktop" ]
+  [[ $(cat "$CALLS") == *'gio trash -- '*'nova-notification-send Removed Sketchbook'* ]]
+}
+
 @test "an entry in a folder, as Wine's are, is removed" {
   local entry="$XDG_DATA_HOME/applications/wine/Programs/My-App/My App.desktop"
   write_file "$entry" '[Desktop Entry]'

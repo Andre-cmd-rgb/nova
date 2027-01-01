@@ -17,6 +17,7 @@
 //! they are read as a stranger's (walk.rs).
 
 mod apps;
+mod file_name;
 mod files;
 mod icons;
 mod steam;

@@ -99,6 +99,31 @@ default_for() { # type [desktops]
   [ "$(default_for x-scheme-handler/appstream KDE)" = org.kde.discover.urlhandler.desktop ]
 }
 
+@test "an app from a website opens in Nova's own card, and not in another app store" {
+  cp "$REPO_ROOT/data/mime/nova-open-download.desktop" "$SCRATCH/share/applications/"
+  sed 's/^TryExec=.*//; s/^Exec=nova /Exec=true /' "$REPO_ROOT/src/apps/data/nova-app-store.desktop" >"$SCRATCH/share/applications/nova-app-store.desktop"
+  # GLib passes over an entry whose program is not there.
+  sed -i "s|^Exec=.*|Exec=$SCRATCH/bin/opened-by %f|" "$SCRATCH/share/applications/nova-open-download.desktop"
+  app cachyos-pi 'application/vnd.appimage;application/x-iso9660-appimage;'
+  app org.kde.ark 'application/vnd.debian.binary-package;application/x-rpm;'
+  app org.kde.discover.urlhandler 'application/vnd.flatpak.ref;x-scheme-handler/flatpak+https;'
+  apps_changed
+  local type
+  for type in vnd.appimage vnd.debian.binary-package x-rpm vnd.microsoft.portable-executable x-msdownload x-msi \
+    x-apple-diskimage vnd.android.package-archive; do
+    [ "$(default_for "application/$type")" = nova-open-download.desktop ]
+  done
+  [ "$(default_for application/vnd.appimage KDE)" = cachyos-pi.desktop ]
+  # Flathub's Install button: a link, or a file, which counts as text.
+  for type in application/vnd.flatpak.ref x-scheme-handler/flatpak+https; do
+    [ "$(default_for "$type")" = nova-app-store.desktop ]
+  done
+  # Who has what runs Windows programs runs them.
+  app wine 'application/x-ms-dos-executable;application/x-msi;'
+  apps_changed
+  [ "$(default_for application/vnd.microsoft.portable-executable)" = wine.desktop ]
+}
+
 # Files' "Open With" and xdg-mime name text/plain alone: Markdown, JSON or
 # Python going elsewhere would be a choice not kept.
 @test "your own choice wins, and one for text carries to the kinds of text" {

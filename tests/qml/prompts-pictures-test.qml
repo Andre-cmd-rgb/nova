@@ -48,7 +48,12 @@ ShellRoot {
       choices: Array.from({ length: 12 }, (none, i) => ({ id: "w" + i, label: "Window " + i, detail: "foot", glyph: "window", section: "Windows", window: "5d2c" })),
       toggles: [{ id: "again", label: "Let Firefox share it again without asking", value: false }] },
     { name: "background", glyph: "picture", title: "Set as wallpaper", accept: "Set wallpaper", grants: true,
-      text: "“Photos” asks to use a picture in ~/.var/app/org.example.Photos/" + "cache/".repeat(12) + "x as your wallpaper: “sea.jpg”." }
+      text: "“Photos” asks to use a picture in ~/.var/app/org.example.Photos/" + "cache/".repeat(12) + "x as your wallpaper: “sea.jpg”." },
+    { name: "download", glyph: "app", title: "Open “Sketchbook”?", accept: "Open", grants: true,
+      text: "“Sketchbook-2.1-x86_64.AppImage” comes from the web and runs with all your rights: it can read and change all your files. Open it only if you trust the site it is from.",
+      toggles: [{ id: "keep", label: "Move it to Applications and into the menu", value: true }] },
+    { name: "download-elsewhere", glyph: "app", title: "“sketchbook_2.1_amd64.deb” is for Debian and Ubuntu", accept: "Look in the App Center", cancel: "Close",
+      text: "It does not open here. The App Center may have “sketchbook” for this computer, and keeps it up to date." }
   ]
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }

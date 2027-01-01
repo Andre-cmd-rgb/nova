@@ -29,7 +29,11 @@ mod clock;
 mod common;
 mod crash;
 mod displays;
+mod download;
 mod exchange;
+// What an app is called by its file's name, as the menu has it.
+#[path = "../../../shell/app-library/src/file_name.rs"]
+mod file_name;
 mod filechooser;
 mod hypr;
 mod idle;
@@ -112,8 +116,9 @@ const SIGTERM: c_int = 15;
 
 fn main() {
     common::keep_memory_private();
-    // The same program is the screen-sharing portal's picker and the file
-    // picker of Nova's own programs, under other names: the card's code once.
+    // The same program is the screen-sharing portal's picker, the file picker
+    // of Nova's own programs and what a downloaded app opens with, under other
+    // names: the card's code once.
     let called = std::env::args_os()
         .next()
         .map(std::path::PathBuf::from)
@@ -121,6 +126,7 @@ fn main() {
     match called.as_deref() {
         Some("nova-share-picker") => std::process::exit(share::main()),
         Some("nova-file-picker") => std::process::exit(filechooser::main()),
+        Some("nova-open-download") => std::process::exit(download::main()),
         _ => {}
     }
     let ctx = match Context::from_env() {

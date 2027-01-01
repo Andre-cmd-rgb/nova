@@ -26,6 +26,7 @@ var glyphs = {
   key: "\u{F030B}",
   share: "\u{F1483}",
   picture: "\u{F02E9}",
+  app: "\u{F03D3}",
   monitor: "\u{F0379}",
   window: "\u{F05B2}",
   region: "\u{F0489}"

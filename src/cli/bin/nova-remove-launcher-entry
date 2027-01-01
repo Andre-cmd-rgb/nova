@@ -52,6 +52,14 @@ done
 [[ -n $desktop_file ]] || failed 'It is no longer there.'
 
 if [[ $desktop_file == "$user_dir/"* ]]; then
+  # An AppImage's (nova-open-download): it goes too, and its icon.
+  image=$(sed -n 's/^X-Nova-AppImage=//p' "$desktop_file")
+  if [[ -n $image ]]; then
+    printf -v image '%b' "$image"
+    [[ ! -e $image ]] || gio trash -- "$image" || failed "Its file could not be put in the trash: $image"
+    icon=$(basename "$desktop_file" .desktop)
+    rm -f -- "${user_dir%/*}/icons/$icon".*
+  fi
   rm -f -- "$desktop_file" || failed "Its file could not be deleted: $desktop_file"
   update-desktop-database "$user_dir" >/dev/null 2>&1 || true
   removed

@@ -1,7 +1,8 @@
 # nova-sessiond: what the session watches for as long as it runs, in one
 # small process (src/session/daemon). The same program is nova-share-picker,
 # what an app may show of the screen, which xdg-desktop-portal-hyprland runs,
-# and nova-file-picker, the file picker for Nova's own programs.
+# nova-file-picker, the file picker for Nova's own programs, and
+# nova-open-download, what an app from a website opens with.
 #
 # nova-launch, which starts every app in a scope of its own, is a program of
 # its own beside it.
@@ -19,4 +20,5 @@ install-sessiond:
 	install -d $(DESTDIR)$(NOVA_BIN)
 	ln -sf ../nova-sessiond $(DESTDIR)$(NOVA_BIN)/nova-share-picker
 	ln -sf ../nova-sessiond $(DESTDIR)$(NOVA_BIN)/nova-file-picker
+	ln -sf ../nova-sessiond $(DESTDIR)$(NOVA_BIN)/nova-open-download
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-launch $(DESTDIR)$(NOVA_BIN)/nova-launch

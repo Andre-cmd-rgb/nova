@@ -188,6 +188,15 @@ stub() { # name body
   [ "$status" -eq 2 ]
 }
 
+@test "store: Flathub's Install button opens the app's page" {
+  stub nova-shell 'shift 3; echo "$*" >>"$CALLS"'
+  write_file "$HOME/Downloads/Gimp (1).flatpakref" $'[Flatpak Ref]\nTitle=GIMP\nName=org.gimp.GIMP\nBranch=stable'
+  nova-apps-store flatpak+https://dl.flathub.org/repo/appstream/org.gimp.GIMP.flatpakref
+  nova-apps-store "file://$HOME/Downloads/Gimp%20(1).flatpakref"
+  nova-apps-store "$HOME/Downloads/Gimp (1).flatpakref"
+  [ "$(uniq -c "$CALLS")" = '      3 {"app":"org.gimp.GIMP"}' ]
+}
+
 @test "shots: kept in the state by their address, until nobody looks for 30 days" {
   stub curl 'while (($#)); do [[ $1 == -o ]] && out=$2; shift; done; echo curl >>"$CALLS"; printf picture >"$out"'
   local url=https://dl.flathub.org/media/a.png shots=$HOME/.local/state/nova/apps/shots hash

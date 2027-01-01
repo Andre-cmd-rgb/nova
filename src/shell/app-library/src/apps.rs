@@ -20,6 +20,7 @@ use std::hash::Hash;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
+use crate::file_name;
 use crate::steam;
 use crate::walk::{self, Kind};
 use crate::Places;
@@ -434,22 +435,16 @@ fn languages() -> Vec<String> {
     languages
 }
 
-/// The folders people keep AppImages in.
+/// The folders people keep AppImages in. Not Downloads: what stays there is
+/// not wanted in the menu (nova-open-download asks).
 pub fn app_image_folders(home: &str) -> Vec<String> {
-    [
-        "Applications",
-        "AppImages",
-        ".local/bin",
-        "Downloads",
-        "Desktop",
-    ]
-    .iter()
-    .map(|folder| format!("{home}/{folder}"))
-    .collect()
+    ["Applications", "AppImages", ".local/bin"]
+        .iter()
+        .map(|folder| format!("{home}/{folder}"))
+        .collect()
 }
 
-/// The AppImages that can be run: one just downloaded cannot, until it is
-/// allowed to.
+/// The AppImages that can be run: a new one cannot, until it is allowed to.
 fn app_images(home: &str) -> Vec<String> {
     let mut images = Vec::new();
     for folder in app_image_folders(home) {
@@ -468,40 +463,11 @@ fn app_image(path: &str) -> App {
     let file = path.rsplit('/').next().unwrap_or_default();
     App {
         id: format!("appimage:{path}"),
-        name: image_name(&file[..file.len() - ".appimage".len()]),
+        name: file_name::app(&file[..file.len() - ".appimage".len()]),
         line: "AppImage".into(),
         run: ["nova-launch", "--", path].map(str::to_owned).to_vec(),
         ..App::default()
     }
-}
-
-/// "krita-5.2.2-x86_64" is Krita: the words before the first that is a
-/// version or says what computer it is for.
-fn image_name(stem: &str) -> String {
-    let extra = |word: &str| {
-        let word = word.to_lowercase();
-        let version = word.strip_prefix('v').unwrap_or(&word);
-        version.starts_with(|c: char| c.is_ascii_digit())
-            || [
-                "x86", "x64", "amd64", "aarch64", "arm64", "linux", "latest", "stable",
-            ]
-            .iter()
-            .any(|start| word.starts_with(start))
-    };
-    let words: Vec<&str> = stem
-        .split(['-', '_', ' '])
-        .filter(|word| !word.is_empty())
-        .collect();
-    let plain = words.iter().take_while(|word| !extra(word)).count();
-    let name = if plain > 0 {
-        words[..plain].join(" ")
-    } else {
-        stem.to_owned()
-    };
-    let mut chars = name.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
 }
 
 #[cfg(test)]
@@ -652,14 +618,15 @@ mod tests {
             "",
         );
         for image in [
-            "Downloads/krita-5.2.2-x86_64.appimage",
+            "AppImages/krita-5.2.2-x86_64.appimage",
             "Applications/Cool_App-v2.AppImage",
+            "Downloads/once.AppImage",
         ] {
             let path = scratch.write(&format!("home/{image}"), "");
             // lint-patterns: runnable it is only looked at
             fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
         }
-        scratch.write("home/Downloads/new.AppImage", "");
+        scratch.write("home/Applications/new.AppImage", "");
         // No game without Steam itself.
         assert_eq!(names(&library(&scratch, "")), ["Cool App", "Krita"]);
         entry(&scratch, "steam", "Name=Steam");
@@ -695,12 +662,5 @@ mod tests {
             ["sh", "-c", "a \"b\"", "%%"]
         );
         assert!(command("").is_empty());
-    }
-
-    #[test]
-    fn an_app_image_is_called_what_it_is() {
-        assert_eq!(image_name("Obsidian-1.5.3"), "Obsidian");
-        assert_eq!(image_name("LM_Studio-linux-x64"), "LM Studio");
-        assert_eq!(image_name("7zip"), "7zip");
     }
 }

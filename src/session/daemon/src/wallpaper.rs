@@ -177,7 +177,7 @@ fn picture(file: &File) -> bool {
 /// <text> as the card shows it: what would not show as itself (a control
 /// character, a mark that turns text around) as �, and the middle of a long
 /// one cut out, to <head> and <tail> characters.
-fn shown(text: &str, head: usize, tail: usize) -> String {
+pub fn shown(text: &str, head: usize, tail: usize) -> String {
     let shown = |c: char| kind::as_shown(c).unwrap_or('\u{FFFD}');
     let chars: Vec<char> = text.chars().map(shown).collect();
     if chars.len() <= head + tail + 1 {

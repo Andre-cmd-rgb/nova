@@ -47,6 +47,7 @@ depends=(
   brightnessctl
   ddcutil # the brightness of external monitors
   udisks2
+  fuse2 # AppImages, most of which are made for it
 
   # Passwords
   polkit

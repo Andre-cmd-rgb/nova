@@ -3,8 +3,10 @@
 # nova:summary=Open the App Center, on an app's page, a search or its updates
 # nova:args=[<app> | --search <words>... | --updates]
 
-#   nova apps store org.gimp.GIMP   an app's page, by its ID or by the
-#                                   appstream: link a web page offers
+#   nova apps store org.gimp.GIMP   an app's page, by its ID, by the appstream:
+#                                   link a web page offers, or by what
+#                                   Flathub's Install button gives: a link or
+#                                   a file that ends in .flatpakref
 
 set -euo pipefail
 
@@ -21,6 +23,11 @@ case ${1:-} in
   *)
     (($# == 1)) || usage
     app=${1#appstream:}
+    if [[ $app == *.flatpakref ]]; then
+      file=${app#file://}
+      [[ $file == "$app" ]] || printf -v file '%b' "${file//%/\\x}"
+      app=$(sed -n '/^Name=/{s///p;q}' "$file" 2>/dev/null) || app=$(basename "$file" .flatpakref)
+    fi
     payload=$(jq -nc --arg app "${app#//}" '{app: $app}')
     ;;
 esac
