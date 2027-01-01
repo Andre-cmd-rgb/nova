@@ -148,7 +148,7 @@ session() { # desktop | lock
 
   # llvmpipe draws into shared memory; there is no GPU to hand buffers to.
   # What the shell says goes to a file of the session's (run_session).
-  env "${session_env[@]}" LIBGL_ALWAYS_SOFTWARE=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
+  env "${session_env[@]}" QT_QPA_PLATFORMTHEME=gtk3 LIBGL_ALWAYS_SOFTWARE=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
     qs -n --no-color -p "$SHELL_DIR" >"$WORK/shell-$mode.said" 2>&1 &
   local shell=$!
   ipc() { qs ipc -p "$SHELL_DIR" call "$@" 2>/dev/null; }

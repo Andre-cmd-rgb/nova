@@ -1582,6 +1582,7 @@ pub fn cli_options(args: &[String]) -> Result<(String, Value), String> {
                 options.push(("current_folder", Value::Array("y".into(), bytes)));
             }
             "--multiple" => options.push(("multiple", Value::Bool(true))),
+            "--directory" => options.push(("directory", Value::Bool(true))),
             "--images" => {
                 let rules = PICTURES
                     .iter()
@@ -1604,7 +1605,7 @@ pub fn cli_options(args: &[String]) -> Result<(String, Value), String> {
 /// 2 when there was no window to ask on.
 ///
 ///   nova-file-picker [--title <t>] [--accept <label>]
-///                    [--folder <dir> | --pictures] [--multiple] [--images]
+///                    [--folder <dir> | --pictures] [--multiple] [--images | --directory]
 pub fn main() -> i32 {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let setup = Setup::from_env();
@@ -1619,7 +1620,7 @@ pub fn main() -> i32 {
         Ok(read) => read,
         Err(e) => {
             eprintln!("nova-file-picker: {e}");
-            eprintln!("Usage: nova-file-picker [--title <t>] [--accept <label>] [--folder <dir> | --pictures] [--multiple] [--images]");
+            eprintln!("Usage: nova-file-picker [--title <t>] [--accept <label>] [--folder <dir> | --pictures] [--multiple] [--images | --directory]");
             return 2;
         }
     };

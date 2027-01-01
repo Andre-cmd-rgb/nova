@@ -1,6 +1,6 @@
 # Palettes, the templates every theme renders, the scripts that hand a theme to
 # each app (nova-theme-apply), the wordmark, and Nova's cursor, made from
-# theme/cursor's SVGs as it is installed. Nova's wallpapers, some 9 MB that
+# theme/cursor's SVGs as it is installed. Nova's wallpapers, some 15 MB that
 # change far less often, are a package of their own (packaging/nova-wallpapers):
 # `make install-wallpapers` draws them with the theme engine.
 
@@ -21,6 +21,8 @@ install-theme-data:
 	install -Dm644 -t $(DESTDIR)$(NOVA_SHARE)/templates theme/templates/*.tpl
 	install -Dm755 -t $(DESTDIR)$(NOVA_LIB)/theme.d $(THEME_APPS)
 	install -Dm644 -t $(DESTDIR)$(NOVA_SHARE)/wordmark theme/wordmark/nova.svg.tpl theme/wordmark/nova.txt
+	install -Dm644 theme/wordmark/icon.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/nova.svg
+	install -Dm644 theme/wordmark/icon-symbolic.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/symbolic/apps/nova-symbolic.svg
 
 install-wallpapers:
 	theme/wallpapers/render $(or $(CARGO_TARGET_DIR),target)/release/nova-theme $(DESTDIR)$(NOVA_SHARE)/wallpapers

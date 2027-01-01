@@ -52,7 +52,6 @@
 0.2 tests/qml/fingerprint-test.qml
 2.8 tests/qml/idle-service-test.qml
 0.0 tests/qml/idle-times-test.qml
-0.2 tests/qml/image-picker-empty-test.qml
 0.0 tests/qml/image-picker-model-test.qml
 0.1 tests/qml/image-picker-test.qml
 0.1 tests/qml/indicators-test.qml
