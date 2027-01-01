@@ -124,6 +124,14 @@ nova-shell -q lock wake" ]
   [ -z "$(called)" ]
 }
 
+@test "opened after a sleep the lock was late for: the panel stays dark until the lock lights it" {
+  write_file "$NOVA_LID_PATH/LID0/state" "state: open"
+  write_file "$XDG_RUNTIME_DIR/nova/sleep-unsecured"
+  nova-system-lid opened
+  fails grep -qxF "$lit" "$CALLS"
+  grep -qx "nova-shell -q lock wake" "$CALLS"
+}
+
 @test "the lid's choice is kept in the settings, sleep by default" {
   [ "$(nova-power-lid)" = sleep ]
   nova-power-lid lock

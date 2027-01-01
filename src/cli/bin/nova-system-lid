@@ -66,7 +66,9 @@ shut() {
 }
 
 opened() {
-  panel on
+  # Asleep before the lock was up, the session is open: nova-system-sleep-lock
+  # lights the screens once it is locked.
+  [[ -e $XDG_RUNTIME_DIR/nova/sleep-unsecured ]] || panel on
   nova-hyprland-monitor-clamshell >/dev/null 2>&1 || true
   # No key lit the panel, so the lock counts its time to dark from here.
   nova-shell -q lock wake >/dev/null 2>&1 || true
