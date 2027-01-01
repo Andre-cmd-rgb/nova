@@ -63,7 +63,7 @@ Item {
       width: parent.width
       visible: row.st.action !== "busy"
       text: row.st.error || row.line
-      color: row.st.error ? Commons.Color.urgent : quiet
+      color: row.st.error ? warning() : quiet
       wrapMode: row.st.error ? Text.WordWrap : Text.NoWrap
       elide: Text.ElideRight
       maximumLineCount: 2

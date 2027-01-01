@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 
 // Why a job failed, and the way to the system update when it needs that.
@@ -16,7 +15,7 @@ Column {
   Caption {
     width: parent.width
     text: problem.st.error
-    color: Commons.Color.urgent
+    color: warning()
   }
   Button {
     visible: problem.st.update

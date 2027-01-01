@@ -66,7 +66,7 @@ Item {
       width: parent.width
       visible: tile.st.action !== "busy"
       text: tile.st.error || tile.note || (tile.app ? tile.app.summary || "" : "")
-      color: tile.st.error ? Commons.Color.urgent : quiet
+      color: tile.st.error ? warning() : quiet
       wrapMode: Text.NoWrap
       elide: Text.ElideRight
     }

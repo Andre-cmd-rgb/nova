@@ -124,7 +124,7 @@ AppGrid {
             Caption {
               width: parent.width
               text: Model.aurText(item.modelData, Date.now() / 1000)
-              color: item.modelData.outdated || item.modelData.orphaned ? Commons.Color.urgent : quiet
+              color: item.modelData.outdated || item.modelData.orphaned ? warning() : quiet
             }
           }
           Button {
