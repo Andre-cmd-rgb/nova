@@ -272,6 +272,21 @@ Item {
         if (stage.Window.window) stage.Window.window.update()
       }
 
+      // Its screen went, and the compositor closed it: up again on another,
+      // with what was typed. A moment later, as there may be none yet.
+      onClosed: {
+        root.away = true
+        back.restart()
+      }
+      Timer {
+        id: back
+        interval: 200
+        onTriggered: {
+          cardWindow.visible = true
+          root.hold()
+        }
+      }
+
       // The hold is counted from the first frame that has the question in it.
       Connections {
         target: stage.Window.window

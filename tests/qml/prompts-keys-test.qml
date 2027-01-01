@@ -138,7 +138,24 @@ ShellRoot {
       check(card.held && heard.length === 0, "and is held anew as they come back")
       press(Qt.Key_Escape)
       check(heard.join() === "cancel", "Escape cancels, held or not")
-      fields()
+      unplugged()
+    })
+  }
+
+  // The compositor closes a window whose screen goes, as this does.
+  function unplugged() {
+    open({ title: "Unlock", fields: [{ id: "p", label: "Passphrase", secret: true }] }, surface => {
+      press("o", "n")
+      surface.contentItem.Window.window.close()
+      check(!surface.visible && card.ask !== null, "its screen unplugged, the card's window is gone, and the question is not")
+      waiter.when(() => surface.visible && card.held, "the card is up again, held anew", () => {
+        input.parent = surface.contentItem
+        waiter.when(() => !card.held && surface.fields.itemAt(0).input.activeFocus, "it can be answered", () => {
+          press("e", Qt.Key_Return)
+          check(heard.join() === "one", "with what was typed, and the keys")
+          fields()
+        })
+      })
     })
   }
 
