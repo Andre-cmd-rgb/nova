@@ -3,7 +3,6 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Asked.js" as Asked
-import "OldViews.js" as OldViews
 
 // A page of Settings: its title, what of it could not be read, and its views
 // one under another (pages.json), made once what they show is known. What a
@@ -24,7 +23,8 @@ Column {
   signal discoveryStarted()
 
   readonly property var names: entry ? entry.sections : []
-  readonly property bool ready: names.every(name => settings.info[name] !== undefined || settings.unread[name] !== undefined)
+  // One that needs something of the computer waits to hear that it is there.
+  readonly property bool ready: names.concat(entry && entry.when ? ["has"] : []).every(name => settings.info[name] !== undefined || settings.unread[name] !== undefined)
   // What of the page could not be read or shown, a line each.
   readonly property var problems: {
     const lines = []
@@ -70,7 +70,7 @@ Column {
       const made = Qt.createComponent(Qt.resolvedUrl(name + ".qml"))
       view = made.status === Component.Ready ? made.createObject(page) : null
       if (!view) throw new Error(made.errorString())
-      const section = view.section || OldViews.sectionOf(name) || names[0] || ""
+      const section = view.section || names[0] || ""
       const run = (argv, changes) => page.run(argv, Asked.under(section, changes))
       give(view, "width", () => page.inner)
       give(view, "shell", () => page.shell)
@@ -82,7 +82,10 @@ Column {
       }
       if ("run" in view && typeof view.run !== "function") view.run = run
       if ("reread" in view && typeof view.reread !== "function") view.reread = page.settings.load
-      OldViews.adopt(name, view, page, run)
+      give(view, "monitor", () => page.section("has").firmware === true)
+      view.finished?.connect(() => page.settings.load())
+      view.checking?.connect(() => page.viewOf("FirmwareView")?.check())
+      view.discoveryStarted?.connect(() => page.discoveryStarted())
       return view
     } catch (error) {
       if (view) view.destroy()
@@ -144,6 +147,11 @@ Column {
     if (at) touched = at
   }
 
+  // Nothing of the page shows: it says why (pages.json's `empty`), once its
+  // views have had the time to look.
+  readonly property bool blank: views.length > 0 && views.every(view => view && !view.visible)
+  Timer { id: looking; interval: 600; running: page.blank }
+
   Failure {
     parent: page.blamed
     leftPadding: page.blamed ? page.blamed.textInset : 0
@@ -178,5 +186,11 @@ Column {
         onClicked: page.settings.load()
       }
     }
+  }
+
+  Caption {
+    visible: page.blank && !looking.running && text !== ""
+    width: page.inner
+    text: page.entry && page.entry.empty || ""
   }
 }

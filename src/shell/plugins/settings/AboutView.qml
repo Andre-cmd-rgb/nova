@@ -54,6 +54,10 @@ Column {
     property string value: ""
     visible: value !== ""
     Text {
+      // On its own line where it is long, and more than one where it must.
+      width: Math.min(implicitWidth, fact.width - 2 * Style.spacing.rowPaddingX)
+      wrapMode: Text.Wrap
+      horizontalAlignment: Text.AlignRight
       text: fact.value
       color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.75)
       font.family: Style.font.family

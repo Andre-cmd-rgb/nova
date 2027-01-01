@@ -22,7 +22,7 @@ PACMAN_LOG=${NOVA_PACMAN_LOG:-/var/log/pacman.log}
 # The shell's settings as the shell has them: in_effect, CLOCK_ENTRY.
 source nova-shell-config
 
-SECTIONS="has appearance battery bluetooth displays input nightlight doNotDisturb bar lock apps time locale clock about"
+SECTIONS="has appearance battery displays input nightlight doNotDisturb bar lock apps time locale clock about"
 plugins=$NOVA_PATH/shell/plugins
 
 # What <command> prints; where it fails, or hangs, a line that says <what>
@@ -48,9 +48,9 @@ JQ='def lines: split("\n") | map(select(. != ""));
 
 # What this computer has, which says which pages show (pages.json).
 read_has() {
-  printf '{"wifi":%s,"bluetooth":%s,"battery":%s,"firmware":%s}\n' \
+  printf '{"wifi":%s,"bluetooth":%s,"battery":%s,"firmware":%s,"dictation":%s}\n' \
     "$(yes_no grep -qsx wlan "$RFKILL"/rfkill*/type)" "$(yes_no grep -qsx bluetooth "$RFKILL"/rfkill*/type)" \
-    "$(yes_no nova-hw-battery)" "$(yes_no command -v fwupdmgr)"
+    "$(yes_no nova-hw-battery)" "$(yes_no command -v fwupdmgr)" "$(yes_no command -v nova-dictation)"
 }
 
 # adaptive is empty for a theme that is not, which nova-theme says by failing,
@@ -123,37 +123,16 @@ fingerprint_reader() {
   : >"$kept"
 }
 
-# health: what the batteries hold of what they held new, in per cent, a
-# ThinkPad's two together.
+# What of the battery's page is a setting; its figures are `nova-battery json`'s.
 read_battery() {
-  local batteries bat unit full new now=0 was=0 health=null cycles=() count present=false lid="" hibernate="" limit="" empty=""
-  batteries=$(nova-hw-battery 2>/dev/null) || batteries=""
-  if [[ -n $batteries ]]; then
-    present=true
-    while IFS= read -r bat; do
-      for unit in energy charge; do
-        if read -r full 2>/dev/null <"$bat/${unit}_full" && read -r new 2>/dev/null <"$bat/${unit}_full_design"; then
-          now=$((now + full)) was=$((was + new))
-          break
-        fi
-      done
-      if read -r count 2>/dev/null <"$bat/cycle_count"; then cycles+=("$count"); fi
-    done <<<"$batteries"
-    ((was == 0)) || health=$((now * 100 / was))
+  local lid="" limit=""
+  if nova-hw-battery >/dev/null 2>&1; then
     lid=$(ask "what closing the lid does" nova-power-lid)
-    # It fails where the computer cannot hibernate.
-    hibernate=$(nova-power-hibernate 2>/dev/null)
     limit=$(ask "the charge limit" nova-battery-limit --json)
-    empty=$(ask "where the battery runs out" nova-battery empty --json)
   fi
-  jq -nc --argjson present "$present" --argjson health "$health" --arg cycles "${cycles[*]}" \
-    --arg lid "$lid" --arg button "$(ask "what the power button does" nova-power-button)" \
-    --arg hibernate "$hibernate" --arg limit "$limit" --arg empty "$empty" \
-    "$JQ"' {present: $present, health: $health, cycles: ($cycles | split(" ") | map(tonumber)),
-      limit: ($limit | object), empty: ($empty | object), lid: $lid, powerButton: $button, hibernate: $hibernate}'
+  jq -nc --arg lid "$lid" --arg button "$(ask "what the power button does" nova-power-button)" --arg limit "$limit" \
+    "$JQ"' {limit: ($limit | object), lid: $lid, powerButton: $button}'
 }
-
-read_bluetooth() { ask "Bluetooth Low Energy" nova-bluetooth-le --json; }
 
 read_displays() { ask "the displays" nova-monitor list --json; }
 

@@ -51,11 +51,19 @@ Item {
     if (window.visible) Qt.callLater(settingsState.load)
   }
 
-  // A page not offered gives way to the first; false where it did.
+  // A page not offered gives way to another; false where it did.
   function settle() {
     if (pages.length === 0 || pages.some(one => one.id === page)) return true
-    page = pages[0].id
+    page = nearest(page)
     return false
+  }
+
+  // The page <id> where it is offered, else the one that is there in its
+  // place (Power on a computer without a battery), else the first.
+  function nearest(id) {
+    const own = allPages.find(one => one.id === id) || {}
+    const there = pages.find(one => one.id === id) || pages.find(one => id && (one.standsFor === id || one.id === own.standsFor))
+    return (there || pages[0]).id
   }
 
   // Whether this computer has what a page is for. Until that is known, it
@@ -67,6 +75,7 @@ Item {
     return one.when[0] === "!" ? has[one.when.slice(1)] === false : has[one.when] !== false
   }
 
+  readonly property alias loaded: settingsState.loaded
   SettingsState {
     id: settingsState
     sections: ["has"].concat(root.entry ? root.entry.sections : [])
@@ -104,7 +113,7 @@ Item {
     // is opened anew here.
     if (window.visible && elsewhere()) close()
     if (!window.visible) measure()
-    page = pages.some(one => one.id === asked.page) ? asked.page : pages[0].id
+    page = nearest(asked.page)
     args = asked
     window.visible = true
     settingsState.load()

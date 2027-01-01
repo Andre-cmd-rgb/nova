@@ -7,11 +7,11 @@ load ../test_helper
 
 setup() {
   setup_scratch
-  export HOME=$SCRATCH/home CALLS=$SCRATCH/calls XDG_RUNTIME_DIR=$SCRATCH/run
+  export HOME=$SCRATCH/home XDG_RUNTIME_DIR=$SCRATCH/run
   unset XDG_STATE_HOME XDG_CONFIG_HOME
   mkdir -p "$SCRATCH/bin" "$HOME"
   stub fc-list "echo 'Noto Sans Mono,Noto Sans Mono Regular'; seq 100000 | sed 's/^/Family /'"
-  stub nova-home 'echo "nova-home $*" >>"$CALLS"'
+  ln -s "$REPO_ROOT/src/install/bin/nova-home" "$SCRATCH/bin/nova-home"
   export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$PATH"
   config=$HOME/.config/fontconfig/conf.d/50-nova-monospace.conf
   kept=$HOME/.local/state/nova/look/fonts.conf
@@ -30,7 +30,6 @@ toml() { cat "$HOME/.config/nova/shell.toml"; }
   nova-font-set 'Noto Sans Mono'
   [ "$(toml)" = $'[font]\nfamily = "Noto Sans Mono"' ]
   # The user's own file names one that is there only while Nova runs.
-  [ "$(<"$CALLS")" = "nova-home adopt $config" ]
   grep -Fq "$XDG_RUNTIME_DIR/nova/look/fonts.conf</include>" "$config"
   grep -Fq '<string>Noto Sans Mono</string></edit>' "$kept"
   command -v fc-match >/dev/null || needs fc-match
@@ -42,9 +41,22 @@ toml() { cat "$HOME/.config/nova/shell.toml"; }
   [[ $(asked) == *'"Noto Sans Mono"'* ]]
 }
 
-@test "without a way to give the user's file back, it is left alone" {
-  stub nova-home 'exit 1'
+@test "what the user's file held comes back" {
+  mkdir -p "${config%/*}"
+  echo theirs >"$config"
   nova-font-set 'Noto Sans Mono'
+  nova-font-set 'Family 7'
+  grep -Fq /nova/look/fonts.conf "$config"
+  nova-home restore
+  [ "$(<"$config")" = theirs ]
+}
+
+@test "without a way to give the user's file back, it is left alone" {
+  rm "$SCRATCH/bin/nova-home"
+  stub nova-home 'exit 1'
+  run nova-font-set 'Noto Sans Mono'
+  [ "$status" -eq 0 ]
+  [[ $output == *"was left alone"* ]]
   [ ! -e "$config" ]
   [ "$(nova-font-key family)" = '"Noto Sans Mono"' ]
 }

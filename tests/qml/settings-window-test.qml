@@ -4,6 +4,10 @@
 // stub: bin/nova-battery nova-battery
 // stub: bin/nova-shortcuts nova-shortcuts
 // stub: bin/nova-theme backgrounds
+// stub: bin/nova-network-status record
+// stub: bin/nova-dns record
+// stub: bin/nova-apps-job record
+// stub: bin/nova-restart-shell record
 // warns: NoSuchView
 import QtQuick
 import QtTest
@@ -35,6 +39,8 @@ ShellRoot {
 
   FileView { id: stateFile; path: test.home + "/settings-state.json"; printErrors: false; blockWrites: true }
   FileView { id: refusals; path: test.home + "/refusals"; blockWrites: true; printErrors: false }
+  FileView { id: jobs; path: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/apps/jobs"; blockWrites: true; printErrors: false }
+  FileView { id: stubCalls; path: test.home + "/stub-calls"; blockAllReads: true; printErrors: false }
   FileView { id: reads; path: test.home + "/state-reads"; printErrors: false; blockAllReads: true }
 
   QtObject { id: hyprland; signal rawEvent(var event) }
@@ -45,7 +51,7 @@ ShellRoot {
   }
 
   readonly property var whole: ({
-    has: { wifi: false, bluetooth: false, battery: false, firmware: false },
+    has: { wifi: false, bluetooth: false, battery: false, firmware: false, dictation: false },
     bar: { transparent: true, widgets: [{ id: "nova.cpu", name: "CPU" }], shown: [], hiddenTray: [], hiddenTrayNames: {} },
     lock: { seconds: 300, screenOff: 300, screenOffOnBattery: 60, fingerprint: false },
     apps: { browser: "firefox", browsers: ["firefox"], editor: "", editors: [], terminal: "", terminals: [] },
@@ -79,8 +85,11 @@ ShellRoot {
     return (reads.text() || "").split("\n").filter(Boolean)
   }
 
-  // A turn later: Quickshell takes Qt.quit() only once the shell is up.
-  Component.onCompleted: Qt.callLater(begin)
+  Process {
+    running: true
+    command: ["mkdir", "-p", Quickshell.env("XDG_RUNTIME_DIR") + "/nova/apps"]
+    onExited: test.begin()
+  }
 
   function begin() {
     stateFile.setText(JSON.stringify(whole))
@@ -100,7 +109,55 @@ ShellRoot {
     same(settings.page, settings.pages[0].id, "opened with no page, it is at the first")
     settings.open(JSON.stringify({ page: "bar" }))
     same(row("Transparent") !== null, true, "a page read before is there at once")
-    fails()
+    places()
+  }
+
+  // A page this computer has no use for opens the one in its place.
+  function places() {
+    const opened = ["battery", "power", "dictation", "nowhere"].map(id => {
+      settings.open(JSON.stringify({ page: id }))
+      return settings.page
+    })
+    same(opened, ["power", "power", "get-dictation", settings.pages[0].id], "asked for a page that is not for this computer, the one in its place")
+    settings.open(JSON.stringify({ page: "wifi" }))
+    waiter.when(() => text("Not connected"), "Network without a connection says so", dictation)
+  }
+
+  // Dictation offers to install itself, and says how far that is.
+  function dictation() {
+    jobs.setText(step("failed", "An old one"))
+    settings.page = "get-dictation"
+    const button = words => shown(item => item.text === words && item.clicked !== undefined)
+    waiter.when(() => button("Install…") && view("GetDictationView").passed === 1, "Dictation offers to install itself", () => {
+      same(text("An old one"), null, "with no word of a time before")
+      hand.mouseClick(button("Install…"))
+      waiter.when(() => calls().indexOf("nova-apps-job install nova-dictation Dictation repo nova-dictation") >= 0, "its button does", () => {
+        jobs.setText(step("failed", "An old one") + step("running", ""))
+        waiter.when(() => button("Installing…") && !button("Installing…").enabled && text("Downloading 45%"), "it says how far it is", () => {
+          jobs.setText(step("failed", "An old one") + step("running", "") + step("failed", "It could not be downloaded."))
+          waiter.when(() => button("Install…") && text("It could not be downloaded."), "and why it did not work", () => {
+            jobs.setText(step("failed", "An old one") + step("running", "") + step("done", ""))
+            waiter.when(() => /nova-restart-shell\nnova-settings dictation\n/.test(calls()), "once it is in, the shell takes it up and Settings is back on its page", () => {
+              settings.open(JSON.stringify({ page: "bar" }))
+              fails()
+            })
+          })
+        })
+      })
+    })
+  }
+
+  function view(name) {
+    return shown(item => item.viewOf !== undefined).viewOf(name)
+  }
+
+  function step(state, error) {
+    return JSON.stringify({ id: "nova-dictation", state: state, progress: 45, text: "Downloading", error: error }) + "\n"
+  }
+
+  function calls() {
+    stubCalls.reload()
+    return stubCalls.text() || ""
   }
 
   function fails() {
