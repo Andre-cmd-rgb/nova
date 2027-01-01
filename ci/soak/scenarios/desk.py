@@ -123,6 +123,7 @@ def full(desk, trial):
     time.sleep(1)
     trial.picture(desk, "desktop")
     close_all(desk)
+    desk.person("pkill", "-x", "wl-copy")
 
 
 @scenario("a login with a home that cannot be written", allow=NO_SPACE, login={"home": False}, prepare=read_only, restore=own_disk, grows=100)

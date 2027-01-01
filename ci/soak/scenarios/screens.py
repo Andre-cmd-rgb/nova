@@ -1,9 +1,10 @@
 """Screens that come and go, as docks and cables have it."""
+import os
 import time
 
 from desktop import pss, wait
 
-from . import ONLY, SCALES, SIZES, cable_back, check_screens, close_all, magenta, one_screen, panels, plug, scenario, there, unplug, unplug_all
+from . import ONLY, SCALES, SIZES, cable_back, check_screens, close_all, magenta, one_screen, panels, plug, scenario, stripes, there, unplug, unplug_all
 
 # Quickshell's words for a screen gone before it had asked about it.
 GONE = [r"Got removal for monitor", r"Layershell screen does not correspond to a real screen", r"no outputs - creating placeholder"]
@@ -26,6 +27,43 @@ def plugging(desk, trial):
             unplug(desk, "SOAK-LEFT")
     close_all(desk)
     check_screens(desk, trial)
+
+
+@scenario("the wallpaper on a screen that comes", allow=GONE)
+def wallpaper(desk, trial):
+    shot = trial.folder + "/wallpaper.ppm"
+
+    def drawn():
+        """Whether the screen's lower half has anything but black."""
+        desk.person("grim", "-o", "SOAK-1", "-s", "0.2", "-t", "ppm", shot)
+        with open(shot, "rb") as file:
+            pixels = file.read()[20:]
+        return max(pixels[len(pixels) // 2:len(pixels) // 4 * 3]) > 20
+
+    def comes(when):
+        plug(desk, "SOAK-1", "1920x1200")
+        began = time.monotonic()
+        trial.check(wait(lambda: there(desk, "SOAK-1"), 5) and wait(drawn, 15, 0.1), f"no wallpaper after 15 s on a new screen {when}")
+        trial.note(f"{when}: {time.monotonic() - began:.1f} s")
+        trial.picture(desk, when.replace(" ", "-"))
+        unplug(desk, "SOAK-1")
+        time.sleep(1)
+
+    comes("as the login leaves it")
+    stripes(desk)
+    comes("as the wallpaper changes")
+    time.sleep(8)
+    comes("well after the change")
+    window = magenta(desk)
+    window.terminate()
+    window.wait()
+    comes("after something covered it")
+    stripes(desk)
+    window = magenta(desk)
+    window.terminate()
+    window.wait()
+    comes("after something covered the change")
+    os.remove(shot)
 
 
 @scenario("a screen plugged and unplugged, and nothing else", allow=GONE, grows=45)

@@ -5,7 +5,7 @@ import signal
 import subprocess
 import time
 
-from desktop import CORES, PASSWORD, PERSON, processes, read, run, wait
+from desktop import CORES, PASSWORD, PERSON, crash, processes, read, run, wait
 from services import SERVICES, Service
 
 from . import close_all, scenario
@@ -40,7 +40,7 @@ def killed(desk, trial):
 
     # A question for a password: the program that asked must get an answer.
     for what, asking in (("pkexec", ["pkexec", "--user", "root", "true"]),
-                         ("gpg", ["sh", "-c", "printf 'SETDESC Soak\\nGETPIN\\nBYE\\n' | /usr/lib/nova/bin/nova-pinentry | grep -q '^D soak'"])):
+                         ("gpg", ["sh", "-c", "printf 'SETDESC Soak\\nGETPIN\\nBYE\\n' | pinentry-gnome3 | grep -q '^D soak'"])):
         question = ask(desk, trial, what, asking)
         trial.picture(desk, what)
         time.sleep(10)
@@ -63,10 +63,35 @@ def ask(desk, trial, what, command):
     """Starts a program that wants a password, and waits for the card."""
     def cards():
         return {word for word in re.findall(r'"namespace": "([^"]+)"', desk.hypr("j/layers"))}
+    desk.settle(8)  # the card's part of the shell comes after the bar's
     before, question = cards(), desk.app(*command)
     trial.check(wait(lambda: cards() - before or question.poll() is not None, 8) and question.poll() is None, f"no card for {what}: {question.poll()}")
     time.sleep(1)
     return question
+
+
+@scenario("programs whose reader is gone")
+def unread(desk, trial):
+    """The shell reads what its helpers print; killed, it leaves them a pipe
+    that nobody reads."""
+    for folder, _, files in os.walk("/usr/lib/nova"):
+        for name in sorted(files):
+            with open(f"{folder}/{name}", "rb") as file:
+                if file.read(4) != b"\x7fELF" or ".so" in name:
+                    continue
+            for words in (["--help"], ["no", "such", "word"]):
+                reader, writer = os.pipe()
+                os.close(reader)
+                helper = desk.start(f"{folder}/{name}", *words, stdin=subprocess.DEVNULL, stdout=writer, stderr=writer)
+                os.close(writer)
+                try:
+                    helper.wait(3)
+                except subprocess.TimeoutExpired:
+                    helper.kill()
+                    helper.wait()
+                for core in os.listdir(CORES):
+                    trial.check(False, f"{name} {' '.join(words)} {crash(core)}")
+                    os.remove(f"{CORES}/{core}")
 
 
 RECORDER = "/usr/local/bin/gpu-screen-recorder"
@@ -206,6 +231,18 @@ def services(desk, trial):
     time.sleep(1)
     # WirePlumber reads BlueZ too, and has not Nova's patience.
     drop_cores("wireplumber")
+
+
+@scenario("services that come after the login", allow=LINKS, login={}, restore=all_gone, grows=60)
+def late(desk, trial):
+    all_there(desk)
+    time.sleep(3)
+    for plugin in ("nova.network", "nova.bluetooth", "nova.power"):
+        desk.ipc("shell", "summon", plugin, "{}")
+        trial.check(desk.took < 1, f"{plugin} took {desk.took:.1f} s to open")
+        time.sleep(1)
+        trial.picture(desk, plugin)
+    close_all(desk)
 
 
 def all_hanging(desk):

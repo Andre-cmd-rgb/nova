@@ -53,7 +53,7 @@ def notifications(bus, count, seed):
     GLib.timeout_add(50, lambda: bool(waiting[0] > 0) or loop.quit())
     GLib.timeout_add_seconds(60, loop.quit)
     loop.run()
-    print(f"{count} sent in {sent:.1f} s, {len(answers)} answered after {time.monotonic() - began:.1f} s")
+    print(f"{count} sent in {sent:.1f} s, {len(answers)} answered after {time.monotonic() - began:.1f} s", flush=True)
 
 
 class Thing(dbus.service.Object):

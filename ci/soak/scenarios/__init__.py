@@ -104,15 +104,20 @@ def check_screens(desk, trial):
         trial.check(False, words)
 
 
-def paint(desk):
-    """A desktop in colours nothing else has (eye.py's): the wallpaper in
-    stripes of cyan and yellow, and on it a layer and a window in magenta."""
+def stripes(desk):
+    """A wallpaper in stripes of cyan and yellow."""
     wall = desk.environment["HOME"] + "/stripes.png"
     desk.person("magick", "(", "-size", "40x1080", "xc:#00ffff", "xc:#ffff00", "+append", "-write", "mpr:stripes", "+delete", ")",
                 "-size", "1920x1080", "tile:mpr:stripes", wall)
     done = desk.person("nova-theme", "bg", "set", wall, timeout=60)
     if done.returncode:
         raise Broken("the wallpaper could not be set: " + done.stderr.strip()[-300:])
+
+
+def paint(desk):
+    """A desktop in colours nothing else has (eye.py's): the stripes, and on
+    them a layer and a window in magenta."""
+    stripes(desk)
     time.sleep(1.5)
     return magenta(desk)
 

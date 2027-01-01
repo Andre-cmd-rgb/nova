@@ -32,6 +32,7 @@ LACKS = [
     r"rtkit|RTKit|realtime|real-time",
     r"llvmpipe|libEGL|MESA|Vulkan|vulkan",
     r"fprintd|Fprint",
+    r"g_variant_get_uint32|Failed to start Multimedia Service Session Manager|nmcli",
     r"org\.freedesktop\.(UDisks2|ModemManager1|GeoClue2|Avahi|fwupd|hostname1|locale1|timedate1)",
 ]
 
@@ -89,12 +90,30 @@ def pss(pid):
     return int(found[1]) / 1024 if found else 0
 
 
+def gdb(*args):
+    return run("gdb", "-batch", "-nx", *args, timeout=90, env={**os.environ, "DEBUGINFOD_URLS": ""}).stdout
+
+
+def heap(pid, give_back=False):
+    """What jemalloc says of the shell: the MB in use, and the MB held. What
+    is held and not in use is given back first, if asked."""
+    call = "call ((int (*)(const char *, void *, void *, void *, unsigned long)) mallctl)"
+    steps = ["set $b = ((char *(*)(unsigned long)) malloc)(64)", "set *(unsigned long *)$b = 1", "set *(unsigned long *)($b + 8) = 8"]
+    if give_back:
+        steps.append(call + '("arena.4096.purge", 0, 0, 0, 0)')
+    steps.append(call + '("epoch", 0, 0, $b, 8)')
+    for name in ("allocated", "resident"):
+        steps += [f'{call}("stats.{name}", $b + 16, $b + 8, 0, 0)', f'printf "soak {name} %lu\\n", *(unsigned long *)($b + 16)']
+    said = gdb("-p", pid, *(word for step in steps for word in ("-ex", step)))
+    return {name: int(size) / 2**20 for name, size in re.findall(r"^soak (\w+) (\d+)", said, re.M)}
+
+
 def crash(core):
     """Where a program was as it crashed, as far as its libraries say."""
-    name = core.rpartition(".")[0]
-    program = f"/usr/bin/{name}" if os.path.exists(f"/usr/bin/{name}") else "/usr/bin/quickshell"
-    said = run("gdb", "-batch", "-nx", "-ex", "bt 24", program, f"{CORES}/{core}", timeout=90, env={**os.environ, "DEBUGINFOD_URLS": ""}).stdout
-    frames = [re.sub(r"0x[0-9a-f]{8,} in | \(\)", "", line)[:150] for line in said.splitlines() if line.startswith("#")]
+    # A core has the first 15 letters of a name alone.
+    found = [path for folder in ("/usr/bin", "/usr/lib/nova/bin", "/usr/lib/nova", "/usr/lib") for path in glob.glob(f"{folder}/{core.rpartition('.')[0]}*")]
+    said = gdb("-ex", "bt 24", found[0] if found else "/usr/bin/quickshell", f"{CORES}/{core}")
+    frames = [re.sub(r"0x[0-9a-f]{8,} in | \(\)", "", line)[:150] for line in said.splitlines() if re.match(r"#|Core was|Program term", line)]
     return "\n  ".join([f"crashed: {core}", *frames])
 
 
@@ -153,6 +172,7 @@ class Desktop:
         self.environment = {}
         self.signature = ""
         self.keyboard = Keyboard()
+        self.stand_ins = []  # services.py's
 
     # ------------------------------------------------------------ the login
 
@@ -397,7 +417,9 @@ class Watch:
             wrong.append(f"left running: {count} × {line[:160]}")
         grown = now["memory"] - self.before["memory"]
         if grown > self.grows and not self.new_shell:
-            wrong.append(f"the shell grew by {grown:.0f} MB, {self.before['memory']:.0f} to {now['memory']:.0f}: {made_of(now['shell'])} (before: {self.parts})")
+            used = heap(now["shell"], give_back=True)
+            wrong.append(f"the shell grew by {grown:.0f} MB, {self.before['memory']:.0f} to {now['memory']:.0f}: {made_of(now['shell'])} (before: {self.parts}); "
+                         f"{used.get('allocated', 0):.0f} MB are in use, and {pss(now['shell']):.0f} are left once it gives the rest back")
         files = now["files"] - self.before["files"]
         if files > 8 and not self.new_shell:
             wrong.append(f"the shell keeps {files} more files open than before")
