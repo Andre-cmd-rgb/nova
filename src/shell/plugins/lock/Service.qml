@@ -369,6 +369,7 @@ Item {
     }
 
     function heard() {
+      if (patience.running) patience.restart()
       if (blank && passwordPam.responseRequired) {
         blank = false
         passwordPam.abort()
@@ -416,9 +417,11 @@ Item {
     }
   }
 
-  // A PAM module that never answers must not hold the field.
+  // A PAM module that never answers must not hold the field. One that waits for
+  // a finger first, where the system's rules have pam_fprintd, gives up after 30 s
+  // and only then is the password asked for.
   property Timer patience: Timer {
-    interval: 20000
+    interval: 45000
     onTriggered: {
       passwordPam.abort()
       password.refuse("Could not check the password")
