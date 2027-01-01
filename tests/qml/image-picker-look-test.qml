@@ -67,9 +67,10 @@ ShellRoot {
     colors.path = nova + "/themes/" + theme + "/colors.toml"
     Commons.Color.loadColors(colors.text())
     picker.adaptive = "auto"
-    const wallpapers = [theme, "nord", "gruvbox"].flatMap(name => designs.map(design => nova + "/wallpapers/" + name + design + ".jpg"))
-    picker.given = Object.fromEntries(wallpapers.map(path => [path, { ground: String(Commons.Color.background), ink: String(Commons.Color.foreground),
-      hues: ["accent", "red", "orange", "yellow", "green", "cyan", "blue", "magenta"].map(hue => String(Commons.Color.hue(hue))) }]))
+    const wallpapers = [].concat(...[theme, "nord", "gruvbox"].map(name => designs.map(design => nova + "/wallpapers/" + name + design + ".jpg")))
+    const swatch = { ground: String(Commons.Color.background), ink: String(Commons.Color.foreground),
+      hues: ["accent", "red", "orange", "yellow", "green", "cyan", "blue", "magenta"].map(hue => String(Commons.Color.hue(hue))) }
+    picker.given = wallpapers.reduce((given, path) => Object.assign(given, { [path]: swatch }), {})
     picker.start("", wallpapers.join("\n"), wallpapers[7], "", "", false, false)
     const surface = Array.from(picker.data).find(part => part && part.contentItem !== undefined)
     waiter.when(() => {

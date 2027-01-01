@@ -62,7 +62,6 @@ theme() { # name lines
 @test "sheets of the pictures" {
   local shots=${NOVA_SHOTS:-/tmp/nova-shots}/wallpapers design file
   mkdir -p "$shots"
-  ls -l "$INSTALLED" >"$shots/sizes.txt"
   for design in stepped folds horizon rings reeds ridges; do
     for file in "$REPO_ROOT"/theme/palettes/*/; do
       file=$(basename "$file")
@@ -76,17 +75,13 @@ theme() { # name lines
     vips arrayjoin "$(tr '\n' ' ' <"$SCRATCH/$design.txt")" "$shots/$design.jpg[Q=90]" --across 4
   done
   cp "$INSTALLED"/{catppuccin,catppuccin-latte,nord}{,+folds,+horizon,+rings,+reeds,+ridges}.jpg "$shots/"
-  # Edges and skies as they are, and the same with their steps made to show.
-  for file in catppuccin{+folds,+rings,+reeds,+horizon,+ridges,} catppuccin-latte{+folds,+rings,+reeds,+horizon,+ridges,}; do
-    magick "$INSTALLED/$file.jpg" -crop 480x320+1500+620 +repage "$SCRATCH/$file.crop.png"
-    magick "$SCRATCH/$file.crop.png" -channel RGB -normalize "$SCRATCH/$file.steps.png"
-  done
-  montage "$SCRATCH"/*.crop.png "$SCRATCH"/*.steps.png -tile 6x -geometry +2+2 "$shots/details.png"
   for size in 16 24 32 48 64 128 256 512; do
     rsvg-convert -w "$size" -h "$size" "$REPO_ROOT/theme/wordmark/icon.svg" -o "$SCRATCH/icon-$size.png"
   done
   montage "$SCRATCH"/icon-*.png -tile 8x -geometry +8+8 -background '#808080' "$shots/icons.png"
-  "$REPO_ROOT/tools/render-wordmark" >"$shots/nova.svg.tpl.txt"
-  "$REPO_ROOT/tools/render-wordmark" --text >"$shots/nova.txt"
-  rustfmt --edition 2021 --emit stdout "$REPO_ROOT/theme/wallpapers/draw.rs" >"$shots/draw.rs.txt"
+}
+
+@test "the wordmark is the one tools/render-wordmark draws" {
+  diff "$REPO_ROOT/theme/wordmark/nova.svg.tpl" <("$REPO_ROOT/tools/render-wordmark")
+  diff "$REPO_ROOT/theme/wordmark/nova.txt" <("$REPO_ROOT/tools/render-wordmark" --text)
 }

@@ -38,7 +38,7 @@ ShellRoot {
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
   function trace(what, d) {
     console.log("ok   trace " + Date.now() % 100000 + " " + what + " " + [d.modelData.name, String(d.under.source).slice(-10), "status " + d.under.status,
-      d.under.implicitWidth, d.under.sourceSize, "dpr " + d.devicePixelRatio, "ready " + d.drawing.ready, "dirty " + d.drawing.dirty,
+      d.under.implicitWidth, d.under.sourceSize, "shown " + String(d.shown).slice(-10), "in " + String(d.incoming).slice(-10), "needed " + d.needed + " " + d.wanted + " " + d.pictured, "still " + d.drawing.still, "ready " + d.drawing.ready, "dirty " + d.drawing.dirty,
       "owed " + d.drawing.owed + " of " + d.drawing.syncs + " " + d.drawing.swaps, "on " + d.updatesEnabled].join(", "))
   }
   function path(name) { return home + "/" + name + ".ppm" }
@@ -97,6 +97,17 @@ ShellRoot {
       property int held: 0
       readonly property Connections watch: Connections {
         target: frame.modelData.contentItem.Window.window
+        readonly property Connections gate: Connections {
+          target: frame.modelData.drawing
+          function onDirtyChanged() { test.trace("dirty", frame.modelData) }
+          function onReadyChanged() { test.trace("ready", frame.modelData) }
+        }
+        readonly property Connections desk: Connections {
+          target: frame.modelData
+          function onNeededChanged() { test.trace("needed", frame.modelData) }
+          function onShownChanged() { test.trace("shown", frame.modelData) }
+          function onVisibleChanged() { test.trace("visible", frame.modelData) }
+        }
         function onAfterAnimating() {
           const d = frame.modelData
           test.trace("sync", d)
@@ -168,7 +179,7 @@ ShellRoot {
   // when the picture is the same.
   function themed() {
     const before = String(Commons.Color.background)
-    const colors = hue => Qt.btoa("background = \"" + hue + "\"\nforeground = \"#ffffff\"\n")
+    const colors = hue => Qt.btoa(Array.from("background = \"" + hue + "\"\nforeground = \"#ffffff\"\n", letter => letter.charCodeAt(0)))
     ipc.themeTransition("", path("c"), "", colors("#102030"), "")
     check(String(Commons.Color.background) === before, "a theme's colours wait for its picture")
     waiter.when(() => String(Commons.Color.background) === "#102030", "a theme's colours come", () => {

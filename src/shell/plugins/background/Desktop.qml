@@ -32,7 +32,14 @@ PanelWindow {
   readonly property alias fade: fade
   readonly property alias drawing: drawing
 
-  readonly property bool needed: fading || !drawing.still || remap.pending
+  // Whether the pictures are held. Let go a turn after the frame that has
+  // them: DrawOnChange says it is still for a moment as that frame is synced.
+  readonly property bool wanted: fading || !drawing.still || remap.pending
+  property bool needed: true
+  onWantedChanged: wanted ? needed = true : Qt.callLater(letGo)
+  function letGo() {
+    needed = wanted
+  }
 
   // A picture's pixel for each of the screen's. From the screen's size: a
   // window not yet shown has none.
