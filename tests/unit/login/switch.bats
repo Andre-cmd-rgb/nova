@@ -166,6 +166,71 @@ links() { find "$etc" -type l -printf '%P -> %l\n' | sort; }
   [ "$(cat "$etc/display-manager.service")" = '[Service]' ]
 }
 
+# The <n>th step of <verb> that changes something never comes: the power went.
+cut_off() { # n verb
+  mkdir -p "$SCRATCH/knife"
+  cat >"$SCRATCH/knife/ln" <<'STUB'
+#!/bin/bash
+echo >>"$SCRATCH/steps"
+if (($(wc -l <"$SCRATCH/steps") == CUT)); then kill -KILL $PPID; exit 1; fi
+exec /usr/bin/"${0##*/}" "$@"
+STUB
+  chmod +x "$SCRATCH/knife/ln"
+  local name
+  for name in mv rm install find; do cp "$SCRATCH/knife/ln" "$SCRATCH/knife/$name"; done
+  rm -f "$SCRATCH/steps"
+  CUT=$1 PATH=$SCRATCH/knife:$PATH login "$2" >/dev/null 2>&1 || true
+}
+
+# A link that starts a login screen, and the unit it names is there.
+some_login() {
+  local link
+  for link in "$etc/display-manager.service" "$etc/multi-user.target.wants/ly@tty2.service"; do
+    [[ ! -L $link || ! -f $NOVA_ROOT$(readlink "$link") ]] || return 0
+  done
+  return 1
+}
+
+@test "cut off at any step, there is still a login screen, and off still gives back what there was" {
+  other plasmalogin display-manager.service graphical.target.wants/plasmalogin.service
+  printf '[Service]\nExecStart=/usr/bin/ly-dm\n' >"$lib/ly@.service"
+  ln -s /usr/lib/systemd/system/multi-user.target "$etc/default.target"
+  for kind in plasmalogin ly; do
+    if [[ $kind == ly ]]; then
+      rm -r "$etc/display-manager.service" "$etc/graphical.target.wants"
+      mkdir -p "$etc/multi-user.target.wants"
+      ln -s /usr/lib/systemd/system/ly@.service "$etc/multi-user.target.wants/ly@tty2.service"
+    fi
+    before=$(links)
+    for ((n = 1; n <= 14; n++)); do
+      echo "$kind, step $n of on"
+      cut_off "$n" on
+      some_login
+      login off >/dev/null
+      [ "$(links)" = "$before" ]
+      # Seen through by another on, it is as if nothing had been.
+      cut_off "$n" on
+      login on >/dev/null
+      [ "$(links)" = "default.target -> /usr/lib/systemd/system/graphical.target
+display-manager.service -> /usr/lib/systemd/system/nova-login.service" ]
+      echo "$kind, step $n of off"
+      cut_off "$n" off
+      some_login
+      login off >/dev/null
+      [ "$(links)" = "$before" ]
+    done
+  done
+}
+
+@test "greetd, which came with Nova, is not taken for the login screen there was" {
+  other ly display-manager.service
+  login on
+  rm "$lib/ly.service"
+  other greetd
+  run login off
+  [ "$output" = "off (the text login)" ]
+}
+
 # A person who logged in on Nova's login screen may turn it off, and remove Nova,
 # before they log out: the login screen they come back to is the other one.
 @test "off in a session of Nova's login screen leaves it a unit that makes room for the other one" {

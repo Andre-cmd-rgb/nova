@@ -111,14 +111,15 @@ turn_on() {
     } >"$kept/before.new"
     mv -f -- "$kept/before.new" "$kept/before"
     put_link "$alias" "/usr/lib/systemd/system/$unit"
-    while IFS=$'\t' read -r name _; do
-      case $name in
-        "$alias") ;;
-        default.target) put_link "$name" /usr/lib/systemd/system/graphical.target ;;
-        *) rm -f -- "$etc/$name" ;;
-      esac
-    done <"$kept/before"
   fi
+  # Also for an `on` that was cut off here.
+  while IFS=$'\t' read -r name _; do
+    case $name in
+      "$alias") ;;
+      default.target) put_link "$name" /usr/lib/systemd/system/graphical.target ;;
+      *) rm -f -- "$etc/$name" ;;
+    esac
+  done < <(cat -- "$kept/before" 2>/dev/null)
   rm -f -- "$runtime/$unit"
   systemctl daemon-reload || true
   echo "Nova's login screen is on from the next start of this computer. 'nova login off' goes back to $(called "$(former)")."
@@ -127,12 +128,22 @@ turn_on() {
 turn_off() {
   local was name to next=getty@tty1.service file
   if is_on; then
+    # $alias comes last: until then this is on, and an `off` that is cut off is
+    # seen through by the next one.
+    while IFS=$'\t' read -r name to; do
+      [[ $name != "$alias" ]] || continue
+      [[ $name == default.target ]] || there "$to" || continue
+      put_link "$name" "$to"
+      [[ $name != *.wants/ly@* ]] || next=${name##*/}
+    done < <(cat -- "$kept/before" 2>/dev/null)
     was=$(before "$alias")
     if [[ -n $was ]] && ! there "$was"; then
-      # Uninstalled since. Any other login screen is better than none.
+      # Uninstalled since. Any other login screen is better than none, but for
+      # greetd, which came with Nova and has nobody's settings.
       was=''
       for file in "$lib"/*.service; do
-        [[ $file != "$lib/$unit" ]] && grep -qE '^Alias=(.* )?display-manager\.service' "$file" || continue
+        [[ $file != "$lib/$unit" && $file != "$lib/greetd.service" ]] &&
+          grep -qE '^Alias=(.* )?display-manager\.service' "$file" || continue
         was=${file#"$root"}
         break
       done
@@ -142,14 +153,6 @@ turn_off() {
       put_link "$alias" "$was"
     else
       rm -f -- "$etc/$alias"
-    fi
-    if [[ -f $kept/before ]]; then
-      while IFS=$'\t' read -r name to; do
-        [[ $name != "$alias" ]] || continue
-        [[ $name == default.target ]] || there "$to" || continue
-        put_link "$name" "$to"
-        [[ $name != *.wants/ly@* || $next == "$alias" ]] || next=${name##*/}
-      done <"$kept/before"
     fi
     # The session running now may have come from this login screen. Once it
     # ends, the other one takes over, even if Nova and this unit were removed
@@ -161,6 +164,7 @@ turn_off() {
     fi
     systemctl daemon-reload || true
   fi
+  find "$etc" -type l -name '*.nova-new' -delete # a put_link's that was cut off
   rm -rf -- "$kept"
   rmdir -- "$root/var/lib/nova" 2>/dev/null || true
   status
