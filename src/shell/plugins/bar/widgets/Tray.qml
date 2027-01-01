@@ -137,6 +137,8 @@ BarWidget {
       urgent: tray.rest.some(item => item.status === Status.NeedsAttention)
       tip: tray.rest.length + " more"
 
+      menuClick: Qt.LeftButton
+
       Accessible.role: Accessible.Button
       Accessible.name: tip
 
@@ -155,6 +157,7 @@ BarWidget {
         hasContent: true
         implicitWidth: tray.slot
         tip: TrayList.nameOf(modelData)
+        menuClick: Qt.RightButton
 
         Accessible.role: Accessible.Button
         Accessible.name: tip

@@ -20,6 +20,7 @@ panel-network	SUPER + CTRL + W	nova-shell shell toggle nova.network	shell toggle
 panel-power	SUPER + CTRL + P	nova-shell shell toggle nova.power	shell toggle nova.power {}	shell toggle nova.power {}
 panel-monitor	SUPER + CTRL + D	nova-shell shell toggle nova.monitor	shell toggle nova.monitor {}	shell toggle nova.monitor {}
 panel-weather	SUPER + CTRL + ALT + W	nova-shell shell toggle nova.weather	shell toggle nova.weather {}	shell toggle nova.weather {}
+bar-keys	SUPER + B	nova-shell nova.bar keys	nova.bar keys	bar keys toggle
 panel-right-1	SUPER + CTRL + code:10	nova-shell -q shell togglePanelAt right 1	shell togglePanelAt right 1	shell togglePanelAt right 1
 panel-right-2	SUPER + CTRL + code:11	nova-shell -q shell togglePanelAt right 2	shell togglePanelAt right 2	shell togglePanelAt right 2
 panel-right-3	SUPER + CTRL + code:12	nova-shell -q shell togglePanelAt right 3	shell togglePanelAt right 3	shell togglePanelAt right 3

@@ -133,6 +133,7 @@ The rest of this page is made from Nova's own list of keys.
 | Super+Ctrl+Space | Background picker |
 | Super+Shift+Ctrl+Space | Theme picker |
 | Super+Shift+Space | Show or hide the bar |
+| Super+B | Go to the bar |
 | Super+, | Dismiss last notification |
 | Super+Shift+, | Dismiss all notifications |
 | Super+Alt+, | Open last notification |

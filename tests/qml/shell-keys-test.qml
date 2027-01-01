@@ -28,6 +28,7 @@ ShellRoot {
     id: shell
     property bool services: true
     property bool widgets: true
+    readonly property var bar: ({ keys: { toggle: () => { root.calls.push("bar keys toggle") } } })
     function toggle(id, payload) { root.calls.push("shell toggle " + id + " " + payload); return widgets }
     function summon(id, payload) { root.calls.push("shell summon " + id + " " + payload); return true }
     function togglePanelAt(section, index) { root.calls.push("shell togglePanelAt " + section + " " + index); return "" }
@@ -80,9 +81,9 @@ ShellRoot {
 
   function run() {
     var rows = table.text().split("\n").filter(line => line !== "" && line[0] !== "#").map(line => line.split("\t"))
-    check(rows.length === 30 && keys.shortcuts.length === 30, "30 keys, 30 shortcuts (" + rows.length + ", " + keys.shortcuts.length + ")")
+    check(rows.length === 31 && keys.shortcuts.length === 31, "31 keys, 31 shortcuts (" + rows.length + ", " + keys.shortcuts.length + ")")
     check(keys.shortcuts.every(shortcut => shortcut.appid === "nova" && shortcut.description !== ""), "each of Nova's, with a description")
-    check(Object.keys(keys.actions).length === 30 && keys.shortcuts.every(shortcut => typeof keys.actions[shortcut.name] === "function"),
+    check(Object.keys(keys.actions).length === 31 && keys.shortcuts.every(shortcut => typeof keys.actions[shortcut.name] === "function"),
           "each does something, and nothing is done for a name no shortcut has")
 
     var made = pressAll()

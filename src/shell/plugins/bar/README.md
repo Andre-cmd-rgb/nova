@@ -50,6 +50,10 @@ again. Settings has a switch for widgets whose manifest says
 Super+Ctrl and a number opens a panel of the right section. In one, Tab and
 Shift+Tab go to the next and the one before.
 
+Super+B goes to the bar (`nova-shell nova.bar keys`): the arrows along
+everything on it, Return clicks, Down opens a panel or an app's menu, Escape
+leaves.
+
 ## Your own widgets
 
 A command, whose output the bar shows; it runs once, whatever the number of
@@ -83,6 +87,7 @@ Or a QML file, `{ "id": "notes", "source": "~/.config/nova/notes.qml" }`: an
 
 `BarButton` and `BarIcon` (`qs.Ui`) do all of this for a widget. One that can
 do with less room says so with `leastWidth`, one that is to go last with
-`vital`, one with a panel sets how wide
-the mark under it is with `markLength`, or what of it the mark is under with
-`markUnder`, and one whose card covers the centre says `hidesPeek`.
+`vital`, one with a panel sets how wide the mark under it is with
+`markLength`, or what of it the mark is under with `markUnder`, and one whose
+card covers the centre says `hidesPeek`. A button with a menu says which click
+opens it with `menuClick`.

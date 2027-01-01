@@ -7,7 +7,7 @@ import Quickshell.Hyprland
 QtObject {
   id: keys
 
-  // toggle(), togglePanelAt() and serviceFor().
+  // toggle(), summon(), togglePanelAt(), serviceFor() and the bar.
   property var shell: null
 
   function menu(route) {
@@ -52,6 +52,7 @@ QtObject {
     // Settings has no page of the weather, but where its widget is turned on.
     "panel-weather": () => keys.barPanel("nova.weather", "bar"),
 
+    "bar-keys": () => keys.shell?.bar?.keys.toggle(),
     "panel-right-1": () => keys.panelAt("1"),
     "panel-right-2": () => keys.panelAt("2"),
     "panel-right-3": () => keys.panelAt("3"),
@@ -95,6 +96,7 @@ QtObject {
     GlobalShortcut { appid: "nova"; name: "panel-monitor"; description: "Display panel"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "panel-weather"; description: "Weather"; onPressed: keys.press(name) },
 
+    GlobalShortcut { appid: "nova"; name: "bar-keys"; description: "Go to the bar"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "panel-right-1"; description: "Panel 1 on the bar's right"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "panel-right-2"; description: "Panel 2 on the bar's right"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "panel-right-3"; description: "Panel 3 on the bar's right"; onPressed: keys.press(name) },
