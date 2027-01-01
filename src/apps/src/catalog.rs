@@ -440,11 +440,14 @@ impl Shelf {
 
 fn add_flathub(shelf: &mut Shelf, inputs: &Inputs) {
     // An app's ref: never a runtime, nor a word that reads as an option.
-    let all: Vec<&Component> = inputs
+    let mut all: Vec<&Component> = inputs
         .flathub
         .iter()
         .filter(|c| c.bundle.starts_with("app/"))
         .collect();
+    // flatpak installs an app's stable branch, so the list says that one's
+    // version and size.
+    all.sort_by_key(|c| !c.bundle.ends_with("/stable"));
     for c in all {
         if id_keys(&c.id).iter().any(|k| shelf.by_id.contains_key(k)) {
             continue;
@@ -519,6 +522,9 @@ fn add_packages(shelf: &mut Shelf, inputs: &Inputs) {
         };
         all.push((c, "", known.category));
     }
+    // One app in several packages: the plain one before its variants
+    // ("emacs" before "emacs-nox", which has no window).
+    all.sort_by_key(|(c, _, _)| c.package.len());
     for (mut c, list, category) in all {
         // In the app list, and in the repositories too.
         let Some((repo, version)) = inputs.packages.get(&c.package) else {
@@ -1076,6 +1082,35 @@ mod tests {
             assert_eq!(kinds(app(&apps, id)), ["repo"], "{id}");
         }
         assert_eq!(kinds(app(&apps, "com.google.Chrome")), ["flathub", "aur"]);
+    }
+
+    #[test]
+    fn of_an_apps_packages_and_branches_the_plain_one() {
+        let mut i = inputs();
+        for package in ["emacs-nox", "emacs", "emacs-wayland"] {
+            i.arch.push(arch("org.gnu.emacs", "GNU Emacs", package));
+            i.packages
+                .insert(package.into(), ("extra".into(), "31-1".into()));
+        }
+        for (id, branch, version) in [
+            ("org.qgis.qgis.desktop", "lts", "3.28"),
+            ("org.qgis.qgis", "stable", "4.4"),
+        ] {
+            let mut c = flathub(id, "QGIS", "Science");
+            c.bundle = format!("app/org.qgis.qgis/x86_64/{branch}");
+            c.version = version.into();
+            i.flathub.push(c);
+        }
+        let apps = build(&i);
+        assert!(matches!(
+            &app(&apps, "org.gnu.emacs").sources[..],
+            [Source::Repo { package, .. }] if package == "emacs"
+        ));
+        assert!(matches!(
+            &app(&apps, "org.qgis.qgis").sources[..],
+            [Source::Flathub { version, .. }] if version == "4.4"
+        ));
+        assert_eq!(apps.iter().filter(|a| a.meta.name == "QGIS").count(), 1);
     }
 
     #[test]
