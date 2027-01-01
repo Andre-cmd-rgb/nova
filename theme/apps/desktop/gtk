@@ -58,7 +58,7 @@ fi
 
 # All at once, so that no window is drawn half changed.
 [[ -e $config/dconf/nova ]] || nova-home adopt "$config/dconf/nova" || true
-dconf load /org/gnome/desktop/interface/ <<EOF
+DCONF_PROFILE=${DCONF_PROFILE%/*}/look dconf load /org/gnome/desktop/interface/ <<EOF
 [/]
 color-scheme='prefer-$mode'
 gtk-theme='$gtk'

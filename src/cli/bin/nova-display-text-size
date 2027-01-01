@@ -30,12 +30,13 @@ if ((px == 12)); then nova-font-key base-size ""; else nova-font-key base-size "
 
 # Without Nova's own database it would change the apps of every desktop.
 [[ ${DCONF_PROFILE:-} == */nova/* ]] || exit 0
+look=${DCONF_PROFILE%/*}/look # where alone it can be set
 if ((px == 12)); then
-  gsettings reset "$interface" text-scaling-factor
+  DCONF_PROFILE=$look gsettings reset "$interface" text-scaling-factor
 else
   # GTK 4's menus cut text off at a size that is not a whole point.
   points=$(gsettings get "$interface" font-name | sed -n -E "s/.* ([0-9]+)[.0-9]*'$/\\1/p")
-  gsettings set "$interface" text-scaling-factor "$(awk -v px="$px" -v pt="${points:-10}" 'BEGIN { printf "%.4f", int(pt * px / 12 + 0.5) / pt }')"
+  DCONF_PROFILE=$look gsettings set "$interface" text-scaling-factor "$(awk -v px="$px" -v pt="${points:-10}" 'BEGIN { printf "%.4f", int(pt * px / 12 + 0.5) / pt }')"
 fi
 nova-theme-apply terminals qt
 [[ -z ${DISPLAY:-} ]] || nova-hyprland-x11-scale

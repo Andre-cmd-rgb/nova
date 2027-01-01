@@ -10,7 +10,9 @@ setup() {
   export HOME=$SCRATCH/home CALLS=$SCRATCH/calls DCONF_PROFILE=/usr/share/nova/dconf/profile
   unset DISPLAY
   mkdir -p "$SCRATCH/bin" "$HOME/.config/nova"
-  stub gsettings 'echo "gsettings $*" >>"$CALLS"; [[ $1 != get ]] || echo "'"'Source Sans 3 11'"'"'
+  # A set or a reset counts only in the database of Nova's look.
+  stub gsettings '[[ $1 == get || $DCONF_PROFILE == /usr/share/nova/dconf/look ]] || exit 1
+echo "gsettings $*" >>"$CALLS"; [[ $1 != get ]] || echo "'"'Source Sans 3 11'"'"'
   stub nova-theme-apply 'echo "nova-theme-apply $*" >>"$CALLS"'
   export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$PATH"
 }

@@ -32,7 +32,9 @@ render() { # palette
 settings_profile() {
   mkdir -p "$SCRATCH/nova/dconf"
   dconf compile "$SCRATCH/nova/dconf/defaults" "$desktop/dconf.d"
+  dconf compile "$SCRATCH/nova/dconf/locks" "$desktop/dconf-locks.d"
   sed "s|/usr/share/nova|$SCRATCH/nova|" "$desktop/dconf.profile" >"$SCRATCH/nova/dconf/profile"
+  cp "$desktop/dconf.look" "$SCRATCH/nova/dconf/look"
   export DCONF_PROFILE=$SCRATCH/nova/dconf/profile
 }
 

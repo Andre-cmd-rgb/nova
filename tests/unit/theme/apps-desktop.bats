@@ -83,20 +83,59 @@ fake_icons() {
   grep -q "color-scheme='prefer-dark'" "$SCRATCH/dconf"
 }
 
-@test "what Nova sets in GTK's settings no other desktop sees, and the other way round is a fallback" {
+@test "the look of GTK's settings is Nova's here and the other desktops' there" {
+  ln -sf /usr/bin/dconf "$SCRATCH/bin/dconf"
+  stub nova-theme-apply
+  settings_profile
+  # A hook of pacman's makes them on a computer.
+  glib-compile-schemas --targetdir="$SCRATCH" /usr/share/glib-2.0/schemas 2>/dev/null
+  export GSETTINGS_SCHEMA_DIR=$SCRATCH
+  render tokyo-night
+  dbus-run-session -- bash -euc '
+    at=/org/gnome/desktop/interface
+    there() { env -u DCONF_PROFILE dconf "$@"; }
+    there write $at/color-scheme "'\''prefer-light'\''"
+    there write $at/font-name "'\''Noto Sans 11'\''"
+    there write $at/text-scaling-factor 2.0
+    "$1/gtk" "$2"
+    [ "$(dconf read $at/color-scheme)" = "'\''prefer-dark'\''" ]
+    [ "$(dconf read $at/font-name)" = "'\''Inter 10'\''" ]
+    nova-display-text-size 18
+    [ "$(dconf read $at/text-scaling-factor)" = 1.5 ]
+    nova-display-text-size reset
+    [ "$(dconf read $at/text-scaling-factor)" = 1.0 ]
+    nova-display-text-size 15
+    [ "$(dconf read $at/text-scaling-factor)" = 1.3 ]
+    [ "$(there read $at/color-scheme)$(there read $at/text-scaling-factor)" = "'\''prefer-light'\''2.0" ]
+    # Nobody sets here what would be seen there and not here.
+    ! dconf write $at/color-scheme "'\''prefer-light'\''" 2>/dev/null
+  ' sh "$desktop" "$theme"
+}
+
+# Files' sort order, a recent file, an account: it would be gone in KDE, and
+# after `nova remove`.
+@test "what somebody sets in an app is the same in every desktop" {
   ln -sf /usr/bin/dconf "$SCRATCH/bin/dconf"
   settings_profile
   dbus-run-session -- bash -euc '
-    at=/org/gnome/desktop/interface
-    env -u DCONF_PROFILE dconf write $at/color-scheme "'\''prefer-light'\''"
-    env -u DCONF_PROFILE dconf write $at/font-name "'\''Noto Sans 11'\''"
-    env -u DCONF_PROFILE dconf write $at/clock-format "'\''12h'\''"
-    dconf write $at/color-scheme "'\''prefer-dark'\''"
-    [ "$(dconf read $at/color-scheme)" = "'\''prefer-dark'\''" ]
-    [ "$(dconf read $at/font-name)" = "'\''Inter 10'\''" ]
-    [ "$(dconf read $at/clock-format)" = "'\''12h'\''" ]
-    [ "$(env -u DCONF_PROFILE dconf read $at/color-scheme)" = "'\''prefer-light'\''" ]
+    at=/org/gnome/nautilus/preferences/default-folder-viewer
+    dconf write $at "'\''list-view'\''"
+    [ "$(env -u DCONF_PROFILE dconf read $at)" = "'\''list-view'\''" ]
+    env -u DCONF_PROFILE dconf write $at "'\''icon-view'\''"
+    [ "$(dconf read $at)" = "'\''icon-view'\''" ]
   '
+  [ ! -e "$HOME/.config/dconf/nova" ]
+}
+
+@test "what makes the look is all locked, and each has a value of Nova's" {
+  render tokyo-night
+  DCONF_PROFILE=/nova/ "$desktop/gtk" "$theme"
+  {
+    sed 's|^\[/\]|[org/gnome/desktop/interface]|' "$SCRATCH/dconf"
+    cat "$desktop/dconf.d/defaults.ini"
+  } | sed -nE 's/^\[(.*)\]$/@\1/p; s/^([a-z-]+)=.*/\1/p' |
+    awk '/^@/ { at = "/" substr($0, 2); next } { print at "/" $0 }' | sort |
+    diff - <(grep '^/' "$desktop/dconf-locks.d/locks/look" | sort)
 }
 
 @test "apps in a sandbox get the nearest of GNOME's accents" {
@@ -316,5 +355,7 @@ gone" ]
   # The names in the unit, the environment and the profile are where it put them.
   [[ -e $root/usr/lib/systemd/user/nova-session.target.wants/nova-look.service ]]
   [[ -f $root$(sed -n 's/^export DCONF_PROFILE=//p' "$desktop/apps.env") ]]
-  [[ -s $root$(sed -n 's/^file-db://p' "$root/usr/share/nova/dconf/profile") ]]
+  local file files
+  files=$(sed -n 's/^file-db://p' "$root/usr/share/nova/dconf/profile")
+  for file in $files /usr/share/nova/dconf/look; do [[ -s $root$file ]]; done
 }
