@@ -10,7 +10,7 @@ import "KeyboardModel.js" as Model
 // that Nova's keys work.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   // `nova input --json`.
   property var info: ({})
@@ -85,7 +85,6 @@ Column {
     bordered: true
     tabStop: true
     enabled: Model.after(root.layouts, index, step, root.nonLatin) !== null
-    opacity: enabled ? 1 : 0.4
     onClicked: root.change(index, step, _ringed)
   }
 
@@ -280,7 +279,6 @@ Column {
   KeyboardSheet {
     id: sheet
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
     known: root.known
     chosen: root.layouts

@@ -11,7 +11,7 @@ import "../panels/audio/Model.js" as Audio
 // Sound: where it goes and comes from, how loud, and each app's own volume.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   property var shell: null
   property var run: null
@@ -135,7 +135,6 @@ Column {
         tabStop: true
         selected: volume.muted
         enabled: !!volume.audio
-        opacity: enabled ? 1 : 0.5
         onClicked: if (volume.audio) volume.audio.muted = !volume.audio.muted
       }
     }

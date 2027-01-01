@@ -28,7 +28,7 @@ Column {
   readonly property bool weekly: range === "week"
   readonly property bool twentyFour: ClockFormat.twentyFourIn(shell ? shell.shellConfig : null)
 
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   // ------------------------------------------------------------- the record
 

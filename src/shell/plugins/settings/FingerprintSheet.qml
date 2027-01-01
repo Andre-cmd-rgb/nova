@@ -8,7 +8,7 @@ import "Fingerprints.js" as Fingerprints
 
 // Adds a finger: which one, then a ring that fills with each touch. fprintd
 // asks for the password itself.
-SettingsSheet {
+Sheet {
   id: root
 
   property var enrolled: []
@@ -31,7 +31,6 @@ SettingsSheet {
     hint = ""
     error = ""
     opened = true
-    go.forceActiveFocus()
   }
 
   // A pipe would hold fprintd's words back until it ends.
@@ -68,7 +67,9 @@ SettingsSheet {
     if (completed) saved()
   }
 
+  title: completed ? Fingerprints.label(finger) + " added" : enrolling ? Fingerprints.label(finger) : "Add a Finger"
   onCanceled: cancel()
+  onAccepted: completed ? cancel() : start()
   Component.onDestruction: cancel()
 
   Process {
@@ -98,15 +99,6 @@ SettingsSheet {
       startAngle: -90
       sweepAngle: 360 * ring.share
     }
-  }
-
-  Text {
-    width: parent.width
-    text: root.completed ? Fingerprints.label(root.finger) + " added" : root.enrolling ? Fingerprints.label(root.finger) : "Add a Finger"
-    textFormat: Text.PlainText
-    color: Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.title
   }
 
   Item {
@@ -162,31 +154,27 @@ SettingsSheet {
     color: root.error !== "" ? Commons.Color.urgent : Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.6)
   }
 
-  Row {
-    anchors.right: parent.right
-    spacing: Style.space(8)
+  actions: [
     Button {
       text: "Add Another…"
       visible: root.completed && root.available.length > 0
       bordered: true
       tabStop: true
       onClicked: root.open()
-    }
+    },
     Button {
       text: root.completed ? "Done" : "Cancel"
       bordered: true
-      selected: root.completed
+      primary: root.completed
       tabStop: true
       onClicked: root.cancel()
-    }
+    },
     Button {
-      id: go
       text: root.error !== "" ? "Try Again" : "Start"
       visible: !root.enrolling && !root.completed
-      bordered: true
-      selected: true
+      primary: true
       tabStop: true
       onClicked: root.start()
     }
-  }
+  ]
 }

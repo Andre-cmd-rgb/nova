@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell.Io
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 import "Fingerprints.js" as Fingerprints
 
@@ -64,7 +63,6 @@ Section {
         bordered: true
         tabStop: true
         enabled: !remover.running
-        opacity: enabled ? 1 : 0.5
         onClicked: root.removing = row.modelData
       }
     }
@@ -77,7 +75,6 @@ Section {
       bordered: true
       tabStop: true
       enabled: root.stages >= 0 && enrollment.available.length > 0
-      opacity: enabled ? 1 : 0.5
       onClicked: enrollment.open()
     }
   }
@@ -86,34 +83,22 @@ Section {
   FingerprintSheet {
     id: enrollment
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
     stages: Math.max(0, root.stages)
     enrolled: root.enrolled
     onSaved: root.read()
   }
 
-  SettingsSheet {
+  Sheet {
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
+    title: "Remove " + Fingerprints.label(root.removing).toLowerCase() + "?"
+    first: keep
     opened: root.removing !== ""
-    onOpenedChanged: if (opened) keep.forceActiveFocus()
     onCanceled: root.removing = ""
-    Text {
-      width: parent.width
-      text: "Remove " + Fingerprints.label(root.removing).toLowerCase() + "?"
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.title
-    }
-    Row {
-      anchors.right: parent.right
-      spacing: Style.space(8)
-      Button { id: keep; text: "Cancel"; bordered: true; tabStop: true; onClicked: root.removing = "" }
-      Button { text: "Remove"; bordered: true; tabStop: true; onClicked: root.remove() }
-    }
+    actions: [
+      Button { id: keep; text: "Cancel"; bordered: true; tabStop: true; onClicked: root.removing = "" },
+      Button { text: "Remove"; danger: true; bordered: true; tabStop: true; onClicked: root.remove() }
+    ]
   }
 }

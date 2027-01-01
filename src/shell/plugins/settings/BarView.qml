@@ -11,7 +11,7 @@ Column {
 
   readonly property var shown: info.shown || []
 
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   Section {
     Toggle {

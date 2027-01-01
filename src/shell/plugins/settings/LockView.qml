@@ -18,7 +18,7 @@ Column {
   readonly property bool battery: (sections.has || {}).battery === true
   onArgsChanged: if (args.sheet === "password") passwordSheet.open()
 
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   // One of the lock's times to dark: <key> of the state's, <side> for the
   // command that sets it.
@@ -34,7 +34,6 @@ Column {
   PasswordSheet {
     id: passwordSheet
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
     onChanged: saved.restart()
   }

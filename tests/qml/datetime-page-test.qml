@@ -77,7 +77,7 @@ ShellRoot {
     let sheet = clockSheet()
     test.same(fields(sheet).map(one => one.text), ["2026-12-03", "22:40"], "the sheet opens on the minute shown")
     fields(sheet)[0].text = "2026-02-30"
-    fields(sheet)[1].accepted()
+    sheet.accepted()
     test.same([sheet.problem, test.button(sheet, "Set").enabled, took()], ["There is no such day", false, []], "a day there is not is said, and not sent")
     fields(sheet)[0].text = "2026-12-04"
     fields(sheet)[1].text = "07:05"
@@ -110,7 +110,7 @@ ShellRoot {
     test.same(zones.found.length, 6, "the zones, by city")
     const search = test.all(zones, item => item.placeholderText === "Search")[0]
     search.text = "brazil"
-    search.accepted()
+    zones.accepted()
     test.same([took(), zones.opened],
       [[["nova-time zone America/Sao_Paulo", { zone: "America/Sao_Paulo", city: "Sao Paulo", country: "Brazil", automaticZone: false }]], false], "one found by its country: set, and the automatic one off")
     page.info = { canNtp: false }

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -12,7 +11,7 @@ import "PrivacyModel.js" as Model
 // where the computer is, and what each app may use (`nova privacy`).
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   // The night light's settings: where it follows the sun, it uses a place.
   property var info: ({})
@@ -211,82 +210,44 @@ Column {
     ]
   }
 
-  SettingsSheet {
-    id: sheet
+  Sheet {
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
+    title: root.chosen !== "" ? root.nameOf(root.chosen) : ""
     opened: root.app !== null
     onCanceled: root.chosen = ""
-    onOpenedChanged: if (opened) done.forceActiveFocus()
+    onAccepted: root.chosen = ""
 
-    Text {
-      width: parent.width
-      text: root.chosen !== "" ? root.nameOf(root.chosen) : ""
-      textFormat: Text.PlainText
-      elide: Text.ElideRight
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.title
+    Permissions {
+      title: "ASKED FOR"
+      switches: Model.asked(root.app)
     }
-
-    Flickable {
-      width: parent.width
-      height: Math.min(permissions.height, sheet.height - Style.space(200))
-      contentHeight: permissions.height
-      boundsBehavior: Flickable.StopAtBounds
-      clip: true
-      ScrollBar.vertical: ScrollBar {}
-
-      Column {
-        id: permissions
+    Permissions {
+      id: without
+      title: "WITHOUT ASKING"
+      switches: Model.direct(root.app)
+      footer: Caption {
         width: parent.width
-        spacing: Style.space(14)
-
-        Permissions {
-          title: "ASKED FOR"
-          switches: Model.asked(root.app)
-        }
-        Permissions {
-          id: without
-          title: "WITHOUT ASKING"
-          switches: Model.direct(root.app)
-          footer: Caption {
-            width: parent.width
-            visible: without.visible
-            text: "A change counts from the next time the app is opened."
-          }
-        }
-        Caption {
-          width: parent.width
-          visible: Model.asked(root.app).length + Model.direct(root.app).length === 0
-          text: "It has asked for nothing yet. What it asks for is listed here, to change your answer."
-        }
+        visible: without.visible
+        text: "A change counts from the next time the app is opened."
       }
+    }
+    Caption {
+      width: parent.width
+      visible: Model.asked(root.app).length + Model.direct(root.app).length === 0
+      text: "It has asked for nothing yet. What it asks for is listed here, to change your answer."
     }
 
     Failure { text: root.failure }
 
-    Item {
-      width: parent.width
-      height: done.height
-      Button {
-        text: "Reset"
-        bordered: true
-        tabStop: true
-        tooltipText: "As it was installed: it asks again"
-        onClicked: root.reset(root.chosen)
-      }
-      Button {
-        id: done
-        anchors.right: parent.right
-        text: "Done"
-        bordered: true
-        selected: true
-        tabStop: true
-        onClicked: root.chosen = ""
-      }
+    aside: Button {
+      text: "Reset"
+      bordered: true
+      tabStop: true
+      tooltipText: "As it was installed: it asks again"
+      onClicked: root.reset(root.chosen)
     }
+    actions: Button { text: "Done"; primary: true; tabStop: true; onClicked: root.chosen = "" }
   }
 
   // Names as the model, so that a switch keeps the focus as it turns.

@@ -10,7 +10,7 @@ import qs.Ui
 // the page is open, the ones nearby that could be.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   // BlueZ, or a test's stand-in.
   property var bluez: Bluetooth

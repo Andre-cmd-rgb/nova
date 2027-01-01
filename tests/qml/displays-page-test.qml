@@ -182,7 +182,7 @@ ShellRoot {
     same(asked(), false, "nothing is asked while nothing waits")
     view.info = listing({ pending: { until: Date.now() / 1000 + 12 } })
     same([asked(), button("Go Back").activeFocus], [true, true], "a change that waits is asked about, with the safe answer under the keys")
-    same(all(stage, item => /^Going back in 1[12] seconds\.$/.test(String(item.text))).length, 1, "with the time left")
+    same(all(stage, item => item.lineCount > 0 && /^Going back in 1[12] seconds\.$/.test(item.text)).length, 1, "with the time left")
     hand.keyClick(Qt.Key_Escape)
     button("Keep").clicked()
     same(sent, ["revert", "keep"], "Escape goes back, Keep keeps")

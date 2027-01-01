@@ -11,7 +11,7 @@ Column {
   property var info: ({})
   property var run: null
 
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   // "tokyo-night" as a title.
   function titled(name) {

@@ -38,11 +38,10 @@ FocusScope {
     color: Qt.alpha(Commons.Color.foreground, 0.03)
   }
 
-  TextField {
+  SearchField {
     id: field
     anchors { left: parent.left; right: parent.right; top: parent.top }
     anchors.margins: Style.space(12)
-    placeholderText: "Search"
     Accessible.name: "Search Settings"
     Keys.onPressed: event => {
       const rows = sidebar.found.rows
@@ -50,7 +49,6 @@ FocusScope {
       if (by && text === "") list.forceActiveFocus()
       else if (by) sidebar.cursor = Math.max(0, Math.min(rows.length - 1, sidebar.cursor + by))
       else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && rows[sidebar.cursor]) sidebar.picked(rows[sidebar.cursor])
-      else if (event.key === Qt.Key_Escape && text !== "") text = ""
       else return
       event.accepted = true
     }

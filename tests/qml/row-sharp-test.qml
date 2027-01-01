@@ -56,9 +56,9 @@ ShellRoot {
       text: "From its address."
       TextField { width: parent.width; placeholderText: "Address" }
       TextField { width: parent.width; placeholderText: "Name"; padY: Style.spacing.xl }
+      aside: Button { text: "Forget"; bordered: true }
       actions: [Button { text: "Cancel"; bordered: true }, Button { text: "Add"; primary: true }]
     }
-    Settings.SettingsSheet { id: large; anchors.fill: parent; Text { text: "A password"; font.pixelSize: 13 } }
     ConfirmDialog { id: dialog; anchors.fill: parent; question: "Delete it?" }
   }
 
@@ -134,17 +134,13 @@ ShellRoot {
       return held(item).length >= least
     }
     sheet.opened = true
-    waiter.when(() => sharp(sheet, 5), "a sheet, its fields and its buttons are on whole pixels", () => {
+    waiter.when(() => sharp(sheet, 6), "a sheet, its fields and its buttons are on whole pixels", () => {
       sheet.opened = false
-      large.opened = true
-      waiter.when(() => sharp(large, 1), "a sheet of Settings is too", () => {
-        large.opened = false
-        dialog.asking = true
-        waiter.when(() => sharp(dialog, 3), "and so are a question and its answers", () => {
-          check(true, "sheets and a question are on whole pixels, with what they hold")
-          dialog.asking = false
-          waiter.when(() => !sheet.visible && !large.visible, "they go", hover)
-        })
+      dialog.asking = true
+      waiter.when(() => sharp(dialog, 3), "and so are a question and its answers", () => {
+        check(true, "a sheet and a question are on whole pixels, with what they hold")
+        dialog.asking = false
+        waiter.when(() => !sheet.visible, "they go", hover)
       })
     })
   }

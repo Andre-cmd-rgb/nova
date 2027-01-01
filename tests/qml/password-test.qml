@@ -39,6 +39,12 @@ ShellRoot {
     check(sheet.opened && sheet.error === "Could not change the password.", "missing results fail closed")
     sheet.cancel()
 
+    sheet.open()
+    sheet.currentPassword = "old"
+    sheet.accepted()
+    check(!sheet.busy && sheet.error === "", "Return goes on to the password still to be typed")
+    sheet.cancel()
+
     // A helper that cannot start is never heard to exit: the sheet is let
     // go all the same, saying so, rather than held busy for good.
     sheet.helper = ["nova-no-such-command"]

@@ -28,7 +28,7 @@ Column {
   // folder may have thousands.
   property int most: 24
 
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   // Nova's are named <theme>.jpg, <theme>+folds.jpg and so on.
   function drawnFor(one) {

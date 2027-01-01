@@ -66,12 +66,12 @@ Column {
   Line { label: "Label: " + count; Button { text: "Clear History" } }
   Line { label: "Keep these settings?" }
   Line { label: "No cameras" }
-  SettingsSheet { Line { label: "A sheet's row" } }
+  Sheet { Line { label: "A sheet's row" } }
   AskSheet {}
   PrivacyView {}
   component Kind: Section { Line { label: "Ask first" } }
 }`,
-      AskSheet: `SettingsSheet { Line { label: "Another sheet's row" } }`
+      AskSheet: `Sheet { Line { label: "Another sheet's row" } }`
     }
     const pages = [{ id: "privacy", label: "Privacy", icon: "P", views: ["PrivacyView"], words: ["tracking"] },
       { id: "sound", label: "Sound", icon: "S", views: [], words: [] }]

@@ -12,7 +12,7 @@ import "ShortcutsModel.js" as Model
 // it. Your own config's keys are listed after Nova's, as they are.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   // Settings' search lists the same.
   property var searchCommand: ["nova-shortcuts", "--json"]
@@ -184,14 +184,10 @@ Column {
     onActiveFocusChanged: if (!activeFocus) root.stopRecording()
   }
 
-  TextField {
+  SearchField {
     id: search
     width: parent.width
     placeholderText: "Search shortcuts"
-    Keys.onEscapePressed: event => {
-      event.accepted = text !== ""
-      text = ""
-    }
   }
 
   Caption {
@@ -200,10 +196,15 @@ Column {
     text: root.refusals[""] || root.listing.problem || root.unread
   }
 
-  Caption {
+  Item {
     width: parent.width
+    height: none.height + 2 * Style.spacing.huge
     visible: search.text !== "" && root.sections.length === 0 && own.count === 0
-    text: "No shortcuts found"
+    EmptyState {
+      id: none
+      glyph: "\u{F0349}"
+      title: "No shortcuts found"
+    }
   }
 
   // The rows are by name, and stay as the list is read again: a row keeps
@@ -378,7 +379,6 @@ Column {
     bordered: true
     tabStop: true
     enabled: Model.restorable(root.listing) && !changer.running
-    opacity: enabled ? 1 : 0.4
     onClicked: root.change("", [["reset", "--all"]])
   }
 }

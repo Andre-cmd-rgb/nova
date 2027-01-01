@@ -14,7 +14,7 @@ import "../panels/network/Model.js" as Menu
 // checked there, in one place.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   property Item overlayParent: null
   // The welcome leaves the connection's details out.
@@ -279,21 +279,22 @@ Column {
     }
   }
 
-  SettingsSheet {
+  Sheet {
     id: sheet
     readonly property bool joining: root.busyKind === "connect" && root.busySsid === root.askingSsid
     parent: root.overlayParent || root.Window.contentItem
-    anchors.fill: parent
     z: 100
+    title: "Password for " + root.askingSsid
+    first: password
     opened: root.askingSsid !== ""
     onOpenedChanged: {
       password.text = ""
       seen.checked = false
-      if (opened) password.forceActiveFocus()
     }
     // Typed again after a refusal, over the one that was wrong.
     onJoiningChanged: if (!joining && opened) { password.forceActiveFocus(); password.selectAll() }
     onCanceled: root.putAway()
+    onAccepted: join()
 
     function join() {
       const row = root.rows[root.askingSsid] || {}
@@ -308,22 +309,12 @@ Column {
       root.start("connect", root.askingSsid, network => network.connectWithPsk(password.text))
     }
 
-    Text {
-      width: parent.width
-      text: "Password for " + root.askingSsid
-      textFormat: Text.PlainText
-      wrapMode: Text.Wrap
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.title
-    }
     TextField {
       id: password
       width: parent.width
       enabled: !sheet.joining
       echoMode: seen.checked ? TextInput.Normal : TextInput.Password
       Accessible.name: "Password"
-      onAccepted: sheet.join()
     }
     Toggle {
       id: seen
@@ -337,19 +328,9 @@ Column {
       text: sheet.joining ? Wifi.UNDERWAY.connect : root.failedSsid === root.askingSsid ? root.failure : ""
       color: sheet.joining ? Commons.Color.foreground : Commons.Color.urgent
     }
-    Row {
-      anchors.right: parent.right
-      spacing: Style.space(8)
-      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: root.putAway() }
-      Button {
-        text: "Join"
-        bordered: true
-        selected: true
-        tabStop: true
-        enabled: password.text !== "" && !sheet.joining
-        opacity: enabled ? 1 : 0.5
-        onClicked: sheet.join()
-      }
-    }
+    actions: [
+      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: root.putAway() },
+      Button { text: "Join"; primary: true; tabStop: true; enabled: password.text !== "" && !sheet.joining; onClicked: sheet.join() }
+    ]
   }
 }

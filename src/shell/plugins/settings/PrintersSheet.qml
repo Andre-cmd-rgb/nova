@@ -8,7 +8,7 @@ import "PrintersModel.js" as Model
 // Add Printer: the printers on the network and plugged in, then a name and a
 // driver for the one chosen, the one CUPS recommends unless another is
 // picked.
-SettingsSheet {
+Sheet {
   id: sheet
 
   // The ones there are already.
@@ -73,7 +73,9 @@ SettingsSheet {
     }
   }
 
+  title: device ? "Add “" + (device.info || device.uri) + "”" : "Add Printer"
   onCanceled: opened = false
+  onAccepted: add()
 
   Process {
     id: discover
@@ -119,7 +121,6 @@ SettingsSheet {
   PickSheet {
     id: driverSheet
     parent: sheet.parent
-    anchors.fill: parent
     z: sheet.z + 1
     title: "Choose a Driver"
     choices: sheet.drivers
@@ -127,16 +128,6 @@ SettingsSheet {
     nothingText: "No drivers found"
     match: (choices, typed) => Model.matchingDrivers(choices, typed, 200)
     onPicked: value => sheet.driver = { id: value, name: sheet.drivers.find(one => one.value === value).name }
-  }
-
-  Text {
-    width: parent.width
-    text: sheet.device ? "Add “" + (sheet.device.info || sheet.device.uri) + "”" : "Add Printer"
-    textFormat: Text.PlainText
-    elide: Text.ElideRight
-    color: Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.title
   }
 
   ListView {
@@ -167,7 +158,7 @@ SettingsSheet {
       Column {
         id: about
         anchors.verticalCenter: parent.verticalCenter
-        x: Style.space(10)
+        x: Style.spacing.rowPaddingX
         width: parent.width - 2 * x
         spacing: Style.space(2)
         Text {
@@ -189,10 +180,11 @@ SettingsSheet {
       }
     }
 
-    Caption {
-      anchors.centerIn: parent
+    EmptyState {
+      parent: list
       visible: list.count === 0
-      text: sheet.searched ? "No printers found" : "Looking for printers…"
+      glyph: "\u{F042A}"
+      title: sheet.searched ? "No printers found" : "Looking for printers…"
     }
   }
 
@@ -204,7 +196,6 @@ SettingsSheet {
       TextField {
         id: nameField
         width: Style.space(220)
-        onAccepted: sheet.add()
       }
     }
     Line {
@@ -232,28 +223,18 @@ SettingsSheet {
 
   Failure { text: sheet.failure }
 
-  Row {
-    anchors.right: parent.right
-    spacing: Style.space(8)
-    Button {
-      text: "Back"
-      visible: sheet.device !== null
-      bordered: true
-      tabStop: true
-      onClicked: {
-        sheet.device = null
-        list.forceActiveFocus()
-      }
-    }
-    Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: sheet.opened = false }
-    Button {
-      text: "Add"
-      visible: sheet.device !== null
-      bordered: true
-      tabStop: true
-      enabled: sheet.ready
-      opacity: enabled ? 1 : 0.5
-      onClicked: sheet.add()
+  aside: Button {
+    text: "Back"
+    visible: sheet.device !== null
+    bordered: true
+    tabStop: true
+    onClicked: {
+      sheet.device = null
+      list.forceActiveFocus()
     }
   }
+  actions: [
+    Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: sheet.opened = false },
+    Button { text: "Add"; visible: sheet.device !== null; primary: true; tabStop: true; enabled: sheet.ready; onClicked: sheet.add() }
+  ]
 }

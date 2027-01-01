@@ -7,8 +7,7 @@ import "plugins/settings"
 
 // Settings' keyboard layouts by the keys alone: a layout moved keeps them, one
 // taken out gives them to the next, and a button that would change nothing is
-// off, with why. In a window too low for Add a Layout, Tab brings its buttons
-// in sight.
+// off, with why. In a window too low for Add a Layout, its buttons are in sight.
 ShellRoot {
   id: root
 
@@ -74,12 +73,9 @@ ShellRoot {
     hand.keyClick(Qt.Key_Tab)
     const cancel = test.button(low, "Cancel")
     test.same(cancel.activeFocus, true, "Tab goes from the search to Cancel")
-    test.when(() => inSight(cancel), "and brings it in sight", test.done)
-  }
-  function inSight(item) {
-    let sight = item
-    while (sight.contentY === undefined) sight = sight.parent
-    const y = item.mapToItem(sight, 0, 0).y
-    return y >= 0 && y + item.height <= sight.height
+    test.when(() => {
+      const y = cancel.mapToItem(low, 0, 0).y
+      return y > 0 && y + cancel.height < low.height
+    }, "which is in sight", test.done)
   }
 }

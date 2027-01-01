@@ -8,7 +8,7 @@ import qs.Ui
 // right, and the file to send with a report of a bug.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   property var problems: []
   // The id of the problem being fixed, its command's last words, and why it
@@ -103,7 +103,6 @@ Column {
           visible: !!row.modelData.fix
           text: row.busy ? "Fixing…" : "Fix"
           enabled: root.fixing === ""
-          opacity: enabled ? 1 : 0.5
           bordered: true
           tabStop: true
           onClicked: root.fix(row.modelData)
@@ -122,7 +121,6 @@ Column {
       Button {
         text: root.report !== "" ? "Show" : "Save"
         enabled: !reporter.running
-        opacity: enabled ? 1 : 0.5
         bordered: true
         tabStop: true
         onClicked: {

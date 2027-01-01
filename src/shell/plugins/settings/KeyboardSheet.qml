@@ -7,7 +7,7 @@ import "KeyboardModel.js" as Model
 
 // Add a Layout: xkb's layouts, found as they are typed, and the keys of the
 // one chosen drawn under them before it is added.
-SettingsSheet {
+Sheet {
   id: sheet
 
   property var known: []
@@ -26,7 +26,6 @@ SettingsSheet {
     list.currentIndex = 0
     list.positionViewAtBeginning()
     opened = true
-    search.forceActiveFocus()
   }
 
   function add() {
@@ -35,7 +34,10 @@ SettingsSheet {
     picked(choice.value)
   }
 
+  title: "Add a Layout"
+  first: search
   onCanceled: opened = false
+  onAccepted: add()
   onChoiceChanged: if (opened) soon.restart()
   onOpenedChanged: if (opened) soon.restart()
 
@@ -68,20 +70,10 @@ SettingsSheet {
     onRunningChanged: if (!running) soon.restart()
   }
 
-  Text {
-    width: parent.width
-    text: "Add a Layout"
-    color: Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.title
-  }
-
-  TextField {
+  SearchField {
     id: search
     width: parent.width
-    placeholderText: "Search"
     onTextChanged: list.currentIndex = 0
-    onAccepted: sheet.add()
     Keys.onPressed: event => {
       if (event.key === Qt.Key_Down) list.currentIndex = Math.min(sheet.found.length - 1, list.currentIndex + 1)
       else if (event.key === Qt.Key_Up) list.currentIndex = Math.max(0, list.currentIndex - 1)
@@ -103,8 +95,8 @@ SettingsSheet {
       required property var modelData
       required property int index
       width: list.width
-      height: Style.space(28)
-      radius: Style.smallRadius
+      height: Style.spacing.rowHeight
+      radius: Style.cornerRadius
       color: ListView.isCurrentItem ? Style.selectedFill : hover.hovered ? Style.hoverFill : "transparent"
       Accessible.role: Accessible.ListItem
       Accessible.name: modelData.name
@@ -120,7 +112,7 @@ SettingsSheet {
 
       Text {
         anchors.verticalCenter: parent.verticalCenter
-        x: Style.space(10)
+        x: Style.spacing.rowPaddingX
         width: parent.width - 2 * x
         text: option.modelData.name
         textFormat: Text.PlainText
@@ -131,10 +123,10 @@ SettingsSheet {
       }
     }
 
-    Caption {
-      anchors.centerIn: parent
+    EmptyState {
+      parent: list
       visible: sheet.found.length === 0
-      text: sheet.known.length === 0 ? "Could not load layouts." : "No layouts found"
+      title: sheet.known.length === 0 ? "The layouts could not be read" : "No layouts found"
     }
   }
 
@@ -197,17 +189,8 @@ SettingsSheet {
     }
   }
 
-  Row {
-    anchors.right: parent.right
-    spacing: Style.space(8)
-    Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: sheet.opened = false }
-    Button {
-      text: "Add"
-      bordered: true
-      tabStop: true
-      enabled: sheet.choice !== null
-      opacity: enabled ? 1 : 0.4
-      onClicked: sheet.add()
-    }
-  }
+  actions: [
+    Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: sheet.opened = false },
+    Button { text: "Add"; primary: true; tabStop: true; enabled: sheet.choice !== null; onClicked: sheet.add() }
+  ]
 }

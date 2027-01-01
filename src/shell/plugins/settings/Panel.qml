@@ -231,7 +231,7 @@ Item {
     return true
   }
 
-  // A sheet (SettingsSheet) is over the window, and has the keys.
+  // A Sheet is over the window, and has the keys.
   function sheetUp() {
     return Array.from(keys.children).some(child => child.opened === true)
   }
