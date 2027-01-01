@@ -158,6 +158,11 @@ function findEntry(names, entries) {
   return null
 }
 
+// Whether uses() found anybody.
+function any(found) {
+  return KINDS.some(function (kind) { return found[kind].length > 0 })
+}
+
 // uses() with each named by its app, { key, name, icon, entry, streams, muted }:
 // one row an app, muted when all its streams are.
 function named(found, entries) {

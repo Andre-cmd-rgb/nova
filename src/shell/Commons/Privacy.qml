@@ -29,7 +29,12 @@ QtObject {
   // A test sets its own.
   property var groups: active && Pipewire.linkGroups ? Pipewire.linkGroups.values : []
   property var defaultMic: active ? Pipewire.defaultAudioSource : null
-  property var entries: active ? DesktopEntries.applications.values : []
+  property var entries: null
+
+  // The installed apps. Whoever keeps this list gets a whole new one at each app
+  // that comes or goes, so it is read only to name somebody.
+  function apps() { return entries || DesktopEntries.applications.values }
+  function named(found) { return Model.named(found, Model.any(found) ? apps() : []) }
 
   readonly property var watched: Array.prototype.filter.call(groups || [], group => !!group && Model.mayRecord(group.source, group.target))
 
@@ -81,7 +86,7 @@ QtObject {
     return Model.uses(nodes, links, holders, shares)
   }
 
-  readonly property var using: Model.named(found, entries)
+  readonly property var using: named(found)
 
   property var recent: []
   property var _before: null
@@ -89,7 +94,7 @@ QtObject {
   // entry was read.
   onFoundChanged: {
     if (active && _before)
-      recent = Model.stopped(recent, Model.named(_before, entries), Model.named(found, entries), Math.round(Date.now() / 1000))
+      recent = Model.stopped(recent, named(_before), named(found), Math.round(Date.now() / 1000))
     _before = active ? found : null
   }
 
