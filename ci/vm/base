@@ -50,10 +50,13 @@ def settings(name):
     }
 
 
-# CachyOS's own settings for Hyprland, into the home as its graphical
-# installer does it, and no packages kept that only make the disk larger.
+# What the graphical installer does and the last release of this one (0.13.1)
+# does not: Limine starts the kernel, not the folder above it. CachyOS's own
+# settings for Hyprland go into the home as it does it, too. And no packages
+# are kept, which only make the disk larger.
 FINISH = """#!/bin/bash
 set -eu
+grep -q '^default_entry' "$1/boot/limine.conf" || sed -i '1a default_entry: 2' "$1/boot/limine.conf"
 [[ %s != hyprland ]] || {
   arch-chroot "$1" pacman -S --noconfirm --needed cachyos-hyprland-settings
   arch-chroot "$1" runuser %s -c 'cp -rf /etc/skel/. ~/'
@@ -89,7 +92,7 @@ def main(name, out):
 
         say("first start")
         vm.iso = None
-        vm.boot(300)
+        vm.boot(120)
         vm.run("systemctl is-system-running --wait", 180, check=False)
         say(vm.run("systemctl --failed --no-legend; df -h / /boot; pacman -Q | wc -l; snapper list; systemctl get-default"))
         vm.shot("first-start")
