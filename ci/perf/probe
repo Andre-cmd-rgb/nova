@@ -8,11 +8,13 @@ def attempt(what, *a, **k):
     try:
         out = what(*a, **k); print(out, flush=True); return out
     except Exception: traceback.print_exc(file=sys.stdout)
+sh("cd /sys/kernel/tracing; cat available_events | grep -E 'sched_wak|process_exec|hrtimer_exp|timerfd'; cat events/sched/sched_waking/format; cat available_filter_functions | grep -E '^inotify_(read|handle)'; cat options/event-fork; cat buffer_size_kb")
+sh("nproc; free -m; cat /proc/cpuinfo | grep 'model name' | head -1; df -h /")
 a = Computer("a")
-attempt(a.start)
+a.start()
 try:
-    attempt(lambda: a.wait("openlayer>>nova-bar", timeout=40) - a.started)
-    time.sleep(8)
+    print("bar", a.wait("openlayer>>nova-bar", timeout=20) - a.started)
+    time.sleep(5)
     for event in a.events: print(round(event[0] - a.started, 3), event[1])
     for p in a.processes(): print(*p)
     attempt(a.root, "systemctl", "--failed", "--no-pager", check=False)
@@ -30,5 +32,3 @@ finally:
     sh("cat /tmp/perf-a.log | tail -40")
     attempt(a.root, "journalctl", "--no-pager", "-b", "-o", "short-monotonic", check=False)
     sh("cat /perf/a/run/user/*/hypr/*/hyprland.log | tail -80")
-sh("cd /sys/kernel/tracing; cat available_events | grep -E 'sched_wak|process_exec|hrtimer_exp|timerfd'; ls events/sched/sched_waking; cat events/sched/sched_waking/format; cat available_filter_functions | grep -E '^inotify_(read|handle)'; cat options/event-fork; cat buffer_size_kb")
-sh("nproc; free -m; cat /proc/cpuinfo | grep 'model name' | head -1; df -h /")

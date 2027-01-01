@@ -18,9 +18,7 @@ if [[ ${4:-} != inside ]]; then
   mount -t tmpfs -o mode=755 run "$here/run"
   mount --make-shared "$here/run"
   # A branch of its own below the host's, where the controllers are.
-  cgroup=/proc/1/root/sys/fs/cgroup/perf-$1
-  mkdir -p "$cgroup"
-  echo $$ >"$cgroup/cgroup.procs"
+  nsenter -t 1 -m -C -- sh -c "mkdir -p /sys/fs/cgroup/perf-$1 && echo $$ >/sys/fs/cgroup/perf-$1/cgroup.procs"
   exec unshare --fork --kill-child --pid --mount --uts --ipc --net --cgroup --propagation unchanged -- "$0" "$1" "$2" "$3" inside
 fi
 
