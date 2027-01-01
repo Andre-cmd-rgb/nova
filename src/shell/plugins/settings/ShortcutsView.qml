@@ -3,55 +3,50 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 import "ShortcutsModel.js" as Model
 
-// Keyboard Shortcuts' page in Settings, over `nova shortcuts`: every one of
-// Nova's shortcuts, in the sections its config names (data/hypr/keys), each
-// with what it does and its keys. A click on the keys records new ones: the
-// next key pressed, with the modifiers held, is sent, and `nova shortcuts
-// set` keeps it or says why not (another shortcut has the keys, or they are
-// for typing), which the row shows under its name, as it shows a shortcut
-// whose keys the running Hyprland has not taken. Escape alone stops the
-// recording. While it
-// records, the window asks Hyprland to hold its own keys back
-// (ShortcutInhibitor), so that Super + W reaches the page instead of closing
-// the window. Each shortcut has a switch and Restore Default, and the page
-// Restore All Defaults. Keys of your own config with a description are
-// listed after Nova's, as they are; only your config changes them.
+// Keyboard Shortcuts, over `nova shortcuts`: a click on a shortcut's keys
+// records new ones, the next key pressed with what is held. Keys another
+// shortcut has are said to be before anything changes, and can be taken from
+// it. Your own config's keys are listed after Nova's, as they are.
 Column {
   id: root
   spacing: Style.space(22)
 
-  // Settings' search reads the shortcuts from the same answer, so that
-  // "close window" finds its row (SettingsSearch.js, rowsOf): the page's
-  // own, handed over (answered), when it has read them first.
+  // Settings' search lists the same.
   property var searchCommand: ["nova-shortcuts", "--json"]
-  // The list read, as `nova shortcuts --json` printed it: <command> is
-  // searchCommand.
-  signal answered(var command, string answer)
-  // `nova shortcuts --json`: { shortcuts, yours, file, changes, problem }.
-  property var listing: ({ shortcuts: [], yours: [], changes: false, problem: "" })
-  property bool loaded: false
-  // The id of the shortcut whose keys are being recorded, "" for none, and
-  // the modifiers held so far.
+
+  // The last list read, shown until this page has read it again.
+  property var listing: Model.last.listing || ({ shortcuts: [], yours: [], changes: false, problem: "" })
+  property bool loaded: Model.last.listing !== null
+  property string unread: ""
+  readonly property var byId: (listing.shortcuts || []).reduce((all, one) => { all[one.id] = one; return all }, {})
+  readonly property var sections: Model.sections(Model.matching(listing.shortcuts, search.text))
+
+  // The id of the shortcut whose keys are being recorded, "" for none, the
+  // row's keys, which get the focus back, and the modifiers held so far.
   property string recording: ""
+  property Item recorder: null
   property var heldCaps: []
-  // Why the last change of a shortcut was refused, by its id; "" for Restore
-  // All Defaults.
+  // Keys recorded that another shortcut has: { id, keys, caps, other }.
+  property var clash: null
+  // Why a shortcut was not changed, by its id; "" for Restore All Defaults.
   property var refusals: ({})
 
-  readonly property var sections: Model.sections(listing.shortcuts)
-
-  function read() {
-    reader.running = true
+  function refuse(id, why) {
+    const next = Object.assign({}, refusals)
+    if (why === "") delete next[id]
+    else next[id] = why
+    refusals = next
   }
 
-  function record(id) {
+  function record(id, from) {
     if (changer.running) return
     refusals = ({})
+    clash = null
     heldCaps = []
+    recorder = from || null
     recording = id
     keys.forceActiveFocus()
   }
@@ -60,23 +55,35 @@ Column {
     if (recording === "") return
     recording = ""
     heldCaps = []
-    if (keys.activeFocus) root.forceActiveFocus()
+    if (keys.activeFocus && recorder) recorder.forceActiveFocus()
   }
 
-  // A `nova shortcuts` change of the shortcut <id>; the list is read again
-  // once it is done.
-  function change(id, argv) {
+  // `nova shortcuts` with each of <commands>, one after another until one
+  // fails; <undo> is run then.
+  function change(id, commands, undo) {
     if (changer.running) return
-    var next = Object.assign({}, refusals)
-    delete next[id]
-    refusals = next
+    clash = null
+    refuse(id, "")
     changer.shortcut = id
-    changer.command = ["nova-shortcuts"].concat(argv)
-    changer.running = true
+    changer.undo = undo || null
+    changer.next(commands)
   }
 
-  // A key pressed while recording: a modifier alone is shown and waited on,
-  // Escape stops, and any other key with what is held is sent.
+  function give(id, keys) {
+    const other = Model.holder(listing, id, keys)
+    if (!other) change(id, [["set", id, keys]])
+    else if (other.id) clash = { id: id, keys: keys, caps: other.caps, other: other }
+    else refuse(id, Model.capsText(other.caps) + " is already used for “" + other.description + "” in your config.")
+  }
+
+  // The clash's keys taken from the shortcut that has them, which is off
+  // then, and has them again should they be refused all the same.
+  function take() {
+    const at = clash
+    change(at.id, [["off", at.other.id], ["set", at.id, at.keys]], ["set", at.other.id, at.other.keys])
+  }
+
+  // A key pressed while recording.
   function pressed(event) {
     event.accepted = true
     if (Model.isModifier(event.key)) {
@@ -87,69 +94,86 @@ Column {
       stopRecording()
       return
     }
-    var keysPressed = Model.keysOf(event.key, event.modifiers, event.nativeScanCode)
-    if (keysPressed === "") return
-    var id = recording
+    const typed = Model.keysOf(event.key, event.modifiers, event.nativeScanCode)
+    if (typed === "") return
+    const id = recording
     stopRecording()
-    change(id, ["set", id, keysPressed])
+    give(id, typed)
   }
 
+  function read() {
+    if (reader.running) reader.again = true
+    else reader.running = true
+  }
   Component.onCompleted: read()
 
   Process {
     id: reader
+    property bool again: false
     command: root.searchCommand
-    stdout: StdioCollector {
-      id: readOut
-      waitForEnd: true
-    }
+    stdout: StdioCollector { id: list }
+    stderr: StdioCollector { id: listErrors }
     onExited: {
       try {
-        var parsed = JSON.parse(String(readOut.text))
-        if (parsed && Array.isArray(parsed.shortcuts)) {
-          root.listing = parsed
-          root.loaded = true
-          root.answered(root.searchCommand, readOut.text)
-        }
-      } catch (e) {
-        // A read that gives no list keeps what is shown.
+        const listing = JSON.parse(list.text)
+        Model.last.listing = listing
+        root.listing = listing
+        root.loaded = true
+        root.unread = ""
+      } catch (none) {
+        root.unread = Util.failureText(listErrors.text, "Could not read the shortcuts.")
       }
+      if (again) Qt.callLater(root.read)
+      again = false
     }
   }
 
   Process {
     id: changer
     property string shortcut: ""
-    stderr: StdioCollector {
-      id: changeErrors
-      waitForEnd: true
+    property var left: []
+    property var undo: null
+    stderr: StdioCollector { id: changeErrors }
+
+    function next(commands) {
+      left = commands.slice(1)
+      command = ["nova-shortcuts"].concat(commands[0])
+      running = true
     }
-    onExited: function (exitCode) {
-      if (exitCode !== 0) {
-        var next = Object.assign({}, root.refusals)
-        next[shortcut] = Util.failureText(changeErrors.text, "That did not work.")
-        root.refusals = next
+
+    onExited: code => {
+      if (code === 0 && left.length > 0) {
+        next(left)
+        return
+      }
+      if (code !== 0) {
+        const said = Util.failureText(changeErrors.text, "That did not work.")
+        const tried = command
+        // Keys that are the same by another name, which only the command knows.
+        const other = tried[1] === "set" && !undo ? Model.named(root.listing, said) : null
+        if (other) root.clash = { id: shortcut, keys: tried[3], caps: other.caps, other: other }
+        else root.refuse(shortcut, said)
+        const back = undo
+        undo = null
+        if (back) {
+          next([back])
+          return
+        }
       }
       root.read()
     }
   }
 
-  // Hyprland's keys held back while the keys are recorded, so they reach
-  // the window.
+  // Hyprland's own keys reach the window while keys are recorded.
   ShortcutInhibitor {
     window: root.QsWindow.window
     enabled: root.recording !== "" && root.QsWindow.window !== null
   }
 
-  // What takes the keys while recording.
   Item {
     id: keys
-    width: 0
-    height: 0
-    Keys.onPressed: function (event) {
-      if (root.recording !== "") root.pressed(event)
-    }
-    Keys.onReleased: function (event) {
+    Keys.onPressed: event => { if (root.recording !== "") root.pressed(event) }
+    Keys.onReleased: event => {
       if (root.recording === "") return
       event.accepted = true
       if (Model.isModifier(event.key)) root.heldCaps = Model.heldCaps(event.modifiers)
@@ -157,60 +181,85 @@ Column {
     onActiveFocusChanged: if (!activeFocus) root.stopRecording()
   }
 
-  Caption {
+  TextField {
+    id: search
     width: parent.width
-    visible: text.length > 0
-    text: root.refusals[""] || root.listing.problem || ""
+    placeholderText: "Search shortcuts"
+    Keys.onEscapePressed: event => {
+      event.accepted = text !== ""
+      text = ""
+    }
   }
 
+  Caption {
+    width: parent.width
+    visible: text !== ""
+    text: root.refusals[""] || root.listing.problem || root.unread
+  }
+
+  Caption {
+    width: parent.width
+    visible: search.text !== "" && root.sections.length === 0 && own.count === 0
+    text: "No shortcuts found"
+  }
+
+  // The rows are by name, and stay as the list is read again: a row keeps
+  // the focus through a change of its own.
   Repeater {
-    model: root.sections
+    model: ScriptModel { values: root.sections.map(one => one.name) }
 
     delegate: Section {
       id: section
-      required property var modelData
-      title: modelData.name.toUpperCase()
+      required property string modelData
+      title: modelData.toUpperCase()
 
       Repeater {
-        model: section.modelData.shortcuts
+        model: ScriptModel { values: (root.sections.find(one => one.name === section.modelData) || { shortcuts: [] }).shortcuts.map(one => one.id) }
 
         delegate: Line {
           id: row
-          required property var modelData
-          readonly property bool recordingThis: root.recording === modelData.id
-          readonly property bool on: modelData.state !== "off"
-          label: modelData.description
-          detail: Model.detail(modelData, root.refusals[modelData.id])
+          required property string modelData
+          readonly property var shortcut: root.byId[modelData] || ({ caps: [] })
+          readonly property bool records: root.recording === modelData
+          readonly property var clash: root.clash && root.clash.id === modelData ? root.clash : null
+          readonly property bool on: shortcut.state !== "off"
+          label: shortcut.description || ""
+          detail: clash ? "Used by “" + clash.other.description + "”" : Model.detail(shortcut, root.refusals[modelData])
 
           Row {
-            spacing: Style.space(10)
+            spacing: Style.space(8)
+            Keys.onEscapePressed: event => {
+              event.accepted = row.clash !== null
+              if (row.clash) root.clash = null
+            }
 
-            // The keys, clicked to record new ones. One done with the mouse
-            // is only turned off or restored.
+            // The keys; those of one done with the mouse are not recorded.
             Item {
               id: keysButton
+              readonly property bool takes: !row.shortcut.mouse
               anchors.verticalCenter: parent.verticalCenter
               width: caps.width
               height: caps.height
-              activeFocusOnTab: !row.modelData.mouse
-              Keys.onPressed: function (event) {
+              activeFocusOnTab: takes
+              Accessible.role: takes ? Accessible.Button : Accessible.StaticText
+              Accessible.name: row.label + ": " + Model.capsText(row.shortcut.caps)
+              Accessible.onPressAction: if (takes) root.record(row.modelData, keysButton)
+              Keys.onPressed: event => {
                 if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter && event.key !== Qt.Key_Space) return
                 event.accepted = true
-                root.record(row.modelData.id)
+                root.record(row.modelData, keysButton)
               }
 
               Row {
                 id: caps
                 spacing: Style.space(4)
                 Repeater {
-                  model: row.recordingThis
-                    ? root.heldCaps.concat(["…"])
-                    : row.modelData.caps
-                  delegate: Keycap {
+                  model: row.records ? root.heldCaps.concat(["…"]) : row.clash ? row.clash.caps : row.shortcut.caps
+                  Keycap {
                     required property string modelData
                     text: modelData
-                    lit: row.recordingThis || keysButton.activeFocus
-                    faded: !row.on && !row.recordingThis
+                    lit: row.records || row.clash !== null || keysButton.activeFocus
+                    faded: !row.on && !lit
                   }
                 }
               }
@@ -218,34 +267,78 @@ Column {
               MouseArea {
                 id: pointer
                 anchors.fill: parent
-                enabled: !row.modelData.mouse
+                enabled: keysButton.takes
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: row.recordingThis ? root.stopRecording() : root.record(row.modelData.id)
+                onClicked: row.records ? root.stopRecording() : root.record(row.modelData, keysButton)
               }
 
               PanelToolTip {
-                visible: pointer.containsMouse && !row.recordingThis
+                visible: pointer.containsMouse && !row.records
                 text: "Type new keys"
               }
             }
 
             Button {
               anchors.verticalCenter: parent.verticalCenter
-              iconText: "\u{F099B}"
-              tooltipText: "Restore Default"
-              // Kept in its place while there is nothing to restore, so the
-              // keys do not move.
-              enabled: row.modelData.state !== "default"
-              opacity: enabled ? 1 : 0
-              onClicked: root.change(row.modelData.id, ["reset", row.modelData.id])
+              visible: row.clash !== null
+              onVisibleChanged: if (visible) forceActiveFocus()
+              text: "Replace"
+              bordered: true
+              tabStop: true
+              onClicked: {
+                keysButton.forceActiveFocus()
+                root.take()
+              }
+            }
+            Button {
+              anchors.verticalCenter: parent.verticalCenter
+              visible: row.clash !== null
+              text: "Cancel"
+              bordered: true
+              tabStop: true
+              onClicked: {
+                keysButton.forceActiveFocus()
+                root.clash = null
+              }
             }
 
-            ToggleSwitch {
+            // In its place while there is nothing to restore, so that the
+            // keys do not move.
+            Button {
               anchors.verticalCenter: parent.verticalCenter
-              checked: row.on
-              busy: changer.running
-              onToggled: root.change(row.modelData.id, row.on ? ["off", row.modelData.id] : ["reset", row.modelData.id])
+              visible: row.clash === null
+              iconText: "\u{F099B}"
+              tooltipText: "Restore Default"
+              tabStop: enabled
+              enabled: (row.shortcut.state || "default") !== "default"
+              opacity: enabled ? 1 : 0
+              onClicked: root.change(row.modelData, [["reset", row.modelData]])
+            }
+
+            // Its ring reaches past the end of the row, where the switch is.
+            Item {
+              anchors.verticalCenter: parent.verticalCenter
+              visible: row.clash === null
+              width: onOff.width - onOff.ringGap
+              height: onOff.height
+              ToggleSwitch {
+                id: onOff
+                checked: row.on
+                busy: changer.running
+                hasCursor: activeFocus
+                activeFocusOnTab: true
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: row.label
+                Accessible.checkable: true
+                Accessible.checked: checked
+                Keys.onPressed: event => {
+                  if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter && event.key !== Qt.Key_Space) return
+                  event.accepted = true
+                  if (!busy) toggled()
+                }
+                onToggled: root.change(row.modelData, [[row.on ? "off" : "reset", row.modelData]])
+              }
             }
           }
         }
@@ -255,20 +348,21 @@ Column {
 
   Section {
     title: "YOUR OWN"
-    visible: (root.listing.yours || []).length > 0
+    visible: own.count > 0
 
     Repeater {
-      model: root.listing.yours || []
+      id: own
+      model: Model.matching(root.listing.yours, search.text)
       delegate: Line {
-        id: own
+        id: mine
         required property var modelData
         label: modelData.description
         detail: "In your Hyprland config"
         Row {
           spacing: Style.space(4)
           Repeater {
-            model: own.modelData.caps
-            delegate: Keycap {
+            model: mine.modelData.caps
+            Keycap {
               required property string modelData
               text: modelData
             }
@@ -278,18 +372,14 @@ Column {
     }
   }
 
-  Item {
-    width: parent.width
-    height: restoreAll.height
+  Button {
+    anchors.right: parent.right
     visible: root.loaded
-    Button {
-      id: restoreAll
-      anchors.right: parent.right
-      text: "Restore All Defaults"
-      bordered: true
-      enabled: Model.restorable(root.listing) && !changer.running
-      opacity: enabled ? 1 : 0.4
-      onClicked: root.change("", ["reset", "--all"])
-    }
+    text: "Restore All Defaults"
+    bordered: true
+    tabStop: true
+    enabled: Model.restorable(root.listing) && !changer.running
+    opacity: enabled ? 1 : 0.4
+    onClicked: root.change("", [["reset", "--all"]])
   }
 }

@@ -5,15 +5,10 @@ import Quickshell.Io
 import "plugins/settings" as Settings
 import "plugins/settings/ShortcutsModel.js" as Model
 
-// Settings → Keyboard Shortcuts against a stub of nova-shortcuts and a list
-// of its own: the sections in the list's order, each shortcut's name and key
-// caps and what is not as Nova has it; keys typed after a click on a row's
-// caps sent as Hyprland writes them, a modifier alone waited on and Escape
-// stopping it; a refusal said on its row, and Restore All's under the
-// title; one whose keys Hyprland did not take said to be; the switch,
-// Restore Default and Restore All Defaults running their commands, the last
-// while anything is to restore; a shortcut done with the mouse not
-// recorded; and the keys of the user's own config listed apart.
+// Settings' Keyboard Shortcuts against a stub of nova-shortcuts: the list and
+// the search in it, keys recorded as Hyprland writes them, a clash named before
+// anything changes and the keys taken over, a refusal said on its row, and the
+// switch and the ways back to the defaults.
 ShellRoot {
   id: test
 
@@ -31,7 +26,7 @@ ShellRoot {
     Settings.ShortcutsView { id: page; width: 700 }
   }
 
-  FileView { id: ranFile; path: test.home + "/sc-ran"; blockAllReads: true; printErrors: false }
+  FileView { id: ranFile; path: test.home + "/sc-ran"; blockAllReads: true; printErrors: false; onSaved: test.saved() }
   FileView { id: refuseFile; path: test.home + "/sc-refuse"; printErrors: false; onSaved: test.saved() }
 
   property var then: null
@@ -70,6 +65,9 @@ ShellRoot {
   }
   function capsOf(line) {
     return all(line, item => item.lit !== undefined && item.faded !== undefined && item.visible).map(cap => cap.text)
+  }
+  function button(line, text) {
+    return all(line, item => item.text === text && typeof item.clicked === "function" && item.visible)[0]
   }
   function switchOf(line) {
     return all(line, item => typeof item.toggled === "function" && item.checked !== undefined)[0]
@@ -142,9 +140,8 @@ ShellRoot {
       same(all(page, item => item.title !== undefined && item.visible && typeof item.title === "string" && item.title !== "").map(s => s.title),
         ["WINDOWS", "APPS", "SYSTEM", "YOUR OWN"], "each a section of Settings, and the user's own keys last")
       same(capsOf(row("Close window")), ["Super", "Q"], "a shortcut's keys as key caps")
-      same(row("Close window").detail, "Comes as Super + W", "one changed says the keys it comes with")
-      same(row("Browser").detail, "Off", "one turned off says so")
-      check(capsOf(row("Browser")).length === 3 && all(row("Browser"), item => item.faded === true).length === 3, "and its keys are dimmed")
+      same(row("Close window").detail, "Default: Super + W", "one changed says the keys it comes with")
+      check(capsOf(row("Browser")).length === 3 && all(row("Browser"), item => item.faded === true).length === 3, "the keys of one turned off are dimmed")
       same(row("Float or tile window").detail, "", "one as Nova has it says nothing")
       same(row("Editor").detail, "Hyprland has not taken these keys", "one whose keys Hyprland did not take says so")
       same([restoreOf(row("Close window")).enabled, restoreOf(row("Browser")).enabled, restoreOf(row("Terminal")).enabled],
@@ -152,6 +149,19 @@ ShellRoot {
       same([switchOf(row("Close window")).checked, switchOf(row("Browser")).checked], [true, false], "the switch shows whether it is on")
       same(capsOf(row("SSH")), ["Super", "Shift", "R"], "the user's own keys are listed")
       same(row("SSH").detail, "In your Hyprland config", "as the config's")
+
+      // Found as it is typed.
+      const search = all(page, item => item.placeholderText === "Search shortcuts")[0]
+      const found = typed => {
+        search.text = typed
+        return all(page, item => item.label !== undefined && item.settingsRow === true && item.visible).map(line => line.label)
+      }
+      same(found("close"), ["Close window"], "a shortcut is found by its name")
+      same(found("super+q"), ["Close window"], "by its keys")
+      same(found("apps"), ["Terminal", "Browser", "Editor"], "by its section")
+      same(found("ssh"), ["SSH"], "and so are the user's own")
+      same([found("zzz"), all(page, item => item.text === "No shortcuts found")[0].visible], [[], true], "nothing found says so")
+      search.text = ""
 
       // Recording: a modifier alone is waited on, then the key is sent.
       page.record("close-window")
@@ -168,39 +178,58 @@ ShellRoot {
       page.record("float-or-tile")
       press(0x01000000, 0, 9)
       same(page.recording, "", "Escape stops the recording")
-      write(refuseFile, "nova-shortcuts: Super + K is already used for “Search keyboard shortcuts”.\n", () => {
+      // Keys another shortcut has.
+      page.record("float-or-tile")
+      press(0x4b, meta, 45)
+      const line = row("Float or tile window")
+      same([line.detail, capsOf(line)], ["Used by “Search keyboard shortcuts”", ["Super", "K"]], "keys another has are said to be, before anything changes")
+      button(line, "Cancel").clicked()
+      same([line.detail, capsOf(line), ran().length], ["", ["Super", "T"], 1], "Cancel leaves both as they were")
+      page.record("float-or-tile")
+      press(0x52, meta | shift, 27)
+      same([line.detail, ran().length], ["Super + Shift + R is already used for “SSH” in your config.", 1], "the user's own keys are theirs")
+      page.record("float-or-tile")
+      press(0x4b, meta, 45)
+      button(line, "Replace").clicked()
+    },
+    until(() => ran().length === 3, "Replace runs"),
+    () => {
+      same(ran().slice(1), ["off search-shortcuts", "set float-or-tile SUPER + K"], "Replace takes the keys from the other, and gives them")
+      write(refuseFile, "nova-shortcuts: Super + Comma is already used for “Terminal”.\n", () => page.change("float-or-tile", [["set", "float-or-tile", "SUPER + code:59"]]))
+    },
+    until(() => page.clash !== null, "a clash only the command knows comes back"),
+    () => {
+      same(page.clash.other.id, "terminal", "and can be settled the same way")
+      write(refuseFile, "nova-shortcuts: Keys without Super are for typing. Add Super.\n", () => {
         page.record("float-or-tile")
-        press(0x4b, meta, 45)
+        press(0x42, 0, 56)
       })
     },
-    until(() => ran().length === 2 && !!page.refusals["float-or-tile"], "a refusal comes back"),
+    until(() => !!page.refusals["float-or-tile"], "a refusal comes back"),
     () => {
-      same(ran()[1], "set float-or-tile SUPER + K", "Escape sent nothing, and the next keys went")
-      same(row("Float or tile window").detail, "Super + K is already used for “Search keyboard shortcuts”.", "the refusal is said on the row, naming the other, without the command's name")
-      write(refuseFile, "", () => {
-        switchOf(row("Terminal")).toggled()
-      })
+      same(row("Float or tile window").detail, "Keys without Super are for typing. Add Super.", "a refusal is said on the row, without the command's name")
+      write(ranFile, "", () => write(refuseFile, "", () => switchOf(row("Terminal")).toggled()))
     },
-    until(() => ran().length === 3, "the switch runs"),
+    until(() => ran().length === 1, "the switch runs"),
     () => {
-      same(ran()[2], "off terminal", "turning one off")
+      same(ran()[0], "off terminal", "turning one off")
       switchOf(row("Browser")).toggled()
     },
-    until(() => ran().length === 4, "the switch of one turned off runs"),
+    until(() => ran().length === 2, "the switch of one turned off runs"),
     () => {
-      same(ran()[3], "reset browser", "turning it on again puts it back on its keys")
+      same(ran()[1], "reset browser", "turning it on again puts it back on its keys")
       restoreOf(row("Close window")).clicked()
     },
-    until(() => ran().length === 5, "Restore Default runs"),
+    until(() => ran().length === 3, "Restore Default runs"),
     () => {
-      same(ran()[4], "reset close-window", "Restore Default")
+      same(ran()[2], "reset close-window", "Restore Default")
       write(refuseFile, "nova-shortcuts: could not write /home/test/.config/nova/hypr/shortcuts.lua: Permission denied\n", () => {
         restoreAll().clicked()
       })
     },
-    until(() => ran().length === 6 && !!page.refusals[""], "Restore All Defaults runs"),
+    until(() => ran().length === 4 && !!page.refusals[""], "Restore All Defaults runs"),
     () => {
-      same(ran()[5], "reset --all", "Restore All Defaults")
+      same(ran()[3], "reset --all", "Restore All Defaults")
       check(all(page, item => item.text === "Could not write /home/test/.config/nova/hypr/shortcuts.lua: Permission denied." && item.visible === true).length === 1,
         "its refusal is said under the title")
       check(restoreAll().enabled, "Restore All Defaults is there while anything is to restore")
