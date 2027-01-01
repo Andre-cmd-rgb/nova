@@ -116,6 +116,7 @@ ShellRoot {
   property var one: null
   property var two: null
   property real moment: 0
+  property bool sound: false
 
   Component.onCompleted: Qt.callLater(() => {
     service = maker.createObject(stage)
@@ -208,6 +209,32 @@ ShellRoot {
         one = send("first", {})
         for (let i = 0; i < 400; i++) send("flood", { urgency: 2 })
       }, () => service.piles.length === 5 && service.rows.length === 50 && one.told === "expired"],
+
+      ["come, changed, closed, dismissed, cleared and replied to in any order, each is where it should be", () => {
+        service.clear(service.now)
+        let seed = 7
+        const any = list => list[(seed = seed * 16807 % 2147483647) % Math.max(1, list.length)]
+        const notes = []
+        sound = true
+        for (let i = 0; i < 1000; i++) {
+          const note = any(notes), one = any(service.now)
+          any([
+            () => notes.push(send("new", { appName: "App " + i % 9, urgency: i % 3, hasInlineReply: true })),
+            () => notes.push(send("new", { appName: "App " + i % 7 })),
+            () => { if (note) note.summary = "changed " + i },
+            () => { if (note) note.closed(3) },
+            () => { if (one) service.dismiss(one.key) },
+            () => { if (one) service.clear([one]) },
+            () => { if (one) service.startReply(one.key, service.windows[0].where) },
+            () => { if (service.replying) service.reply(service.replying, i % 2 ? "Yes" : "") }
+          ])()
+          const keys = service.now.map(row => row.key)
+          sound = sound && keys.length <= 51 && Object.keys(service.live).every(key => keys.includes(key))
+            && Object.keys(service.ends).every(key => service.at(key)?.up) && (service.replying === "" || keys.includes(service.replying))
+        }
+      }, () => sound && service.piles.length > 0 && service.piles.length <= 6],
+      ["  and cleared, none is left", () => service.clear(service.now), () => service.rows.length === 0 && !service.still
+        && [service.live, service.ends, service.drafts].every(kept => Object.keys(kept).length === 0)],
 
       ["what is there is written down", () => {
         service.clear(service.now)
