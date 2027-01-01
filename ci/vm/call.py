@@ -8,7 +8,7 @@ import time
 from computer import USER
 from first_hour import close_all, opened, windows
 from scenes import put
-from vm import Failed
+from vm import Failed, written
 
 HOME = f"/home/{USER}"
 HERE = __import__("pathlib").Path(__file__).resolve().parent / "call"
@@ -317,10 +317,10 @@ def said(vm, what, timeout=12):
 
 def pointed(vm, name):
     """What the lights in the bar say."""
-    for x in (1821, 1796, 1771):
+    for x in (1813, 1785, 1757):
         vm.move(x, 13)
         time.sleep(1.2)
-        vm.shot(f"{name}, the light at {x}")
+        vm.shot(f"{name}, the light at {x}", still=False)
     vm.move(900, 900)
 
 
@@ -333,34 +333,48 @@ def in_call(vm):
         vm.click_on("Allow while")
     said(vm, "In the call")
     time.sleep(3)
-    vm.shot("in a call")
+    vm.shot("in a call", still=False)
     pointed(vm, "in a call")
     vm.text("pw-dump-call.json", vm.me("pw-dump", check=False))
     vm.text("camera.txt", vm.run("cat /run/user/1000/nova/camera", check=False))
+
+
+def asked(vm):
+    """Until Nova's card is up."""
+    vm.wait("/run/vm/as 'hyprctl -j layers' | grep -q nova-prompts", 15, "Nova's card")
+    time.sleep(0.5)
+
+
+def presents(vm, seconds):
+    return vm.ok(f"for _ in $(seq {seconds * 5}); do grep -q '\"Presenting\"' {HOME}/call/page.log && exit 0; sleep 0.2; done; exit 1")
 
 
 def present(vm, pick, name):
     """Presses Present, and picks it in the browser's own dialog, where it has one, and in Nova's."""
     vm.run(f": >{HOME}/call/page.log")
     vm.click_on("Present")
-    time.sleep(2.5)
-    vm.shot(f"{name}: what is asked first")
-    if vm.browser == "firefox" and vm.find("Allow", beside="Block"):
-        vm.key("alt+a", 2)
-        vm.shot(f"{name}: after that")
-    if vm.browser != "firefox" and not vm.find(f"{vm.browser} will see"):
+    time.sleep(3)
+    vm.shot(f"{name}, what is asked first", still=False)
+    if vm.browser == "firefox":
+        vm.key("alt+a")
+    else:
         vm.click_on("Entire Screen" if pick == "screen" else "Window")
-        time.sleep(2)
-        vm.shot(f"{name}: in the browser's own")
+    asked(vm)
+    vm.shot(f"{name}, the card", still=False)
     if pick == "window":
         vm.click_on("Timetable")
+        vm.shot(f"{name}, picked", still=False)
     yes(vm, 2)
-    vm.shot(f"{name}: picked")
-    if not page(vm, "Presenting") and vm.find("Share"):
-        vm.click_on("Share")
+    vm.shot(f"{name}, after the card", still=False)
+    if not presents(vm, 3):
+        # Chromium's own dialog goes on with its Share, the lowest on the screen.
+        x, y = max((at for at in written(vm.read(), "Share")), key=lambda at: at[1])
+        vm.click(x, y)
+        vm.shot(f"{name}, after the browser's own", still=False)
     said(vm, "Presenting")
     time.sleep(3)
-    vm.shot(f"{name}: presenting")
+    vm.shot(f"{name}, presenting", still=False)
+    vm.text(f"shares {name}.txt", vm.run("cat /run/user/1000/nova/shares", check=False))
 
 
 def present_screen(vm):
@@ -369,16 +383,17 @@ def present_screen(vm):
     present(vm, "screen", "screen")
     pointed(vm, "presenting a screen")
     vm.text("pw-dump-present.json", vm.me("pw-dump", check=False))
-    vm.click_on("Finish")
+    vm.click(1813, 13)
     time.sleep(2)
-    vm.shot("presenting finished")
+    vm.shot("presenting stopped from the bar", still=False)
+    vm.check("the page learns that it was stopped from the bar", "" if page(vm, "video ended") else str(page(vm)[-2:]))
 
 
 def present_window(vm):
     present(vm, "window", "window")
     vm.run("pkill -x foot")
     time.sleep(5)
-    vm.shot("the presented window closed")
+    vm.shot("the presented window closed", still=False)
     vm.check("the page learns that the window is gone", "" if page(vm, "video ended") or page(vm, "video mute") else str(page(vm)[-2:]))
 
 
