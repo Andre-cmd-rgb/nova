@@ -1,4 +1,5 @@
 // stub: bin/nova-printers nova-printers
+// stub: bin/nova-apps-job record
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -260,7 +261,9 @@ ShellRoot {
     () => {
       same(ran()[7], "start", "Turn On… has nova-printers turn it on")
       page.listing = { printers: [], service: "absent" }
-      same([printerText("Printing needs CUPS"), button(page, "Turn On…").visible], [true, false], "where CUPS is not installed there is nothing to turn on, and it says so")
+      const install = button(page, "Install…")
+      same([printerText("Printing"), install.visible, button(page, "Turn On…").visible], [true, true, false], "where CUPS is not installed, it can be had there")
+      install.clicked()
       write(ranFile, "", () => write(listFile, JSON.stringify({ printers: [], default: "", admin: { allowed: true, groups: ["wheel"] }, service: "on" }), () => page.refresh()))
     },
     until(() => page.loaded && !page.off && ran().length === 0, "the page reads that it is on"),
