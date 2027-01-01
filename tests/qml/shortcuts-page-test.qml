@@ -140,7 +140,7 @@ ShellRoot {
       same(all(page, item => item.title !== undefined && item.visible && typeof item.title === "string" && item.title !== "").map(s => s.title),
         ["WINDOWS", "APPS", "SYSTEM", "YOUR OWN"], "each a section of Settings, and the user's own keys last")
       same(capsOf(row("Close window")), ["Super", "Q"], "a shortcut's keys as key caps")
-      same(row("Close window").detail, "Default: Super + W", "one changed says the keys it comes with")
+      same(row("Close window").detail, "Default: Super+W", "one changed says the keys it comes with")
       check(capsOf(row("Browser")).length === 3 && all(row("Browser"), item => item.faded === true).length === 3, "the keys of one turned off are dimmed")
       same(row("Float or tile window").detail, "", "one as Nova has it says nothing")
       same(row("Editor").detail, "Hyprland has not taken these keys", "one whose keys Hyprland did not take says so")
@@ -187,7 +187,7 @@ ShellRoot {
       same([line.detail, capsOf(line), ran().length], ["", ["Super", "T"], 1], "Cancel leaves both as they were")
       page.record("float-or-tile")
       press(0x52, meta | shift, 27)
-      same([line.detail, ran().length], ["Super + Shift + R is already used for “SSH” in your config.", 1], "the user's own keys are theirs")
+      same([line.detail, ran().length], ["Super+Shift+R is already used for “SSH” in your config.", 1], "the user's own keys are theirs")
       // K's key with the Greek layout on, a Kappa there.
       page.record("float-or-tile")
       press(0x39a, meta, 45)
@@ -196,7 +196,7 @@ ShellRoot {
     until(() => ran().length === 3, "Replace runs"),
     () => {
       same(ran().slice(1), ["off search-shortcuts", "set float-or-tile SUPER + K"], "Replace takes the keys from the other, and gives them")
-      write(refuseFile, "nova-shortcuts: Super + Comma is already used for “Terminal”.\n", () => page.change("float-or-tile", [["set", "float-or-tile", "SUPER + code:59"]]))
+      write(refuseFile, "nova-shortcuts: Super+Comma is already used for “Terminal”.\n", () => page.change("float-or-tile", [["set", "float-or-tile", "SUPER + code:59"]]))
     },
     until(() => page.clash !== null, "a clash only the command knows comes back"),
     () => {

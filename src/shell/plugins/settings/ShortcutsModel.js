@@ -105,7 +105,7 @@ function matching(shortcuts, typed) {
 }
 
 function capsText(caps) {
-  return (caps || []).join(" + ")
+  return (caps || []).join("+")
 }
 
 // The shortcut other than <id> on <keys>, or the keys of the user's own

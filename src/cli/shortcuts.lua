@@ -339,7 +339,7 @@ local function caps(keys, dragged)
 end
 
 local function caps_text(keys, dragged)
-  return table.concat(caps(keys, dragged), " + ")
+  return table.concat(caps(keys, dragged), "+")
 end
 
 -- ---- Nova's shortcuts, and the others --------------------------------------
@@ -435,7 +435,7 @@ local function function_key(word)
 end
 
 -- The kernel's console switch, which comes before Hyprland sees the keys.
-local console = "Ctrl + Alt + F1 to F12 switch to a text console."
+local console = "Ctrl+Alt+F1 to F12 switch to a text console."
 
 -- Why <keys> cannot be a shortcut of Nova's, or nil. The keys Nova gives a
 -- shortcut are its choice, and not asked about.

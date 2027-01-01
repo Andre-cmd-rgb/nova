@@ -76,11 +76,11 @@ bound() {
   [ "$(jq '[.shortcuts[] | select((.description | length) == 0 or (.caps | length) == 0)] | length' <<<"$output")" -eq 0 ]
   [ "$(jq -r '.shortcuts[] | select(.id == "close-window") | "\(.description)|\(.caps | join(" "))|\(.state)|\(.defaultKeys)"' <<<"$output")" = \
     "Close window|Super W|default|SUPER + W" ]
-  [ "$(field workspace-1 caps)" = "Super + 1" ]
-  [ "$(field dismiss-all-notifications caps)" = "Super + Shift + ," ]
-  [ "$(field scale-up caps)" = "Super + /" ]
+  [ "$(field workspace-1 caps)" = "Super+1" ]
+  [ "$(field dismiss-all-notifications caps)" = "Super+Shift+," ]
+  [ "$(field scale-up caps)" = "Super+/" ]
   [ "$(field volume-up caps)" = "Volume Up" ]
-  [ "$(field drag-window caps)" = "Super + Drag" ]
+  [ "$(field drag-window caps)" = "Super+Drag" ]
   [ "$(field drag-window mouse)" = "true" ]
   [ "$(jq '[.shortcuts[] | select(.id == "dictation")] | length' <<<"$output")" -eq 1 ]
   [ ! -e "$(file)" ]
@@ -164,7 +164,7 @@ nova_binds() {
   grep -qxF "SUPER + Q" <(bound)
   fails grep -qxF "SUPER + W" <(bound)
   [ "$(field close-window state)" = changed ]
-  [ "$(field close-window caps)" = "Super + Q" ]
+  [ "$(field close-window caps)" = "Super+Q" ]
   [ "$(field close-window defaultCaps)" = "Super + W" ]
   [ "$(shortcuts --json | jq -r .changes)" = true ]
   # Its old keys are free for another.
@@ -199,17 +199,17 @@ nova_binds() {
 @test "keys another shortcut has are refused, and the other is named" {
   run shortcuts set close-window "SUPER + K"
   [ "$status" -eq 1 ]
-  [ "$output" = "nova-shortcuts: Super + K is already used for “Search keyboard shortcuts”." ]
+  [ "$output" = "nova-shortcuts: Super+K is already used for “Search keyboard shortcuts”." ]
   # The same key by its place: comma is code:59.
   run shortcuts set close-window "SUPER + SHIFT + code:59"
   [ "$status" -eq 1 ]
-  [ "$output" = "nova-shortcuts: Super + Shift + , is already used for “Dismiss all notifications”." ]
+  [ "$output" = "nova-shortcuts: Super+Shift+, is already used for “Dismiss all notifications”." ]
   run shortcuts set close-window "super + d"
-  [ "$output" = "nova-shortcuts: Super + D is already used for “Dictation (hold to speak, tap for hands-free)”." ]
+  [ "$output" = "nova-shortcuts: Super+D is already used for “Dictation (hold to speak, tap for hands-free)”." ]
   # A bind of Nova's that is none of the shortcuts: the Copilot key, whose
   # keycode a US keyboard names Touchpad Off.
   run shortcuts set close-window "SUPER + SHIFT + code:201"
-  [ "$output" = "nova-shortcuts: Super + Shift + Touchpad Off is already used by Nova." ]
+  [ "$output" = "nova-shortcuts: Super+Shift+Touchpad Off is already used by Nova." ]
   [ ! -e "$(file)" ]
   [ ! -s "$CALLS" ]
 }
@@ -221,9 +221,9 @@ hl.bind("SUPER + SHIFT + Y", hl.dsp.exec_cmd("true"))
 EOF
   run shortcuts set close-window "SUPER + SHIFT + R"
   [ "$status" -eq 1 ]
-  [ "$output" = "nova-shortcuts: Super + Shift + R is already used for “SSH” in your config." ]
+  [ "$output" = "nova-shortcuts: Super+Shift+R is already used for “SSH” in your config." ]
   run shortcuts set close-window "SUPER + SHIFT + Y"
-  [ "$output" = "nova-shortcuts: Super + Shift + Y is already used in your config." ]
+  [ "$output" = "nova-shortcuts: Super+Shift+Y is already used in your config." ]
   [ "$(shortcuts --json | jq -c '.yours')" = '[{"caps":["Super","Shift","R"],"description":"SSH","keys":"SUPER + SHIFT + R"}]' ]
 }
 
@@ -243,7 +243,7 @@ EOF
   for keys in "CTRL + ALT + F2" "SUPER + CTRL + ALT + F12" "XF86Switch_VT_3"; do
     run shortcuts set close-window "$keys"
     [ "$status" -eq 1 ]
-    [ "$output" = "nova-shortcuts: Ctrl + Alt + F1 to F12 switch to a text console." ]
+    [ "$output" = "nova-shortcuts: Ctrl+Alt+F1 to F12 switch to a text console." ]
   done
   run shortcuts set close-window "F5"
   [ "$output" = "nova-shortcuts: Apps use F1 to F12 for their own keys. Add Super." ]
@@ -252,7 +252,7 @@ EOF
   # keys are free.
   shortcuts set close-window "XF86Mail"
   shortcuts set float-or-tile "CTRL + ALT + SHIFT + F2"
-  [ "$(field float-or-tile caps)" = "Shift + Ctrl + Alt + F2" ]
+  [ "$(field float-or-tile caps)" = "Shift+Ctrl+Alt+F2" ]
 }
 
 @test "keys are what Hyprland matches: a key's first symbol, or its keycode, and never a modifier" {
@@ -274,20 +274,20 @@ EOF
   shortcuts set close-window "super + page_up"
   [ "$(field close-window keys)" = "SUPER + Prior" ]
   run shortcuts set float-or-tile "SUPER + Prior"
-  [ "$output" = "nova-shortcuts: Super + Page Up is already used for “Close window”." ]
+  [ "$output" = "nova-shortcuts: Super+Page Up is already used for “Close window”." ]
   shortcuts set float-or-tile "SUPER + code:61 + SHIFT"
-  [ "$(field float-or-tile caps)" = "Super + Shift + /" ]
+  [ "$(field float-or-tile caps)" = "Super+Shift+/" ]
 }
 
 @test "the keys are read in the config's layout, model and options" {
   echo 'hl.config({ input = { kb_layout = "it,us", kb_variant = "", kb_model = "pc105", kb_options = "caps:super" } })' \
     >"$XDG_STATE_HOME/nova/toggles/hypr/input-settings.lua"
   # Super + / scales the display on the key right of the full stop, - in Italy.
-  [ "$(field scale-up caps)" = "Super + -" ]
+  [ "$(field scale-up caps)" = "Super+-" ]
   run shortcuts set close-window "SUPER + egrave"
   [ "$status" -eq 0 ]
   # A capital and the accent's combining mark, as the key has it printed.
-  [ "$(field close-window caps)" = $'Super + E\xcc\x80' ] || { field close-window caps | od -c; false; }
+  [ "$(field close-window caps)" = $'Super+E\xcc\x80' ] || { field close-window caps | od -c; false; }
   run shortcuts set close-window "SUPER + slash"
   [ "$output" = "nova-shortcuts: / is typed with Shift or AltGr. Name the key it is on: 7." ]
 }
@@ -299,7 +299,7 @@ EOF
   fails grep -qxF "SUPER + SHIFT + B" <(bound)
   [ "$(field browser state)" = off ]
   [ "$(field browser keys)" = "" ]
-  [ "$(field browser caps)" = "Super + Shift + B" ]
+  [ "$(field browser caps)" = "Super+Shift+B" ]
   shortcuts set close-window "SUPER + SHIFT + B"
   # Keys for one turned off turn it on.
   shortcuts set browser "SUPER + ALT + B"
@@ -311,7 +311,7 @@ EOF
   shortcuts set float-or-tile "SUPER + W"
   run shortcuts reset close-window
   [ "$status" -eq 1 ]
-  [ "$output" = "nova-shortcuts: Super + W is already used for “Float or tile window”." ]
+  [ "$output" = "nova-shortcuts: Super+W is already used for “Float or tile window”." ]
   shortcuts reset float-or-tile
   shortcuts reset close-window
   [ ! -e "$(file)" ]
@@ -343,7 +343,7 @@ EOF
   [ "$status" -eq 0 ]
   # Settings' own file, after it, still sets the layout the keys are read in.
   echo 'hl.config({ input = { kb_layout = "it" } })' >"$XDG_STATE_HOME/nova/toggles/hypr/input-settings.lua"
-  [ "$(field scale-up caps)" = "Super + -" ]
+  [ "$(field scale-up caps)" = "Super+-" ]
 }
 
 @test "from a text console: the first Hyprland running is reached" {
@@ -465,11 +465,11 @@ EOF
     # shellcheck disable=SC2086 # the words, split
     run shortcuts $words
     [ "$status" -eq 2 ]
-    [ "$output" = "Usage: nova-shortcuts [--json | set <id> <keys> | off <id> | reset <id> | reset --all]" ]
+    [ "$output" = "Usage: nova shortcuts [--json | set <id> <keys> | off <id> | reset <id> | reset --all]" ]
   done
   [ ! -s "$CALLS" ]
   run shortcuts --help
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "Usage: nova-shortcuts [--json | set <id> <keys> | off <id> | reset <id> | reset --all]" ]
+  [ "${lines[0]}" = "Usage: nova shortcuts [--json | set <id> <keys> | off <id> | reset <id> | reset --all]" ]
   [[ $output == *"nova shortcuts reset --all"* ]]
 }

@@ -123,7 +123,7 @@ ShellRoot {
     { name: "keyboard-one", page: "keyboard", read: { input: Object.assign({}, input, { layouts: ["us"], switch: "none", caps: "other", touchpad: null }) }, ready: view => view.known.length > 0 },
     { name: "keyboard-add", page: "keyboard", read: { input: input }, ready: view => view.known.length > 0, over: true,
       show: view => { test.button(view, "Add layout…").clicked(); field(over, "Search").text = "us" }, then: () => test.all(over, item => item.types !== undefined && item.letter === true).length > 20 },
-    { name: "shortcuts", page: "shortcuts", ready: view => view.loaded, show: view => view.refuse("terminal", "“Super + Return” is already used for “Files” in your config.") },
+    { name: "shortcuts", page: "shortcuts", ready: view => view.loaded, show: view => view.refuse("terminal", "“Super+Return” is already used for “Files” in your config.") },
     { name: "shortcuts-clash", page: "shortcuts", ready: view => view.loaded, show: view => view.give("terminal", "SUPER + K") },
     { name: "shortcuts-recording", page: "shortcuts", ready: view => view.loaded, show: view => { view.record("search-shortcuts"); view.heldCaps = ["Super", "Shift", "Ctrl", "Alt"] } },
     { name: "shortcuts-none", page: "shortcuts", ready: view => view.loaded, show: view => { field(view, "Search shortcuts").text = "zzz" } },
