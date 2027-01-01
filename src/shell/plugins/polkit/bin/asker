@@ -4,27 +4,49 @@
 #
 # polkit does not tell its agent. For pkexec it is the program that ran it,
 # past the shells and wrappers in between, by the file it runs, as a process
-# can call itself anything; one outside /usr is given with its path. For any
-# other action it is the service asked that is known, by its policy.
+# can call itself anything; one outside /usr is given with its path. Several
+# at once may each be the one asked about, so all are named. Otherwise it is
+# the action's own service that is known, by its policy.
 
 set -euo pipefail
 
 proc=${NOVA_PROC:-/proc}
 
-policy=$(LC_ALL=C pkaction --verbose --action-id "${1:?asker: an action}" 2>/dev/null) || policy=''
+# <field> of the process <pid>'s status: its first value, or the <n>th.
+status() { # pid field [n]
+  awk -v field="$2:" -v n="${3:-1}" '$1 == field { print $(n + 1) }' "$proc/$1/status" 2>/dev/null
+}
 
-if [[ $1 == org.freedesktop.policykit.exec || $policy == *org.freedesktop.policykit.exec.path* ]]; then
-  pid=$(pgrep -nx pkexec) || exit 0
-  while pid=$(awk '$1 == "PPid:" { print $2 }' "$proc/$pid/status") && ((pid > 1)); do
-    file=$(readlink "$proc/$pid/exe") || exit 0
+# The program that ran the pkexec <pid>, or nothing.
+caller() { # pid
+  local pid=$1 file
+  while pid=$(status "$pid" PPid) && ((pid > 1)); do
+    # The shell, which runs this too.
+    ((pid != PPID)) || { echo Nova; return; }
+    file=$(readlink "$proc/$pid/exe") || return 0
     file=${file% (deleted)}
     case ${file##*/} in
       sh | bash | dash | zsh | fish | env | timeout | nice | setsid | xargs | sudo | pkexec) ;;
-      quickshell | qs) echo "by Nova"; exit 0 ;;
-      *) [[ $file != /usr/* ]] || file=${file##*/}; echo "by $file"; exit 0 ;;
+      # It took in a program whose own parent has ended.
+      systemd) return 0 ;;
+      *) [[ $file != /usr/* ]] || file=${file##*/}; echo "$file"; return ;;
     esac
   done
-  exit 0
+}
+
+policy=$(LC_ALL=C pkaction --verbose --action-id "${1:?asker: an action}" 2>/dev/null) || policy=''
+
+if [[ $1 == org.freedesktop.policykit.exec || $policy == *org.freedesktop.policykit.exec.path* ]]; then
+  who=''
+  for pid in $(pgrep -x pkexec); do
+    # The real one is root's: any program can take its name.
+    [[ $(status "$pid" Uid 2) == 0 ]] || continue
+    name=$(caller "$pid")
+    [[ -n $name ]] || { who=''; break; }
+    [[ " or $who or " == *" or $name or "* ]] || who+=${who:+ or }$name
+  done
+  [[ -z $who ]] || { echo "by $who"; exit; }
+  [[ $1 != org.freedesktop.policykit.exec ]] || { echo "by a program Nova cannot name"; exit; }
 fi
 
-sed -n 's/^  vendor:  */through /p' <<<"$policy"
+sed -n 's/^  vendor: *\([^ ].*\)/through \1/p' <<<"$policy"

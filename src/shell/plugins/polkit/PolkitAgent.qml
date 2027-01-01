@@ -117,7 +117,10 @@ Item {
     property string action: ""
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: card.from = text.trim() !== "" ? "Asked " + text.trim() : asker.action
+      onStreamFinished: {
+        const who = PromptsModel.oneLine(text, 300)
+        card.from = who !== "" ? "Asked " + who : asker.action
+      }
     }
   }
 
