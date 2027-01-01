@@ -208,9 +208,7 @@ mod tests {
         hyprland
             .write_all(b"workspace>>3\nconfigreloaded>>\n")
             .unwrap();
-        wait_until("the reload", || {
-            count(&dir, "nova-hyprland-x11-scale") == 7
-        });
+        wait_until("the reload", || count(&dir, "nova-hyprland-x11-scale") == 7);
         // Nothing more comes of it.
         thread::sleep(QUICK.settled * 2);
         assert_eq!((clamshell(), lid()), (6, 2));

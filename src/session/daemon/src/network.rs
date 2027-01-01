@@ -216,7 +216,9 @@ fn end(open: &mut Vec<Open>, which: impl Fn(&Key) -> bool) {
     while let Some(at) = open.iter().position(|one| which(&one.key)) {
         let one = open.swap_remove(at);
         one.card.end();
-        let _ = one.kept.reply(Err(Error::bus(AGENT_CANCELED, "called off")));
+        let _ = one
+            .kept
+            .reply(Err(Error::bus(AGENT_CANCELED, "called off")));
     }
 }
 
@@ -459,10 +461,8 @@ mod tests {
         let before = card.lines().len();
         secrets(MAY_ASK);
         wait_until("the card", || card.lines().len() > before);
-        call(
-            "CancelGetSecrets",
-            vec![Value::path(HOME), Value::str(WIFI)],
-        );
+        let args = vec![Value::path(HOME), Value::str(WIFI)];
+        call("CancelGetSecrets", args);
         hears("AgentCanceled");
         wait_until("no card left", || card.ended().len() == 3);
 

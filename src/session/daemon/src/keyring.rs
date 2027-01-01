@@ -156,7 +156,7 @@ fn ask(props: &Props, kind: Kind) -> Ask {
 /// What the duty tells a card's thread once the card was answered.
 enum ToCard {
     /// Another question on the same card.
-    Ask(Ask),
+    Ask(Box<Ask>),
     /// The answer did not do: the card shakes and says so.
     Wrong(String),
     Done,
@@ -428,7 +428,7 @@ impl Prompter<'_> {
             // last answer refused (the card shakes and says it), anything
             // else a new question on it.
             let word = if warning.is_empty() {
-                ToCard::Ask(ask.clone())
+                ToCard::Ask(Box::new(ask.clone()))
             } else {
                 ToCard::Wrong(warning.clone())
             };
