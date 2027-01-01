@@ -17,6 +17,7 @@
 //! session's environment (/usr/share/uwsm/env-nova) to evaluate.
 
 mod desktop;
+mod flatpak;
 mod locale;
 mod unit;
 
@@ -147,6 +148,7 @@ fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
     };
     let mut commands =
         desktop::commands(&exec, files, &fields).map_err(|e| format!("{e}: {id}"))?;
+    commands.iter_mut().for_each(flatpak::show_look);
     if entry.prefers_discrete_gpu() && desktop::which_in(PREFER[0], None).is_some() {
         for command in &mut commands {
             command.splice(0..0, PREFER.iter().map(OsString::from));
@@ -167,7 +169,8 @@ fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
 }
 
 /// The plan for a command as it is.
-fn command_plan(command: Vec<OsString>) -> Plan {
+fn command_plan(mut command: Vec<OsString>) -> Plan {
+    flatpak::show_look(&mut command);
     let name = Path::new(&command[0])
         .file_name()
         .map_or_else(|| command[0].clone(), OsString::from)
