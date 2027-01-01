@@ -266,11 +266,13 @@ fn inside(tint: Linear, v: f32) -> Linear {
 
 /// On a light ground, the share of the ground's light the glass lets through
 /// `v` of the way down: a pale tint at the top, its color, deeper at the
-/// foot.
+/// foot. A little of every color comes through, or two of the glasses' purest
+/// would be a neon that no light palette has.
 fn passing(tint: Linear, v: f32) -> Linear {
     let v = v.clamp(0.0, 1.0);
-    let depth = 0.2 + 2.2 * v.powf(1.3);
-    scale(deeper(tint, depth), 1.0 - 0.35 * v * v)
+    let depth = 0.2 + 1.2 * v.powf(1.3);
+    let tint = mix([1.0; 3], tint, 0.85);
+    scale(deeper(tint, depth), 1.0 - 0.18 * v * v)
 }
 
 /// The picture `frame` shows, as `render` draws it, in `design`.

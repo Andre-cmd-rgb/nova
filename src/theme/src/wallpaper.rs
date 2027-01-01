@@ -682,8 +682,10 @@ mod tests {
                     let at = format!("{design:?}, {name}, capsule {i}: {top:?} {band:?} {under:?}");
                     assert!(top.l > band.l && band.l > under.l, "{at}");
                     if look.light {
-                        // Glass the ground shows through: never an opaque fill.
-                        assert!(band.l > 0.4 && under.l > 0.3, "{at}");
+                        // Glass the ground shows through: never an opaque
+                        // fill, nor a neon on a pale desktop.
+                        assert!(band.l > 0.4 && under.l > 0.5, "{at}");
+                        assert!(band.c < 0.23 && under.c < 0.23, "{at}");
                     } else {
                         // Pale at the top, near black and clear under the
                         // band.
