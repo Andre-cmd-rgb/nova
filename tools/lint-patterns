@@ -256,9 +256,7 @@
 #             QSG_RHI_DISABLE_DISK_CACHE, QSG_RHI_PIPELINE_CACHE_LOAD and
 #             _SAVE) and the buffers QSG_NO_DEPTH_BUFFER and
 #             QSG_NO_STENCIL_BUFFER, for the shell. Mesa's and NVIDIA's
-#             (MESA_SHADER_CACHE_*, __GL_SHADER_DISK_CACHE*) the library too,
-#             and for the rest of the session data/session/uwsm/10-nova, with
-#             the folder data/session/bin/nova-session-shader-cache makes.
+#             (MESA_SHADER_CACHE_*, __GL_SHADER_DISK_CACHE*) the library too.
 #             Set anywhere else (a unit, a launcher, Hyprland's config) one
 #             would reach every app, and could move a cache back to ~/.cache,
 #             where any app can write: Hyprland or the shell would load what
@@ -1601,7 +1599,6 @@ if ((${#texts[@]})); then
       unclosed()
       file = FILENAME
       library = FILENAME ~ /(^|\/)src\/shell\/alloc\//
-      session = FILENAME ~ /(^|\/)data\/session\/(uwsm\/10-nova|bin\/nova-session-shader-cache)$/
       c = FILENAME ~ /\.(rs|qml|js|c|cc|cpp|h|hpp|css)$/
       rust = FILENAME ~ /\.rs$/
       css = FILENAME ~ /\.css$/
@@ -1640,8 +1637,8 @@ if ((${#texts[@]})); then
       if (!library && !said && line ~ /(^|[^A-Za-z0-9_])(QML_(DISABLE_|FORCE_)?DIS[K]_CACHE|QT_DISABLE_SHADER_DIS[K]_CACHE|QSG_RHI_(DISABLE_DIS[K]_CACHE|PIPELINE_CACHE_(LOAD|SAVE))|QSG_NO_(DEPTH|STENCIL)_BUFFER)/) {
         printf "%s:%d: shellenv: a setting the shell\047s library (src/shell/alloc) answers for the shell alone: set here, it reaches every app the shell starts, and a cache it moves to ~/.cache has the shell load what any app put there; change it in the library, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR
         found = 1
-      } else if (!library && !session && !said && line ~ /(^|[^A-Za-z0-9_])(MESA_SHADER_CAC[H]E|__GL_SHADER_DIS[K]_CACHE)/) {
-        printf "%s:%d: shellenv: where Mesa and NVIDIA keep the shaders they compile, set by the shell\047s library for the shell and by data/session/uwsm/10-nova for the rest of the session alone: set here, it could move a cache back to ~/.cache, where any app can write, and Hyprland or the shell would load what an app put there; change it there, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR
+      } else if (!library && !said && line ~ /(^|[^A-Za-z0-9_])(MESA_SHADER_CAC[H]E|__GL_SHADER_DIS[K]_CACHE)/) {
+        printf "%s:%d: shellenv: where Mesa and NVIDIA keep the shaders they compile, set by the shell\047s library for the shell alone: set here, it could move a cache back to ~/.cache, where any app can write, and Hyprland or the shell would load what an app put there; change it there, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR
         found = 1
       }
     }
