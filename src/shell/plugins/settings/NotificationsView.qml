@@ -52,7 +52,7 @@ Section {
     twentyFour: ClockFormat.twentyFourIn(root.shell ? root.shell.shellConfig : null)
     from: root.info.from || "22:00"
     to: root.info.to || "07:00"
-    onPicked: (end, time) => root.run(["nova-notification-schedule", end, time], null)
+    onPicked: (end, time) => root.run(["nova-notification-schedule", end, time], { [end]: time })
   }
 
   Toggle {

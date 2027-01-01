@@ -55,6 +55,8 @@ ShellRoot {
 
     page.info = { schedule: "hours", from: "22:00", to: "07:00" }
     test.same(test.rows(page).length, 4, "with hours set, they are there to change")
+    test.row(page, "Hours").picked("from", "23:00")
+    test.same(took(), [["nova-notification-schedule from 23:00", { from: "23:00" }]], "and the one picked shows at once")
     test.row(page, "While the screen is shared").clicked()
     test.same(took(), [["nova-notification-schedule automatic off", { automatic: false }]], "a shared screen quiets them, unless switched off")
     test.done()
