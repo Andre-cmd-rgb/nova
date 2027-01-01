@@ -5,7 +5,7 @@ name: pages
 
 on:
   push:
-    branches: [main, nova2, n2/welcome]
+    branches: [main, nova2, 'n2/**']
     paths: ['site/**', 'docs/images/**', 'theme/palettes/**', install.sh, .github/workflows/pages.yml]
   workflow_dispatch:
 
