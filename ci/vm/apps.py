@@ -4,6 +4,7 @@ menu opens it, pictured, and asked for a file; what every kind of file and link
 opens in; an open app in the next theme; what an app says of itself in the bar."""
 import json
 import shlex
+import subprocess
 import time
 
 import scenes
@@ -274,9 +275,9 @@ def flathub(vm):
     close_all(vm)
     # Opened by another app, and not by Nova's menu, which shows it the theme.
     one(vm, "a link in chrome", "xdg-open https://cachyos.org", "ctrl+o")
-    theme = vm.me("dconf read /org/gnome/desktop/interface/gtk-theme").strip().strip("'")
-    said = vm.me("flatpak run --command=find com.google.Chrome /usr/share/themes/ /usr/share/runtime/share/themes/ -maxdepth 1 2>&1", check=False)
-    vm.check("an app in a sandbox finds the theme however it is opened", "" if theme.startswith("Nova-") and theme in said else f"{theme}\n{said}")
+    tabs = ["convert", next(vm.shots.glob("*-a-link-in-chrome.png")), "-crop", "1200x30+600+58", "-colorspace", "Gray", "-format", "%[fx:mean]", "info:"]
+    light = float(subprocess.run(tabs, capture_output=True, text=True, check=True).stdout)
+    vm.check("a link opens a sandboxed browser as dark as the theme", "" if light < 0.3 else f"its row of tabs: {light:.2f} of white")
     start(vm, "com.discordapp.Discord.desktop", 120)
     time.sleep(25)
     see(vm, "discord")

@@ -239,9 +239,10 @@ fake_icons() {
     render "$palette"
     "$desktop/gtk" "$theme"
     name=$(theme_set)
-    # Flatpak's <extension>/<arch>/<branch>, and no other theme's.
+    # Flatpak's <extension>/<arch>/<branch>, and no other theme's. Its runtimes
+    # have "subdirectory-suffix=gtk-3.0": what is in there is that folder.
     [ "$(ls "$flatpak/extension")" = "org.gtk.Gtk3theme.$name" ]
-    cmp "$flatpak/extension/org.gtk.Gtk3theme.$name/$(uname -m)/3.22/gtk-3.0/gtk.css" "$look/share/themes/$name/gtk-3.0/gtk.css"
+    diff -r "$flatpak/extension/org.gtk.Gtk3theme.$name/$(uname -m)/3.22" "$look/share/themes/$name/gtk-3.0"
     [ "$(nova-home list | grep -c Gtk3theme)" = 1 ]
   done
   nova-home restore
