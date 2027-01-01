@@ -1,4 +1,5 @@
 .pragma library
+.import "../../Commons/ClockFormat.js" as ClockFormat
 .import "Ago.js" as Ago
 
 // What Software update says: of the updates found (`nova update check
@@ -101,7 +102,7 @@ function summary(list, run, began, looking, nova, now) {
 // "2026-12-30" as "30 December 2026"
 function day(text) {
   const [year, month, date] = String(text).split("-").map(Number)
-  return Qt.formatDate(new Date(year, month - 1, date), "d MMMM yyyy")
+  return ClockFormat.dayOf(new Date(year, month - 1, date), "d MMMM yyyy")
 }
 
 // Arch's announcements since the last update: a page on the web alone.

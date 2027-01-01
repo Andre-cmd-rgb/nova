@@ -156,11 +156,11 @@ Column {
   }
 
   Section {
-    title: "MENU BAR CLOCK"
+    title: "CLOCK"
 
     Toggle {
       width: parent.width
-      label: "Show in the menu bar"
+      label: "Show on the bar"
       checked: root.clockShown
       onClicked: root.showClock(!checked)
     }
@@ -189,7 +189,7 @@ Column {
     z: 100
     title: "Time zone"
     choices: Model.zoneChoices(root.zones)
-    emptyText: root.zonesRead ? "The time zones could not be read." : "Reading the time zones…"
+    emptyText: root.zonesRead ? "The time zones could not be read." : "Loading the time zones…"
     onPicked: value => root.setZone(value)
   }
 

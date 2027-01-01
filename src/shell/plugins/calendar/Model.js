@@ -1,3 +1,4 @@
+.import "../../Commons/ClockFormat.js" as ClockFormat
 .import "Ical.js" as Ical
 
 // The calendar's events and tasks: read out of its iCalendar file (Ical.js),
@@ -128,14 +129,15 @@ function parseClock(text) {
   return h < 24 && min < 60 ? h * 60 + min : NaN
 }
 
-// A day typed in: 2026-10-29, or 29/10/2026 and 29.10.2026, day first, as
-// the interface is English but not American. Its first moment, or NaN.
-function parseDate(text) {
+// A day typed in: 2026-10-29, 29.10.2026, or 29/10/2026 as the region writes
+// it, in the US 10/29/2026. Its first moment, or NaN.
+function parseDate(text, region) {
   var t = String(text || "").trim()
   var iso = parseDayKey(t)
   if (!isNaN(iso)) return iso
-  var m = /^(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})$/.exec(t)
-  return m ? dateStart(+m[3], +m[2] - 1, +m[1]) : NaN
+  var m = /^(\d{1,2})([\/.])(\d{1,2})\2(\d{4})$/.exec(t)
+  if (!m) return NaN
+  return m[2] === "/" && ClockFormat.monthFirst(region) ? dateStart(+m[4], +m[1] - 1, +m[3]) : dateStart(+m[4], +m[3] - 1, +m[1])
 }
 
 // ---- reading
@@ -776,8 +778,8 @@ var TIMED_REMINDERS = [
 
 var ALL_DAY_REMINDERS = [
   { value: "none", label: "None" },
-  { value: "32400000", label: "On the day, 9:00" },
-  { value: "-54000000", label: "The day before, 9:00" }
+  { value: "32400000" }, // 9:00 on the day
+  { value: "-54000000" } // 9:00 the day before
 ]
 
 // A new timed event's; a new all-day one has none.
@@ -791,15 +793,31 @@ function reminderOffset(value) {
   return value === "none" || value === "" || value === undefined ? null : parseInt(value, 10)
 }
 
+// "2 hours before", "10 minutes after".
+function beforeOrAfter(offset) {
+  var minutes = Math.round(Math.abs(offset) / MINUTE)
+  var unit = minutes > 0 && minutes % 1440 === 0 ? 1440 : minutes > 0 && minutes % 60 === 0 ? 60 : 1
+  var count = minutes / unit
+  return count + { 1: " minute", 60: " hour", 1440: " day" }[unit] + (count === 1 ? "" : "s") + (offset < 0 ? " before" : " after")
+}
+
+// "The day before, 9:00", "2 days before, 18:30": <offset> from an all-day
+// event's midnight.
+function dayAndTime(offset, clock) {
+  var days = Math.floor(offset / DAY)
+  var day = days === 0 ? "On the day" : days === -1 ? "The day before" : beforeOrAfter(days * DAY)
+  return day + ", " + clock(new Date(2000, 0, 1, 0, Math.round((offset - days * DAY) / MINUTE)))
+}
+
 // The reminder's choice, with one the window did not make added as itself.
-function reminderOptions(allDay, offset) {
+// <clock> writes a time of day as the bar's clock does.
+function reminderOptions(allDay, offset, clock) {
   var options = (allDay ? ALL_DAY_REMINDERS : TIMED_REMINDERS).slice()
   var value = reminderValue(offset)
-  if (!options.some(function (o) { return o.value === value })) {
-    var minutes = Math.round(Math.abs(offset) / MINUTE)
-    options.push({ value: value, label: minutes + (minutes === 1 ? " Minute " : " Minutes ") + (offset < 0 ? "Before" : "After") })
-  }
-  return options
+  if (!options.some(function (o) { return o.value === value })) options.push({ value: value })
+  return options.map(function (o) {
+    return { value: o.value, label: o.label || (allDay ? dayAndTime(Number(o.value), clock) : beforeOrAfter(Number(o.value))) }
+  })
 }
 
 // ---- editing

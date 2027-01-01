@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "../../Commons/ClockFormat.js" as ClockFormat
 
 // A day's number, today's in a pill of the accent. Pressed, it opens that day.
 Line {
@@ -15,7 +16,7 @@ Line {
 
   // Each of a month's would be a stop for Tab: D, W and the arrows do as much.
   tabStop: false
-  name: Qt.formatDate(new Date(day), "dddd d MMMM")
+  name: ClockFormat.dayOf(day, "dddd d MMMM")
   width: Math.max(words.implicitWidth + Style.space(12), height)
   height: Style.space(20)
   radius: Style.cornerRadius > 0 ? height / 2 : 0

@@ -7,6 +7,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "Calculator.js" as Calculator
 import "Keypad.js" as Keypad
+import "../../Commons/ClockFormat.js" as ClockFormat
 
 // Calculator: the sum as it is typed, its answer under it, and the keys, in a
 // window of any size; the scientific keys beside them, and the sums worked
@@ -62,7 +63,7 @@ Item {
     if (Keypad.angled(sum)) return angle === "deg" ? "Deg" : "Rad"
     if (!Calculator.money(sum) || !answers[qalcForm(calc.done ? sum : Keypad.ready(sum))]) return ""
     var day = new Date(calculator.ratesDay + "T12:00:00")
-    return isNaN(day) ? "" : "Rates of " + Qt.formatDate(day, "d MMM")
+    return isNaN(day) ? "" : "Rates of " + ClockFormat.dayOf(day, "d MMM")
   }
 
   // ---- sizes --------------------------------------------------------------

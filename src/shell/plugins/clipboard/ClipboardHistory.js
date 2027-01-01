@@ -110,7 +110,7 @@ function whenOf(at, now, twentyFour) {
   const midnight = new Date(now)
   midnight.setHours(0, 0, 0, 0)
   if (then >= midnight) return ClockFormat.timeOf(then, twentyFour)
-  return Qt.formatDate(then, midnight - then < 6 * 86400000 ? "ddd" : "d MMM")
+  return ClockFormat.dayOf(then, midnight - then < 6 * 86400000 ? "ddd" : "d MMM")
 }
 
 // The views a search finds, at most <limit>: those with every word typed.
