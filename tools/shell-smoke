@@ -55,16 +55,32 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 scene_bin "$work/bin"
 
-# The session's environment, as Hyprland gives it to the shell: env.lua run
-# with an hl that writes each variable down. PATH and NOVA_PATH are the scene's.
-env -i HOME="$work" XDG_RUNTIME_DIR="$work" PATH=/usr/bin NOVA_PATH="$root/usr/share/nova" NOVA_LIB="$root/usr/lib/nova" lua -e '
+# The session's environment: uwsm's env-nova, then what Hyprland adds in
+# env.lua, run with an hl that writes each variable down. PATH and NOVA_PATH
+# are the scene's.
+sed "s|/usr/lib/nova/bin|$root/usr/lib/nova/bin|g" "$root/usr/share/uwsm/env-nova" >"$work/env-nova"
+env -i HOME="$work" XDG_RUNTIME_DIR="$work" PATH=/usr/bin sh -ec '. "$1"; export NOVA_PATH="$2"; printenv; exec lua -e "$3"' \
+  sh "$work/env-nova" "$root/usr/share/nova" '
   local stub
   stub = setmetatable({}, { __index = function() return stub end, __call = function() return stub end })
   hl = setmetatable({ env = function(name, value) print(name .. "=" .. value) end }, { __index = function() return stub end })
   dofile(os.getenv("NOVA_PATH") .. "/default/hypr/bootstrap.lua")
   require("default.hypr.lib")
-  require("default.hypr.env")' </dev/null | grep -vE '^(PATH|NOVA_PATH)=' >"$work/session.env" ||
-  { echo "shell-smoke: could not read the session's environment from env.lua" >&2; exit 1; }
+  require("default.hypr.env")' </dev/null | grep -vE '^(PATH|NOVA_PATH|HOME|XDG_RUNTIME_DIR|PWD|OLDPWD|SHLVL|_)=' >"$work/session.env" ||
+  { echo "shell-smoke: could not read the session's environment" >&2; exit 1; }
+
+# A shell with nothing but an empty bar: what no shell starts faster than.
+mkdir -p "$work/empty"
+cat >"$work/empty/shell.qml" <<'EOF'
+import Quickshell
+
+ShellRoot {
+  PanelWindow {
+    anchors { top: true; left: true; right: true }
+    implicitHeight: 28
+  }
+}
+EOF
 
 # A shell with only polkit's card, which a real request would need polkitd for.
 mkdir -p "$work/card"
@@ -254,13 +270,13 @@ locked() {
   shot lock 1
 }
 
-# Starts the shell, and says how long its bar took: the screen's workspace then
-# begins below it.
+# Starts the shell, or another, and says how long its bar took: the screen's
+# workspace then begins below it.
 no_bar() { [[ ! $(top_of HEADLESS-1) -gt 0 ]]; }
-start() { # <when>
+start() { # <when> [<shell>]
   until_ok no_bar
   local i started=${EPOCHREALTIME/./}
-  env "${session_env[@]}" qs -n --no-color -p "$SHELL_DIR" >>"$SAID" 2>&1 &
+  env "${session_env[@]}" qs -n --no-color -p "${2:-$SHELL_DIR}" >>"$SAID" 2>&1 &
   shell=$!
   for ((i = 0; i < 400; i++)); do
     if [[ $(top_of HEADLESS-1) -gt 0 ]]; then
@@ -299,6 +315,9 @@ session() { # <desktop or locked> <theme> <width> <height> <scale>
     start "the first time, with nothing in its cache"
     until_ok answers ok shell ping || true
     sleep 3
+    kill "$shell"
+    wait "$shell" 2>/dev/null || true
+    start "for a shell of one empty bar, Quickshell's own share" "$WORK/empty"
     kill "$shell"
     wait "$shell" 2>/dev/null || true
     start "from then on"

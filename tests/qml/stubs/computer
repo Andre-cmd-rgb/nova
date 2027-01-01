@@ -331,7 +331,7 @@ def player(cover):
             "CanSeek": ("b", True), "CanControl": ("b", True),
             "Metadata": ("a{sv}", {
                 "mpris:trackid": ("o", "/track/1"), "mpris:length": ("x", 241_000_000), "mpris:artUrl": ("s", "file://" + cover),
-                "xesam:title": ("s", "Night Drive"), "xesam:artist": ("as", ["The Long Coast"]), "xesam:album": ("s", "Headlights")})}}}
+                "xesam:title": ("s", "Night Drive"), "xesam:artist": ("as", ["Low Tide"]), "xesam:album": ("s", "Headlights")})}}}
 
 
 def tray():

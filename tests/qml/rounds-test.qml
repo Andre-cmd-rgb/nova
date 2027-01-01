@@ -40,6 +40,7 @@ ShellRoot {
 
   property Weather.Forecast forecast: Weather.Forecast {
     networking: network
+    locator: ["echo", '{"name":"Rome","latitude":41.9,"longitude":12.48,"country":"IT","set":false}']
     shell: QtObject {
       function serviceFor(id) { return id === "nova.lock" ? lock : null }
     }
