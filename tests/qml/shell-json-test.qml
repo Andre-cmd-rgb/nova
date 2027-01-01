@@ -10,7 +10,8 @@ import "services/Layout.js" as Layout
 // shell.json as the shell works it out (ShellJson): a user's config with no
 // bar has Nova's, so that a change starts from the bar that is drawn and does
 // not empty it; a file changed from outside is read, also just after a save;
-// and one that is no config is never written over.
+// one that is no config is never written over; and a change that cannot be
+// saved is taken back.
 ShellRoot {
   id: test
 
@@ -102,11 +103,21 @@ ShellRoot {
       user.setText('{ "version": 1, "idle": { "lock": 90 } }\n')
       waiter.when(() => !json.userBroken && json.current.idle?.lock === 90, "mended, it is read", () => {
         check("mended, it is read, and a change is saved", json.edit(config => { config.idle.lock = 30 }), true)
-        waiter.when(() => saved().includes('"lock": 30'), "the change is on disk", () => {
-          console.log("DONE")
-          Qt.quit()
-        })
+        waiter.when(() => saved().includes('"lock": 30'), "the change is on disk", () => { readOnly.running = true })
       })
     })
+  }
+
+  Process {
+    id: readOnly
+    command: ["chmod", "444", user.path]
+    onExited: {
+      test.json.edit(config => { config.idle.lock = 20 })
+      waiter.when(() => test.json.current.idle.lock === 30, "a change to a file that is read-only is taken back", () => {
+        test.check("  the file left as it was", test.saved().includes('"lock": 30'), true)
+        console.log("DONE")
+        Qt.quit()
+      })
+    }
   }
 }
