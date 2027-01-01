@@ -56,8 +56,7 @@ class Computer(VM):
         self.texts.mkdir(exist_ok=True)
         for name in ("as", "state.py"):
             shutil.copy(here / name, self.share)
-        if (root / "install.sh").exists():
-            shutil.copy(root / "install.sh", self.share)
+        shutil.copy(root / "install.sh", self.share)
         self.since, self.keys = None, {}
 
     # What is found out
@@ -116,10 +115,7 @@ class Computer(VM):
         """The way a person does it: at a console, with install.sh."""
         files = f"/run/vm/packages/{packages}/*.zst".replace("//", "/")
         begun = time.time()
-        if (self.share / "install.sh").exists():
-            done = self.console(f"bash /run/vm/install.sh --yes --package {files}")
-        else:
-            done = self.console(f"sudo pacman -Sy; sudo pacman -U --noconfirm {files}")
+        done = self.console(f"bash /run/vm/install.sh --yes --package {files}")
         time.sleep(2)
         self.type(PASSWORD + "\n")
         if not wait:
@@ -134,22 +130,7 @@ class Computer(VM):
         say(f"installed in {time.time() - begun:.0f} s")
         self.check("nova is installed", "" if self.ok("pacman -Q nova") else "pacman does not know it")
         self.key("ctrl+d")
-        if not self.ok("test -x /usr/lib/nova/bin/nova-login"):
-            self.stand_in_login()
         return done
-
-    def stand_in_login(self):
-        """Until Nova's own login screen can be switched on: a text one, where there is none at all."""
-        if self.ok("systemctl is-enabled display-manager"):
-            return
-        self.run("""cat >/etc/greetd/config.toml <<'E'
-[terminal]
-vt = 1
-[default_session]
-command = "agreety --cmd 'env NOVA_LOGIN=password /usr/lib/nova/bin/nova-session-start'"
-user = "greeter"
-E
-systemctl enable greetd""")
 
     def login_screen(self):
         return self.run("systemctl show -P Id display-manager").strip().removesuffix(".service")
@@ -169,9 +150,6 @@ systemctl enable greetd""")
         self.still(20)
         if picture:
             self.shot(picture, still=False)
-        if self.run("cat /etc/greetd/config.toml 2>/dev/null", check=False).count("agreety") and self.login_screen() == "greetd":
-            self.type(USER + "\n")
-            time.sleep(1)
         self.type(PASSWORD)
         if picture:
             time.sleep(0.5)
