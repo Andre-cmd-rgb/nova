@@ -20,7 +20,7 @@ ShellRoot {
   readonly property string shots: plugins + "/../../../../../../nova-shots/settings-core"
 
   readonly property var info: ({
-    has: { battery: true },
+    has: { battery: true, dictation: false },
     appearance: {
       theme: "adaptive", adaptive: "daylight", accent: "#3a944a", background: wallpapers + "/adaptive.jpg",
       themes: [["adaptive", "#0e1116", "#d5dae1", "#8ab4f8"], ["catppuccin-latte", "#eff1f5", "#4c4f69", "#1e66f5"], ["flexoki-light", "#fffcf0", "#100f0f", "#205ea6"],
@@ -46,7 +46,8 @@ ShellRoot {
     { name: "failed", page: "bar", failure: "The bar's settings could not be written: the disk is full." },
     { name: "lock", page: "lock" },
     { name: "apps", page: "apps" },
-    { name: "about", page: "about" }
+    { name: "about", page: "about" },
+    { name: "dictation", page: "get-dictation" }
   ]
   property int at: -1
 

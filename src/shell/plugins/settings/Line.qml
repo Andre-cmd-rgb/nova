@@ -36,8 +36,8 @@ Item {
   readonly property bool _under: slot.width > 0 && width - 2 * _padX - picture.room - slot.width - _gap < _wordsWant
 
   width: parent ? parent.width : 0
-  implicitHeight: (_under ? Math.max(labels.implicitHeight, picture.shown ? picture.height : 0) + Style.spacing.md + slot.height
-    : Math.max(_grouped ? Style.spacing.controlHeight : 0, labels.implicitHeight, slot.height, picture.shown ? picture.height : 0)) + 2 * _padY
+  readonly property real _head: Math.max(labels.implicitHeight, picture.shown ? picture.height : 0)
+  implicitHeight: (_under ? _head + Style.spacing.md + slot.height : Math.max(_grouped ? Style.spacing.controlHeight : 0, _head, slot.height)) + 2 * _padY
 
   TextMetrics { id: labelWidth; text: line.label; font: labelText.font }
   TextMetrics { id: detailWidth; text: line.detail; font: detailText.font }
@@ -53,7 +53,7 @@ Item {
   Column {
     id: labels
     x: line.textX
-    y: line._under ? line._padY : (line.height - height) / 2
+    y: line._under ? line._padY + (line._head - height) / 2 : (line.height - height) / 2
     width: Math.max(0, (line._under ? line.width - line._padX : slot.x - line._gap) - x)
     spacing: Style.space(2)
     Text {
@@ -87,7 +87,7 @@ Item {
   Item {
     id: slot
     x: line.width - line._padX - width
-    y: line._under ? labels.y + labels.height + Style.spacing.md : (line.height - height) / 2
+    y: line._under ? line._padY + line._head + Style.spacing.md : (line.height - height) / 2
     width: line._reach(true)
     height: line._reach(false)
   }

@@ -22,7 +22,7 @@ PACMAN_LOG=${NOVA_PACMAN_LOG:-/var/log/pacman.log}
 # The shell's settings as the shell has them: in_effect, CLOCK_ENTRY.
 source nova-shell-config
 
-SECTIONS="has appearance battery bluetooth displays input nightlight doNotDisturb bar lock apps time locale clock about"
+SECTIONS="has appearance battery displays input nightlight doNotDisturb bar lock apps time locale clock about"
 plugins=$NOVA_PATH/shell/plugins
 
 # What <command> prints; where it fails, or hangs, a line that says <what>
@@ -48,9 +48,9 @@ JQ='def lines: split("\n") | map(select(. != ""));
 
 # What this computer has, which says which pages show (pages.json).
 read_has() {
-  printf '{"wifi":%s,"bluetooth":%s,"battery":%s,"firmware":%s}\n' \
+  printf '{"wifi":%s,"bluetooth":%s,"battery":%s,"firmware":%s,"dictation":%s}\n' \
     "$(yes_no grep -qsx wlan "$RFKILL"/rfkill*/type)" "$(yes_no grep -qsx bluetooth "$RFKILL"/rfkill*/type)" \
-    "$(yes_no nova-hw-battery)" "$(yes_no command -v fwupdmgr)"
+    "$(yes_no nova-hw-battery)" "$(yes_no command -v fwupdmgr)" "$(yes_no command -v nova-dictation)"
 }
 
 # adaptive is empty for a theme that is not, which nova-theme says by failing,
@@ -152,8 +152,6 @@ read_battery() {
     "$JQ"' {present: $present, health: $health, cycles: ($cycles | split(" ") | map(tonumber)),
       limit: ($limit | object), empty: ($empty | object), lid: $lid, powerButton: $button, hibernate: $hibernate}'
 }
-
-read_bluetooth() { ask "Bluetooth Low Energy" nova-bluetooth-le --json; }
 
 read_displays() { ask "the displays" nova-monitor list --json; }
 

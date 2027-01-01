@@ -16,6 +16,8 @@ would run, and the state is read again after it.
 | `views` | the page's parts, each `<name>.qml` in this folder, one under another |
 | `sections` | what of `nova-settings state` it shows; only that is read while it is open |
 | `when` | what this computer must have: a key of the state's `has`, or `!key` for what it must not |
+| `standsFor` | the page it is there in place of, on a computer without what that one needs: Settings asked for that opens this |
+| `empty` | what the page says while none of its views shows |
 | `service` | the plugin whose service must be on |
 | `words` | what else people call it, for the search |
 

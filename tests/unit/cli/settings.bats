@@ -108,24 +108,24 @@ battery() { # <name> [<file> <value>]...
   [ "$(why displays)" = "the displays: nova-monitor took too long" ]
 }
 
-@test "state: displays, keyboard, time, locale and Bluetooth are their commands' own answers" {
+@test "state: displays, keyboard, time and locale are their commands' own answers" {
   stub nova-monitor '[[ $* == "list --json" ]] && echo "{\"displays\":[{\"name\":\"eDP-1\"}]}"'
   stub nova-input '[[ $* == --json ]] && echo "{\"layouts\":[\"us\"]}"'
   stub nova-time '[[ $* == --json ]] && echo "{\"zone\":\"Europe/Rome\"}"'
   stub nova-locale '[[ $* == --json ]] && echo "{\"language\":\"it\"}"'
-  stub nova-bluetooth-le '[[ $* == --json ]] && echo "{\"le\":false}"'
-  [ "$(nova-settings state displays input time locale bluetooth | jq -c '[.displays.displays[0].name, .input.layouts, .time.zone, .locale.language, .bluetooth.le, .failed]')" = \
-    '["eDP-1",["us"],"Europe/Rome","it",false,{}]' ]
+  [ "$(nova-settings state displays input time locale | jq -c '[.displays.displays[0].name, .input.layouts, .time.zone, .locale.language, .failed]')" = \
+    '["eDP-1",["us"],"Europe/Rome","it",{}]' ]
 }
 
 @test "state: what this computer has" {
-  [ "$(state has .)" = '{"wifi":false,"bluetooth":false,"battery":false,"firmware":false}' ]
+  [ "$(state has .)" = '{"wifi":false,"bluetooth":false,"battery":false,"firmware":false,"dictation":false}' ]
   mkdir -p "$NOVA_RFKILL_PATH/rfkill0" "$NOVA_RFKILL_PATH/rfkill1"
   echo wlan >"$NOVA_RFKILL_PATH/rfkill0/type"
   echo bluetooth >"$NOVA_RFKILL_PATH/rfkill1/type"
   stub fwupdmgr
+  stub nova-dictation
   battery BAT0
-  [ "$(state has .)" = '{"wifi":true,"bluetooth":true,"battery":true,"firmware":true}' ]
+  [ "$(state has .)" = '{"wifi":true,"bluetooth":true,"battery":true,"firmware":true,"dictation":true}' ]
 }
 
 # ---- the look

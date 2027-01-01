@@ -24,7 +24,8 @@ Column {
   signal discoveryStarted()
 
   readonly property var names: entry ? entry.sections : []
-  readonly property bool ready: names.every(name => settings.info[name] !== undefined || settings.unread[name] !== undefined)
+  // One that needs something of the computer waits to hear that it is there.
+  readonly property bool ready: names.concat(entry && entry.when ? ["has"] : []).every(name => settings.info[name] !== undefined || settings.unread[name] !== undefined)
   // What of the page could not be read or shown, a line each.
   readonly property var problems: {
     const lines = []
@@ -144,6 +145,11 @@ Column {
     if (at) touched = at
   }
 
+  // Nothing of the page shows: it says why (pages.json's `empty`), once its
+  // views have had the time to look.
+  readonly property bool blank: views.length > 0 && views.every(view => view && !view.visible)
+  Timer { id: looking; interval: 600; running: page.blank }
+
   Failure {
     parent: page.blamed
     leftPadding: page.blamed ? page.blamed.textInset : 0
@@ -178,5 +184,11 @@ Column {
         onClicked: page.settings.load()
       }
     }
+  }
+
+  Caption {
+    visible: page.blank && !looking.running && text !== ""
+    width: page.inner
+    text: page.entry && page.entry.empty || ""
   }
 }
