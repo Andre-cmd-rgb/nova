@@ -239,8 +239,8 @@ ShellRoot {
     test.same([test.cut(stage), out()], [[], []], what)
   }
 
-  readonly property var dark: ({ background: "#101315", foreground: "#cacccc", accent: "#cacccc", urgent: "#a55555" })
-  readonly property var light: ({ background: "#eff1f5", foreground: "#4c4f69", accent: "#1e66f5", urgent: "#d20f39" })
+  readonly property var dark: ({ background: "#101315", foreground: "#cacccc", _accent: "#cacccc", _urgent: "#a55555" })
+  readonly property var light: ({ background: "#eff1f5", foreground: "#4c4f69", _accent: "#1e66f5", _urgent: "#d20f39" })
   property var values: null
   function dress(big) {
     if (!values) values = Commons.Color.shellValues
