@@ -20,6 +20,12 @@ var DAY = 86400000
 var DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]
 // The fewest and the most days a period of each rule has.
 var PERIODS = { DAILY: [1, 1], WEEKLY: [7, 7], MONTHLY: [28, 31], YEARLY: [365, 366] }
+// What a file from anywhere may ask for, past any calendar's own: a repeated
+// event longer than this is shown for so long, a rule's count looked for no
+// further than so many periods, and a rule written longer not followed.
+var LONGEST = 400 * DAY
+var WALKED = 5000
+var RULE_LENGTH = 1000
 
 // ---- days, on the local wall clock
 
@@ -190,7 +196,7 @@ function parseRrule(value) {
   // The days are a month's, or with a yearly rule those of the months named.
   var inMonths = rule.freq === "MONTHLY" || (rule.freq === "YEARLY" && rule.bymonth.length > 0)
   var ofMonth = rule.bymonthday.length > 0 || rule.byday.some(function (b) { return b.n !== 0 }) || (rule.freq === "YEARLY" && rule.byday.length > 0)
-  rule.supported = PERIODS[rule.freq] !== undefined && days.every(Boolean) && (inMonths || !ofMonth)
+  rule.supported = PERIODS[rule.freq] !== undefined && value.length <= RULE_LENGTH && days.every(Boolean) && (inMonths || !ofMonth)
     && rule.bymonthday.concat(rule.bymonth, rule.bysetpos).every(function (n) { return n && Math.round(n) === n })
     && Object.keys(parts).every(function (name) { return RULE_PARTS.indexOf(name) >= 0 })
   return rule
@@ -389,25 +395,40 @@ function expand(item, from, to) {
 }
 
 function ruleStarts(item, from, to, visible, excluded) {
-  var length = item.end - item.start
+  var length = Math.min(item.end - item.start, LONGEST)
   var rule = item.rrule
   if (!rule || !rule.supported) return visible(item.start) && !excluded(item.start) ? [item.start] : []
   var out = []
-  // Without a count, the periods long before the window need not be walked.
   var fewest = PERIODS[rule.freq][0] * rule.interval * DAY, most = PERIODS[rule.freq][1] * rule.interval * DAY
-  var k = rule.count ? 0 : Math.max(0, Math.floor((from - length - item.start) / most) - 1)
-  var n = 1
+  var last = Math.min(rule.until === null ? Infinity : rule.until, rule.count ? lastOf(item, rule, to) : Infinity)
   if (visible(item.start) && !excluded(item.start)) out.push(item.start)
-  for (; item.start + (k - 1) * fewest < to; k++) {
+  // The periods long before the window need not be walked.
+  for (var k = Math.max(0, Math.floor((from - length - item.start) / most) - 1); item.start + (k - 1) * fewest < to; k++) {
     var starts = periodStarts(item, rule, k)
     for (var i = 0; i < starts.length; i++) {
       var s = starts[i]
       if (s <= item.start) continue
-      if (s >= to || (rule.until !== null && s > rule.until) || (rule.count && ++n > rule.count)) return out
+      if (s >= to || s > last) return out
       if (visible(s) && !excluded(s)) out.push(s)
     }
   }
   return out
+}
+
+// The last time a rule with a COUNT makes, looked for once; Infinity for one
+// that makes too few times before <to> to come to it.
+function lastOf(item, rule, to) {
+  var periods = (to - item.start) / (PERIODS[rule.freq][0] * rule.interval * DAY) + 2
+  var once = rule.byday.length + rule.bymonthday.length + rule.bymonth.length === 0
+  if (rule.count > 1 + periods * (once ? 1 : PERIODS[rule.freq][1])) return Infinity
+  if (rule.last !== undefined) return rule.last
+  rule.last = rule.count === 1 ? item.start : Infinity
+  for (var k = 0, n = 1; k < WALKED && rule.last === Infinity; k++) {
+    var starts = periodStarts(item, rule, k)
+    for (var i = 0; i < starts.length && n < rule.count; i++)
+      if (starts[i] > item.start && ++n === rule.count) rule.last = starts[i]
+  }
+  return rule.last
 }
 
 // Where an occurrence is kept on another zone's clock: that place, and the
@@ -435,31 +456,40 @@ function endOf(item, start) {
 // Every occurrence between <from> and <to>: events, the times a series
 // falls on (one moved on its own in its place), and dated tasks on their day.
 function occurrences(list, from, to) {
+  var moved = movedTimes(list)
+  var out = []
+  list.forEach(function (item) { timesOfItem(item, moved, from, to, out) })
+  return out.sort(byStart)
+}
+
+// The times of series that events moved on their own take the place of.
+function movedTimes(list) {
   var moved = {}
   list.forEach(function (item) {
     if (item.kind === "event" && item.recurrenceId !== null) moved[item.calendar + "\n" + item.uid + "@" + item.recurrenceId] = true
   })
-  var out = []
-  list.forEach(function (item) {
-    if (item.cancelled) return
-    if (item.kind === "task") {
-      if (item.due === null) return
-      var day = dayStart(item.due)
-      if (day < to && addDays(day, 1) > from) out.push({ item: item, uid: item.uid, start: item.due, end: item.due, instance: item.due, recurring: false })
-      return
-    }
-    if (item.recurrenceId !== null) {
-      if (item.start < to && Math.max(item.end, item.start + 1) > from)
-        out.push({ item: item, uid: item.uid, start: item.start, end: item.end, instance: item.recurrenceId, recurring: true })
-      return
-    }
-    var starts = expand(item, from, to)
-    for (var i = 0; i < starts.length; i++) {
-      if (moved[item.calendar + "\n" + item.uid + "@" + starts[i]]) continue
-      out.push({ item: item, uid: item.uid, start: starts[i], end: endOf(item, starts[i]), instance: starts[i], recurring: item.rrule !== null || item.rdates.length > 0 })
-    }
-  })
-  return out.sort(byStart)
+  return moved
+}
+
+// One item's occurrences between <from> and <to>, added to <out>.
+function timesOfItem(item, moved, from, to, out) {
+  if (item.cancelled) return
+  if (item.kind === "task") {
+    if (item.due === null) return
+    var day = dayStart(item.due)
+    if (day < to && addDays(day, 1) > from) out.push({ item: item, uid: item.uid, start: item.due, end: item.due, instance: item.due, recurring: false })
+    return
+  }
+  if (item.recurrenceId !== null) {
+    if (item.start < to && Math.max(item.end, item.start + 1) > from)
+      out.push({ item: item, uid: item.uid, start: item.start, end: item.end, instance: item.recurrenceId, recurring: true })
+    return
+  }
+  var starts = expand(item, from, to)
+  for (var i = 0; i < starts.length; i++) {
+    if (moved[item.calendar + "\n" + item.uid + "@" + starts[i]]) continue
+    out.push({ item: item, uid: item.uid, start: starts[i], end: endOf(item, starts[i]), instance: starts[i], recurring: item.rrule !== null || item.rdates.length > 0 })
+  }
 }
 
 // ---- laying out
@@ -570,8 +600,7 @@ function busyDays(occs, from, to) {
   var out = {}
   occs.forEach(function (o) {
     var last = o.item.kind === "task" ? o.start : (o.item.allDay ? o.end - 1 : Math.max(o.start, o.end - 1))
-    for (var d = dayStart(o.start); d <= last && d < to; d = addDays(d, 1))
-      if (d >= dayStart(from)) out[dayKey(d)] = true
+    for (var d = dayStart(Math.max(o.start, from)); d <= last && d < to; d = addDays(d, 1)) out[dayKey(d)] = true
   })
   return out
 }
@@ -638,15 +667,17 @@ function search(list, query, now) {
 // An event's comes its reminder before its start (or after, for an all-day
 // event's "on the day"); a task with a time, at that time, while not done.
 function alarms(list, from, to) {
+  var moved = movedTimes(list)
   var out = []
-  // As far around as the earliest reminder before, or latest after, its time.
-  var reach = 2 * DAY
-  list.forEach(function (i) { if (i.reminder !== null) reach = Math.max(reach, Math.abs(i.reminder) + DAY) })
-  occurrences(list, from - reach, to + reach).forEach(function (o) {
-    var time = null
-    if (o.item.kind === "event" && o.item.reminder !== null) time = o.start + o.item.reminder
-    else if (o.item.kind === "task" && o.item.dueTime && !o.item.done) time = o.start
-    if (time !== null && time > from && time <= to) out.push({ time: time, occ: o })
+  list.forEach(function (item) {
+    var offset = item.kind === "event" ? item.reminder : item.dueTime && !item.done ? 0 : null
+    if (offset === null) return
+    var around = []
+    timesOfItem(item, moved, from - offset, to - offset + 1, around)
+    around.forEach(function (o) {
+      var time = o.start + offset
+      if (time > from && time <= to) out.push({ time: time, occ: o })
+    })
   })
   return out.sort(function (a, b) { return a.time - b.time })
 }
