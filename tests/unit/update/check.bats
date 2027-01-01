@@ -166,7 +166,7 @@ ago() { # seconds: the last answer is that old
 }
 
 @test "the AUR's updates are asked of its helper, and go when they are installed" {
-  stub paru '[[ $1 == -Qua ]] && printf "steady 1.0-1 -> 2.0-1\nheld 1-1 -> 2-1 [ignored]\n"'
+  stub paru '[[ $1 == -Qua ]] && printf "steady 1.0-1 -> 2.0-1\nheld 1-1 -> 2-1 [ignored]\nnova 2.0.0-1 -> 3.13.1-1\n"'
   check
   [ "$(jq -c '.updates[] | select(.kind == "aur")' "$OUT")" = \
     '{"name":"steady","old":"1.0-1","new":"2.0-1","size":0,"repo":"aur","kind":"aur"}' ]
