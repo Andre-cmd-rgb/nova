@@ -190,11 +190,16 @@ hypr() { # lua
       get_active_monitor = function() return focused end,
       exec_cmd = function(command) print("exec " .. command) end,
       get_workspaces = function() return workspaces end,
-      dsp = { workspace = { move = function(t) return { move = t } end }, event = function(e) return { event = e } end },
+      dsp = { workspace = { move = function(t) return { move = t } end }, event = function(e) return { event = e } end,
+        focus = function(t) return { focus = t } end },
       dispatch = function(d)
         -- An event on the socket of Hyprland (custom>>...), kept in <events>.
         if d.event then
           events[#events + 1] = d.event
+          return
+        end
+        if d.focus then
+          print("go to workspace " .. d.focus.workspace)
           return
         end
         print("move " .. d.move.workspace .. " to " .. d.move.monitor)
@@ -812,6 +817,26 @@ same\t1\tnova-displays
 1
 scaled eDP-1: 3840x2400@60 at 2560x240, 1.6
 scaled DP-5: 2560x1440@99.95 at 0x0, 1'
+}
+
+@test "the main display: the pointer starts on it at login, and without it the first workspace is on another" {
+  echo "nova.displays.main(\"$lenovo\")" | settings
+  local login='local pointer
+    hl.config = function(t) pointer = t.cursor and t.cursor.default_monitor or pointer end
+    hl.workspace_rule = function(t) print(t.workspace .. " on " .. t.monitor) end
+    -- The displays come after the config.
+    load_config()
+    print("starts on " .. pointer)'
+  gives "$login plug(panel()) plug(l27h()) fire('hyprland.start') print('then on ' .. pointer .. '.')" "1 on $lenovo
+starts on $lenovo
+then on ."
+  gives "$login plug(panel()) fire('hyprland.start')" "1 on $lenovo
+starts on $lenovo
+go to workspace 1"
+  # Loaded again in the session, the pointer stays where it is.
+  gives "monitors = { panel(), l27h() }
+    hl.config = function(t) print('pointer') end
+    load_config()" ''
 }
 
 # ------------------------------------------------------------- workspaces

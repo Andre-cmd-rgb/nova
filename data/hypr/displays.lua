@@ -684,13 +684,26 @@ end
 
 -- The main display, by its match (Settings): the first workspace is its, and
 -- the pointer starts on it.
+local main
 function displays.main(key)
+  main = key
   hl.workspace_rule({ workspace = "1", monitor = key, default = true })
+  -- At login alone, when no display is there yet.
+  if #all_displays() == 0 then hl.config({ cursor = { default_monitor = key } }) end
+end
+
+hl.on("hyprland.start", function()
+  if not main then return end
+  -- Plugged in later, it does not take the pointer to itself.
+  hl.config({ cursor = { default_monitor = "" } })
   local all = all_displays()
   for _, display in ipairs(all) do
-    if displays.key(display, all) == key then hl.config({ cursor = { default_monitor = display.name } }) end
+    if display.enabled ~= false and displays.key(display, all) == main then return end
   end
-end
+  -- With the main display away, Hyprland starts the others at the second
+  -- workspace, keeping the first for it.
+  hl.dispatch(hl.dsp.focus({ workspace = "1" }))
+end)
 
 -- ------------------------------------------------------------- workspaces
 
