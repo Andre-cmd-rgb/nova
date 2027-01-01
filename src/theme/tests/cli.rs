@@ -282,6 +282,18 @@ fn a_theme_comes_in_whole_and_the_shell_and_the_apps_are_told() {
     assert_eq!(fs::read_dir(s.state().join("rendered")).unwrap().count(), 2);
 }
 
+// The menu as much as a panel, a notification or a question.
+#[test]
+fn all_that_floats_has_the_frame_of_the_focused_window() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let shell = fs::read_to_string(s.theme("shell.toml")).unwrap();
+    for section in ["popups", "menu", "tooltip", "notifications", "polkit"] {
+        let frame = format!("[{section}]\nborder = \"borders.focused\"\n");
+        assert!(shell.contains(&frame), "{section} has its own");
+    }
+}
+
 // With a photo, whose pixels were read as it was first shown, in any theme.
 #[test]
 fn a_switch_is_done_before_it_can_be_seen_to_take_time() {

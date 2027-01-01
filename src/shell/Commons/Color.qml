@@ -178,7 +178,7 @@ QtObject {
 
   readonly property QtObject tooltip: Surface {
     section: "tooltip"
-    property color border: colors.paint("tooltip", "border", colors.foreground, 1.0)
+    property color border: colors.paint("tooltip", "border", colors.accent, 1.0)
   }
 
   readonly property QtObject notifications: Surface {
@@ -188,7 +188,7 @@ QtObject {
 
   readonly property QtObject menu: Surface {
     section: "menu"
-    property color border: colors.paint("menu", "border", colors.foreground, 1.0)
+    property color border: colors.paint("menu", "border", colors.accent, 1.0)
     property color scrim: colors.paint("menu", "scrim", colors.background, 0.5)
     property color selectedBackground: colors.paint("menu", "selected-background", colors.foreground, 0.08)
     property color selectedText: colors.ink("menu", "selected-text", colors.accent)
