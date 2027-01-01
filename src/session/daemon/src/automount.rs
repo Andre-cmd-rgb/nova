@@ -34,7 +34,7 @@ use crate::common::{
     write_atomically, Context, FolderWatch, IN_CLOSE_WRITE, IN_CREATE, IN_DELETE, IN_MOVED_FROM,
     IN_MOVED_TO,
 };
-use crate::prompt::{Ask, Dialog, Field, Glyph, Hold};
+use crate::prompt::{Ask, Dialog, Field, Glyph, Hold, SHELL_STARTS};
 use crate::say;
 
 pub const DUTY: &str = "automount";
@@ -263,10 +263,13 @@ fn ask(ctx: &Context, card: &Hold, path: &str, label: &str) -> Result<(), String
     let passphrase = Field::secret("passphrase", "Enter passphrase");
     question.fields.push(passphrase);
     question.accept = "Unlock".into();
-    let mut dialog = Dialog::open(ctx, &question)
+    let opened = Dialog::open_held(ctx, &question, card, SHELL_STARTS)
         .map_err(|e| format!("no card to ask on ({e}); Files asks as the drive is opened"))?;
+    let Some(mut dialog) = opened else {
+        return Ok(());
+    };
     for _ in 0..TRIES {
-        // Called off, before the card was up or since.
+        // Called off while the last answer was tried.
         if card.ended(Some(&dialog)) {
             return Ok(());
         }
@@ -862,6 +865,9 @@ mod tests {
         };
         wait_until("the other drive", || computer.mounted() == ["sdz1"]);
         assert!(computer.tried().is_empty());
+        // The shell is back: the drive is asked for.
+        let card = Shell::listen(&ctx.runtime, &[None]);
+        wait_until("the question", || card.lines().len() == 1);
     }
 
     #[test]
