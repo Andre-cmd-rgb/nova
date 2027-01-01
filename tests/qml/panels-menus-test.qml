@@ -26,9 +26,10 @@ import "plugins/services/media" as Media
 // clock, weather and music, the real ones on a fake bar with made-up devices.
 // Each is opened and driven by its keys. Then, with text at its usual size
 // and at twice it, in a dark theme and a light one, no words in it lie over
-// others, leave the card or are cut short without an ellipsis, and its picture
-// goes to /tmp/nova-shots/panels. So do the menus with nothing there: no sound
-// card, one display with no light to set, no weather, no place.
+// others, leave the card, are cut short without an ellipsis or stand off the
+// line of those beside them, and its picture goes to /tmp/nova-shots/panels.
+// So do the menus with nothing there: no sound card, one display with no light
+// to set, no weather, no place.
 ShellRoot {
   id: test
 
@@ -489,7 +490,7 @@ ShellRoot {
     const at = text.mapToItem(card, 0, 0)
     const wide = Math.min(text.contentWidth, text.width), high = text.contentHeight
     const left = text.horizontalAlignment === Text.AlignRight ? text.width - wide : text.horizontalAlignment === Text.AlignHCenter ? (text.width - wide) / 2 : 0
-    return { x: at.x + left, y: at.y + (text.height - high) / 2, width: wide, height: high, text: text }
+    return { x: at.x + left, y: at.y + (text.height - high) / 2, width: wide, height: high, text: text, foot: at.y + text.baselineOffset }
   }
 
   function looksRight(name, card) {
@@ -503,9 +504,12 @@ ShellRoot {
     }
     for (let i = 0; i < inks.length; i++) for (let j = i + 1; j < inks.length; j++) {
       const a = inks[i], b = inks[j]
-      if (a.x + a.width > b.x + 1 && b.x + b.width > a.x + 1 && a.y + a.height > b.y + 2 && b.y + b.height > a.y + 2) wrong.push(said(a) + " lies over " + said(b))
+      const level = a.y + a.height > b.y + 2 && b.y + b.height > a.y + 2
+      if (level && a.x + a.width > b.x + 1 && b.x + b.width > a.x + 1) wrong.push(said(a) + " lies over " + said(b))
+      const words = [a, b].every(ink => /[A-Za-z0-9]/.test(ink.text.text)) && a.text.font.pixelSize === b.text.font.pixelSize
+      if (level && words && Math.abs(a.foot - b.foot) > 0.5) wrong.push(said(a) + " does not stand on one line with " + said(b))
     }
-    check(name + ": " + inks.length + " texts, none cut, lost or over another", wrong, [])
+    check(name + ": " + inks.length + " texts, none cut, lost, over another or off its line", wrong, [])
   }
 
   // ------------------------------------------------------------- one by one
