@@ -40,12 +40,22 @@ same_as() { # before after
 
 step 'A computer with two people on it'
 pacman -Syu --noconfirm --needed sudo diffutils >/dev/null
+# One that nothing asks for any more, and Nova will; one that only Nova brings.
+pacman -S --noconfirm --asdeps jq >/dev/null
+pacman -Rn --noconfirm base-devel patch >/dev/null
 echo '%wheel ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/wheel
 useradd -m -G wheel ada
 useradd -m bob
 sudo -u ada sh -c 'mkdir -p ~/.config/foot ~/dotfiles && echo font=mono >~/dotfiles/foot.ini && ln -s ~/dotfiles/foot.ini ~/.config/foot/foot.ini'
 sudo -u bob sh -c 'mkdir ~/.config && printf "one\ntwo\n" >~/.config/app.conf'
 chmod -R a+rX "$packages" "$here"
+# A package of somebody's own, which needs bluez.
+mkdir -p /tmp/files /tmp/own/usr/share/greetings
+echo hello >/tmp/own/usr/share/greetings/hello.txt
+printf '%s\n' 'pkgname = greetings' 'pkgbase = greetings' 'pkgver = 1-1' 'pkgdesc = a test' 'arch = any' \
+  'size = 1' 'builddate = 1' 'depend = bluez' >/tmp/own/.PKGINFO
+bsdtar -C /tmp/own --zstd -cf /tmp/files/greetings-1-1-any.pkg.tar.zst .PKGINFO usr
+cp "$packages"/*.pkg.tar.zst /tmp/files/
 if [[ $how == repository ]]; then
   # One as KDE leaves it: a login screen, which stays as it is, and KWallet.
   pacman -S --noconfirm kwallet-pam >/dev/null
@@ -54,44 +64,90 @@ if [[ $how == repository ]]; then
 fi
 computer >/tmp/before
 pacman -Qq >/tmp/packages-before
+pacman -Qqe >/tmp/asked-before
 
 # What a person sees is kept as they see it, on a terminal, in $shown.
 shown=$here/shown
 install -d -o ada "$shown"
 as_ada() { sudo -u ada -H env TERM=xterm-256color LANG=C.UTF-8 "$@"; }
-on_terminal() { keys "$shown/$1" | as_ada "${environment[@]}" script -qefc "$2" "$shown/$1"; }
-# The answer to the question, and Ctrl+C once <stop> is on the screen.
-answer='' stop=''
+on_terminal() {
+  { (trap '' PIPE; keys "$shown/$1") 2>/dev/null || true; } |
+    as_ada "${environment[@]}" script -qefc "$2" "$shown/$1"
+}
+# The answer to the question, and once <stop> is on the screen somebody who
+# keeps pressing Ctrl+C, or <kills> this: the window (script), or pacman.
+answer='' stop='' kills=''
 keys() { # the screen
   echo "$answer"
   [[ -n $stop ]] || return 0
-  for _ in {1..600}; do
-    ! grep -qE "$stop" "$1" 2>/dev/null || { printf '\003'; break; }
+  until_shown "$stop" "$1"
+  if [[ -n $kills ]]; then
+    pkill -KILL -x "$kills"
+    return
+  fi
+  for _ in {1..400}; do
+    printf '\003'
+    sleep "0.00$((RANDOM % 9 + 1))"
+  done
+}
+until_shown() { # what, screen
+  for _ in {1..1200}; do
+    ! grep -qE "$1" "$2" 2>/dev/null || return 0
     sleep 0.1
   done
-  sleep 1
+}
+# The same command in another window, while the first is at work.
+second() {
+  stop='' answer=y
+  until_shown '(Downloading|Installing), [1-9]' "$shown/installed"
+  install second || true
 }
 environment=()
 if [[ $how == files ]]; then
-  install() { on_terminal "$1" "bash $here/install.sh --yes --package $packages/*.pkg.tar.zst"; }
+  install() { on_terminal "$1" "bash $here/install.sh --yes --package /tmp/files/*.pkg.tar.zst"; }
 else
   export GNUPGHOME=/repo/gnupg
   mkdir -p /repo && mkdir -m 700 "$GNUPGHOME"
-  gpg --batch --quiet --passphrase '' --quick-gen-key 'Nova test <test@example.org>' ed25519 sign never
-  test_key=$(gpg --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+  fingerprint() { gpg --with-colons --list-keys "$1" | awk -F: '$1 == "fpr" { print $10; exit }'; }
+  # Each at a time of its own: a key's fingerprint counts the time it was made.
+  gpg --batch --quiet --passphrase '' --faked-system-time 1767225600 --quick-gen-key 'Somebody else <else@example.org>' ed25519 sign never
+  gpg --batch --quiet --passphrase '' --faked-system-time '1780000000!' --quick-gen-key 'Nova test <test@example.org>' ed25519 sign never
+  test_key=$(fingerprint test@example.org)
   "$here/tools/repo-build" --key "$test_key" "$packages" /repo/x86_64
+  # Somebody else's key, which carries Nova's public half as a subkey: that
+  # takes no secret of Nova's, and its fingerprint is the same.
+  printf '%s\n' addkey 13 "$(gpg --with-colons --with-keygrip --list-keys "$test_key" | awk -F: '$1 == "grp" { print $10; exit }')" s a q 0 save |
+    gpg --no-tty --expert --pinentry-mode loopback --passphrase '' --faked-system-time '1780000000!' \
+      --command-fd 0 --status-fd 1 --edit-key else@example.org
+  gpg --with-subkey-fingerprint --list-keys else@example.org
+  must grep -q "^fpr.*$test_key" <(gpg --with-colons --list-keys else@example.org)
+  "$here/tools/repo-build" --key "$(fingerprint else@example.org)" "$packages" /repo/else
   gpgconf --kill all
   unset GNUPGHOME
   install() { on_terminal "$1" "curl -fsSL file://$here/install.sh | bash"; }
 
+  # Whoever pacman trusts.
+  trusted() { pacman-key --list-keys 2>/dev/null | grep -oE '^ +[0-9A-F]{40}$' | sort; }
+  refused() { # name of the screen
+    answer=y
+    never install "$1"
+    never pacman -Qq nova
+    rm -f /var/log/nova-install.log
+    computer >/tmp/after
+    must same_as /tmp/before /tmp/after
+    never grep -q nova /etc/pacman.conf
+    trusted >/tmp/trusted-after
+    must same_as /tmp/trusted-before /tmp/trusted-after
+  }
+  trusted >/tmp/trusted-before
+
+  step "A key that carries Nova's as a subkey is not taken for it"
+  environment=(NOVA_REPO=file:///repo/else NOVA_KEY="$test_key")
+  refused subkey
+
   step 'A repository signed by somebody else is refused, and leaves nothing'
   environment=(NOVA_REPO=file:///repo/x86_64 NOVA_KEY=E517699D1B31F918EB8C9969640F350B639AD61A)
-  answer=y
-  never install refused
-  rm -f /var/log/nova-install.log
-  computer >/tmp/after
-  must same_as /tmp/before /tmp/after
-  never grep -q nova /etc/pacman.conf
+  refused refused
   environment=(NOVA_REPO=file:///repo/x86_64 NOVA_KEY="$test_key")
 
   step 'No is no'
@@ -110,12 +166,30 @@ else
   rm -f /var/log/nova-install.log
   computer >/tmp/after
   must same_as /tmp/before /tmp/after
+
+  step 'Something of theirs is in the way of what Nova needs: it says what, and leaves it'
+  stop=''
+  mkdir /tmp/way
+  sed -E 's/greetings/other-shell/; s/^depend = .*/conflict = quickshell/' /tmp/own/.PKGINFO >/tmp/way/.PKGINFO
+  bsdtar -C /tmp/way --zstd -cf /tmp/way.pkg.tar.zst .PKGINFO
+  pacman -U --noconfirm /tmp/way.pkg.tar.zst >/dev/null
+  never install conflict
+  must grep -q 'other-shell.* in conflict' <(tr -d '\r' <"$shown/conflict")
+  must pacman -Rn --noconfirm other-shell
+  never pacman -Qq nova
+  rm -f /var/log/nova-install.log
+  computer >/tmp/after
+  must same_as /tmp/before /tmp/after
 fi
 
-step 'Installed, whoever presses Ctrl+C while packages go on'
+step 'Installed, whoever presses Ctrl+C, runs it twice, or had pacman cut off before'
+touch /var/lib/pacman/db.lck
+second &
 stop='Installing, [1-9]'
 time must install installed
 stop=''
+wait
+must grep -q 'in another window' "$shown/second"
 must pacman -Q nova nova-wallpapers nova-keyring
 must pacman -Dk
 never test -e /var/lib/pacman/db.lck
@@ -129,23 +203,103 @@ if [[ $how == repository ]]; then
 else
   must pacman -Q nautilus gnome-keyring
   must systemctl is-enabled -q bluetooth.service
+
+  step 'Put on again after pacman took it off: its login screen is switched on again'
+  pacman -Rdd --noconfirm nova >/dev/null
+  must install again
+  never grep -q 'up to date' "$shown/again"
+
+  step 'The power goes in the middle of it: run again, it is whole'
+  mapfile -t came < <(pacman -Qq | grep -vxFf /tmp/packages-before)
+  pacman -Qkq "${came[@]}" >/tmp/missing-before || true
+  pacman -Rddn --noconfirm "${came[@]}" >/dev/null
+  stop='Installing, [4-9][0-9] of' kills=pacman
+  never install cut
+  stop='' kills=''
+  # A file that never got to the disk, and the package it was at, whose
+  # description pacman writes last.
+  begun() { sed -n 's/^installing \(.*\)\.\.\.$/\1/p' /var/log/nova-install.log | tail -n "$1" | sed -n 1p; }
+  lost=$(pacman -Qlq "$(begun 30)" | while read -r file; do [[ ! -f $file || -L $file ]] || echo "$file"; done | sed -n 1p)
+  rm "$lost"
+  for entry in "/var/lib/pacman/local/$(begun 1)"-*-*/; do
+    entry=${entry%/}
+    [[ ${entry%-*-*} != */"$(begun 1)" ]] || rm -fv "$entry"/{desc,files}
+  done
+  pacman -Q jq || echo 'pacman is of no use'
+  must install whole
+  must test -e "$lost"
+  must pacman -Dk
+  pacman -Qkq "${came[@]}" >/tmp/missing-after || true
+  must same_as /tmp/missing-before /tmp/missing-after
 fi
 
 step 'Used: files of both people changed, one of them edited after'
 as_ada sh -c 'echo nova | nova home put ~/.config/foot/foot.ini && echo nova | nova home put ~/.config/new/nova.conf'
 sudo -u bob -H sh -c '{ cat ~/.config/app.conf; echo "include nova"; } | nova home put ~/.config/app.conf && echo three >>~/.config/app.conf'
 
+sudo -u bob -H sh -c 'file=$(printf "%s/.config/odd\033]0;title\007" ~) && echo nova | nova home put "$file" && echo mine >"$file"'
+
+step 'In its session: apps in its theme'
+as_ada env XDG_CURRENT_DESKTOP=Nova sh -c 'mkdir ~/.config/zed && nova theme set gruvbox'
+zed=/home/ada/.config/zed/themes/nova.json
+must test -e "$zed"
+
+step 'Its programs run on the oldest processor CachyOS has packages for'
+mkdir /tmp/qemu
+pacman -Sw --noconfirm --cachedir /tmp/qemu qemu-user >/dev/null
+for file in /tmp/qemu/*.zst; do bsdtar -xf "$file" -C /tmp/qemu usr; done
+chmod -R a+rX /tmp/qemu
+while read -r file; do
+  [[ -f $file && -x $file && $file != *.so* && $(head -c 4 "$file" | tr -d '\0') == $'\x7fELF' ]] || continue
+  ran=0
+  setpriv --reuid=65534 --regid=65534 --clear-groups env -i HOME=/nonexistent LD_LIBRARY_PATH=/tmp/qemu/usr/lib timeout 10 \
+    /tmp/qemu/usr/bin/qemu-x86_64 -cpu qemu64 "$file" --help </dev/null >/tmp/said 2>&1 || ran=$?
+  echo "$ran ${file##*/}"
+  ! ((ran == 132)) && ! grep -qi 'illegal instruction' /tmp/said || wrong "${file##*/} does not run there"
+done < <(pacman -Qlq nova nova-dictation)
+
 step 'Run again: a file that went missing comes back'
 rm /usr/share/wayland-sessions/nova.desktop
 must install repaired
 must test -e /usr/share/wayland-sessions/nova.desktop
 
-step 'Removed'
+step 'Not removed while something else installs'
 answer=y
-time must on_terminal removed "nova remove"
+exec 8>/var/lib/pacman/db.lck
+never on_terminal busy "XDG_CURRENT_DESKTOP=Nova nova remove"
+must grep -q 'Something else' "$shown/busy"
+must test -e "$zed"
+must pacman -Q nova
+exec 8>&-
+
+step 'Removed'
+# A unit of Nova's that was switched on, as its charge limit is.
+mkdir -p /etc/systemd/system/multi-user.target.wants
+ln -s /usr/lib/systemd/system/nova-battery-limit.service /etc/systemd/system/multi-user.target.wants/
+if [[ $how == files ]]; then
+  stop='Removing the packages'
+  time must on_terminal removed "nova remove"
+  must grep -q 'Nova is off' "$shown/removed"
+  # What another account calls its files says nothing to this terminal.
+  must grep -q '\.config/odd\]0;title: Nova made it' "$shown/removed"
+  # What needs bluez still has it, and it works.
+  must systemctl is-enabled -q bluetooth.service
+  systemctl disable -q bluetooth.service
+  pacman -Rns --noconfirm greetings >/dev/null
+else
+  stop='Removing the packages' kills=script
+  on_terminal removed "nova remove" || true
+  for _ in {1..600}; do pgrep -f 'nova-remove --agreed' >/dev/null || break; sleep 0.1; done
+fi
 never pacman -Qq nova
 pacman -Qq >/tmp/packages-after
 must same_as /tmp/packages-before /tmp/packages-after
+pacman -Qqe >/tmp/asked-after
+never test -e "$zed"
+rmdir /home/ada/.config/zed{/themes,} || true
+must same_as /tmp/asked-before /tmp/asked-after
+must test "$(cat /home/bob/.config/odd*)" = mine
+rm -f /home/bob/.config/odd*
 must test "$(cat /home/bob/.config/app.conf)" = $'one\ntwo\nthree'
 sudo -u bob sh -c 'printf "one\ntwo\n" >~/.config/app.conf'
 computer >/tmp/after
