@@ -103,7 +103,7 @@ impl Journal {
     }
 
     /// The matches before this, or those after it: entries of one kind or
-    /// of another (nova sleep report's kernel lines, or its programs').
+    /// of another.
     pub fn add_disjunction(&mut self) -> Result<()> {
         // SAFETY: a live journal.
         check(

@@ -14,9 +14,9 @@
 //! in $XDG_RUNTIME_DIR/nova/automount-swept, for the daemon started again.
 //!
 //! Which drives: those udisks gives a desktop to mount on its own (HintAuto,
-//! and not HintSystem), and not one marked to be left alone (HintIgnore, as
-//! nova-usb marks the stick it is writing). An encrypted one is asked for its
-//! passphrase, on the shell's card. Nothing is said: Files shows the drive.
+//! and not HintSystem), and not one marked to be left alone (HintIgnore). An
+//! encrypted one is asked for its passphrase, on the shell's card. Nothing is
+//! said: Files shows the drive.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -595,7 +595,7 @@ mod tests {
             filesystem("sdc1", "auto", "", true),
             // One udisks leaves to the user (UDISKS_AUTO=0).
             filesystem("sdc2", "", "", false),
-            // What nova-usb writes: udev marks the disk.
+            // A stick being written, say: udev marks the whole disk.
             block("sdd", "auto ignored", ""),
             filesystem("sdd1", "auto", "sdd", false),
             encrypted("sdd2", "auto", "sdd", ""),

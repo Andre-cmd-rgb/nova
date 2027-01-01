@@ -153,7 +153,7 @@ shell_pragmas() {
 }
 
 # What is in the test's ~/.cache, a path a line, but fontconfig's, which is
-# not the shell's (docs/ARCHITECTURE.md, ~/.cache).
+# not the shell's (ARCHITECTURE.md, ~/.cache).
 in_cache() {
   [[ ! -d $HOME_DIR/.cache ]] || (cd "$HOME_DIR/.cache" && find . -mindepth 1 ! -path './fontconfig' ! -path './fontconfig/*' | sort)
 }

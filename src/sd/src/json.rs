@@ -1,6 +1,6 @@
 //! Just enough JSON for Nova's daemons: to read what Hyprland answers
 //! (`j/clients`), what the shell's dialogs say (nova-sessiond's prompt.rs)
-//! and PipeWire's graph (pw-dump, for nova-dictationd's mic.rs), and to
+//! and PipeWire's graph (pw-dump, for nova-dictate's mic.rs), and to
 //! write a string for them.
 
 use std::collections::BTreeMap;

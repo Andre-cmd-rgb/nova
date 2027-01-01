@@ -36,7 +36,7 @@ Item {
   property bool previewing: false
   property string person: ""
 
-  // The moments of a lock, for `nova sleep report` and tools/shell-smoke.
+  // The moments of a lock, in the journal.
   function note(event) {
     console.info(`nova lock ${new Date().toISOString()} ${event}`)
   }
