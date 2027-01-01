@@ -53,6 +53,15 @@ fn sources(paths: &Paths, name: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+/// What a render of `name` has as `inside`, before it is made.
+pub fn file_of(paths: &Paths, name: &str, inside: &Path) -> Option<PathBuf> {
+    sources(paths, name)
+        .into_iter()
+        .rev()
+        .map(|dir| dir.join(inside))
+        .find(|file| file.is_file())
+}
+
 pub fn list(paths: &Paths) -> Vec<String> {
     let mut names: Vec<String> = [&paths.share, &paths.config]
         .iter()
@@ -128,8 +137,7 @@ fn adaptive_of(paths: &Paths, name: &str, palette: &Palette) -> Option<Adaptive>
             "daylight" => Some(Mode::Dark),
             word => Mode::parse(word),
         },
-        // The wordmark is no picture: it is drawn in the theme's own colors.
-        picture: background::for_theme(paths, name).filter(|i| !i.starts_with(paths.theme())),
+        picture: background::for_theme(paths, name).1,
     })
 }
 
@@ -177,11 +185,7 @@ fn follow_the_sun(paths: &Paths) {
 /// The colors a theme is drawn in: its colors.toml's, the user's before
 /// Nova's, or its picture's.
 fn palette_of(paths: &Paths, name: &str) -> Result<Palette> {
-    let file = sources(paths, name)
-        .into_iter()
-        .rev()
-        .map(|dir| dir.join("colors.toml"))
-        .find(|file| file.is_file())
+    let file = file_of(paths, name, Path::new("colors.toml"))
         .ok_or_else(|| Error::new(format!("no theme named '{name}' (see nova theme list)")))?;
     let palette = Palette::load(&file)?;
     let Some(Adaptive {
@@ -338,8 +342,7 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
     let before = fs::canonicalize(paths.theme()).unwrap_or_default();
     replace_symlink(&stage, &paths.theme())?;
     // Through current/theme, a path outlives the render.
-    let background = background::for_theme(paths, &name)
-        .unwrap_or_else(|| paths.theme().join("backgrounds/nova.svg"));
+    let (background, _) = background::for_theme(paths, &name);
     replace_symlink(&background, &paths.background())?;
     let file = fs::canonicalize(&background).unwrap_or_else(|_| background.clone());
 

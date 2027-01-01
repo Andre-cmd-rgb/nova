@@ -54,17 +54,29 @@ fn novas(paths: &Paths) -> Vec<PathBuf> {
     all
 }
 
-/// The background `theme` shows, or None for the wordmark.
-pub fn for_theme(paths: &Paths, theme: &str) -> Option<PathBuf> {
-    [by_theme(paths).join(theme), shared(paths)]
+/// The background `theme` shows: its path, which outlives a render, and the
+/// picture there, or None for the wordmark, which takes the theme's colors.
+/// One of the theme's own is looked for among its files, as current/theme may
+/// still be another.
+pub fn for_theme(paths: &Paths, theme: &str) -> (PathBuf, Option<PathBuf>) {
+    let wordmark = paths.theme().join("backgrounds/nova.svg");
+    let picks = [by_theme(paths).join(theme), shared(paths)];
+    picks
         .iter()
         .filter_map(|pick| fs::read_link(pick).ok())
-        .find(|picked| picked.is_file())
-        .or_else(|| {
+        .chain(
             novas(paths)
                 .into_iter()
-                .find(|image| drawn_for(image) == (theme, ""))
+                .filter(|i| drawn_for(i) == (theme, "")),
+        )
+        .find_map(|path| {
+            let picture = match path.strip_prefix(paths.theme()) {
+                Ok(inside) => theme::file_of(paths, theme, inside),
+                Err(_) => Some(path.clone()).filter(|file| file.is_file()),
+            };
+            (picture.is_some() || path == wordmark).then_some((path, picture))
         })
+        .unwrap_or((wordmark, None))
 }
 
 /// A background offered: whether it is Nova's, and the file it is, links

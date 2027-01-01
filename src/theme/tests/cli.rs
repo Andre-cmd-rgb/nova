@@ -734,6 +734,25 @@ fn the_adaptive_theme_takes_its_colors_from_the_background() {
 }
 
 #[test]
+fn an_adaptive_theme_takes_its_colors_from_a_background_it_brings() {
+    let s = Sandbox::new();
+    let own = fs::read(s.root.join("share/themes/adaptive/colors.toml")).unwrap();
+    s.file("home/.config/nova/themes/mine/colors.toml", own);
+    let dusk = ppm(DUSK_PINK, DEEP_BLUE);
+    s.file("home/.config/nova/themes/mine/backgrounds/dusk.png", dusk);
+    s.ok(&["set", "mine"]);
+    assert_eq!(s.color("background"), ADAPTIVE_OWN);
+    s.set_background(&s.theme("backgrounds/dusk.png"));
+    let from_dusk = s.color("background");
+    assert_ne!(from_dusk, ADAPTIVE_OWN);
+    // And again when it comes back after another theme.
+    s.ok(&["set", "nord"]);
+    s.ok(&["set", "mine"]);
+    assert_eq!(s.color("background"), from_dusk);
+    assert_eq!(s.background(), s.theme("backgrounds/dusk.png"));
+}
+
+#[test]
 fn the_adaptive_theme_stays_dark_or_light_when_told_to() {
     let s = Sandbox::new();
     let paper = s.photo("paper.png", ppm(PAPER, PAPER));
