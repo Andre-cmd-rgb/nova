@@ -24,8 +24,8 @@ const STUBS: [(&str, &str); 8] = [
     // The image picker picks what $ROOT/pick says, nothing without one.
     (
         "nova-shell",
-        "[ \"$1\" = image-picker ] || exit 0\necho ok\n\
-         { cat \"$ROOT/pick\" >\"$6\"; : >\"$7\"; } >/dev/null 2>&1 &",
+        "[ \"$1\" = image-picker ] || exit 0\ncp \"$3\" \"$ROOT/rows\"\necho ok\n\
+         { cat \"$ROOT/pick\" >\"$5\"; : >\"$6\"; } >/dev/null 2>&1 &",
     ),
     // Writes to the --path it is given, without the options in brackets. The
     // tests' photos are PPMs behind a PNG's signature (`ppm`), handed on
@@ -641,6 +641,18 @@ fn the_pickers_apply_what_is_picked_and_nothing_when_dismissed() {
     s.file("pick", format!("{}\n", white.display()));
     s.ok(&["pick"]);
     assert_eq!(s.ok(&["current"]), "white\n");
+
+    // Thousands of pictures are more than a command line takes, and making
+    // their thumbnails would take minutes: the picker shows those it has.
+    for n in 0..2000 {
+        s.photo(&format!("{n} {}.png", "shore".repeat(20)), jpeg("one"));
+    }
+    fs::remove_file(s.root.join("pick")).unwrap();
+    let made = s.log("vipsthumbnail");
+    s.ok(&["bg", "pick"]);
+    assert_eq!(s.log("vipsthumbnail"), made);
+    let rows = fs::read_to_string(s.root.join("rows")).unwrap();
+    assert_eq!(rows.matches("shore.png\n").count(), 2000);
 
     let left: Vec<String> = fs::read_dir(s.root.join("run/nova"))
         .unwrap()

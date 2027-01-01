@@ -55,6 +55,12 @@ pub fn sample(paths: &Paths, image: &Path) -> Result<Pixels> {
     Pixels::read(&file)
 }
 
+/// The thumbnail of `image` if it is made already.
+pub fn made(paths: &Paths, image: &Path) -> Option<PathBuf> {
+    let [thumbnail, _, _] = files(&folder(paths), image);
+    used(&thumbnail).then_some(thumbnail)
+}
+
 /// A thumbnail for each of `images`, made side by side where missing; with
 /// `all`, a tile and a sample too, so that whichever is picked comes in at
 /// once.

@@ -170,12 +170,13 @@ puts what was saved in the corner. A recording starts once the stills are gone.
 
 ### Image picker
 
-`nova theme` opens it with the IPC target `image-picker` (`shell.qml`): rows of
-a path and its thumbnail's. The chosen path is written to the answer file, and
-then the done file is made, which the caller waits for; a request dismissed or
-replaced gets its done file alone. Picking a background, it also sets what the
-theme takes its colours from, gives one screen a picture of its own, and adds or
-drops a folder of pictures (`folders.sh`).
+`nova theme` opens it with the IPC target `image-picker` (`shell.qml`): a file
+of rows, each a path and its thumbnail's, as thousands are more than a command
+line takes. The chosen path is written to the answer file, and then the done
+file is made, which the caller waits for; a request dismissed or replaced gets
+its done file alone. Picking a background, it also sets what the theme takes its
+colours from, gives one screen a picture of its own, and adds or drops a folder
+of pictures (`folders.sh`).
 
 ### Lock screen
 

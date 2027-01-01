@@ -1,5 +1,7 @@
-//! The shell's image picker, driven over IPC. It writes the chosen path to
-//! one file, then opens another, a pipe, for writing: what is waited for.
+//! The shell's image picker, driven over IPC. What it shows is a file of rows:
+//! thousands of them are more than a command line takes. It writes the chosen
+//! path to a second, then opens a third, a pipe, for writing: what is waited
+//! for.
 
 use std::fs::{self, File};
 use std::os::unix::fs::MetadataExt;
@@ -10,39 +12,37 @@ use std::thread;
 use std::time::Duration;
 
 use crate::error::{bail, Context, Result};
-use crate::fsutil::base64;
 use crate::paths::Paths;
 use crate::thumbnails;
 
-/// The answer's two files, gone however the picker ends.
+/// The request's files, gone however the picker ends.
 struct Answer {
+    rows: PathBuf,
     choice: PathBuf,
     done: PathBuf,
 }
 
 impl Drop for Answer {
     fn drop(&mut self) {
+        let _ = fs::remove_file(&self.rows);
         let _ = fs::remove_file(&self.choice);
         let _ = fs::remove_file(&self.done);
     }
 }
 
 /// Shows `images`, with `selected` highlighted, and returns the one picked, or
-/// None when the picker is dismissed. With `named`, each is captioned by its
-/// file's name ("tokyo-night.svg" reads "Tokyo Night"), and typing finds it.
-pub fn pick(
-    paths: &Paths,
-    images: &[PathBuf],
-    selected: Option<&Path>,
-    named: bool,
-) -> Result<Option<PathBuf>> {
+/// None when the picker is dismissed. It opens with the thumbnails there are:
+/// one not made yet the shell draws as it comes to it.
+pub fn pick(paths: &Paths, images: &[PathBuf], selected: Option<&Path>) -> Result<Option<PathBuf>> {
     if images.is_empty() {
         bail!("there is nothing to pick from");
     }
     let rows: Vec<String> = images
         .iter()
-        .zip(thumbnails::of(paths, images, false))
-        .map(|(image, shown)| format!("{}\t{}", image.display(), or_none(&shown.thumbnail)))
+        .map(|image| match thumbnails::made(paths, image) {
+            Some(thumbnail) => format!("{}\t{}\n", image.display(), thumbnail.display()),
+            None => format!("{}\n", image.display()),
+        })
         .collect();
 
     fs::create_dir_all(&paths.runtime).context(paths.runtime.display())?;
@@ -52,9 +52,11 @@ pub fn pick(
             .join(format!("picker.{}.{end}", process::id()))
     };
     let answer = Answer {
+        rows: file("rows"),
         choice: file("choice"),
         done: file("done"),
     };
+    fs::write(&answer.rows, rows.concat()).context(answer.rows.display())?;
     let piped = Command::new("mkfifo").arg(&answer.done).status();
     if !piped.context("mkfifo")?.success() {
         bail!("{}: could not be made", answer.done.display());
@@ -63,13 +65,11 @@ pub fn pick(
     let pipe = answer.done.clone();
     thread::spawn(move || tell.send(File::open(pipe).map(drop)));
 
-    let named = if named { "true" } else { "false" };
     let opened = Command::new("nova-shell")
-        .args(["image-picker", "open", ""])
-        .arg(base64(rows.join("\n").as_bytes()))
+        .args(["image-picker", "open"])
+        .arg(&answer.rows)
         .arg(selected.unwrap_or(Path::new("")))
         .args([&answer.choice, &answer.done])
-        .args([named, named])
         .stdin(Stdio::null())
         .stderr(Stdio::inherit())
         .output()

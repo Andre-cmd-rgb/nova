@@ -11,6 +11,7 @@
 //! one of Nova's drawn for the theme in use lets go of that photo, so that
 //! every theme shows its own again.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -91,9 +92,10 @@ fn offered(paths: &Paths) -> Result<Vec<Offered>> {
         .into_iter()
         .map(|image| (image, false));
     let mut all: Vec<Offered> = Vec::new();
+    let mut files = HashSet::new();
     for (image, nova) in nova.chain(mine) {
         let file = fs::canonicalize(&image).unwrap_or_else(|_| image.clone());
-        if fsutil::printable(&file) && all.iter().all(|other| other.file != file) {
+        if fsutil::printable(&file) && files.insert(file.clone()) {
             all.push(Offered { image, nova, file });
         }
     }
@@ -207,7 +209,7 @@ pub fn next(paths: &Paths) -> Result<()> {
 pub fn pick(paths: &Paths) -> Result<()> {
     let images = list(paths)?;
     let selected = position(paths, &images).map(|i| images[i].as_path());
-    match picker::pick(paths, &images, selected, false)? {
+    match picker::pick(paths, &images, selected)? {
         Some(choice) => set(paths, &choice),
         None => Ok(()),
     }

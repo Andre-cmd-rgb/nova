@@ -11,8 +11,9 @@ import "plugins/image-picker" as Picker
 
 // The picture picker (plugins/image-picker): a request with nothing to show,
 // the previews read at the screen's own pixels, the answer, a folder added
-// and removed, a picture for one screen, and the colours one gives the
-// adaptive theme.
+// and removed, a picture for one screen, the colours one gives the adaptive
+// theme, and the worst folders: thousands of pictures, one that hangs, one
+// that answers once the picker is gone, a picture that is none.
 ShellRoot {
   id: test
 
@@ -67,6 +68,7 @@ ShellRoot {
     return Array.from(item.children).reduce((all, child) => all.concat(images(child)), own)
   }
   function open() { return Array.from(picker.data).find(part => part && part.contentItem !== undefined) }
+  function items(item) { return Array.from(item.children).reduce((all, child) => all.concat(items(child)), [item]) }
 
   // The pictures, a folder of two that is added, one that will be, and an
   // adaptive theme, whose stub of nova-theme gives every picture a palette.
@@ -184,8 +186,48 @@ ShellRoot {
       answer.reload()
       check(kept.length === 1 && kept[0][0] === "HEADLESS-1" && kept[0][1] === home + "/w/a.png" && !answer.loaded,
         "a picture for this screen is the background's to keep, and no answer")
-      console.log("DONE")
-      Qt.quit()
+      thousands()
+    })
+  }
+
+  // As nova-theme asks: its rows in a file, more than a command line takes.
+  function thousands() {
+    shell.run("rm \"$HOME/.config/nova/backgrounds/Trips\"; for n in $(seq 2000); do echo \"$HOME/w/$n.png\t$HOME/w/a.png\"; done >\"$HOME/rows\"", () => {
+      picker.open(JSON.stringify({ rowsFile: home + "/rows", selectedImage: home + "/w/1000.png" }))
+      check(picker.opened && picker.images.length === 2000, "2000 pictures, read from a file (" + picker.images.length + ")")
+      const slices = () => items(open().contentItem).filter(item => item.near !== undefined)
+      check(slices().length > 2 && slices().length < 60, "a slice for those near the middle alone (" + slices().length + ")")
+      picker.step(2001)
+      check(picker.picture.caption === "2000", "the last is one key away")
+      waiter.when(() => slices().some(slice => slice.chosen && images(slice).some(image => image.status === Image.Ready)),
+        "the last one's picture shows", () => {
+        check(slices().length < 60, "and the slices are as few (" + slices().length + ")")
+        picker.close()
+        slow()
+      })
+    })
+  }
+
+  // Three folders, by name: one never listed, one in a second, one at once.
+  function slow() {
+    shell.run(`printf '#!/bin/sh\ncase "$*" in *Hangs*) exec sleep 60 ;; *Later*) sleep 1 ;; esac\nexec /usr/bin/find "$@"\n' >"$HOME/../bin/find"
+      chmod +x "$HOME/../bin/find"
+      for name in Hangs Later Trips; do mkdir -p "$HOME/$name"; ln -s "$HOME/$name" "$HOME/.config/nova/backgrounds/$name"; done
+      cp "$HOME/w/a.png" "$HOME/Later/late.png"; echo words >"$HOME/w/words.png"`, () => {
+      picker.start("", home + "/w/words.png", "", "", "")
+      waiter.when(() => picker.images.some(image => image.folder === "Trips"), "a folder that hangs holds up no other", () => {
+        check(true, "a folder that hangs holds up no other")
+        picker.close()
+        shell.run("sleep 2", () => {
+          check(!picker.opened, "a folder listed once the picker is shut does not open it again")
+          picker.start("", home + "/w/words.png", "", "", "")
+          waiter.when(() => items(open().contentItem).some(item => item.visible && item.text === "words.png"), "a picture that cannot be read shows its name", () => {
+            check(true, "a picture that cannot be read shows its name")
+            console.log("DONE")
+            Qt.quit()
+          })
+        })
+      })
     })
   }
 }

@@ -2,10 +2,13 @@
 # The folders of pictures a person added to the backgrounds, each a link in
 # ~/.config/nova/backgrounds, made here or by hand:
 #
-#   folders.sh list [<folder>...]  the pictures in the folders given, then
-#                                  in those added
-#   folders.sh add                 asks for a folder, adds it, its pictures
-#   folders.sh remove <name>       takes its link away; the folder stays
+#   folders.sh list <folder>   the pictures in any folder
+#   folders.sh added           the names of the folders added
+#   folders.sh added <name>    the pictures in one of them
+#   folders.sh add             asks for a folder, adds it, its pictures
+#   folders.sh remove <name>   takes its link away; the folder stays
+#
+# A folder may be on a drive that hangs: each is given 20 s.
 #
 # A picture is a line as the picker takes its rows (ImagePickerModel.js):
 # its path, its thumbnail's (the same: the picker shows a copy, drawn smaller,
@@ -17,7 +20,7 @@ added=${XDG_CONFIG_HOME:-$HOME/.config}/nova/backgrounds
 pictures() { # folder [name]
   local file
   [[ $1 != *[$'\t\n']* ]] || return 0
-  find -L "$1" -maxdepth 1 -type f ! -name $'*[\t\n]*' -regextype posix-extended \
+  timeout -k 1 20 find -L "${1%/}/" -maxdepth 1 -type f ! -name $'*[\t\n]*' -regextype posix-extended \
     -iregex '.*\.(jpe?g|png|gif|webp|svg)' 2>/dev/null | sort | while IFS= read -r file; do
     printf '%s\t%s\t%s\n' "$file" "$file" "${2-}"
   done
@@ -35,12 +38,15 @@ ask() {
 }
 
 case ${1-} in
-  list)
-    shift
-    for folder in "$@"; do pictures "$folder"; done
-    for folder in "$added"/*; do
-      [[ -L $folder && -d $folder ]] && pictures "$(readlink -f -- "$folder")" "${folder##*/}"
-    done
+  list) pictures "${2-}" ;;
+  added)
+    if [[ -n ${2-} ]]; then
+      pictures "$(timeout -k 1 20 readlink -f -- "$added/$2")" "$2"
+    else
+      for folder in "$added"/*; do
+        [[ ! -L $folder ]] || printf '%s\n' "${folder##*/}"
+      done
+    fi
     ;;
   add)
     folder=$(ask) || exit 1
