@@ -64,6 +64,59 @@ dressed() { # profile folder
   [ ! -e "$ROOT/refused/chrome" ]
 }
 
+@test "links of the person's own to a style stay links, also where nothing is there yet" {
+  profile "$ROOT" folder
+  mkdir -p "$HOME/dotfiles/chrome"
+  ln -s "$HOME/dotfiles/chrome" "$ROOT/folder/chrome"
+  profile "$ROOT" file
+  mkdir "$ROOT/file/chrome"
+  ln -s "$HOME/not-there/userChrome.css" "$ROOT/file/chrome/userChrome.css"
+  "$APPS/firefox" "$THEME"
+  [ -z "$(ls -A "$HOME/dotfiles/chrome")" ]
+  [ "$(readlink "$ROOT/file/chrome/userChrome.css")" = "$HOME/not-there/userChrome.css" ]
+  [ ! -e "$ROOT/folder/user.js" ]
+}
+
+@test "a user.js whose last line is a comment without its end keeps Nova's line out of the comment" {
+  profile "$ROOT" p
+  printf 'user_pref("mine", 1);\n// mine' >"$ROOT/p/user.js"
+  "$APPS/firefox" "$THEME"
+  dressed "$ROOT/p"
+  grep -qx '// mine' "$ROOT/p/user.js"
+}
+
+@test "a profile that cannot be changed does not stand in the way of the next" {
+  profile "$ROOT" last
+  mkdir -p "$SCRATCH/outside"
+  printf '[Profile7]\nName=out\nIsRelative=0\nPath=%s\n[Profile8]\nName=far\nIsRelative=0\nPath=%s\n' \
+    "$SCRATCH/outside" "$HOME/far" >>"$ROOT/profiles.ini"
+  mkdir "$HOME/far"
+  "$APPS/firefox" "$THEME"
+  [ -z "$(ls -A "$SCRATCH/outside")" ]
+  dressed "$HOME/far"
+}
+
+@test "a profile cut off half way is done the next time" {
+  profile "$ROOT" p
+  echo 'user_pref("mine", 1);' >"$ROOT/p/user.js"
+  cp -r "$ROOT" "$SCRATCH/before"
+  rm "$SCRATCH/bin/nova-home"
+  cat >"$SCRATCH/bin/nova-home" <<SH
+#!/bin/bash
+[[ \$2 != */userContent.css ]] || kill -9 \$PPID
+exec "$REPO_ROOT/src/install/bin/nova-home" "\$@"
+SH
+  chmod +x "$SCRATCH/bin/nova-home"
+  run "$APPS/firefox" "$THEME"
+  [ "$status" -ne 0 ]
+  ln -sf "$REPO_ROOT/src/install/bin/nova-home" "$SCRATCH/bin/nova-home"
+  "$APPS/firefox" "$THEME"
+  dressed "$ROOT/p"
+  [ "$(wc -l <"$ROOT/p/user.js")" -eq 2 ]
+  nova-home restore
+  diff -r "$SCRATCH/before" "$ROOT"
+}
+
 @test "what the person takes out stays out, and what they add stays in" {
   profile "$ROOT" p
   "$APPS/firefox" "$THEME"
