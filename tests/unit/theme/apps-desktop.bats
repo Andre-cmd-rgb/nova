@@ -190,7 +190,7 @@ fake_icons() {
   export DCONF_PROFILE=/nova/
   render tokyo-night
   local pair
-  for pair in '#7aa2f7 blue' '#8839ef purple' '#d7827e red' '#a7c080 green' '#e78a4e orange' '#333333 slate' '#000000 slate' '#ff00aa pink' '#ff0011 red'; do
+  for pair in '#7aa2f7 blue' '#8839ef purple' '#d7827e red' '#a7c080 green' '#e78a4e orange' '#e3a133 yellow' '#333333 slate' '#000000 slate' '#ff00aa pink' '#ff0011 red'; do
     sed -i "s/^accent = .*/accent = \"${pair% *}\"/" "$theme/colors.toml"
     : >"$SCRATCH/dconf"
     "$desktop/gtk" "$theme"

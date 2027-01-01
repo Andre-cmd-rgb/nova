@@ -64,7 +64,7 @@ if (((max - min) * 100 > max * 15)); then
     "$g") hue=$((60 * (b - r) / (max - min) + 120)) ;;
     *) hue=$((60 * (r - g) / (max - min) + 240)) ;;
   esac
-  for accent in 12:red 38:orange 65:yellow 150:green 198:teal 250:blue 295:purple 345:pink 360:red; do
+  for accent in 12:red 33:orange 65:yellow 150:green 198:teal 250:blue 295:purple 345:pink 360:red; do
     (((hue + 360) % 360 >= ${accent%:*})) || break
   done
   accent=${accent#*:}
