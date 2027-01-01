@@ -6,8 +6,8 @@ import "Model.js" as Model
 
 // The clock card's month (MonthSheet.qml): always six weeks, so that the card
 // keeps its height, with the ISO week numbers at the left. The W over them
-// switches the day weeks start on. Today is outlined and the day chosen
-// tinted; a click chooses a day, and a double click opens Nova's calendar
+// switches the day weeks start on. Today is in the accent, as in the
+// calendar, and the day chosen tinted; a click chooses a day, and a double click opens Nova's calendar
 // there, where it is on.
 Row {
   id: grid
@@ -16,9 +16,9 @@ Row {
 
   readonly property color ink: panel.ink
   readonly property int dayWidth: Style.space(52)
-  readonly property int dayHeight: Style.space(34)
+  readonly property int dayHeight: Style.space(36)
   readonly property int headHeight: Style.space(16)
-  readonly property int lineGap: Style.space(3)
+  readonly property int lineGap: Style.spacing.xxs
   // Days are named in English, as all of Nova's text is; the day weeks start
   // on is the region's custom, not a word.
   readonly property var english: Qt.locale("en_US")
@@ -129,15 +129,13 @@ Row {
         height: grid.dayHeight
         radius: Style.cornerRadius
         color: key === grid.panel.chosen && !modelData.today ? Style.hoverFillFor(grid.ink, Commons.Color.accent) : "transparent"
-        border.width: modelData.today ? Style.spacing.hairline : 0
-        border.color: Style.normalBorderFor(grid.ink, Commons.Color.accent)
 
         // Something on the day.
         Rectangle {
           visible: grid.panel.busy[cell.key] === true
           anchors.horizontalCenter: parent.horizontalCenter
           anchors.bottom: parent.bottom
-          anchors.bottomMargin: Style.space(4)
+          anchors.bottomMargin: Style.spacing.xxs
           width: Style.space(4)
           height: width
           radius: width / 2
@@ -154,14 +152,25 @@ Row {
           onDoubleTapped: grid.panel.openCalendar(cell.key)
         }
 
-        Text {
+        Rectangle {
           anchors.centerIn: parent
-          textFormat: Text.PlainText
-          text: cell.modelData.day
-          color: !cell.modelData.inMonth ? Commons.Color.quieter(grid.ink, Commons.Color.popups.background, 0.45) : cell.modelData.weekend ? Commons.Color.quieter(grid.ink, Commons.Color.popups.background, 0.69) : grid.ink
-          font.family: grid.panel.family
-          font.pixelSize: Style.font.body
-          font.bold: cell.modelData.today
+          width: Math.max(number.implicitWidth + Style.space(12), height)
+          height: Style.space(20)
+          radius: Style.cornerRadius > 0 ? height / 2 : 0
+          color: cell.modelData.today ? Commons.Color.accent : "transparent"
+
+          Text {
+            id: number
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            text: cell.modelData.day
+            color: cell.modelData.today ? Commons.Color.popups.background
+              : !cell.modelData.inMonth ? Commons.Color.quieter(grid.ink, Commons.Color.popups.background, 0.45)
+              : cell.modelData.weekend ? Commons.Color.quieter(grid.ink, Commons.Color.popups.background, 0.69) : grid.ink
+            font.family: grid.panel.family
+            font.pixelSize: Style.font.body
+            font.bold: cell.modelData.today
+          }
         }
       }
     }
