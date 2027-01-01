@@ -147,6 +147,23 @@ ago() { # seconds: the last answer is that old
   jq -e '.error == null' "$OUT"
 }
 
+@test "and without a network too, as it is finished from what was downloaded" {
+  check
+  cut_off
+  rm -r "$COMPUTER"/repos/*
+  check --refresh
+  [ "$(jq -c '[.updates[].name]' "$OUT")" = '["painter","settled"]' ]
+  jq -e '.error == null' "$OUT"
+}
+
+@test "and a package that another program's installation left half there" {
+  cut_off
+  rm "$NOVA_UPDATE_UNFINISHED"
+  check
+  [ "$(jq -c '[.updates[] | [.name, .old, .new]]' "$OUT")" = '[["painter","1:1.1-2","1:1.1-2"]]' ]
+  jq -e '.error == null' "$OUT"
+}
+
 @test "a package list spoiled on the way is fetched anew at the next look" {
   check
   echo '<html>Please sign in</html>' >"$HOME/.local/state/nova/pacman/sync/cachyos.db"

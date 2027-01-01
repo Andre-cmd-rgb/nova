@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [tour, first-hour, hyprland, plasma, update, login, pictures]
+        test: [tour, first-hour, hyprland, plasma, update, login, accidents, pictures]
     env:
       TEST: ${{ matrix.test }}
     steps:

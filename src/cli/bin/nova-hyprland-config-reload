@@ -16,10 +16,10 @@ files() {
     -type f -exec cksum {} + 2>/dev/null | sort || true
 }
 
-# An update at work, whose end runs this again. A lock an hour old was left by
-# one that died.
+# An update at work, whose end runs this again. A lock that is older than this
+# start, or than an hour, was left by one that died.
 updating() {
-  [[ -n $(find "${NOVA_PACMAN_LOCK:-/var/lib/pacman/db.lck}" -mmin -60 2>/dev/null) ]]
+  [[ -n $(find "${NOVA_PACMAN_LOCK:-/var/lib/pacman/db.lck}" -mmin -60 -newermt "$(uptime -s)" 2>/dev/null) ]]
 }
 
 seen=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/hyprland-config
