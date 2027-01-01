@@ -8,11 +8,13 @@ then draws on the processor (llvmpipe) into dumb buffers, which Hyprland and
 Plasma take. QEMU's standard VGA does not do: it has no GBM.
 """
 import base64
+import difflib
 import json
 import os
 import pathlib
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -99,9 +101,11 @@ class VM:
             "-drive", f"if=pflash,format=raw,unit=1,file={self.firmware}",
             "-drive", f"file={self.disk},if=none,id=disk,cache=unsafe,discard=unmap,detect-zeroes=unmap",
             "-device", "virtio-blk-pci,drive=disk,bootindex=1",
-            "-device", f"virtio-vga,xres={self.size[0]},yres={self.size[1]}", "-display", "none",
+            # The second screen is there once VNC asks for a size (plug_screen).
+            "-device", f"virtio-vga,id=gpu,max_outputs=2,xres={self.size[0]},yres={self.size[1]}", "-display", "none",
+            "-vnc", f"unix:{self.sockets}/screen,display=gpu,head=1",
             "-device", "virtio-tablet-pci", "-device", "virtio-rng-pci",
-            "-netdev", "user,id=net", "-device", "virtio-net-pci,netdev=net",
+            "-netdev", "user,id=net", "-device", "virtio-net-pci,netdev=net,id=cable", "-device", "qemu-xhci,id=usb",
             "-audiodev", "none,id=sound", "-device", "intel-hda", "-device", "hda-duplex,audiodev=sound",
             "-virtfs", f"local,path={self.share},mount_tag=share,security_model=none",
             "-device", "virtio-serial-pci", "-chardev", f"socket,id=agent,path={self.sockets}/agent,server=on,wait=off",
@@ -172,6 +176,46 @@ class VM:
         if self.process and self.process.poll() is None:
             self.process.kill()
             self.process.wait()
+
+    # What is plugged in
+
+    def cable(self, in_):
+        """The network's."""
+        self.command("set_link", name="cable", up=in_)
+
+    def plug_screen(self, width, height):
+        """A second one, of this size. QEMU takes that from whoever looks at it over VNC."""
+        link = socket.socket(socket.AF_UNIX)
+        link.settimeout(10)
+        link.connect(str(self.sockets / "screen"))
+        with link, link.makefile("rb") as said:
+            link.sendall(said.read(12))  # the version it speaks
+            said.read(said.read(1)[0])
+            link.sendall(b"\1")  # no password
+            if said.read(4) != bytes(4):
+                raise Failed("QEMU's VNC lets nobody in")
+            link.sendall(b"\1")
+            said.read(20)
+            said.read(struct.unpack(">I", said.read(4))[0])
+            link.sendall(struct.pack(">BxHi", 2, 1, -308))  # may change the size
+            link.sendall(struct.pack(">BxHHBxIHHHHI", 251, width, height, 1, 0, 0, 0, width, height, 0))
+            time.sleep(1)
+
+    def unplug_screen(self):
+        self.plug_screen(0, 0)
+
+    def plug_stick(self, name):
+        """A USB stick called this, with a picture on it."""
+        image = self.work / "stick.img"
+        subprocess.run(["truncate", "-s", "256M", image], check=True)
+        subprocess.run(["mkfs.vfat", "-n", name, image], check=True, capture_output=True)
+        subprocess.run(["convert", "-size", "800x500", "gradient:#7fd1c7-#27485c", self.work / "beach.jpg"], check=True)
+        subprocess.run(["mcopy", "-i", image, self.work / "beach.jpg", "::Beach.jpg"], check=True)
+        self.command("blockdev-add", **{"node-name": "stick", "driver": "raw", "file": {"driver": "file", "filename": str(image)}})
+        self.command("device_add", driver="usb-storage", id="stick", drive="stick", bus="usb.0", removable=True)
+
+    def unplug_stick(self):
+        self.command("device_del", id="stick")
 
     # Commands
 
@@ -249,10 +293,54 @@ class VM:
             self._input({"type": "btn", "data": {"down": down, "button": button}})
             time.sleep(0.05)
 
+    def drag(self, x, y, to_x, to_y):
+        self.move(x, y)
+        self._input({"type": "btn", "data": {"down": True, "button": "left"}})
+        for step in range(1, 11):
+            self.move(x + (to_x - x) * step // 10, y + (to_y - y) * step // 10)
+        self._input({"type": "btn", "data": {"down": False, "button": "left"}})
+
+    def click_on(self, text, beside=None, button="left", timeout=20):
+        """On what is written there; with beside, the one nearest to the right of that."""
+        end = time.time() + timeout
+        while not (at := self.find(text, beside)):
+            if time.time() > end:
+                raise Failed(f"{text!r} is not on the screen" + (f" beside {beside!r}" if beside else ""))
+        say(f"click: {text} at {at[0]}, {at[1]}")
+        self.click(*at, button)
+
     # Eyes
 
-    def look(self, file):
-        self.command("screendump", filename=str(file), format="png")
+    def find(self, text, beside=None):
+        """Where this is written on the screen, or None."""
+        lines = self.read()
+        places = written(lines, text)
+        if beside:
+            here = written(lines, beside)
+            places = sorted((x - here[0][0], x, y) for x, y in places if here and x > here[0][0] and abs(y - here[0][1]) < 30)
+            places = [place[1:] for place in places]
+        return places[0] if places else None
+
+    def read(self):
+        """The lines on the screen, each a list of words and the middle of each.
+        Read twice, as light text on dark and the other way round."""
+        self.look(self.work / "read.png")
+        readers = []
+        for name, how in (("as-it-is", []), ("turned", ["-negate"])):
+            file = self.work / f"read-{name}.png"
+            subprocess.run(["convert", self.work / "read.png", "-colorspace", "Gray", *how, "-resize", "250%", file], check=True)
+            readers.append(subprocess.Popen(["tesseract", file, "-", "--psm", "11", "tsv"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True))
+        lines = {}
+        for number, reader in enumerate(readers):
+            for row in reader.communicate()[0].splitlines()[1:]:
+                part = row.split("\t")
+                if len(part) == 12 and part[11].strip():
+                    left, top, width, height = (int(float(value) / 2.5) for value in part[6:10])
+                    lines.setdefault((number, *part[2:5]), []).append((part[11], left + width // 2, top + height // 2))
+        return list(lines.values())
+
+    def look(self, file, screen=0):
+        self.command("screendump", filename=str(file), format="png", device="gpu", head=screen)
 
     def still(self, timeout=15, quiet=1.0):
         """Until nothing on the screen has moved for a while. Gives up quietly: a clock or a caret may not rest."""
@@ -267,14 +355,25 @@ class VM:
             time.sleep(0.15)
         return False
 
-    def shot(self, name, still=True, timeout=15):
+    def shot(self, name, still=True, timeout=15, screen=0):
         if still:
             self.still(timeout)
         number = len(list(self.shots.glob("*.png"))) + 1
         file = self.shots / f"{number:02}-{name.lower().replace(' ', '-')}.png"
-        self.look(file)
+        self.look(file, screen)
         say(f"picture: {file.name}")
         return file
+
+
+def written(lines, text):
+    """The middle of each place where the lines say this, letters misread here and there."""
+    wanted, places = text.lower().split(), []
+    for line in lines:
+        for at in range(len(line) - len(wanted) + 1):
+            words = line[at:at + len(wanted)]
+            if difflib.SequenceMatcher(None, " ".join(wanted), " ".join(word.lower() for word, _, _ in words)).ratio() > 0.85:
+                places.append(((words[0][1] + words[-1][1]) // 2, words[0][2]))
+    return sorted(places, key=lambda place: place[1])
 
 
 def overlay(base, work):

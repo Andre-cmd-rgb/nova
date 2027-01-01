@@ -13,6 +13,7 @@
              and by the plug; then these, while somebody is logged in; then removed
   apps       beside KDE: the apps CachyOS brings, and more from its repositories (apps.py)
   flathub    the apps people get from Flathub, and Steam (apps.py)
+  first-hour  a CachyOS with no desktop, and what anybody does first with a new computer (first_hour.py)
   accidents  on a computer in use: the plug pulled in the middle of the installer and
              of an update, a full disk, a shell that cannot start, and back to a snapshot
   pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
@@ -25,6 +26,7 @@ import time
 import apps
 import beside as in_turn
 import computer
+import first_hour
 import login
 import scenes
 from computer import PASSWORD, USER, differ
@@ -658,7 +660,7 @@ def pictures(vm):
 
 TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma), "gnome": ("bare", gnome),
          "both": ("kde", in_turn.both), "apps": ("kde", apps.apps), "flathub": ("bare", apps.flathub),
-         "update": ("bare", update), "login": ("bare", login.login),
+         "update": ("bare", update), "login": ("bare", login.login), "first-hour": ("bare", first_hour.first_hour),
          "accidents": ("bare", accidents), "pictures": ("bare", pictures)}
 
 if __name__ == "__main__":
