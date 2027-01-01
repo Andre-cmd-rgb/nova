@@ -51,6 +51,9 @@ def text_login(vm, what, breaking, mending, within=25):
     vm.check(f"{what}: a text login within {within} s", "" if came and came <= within else f"after {came} s")
     vm.shot(f"{what}")
     if came:
+        prompt = vm.run(TEXT).split()[0]
+        time.sleep(3)
+        vm.check(f"{what}: the text login stays", "" if prompt in vm.run(TEXT, check=False).split() else "it was taken away again")
         vm.type(USER + "\n")
         time.sleep(1.5)
         vm.type(PASSWORD + "\n")
