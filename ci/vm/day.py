@@ -45,6 +45,16 @@ SHEET = """<svg xmlns="http://www.w3.org/2000/svg" width="595" height="842" font
 TABLE = """<svg xmlns="http://www.w3.org/2000/svg" width="900" height="500" font-family="Inter" font-size="44"><rect width="900" height="500" fill="white"/>
 <text x="60" y="120">Timetable</text><text x="60" y="230">Wednesday 10:15 Physics</text><text x="60" y="330">Thursday 08:30 Chemistry</text></svg>"""
 
+# A printer in the school's network, from CUPS's own package, which the computer
+# itself does not have yet.
+PRINTER = """
+set -e
+mkdir -p /tmp/printed /tmp/cups; chmod 777 /tmp/printed
+pacman -Swdd --noconfirm --cachedir /tmp/cups cups >/dev/null
+bsdtar -xf /tmp/cups/cups-[0-9]*.pkg.tar.zst -C /tmp/cups usr/bin/ippeveprinter
+systemd-run --quiet --unit=school-printer /tmp/cups/usr/bin/ippeveprinter -d /tmp/printed -k -p 8631 -M Northfield -m Laser 'School Printer'
+"""
+
 # A course's page, which says in its title what reached it.
 COURSE = """<!doctype html><meta charset=utf-8><title>Physics course</title>
 <style>body{font:20px sans-serif;margin:40px;max-width:640px}a{display:block;margin:16px 0}#box{border:3px dashed #888;padding:50px;margin:16px 0}img{max-width:400px}</style>
@@ -252,53 +262,46 @@ def stick(vm):
 
 
 def printer(vm):
+    vm.run(PRINTER, 120)
     menu(vm, "printer")
     time.sleep(2)
     vm.shot("printers for the first time")
-    if vm.find("Install..."):
-        vm.click_on("Install...")
+    offer = next((words for words in ("Install...", "Turn On...") if vm.find(words)), None)
+    if offer:
+        vm.click_on(offer)
         time.sleep(2)
+        vm.shot("the password for printing")
         vm.type(PASSWORD + "\n")
-        vm.wait("pacman -Q cups && ! pgrep -x pacman", 180, "CUPS")
-        time.sleep(4)
-        vm.shot("printing installed")
-        vm.type(PASSWORD + "\n")
-        time.sleep(4)
-        vm.shot("printing on")
-        vm.check("printing installed is printing on", "" if vm.ok("systemctl is-enabled cups.socket && systemctl is-active cups.socket") else "CUPS is off")
-    elif not vm.ok("command -v lpadmin"):
-        vm.run("pacman -S --noconfirm cups", 180)
-        close_all(vm)
-        menu(vm, "printer")
-        time.sleep(2)
-        vm.click(1328, 410)  # Turn On…
-        time.sleep(3)
-        vm.type(PASSWORD + "\n")
-        time.sleep(4)
-        vm.shot("printing on")
-    vm.check("a printer in the network can be seen", "" if vm.ok("systemctl is-active avahi-daemon") else
-             vm.run("systemctl status avahi-daemon.socket avahi-daemon.service --no-pager | head -20", check=False) or "no Avahi")
-    vm.run("mkdir -p /tmp/printed; chmod 777 /tmp/printed; systemctl start avahi-daemon", check=False)
-    vm.run("systemd-run --quiet --unit=school-printer ippeveprinter -d /tmp/printed -k -p 8631 'School Printer'", check=False)
-    time.sleep(5)
-    vm.click_on("Add Printer...")
-    time.sleep(8)
+        vm.wait("systemctl is-active cups.socket", 180, "printing, after one password")
+        vm.check("printing stays on", "" if vm.ok("systemctl is-enabled cups.socket") else "it is off after the next start")
+    else:
+        vm.click_on("Add Printer...")
+    vm.wait("! pgrep -f '[l]pinfo --timeout'", 40, "the look for printers")
+    time.sleep(4)
     vm.shot("the printers near")
-    vm.click_on("School Printer")
+    vm.text("lpinfo.txt", vm.me("lpinfo --timeout 15 -l -v; nova-printers discover", check=False))
+    vm.click_on("School Printer", timeout=30)
     time.sleep(3)
     vm.shot("the school's printer picked")
     vm.click_on("Add", beside="Cancel")
-    time.sleep(6)
+    vm.wait("lpstat -a | grep .", 40, "the printer to be added")
+    time.sleep(3)
     vm.shot("the school's printer added")
     close_all(vm)
     menu(vm, "exercise sheet")
     opened(vm, "Exercise sheet")
     time.sleep(3)
-    vm.key("ctrl+p", 3)
+    vm.key("ctrl+p", 4)
     vm.shot("printing the sheet")
-    vm.key("enter", 8)
-    vm.shot("the sheet printed")
-    vm.check("the sheet reaches the printer", "" if vm.ok("ls /tmp/printed/* | grep .") else vm.run("lpstat -t", check=False))
+    vm.click_on("School_Printer")
+    time.sleep(2)
+    vm.shot("the school's printer chosen")
+    vm.click_on("Print", beside="Cancel")
+    try:
+        vm.wait("ls /tmp/printed/* | grep . && ! lpstat -o | grep .", 60, "the sheet at the printer")
+    finally:
+        vm.shot("the sheet printed")
+        vm.text("printed.txt", vm.run("lpstat -t; ls -l /tmp/printed; file /tmp/printed/*; tail -n 40 /var/log/cups/error_log", check=False))
 
 
 # ------------------------------------------------------------------- evening
@@ -337,12 +340,12 @@ def at_the_projector(vm):
             raise Failed(f"{choice!r} is not on the screen")
         vm.click(at[0] // 2, at[1])
         time.sleep(1)
-    time.sleep(3)
-    vm.shot("mirrored")
+    # It goes back by itself 15 s after, unless it is kept.
+    vm.shot("mirrored", still=False)
+    vm.click_on("Keep")
+    time.sleep(18)
+    vm.shot("mirrored and kept")
     vm.shot("the projector mirrored", screen=1)
-    if vm.find("Keep"):
-        vm.click_on("Keep")
-    time.sleep(1)
     vm.check("the projector shows the same", "" if vm.me("hyprctl -j monitors all | jq -r '.[] | select(.name == \"Virtual-2\") | .mirrorOf'").strip() not in ("none", "") else vm.me("hyprctl monitors all"))
 
 
@@ -518,6 +521,9 @@ def next_day(vm):
     vm.press("Files", 3)
     vm.key("super+1", 0.5)
     was = sorted(kind for kind, _ in windows(vm))
+    vm.me("setsid -f nova-timer --over '10 minutes' '' >/dev/null 2>&1")
+    time.sleep(2)
+    vm.shot("time is up", still=False)
     vm.press("System menu", 1)
     vm.type("log out")
     time.sleep(0.8)
@@ -527,6 +533,7 @@ def next_day(vm):
     vm.log_in()
     time.sleep(12)
     vm.shot("the next day")
+    vm.check("what was not closed yesterday is not back", "" if not vm.find("Time is up") else "the timer of yesterday is up")
     vm.text("windows.txt", f"before: {was}\nafter: {sorted(kind for kind, _ in windows(vm))}\n")
 
 
