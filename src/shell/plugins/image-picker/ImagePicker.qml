@@ -392,7 +392,7 @@ Item {
     // everywhere in the shell. Tab walks on to the card's buttons.
     Item {
       id: page
-      anchors.centerIn: parent
+      y: card.sharp((parent.height - height) / 2)
       width: parent.width
       height: selector.expandedHeight + Style.space(20) + card.height
       Keys.onPressed: event => {
@@ -430,17 +430,17 @@ Item {
 
       BorderSurface {
         id: card
-        anchors.bottom: parent.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
+        x: sharp((parent.width - width) / 2)
+        y: sharp(parent.height - height)
         // The words beside the controls, or over them where there is no room
         // for both (large text, a small screen).
         readonly property real most: parent.width - Style.space(32)
         readonly property real inside: most - inset.left - inset.right
         readonly property bool stacked: controls.width > 0 && words.width + Style.space(28) + controls.width > inside
         readonly property bool beside: controls.width > 0 && !stacked
-        width: Math.min(most, Math.max(selector.expandedWidth - 2 * selector.lean,
-          (stacked ? Math.max(words.width, controls.width) : words.width + controls.width) + Style.space(60)))
-        height: (stacked ? words.height + Style.spacing.panelGap + controls.height : Math.max(words.height, controls.height)) + inset.top + inset.bottom
+        width: sharp(Math.min(most, Math.max(selector.expandedWidth - 2 * selector.lean,
+          (stacked ? Math.max(words.width, controls.width) : words.width + controls.width) + Style.space(60))))
+        height: sharp((stacked ? words.height + Style.spacing.panelGap + controls.height : Math.max(words.height, controls.height)) + inset.top + inset.bottom)
         padding: Style.spacing.popupPadding
         radius: Style.cornerRadius
         color: Commons.Color.popups.background
@@ -451,8 +451,8 @@ Item {
         Column {
           id: words
           // In the middle where there is nothing beside it.
-          x: card.beside ? card.inset.left : (card.width - width) / 2
-          y: card.stacked ? card.inset.top : (card.height - height) / 2
+          x: card.sharp(card.beside ? card.inset.left : (card.width - width) / 2)
+          y: card.sharp(card.stacked ? card.inset.top : (card.height - height) / 2)
           width: Math.min(Style.space(260), card.inside)
           spacing: Style.spacing.xxs
 
@@ -482,8 +482,8 @@ Item {
 
         Row {
           id: controls
-          x: card.stacked ? (card.width - width) / 2 : card.width - card.inset.right - width
-          y: card.stacked ? card.height - card.inset.bottom - height : (card.height - height) / 2
+          x: card.sharp(card.stacked ? (card.width - width) / 2 : card.width - card.inset.right - width)
+          y: card.sharp(card.stacked ? card.height - card.inset.bottom - height : (card.height - height) / 2)
           spacing: Style.spacing.panelGap
 
           // The colours the picture gives the theme, on its background, where

@@ -452,8 +452,8 @@ Item {
           room: face.width - 2 * Style.space(24)
           visible: frame.inFocus
           opacity: capture.from ? 0 : 1
-          x: Math.round((face.width - width) / 2)
-          y: Math.round(face.height - height - Style.space(48))
+          x: sharp((face.width - width) / 2)
+          y: sharp(face.height - height - Style.space(48))
 
           Behavior on opacity {
             NumberAnimation { duration: Style.motion.quick }
