@@ -188,8 +188,11 @@ Item {
     else if (control && event.key === Qt.Key_V) paste()
     else if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false
     else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.text === "=") tap("=")
-    else if (event.key === Qt.Key_Escape) dismiss()
-    else if (event.key === Qt.Key_Backspace) tap("⌫")
+    else if (event.key === Qt.Key_Escape) {
+      focusKeys()
+      dismiss() // last, as the window may be gone after it
+      return true
+    } else if (event.key === Qt.Key_Backspace) tap("⌫")
     else if (event.key === Qt.Key_Delete) tap("C")
     else if (event.key === Qt.Key_Up) walk(1)
     else if (event.key === Qt.Key_Down) walk(-1)

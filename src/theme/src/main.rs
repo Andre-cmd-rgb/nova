@@ -91,11 +91,13 @@ fn main() -> ExitCode {
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
+            // The shell may be gone, which read this: eprintln! would panic.
+            let mut err = io::stderr();
             if !e.message.is_empty() {
-                eprintln!("nova-theme: {}", e.message);
+                let _ = writeln!(err, "nova-theme: {}", e.message);
             }
             if e.usage {
-                eprint!("{USAGE}");
+                let _ = write!(err, "{USAGE}");
             }
             ExitCode::from(if e.usage { 2 } else { 1 })
         }

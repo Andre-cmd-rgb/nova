@@ -44,7 +44,7 @@ pub mod url;
 pub mod xml;
 pub mod zone;
 
-use std::io::BufRead;
+use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::OnceLock;
@@ -544,7 +544,7 @@ fn cmd_add() -> Result<(), SyncError> {
     }
     let calendars = calendars?;
     let added = [("account", account), ("calendars", Json::Array(calendars))];
-    println!("{}", json::write(&object(added)));
+    say(&json::write(&object(added)));
     Ok(())
 }
 
@@ -579,7 +579,7 @@ fn cmd_subscribe() -> Result<(), SyncError> {
     })
     .inspect_err(|_| secret_clear(&id))?;
     keep_feed(&calendar, &feed)?;
-    println!("{}", json::write(&object([("calendar", calendar)])));
+    say(&json::write(&object([("calendar", calendar)])));
     Ok(())
 }
 
@@ -707,7 +707,7 @@ fn cmd_zones(names: &[&str]) {
     let mut zones = ical::new_calendar();
     let known = names.iter().filter_map(|name| zone::vtimezone(name));
     zones.children.extend(known);
-    print!("{}", ical::serialize(&[zones]));
+    let _ = write!(std::io::stdout(), "{}", ical::serialize(&[zones]));
 }
 
 const USAGE: &str =
@@ -732,12 +732,17 @@ fn run(args: &[&str], pairs: &[String]) -> Result<u8, SyncError> {
     Ok(0)
 }
 
+/// To the shell, which may be gone: println! would panic.
+fn say(words: &str) {
+    let _ = writeln!(std::io::stdout(), "{words}");
+}
+
 /// The program: its arguments run, its exit status.
 pub fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let code = run(&words, &args).unwrap_or_else(|e| {
-        eprintln!("{}", e.words);
+        let _ = writeln!(std::io::stderr(), "{}", e.words);
         match e.kind {
             Kind::Signin => 3,
             Kind::Offline => 4,

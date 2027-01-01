@@ -87,3 +87,11 @@ registered() {
   [ "$(binds media.lua | wc -l)" -gt 22 ]
   [ -z "$(binds media.lua | cut -f3 | grep -vx locked)" ]
 }
+
+@test "a laptop's other Fn keys do something: the star, displays, Wi-Fi, notifications and screenshot" {
+  local key keys
+  keys=$(binds | cut -f1)
+  for key in XF86Favorites XF86Display XF86WLAN XF86RFKill XF86NotificationCenter XF86SelectiveScreenshot; do
+    grep -qx "$key" <<<"$keys" || { echo "nothing on $key"; false; }
+  done
+}

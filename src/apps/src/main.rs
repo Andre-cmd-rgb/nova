@@ -9,6 +9,7 @@ mod json;
 mod sources;
 mod xml;
 
+use std::io::Write;
 use std::process::ExitCode;
 
 use nova_sd::Folder;
@@ -37,11 +38,12 @@ fn main() -> ExitCode {
     };
     match run(force) {
         Ok(path) => {
-            println!("{path}");
+            // The shell may be gone, which read this: println! would panic.
+            let _ = writeln!(std::io::stdout(), "{path}");
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("nova-apps-catalog: {e}");
+            let _ = writeln!(std::io::stderr(), "nova-apps-catalog: {e}");
             ExitCode::FAILURE
         }
     }

@@ -79,7 +79,8 @@ fn main() -> ExitCode {
 
 fn said(done: io::Result<()>) -> ExitCode {
     if let Err(why) = done {
-        eprintln!("nova-battery: {why}");
+        // The shell may be gone, which read this: eprintln! would panic.
+        let _ = writeln!(io::stderr(), "nova-battery: {why}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
