@@ -30,7 +30,7 @@ ShellRoot {
     function connect() { connects++ }
     function connectWithPsk(psk) { psks++ }
     function disconnect() {}
-    function forget() {}
+    function forget() { known = false }
   }
 
   FakeNetwork { id: corp; name: "corp"; known: true; security: WifiSecurityType.Wpa2Eap; signalStrength: 0.9 }
@@ -51,6 +51,8 @@ ShellRoot {
     id: networking
     property var devices: ({ values: [radio] })
     property bool wifiEnabled: true
+    property bool wifiHardwareEnabled: true
+    property int backend: NetworkBackendType.NetworkManager
   }
 
   Item { id: stage; width: 700; height: 900 }
@@ -89,6 +91,22 @@ ShellRoot {
     test.button(test.row(view, "home"), "Join").clicked()
     const field = test.all(stage, item => item.echoMode !== undefined)[0]
     test.same([test.words(stage).indexOf("Password for home") >= 0, field.focus, home.connects], [true, true, 1], "a network that is new asks for its password at once")
+    field.text = "horse"
+    field.accepted()
+    test.same([home.psks, test.words(stage).indexOf("At least 8 characters") >= 0], [0, true], "one too short to be any is not tried")
+
+    const row = test.row(view, "eduroam")
+    field.text = "wrong horse"
+    field.accepted()
+    home.known = true
+    view.sync()
+    test.button(stage, "Cancel").clicked()
+    view.sync()
+    test.same([view.askingSsid, view.busyKind, home.known, test.row(view, "home").detail], ["", "", false, ""], "put away while it joins, nothing waits and the network is as new as before")
+    test.button(test.row(view, "home"), "Join").clicked()
+    test.same(test.row(view, "eduroam") === row, true, "the rows that stay are not made again, which would take the keys from them")
+
+    home.psks = 0
     field.text = "correct horse"
     field.accepted()
     test.same([home.psks, field.enabled, test.words(stage).indexOf("Connecting…") >= 0], [1, false, true], "which goes to it, and the sheet waits")
@@ -102,6 +120,13 @@ ShellRoot {
 
     networking.wifiEnabled = false
     test.same(test.labels(view), ["Wi-Fi"], "with the radio off, its switch alone")
+    networking.wifiEnabled = true
+    networking.wifiHardwareEnabled = false
+    const radioRow = test.row(view, "Wi-Fi")
+    test.same([test.labels(view), radioRow.checked, radioRow.enabled, radioRow.detail], [["Wi-Fi"], false, false, "Wi-Fi is turned off by a switch or a key on this computer."], "turned off by a key, which the switch cannot undo, it says so")
+    networking.wifiHardwareEnabled = true
+    networking.backend = NetworkBackendType.None
+    test.same([test.labels(view), radioRow.enabled, /^NetworkManager is not running/.test(radioRow.detail)], [["Wi-Fi"], false, true], "and without NetworkManager")
     test.done()
   }
 }

@@ -1,9 +1,11 @@
 import QtQuick
+import Quickshell
 import Quickshell.Networking
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "../../Commons/Wifi.js" as Wifi
+import "../panels/network/Model.js" as Menu
 
 // Wi-Fi: the radio, the network it is on, the others in reach, and the
 // connection's details (NetworkView). The bar's menu lists the same
@@ -23,7 +25,9 @@ Column {
   readonly property var devices: networking.devices ? networking.devices.values.filter(one => one && one.type === DeviceType.Wifi) : []
   readonly property var device: devices.find(one => one.connected) || devices[0] || null
   readonly property var networkObjects: device && device.networks ? device.networks.values : []
-  readonly property bool radioOn: networking.wifiEnabled
+  readonly property bool missing: networking.backend === NetworkBackendType.None
+  readonly property bool blocked: networking.wifiHardwareEnabled === false
+  readonly property bool radioOn: networking.wifiEnabled && !missing && !blocked
 
   // Plain values by name, never the networks themselves (Wifi.networkRow
   // says why); and the names as the lists have them. A list changes only as
@@ -42,6 +46,9 @@ Column {
   property string failure: ""
   // The network whose password is asked for.
   property string askingSsid: ""
+  // One joined for the first time: NetworkManager keeps its password from
+  // the first try, right or wrong.
+  property string freshSsid: ""
 
   readonly property var reasons: ({
     NoSecrets: ConnectionFailReason.NoSecrets,
@@ -53,7 +60,10 @@ Column {
   readonly property string toTheMenu: "Join this one from the bar's Wi-Fi menu"
 
   Component.onCompleted: { scan(); sync() }
-  Component.onDestruction: if (scanner) scanner.scannerEnabled = false
+  Component.onDestruction: {
+    if (scanner) scanner.scannerEnabled = false
+    if (busyKind === "") putAway()
+  }
   onDeviceChanged: { scan(); sync() }
   onNetworkObjectsChanged: sync()
 
@@ -126,9 +136,19 @@ Column {
       failure = reason
     } else if (busyKind === "connect") {
       askingSsid = ""
+      freshSsid = ""
     }
     busySsid = ""
     busyKind = ""
+  }
+
+  // The password is not given after all: the join ends, and a network that
+  // was new is so again.
+  function putAway() {
+    const network = freshSsid !== "" ? networkFor(freshSsid) : null
+    if (busyKind === "connect" && busySsid === askingSsid) finish("")
+    askingSsid = freshSsid = failedSsid = failure = ""
+    if (network && network.known && !network.connected) network.forget()
   }
 
   function join(ssid) {
@@ -136,6 +156,9 @@ Column {
     if (row.enterprise && !row.known) {
       failedSsid = ssid
       failure = toTheMenu
+    } else if (!row.known && (row.security === WifiSecurityType.StaticWep || row.security === WifiSecurityType.DynamicWep)) {
+      failedSsid = ssid
+      failure = "WEP is not supported"
     } else if (row.secured && !row.known) {
       failedSsid = ""
       failure = ""
@@ -213,11 +236,13 @@ Column {
     Toggle {
       width: parent.width
       label: "Wi-Fi"
+      detail: root.missing || root.blocked ? Menu.emptyText({ service: !root.missing, blocked: root.blocked }) : ""
+      enabled: !root.missing && !root.blocked
       checked: root.radioOn
       onClicked: root.networking.wifiEnabled = !root.networking.wifiEnabled
     }
     Repeater {
-      model: root.radioOn ? root.current : []
+      model: ScriptModel { values: root.radioOn ? root.current : [] }
       Network {}
     }
   }
@@ -236,7 +261,7 @@ Column {
     title: "KNOWN NETWORKS"
     visible: root.radioOn && root.known.length > 0
     Repeater {
-      model: root.known
+      model: ScriptModel { values: root.known }
       Network {}
     }
   }
@@ -245,7 +270,7 @@ Column {
     title: "OTHER NETWORKS"
     visible: root.radioOn
     Repeater {
-      model: root.others
+      model: ScriptModel { values: root.others }
       Network {}
     }
     Line {
@@ -268,10 +293,19 @@ Column {
     }
     // Typed again after a refusal, over the one that was wrong.
     onJoiningChanged: if (!joining && opened) { password.forceActiveFocus(); password.selectAll() }
-    onCanceled: root.askingSsid = ""
+    onCanceled: root.putAway()
 
     function join() {
-      if (password.text !== "") root.start("connect", root.askingSsid, network => network.connectWithPsk(password.text))
+      const row = root.rows[root.askingSsid] || {}
+      if (password.text === "") return
+      const fault = Menu.passwordFault(password.text, row.security === WifiSecurityType.Sae)
+      if (fault !== "") {
+        root.failedSsid = root.askingSsid
+        root.failure = fault
+        return
+      }
+      if (!row.known) root.freshSsid = root.askingSsid
+      root.start("connect", root.askingSsid, network => network.connectWithPsk(password.text))
     }
 
     Text {
@@ -306,7 +340,7 @@ Column {
     Row {
       anchors.right: parent.right
       spacing: Style.space(8)
-      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: root.askingSsid = "" }
+      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: root.putAway() }
       Button {
         text: "Join"
         bordered: true
