@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Ui
@@ -38,6 +39,21 @@ Column {
     run(["nova-input", "layouts"].concat(next), null)
   }
 
+  // The layout at <index> moved <step> places, or taken out with a step of 0.
+  // Done <byKeys>, they stay on its row, or go to the one after, on a button
+  // that is on.
+  function change(index, step, byKeys) {
+    const next = Model.after(layouts, index, step, nonLatin)
+    if (!next) return
+    const name = layouts[index]
+    setLayouts(next)
+    if (!byKeys) return
+    const row = chosen.itemAt(step === 0 ? Math.min(index, chosen.count - 1) : layouts.indexOf(name))
+    const buttons = row ? [row.movers.find(one => one.step === step)].concat(row.movers) : []
+    const to = buttons.find(one => one.enabled && one.visible) || add
+    to.forceActiveFocus()
+  }
+
   onInfoChanged: if (sent && JSON.stringify(info.layouts || []) === JSON.stringify(sent)) sent = null
 
   Timer {
@@ -58,6 +74,19 @@ Column {
     property string path: ""
     width: parent ? parent.width : 0
     onClicked: root.run(["nova-input"].concat(argv, checked ? "off" : "on"), { [path]: !checked })
+  }
+
+  // Moves the layout at <index> <step> places, or takes it out; off where that
+  // changes nothing.
+  component Mover: Button {
+    property int index: 0
+    property int step: 0
+    anchors.verticalCenter: parent.verticalCenter
+    bordered: true
+    tabStop: true
+    enabled: Model.after(root.layouts, index, step, root.nonLatin) !== null
+    opacity: enabled ? 1 : 0.4
+    onClicked: root.change(index, step, _ringed)
   }
 
   component Speed: Line {
@@ -83,43 +112,23 @@ Column {
     title: "KEYBOARD LAYOUTS"
 
     Repeater {
-      model: root.layouts
+      id: chosen
+      // By name, so that a row moved stays the same row.
+      model: ScriptModel { values: root.layouts }
       delegate: Line {
         id: row
         required property string modelData
         required property int index
+        readonly property var movers: [up, down, out]
         label: Model.nameOf(root.known, modelData)
+        detail: root.layouts.length > 1 && !out.enabled ? "Stays for Nova’s keys, which need Latin letters" : ""
 
         Row {
           spacing: Style.space(8)
           visible: root.layouts.length > 1
-          Button {
-            anchors.verticalCenter: parent.verticalCenter
-            iconText: "\u{F0143}"
-            tooltipText: "Move up"
-            bordered: true
-            tabStop: true
-            enabled: row.index > 0
-            opacity: enabled ? 1 : 0.4
-            onClicked: root.setLayouts(Model.moved(root.layouts, row.index, -1))
-          }
-          Button {
-            anchors.verticalCenter: parent.verticalCenter
-            iconText: "\u{F0140}"
-            tooltipText: "Move down"
-            bordered: true
-            tabStop: true
-            enabled: row.index < root.layouts.length - 1
-            opacity: enabled ? 1 : 0.4
-            onClicked: root.setLayouts(Model.moved(root.layouts, row.index, 1))
-          }
-          Button {
-            anchors.verticalCenter: parent.verticalCenter
-            text: "Remove"
-            bordered: true
-            tabStop: true
-            onClicked: root.setLayouts(Model.moved(root.layouts, row.index, 0))
-          }
+          Mover { id: up; index: row.index; step: -1; iconText: "\u{F0143}"; tooltipText: "Move up" }
+          Mover { id: down; index: row.index; step: 1; iconText: "\u{F0140}"; tooltipText: "Move down" }
+          Mover { id: out; index: row.index; text: "Remove" }
         }
       }
     }
@@ -136,6 +145,7 @@ Column {
 
     // xkb takes four at most.
     footer: Button {
+      id: add
       anchors.right: parent.right
       text: "Add Layout…"
       bordered: true

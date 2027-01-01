@@ -99,11 +99,11 @@ calls() { sed -E 's/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/U/g; s/ $//' "$CAL
   run enterprise new eduroam wlan0 uni.it
   [ "$status" -eq 0 ]
   [ "$(calls 'connection modify' | head -n 1)" = "nmcli connection modify --temporary uuid U 802-1x.anonymous-identity ''" ]
-  # Turned away again, it is the identity or the password.
+  # Turned away again, it was not for the password.
   rm "$SCRATCH/tries"
   cp "$SCRATCH/try.1" "$SCRATCH/try.2"
   run enterprise new eduroam wlan0 uni.it
-  [ "$status" -eq 11 ]
+  [ "$status" -eq 13 ]
 }
 
 @test "without the check only as asked, and with no server named" {

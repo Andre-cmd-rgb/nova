@@ -41,7 +41,7 @@ EOF
   # Both run the rest of their words.
   printf '#!/bin/bash\nwhile [[ $1 != -- ]]; do shift; done; shift; exec "$@"\n' >"$SCRATCH/bin/systemd-run"
   cp "$SCRATCH/bin/systemd-run" "$SCRATCH/bin/systemd-inhibit"
-  printf '#!/bin/bash\necho "flatpak $*" >>"$CALLS"\n' >"$SCRATCH/bin/flatpak"
+  printf '#!/bin/bash\necho "flatpak $*" >>"$CALLS"\numask >"$SCRATCH/umask"\n' >"$SCRATCH/bin/flatpak"
   chmod +x "$SCRATCH"/bin/*
   export PATH=$SCRATCH/bin:$PATH
 }
@@ -62,6 +62,15 @@ teardown() { teardown_scratch; }
   run "$APPLY" install gimp
   [ "$status" -eq 0 ]
   grep -qx '@[1-9][0-9]*' <<<"$output"
+}
+
+@test "install: cancelled, nothing is left behind once pacman is through" {
+  echo 2 >"$SCRATCH/slow"
+  setsid "$APPLY" install gimp >"$SCRATCH/said" 2>&1 3>&- &
+  for _ in {1..50}; do [[ ! -s $SCRATCH/said ]] || break; sleep 0.1; done
+  kill "$!"
+  for _ in {1..60}; do pgrep -s "$!" >/dev/null || break; sleep 0.1; done
+  fails pgrep -s "$!" -a
 }
 
 @test "install: a game's 32-bit graphics driver is this computer's, not the first by name" {
@@ -136,8 +145,12 @@ teardown() { teardown_scratch; }
 }
 
 @test "setup: what is missing of Flatpak and the list of apps, and Flathub" {
+  umask 0
   run "$APPLY" setup
+  umask 022
   [ "$status" -eq 0 ]
+  # What root writes here is not for all to change.
+  [ "$(cat "$SCRATCH/umask")" = 0022 ]
   grep -qx 'pacman --noconfirm -S --needed -- flatpak archlinux-appstream-data' "$CALLS"
   grep -q '^flatpak remote-add --system --if-not-exists flathub ' "$CALLS"
   echo flatpak >>"$SCRATCH/have"

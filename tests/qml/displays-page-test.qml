@@ -81,6 +81,10 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(begin)
 
   function begin() {
+    const none = all(view, item => item.text === "No displays found")[0]
+    const unread = none.visible
+    view.info = { displays: [] }
+    same([unread, none.visible], [false, true], "no displays are found only once they are read")
     view.info = listing()
     waiter.when(() => box("DP-2") && box("DP-2").glides && box("DP-2").width > 20, "the displays are drawn", dragging)
   }
@@ -125,7 +129,26 @@ ShellRoot {
     hand.keyClick(Qt.Key_Down)
     hand.keyClick(Qt.Key_Right)
     same(sent, ["arrange eDP-1=0x0 DP-2=0x1200", "keep"], "the arrow keys move it, and not to where it is")
-    waiter.when(() => box("eDP-1").x < box("DP-2").x, "the boxes are where the listing has them", settings)
+    waiter.when(() => box("eDP-1").x < box("DP-2").x, "the boxes are where the listing has them", unplugged)
+  }
+
+  function unplugged() {
+    const three = listing({ arrange: true })
+    three.displays.push(Object.assign({}, three.displays[1], { name: "HDMI-A-1", label: "LG TV", x: 4480 }))
+    view.info = three
+    waiter.when(() => box("HDMI-A-1") && box("HDMI-A-1").glides, "a third is drawn", () => {
+      const tv = box("HDMI-A-1")
+      const desk = tv.parent
+      const from = Qt.point(tv.x + tv.width / 2, tv.y + tv.height / 2)
+      hand.mousePress(desk, from.x, from.y)
+      hand.mouseMove(desk, from.x - 10, from.y)
+      hand.mouseMove(desk, from.x - 40, from.y)
+      same(desk.held, "HDMI-A-1", "held")
+      view.info = listing({ arrange: true })
+      same([desk.held, desk.still, desk.landing], ["", null, null], "one unplugged while it is held is let go, and the others are drawn as they are")
+      hand.mouseRelease(desk, from.x - 40, from.y)
+      waiter.when(() => box("eDP-1").x < box("DP-2").x, "they are where the listing has them", settings)
+    })
   }
 
   function settings() {

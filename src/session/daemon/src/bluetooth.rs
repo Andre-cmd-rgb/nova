@@ -6,9 +6,11 @@
 //! a keyboard, a PIN. Nova's agent is here, and is there only while
 //! nova-bluetooth-device pairs: it writes $XDG_RUNTIME_DIR/nova/bluetooth-pairing,
 //! the session it is in and the device's address, and removes it when it is
-//! done. BlueZ keeps the adapter pairable for as long as any agent is
-//! registered, so one left there would let any device in range ask; and
-//! this one answers for the device picked alone, and turns any other down.
+//! done; the agent removes it first when the pairing is turned down on the
+//! card, which tells that tool so. BlueZ keeps the adapter pairable for as
+//! long as any agent is registered, so one left there would let any device in
+//! range ask; and this one answers for the device picked alone, and turns any
+//! other down.
 //! Two and a half minutes after it came, it goes, file or no file.
 //!
 //! The device picked asks on the card (prompt.rs), in plain words:
@@ -152,36 +154,43 @@ impl Question {
     }
 }
 
+/// Why a question got no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum No {
+    /// Turned down on the card (a code shown: Cancel).
+    Said,
+    /// There was no card to ask on.
+    Unasked,
+}
+
 /// How a question went, for the duty to answer BlueZ with.
 struct Outcome {
     call: u64,
     device: String,
-    /// What BlueZ is answered with; an error for no (and for a code shown,
-    /// Cancel).
-    answer: Result<Vec<Value>, ()>,
+    answer: Result<Vec<Value>, No>,
 }
 
-/// The answer to <question>, from the card; an error for no.
+/// The answer to <question>, from the card.
 fn answer_on_card(
     ctx: &Context,
     asking: &Hold,
     name: &str,
     question: &Question,
-) -> Result<Vec<Value>, ()> {
+) -> Result<Vec<Value>, No> {
     let mut dialog = Dialog::open(ctx, &question.ask(name))
         .inspect_err(|e| say!(DUTY, "no card to ask on ({e})"))
-        .map_err(|_| ())?;
+        .map_err(|_| No::Unasked)?;
     if asking.ended(Some(&dialog)) {
-        return Err(());
+        return Err(No::Unasked);
     }
     loop {
-        let typed = dialog.answer().ok_or(())?;
+        let typed = dialog.answer().ok_or(No::Said)?;
         match question.reply(typed) {
             Some(reply) => {
                 dialog.done();
                 return Ok(reply);
             }
-            None => dialog.wrong(question.wrong()).map_err(|_| ())?,
+            None => dialog.wrong(question.wrong()).map_err(|_| No::Unasked)?,
         }
     }
 }
@@ -466,11 +475,15 @@ impl Agent<'_> {
     }
 
     fn answered(&mut self, outcome: Outcome) {
+        // Before BlueZ hears of it, and so nova-bluetooth-device.
+        if outcome.answer == Err(No::Said) && switched_to(self.ctx) == self.picked() {
+            let _ = fs::remove_file(self.ctx.runtime.join(SWITCH));
+        }
         match self.kept.remove(&outcome.call) {
             Some(kept) => {
                 let answer = outcome
                     .answer
-                    .map_err(|()| Error::bus(REJECTED, "turned down"));
+                    .map_err(|_| Error::bus(REJECTED, "turned down"));
                 if let Err(e) = kept.reply(answer) {
                     say!(DUTY, "could not answer BlueZ: {e}");
                 }
@@ -790,6 +803,7 @@ mod tests {
                 Some(r#"{"code":"042913"}"#),
                 Some(r#"{"pin":"0000"}"#),
                 Some("cancel"),
+                Some("cancel"),
             ],
         );
         let (service, log) = bluez(&private.address);
@@ -905,11 +919,56 @@ mod tests {
         );
         assert!(shown[0].contains(r#""accept":"""#));
 
-        // The pairing over: the agent goes.
-        std::fs::remove_file(ctx.runtime.join(SWITCH)).unwrap();
+        // The switch goes with it, which says that the person turned it down,
+        // and with the switch the agent.
+        assert!(!ctx.runtime.join(SWITCH).exists());
+        let count = |line: &str| heard(&log).iter().filter(|l| *l == line).count();
         wait_until("the agent gone", || {
-            has(&log, "UnregisterAgent /org/nova/BluetoothAgent")
+            count("UnregisterAgent /org/nova/BluetoothAgent") == 1
         });
+
+        // So does a no to a code to compare.
+        pick(&ctx, "AA:BB:CC:DD:EE:01");
+        wait_until("the agent again", || {
+            count("RequestDefaultAgent /org/nova/BluetoothAgent") == 2
+        });
+        ask(
+            &service,
+            "RequestConfirmation",
+            vec![Value::path(PIXEL), Value::Uint32(4321)],
+        );
+        wait_until("the no", || {
+            count("RequestConfirmation error org.bluez.Error.Rejected") == 2
+        });
+        assert!(!ctx.runtime.join(SWITCH).exists());
+        // The tool done, its switch gone.
+        wait_until("the agent gone again", || {
+            count("UnregisterAgent /org/nova/BluetoothAgent") == 2
+        });
+    }
+
+    #[test]
+    fn with_no_card_to_ask_on_nobody_turned_the_pairing_down() {
+        let Some(private) = PrivateBus::start() else {
+            return;
+        };
+        let dir = scratch("pairing");
+        let ctx = context(&dir);
+        let (service, log) = bluez(&private.address);
+        let _duty = duty(&private.address, &ctx, serve);
+        pick(&ctx, "AA:BB:CC:DD:EE:01");
+        wait_until("the agent", || {
+            has(&log, "RequestDefaultAgent /org/nova/BluetoothAgent")
+        });
+        ask(
+            &service,
+            "RequestConfirmation",
+            vec![Value::path(PIXEL), Value::Uint32(4321)],
+        );
+        wait_until("the no", || {
+            has(&log, "RequestConfirmation error org.bluez.Error.Rejected")
+        });
+        assert!(ctx.runtime.join(SWITCH).exists());
     }
 
     fn service_agent(service: &Service) -> String {

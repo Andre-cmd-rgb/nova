@@ -37,6 +37,7 @@ depends=(
   pipewire
   pipewire-pulse
   wireplumber
+  sound-theme-freedesktop # Settings' test sound
   rtkit
   libpulse # pactl
   networkmanager

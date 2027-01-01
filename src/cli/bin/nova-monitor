@@ -61,7 +61,7 @@ JQ_LIB='
       then [.] | implode
       elif . < 128 then "\\" + ("00" + tostring | .[-3:])
       else "\\u{" + hex + "}" end] | join("")) + "\"";
-  def valid: (.mode | type == "string" and test("^([0-9]{2,5}x[0-9]{2,5}@[0-9]{1,3}([.][0-9]{1,3})?|preferred)$"))
+  def valid: (.mode | type == "string" and test("^([0-9]{2,5}x[0-9]{2,5}@[0-9]{1,4}([.][0-9]{1,3})?|preferred)$"))
     and (.position | . == null or (type == "string" and test("^(-?[0-9]{1,5}x-?[0-9]{1,5}|auto)$")))
     and ((.scale | type == "number" and . > 0 and . <= 4) or .scale == "auto")
     and (.transform | type == "number" and . >= 0 and . <= 3 and floor == .);
@@ -108,13 +108,20 @@ key_of() { # <live json> <name>
 }
 
 saved() {
-  if [[ -f $PENDING ]] && jq -e '.candidate | type == "object"' "$PENDING" >/dev/null 2>&1; then
-    jq -c .candidate "$PENDING"
-  elif [[ -f $SAVED ]] && jq -e 'type == "object"' "$SAVED" >/dev/null 2>&1; then
-    jq -c . "$SAVED"
-  else
-    echo '{}'
-  fi
+  jq -ce '.candidate | objects' "$PENDING" 2>/dev/null || kept
+}
+
+# What was kept; nothing for a file a power cut left empty or cut short.
+kept() {
+  local all
+  all=$(jq -ce 'objects' "$SAVED" 2>/dev/null) || all='{}'
+  printf '%s\n' "$all"
+}
+
+# When a display's rate follows what it shows, where nothing was chosen for it:
+# Hyprland's misc:vrr as it is, Nova's 3 where it does not say.
+vrr_default() {
+  hyprctl getoption misc:vrr -j 2>/dev/null | jq -e '.int | numbers' 2>/dev/null || echo 3
 }
 
 # Every display, with what Settings offers for each: its resolutions, the
@@ -128,7 +135,8 @@ cmd_list() {
     [[ ! -f $PENDING ]] || echo "A change waits to be kept: nova monitor keep, or nova monitor revert."
     return 0
   fi
-  jq -c --argjson saved "$(saved)" --argjson pending "$(jq -c '{until}' "$PENDING" 2>/dev/null || echo null)" "$JQ_LIB"'
+  jq -c --argjson saved "$(saved)" --argjson pending "$(jq -c '{until}' "$PENDING" 2>/dev/null || echo null)" \
+    --argjson vrr "$(vrr_default)" "$JQ_LIB"'
     . as $all |
     # The one made main, or the first Hyprland has.
     ([$all[] | select(.disabled != true)] |
@@ -144,7 +152,9 @@ cmd_list() {
       mirrorOf: (if (.mirrorOf // "none") == "none" then "" else .mirrorOf end),
       # And its connector, for Settings to choose by.
       mirror: ((.mirrorOf // "none") as $of | first($all[] | select((.id | tostring) == $of) | .name) // ""),
-      vrr: ({"0": "off", "1": "on"}[$saved[$key].vrr // 3 | tostring] // "fullscreen"),
+      # Not for one that cannot.
+      vrr: (if .hardwareDetails.vrrCapable == false then null
+            else {"0": "off", "1": "on"}[$saved[$key].vrr // $vrr | tostring] // "fullscreen" end),
       main: (.name == $main),
       width, height, refresh: .refreshRate, scale, x, y, transform,
       mode: "\(.width)x\(.height)@\(.refreshRate * 100 | round / 100)",
@@ -307,7 +317,7 @@ cmd_set() {
       # Nothing to go back from, so it is kept at once; not with a change that
       # may yet go back.
       [[ ! -f $PENDING ]] || die "a change waits to be kept: nova monitor keep, or nova monitor revert"
-      candidate=$([[ -f $SAVED ]] && jq -c . "$SAVED" 2>/dev/null || echo '{}')
+      candidate=$(kept)
       save "$(jq -c --arg key "$key" --argjson entry "$entry" 'map_values(del(.main)) | .[$key] = ((.[$key] // $entry) + {main: true})' <<<"$candidate")"
       hyprctl eval "$(jq -nr --arg key "$key" "$JQ_LIB"' "nova.displays.main(\($key | lua))"')" >/dev/null ||
         die "Hyprland did not take the change"
@@ -421,6 +431,13 @@ cmd_revert() {
   hyprctl reload >/dev/null
 }
 
+# A change whose time is over, with its clock gone (the session ended, or the
+# computer slept, while it waited): it goes back now, and is never kept.
+expire() {
+  [[ -f $PENDING ]] || return 0
+  jq -e '.until + 2 > now' "$PENDING" >/dev/null 2>&1 || cmd_revert || true
+}
+
 # A display back to ~/.config/nova/hypr/monitors.lua's rules.
 cmd_reset() {
   local name=${1:-} live key kept
@@ -429,7 +446,7 @@ cmd_reset() {
   key=$(key_of "$live" "$name")
   [[ -n $key ]] || die "no display '$name'"
   rm -f "$PENDING"
-  kept=$([[ -f $SAVED ]] && jq -c . "$SAVED" 2>/dev/null || echo '{}')
+  kept=$(kept)
   # Its arrangements go with it: an arrangement is of every display in it.
   if [[ -f $ARRANGEMENTS ]]; then
     arrangements | jq -c --arg key "$key" --arg name "$name" 'map(select(has($key) or has($name) | not))' >"$ARRANGEMENTS.new"
@@ -448,7 +465,7 @@ cmd_remember() { # <display> scale <value>
   live=$(monitors)
   key=$(key_of "$live" "$name")
   [[ -n $key ]] || return 0
-  kept=$([[ -f $SAVED ]] && jq -c 'if type == "object" then . else {} end' "$SAVED" 2>/dev/null || echo '{}')
+  kept=$(kept)
   entry=$(jq -c --arg key "$key" '.[$key] // empty' <<<"$kept")
   [[ -n $entry ]] || entry=$(entry_now "$live" "$name")
   # As the exact step of 1/120: 1.33333 for 160/120 is another scale to the
@@ -458,6 +475,7 @@ cmd_remember() { # <display> scale <value>
 }
 
 main() {
+  case ${1:-list} in list | set | arrange | keep) expire ;; esac
   case ${1:-list} in
     list) cmd_list "${@:2}" ;;
     set) cmd_set "${@:2}" ;;

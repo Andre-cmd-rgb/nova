@@ -63,6 +63,12 @@ desktops() {
     done
 }
 
+# Whether <file> is a PPM, PNG, JPEG, GIF, WebP or BMP. Any account leaves its
+# own here, and an SVG can name a pipe or fill the memory: nobody could log in.
+pixels() { # file
+  [[ -s $1 && -r $1 && $(head -c 4 -- "$1" | od -An -tx1 | tr -d ' \n') =~ ^(5036|89504e47|ffd8ff|47494638|52494646|424d) ]]
+}
+
 # "person", their account, name, look, its background, their picture, and whether
 # their desktop ended.
 people() {
@@ -78,9 +84,9 @@ people() {
       cp -- "$share/themes/$first/colors.toml" "$to/colors.toml"
       backdrop=$share/wallpapers/$first.jpg
     fi
-    [[ ! -s $to/backdrop.ppm ]] || backdrop=$to/backdrop.ppm
+    ! pixels "$to/backdrop.ppm" || backdrop=$to/backdrop.ppm
     for file in "$to/face" "${NOVA_LOGIN_ICONS:-/var/lib/AccountsService/icons}/$id"; do
-      if [[ -s $file && -r $file ]]; then face=$file; break; fi
+      if pixels "$file"; then face=$file; break; fi
     done
     [[ -z $(find "$from/started" -newermt '-6 seconds' 2>/dev/null) ]] || ended=1
     printf 'person\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$to" "$backdrop" "$face" "$ended"

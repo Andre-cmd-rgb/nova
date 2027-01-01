@@ -143,6 +143,17 @@ two_printers() {
   [ "$(jq -c '[.printers, .service, .admin.allowed]' <<<"$output")" = '[[],"off",true]' ]
 }
 
+@test "a computer without CUPS is not one where it is off: there is nothing to turn on" {
+  local tool
+  rm "$SCRATCH/bin/lpadmin" "$SCRATCH/bin/ipptool" "$SCRATCH/bin/lpstat"
+  mkdir "$SCRATCH/tools"
+  for tool in cat jq mktemp rm sed; do ln -s "$(command -v "$tool")" "$SCRATCH/tools/$tool"; done
+  run --separate-stderr env PATH="$SCRATCH/bin:$SCRATCH/tools" "$helper" list
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "$(jq -c '[.printers, .service]' <<<"$output")" = '[[],"absent"]' ]
+}
+
 @test "start: CUPS on now and at each start, for one password" {
   stub pkexec ''
   run "$helper" start

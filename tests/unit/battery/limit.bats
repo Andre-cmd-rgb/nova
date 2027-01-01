@@ -83,6 +83,16 @@ with_firmware() { # rules, then the script's arguments
   [ ! -e "$NOVA_BATTERY_LIMIT_KEPT" ]
 }
 
+@test "the kept limit is root's alone to write, whatever umask it was asked with, and nothing in it runs" {
+  thinkpad 0 100
+  (umask 0 && "$limit" set 80)
+  [ "$(stat -c %a "${NOVA_BATTERY_LIMIT_KEPT%/*}" "$NOVA_BATTERY_LIMIT_KEPT" | paste -sd ' ')" = "755 644" ]
+  echo 'a[$(touch "$SCRATCH/ran")]' >"$NOVA_BATTERY_LIMIT_KEPT"
+  "$limit" restore
+  [ ! -e "$SCRATCH/ran" ]
+  [ "$(start) $(end)" = "75 80" ]
+}
+
 @test "both batteries of a laptop with two get the limit" {
   thinkpad 0 100
   battery BAT1 charge_control_start_threshold=0 charge_control_end_threshold=100

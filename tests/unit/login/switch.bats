@@ -79,6 +79,15 @@ links() { find "$etc" -type l -printf '%P -> %l\n' | sort; }
   [ "$output" = "" ]
 }
 
+@test "whatever the umask it was asked with, root alone writes what it goes by" {
+  other sddm display-manager.service
+  touch "$SCRATCH/running"
+  (umask 0 && login on)
+  [ "$(stat -c %a "$kept/before")" = 644 ]
+  (umask 0 && login off)
+  [ "$(stat -c %a "$NOVA_ROOT/run/systemd/system/nova-login.service")" = 644 ]
+}
+
 # Ly enables itself as a unit of a console's, with no display-manager.service.
 @test "Ly makes room too, and comes back" {
   printf '[Service]\nExecStart=/usr/bin/ly-dm\n' >"$lib/ly@.service"

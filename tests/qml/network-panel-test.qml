@@ -1,6 +1,7 @@
 // platform: wayland
 // stub: bin/nmcli ../network-stubs/nmcli
 // stub: bin/nova-launch-browser record
+// stub: bin/nova-notification-send record
 import QtQuick
 import QtTest
 import Quickshell
@@ -8,6 +9,7 @@ import Quickshell.Io
 import Quickshell.Networking
 import "lib"
 import "plugins/panels/network"
+import qs.Commons as Commons
 
 // The network menu, the real Panel.qml on a made-up bar, with made-up networks
 // for NetworkManager's and key presses and clicks (QtTest's) to its window:
@@ -195,7 +197,7 @@ ShellRoot {
   // ---- what happens ----------------------------------------------------------
 
   // One after the other, each handed what goes on to the next.
-  property var steps: [opens, stays, comesBack, many, wrong, givesUp, silent, moves, hidden, asksForServer, vpn, vpnFails, portal, wired, off, blocked, gone]
+  property var steps: [opens, stays, comesBack, many, wrong, givesUp, two, closesEarly, unknown, byItself, silent, moves, hidden, asksForServer, vpn, vpnSecrets, vpnFails, names, portal, wired, off, blocked, gone, light, large]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -234,7 +236,7 @@ ShellRoot {
     radio.networks = { values: [home, phone, late, cafe, next, far] }
     when(() => row("Just found") !== null, "a network is found", () => {
       check("no row moved", row("Café Centrale").mapToItem(null, 0, 0).y, at)
-      check("one gone keeps its place, faint, one found goes last", [titles().indexOf("eduroam"), row("eduroam").faint, row("eduroam").status, titles().indexOf("Just found")], [4, true, "Out of reach", 8])
+      check("one gone keeps its place, faint, one found goes last", [titles().indexOf("eduroam"), row("eduroam").faint, row("eduroam").status, titles().indexOf("Other Network…"), titles().indexOf("Just found")], [4, true, "Out of reach", 8, 9])
       check("bars at an edge do not flicker", row("Ana's phone").icon, bars)
       picture("held", go)
     })
@@ -295,9 +297,15 @@ ShellRoot {
         check("as a wrong password", row(next.name).status, "Wrong password")
         check("the field is there to type it over", [field("Password").activeFocus, field("Password").selectedText.length], [true, 11])
         picture("wrong-password", () => {
-          type("the right one")
+          // Pasted, with the end of its line.
+          field("Password").text = "the right one\n"
           press(Qt.Key_Return)
           check("tried at once", asked[1], "connect with the right one " + next.name)
+          // The try before it ends only now.
+          next.state = ConnectionState.Disconnected
+          next.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
+          next.state = ConnectionState.Connecting
+          check("and not taken for the one before", [row(next.name).status, row(next.name).failed], ["Connecting…", false])
           next.state = ConnectionState.Connected
           home.state = ConnectionState.Disconnected
           when(() => row(next.name).status === "Connected" && field("Password") === null, "it is joined, and the prompt gone", go)
@@ -322,6 +330,82 @@ ShellRoot {
         check("and forgets it, the menu still open", [asked[1], far.known, panel.opened], ["forget Vodafone-4471", false, true])
         go()
       })
+    })
+  }
+
+  // One network fails, or is joined, while the password of another is typed:
+  // the rest of it is not to land in the field of the first.
+  function two() {
+    choose("Home")
+    choose("Vodafone-4471")
+    when(() => field("Password")?.activeFocus === true, "one password is typed while another network is joined", () => {
+      press(Qt.Key_Escape)
+      check("put away, the join goes on", row("Home").status, "Connecting…")
+      choose("Vodafone-4471")
+      when(() => field("Password")?.activeFocus === true, "typed again", () => {
+        type("half of")
+        home.state = ConnectionState.Disconnected
+        home.connectionFailed(ConnectionFailReason.NoSecrets)
+        when(() => row("Home").failed, "the other one fails", () => {
+          check("the field stays, with what was typed", [row("Vodafone-4471").open, row("Home").open, field("Password").text, field("Password").activeFocus], [true, false, "half of", true])
+          choose("Ana's phone")
+          choose("Vodafone-4471")
+          when(() => field("Password")?.activeFocus === true, "and again", () => {
+            type("half of")
+            phone.state = ConnectionState.Connected
+            when(() => row("Ana's phone").status === "Connected", "the other one is joined", () => {
+              check("the field stays as well", [row("Vodafone-4471").open, field("Password")?.text], [true, "half of"])
+              choose("Home")
+              choose("University")
+              when(() => row("University").open && field("Password")?.activeFocus === true, "a VPN's password is typed", () => {
+                type("half of")
+                home.state = ConnectionState.Disconnected
+                home.connectionFailed(ConnectionFailReason.NoSecrets)
+                when(() => row("Home").failed, "a network fails", () => {
+                  check("the VPN's field stays", [row("University").open, field("Password")?.text], [true, "half of"])
+                  press(Qt.Key_Escape)
+                  phone.state = ConnectionState.Disconnected
+                  when(() => !row("University").open, "it is put away", go)
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+  }
+
+  // A new network is in reach only as long as the radio looks around.
+  function closesEarly() {
+    choose("Café Centrale")
+    panel.close()
+    check("shut while it joins, the radio looks on", radio.scannerEnabled, true)
+    cafe.state = ConnectionState.Connected
+    when(() => !radio.scannerEnabled, "joined, it is let be", () => {
+      cafe.disconnect()
+      cafe.known = false
+      panel.open()
+      when(() => row("Café Centrale") !== null, "the menu is back", go)
+    })
+  }
+
+  // One that no password would join says so, and asks for none.
+  function unknown() {
+    asked = []
+    cafe.security = WifiSecurityType.Leap
+    choose("Café Centrale")
+    when(() => row("Café Centrale").status === "Not supported", "a network of a kind it cannot join says so", () => {
+      check("and nothing is asked", [field("Password"), asked], [null, []])
+      cafe.security = WifiSecurityType.Open
+      go()
+    })
+  }
+
+  function byItself() {
+    phone.state = ConnectionState.Connecting
+    when(() => row("Ana's phone").status === "Connecting…", "one NetworkManager joins by itself says so", () => {
+      phone.state = ConnectionState.Disconnected
+      when(() => row("Ana's phone").status === "", "and no more once it is over", go)
     })
   }
 
@@ -369,8 +453,20 @@ ShellRoot {
       press(Qt.Key_Return)
       check("Return goes on to the password", field("Password, if it has one").activeFocus, true)
       picture("hidden", () => {
-        press(Qt.Key_Escape)
-        when(() => field("Network name") === null, "and is put away", go)
+        type("short")
+        press(Qt.Key_Return)
+        check("a password that cannot be is not tried, and is there to type over", [row("Other Network…").status, field("Password, if it has one").selectedText.length], ["At least 8 characters", 5])
+        type("not the one")
+        press(Qt.Key_Return)
+        check("one that can is", row("Other Network…").status, "Connecting…")
+        panel.close()
+        when(() => {
+          calls.reload()
+          return calls.text().includes("-- Could not join attic Wrong password.")
+        }, "failed with the menu shut, a notification says which network and why", () => {
+          panel.open()
+          when(() => row("eduroam") !== null, "the menu is back", go)
+        })
       })
     })
   }
@@ -386,9 +482,17 @@ ShellRoot {
       press(Qt.Key_Return)
       when(() => field("Server's domain, such as school.edu")?.activeFocus === true, "and what its server is called", () => {
         check("or to join without the check", says("Join Without Checking"), true)
-        picture("school", () => {
-          press(Qt.Key_Escape)
-          when(() => field("Password") === null, "and is put away", go)
+        type("radius")
+        press(Qt.Key_Return)
+        check("one that is none is said to be", [field("Server's domain, such as school.edu").selectedText, all(item => /has a dot in it/.test(item.text)).length], ["radius", 1])
+        radio.networks = { values: [home, phone, cafe, next, far] }
+        when(() => row("eduroam").faint, "the network drops out of reach", () => {
+          check("and what was typed stays", field("Username, such as name@school.edu")?.text, "ana")
+          radio.networks = { values: [home, phone, school, cafe, next, far] }
+          picture("school", () => {
+            press(Qt.Key_Escape)
+            when(() => field("Password") === null, "and is put away", go)
+          })
         })
       })
     })
@@ -406,8 +510,44 @@ ShellRoot {
         when(() => row("University").status === "Connected", "the VPN is on", () => {
           calls.reload()
           check("its password on no command line", [calls.text().includes("connection up uuid u-uni passwd-file /dev/stdin"), calls.text().includes("right")], [true, false])
+          stuck.setText("yes")
           choose("University")
-          when(() => row("University").status === "", "and off again", go)
+          when(() => row("University").failed, "one that does not turn off", () => {
+            check("says that, and not that it did not connect", row("University").status, "Could not disconnect")
+            stuck.setText("no")
+            choose("University")
+            when(() => row("University").status === "", "and off again", go)
+          })
+        })
+      })
+    })
+  }
+
+  component Word: FileView {
+    blockWrites: true
+    printErrors: false
+  }
+  Word { id: stuck; path: Quickshell.env("HOME") + "/vpn-stuck" }
+  Word { id: key; path: Quickshell.env("HOME") + "/vpn-key" }
+
+  // Two secrets one after the other, the second given up, and another VPN
+  // clicked meanwhile.
+  function vpnSecrets() {
+    key.setText("yes")
+    choose("University")
+    when(() => field("Certificate password")?.activeFocus === true, "a certificate's password is asked for as that", () => {
+      type("key")
+      press(Qt.Key_Return)
+      when(() => field("Password") !== null, "and then the other one", () => {
+        check("from the start", [field("Password").text, field("Password").activeFocus, row("University").failed], ["", true, false])
+        type("slow")
+        press(Qt.Key_Return)
+        choose("Lab: second floor")
+        check("another VPN waits for its turn", [row("University").status, row("Lab: second floor").status], ["Connecting…", "Waiting…"])
+        press(Qt.Key_Escape)
+        when(() => row("Lab: second floor").failed, "the first given up, it has it", () => {
+          check("and the first is off, with nothing wrong", [row("University").status, field("Password")], ["", null])
+          go()
         })
       })
     })
@@ -418,6 +558,31 @@ ShellRoot {
     when(() => row("Lab: second floor").failed, "a VPN does not connect", () => {
       check("and says why", [row("Lab: second floor").status, row("Lab: second floor").detail], ["Could not connect", "The connection attempt timed out."])
       picture("vpn", go)
+    })
+  }
+
+  // Names come off the air: a row is a row whatever is in its name, and begins
+  // where the others do.
+  readonly property var strange: ["Free\nWi-Fi\r\n\tConnected", "<b>Bold</b> &amp; <img src=x>", "\u202eemoh ruoY", "בית קפה השכונה", "مقهى المدينة",
+    "🏠 Home 👨‍👩‍👧 🦄", "\ufffd\ufffd\u0001\ufffd\u007f\ufffd", "W".repeat(32)]
+
+  function names() {
+    const few = radio.networks
+    panel.close()
+    radio.networks = { values: [next].concat(strange.map(name => neighbour.createObject(test, { name: name }))) }
+    panel.open()
+    when(() => strange.every(name => titles().includes(name)), "networks with names of all kinds", () => {
+      const said = all(item => item.effectiveHorizontalAlignment !== undefined)
+      check("each is as tall as the next", new Set(rows().map(one => one.height)).size, 1)
+      check("with no line break, nor a mark that turns words round", said.filter(item => /[\n\r\t\u0001\u007f\u202e]/.test(item.text)).length, 0)
+      check("markup is shown as it is", says("<b>Bold</b> &amp; <img src=x>"), true)
+      check("and none begins at the other end", said.filter(item => item.effectiveHorizontalAlignment === Text.AlignRight).length, 0)
+      picture("names", () => {
+        panel.close()
+        radio.networks = few
+        panel.open()
+        when(() => row("eduroam") !== null, "they are gone", go)
+      })
     })
   }
 
@@ -432,7 +597,7 @@ ShellRoot {
         when(() => !panel.opened, "a click on it opens the page", () => {
           check("and does not leave the network", next.connected, true)
           calls.reload()
-          check("the sign-in page", calls.text().includes("nova-launch-browser http://ping.archlinux.org/nm-check.txt"), true)
+          check("the sign-in page", calls.text().includes("nova-launch-browser http://networkcheck.kde.org/"), true)
           manager.connectivity = NetworkConnectivity.Full
           panel.open()
           when(() => row(next.name) !== null, "the menu is back", go)
@@ -465,11 +630,24 @@ ShellRoot {
     })
   }
 
+  Word { id: stopped; path: Quickshell.env("HOME") + "/nm-off" }
+  function saysHowToStart() { return all(item => String(item.text).includes("systemctl enable --now NetworkManager")).length === 1 }
+
   function gone() {
-    manager.backend = NetworkBackendType.None
+    stopped.setText("yes")
     manager.devices = { values: [] }
+    panel.close()
+    panel.open()
+    when(saysHowToStart, "NetworkManager stopped since, it says how to start it", () => {
+      check("and not that there is no network", header().note, "Not available")
+      manager.backend = NetworkBackendType.None
+      none()
+    })
+  }
+
+  function none() {
     when(() => header().title === "Network", "with no NetworkManager", () => {
-      check("it says how to start it", all(item => String(item.text).includes("systemctl enable --now NetworkManager")).length, 1)
+      check("it says how to start it", saysHowToStart(), true)
       check("and lists nothing", titles(), [])
       picture("none", () => {
         press(Qt.Key_Escape)
@@ -477,5 +655,79 @@ ShellRoot {
         go()
       })
     })
+  }
+
+  // ---- how it looks, in a light theme and with text twice the size -----------
+
+  FileView {
+    id: latte
+    path: Quickshell.env("TEST_PLUGINS") + "/../../themes/catppuccin-latte/colors.toml"
+    blockLoading: true
+  }
+
+  // Words cut with no ellipsis, or over others.
+  function crossed() {
+    const wrong = []
+    const words = all(item => item.truncated !== undefined && String(item.text).trim() !== "").map(item => {
+      const at = item.mapToItem(card.contentItem, 0, 0)
+      return { text: item.text, x: at.x, y: at.y, width: Math.min(item.contentWidth, item.width), height: item.height, lost: !item.truncated && item.contentWidth > item.width + 1 }
+    })
+    words.forEach((a, i) => {
+      if (a.lost) wrong.push(a.text + " is cut")
+      for (const b of words.slice(i + 1)) {
+        if (a.x + a.width > b.x + 1 && b.x + b.width > a.x + 1 && a.y + a.height > b.y + 2 && b.y + b.height > a.y + 2) wrong.push(a.text + " is over " + b.text)
+      }
+    })
+    return wrong
+  }
+
+  // The states with the most in them: a wrong password, and a school's form.
+  function looks(name, then) {
+    stopped.setText("no")
+    manager.backend = NetworkBackendType.NetworkManager
+    manager.devices = { values: [radio, cable] }
+    manager.wifiEnabled = manager.wifiHardwareEnabled = true
+    radio.networks = { values: [next, home, school, far] }
+    panel.open()
+    when(() => row("eduroam") !== null && row("University") !== null, "the rows are there, " + name, () => {
+      picture(name, () => {
+        choose("eduroam")
+        when(() => field("Username, such as name@school.edu")?.activeFocus === true, "a form, " + name, () => {
+          type("ana")
+          press(Qt.Key_Return)
+          type("secret")
+          press(Qt.Key_Return)
+          when(() => says("Join Without Checking"), "with all its fields, " + name, () => {
+            picture(name + "-school", () => {
+              check("no words are cut or over others", crossed(), [])
+              panel.close()
+              panel.open()
+              when(() => field("Password") === null && row("Home") !== null, "opened again, " + name, () => {
+                choose("Home")
+                home.state = ConnectionState.Disconnected
+                home.connectionFailed(ConnectionFailReason.NoSecrets)
+                when(() => field("Password")?.activeFocus === true && row("Home").failed, "a failure, " + name, () => {
+                  picture(name + "-failed", () => {
+                    check("nor there", crossed(), [])
+                    panel.close()
+                    then()
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+  }
+
+  function light() {
+    Commons.Color.loadColors(latte.text())
+    looks("light", go)
+  }
+
+  function large() {
+    Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": "24" })
+    looks("large", go)
   }
 }

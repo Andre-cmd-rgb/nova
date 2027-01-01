@@ -53,7 +53,7 @@ Column {
   function sync() {
     const now = {}
     for (const device of deviceObjects) {
-      const name = device ? String(device.deviceName || device.name || "").trim() : ""
+      const name = device ? String(device.name || device.deviceName || "").trim() : ""
       if (!device || !device.address || !named(name)) continue
       now[device.address] = {
         name: name, connected: !!device.connected, paired: !!(device.paired || device.bonded || device.trusted),

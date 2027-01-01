@@ -637,8 +637,17 @@ local function as_json(listed, yours, problem)
     own[#own + 1] = { description = entry.description, keys = nova and nova.combo(entry.keys) or entry.keys,
       caps = caps(entry.keys, entry.options.mouse == true) }
   end
+  -- The first layout's letters by their keycodes, for Settings to name a key
+  -- pressed as Hyprland will; none where the keymap could not be read.
+  local letters
+  for code, symbol in pairs(level1) do
+    if symbol:match("^%a$") then
+      letters = letters or {}
+      letters[tostring(code)] = symbol:upper()
+    end
+  end
   local _, unreadable = read_changes()
-  return json({ shortcuts = out, yours = own, file = file, changes = exists(file),
+  return json({ shortcuts = out, yours = own, letters = letters, file = file, changes = exists(file),
     problem = problem or unreadable or "" })
 end
 

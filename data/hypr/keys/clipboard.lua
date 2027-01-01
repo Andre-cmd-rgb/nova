@@ -24,12 +24,14 @@ local function in_terminal()
   return false
 end
 
--- A terminal takes Ctrl + C as an interrupt, so it gets the Insert shortcuts.
+-- A terminal takes Ctrl + C as an interrupt. With Shift they copy and paste in
+-- every terminal; Shift + Insert would paste what was selected last in Kitty,
+-- Alacritty, Ghostty and Foot.
 nova.bind("SUPER + C", "Copy", function()
-  if in_terminal() then tap("CTRL", "Insert") else tap("CTRL", "C") end
+  if in_terminal() then tap("CTRL SHIFT", "C") else tap("CTRL", "C") end
 end, { id = "copy" })
 nova.bind("SUPER + V", "Paste", function()
-  if in_terminal() then tap("SHIFT", "Insert") else tap("CTRL", "V") end
+  if in_terminal() then tap("CTRL SHIFT", "V") else tap("CTRL", "V") end
 end, { id = "paste" })
 nova.bind("SUPER + X", "Cut", function() tap("CTRL", "X") end, { id = "cut" })
 nova.bind("SUPER + CTRL + V", "Clipboard history", "nova-shell shell toggle nova.clipboard", { id = "clipboard-history" })

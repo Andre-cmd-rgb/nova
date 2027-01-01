@@ -190,6 +190,12 @@ nova_binds() {
   [ "$(bound | grep -c '^ALT + TAB$')" -eq 2 ]
 }
 
+@test "the first layout's letters are listed by their keys, for Settings to know the one pressed in any layout" {
+  [ "$(shortcuts --json | jq -c '.letters | [length, .["24"], .["38"]]')" = '[26,"Q","A"]' ]
+  echo 'hl.config({ input = { kb_layout = "fr,us", kb_variant = "," } })' >"$XDG_STATE_HOME/nova/toggles/hypr/input-settings.lua"
+  [ "$(shortcuts --json | jq -c '.letters | [length, .["24"], .["38"]]')" = '[26,"A","Q"]' ]
+}
+
 @test "keys another shortcut has are refused, and the other is named" {
   run shortcuts set close-window "SUPER + K"
   [ "$status" -eq 1 ]

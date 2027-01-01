@@ -7,6 +7,7 @@
 set -euo pipefail
 export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
+umask 022
 
 CAP=5
 

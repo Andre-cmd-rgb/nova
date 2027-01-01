@@ -107,6 +107,8 @@ own() { grep -v '^#' "$HOME/.config/nova/locale.conf"; }
   # One the file has no line for is added at its end.
   apply sr_RS@latin
   [ "$(tail -n 1 "$NOVA_LOCALE_GEN")" = "sr_RS@latin UTF-8" ]
+  # Another account that could open the lock could hold it for good.
+  [ "$(stat -c %a "$NOVA_LOCALE_LOCK")" = 600 ]
   # A second time, no second line.
   apply sr_RS@latin
   [ "$(grep -c sr_RS "$NOVA_LOCALE_GEN")" -eq 1 ]

@@ -1,8 +1,13 @@
 #!/bin/sh
 # nova-bluetooth-device for bluetooth-panel-test.qml: the call noted in
-# $HOME/stub-calls, and a pairing refused, in the real one's words.
+# $HOME/stub-calls, and a pairing refused, in the real one's words; the one with
+# ...:06 is done, and no connection comes after it.
 printf 'nova-bluetooth-device %s\n' "$*" >>"$HOME/stub-calls"
 case "$*" in
+  *" pair AA:BB:CC:00:00:06")
+    printf 'Could not connect to A phone just switched on\nIt is paired: try again once it is on and near.\n' >&2
+    exit 1
+    ;;
   *" pair "*)
     printf 'Could not pair with Keyboard K380\nPut it in pairing mode and try again.\n' >&2
     exit 1

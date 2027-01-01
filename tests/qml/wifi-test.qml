@@ -25,6 +25,8 @@ ShellRoot {
     check(same(Wifi.networkRow({ connected: 1, known: 0, name: "Home", signalStrength: 0.734, security: 3 }), {"connected":true,"known":false,"ssid":"Home","signal":73,"security":3}), "a network's row")
     check(same([Wifi.networkRow({}), Wifi.networkRow(null)], [{"connected":false,"known":false,"ssid":"","signal":0},null]), "of one that says nothing, and of none")
     check(same(Wifi.sortRows([{ ssid: "a", connected: false, known: false, signal: 90 }, { ssid: "b", connected: false, known: true, signal: 20 }, { ssid: "c", connected: true, known: true, signal: 10 }, { ssid: "d", connected: false, known: true, signal: 70 }, { ssid: "e", connected: false, known: false, signal: 95 }]).map(r => r.ssid), ["c","d","b","e","a"]), "the rows in order")
+    const street = Array.from({ length: 20 }, (_, i) => ({ ssid: "Flat " + (10 + 7 * i % 20), connected: false, known: false, signal: 30 }))
+    check(same(Wifi.sortRows(street).map(r => r.ssid), street.map(r => r.ssid).sort()), "those as strong as each other by name")
     check(same([Wifi.asksForSecret(0, 0, 9), Wifi.asksForSecret(9, 0, 9), Wifi.asksForSecret(3, 0, 9)], [false,false,true]), "what asks for a secret")
     check(same([1, 2, 3, 4, 5, 6].map(r => Wifi.failureText(r, true, { NoSecrets: 1, WifiAuthTimeout: 2, WifiNetworkLost: 3, WifiClientDisconnected: 4, WifiClientFailed: 5 })), ["Password needed","Wrong password","Network lost","Disconnected","Connection failed","Failed to connect"]), "a failure's words")
     const types = { Wpa3SuiteB192: 0, Sae: 1, Wpa2Eap: 2, Wpa2Psk: 3, WpaEap: 4, WpaPsk: 5, Owe: 9 }

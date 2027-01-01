@@ -35,6 +35,9 @@ ShellRoot {
     check(same(Model.matching(known, "german", []).map(k => k.value), ["de", "de:nodeadkeys"]), "found by a word of the name, in any case")
     check(same(Model.matching(known, "us dead", []).map(k => k.value), ["us:intl"]), "every word must match")
     check(same(Model.matching(known, "de:nodeadkeys", []).map(k => k.value), ["de:nodeadkeys"]), "by its code")
+    check(same(Model.matching(known, "de", []).map(k => k.value), ["de", "de:nodeadkeys", "us:intl"]), "and those of the code typed first, before one with \"dead\" in its name")
+    const french = Model.layouts("! layout\n  fr  French\n! variant\n  bre  fr: Breton (France)\n")
+    check(same(Model.matching(french, "fr", []).map(k => k.value), ["fr", "fr:bre"]), "the layout itself before its variants, whatever their names")
     check(same(Model.matching(known, "german", ["de"]).map(k => k.value), ["de:nodeadkeys"]), "and not one chosen already")
     check(Model.matching(known, "", ["us"]).length === 4, "nothing typed: all but those chosen")
 
@@ -49,6 +52,9 @@ ShellRoot {
       "a non-Latin layout first gets US ahead of it: the one among them, else one more")
     check(same(Model.ahead(["de", "ru"], nonLatin), ["de", "ru"]) && same(Model.ahead([], nonLatin), []) && same(Model.ahead(["ru"], undefined), ["ru"]),
       "and none for a Latin one first, or no list")
+    check(same(Model.after(["us", "de"], 0, 1, nonLatin), ["de", "us"]) && same(Model.after(["us", "ru", "de"], 1, 0, nonLatin), ["us", "de"]), "one moved, and one taken out")
+    check([[0, 1], [1, -1], [0, 0]].every(way => Model.after(["us", "ru"], way[0], way[1], nonLatin) === null), "with a non-Latin one after it, the US cannot go: Hyprland would have it back first")
+    check(Model.after(["us"], 0, 0, nonLatin) === null, "nor the only one")
     check(Model.room(["us", "de"], nonLatin) === 2 && Model.room(["ru", "de", "fr"], nonLatin) === 0 && Model.room(["ru", "us", "fr"], nonLatin) === 1,
       "room for four in all, the US counted")
 

@@ -237,10 +237,13 @@ own_options() { # printer
 # ---- subcommands ----------------------------------------------------------------
 
 # service is "off" where CUPS is not on and nothing starts it (Arch leaves it
-# so): there are no printers to ask it for then.
+# so), "absent" where it is not installed: there are no printers to ask it for
+# then.
 cmd_list() {
   local printers service=on
-  if ! printers=$(printers_json 2>/dev/null); then
+  if ! command -v lpadmin >/dev/null; then
+    service=absent printers='{"printers":[]}'
+  elif ! printers=$(printers_json 2>/dev/null); then
     ! systemctl is-active --quiet cups.socket cups.service 2>/dev/null || die "CUPS cannot be reached."
     service=off printers='{"printers":[]}'
   fi

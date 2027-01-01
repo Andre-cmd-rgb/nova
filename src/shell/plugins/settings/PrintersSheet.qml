@@ -235,7 +235,16 @@ SettingsSheet {
   Row {
     anchors.right: parent.right
     spacing: Style.space(8)
-    Button { text: "Back"; visible: sheet.device !== null; bordered: true; tabStop: true; onClicked: sheet.device = null }
+    Button {
+      text: "Back"
+      visible: sheet.device !== null
+      bordered: true
+      tabStop: true
+      onClicked: {
+        sheet.device = null
+        list.forceActiveFocus()
+      }
+    }
     Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: sheet.opened = false }
     Button {
       text: "Add"

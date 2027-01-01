@@ -82,14 +82,19 @@ case $action in
     # registered. bluetoothctl, given its command, registers none of its own.
     switch=${XDG_RUNTIME_DIR:?}/nova/bluetooth-pairing
     (umask 077 && mkdir -p "${switch%/*}")
+    # One pairing at a time: another picked meanwhile waits for this one to
+    # end, and would take its questions otherwise.
+    exec 9>"$switch.lock"
+    flock 9
     trap 'rm -f "$switch" "$switch.$$"' EXIT
     printf '%s\n%s\n' "${HYPRLAND_INSTANCE_SIGNATURE:-}" "$device" >"$switch.$$"
     mv -f "$switch.$$" "$switch"
     again 0.2 adapter_says "Pairable: yes" || true
-    # Time to compare a code, or type one. Turned down on the card, nothing
-    # more is said; one paired already is connected.
+    # Time to compare a code, or type one. Turned down on the card, which
+    # takes the switch away, nothing more is said: BlueZ has the same words
+    # for that as for a device that says no. One paired already is connected.
     if ! said=$(timeout 60s bluetoothctl pair "$device" 2>&1) && [[ $said != *AlreadyExists* ]]; then
-      [[ $said != *AuthenticationCanceled* && $said != *AuthenticationRejected* ]] || exit 1
+      [[ -e $switch ]] || exit 1
       failed "Could not pair with $(name)" "Put it in pairing mode and try again."
     fi
     bt 5 trust "$device" >/dev/null

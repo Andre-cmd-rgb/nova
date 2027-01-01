@@ -25,6 +25,11 @@ Scope {
   readonly property bool on: networking.wifiEnabled === true
   readonly property var inReach: radio && radio.networks ? radio.networks.values : []
   readonly property var joined: inReach.find(network => network && network.connected) || null
+  // The one being joined, by NetworkManager itself too: as the computer wakes.
+  readonly property string joining: {
+    const one = inReach.find(network => network && network.state === ConnectionState.Connecting)
+    return one ? one.name : ""
+  }
 
   function named(ssid) {
     return inReach.find(network => network && network.name === ssid) || null
@@ -54,18 +59,19 @@ Scope {
         signal: row.connected && signalStrength >= 0 ? signalStrength : Model.steady(before ? before.signal : undefined, row.signal)
       }))
     }
-    const order = Rows.arrange(places, Wifi.sortRows(Array.from(next.values())), held && on)
+    const order = Rows.arrange(places, Wifi.sortRows(Array.from(next.values())).concat([Model.HIDDEN]), held && on, Model.SECTIONS)
     for (const place of order) {
-      if (!next.has(place.key)) next.set(place.key, Object.assign({}, rows.get(place.key), { connected: false, gone: true }))
+      if (place.key !== Model.HIDDEN.key && !next.has(place.key)) next.set(place.key, Object.assign({}, rows.get(place.key), { connected: false, gone: true }))
     }
     rows = next
     places = order
   }
 
-  // The radio looks around only while the menu is open. Each screen's bar has
-  // a copy of this: one turns off only the scanner it turned on.
+  // The radio looks around only while the menu is open, or a join is under
+  // way, whose network Quickshell would drop if it is new. Each screen's bar
+  // has a copy of this: one turns off only the scanner it turned on.
   property var _scanner: null
-  readonly property var wanted: looking && on ? radio : null
+  readonly property var wanted: (looking || (doing && doing.verb === "connect" && !doing.script)) && on ? radio : null
   onWantedChanged: {
     if (_scanner && _scanner !== wanted) _scanner.scannerEnabled = false
     _scanner = wanted
@@ -79,6 +85,12 @@ Scope {
   // prompt. Under its fields a note, and whether joining without the check of
   // the server is offered there.
   property var asking: null
+  // The menu asks for something else: no prompt opens by itself, which would
+  // take the keys from it halfway through a password.
+  property bool elsewhere: false
+  // Whether that network wants to know who signs in, as it was when it was
+  // asked: one out of reach for a moment does not take away what was typed.
+  property bool asksIdentity: false
   property bool asksDomain: false
   property string note: ""
   property bool offersUnchecked: false
@@ -87,15 +99,16 @@ Scope {
 
   function ask(ssid) {
     if (asking === ssid) return
-    asking = ssid
+    asksIdentity = enterprise(ssid)
     asksDomain = false
     note = ""
     offersUnchecked = false
+    asking = ssid
   }
 
   // The prompt put away, and what it was doing stopped.
   function putAway() {
-    if (doing && doing.verb === "connect" && doing.typed) cancel()
+    if (doing && doing.ssid === asking && doing.verb === "connect" && doing.typed) cancel()
     asking = null
     if (!doing) _discard()
   }
@@ -120,6 +133,13 @@ Scope {
 
   function asks(security) {
     return Wifi.asksForSecret(security, WifiSecurityType.Open, WifiSecurityType.Owe)
+  }
+
+  // Why no password joins a network of this security, "" where one does:
+  // Quickshell hands none on for it.
+  function _fault(security) {
+    if ([WifiSecurityType.StaticWep, WifiSecurityType.DynamicWep].includes(security)) return "WEP is not supported"
+    return [WifiSecurityType.Leap, WifiSecurityType.Unknown].includes(security) ? "Not supported" : ""
   }
 
   function enterprise(ssid) {
@@ -152,6 +172,7 @@ Scope {
   function _end() {
     patience.stop()
     quiet.stop()
+    _reason = undefined
     doing = null
   }
 
@@ -164,8 +185,8 @@ Scope {
     } else if (network.connected) {
       _begin(ssid, "disconnect")
       network.disconnect()
-    } else if (!network.known && (network.security === WifiSecurityType.StaticWep || network.security === WifiSecurityType.DynamicWep)) {
-      failure = { ssid: ssid, why: "WEP is not supported" }
+    } else if (!network.known && _fault(network.security) !== "") {
+      failure = { ssid: ssid, why: _fault(network.security) }
     } else if (!network.known && asks(network.security)) {
       failure = null
       ask(ssid)
@@ -226,9 +247,10 @@ Scope {
     const profile = _profile(named(ssid))
     const against = Model.domainName(domain) || (domain.trim() === "" ? Model.domainOf(identity) : "")
     if (!profile && checked && against === "") {
-      asksDomain = true
-      note = Model.DOMAIN_NOTE + " " + Model.UNCHECKED_NOTE
+      note = (domain.trim() === "" ? Model.DOMAIN_NOTE : Model.NO_DOMAIN_NOTE) + " " + Model.UNCHECKED_NOTE
       offersUnchecked = true
+      if (asksDomain) refused()
+      asksDomain = true
       return
     }
     _begin(ssid, "connect", { typed: true, script: true, saved: !!profile })
@@ -240,9 +262,10 @@ Scope {
     const fault = password === "" ? "" : Model.passwordFault(password, false)
     if (!radio || fault !== "") {
       failure = { ssid: "", why: fault }
+      refused()
       return
     }
-    _begin("", "connect", { typed: true, script: true })
+    _begin("", "connect", { typed: true, script: true, name: ssid })
     _run("join-hidden", [ssid, radio.name], password + "\n")
   }
 
@@ -284,11 +307,12 @@ Scope {
     if (!doing || doing.job !== job) return
     if (code === 0) return _joined()
     const was = doing
+    const more = Model.scriptNote(code, was.saved === true)
     _end()
     failure = { ssid: was.ssid, why: Model.scriptFailure(code, _reasons) }
-    _tell()
+    _tell(was.name || was.ssid, more)
     if (asking !== was.ssid) return
-    note = Model.scriptNote(code, was.saved === true)
+    note = more
     if (code === Model.UNCONFIRMED && !was.saved) {
       asksDomain = true
       offersUnchecked = true
@@ -312,7 +336,7 @@ Scope {
 
   function _joined() {
     _unproven = ""
-    asking = null
+    if (asking === doing.ssid) asking = null
     failure = null
     _end()
   }
@@ -321,6 +345,9 @@ Scope {
 
   readonly property var subject: doing && doing.ssid !== "" ? named(doing.ssid) : null
   onSubjectChanged: _settle()
+
+  // Why it failed, as far as is known, while <quiet> waits for more.
+  property var _reason: undefined
 
   function _settle() {
     if (!doing) return
@@ -348,25 +375,36 @@ Scope {
     const secret = !!network && asks(network.security)
     _end()
     failure = { ssid: was.ssid, why: Model.failure(reason, secret, was.typed, _reasons) }
-    _tell()
-    if (secret && looking && Wifi.asksAgain(reason, true, _reasons)) ask(was.ssid)
+    _tell(was.ssid, "")
+    if (secret && _fault(network.security) === "" && looking && asking === null && !elsewhere && Wifi.asksAgain(reason, true, _reasons)) ask(was.ssid)
     if (asking === was.ssid) refused()
     else _discard()
   }
 
   Connections {
     target: wifi.subject
-    function onConnectionFailed(reason) { wifi._failed(reason) }
+    function onConnectionFailed(reason) {
+      if (!wifi.doing || wifi.doing.script || wifi.doing.verb !== "connect") return
+      wifi._reason = reason
+      quiet.restart()
+    }
     function onConnectedChanged() { wifi._settle() }
     function onKnownChanged() { wifi._settle() }
-    function onStateChanged() { wifi._settle() }
+    function onStateChanged() {
+      // It goes on: what failed was the try before this one.
+      if (wifi.subject && wifi.subject.state === ConnectionState.Connecting) {
+        wifi._reason = undefined
+        quiet.stop()
+      }
+      wifi._settle()
+    }
     function onStateChangingChanged() { wifi._settle() }
   }
 
   Timer {
     id: quiet
     interval: 300
-    onTriggered: wifi._failed(undefined)
+    onTriggered: wifi._failed(wifi._reason)
   }
 
   // NetworkManager that never answers; while it is at it, it is waited for.
@@ -379,6 +417,7 @@ Scope {
       const was = wifi.doing
       wifi._end()
       wifi.failure = { ssid: was.ssid, why: Wifi.TIMED_OUT[was.verb] }
+      if (was.verb === "connect") wifi._tell(was.ssid, "")
       if (wifi.asking === was.ssid) wifi.refused()
       else wifi._discard()
     }
@@ -397,6 +436,7 @@ Scope {
     held = false
     if (!on) {
       cancel()
+      _discard()
       asking = null
       failure = null
     }
@@ -413,8 +453,8 @@ Scope {
     }
   }
 
-  function _tell() {
-    if (looking || !failure || failure.ssid === "") return
-    Quickshell.execDetached(["nova-notification-send", "-u", "normal", "-g", "󰖪", "--", "Could not join " + failure.ssid, failure.why + "."])
+  function _tell(name, more) {
+    if (looking) return
+    Quickshell.execDetached(["nova-notification-send", "-u", "normal", "-g", "󰖪", "--", "Could not join " + Rows.line(name), more || failure.why + "."])
   }
 }

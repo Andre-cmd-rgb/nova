@@ -125,6 +125,41 @@ live_two() {
   [ ! -e "$pending" ]
 }
 
+@test "variable refresh: offered where the display can, and as your own config has it until it is chosen" {
+  stub hyprctl '[[ $1 == monitors ]] && cat "$LIVE"; [[ $1 != getoption ]] || echo "{\"option\": \"misc:vrr\", \"int\": 1, \"set\": true }"; true'
+  jq '.[0].hardwareDetails.vrrCapable = false | .[1].hardwareDetails.vrrCapable = true' "$LIVE" >"$LIVE.new"
+  mv "$LIVE.new" "$LIVE"
+  run cmd_list --json
+  [ "$(jq -c '[.displays[].vrr]' <<<"$output")" = '[null,"on"]' ]
+  cmd_set DP-2 vrr off
+  cmd_keep
+  run cmd_list --json
+  [ "$(jq -c '.displays[1].vrr' <<<"$output")" = '"off"' ]
+}
+
+@test "kept settings left empty by a power cut are as none: the main display, a scale and Reset still work" {
+  local cut
+  for cut in '' '{"DP-2": {"mo'; do
+    mkdir -p "${saved%/*}"
+    printf '%s' "$cut" >"$saved"
+    cmd_set DP-2 main
+    grep -qxF 'nova.displays.main("desc:Dell Inc. DELL U2724D 7XQ1234")' "$rules"
+    printf '%s' "$cut" >"$saved"
+    cmd_remember DP-2 scale 1.25
+    [ "$(jq -c '[.[].scale]' "$saved")" = '[1.25]' ]
+    printf '%s' "$cut" >"$saved"
+    cmd_reset DP-2
+    [ "$(cat "$saved")" = '{}' ]
+  done
+}
+
+@test "set: a rate of 1000 Hz or more" {
+  jq '.[1].availableModes += ["1920x1080@1000.00Hz"]' "$LIVE" >"$LIVE.new"
+  mv "$LIVE.new" "$LIVE"
+  cmd_set DP-2 mode 1920x1080@1000.00
+  grep -qF 'mode = "1920x1080@1000.00"' "$CALLS"
+}
+
 @test "main: one display at a time, kept at once" {
   cmd_set eDP-1 main
   cmd_set DP-2 main
@@ -218,6 +253,22 @@ live_two() {
   [ "$(jq -r '."desc:Dell Inc. DELL U2724D 7XQ1234".mode' "$saved")" = 2560x1440@120.00 ]
   grep -qxF 'hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@120.00", scale = 1, transform = 0 })' "$rules"
   fails grep -q "reload" "$CALLS"
+}
+
+@test "a change that was waiting as the session ended goes back at the next look, and is not kept with the next one" {
+  main set DP-2 mode 1920x1080@60.00
+  main list --json
+  [ -e "$pending" ]
+  jq '.until = now - 60' "$pending" >"$pending.new"
+  mv "$pending.new" "$pending"
+  [ "$(main list --json | jq -c .pending)" = null ]
+  grep -q '^hyprctl reload' "$CALLS"
+  main set DP-2 mode 1920x1080@60.00
+  jq '.until = now - 60' "$pending" >"$pending.new"
+  mv "$pending.new" "$pending"
+  main set eDP-1 rotate 180
+  main keep
+  [ "$(jq -c '[.[] | [.name, .mode, .transform]]' "$saved")" = '[["eDP-1","3840x2400@60",2]]' ]
 }
 
 @test "revert: the clock's own change goes back with a reload, and a later one's clock does not touch it" {

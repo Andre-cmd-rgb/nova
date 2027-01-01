@@ -31,8 +31,10 @@ name=$1
   die "'$name' is no UTF-8 locale glibc has"
 [[ -f $LOCALE_GEN ]] || die "there is no $LOCALE_GEN; reinstalling glibc puts it back"
 
-umask 022
+# Who can open it can hold it, and no language could be added.
+umask 077
 exec 9>"$LOCK"
+umask 022
 flock -w 120 9 || die "another language is being added; try again"
 # An update that brings glibc runs locale-gen itself.
 [[ ! -e $PACMAN_LOCK ]] || die "an update is installing; try again once it is done"

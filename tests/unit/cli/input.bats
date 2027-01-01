@@ -250,6 +250,15 @@ LUA
   [ "$(sed 1d "$rules")" = 'hl.config({ input = require("default.hypr.keyboard").chosen({ "us" }, { "" }, nil) })' ]
 }
 
+@test "a kept file left empty as the power went is as none: the page reads, and a change is kept" {
+  live_laptop
+  mkdir -p "${saved%/*}"
+  : >"$saved"
+  [ "$(shown .layouts)" = '["us","de:nodeadkeys"]' ]
+  cmd_caps escape
+  [ "$(jq -c . "$saved")" = '{"caps":"escape"}' ]
+}
+
 @test "with no arguments, what is in effect, in words" {
   live_laptop
   run main
