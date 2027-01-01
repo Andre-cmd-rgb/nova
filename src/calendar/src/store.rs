@@ -40,7 +40,8 @@ pub fn read_file(path: &Path) -> io::Result<Option<String>> {
     }
 }
 
-/// <text> in a new file beside <path>, private and on the disk.
+/// <text> in a new file beside <path>, private and on the disk; on one that
+/// is full, no file.
 fn write_beside(path: &Path, text: &str) -> io::Result<PathBuf> {
     let mut name = path.as_os_str().to_owned();
     name.push(format!(".{}.tmp", std::process::id()));
@@ -51,9 +52,19 @@ fn write_beside(path: &Path, text: &str) -> io::Result<PathBuf> {
         .truncate(true)
         .mode(0o600)
         .open(&new)?;
-    f.write_all(text.as_bytes())?;
-    f.sync_all()?;
-    Ok(new)
+    let written = f.write_all(text.as_bytes()).and_then(|()| f.sync_all());
+    written.map(|()| new.clone()).inspect_err(|_| {
+        let _ = fs::remove_file(&new);
+    })
+}
+
+/// Whether <name> is a new file write_beside's, of a sync that ended, killed,
+/// before it was put in its place.
+pub fn left_over(name: &str) -> bool {
+    let writer = name.strip_suffix(".tmp").and_then(|n| n.rsplit_once('.'));
+    writer.is_some_and(|(_, pid)| {
+        pid.parse::<u32>().is_ok() && !Path::new("/proc").join(pid).exists()
+    })
 }
 
 /// <text> put at <path> in place of what was there.

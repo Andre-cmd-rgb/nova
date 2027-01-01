@@ -660,8 +660,9 @@ fn cmd_sync(only: Option<&str>) -> Result<u8, SyncError> {
     Ok(u8::from(failed))
 }
 
-/// The files and states of calendars no longer in the list go; without a
-/// list, or with one that cannot be read, none does.
+/// The files and states of calendars no longer in the list go, and what a
+/// killed sync left half written; without a list, or with one that cannot be
+/// read, none does.
 fn sweep() -> Result<(), SyncError> {
     let _config = Lock::take("config.lock")?;
     let Some(config) = load_config().ok().filter(|_| config_path().exists()) else {
@@ -673,7 +674,7 @@ fn sweep() -> Result<(), SyncError> {
             let name = file.file_name().to_string_lossy().into_owned();
             let id = name.strip_suffix(ending).unwrap_or("");
             let known = config.list("calendars").iter().any(|c| c.text("id") == id);
-            if own_id(id) && !known {
+            if own_id(id) && !known || store::left_over(&name) {
                 let _ = std::fs::remove_file(file.path());
             }
         }

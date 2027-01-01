@@ -270,6 +270,10 @@ impl<'a> CalendarSync<'a> {
             let merged = self.merge(text.as_deref(), &fetched, &deleted)?;
             fetched.clear();
             deleted.clear();
+            // The state first, which says what the file is about to have: a
+            // file left as it was is then one from before this write
+            // (catch_up).
+            save_state(self.cal.text("id"), &self.state).map_err(|_| self.file_error())?;
             if text.as_deref() == Some(merged.as_str()) {
                 break;
             }
@@ -279,7 +283,6 @@ impl<'a> CalendarSync<'a> {
                 None => break,
             }
         }
-        save_state(self.cal.text("id"), &self.state).map_err(|_| self.file_error())?;
         self.error.take().map_or(Ok(()), Err)
     }
 

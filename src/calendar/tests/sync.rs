@@ -1103,6 +1103,33 @@ fn a_server_with_weak_etags_or_none_has_every_change() {
 }
 
 #[test]
+fn a_disk_full_or_a_sync_killed_as_it_keeps_its_state_loses_nothing() {
+    for killed in [true, false] {
+        let when = if killed { "killed" } else { "disk full" };
+        let pc = Pc::new(&format!("disk-{killed}"));
+        let server = Server::new();
+        changed_on_the_phone(&pc, &server);
+        pc.set("Home", "a", "SUMMARY", "From here");
+        pc.set("Home", "a", "DESCRIPTION", &"long ".repeat(800));
+        pc.delete("Home", "d");
+        // Room for the calendar's file, and none for the longer state.
+        let room = pc.text("Home").len() + 500;
+        let done = pc.sync_with_room(room, killed);
+        pc.check(done.code != 0, format!("{when}: the sync fails"));
+        pc.sync();
+        pc.sync();
+        nothing_lost(&pc, &server, when);
+        let left: Vec<String> = [pc.folder(), pc.home.join(".local/state/nova/calendar-sync")]
+            .iter()
+            .flat_map(|folder| fs::read_dir(folder).expect("the folder is there").flatten())
+            .map(|file| file.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        pc.check(left.is_empty(), format!("{when}: and no half file stays ({left:?})"));
+    }
+}
+
+#[test]
 fn icloud_has_its_own_words_for_a_refused_password() {
     let mut pc = Pc::new("icloud");
     let server = Server::of(Some("me@icloud.com"), Some("abcd-efgh-ijkl-mnop"), None);
