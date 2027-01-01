@@ -12,6 +12,7 @@ install-mime:
 	install -Dm644 -t $(DESTDIR)$(NOVA_SHARE) data/mime/mimeapps.list
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/glib-2.0/schemas data/mime/90_nova.gschema.override
 	install -Dm755 data/mime/mpv.sh $(DESTDIR)$(NOVA_BIN)/mpv
+	install -Dm644 -t $(DESTDIR)$(NOVA_SHARE)/mpv data/mime/song.conf
 	for desktop in kde gnome x-cinnamon xfce mate; do \
 	  install -Dm644 data/mime/xdg-terminals.list $(DESTDIR)$(PREFIX)/share/xdg-terminal-exec/$$desktop-xdg-terminals.list; \
 	done
