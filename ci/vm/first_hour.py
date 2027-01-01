@@ -41,6 +41,8 @@ join.onclick = () => navigator.mediaDevices.getUserMedia({video: true, audio: tr
 share.onclick = () => navigator.mediaDevices.getDisplayMedia({video: true}).then(s => { me.srcObject = s; say("Presenting") }, e => say("Refused " + e.name))
 </script>"""
 
+FOR_DOWNLOAD = ["Sketchbook.AppImage", "Painter.deb", "Setup.exe"]
+
 
 def windows(vm):
     """The open windows' classes and titles."""
@@ -146,10 +148,14 @@ def an_app(vm):
     vm.type("vlc")
     time.sleep(2)
     vm.shot("looking for an app")
-    vm.click_on("Get", beside="VLC")
+    # Another app's button is in the same row, and this one's is not always read.
+    x, y = vm.find("VLC media player") or (771, 381)
+    get = vm.find("Get", beside="VLC media player")
+    vm.click(*(get if get and get[0] < x + 400 else (x + 247, y - 10)))
     time.sleep(2)
     vm.shot("the password for an app")
-    vm.type(PASSWORD + "\n")
+    if vm.find("Authentication needed"):  # not within five minutes of the last one
+        vm.type(PASSWORD + "\n")
     time.sleep(6)
     vm.shot("an app on its way")
     try:
@@ -218,6 +224,23 @@ def files(vm):
     menu(vm, "harbour.jpg")
     time.sleep(4)
     vm.shot("a picture opened")
+
+
+def downloads(vm):
+    """What a website gives somebody who asks it for an app: one for any Linux,
+    one for Debian and one for Windows."""
+    vm.press("Files", 3)
+    vm.shot("the home folder")
+    there = set(vm.run(f"ls {HOME}").splitlines())
+    vm.check("the home has its folders", "" if {"Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"} <= there else f"only {sorted(there)}")
+    vm.click_on("Downloads")
+    time.sleep(1)
+    for name in FOR_DOWNLOAD:
+        vm.click_on(name.split(".")[0])
+        vm.key("enter", 3)
+        vm.shot(f"{name} opened")
+        vm.key("escape", 0.6)
+    close_all(vm)
 
 
 def copy_and_paste(vm):
@@ -291,11 +314,13 @@ def call(vm):
     time.sleep(2)
     vm.key("enter", 3)
     vm.shot("the browser asks for the camera")
-    vm.click_on("Allow", beside="Block")
+    vm.key("alt+a")  # the underlined letter of "Allow"
     time.sleep(4)
     vm.shot("in a call")
-    vm.click_on("Present the screen")
-    time.sleep(3)
+    vm.key("tab")  # to "Present the screen"
+    vm.key("enter", 3)
+    vm.shot("the browser asks for the screen")
+    vm.key("alt+a", 4)
     vm.shot("what to present")
     vm.key("enter", 3)
     vm.shot("presenting")
@@ -326,15 +351,16 @@ def update(vm):
     close_all(vm)
 
 
-STEPS = [welcome, wifi, browser, an_app, dark, wallpaper, files, copy_and_paste, second_screen, stick, printer, call, no_bluetooth, update]
+STEPS = [welcome, wifi, browser, an_app, dark, wallpaper, files, downloads, copy_and_paste, second_screen, stick, printer, call, no_bluetooth, update]
 
 
 def stage(vm):
     """The router, and what a person brings along."""
     vm.run(ROUTER, 120)
-    vm.run(f"runuser -u {USER} -- xdg-user-dirs-update", check=False)
     put(vm, "Documents/Packing list.txt", "passport\nsun cream\nthe good camera\n")
     put(vm, "call/index.html", CALL)
+    for name in FOR_DOWNLOAD:
+        put(vm, f"Downloads/{name}", "#!/bin/sh\nexec foot sleep 20\n")
     put(vm, "boarding.svg", LETTER)
     vm.run(f"cd {HOME} && mkdir -p Documents Pictures && rsvg-convert -f pdf -o 'Documents/Boarding pass.pdf' boarding.svg && rm boarding.svg")
     subprocess.run(["convert", "-size", "1600x1000", "gradient:#f6a65a-#2b4a7a", "-fill", "#1b2b45", "-draw", "rectangle 0,700 1600,1000", vm.share / "harbour.jpg"], check=True)

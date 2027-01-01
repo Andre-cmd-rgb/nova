@@ -24,10 +24,11 @@ systemctl --user start --no-block nova-session.target
 # The apps that start by themselves in every desktop wait in this login's queue
 # until uwsm says it is up. Those not for Nova are taken out of it; nothing of
 # theirs is changed, so that they start in any other desktop as ever.
-# The network's and Bluetooth's icons, which ask for the passwords Nova asks for.
-# What CachyOS starts and Nova has itself: Cachy-Update's icon, the welcome, and
-# what limine-snapper-sync says of snapshots (nova-snapshots).
-not_here=('app-nm\x2dapplet' app-blueman 'app-arch\x2dupdate\x2dtray' 'app-cachyos\x2dhello' 'app-limine\x2drestore\x2dnotify' 'app-limine\x2dsnapper\x2dnotify')
+# What Nova has itself: Cachy-Update's icon, CachyOS's welcome, what
+# limine-snapper-sync says of snapshots (nova-snapshots), and the network's and
+# Bluetooth's icons, which ask for the passwords Nova asks for.
+not_here=('app-arch\x2dupdate\x2dtray' 'app-cachyos\x2dhello' 'app-limine\x2drestore\x2dnotify' 'app-limine\x2dsnapper\x2dnotify'
+  'app-nm\x2dapplet' app-blueman)
 # One by one: of several at once systemctl stops none if it does not know one.
 for app in "${not_here[@]}"; do
   systemctl --user stop --no-block "$app@autostart.service" 2>/dev/null || true

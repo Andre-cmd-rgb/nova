@@ -37,10 +37,10 @@ ready() { # [name=value...]
 
 # Before uwsm says the desktop is up, which is what they wait for, and one by
 # one: systemctl stops none of several units where it does not know one.
-@test "a second network icon, updater, welcome or voice for the snapshots is one too many: only Nova's start" {
+@test "two of a kind are one too many: CachyOS's updater, welcome and snapshot voices, and others' network and Bluetooth icons, do not start" {
   ready
   local name
-  for name in nm-applet blueman arch-update-tray cachyos-hello limine-restore-notify limine-snapper-notify; do
+  for name in arch-update-tray cachyos-hello limine-restore-notify limine-snapper-notify nm-applet blueman; do
     # An entry in an autostart folder is a unit of this name.
     grep -qxF "systemctl --user stop --no-block app-${name//-/\\x2d}@autostart.service" "$SCRATCH/calls"
   done

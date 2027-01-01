@@ -62,7 +62,7 @@ const LOGIND: &str = "org.freedesktop.login1";
 const LOGIND_PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
 const SAVER: &str = "org.freedesktop.ScreenSaver";
-const SAVER_PATH: &str = "/org/freedesktop/ScreenSaver";
+pub const SAVER_PATH: &str = "/org/freedesktop/ScreenSaver";
 
 /// How long logind and the ScreenSaver are waited for.
 const PATIENCE: Duration = Duration::from_secs(5);

@@ -138,6 +138,20 @@ border = "#000000"' ]
   [ -f "$REPO_ROOT/theme/palettes/catppuccin/colors.toml" ]
 }
 
+# As data/hypr/login.lua has it, so that nothing is to be seen of the change from one to the other.
+@test "the colour their desktop begins on: their wallpaper's, their theme's, or the first theme's" {
+  theirs=$NOVA_LOGIN_STATE/people/ada
+  [ "$(ask '[.people[].ground] | join(" ")')" = '#1e1e2e #1e1e2e' ]
+  echo 'background = "#2E3440"' >"$theirs/colors.toml"
+  [ "$(ask '.people[0].ground')" = '#2E3440' ]
+  printf 'P6\n# 0123456789abcdef\n# ground #183040\n1 1\n255\nrgb' >"$theirs/backdrop.ppm"
+  [ "$(ask '.people[0].ground')" = '#183040' ]
+  # Nothing but a colour, whatever a person leaves.
+  printf 'P6\n# ground #18\e[31m\n1 1\n255\nrgb' >"$theirs/backdrop.ppm"
+  echo 'background = "red"' >"$theirs/colors.toml"
+  [ "$(ask '.people[0].ground')" = '#000000' ]
+}
+
 @test "the picture is the person's own, or else the one their other desktops use" {
   printf '\x89PNG theirs' >"$NOVA_LOGIN_ICONS/bob"
   printf 'GIF89a old' >"$NOVA_LOGIN_ICONS/ada"
