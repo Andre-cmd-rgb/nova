@@ -20,7 +20,7 @@ manual_flag=$toggles/internal-monitor-disable.lua
 mirror_flag=$toggles/internal-monitor-mirror.lua
 # The panel's scale when it last went off, for a config that sets none.
 scale_kept=$toggles/internal-monitor-scale
-monitors_lua=$HOME/.config/hypr/monitors.lua
+monitors_lua=$HOME/.config/nova/hypr/monitors.lua
 # What Settings → Displays keeps (nova monitor). Its rules load after
 # monitors.lua's, so they win.
 display_settings=${XDG_STATE_HOME:-$HOME/.local/state}/nova/monitors.json

@@ -85,7 +85,7 @@ clamshell() { run nova-hyprland-monitor-clamshell; }
 }
 
 @test "clamshell: the lid opened, the rule goes and the panel comes back at the scale monitors.lua sets" {
-  write_file "$HOME/.config/hypr/monitors.lua" $'hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 1.5 })\n'
+  write_file "$HOME/.config/nova/hypr/monitors.lua" $'hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 1.5 })\n'
   write_file "$toggles/internal-monitor-clamshell.lua" "$panel_rule"$'\n'
   displays "$(display eDP-1 2 off)" "$(display DP-2 1 on)"
   after_reload "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
@@ -115,7 +115,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
 }
 
 @test "clamshell: what Settings keeps for the panel wins over monitors.lua" {
-  write_file "$HOME/.config/hypr/monitors.lua" $'hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 1.5 })\n'
+  write_file "$HOME/.config/nova/hypr/monitors.lua" $'hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 1.5 })\n'
   write_file "$HOME/.local/state/nova/monitors.json" '{"eDP-1": {"scale": 1.25, "position": "1920x0"}}'
   displays "$(display eDP-1 2 on)"
   lid open
@@ -124,7 +124,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
 }
 
 @test "clamshell: a scale through a local, and commented-out rules that do not count" {
-  write_file "$HOME/.config/hypr/monitors.lua" 'local nova_monitor_scale = 1.6 -- the panel
+  write_file "$HOME/.config/nova/hypr/monitors.lua" 'local nova_monitor_scale = 1.6 -- the panel
 -- hl.monitor({ output = "eDP-1", scale = 3 })
 --[[ hl.monitor({ output = "eDP-1", scale = 3 }) ]] hl.monitor({ output = "", mode = "preferred", position = "auto", scale = nova_monitor_scale })
 '
@@ -135,8 +135,8 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
 }
 
 @test "clamshell: a scale left to Hyprland is not touched, and a panel still off gets the one it had" {
-  cp "$REPO_ROOT/data/skel/.config/hypr/monitors.lua" "$HOME/.config/hypr/monitors.lua" 2>/dev/null ||
-    write_file "$HOME/.config/hypr/monitors.lua" "$(cat "$REPO_ROOT/data/skel/.config/hypr/monitors.lua")"
+  cp "$REPO_ROOT/data/skel/.config/nova/hypr/monitors.lua" "$HOME/.config/nova/hypr/monitors.lua" 2>/dev/null ||
+    write_file "$HOME/.config/nova/hypr/monitors.lua" "$(cat "$REPO_ROOT/data/skel/.config/nova/hypr/monitors.lua")"
   displays "$(display eDP-1 1.75 on)"
   lid open
   clamshell

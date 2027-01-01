@@ -3,7 +3,7 @@ Description=Nova session guard (end an autologin session whose lock never engage
 # A person's session only: never in a system account's user manager, the
 # greeter's (tests/unit/session/system-account.bats).
 ConditionUser=!@system
-PartOf=graphical-session.target
+PartOf=nova-session.target
 # No order against graphical-session.target, either way. A target waits for
 # a unit it wants unless that unit has DefaultDependencies=no, and this one is
 # done only once the lock is secure: the target, and with it the desktop
@@ -40,4 +40,4 @@ ExecStart=/usr/lib/nova/bin/nova-session-guard
 TimeoutStartSec=infinity
 
 [Install]
-WantedBy=graphical-session.target
+WantedBy=nova-session.target

@@ -1,0 +1,15 @@
+# The lock screen, fingerprints, and the guard that keeps an unlocked session from showing.
+src/shell/plugins/lock/*
+src/shell/Commons/BootLock.qml
+data/session/pam.d/nova-lock-*
+data/session/bin/nova-session-guard
+data/session/systemd/nova-session-guard.service
+src/cli/bin/nova-fingerprint-*
+src/cli/bin/nova-hyprland-session-*
+src/cli/bin/nova-system-lock
+tests/unit/session/session-guard.bats
+tests/unit/session/boot-submap.bats
+tests/unit/session/pam.bats
+tests/unit/cli/system-lock.bats
+tests/unit/shell/locked-keys.bats
+tests/qml/lock-*

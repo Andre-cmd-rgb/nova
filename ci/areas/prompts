@@ -1,0 +1,15 @@
+# Every question the desktop asks for a password or a choice: polkit, keyring, gpg, and the account's password.
+src/shell/plugins/polkit/*
+src/shell/plugins/prompts/*
+src/account/*
+data/session/bin/nova-keyring-*
+data/session/bin/nova-session-first-unlock
+data/session/hooks/*
+data/session/systemd/nova-keyring-migrate.service
+tests/unit/session/keyring-*.bats
+tests/unit/session/first-unlock.bats
+tests/unit/session/password-change.bats
+tests/unit/shell/prompts-wiring.bats
+tests/qml/polkit-*
+tests/qml/prompts-*
+tests/qml/password-*

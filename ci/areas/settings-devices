@@ -1,0 +1,21 @@
+# Settings' pages for displays, sound, keyboard, mouse, shortcuts and printers.
+src/shell/plugins/settings/Displays*
+src/shell/plugins/settings/SoundView.qml
+src/shell/plugins/settings/MicrophoneModel.js
+src/shell/plugins/settings/Keyboard*
+src/shell/plugins/settings/Shortcuts*
+src/shell/plugins/settings/Printers*
+src/shell/plugins/settings/NightLightView.qml
+src/shell/plugins/settings/HoursLine.qml
+src/cli/bin/nova-input
+src/cli/bin/nova-printers
+tests/unit/cli/input.bats
+tests/unit/cli/printers.bats
+tests/qml/displays-*
+tests/qml/settings-displays-*
+tests/qml/settings-window-displays-*
+tests/qml/keyboard-mouse-*
+tests/qml/keyboard-page-*
+tests/qml/touchpad-*
+tests/qml/shortcuts-page-*
+tests/qml/printers-*

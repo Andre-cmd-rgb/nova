@@ -1,0 +1,5 @@
+# The proof that it works: a real CachyOS in a virtual machine, Nova installed on it, used, pictured and removed.
+ci/vm/*
+.github/workflows/vm.yml
+tools/screenshots
+tests/unit/tools/screenshots.bats

@@ -1,0 +1,17 @@
+# The bar's quick menus for Wi-Fi, networks and Bluetooth.
+src/shell/plugins/panels/network/*
+src/shell/plugins/panels/bluetooth/*
+src/shell/plugins/services/network/*
+src/cli/bin/nova-network-*
+src/cli/bin/nova-bluetooth-*
+src/cli/bin/nova-dns
+data/bluetooth/*
+tests/unit/bluetooth/*
+tests/unit/cli/network-*.bats
+tests/unit/cli/dns.bats
+tests/unit/shell/join-enterprise.bats
+tests/qml/network-*
+tests/qml/bluetooth-panel-*
+tests/qml/bluetooth-power-*
+tests/qml/wifi-test.qml
+tests/qml/wifi-link-*

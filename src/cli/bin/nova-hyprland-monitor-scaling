@@ -121,7 +121,7 @@ log_change() { # asked new
 }
 
 set_scale() { # scale asked
-  local new gdk lua=$HOME/.config/hypr/monitors.lua
+  local new gdk lua=$HOME/.config/nova/hypr/monitors.lua
 
   # The name goes into the Lua Hyprland runs, so only a plain connector name.
   if [[ ! $monitor =~ ^[A-Za-z0-9._-]+$ ]]; then

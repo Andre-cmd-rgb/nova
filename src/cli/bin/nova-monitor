@@ -9,7 +9,7 @@
 # cannot show, which leaves it black, undoes itself. Kept settings are
 # ~/.local/state/nova/monitors.json, one entry a display, written out as
 # Hyprland rules in toggles/hypr/display-settings.lua, which loads after
-# ~/.config/hypr/monitors.lua and so wins over it. `reset` hands a display
+# ~/.config/nova/hypr/monitors.lua and so wins over it. `reset` hands a display
 # back to that file. The laptop's own display is switched on and off by
 # nova-hyprland-monitor-internal, as the bar's Display menu does.
 #
@@ -368,7 +368,7 @@ cmd_revert() {
   hyprctl reload >/dev/null
 }
 
-# A display back to ~/.config/hypr/monitors.lua's rules.
+# A display back to ~/.config/nova/hypr/monitors.lua's rules.
 cmd_reset() {
   local name=${1:-} live key kept
   [[ -n $name ]] || { echo "Usage: nova monitor reset <display>" >&2; exit 2; }

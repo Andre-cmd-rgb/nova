@@ -10,10 +10,10 @@ load ../test_helper
 setup() {
   setup_scratch
   export HOME=$SCRATCH/home XDG_STATE_HOME=$SCRATCH/home/.local/state NOVA_PATH=$SCRATCH/nova CALLS=$SCRATCH/calls
-  mkdir -p "$NOVA_PATH/default" "$HOME/.config/hypr" "$SCRATCH/bin"
+  mkdir -p "$NOVA_PATH/default" "$HOME/.config/nova/hypr" "$SCRATCH/bin"
   ln -s "$REPO_ROOT/data/hypr" "$NOVA_PATH/default/hypr"
-  cp "$REPO_ROOT/data/skel/.config/hypr/hyprland.lua" "$HOME/.config/hypr/"
-  : >"$HOME/.config/hypr/bindings.lua"
+  cp "$REPO_ROOT/data/skel/.config/nova/hypr/hyprland.lua" "$HOME/.config/hypr/"
+  : >"$HOME/.config/nova/hypr/bindings.lua"
   for module in monitors input looknfeel autostart; do : >"$HOME/.config/hypr/$module.lua"; done
   : >"$CALLS"
   stub hyprctl 'echo ok'
@@ -104,7 +104,7 @@ hyprctl dispatch hl.dsp.exec_cmd("nova-menu-keybindings")' ]
 }
 
 @test "your config's own keys, and Nova's you unbind, are as you left them" {
-  cat >"$HOME/.config/hypr/bindings.lua" <<'EOF'
+  cat >"$HOME/.config/nova/hypr/bindings.lua" <<'EOF'
 hl.unbind("SUPER + space")
 nova.bind("SUPER + SPACE", "Launcher of my own", 'fuzzel --prompt "> "')
 nova.bind("SUPER + SHIFT + R", [[SSH, to "home"]], "foot -e ssh home")
@@ -118,7 +118,7 @@ EOF
 }
 
 @test "with no config there is no list" {
-  rm "$HOME/.config/hypr/hyprland.lua"
+  rm "$HOME/.config/nova/hypr/hyprland.lua"
   run keybindings --print
   [ "$status" -eq 1 ]
   [ -z "$output" ]

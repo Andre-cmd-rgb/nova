@@ -194,14 +194,14 @@ ShellRoot {
     until(() => ran().length === 5, "Restore Default runs"),
     () => {
       same(ran()[4], "reset close-window", "Restore Default")
-      write(refuseFile, "nova-shortcuts: could not write /home/test/.config/hypr/shortcuts.lua: Permission denied\n", () => {
+      write(refuseFile, "nova-shortcuts: could not write /home/test/.config/nova/hypr/shortcuts.lua: Permission denied\n", () => {
         restoreAll().clicked()
       })
     },
     until(() => ran().length === 6 && !!page.refusals[""], "Restore All Defaults runs"),
     () => {
       same(ran()[5], "reset --all", "Restore All Defaults")
-      check(all(page, item => item.text === "Could not write /home/test/.config/hypr/shortcuts.lua: Permission denied." && item.visible === true).length === 1,
+      check(all(page, item => item.text === "Could not write /home/test/.config/nova/hypr/shortcuts.lua: Permission denied." && item.visible === true).length === 1,
         "its refusal is said under the title")
       check(restoreAll().enabled, "Restore All Defaults is there while anything is to restore")
       same([Model.restorable({ shortcuts: [{ state: "default" }], changes: false, problem: "" }),

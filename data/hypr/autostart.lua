@@ -68,6 +68,10 @@ hl.on("hyprland.start", function()
   hl.exec_cmd("systemctl --user import-environment $(env | cut -d'=' -f 1)")
   hl.exec_cmd("dbus-update-activation-environment --systemd --all")
 
+  -- Nova's own units, which hang from this target alone: no other desktop on
+  -- the computer starts any of them.
+  hl.exec_cmd("systemctl --user start --no-block nova-session.target")
+
   -- The theme rendered and applied again first if an update of Nova changed
   -- what it is made from (nova-theme refresh, a moment's look otherwise),
   -- so that the shell starts in it; never for long, as a theme-set hook of
@@ -77,8 +81,5 @@ hl.on("hyprland.start", function()
   -- Caffeine left on without its lid lock (by a user manager that restarted)
   -- is turned off.
   hl.exec_cmd("nova-caffeine reconcile")
-  -- Chrome's Energy Saver on whenever unplugged, set once per profile while
-  -- Chrome cannot be open yet; after that it is Chrome's own setting.
-  hl.exec_cmd("nova-chrome-energy-saver")
   hl.exec_cmd("sleep 2 && nova-hook post-boot")
 end)

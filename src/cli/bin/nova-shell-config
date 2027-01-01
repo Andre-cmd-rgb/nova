@@ -50,11 +50,11 @@ usage_error() {
 
 # Plugins whose bar widget became a plugin of its own: the same map as
 # services/Layout.js's SPLIT, kept in step by tests/unit/cli/bar.bats.
-SHELL_CONFIG_SPLIT='{"nova.screentime":"nova.screentime-today"}'
+SHELL_CONFIG_SPLIT='{}'
 
 # Plugins an earlier Nova had and this one does not: the same list as
 # services/Layout.js's RETIRED, kept in step by tests/unit/cli/bar.bats.
-SHELL_CONFIG_RETIRED='["nova.airdrop"]'
+SHELL_CONFIG_RETIRED='["nova.airdrop","nova.mobile-data","nova.screentime","nova.screentime-today"]'
 
 # Idle times an earlier Nova had and this one does not (idle.screensaver):
 # the same list as services/Layout.js's IDLE_RETIRED, kept in step by

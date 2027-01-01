@@ -29,7 +29,6 @@
         { "id": "nova.privacy" },
         { "id": "nova.tray" },
         { "id": "nova.bluetooth" },
-        { "id": "nova.mobile-data" },
         { "id": "nova.network" },
         { "id": "nova.audio" },
         { "id": "nova.power" }

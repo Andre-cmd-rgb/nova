@@ -1,0 +1,7 @@
+# Dictation, as a package of its own.
+src/dictation/*
+src/shell/plugins/dictation/*
+src/shell/plugins/settings/DictationView.qml
+packaging/nova-dictation/*
+tests/unit/shell/dictation.bats
+tests/qml/dictation-*

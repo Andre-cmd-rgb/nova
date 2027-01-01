@@ -253,7 +253,7 @@ hl = setmetatable({
 -- Your config is run for the keys it binds. One that stops part-way has bound
 -- the keys before that, and they are listed; why it stopped is said on
 -- stderr, which a terminal shows and the menu does not.
-local config = os.getenv("HOME") .. "/.config/hypr/hyprland.lua"
+local config = (os.getenv("NOVA_PATH") or "/usr/share/nova") .. "/default/hypr/hyprland.lua"
 local run, problem = loadfile(config)
 local there = io.open(config)
 if there then

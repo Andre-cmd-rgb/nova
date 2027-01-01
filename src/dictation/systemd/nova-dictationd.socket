@@ -4,7 +4,7 @@ Documentation=https://github.com/Andre-cmd-rgb/nova/blob/main/docs/ARCHITECTURE.
 # A person's session only: never in a system account's user manager, the
 # greeter's (tests/unit/session/system-account.bats).
 ConditionUser=!@system
-PartOf=graphical-session.target
+PartOf=nova-session.target
 
 [Socket]
 # The shell's way in. systemd holds it all session; nova-dictationd runs only
@@ -16,4 +16,4 @@ SocketMode=0600
 DirectoryMode=0700
 
 [Install]
-WantedBy=graphical-session.target
+WantedBy=nova-session.target

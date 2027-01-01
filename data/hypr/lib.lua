@@ -109,7 +109,7 @@ end
 -- with no globals (only strings' own methods are there to call); a file that
 -- cannot be read changes nothing, so a mistake in it leaves Nova's keys as
 -- they come.
-nova.shortcuts_file = home .. "/.config/hypr/shortcuts.lua"
+nova.shortcuts_file = home .. "/.config/nova/hypr/shortcuts.lua"
 local changes = {}
 
 function nova.read_shortcut_changes(path)

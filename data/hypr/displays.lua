@@ -5,7 +5,7 @@
 -- nova.displays.settle().
 --
 -- A display that no rule names for itself (in a hardware profile,
--- ~/.config/hypr/monitors.lua or Settings → Displays) goes by the catch-all
+-- ~/.config/nova/hypr/monitors.lua or Settings → Displays) goes by the catch-all
 -- rule, Nova's `mode = "preferred", position = "auto", scale = "auto"`. Two
 -- things of that rule are worked out here instead of by Hyprland:
 --
@@ -52,7 +52,7 @@ local function copy(table_)
   return out
 end
 
--- Nova's catch-all, as ~/.config/hypr/monitors.lua has it: what a display
+-- Nova's catch-all, as ~/.config/nova/hypr/monitors.lua has it: what a display
 -- goes by where the config makes none.
 local nova_catch_all = { output = "", mode = "preferred", position = "auto", scale = "auto" }
 

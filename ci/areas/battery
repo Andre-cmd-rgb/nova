@@ -1,0 +1,14 @@
+# Battery life: power modes, the charge limit, the record of how long a charge lasts, and what Nova itself draws.
+src/battery/*
+data/battery/*
+src/shell/plugins/batterylife/*
+src/shell/plugins/services/battery/*
+src/shell/plugins/settings/BatteryLifeView.qml
+src/shell/plugins/settings/ChargeLimitModel.js
+src/cli/bin/nova-battery-critical
+src/cli/bin/nova-hw-battery
+src/cli/bin/nova-power-profile
+tests/unit/battery/*
+tests/unit/cli/power-profile.bats
+tests/qml/battery*
+tests/qml/charge-limit-*

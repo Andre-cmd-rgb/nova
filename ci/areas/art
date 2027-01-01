@@ -1,0 +1,14 @@
+# Wallpapers, the desktop background, the cursor, the wordmark and the picture pickers.
+theme/wallpapers/*
+theme/cursor/*
+theme/wordmark/*
+packaging/nova-wallpapers/*
+src/shell/plugins/background/*
+src/shell/plugins/image-picker/*
+tools/render-wordmark
+tests/unit/theme/cursor*.bats
+tests/unit/theme/wallpapers-*.bats
+tests/unit/session/cursor.bats
+tests/qml/background-*
+tests/qml/backgrounds-*
+tests/qml/image-picker-*

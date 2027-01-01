@@ -5,7 +5,7 @@
 
 # Nova's keyboard shortcuts as Hyprland has them, and Settings → Keyboard
 # Shortcuts' changes to them. A shortcut is named by its id, or by the keys
-# it has now; a change is kept in ~/.config/hypr/shortcuts.lua, which Nova reads
+# it has now; a change is kept in ~/.config/nova/hypr/shortcuts.lua, which Nova reads
 # before it binds its keys, and Hyprland then reads its config again, which
 # applies it. Keys another shortcut has, or that are kept for typing, apps or
 # the text consoles, are refused, and the line on stderr says why.
@@ -58,7 +58,7 @@ reload_hyprland() {
 # One change at a time: another read between this one's read and its write
 # would be lost. The lock is in the runtime folder, or one of this user's
 # own without it (a console with no session).
-mkdir -p "$HOME/.config/hypr"
+mkdir -p "$HOME/.config/nova/hypr"
 locks=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/nova-$UID}
 [[ -d $locks ]] || mkdir -m 700 "$locks"
 [[ -O $locks ]] || { echo "nova-shortcuts: $locks is not yours" >&2; exit 1; }

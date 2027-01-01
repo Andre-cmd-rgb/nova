@@ -1,0 +1,12 @@
+# The App Center.
+src/apps/*
+src/shell/plugins/store/*
+src/cli/bin/nova-apps-*
+data/systemd/user/nova-apps-*
+tools/apps-recipes-check
+tools/flathub-key-check
+tests/unit/apps/*
+tests/unit/cli/apps*.bats
+tests/unit/tools/apps-recipes-check.bats
+tests/unit/tools/flathub-key-check.bats
+tests/qml/store-*

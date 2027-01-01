@@ -1,0 +1,56 @@
+# What every job starts with: the checkout handed to the builder user, and the
+# programs, the cursor and the wallpapers already built for these sources.
+name: ready
+description: The sources, and what was built from them before
+inputs:
+  save:
+    description: Build what the caches lack, and keep it for the other jobs
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        mkdir -p target out
+        # Time of day, in the cached build's key below, would never be the same twice.
+        echo "RUST=$(git ls-files -s Cargo.toml Cargo.lock src ci/run | grep -E 'Cargo|\.rs$|build$|ci/run$|\.json$|\.tsv$|\.txt$' | sha256sum | cut -c1-16)-$(rustc --version | cut -d' ' -f2)" >>"$GITHUB_ENV"
+        echo "CURSOR=$(git ls-files -s theme/cursor | sha256sum | cut -c1-16)" >>"$GITHUB_ENV"
+        echo "WALLPAPERS=$(git ls-files -s theme/wallpapers theme/palettes src/theme | sha256sum | cut -c1-16)" >>"$GITHUB_ENV"
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: rust
+      with:
+        path: target
+        key: rust-${{ env.RUST }}
+        restore-keys: rust-
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: cursor
+      with:
+        path: out/cursor
+        key: cursor-${{ env.CURSOR }}
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: wallpapers
+      with:
+        path: out/wallpapers
+        key: wallpapers-${{ env.WALLPAPERS }}
+    - shell: bash
+      run: |
+        chown -R builder:builder "$GITHUB_WORKSPACE"
+        sudo -u builder -H ci/run fresh
+        sudo -u builder -H ci/run build
+        sudo -u builder -H ci/run install
+    - if: inputs.save == 'true' && steps.rust.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: target
+        key: rust-${{ env.RUST }}
+    - if: inputs.save == 'true' && steps.cursor.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: out/cursor
+        key: cursor-${{ env.CURSOR }}
+    - if: inputs.save == 'true' && steps.wallpapers.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: out/wallpapers
+        key: wallpapers-${{ env.WALLPAPERS }}

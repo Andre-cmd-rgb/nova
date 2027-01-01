@@ -46,7 +46,6 @@ mod pinentry;
 mod printing;
 mod prompt;
 mod share;
-mod simpin;
 mod sleep;
 #[cfg(test)]
 mod testing;
@@ -142,7 +141,6 @@ fn main() {
     match called.as_deref() {
         Some("nova-pinentry") => std::process::exit(pinentry::main()),
         Some("nova-share-picker") => std::process::exit(share::main()),
-        Some("nova-sim-pin") => std::process::exit(simpin::main()),
         Some("nova-tray-quit") => std::process::exit(trayquit::main()),
         Some("nova-file-picker") => std::process::exit(filechooser::main()),
         _ => {}

@@ -1,0 +1,19 @@
+# The bar along the top, its widgets, tray and workspaces.
+src/shell/plugins/bar/*
+src/cli/bin/nova-bar
+src/cli/bin/nova-toggle-bar
+src/cli/bin/nova-clock-time
+tests/unit/cli/bar.bats
+tests/unit/cli/clock-time.bats
+tests/unit/shell/indicator-status.bats
+tests/qml/bar-*
+tests/qml/command-widget-*
+tests/qml/indicators-*
+tests/qml/keyboard-layout-*
+tests/qml/mic-light-*
+tests/qml/privacy-indicator-*
+tests/qml/screen-recording-*
+tests/qml/tray-menu-*
+tests/qml/updates-badge-*
+tests/qml/clock-test.qml
+tests/qml/clock-hours-*

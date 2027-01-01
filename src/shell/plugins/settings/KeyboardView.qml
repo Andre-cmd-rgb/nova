@@ -8,7 +8,7 @@ import "KeyboardModel.js" as Model
 // layouts, in order, and the keys that go from one to the next; how a held
 // key repeats; the pointer's speed and which way a mouse wheel scrolls; and
 // on a touchpad, its scrolling and whether a tap clicks. A change applies at
-// once, and is kept over ~/.config/hypr/input.lua. The touchpad's own switch
+// once, and is kept over ~/.config/nova/hypr/input.lua. The touchpad's own switch
 // is the menu's and its key's. The first layout is the one each session
 // starts with; one without Latin letters gets US ahead of it, so that Nova's
 // keys work.

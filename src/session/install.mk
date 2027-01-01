@@ -33,12 +33,11 @@ SHELL_SOURCES   += $(SESSIOND_SRC)/pinentry/preexec
 install-sessiond:
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-sessiond $(DESTDIR)$(NOVA_LIB)/nova-sessiond
 	install -Dm644 $(SESSIOND_SRC)/systemd/nova-sessiond.service $(DESTDIR)$(SYSTEMD_USER)/nova-sessiond.service
-	install -d $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants
-	ln -sf ../nova-sessiond.service $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/nova-sessiond.service
+	install -d $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants
+	ln -sf ../nova-sessiond.service $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants/nova-sessiond.service
 	install -d $(DESTDIR)$(NOVA_BIN)
 	ln -sf ../nova-sessiond $(DESTDIR)$(NOVA_BIN)/nova-pinentry
 	ln -sf ../nova-sessiond $(DESTDIR)$(NOVA_BIN)/nova-share-picker
-	ln -sf ../nova-sessiond $(DESTDIR)$(NOVA_BIN)/nova-sim-pin
 	ln -sf ../nova-sessiond $(DESTDIR)$(NOVA_BIN)/nova-tray-quit
 	ln -sf ../nova-sessiond $(DESTDIR)$(NOVA_BIN)/nova-file-picker
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-launch $(DESTDIR)$(NOVA_BIN)/nova-launch

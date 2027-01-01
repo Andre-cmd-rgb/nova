@@ -17,5 +17,5 @@ INSTALL_TARGETS += install-dictation
 install-dictation:
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-dictationd $(DESTDIR)$(NOVA_LIB)/nova-dictationd
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER) $(DICTATION_SRC)/systemd/nova-dictationd.service $(DICTATION_SRC)/systemd/nova-dictationd.socket
-	install -d $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants
-	ln -sf ../nova-dictationd.socket $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/nova-dictationd.socket
+	install -d $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants
+	ln -sf ../nova-dictationd.socket $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants/nova-dictationd.socket

@@ -1,0 +1,16 @@
+# The nova command, updates, nova doctor, versions.
+src/cli/nova
+src/cli/install.mk
+src/update/*
+src/doctor/*
+src/cli/bin/nova-update*
+src/cli/bin/nova-doctor*
+src/cli/bin/nova-version
+src/cli/bin/nova-flatpak-gl
+tests/unit/cli/dispatcher.bats
+tests/unit/cli/version.bats
+tests/unit/cli/update*.bats
+tests/unit/cli/doctor*.bats
+tests/unit/cli/flatpak-gl.bats
+tests/unit/update/*
+tests/unit/doctor/*

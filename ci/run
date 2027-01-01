@@ -1,0 +1,124 @@
+#!/bin/bash
+# What CI's jobs do, one word each, as the builder user in ci/image's
+# container, from the repository's root:
+#
+#   ci/run fresh              what the cached build already has is not built again
+#   ci/run build              Nova's programs, quickly: no link-time optimisation
+#   ci/run install            the whole of Nova under $NOVA_ROOT
+#   ci/run lint               every lint
+#   ci/run rust [crate...]    format, clippy and tests, of these crates or all
+#   ci/run unit <k>/<n>       part k of n of the unit tests
+#   ci/run qml <k>/<n>        part k of n of the shell's logic tests
+#   ci/run windows            every window opened offscreen, with pictures
+#   ci/run session            the whole shell under a headless display, with pictures
+#   ci/run area <area> <base> one area's own files and tests (ci/areas)
+set -euo pipefail
+
+export NOVA_STRICT_TESTS=1 TMPDIR=/t
+export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0
+export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=1
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+root=${NOVA_ROOT:-/tmp/nova-root}
+shots=${NOVA_SHOTS:-/tmp/nova-shots}
+
+say() { printf '\n== %s\n' "$*"; }
+
+# cargo goes by the files' times, and a checkout makes them all new. A file
+# the cached build was made from is given an old time; the others, changed
+# since, stay new, so only their crates are built.
+fresh() {
+  local list=target/.sources
+  git ls-files -s | awk '{ print $2, $4 }' | sort >/tmp/sources
+  if [[ -f $list ]]; then
+    comm -12 "$list" /tmp/sources | cut -d' ' -f2- | tr '\n' '\0' | xargs -0 -r touch -d '2020-01-01'
+  fi
+  mkdir -p target && cp /tmp/sources "$list"
+}
+
+build() {
+  cargo build --locked --release
+  cargo build --locked --workspace --bins --examples --lib
+}
+
+# The cursor and the wallpapers are drawn once, and kept in out/ until what
+# they are drawn from changes (the caches' keys, in ci.yml).
+install() {
+  local targets
+  targets=$(make -s --eval='print-%: ; @echo $($*)' print-INSTALL_TARGETS)
+  # shellcheck disable=SC2046 # a word each
+  make -s DESTDIR="$root" $(tr ' ' '\n' <<<"$targets" | grep -vxE 'install-cursor(-tools)?')
+  [[ -d out/cursor/usr ]] || make -s DESTDIR="$PWD/out/cursor" install-cursor
+  [[ -d out/wallpapers/usr ]] || make -s DESTDIR="$PWD/out/wallpapers" install-wallpapers
+  cp -r out/cursor/. out/wallpapers/. "$root"
+}
+
+lint() { ci/areas.py check; make -s -k -j4 --output-sync lint; }
+
+rust() {
+  local crates=() crate
+  for crate; do crates+=(-p "$crate"); done
+  ((${#crates[@]})) || crates=(--workspace)
+  cargo fmt --check
+  cargo clippy --locked "${crates[@]}" --all-targets -- -D warnings
+  cargo test --locked "${crates[@]}"
+}
+
+bats_files() {
+  (($#)) || return 0
+  CARGO_TARGET_DIR=target bats --jobs "$(nproc)" --no-parallelize-within-files --timing "$@" </dev/null
+}
+
+qml_files() {
+  local names=() file
+  (($#)) || return 0
+  for file; do file=${file##*/}; names+=("${file%-test.qml}"); done
+  tests/qml/run --root "$root" "${names[@]}"
+}
+
+unit() {
+  local files
+  mapfile -t files < <(git ls-files 'tests/unit/*.bats' | xargs tools/test-shards "$1")
+  bats_files "${files[@]}"
+}
+
+qml() {
+  local files
+  mapfile -t files < <(git ls-files 'tests/qml/*-test.qml' | xargs tools/test-shards "$1" | sort)
+  qml_files "${files[@]}"
+}
+
+windows() { tools/qml-smoke --root "$root" --shots "$shots/windows"; }
+
+session() {
+  sudo install -Dm644 -t /etc/pam.d "$root"/etc/pam.d/nova-lock-password
+  tools/shell-smoke --root "$root" --shots "$shots/session"
+}
+
+# An agent's own part: that it kept to its files, then its lints and tests.
+# All of it runs, whatever fails, so that one push says everything.
+area() {
+  local name=$1 base=$2 failed=() crates=() tests=() file
+  attempt() { say "$*"; "$@" || failed+=("$*"); }
+  attempt ci/areas.py strays "$name" "$base"
+  attempt lint
+  while IFS= read -r file; do
+    crates+=("$(sed -n 's/^name = "\(.*\)"/\1/p' "$file" | head -1)")
+  done < <(ci/areas.py files "$name" | grep '/Cargo\.toml$')
+  ((${#crates[@]} == 0)) || attempt rust "${crates[@]}"
+  mapfile -t tests < <(ci/areas.py tests "$name")
+  attempt bats_files $(printf '%s\n' "${tests[@]}" | grep '\.bats$')
+  attempt qml_files $(printf '%s\n' "${tests[@]}" | grep '\.qml$')
+  if ci/areas.py files "$name" | grep -qE '^src/shell/|^theme/|^data/defaults/'; then
+    attempt windows
+    attempt session
+  fi
+  if ((${#failed[@]})); then
+    say "failed"
+    printf '  %s\n' "${failed[@]}"
+    return 1
+  fi
+}
+
+what=${1:?ci/run: what to do (see its first lines)}
+shift
+"$what" "$@"

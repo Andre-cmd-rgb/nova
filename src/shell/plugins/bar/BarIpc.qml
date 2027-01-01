@@ -67,7 +67,6 @@ Item {
   }
 
   PanelTarget { target: "nova.audio" }
-  PanelTarget { target: "nova.mobile-data" }
   PanelTarget { target: "nova.batterylife.bar" }
 
   // A switch of shared hardware or of shell.json is made once, by the copy

@@ -46,7 +46,7 @@ case ${1:-} in
     ;;
 esac
 
-WANTS=${NOVA_SESSION_WANTS:-/usr/lib/systemd/user/graphical-session.target.wants}
+WANTS=${NOVA_SESSION_WANTS:-/usr/lib/systemd/user/nova-session.target.wants}
 
 # Started as apps (uwsm-app then) from Hyprland's autostart by an earlier
 # release, each a scope of its own with nothing in it but the helper and

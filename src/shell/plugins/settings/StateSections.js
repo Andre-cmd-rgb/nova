@@ -17,12 +17,12 @@
 // sets (run's <changes>, "bar.transparent") are always read again too.
 
 // Every section, in the state's order (nova-settings' SECTIONS).
-var SECTIONS = ["appearance", "battery", "performance", "radios", "bluetooth", "displays", "input", "nightlight",
-  "doNotDisturb", "screenTime", "bar", "lock", "apps", "time", "locale", "clock", "updates", "about"]
+var SECTIONS = ["appearance", "battery", "radios", "bluetooth", "displays", "input", "nightlight",
+  "doNotDisturb", "bar", "lock", "apps", "time", "locale", "clock", "updates", "about"]
 
 // The sections made from shell.json (nova-settings' config part), and
 // Screen Time, which is on as shell.json names it.
-var SHELL_JSON = ["nightlight", "doNotDisturb", "screenTime", "bar", "lock", "clock"]
+var SHELL_JSON = ["nightlight", "doNotDisturb", "bar", "lock", "clock"]
 
 // By the command's name: what it writes, and so what is read again.
 var BY_COMMAND = {
@@ -34,7 +34,6 @@ var BY_COMMAND = {
   "nova-hyprland-toggle": ["appearance"],
   // shell.json.
   "nova-bar": SHELL_JSON,
-  "nova-screentime": SHELL_JSON,
   "nova-idle-lock": SHELL_JSON,
   "nova-idle-screen-off": SHELL_JSON,
   "nova-nightlight-schedule": SHELL_JSON,
@@ -54,12 +53,9 @@ var BY_COMMAND = {
   "nova-power-lid": ["battery"],
   "nova-power-button": ["battery"],
   "nova-power-hibernate": ["battery"],
-  "nova-power-gpu": ["performance"],
-  "nova-power-undervolt": ["performance"],
   "nova-default-browser": ["apps"],
   "nova-default-editor": ["apps"],
-  "nova-default-terminal": ["apps"],
-  "nova-update": ["updates"]
+  "nova-default-terminal": ["apps"]
 }
 
 // The sections to read again after <argv> (the command run), and what it

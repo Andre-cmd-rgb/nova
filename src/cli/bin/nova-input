@@ -5,7 +5,7 @@
 
 # What Settings → Keyboard & Mouse changes, and how it is kept. A change is
 # ~/.local/state/nova/input.json, written out as Hyprland settings in
-# toggles/hypr/input-settings.lua, which loads after ~/.config/hypr/input.lua
+# toggles/hypr/input-settings.lua, which loads after ~/.config/nova/hypr/input.lua
 # and so wins over it for what was set here; Hyprland then reads its config
 # again, which applies it. With no arguments, what is in effect.
 #

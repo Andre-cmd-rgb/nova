@@ -1,0 +1,13 @@
+# Notifications, their history, do not disturb, and the volume and brightness display.
+src/shell/plugins/notifications/*
+src/shell/plugins/osd/*
+src/cli/bin/nova-notification-*
+src/cli/bin/nova-osd
+src/cli/bin/nova-toggle-notification-silencing
+src/cli/bin/nova-battery-low
+tests/unit/cli/notification-*.bats
+tests/unit/cli/osd.bats
+tests/unit/tools/notification-commands.bats
+tests/qml/notifications-*
+tests/qml/osd-*
+tests/qml/dnd-schedule-*

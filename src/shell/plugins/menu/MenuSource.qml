@@ -235,7 +235,6 @@ Item {
     return {
       doNotDisturb: notifications ? notifications.doNotDisturb === true : null,
       caffeine: idle && idle.switchRead === true ? idle.caffeine === true : null,
-      screenTime: shell ? service("nova.screentime") !== null : null,
       transparentBar: configRead ? !!bar && bar.transparent === true : null,
       recording: recorder && recorder.wanted === true && recorder.looked === true ? recorder.found === true : null
     }

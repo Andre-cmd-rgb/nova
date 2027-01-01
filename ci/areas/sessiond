@@ -1,0 +1,26 @@
+# The session daemon and what the computer does by itself: sleep, lid, power button, drives, crashes, idle.
+src/session/daemon/*
+src/session/systemd/*
+src/session/pinentry/*
+src/session/install.mk
+src/sd/*
+data/caffeine/*
+src/cli/bin/nova-system-*
+src/cli/bin/nova-idle-*
+src/cli/bin/nova-automount
+src/cli/bin/nova-power-button
+src/cli/bin/nova-power-lid
+src/cli/bin/nova-power-hibernate
+src/cli/bin/nova-hibernation-available
+src/cli/bin/nova-hw-laptop*
+src/cli/bin/nova-hw-clamshell
+src/cli/bin/nova-hw-match
+src/shell/plugins/services/idle/*
+tests/unit/caffeine/*
+tests/unit/session/sleep-lock.bats
+tests/unit/cli/system-*.bats
+tests/unit/cli/automount.bats
+tests/unit/cli/power-button.bats
+tests/unit/cli/hw.bats
+tests/qml/idle-*
+tests/qml/wake-*

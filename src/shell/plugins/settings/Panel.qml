@@ -49,7 +49,6 @@ Item {
   property bool closingFromHost: false
   property string page: "wifi"
   property string range: "today"
-  property bool confirmRecovery: false
   // The printer Printers opens at, and the job a notice is about.
   property string printer: ""
   property string job: ""
@@ -77,20 +76,16 @@ Item {
   readonly property var about: info.about || ({})
   readonly property var updates: info.updates || ({})
   readonly property var limit: battery.limit || ({})
-  readonly property var performance: info.performance || ({})
-  readonly property var undervolt: performance.undervolt || ({})
   // The power modes on offer and the one in use, Commons.PowerModes's, as the
   // bar's battery panel and Battery Life have them: read while the window is
   // open, which holds them, and as it loads.
   readonly property var profiles: Commons.PowerModes.names
-  readonly property bool gpuSwitch: performance.gpu === "auto" || performance.gpu === "off"
 
   // `group` starts a new group in the sidebar; `radio` is the rfkill type a
   // page needs the hardware for.
   readonly property var allPages: [
     { id: "wifi", label: "Wi-Fi", icon: "󰖩", radio: "wlan" },
     { id: "bluetooth", label: "Bluetooth", icon: "󰂯", radio: "bluetooth" },
-    { id: "mobile-data", label: "Mobile Data", icon: "󰞃", radio: "wwan" },
     { id: "notifications", label: "Notifications", icon: "󰂚", group: true },
     { id: "sound", label: "Sound", icon: "󰕾" },
     { id: "displays", label: "Displays", icon: "󰍹" },
@@ -100,7 +95,6 @@ Item {
     { id: "printers", label: "Printers", icon: "󰐪" },
     { id: "battery", label: "Battery", icon: "󰁹" },
     { id: "performance", label: "Performance", icon: "󰓅" },
-    { id: "screentime", label: "Screen Time", icon: "󰥔" },
     { id: "appearance", label: "Appearance", icon: "󰸌", group: true },
     { id: "bar", label: "Menu Bar", icon: "󰍜" },
     { id: "lock", label: "Lock Screen", icon: "󰌾" },
@@ -120,7 +114,7 @@ Item {
     // an undervolt through its mailbox at all. Until the modes are read, it
     // is offered, as every page is until the state is.
     if (p.id === "performance")
-      return !Commons.PowerModes.known || root.profiles.length > 0 || root.gpuSwitch || root.undervolt.intel === true
+      return !Commons.PowerModes.known || root.profiles.length > 0
     // Nova's notifications, unless switched off for another server.
     if (p.id === "notifications") return !root.shell || !!root.shell.serviceFor("nova.notifications")
     if (p.radio) return (root.info.radios || []).indexOf(p.radio) >= 0
@@ -171,7 +165,6 @@ Item {
     printer = ""
     printer = typeof payload.printer === "string" ? payload.printer : ""
     job = typeof payload.job === "string" ? payload.job : ""
-    confirmRecovery = false
     // Open already, on another workspace: it comes to this one. A window is
     // shown on the workspace it is opened on, so it is closed and opened anew.
     if (window.visible && elsewhere()) close()
@@ -803,7 +796,6 @@ Item {
             switch (root.page) {
             case "wifi": return wifiPage
             case "bluetooth": return bluetoothPage
-            case "mobile-data": return mobileDataPage
             case "notifications": return notificationsPage
             case "sound": return soundPage
             case "displays": return displaysPage
@@ -814,7 +806,6 @@ Item {
             case "bar": return barPage
             case "battery": return batteryPage
             case "performance": return performancePage
-            case "screentime": return screenTimePage
             case "lock": return lockPage
             case "privacy": return privacyPage
             case "apps": return appsPage
@@ -932,15 +923,6 @@ Item {
         onDiscoveryStarted: root.owesDiscoveryStop = true
         onCommand: function (argv, changes) { root.run(argv, changes) }
       }
-    }
-  }
-
-  Component {
-    id: mobileDataPage
-    Page {
-      id: p
-      title: "Mobile Data"
-      MobileDataView { width: p.inner }
     }
   }
 
@@ -1291,53 +1273,6 @@ Item {
         Caption { text: PowerMode.lasts(Commons.PowerModes.pluggedIn) }
       }
 
-      PowerReadout {
-        width: p.inner
-      }
-
-      Section {
-        width: p.inner
-        title: "DISCRETE GPU"
-        visible: root.gpuSwitch
-        ButtonGroup {
-          options: [{ value: "auto", label: "On When Plugged In" }, { value: "off", label: "Always Off" }]
-          value: root.performance.gpu || ""
-          onChanged: function (value) { root.run(["nova-power-gpu", "mode", value], { "performance.gpu": value }) }
-        }
-      }
-
-      PerformanceView {
-        width: p.inner
-        visible: root.undervolt.intel === true
-        undervolt: root.undervolt
-        onCommand: function (argv, changes) { root.run(argv, Asked.under("performance.undervolt", changes)) }
-      }
-    }
-  }
-
-  Component {
-    id: screenTimePage
-    Page {
-      id: p
-      title: "Screen Time"
-
-      Section {
-        width: p.inner
-        Toggle {
-          width: parent.width
-          label: "Screen Time"
-          checked: root.info.screenTime === true
-          onClicked: root.run(["nova-screentime", checked ? "off" : "on"], { "screenTime": !checked })
-        }
-      }
-
-      ScreenTimeView {
-        width: p.inner
-        visible: root.info.screenTime === true
-        shell: root.shell
-        range: root.range
-        onRangePicked: function (range) { root.range = range }
-      }
     }
   }
 
@@ -1501,12 +1436,6 @@ Item {
         onFinished: root.load()
         onChecking: firmwareView.check()
 
-        Toggle {
-          width: parent.width
-          label: "Test release candidates"
-          checked: root.updates.candidates === true
-          onClicked: root.run(["nova-update", "--candidates", checked ? "off" : "on"], { "updates.candidates": !checked })
-        }
       }
 
       FirmwareView {
@@ -1518,19 +1447,6 @@ Item {
 
       DoctorView {
         width: p.inner
-        title: "RECOVERY"
-        Line {
-          label: "Restart to recovery"
-          detail: root.confirmRecovery ? "Restarts now, into the boot menu." : ""
-          Button {
-            text: root.confirmRecovery ? "Restart Now" : "Restart…"
-            bordered: true
-            onClicked: {
-              if (root.confirmRecovery) root.run(["nova-recovery"])
-              else root.confirmRecovery = true
-            }
-          }
-        }
       }
     }
   }

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Nova
+Comment=The Nova desktop
+Exec=env NOVA_LOGIN=password /usr/lib/nova/bin/nova-session-start
+TryExec=/usr/lib/nova/bin/nova-session-start
+Type=Application
+DesktopNames=Nova;Hyprland
+Keywords=wayland;compositor;hyprland;

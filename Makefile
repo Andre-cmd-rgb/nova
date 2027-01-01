@@ -1,7 +1,6 @@
 # Nova build entry point. `make DESTDIR=... install` is the only way files reach a
 # system; the nova PKGBUILD runs exactly that. Each component contributes an
-# install.mk that appends to INSTALL_TARGETS, SHELL_SOURCES, TEST_DIRS and
-# TEST_SCRIPTS (standalone test programs that exit non-zero on failure).
+# install.mk that appends to INSTALL_TARGETS and SHELL_SOURCES.
 
 PREFIX   ?= /usr
 DESTDIR  ?=
@@ -23,18 +22,16 @@ SYSTEMD_USER   := $(PREFIX)/lib/systemd/user
 INSTALL_TARGETS :=
 SHELL_SOURCES   :=
 QML_DIRS        :=
-TEST_DIRS       := tests/unit
-TEST_SCRIPTS    :=
 
 include $(sort $(wildcard */install.mk */*/install.mk))
 
-.PHONY: all install lint lint-shell lint-patterns lint-cache lint-lua lint-qml lint-workflows check-names check-conflicts check-doc-paths test
+.PHONY: all install lint lint-shell lint-patterns lint-cache lint-lua lint-qml lint-workflows check-conflicts check-doc-paths
 all:
-	@echo "Nothing to build here; see packaging/ for packages. Targets: install lint test"
+	@echo "Nothing to build here; see packaging/ for packages. Targets: install lint; ci/run runs the tests"
 
 install: $(INSTALL_TARGETS)
 
-lint: lint-shell lint-patterns lint-cache lint-lua lint-qml lint-workflows check-names check-conflicts check-doc-paths
+lint: lint-shell lint-patterns lint-cache lint-lua lint-qml lint-workflows check-conflicts check-doc-paths
 
 # A few files a shellcheck, as many at once as there are CPUs: one after
 # another, the ~250 files took 21 s here and 18 to 33 s on CI. xargs fails
@@ -70,16 +67,6 @@ lint-qml:
 lint-workflows:
 	actionlint
 
-# The project Nova's shell began from is named nowhere; NOTICE keeps its
-# license's notice, which is what the license asks for (docs/ARCHITECTURE.md,
-# Naming). The [m] keeps this line from matching itself; git grep exits 1 for
-# no match, and above that for an error.
-check-names:
-	@status=0; git grep -n -i --untracked -e 'o[m]archy' || status=$$?; \
-	if [ $$status -eq 0 ]; then \
-	  echo "a name from before Nova, listed above" >&2; exit 1; \
-	elif [ $$status -ne 1 ]; then exit $$status; fi
-
 # A merge's or a rebase's conflict markers, committed: a rebase once left
 # them in docs/ARCHITECTURE.md, and nothing else stopped it. The middle one,
 # a line of =, is left out: Markdown underlines a heading with it. Binary
@@ -112,41 +99,3 @@ check-conflicts:
 check-doc-paths:
 	tools/doc-paths-check
 
-# The test files side by side, as many at a time as there are CPUs, where GNU
-# parallel is there for bats to run them with (CI has it); one after another
-# without it. The tests of one file stay in a row: bats shares its jobs among
-# them by looking for a free one once a second, which on CI's four CPUs made
-# four jobs no faster than one.
-BATS_JOBS := $(shell parallel --version 2>/dev/null | grep -q 'GNU parallel' && nproc)
-
-# The unit tests: every bats file under TEST_DIRS, and TEST_SCRIPTS.
-UNIT_TESTS = $(sort $(shell find -L $(TEST_DIRS) -type f -name '*.bats')) $(TEST_SCRIPTS)
-
-# TEST_SHARD=<k>/<n>: part k of n of them alone, as CI runs them in n jobs
-# side by side; tools/test-shards splits them, each file into one part, the
-# parts about as long as each other, and starts the longest first. With
-# TEST_LOG=<dir>, the part keeps there the list of what it ran
-# (unit-<k>of<n>.list), which CI checks every file is in once, and how long
-# each took (GNU parallel's job log of bats' files, .joblog, and the
-# scripts' .times), which tests/test-times is made from.
-TEST_SHARD := 1/1
-TEST_PART = $(TEST_LOG)/unit-$(subst /,of,$(TEST_SHARD))
-
-# No stdin of the caller's: CI gives the tests none, and a stub or a program
-# that read one here (a terminal, a pipe that stays open) made a test wait
-# for good on one machine and pass on the other. BATS_REPORT=<dir> keeps
-# bats' report of the run as well (of this part's bats files), in
-# <dir>/report.tap, with the file of each test (tools/bats-report), for
-# CI's tools/skips-check, which each unit part runs on its own report.
-test:
-	@set -e; files=$$(tools/test-shards $(TEST_SHARD) $(UNIT_TESTS)); \
-	bats=$$(printf '%s\n' $$files | grep '\.bats$$') || { echo "make test: part $(TEST_SHARD) has no bats file" >&2; exit 2; }; \
-	$(if $(TEST_LOG),mkdir -p $(TEST_LOG); printf '%s\n' $$files >$(TEST_PART).list; export PARALLEL='--joblog $(TEST_PART).joblog';) \
-	$(if $(BATS_REPORT),mkdir -p $(BATS_REPORT);) \
-	echo "bats, part $(TEST_SHARD): $$(printf '%s\n' $$bats | wc -l) files"; \
-	$(if $(BATS_REPORT),BATS_REPORT_FILENAME=report.tap) bats $(if $(BATS_JOBS),--jobs $(BATS_JOBS) --no-parallelize-within-files) $(if $(BATS_REPORT),--report-formatter $(CURDIR)/tools/bats-report --output $(BATS_REPORT)) $$bats </dev/null; \
-	for t in $$files; do \
-	  case $$t in *.bats) continue ;; esac; \
-	  echo "$$t"; start=$$(date +%s.%N); bash "$$t" >/dev/null </dev/null; \
-	  if [ -n "$(TEST_LOG)" ]; then echo "$$start $$(date +%s.%N) $$t" | awk '{ printf "%.1f %s\n", $$2 - $$1, $$3 }' >>"$(TEST_PART).times"; fi; \
-	done

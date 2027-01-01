@@ -8,7 +8,7 @@ import "DisplaysModel.js" as Model
 // refresh rate, scale and rotation, where it sits next to the others, and
 // whether it is on. A change applies at once and goes back by itself unless
 // it is kept, so a mode a display cannot show, which leaves it black, undoes
-// itself. Kept, it is a rule after ~/.config/hypr/monitors.lua's.
+// itself. Kept, it is a rule after ~/.config/nova/hypr/monitors.lua's.
 //
 // The arrangement is drawn as the listing has it, and the listing is read
 // again as Hyprland says the displays changed (Panel's DisplaysWatch). Two

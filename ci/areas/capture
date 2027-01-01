@@ -1,0 +1,14 @@
+# Screenshots, screen recording, copying text off the screen, the file picker and Quick Look.
+src/shell/plugins/capture/*
+src/shell/plugins/file-picker/*
+src/shell/plugins/preview/*
+src/preview/*
+src/cli/bin/nova-capture-*
+src/cli/bin/nova-image-edit
+tests/unit/preview/*
+tests/unit/cli/capture-*.bats
+tests/unit/cli/image-edit.bats
+tests/unit/shell/preview-thumb.bats
+tests/qml/capture-*
+tests/qml/file-picker-*
+tests/qml/preview-*

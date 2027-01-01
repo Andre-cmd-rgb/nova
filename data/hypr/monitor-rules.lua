@@ -1,6 +1,6 @@
 -- The display rules the config makes (hl.monitor), noted from its first
 -- line on for data/hypr/displays.lua. bootstrap.lua, which
--- ~/.config/hypr/hyprland.lua runs before anything else, requires this, so a
+-- ~/.config/nova/hypr/hyprland.lua runs before anything else, requires this, so a
 -- rule of yours made before Nova's defaults load (a hyprland.lua that loads
 -- hypr.monitors first) counts as much as one made after. Rules given later
 -- through hyprctl eval, which runs in the same Lua state, are noted too.

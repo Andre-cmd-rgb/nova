@@ -1,0 +1,24 @@
+# The launcher and its search, the clipboard history and the emoji picker.
+src/shell/plugins/menu/*
+src/shell/plugins/clipboard/*
+src/shell/plugins/emojis/*
+src/shell/app-library/*
+src/shell/clipboard/*
+src/cli/bin/nova-menu
+src/cli/bin/nova-menu-*
+src/cli/bin/nova-clipboard-*
+src/cli/bin/nova-remove-launcher-entry
+data/defaults/menu.jsonc
+data/defaults/launcher.hides
+tools/emoji-list
+tests/unit/cli/menu.bats
+tests/unit/cli/menu-*.bats
+tests/unit/cli/clipboard.bats
+tests/unit/cli/remove-launcher-entry.bats
+tests/unit/shell/app-library.bats
+tests/unit/shell/clipboard-*
+tests/qml/app-library-*
+tests/qml/desktop-entries-*
+tests/qml/menu-*
+tests/qml/clipboard-*
+tests/qml/emojis-*

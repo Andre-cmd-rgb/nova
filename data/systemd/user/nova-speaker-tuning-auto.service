@@ -17,4 +17,4 @@ ExecStart=/usr/lib/nova/bin/nova-audio-tuning auto
 TimeoutStartSec=2min
 
 [Install]
-WantedBy=graphical-session.target
+WantedBy=nova-session.target

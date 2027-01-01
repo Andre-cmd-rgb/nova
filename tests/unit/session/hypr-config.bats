@@ -8,7 +8,7 @@ load ../test_helper
 
 setup() {
   setup_scratch
-  mkdir -p "$SCRATCH/nova/default" "$SCRATCH/home/.config/hypr"
+  mkdir -p "$SCRATCH/nova/default" "$SCRATCH/home/.config/nova/hypr"
   ln -s "$REPO_ROOT/data/hypr" "$SCRATCH/nova/default/hypr"
   TOGGLES=$SCRATCH/home/.local/state/nova/toggles/hypr
   LAYOUTS=$SCRATCH/home/.local/state/nova/workspace-layouts

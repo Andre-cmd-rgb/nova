@@ -7,7 +7,7 @@ ConditionUser=!@system
 # settings: with the X server, which Nova's Xwayland starter starts when the
 # first X11 app comes, running that script before the app is let in. It ends
 # with the X server, or the session.
-PartOf=graphical-session.target
+PartOf=nova-session.target
 ConditionPathExists=%t/nova/xsettingsd.conf
 
 [Service]

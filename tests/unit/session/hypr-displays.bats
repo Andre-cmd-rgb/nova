@@ -13,10 +13,10 @@ load ../test_helper
 
 setup() {
   setup_scratch
-  mkdir -p "$SCRATCH/nova/default" "$SCRATCH/home/.config/hypr"
+  mkdir -p "$SCRATCH/nova/default" "$SCRATCH/home/.config/nova/hypr"
   ln -s "$REPO_ROOT/data/hypr" "$SCRATCH/nova/default/hypr"
   TOGGLES=$SCRATCH/home/.local/state/nova/toggles/hypr
-  # Nova's catch-all, as ~/.config/hypr/monitors.lua has it.
+  # Nova's catch-all, as ~/.config/nova/hypr/monitors.lua has it.
   catch_all='hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })'
 }
 
@@ -224,7 +224,7 @@ hypr() { # lua
       fire("monitor.removed", d)
       lay_out("unplugged " .. name)
     end
-    -- The config as ~/.config/hypr/hyprland.lua loads it, with <mine> for
+    -- The config as ~/.config/nova/hypr/hyprland.lua loads it, with <mine> for
     -- monitors.lua.
     function load_config(mine)
       require("default.hypr.lib")

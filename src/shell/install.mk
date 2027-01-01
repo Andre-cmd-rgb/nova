@@ -22,8 +22,7 @@ QML_DIRS        += src/shell
 SHELL_SOURCES   += $(shell find src/shell -name '*.sh' -o -path '*/plugins/*/bin/*' -type f)
 
 # CLI name, then the plugin directory and script it runs
-SHELL_CLI := screentime:screentime/bin/screentime mobile-data:mobile-data/bin/mobile-data \
-	dictation:dictation/bin/dictation
+SHELL_CLI := dictation:dictation/bin/dictation
 
 SHELL_DATA := $(shell cd src/shell && find . -type f \( -name '*.qml' -o -name '*.js' -o -name qmldir -o -name '*.json' \))
 SHELL_EXEC := $(shell cd src/shell && find . -type f \( -name '*.sh' -o -path './plugins/*/bin/*' \) ! -path '*/test/*')

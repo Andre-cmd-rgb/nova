@@ -1,0 +1,19 @@
+# Shared ground, changed only by whoever puts the parts together.
+.gitattributes
+.github/dependabot.yml
+.github/workflows/ci.yml
+.github/workflows/image.yml
+.gitignore
+ARCHITECTURE.md
+Cargo.lock
+Cargo.toml
+LICENSE
+Makefile
+NOTICE
+ci/*
+tools/*
+tests/test-times
+tests/unit/test_helper.bash
+tests/unit/tools/*
+tests/unit/shell/*
+.github/actions/*

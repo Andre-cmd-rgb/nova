@@ -1,0 +1,9 @@
+# The first start, the docs and the website.
+src/shell/plugins/settings/Welcome*
+src/cli/bin/nova-welcome
+README.md
+docs/*
+site/*
+.github/workflows/pages.yml
+tests/unit/cli/welcome.bats
+tests/qml/welcome-*

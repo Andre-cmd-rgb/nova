@@ -4,7 +4,6 @@ Description=Turn the laptop's own display back on when it is off and nothing els
 # greeter's (tests/unit/session/system-account.bats).
 ConditionUser=!@system
 # Before Hyprland starts, which would otherwise come up with no display at all.
-Before=graphical-session-pre.target
 ConditionPathExists=%S/nova/toggles/hypr/internal-monitor-disable.lua
 
 [Service]
@@ -16,4 +15,4 @@ ExecStart=/usr/lib/nova/bin/nova-hw-recover-internal-monitor
 TimeoutStartSec=30s
 
 [Install]
-WantedBy=graphical-session-pre.target
+WantedBy=nova-session.target

@@ -1,0 +1,14 @@
+# The one-line install, taking Nova off again, and the packages.
+install.sh
+src/install/*
+src/cli/bin/nova-remove
+packaging/nova/*
+packaging/nova-keyring/*
+packaging/install.mk
+tools/build-package
+tools/keyring-*
+tools/repo-build
+tools/packages-upload
+.github/workflows/packages.yml
+tests/unit/install/*
+tests/unit/tools/keyring-check.bats

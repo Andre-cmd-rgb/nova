@@ -25,8 +25,8 @@ hl.env("XDG_SESSION_TYPE", "wayland")
 
 -- xdg-desktop-portal picks Hyprland's own portal, the one that shares the
 -- screen, by these.
-hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
-hl.env("XDG_SESSION_DESKTOP", "Hyprland")
+hl.env("XDG_CURRENT_DESKTOP", "Nova:Hyprland")
+hl.env("XDG_SESSION_DESKTOP", "Nova")
 -- xdg-utils (xdg-open, xdg-settings, xdg-mime) knows no Hyprland, and looks
 -- for a desktop it knows by asking the X server's root window, with xprop,
 -- twice in each script: Chrome's default-browser check, an Electron app's
@@ -72,7 +72,6 @@ elseif gpu.legacy then
 end
 
 -- This model's own settings, which may override any of the above.
-require("default.hypr.hardware")
 
 hl.config({
   -- X11 programs draw at the display's resolution and scale themselves (by

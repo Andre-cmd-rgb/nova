@@ -1,0 +1,22 @@
+# How windows behave, move and look: Hyprland's settings, keys, gestures, displays and animations.
+data/hypr/*
+src/cli/shortcuts.lua
+src/cli/bin/nova-shortcuts
+src/cli/bin/nova-hyprland-*
+src/cli/bin/nova-monitor
+src/cli/bin/nova-monitor-*
+src/cli/bin/nova-toggle
+src/cli/bin/nova-toggle-touchpad
+src/cli/bin/nova-hw-display
+src/cli/bin/nova-hw-external-monitors
+src/cli/bin/nova-hw-recover-internal-monitor
+src/cli/bin/nova-hw-touchpad
+tests/unit/session/hypr-*.bats
+tests/unit/session/keyboard.bats
+tests/unit/cli/clamshell.bats
+tests/unit/cli/hyprland-*.bats
+tests/unit/cli/monitor*.bats
+tests/unit/cli/reload-guard.bats
+tests/unit/cli/shortcuts.bats
+tests/unit/cli/toggles.bats
+tests/qml/shell-keys-*

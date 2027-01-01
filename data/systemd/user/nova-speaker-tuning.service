@@ -28,4 +28,4 @@ RestartSteps=4
 RestartMaxDelaySec=20
 
 [Install]
-WantedBy=graphical-session.target
+WantedBy=nova-session.target

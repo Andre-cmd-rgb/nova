@@ -6,7 +6,7 @@
 # keeps, which wins over /etc/vconsole.conf's). hyprctl is a stub that notes
 # what it is asked, and answers `hyprctl binds -j` from $BINDS, as a running
 # Hyprland would (none, without it). A change goes to
-# ~/.config/hypr/shortcuts.lua, by the shortcut's id, which Nova's config
+# ~/.config/nova/hypr/shortcuts.lua, by the shortcut's id, which Nova's config
 # reads before it binds its keys: the next read of the config, as Hyprland's
 # reload would make it, has it.
 
@@ -16,10 +16,10 @@ setup() {
   setup_scratch
   export HOME=$SCRATCH/home XDG_STATE_HOME=$SCRATCH/home/.local/state NOVA_PATH=$SCRATCH/nova CALLS=$SCRATCH/calls
   export XDG_RUNTIME_DIR=$SCRATCH/run HYPRLAND_INSTANCE_SIGNATURE=test BINDS=$SCRATCH/binds.json TMPDIR=$SCRATCH/tmp
-  mkdir -p "$NOVA_PATH/default" "$HOME/.config/hypr" "$SCRATCH/bin" "$XDG_STATE_HOME/nova/toggles/hypr" "$XDG_RUNTIME_DIR" "$TMPDIR"
+  mkdir -p "$NOVA_PATH/default" "$HOME/.config/nova/hypr" "$SCRATCH/bin" "$XDG_STATE_HOME/nova/toggles/hypr" "$XDG_RUNTIME_DIR" "$TMPDIR"
   ln -s "$REPO_ROOT/data/hypr" "$NOVA_PATH/default/hypr"
   ln -s "$REPO_ROOT/src/cli/shortcuts.lua" "$NOVA_PATH/shortcuts.lua"
-  cp "$REPO_ROOT/data/skel/.config/hypr/hyprland.lua" "$HOME/.config/hypr/"
+  cp "$REPO_ROOT/data/skel/.config/nova/hypr/hyprland.lua" "$HOME/.config/hypr/"
   for module in bindings monitors input looknfeel autostart; do : >"$HOME/.config/hypr/$module.lua"; done
   echo 'hl.config({ input = { kb_layout = "us", kb_variant = "" } })' >"$XDG_STATE_HOME/nova/toggles/hypr/input-settings.lua"
   : >"$CALLS"
@@ -35,7 +35,7 @@ EOF
 teardown() { teardown_scratch; }
 
 shortcuts() { "$REPO_ROOT/src/cli/bin/nova-shortcuts" "$@"; }
-file() { echo "$HOME/.config/hypr/shortcuts.lua"; }
+file() { echo "$HOME/.config/nova/hypr/shortcuts.lua"; }
 
 # A field of the shortcut <id> in --json: its keys, its state, its caps.
 field() { # id field
@@ -62,7 +62,7 @@ bound() {
       define_submap = function() end,
     }, { __index = function() return nothing end })
     print = function() end
-    dofile(os.getenv("HOME") .. "/.config/hypr/hyprland.lua")
+    dofile(os.getenv("HOME") .. "/.config/nova/hypr/hyprland.lua")
     for _, entry in ipairs(binds) do
       if entry.live then io.stdout:write(entry.keys, entry.release and "\trelease" or "", "\n") end
     end' </dev/null
@@ -210,7 +210,7 @@ nova_binds() {
 }
 
 @test "keys the user's own config has are refused, named by its description" {
-  cat >"$HOME/.config/hypr/bindings.lua" <<'EOF'
+  cat >"$HOME/.config/nova/hypr/bindings.lua" <<'EOF'
 nova.bind("SUPER + SHIFT + R", "SSH", "foot -e ssh home")
 hl.bind("SUPER + SHIFT + Y", hl.dsp.exec_cmd("true"))
 EOF
@@ -328,7 +328,7 @@ EOF
 
 @test "from a text console: reset --all works with a config that stops, and reaches the first Hyprland running" {
   shortcuts set close-window "SUPER + Q"
-  sed -i '1i error("a mistake")' "$HOME/.config/hypr/hyprland.lua"
+  sed -i '1i error("a mistake")' "$HOME/.config/nova/hypr/hyprland.lua"
   unset HYPRLAND_INSTANCE_SIGNATURE XDG_RUNTIME_DIR
   run shortcuts set float-or-tile "SUPER + Y"
   [ "$status" -eq 1 ]
@@ -354,9 +354,9 @@ EOF
 }
 
 @test "a change that cannot be written is said, and changes nothing" {
-  chmod a-w "$HOME/.config/hypr"
+  chmod a-w "$HOME/.config/nova/hypr"
   run shortcuts set close-window "SUPER + Q"
-  chmod u+w "$HOME/.config/hypr"
+  chmod u+w "$HOME/.config/nova/hypr"
   [ "$status" -eq 1 ]
   [[ $output == "nova-shortcuts: "*"shortcuts.lua.new"* ]]
   [ ! -e "$(file)" ]
@@ -417,7 +417,7 @@ EOF
 }
 
 @test "one of Nova's that your config unbinds is said to be, and can be named by the keys it comes with" {
-  printf 'hl.unbind("SUPER + space")\nnova.bind("SUPER + SPACE", "Launcher", "fuzzel")\n' >"$HOME/.config/hypr/bindings.lua"
+  printf 'hl.unbind("SUPER + space")\nnova.bind("SUPER + SPACE", "Launcher", "fuzzel")\n' >"$HOME/.config/nova/hypr/bindings.lua"
   [ "$(field nova-menu state)" = removed ]
   run shortcuts set "super+space" "SUPER + M"
   [ "$status" -eq 0 ]
@@ -435,7 +435,7 @@ EOF
   grep -qxE '  Super \+ Q +Close window \(was Super \+ W\) +close-window' <<<"$output"
   grep -qxE '  Super \+ Shift \+ B +Browser +browser' <<<"$output"
   grep -qx 'System' <<<"$output"
-  rm "$HOME/.config/hypr/hyprland.lua"
+  rm "$HOME/.config/nova/hypr/hyprland.lua"
   run shortcuts --json
   [ "$status" -eq 0 ]
   jq -e '(.shortcuts | length) == 0 and (.problem | contains("no Hyprland config"))' <<<"$output"

@@ -1,6 +1,6 @@
 -- Nova's keyboard shortcuts, for `nova shortcuts` and Settings → Keyboard
 -- Shortcuts: read from the Hyprland config itself, and changed in the file
--- Nova reads before it binds them (~/.config/hypr/shortcuts.lua).
+-- Nova reads before it binds them (~/.config/nova/hypr/shortcuts.lua).
 --
 --   lua shortcuts.lua                   every shortcut, by section, as text
 --   lua shortcuts.lua --json            the same as JSON, for Settings
@@ -22,7 +22,7 @@
 -- read its config again.
 
 local home = os.getenv("HOME") or ""
-local config = home .. "/.config/hypr/hyprland.lua"
+local config = (os.getenv("NOVA_PATH") or "/usr/share/nova") .. "/default/hypr/hyprland.lua"
 
 -- ---- JSON -----------------------------------------------------------------
 
@@ -465,7 +465,7 @@ end
 
 -- ---- the file of changes -------------------------------------------------------
 
-local file = home .. "/.config/hypr/shortcuts.lua"
+local file = home .. "/.config/nova/hypr/shortcuts.lua"
 
 -- A value as one shell word.
 local function quote(value)

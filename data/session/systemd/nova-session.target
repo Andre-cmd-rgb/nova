@@ -1,0 +1,7 @@
+[Unit]
+Description=Nova session
+Documentation=https://github.com/Andre-cmd-rgb/nova
+# Every unit of Nova's hangs from this target and from nothing else, so that
+# a KDE, GNOME or stock Hyprland session on the same computer starts none.
+BindsTo=graphical-session.target
+After=graphical-session-pre.target

@@ -1,0 +1,14 @@
+# build
+base-devel git sudo jq rust librsvg xorg-xcursorgen hyprcursor libvips libheif
+# lint
+shellcheck actionlint lua qt6-declarative
+# the shell, and a display for it with no GPU
+quickshell sway grim mesa qt6-svg qt6-multimedia qt6-wayland
+ttf-jetbrains-mono-nerd inter-font noto-fonts noto-fonts-emoji
+# what the tests run
+bats parallel socat rsync acl python perl procps-ng psmisc bubblewrap
+dbus glib2 gtk3 gtk4 libsecret gnome-keyring polkit xdg-utils shared-mime-info tzdata
+fontconfig libxml2 libxkbcommon libqalculate libnotify
+libpulse pipewire pipewire-audio wireplumber
+flatpak archlinux-appstream-data uwsm hyprland btrfs-progs
+ffmpeg poppler imagemagick

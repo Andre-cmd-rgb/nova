@@ -524,7 +524,6 @@ function listHeight(rows, room, size) {
 const SHELL_ANSWERS = new Map([
   ['[[ "$(nova-shell notifications dndState)" == on ]]', "doNotDisturb"],
   ["nova-caffeine armed", "caffeine"],
-  ["nova-screentime enabled", "screenTime"],
   ['[[ "$(nova-bar transparent)" == on ]]', "transparentBar"],
   ["nova-session-pgrep -f '^gpu-screen-recorder'", "recording"]
 ])

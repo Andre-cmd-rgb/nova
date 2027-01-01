@@ -9,7 +9,7 @@ ConditionUser=!@system
 # the computer is about to sleep or memory runs short: an end, not a failure.
 Requires=nova-dictationd.socket
 After=nova-dictationd.socket
-PartOf=graphical-session.target
+PartOf=nova-session.target
 
 [Service]
 Type=exec

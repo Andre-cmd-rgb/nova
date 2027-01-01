@@ -16,7 +16,7 @@ set -euo pipefail
 readonly share=${NOVA_PATH:-/usr/share/nova}
 readonly env_dir=${NOVA_UWSM_ENV_DIR:-/usr/share/uwsm/env.d}
 readonly greetd_config=${NOVA_GREETD_CONFIG:-/etc/greetd/config.toml}
-readonly session_cmd=(uwsm start -e -D Hyprland hyprland.desktop)
+readonly session_cmd=(/usr/lib/nova/bin/nova-session-start)
 runtime=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/nova-greeter}
 status_file=$runtime/status
 

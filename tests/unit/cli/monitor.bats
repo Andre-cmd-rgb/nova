@@ -356,8 +356,8 @@ given_live() { # [from]
 }
 
 @test "the lid watcher brings the panel back as Settings keeps it, over monitors.lua" {
-  mkdir -p "$HOME/.config/hypr" "$(dirname "$saved")"
-  echo 'hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 2 })' >"$HOME/.config/hypr/monitors.lua"
+  mkdir -p "$HOME/.config/nova/hypr" "$(dirname "$saved")"
+  echo 'hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 2 })' >"$HOME/.config/nova/hypr/monitors.lua"
   echo '{"eDP-1": {"mode": "3840x2400@60", "position": "2560x0", "scale": 1.6, "transform": 0}}' >"$saved"
   stub nova-hyprland-monitor-laptop 'echo eDP-1'
   stub nova-hyprland-monitor-internal-mirror

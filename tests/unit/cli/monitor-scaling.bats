@@ -97,15 +97,15 @@ set_to() { # scale as Hyprland is told it
 
 @test "the scale is kept for that display alone: Nova's catch-all in monitors.lua keeps scale auto" {
   local skel
-  skel=$(cat "$REPO_ROOT/data/skel/.config/hypr/monitors.lua")
-  write_file "$HOME/.config/hypr/monitors.lua" "$skel
+  skel=$(cat "$REPO_ROOT/data/skel/.config/nova/hypr/monitors.lua")
+  write_file "$HOME/.config/nova/hypr/monitors.lua" "$skel
 hl.env(\"GDK_SCALE\", \"1\")"
   nova-hyprland-monitor-scaling 2
   # Every other display still gets a scale for its size, and a display
   # remembered still lights at its own (data/hypr/displays.lua).
-  [ "$(cat "$HOME/.config/hypr/monitors.lua")" = "$skel
+  [ "$(cat "$HOME/.config/nova/hypr/monitors.lua")" = "$skel
 hl.env(\"GDK_SCALE\", \"1\")" ]
-  grep -qx 'hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })' "$HOME/.config/hypr/monitors.lua"
+  grep -qx 'hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })' "$HOME/.config/nova/hypr/monitors.lua"
   # Kept in Settings for that display (nova monitor remember), told to
   # Hyprland for that display.
   grep -qx "nova-monitor remember eDP-1 scale 2" "$CALLS"
@@ -113,13 +113,13 @@ hl.env(\"GDK_SCALE\", \"1\")" ]
 }
 
 @test "an older monitors.lua whose catch-all takes nova_monitor_scale follows it, and GTK's whole one" {
-  write_file "$HOME/.config/hypr/monitors.lua" 'local nova_monitor_scale = 1.25
+  write_file "$HOME/.config/nova/hypr/monitors.lua" 'local nova_monitor_scale = 1.25
 local nova_gdk_scale = 1
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = nova_monitor_scale })
 '
   nova-hyprland-monitor-scaling 1.6
-  grep -qx "local nova_monitor_scale = 1.6" "$HOME/.config/hypr/monitors.lua"
-  grep -qx "local nova_gdk_scale = 2" "$HOME/.config/hypr/monitors.lua"
+  grep -qx "local nova_monitor_scale = 1.6" "$HOME/.config/nova/hypr/monitors.lua"
+  grep -qx "local nova_gdk_scale = 2" "$HOME/.config/nova/hypr/monitors.lua"
 }
 
 @test "each change is logged, with the time, the scales and the processes that asked" {

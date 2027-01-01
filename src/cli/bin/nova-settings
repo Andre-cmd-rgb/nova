@@ -28,7 +28,7 @@ BROWSER_PENDING=${NOVA_BROWSER_PENDING:-/var/lib/nova/browser-pending}
 # shell reads, which is not under XDG_CONFIG_HOME.
 source nova-shell-config
 
-PAGES="wifi bluetooth mobile-data notifications sound displays keyboard shortcuts dictation printers battery performance screentime appearance bar lock privacy apps language date-time updates about"
+PAGES="wifi bluetooth notifications sound displays keyboard shortcuts dictation printers battery performance appearance bar lock privacy apps language date-time updates about"
 
 # Settings reads all of this each time it opens, and after a change made in it
 # the sections that change can alter (`state <section>...`, StateSections.js),
@@ -130,18 +130,6 @@ battery_json() {
       | ($empty | json_or({percent: 0, runs: 0, hibernate: 0})) as $empty
       | {present: true, health: $health, cycles: $cycles, limit: $limit,
       lid: $lid, powerButton: $powerButton, hibernate: $hibernate, empty: $empty}'
-}
-
-# Performance's page: gpu (when the discrete GPU is on: auto or off, or empty
-# where Nova cannot switch it) and the CPU's undervolt. Its power modes are
-# the shell's to read (Commons/PowerModes.qml), as the bar's battery panel
-# and Battery Life show them.
-performance_json() {
-  local gpu
-  gpu=$(quiet nova-power-gpu mode)
-  [[ $gpu == auto || $gpu == off ]] || gpu=''
-  jq -nc --arg gpu "$gpu" --arg undervolt "$(succeeded nova-power-undervolt status --json)" \
-    "$JSON_OR"' {gpu: $gpu, undervolt: ($undervolt | json_or(null))}'
 }
 
 # The radios this computer has, by rfkill type (wlan, bluetooth, wwan), switched
@@ -270,17 +258,17 @@ about_json() {
 # Settings reads the whole as it opens, and after a change only the
 # sections the change can alter (settings/StateSections.js): a few of the
 # processes the whole starts.
-SECTIONS="appearance battery performance radios bluetooth displays input nightlight doNotDisturb screenTime bar lock apps time locale clock updates about"
+SECTIONS="appearance battery radios bluetooth displays input nightlight doNotDisturb bar lock apps time locale clock updates about"
 declare -A PARTS_OF=(
   [appearance]="theme themes background backgrounds adaptive font fonts textSize windows"
-  [battery]=battery [performance]=performance [radios]=radios [bluetooth]=bluetooth
+  [battery]=battery [radios]=radios [bluetooth]=bluetooth
   [displays]=displays [input]=input [nightlight]=config [doNotDisturb]=config
-  [screenTime]=screenTime [bar]="config widgets" [lock]="config idleDefaults fingerprint"
+  [bar]="config widgets" [lock]="config idleDefaults fingerprint"
   [apps]=defaults [time]=time [locale]=locale [clock]=config [updates]=candidates [about]=about
 )
 # The parts that are JSON (--argjson below), null where not read; the others
 # are text, none where not read.
-JSON_PARTS="themes backgrounds fonts textSize battery performance radios screenTime widgets fingerprint defaults about candidates"
+JSON_PARTS="themes backgrounds fonts textSize battery radios widgets fingerprint defaults about candidates"
 
 # Each part is read at once, all of them side by side, into a file of its own:
 # the whole takes as long as the slowest part, not as long as all of them one
@@ -329,12 +317,10 @@ state() {
   part textSize text_size
   part windows windows_json
   part battery battery_json
-  part performance performance_json
   part radios radios_json
   part bluetooth succeeded nova-bluetooth-le --json
   part displays succeeded nova-monitor list --json
   part input succeeded nova-input --json
-  part screenTime yes_no nova-screentime enabled
   part widgets widgets_json
   part fingerprint yes_no fingerprint_reader
   part defaults defaults_json
@@ -354,12 +340,10 @@ state() {
     --argjson textSize "$(<"$dir/textSize")" \
     --arg windows "$(<"$dir/windows")" \
     --argjson battery "$(<"$dir/battery")" \
-    --argjson performance "$(<"$dir/performance")" \
     --argjson radios "$(<"$dir/radios")" \
     --arg bluetooth "$(<"$dir/bluetooth")" \
     --arg displays "$(<"$dir/displays")" \
     --arg input "$(<"$dir/input")" \
-    --argjson screenTime "$(<"$dir/screenTime")" \
     --arg config "$(<"$dir/config")" \
     --arg idleDefaults "$(<"$dir/idleDefaults")" \
     --argjson widgets "$(<"$dir/widgets")" \
@@ -378,14 +362,12 @@ state() {
                    font: $font, fonts: $fonts, textSize: $textSize, adaptive: $adaptive,
                    windowBorders: ($windows.borders != false), windowGaps: ($windows.gaps != false)},
       battery: $battery,
-      performance: $performance,
       radios: $radios,
       bluetooth: $bluetooth,
       displays: $displays,
       input: $input,
       nightlight: ($config.nightlight | objects // {}),
       doNotDisturb: ($config.doNotDisturb | objects // {}),
-      screenTime: $screenTime,
       bar: {transparent: ($config.bar.transparent == true),
             widgets: $widgets,
             shown: [($config.bar.layout // {}) | (.left // [], .center // [], .right // [])[]

@@ -263,13 +263,13 @@ function unmarkOff(config, id) {
 // Until 1.0.0-rc.15 Screen Time's widget was its plugin's own, and its entry
 // in the bar both showed the widget and kept the plugin recording. Kept in
 // step with nova-shell-config's SHELL_CONFIG_SPLIT (tests/unit/cli/bar.bats).
-var SPLIT = { "nova.screentime": "nova.screentime-today" }
+var SPLIT = {}
 
 // The plugins an earlier Nova had and this one does not. A config may still
 // name one: in the bar, in plugins (an object with its id, or the bare id)
 // or in disabledPlugins. AirDrop's left Nova in 1.0.0-rc.15. Kept in step
 // with nova-shell-config's SHELL_CONFIG_RETIRED (tests/unit/cli/bar.bats).
-var RETIRED = ["nova.airdrop"]
+var RETIRED = ["nova.airdrop", "nova.mobile-data", "nova.screentime", "nova.screentime-today"]
 
 function retired(entry) {
   var id = isObject(entry) ? String(entry.id) : String(entry || "")
