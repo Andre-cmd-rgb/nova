@@ -15,7 +15,7 @@ name: packages
 
 on:
   push:
-    branches: [nova2, n2/install]
+    branches: [nova2-check, n2/install]
     tags: ['v2.*']
   workflow_dispatch:
     inputs:

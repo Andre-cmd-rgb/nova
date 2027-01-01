@@ -6,7 +6,7 @@ name: vm
 
 on:
   push:
-    branches: [nova2, main, n2/vmtest, 'vm/**']
+    branches: [nova2-check, main, n2/vmtest, 'vm/**']
   schedule:
     - cron: '23 2 * * 1'
   workflow_dispatch:
@@ -125,7 +125,7 @@ jobs:
   # What the next update starts from.
   keep:
     needs: test
-    if: github.ref_name == 'nova2'
+    if: github.ref_name == 'nova2-check'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
