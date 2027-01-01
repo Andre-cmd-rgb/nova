@@ -64,7 +64,7 @@ shown() { [[ $(loginctl show-session "${XDG_SESSION_ID:-}" --property=Active --v
 draw() { python3 -c 'from fcntl import ioctl; ioctl(3, 0x4B3A, 1); ioctl(3, 0x4B3A, 0)' 2>/dev/null; }
 
 # The console is black, and the login screen would only come back: it says
-# why, and where to go. Enter goes back; once the other desktop has ended,
+# why, and where to go. Return goes back; once the other desktop has ended,
 # Nova starts as it was asked to.
 stay_out() {
   local desktop turn=0
@@ -80,7 +80,7 @@ stay_out() {
     printf '\e[H\e[2J\n  %s\n  %s\n\n' "You are still logged in to $desktop. Two desktops cannot be open at once." \
       "Nothing in it was closed."
     [[ -z $console ]] || printf '  Ctrl+Alt+F%-2s  %s\n' "$console" "goes to it. Log out there to start Nova."
-    printf '  Enter         %s\n' "goes back to the login screen."
+    printf '  Return        %s\n' "goes back to the login screen."
   } >&3
   while in_use || ! shown; do
     ((turn++ > 5)) || draw

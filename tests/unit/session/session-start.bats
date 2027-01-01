@@ -171,7 +171,7 @@ esac"
   [ "$status" -eq 0 ]
   [[ $output == *"You are still logged in to KDE Plasma."* ]]
   [[ $output == *"Ctrl+Alt+F3 "*"Log out there to start Nova."* ]]
-  [[ $output == *"Enter "*"goes back to the login screen."* ]]
+  [[ $output == *"Return "*"goes back to the login screen."* ]]
   [ ! -e "$SCRATCH/args" ]
   fails grep -q stop "$CALLS"
   journal "log out of it first"

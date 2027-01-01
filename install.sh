@@ -151,7 +151,7 @@ charger() {
     printf '\n  The battery is at %s%%: connect the charger now.\n' "$left"
     return 0
   fi
-  printf '\n  The battery is at %s%%: connect the charger, or press Enter to go on without it. ' "$left"
+  printf '\n  The battery is at %s%%: connect the charger, or press Return to go on without it. ' "$left"
   exec 4</dev/tty
   until systemd-ac-power; do
     status=0
