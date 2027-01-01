@@ -20,7 +20,7 @@ Button {
   edgeState: _ringed ? "focus" : ""
   tint: strong ? Commons.Color.background : Commons.Color.foreground
   color: strong ? Commons.Color.accent
-    : lit ? fillOf("selected")
+    : lit ? Style.selectedFillFor(tint, accent)
     : Util.alpha(Commons.Color.foreground, kind === "digit" ? 0.06 : 0.12)
 
   Accessible.role: Accessible.Button
@@ -31,7 +31,8 @@ Button {
   Rectangle {
     anchors.fill: parent
     radius: key.radius
-    color: key._pointer.pressed || key.flashed ? key.fillOf("pressed") : key._pointer.containsMouse ? key.fillOf("hover-cursor") : "transparent"
+    color: key._pointer.pressed || key.flashed ? Style.pressedFillFor(key.tint, key.accent)
+      : key.hot ? Style.hoverFillFor(key.tint, key.accent) : "transparent"
 
     Behavior on color {
       ColorAnimation { duration: Style.motion.quick }
