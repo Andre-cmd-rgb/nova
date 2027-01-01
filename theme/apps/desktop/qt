@@ -16,8 +16,10 @@ sed -n 's/\[\$i\]//; /^# Nova only/q; p' "$theme/kdeglobals" | put "$look/share/
 # A helper of KDE's would write Plasma's look into GTK's settings.
 put "$look/etc/kded6rc" <<<$'[Module-gtkconfig][$i]\nautoload=false'
 
-# Open windows: colours, fonts, then each group of icons.
+# Open windows: the icon theme's name, each group of icons, fonts, and colours
+# last, as those alone have a window drawn again.
 tell() { busctl --user emit "$@" 2>/dev/null || true; }
-tell /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 0 0
-tell /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 1 0
+tell /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 4 0
 for group in {0..5}; do tell /KIconLoader org.kde.KIconLoader iconChanged i "$group"; done
+tell /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 1 0
+tell /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 0 0
