@@ -270,7 +270,7 @@ Panel {
 
     MenuSection {
       visible: mic.present
-      title: "MICROPHONE"
+      title: "INPUT"
       reading: mic.muted ? "Muted" : sound.percent(inputRow.held ? inputRow.knobAt : mic.volume)
       quiet: mic.muted
 
