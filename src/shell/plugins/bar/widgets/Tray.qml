@@ -73,6 +73,8 @@ BarWidget {
   // For tests/qml/bar-tray-test.qml.
   readonly property alias card: menu
   property Item menuAt: null
+  // The bar's mark is under the icon, not the whole tray.
+  readonly property Item markUnder: menuAt
   property bool menuOpen: false
 
   function close() {
@@ -101,7 +103,7 @@ BarWidget {
     wanted: tray.menuOpen
     face: tray.bar?.fontFamily ?? Style.font.family
     rest: tray.rest.map(item => ({
-      text: TrayList.nameOf(item), owner: TrayList.nameOf(item), icon: item.icon, enabled: true, isSeparator: false, hasChildren: false,
+      text: TrayList.nameOf(item), owner: TrayList.nameOf(item), icon: item.icon, enabled: true, isSeparator: false, hasChildren: false, buttonType: QsMenuButtonType.None,
       act: button => tray.act(item, button, chevron)
     }))
     onChosen: tray.close()

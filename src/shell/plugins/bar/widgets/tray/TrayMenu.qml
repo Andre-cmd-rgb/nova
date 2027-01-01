@@ -57,7 +57,7 @@ BarPopup {
   readonly property var level: Array.from((Array.isArray(levelModel) ? levelModel : levelModel?.values) ?? [])
   readonly property var leftOut: MenuEntries.leftOut(level, here === null, String(item?.title || item?.id || ""))
   readonly property bool marked: here !== null || level.some(entry => entry.buttonType !== QsMenuButtonType.None)
-  readonly property bool pictured: level.some(entry => String(entry.icon || "") !== "")
+  readonly property bool pictured: level.some(entry => String(entry.icon || entry.owner || "") !== "")
   readonly property bool empty: here === null && !canQuit && level.every((entry, i) => entry.isSeparator || leftOut[i])
 
   // A new level is drawn at once under a pointer that may be on its second
@@ -70,6 +70,7 @@ BarPopup {
     rewind()
     if (item !== source) widest = 0
     item = source
+    soon.restart()
     askQuit()
   }
 
@@ -143,7 +144,12 @@ BarPopup {
 
   // ----------------------------------------------------- opening, size
 
-  open: wanted && !empty
+  // It waits a moment to be known whole, the app's entries and Quit: a card
+  // that grows as it opens looks broken.
+  readonly property bool whole: !asking && !(item?.menu && level.length === 0)
+  readonly property Timer soon: Timer { interval: 200 }
+
+  open: wanted && !empty && (whole || !soon.running)
   padding: Style.space(6)
   // style-values: as wide as an app's own rows ask for
   wantWidth: Math.max(Style.space(200), Math.min(Style.space(380), widest)) + 2 * padding

@@ -68,14 +68,16 @@ Item {
     }
   }
 
-  // The mark of an open panel, as wide as the widget says (`markLength`, its
-  // words' width) or a little over half of it.
+  // The mark of an open panel, under the widget or the part of it that it
+  // names (`markUnder`): as wide as the widget says (`markLength`, its words'
+  // width) or a little over half of it.
   Rectangle {
     readonly property bool shown: !!slot.widget && slot.bar.popup === slot.widget
+    readonly property Item under: slot.widget?.markUnder ?? slot
 
-    anchors.horizontalCenter: parent.horizontalCenter
+    x: shown || opacity > 0 ? Math.round(slot.mapFromItem(under, (under.width - width) / 2, 0).x) : 0
     y: parent.height - 2 * height
-    width: Math.round(slot.widget?.markLength || Math.max(Style.space(10), slot.width * 0.55))
+    width: Math.round(slot.widget?.markLength || Math.max(Style.space(10), under.width * 0.55))
     height: Style.space(2)
     radius: height / 2
     color: Commons.Color.accent

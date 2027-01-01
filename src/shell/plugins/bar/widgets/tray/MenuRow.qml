@@ -73,7 +73,7 @@ Item {
   }
 
   TrayGlyph {
-    visible: row.icon !== "" && (!missing || row.owner !== "")
+    visible: row.owner !== "" || (row.icon !== "" && !missing)
     x: row.iconAt
     anchors.verticalCenter: parent.verticalCenter
     width: row.iconSize

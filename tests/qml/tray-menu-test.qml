@@ -186,6 +186,17 @@ ShellRoot {
   }
 
   function whole() {
+    menu.load({ id: "steam", title: "Steam", menu: null })
+    menu.entries = [entry("Store")]
+    menu.wanted = true
+    check(menu.asking && !menu.open, "the card waits a moment for Quit, rather than grow as it opens")
+    waiter.when(() => menu.open, "and opens", () => {
+      same([menu.canQuit, menu.asking], [true, false], "and opens with it")
+      entries()
+    })
+  }
+
+  function entries() {
     show("Steam", steam(), () => {
       same(words(), ["Assetto Corsa", "skate.", "—", "Store", "Library", "—", "Big Picture", "Offline", "—", "Exit Steam", "—", "Quit Steam"],
         "every entry, but for one that repeats the app's name, and lines with nothing between them")

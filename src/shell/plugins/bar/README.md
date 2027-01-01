@@ -82,5 +82,5 @@ Or a QML file, `{ "id": "notes", "source": "~/.config/nova/notes.qml" }`: an
 
 `BarButton` and `BarIcon` (`qs.Ui`) do all of this for a widget. One that can
 do with less room says so with `leastWidth`, one with a panel sets how wide
-the mark under it is with `markLength`, and one whose card covers the centre
-says `hidesPeek`.
+the mark under it is with `markLength`, or what of it the mark is under with
+`markUnder`, and one whose card covers the centre says `hidesPeek`.

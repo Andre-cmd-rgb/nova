@@ -206,11 +206,11 @@ ShellRoot {
     }, name, () => {
       check(true, name + ": nothing over anything, nothing past the edge" + (centred ? ", the clock in the middle" : ""))
       // Until the bar is on the screen: a black picture is a few hundred bytes.
-      command.go(["sh", "-c", 'for try in $(seq 60); do grim -g "$1" "$2" && [ "$(stat -c %s "$2")" -gt 2000 ] && exit; sleep 0.05; done; exit 1',
+      sections.grabToImage(() => command.go(["sh", "-c", 'for try in $(seq 60); do grim -g "$1" "$2" && [ "$(stat -c %s "$2")" -gt 2000 ] && exit; sleep 0.05; done; exit 1',
         "sh", "0,0 " + Math.floor(width / scale) + "x" + bar.thickness * 2, shots + "/" + width + "@" + scale + (text === 12 ? "" : "-text-" + text) + ".png"], () => {
           at++
           next()
-        })
+        }))
     })
   }
 

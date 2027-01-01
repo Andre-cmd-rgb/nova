@@ -122,11 +122,18 @@ ShellRoot {
     input.mouseClick(item, item.width / 2, item.height / 2, button ?? Qt.LeftButton)
   }
 
-  // The open card, drawn whole.
+  // The card once it is there, for CI's pictures.
   function picture(name, then) {
     const face = all(card, item => item.shown !== undefined && item.verticalInset !== undefined)[0]
-    waiter.when(() => face.opacity === 1, "the card is drawn", () => face.grabToImage(() =>
-      command.go(["grim", "-g", "0,0 1280x300", shots + "/" + name + ".png"], then)))
+    waiter.when(() => face.opacity === 1, "the card is drawn", () =>
+      command.go(["grim", "-g", "0,0 1280x300", shots + "/" + name + ".png"], then))
+  }
+
+  // How far the middle of the bar's mark is from that of <item>.
+  function markOff(item) {
+    const slot = bar.slots.find(slot => slot.widget === widget)
+    const line = slot.children.find(child => child.under !== undefined)
+    return line.shown ? Math.abs(line.x + line.width / 2 - item.mapToItem(slot, item.width / 2, 0).x) : -1
   }
 
   FileView {
@@ -185,6 +192,8 @@ ShellRoot {
       click(chevron())
       waiter.when(() => card.visible && rows().length === widget.rest.length, "the chevron opens the list", () => {
         same(rows().map(row => row.words), widget.rest.map(item => item.title), "which lists them by name")
+        check(!card.marked && card.pictured, "  with room for their icons, and none for ticks")
+        check(markOff(chevron()) >= 0 && markOff(chevron()) <= 1, "  and the bar marks the chevron, not the whole tray")
         picture("tray-more", () => {
           told = []
           click(rows()[rows().length - 1])
@@ -213,16 +222,22 @@ ShellRoot {
         check(Object.keys(widget.deaf).some(name => name.startsWith("nm-applet") && widget.deaf[name]), "  which is known from then on")
         const glyph = all(tile("nm-applet"), item => item.missing !== undefined)[0]
         check(glyph.missing && all(glyph, item => item.visible && item.text === "N").length === 1, "one with no picture shows its initial")
-        picture("tray-menu", () => {
-          widget.close()
-          onBus.signal(9)
-          waiter.when(() => widget.icons.length === 0 && !card.visible && !widget.visible, "the icon goes with its app", () => {
-            check(true, "the icon goes with its app, and the tray with its last icon")
-            console.log("DONE")
-            Qt.quit()
-          })
+        widget.close()
+        waiter.when(() => !card.visible, "closed", () => {
+          click(tile("nm-applet"))
+          waiter.when(() => card.visible, "it opens again", () => picture("tray-menu", goes))
         })
       })
+    })
+  }
+
+  function goes() {
+    widget.close()
+    onBus.signal(9)
+    waiter.when(() => widget.icons.length === 0 && !card.visible && !widget.visible, "the icon goes with its app", () => {
+      check(true, "the icon goes with its app, and the tray with its last icon")
+      console.log("DONE")
+      Qt.quit()
     })
   }
 }
