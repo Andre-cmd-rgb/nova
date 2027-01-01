@@ -146,10 +146,14 @@ def an_app(vm):
     vm.type("vlc")
     time.sleep(2)
     vm.shot("looking for an app")
-    vm.click_on("Get", beside="VLC")
+    # Another app's button is in the same row, and this one's is not always read.
+    x, y = vm.find("VLC media player") or (771, 381)
+    get = vm.find("Get", beside="VLC media player")
+    vm.click(*(get if get and get[0] < x + 400 else (x + 247, y - 10)))
     time.sleep(2)
     vm.shot("the password for an app")
-    vm.type(PASSWORD + "\n")
+    if vm.find("Authentication needed"):  # not within five minutes of the last one
+        vm.type(PASSWORD + "\n")
     time.sleep(6)
     vm.shot("an app on its way")
     try:
