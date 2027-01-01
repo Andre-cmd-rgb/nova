@@ -8,7 +8,8 @@
   hyprland   beside a stock Hyprland with CachyOS's settings, then removed
   plasma     beside KDE Plasma, which must not notice, then removed
   gnome      beside GNOME, likewise
-  stick      an empty disk: CachyOS's own stick and installer, Nova from there, the first start
+  stick      the whole way of a new computer: CachyOS's own stick and installer, Nova from there,
+             the first start, the first hour (first_hour.py), and the next morning
   text       a CachyOS with no desktop, from its text login to the first desktop, with no restart
   both       Plasma and Nova in turn, five times, with apps signed in in both
   update     the packages before these, with the installer stopped half way by hand

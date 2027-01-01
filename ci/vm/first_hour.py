@@ -260,7 +260,7 @@ def copy_and_paste(vm):
     vm.key("ctrl+a", 0.3)
     vm.press("Copy", 0.5)
     vm.press("Terminal", 2)
-    vm.type("cat >pasted.txt\n")
+    vm.type("tee pasted.txt\n")  # the same keys on every keyboard
     vm.press("Paste", 0.8)
     vm.key("enter")
     vm.key("ctrl+d", 0.5)
@@ -395,6 +395,11 @@ def first_hour(vm):
     stage(vm)
     vm.cable(False)
     vm.log_in(picture="login screen")
+    hour(vm)
+
+
+def hour(vm):
+    """The steps, from the first login on, with the cable out."""
     for step in STEPS:
         name = step.__name__.replace("_", " ")
         try:
