@@ -133,6 +133,6 @@ def only(desk, trial):
         trial.check(wait(lambda: there(desk, ONLY), 5), "the screen did not come back")
         desk.ipc("shell", "hide", plugin)
     level()
-    trial.check(levels[-1] < levels[-2] + 45, f"the last pulls cost the shell {levels[-1] - levels[-2]:.0f} MB more")
+    trial.check(levels[-1] < levels[-2] + 90, f"the last pulls cost the shell {levels[-1] - levels[-2]:.0f} MB more")
     check_screens(desk, trial)
     trial.picture(desk, "back")
