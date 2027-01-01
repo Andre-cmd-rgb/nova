@@ -67,7 +67,7 @@ def main(out):
     computer = Computer("profile")
     computer.start()
     try:
-        computer.settle(15)
+        computer.settle()
     except TimeoutError:
         computer.save(out)
         raise
@@ -79,10 +79,16 @@ def main(out):
         parts.append(f"\n## {title}\n\n| ms | times | kind | where | what |\n|---|---|---|---|---|\n"
                      + "".join("| " + " | ".join(map(str, row)) + " |\n" for row in rows[:40]))
 
+    def maps(when):
+        held = computer.maps(computer.shell())
+        parts.append(f"\n## The shell's memory, {when}: {held.total():.0f} MB\n\n" + ", ".join(f"{file} {mb:.1f}" for file, mb in held.most_common(25)) + "\n")
+
+    maps("after login")
     part("A minute and a bit, left alone", lambda: time.sleep(70))
     for name in WINDOWS:
         part(f"{name}, the first time", lambda: computer.open(name))
         part(f"{name}, again", lambda: computer.open(name))
+    maps("all opened")
     (out / "profile.md").write_text("".join(parts))
     print("".join(parts))
 
