@@ -1,0 +1,43 @@
+#!/bin/bash
+
+# nova:summary=End an app that no longer answers
+
+# It asks which of the open apps, the one in front first, and ends that one's
+# process without asking it. Nova's own windows are not among them: they are
+# the shell's.
+
+set -euo pipefail
+
+(($# == 0)) || { echo "Usage: nova force-quit" >&2; exit 2; }
+
+# The app's name, as its desktop entry has it.
+name_of() { # class
+  local folder folders
+  IFS=: read -ra folders <<<"${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+  for folder in "${folders[@]}"; do
+    [[ $1 != */* && -r $folder/applications/$1.desktop ]] || continue
+    sed -n '/^Name=/{s///p;q}' "$folder/applications/$1.desktop"
+    return
+  done
+  printf '%s\n' "$1"
+}
+
+declare -A pids=()
+options=()
+while IFS=$'\t' read -r pid class workspace title; do
+  pick=$title$'\t'"$(name_of "$class")  ·  workspace $workspace"
+  [[ -z ${pids[$pick]:-} ]] || pick+=", process $pid"
+  pids[$pick]=$pid
+  options+=("󰅙"$'\t'"$pick")
+done < <(hyprctl clients -j | jq -r '
+  map(select(.mapped and .pid > 1 and .class != "org.quickshell") | .class = (if .class == "" then "An app" else .class end)) | sort_by(.focusHistoryID)
+  | reduce .[] as $one ([]; if any(.[]; .pid == $one.pid) then . else . + [$one] end)
+  | .[] | [.pid, .class, .workspace.name, (if .title == "" then .class else .title end | gsub("[[:cntrl:]]"; " "))]
+  | map(tostring) | join("\t")')
+
+if ((${#options[@]} == 0)); then
+  nova-notification-send -g 󰅙 "No app is open"
+  exit
+fi
+pick=$(nova-menu-select "Force quit, without saving" "${options[@]}") || exit 0
+kill -KILL "${pids[$pick]}"

@@ -69,6 +69,7 @@ The files in `hypr/` are Hyprland's own language, described in [Hyprland's wiki]
 - **A timer.** Type `timer 10 min tea` in the menu. Typing `timer` alone lists those running, to stop one.
 - **Keep the screen on.** Super+Ctrl+I, for a film or a talk.
 - **A second display.** In Settings → Displays, drag each one to where it stands. **Use as** makes one the main display, or shows the same on both. For a talk, type `mirror` in the menu: the laptop's picture goes to the projector, and back the same way.
+- **An app that hangs.** Type `force quit` in the menu and pick it. What it had not saved is lost.
 - **Battery.** Settings → Battery says how long the charge lasts and which apps used it. Where the laptop allows it, charging can stop below full, which is kinder to the battery.
 - **Evenings.** Super+Ctrl+N makes the screen warmer. Settings → Displays does it every evening by itself.
 - **Lock.** Super+Ctrl+L. The screen also locks when you have been away for a while: Settings → Lock Screen says how long.

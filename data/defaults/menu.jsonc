@@ -60,6 +60,7 @@
   "system.reboot.now": {"icon": "󰜉", "label": "Restart Now", "search": false, "action": "nova-system-reboot"},
   "system.shutdown": {"icon": "󰐥", "label": "Shut Down", "title": "Shut down the computer?", "aliases": ["power off", "turn off"]},
   "system.shutdown.now": {"icon": "󰐥", "label": "Shut Down Now", "search": false, "action": "nova-system-shutdown"},
+  "system.force-quit": {"icon": "󰅙", "label": "Force Quit", "aliases": ["kill", "end task", "not responding", "app hangs", "frozen app"], "action": "nova-force-quit"},
   "system.service": {"icon": "󰖷", "label": "Restart a Service"},
   "system.service.shell": {"icon": "󰍜", "label": "Restart Shell", "action": "nova-restart-shell"},
   "system.service.audio": {"icon": "", "label": "Restart Audio", "action": "nova-restart-audio"},
