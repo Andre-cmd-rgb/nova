@@ -5,176 +5,24 @@
 
 set -euo pipefail
 
-# The steps up and down go through: Settings → Displays' list (nova-monitor)
-# and the bar's (the monitor panel), which a test holds to the same. Above 1,
-# only those that leave the display 720 logical lines or more, as there.
-presets="1 1.25 1.5 1.6 2 2.5 3"
-
 usage() {
   echo "Usage: nova-hyprland-monitor-scaling [up|down|SCALE]"
 }
 
-# The focused display: its scale, width, height, refresh rate and name. None
-# focused, and this stops here. The name comes last, as read merges the tabs
-# around an empty field, and whole, spaces and all, to be refused.
-focused() {
-  IFS=$'\t' read -r scale width height rate monitor < <(
-    hyprctl monitors -j |
-      jq -er '.[] | select(.focused == true) | [.scale, .width, .height, .refreshRate, .name] | @tsv'
-  )
-}
-
-# Hyprland only takes a scale that divides the mode into whole logical pixels,
-# in steps of 1/120: a divisor of the greatest common divisor of width × 120
-# and height × 120. The scale asked for goes up to the next one of those.
-# Shared by the awk programs below. exact() writes a step as few digits as
-# read back as that very number (1.6, 1.3333333333333333 for 160/120), as
-# Settings keeps it: 1.33333, as "%g" writes it, is another scale to the
-# rest of Nova, a hair off the size Hyprland gives the display.
-usable_scale='
-  function gcd(a, b) { return b ? gcd(b, a % b) : a }
-  function exact(v,    digits, text) {
-    for (digits = 1; digits <= 17; digits++) {
-      text = sprintf("%." digits "g", v)
-      if (text + 0 == v) return text
-    }
-    return text
-  }
-  function usable(scale,    whole, steps) {
-    whole = gcd(width * 120, height * 120)
-    steps = int(scale * 120 + 0.5)
-    if (steps > whole) steps = whole
-    while (whole % steps) steps++
-    return steps / 120
-  }'
-
-# The preset a step lands on. Presets that come out as the same usable scale
-# count once, under the one nearest to it, so each step changes something.
-# The current scale is matched to the nearest: Hyprland reports floats.
-step_to() { # next|previous
-  awk -v direction="$1" -v presets="$presets" -v current="$scale" -v width="$width" -v height="$height" \
-    "$usable_scale"'
-    BEGIN {
-      count = split(presets, preset, " ")
-      lines = width < height ? width : height
-      for (i = 1; i <= count; i++) {
-        takes = usable(preset[i])
-        if (preset[i] != 1 && lines / takes < 720) continue
-        key = sprintf("%.8f", takes)
-        off = preset[i] - takes
-        if (off < 0) off = -off
-        if (!(key in slot)) {
-          slot[key] = ++n
-          scale_at[n] = takes
-          label[n] = preset[i]
-          off_at[n] = off
-        } else if (off < off_at[slot[key]]) {
-          label[slot[key]] = preset[i]
-          off_at[slot[key]] = off
-        }
-      }
-
-      # The first one past the current scale that way, which Hyprland reports
-      # as a float (so within a hundredth is the same one). None that way
-      # leaves the scale where it is: a scale above the presets (set by hand,
-      # or one an older list offered) never goes down on the up key.
-      for (i = 1; i <= n; i++) {
-        if (direction == "next" && scale_at[i] > current + 0.01) { print label[i]; exit }
-      }
-      for (i = n; i >= 1; i--) {
-        if (direction != "next" && scale_at[i] < current - 0.01) { print label[i]; exit }
-      }
-      printf "%g\n", current
-    }'
-}
-
-# A line for each change in the log, with the processes that asked for it:
-# scales have changed when nobody meant them to.
-command_line() { # pid → REPLY
-  local -a words=()
-  REPLY=""
-  [[ -r /proc/$1/cmdline ]] || return 0
-  mapfile -d '' -t words <"/proc/$1/cmdline"
-  REPLY=${words[*]}
-  REPLY=${REPLY//[[:space:]]/ }
-  while [[ $REPLY == *"  "* ]]; do REPLY=${REPLY//"  "/ }; done
-  REPLY=${REPLY% }
-}
-
-log_change() { # asked new
-  local log=${XDG_STATE_HOME:-$HOME/.local/state}/nova/monitor-scaling.log
-  local now stat grandparent="" parent_line
-  mkdir -p "${log%/*}" || return 0
-
-  printf -v now '%(%Y-%m-%dT%H:%M:%S%z)T' -1
-  now=${now:0:-2}:${now: -2}
-  # A parent that has exited by now leaves blanks.
-  if read -r stat 2>/dev/null <"/proc/$PPID/stat"; then
-    read -r _ grandparent _ <<<"${stat##*) }"
-  fi
-  command_line "$PPID"
-  parent_line=$REPLY
-  command_line "$grandparent"
-
-  printf 'at=%s\trequested=%s\tcurrent=%s\tnew=%s\tmonitor=%s\tpid=%s\tppid=%s\tparent=%s\tgppid=%s\tgrandparent=%s\n' \
-    "$now" "$1" "$scale" "$2" "$monitor" "$$" "$PPID" "$parent_line" "$grandparent" "$REPLY" >>"$log"
-}
-
-set_scale() { # scale asked
-  local new gdk lua=$HOME/.config/nova/hypr/monitors.lua
-
-  # The name goes into the Lua Hyprland runs, so only a plain connector name.
-  if [[ ! $monitor =~ ^[A-Za-z0-9._-]+$ ]]; then
-    echo "nova-hyprland-monitor-scaling: refusing an unsafe monitor name" >&2
-    exit 1
-  fi
-
-  # GTK takes whole scales only, so the nova_gdk_scale an older monitors.lua
-  # keeps (below) is the nearest whole one.
-  new=$(awk -v asked="$1" -v width="$width" -v height="$height" "$usable_scale"'
-    BEGIN { s = exact(usable(asked)); printf "%s %d\n", s, int(s + 0.5) }')
-  read -r new gdk <<<"$new"
-
-  # That display alone, through Nova's config (data/hypr/displays.lua): its
-  # rule at the new scale, where it was, and the displays settled after it.
-  # A plain rule where Nova's config is not loaded.
-  hyprctl eval "if nova and nova.displays and nova.displays.set_scale then nova.displays.set_scale(\"$monitor\", $new) else hl.monitor({ output = \"$monitor\", mode = \"${width}x${height}@${rate}\", position = \"auto\", scale = $new }) end" >/dev/null
-  log_change "$2" "$new" || true
-  # Kept in Settings → Displays for that display, or the next load of the
-  # config would bring back the old one. The catch-all in monitors.lua is
-  # left as it is: a scale written there would hold every display to it,
-  # and none would get a scale for its size again.
-  nova-monitor remember "$monitor" scale "$new" 2>/dev/null || true
-  # X11 apps follow, now.
-  nova-hyprland-x11-scale 2>/dev/null || true
-
-  # An older monitors.lua whose catch-all takes its scale from
-  # nova_monitor_scale is a scale for every display already; it follows.
-  [[ -f $lua ]] || return 0
-  if grep -q '^local nova_monitor_scale = ' "$lua"; then
-    sed -i -E \
-      -e "s|^local nova_monitor_scale = .*|local nova_monitor_scale = $new|" \
-      -e "s|^local nova_gdk_scale = .*|local nova_gdk_scale = $gdk|" \
-      "$lua"
-  fi
-}
+# The config does it (data/hypr/displays.lua), for the focused display alone.
+rescale() { hyprctl eval "nova.displays.rescale($1)" >/dev/null; }
 
 case ${1:-} in
   "")
-    hyprctl monitors -j | jq -er '.[] | select(.focused == true) | .scale' | awk 'NR == 1 { printf "%g\n", $0 }'
+    hyprctl monitors -j | jq -er 'first(.[] | select(.focused == true)).scale * 100000 | round / 100000'
     ;;
   -h | --help) usage ;;
-  up | down)
-    focused
-    if [[ $1 == up ]]; then to=$(step_to next); else to=$(step_to previous); fi
-    set_scale "$to" "$1"
-    ;;
+  up | down) rescale "\"$1\"" ;;
   *)
-    if [[ ! $1 =~ ^[0-9]+([.][0-9]+)?$ ]] || ! awk -v scale="$1" 'BEGIN { exit !(scale >= 1 && scale <= 4) }'; then
+    if [[ ! $1 =~ ^[1-4]([.][0-9]+)?$ || $1 =~ ^4[.]0*[1-9] ]]; then
       usage >&2
       exit 2
     fi
-    focused
-    set_scale "$1" "$1"
+    rescale "$1"
     ;;
 esac

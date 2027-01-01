@@ -6,21 +6,12 @@
 set -euo pipefail
 
 # An external display as logind counts one for the lid (systemd's
-# manager_count_external_displays), so the two agree on whether the laptop
-# is docked. Each connector the kernel knows is a directory
-# card<N>-<type>-<n>; it counts when:
-# - its type is one for a display plugged in: VGA, DVI-I, DVI-D, S-Video,
-#   Component, DIN, DisplayPort (a USB-C or Thunderbolt port's, a dock's
-#   chained MST ones), HDMI or TV. Not the laptop's own panel (eDP, LVDS,
-#   DSI), nor a writeback connector, which shows the display engine's own
-#   output back to a program and has no monitor on it (amdgpu has one on each
-#   recent AMD display engine, and says connected once a program has asked
-#   it), nor a virtual one. DVI-A and Composite are left out as logind 262
-#   leaves them out (its list runs them together, with no comma between);
-# - the display engine has it on ("enabled"): one that says connected
-#   after it was switched off and unplugged, as a stale status can, is not;
-# - and it is not "disconnected": "unknown", from a connector that cannot
-#   tell, counts.
+# manager_count_external_displays), so that the two agree on whether the laptop
+# is docked: a connector (card<N>-<type>-<n>) of a type for a display plugged
+# in, that the display engine has on ("enabled"), and not "disconnected".
+# Enabled, as a stale status can say connected after an unplug; and "unknown",
+# from a connector that cannot tell, counts. Not a writeback connector, which
+# has no monitor on it, nor the types logind leaves out.
 types='VGA|DVI-I|DVI-D|SVIDEO|Component|DIN|DP|HDMI-A|HDMI-B|TV'
 for connector in "${NOVA_DRM_PATH:-/sys/class/drm}"/card*-*; do
   [[ ${connector##*/} =~ ^card[^-]*-($types)-. ]] || continue

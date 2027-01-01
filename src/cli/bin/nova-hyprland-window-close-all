@@ -11,5 +11,4 @@ while read -r address; do
 done < <(hyprctl clients -j | jq -r '.[].address')
 
 # Back to the first workspace, for whatever opens next.
-hyprctl dispatch 'hl.dsp.focus({ workspace = "1" })' >/dev/null 2>&1 ||
-  hyprctl dispatch workspace 1 >/dev/null
+hyprctl dispatch 'hl.dsp.focus({ workspace = "1" })' >/dev/null

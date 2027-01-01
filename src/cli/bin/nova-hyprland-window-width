@@ -13,9 +13,8 @@ usage() {
 action=${1:-}
 [[ $action == save || $action == restore ]] || usage
 
-# A width is kept for an app on a workspace. The app is its window class, or
-# the class it started with, or else its title. jq writes the fields as shell
-# assignments, each value quoted by @sh, so one run reads them all.
+# A width is kept for an app on a workspace: its window class, or the class it
+# started with, or else its title.
 window=$(hyprctl activewindow -j 2>/dev/null)
 window=$(jq -r '
   @sh "app=\([.class, .initialClass, .title] | map(select(. != null and . != "")) | first // "")",
@@ -56,9 +55,7 @@ current_width() {
 }
 
 resize_by() { # pixels
-  local target="address:$address"
-  hyprctl dispatch "hl.dsp.window.resize({ window = \"$target\", x = $1, y = 0, relative = true })" >/dev/null 2>&1 ||
-    hyprctl dispatch resizeactive "$1" 0 "$target" >/dev/null
+  hyprctl dispatch "hl.dsp.window.resize({ window = \"address:$address\", x = $1, y = 0, relative = true })" >/dev/null
 }
 
 current=$(current_width)

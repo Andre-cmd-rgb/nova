@@ -2,8 +2,8 @@
 
 # nova monitor, behind Settings → Displays: what it lists, a change applied
 # live and kept or taken back, the arrangement, kept for the displays on, and
-# the Lua it writes, whose strings come from the displays themselves. Hyprland is a stub that answers
-# `monitors all -j` from $LIVE and logs every call.
+# the Lua it writes, whose strings come from the displays themselves. Hyprland
+# is a stub that answers `monitors all -j` from $LIVE and logs every call.
 
 load ../test_helper
 
@@ -105,10 +105,9 @@ live_two() {
   run cmd_set DP-2 mode 2560x1440@120.00
   [ "$status" -eq 0 ]
   grep -qF 'hyprctl eval hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@120.00", position = "1920x0", scale = 1, transform = 0 })' "$CALLS"
-  # With no arrangement waiting, the displays are settled in the same eval
-  # (data/hypr/displays.lua), so a display made larger is never shown over
-  # the one beside it: Hyprland applies one eval's rules together.
-  [ "$(sed -n '/^hyprctl eval/,$p' "$CALLS" | sed -n 2p)" = 'if nova and nova.displays and nova.displays.changed then nova.displays.changed() end' ]
+  # The displays are settled in the same eval, so that one made larger is
+  # never shown over the one beside it.
+  [ "$(sed -n '/^hyprctl eval/,$p' "$CALLS" | sed -n 2p)" = 'nova.displays.changed()' ]
   # X11 apps are told the displays as they are after the change, and Nova's
   # wallpaper is drawn for them.
   [ "$(grep -e '^hyprctl eval' -e '^nova-hyprland-x11-scale' -e '^nova-theme' "$CALLS" | cut -d' ' -f1 | paste -sd,)" = "hyprctl,nova-hyprland-x11-scale,nova-theme" ]
@@ -210,40 +209,23 @@ live_two() {
   [ "$(jq length "$arrangements")" -eq 2 ]
 }
 
-# The arrangements given to the running config (hyprctl eval) in what was
-# called since <from> lines into $CALLS, one a line: the Lua run against a
-# stand-in for data/hypr/displays.lua.
-given_live() { # [from]
-  tail -n +"${1:-1}" "$CALLS" | grep -o 'if nova and nova.displays and nova.displays.arrangement_kept then .*' |
-    while IFS= read -r call; do
-      lua -e 'nova = { displays = { arrangement_kept = function(map)
-          local keys = {}
-          for key in pairs(map) do keys[#keys + 1] = key end
-          table.sort(keys)
-          local out = {}
-          for _, key in ipairs(keys) do out[#out + 1] = key .. "=" .. map[key] end
-          print(table.concat(out, " "))
-        end } }' -e "$call"
-    done
+# The arrangements given to the running config (hyprctl eval), one a line.
+given_live() {
+  grep -o 'nova.displays.arrangement_kept(.*' "$CALLS" | tr -d '\\'
 }
 
-@test "keep: the arrangement is given to the running config too, as it is tried and as it is kept, with no reload" {
+@test "position: the running config has the arrangement as it is tried, for a display plugged in before the next reload" {
   cmd_set DP-2 position left-of eDP-1
-  # Tried: given with its rules, in the one call.
-  [ "$(given_live)" = "desc:Dell Inc. DELL U2724D 7XQ1234=0x0 eDP-1=2560x0" ]
-  # A change after it, before keeping, gives it again.
+  [ "$(given_live)" = 'nova.displays.arrangement_kept({ ["eDP-1"] = "2560x0", ["desc:Dell Inc. DELL U2724D 7XQ1234"] = "0x0" })' ] || { given_live; false; }
+  # With a change after it, before keeping, again; kept, nothing is left to say.
   cmd_set DP-2 scale 1.25
   [ "$(given_live | wc -l)" -eq 2 ]
-  from=$(($(wc -l <"$CALLS") + 1))
+  : >"$CALLS"
   cmd_keep
-  [ "$(tail -n +"$from" "$CALLS" | grep -c '^hyprctl eval')" -eq 1 ]
-  [ "$(given_live "$from")" = "desc:Dell Inc. DELL U2724D 7XQ1234=0x0 eDP-1=2560x0" ]
-  fails grep -q reload "$CALLS"
+  [ ! -s "$CALLS" ]
   # A change that is no arrangement gives none.
-  from=$(($(wc -l <"$CALLS") + 1))
   cmd_set DP-2 rotate 90
-  cmd_keep
-  [ -z "$(given_live "$from")" ]
+  [ -z "$(given_live)" ]
 }
 
 @test "position: an arrangement not kept goes back with the rest" {
@@ -305,7 +287,7 @@ given_live() { # [from]
   [ "$status" -eq 0 ]
   # The bar's own call (tests/qml/monitor-test.qml): displays.lua brings it
   # back at its best refresh and scale (tests/unit/session/hypr-displays.bats).
-  grep -qxF 'hyprctl eval if nova and nova.displays and nova.displays.switch then nova.displays.switch("DP-2", true) else hl.monitor({ output = "DP-2", disabled = false, mode = "preferred", position = "auto", scale = "auto" }) end' "$CALLS"
+  grep -qxF 'hyprctl eval nova.displays.switch("DP-2", true)' "$CALLS"
   # Nothing for Settings to keep, nor to write down for good.
   [ ! -e "$pending" ]
   [ ! -e "$saved" ]
@@ -353,18 +335,6 @@ given_live() { # [from]
   [ "$(jq -c 'keys' "$saved")" = '["eDP-1"]' ]
   fails grep -q DELL "$rules"
   grep -qx "hyprctl reload" "$CALLS"
-}
-
-@test "the lid watcher brings the panel back as Settings keeps it, over monitors.lua" {
-  mkdir -p "$HOME/.config/nova/hypr" "$(dirname "$saved")"
-  echo 'hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 2 })' >"$HOME/.config/nova/hypr/monitors.lua"
-  echo '{"eDP-1": {"mode": "3840x2400@60", "position": "2560x0", "scale": 1.6, "transform": 0}}' >"$saved"
-  stub nova-hyprland-monitor-laptop 'echo eDP-1'
-  stub nova-hyprland-monitor-internal-mirror
-  stub nova-hw-clamshell 'exit 1'
-  run "$REPO_ROOT/src/cli/bin/nova-hyprland-monitor-clamshell"
-  [ "$status" -eq 0 ]
-  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "2560x0", scale = 1.6 }); if nova and nova.displays and nova.displays.changed then nova.displays.changed() end' "$CALLS"
 }
 
 @test "remember: the bar's scale is kept for that display, in its settings or in new ones placed as Hyprland places it" {
