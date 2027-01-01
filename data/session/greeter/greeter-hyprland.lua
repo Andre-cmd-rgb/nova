@@ -26,7 +26,15 @@ hl.monitor({
 -- still starts.
 pcall(function()
   package.path = "/usr/share/nova/?.lua;" .. package.path
-  require("default.hypr.displays").settle()
+  local displays = require("default.hypr.displays")
+  -- What was chosen in Settings (nova-greeter-session), read as words, never run.
+  pcall(function()
+    for line in io.lines(os.getenv("XDG_RUNTIME_DIR") .. "/nova-greeter/displays") do
+      local mode, scale, turn, output = line:match("^(%S+)\t([%d.]+)\t(%d)\t(.+)$")
+      if output then hl.monitor({ output = output, mode = mode, scale = tonumber(scale), transform = tonumber(turn) }) end
+    end
+  end)
+  displays.settle()
 end)
 -- A display unplugged takes the keys with it, and Hyprland gives them to the
 -- password's field on another only as the pointer moves: so it does, on the spot.

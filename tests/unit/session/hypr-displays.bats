@@ -337,6 +337,15 @@ plugged DP-5: 2560x1440@99.95 at auto, 1'
     plug(l27h())
     now('login')" 'login eDP-1: preferred at auto, 1.25
 login DP-5: 2560x1440@99.95 at auto, 1'
+  # As whoever logged in last set one (nova-greeter-session), the others as before.
+  mkdir -p "$SCRATCH/run/nova-greeter"
+  printf '1920x1200@60\t1\t0\teDP-1\nnot a line\n' >"$SCRATCH/run/nova-greeter/displays"
+  gives "dofile('$SCRATCH/greeter.lua')
+    plug(display('eDP-1', 'AU Optronics 0xD291', { 286, 179 }, { '1920x1200@60' }))
+    plug(l27h())
+    now('chosen')" 'chosen eDP-1: 1920x1200@60 at auto, 1
+chosen DP-5: 2560x1440@99.95 at auto, 1'
+  rm -r "$SCRATCH/run/nova-greeter"
   # Hyprland leaves the keys nowhere until the pointer moves.
   gives "monitors = { panel(), l27h() }
     dofile('$SCRATCH/greeter.lua')

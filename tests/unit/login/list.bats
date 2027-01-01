@@ -100,6 +100,26 @@ null' ]
   done
 }
 
+@test "a display as its person set it, and nothing that could leave the password no room" {
+  theirs=$NOVA_LOGIN_STATE/people/ada/displays.json
+  cat >"$theirs" <<'JSON'
+{"eDP-1": {"mode": "3840x2400@60", "scale": 1.6, "transform": 0},
+ "desc:Dell \"27\" \\ 1": {"mode": "2560x1440@143.97", "scale": 1, "transform": 1, "more": 1},
+ "DP-1": {"mode": "1920x1080@60", "scale": 2, "transform": 0},
+ "DP-2": {"mode": "1920x1080@60\" })", "scale": 1, "transform": 0},
+ "DP-3": {"mode": "1920x1080@60", "scale": 0.01, "transform": 0},
+ "DP-4": {"mode": "1920x1080@60", "scale": "auto", "transform": 0},
+ "DP-5": {"mode": "1920x1080@60", "scale": 1, "transform": 9},
+ "DP-6\nDP-7": {"mode": "1920x1080@60", "scale": 1, "transform": 0}}
+JSON
+  [ "$(ask '.people[] | .displays | tojson')" = '[{"output":"eDP-1","mode":"3840x2400@60","scale":1.6,"transform":0},{"output":"desc:Dell \"27\" \\ 1","mode":"2560x1440@143.97","scale":1,"transform":1}]
+[]' ]
+  for wrong in '["DP-1"]' '{"DP-1": 1}' 'DP-1'; do
+    echo "$wrong" >"$theirs"
+    [ "$(ask '[.people[].displays] | tojson')" = '[[],[]]' ]
+  done
+}
+
 @test "a look is a copy of plain files, never of what a link names" {
   echo 'background = "#000000"' >"$NOVA_LOGIN_STATE/people/ada/colors.toml"
   echo secret >"$SCRATCH/secret"
@@ -217,6 +237,16 @@ printf "{\"option\": \"input:kb_%s\", \"str\": \"%s\", \"set\": true}\n\n\n" lay
   stub hyprctl 'echo "HYPRLAND_INSTANCE_SIGNATURE not set!"; exit 1'
   look
   [ "$(jq -r .layout "$theirs/keyboard.json")" = us,de ]
+}
+
+@test "a session leaves what was chosen for its displays in Settings" {
+  theirs=$NOVA_LOGIN_STATE/people/$(id -un)
+  mkdir -p "$theirs" "$SCRATCH/home/.local/state/nova"
+  stub nova-theme 'echo "$*"'
+  echo '{"eDP-1": {"name": "eDP-1", "mode": "1920x1200@60", "scale": 1, "transform": 0, "disabled": false, "main": true}}' \
+    >"$SCRATCH/home/.local/state/nova/monitors.json"
+  look
+  [ "$(cat "$theirs/displays.json")" = '{"eDP-1":{"mode":"1920x1200@60","scale":1,"transform":0}}' ]
 }
 
 @test "without Nova's login screen a session leaves nothing" {
