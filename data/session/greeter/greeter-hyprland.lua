@@ -48,6 +48,8 @@ hl.config({
   },
   animations = { enabled = false },
   input = { numlock_by_default = true },
+  -- Not alone on a black screen: the login screen brings it (Greeter.qml).
+  cursor = { invisible = true },
   misc = {
     disable_hyprland_logo = true,
     disable_splash_rendering = true,

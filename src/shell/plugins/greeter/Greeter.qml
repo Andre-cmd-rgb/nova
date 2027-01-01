@@ -81,11 +81,13 @@ Scope {
     leaving = verb !== "suspend"
   }
 
-  // The first frame is up: nova-greeter-session stops counting the seconds.
+  // The first frame is up: nova-greeter-session stops counting the seconds, and
+  // the pointer is the view's to hide.
   function drawn() {
     if (told || folder === "") return
     told = true
     say("ready")
+    Quickshell.execDetached(["hyprctl", "eval", "hl.config({ cursor = { invisible = false } })"])
   }
   property bool told: false
 

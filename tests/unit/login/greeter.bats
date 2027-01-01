@@ -82,6 +82,9 @@ look() { # person theme
 
 hands() { HANDS=$* run timeout 60 "$greeter_session"; }
 
+# What Hyprland was told, without what it was only asked.
+told() { grep -v '^-j' "$SCRATCH/hyprctl"; }
+
 @test "one person: the password is all it asks, a wrong one is said, and the right one starts Nova" {
   look ada tokyo-night
   hands shown still picture:one type:wrong picture:typed key:Return failed still picture:refused \
@@ -91,6 +94,8 @@ hands() { HANDS=$* run timeout 60 "$greeter_session"; }
   [ "$(jq -cs 'last | .cmd' "$REQUESTS")" = '["/usr/lib/nova/nova-greeter-run","wayland-sessions/nova"]' ]
   [ "$(jq -rs 'last | .env | join(" ")' "$REQUESTS")" = "XDG_SESSION_TYPE=wayland DESKTOP_SESSION=nova XDG_CURRENT_DESKTOP=Nova XDG_SESSION_DESKTOP=Nova" ]
   [ "$(cat "$NOVA_LOGIN_STATE/greeter/last")" = "ada	wayland-sessions/nova	0" ]
+  # The pointer, which Hyprland keeps away until the login screen is there.
+  [ "$(told)" = 'eval hl.config({ cursor = { invisible = false } })' ]
   # The password is nowhere but in what greetd was told.
   fails grep -rqs zebra7 "$SCRATCH/log" "$NOVA_LOGIN_STATE" "$XDG_RUNTIME_DIR"
   # Quiet, but for what this computer without a bus or Hyprland lacks.
