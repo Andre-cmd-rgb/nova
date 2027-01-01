@@ -7,6 +7,8 @@ set -euo pipefail
 
 dir=${T3CODE_HOME:-$HOME/.t3}/userdata
 theme=$dir/themes/nova.json
+# A theme of the person's own by this name is left alone.
+[[ ! -e $theme ]] || grep -qxF "added $(realpath -ms -- "$theme")" <<<"$(nova-home list)" || exit 0
 [[ -n ${1:-} ]] || { rm -f -- "$theme"; exit 0; }
 [[ ${XDG_CURRENT_DESKTOP:-} == Nova* && -d $dir ]] || exit 0
 

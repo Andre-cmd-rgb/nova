@@ -187,6 +187,24 @@ vscode_home() {
   cmp "$HOME/.claude/themes/nova.json" "$THEME/claude.json"
 }
 
+@test "a theme of the person's own called nova.json stays theirs, in the session and after it" {
+  for dir in "$XDG_CONFIG_HOME/zed" "$T3" "$HOME/.claude"; do write_file "$dir/themes/nova.json" '{ "mine": true }'; done
+  for app in zed t3code claude; do "$APPS/$app" "$THEME"; "$APPS/$app"; done
+  for dir in "$XDG_CONFIG_HOME/zed" "$T3" "$HOME/.claude"; do [ "$(cat "$dir/themes/nova.json")" = '{ "mine": true }' ]; done
+  [ ! -e "$XDG_CONFIG_HOME/zed/global_settings.json" ]
+}
+
+@test "Zed, T3 Code and Claude Code follow the next theme, wherever their folders are said to be" {
+  export XDG_CONFIG_HOME=$HOME/.config/ T3CODE_HOME=$HOME/.t3/ CLAUDE_CONFIG_DIR=$HOME/.claude/
+  mkdir -p "$HOME/.config/zed" "$T3" "$HOME/.claude"
+  for app in zed t3code claude; do "$APPS/$app" "$THEME"; done
+  use_theme gruvbox
+  for app in zed t3code claude; do "$APPS/$app" "$THEME"; done
+  cmp "$HOME/.config/zed/themes/nova.json" "$THEME/zed.json"
+  cmp "$HOME/.claude/themes/nova.json" "$THEME/claude.json"
+  [ "$(jq -c .colors "$T3/themes/nova.json")" = "$(jq -c .colors "$THEME/t3code.json")" ]
+}
+
 @test "nova-home takes it all out again" {
   vscode_home
   mkdir -p "$XDG_CONFIG_HOME/zed" "$T3" "$HOME/.claude"
