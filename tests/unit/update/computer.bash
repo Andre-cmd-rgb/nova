@@ -76,7 +76,7 @@ take_computer() {
   stub ip 'echo "default via 10.0.2.2 dev eth0"'
   export COMPUTER BIN HOME=$SCRATCH/home NOVA_SYS=$SCRATCH/sys NOVA_PACMAN_LOG=$SCRATCH/computer/pacman.log
   export NOVA_MODULES_DIR=$SCRATCH/modules NOVA_NVIDIA_VERSION_FILE=$SCRATCH/nvidia NOVA_UPDATE_RUN=$SCRATCH/run
-  export NOVA_UPDATE_UNFINISHED=$SCRATCH/var/update-unfinished
+  export NOVA_UPDATE_UNFINISHED=$SCRATCH/var/update-unfinished NOVA_PACMAN_CONF=$COMPUTER/pacman.conf
   export PATH="$BIN:$REPO_ROOT/src/update:$PATH" LC_ALL=C.UTF-8
   mkdir "$NOVA_UPDATE_RUN"
 }

@@ -19,6 +19,7 @@ import "plugins/settings"
 // for each other the one shown stands at the right. A control too
 // wide for a narrow row goes under its words, and a slider's knob is ringed
 // in the group's fill; a touchpad's swipe over it counts as a wheel's does.
+// Rows a list makes (Rows.qml) stand as the section's own beside them.
 ShellRoot {
   id: test
 
@@ -87,6 +88,16 @@ ShellRoot {
       Section {
         id: sliding
         ListRow { label: "Delay until repeat"; LevelSlider { id: slider; width: 200; value: 0.5 } }
+      }
+
+      Section {
+        id: listing
+        ListRow { id: own; label: "Firmware"; detail: "1.59" }
+        Rows {
+          id: made
+          ListRow { id: dock; label: "Dock"; detail: "3 → 4" }
+          Block { joined: true; Rectangle { id: progress; width: parent.width; height: 4 } }
+        }
       }
 
       // A list with an icon in each row, as Printers' is, and a row whose
@@ -172,6 +183,10 @@ ShellRoot {
       "a ListRow and a Toggle say where their words start")
     check(Math.abs(rightIn(byDefault, yes) - (byDefault.width - Style.spacing.rowPaddingX)) < 0.5,
       "of two controls that stand in for each other, the one shown stands at the right")
+    check(listing.framed && dock.height === own.height && leftIn(listing, textIn(dock, "Dock")) === leftIn(listing, textIn(own, "Firmware")),
+      "a row a list makes is as high, and as far in, as one beside it")
+    check(hairlines(listing).length === 1 && hairlines(listing)[0].y === rowsOf(listing).y + made.y, "with one hairline before all that belongs to it")
+    check(leftIn(listing, progress) === leftIn(listing, textIn(dock, "Dock")) && progress.mapToItem(made, 0, 0).y === dock.height, "how far it is right under it")
     device.visible = false
     waiter.when(() => !emptied.framed, "emptied, a section stands bare", emptiedOut)
   }

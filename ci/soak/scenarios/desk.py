@@ -6,7 +6,7 @@ import time
 from desktop import NAME, PERSON, run
 
 from . import check_screens, close_all, in_time, open_each, panels, plug, scenario, unplug
-from .failures import RELAUNCH, kill_shell
+from .failures import RELAUNCH, STAND_INS, all_gone, all_there, kill_shell
 from .screens import GONE
 
 HOME = PERSON.pw_dir
@@ -24,7 +24,7 @@ def write(path, words):
 
 @scenario("everything closed with Escape", allow=GONE)
 def escape(desk, trial):
-    for plugin, payload in panels():
+    for plugin, payload in panels(desk):
         trial.check(desk.ipc("shell", "summon", plugin, payload) == "ok", f"{plugin} does not open")
         time.sleep(0.6)
         for _ in range(3):  # a search, a page and the window, one after the other
@@ -33,14 +33,14 @@ def escape(desk, trial):
         desk.ipc("shell", "hide", plugin)
 
 
-@scenario("everything opened and closed 500 times, as chance has it", allow=GONE, warm=True, grows=130)
+@scenario("everything opened and closed 500 times, as chance has it", allow=GONE + STAND_INS, warm=True, login={}, prepare=all_there, restore=all_gone, grows=130)
 def wear(desk, trial):
     """While notifications and screens come and go, the lock is looked at, and
     the settings change."""
     pages = ["wifi", "bluetooth", "sound", "displays", "battery", "theme", "keyboard", "about", "notifications", "updates", "nonsense"]
     with open("/usr/share/nova/default/shell.json", "rb") as file:
         good = file.read()
-    took, slow, open_ones = [], [], panels()
+    took, slow, open_ones = [], [], panels(desk)
     for turn in trial.rounds(500, 200):
         plugin, payload = trial.random.choice(open_ones)
         if plugin == "nova.settings":

@@ -21,6 +21,8 @@ here = pathlib.Path(__file__).resolve().parent
 USER = pwd.getpwnam("sam")
 
 # What a person opens: how, and what Hyprland says once its first frame is there.
+# Not Bluetooth: a runner has no adapter, and its key opens Settings there. ci/soak
+# opens that panel, with a stand-in's.
 PANEL = "^openlayer>>nova-keyboard-panel$"
 WINDOWS = {
     "menu": ("super+space", "^openlayer>>nova-menu$"),
@@ -28,7 +30,6 @@ WINDOWS = {
     "system menu": ("super+escape", "^openlayer>>nova-menu$"),
     "emoji": ("super+ctrl+e", "^openlayer>>nova-emojis$"),
     "sound": ("super+ctrl+a", PANEL),
-    "bluetooth": ("super+ctrl+b", PANEL),
     "network": ("super+ctrl+w", PANEL),
     "power": ("super+ctrl+p", PANEL),
     "weather": ("super+ctrl+alt+w", PANEL),

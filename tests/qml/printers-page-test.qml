@@ -131,7 +131,7 @@ ShellRoot {
       same(page.selectedName, "Hall", "the default one is chosen")
       same(page.printers.map(p => Model.status(p).text), ["Low on ink or toner  ·  Printing “report.pdf”", "Ready", "Paused"], "each says what it is doing")
       check(find(page, item => item.text === "Default" && item.visible) !== null, "the default one is marked")
-      same(page.names.filter(name => printerRow(name).lit), ["Hall"], "and lit")
+      same(page.names.filter(name => printerRow(name).current), ["Hall"], "and lit")
       check(page.may && page.adminLine === "", "an administrator has every control and no line")
       same(find(page, item => item.title === "WAITING TO PRINT").visible, false, "nothing waits: no section for it")
       page.select("Office")

@@ -119,6 +119,7 @@ ShellRoot {
   }
 
   property var friend: null
+  property var mail: null
   property var steps: [
     ["it opens over the toasts, which it takes in", () => {
       send("Copied", "", { appName: "Files", appIcon: "folder" })
@@ -142,7 +143,18 @@ ShellRoot {
     ["Tab goes to the switch, which Return turns", () => keys("tab", "enter"), () => on() === "switch" && service.doNotDisturb],
     ["beside it, all are cleared at once", () => keys("left", "enter"), () => service.rows.length === 0 && on() === "switch"],
     ["a picture of it empty", () => shoot("list-empty"), () => taken],
-    ["Escape closes it, and nothing of it stays", () => keys("escape"), () => list === null && bar.popup === null]
+    ["Escape closes it, and nothing of it stays", () => keys("escape"), () => list === null && bar.popup === null],
+    ["open again, with a mail in it", () => {
+      mail = send("A mail", "", { actions: [{ identifier: "default", text: "Open", invoke: () => { mail.told = "open"; mail.closed(2) } }] })
+      service.showHistory()
+    }, () => service.listing && on() === "A mail"],
+    ["Return opens the mail, which has the keyboard then", () => keys("enter"), () => mail.told === "open" && list === null && bar.popup === null],
+    ["and with a button of Nova's own", () => {
+      send("A snapshot", "")
+      service.set(service.now[0].key, { answers: [{ says: "Restore now", argv: ["true"], main: false }] })
+      service.showHistory()
+    }, () => service.listing && on() === "A snapshot"],
+    ["what it starts has it too", () => keys("right", "enter"), () => service.rows.length === 0 && list === null && bar.popup === null]
   ]
   function next() {
     const step = steps.shift()

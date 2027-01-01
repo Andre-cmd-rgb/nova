@@ -24,12 +24,15 @@ say() { printf '  %s\n' "$*"; }
 tell() { { "$@" >&3; } 2>/dev/null || true; }
 before() { cat "$state/$1" 2>/dev/null || true; }
 
+# Whether somebody has an app of Flatpak's, which does not start without it.
+flatpaks() { [[ -n $(compgen -G '/var/lib/flatpak/app/*/current' || compgen -G '/home/*/.local/share/flatpak/app/*/current') ]]; }
+
 # Nova's packages, and the apps install.sh chose for a computer that had none.
 targets() {
   {
     LC_ALL=C pacman -Qi | awk '/^Name / { name = $3 } /^URL / && $3 ~ /\/Andre-cmd-rgb\/nova$/ { print name }'
     pacman -Qdq | grep -xFf <(before extra | grep .)
-  } | grep -vxFf <(before packages) || true
+  } | grep -vxFf <(before packages; ! flatpaks || echo flatpak) || true
 }
 
 # Those, and what only they need.
@@ -141,6 +144,7 @@ leftovers() {
         mapfile -t -O "${#accounts[@]}" accounts < <(awk '$1 ~ /^u/ { print $2 }' "$file" | grep -vxFf <(before users))
         mapfile -t -O "${#groups[@]}" groups < <(awk '$1 ~ /^[ug]/ { print $2 }' "$file" | grep -vxFf <(before groups))
         ;;
+      /usr/bin/flatpak) folders+=(/var/lib/flatpak) ;;
       /usr/lib/tmpfiles.d/nova.conf) mapfile -t watched < <(awk '$1 == "d" && $2 !~ /^\/run\// { print $2 }' "$file") ;;
       /usr/lib/tmpfiles.d/*.conf | /etc/tmpfiles.d/*.conf)
         mapfile -t -O "${#folders[@]}" folders < <(awk '$1 ~ /^[dDqQv]/ { print $2 }' "$file")
@@ -210,14 +214,22 @@ sweep() {
 
 # Everybody's home, each as its owner: root writes into none.
 homes() {
-  local name uid gid home notes
+  local name uid gid home notes place
   while IFS=: read -r name _ uid gid _ home _ <&4; do
     # systemd-homed's people end at 60513.
     ((uid >= 1000 && uid < 60514)) && [[ -d $home/.local/state/nova ]] || continue
     as() { setpriv --reuid="$uid" --regid="$gid" --init-groups env -i PATH="$tools:/usr/bin" HOME="$home" "$@"; }
+    # Flatpak, asked for a person's apps, makes an empty place for them. The
+    # portals keep what was allowed beside it, and that stays.
+    place=$home/.local/share/flatpak
+    if [[ " ${list[*]} " == *' flatpak '* && ! -e $place/app && ! -e $place/runtime ]] &&
+      ! grep -qs '^\[remote' "$place/repo/config"; then
+      as rm -rf -- "$place/repo" "$place/.changed" || true
+      as rmdir -- "$place" 2>/dev/null || true
+    fi
     if notes=$(as bash "$tools/nova-home" restore 2>&1); then
       as rm -rf -- "$home/.local/state/nova" || true
-      as rmdir -- "$home/.local/state" "$home/.local" 2>/dev/null || true
+      as rmdir -- "$home/.local/state" "$home/.local/share" "$home/.local" 2>/dev/null || true
     fi
     if [[ -n $notes ]]; then
       [[ $uid == "${SUDO_UID:-0}" ]] || tell say "$name:"
@@ -264,6 +276,8 @@ as_root() {
   tell echo
   tell say 'Removing the packages'
   mapfile -t list < <(targets)
+  # As if installed by hand, where it stays: it is theirs now.
+  ! flatpaks || ! grep -qxF flatpak "$state/extra" || pacman -D --asexplicit flatpak || true
   if ! LC_ALL=C packages; then
     tell echo
     tell say "${bad}Nova is still here: its packages could not be removed.${off}"

@@ -7,7 +7,8 @@ import time
 
 from desktop import HERE, PERSON, files_open, heap, made_of, pss, run, wait
 
-from . import close_all, panels, plug, scenario, unplug
+from . import close_all, panels, plug, press, scenario, unplug
+from .failures import STAND_INS, all_gone, all_there
 from .lock import SLEEP, asleep, held, secure, suspend, unlock
 from .screens import GONE
 
@@ -40,7 +41,9 @@ def throw(desk, *words, **more):
     return desk.person("python3", HERE + "/flood.py", *words, timeout=90, **more)
 
 
-BAD = r"image|picture|Image|pixmap|action set of an invalid length"  # what flood.py's notifications are made of
+# What flood.py's notifications are made of; and Qt's word on a list emptied while
+# its rows were being made, which it then lets be.
+BAD = r"image|picture|Image|pixmap|action set of an invalid length|DelegateModel::cancel: index out range"
 
 
 @scenario("500 notifications at once, of every bad kind", allow=[BAD], warm=True, grows=260)  # the last 50 are kept, each with all its words
@@ -99,7 +102,7 @@ def players(desk, trial):
     pulse = Pulse(desk)
     apps = [desk.start("python3", HERE + "/flood.py", "player", kind, 15) for kind in ("fine", "hang", "nonsense", "restless")]
     for _ in trial.rounds(12, 20):
-        desk.hypr(f"/dispatch hl.dsp.global(\"nova:media-{trial.random.choice(['play-pause', 'next', 'previous', 'next-player'])}\")")
+        press(desk, "media-" + trial.random.choice(["play-pause", "next", "previous", "next-player"]))
         desk.ipc("shell", "toggle", "nova.audio", "{}")
         time.sleep(0.8)
     trial.picture(desk, "players")
@@ -187,8 +190,11 @@ def apps(desk, trial):
             trial.check(wait(lambda: os.path.exists("/tmp/soak-app-4999"), 5), "the last app installed does not start from the menu")
         desk.ipc("shell", "hide", "nova.menu")
     pulse.stop(trial, 5)  # a look at why an answer is late takes as long again
+    pulse = Pulse(desk)
     desk.person("sh", "-c", f"rm -rf '{folder}'")
+    time.sleep(3)
     desk.settle(30)
+    pulse.stop(trial, 5)
     held = made_of(desk.shell())
     # What the list took is garbage now, collected as a window closes (Panels.qml).
     desk.ipc("shell", "summon", "nova.settings", "{}")
@@ -200,7 +206,7 @@ def apps(desk, trial):
     trial.note(f"once a window was closed: {heap(desk.shell(), give_back=True).get('allocated', 0):.0f} in use; {made_of(desk.shell())}")
 
 
-@scenario("three weeks without a restart", allow=[*GONE, *SLEEP, BAD, r"[Tt]ime has been changed|[Cc]lock"], warm=True, login={}, grows=130)
+@scenario("three weeks without a restart", allow=[*GONE, *SLEEP, *STAND_INS, BAD, r"[Tt]ime has been changed|[Cc]lock"], warm=True, login={}, prepare=all_there, restore=all_gone, grows=130)
 def weeks(desk, trial):
     """A day each round: a night asleep, the lock opened, a screen on the desk
     and off it, apps updated, messages, copies, and some windows opened and
@@ -215,6 +221,8 @@ def weeks(desk, trial):
                 file.write(f"[Desktop Entry]\nType=Application\nName=Soak App {number}\nComment=Version {version}\nExec=true\nIcon=soak\nCategories=Utility;\n")
 
     def state():
+        # The App Center closed while its list was made leaves the half of it, which the next to make it clears away.
+        desk.person("nova-apps-catalog", timeout=60)
         return int(run("du", "-sk", desk.environment["HOME"]).stdout.split()[0]) / 1024
 
     def look(day):
@@ -243,7 +251,7 @@ def weeks(desk, trial):
                 slowest = max(slowest, desk.took)
             for number in range(5):
                 desk.copy(f"copied on day {day}, {number} {'x' * 2000}".encode())
-            for plugin, payload in trial.random.sample(panels(), 5):
+            for plugin, payload in trial.random.sample(panels(desk), 5):
                 desk.ipc("shell", "summon", plugin, payload)
                 time.sleep(0.3)
                 desk.ipc("shell", "hide", plugin)

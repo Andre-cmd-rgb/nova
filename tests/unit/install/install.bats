@@ -86,6 +86,18 @@ run_install() { run setsid -w bash "$REPO_ROOT/install.sh" "$@" </dev/null; }
   [[ $output == *"Nothing was changed."* ]]
 }
 
+@test "the password is the only question, where sudo asks for one" {
+  stub sudo '[[ $1 != -n ]] || exit 1; echo "sudo $*" | head -n 1 >>"$CALLS"'
+  SHELL=/bin/bash run timeout 20 script -qec "bash '$REPO_ROOT/install.sh'" /dev/null </dev/null
+  [[ $output != *"Go ahead?"* ]]
+  grep -q "^sudo -p   Password for $(id -un) to go ahead, or Ctrl+C:  bash" "$CALLS"
+  # Where it asks for none, it is a question of its own.
+  stub sudo 'echo "sudo" >>"$CALLS"'
+  : >"$CALLS"
+  SHELL=/bin/bash run timeout 20 script -qec "bash '$REPO_ROOT/install.sh'" /dev/null <<<n
+  [[ $output == *"Go ahead?"* && $output == *"Nothing was changed."* ]]
+}
+
 @test "with little left in the battery it asks for the charger, and goes on without" {
   export NOVA_SYS=$SCRATCH/sys
   mkdir -p "$NOVA_SYS/class/power_supply/BAT0"
@@ -253,6 +265,7 @@ transaction_alone() { # command in front...
       *--print*) echo 1000000 ;;
       *--downloadonly*) ;;
       *)
+        cat "${!#}" >>"$CALLS"
         echo "(1/1) Performing snapper pre snapshots for the following configurations..."
         echo "upgrading linux..."
         rm -r 1.old/{pkgbase,vmlinuz,modules.dep,kernel}
@@ -273,6 +286,9 @@ transaction_alone() { # command in front...
     esac'
   transaction_alone env
   [ "$(tail -n 1 "$SCRATCH/log")" = well ]
+  # pacman is told to leave what is the kernel's own, and has its own settings too.
+  grep -qxF 'NoUpgrade = usr/lib/modules/1.old/kernel/* usr/lib/modules/1.old/modules.*' "$CALLS"
+  grep -qxF 'Include = /etc/pacman.conf' "$CALLS"
   # Nothing takes it for a kernel that is installed: no pkgbase, no vmlinuz.
   whole='1.old/extra 1.old/kernel 1.old/modules.dep 1.old/extra/nvidia.ko 1.old/kernel/vfat.ko'
   grep -qxF "packages: $whole" "$CALLS"
@@ -298,4 +314,50 @@ transaction_alone() { # command in front...
   for app in $apps; do
     grep -qxF "$app" <<<"$optional" || { echo "$app is no optdepends"; false; }
   done
+}
+
+@test "spelling comes in the languages of the computer, where there are words for them" {
+  stub pacman 'printf "%s\n" nova hunspell-de hunspell-en_gb hunspell-en_us hunspell-es_es hunspell-fr-classical hunspell-fr-comprehensive hunspell-it'
+  export NOVA_LOCALE=$SCRATCH/locale.conf
+  spelled() { printf 'LANG=%s\nLC_TIME=%s\nLC_PAPER=ru_RU.UTF-8\n' "$1" "$2" >"$NOVA_LOCALE"; dictionaries | paste -sd' '; }
+  [ "$(spelled en_US.UTF-8 it_IT.UTF-8)" = 'hunspell-en_us hunspell-it' ]
+  [ "$(spelled '"de_AT.UTF-8"' de_AT.UTF-8)" = hunspell-de ]
+  [ "$(spelled fr_FR.UTF-8 es_ES.UTF-8)" = 'hunspell-es_es hunspell-fr-comprehensive' ]
+  [ -z "$(spelled C.UTF-8 pt_PT.UTF-8)" ]
+}
+
+@test "on the stick it finds the CachyOS on the disk, and no other system" {
+  disk=$SCRATCH/disk
+  mkdir -p "$disk" "$SCRATCH"/parts/{sda1/etc,sda2,sda3/@home,sda4/@/etc}
+  echo 'ID=arch' >"$SCRATCH/parts/sda1/etc/os-release"
+  echo 'ID=cachyos' >"$SCRATCH/parts/sda4/@/etc/os-release"
+  echo 'UUID=1 / btrfs subvol=/@ 0 0' >"$SCRATCH/parts/sda4/@/etc/fstab"
+  stub lsblk 'printf "%s\n" "/dev/sda" "/dev/sda1 ext4" "/dev/sda2 ntfs" "/dev/sda3 btrfs" "/dev/sda4 btrfs" "/dev/sda5 xfs"'
+  # One that cannot be mounted is passed over.
+  stub mount '[[ -d $SCRATCH/parts/${3##*/} ]] && cp -a "$SCRATCH/parts/${3##*/}/." "$4"'
+  stub umount 'find "$1" -mindepth 1 -delete'
+  disks=()
+  find_disks
+  [ "${disks[*]}" = /dev/sda4 ]
+  grep -q 'subvol=/@' "$disk.fstab"
+}
+
+@test "at the end it says what to do next, and opens the login screen where that can be" {
+  modules=$SCRATCH/modules live='' at='' bold='' off='' inside='' console=yes screen=nova
+  mkdir -p "$modules/$(uname -r)"
+  said() { finished >"$SCRATCH/said"; cat "$SCRATCH/said"; }
+  # The kernel is another by now.
+  [[ $(said) == *'Type reboot to restart'* ]]
+  touch "$modules/$(uname -r)/pkgbase"
+  said
+  grep -q 'login screen opens now' "$SCRATCH/said"
+  [ "$screen" = here ]
+  console='' screen=nova
+  [[ $(said) == *'Type reboot to restart'* ]]
+  screen=SDDM
+  [[ $(said) == *'Log out, and choose Nova'* ]]
+  inside=yes
+  [[ $(said) == *'take the stick out. Then choose Nova'* ]]
+  screen=nova
+  [[ $(said) == *'take the stick out: it starts with Nova.'* ]]
 }

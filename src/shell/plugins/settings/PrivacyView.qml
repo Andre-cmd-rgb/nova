@@ -48,7 +48,7 @@ Column {
   }
 
   function entryOf(id) {
-    return Array.from(Privacy.entries || []).find(entry => entry && entry.id === id) || null
+    return Array.from(Privacy.apps()).find(entry => entry && entry.id === id) || null
   }
   function nameOf(id) {
     const entry = entryOf(id)

@@ -22,7 +22,7 @@ too. It is gone once it is answered, cleared from the list, or closed by its
 app. One that is only passing (marked transient, or Nova's own answer to what
 was just done) goes with its toast. The list keeps fifty, in
 `$XDG_RUNTIME_DIR/nova/notifications/rows.json`: for a shell that restarts,
-not past the session.
+not past the session. What opens something from the list closes it.
 
 A toast stays 8 s (5 s for a low one), longer if its app asks, up to 30 s. A
 critical one, and one whose app asks so, stays until it is closed. No clock

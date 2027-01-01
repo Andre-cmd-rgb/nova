@@ -8,7 +8,7 @@ import time
 from desktop import CORES, PASSWORD, PERSON, Broken, crash, processes, read, run, ticks, wait
 from services import SERVICES, Service
 
-from . import close_all, scenario
+from . import close_all, press, scenario
 
 RELAUNCH = [r"Nova shell exited", r"exited with status", r"Deleted existing file", r"PeerClosedError", r"pkexec", r"run-p.*Failed with result"]
 LINKS = [r"wireplumber|GLib|GVariant|[Nn]etwork|NetworkManager|[Bb]luez|[Bb]luetooth|UPower|upower|PowerProfiles|power profile|DBus|D-Bus|dbus"]
@@ -229,6 +229,10 @@ def helpers(desk, trial):
     trial.check(wait(lambda: not desk.lock_state().get("locked", True), 10), "the lock does not open")
 
 
+# What the stand-ins for them leave out, as is said of it.
+STAND_INS = [r"quickshell\.(dbus|network|bluetooth|service)|wireplumber"]
+
+
 def all_there(desk):
     desk.stand_ins = [Service(name) for name in SERVICES]
     for service in desk.stand_ins:
@@ -238,6 +242,18 @@ def all_there(desk):
 def all_gone(desk):
     for service in desk.stand_ins:
         service.stop()
+    desk.stand_ins = []
+
+
+def by_key(desk, trial, *names):
+    """The panels by their keys, which open Settings where the bar has none."""
+    for name in names:
+        press(desk, "panel-" + name)
+        desk.ipc("shell", "ping")
+        trial.check(desk.took < 1, f"the shell stood still for {desk.took:.1f} s at the key of {name}")
+        time.sleep(1)
+        trial.picture(desk, name)
+        close_all(desk)
 
 
 @scenario("each service of the computer there, hanging, gone, back and mad", allow=LINKS, login={}, prepare=all_there, restore=all_gone, grows=90)
@@ -281,12 +297,7 @@ def services(desk, trial):
 def late(desk, trial):
     all_there(desk)
     time.sleep(3)
-    for plugin in ("nova.network", "nova.bluetooth", "nova.power"):
-        desk.ipc("shell", "summon", plugin, "{}")
-        trial.check(desk.took < 1, f"{plugin} took {desk.took:.1f} s to open")
-        time.sleep(1)
-        trial.picture(desk, plugin)
-    close_all(desk)
+    by_key(desk, trial, "network", "bluetooth", "power")
 
 
 def all_hanging(desk):
@@ -299,12 +310,7 @@ def all_hanging(desk):
 def hanging_login(desk, trial):
     time.sleep(2)
     trial.picture(desk, "desktop")
-    for plugin in ("nova.network", "nova.bluetooth", "nova.power", "nova.settings"):
-        desk.ipc("shell", "summon", plugin, "{}")
-        trial.check(desk.took < 1, f"{plugin} took {desk.took:.1f} s to open")
-        time.sleep(1)
-        trial.picture(desk, plugin)
-    close_all(desk)
+    by_key(desk, trial, "network", "bluetooth", "power")
     for service in desk.stand_ins:
         service.hang(False)
     time.sleep(3)

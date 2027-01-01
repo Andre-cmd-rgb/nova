@@ -174,7 +174,7 @@ Column {
     Repeater {
       id: groups
       model: Model.groups(root.found)
-      Block {
+      Rows {
         id: group
         required property var modelData
         ListRow {
@@ -193,12 +193,14 @@ Column {
               "nova-update; echo; read -rsn1 -p 'Press any key to close.'"])
           }
         }
-        Caption {
-          width: parent.width
+        Block {
+          joined: true
           visible: root.versions
-          topPadding: Style.space(4)
-          lineHeight: 1.3
-          text: root.versions ? group.modelData.all : ""
+          Caption {
+            width: parent.width
+            lineHeight: 1.3
+            text: root.versions ? group.modelData.all : ""
+          }
         }
       }
     }

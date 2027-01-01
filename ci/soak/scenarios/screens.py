@@ -13,7 +13,7 @@ GONE = [r"Got removal for monitor", r"attempted to use dangling screen object", 
 
 @scenario("screens plugged and unplugged, with menus open", allow=GONE, warm=True, grows=90)
 def plugging(desk, trial):
-    open_ones, took = panels(), []
+    open_ones, took = panels(desk), []
     for turn in trial.rounds(200, 150):
         name = f"SOAK-{turn % 4}"
         plug(desk, name, trial.random.choice(SIZES), trial.random.choice(SCALES))
@@ -93,7 +93,7 @@ def nothing_else(desk, trial):
 @scenario("every scale, with a panel open", warm=True)
 def scales(desk, trial):
     plug(desk, "SOAK-1", "1920x1200", 1)
-    open_ones = panels()
+    open_ones = panels(desk)
     for turn, scale in enumerate([*SCALES, 0.8, 1.333333, 3, 1]):
         plugin, payload = open_ones[turn % len(open_ones)]
         desk.hypr(f"/eval hl.monitor({{ output = \"SOAK-1\", mode = \"1920x1200@60\", position = \"auto\", scale = {scale} }})")
@@ -107,7 +107,7 @@ def scales(desk, trial):
 
 @scenario("the only screen pulled out and put back", allow=GONE, warm=True, login={}, restore=cable_back, grows=200)
 def only(desk, trial):
-    open_ones, levels = panels(), []
+    open_ones, levels = panels(desk), []
 
     def level():
         """What the shell holds on the screen it began with: a larger one takes more."""

@@ -212,6 +212,8 @@ save() { # <json object>
   printf '%s\n' "$1" >"$tmp"
   mv "$tmp" "$SAVED"
   write_rules
+  # The login screen has the same size of things (src/login/theme.d/greeter).
+  nova-theme-apply greeter >/dev/null 2>&1 || true
 }
 
 # A display's settings as they are now, the start of a change to them. Not its

@@ -231,80 +231,30 @@ Column {
     Repeater {
       model: ScriptModel { values: root.names }
 
-      delegate: Item {
+      delegate: ListRow {
         id: row
         required property string modelData
         readonly property var printer: root.printers.find(one => one.name === modelData) || ({})
         readonly property var report: Model.status(printer)
-        readonly property bool settingsRow: true
-        readonly property real textX: words.x
-        readonly property bool lit: modelData === root.chosen
-        width: parent.width
-        height: words.height + 2 * Style.spacing.md
 
-        activeFocusOnTab: true
+        label: modelData
+        detail: report.text
+        glyph: "\u{F042A}"
+        current: modelData === root.chosen
+        glyphColor: current ? Commons.Color.accent : ink
+        detailColor: report.tone === "problem" ? Commons.Color.urgent
+          : report.tone === "busy" ? Commons.Color.accent
+          : quiet
+        clickable: true
         Accessible.role: Accessible.RadioButton
-        Accessible.name: modelData + ", " + report.text
-        Accessible.checked: lit
-        Accessible.onPressAction: root.select(modelData)
-        Keys.onPressed: event => {
-          if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter && event.key !== Qt.Key_Space) return
-          event.accepted = true
-          root.select(modelData)
-        }
+        Accessible.checked: current
+        onClicked: root.select(modelData)
 
-        CursorSurface {
-          anchors.fill: parent
-          anchors.margins: Style.smallRadius
-          radius: Style.smallRadius
-          fillState: row.activeFocus ? "focus" : row.lit ? "selected" : hover.hovered ? "hover-cursor" : ""
-          edgeState: row.activeFocus ? "focus" : ""
-        }
-        HoverHandler { id: hover }
-        TapHandler { onTapped: root.select(row.modelData) }
-
-        Text {
-          id: glyph
-          x: Style.spacing.rowPaddingX
-          anchors.verticalCenter: parent.verticalCenter
-          text: "\u{F042A}"
-          textFormat: Text.PlainText
-          color: row.lit ? Commons.Color.accent : Commons.Color.foreground
-          font.family: Style.font.family
-          font.pixelSize: Style.font.display
-        }
-        Column {
-          id: words
-          x: glyph.x + glyph.width + Style.space(12)
-          width: (tag.visible ? tag.x : row.width) - x - Style.space(12)
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(2)
-          Text {
-            width: parent.width
-            text: row.modelData
-            textFormat: Text.PlainText
-            elide: Text.ElideRight
-            color: Commons.Color.foreground
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-          }
-          Caption {
-            width: parent.width
-            text: row.report.text
-            wrapMode: Text.NoWrap
-            elide: Text.ElideRight
-            color: row.report.tone === "problem" ? Commons.Color.urgent
-              : row.report.tone === "busy" ? Commons.Color.accent
-              : Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.6)
-          }
-        }
         Caption {
-          id: tag
-          anchors.right: parent.right
-          anchors.rightMargin: Style.spacing.rowPaddingX
-          anchors.verticalCenter: parent.verticalCenter
           visible: row.modelData === root.listing.default
           text: "Default"
+          // On the chosen one's fill too.
+          color: row.quiet
         }
       }
     }

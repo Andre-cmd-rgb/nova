@@ -182,11 +182,18 @@ ShellRoot {
 
   function list() {
     open(share, surface => {
+      const line = surface.choices.itemAtIndex(1)
+      const row = Array.from(line.children).find(child => child.hasCursor !== undefined)
+      input.mouseMove(line, 100, 10)
+      check(!row.hasCursor, "a pointer at rest where the list came up lights nothing of it")
+      input.mouseMove(line, 104, 10)
+      check(row.hasCursor && row.edgeState === "" && !row.current, "one that moves does, with no edge, which would look picked")
       check(card.chosenId === "" && !surface.acceptButton.enabled && surface.cancelButton.activeFocus, "nothing of a list for an app is picked at first: there is Cancel alone")
       input.keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
       check(!surface.cancelButton.activeFocus && surface.cancelButton.primary && !surface.acceptButton.primary, "nor does its answer look picked from the switch")
       press(Qt.Key_Down)
       check(card.chosenId === "a" && surface.acceptButton.activeFocus, "the first is picked, and Return gives it")
+      check(!row.hasCursor, "the pointer's light goes as the keys take over")
       press(Qt.Key_Down, Qt.Key_Down, Qt.Key_Down, Qt.Key_Up)
       check(card.chosenId === "b", "the arrows go down the list, stop at its end, and come back")
       press(Qt.Key_Left)

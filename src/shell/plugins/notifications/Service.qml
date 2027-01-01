@@ -317,8 +317,11 @@ Item {
     } else if (row.run) {
       Util.execArgv(row.run)
       drop(key, "")
-    } else if (action) answer(key, () => action.invoke())
-    else {
+      leave()
+    } else if (action) {
+      answer(key, () => action.invoke())
+      leave()
+    } else {
       if (!row.own) bringForward(row)
       if (row.answers.length === 0 && row.reply === null) drop(key, "")
     }
@@ -332,14 +335,16 @@ Item {
     if (button.argv) {
       Util.execArgv(button.argv)
       drop(key, "")
+      leave()
     } else answer(key, note => Array.prototype.find.call(note.actions, one => one.identifier === button.id)?.invoke())
   }
 
   function bringForward(row) {
     const names = [row.entry, row.app].filter(name => name !== "" && name !== "notify-send")
-    if (names.length > 0)
-      // The command takes a pattern.
-      Quickshell.execDetached(["bash", "-c", 'for name; do nova-hyprland-focus-app "$name" && exit; done', "bash"].concat(names.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))))
+    if (names.length === 0) return
+    // The command takes a pattern.
+    Quickshell.execDetached(["bash", "-c", 'for name; do nova-hyprland-focus-app "$name" && exit; done', "bash"].concat(names.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))))
+    leave()
   }
 
   // The notification being replied to, and the window the field is in: a
@@ -368,12 +373,19 @@ Item {
   // A link in a notification, opened by the app that opens such links.
   function openLink(address) {
     Quickshell.execDetached(["xdg-open", address])
+    leave()
   }
 
   // ------------------------------------------------------------- the list
 
   readonly property var list: history.item
   readonly property bool listing: !!list && list.open
+
+  // The list has the keyboard for as long as it is open. What was opened from
+  // it is to have it.
+  function leave() {
+    if (listing) list.close()
+  }
 
   // Opens the list, or closes it.
   function showHistory() {
