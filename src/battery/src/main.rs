@@ -10,6 +10,7 @@ mod battery;
 mod clock;
 mod figures;
 mod record;
+mod screen;
 
 use std::env;
 use std::io::{self, Write};
@@ -53,6 +54,11 @@ fn read() -> Option<Battery> {
     battery::read(&folder("NOVA_POWER_SUPPLY", "/sys/class/power_supply"))
 }
 
+/// Whether every screen is off.
+fn dark() -> bool {
+    screen::dark(&folder("NOVA_DRM_PATH", "/sys/class/drm"))
+}
+
 fn main() -> ExitCode {
     let mut args: Vec<String> = env::args().collect();
     let name = args.remove(0);
@@ -89,14 +95,16 @@ fn said(done: io::Result<()>) -> ExitCode {
 fn sample(keep: bool) -> io::Result<()> {
     let Some(battery) = read() else { return Ok(()) };
     let counters = apps::counters(&folder("NOVA_CGROUP", "/sys/fs/cgroup"));
-    record().note(&battery, counters, clock::now(), clock::awake(), keep)
+    let (time, awake) = (clock::now(), clock::awake());
+    record().note(&battery, dark(), counters, time, awake, keep)
 }
 
 /// Right now, the usual draw, and the readings of two weeks they come from.
 fn look(battery: &Battery, time: i64) -> (Now, Option<f64>, Vec<Row>) {
     let (rows, _) = record().read(&clock::dates(time, figures::USUAL_DAYS));
     let usual = figures::usual(&rows);
-    (figures::now(battery, &rows, usual, time), usual, rows)
+    let now = figures::now(battery, &rows, usual, dark(), time);
+    (now, usual, rows)
 }
 
 /// "3h 5m", "45m".
@@ -165,7 +173,7 @@ fn status() -> String {
     }
     if let Some(usual) = usual {
         text += &format!(
-            "Full charge   lasts {} at {} W, the last two weeks' draw\n",
+            "Full charge   lasts {} at {} W, the last two weeks' draw in use\n",
             duration(figures::full_charge(battery.full, usual)),
             short(usual)
         );
@@ -270,7 +278,7 @@ fn json() -> String {
     let time = clock::now();
     let (rows, used) = record().read(&clock::dates(time, figures::USUAL_DAYS));
     let usual = figures::usual(&rows);
-    let now = figures::now(&battery, &rows, usual, time);
+    let now = figures::now(&battery, &rows, usual, dark(), time);
     let week = clock::dates(time, 7);
     let days = figures::days(&rows, &week);
     let today = &week[6..];

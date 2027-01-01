@@ -18,8 +18,8 @@ a terminal (or goes to its window).
 
 Nothing while no readout is on a bar. A readout holds its part of the service
 as long as it is in a bar's layout (a bar on each screen counts each), and the
-service reads only the parts held, every two seconds, and not while the screen
-is locked or dark. A number is set only when its whole percentage changes.
+service reads only the parts held, every two seconds, on battery every five,
+and not while the screen is locked or dark. A number is set only when its whole percentage changes.
 
 - CPU: the first line of `/proc/stat`; busy is all but idle and iowait.
 - Memory: `/proc/meminfo`, `MemTotal` less `MemAvailable`; the tooltip says

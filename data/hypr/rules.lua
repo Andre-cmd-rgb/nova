@@ -54,7 +54,7 @@ nova.window({ tag = "floating-window" }, {
 for _, class in ipairs({
   "org\\.nova\\.(btop|terminal|bash)", "org\\.codeberg\\.dnkl\\.foot", "TUI\\.float",
   "imv|mpv|org\\.gnome\\.(Loupe|FileRoller|font-viewer|Characters|baobab|DiskUtility)",
-  "org\\.kde\\.(gwenview|ark|kcharselect|partitionmanager)",
+  "org\\.kde\\.(gwenview|ark|haruna|kcharselect|partitionmanager)",
   "(org\\.pulseaudio\\.)?pavucontrol|nm-connection-editor|\\.?blueman-manager(-wrapped)?|system-config-printer",
   -- Every window of a portal is a dialog: a file, a screen to share, a permission.
   "xdg-desktop-portal-(gtk|gnome|kde)|org\\.freedesktop\\.impl\\.portal\\.desktop\\.kde",
@@ -66,9 +66,10 @@ nova.window({
   title = "(Open.*Files?|Open [Ff]older.*|Save.*Files?|Save.*As|Save|All Files|.*wants to (open|save).*|[Cc]hoose.*)",
 }, { tag = "+floating-window" })
 
--- Dialogs that size themselves.
+-- Dialogs that size themselves. soffice is LibreOffice's before there is a
+-- document: which columns a table in a text file has.
 nova.window(
-  "(org\\.gnome\\.Calculator|org\\.kde\\.(kcalc|polkit-kde-authentication-agent-1)|polkit-gnome-.*|zenity|yad|hyprland-(share-picker|dialog)|Share)",
+  "(org\\.gnome\\.Calculator|org\\.kde\\.(kcalc|polkit-kde-authentication-agent-1)|polkit-gnome-.*|zenity|yad|hyprland-(share-picker|dialog)|Share|soffice)",
   { float = true, center = true }
 )
 -- CachyOS's own welcome, which it starts with every session.

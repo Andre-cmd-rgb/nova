@@ -5,7 +5,6 @@
 # is there only while Nova's session runs (nova-web.service).
 set -euo pipefail
 
-config=${XDG_CONFIG_HOME:-$HOME/.config}
 name=nova.nova-theme-1.0.0
 new=$(mktemp)
 trap 'rm -f -- "$new"' EXIT
@@ -82,6 +81,9 @@ theme=${1:-}
 [[ -z $theme || ${XDG_CURRENT_DESKTOP:-} == Nova* ]] || exit 0
 while IFS='|' read -r folder first second; do
   extensions=$HOME/$folder/extensions
+  # Flathub's have a home of their own, which is where their settings are too.
+  config=${XDG_CONFIG_HOME:-$HOME/.config}
+  [[ $folder != .var/app/* ]] || config=$HOME/${folder%/data/*}/config
   [[ -d $extensions && -O $extensions && -w $extensions ]] && ! refused "$extensions" || continue
   if [[ -n $theme ]]; then
     dress "$extensions" "$config/$first/User/settings.json" "$config/$second/User/settings.json"
@@ -95,4 +97,6 @@ done <<'EOF'
 .vscode-oss|VSCodium|Code - OSS
 .cursor|Cursor|Cursor
 .windsurf|Windsurf|Windsurf
+.var/app/com.visualstudio.code/data/vscode|Code|Code
+.var/app/com.vscodium.codium/data/codium|VSCodium|VSCodium
 EOF

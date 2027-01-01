@@ -55,16 +55,17 @@ ShellRoot {
       { id: "telegram", name: "Telegram", hidden: true, here: true }],
       "each icon in the tray once and each hidden one, by name; one that says nothing by its id")
 
-    // Electron's apps count the same Ids: Discord and Slack are two rows,
-    // and hiding one hides it alone, whether the other runs or not.
-    const discord = { id: "chrome_status_icon_1", title: "Discord" }
-    const slack = { id: "chrome_status_icon_1", title: "Slack" }
+    // Electron's apps count the same Ids, and have no title but the tooltip's:
+    // Discord and Slack are two rows, and hiding one hides it alone, whether
+    // the other runs or not.
+    const discord = { id: "chrome_status_icon_1", title: "", tooltipTitle: "Discord" }
+    const slack = { id: "chrome_status_icon_1", title: "", tooltipTitle: "Slack" }
     const chats = [discord, slack]
     same(TrayIcons.rows(chats, [], {}).map(row => [row.id, row.name]),
       [["chrome_status_icon_1\tDiscord", "Discord"], ["chrome_status_icon_1\tSlack", "Slack"]], "two apps, one Id: a row each")
     const away = [TrayIcons.rows([discord], [], {})[0].id]
-    same(away, ["chrome_status_icon_1\tDiscord"], "known by its Id and Title, though it runs alone")
-    same(TrayList.shown(chats, away).map(item => item.title), ["Slack"], "the bar leaves out Discord alone")
+    same(away, ["chrome_status_icon_1\tDiscord"], "known by its Id and title, though it runs alone")
+    same(TrayList.shown(chats, away).map(item => item.tooltipTitle), ["Slack"], "the bar leaves out Discord alone")
     same(TrayIcons.rows(chats, away, {}).map(row => [row.name, row.hidden]), [["Discord", true], ["Slack", false]],
       "and Settings shows it so")
     same(TrayIcons.rows([], away, {}), [{ id: "chrome_status_icon_1\tDiscord", name: "Discord", hidden: true, here: false }],

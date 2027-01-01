@@ -28,8 +28,14 @@ electron*
 jconsole-java*
 jshell-java*
 
+# CachyOS's own updater: Software Update in Settings does the same
+arch-update
+
 # uwsm's picker of the session's services
 uuctl
+
+# KDE's screenshots, which only Plasma lets it take (Nova's are on Print)
+org.kde.spectacle
 
 # Plasma's settings, which set up Plasma, and a second KDE Connect
 kdesystemsettings

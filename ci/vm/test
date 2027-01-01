@@ -14,6 +14,8 @@
   first-hour  a CachyOS with no desktop, and what anybody does first with a new computer (first_hour.py)
   morning, evening          a student's day at a CachyOS that had no desktop (day.py)
   morning-kde, evening-kde  the same beside KDE Plasma
+  apps       beside KDE: the apps CachyOS brings, and more from its repositories (apps.py)
+  flathub    the apps people get from Flathub, and Steam (apps.py)
   accidents  on a computer in use: the plug pulled in the middle of the installer and
              of an update, a full disk, a shell that cannot start, and back to a snapshot
   pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
@@ -23,6 +25,7 @@ Out come index.html, shots/ and texts/. Ends with 1 where something does not hol
 import sys
 import time
 
+import apps
 import beside as in_turn
 import computer
 import day
@@ -627,6 +630,7 @@ def snapshot(vm):
     vm.check("the snapshot is what runs", "" if ".snapshots" in vm.run("findmnt -no SOURCE /") else vm.run("cat /proc/cmdline"))
     vm.log_in()
     vm.shot("in the snapshot")
+    vm.check("it is said that this is a snapshot", "" if vm.ok("/run/vm/as 'test -e $XDG_RUNTIME_DIR/nova/snapshot-told'") else "nothing was said")
 
 
 def accidents(vm):
@@ -659,7 +663,8 @@ def pictures(vm):
 
 
 TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma), "gnome": ("bare", gnome),
-         "both": ("kde", in_turn.both), "update": ("bare", update), "login": ("bare", login.login),
+         "both": ("kde", in_turn.both), "apps": ("kde", apps.apps), "flathub": ("bare", apps.flathub),
+         "update": ("bare", update), "login": ("bare", login.login),
          "first-hour": ("bare", first_hour.first_hour), "accidents": ("bare", accidents),
          "morning": ("bare", day.day(day.MORNING)), "evening": ("bare", day.day(day.EVENING)),
          "morning-kde": ("kde", day.day(day.MORNING)), "evening-kde": ("kde", day.day(day.EVENING)),

@@ -1,38 +1,48 @@
 # The app a file opens in, in Nova alone, where you picked none: what you
 # choose (in Files, in Settings) is in ~/.config/mimeapps.list and wins, and
-# an app that is not installed is passed over. Type by type, as browsers claim
-# pictures too; and no kind of text but text/plain and shell scripts, which
-# count as programs: one named here would win over the text editor you chose.
+# an app that is not installed is passed over: GNOME's, which come with Nova
+# where there are none, then KDE's, whose own list is read in KDE alone. Type
+# by type, as browsers claim pictures and PDFs, editors folders; and no kind of
+# text but text/plain and shell scripts, which count as programs: one named
+# here would win over the text editor you chose.
+#
+# Links stay with Firefox, which CachyOS brings, until another browser is
+# chosen: installing one is no choice.
 [Default Applications]
-text/plain=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
-application/x-shellscript=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
-application/pdf=org.gnome.Papers.desktop;
-inode/directory=org.gnome.Nautilus.desktop;
-image/png=org.gnome.Loupe.desktop;
-image/jpeg=org.gnome.Loupe.desktop;
-image/gif=org.gnome.Loupe.desktop;
-image/webp=org.gnome.Loupe.desktop;
-image/avif=org.gnome.Loupe.desktop;
-image/heic=org.gnome.Loupe.desktop;
-image/jxl=org.gnome.Loupe.desktop;
-image/bmp=org.gnome.Loupe.desktop;
-image/tiff=org.gnome.Loupe.desktop;
-image/svg+xml=org.gnome.Loupe.desktop;
-video/mp4=mpv.desktop;
-video/x-matroska=mpv.desktop;
-video/webm=mpv.desktop;
-video/quicktime=mpv.desktop;
-video/x-msvideo=mpv.desktop;
-video/mpeg=mpv.desktop;
-video/ogg=mpv.desktop;
-audio/mpeg=mpv.desktop;
-audio/mp4=mpv.desktop;
-audio/flac=mpv.desktop;
-audio/ogg=mpv.desktop;
-audio/opus=mpv.desktop;
-audio/x-wav=mpv.desktop;
-audio/wav=mpv.desktop;
-audio/aac=mpv.desktop;
+text/plain=org.gnome.TextEditor.desktop;org.kde.kate.desktop;org.kde.kwrite.desktop;com.microsoft.VSCode.desktop;code.desktop;
+application/x-shellscript=org.gnome.TextEditor.desktop;org.kde.kate.desktop;org.kde.kwrite.desktop;com.microsoft.VSCode.desktop;code.desktop;
+inode/directory=org.gnome.Nautilus.desktop;org.kde.dolphin.desktop;nemo.desktop;thunar.desktop;
+application/pdf=org.gnome.Papers.desktop;org.kde.okular.desktop;org.gnome.Evince.desktop;
+image/png=org.gnome.Loupe.desktop;org.kde.gwenview.desktop;
+image/jpeg=org.gnome.Loupe.desktop;org.kde.gwenview.desktop;
+image/gif=org.gnome.Loupe.desktop;org.kde.gwenview.desktop;
+image/webp=org.gnome.Loupe.desktop;org.kde.gwenview.desktop;
+image/avif=org.gnome.Loupe.desktop;org.kde.gwenview.desktop;
+image/heic=org.gnome.Loupe.desktop;org.kde.gwenview.desktop;
+image/jxl=org.gnome.Loupe.desktop;org.kde.gwenview.desktop;
+image/bmp=org.gnome.Loupe.desktop;org.kde.gwenview.desktop;
+image/tiff=org.gnome.Loupe.desktop;org.kde.gwenview.desktop;
+image/svg+xml=org.gnome.Loupe.desktop;org.kde.gwenview.desktop;
+video/mp4=org.kde.haruna.desktop;mpv.desktop;
+video/x-matroska=org.kde.haruna.desktop;mpv.desktop;
+video/webm=org.kde.haruna.desktop;mpv.desktop;
+video/quicktime=org.kde.haruna.desktop;mpv.desktop;
+video/x-msvideo=org.kde.haruna.desktop;mpv.desktop;
+video/mpeg=org.kde.haruna.desktop;mpv.desktop;
+video/ogg=org.kde.haruna.desktop;mpv.desktop;
+audio/mpeg=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/mp4=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/flac=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/ogg=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/webm=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/opus=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/x-wav=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/wav=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/aac=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
+x-scheme-handler/http=firefox.desktop;
+x-scheme-handler/https=firefox.desktop;
+text/html=firefox.desktop;
+application/xhtml+xml=firefox.desktop;
 # The App Center's own entry claims no links: KDE and GNOME would open them in
 # it too, where it does not run.
 x-scheme-handler/appstream=nova-app-store.desktop;

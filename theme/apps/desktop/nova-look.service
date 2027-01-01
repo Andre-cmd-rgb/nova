@@ -4,11 +4,13 @@ PartOf=nova-session.target
 Before=nova-session.target
 
 # The link that the lines Nova adds to somebody's own files point through: with
-# it gone, those lines do nothing (look.bash).
+# it gone, those lines do nothing (look.bash). And which apps do not take a file
+# by its kind, in the folder the session's apps are looked for in.
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 TimeoutStartSec=10
-ExecStart=/usr/bin/mkdir -p %t/nova %S/nova/look
+ExecStart=/usr/bin/mkdir -p %t/nova %S/nova/look/share/applications
+ExecStart=/usr/bin/ln -sfT /usr/share/nova/mimeapps.list %S/nova/look/share/applications/mimeapps.list
 ExecStart=/usr/bin/ln -sfnT %S/nova/look %t/nova/look
 ExecStop=/usr/bin/rm -f %t/nova/look

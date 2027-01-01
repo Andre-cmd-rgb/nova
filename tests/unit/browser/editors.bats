@@ -86,6 +86,31 @@ vscode_home() {
   [ "$(jq '.contributes.configurationDefaults' "$OURS/package.json")" != null ]
 }
 
+# What the App Center installs: it keeps its extensions and settings in
+# ~/.var/app, and had VS Code's own blue there.
+@test "VS Code and VSCodium from Flathub get the theme too, and go by their own settings" {
+  code=$HOME/.var/app/com.visualstudio.code codium=$HOME/.var/app/com.vscodium.codium
+  mkdir -p "$code"/{data/vscode/extensions,config/Code/User} "$codium"/{data/codium/extensions,config/VSCodium/User}
+  echo '[]' | tee "$code/data/vscode/extensions/extensions.json" >"$codium/data/codium/extensions/extensions.json"
+  echo '{ "workbench.colorTheme": "Monokai" }' >"$codium/config/VSCodium/User/settings.json"
+  "$APPS/vscode" "$THEME"
+  ours=$code/data/vscode/extensions/nova.nova-theme-1.0.0
+  cmp "$ours/theme.json" "$THEME/vscode-theme.json"
+  [ "$(jq -r '.[0].location.path' "$code/data/vscode/extensions/extensions.json")" = "$ours" ]
+  [ "$(jq '.contributes.configurationDefaults' "$ours/package.json")" != null ]
+  [ "$(jq '.contributes.configurationDefaults' "$codium/data/codium/extensions/nova.nova-theme-1.0.0/package.json")" = null ]
+  "$APPS/vscode"
+  [ "$(cat "$code/data/vscode/extensions/extensions.json")" = '[]' ]
+  [ ! -e "$ours" ]
+}
+
+# nova-web-new.path starts the theme as an editor is opened for the first time.
+@test "every folder of an editor is watched for its first extension" {
+  while IFS='|' read -r folder _; do
+    grep -qxF "PathChanged=%h/$folder/extensions/extensions.json" "$REPO_ROOT/data/browser/nova-web-new.path"
+  done < <(sed -n "/^done <<'EOF'\$/,/^EOF\$/{/|/p}" "$APPS/vscode")
+}
+
 @test "VS Code's list keeps its mode, and stays a link where it is one" {
   vscode_home
   mkdir "$HOME/dotfiles"

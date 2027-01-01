@@ -20,7 +20,8 @@ import "plugins/bar/widgets" as Widgets
 // The tray on the real bar: each click and turn of the wheel does what the
 // app expects, an icon with nothing but a menu opens it, the icons past the
 // room are behind a chevron, and a real app on the bus that answers no click
-// (as libappindicator's) has its menu opened by one.
+// (as libappindicator's) has its menu opened by one; and two of Electron's,
+// which have one id and say late where their icons are, show them.
 ShellRoot {
   id: test
 
@@ -228,16 +229,27 @@ ShellRoot {
     })
   }
 
-  Process {
+  // A program each: of one with several icons Quickshell 0.3.2 keeps all but
+  // the last when it ends.
+  Variants {
     id: onBus
-    command: ["dbus-app", "tray", "nm-applet", "", "menu:16x16:3584e4ff", "menu:16x16:e01b24ff", "menu:16x16:33d17aff"]
+    model: [
+      "nm-applet||menu:16x16:3584e4ff|menu:16x16:e01b24ff|menu:16x16:33d17aff",
+      "chrome_status_icon_1||tip:Mail|later:/tmp/nova-tray-mail:33d17aff",
+      "chrome_status_icon_1||tip:Calls|later:/tmp/nova-tray-calls:3584e4ff"
+    ]
+
+    Process {
+      required property string modelData
+      command: ["dbus-app", "tray"].concat(modelData.split("|"))
+    }
   }
 
   function onTheBus() {
     bar.config = config({})
     live = true
-    onBus.running = true
-    waiter.when(() => tile("nm-applet")?.width > 0, "an app's icon comes from the bus", () => {
+    for (const app of onBus.instances) app.running = true
+    waiter.when(() => widget.onBar.length === 3 && tile("nm-applet")?.width > 0, "the apps' icons come from the bus", () => {
       click(tile("nm-applet"))
       waiter.when(() => card.visible && rows().length >= 3, "a click on an app that answers none opens its menu", () => {
         check(true, "a click on an app that answers none opens its menu")
@@ -245,7 +257,9 @@ ShellRoot {
         const glyph = all(tile("nm-applet"), item => item.missing !== undefined)[0]
         check(glyph.missing && all(glyph, item => item.visible && item.text === "N").length === 1, "one with no picture shows its initial")
         widget.close()
-        waiter.when(() => !card.visible, "closed", () => {
+        waiter.when(() => !card.visible && electrons().filter(([, missing]) => !missing).length === 2, "the icons that come later are there", () => {
+          same(electrons(), [["Calls", false, "/tmp/nova-tray-calls"], ["Mail", false, "/tmp/nova-tray-mail"]],
+            "an icon whose folder the app names later is shown, each of two apps with one id its own")
           click(tile("nm-applet"))
           waiter.when(() => card.visible, "it opens again", () => picture("tray-menu", goes))
         })
@@ -253,9 +267,18 @@ ShellRoot {
     })
   }
 
+  // The name, whether a letter stands in, and the folder of each of theirs.
+  function electrons() {
+    return widget.onBar.filter(item => item.id === "chrome_status_icon_1").map(item => {
+      const at = all(widget, one => one.visible && one.modelData === item)[0]
+      const glyph = at ? all(at, one => one.missing !== undefined)[0] : null
+      return [item.tooltipTitle, glyph?.missing ?? true, decodeURIComponent(glyph?.url.split("?path=")[1] || "")]
+    })
+  }
+
   function goes() {
     widget.close()
-    onBus.signal(9)
+    for (const app of onBus.instances) app.signal(9)
     waiter.when(() => widget.icons.length === 0 && !card.visible && !widget.visible, "the icon goes with its app", () => {
       check(true, "the icon goes with its app, and the tray with its last icon")
       console.log("DONE")

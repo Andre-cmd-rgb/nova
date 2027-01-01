@@ -78,9 +78,10 @@ echo "$*" >>"$HOME/stub-calls"
         width: 495
         property int lowest: 50
         property int highest: 99
+        property bool limited: true
         sourceComponent: BatteryLifeView {
           width: page.width
-          info: ({ present: true, limit: { kind: "threshold", limit: 85, on: true, start: 75, lowest: page.lowest, highest: page.highest }, lid: "sleep", powerButton: "menu" })
+          info: ({ present: true, limit: { kind: "threshold", limit: page.limited ? 85 : 100, on: page.limited, start: page.limited ? 75 : null, lowest: page.lowest, highest: page.highest }, lid: "sleep", powerButton: "menu" })
           run: (argv, changes) => test.asked = test.asked.concat([{ argv: argv, changes: changes }])
         }
       }
@@ -159,6 +160,7 @@ echo "$*" >>"$HOME/stub-calls"
 
     check((shows("Firefox") || shows("firefox")) && shows("41%") && shows("Nova") && shows("org.example.Gone"), "what used it")
     check(shows("74%") && shows("40.5 Wh, 54.7 when new") && shows("144"), "health and cycles")
+    check(shows("Worn: a charge would last 35% longer with a new battery."), "  and what a worn one costs")
     check(shows("Hibernates at 3%"), "what it does nearly empty")
 
     const modes = group("performance")
@@ -174,6 +176,11 @@ echo "$*" >>"$HOME/stub-calls"
     check(limit.options.map(option => option.value).join() === "80,85,100", "  and only those the battery takes are offered")
     page.lowest = 50
     page.highest = 99
+    const why = "A battery that is not charged to full each time wears more slowly."
+    check(!shows(why), "what a limit is for is not said to who has one")
+    page.limited = false
+    check(shows(why) && limit.value === "100", "  but without one it is")
+    page.limited = true
     limit.changed("80")
     check(JSON.stringify(asked[0].argv) === '["nova-battery-limit","80"]' && asked[0].changes["limit.limit"] === 80, "another limit")
     group("lock").changed("lock")

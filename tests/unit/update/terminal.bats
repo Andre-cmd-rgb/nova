@@ -8,7 +8,7 @@ setup() {
   setup_scratch
   BIN=$SCRATCH/bin
   mkdir "$BIN"
-  export PATH="$BIN:$PATH" WAITING='[{"kind":"system"}]' ERROR=null
+  export NOVA_ETC=$SCRATCH/etc PATH="$BIN:$PATH" WAITING='[{"kind":"system"}]' ERROR=null
   stub systemctl 'exit 3'
   stub nova-update-check 'echo "$*" >>"$SCRATCH/looked"
     case "$*" in
@@ -43,6 +43,17 @@ in_terminal() { script -qec "$REPO_ROOT/src/update/nova-update" /dev/null | sed 
   [ "$output" = $'THE LIST\n\nWaiting for your password\nInstalling 1 of 2: a\n2 packages updated.\nNew settings to compare with yours (sudo pacdiff): /etc/a.pacnew' ]
   # The bar's count is made again.
   [ "$(tail -n 1 "$SCRATCH/looked")" = --offline ]
+}
+
+@test "new settings of updates before are named too, until they are compared" {
+  write_file "$NOVA_ETC/pacman.d/b.pacnew" x
+  write_file "$NOVA_ETC/pacman.conf" x
+  run update
+  [ "$(tail -n 1 <<<"$output")" = "New settings to compare with yours (sudo pacdiff): /etc/a.pacnew, $NOVA_ETC/pacman.d/b.pacnew" ]
+  rm "$NOVA_ETC/pacman.d/b.pacnew"
+  runs '{"phase":"done","percent":100,"text":"2 packages updated.","detail":"","back":"","restart":false,"pacnew":[]}'
+  run update
+  [ "$(tail -n 1 <<<"$output")" = "2 packages updated." ]
 }
 
 @test "nothing waiting, nothing asked" {

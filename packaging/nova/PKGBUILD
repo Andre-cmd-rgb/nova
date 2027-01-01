@@ -120,7 +120,7 @@ optdepends=(
   'flatpak: apps from Flathub in the App Center'
   'archlinux-appstream-data: names and pictures of packages in the App Center'
   'base-devel: apps from the AUR in the App Center'
-  'pacman-contrib: clearing out old packages when the disk is full'
+  'pacman-contrib: clearing out old packages after an update'
   'fprintd: unlocking with a fingerprint'
   'fwupd: firmware updates'
   'cups: printing'
