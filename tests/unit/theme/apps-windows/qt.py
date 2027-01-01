@@ -1,7 +1,8 @@
 """A window of Qt's usual widgets."""
 import sys
+import time
 
-from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtCore import QSize, Qt, QTimer
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QProgressBar,
@@ -56,4 +57,14 @@ column.addWidget(tabs)
 column.addWidget(QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel))
 window.setCentralWidget(page)
 window.show()
+
+
+def probe():
+    image = QIcon.fromTheme("folder").pixmap(48, 48).toImage()
+    print(time.time(), QIcon.themeName(), image.pixelColor(24, 30).name(), flush=True)
+
+
+timer = QTimer(interval=500)
+timer.timeout.connect(probe)
+timer.start()
 app.exec()

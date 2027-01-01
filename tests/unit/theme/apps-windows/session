@@ -17,15 +17,13 @@ look_home
 # shellcheck source=theme/apps/desktop/apps.env
 . "$desktop/apps.env"
 export DCONF_PROFILE=$SCRATCH/nova/dconf/profile GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland
-export GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 XDG_CURRENT_DESKTOP=Nova:Hyprland NO_AT_BRIDGE=1 LC_ALL=en_US.UTF-8
-# The system's settings portal is not running here; GTK asks GSettings itself.
-export GDK_DEBUG=no-portals GTK_A11Y=none
-
-# A container's packages leave these for later.
-export GSETTINGS_SCHEMA_DIR=$SCRATCH/schemas
-mkdir -p "$GSETTINGS_SCHEMA_DIR"
-glib-compile-schemas --targetdir="$GSETTINGS_SCHEMA_DIR" /usr/share/glib-2.0/schemas 2>/dev/null
-ls /usr/share/glib-2.0/schemas/gschemas.compiled /usr/share/icons/*/icon-theme.cache /usr/share/mime/mime.cache /usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache >"$shots/caches.txt" 2>&1 || true
+export GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 XDG_CURRENT_DESKTOP=Nova:Hyprland NO_AT_BRIDGE=1 GTK_A11Y=none LC_ALL=en_US.UTF-8
+# What pacman's hooks make on a computer, and a container may lack.
+mkdir -p "$SCRATCH/share/glib-2.0/schemas" "$SCRATCH/share/mime"
+glib-compile-schemas --targetdir="$SCRATCH/share/glib-2.0/schemas" /usr/share/glib-2.0/schemas 2>/dev/null
+cp -R /usr/share/mime/packages "$SCRATCH/share/mime"
+update-mime-database "$SCRATCH/share/mime"
+export XDG_DATA_DIRS=$XDG_DATA_DIRS:$SCRATCH/share
 
 printf 'output HEADLESS-1 resolution 1920x1200\ndefault_border none\ngaps inner 12\n' >"$SCRATCH/sway.conf"
 WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c "$SCRATCH/sway.conf" >"$SCRATCH/sway.log" 2>&1 &
@@ -37,6 +35,8 @@ done
 export WAYLAND_DISPLAY
 SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'sway-ipc.*' | sed -n 1p)
 export SWAYSOCK
+# The settings' portal, which libadwaita asks, starts with all this too.
+dbus-update-activation-environment --all
 
 windows() { swaymsg -t get_tree | jq '[.. | objects | select(.pid? and .type? == "con")] | length'; }
 open() { # command...: one window at a time, so that they stand in this order
@@ -65,8 +65,17 @@ toolkits() {
 change "$first"
 toolkits
 shoot "$first"
+dbus-monitor --session "interface='org.kde.KIconLoader'" "interface='org.kde.KGlobalSettings'" >"$shots/signals.txt" 2>&1 &
 change "$second"
 shoot "$first-to-$second"
+echo "--- notifyChange 4" >>"$shots/said.txt"
+busctl --user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 4 0
+sleep 1.5
+echo "--- iconChanged 0" >>"$shots/said.txt"
+busctl --user emit /KIconLoader org.kde.KIconLoader iconChanged i 0
+sleep 1.5
+shoot "$first-to-$second-again"
+gsettings get org.gnome.desktop.interface icon-theme >>"$shots/said.txt"
 swaymsg '[title=".*"] kill' >/dev/null
 sleep 1
 toolkits
@@ -80,11 +89,13 @@ done
 shoot "$second-apps"
 change "$first"
 shoot "$second-to-$first-apps"
-find "$look/share/icons" -maxdepth 3 >"$shots/icons.txt"
-grep -oE '#[0-9a-fA-F]{6}' "$look"/share/icons/*/{22x22,48x48}/places/user-home.svg >>"$shots/icons.txt"
-cat "$look"/share/icons/*/index.theme >>"$shots/icons.txt"
 swaymsg '[title=".*"] kill' >/dev/null
 sleep 1
-QT_LOGGING_RULES='kf.iconthemes*=true' open dolphin
-open btop
+cp /usr/bin/btop "$SCRATCH/btop"
+sed "s|/usr/bin/btop|$SCRATCH/btop|" "$desktop/btop.sh" >"$SCRATCH/bin/btop"
+chmod +x "$SCRATCH/bin/btop"
+open foot btop
+mkdir -p "$HOME"/{Documents,Downloads,Music,Pictures,Public,Videos}
+open dolphin
+open nautilus --new-window
 shoot "$first-apps"

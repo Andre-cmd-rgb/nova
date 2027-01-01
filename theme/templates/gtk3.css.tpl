@@ -39,14 +39,14 @@
 
 @define-color card_bg_color {{ mix background foreground 4% }};
 @define-color card_fg_color {{ foreground }};
-@define-color card_shade_color rgba({{ darker_background_rgb }}, 0.4);
+@define-color card_shade_color {{ mix background foreground 10% }};
 @define-color thumbnail_bg_color {{ mix background foreground 4% }};
 @define-color thumbnail_fg_color {{ foreground }};
 @define-color dialog_bg_color {{ background }};
 @define-color dialog_fg_color {{ foreground }};
 @define-color popover_bg_color {{ mix background foreground 4% }};
 @define-color popover_fg_color {{ foreground }};
-@define-color popover_shade_color rgba({{ darker_background_rgb }}, 0.4);
+@define-color popover_shade_color {{ mix background foreground 10% }};
 
 @define-color shade_color rgba({{ darker_background_rgb }}, 0.4);
 @define-color scrollbar_outline_color {{ background }};

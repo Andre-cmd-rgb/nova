@@ -46,14 +46,14 @@
 
     --card-bg-color: {{ mix background foreground 4% }};
     --card-fg-color: {{ foreground }};
-    --card-shade-color: rgba({{ darker_background_rgb }}, 0.4);
+    --card-shade-color: {{ mix background foreground 10% }};
     --thumbnail-bg-color: {{ mix background foreground 4% }};
     --thumbnail-fg-color: {{ foreground }};
     --dialog-bg-color: {{ background }};
     --dialog-fg-color: {{ foreground }};
     --popover-bg-color: {{ mix background foreground 4% }};
     --popover-fg-color: {{ foreground }};
-    --popover-shade-color: rgba({{ darker_background_rgb }}, 0.4);
+    --popover-shade-color: {{ mix background foreground 10% }};
 
     --active-toggle-bg-color: {{ mix background foreground 12% }};
     --active-toggle-fg-color: {{ foreground }};
