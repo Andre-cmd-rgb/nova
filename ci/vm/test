@@ -634,6 +634,7 @@ def accidents(vm):
         except computer.Failed as error:
             vm.check(f"{accident.__name__}: it can be gone through", str(error))
             vm.shot(f"{accident.__name__} stopped", still=False)
+            vm.text(f"{accident.__name__} stopped.txt", vm.run("ps axfo pid,user,stat,etimes,cputimes,args | grep -v ' \\[.*\\]$'", check=False))
             vm.pull_the_plug()
             vm.boot()
             vm.log_in()
