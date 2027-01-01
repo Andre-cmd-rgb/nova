@@ -1,12 +1,17 @@
 /* Nova in Firefox's own pages: the new tab, settings, add-ons. What
-   firefox-chrome.css.tpl says of the colours holds here too. */
-@-moz-document url-prefix("about:") {
-  :root {
+   firefox-chrome.css.tpl says of the colours holds here too.
+
+   Only pages named here: a website's empty frames are about: pages as well,
+   and a warning (about:blocked) or a private window has colours that say so. */
+@-moz-document regexp("about:(about|addons|certerror|certificate|config|downloads|firefoxview|home|httpsonlyerror|keyboard|logins|memory|neterror|newtab|performance|policies|preferences|processes|profiles|protections|sessionrestore|settings|support|tabcrashed|telemetry|unloads|welcomeback)([?#/].*)?") {
+  /* Not the new tab of a theme chosen in Firefox, which has its own. */
+  :root:where(:not([lwt-newtab])) {
     --nova-background: -moz-dialog;
     --nova-foreground: -moz-dialogtext;
     --nova-accent: SelectedItem;
     --nova-on-accent: SelectedItemText;
-    --nova-link: LinkText;
+    /* Not LinkText, which in a page is Firefox's own blue. */
+    --nova-link: SelectedItem;
 
     --nova-raised: color-mix(in srgb, var(--nova-background), var(--nova-foreground) 5%);
 
@@ -24,7 +29,7 @@
     --focus-outline-color: var(--nova-link) !important;
   }
   @media (-moz-gtk-theme-family: adwaita) and (prefers-color-scheme: {{ mode }}) {
-    :root {
+    :root:where(:not([lwt-newtab])) {
       --nova-background: {{ background }};
       --nova-foreground: {{ foreground }};
       --nova-accent: {{ accent }};

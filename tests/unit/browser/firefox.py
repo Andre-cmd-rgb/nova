@@ -190,6 +190,8 @@ def gtk_theme(name, colors):
         f"@define-color {color}_color {colors[key]};\n" for key in names for color in names[key]))
 
 
+FRAME = """<title>A frame</title><p>A page with a frame of its own colours:</p>
+<iframe srcdoc="<style>:root { --text-color: darkgreen } p { color: var(--text-color) }</style><p>In the frame"></iframe>"""
 PAGE = "<title>A page</title><body style='font: 20px sans-serif'><h1>A page</h1><p>Some text.</p><input value=field> <button>Button</button>"
 
 
@@ -220,6 +222,20 @@ def one_row(firefox):
     at = [plus[0] + plus[2] / 2, plus[1] + plus[3] / 2]
     hit = firefox.chrome(f"return doc.elementFromPoint({at[0]}, {at[1]})?.closest('toolbarbutton')?.id")
     check("and takes the click", hit == "new-tab-button", hit)
+
+
+def pages_apart(firefox):
+    """What is no page of Firefox's own, or has colours that warn, is left as it is."""
+    firefox.visit(f"file://{os.environ['HOME']}/frame.html")
+    saw = firefox.page("const d = document.querySelector('iframe').contentDocument; return d.defaultView.getComputedStyle(d.querySelector('p')).color")
+    check("a website's frame keeps its colours", rgb(saw) == (0, 100, 0), saw)
+    firefox.chrome("""win.gBrowser.loadURI(Services.io.newURI('about:blocked?e=deceptiveBlocked&u=http%3A//example.com/&o=1'),
+      { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() })""")
+    time.sleep(1.5)
+    firefox.shot("blocked")
+    url, saw = firefox.page("return [document.documentURI, getComputedStyle(document.body).backgroundColor]")
+    check("a warning keeps its red", url.startswith("about:blocked") and rgb(saw)[0] > 2 * rgb(saw)[1], f"{url}: {saw}")
+    firefox.visit(f"file://{os.environ['HOME']}/page.html")
 
 
 def tabs(firefox):
@@ -266,7 +282,7 @@ def pages(firefox):
         url = firefox.page("return location.href")
         if url.startswith(("about:newtab", "about:home", "about:preferences", "about:addons")):
             seen += 1
-            for name, key in [("background-color-canvas", "background"), ("text-color", "foreground"), ("color-accent-primary", "accent")]:
+            for name, key in [("background-color-canvas", "background"), ("text-color", "foreground"), ("color-accent-primary", "accent"), ("link-color", "accent")]:
                 saw = firefox.page(
                     f"const p = document.createElement('div'); p.style.color = 'var(--{name})'; document.body.append(p);"
                     "const c = getComputedStyle(p).color; p.remove(); return c")
@@ -283,17 +299,39 @@ def private(firefox):
     check("a private window keeps its tab strip", strip[3] >= 28 and bar[1] >= strip[3] - 1, f"{strip}, {bar}")
 
 
+def chosen(firefox):
+    """A theme chosen in Firefox, one with colours for the new tab too."""
+    firefox.chrome("""
+      const { BuiltInThemes } = ChromeUtils.importESModule('resource:///modules/BuiltInThemes.sys.mjs');
+      const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
+      return BuiltInThemes.ensureBuiltInThemes().then(() => AddonManager.getAddonByID('firefox-alpenglow@mozilla.org')).then(a => a.enable())""")
+    firefox.chrome("doc.getElementById('new-tab-button').click()")
+    time.sleep(1)
+    firefox.shot("chosen")
+    saw = firefox.style("#nav-bar", "--toolbox-background-color")
+    check("a theme chosen in Firefox keeps its window", rgb(saw) != rgb(palette["background"]), saw)
+    firefox.call("Marionette:SetContext", {"value": "content"})
+    for handle in firefox.call("WebDriver:GetWindowHandles"):
+        firefox.call("WebDriver:SwitchToWindow", {"handle": handle, "focus": False})
+        if firefox.page("return location.href").startswith("about:newtab"):
+            saw = firefox.page("return getComputedStyle(document.body).backgroundColor")
+            check("and its new tab", rgb(saw) != rgb(palette["background"]), saw)
+
+
 def themed(firefox):
     firefox.visit(f"file://{os.environ['HOME']}/page.html")
     firefox.chrome("doc.documentElement.removeAttribute('remotecontrol')")
     step("one row", lambda: one_row(firefox))
     firefox.shot("one-tab")
     step("colours", lambda: colours(firefox))
+    step("pages apart", lambda: pages_apart(firefox))
     step("tabs", lambda: tabs(firefox))
     surfaces(firefox)
     step("pages", lambda: pages(firefox))
+    step("private", lambda: private(firefox))
     if scene == "dark":
-        step("private", lambda: private(firefox))
+        firefox.chrome("win.close()")
+        step("chosen", lambda: chosen(firefox))
 
 
 def plain(firefox):
@@ -323,6 +361,7 @@ def live(firefox):
 def main():
     (profile / "prefs.js").write_text(PREFS)
     pathlib.Path(os.environ["HOME"], "page.html").write_text(PAGE)
+    pathlib.Path(os.environ["HOME"], "frame.html").write_text(FRAME)
     schemas()
     sway = start_sway()
     subprocess.run(["gsettings", "set", "org.gnome.desktop.wm.preferences", "button-layout", ":"], check=True)
