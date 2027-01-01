@@ -93,34 +93,37 @@ PageScroll {
       }
     }
 
-    Repeater {
-      id: each
-      readonly property var waiting: page.store.updatable.filter(update => page.store.statusOf(update.app).action !== "busy")
-      model: page.store.updatable
-      delegate: AppRow {
-        id: row
-        required property var modelData
-        // In line with the heading, the hover wider.
-        x: -Style.space(10)
-        width: page.inner + 2 * Style.space(10)
-        store: page.store
-        app: modelData.app
-        st: page.store.statusOf(app)
-        line: modelData.text
+    Column {
+      // In line with the heading, the hover wider.
+      x: -Style.space(10)
+      width: parent.width + 2 * Style.space(10)
+      Repeater {
+        id: each
+        readonly property var waiting: page.store.updatable.filter(update => page.store.statusOf(update.app).action !== "busy")
+        model: page.store.updatable
+        delegate: AppRow {
+          id: row
+          required property var modelData
+          width: parent.width
+          store: page.store
+          app: modelData.app
+          st: page.store.statusOf(app)
+          line: modelData.text
 
-        Button {
-          visible: row.st.action !== "busy"
-          tabStop: true
-          bordered: true
-          text: "Update"
-          onClicked: page.store.update(row.app)
-        }
-        Button {
-          visible: row.st.action === "busy" && row.st.cancel
-          tabStop: true
-          bordered: true
-          text: "Stop"
-          onClicked: page.store.cancel(row.app.id)
+          Button {
+            visible: row.st.action !== "busy"
+            tabStop: true
+            bordered: true
+            text: "Update"
+            onClicked: page.store.update(row.app)
+          }
+          Button {
+            visible: row.st.action === "busy" && row.st.cancel
+            tabStop: true
+            bordered: true
+            text: "Stop"
+            onClicked: page.store.cancel(row.app.id)
+          }
         }
       }
     }

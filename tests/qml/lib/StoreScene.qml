@@ -147,7 +147,7 @@ Item {
 
   function keep(name) {
     var target = window().contentItem.children[0]
-    if (!backing.parent) backing.parent = target
+    if (backing.parent !== target) backing.parent = target
     target.grabToImage(result => {
       result.saveToFile("/tmp/nova-shots/store/" + name + ".png")
       kept = name

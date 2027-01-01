@@ -100,9 +100,12 @@ PageScroll {
       onClicked: page.store.back()
     }
 
+    // The words beside the icon, or under it where there is no room.
     Item {
+      id: header
+      readonly property bool narrow: width < Style.space(440)
       width: parent.width
-      height: Math.max(icon.height, about.implicitHeight)
+      height: narrow ? about.y + about.implicitHeight : Math.max(icon.height, about.implicitHeight)
 
       AppIcon {
         id: icon
@@ -112,9 +115,9 @@ PageScroll {
 
       Column {
         id: about
-        anchors.left: icon.right
-        anchors.leftMargin: Style.space(20)
-        anchors.right: parent.right
+        x: header.narrow ? 0 : icon.width + Style.space(20)
+        y: header.narrow ? icon.height + Style.space(16) : 0
+        width: parent.width - x
         spacing: Style.space(6)
 
         PageTitle {
@@ -152,15 +155,22 @@ PageScroll {
             width: Math.max(implicitWidth, Style.space(88))
             tabStop: true
             bordered: true
-            lit: true
+            selected: true
             text: page.unchecked ? "Build…" : "Get"
             onClicked: page.store.install(page.app, page.source)
           }
-          ButtonGroup {
+          Row {
             visible: page.st.action === "get" && page.choices.length > 0
-            options: page.choices
-            value: page.source ? page.source.kind : ""
-            onChanged: value => page.picked = value
+            spacing: Style.space(12)
+            Caption {
+              anchors.verticalCenter: parent.verticalCenter
+              text: "from"
+            }
+            ButtonGroup {
+              options: page.choices
+              value: page.source ? page.source.kind : ""
+              onChanged: value => page.picked = value
+            }
           }
           Progress {
             visible: page.st.action === "busy"
@@ -225,7 +235,7 @@ PageScroll {
     id: strip
     visible: count > 0
     width: parent.width
-    height: Style.space(260)
+    height: Math.min(Style.space(260), Math.round(width * 0.6))
     orientation: ListView.Horizontal
     spacing: Style.space(12)
     clip: true

@@ -8,7 +8,7 @@ PageScroll {
   id: page
 
   property var store: null
-  readonly property int cards: Math.max(2, Math.min(4, Math.floor(inner / Style.space(210))))
+  readonly property int cards: Math.max(1, Math.min(4, Math.floor(inner / Style.space(210))))
   readonly property int day: Math.floor(Date.now() / 86400000)
   readonly property var spotlight: Model.spotlight(store.apps, day, cards)
 

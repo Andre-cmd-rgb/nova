@@ -20,7 +20,7 @@ Rectangle {
   }
 
   visible: shown !== null
-  color: Qt.alpha(Commons.Color.background, 0.97)
+  color: Commons.Color.background
 
   // Nothing behind it is clicked or reached by Tab.
   MouseArea {

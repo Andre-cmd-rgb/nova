@@ -5,7 +5,9 @@
 // stub: bin/nova-apps-autoupdate apps
 // stub: bin/nova-apps-job apps
 // stub: bin/nova-apps-shots apps
+// stub: bin/nova-apps-facts apps
 // stub: bin/nova-apps-open apps
+// warns: propagateSizeHints
 import QtQuick
 import Quickshell
 import "lib"
@@ -30,6 +32,7 @@ ShellRoot {
 
   Component.onCompleted: {
     store.open('{"page":"installed"}')
+    store.room = Qt.size(960, 640)
     scene.play([
       ["what is installed, by name", () => scene.listed().join() === "Firefox,Foot,Inkscape,Obsidian", () => {
         scene.check(row("Foot").line === "CachyOS · 1.24.0-1 · Part of Nova" && row("Foot").st.kept !== "", "one that is Nova's stays")
