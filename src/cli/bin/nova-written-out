@@ -19,6 +19,7 @@ boot_written() {
 
 # And everything else, once that service is done, which goes on after pacman.
 # A plain sync would wait for every stick and network drive too.
+# shellcheck disable=SC2120 # the scripts that read this in name some
 settled() { # [folder...], besides the system's own
   local i
   for ((i = 0; i < 60; i++)); do
