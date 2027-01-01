@@ -22,6 +22,8 @@ Row {
   spacing: Style.space(10)
   padding: Style.space(4)
   activeFocusOnTab: true
+  Accessible.role: Accessible.Grouping
+  Accessible.name: Util.nameAbove(row)
   onActiveFocusChanged: at = activeFocus ? Math.max(0, choices.findIndex(one => one.value === value)) : -1
   Keys.onLeftPressed: at = Math.max(0, at - 1)
   Keys.onRightPressed: at = Math.min(choices.length - 1, at + 1)
@@ -45,6 +47,7 @@ Row {
       Accessible.role: Accessible.RadioButton
       Accessible.name: modelData.name
       Accessible.checked: chosen
+      Accessible.focused: index === row.at
       Accessible.onPressAction: row.picked(modelData.value)
       Rectangle {
         anchors { fill: parent; margins: -Style.space(2) - border.width }
