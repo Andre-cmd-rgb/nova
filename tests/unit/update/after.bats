@@ -183,6 +183,12 @@ ended() { # phase back
   [ "$(calls 'nova-update-check --offline')" -eq 2 ]
 }
 
+@test "they are counted once where the clock is behind what was installed" {
+  touch -d '1 hour' "$DB/local"
+  timeout 20 env "$REPO_ROOT/src/update/nova-update-after"
+  [ "$(calls 'nova-update-check --offline')" -eq 1 ]
+}
+
 @test "what an update started ends with the session: no other desktop sees it" {
   local unit
   for unit in "$REPO_ROOT"/src/update/units/*; do

@@ -17,7 +17,8 @@ mkdir -p "$here"
 # pacman is still at it. A lock that is older than this start, or than an hour,
 # was left by one that died.
 while [[ -n $(find "$packages/db.lck" -mmin -60 -newermt "$(uptime -s)" 2>/dev/null) ]] || systemctl --quiet is-active nova-update.service; do sleep 2; done
-touch "$here/update-seen"
+# Its own time, not the clock's: that may be behind it, until the network set it.
+touch -r "$packages/local" "$here/update-seen"
 
 # What was said of an update that was cut off goes once it was finished, in a
 # terminal say. Only from the shell that has it: another counts its own anew.
