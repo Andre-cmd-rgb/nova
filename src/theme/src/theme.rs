@@ -393,7 +393,8 @@ pub fn quiet(program: &str) -> Command {
 /// Run as the session starts, and at sunrise and sunset for a theme that
 /// follows them: sets the theme again when what it is made from has changed (an
 /// update of Nova, a template or theme of the user's, day or night) or its
-/// background is gone; the first time, sets the theme a home starts with.
+/// background is not the one in place (it is gone, a switch was cut short);
+/// the first time, sets the theme a home starts with.
 pub fn refresh(paths: &Paths) -> Result<()> {
     let name = current(paths).unwrap_or_else(|| FIRST.to_owned());
     let made = fs::read_to_string(paths.theme().join(MADE_FROM)).unwrap_or_default();
@@ -401,7 +402,9 @@ pub fn refresh(paths: &Paths) -> Result<()> {
     if gone && made.is_empty() {
         return set(paths, FIRST);
     }
-    if gone || (paths.background().is_file() && made == made_from(paths, &name)) {
+    let (background, _) = background::for_theme(paths, &name);
+    let shown = fs::read_link(paths.background()).is_ok_and(|link| link == background);
+    if gone || (shown && made == made_from(paths, &name)) {
         // An app installed since takes the theme now; the session does not
         // wait for it.
         let _ = quiet("nova-theme-apply").spawn();

@@ -368,6 +368,18 @@ fn a_power_cut_just_after_a_switch_does_not_lose_the_theme() {
 }
 
 #[test]
+fn a_switch_cut_short_before_its_background_is_finished_at_the_next_login() {
+    let s = Sandbox::new();
+    let (white, nord) = (s.nova_wallpaper("white"), s.nova_wallpaper("nord"));
+    s.ok(&["set", "white"]);
+    let link = s.state().join("current/background");
+    fs::remove_file(&link).unwrap();
+    symlink(&nord, &link).unwrap();
+    s.ok(&["refresh"]);
+    assert_eq!(s.background(), white);
+}
+
+#[test]
 fn a_background_that_cannot_be_put_in_place_leaves_the_theme_too() {
     let s = Sandbox::new();
     s.ok(&["set", "nord"]);
