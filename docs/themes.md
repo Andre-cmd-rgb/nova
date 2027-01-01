@@ -40,7 +40,7 @@ Each theme comes with four, drawn in its own colors. It starts with a row of gla
 | Horizon | the edge of a world, and a star coming up behind it |
 | Reeds | a lamp behind ribbed glass |
 
-Super+Ctrl+Space opens the picker: go through the pictures with the arrows, or type a name. **Add folder…** there offers the pictures in a folder of yours. With more than one display, **This screen** keeps a picture to the one you are on.
+Super+Ctrl+Space opens the picker: go through the pictures with the arrows, or type a name. **Add folder…** there offers the pictures in a folder of yours. With more than one display, **This display** keeps a picture to the one you are on.
 
 Settings → Appearance has them too, and **Add pictures…** there copies yours to `~/Pictures/Wallpapers`. In a terminal:
 

@@ -546,7 +546,7 @@ Item {
             ButtonGroup {
               anchors.verticalCenter: parent.verticalCenter
               visible: selector.perScreen
-              options: [{ value: "all", label: "All screens" }, { value: "this", label: "This screen" }]
+              options: [{ value: "all", label: "All displays" }, { value: "this", label: "This display" }]
               value: selector.scope
               onChanged: value => selector.scope = value
             }

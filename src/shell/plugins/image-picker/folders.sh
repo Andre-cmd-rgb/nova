@@ -28,10 +28,10 @@ pictures() { # folder [name]
 
 ask() {
   local folder status
-  folder=$(nova-file-picker --title 'Add a Folder of Pictures' --accept 'Add Folder' --directory --pictures 2>/dev/null)
+  folder=$(nova-file-picker --title 'Add a folder of pictures' --accept 'Add folder' --directory --pictures 2>/dev/null)
   status=$?
   if ((status == 2)); then # it cannot ask for a folder: any picture in it will do
-    folder=$(nova-file-picker --title 'Choose Any Picture in the Folder' --accept 'Add Folder' --images --pictures) &&
+    folder=$(nova-file-picker --title 'Choose any picture in the folder' --accept 'Add folder' --images --pictures) &&
       folder=$(dirname -- "$folder")
   fi
   [[ -d $folder ]] && readlink -f -- "$folder"
