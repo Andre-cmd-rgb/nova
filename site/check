@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Opens the site that site/build made in Chrome, on a phone, a tablet and a
-// computer: its pictures load, nothing comes from elsewhere, nothing makes it
-// scroll sideways, and its buttons work. Keeps a picture of each.
+// Opens the site that site/build made in Chrome, on a phone, a tablet, a
+// computer and a wide screen: its pictures load, nothing comes from elsewhere,
+// nothing makes it scroll sideways, its words read in every theme, and its
+// buttons work, or are not there without JavaScript. Keeps a picture of each.
 //
 //   site/check <site> <folder for the pictures>
 'use strict'
@@ -12,7 +13,7 @@ const os = require('node:os')
 const path = require('node:path')
 
 const [site, shots] = process.argv.slice(2)
-const looks = [[360, 'Adaptive'], [820, 'Nord'], [1440, 'Adaptive'], [1440, 'Flexoki Light']]
+const looks = [[360, 'Adaptive'], [820, 'Nord'], [1440, 'Adaptive'], [1440, 'Flexoki Light'], [2560, 'Rosé Pine'], [360, 'no script'], [1440, 'no script']]
 
 // Runs in the page; every answer is [whether it is so, what].
 async function checks(width, theme) {
@@ -42,6 +43,27 @@ async function checks(width, theme) {
   check(steps.every(Boolean), 'windows open, float and close, and the others make room ' + steps)
 
   const ground = () => getComputedStyle(document.body).backgroundColor
+  // The contrast of an element's words with the ground under them, by WCAG.
+  const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+  const light = colour => {
+    canvas.fillStyle = colour
+    canvas.fillRect(0, 0, 1, 1)
+    const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map(part => (part /= 255) <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const contrast = one => {
+    let under = one
+    while (under !== document.documentElement && getComputedStyle(under).backgroundColor === 'rgba(0, 0, 0, 0)') under = under.parentElement
+    const [low, high] = [light(getComputedStyle(one).color), light(getComputedStyle(under).backgroundColor)].sort((a, b) => a - b)
+    return (high + 0.05) / (low + 0.05)
+  }
+  const faint = []
+  for (const button of all('.themes button')) {
+    button.click()
+    for (const selector of ['.lede', '.small', '.cards p', 'nav a', '.copy', 'kbd'])
+      if (contrast(document.querySelector(selector)) < 4.5) faint.push(`${button.textContent} ${selector} ${contrast(document.querySelector(selector)).toFixed(1)}`)
+  }
+  check(faint.length === 0, 'the words read in every theme ' + faint)
   const pick = name => all('.themes button').find(button => button.textContent === name).click()
   pick('Gruvbox')
   const other = ground()
@@ -54,6 +76,18 @@ async function checks(width, theme) {
   check(copied === document.querySelector('.command code').textContent && document.querySelector('.copy').textContent === 'Copied',
     'Copy copies the command')
   await new Promise(done => setTimeout(done, 2000))
+  return { said, height: document.documentElement.scrollHeight }
+}
+
+// The same page where JavaScript is off: whole, with no button that does nothing.
+function plain(width) {
+  const all = selector => [...document.querySelectorAll(selector)]
+  for (const picture of all('img')) picture.loading = 'eager'
+  const said = [
+    [document.documentElement.scrollWidth <= width, 'nothing is wider than the page'],
+    [all('.command code').length === 3, 'the commands are there'],
+    [all('button, legend').every(one => one.getClientRects().length === 0), 'no button shows that needs a script']
+  ]
   return { said, height: document.documentElement.scrollHeight }
 }
 
@@ -101,10 +135,13 @@ async function look(at, { ask, hear }, width, theme) {
   await page('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 })
   await page('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   await page('Emulation.setFocusEmulationEnabled', { enabled: true })
+  const scripts = theme !== 'no script'
+  await page('Emulation.setScriptExecutionDisabled', { value: !scripts })
   await page('Page.navigate', { url: at })
   await loaded
   const { result, exceptionDetails } = await page('Runtime.evaluate',
-    { expression: `(${checks})(${width}, ${JSON.stringify(theme)})`, awaitPromise: true, returnByValue: true })
+    { expression: `(${scripts ? checks : plain})(${width}, ${JSON.stringify(theme)})`, awaitPromise: scripts, returnByValue: true })
+  if (!scripts) await new Promise(done => setTimeout(done, 1000)) // its pictures
   if (exceptionDetails) errors.push(exceptionDetails.exception?.description || exceptionDetails.text)
   const { said = [], height = 900 } = result.value || {}
   said.push([elsewhere.length === 0, 'nothing comes from elsewhere ' + elsewhere], [errors.length === 0, 'no errors ' + errors])
