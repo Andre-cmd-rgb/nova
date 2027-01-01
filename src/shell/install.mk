@@ -7,8 +7,9 @@ INSTALL_TARGETS += install-shell
 QML_DIRS        += src/shell
 SHELL_SOURCES   += $(shell find src/shell -name '*.sh' -o -path '*/plugins/*/bin/*' -type f)
 
-# Dictation is a package of its own (src/dictation/install.mk).
-NOT_DICTATION := ! -path './plugins/dictation/*' ! -name DictationView.qml
+# Dictation is a package of its own (src/dictation/install.mk), but for its page
+# in Settings: a running shell finds no file added to a folder it has looked in.
+NOT_DICTATION := ! -path './plugins/dictation/*'
 
 SHELL_DATA := $(shell cd src/shell && find . -type f $(NOT_DICTATION) \( -name '*.qml' -o -name '*.js' -o -name qmldir -o -name '*.json' \))
 SHELL_EXEC := $(shell cd src/shell && find . -type f $(NOT_DICTATION) \( -name '*.sh' -o -path './plugins/*/bin/*' \) ! -path '*/test/*')

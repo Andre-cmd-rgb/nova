@@ -49,6 +49,8 @@ struct Dictation {
     said: Said,
     shell: Option<PipeWriter>,
     pasted: Arc<Mutex<String>>,
+    /// The window that is active.
+    window: Arc<Mutex<&'static str>>,
     run: JoinHandle<Result<(), String>>,
 }
 
@@ -59,29 +61,49 @@ fn sound(seconds: f64, loud: i16) -> Vec<u8> {
     (0..n).flat_map(|i| wave(i).to_le_bytes()).collect()
 }
 
+/// How the engine loads.
+#[derive(Clone, Copy, PartialEq)]
+enum Engine {
+    Loads,
+    /// Not before there is a file "go".
+    Waits,
+    Fails,
+}
+use Engine::{Fails, Loads, Waits};
+
 /// A dictation of <recording>; the microphone then does <after>, in shell.
-fn dictate(recording: &[u8], after: &str, wakes: Option<&str>, engine: bool) -> Dictation {
+fn dictate(recording: &[u8], after: &str, wakes: Option<&str>, engine: Engine) -> Dictation {
     let dir = scratch("dictation");
     fs::write(dir.join("recording"), recording).unwrap();
     let (commands, shell) = io::pipe().unwrap();
     let (said, pasted) = (Said::default(), Arc::new(Mutex::new(String::new())));
+    let window = Arc::new(Mutex::new("0x1"));
     let (to, paste, folder) = (said.clone(), pasted.clone(), dir.path().to_owned());
+    let (active, now) = (window.clone(), window.clone());
     let (after, wakes) = (format!("cat recording; {after}"), wakes.map(str::to_owned));
     let run = spawn(move || {
+        let go = folder.join("go");
         let mut recorder = Command::new("sh");
         recorder.args(["-c", &after]).current_dir(&folder);
         let session = Session {
             recorder,
             wakes,
             load: Box::new(move || {
+                while engine == Waits && !go.exists() {
+                    sleep(Duration::from_millis(5));
+                }
                 let hello: Box<dyn Ear> = Box::new(Hello);
-                engine.then_some(hello).ok_or("no engine".into())
+                (engine != Fails).then_some(hello).ok_or("no engine".into())
             }),
             vocab: folder.join("vocab.toml"),
             last: folder.join("kept/last"),
-            paste: Box::new(move |words| {
-                paste.lock().unwrap().push_str(words);
-                Ok(())
+            window: Box::new(move || Some(active.lock().unwrap().to_string())),
+            paste: Box::new(move |words, window| {
+                let here = window == Some(*now.lock().unwrap());
+                if here {
+                    paste.lock().unwrap().push_str(words);
+                }
+                Ok(here)
             }),
         };
         session.run(BufReader::new(commands), to)
@@ -91,6 +113,7 @@ fn dictate(recording: &[u8], after: &str, wakes: Option<&str>, engine: bool) -> 
         said,
         shell: Some(shell),
         pasted,
+        window,
         run,
     }
 }
@@ -141,7 +164,7 @@ fn speech() -> Vec<u8> {
 
 #[test]
 fn the_words_are_pasted_at_the_let_go_and_kept() {
-    let mut d = dictate(&speech(), "exec sleep 20", None, true);
+    let mut d = dictate(&speech(), "exec sleep 20", None, Loads);
     d.heard(1.3);
     assert_eq!(d.said(), ["listening"]);
     d.tell("finish");
@@ -151,8 +174,24 @@ fn the_words_are_pasted_at_the_let_go_and_kept() {
 }
 
 #[test]
+fn the_words_are_not_pasted_in_a_window_that_came_up_while_they_were_heard() {
+    // The engine is ready once the other window is there.
+    let mut d = dictate(&speech(), "exec sleep 20", None, Waits);
+    d.heard(1.3);
+    d.tell("finish");
+    while d.said().last().unwrap() != "working" {
+        sleep(Duration::from_millis(5));
+    }
+    *d.window.lock().unwrap() = "0x2";
+    fs::write(d.dir.join("go"), "").unwrap();
+    let (said, pasted, kept) = d.end();
+    assert_eq!(said, ["listening", "working", "elsewhere"]);
+    assert_eq!((pasted.as_str(), kept.as_str()), ("", "hello. "));
+}
+
+#[test]
 fn the_users_spellings_are_used() {
-    let mut d = dictate(&speech(), "exec sleep 20", None, true);
+    let mut d = dictate(&speech(), "exec sleep 20", None, Loads);
     fs::write(d.dir.join("vocab.toml"), "hello = \"Ciao\"\n").unwrap();
     d.heard(1.3);
     d.tell("finish");
@@ -161,7 +200,7 @@ fn the_users_spellings_are_used() {
 
 #[test]
 fn told_to_keep_the_words_it_does_not_paste_them() {
-    let mut d = dictate(&speech(), "exec sleep 20", None, true);
+    let mut d = dictate(&speech(), "exec sleep 20", None, Loads);
     d.heard(1.3);
     d.tell("keep");
     let (_, pasted, kept) = d.end();
@@ -170,7 +209,7 @@ fn told_to_keep_the_words_it_does_not_paste_them() {
 
 #[test]
 fn with_the_shell_gone_what_was_said_is_forgotten_and_the_microphone_let_go() {
-    let mut d = dictate(&speech(), "echo $$ >recorder; exec sleep 20", None, true);
+    let mut d = dictate(&speech(), "echo $$ >recorder; exec sleep 20", None, Loads);
     d.heard(1.3);
     let recorder = loop {
         match fs::read_to_string(d.dir.join("recorder")) {
@@ -186,7 +225,7 @@ fn with_the_shell_gone_what_was_said_is_forgotten_and_the_microphone_let_go() {
 #[test]
 fn a_headset_is_waited_for_until_its_first_sound() {
     let after = "until [ -e awake ]; do sleep 0.01; done; cat recording; exec sleep 20";
-    let mut d = dictate(&sound(0.5, 0), after, Some("HD 450SE"), true);
+    let mut d = dictate(&sound(0.5, 0), after, Some("HD 450SE"), Loads);
     sleep(Duration::from_millis(200));
     assert_eq!(d.said(), ["waiting HD 450SE"]);
     fs::write(d.dir.join("recording"), speech()).unwrap();
@@ -200,7 +239,7 @@ fn a_headset_is_waited_for_until_its_first_sound() {
 
 #[test]
 fn a_microphone_that_goes_has_the_words_until_then_pasted() {
-    let d = dictate(&speech(), "exit", None, true);
+    let d = dictate(&speech(), "exit", None, Loads);
     let (said, pasted, _) = d.end();
     assert_eq!(said, ["listening", "working", "error stopped"]);
     assert_eq!(pasted, "hello. ");
@@ -208,7 +247,7 @@ fn a_microphone_that_goes_has_the_words_until_then_pasted() {
 
 #[test]
 fn with_nothing_said_nothing_is_pasted_nor_kept() {
-    let mut d = dictate(&sound(0.8, 2), "exec sleep 20", None, true);
+    let mut d = dictate(&sound(0.8, 2), "exec sleep 20", None, Loads);
     d.heard(0.8);
     d.tell("finish");
     let (said, pasted, kept) = d.end();
@@ -218,13 +257,13 @@ fn with_nothing_said_nothing_is_pasted_nor_kept() {
 
 #[test]
 fn an_engine_that_does_not_load_ends_it() {
-    let d = dictate(&speech(), "exec sleep 20", None, false);
+    let d = dictate(&speech(), "exec sleep 20", None, Fails);
     assert_eq!(d.run.join().unwrap(), Err("no engine".into()));
 }
 
 #[test]
 fn a_microphone_that_falls_silent_at_the_let_go_is_not_waited_for() {
-    let mut d = dictate(&sound(1.0, 6000), "exec sleep 20", None, true);
+    let mut d = dictate(&sound(1.0, 6000), "exec sleep 20", None, Loads);
     d.heard(1.0);
     d.tell("finish");
     let (said, pasted, _) = d.end();

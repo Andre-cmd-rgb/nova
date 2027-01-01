@@ -14,6 +14,8 @@ use std::path::Path;
 use std::ptr::null_mut;
 use std::sync::Arc;
 
+use crate::weights::left_out;
+
 /// The samples it takes: 16 kHz, mono.
 pub const RATE: usize = 16_000;
 
@@ -202,13 +204,15 @@ impl Engine {
         let pieces = pieces(
             &fs::read_to_string(folder.join("vocab.txt")).map_err(|e| format!("vocab.txt: {e}"))?,
         );
+        let home =
+            CString::new(folder.as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
         let ort = Ort::open()?;
         let (mut env, mut setup) = (null_mut(), null_mut());
         let (mut memory, mut options) = (null_mut(), null_mut());
         // SAFETY: CreateEnv (4: it says only what ends it), CreateSessionOptions,
         // SetSessionGraphOptimizationLevel, SetIntraOpNumThreads,
-        // AddSessionConfigEntry, CreateCpuMemoryInfo and CreateRunOptions,
-        // with values alive for each call.
+        // AddSessionConfigEntry, DisableCpuMemArena, CreateCpuMemoryInfo and
+        // CreateRunOptions, with values alive for each call.
         unsafe {
             call!(ort, 3, 4 => c_int, c"nova".as_ptr() => *const c_char, &mut env => *mut Handle)?;
             call!(ort, 10, &mut setup => *mut Handle)?;
@@ -219,16 +223,25 @@ impl Engine {
             call!(ort, 130, setup => Handle,
                 c"session.intra_op.allow_spinning".as_ptr() => *const c_char,
                 c"0".as_ptr() => *const c_char)?;
+            // The weights are used as they are in the file (weights.rs), not
+            // in a copy laid out for speed, and what a hearing needed is given
+            // back after it: far less memory for a slightly longer hearing.
+            call!(ort, 130, setup => Handle,
+                c"session.disable_prepacking".as_ptr() => *const c_char,
+                c"1".as_ptr() => *const c_char)?;
+            call!(ort, 19, setup => Handle)?;
+            call!(ort, 130, setup => Handle,
+                c"session.model_external_initializers_file_folder_path".as_ptr() => *const c_char,
+                home.as_ptr() => *const c_char)?;
             call!(ort, 69, 1 => c_int, 0 => c_int, &mut memory => *mut Handle)?;
             call!(ort, 39, &mut options => *mut Handle)?;
         }
         let net = |file: &str, takes, gives| -> Result<Net, String> {
-            let path = CString::new(folder.join(file).into_os_string().into_encoded_bytes())
-                .map_err(|e| e.to_string())?;
+            let model = left_out(folder, file).map_err(|e| format!("{file}: {e}"))?;
             let mut session = null_mut();
-            // SAFETY: CreateSession, with the handles just made.
+            // SAFETY: CreateSessionFromArray, which copies the model it is given.
             unsafe {
-                call!(ort, 7, env => Handle, path.as_ptr() => *const c_char,
+                call!(ort, 8, env => Handle, model.as_ptr() => *const u8, model.len() => usize,
                     setup => Handle, &mut session => *mut Handle)?;
             }
             Ok(Net {

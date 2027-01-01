@@ -7,6 +7,8 @@
 //!   level <0..100>     how loud the voice is, while it listens
 //!   working            it no longer listens: the rest is being heard
 //!   done | nothing     the words are pasted | there were none
+//!   elsewhere          the words are only on the clipboard, as another window
+//!                      came up before they were heard
 //!   error <what>       "no-model", "no-microphone", "muted <name>",
 //!                      "stopped" (the microphone went; the words until then
 //!                      are pasted) or "failed"
@@ -40,7 +42,7 @@ const TAIL: f64 = 0.15;
 const STALLED: Duration = Duration::from_millis(500);
 
 pub type Load = Box<dyn FnOnce() -> Result<Box<dyn Ear>, String> + Send>;
-pub type Paste = Box<dyn FnOnce(&str) -> Result<(), String>>;
+pub type Paste = Box<dyn FnOnce(&str, Option<&str>) -> Result<bool, String>>;
 
 pub struct Session {
     /// Writes the microphone's sound, 16 kHz mono 16-bit, until it is killed.
@@ -52,6 +54,9 @@ pub struct Session {
     pub vocab: PathBuf,
     /// Where the words are kept until the session ends.
     pub last: PathBuf,
+    /// The window the words are for, asked as the recording ends.
+    pub window: Box<dyn Fn() -> Option<String>>,
+    /// Pastes them there; false where that is no longer where they would go.
     pub paste: Paste,
 }
 
@@ -142,6 +147,7 @@ impl Session {
             load,
             vocab,
             last,
+            window,
             paste,
         } = self;
         let (events, happens) = channel();
@@ -163,6 +169,7 @@ impl Session {
         let (mut asleep, mut keep, mut gone) = (wakes.is_some(), false, false);
         // The second of the recording it ends at, once let go.
         let mut ends: Option<f64> = None;
+        let mut meant_for = None;
         let (mut peak, mut since) = (0, 0);
         match &wakes {
             Some(headset) => say(&format!("waiting {headset}")),
@@ -221,6 +228,7 @@ impl Session {
             }
             if recorder.is_some() && ends.is_some_and(|at| hearing.seconds() >= at) {
                 recorder = None;
+                meant_for = window();
                 say("working");
                 next = hearing.finish();
             }
@@ -240,18 +248,20 @@ impl Session {
             }
         };
         let words = tidy::clean(&words, &Vocab::read(&vocab));
+        let mut pasted = true;
         if !words.is_empty() {
             if let Err(e) = write_last(&last, &words) {
                 eprintln!("nova-dictate: {}: {e}", last.display());
             }
             if !keep {
-                paste(&words)?;
+                pasted = paste(&words, meant_for.as_deref())?;
             }
         }
-        say(match (gone, words.is_empty()) {
-            (true, _) => "error stopped",
-            (false, true) => "nothing",
-            (false, false) => "done",
+        say(match (pasted, gone, words.is_empty()) {
+            (false, ..) => "elsewhere",
+            (_, true, _) => "error stopped",
+            (_, _, true) => "nothing",
+            _ => "done",
         });
         Ok(())
     }

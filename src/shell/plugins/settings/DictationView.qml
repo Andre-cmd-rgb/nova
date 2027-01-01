@@ -100,7 +100,7 @@ Column {
   Connections {
     target: root.service
     ignoreUnknownSignals: true
-    function onPhaseChanged() { if (root.service.phase === "done") last.reload() }
+    function onRunningChanged() { if (!root.service.running) last.reload() }
   }
 
   Timer {
@@ -121,6 +121,7 @@ Column {
       detail: root.downloading ? (root.service.verifying ? "Checking the download" : "Downloading, " + root.service.progress + "%")
         : !root.looked ? ""
         : root.ready ? "Parakeet, " + root.modelSize + ", on this computer"
+        : root.service && root.service.noRoom ? "Needs " + root.modelSize + " of free space"
         : root.service && root.service.downloadFailed ? "The download stopped, and carries on from there"
         : root.modelSize + " to download, once. What you say never leaves this computer."
 

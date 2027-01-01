@@ -26,7 +26,7 @@ ShellRoot {
 
   QtObject {
     id: service
-    property string phase: "idle"
+    property bool running: false
     property bool downloading: false
     property bool verifying: false
     property bool downloadFailed: false
@@ -53,6 +53,12 @@ ShellRoot {
     onExited: service.downloading = false
   }
 
+  Process {
+    id: dictation
+    command: ["sh", "-c", 'mkdir -p "$XDG_RUNTIME_DIR"/nova/dictation && printf "Hello there." >"$XDG_RUNTIME_DIR"/nova/dictation/last']
+    onRunningChanged: service.running = running
+  }
+
   FloatingWindow {
     implicitWidth: 700
     implicitHeight: 600
@@ -74,7 +80,9 @@ ShellRoot {
     waiter.when(() => find(page, "Remove"), "the model is there once it is done", () => {
       find(page, "Remove").clicked()
       check(find(page, "Remove " + page.modelSize) !== null, "Remove asks once more, and says what goes")
-      microphone()
+      check(find(page, "LAST DICTATION") === null, "nothing was dictated yet")
+      dictation.running = true
+      waiter.when(() => find(page, "Hello there."), "and the last one's words are there as it ends, pasted or not", microphone)
     })
   }
 
