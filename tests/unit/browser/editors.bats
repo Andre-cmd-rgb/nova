@@ -76,6 +76,39 @@ vscode_home() {
   [ "$(jq '.contributes.configurationDefaults' "$OURS/package.json")" = null ]
   # Newer, or VS Code would go by the package.json it remembers.
   [ "$(stat -c %Y "$EXT/extensions.json")" -gt "$(date -d '2020-01-02' +%s)" ]
+
+  # Also on one line, after a path; but not where it is switched off.
+  printf '{"files.exclude": {"**/build": true}, "workbench.colorTheme": "Monokai"}' >"$XDG_CONFIG_HOME/Code/User/settings.json"
+  "$APPS/vscode" "$THEME"
+  [ "$(jq '.contributes.configurationDefaults' "$OURS/package.json")" = null ]
+  printf '{\n  // "workbench.colorTheme": "Monokai"\n}\n' >"$XDG_CONFIG_HOME/Code/User/settings.json"
+  "$APPS/vscode" "$THEME"
+  [ "$(jq '.contributes.configurationDefaults' "$OURS/package.json")" != null ]
+}
+
+@test "VS Code's list keeps its mode, and stays a link where it is one" {
+  vscode_home
+  mkdir "$HOME/dotfiles"
+  mv "$EXT/extensions.json" "$HOME/dotfiles/code.json"
+  chmod 640 "$HOME/dotfiles/code.json"
+  ln -s "$HOME/dotfiles/code.json" "$EXT/extensions.json"
+  before=$(cat "$HOME/dotfiles/code.json")
+  "$APPS/vscode" "$THEME"
+  [ "$(jq length "$HOME/dotfiles/code.json")" -eq 2 ]
+  "$APPS/vscode"
+  [ "$(readlink "$EXT/extensions.json")" = "$HOME/dotfiles/code.json" ]
+  [ "$(cat "$HOME/dotfiles/code.json")" = "$before" ]
+  [ "$(stat -c %a "$HOME/dotfiles/code.json")" = 640 ]
+}
+
+@test "extensions that may not be changed do not keep the other editors from the theme" {
+  vscode_home
+  mkdir -p "$HOME/.vscode-oss/extensions"
+  chmod 500 "$EXT"
+  "$APPS/vscode" "$THEME"
+  chmod 700 "$EXT"
+  [ ! -e "$OURS" ]
+  [ -s "$HOME/.vscode-oss/extensions/nova.nova-theme-1.0.0/theme.json" ]
 }
 
 @test "VS Code's list of extensions is left alone where it does not parse, and is as it was after the session" {

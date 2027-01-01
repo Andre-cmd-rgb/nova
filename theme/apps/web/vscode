@@ -10,11 +10,16 @@ name=nova.nova-theme-1.0.0
 new=$(mktemp)
 trap 'rm -f -- "$new"' EXIT
 
-# <file> becomes standard input, all at once. Fails where it was so already.
+# <file>, or the one it links to, becomes standard input, all at once. Fails
+# where it was so already.
 put() { # file
+  local file
+  file=$(realpath -m -- "$1")
   cat >"$new"
-  ! cmp -s -- "$new" "$1" || return 1
-  cp -- "$new" "$1.nova" && mv -f -- "$1.nova" "$1"
+  ! cmp -s -- "$new" "$file" || return 1
+  cp -- "$new" "$file.nova" &&
+    { [[ ! -e $file ]] || chmod --reference="$file" -- "$file.nova"; } &&
+    mv -f -- "$file.nova" "$file"
 }
 
 # extensions.json is one line that VS Code writes again and again, so nova-home
@@ -35,7 +40,7 @@ dress() { # extensions folder, settings files...
   mkdir -p -- "$ours"
   put "$ours/theme.json" <"$theme/vscode-theme.json" || true
   # Following light and dark would win over a theme named in the settings.
-  ! grep -qsE '^[^/]*"workbench\.colorTheme"' "$@" || defaults=false
+  ! grep -qsE '(^|[{,])[[:space:]]*"workbench\.colorTheme"' "$@" || defaults=false
   package=$(jq --argjson defaults "$defaults" 'if $defaults then . else del(.contributes.configurationDefaults) end' <<'JSON'
 {
   "name": "nova-theme",
@@ -70,7 +75,7 @@ theme=${1:-}
 [[ -z $theme || ${XDG_CURRENT_DESKTOP:-} == Nova* ]] || exit 0
 while IFS='|' read -r folder first second; do
   extensions=$HOME/$folder/extensions
-  [[ -d $extensions && -O $extensions ]] || continue
+  [[ -d $extensions && -O $extensions && -w $extensions ]] || continue
   if [[ -n $theme ]]; then
     dress "$extensions" "$config/$first/User/settings.json" "$config/$second/User/settings.json"
   elif [[ -d $extensions/$name ]]; then
