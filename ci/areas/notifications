@@ -11,5 +11,6 @@ tests/unit/cli/notification-*.bats
 tests/unit/cli/osd.bats
 tests/unit/tools/notification-commands.bats
 tests/qml/notifications-*
+tests/qml/lib/SentNotification.qml
 tests/qml/osd-*
 tests/qml/dnd-schedule-*

@@ -12,23 +12,26 @@ PanelWindow {
   id: window
 
   required property var service
+  // Its screen's name: once that is unplugged, <screen> is another.
+  required property string where
 
-  readonly property string where: screen ? screen.name : ""
   readonly property var bar: service.shell ? service.shell.bar : null
   readonly property int top: (!bar ? Style.bar.sizeHorizontal : bar.tucked ? 0 : bar.thickness) + Style.gapsOut
   readonly property bool answering: service.replying !== "" && service.replyIn !== "list"
   readonly property bool typing: answering && service.replyIn === where
   property bool settled: false
+  // Whether the pointer is on a toast.
+  readonly property bool pointed: pointer.hovered && visible
 
   visible: service.piles.length > 0 || leaving.running
   color: "transparent"
   exclusionMode: ExclusionMode.Ignore
   anchors { top: true; bottom: true; left: true; right: true }
   mask: Region {
-    x: window.answering ? 0 : toasts.x
-    y: window.answering ? 0 : toasts.y
-    width: window.answering ? window.width : toasts.width
-    height: window.answering ? window.height : Math.min(toasts.height, toasts.contentHeight)
+    x: window.answering ? 0 : area.x
+    y: window.answering ? 0 : area.y
+    width: window.answering ? window.width : area.width
+    height: window.answering ? window.height : area.height
   }
 
   WlrLayershell.namespace: "nova-notifications"
@@ -56,9 +59,6 @@ PanelWindow {
     function onPilesChanged() { if (window.service.piles.length === 0 && window.visible) leaving.restart() }
   }
 
-  onVisibleChanged: if (!visible) service.point(where, false)
-  Component.onDestruction: service.point(where, false)
-
   MouseArea {
     anchors.fill: parent
     enabled: window.answering
@@ -66,19 +66,22 @@ PanelWindow {
     onPressed: window.service.replying = ""
   }
 
+  // As large as the toasts are together.
   Item {
-    anchors.fill: parent
+    id: area
+    x: window.width - width - Style.gapsOut
+    y: window.top
+    width: Math.min(Style.spacing.panelWidth, window.width - 2 * Style.gapsOut)
+    height: Math.min(toasts.height, toasts.contentHeight)
 
     HoverHandler {
-      onHoveredChanged: window.service.point(window.where, hovered)
+      id: pointer
     }
 
     ListView {
       id: toasts
-      x: window.width - width - Style.gapsOut
-      y: window.top
-      width: Math.min(Style.spacing.panelWidth, window.width - 2 * Style.gapsOut)
-      height: window.height - y - Style.gapsOut
+      width: parent.width
+      height: window.height - window.top - Style.gapsOut
       spacing: Style.space(8)
       interactive: false
       currentIndex: -1

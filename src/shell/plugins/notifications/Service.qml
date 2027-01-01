@@ -216,23 +216,14 @@ Item {
   // still while the pointer is on a toast, a reply is being written, or the
   // screen is locked.
   property var ends: ({})
-  property var pointedOn: ({})
   property real stoodStill: 0
-  readonly property bool still: Object.keys(pointedOn).length > 0 || replying !== "" || quiet.locked
+  readonly property bool still: windows.some(window => window?.pointed) || replying !== "" || quiet.locked
 
   onStillChanged: {
     const moment = Date.now()
     if (still) stoodStill = moment
     else for (const key of Object.keys(ends)) ends[key].at += moment - Math.max(stoodStill, ends[key].from)
     aim()
-  }
-
-  function point(where, on) {
-    if (!!pointedOn[where] === on) return
-    const next = Object.assign({}, pointedOn)
-    if (on) next[where] = true
-    else delete next[where]
-    pointedOn = next
   }
 
   function raise(key) {
@@ -364,6 +355,11 @@ Item {
     replying = key
   }
 
+  // Its screen gone, a reply goes on where there is one.
+  onWindowsChanged: {
+    if (replying !== "" && replyIn !== "list" && windows.length > 0 && !windows.some(window => window.where === replyIn)) replyIn = windows[0].where
+  }
+
   function reply(key, text) {
     replying = ""
     delete drafts[key]
@@ -475,6 +471,7 @@ Item {
     ToastWindow {
       required property var modelData
       screen: modelData
+      where: modelData.name
       service: notifications
     }
   }

@@ -166,7 +166,16 @@ ShellRoot {
     ["a small move of the pointer moves nothing away", () => input.mouseDrag(card("holiday-pictures.zip"), 100, 20, 30, 0, Qt.LeftButton, Qt.NoModifier, 20), () => card("holiday-pictures.zip").swiped === 0],
     ["a swipe sends one to the list", () => input.mouseDrag(card("holiday-pictures.zip"), 20, 20, 250, 0, Qt.LeftButton, Qt.NoModifier, 20), () => !card("holiday-pictures.zip")],
     ["a right click does", () => input.mouseClick(card("Copied"), 100, 10, Qt.RightButton), () => !card("Copied")],
-    ["all dismissed, the window goes", () => service.dismissAll(), () => !window.visible]
+    ["all dismissed, the window goes", () => service.dismissAll(), () => !window.visible],
+
+    ["the pointer on the lower of two", () => {
+      service.clear(service.now)
+      send("Sam", "Are you there?")
+      send("backup.zip", "Done", { appName: "Files" })
+    }, () => cards().length === 2 && settled()],
+    ["  holds both", () => input.mouseMove(card("Sam"), 200, 20), () => service.still],
+    ["  and that one gone by its cross, not the other, though the pointer has not moved", () => input.mouseClick(all(card("Sam"), item => item.iconText !== undefined && item.visible)[0]),
+      () => cards().length === 1 && settled() && !service.still]
   ]
   function next() {
     const step = steps.shift()

@@ -1,5 +1,6 @@
 // platform: wayland
 import QtQuick
+import QtTest
 import Quickshell
 import Quickshell.Io
 import "lib"
@@ -83,6 +84,17 @@ ShellRoot {
     return file.text()
   }
 
+  // The pointer at <x>, <y> of the first screen's window.
+  TestCase {
+    id: input
+    name: "input"
+    when: false
+  }
+  function pointAt(x, y) {
+    input.parent = service.windows[0].contentItem
+    input.mouseMove(input.parent, x, y)
+  }
+
   Waiter { id: waiter }
 
   // Each step: what it shows, what it does, and what then holds.
@@ -113,12 +125,12 @@ ShellRoot {
       ["a second from the app is on top of its pile", () => two = send("two", {}), () => up() === "two one" && service.windows.every(window => window.visible)],
       ["its time up, it goes to the list, its sender none the wiser", () => runOut("one"), () => up() === "two" && said(service.rows) === "two one" && one.told === ""],
       ["under the pointer, none leaves", () => {
-        service.point("here", true)
+        pointAt(service.windows[0].width - 100, service.windows[0].top + 20)
         service.ends[row("two").key].at = Date.now() + 20
         service.aim()
       }, () => up() === "two", "stays"],
       ["and once it is off them, the time each had left runs", () => {
-        service.point("here", false)
+        pointAt(20, 600)
         moment = service.ends[row("two").key].at
       }, () => up() === "" && Date.now() >= moment],
       ["a click in the list still opens it", () => service.invoke(row("one").key), () => one.told === "opened" && said(service.rows) === "two"],
