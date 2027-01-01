@@ -25,6 +25,7 @@ pub const NAME_QUEUE: u64 = 4;
 
 pub const ERROR_FAILED: &str = "org.freedesktop.DBus.Error.Failed";
 pub const ERROR_INVALID_ARGS: &str = "org.freedesktop.DBus.Error.InvalidArgs";
+pub const ERROR_LIMITS_EXCEEDED: &str = "org.freedesktop.DBus.Error.LimitsExceeded";
 pub const ERROR_UNKNOWN_PROPERTY: &str = "org.freedesktop.DBus.Error.UnknownProperty";
 pub const ERROR_UNKNOWN_INTERFACE: &str = "org.freedesktop.DBus.Error.UnknownInterface";
 pub const ERROR_PROPERTY_READ_ONLY: &str = "org.freedesktop.DBus.Error.PropertyReadOnly";
@@ -825,7 +826,8 @@ impl<'a> Message<'a> {
             "reading a message",
         )?;
         let mut values = Vec::new();
-        while let Some(value) = read_next(self.raw)? {
+        let mut left = MOST_VALUES;
+        while let Some(value) = read_next(self.raw, &mut left)? {
             values.push(value);
         }
         Ok(values)
@@ -901,6 +903,15 @@ fn append(m: *mut sd_bus_message, value: &Value) -> Result<()> {
             let raw: c_int = std::os::fd::AsRawFd::as_raw_fd(&**fd);
             basic(b'h', &raw as *const c_int as *const c_void)
         }
+        Value::Bytes(bytes) => {
+            let at = bytes.as_ptr() as *const c_void;
+            // SAFETY: as many bytes as said, copied into the message.
+            check(
+                unsafe { ffi::sd_bus_message_append_array(m, b'y' as c_char, at, bytes.len()) },
+                "writing a message",
+            )
+            .map(|_| ())
+        }
         Value::Array(element, items) => {
             open(b'a', element)?;
             items.iter().try_for_each(|v| append(m, v))?;
@@ -931,8 +942,13 @@ fn append(m: *mut sd_bus_message, value: &Value) -> Result<()> {
     }
 }
 
-/// The next value of the container being read, or none at its end.
-fn read_next(m: *mut sd_bus_message) -> Result<Option<Value>> {
+/// The most values read of one message: each takes more room here than there,
+/// where an app may send millions. The longest answer is far shorter.
+const MOST_VALUES: usize = 1 << 18;
+
+/// The next value of the container being read, or none at its end; <left> is
+/// how many more are read of this message.
+fn read_next(m: *mut sd_bus_message, left: &mut usize) -> Result<Option<Value>> {
     let mut kind: c_char = 0;
     let mut contents = ptr::null();
     // SAFETY: a message being read, and valid out-pointers.
@@ -951,10 +967,18 @@ fn read_next(m: *mut sd_bus_message) -> Result<Option<Value>> {
             .to_string_lossy()
             .into_owned()
     };
-    read_value(m, kind as u8, &contents).map(Some)
+    *left = left
+        .checked_sub(1)
+        .ok_or_else(|| Error::bus(ERROR_LIMITS_EXCEEDED, "too many values in one message"))?;
+    read_value(m, kind as u8, &contents, left).map(Some)
 }
 
-fn read_value(m: *mut sd_bus_message, kind: u8, contents: &str) -> Result<Value> {
+fn read_value(
+    m: *mut sd_bus_message,
+    kind: u8,
+    contents: &str,
+    left: &mut usize,
+) -> Result<Value> {
     macro_rules! basic {
         ($t:ty, $wrap:expr) => {{
             let mut v: $t = Default::default();
@@ -1043,6 +1067,22 @@ fn read_value(m: *mut sd_bus_message, kind: u8, contents: &str) -> Result<Value>
             // SAFETY: a descriptor just made, and ours alone.
             Ok(Value::Fd(Arc::new(unsafe { OwnedFd::from_raw_fd(copy) })))
         }
+        b'a' if contents == "y" => {
+            let (mut bytes, mut size) = (ptr::null(), 0);
+            // SAFETY: an array of bytes, read as a pointer into the message.
+            check(
+                unsafe {
+                    ffi::sd_bus_message_read_array(m, b'y' as c_char, &mut bytes, &mut size)
+                },
+                "reading a message",
+            )?;
+            if size == 0 {
+                return Ok(Value::Bytes(Vec::new()));
+            }
+            // SAFETY: <size> bytes, the message's.
+            let bytes = unsafe { std::slice::from_raw_parts(bytes.cast::<u8>(), size) };
+            Ok(Value::Bytes(bytes.to_vec()))
+        }
         b'a' => {
             enter(b'a')?;
             let value = if let Some(entry) =
@@ -1069,8 +1109,8 @@ fn read_value(m: *mut sd_bus_message, kind: u8, contents: &str) -> Result<Value>
                         },
                         "reading a message",
                     )?;
-                    let k = read_next(m)?;
-                    let v = read_next(m)?;
+                    let k = read_next(m, left)?;
+                    let v = read_next(m, left)?;
                     exit()?;
                     if let (Some(k), Some(v)) = (k, v) {
                         entries.push((k, v));
@@ -1079,7 +1119,7 @@ fn read_value(m: *mut sd_bus_message, kind: u8, contents: &str) -> Result<Value>
                 Value::Dict(key.to_owned(), val.to_owned(), entries)
             } else {
                 let mut items = Vec::new();
-                while let Some(item) = read_next(m)? {
+                while let Some(item) = read_next(m, left)? {
                     items.push(item);
                 }
                 Value::Array(contents.to_owned(), items)
@@ -1089,7 +1129,7 @@ fn read_value(m: *mut sd_bus_message, kind: u8, contents: &str) -> Result<Value>
         }
         b'v' => {
             enter(b'v')?;
-            let inner = read_next(m)?;
+            let inner = read_next(m, left)?;
             exit()?;
             inner
                 .map(Value::variant)
@@ -1098,7 +1138,7 @@ fn read_value(m: *mut sd_bus_message, kind: u8, contents: &str) -> Result<Value>
         b'r' => {
             enter(b'r')?;
             let mut fields = Vec::new();
-            while let Some(field) = read_next(m)? {
+            while let Some(field) = read_next(m, left)? {
                 fields.push(field);
             }
             exit()?;

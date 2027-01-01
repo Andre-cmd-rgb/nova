@@ -12,7 +12,10 @@ use std::time::{Duration, Instant};
 
 use nova_sd::poll::{poll, sooner};
 use nova_sd::testing::PrivateBus;
-use nova_sd::{Bus, Error, Handler, Interface, Message, Value, ERROR_INVALID_ARGS, NAME_QUEUE};
+use nova_sd::{
+    Bus, Error, Handler, Interface, Message, Value, ERROR_INVALID_ARGS, ERROR_LIMITS_EXCEEDED,
+    NAME_QUEUE,
+};
 
 const NAME: &str = "org.nova.Test";
 const PATH: &str = "/org/nova/Test";
@@ -23,7 +26,7 @@ extern "C" {
     fn fcntl(fd: i32, cmd: i32, ...) -> i32;
 }
 
-/// The test object: Echo answers what it is sent, Sender says who called,
+/// The test object: Echo and Give answer what they are sent, Sender says who called,
 /// Pipe hands over the read end of a pipe, Fail fails; Volume is a property
 /// that can be set, Name one that cannot.
 struct Test {
@@ -33,7 +36,7 @@ struct Test {
 impl Handler for Test {
     fn call(&mut self, call: &Message, args: Vec<Value>) -> nova_sd::Result<Vec<Value>> {
         match call.member() {
-            Some("Echo") => Ok(args),
+            Some("Echo" | "Give") => Ok(args),
             Some("Sender") => Ok(vec![Value::str(call.sender().unwrap_or(""))]),
             Some("Pipe") => {
                 let mut fds = [0; 2];
@@ -93,6 +96,7 @@ fn serve(address: &str) -> Server {
         let bus = Bus::connect(&address).unwrap();
         let interface = Interface::new(IFACE)
             .method("Echo", "ya{sv}a(us)vdbxht", "ya{sv}a(us)vdbxht")
+            .method("Give", "v", "v")
             .method("Sender", "", "s")
             .method("Pipe", "", "h")
             .method("Fail", "", "")
@@ -189,6 +193,32 @@ fn a_call_carries_every_kind_of_value_there_and_back() {
     let answer = bus.call(NAME, PATH, IFACE, "Echo", &empty).unwrap();
     assert_eq!(answer[1], empty[1]);
     assert_eq!(answer[2], empty[2]);
+}
+
+/// An app, sandboxed too, has what it likes handed on by the desktop portal:
+/// a folder's name of millions of bytes, a list of millions of names.
+#[test]
+fn bytes_are_read_in_one_piece_and_a_message_of_too_many_values_is_refused() {
+    let Some(private) = PrivateBus::start() else {
+        return;
+    };
+    let _server = serve(&private.address);
+    let bus = Bus::connect(&private.address).unwrap();
+    let echo = |value: Value| -> nova_sd::Result<Value> {
+        let answer = bus.call(NAME, PATH, IFACE, "Give", &[Value::variant(value)])?;
+        Ok(answer[0].unvariant().clone())
+    };
+    let sent = vec![b'x'; 10 << 20];
+    let back = echo(Value::Bytes(sent.clone()));
+    assert!(matches!(&back, Ok(Value::Bytes(bytes)) if *bytes == sent));
+    let few = Value::Array("y".into(), vec![Value::Byte(b'a'), Value::Byte(0)]);
+    assert_eq!(echo(few.clone()), Ok(Value::Bytes(b"a\0".to_vec())));
+    assert_eq!(Value::Bytes(b"a\0".to_vec()), few);
+
+    let many = vec![Value::Bool(true); 1 << 20];
+    let refused = echo(Value::Array("b".into(), many)).unwrap_err();
+    assert_eq!(refused.name(), Some(ERROR_LIMITS_EXCEEDED));
+    assert!(echo(Value::Bool(true)).is_ok());
 }
 
 #[test]

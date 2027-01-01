@@ -152,6 +152,18 @@ extern "C" {
         type_: c_char,
         p: *const c_void,
     ) -> c_int;
+    pub fn sd_bus_message_append_array(
+        m: *mut sd_bus_message,
+        type_: c_char,
+        ptr: *const c_void,
+        size: usize,
+    ) -> c_int;
+    pub fn sd_bus_message_read_array(
+        m: *mut sd_bus_message,
+        type_: c_char,
+        ptr: *mut *const c_void,
+        size: *mut usize,
+    ) -> c_int;
     pub fn sd_bus_message_open_container(
         m: *mut sd_bus_message,
         type_: c_char,
