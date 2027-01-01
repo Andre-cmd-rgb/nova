@@ -1,5 +1,6 @@
 // platform: wayland
 // stub: bin/qalc qalc
+// stub: bin/nova-power-profile nova-power-profile
 // stub: bin/wl-copy record
 import QtQuick
 import Quickshell
@@ -38,6 +39,7 @@ ShellRoot {
     file.reload()
     return file.text().trim().split("\n").filter(Boolean)
   }
+  function copies() { return lines(callsFile).filter(line => line.startsWith("wl-copy")) }
 
   // Whether process <pid> runs: it is there, and not a zombie.
   function runs(pid) {
@@ -143,12 +145,12 @@ ShellRoot {
     check(!menu.waiting && menu.rows.length === 1 && menu.rows[0].label === "14" && menu.cursor === 0 && lines(runsFile).length === 1,
       "plain arithmetic is answered as it is typed, without qalc (calculator-quick-test checks it against qalc)")
     menu.press({ key: Qt.Key_Return, modifiers: Qt.NoModifier, text: "\r" })
-    when(() => lines(callsFile).length === 1, copied, "Return copies the answer")
+    when(() => copies().length === 1, copied, "Return copies the answer")
   }
 
   function copied() {
     const stayed = lines(startsFile)
-    check(lines(callsFile)[0] === "wl-copy -- 14" && !menu.opened, "Return copies the answer, and the menu closes")
+    check(copies()[0] === "wl-copy -- 14" && !menu.opened, "Return copies the answer, and the menu closes")
     when(() => stayed.length === 1 && !runs(stayed[0]), () => {
       check(true, "and the qalc that stayed while it was open is gone")
       menu.open("{}")
@@ -181,8 +183,8 @@ ShellRoot {
       when(() => menu.rows.length === 1, () => {
         check(menu.rows[0].label === "−7", "an answer below zero shows its minus")
         menu.press({ key: Qt.Key_Return, modifiers: Qt.NoModifier, text: "\r" })
-        when(() => lines(callsFile).length === 2, () => {
-          check(lines(callsFile)[1] === "wl-copy -- -7", "and is copied with a plain one")
+        when(() => copies().length === 2, () => {
+          check(copies()[1] === "wl-copy -- -7", "and is copied with a plain one")
           awaited()
         }, "Return copies a negative answer")
       }, "a sum with a leading minus is answered")
@@ -205,9 +207,9 @@ ShellRoot {
         check(menu.waiting && menu.rows.length === 1 && menu.rows[0].label === "3.106855961 mi" && menu.cursor === 0,
           "while the next sum is worked out, the answer before stays, with the cursor on it")
         menu.press({ key: Qt.Key_Return, modifiers: Qt.NoModifier, text: "\r" })
-        check(menu.opened && lines(callsFile).length === 2, "Return meanwhile copies nothing yet")
-        when(() => lines(callsFile).length === 3, () => {
-          check(lines(callsFile)[2] === "wl-copy -- 2" && !menu.opened, "and copies the new answer once it comes")
+        check(menu.opened && copies().length === 2, "Return meanwhile copies nothing yet")
+        when(() => copies().length === 3, () => {
+          check(copies()[2] === "wl-copy -- 2" && !menu.opened, "and copies the new answer once it comes")
           calculator()
         }, "Return copies the answer that came")
       }, "a conversion is answered again")
@@ -222,7 +224,7 @@ ShellRoot {
     menu.filter("12*3")
     when(() => menu.rows.length === 1 && !menu.waiting, () => {
       menu.press({ key: Qt.Key_Return, modifiers: Qt.ControlModifier, text: "\r" })
-      check(summoned.length === 1 && summoned[0] === 'nova.calculator {"expression":"12*3"}' && !menu.opened && lines(callsFile).length === 3,
+      check(summoned.length === 1 && summoned[0] === 'nova.calculator {"expression":"12*3"}' && !menu.opened && copies().length === 3,
         "Ctrl+Return on the answer opens the sum in the Calculator, copies nothing, and closes the menu (" + summoned.join("; ") + ")")
       menu.open("{}")
       menu.filter("settings")

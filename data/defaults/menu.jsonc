@@ -51,7 +51,7 @@
   // question does it, and no search finds that row.
   "system.lock": {"icon": "", "label": "Lock", "action": "nova-system-lock"},
   "system.suspend": {"icon": "󰒲", "label": "Suspend", "aliases": ["sleep"], "action": "nova-system-sleep"},
-  "system.hibernate": {"icon": "󰤁", "label": "Hibernate", "when": "nova-hibernation-available", "action": "systemctl hibernate"},
+  "system.hibernate": {"icon": "󰤁", "label": "Hibernate", "when": "nova-hibernation-available", "action": "nova-system-sleep hibernate"},
   "system.logout": {"icon": "󰍃", "label": "Log Out", "title": "Log out?", "aliases": ["sign out"]},
   "system.logout.now": {"icon": "󰍃", "label": "Log Out Now", "search": false, "action": "nova-system-logout"},
   "system.reboot": {"icon": "󰜉", "label": "Restart", "title": "Restart the computer?"},

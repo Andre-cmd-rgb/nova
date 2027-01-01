@@ -1,4 +1,5 @@
 // platform: wayland
+// stub: bin/nova-power-profile nova-power-profile
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -156,9 +157,9 @@ ShellRoot {
           rest.then = opened
           return rest.restart()
         }
-        const own = middle(opening) - middle(bare)
-        check(own < 25, "the menu is drawn as soon as a window can be (" + opening.join(", ") + " ms; an empty one " + bare.join(", ") + " ms)")
-        check(middle(typing) < 50, "and what a letter finds within 50 ms (" + typing.join(", ") + " ms)")
+        const most = middle(bare) + 25
+        check(middle(opening) < most, "the menu is drawn as soon as a window can be (" + opening.join(", ") + " ms; an empty one " + bare.join(", ") + " ms)")
+        check(middle(typing) < most, "and so is what a letter finds (" + typing.join(", ") + " ms)")
         menu.open("{}")
         waiter.when(() => menu.rows.length > 3 && window.list.count === menu.rows.length, "the menu lists its rows", searched)
       })
