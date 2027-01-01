@@ -63,7 +63,11 @@ stop() { # message...
 
 # --- As the person --------------------------------------------------------
 
-has() { [[ -n $(pacman -Qq "$@" 2>/dev/null) ]]; }
+# Which of these are installed. Ctrl+C does not reach it: pacman answers that
+# with control codes, which would pass for a name.
+installed() { setsid -w pacman -Qq "$@" 2>/dev/null; }
+
+has() { [[ -n $(installed "$@") ]]; }
 
 # The login screen this computer starts with, by name, or nothing.
 login_screen() {
@@ -378,7 +382,7 @@ ended() {
   fi
   [[ -z $why || $doing == stopped ]] || say "$why"
   if ! has nova; then
-    if [[ ! -e $state/packages || $(pacman -Qq) == "$(<"$state/packages")" ]]; then
+    if [[ ! -e $state/packages || $(installed) == "$(<"$state/packages")" ]]; then
       ((${#files[@]})) || no_repository >&5
       rm -rf /var/lib/nova
       say 'Nothing of Nova is on this computer.'
