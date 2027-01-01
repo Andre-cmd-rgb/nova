@@ -59,7 +59,7 @@ says() { # status line...
 }
 
 @test "a restart that is needed is said" {
-  stub nova-system-restart-needed 'echo "The kernel was updated"'
+  stub nova-update-restart-needed 'echo "The kernel was updated"'
   update
   [ "$(last .text)" = "6 packages updated. Restart to finish." ]
   [ "$(last .restart)" = true ]

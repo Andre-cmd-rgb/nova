@@ -1,0 +1,25 @@
+#!/bin/bash
+
+# nova:summary=Say why this computer has to restart to run what is installed, if it has to
+# nova:hidden=true
+
+# Prints the reason and exits 0 when it has to, else exits 1. Two things run
+# until the next start whatever is installed:
+#   the kernel: its modules go with its package, or stay as a copy no package
+#     owns (kernel-modules-hook's), so a device plugged in now may not work;
+#   NVIDIA's module, which the libraries of another version do not work with.
+
+set -euo pipefail
+
+modules=${NOVA_MODULES_DIR:-/usr/lib/modules}/$(uname -r)
+if [[ ! -e $modules/modules.order ]] || { [[ -e $modules/pkgbase ]] && ! pacman -Qqo -- "$modules/pkgbase" &>/dev/null; }; then
+  echo "The running kernel was replaced"
+  exit 0
+fi
+
+loaded=$(cat "${NOVA_NVIDIA_VERSION_FILE:-/sys/module/nvidia/version}" 2>/dev/null) || exit 1
+installed=$(pacman -Q nvidia-utils 2>/dev/null) || exit 1
+installed=${installed#* }
+installed=${installed#*:}
+[[ -n $loaded && $loaded != "${installed%-*}" ]] || exit 1
+echo "The NVIDIA driver was updated"

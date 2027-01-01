@@ -200,7 +200,7 @@ restart=false
 kernel=$(cat "${NOVA_MODULES_DIR:-/usr/lib/modules}/$(uname -r)/pkgbase" 2>/dev/null) || kernel=''
 [[ ! -e ${NOVA_NVIDIA_VERSION_FILE:-/sys/module/nvidia/version} ]] || nvidia='nvidia-utils'
 if awk -v kernel="$kernel" -v nvidia="${nvidia:-}" '$3 == kernel || $3 == nvidia { found = 1 } END { exit !found }' plan ||
-  nova-system-restart-needed >/dev/null 2>&1; then
+  nova-update-restart-needed >/dev/null 2>&1; then
   restart=true
 fi
 error=$(cat error 2>/dev/null) || error=''

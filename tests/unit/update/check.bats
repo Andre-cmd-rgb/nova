@@ -152,7 +152,7 @@ ago() { # seconds: the last answer is that old
   check --refresh
   jq -e '.restart == false' "$OUT"
   # Installed before, and not running yet.
-  stub nova-system-restart-needed 'echo "The kernel was updated"'
+  stub nova-update-restart-needed 'echo "The kernel was updated"'
   check --offline
   jq -e .restart "$OUT"
 }

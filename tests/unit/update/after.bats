@@ -16,12 +16,12 @@ setup() {
   stub pacman-conf "echo $DB/"
   stub systemctl 'exit 3'
   stub hyprctl 'echo "$WINDOWS"'
-  stub nova-system-restart-needed 'exit 1'
+  stub nova-update-restart-needed 'exit 1'
   stub nova-hyprland-session-locked 'exit 1'
   # The shell and Hyprland have run for an hour.
   stub nova-session-pgrep 'echo 77'
   stub ps 'echo " 3600"'
-  for name in nova-update-check nova-notification-send nova-restart-shell nova-session-settle; do
+  for name in nova-update-check nova-notification-send nova-restart-shell; do
     stub "$name" "echo \"$name \$*\" >>\"\$CALLS\""
   done
 }
@@ -74,7 +74,6 @@ ended() { # phase back
   touch "$DB/local/quickshell-0.3.1-2/desc"
   after
   [ "$(calls nova-restart-shell)" -eq 1 ]
-  [ "$(calls nova-session-settle)" -eq 1 ]
   sleep 0.1
   after
   [ "$(calls nova-restart-shell)" -eq 1 ]
@@ -105,7 +104,7 @@ ended() { # phase back
   after
   [ "$(calls 'Log out to finish the update.*--exec nova-system-logout$')" -eq 1 ]
   rm "$XDG_RUNTIME_DIR/nova/newer-Hyprland"
-  stub nova-system-restart-needed 'exit 0'
+  stub nova-update-restart-needed 'exit 0'
   after
   [ "$(calls 'Log out to finish the update')" -eq 1 ]
 }

@@ -32,6 +32,8 @@ fi
   exit 2
 }
 uid=$2
+# A system unit has none, and a package's script may count on root's.
+export HOME=/root
 
 exec 3>>"$run/progress"
 
@@ -241,7 +243,7 @@ elif ((flatpaks)); then
 fi
 if ((${#broken[@]})); then
   finish "done" "$text, but this step failed: ${broken[0]}." "journalctl -u nova-update says why."
-elif nova-system-restart-needed >/dev/null 2>&1; then
+elif nova-update-restart-needed >/dev/null 2>&1; then
   restart=true
   finish "done" "$text. Restart to finish."
 else

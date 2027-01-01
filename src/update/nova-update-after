@@ -46,7 +46,6 @@ newer() { # program package...
 }
 
 if newer quickshell nova quickshell qt6-base qt6-declarative; then
-  ! command -v nova-session-settle >/dev/null || nova-session-settle
   # A window of the shell's (Settings, the App Center) would close with it.
   open() {
     nova-hyprland-session-locked ||
@@ -63,6 +62,6 @@ fi
 
 # The compositor cannot be replaced under open windows. Where the computer has
 # to restart, that was said already.
-if newer Hyprland hyprland && ! nova-system-restart-needed >/dev/null 2>&1; then
+if newer Hyprland hyprland && ! nova-update-restart-needed >/dev/null 2>&1; then
   nova-notification-send -g 󰍃 -- "Log out to finish the update" "Hyprland was updated." --button "Log Out" --exec nova-system-logout
 fi

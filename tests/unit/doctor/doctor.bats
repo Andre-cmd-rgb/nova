@@ -21,7 +21,7 @@ setup() {
   for portal in hyprland gtk gnome-keyring; do write_file "$NOVA_USR/share/xdg-desktop-portal/portals/$portal.portal"; done
   # All is well.
   for name in nova nova-shell quickshell; do stub "$name" ''; done
-  for name in systemd-detect-virt nova-system-restart-needed nova-session-pgrep nova-home pgrep; do stub "$name" 'exit 1'; done
+  for name in systemd-detect-virt nova-update-restart-needed nova-session-pgrep nova-home pgrep; do stub "$name" 'exit 1'; done
   stub Hyprland 'echo "Hyprland 0.57.2"'
   stub systemctl '[[ $* != *list-units* ]]'
   stub busctl 'printf "PID=5\nComm=quickshell\nUserUnit=app.service\n"'
@@ -87,7 +87,7 @@ expect() { # the line `only` should print
   [ "${lines[0]}" = "The bar and the menus are not running: nova restart shell" ]
   [ "${lines[1]}" = "Nova is fine." ]
   # A restart of the computer is the person's to do.
-  stub nova-system-restart-needed 'echo "The kernel was updated"'
+  stub nova-update-restart-needed 'echo "The kernel was updated"'
   stub nova 'touch "$SCRATCH/ran"'
   run doctor --fix
   [ "$status" -eq 1 ]
@@ -160,7 +160,7 @@ expect() { # the line `only` should print
 }
 
 @test "a restart that is due" {
-  stub nova-system-restart-needed 'echo "The kernel was updated"'
+  stub nova-update-restart-needed 'echo "The kernel was updated"'
   expect "restart | The computer needs a restart | nova system reboot"
 }
 

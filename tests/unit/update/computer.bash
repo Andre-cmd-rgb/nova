@@ -72,7 +72,7 @@ take_computer() {
   cp -r "$MADE" "$COMPUTER"
   configure "$COMPUTER"
   mkdir "$SCRATCH/home" "$SCRATCH/sys"
-  for name in curl paru yay flatpak systemctl nova-system-restart-needed systemd-ac-power nm-online; do stub "$name" 'exit 1'; done
+  for name in curl paru yay flatpak systemctl nova-update-restart-needed systemd-ac-power nm-online; do stub "$name" 'exit 1'; done
   export COMPUTER BIN HOME=$SCRATCH/home NOVA_SYS=$SCRATCH/sys NOVA_PACMAN_LOG=$SCRATCH/computer/pacman.log
   export NOVA_MODULES_DIR=$SCRATCH/modules NOVA_NVIDIA_VERSION_FILE=$SCRATCH/nvidia NOVA_UPDATE_RUN=$SCRATCH/run
   export PATH="$BIN:$PATH" LC_ALL=C.UTF-8
