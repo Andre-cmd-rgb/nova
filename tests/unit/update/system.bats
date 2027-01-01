@@ -189,6 +189,13 @@ says() { # status line...
   [ ! -e "$COMPUTER/asked" ]
 }
 
+@test "what was downloaded is on the disk before anything is installed" {
+  stub sync 'echo "$*" >>"$COMPUTER/synced"; [[ -n $(pacman -Qq brushes 2>/dev/null) ]] || echo "before" >>"$COMPUTER/synced"'
+  says 0 ':: Retrieving packages...' 'checking keyring...' ':: Processing package changes...' 'upgrading linux-test...'
+  update
+  grep -A1 -xF -- "-f $(pacman-conf CacheDir | sed 's,/$,,')" "$COMPUTER/synced" | grep -qx before
+}
+
 @test "the kernel in the boot menu keeps its modules until the new one is there" {
   export NOVA_MODULES_DIR=$COMPUTER/root/usr/lib/modules
   local old=$NOVA_MODULES_DIR/7.4.0

@@ -84,6 +84,8 @@ pacman_said() { # line
     'checking keyring'* | 'checking package integrity'*)
       phase=install
       say install "$from" "Checking the packages"
+      # Whole on the disk, or one cut off could not be finished from them.
+      sync -f "$cache" 2>/dev/null || true
       ;;
     # A server that was skipped before is no reason any more.
     ':: Processing package changes'*) changed=true errors=() ;;
