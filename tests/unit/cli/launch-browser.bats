@@ -57,6 +57,17 @@ calls() { # how-many
 nova-launch -- google-chrome.desktop https://example.org' ]
 }
 
+# Its entry is com.google.Chrome, and its window google-chrome.
+@test "a page brings Flathub's Chrome to the front too" {
+  browser com.google.Chrome.desktop chrome 'Google Chrome'
+  printf 'StartupWMClass=google-chrome\n\n[Desktop Action new-window]\nName=New Window\n' \
+    >>"$SCRATCH/share/applications/com.google.Chrome.desktop"
+  choose com.google.Chrome.desktop
+  nova-launch-browser https://example.org
+  [ "$(calls 2)" = 'nova-hyprland-focus-app ^(com.google.Chrome|google-chrome)$
+nova-launch -- com.google.Chrome.desktop https://example.org' ]
+}
+
 @test "with no page the browser itself opens, and a private window by the entry's own action" {
   browser firefox.desktop firefox
   choose firefox.desktop

@@ -20,6 +20,14 @@ case ${1:-} in
 esac
 
 setsid nova-launch -- "$browser" "$@" &
-# A browser already open takes the page, but not the focus: its window has
-# the entry's name for its class.
-nova-hyprland-focus-app "^${browser%.desktop}$" || true
+# A browser already open takes the page, but not the focus: its window has the
+# entry's name for its class, or the one the entry says (Flathub's Chrome).
+class=${browser%.desktop}
+IFS=: read -ra folders <<<"${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+for folder in "${folders[@]}"; do
+  [[ -f $folder/applications/$browser ]] || continue
+  said=$(sed -n 's/^StartupWMClass=//p;T;q' "$folder/applications/$browser")
+  [[ -z $said || $said == "$class" ]] || class="($class|$said)"
+  break
+done
+nova-hyprland-focus-app "^$class$" || true
