@@ -1,0 +1,28 @@
+# Nova's login screen: greetd with settings of Nova's own, so that greetd's
+# unit and /etc/greetd stay as they are for whoever uses them. `nova login on`
+# makes it the computer's display-manager.service; nothing else starts it.
+[Unit]
+Description=Nova's login screen
+Documentation=man:greetd(1)
+After=systemd-user-sessions.service systemd-logind.service plymouth-quit.service plymouth-quit-wait.service
+After=getty@tty1.service kmsconvt@tty1.service
+Conflicts=getty@tty1.service kmsconvt@tty1.service
+# greetd itself failing, again and again, still leaves a login.
+OnFailure=getty@tty1.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+# The graphics card may still be on its way early in the boot.
+ExecStartPre=-/usr/bin/udevadm settle --timeout=5
+ExecStartPre=-/usr/lib/nova/bin/nova-login prepare
+ExecStart=/usr/bin/greetd --config /usr/share/nova/session/greetd.toml
+Restart=always
+RestartSec=1
+IgnoreSIGPIPE=no
+SendSIGHUP=yes
+TimeoutStopSec=30
+KeyringMode=shared
+
+[Install]
+Alias=display-manager.service

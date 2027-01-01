@@ -1,7 +1,6 @@
 #%PAM-1.0
-# The greeter's own session (greetd default_session.service): the unprivileged
-# `greeter` user, never authenticated, only registered with logind so Hyprland can
-# open the GPU and the input devices.
+# The login screen itself: the user `greeter`, who never logs in and is only
+# known to logind, which gives Hyprland the graphics card and the keyboard.
 auth       required    pam_permit.so
 account    required    pam_permit.so
 password   required    pam_deny.so

@@ -1,0 +1,115 @@
+#!/usr/bin/env bats
+
+# The login screen whole: nova-greeter-session, Quickshell and the real QML on a
+# display with no screen, with a stand-in for greetd on the other end, and a
+# person at the keyboard (fixtures/hands.qml). Pictures of it, for a look, go to
+# $NOVA_SHOTS/login.
+
+load ../test_helper
+
+setup() {
+  setup_scratch
+  installed=${NOVA_ROOT:-/tmp/nova-root}/usr/share/nova
+  engine=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/release/nova-theme
+  [[ -d $installed/wallpapers && -x $engine ]] || needs "an installed tree and a built nova-theme"
+  command -v sway >/dev/null && command -v grim >/dev/null || needs "sway and grim"
+  command -v quickshell >/dev/null || needs quickshell
+  unset NOVA_ROOT
+  export PICTURES=${NOVA_SHOTS:-/tmp/nova-shots}/login REQUESTS=$SCRATCH/requests GREETD_SOCK=$SCRATCH/greetd.sock
+  export NOVA_LOGIN_STATE=$SCRATCH/state NOVA_LOGIN_DATA=$SCRATCH/data NOVA_LOGIN_ICONS=$SCRATCH/icons
+  export NOVA_PATH=$SCRATCH/share NOVA_LIB=$REPO_ROOT/src/login NOVA_GREETER_PATIENCE=20
+  export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$SCRATCH/no-bus HOME=$SCRATCH/home XDG_STATE_HOME=$SCRATCH/home/.local/state
+  export greeter_session=$REPO_ROOT/data/session/bin/nova-greeter-session
+  mkdir -p "$PICTURES" "$SCRATCH"/{bin,home,data/wayland-sessions,icons} "$NOVA_PATH/shell" "$NOVA_LOGIN_STATE"/{people,greeter}
+  PATH=$SCRATCH/bin:$PATH
+  for part in Commons Ui services plugins; do ln -s "$REPO_ROOT/src/shell/$part" "$NOVA_PATH/shell/$part"; done
+  for part in themes templates wallpapers; do ln -s "$installed/$part" "$NOVA_PATH/$part"; done
+  cp "$BATS_TEST_DIRNAME/fixtures/hands.qml" "$NOVA_PATH/shell/greeter.qml"
+  stub systemd-cat 'shift 2; exec "$@" >>"$SCRATCH/log" 2>&1'
+  # Hyprland needs a graphics card; sway draws without one.
+  stub Hyprland 'export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 LIBGL_ALWAYS_SOFTWARE=1
+exec sway -c "$SCRATCH/sway.conf"'
+  stub hyprctl 'echo "$*" >>"$SCRATCH/hyprctl"'
+  stub agreety 'echo "a text login" >>"$SCRATCH/log"; exit 9'
+  ln -s "$engine" "$SCRATCH/bin/nova-theme"
+  desktops Nova
+  people 'ada:1000:Ada Lovelace'
+  screen 1920x1080 1
+  "$BATS_TEST_DIRNAME/fixtures/greetd" "$GREETD_SOCK" "$REQUESTS" 3>&- &
+  greetd=$!
+}
+
+teardown() {
+  kill "$greetd" 2>/dev/null || true
+  [[ -n ${BATS_TEST_COMPLETED:-} ]] || cat "$SCRATCH/log" 2>/dev/null || true
+  teardown_scratch
+}
+
+stub() { # name body
+  printf '#!/bin/bash\n%s\n' "$2" >"$SCRATCH/bin/$1"
+  chmod +x "$SCRATCH/bin/$1"
+}
+
+screen() { # resolution scale
+  printf 'output HEADLESS-1 resolution %s scale %s\ndefault_border none\nexec %s --client\n' "$1" "$2" "$greeter_session" >"$SCRATCH/sway.conf"
+}
+
+desktops() { # name...
+  local name
+  for name; do
+    printf '[Desktop Entry]\nName=%s\nExec=x\nDesktopNames=%s\n' "$name" "$name" >"$SCRATCH/data/wayland-sessions/${name,,}.desktop"
+  done
+}
+
+people() { # "account:uid:name"...
+  stub nova-login "printf '%s\\n' $(printf '%q ' "$@")"
+}
+
+# <person>'s session has run with <theme>, and left its look.
+look() { # person theme
+  local theirs=$NOVA_LOGIN_STATE/people/$1
+  mkdir -p "$theirs"
+  nova-theme set "$2" >/dev/null 2>&1
+  nova-theme greeter-file colors.toml >"$theirs/colors.toml"
+  nova-theme greeter-file shell.toml >"$theirs/shell.toml"
+  cp "$XDG_STATE_HOME/nova/current/backdrop.ppm" "$theirs/"
+}
+
+hands() { HANDS=$* run timeout 60 "$greeter_session"; }
+
+@test "one person: the password is all it asks, a wrong one is said, and the right one starts Nova" {
+  look ada tokyo-night
+  hands shown still picture:one type:wrong picture:typed key:Return failed still picture:refused \
+    type:secret key:Return
+  [ "$status" -eq 0 ]
+  [ "$(jq -rs 'map(.type) | join(" ")' "$REQUESTS")" = "create_session post_auth_message_response cancel_session create_session post_auth_message_response start_session" ]
+  [ "$(jq -cs 'last | .cmd' "$REQUESTS")" = '["/usr/lib/nova/nova-greeter-run","wayland-sessions/nova"]' ]
+  [ "$(jq -rs 'last | .env | join(" ")' "$REQUESTS")" = "XDG_SESSION_TYPE=wayland DESKTOP_SESSION=nova XDG_CURRENT_DESKTOP=Nova XDG_SESSION_DESKTOP=Nova" ]
+  [ "$(cat "$NOVA_LOGIN_STATE/greeter/last")" = "ada	wayland-sessions/nova	0" ]
+  # The password is nowhere but in what greetd was told.
+  fails grep -rqs secret "$SCRATCH/log" "$NOVA_LOGIN_STATE" "$XDG_RUNTIME_DIR"
+  fails grep -E 'WARN|ERROR|TypeError|ReferenceError' "$SCRATCH/log"
+}
+
+@test "several people and desktops: each in their own colours, the desktop chosen starts, and is remembered" {
+  people 'ada:1000:Ada Lovelace' 'bob:1001:Bob' 'eve:1002:Evelyn Boyd Granville-Hopper'
+  desktops Nova Plasma GNOME
+  screen 2880x1800 1.5
+  look ada catppuccin-latte
+  look bob gruvbox
+  printf 'eve\twayland-sessions/gnome\t0\nada\twayland-sessions/nova\t1\n' >"$NOVA_LOGIN_STATE/greeter/last"
+  export NOVA_GREETER_LAYOUTS=us,de
+  hands shown still picture:several key:Right still picture:several-next key:Left still \
+    click:Nova still picture:several-desktops click:Plasma type:secret key:Return
+  [ "$status" -eq 0 ]
+  [ "$(jq -rs 'last | .cmd[1]' "$REQUESTS")" = wayland-sessions/plasma ]
+  [ "$(tail -n 1 "$NOVA_LOGIN_STATE/greeter/last")" = "ada	wayland-sessions/plasma	1" ]
+  grep -qx 'switchxkblayout all 1' "$SCRATCH/hyprctl"
+}
+
+@test "a computer nobody has used Nova on yet, small" {
+  screen 1366x768 1
+  desktops Nova Plasma
+  hands shown still picture:first type:secret key:Return
+  [ "$status" -eq 0 ]
+}

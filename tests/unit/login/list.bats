@@ -1,0 +1,143 @@
+#!/usr/bin/env bats
+
+# What the login screen has to show (nova-greeter-list), and what each person's
+# session leaves there for it (src/login/theme.d/greeter).
+
+load ../test_helper
+
+setup() {
+  setup_scratch
+  export NOVA_LOGIN_STATE=$SCRATCH/state NOVA_LOGIN_DATA=$SCRATCH/local:$SCRATCH/data NOVA_LOGIN_ICONS=$SCRATCH/icons NOVA_PATH=$SCRATCH/share
+  wayland=$SCRATCH/data/wayland-sessions x11=$SCRATCH/data/xsessions
+  mkdir -p "$SCRATCH/bin" "$wayland" "$x11" "$NOVA_LOGIN_STATE"/{people/ada,greeter} "$NOVA_PATH/themes/catppuccin" "$NOVA_LOGIN_ICONS"
+  echo 'background = "#1e1e2e"' >"$NOVA_PATH/themes/catppuccin/colors.toml"
+  PATH=$SCRATCH/bin:$PATH
+  stub nova-login 'printf "ada:1000:Ada Lovelace\nbob:1001:bob\n"'
+  entry "$wayland/nova.desktop" 'Name=Nova' 'DesktopNames=Nova;Hyprland;' 'Exec=/usr/lib/nova/bin/nova-session-start'
+  entry "$wayland/plasma.desktop" 'Name=Plasma (Wayland)' 'DesktopNames=KDE' 'Exec=startplasma-wayland'
+}
+
+teardown() { teardown_scratch; }
+
+stub() { # name body
+  printf '#!/bin/bash\n%s\n' "$2" >"$SCRATCH/bin/$1"
+  chmod +x "$SCRATCH/bin/$1"
+}
+
+entry() { # file line...
+  local file=$1
+  shift
+  printf '%s\n' '[Desktop Entry]' "$@" >"$file"
+}
+
+list() { "$REPO_ROOT/src/login/nova-greeter-list" "$SCRATCH/looks"; }
+ask() { list | jq -r "$1"; }
+
+@test "the people, and the desktops with Nova first" {
+  entry "$wayland/gnome.desktop" 'Name=GNOME' 'Name[it]=GNOME Italiano' 'Exec=gnome-session' '[Desktop Action new]' 'Name=Other'
+  [ "$(ask '[.people[] | .id, .name] | join(" ")')" = "ada Ada Lovelace bob bob" ]
+  [ "$(ask '[.desktops[].name] | join(",")')" = "Nova,GNOME,Plasma" ]
+  [ "$(ask '.desktops[0].environment | join(" ")')" = "XDG_SESSION_TYPE=wayland DESKTOP_SESSION=nova XDG_CURRENT_DESKTOP=Nova:Hyprland XDG_SESSION_DESKTOP=Nova" ]
+  [ "$(ask .last)" = ada ]
+}
+
+@test "a desktop that cannot start is not offered" {
+  entry "$wayland/hidden.desktop" 'Name=Hidden' 'Exec=x' 'Hidden=true'
+  entry "$wayland/nodisplay.desktop" 'Name=NoDisplay' 'Exec=x' 'NoDisplay=true'
+  entry "$wayland/gone.desktop" 'Name=Gone' 'Exec=x' 'TryExec=not-installed-here'
+  entry "$wayland/noexec.desktop" 'Name=Nothing'
+  entry "$wayland/odd name;.desktop" 'Name=Odd' 'Exec=x'
+  [ "$(ask '[.desktops[].name] | join(",")')" = "Nova,Plasma" ]
+}
+
+@test "a desktop's own file in /usr/local comes before the package's" {
+  mkdir -p "$SCRATCH/local/wayland-sessions"
+  entry "$SCRATCH/local/wayland-sessions/plasma.desktop" 'Name=My Plasma' 'Exec=x'
+  [ "$(ask '[.desktops[].name] | join(",")')" = "Nova,My Plasma" ]
+}
+
+@test "X11's desktops are there only with startx, told from Wayland's of the same name" {
+  entry "$x11/plasmax11.desktop" 'Name=Plasma (X11)' 'Exec=startplasma-x11'
+  # Somebody's computer may have startx in /usr/bin; then this has nothing to show.
+  if ! command -v startx >/dev/null; then [ "$(ask '.desktops | length')" = 2 ]; fi
+  stub startx :
+  [ "$(ask '[.desktops[].name] | join(",")')" = "Nova,Plasma (Wayland),Plasma (X11)" ]
+  [ "$(ask '.desktops[2].environment[0]')" = XDG_SESSION_TYPE=x11 ]
+}
+
+@test "each person's last desktop and layout, and who was last" {
+  printf 'ada\twayland-sessions/plasma\t1\ngone\twayland-sessions/nova\t0\nbob\twayland-sessions/nova\t0\n' >"$NOVA_LOGIN_STATE/greeter/last"
+  [ "$(ask '.people[0] | "\(.desktop) \(.layout)"')" = "wayland-sessions/plasma 1" ]
+  [ "$(ask .last)" = bob ]
+  # An account removed since was the last: the one before it.
+  sed -i /^bob/d "$NOVA_LOGIN_STATE/greeter/last"
+  [ "$(ask .last)" = ada ]
+}
+
+@test "a desktop that ended as soon as it started is told, one that ran is not" {
+  touch "$NOVA_LOGIN_STATE/people/ada/started"
+  [ "$(ask '[.people[].ended] | join(" ")')" = "true false" ]
+  touch -d '1 minute ago' "$NOVA_LOGIN_STATE/people/ada/started"
+  [ "$(ask '[.people[].ended] | join(" ")')" = "false false" ]
+}
+
+@test "a look is a copy of plain files, never of what a link names" {
+  echo 'background = "#000000"' >"$NOVA_LOGIN_STATE/people/ada/colors.toml"
+  echo secret >"$SCRATCH/secret"
+  ln -s "$SCRATCH/secret" "$NOVA_LOGIN_STATE/people/ada/face"
+  mkfifo "$NOVA_LOGIN_STATE/people/ada/backdrop.ppm"
+  looked=$(list)
+  [ "$(cat "$SCRATCH/looks/ada/colors.toml")" = 'background = "#000000"' ]
+  [ ! -e "$SCRATCH/looks/ada/face" ]
+  [ ! -e "$SCRATCH/looks/ada/backdrop.ppm" ]
+  [ "$(jq -r '.people[0] | "\(.look) \(.face) \(.picture)"' <<<"$looked")" = "$SCRATCH/looks/ada  " ]
+}
+
+@test "who has never used Nova has the theme and the wallpaper it starts with" {
+  looked=$(list)
+  [ "$(jq -r '.people[1].picture' <<<"$looked")" = "$NOVA_PATH/wallpapers/catppuccin.jpg" ]
+  cmp "$SCRATCH/looks/bob/colors.toml" "$NOVA_PATH/themes/catppuccin/colors.toml"
+  [ -f "$REPO_ROOT/theme/palettes/catppuccin/colors.toml" ]
+}
+
+@test "the picture is the person's own, or else the one their other desktops use" {
+  echo theirs >"$NOVA_LOGIN_ICONS/bob"
+  echo old >"$NOVA_LOGIN_ICONS/ada"
+  echo mine >"$NOVA_LOGIN_STATE/people/ada/face"
+  [ "$(ask '.people[0].face')" = "$SCRATCH/looks/ada/face" ]
+  [ "$(ask '.people[1].face')" = "$NOVA_LOGIN_ICONS/bob" ]
+}
+
+# ----------------------------------------------------- a session's side
+
+look() {
+  export HOME=$SCRATCH/home XDG_STATE_HOME=$SCRATCH/home/.local/state
+  mkdir -p "$XDG_STATE_HOME/nova/current"
+  "$REPO_ROOT/src/login/theme.d/greeter" "$XDG_STATE_HOME/nova/current/theme"
+}
+
+@test "a session leaves its colours, its blurred wallpaper and its picture, for the login screen alone to read" {
+  theirs=$NOVA_LOGIN_STATE/people/$(id -un)
+  mkdir -p "$theirs" "$SCRATCH/home/.local/state/nova/current"
+  stub nova-theme 'echo "$*"'
+  echo P6 >"$SCRATCH/home/.local/state/nova/current/backdrop.ppm"
+  echo png >"$SCRATCH/home/.face"
+  look
+  [ "$(cat "$theirs/colors.toml")" = 'greeter-file colors.toml' ]
+  [ "$(cat "$theirs/shell.toml")" = 'greeter-file shell.toml' ]
+  [ "$(cat "$theirs/backdrop.ppm")" = P6 ]
+  [ "$(cat "$theirs/face")" = png ]
+  [ "$(stat -c %a "$theirs"/* | sort -u)" = 640 ]
+  # A wallpaper or a picture that has gone is gone there too, as is one a link names.
+  rm "$SCRATCH/home/.local/state/nova/current/backdrop.ppm" "$SCRATCH/home/.face"
+  echo secret >"$SCRATCH/secret"
+  ln -s "$SCRATCH/secret" "$SCRATCH/home/.face"
+  look
+  [ "$(ls -A "$theirs" | xargs)" = 'colors.toml shell.toml' ]
+}
+
+@test "without Nova's login screen a session leaves nothing" {
+  stub nova-theme 'echo "$*"'
+  look
+  [ "$(ls "$NOVA_LOGIN_STATE/people")" = ada ]
+}

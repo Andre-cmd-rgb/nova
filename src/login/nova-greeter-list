@@ -1,0 +1,114 @@
+#!/bin/bash
+
+# What the login screen shows, as JSON:
+#   {"people": [{"id", "name", "look", "picture", "face", "desktop", "layout", "ended"}],
+#    "desktops": [{"id", "name", "environment"}],
+#    "last": "<the id of who logged in last>"}
+# `desktop` and `layout` are what the person chose last, and `ended` whether that
+# desktop stopped as soon as it had started. `look` is a folder below <looks>,
+# copied there from what the person's own session left for the login screen
+# (src/login/theme.d/greeter): a copy is whole, a plain file, and cannot change.
+# Who has never used Nova has the theme it starts with, and `picture`, its
+# wallpaper.
+#
+#   nova-greeter-list <looks>
+
+set -uo pipefail
+
+looks=${1:?nova-greeter-list: a folder for the looks}
+state=${NOVA_LOGIN_STATE:-/var/lib/nova/login}
+share=${NOVA_PATH:-/usr/share/nova}
+first=catppuccin
+IFS=: read -ra data <<<"${NOVA_LOGIN_DATA:-/usr/local/share:/usr/share}"
+shopt -s nullglob
+
+# "desktop", its id ("wayland-sessions/plasma"), its name and its DesktopNames.
+desktops() {
+  local files=() dir id name names try
+  for dir in "${data[@]}"; do
+    files+=("$dir"/wayland-sessions/*.desktop)
+    # X11's need startx.
+    if command -v startx >/dev/null; then files+=("$dir"/xsessions/*.desktop); fi
+  done
+  ((${#files[@]})) || return 0
+  awk '
+    function done() {
+      if (id != "" && name != "" && starts && !hidden && !(id in seen)) {
+        seen[id] = 1
+        print id "\037" name "\037" names "\037" try
+      }
+    }
+    FNR == 1 {
+      done()
+      n = split(FILENAME, part, "/")
+      id = part[n - 1] "/" substr(part[n], 1, length(part[n]) - 8)
+      if (id !~ /^[a-z]+\/[A-Za-z0-9._-]+$/) id = ""
+      name = names = try = ""
+      starts = hidden = inside = 0
+    }
+    /^\[/ { inside = ($0 ~ /^\[Desktop Entry\]/); next }
+    !inside || !match($0, /^[A-Za-z]+[ \t]*=[ \t]*/) { next }
+    {
+      key = substr($0, 1, RLENGTH); sub(/[ \t]*=.*/, "", key)
+      value = substr($0, RLENGTH + 1); gsub(/[[:cntrl:]]|[ \t]+$/, "", value)
+      if (key == "Name") name = value
+      else if (key == "Exec") starts = (value != "")
+      else if (key == "TryExec") try = value
+      else if (key == "DesktopNames") names = value
+      else if ((key == "Hidden" || key == "NoDisplay") && value == "true") hidden = 1
+    }
+    END { done() }' "${files[@]}" |
+    while IFS=$'\037' read -r id name names try; do
+      [[ -z $try ]] || command -v -- "$try" >/dev/null || continue
+      printf 'desktop\t%s\t%s\t%s\n' "$id" "$name" "$names"
+    done
+}
+
+# "person", their account, name, look, its picture, their own, and whether their
+# desktop ended.
+people() {
+  local id name from to file picture face ended
+  while IFS=: read -r id _ name; do
+    from=$state/people/$id to=$looks/$id picture='' face='' ended=''
+    mkdir -p -- "$to"
+    for file in colors.toml shell.toml backdrop.ppm face; do
+      [[ -f $from/$file && ! -L $from/$file ]] || continue
+      timeout 2 head -c 20M -- "$from/$file" >"$to/$file" || rm -f -- "$to/$file"
+    done
+    if [[ ! -s $to/colors.toml ]]; then
+      cp -- "$share/themes/$first/colors.toml" "$to/colors.toml"
+      picture=$share/wallpapers/$first.jpg
+    fi
+    for file in "$to/face" "${NOVA_LOGIN_ICONS:-/var/lib/AccountsService/icons}/$id"; do
+      if [[ -s $file && -r $file ]]; then face=$file; break; fi
+    done
+    [[ -z $(find "$from/started" -newermt '-6 seconds' 2>/dev/null) ]] || ended=1
+    printf 'person\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$to" "$picture" "$face" "$ended"
+  done < <(nova-login people)
+}
+
+# "last", an account, its desktop and its layout, whoever logged in last last.
+chosen() { [[ ! -f $state/greeter/last ]] || sed 's/^/last\t/' "$state/greeter/last"; }
+
+{ desktops; people; chosen; } | jq -Rnc '
+  def rows($of): map(select(.[0] == $of));
+  [inputs | split("\t")] as $lines
+  | ($lines | rows("desktop")) as $desktops
+  | ($lines | rows("last")) as $last
+  # "Plasma (Wayland)" is just Plasma, unless there is a "Plasma (X11)" too.
+  | def short: sub(" \\((Wayland|X11)\\)$"; "") as $short
+      | if [$desktops[][2] | select(. == $short + " (Wayland)" or . == $short + " (X11)")] == [.] then $short else . end;
+  {
+    people: [$lines | rows("person")[] | .[1] as $id
+      | ([$last[] | select(.[1] == $id)] | last) as $chose
+      | { id: $id, name: .[2], look: .[3], picture: .[4], face: .[5], ended: (.[6] == "1"),
+          desktop: ($chose[2] // ""), layout: ($chose[3] // "0" | tonumber? // 0) }],
+    desktops: [$desktops[] | (.[3] | split(";") | map(select(. != "")) | join(":")) as $current
+      | { id: .[1], name: (.[2] | short),
+          environment: (["XDG_SESSION_TYPE=" + (if .[1] | startswith("x") then "x11" else "wayland" end),
+              "DESKTOP_SESSION=" + (.[1] | split("/")[1])]
+            + if $current == "" then [] else ["XDG_CURRENT_DESKTOP=" + $current, "XDG_SESSION_DESKTOP=" + ($current | split(":")[0])] end) }]
+      | sort_by(.id != "wayland-sessions/nova", (.name | ascii_downcase))
+  }
+  | [.people[].id] as $ids
+  | .last = ([$last[][1] | select(IN($ids[]))] | last // $ids[0] // "")'

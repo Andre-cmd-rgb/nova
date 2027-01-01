@@ -1,0 +1,39 @@
+#!/bin/bash
+
+# The login screen's copy of this person's look: their theme's colours, their
+# wallpaper as the lock screen shows it, and their picture. The login screen
+# runs as a user of its own, who cannot look into a home, and reads them from
+# the person's folder in /var/lib/nova/login/people, which `nova login on` and
+# nova-login.service make; without one there is nothing to do.
+#
+#   greeter <theme folder>      (nova-theme-apply)
+
+set -euo pipefail
+
+look=${NOVA_LOGIN_STATE:-/var/lib/nova/login}/people/$(id -un)
+[[ -d $look && -w $look ]] || exit 0
+state=${XDG_STATE_HOME:-$HOME/.local/state}/nova/current
+
+# <file>, as the command prints it; none where that fails or prints nothing.
+put() { # file command...
+  local new
+  new=$(mktemp "$look/.$1.XXXXXX")
+  if "${@:2}" >"$new" 2>/dev/null && [[ -s $new ]]; then
+    chmod 640 "$new"
+    mv -f -- "$new" "$look/$1"
+  else
+    rm -f -- "$new" "$look/$1"
+  fi
+}
+
+# A file that is one, not a link: a link an app left here could name a secret.
+plain() { dd if="$1" iflag=nofollow,nonblock bs=1M status=none; }
+
+# nova-theme makes the colours afresh from the palette: a theme's own files may
+# hold anything.
+put colors.toml nova-theme greeter-file colors.toml
+put shell.toml nova-theme greeter-file shell.toml
+put backdrop.ppm plain "$state/backdrop.ppm"
+face=$HOME/.face
+[[ -f $face && ! -L $face ]] || face=$HOME/.face.icon
+put face plain "$face"

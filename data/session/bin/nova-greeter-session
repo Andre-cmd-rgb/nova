@@ -1,108 +1,140 @@
 #!/bin/bash
 
-# nova:summary=Run the login greeter: Quickshell on a minimal Hyprland
-# nova:args=[--client]
+# nova:summary=Show Nova's login screen
 # nova:hidden=true
 
-# greetd's default_session runs this as the unprivileged `greeter` user after
-# every session but the boot autologin. It starts Hyprland with the greeter
-# config, whose start hook runs `nova-greeter-session --client`: the client runs
-# the Quickshell greeter, records how it ended and stops Hyprland, which hands
-# the seat back to greetd. If the greeter never got as far as showing itself,
-# agreety on the console takes over, so a broken greeter never locks anyone out.
+# greetd (src/login/nova-login.service) runs this on the first console as the
+# user `greeter`. It starts Hyprland, whose start hook runs this again with
+# --client for Quickshell and src/shell/greeter.qml, and is told through a pipe
+# how that goes. A login screen that shows nothing within ten seconds, or keeps
+# ending, makes room for a text login: nobody is locked out by a broken one.
 
 set -euo pipefail
 
+# greetd gives neither; the rest of the environment is PAM's.
+export PATH="$PATH:/usr/lib/nova/bin"
+if [[ -r /etc/locale.conf ]]; then set -a; . /etc/locale.conf; set +a; fi
+
 readonly share=${NOVA_PATH:-/usr/share/nova}
-readonly env_dir=${NOVA_UWSM_ENV_DIR:-/usr/share/uwsm/env.d}
-readonly greetd_config=${NOVA_GREETD_CONFIG:-/etc/greetd/config.toml}
-readonly session_cmd=(/usr/lib/nova/bin/nova-session-start)
-runtime=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/nova-greeter}
-status_file=$runtime/status
+readonly library=${NOVA_LIB:-/usr/lib/nova}
+readonly patience=${NOVA_GREETER_PATIENCE:-10}
+readonly runtime=${XDG_RUNTIME_DIR:-/nonexistent}/nova-greeter
+home=${NOVA_LOGIN_STATE:-/var/lib/nova/login}/greeter
+hyprland=''
 
-# The account to greet: the boot autologin user in greetd's config, which the
-# installer fills in.
-greeted_user() {
-  awk '
-    /^\[/ { section = $0 }
-    section == "[initial_session]" && /^[ \t]*user[ \t]*=/ {
-      sub(/^[^=]*=[ \t]*"?/, ""); sub(/"?[ \t]*$/, ""); print; exit
-    }' "$greetd_config" 2>/dev/null || true
+# greetd's own login prompt, then the person's shell; leaving it brings the
+# login screen back for another try. Without agreety greetd ends, and
+# nova-login.service starts the console's.
+text_login() { # what happened
+  printf '\e[?25h\e[H\e[2J%s\n%s\n\n' "Nova's login screen $1. 'journalctl -b -t nova-greeter' says why." \
+    "Log in here. 'nova login off' goes back to the login screen this computer had."
+  # shellcheck disable=SC2016 # the shell of whoever logs in
+  exec agreety --cmd '"$SHELL" -l'
 }
 
-client() {
-  local qs_pid ready=0 status=0
-  NOVA_GREETER_USER=$(greeted_user)
-  export NOVA_GREETER_USER
-  # Nobody to greet means no password field: the console can still log anyone in.
-  if [[ -z $NOVA_GREETER_USER ]]; then
-    echo failed >"$status_file"
-    pkill -TERM -u "$(id -u)" -x Hyprland || true
-    return 0
-  fi
-  export NOVA_THEME_DIR=/var/lib/nova/greeter
-  export NOVA_GREETER_READY=$runtime/ready
+# The next word from the pipe: "pid <n>" and "ended" of Hyprland, "ready" once
+# the login screen shows, "launched" or "failed" as it ends. "late" after
+# <seconds>.
+hear() { # [seconds]
+  read -r ${1:+-t "$1"} -u 3 word || word=late
+}
 
-  qs -p "$share/shell/greeter.qml" &
-  qs_pid=$!
-  # The greeter touches the ready file once its windows are up. A greeter that
-  # shows nothing within ten seconds is treated as broken.
-  for _ in {1..50}; do
-    [[ -e $NOVA_GREETER_READY ]] && { ready=1; break; }
-    kill -0 "$qs_pid" 2>/dev/null || break
-    sleep 0.2
+# Shows the login screen once. <outcome>: launched, shown (it was up, and is
+# gone), or nothing.
+show() { # the second to give up at
+  local word=''
+  outcome=''
+  while read -r -t 0.01 -u 3; do :; done
+  {
+    HYPRLAND_NO_SD_VARS=1 systemd-cat -t nova-greeter \
+      Hyprland --config "$share/greeter/hyprland.lua" </dev/null 3>&- &
+    echo "pid $!" >&3
+    wait $! || true
+    echo ended >&3
+  } &
+  while [[ $word != ended ]]; do
+    if [[ -n $outcome ]]; then hear; else hear "$((SECONDS < $1 ? $1 - SECONDS : 0)).01"; fi
+    case $word in
+      pid\ *) hyprland=${word#pid } ;;
+      ready) outcome=shown ;;
+      launched | failed | late)
+        [[ $word != launched ]] || outcome=launched
+        # greetd starts the desktop once all of this has ended.
+        kill -TERM "$hyprland" 2>/dev/null || true
+        word=''
+        while [[ $word != ended && $word != late ]]; do hear 2; done
+        [[ $word == ended ]] || kill -KILL "$hyprland" 2>/dev/null || true
+        break
+        ;;
+    esac
   done
-  if ((ready)); then
-    wait "$qs_pid" || status=$?
-  else
-    kill "$qs_pid" 2>/dev/null || true
-    wait "$qs_pid" 2>/dev/null || true
-    status=1
-  fi
-
-  # Quickshell exits 0 only after greetd accepted the session it launched.
-  if ((status == 0)); then echo launched >"$status_file"; else echo failed >"$status_file"; fi
-  pkill -TERM -u "$(id -u)" -x Hyprland || true
+  hyprland=''
 }
 
-console() {
-  exec agreety --cmd "env NOVA_LOGIN=password ${session_cmd[*]}"
-}
-
-# A session gets its machine's graphics environment from the hardware files
-# in uwsm's env.d. The greeter's Hyprland starts without uwsm, so it reads them
-# here: on the P1 that keeps it on the integrated GPU and off /dev/nvidia*.
-hardware_env() {
-  local file
-  for file in "$env_dir"/*-nova-*; do
-    if [[ -r $file ]]; then
-      # shellcheck disable=SC1090 # POSIX sh that checks the model itself
-      . "$file" || true
-    fi
-  done
+# What the person chose, kept as the last line of a file with a line for each.
+remember() {
+  local person
+  [[ -s $runtime/choice ]] || return 0
+  IFS=$'\t' read -r person _ <"$runtime/choice" || true
+  {
+    [[ ! -f $home/last ]] || awk -F'\t' -v person="$person" '$1 != person' "$home/last"
+    cat -- "$runtime/choice"
+  } >"$home/last.new"
+  mv -f -- "$home/last.new" "$home/last"
 }
 
 server() {
-  if [[ -z $runtime ]] || ! rm -rf "$runtime" || ! mkdir -m 700 "$runtime"; then
-    console
-  fi
-  hardware_env
-  # No desktop session in the greeter's user manager. Hyprland started outside
-  # systemd (as here, without uwsm) starts hyprland-session.target there, and
-  # with it graphical-session.target and every unit a session wants: on 12-04
-  # Nova's session guard ran as the greeter and ended it 16 s in, after every
-  # logout. Nova's units also refuse a system account (ConditionUser=!@system).
-  HYPRLAND_NO_SD_TARGET=1 Hyprland --config "$share/greeter/hyprland.lua" >"$runtime/hyprland.log" 2>&1 || true
+  local deadline since outcome stops=0
+  # `nova login off` while this login screen's session ran: greetd ends, and
+  # the other login screen starts.
+  [[ ! -e ${NOVA_ROOT:-}/run/systemd/system/nova-login.service ]] || exit 1
+  # Nothing blinks on the console before the screen is drawn, nor after.
+  printf '\e[?25l'
+  { rm -rf -- "$runtime" && mkdir -m 700 -- "$runtime" && mkfifo -- "$runtime/say"; } || text_login "could not start"
+  exec 3<>"$runtime/say"
+  trap '[[ -z $hyprland ]] || kill -TERM "$hyprland"; exit 143' TERM HUP INT
+  [[ -w $home ]] || { home=$runtime/home; mkdir -- "$home"; }
+  export HOME="$home" XDG_CACHE_HOME="$home/cache" XDG_CONFIG_HOME="$home/config" XDG_STATE_HOME="$home/state"
+  "$library/nova-greeter-list" "$runtime/looks" >"$runtime/greeter.json" || true
 
-  [[ $(cat "$status_file" 2>/dev/null || true) == launched ]] && exit 0
-  # The greeter never handed a session to greetd: log in on the console.
-  console
+  deadline=$((SECONDS + patience))
+  while true; do
+    since=$SECONDS
+    show "$deadline"
+    case $outcome in
+      launched)
+        remember || true
+        exit 0
+        ;;
+      shown)
+        # It was up, and its screen or Hyprland ended: again, with time of its
+        # own, unless it does so three times within a minute.
+        ((SECONDS - since < 60)) || stops=0
+        ((++stops < 3)) || text_login "keeps stopping"
+        deadline=$((SECONDS + patience))
+        ;;
+      *)
+        ((SECONDS < deadline)) || text_login "could not start"
+        sleep 1
+        ;;
+    esac
+  done
 }
 
-if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
-  case ${1:-} in
-    --client) client ;;
-    "") server ;;
-    *) echo "Usage: nova-greeter-session [--client]" >&2; exit 2 ;;
-  esac
-fi
+client() {
+  local said=failed
+  export NOVA_GREETER=$runtime
+  NOVA_THEME_DIR=$runtime/looks/$(jq -r '.last' "$runtime/greeter.json" 2>/dev/null || true)
+  export NOVA_THEME_DIR
+  # Quickshell exits cleanly only once greetd has taken the desktop to start.
+  # A crash is this script's to handle, not its reporter's window.
+  if QT_QPA_PLATFORM=wayland QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
+    quickshell --no-color --no-detailed-logs -p "$share/shell/greeter.qml"; then said=launched; fi
+  echo "$said" >"$runtime/say"
+}
+
+case ${1:-} in
+  --client) client ;;
+  "") server ;;
+  *) echo "Usage: nova-greeter-session [--client]" >&2; exit 2 ;;
+esac

@@ -1,0 +1,56 @@
+#!/usr/bin/python3
+"""A stand-in for greetd: its socket, and one account, ada, with the password
+"secret". Like PAM it takes a moment to refuse a wrong one.
+
+    greetd <socket> <log>
+
+Each request goes to <log> as a line of JSON.
+"""
+
+import json
+import socket
+import struct
+import sys
+import time
+
+server = socket.socket(socket.AF_UNIX)
+server.bind(sys.argv[1])
+server.listen(1)
+log = open(sys.argv[2], "a", buffering=1)
+
+
+def read(connection):
+    """One request, or None at its end."""
+    head = connection.recv(4, socket.MSG_WAITALL)
+    if len(head) < 4:
+        return None
+    return json.loads(connection.recv(struct.unpack("=i", head)[0], socket.MSG_WAITALL))
+
+
+def say(connection, **answer):
+    text = json.dumps(answer).encode()
+    connection.sendall(struct.pack("=i", len(text)) + text)
+
+
+while True:
+    connection, _ = server.accept()
+    user, asked = "", False
+    while (request := read(connection)) is not None:
+        print(json.dumps(request), file=log)
+        kind = request["type"]
+        if kind == "create_session":
+            user, asked = request["username"], True
+            say(connection, type="auth_message", auth_message_type="secret", auth_message="Password: ")
+        elif kind == "post_auth_message_response" and asked:
+            asked = False
+            if user == "ada" and request.get("response") == "secret":
+                say(connection, type="success")
+            else:
+                time.sleep(0.6)
+                say(connection, type="error", error_type="auth_error", description="pam_authenticate: AUTH_ERR")
+        elif kind == "start_session" and not asked:
+            say(connection, type="success")
+        elif kind == "cancel_session":
+            say(connection, type="success")
+        else:
+            say(connection, type="error", error_type="error", description="unexpected " + kind)

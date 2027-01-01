@@ -1,0 +1,151 @@
+#!/usr/bin/env bats
+
+# nova-greeter-session with stand-ins for Hyprland, Quickshell and agreety: it
+# hands over to the chosen desktop, tries again what stops, and where nothing
+# shows in time there is a text login. Nobody is locked out.
+
+load ../test_helper
+
+setup() {
+  setup_scratch
+  export NOVA_ROOT=$SCRATCH/root NOVA_LOGIN_STATE=$SCRATCH/state NOVA_LIB=$SCRATCH/lib NOVA_PATH=$SCRATCH/share
+  export NOVA_GREETER_PATIENCE=3
+  export greeter_session=$REPO_ROOT/data/session/bin/nova-greeter-session
+  mkdir -p "$SCRATCH/bin" "$NOVA_LIB" "$NOVA_LOGIN_STATE/greeter"
+  PATH=$SCRATCH/bin:$PATH
+  stub systemd-cat 'shift 2; exec "$@"'
+  # Hyprland runs its start hook, and stays until it is told to go.
+  stub Hyprland 'echo "$HYPRLAND_NO_SD_VARS $*" >>"$SCRATCH/hyprland"
+"$greeter_session" --client &
+trap "kill $! 2>/dev/null; exit 0" TERM
+while sleep 0.05; do :; done'
+  stub agreety 'echo "$*" >"$SCRATCH/agreety"'
+  stub nova-greeter-list 'echo "{\"last\":\"ada\"}"' "$NOVA_LIB"
+}
+
+teardown() {
+  pkill -f "$SCRATCH" 2>/dev/null || true
+  teardown_scratch
+}
+
+stub() { # name body [folder]
+  printf '#!/bin/bash\n%s\n' "$2" >"${3:-$SCRATCH/bin}/$1"
+  chmod +x "${3:-$SCRATCH/bin}/$1"
+}
+
+# A login screen that shows, and lets ada in to Plasma.
+lets_in='printf "ada\twayland-sessions/plasma\t1\n" >"$NOVA_GREETER/choice"
+echo "$NOVA_THEME_DIR" >"$SCRATCH/theme"
+echo ready >"$NOVA_GREETER/say"'
+
+@test "a login ends it cleanly, for greetd to start the desktop, and the choice is kept" {
+  printf 'bob\twayland-sessions/nova\t0\nada\twayland-sessions/nova\t0\n' >"$NOVA_LOGIN_STATE/greeter/last"
+  stub quickshell "$lets_in"
+  run timeout 20 "$greeter_session"
+  [ "$status" -eq 0 ]
+  [ ! -e "$SCRATCH/agreety" ]
+  # Last in the file, as the last to log in, and once.
+  [ "$(cat "$NOVA_LOGIN_STATE/greeter/last")" = "bob	wayland-sessions/nova	0
+ada	wayland-sessions/plasma	1" ]
+  # In the colours of who logged in last.
+  [[ $(cat "$SCRATCH/theme") == */looks/ada ]]
+  # No session of systemd's, whose units are the desktop's.
+  [ "$(cat "$SCRATCH/hyprland")" = "1 --config $NOVA_PATH/greeter/hyprland.lua" ]
+  [[ $output != *"Log in here"* ]]
+}
+
+@test "nothing on the screen in time: a text login, with a word on why" {
+  stub quickshell 'exec sleep 60'
+  SECONDS=0
+  run timeout 20 "$greeter_session"
+  [ "$status" -eq 0 ]
+  ((SECONDS < 10))
+  [ "$(cat "$SCRATCH/agreety")" = '--cmd "$SHELL" -l' ]
+  [[ $output == *"login screen could not start"*"journalctl -b -t nova-greeter"*"nova login off"* ]]
+}
+
+@test "no Hyprland, or one that will not start: a text login" {
+  stub Hyprland 'exit 1'
+  run timeout 20 "$greeter_session"
+  [ "$status" -eq 0 ]
+  [ -s "$SCRATCH/agreety" ]
+  rm "$SCRATCH/bin/Hyprland" "$SCRATCH/agreety"
+  stub systemd-cat 'exit 127'
+  run timeout 20 "$greeter_session"
+  [ "$status" -eq 0 ]
+  [ -s "$SCRATCH/agreety" ]
+}
+
+@test "a Hyprland that hangs is ended for the text login" {
+  stub Hyprland 'trap "" TERM; echo $$ >"$SCRATCH/pid"; while :; do sleep 0.1; done'
+  run timeout 20 "$greeter_session"
+  [ "$status" -eq 0 ]
+  [ -s "$SCRATCH/agreety" ]
+  fails running "$(cat "$SCRATCH/pid")"
+}
+
+@test "a login screen that stops comes back, and takes a login" {
+  stub quickshell "if [[ ! -e \$SCRATCH/once ]]; then touch \"\$SCRATCH/once\"; echo ready >\"\$NOVA_GREETER/say\"; sleep 0.3; exit 1; fi
+$lets_in"
+  run timeout 20 "$greeter_session"
+  [ "$status" -eq 0 ]
+  [ ! -e "$SCRATCH/agreety" ]
+  grep -q '^ada' "$NOVA_LOGIN_STATE/greeter/last"
+  [ "$(wc -l <"$SCRATCH/hyprland")" -eq 2 ]
+}
+
+@test "one that keeps stopping makes room for a text login" {
+  stub quickshell 'echo ready >"$NOVA_GREETER/say"; sleep 0.2; exit 1'
+  run timeout 30 "$greeter_session"
+  [ "$status" -eq 0 ]
+  [ -s "$SCRATCH/agreety" ]
+  [[ $output == *"login screen keeps stopping"* ]]
+  [ "$(wc -l <"$SCRATCH/hyprland")" -eq 3 ]
+}
+
+@test "after nova login off it ends at once, for the other login screen" {
+  mkdir -p "$NOVA_ROOT/run/systemd/system"
+  touch "$NOVA_ROOT/run/systemd/system/nova-login.service"
+  run timeout 20 "$greeter_session"
+  [ "$status" -eq 1 ]
+  [ ! -e "$SCRATCH/hyprland" ]
+  [ ! -e "$SCRATCH/agreety" ]
+}
+
+@test "ended by greetd, it takes its Hyprland along" {
+  stub quickshell 'echo ready >"$NOVA_GREETER/say"; exec sleep 60'
+  stub Hyprland 'echo $$ >"$SCRATCH/pid"
+"$greeter_session" --client &
+trap "kill $!; exit 0" TERM
+touch "$SCRATCH/up"
+while sleep 0.05; do :; done'
+  "$greeter_session" >/dev/null 3>&- &
+  for ((i = 0; i < 100; i++)); do [[ ! -e $SCRATCH/up ]] || break; sleep 0.05; done
+  sleep 0.3
+  kill -TERM $!
+  wait $! || true
+  for ((i = 0; i < 40; i++)); do running "$(cat "$SCRATCH/pid")" || break; sleep 0.05; done
+  fails running "$(cat "$SCRATCH/pid")"
+}
+
+@test "greetd's settings name files that are there, and log nobody in by itself" {
+  toml=$REPO_ROOT/data/session/greetd/config.toml
+  fails grep -q initial_session "$toml"
+  grep -qx 'command = "/usr/lib/nova/bin/nova-greeter-session"' "$toml"
+  for service in $(sed -n 's/^service = "\(.*\)"/\1/p' "$toml"); do
+    [ -f "$REPO_ROOT/data/session/pam.d/$service" ]
+  done
+}
+
+# Each account's login goes by the system's rules, faillock's among them, and no
+# account gets in without them.
+@test "a login goes through the system's own PAM stack, and the greeter's lets nobody in" {
+  pam=$REPO_ROOT/data/session/pam.d
+  for kind in auth account password session; do
+    grep -qE "^$kind +include +system-login\$" "$pam/nova-greeter"
+  done
+  fails grep -qE '^-?auth +(sufficient|\[)' "$pam/nova-greeter"
+  # Not there on every computer, and no error where it is not.
+  fails grep -E '^[a-z].*(gnome_keyring|kwallet)' "$pam/nova-greeter"
+  grep -qE '^password +required +pam_deny.so$' "$pam/nova-greeter-session"
+}

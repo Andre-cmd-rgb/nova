@@ -1,0 +1,188 @@
+#!/bin/bash
+
+# nova:summary=Use Nova's login screen, or the one this computer had before
+# nova:args=[on|off|status]
+
+# The computer's login screen is the unit that /etc/systemd/system/display-manager.service
+# links to. `on` points that link at nova-login.service and writes down every link
+# of the old one's in /var/lib/nova/login/before; `off` puts those back. The link
+# is replaced in one step, so there is no moment without a login screen, and the
+# session that is running is left alone.
+#
+# Two verbs are for Nova itself: `people` prints who can log in, a line each,
+# "<account>:<uid>:<name>"; `prepare` (nova-login.service, as root) makes the
+# folder where each of them keeps their look for the login screen, and the one
+# where the login screen keeps what they chose last.
+
+set -euo pipefail
+
+if ((EUID == 0)); then
+  export PATH=/usr/bin
+  for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done
+fi
+
+readonly root=${NOVA_ROOT:-} # a test's
+readonly unit=nova-login.service alias=display-manager.service
+readonly etc=$root/etc/systemd/system lib=$root/usr/lib/systemd/system runtime=$root/run/systemd/system
+readonly kept=$root/var/lib/nova/login
+
+die() { echo "nova login: $*" >&2; exit 1; }
+
+# What the login screen's link points to, as it is written; nothing without one.
+target() { readlink -- "$etc/$alias" || true; }
+
+is_on() { [[ $(target) == */"$unit" ]]; }
+
+# That unit as a person knows it: plasmalogin for .../plasmalogin.service.
+called() {
+  local name=${1##*/}
+  name=${name%.service}
+  echo "${name:-the text login}"
+}
+
+# Whether the unit a link points to is still installed.
+there() { if [[ $1 == /* ]]; then [[ -f $root$1 ]]; else [[ -n $1 && -f $etc/$1 ]]; fi; }
+
+put_link() { # name target
+  mkdir -p -- "$(dirname -- "$etc/$1")"
+  ln -sfn -- "$2" "$etc/$1.nova-new"
+  mv -fT -- "$etc/$1.nova-new" "$etc/$1"
+}
+
+# What the link <name> pointed to before; nothing where there was none.
+before() {
+  [[ ! -f $kept/before ]] || awk -F'\t' -v name="$1" '$1 == name { print $2 }' "$kept/before"
+}
+
+people() {
+  getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /\/(nologin|false)$/ {
+    name = $5
+    sub(/,.*/, "", name)
+    gsub(/[[:cntrl:]]/, "", name)
+    print $1 ":" $3 ":" (name == "" ? $1 : name)
+  }'
+}
+
+prepare() {
+  local everyone name uid folder owner=() greeter=()
+  if ((EUID == 0)); then greeter=(-o greeter -g greeter); fi
+  install -d -m 755 "$root/var/lib/nova" "$kept" "$kept/people"
+  install -d -m 700 "${greeter[@]}" "$kept/greeter"
+  everyone=$(people)
+  # Its person's to write, the login screen's to read, and nobody else's.
+  while IFS=: read -r name uid _; do
+    [[ -n $name ]] || continue
+    if ((EUID == 0)); then owner=(-o "$uid" -g greeter); fi
+    install -d -m 2750 "${owner[@]}" "$kept/people/$name"
+  done <<<"$everyone"
+  for folder in "$kept"/people/*/; do
+    name=$(basename -- "$folder")
+    [[ $'\n'$everyone == *$'\n'"$name:"* ]] || rm -rf -- "$folder"
+  done
+}
+
+turn_on() {
+  local was boot name
+  [[ -f $lib/$unit && -x $root/usr/bin/greetd ]] ||
+    die "greetd is missing, so nothing was changed. Install it (sudo pacman -S greetd) and try again."
+  [[ -L $etc/$alias || ! -e $etc/$alias ]] ||
+    die "$etc/$alias is a file of its own, so nothing was changed. Move it away and try again."
+  prepare
+  if ! is_on; then
+    was=$(target)
+    boot=$(readlink -- "$etc/default.target") || boot=''
+    {
+      # Some login screens have more links than the one every one has.
+      [[ -z $was ]] || find "$etc" -type l -printf '%P\t%l\n' |
+        awk -F'\t' -v unit="${was##*/}" '{ n = split($2, part, "/") } part[n] == unit'
+      # A computer that stops at a text login has no graphical login to show.
+      [[ -z $boot || $boot == */graphical.target ]] || printf 'default.target\t%s\n' "$boot"
+    } >"$kept/before.new"
+    mv -f -- "$kept/before.new" "$kept/before"
+    put_link "$alias" "/usr/lib/systemd/system/$unit"
+    while IFS=$'\t' read -r name _; do
+      case $name in
+        "$alias") ;;
+        default.target) put_link "$name" /usr/lib/systemd/system/graphical.target ;;
+        *) rm -f -- "$etc/$name" ;;
+      esac
+    done <"$kept/before"
+  fi
+  rm -f -- "$runtime/$unit"
+  systemctl daemon-reload || true
+  echo "Nova's login screen is on from the next start of this computer. 'nova login off' goes back to $(called "$(before "$alias")")."
+}
+
+turn_off() {
+  local was name to next=getty@tty1.service file
+  if is_on; then
+    was=$(before "$alias")
+    if [[ -n $was ]] && ! there "$was"; then
+      # Uninstalled since. Any other login screen is better than none.
+      was=''
+      for file in "$lib"/*.service; do
+        [[ $file != "$lib/$unit" ]] && grep -qE '^Alias=(.* )?display-manager\.service' "$file" || continue
+        was=${file#"$root"}
+        break
+      done
+    fi
+    if [[ -n $was ]]; then
+      next=$alias
+      put_link "$alias" "$was"
+    else
+      rm -f -- "$etc/$alias"
+    fi
+    if [[ -f $kept/before ]]; then
+      while IFS=$'\t' read -r name to; do
+        [[ $name != "$alias" ]] || continue
+        if [[ $name == default.target ]] || there "$to"; then put_link "$name" "$to"; fi
+      done <"$kept/before"
+    fi
+    # The session running now may have come from this login screen. Once it
+    # ends, the other one takes over, even if Nova and this unit were removed
+    # meanwhile: the copy made here lasts until the computer restarts, and
+    # where it is, nova-greeter-session ends at once.
+    if systemctl is-active --quiet "$unit"; then
+      mkdir -p -- "$runtime"
+      sed -e '/^ExecStartPre=/d' -e '/^Restart/d' -e "s/^OnFailure=.*/OnFailure=$next/" "$lib/$unit" >"$runtime/$unit"
+    fi
+    systemctl daemon-reload || true
+  fi
+  rm -rf -- "$kept"
+  rmdir -- "$root/var/lib/nova" 2>/dev/null || true
+  status
+}
+
+status() {
+  if is_on; then
+    echo "on (before: $(called "$(before "$alias")"))"
+  else
+    echo "off ($(called "$(target)"))"
+  fi
+}
+
+# Runs <verb> as root, through polkit, which asks on screen or in the
+# terminal; false where this is root already.
+by_root() { # verb
+  ((EUID != 0)) && [[ -z $root ]] || return 1
+  pkexec /usr/lib/nova/bin/nova-login "$1" || exit 1
+}
+
+case ${1:-status} in
+  on)
+    if by_root on; then
+      # This person's look as it is now. From here on it follows their theme.
+      /usr/lib/nova/theme.d/greeter "${XDG_STATE_HOME:-$HOME/.local/state}/nova/current/theme" || true
+    else
+      turn_on
+    fi
+    ;;
+  off) by_root off || turn_off ;;
+  status) status ;;
+  people) people ;;
+  prepare) prepare ;;
+  *)
+    echo "Usage: nova login [on|off|status]" >&2
+    exit 2
+    ;;
+esac

@@ -1,0 +1,184 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Services.Greetd
+import Quickshell.Services.UPower
+import Quickshell.Wayland
+import qs.Commons
+import qs.Commons as Commons
+import "../../Commons/IdleTimes.js" as IdleTimes
+
+// The login screen: on every display the lock screen's view, with who can log
+// in, which desktop to start, and the computer's own controls around it.
+//
+// nova-greeter-session runs it, and gives it a folder (NOVA_GREETER) with
+// greeter.json, what there is to show (src/login/nova-greeter-list), and a pipe,
+// `say`, for the word that it shows. What the person chose goes to `choice`
+// there. It ends cleanly only once greetd has taken a desktop to start.
+Scope {
+  id: root
+
+  readonly property string folder: Quickshell.env("NOVA_GREETER") || ""
+  property var greetd: Greetd
+
+  readonly property var people: found.people || []
+  readonly property var desktops: found.desktops || []
+  property var found: ({})
+
+  property var person: null
+  property var desktop: null
+
+  // The field as typed, and why a power button did nothing.
+  property string typed: ""
+  property string trouble: ""
+  readonly property bool checking: login.checking
+  readonly property string failure: login.failure || trouble
+  // On the way out: the screen goes black, as the desktop will begin.
+  property bool leaving: false
+
+  readonly property alias layouts: keyboards
+
+  function pick(chosen) {
+    if (!chosen || checking || leaving) return
+    // Color read the first one's as it was made (NOVA_THEME_DIR).
+    if (person && person !== chosen) {
+      Commons.Color.loadColors(read(chosen.look + "/colors.toml"))
+      Commons.Color.loadShell(read(chosen.look + "/shell.toml"))
+    }
+    person = chosen
+    typed = ""
+    desktop = desktops.find(known => known.id === chosen.desktop) || desktops[0] || null
+    keyboards.use(chosen.layout)
+    login.failure = chosen.ended && desktop ? desktop.name + " stopped as soon as it started" : ""
+    trouble = ""
+  }
+
+  function enter(password) {
+    if (!person || !desktop || leaving) return
+    trouble = ""
+    login.enter(person.id, password)
+  }
+
+  function seen() {
+    login.failure = ""
+    trouble = ""
+  }
+
+  // Sleep, restart or shut down, as systemctl calls them.
+  function power(verb, label) {
+    if (checking || systemctl.running) return
+    trouble = ""
+    systemctl.label = label
+    systemctl.command = ["systemctl", verb]
+    systemctl.running = true
+    leaving = verb !== "suspend"
+  }
+
+  // The first frame is up: nova-greeter-session stops counting the seconds.
+  function drawn() {
+    if (told || folder === "") return
+    told = true
+    Quickshell.execDetached(["sh", "-c", 'echo ready >"$1/say"', "sh", folder])
+  }
+  property bool told: false
+
+  function read(path) {
+    file.path = path
+    const text = file.text()
+    file.path = ""
+    return text
+  }
+
+  FileView {
+    id: file
+    blockLoading: true
+    printErrors: false
+  }
+
+  FileView {
+    id: choice
+    path: root.folder ? root.folder + "/choice" : ""
+    preload: false
+    blockWrites: true
+    atomicWrites: false
+  }
+
+  Login {
+    id: login
+    greetd: root.greetd
+
+    onWelcome: {
+      choice.setText([root.person.id, root.desktop.id, keyboards.at].join("\t") + "\n")
+      root.leaving = true
+      start(["/usr/lib/nova/nova-greeter-run", root.desktop.id], root.desktop.environment)
+    }
+    onStarted: gone.start()
+    onFailureChanged: if (failure !== "") root.leaving = false
+  }
+
+  // The fade to black, and then the desktop's turn.
+  Timer {
+    id: gone
+    interval: Style.motion.quick
+    onTriggered: Qt.quit()
+  }
+
+  Layouts { id: keyboards }
+
+  Process {
+    id: systemctl
+    property string label: ""
+    onExited: code => {
+      if (code === 0) return
+      root.leaving = false
+      root.trouble = label + " did not work"
+    }
+  }
+
+  // The displays go dark as they do under the lock, and a laptop nobody logs in
+  // to goes to sleep rather than flat. Any key or move brings them back.
+  component Idle: IdleMonitor {
+    property var act
+    onIsIdleChanged: if (isIdle) Quickshell.execDetached(act)
+  }
+  readonly property var dark: ["hyprctl", "dispatch", 'hl.dsp.dpms({ action = "disable" })']
+  Idle { act: root.dark; enabled: !UPower.onBattery; timeout: IdleTimes.screenOff({}, false) }
+  Idle { act: root.dark; enabled: UPower.onBattery; timeout: IdleTimes.screenOff({}, true) }
+  Idle { act: ["systemctl", "suspend"]; enabled: UPower.onBattery; timeout: 900 }
+
+  Variants {
+    model: Quickshell.screens
+
+    PanelWindow {
+      required property ShellScreen modelData
+
+      screen: modelData
+      anchors { left: true; right: true; top: true; bottom: true }
+      exclusionMode: ExclusionMode.Ignore
+      // As Hyprland's own screen before it; the view fades in over it.
+      color: "black"
+      WlrLayershell.namespace: "nova-greeter"
+      WlrLayershell.layer: WlrLayer.Overlay
+      WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+
+      GreeterView {
+        anchors.fill: parent
+        greeter: root
+        onDrawn: root.drawn()
+      }
+    }
+  }
+
+  Component.onCompleted: {
+    try {
+      found = JSON.parse(read(folder + "/greeter.json"))
+    } catch (e) {
+      console.warn("greeter: nothing to show in", folder)
+    }
+    pick(people.find(known => known.id === found.last) || people[0])
+    // Nobody to log in, or nothing to start: a text login can do more.
+    if (!person || !desktop) Qt.exit(1)
+    // No display yet: nothing will be drawn, and nothing is wrong.
+    else if (Quickshell.screens.length === 0) drawn()
+  }
+}

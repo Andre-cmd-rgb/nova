@@ -1,0 +1,59 @@
+#!/bin/bash
+
+# Starts the desktop chosen on the login screen, as the person who logged in:
+#
+#   nova-greeter-run wayland-sessions/plasma
+#
+# greetd runs it with PAM's environment alone, so what the person's login shell
+# sets is read here, as other login screens do. What the desktop prints goes to
+# the journal (journalctl -t plasma), so the console stays black.
+
+set -uo pipefail
+
+id=${1:?nova-greeter-run: which desktop}
+name=${id#*/}
+IFS=: read -ra data <<<"${NOVA_LOGIN_DATA:-/usr/local/share:/usr/share}"
+entry=''
+for dir in "${data[@]}"; do
+  if [[ -f $dir/$id.desktop ]]; then entry=$dir/$id.desktop; break; fi
+done
+line=$(awk '/^\[/ { inside = ($0 ~ /^\[Desktop Entry\]/) }
+  inside && !found && sub(/^Exec[ \t]*=[ \t]*/, "") { print; found = 1 }' "${entry:-/dev/null}")
+[[ -n $line ]] || { echo "nova-greeter-run: no desktop '$id'" >&2; exit 1; }
+# An entry quotes its words as a shell does; its %-codes name files, of which
+# a desktop has none. Entries are the system's, as is what they run.
+line=$(sed -E 's/%[A-Za-z]//g; s/%%/%/g' <<<"$line")
+eval "command=($line)"
+
+# The login screen looks at how long ago this was: a desktop that ends as soon
+# as it has started is one it tells about.
+mark=${NOVA_LOGIN_STATE:-/var/lib/nova/login}/people/$(id -un)
+if [[ -w $mark ]]; then : >"$mark/started"; fi
+
+profile() {
+  local file
+  set +u
+  for file in /etc/profile "$HOME/.profile"; do
+    # shellcheck disable=SC1090 # the system's and the person's own
+    if [[ -r $file ]]; then . "$file"; fi
+  done
+}
+
+# uwsm reads the login shell's settings for Nova itself.
+if [[ $name == nova ]]; then
+  profile
+  exec "${command[@]}"
+fi
+
+[[ $id != xsessions/* ]] || command=(startx /usr/bin/env "${command[@]}")
+shell=()
+case ${SHELL##*/} in
+  bash | zsh) shell=("$SHELL" --login -c 'exec "$@"' "$SHELL") ;;
+  fish)
+    profile
+    # shellcheck disable=SC2016 # fish's own
+    shell=("$SHELL" --login -c 'exec env $argv')
+    ;;
+  *) profile ;;
+esac
+exec systemd-cat -t "$name" "${shell[@]}" "${command[@]}"
