@@ -425,6 +425,13 @@ function byStart(a, b) {
   return String(a.item.title).localeCompare(String(b.item.title))
 }
 
+// When the time of an item that starts at <start> ends: as long after as its
+// own, and for an all-day one as many days, as a day the clocks change on is
+// an hour shorter or longer.
+function endOf(item, start) {
+  return item.allDay ? addDays(start, daysBetween(item.start, item.end)) : start + (item.end - item.start)
+}
+
 // Every occurrence between <from> and <to>: events, the times a series
 // falls on (one moved on its own in its place), and dated tasks on their day.
 function occurrences(list, from, to) {
@@ -449,7 +456,7 @@ function occurrences(list, from, to) {
     var starts = expand(item, from, to)
     for (var i = 0; i < starts.length; i++) {
       if (moved[item.calendar + "\n" + item.uid + "@" + starts[i]]) continue
-      out.push({ item: item, uid: item.uid, start: starts[i], end: starts[i] + (item.end - item.start), instance: starts[i], recurring: item.rrule !== null || item.rdates.length > 0 })
+      out.push({ item: item, uid: item.uid, start: starts[i], end: endOf(item, starts[i]), instance: starts[i], recurring: item.rrule !== null || item.rdates.length > 0 })
     }
   })
   return out.sort(byStart)
@@ -795,7 +802,9 @@ function setReminder(c, offset) {
 // another program wrote it in, unless <rezone> asks for this computer's;
 // one changed is written in the system's.
 function setTimes(c, start, end, allDay, zone, zones, rezone) {
-  end = allDay ? Math.max(end, addDays(dayStart(start), 1)) : Math.max(end, start)
+  // An all-day end is the midnight nearest: one of days the clocks change on,
+  // moved with its start, is an hour off it.
+  end = allDay ? Math.max(dayStart(end + 12 * HOUR), addDays(dayStart(start), 1)) : Math.max(end, start)
   var was = Ical.parseTime(Ical.prop(c, "DTSTART"), zones)
   var sameStart = was !== null && was.time === start && was.allDay === allDay && !rezone
   if (!sameStart) Ical.setTime(c, "DTSTART", start, allDay, zone)
