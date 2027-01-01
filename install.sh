@@ -299,7 +299,7 @@ no_repository() {
 # One pacman run, as two: the download, which may be stopped, and then the
 # installation, which no Ctrl+C or closed window reaches.
 transaction() { # percent from, to, pacman's operation and targets
-  local from=$1 to=$2 size count start line now mid cache
+  local from=$1 to=$2 size count start line now mid cache keyrings
   shift 2
   mid=$((from + (to - from) * 2 / 3))
   cache=$(pacman-conf CacheDir | sed -n 1p)
@@ -310,21 +310,15 @@ transaction() { # percent from, to, pacman's operation and targets
   rm "$state/sizes"
   ((count)) || return 0
 
-  doing='downloading'
-  start=$(megabytes "$cache") line=$(wc -l <"$log")
-  pacman "$@" --noconfirm --downloadonly &
-  job=$!
-  while kill -0 "$job" 2>/dev/null; do
-    now=$(($(megabytes "$cache") - start))
-    ((now <= size)) || now=$size
-    if (($(since "$line" 'checking ') > 0)); then
-      show "$mid" 'Checking the packages'
-    elif ((size > 0)); then
-      show $((from + (mid - from) * now / size)) "Downloading, $now of $size MB"
-    fi
-    sleep 0.5 || true
-  done
-  wait "$job"
+  if ! download "$@"; then
+    # One not updated for months does not know the packagers' newer keys.
+    (($(since "$line" 'error: .*(signature|invalid or corrupted|required key)') > 0)) || return 1
+    doing="fetching the packagers' new keys"
+    show "$from" "Fetching the packagers' new keys"
+    mapfile -t keyrings < <(pacman -Qq archlinux-keyring cachyos-keyring)
+    pacman -S --noconfirm --needed "${keyrings[@]}"
+    download "$@"
+  fi
 
   doing='installing'
   line=$(wc -l <"$log")
@@ -347,6 +341,24 @@ transaction() { # percent from, to, pacman's operation and targets
   wait "$job"
   job=''
   trap interrupted INT TERM HUP
+}
+
+download() { # as transaction, whose numbers it goes by
+  doing='downloading'
+  start=$(megabytes "$cache") line=$(wc -l <"$log")
+  pacman "$@" --noconfirm --downloadonly &
+  job=$!
+  while kill -0 "$job" 2>/dev/null; do
+    now=$(($(megabytes "$cache") - start))
+    ((now <= size)) || now=$size
+    if (($(since "$line" 'checking ') > 0)); then
+      show "$mid" 'Checking the packages'
+    elif ((size > 0)); then
+      show $((from + (mid - from) * now / size)) "Downloading, $now of $size MB"
+    fi
+    sleep 0.5 || true
+  done
+  wait "$job"
 }
 
 # How many lines of the log begin so, after this one.

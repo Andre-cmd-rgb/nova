@@ -162,6 +162,25 @@ transaction_alone() { # command in front...
   [ "$(tail -n 1 "$SCRATCH/log")" = well ]
 }
 
+@test "packagers' keys newer than the computer's are fetched, and it goes on" {
+  stub pacman 'echo "pacman $*" >>"$CALLS"
+    case "$*" in
+      *--print*) echo 1000000 ;;
+      -Qq*) printf "%s\n" archlinux-keyring cachyos-keyring ;;
+      -S\ *) : >"$SCRATCH/keys" ;;
+      *--downloadonly*) [[ -e $SCRATCH/keys ]] || { echo "error: bash: signature from \"A <a@b.c>\" is unknown trust"; exit 1; } ;;
+    esac'
+  transaction_alone env
+  [ "$(tail -n 1 "$SCRATCH/log")" = well ]
+  grep -qx 'pacman -S --noconfirm --needed archlinux-keyring cachyos-keyring' "$CALLS"
+  # Any other failure is one.
+  rm "$SCRATCH/keys"
+  sed -i 's/signature from.*unknown trust/failed retrieving file/' "$SCRATCH/bin/pacman"
+  run transaction_alone env
+  [ "$status" -ne 0 ]
+  [ ! -e "$SCRATCH/keys" ]
+}
+
 @test "into a file, each step is a line, once" {
   live='' at=''
   run eval 'progress 1 "Downloading, 1 of 9 MB"; progress 2 "Downloading, 2 of 9 MB"; progress 50 Finishing'
