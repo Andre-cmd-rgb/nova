@@ -94,7 +94,7 @@ crashing_shell() { # starts it crashes at, from the first; then it exits cleanly
 echo started >>"\$CALLS"
 [[ \$(wc -l <"\$CALLS") -gt $1 ]] || exit 139
 STUB
-  printf '#!/bin/sh\nexit 0\n' >"$SCRATCH/bin/hyprctl"
+  printf '#!/bin/sh\necho "$*" >>"$SCRATCH/hyprctl"\n' >"$SCRATCH/bin/hyprctl"
   printf '#!/bin/sh\nexit 0\n' >"$SCRATCH/bin/sleep"
   chmod +x "$SCRATCH/bin/sleep"
 }
@@ -106,6 +106,8 @@ STUB
   [ "$(wc -l <"$CALLS")" -eq 6 ]
   [ "$(grep -c 'status 139; relaunching' "$SCRATCH/logged")" -eq 5 ]
   [ "$(tail -n 1 "$SCRATCH/logged")" = "-t nova-shell Giving up on the Nova shell after 6 relaunches in under a minute." ]
+  # And the person in front of the empty screen hears of it, from Hyprland.
+  [[ $(tail -n 1 "$SCRATCH/hyprctl") == "notify 3 3600000 0 "*"Super + Return opens a terminal: run nova doctor there." ]]
 }
 
 @test "under the lock it is never given up on, and started every ten seconds: nothing else can open the lock" {

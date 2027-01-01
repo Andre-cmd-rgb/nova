@@ -57,6 +57,19 @@ teardown() { teardown_scratch; }
   fails grep -qE -- '-S(y|u)' "$CALLS"
 }
 
+@test "a package that was cut off while it was unpacked: the system's update first, which mends it" {
+  mkdir -p "$SCRATCH/db/local/gimp-3.0-1"
+  run "$APPLY" install gimp
+  [ "$status" -eq 3 ]
+  touch "$SCRATCH/db/local/gimp-3.0-1/desc"
+  run "$APPLY" install gimp
+  [ "$status" -eq 3 ]
+  [ ! -s "$CALLS" ]
+  echo x >"$SCRATCH/db/local/gimp-3.0-1/desc"
+  run "$APPLY" install gimp
+  [ "$status" -eq 0 ]
+}
+
 @test "install: how much has arrived, and not what an old download left" {
   echo 1.3 >"$SCRATCH/slow"
   mkdir "$SCRATCH/cache/download-old"

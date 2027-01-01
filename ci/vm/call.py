@@ -13,15 +13,15 @@ from vm import Failed
 HOME = f"/home/{USER}"
 HERE = __import__("pathlib").Path(__file__).resolve().parent / "call"
 
-# The moving thing that is shared.
-CLOCK = "foot -T Timetable -a timetable sh -c 'while :; do date +%H:%M:%S.%N; sleep 0.1; done'"
-
 
 def stage(vm, *more):
-    vm.run(f"pacman -S --noconfirm --needed {' '.join(more)}", 300)
+    if more:
+        vm.run(f"pacman -S --noconfirm --needed {' '.join(more)}", 300)
     vm.run("modprobe vivid n_devs=1 node_types=0x1")
     for name in ("server.py", "index.html", "sharer.py"):
         put(vm, f"call/{name}", (HERE / name).read_text())
+    put(vm, "call/clock.sh", "exec foot -T Timetable -a timetable sh -c 'while :; do printf \"\\r%s\" \"$(date +%T.%N)\"; sleep 0.1; done'\n")
+    put(vm, ".config/chromium-flags.conf", "--disable-gpu\n--no-first-run\n--enable-logging=stderr\n")
     for name in ("Recorder", "Meeting"):
         put(vm, f".local/share/applications/com.example.{name}.desktop", f"[Desktop Entry]\nType=Application\nName={name}\nExec=true\nIcon=camera-web\n")
     vm.run(f"chown -R {USER}:{USER} {HOME}")
@@ -43,7 +43,7 @@ def kept(vm):
 
 
 def clock(vm):
-    vm.me(f"systemd-run --user --quiet --unit=clock {CLOCK}")
+    vm.me("systemd-run --user --quiet --collect --unit=clock bash ~/call/clock.sh")
     opened(vm, "Timetable")
     time.sleep(1)
 
@@ -72,6 +72,7 @@ def got(vm, name, what):
 
 def seen(vm, name, title):
     """What the others in the call see, beside the pictures of the screen."""
+    vm.text("shares.json", vm.run("cat /run/user/1000/nova/shares", check=False))
     vm.run(f"rm -f {HOME}/call/{name}.said.ppm; pkill -USR1 -f '[s]harer.py {HOME}/call/{name}.said'", check=False)
     if not vm.ok(f"for i in $(seq 30); do test -s {HOME}/call/{name}.said.ppm && break; sleep 0.1; done; cp {HOME}/call/{name}.said.ppm /run/vm/seen.ppm"):
         vm.check(f"{title}: something is seen", "nothing arrived")
@@ -104,28 +105,32 @@ def grey(file):
 def whole_screen(vm):
     clock(vm)
     sharer(vm, "whole", persist=2, token=f"{HOME}/call/token")
-    vm.shot("picker")
+    vm.shot("picker", still=False)
+    vm.click_on("share it again")
+    vm.shot("picker, to be shared again", still=False)
     yes(vm)
-    vm.shot("whole screen shared")
+    vm.shot("whole screen shared", still=False)
     seen(vm, "whole", "whole screen")
     vm.check("the whole screen moves", "" if flow(vm, "whole") > 3 else str(heard(vm, "whole")[-3:]))
     vm.text("pw-dump.json", vm.me("pw-dump", check=False))
     vm.move(1821, 13)
     time.sleep(1.5)
-    vm.shot("the light of a share pointed at")
+    vm.shot("the light of a share pointed at", still=False)
     vm.move(900, 700)
     vm.me("notify-send -a Chat 'Mira' 'Are you free tonight?'")
-    vm.shot("a message while sharing")
+    time.sleep(1)
+    vm.shot("a message while sharing", still=False)
     seen(vm, "whole", "a message while sharing")
     vm.press("Terminal", 2)
     vm.type("pkexec true\n")
     time.sleep(2)
     vm.type("lant")
-    vm.shot("a password while sharing")
+    time.sleep(1)
+    vm.shot("a password while sharing", still=False)
     seen(vm, "whole", "a password while sharing")
     vm.key("escape", 1)
     end(vm, "whole")
-    vm.shot("the share ended")
+    vm.shot("the share ended", still=False)
 
 
 def again(vm):
@@ -141,11 +146,11 @@ def again(vm):
 def window(vm):
     clock(vm)
     sharer(vm, "window", types=2)
-    vm.shot("picker for an app that takes windows")
+    vm.shot("picker for an app that takes windows", still=False)
     vm.click_on("Timetable")
-    vm.shot("a window picked")
+    vm.shot("a window picked", still=False)
     yes(vm)
-    vm.shot("a window shared")
+    vm.shot("a window shared", still=False)
     seen(vm, "window", "a window")
     rates = {"on its workspace": flow(vm, "window")}
     vm.key("super+3", 1)
@@ -209,10 +214,10 @@ def region(vm):
     sharer(vm, "region")
     vm.click_on("Part of the")
     yes(vm, 1.5)
-    vm.shot("drawing an area")
+    vm.shot("drawing an area", still=False)
     vm.drag(300, 200, 900, 600)
     time.sleep(3)
-    vm.shot("an area shared")
+    vm.shot("an area shared", still=False)
     seen(vm, "region", "an area")
     vm.check("an area moves", "" if flow(vm, "region") > 3 else str(heard(vm, "region")[-3:]))
     end(vm, "region")
@@ -231,12 +236,12 @@ def gives_up(vm):
 
 def no(vm):
     """One app is told no; another asks."""
-    time.sleep(32)
     sharer(vm, "no")
+    time.sleep(1)
     vm.key("escape", 1)
     vm.check("escape is a no", "" if [line for line in heard(vm, "no") if line.get("answer")] else str(heard(vm, "no")))
     sharer(vm, "other", app="Meeting")
-    vm.shot("another app asks after a no")
+    vm.shot("another app asks after a no", still=False)
     yes(vm)
     vm.check("another app is not refused for it", "" if got(vm, "other", "frames") else str(heard(vm, "other")))
     end(vm, "other")

@@ -9,65 +9,86 @@
 //! Nothing printed is a cancel. Without a Nova shell to ask on, Hyprland's own
 //! picker asks.
 //!
-//! After a no, every request is refused for half a minute, with no card: the
-//! card takes the keys, so an app that asked over and over would keep them.
-//! xdph does not say which app asks, so one app's no has every app wait.
+//! xdph says neither which app asks nor for what; nova-sessiond, which the app
+//! asks first (screencast.rs), does, and is told what was chosen.
 
 use std::collections::BTreeMap;
-use std::fs;
+use std::ffi::c_int;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
-use crate::common::{retry_busy, write_atomically, Context};
+use crate::common::{retry_busy, Context};
 use crate::idle::one_line;
 use crate::prompt::{Ask, Choice, Dialog, Glyph, Toggle};
-use crate::{apps, hypr};
+use crate::{apps, hypr, screencast};
 use nova_sd::json::{self, Json};
+use nova_sd::{Bus, Value};
 
-/// How long every request is refused, with no card, after a no.
-const COOL: Duration = Duration::from_secs(30);
+/// How long nova-sessiond is waited for.
+const PATIENCE: Duration = Duration::from_secs(3);
 
-/// In Nova's runtime folder: its time is the last no's.
-const SAID_NO: &str = "share-said-no";
+/// The kinds an app takes, as the desktop portal numbers them.
+const SCREEN: u32 = 1;
+const WINDOW: u32 = 2;
+const PART: u32 = 4;
 
-/// When the card was last said no to, kept as a file's time, since each
-/// request is a run of its own; and how long requests are refused after.
-struct Refusals {
-    path: PathBuf,
-    cool: Duration,
+extern "C" {
+    fn setpgid(pid: c_int, group: c_int) -> c_int;
 }
 
-impl Refusals {
-    fn new(runtime: &Path, cool: Duration) -> Refusals {
-        Refusals {
-            path: runtime.join(SAID_NO),
-            cool,
+/// Who asks, by nova-sessiond.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asker {
+    /// The app's name, or "" for one that is not known.
+    pub name: String,
+    pub kinds: u32,
+    /// Whether it would share the same again without asking.
+    pub again: bool,
+    /// It is not to be asked for: the app gave up, or was told no too often.
+    pub refused: bool,
+}
+
+/// What is offered where nobody says who asks.
+impl Default for Asker {
+    fn default() -> Asker {
+        Asker {
+            name: String::new(),
+            kinds: SCREEN | WINDOW | PART,
+            again: true,
+            refused: false,
         }
     }
+}
 
-    /// Whether a no came less than <cool> ago. One whose time is ahead of
-    /// the clock (the clock set back) does not count.
-    fn cooling(&self) -> bool {
-        fs::symlink_metadata(&self.path)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|at| SystemTime::now().duration_since(at).ok())
-            .is_some_and(|since| since < self.cool)
-    }
-
-    fn said_no(&self) {
-        let _ = write_atomically(&self.path, "");
+impl Asker {
+    /// The app xdph runs this program for.
+    fn now(bus: &Bus) -> Option<Asker> {
+        let me = [Value::Uint32(std::process::id())];
+        let said = ours(bus, "Asking", &me)?;
+        Some(Asker {
+            name: said.first()?.as_str()?.to_owned(),
+            kinds: said.get(1)?.as_u64()? as u32,
+            again: said.get(2)?.as_bool()?,
+            refused: said.get(3)?.as_bool()?,
+        })
     }
 }
 
-/// A window xdph can share: <handle> is what the answer names it by.
+fn ours(bus: &Bus, member: &str, args: &[Value]) -> Option<Vec<Value>> {
+    let (name, path, ours) = (screencast::NAME, screencast::PATH, screencast::OURS);
+    bus.call_timeout(name, path, ours, member, args, Some(PATIENCE))
+        .ok()
+}
+
+/// A window xdph can share: <handle> is what the answer names it by, and
+/// <address> what Hyprland does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Window {
     pub handle: String,
     pub class: String,
     pub title: String,
+    pub address: String,
 }
 
 /// A screen xdph can share, at its logical size.
@@ -87,12 +108,15 @@ pub fn windows(list: &str) -> Vec<Window> {
         .filter_map(|entry| {
             let (handle, rest) = entry.split_once("[HC>]")?;
             let (class, rest) = rest.split_once("[HT>]")?;
-            let (title, _address) = rest.split_once("[HE>]")?;
+            let (title, address) = rest.split_once("[HE>]")?;
             handle.parse::<u32>().ok()?;
             Some(Window {
                 handle: handle.to_owned(),
                 class: class.trim().to_owned(),
                 title: one_line(title, 120),
+                address: address
+                    .parse::<u64>()
+                    .map_or_else(|_| String::new(), |address| format!("{address:x}")),
             })
         })
         .collect()
@@ -162,19 +186,30 @@ pub fn screens(monitors: &str) -> BTreeMap<String, Screen> {
         .collect()
 }
 
-/// The card: the screens, the windows (each by its title and its app), and
-/// an area to draw, with the screen first chosen; and the switch that lets
-/// the app share the same again without asking, on when xdph says so. It
-/// grants the app a look at the screen: Cancel is chosen at first.
+/// The card: of the screens, the windows (each by its title and its app), and
+/// an area to draw, those the app takes, or all where it takes none there is,
+/// the first of them chosen; and for an app that wants it the switch that lets
+/// it share the same again without asking, on when xdph says so. It grants the
+/// app a look at the screen: Cancel is chosen at first.
 pub fn ask(
+    asker: &Asker,
     outputs: &[Output],
     screens: &BTreeMap<String, Screen>,
     windows: &[Window],
     apps: &dyn Fn(&str) -> String,
     allow_again: bool,
 ) -> Ask {
+    let app = match asker.name.as_str() {
+        "" => "the app",
+        name => name,
+    };
+    // An app that takes windows alone, where none is open, is offered all.
+    let all = asker.kinds & (SCREEN | PART) == 0 && windows.is_empty();
+    let takes = |kinds: u32| all || asker.kinds & kinds != 0;
+    let outputs = if takes(SCREEN) { outputs } else { &[] };
+    let windows = if takes(WINDOW) { windows } else { &[] };
     let mut ask = Ask::new(Glyph::Share, "Share Screen");
-    ask.text = "Choose what the app will see.".into();
+    ask.text = format!("Choose what {app} will see.");
     ask.accept = "Share".into();
     ask.grants = true;
     for output in outputs {
@@ -201,11 +236,11 @@ pub fn ask(
         }
     }
     for window in windows {
-        let app = apps(&window.class);
+        let its = apps(&window.class);
         let (label, detail) = if window.title.is_empty() {
-            (app, String::new())
+            (its, String::new())
         } else {
-            (window.title.clone(), app)
+            (window.title.clone(), its)
         };
         ask.choices.push(Choice {
             id: format!("window:{}", window.handle),
@@ -215,18 +250,22 @@ pub fn ask(
             section: "Windows".into(),
         });
     }
-    ask.choices.push(Choice {
-        id: "region".into(),
-        label: "Part of the Screen…".into(),
-        detail: "Draw the area to share".into(),
-        glyph: "region".into(),
-        section: "Area".into(),
-    });
-    ask.toggles.push(Toggle {
-        id: "again".into(),
-        label: "Let the app share it again without asking".into(),
-        value: allow_again,
-    });
+    if takes(SCREEN | PART) {
+        ask.choices.push(Choice {
+            id: "region".into(),
+            label: "Part of the Screen…".into(),
+            detail: "Draw the area to share".into(),
+            glyph: "region".into(),
+            section: "Area".into(),
+        });
+    }
+    if asker.again {
+        ask.toggles.push(Toggle {
+            id: "again".into(),
+            label: format!("Let {app} share it again without asking"),
+            value: allow_again,
+        });
+    }
     ask
 }
 
@@ -253,38 +292,58 @@ pub fn selection(what: &str, again: bool) -> String {
     format!("[SELECTION]{}/{what}", if again { "r" } else { "" })
 }
 
+/// A choice as nova-sessiond keeps it: a window by Hyprland's address, a part
+/// by its screen.
+fn kept(what: &str, windows: &[Window]) -> String {
+    match what.split_once(':') {
+        Some(("window", handle)) => {
+            let window = windows.iter().find(|w| w.handle == handle);
+            format!("window:{}", window.map_or("", |w| &w.address))
+        }
+        Some(("region", place)) => {
+            let screen = place.rsplit_once('@').map_or(place, |(screen, _)| screen);
+            format!("region:{screen}")
+        }
+        _ => what.to_owned(),
+    }
+}
+
+/// What came of the card.
+#[derive(Debug, PartialEq, Eq)]
+enum Said {
+    /// What is shared, and whether the app may share it again without asking.
+    Yes(String, bool),
+    No,
+    /// The card could not ask, or its answer was none it offered.
+    Nothing,
+}
+
 /// Asks until the user chooses or cancels: an area whose drawing was
-/// cancelled asks again. A cancel is a no, which <refusals> keeps; while it
-/// is fresh, nothing is asked.
+/// cancelled asks again.
 fn choose(
     ctx: &Context,
     ask: &Ask,
     outputs: &[Output],
     slurp: &dyn Fn() -> Option<String>,
-    refusals: &Refusals,
-) -> Option<String> {
-    if refusals.cooling() {
-        return None;
-    }
+) -> Said {
     loop {
-        let mut dialog = Dialog::open(ctx, ask).ok()?;
+        let Ok(mut dialog) = Dialog::open(ctx, ask) else {
+            return Said::Nothing;
+        };
         let values = dialog.answer();
         dialog.done();
         let Some(values) = values else {
-            refusals.said_no();
-            return None;
+            return Said::No;
         };
         let again = values.get("again").is_some_and(|v| v == "true");
-        let choice = values.get("choice")?;
-        if choice != "region" {
-            return ask
-                .choices
-                .iter()
-                .any(|c| &c.id == choice)
-                .then(|| selection(choice, again));
+        let Some(choice) = ask.choices.iter().find(|c| values.get("choice") == Some(&c.id)) else {
+            return Said::Nothing;
+        };
+        if choice.id != "region" {
+            return Said::Yes(choice.id.clone(), again);
         }
         if let Some(area) = slurp().as_deref().and_then(|drawn| region(drawn, outputs)) {
-            return Some(selection(&area, again));
+            return Said::Yes(area, again);
         }
     }
 }
@@ -308,10 +367,18 @@ fn hand_over() -> i32 {
 }
 
 pub fn main() -> i32 {
+    // SAFETY: a plain system call: this program leads a group of its own, by
+    // which nova-sessiond ends it and the slurp it runs.
+    unsafe { setpgid(0, 0) };
     let ctx = match Context::from_env() {
         Ok(ctx) if shell_listens(&ctx) => ctx,
         _ => return hand_over(),
     };
+    let bus = Bus::user().ok();
+    let asker = bus.as_ref().and_then(Asker::now).unwrap_or_default();
+    if asker.refused {
+        return 0;
+    }
     let allow_again = std::env::args().skip(1).any(|a| a == "--allow-token");
     let outputs = outputs(&std::env::var("XDPH_OUTPUT_SHARING_LIST").unwrap_or_default());
     let windows = windows(&std::env::var("XDPH_WINDOW_SHARING_LIST").unwrap_or_default());
@@ -323,12 +390,23 @@ pub fn main() -> i32 {
         .unwrap_or_default();
     let dirs = apps::data_dirs();
     let apps = |class: &str| apps::name(class, &dirs);
-    let ask = ask(&outputs, &screens, &windows, &apps, allow_again);
-    let refusals = Refusals::new(&ctx.runtime, COOL);
-    if let Some(line) = choose(&ctx, &ask, &outputs, &slurp, &refusals) {
-        let mut out = io::stdout().lock();
-        let _ = writeln!(out, "{line}");
-        let _ = out.flush();
+    let ask = ask(&asker, &outputs, &screens, &windows, &apps, allow_again);
+    let said = choose(&ctx, &ask, &outputs, &slurp);
+    // nova-sessiond first: xdph goes on as soon as the line is there.
+    let chose = |what: String| {
+        if let Some(bus) = &bus {
+            ours(bus, "Chose", &[Value::str(what)]);
+        }
+    };
+    match said {
+        Said::Yes(what, again) => {
+            chose(kept(&what, &windows));
+            let mut out = io::stdout().lock();
+            let _ = writeln!(out, "{}", selection(&what, again));
+            let _ = out.flush();
+        }
+        Said::No => chose(String::new()),
+        Said::Nothing => {}
     }
     0
 }
@@ -357,12 +435,14 @@ mod tests {
                 Window {
                     handle: "12".into(),
                     class: "firefox".into(),
-                    title: "Nova — Mozilla Firefox".into()
+                    title: "Nova — Mozilla Firefox".into(),
+                    address: "5588f6237c30".into()
                 },
                 Window {
                     handle: "7".into(),
                     class: "foot".into(),
-                    title: "".into()
+                    title: "".into(),
+                    address: "0".into()
                 },
             ]
         );
@@ -444,8 +524,12 @@ mod tests {
                 c.to_string()
             }
         };
-        let ask = ask(&outs, &scr, &windows(WINDOWS), &apps, false);
-        let rows: Vec<(&str, &str, &str, &str)> = ask
+        let firefox = Asker {
+            name: "Firefox".into(),
+            ..Asker::default()
+        };
+        let all = ask(&firefox, &outs, &scr, &windows(WINDOWS), &apps, false);
+        let rows: Vec<(&str, &str, &str, &str)> = all
             .choices
             .iter()
             .map(|c| {
@@ -478,9 +562,40 @@ mod tests {
                 ),
             ]
         );
-        assert!(!ask.toggles[0].value);
-        assert_eq!(ask.accept, "Share");
-        assert!(ask.grants);
+        assert_eq!(all.text, "Choose what Firefox will see.");
+        let again = &all.toggles[0];
+        assert_eq!(again.label, "Let Firefox share it again without asking");
+        assert!(!again.value);
+        assert_eq!(all.accept, "Share");
+        assert!(all.grants);
+
+        // What the app does not take is not offered, and no switch to one
+        // that would not ask again by itself. A choice there always is.
+        let ids = |kinds: u32, windows: &[Window]| {
+            let asker = Asker {
+                kinds,
+                again: false,
+                ..Asker::default()
+            };
+            let some = ask(&asker, &outs[..1], &scr, windows, &apps, true);
+            assert!(some.toggles.is_empty());
+            assert_eq!(some.text, "Choose what the app will see.");
+            let ids: Vec<String> = some.choices.into_iter().map(|c| c.id).collect();
+            ids.join(" ")
+        };
+        let open = windows(WINDOWS);
+        assert_eq!(ids(WINDOW, &open), "window:12 window:7");
+        assert_eq!(ids(SCREEN, &open), "screen:eDP-1 region");
+        assert_eq!(ids(WINDOW, &[]), "screen:eDP-1 region");
+    }
+
+    #[test]
+    fn a_choice_is_kept_as_hyprland_calls_it() {
+        let open = windows(WINDOWS);
+        assert_eq!(kept("window:12", &open), "window:5588f6237c30");
+        assert_eq!(kept("window:99", &open), "window:");
+        assert_eq!(kept("screen:HDMI:3", &open), "screen:HDMI:3");
+        assert_eq!(kept("region:HDMI:3@1,2,3,4", &open), "region:HDMI:3");
     }
 
     #[test]
@@ -504,10 +619,10 @@ mod tests {
         let ctx = context(&dir);
         let outs = outputs(OUTPUTS);
         let apps = |c: &str| c.to_string();
-        let ask = ask(&outs, &BTreeMap::new(), &windows(WINDOWS), &apps, false);
+        let open = windows(WINDOWS);
+        let screens = BTreeMap::new();
+        let ask = ask(&Asker::default(), &outs, &screens, &open, &apps, false);
 
-        // No while to wait after a no, here.
-        let refusals = Refusals::new(&ctx.runtime, Duration::ZERO);
         let card = Card::listen(
             &ctx.runtime,
             &[
@@ -519,8 +634,8 @@ mod tests {
             ],
         );
         assert_eq!(
-            choose(&ctx, &ask, &outs, &|| None, &refusals).as_deref(),
-            Some("[SELECTION]r/window:12")
+            choose(&ctx, &ask, &outs, &|| None),
+            Said::Yes("window:12".into(), true)
         );
 
         // An area whose drawing was cancelled asks again; then one drawn.
@@ -530,8 +645,8 @@ mod tests {
             (tries.get() == 2).then(|| "eDP-1 5 6 70 80".to_string())
         };
         assert_eq!(
-            choose(&ctx, &ask, &outs, &drawn, &refusals).as_deref(),
-            Some("[SELECTION]/region:eDP-1@5,6,70,80")
+            choose(&ctx, &ask, &outs, &drawn),
+            Said::Yes("region:eDP-1@5,6,70,80".into(), false)
         );
         let asks = |card: &Card| {
             card.lines()
@@ -541,52 +656,9 @@ mod tests {
         };
         assert_eq!(asks(&card), 3);
 
-        // Cancelled, or a choice the card did not offer: nothing.
-        assert_eq!(choose(&ctx, &ask, &outs, &|| None, &refusals), None);
-        assert_eq!(choose(&ctx, &ask, &outs, &|| None, &refusals), None);
+        // Cancelled, and a choice the card did not offer.
+        assert_eq!(choose(&ctx, &ask, &outs, &|| None), Said::No);
+        assert_eq!(choose(&ctx, &ask, &outs, &|| None), Said::Nothing);
         assert_eq!(asks(&card), 5);
-    }
-
-    #[test]
-    fn after_a_no_every_request_is_refused_a_while_with_no_card() {
-        let dir = scratch("share-cool");
-        let ctx = context(&dir);
-        let outs = outputs(OUTPUTS);
-        let apps = |c: &str| c.to_string();
-        let ask = ask(&outs, &BTreeMap::new(), &windows(WINDOWS), &apps, false);
-        let card = Card::listen(
-            &ctx.runtime,
-            &[Some("cancel"), Some(r#"{"choice":"screen:DP-2"}"#)],
-        );
-        let asks = || {
-            card.lines()
-                .iter()
-                .filter(|(_, l)| l.starts_with(r#"{"type":"ask""#))
-                .count()
-        };
-        let refusals = Refusals::new(&ctx.runtime, COOL);
-        let asked = || choose(&ctx, &ask, &outs, &|| None, &refusals);
-        assert_eq!(asked(), None);
-        assert_eq!(asks(), 1);
-        // Asked again at once (by any app: xdph does not say which): no,
-        // with no card. The no is kept where the next run reads it.
-        assert_eq!(asked(), None);
-        assert_eq!(asks(), 1);
-        assert!(Refusals::new(&ctx.runtime, COOL).cooling());
-        // The no's time ahead of the clock (the clock set back): asked.
-        let said_no = fs::File::options()
-            .write(true)
-            .open(ctx.runtime.join(SAID_NO))
-            .unwrap();
-        said_no
-            .set_modified(SystemTime::now() + Duration::from_secs(3600))
-            .unwrap();
-        assert!(!refusals.cooling());
-        // Half a minute after the no: asked.
-        said_no
-            .set_modified(SystemTime::now() - COOL - Duration::from_secs(1))
-            .unwrap();
-        assert_eq!(asked().as_deref(), Some("[SELECTION]/screen:DP-2"));
-        assert_eq!(asks(), 2);
     }
 }
