@@ -52,8 +52,6 @@ EOF
 [ "$1" = --json ] || exit 0
 echo '{"layouts":["us","de:nodeadkeys"],"switch":"alts","repeat":{"delay":250,"rate":40},"speed":0,"naturalScroll":{"mouse":false,"touchpad":true},"tapToClick":true,"touchpad":true}'
 EOF
-  # An update waits: the bar's mark and Software Update have something to show.
-  printf '#!/bin/sh\necho updates\n' >"$bin/nova-update-check"
   printf '#!/bin/sh\necho '\''{"kind":"threshold","limit":80,"on":true,"start":75,"lowest":50,"highest":99}'\''\n' >"$bin/nova-battery-limit"
   for name in catalog installed refresh run shots size behind; do install -m 755 "$stubs/apps" "$bin/nova-apps-$name"; done
   for name in nova-privacy nova-calendar-sync nova-shortcuts nova-time nova-locale nova-printers; do
@@ -91,6 +89,14 @@ EOF
     {type: "text", text: "git switch -c fix/battery-icon"},
     {type: "text", text: "Bahnhofstrasse 12\n8001 Zürich"},
     {type: "text", text: "#7aa2f7"}]' >"$state/clipboard-history.json"
+  # Updates wait, found just now: nova-update-check asks nobody again.
+  jq -n --argjson now "$(date +%s)" '[
+    {name: "nova", old: "2.0.1-1", new: "2.0.2-1", size: 9400000, repo: "nova", kind: "nova"},
+    {name: "firefox", old: "151.0-1", new: "151.0.2-1", size: 74000000, repo: "extra", kind: "app"},
+    {name: "linux-cachyos", old: "6.19.3-2", new: "6.19.4-1", size: 148000000, repo: "cachyos", kind: "system"},
+    {name: "mesa", old: "1:26.3.1-1", new: "1:26.3.2-1", size: 31000000, repo: "cachyos", kind: "system"},
+    {name: "Flatseal", old: "2.3.1", new: "2.4.0", size: 5200000, repo: "flathub", kind: "flatpak"}] |
+    {checked: $now, updates: ., download: (map(.size) | add), restart: true, news: [], error: null}' >"$state/updates.json"
   event() { # calendar file, id, lines...
     local file=$1 id=$2
     shift 2

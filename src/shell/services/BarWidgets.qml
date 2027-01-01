@@ -1,68 +1,57 @@
 import QtQuick
 
-// The bar's widgets from the plugins: for each bar-widget plugin that is on,
-// a component made from its barWidget entry point. The bar fills its slots
-// from `widgets` alone, which shell.qml hands it.
-// This is an object the shell makes, not a singleton: a singleton imported
-// by relative path gave each importer a copy of its own, and the bar never
-// saw what the shell had put in.
+// The bar's widgets from the plugins: a component for each bar-widget plugin
+// that is on, { id: { component } }, which the bar fills its slots from. Those
+// that load together come together, so the bar is drawn once, whole.
 QtObject {
   id: barWidgets
 
   required property var registry
 
-  // { id: { component } }, for the widgets made. A new object at each
-  // change, so that the bar's bindings on it are told.
   property var widgets: ({})
-  // { id: url }, for the widgets being made.
+  // { id: component }, for those still loading.
   property var making: ({})
+  // Whether any is.
+  property bool busy: false
 
-  // Makes the widgets of the plugins switched on, and drops those of the
-  // plugins switched off.
-  function sync() {
-    var wanted = ({})
-    for (var id in registry.manifests) {
-      var manifest = registry.manifests[id]
-      if (registry.has(manifest, "bar-widget") && registry.isOn(id)) wanted[id] = true
-    }
-    for (var key in wanted) {
-      // A second component for a widget made, or being made, would make it
-      // again in its slot: two of it running for a moment, each taking the
-      // widget's IPC target.
-      if (!widgets[key] && !making[key]) make(key, registry.entryUrl(registry.manifests[key], "barWidget"))
-    }
-    var kept = ({})
-    var dropped = false
-    for (var made in widgets) {
-      if (wanted[made]) kept[made] = widgets[made]
-      else dropped = true
-    }
-    if (dropped) widgets = kept
+  function wanted(id) {
+    const manifest = registry.manifests[id]
+    return registry.has(manifest, "bar-widget") && registry.isOn(id)
   }
 
-  // Qt.createComponent loads in the background; the widget is in `making`
-  // until it has, so that the syncs while the shell starts do not load it
-  // twice. The component is this object's child: one without a parent is
-  // the garbage collector's, and once a slot that had loaded it was gone it
-  // collected it, while `widgets` still named it. Every slot built after
-  // that (the bar remapped after a scale change, a layout changed) loaded
-  // nothing, without a word, and the bar was left with the slots it kept.
+  function sync() {
+    for (const id in registry.manifests) {
+      if (wanted(id) && !widgets[id] && !making[id]) make(id, registry.entryUrl(registry.manifests[id], "barWidget"))
+    }
+    settle()
+  }
+
+  // A component is this object's child: one without a parent is the garbage
+  // collector's once the slot it filled is gone.
   function make(id, url) {
-    making[id] = url
-    var component = Qt.createComponent(url, Component.Asynchronous, barWidgets)
-    function settle() {
-      if (component.status === Component.Ready) {
-        delete barWidgets.making[id]
-        // Switched off while it loaded: left out, as sync would have.
-        if (!barWidgets.registry.isOn(id)) return
-        barWidgets.widgets = Object.assign({}, barWidgets.widgets, { [id]: { component: component } })
-      } else if (component.status === Component.Error) {
-        console.warn("Plugin widget " + id + " failed: " + component.errorString())
-        // Free for the next sync to try again.
-        delete barWidgets.making[id]
+    const component = Qt.createComponent(url, Component.Asynchronous, barWidgets)
+    making[id] = component
+    if (component.status === Component.Loading) component.statusChanged.connect(settle)
+  }
+
+  // Once all have loaded, hands over those still wanted.
+  function settle() {
+    busy = Object.values(making).some(component => component.status === Component.Loading)
+    if (busy) return
+    const next = {}
+    let changed = false
+    for (const id in widgets) {
+      if (wanted(id)) next[id] = widgets[id]
+      else changed = true
+    }
+    for (const id in making) {
+      if (making[id].status !== Component.Ready) console.warn("widget " + id + " does not load: " + making[id].errorString())
+      else if (wanted(id)) {
+        next[id] = { component: making[id] }
+        changed = true
       }
     }
-    if (component.status === Component.Loading) component.statusChanged.connect(settle)
-    else settle()
+    making = {}
+    if (changed) widgets = next
   }
 }

@@ -3,11 +3,10 @@ import QtQml.Models
 import Quickshell
 
 // The panels, overlays and menus of the plugins that are on: a loader each,
-// active from the plugin's summon to its hide, or always for one kept
-// loaded, whose window and state then last from one opening to the next.
-// A bar widget's panel (audio, network, power...) lives in the bar
-// instead, which makes it again when it reloads, so the verbs pass those to
-// the bar of the moment.
+// active from the plugin's summon to its hide. One whose manifest says
+// `keepLoaded` stays loaded, so that it opens at once: from the start, or
+// with `lazy` too from its first summon on. A bar widget's panel (audio,
+// network, power...) lives in the bar, and the verbs pass those on to it.
 QtObject {
   id: panels
 
@@ -16,16 +15,17 @@ QtObject {
   // services are found.
   required property var shell
 
-  // The plugins called up, as { id: true }. A new object at each change, so
-  // that the loaders' bindings on it are told.
+  // The plugins called up, as { id: true }, and those that ever were. Each a
+  // new object at a change, so that the loaders' bindings are told.
   property var called: ({})
+  property var known: ({})
   // What each summon sent, waiting for the plugin's item to load, as
   // { id: [payload, ...] }: two calls before it has loaded both reach its
   // open(), in order.
   property var waiting: ({})
   // The loaders whose item has loaded, { id: loader }.
   property var loaders: ({})
-  // A loader is kept for each of these: [{ id, manifest, kind, keepLoaded }].
+  // A loader for each of these: [{ id, manifest, kind, keepLoaded, lazy }].
   property var panelList: []
 
   // The first of panel, overlay and menu that the plugin is, or "".
@@ -41,15 +41,14 @@ QtObject {
     return registry.has(manifest, "bar-widget") && !kindOf(manifest)
   }
 
-  // The panel plugins that are on, each with a loader; one switched off
-  // loses it, and with it whether it was called up and what was sent to
-  // it: switched back on, it stays closed until it is called up again.
+  // One switched off loses its loader, whether it was called up and what was
+  // sent to it: switched on again, it stays closed until it is called up.
   function sync() {
     var list = []
     for (var id in registry.manifests) {
       var manifest = registry.manifests[id]
       var kind = kindOf(manifest)
-      if (kind && registry.isOn(id)) list.push({ id: id, manifest: manifest, kind: kind, keepLoaded: manifest.keepLoaded === true })
+      if (kind && registry.isOn(id)) list.push({ id: id, manifest: manifest, kind: kind, keepLoaded: manifest.keepLoaded === true, lazy: manifest.lazy === true })
     }
     panelList = list
     var present = ({})
@@ -74,17 +73,13 @@ QtObject {
     if (id === "") return false
     var manifest = registry.manifests[id]
     if (!manifest) return refuse("summon: unknown plugin " + id)
-    // A plugin switched off has no loader: marking it called up would only
-    // leave a mark that nothing shows, for toggle() to undo.
     if (!registry.isOn(id)) return refuse("summon: plugin not enabled, not summoning: " + id)
     if (barOwns(id)) return askBar("openPanel", id) || refuse("summon: no live bar widget for: " + id)
-    // A service or the bar has no loader either, and nothing would ever
-    // take the payload.
     if (!kindOf(manifest)) return refuse("summon: nothing to open for " + id)
     called = Object.assign({}, called, { [id]: true })
+    if (!known[id]) known = Object.assign({}, known, { [id]: true })
     var queue = waiting[id] || (waiting[id] = [])
     queue.push(payload || "")
-    // One kept loaded has its item already.
     deliver(id)
     return true
   }
@@ -114,25 +109,17 @@ QtObject {
     return panelList.some(function(entry) { return entry.id === id && entry.keepLoaded })
   }
 
-  // A window unloaded is freed only as far as Qt deletes its objects: what
-  // its JavaScript held (the App Center's catalog, the calendar's events)
-  // waits for the engine's next collection, which comes only when it wants
-  // memory again. Settings, the App Center, the calendar and the calculator
-  // opened and closed left the shell 80 MB larger. A collection gives that
-  // back, and stops everything on screen while it runs (up to 30 ms), so it
-  // waits for a moment with no window open: a second after the last of
-  // them closes, once for several closed together. One opened in that
-  // second puts it off to its own close.
+  // What a window's JavaScript held (the App Center's catalog, the calendar's
+  // events) is freed at the engine's next collection, which comes only when
+  // it wants memory again: 80 MB after a few windows. One is asked for a
+  // second after the last window closes, as it stops everything on screen
+  // for up to 30 ms.
   property bool owed: false
 
-  // A window closed: the collection owed, a second after, if it was the
-  // last one open.
   function closed() {
     if (owed && !anyOpen()) collector.restart()
   }
 
-  // Whether a window is open that a collection would stop: a panel,
-  // overlay or menu of the shell's, or one of the bar's.
   function anyOpen() {
     var bar = shell.bar
     if (bar && bar.popup) return true
@@ -171,9 +158,7 @@ QtObject {
 
   // The answer of the loaded item's <method>(arg), for the IPC: "ok" for
   // none, "unknown" when it has not loaded or has no such method, "error"
-  // when it throws. A close asked for this way is forgotten as a hide's is,
-  // so that the shell knows the panel closed: Settings and the calendar keep
-  // no `opened`, and were left marked open, for the next toggle to "hide".
+  // when it throws. A close asked for this way is a hide.
   function call(id, method, arg) {
     id = String(id || "")
     var answer = invoke(id, method, arg)
@@ -227,9 +212,7 @@ QtObject {
     }
   }
 
-  // Entries matched by id: a panel that stays keeps its loader, and stays
-  // open, while another comes or goes (Screen Time switched on in
-  // Settings).
+  // Matched by id: a panel stays open while another comes or goes.
   property Instantiator loaderSet: Instantiator {
     model: ScriptModel {
       values: panels.panelList
@@ -245,7 +228,8 @@ QtObject {
 
       property Loader loader: Loader {
         source: panel.url
-        active: panel.url !== "" && (panel.modelData.keepLoaded || panels.called[panel.plugin] === true)
+        active: panel.url !== "" && (panels.called[panel.plugin] === true
+          || panel.modelData.keepLoaded && (!panel.modelData.lazy || panels.known[panel.plugin] === true))
         asynchronous: true
         onLoaded: {
           if (!item) return
@@ -259,15 +243,9 @@ QtObject {
         }
         onStatusChanged: {
           if (status !== Loader.Error) return
-          // A Loader given a source keeps the component it made of it as
-          // sourceComponent, which holds the reason: that goes in the log,
-          // where a panel that will not open says nothing.
           console.warn("panel plugin " + panel.plugin + " failed to load: " + (sourceComponent ? sourceComponent.errorString() : ""))
-          // Hidden after this handler: one opened again after failing fails
-          // at once, while its <active> is still being set, and hiding it
-          // here would set <active> inside its own update, a binding loop.
-          // Each gets a closure of its own, as Qt.callLater runs a function
-          // given twice before it runs only once.
+          // Hidden once `active` has been set: one that failed before fails
+          // at once. A closure each, as callLater runs a function only once.
           var id = panel.plugin
           Qt.callLater(function() { panels.hide(id) })
         }

@@ -16,7 +16,8 @@ ShellRoot {
 
   property var manifests: ({
     "nova.fake": { id: "nova.fake", kinds: ["panel"], entryPoints: { panel: "FakePanel.qml" } },
-    "nova.kept": { id: "nova.kept", kinds: ["panel"], keepLoaded: true, entryPoints: { panel: "FakeKept.qml" } }
+    "nova.kept": { id: "nova.kept", kinds: ["panel"], keepLoaded: true, entryPoints: { panel: "FakeKept.qml" } },
+    "nova.lazy": { id: "nova.lazy", kinds: ["panel"], keepLoaded: true, lazy: true, entryPoints: { panel: "FakeKept.qml" } }
   })
 
   property QtObject bar: QtObject {
@@ -150,7 +151,19 @@ ShellRoot {
     panels.summon("nova.kept", "{}")
     panels.hide("nova.kept")
     check("a panel kept loaded and hidden asks for no collection", panels.collector.running, false)
-    console.log("DONE")
-    Qt.quit()
+    lazyPanel()
+  }
+
+  function lazyPanel() {
+    check("a lazy panel is not loaded at the start", panels.itemOf("nova.lazy"), null)
+    panels.summon("nova.lazy", "{}")
+    whenLoaded(() => {
+      check("  but once it is summoned, and open", panels.isOpen("nova.lazy"), true)
+      panels.hide("nova.lazy")
+      check("  and it stays loaded when it is hidden", panels.itemOf("nova.lazy") !== null, true)
+      check("  though closed", panels.isOpen("nova.lazy"), false)
+      console.log("DONE")
+      Qt.quit()
+    }, "nova.lazy")
   }
 }

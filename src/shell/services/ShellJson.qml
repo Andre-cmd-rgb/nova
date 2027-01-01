@@ -128,6 +128,12 @@ QtObject {
     return isObject(value) && value.version === 1
   }
 
+  // Read before the first frame, so that the bar is drawn once.
+  Component.onCompleted: {
+    defaultsFile.waitForJob()
+    userFile.waitForJob()
+  }
+
   property FileView defaultsFile: WatchedFile {
     path: shellJson.defaultsPath
     onLoaded: shellJson.readDefaults(text())

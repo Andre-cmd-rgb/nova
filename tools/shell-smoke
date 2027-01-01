@@ -251,11 +251,29 @@ locked() {
   shot lock 1
 }
 
+# Starts the shell, and says how long its bar took: the screen's workspace then
+# begins below it.
+no_bar() { [[ ! $(top_of HEADLESS-1) -gt 0 ]]; }
+start() { # <when>
+  until_ok no_bar
+  local i started=${EPOCHREALTIME/./}
+  env "${session_env[@]}" qs -n --no-color -p "$SHELL_DIR" >>"$SAID" 2>&1 &
+  shell=$!
+  for ((i = 0; i < 400; i++)); do
+    if [[ $(top_of HEADLESS-1) -gt 0 ]]; then
+      printf '     the bar is there %d ms after the shell starts, %s\n' $(((${EPOCHREALTIME/./} - started) / 1000)) "$1"
+      return 0
+    fi
+    sleep 0.02
+  done
+  fail "no bar, $1"
+}
+
 # One session: sway, the computer and the shell, all ended with it.
 session() { # <desktop or locked> <theme> <width> <height> <scale>
   set -euo pipefail
   trap 'kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true' EXIT
-  local i started bar=''
+  local i
   printf 'output * resolution 1024x640 bg #505050 solid_color\noutput HEADLESS-1 resolution %sx%s scale %s\ndefault_border none\n' "$3" "$4" "$5" >"$HOME/sway.conf"
   WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c "$HOME/sway.conf" >"$HOME/sway.log" 2>&1 &
   for ((i = 0; i < 100; i++)); do
@@ -273,15 +291,17 @@ session() { # <desktop or locked> <theme> <width> <height> <scale>
 
   local session_env
   mapfile -t session_env <"$WORK/session.env"
-  started=${EPOCHREALTIME/./}
-  env "${session_env[@]}" qs -n --no-color -p "$SHELL_DIR" >"$SAID" 2>&1 &
-  shell=$!
+  session_env+=(LD_PRELOAD="$NOVA_LIB/libnova_shell_alloc.so")
   if [[ $1 == desktop ]]; then
-    for ((i = 0; i < 400; i++)); do
-      [[ $(top_of HEADLESS-1) -le 0 ]] || { bar=$(((${EPOCHREALTIME/./} - started) / 1000)); break; }
-      sleep 0.02
-    done
-    if [[ -n $bar ]]; then printf '     the bar is there %d ms after the shell starts\n' "$bar"; else fail "no bar"; fi
+    start "the first time, with nothing in its cache"
+    until_ok answers ok shell ping || true
+    sleep 3
+    kill "$shell"
+    wait "$shell" 2>/dev/null || true
+    start "from then on"
+  else
+    env "${session_env[@]}" qs -n --no-color -p "$SHELL_DIR" >"$SAID" 2>&1 &
+    shell=$!
   fi
   if ! until_ok answers ok shell ping; then
     fail "the shell did not answer"
