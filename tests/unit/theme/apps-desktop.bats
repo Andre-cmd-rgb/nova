@@ -152,10 +152,10 @@ fake_icons() {
 
 @test "GTK 3's theme is adw-gtk3 with the palette, by a name that changes with it" {
   export NOVA_GTK_THEMES=$SCRATCH/themes DCONF_PROFILE=/nova/
-  local name first
+  local name first second
   for name in adw-gtk3 adw-gtk3-dark; do
     mkdir -p "$NOVA_GTK_THEMES/$name"/gtk-{3,4}.0
-    echo "/* $name */" | tee "$NOVA_GTK_THEMES/$name"/gtk-3.0/gtk{,-dark}.css >/dev/null
+    echo "/* $name */" | tee "$NOVA_GTK_THEMES/$name"/gtk-{3,4}.0/gtk{,-dark}.css >/dev/null
   done
   render tokyo-night
   "$desktop/gtk" "$theme"
@@ -164,7 +164,8 @@ fake_icons() {
   grep -qF "gtk-theme='$first'" "$SCRATCH/dconf"
   grep -qF '/* adw-gtk3-dark */' "$look/share/themes/$first/gtk-3.0/gtk.css"
   grep -qF "@define-color window_bg_color $(key background);" "$look/share/themes/$first/gtk-3.0/gtk.css"
-  [ ! -e "$look/share/themes/$first/gtk-3.0/gtk-dark.css" ]
+  # GTK 4 reads this one in a dark theme, and GTK 3 where KDE asks for it.
+  for name in gtk-3.0 gtk-4.0; do cmp "$look/share/themes/$first/$name"/gtk{,-dark}.css; done
   render catppuccin-latte
   "$desktop/gtk" "$theme"
   [[ $(ls "$look/share/themes") == Nova-* && $(ls "$look/share/themes") != *-dark ]]

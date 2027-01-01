@@ -16,8 +16,9 @@ include "$config/gtk-4.0/gtk.css" "@import url(\"file://$live/gtk-4.0.css\"); /*
 [[ ${DCONF_PROFILE:-} == */nova/* ]] || exit 0
 
 # adw-gtk3 is libadwaita's look made for GTK 3, with the palette at its end. Its
-# name has a checksum, as GTK reads a theme again only when the name changes. No
-# gtk-dark.css: KDE asks for that in ~/.config/gtk-3.0/settings.ini.
+# name has a checksum, as GTK reads a theme again only when the name changes. Its
+# gtk-dark.css is the same: KDE asks for that in ~/.config/gtk-3.0/settings.ini,
+# and GTK 4 does in every dark theme, or else shows its own grey.
 dark=-dark
 [[ $mode == dark ]] || dark=
 base=${NOVA_GTK_THEMES:-/usr/share/themes}/adw-gtk3$dark
@@ -29,8 +30,8 @@ if [[ -d $base ]]; then
     mkdir -p "$themes"
     new=$(mktemp -d "$themes/.new.XXXXXX")
     cp -R "$base/gtk-3.0" "$base/gtk-4.0" "$new"
-    rm -f "$new"/gtk-*/gtk-dark.css
     cat "$theme/gtk3.css" >>"$new/gtk-3.0/gtk.css"
+    for part in "$new"/gtk-*; do ln -sf gtk.css "$part/gtk-dark.css"; done
     chmod 755 "$new"
     mv "$new" "$themes/$gtk"
   fi

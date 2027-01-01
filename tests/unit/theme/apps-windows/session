@@ -1,6 +1,6 @@
 #!/bin/bash
-# session <pictures' folder> <first theme> <second theme>: GTK 4, GTK 3 and Qt
-# windows side by side under a headless sway: in the first theme, after the
+# session <pictures' folder> <first theme> <second theme>: GTK 4 (with libadwaita
+# and without), GTK 3 and Qt windows side by side under a headless sway: in the first theme, after the
 # change to the second, and opened again. Then the terminals and file managers
 # there are, in the second theme and after the change back to the first. Run by
 # apps-windows.bats in a bus of its own.
@@ -47,7 +47,7 @@ open() { # command...: and wait for its window, so that they stand in this order
   echo "no window: $*" >&2
   return 1
 }
-toolkits() { for kit in gtk4 gtk3 qt; do open python3 "$here/$kit.py"; done; }
+toolkits() { for kit in gtk4 gtk4plain gtk3 qt; do open python3 "$here/$kit.py"; done; }
 close() { swaymsg '[title=".*"] kill' >/dev/null; while (($(windows))); do sleep 0.1; done; }
 change() { render "$1"; apply; }
 shoot() { sleep 1.5; grim "$shots/$1.png"; }
