@@ -1,4 +1,5 @@
 // platform: wayland
+// unplugs
 // stub: bin/nova-power-profile nova-power-profile
 // stub: bin/wl-paste clipboard-watch
 // stub: bin/wl-copy record

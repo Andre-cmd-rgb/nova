@@ -190,6 +190,7 @@ ok   named-test (1 checks)" ]
 fake_sway() {
   cat >"$SCRATCH/bin/sway" <<'EOS'
 #!/bin/bash
+echo started >>"${0%/bin/sway}/sway.log"
 exec python3 -c 'import os, socket, time
 here = os.environ["XDG_RUNTIME_DIR"]
 held = [socket.socket(socket.AF_UNIX) for _ in range(2)]
@@ -215,6 +216,22 @@ EOS
 ok   b-test (1 checks)" ]
   [ "$(<"$SCRATCH/swaymsg.log")" = "output HEADLESS-1 scale 1.6
 output HEADLESS-1 scale 1" ]
+}
+
+@test "a test that unplugs sway's screen leaves one to those after it" {
+  fake_sway
+  printf '// platform: wayland\n// says: ok   one\n// says: DONE\n' | tee "$SCRATCH/qml/a-test.qml" "$SCRATCH/qml/c-test.qml" "$SCRATCH/qml/d-test.qml" >/dev/null
+  printf '// platform: wayland\n// unplugs\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/b-test.qml"
+  run runner a b
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"$SCRATCH/sway.log")" -eq 1 ]
+  run runner a b c d
+  [ "$status" -eq 0 ]
+  [ "$output" = "ok   a-test (1 checks)
+ok   b-test (1 checks)
+ok   c-test (1 checks)
+ok   d-test (1 checks)" ]
+  [ "$(wc -l <"$SCRATCH/sway.log")" -eq 3 ]
 }
 
 @test "a guarded test runs with the shell's own library, and no other does" {
