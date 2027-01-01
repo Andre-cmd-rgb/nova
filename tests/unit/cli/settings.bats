@@ -157,6 +157,16 @@ battery() { # <name> [<file> <value>]...
   [ "$(state appearance '[.windowBorders, .windowGaps]')" = '[true,false]' ]
 }
 
+@test "state: less motion is a choice where Hyprland's toggle for it is" {
+  [ "$(state appearance .reduceMotion)" = null ]
+  mkdir -p "$NOVA_PATH/default/hypr/toggles"
+  touch "$NOVA_PATH/default/hypr/toggles/reduce-motion.lua"
+  [ "$(state appearance .reduceMotion)" = false ]
+  mkdir -p "$HOME/.local/state/nova/toggles/hypr"
+  touch "$HOME/.local/state/nova/toggles/hypr/reduce-motion.lua"
+  [ "$(state appearance .reduceMotion)" = true ]
+}
+
 # ---- the battery
 
 @test "state: the battery's health, cycles, charge limit, lid and power button" {

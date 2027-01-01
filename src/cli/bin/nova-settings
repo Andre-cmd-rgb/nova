@@ -53,9 +53,14 @@ read_has() {
     "$(yes_no nova-hw-battery)" "$(yes_no command -v fwupdmgr)"
 }
 
-# adaptive is empty for a theme that is not, which nova-theme says by failing.
+# adaptive is empty for a theme that is not, which nova-theme says by failing,
+# accent where it has none to choose, and reduceMotion null where nothing
+# switches it.
 read_appearance() {
+  local still=null
+  if [[ -f $NOVA_PATH/default/hypr/toggles/reduce-motion.lua ]]; then still=$(yes_no nova-hyprland-toggle-enabled reduce-motion); fi
   jq -nc \
+    --argjson still "$still" --arg accent "$(nova-theme accent 2>/dev/null)" \
     --arg theme "$(ask "the theme" nova-theme current)" \
     --arg themes "$(ask "the themes" nova-theme list --colors)" \
     --arg adaptive "$(nova-theme adaptive 2>/dev/null)" \
@@ -66,11 +71,11 @@ read_appearance() {
     --arg size "$(ask "the text size" nova-display-text-size)" \
     --argjson bare "$(yes_no nova-hyprland-toggle-enabled window-no-borders)" \
     --argjson tight "$(yes_no nova-hyprland-toggle-enabled window-no-gaps)" \
-    "$JQ"' {theme: $theme, adaptive: $adaptive, background: $background, backgrounds: ($backgrounds | lines | length),
+    "$JQ"' {theme: $theme, adaptive: $adaptive, accent: $accent, background: $background, backgrounds: ($backgrounds | lines | length),
       themes: ($themes | lines | map(split("\t") | {name: .[0], background: (.[1] // ""), foreground: (.[2] // ""), accent: (.[3] // "")})),
       font: $font, fonts: ($fonts | lines),
-      textSize: ([$size | scan("text size: ([0-9]+) px") | .[0] | tonumber] | first // 12),
-      windowBorders: ($bare | not), windowGaps: ($tight | not)}'
+      textSize: ([$size | scan("^[0-9]+") | tonumber] | first // 12),
+      windowBorders: ($bare | not), windowGaps: ($tight | not), reduceMotion: $still}'
 }
 
 # The settings of the shell's own (shell.json), which state() puts in

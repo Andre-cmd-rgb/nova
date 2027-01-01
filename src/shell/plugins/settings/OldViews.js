@@ -8,17 +8,17 @@
 // where that is not the page's first; `top` for one whose changes name their
 // paths from the top of the state.
 const VIEWS = {
-  BluetoothView: { top: true, le: page => page.sections.bluetooth.le === undefined ? null : page.sections.bluetooth.le },
-  NotificationsView: { settings: page => page.sections.doNotDisturb },
-  DisplaysView: { listing: page => page.sections.displays },
-  NightLightView: { section: "nightlight", settings: page => page.sections.nightlight },
-  KeyboardView: { input: page => page.sections.input },
-  PrivacyView: { nightlight: page => page.sections.nightlight },
+  BluetoothView: { top: true, le: page => page.section("bluetooth").le === undefined ? null : page.section("bluetooth").le },
+  NotificationsView: { settings: page => page.section("doNotDisturb") },
+  DisplaysView: { listing: page => page.section("displays") },
+  NightLightView: { section: "nightlight", settings: page => page.section("nightlight") },
+  KeyboardView: { input: page => page.section("input") },
+  PrivacyView: { nightlight: page => page.section("nightlight") },
   PrintersView: { focusPrinter: page => String(page.args.printer || ""), focusJob: page => String(page.args.job || "") },
-  RegionView: { locale: page => page.sections.locale },
-  DateTimeView: { top: true, time: page => page.sections.time, clock: page => page.sections.clock, barShown: page => page.sections.bar.shown || [] },
-  UpdatesView: { version: page => page.sections.about.version || "" },
-  FirmwareView: { monitor: page => page.sections.has.firmware === true, visible: page => page.sections.has.firmware === true && page.viewOf("FirmwareView")?.shown === true }
+  RegionView: { locale: page => page.section("locale") },
+  DateTimeView: { top: true, time: page => page.section("time"), clock: page => page.section("clock"), barShown: page => page.section("bar").shown || [] },
+  UpdatesView: { version: page => page.section("about").version || "" },
+  FirmwareView: { monitor: page => page.section("has").firmware === true, visible: page => page.section("has").firmware === true && page.viewOf("FirmwareView")?.shown === true }
 }
 
 function sectionOf(name) {

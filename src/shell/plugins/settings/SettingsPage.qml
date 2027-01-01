@@ -24,11 +24,6 @@ Column {
   signal discoveryStarted()
 
   readonly property var names: entry ? entry.sections : []
-  readonly property var sections: {
-    const all = { has: settings.info.has || {} }
-    for (const name of names) all[name] = settings.info[name] || {}
-    return all
-  }
   readonly property bool ready: names.every(name => settings.info[name] !== undefined || settings.unread[name] !== undefined)
   // What of the page could not be read or shown, a line each.
   readonly property var problems: {
@@ -44,9 +39,14 @@ Column {
   readonly property string wanted: entry && ready ? entry.id : ""
   onWantedChanged: make()
 
-  padding: Style.space(28)
+  // As wide as a page reads well, in the middle of a wider window.
+  readonly property real side: Math.max(Style.space(28), Math.round((width - Style.space(720)) / 2))
+  readonly property real inner: width - 2 * side
+  leftPadding: side
+  rightPadding: side
+  topPadding: Style.space(28)
+  bottomPadding: Style.space(28)
   spacing: Style.space(22)
-  readonly property real inner: width - 2 * padding
 
   // Makes the page's views anew.
   function make() {
@@ -60,27 +60,41 @@ Column {
     views = wanted === "" ? [] : entry.views.map(open)
   }
 
-  // Opens a view on the page; null for one that does not.
+  // Opens a view on the page; null for one that does not, which leaves the
+  // others as they are. What it is given is of this page, also while the
+  // next one comes.
   function open(name) {
-    const made = Qt.createComponent(Qt.resolvedUrl(name + ".qml"))
-    const view = made.status === Component.Ready ? made.createObject(page) : null
-    if (!view) {
-      console.warn("Settings: " + name + ": " + made.errorString())
+    const names = page.names
+    let view = null
+    try {
+      const made = Qt.createComponent(Qt.resolvedUrl(name + ".qml"))
+      view = made.createObject(page)
+      if (!view) throw new Error(made.errorString())
+      const section = view.section || OldViews.sectionOf(name) || names[0] || ""
+      const run = (argv, changes) => page.run(argv, Asked.under(section, changes))
+      give(view, "width", () => page.inner)
+      give(view, "shell", () => page.shell)
+      give(view, "overlayParent", () => page.overlayParent)
+      give(view, "args", () => page.args)
+      if ("info" in view) {
+        give(view, "info", () => page.section(section))
+        give(view, "sections", () => names.reduce((all, one) => Object.assign(all, { [one]: page.section(one) }), { has: page.section("has") }))
+      }
+      if ("run" in view && typeof view.run !== "function") view.run = run
+      if ("reread" in view && typeof view.reread !== "function") view.reread = page.settings.load
+      OldViews.adopt(name, view, page, run)
+      return view
+    } catch (error) {
+      if (view) view.destroy()
+      console.warn("Settings: " + name + ": " + error.message)
       broken = broken.concat(["a part of this page did not open: " + name])
       return null
     }
-    const section = view.section || OldViews.sectionOf(name) || names[0] || ""
-    const run = (argv, changes) => page.run(argv, Asked.under(section, changes))
-    give(view, "width", () => page.inner)
-    give(view, "shell", () => page.shell)
-    give(view, "overlayParent", () => page.overlayParent)
-    give(view, "args", () => page.args)
-    give(view, "info", () => page.settings.info[section] || {})
-    give(view, "sections", () => page.sections)
-    if ("run" in view && typeof view.run !== "function") view.run = run
-    if ("reread" in view && typeof view.reread !== "function") view.reread = page.settings.load
-    OldViews.adopt(name, view, page, run)
-    return view
+  }
+
+  // A section of the state as it is shown, empty until it is read.
+  function section(name) {
+    return settings.info[name] || {}
   }
 
   // Keeps the view's <name>, where it has it, as <value>() is.
@@ -89,7 +103,7 @@ Column {
   }
 
   function viewOf(name) {
-    return views[entry.views.indexOf(name)] || null
+    return views[entry ? entry.views.indexOf(name) : -1] || null
   }
 
   function run(argv, changes) {
@@ -120,8 +134,8 @@ Column {
     return item
   }
 
-  PointHandler {
-    onActiveChanged: if (active) page.touched = page.sectionOf(page.itemAt(point.position))
+  function touch(at) {
+    touched = sectionOf(itemAt(at))
   }
 
   readonly property Item focused: Window.activeFocusItem

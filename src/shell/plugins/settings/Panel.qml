@@ -265,6 +265,12 @@ Item {
             overlayParent: keys
             onDiscoveryStarted: scan.owed = true
           }
+
+          // Over the page, where it sees each press and lets it by.
+          Item {
+            anchors.fill: parent
+            PointHandler { onActiveChanged: if (active) shown.touch(point.position) }
+          }
         }
       }
 

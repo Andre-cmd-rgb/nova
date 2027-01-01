@@ -20,7 +20,7 @@ Column {
   spacing: Style.space(22)
 
   function day(date) {
-    return new Date(date + "T12:00").toLocaleDateString(Qt.locale(), Locale.ShortFormat)
+    return new Date(date + "T12:00").toLocaleDateString(Qt.locale(), "d MMMM yyyy")
   }
 
   // Memory as the box says it: 31 GiB there on a computer of 32 GB.

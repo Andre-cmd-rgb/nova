@@ -71,7 +71,8 @@ FocusScope {
   ListView {
     id: list
     anchors { left: parent.left; right: parent.right; top: field.bottom; bottom: parent.bottom }
-    anchors.margins: Style.space(12)
+    anchors { leftMargin: Style.space(12); rightMargin: Style.space(12); topMargin: Style.space(12) }
+    bottomMargin: Style.space(12)
     visible: field.text.trim() === ""
     clip: true
     boundsBehavior: Flickable.StopAtBounds

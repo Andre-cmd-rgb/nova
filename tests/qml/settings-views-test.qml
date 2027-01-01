@@ -45,7 +45,7 @@ ShellRoot {
         id: appearance
         width: parent.width
         run: test.run
-        info: ({ theme: "nord", fonts: ["Hack", "Inter"], font: "Hack", textSize: 13, windowBorders: true, windowGaps: false })
+        info: ({ theme: "nord", fonts: ["Hack", "Inter"], font: "Hack", textSize: 13, windowBorders: true, windowGaps: false, reduceMotion: false })
       }
       Settings.BarView {
         id: bar
@@ -86,6 +86,17 @@ ShellRoot {
     same(test.ran, ["nova-hyprland-toggle window-no-borders on", { windowBorders: false }], "borders off is Hyprland's toggle on")
     control(appearance, "Font").changed("Inter")
     same(test.ran, ["nova-font-set Inter", { font: "Inter" }], "a font")
+    row(appearance, "Reduce motion").clicked()
+    same(test.ran, ["nova-hyprland-toggle reduce-motion on", { reduceMotion: true }], "less motion")
+    same([row(appearance, "Light or dark"), row(appearance, "Accent")], [null, null], "no choice the theme does not have")
+    appearance.info = { theme: "adaptive", adaptive: "daylight", accent: "#e62d42" }
+    same(row(appearance, "Light or dark").detail, "Light by day, dark by night", "the adaptive theme's")
+    control(appearance, "Light or dark").changed("dark")
+    same(test.ran, ["nova-theme adaptive dark", { adaptive: "dark" }], "is set")
+    const swatches = all(row(appearance, "Accent"), item => item.choices !== undefined)[0]
+    same(swatches.choices.find(one => one.value === swatches.value).name, "Red", "the accent in use")
+    swatches.picked("theme")
+    same(test.ran, ["nova-theme accent theme", { accent: "theme" }], "and back to the theme's own")
 
     row(bar, "CPU").clicked()
     same(test.ran, ["nova-bar put nova.cpu", { shown: ["nova.clock", "nova.weather", "nova.cpu"] }], "Menu Bar: a widget on")

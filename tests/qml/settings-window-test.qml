@@ -1,8 +1,10 @@
 // stub: bin/nova-settings nova-settings
+// stub: bin/nova-bar refusing
 // stub: bin/nova-power-profile nova-power-profile
 // stub: bin/nova-battery nova-battery
 // stub: bin/nova-shortcuts nova-shortcuts
 // stub: bin/nova-theme backgrounds
+// warns: NoSuchView
 import QtQuick
 import QtTest
 import Quickshell
@@ -32,6 +34,7 @@ ShellRoot {
   TestCase { id: hand; name: "hand"; when: false }
 
   FileView { id: stateFile; path: test.home + "/settings-state.json"; printErrors: false; blockWrites: true }
+  FileView { id: refusals; path: test.home + "/refusals"; blockWrites: true; printErrors: false }
   FileView { id: reads; path: test.home + "/state-reads"; printErrors: false; blockAllReads: true }
 
   QtObject { id: hyprland; signal rawEvent(var event) }
@@ -43,7 +46,7 @@ ShellRoot {
 
   readonly property var whole: ({
     has: { wifi: false, bluetooth: false, battery: false, firmware: false },
-    bar: { transparent: true, widgets: [{ id: "nova.no-such", name: "CPU" }], shown: [], hiddenTray: [], hiddenTrayNames: {} },
+    bar: { transparent: true, widgets: [{ id: "nova.cpu", name: "CPU" }], shown: [], hiddenTray: [], hiddenTrayNames: {} },
     lock: { seconds: 300, screenOff: 300, screenOffOnBattery: 60, fingerprint: false },
     apps: { browser: "firefox", browsers: ["firefox"], editor: "", editors: [], terminal: "", terminals: [] },
     about: { version: "2.0.0", computer: "Test" }, displays: { displays: [], pending: null }, nightlight: {}, doNotDisturb: {}
@@ -100,8 +103,8 @@ ShellRoot {
     fails()
   }
 
-  // nova-bar has no such widget.
   function fails() {
+    refusals.setText("1\n")
     const section = part => { while (part && part.framed === undefined) part = part.parent; return part }
     const top = label => row(label).mapToItem(null, 0, 0).y
     waiter.when(() => top("CPU") > top("Transparent"), "its rows one under another", () => {
@@ -123,8 +126,29 @@ ShellRoot {
       same(row("Web browser") !== null, true, "and shows its rows all the same")
       stateFile.setText(JSON.stringify(whole))
       hand.mouseClick(shown(item => item.text === "Try Again" && item.clicked !== undefined))
-      waiter.when(() => !row("Could not read all of this page"), "until it can", searching)
+      waiter.when(() => !row("Could not read all of this page"), "until it can", leaving)
     })
+  }
+
+  // Pages in turn, each gone as the next one comes, and one with a part
+  // that is not there, which shows the rest.
+  function leaving() {
+    const page = shown(item => item.viewOf !== undefined)
+    const left = ["shortcuts", "lock", "about", "apps"]
+    const next = () => {
+      if (left.length === 0) return lacking(page)
+      const id = left.shift()
+      settings.page = id
+      waiter.when(() => page.wanted === id && page.views.length === 1 && page.views[0] !== null
+        && page.children.filter(child => child.visible && child.height > 0).length === 2, id + " opens, alone under its title", next)
+    }
+    next()
+  }
+
+  function lacking(page) {
+    settings.allPages = settings.allPages.concat([{ id: "lacking", label: "Lacking", group: 9, views: ["NoSuchView", "AboutView"], sections: ["about"], words: [] }])
+    settings.page = "lacking"
+    waiter.when(() => row("Could not read all of this page") && row("Computer"), "a part that does not open takes no other with it", searching)
   }
 
   function searching() {
