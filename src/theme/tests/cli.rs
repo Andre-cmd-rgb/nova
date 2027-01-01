@@ -352,6 +352,22 @@ fn a_login_sets_the_first_theme_then_only_what_has_changed() {
 }
 
 #[test]
+fn a_power_cut_just_after_a_switch_does_not_lose_the_theme() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    // The files were never written out: their names are there, empty.
+    for entry in fs::read_dir(s.state().join("current/theme")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            fs::write(path, "").unwrap();
+        }
+    }
+    s.ok(&["refresh"]);
+    assert_eq!(s.ok(&["current"]), "nord\n");
+    assert_eq!(s.color("background"), "#2e3440");
+}
+
+#[test]
 fn the_users_theme_files_win_over_novas_and_may_be_links() {
     let s = Sandbox::new();
     // As a dotfile manager has them: links into a folder of its own.

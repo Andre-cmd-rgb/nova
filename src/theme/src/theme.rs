@@ -25,8 +25,7 @@ use crate::thumbnails;
 /// The theme a home starts with.
 const FIRST: &str = "catppuccin";
 
-/// In a render: the theme's name, and what it was made from (made_from).
-const NAME: &str = "theme.name";
+/// In a render, written last: what it was made from (made_from).
 const MADE_FROM: &str = ".made-from";
 
 /// "Tokyo Night" and "tokyo-night" name the same theme. Files are named after
@@ -84,9 +83,12 @@ pub fn list_colors(paths: &Paths) -> Vec<String> {
         .collect()
 }
 
+/// The theme in use. Its render is a folder named for it, which a power cut
+/// that empties the files in it leaves as it is.
 pub fn current(paths: &Paths) -> Option<String> {
-    let name = fs::read_to_string(paths.theme().join(NAME)).ok()?;
-    Some(name.trim().to_owned()).filter(|n| !n.is_empty())
+    let render = fs::read_link(paths.theme()).ok()?;
+    let (name, _stamp) = render.file_name()?.to_str()?.rsplit_once('.')?;
+    Some(name.to_owned())
 }
 
 // ---- the adaptive theme -------------------------------------------------------
@@ -258,21 +260,21 @@ fn wordmark(paths: &Paths) -> PathBuf {
 
 /// `name` rendered whole into `stage`.
 fn fill(paths: &Paths, name: &str, stage: &Path) -> Result<()> {
+    let made = made_from(paths, name);
     let palette = palette_of(paths, name)?;
     let backgrounds = stage.join("backgrounds");
     fs::create_dir_all(&backgrounds).context(backgrounds.display())?;
     for dir in sources(paths, name) {
         copy_tree(&dir, stage)?;
     }
-    for (file, text) in [
-        ("colors.toml", palette.to_toml()),
-        (NAME, format!("{name}\n")),
-        (MADE_FROM, made_from(paths, name)),
-    ] {
-        fs::write(stage.join(file), text).context(stage.join(file).display())?;
-    }
+    let write = |file: &str, text: String| {
+        let file = stage.join(file);
+        fs::write(&file, text).context(file.display())
+    };
+    write("colors.toml", palette.to_toml())?;
     render_dir(stage, &templates(paths))?;
-    render(&wordmark(paths), &backgrounds.join("nova.svg"), &palette)
+    render(&wordmark(paths), &backgrounds.join("nova.svg"), &palette)?;
+    write(MADE_FROM, made)
 }
 
 /// What a render of `name` is made from, a line each: the templates and the
@@ -392,11 +394,12 @@ pub fn quiet(program: &str) -> Command {
 /// update of Nova, a template or theme of the user's, day or night) or its
 /// background is gone; the first time, sets the theme a home starts with.
 pub fn refresh(paths: &Paths) -> Result<()> {
-    let Some(name) = current(paths) else {
-        return set(paths, FIRST);
-    };
+    let name = current(paths).unwrap_or_else(|| FIRST.to_owned());
     let made = fs::read_to_string(paths.theme().join(MADE_FROM)).unwrap_or_default();
     let gone = sources(paths, &name).is_empty();
+    if gone && made.is_empty() {
+        return set(paths, FIRST);
+    }
     if gone || (paths.background().is_file() && made == made_from(paths, &name)) {
         // An app installed since takes the theme now; the session does not
         // wait for it.
