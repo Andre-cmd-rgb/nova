@@ -93,6 +93,12 @@ ShellRoot {
       ["Its own terms: Source-First-1.1", "Its own terms: CC-BY-NC-SA-4.0", "Open source: MIT and CC-BY-NC-3.0"], "one with conditions of its own is not open source")
     same(Model.details({ developer: "VideoLAN" }, null, { kind: "repo", version: "3-1", with: ["vlc-plugins-all"] }).map(row => row.label + ": " + row.value), ["Version: 3-1", "Developer: VideoLAN", "Installed with it: vlc-plugins-all"], "the rest")
 
+    var suite = ["Calc", "Draw", "Math", "Writer"].map(name => ({ id: name, name: name, sources: [{ kind: "repo", package: "office" }, { kind: "flathub", app: name }] }))
+    var removal = (count, from) => Model.removalText(suite.slice(0, count), suite[0], from || suite[0].sources[0])
+    same([removal(1), removal(2), removal(3), removal(4), removal(4, suite[0].sources[1])],
+      ["Your files for it stay.", "Draw goes with it. Your files stay.", "Draw and Math go with it. Your files stay.", "Draw, Math and Writer go with it. Your files stay.", "Its data goes with it."], "the other apps of a package go with it, and that is said first")
+    same(Model.details({}, {}, suite[0].sources[0], Model.alongside(suite, suite[0], suite[0].sources[0])).map(row => row.value), ["Draw, Math, Writer"], "and on its page")
+
     // ---- jobs ----
     var line = job => JSON.stringify(Object.assign({ id: "org.gimp.GIMP", action: "install", kind: "flathub", state: "running", progress: -1, text: "Waiting", error: "", update: false }, job)) + "\n"
     var before = line({ id: "old", state: "failed" }) + line({ id: "busy" })

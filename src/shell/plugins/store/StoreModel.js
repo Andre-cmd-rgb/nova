@@ -263,6 +263,28 @@ function installedText(app, installed) {
   return [sourceName(from.kind), from.version, kept(from, installed)].filter(Boolean).join(" · ")
 }
 
+// The other apps in an app's package: they come and go with it.
+function alongside(apps, app, source) {
+  if (!source || source.kind === "flathub") return []
+  return (apps || []).filter(function (other) {
+    return other.id !== app.id && other.sources.some(function (s) { return s.kind !== "flathub" && s.package === source.package })
+  }).map(function (other) { return other.name })
+}
+
+// "Calc", "Calc and Draw", "Calc, Draw and 5 more"
+function listText(names) {
+  if (names.length < 2) return names.join("")
+  return names.length === 2 ? names.join(" and ") : names.slice(0, 2).join(", ") + " and " + (names.length === 3 ? names[2] : names.length - 2 + " more")
+}
+
+// What a removal takes, said before it is done.
+function removalText(apps, app, from) {
+  if (from && from.kind === "flathub") return "Its data goes with it."
+  var others = alongside(apps, app, from)
+  return others.length === 0 ? "Your files for it stay."
+    : listText(others) + (others.length === 1 ? " goes" : " go") + " with it. Your files stay."
+}
+
 // ---- an app's page ----------------------------------------------------------
 
 function sourceName(kind) {
@@ -369,13 +391,13 @@ function facts(entry, from, source, told, installed) {
   return list
 }
 
-// The rest: [{ label, value }].
-function details(entry, from, source) {
+// The rest: [{ label, value }]; <others> are the apps in its package.
+function details(entry, from, source, others) {
   if (!entry || !source) return []
   return [
     { label: "Version", value: (from || source).version },
     { label: "Developer", value: entry.developer },
-    { label: "Installed with it", value: from ? "" : (source.with || []).join(", ") }
+    { label: "Installed with it", value: (others || []).concat(from ? [] : source.with || []).join(", ") }
   ].filter(function (row) { return !!row.value })
 }
 

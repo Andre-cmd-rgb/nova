@@ -315,7 +315,7 @@ PageScroll {
     }
     Repeater {
       id: rows
-      model: Model.details(page.entry, page.from, page.source)
+      model: Model.details(page.entry, page.from, page.source, Model.alongside(page.store.apps, page.app, page.source))
       delegate: Item {
         id: detail
         required property var modelData

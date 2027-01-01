@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "StoreModel.js" as Model
 
 // What can be done with an installed app, or with its job: Open, and Remove
 // after a second click that says what goes.
@@ -37,7 +38,7 @@ Row {
   Caption {
     anchors.verticalCenter: parent.verticalCenter
     visible: buttons.confirming
-    text: buttons.from && buttons.from.kind === "flathub" ? "Its data goes with it." : "Your files for it stay."
+    text: buttons.confirming ? Model.removalText(buttons.store.apps, buttons.app, buttons.from) : ""
   }
   Button {
     visible: buttons.confirming
