@@ -33,11 +33,10 @@ class Listener:
         self.process.stdin.flush()
 
     def during(self, what, number):
-        """The lines that ran while <what>() did: (milliseconds, times, kind, where, what)."""
+        """What <what>() gives, and the lines that ran meanwhile: (milliseconds, times, kind, where, what)."""
         self._say("record")
         time.sleep(0.3)
-        what()
-        return self.stop(number)
+        return what(), self.stop(number)
 
     def stop(self, number):
         self._say("record")
@@ -87,10 +86,11 @@ def main(out):
         parts.append(f"\n## The shell's memory, {when}: {held.total():.0f} MB\n\n" + ", ".join(f"{file} {mb:.1f}" for file, mb in held.most_common(25)) + "\n")
 
     maps("after login")
-    part("A minute and a bit, left alone", listener.during(lambda: time.sleep(70), "still"))
+    part("A minute and a bit, left alone", listener.during(lambda: time.sleep(70), "still")[1])
     for name in WINDOWS:
-        part(f"{name}, the first time", listener.during(lambda: computer.open(name), f"{len(parts)}"))
-        part(f"{name}, again", listener.during(lambda: computer.open(name), f"{len(parts)}"))
+        for when in ("the first time", "again"):
+            took, rows = listener.during(lambda: computer.open(name), f"{len(parts)}")
+            part(f"{name}, {when}: {took:.0f} ms", rows)
     maps("all opened")
     (out / "profile.md").write_text("".join(parts))
     for name in ("settings", "menu"):

@@ -35,6 +35,17 @@ from tracing import Trace  # noqa: E402
 
 OPENINGS = 200
 
+ready = threading.Barrier(3)
+
+
+def together():
+    """Until all three computers are still: what one starts would slow what is timed on another."""
+    try:
+        ready.wait(120)
+    except threading.BrokenBarrierError:
+        pass  # one failed, which main() says
+
+
 def held(computer):
     """Nova's memory in MB once what was freed is given back: the allocator does so ten seconds
     later, and only as the shell does something."""
@@ -46,6 +57,7 @@ def held(computer):
 
 def hands(computer, found, _):
     found["login"] = computer.settle()
+    together()
     found["memory"] = {"start": computer.memory()}
     first = {name: computer.open(name) for name in WINDOWS}
     found["memory"]["opened"] = held(computer)
@@ -106,6 +118,7 @@ def quiet(computer, found, seconds):
     computer.user("nova-idle-lock 30")  # or it locks within the five minutes
     computer.run("foot")  # people leave a window open
     computer.settle()
+    together()
     still(computer, found, seconds)
     found["missed"] = computer.missed()
 
@@ -113,6 +126,8 @@ def quiet(computer, found, seconds):
 def night(computer, found, seconds):
     computer.settle()
     computer.user("nova-system-lock")
+    computer.settle()
+    together()
     time.sleep(65)  # the screen goes off a minute after the lock, on battery
     still(computer, found, max(60, seconds - 60))
 
@@ -127,6 +142,7 @@ def main(out, seconds=300):
             what(computer, found.setdefault(computer.name, {}), int(seconds))
         except Exception as error:
             traceback.print_exc()
+            ready.abort()
             failures.append(f"{computer.name}: {type(error).__name__}: {error}")
             computer.save(out)
 
