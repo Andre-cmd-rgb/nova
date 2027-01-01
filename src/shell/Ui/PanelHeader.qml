@@ -38,7 +38,8 @@ Item {
   Column {
     id: words
     anchors.verticalCenter: parent.verticalCenter
-    x: mark.width + Style.spacing.lg
+    // Over the names of a menu's rows.
+    x: mark.width + Style.spacing.md
     width: Math.max(0, header.width - x - (endSlot.width > 0 ? endSlot.width + Style.spacing.lg : 0))
     spacing: Style.spacing.xxs
 

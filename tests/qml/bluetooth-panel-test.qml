@@ -219,6 +219,8 @@ ShellRoot {
       check("headphones say their battery and how their sound is sent", row("WH-1000XM5").status, "80% · LDAC")
       check("the header counts, the bar names", [header().note, tips()], ["1 connected", ["WH-1000XM5 80%"]])
       check("a scan runs", radio.discovering, true)
+      const begins = words => all(item => item.text === words)[0].mapToItem(null, 0, 0).x
+      check("the header's words begin where the rows' do", begins("Bluetooth"), begins("WH-1000XM5"))
       picture("open", go)
     })
   }
