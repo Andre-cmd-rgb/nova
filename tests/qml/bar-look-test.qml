@@ -142,17 +142,21 @@ ShellRoot {
     if (centred && Math.abs(off) > 1) return "the clock is " + off + " px off the middle"
     const shown = bar.copiesOf("nova.tray")[0]
     if (shown.onBar.length * shown.slot > shown.width + 0.5) return "the tray's icons are over its room"
+    if (glyphs(shown).some(glyph => !glyph.missing && glyph.children[0].status !== Image.Ready)) return "the apps' icons are not drawn"
     return ""
+  }
+
+  function glyphs(item) {
+    return Array.from(item.children).reduce((all, child) => all.concat(child.missing !== undefined ? [child] : glyphs(child)), [])
   }
 
   // ------------------------------------------------------------ the sizes
 
-  // [width, height, scale, the text's size (12 as it comes), whether the
-  // clock has to be in the middle]
+  // [the screen's width, its scale, the text's size (12 as it comes), whether
+  // the clock has to be in the middle]
   readonly property var sizes: [
-    [1280, 720, 1, 12, true], [1366, 768, 1, 12, true], [1920, 1080, 1, 12, true], [1920, 1080, 1.25, 12, true],
-    [1920, 1200, 1.5, 12, true], [2560, 1600, 1.6, 12, true], [2560, 1440, 2, 12, true], [3840, 2160, 2, 12, true],
-    [3840, 2160, 1, 12, true], [1920, 1080, 2, 12, true], [1280, 720, 2, 12, false], [1920, 1080, 1, 24, true], [1280, 720, 1, 24, false]
+    [1280, 1, 12, true], [1366, 1, 12, true], [1920, 1, 12, true], [1920, 1.25, 12, true], [1920, 1.5, 12, true], [2560, 1.6, 12, true],
+    [2560, 2, 12, true], [3840, 2, 12, true], [3840, 1, 12, true], [1920, 2, 12, true], [1280, 2, 12, false], [1920, 1, 24, true], [1280, 1, 24, false]
   ]
   property int at: 0
 
@@ -185,28 +189,28 @@ ShellRoot {
 
   function next() {
     if (at === sizes.length) return restore()
-    const [width, height, scale, text] = sizes[at]
+    const [width, scale, text] = sizes[at]
     Commons.Color.loadShell("[font]\nbase-size = " + text + "\n")
-    command.go(["swaymsg", "output HEADLESS-1 resolution " + width + "x" + height + " scale " + scale], () =>
+    command.go(["swaymsg", "output HEADLESS-1 resolution " + width + "x400 scale " + scale], () =>
       waiter.when(() => sections && Math.abs(sections.width - width / scale) <= 1 && Style.font.baseSize === text && bar.slots.length === 13,
         "the screen is " + width + " at " + scale, () => sections.grabToImage(measured)))
   }
 
   function measured() {
-    const [width, height, scale, text, centred] = sizes[at]
+    const [width, scale, text, centred] = sizes[at]
     const name = width + " at " + scale + (text === 12 ? "" : ", text at " + Math.round(text / 0.12) + "%")
-    // The pictures in it are made a moment later.
     waiter.when(() => {
       const off = wrong(centred)
       if (off) throw off
       return true
     }, name, () => {
       check(true, name + ": nothing over anything, nothing past the edge" + (centred ? ", the clock in the middle" : ""))
-      sections.grabToImage(() => command.go(["grim", "-g", "0,0 " + Math.floor(width / scale) + "x" + bar.thickness * 2,
-        shots + "/" + width + "@" + scale + (text === 12 ? "" : "-text-" + text) + ".png"], () => {
+      // Until the bar is on the screen: a black picture is a few hundred bytes.
+      command.go(["sh", "-c", 'for try in $(seq 60); do grim -g "$1" "$2" && [ "$(stat -c %s "$2")" -gt 2000 ] && exit; sleep 0.05; done; exit 1',
+        "sh", "0,0 " + Math.floor(width / scale) + "x" + bar.thickness * 2, shots + "/" + width + "@" + scale + (text === 12 ? "" : "-text-" + text) + ".png"], () => {
           at++
           next()
-        }))
+        })
     })
   }
 
