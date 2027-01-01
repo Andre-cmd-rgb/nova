@@ -32,7 +32,7 @@ fake_icons() {
     ln -s folder.svg "$NOVA_ICONS/Papirus/$size/places/inode-directory.svg"
     ln -s folder.svg "$NOVA_ICONS/Papirus/$size/places/network.svg"
   done
-  mkdir -p "$NOVA_ICONS"/Papirus-{Dark,Light}/16x16/places "$NOVA_ICONS"/Adwaita/symbolic/{places,actions}
+  mkdir -p "$NOVA_ICONS"/Papirus-{Dark,Light}/16x16/places
   touch "$NOVA_ICONS"/Papirus-{Dark,Light}/16x16/places/{folder,network}.svg
 }
 
@@ -139,35 +139,31 @@ fake_icons() {
   "$desktop/qt" "$theme" &
   "$desktop/gtk" "$theme"
   wait $!
-  local accent first folder part
+  local accent first part
   accent=$(key accent)
   first=Nova-${accent#\#}-dark
-  [ "$(ls "$look/share/icons")" = "$first"$'\n'"$first-gtk" ]
+  [ "$(ls "$look/share/icons")" = "$first" ]
   grep -qxF "Theme[\$i]=$first" "$look/etc/kdeglobals"
-  grep -qxF "icon-theme='$first-gtk'" "$SCRATCH/dconf"
-  # Each folder the indexes name is there, and has its part.
-  for folder in "$look/share/icons/$first"{,-gtk}; do
-    cd "$folder"
-    for part in $(sed -nE 's/^(Scaled)?Directories=//p' index.theme | tr , ' '); do
-      [ -d "$part" ]
-      grep -qxF "[$part]" index.theme
-    done
-  done
+  grep -qxF "icon-theme='$first'" "$SCRATCH/dconf"
   cd "$look/share/icons/$first"
+  # Each folder the index names is there, and has its part.
+  for part in $(sed -nE 's/^(Scaled)?Directories=//p' index.theme | tr , ' '); do
+    [ -d "$part" ]
+    grep -qxF "[$part]" index.theme
+  done
   grep -q "$accent.*#e4e4e4" 48x48/places/inode-directory.svg
   fails grep -rqiE '5294e2|4877b1|1d344f' 48x48
   [ "$(ls 48x48/places)" = $'folder-blue.svg\nfolder.svg\ninode-directory.svg' ]
   [ "$(ls 16x16/places)" = folder.svg ]
-  # Adwaita's icons, which KDE's apps would draw black, are GTK's alone.
-  fails grep -q -i -e adwaita -e symbolic index.theme
-  grep -q '^Directories=symbolic/' "../$first-gtk/index.theme"
+  # GTK would take a thin icon here over Papirus's full one of the same name.
+  fails grep -q symbolic index.theme
   render catppuccin-latte
   apply gtk qt
   [ -d "$look/share/icons/$first" ]
   render gruvbox
   apply gtk qt
   [ ! -e "$look/share/icons/$first" ]
-  [ "$(find "$look/share/icons" -mindepth 1 -maxdepth 1 -name 'Nova-*' | wc -l)" = 4 ]
+  [ "$(find "$look/share/icons" -mindepth 1 -maxdepth 1 -name 'Nova-*' | wc -l)" = 2 ]
 }
 
 @test "KDE's keys are locked, and the scheme beside them is a plain one" {
@@ -179,6 +175,16 @@ fake_icons() {
   fails grep -qF -e '[$i]' -e widgetStyle "$look/share/color-schemes/Nova.colors"
   grep -qxF 'ColorScheme=Nova' "$look/share/color-schemes/Nova.colors"
   [ ! -e "$HOME/.config/kdeglobals" ]
+}
+
+# The other way round, an open app is drawn again with the folders of before.
+@test "an open KDE app hears of the icons first, and of the colours last" {
+  render tokyo-night
+  stub busctl 'echo "$*" >>"$SCRATCH/told"'
+  "$desktop/qt" "$theme"
+  [ "$(sed -n 1p "$SCRATCH/told")" = '--user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 4 0' ]
+  [ "$(grep -c iconChanged "$SCRATCH/told")" = 6 ]
+  [ "$(tail -n 1 "$SCRATCH/told")" = '--user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 0 0' ]
 }
 
 @test "text in a larger size is larger in Qt's apps and the terminals" {

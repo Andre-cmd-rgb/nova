@@ -36,7 +36,6 @@ if [[ -d $base ]]; then
   fi
 fi
 icons=$(icon_theme)
-icons=${icons:+$icons-gtk}
 
 # The nearest of the nine accents GNOME knows, for apps in a sandbox: by hue,
 # or none where the accent is nearly grey.

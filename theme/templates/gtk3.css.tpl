@@ -50,3 +50,9 @@
 
 @define-color shade_color rgba({{ darker_background_rgb }}, 0.4);
 @define-color scrollbar_outline_color {{ background }};
+
+/* White whatever the accent, in adw-gtk3. */
+button.suggested-action,
+button.suggested-action:hover,
+button.suggested-action:active,
+button.suggested-action:checked { color: @accent_fg_color; }

@@ -72,11 +72,10 @@ paint() { # program
   done
 }
 
-# The icon theme: Papirus, its folders in the accent. Made the first time an
-# accent is seen; the name says which, so that open apps see a new theme. The
-# one beside it, <name>-gtk, has Adwaita's thin symbolic icons in front, which
-# only GTK gives the text's colour. Prints the name, or nothing without Papirus.
-# The theme before it stays: open apps of KDE's look for it once more.
+# The icon theme of GTK's and KDE's apps: Papirus, its folders in the accent.
+# Made the first time an accent is seen; the name says which, so that open apps
+# see a new theme. The one before it stays, as open apps of KDE's look for it
+# once more. Prints the name, or nothing without Papirus.
 icon_theme() {
   local name=Nova-${color[accent]#\#}-$mode all=${NOVA_ICONS:-/usr/share/icons} icons=$look/share/icons
   local base=Papirus-${mode^} last new lock size dirs='' twice='' about=''
@@ -86,7 +85,7 @@ icon_theme() {
   flock "$lock"
   if [[ ! -d $icons/$name ]]; then
     last=$(sed -n 's/^Theme\[\$i\]=//p' "$look/etc/kdeglobals" 2>/dev/null || true)
-    find "$icons" -mindepth 1 -maxdepth 1 ! -name .lock ! -name "${last:-.}*" -exec rm -rf {} +
+    find "$icons" -mindepth 1 -maxdepth 1 ! -name .lock ! -name "${last:-.}" -exec rm -rf {} +
     new=$(mktemp -d "$icons/.new.XXXXXX")
     (
       cd "$all/Papirus"
@@ -111,18 +110,7 @@ icon_theme() {
     done
     printf '[Icon Theme]\nName=Nova\nInherits=%s,Papirus,hicolor\nFollowsColorScheme=true\nDirectories=%s\nScaledDirectories=%s\n%s' \
       "$base" "${dirs%,}" "${twice%,}" "$about" >"$new/index.theme"
-    dirs='' about=''
-    mkdir "$new/gtk"
-    ln -s "$all/Adwaita/symbolic" "$new/gtk/symbolic"
-    for size in "$all"/Adwaita/symbolic/*/; do
-      size=symbolic/$(basename "$size")
-      dirs+=$size,
-      about+="[$size]"$'\nSize=16\nMinSize=8\nMaxSize=512\nType=Scalable\n'
-    done
-    printf '[Icon Theme]\nName=Nova\nInherits=%s,%s,Papirus,Adwaita,hicolor\nDirectories=%s\n%s' \
-      "$name" "$base" "${dirs%,}" "$about" >"$new/gtk/index.theme"
     chmod 755 "$new"
-    mv "$new/gtk" "$icons/$name-gtk"
     mv "$new" "$icons/$name"
   fi
   exec {lock}>&-
