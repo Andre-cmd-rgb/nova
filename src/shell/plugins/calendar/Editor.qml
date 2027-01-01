@@ -238,6 +238,24 @@ Sheet {
     // In a Field, its label; on its own, what it asks for.
     Accessible.name: (parent && parent.parent && parent.parent.label) || placeholderText
   }
+  // Its track, not the ring round it, is in line with the fields.
+  component OnOff: Field {
+    id: onOff
+    property bool checked: false
+    signal toggled()
+    Item {
+      width: knob.width - knob.ringGap
+      height: Style.spacing.controlHeight
+      ToggleSwitch {
+        id: knob
+        x: -ringGap
+        anchors.verticalCenter: parent.verticalCenter
+        name: onOff.label
+        checked: onOff.checked
+        onToggled: onOff.toggled()
+      }
+    }
+  }
   component Day: Input {
     width: Style.space(112)
     placeholderText: "YYYY-MM-DD"
@@ -300,12 +318,11 @@ Sheet {
 
   // ---- an event
 
-  Toggle {
+  OnOff {
     visible: editor.isEvent && !editor.readOnly
-    width: parent.width
     label: "All day"
     checked: editor.allDay
-    onClicked: editor.setAllDay(!editor.allDay)
+    onToggled: editor.setAllDay(!editor.allDay)
   }
   Field {
     visible: editor.isEvent
@@ -364,13 +381,12 @@ Sheet {
     Clock { id: dueClock; visible: true; placeholderText: "Any time" }
     Weekday { date: dueDate.text }
   }
-  Toggle {
+  OnOff {
     visible: !editor.isEvent && !editor.isNew
-    width: parent.width
     enabled: !editor.readOnly
     label: "Done"
     checked: editor.done
-    onClicked: editor.done = !editor.done
+    onToggled: editor.done = !editor.done
   }
 
   NotesField {
