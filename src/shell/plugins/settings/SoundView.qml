@@ -120,11 +120,15 @@ Column {
         to: volume.most
         enabled: !!volume.audio
         opacity: volume.audio && !volume.muted ? 1 : 0.5
+        // Dimmed as one: the line would show through the knob.
+        layer.enabled: opacity < 1
         value: volume.audio ? volume.audio.volume : 0
         onDragged: at => { if (volume.audio) volume.audio.volume = at }
       }
       Button {
         anchors.verticalCenter: parent.verticalCenter
+        // Square: its two icons are not as wide as each other.
+        width: height
         iconText: volume.muted ? "\u{F075F}" : "\u{F057E}"
         tooltipText: volume.muted ? "Unmute" : "Mute"
         bordered: true

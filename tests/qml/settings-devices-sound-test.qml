@@ -78,8 +78,11 @@ ShellRoot {
       mute.forceActiveFocus()
       view.nodes = [game, call]
       test.when(() => !test.row(view, "Music"), "one stops", () => {
+        const place = () => slider.mapToItem(view, 0, 0).x
+        const before = place()
         hand.keyClick(Qt.Key_Space)
         test.same([game.audio.muted, call.audio.muted], [true, false], "the keys are still on the app's own mute")
+        test.same(place(), before, "and muted, its volume stays where it was")
         play()
       })
     })
