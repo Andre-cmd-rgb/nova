@@ -199,8 +199,6 @@ QtObject {
     readonly property int fade: reduced ? 0 : 320
     // One round of what goes on and on.
     readonly property int beat: 900
-    // How long something may take before it says that it is working.
-    readonly property int patience: 300
   }
 
   // ---------------------------------------------------------------- controls

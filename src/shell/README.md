@@ -52,7 +52,7 @@ its controls from `Ui`.
 | a page's settings | `Section`, with `ListRow` in it |
 | a question or a small form over a window | `Sheet`, `ConfirmDialog` |
 | a place with nothing in it | `EmptyState`: what to do, never that all is well |
-| something that takes a while | `Spinner`, which shows after 300 ms, or `ProgressLine` |
+| something that takes a while | `ProgressLine` |
 | an app's picture | `RowIcon`, which takes it from a safe copy (`Commons/Pictures`) |
 | a widget of the bar, and its card | `BarWidget`, `BarButton`; `Panel`, `PanelSurface` |
 
