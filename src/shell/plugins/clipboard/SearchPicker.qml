@@ -2,15 +2,14 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
+import "../menu" as Menu
 
-// The window the clipboard and the emoji picker are drawn in: a card over
-// the dimmed screen, in the [menu] colours, the search on its first line
-// and what the search finds under it, or a glyph and a line when it finds
-// nothing. The card has the keys. Typing searches, edited as everywhere in
-// the shell, and Escape clears the search, then closes; the picker's own
-// keys come to keyPressed first, which accepts the ones it takes.
+// The window the clipboard and the emoji picker are drawn in, as the menu is:
+// a card over the shaded screen, the search at its top and what it finds under
+// it, or a glyph and a line where that is nothing. Typing searches, and Escape
+// clears the search, then closes; the picker's own keys come to <keyPressed>
+// first, which accepts the ones it takes.
 PanelWindow {
   id: picker
 
@@ -18,20 +17,18 @@ PanelWindow {
   property bool opened: false
   property string query: ""
   property string placeholder: ""
-  // The card's size where the screen has room for it.
-  property int cardWidth: 0
-  property int cardHeight: 0
-  // What the card shows when the search finds nothing.
+  // The card's width, and the room under the search, where the screen has it.
+  property int cardWidth: look.width
+  property int contentHeight: 0
   property bool empty: false
   property string emptyGlyph: ""
   property string emptyText: ""
-  // A dialog over the card: while it is open, every key is its own.
+  // A dialog over the card: while it asks, every key is its own.
   property Item dialog: null
 
-  readonly property int headerHeight: Math.max(Style.space(34), Style.font.title + Style.spacing.controlPaddingY * 2)
-  readonly property int gap: Style.spacing.md
+  readonly property Menu.MenuLook look: Menu.MenuLook {}
   property alias card: card
-  // What the picker puts under the search goes here.
+  property alias headerEnd: header.end
   default property alias content: found.data
 
   // The search as it is to be: typed, edited or cleared.
@@ -41,12 +38,30 @@ PanelWindow {
   signal keyPressed(var event)
 
   function takeKeys() {
-    keyCatcher.forceActiveFocus()
+    card.forceActiveFocus()
   }
 
-  // A key that types a character: not a control character, not Delete.
+  // A key that types its character, from the keyboard or its keypad.
   function types(event) {
-    return event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127
+    const code = event.text.length > 0 ? event.text.charCodeAt(0) : 0
+    return code >= 32 && code !== 127 && (event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier | Qt.GroupSwitchModifier)) === 0
+  }
+
+  function press(event) {
+    if (dialog && dialog.asking) return dialog.key(event)
+    if (event.key === Qt.Key_Escape) {
+      if (query) searched("")
+      else dismissed()
+    } else if (Util.editsFilter(event, query)) {
+      searched(Util.editedFilter(event, query))
+    } else {
+      event.accepted = false
+      keyPressed(event)
+      if (event.accepted) return true
+      if (!types(event)) return false
+      searched(query + event.text)
+    }
+    return true
   }
 
   visible: opened
@@ -59,10 +74,9 @@ PanelWindow {
 
   Rectangle {
     anchors.fill: parent
-    color: Commons.Color.menu.scrim
+    color: picker.look.shade
   }
 
-  // A click beside the card closes the picker; one on it does nothing.
   MouseArea {
     anchors.fill: parent
     onClicked: picker.dismissed()
@@ -72,99 +86,60 @@ PanelWindow {
     id: card
     anchors.centerIn: parent
     width: Math.min(picker.cardWidth, picker.width - Style.gapsOut * 2)
-    height: Math.min(picker.cardHeight, picker.height - Style.gapsOut * 2)
-    radius: Style.cornerRadius
-    color: Commons.Color.menu.background
-    frame: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Style.surfaceBorderWidth)
-    padding: Style.spacing.panelPadding
+    height: Math.min(picker.look.padding * 2 + picker.look.headerHeight + picker.look.headerGap + picker.contentHeight, picker.height - Style.gapsOut * 2)
+    radius: picker.look.radius
+    color: picker.look.paper
+    frame: picker.look.frame
+    focus: true
+    Keys.onPressed: event => event.accepted = picker.press(event)
 
-    MouseArea {
-      anchors.fill: parent
-      onClicked: {}
+    Accessible.role: Accessible.EditableText
+    Accessible.name: picker.placeholder
+    Accessible.description: picker.query
+
+    // A click on the card is not one on the shade.
+    MouseArea { anchors.fill: parent }
+
+    Menu.SearchHeader {
+      id: header
+      anchors { top: parent.top; left: parent.left; right: parent.right; margins: picker.look.padding }
+      look: picker.look
+      title: picker.placeholder
+      typed: picker.query
     }
 
     Item {
-      id: keyCatcher
-      anchors.fill: parent
-      focus: true
-      Keys.priority: Keys.BeforeItem
-      Keys.onPressed: function (event) {
-        if (picker.dialog && picker.dialog.asking) {
-          if (picker.dialog.key(event)) event.accepted = true
-          return
-        }
-        if (event.key === Qt.Key_Escape) {
-          if (picker.query) picker.searched("")
-          else picker.dismissed()
-        } else if (Util.editsFilter(event, picker.query)) {
-          picker.searched(Util.editedFilter(event, picker.query))
-        } else {
-          picker.keyPressed(event)
-          if (event.accepted || !picker.types(event)) return
-          picker.searched(picker.query + event.text)
-        }
-        event.accepted = true
-      }
-    }
+      id: found
+      anchors { top: header.bottom; topMargin: picker.look.headerGap; left: parent.left; right: parent.right; bottom: parent.bottom }
+      anchors { leftMargin: picker.look.padding; rightMargin: picker.look.padding; bottomMargin: picker.look.padding }
 
-    Column {
-      anchors.fill: parent
-      anchors.leftMargin: card.inset.left
-      anchors.topMargin: card.inset.top
-      anchors.rightMargin: card.inset.right
-      anchors.bottomMargin: card.inset.bottom
-      spacing: picker.gap
-
-      // The search, or what it is for.
-      Item {
+      Column {
+        anchors.verticalCenter: parent.verticalCenter
         width: parent.width
-        height: picker.headerHeight
+        spacing: picker.look.glyphGap
+        visible: picker.empty
+
+        CentredGlyph {
+          anchors.horizontalCenter: parent.horizontalCenter
+          width: Style.font.displayLarge
+          height: width
+          text: picker.emptyGlyph
+          color: picker.look.quiet
+          fontFamily: picker.look.font
+          fontSize: Style.font.displayLarge
+        }
 
         Text {
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
+          width: parent.width
+          horizontalAlignment: Text.AlignHCenter
           textFormat: Text.PlainText
-          text: picker.query || picker.placeholder
-          color: Commons.Color.menu.text
-          opacity: picker.query ? 1 : 0.58
-          font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.heading
+          text: picker.emptyText
+          color: picker.look.quiet
+          font.family: picker.look.font
+          font.pixelSize: Style.font.title
+          wrapMode: Text.Wrap
+          maximumLineCount: 2
           elide: Text.ElideRight
-        }
-      }
-
-      Item {
-        id: found
-        width: parent.width
-        height: parent.height - picker.headerHeight - picker.gap
-
-        // Above whatever the picker draws when it has nothing to show.
-        Column {
-          anchors.centerIn: parent
-          z: 1
-          spacing: Style.space(8)
-          visible: picker.empty
-
-          Text {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            textFormat: Text.PlainText
-            text: picker.emptyGlyph
-            color: Commons.Color.quieter(Commons.Color.menu.selectedText, Commons.Color.menu.selectedBackground, 0.8)
-            font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.displayLarge
-          }
-
-          Text {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            textFormat: Text.PlainText
-            text: picker.emptyText
-            color: Commons.Color.quieter(Commons.Color.menu.text, Commons.Color.menu.background, 0.7)
-            font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.title
-          }
         }
       }
     }

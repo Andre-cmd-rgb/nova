@@ -1,109 +1,51 @@
 // The clipboard's history, newest first, as clipboard-history.json keeps it,
-// and the rows the picker shows for it. An entry is text,
-//   { "type": "text", "text": ... }
-// or an image capture.sh saved, when in seconds since 1970 (an older Nova
-// kept words, "Monday 14:05", shown as they are),
-//   { "type": "image", "path": ..., "mime": ..., "capturedAt": 1767359100 }
-// nova-clipboard-paste-text and nova-clipboard-open read the same file, and
-// check they have the entry picked by the md5 of its entryKey.
+// and the rows the picker shows for it. An entry is a text, or a picture that
+// nova-clipboard-capture put in a file, with when it was copied, in seconds:
+//   { "type": "text", "text": ..., "at": 1767359100 }
+//   { "type": "image", "path": ..., "at": 1767359100 }
 
 .import "../../Commons/ClockFormat.js" as ClockFormat
 
-// <value> as an entry, or null: text that is only whitespace, an image with
-// no path, and anything else are none. A bare string is text, and "kind"
-// stands for "type". An image's capturedAt is kept when it is a time in
-// seconds, or an older Nova's words; anything else (0, a negative, words
-// that are only spaces) is no time, and the picker says none, not
-// "Screenshot from 0". Words that are only a number are that number: an
-// older entry() kept a 0 as "0", and a -5 as "-5".
+// <value> as an entry, or null for what is none.
 function entry(value) {
-  const given = typeof value === "string" ? { type: "text", text: value } : value
-  const type = given && typeof given === "object" ? String(given.type || given.kind || "") : ""
-  if (type === "text") return String(given.text || "").trim() ? { type, text: String(given.text) } : null
-  if (type !== "image" || !given.path) return null
-  const image = { type, path: String(given.path), mime: String(given.mime || "image/png") }
-  const at = numberOr(given.capturedAt)
-  if (typeof at === "number" && isFinite(at) && at > 0) return Object.assign(image, { capturedAt: at })
-  if (typeof at === "string" && at.trim()) return Object.assign(image, { capturedAt: at })
-  return image
+  if (!value || typeof value !== "object") return null
+  const at = value.at > 0 ? { at: Number(value.at) } : {}
+  if (value.type === "text" && typeof value.text === "string" && value.text.trim()) return Object.assign({ type: "text", text: value.text }, at)
+  if (value.type === "image" && typeof value.path === "string" && value.path) return Object.assign({ type: "image", path: value.path }, at)
+  return null
 }
 
-// <value> as a number where it is a string that is only one, with a sign or
-// not ("0", " -5 ", "1767359100"); anything else as it is.
-function numberOr(value) {
-  return typeof value === "string" && /^\s*[+-]?(\d+\.?\d*|\.\d+)\s*$/.test(value) ? Number(value) : value
-}
-
-// What makes two entries the same one: the text, or the image's path.
-function entryKey(item) {
-  if (!item) return ""
-  return item.type === "image" ? "image:" + String(item.path || "") : "text:" + String(item.text || "")
-}
-
-// The history in clipboard-history.json's <text>; [] for a file that does not
-// parse.
+// The history in the file's <text>; [] for one that does not parse.
 function parse(text) {
-  const list = json(String(text || "[]"))
-  return Array.isArray(list) ? list.map(item => entry(item)).filter(Boolean) : []
+  const list = json(text)
+  return Array.isArray(list) ? list.map(entry).filter(Boolean) : []
 }
 
-// An entry from a line a watcher printed (nova-clipboard-capture, capture.sh),
-// or null.
-function parseLine(line) {
-  const text = String(line || "").trim()
-  return text ? entry(json(text)) : null
-}
-
-// <text> read as JSON; undefined for text that is not.
 function json(text) {
   try {
     return JSON.parse(text)
   } catch (unreadable) {
-    return undefined
+    return null
   }
 }
 
-// <history> with <item> first, the same entry further down dropped, at most
-// <limit> long.
+function same(one, other) {
+  return one.type === other.type && one.text === other.text && one.path === other.path
+}
+
+// <history> with <item> first, the same entry further down gone, and no more
+// than <limit> entries.
 function added(history, item, limit) {
-  var key = entryKey(item)
-  var next = [item]
-  for (var i = 0; i < history.length && next.length < limit; i++)
-    if (entryKey(history[i]) !== key) next.push(history[i])
-  return next
+  return [item].concat(history.filter(old => !same(old, item))).slice(0, limit)
 }
 
-// The entries of <before> that <after> no longer holds: dropped off the
-// end, or removed. One copied again is still held, by the copy on top (an
-// entry of the same key). Told apart by the objects themselves, as added()
-// and removed() keep those they keep: a copy of 300 entries with none
-// dropped reads no entry's key.
-function left(before, after) {
-  const held = new Set(after)
-  const gone = before.filter(item => !held.has(item))
-  if (gone.length === 0) return gone
-  const was = new Set(before)
-  const keys = new Set(after.filter(item => !was.has(item)).map(entryKey))
-  return gone.filter(item => !keys.has(entryKey(item)))
-}
-
-function removed(history, index) {
-  var next = history.slice()
-  if (!(index >= 0 && index < history.length)) return next
-  next.splice(index, 1)
-  return next
-}
-
-// A text entry made of file:// URIs, a line each, is a copy of files: those
-// are their paths. Lines that are not are left out.
+// The files a text that is a copy of files names, a file:// URI a line.
 function filePaths(text) {
-  const uris = text.split(/\r?\n/).map(line => line.trim()).filter(line => line.startsWith("file://"))
-  const local = uris.map(uri => uri.slice("file://".length).replace(/^localhost(?=\/)/, "")).filter(path => path.startsWith("/"))
-  return local.map(path => decodedOr(path))
+  return text.split(/\r?\n/).map(line => /^\s*file:\/\/(?:localhost)?(\/.*?)\s*$/.exec(line)).filter(Boolean).map(found => decoded(found[1]))
 }
 
-// A path's %XX decoded; a stray % leaves it as it is.
-function decodedOr(path) {
+// A path's %XX decoded; one with a stray % is left as it is.
+function decoded(path) {
   try {
     return decodeURIComponent(path)
   } catch (stray) {
@@ -111,63 +53,56 @@ function decodedOr(path) {
   }
 }
 
-// The picker reads and draws no more of an entry than its first 8 KiB, cut
-// at a line's end so no file:// URI is cut short. A single huge paste would
-// otherwise cost hundreds of megabytes of string work and stall the shell.
-// Pasting reads the whole entry back from the file, by its place.
-var shownLength = 8192
+// The picker shows and searches no more of a text than this, up to a line's
+// end: one huge copy would hold up the shell at every key.
+var SHOWN = 8192
 
 function shownText(text) {
-  if (text.length <= shownLength) return text
-  var cut = text.lastIndexOf("\n", shownLength)
-  return text.slice(0, cut > 0 ? cut : shownLength)
+  if (text.length <= SHOWN) return text
+  const cut = text.lastIndexOf("\n", SHOWN)
+  return text.slice(0, cut > 0 ? cut : SHOWN)
 }
 
-// What the picker shows for each entry, worked out once when the history
-// changes, not at every key: the row's words, what a search looks in, the
-// text or image in the pane beside the list, and what a paste is given.
-//   kind     "text", "file" (a copy of files) or "image"
-//   whole    what the pane shows of text and files, and is pasted
-//   label    the row's words
-//   picture  the image's path, or a lone file's that is a picture
-//   path     the image's or the lone file's path
+// What the picker shows for each entry, worked out once for a history and not
+// at every key:
+//   kind     "text", "link", "file" (a copy of files) or "image"
+//   label    the row's words; whole, those of the pane beside the rows
+//   picture  a picture's path, or a lone file's that is one
+//   path     the lone file's path
+//   when     when it was copied, short: "14:05", "Mon", "5 Jan"
 //   place    its place in the history
-// An image's time of day is on the hours of <twentyFour>, the bar clock's
-// (ClockFormat.twentyFourIn): "Monday 14:05", "Monday 2:05 PM".
-function views(history, twentyFour) {
-  return history.map((item, place) => item.type === "image" ? imageView(item, place, twentyFour !== false) : textView(item, place))
+function views(history, now, twentyFour) {
+  return history.map((item, place) => {
+    const when = whenOf(item.at, now, twentyFour)
+    if (item.type === "image") return { kind: "image", label: "Picture", whole: "", picture: item.path, path: "", when: when, place: place, search: "picture image screenshot" }
+    const text = shownText(item.text)
+    const paths = filePaths(text)
+    const lone = paths.length === 1 ? paths[0] : ""
+    const files = lone ? lone.replace(/\/$/, "").split("/").pop() || lone : paths.length > 1 ? paths.length + " files" : ""
+    return {
+      kind: files ? "file" : /^\s*https?:\/\/\S+\s*$/.test(text) ? "link" : "text",
+      label: files || text.replace(/\s+/g, " ").trim(),
+      whole: files ? paths.join("\n") : text,
+      picture: /\.(png|jpe?g|webp|gif|bmp|tiff?)$/i.test(lone) ? lone : "",
+      path: lone, when: when, place: place,
+      search: (files + " " + text).toLowerCase()
+    }
+  })
 }
 
-function imageView(item, place, twentyFour) {
-  const at = item.capturedAt
-  const when = typeof at === "number"
-    ? Qt.formatDate(new Date(at * 1000), "dddd") + " " + ClockFormat.timeOf(at * 1000, twentyFour)
-    : String(at || "")
-  const label = when ? (item.mime === "image/png" ? "Screenshot" : "Image") + " from " + when : "Image"
-  return {
-    kind: "image", whole: "", label, picture: item.path, path: item.path, mime: item.mime, place,
-    search: ("image screenshot " + item.mime + " " + when).toLowerCase()
-  }
+// <at> as a row says it: the time today, the weekday in the week before, then
+// the date.
+function whenOf(at, now, twentyFour) {
+  if (!at) return ""
+  const then = new Date(at * 1000)
+  const midnight = new Date(now)
+  midnight.setHours(0, 0, 0, 0)
+  if (then >= midnight) return ClockFormat.timeOf(then, twentyFour)
+  return Qt.formatDate(then, midnight - then < 6 * 86400000 ? "ddd" : "d MMM")
 }
 
-function textView(item, place) {
-  const text = shownText(item.text)
-  const paths = filePaths(text)
-  const lone = paths.length === 1 ? paths[0] : ""
-  const files = lone ? lone.split("/").pop() : paths.length > 1 ? paths.length + " files" : ""
-  return {
-    kind: paths.length > 0 ? "file" : "text",
-    whole: paths.length > 0 ? paths.join("\n") : text,
-    label: files || text.replace(/\s+/g, " "),
-    picture: /\.(png|jpe?g|webp|gif|bmp|tiff?)$/i.test(lone) ? lone : "",
-    path: lone, mime: "text/plain", place,
-    search: (text + " " + files).toLowerCase()
-  }
-}
-
-// The rows a search shows, at most <limit>: those whose words hold what is
-// typed, trimmed, whatever its case; all of them with nothing typed.
+// The views a search finds, at most <limit>: those with every word typed.
 function rows(shown, query, limit) {
-  const typed = String(query || "").trim().toLowerCase()
-  return shown.filter(view => view.search.includes(typed)).slice(0, limit)
+  const words = query.toLowerCase().split(/\s+/)
+  return shown.filter(view => words.every(word => view.search.includes(word))).slice(0, limit)
 }

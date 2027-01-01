@@ -2,13 +2,15 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// How the menu looks: the [menu] colours of shell.toml, each with its alpha,
-// and its measures, in one place for the window and its rows.
+// How the menu looks: the [menu] colours of shell.toml and its measures, in
+// one place for the window and its rows.
 QtObject {
   readonly property string font: Style.font.menuFamily
 
   readonly property color paper: Commons.Color.menu.background
   readonly property color ink: Commons.Color.menu.text
+  // What is there to be read second.
+  readonly property color quiet: Commons.Color.quieter(ink, paper, 0.6)
   readonly property color shade: Commons.Color.menu.scrim
   readonly property color cursorPaper: Commons.Color.menu.selectedBackground
   readonly property color cursorInk: Commons.Color.menu.selectedText
@@ -16,33 +18,29 @@ QtObject {
   readonly property var cursorFrame: Border.surfaceSpec("menu", "selected-border", Commons.Color.menu.selectedBorder, 0)
 
   readonly property int radius: Style.cornerRadius
-  // Around the card's content, and between its header and its rows.
-  readonly property int padding: Style.spacing.panelPadding
-  readonly property int headerGap: Style.spacing.md
-  readonly property int headerHeight: Math.max(Style.space(34), Style.font.title + Style.spacing.controlPaddingY * 2)
+  readonly property int width: Style.space(460)
+  // Around the card's content. The rows' own padding comes on top, so that
+  // the search and the rows begin in one column.
+  readonly property int padding: Style.space(12)
+  readonly property int headerHeight: Style.space(44)
+  readonly property int headerGap: Style.space(4)
 
-  // A row, and one with a line under its label; the gap between rows, and
-  // the divider above a search's deeper rows.
-  readonly property int rowHeight: Math.max(Style.space(50), Style.font.body + Style.spacing.rowPaddingX * 2)
-  readonly property int tallRowHeight: Math.max(Style.space(58), Style.font.body + Style.font.caption + Style.spacing.rowPaddingX * 2)
-  readonly property int rowGap: Style.spacing.xs
-  readonly property int dividerHeight: Style.space(17)
+  // A row, and one with a line under its label; between two; and the divider
+  // above the files of a search.
+  readonly property int rowHeight: Style.space(44)
+  readonly property int tallRowHeight: Style.space(52)
+  readonly property int rowGap: Style.space(4)
+  readonly property int dividerHeight: Style.space(16)
   // How much of the first row below the fold shows: enough to read as a row
   // cut short rather than a border.
   readonly property int peek: Math.round(rowHeight * 0.55)
 
-  // Every row keeps room for the cursor's border at its sides, so that the
-  // cursor moving shifts no text.
-  readonly property real cursorLeft: Border.left(cursorFrame)
-  readonly property real cursorRight: Border.right(cursorFrame)
-  // In a row: the glyph's column, and the room before it, after it and
-  // before a label with none; the › at the end.
-  readonly property real glyphColumn: Style.space(36)
-  readonly property real glyphInset: Style.space(8)
-  readonly property real glyphGap: Style.space(6)
-  readonly property real bareInset: Style.space(18)
-  readonly property real chevronWidth: Style.space(14)
-  readonly property real lineGap: Style.space(3)
+  // In a row: the room at its ends, the column of the glyph or the icon, and
+  // the gap after it.
+  readonly property int inset: Style.space(12)
+  readonly property int glyphSize: Style.space(24)
+  readonly property int glyphGap: Style.space(12)
+  readonly property int lineGap: Style.space(2)
 
   // The measures listHeight() reads.
   readonly property var rows: ({ row: rowHeight, tall: tallRowHeight, gap: rowGap, divider: dividerHeight, peek: peek })

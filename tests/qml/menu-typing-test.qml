@@ -5,11 +5,13 @@ import Quickshell.Io
 import "lib"
 import "plugins/menu"
 
-// The menu's list as a search is typed into, a key at a time, and taken back:
-// a row still listed keeps its delegate, rather than every row being made
-// again at each key; the rows stand in the order the search gives them, the
-// cursor's lit, the list at its top; and the answer to a sum is the same row
-// as the sum changes, with the new answer on it.
+// The menu as it is opened and typed into: it is drawn within 50 ms of the key,
+// and its results within a frame or two of a letter, with the apps of a full
+// computer. And its list as a search is typed, a key at a time, and taken back:
+// a row still listed keeps its delegate, rather than every row being made again
+// at each key; the rows stand in the order the search gives them, the cursor's
+// lit, the list at its top; and the answer to a sum is the same row as the sum
+// changes, with the new answer on it.
 ShellRoot {
   id: test
 
@@ -18,12 +20,24 @@ ShellRoot {
   Waiter { id: waiter }
 
   // The menu, once its file is there: one not there yet is not watched.
-  Loader {
-    id: loader
-    active: false
-    sourceComponent: Menu {}
+  Component {
+    id: made
+    Menu {}
   }
-  readonly property var menu: loader.item
+  property Item stage: Item {}
+  property var menu: null
+
+  // The apps of a full computer.
+  readonly property var library: ({
+    apps: Array.from({ length: 180 }, (none, i) => {
+      const first = ["Sound", "Photo", "Code", "Mail", "Seti", "Disk", "Word", "Game", "Chat"][i % 9]
+      return { id: "app" + i, name: first + " Studio " + i, line: "An app", icon: "", words: ["tool", "editor", "viewer", "settings" + i], run: ["true"] }
+    }),
+    iconSource: icon => "",
+    removable: id => true,
+    launch: app => {},
+    scanner: Quickshell.env("TEST_PLUGINS") + "/../services/app-library"
+  })
 
   // The menu's window, once it is there.
   property var window: null
@@ -77,11 +91,57 @@ ShellRoot {
     command: ["sh", "-c", 'mkdir -p "$HOME/.config/nova" && cp "$1" "$HOME/.config/nova/menu.jsonc"', "sh",
       Quickshell.env("TEST_PLUGINS") + "/../../default/menu.jsonc"]
     onExited: {
-      loader.active = true
+      test.menu = made.createObject(test.stage, { shell: { appLibrary: test.library } })
       test.window = test.windowOf(test.menu)
-      test.menu.open("{}")
-      waiter.when(() => test.menu.rows.length > 3 && test.window.list.count === test.menu.rows.length, "the menu lists its rows", test.searched)
+      waiter.when(() => test.menu.ready, "the menu reads its files", test.opened)
     }
+  }
+
+  // ------------------------------------------------------------------ speed
+
+  // From the call the key makes to the frame that shows it, eight times over,
+  // the first one, which makes the window, among them.
+  property var opening: []
+  property var typing: []
+  property var asked: null
+
+  Connections {
+    target: test.window ? test.window.card.Window.window : null
+    function onFrameSwapped() {
+      if (!test.asked) return
+      const asked = test.asked
+      test.asked = null
+      asked.into.push(Date.now() - asked.at)
+      Qt.callLater(asked.then)
+    }
+  }
+
+  function timed(into, act, then) {
+    asked = { at: Date.now(), into: into, then: then }
+    act()
+  }
+
+  function middle(times) { return times.slice().sort((a, b) => a - b)[Math.floor(times.length / 2)] }
+
+  function opened() {
+    timed(opening, () => menu.open("{}"), () => {
+      const letters = ["s", "c", "set", "p"]
+      timed(typing, () => menu.filter(letters[typing.length % letters.length]), () => {
+        menu.close()
+        if (opening.length < 8) return rest.restart()
+        check(middle(opening) < 50, "the menu is drawn within 50 ms of the key (" + opening.join(", ") + " ms)")
+        check(middle(typing) < 50, "and what a letter finds as soon (" + typing.join(", ") + " ms)")
+        menu.open("{}")
+        waiter.when(() => menu.rows.length > 3 && window.list.count === menu.rows.length, "the menu lists its rows", searched)
+      })
+    })
+  }
+
+  // Closed, the window is taken off the screen before it is opened again.
+  Timer {
+    id: rest
+    interval: 100
+    onTriggered: test.opened()
   }
 
   function searched() {

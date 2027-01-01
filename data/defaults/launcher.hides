@@ -1,30 +1,36 @@
-# The desktop entries the menu never lists, a desktop ID a line, each under a
-# line that says why: tools, not apps, that come with Nova's own packages or
-# with theirs. nova-app-library hides an entry that came in for another app,
-# but never one of a package Nova depends on, which may be an app (Files,
-# Foot), and none while pacman cannot say what Nova depends on (as while it
-# updates Nova). A reason stands on a line of its own: an older shell, still
-# running as an update puts this file in, reads every line as an ID.
+# The desktop entries the menu leaves out: tools that came with something
+# else, which no one means to open. An ID a line, a * in it any text. A copy
+# in ~/.local/share/applications brings one back.
 
-# Avahi's browser of the services on the network
+# Network: Avahi's browsers, and CUPS's web page (Settings has Printers)
 avahi-discover
-# Avahi's list of the SSH servers on the network
 bssh
-# Avahi's list of the VNC servers on the network
 bvnc
-# CUPS's web page; Settings → Printers sets up printers
 cups
-# a second Foot, which works only while foot's server runs
-footclient
-# starts foot's server, and opens no window
+
+# A second Foot and its server
 foot-server
-# restores a snapshot; Nova's way is to start it from the boot menu's Snapshots, then take Restore now
-limine-snapper-restore
-# Hardware Locality's map of the processor, from hwloc, which appstream's libraries need
+footclient
+
+# Hardware tests: hwloc, v4l-utils, vulkan-tools
 lstopo
-# a camera test tool, from v4l-utils, which FFmpeg needs
 qv4l2
-# a camera capture test tool, from v4l-utils
 qvidcap
+vkcube*
+
+# What Qt, CMake, Java and Electron bring for developers
+assistant
+cmake-gui
+designer
+linguist
+qdbusviewer
+electron*
+jconsole-java*
+jshell-java*
+
 # uwsm's picker of the session's services
 uuctl
+
+# Plasma's settings, which set up Plasma, and a second KDE Connect
+kdesystemsettings
+org.kde.kdeconnect.nonplasma

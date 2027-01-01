@@ -1,143 +1,35 @@
 #!/bin/bash
 
-# nova:summary=Open a clipboard history entry
-# nova:args=--history-index <index> [--history-md5 <md5>] | --forget | --prune [<md5>...]
+# nova:summary=Open what was copied: a picture, or the text on standard input
+# nova:args=image <picture> | text <file to edit it in>
 # nova:hidden=true
-
-# A text is opened in the editor from a file of its own, in
-# ~/.local/state/nova/clipboard-open/, named for the text (clipboard.<the
-# text's md5>.XXXXXX.txt). --forget takes those files away, as the shell's
-# Clear history does, so that what was cleared from the history is not left
-# on disk; --prune takes away those of texts the history no longer holds,
-# deleted from it or dropped off its end (the shell runs it with the md5s of
-# the texts it holds once a text leaves the history, and as it reads the
-# history). A Clear while the file is
-# being written would miss it: so once it is written, the text is looked
-# for in the history again, and where it is gone, the file goes and nothing
-# is opened.
 
 set -euo pipefail
 
-state=${XDG_STATE_HOME:-$HOME/.local/state}/nova
-history=$state/clipboard-history.json
-
-usage() {
-  echo "Usage: nova-clipboard-open --history-index <index> [--history-md5 <md5>] | --forget | --prune [<md5>...]" >&2
+if (($# != 2)) || [[ $1 != image && $1 != text ]]; then
+  echo "Usage: nova-clipboard-open image <picture> | text <file to edit it in>" >&2
   exit 2
-}
-
-# The texts it made for the editor, by the name it gives them (an older
-# Nova's had no md5 in it): regular files alone, a link there removed and
-# never followed.
-OPENED='clipboard.????????????????????????????????.??????.txt'
-forget() {
-  [[ -d $state/clipboard-open && ! -L $state/clipboard-open ]] || return 0
-  find "$state/clipboard-open" -mindepth 1 -maxdepth 1 \( -name 'clipboard.??????.txt' -o -name "$OPENED" \) \
-    \( -type f -o -type l \) -delete
-}
-
-# Those of texts whose md5s are not among those given. One made in the last
-# minute stays: an Open may be writing it for an entry the shell added since
-# it named the texts it holds.
-prune() { # md5...
-  [[ -d $state/clipboard-open && ! -L $state/clipboard-open ]] || return 0
-  local -A keep=()
-  local sum file
-  for sum in "$@"; do
-    if [[ $sum =~ ^[0-9a-f]{32}$ ]]; then keep[$sum]=1; fi
-  done
-  while IFS= read -r -d '' file; do
-    sum=${file##*/clipboard.} sum=${sum%%.*}
-    if [[ -z ${keep[$sum]:-} ]]; then rm -f -- "$file"; fi
-  done < <(find "$state/clipboard-open" -mindepth 1 -maxdepth 1 -name "$OPENED" \( -type f -o -type l \) -mmin +1 -print0)
-}
-
-index=""
-md5=""
-case ${1:-} in
-  --forget)
-    (($# == 1)) || usage
-    forget
-    exit 0
-    ;;
-  --prune)
-    shift
-    prune "$@"
-    exit 0
-    ;;
-esac
-while (($#)); do
-  case $1 in
-    --history-index)
-      index=${2:-}
-      shift 2
-      ;;
-    --history-md5)
-      md5=${2:-}
-      shift 2
-      ;;
-    *) usage ;;
-  esac
-done
-[[ $index =~ ^[0-9]+$ ]] || exit 1
-[[ -r $history ]] || exit 1
-
-# Only while it is still the entry picked: a copy since moves every entry down
-# one. The shell sends the md5 of its key, made as the clipboard's entryKey
-# makes it.
-# shellcheck disable=SC2016 # jq's own variables
-if [[ -n $md5 ]]; then
-  sum=$(jq -j --argjson index "$index" '.[$index] | if .type == "image" then "image:" + .path else "text:" + .text end' "$history" | md5sum) || exit 1
-  [[ $sum == "$md5  -" ]] || exit 1
 fi
 
-# Its kind on the first line, and what it holds after: an image's file, or
-# the text, its newlines at the end dropped. One without either is none.
-# shellcheck disable=SC2016 # jq's own variables
-entry=$(jq -er --argjson index "$index" '.[$index]
-  | if .type == "image" and .path then "image", .path
-    elif .type == "text" and .text then "text", .text
-    elif .type then "other"
-    else empty end' "$history") || exit 1
-kind=${entry%%$'\n'*}
-held=""
-if [[ $entry == *$'\n'* ]]; then held=${entry#*$'\n'}; fi
+if [[ $1 == image ]]; then
+  # The picture is the history's and goes with its entry: what is made of it
+  # is saved in Pictures.
+  [[ -r $2 ]] || exit 1
+  exec nova-image-edit "$2" "" "$(nova-user-dir PICTURES)" "clipboard-$(date +%Y-%m-%d_%H-%M-%S).png"
+fi
 
-# A web address in the text, the first there, or a text that is only a domain
-# with a path, is opened in the browser; any other text in the editor, from a
-# file of its own.
+# A line with a web address in it, or that is one without its https://, is
+# opened in the browser; any other text in the editor.
+text=$(tr -d '\0')
 web='https?://[^[:space:]"'\''<>]+'
-domain='^[[:space:]]*([[:alnum:]][[:alnum:].-]+\.[[:alpha:]]{2,})(/[^[:space:]]*)?[[:space:]]*$'
-case $kind in
-  image)
-    # An edit saved goes into Pictures, under the time it is opened: the
-    # image's own folder is the history's, whose files go with their entries.
-    [[ -r $held ]] || exit 1
-    extension=''
-    if [[ ${held##*/} == ?*.* ]]; then extension=.${held##*.}; fi
-    exec nova-image-edit "$held" "" "$(nova-user-dir PICTURES)" "clipboard-$(date +%Y-%m-%d_%H-%M-%S)$extension"
-    ;;
-  text)
-    if [[ $held =~ $web ]]; then
-      exec nova-launch-browser "${BASH_REMATCH[0]}"
-    elif [[ $held =~ $domain ]]; then
-      exec nova-launch-browser "https://${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
-    fi
-    mkdir -p "$state/clipboard-open"
-    sum=$(printf '%s' "$held" | md5sum) sum=${sum%% *}
-    file=$(mktemp --tmpdir="$state/clipboard-open" "clipboard.$sum.XXXXXX.txt") || exit 1
-    printf '%s' "$held" >"$file"
-    # Still in the history, wherever a copy since moved it: a text entry
-    # that is the file's, but for the newlines at its end.
-    # shellcheck disable=SC2016 # jq's own variables
-    if ! jq -e --rawfile held "$file" 'any(.[]?; .type == "text" and (.text | type) == "string"
-        and (.text | sub("\n+\\z"; "")) == $held)' "$history" >/dev/null 2>&1; then
-      rm -f -- "$file"
-      exit 1
-    fi
-    exec nova-launch-editor "$file"
-    ;;
-  *)
-    exit 1
-    ;;
-esac
+domain='^[[:space:]]*([[:alnum:]][[:alnum:].-]+\.[[:alpha:]]{2,}(/[^[:space:]]*)?)[[:space:]]*$'
+if [[ $text != *$'\n'* ]]; then
+  if [[ $text =~ $web ]]; then
+    exec nova-launch-browser "${BASH_REMATCH[0]}"
+  elif [[ $text =~ $domain ]]; then
+    exec nova-launch-browser "https://${BASH_REMATCH[1]}"
+  fi
+fi
+mkdir -p -m 700 "${2%/*}"
+[[ -e $2 ]] || printf '%s\n' "$text" >"$2"
+exec nova-launch-editor "$2"

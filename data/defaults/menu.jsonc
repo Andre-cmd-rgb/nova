@@ -1,106 +1,91 @@
 {
-  // Nova menu definition. Installed to $NOVA_PATH/default/menu.jsonc; entries in
-  // ~/.config/nova/menu.jsonc override these key by key.
+  // Nova's menu. Your own ~/.config/nova/menu.jsonc is laid over it, entry by
+  // entry and field by field.
   //
-  // IDs are object keys, and dotted IDs define the tree: capture.screenrecord.stop
-  // belongs under capture.screenrecord. An entry with `action` runs it, an entry
-  // with `provider` fills its submenu from a provider in Menu.qml, anything else is
-  // a submenu. Entries under an action (settings.wifi) are found by a search only.
-  // Optional fields:
-  //   aliases   extra names for `nova-menu toggle <name>`, also matched by search
-  //   title     header shown while the submenu is open (defaults to label)
-  //   when      shell condition; the row is hidden when it fails (plain bash,
-  //             with the session's environment, the login profile's as the
-  //             session started; an action reads the profile as it is now)
-  //   once      true: `when` is asked once a session, for what the computer is
-  //             and cannot change while it runs (whether it is a laptop)
-  //   checked   shell condition; the row gets a ✓ when it succeeds
-  //   search    false: a search does not find it, only its menu does (the
-  //             answer under a question, such as Restart Now under Restart…)
+  // An id says where an entry is: capture.screenshot is in capture. One with an
+  // `action` runs it, as a command; any other is a menu. Optional fields:
+  //   title    what the card shows while the menu is open, instead of its label
+  //   aliases  other names: a search finds them, and so does nova menu toggle
+  //   when     a command; the entry shows only where it succeeds
+  //   once     true: `when` is asked once, for what cannot change meanwhile
+  //   checked  a command; the entry is a switch, on where it succeeds
+  //   fact     what the shell itself knows, asked before `when` or `checked`:
+  //            caffeine, doNotDisturb, nightLight, recording, transparentBar
+  //   search   false: no search finds it
 
-  // Root
-  "apps": {"icon":"󰀻","label":"Apps","aliases":["app","applications"],"provider":"apps"},
-  "capture": {"icon":"","label":"Capture","aliases":["screenshot","screenrecord"]},
-  "toggle": {"icon":"󰔎","label":"Toggle","aliases":["toggles"]},
-  "style": {"icon":"","label":"Style"},
-  "power": {"icon":"󰌪","label":"Power Mode","aliases":["power-mode"],"when":"nova-power-profile list","provider":"power-profiles"},
-  "settings": {"icon":"","label":"Settings","action":"nova-settings"},
-  "store": {"icon":"󰏓","label":"App Center","aliases":["app-store"],"action":"nova apps store"},
-  "update": {"icon":"","label":"Update"},
-  "system": {"icon":"","label":"System","aliases":["power-menu"]},
+  "apps": {"icon": "󰀻", "label": "Apps", "aliases": ["app", "applications"]},
+  "capture": {"icon": "", "label": "Capture", "aliases": ["screenrecord"]},
+  "toggle": {"icon": "󰔎", "label": "Toggle", "aliases": ["toggles", "switches"]},
+  "style": {"icon": "", "label": "Style", "aliases": ["look"]},
+  "power": {"icon": "󰌪", "label": "Power Mode", "aliases": ["power-mode"]},
+  "settings": {"icon": "", "label": "Settings", "aliases": ["preferences", "control panel"], "action": "nova-settings"},
+  "store": {"icon": "󰏓", "label": "App Center", "aliases": ["app-store"], "search": false, "action": "nova apps store"},
+  "system": {"icon": "", "label": "System", "aliases": ["power-menu"]},
 
   // Capture
-  "capture.screenshot": {"icon":"","label":"Screenshot","action":"nova-capture-screenshot"},
-  "capture.screenrecord.stop": {"icon":"","label":"Stop Recording","when":"nova-session-pgrep -f '^gpu-screen-recorder'","action":"nova-capture-screenrecording --stop-recording"},
-  "capture.screenrecord": {"icon":"","label":"Screen Recording"},
-  "capture.screenrecord.no-audio": {"icon":"","label":"Without audio","action":"nova-capture-screenrecording"},
-  "capture.screenrecord.desktop-audio": {"icon":"","label":"With desktop audio","action":"nova-capture-screenrecording --with-desktop-audio"},
-  "capture.screenrecord.microphone": {"icon":"","label":"With desktop and microphone audio","action":"nova-capture-screenrecording --with-desktop-audio --with-microphone-audio"},
-  "capture.text": {"icon":"󰴑","label":"Text","when":"command -v tesseract","action":"nova-capture-text"},
-  "capture.color": {"icon":"󰃉","label":"Color","action":"nova-session-pgrep --signal TERM -x hyprpicker || hyprpicker -a"},
-  "capture.emoji": {"icon":"","label":"Emoji","aliases":["emoji","emojis"],"action":"nova-shell shell toggle nova.emojis"},
+  "capture.screenshot": {"icon": "", "label": "Screenshot", "aliases": ["print screen"], "action": "nova-capture-screenshot"},
+  "capture.screenrecord.stop": {"icon": "", "label": "Stop Recording", "fact": "recording", "when": "nova-session-pgrep -f '^gpu-screen-recorder'", "action": "nova-capture-screenrecording --stop-recording"},
+  "capture.screenrecord": {"icon": "", "label": "Screen Recording"},
+  "capture.screenrecord.no-audio": {"icon": "", "label": "Without Sound", "action": "nova-capture-screenrecording"},
+  "capture.screenrecord.desktop-audio": {"icon": "", "label": "With the Computer's Sound", "action": "nova-capture-screenrecording --with-desktop-audio"},
+  "capture.screenrecord.microphone": {"icon": "", "label": "With Sound and Microphone", "action": "nova-capture-screenrecording --with-desktop-audio --with-microphone-audio"},
+  "capture.text": {"icon": "󰴑", "label": "Text", "aliases": ["ocr"], "when": "command -v tesseract", "action": "nova-capture-text"},
+  "capture.color": {"icon": "󰃉", "label": "Color", "aliases": ["color picker"], "action": "nova-session-pgrep --signal TERM -x hyprpicker || hyprpicker -a"},
+  "capture.emoji": {"icon": "", "label": "Emoji", "aliases": ["emojis", "smileys"], "action": "nova-shell shell toggle nova.emojis"},
+  "capture.clipboard": {"icon": "󰅇", "label": "Clipboard", "aliases": ["clipboard history", "copied"], "action": "nova-shell shell toggle nova.clipboard"},
 
   // Toggle
-  "toggle.caffeine": {"icon":"󰅶","label":"Caffeine","checked":"nova-caffeine armed","action":"nova-caffeine toggle"},
-  "toggle.notifications": {"icon":"󰂛","label":"Do Not Disturb","checked":"[[ \"$(nova-shell notifications dndState)\" == on ]]","action":"nova-toggle-notification-silencing"},
-  "toggle.nightlight": {"icon":"󰔎","label":"Night Light","action":"nova-toggle-nightlight"},
-  "toggle.bar": {"icon":"󰍜","label":"Menu Bar","action":"nova-toggle-bar"},
-  "toggle.window-gaps": {"icon":"","label":"Window Gaps","action":"nova-hyprland-window-gaps-toggle"},
-  "toggle.laptop-display": {"icon":"󰛧","label":"Laptop Display","when":"nova-hw-laptop","once":true,"action":"nova-hyprland-monitor-internal toggle"},
-  "toggle.touchpad": {"icon":"󰟸","label":"Touchpad","when":"nova-hw-touchpad","action":"nova-toggle-touchpad"},
+  "toggle.caffeine": {"icon": "󰅶", "label": "Caffeine", "aliases": ["keep awake", "no sleep"], "fact": "caffeine", "action": "nova-caffeine toggle"},
+  "toggle.notifications": {"icon": "󰂛", "label": "Do Not Disturb", "aliases": ["silence"], "fact": "doNotDisturb", "action": "nova-toggle-notification-silencing"},
+  "toggle.nightlight": {"icon": "󰔎", "label": "Night Light", "aliases": ["blue light"], "fact": "nightLight", "action": "nova-toggle-nightlight"},
+  "toggle.bar": {"icon": "󰍜", "label": "Show Menu Bar", "checked": "[[ ! -e \"${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/bar-off\" ]]", "action": "nova-toggle-bar"},
+  "toggle.window-gaps": {"icon": "", "label": "Window Gaps", "checked": "! nova-hyprland-toggle-enabled window-no-gaps", "action": "nova-hyprland-window-gaps-toggle"},
+  "toggle.laptop-display": {"icon": "󰛧", "label": "Laptop Display", "when": "nova-hw-laptop", "once": true, "checked": "! nova-hyprland-toggle-enabled internal-monitor-disable", "action": "nova-hyprland-monitor-internal toggle"},
+  "toggle.touchpad": {"icon": "󰟸", "label": "Touchpad", "when": "nova-hw-touchpad", "checked": "[[ ! -s \"${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/hypr/touchpad-disabled-name\" ]]", "action": "nova-toggle-touchpad"},
 
   // Style
-  "style.theme": {"icon":"󰸌","label":"Theme","aliases":["theme","themes"],"action":"nova-theme pick"},
-  "style.background": {"icon":"","label":"Background","aliases":["background","wallpaper"],"action":"nova-theme bg pick"},
-  "style.font": {"icon":"","label":"Font","provider":"fonts"},
-  "style.bar": {"icon":"󰂵","label":"Transparent Menu Bar","checked":"[[ \"$(nova-bar transparent)\" == on ]]","action":"nova-bar transparent toggle"},
+  "style.theme": {"icon": "󰸌", "label": "Theme", "aliases": ["themes", "colors"], "action": "nova-theme pick"},
+  "style.background": {"icon": "", "label": "Background", "aliases": ["wallpaper"], "action": "nova-theme bg pick"},
+  "style.bar": {"icon": "󰂵", "label": "Transparent Menu Bar", "fact": "transparentBar", "action": "nova-bar transparent toggle"},
 
-  // Update
-  "update.nova": {"icon":"󰚰","label":"Nova","action":"nova-settings updates"},
-  "update.apps": {"icon":"󰏓","label":"Apps","action":"nova apps store --updates"},
-  "update.firmware": {"icon":"","label":"Firmware","when":"command -v fwupdmgr","action":"nova-settings updates"},
-  "update.restart": {"icon":"󰜉","label":"Restart a Service","title":"Restart a service"},
-  "update.restart.shell": {"icon":"󰍜","label":"Shell","action":"nova-restart-shell"},
-  "update.restart.audio": {"icon":"","label":"Audio","action":"nova-restart-audio"},
-  "update.restart.wifi": {"icon":"󱚾","label":"Wi-Fi","action":"nova-restart-wifi"},
-  "update.restart.bluetooth": {"icon":"󰂯","label":"Bluetooth","action":"nova-restart-bluetooth"},
-  "update.timezone": {"icon":"","label":"Timezone","action":"nova-menu-timezone"},
-  "update.password": {"icon":"","label":"Password","action":"nova-shell shell summon nova.settings '{\"page\":\"lock\",\"sheet\":\"password\"}'"},
+  // System. Each that closes every app asks first: only the row under the
+  // question does it, and no search finds that row.
+  "system.lock": {"icon": "", "label": "Lock", "action": "nova-system-lock"},
+  "system.suspend": {"icon": "󰒲", "label": "Suspend", "aliases": ["sleep"], "action": "nova-system-sleep"},
+  "system.hibernate": {"icon": "󰤁", "label": "Hibernate", "when": "nova-hibernation-available", "action": "systemctl hibernate"},
+  "system.logout": {"icon": "󰍃", "label": "Log Out…", "title": "Log out?", "aliases": ["sign out"]},
+  "system.logout.now": {"icon": "󰍃", "label": "Log Out Now", "search": false, "action": "nova-system-logout"},
+  "system.reboot": {"icon": "󰜉", "label": "Restart…", "title": "Restart the computer?"},
+  "system.reboot.now": {"icon": "󰜉", "label": "Restart Now", "search": false, "action": "nova-system-reboot"},
+  "system.shutdown": {"icon": "󰐥", "label": "Shut Down…", "title": "Shut down the computer?", "aliases": ["power off", "turn off"]},
+  "system.shutdown.now": {"icon": "󰐥", "label": "Shut Down Now", "search": false, "action": "nova-system-shutdown"},
+  "system.service": {"icon": "󰜉", "label": "Restart a Service"},
+  "system.service.shell": {"icon": "󰍜", "label": "Restart Shell", "action": "nova-restart-shell"},
+  "system.service.audio": {"icon": "", "label": "Restart Audio", "action": "nova-restart-audio"},
+  "system.service.wifi": {"icon": "󱚾", "label": "Restart Wi-Fi", "action": "nova-restart-wifi"},
+  "system.service.bluetooth": {"icon": "󰂯", "label": "Restart Bluetooth", "action": "nova-restart-bluetooth"},
 
-  // System
-  "system.lock": {"icon":"","label":"Lock","action":"nova-system-lock"},
-  "system.suspend": {"icon":"󰒲","label":"Suspend","action":"nova-system-sleep"},
-  "system.hibernate": {"icon":"󰤁","label":"Hibernate","when":"nova-hibernation-available","action":"systemctl hibernate"},
-  // Each that closes every app asks first: an Enter on a search for it opens
-  // the question, and only the row under it does it.
-  "system.logout": {"icon":"󰍃","label":"Log Out…","title":"Log out?"},
-  "system.logout.now": {"icon":"󰍃","label":"Log Out Now","search":false,"action":"nova-system-logout"},
-  "system.reboot": {"icon":"󰜉","label":"Restart…","title":"Restart the computer?"},
-  "system.reboot.now": {"icon":"󰜉","label":"Restart Now","search":false,"action":"nova-system-reboot"},
-  "system.shutdown": {"icon":"󰐥","label":"Shut Down…","title":"Shut down the computer?"},
-  "system.shutdown.now": {"icon":"󰐥","label":"Shut Down Now","search":false,"action":"nova-system-shutdown"},
-
-  // Settings' pages, which a search finds under Settings (where Return on
-  // Settings itself opens it at its first page), each where this computer
-  // has the page. Their aliases are also the words Settings' own search
-  // finds the page by (plugins/settings/SettingsSearch.js).
-  "settings.wifi": {"icon":"󰖩","label":"Wi-Fi","aliases":["wireless","network","internet"],"when":"grep -qsx wlan /sys/class/rfkill/*/type","action":"nova-settings wifi"},
-  "settings.bluetooth": {"icon":"󰂯","label":"Bluetooth","aliases":["pairing"],"when":"grep -qsx bluetooth /sys/class/rfkill/*/type","action":"nova-settings bluetooth"},
-  "settings.notifications": {"icon":"󰂚","label":"Notifications","aliases":["do not disturb","dnd","alerts"],"action":"nova-settings notifications"},
-  "settings.sound": {"icon":"󰕾","label":"Sound","aliases":["audio","volume","speakers","headphones","microphone"],"action":"nova-settings sound"},
-  "settings.displays": {"icon":"󰍹","label":"Displays","aliases":["monitor","screen","resolution","scale","hidpi","night light"],"action":"nova-settings displays"},
-  "settings.keyboard": {"icon":"󰌌","label":"Keyboard & Mouse","aliases":["touchpad","trackpad","layout","input","scrolling"],"action":"nova-settings keyboard"},
-  "settings.shortcuts": {"icon":"󰧺","label":"Keyboard Shortcuts","aliases":["keys","keybindings","hotkeys","key bindings"],"action":"nova-settings shortcuts"},
-  "settings.dictation": {"icon":"󰍬","label":"Dictation","aliases":["speech","voice typing","speech to text"],"action":"nova-settings dictation"},
-  "settings.printers": {"icon":"󰐪","label":"Printers","aliases":["printer","print","scanner","cups","ink","toner"],"action":"nova-settings printers"},
-  "settings.battery": {"icon":"󰁹","label":"Battery","aliases":["charge","charging","lid","hibernate","power button"],"when":"nova-hw-battery","action":"nova-settings battery"},
-  "settings.appearance": {"icon":"󰸌","label":"Appearance","aliases":["dark mode","light mode","accent","text size","fonts"],"action":"nova-settings appearance"},
-  "settings.bar": {"icon":"󰍜","label":"Menu Bar","aliases":["widgets"],"action":"nova-settings bar"},
-  "settings.lock": {"icon":"󰌾","label":"Lock Screen","aliases":["password","idle","fingerprint"],"action":"nova-settings lock"},
-  "settings.privacy": {"icon":"󰞀","label":"Privacy","aliases":["permissions","camera","microphone access","location","screen sharing"],"action":"nova-settings privacy"},
-  "settings.apps": {"icon":"󰀻","label":"Default Apps","aliases":["browser","editor","terminal"],"action":"nova-settings apps"},
-  "settings.language": {"icon":"󰗊","label":"Language & Region","aliases":["locale","translation","formats","currency","units","metric"],"action":"nova-settings language"},
-  "settings.date-time": {"icon":"󰃰","label":"Date & Time","aliases":["time zone","timezone","clock","24-hour","12-hour","network time","ntp"],"action":"nova-settings date-time"},
-  "settings.updates": {"icon":"󰚰","label":"Software Update","aliases":["updates","upgrade"],"action":"nova-settings updates"},
-  "settings.about": {"icon":"󰋼","label":"About","aliases":["version","computer","hostname"],"action":"nova-settings about"},
+  // Settings' pages, which only a search finds, and Settings' own search finds
+  // them by these aliases too. Where Settings lists its pages itself
+  // (plugins/settings/pages.json), that list is used instead.
+  "settings.wifi": {"icon": "󰖩", "label": "Wi-Fi", "aliases": ["wireless", "network", "internet"], "when": "grep -qsx wlan /sys/class/rfkill/*/type", "action": "nova-settings wifi"},
+  "settings.bluetooth": {"icon": "󰂯", "label": "Bluetooth", "aliases": ["pairing"], "when": "grep -qsx bluetooth /sys/class/rfkill/*/type", "action": "nova-settings bluetooth"},
+  "settings.notifications": {"icon": "󰂚", "label": "Notifications", "aliases": ["do not disturb", "dnd", "alerts"], "action": "nova-settings notifications"},
+  "settings.sound": {"icon": "󰕾", "label": "Sound", "aliases": ["audio", "volume", "speakers", "headphones", "microphone"], "action": "nova-settings sound"},
+  "settings.displays": {"icon": "󰍹", "label": "Displays", "aliases": ["monitor", "screen", "resolution", "scale", "hidpi", "night light"], "action": "nova-settings displays"},
+  "settings.keyboard": {"icon": "󰌌", "label": "Keyboard & Mouse", "aliases": ["touchpad", "trackpad", "layout", "input", "scrolling"], "action": "nova-settings keyboard"},
+  "settings.shortcuts": {"icon": "󰧺", "label": "Keyboard Shortcuts", "aliases": ["keys", "keybindings", "hotkeys", "key bindings"], "action": "nova-settings shortcuts"},
+  "settings.dictation": {"icon": "󰍬", "label": "Dictation", "aliases": ["speech", "voice typing", "speech to text"], "action": "nova-settings dictation"},
+  "settings.printers": {"icon": "󰐪", "label": "Printers", "aliases": ["printer", "print", "scanner", "cups", "ink", "toner"], "action": "nova-settings printers"},
+  "settings.battery": {"icon": "󰁹", "label": "Battery", "aliases": ["charge", "charging", "lid", "hibernate", "power button"], "when": "nova-hw-battery", "action": "nova-settings battery"},
+  "settings.performance": {"icon": "󰌪", "label": "Performance", "aliases": ["speed", "power saver", "balanced"], "action": "nova-settings performance"},
+  "settings.appearance": {"icon": "󰸌", "label": "Appearance", "aliases": ["dark mode", "light mode", "accent", "text size", "fonts"], "action": "nova-settings appearance"},
+  "settings.bar": {"icon": "󰍜", "label": "Menu Bar", "aliases": ["widgets"], "action": "nova-settings bar"},
+  "settings.lock": {"icon": "󰌾", "label": "Lock Screen", "aliases": ["password", "idle", "fingerprint"], "action": "nova-settings lock"},
+  "settings.privacy": {"icon": "󰞀", "label": "Privacy", "aliases": ["permissions", "camera", "microphone access", "location", "screen sharing"], "action": "nova-settings privacy"},
+  "settings.apps": {"icon": "󰀻", "label": "Default Apps", "aliases": ["browser", "editor", "terminal"], "action": "nova-settings apps"},
+  "settings.language": {"icon": "󰗊", "label": "Language & Region", "aliases": ["locale", "translation", "formats", "currency", "units", "metric"], "action": "nova-settings language"},
+  "settings.date-time": {"icon": "󰃰", "label": "Date & Time", "aliases": ["time zone", "timezone", "clock", "24-hour", "12-hour", "network time", "ntp"], "action": "nova-settings date-time"},
+  "settings.updates": {"icon": "󰚰", "label": "Software Update", "aliases": ["updates", "upgrade"], "action": "nova-settings updates"},
+  "settings.about": {"icon": "󰋼", "label": "About", "aliases": ["version", "computer", "hostname"], "action": "nova-settings about"},
 }

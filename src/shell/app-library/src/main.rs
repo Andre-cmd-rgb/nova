@@ -1,197 +1,236 @@
-//! nova-app-library: what the shell's menu needs of the installed apps,
-//! read in one run for AppLibrary.qml (src/shell/services), its one caller.
+//! nova-app-library: the menu's apps and files, read for the shell.
 //!
-//!     nova-app-library [<desktops>] <icon names
+//!     nova-app-library [<desktops>]   the apps, as one line of JSON
+//!     nova-app-library files          a line of JSON for each search on stdin
 //!
-//! - the desktop entries the menu leaves out, and those that ask to run on
-//!   the discrete GPU (entries.rs), for `<desktops>`, a colon-separated list
-//!   as XDG_CURRENT_DESKTOP gives it;
-//! - for each icon name the shell's entries give, the file to draw
-//!   (icons.rs).
+//! The apps (apps.rs) are every desktop entry a person would open, for
+//! `<desktops>` (a colon-separated list, as XDG_CURRENT_DESKTOP is), Steam's
+//! games and the AppImages in the home folder:
 //!
-//! The icon names come on stdin, each ended by a NUL, an empty one ending
-//! them (or the input's end): the shell keeps stdin open. The answer is one
-//! line of JSON:
+//!     {"apps":[{"id","name","line","icon","words":[…],"run":[…]},…],
+//!      "icons":{"<name>":"<file>",…},"watch":["<path>",…],
+//!      "hidden":["<id>",…],"discrete":["<id>",…]}
 //!
-//!     {"hidden":["<id>",…],"discrete":["<id>",…],"icons":{"<name>":"<file>",…}}
+//! `icons` is the file of each icon the entries name (icons.rs); `watch` what
+//! to watch to hear of an app that comes or goes; `hidden` the entries left
+//! out; `discrete` those that ask for the discrete GPU.
 //!
-//! It stands in for a bash script that ran find, sort, awk, grep and a
-//! dozen subshells over the entries and pacman's database, and a find of
-//! every app, device and legacy icon on disk whose lines the shell sorted
-//! through on its UI thread (docs/performance.md, "The menu's apps").
-//!
-//! The folders it reads are anyone's to fill (`~/.local/share`, Flatpak's
-//! exports), so it reads them as a stranger's: walk.rs. What a name holds
-//! (a newline, a quote) is only ever the text of a JSON string.
-//!
-//! HOME and XDG_DATA_DIRS say where the entries and icons are, and
-//! NOVA_PACMAN_DB (a test's) or NOVA_PACMAN_CONF where pacman's database is.
+//! The folders are anyone's to fill (`~/.local/share`, Flatpak's exports), so
+//! they are read as a stranger's (walk.rs).
 
-mod entries;
+mod apps;
+mod files;
 mod icons;
-mod json;
-mod pacman;
+mod steam;
 mod walk;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::env;
-use std::ffi::OsString;
-use std::fs;
-use std::io::{self, BufRead, Read, Write};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::fmt::Write as _;
+use std::io::{self, Write as _};
+use std::path::Path;
 use std::process::ExitCode;
 
-/// The names the shell may hand over: more than any computer's entries,
-/// and stdin read no further than their room.
-const NAMES: usize = 1 << 16;
-const NAMES_BYTES: u64 = 4 << 20;
-/// A file's name is 255 bytes at most, with its ".svg".
-const NAME_BYTES: usize = 251;
+const USAGE: &str = "Usage: nova-app-library [<desktops>]
+       nova-app-library files
+
+The menu's apps for the shell, as JSON; or, with files, a line of JSON with
+the files of the home folder for each search read from stdin.";
 
 fn main() -> ExitCode {
-    let args: Vec<OsString> = env::args_os().skip(1).collect();
-    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
-        println!("Usage: nova-app-library [<desktops>] <names\n\nThe menu's apps for the shell, as JSON. The icon names come on stdin, each\nended by a NUL; an empty name ends them.");
-        return ExitCode::SUCCESS;
-    }
-    if args.len() > 1 {
-        eprintln!("Usage: nova-app-library [<desktops>] <names");
-        return ExitCode::from(2);
-    }
-    let desktops = args
-        .first()
-        .map(|arg| arg.as_bytes().to_vec())
-        .unwrap_or_default();
-    let wanted = names(io::stdin().lock().take(NAMES_BYTES));
-
-    let home = var("HOME");
-    let shares = data_dirs(&var("XDG_DATA_DIRS"));
-    let mut folders = vec![[&home[..], b"/.local/share/applications"].concat()];
-    folders.extend(
-        shares
-            .iter()
-            .map(|share| [&share[..], b"/applications"].concat()),
-    );
-    folders.push([&home[..], b"/.nix-profile/share/applications"].concat());
-    let db = env::var_os("NOVA_PACMAN_DB").map(OsString::into_vec);
-    let conf = env::var_os("NOVA_PACMAN_CONF")
-        .map_or_else(|| b"/etc/pacman.conf".to_vec(), OsString::into_vec);
-    let places = entries::Places {
-        folders,
-        pacman: pacman::local_db(db.as_deref(), &conf),
-    };
-
-    let mut roots = vec![
-        [&home[..], b"/.icons"].concat(),
-        [&home[..], b"/.local/share/icons"].concat(),
-    ];
-    roots.extend(
-        shares
-            .iter()
-            .map(|share| [share.strip_suffix(b"/").unwrap_or(share), b"/icons"].concat()),
-    );
-    roots.push(icons::PIXMAPS.to_vec());
-    let mut seen = HashSet::new();
-    roots.retain(|root| {
-        fs::metadata(std::ffi::OsStr::from_bytes(root)).is_ok_and(|meta| meta.is_dir())
-            && seen.insert(root.clone())
-    });
-
-    // The icon folders and pacman's database are apart, and each takes
-    // about as long: one on each of two threads.
-    let (lists, files) = std::thread::scope(|scope| {
-        let icons = scope.spawn(|| icons::find(&roots, icons::PIXMAPS, &wanted));
-        let lists = entries::lists(&places, &desktops);
-        (lists, icons.join().unwrap_or_default())
-    });
-
-    let answer = answer(&lists, &files);
-    let mut out = io::stdout().lock();
-    match out.write_all(answer.as_bytes()).and_then(|()| out.flush()) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(_) => ExitCode::FAILURE,
-    }
-}
-
-fn var(name: &str) -> Vec<u8> {
-    env::var_os(name)
-        .map(OsString::into_vec)
-        .unwrap_or_default()
-}
-
-/// XDG_DATA_DIRS, or its default, split as bash's `IFS=: read -ra` split
-/// it for the scripts this stands in for: its first line, at each colon,
-/// an empty last part dropped.
-fn data_dirs(value: &[u8]) -> Vec<Vec<u8>> {
-    let value: &[u8] = if value.is_empty() {
-        b"/usr/local/share:/usr/share"
-    } else {
-        value
-    };
-    let line = value.split(|&b| b == b'\n').next().unwrap_or_default();
-    let mut parts: Vec<Vec<u8>> = line.split(|&b| b == b':').map(<[u8]>::to_vec).collect();
-    if parts.last().is_some_and(Vec::is_empty) {
-        parts.pop();
-    }
-    parts
-}
-
-/// The icon names on stdin: each ended by a NUL, an empty one the last.
-/// A name no file could have (too long, or with a / in it) is left out.
-fn names(input: impl BufRead) -> HashSet<Vec<u8>> {
-    let mut wanted = HashSet::new();
-    let mut input = input;
-    let mut name = Vec::new();
-    while wanted.len() < NAMES {
-        name.clear();
-        match input.read_until(0, &mut name) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
+    let args: Vec<String> = env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let home = env::var("HOME").unwrap_or_default();
+    match args[..] {
+        ["-h" | "--help"] => println!("{USAGE}"),
+        ["files"] => return files::serve(&home),
+        [] | [_] => {
+            let places = Places::from_environment(home);
+            let desktops = args.first().copied().unwrap_or_default();
+            let library = apps::read(&places, desktops);
+            let icons = icons::find(&places.icon_roots(), &library.icons);
+            let answer = answer(&library, &icons, &places.watch());
+            if io::stdout().write_all(answer.as_bytes()).is_err() {
+                return ExitCode::FAILURE;
+            }
         }
-        if name.last() == Some(&0) {
-            name.pop();
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
         }
-        if name.is_empty() {
+    }
+    ExitCode::SUCCESS
+}
+
+/// Where the apps are.
+pub struct Places {
+    pub home: String,
+    /// The data folders, first first: the user's, then XDG_DATA_DIRS.
+    pub data: Vec<String>,
+    /// Nova's list of entries to leave out (data/defaults/launcher.hides).
+    pub hides: String,
+}
+
+impl Places {
+    fn from_environment(home: String) -> Places {
+        let var = |name: &str| env::var(name).ok().filter(|value| !value.is_empty());
+        let mut data = vec![var("XDG_DATA_HOME").unwrap_or_else(|| format!("{home}/.local/share"))];
+        for dir in var("XDG_DATA_DIRS")
+            .unwrap_or_else(|| "/usr/local/share:/usr/share".into())
+            .split(':')
+            .map(|dir| dir.trim_end_matches('/'))
+        {
+            if dir.starts_with('/') && !data.iter().any(|known| known == dir) {
+                data.push(dir.to_owned());
+            }
+        }
+        let hides = var("NOVA_PATH").unwrap_or_else(|| "/usr/share/nova".into());
+        Places {
+            home,
+            data,
+            hides: format!("{hides}/default/launcher.hides"),
+        }
+    }
+
+    /// The folders of icon themes.
+    fn icon_roots(&self) -> Vec<String> {
+        let mut roots = vec![format!("{}/.icons", self.home)];
+        roots.extend(self.data.iter().map(|dir| format!("{dir}/icons")));
+        roots
+    }
+
+    /// What to watch: each folder apps come from, with the folders right in
+    /// it, as "<folder>/.", which watches that folder and not the one it is
+    /// in; for one that is not there, the first part of its path that is
+    /// missing, which is told of once it is made.
+    fn watch(&self) -> Vec<String> {
+        let mut folders = Vec::new();
+        for dir in &self.data {
+            let entries = format!("{dir}/applications");
+            folders.extend(walk::folders_in(&entries));
+            folders.push(entries);
+        }
+        folders.push("/usr/share/icons".into());
+        folders.extend(steam::libraries(&self.home).into_iter().map(|(dir, _)| dir));
+        folders.extend(apps::app_image_folders(&self.home));
+        let mut watch: Vec<String> = folders.iter().map(|dir| watched(dir)).collect();
+        watch.sort_unstable();
+        watch.dedup();
+        watch
+    }
+}
+
+fn watched(folder: &str) -> String {
+    let mut missing = None;
+    for path in Path::new(folder).ancestors() {
+        if path.is_dir() {
             break;
         }
-        if name.len() <= NAME_BYTES && !name.contains(&b'/') {
-            wanted.insert(name.clone());
-        }
+        missing = Some(path);
     }
-    wanted
+    missing.map_or_else(
+        || format!("{folder}/."),
+        |path| path.to_string_lossy().into_owned(),
+    )
 }
 
-fn answer(lists: &entries::Lists, files: &HashMap<String, String>) -> String {
-    let mut out = String::from("{\"hidden\":");
-    list(&mut out, &lists.hidden);
-    out.push_str(",\"discrete\":");
-    list(&mut out, &lists.discrete);
-    out.push_str(",\"icons\":{");
-    let mut names: Vec<&String> = files.keys().collect();
-    names.sort();
-    for (at, name) in names.into_iter().enumerate() {
+fn answer(library: &apps::Library, icons: &BTreeMap<String, String>, watch: &[String]) -> String {
+    let mut out = String::from("{\"apps\":[");
+    for (at, app) in library.apps.iter().enumerate() {
+        out.push_str(if at > 0 { ",{" } else { "{" });
+        for (key, value) in [
+            ("\"id\":", &app.id),
+            (",\"name\":", &app.name),
+            (",\"line\":", &app.line),
+            (",\"icon\":", &app.icon),
+        ] {
+            out.push_str(key);
+            quote(&mut out, value);
+        }
+        list(&mut out, ",\"words\":", &app.words);
+        list(&mut out, ",\"run\":", &app.run);
+        out.push('}');
+    }
+    out.push_str("],\"icons\":{");
+    for (at, (name, file)) in icons.iter().enumerate() {
         if at > 0 {
             out.push(',');
         }
-        json::quote(&mut out, name);
+        quote(&mut out, name);
         out.push(':');
-        json::quote(&mut out, &files[name]);
+        quote(&mut out, file);
     }
-    out.push_str("}}\n");
+    out.push('}');
+    list(&mut out, ",\"watch\":", watch);
+    list(&mut out, ",\"hidden\":", &library.hidden);
+    list(&mut out, ",\"discrete\":", &library.discrete);
+    out.push_str("}\n");
     out
 }
 
-/// IDs as JSON strings; one that is not UTF-8 as the shell would have read
-/// it from a line, each bad byte a replacement character.
-fn list(out: &mut String, ids: &[Vec<u8>]) {
+/// A list of strings as JSON, after `key`.
+fn list(out: &mut String, key: &str, texts: &[String]) {
+    out.push_str(key);
     out.push('[');
-    for (at, id) in ids.iter().enumerate() {
+    for (at, text) in texts.iter().enumerate() {
         if at > 0 {
             out.push(',');
         }
-        json::quote(out, &String::from_utf8_lossy(id));
+        quote(out, text);
     }
     out.push(']');
+}
+
+/// `text` as a JSON string: whatever a file's name holds (a quote, a newline,
+/// any control character) is only ever the text of it, and on one line.
+pub fn quote(out: &mut String, text: &str) {
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            c if c.is_control() || c == '\u{2028}' || c == '\u{2029}' => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+#[cfg(test)]
+pub mod testing {
+    use std::fs;
+    use std::path::PathBuf;
+
+    /// A new folder of the test's own, gone when dropped.
+    pub struct Scratch(PathBuf);
+
+    impl Scratch {
+        pub fn new(name: &str) -> Scratch {
+            let dir = std::env::temp_dir().join(format!("nova-apps-{}-{name}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            Scratch(dir)
+        }
+
+        pub fn path(&self, below: &str) -> String {
+            self.0.join(below).to_str().unwrap().to_owned()
+        }
+
+        /// A file with `text`, and the folders above it.
+        pub fn write(&self, below: &str, text: &str) -> String {
+            let path = self.0.join(below);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, text).unwrap();
+            self.path(below)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -199,36 +238,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn data_dirs_split_as_bash_split_them() {
-        let split = |value: &str| {
-            data_dirs(value.as_bytes())
-                .into_iter()
-                .map(|part| String::from_utf8(part).unwrap())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(split(""), ["/usr/local/share", "/usr/share"]);
-        assert_eq!(split("a::b"), ["a", "", "b"]);
-        assert_eq!(split("a:"), ["a"]);
-        assert_eq!(split("a::"), ["a", ""]);
-        assert_eq!(split(":"), [""]);
-        assert_eq!(split("a\nb:c"), ["a"]);
+    fn a_name_is_only_text_on_one_line() {
+        let mut out = String::new();
+        quote(&mut out, "a\"b\\c\nd\u{1}e\u{7f}f\u{2028}é");
+        assert_eq!(out, r#""a\"b\\c\u000ad\u0001e\u007ff\u2028é""#);
     }
 
     #[test]
-    fn names_end_at_an_empty_one_and_stdin_need_not_close() {
-        let read = |input: &[u8]| {
-            let mut found: Vec<String> = names(input)
-                .into_iter()
-                .map(|name| String::from_utf8(name).unwrap())
-                .collect();
-            found.sort();
-            found
-        };
-        assert_eq!(read(b"b\0a\0\0c\0"), ["a", "b"]);
-        assert_eq!(read(b"a\0b"), ["a", "b"]);
-        assert_eq!(read(b"a\0x/y\0"), ["a"]);
-        assert!(read(&[b'n'; 300]).is_empty());
-        // A newline in a name is part of it, nothing more.
-        assert_eq!(read(b"a\nb\0"), ["a\nb"]);
+    fn a_folder_is_watched_alone_and_a_missing_one_where_it_will_begin() {
+        let scratch = testing::Scratch::new("watch");
+        scratch.write("share/applications/a.desktop", "");
+        assert_eq!(
+            watched(&scratch.path("share/applications")),
+            scratch.path("share/applications/.")
+        );
+        assert_eq!(
+            watched(&scratch.path("flatpak/exports/share/applications")),
+            scratch.path("flatpak")
+        );
     }
 }

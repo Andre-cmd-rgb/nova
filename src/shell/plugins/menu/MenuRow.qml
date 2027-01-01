@@ -3,9 +3,10 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// A row of the menu's list: its glyph or app icon, its label with the line
-// under it, and a › on one that opens a menu. The pointer moving onto it
-// takes the cursor; a click does what it is for.
+// A row of the menu's list, and of the clipboard's: its glyph, its app's icon
+// or its picture, its label with the line under it, and at its end a › where it
+// opens a menu, a ✓ where it is the one chosen, a switch, or a <note>. The
+// pointer moving onto it takes the cursor.
 BorderSurface {
   id: row
 
@@ -14,80 +15,82 @@ BorderSurface {
   required property int index
   required property string kind
   required property string glyph
+  // An app's icon by its name, or the URL of a picture copied.
   required property string appIcon
   required property string label
   required property string line
+  required property string mark
+  property string note: ""
 
   readonly property bool lit: index === menu.cursor
   readonly property color inkNow: lit ? look.cursorInk : look.ink
-  readonly property color paperNow: lit ? look.cursorPaper : look.paper
-  // The glyph, the icon and the › stand on the middle of the label's line.
-  readonly property real labelMiddle: lines.y + name.y + name.height / 2
+  readonly property color quietInk: Commons.Color.quieter(inkNow, lit ? look.cursorPaper : look.paper, 0.6)
+  readonly property bool app: kind === "app"
+  readonly property bool pictured: glyph !== "" || app
 
-  width: ListView.view.width
+  width: ListView.view ? ListView.view.width : 0
   height: line ? look.tallRowHeight : look.rowHeight
   radius: look.radius
   color: lit ? look.cursorPaper : "transparent"
   frame: lit ? look.cursorFrame : Border.none()
 
-  Text {
-    id: glyph
-    visible: row.glyph !== "" && row.kind !== "app"
-    x: row.look.cursorLeft + row.look.glyphInset
-    y: row.labelMiddle - height / 2
-    width: row.look.glyphColumn
-    textFormat: Text.PlainText
-    text: row.glyph
-    color: row.inkNow
-    font.family: row.look.font
-    font.pixelSize: Style.font.iconLarge
-    horizontalAlignment: Text.AlignHCenter
-    verticalAlignment: Text.AlignVCenter
-  }
+  Accessible.role: Accessible.ListItem
+  Accessible.name: label
+  Accessible.description: mark === "on" ? "On" : mark === "off" ? "Off" : mark === "check" ? "Chosen" : note || line
+  Accessible.focusable: true
+  Accessible.focused: lit
+  Accessible.onPressAction: menu.take(index)
 
-  Image {
-    id: appIcon
-    visible: row.kind === "app" && status === Image.Ready
-    x: glyph.x + (row.look.glyphColumn - width) / 2
-    y: row.labelMiddle - height / 2
-    width: Style.font.iconLarge
+  Item {
+    id: picture
+    visible: row.pictured
+    x: row.look.inset
+    anchors.verticalCenter: parent.verticalCenter
+    width: row.look.glyphSize
     height: width
-    fillMode: Image.PreserveAspectFit
-    // Decoded at the screen's pixels: one decoded at the logical size is
-    // blurred when scaled up on a HiDPI screen.
-    sourceSize.width: width * Screen.devicePixelRatio
-    sourceSize.height: height * Screen.devicePixelRatio
-    // picture-paths: an app's icon by its desktop entry (AppLibrary), which
-    // a package, Flatpak (which checks the name) or the user's own programs
-    // wrote: one that can write it runs as the user already
-    source: row.kind === "app" && row.menu.apps ? row.menu.apps.iconSource(row.appIcon) : ""
-    asynchronous: Util.loadsAsync(source)
-  }
 
-  // An app with no icon, or one that will not draw: its initial on a tile,
-  // as the App Center shows it (Ui/InitialTile.qml). Not while the icon is
-  // still loading, so that a row does not flash the tile as it scrolls in.
-  InitialTile {
-    visible: row.kind === "app" && appIcon.status !== Image.Ready && appIcon.status !== Image.Loading
-    x: appIcon.x
-    y: appIcon.y
-    width: appIcon.width
-    height: appIcon.height
-    name: row.label
+    CentredGlyph {
+      anchors.fill: parent
+      visible: !row.app && icon.status !== Image.Ready
+      text: row.glyph
+      color: row.inkNow
+      fontFamily: row.look.font
+      fontSize: Style.font.iconLarge
+    }
+
+    Image {
+      id: icon
+      anchors.fill: parent
+      visible: status === Image.Ready
+      fillMode: row.app ? Image.PreserveAspectFit : Image.PreserveAspectCrop
+      // Decoded at the screen's pixels: smaller is blurred on a HiDPI screen.
+      sourceSize.width: width * Screen.devicePixelRatio
+      sourceSize.height: height * Screen.devicePixelRatio
+      // picture-paths: an app's icon by its desktop entry (MenuApps), which
+      // a package, Flatpak (which checks the name) or the user's own programs
+      // wrote: one that can write it runs as the user already
+      source: !row.appIcon ? "" : !row.app ? Pictures.safe(row.appIcon, "", { thumb: width * 2 * Screen.devicePixelRatio }) : row.menu.apps ? row.menu.apps.iconSource(row.appIcon) : ""
+      asynchronous: Util.loadsAsync(source)
+    }
+
+    // An app without an icon, as the App Center shows it; not while the icon
+    // loads, or a row would flash the tile as it scrolls in.
+    InitialTile {
+      anchors.fill: parent
+      visible: row.app && icon.status !== Image.Ready && icon.status !== Image.Loading
+      name: row.label
+    }
   }
 
   Column {
-    id: lines
-    readonly property bool afterGlyph: row.glyph !== "" || row.kind === "app"
     anchors.left: parent.left
-    anchors.leftMargin: afterGlyph ? glyph.x + row.look.glyphColumn + row.look.glyphGap : row.look.cursorLeft + row.look.bareInset
-    anchors.right: chevron.left
-    anchors.rightMargin: row.look.glyphGap
+    anchors.leftMargin: row.look.inset + (row.pictured ? row.look.glyphSize + row.look.glyphGap : 0)
+    anchors.right: end.left
+    anchors.rightMargin: end.width > 0 ? row.look.glyphGap : 0
     anchors.verticalCenter: parent.verticalCenter
     spacing: row.look.lineGap
 
     Text {
-      id: name
       width: parent.width
       textFormat: Text.PlainText
       text: row.label
@@ -95,7 +98,7 @@ BorderSurface {
       font.family: row.look.font
       font.pixelSize: Style.font.heading
       font.weight: Font.Medium
-      elide: Text.ElideRight
+      elide: row.kind === "file" ? Text.ElideMiddle : Text.ElideRight
     }
 
     Text {
@@ -103,25 +106,52 @@ BorderSurface {
       visible: row.line !== ""
       textFormat: Text.PlainText
       text: row.line
-      color: Commons.Color.quieter(row.look.ink, row.paperNow, 0.52)
+      color: row.quietInk
       font.family: row.look.font
-      font.pixelSize: Style.font.bodySmall
-      elide: Text.ElideRight
+      font.pixelSize: Style.font.body
+      elide: row.kind === "file" ? Text.ElideMiddle : Text.ElideRight
     }
   }
 
-  Text {
-    id: chevron
-    visible: row.kind === "menu"
+  Item {
+    id: end
     anchors.right: parent.right
-    anchors.rightMargin: row.look.cursorRight + row.look.glyphInset
-    y: row.labelMiddle - height / 2
-    width: row.look.chevronWidth
-    textFormat: Text.PlainText
-    text: "›"
-    color: Commons.Color.quieter(row.inkNow, row.paperNow, 0.36)
-    font.family: row.look.font
-    font.pixelSize: Style.font.heading
+    anchors.rightMargin: row.look.inset
+    anchors.verticalCenter: parent.verticalCenter
+    width: row.note ? words.implicitWidth : row.mark === "" ? 0 : toggle.active ? toggle.width : row.look.glyphSize
+    height: row.look.glyphSize
+
+    CentredGlyph {
+      id: sign
+      anchors.fill: parent
+      visible: row.mark === "more" || row.mark === "check"
+      text: row.mark === "check" ? "\u{F012C}" : "\u{F0142}"
+      color: row.mark === "check" ? row.inkNow : row.quietInk
+      fontFamily: row.look.font
+      fontSize: Style.font.iconLarge
+    }
+
+    Text {
+      id: words
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: row.note
+      color: row.quietInk
+      font.family: row.look.font
+      font.pixelSize: Style.font.body
+    }
+
+    Loader {
+      id: toggle
+      anchors.verticalCenter: parent.verticalCenter
+      active: row.mark === "on" || row.mark === "off"
+      sourceComponent: ToggleSwitch {
+        checked: row.mark === "on"
+        pressable: false
+        size: Style.space(20)
+        foreground: row.inkNow
+      }
+    }
   }
 
   MouseArea {
@@ -130,7 +160,7 @@ BorderSurface {
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
     onEntered: row.menu.pointAt(row.index, row, { x: pointer.mouseX, y: pointer.mouseY })
-    onPositionChanged: function(mouse) { row.menu.pointAt(row.index, row, mouse) }
+    onPositionChanged: mouse => row.menu.pointAt(row.index, row, mouse)
     onClicked: {
       row.menu.cursor = row.index
       row.menu.take(row.index, true)

@@ -1,208 +1,131 @@
 .pragma library
 
 // What the menu knows, apart from how it is drawn: menu.jsonc read into a
-// catalog of items, the rows the apps and the providers add to it, routes,
-// the rows a menu, a search and the chooser list, a sum's answer, the
-// list's height, and the one bash script that answers every when: and
-// checked:.
+// catalog of items, the rows of a menu, a search and the chooser, how a
+// search ranks and what it learns, the list's height, and the one bash script
+// that answers every when: and checked:.
 //
-// A catalog is { items, kids }: items a Map from id to item, in the order
-// the items came (the default file's, the user's new ones, then the rows
-// added since), and kids a Map from a menu's id to its items, in that order.
-// No function here changes a catalog it is handed; each change is a new
-// one, which the menu puts in place of the old.
-//
-// An item is { id, parent, kind, icon, label, line, title, command,
-// provider, aliases, when, checked, once, unsearched, order, haystack, words,
-// destinations }; an app's has its appId, appIcon and exec (its entry's Exec)
-// too, and a provider's row the menu it fills (filling). kind is "menu",
-// "action" or "app"; line is the app's generic name, "" for the rest;
-// unsearched is true for an entry a search does not find (search: false);
-// order is the item's place among the items when it came; destinations are
-// what it opens (destinationsOf).
-//
-// The site runs this file too, as it is (tools/build-site, site/playground.js):
-// it stays plain JavaScript, and a function the site calls that goes fails
-// the site's build.
+// An item is { id, parent, kind, icon, label, line, title, command, aliases,
+// when, checked, fact, once, unsearched } and what a search reads of it
+// (findable). kind is "menu", "action", "app" or "file"; an app or a file also
+// has `run`, the words that open it. A catalog is { items, kids }: items a Map
+// from id to item in their order, kids a Map from a menu's id to its items.
 
 // ---------------------------------------------------------------- menu.jsonc
 
-// menu.jsonc as JSON: its comments out, // to the end of the line and /* to
-// */, then each comma before a } or a ] dropped; neither inside a string,
-// where a label or a command may hold "//", "/*" or ",}" of its own. Each
-// pass matches the strings too, first, and gives them back as they are.
+// menu.jsonc as JSON: its comments out, then each comma before a } or a ].
+// Both passes match the strings too, and give them back as they are.
 const COMMENT = /"(?:[^"\\]|\\[\s\S])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g
 const LAST_COMMA = /"(?:[^"\\]|\\[\s\S])*"|,(?=\s*[}\]])/g
 
-function asJson(text) {
-  const blank = found => found[0] === '"' ? found : " "
-  return String(text || "").replace(COMMENT, blank).replace(LAST_COMMA, blank)
-}
-
-// A menu file's entries as written, a Map from id to the fields it gives:
-// empty for a file that is blank or not JSON. The fields are made into an
-// item only once both files are read: a user's entry names only what it
-// changes.
+// A menu file's entries as written, a Map from id to the fields it gives;
+// empty for one that is not JSON.
 function readMenuFile(text) {
+  const blank = found => found[0] === '"' ? found : " "
   const entries = new Map()
-  let parsed = null
-  try {
-    parsed = JSON.parse(asJson(text))
-  } catch (notJson) {
-    return entries
-  }
-  if (!isFields(parsed)) return entries
-  for (const id in parsed) {
-    if (id && isFields(parsed[id])) entries.set(id, parsed[id])
+  const read = parsed(String(text || "").replace(COMMENT, blank).replace(LAST_COMMA, blank))
+  for (const id in isFields(read) ? read : {}) {
+    if (id && isFields(read[id])) entries.set(id, read[id])
   }
   return entries
+}
+
+// The entries <shipped> with Settings' pages as Settings lists them
+// (pages.json: id, label, icon, words, condition), where it does.
+function withPages(shipped, text) {
+  const read = parsed(text)
+  const pages = Array.isArray(read) ? read : isFields(read) ? read.pages : null
+  if (!Array.isArray(pages)) return shipped
+  const entries = new Map(Array.from(shipped).filter(([id]) => !id.startsWith("settings.")))
+  for (const page of pages) {
+    if (page && page.id) entries.set("settings." + page.id, { icon: page.icon, label: page.label, aliases: page.words, when: page.condition, action: "nova-settings " + page.id })
+  }
+  return entries
+}
+
+function parsed(text) {
+  try {
+    return JSON.parse(text)
+  } catch (notJson) {
+    return null
+  }
 }
 
 function isFields(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-// Entries an earlier Nova had and this one does not, which a user's file
-// may still name: what it changed of one (an icon, a label) would make an
-// entry of its own with nothing to run, and a whole copy one whose command
-// is gone. Dropped as the files are read. AirDrop's left Nova in
-// 1.0.0-rc.15.
-const RETIRED = new Set(["toggle.airdrop", "settings.airdrop"])
-
 // The catalog of Nova's entries with the user's laid over them a field at a
-// time, and a root, Go, first when neither file has one.
-function catalogOf(shipped, mine) {
-  const merged = new Map()
+// time, then the items <added> (the apps, the power modes).
+function catalogOf(shipped, mine, added) {
+  const merged = new Map([["root", {}]])
   for (const file of [shipped, mine]) {
-    for (const [id, fields] of file || []) {
-      if (!RETIRED.has(id)) merged.set(id, Object.assign({}, merged.get(id), fields))
-    }
+    for (const [id, fields] of file || []) merged.set(id, Object.assign({}, merged.get(id), fields))
   }
-  const items = merged.has("root") ? [] : [fileItem("root", { label: "Go" })]
-  for (const [id, fields] of merged) items.push(fileItem(id, fields))
-  return catalogFrom(items.map((item, place) => Object.assign(item, { order: place })))
-}
-
-// An entry as an item. It sits in the menu its id extends (capture in the
-// root, capture.screenrecord in capture); one with an action runs it, any
-// other is a menu.
-function fileItem(id, fields) {
-  return searchable({
-    id: id,
-    parent: id === "root" ? "" : id.includes(".") ? id.slice(0, id.lastIndexOf(".")) : "root",
-    kind: fields.action ? "action" : "menu",
-    icon: text(fields.icon),
-    label: text(fields.label) || id,
-    line: "",
-    title: text(fields.title),
-    command: text(fields.action),
-    provider: text(fields.provider),
-    aliases: Array.isArray(fields.aliases) ? fields.aliases.filter(Boolean) : [],
-    when: text(fields.when),
-    checked: text(fields.checked),
-    once: fields.once === true,
-    unsearched: fields.search === false
-  })
-}
-
-// A field as text: JSON lets a label be 2048 or true, and the rows and the
-// search read text.
-function text(value) {
-  return value ? String(value) : ""
-}
-
-function catalogFrom(items) {
   const catalog = { items: new Map(), kids: new Map() }
-  for (const item of items) {
+  const add = item => {
+    if (catalog.items.has(item.id)) return
     catalog.items.set(item.id, item)
     if (!catalog.kids.has(item.parent)) catalog.kids.set(item.parent, [])
     catalog.kids.get(item.parent).push(item)
   }
+  for (const [id, fields] of merged) add(fileItem(id, fields))
+  for (const item of added || []) add(item)
   return catalog
 }
 
-// ----------------------------------------------------------- the rows added
-
-// The catalog without the items <old> picks, and with <fresh> after the
-// rest, each with its place among them then; one whose id is taken is left
-// out.
-function swapped(catalog, old, fresh) {
-  const items = Array.from(catalog.items.values()).filter(item => !old(item))
-  const ids = new Set(items.map(item => item.id))
-  for (const item of fresh) {
-    if (ids.has(item.id)) continue
-    ids.add(item.id)
-    items.push(Object.assign(item, { order: items.length }))
-  }
-  return catalogFrom(items)
+// An entry as an item. It sits in the menu its id extends; one with an action
+// runs it, any other is a menu.
+function fileItem(id, fields) {
+  const text = key => fields[key] ? String(fields[key]) : ""
+  const name = id.slice(id.lastIndexOf(".") + 1)
+  return findable({
+    id: id,
+    parent: id === "root" ? "" : id.includes(".") ? id.slice(0, id.lastIndexOf(".")) : "root",
+    kind: fields.action ? "action" : "menu",
+    icon: text("icon"),
+    label: text("label") || id,
+    line: "",
+    title: text("title"),
+    command: text("action"),
+    aliases: Array.isArray(fields.aliases) ? fields.aliases.filter(Boolean).map(String) : [],
+    when: text("when"),
+    checked: text("checked"),
+    fact: text("fact"),
+    once: fields.once === true,
+    unsearched: fields.search === false
+  }, [name])
 }
 
-// The Apps menu's items, from the shell's app library, in its order. An app
-// is found by its name, the line under it (its generic name) and its
-// Keywords, and by the words of that line taken whole.
-function appItems(library) {
-  return library.sortedEntries().map(row => {
-    const entry = row.entry
-    const appId = String(entry.id || "")
-    if (!appId) return null
-    const line = library.entrySubtext(entry)
-    let keywords = []
-    try {
-      keywords = Array.from(entry.keywords || [])
-    } catch (unreadable) { }
-    return searchable({
-      id: "apps." + appId, parent: "apps", kind: "app", icon: "", label: library.entryName(entry), line: line,
-      title: "", command: "", provider: "", aliases: (line ? [line] : []).concat(keywords), when: "", checked: "",
-      appId: appId, appIcon: String(entry.icon || ""), exec: String(entry.execString || "")
-    })
-  }).filter(Boolean)
+// The app library's apps (MenuApps.qml) as the Apps menu's items.
+function appItems(apps) {
+  return apps.map(app => findable({
+    id: "apps." + app.id, parent: "apps", kind: "app", icon: "", appIcon: app.icon,
+    label: app.name, line: app.line, title: "", command: "", run: app.run, aliases: app.words
+  }, app.line ? [app.line] : []))
 }
 
-function withApps(catalog, apps) {
-  return swapped(catalog, item => item.kind === "app", apps)
-}
-
-// A bash provider's items for the menu <menuId>, from what it printed: the
-// value set now on the first line, then a value a line. The one set now has
-// a ✓ for its glyph, each is labelled labelFor(value) (the value itself
-// without one: a font's name) and runs commandFor(value). Values that make
-// the same id (Fira Code and Fira-Code) get one each.
-function providerItems(menuId, printed, glyph, commandFor, labelFor) {
-  const lines = String(printed || "").split("\n").map(line => line.trim())
-  const now = lines.shift()
-  const ids = new Set()
-  return lines.filter(Boolean).map(value => {
-    let id = menuId + "." + (value.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join("-") || "item")
-    while (ids.has(id)) id += "-"
-    ids.add(id)
-    return searchable({
-      id: id, parent: menuId, filling: menuId, kind: "action", icon: value === now ? "✓" : glyph, label: labelFor ? labelFor(value) : value,
-      line: "", title: "", command: commandFor(value), provider: "", aliases: [], when: "", checked: ""
-    })
-  })
-}
-
-// The catalog with the rows the provider of <menuId> gave last time
-// swapped for <fresh>: a value it no longer gives goes, and the menu's own
-// entries stay.
-function withFilled(catalog, menuId, fresh) {
-  return swapped(catalog, item => item.filling === menuId, fresh)
+// The power modes as the Power Mode menu's items, the one in use marked:
+// <names> by power-profiles-daemon's names, <label> what each is called.
+function modeItems(names, active, label, glyph) {
+  return names.map(mode => findable({
+    id: "power." + mode, parent: "power", kind: "action", icon: glyph(mode), label: label(mode), line: "",
+    title: "", command: "", mode: mode, mark: mode === active ? "check" : "", aliases: []
+  }, [mode]))
 }
 
 // ------------------------------------------------------------------ the tree
 
-// The ids above an item, its menu's first: up to the root, or to the first
-// that is not in the catalog.
+// The menus above an item, its own first, up to the root.
 function above(catalog, item) {
-  const ids = []
-  for (let at = item; at && at.parent; at = catalog.items.get(at.parent)) ids.push(at.parent)
-  return ids
+  const menus = []
+  for (let at = catalog.items.get(item.parent); at; at = catalog.items.get(at.parent)) menus.push(at)
+  return menus
 }
 
-// What `nova menu <route>` opens: an id, else the first item with the route
-// among its aliases, either in any case and with _ for -; else the route as
-// it is, which opens the root. Apps are never a route: their aliases are
-// their Keywords, and an app could take a menu's name (htop has "system").
+// What `nova menu <route>` opens: an id, else the item with the route among
+// its aliases, in any case and with _ for -. Never an app, whose aliases are
+// its keywords.
 function resolve(catalog, route) {
   const plain = name => String(name).toLowerCase().replace(/_/g, "-")
   const wanted = plain(route)
@@ -210,305 +133,278 @@ function resolve(catalog, route) {
   for (const item of catalog.items.values()) {
     if (item.kind !== "app" && item.aliases.some(alias => plain(alias) === wanted)) return item.id
   }
-  return wanted
+  return "root"
 }
 
-// Whether a row shows: not when its when: said no, and a menu only while
-// it has a row to show or a provider to fill it.
+// Whether an item shows: not when its when: said no, and a menu only while it
+// has something to show. Apps always does: its rows are on their way.
 function shows(catalog, item, answers) {
   if (item.when && answers.when.get(item.id) === false) return false
-  if (item.kind !== "menu" || item.provider) return true
+  if (item.kind !== "menu" || item.id === "apps") return true
   return (catalog.kids.get(item.id) || []).some(kid => shows(catalog, kid, answers))
 }
 
-// "Update › Restart a Service › Shell": the labels from below the root down to the
-// item, or "" for none.
-function pathOf(catalog, item) {
-  if (!item || item.id === "root") return ""
-  const menus = above(catalog, item).map(id => catalog.items.get(id)).filter(menu => menu && menu.id !== "root")
-  return menus.reverse().map(menu => menu.label).concat([item.label]).join(" › ")
+// "System › Restart a Service": where an item is, "Nova" at the top.
+function placeOf(catalog, item) {
+  const names = above(catalog, item).filter(menu => menu.id !== "root").map(menu => bare(menu.label))
+  return names.reverse().join(" › ") || "Nova"
 }
 
 // -------------------------------------------------------------------- search
 
-// A name with . _ and - as spaces, as an item's haystack has it, so that
-// power-profiles-daemon's name for a mode finds the mode by its words.
-function spaced(value) {
-  return String(value).replace(/[._-]+/g, " ")
-}
-
-// What a search reads of an item, made with it: its label, the last part of
-// its id and its aliases, with . _ and - as spaces, as one text; and the
-// words of its line, which match only whole. And what it opens.
-function searchable(item) {
-  item.haystack = [item.label, spaced(item.id.split(".").pop()), item.aliases.map(spaced).join(" ")].join(" ").toLowerCase()
-  item.words = item.line.toLowerCase().split(/\s+/)
-  item.destinations = destinationsOf(item.command, item.appId, item.exec)
-  return item
-}
-
-// A label or a search without the ellipsis it ends in: "Restart…" says
-// it asks first, and is still what "restart" names.
+// A label without the ellipsis that says it asks first.
 function bare(text) {
   return String(text).replace(/\s*(?:\u2026|\.\.\.)$/, "")
 }
 
-// How good a find is, lower first. Its tier: the label is the search,
-// starts with it or holds it; the haystack has it at the start of a word,
-// or inside one; the line has each of its words; last, a find that has
-// some of the search's words only in a menu above it. A menu goes a little
-// ahead within its tier and an app further, as the apps come after every
-// entry of menu.jsonc, which a tie goes by. Then the shallower, then the
-// earlier. "volume" is Sound's word, and only inside a word of an app's
-// own ("subvolume"), which no app's lead may bring ahead of it.
-function rank(item, wanted, terms, depth, throughMenus) {
-  const label = bare(item.label).toLowerCase()
-  // The search as typed and with . _ - as spaces, against the label as it is
-  // and so spaced: a mode by its daemon's name is as good as its label, "wi-fi" Wi-Fi.
-  const forms = Array.from(new Set([wanted, spaced(wanted)]))
-  const labels = [label, spaced(label)]
-  const inLabel = test => forms.some(form => labels.some(text => test(text, form)))
-  const inHaystack = test => forms.some(form => test(item.haystack, form))
-  const exact = inLabel((text, form) => text === form)
-  const tiers = [
-    [throughMenus, 90],
-    [exact && item.parent !== "root", 0],
-    [exact, 2],
-    // An app whose name has the search as a word ("zen" in Zen Browser) is
-    // as good as an exact label, such as Zen in a menu.
-    [item.kind === "app" && forms.some(form => label.split(/\s+/).includes(form)), 0],
-    [inLabel((text, form) => text.startsWith(form)), 10],
-    [inLabel((text, form) => text.includes(form)), 30],
-    [inHaystack((text, form) => (" " + text).includes(" " + form)), 40],
-    [inHaystack((text, form) => text.includes(form)), 50],
-    [terms.every(term => item.words.includes(term)), 60],
-    [true, 80]
-  ]
-  const tier = tiers.find(([holds]) => holds)[1] - ({ menu: 2, app: 5 }[item.kind] || 0)
-  return tier * 1000 + depth * 25 + item.order
+// The words of a text as a search compares them: in lower case, without
+// accents, and with the parts of LibreOffice and Wi-Fi each a word.
+function wordsOf(text) {
+  return bare(text).replace(/([a-z])([A-Z])/g, "$1 $2").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .split(/[\s._\-\u2010-\u2015\/\\,;:&()\[\]"'’]+/).filter(Boolean)
 }
 
-// What the search <query> finds under the menu <menuId>: the menu's own
-// items best first, then those deeper down best first, under a divider when
-// there are both, each with the path of the menu it is in, and one row for
-// each thing they open (oneEach). A menu whose when: said no keeps what is
-// under it from the search too, down to the menu searched; an entry of
-// search: false (Restart Now, under Restart…'s question) is never found,
-// but only reached through its menu.
-function searchRows(catalog, menuId, query, answers) {
-  const wanted = bare(String(query).trim().toLowerCase())
-  const terms = wanted.split(/\s+/).filter(Boolean)
-  if (!terms.length) return []
-  const near = [], deeper = []
+// The item with what a search reads of it: the words of its name, and those of
+// its aliases and of <others>, each a phrase of its own.
+function findable(item, others) {
+  const name = wordsOf(item.label)
+  const phrases = item.aliases.concat(others || []).map(wordsOf).filter(words => words.length > 0)
+  item.find = {
+    name: name,
+    joined: name.join(""),
+    initials: name.map(word => word[0]).join(""),
+    phrases: phrases,
+    all: phrases.reduce((all, phrase) => all.concat(phrase), name)
+  }
+  return item
+}
+
+// Whether each of <words> begins one of <known>.
+function begin(known, words) {
+  return words.every(word => known.some(one => one.startsWith(word)))
+}
+
+// How well an item is what was typed, 0 the best, -1 not at all: its name is
+// that (Wi-Fi is "wifi") or begins with it; another name for it is that; its
+// name has each word at the start of one of its own, or has those initials;
+// another name for it has the words; the name has it inside; the words are in
+// several of these; or some only in the menus above it ("toggle night").
+function fit(find, words, menus) {
+  const joined = words.join("")
+  if (find.joined === joined) return 0
+  if (find.joined.startsWith(joined)) return 1
+  if (find.phrases.some(phrase => phrase.join("") === joined)) return 2
+  if (begin(find.name, words)) return 3
+  if (joined.length > 1 && find.initials.startsWith(joined)) return 4
+  if (find.phrases.some(phrase => begin(phrase, words))) return 5
+  if (joined.length > 1 && find.joined.includes(joined)) return 6
+  if (begin(find.all, words)) return 7
+  const rest = words.filter(word => !begin(find.all, [word]))
+  if (rest.length < words.length && rest.every(word => menus.some(menu => menu.id !== "root" && begin(menu.find.all, [word])))) return 8
+  return -1
+}
+
+// As fit(), for a word typed wrong, where nothing fits: 9 for one close to the
+// name, 10 for one close to another name.
+function nearly(find, words) {
+  const close = known => words.every(word => known.some(one => one.startsWith(word) || slips(word, one)))
+  if (slips(words.join(""), find.joined) || close(find.name)) return 9
+  return close(find.all) ? 10 : -1
+}
+
+// Whether <typed> is <word>, or its beginning, with a slip: a letter missing,
+// too many, wrong or swapped with the next; two in a long word, and in a short
+// one not its first letter.
+function slips(typed, word) {
+  const most = typed.length >= 8 ? 2 : typed.length >= 4 ? 1 : 0
+  if (most === 0 || word.length < typed.length - most || (typed.length < 6 && typed[0] !== word[0])) return false
+  let before = []
+  let row = Array.from({ length: word.length + 1 }, (none, at) => at)
+  for (let i = 1; i <= typed.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= word.length; j++) {
+      const same = typed[i - 1] === word[j - 1] ? 0 : 1
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + same)
+      if (i > 1 && j > 1 && typed[i - 1] === word[j - 2] && typed[i - 2] === word[j - 1]) next[j] = Math.min(next[j], before[j - 2] + 1)
+    }
+    before = row
+    row = next
+  }
+  return Math.min.apply(null, row) <= most
+}
+
+// The rows a search shows, at most.
+const MOST = 50
+
+// What the search <query> finds under the menu <menuId>, best first: by how
+// well it fits; then what is used most; then an app, then the shallower, then
+// the earlier. What was picked for these words before goes first of all.
+// Nothing under a menu that its when: hides is found, nor an item of
+// search: false, which only its menu shows.
+function searchRows(catalog, menuId, query, answers, memory) {
+  const words = wordsOf(query)
+  if (words.length === 0) return []
+  const reached = []
   for (const item of catalog.items.values()) {
     const menus = above(catalog, item)
-    if (item.id === "root" || item.unsearched || menuId !== "root" && !menus.includes(menuId)) continue
-    const how = matched(catalog, item, menus, terms)
-    if (!how) continue
-    if (!shows(catalog, item, answers) || hiddenBetween(catalog, menus, menuId, answers)) continue
-    const depth = menus.filter(id => id !== "root").length
-    ;(item.parent === menuId ? near : deeper).push({ item: item, rank: rank(item, wanted, terms, depth, how === "menus"), path: pathOf(catalog, item) })
+    if (item.id === "root" || item.unsearched || !menus.some(menu => menu.id === menuId)) continue
+    if (!shows(catalog, item, answers) || menus.some(menu => menu.when && answers.when.get(menu.id) === false)) continue
+    reached.push({ item: item, menus: menus, at: reached.length, uses: memory ? memory.uses.get(item.id) || 0 : 0 })
   }
-  const best = (a, b) => a.rank - b.rank || a.path.localeCompare(b.path)
-  const own = new Set(near)
-  const finds = oneEach(near.sort(best).concat(deeper.sort(best)))
-  const ownCount = finds.filter(find => own.has(find)).length
-  const section = ownCount && ownCount < finds.length ? "deeper" : ""
-  return finds.map((find, at) => listRow(find.item, answers, pathOf(catalog, catalog.items.get(find.item.parent)), at < ownCount ? "" : section))
-}
-
-// How the item has the search's terms: "own" when it has every one itself,
-// "menus" when it has some and the menus above it (the root aside) the
-// rest, as Shell under Restart a Service has "restart shell"; "" for
-// neither. A term only the menus have is not enough: "restart" alone does
-// not list every row under Restart a Service.
-function matched(catalog, item, menus, terms) {
-  const own = term => item.haystack.includes(term) || item.words.includes(term) || item.haystack.includes(spaced(term))
-  if (terms.every(own)) return "own"
-  if (!terms.some(own)) return ""
-  const outer = menus.filter(id => id !== "root").map(id => catalog.items.get(id)).filter(Boolean)
-  return terms.every(term => own(term) || outer.some(menu => menu.haystack.includes(term) || menu.haystack.includes(spaced(term)))) ? "menus" : ""
-}
-
-function hiddenBetween(catalog, menus, menuId, answers) {
-  for (const id of menus) {
-    const menu = catalog.items.get(id)
-    if (id === menuId || !menu) return false
-    if (menu.when && answers.when.get(id) === false) return true
+  const found = how => {
+    for (const find of reached) find.fit = how(find)
+    return reached.filter(find => find.fit >= 0)
   }
-  return false
+  let finds = found(find => fit(find.item.find, words, find.menus))
+  if (finds.length === 0) finds = found(find => nearly(find.item.find, words))
+  const picked = pickFor(memory, words, finds)
+  const kind = find => find.item.kind === "app" ? 0 : 1
+  finds.sort((a, b) => (b === picked) - (a === picked) || a.fit - b.fit || b.uses - a.uses
+    || kind(a) - kind(b) || a.menus.length - b.menus.length || a.at - b.at)
+  return finds.slice(0, MOST).map(find =>
+    listRow(find.item, answers, find.item.kind === "app" ? find.item.line || "App" : placeOf(catalog, find.item), ""))
 }
 
-// ------------------------------------------------------ one row a place
+// ------------------------------------------------------------------ learning
 
-// What an item opens, as keys that two items share when they open the same
-// thing: "entry <id>" for the desktop entry it opens, by its ID in any case
-// and without .desktop, as the App Center finds an app; and "runs <words>"
-// for the command it runs. An app has both, its Exec for the command; an
-// entry of menu.jsonc has its action's command, or the desktop entry that
-// command opens by its ID (nova-launch -- <id>.desktop, gtk-launch <id>).
-// The App Center's entry (nova apps store %u) and the menu's own App Center
-// (nova apps store) run the same command. A menu opens nothing.
-function destinationsOf(command, appId, exec) {
-  const keys = []
-  const entry = id => keys.push("entry " + String(id).replace(/\.desktop$/i, "").toLowerCase())
-  if (appId) entry(appId)
-  for (let words of [commandWords(command), execWords(exec)]) {
-    // nova-launch -- <command> runs the command, in a scope of its own.
-    if (words[0] === "nova-launch" && words[1] === "--") words = words.slice(2)
-    if (words[0] === "gtk-launch" && words.length === 2) entry(words[1])
-    else if (words.length === 1 && /^[^/]+\.desktop$/i.test(words[0])) entry(words[0])
-    else if (words.length) keys.push("runs " + words.join("\n"))
+// What picks taught the search, kept in menu-use.json: { uses, picks }. uses
+// is a Map from an item's id to how much it is used. A pick counts one and
+// halves every two weeks; what is kept is the logarithm of that sum as it
+// would have been in 1970, so that two are compared with no clock. picks has
+// the item taken for each search, [words, id], the last first.
+const HALF_LIFE = 14 * 24 * 3600 * 1000
+const REMEMBERED = 200
+
+function readMemory(text) {
+  const read = parsed(text) || {}
+  const memory = { uses: new Map(), picks: [] }
+  for (const id in isFields(read.uses) ? read.uses : {}) {
+    if (isFinite(read.uses[id])) memory.uses.set(id, Number(read.uses[id]))
   }
-  return Array.from(new Set(keys))
+  if (Array.isArray(read.picks)) memory.picks = read.picks.filter(pick => Array.isArray(pick) && pick.length === 2).map(pick => pick.map(String))
+  return memory
 }
 
-// A command's words as it runs them: a word in quotes ("" or '') or with a
-// \ is one word, without them, and a program in /usr/bin, /bin or
-// /usr/local/bin is named without its folder.
-const WORD = /(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[\s\S]|[^\s"'\\])+/g
-const PART = /"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|\\([\s\S])|([^"'\\]+)/g
-
-function commandWords(command) {
-  const unquoted = word => word.replace(PART, (all, double, single, escaped, plain) =>
-    double !== undefined ? double.replace(/\\([\s\S])/g, "$1") : single !== undefined ? single : escaped !== undefined ? escaped : plain)
-  const words = (String(command || "").match(WORD) || []).map(unquoted)
-  if (words.length) words[0] = words[0].replace(/^\/(?:usr\/(?:local\/)?)?bin\//, "")
-  return words
+function writtenMemory(memory) {
+  const uses = {}
+  for (const [id, use] of memory.uses) uses[id] = Math.round(use * 1000) / 1000
+  return JSON.stringify({ uses: uses, picks: memory.picks }) + "\n"
 }
 
-// An Exec's words, as a command's, without its field codes (%u, %F...) and
-// Flatpak's @@ marks, which only say where the files opened go.
-function execWords(exec) {
-  return commandWords(String(exec || "").replace(/%([%fFuUdDnNickvm])/g, (code, letter) => letter === "%" ? "%" : ""))
-    .filter(word => !/^@@[a-z]?$/.test(word))
-}
-
-// The finds, in their order, without those that open what another one
-// opens: of those, only the better one stays (better). A find is { item }.
-function oneEach(finds) {
-  const group = finds.map((find, at) => at)
-  const head = at => group[at] === at ? at : (group[at] = head(group[at]))
-  const first = new Map()
-  finds.forEach((find, at) => {
-    for (const key of find.item.destinations || []) {
-      if (first.has(key)) group[head(at)] = head(first.get(key))
-      else first.set(key, at)
-    }
-  })
-  const kept = new Map()
-  finds.forEach((find, at) => {
-    const own = head(at)
-    if (!kept.has(own) || better(find.item, finds[kept.get(own)].item)) kept.set(own, at)
-  })
-  return finds.filter((find, at) => kept.get(head(at)) === at)
-}
-
-// Whether <one> is a better row than <other>, which opens the same thing
-// and comes before it in the list. First an app with an icon of its own
-// (the App Center's entry, which a search shows with the line Apps under
-// it, over the menu's own App Center, a glyph with no line); then the
-// menu's own entry, over an app without an icon; then an app with a generic
-// name, its line in the Apps menu. Else the one first in the list stays.
-function better(one, other) {
-  const tests = [item => item.kind === "app" && item.appIcon !== "", item => item.kind !== "app", item => item.line !== ""]
-  for (const has of tests) {
-    if (has(one) !== has(other)) return has(one)
+// <memory> after the item <id> was picked for <query> at <now>.
+function remembered(memory, query, id, now) {
+  const today = now / HALF_LIFE
+  const before = memory.uses.has(id) ? Math.pow(2, memory.uses.get(id) - today) : 0
+  const uses = new Map(memory.uses)
+  uses.set(id, today + Math.log2(1 + before))
+  const words = wordsOf(query).join(" ")
+  const picks = words ? [[words, id]].concat(memory.picks.filter(pick => pick[0] !== words)) : memory.picks
+  return {
+    uses: new Map(Array.from(uses).sort((a, b) => b[1] - a[1]).slice(0, REMEMBERED)),
+    picks: picks.slice(0, REMEMBERED)
   }
-  return false
 }
 
-// ------------------------------------------------------------------- answers
+// The one of <finds> that was picked last for <words>; else, as they are still
+// being typed, the most used of those picked for a search that begins so.
+function pickFor(memory, words, finds) {
+  const typed = words.join(" ")
+  const picks = memory ? memory.picks.filter(pick => pick[0].startsWith(typed)) : []
+  const last = picks.find(pick => pick[0] === typed)
+  const ids = last ? [last[1]] : picks.map(pick => pick[1])
+  return finds.filter(find => ids.includes(find.item.id)).sort((a, b) => b.uses - a.uses)[0]
+}
 
-// The answer to a sum (Calculator.answer), as the row that goes before a
-// search's others, or none: the answer by a calculator, and Return copies it
-// (Ctrl+Return opens the sum in the Calculator: Menu.qml).
-function answerRows(answer) {
+// --------------------------------------------------------- answers and files
+
+// The answer to a sum (Calculator.answer), as the row before a search's
+// others; Return copies it.
+function answerRows(answer, sum) {
   if (!answer || !answer.label) return []
-  return [{
-    key: "answer", kind: "answer", glyph: "\u{F00EC}", appIcon: "", appId: "", label: answer.label,
-    line: "", command: "wl-copy -- " + quoted(answer.copy), section: ""
-  }]
+  return [listRow({
+    id: "answer", kind: "answer", icon: "\u{F00EC}", label: answer.label, run: ["wl-copy", "--", answer.copy]
+  }, null, String(sum || "").trim().replace(/\s*=$/, "") + " =", "")]
+}
+
+// Where nothing is found, the one thing left to do.
+function storeRow(query) {
+  const wanted = query.trim()
+  return listRow({
+    id: "store-search", kind: "action", icon: "\u{F03D3}", label: "Look for “" + wanted + "”",
+    run: ["nova-shell", "shell", "summon", "nova.store", JSON.stringify({ search: wanted })]
+  }, null, "App Center", "")
+}
+
+// The files found for an earlier search, <found> ([{ path, folder }]), that
+// still have each word of <query>: until the answer to this one comes, they
+// stay where they are. <home> is ~ in the line that says where they are.
+function fileRows(found, query, home) {
+  const words = wordsOf(query)
+  return found.filter(file => {
+    const path = wordsOf(file.path.slice(home.length)).join("")
+    return words.every(word => path.includes(word))
+  }).map(file => {
+    const at = file.path.lastIndexOf("/")
+    const folder = file.path.slice(0, at)
+    return listRow({
+      id: "file:" + file.path, kind: "file", icon: file.folder ? "\u{F024B}" : "\u{F0214}", label: file.path.slice(at + 1),
+      run: ["nova-launch", "--", "xdg-open", file.path], path: file.path
+    }, null, folder.startsWith(home) ? "~" + folder.slice(home.length) : folder, "files")
+  })
 }
 
 // ----------------------------------------------------------- the list's rows
 
-// A row of the list, as its model holds it: the item it is, what it does,
-// and the line under it.
+// A row of the list: what it shows, and the item it is. mark is "check" for
+// the one chosen of several, "on" or "off" for a switch, "more" for a menu.
+var ROLES = ["key", "kind", "glyph", "appIcon", "label", "line", "section", "mark"]
+
 function listRow(item, answers, line, section) {
+  const mark = item.mark || (item.kind === "menu" ? "more" : item.checked || (item.fact && !item.when) ? answers.checked.get(item.id) ? "on" : "off" : "")
   return {
-    key: item.id,
-    kind: item.kind,
-    glyph: item.icon,
-    appIcon: item.appIcon || "",
-    appId: item.appId || "",
-    label: item.checked && answers.checked.get(item.id) ? item.label + " ✓" : item.label,
-    line: line,
-    command: item.command,
-    section: section
+    key: item.id, kind: item.kind, glyph: item.icon, appIcon: item.appIcon || "", label: item.label,
+    line: line, section: section, mark: mark, item: item
   }
 }
 
-// The rows of the menu <menuId>, in the order of menu.jsonc; the apps by
-// name, as DesktopEntries may list them in another order now, and one row
-// for two entries of one program (oneEach). A menu of menu.jsonc keeps each
-// of its entries, as its file lists them: Update has Nova and Firmware,
-// which open the same page of Settings. An app's line shows under it once
-// anything is typed, blanks too, which search nothing.
-function menuRows(catalog, menuId, answers, lined) {
-  const finds = (catalog.kids.get(menuId) || []).filter(item => shows(catalog, item, answers))
-    .map(item => ({ item: item, row: listRow(item, answers, lined ? item.line : "", "") }))
-  const name = find => find.row.label.toLowerCase()
-  const key = find => find.row.key
-  const byName = (a, b) => name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0
-  return (menuId === "apps" ? oneEach(finds.sort(byName)) : finds).map(find => find.row)
+// The rows of the menu <menuId>, in their order.
+function menuRows(catalog, menuId, answers) {
+  return (catalog.kids.get(menuId) || []).filter(item => shows(catalog, item, answers)).map(item => listRow(item, answers, "", ""))
 }
 
-// The chooser's rows: its options that hold <query> in the label or in the
-// line under it. An option is "label", "glyph<TAB>label" or
-// "glyph<TAB>label<TAB>line"; the glyph is drawn and never given back.
+// The chooser's rows: its options with <query> in the label or the line. An
+// option is "label", "glyph<TAB>label" or "glyph<TAB>label<TAB>line"; two that
+// are the same are told apart by their count.
 function choiceRows(options, query) {
-  const wanted = String(query).trim().toLowerCase()
-  const holds = row => row.label.toLowerCase().includes(wanted) || row.line.toLowerCase().includes(wanted)
+  const words = wordsOf(query)
+  const seen = new Map()
   return options.map(option => {
     const parts = String(option || "").split("\t")
     const glyph = parts.length > 1 ? parts.shift() : ""
-    const label = parts.shift()
-    return { key: "", kind: "choice", glyph: glyph, appIcon: "", appId: "", label: label, line: parts.join("\t"), command: "", section: "" }
-  }).filter(row => !wanted || holds(row))
-}
-
-// What makes a row the same row from one list to the next, for the window to
-// keep it as it is typed into (MenuWindow.show): its key; for a chooser's
-// options, which have none, the label and the line. A second row of the
-// same is told apart by its count.
-function rowIds(rows) {
-  const seen = new Map()
-  return rows.map(row => {
-    const id = row.key ? "key\n" + row.key : "option\n" + row.label + "\t" + row.line
-    const count = seen.get(id) || 0
-    seen.set(id, count + 1)
-    return count ? id + "\n" + count : id
+    const pick = parts.join("\t")
+    seen.set(pick, (seen.get(pick) || 0) + 1)
+    const item = { id: "option\n" + pick + "\n" + seen.get(pick), kind: "choice", icon: glyph, label: parts.shift(), pick: pick }
+    return listRow(item, null, parts.join("\t"), "")
+  }).filter(row => {
+    const text = wordsOf(row.label + " " + row.line).join("")
+    return words.every(word => text.includes(word))
   })
 }
 
-// --------------------------------------------------------- the list's height
-
-// How tall the list is in <room>: all of it when it fits. When it does not,
-// it ends size.peek into a row, never on a row's edge: the row cut short is
-// what says there is more below. One cut above its first row's peek takes
-// the room, never less than a row, which is also the height of no rows. A
-// row is size.tall with a line under it and size.row without, size.gap
-// apart, and size.divider more above the first of a search's deeper rows.
+// How tall the list is in <room>: all of it when it fits; else it ends
+// size.peek into a row, as a row cut short is what says there is more. Never
+// less than a row, which is also the height of none. A row is size.tall with
+// a line and size.row without, size.gap apart, with size.divider more above
+// the first of a section.
 function listHeight(rows, room, size) {
-  if (!rows.length) return size.row
   const ends = []
-  rows.reduce((end, row, i) => {
-    const divider = row.section && (i === 0 || rows[i - 1].section !== row.section) ? size.divider : 0
-    ends.push((i === 0 ? 0 : end + size.gap) + divider + (row.line ? size.tall : size.row))
-    return ends[i]
-  }, 0)
-  if (ends[ends.length - 1] <= room) return ends[ends.length - 1]
+  let end = 0
+  rows.forEach((row, at) => {
+    const divider = row.section && (at === 0 || rows[at - 1].section !== row.section) ? size.divider : 0
+    end += (at === 0 ? 0 : size.gap) + divider + (row.line ? size.tall : size.row)
+    ends.push(end)
+  })
+  if (end <= room) return Math.max(end, size.row)
   let whole = ends.findIndex(end => end > room)
   while (whole > 1 && ends[whole - 1] + size.gap + size.peek > room) whole--
   return whole < 1 ? Math.max(room, size.row) : ends[whole - 1] + size.gap + size.peek
@@ -516,88 +412,61 @@ function listHeight(rows, room, size) {
 
 // ------------------------------------------------------- when: and checked:
 
-// The guards about the shell's own state, which the shell answers itself,
-// at once, rather than run a command that asks it over IPC or reads again
-// what it has read: the guard as menu.jsonc writes it, and the fact that
-// answers it (MenuSource's shellFacts). A guard written any other way runs
-// in bash, as one about a fact the shell does not know just now does.
-const SHELL_ANSWERS = new Map([
-  ['[[ "$(nova-shell notifications dndState)" == on ]]', "doNotDisturb"],
-  ["nova-caffeine armed", "caffeine"],
-  ['[[ "$(nova-bar transparent)" == on ]]', "transparentBar"],
-  ["nova-session-pgrep -f '^gpu-screen-recorder'", "recording"]
-])
+function noAnswers() {
+  return { when: new Map(), checked: new Map() }
+}
 
-// The answers known without bash: the guards about the shell's own state,
-// from <facts> ({ doNotDisturb: true, ... }, a fact not known null), and the
-// when: of an entry marked once (`"once": true`, what the computer is, which
-// cannot change while it runs), which <kept> holds from the first run that
-// asked it, a Map from the guard to its answer.
+// The guards answered without bash: one whose fact: the shell knows
+// (<facts>, by name; null for what it does not know just now), and the when:
+// of an entry marked once, which <kept> has from the first time it was asked.
 function knownAnswers(catalog, facts, kept) {
   const known = noAnswers()
   for (const item of catalog.items.values()) {
-    for (const [into, test] of [[known.when, item.when], [known.checked, item.checked]]) {
-      if (!test) continue
-      const fact = facts ? facts[SHELL_ANSWERS.get(test.trim())] : undefined
-      if (typeof fact === "boolean") into.set(item.id, fact)
-      else if (into === known.when && item.once && kept && kept.has(test)) into.set(item.id, kept.get(test))
-    }
+    const fact = facts[item.fact]
+    if (typeof fact === "boolean") known[item.when ? "when" : "checked"].set(item.id, fact)
+    else if (item.once && kept.has(item.when)) known.when.set(item.id, kept.get(item.when))
   }
   return known
 }
 
-// <kept> with the answers of this run to the when: of each entry marked once
-// that it asked: a new Map, kept for the session.
+// <kept> with this run's answers to the entries marked once.
 function keptOnce(catalog, answers, kept) {
-  const next = new Map(kept || [])
+  const next = new Map(kept)
   for (const item of catalog.items.values()) {
-    if (item.once && item.when && answers.when.has(item.id) && !next.has(item.when)) next.set(item.when, answers.when.get(item.id))
+    if (item.once && answers.when.has(item.id)) next.set(item.when, answers.when.get(item.id))
   }
   return next
 }
 
 // <answers> with <known> laid over them.
 function withKnown(answers, known) {
-  const both = { when: new Map(answers.when), checked: new Map(answers.checked) }
-  for (const [id, yes] of known.when) both.when.set(id, yes)
-  for (const [id, yes] of known.checked) both.checked.set(id, yes)
-  return both
+  return {
+    when: new Map(Array.from(answers.when).concat(Array.from(known.when))),
+    checked: new Map(Array.from(answers.checked).concat(Array.from(known.checked)))
+  }
 }
 
-function quoted(text) {
-  return "'" + String(text).replace(/'/g, "'\\''") + "'"
-}
-
-// One bash script for every when: (w) and checked: (c) of the catalog that
-// <known> (knownAnswers) does not answer, "" when there is none. Each guard
-// runs by eval in a subshell of its own, so that one bash cannot read is a
-// no for its own row alone, and one that exits, sets a variable or changes
-// directory does so for itself. Each prints a line, "w1 <id>" or "w0 <id>":
-// the id last, as it may hold anything. The menu opens on the last answers,
-// so the time this takes is how long a row can be wrong.
+// One bash script for every guard <known> does not answer, "" for none. Each
+// runs by eval in a subshell of its own, so that one bash cannot read, or that
+// exits, is a no for its own row alone; and prints "w1 <id>" or "w0 <id>", c
+// for a checked:.
 function guardScript(catalog, known) {
-  let guards = ""
+  const quoted = text => "'" + text.replace(/'/g, "'\\''") + "'"
+  let script = ""
   for (const item of catalog.items.values()) {
-    for (const [tag, test, done] of [["w", item.when, known ? known.when : null], ["c", item.checked, known ? known.checked : null]]) {
-      if (!test || (done && done.has(item.id))) continue
-      const id = quoted(item.id)
-      guards += "if ( eval " + quoted(test) + " ) >/dev/null 2>&1; then echo " + tag + "1 " + id + "; else echo " + tag + "0 " + id + "; fi\n"
+    for (const [tag, test, done] of [["w", item.when, known.when], ["c", item.checked, known.checked]]) {
+      if (!test || done.has(item.id)) continue
+      const said = yes => "echo " + quoted(tag + yes + " " + item.id)
+      script += "if ( eval " + quoted(test) + " ) >/dev/null 2>&1; then " + said(1) + "; else " + said(0) + "; fi\n"
     }
   }
-  return guards
+  return script
 }
 
-// The guard script's answers: { when, checked }, each a Map from an id to
-// whether its guard said yes.
 function readAnswers(printed) {
   const answers = noAnswers()
   for (const line of String(printed || "").split("\n")) {
-    const into = { w: answers.when, c: answers.checked }[line[0]]
-    if (into && /^.[01] /.test(line)) into.set(line.slice(3), line[1] === "1")
+    if (/^[wc][01] /.test(line)) answers[line[0] === "w" ? "when" : "checked"].set(line.slice(3), line[1] === "1")
   }
   return answers
-}
-
-function noAnswers() {
-  return { when: new Map(), checked: new Map() }
 }

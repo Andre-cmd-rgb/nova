@@ -1,140 +1,116 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 import "ClipboardHistory.js" as ClipboardHistory
+import "../menu" as Menu
 import "../../Commons/ClockFormat.js" as ClockFormat
 
-// The clipboard (SUPER + CTRL + V): the history's 50 newest entries a
-// search finds, a line each, and the one under the cursor whole beside
-// them. Return pastes it, Shift+Return copies it, Alt+Return opens it;
-// Delete drops it, and Shift+Delete, once confirmed, clears the history.
+// The clipboard (SUPER + CTRL + V): the 50 newest entries a search finds, and
+// the one under the cursor whole beside them. Return pastes it, Shift+Return
+// copies it, Alt+Return opens it; Delete takes it out, and Shift+Delete, once
+// confirmed, clears it all.
 Item {
   id: clipboard
 
+  property var shell: null
   property bool opened: false
   property string query: ""
   property int cursor: 0
-  // The cursor is drawn once the keys or the pointer have put it somewhere:
-  // a history just cleared has none, and Return first brings it back.
-  property bool cursorShown: false
   property bool confirmingClear: false
 
-  // What the picker shows for each entry, worked out again only when the
-  // history has changed since.
-  property var views: []
-  property bool viewsStale: true
-
-  // The shell, for the bar clock's hours, which a picture's time is on.
-  property var shell: null
-  readonly property bool twentyFour: ClockFormat.twentyFourIn(shell ? shell.shellConfig : null)
-  onTwentyFourChanged: {
-    viewsStale = true
-    if (opened) refresh()
-  }
-
-  readonly property int rowHeight: Math.max(Style.space(50), Style.font.body + Style.font.caption + Style.spacing.rowPaddingX * 2)
-
   // The shell's summon, hide and toggle.
-  function open(payload) {
+  function open() {
     opened = true
-    query = ""
-    cursor = 0
-    cursorShown = true
-    refresh()
+    search("")
     Qt.callLater(picker.takeKeys)
   }
 
   function close() {
-    keepHistory()
+    confirmingClear = false
     opened = false
   }
 
   // ---------------------------------------------------------------- the rows
 
-  // The rows for the history and the search, the cursor kept within them;
-  // made again, they move under the pointer. A row is its entry's view
-  // (ClipboardHistory.views), its picture a URL, without what a search
-  // looks in. A picture, the history's own file or one another program
-  // copied (which may be a pipe), is shown from a thumbnail for the room
-  // it is shown in (Commons/Pictures.qml): one past twice that a side, a
-  // screenshot or a photo, is drawn no larger in Nova's sandbox, not
-  // decoded whole in the shell.
-  function refresh() {
-    gate.rowsMoved()
-    if (viewsStale) {
-      views = ClipboardHistory.views(history.entries, twentyFour)
-      viewsStale = false
-    }
-    rows.clear()
-    for (const view of ClipboardHistory.rows(views, query, 50)) {
-      const picture = view.picture ? Util.fileUrl(view.picture) : ""
-      rows.append({ kind: view.kind, whole: view.whole, label: view.label, picture, path: view.path, mime: view.mime, place: view.place })
-    }
-    cursor = rows.count === 0 ? 0 : Math.max(0, Math.min(cursor, rows.count - 1))
-    Qt.callLater(function () {
-      if (rows.count > 0) list.positionViewAtIndex(clipboard.cursor, ListView.Contain)
-    })
-  }
+  // What the picker shows for each entry (ClipboardHistory.views).
+  property var views: []
+  property var found: []
+  readonly property var chosen: found[cursor] || null
 
   function search(text) {
     query = text
     cursor = 0
-    cursorShown = true
-    refresh()
+    views = ClipboardHistory.views(history.entries, Date.now(), ClockFormat.twentyFourIn(shell ? shell.shellConfig : null))
+    relist()
   }
 
-  // The cursor <delta> rows on: one row wraps round the ends, more stop at
-  // them. With no cursor drawn, the first move puts it on the first row, or
-  // the last.
-  function move(delta) {
-    if (rows.count === 0) return
+  // The rows made again, which moves them under the pointer.
+  function relist() {
     gate.rowsMoved()
-    if (!cursorShown) {
-      cursorShown = true
-      cursor = delta < 0 ? rows.count - 1 : 0
-    } else {
-      cursor = Util.stepIndex(cursor, delta, rows.count)
-    }
-    list.positionViewAtIndex(cursor, ListView.Contain)
+    found = ClipboardHistory.rows(views, query, 50)
+    rows.clear()
+    for (const view of found)
+      rows.append({ kind: view.kind, glyph: glyphs[view.kind], appIcon: view.picture ? Util.fileUrl(view.picture) : "", label: view.label, line: "", mark: "", when: view.when })
+    moveTo(cursor)
   }
+
+  readonly property var glyphs: ({ text: "\u{F09A8}", link: "\u{F0339}", file: "\u{F0214}", image: "\u{F02E9}" })
 
   function moveTo(index) {
-    if (rows.count === 0) return
     gate.rowsMoved()
-    cursorShown = true
     cursor = Math.max(0, Math.min(index, rows.count - 1))
-    list.positionViewAtIndex(cursor, ListView.Contain)
+    if (rows.count > 0) list.positionViewAtIndex(cursor, ListView.Contain)
   }
 
   // The pointer takes the cursor only when it moves itself, not when a row
   // slides under it.
-  function point(index, row, mouse) {
-    if (!gate.moved(row, mouse)) return
-    cursorShown = true
-    cursor = index
+  function pointAt(index, row, mouse) {
+    if (gate.moved(row, mouse)) cursor = index
   }
 
-  // ---------------------------------------------------------------- the history
+  function take(index) {
+    cursor = index
+    use("paste")
+  }
 
-  // Drops the entry of row <index>; the cursor stays on the row that takes
-  // its place, or on the last.
-  function remove(index) {
-    if (index < 0 || index >= rows.count) return
-    history.drop(rows.get(index).place)
-    if (rows.count <= 1) {
-      cursor = 0
-      cursorShown = false
-    } else if (cursor >= rows.count - 1) {
-      cursor = rows.count - 2
+  // ------------------------------------------------------------- the entries
+
+  // The chosen entry pasted, copied or opened, the picker closed. A text goes
+  // on the helper's input, as anyone can read a command line.
+  function use(how) {
+    const view = chosen
+    if (!view) return
+    const entry = history.entries[view.place]
+    close()
+    const paste = ["nova-clipboard-paste"].concat(how === "copy" ? ["--copy-only"] : [])
+    if (view.kind === "image") Quickshell.execDetached(how === "open" ? ["nova-clipboard-open", "image", entry.path] : paste.concat(["image/png", entry.path]))
+    else if (how !== "open") helper.give(entry.text, paste)
+    else if (view.path) Quickshell.execDetached(["nova-launch", "--", "xdg-open", view.path])
+    else helper.give(entry.text, ["nova-clipboard-open", "text", history.textFile(entry)])
+  }
+
+  Process {
+    id: helper
+    property string text: ""
+
+    function give(what, to) {
+      text = what
+      command = to
+      stdinEnabled = true
+      running = true
     }
-    refresh()
+
+    onStarted: {
+      write(text)
+      text = ""
+      stdinEnabled = false
+    }
   }
 
   function askClear() {
-    if (history.entries.length === 0) return
-    confirmingClear = true
+    confirmingClear = history.entries.length > 0
   }
 
   function keepHistory() {
@@ -143,59 +119,28 @@ Item {
     Qt.callLater(picker.takeKeys)
   }
 
-  function clear() {
-    history.clear()
-    cursor = 0
-    cursorShown = false
-    confirmingClear = false
-    refresh()
-    Qt.callLater(picker.takeKeys)
-  }
-
-  // Row <index> pasted, copied or opened by Nova's helpers, the picker
-  // shut. An image goes from its file; text by its place in the history
-  // and the md5 of its entryKey, which the helper checks, so that a copy
-  // landing meanwhile, which moves every entry down one, is not taken for
-  // it. The md5 and not the text, as anyone can read a command line.
-  function use(index, how) {
-    if (index < 0 || index >= rows.count) return
-    var row = rows.get(index)
-    opened = false
-    var which = ["--history-index", String(row.place),
-      "--history-md5", Qt.md5(ClipboardHistory.entryKey(history.entries[row.place]))]
-    if (how === "open")
-      Quickshell.execDetached(["nova-clipboard-open"].concat(which))
-    else if (row.kind === "image")
-      Quickshell.execDetached(["nova-clipboard-paste-file"].concat(how === "copy" ? ["--copy-only"] : [], [row.mime, row.path]))
-    else if (row.whole)
-      Quickshell.execDetached(["nova-clipboard-paste-text"].concat(how === "copy" ? ["--copy-only"] : [], which))
-  }
-
-  // The keys the search leaves: Delete, the arrows, Home and End, Return.
+  // The keys the search leaves.
   function rowKeys(event) {
-    var key = event.key
-    var alt = event.modifiers & Qt.AltModifier
-    var shift = event.modifiers & Qt.ShiftModifier
-    if (key === Qt.Key_Delete) {
-      if (shift) askClear()
-      else remove(cursor)
-    } else if (key === Qt.Key_Up || key === Qt.Key_Down || key === Qt.Key_PageUp || key === Qt.Key_PageDown) {
-      move(key === Qt.Key_Up ? -1 : key === Qt.Key_Down ? 1 : key === Qt.Key_PageUp ? -6 : 6)
-    } else if (key === Qt.Key_Home || key === Qt.Key_End) {
-      moveTo(key === Qt.Key_Home ? 0 : rows.count - 1)
-    } else if (key === Qt.Key_Return || key === Qt.Key_Enter) {
-      if (!cursorShown) cursorShown = rows.count > 0
-      else use(cursor, alt ? "open" : shift ? "copy" : "paste")
-    } else {
-      return
-    }
+    const steps = { [Qt.Key_Up]: -1, [Qt.Key_Backtab]: -1, [Qt.Key_Down]: 1, [Qt.Key_Tab]: 1, [Qt.Key_PageUp]: -8, [Qt.Key_PageDown]: 8 }
+    if (steps[event.key]) moveTo(rows.count > 0 ? Util.stepIndex(cursor, steps[event.key], rows.count) : 0)
+    else if (event.key === Qt.Key_Home) moveTo(0)
+    else if (event.key === Qt.Key_End) moveTo(rows.count - 1)
+    else if (event.key === Qt.Key_Delete && event.modifiers & Qt.ShiftModifier) askClear()
+    else if (event.key === Qt.Key_Delete) { if (chosen) history.drop(chosen.place) }
+    else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) use(event.modifiers & Qt.AltModifier ? "open" : event.modifiers & Qt.ShiftModifier ? "copy" : "paste")
+    else return
     event.accepted = true
   }
 
+  // A copy that comes while it is open, or an entry taken out.
   History {
     id: history
-    onEntriesChanged: clipboard.viewsStale = true
-    onUpdated: if (clipboard.opened) clipboard.refresh()
+    onEntriesChanged: {
+      if (!clipboard.opened) return
+      const at = clipboard.cursor
+      clipboard.search(clipboard.query)
+      clipboard.moveTo(at)
+    }
   }
 
   ListModel { id: rows }
@@ -209,169 +154,119 @@ Item {
 
   SearchPicker {
     id: picker
+    readonly property bool bare: history.entries.length === 0
     surfaceName: "nova-clipboard"
     opened: clipboard.opened
     query: clipboard.query
-    placeholder: "Search clipboard…"
-    cardWidth: Style.space(875)
-    cardHeight: Style.space(600)
+    placeholder: "Search the clipboard"
+    cardWidth: bare ? look.width : Style.space(880)
+    contentHeight: bare ? Style.space(140) : look.rowHeight * 8 + look.rowGap * 7
     empty: rows.count === 0
     emptyGlyph: "\u{F014C}"
-    emptyText: history.entries.length === 0 ? "Clipboard is empty" : "No matches for “" + clipboard.query + "”"
+    emptyText: bare ? "What you copy shows up here" : "No matches for “" + clipboard.query + "”"
 
-    onSearched: function (text) { clipboard.search(text) }
+    onSearched: text => clipboard.search(text)
     onDismissed: clipboard.close()
-    onKeyPressed: function (event) { clipboard.rowKeys(event) }
+    onKeyPressed: event => clipboard.rowKeys(event)
+
+    headerEnd: PanelActionButton {
+      visible: !picker.bare
+      iconText: "\u{F01B4}"
+      tooltipText: "Clear the clipboard (Shift+Delete)"
+      foreground: picker.look.quiet
+      fontFamily: picker.look.font
+      Accessible.role: Accessible.Button
+      Accessible.name: "Clear the clipboard"
+      onClicked: clipboard.askClear()
+    }
 
     dialog: ConfirmDialog {
-      id: clearDialog
       parent: picker.card
       anchors.fill: parent
-      z: 20
+      z: 1
       asking: clipboard.confirmingClear
-      question: "Delete entire clipboard history?"
-      yes: "Delete"
+      question: "Clear the clipboard and its history?"
+      yes: "Clear"
       onKept: clipboard.keepHistory()
-      onConfirmed: clipboard.clear()
+      onConfirmed: {
+        clipboard.keepHistory()
+        history.clear()
+      }
     }
 
-    // The entries, a line each.
-    Item {
-      width: parent.width / 2
+    ListView {
+      id: list
+      width: Math.min(Style.space(360), parent.width / 2)
       height: parent.height
+      model: rows
       clip: true
+      spacing: picker.look.rowGap
+      boundsBehavior: Flickable.StopAtBounds
+      Accessible.role: Accessible.List
+      Accessible.name: "Clipboard"
 
-      ListView {
-        id: list
-        anchors.fill: parent
-        anchors.rightMargin: Style.spacing.panelPadding
-        model: rows
-        clip: true
-        spacing: Style.space(4)
-        boundsBehavior: Flickable.StopAtBounds
-
-        delegate: Rectangle {
-          id: row
-          required property int index
-          required property string kind
-          required property string label
-          required property string picture
-
-          readonly property bool hasCursor: clipboard.cursorShown && index === clipboard.cursor
-          readonly property bool hasImage: picture.length > 0
-
-          width: ListView.view.width
-          height: clipboard.rowHeight
-          radius: Style.cornerRadius
-          color: hasCursor ? Commons.Color.menu.selectedBackground : "transparent"
-
-          Row {
-            anchors.fill: parent
-            anchors.leftMargin: Style.space(12)
-            anchors.rightMargin: Style.space(12)
-            anchors.topMargin: Style.space(8)
-            anchors.bottomMargin: Style.space(8)
-            spacing: Style.space(10)
-
-            // A thumbnail at the row's size: the entry is the image
-            // copied, a screenshot or a photo, and the history is always
-            // loaded. Hidden, the row leaves it out.
-            Image {
-              visible: row.hasImage
-              width: height
-              height: parent.height
-              source: Pictures.safe(row.picture, "", { thumb: Math.min(4096, height * Screen.devicePixelRatio) })
-              sourceSize: Qt.size(height, height)
-              fillMode: Image.PreserveAspectFit
-              asynchronous: Util.loadsAsync(source)
-              smooth: true
-            }
-
-            // Files and images in grey, text as it is.
-            Text {
-              width: parent.width - (row.hasImage ? parent.height + parent.spacing : 0)
-              height: parent.height
-              verticalAlignment: Text.AlignVCenter
-              textFormat: Text.PlainText
-              text: row.label
-              color: row.hasCursor ? Commons.Color.menu.selectedText : Commons.Color.menu.text
-              opacity: row.kind === "image" || row.kind === "file" ? 0.72 : 1.0
-              font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.title
-              elide: Text.ElideRight
-              wrapMode: Text.NoWrap
-            }
-          }
-
-          MouseArea {
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onPositionChanged: function (mouse) {
-              clipboard.point(row.index, row, mouse)
-            }
-            onClicked: {
-              clipboard.cursorShown = true
-              clipboard.cursor = row.index
-              clipboard.use(row.index, "paste")
-            }
-          }
-        }
-      }
-
-      // The touchpad scrolls the list as GTK does.
-      TouchpadScroll {
-        anchors.fill: list
-        flickable: list
+      delegate: Menu.MenuRow {
+        required property string when
+        menu: clipboard
+        look: picker.look
+        note: when
       }
     }
 
-    // The entry under the cursor, whole: its text, or its image.
+    // The touchpad scrolls the list as GTK does.
+    TouchpadScroll {
+      anchors.fill: list
+      flickable: list
+    }
+
+    // The entry under the cursor, whole.
     Item {
       id: pane
-      x: parent.width / 2
-      width: parent.width / 2
-      height: parent.height
-      clip: true
-
-      readonly property var entry: rows.count > 0 && clipboard.cursor >= 0 && clipboard.cursor < rows.count ? rows.get(clipboard.cursor) : null
+      readonly property string picture: clipboard.chosen ? clipboard.chosen.picture : ""
+      anchors { left: list.right; right: parent.right; top: parent.top; bottom: parent.bottom; leftMargin: picker.look.inset * 2 + 1; rightMargin: picker.look.inset }
+      visible: rows.count > 0
 
       Rectangle {
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: Style.normalBorderWidth
-        color: Util.alpha(Commons.Color.menu.border, 0.28)
+        x: -picker.look.inset - width
+        width: Style.spacing.hairline
+        height: parent.height
+        color: Util.alpha(picker.look.ink, 0.15)
       }
 
-      // The entry's words, also a file's whose picture is not to be had (a
-      // pipe, one over 5 MiB) or not yet.
+      // A picture's file by its name until the picture is there, or where it
+      // is not to be had.
       Text {
-        anchors.fill: parent
-        anchors.leftMargin: Style.spacing.panelPadding
-        visible: pane.entry && (!pane.entry.picture || panePicture.status === Image.Null || panePicture.status === Image.Error)
-        verticalAlignment: Text.AlignTop
+        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: keys.top; topMargin: picker.look.inset; bottomMargin: picker.look.inset }
+        visible: shown.status !== Image.Ready
         textFormat: Text.PlainText
-        text: pane.entry ? pane.entry.whole : ""
-        color: Commons.Color.menu.text
-        font.family: Style.font.menuFamily
+        text: clipboard.chosen ? clipboard.chosen.whole : ""
+        color: picker.look.ink
+        font.family: picker.look.font
         font.pixelSize: Style.font.title
-        wrapMode: Text.WrapAnywhere
+        wrapMode: Text.Wrap
         elide: Text.ElideRight
       }
 
-      // At the pane's size, as the rows are at theirs.
       Image {
-        id: panePicture
-        anchors.fill: parent
-        anchors.leftMargin: Style.spacing.panelPadding
-        visible: pane.entry && pane.entry.picture
-        source: Pictures.safe(pane.entry?.picture, "", { thumb: Math.min(4096, Math.max(width, height) * Screen.devicePixelRatio) })
-        sourceSize: Qt.size(width, height)
+        id: shown
+        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: keys.top; topMargin: picker.look.inset; bottomMargin: picker.look.inset }
+        source: pane.picture ? Pictures.safe(Util.fileUrl(pane.picture), "", { thumb: Math.min(4096, Math.max(width, height) * Screen.devicePixelRatio) }) : ""
+        sourceSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
         fillMode: Image.PreserveAspectFit
-        verticalAlignment: Image.AlignTop
         asynchronous: Util.loadsAsync(source)
-        smooth: true
+        Accessible.role: Accessible.Graphic
+        Accessible.name: "The picture copied"
+      }
+
+      Text {
+        id: keys
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: picker.look.lineGap }
+        textFormat: Text.PlainText
+        text: "Return pastes · with Shift copies · with Alt opens · Delete removes"
+        color: picker.look.quiet
+        font.family: picker.look.font
+        font.pixelSize: Style.font.bodySmall
+        elide: Text.ElideRight
       }
     }
   }

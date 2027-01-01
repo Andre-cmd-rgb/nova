@@ -1,14 +1,20 @@
+// platform: wayland
+// stub: bin/nova-menu-emoji-insert record
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "lib"
+import "plugins/emojis" as Emojis
 import "plugins/emojis/EmojiSearch.js" as EmojiSearch
 
-// The emoji picker's search: how it reads emojis.json, what a query finds,
-// and that the installed list finds what people look for by name.
+// The emoji picker: what a search finds, in Nova's own list too; those used
+// last, first; and its grid, of whole rows in the middle of the card.
 ShellRoot {
-  function check(ok, what) {
-    console.log((ok ? "ok   " : "FAIL ") + what)
-  }
+  id: test
+
+  function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
+
+  Waiter { id: waiter }
 
   FileView {
     id: installed
@@ -16,60 +22,74 @@ ShellRoot {
     blockLoading: true
   }
 
-  // As the picker reads it: not at all until its first opening, then at
-  // once.
-  FileView {
-    id: firstOpening
-    path: Quickshell.env("TEST_PLUGINS") + "/emojis/emojis.json"
-    preload: false
-    blockLoading: true
-  }
-
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
-    check(EmojiSearch.parse("").length === 0 && EmojiSearch.parse("{").length === 0
-      && EmojiSearch.parse('{"e":"x"}').length === 0, "a list that is missing, broken or no list is empty")
+    const list = EmojiSearch.parse('[{"e":"🥴","k":"woozy face intoxicated"},{"e":"😺","k":"grinning cat"},{"e":"🙀","k":"Weary cat"},{"e":"🏷️","k":"label (category)"},{"e":"😍","k":"smiling face with heart-eyes"}]')
+    const find = (query, used) => EmojiSearch.search(list, query, used || []).join("")
+    check(find("") === "🥴😺🙀🏷️😍", "nothing typed: every emoji, in the list's order")
+    check(find(" CAT ") === "😺🙀🏷️🥴", "a word that begins with what is typed comes before one with it inside")
+    check(find("heart_eyes") === "😍" && find("heart-eyes") === "😍" && find("heart eyes") === "😍", "names joined by _, - or a space")
+    check(find("cat", ["🙀", "😍"]) === "🙀😺🏷️🥴" && find("", ["😍"]) === "😍🥴😺🙀🏷️", "those used last come first, where they match")
 
-    var list = EmojiSearch.parse('[{"e":"🐶","k":"Dog Face pet"},{"k":"no emoji"},null,{"e":"🐱"},{"e":"🐕","k":"dog"}]')
-    check(list.length === 3 && list[0].k === "dog face pet" && list[1].k === "",
-      "entries without an emoji are left out, the words are lower-cased")
+    let used = EmojiSearch.parseUsed("broken")
+    for (let i = 0; i < 30; i++) used = EmojiSearch.usedNow(used, String(i % 20))
+    check(used.length === 18 && used[0] === "9" && new Set(used).size === 18, "18 are remembered, each once")
+    check(EmojiSearch.parseUsed(JSON.stringify(used)).join() === used.join() && EmojiSearch.parseUsed("{}").length === 0, "and read back")
 
-    check(EmojiSearch.search(list, "", 1000).join("") === "🐶🐱🐕", "nothing typed: every emoji, in the list's order")
-    check(EmojiSearch.search(list, "  DOG ", 1000).join("") === "🐶🐕", "what is typed is trimmed and matched whatever its case")
-    check(EmojiSearch.search(list, "og fa", 1000).join("") === "🐶", "a match is anywhere in the words, across a space")
-    check(EmojiSearch.search(list, "", 2).join("") === "🐶🐱" && EmojiSearch.search(list, "dog", 1).join("") === "🐶",
-      "no more than the limit")
+    const all = EmojiSearch.parse(installed.text())
+    const first = query => EmojiSearch.search(all, query, [])[0]
+    const wrong = [["cat", "😺"], ["lock", "🔒"], ["thumbs up", "👍"], ["partying_face", "🥳"], ["t-shirt", "👕"], ["italy", "🇮🇹"], ["face_with_tears_of_joy", "😂"]].filter(pair => first(pair[0]) !== pair[1])
+    check(all.length > 1800 && wrong.length === 0, "Nova's list finds an emoji by its name (" + wrong.map(pair => pair[0] + " → " + first(pair[0])).join("; ") + ")")
 
-    var joined = EmojiSearch.parse('[{"e":"😍","k":"smiling face with heart-eyes"},{"e":"👎","k":"thumbs down -1"},{"e":"💯","k":"hundred points 100"}]')
-    check(EmojiSearch.search(joined, "heart_eyes", 9).join("") === "😍" && EmojiSearch.search(joined, "Heart-Eyes", 9).join("") === "😍"
-      && EmojiSearch.search(joined, "heart eyes", 9).join("") === "😍", "_ and a - between letters are spaces, typed or in the list")
-    check(EmojiSearch.search(joined, "-1", 9).join("") === "👎", "a - that joins no words stays one")
+    picker.all = all
+    picker.open()
+    waiter.when(() => grid() && grid().width > 0 && grid().count > 1000, "the picker opens", window)
+  }
 
-    var ranked = EmojiSearch.parse('[{"e":"🥴","k":"woozy face intoxicated"},{"e":"😺","k":"grinning cat"},{"e":"🙀","k":"weary cat"},'
-      + '{"e":"🏷️","k":"label (category)"},{"e":"🐱","k":"cat face"}]')
-    check(EmojiSearch.search(ranked, "cat", 9).join("") === "😺🙀🏷️🐱🥴",
-      "a word that begins with what is typed comes first, then one with it inside, each in the list's order")
-    check(EmojiSearch.search(ranked, "cat", 3).join("") === "😺🙀🏷️" && EmojiSearch.search(ranked, "at", 9).join("") === "🥴😺🙀🏷️🐱",
-      "the limit counts after the order; inside words only, the list's order")
+  Emojis.Emojis { id: picker }
 
-    check(!firstOpening.loaded, "the picker's list is not read before it is asked for")
-    check(EmojiSearch.parse(firstOpening.text()).length > 1800, "and asked for, it is read at once")
+  function grid() {
+    const walk = object => {
+      for (let i = 0; object && object.data && i < object.data.length; i++) {
+        const found = object.data[i].cellWidth !== undefined ? object.data[i] : walk(object.data[i])
+        if (found) return found
+      }
+      return null
+    }
+    return walk(picker)
+  }
 
-    var emojis = EmojiSearch.parse(installed.text())
-    check(emojis.length > 1800 && emojis.every(function (item) { return item.k.length > 0 }),
-      "the installed list: every emoji has words to find it by")
-    var finds = function (query, emoji) { return EmojiSearch.search(emojis, query, 1000).indexOf(emoji) !== -1 }
-    check(finds("dog", "🐶") && finds("cat", "😺") && finds("heart", "❤️") && finds("thumbs up", "👍")
-      && finds("smile", "😄") && finds("italy", "🇮🇹") && finds("technologist", "🧑‍💻"),
-      "the installed list finds an emoji by its name")
-    check(finds("heart_eyes", "😍") && finds("face_with_tears_of_joy", "😂") && finds("partying_face", "🥳")
-      && finds("t-shirt", "👕") && finds("t shirt", "👕"), "and by GitHub's name for it, words joined by _ or -")
-    var first = function (query) { return EmojiSearch.search(emojis, query, 1000)[0] }
-    check(first("cat") === "😺" && first("lock") === "🔒" && first("rain") === "⛈️" && first("dog") !== "🌭",
-      "in the installed list, the first emoji for a word has it as a word")
-    console.log("DONE")
-    Qt.quit()
+  FileView { id: callsFile; path: Quickshell.env("HOME") + "/stub-calls"; blockAllReads: true; printErrors: false }
+  function calls() {
+    callsFile.reload()
+    return callsFile.text().trim()
+  }
+
+  function press(key) { picker.stepKeys({ key: key, modifiers: Qt.NoModifier, accepted: false }) }
+
+  function window() {
+    const cells = grid()
+    const rows = cells.height / cells.cellHeight
+    const left = cells.x
+    const right = cells.parent.width - cells.x - cells.width
+    check(rows === Math.round(rows) && rows >= 5 && Math.abs(left - right) <= 1, "whole rows, as far from the one side of the card as from the other (" + rows + " rows, " + left + " and " + right + ")")
+    press(Qt.Key_Down)
+    press(Qt.Key_Right)
+    check(picker.cursor === picker.columns + 1, "the arrows go by row and column")
+    press(Qt.Key_Home)
+    press(Qt.Key_Up)
+    press(Qt.Key_Up)
+    check(picker.cursor === 0, "and stop at the top")
+    picker.search("cat")
+    press(Qt.Key_Return)
+    waiter.when(() => calls() !== "", "Return puts it into the window", () => {
+      check(calls() === "nova-menu-emoji-insert 😺" && !picker.opened, "and the picker closes (" + calls() + ")")
+      picker.open()
+      check(picker.found[0] === "😺" && picker.found.length === picker.all.length, "the next time it is the first")
+      console.log("DONE")
+      Qt.quit()
+    })
   }
 }
