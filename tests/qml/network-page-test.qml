@@ -65,7 +65,7 @@ ShellRoot {
     chooser().changed("Cloudflare")
     test.same(chooser().value, "Cloudflare", "another provider shows at once")
     test.when(() => page.asked === "", "and is set", () => {
-      test.same([called("nova-dns Cloudflare"), page.failure], [1, ""], "by nova dns")
+      test.same([called("nova-dns Cloudflare"), page.trouble], [1, ""], "by nova dns")
       chooser().changed("Custom")
       const field = test.all(over, item => item.echoMode !== undefined)[0]
       test.same([test.words(over)[0], field.text, test.button(over, "Save").enabled], ["DNS Servers", "", false], "servers of one's own are typed in")

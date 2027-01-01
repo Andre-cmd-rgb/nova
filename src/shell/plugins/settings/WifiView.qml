@@ -225,7 +225,7 @@ Column {
   Loader {
     width: parent.width
     active: root.details
-    visible: active && item && item.there
+    visible: !!item && item.there
     sourceComponent: NetworkView {
       overlayParent: root.overlayParent
       networking: root.networking

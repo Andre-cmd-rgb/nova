@@ -18,13 +18,13 @@ Section {
   property bool monitor: true
   // The job's file. It says "checked" once it has looked since the start.
   property var job: ({})
-  property string failure: ""
+  property string trouble: ""
   // The update asked about, one that a restart finishes.
   property var asking: null
   readonly property var devices: job.devices || []
   readonly property bool busy: starter.running || job.running === true
   readonly property bool restart: job.reboot === true && !busy
-  readonly property string error: failure || String(job.error || "")
+  readonly property string error: trouble || String(job.error || "")
   readonly property bool shown: devices.length > 0 || error !== "" || restart
   visible: shown
 
@@ -37,7 +37,7 @@ Section {
 
   function start(words) {
     if (busy) return
-    failure = ""
+    trouble = ""
     starter.command = ["nova-firmware-job"].concat(words)
     starter.running = true
   }
@@ -70,7 +70,7 @@ Section {
     id: starter
     stderr: StdioCollector { id: complaint }
     onExited: code => {
-      if (code !== 0 && command[1] === "install") root.failure = Util.failureText(complaint.text, "The firmware update could not be started.")
+      if (code !== 0 && command[1] === "install") root.trouble = Util.failureText(complaint.text, "The firmware update could not be started.")
     }
   }
 

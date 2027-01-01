@@ -20,7 +20,7 @@ Section {
   property string provider: ""
   // The provider asked for, until it is set.
   property string asked: ""
-  property string failure: ""
+  property string trouble: ""
 
   title: link.type === "ethernet" ? "WIRED CONNECTION" : "CONNECTION"
   // Not `visible`, which is false for as long as what holds this is hidden.
@@ -50,7 +50,7 @@ Section {
 
   function set(provider, servers) {
     if (setter.running) return
-    failure = ""
+    trouble = ""
     asked = provider
     setter.command = ["nova-dns", provider].concat(servers || [])
     setter.running = true
@@ -80,7 +80,7 @@ Section {
     stderr: StdioCollector { id: complaint }
     onExited: code => {
       if (code === 0) root.provider = root.asked
-      else root.failure = Util.failureText(complaint.text, "DNS could not be changed.")
+      else root.trouble = Util.failureText(complaint.text, "DNS could not be changed.")
     }
     onRunningChanged: {
       if (running) return
@@ -121,7 +121,7 @@ Section {
   footer: Caption {
     width: parent.width
     visible: text !== ""
-    text: root.failure
+    text: root.trouble
     color: Commons.Color.urgent
   }
 
