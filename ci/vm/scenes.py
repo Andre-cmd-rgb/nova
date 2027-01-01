@@ -20,7 +20,8 @@ WEEK = [  # day from Monday, from, to, what
 ]
 TASKS = ["Send the photos to Mira", "Book the train", "Water the plants"]
 
-NOTES = """# The exhibition
+DOCUMENTS = {
+    "Exhibition.md": """# The exhibition
 
 Twelve photographs of the harbour, taken before sunrise
 between March and June.
@@ -28,7 +29,18 @@ between March and June.
 - Large prints for the long wall, small ones by the window
 - The map of where each was taken goes beside the door
 - Opening on Friday at six
-"""
+
+## Still to do
+
+- Ask the printer about the heavier paper
+- Write the labels: place, month, hour
+- Lend the good lamp from the library
+""",
+    "Chapter three.md": "# Chapter three\n\nThe boats were still out when the fog came in.\n",
+    "Letter to the printer.txt": "Hello,\n\ntwelve prints, please, on the matt paper we looked at.\n",
+    "Prices.csv": "print,size,price\nharbour,60x90,120\nlighthouse,40x60,80\n",
+}
+ABOUT = "clear; fastfetch --logo cachyos_small -s Title:Separator:OS:Kernel:Packages:Shell:WM:Theme:Font:Terminal:Memory:Disk:Break:Colors"
 
 
 def calendar():
@@ -45,7 +57,7 @@ def calendar():
 
 def put(vm, path, content):
     (vm.share / "put").write_text(content)
-    vm.run(f"install -D -o {USER} -g {USER} -m 644 /run/vm/put {HOME}/{path}")
+    vm.run(f"install -D -o {USER} -g {USER} -m 644 /run/vm/put '{HOME}/{path}'")
 
 
 def stage(vm):
@@ -54,7 +66,8 @@ def stage(vm):
     vm.run("timedatectl set-ntp false; date -s 10:24")
     put(vm, ".config/nova/hypr/monitors.lua", MONITOR)
     put(vm, ".local/share/nova/calendar/calendar.ics", calendar())
-    put(vm, "Documents/Exhibition.md", NOTES)
+    for name, said in DOCUMENTS.items():
+        put(vm, f"Documents/{name}", said)
     vm.run(f"chown -R {USER}:{USER} {HOME}")
 
 
@@ -75,12 +88,16 @@ def scenes(vm, opens, close_all):
         vm.press("Terminal")
         opens(vm, count, "a terminal")
         time.sleep(0.5)
-        vm.type(f"clear; {command}\n")
+        vm.type(command + "\n")
+
+    def float_it(width, height):
+        for what in ('float({ action = "enable" })', f"resize({{ x = {width}, y = {height} }})", "center()"):
+            vm.me(f"hyprctl dispatch 'hl.dsp.window.{what}'")
 
     theme("adaptive")
     terminal(1, "btop")
-    terminal(2, "fastfetch")
-    terminal(3, "bat --style=plain ~/Documents/Exhibition.md 2>/dev/null || cat ~/Documents/Exhibition.md")
+    terminal(2, ABOUT)
+    terminal(3, "clear; cat Documents/Exhibition.md")
     time.sleep(3)
     picture(vm, "desktop")
     vm.press("Nova menu")
@@ -91,19 +108,22 @@ def scenes(vm, opens, close_all):
     for name, open_it in {
         "calendar": "nova-calendar week", "calculator": "nova-calculator 1920/1.25",
         "settings": "nova-settings appearance", "store": "nova-shell shell summon nova.store '{}'",
-        "quicklook": f"gdbus call --session --dest org.gnome.NautilusPreviewer --object-path /org/gnome/NautilusPreviewer"
-                     f" --method org.gnome.NautilusPreviewer2.ShowFile file://{HOME}/Documents/Exhibition.md '' false",
+        "quicklook": f"! command -v nautilus || {{ setsid -f nautilus {HOME}/Documents >/dev/null 2>&1; sleep 4; }}; gdbus call --session --dest org.gnome.NautilusPreviewer"
+                     f" --object-path /org/gnome/NautilusPreviewer --method org.gnome.NautilusPreviewer2.ShowFile file://{HOME}/Documents/Exhibition.md '' false ''",
     }.items():
-        vm.me(open_it, check=False)
+        said = vm.me(open_it + " 2>&1", check=False)
+        vm.check(f"{name} opens", "" if vm.status == 0 else said)
         time.sleep(8 if name == "store" else 1.5)
         picture(vm, name)
         vm.key("escape")
+        time.sleep(0.5)
         close_all(vm)
 
     parts = []
     for name in ("tokyo-night", "catppuccin-latte", "gruvbox", "rose-pine"):
         theme(name)
-        terminal(1, "fastfetch")
+        terminal(1, ABOUT)
+        float_it(860, 480)
         picture(vm, f"theme-{name}")
         parts.append(vm.work / "scenes" / f"theme-{name}.jpg")
         close_all(vm)

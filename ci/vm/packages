@@ -25,7 +25,6 @@ source=() sha256sums=() makedepends=() checkdepends=()
 pkgver=$2
 unset -f pkgver prepare build check
 eval "real_\$(declare -f package)"
-compgen() { :; } # until area install's recipe lands: the old one looks for modemmanager here
 make() { cp -a --no-preserve=ownership '$root/.' "\$pkgdir"; rm -rf "\$pkgdir/usr/share/nova/wallpapers"; }
 package() { ln -sfn '$repo' "\$srcdir/nova"; cd "\$srcdir"; $3; }
 END

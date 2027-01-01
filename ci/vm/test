@@ -100,7 +100,7 @@ def tour(vm):
     vm.press("Screenshot", 0.8)
     vm.shot("taking a screenshot")
     vm.click(960, 600)
-    vm.wait(f"ls /home/{USER}/Pictures/*.png", 15, "the screenshot in Pictures")
+    vm.wait(f"find /home/{USER}/Pictures -name '*.png' | grep .", 15, "the screenshot in Pictures")
     vm.shot("the screenshot taken")
     close_all(vm)
 
@@ -184,8 +184,6 @@ def beside(vm, session, name, log_out):
     kept = [rf"^/home/{USER}/\.(config|local/state|local/share)/nova(/|$)"]  # nova remove says it leaves these
     vm.compare(f"{name} after Nova was used", before_home(before), before_home(vm.state("computer")), kept)
 
-    if not vm.ok("test -x /usr/lib/nova/bin/nova-remove"):  # until area install lands
-        return
     vm.console("nova remove --yes")
     time.sleep(2)
     vm.type(PASSWORD + "\n")
@@ -245,8 +243,6 @@ def update(vm):
 
 
 def cut_off(vm):
-    if not (vm.share / "install.sh").exists():  # until area install lands
-        return
     before = vm.state("computer")["units"]
     done = vm.install(wait=False)
     vm.wait("pgrep -x pacman && test -n \"$(find /var/cache/pacman/pkg /var/lib/pacman/sync -newer /run/vm/as -name '*.part' -o -newer /run/vm/as -name '*.zst')\"", 120, "pacman at work")

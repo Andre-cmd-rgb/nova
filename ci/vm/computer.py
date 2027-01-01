@@ -33,8 +33,6 @@ HYPRLAND_NOISE = re.compile(r"Wayland backend cannot start|backend \(wayland\) c
 KNOWN = [(re.compile(pattern), whose) for pattern, whose in [
     (r"nova-speaker-tuning-auto\.service", "session: the unit is still there, and nova-audio-tuning, which it starts, is gone with panels-system"),
     (r"/\.(config|local/state)/nova-batterylife(/|$)", "battery: src/battery/src/paths.rs keeps these beside Nova's own folders, where nova remove leaves them"),
-    (r"/\.config/hypr(/xdph\.conf)?$", "sessiond: share.rs writes it where the person's own Hyprland reads it, too"),
-    (r"XDG_DATA_DIRS: None => .*flatpak|/\.local/share/flatpak(/|$)", "install: flatpak comes with the old package; the new one does without"),
 ]]
 
 # Files that change on a computer without Nova's doing, each with why.
@@ -74,8 +72,7 @@ class Computer(VM):
         self.texts.mkdir(exist_ok=True)
         for name in ("as", "state.py"):
             shutil.copy(here / name, self.share)
-        if (root / "install.sh").exists():
-            shutil.copy(root / "install.sh", self.share)
+        shutil.copy(root / "install.sh", self.share)
         self.since, self.keys = None, {}
 
     # What is found out
@@ -145,10 +142,7 @@ class Computer(VM):
         to run it again where it stops."""
         files = f"/run/vm/packages/{packages}/*.zst".replace("//", "/")
         begun = time.time()
-        if (self.share / "install.sh").exists():
-            done = self.console(f"bash /run/vm/install.sh --yes --package {files}")
-        else:  # until area install lands: the old package, which asks for pipewire-jack
-            done = self.console(f"sudo sh -c 'pacman -Syu --noconfirm && pacman -Rdd --noconfirm jack2; pacman -U --noconfirm {files}'")
+        done = self.console(f"bash /run/vm/install.sh --yes --package {files}")
         time.sleep(2)
         self.type(PASSWORD + "\n")
         if not wait:
@@ -163,7 +157,7 @@ class Computer(VM):
         if not well and tries > 1:
             self.key("ctrl+d")
             return self.install(picture, packages=packages, tries=tries - 1)
-        self.check("the installer ends well", "" if well else self.run("tail -50 /var/log/nova-install.log || tail -50 /var/log/pacman.log"))
+        self.check("the installer ends well", "" if well else self.run("tail -50 /var/log/nova-install.log", check=False))
         say(f"installed in {time.time() - begun:.0f} s")
         self.check("nova is installed", "" if self.ok("pacman -Q nova") else "pacman does not know it")
         if self.login_screen() == "sddm":
@@ -244,6 +238,9 @@ class Computer(VM):
         for path in sorted(old.keys() | new.keys()):
             if old.get(path) == new.get(path) or any(rule.search(path) for rule, _ in lives):
                 continue
+            said = [state["texts"].get(path, "").split() for state in (before, after)]
+            if all(said) and said[0] == said[1]:
+                continue  # Plasma writes gtk.css now with an empty line, now without
             changed.append(f"{'new    ' if path not in old else 'gone   ' if path not in new else 'changed'} {path}")
             said = [state["texts"].get(path, "").splitlines() for state in (before, after)]
             lines = [line for line in difflib.unified_diff(*said, lineterm="", n=0) if not re.match(r"---|\+\+\+|@@", line)]
