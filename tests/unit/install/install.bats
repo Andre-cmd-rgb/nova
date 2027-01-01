@@ -164,7 +164,7 @@ transaction_alone() { # command in front...
   "$@" bash -c 'source <(sed "\$d" "$1"); shift
     set -euo pipefail
     echo $$ >"$SCRATCH/pid"
-    state=$SCRATCH log=$SCRATCH/log live="" wide=28 at="" job="" whole=()
+    state=$SCRATCH log=$SCRATCH/log modules=$SCRATCH/modules live="" wide=28 at="" job="" whole=()
     exec 3>"$SCRATCH/shown" >>"$log" 2>&1
     trap "echo ended" EXIT
     trap interrupted INT TERM HUP
@@ -224,6 +224,49 @@ transaction_alone() { # command in front...
   [ "$(tail -n 1 "$SCRATCH/log")" = well ]
   sed '/pacman is done/,$d' "$CALLS" | grep -qx 'sync -f /boot'
   [ "$(sed '1,/the menu is written/d' "$CALLS")" = $'sync -f / /var\nsync -f /boot' ]
+}
+
+@test "the kernel in the boot menu keeps its modules until the new one is there, and through a power cut" {
+  modules=$SCRATCH/modules
+  mkdir -p "$modules"/{1.old/{kernel,extra},3.own/kernel}
+  # The second is another package's, which goes later; the third kernel is the person's own.
+  touch "$modules"/1.old/{pkgbase,vmlinuz,modules.dep,kernel/vfat.ko,extra/nvidia.ko} "$modules/3.own/kernel/vfat.ko"
+  stub sync 'echo "sync $*" >>"$CALLS"'
+  stub pacman 'cd "$SCRATCH/modules"
+    case "$*" in
+      *--print*) echo 1000000 ;;
+      *--downloadonly*) ;;
+      *)
+        echo "(1/1) Performing snapper pre snapshots for the following configurations..."
+        echo "upgrading linux..."
+        rm -r 1.old/{pkgbase,vmlinuz,modules.dep,kernel}
+        mkdir -p 2.new/kernel
+        touch 2.new/pkgbase
+        sleep 1
+        echo "packages: $(echo 1.old/* 1.old/*/*)" >>"$CALLS"
+        echo "upgrading nvidia..."
+        rm -r 1.old/extra
+        echo ":: Running post-transaction hooks..."
+        echo "(1/2) Updating module dependencies..."
+        sleep 1
+        echo "(2/2) Updating linux initcpios..."
+        echo "hooks: $(echo 1.old/* 1.old/*/*)" >>"$CALLS"
+        sleep 1
+        echo "pacman is done" >>"$CALLS"
+        ;;
+    esac'
+  transaction_alone env
+  [ "$(tail -n 1 "$SCRATCH/log")" = well ]
+  # Nothing takes it for a kernel that is installed: no pkgbase, no vmlinuz.
+  whole='1.old/extra 1.old/kernel 1.old/modules.dep 1.old/extra/nvidia.ko 1.old/kernel/vfat.ko'
+  grep -qxF "packages: $whole" "$CALLS"
+  grep -qxF "hooks: $whole" "$CALLS"
+  # The new one's are on the disk before the hook that writes the boot menu.
+  sed '/^packages:/,/^hooks:/!d' "$CALLS" | grep -qxF "sync -f $modules"
+  [ ! -e "$modules/.held" ]
+  # All through: only what was held goes.
+  let_go
+  [ "$(cd "$modules" && echo *)" = '2.new 3.own' ]
 }
 
 @test "into a file, each step is a line, once" {

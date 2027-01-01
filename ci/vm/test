@@ -11,8 +11,8 @@
   both       Plasma and Nova in turn, five times, with apps signed in in both
   update     the packages before these, with the installer stopped half way by hand
              and by the plug; then these, while somebody is logged in; then removed
-  accidents  on a computer in use: the plug pulled in the middle of an update, a full
-             disk, a shell that cannot start, and back to a snapshot
+  accidents  on a computer in use: the plug pulled in the middle of the installer and
+             of an update, a full disk, a shell that cannot start, and back to a snapshot
   pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
 
 Out come index.html, shots/ and texts/. Ends with 1 where something does not hold.
@@ -385,6 +385,39 @@ def begin_update(vm):
     vm.type(PASSWORD + "\n")
 
 
+def older_kernel(vm, running, kernel):
+    """As if what is in the boot menu were one, whose modules go with its package."""
+    vm.run(f"cd /usr/lib/modules && mv {running} older && sed -i 's,modules/{running}/,modules/older/,' /var/lib/pacman/local/{kernel}-[0-9]*/files")
+
+
+def cut_at_the_last_hooks(vm, log):
+    vm.wait(f"grep -q 'Updating linux initcpios' {log}", 400, "the last hooks")
+    vm.pull_the_plug()
+    vm.boot()
+    vm.check("the kernel of the boot menu has kept its modules", "" if vm.ok("test -d /usr/lib/modules/older/kernel") else vm.run("ls /usr/lib/modules/*"))
+    vm.check("so has the new one", "" if vm.ok("modprobe vfat") else vm.run("ls /usr/lib/modules/*"))
+
+
+def no_older_kernel(vm, running):
+    left = vm.run("ls -A /usr/lib/modules")
+    vm.check("nothing is left of the older kernel", "" if left.split() == [running] else left)
+
+
+def installer_cut(vm):
+    """The installer, run again, updates the system too."""
+    running = vm.run("uname -r").strip()
+    kernel = vm.run(f"cat /usr/lib/modules/{running}/pkgbase").strip()
+    vm.run(AGE + kernel + "; rm /var/log/nova-install.log")
+    older_kernel(vm, running, kernel)
+    vm.install(wait=False)
+    cut_at_the_last_hooks(vm, "/var/log/nova-install.log")
+    vm.install()
+    no_older_kernel(vm, running)
+    vm.check("the kernel's package is whole", vm.run(f"pacman -Qkq {kernel}", check=False))
+    vm.reboot()
+    vm.log_in()
+
+
 def power_cut(vm):
     running = vm.run("uname -r").strip()
     kernel = vm.run(f"cat /usr/lib/modules/{running}/pkgbase").strip()
@@ -400,15 +433,12 @@ def power_cut(vm):
     vm.check("nova doctor knows of it too", "" if "update" in vm.me("nova doctor --json | jq -r '.problems[].id'").split() else vm.me("nova doctor", check=False))
     vm.key("escape")
 
-    # As if what is in the boot menu were an older kernel, whose modules go with its package.
-    vm.run(f"cd /usr/lib/modules && mv {running} older && sed -i 's,modules/{running}/,modules/older/,' /var/lib/pacman/local/{kernel}-[0-9]*/files")
+    older_kernel(vm, running, kernel)
     begin_update(vm)
-    vm.wait("grep -q 'Updating linux initcpios' /run/nova-update/progress", 400, "the last hooks")
-    vm.pull_the_plug()
-    vm.boot()
-    vm.check("the kernel of the boot menu has kept its modules", "" if vm.ok("test -d /usr/lib/modules/older/kernel") else vm.run("ls /usr/lib/modules/*"))
-    vm.check("so has the new one", "" if vm.ok("modprobe vfat") else vm.run("ls /usr/lib/modules/*"))
+    cut_at_the_last_hooks(vm, "/run/nova-update/progress")
     vm.log_in()
+    told = f"grep -q 'An update was cut off' /run/user/$(id -u {USER})/nova/notifications/rows.json"
+    vm.wait(told, 30, "a word on the update that was cut off")
     vm.run("nmcli networking off")  # its modules might be among those that went
     begin_update(vm)
     vm.wait("grep -q '\"phase\":\"\\(done\\|failed\\)\"' /run/nova-update/progress", 400, "the end of the update")
@@ -416,8 +446,9 @@ def power_cut(vm):
     vm.run("nmcli networking on")
     vm.check("the update ends well, without a network", "" if vm.ok("jq -e '.phase == \"done\"' /run/nova-update/last") else vm.run("cat /run/nova-update/last"))
     vm.check("its packages are whole", vm.run(f"pacman -Qkq {names}; pacman -Dk | grep -v '^No'", check=False))
+    vm.wait(f"! {told}", 30, "the word on it to go")
     vm.check("nothing is left to finish", vm.run("cat /var/lib/nova/update-unfinished 2>/dev/null", check=False))
-    vm.check("nothing is left of the older kernel", "" if vm.run("ls -A /usr/lib/modules").split() == [running] else vm.run("ls -A /usr/lib/modules"))
+    no_older_kernel(vm, running)
     close_all(vm)
     vm.reboot()
     vm.log_in()
@@ -493,7 +524,7 @@ def accidents(vm):
     vm.reboot()
     vm.log_in()
     close_all(vm)
-    for accident in (power_cut, full_disk, no_shell, snapshot):
+    for accident in (installer_cut, power_cut, full_disk, no_shell, snapshot):
         try:
             accident(vm)
         except computer.Failed as error:
