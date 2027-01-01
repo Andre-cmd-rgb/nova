@@ -4,7 +4,7 @@
 // stub: bin/nova-battery-info record
 // stub: bin/nova-battery-limit nova-battery-limit
 // stub: bin/nova-power-profile power-modes
-// stub: bin/nova-display-text-size record
+// stub: bin/nova-display-text-size refusing
 // stub: bin/nova-hyprland-monitor-scaling record
 // stub: bin/nova-audio-sink-availability record
 // warns: HYPRLAND_INSTANCE_SIGNATURE is unset
@@ -115,7 +115,8 @@ ShellRoot {
     id: lamp
     property bool reachable: true
     property int level: 60
-    function read() {}
+    property int reads: 0
+    function read() { reads++ }
     function set(percent) { level = percent }
   }
 
@@ -286,6 +287,14 @@ ShellRoot {
     keys.stepped(0, 0)
     keys.stepped(-1, 0)
     check("displays: left turns the brightness down", lamp.level, 55)
+    panel.light = { level: 20, reachable: true, set: () => check("displays: a level from a terminal is the focused display's", false, true) }
+    panel.brightnessIpc("55")
+    check("displays: a level from a terminal is the focused display's", [panel.light === lamp, lamp.level], [true, 55])
+    const size = text => Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": text })
+    panel.setSize(3)
+    size("16")
+    check("displays: the size of text is the one Settings chose since", panel.size, 16)
+    size("12")
     keys.stepped(0, 1)
     keys.stepped(0, 1)
     keys.stepped(1, 0)
@@ -298,7 +307,13 @@ ShellRoot {
       keys.stepped(0, 1)
       waiter.when(() => { keys.activated(Qt.Key_Return); return calls("hyprctl eval").length > 0 }, "displays: Return turns the other one off", () => {
         check("displays: Return turns the other one off", calls("hyprctl eval")[0].includes('"DP-3", false'), true)
-        shoot()
+        const reads = lamp.reads
+        lamp.level = -1
+        waiter.when(() => lamp.reads > reads, "displays: a monitor that lost a change is asked where it is", () => {
+          check("displays: a monitor that lost a change is asked where it is", true, true)
+          lamp.level = 55
+          refuse.running = true
+        })
       })
     })
     return true
@@ -311,6 +326,20 @@ ShellRoot {
     check("clock: the arrows move a day and a week", (keys.dayStart(keys.chosen) - keys.dayStart(today)) / 86400000 > 7.9, true)
     keys.struck("t")
     check("clock: t comes back to today", keys.chosen, today)
+  }
+
+  // No room on the disk, say: nova-display-text-size fails.
+  Process {
+    id: refuse
+    command: ["sh", "-c", 'echo 1 >"$HOME/refusals"']
+    onExited: {
+      panel.setSize(6)
+      check("displays: a size asked for shows at once", panel.size, 20)
+      waiter.when(() => panel.size === 12, "displays: and one that could not be set does not stay", () => {
+        check("displays: and one that could not be set does not stay", true, true)
+        shoot()
+      })
+    }
   }
 
   // Taller than the screen, at twice the text: the month's last day, under the
