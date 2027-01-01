@@ -8,6 +8,8 @@ window-decoration = none
 background-opacity = 0.85
 background-blur = true
 gtk-titlebar = false
+# Else each new theme is announced in every window.
+app-notifications = no-config-reload
 
 background = {{ background }}
 foreground = {{ foreground }}

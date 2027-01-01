@@ -1,11 +1,11 @@
 """A window of Qt's usual widgets."""
 import sys
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QProgressBar,
-    QPushButton, QRadioButton, QSlider, QSpinBox, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QPushButton, QRadioButton, QSlider, QSpinBox, QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 app = QApplication(sys.argv)
@@ -27,9 +27,9 @@ def row(*widgets):
 
 
 def icon(name):
-    label = QLabel()
-    label.setPixmap(QIcon.fromTheme(name).pixmap(48, 48))
-    return label
+    button = QToolButton(icon=QIcon.fromTheme(name), autoRaise=True)
+    button.setIconSize(QSize(48, 48))
+    return button
 
 
 page = QWidget()

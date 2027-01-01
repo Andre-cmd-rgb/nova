@@ -5,6 +5,7 @@
 # then. Run by apps-windows.bats in a bus of its own.
 set -euo pipefail
 shots=$1 first=$2 second=$3
+mkdir -p "$shots"
 here=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(cd "$here/../../../.." && pwd)
 # shellcheck source=tests/unit/theme/apps-windows/setup.bash
@@ -18,7 +19,13 @@ look_home
 export DCONF_PROFILE=$SCRATCH/nova/dconf/profile GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland
 export GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 XDG_CURRENT_DESKTOP=Nova:Hyprland NO_AT_BRIDGE=1 LC_ALL=en_US.UTF-8
 # The system's settings portal is not running here; GTK asks GSettings itself.
-export GDK_DEBUG=no-portals
+export GDK_DEBUG=no-portals GTK_A11Y=none
+
+# A container's packages leave these for later.
+export GSETTINGS_SCHEMA_DIR=$SCRATCH/schemas
+mkdir -p "$GSETTINGS_SCHEMA_DIR"
+glib-compile-schemas --targetdir="$GSETTINGS_SCHEMA_DIR" /usr/share/glib-2.0/schemas 2>/dev/null
+ls /usr/share/glib-2.0/schemas/gschemas.compiled /usr/share/icons/*/icon-theme.cache /usr/share/mime/mime.cache /usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache >"$shots/caches.txt" 2>&1 || true
 
 printf 'output HEADLESS-1 resolution 1920x1200\ndefault_border none\ngaps inner 12\n' >"$SCRATCH/sway.conf"
 WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c "$SCRATCH/sway.conf" >"$SCRATCH/sway.log" 2>&1 &
@@ -55,7 +62,6 @@ toolkits() {
   open python3 "$here/qt.py"
 }
 
-mkdir -p "$shots"
 change "$first"
 toolkits
 shoot "$first"
@@ -67,10 +73,18 @@ toolkits
 shoot "$second"
 swaymsg '[title=".*"] kill' >/dev/null
 sleep 1
-for command in ${NOVA_WINDOWS:-foot alacritty kitty ghostty konsole dolphin kate nautilus}; do
+for command in ${NOVA_WINDOWS:-foot alacritty kitty ghostty konsole dolphin nautilus}; do
   command -v "$command" >/dev/null || continue
   open "$command"
 done
 shoot "$second-apps"
 change "$first"
 shoot "$second-to-$first-apps"
+find "$look/share/icons" -maxdepth 3 >"$shots/icons.txt"
+grep -oE '#[0-9a-fA-F]{6}' "$look"/share/icons/*/{22x22,48x48}/places/user-home.svg >>"$shots/icons.txt"
+cat "$look"/share/icons/*/index.theme >>"$shots/icons.txt"
+swaymsg '[title=".*"] kill' >/dev/null
+sleep 1
+QT_LOGGING_RULES='kf.iconthemes*=true' open dolphin
+open btop
+shoot "$first-apps"

@@ -125,8 +125,11 @@ ContrastEffect=1
 IntensityAmount=0
 IntensityEffect=0
 
+# Off, but for a selection: in a window without the focus it is pale, as some
+# lists draw their usual text on it.
 [ColorEffects:Inactive][$i]
 Enable=false
+ChangeSelectionColor=true
 
 [WM][$i]
 activeBackground={{ background }}

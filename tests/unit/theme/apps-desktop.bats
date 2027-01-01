@@ -49,7 +49,7 @@ fake_icons() {
     render "$(basename "$palette")"
     DCONF_PROFILE=/nova/ apply
     while read -r file; do
-      ! grep -HnE '\{\{|\}\}|@[a-z]+@' "$file" || return 1
+      fails grep -HnE '\{\{|\}\}|@[a-z]+@' "$file"
     done < <(find "$look" -type f)
     grep -qF "background=$(key background | tr -d '#')" "$look/etc/foot/foot.ini"
     grep -qF "background = \"$(key background)\"" "$look/etc/alacritty/alacritty.toml"
@@ -97,6 +97,18 @@ fake_icons() {
   '
 }
 
+@test "apps in a sandbox get the nearest of GNOME's accents" {
+  export DCONF_PROFILE=/nova/
+  render tokyo-night
+  local pair
+  for pair in '#7aa2f7 blue' '#8839ef purple' '#d7827e red' '#a7c080 green' '#e78a4e orange' '#333333 slate' '#000000 slate' '#ff00aa pink' '#ff0011 red'; do
+    sed -i "s/^accent = .*/accent = \"${pair% *}\"/" "$theme/colors.toml"
+    : >"$SCRATCH/dconf"
+    "$desktop/gtk" "$theme"
+    grep -qxF "accent-color='${pair#* }'" "$SCRATCH/dconf"
+  done
+}
+
 @test "GTK 3's theme is adw-gtk3 with the palette, by a name that changes with it" {
   export NOVA_GTK_THEMES=$SCRATCH/themes DCONF_PROFILE=/nova/
   local name first
@@ -117,7 +129,7 @@ fake_icons() {
   [[ $(ls "$look/share/themes") == Nova-* && $(ls "$look/share/themes") != *-dark ]]
 }
 
-@test "folders take the accent, and only the last theme's are kept" {
+@test "folders take the accent, and the last theme's stay for open apps" {
   fake_icons
   export DCONF_PROFILE=/nova/
   render tokyo-night
@@ -125,27 +137,34 @@ fake_icons() {
   "$desktop/qt" "$theme" &
   "$desktop/gtk" "$theme"
   wait $!
-  local accent name
+  local accent first folder part
   accent=$(key accent)
-  name=Nova-${accent#\#}-dark
-  [ "$(ls "$look/share/icons")" = "$name" ]
-  grep -qF "icon-theme='$name'" "$SCRATCH/dconf"
-  grep -qxF "Theme[\$i]=$name" "$look/etc/kdeglobals"
-  cd "$look/share/icons/$name"
-  grep -q "$accent.*#e4e4e4" 48x48/places/inode-directory.svg
-  ! grep -rqiE '5294e2|4877b1|1d344f' 48x48 || return 1
-  [ ! -e 48x48/places/folder-bluegrey.svg ]
-  [ -d 16x16/places/ ]
-  [ -d symbolic/actions/ ]
-  # Each folder the index names is there, and has its part.
-  local folder
-  for folder in $(sed -nE 's/^(Scaled)?Directories=//p' index.theme | tr , ' '); do
-    [ -d "$folder" ]
-    grep -qxF "[$folder]" index.theme
+  first=Nova-${accent#\#}-dark
+  [ "$(ls "$look/share/icons")" = "$first"$'\n'"$first-gtk" ]
+  grep -qxF "Theme[\$i]=$first" "$look/etc/kdeglobals"
+  grep -qxF "icon-theme='$first-gtk'" "$SCRATCH/dconf"
+  # Each folder the indexes name is there, and has its part.
+  for folder in "$look/share/icons/$first"{,-gtk}; do
+    cd "$folder"
+    for part in $(sed -nE 's/^(Scaled)?Directories=//p' index.theme | tr , ' '); do
+      [ -d "$part" ]
+      grep -qxF "[$part]" index.theme
+    done
   done
+  cd "$look/share/icons/$first"
+  grep -q "$accent.*#e4e4e4" 48x48/places/inode-directory.svg
+  fails grep -rqiE '5294e2|4877b1|1d344f' 48x48
+  [ ! -e 48x48/places/folder-bluegrey.svg ]
+  # Adwaita's icons, which KDE's apps would draw black, are GTK's alone.
+  fails grep -q -i -e adwaita -e symbolic index.theme
+  grep -q '^Directories=symbolic/' "../$first-gtk/index.theme"
   render catppuccin-latte
-  "$desktop/gtk" "$theme"
-  [[ $(ls "$look/share/icons") == Nova-*-light ]]
+  apply gtk qt
+  [ -d "$look/share/icons/$first" ]
+  render gruvbox
+  apply gtk qt
+  [ ! -e "$look/share/icons/$first" ]
+  [ "$(find "$look/share/icons" -mindepth 1 -maxdepth 1 -name 'Nova-*' | wc -l)" = 4 ]
 }
 
 @test "KDE's keys are locked, and the scheme beside them is a plain one" {
@@ -154,7 +173,7 @@ fake_icons() {
   # A group or each key of it: an unlocked one would lose to ~/.config/kdeglobals.
   awk '/^\[/ { locked = /\[\$i\]$/; next } /^[^#]/ && !locked && !/\[\$i\]=/ && !/^Name=/ { print; bad = 1 } END { exit bad }' "$look/etc/kdeglobals"
   grep -qxF 'widgetStyle[$i]=Breeze' "$look/etc/kdeglobals"
-  ! grep -qF -e '[$i]' -e widgetStyle "$look/share/color-schemes/Nova.colors" || return 1
+  fails grep -qF -e '[$i]' -e widgetStyle "$look/share/color-schemes/Nova.colors"
   grep -qxF 'ColorScheme=Nova' "$look/share/color-schemes/Nova.colors"
   [ ! -e "$HOME/.config/kdeglobals" ]
 }
@@ -181,10 +200,10 @@ fake_icons() {
     "$HOME/.config/alacritty/alacritty.toml" "$live/etc/alacritty/alacritty.toml"
   # What an include says wins in Ghostty: the colours, and nothing else.
   [ "$(cat "$HOME/.config/ghostty/config")" = "config-file = ?$live/etc/ghostty/colors"$'\nfont-size = 14' ]
-  ! grep -q '^font' "$look/etc/ghostty/colors" || return 1
+  fails grep -q '^font' "$look/etc/ghostty/colors"
   [ "$(grep -c '^palette' "$look/etc/ghostty/colors")" = 16 ]
   grep -qxF 'Parent=Mine' "$look/share/konsole/Nova.profile"
-  ! grep -q '^Font' "$look/share/konsole/Nova.profile" || return 1
+  fails grep -q '^Font' "$look/share/konsole/Nova.profile"
   # Taken out again, it stays out.
   write_file "$HOME/.config/kitty/kitty.conf" $'font_size 14\n'
   render catppuccin-latte
