@@ -25,9 +25,6 @@ ShellRoot {
   property bool syncedPipe: false
   property bool drewPipe: false
 
-  // A password login: no boot lock to wait for.
-  Component.onCompleted: BootLock.pending = false
-
   // As in the shell: the desktop alone, still, would stop every timer.
   AnimationClock { }
 
@@ -91,13 +88,17 @@ ShellRoot {
     })
   }
 
-  // The window mapped again needs a frame.
+  // The window, mapped again as its screen moves, needs a frame.
+  property int moves: 0
+  property bool hidden: false
+  Connections {
+    target: test.desktop
+    function onVisibleChanged() { if (!test.desktop.visible) test.hidden = true }
+  }
   function remap(then) {
-    BootLock.pending = true
-    waiter.when(() => !desktop.visible, "the desktop hidden", () => {
-      BootLock.pending = false
-      then()
-    })
+    hidden = false
+    shell.run("swaymsg output HEADLESS-1 position " + 100 * ++moves + " 0", () =>
+      waiter.when(() => hidden, "the desktop mapped again", then))
   }
 
   function shownGone() {

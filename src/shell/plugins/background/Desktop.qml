@@ -104,8 +104,7 @@ PanelWindow {
   DrawOnChange {
     id: drawing
     window: desktop
-    // Not before the boot's lock is up.
-    shown: !BootLock.pending && !remap.remapping
+    shown: !remap.remapping
     ready: false
     content: [desktop.shown, desktop.pixels]
     busy: desktop.fading

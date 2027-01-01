@@ -65,7 +65,6 @@ ShellRoot {
   }
 
   Component.onCompleted: {
-    BootLock.pending = false
     shell.run("swaymsg output HEADLESS-1 resolution 1920x1200 >/dev/null", () =>
       waiter.when(() => Quickshell.screens[0].width === 1920, "a 1920x1200 screen", look))
   }
