@@ -37,10 +37,12 @@ LACKS = [
 ]
 
 # Crashes that are others' to mend, by where they are, and what they are. A
-# scenario that meets one is not held against Nova.
+# scenario that meets one says KNOWN: that crash, and what follows from it, is
+# not held against Nova.
 KNOWN = {
     r"QWaylandWindow::setGeometry.*QWaylandXdgSurface::Toplevel::applyConfigure": "Qt, resizing a plain window (Settings, Calendar) as the last screen goes",
 }
+FOLLOWS = r"another process than before|does not answer with no screen|Deleted existing file|the last pulls cost"
 
 # What others start for the login and keep, whatever Nova does.
 STAYS = r"systemd|\(sd-pam\)|dbus|pipewire|wireplumber|gnome-keyring|ksecretd|gvfs|dconf|at-spi|xdg-(document|permission)"
