@@ -9,7 +9,7 @@ import "menu"
 import "Model.js" as Model
 
 // The sound on the bar: the speaker's icon, by its volume. The wheel over it
-// sets the volume, and a right click mutes everything or brings it back. A
+// is the volume keys, and a right click mutes everything or brings it back. A
 // click opens the menu: a switch for all of it, the output's volume and the
 // outputs to choose from, the microphone's with the level coming in, and each
 // application playing, at a volume of its own.
@@ -85,12 +85,9 @@ Panel {
   property real wheelLeft: 0
 
   function wheeled(delta) {
-    if (!speaker.present) return
     const turn = Util.wheelSteps(wheelLeft, delta)
     wheelLeft = turn.remainder
-    if (turn.steps === 0) return
-    speaker.setVolume(speaker.volume + turn.steps * 0.05)
-    bar.shell?.summon("nova.osd", JSON.stringify({ icon: glyph, value: Math.round(speaker.volume * 100) }))
+    for (let i = 0; i < Math.abs(turn.steps); i++) service("nova.keys")?.stepVolume(turn.steps > 0 ? 5 : -5)
   }
 
   // -------------------------------------------------------------- the lists

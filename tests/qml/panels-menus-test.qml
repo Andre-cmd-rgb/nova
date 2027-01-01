@@ -122,6 +122,8 @@ ShellRoot {
   property QtObject keysService: QtObject {
     readonly property var volumeSink: null
     property var steps: []
+    property var turns: []
+    function stepVolume(delta) { turns = turns.concat([delta]) }
     function light(name) { return name === "eDP-1" ? lamp : null }
     function target() { return "eDP-1" }
     function stepBrightness(key) { steps = steps.concat([key]) }
@@ -258,7 +260,9 @@ ShellRoot {
     keys.activated(Qt.Key_Return)
     check("sound: and one press brings the sound back, the microphone as it was", [speakers.audio.muted, microphone.audio.muted], [false, false])
     panel.wheeled(120)
-    check("sound: the wheel on the bar turns it up, and the screen says so", [Math.round(speakers.audio.volume * 100), JSON.parse(bar.summoned[0]).value], [55, 55])
+    panel.wheeled(-60)
+    panel.wheeled(-60)
+    check("sound: the wheel on the bar is the volume keys", keysService.turns, [5, -5])
   }
 
   function driveBattery(panel, keys) {

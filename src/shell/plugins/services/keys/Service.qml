@@ -70,9 +70,15 @@ Item {
       percent = Model.volumeStep(percent < 0 ? audio.volume : percent / 100, delta)
       audio.muted = false
       audio.volume = percent / 100
-      root.osd({ icon: Model.volumeIcon(percent, false), value: percent })
+      root.osd({ icon: Model.volumeIcon(false), value: percent })
       return Model.volumeMore(percent, delta)
     })
+  }
+
+  // One step, as the wheel over the bar's speaker takes.
+  function stepVolume(delta) {
+    pressVolume(delta)
+    held.stop()
   }
 
   // A key that bounces sends two presses, which are one: <within> ms of the
@@ -91,7 +97,7 @@ Item {
     if (!audio || again("mute", 250)) return
     audio.muted = !audio.muted
     const percent = Math.round(audio.volume * 100)
-    osd({ icon: Model.volumeIcon(percent, audio.muted), value: percent })
+    osd({ icon: Model.volumeIcon(audio.muted), value: percent })
   }
 
   function toggleMicrophone() {
@@ -262,8 +268,7 @@ Item {
 
     function volume(step: string): string {
       if (!root.volumeSink) return "No sound output."
-      root.pressVolume(parseInt(step, 10) || 0)
-      held.stop()
+      root.stepVolume(parseInt(step, 10) || 0)
       return "ok"
     }
 

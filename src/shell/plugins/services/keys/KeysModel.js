@@ -17,9 +17,10 @@ function volumeMore(percent, delta) {
   return delta > 0 ? percent < 100 : percent > 0
 }
 
-// The OSD's icon: struck through when muted or silent.
-function volumeIcon(percent, muted) {
-  return muted || percent === 0 ? "volume-muted" : "volume-high"
+// The OSD's icon: struck through when muted, else its own speaker, which has
+// as many waves as the level it is given.
+function volumeIcon(muted) {
+  return muted ? "volume-muted" : ""
 }
 
 // An output of its own, as against a program's in front of one.
