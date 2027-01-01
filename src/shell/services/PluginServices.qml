@@ -23,7 +23,8 @@ Item {
     return running[String(id)] || null
   }
 
-  function sync() {
+  // With <only>, the one service of that id is made, and no other yet.
+  function sync(only) {
     const kept = {}
     let stopped = false
     for (const id in running) {
@@ -35,7 +36,7 @@ Item {
       }
     }
     if (stopped) running = kept
-    queue = Object.keys(registry.manifests).filter(id => !running[id] && registry.isOn(id)
+    queue = Object.keys(registry.manifests).filter(id => (!only || id === only) && !running[id] && registry.isOn(id)
       && registry.has(registry.manifests[id], "service") && registry.entryUrl(registry.manifests[id], "service") !== "")
     if (!making) makeNext()
   }

@@ -35,6 +35,8 @@ def started(still):
 LIMITS = [
     ("Bar drawn, from the shell's start", "ms", 700, "400 on a laptop; a runner has no GPU to draw it",
      lambda found: statistics.median(found["hands"]["bar"])),
+    ("The desktop's picture, after the bar", "ms", 250, "until then the screen is black under the bar",
+     lambda found: statistics.median(found["hands"]["picture"])),
     ("Menu drawn, from the key, the first time", "ms", 350, "its window is made then",
      lambda found: found["hands"]["open"]["menu"]["first"]),
     ("Menu drawn, from the key", "ms", 250, "80 on a laptop, as people feel 100; a runner has no GPU to draw it",

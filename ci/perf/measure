@@ -74,13 +74,14 @@ def hands(computer, found, _):
 
     found["theme"] = [computer.theme(theme) for theme in ("gruvbox", "catppuccin-latte", "tokyo-night")]
 
-    bars = []
+    bars, pictures = [], []
     for _ in range(5):
         since = computer.run("nova-restart-shell")
         drawn = computer.wait("^openlayer>>nova-bar$", since, 20)
         bars.append((drawn - computer.shell_started()) * 1000)
+        pictures.append((computer.wait("^openlayer>>nova-background$", since, 20) - drawn) * 1000)
         time.sleep(1.5)
-    found["bar"] = bars
+    found["bar"], found["picture"] = bars, pictures
 
 
 def still(computer, found, seconds):
