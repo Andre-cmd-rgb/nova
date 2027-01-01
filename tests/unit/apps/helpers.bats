@@ -126,6 +126,12 @@ stub() { # name body
   done
   export XDG_RUNTIME_DIR=$SCRATCH/run
   mkdir -p "$XDG_RUNTIME_DIR/nova/apps"
+  # Never into a system that is behind its package lists.
+  stub pacman 'printf "linux 7.2-1 -> 7.3-1 [ignored]\nglibc 2.41-1 -> 2.42-1\n"'
+  run nova-apps-aur install google-chrome
+  [[ $status == 1 && $output == *"update the system first"* ]]
+  [ ! -s "$CALLS" ]
+  stub pacman 'echo "linux 7.2-1 -> 7.3-1 [ignored]"'
   run nova-apps-aur install google-chrome
   grep -qx 'helper -S -- google-chrome' "$CALLS"
   [ "$(jq -r .state "$XDG_RUNTIME_DIR/nova/apps/jobs")" = done ]

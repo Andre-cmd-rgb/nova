@@ -37,6 +37,9 @@ case $1 in
     ;;
   install)
     [[ $# == 2 && $2 =~ ^[a-z0-9@_+][a-z0-9@._+-]*$ ]] || usage
+    # What it needs from the repositories would come in newer than the rest.
+    behind=$(LC_ALL=C pacman -Qu 2>/dev/null | grep -v '\[ignored\]$' | head -n 1) || true
+    [[ -z $behind ]] || die "update the system first: newer versions are out."
     for helper in paru yay; do
       command -v "$helper" >/dev/null || continue
       # Through with it, a line among the jobs (nova-apps-job) has the App
@@ -46,8 +49,7 @@ case $1 in
         '"$1" -S -- "$2"; echo "{\"id\":\"aur $2\",\"state\":\"done\"}" >>"$3"; echo; read -rsn1 -p "Press any key to close."' \
         aur "$helper" "$2" "$XDG_RUNTIME_DIR/nova/apps/jobs"
     done
-    echo "nova-apps-aur: there is no paru and no yay" >&2
-    exit 1
+    die "there is no paru and no yay."
     ;;
   *) usage ;;
 esac
