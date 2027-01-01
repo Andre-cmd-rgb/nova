@@ -1,0 +1,116 @@
+# Nova's packages, tried on a CachyOS with nothing on it: installed, repaired
+# and taken off again, with the computer as it was. Kept as the artifact
+# `packages`.
+#
+# A tag v2.*, or a run by hand with "publish", signs them and puts them in the
+# repository that install.sh adds. That needs the secrets NOVA_REPO_KEY (the
+# private half of packaging/nova-keyring's key), R2_ACCESS_KEY_ID and
+# R2_SECRET_ACCESS_KEY, and the variable R2_ACCOUNT_ID.
+#
+# Replacing the key, which keyring-check asks for half a year before it runs
+# out: first release a nova-keyring that trusts the old and the new one, signed
+# with the old; then, once everybody had time to update, tools/keyring-export
+# <new> <old>, the new one in NOVA_REPO_KEY and its fingerprint in install.sh.
+name: packages
+
+on:
+  push:
+    branches: [nova2, n2/install]
+    tags: ['v2.*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Sign and publish them
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/andre-cmd-rgb/nova-ci:latest
+      credentials: { username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [nova, nova-wallpapers, nova-keyring]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - run: |
+          git config --system --add safe.directory '*'
+          chown -R builder: .
+          tools/build-package "packaging/${{ matrix.package }}" out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'package-${{ matrix.package }}', path: out/*.pkg.tar.zst, if-no-files-found: error, retention-days: 7 }
+
+  try:
+    needs: build
+    runs-on: ubuntu-latest
+    container: docker.io/cachyos/cachyos:latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [files, repository]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: package-*, path: out, merge-multiple: true }
+      - run: tests/unit/install/computer ${{ matrix.from }} out
+
+  all:
+    needs: try
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: package-*, path: out, merge-multiple: true }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: packages, path: out, retention-days: 14 }
+
+  publish:
+    needs: all
+    if: github.ref_type == 'tag' || inputs.publish
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/andre-cmd-rgb/nova-ci:latest
+      credentials: { username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+    timeout-minutes: 20
+    concurrency: { group: publish, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages, path: out }
+      - run: pacman -Sy --noconfirm --needed aws-cli-v2
+      - name: Sign
+        env:
+          KEY: ${{ secrets.NOVA_REPO_KEY }}
+        run: |
+          tools/keyring-check
+          export GNUPGHOME=$(mktemp -d)
+          gpg --batch --quiet --import <<<"$KEY"
+          tools/repo-build --key "$(cut -d: -f1 packaging/nova-keyring/nova-trusted)" \
+            --published https://nova-packages.piserver.stream/cachyos/x86_64 out repo
+          gpgconf --kill all
+          rm -rf "$GNUPGHOME"
+      - name: Upload
+        env:
+          R2_ENDPOINT: https://${{ vars.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          R2_BUCKET: nova-packages
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: tools/packages-upload repo

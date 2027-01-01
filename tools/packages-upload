@@ -1,88 +1,46 @@
 #!/bin/bash
-# packages-upload: put a release's package repository and signed files in the
-# nova-packages bucket on Cloudflare R2, then read each back from the address
-# pacman will use and compare, so a release is published only once its
-# packages are there.
+# Publishes the repository tools/repo-build made, on Cloudflare R2, and reads
+# it back from the address pacman uses.
 #
-#   tools/packages-upload --release <release.toml> <file>...
+#   tools/packages-upload <folder>
 #
-# The files go into the folder release.toml's nova_repo names: for
-# https://nova-packages.piserver.stream/v1.0.0, the bucket's v1.0.0/.
+# It goes into cachyos/x86_64 of the bucket, and nothing else in the bucket is
+# touched: installations of the old Nova still read that. Nothing is deleted.
+# The packages go up before the database that names them, so that pacman never
+# asks for one that is not there yet.
 #
-# Environment: R2_ENDPOINT (https://<account id>.r2.cloudflarestorage.com),
-# R2_BUCKET, and the bucket's token as AWS_ACCESS_KEY_ID and
-# AWS_SECRET_ACCESS_KEY. Needs the aws CLI. See docs/releasing.md.
+# Environment: R2_ENDPOINT, R2_BUCKET, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY.
 set -euo pipefail
 
 die() { printf 'packages-upload: %s\n' "$*" >&2; exit 1; }
 
-release=''
-while (($#)); do
-  case $1 in
-    --release) release=${2:?--release needs a file}; shift 2 ;;
-    -h | --help) sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
-    -*) die "unknown option: $1" ;;
-    *) break ;;
-  esac
-done
-[[ -r $release && $# -gt 0 ]] || die "usage: tools/packages-upload --release <release.toml> <file>..."
-[[ -n ${R2_ENDPOINT:-} && -n ${R2_BUCKET:-} ]] || die "R2_ENDPOINT and R2_BUCKET must be set"
-[[ -n ${AWS_ACCESS_KEY_ID:-} && -n ${AWS_SECRET_ACCESS_KEY:-} ]] ||
-  die "the bucket's token is not set (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY)"
-command -v aws >/dev/null || die "needs the aws CLI"
-
-repo=$(sed -n 's/^nova_repo = "\(.*\)"$/\1/p' "$release")
-[[ $repo =~ ^https://[A-Za-z0-9.-]+/(.+)$ ]] || die "$release has no nova_repo with a folder in it"
-folder=${BASH_REMATCH[1]}
-
-# R2 takes any region and ignores it; the checksums are the ones R2 asks for,
-# not every one a newer aws CLI would add.
+place=cachyos/x86_64
+address=https://nova-packages.piserver.stream/$place
+dir=${1:?packages-upload: which folder?}
+[[ -f $dir/nova.db && -f $dir/nova.db.sig && -f $dir/nova.gpg ]] || die "$dir holds no repository of tools/repo-build"
+: "${R2_ENDPOINT:?}" "${R2_BUCKET:?}" "${AWS_ACCESS_KEY_ID:?}" "${AWS_SECRET_ACCESS_KEY:?}"
+# R2 knows no regions, and not every checksum the aws command would add.
 export AWS_DEFAULT_REGION=auto AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 
-# Six at a time: one after another, a release's 31 files took 80 seconds on a
-# good day and six minutes on a bad one.
-each() { # function file...: 1 when it failed for any of them
-  local run=$1 running=0 failed=0 file
-  shift
-  for file; do
-    "$run" "$file" &
-    if ((++running == 6)); then
-      wait -n || failed=1
-      running=5
-    fi
-  done
-  while ((running-- > 0)); do wait -n || failed=1; done
-  return "$failed"
-}
-
-# R2 now and then turns down a big file's upload at its last step, as it did
-# rc.16's ISO ("InvalidPart" from CompleteMultipartUpload): the upload is
-# tried again from the start, three times in all.
-put() { # file
+put() { # file cache-control
   local try
   for try in 1 2 3; do
-    aws s3 cp --only-show-errors --endpoint-url "$R2_ENDPOINT" "$1" "s3://$R2_BUCKET/$folder/${1##*/}" && return
-    ((try == 3)) || printf 'packages-upload: %s failed, trying again\n' "${1##*/}" >&2
+    ! aws s3 cp --only-show-errors --endpoint-url "$R2_ENDPOINT" --cache-control "$2" \
+      "$1" "s3://$R2_BUCKET/$place/${1##*/}" || return 0
   done
-  die "could not upload ${1##*/}"
+  die "${1##*/} could not be uploaded"
 }
 
-# A read cut off midway, as v1.0.0's first publish was, is tried again whole:
-# into a file, which curl starts over, where a pipe would keep the first part.
 check() { # file
   local back
-  back=$(mktemp -p "$backs")
-  curl -fsSL --retry 3 --retry-all-errors --max-time 600 -o "$back" "$repo/${1##*/}" ||
-    die "$repo/${1##*/} cannot be read back"
-  [[ $(sha256sum <"$back") == "$(sha256sum <"$1")" ]] || die "$repo/${1##*/} is not what was uploaded"
+  back=$(mktemp)
+  curl -fsSL --retry 3 --retry-all-errors --max-time 600 -o "$back" "$address/${1##*/}" || die "$address/${1##*/} cannot be read"
+  cmp -s -- "$back" "$1" || die "$address/${1##*/} is not what was uploaded"
   rm -f -- "$back"
 }
 
-for file; do
-  [[ -f $file ]] || die "$file is not a file"
-done
-each put "$@" || exit 1
-backs=$(mktemp -d)
-trap 'rm -rf "$backs"' EXIT
-each check "$@" || exit 1
-printf 'packages-upload: %d files at %s\n' "$#" "$repo" >&2
+for file in "$dir"/*.pkg.tar.zst{,.sig}; do put "$file" 'public, max-age=31536000, immutable'; done
+for file in "$dir"/*.pkg.tar.zst{,.sig}; do check "$file"; done
+for file in "$dir"/nova.{gpg,files.sig,files,db.sig,db}; do put "$file" no-cache; done
+for file in "$dir"/nova.{gpg,files.sig,files,db.sig,db}; do check "$file"; done
+printf 'packages-upload: published at %s\n' "$address" >&2

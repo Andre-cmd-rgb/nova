@@ -33,7 +33,7 @@ store=$state/home # list, kept/<path>, wrote/<path>; paths count from the home
 tmp=''
 trap '[[ -z $tmp ]] || rm -rf -- "$tmp"' EXIT
 
-tilde() { printf '~/%s' "$1"; }
+tilde() { printf '%s/%s' '~' "$1"; }
 
 # <path> as it counts from the home, in $rel.
 relative() {
@@ -74,7 +74,7 @@ record() { # rel [kind]
 }
 
 lock() {
-  { mkdir -p -- "$(dirname -- "$store")" && mkdir -pm700 -- "$store"; } 2>/dev/null && [[ -w $store ]] || die "cannot write to $store"
+  mkdir -p -- "$store" 2>/dev/null && chmod 700 -- "$store" 2>/dev/null || die "cannot write to $store"
   exec 9>"$store/.lock"
   flock 9
 }
@@ -123,7 +123,7 @@ follow() { # rel
       mkdir -p -- "$store/kept/$(dirname -- "$1")" &&
       mv -f -- "$store/.follow/file" "$store/kept/$1" &&
       record "$1" file || return 1
-    kind=file
+    kind='file'
   fi
   keep wrote "$1"
 }
@@ -141,8 +141,8 @@ adopt() { # rel
     dir=$(dirname -- "$file")
     while [[ ! -e $dir ]]; do made+=("${dir#"$home"/}"); dir=$(dirname -- "$dir"); done
     [[ -d $dir && -w $dir ]] || die "cannot write to $dir"
-    kind=none
-    if [[ -L $file ]]; then kind=link; elif [[ -e $file ]]; then kind=file; fi
+    kind='none'
+    if [[ -L $file ]]; then kind='link'; elif [[ -e $file ]]; then kind='file'; fi
     [[ $kind == none ]] || keep kept "$rel" || die "cannot keep a copy of $(tilde "$rel")"
     mkdir -p -- "$(dirname -- "$file")"
     for dir in "${made[@]}"; do record "$dir" folder; done

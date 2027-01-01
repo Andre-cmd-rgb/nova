@@ -1,0 +1,111 @@
+#!/bin/bash
+# Nova on a whole computer: a fresh CachyOS container, which this changes, as
+# root (.github/workflows/packages.yml). Never run it on a computer of yours.
+#
+#   computer files <folder>       install.sh --package, with these packages
+#   computer repository <folder>  from a signed repository made of them
+#
+# What the computer holds before and after is compared file by file.
+set -euo pipefail
+
+how=$1 packages=$(realpath "$2")
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+[[ -n ${GITHUB_ACTIONS:-} ]] || { echo 'this changes the computer it runs on: CI only' >&2; exit 2; }
+
+step() { printf '\n\e[1m== %s\e[0m\n' "$*"; }
+wrong() { printf '\e[91m!! %s\e[0m\n' "$*"; failed=yes; }
+must() { "$@" || wrong "$*"; }
+never() { ! "$@" || wrong "not: $*"; }
+failed=''
+
+# Every file but what only says when something ran: caches, logs, pacman's own
+# notes, and the indexes its hooks make again.
+computer() {
+  find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /tmp -o -path /run -o -path /__w -o -path /__e -o -path /github \
+    -o -path "$here" -o -path /var/cache/pacman -o -path /var/lib/pacman -o -path /var/log/pacman.log -o -path /etc/pacman.d/gnupg \
+    -o -path /root -o -path /repo -o -path /var/cache/ldconfig -o -name '*.cache' -o -name '*-' \) -prune \
+    -o -type f -printf '%p %m %u %g ' -exec sh -c 'sha256sum <"$1"' _ {} \; \
+    -o -printf '%p %y %m %u %g %l\n' 2>/dev/null | sort
+}
+
+same_as() { # before after
+  if ! diff -U0 "$1" "$2" | grep '^[-+][^-+]' >/tmp/difference; then return 0; fi
+  head -n 60 /tmp/difference
+  return 1
+}
+
+step 'A computer with two people on it'
+pacman -Syu --noconfirm --needed sudo diffutils >/dev/null
+echo '%wheel ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/wheel
+useradd -m -G wheel ada
+useradd -m bob
+sudo -u ada sh -c 'mkdir -p ~/.config/foot ~/dotfiles && echo font=mono >~/dotfiles/foot.ini && ln -s ~/dotfiles/foot.ini ~/.config/foot/foot.ini'
+sudo -u bob sh -c 'mkdir ~/.config && printf "one\ntwo\n" >~/.config/app.conf'
+chmod -R a+rX "$packages" "$here"
+if [[ $how == repository ]]; then
+  # One with a login screen, which stays as it is.
+  printf '[Service]\nExecStart=/bin/true\n' >/usr/lib/systemd/system/sddm.service
+  ln -s /usr/lib/systemd/system/sddm.service /etc/systemd/system/display-manager.service
+fi
+computer >/tmp/before
+pacman -Qq >/tmp/packages-before
+
+as_ada() { sudo -u ada -H env TERM=xterm "$@"; }
+if [[ $how == files ]]; then
+  install() { as_ada bash "$here/install.sh" --yes --package "$packages"/*.pkg.tar.zst; }
+else
+  export GNUPGHOME=/repo/gnupg
+  mkdir -p /repo && mkdir -m 700 "$GNUPGHOME"
+  gpg --batch --quiet --passphrase '' --quick-gen-key 'Nova test <test@example.org>' ed25519 sign never
+  test_key=$(gpg --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+  "$here/tools/repo-build" --key "$test_key" "$packages" /repo/x86_64
+  gpgconf --kill all
+  unset GNUPGHOME
+  install() { curl -fsSL "file://$here/install.sh" | as_ada NOVA_REPO=file:///repo/x86_64 NOVA_KEY="${wrong_key:-$test_key}" bash -s -- --yes; }
+
+  step 'A repository signed by somebody else is refused, and leaves nothing'
+  wrong_key=E517699D1B31F918EB8C9969640F350B639AD61A
+  never install
+  unset wrong_key
+  computer >/tmp/after
+  must same_as /tmp/before /tmp/after
+  never grep -q nova /etc/pacman.conf
+fi
+
+step 'Installed'
+time must install
+must pacman -Q nova nova-wallpapers nova-keyring
+must pacman -Dkk
+never test -e /var/lib/pacman/db.lck
+must test -x /usr/bin/nova
+never systemctl --global is-enabled -q gnome-keyring-daemon.socket
+tail -n 5 /var/log/nova-install.log
+if [[ $how == repository ]]; then
+  must test "$(readlink /etc/systemd/system/display-manager.service)" = /usr/lib/systemd/system/sddm.service
+  never pacman -Q nautilus
+else
+  must pacman -Q nautilus
+  must systemctl is-enabled -q bluetooth.service
+fi
+
+step 'Used: files of both people changed, one of them edited after'
+as_ada sh -c 'echo nova | nova home put ~/.config/foot/foot.ini && echo nova | nova home put ~/.config/new/nova.conf'
+sudo -u bob -H sh -c '{ cat ~/.config/app.conf; echo "include nova"; } | nova home put ~/.config/app.conf && echo three >>~/.config/app.conf'
+
+step 'Run again: a file that went missing comes back'
+rm /usr/share/wayland-sessions/nova.desktop
+must install
+must test -e /usr/share/wayland-sessions/nova.desktop
+
+step 'Removed'
+time must as_ada nova remove --yes
+never pacman -Qq nova
+pacman -Qq >/tmp/packages-after
+must same_as /tmp/packages-before /tmp/packages-after
+must test "$(cat /home/bob/.config/app.conf)" = $'one\ntwo\nthree'
+sudo -u bob sh -c 'printf "one\ntwo\n" >~/.config/app.conf'
+computer >/tmp/after
+must same_as /tmp/before /tmp/after
+
+[[ -z $failed ]] || { step 'Something is wrong, above (!!)'; exit 1; }
+step 'The computer is as it was before'

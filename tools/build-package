@@ -1,66 +1,27 @@
 #!/bin/bash
-# Build one of packaging/*'s PKGBUILDs as the builder user (tools/ci-setup).
+# Builds one of packaging/*, as the `builder` user of CI's container.
 #
-#   tools/build-package <packaging/name> <out dir> [makepkg option...]
+#   tools/build-package <packaging/name> <out folder>
 #
-# Builds in place, with sources and build trees under $NOVA_BUILD_ROOT (/tmp
-# if unset), and puts the packages in <out dir>. The PGP keys a PKGBUILD keeps
-# in keys/pgp (the kernel signers, for one) are imported first, so its sources
-# are verified. Set NOVA_SOURCE to pass it through to the nova and
-# nova-wallpapers PKGBUILDs, and NOVA_CCACHE_DIR to compile C through ccache,
-# which keeps what it compiled there for the next build (the kernel's in CI,
-# .github/workflows/kernel.yml).
-# make uses every CPU: Arch's makepkg.conf leaves MAKEFLAGS unset, which builds
-# the kernel on one core, for longer than a CI job may run.
+# What is built is the commit checked out. Packages are left unsigned:
+# tools/repo-build signs them.
 set -euo pipefail
 
-die() { printf 'build-package: %s\n' "$*" >&2; exit 1; }
-
-(($# >= 2)) || die "usage: tools/build-package <packaging/name> <out dir> [makepkg option...]"
+(($# == 2)) || { echo 'usage: tools/build-package <packaging/name> <out folder>' >&2; exit 2; }
 dir=$(cd -- "$1" && pwd)
-out=$2
-shift 2
-[[ -f $dir/PKGBUILD ]] || die "no PKGBUILD in $dir"
-id builder >/dev/null 2>&1 || die "no builder user: run tools/ci-setup first"
-
-scratch=${NOVA_BUILD_ROOT:-/tmp}
-mkdir -p -- "$out" "$scratch/nova-srcdest" "$scratch/nova-builddir"
-out=$(cd -- "$out" && pwd)
-chown builder: -- "$out" "$scratch/nova-srcdest" "$scratch/nova-builddir"
-
-as_builder() { sudo -u builder -H -- "$@"; }
-
-# ccache's gcc first in PATH, as makepkg's ccache option does. Paths under the
-# build folder count from it, and the folder a file is compiled in counts not
-# at all, so a kernel's next point release, whose tree is linux-7.3.7 where
-# this one's was linux-7.3.6, finds what did not change: what its debug
-# information then names as the folder is the build before's.
-ccache=()
-if [[ -n ${NOVA_CCACHE_DIR:-} ]]; then
-  [[ -x /usr/lib/ccache/bin/gcc ]] || die "NOVA_CCACHE_DIR is set, but ccache is not installed"
-  mkdir -p -- "$NOVA_CCACHE_DIR"
-  chown -R builder: -- "$NOVA_CCACHE_DIR"
-  ccache=(PATH="/usr/lib/ccache/bin:$PATH" CCACHE_DIR="$NOVA_CCACHE_DIR"
-    CCACHE_BASEDIR="$scratch/nova-builddir" CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=5G)
-fi
-
-if compgen -G "$dir/keys/pgp/*.asc" >/dev/null; then
-  as_builder gpg --batch --quiet --import "$dir"/keys/pgp/*.asc
-fi
+mkdir -p -- "$2"
+out=$(cd -- "$2" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+chown builder: -- "$out" "$work"
 
 cd -- "$dir"
-# The archive is one server, and it stalls now and then. makepkg exits 8 when
-# the build dependencies did not install, which happens before anything is
-# built, so only that is tried again; pacman keeps what it fetched, but not a
-# download cut off halfway, which a mirror that cannot resume would fail again.
-for attempt in 1 2 3; do
+# makepkg exits 8 when what it needs did not install, before anything is
+# built: a mirror that stalled, so only that is tried again.
+for try in 1 2 3; do
   status=0
-  as_builder env PKGDEST="$out" SRCDEST="$scratch/nova-srcdest" BUILDDIR="$scratch/nova-builddir" \
-    MAKEFLAGS="${MAKEFLAGS:--j$(nproc)}" "${ccache[@]}" \
-    ${NOVA_SOURCE:+NOVA_SOURCE="$NOVA_SOURCE"} \
-    makepkg --syncdeps --noconfirm --cleanbuild "$@" || status=$?
-  ((status == 8 && attempt < 3)) || exit "$status"
-  echo "build-package: the build dependencies did not install; trying again in 30 seconds" >&2
-  while read -r cache; do rm -f -- "${cache%/}"/*.part; done < <(pacman-conf CacheDir)
-  sleep 30
+  sudo -u builder -H env PKGDEST="$out" SRCDEST="$work" BUILDDIR="$work" MAKEFLAGS="-j$(nproc)" \
+    ${NOVA_SOURCE:+NOVA_SOURCE="$NOVA_SOURCE"} makepkg --syncdeps --noconfirm --cleanbuild || status=$?
+  ((status == 8 && try < 3)) || exit "$status"
+  sleep 15
 done
