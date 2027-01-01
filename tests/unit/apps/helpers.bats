@@ -165,6 +165,20 @@ stub() { # name body
   [ "$(($(date +%s) - $(stat -c %Y "$shots/$hash.png")))" -lt 60 ]
 }
 
+@test "shots: a server's picture is one file, drawn with a gigabyte at most, and no work is left behind" {
+  stub curl 'echo "$*" >>"$CALLS"; while (($#)); do [[ $1 == -o ]] && out=$2; shift; done; printf picture >"$out"'
+  stub sandboxed 'ulimit -v >>"$CALLS"; printf png >"$2/made.png"'
+  export NOVA_SANDBOXED=$SCRATCH/bin/sandboxed
+  local url='https://maker.example/[1-999999].png' shots=$HOME/.local/state/nova/apps/shots
+  mkdir -p "$shots/old.making.x"
+  touch -d '40 days ago' "$shots/old.making.x"
+  run nova-apps-shots "$url"
+  [ "$(cat "${output#*$'\t'}")" = png ]
+  grep -q -- '--globoff' "$CALLS"
+  grep -qx 1048576 "$CALLS"
+  [ "$(find "$shots" -mindepth 1 | wc -l)" -eq 1 ]
+}
+
 @test "autoupdate: off until it is switched on, and then a setting the timer looks for" {
   stub systemctl 'echo "$*" >>"$CALLS"'
   [ "$(nova-apps-autoupdate)" = off ]
