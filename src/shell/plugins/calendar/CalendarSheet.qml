@@ -5,7 +5,7 @@ import qs.Ui
 
 // A calendar's name and its colour, one of the theme's; a subscription is
 // also ended here.
-Sheet {
+Card {
   id: sheet
 
   required property var calendar

@@ -8,7 +8,7 @@ import "Model.js" as Model
 // typed as 2026-10-29 or 29/10/2026, times as 9:30, 930 or 9:30 pm; a new
 // start takes the end with it. Only what was changed is saved, and what a
 // read-only calendar has is shown, not edited.
-Sheet {
+Card {
   id: editor
 
   required property var calendar
@@ -309,14 +309,12 @@ Sheet {
 
   // ---- an event
 
-  Field {
+  Toggle {
     visible: editor.isEvent && !editor.readOnly
+    width: parent.width
     label: "All day"
-    Switch {
-      checked: editor.allDay
-      name: "All day"
-      onToggled: editor.setAllDay(!editor.allDay)
-    }
+    checked: editor.allDay
+    onClicked: editor.setAllDay(!editor.allDay)
   }
   Field {
     visible: editor.isEvent
@@ -375,15 +373,13 @@ Sheet {
     Clock { id: dueClock; visible: true; placeholderText: "Any time" }
     Weekday { date: dueDate.text }
   }
-  Field {
+  Toggle {
     visible: !editor.isEvent && !editor.isNew
+    width: parent.width
+    enabled: !editor.readOnly
     label: "Done"
-    Switch {
-      enabled: !editor.readOnly
-      checked: editor.done
-      name: "Done"
-      onToggled: editor.done = !editor.done
-    }
+    checked: editor.done
+    onClicked: editor.done = !editor.done
   }
 
   NotesField {

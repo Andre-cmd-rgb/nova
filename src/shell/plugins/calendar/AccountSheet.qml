@@ -8,7 +8,7 @@ import qs.Ui
 // subscription to an iCal link), then the calendars it brought, each shown or
 // not; or one already there, synced now or removed. The password goes to
 // nova-calendar-sync on its stdin, and from there to the keyring.
-Sheet {
+Card {
   id: sheet
 
   required property var calendar

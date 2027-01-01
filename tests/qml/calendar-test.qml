@@ -77,7 +77,12 @@ ShellRoot {
     check(series(["DTSTART:20261030T180000", "RRULE:FREQ=MONTHLY;BYDAY=-1FR"], local(2026, 10, 1), local(2027, 1, 1)) === "2026-10-30 18:00, 2026-11-27 18:00, 2026-12-25 18:00", "the last Friday")
     check(series(["DTSTART:20160104T080000", "RRULE:FREQ=DAILY;INTERVAL=2"], local(2026, 10, 26), local(2026, 10, 30)) !== "" &&
       series(["DTSTART:20160104T080000", "RRULE:FREQ=DAILY;INTERVAL=2"], local(2026, 10, 26), local(2026, 10, 30)).split(", ").length === 2, "a series from ten years ago, every other day")
-    check(series(["DTSTART:20261026T090000", "RRULE:FREQ=WEEKLY;BYSETPOS=1;BYDAY=MO"], local(2026, 10, 1), local(2026, 12, 1)) === "2026-10-26 09:00", "a rule it does not follow shows its first time")
+    check(series(["DTSTART;VALUE=DATE:20261126", "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=4TH"], local(2026, 1, 1), local(2029, 1, 1)) === "2026-11-26, 2027-11-25, 2028-11-23", "the fourth Thursday of November, every year")
+    check(series(["DTSTART;VALUE=DATE:20161225", "RRULE:FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=25"], local(2026, 12, 1), local(2028, 1, 1)) === "2026-12-25, 2027-12-25", "a day of a month, every year, ten years on")
+    check(series(["DTSTART:20261030T090000", "RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1"], local(2026, 10, 1), local(2027, 1, 1)) === "2026-10-30 09:00, 2026-11-30 09:00, 2026-12-31 09:00", "the last working day of the month")
+    check(series(["DTSTART;VALUE=DATE:20261113", "RRULE:FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13"], local(2026, 11, 1), local(2028, 1, 1)) === "2026-11-13, 2027-08-13", "a Friday that is the 13th")
+    check(series(["DTSTART;VALUE=DATE:20270131", "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1;COUNT=3"], local(2027, 1, 1), local(2028, 1, 1)) === "2027-01-31, 2027-02-28, 2027-03-31", "the last day of the month, three times")
+    check(series(["DTSTART:20261026T090000", "RRULE:FREQ=HOURLY"], local(2026, 10, 1), local(2026, 12, 1)) === "2026-10-26 09:00", "a rule it does not follow shows its first time")
     check(series(["DTSTART:20261025T230000", "DTEND:20261026T010000"], local(2026, 10, 26), local(2026, 10, 27)) === "2026-10-25 23:00", "an event over midnight is on the next day too")
 
     var moved = Model.occurrences(Model.items(Ical.parse(file(
@@ -133,7 +138,8 @@ ShellRoot {
     check(Model.stillDue(due[0], local(2026, 10, 29, 9, 30)) && !Model.stillDue(due[0], local(2026, 10, 29, 11)), "after a shutdown, said only while the event is on")
 
     // ---- choices
-    check(Model.repeatPreset(Model.parseRrule("FREQ=WEEKLY;BYDAY=TH"), local(2026, 10, 29)) === "weekly" && Model.repeatPreset(Model.parseRrule("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"), local(2026, 10, 29)) === "weekdays", "a rule as the choice it is")
+    check(Model.repeatPreset(Model.parseRrule("FREQ=WEEKLY;BYDAY=TH"), local(2026, 10, 29)) === "weekly" && Model.repeatPreset(Model.parseRrule("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"), local(2026, 10, 29)) === "weekdays"
+      && Model.repeatPreset(Model.parseRrule("FREQ=WEEKLY;WKST=SU"), local(2026, 10, 29)) === "weekly", "a rule as the choice it is, its day named or not")
     check(Model.repeatPreset(Model.parseRrule("FREQ=DAILY;COUNT=5"), 0) === "custom" && Model.repeatPreset(null, 0) === "none", "a rule the window did not make is custom")
     check(Model.reminderOptions(false, -7200000).some(function (o) { return o.label === "120 Minutes Before" }), "a reminder the window did not make is offered as itself")
 
@@ -182,7 +188,7 @@ ShellRoot {
     Model.deleteTask(tasks, t)
     check(Model.items(tasks).length === 0, "a task deleted")
 
-    // ---- what the review found
+    // ---- a series, its zone and its times moved on their own
     function at(occs, uid) {
       return occs.filter(function (o) { return o.uid === uid }).map(function (o) { return o.start })
     }

@@ -655,7 +655,7 @@ Item {
       }
 
       // This time of a repeating event, or every time?
-      Sheet {
+      Card {
         id: scope
         property bool deleting: false
         property bool thisOnly: false
