@@ -852,9 +852,9 @@ fn the_account_s_locale_is_printed_for_the_session() {
     let run = world.launch("unix:path=/nonexistent", &["--locale"]);
     assert!(run.status.success());
     assert_eq!(text(&run.stdout), "");
-    fs::create_dir_all(world.dir.join("config")).unwrap();
+    fs::create_dir_all(world.dir.join("config/nova")).unwrap();
     fs::write(
-        world.dir.join("config/locale.conf"),
+        world.dir.join("config/nova/locale.conf"),
         "LANG=C.UTF-8\nLC_TIME=xx_XX.UTF-8\nLANGUAGE=it\n",
     )
     .unwrap();

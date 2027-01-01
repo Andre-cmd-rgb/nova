@@ -3,7 +3,7 @@
 # IFS=':' and a line that fails stops the login, so nothing here counts on a
 # variable being split into words.
 
-# The language and formats chosen in Settings, ~/.config/locale.conf: as
+# The language and formats chosen in Settings, ~/.config/nova/locale.conf: as
 # nova-launch gives them to each app.
 eval "$(/usr/lib/nova/bin/nova-launch --locale)"
 

@@ -1,5 +1,5 @@
 //! The account's language and formats, its `locale.conf`
-//! (`$XDG_CONFIG_HOME/locale.conf`, which Settings → Language & Region and
+//! (`$XDG_CONFIG_HOME/nova/locale.conf`, which Settings → Language & Region and
 //! `nova locale` write), for the session as it starts and for each app. The
 //! file is the account's whole locale: a variable it does not name is unset. A
 //! locale glibc has not made would leave an app in C, with a warning: it
@@ -39,7 +39,7 @@ pub fn path() -> Option<PathBuf> {
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(config.join("locale.conf"))
+    Some(config.join("nova/locale.conf"))
 }
 
 /// The most of a locale.conf that is read: a bigger file is none.
