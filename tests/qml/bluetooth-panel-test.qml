@@ -165,7 +165,7 @@ ShellRoot {
     camera.running = true
   }
 
-  property var steps: [none, finds, opens, stays, refused, connects, forgets, closes, off, blocked]
+  property var steps: [none, finds, opens, stays, refused, connects, forgets, names, closes, off, blocked]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -273,6 +273,18 @@ ShellRoot {
       input.keyClick(Qt.Key_Right)
       input.keyClick(Qt.Key_Return)
       when(() => called("nova-bluetooth-device --quiet forget AA:BB:CC:00:00:02"), "the button forgets the device", go)
+    })
+  }
+
+  function names() {
+    headphones.name = "Ana's headphones"
+    unnamed.paired = true
+    stack.devices = { values: stack.devices.values.concat([unnamed]) }
+    late.deviceName = "A phone\njust switched on"
+    when(() => row("Ana's headphones") !== null, "a device the user named has that name", () => {
+      check("one that is paired is there without a name", row("AA-BB-CC-00-00-05") !== null, true)
+      check("a name is on one line", row("A phone just switched on") !== null, true)
+      go()
     })
   }
 

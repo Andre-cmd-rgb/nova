@@ -9,8 +9,9 @@ function deviceAt(devices, address) {
   return Array.from(devices || []).find(device => !!device && device.address === address) || null
 }
 
+// Its name: the one the user gave it, where they did.
 function label(device) {
-  return Rows.line(device.deviceName || device.name)
+  return Rows.line(device.name || device.deviceName)
 }
 
 // A device that gave no name has one BlueZ made up, of its address or of a
@@ -38,12 +39,13 @@ var GROUPS = ["CONNECTED", "PAIRED", "AVAILABLE"]
 
 // The rows, in order: values alone, as BlueZ drops a device while a row is
 // being made from it, which crashes Quickshell. Those around that are new go
-// last, in the order they were found.
+// last, in the order they were found. One with no name of its own is there
+// only if it is paired, to be forgotten.
 function rows(devices) {
-  const all = Array.from(devices || []).filter(device => !!device && named(device)).map(device => ({
+  const all = Array.from(devices || []).filter(device => !!device && (named(device) || paired(device))).map(device => ({
     key: device.address,
     group: GROUPS[device.connected ? 0 : paired(device) ? 1 : 2],
-    title: label(device),
+    title: label(device) || device.address,
     icon: icon(device),
     connected: !!device.connected,
     paired: paired(device),
