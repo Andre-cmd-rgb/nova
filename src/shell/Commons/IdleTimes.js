@@ -2,7 +2,7 @@
 
 // shell.json's idle times, in seconds: how long until it locks, and how long the
 // screens stay on under the lock. 0 or less is never, and anything that is no
-// number is the default; `nova idle` and `nova settings` read them so too. The
+// number is the default; `nova idle lock` and Settings read them so too. The
 // defaults are data/defaults/shell.json's.
 var DEFAULTS = { lock: 300, screenOff: 300, screenOffOnBattery: 60 }
 

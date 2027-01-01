@@ -46,7 +46,7 @@
 #   shadow    a property named state or data on a QML file's root object that
 #             hides one of its own: Item.state, or the data the children go
 #             in, which an Item and a Quickshell window have (not a QtObject,
-#             Scope or Singleton) (docs/ARCHITECTURE.md, QML)
+#             Scope or Singleton)
 #   fullscreen
 #             a window over the whole screen (a WlSessionLockSurface; a
 #             PanelWindow, FloatingWindow or PopupWindow anchored or sized to
@@ -100,18 +100,15 @@
 #             (`prlimit --as=1G -- X`). Run it through nova-sandboxed
 #             (src/cli/bin), or say on the line, or a comment line right
 #             above it, why the file is trusted: `# lint-patterns: decoder
-#             <why>`. Nova's own tools/ are not checked, nor
-#             src/adblock/build: they read Nova's own pictures (a mark in
-#             the extension's build would change what it is made from, and
-#             so its version: tools/adblock-lists)
+#             <why>`. Nova's own tools/ are not checked: they read Nova's
+#             own pictures
 #   process   a QML Process that destroys itself (or what holds it) once it
 #             has exited, with no onRunningChanged: a command that cannot
 #             start is never heard to exit, only to stop running, so each
-#             such Process stays for good (docs/ARCHITECTURE.md, QML); a
-#             destroy() in an object of its own (its stdout's) counts as
-#             its. Text cannot see one destroyed from elsewhere, and takes a
-#             destroy() of something else in its block (`onStarted:
-#             old.destroy()`) for its own
+#             such Process stays for good; a destroy() in an object of its
+#             own (its stdout's) counts as its. Text cannot see one
+#             destroyed from elsewhere, and takes a destroy() of something
+#             else in its block (`onStarted: old.destroy()`) for its own
 #   plaintext a QML Text or Label whose text is worked out (not one string)
 #             with no textFormat: Qt draws it as rich text when it looks
 #             like markup, and fetches an <img src> from anywhere, so a
@@ -260,10 +257,10 @@
 #             Set anywhere else (a unit, a launcher, Hyprland's config) one
 #             would reach every app, and could move a cache back to ~/.cache,
 #             where any app can write: Hyprland or the shell would load what
-#             an app put there (docs/ARCHITECTURE.md, Commands). In any
-#             language, out of comments, as for logout; shell.qml's
-#             DefaultEnv pragmas are comments. A line may say why it is no
-#             such setting: `lint-patterns: shellenv <why>`
+#             an app put there. In any language, out of comments, as for
+#             logout; shell.qml's DefaultEnv pragmas are comments. A line
+#             may say why it is no such setting: `lint-patterns: shellenv
+#             <why>`
 #   async     a QML Image (AnimatedImage, BorderImage, Quickshell's IconImage)
 #             whose asynchronous is anything but false or
 #             Util.loadsAsync(source), and the same set from elsewhere: in a
@@ -275,14 +272,13 @@
 #             notification's sent as data or a tray menu's) is looked up in a
 #             map of Quickshell's that has no lock, which the main thread
 #             changes as notifications come and go, so an app sending and
-#             closing them fast could crash the shell (packaging/quickshell/
-#             UPSTREAM.md). Util.loadsAsync(source) lets a file, a web
-#             address or a data: URL load in the background, and keeps what
-#             an image provider gives on the main thread. A Loader's is
-#             another thing: one set from elsewhere says so on the line, or a
-#             comment line right above it: `// lint-patterns: async <why>`.
-#             Text cannot see an Image used by another name (a file or
-#             component made of one)
+#             closing them fast could crash the shell.
+#             Util.loadsAsync(source) lets a file, a web address or a data:
+#             URL load in the background, and keeps what an image provider
+#             gives on the main thread. A Loader's is another thing: one set
+#             from elsewhere says so on the line, or a comment line right
+#             above it: `// lint-patterns: async <why>`. Text cannot see an
+#             Image used by another name (a file or component made of one)
 #
 # A statement is checked whole, at its first line: a shell line continued by
 # a backslash or ended by a pipe, || or && (50 lines at most), and a QML
@@ -587,8 +583,8 @@ awk '
     for (i = 1; i <= n; i++) {
       seg = segs[i]
       # The tools in tools/ read the pictures Nova made, on a developer
-      # computer, and src/adblock/build draws the extension icon.
-      if (!dmarked && file !~ /^(tools\/|src\/adblock\/build$)/ && seg !~ /sandboxed/ && decodes(seg))
+      # computer.
+      if (!dmarked && file !~ /^tools\// && seg !~ /sandboxed/ && decodes(seg))
         report(file, line, "decoder", "a decoder run on a file outside nova-sandboxed: run it through nova-sandboxed, or say why the file is trusted: # lint-patterns: decoder <why>")
       # Run in English, or its output thrown away: not read.
       if (seg ~ /LC_ALL=C/ || seg ~ /(^|[^0-9])>[[:space:]]*\/dev\/null/) continue

@@ -102,11 +102,11 @@ session() {
 }
 
 # One branch's part: that it kept to its area's files, then the lints and the
-# area's tests. The area `all` may change any file, and runs the tests of each
-# area it touched. All of it runs, whatever fails, so that one push says
-# everything.
+# area's tests, and always that it broke no joint with another. The area `all`
+# may change any file, and runs the tests of each area it touched. All of it
+# runs, whatever fails, so that one push says everything.
 area() {
-  local name=$1 base=$2 failed=() areas=() crates=() units=() qmls=() owned='' file
+  local name=$1 base=$2 failed=() areas=() crates=() units=(tests/unit/tools/joints.bats) qmls=() owned='' file
   attempt() { say "$*"; "$@" || failed+=("$*"); }
   if [[ $name == all ]]; then
     mapfile -t areas < <(ci/areas.py touched "$base")
@@ -118,7 +118,7 @@ area() {
   for name in "${areas[@]}"; do
     owned+=$(ci/areas.py files "$name")$'\n'
     while IFS= read -r file; do
-      case $file in *.bats) units+=("$file") ;; *.qml) qmls+=("$file") ;; esac
+      case $file in "${units[0]}") ;; *.bats) units+=("$file") ;; *.qml) qmls+=("$file") ;; esac
     done < <(ci/areas.py tests "$name")
   done
   while IFS= read -r file; do

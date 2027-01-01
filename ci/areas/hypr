@@ -7,7 +7,6 @@ src/cli/bin/nova-monitor
 src/cli/bin/nova-monitor-*
 src/cli/bin/nova-toggle
 src/cli/bin/nova-toggle-touchpad
-src/cli/bin/nova-hw-display
 src/cli/bin/nova-hw-external-monitors
 src/cli/bin/nova-hw-recover-internal-monitor
 src/cli/bin/nova-hw-touchpad

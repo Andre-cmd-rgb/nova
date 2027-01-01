@@ -27,8 +27,7 @@ is locked or dark. A number is set only when its whole percentage changes.
   which a click opens: one number everywhere, and the one that reaches the
   total when the memory is full. Part of it is no program's: the kernel's
   reserve and the cache it counts as needed (about 0.6 GiB at rest on a
-  32 GB computer, 2 GiB before `nova-memory-reserve`). `nova-doctor-memory`
-  prints what the figure is made of.
+  32 GB computer).
 - Graphics: the card with a connected screen. An Intel card (`i915`, with the
   older `power/rc6_residency_ms` too, or `xe`) is busy for the time it did not
   spend asleep (RC6 residency), over the time that passed; an AMD card's

@@ -68,7 +68,7 @@ lint-workflows:
 	actionlint
 
 # A merge's or a rebase's conflict markers, committed: a rebase once left
-# them in docs/ARCHITECTURE.md, and nothing else stopped it. The middle one,
+# them in ARCHITECTURE.md, and nothing else stopped it. The middle one,
 # a line of =, is left out: Markdown underlines a heading with it. Binary
 # files are not read (-I): git does not merge them by line, so markers are
 # never written into one, and a picture's bytes can hold the same seven

@@ -45,7 +45,6 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   [ "$output" = on ]
   cmp "$NOVA_PATH/default/hypr/toggles/window-no-gaps.lua" "$toggles/window-no-gaps.lua"
   nova-hyprland-toggle-enabled window-no-gaps
-  fails nova-hyprland-toggle-disabled window-no-gaps
   run nova-hyprland-toggle window-no-gaps
   [ "$output" = off ]
   [ ! -e "$toggles/window-no-gaps.lua" ]

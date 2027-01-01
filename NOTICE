@@ -52,72 +52,9 @@ That data is distributed under the following license:
   dealings in these Data Files or Software without prior written
   authorization of the copyright holder.
 
-Nova Ad Block, the Chrome extension in src/adblock, is made from three filter lists by
-the EasyList authors (https://easylist.to): EasyList, EasyPrivacy and EasyList Italy,
-kept in src/adblock/lists as they are published. They are dual licensed under the GNU
-General Public License version 3 or later (https://www.gnu.org/licenses/gpl-3.0.html)
-and the Creative Commons Attribution-ShareAlike 3.0 Unported License or later
-(https://creativecommons.org/licenses/by-sa/3.0/). The extension's rules and
-stylesheets (rules/*.json, hiding.json and hiding/*.css, in
-/usr/share/nova/browser/adblock/nova-adblock.crx) are adapted from them by src/adblock
-(nova-adblock-rules), which turns their network filters into Chrome's rules and their
-element hiding into stylesheets, and leaves out what Chrome cannot express; they are
-distributed under the Creative Commons Attribution-ShareAlike 3.0 Unported License.
-The extension's star (star.svg, and the icons drawn from it) is Material Design Icons'
-star-four-points, by Pictogrammers (https://pictogrammersdesign.com), under the Apache
-License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Its own selectors (hide.css),
-its stand-ins (stand-ins/: an empty script, text and JSON, a clear pixel, a blank video
-Nova made), menu, service worker and build are Nova's own, under the MIT License.
-
 Dictation (src/shell/plugins/dictation) downloads, at its first use and not with Nova,
 NVIDIA's Parakeet TDT 0.6B v3 speech model (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3),
 licensed under CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/), in the
 conversion istupakov made of it for ONNX Runtime
 (https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx).
 Nova does not redistribute it.
-
-The [nova] package repository also carries programs of other projects, each built by its
-folder under packaging/ (Nova's own are packaging/nova and packaging/nova-keyring):
-
-- Linux (https://kernel.org, GPL-2.0-only), by packaging/linux-nova, after Arch Linux's
-  packaging of it (0BSD), with Arch's patch for the release, linux-v7.3.6-arch1.patch.zst
-  (https://github.com/archlinux/linux), the BORE scheduler's patch,
-  bore-7.0.0-linux7.3.patch (https://github.com/firelzrd/bore-scheduler, GPL-2.0), and
-  Nova's changes to Arch's configuration (packaging/linux-nova/nova-config.sh) and to
-  the release name in its Makefile (prepare() in packaging/linux-nova/PKGBUILD).
-- NVIDIA's open GPU kernel modules (https://github.com/NVIDIA/open-gpu-kernel-modules,
-  MIT and GPL-2.0-only), unmodified, built from Arch's nvidia-open-dkms sources for
-  linux-nova, after Arch's nvidia-open packaging (0BSD), by packaging/nvidia-open-nova.
-- Hyprland (https://github.com/hyprwm/Hyprland, BSD-3-Clause), from its release tag, with
-  Nova's patches packaging/hyprland/xwayland-scale.patch, release-bind.patch,
-  xwayland-emulated-modes.patch, xwayland-relative-motion.patch,
-  groupbar-gradient-column.patch, stencil-without-depth.patch,
-  opaque-region-surface-size.patch, scanout-format.patch, draw-straight.patch,
-  fadeout-blur-like-window.patch, fadeout-fullscreen-place.patch,
-  blur-stencil-when-needed.patch, precomputed-blur-opaque.patch,
-  draw-straight-precomputed-blur.patch, aquamarine-event-lines.patch,
-  workspace-return-by-description.patch, direct-scanout-own-card.patch and
-  short-time-slice.patch, and close-snapshot-before-unmap.patch, a part of Hyprland's
-  own commit cdf50901 after the release, by packaging/hyprland.
-- Qt SVG (https://code.qt.io/cgit/qt/qtsvg.git, LGPL-3.0-only or GPL-3.0-only), from its
-  release tarball, with Nova's patch packaging/qt6-svg/untrusted-files.patch, after Arch
-  Linux's packaging of it (0BSD), by packaging/qt6-svg.
-- Quickshell (https://git.outfoxxed.me/quickshell/quickshell, LGPL-3.0-only), from its
-  release tag, with Nova's patches packaging/quickshell/updates-on-stale-request.patch,
-  desktop-entry-watch.patch and pixel-data-sizes.patch, after Arch Linux's packaging
-  of it (0BSD), by packaging/quickshell.
-- cmatrix (https://github.com/abishekvashok/cmatrix, GPL-3.0-or-later), from upstream's
-  commit 5c082c6, unmodified, by packaging/cmatrix.
-- limine-entry-tool and limine-snapper-sync (https://gitlab.com/Zesko/limine-entry-tool,
-  https://gitlab.com/Zesko/limine-snapper-sync, GPL-3.0), from the commits of their tags,
-  compiled with GraalVM Community Edition's native-image, by packaging/limine-entry-tool
-  and packaging/limine-snapper-sync; limine-snapper-sync unmodified, limine-entry-tool
-  with Nova's patch packaging/limine-entry-tool/parallel-uki.patch. Its
-  limine-mkinitcpio-install, unmodified, at the commit that packaging pins, is also in
-  this repository as a test's fixture (tests/unit/packaging/fixtures), under its GPL-3.0;
-  the nova package does not carry it.
-
-kernel-modules-hook's two pacman hooks (https://github.com/saber-nyan/kernel-modules-hook,
-Unlicense), as Arch Linux's kernel-modules-hook 0.1.7-3 installs them, unmodified, are in
-this repository as a test's fixture (tests/unit/packaging/fixtures); the nova package
-depends on Arch's package and does not carry them.

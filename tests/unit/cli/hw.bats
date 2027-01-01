@@ -1,16 +1,15 @@
 #!/usr/bin/env bats
 
 # What the helpers read about the machine: whether it is a laptop, its lid
-# shut, a display plugged in, its backlight, its batteries, its model, and
-# which commands are installed. /proc and /sys are directories here, through the NOVA_*_PATH
-# each helper takes.
+# shut, a display plugged in, its batteries, and whether it can hibernate.
+# /proc and /sys are directories here, through the NOVA_*_PATH each helper takes.
 
 load ../test_helper
 
 setup() {
   setup_scratch
-  export NOVA_LID_PATH="$SCRATCH/lid" NOVA_DMI_PATH="$SCRATCH/dmi" NOVA_DRM_PATH="$SCRATCH/drm" NOVA_BACKLIGHT_PATH="$SCRATCH/backlight"
-  mkdir -p "$NOVA_DMI_PATH" "$NOVA_DRM_PATH" "$NOVA_BACKLIGHT_PATH"
+  export NOVA_LID_PATH="$SCRATCH/lid" NOVA_DMI_PATH="$SCRATCH/dmi" NOVA_DRM_PATH="$SCRATCH/drm"
+  mkdir -p "$NOVA_DMI_PATH" "$NOVA_DRM_PATH"
   export PATH="$REPO_ROOT/src/cli/bin:/usr/bin"
 }
 
@@ -45,14 +44,6 @@ connector() {
   fails nova-hw-laptop-closed
   lid closed
   nova-hw-laptop-closed
-}
-
-@test "laptop open: no lid shut, and a computer without one counts as open" {
-  nova-hw-laptop-open
-  lid open
-  nova-hw-laptop-open
-  lid closed
-  fails nova-hw-laptop-open
 }
 
 @test "external monitors: a connected connector that is not the panel, nor amdgpu's writeback" {
@@ -113,17 +104,6 @@ connector() {
   fails nova-hw-clamshell
 }
 
-@test "display: the GPU's backlight before the firmware's, and any before none" {
-  run nova-hw-display
-  [ "$status" -eq 1 ]
-  mkdir "$NOVA_BACKLIGHT_PATH/acpi_video0" "$NOVA_BACKLIGHT_PATH/aaa"
-  [ "$(nova-hw-display)" = acpi_video0 ]
-  mkdir "$NOVA_BACKLIGHT_PATH/intel_backlight"
-  [ "$(nova-hw-display)" = intel_backlight ]
-  mkdir "$NOVA_BACKLIGHT_PATH/amdgpu_bl1"
-  [ "$(nova-hw-display)" = amdgpu_bl1 ]
-}
-
 @test "battery: each of the computer's own, whatever its firmware calls it, and no mouse's" {
   export NOVA_POWER_SUPPLY="$SCRATCH/power_supply"
   write_file "$NOVA_POWER_SUPPLY/AC/type" Mains
@@ -145,16 +125,6 @@ connector() {
   write_file "$NOVA_POWER_SUPPLY/BAT2/present" 0
   write_file "$NOVA_POWER_SUPPLY/BAT0/present" 1
   [ "$(nova-hw-battery)" = "$NOVA_POWER_SUPPLY/BAT0"$'\n'"$NOVA_POWER_SUPPLY/BATT"$'\n'"$NOVA_POWER_SUPPLY/CMB0" ]
-}
-
-@test "match: the product name or family, any case" {
-  echo "21DE001AGE" >"$NOVA_DMI_PATH/product_name"
-  echo "ThinkPad P1 Gen 5" >"$NOVA_DMI_PATH/product_family"
-  nova-hw-match "thinkpad p1"
-  nova-hw-match 21de
-  fails nova-hw-match "legion"
-  run nova-hw-match
-  [ "$status" -eq 2 ]
 }
 
 @test "hibernation: now only when logind says yes; supported while a program holds sleep off or a password is asked" {

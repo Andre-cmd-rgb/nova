@@ -66,6 +66,7 @@ nova theme set my-theme      # again after each change
 Colours are written `"#rrggbb"`, and `mode` is `"light"` or `"dark"`. A wallpaper in the theme's own colours, drawn at the size of your screen:
 
 ```sh
+mkdir -p ~/Pictures/Wallpapers
 nova theme wallpaper ~/.config/nova/themes/my-theme/colors.toml ~/Pictures/Wallpapers/my-theme.jpg 2560x1600
 ```
 
