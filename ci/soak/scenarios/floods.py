@@ -7,7 +7,8 @@ import time
 
 from desktop import HERE, PERSON, files_open, heap, made_of, pss, run, wait
 
-from . import close_all, panels, plug, scenario, unplug
+from . import close_all, panels, plug, press, scenario, unplug
+from .failures import STAND_INS, all_gone, all_there
 from .lock import SLEEP, asleep, held, secure, suspend, unlock
 from .screens import GONE
 
@@ -101,7 +102,7 @@ def players(desk, trial):
     pulse = Pulse(desk)
     apps = [desk.start("python3", HERE + "/flood.py", "player", kind, 15) for kind in ("fine", "hang", "nonsense", "restless")]
     for _ in trial.rounds(12, 20):
-        desk.hypr(f"/dispatch hl.dsp.global(\"nova:media-{trial.random.choice(['play-pause', 'next', 'previous', 'next-player'])}\")")
+        press(desk, "media-" + trial.random.choice(["play-pause", "next", "previous", "next-player"]))
         desk.ipc("shell", "toggle", "nova.audio", "{}")
         time.sleep(0.8)
     trial.picture(desk, "players")
@@ -205,7 +206,7 @@ def apps(desk, trial):
     trial.note(f"once a window was closed: {heap(desk.shell(), give_back=True).get('allocated', 0):.0f} in use; {made_of(desk.shell())}")
 
 
-@scenario("three weeks without a restart", allow=[*GONE, *SLEEP, BAD, r"[Tt]ime has been changed|[Cc]lock"], warm=True, login={}, grows=130)
+@scenario("three weeks without a restart", allow=[*GONE, *SLEEP, *STAND_INS, BAD, r"[Tt]ime has been changed|[Cc]lock"], warm=True, login={}, prepare=all_there, restore=all_gone, grows=130)
 def weeks(desk, trial):
     """A day each round: a night asleep, the lock opened, a screen on the desk
     and off it, apps updated, messages, copies, and some windows opened and
@@ -248,7 +249,7 @@ def weeks(desk, trial):
                 slowest = max(slowest, desk.took)
             for number in range(5):
                 desk.copy(f"copied on day {day}, {number} {'x' * 2000}".encode())
-            for plugin, payload in trial.random.sample(panels(), 5):
+            for plugin, payload in trial.random.sample(panels(desk), 5):
                 desk.ipc("shell", "summon", plugin, payload)
                 time.sleep(0.3)
                 desk.ipc("shell", "hide", plugin)

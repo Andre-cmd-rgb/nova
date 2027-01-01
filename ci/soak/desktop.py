@@ -50,7 +50,8 @@ FOLLOWS = r"DropdownPopup\.qml.*of null|another process than before|does not ans
 # What Qt says of a panel closed while it was still being built: it gave up, as
 # it was asked to. Its line "Cannot create delegate" comes just before, and is a
 # fault with any other reason after it.
-LET_GO = "Object or context destroyed during incubation"
+# A field of its has no caret then either.
+LET_GO = re.compile(r"destroyed during incubation|create a component in an invalid context|Could not load cursor delegate")
 
 # What others start for the login and keep, whatever Nova does.
 STAYS = r"systemd|\(sd-pam\)|dbus|pipewire|wireplumber|gnome-keyring|ksecretd|gvfs|dconf|at-spi|xdg-(document|permission)"
@@ -480,7 +481,7 @@ class Watch:
         lines = [f"{who}: {words.strip()[:300]}" for who, priority, words in desktop.journal(self.mark)
                  if priority <= 4 and not any(pattern.search(f"{who}: {words}") for pattern in self.allow)]
         said = collections.Counter(line for line, after in zip(lines, [*lines[1:], ""])
-                                   if LET_GO not in line and not (line.endswith("Cannot create delegate") and LET_GO in after))
+                                   if not LET_GO.search(line) and not (line.endswith("Cannot create delegate") and LET_GO.search(after)))
         for words, count in said.most_common(25):
             wrong.append(f"in the log{f', {count} times' if count > 1 else ''}: {words}")
         numbers = f"shell {self.before['memory']:.0f} → {now['memory']:.0f} MB, {self.before['files']} → {now['files']} files, answers in {slowest:.0f} ms"
