@@ -152,7 +152,10 @@ def an_app(vm):
     vm.type(PASSWORD + "\n")
     time.sleep(6)
     vm.shot("an app on its way")
-    vm.wait("pacman -Q vlc && ! pgrep -x pacman", 240, "VLC")
+    try:
+        vm.wait("pacman -Q vlc && ! pgrep -x pacman", 240, "VLC")
+    except Failed as late:
+        raise Failed(f"{late}; its job says: " + vm.run("tail -qn 8 /run/user/*/nova/apps/*.log", check=False))
     time.sleep(3)
     vm.shot("an app that arrived")
     close_all(vm)
@@ -200,8 +203,13 @@ def files(vm):
     vm.click_on("Harbour.jpg", button="right")
     time.sleep(1)
     vm.shot("right click on a picture")
-    vm.key("escape")
-    vm.key("escape")
+    vm.click_on("Set as Background")
+    time.sleep(1.5)
+    vm.shot("files asks for the background")
+    vm.click_on("Set Background")
+    time.sleep(3)
+    vm.shot("a picture of one's own in the background")
+    vm.check("a picture can be made the background in Files", "" if "arbour" in (now := vm.me("readlink -f ~/.local/state/nova/current/background")) else f"it is {now}")
     menu(vm, "boarding", "a file found in the menu")
     time.sleep(4)
     vm.shot("a pdf opened")
@@ -210,14 +218,13 @@ def files(vm):
     menu(vm, "harbour.jpg")
     time.sleep(4)
     vm.shot("a picture opened")
-    close_all(vm)
-    menu(vm, "packing list")
-    time.sleep(4)
-    vm.shot("a text opened")
 
 
 def copy_and_paste(vm):
-    """From the text that is open into a terminal, and a picture of the screen."""
+    """From a text into a terminal, and a picture of the screen."""
+    menu(vm, "packing list")
+    time.sleep(4)
+    vm.shot("a text opened")
     vm.key("ctrl+a", 0.3)
     vm.press("Copy", 0.5)
     vm.press("Terminal", 2)
@@ -284,7 +291,7 @@ def call(vm):
     time.sleep(2)
     vm.key("enter", 3)
     vm.shot("the browser asks for the camera")
-    vm.click_on("Allow")
+    vm.click_on("Allow", beside="Block")
     time.sleep(4)
     vm.shot("in a call")
     vm.click_on("Present the screen")
@@ -309,7 +316,7 @@ def update(vm):
     time.sleep(15)
     vm.shot("an update is there")
     vm.check("updates can be looked for", vm.me("nova-update-check --json 2>&1 >/dev/null; jq -r '.error // empty' ~/.local/state/nova/updates.json", timeout=240, check=False))
-    vm.click_on("Update Now")
+    vm.click(*(vm.find("Update Now") or (1321, 391)))
     time.sleep(3)
     vm.shot("the update asks")
     vm.type(PASSWORD + "\n")
@@ -350,6 +357,8 @@ def first_hour(vm):
             vm.check(f"{name}: a person gets through", f"{type(error).__name__}: {error}")
         close_all(vm)
         if step is wifi:
+            # The café is left: its router has one address for every name.
+            vm.run("pkill hostapd")
             vm.cable(True)
             vm.wait("curl -sfo /dev/null https://cachyos.org", 60, "a network")
         vm.well(f"after {name}")
