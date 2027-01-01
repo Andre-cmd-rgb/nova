@@ -21,11 +21,12 @@ import time
 import computer
 import login
 import scenes
-from computer import PASSWORD, USER
+from computer import PASSWORD, USER, differ
 
 
 # The tour
 
+LOCKED, UNLOCKED = (f"test \"$(/run/vm/as nova-shell lock state)\" = {state}" for state in ("secure", "unlocked"))
 PANELS = ["Sound panel", "Bluetooth panel", "Network panel", "Power panel", "Display panel", "Calendar", "Weather", "Emoji", "Clipboard history"]
 
 
@@ -84,6 +85,7 @@ def tour(vm):
         vm.press(name)
         vm.shows(name, empty)
         vm.key("escape")
+        close_all(vm)  # the display's key opens Settings where the bar has no widget for it
     vm.press("Search keyboard shortcuts", 0.5)
     vm.shows("keyboard shortcuts", empty)
     vm.key("escape")
@@ -126,8 +128,8 @@ def tour(vm):
     vm.well("after the tour")
 
     vm.press("Lock screen")
-    vm.wait("test \"$(/run/vm/as nova-shell lock state)\" = secure", 10, "the lock")
-    vm.shot("locked")
+    vm.wait(LOCKED, 10, "the lock")
+    locked = vm.shot("locked")
     vm.type("wrong\n")
     time.sleep(3)
     vm.shot("a wrong password")
@@ -135,18 +137,36 @@ def tour(vm):
     vm.type(PASSWORD)
     vm.shot("a password being typed", still=False)
     vm.key("enter")
-    vm.wait("test \"$(/run/vm/as nova-shell lock state)\" = unlocked", 10, "the desktop after the right password")
+    vm.wait(UNLOCKED, 10, "the desktop after the right password")
     vm.shot("unlocked")
 
     vm.press("System menu")
     vm.shot("system menu")
-    vm.key("escape")
+    sleep(vm, locked)
     vm.well("before logging out")
     vm.log_out()
     vm.shot("login screen again")
     vm.log_in()
     vm.shot("desktop again")
     vm.well("after logging in again")
+
+
+def sleep(vm, locked):
+    """Suspend, from the open System menu. A virtual graphics card does not come
+    back from a real sleep, so the kernel rehearses it: every program is stopped
+    for five seconds, and what the screen shows then is what it wakes up to."""
+    vm.run("echo freezer >/sys/power/pm_test")
+    vm.type("suspend")
+    vm.shot("suspend in the menu")
+    vm.key("enter")
+    time.sleep(4)
+    asleep = vm.shot("asleep", still=False)
+    vm.wait("journalctl -kb --no-pager | grep -q 'PM: suspend exit'", 40, "the computer to wake")
+    vm.check("asleep, it is locked", "" if differ(locked, asleep) < 100000 else "the screen shows something other than the lock")
+    vm.check("awake again, it is locked", "" if vm.ok(LOCKED) else "it is open")
+    vm.shot("awake")
+    vm.type(PASSWORD + "\n")
+    vm.wait(UNLOCKED, 10, "the desktop after the password")
 
 
 # Beside another desktop
@@ -189,6 +209,8 @@ def beside(vm, session, name, log_out):
     kept = [rf"^/home/{USER}/\.(config|local/state|local/share)/nova(/|$)"]  # nova remove says it leaves these
     vm.compare(f"{name} after Nova was used", before_home(before), before_home(vm.state("computer")), kept, includes=True)
 
+    if name == "Hyprland":
+        login_screen(vm)
     vm.console("nova remove --yes")
     time.sleep(2)
     vm.type(PASSWORD + "\n")
@@ -198,6 +220,22 @@ def beside(vm, session, name, log_out):
     vm.compare("after nova remove", before, vm.state("computer"), kept)
     vm.reboot()
     other_desktop(vm, session, name, log_out)
+
+
+def login_screen(vm):
+    """Nova's own in place of the one there was, and left on: taking Nova off has to bring the other one back."""
+    done = vm.console("nova login on")
+    time.sleep(2)
+    vm.type(PASSWORD + "\n")
+    vm.wait(f"test -s {done}", 30, "the end of nova login on")
+    vm.check("nova login on", "" if vm.login_screen() == "nova-login" else vm.login_screen())
+    vm.reboot()
+    vm.log_in(picture="Nova's login screen")
+    vm.shot("Nova from its own login screen")
+    vm.log_out()
+    vm.log_in()
+    vm.well("through Nova's login screen")
+    vm.log_out()
 
 
 def before_home(state):

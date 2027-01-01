@@ -35,10 +35,9 @@ HYPRLAND_NOISE = re.compile(r"Wayland backend cannot start|backend \(wayland\) c
 # What does not hold yet, and whose it is to mend: told, but no failure. A line
 # goes when its area has landed.
 KNOWN = [(re.compile(pattern), whose) for pattern, whose in [
-    (r"^monospace is Noto", "cli or session: Nova installs JetBrains Mono, and nothing makes it the session's monospace until nova-font-set is run"),
-    (r"^The bar and the menus may crash: ", "doctor: said of CachyOS's newest Quickshell and Qt, where no update can bring the two together"),
-    (r"^Display panel: its key changes nothing", "bar: Super+Ctrl+D does nothing, and says nothing, where no screen's brightness can be changed"),
-    (r"/\.(config|local/state)/nova-batterylife(/|$)", "shell-core: src/shell/Commons/Charge.qml still makes it, beside Nova's own folders, where nova remove leaves it"),
+    (r"^monospace is Noto", "session: mended on n2/all/vmtest-fixes"),
+    (r"^The bar and the menus may crash: ", "update: mended on n2/all/vmtest-fixes"),
+    (r"/\.(config|local/state)/nova-batterylife(/|$)", "shell-core: mended on its branch"),
 ]]
 
 # Files that change on a computer without Nova's doing, each with why.
@@ -66,6 +65,12 @@ HOME_LIVES = [(re.compile(rf"^/home/{USER}/" + pattern), why) for pattern, why i
     (r"\.local/share/(kwalletd|kactivitymanagerd)(/|$)|\.local/state/(UserFeedback.*|.*staterc)$", "Plasma's memory"),
     (r"\.local/share/(keyrings|recently-used\.xbel|gvfs-metadata)(/|$)", "programs' own"),
 ]]
+
+
+def differ(one, other):
+    """How many pixels of two pictures are not alike."""
+    told = subprocess.run(["compare", "-metric", "AE", "-fuzz", "5%", one, other, "null:"], capture_output=True, text=True).stderr
+    return float(re.match(r"[\d.e+]+", told)[0])
 
 
 class Computer(VM):
@@ -211,9 +216,8 @@ class Computer(VM):
 
     def shows(self, what, without):
         """A picture of something, and that it is on the screen at all: what the picture `without` does not have."""
-        told = subprocess.run(["compare", "-metric", "AE", "-fuzz", "5%", without, self.shot(what), "null:"], capture_output=True, text=True).stderr
         # The clock and the pointer are some hundred pixels.
-        self.check(f"{what}: it opens", "" if float(re.match(r"[\d.e+]+", told)[0]) > 5000 else f"{what}: its key changes nothing on the screen")
+        self.check(f"{what}: it opens", "" if differ(without, self.shot(what)) > 5000 else f"{what}: its key changes nothing on the screen")
 
     # Is all well?
 
