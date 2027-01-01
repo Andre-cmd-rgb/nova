@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""How Nova moves: a computer (computer.py) is used as a person would, and the
+kernel says when each picture of it went to the display. For each thing done:
+how long until something is seen, how long until all is still again, and how
+many pictures that took.
+
+  ci/perf/motion <folder>         writes motion.md and motion.json there, and
+                                  fails if something moves too long (SOON)
+  ci/perf/motion <folder> film    and a strip of pictures of each, ten times as slow
+
+The runner draws on its processor: what a picture costs it says nothing of a
+GPU, and there are fewer of them. When the last one comes is the same.
+"""
+import json
+import os
+import pathlib
+import re
+import statistics
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import fcntl  # noqa: E402
+import computer as base  # noqa: E402
+from computer import Computer  # noqa: E402
+
+TRACING = pathlib.Path("/sys/kernel/tracing")
+SLOW = 10
+# What no app, file or password is waited for in: all of it is still again this
+# many ms after the key. 250 of them move; a runner has no GPU to draw them.
+SOON = 700
+AT_ONCE = {
+    "windows swap", "a window floats", "a window tiles again", "a window takes the full screen", "a window leaves the full screen",
+    "a window closes", "workspace 2 by key", "workspace 1 by click", "workspace 2 by click", "a swipe let go at a fifth",
+    "the menu opens", "the menu closes", "a panel opens", "another panel takes its place", "a panel closes",
+    "a notification comes", "another one comes", "a notification is dismissed", "the last one is dismissed", "the bar hides", "the bar shows",
+}
+base.KEYS |= {"return": 28, "f": 33, "t": 20, "s": 31, "left": 105, "right": 106, "1": 2, "2": 3, "3": 4, "comma": 51, "n": 49, "l": 38}
+
+
+class Flips:
+    """The moments a picture went to a display."""
+
+    def __init__(self):
+        self.dir = TRACING / "instances/motion"
+        self.dir.mkdir(exist_ok=True)
+        (self.dir / "trace_clock").write_text("mono")
+        event = self.dir / "events/drm/drm_vblank_event_delivered"
+        # The runner's own console blinks its cursor: pictures no program asked for.
+        (event / "filter").write_text("file != 0")
+        (event / "enable").write_text("1")
+        (self.dir / "tracing_on").write_text("1")
+
+    def since(self, moment, screen=None):
+        text = (self.dir / "trace").read_text(errors="replace")
+        found = re.findall(r" ([\d.]+): drm_vblank_event_delivered:.* crtc=(\d+)", text)
+        return [float(at) for at, crtc in found if float(at) >= moment and screen in (None, int(crtc))]
+
+    def clear(self):
+        (self.dir / "trace").write_text("")
+
+
+class Touchpad:
+    """Three fingers on a touchpad of the kernel's own, 110 by 60 mm."""
+
+    def __init__(self):
+        self.file = os.open("/dev/uinput", os.O_WRONLY)
+        for kind in (1, 3):
+            fcntl.ioctl(self.file, 0x40045564, kind)
+        for key in (0x110, 0x145, 0x14A, 0x14D, 0x14E):
+            fcntl.ioctl(self.file, 0x40045565, key)
+        for prop in (0, 2):  # a pointer, a pad that clicks
+            fcntl.ioctl(self.file, 0x4004556E, prop)
+        for code, most, per_mm in ((0, 2200, 20), (1, 1200, 20), (0x2F, 4, 0), (0x35, 2200, 20), (0x36, 1200, 20), (0x39, 65535, 0)):
+            fcntl.ioctl(self.file, 0x40045567, code)
+            fcntl.ioctl(self.file, 0x401C5504, struct.pack("H2x6i", code, 0, 0, most, 0, 0, per_mm))
+        fcntl.ioctl(self.file, 0x405C5503, struct.pack("4H80sI", 0x18, 1, 2, 1, b"motion touchpad", 0))
+        fcntl.ioctl(self.file, 0x5501)
+        sysname = fcntl.ioctl(self.file, 0x8040552C, bytes(64)).rstrip(b"\0").decode()
+        time.sleep(0.5)
+        self.node = "/dev/input/" + next(pathlib.Path(f"/sys/devices/virtual/input/{sysname}").glob("event*")).name
+        self.touch = 0
+
+    def _send(self, *events):
+        os.write(self.file, b"".join(struct.pack("qqHHi", 0, 0, *event) for event in (*events, (0, 0, 0))))
+
+    def _at(self, x, new=None):
+        events = []
+        for finger in range(3):
+            events.append((3, 0x2F, finger))
+            if new is not None:
+                events.append((3, 0x39, new + finger))
+            events += [(3, 0x35, int(20 * (x + 18 * finger))), (3, 0x36, 600)]
+        return [*events, (3, 0, int(20 * x)), (3, 1, 600)]
+
+    def swipe(self, mm, seconds, hold=0.0, from_mm=45):
+        """Moves three fingers <mm> to the right; gives the moment they were lifted."""
+        self.touch += 10
+        self._send(*self._at(from_mm, self.touch), (1, 0x14A, 1), (1, 0x14E, 1))
+        time.sleep(0.05)
+        steps = max(2, int(seconds * 125))
+        for step in range(1, steps + 1):
+            self._send(*self._at(from_mm + mm * step / steps))
+            time.sleep(seconds / steps)
+        end = time.monotonic() + hold
+        while time.monotonic() < end:  # held fingers are never quite still
+            self._send(*self._at(from_mm + mm + 0.05 * (int(time.monotonic() * 50) % 2)))
+            time.sleep(0.02)
+        lifted = time.monotonic()
+        self._send(*[event for finger in range(3) for event in ((3, 0x2F, finger), (3, 0x39, -1))], (1, 0x14A, 0), (1, 0x14E, 0))
+        return lifted
+
+
+class Motion(Computer):
+    screens = 2
+
+    def __init__(self, name):
+        super().__init__(name)
+        self.pad = Touchpad()
+        self.inputs = [self.pad.node]
+        self.flips = Flips()
+        self.rows = []
+        self.shots = 0
+
+    def press(self, chord):
+        return self.keyboard.press(chord)
+
+    def lua(self, code):
+        """Runs Lua in Hyprland, and gives the moment."""
+        link = base.connect(self.hypr, ".socket.sock")
+        moment = time.monotonic()
+        link.sendall(f"/eval {code}".encode())
+        answer = link.recv(1000).decode()
+        if answer != "ok":
+            raise RuntimeError(f"{code}: {answer}")
+        return moment
+
+    def still(self, quiet=0.6, most=8):
+        """Until no picture has come for <quiet> seconds."""
+        end = time.monotonic() + most
+        while time.monotonic() < end:
+            time.sleep(0.05)
+            last = self.flips.since(0)[-1:] or [0]
+            if time.monotonic() - last[0] > quiet:
+                return True
+        return False
+
+    def time(self, name, do, most=8, screen=0):
+        self.still(most=most)
+        self.flips.clear()
+        since = do()
+        time.sleep(0.3)
+        settled = self.still(0.7, most)
+        flips = [round((at - since) * 1000, 1) for at in self.flips.since(since, screen)]
+        gaps = [b - a for a, b in zip(flips, flips[1:])] or [0]
+        row = {"what": name, "first": flips[0] if flips else None, "last": flips[-1] if flips else None, "pictures": len(flips),
+               "usual": round(statistics.median(gaps), 1), "gap": round(max(gaps), 1), "settled": settled, "at": flips}
+        self.rows.append(row)
+        print(name, {key: value for key, value in row.items() if key != "what"}, flush=True)
+
+    def film(self, out, name, do, seconds, pictures=8):
+        """A strip of <pictures> pictures, over <seconds> of the slowed time."""
+        self.still(most=12)
+        moments, shots = [], []
+
+        def shoot(at):
+            time.sleep(max(0, at - time.monotonic()))
+            moments.append(time.monotonic())
+            self.shots += 1
+            # Each its own file, left there: one taken away out here is half gone in there.
+            shot = subprocess.run(self._as_user(f"timeout 8 grim -o {self.names_of_screens[0]} -s 0.625 film-{self.shots}.png"), capture_output=True, text=True)
+            if shot.returncode:
+                print(name, "grim:", shot.stderr.strip(), flush=True)
+            else:
+                shots.append(f"/perf/{self.name}/changes/home/sam/film-{self.shots}.png")
+
+        begun = {}
+        actor = threading.Thread(target=lambda: begun.update(at=do()))
+        actor.start()
+        start = time.monotonic()
+        for number in range(pictures):
+            shoot(start + seconds * (number + 0.4) / pictures)
+        actor.join()
+        made = subprocess.run(["montage", *shots, "-tile", "4x", "-geometry", "960x+4+4", "-background", "#808080",
+                               "-quality", "82", out / f"{name.replace(' ', '-').replace(',', '')}.jpg"], capture_output=True, text=True)
+        if made.returncode:
+            print(name, made.stderr, flush=True)
+        (out / f"{name.replace(' ', '-').replace(',', '')}.txt").write_text(" ".join(f"{(moment - begun['at']) / SLOW * 1000:.0f}" for moment in moments) + " ms\n")
+
+    def slow(self):
+        """All that moves, ten times as slow."""
+        code = self.user("cat /usr/share/nova/default/hypr/look.lua")
+        slower = f"""do
+  local s, curve, animation = {SLOW}, hl.curve, hl.animation
+  hl.curve = function(name, c)
+    if c.type == "spring" then c.stiffness, c.damping = c.stiffness / (s * s), c.damping / s end
+    return curve(name, c)
+  end
+  hl.animation = function(a)
+    if a.speed then a.speed = math.min(100, a.speed * s) end
+    return animation(a)
+  end
+end
+"""
+        self.write("/usr/share/nova/default/hypr/look.lua", slower + code)
+        style = self.user("cat /usr/share/nova/shell/Commons/Style.qml")
+        style = re.sub(r"(readonly property int (?:follow|quick|enter|leave|fade): reduced \? 0 : )(\d+)", lambda m: f"{m[1]}{int(m[2]) * SLOW}", style)
+        self.write("/usr/share/nova/shell/Commons/Style.qml", style)
+        self.user("hyprctl reload; nova-restart-shell")
+        time.sleep(6)
+        self.still()
+
+    def second(self, on):
+        """The second display, off or beside the first, with the keyboard on it."""
+        first, other = self.names_of_screens
+        size = 'mode = "2560x1440@100", position = "1536x0", scale = 1' if on else "disabled = true"
+        self.write("/home/sam/.config/nova/hypr/monitors.lua",
+                   f'hl.monitor({{ output = "{first}", mode = "1920x1200@60", position = "0x0", scale = 1.25 }})\n'
+                   f'hl.monitor({{ output = "{other}", {size} }})\n')
+        self.user("hyprctl reload")
+        time.sleep(4)
+        print([(screen["name"], screen["refreshRate"], screen["width"], screen["x"]) for screen in json.loads(self.user("hyprctl monitors -j"))], flush=True)
+        self.lua(f'hl.dispatch(hl.dsp.focus({{ monitor = "{other if on else first}" }}))')
+        self.still()
+
+    def write(self, path, text):
+        done = subprocess.run(self._enter("tee", path), input=text, capture_output=True, text=True)
+        if done.returncode:
+            raise RuntimeError(done.stderr)
+
+
+def scenes(c):
+    """What is done, in order: (name, how, seconds of film in the slowed time or 0)."""
+    go = lambda number: c.lua(f'hl.dispatch(hl.dsp.focus({{ workspace = "{number}" }}))')  # as a click in the bar
+    told = lambda command: (time.monotonic(), c.user(command))[0]
+    swiped = lambda mm, seconds, hold=0.0, at=45: c.pad.swipe(mm, seconds, hold, at)
+    return [
+        ("a terminal opens", lambda: c.press("super+return"), 5),
+        ("a second terminal opens", lambda: c.press("super+return"), 5),
+        ("a third terminal opens", lambda: c.press("super+return"), 5),
+        ("windows swap", lambda: c.press("super+shift+left"), 5),
+        ("a window floats", lambda: c.press("super+t"), 5),
+        ("a window tiles again", lambda: c.press("super+t"), 5),
+        ("a window takes the full screen", lambda: c.press("super+f"), 5),
+        ("a window leaves the full screen", lambda: c.press("super+f"), 5),
+        ("a window closes", lambda: c.press("super+w"), 5),
+        ("workspace 2 by key", lambda: c.press("super+2"), 0),
+        ("Settings opens", lambda: c.run("nova-settings"), 5),
+        ("workspace 1 by click", lambda: go(1), 6),
+        ("workspace 2 by click", lambda: go(2), 0),
+        ("workspace 1 by a swipe", lambda: swiped(35, 0.25, 0, 20), 6),
+        ("workspace 2 by a flick", lambda: swiped(-20, 0.08, 0, 50), 6),
+        ("a swipe let go at a fifth", lambda: swiped(6, 0.3, 0.1, 20), 6),
+        ("Settings closes", lambda: c.press("super+w"), 4),
+        ("the scratchpad comes", lambda: (c.press("super+1"), time.sleep(0.5), c.press("super+alt+s"), time.sleep(0.5), c.press("super+s"))[-1], 5),
+        ("the scratchpad goes", lambda: c.press("super+s"), 5),
+        ("the menu opens", lambda: c.press("super+space"), 3),
+        ("the menu closes", lambda: c.press("escape"), 3),
+        ("a panel opens", lambda: c.press("super+ctrl+p"), 4),
+        ("another panel takes its place", lambda: c.press("super+ctrl+w"), 4),
+        ("a panel closes", lambda: c.press("escape"), 3),
+        ("a notification comes", lambda: told("notify-send -t 20000 'Lunch with Mira' 'At 13:00, at the harbour'"), 4),
+        ("another one comes", lambda: told("notify-send -t 20000 -a Files 'The copy is done' '24 photos are in Pictures'"), 4),
+        ("a notification is dismissed", lambda: c.press("super+comma"), 4),
+        ("the last one is dismissed", lambda: c.press("super+comma"), 4),
+        ("the volume display comes and goes", lambda: told("nova-osd -i volume -p 40 -d 600"), 0),
+        ("the bar hides", lambda: c.press("super+shift+space"), 5),
+        ("the bar shows", lambda: c.press("super+shift+space"), 5),
+        ("the theme changes", lambda: c.run("nova theme set catppuccin-latte"), 8),
+        ("the theme changes back", lambda: c.run("nova theme set tokyo-night"), 8),
+        ("the background changes", lambda: c.run("nova theme bg next"), 8),
+        ("the lock comes", lambda: c.run("nova-system-lock"), 5),
+        ("the lock opens", lambda: (time.sleep(1), c.type("lantern"), time.sleep(0.3), c.press("enter"))[-1], 6),
+    ]
+
+
+def reduced(c):
+    """What still takes time with reduced motion."""
+    go = lambda number: c.lua(f'hl.dispatch(hl.dsp.focus({{ workspace = "{number}" }}))')
+    return [
+        ("a terminal opens, reduced", lambda: c.press("super+return")),
+        ("windows swap, reduced", lambda: c.press("super+shift+left")),
+        ("workspace 3 by click, reduced", lambda: go(3)),
+        ("workspace 1 by click, reduced", lambda: go(1)),
+        ("a panel opens, reduced", lambda: c.press("super+ctrl+p")),
+        ("a panel closes, reduced", lambda: c.press("escape")),
+        ("the theme changes, reduced", lambda: c.run("nova theme set catppuccin-latte")),
+        ("the theme changes back, reduced", lambda: c.run("nova theme set tokyo-night")),
+    ]
+
+
+def beside(c):
+    """The same on a second, larger and faster display."""
+    return [
+        ("a terminal opens beside", lambda: c.press("super+return")),
+        ("a second terminal opens beside", lambda: c.press("super+return")),
+        ("windows swap beside", lambda: c.press("super+shift+left")),
+        ("a panel opens beside", lambda: c.press("super+ctrl+p")),
+        ("a panel closes beside", lambda: c.press("escape")),
+        ("the menu opens beside", lambda: c.press("super+space")),
+        ("the menu closes beside", lambda: c.press("escape")),
+        ("the theme changes beside", lambda: c.run("nova theme set catppuccin-latte")),
+        ("the theme changes back beside", lambda: c.run("nova theme set tokyo-night")),
+    ]
+
+
+def main(out, film=False):
+    out = pathlib.Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    # Nova's terminals open through it; it is in the AUR alone.
+    terminal = pathlib.Path("/usr/bin/xdg-terminal-exec")
+    if not terminal.exists():
+        terminal.write_text('#!/bin/sh\nexec foot --working-directory="${1#--dir=}"\n')
+        terminal.chmod(0o755)
+    c = Motion("motion")
+    letters = {"a": 30, "e": 18, "l": 38, "n": 49, "r": 19, "t": 20}
+    base.KEYS |= letters
+    c.type = lambda word: [c.press(letter) for letter in word]
+    c.start()
+    try:
+        c.settle()
+        c.names_of_screens = [screen["name"] for screen in json.loads(c.user("hyprctl monitors all -j"))]
+        c.second(False)
+
+        def measure(name, do, screen=0):
+            try:
+                c.time(name, do, screen=screen)
+            except Exception as error:  # the others are still worth having
+                print(f"::error::{name}: {error}", flush=True)
+
+        for name, do, _ in scenes(c):
+            measure(name, do)
+        c.still()
+        c.flips.clear()
+        time.sleep(10)
+        rest = len(c.flips.since(0))
+        print("pictures in ten seconds at rest:", rest, flush=True)
+        c.user("nova-hyprland-toggle reduce-motion on")
+        time.sleep(1)
+        for name, do in reduced(c):
+            measure(name, do)
+        c.user("nova-hyprland-toggle reduce-motion off")
+        c.second(True)
+        for name, do in beside(c):
+            measure(name, do, 1)
+        c.shot(out / "beside.png")
+        lines = ["| | seen after, ms | still after, ms | pictures | usual gap, ms | longest gap, ms |", "|---|---|---|---|---|---|"]
+        lines += [f"| {row['what']} | {row['first']} | {row['last']}{'' if row['settled'] else ', never still'} | {row['pictures']} | {row['usual']} | {row['gap']} |" for row in c.rows]
+        (out / "motion.md").write_text("\n".join(lines) + "\n")
+        (out / "motion.json").write_text(json.dumps(c.rows, indent=1))
+        with open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a") as shown:
+            shown.write("\n".join(lines) + "\n")
+        wrong = [f"{row['what']}: still moving after {row['last']} ms, and {SOON} is the most" for row in c.rows
+                 if row["what"] in AT_ONCE and not (row["settled"] and row["last"] and row["last"] <= SOON)]
+        wrong += [f"{name}: not measured" for name in sorted(AT_ONCE - {row["what"] for row in c.rows})]
+        # A new minute is one.
+        if rest > 2:
+            wrong.append(f"{rest} pictures in ten seconds in which nothing was done")
+        for line in wrong:
+            print(f"::error::{line}", flush=True)
+        if film:
+            c.second(False)
+            c.slow()
+            for name, do, seconds in scenes(c):
+                try:
+                    if seconds:
+                        c.film(out, name, do, seconds)
+                    else:
+                        do()
+                        time.sleep(1)
+                except Exception as error:
+                    print(f"::error::film of {name}: {error}", flush=True)
+    finally:
+        c.save(out)
+    sys.exit(1 if wrong else 0)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    main(sys.argv[1], "film" in sys.argv[2:])

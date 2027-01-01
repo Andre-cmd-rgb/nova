@@ -205,6 +205,8 @@ Item {
       width: Math.min(Style.space(360), parent.width / 2)
       height: parent.height
       model: rows
+      // As the menu's list (MenuWindow.qml).
+      currentIndex: -1
       clip: true
       spacing: picker.look.rowGap
       boundsBehavior: Flickable.StopAtBounds

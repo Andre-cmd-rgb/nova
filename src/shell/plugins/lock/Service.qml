@@ -89,6 +89,7 @@ Item {
   function unlock() {
     if (!locked || leaving) return
     const unseen = darkened
+    picture = surfaces.length > 0 && !unseen ? surfaces[0].picture : ""
     leaving = true
     light()
     dark.stop()
@@ -158,7 +159,11 @@ Item {
         function onDarkenedChanged() { surface.darkened = service.darkened }
       }
 
+      // The picture on it, "" without one.
+      readonly property alias picture: view.found
+
       LockView {
+        id: view
         anchors.fill: parent
         backdrop: service.backdrop
         name: service.person
@@ -196,6 +201,37 @@ Item {
       }
     }
   }
+
+  // The lock's picture once more, under it while it leaves. Hyprland fades a
+  // layer out as it goes, and would cut from the lock itself to the windows.
+  // Its file is kept here, as the lock's surfaces go before the layer does.
+  property string picture: ""
+  Variants {
+    id: afterimage
+    model: service.leaving && service.picture !== "" ? Quickshell.screens : []
+
+    PanelWindow {
+      required property var modelData
+
+      screen: modelData
+      color: "transparent"
+      anchors { left: true; right: true; top: true; bottom: true }
+      exclusionMode: ExclusionMode.Ignore
+      mask: Region {}
+      WlrLayershell.namespace: "nova-lock-afterimage"
+      WlrLayershell.layer: WlrLayer.Overlay
+      WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+      Image {
+        anchors.fill: parent
+        // picture-paths: nova-theme's backdrop, as LockView's
+        source: Commons.Util.fileUrl(service.picture)
+        fillMode: Image.PreserveAspectCrop
+        cache: false
+      }
+    }
+  }
+  readonly property alias afterimages: afterimage.instances
 
   // What a volume or brightness key set, as the on-screen display is under the
   // lock. A level alone: no program's words come up over it.
