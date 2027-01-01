@@ -37,20 +37,20 @@
   "toggle.caffeine": {"icon": "󰅶", "label": "Caffeine", "aliases": ["keep awake", "no sleep"], "fact": "caffeine", "action": "nova-caffeine toggle"},
   "toggle.notifications": {"icon": "󰂛", "label": "Do Not Disturb", "aliases": ["silence"], "fact": "doNotDisturb", "action": "nova-toggle-notification-silencing"},
   "toggle.nightlight": {"icon": "󰔎", "label": "Night light", "aliases": ["blue light"], "fact": "nightLight", "action": "nova-toggle-nightlight"},
-  "toggle.bar": {"icon": "󰍜", "label": "Bar", "checked": "[[ ! -e \"${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/bar-off\" ]]", "action": "nova-toggle-bar"},
+  "toggle.bar": {"icon": "󰍜", "label": "Show bar", "checked": "[[ ! -e \"${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/bar-off\" ]]", "action": "nova-toggle-bar"},
   "toggle.window-gaps": {"icon": "", "label": "Window gaps", "checked": "! nova-hyprland-toggle-enabled window-no-gaps", "action": "nova-hyprland-window-gaps-toggle"},
   "toggle.laptop-display": {"icon": "󰛧", "label": "Laptop display", "when": "nova-hw-laptop", "once": true, "checked": "! nova-hyprland-toggle-enabled internal-monitor-disable", "action": "nova-hyprland-monitor-internal toggle"},
-  "toggle.touchpad": {"icon": "󰟸", "label": "Use Touchpad", "when": "nova-hw-touchpad", "checked": "[[ ! -s \"${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/hypr/touchpad-disabled-name\" ]]", "action": "nova-toggle-touchpad"},
+  "toggle.touchpad": {"icon": "󰟸", "label": "Use touchpad", "when": "nova-hw-touchpad", "checked": "[[ ! -s \"${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/hypr/touchpad-disabled-name\" ]]", "action": "nova-toggle-touchpad"},
 
   // Style
   "style.theme": {"icon": "󰸌", "label": "Theme", "aliases": ["theme", "themes", "colors"], "action": "nova-theme pick"},
-  "style.background": {"icon": "", "label": "Background", "aliases": ["wallpaper"], "action": "nova-theme bg pick"},
+  "style.background": {"icon": "", "label": "Wallpaper", "aliases": ["background"], "action": "nova-theme bg pick"},
   "style.bar": {"icon": "󰂵", "label": "Transparent bar", "fact": "transparentBar", "action": "nova-bar transparent toggle"},
 
   // System. Each that closes every app asks first: only the row under the
   // question does it, and no search finds that row.
   "system.lock": {"icon": "", "label": "Lock", "action": "nova-system-lock"},
-  "system.suspend": {"icon": "󰒲", "label": "Sleep", "aliases": ["sleep"], "action": "nova-system-sleep"},
+  "system.suspend": {"icon": "󰒲", "label": "Sleep", "aliases": ["suspend"], "action": "nova-system-sleep"},
   "system.hibernate": {"icon": "󰤁", "label": "Hibernate", "when": "nova-hibernation-available", "action": "nova-system-sleep hibernate"},
   "system.logout": {"icon": "󰍃", "label": "Log out", "title": "Log out?", "aliases": ["sign out", "log off"]},
   "system.logout.now": {"icon": "󰍃", "label": "Log out now", "search": false, "action": "nova-system-logout"},

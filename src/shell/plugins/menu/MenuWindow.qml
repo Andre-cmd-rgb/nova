@@ -199,7 +199,7 @@ PanelWindow {
           anchors.fill: parent
           visible: shown.count === 0 && (!window.menu.waiting || window.menu.reading)
           textFormat: Text.PlainText
-          text: window.menu.reading ? "Looking through your files…" : window.menu.typed ? "No matches for “" + window.menu.typed + "”" : "Nothing here yet"
+          text: window.menu.reading ? "Looking through your files…" : window.menu.typed ? "No results for “" + window.menu.typed + "”" : "Nothing here yet"
           color: window.look.quiet
           font.family: window.look.font
           font.pixelSize: Style.font.title
@@ -216,8 +216,8 @@ PanelWindow {
     id: question
     anchors.fill: parent
     asking: window.menu.asking !== null
-    question: "Uninstall " + (window.menu.asking ? window.menu.asking.label : "") + "?"
-    yes: "Uninstall"
+    question: "Remove " + (window.menu.asking ? window.menu.asking.label : "") + "?"
+    yes: "Remove"
     onKept: window.menu.keep()
     onConfirmed: window.menu.uninstall()
   }
