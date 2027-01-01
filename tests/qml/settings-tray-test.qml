@@ -12,6 +12,7 @@ ShellRoot {
   id: test
 
   property Item stage: Item { width: 600 }
+  FloatingWindow { implicitWidth: 600; implicitHeight: 400; Item { id: seen; anchors.fill: parent } }
   property var ran: []
 
   function check(ok, what) {
@@ -100,6 +101,13 @@ ShellRoot {
     toggles()[0].clicked()
     same(test.ran.map(r => r.argv), [["nova-bar", "set", "nova.tray", "hidden", '["telegram"]', "--json"]],
       "Bluetooth's turned on: it is no longer hidden, though its app is not running")
+
+    // Switched, a row is the one it was, and has the keys still.
+    const used = made.createObject(seen, { items: icons, info: {} })
+    const steam = all(used, item => item.label === "Steam" && item.checked !== undefined)[0]
+    steam.forceActiveFocus()
+    used.info = { hiddenTray: ["steam"], hiddenTrayNames: {} }
+    same([steam.activeFocus, steam.checked], [true, false], "a row switched keeps the keys")
 
     const empty = made.createObject(test.stage, { items: [], info: {} })
     check(!empty.visible, "with no icon and none hidden, there is no section")

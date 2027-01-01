@@ -33,14 +33,16 @@ Section {
   }
 
   Repeater {
-    model: root.rows
+    // By id: a row switched stays the row it was, and keeps the keys.
+    model: root.rows.map(row => row.id)
     delegate: Toggle {
-      required property var modelData
+      required property string modelData
+      readonly property var row: root.rows.find(row => row.id === modelData) || ({})
       width: parent.width
-      label: modelData.name
-      detail: modelData.here ? "" : "Not running"
-      checked: !modelData.hidden
-      onClicked: checked ? root.hide(modelData) : root.set("hidden", TrayIcons.show(root.hidden, modelData.id, root.items), "hiddenTray")
+      label: row.name || ""
+      detail: row.here === false ? "Not running" : ""
+      checked: row.hidden === false
+      onClicked: checked ? root.hide(row) : root.set("hidden", TrayIcons.show(root.hidden, modelData, root.items), "hiddenTray")
     }
   }
 }
