@@ -10,7 +10,7 @@ setup() {
   export NOVA_LOGIN_STATE=$SCRATCH/state NOVA_LOGIN_DATA=$SCRATCH/data HOME=$SCRATCH/home
   mkdir -p "$SCRATCH/bin" "$SCRATCH/data"/{wayland-sessions,xsessions} "$NOVA_LOGIN_STATE/people/$(id -un)" "$HOME"
   PATH=$SCRATCH/bin:$PATH
-  stub systemd-cat 'echo "log $2"; shift 2; exec "$@"'
+  stub systemd-cat '(($# > 2)) || exec cat >>"$SCRATCH/journal"; echo "log $2"; shift 2; exec "$@"'
   stub desktop 'printf "%s|" "$SETTING" "$@"'
 }
 
@@ -40,10 +40,13 @@ mine|--a|b c|d  e|" ]
 
 @test "a shell it does not know: what ~/.profile sets" {
   entry wayland-sessions/one "$SCRATCH/bin/desktop a"
-  echo 'export SETTING=plain' >"$HOME/.profile"
+  printf 'echo a greeting\nexport SETTING=plain\n' >"$HOME/.profile"
   SHELL=/bin/dash start wayland-sessions/one
   [ "$output" = "log one
 plain|a|" ]
+  # What a profile prints would show on the console, between the two screens.
+  for ((i = 0; i < 40; i++)); do [[ ! -s $SCRATCH/journal ]] || break; sleep 0.05; done
+  grep -qx 'a greeting' "$SCRATCH/journal"
 }
 
 # fish has settings of its own, and reads none of sh's: both count.
