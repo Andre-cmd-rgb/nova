@@ -11,7 +11,7 @@ This is the contract. Every part follows it, and a change that cannot says why h
    - the session's environment is `/usr/share/uwsm/env-nova`, which uwsm reads for Nova alone;
    - portals are chosen in `nova-portals.conf`; `XDG_CURRENT_DESKTOP` is `Nova:Hyprland`;
    - what a closed lid, the power button or idle time do is held by an inhibitor while a Nova session runs, never written into logind's settings;
-   - no drop-in for another package's unit, no file in `/etc` that another package reads, no masked autostart. What Nova does not want running is not started by Nova's session.
+   - no drop-in for another package's unit, no file in `/etc` that another package reads, no masked autostart. What Nova does not want running is not started by Nova's session. The one exception is in `/run/user`, for the length of a Nova session: `nova-sign-ins.service` adds an option to the apps built on Chromium that start with it, without which they would be signed out in KDE, and takes it back at the end.
 2. **Nova changes no system setting.** No kernel parameters, sysctls, modprobe files, initramfs, boot loader, zram, pacman.conf beyond its own repository, or network settings.
 3. **Everything comes off again.** `nova remove` leaves the computer as it was. Files below `/usr` and `/etc` are pacman's. A file of the user's that Nova has to change is changed through `nova-home` (below), which keeps the original. Nothing is written to a home before the first Nova login.
 4. **Stock packages.** Nova runs on CachyOS's own Hyprland, Quickshell and Qt, unpatched. Where a patch used to help, find another way or do without.

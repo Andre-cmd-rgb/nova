@@ -87,6 +87,14 @@ stub() {
   [[ $(cat "$CALLS") == *'No package owns'* ]]
 }
 
+# The session's copy, with an option for the app's sign-ins (nova-launch).
+@test "the copy a session has of an entry is not taken for the app's own" {
+  write_file "$SCRATCH/run/nova/sign-ins/share/applications/editor.desktop" '[Desktop Entry]'
+  XDG_DATA_DIRS=$SCRATCH/run/nova/sign-ins/share:$XDG_DATA_DIRS run "$remove" editor
+  [ "$status" -eq 0 ]
+  grep -qxF "pacman -Qqo -- $SCRATCH/system/applications/editor.desktop" "$CALLS"
+}
+
 @test "launcher IDs cannot traverse directories and names stay literal" {
   run "$remove" ../editor
   [ "$status" -eq 2 ]
