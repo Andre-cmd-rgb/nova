@@ -60,6 +60,8 @@ pub struct Battery {
     pub cycles: Vec<i64>,
     /// Where charging starts again and where it stops, in percent.
     pub limit: Option<(i64, i64)>,
+    /// A limit of the firmware's own is on, which says no percentage.
+    pub long_life: bool,
     pub plugged: bool,
 }
 
@@ -157,6 +159,10 @@ pub fn read(supply: &Path) -> Option<Battery> {
         })
         .max_by_key(|(_, end)| *end)
         .filter(|(_, end)| (1..100).contains(end));
+    let long_life = own.iter().all(|dir| {
+        let types = text(dir, "charge_types").unwrap_or_default();
+        types.contains("[Long_Life]")
+    });
 
     let gauge = match own[..] {
         [one] => number(one, "capacity"),
@@ -165,7 +171,7 @@ pub fn read(supply: &Path) -> Option<Battery> {
     let mut percent = gauge.unwrap_or((energy * 100 + full / 2) / full);
     // A charger fills a battery and lets it rest until it has lost a few
     // percent: full, to a person, as on the bar (ChargeRule.js).
-    if state == State::Full && plugged && limit.is_none() && percent >= 95 {
+    if state == State::Full && plugged && limit.is_none() && !long_life && percent >= 95 {
         percent = 100;
     }
     Some(Battery {
@@ -181,6 +187,7 @@ pub fn read(supply: &Path) -> Option<Battery> {
             .filter(|n| *n > 0)
             .collect(),
         limit,
+        long_life,
         plugged,
     })
 }
@@ -189,8 +196,11 @@ impl Battery {
     /// Kept from charging by its limit. Firmware says so in three ways: not
     /// charging, full short of full, or charging with nothing flowing in.
     pub fn held(&self) -> bool {
-        let Some((_, end)) = self.limit else {
-            return false;
+        let end = match self.limit {
+            Some((_, end)) => end,
+            // The firmware's own stops between 55 and 80%.
+            None if self.long_life => 55,
+            None => return false,
         };
         self.plugged
             && match self.state {
@@ -322,5 +332,19 @@ pub mod tests {
         );
         let b = read(&root).unwrap();
         assert_eq!((b.percent, b.limit, b.held()), (80, Some((75, 80)), true));
+    }
+
+    #[test]
+    fn an_ideapads_own_limit_holds_it_too() {
+        let root = scratch("battery");
+        supply(&root, "ADP1", "type=Mains,online=1");
+        supply(
+            &root,
+            "BAT0",
+            "type=Battery,status=Not charging,energy_now=32000000,energy_full=40000000,capacity=80,charge_types=Standard [Long_Life]",
+        );
+        assert!(read(&root).unwrap().held());
+        supply(&root, "BAT0", "charge_types=[Standard] Long_Life");
+        assert!(!read(&root).unwrap().held());
     }
 }

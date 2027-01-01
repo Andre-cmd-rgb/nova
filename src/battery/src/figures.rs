@@ -131,7 +131,8 @@ pub fn now(battery: &Battery, rows: &[Row], usual: Option<f64>, now: i64) -> Now
             Now {
                 watts: watts.unwrap_or(read),
                 left: None,
-                to_full: time(top - battery.energy, watts),
+                // Where a limit of the firmware's own stops, it does not say.
+                to_full: time(top - battery.energy, watts).filter(|_| !battery.long_life),
             }
         }
         _ => Now {
@@ -318,6 +319,7 @@ mod tests {
             power,
             cycles: vec![],
             limit: None,
+            long_life: false,
             plugged: state != State::Discharging,
         }
     }

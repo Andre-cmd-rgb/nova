@@ -121,7 +121,10 @@ fn short(watts: f64) -> String {
 /// What the battery is doing, in words: "3h 5m left", "Holding at 80%".
 fn doing(battery: &Battery, now: &Now) -> String {
     match (battery.state, now.left, now.to_full) {
-        _ if battery.held() => format!("Holding at {}%", battery.limit.map_or(100, |l| l.1)),
+        _ if battery.held() => match battery.limit {
+            Some((_, end)) => format!("Holding at {end}%"),
+            None => "Held at its limit".into(),
+        },
         (_, Some(left), _) => format!("{} left", duration(left)),
         (_, _, Some(to_full)) => match battery.limit {
             Some((_, end)) => format!("{} to {end}%", duration(to_full)),
