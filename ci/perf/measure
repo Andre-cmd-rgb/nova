@@ -17,13 +17,14 @@ limit (limits.py). Left alone for five minutes, if not told otherwise.
 """
 import collections
 import json
+import os
 import pathlib
-import re
 import statistics
 import subprocess
 import sys
 import threading
 import time
+import traceback
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -141,6 +142,7 @@ def main(out, seconds=300):
         try:
             what(computer, found.setdefault(computer.name, {}), int(seconds))
         except Exception as error:
+            traceback.print_exc()
             failures.append(f"{computer.name}: {type(error).__name__}: {error}")
             computer.save(out)
 
@@ -153,7 +155,11 @@ def main(out, seconds=300):
         thread.join()
     (out / "results.json").write_text(json.dumps(found, indent=1))
     over = [] if failures else report.write(found, out / "summary.md")
-    print((out / "summary.md").read_text() if not failures else json.dumps(found)[:20000])
+    if not failures:
+        summary = (out / "summary.md").read_text()
+        print(summary)
+        with open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a") as shown:
+            shown.write(summary)
     for problem in failures + over:
         print(f"::error::{problem}")
     return bool(failures or over)

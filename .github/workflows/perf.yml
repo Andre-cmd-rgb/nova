@@ -35,10 +35,9 @@ jobs:
         run: ci/perf/prepare
       - name: Measure
         env: { GITHUB_TOKEN: '${{ github.token }}' }
-        run: |
-          mkdir -p /tmp/nova-shots
-          ci/perf/probe || true
-          ci/perf/measure /tmp/nova-shots 60
+        run: ci/perf/measure /tmp/perf 60
+      - if: always()
+        run: ci/perf/profile /tmp/perf
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: shots, path: /tmp/nova-shots, if-no-files-found: ignore, retention-days: 5 }
+        with: { name: perf, path: /tmp/perf, if-no-files-found: ignore, retention-days: 30 }
