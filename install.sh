@@ -335,7 +335,7 @@ on_stick() {
   trap ':' INT
   systemd-inhibit --what=shutdown:sleep:handle-lid-switch --who=Nova --why='Installing packages' \
     arch-chroot "$disk" env PATH=/usr/bin LC_ALL=C.UTF-8 bash -c "$(declare -f); $(declare -p site key log state modules)
-      set -euo pipefail; inside=yes; main \"\$@\"" nova "${again[@]}" || status=$?
+      set -euo pipefail; inside=yes at=''; main \"\$@\"" nova "${again[@]}" || status=$?
   rm -rf "$disk/var/cache/nova-install"
   return "$status"
 }
