@@ -35,7 +35,6 @@ HYPRLAND_NOISE = re.compile(r"Wayland backend cannot start|backend \(wayland\) c
 # What does not hold yet, and whose it is to mend: told, but no failure. A line
 # goes when its area has landed.
 KNOWN = [(re.compile(pattern), whose) for pattern, whose in [
-    (r"/\.(config|local/state)/nova-batterylife(/|$)", "shell-core: mended on its branch"),
 ]]
 
 # Files that change on a computer without Nova's doing, each with why.
