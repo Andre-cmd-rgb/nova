@@ -102,6 +102,9 @@ pacman_said() { # line
       [[ $line =~ ^\(\ *([0-9]+)/\ *([0-9]+)\)\ (.*[^.])\.*$ ]] || return 0
       hook=${BASH_REMATCH[3]}
       if $after; then
+        # This snapshot is of an update that is through. Gone back to, it must not
+        # say that one was cut off.
+        [[ $hook != *'post snapshots'* ]] || rm -f -- "$unfinished"
         # One of them puts the new kernel into the boot menu: its modules, and
         # the list of them that the hook before makes, are on the disk by then.
         sync -f "$modules" 2>/dev/null || true

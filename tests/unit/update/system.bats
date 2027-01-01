@@ -206,6 +206,19 @@ says() { # status line...
   [ ! -e "$NOVA_MODULES_DIR/.held" ]
 }
 
+@test "the snapshot taken after an update has none that was cut off in it" {
+  says 0 ':: Processing package changes...' 'upgrading linux-test...' ':: Running post-transaction hooks...' \
+    '(1/2) Updating linux initcpios...' '(2/2) Performing snapper post snapshots for the following configurations...' '==> root: 42'
+  stub pacman "[[ \$1 == -Syu ]] || exec $BIN/pacman.real \"\$@\"
+    while IFS= read -r line; do
+      echo \"\$line\"; sleep 0.5
+      echo \"\$line \$(cat '$NOVA_UPDATE_UNFINISHED')\" >>'$COMPUTER/seen'
+    done <'$COMPUTER/says'"
+  update
+  grep -qx '(1/2) Updating linux initcpios... linux-test' "$COMPUTER/seen"
+  grep -qx '(2/2) Performing snapper post snapshots.* ' "$COMPUTER/seen"
+}
+
 @test "a new kernel's modules are on the disk before it is in the boot menu" {
   stub sync 'echo "$*, $(tail -n 1 "$NOVA_UPDATE_RUN/progress" | jq -r .text)" >>"$COMPUTER/synced"'
   says 0 ':: Processing package changes...' 'upgrading linux-test...' ':: Running post-transaction hooks...' \

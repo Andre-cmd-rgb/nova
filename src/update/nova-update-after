@@ -44,8 +44,9 @@ if [[ -n $(find "$log" -mmin -10 2>/dev/null) && ! $here/update-told -nt $log ]]
   fi
 fi
 
-# One that the power or a crash cut off could not say how it ended.
-if [[ -s $unfinished && ! $here/update-told -nt $unfinished ]]; then
+# One that the power or a crash cut off could not say how it ended. In a
+# snapshot it cannot be finished, and is none of the system's own.
+if [[ -s $unfinished && ! $here/update-told -nt $unfinished ]] && ! nova-in-snapshot; then
   touch "$here/update-told"
   notice=$(nova-notification-send -u critical -p -g 󰚰 -- "An update was cut off" \
     "Some of its packages may be half installed. Finish it before you restart the computer." \
