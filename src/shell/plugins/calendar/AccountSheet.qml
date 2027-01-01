@@ -5,10 +5,10 @@ import qs.Commons as Commons
 import qs.Ui
 
 // An account: added (iCloud, Google, another CalDAV server, or a
-// subscription to an iCal link), then the calendars it found, each shown or
+// subscription to an iCal link), then the calendars it brought, each shown or
 // not; or one already there, synced now or removed. The password goes to
 // nova-calendar-sync on its stdin, and from there to the keyring.
-Sheet {
+Card {
   id: sheet
 
   required property var calendar
@@ -21,28 +21,38 @@ Sheet {
   property var found: []
   property string error: ""
   property bool confirming: false
+  readonly property bool adding: mode === "add"
   readonly property bool busy: store !== null && store.adding
+  readonly property bool noGoogle: type === "google" && store !== null && !store.googleReady
 
+  title: adding ? "Add Account" : mode === "found" && type === "subscription" ? "Subscribed" : account ? account.name : ""
   cardWidth: Style.space(460)
   onCanceled: close()
 
-  function add() {
-    mode = "add"
-    account = null
+  property alias appleId: appleIdField.input
+  property alias applePassword: applePasswordField.input
+  property alias server: serverField.input
+  property alias user: userField.input
+  property alias password: passwordField.input
+  property alias address: addressField.input
+
+  function start(how, which) {
+    mode = how
+    account = which
     error = ""
     confirming = false
+    opened = true
+  }
+
+  function add() {
     appleId.text = applePassword.text = server.text = user.text = password.text = address.text = ""
     if (store) store.checkGoogle()
-    opened = true
+    start("add", null)
     Qt.callLater(focusFirst)
   }
 
   function manage(a) {
-    mode = "account"
-    account = a
-    error = ""
-    confirming = false
-    opened = true
+    start("account", a)
   }
 
   function close() {
@@ -52,28 +62,20 @@ Sheet {
   }
 
   function focusFirst() {
-    if (type === "icloud") appleId.forceActiveFocus()
-    else if (type === "caldav") server.forceActiveFocus()
-    else if (type === "subscription") address.forceActiveFocus()
+    var first = { icloud: appleId, caldav: server, subscription: address }[type]
+    if (first) first.forceActiveFocus()
   }
 
   function submit() {
-    if (busy || !store) return
-    error = ""
-    var request
-    if (type === "icloud") request = { type: "icloud", user: appleId.text.trim(), password: applePassword.text.replace(/\s+/g, "") }
-    else if (type === "caldav") request = { type: "caldav", url: server.text.trim(), user: user.text.trim(), password: password.text }
-    else if (type === "google") request = { type: "google" }
-    else request = { type: "subscription", url: address.text.trim() }
-    if ((type === "icloud" || type === "caldav") && (!request.user || !request.password)) {
-      error = type === "icloud" ? "The Apple ID and an app-specific password are needed." : "A user name and a password are needed."
-      return
-    }
-    if ((type === "caldav" || type === "subscription") && !request.url) {
-      error = "An address is needed."
-      return
-    }
-    store.addAccount(request)
+    if (busy || !store || noGoogle) return
+    var request = type === "icloud" ? { type: type, user: appleId.text.trim(), password: applePassword.text.replace(/\s+/g, "") }
+      : type === "caldav" ? { type: type, url: server.text.trim(), user: user.text.trim(), password: password.text }
+      : type === "google" ? { type: type }
+      : { type: type, url: address.text.trim() }
+    error = request.url === "" ? "An address is needed."
+      : request.user !== "" && request.password !== "" ? ""
+      : type === "icloud" ? "The Apple ID and an app-specific password are needed." : "A user name and a password are needed."
+    if (!error) store.addAccount(request)
   }
 
   Connections {
@@ -82,7 +84,7 @@ Sheet {
       if (!sheet.opened) return
       applePassword.text = password.text = ""
       sheet.account = result.account || null
-      sheet.found = (result.calendars || (result.calendar ? [result.calendar] : [])).map(function (c) { return c.id })
+      sheet.found = (result.calendars || [result.calendar]).map(function (c) { return c.id })
       sheet.mode = "found"
     }
     function onFailed(words) {
@@ -90,50 +92,32 @@ Sheet {
     }
   }
 
-  Keys.onReturnPressed: if (mode === "add") submit(); else if (mode === "found") close()
-  Keys.onEnterPressed: if (mode === "add") submit(); else if (mode === "found") close()
+  Keys.onReturnPressed: if (adding) submit(); else if (mode === "found") close()
+  Keys.onEnterPressed: if (adding) submit(); else if (mode === "found") close()
 
-  component FieldLabel: Text {
-    textFormat: Text.PlainText
-    width: Style.space(100)
-    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-    color: Commons.Color.mutedText
-    font.family: Style.font.family
-    font.pixelSize: Style.font.bodySmall
-  }
-
-  component Field: Row {
-    property alias label: fieldLabel.text
+  component Ask: Field {
+    property string type: ""
     property alias input: input
-    property alias text: input.text
-    property alias placeholderText: input.placeholderText
+    property alias hint: input.placeholderText
     property bool secret: false
-    spacing: Style.space(8)
-    FieldLabel { id: fieldLabel }
+    visible: sheet.adding && sheet.type === type
     TextField {
       id: input
-      width: Style.space(270)
-      echoMode: parent.secret ? TextInput.Password : TextInput.Normal
+      width: parent.width
+      height: Style.space(32)
+      echoMode: parent.parent.secret ? TextInput.Password : TextInput.Normal
       enabled: !sheet.busy
+      Accessible.name: parent.parent.label
     }
   }
 
   // ---- adding
 
-  Text {
-    visible: sheet.mode === "add"
-    text: "Add Account"
-    color: Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.heading
-    font.bold: true
-  }
-
   ButtonGroup {
-    visible: sheet.mode === "add"
-    options: [{ value: "icloud", label: "iCloud" }, { value: "google", label: "Google" }, { value: "caldav", label: "CalDAV" }, { value: "subscription", label: "Subscription" }]
+    visible: sheet.adding
+    options: [{ value: "icloud", label: "iCloud" }, { value: "google", label: "Google" }, { value: "caldav", label: "CalDAV" },
+      { value: "subscription", label: sheet.width < Style.space(420) ? "Link" : "Subscription" }]
     value: sheet.type
-    tabStop: false
     onChanged: function (value) {
       if (sheet.busy) return
       sheet.type = value
@@ -142,24 +126,12 @@ Sheet {
     }
   }
 
+  Ask { id: appleIdField; type: "icloud"; label: "Apple ID"; hint: "name@icloud.com" }
+  Ask { id: applePasswordField; type: "icloud"; label: "Password"; hint: "App-specific password"; secret: true }
   Field {
-    id: appleIdRow
-    visible: sheet.mode === "add" && sheet.type === "icloud"
-    label: "Apple ID"
-    placeholderText: "name@icloud.com"
-  }
-  Field {
-    id: applePasswordRow
-    visible: sheet.mode === "add" && sheet.type === "icloud"
-    label: "Password"
-    placeholderText: "App-specific password"
-    secret: true
-  }
-  Row {
-    visible: sheet.mode === "add" && sheet.type === "icloud"
-    spacing: Style.space(8)
-    Item { width: Style.space(100); height: 1 }
+    visible: sheet.adding && sheet.type === "icloud"
     Button {
+      tabStop: true
       text: "Make an App-Specific Password"
       fontSize: Style.font.bodySmall
       foreground: Commons.Color.accent
@@ -167,169 +139,76 @@ Sheet {
     }
   }
 
-  Text {
-    textFormat: Text.PlainText
-    visible: sheet.mode === "add" && sheet.type === "google"
+  Words {
+    visible: sheet.adding && sheet.type === "google"
     width: parent.width
-    text: !sheet.store || sheet.store.googleReady ? (sheet.busy ? "Continue in the browser." : "Sign in with Google in the browser.") : "Google sign-in is not set up on this computer."
-    color: sheet.store && !sheet.store.googleReady ? Commons.Color.urgent : Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.body
+    text: sheet.noGoogle ? "Google sign-in is not set up on this computer." : sheet.busy ? "Continue in the browser." : "Sign in with Google in the browser."
     wrapMode: Text.Wrap
   }
 
-  Field {
-    id: serverRow
-    visible: sheet.mode === "add" && sheet.type === "caldav"
-    label: "Server"
-    placeholderText: "https://caldav.example.com"
-  }
-  Field {
-    id: userRow
-    visible: sheet.mode === "add" && sheet.type === "caldav"
-    label: "User name"
-  }
-  Field {
-    id: passwordRow
-    visible: sheet.mode === "add" && sheet.type === "caldav"
-    label: "Password"
-    secret: true
-  }
-
-  Field {
-    id: addressRow
-    visible: sheet.mode === "add" && sheet.type === "subscription"
-    label: "Address"
-    placeholderText: "webcal://example.com/calendar.ics"
-  }
+  Ask { id: serverField; type: "caldav"; label: "Server"; hint: "https://caldav.example.com" }
+  Ask { id: userField; type: "caldav"; label: "User name" }
+  Ask { id: passwordField; type: "caldav"; label: "Password"; secret: true }
+  Ask { id: addressField; type: "subscription"; label: "Address"; hint: "webcal://example.com/calendar.ics" }
 
   // ---- what adding found, or an account already there
 
-  Text {
-    visible: sheet.mode !== "add"
-    width: parent.width
-    text: sheet.mode === "found" && sheet.type === "subscription" ? "Subscribed" : (sheet.account ? sheet.account.name : "")
-    color: Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.heading
-    font.bold: true
-    elide: Text.ElideRight
-    textFormat: Text.PlainText
-  }
-  Text {
-    visible: sheet.mode === "account" && sheet.account !== null
+  Words {
+    visible: sheet.mode === "account" && text !== ""
     width: parent.width
     text: sheet.account ? [sheet.account.user, sheet.account.type === "caldav" ? sheet.account.url : ""].filter(function (s) { return s && s !== sheet.account.name }).join(" · ") : ""
-    color: Commons.Color.mutedText
-    font.family: Style.font.family
+    quiet: true
     font.pixelSize: Style.font.bodySmall
     elide: Text.ElideMiddle
-    textFormat: Text.PlainText
   }
-  Text {
-    readonly property string words: sheet.account && sheet.mode === "account" && sheet.store ? sheet.store.stateWords(sheet.account.id) : ""
-    visible: words !== ""
+  Words {
+    visible: sheet.mode === "account" && text !== ""
     width: parent.width
-    text: words
+    text: sheet.account && sheet.store ? sheet.store.stateWords(sheet.account.id) : ""
     color: Commons.Color.urgent
-    font.family: Style.font.family
     font.pixelSize: Style.font.bodySmall
     wrapMode: Text.Wrap
-    textFormat: Text.PlainText
   }
 
   Column {
-    visible: sheet.mode !== "add"
+    id: brought
+    readonly property var list: !sheet.store ? [] : sheet.store.list.filter(function (c) {
+      return sheet.mode === "found" ? sheet.found.indexOf(c.id) >= 0 : sheet.account !== null && c.account === sheet.account.id
+    })
+    visible: !sheet.adding
     width: parent.width
-    spacing: Style.space(2)
 
     Repeater {
-      model: !sheet.store ? [] : sheet.store.list.filter(function (c) {
-        return sheet.mode === "found" ? sheet.found.indexOf(c.id) >= 0 : sheet.account !== null && c.account === sheet.account.id
-      })
+      model: brought.list.length
 
-      Item {
-        id: row
-        required property var modelData
-        readonly property color hue: Commons.Color.hue(modelData.color)
-        width: parent.width
-        height: Style.space(30)
-
-        Rectangle {
-          anchors.fill: parent
-          radius: Style.smallRadius
-          color: rowHover.hovered ? Style.hoverFill : "transparent"
-        }
-        HoverHandler { id: rowHover }
-        MouseArea {
-          anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
-          onClicked: sheet.store.setCalendar(row.modelData.id, "shown", !row.modelData.shown)
-        }
-        Rectangle {
-          id: box
-          x: Style.space(6)
-          anchors.verticalCenter: parent.verticalCenter
-          width: Style.space(16)
-          height: width
-          radius: Style.smallRadius
-          color: row.modelData.shown ? row.hue : "transparent"
-          border.width: Style.space(2)
-          border.color: row.hue
-          Text {
-            anchors.centerIn: parent
-            visible: row.modelData.shown
-            text: "󰄬"
-            color: Commons.Color.background
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-          }
-        }
-        Text {
-          anchors.left: box.right
-          anchors.leftMargin: Style.space(10)
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          text: row.modelData.name + (row.modelData.readOnly && row.modelData.kind !== "subscription" ? "  (read-only)" : "")
-          color: Commons.Color.foreground
-          font.family: Style.font.family
-          font.pixelSize: Style.font.body
-          elide: Text.ElideRight
-          textFormat: Text.PlainText
-        }
+      CalendarLine {
+        required property int index
+        entry: brought.list[index] || sheet.store.localEntry
+        store: sheet.store
       }
     }
   }
 
-  Text {
-    visible: sheet.error !== "" || (sheet.busy && sheet.type !== "google")
+  Words {
+    visible: text !== ""
     width: parent.width
-    text: sheet.error !== "" ? sheet.error : (sheet.type === "subscription" ? "Subscribing…" : "Signing in…")
-    color: sheet.error !== "" ? Commons.Color.urgent : Commons.Color.mutedText
-    font.family: Style.font.family
-    font.pixelSize: Style.font.bodySmall
+    text: sheet.error || (!sheet.busy || sheet.type === "google" ? "" : sheet.type === "subscription" ? "Subscribing…" : "Signing in…")
+    color: sheet.error ? Commons.Color.urgent : Commons.Color.mutedText
     wrapMode: Text.Wrap
-    textFormat: Text.PlainText
   }
 
-  // Remove this account?
-  Text {
+  Words {
+    readonly property string unsent: sheet.confirming && sheet.store ? sheet.store.unsent(sheet.account.id) : ""
     visible: sheet.confirming
     width: parent.width
-    text: "Remove this account from this computer?"
-    color: Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.body
+    text: "Remove this account from this computer?" + (unsent ? " It has " + unsent.replace(" not sent", "") + " the server has not got, which will be lost." : "")
     wrapMode: Text.Wrap
   }
 
-  Item {
-    width: parent.width
-    height: doneButton.implicitHeight
-
+  buttons: [
     Button {
       visible: sheet.mode === "account"
-      anchors.left: parent.left
+      tabStop: true
       text: sheet.confirming ? "Remove" : "Remove Account"
       foreground: Commons.Color.urgent
       bordered: true
@@ -342,39 +221,36 @@ Sheet {
         sheet.store.remove(sheet.account.id)
         sheet.close()
       }
-    }
+    },
     Row {
       anchors.right: parent.right
       spacing: Style.space(8)
       Button {
-        visible: sheet.mode === "add" || sheet.confirming
+        visible: sheet.adding || sheet.confirming
+        tabStop: true
         text: "Cancel"
         bordered: true
         onClicked: sheet.confirming ? sheet.confirming = false : sheet.close()
       }
       Button {
         visible: sheet.mode === "account" && !sheet.confirming
+        tabStop: true
         text: "Sync Now"
         bordered: true
         enabled: sheet.store !== null && !sheet.store.syncing
+        opacity: enabled ? 1 : 0.5
         onClicked: sheet.store.sync()
       }
       Button {
-        id: doneButton
         visible: !sheet.confirming
-        enabled: sheet.mode !== "add" || (!sheet.busy && (sheet.type !== "google" || (sheet.store && sheet.store.googleReady)))
-        text: sheet.mode === "add" ? (sheet.type === "subscription" ? "Subscribe" : "Sign In") : "Done"
+        tabStop: true
+        enabled: !sheet.adding || (!sheet.busy && !sheet.noGoogle)
+        opacity: enabled ? 1 : 0.5
+        text: !sheet.adding ? "Done" : sheet.type === "subscription" ? "Subscribe" : "Sign In"
         bordered: true
         selected: true
-        onClicked: sheet.mode === "add" ? sheet.submit() : sheet.close()
+        onClicked: sheet.adding ? sheet.submit() : sheet.close()
       }
     }
-  }
-
-  property alias appleId: appleIdRow.input
-  property alias applePassword: applePasswordRow.input
-  property alias server: serverRow.input
-  property alias user: userRow.input
-  property alias password: passwordRow.input
-  property alias address: addressRow.input
+  ]
 }

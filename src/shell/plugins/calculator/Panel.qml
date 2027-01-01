@@ -8,19 +8,13 @@ import qs.Ui
 import "Calculator.js" as Calculator
 import "Keypad.js" as Keypad
 
-// Calculator: the sum as it is typed, its answer under it as it changes,
-// and the keys, in a window of its own size; the scientific keys beside
-// them, and the sums worked out before, at a click. Plain arithmetic is
-// worked out here, the rest by qalc, as the menu's sums are (Calculator.js,
-// Qalc.qml), with the angle the angle key says; Keypad.js is what each key
-// does.
+// Calculator: the sum as it is typed, its answer under it, and the keys, in a
+// window of any size; the scientific keys beside them, and the sums worked
+// out before. Plain arithmetic is worked out here, the rest by qalc, as the
+// menu's sums are (Calculator.js, Qalc.qml); Keypad.js is what each key does.
 //
-// Summoned by the shell, from the menu's answer (Ctrl+Return), the apps or
-// the CLI; `expression` is a sum to start with:
+// `expression` is a sum to start with:
 //   nova-shell shell summon nova.calculator '{"expression":"5 km in miles"}'
-//
-// The basic or scientific keys, the angle's unit, whether the history shows
-// and the history itself are kept in $XDG_STATE_HOME/nova/calculator.json.
 Item {
   id: root
 
@@ -55,27 +49,54 @@ Item {
   property bool failed: false
   // The key the keyboard pressed last, lit a moment as if clicked.
   property string flashed: ""
+  // Where in the history Up and Down have walked, and what was typed before.
+  property int walked: -1
+  property var resting: null
 
   readonly property bool previewShown: !calc.done && !failed && preview !== null && !Keypad.same(calc.typed, preview.label)
+
+  // What the answer rests on besides the sum: the angle's unit, or the day of
+  // the rates it was worked out at.
+  readonly property string note: {
+    var sum = calc.done ? calc.previous : calc.typed
+    if (Keypad.angled(sum)) return angle === "deg" ? "Deg" : "Rad"
+    if (!Calculator.money(sum) || !answers[qalcForm(calc.done ? sum : Keypad.ready(sum))]) return ""
+    var day = new Date(calculator.ratesDay + "T12:00:00")
+    return isNaN(day) ? "" : "Rates of " + Qt.formatDate(day, "d MMM")
+  }
 
   // ---- sizes --------------------------------------------------------------
 
   readonly property int pad: Style.space(14)
   readonly property int gap: Style.space(8)
-  readonly property int keyWidth: Style.space(58)
-  readonly property int keyHeight: Style.space(46)
   readonly property int headerHeight: Style.space(32)
-  readonly property int displayHeight: Style.space(116)
   readonly property int historyWidth: Style.space(240)
-  readonly property int basicWidth: 4 * keyWidth + 3 * gap
-  readonly property int scientificWidth: 3 * keyWidth + 2 * gap
-  readonly property int keysHeight: 6 * keyHeight + 5 * gap
-  readonly property int mainWidth: (mode === "scientific" ? scientificWidth + gap : 0) + basicWidth
+  readonly property int cols: mode === "scientific" ? 7 : 4
 
-  readonly property int bigSize: Math.round(Style.font.displayLarge * 1.55)
-  readonly property int digitSize: Math.round(Style.font.heading * 1.3)
-  readonly property int functionSize: Math.round(Style.font.heading * 1.1)
-  readonly property int scienceSize: Style.font.subtitle
+  // The size it opens at, as far as the screen has room.
+  readonly property size natural: Qt.size(
+    Math.min(screenRoom.width, (showsHistory ? historyWidth : 0) + 2 * pad + keysAcross(Style.space(58))),
+    Math.min(screenRoom.height, 2 * pad + headerHeight + Style.space(116) + gap + 6 * Style.space(46) + 5 * gap))
+  property size screenRoom: Qt.size(Style.space(960), Style.space(640))
+
+  // The history beside the keys where there is room for both, over them
+  // otherwise.
+  readonly property bool beside: showsHistory && surface.width >= historyWidth + 2 * pad + keysAcross(Style.space(44))
+  readonly property int mainWidth: surface.width - (beside ? historyWidth : 0)
+  readonly property int roomHigh: surface.height - 2 * pad - headerHeight - gap
+
+  // The keys fill the window up to a size that still suits a finger or a
+  // pointer; the display has the rest, as far as it can use it.
+  readonly property int displayHeight: Math.floor(Math.max(Style.space(80), Math.min(Style.space(240), roomHigh * 0.27)))
+  readonly property int keyWidth: Math.floor(Math.min(Style.space(128), (mainWidth - 2 * pad - (cols - 1) * gap) / cols))
+  readonly property int keyHeight: Math.floor(Math.max(Style.space(20), Math.min(Style.space(96), keyWidth * 1.1, (roomHigh - displayHeight - 5 * gap) / 6)))
+  readonly property int keysHeight: 6 * keyHeight + 5 * gap
+  readonly property real keyScale: Math.max(0.8, Math.min(1.8, keyWidth / Style.space(58), keyHeight / Style.space(46)))
+  readonly property real displayScale: Math.max(0.8, Math.min(1.8, displayHeight / Style.space(116)))
+
+  function keysAcross(width) {
+    return cols * width + (cols - 1) * gap
+  }
 
   // ---- lifecycle ----------------------------------------------------------
 
@@ -92,19 +113,28 @@ Item {
       second = false
       calc = Keypad.pasted(Keypad.blank(), asked)
     }
-    // Open already, on another workspace: it comes to this one. A window is
-    // shown on the workspace it is opened on, so it is closed and opened anew.
+    // Open already, on another workspace: a window is shown on the workspace
+    // it is opened on, so it is closed and opened anew on this one.
     if (window.visible && elsewhere()) close()
+    if (!window.visible) {
+      measureScreen()
+      window.fixed = true
+    }
     window.visible = true
     Qt.callLater(focusKeys)
   }
 
   function elsewhere() {
-    // Hyprland's to answer, and asked only where there is one: without,
-    // Quickshell warns that it has no Hyprland to connect to.
+    // Asked only where there is a Hyprland: without one, Quickshell warns.
     if (!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) return false
     var focused = Hyprland.focusedWorkspace
     return focused !== null && Util.onAnotherWorkspace(Hyprland.toplevels.values, window.title, focused.id)
+  }
+
+  function measureScreen() {
+    var name = Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") && Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+    var screen = Array.from(Quickshell.screens).filter(function (s) { return s.name === name })[0]
+    if (screen) screenRoom = Qt.size(screen.width - Style.space(48), screen.height - Style.space(80))
   }
 
   function close() {
@@ -119,7 +149,7 @@ Item {
   }
 
   function focusKeys() {
-    keys.forceActiveFocus()
+    display.forceActiveFocus()
   }
 
   // ---- the keys -----------------------------------------------------------
@@ -150,10 +180,8 @@ Item {
     else requestClose()
   }
 
-  // Return, Enter and = work the sum out; Backspace takes a key back,
-  // Delete clears, Esc clears and then closes; Ctrl+C copies the answer and
-  // Ctrl+V pastes a sum; the rest types as the keys do, or as it is (a
-  // unit's letters). False for a key that does nothing here.
+  // A key of the keyboard; false for one that does nothing here. What no key
+  // of the window stands for, as a unit's letters, is typed as it is.
   function press(event) {
     var control = (event.modifiers & Qt.ControlModifier) !== 0
     if (control && event.key === Qt.Key_C) copy()
@@ -163,12 +191,16 @@ Item {
     else if (event.key === Qt.Key_Escape) dismiss()
     else if (event.key === Qt.Key_Backspace) tap("⌫")
     else if (event.key === Qt.Key_Delete) tap("C")
+    else if (event.key === Qt.Key_Up) walk(1)
+    else if (event.key === Qt.Key_Down) walk(-1)
     else {
       var id = Keypad.keyFor(event.text, (event.modifiers & Qt.KeypadModifier) !== 0)
       if (id) tap(id)
       else if (/^[^\x00-\x1f\x7f]+$/.test(event.text)) calc = Keypad.written(calc, event.text)
       else return false
     }
+    // Typed while a button had the focus: Return is = again.
+    focusKeys()
     return true
   }
 
@@ -183,6 +215,7 @@ Item {
   onCalcChanged: {
     failed = false
     awaited = ""
+    walked = -1
     refresh()
   }
 
@@ -211,10 +244,14 @@ Item {
     if (answers.hasOwnProperty(sum)) return true
     var found = Calculator.quick(sum)
     if (found === undefined) return false
+    learn(sum, found)
+    return true
+  }
+
+  function learn(sum, found) {
     var next = Object.assign({}, answers)
     next[sum] = found
     answers = next
-    return true
   }
 
   // = works the sum out, waiting for qalc if it has not answered yet; a
@@ -249,9 +286,7 @@ Item {
 
   function answered(sum, found, round) {
     if (round < freshFrom) return
-    var next = Object.assign({}, answers)
-    next[sum] = found
-    answers = next
+    learn(sum, found)
     var wanted = calc.done ? "" : Keypad.ready(calc.typed)
     if (wanted && !Keypad.plain(wanted) && qalcForm(wanted) === sum) preview = found
     if (awaited && qalcForm(awaited) === sum) finish()
@@ -291,6 +326,31 @@ Item {
 
   function recall(entry) {
     calc = Keypad.recalled(calc, entry)
+    if (showsHistory && !beside) toggleHistory()
+    focusKeys()
+  }
+
+  // Up brings back the sum before, Down the one after, and at last what was
+  // typed.
+  function walk(step) {
+    var to = Math.max(-1, Math.min(history.length - 1, walked + step))
+    if (to === walked) return
+    if (walked < 0) resting = calc
+    calc = to < 0 ? resting : Keypad.recalled(Keypad.blank(), history[to])
+    walked = to
+  }
+
+  function toggleHistory() {
+    showsHistory = !showsHistory
+    save()
+    focusKeys()
+  }
+
+  function forget() {
+    history = []
+    walked = -1
+    save()
+    focusKeys()
   }
 
   function read(text) {
@@ -316,8 +376,7 @@ Item {
     command: ["mkdir", "-p", Commons.Color.stateHome + "/nova"]
   }
 
-  // Read as the window is made, before it opens at the size its keys
-  // take; written whole at each change, and before the window can go.
+  // Read as the window is made, before it opens at the size its keys take.
   FileView {
     id: keptFile
     path: Commons.Color.stateHome + "/nova/calculator.json"
@@ -331,324 +390,254 @@ Item {
 
   Timer {
     id: flash
-    interval: 120
+    interval: Style.motion.quick
     onTriggered: root.flashed = ""
   }
 
   // ---- window -------------------------------------------------------------
+
+  component Words: Text {
+    width: display.width
+    horizontalAlignment: Text.AlignRight
+    color: Commons.Color.mutedText
+    font.family: Style.font.family
+    elide: Text.ElideLeft
+    textFormat: Text.PlainText
+  }
+
+  // Keypad's keys, from the column <from>.
+  component KeyGrid: Repeater {
+    id: grid
+    property int from: 0
+    property bool science: false
+
+    delegate: Key {
+      id: key
+      required property var modelData
+      readonly property int across: modelData.cols || 1
+      readonly property int down: modelData.rows || 1
+
+      x: (grid.from + modelData.col) * (root.keyWidth + root.gap)
+      y: modelData.row * (root.keyHeight + root.gap)
+      width: across * root.keyWidth + (across - 1) * root.gap
+      height: down * root.keyHeight + (down - 1) * root.gap
+      label: root.label(modelData)
+      name: modelData.id === "angle" ? "Angles in " + (root.angle === "deg" ? "degrees" : "radians") : Keypad.NAMES[modelData.id] || label
+      kind: modelData.kind
+      lit: modelData.id === "2nd" && root.second
+      flashed: root.flashed === modelData.id
+      fontSize: Math.round(root.keyScale * (grid.science ? Style.font.subtitle : Style.font.heading * (kind === "function" ? 1.1 : 1.3)))
+      // The one key with nothing to type for it.
+      tabStop: modelData.id === "angle"
+      onClicked: {
+        root.tap(modelData.id)
+        root.focusKeys()
+      }
+    }
+  }
 
   FloatingWindow {
     id: window
     title: "Calculator"
     visible: false
     color: Commons.Color.background
-    implicitWidth: (root.showsHistory ? root.historyWidth + 1 : 0) + root.pad + root.mainWidth + root.pad
-    implicitHeight: root.pad + root.headerHeight + root.displayHeight + root.gap + root.keysHeight + root.pad
-    // Its size is its keys', not the user's to change: fixed, the compositor
-    // also takes the new size when the scientific keys or the history come
-    // or go, where an implicit size alone it keeps to the first.
-    minimumSize: Qt.size(implicitWidth, implicitHeight)
-    maximumSize: Qt.size(implicitWidth, implicitHeight)
+    implicitWidth: root.natural.width
+    implicitHeight: root.natural.height
+
+    // The compositor gives a window that floats a new size only when its
+    // least and most are that size: they are as it opens, and for a moment as
+    // the scientific keys or the history come or go, unless it was resized.
+    property bool fixed: true
+    property size taken: Qt.size(0, 0)
+    readonly property size least: Qt.size(Math.min(root.natural.width, 2 * root.pad + Math.max(Style.space(240), root.keysAcross(Style.space(36)))),
+      Math.min(root.natural.height, Style.space(380)))
+    minimumSize: fixed ? root.natural : least
+    maximumSize: fixed ? root.natural : Qt.size(0xffffff, 0xffffff)
 
     onVisibleChanged: {
       if (visible) return
       if (!root.closingFromHost && root.shell && typeof root.shell.hide === "function") root.shell.hide(root.pluginId)
     }
 
+    Connections {
+      target: root
+      function onNaturalChanged() {
+        if (window.width === window.taken.width && window.height === window.taken.height) window.fixed = true
+        window.taken = root.natural
+      }
+    }
+
+    Timer {
+      interval: Style.motion.fade
+      running: window.fixed && window.visible
+      onTriggered: {
+        window.taken = Qt.size(window.width, window.height)
+        window.fixed = false
+      }
+    }
+
     FocusScope {
-      id: keys
+      id: surface
       anchors.fill: parent
       focus: true
 
-      Keys.onPressed: function (event) {
-        if (root.press(event)) event.accepted = true
-      }
+      Keys.onPressed: function (event) { event.accepted = root.press(event) }
 
-      // ---- the history, at the left when it shows -----------------------
-      Rectangle {
-        id: historyColumn
-        visible: root.showsHistory
-        width: root.historyWidth
-        height: parent.height
-        color: Util.alpha(Commons.Color.foreground, 0.03)
-
-        Text {
-          id: historyTitle
-          x: root.pad
-          height: root.pad + root.headerHeight
-          verticalAlignment: Text.AlignVCenter
-          text: "History"
-          color: Commons.Color.foreground
-          font.family: Style.font.family
-          font.pixelSize: Style.font.title
-          font.bold: true
-          textFormat: Text.PlainText
-        }
-
-        ListView {
-          id: past
-          anchors.top: historyTitle.bottom
-          anchors.bottom: clearHistory.top
-          anchors.bottomMargin: root.gap
-          width: parent.width
-          clip: true
-          model: root.history
-          boundsBehavior: Flickable.StopAtBounds
-
-          delegate: Rectangle {
-            id: entry
-            required property var modelData
-            width: ListView.view.width
-            height: Style.space(52)
-            color: picker.containsMouse ? Style.hoverFill : "transparent"
-
-            Column {
-              anchors.verticalCenter: parent.verticalCenter
-              x: root.pad
-              width: parent.width - 2 * root.pad
-              spacing: Style.space(2)
-
-              Text {
-                width: parent.width
-                horizontalAlignment: Text.AlignRight
-                text: entry.modelData.expression
-                color: Commons.Color.mutedText
-                font.family: Style.font.family
-                font.pixelSize: Style.font.bodySmall
-                elide: Text.ElideLeft
-                textFormat: Text.PlainText
-              }
-              Text {
-                width: parent.width
-                horizontalAlignment: Text.AlignRight
-                text: entry.modelData.result
-                color: Commons.Color.foreground
-                font.family: Style.font.family
-                font.pixelSize: Style.font.heading
-                elide: Text.ElideLeft
-                textFormat: Text.PlainText
-              }
-            }
-
-            MouseArea {
-              id: picker
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.recall(entry.modelData)
-            }
-          }
-
-          TouchpadScroll {
-            anchors.fill: parent
-            flickable: past
-          }
-        }
-
-        Text {
-          anchors.centerIn: past
-          visible: root.history.length === 0
-          text: "No History"
-          color: Commons.Color.mutedText
-          font.family: Style.font.family
-          font.pixelSize: Style.font.body
-          textFormat: Text.PlainText
-        }
+      // ---- the top --------------------------------------------------------
+      Item {
+        id: main
+        x: surface.width - width
+        width: root.mainWidth
+        height: surface.height
 
         Button {
-          id: clearHistory
-          anchors.right: parent.right
-          anchors.rightMargin: root.pad
-          anchors.bottom: parent.bottom
-          anchors.bottomMargin: root.pad
-          text: "Clear"
+          id: historyButton
+          x: root.pad
+          y: modes.y
+          height: modes.height
+          iconText: "󰋚"
           bordered: true
-          enabled: root.history.length > 0
-          opacity: enabled ? 1 : 0.4
-          onClicked: {
-            root.history = []
+          selected: root.showsHistory
+          tabStop: true
+          tooltipText: "History"
+          Accessible.role: Accessible.Button
+          Accessible.name: "History"
+          onClicked: root.toggleHistory()
+        }
+
+        ButtonGroup {
+          id: modes
+          x: parent.width - width - root.pad
+          y: root.pad + Math.round((root.headerHeight - height) / 2)
+          options: [{ value: "basic", label: "Basic" }, { value: "scientific", label: "Scientific" }]
+          value: root.mode
+          onChanged: function (value) {
+            root.mode = value
             root.save()
           }
         }
-      }
 
-      Rectangle {
-        id: historyRule
-        visible: root.showsHistory
-        anchors.left: historyColumn.right
-        width: 1
-        height: parent.height
-        color: Qt.alpha(Commons.Color.foreground, 0.08)
-      }
-
-      // ---- the display and the keys -------------------------------------
-      Item {
-        id: main
-        x: (root.showsHistory ? root.historyWidth + 1 : 0) + root.pad
-        y: root.pad
-        width: root.mainWidth
-        height: parent.height - 2 * root.pad
-
+        // ---- the display and the keys, in the middle of what is left ------
         Item {
-          id: header
-          width: parent.width
-          height: root.headerHeight
+          id: content
+          width: root.keysAcross(root.keyWidth)
+          height: root.displayHeight + root.gap + root.keysHeight
+          x: Math.floor((parent.width - width) / 2)
+          y: root.pad + root.headerHeight + Math.floor((root.roomHigh + root.gap - height) / 2)
 
-          Button {
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            iconText: "󰋚"
-            bordered: true
-            selected: root.showsHistory
-            tooltipText: "History"
-            onClicked: {
-              root.showsHistory = !root.showsHistory
-              root.save()
-            }
-          }
-
-          ButtonGroup {
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            options: [{ value: "basic", label: "Basic" }, { value: "scientific", label: "Scientific" }]
-            value: root.mode
-            tabStop: false
-            onChanged: function (value) {
-              root.mode = value
-              root.save()
-            }
-          }
-        }
-
-        Item {
-          id: display
-          anchors.top: header.bottom
-          width: parent.width
-          height: root.displayHeight
-
-          // The angle's unit, while the sum has a function that takes one.
-          Text {
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.topMargin: Style.space(8)
-            visible: Keypad.angled(root.calc.done ? root.calc.previous : root.calc.typed)
-            text: root.angle === "deg" ? "Deg" : "Rad"
-            color: Commons.Color.mutedText
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-            textFormat: Text.PlainText
-          }
-
-          // The sum = worked out, over its answer.
-          Text {
-            anchors.right: parent.right
-            anchors.left: parent.left
-            anchors.leftMargin: Style.space(32)
-            anchors.bottom: big.top
-            horizontalAlignment: Text.AlignRight
-            text: root.calc.done && root.calc.previous ? root.calc.previous + " =" : ""
-            color: Commons.Color.mutedText
-            font.family: Style.font.family
-            font.pixelSize: Style.font.subtitle
-            elide: Text.ElideLeft
-            textFormat: Text.PlainText
-          }
-
-          // The sum, as large as fits, and past that its end; the brackets
-          // it has not closed yet show closed, fainter.
           Item {
-            id: big
-            anchors.bottom: answer.top
+            id: display
             width: parent.width
-            height: Math.round(root.bigSize * 1.3)
-            clip: true
+            height: root.displayHeight
+            focus: true
 
+            readonly property int bigSize: Math.round(Style.font.displayLarge * 1.55 * root.displayScale)
             readonly property string shown: root.calc.typed === "" ? "0" : root.calc.typed
+            // The brackets not closed yet, which show closed, fainter.
             readonly property string closing: ")".repeat(Keypad.opens(root.calc.typed))
-            readonly property int fitted: measure.advanceWidth > width
-              ? Math.max(Style.font.heading, Math.floor(root.bigSize * width / measure.advanceWidth)) : root.bigSize
 
-            TextMetrics {
-              id: measure
-              font.family: Style.font.family
-              font.pixelSize: root.bigSize
-              text: big.shown + big.closing
+            Accessible.role: Accessible.StaticText
+            Accessible.name: shown + (answer.text ? ", " + answer.text : "")
+
+            Words {
+              id: note
+              y: Style.space(4)
+              horizontalAlignment: Text.AlignLeft
+              text: root.note
+              font.pixelSize: Style.font.caption
             }
 
-            Text {
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              text: big.shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-                + (big.closing ? "<font color=\"" + Commons.Color.mutedText + "\">" + big.closing + "</font>" : "")
-              color: Commons.Color.foreground
-              font.family: Style.font.family
-              font.pixelSize: big.fitted
-              textFormat: Text.StyledText
+            // The sum = worked out, over its answer.
+            Words {
+              id: before
+              anchors.bottom: big.top
+              visible: y >= note.y + note.height || root.note === ""
+              text: root.calc.done && root.calc.previous ? root.calc.previous + " =" : ""
+              font.pixelSize: Style.font.subtitle
+            }
+
+            // The sum, as large as fits, and past that its end.
+            Item {
+              id: big
+              anchors.bottom: answer.top
+              width: parent.width
+              height: Math.round(display.bigSize * 1.3)
+              clip: true
+
+              TextMetrics {
+                id: measure
+                font.family: Style.font.family
+                font.pixelSize: display.bigSize
+                text: display.shown + display.closing
+              }
+
+              Text {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: display.shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                  + (display.closing ? "<font color=\"" + Commons.Color.mutedText + "\">" + display.closing + "</font>" : "")
+                color: Commons.Color.foreground
+                font.family: Style.font.family
+                font.pixelSize: measure.advanceWidth > big.width
+                  ? Math.max(Style.font.heading, Math.floor(display.bigSize * big.width / measure.advanceWidth)) : display.bigSize
+                textFormat: Text.StyledText
+              }
+            }
+
+            // The answer while typing, or Error when = found none.
+            Words {
+              id: answer
+              anchors.bottom: parent.bottom
+              height: Math.round(font.pixelSize * 1.3)
+              verticalAlignment: Text.AlignVCenter
+              text: root.failed ? "Error" : root.previewShown ? root.preview.label : ""
+              color: root.failed ? Commons.Color.urgent : Commons.Color.mutedText
+              font.pixelSize: Math.round(Style.font.heading * 1.25 * Math.min(1.4, root.displayScale))
             }
           }
 
-          // The answer while typing, or Error when = found none.
-          Text {
-            id: answer
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: Style.space(4)
+          // The scientific keys at the left, the basic ones at the right.
+          Item {
+            id: keypad
+            anchors.top: display.bottom
+            anchors.topMargin: root.gap
             width: parent.width
-            height: Math.round(Style.font.heading * 1.6)
-            horizontalAlignment: Text.AlignRight
-            verticalAlignment: Text.AlignVCenter
-            text: root.failed ? "Error" : root.previewShown ? root.preview.label : ""
-            color: root.failed ? Commons.Color.urgent : Commons.Color.mutedText
-            font.family: Style.font.family
-            font.pixelSize: Math.round(Style.font.heading * 1.25)
-            elide: Text.ElideLeft
-            textFormat: Text.PlainText
+            height: root.keysHeight
+            visible: !root.showsHistory || root.beside
+
+            KeyGrid {
+              model: root.mode === "scientific" ? Keypad.SCIENTIFIC : []
+              science: true
+            }
+            KeyGrid {
+              model: Keypad.BASIC
+              from: root.cols - 4
+            }
           }
         }
+      }
 
-        // The scientific keys at the left, the basic ones at the right.
-        Item {
-          id: keypad
-          anchors.top: display.bottom
-          anchors.topMargin: root.gap
-          width: parent.width
-          height: root.keysHeight
+      // ---- the history ----------------------------------------------------
+      Rectangle {
+        visible: root.showsHistory
+        x: root.beside ? 0 : content.x
+        y: root.beside ? 0 : content.y + keypad.y
+        width: root.beside ? root.historyWidth : content.width
+        height: root.beside ? parent.height : keypad.height
+        radius: root.beside ? 0 : Style.cornerRadius
+        color: Util.alpha(Commons.Color.foreground, 0.03)
 
-          Repeater {
-            model: root.mode === "scientific" ? Keypad.SCIENTIFIC : []
+        History {
+          anchors.fill: parent
+          calculator: root
+        }
 
-            Key {
-              required property var modelData
-              x: modelData.col * (root.keyWidth + root.gap)
-              y: modelData.row * (root.keyHeight + root.gap)
-              width: root.keyWidth
-              height: root.keyHeight
-              label: root.label(modelData)
-              kind: modelData.kind
-              lit: modelData.id === "2nd" && root.second
-              flashed: root.flashed === modelData.id
-              fontSize: root.scienceSize
-              onActivated: root.tap(modelData.id)
-            }
-          }
-
-          Repeater {
-            model: Keypad.BASIC
-
-            Key {
-              required property var modelData
-              readonly property int cols: modelData.cols || 1
-              readonly property int rows: modelData.rows || 1
-              x: (root.mode === "scientific" ? root.scientificWidth + root.gap : 0) + modelData.col * (root.keyWidth + root.gap)
-              y: modelData.row * (root.keyHeight + root.gap)
-              width: cols * root.keyWidth + (cols - 1) * root.gap
-              height: rows * root.keyHeight + (rows - 1) * root.gap
-              label: root.label(modelData)
-              kind: modelData.kind
-              flashed: root.flashed === modelData.id
-              fontSize: modelData.kind === "function" ? root.functionSize : root.digitSize
-              onActivated: root.tap(modelData.id)
-            }
-          }
+        Rectangle {
+          visible: root.beside
+          anchors.right: parent.right
+          width: Style.spacing.hairline
+          height: parent.height
+          color: Qt.alpha(Commons.Color.foreground, 0.1)
         }
       }
     }

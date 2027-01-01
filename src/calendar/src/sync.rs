@@ -1,29 +1,30 @@
-//! One calendar synced: what the server changed, merged into the file;
-//! what this computer changed, sent. Three versions of each item are
-//! compared: the server's, the file's, and the one both had at the last
-//! sync (its "base"); "prev" is the base before the server's last change,
-//! which a file written from before that change still has.
+//! One calendar synced: what the server changed, merged into the file; what
+//! this computer changed, sent. Three versions of each item are compared:
+//! the server's, the file's, and the one both had at the last sync, its base.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 use std::path::PathBuf;
 
-use crate::dav::{check, href_key, multistatus, propfind, q, CALDAV, CS, DAV, NS};
-use crate::digest::{hex, sha1, uuid4};
-use crate::http::{Http, Response};
+use crate::dav::{check, href_key, multistatus, propfind, NS};
+use crate::digest::{hex, sha256, unique};
+use crate::http::Http;
 use crate::ical::{
     self, calendar_of, canon, groups, is_item, parse, parse_group, prop_name, same_group,
     serialize, set_line, timezones, value, zone_ids, Component, Group, STAMPS,
 };
-use crate::json::Json;
-use crate::store::{load_state, read_file, save_state, swap_in, Entry, OMap, State};
+use crate::json::{string, Fields, Json};
+use crate::store::{load_state, read_file, save_state, swap_in, Entry, State};
 use crate::xml::escape;
 use crate::zone::{self, vtimezone};
 use crate::{settings, url, Kind, SyncError};
 
-/// A write refused because the item changed on the server meanwhile, or a
-/// sync token the server no longer takes.
-pub enum Failure {
-    Precondition,
+/// The items of a calendar, by their UID.
+type Groups = BTreeMap<String, Group>;
+
+/// Why an item was not written: it changed on the server meanwhile.
+enum Failure {
+    Changed,
     Sync(SyncError),
 }
 
@@ -33,219 +34,167 @@ impl From<SyncError> for Failure {
     }
 }
 
+/// What the server changed: the address of each item to fetch, by its key,
+/// and the keys of those gone.
+type Changes = (BTreeMap<String, String>, BTreeSet<String>);
+
+/// An item fetched.
+struct Fetched {
+    href: String,
+    etag: String,
+    text: String,
+}
+
+/// The line of a calendar's file that names the sync's write it was last
+/// edited from: the shell keeps it, and it tells a file written from before
+/// the sync's last write, which that write's changes are not in, from one
+/// they were taken out of.
+const MARK: &str = "X-NOVA-SYNC";
+
 /// A calendar of more items than this losing more than half of them in one
 /// sync is taken to be a broken file, not deletions.
 const FEW: usize = 5;
 
-/// A RECURRENCE-ID as the key of one time of an item, in UTC where its zone
-/// is known, so both sides match whatever zone each wrote it in.
+// ---- merging
+
+/// What tells one time of an item from another: its RECURRENCE-ID in UTC,
+/// whatever zone each side wrote it in.
 fn recurrence_key(c: &Component) -> String {
-    match ical::get(c, "RECURRENCE-ID") {
-        Some(p) => format!(
-            "{}|{}",
-            c.name,
-            zone::instant(p.value, p.param("TZID"), p.param("VALUE") == Some("DATE"))
-        ),
-        None => format!("{}|", c.name),
-    }
+    let at = ical::get(c, "RECURRENCE-ID").map(|p| zone::instant(p.value, p.param("TZID")));
+    format!("{}|{}", c.name, at.unwrap_or_default())
 }
 
-fn stamp() -> String {
-    zone::format_stamp(crate::now() as i64) + "Z"
-}
+/// Both sides changed the same thing differently.
+struct Conflict;
 
-/// A property or a child component of one version of a component.
-#[derive(Clone)]
-enum Part {
-    Line(String),
-    Child(Component),
-}
-
-impl Part {
-    fn key(&self) -> String {
-        match self {
-            Part::Line(l) => l.clone(),
-            Part::Child(c) => canon(c),
-        }
-    }
-}
-
-fn eq(x: Option<&Component>, y: Option<&Component>) -> bool {
-    match (x, y) {
-        (None, None) => true,
-        (Some(a), Some(b)) => canon(a) == canon(b),
-        _ => false,
-    }
-}
-
-/// The three versions of one component (an event, or one time of it):
-/// the merged one (none: gone), or a conflict.
-fn merge_component(
-    b: Option<&Component>,
-    l: Option<&Component>,
-    r: Option<&Component>,
-) -> Result<Option<Component>, ()> {
-    if eq(l, r) || eq(l, b) {
-        return Ok(r.cloned());
-    }
-    if eq(r, b) {
-        return Ok(l.cloned());
-    }
-    let (Some(b), Some(l), Some(r)) = (b, l, r) else {
-        return Err(());
+/// Three versions of a list (the base, this computer's, the server's), merged
+/// name by name: what only one side changed is as that side has it.
+fn merge_lists<T: Clone>(
+    [base, local, remote]: [&[T]; 3],
+    name: impl Fn(&T) -> String,
+    text: impl Fn(&T) -> String,
+) -> Result<Vec<T>, Conflict> {
+    let of = |list: &[T], wanted: &str| -> Vec<T> {
+        let named = list.iter().filter(|item| name(item) == wanted);
+        named.cloned().collect()
     };
-    fn parts(c: &Component) -> Vec<(String, Vec<Part>)> {
-        let mut d: Vec<(String, Vec<Part>)> = Vec::new();
-        let mut add = |name: String, p: Part| match d.iter_mut().find(|(n, _)| *n == name) {
-            Some((_, v)) => v.push(p),
-            None => d.push((name, vec![p])),
-        };
-        for line in &c.lines {
-            add(prop_name(line), Part::Line(line.clone()));
-        }
-        for child in &c.children {
-            add(format!("BEGIN:{}", child.name), Part::Child(child.clone()));
-        }
-        d
-    }
-    let find = |d: &[(String, Vec<Part>)], name: &str| -> Vec<Part> {
-        d.iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, v)| v.clone())
-            .unwrap_or_default()
-    };
-    let keys = |v: &[Part]| v.iter().map(Part::key).collect::<Vec<_>>();
-    let (pb, pl, pr) = (parts(b), parts(l), parts(r));
-    let mut out = Component::new(&r.name, Vec::new(), Vec::new());
-    let names: Vec<String> = pr
-        .iter()
-        .map(|(n, _)| n.clone())
-        .chain(
-            pl.iter()
-                .map(|(n, _)| n.clone())
-                .filter(|n| !pr.iter().any(|(m, _)| m == n)),
-        )
-        .collect();
-    for name in names {
-        if STAMPS.contains(&name.as_str()) {
-            continue;
-        }
-        let (vb, vl, vr) = (find(&pb, &name), find(&pl, &name), find(&pr, &name));
-        let chosen = if keys(&vl) == keys(&vr) || keys(&vl) == keys(&vb) {
-            vr
-        } else if keys(&vr) == keys(&vb) {
-            vl
-        } else {
-            return Err(());
-        };
-        for p in chosen {
-            match p {
-                Part::Line(line) => out.lines.push(line),
-                Part::Child(c) => out.children.push(c),
-            }
+    let same = |a: &[T], b: &[T]| a.iter().map(&text).eq(b.iter().map(&text));
+    let mut names: Vec<String> = Vec::new();
+    for item in remote.iter().chain(local) {
+        if !names.contains(&name(item)) {
+            names.push(name(item));
         }
     }
-    let now = stamp();
-    out.lines.insert(0, format!("DTSTAMP:{now}"));
-    out.lines.push(format!("LAST-MODIFIED:{now}"));
-    let seqs: Vec<i64> = [value(l, "SEQUENCE"), value(r, "SEQUENCE")]
-        .iter()
-        .filter_map(|v| {
-            let v = v.trim();
-            (!v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
-                .then(|| v.parse().ok())
-                .flatten()
-        })
-        .collect();
-    if let Some(max) = seqs.iter().max() {
-        out.lines.push(format!("SEQUENCE:{max}"));
-    }
-    Ok(Some(out))
-}
-
-/// An item changed here and on the server, merged; none where the two
-/// changed the same thing differently.
-fn merge_group(
-    base: Option<&[Component]>,
-    local: Option<&[Component]>,
-    remote: Option<&[Component]>,
-) -> Option<Group> {
-    let by_key = |g: Option<&[Component]>| -> Vec<(String, Component)> {
-        let mut out: Vec<(String, Component)> = Vec::new();
-        for c in g.unwrap_or_default() {
-            let k = recurrence_key(c);
-            match out.iter_mut().find(|(key, _)| *key == k) {
-                Some((_, v)) => *v = c.clone(),
-                None => out.push((k, c.clone())),
-            }
-        }
-        out
-    };
-    let (bb, ll, rr) = (by_key(base), by_key(local), by_key(remote));
-    let get = |m: &[(String, Component)], k: &str| {
-        m.iter().find(|(key, _)| key == k).map(|(_, c)| c.clone())
-    };
-    let keys: Vec<String> = rr
-        .iter()
-        .map(|(k, _)| k.clone())
-        .chain(
-            ll.iter()
-                .map(|(k, _)| k.clone())
-                .filter(|k| !rr.iter().any(|(m, _)| m == k)),
-        )
-        .collect();
     let mut out = Vec::new();
-    for k in keys {
-        let (b, l, r) = (get(&bb, &k), get(&ll, &k), get(&rr, &k));
-        match merge_component(b.as_ref(), l.as_ref(), r.as_ref()) {
-            Err(()) => return None,
-            Ok(Some(c)) => out.push(c),
-            Ok(None) => {}
+    for name in names {
+        let [b, l, r] = [base, local, remote].map(|list| of(list, &name));
+        if same(&l, &r) || same(&l, &b) {
+            out.extend(r);
+        } else if same(&r, &b) {
+            out.extend(l);
+        } else {
+            return Err(Conflict);
         }
     }
-    Some(out)
+    Ok(out)
 }
 
-/// This computer's version of an item kept beside the server's: the same,
-/// under a UID of its own.
+/// One component (an event, or one time of it) merged; none where it is gone.
+fn merge_component(versions: [Option<&Component>; 3]) -> Result<Option<Component>, Conflict> {
+    let [b, l, r] = versions.map(|c| c.map(canon));
+    if l == r || l == b {
+        return Ok(versions[2].cloned());
+    }
+    if r == b {
+        return Ok(versions[1].cloned());
+    }
+    let [Some(base), Some(local), Some(remote)] = versions else {
+        return Err(Conflict);
+    };
+    let lines = [base, local, remote].map(|c| {
+        let mut lines = c.lines.clone();
+        lines.retain(|l| !STAMPS.contains(&prop_name(l).as_str()));
+        lines
+    });
+    let mut lines = merge_lists(
+        [&lines[0], &lines[1], &lines[2]],
+        |l| prop_name(l),
+        String::clone,
+    )?;
+    let children = merge_lists(
+        [&base.children, &local.children, &remote.children],
+        |c| c.name.clone(),
+        canon,
+    )?;
+    let now = zone::format_stamp(crate::now() as i64) + "Z";
+    lines.insert(0, format!("DTSTAMP:{now}"));
+    lines.push(format!("LAST-MODIFIED:{now}"));
+    let sequence = |c| value(c, "SEQUENCE").trim().parse::<u32>().unwrap_or(0);
+    let newest = sequence(local).max(sequence(remote));
+    if newest > 0 {
+        lines.push(format!("SEQUENCE:{newest}"));
+    }
+    Ok(Some(Component::new(&remote.name, lines, children)))
+}
+
+/// An item changed here and on the server, merged.
+fn merge_item(
+    base: &[Component],
+    local: &[Component],
+    remote: &[Component],
+) -> Result<Group, Conflict> {
+    let mut keys: Vec<String> = Vec::new();
+    for key in remote.iter().chain(local).map(recurrence_key) {
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    let mut out = Vec::new();
+    for key in keys {
+        let of = |group| <[Component]>::iter(group).find(|c| recurrence_key(c) == key);
+        out.extend(merge_component([of(base), of(local), of(remote)])?);
+    }
+    Ok(out)
+}
+
+/// This computer's version of an item, to be kept beside the server's: the
+/// same, under a UID of its own.
 fn copy_of(group: &[Component]) -> (String, Group) {
-    let uid = format!("{}@nova", uuid4());
-    let out = group
-        .iter()
-        .map(|c| {
-            let mut copy = c.clone();
-            set_line(&mut copy, "UID", &uid);
-            copy
-        })
-        .collect();
-    (uid, out)
+    let uid = unique() + "@nova";
+    let mut copy = group.to_vec();
+    for c in &mut copy {
+        set_line(c, "UID", &uid);
+    }
+    (uid, copy)
 }
 
+fn unreadable() -> SyncError {
+    SyncError::error("An item on the server could not be read.")
+}
+
+/// The name an item is given on the server.
 fn resource_name(uid: &str) -> String {
-    let plain = (1..=120).contains(&uid.chars().count())
+    let plain = uid.len() <= 120
         && uid
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'@' | b'-'));
+            .all(|b| b.is_ascii_alphanumeric() || b"._@-".contains(&b));
     if plain {
-        format!("{}.ics", url::quote(uid, "@"))
+        format!("{uid}.ics")
     } else {
-        format!("{}.ics", hex(&sha1(uid.as_bytes())))
+        hex(&sha256(uid.as_bytes())) + ".ics"
     }
 }
 
-/// One item fetched: its href, its ETag, its text.
-type Fetched = OMap<(String, String, String)>;
-
-fn opt(g: &Option<Group>) -> Option<&[Component]> {
-    g.as_deref()
-}
+// ---- a calendar
 
 pub struct CalendarSync<'a> {
     http: Option<&'a mut Http>,
     cal: Json,
     path: PathBuf,
-    pub state: State,
-    pool: BTreeMap<String, Component>,
+    state: State,
+    /// The time zones the items met so far define.
+    zones: BTreeMap<String, Component>,
+    /// The changes made here the server has not had.
     pub pending: usize,
     error: Option<SyncError>,
 }
@@ -255,9 +204,9 @@ impl<'a> CalendarSync<'a> {
         CalendarSync {
             http,
             cal: cal.clone(),
-            path: settings().data_dir.join(cal.text("file")),
+            path: settings().data.join(cal.text("file")),
             state: load_state(cal.text("id")),
-            pool: BTreeMap::new(),
+            zones: BTreeMap::new(),
             pending: 0,
             error: None,
         }
@@ -269,371 +218,309 @@ impl<'a> CalendarSync<'a> {
             .expect("a sync that talks to the server has its connection")
     }
 
-    fn name(&self) -> String {
-        self.cal.text("name").to_string()
-    }
-
     fn href(&self) -> String {
         self.cal.text("href").to_string()
     }
 
-    fn writable(&self) -> bool {
-        !self.cal.is("readOnly")
+    fn file_error(&self) -> SyncError {
+        SyncError::error(format!(
+            "The file of {} could not be read or written.",
+            self.cal.text("name")
+        ))
     }
 
-    fn entry_etag_differs(&self, k: &str, etag: &str) -> bool {
-        match self.state.items.get(k) {
-            None => true,
-            Some(e) => etag.is_empty() || e.etag.as_deref() != Some(etag),
+    fn refused(&self) -> SyncError {
+        let name = self.cal.text("name");
+        SyncError::error(format!("The server refused a change to {name}."))
+    }
+
+    /// One change that could not be sent: it stays as it is here, and is
+    /// tried again at the next sync.
+    fn not_sent(&mut self, e: SyncError) {
+        self.pending += 1;
+        if e.kind != Kind::Offline {
+            self.error = Some(e);
         }
     }
 
-    /// What the server changed: {key: href} changed, the keys deleted.
-    fn remote_changes(&mut self) -> Result<(OMap<String>, BTreeSet<String>), SyncError> {
-        let href = self.href();
-        if let Some(token) = self.state.text("token") {
-            match self.sync_collection(&href, &token) {
-                Ok(found) => return Ok(found),
-                Err(Failure::Precondition) => {
-                    self.state.fields.remove("token");
-                }
-                Err(Failure::Sync(e)) => return Err(e),
-            }
-        }
-        let found = propfind(self.http(), &href, &["<d:sync-token/>", "<cs:getctag/>"], 0)?;
-        let (new_token, ctag) = match found.first() {
-            Some(f) => (
-                f.props.text(&q(DAV, "sync-token")),
-                f.props.text(&q(CS, "getctag")),
-            ),
-            None => (String::new(), String::new()),
-        };
-        if new_token.is_empty()
-            && !ctag.is_empty()
-            && self.state.text("ctag").as_deref() == Some(ctag.as_str())
-            && !self.state.items.is_empty()
+    pub fn run(&mut self) -> Result<(), SyncError> {
+        let before = self.state.fields.clone();
+        let (changed, mut deleted) = self.remote_changes()?;
+        let (mut fetched, gone) = self.fetch(&changed)?;
+        if changed
+            .keys()
+            .any(|k| !fetched.contains_key(k) && !gone.contains(k))
         {
-            return Ok((OMap::new(), BTreeSet::new()));
+            // An item the server left out of its answer stays as it is here,
+            // and is asked for again at the next sync.
+            self.state.fields = before;
         }
-        let mut listing: OMap<(String, String)> = OMap::new();
-        let own = href_key(&href);
-        for f in propfind(
-            self.http(),
-            &href,
-            &["<d:getetag/>", "<d:resourcetype/>"],
-            1,
-        )? {
-            let collection = f
-                .props
-                .get(&q(DAV, "resourcetype"))
-                .is_some_and(|rt| !rt.children.is_empty());
-            if href_key(&f.href).trim_end_matches('/') == own.trim_end_matches('/') || collection {
-                continue;
+        deleted.extend(gone);
+        let failed = |_: io::Error| self.file_error();
+        let mut text = read_file(&self.path).map_err(failed)?;
+        // Once more for each time the shell writes the file meanwhile; what
+        // is not in it after that is put in by the next sync (catch_up).
+        for _ in 0..6 {
+            let merged = self.merge(text.as_deref(), &fetched, &deleted)?;
+            fetched.clear();
+            deleted.clear();
+            if text.as_deref() == Some(merged.as_str()) {
+                break;
             }
-            let etag = f.props.text(&q(DAV, "getetag"));
-            listing.insert(&href_key(&f.href), (f.href, etag));
-        }
-        let mut changed = OMap::new();
-        for (k, (h, etag)) in listing.iter() {
-            if self.entry_etag_differs(k, etag) {
-                changed.insert(k, h.clone());
+            let swapped = swap_in(&self.path, &merged, text.as_deref());
+            match swapped.map_err(|_| self.file_error())? {
+                Some(newer) => text = Some(newer),
+                None => break,
             }
         }
-        let deleted = self
+        save_state(self.cal.text("id"), &self.state).map_err(|_| self.file_error())?;
+        self.error.take().map_or(Ok(()), Err)
+    }
+
+    /// The changes made here that the server has not had.
+    pub fn count_pending(&self) -> Result<usize, SyncError> {
+        let text = read_file(&self.path).map_err(|_| self.file_error())?;
+        let mut root = parse(&text.unwrap_or_default())?;
+        Ok(self.unsent(&groups(calendar_of(&mut root))))
+    }
+
+    /// How many of <items> are not as the server has them, and how many it
+    /// has that are not among them.
+    fn unsent(&self, items: &Groups) -> usize {
+        let known: BTreeMap<&str, &Entry> = self
             .state
             .items
-            .keys()
-            .into_iter()
-            .filter(|k| !listing.contains(k))
+            .values()
+            .map(|e| (e.uid.as_str(), e))
             .collect();
-        self.state
-            .set("token", Some(new_token).filter(|t| !t.is_empty()));
-        self.state.set("ctag", Some(ctag).filter(|t| !t.is_empty()));
-        Ok((changed, deleted))
+        let sent = |uid: &str, g: &Group| {
+            known
+                .get(uid)
+                .is_some_and(|e| same_group(g, &parse_group(&e.base)))
+        };
+        items.iter().filter(|(uid, g)| !sent(uid, g)).count()
+            + known
+                .keys()
+                .filter(|uid| !items.contains_key(**uid))
+                .count()
     }
 
-    fn sync_collection(
-        &mut self,
-        href: &str,
-        token: &str,
-    ) -> Result<(OMap<String>, BTreeSet<String>), Failure> {
-        let mut changed: OMap<String> = OMap::new();
-        let mut deleted: BTreeSet<String> = BTreeSet::new();
-        let mut token = token.to_string();
-        let own = href_key(href);
+    // ---- what the server changed
+
+    fn is_news(&self, key: &str, etag: &str) -> bool {
+        etag.is_empty() || self.state.items.get(key).is_none_or(|e| e.etag != etag)
+    }
+
+    /// Asked for by the sync token of the last sync where the server has
+    /// them (RFC 6578), else by listing every item's ETag, which an
+    /// unchanged ctag spares.
+    fn remote_changes(&mut self) -> Result<Changes, SyncError> {
+        if self.state.fields.is("token") {
+            if let Some(found) = self.changes_since_token()? {
+                return Ok(found);
+            }
+            self.state.fields.remove("token");
+        }
+        let href = self.href();
+        let found = propfind(self.http(), &href, "<d:sync-token/><cs:getctag/>", "0")?;
+        let (token, ctag) = found.first().map_or(("", ""), |f| {
+            (f.props.text("sync-token"), f.props.text("getctag"))
+        });
+        let unchanged = !ctag.is_empty() && self.state.fields.text("ctag") == ctag;
+        if token.is_empty() && unchanged && !self.state.items.is_empty() {
+            return Ok(Changes::default());
+        }
+        let mut changed = BTreeMap::new();
+        let mut gone: BTreeSet<String> = self.state.items.keys().cloned().collect();
+        for f in propfind(self.http(), &href, "<d:getetag/><d:resourcetype/>", "1")? {
+            let folder = f.props.find("resourcetype");
+            if folder.is_some_and(|t| !t.children.is_empty()) {
+                continue;
+            }
+            let key = href_key(&f.href);
+            gone.remove(&key);
+            if self.is_news(&key, f.props.text("getetag")) {
+                changed.insert(key, f.href);
+            }
+        }
+        self.state.fields.set("token", string(token));
+        self.state.fields.set("ctag", string(ctag));
+        Ok((changed, gone))
+    }
+
+    /// None where the server no longer takes the token.
+    fn changes_since_token(&mut self) -> Result<Option<Changes>, SyncError> {
+        let href = self.href();
+        let mut token = self.state.fields.text("token").to_string();
+        let (mut changed, mut gone) = Changes::default();
+        let own = href_key(&href);
+        // A server with much to say says it in parts.
         for _ in 0..50 {
             let body = format!(
-                r#"<?xml version="1.0" encoding="utf-8"?><d:sync-collection {NS}><d:sync-token>{}</d:sync-token><d:sync-level>1</d:sync-level><d:prop><d:getetag/></d:prop></d:sync-collection>"#,
+                "<d:sync-collection {NS}><d:sync-token>{}</d:sync-token><d:sync-level>1</d:sync-level><d:prop><d:getetag/></d:prop></d:sync-collection>",
                 escape(&token)
             );
-            let resp = self.http().request(
-                "REPORT",
-                href,
-                Some(&body),
-                &[
-                    ("Depth", "1"),
-                    ("Content-Type", "application/xml; charset=utf-8"),
-                ],
-            )?;
-            let mentions_token = resp.body.windows(10).any(|w| w == b"sync-token");
-            if resp.status == 403 || resp.status == 409 || (resp.status == 400 && mentions_token) {
-                return Err(Failure::Precondition);
+            let resp = self.http().xml("REPORT", &href, &body, "1")?;
+            if matches!(resp.status, 400 | 403 | 409) {
+                return Ok(None);
             }
-            if resp.status != 207 {
-                check(&resp, false)?;
-                return Err(Failure::Precondition);
-            }
-            let (responses, root) = multistatus(&resp)?;
+            check(&resp)?;
+            let (found, root) = multistatus(&resp)?;
             let mut more = false;
-            for f in responses {
-                let k = href_key(&f.href);
-                if k.trim_end_matches('/') == own.trim_end_matches('/') {
+            for f in found {
+                let key = href_key(&f.href);
+                if key.trim_end_matches('/') == own.trim_end_matches('/') {
                     more = more || f.status.contains(" 507");
-                    continue;
-                }
-                if f.status.contains(" 404") || (f.props.is_empty() && !f.status.contains(" 200")) {
-                    deleted.insert(k.clone());
-                    changed.remove(&k);
+                } else if f.status.contains(" 404") {
+                    changed.remove(&key);
+                    gone.insert(key);
                 } else {
-                    let etag = f.props.text(&q(DAV, "getetag"));
-                    deleted.remove(&k);
-                    if self.entry_etag_differs(&k, &etag) {
-                        changed.insert(&k, f.href.clone());
+                    gone.remove(&key);
+                    if self.is_news(&key, f.props.text("getetag")) {
+                        changed.insert(key, f.href);
                     }
                 }
             }
-            if let Some(t) = root
-                .findtext(&q(DAV, "sync-token"))
-                .filter(|t| !t.is_empty())
-            {
-                token = t.to_string();
+            if !root.text("sync-token").is_empty() {
+                token = root.text("sync-token").to_string();
             }
             if !more {
                 break;
             }
         }
-        self.state.set("token", Some(token));
-        deleted.retain(|k| self.state.items.contains(k));
-        Ok((changed, deleted))
+        self.state.fields.set("token", string(token));
+        Ok(Some((changed, gone)))
     }
 
-    /// The items at <hrefs>, by calendar-multiget, and the keys the server
-    /// says are gone (404).
-    fn fetch(&mut self, hrefs: &[String]) -> Result<(Fetched, BTreeSet<String>), SyncError> {
-        let mut out = OMap::new();
-        let mut gone = BTreeSet::new();
-        let cal_href = self.href();
-        for chunk in hrefs.chunks(100) {
-            let refs: String = chunk
+    /// The items <changed> names, and the keys the server says are gone.
+    fn fetch(
+        &mut self,
+        changed: &BTreeMap<String, String>,
+    ) -> Result<(BTreeMap<String, Fetched>, BTreeSet<String>), SyncError> {
+        let (mut out, mut gone) = (BTreeMap::new(), BTreeSet::new());
+        let hrefs: Vec<&String> = changed.values().collect();
+        for some in hrefs.chunks(100) {
+            let refs: String = some
                 .iter()
-                .map(|h| {
-                    format!(
-                        "<d:href>{}</d:href>",
-                        escape(&url::split(h).map(|s| s.path).unwrap_or_default())
-                    )
-                })
+                .filter_map(|href| url::parse(href))
+                .map(|at| format!("<d:href>{}</d:href>", escape(&at.path)))
                 .collect();
-            let body = format!(
-                r#"<?xml version="1.0" encoding="utf-8"?><c:calendar-multiget {NS}><d:prop><d:getetag/><c:calendar-data/></d:prop>{refs}</c:calendar-multiget>"#
-            );
-            let resp = self.http().request(
-                "REPORT",
-                &cal_href,
-                Some(&body),
-                &[
-                    ("Depth", "1"),
-                    ("Content-Type", "application/xml; charset=utf-8"),
-                ],
-            )?;
-            if resp.status != 207 {
-                check(&resp, false)?;
-            }
+            let body = format!("<c:calendar-multiget {NS}><d:prop><d:getetag/><c:calendar-data/></d:prop>{refs}</c:calendar-multiget>");
+            let href = self.href();
+            let resp = self.http().xml("REPORT", &href, &body, "1")?;
+            check(&resp)?;
             for f in multistatus(&resp)?.0 {
-                match f.props.get(&q(CALDAV, "calendar-data")) {
-                    Some(data) if !data.text.is_empty() => {
-                        let etag = f.props.text(&q(DAV, "getetag"));
-                        out.insert(
-                            &href_key(&f.href),
-                            (f.href.clone(), etag, data.text.clone()),
-                        );
-                    }
-                    _ if f.status.contains(" 404") => {
-                        gone.insert(href_key(&f.href));
-                    }
-                    _ => {}
+                let text = f.props.text("calendar-data").to_string();
+                if !text.is_empty() {
+                    let etag = f.props.text("getetag").to_string();
+                    let (key, href) = (href_key(&f.href), f.href);
+                    out.insert(key, Fetched { href, etag, text });
+                } else if f.status.contains(" 404") {
+                    gone.insert(href_key(&f.href));
                 }
             }
         }
         Ok((out, gone))
     }
 
+    // ---- one item on the server
+
     /// An item's ETag and text; none when it is not there.
-    fn get(&mut self, href: &str) -> Result<Option<(Option<String>, String)>, SyncError> {
-        let resp = self
-            .http()
-            .request("GET", href, None, &[("Accept", "text/calendar")])?;
+    fn get(&mut self, href: &str) -> Result<Option<(String, String)>, SyncError> {
+        let resp = self.http().request("GET", href, None, &[])?;
         if resp.status == 404 {
             return Ok(None);
         }
-        if resp.status != 200 {
-            check(&resp, false)?;
-        }
-        Ok(Some((resp.header("etag").map(str::to_string), resp.text())))
+        check(&resp)?;
+        Ok(Some((resp.header("etag").to_string(), resp.text())))
     }
 
-    /// The item in a resource's text: its UID and its components.
-    /// None for one nested too deep, as for one with no item.
-    fn remote_group(&mut self, text: &str) -> Option<(String, Group)> {
-        let mut root = parse(text).ok()?;
-        let cal = calendar_of(&mut root);
-        for (k, v) in timezones(cal) {
-            self.pool.entry(k).or_insert(v);
-        }
-        groups(cal).into_iter().next()
-    }
-
-    fn build_resource(&mut self, group: &[Component]) -> String {
-        let mut comps = Vec::new();
-        for tzid in zone_ids(group) {
-            if let Some(tz) = self.zone_for(&tzid) {
-                comps.push(tz);
-            }
-        }
-        comps.extend(group.iter().cloned());
-        let cal = Component::new(
-            "VCALENDAR",
-            vec!["VERSION:2.0".into(), "PRODID:-//Nova//Calendar//EN".into()],
-            comps,
-        );
-        serialize(&[cal])
-    }
-
-    fn zone_for(&mut self, tzid: &str) -> Option<Component> {
-        if let Some(z) = self.pool.get(tzid) {
-            return Some(z.clone());
-        }
-        let z = vtimezone(tzid)?;
-        self.pool.insert(tzid.to_string(), z.clone());
-        Some(z)
-    }
-
+    /// Writes an item over the one with <etag>, or over none where that is
+    /// "": its new ETag, and where the server says none, what it kept.
     fn put(
         &mut self,
         href: &str,
         group: &[Component],
-        etag: Option<&str>,
-    ) -> Result<(Option<String>, Option<String>), Failure> {
-        let body = self.build_resource(group);
-        let cond = match etag.filter(|e| !e.is_empty()) {
-            Some(e) => ("If-Match", e.to_string()),
-            None => ("If-None-Match", "*".to_string()),
+        etag: &str,
+    ) -> Result<(String, Option<String>), Failure> {
+        let mut cal = ical::new_calendar();
+        cal.children = self.zones_of(group);
+        cal.children.extend_from_slice(group);
+        let condition = if etag.is_empty() {
+            ("If-None-Match", "*")
+        } else {
+            ("If-Match", etag)
         };
-        let resp: Response = self.http().request(
-            "PUT",
-            href,
-            Some(&body),
-            &[
-                ("Content-Type", "text/calendar; charset=utf-8"),
-                (cond.0, &cond.1),
-            ],
-        )?;
-        if resp.status == 412 {
-            return Err(Failure::Precondition);
+        let headers = [("Content-Type", "text/calendar; charset=utf-8"), condition];
+        let resp = self
+            .http()
+            .request("PUT", href, Some(&serialize(&[cal])), &headers)?;
+        match resp.status {
+            412 => return Err(Failure::Changed),
+            401 | 403 => return Err(self.refused().into()),
+            _ => check(&resp)?,
         }
-        if !matches!(resp.status, 200 | 201 | 204) {
-            if resp.status == 401 || resp.status == 403 {
-                return Err(SyncError::error(format!(
-                    "The server refused a change to {}.",
-                    self.name()
-                ))
-                .into());
-            }
-            check(&resp, true)?;
+        let new = resp.header("etag");
+        if !new.is_empty() && !new.starts_with("W/") {
+            return Ok((new.to_string(), None));
         }
-        if let Some(new) = resp
-            .header("etag")
-            .filter(|e| !e.is_empty() && !e.starts_with("W/"))
-        {
-            return Ok((Some(new.to_string()), None));
-        }
-        // No ETag: the server changed what it was sent; what it keeps is
-        // read back.
         Ok(match self.get(href)? {
             Some((etag, text)) => (etag, Some(text)),
-            None => (None, None),
+            None => (String::new(), None),
         })
     }
 
-    fn delete(&mut self, href: &str, etag: Option<&str>) -> Result<(), Failure> {
-        let headers: Vec<(&str, &str)> = match etag.filter(|e| !e.is_empty()) {
-            Some(e) => vec![("If-Match", e)],
-            None => Vec::new(),
-        };
-        let resp = self.http().request("DELETE", href, None, &headers)?;
-        if resp.status == 412 {
-            return Err(Failure::Precondition);
-        }
-        if !matches!(resp.status, 200 | 204 | 404) {
-            check(&resp, true)?;
-        }
-        Ok(())
-    }
-
-    pub fn run(&mut self) -> Result<(), SyncError> {
-        let before = (
-            self.state.fields.get("token").cloned(),
-            self.state.fields.get("ctag").cloned(),
-        );
-        let (changed, mut deleted) = self.remote_changes()?;
-        let (mut fetched, gone) = if changed.is_empty() {
-            (OMap::new(), BTreeSet::new())
-        } else {
-            let hrefs: Vec<String> = changed.values().cloned().collect();
-            self.fetch(&hrefs)?
-        };
-        deleted.extend(gone.iter().cloned());
-        if changed
-            .iter()
-            .any(|(k, _)| !fetched.contains(k) && !gone.contains(k))
-        {
-            // An item the server left out of its answer stays as it is
-            // here, and is asked for again at the next sync.
-            self.state
-                .fields
-                .set("token", before.0.unwrap_or(Json::Null));
-            self.state
-                .fields
-                .set("ctag", before.1.unwrap_or(Json::Null));
-        }
-        let file_error = |name: String| {
-            SyncError::error(format!("The file of {name} could not be read or written."))
-        };
-        let mut text = read_file(&self.path).map_err(|_| file_error(self.name()))?;
-        for _ in 0..6 {
-            let merged = self.merge(text.as_deref(), &fetched, &deleted)?;
-            fetched = OMap::new();
-            deleted = BTreeSet::new();
-            if text.as_deref() == Some(merged.as_str()) {
-                break;
-            }
-            match swap_in(&self.path, &merged, text.as_deref())
-                .map_err(|_| file_error(self.name()))?
-            {
-                Some(newer) => text = Some(newer),
-                None => break,
-            }
-        }
-        save_state(self.cal.text("id"), &self.state).map_err(|_| file_error(self.name()))?;
-        match self.error.take() {
-            Some(e) => Err(e),
-            None => Ok(()),
+    fn delete(&mut self, href: &str, etag: &str) -> Result<(), Failure> {
+        let condition = [("If-Match", etag)];
+        let headers = &condition[usize::from(etag.is_empty())..];
+        let resp = self.http().request("DELETE", href, None, headers)?;
+        match resp.status {
+            412 => Err(Failure::Changed),
+            404 => Ok(()),
+            401 | 403 => Err(self.refused().into()),
+            _ => check(&resp).map_err(Failure::Sync),
         }
     }
 
+    // ---- time zones
+
+    /// The item in a resource's text, its UID and its components; none for
+    /// one that cannot be read. The zones it defines are kept.
+    fn read_item(&mut self, text: &str) -> Option<(String, Group)> {
+        let mut root = parse(text).ok()?;
+        let cal = calendar_of(&mut root);
+        self.learn_zones(cal);
+        groups(cal).pop_first()
+    }
+
+    fn learn_zones(&mut self, cal: &Component) {
+        for (id, zone) in timezones(cal) {
+            self.zones.entry(id).or_insert(zone);
+        }
+    }
+
+    /// The VTIMEZONEs <items> name.
+    fn zones_of(&mut self, items: &[Component]) -> Vec<Component> {
+        let mut out = Vec::new();
+        for id in zone_ids(items) {
+            if !self.zones.contains_key(&id) {
+                if let Some(zone) = vtimezone(&id) {
+                    self.zones.insert(id.clone(), zone);
+                }
+            }
+            out.extend(self.zones.get(&id).cloned());
+        }
+        out
+    }
+
+    // ---- the file
+
+    /// The file's <text> (none: no file) with what the server changed in it,
+    /// and what changed in it sent to the server.
     fn merge(
         &mut self,
         text: Option<&str>,
-        fetched: &Fetched,
+        fetched: &BTreeMap<String, Fetched>,
         deleted: &BTreeSet<String>,
     ) -> Result<String, SyncError> {
         let mut root = parse(text.unwrap_or(""))?;
@@ -641,407 +528,335 @@ impl<'a> CalendarSync<'a> {
         let cal = calendar_of(&mut root);
         for c in cal.children.iter_mut() {
             if is_item(c) && ical::uid(c).is_empty() {
-                set_line(c, "UID", &format!("{}@nova", uuid4())); // sent as a new item
+                set_line(c, "UID", &(unique() + "@nova"));
             }
         }
-        let cal = cal.clone();
-        let mut local: OMap<Group> = OMap::new();
-        for (uid, g) in groups(&cal) {
-            local.insert(&uid, g);
+        self.learn_zones(cal);
+        let file = groups(cal);
+        let mark = value(cal, MARK).to_string();
+        let stale = mark != self.state.fields.text("mark");
+        let unknown = stale && mark != self.state.fields.text("before");
+        let mut local = file.clone();
+        if stale {
+            self.catch_up(&mut local);
         }
-        for (k, v) in timezones(&cal) {
-            self.pool.entry(k).or_insert(v);
-        }
-        let mut result: OMap<Group> = local.clone();
-        let mut by_uid: OMap<String> = OMap::new();
-        for (k, e) in self.state.items.iter() {
-            by_uid.insert(&e.uid, k.to_string());
-        }
-        let writable = self.writable();
+        let mut result = local.clone();
+        let writable = !self.cal.is("readOnly");
 
-        // The server's changes, merged into the file's.
-        for (k, (href, etag, data)) in fetched.iter() {
-            let Some((uid, remote)) = self.remote_group(data) else {
-                continue;
-            };
-            let entry = self.state.items.get(k).cloned();
-            if entry.is_none() {
-                if let Some(old) = by_uid.get(&uid).filter(|old| old.as_str() != k).cloned() {
-                    // The same item at another address: the old one is gone.
-                    self.state.items.remove(&old);
-                }
-            }
-            let base = entry.as_ref().and_then(|e| parse_group(e.base.as_deref()));
-            let mine = local.get(&uid).cloned();
-            if mine.is_none() && entry.is_some() && same_group(Some(&remote), opt(&base)) {
-                // Deleted here, and unchanged there but for its ETag.
-                if let Some(e) = self.state.items.get_mut(k) {
-                    e.etag = Some(etag.clone());
-                }
-                continue;
-            }
-            let prev = entry.as_ref().and_then(|e| parse_group(e.prev.as_deref()));
-            let take_remote = match &mine {
-                None => true,
-                Some(m) => {
-                    same_group(Some(m), opt(&base))
-                        || same_group(Some(m), Some(&remote))
-                        || (entry.is_some() && same_group(Some(m), opt(&prev)))
-                }
-            };
-            if take_remote || !writable {
-                result.insert(&uid, remote.clone());
-            } else {
-                match merge_group(opt(&base), mine.as_deref(), Some(&remote)) {
-                    None => {
-                        result.insert(&uid, remote.clone());
-                        let (copy_uid, copy) = copy_of(mine.as_deref().unwrap_or_default());
-                        result.insert(&copy_uid, copy);
-                    }
-                    Some(both) => result.insert(&uid, both),
-                }
-            }
-            self.state.items.insert(
-                k,
-                Entry {
-                    href: href.clone(),
-                    uid: uid.clone(),
-                    etag: Some(etag.clone()),
-                    base: Some(serialize(&remote)),
-                    prev: entry.and_then(|e| e.base),
-                },
-            );
-            by_uid.insert(&uid, k.to_string());
+        for (key, item) in fetched {
+            self.take(key, item, writable, &local, &mut result);
         }
-        for k in deleted {
-            let Some(entry) = self.state.items.remove(k) else {
+        for key in deleted {
+            let Some(entry) = self.state.items.remove(key) else {
                 continue;
             };
-            by_uid.remove(&entry.uid);
             let mine = result.get(&entry.uid);
-            let base = parse_group(entry.base.as_deref());
-            let prev = parse_group(entry.prev.as_deref());
-            let drop = match mine {
-                None => true,
-                Some(m) => {
-                    same_group(Some(m), opt(&base)) || !writable || same_group(Some(m), opt(&prev))
-                }
-            };
-            if drop {
+            // Changed here, it stays, and is sent again as a new item.
+            if !writable || mine.is_some_and(|g| same_group(g, &parse_group(&entry.base))) {
                 result.remove(&entry.uid);
             }
-            // Else changed here: it stays, and is sent again as a new item.
         }
 
-        // A file gone, emptied, or with most of its items gone at once is
-        // more likely broken than edited: nothing is sent, and what it lost
-        // comes back as the server has it.
-        let lost: Vec<Entry> = self
+        // A file gone, emptied, with most of its items gone at once, or that
+        // comes from none of the sync's last writes is more likely broken
+        // than edited: nothing is sent, and what it lost comes back as the
+        // server has it.
+        let known = self.state.items.values();
+        let lost: Vec<&Entry> = known.filter(|e| !result.contains_key(&e.uid)).collect();
+        let all = self.state.items.len();
+        let most = all > FEW && 2 * lost.len() > all;
+        if writable && !lost.is_empty() && (damaged || unknown || most) {
+            for e in lost {
+                result.insert(e.uid.clone(), parse_group(&e.base));
+            }
+            self.pending = self.unsent(&result);
+            self.error = Some(SyncError::error(format!(
+                "What was missing from {} on this computer was not deleted on the server, and is back.",
+                self.cal.text("name")
+            )));
+        } else {
+            self.send_all(writable, &mut result)?;
+        }
+
+        let mut written = BTreeMap::new();
+        for uid in file.keys().chain(result.keys()) {
+            let of = |side: &Groups| side.get(uid).cloned().unwrap_or_default();
+            let (had, wrote) = (of(&file), of(&result));
+            if !same_group(&had, &wrote) {
+                written.insert(uid.clone(), [serialize(&had), serialize(&wrote)]);
+            }
+        }
+        if stale || !written.is_empty() {
+            let new = unique();
+            set_line(cal, MARK, &new);
+            self.state.fields.set("before", string(mark));
+            self.state.fields.set("mark", string(new));
+            self.state.written = written;
+        }
+        Ok(self.write(cal, result))
+    }
+
+    /// <local>, a file written from before the sync's last write, with that
+    /// write's changes in it, and what was edited meanwhile kept.
+    fn catch_up(&self, local: &mut Groups) {
+        for (uid, versions) in &self.state.written {
+            let mine = local.remove(uid).unwrap_or_default();
+            let [had, wrote] = versions.each_ref().map(|text| parse_group(text));
+            let both = match merge_item(&had, &mine, &wrote) {
+                Ok(both) => both,
+                Err(Conflict) if wrote.is_empty() => mine,
+                Err(Conflict) => {
+                    if !mine.is_empty() {
+                        local.extend([copy_of(&mine)]);
+                    }
+                    wrote
+                }
+            };
+            if !both.is_empty() {
+                local.insert(uid.clone(), both);
+            }
+        }
+    }
+
+    /// An item the server changed, merged into <result>.
+    fn take(
+        &mut self,
+        key: &str,
+        item: &Fetched,
+        writable: bool,
+        local: &Groups,
+        result: &mut Groups,
+    ) {
+        let Some((uid, remote)) = self.read_item(&item.text) else {
+            return;
+        };
+        let known = self.state.items.contains_key(key);
+        if !known {
+            // The same item at another address: the old one is gone.
+            self.state.items.retain(|_, e| e.uid != uid);
+        }
+        let entry = self.state.items.entry(key.to_string()).or_default();
+        let base = parse_group(&entry.base);
+        let mine = local.get(&uid);
+        if known && mine.is_none() && same_group(&remote, &base) {
+            // Deleted here, and unchanged there but for its ETag.
+            entry.etag = item.etag.clone();
+            return;
+        }
+        let edited =
+            mine.filter(|mine| writable && !same_group(mine, &base) && !same_group(mine, &remote));
+        *entry = Entry {
+            href: item.href.clone(),
+            uid: uid.clone(),
+            etag: item.etag.clone(),
+            base: serialize(&remote),
+        };
+        let Some(mine) = edited else {
+            result.insert(uid, remote);
+            return;
+        };
+        match merge_item(&base, mine, &remote) {
+            Ok(both) => {
+                result.insert(uid, both);
+            }
+            Err(Conflict) => {
+                result.insert(uid, remote);
+                let (uid, copy) = copy_of(mine);
+                result.insert(uid, copy);
+            }
+        }
+    }
+
+    /// This computer's changes, sent; a read-only calendar's are undone.
+    fn send_all(&mut self, writable: bool, result: &mut Groups) -> Result<(), SyncError> {
+        self.pending = 0;
+        let keys: BTreeMap<String, String> = self
             .state
             .items
-            .values()
-            .filter(|e| !result.contains(&e.uid))
-            .cloned()
+            .iter()
+            .map(|(k, e)| (e.uid.clone(), k.clone()))
             .collect();
-        let n = self.state.items.len();
-        if writable && !lost.is_empty() && (damaged || (n > FEW && 2 * lost.len() > n)) {
-            for e in &lost {
-                result.insert(&e.uid, parse_group(e.base.as_deref()).unwrap_or_default());
-            }
-            let mut known: OMap<Entry> = OMap::new();
-            for e in self.state.items.values() {
-                known.insert(&e.uid, e.clone());
-            }
-            self.pending = result
-                .iter()
-                .filter(|(u, g)| match known.get(u) {
-                    None => true,
-                    Some(e) => !same_group(Some(g), opt(&parse_group(e.base.as_deref()))),
-                })
-                .count();
-            self.error = Some(SyncError::error(format!(
-                "Most of {} was missing on this computer. It was not deleted on the server, and is back.",
-                self.name()
-            )));
-            return Ok(self.write(&cal, &result, &local));
-        }
-
-        // This computer's changes, sent.
-        self.pending = 0;
-        for uid in result.keys() {
-            let k = by_uid.get(&uid).cloned().filter(|k| !k.is_empty());
-            let entry = k.as_deref().and_then(|k| self.state.items.get(k)).cloned();
-            let group = result.get(&uid).cloned().unwrap_or_default();
-            if let Some(e) = &entry {
-                let base = parse_group(e.base.as_deref());
-                if same_group(Some(&group), opt(&base)) {
-                    if same_group(local.get(&uid).map(|g| g.as_slice()), opt(&base)) {
-                        // The file has had the server's change.
-                        if let Some(e) = self
-                            .state
-                            .items
-                            .get_mut(k.as_deref().expect("an entry has a key"))
-                        {
-                            e.prev = None;
-                        }
-                    }
+        for (uid, group) in result.clone() {
+            let key = keys.get(&uid);
+            if let Some(entry) = key.and_then(|k| self.state.items.get(k)) {
+                let base = parse_group(&entry.base);
+                if same_group(&group, &base) {
                     continue;
                 }
-                if same_group(Some(&group), opt(&parse_group(e.prev.as_deref()))) || !writable {
-                    // The file was written from before the server's change.
-                    result.insert(&uid, base.unwrap_or_default());
+                if !writable {
+                    result.insert(uid, base);
                     continue;
                 }
             } else if !writable {
                 result.remove(&uid);
                 continue;
             }
-            let k = if entry.is_some() { k } else { None };
-            self.send(&uid, group, k, &mut result, &mut by_uid)?;
+            self.send(&uid, group, key.cloned(), result)?;
         }
-        for (k, entry) in self
-            .state
-            .items
-            .iter()
-            .map(|(k, e)| (k.to_string(), e.clone()))
-            .collect::<Vec<_>>()
-        {
-            if result.contains(&entry.uid) {
+        for (uid, key) in keys {
+            if result.contains_key(&uid) {
                 continue;
             }
-            if !writable {
-                result.insert(
-                    &entry.uid,
-                    parse_group(entry.base.as_deref()).unwrap_or_default(),
-                );
+            let Some(entry) = self.state.items.get(&key).cloned() else {
                 continue;
-            }
-            match self.delete(&entry.href, entry.etag.as_deref()) {
-                Ok(()) => {
-                    self.state.items.remove(&k);
-                }
-                Err(Failure::Precondition) => {
-                    // Changed there meanwhile: the change wins.
-                    match self.get(&entry.href)? {
-                        None => {
-                            self.state.items.remove(&k);
-                        }
-                        Some((etag, text)) => {
-                            let remote =
-                                self.remote_group(&text).map(|(_, g)| g).unwrap_or_default();
-                            result.insert(&entry.uid, remote.clone());
-                            if let Some(e) = self.state.items.get_mut(&k) {
-                                e.etag = etag;
-                                e.base = Some(serialize(&remote));
-                                e.prev = None;
-                            }
-                        }
-                    }
-                }
-                Err(Failure::Sync(e)) => {
-                    self.pending += 1;
-                    if e.kind != Kind::Offline {
-                        self.error = Some(e);
-                    }
-                }
-            }
-        }
-        Ok(self.write(&cal, &result, &local))
-    }
-
-    /// The changes made here that the server has not had.
-    pub fn count_pending(&self) -> std::io::Result<usize> {
-        let text = read_file(&self.path)?.unwrap_or_default();
-        let mut root =
-            parse(&text).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        let local = groups(calendar_of(&mut root));
-        let mut by_uid: OMap<Entry> = OMap::new();
-        for e in self.state.items.values() {
-            by_uid.insert(&e.uid, e.clone());
-        }
-        let changed = local
-            .iter()
-            .filter(|(u, g)| match by_uid.get(u) {
-                None => true,
-                Some(e) => !same_group(Some(g), opt(&parse_group(e.base.as_deref()))),
-            })
-            .count();
-        let removed = by_uid
-            .keys()
-            .iter()
-            .filter(|u| !local.iter().any(|(l, _)| l == *u))
-            .count();
-        Ok(changed + removed)
-    }
-
-    /// A new entry for an item sent to <href>; its key.
-    fn register(&mut self, href: &str, uid: &str, by_uid: &mut OMap<String>) -> String {
-        let k = href_key(href);
-        self.state.items.insert(&k, Entry::new(href, uid));
-        by_uid.insert(uid, k.clone());
-        k
-    }
-
-    /// An item new or changed here, sent; a refusal because it changed on
-    /// the server meanwhile is merged and tried again.
-    fn send(
-        &mut self,
-        uid: &str,
-        mut group: Group,
-        mut entry: Option<String>,
-        result: &mut OMap<Group>,
-        by_uid: &mut OMap<String>,
-    ) -> Result<(), SyncError> {
-        let mut name = resource_name(uid);
-        let cal_href = self.href();
-        for _ in 0..4 {
-            let attempt = match &entry {
-                None => {
-                    let href = url::join(&cal_href, &name);
-                    self.put(&href, &group, None).map(|r| (r, Some(href)))
-                }
-                Some(k) => {
-                    let e = self
-                        .state
-                        .items
-                        .get(k)
-                        .cloned()
-                        .expect("a registered entry");
-                    self.put(&e.href, &group, e.etag.as_deref())
-                        .map(|r| (r, None))
-                }
             };
-            match attempt {
-                Ok(((etag, kept), new_href)) => {
-                    if let Some(href) = new_href {
-                        entry = Some(self.register(&href, uid, by_uid));
-                    }
-                    if let Some(kept) = kept {
-                        group = self.remote_group(&kept).map(|(_, g)| g).unwrap_or_default();
-                        result.insert(uid, group.clone());
-                    }
-                    let k = entry.as_deref().expect("registered above");
-                    if let Some(e) = self.state.items.get_mut(k) {
-                        e.etag = etag;
-                        e.base = Some(serialize(&group));
-                        e.prev = None;
-                    }
-                    return Ok(());
+            if !writable {
+                result.insert(uid, parse_group(&entry.base));
+                continue;
+            }
+            match self.delete(&entry.href, &entry.etag) {
+                Ok(()) => {
+                    self.state.items.remove(&key);
                 }
-                Err(Failure::Precondition) => {
-                    let href = match &entry {
-                        Some(k) => self
-                            .state
-                            .items
-                            .get(k)
-                            .map(|e| e.href.clone())
-                            .unwrap_or_default(),
-                        None => url::join(&cal_href, &name),
-                    };
-                    let Some((etag, text)) = self.get(&href)? else {
-                        // Deleted there meanwhile: the change made here
-                        // wins, as a new item.
-                        if let Some(k) = entry.take() {
-                            if let Some(e) = self.state.items.get(&k) {
-                                let key = href_key(&e.href);
-                                self.state.items.remove(&key);
-                            }
+                // Changed there meanwhile: the change wins.
+                Err(Failure::Changed) => match self.get(&entry.href)? {
+                    Some((etag, text)) => match self.read_item(&text) {
+                        Some((_, remote)) => {
+                            self.record(&entry.href, &uid, etag, &remote);
+                            result.insert(uid, remote);
                         }
-                        continue;
-                    };
-                    let (remote_uid, remote) = self.remote_group(&text).unwrap_or_default();
-                    if entry.is_none() && remote_uid != uid {
-                        // Another item has the address: this one takes another.
-                        name = format!("{}.ics", uuid4());
-                        continue;
+                        None => self.not_sent(unreadable()),
+                    },
+                    None => {
+                        self.state.items.remove(&key);
                     }
-                    let k = match entry.clone() {
-                        Some(k) => k,
-                        None => {
-                            let k = self.register(&href, uid, by_uid);
-                            entry = Some(k.clone());
-                            k
-                        }
-                    };
-                    let base = self
-                        .state
-                        .items
-                        .get(&k)
-                        .and_then(|e| parse_group(e.base.as_deref()));
-                    let both = merge_group(opt(&base), Some(&group), Some(&remote));
-                    if let Some(e) = self.state.items.get_mut(&k) {
-                        e.etag = etag;
-                        e.base = Some(serialize(&remote));
-                        e.prev = None;
-                    }
-                    match both {
-                        None => {
-                            result.insert(uid, remote.clone());
-                            let (copy_uid, copy) = copy_of(&group);
-                            result.insert(&copy_uid, copy.clone());
-                            return self.send(&copy_uid, copy, None, result, by_uid);
-                        }
-                        Some(both) => {
-                            result.insert(uid, both.clone());
-                            let done = same_group(Some(&both), Some(&remote));
-                            group = both;
-                            if done {
-                                return Ok(());
-                            }
-                        }
-                    }
-                }
-                Err(Failure::Sync(e)) => {
-                    // Not sent: it stays as it is here, and is tried again
-                    // at the next sync.
-                    self.pending += 1;
-                    if e.kind != Kind::Offline {
-                        self.error = Some(e);
-                    }
-                    return Ok(());
-                }
+                },
+                Err(Failure::Sync(e)) => self.not_sent(e),
             }
         }
         Ok(())
     }
 
-    /// The file as the merge left it: its own lines, the zones its items
-    /// name, and its items, in the order they were.
-    fn write(&mut self, cal: &Component, result: &OMap<Group>, local: &OMap<Group>) -> String {
-        let mut items: Vec<Component> = Vec::new();
-        let order: Vec<String> = local
-            .keys()
-            .into_iter()
-            .chain(result.keys().into_iter().filter(|u| !local.contains(u)))
-            .collect();
-        for uid in order {
-            if let Some(g) = result.get(&uid) {
-                items.extend(g.iter().cloned());
+    /// What the server has of an item now; the item's key.
+    fn record(&mut self, href: &str, uid: &str, etag: String, group: &[Component]) -> String {
+        let key = href_key(href);
+        let entry = Entry {
+            href: href.to_string(),
+            uid: uid.to_string(),
+            etag,
+            base: serialize(group),
+        };
+        self.state.items.insert(key.clone(), entry);
+        key
+    }
+
+    /// An item new here (with no <key>) or changed, sent; where it changed on
+    /// the server meanwhile, that is merged, and it is sent again.
+    fn send(
+        &mut self,
+        uid: &str,
+        mut group: Group,
+        mut key: Option<String>,
+        result: &mut Groups,
+    ) -> Result<(), SyncError> {
+        let mut href = url::join(&self.href(), &url::quote(&resource_name(uid), "@"));
+        for _ in 0..4 {
+            let entry = key.as_ref().and_then(|k| self.state.items.get(k)).cloned();
+            let entry = entry.unwrap_or_default();
+            if key.is_some() {
+                href = entry.href;
+            }
+            match self.put(&href, &group, &entry.etag) {
+                Ok((etag, kept)) => {
+                    if let Some((_, kept)) = kept.and_then(|text| self.read_item(&text)) {
+                        group = kept;
+                        result.insert(uid.to_string(), group.clone());
+                    }
+                    self.record(&href, uid, etag, &group);
+                    return Ok(());
+                }
+                Err(Failure::Sync(e)) => {
+                    self.not_sent(e);
+                    return Ok(());
+                }
+                Err(Failure::Changed) => {}
+            }
+            let Some((etag, text)) = self.get(&href)? else {
+                // Deleted there meanwhile: the change made here wins, as a
+                // new item.
+                if let Some(key) = key.take() {
+                    self.state.items.remove(&key);
+                }
+                continue;
+            };
+            let Some((theirs, remote)) = self.read_item(&text) else {
+                self.not_sent(unreadable());
+                return Ok(());
+            };
+            if key.is_none() && theirs != uid {
+                // Another item has the address: this one takes another.
+                href = url::join(&self.href(), &(unique() + ".ics"));
+                continue;
+            }
+            key = Some(self.record(&href, uid, etag, &remote));
+            match merge_item(&parse_group(&entry.base), &group, &remote) {
+                Ok(both) => {
+                    result.insert(uid.to_string(), both.clone());
+                    if same_group(&both, &remote) {
+                        return Ok(());
+                    }
+                    group = both;
+                }
+                Err(Conflict) => {
+                    result.insert(uid.to_string(), remote);
+                    let (uid, copy) = copy_of(&group);
+                    result.insert(uid.clone(), copy.clone());
+                    return self.send(&uid, copy, None, result);
+                }
             }
         }
-        let mut zones = Vec::new();
-        for tzid in zone_ids(&items) {
-            if let Some(tz) = self.zone_for(&tzid) {
-                zones.push(tz);
-            }
+        self.pending += 1;
+        Ok(())
+    }
+
+    /// The file with <items> in it: its own lines, the zones they name, and
+    /// the items in the order they were, the new ones last.
+    fn write(&mut self, cal: &Component, mut items: Groups) -> String {
+        let mut order: Vec<Component> = Vec::new();
+        for uid in cal.children.iter().filter(|c| is_item(c)).map(ical::uid) {
+            order.extend(items.remove(&uid).unwrap_or_default());
         }
-        let mut head: Vec<String> = cal
-            .lines
-            .iter()
-            .filter(|l| matches!(prop_name(l).as_str(), "VERSION" | "PRODID" | "CALSCALE"))
-            .cloned()
-            .collect();
-        if head.is_empty() {
-            head = vec!["VERSION:2.0".into(), "PRODID:-//Nova//Calendar//EN".into()];
-        }
-        let others = cal
-            .children
-            .iter()
-            .filter(|c| !is_item(c) && c.name != "VTIMEZONE")
-            .cloned();
-        let mut children = zones;
-        children.extend(others);
-        children.extend(items);
-        serialize(&[Component::new("VCALENDAR", head, children)])
+        order.extend(items.into_values().flatten());
+        let mut out = Component::new("VCALENDAR", cal.lines.clone(), self.zones_of(&order));
+        let others = cal.children.iter();
+        out.children.extend(
+            others
+                .filter(|c| !is_item(c) && c.name != "VTIMEZONE")
+                .cloned(),
+        );
+        out.children.extend(order);
+        serialize(&[out])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(lines: &str) -> Group {
+        parse_group(&format!("BEGIN:VEVENT\nUID:a\n{lines}\nEND:VEVENT\n"))
+    }
+
+    #[test]
+    fn what_each_side_changed_is_merged_unless_it_is_the_same_thing() {
+        let base = event("SUMMARY:Lunch\nLOCATION:Here\nSEQUENCE:1");
+        let here = event("SUMMARY:Lunch\nLOCATION:There\nSEQUENCE:2");
+        let phone = event("SUMMARY:Dinner\nLOCATION:Here\nSEQUENCE:5");
+        let both = merge_item(&base, &here, &phone).ok().unwrap();
+        let said = |name| value(&both[0], name);
+        assert_eq!(said("SUMMARY"), "Dinner");
+        assert_eq!((said("LOCATION"), said("SEQUENCE")), ("There", "5"));
+        let other = event("SUMMARY:Supper\nLOCATION:Here");
+        assert!(merge_item(&base, &other, &phone).is_err());
+        // Deleted on one side and changed on the other is a conflict too.
+        assert!(merge_item(&base, &[], &phone).is_err());
+        assert!(merge_item(&base, &[], &base).is_ok_and(|g| g.is_empty()));
+    }
+
+    #[test]
+    fn a_name_on_the_server() {
+        assert_eq!(resource_name("a-1@nova"), "a-1@nova.ics");
+        assert_eq!(resource_name("a/../b").len(), 68);
+        assert_eq!(resource_name(&"x".repeat(200)).len(), 68);
     }
 }

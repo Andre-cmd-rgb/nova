@@ -18,6 +18,8 @@ var MINUTE = 60000
 var HOUR = 3600000
 var DAY = 86400000
 var DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]
+// The fewest and the most days a period of each rule has.
+var PERIODS = { DAILY: [1, 1], WEEKLY: [7, 7], MONTHLY: [28, 31], YEARLY: [365, 366] }
 
 // ---- days, on the local wall clock
 
@@ -143,7 +145,12 @@ function calendarOf(root) {
   return cal
 }
 
-// An empty file, or one that is not a calendar, reads as no items.
+// Whether a file's text is a calendar's at all.
+function isCalendar(text) {
+  return /^\s*BEGIN:VCALENDAR/im.test(text)
+}
+
+// An empty file reads as no items.
 function parse(text) {
   var root = Ical.parse(text)
   calendarOf(root)
@@ -157,50 +164,35 @@ function zonesOf(root) {
   return root.zones
 }
 
-// FREQ, INTERVAL, COUNT, UNTIL, BYDAY, BYMONTHDAY and WKST, as far as this
-// calendar repeats them. Anything more (BYSETPOS, BYMONTH, an hourly rule)
-// is kept in the file but not followed: such a series shows its first time.
+// The parts of a rule this calendar follows. One with others (an hourly
+// rule, BYWEEKNO) is kept in the file, and shows its first time.
+var RULE_PARTS = ["FREQ", "INTERVAL", "COUNT", "UNTIL", "BYDAY", "BYMONTHDAY", "BYMONTH", "BYSETPOS", "WKST"]
+
 function parseRrule(value) {
   if (!value) return null
-  var rule = { freq: "", interval: 1, count: 0, until: null, byday: [], bymonthday: [], wkst: 1, supported: true, text: String(value) }
-  var parts = String(value).split(";")
-  for (var i = 0; i < parts.length; i++) {
-    var eq = parts[i].indexOf("=")
-    if (eq < 0) continue
-    var key = parts[i].slice(0, eq).toUpperCase()
-    var val = parts[i].slice(eq + 1).toUpperCase()
-    if (key === "FREQ") rule.freq = val
-    else if (key === "INTERVAL") rule.interval = Math.max(1, parseInt(val, 10) || 1)
-    else if (key === "COUNT") rule.count = Math.max(0, parseInt(val, 10) || 0)
-    else if (key === "UNTIL") {
-      var until = Ical.parseTime({ value: val, params: {} })
-      if (until) rule.until = until.allDay ? addDays(until.time, 1) - 1 : until.time
-    } else if (key === "BYDAY") {
-      var days = val.split(",")
-      for (var d = 0; d < days.length; d++) {
-        var m = /^([+-]?\d{1,2})?(SU|MO|TU|WE|TH|FR|SA)$/.exec(days[d])
-        if (!m) { rule.supported = false; continue }
-        rule.byday.push({ n: m[1] ? parseInt(m[1], 10) : 0, day: DAYS.indexOf(m[2]) })
-      }
-    } else if (key === "BYMONTHDAY") {
-      var mdays = val.split(",")
-      for (var k = 0; k < mdays.length; k++) {
-        var md = parseInt(mdays[k], 10)
-        if (md && md >= -31 && md <= 31) rule.bymonthday.push(md)
-        else rule.supported = false
-      }
-    } else if (key === "WKST") {
-      var w = DAYS.indexOf(val)
-      if (w >= 0) rule.wkst = w
-    } else {
-      rule.supported = false
-    }
+  var parts = Ical.ruleParts(value)
+  var list = function (name) { return (parts[name] || "").split(",").filter(function (v) { return v !== "" }) }
+  var numbers = function (name) { return list(name).map(Number) }
+  var until = Ical.parseTime({ value: parts.UNTIL, params: {} })
+  var days = list("BYDAY").map(function (d) { return /^([+-]?\d{1,2})?(SU|MO|TU|WE|TH|FR|SA)$/.exec(d) })
+  var rule = {
+    freq: parts.FREQ || "",
+    interval: Math.max(1, parseInt(parts.INTERVAL, 10) || 1),
+    count: Math.max(0, parseInt(parts.COUNT, 10) || 0),
+    until: until ? (until.allDay ? addDays(until.time, 1) - 1 : until.time) : null,
+    byday: days.filter(Boolean).map(function (m) { return { n: parseInt(m[1], 10) || 0, day: DAYS.indexOf(m[2]) } }),
+    bymonthday: numbers("BYMONTHDAY"),
+    bymonth: numbers("BYMONTH"),
+    bysetpos: numbers("BYSETPOS"),
+    wkst: DAYS.indexOf(parts.WKST) >= 0 ? DAYS.indexOf(parts.WKST) : 1,
+    supported: false
   }
-  if (["DAILY", "WEEKLY", "MONTHLY", "YEARLY"].indexOf(rule.freq) < 0) rule.supported = false
-  var ordinals = rule.byday.some(function (b) { return b.n !== 0 })
-  if (ordinals && rule.freq !== "MONTHLY") rule.supported = false
-  if (rule.bymonthday.length && rule.freq !== "MONTHLY") rule.supported = false
-  if (rule.freq === "YEARLY" && rule.byday.length) rule.supported = false
+  // The days are a month's, or with a yearly rule those of the months named.
+  var inMonths = rule.freq === "MONTHLY" || (rule.freq === "YEARLY" && rule.bymonth.length > 0)
+  var ofMonth = rule.bymonthday.length > 0 || rule.byday.some(function (b) { return b.n !== 0 }) || (rule.freq === "YEARLY" && rule.byday.length > 0)
+  rule.supported = PERIODS[rule.freq] !== undefined && days.every(Boolean) && (inMonths || !ofMonth)
+    && rule.bymonthday.concat(rule.bymonth, rule.bysetpos).every(function (n) { return n && Math.round(n) === n })
+    && Object.keys(parts).every(function (name) { return RULE_PARTS.indexOf(name) >= 0 })
   return rule
 }
 
@@ -334,60 +326,53 @@ function wallTime(item, y, m, d, minutes, seconds) {
   return Ical.localTime(y, m, d, 0, minutes, seconds)
 }
 
-function weekday(y, m, d) {
-  return new Date(Date.UTC(y, m, d)).getUTCDay()
-}
-
-// The days a period of the rule offers, in order, at the series' time of day.
-function periodStarts(item, rule, k) {
-  var first = wallParts(item, item.start)
-  function at(y, m, d) {
-    return wallTime(item, y, m, d, first.minutes, first.seconds)
-  }
+// The days of a month a rule names, as Date.UTC has them, in order: those of
+// BYMONTHDAY and of BYDAY, with its place in the month (2TU, -1FR), or both
+// at once; with neither, the one the series starts on.
+function monthDays(rule, y, m, date) {
+  var first = new Date(Date.UTC(y, m, 1)).getUTCDay()
+  var length = new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
   var out = []
-  if (rule.freq === "DAILY") {
-    var day = new Date(Date.UTC(first.y, first.m, first.d + k * rule.interval))
-    var weekdays = rule.byday.map(function (b) { return b.day })
-    if (!weekdays.length || weekdays.indexOf(day.getUTCDay()) >= 0) out.push(at(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()))
-  } else if (rule.freq === "WEEKLY") {
-    var weekStart = first.d - ((weekday(first.y, first.m, first.d) - rule.wkst + 7) % 7)
-    var days = rule.byday.length ? rule.byday.map(function (b) { return b.day }) : [weekday(first.y, first.m, first.d)]
-    var offsets = days.map(function (d) { return (d - rule.wkst + 7) % 7 }).sort(function (a, b) { return a - b })
-    for (var i = 0; i < offsets.length; i++) {
-      if (i > 0 && offsets[i] === offsets[i - 1]) continue
-      var date = new Date(Date.UTC(first.y, first.m, weekStart + k * 7 * rule.interval + offsets[i]))
-      out.push(at(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()))
-    }
-  } else if (rule.freq === "MONTHLY") {
-    var month = new Date(Date.UTC(first.y, first.m + k * rule.interval, 1))
-    var y = month.getUTCFullYear(), m = month.getUTCMonth()
-    var length = new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
-    var dates = []
-    if (rule.bymonthday.length) {
-      rule.bymonthday.forEach(function (d) {
-        var date = d > 0 ? d : length + d + 1
-        if (date >= 1 && date <= length) dates.push(date)
-      })
-    } else if (rule.byday.length) {
-      rule.byday.forEach(function (b) {
-        var matches = []
-        for (var d = 1; d <= length; d++) if (weekday(y, m, d) === b.day) matches.push(d)
-        if (b.n === 0) dates = dates.concat(matches)
-        else {
-          var pick = b.n > 0 ? matches[b.n - 1] : matches[matches.length + b.n]
-          if (pick) dates.push(pick)
-        }
-      })
-    } else if (first.d <= length) {
-      dates.push(first.d)
-    }
-    dates.sort(function (a, b) { return a - b })
-    for (var j = 0; j < dates.length; j++) if (j === 0 || dates[j] !== dates[j - 1]) out.push(at(y, m, dates[j]))
-  } else if (rule.freq === "YEARLY") {
-    var year = first.y + k * rule.interval
-    if (new Date(Date.UTC(year, first.m, first.d)).getUTCMonth() === first.m) out.push(at(year, first.m, first.d))
+  for (var d = 1; d <= length; d++) {
+    var named = rule.bymonthday.indexOf(d) >= 0 || rule.bymonthday.indexOf(d - length - 1) >= 0
+    var place = Math.ceil(d / 7), fromEnd = -Math.ceil((length - d + 1) / 7)
+    var weekday = (first + d - 1) % 7
+    var onDay = rule.byday.some(function (b) { return b.day === weekday && (b.n === 0 || b.n === place || b.n === fromEnd) })
+    if (rule.bymonthday.length || rule.byday.length ? (named || !rule.bymonthday.length) && (onDay || !rule.byday.length) : d === date)
+      out.push(Date.UTC(y, m, d))
   }
   return out
+}
+
+// The times the rule's <k>th period offers, in order, at the series' time of
+// day.
+function periodStarts(item, rule, k) {
+  var first = wallParts(item, item.start)
+  var on = k * rule.interval
+  var weekday = function (day) { return new Date(day).getUTCDay() }
+  var wanted = rule.byday.map(function (b) { return b.day })
+  var days = []
+  if (rule.freq === "DAILY") {
+    days.push(Date.UTC(first.y, first.m, first.d + on))
+    if (wanted.length) days = days.filter(function (day) { return wanted.indexOf(weekday(day)) >= 0 })
+  } else if (rule.freq === "WEEKLY") {
+    var own = weekday(Date.UTC(first.y, first.m, first.d))
+    if (!wanted.length) wanted.push(own)
+    for (var i = 0; i < 7; i++)
+      if (wanted.indexOf((rule.wkst + i) % 7) >= 0) days.push(Date.UTC(first.y, first.m, first.d - (own - rule.wkst + 7) % 7 + on * 7 + i))
+  } else if (rule.freq === "MONTHLY") {
+    days = monthDays(rule, first.y, first.m + on, first.d)
+  } else {
+    var months = rule.bymonth.length ? rule.bymonth.slice().sort(function (a, b) { return a - b }) : [first.m + 1]
+    months.forEach(function (m) { days = days.concat(monthDays(rule, first.y + on, m - 1, first.d)) })
+  }
+  if (rule.bymonth.length) days = days.filter(function (day) { return rule.bymonth.indexOf(new Date(day).getUTCMonth() + 1) >= 0 })
+  if (rule.bysetpos.length)
+    days = days.filter(function (day, i) { return rule.bysetpos.indexOf(i + 1) >= 0 || rule.bysetpos.indexOf(i - days.length) >= 0 })
+  return days.map(function (day) {
+    var t = new Date(day)
+    return wallTime(item, t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), first.minutes, first.seconds)
+  })
 }
 
 // The starts of a series that are on screen between <from> and <to>: those
@@ -408,30 +393,30 @@ function ruleStarts(item, from, to, visible, excluded) {
   var rule = item.rrule
   if (!rule || !rule.supported) return visible(item.start) && !excluded(item.start) ? [item.start] : []
   var out = []
-  var n = 0
   // Without a count, the periods long before the window need not be walked.
-  var k = 0
-  if (!rule.count && (rule.freq === "DAILY" || rule.freq === "WEEKLY")) {
-    var span = (rule.freq === "DAILY" ? 1 : 7) * rule.interval * DAY
-    k = Math.max(0, Math.floor((from - length - item.start) / span) - 1)
-  }
-  if (k === 0 || rule.count) {
-    n = 1
-    if (visible(item.start) && !excluded(item.start)) out.push(item.start)
-  }
-  for (var guard = 0; guard < 5000; guard++, k++) {
+  var fewest = PERIODS[rule.freq][0] * rule.interval * DAY, most = PERIODS[rule.freq][1] * rule.interval * DAY
+  var k = rule.count ? 0 : Math.max(0, Math.floor((from - length - item.start) / most) - 1)
+  var n = 1
+  if (visible(item.start) && !excluded(item.start)) out.push(item.start)
+  for (; item.start + (k - 1) * fewest < to; k++) {
     var starts = periodStarts(item, rule, k)
     for (var i = 0; i < starts.length; i++) {
       var s = starts[i]
       if (s <= item.start) continue
-      if (rule.until !== null && s > rule.until) return out
-      if (s >= to) return out
-      if (rule.count && ++n > rule.count) return out
+      if (s >= to || (rule.until !== null && s > rule.until) || (rule.count && ++n > rule.count)) return out
       if (visible(s) && !excluded(s)) out.push(s)
     }
-    if (rule.count && n >= rule.count) return out
   }
   return out
+}
+
+// Where an occurrence is kept on another zone's clock: that place, and the
+// times its clock shows, as times here that show the same; or null.
+function elsewhere(o) {
+  var zone = o.item.zone
+  if (!zone || !zone.id || o.item.allDay) return null
+  var apart = zone.offsetAt(o.start) + new Date(o.start).getTimezoneOffset() * MINUTE
+  return apart === 0 ? null : { place: zone.id.split("/").pop().replace(/_/g, " "), start: o.start + apart, end: o.end + apart }
 }
 
 function byStart(a, b) {
@@ -540,6 +525,39 @@ function agenda(occs, day) {
   return allDay.concat(timed, tasks)
 }
 
+// A row of days, each with its items in <lists>, as the lines it shows: an
+// event over several days keeps one line across them, and where there are
+// more than <fits> the last one says how many more. For each day, { more,
+// lines }, a line being null or { occ, span, joined }: how many days from this
+// one it goes on, and whether it came from the day before.
+function rowLines(lists, fits) {
+  var days = []
+  lists.forEach(function (list, d) {
+    var line = d > 0 ? days[d - 1].map(function (o) { return list.indexOf(o) >= 0 ? o : null }) : []
+    list.forEach(function (o) {
+      if (line.indexOf(o) >= 0) return
+      var free = line.indexOf(null)
+      if (free < 0) line.push(o)
+      else line[free] = o
+    })
+    while (line.length && line[line.length - 1] === null) line.pop()
+    days.push(line)
+  })
+  var shown = days.map(function (line) { return line.length > fits ? fits - 1 : line.length })
+  return days.map(function (line, d) {
+    return {
+      more: line.slice(shown[d]).filter(Boolean).length,
+      lines: line.slice(0, shown[d]).map(function (o, i) {
+        if (o === null) return null
+        var has = function (day) { return day >= 0 && day < days.length && i < shown[day] && days[day][i] === o }
+        var span = 1
+        while (has(d + span)) span++
+        return { occ: o, span: span, joined: has(d - 1) }
+      })
+    }
+  })
+}
+
 // The days between <from> and <to> with anything on them, as dayKey()s.
 function busyDays(occs, from, to) {
   var out = {}
@@ -565,10 +583,16 @@ function undatedTasks(list) {
 
 // ---- searching
 
+// Whether an occurrence is over by <now>: a task is once it is done.
+function isOver(o, now) {
+  return o.item.kind === "task" ? o.item.done : Math.max(o.end, o.start + 1) <= now
+}
+
 // The items whose title, place or notes have every word of <query>, each at
-// its next time from <now>'s day, or its last before it, within two years:
-// the coming ones first, by when, then those gone by, the latest first, then
-// tasks with no day. A series is found once, by its first time that matches.
+// its next time from <now> on, or its last, within two years: the coming ones
+// first, by when, then overdue tasks, then what is over, both the latest
+// first, then tasks with no day. A series is found once, by its first time
+// that matches.
 function search(list, query, now) {
   var words = String(query || "").toLowerCase().split(/\s+/).filter(function (w) { return w !== "" })
   if (!words.length) return []
@@ -588,8 +612,13 @@ function search(list, query, now) {
     seen[key] = true
     out.push(o)
   }
-  occurrences(group, today, addDays(today, 730)).forEach(take)
-  occurrences(group, addDays(today, -730), today).reverse().forEach(take)
+  function open(o) {
+    return !isOver(o, now)
+  }
+  var gone = occurrences(group, addDays(today, -730), addDays(today, 1)).reverse()
+  occurrences(group, today, addDays(today, 730)).filter(open).forEach(take)
+  gone.filter(open).forEach(take)
+  gone.forEach(take)
   group.forEach(function (i) {
     if (i.kind === "task" && i.due === null && matches(i)) out.push({ item: i, uid: i.uid, start: 0, end: 0, instance: 0, recurring: false })
   })
@@ -624,6 +653,16 @@ function stillDue(alarm, now) {
   return Math.max(o.end, o.start + 1) > now
 }
 
+// How far off an event is, as its reminder says it; "" once it has started.
+function countdown(o, now) {
+  var days = daysBetween(now, o.start)
+  var minutes = Math.round((o.start - now) / MINUTE)
+  if (days > 1) return "in " + days + " days"
+  if (o.item.allDay || minutes >= 720) return days > 0 ? "tomorrow" : "today"
+  if (minutes >= 120) return "in " + Math.round(minutes / 60) + " hours"
+  return minutes > 1 ? "in " + minutes + " minutes" : minutes >= -1 ? "now" : ""
+}
+
 // ---- repeat and reminder choices, as the window offers them
 
 var REPEATS = [
@@ -654,18 +693,18 @@ function repeatRule(preset, start) {
 function repeatPreset(rule, start) {
   if (!rule) return "none"
   if (rule.count || rule.until !== null || !rule.supported) return "custom"
-  var presets = ["daily", "weekdays", "weekly", "biweekly", "monthly", "yearly"]
-  for (var i = 0; i < presets.length; i++) {
-    var made = parseRrule(repeatRule(presets[i], start))
-    if (sameRule(made, rule)) return presets[i]
-  }
+  var own = { byday: [{ n: 0, day: new Date(start).getDay() }] }
+  if (rule.freq === "WEEKLY" && !rule.byday.length) rule = Object.assign({}, rule, own)
+  for (var i = 1; i < REPEATS.length; i++)
+    if (sameRule(parseRrule(repeatRule(REPEATS[i].value, start)), rule)) return REPEATS[i].value
   return "custom"
 }
 
 function sameRule(a, b) {
-  var days = function (r) { return r.byday.map(function (x) { return x.n + ":" + x.day }).sort().join(",") }
-  return a.freq === b.freq && a.interval === b.interval && days(a) === days(b) &&
-    a.bymonthday.join(",") === b.bymonthday.join(",")
+  var days = function (r) {
+    return [r.byday.map(function (x) { return x.n + ":" + x.day }).sort(), r.bymonthday, r.bymonth, r.bysetpos].join(";")
+  }
+  return a.freq === b.freq && a.interval === b.interval && days(a) === days(b)
 }
 
 var TIMED_REMINDERS = [
@@ -708,10 +747,6 @@ function reminderOptions(allDay, offset) {
 }
 
 // ---- editing
-
-function newUid(now) {
-  return Math.floor(now).toString(36) + "-" + Math.floor(Math.random() * 2147483647).toString(36) + "@nova"
-}
 
 function componentsOf(root, uid) {
   return calendarOf(root).components.filter(function (c) {
@@ -773,25 +808,30 @@ function setTimes(c, start, end, allDay, zone, zones, rezone) {
   Ical.setTime(c, "DTEND", end, allDay, zone)
 }
 
+// A new item of the calendar's, a VEVENT or a VTODO.
+function newItem(root, name, now) {
+  var c = { name: name, props: [], components: [] }
+  Ical.setProp(c, "UID", Math.floor(now).toString(36) + "-" + Math.floor(Math.random() * 2147483647).toString(36) + "@nova")
+  Ical.setProp(c, "CREATED", Ical.formatUtc(now))
+  Ical.setProp(c, "DTSTAMP", Ical.formatUtc(now))
+  Ical.setProp(c, "LAST-MODIFIED", Ical.formatUtc(now))
+  Ical.setProp(c, "SEQUENCE", "0")
+  calendarOf(root).components.push(c)
+  return c
+}
+
 // <fields>: { title, notes, location, start, end, allDay, repeat, reminder }.
 // Returns the new event's uid.
 function addEvent(root, fields, now, zone) {
-  var c = { name: "VEVENT", props: [], components: [] }
-  var uid = newUid(now)
-  Ical.setProp(c, "UID", uid)
-  Ical.setProp(c, "DTSTAMP", Ical.formatUtc(now))
-  Ical.setProp(c, "CREATED", Ical.formatUtc(now))
-  Ical.setProp(c, "LAST-MODIFIED", Ical.formatUtc(now))
-  Ical.setProp(c, "SEQUENCE", "0")
+  var c = newItem(root, "VEVENT", now)
   setTimes(c, fields.start, fields.end, !!fields.allDay, zone)
   setText(c, "SUMMARY", fields.title || "New Event")
   setText(c, "DESCRIPTION", fields.notes)
   setText(c, "LOCATION", fields.location)
   var rule = repeatRule(fields.repeat, fields.start)
   if (rule) Ical.setProp(c, "RRULE", rule)
-  setReminder(c, fields.reminder === undefined ? null : fields.reminder)
-  calendarOf(root).components.push(c)
-  return uid
+  setReminder(c, fields.reminder)
+  return Ical.text(c, "UID")
 }
 
 // <time>, <days> and <minutes> on by the clock: across a change to or from
@@ -984,19 +1024,30 @@ function deleteEvent(root, uid, instance, scope, now, zone) {
 
 // <fields>: { title, notes, due (or null), dueTime }. Returns its uid.
 function addTask(root, fields, now, zone) {
-  var c = { name: "VTODO", props: [], components: [] }
-  var uid = newUid(now)
-  Ical.setProp(c, "UID", uid)
-  Ical.setProp(c, "DTSTAMP", Ical.formatUtc(now))
-  Ical.setProp(c, "CREATED", Ical.formatUtc(now))
-  Ical.setProp(c, "LAST-MODIFIED", Ical.formatUtc(now))
-  Ical.setProp(c, "SEQUENCE", "0")
+  var c = newItem(root, "VTODO", now)
   Ical.setProp(c, "STATUS", "NEEDS-ACTION")
   setText(c, "SUMMARY", fields.title || "New Task")
   setText(c, "DESCRIPTION", fields.notes)
   if (fields.due !== null && fields.due !== undefined) Ical.setTime(c, "DUE", fields.due, !fields.dueTime, zone)
-  calendarOf(root).components.push(c)
-  return uid
+  return Ical.text(c, "UID")
+}
+
+// A repeating task done goes to its next time, today or later, as the other
+// programs that share it expect; whether there is one.
+function doneOnce(c, now, zone, zones) {
+  var due = Ical.parseTime(Ical.prop(c, "DUE") || Ical.prop(c, "DTSTART"), zones)
+  var rrule = Ical.prop(c, "RRULE")
+  if (!due || !rrule) return false
+  var series = { start: due.time, end: due.time, zone: due.zone, rrule: parseRrule(rrule.value), rdates: [], exdates: timesOf(Ical.props(c, "EXDATE"), zones) }
+  var left = expand(series, due.time + 1, addDays(Math.max(due.time, now), 3000))
+  var skipped = left.filter(function (t) { return t < dayStart(now) }).length
+  if (skipped >= left.length) return false
+  var next = left[skipped]
+  var start = Ical.parseTime(Ical.prop(c, "DTSTART"), zones)
+  if (start) Ical.setTime(c, "DTSTART", shiftWall(start.time, daysBetween(due.time, next), 0), start.allDay, zone)
+  Ical.setTime(c, "DUE", next, due.allDay, zone)
+  if (series.rrule.count) Ical.setProp(c, "RRULE", rrule.value.replace(/COUNT=\d+/i, "COUNT=" + (series.rrule.count - skipped - 1)), rrule.params)
+  return true
 }
 
 function updateTask(root, uid, fields, now, zone) {
@@ -1005,16 +1056,16 @@ function updateTask(root, uid, fields, now, zone) {
   if (fields.title !== undefined) setText(c, "SUMMARY", fields.title || "New Task")
   if (fields.notes !== undefined) setText(c, "DESCRIPTION", fields.notes)
   if (fields.due !== undefined) {
-    if (fields.due === null) {
-      Ical.removeProp(c, "DUE")
-      Ical.removeProp(c, "DTSTART")
-    } else {
-      Ical.removeProp(c, "DTSTART")
-      Ical.setTime(c, "DUE", fields.due, !fields.dueTime, zone)
-    }
+    Ical.removeProp(c, "DTSTART")
+    if (fields.due === null) Ical.removeProp(c, "DUE")
+    else Ical.setTime(c, "DUE", fields.due, !fields.dueTime, zone)
   }
-  if (fields.done !== undefined) {
-    if (fields.done) {
+  var zones = zonesOf(root)
+  if (fields.done !== undefined && fields.done !== itemOf(c, zones).done) {
+    if (fields.done && doneOnce(c, now, zone, zones)) {
+      Ical.setProp(c, "STATUS", "NEEDS-ACTION")
+      Ical.removeProp(c, "PERCENT-COMPLETE")
+    } else if (fields.done) {
       Ical.setProp(c, "STATUS", "COMPLETED")
       Ical.setProp(c, "COMPLETED", Ical.formatUtc(now))
       Ical.setProp(c, "PERCENT-COMPLETE", "100")

@@ -6,9 +6,9 @@ import "Model.js" as Model
 
 // An event or a task, new or as it is, and the calendar it is in. Days are
 // typed as 2026-10-29 or 29/10/2026, times as 9:30, 930 or 9:30 pm; a new
-// start takes the end with it, so the event stays as long. Only what was
-// changed is saved. What a read-only calendar has is shown, not edited.
-Sheet {
+// start takes the end with it. Only what was changed is saved, and what a
+// read-only calendar has is shown, not edited.
+Card {
   id: editor
 
   required property var calendar
@@ -33,19 +33,19 @@ Sheet {
   readonly property bool isEvent: kind === "event"
   readonly property bool readOnly: occ !== null && occ.item.readOnly
   readonly property var store: calendar.store
-  // The calendars it can go in; one with no other shows none. Two of a name
-  // (iCloud's Calendar and this computer's) say where each is.
+  readonly property var elsewhere: occ !== null && isEvent ? Model.elsewhere(occ) : null
+  // The calendars it can go in. Two of a name say where each is.
   readonly property var choices: {
     var list = store ? store.choices(kind) : []
     var accounts = store ? store.accounts : []
-    var count = {}
-    list.forEach(function (c) { count[c.name] = (count[c.name] || 0) + 1 })
+    var twice = function (c) { return list.filter(function (x) { return x.name === c.name }).length > 1 }
     return list.map(function (c) {
       var where = c.kind === "local" ? "On This Computer" : (accounts.filter(function (a) { return a.id === c.account })[0] || {}).name
-      return { value: c.id, label: count[c.name] > 1 && where ? c.name + " · " + where : c.name }
+      return { value: c.id, label: twice(c) && where ? c.name + " · " + where : c.name }
     })
   }
 
+  title: (isNew ? "New " : "") + (isEvent ? "Event" : "Task")
   cardWidth: Style.space(460)
   onCanceled: opened = false
 
@@ -57,20 +57,19 @@ Sheet {
     return editor.calendar.clock(time)
   }
 
-  // Where a new item of <kind> goes: the calendar the last one went in, or
-  // the one on this computer, or the first that takes it, shown first.
-  function calendarFor(kindWanted) {
-    var list = store ? store.choices(kindWanted) : []
-    var shown = list.filter(function (c) { return c.shown })
-    var pick = function (from, id) { return from.some(function (c) { return c.id === id }) ? id : "" }
-    return pick(shown, lastCalendar) || pick(shown, "local") || (shown[0] || {}).id ||
-      pick(list, "local") || (list[0] || {}).id || "local"
+  // Where a new item of <wanted> goes: the calendar the last one went in, or
+  // this computer's, or the first that takes it, one shown before any other.
+  function calendarFor(wanted) {
+    var all = store ? store.choices(wanted) : []
+    var shown = all.filter(function (c) { return c.shown })
+    var list = shown.length ? shown : all
+    var has = function (id) { return list.some(function (c) { return c.id === id }) }
+    return has(lastCalendar) ? lastCalendar : has("local") || !list.length ? "local" : list[0].id
   }
 
-  // A new item, from <start> to <end>.
-  function create(kindWanted, start, end, wholeDay) {
+  function create(wanted, start, end, wholeDay) {
     occ = null
-    kind = kindWanted
+    kind = wanted
     calendarId = calendarFor(kind)
     original = {}
     fill({ title: "", notes: "", location: "", allDay: wholeDay, start: start, end: end, repeat: "none",
@@ -78,9 +77,9 @@ Sheet {
   }
 
   function edit(o) {
-    occ = o
-    kind = o.item.kind
     var item = o.item
+    occ = o
+    kind = item.kind
     calendarId = item.calendar
     original = {
       title: item.title, notes: item.notes, location: item.location, allDay: item.allDay, start: o.start, end: o.end,
@@ -99,7 +98,7 @@ Sheet {
     repeat = v.repeat
     reminder = Model.reminderValue(v.reminder)
     done = v.done
-    if (kind === "event") {
+    if (isEvent) {
       startDate.text = dateText(v.start)
       startClock.text = clockText(v.start)
       // An all-day event shows the last day it is on, not the midnight after.
@@ -112,400 +111,298 @@ Sheet {
     }
     opened = true
     Qt.callLater(function () {
-      if (editor.readOnly) {
-        closeButton.forceActiveFocus()
-        return
-      }
+      if (editor.readOnly) return closeButton.forceActiveFocus()
       titleField.forceActiveFocus()
       titleField.selectAll()
     })
   }
 
+  // The moment a day's field and a clock's name, or NaN.
+  function timeOf(date, clock) {
+    var day = Model.parseDate(date.text)
+    var minutes = allDay ? 0 : Model.parseClock(clock.text)
+    return isNaN(day) || isNaN(minutes) ? NaN : allDay ? day : Model.atMinutes(day, minutes)
+  }
+
   function startValue() {
-    var day = Model.parseDate(startDate.text)
-    if (isNaN(day) || allDay) return day
-    var minutes = Model.parseClock(startClock.text)
-    return isNaN(minutes) ? NaN : Model.atMinutes(day, minutes)
+    return timeOf(startDate, startClock)
   }
 
   function endValue() {
-    var day = Model.parseDate(endDate.text)
-    if (isNaN(day)) return NaN
-    if (allDay) return Model.addDays(day, 1)
-    var minutes = Model.parseClock(endClock.text)
-    return isNaN(minutes) ? NaN : Model.atMinutes(day, minutes)
+    var end = timeOf(endDate, endClock)
+    return allDay && !isNaN(end) ? Model.addDays(end, 1) : end
   }
 
   // The start moved: the end goes as far.
   function keepLength() {
-    var start = startValue()
-    var end = endValue()
-    if (isNaN(start) || isNaN(keptStart) || isNaN(end)) {
-      if (!isNaN(start)) keptStart = start
-      return
+    var start = startValue(), end = endValue()
+    if (isNaN(start)) return
+    if (!isNaN(keptStart) && !isNaN(end)) {
+      var moved = end + (start - keptStart)
+      endDate.text = dateText(allDay ? Model.addDays(moved, -1) : moved)
+      if (!allDay) endClock.text = clockText(moved)
     }
-    var moved = end + (start - keptStart)
-    endDate.text = dateText(allDay ? Model.addDays(moved, -1) : moved)
-    if (!allDay) endClock.text = clockText(moved)
     keptStart = start
   }
 
   function setAllDay(on) {
-    if (on === allDay) return
     var start = startValue()
     allDay = on
-    // A reminder minutes before means nothing to a day, nor the day before
-    // at nine to a meeting.
-    if (reminder !== "none") reminder = on ? "32400000" : String(Model.DEFAULT_REMINDER)
-    if (!on && !isNaN(start)) {
-      var at = Model.atMinutes(Model.dayStart(start), 9 * 60)
-      startClock.text = clockText(at)
-      endDate.text = startDate.text
-      endClock.text = clockText(at + Model.HOUR)
-    }
+    // Minutes before mean nothing to a day, nor nine the day before to a
+    // meeting.
+    if (reminder !== "none") reminder = on ? Model.ALL_DAY_REMINDERS[1].value : String(Model.DEFAULT_REMINDER)
+    if (!on && !isNaN(start)) setTimes(Model.atMinutes(Model.dayStart(start), 9 * 60))
     keptStart = startValue()
+  }
+
+  // An hour from <start>.
+  function setTimes(start) {
+    startDate.text = dateText(start)
+    startClock.text = clockText(start)
+    endDate.text = dateText(start + Model.HOUR)
+    endClock.text = clockText(start + Model.HOUR)
+  }
+
+  function setKind(value) {
+    if (value === kind) return
+    var start = isEvent ? startValue() : Model.parseDate(dueDate.text)
+    kind = value
+    if (!choices.some(function (c) { return c.value === calendarId })) calendarId = calendarFor(value)
+    if (value === "task") {
+      dueDate.text = isNaN(start) ? "" : dateText(start)
+      dueClock.text = isNaN(start) || allDay ? "" : clockText(start)
+      return
+    }
+    // At the task's time, or nine on its day; as the event was, if the task
+    // kept its day and time.
+    var minutes = Model.parseClock(dueClock.text)
+    var at = Model.atMinutes(isNaN(start) ? calendar.today : start, isNaN(minutes) ? 9 * 60 : minutes)
+    var was = startValue()
+    if (isNaN(was) || Model.dayStart(was) !== Model.dayStart(at) || (!allDay && was !== at)) setTimes(at)
+    keptStart = startValue()
+  }
+
+  function wrong(words) {
+    error = words
+    return null
   }
 
   // The fields to save, only those changed for an item as it was; or null,
   // with <error> saying what is wrong.
   function values() {
-    // A start typed in and saved straight away, never left, takes the end
-    // with it too.
+    // A start typed in and saved straight away takes the end with it too.
     if (isEvent && startValue() !== keptStart) keepLength()
-    var v = { title: titleField.text.trim(), notes: notes.text, location: place.text }
+    var v = { title: titleField.text.trim(), notes: notes.text }
     if (isEvent) {
+      v.location = place.text
       v.allDay = allDay
       v.start = startValue()
       v.end = endValue()
       v.repeat = repeat
       v.reminder = Model.reminderOffset(reminder)
-      if (isNaN(v.start)) { error = allDay ? "The first day is not a date." : "The start is not a day and a time."; return null }
-      if (isNaN(v.end)) { error = allDay ? "The last day is not a date." : "The end is not a day and a time."; return null }
-      if (v.end < v.start || (allDay && v.end <= v.start)) { error = "It ends before it starts."; return null }
+      if (isNaN(v.start)) return wrong(allDay ? "The first day is not a date." : "The start is not a day and a time.")
+      if (isNaN(v.end)) return wrong(allDay ? "The last day is not a date." : "The end is not a day and a time.")
+      if (v.end < v.start || (allDay && v.end <= v.start)) return wrong("It ends before it starts.")
     } else {
       var day = dueDate.text.trim() === "" ? null : Model.parseDate(dueDate.text)
-      if (day !== null && isNaN(day)) { error = "The day is not a date."; return null }
       var minutes = dueClock.text.trim() === "" ? null : Model.parseClock(dueClock.text)
-      if (minutes !== null && isNaN(minutes)) { error = "The time is not a time."; return null }
-      if (minutes !== null && day === null) { error = "A time needs a day."; return null }
-      v.due = day === null ? null : (minutes === null ? day : Model.atMinutes(day, minutes))
+      if (day !== null && isNaN(day)) return wrong("The day is not a date.")
+      if (minutes !== null && isNaN(minutes)) return wrong("The time is not a time.")
+      if (minutes !== null && day === null) return wrong("A time needs a day.")
+      v.due = minutes === null ? day : Model.atMinutes(day, minutes)
       v.dueTime = minutes !== null
       v.done = done
-      delete v.location
     }
-    if (isNew) {
-      v.calendar = calendarId
-      return v
-    }
+    if (isNew) return Object.assign(v, { calendar: calendarId })
     var changed = {}
-    var o = original
+    for (var key in v) if (v[key] !== original[key]) changed[key] = v[key]
+    // A day and its hours are one change.
+    ;[["allDay", "start", "end"], ["due", "dueTime"]].forEach(function (group) {
+      if (group.some(function (k) { return changed[k] !== undefined })) group.forEach(function (k) { changed[k] = v[k] })
+    })
     if (calendarId !== occ.item.calendar) changed.calendar = calendarId
-    if (v.title !== o.title) changed.title = v.title
-    if (v.notes !== o.notes) changed.notes = v.notes
-    if (isEvent) {
-      if (v.location !== o.location) changed.location = v.location
-      if (v.allDay !== o.allDay || v.start !== o.start || v.end !== o.end) {
-        changed.allDay = v.allDay
-        changed.start = v.start
-        changed.end = v.end
-      }
-      if (v.repeat !== o.repeat) changed.repeat = v.repeat
-      if (v.reminder !== o.reminder) changed.reminder = v.reminder
-    } else {
-      if (v.due !== o.due || v.dueTime !== o.dueTime) {
-        changed.due = v.due
-        changed.dueTime = v.dueTime
-      }
-      if (v.done !== o.done) changed.done = v.done
-    }
     return changed
   }
 
   function save() {
-    if (readOnly) {
-      opened = false
-      return
-    }
-    var v = values()
-    if (v === null) return
+    var v = readOnly ? null : values()
+    if (v === null && !readOnly) return
     opened = false
+    if (readOnly) return
     if (isNew) lastCalendar = calendarId
     editor.calendar.saveItem(occ, kind, v)
   }
 
-  Keys.onReturnPressed: function (event) {
-    if (notes.activeFocus && !readOnly) { event.accepted = false; return }
-    save()
+  function entered(event) {
+    event.accepted = !notes.activeFocus || readOnly
+    if (event.accepted) save()
   }
-  Keys.onEnterPressed: function (event) {
-    if (notes.activeFocus && !readOnly) { event.accepted = false; return }
-    save()
-  }
+  Keys.onReturnPressed: function (event) { entered(event) }
+  Keys.onEnterPressed: function (event) { entered(event) }
 
-  component FieldLabel: Text {
-    textFormat: Text.PlainText
-    width: Style.space(80)
-    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-    color: Commons.Color.mutedText
-    font.family: Style.font.family
-    font.pixelSize: Style.font.bodySmall
+  component Input: TextField {
+    height: Style.space(32)
+    readOnly: editor.readOnly
+    // In a Field, its label; on its own, what it asks for.
+    Accessible.name: (parent && parent.parent && parent.parent.label) || placeholderText
   }
-
-  component Weekday: Text {
-    textFormat: Text.PlainText
+  component Day: Input {
+    width: Style.space(112)
+    placeholderText: "YYYY-MM-DD"
+  }
+  component Clock: Input {
+    visible: !editor.allDay
+    width: Style.space(84)
+  }
+  component Weekday: Words {
     property string date: ""
     readonly property real day: Model.parseDate(date)
-    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+    height: Style.space(32)
+    verticalAlignment: Text.AlignVCenter
     text: isNaN(day) ? "" : editor.calendar.weekdayName(day, true)
-    color: Commons.Color.mutedText
-    font.family: Style.font.family
-    font.pixelSize: Style.font.caption
+    quiet: true
+    font.pixelSize: Style.font.bodySmall
+  }
+  component Choice: Dropdown {
+    width: Math.min(Style.space(240), parent ? parent.width : 0)
+    rowHeight: Style.space(32)
+    enabled: !editor.readOnly
   }
 
-  Item {
-    width: parent.width
-    height: Math.max(heading.implicitHeight, kindChoice.implicitHeight)
-
-    Text {
-      textFormat: Text.PlainText
-      id: heading
-      anchors.verticalCenter: parent.verticalCenter
-      text: (editor.isNew ? "New " : "") + (editor.isEvent ? "Event" : "Task")
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.heading
-      font.bold: true
-    }
-    ButtonGroup {
-      id: kindChoice
-      visible: editor.isNew
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      options: [{ value: "event", label: "Event" }, { value: "task", label: "Task" }]
-      value: editor.kind
-      tabStop: false
-      onChanged: function (value) {
-        if (value === editor.kind) return
-        var start = editor.isEvent ? editor.startValue() : Model.parseDate(dueDate.text)
-        editor.kind = value
-        if (!editor.choices.some(function (c) { return c.value === editor.calendarId })) editor.calendarId = editor.calendarFor(value)
-        if (value === "task") {
-          dueDate.text = isNaN(start) ? "" : editor.dateText(start)
-          dueClock.text = isNaN(start) || editor.allDay ? "" : editor.clockText(start)
-        } else {
-          // At the task's time, or nine on its day; as the event was, if the
-          // task kept its day and time.
-          var minutes = Model.parseClock(dueClock.text)
-          var at = isNaN(start) ? Model.atMinutes(editor.calendar.today, 9 * 60) : Model.atMinutes(start, isNaN(minutes) ? 9 * 60 : minutes)
-          var was = editor.startValue()
-          if (isNaN(was) || Model.dayStart(was) !== Model.dayStart(at) || (!editor.allDay && was !== at)) {
-            startDate.text = endDate.text = editor.dateText(at)
-            startClock.text = editor.clockText(at)
-            endClock.text = editor.clockText(at + Model.HOUR)
-          }
-          editor.keptStart = editor.startValue()
-        }
-      }
-    }
+  ButtonGroup {
+    visible: editor.isNew
+    options: [{ value: "event", label: "Event" }, { value: "task", label: "Task" }]
+    value: editor.kind
+    onChanged: function (value) { editor.setKind(value) }
   }
 
-  TextField {
+  Input {
     id: titleField
     width: parent.width
     placeholderText: editor.isEvent ? "Title" : "What to do"
-    readOnly: editor.readOnly
   }
 
-  Row {
+  Field {
     visible: editor.readOnly || editor.choices.length > 1
-    spacing: Style.space(8)
-    height: Style.spacing.controlHeight
-    FieldLabel { text: "Calendar" }
+    label: "Calendar"
     Rectangle {
-      anchors.verticalCenter: parent.verticalCenter
-      width: Style.space(10)
-      height: width
+      id: dot
+      width: Style.space(4)
+      height: Style.space(32)
       radius: width / 2
       color: editor.store ? editor.store.colorOf(editor.calendarId) : Commons.Color.accent
     }
-    Dropdown {
+    Choice {
       visible: !editor.readOnly
-      anchors.verticalCenter: parent.verticalCenter
-      width: Style.space(240)
+      width: Math.min(Style.space(240), parent.width) - dot.width - Style.space(8)
       options: editor.choices
       value: editor.calendarId
       onChanged: function (value) { editor.calendarId = value }
     }
-    Text {
+    Words {
       visible: editor.readOnly
-      anchors.verticalCenter: parent.verticalCenter
+      height: Style.space(32)
+      verticalAlignment: Text.AlignVCenter
       text: editor.calendar.calendarName(editor.calendarId)
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.body
-      textFormat: Text.PlainText
     }
   }
 
   // ---- an event
 
-  // Read-only, what it has: From and To say a day, and what is empty is left out.
-  Row {
+  Toggle {
     visible: editor.isEvent && !editor.readOnly
-    spacing: Style.space(10)
-    height: allDaySwitch.height
-    FieldLabel { text: "All day" }
-    ToggleSwitch {
-      id: allDaySwitch
-      anchors.verticalCenter: parent.verticalCenter
-      enabled: !editor.readOnly
-      checked: editor.allDay
-      onToggled: editor.setAllDay(!editor.allDay)
-    }
+    width: parent.width
+    label: "All day"
+    checked: editor.allDay
+    onClicked: editor.setAllDay(!editor.allDay)
   }
-
-  Row {
+  Field {
     visible: editor.isEvent
-    spacing: Style.space(8)
-    FieldLabel { text: editor.allDay ? "From" : "Starts" }
-    TextField {
-      id: startDate
-      width: Style.space(120)
-      placeholderText: "YYYY-MM-DD"
-      readOnly: editor.readOnly
-      onEditingFinished: editor.keepLength()
-    }
-    TextField {
-      id: startClock
-      visible: !editor.allDay
-      width: Style.space(90)
-      placeholderText: "9:00"
-      readOnly: editor.readOnly
-      onEditingFinished: editor.keepLength()
-    }
+    label: editor.allDay ? "From" : "Starts"
+    Day { id: startDate; onEditingFinished: editor.keepLength() }
+    Clock { id: startClock; placeholderText: "9:00"; onEditingFinished: editor.keepLength() }
     Weekday { date: startDate.text }
   }
-
-  Row {
+  Field {
     visible: editor.isEvent
-    spacing: Style.space(8)
-    FieldLabel { text: editor.allDay ? "To" : "Ends" }
-    TextField {
-      id: endDate
-      width: Style.space(120)
-      placeholderText: "YYYY-MM-DD"
-      readOnly: editor.readOnly
-    }
-    TextField {
-      id: endClock
-      visible: !editor.allDay
-      width: Style.space(90)
-      placeholderText: "10:00"
-      readOnly: editor.readOnly
-    }
+    label: editor.allDay ? "To" : "Ends"
+    Day { id: endDate }
+    Clock { id: endClock; placeholderText: "10:00" }
     Weekday { date: endDate.text }
   }
-
-  Row {
+  // One another zone keeps says when it is there.
+  Field {
+    visible: editor.elsewhere !== null
+    Words {
+      width: parent.width
+      text: editor.elsewhere ? editor.clockText(editor.elsewhere.start) + "–" + editor.clockText(editor.elsewhere.end) + " in " + editor.elsewhere.place : ""
+      quiet: true
+      font.pixelSize: Style.font.bodySmall
+    }
+  }
+  Field {
     visible: editor.isEvent && !(editor.readOnly && editor.repeat === "none")
-    spacing: Style.space(8)
-    FieldLabel { text: "Repeats" }
-    Dropdown {
-      width: Style.space(220)
-      enabled: !editor.readOnly
+    label: "Repeats"
+    Choice {
       options: editor.repeat === "custom" ? Model.REPEATS.concat([{ value: "custom", label: "As Set Elsewhere" }]) : Model.REPEATS
       value: editor.repeat
       onChanged: function (value) { editor.repeat = value }
     }
   }
-
-  Row {
+  Field {
     visible: editor.isEvent && !editor.readOnly
-    spacing: Style.space(8)
-    FieldLabel { text: "Reminder" }
-    Dropdown {
-      width: Style.space(220)
-      enabled: !editor.readOnly
+    label: "Reminder"
+    Choice {
       options: Model.reminderOptions(editor.allDay, Model.reminderOffset(editor.reminder))
       value: editor.reminder
       onChanged: function (value) { editor.reminder = value }
     }
   }
-
-  Row {
+  Field {
     visible: editor.isEvent && !(editor.readOnly && place.text === "")
-    spacing: Style.space(8)
-    FieldLabel { text: "Where" }
-    TextField {
-      id: place
-      width: Style.space(260)
-      placeholderText: "Location"
-      readOnly: editor.readOnly
-    }
+    label: "Where"
+    Input { id: place; width: parent.width; placeholderText: "Location" }
   }
 
   // ---- a task
 
-  Row {
+  Field {
     visible: !editor.isEvent
-    spacing: Style.space(8)
-    FieldLabel { text: "Day" }
-    TextField {
-      id: dueDate
-      width: Style.space(120)
-      placeholderText: "None"
-      readOnly: editor.readOnly
-    }
-    TextField {
-      id: dueClock
-      width: Style.space(90)
-      placeholderText: "Any time"
-      readOnly: editor.readOnly
-    }
+    label: "Day"
+    Day { id: dueDate; placeholderText: "None" }
+    Clock { id: dueClock; visible: true; placeholderText: "Any time" }
     Weekday { date: dueDate.text }
   }
-
-  Row {
+  Toggle {
     visible: !editor.isEvent && !editor.isNew
-    spacing: Style.space(10)
-    height: doneSwitch.height
-    FieldLabel { text: "Done" }
-    ToggleSwitch {
-      id: doneSwitch
-      anchors.verticalCenter: parent.verticalCenter
-      enabled: !editor.readOnly
-      checked: editor.done
-      onToggled: editor.done = !editor.done
-    }
+    width: parent.width
+    enabled: !editor.readOnly
+    label: "Done"
+    checked: editor.done
+    onClicked: editor.done = !editor.done
   }
 
   NotesField {
     id: notes
     visible: !(editor.readOnly && text === "")
     width: parent.width
-    height: Math.max(Style.space(64), Math.min(Style.space(140), implicitHeight))
+    height: Math.max(Style.space(64), Math.min(Style.space(160), implicitHeight))
     placeholderText: "Notes"
     readOnly: editor.readOnly
   }
 
-  Text {
-    textFormat: Text.PlainText
+  Words {
     visible: editor.error !== ""
     width: parent.width
     text: editor.error
     color: Commons.Color.urgent
-    font.family: Style.font.family
-    font.pixelSize: Style.font.bodySmall
     wrapMode: Text.Wrap
   }
 
-  Item {
-    width: parent.width
-    height: saveButton.implicitHeight
-
+  buttons: [
     Button {
       visible: !editor.isNew && !editor.readOnly
-      anchors.left: parent.left
+      tabStop: true
       text: "Delete"
       foreground: Commons.Color.urgent
       bordered: true
@@ -513,19 +410,20 @@ Sheet {
         editor.opened = false
         editor.calendar.deleteItem(editor.occ)
       }
-    }
+    },
     Row {
       anchors.right: parent.right
       spacing: Style.space(8)
       Button {
         visible: !editor.readOnly
+        tabStop: true
         text: "Cancel"
         bordered: true
         onClicked: editor.opened = false
       }
       Button {
-        id: saveButton
         visible: !editor.readOnly
+        tabStop: true
         text: "Save"
         bordered: true
         selected: true
@@ -534,11 +432,12 @@ Sheet {
       Button {
         id: closeButton
         visible: editor.readOnly
+        tabStop: true
         text: "Close"
         bordered: true
         selected: true
         onClicked: editor.opened = false
       }
     }
-  }
+  ]
 }

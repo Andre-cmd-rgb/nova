@@ -45,7 +45,7 @@ ShellRoot {
 
   // Carries <source> from where it is taken to <target>'s <x>, <y>.
   function drag(source, target, x, y) {
-    cal.beginDrag(source.occ, source, Qt.point(4, 4), source.day, 0)
+    cal.beginDrag(source.occ, source, Qt.point(4, 4), source.day)
     cal.moveDrag(target.mapToItem(cal.content, x + 4, y + 4))
     cal.endDrag()
   }
@@ -99,7 +99,7 @@ ShellRoot {
         var box = find(function (i) { return i.stretch !== undefined && i.occ.uid === test.meet })
         var thursday = find(function (i) { return i.pickFrom !== undefined && i.index === 3 })
         var view = find(function (i) { return i.dropColumn !== undefined })
-        cal.beginDrag(box.occ, box, Qt.point(4, 4), box.day, 0)
+        cal.beginDrag(box.occ, box, Qt.point(4, 4), box.day)
         cal.moveDrag(thursday.mapToItem(cal.content, 4 + 4, 14 * view.hourHeight + 4))
         check(view.dropColumn === 3 && view.dropMinutes === 14 * 60, "over Thursday at two, it shows it would go there")
         cal.endDrag()
@@ -124,14 +124,25 @@ ShellRoot {
         check(times.length === 2 && times[0] === local(2026, 10, 28, 19) && times[1] === local(2026, 11, 3, 18), "this time on its own went to Wednesday at seven, the next stays on Tuesday")
       },
       function () {
-        var chip = find(function (i) { return i.lead !== undefined && i.occ.uid === test.task })
+        cal.openItem(Model.occurrences(cal.store.items, local(2026, 11, 3), local(2026, 11, 4)).filter(function (o) { return o.uid === test.gym })[0])
+        var editor = find(function (i) { return i.keptStart !== undefined })
+        var title = find(function (i) { return i.placeholderText === "Title" })
+        title.text = "Swimming"
+        editor.save()
+        check(!editor.opened && cal.scopeAction !== null, "a repeating event changed in the editor asks too")
+        cal.answerScope("")
+        check(editor.opened && title.text === "Swimming" && byUid(test.gym).title !== "Swimming", "taken back, the editor is there again with what was typed")
+        editor.opened = false
+      },
+      function () {
+        var chip = find(function (i) { return i.note !== undefined && i.occ && i.occ.uid === test.task })
         var friday = find(function (i) { return i.list !== undefined && i.keys !== undefined && i.modelData === local(2026, 10, 30) })
         drag(chip, friday, 10, 10)
         var t = byUid(test.task)
         check(t.due === local(2026, 10, 30) && !t.dueTime, "a task with no day dragged onto Friday")
       },
       function () {
-        var chip = find(function (i) { return i.lead !== undefined && i.occ.uid === test.task && i.day === local(2026, 10, 30) })
+        var chip = find(function (i) { return i.note !== undefined && i.occ && i.occ.uid === test.task && i.day === local(2026, 10, 30) })
         var list = find(function (i) { return i.overdue !== undefined })
         drag(chip, list, 40, list.height - 40)
         check(byUid(test.task).due === null, "and dragged back off it into the tasks")
@@ -140,7 +151,7 @@ ShellRoot {
         cal.page = "month"
       },
       function () {
-        var chip = find(function (i) { return i.lead !== undefined && i.occ.uid === test.meet })
+        var chip = find(function (i) { return i.note !== undefined && i.occ && i.occ.uid === test.meet })
         var saturday = find(function (i) { return i.shown !== undefined && i.day === local(2026, 10, 31) })
         drag(chip, saturday, 30, 60)
         var item = byUid(test.meet)

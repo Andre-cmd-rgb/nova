@@ -3,124 +3,101 @@ import qs.Commons
 import qs.Commons as Commons
 import "Model.js" as Model
 
-// A timed event in the week's hours, beside the ones it overlaps. Clicked,
-// it opens; dragged, it goes to another time or day; its bottom edge, where
-// it ends on this day, makes it longer or shorter, a quarter of an hour at
-// a time. Its calendar's colour; one of a read-only calendar only opens.
-Rectangle {
+// A timed event in the week's hours, beside the ones it overlaps. Its bottom
+// edge, where it ends on this day, makes it longer or shorter, a quarter of
+// an hour at a time.
+Mark {
   id: box
 
   // { occ, top, bottom, column, columns }, as Model.dayLayout lays it out.
   required property var modelData
-  required property var calendar
-  required property real day
   required property int hourHeight
   required property real columnWidth
 
-  readonly property var occ: modelData.occ
-  readonly property bool dragged: calendar.dragging && calendar.dragOcc !== null && calendar.dragOcc.uid === occ.uid &&
-    calendar.dragOcc.instance === occ.instance && calendar.dragOcc.item.calendar === occ.item.calendar
-  readonly property color tint: calendar.colorOf(occ.item)
   // Its end, in minutes, while the bottom edge is dragged.
   property int stretch: -1
   readonly property int bottomMinutes: stretch >= 0 ? stretch : modelData.bottom
-  readonly property bool endsToday: occ.end <= Model.addDays(day, 1)
+  readonly property int lineHeight: Math.ceil(Style.font.caption * 1.35)
+  // The lines there is room for: its title's, then one for its time, where
+  // that is not cut, and one for its place.
+  readonly property int lines: Math.max(1, Math.floor((height - Style.space(4)) / lineHeight))
+  readonly property bool timed: lines > 1 && short.advanceWidth <= words.width
+  readonly property string from: calendar.clock(occ.start)
+  readonly property string time: from + "–" + calendar.clock(stretch >= 0 ? Model.atMinutes(day, stretch) : occ.end)
 
-  x: modelData.column * columnWidth / modelData.columns + Style.space(1)
+  // Quiet words, to be read on the box's colour.
+  readonly property color soft: Qt.alpha(Commons.Color.foreground, 0.72)
+
+  occ: modelData.occ
+  under: edge.visible ? edge.height : 0
+  x: modelData.column * columnWidth / modelData.columns + Style.space(2)
   y: modelData.top * hourHeight / 60
   width: columnWidth / modelData.columns - Style.space(4)
   height: Math.max(Style.space(14), (bottomMinutes - modelData.top) * hourHeight / 60 - Style.space(1))
   z: stretch >= 0 ? 5 : 1
   radius: Style.smallRadius
-  color: Qt.alpha(tint, hover.hovered || stretch >= 0 ? 0.34 : 0.24)
-  opacity: dragged ? 0.4 : 1
+  color: Qt.tint(Commons.Color.background, Qt.alpha(tint, hot || stretch >= 0 ? 0.36 : 0.24))
   clip: true
 
+  onActiveFocusChanged: if (activeFocus) calendar.reveal(box)
+
   Rectangle {
+    x: Style.space(3)
+    y: x
     width: Style.space(3)
-    height: parent.height
+    height: parent.height - 2 * y
+    radius: width / 2
     color: box.tint
   }
 
   Column {
-    x: Style.space(7)
+    x: Style.space(10)
     y: Style.space(2)
-    width: parent.width - Style.space(10)
-    spacing: 0
+    width: parent.width - x - Style.space(4)
 
-    Text {
+    Words {
+      id: words
       width: parent.width
-      text: box.occ.item.title || "Event"
-      color: Commons.Color.foreground
-      font.family: Style.font.family
+      text: box.title
       font.pixelSize: Style.font.caption
       font.bold: true
-      elide: Text.ElideRight
-      // Two lines where there is room for them.
-      wrapMode: box.height > Style.space(52) ? Text.Wrap : Text.NoWrap
-      maximumLineCount: 2
-      textFormat: Text.PlainText
+      lineHeight: box.lineHeight
+      lineHeightMode: Text.FixedHeight
+      wrapMode: maximumLineCount > 1 ? Text.Wrap : Text.NoWrap
+      maximumLineCount: box.timed ? box.lines - 1 : box.lines
     }
-    Text {
-      textFormat: Text.PlainText
-      visible: box.height > Style.space(30)
+    // The whole time, or its start, or none: never a part of it.
+    Words {
+      id: clock
+      visible: box.timed
       width: parent.width
-      text: box.calendar.clock(box.occ.start) + "–" + box.calendar.clock(box.stretch >= 0 ? Model.atMinutes(box.day, box.stretch) : box.occ.end) +
-        (box.occ.recurring ? "  󰑖" : "")
-      color: Commons.Color.mutedText
-      font.family: Style.font.family
+      text: long.advanceWidth <= width ? box.time : box.from
+      color: box.soft
       font.pixelSize: Style.font.caption
-      elide: Text.ElideRight
+      lineHeight: box.lineHeight
+      lineHeightMode: Text.FixedHeight
     }
-    Text {
-      visible: box.occ.item.location !== "" && box.height > Style.space(62)
+    Words {
+      visible: box.item.location !== "" && clock.visible && box.lines > words.lineCount + 1
       width: parent.width
-      text: box.occ.item.location
-      color: Commons.Color.mutedText
-      font.family: Style.font.family
+      text: box.item.location
+      color: box.soft
       font.pixelSize: Style.font.caption
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
+      lineHeight: box.lineHeight
+      lineHeightMode: Text.FixedHeight
     }
   }
 
-  HoverHandler { id: hover }
+  TextMetrics { id: long; font: clock.font; text: box.time }
+  TextMetrics { id: short; font: clock.font; text: box.from }
 
-  MouseArea {
-    anchors.fill: parent
-    anchors.bottomMargin: edge.visible ? edge.height : 0
-    preventStealing: true
-    cursorShape: Qt.PointingHandCursor
-    property point pressedAt
-    onPressed: function (mouse) {
-      pressedAt = Qt.point(mouse.x, mouse.y)
-      box.calendar.refused = null
-      box.calendar.focusKeys()
-    }
-    onPositionChanged: function (mouse) {
-      if (box.calendar.refused === box) return
-      if (!box.calendar.dragging && Math.abs(mouse.x - pressedAt.x) + Math.abs(mouse.y - pressedAt.y) > Style.space(6)) {
-        // One from the day before lands by its true start, not where midnight cuts it.
-        var before = box.occ.start < box.day ? Math.round((box.day - box.occ.start) / Model.MINUTE) : 0
-        box.calendar.beginDrag(box.occ, box, pressedAt, box.day, before)
-      }
-      if (box.calendar.dragging) box.calendar.moveDrag(mapToItem(box.calendar.content, mouse.x, mouse.y))
-    }
-    onReleased: {
-      if (box.calendar.refused === box) box.calendar.refused = null
-      else if (box.calendar.dragging) box.calendar.endDrag()
-      else box.calendar.openItem(box.occ)
-    }
-    onCanceled: box.calendar.cancelDrag()
-  }
-
-  // The bottom edge, which says when it ends.
   MouseArea {
     id: edge
-    visible: box.endsToday && !box.occ.item.readOnly
+    visible: box.occ.end <= Model.addDays(box.day, 1) && !box.item.readOnly
     anchors.bottom: parent.bottom
     width: parent.width
     height: Style.space(6)
+    z: 3
     preventStealing: true
     cursorShape: Qt.SizeVerCursor
     onPressed: box.calendar.focusKeys()
@@ -136,6 +113,4 @@ Rectangle {
     }
     onCanceled: box.stretch = -1
   }
-
-  Component.onDestruction: if (calendar.dragSource === box) calendar.cancelDrag()
 }

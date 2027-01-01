@@ -2,6 +2,7 @@
 // warns: Trying to disable
 // stub: bin/qalc qalc
 // stub: bin/wl-copy record
+// stub: bin/nova-calculator record
 // stub: bin/wl-paste wl-paste
 import QtQuick
 import Quickshell
@@ -12,9 +13,9 @@ import "plugins/calculator" as Calculator
 // answer shown under it as typed, plain arithmetic's without qalc, the
 // rest's from the qalc that stays while the window is open, gone with it;
 // = and = again, Error, the keyboard, the angle's unit, Ctrl+C and Ctrl+V
-// (a sum longer than a screen's line too, answered as any other),
-// the history and what else is kept, read back by the next opening, and
-// Esc.
+// (a sum longer than a screen's line too, answered as any other), money with
+// the rates seen to first, the history, clicked and walked with Up and Down,
+// and what else is kept, read back by the next opening, and Esc.
 ShellRoot {
   id: test
 
@@ -196,12 +197,40 @@ ShellRoot {
       when(() => calc.calc.typed.length >= 150 && calc.previewShown && calc.preview.label === "2", () => {
         check(lines(startsFile).length === started.length && runs(started[started.length - 1]),
           "a pasted sum of " + calc.calc.typed.length + " characters is answered by the qalc that stays, which goes on")
-        recalled()
+        money()
       }, "the long sum pasted is answered")
     }, "the conversion is answered")
   }
 
+  function money() {
+    const before = lines(callsFile).length
+    calc.tap("C")
+    calc.tap("C")
+    type("5 usd to eur")
+    const asked = () => lines(runsFile).filter(line => line.startsWith("5 USD to EUR|"))
+    when(() => asked().length > 0, () => {
+      check(asked()[0].split("|")[2] === home + "/.local/state/nova/exchange-rates", "money is worked out at the rates kept")
+      check(lines(callsFile).slice(before).join("|") === "nova-calculator --rates", "which are seen to first, and once (" + lines(callsFile).slice(before).join("|") + ")")
+      walked()
+    }, "a sum about money is worked out")
+  }
+
+  function walked() {
+    calc.tap("C")
+    calc.tap("C")
+    type("7+")
+    key(Qt.Key_Up)
+    check(calc.calc.typed === calc.history[0].result && calc.calc.previous === calc.history[0].expression && calc.walked === 0, "Up brings the last sum back")
+    key(Qt.Key_Up)
+    check(calc.calc.previous === calc.history[1].expression, "and again the one before it")
+    key(Qt.Key_Down)
+    key(Qt.Key_Down)
+    check(calc.calc.typed === "7+" && calc.walked === -1, "Down goes back, to what was typed")
+    recalled()
+  }
+
   function recalled() {
+    calc.calc = { typed: "", previous: "", done: false }
     calc.recall(calc.history[2])
     check(calc.calc.done && calc.calc.typed === "14" && calc.calc.previous === "2×(3+4)", "a sum of the history clicked comes back")
     calc.showsHistory = true

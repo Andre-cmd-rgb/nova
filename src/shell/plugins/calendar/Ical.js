@@ -20,39 +20,24 @@ function unfold(text) {
 // NAME;PARAM=value;PARAM="quoted: value":value, or null for a line that is
 // none (no colon outside quotes).
 function parseLine(line) {
+  var parts = []
+  var from = 0
   var quoted = false
-  var colon = -1
   for (var i = 0; i < line.length; i++) {
     var c = line.charAt(i)
     if (c === '"') quoted = !quoted
-    else if (c === ":" && !quoted) { colon = i; break }
+    if (quoted || (c !== ";" && c !== ":")) continue
+    parts.push(line.slice(from, i))
+    from = i + 1
+    if (c === ":") break
   }
-  if (colon < 0) return null
-  var head = line.slice(0, colon)
-  var parts = []
-  var part = ""
-  quoted = false
-  for (var j = 0; j < head.length; j++) {
-    var h = head.charAt(j)
-    if (h === '"') quoted = !quoted
-    if (h === ";" && !quoted) {
-      parts.push(part)
-      part = ""
-    } else {
-      part += h
-    }
-  }
-  parts.push(part)
+  if (line.charAt(from - 1) !== ":") return null
   var params = {}
-  for (var k = 1; k < parts.length; k++) {
-    var eq = parts[k].indexOf("=")
-    if (eq < 0) continue
-    var value = parts[k].slice(eq + 1)
-    if (value.length >= 2 && value.charAt(0) === '"' && value.charAt(value.length - 1) === '"')
-      value = value.slice(1, -1)
-    params[parts[k].slice(0, eq).toUpperCase()] = value
-  }
-  return { name: parts[0].toUpperCase(), params: params, value: line.slice(colon + 1), raw: head }
+  parts.slice(1).forEach(function (part) {
+    var eq = part.indexOf("=")
+    if (eq >= 0) params[part.slice(0, eq).toUpperCase()] = part.slice(eq + 1).replace(/^"(.*)"$/, "$1")
+  })
+  return { name: parts[0].toUpperCase(), params: params, value: line.slice(from), raw: line.slice(0, from - 1) }
 }
 
 // The file as a tree under a nameless root: its VCALENDAR is a component of
@@ -362,7 +347,9 @@ function zonesOf(calendar) {
     if (c.name !== "VTIMEZONE") return
     var id = text(c, "TZID")
     var zone = id ? zoneOf(c) : null
-    if (zone) out[id] = zone
+    if (!zone) return
+    zone.id = id
+    out[id] = zone
   })
   return out
 }

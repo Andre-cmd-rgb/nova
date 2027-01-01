@@ -65,6 +65,12 @@ var SCIENTIFIC = [
 // What a key does with 2nd on: its second's id.
 var SECOND = { "sin": "sin⁻¹", "cos": "cos⁻¹", "tan": "tan⁻¹", "ln": "eˣ", "log": "10ˣ" }
 
+// What a screen reader says for a key whose label it cannot read.
+var NAMES = { "C": "Clear", "⌫": "Delete", "%": "Percent", "÷": "Divide", "×": "Multiply", "−": "Subtract", "+": "Add", "=": "Equals",
+  "(": "Open bracket", ")": "Close bracket", "±": "Change the sign", ".": "Point", "2nd": "Inverse functions",
+  "π": "Pi", "²": "Squared", "³": "Cubed", "^": "To the power", "√": "Square root", "∛": "Cube root", "ʸ√": "Root", "⁻¹": "One over",
+  "!": "Factorial", "EE": "Times ten to the power" }
+
 // Functions written with their bracket, and the other runs of characters a
 // key writes as one: Backspace takes each away whole.
 const FUNCTIONS = ["sin", "cos", "tan", "sin⁻¹", "cos⁻¹", "tan⁻¹", "ln", "log"]

@@ -41,8 +41,12 @@ const OPT_PATH_AS_IS: c_int = 234;
 const OPT_PROTOCOLS_STR: c_int = 10318;
 const INFO_RESPONSE_CODE: c_int = 0x200000 + 2;
 
+const E_MALFORMED: c_int = 3;
+const E_OUT_OF_MEMORY: c_int = 27;
 pub const E_OPERATION_TIMEDOUT: c_int = 28;
 pub const E_PEER_FAILED_VERIFICATION: c_int = 60;
+/// The body went past its limit, and on_body refused it.
+pub const E_WRITE_ERROR: c_int = 23;
 pub const E_GOT_NOTHING: c_int = 52;
 pub const E_SEND_ERROR: c_int = 55;
 pub const E_RECV_ERROR: c_int = 56;
@@ -68,18 +72,21 @@ pub struct Answer {
     pub body: Vec<u8>,
 }
 
-/// Why a request failed: libcurl's code, and whether the body went past
-/// the limit.
-#[derive(Debug)]
-pub struct Failed {
-    pub code: c_int,
-    pub too_big: bool,
+/// A request. <timeout> is the longest the whole of it takes, <idle> the
+/// longest with no byte moving; <limit> the most the body of its answer has.
+pub struct Request<'a> {
+    pub method: &'a str,
+    pub url: &'a str,
+    pub headers: &'a [String],
+    pub body: Option<&'a [u8]>,
+    pub timeout: Duration,
+    pub idle: Duration,
+    pub limit: usize,
 }
 
 struct Sink {
     body: Vec<u8>,
     limit: usize,
-    too_big: bool,
     headers: Vec<(String, String)>,
 }
 
@@ -89,7 +96,6 @@ extern "C" fn on_body(data: *const c_char, size: usize, n: usize, user: *mut c_v
     let sink = unsafe { &mut *(user as *mut Sink) };
     let len = size * n;
     if sink.body.len() + len > sink.limit {
-        sink.too_big = true;
         return 0;
     }
     sink.body
@@ -151,53 +157,37 @@ impl Easy {
         (!h.is_null()).then_some(Easy { h })
     }
 
-    /// One request. <timeout>: the whole of it; <idle>: the longest with no
-    /// byte moving (and to connect).
-    #[allow(clippy::too_many_arguments)]
-    pub fn perform(
-        &mut self,
-        method: &str,
-        url: &str,
-        headers: &[(String, String)],
-        body: Option<&[u8]>,
-        timeout: Duration,
-        idle: Duration,
-        limit: usize,
-    ) -> Result<Answer, Failed> {
-        let failed = |code: c_int| Failed {
-            code,
-            too_big: false,
-        };
-        let c_url = CString::new(url).map_err(|_| failed(3))?;
-        let c_method = CString::new(method).map_err(|_| failed(3))?;
+    /// The answer, or libcurl's code for why there is none.
+    pub fn perform(&mut self, request: &Request) -> Result<Answer, c_int> {
+        let c_url = CString::new(request.url).map_err(|_| E_MALFORMED)?;
+        let c_method = CString::new(request.method).map_err(|_| E_MALFORMED)?;
         let mut list = Headers(ptr::null_mut());
-        let mut lines: Vec<String> = headers.iter().map(|(k, v)| format!("{k}: {v}")).collect();
         // No "Expect: 100-continue" wait before a large body.
-        lines.push("Expect:".into());
-        if body.is_none() {
-            lines.push("Content-Type:".into());
-        }
-        for line in &lines {
-            let c = CString::new(line.as_str()).map_err(|_| failed(43))?;
+        for line in request
+            .headers
+            .iter()
+            .map(String::as_str)
+            .chain(["Expect:"])
+        {
+            let line = CString::new(line).map_err(|_| E_MALFORMED)?;
             // SAFETY: libcurl copies the string into the list.
-            let next = unsafe { curl_slist_append(list.0, c.as_ptr()) };
+            let next = unsafe { curl_slist_append(list.0, line.as_ptr()) };
             if next.is_null() {
-                return Err(failed(27));
+                return Err(E_OUT_OF_MEMORY);
             }
             list.0 = next;
         }
         let mut sink = Sink {
             body: Vec::new(),
-            limit,
-            too_big: false,
+            limit: request.limit,
             headers: Vec::new(),
         };
         let protocols = c"http,https";
         let mut status: c_long = 0;
         let ms = |d: Duration| d.as_millis().clamp(1, c_long::MAX as u128) as c_long;
         // SAFETY: every option of the type libcurl documents for it; the
-        // strings, the list, and the sink outlive the
-        // perform call below, after which the handle is reset.
+        // strings, the list and the sink outlive the call, and the handle is
+        // reset after it, so that no pointer to them is left in it.
         let code = unsafe {
             let h = self.h;
             curl_easy_reset(h);
@@ -206,16 +196,20 @@ impl Easy {
             curl_easy_setopt(h, OPT_PATH_AS_IS, 1 as c_long);
             curl_easy_setopt(h, OPT_FOLLOWLOCATION, 0 as c_long);
             curl_easy_setopt(h, OPT_NOSIGNAL, 1 as c_long);
-            curl_easy_setopt(h, OPT_TIMEOUT_MS, ms(timeout));
-            curl_easy_setopt(h, OPT_CONNECTTIMEOUT_MS, ms(idle));
+            curl_easy_setopt(h, OPT_TIMEOUT_MS, ms(request.timeout));
+            curl_easy_setopt(h, OPT_CONNECTTIMEOUT_MS, ms(request.idle));
             curl_easy_setopt(h, OPT_LOW_SPEED_LIMIT, 1 as c_long);
-            curl_easy_setopt(h, OPT_LOW_SPEED_TIME, idle.as_secs().max(1) as c_long);
+            curl_easy_setopt(
+                h,
+                OPT_LOW_SPEED_TIME,
+                request.idle.as_secs().max(1) as c_long,
+            );
             curl_easy_setopt(h, OPT_HTTPHEADER, list.0);
             curl_easy_setopt(h, OPT_WRITEFUNCTION, on_body as WriteFn);
             curl_easy_setopt(h, OPT_WRITEDATA, &mut sink as *mut Sink as *mut c_void);
             curl_easy_setopt(h, OPT_HEADERFUNCTION, on_header as WriteFn);
             curl_easy_setopt(h, OPT_HEADERDATA, &mut sink as *mut Sink as *mut c_void);
-            match body {
+            match request.body {
                 Some(b) => {
                     curl_easy_setopt(h, OPT_POSTFIELDSIZE_LARGE, b.len() as i64);
                     curl_easy_setopt(h, OPT_POSTFIELDS, b.as_ptr() as *const c_char);
@@ -224,23 +218,18 @@ impl Easy {
                     curl_easy_setopt(h, OPT_HTTPGET, 1 as c_long);
                 }
             }
-            if method != "GET" || body.is_some() {
+            if request.method != "GET" || request.body.is_some() {
                 curl_easy_setopt(h, OPT_CUSTOMREQUEST, c_method.as_ptr());
             }
             let code = curl_easy_perform(h);
             if code == 0 {
                 curl_easy_getinfo(h, INFO_RESPONSE_CODE, &mut status as *mut c_long);
             }
-            // Nothing of this call left in the handle: no pointer to what is
-            // about to go.
             curl_easy_reset(h);
             code
         };
         if code != 0 {
-            return Err(Failed {
-                code,
-                too_big: sink.too_big,
-            });
+            return Err(code);
         }
         Ok(Answer {
             status: status.clamp(0, 999) as u16,

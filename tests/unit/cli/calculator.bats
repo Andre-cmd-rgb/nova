@@ -44,3 +44,37 @@ summoned() { cat "$SCRATCH/summoned"; }
   [ "$status" -eq 1 ]
   [[ $output == *"is the shell running"* ]]
 }
+
+# qalc fetching the rates: notes that it ran and for how long it may, and
+# writes them as qalc does, with the day the bank gave them.
+rates_stub() {
+  cat >"$SCRATCH/bin/qalc" <<'EOF'
+#!/bin/bash
+echo "$*" >>"$SCRATCH/fetched"
+[[ ! -e $SCRATCH/offline ]] || exit 1
+printf "<Cube>\n<Cube time='2026-12-31'>\n<Cube currency='USD' rate='1.17'/>\n" >"$QALCULATE_USER_DIR/eurofxref-daily.xml"
+EOF
+  chmod +x "$SCRATCH/bin/qalc"
+  export SCRATCH XDG_STATE_HOME="$SCRATCH/state"
+}
+
+@test "rates: fetched once in half a day, and their day said" {
+  rates_stub
+  run "$REPO_ROOT/src/cli/bin/nova-calculator" --rates
+  [ "$status" -eq 0 ]
+  [ "$output" = 2026-12-31 ]
+  # The file's own date is the bank's: it says nothing of when it came.
+  touch -d '3 days ago' "$SCRATCH/state/nova/exchange-rates/eurofxref-daily.xml"
+  run "$REPO_ROOT/src/cli/bin/nova-calculator" --rates
+  [ "$output" = 2026-12-31 ]
+  [ "$(wc -l <"$SCRATCH/fetched")" -eq 1 ]
+  [ ! -e "$SCRATCH/summoned" ]
+}
+
+@test "rates: offline, the day of those qalc brought, and no error" {
+  rates_stub
+  touch "$SCRATCH/offline"
+  run "$REPO_ROOT/src/cli/bin/nova-calculator" --rates
+  [ "$status" -eq 0 ]
+  [[ $output =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}$ ]]
+}

@@ -9,17 +9,12 @@ import "../../Commons/ClockFormat.js" as ClockFormat
 // (Calendars.qml), and the reminders, said as notifications whether the window
 // is open or not.
 //
-// A timer waits for the next reminder, two days ahead at most, and looks
-// again a day on when there is none. It runs on the monotonic clock, which
-// stands still while the computer sleeps and does not follow a clock set or
-// a new time zone: those are heard of (Wake), and the reminders due since
-// are said and the timer aimed again then. A reminder already past when its
-// event or task comes in (a sync, an event added for earlier today) is not
-// said: the phone that made it has said it, or it was never to come. How far
-// it has looked is kept in ~/.local/state/nova/calendar.json, written when a
-// restart would otherwise go over a reminder's time again, and two days on at
-// the latest (keep()); after a shutdown, the reminders due since then are said if their event has
-// not ended yet, or their task is still to do today.
+// One timer waits for the next reminder, a day at most. It stands still while
+// the computer sleeps and does not follow a clock set by hand or a new time
+// zone, so those (Wake) say what came due since and aim it again. A reminder
+// already past when its event comes in, from a sync say, is not said: the
+// phone that made it has said it. How far the reminders have been looked at is
+// kept over a restart, which says those missed while there is still a reason.
 Item {
   id: root
 
@@ -27,19 +22,13 @@ Item {
 
   readonly property var store: storeItem
   readonly property string statePath: Commons.Color.stateHome + "/nova/calendar.json"
+  // Until when the reminders have been looked at, and what the file has of it.
   property real said: 0
-  // What the file has: said is kept up to date as the clock is looked at,
-  // the file only when that changes what a restart would go over, which is
-  // when a reminder's time lies between the two (keep()); when there is none
-  // yet, or the clock went back past it; and two days on at the latest.
   property real saidKept: 0
   property bool stateRead: false
-  // Whether the reminders have been looked at once since the calendar and
-  // the file were read: what a restart missed is said then.
   property bool looked: false
-  // Until when the reminders as last looked at had none due: the next one's
-  // time, or how far that look reached. Past it, one may be due that the
-  // timer or a wake has not come to yet.
+  // Until when the last look found none due: past it, one may be that the
+  // timer has not come to yet.
   property real quietUntil: 0
 
   Calendars {
@@ -48,10 +37,8 @@ Item {
     onItemsChanged: root.changed()
   }
 
-  // The events or tasks changed. A reminder of those before that has come
-  // due is said, from the list as it is now; otherwise none has, and a
-  // reminder the change brings that is already past is not said: said moves
-  // to now, over it.
+  // The events changed: a reminder that had come due is said, one the change
+  // itself brings already past is not.
   function changed() {
     var now = Date.now()
     if (!looked || now >= quietUntil) {
@@ -63,11 +50,9 @@ Item {
     schedule(now)
   }
 
-  // The file moved on to <now> when a restart would go over a reminder again
-  // from what it has, or it has nothing yet, or the clock went back past it.
+  // Written only when a restart would say a reminder again from what the file
+  // has, when the clock went back past it, or after two days.
   function keep(now) {
-    // Two days on, written whatever: a look over a longer time costs more
-    // than the write.
     if (saidKept > 0 && saidKept <= now && now - saidKept < 2 * Model.DAY
       && Model.alarms(storeItem.items, saidKept, now).length === 0) return
     saidKept = now
@@ -87,11 +72,8 @@ Item {
     schedule(now)
   }
 
-  // Until the next reminder (nextAlarm, ms; 0 with none in two days), and
-  // no longer than a day.
+  // The next reminder's time, 0 with none in two days.
   property real nextAlarm: 0
-  // From <now>, the time the look before it went to: a reminder between the
-  // two is neither said nor waited for otherwise.
   function schedule(now) {
     var next = Model.alarms(storeItem.items, now, now + 2 * Model.DAY)
     nextAlarm = next.length ? next[0].time : 0
@@ -100,8 +82,7 @@ Item {
     tick.restart()
   }
 
-  // ---- for the bar's clock: the days with anything on them, what a day
-  //      has, a task ticked off, and the window opened on a day
+  // ---- for the bar's clock
 
   readonly property var items: storeItem.items
 
@@ -114,8 +95,7 @@ Item {
     return Model.agenda(Model.occurrences(storeItem.items, day, Model.addDays(day, 1)), day)
   }
 
-  // The first moment of a day by its key (2026-09-06), or of the day <after>
-  // days on, as the calendar counts days: what the clock asks about.
+  // The first moment of a day by its key (2026-09-06), or <after> days on.
   function dayStart(key, after) {
     return Model.addDays(Model.parseDayKey(key), after || 0)
   }
@@ -135,25 +115,18 @@ Item {
   }
 
   function clock(time) {
-    // On the bar clock's hours, 24 or 12.
     return ClockFormat.timeOf(time, ClockFormat.twentyFourIn(shell ? shell.shellConfig : null))
   }
 
   function notify(alarm, now) {
     var o = alarm.occ
-    var title = o.item.title || (o.item.kind === "task" ? "Task" : "Event")
-    var headline = title
-    var detail = ""
-    if (o.item.kind === "task") {
-      detail = "Due at " + clock(o.start)
-    } else if (o.item.allDay) {
-      headline = title + (Model.dayStart(o.start) === Model.dayStart(now) ? ", today" : ", tomorrow")
-      detail = "All day"
-    } else {
-      var minutes = Math.round((o.start - now) / Model.MINUTE)
-      headline = minutes > 1 ? title + " in " + (minutes >= 120 ? Math.round(minutes / 60) + " hours" : minutes + " minutes")
-        : minutes >= -1 ? title + ", now" : title + ", started at " + clock(o.start)
-      detail = clock(o.start) + "–" + clock(o.end)
+    var headline = o.item.title || (o.item.kind === "task" ? "Task" : "Event")
+    var detail = "Due at " + clock(o.start)
+    if (o.item.kind === "event") {
+      var far = Model.countdown(o, now) || "started at " + clock(o.start)
+      headline += (/^in /.test(far) ? " " : ", ") + far
+      detail = o.item.allDay ? "All day" : clock(o.start) + "–" + clock(o.end)
+      if (Model.daysBetween(now, o.start) > 1) detail = Qt.formatDate(new Date(o.start), "dddd d MMMM") + (o.item.allDay ? "" : ", " + detail)
     }
     if (o.item.location) detail += " · " + o.item.location
     Quickshell.execDetached(["nova-notification-send", "-u", "normal", "-t", "30000", "-g", "󰃭", "--app-name", "Calendar", "--", headline, detail,

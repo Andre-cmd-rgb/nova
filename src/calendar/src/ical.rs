@@ -1,7 +1,9 @@
-//! iCalendar as Ical.js keeps it, and the shell with it: components and
-//! their lines, unfolded, each kept as it was read.
+//! iCalendar, as the shell's Ical.js keeps it: components and their lines,
+//! unfolded, each kept as it was read.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::SyncError;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Component {
@@ -54,10 +56,8 @@ pub struct Prop<'a> {
 
 impl Prop<'_> {
     pub fn param(&self, name: &str) -> Option<&str> {
-        // The last of a name twice, as a dict keeps it.
         self.params
             .iter()
-            .rev()
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.as_str())
     }
@@ -65,48 +65,30 @@ impl Prop<'_> {
 
 /// NAME;PARAM=value:value, or none without a colon outside quotes.
 pub fn split_line(line: &str) -> Option<Prop<'_>> {
-    let mut quoted = false;
-    let mut colon = None;
+    let (mut quoted, mut from, mut parts) = (false, 0, Vec::new());
     for (i, c) in line.char_indices() {
         if c == '"' {
             quoted = !quoted;
-        } else if c == ':' && !quoted {
-            colon = Some(i);
-            break;
         }
-    }
-    let colon = colon?;
-    let mut parts = Vec::new();
-    let mut part = String::new();
-    let mut quoted = false;
-    for c in line[..colon].chars() {
-        if c == '"' {
-            quoted = !quoted;
-        }
-        if c == ';' && !quoted {
-            parts.push(std::mem::take(&mut part));
-        } else {
-            part.push(c);
-        }
-    }
-    parts.push(part);
-    let mut params = Vec::new();
-    for p in &parts[1..] {
-        let Some((key, value)) = p.split_once('=') else {
+        if quoted || (c != ';' && c != ':') {
             continue;
-        };
-        let value = if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
-            &value[1..value.len() - 1]
-        } else {
-            value
-        };
-        params.push((key.to_uppercase(), value.to_string()));
+        }
+        parts.push(&line[from..i]);
+        from = i + 1;
+        if c == ':' {
+            let params = parts[1..]
+                .iter()
+                .filter_map(|p| p.split_once('='))
+                .map(|(k, v)| (k.to_uppercase(), v.trim_matches('"').to_string()))
+                .collect();
+            return Some(Prop {
+                name: parts[0].to_uppercase(),
+                params,
+                value: &line[from..],
+            });
+        }
     }
-    Some(Prop {
-        name: parts[0].to_uppercase(),
-        params,
-        value: &line[colon + 1..],
-    })
+    None
 }
 
 pub fn prop_name(line: &str) -> String {
@@ -114,43 +96,24 @@ pub fn prop_name(line: &str) -> String {
     line[..end].to_uppercase()
 }
 
-/// The deepest a component is read: a calendar's event's alarm is three
-/// deep, and nothing in iCalendar goes much deeper. A text nested deeper is
-/// refused (TooDeep): a component is copied, written, compared and freed one
-/// call a level down, and a feed of a million BEGIN lines overflowed the
-/// stack, which aborted the whole sync, and every later one.
+/// The deepest a component is read; an event's alarm is three deep. Each
+/// level is a call down when one is copied, written or freed, and a feed of a
+/// million BEGIN lines would overflow the stack.
 pub const DEPTH: usize = 64;
 
-/// A text whose components are nested deeper than `DEPTH`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TooDeep;
-
-impl std::fmt::Display for TooDeep {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(
-            f,
-            "The calendar's items are nested more than {DEPTH} deep, too deep to read."
-        )
-    }
-}
-
-impl std::error::Error for TooDeep {}
-
-/// The components of <text>, under a root with no name; none nested deeper
-/// than `DEPTH`.
-pub fn parse(text: &str) -> Result<Component, TooDeep> {
+/// The components of <text>, under a root with no name.
+pub fn parse(text: &str) -> Result<Component, SyncError> {
     let mut stack = vec![Component::default()];
     for line in unfold(text).split('\n') {
-        if line.is_empty() {
-            continue;
-        }
         let Some(p) = split_line(line) else {
             continue;
         };
         if p.name == "BEGIN" {
             // The root is not nested: <stack> holds DEPTH components below it.
             if stack.len() > DEPTH {
-                return Err(TooDeep);
+                return Err(SyncError::error(format!(
+                    "The calendar's items are nested more than {DEPTH} deep, too deep to read."
+                )));
             }
             stack.push(Component::new(
                 &p.value.trim().to_uppercase(),
@@ -170,7 +133,7 @@ pub fn parse(text: &str) -> Result<Component, TooDeep> {
                 .push(line.to_string());
         }
     }
-    // Components never ended are kept, as the reader kept them.
+    // Components never ended are kept.
     while stack.len() > 1 {
         let done = stack.pop().expect("more than the root");
         stack.last_mut().expect("the root").children.push(done);
@@ -278,52 +241,43 @@ pub fn uid(c: &Component) -> String {
     unescape(value(c, "UID")).trim().to_string()
 }
 
+/// A VCALENDAR with nothing in it.
+pub fn new_calendar() -> Component {
+    let lines = ["VERSION:2.0", "PRODID:-//Nova//Calendar//EN"];
+    Component::new("VCALENDAR", lines.map(String::from).to_vec(), Vec::new())
+}
+
 /// The VCALENDAR of a root, one made and added where it has none.
 pub fn calendar_of(root: &mut Component) -> &mut Component {
     let at = match root.children.iter().position(|c| c.name == "VCALENDAR") {
         Some(i) => i,
         None => {
-            root.children.push(Component::new(
-                "VCALENDAR",
-                vec!["VERSION:2.0".into(), "PRODID:-//Nova//Calendar//EN".into()],
-                Vec::new(),
-            ));
+            root.children.push(new_calendar());
             root.children.len() - 1
         }
     };
     &mut root.children[at]
 }
 
-/// The items of a calendar by their UID, in the order they first come.
-pub fn groups(cal: &Component) -> Vec<(String, Group)> {
-    let mut out: Vec<(String, Group)> = Vec::new();
+/// The items of a calendar by their UID.
+pub fn groups(cal: &Component) -> BTreeMap<String, Group> {
+    let mut out: BTreeMap<String, Group> = BTreeMap::new();
     for c in cal.children.iter().filter(|c| is_item(c)) {
         let uid = uid(c);
-        if uid.is_empty() {
-            continue;
-        }
-        match out.iter_mut().find(|(u, _)| *u == uid) {
-            Some((_, g)) => g.push(c.clone()),
-            None => out.push((uid, vec![c.clone()])),
+        if !uid.is_empty() {
+            out.entry(uid).or_default().push(c.clone());
         }
     }
     out
 }
 
 /// The VTIMEZONEs of a calendar by their TZID.
-pub fn timezones(cal: &Component) -> Vec<(String, Component)> {
-    let mut out: Vec<(String, Component)> = Vec::new();
-    for c in cal.children.iter().filter(|c| c.name == "VTIMEZONE") {
-        if value(c, "TZID").is_empty() {
-            continue;
-        }
-        let id = unescape(value(c, "TZID"));
-        match out.iter_mut().find(|(k, _)| *k == id) {
-            Some((_, z)) => *z = c.clone(),
-            None => out.push((id, c.clone())),
-        }
-    }
-    out
+pub fn timezones(cal: &Component) -> BTreeMap<String, Component> {
+    cal.children
+        .iter()
+        .filter(|c| c.name == "VTIMEZONE" && !value(c, "TZID").is_empty())
+        .map(|c| (unescape(value(c, "TZID")), c.clone()))
+        .collect()
 }
 
 /// What a change stamps, which two versions differing only in are the same.
@@ -343,28 +297,18 @@ pub fn canon(c: &Component) -> String {
     parts.join("\n")
 }
 
-pub fn group_canon(group: Option<&[Component]>) -> Option<String> {
-    let group = group.filter(|g| !g.is_empty())?;
-    let mut all: Vec<String> = group.iter().map(canon).collect();
-    all.sort();
-    Some(all.join("\n"))
+/// Whether two versions of an item are the same, but for their stamps; one
+/// with nothing in it is an item that is not there.
+pub fn same_group(a: &[Component], b: &[Component]) -> bool {
+    let canons = |g: &[Component]| g.iter().map(canon).collect::<BTreeSet<_>>();
+    canons(a) == canons(b)
 }
 
-pub fn same_group(a: Option<&[Component]>, b: Option<&[Component]>) -> bool {
-    group_canon(a) == group_canon(b)
-}
-
-/// The items in a resource's text; none for no text, or one nested too deep.
-pub fn parse_group(text: Option<&str>) -> Option<Group> {
-    let text = text.filter(|t| !t.is_empty())?;
-    Some(
-        parse(text)
-            .ok()?
-            .children
-            .into_iter()
-            .filter(is_item)
-            .collect(),
-    )
+/// The items in a resource's text; none for one nested too deep.
+pub fn parse_group(text: &str) -> Group {
+    let mut items = parse(text).map_or(Vec::new(), |root| root.children);
+    items.retain(is_item);
+    items
 }
 
 /// The TZIDs the lines of <components> name, sorted.
@@ -399,8 +343,7 @@ mod tests {
         let cal = calendar_of(&mut root);
         let g = groups(cal);
         assert_eq!(g.len(), 1);
-        assert_eq!(g[0].0, "a,b");
-        let ev = &g[0].1[0];
+        let ev = &g["a,b"][0];
         let p = get(ev, "SUMMARY").unwrap();
         assert_eq!(p.param("LANGUAGE"), Some("x;y:z"));
         assert_eq!(p.value, "Hi: there");
@@ -424,9 +367,9 @@ mod tests {
         assert!(zone_ids(&root.children).is_empty());
         // One deeper, and a million deep (unended, as a feed cut off would
         // be), is refused.
-        assert_eq!(parse(&nested(DEPTH + 1)), Err(TooDeep));
-        assert_eq!(parse(&"BEGIN:X\n".repeat(1 << 20)), Err(TooDeep));
-        assert_eq!(parse_group(Some(&nested(1 << 20))), None);
+        assert!(parse(&nested(DEPTH + 1)).is_err());
+        assert!(parse(&"BEGIN:X\n".repeat(1 << 20)).is_err());
+        assert!(parse_group(&nested(1 << 20)).is_empty());
         // As many side by side as you like.
         let wide = "BEGIN:VEVENT\r\nUID:a\r\nEND:VEVENT\r\n".repeat(100_000);
         assert_eq!(parse(&wide).unwrap().children.len(), 100_000);
@@ -457,16 +400,13 @@ mod tests {
 
     #[test]
     fn groups_compare_without_their_stamps() {
-        let a = parse_group(Some(
-            "BEGIN:VEVENT\nUID:1\nDTSTAMP:1\nSUMMARY:x\nEND:VEVENT\n",
-        ))
-        .unwrap();
-        let b = parse_group(Some(
-            "BEGIN:VEVENT\nUID:1\nDTSTAMP:2\nSUMMARY:x\nEND:VEVENT\n",
-        ))
-        .unwrap();
-        assert!(same_group(Some(&a), Some(&b)));
-        assert!(same_group(None, Some(&[])));
-        assert!(!same_group(None, Some(&a)));
+        let item = |stamp, title| {
+            parse_group(&format!(
+                "BEGIN:VEVENT\nUID:1\nDTSTAMP:{stamp}\nSUMMARY:{title}\nEND:VEVENT\n"
+            ))
+        };
+        assert!(same_group(&item(1, "x"), &item(2, "x")));
+        assert!(!same_group(&item(1, "x"), &item(1, "y")));
+        assert!(!same_group(&item(1, "x"), &[]));
     }
 }

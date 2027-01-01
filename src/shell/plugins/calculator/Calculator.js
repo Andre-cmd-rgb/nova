@@ -1,18 +1,15 @@
 .pragma library
 
-// The calculator's engine, the Calculator window's and the menu's sums
-// alike, so that the two give the same answer to the same words: a sum put
-// the way qalc (libqalculate) reads it, the words qalc is run with, the
-// answer it printed, and plain arithmetic worked out here, as qalc would
-// answer it, without starting qalc (quick).
-// The site runs it too (tools/build-site), in the landing page's menu.
+// The calculator's engine, the window's and the menu's alike, so that the two
+// give the same answer to the same words: a sum put the way qalc
+// (libqalculate) reads it, the words qalc is run with, the answer it printed,
+// and plain arithmetic worked out here as qalc would (quick).
 //
-// The menu asks qalc only when a search holds a digit and something that
-// asks for a calculation: an operator, a function's brackets, or "in" or
-// "to" before a unit. A word alone, a number alone, a file's name (with _ or
-// a date in it) or a path is not. qalc then says no to the rest: a word it
-// does not know is an error, as it is told to treat one (limimpl), and an
-// error or a warning means no answer.
+// The menu asks qalc only when a search holds a digit and something that asks
+// for a calculation: an operator, a function's brackets, or "in" or "to"
+// before a unit. A file's name or a path is not one, and qalc says no to the
+// rest: a word it does not know is an error (limimpl), and an error or a
+// warning means no answer.
 
 // What asks for a calculation, once a search is put qalc's way.
 const ASKS = /[-+*\/×÷^!%(]|\bto\b/
@@ -23,6 +20,56 @@ const NUMBER_ALONE = /^[-+−]?(\d[\d.,]*|\.\d+)$/
 
 // Number bases, which qalc converts to without a unit.
 const BASES = ["hex", "hexadecimal", "bin", "binary", "oct", "octal", "dec", "decimal", "roman", "duo", "duodecimal"]
+
+// --------------------------------------------------------------- currencies
+
+const CODES = new Set(("AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTC BWP BYN BZD CAD CDF CHF CLP CNY COP "
+  + "CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY "
+  + "KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD "
+  + "OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH "
+  + "UGX USD UYU UZS VES VND VUV WST XAF XCD XOF XPF YER ZAR ZMW").split(" "))
+// Codes that are words or units as well: currencies only in capitals.
+const WORDS = new Set(["all", "cup", "gel", "pen", "top", "try"])
+const SIGNS = { "€": "EUR", "$": "USD", "£": "GBP", "¥": "JPY", "₿": "BTC", "₹": "INR", "₽": "RUB", "₩": "KRW", "₺": "TRY" }
+const SIGN = "[" + Object.keys(SIGNS).join("") + "]"
+const NAMES = { dollar: "USD", euro: "EUR", yen: "JPY", bitcoin: "BTC" }
+
+// <sum> with its money by code, as qalc reads it: $5 and 5 dollars are 5 USD,
+// "to -eur" is to EUR, and a pound beside another currency is no weight.
+function coined(sum) {
+  const coins = String(sum || "")
+    .replace(new RegExp("(" + SIGN + ") ?(\\d[\\d.,]*|\\.\\d+)", "g"), (all, sign, amount) => amount.replace(/,(?=\d{3}(\D|$))/g, "") + " " + SIGNS[sign])
+    .replace(new RegExp(" ?(" + SIGN + ")", "g"), (all, sign) => " " + SIGNS[sign])
+    .replace(/[A-Za-z]+/g, word => NAMES[word.toLowerCase().replace(/s$/, "")]
+      || (CODES.has(word.toUpperCase()) && !WORDS.has(word) ? word.toUpperCase() : word))
+  return hasCode(coins) ? coins.replace(/\bpounds?\b/gi, "GBP").replace(/ to - ?([A-Z]{3})$/, " to $1") : String(sum || "")
+}
+
+function hasCode(text) {
+  return (text.match(/[A-Za-z]+/g) || []).some(word => CODES.has(word))
+}
+
+// Whether <sum> is about money, for which qalc needs the day's rates.
+function money(sum) {
+  return hasCode(coined(sum))
+}
+
+// qalc's amount of money, to the cent, its sign before it: "€451.04",
+// "12.50 CHF"; or "" for what is none. Less than ten cents keeps three
+// digits, and the yen and the won have no cents.
+function cash(result) {
+  const found = new RegExp("^(−?)(" + SIGN + "|[A-Z]{3} )?(−?)(\\d[\\d ]*(?:\\.\\d+)?(?:E−?\\d+)?) ?([A-Z]{3}|" + SIGN + ")?$").exec(result)
+  const coin = found ? (found[2] || found[5] || "").trim() : ""
+  if (!coin) return ""
+  const code = SIGNS[coin] || coin
+  const sign = Object.keys(SIGNS).find(s => SIGNS[s] === code)
+  const amount = Number(found[4].replace(/ /g, "").replace("−", "-"))
+  const cents = code === "JPY" || code === "KRW" ? 0 : 2
+  const shown = amount > 0 && amount < 0.1 ? amount.toFixed(Math.min(20, 2 - Math.floor(Math.log10(amount)))) : amount.toFixed(cents)
+  return found[1] + found[3] + (sign ? sign + shown : shown + " " + code)
+}
+
+// ---------------------------------------------------------------- to qalc
 
 // The words as typed, on one line, without the = a sum may end with.
 function written(text) {
@@ -57,82 +104,64 @@ function expression(query) {
   return ASKS.test(sum) ? sum : ""
 }
 
-// The words qalc is run with: its own settings, none of the user's, so that
-// an answer reads the same for everyone; no currencies, whose rates would
-// have to be fetched, and are stale without; a word it does not know an
-// error rather than a product of units (limimpl); the <settings> asked for
-// besides ("angle deg"); and no more than half a second. A leading minus is
-// not an option.
+// The words qalc is run with for one sum: its own settings, none of the
+// user's, so that an answer reads the same for everyone; a word it does not
+// know an error rather than a product of units (limimpl); the <settings>
+// asked for besides ("angle deg"); and no more than half a second. Only a sum
+// about money knows the currencies, at the rates kept (Qalc.qml): qalc is
+// never to ask whether to fetch newer ones. A leading minus is not an option.
 function command(expression, settings) {
-  return qalcWords(settings).concat(["-time", "500", (/^-/.test(expression) ? " " : "") + expression])
+  const sum = coined(expression)
+  return qalcWords(settings, money(sum)).concat(["-time", "500", (/^-/.test(sum) ? " " : "") + sum])
 }
 
-function qalcWords(settings) {
-  const set = (settings || []).reduce((words, setting) => words.concat(["-set", setting]), [])
-  return ["qalc", "-defaults", "-nocurrencies", "-set", "limimpl 1"].concat(set)
+// Three dollars times four are dollars, and not the local currency (curconv).
+function qalcWords(settings, currencies) {
+  const set = ["limimpl 1"].concat(currencies ? ["upxrates 10000", "curconv 0"] : [], settings || [])
+  return ["qalc", "-defaults"].concat(currencies ? [] : ["-nocurrencies"], ...set.map(setting => ["-set", setting]))
 }
 
 // ------------------------------------------------- one qalc for many sums
 
 // The words of a qalc that stays, reading a sum a line, while the menu or the
-// Calculator is open (Qalc.qml): the same settings, without colours, and
-// ended with the shell (setpriv --pdeathsig): it ends too as its input
-// closes, but not while it works a sum out. Its -time is not kept by a qalc
-// that reads its input, so Qalc.qml ends one that takes longer.
+// Calculator is open (Qalc.qml). It ends with the shell (setpriv), as it does
+// not at the end of its input while it works a sum out.
 function session(settings) {
-  return ["setpriv", "--pdeathsig", "TERM"].concat(qalcWords(settings), ["-set", "color 0"])
+  return ["setpriv", "--pdeathsig", "TERM"].concat(qalcWords(settings, false), ["-set", "color 0"])
 }
 
 // Whether the qalc that stays may be asked <expression>, as it gives the same
-// answer as a qalc run for it alone. It reads a line as one of its commands
-// when it starts with a command's name (set, save, factor, exrates, quit...)
-// or with a /, which would change it for the sums after; and it keeps the
-// answers before as ans, ans2... and answer, and a memory (MR), which a qalc
-// of its own has empty. Those, and the functions that read or write files or
-// run a command (save, load, export, command, plot) or keep a stack
-// (register, stack), are run as before, in a qalc of their own; so is one
-// that names a variable or a function of its own (:=), which it would keep.
-// It may be asked only a sum that starts as a sum does (FIRST): a digit, a
-// point, a bracket, a sign, a root, or a function's name and its bracket, as
-// sin(30); a line that starts otherwise may be read otherwise (→ converts the
-// answer before, ? is its help, # a comment). And none with a control
-// character in it (CONTROL), which its line editor (readline) would take for
-// a key before qalc reads the line: Ctrl+U clears what is before it.
-const NAMES = /[A-Za-z_][A-Za-z0-9_]*/g
+// answer as one run for it alone: a line that starts as a sum does, not as
+// one of qalc's commands (FIRST); nothing it keeps from one sum to the next,
+// nor a file (KEPT), nor a name given (:=); no control character, which its
+// line editor would take for a key; and no money, whose rates it has not.
+const NAMED = /[A-Za-z_][A-Za-z0-9_]*/g
 const KEPT = /^(?:ans\d*|answer|mr|save|load|export|command|plot|register|stack)$/i
 const FIRST = /^(?:[\d.(+\-−√∛]|[A-Za-z_][A-Za-z0-9_]*\()/
 const CONTROL = /[\x00-\x1f\x7f-\x9f]/
 
 function piped(expression) {
-  const written = String(expression || "")
-  const text = written.trim()
-  if (!text || CONTROL.test(written) || /:=/.test(text) || !FIRST.test(text)) return false
-  return !(text.match(NAMES) || []).some(name => KEPT.test(name))
+  const text = String(expression || "")
+  if (CONTROL.test(text) || /:=/.test(text) || !FIRST.test(text.trim()) || money(text)) return false
+  return !(text.match(NAMED) || []).some(name => KEPT.test(name))
 }
 
-// The environment qalc runs in, as the shell starts it, under <runtime>
-// ($XDG_RUNTIME_DIR): in English with a dot for decimals, whatever the
-// locale, and with its settings and history in the runtime folder. The one
-// that stays reads its sums through readline, which takes the screen for 80
-// columns wide when it has none and, at a line longer, prints the sum again
-// moved sideways ("\r<…"), not as it was written: it is told the screen is
-// far wider, and given no inputrc of the user's.
-function environment(runtime) {
-  return { LC_ALL: "C.UTF-8", QALCULATE_USER_DIR: runtime + "/nova/calculator" }
+// The environment qalc runs in: in English with a dot for decimals, whatever
+// the locale, and <folder> for what it writes. The one that stays reads
+// through readline, which prints a line longer than the screen otherwise than
+// it was written: it is told of a very wide one.
+function environment(folder) {
+  return { LC_ALL: "C.UTF-8", QALCULATE_USER_DIR: folder }
 }
 
-function sessionEnvironment(runtime) {
-  return Object.assign({ COLUMNS: "100000", INPUTRC: "/dev/null" }, environment(runtime))
+function sessionEnvironment(folder) {
+  return Object.assign({ COLUMNS: "100000", INPUTRC: "/dev/null" }, environment(folder))
 }
 
-// What the qalc that stays is given as it starts, before any sum. The first
-// time a sum can be read two ways ("1/2x", "7/-2^2", "5 m/2 s"), qalc asks
-// which way to read it, and takes the next line as the answer: a sum would
-// be taken so. (A qalc of its own asks too, and takes its way when nothing
-// answers, but what it prints then is no answer here.) So it is given such a
-// sum and 0, its own way (adaptive), which it keeps from then on; and then
-// 1+1, whose answer says that the rest is done (primed()), whether it asked
-// or not: when it did not, it read 0 as a sum.
+// What the qalc that stays is given before any sum. The first time a sum can
+// be read two ways ("1/2x"), qalc asks which, and takes the next line for the
+// answer: it is given such a sum and 0, its own way, which it keeps; then
+// 1+1, whose answer says that the rest is done.
 const PRIMER = ["1/-1^1", "0", "1+1"]
 
 function primer() {
@@ -143,13 +172,9 @@ function primed(printed) {
   return sessionLines(printed, PRIMER[PRIMER.length - 1]) !== null
 }
 
-// What the qalc that stays printed for one sum, as Qalc.qml splits it at the
-// blank line and the prompt ("> ") that follow each answer: the sum again,
-// as it read it (after its first prompt, for the first sum), then the lines
-// a qalc of its own prints, each two spaces in. The lines, ready for
-// answer(), without the styles it gives a warning and its note that the sum
-// takes a while; or null when the sum read is not <sent>, which says it is
-// no longer answering the sum asked.
+// What the qalc that stays printed for the sum <sent>, ready for answer():
+// the lines after the sum itself, without its styles and its note that it is
+// at work; or null when the sum it read is another.
 function sessionLines(printed, sent) {
   const lines = String(printed || "").replace(/^> /, "").replace(/\x1b\[[0-9;]*m/g, "").split("\n")
   if (lines.shift().trim() !== String(sent).trim()) return null
@@ -158,10 +183,9 @@ function sessionLines(printed, sent) {
 
 // qalc's answer, from what it printed: "2 × (3 + 4) = 14", the reading and
 // the result, with each step between ("10 / 4 = 5/2 = 2.5"). { label, copy }:
-// the result, without the zeros a rounded one can end in (17.31370850 is
-// 17.3137085), and the text a copy takes, with a plain minus; or null when
-// qalc said anything else, as an error, a warning, an expression it could
-// not work out ("1 a − 1", "6x"), a date or a vector.
+// the result, without the zeros a rounded one can end in, and the text a copy
+// takes, with a plain minus; or null for anything else, as an error, a
+// warning, what it could not work out ("1 a − 1"), a date or a vector.
 function answer(printed, expression) {
   const lines = String(printed || "").split("\n").map(line => line.trim()).filter(Boolean)
   if (lines.length !== 1 || /^(error|warning):/i.test(lines[0])) return null
@@ -170,28 +194,22 @@ function answer(printed, expression) {
   if (steps.length < 2 || !result) return null
   const base = BASES.some(name => new RegExp(" to " + name + "$", "i").test(String(expression || "")))
   const number = /^−?(\d[\d ]*(\.\d+)?|\.\d+)(E−?\d+)?( (?!.* [−+×\/] )[^\d\s"\[\]=≈][^"\[\]=≈]*)?$/
-  if (!base && !number.test(result)) return null
+  const amount = money(expression) ? cash(result) : ""
+  if (!amount && !base && !number.test(result)) return null
   if (base && /["\[\]]| [−+×\/] /.test(result)) return null
-  const shown = base ? result : result.replace(/^(−?[\d ]*\.\d*?)0+(?=$|E| )/, "$1").replace(/\.(?=$|E| )/, "")
+  const shown = amount || (base ? result : result.replace(/^(−?[\d ]*\.\d*?)0+(?=$|E| )/, "$1").replace(/\.(?=$|E| )/, ""))
   return { label: shown, copy: shown.replace(/−/g, "-") }
 }
 
 // --------------------------------------------------- plain arithmetic here
 
-// Plain arithmetic worked out here, as qalc answers it (answer() of what it
-// prints), so that its answer shows as it is typed, without starting qalc:
-// whole and decimal numbers, + − × ÷ (and * / -), ^ to a whole power,
-// brackets, and a sign before a number or a bracket, read as qalc reads
-// them (-2^2 is −4, 2^3^2 is 2^9). Worked out exactly, as a fraction, and
-// printed as qalc prints it: a whole number in full up to 13 digits, past
-// that with E; any other to 10 significant digits, rounded half away from
-// zero, in full from 1E−9 up to 13 whole digits (of 10 to 13 whole digits,
-// rounded to a whole number), past either end with E. undefined for every
-// other sum, which qalc answers: a % (a percent or a remainder to qalc), a
-// number next to another or to a bracket (joined or multiplied), 0 as a
-// divisor, a power that is not whole, a number with a 0 before its digits,
-// a number alone, numbers too long to be exact here (2^53), and an answer at
-// an edge of the way qalc prints. tests/qml/calculator-quick-test.qml asks qalc too.
+// Plain arithmetic as qalc answers it, so that its answer shows as it is
+// typed: numbers, + − × ÷, ^ to a whole power, brackets and signs, read as
+// qalc reads them (-2^2 is −4), worked out exactly, as a fraction, and
+// printed as qalc prints it: a whole number in full up to 13 digits, any
+// other to 10 significant digits, and past either end with E. undefined for
+// every other sum, which is qalc's. tests/qml/calculator-quick-test.qml asks
+// qalc the same.
 function quick(expression) {
   try {
     return worked(String(expression || ""))

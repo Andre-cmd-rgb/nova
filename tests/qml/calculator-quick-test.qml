@@ -17,8 +17,8 @@ import "plugins/calculator/Calculator.js" as Calculator
 // does, one sum after another, and is not asked those it would answer
 // otherwise (ans, its commands, a name it would keep, a line that starts
 // as no sum does, a control character its line editor would take for a
-// key), a sum longer than a screen's line among them; and it ends with the
-// shell, however the shell ends, even at a sum, when it would not end at
+// key), a sum longer than a screen's line among them; money is worked out by a
+// qalc of its own, to the cent; and the one that stays ends with the shell, however the shell ends, even at a sum, when it would not end at
 // the end of its input.
 ShellRoot {
   id: test
@@ -97,7 +97,15 @@ ShellRoot {
     "sqrt(2)" + "+1".repeat(110), "2" + "+sin(30)".repeat(30) + " m in cm", "√2+1"]
   readonly property var unpiped: ["ans+1", "answer", "ans2*2", "MR+1", "set precision 3", "factor 12",
     "x := 5", "f(x) := x^2", "/help", "save(5, a)", "pi*2", "", "> 2", "plot(x)", "exrates",
-    "1+\u0015exrates", "1+\u0001\u000bset base 16", "comm\u0002\u0006and(1)", "2\u007f+1", "→ bin", "? 1", "# 1", "* 2", "π*2"]
+    "1+\u0015exrates", "1+\u0001\u000bset base 16", "comm\u0002\u0006and(1)", "2\u007f+1", "→ bin", "? 1", "# 1", "* 2", "π*2",
+    "100 usd to eur", "€5 + 1"]
+
+  // Sums about money, and what their answers look like, at whatever rates
+  // qalc brought.
+  readonly property var money: ({
+    "100 usd to eur": /^€\d+\.\d\d$/, "$100 in chf": /^\d+\.\d\d CHF$/, "€1,000 + 2 euros": /^€1002\.00$/, "20 pounds in euros": /^€\d+\.\d\d$/,
+    "3 dollars * 4": /^\$12\.00$/, "1 btc in usd": /^\$\d+\.\d\d$/, "1 eur in yen": /^¥\d+$/, "1 eur in btc": /^₿0\.0000\d+$/, "5 usd - 8 usd": /^−\$3\.00$/
+  })
 
   // Runs <sums>, each in a qalc of its own as Calculator.command words it
   // with <settings>, four at a time, each into a file of its own; <then>
@@ -127,9 +135,10 @@ ShellRoot {
       }
     }
 
-    function ask(sums, settings, then) {
+    // <first> has the words every sum of them is run with.
+    function ask(sums, settings, then, first) {
       oneShot.then = then
-      const words = Calculator.command("1", settings).slice(1, -1)
+      const words = Calculator.command(first || "1", settings).slice(1, -1)
       command = ["bash", "-c", `
         [ -x /usr/bin/qalc ] || { echo NEEDS; exit 0; }
         n=$1; shift
@@ -150,7 +159,7 @@ ShellRoot {
   Process {
     id: staying
     property var then: null
-    environment: Calculator.sessionEnvironment(Quickshell.env("XDG_RUNTIME_DIR"))
+    environment: Calculator.sessionEnvironment(test.scratch)
     stdout: StdioCollector {
       onStreamFinished: {
         const printed = text.split("\n\n> ")
@@ -160,7 +169,7 @@ ShellRoot {
 
     function ask(sums, then) {
       staying.then = then
-      environment = Object.assign({ primer: Calculator.primer() }, Calculator.sessionEnvironment(Quickshell.env("XDG_RUNTIME_DIR")))
+      environment = Object.assign({ primer: Calculator.primer() }, Calculator.sessionEnvironment(test.scratch))
       const words = Calculator.session(["angle deg"])
       command = ["bash", "-c", 'n=$1; shift; words=("${@:1:n}"); shift "$n"; { printf %s "$primer"; printf "%s\\n" "$@"; } | env PATH=/usr/bin "${words[@]}"',
         "bash", String(words.length)].concat(words, sums)
@@ -169,7 +178,8 @@ ShellRoot {
   }
 
   // qalc as the shell runs it for one sum (Qalc.qml).
-  readonly property var qalcs: Calculator.environment(Quickshell.env("XDG_RUNTIME_DIR"))
+  readonly property string scratch: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/calculator"
+  readonly property var qalcs: Calculator.environment(scratch)
 
   function shown(found) {
     return found === null || found === undefined ? String(found) : found.label + "|" + found.copy
@@ -205,7 +215,16 @@ ShellRoot {
     check(asked.every(sum => Calculator.piped(sum)) && together.length === asked.length + 1 && wrong.length === 0 && answered.length >= 12,
       "the qalc that stays answers each sum, one after another, as a qalc of its own does (" + answered.length + " answered; differ: " + wrong.join("; ") + ")")
     const asks = unpiped.filter(sum => Calculator.piped(sum))
-    check(asks.length === 0, "and is not asked what it would answer otherwise: ans, a command, a name it would keep, a sum after a word (" + asks.join("; ") + ")")
+    check(asks.length === 0, "and is not asked what it would answer otherwise: ans, a command, a name it would keep, a sum after a word, money (" + asks.join("; ") + ")")
+    oneShot.ask(Object.keys(money).map(sum => Calculator.qalcForm(Calculator.written(sum))), [], cents, "1 USD")
+  }
+
+  function cents(printed) {
+    const wrong = Object.keys(money).filter((sum, i) => {
+      const found = Calculator.answer(printed[i] || "", Calculator.qalcForm(Calculator.written(sum)))
+      return found === null || !money[sum].test(found.label)
+    })
+    check(wrong.length === 0, "money is worked out to the cent, its sign before it (" + wrong.map(sum => sum + " → " + printed[Object.keys(money).indexOf(sum)]).join("; ") + ")")
     shell.running = true
   }
 
@@ -215,7 +234,7 @@ ShellRoot {
   Process {
     id: shell
     stdinEnabled: true
-    environment: Calculator.sessionEnvironment(Quickshell.env("XDG_RUNTIME_DIR"))
+    environment: Calculator.sessionEnvironment(test.scratch)
     command: ["bash", "-c", '"$@" 0<&0 >/dev/null & echo "$!"; wait', "bash"].concat(Calculator.session([]))
     stdout: SplitParser {
       onRead: pid => {

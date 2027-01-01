@@ -3,11 +3,9 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// Beside the calendar, on its left: the calendars, the one on this computer
-// first, then each account's and the subscriptions, each in its colour and
-// shown or hidden by a click. Under an account's name, how its last sync
-// went when it did not go well; its settings, and a calendar's, behind the
-// button its row shows under the pointer. Add Account at the bottom.
+// The calendars: this computer's, then each account's and the subscriptions,
+// with what its last sync has to say. An account's and a calendar's settings
+// are behind the button their row shows under the pointer or the focus.
 Item {
   id: side
 
@@ -16,173 +14,116 @@ Item {
   readonly property var store: calendar.store
   readonly property var groups: {
     var list = store ? store.list : []
-    var out = [{ key: "local", heading: "On This Computer", account: null, calendars: list.filter(function (c) { return c.kind === "local" }) }]
+    var out = [{ heading: "On This Computer", account: null, calendars: list.filter(function (c) { return c.kind === "local" }) }]
     ;(store ? store.accounts : []).forEach(function (a) {
-      out.push({ key: a.id, heading: a.name, account: a, calendars: list.filter(function (c) { return c.account === a.id }) })
+      out.push({ heading: a.name, account: a, calendars: list.filter(function (c) { return c.account === a.id }) })
     })
-    var subs = list.filter(function (c) { return c.kind === "subscription" })
-    if (subs.length) out.push({ key: "subscriptions", heading: "Subscriptions", account: null, calendars: subs })
+    var subscriptions = list.filter(function (c) { return c.kind === "subscription" })
+    if (subscriptions.length) out.push({ heading: "Subscriptions", account: null, calendars: subscriptions })
     return out
   }
 
-  Rectangle {
-    anchors.fill: parent
-    color: Qt.alpha(Commons.Color.foreground, 0.03)
+  // A row's button, shown while the row is under the pointer or it has the
+  // focus itself.
+  component More: Button {
+    property bool near: false
+    anchors.right: parent.right
+    anchors.verticalCenter: parent.verticalCenter
+    opacity: near || hot || activeFocus ? 1 : 0
+    tabStop: true
+    iconText: "󰇘"
+    iconSize: Style.font.caption
   }
 
   Flickable {
     id: scroll
-    anchors.top: parent.top
-    anchors.bottom: addButton.top
-    anchors.bottomMargin: Style.space(8)
-    width: parent.width
-    contentHeight: column.implicitHeight + Style.space(12)
+    anchors.fill: parent
+    anchors.bottomMargin: add.height + Style.space(20)
+    contentHeight: column.implicitHeight + Style.space(20)
     boundsBehavior: Flickable.StopAtBounds
     clip: true
 
     Column {
       id: column
-      x: Style.space(10)
+      x: Style.space(8)
       y: Style.space(8)
-      width: parent.width - Style.space(20)
+      width: parent.width - 2 * x
+      spacing: Style.space(8)
 
+      // By their number, here and below: a row made again at each change would
+      // lose the keyboard's place.
       Repeater {
-        model: side.groups
+        model: side.groups.length
 
         Column {
           id: group
-          required property var modelData
-          readonly property string words: modelData.account && side.store ? side.store.stateWords(modelData.account.id) : ""
-          readonly property var synced: modelData.account && side.store ? side.store.status[modelData.account.id] || null : null
+          required property int index
+          readonly property var of: side.groups[index] || { heading: "", account: null, calendars: [] }
+          readonly property var account: of.account
           width: column.width
-          bottomPadding: Style.space(6)
 
           Item {
             width: parent.width
-            height: Style.space(30)
-
+            height: Style.space(28)
             HoverHandler { id: headHover }
 
-            Text {
-              anchors.left: parent.left
-              anchors.leftMargin: Style.space(4)
-              anchors.right: headButtons.left
-              anchors.bottom: parent.bottom
-              anchors.bottomMargin: Style.space(4)
-              text: String(group.modelData.heading).toUpperCase()
-              color: Commons.Color.mutedText
-              font.family: Style.font.family
-              font.pixelSize: Style.font.caption
-              font.letterSpacing: Style.font.capsSpacing
-              font.bold: true
+            PanelSectionHeader {
+              x: Style.space(6)
+              width: parent.width - x - Style.space(32)
+              anchors.verticalCenter: parent.verticalCenter
+              text: String(group.of.heading).toUpperCase()
               elide: Text.ElideRight
-              textFormat: Text.PlainText
             }
-            Row {
-              id: headButtons
-              anchors.right: parent.right
-              anchors.bottom: parent.bottom
-              Text {
-                visible: group.modelData.account !== null && side.store !== null && side.store.syncing
-                anchors.verticalCenter: parent.verticalCenter
-                text: "󰑓"
-                color: Commons.Color.mutedText
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-              }
-              Button {
-                visible: group.modelData.account !== null
-                opacity: headHover.hovered || hot ? 1 : 0
-                iconText: "󰇘"
-                iconSize: Style.font.caption
-                tooltipText: "Account"
-                onClicked: side.calendar.manageAccount(group.modelData.account)
-              }
+            More {
+              visible: group.account !== null
+              near: headHover.hovered
+              tooltipText: "Account"
+              onClicked: side.calendar.manageAccount(group.account)
             }
           }
 
-          Text {
-            visible: group.words !== ""
-            width: parent.width
-            leftPadding: Style.space(4)
-            bottomPadding: Style.space(4)
-            text: group.words
-            color: group.synced && group.synced.state !== "offline" && group.synced.state !== "ok" ? Commons.Color.urgent : Commons.Color.mutedText
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-          }
+          State { of: group.account }
 
           Repeater {
-            model: group.modelData.calendars
+            model: group.of.calendars.length
 
-            Item {
+            Column {
               id: row
-              required property var modelData
-              readonly property color hue: Commons.Color.hue(modelData.color)
+              required property int index
+              readonly property var entry: group.of.calendars[index] || side.store.localEntry
               width: group.width
-              height: Style.space(28)
 
-              Rectangle {
-                anchors.fill: parent
-                radius: Style.smallRadius
-                color: rowHover.hovered ? Style.hoverFill : "transparent"
-              }
-              HoverHandler { id: rowHover }
-              MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: side.store.setCalendar(row.modelData.id, "shown", !row.modelData.shown)
-              }
-
-              // Its colour, filled when it is shown.
-              Rectangle {
-                id: box
-                x: Style.space(6)
-                anchors.verticalCenter: parent.verticalCenter
-                width: Style.space(14)
-                height: width
-                radius: Style.smallRadius
-                color: row.modelData.shown ? row.hue : "transparent"
-                border.width: Style.space(2)
-                border.color: row.hue
-                Text {
-                  anchors.centerIn: parent
-                  visible: row.modelData.shown
-                  text: "󰄬"
-                  color: Commons.Color.background
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.caption
+              CalendarLine {
+                entry: row.entry
+                store: side.store
+                spare: Style.space(28)
+                More {
+                  near: parent.under
+                  tooltipText: "Calendar"
+                  onClicked: side.calendar.editCalendar(row.entry)
                 }
               }
-              Text {
-                anchors.left: box.right
-                anchors.leftMargin: Style.space(8)
-                anchors.right: rowButton.left
-                anchors.verticalCenter: parent.verticalCenter
-                text: row.modelData.name
-                color: row.modelData.shown ? Commons.Color.foreground : Commons.Color.mutedText
-                font.family: Style.font.family
-                font.pixelSize: Style.font.bodySmall
-                elide: Text.ElideRight
-                textFormat: Text.PlainText
-              }
-              Button {
-                id: rowButton
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                opacity: rowHover.hovered || hot ? 1 : 0
-                iconText: "󰇘"
-                iconSize: Style.font.caption
-                tooltipText: "Calendar"
-                onClicked: side.calendar.editCalendar(row.modelData)
-              }
+              State { of: row.entry }
             }
           }
         }
       }
     }
+  }
+
+  // What an account or a calendar has to say, when it has anything.
+  component State: Words {
+    property var of: null
+    readonly property var synced: of && side.store ? side.store.status[of.id] || null : null
+    visible: text !== ""
+    width: parent.width
+    leftPadding: Style.space(6)
+    bottomPadding: Style.space(4)
+    text: of && side.store ? side.store.stateWords(of.id) : ""
+    color: !synced || synced.state === "signin" || synced.state === "error" ? Commons.Color.urgent : Commons.Color.mutedText
+    font.pixelSize: Style.font.caption
+    wrapMode: Text.Wrap
+    maximumLineCount: 3
   }
 
   TouchpadScroll {
@@ -191,11 +132,11 @@ Item {
   }
 
   Button {
-    id: addButton
-    anchors.left: parent.left
-    anchors.leftMargin: Style.space(10)
+    id: add
+    x: Style.space(8)
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: Style.space(10)
+    anchors.bottomMargin: Style.space(8)
+    tabStop: true
     iconText: "󰐕"
     text: "Add Account"
     fontSize: Style.font.bodySmall

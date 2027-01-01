@@ -1,38 +1,23 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons as Commons
 import "Calculator.js" as Calculator
 
 // qalc, one sum at a time, for the menu and the Calculator window: ask()
-// works it out at once, or, while a sum is being worked out, keeps the one
-// asked for to work out after it, the latest only (none, for the sum being
-// worked out). answered() gives each sum asked its answer
-// (Calculator.answer), null for none, once, with its number (round), which
-// counts the sums started. A sum whose settings changed while it was worked
-// out is worked out again, unless another waits. Plain
-// arithmetic never comes here: the menu and the Calculator work it out
-// themselves (Calculator.quick).
+// works it out at once or, while another is worked out, after it, the latest
+// asked only. answered() gives each sum its answer (Calculator.answer), null
+// for none, once, with its number (round), which counts the sums started.
 //
-// While <active> (the menu or the Calculator window open), one qalc stays,
-// started at the first sum asked, and answers each sum in well under a
-// millisecond, where a qalc started for it takes some 30 ms. It reads a sum
-// a line, and prints it again, its answer, a blank line and its prompt
-// ("> "), which end what it printed for the sum (Calculator.sessionLines);
-// before the first, it is told how to read a sum that reads two ways
-// (Calculator.primer). It ends as <active> goes, and with the shell
-// (Calculator.session). A sum it may not be asked (Calculator.piped),
-// and every sum while not active, runs in a qalc of its own, as before.
+// While <active> (the menu or the window open), one qalc stays, which answers
+// in well under a millisecond where starting one takes some 30. It reads a
+// sum a line, and prints it again, its answer and its prompt. What it may not
+// be asked (Calculator.piped), and what it gives no answer to, goes to a qalc
+// of its own: a sum it read otherwise, one it ended at, and one it took half
+// a second at, as it keeps no time limit itself.
 //
-// A sum the one that stays gives no answer to is worked out by a qalc of its
-// own, as before one stayed, and what that answers is the sum's answer: one
-// it printed another sum for, one it ended at, and one it took more than
-// half a second at (it keeps no time limit, and would read the next sum as
-// the Enter that stops it), when it is ended. The next sum starts another.
-// A qalc of its own gives up after half a second (-time 500).
-//
-// qalc in English with a dot for decimals, whatever the locale, as sums are
-// typed so; and with its settings and history in the runtime folder, gone at
-// logout, rather than in the home (Calculator.environment).
+// A sum about money goes there too, with the rates `nova-calculator --rates`
+// keeps, which fetches them first when they are old.
 Item {
   id: qalc
 
@@ -40,6 +25,8 @@ Item {
   property var settings: []
   // Whether the qalc that stays may run.
   property bool active: false
+  // The day of the rates money was last worked out at: "2027-01-01".
+  readonly property alias ratesDay: rates.day
 
   // The sums started, the one being worked out, the settings it was asked
   // with, whether it has its answer, and the one waiting.
@@ -50,11 +37,12 @@ Item {
   property string next: ""
   readonly property bool busy: !said
 
+  readonly property string scratch: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/calculator"
+
   signal answered(string sum, var answer, int round)
 
   onActiveChanged: if (!active) end()
-  // Another setting is another qalc, and an answer worked out with the
-  // setting before is none: the sum is worked out again (tell()).
+  // Another setting is another qalc; the sum is worked out again (tell()).
   onSettingsChanged: end()
 
   function ask(sum) {
@@ -76,10 +64,7 @@ Item {
       if (stay.running) stay.write(sum + "\n")
       else start()
     } else {
-      run.round = round
-      run.printed = ""
-      run.command = Calculator.command(sum, settings)
-      run.running = true
+      alone()
     }
   }
 
@@ -103,16 +88,23 @@ Item {
     if (next && !busy) ask(next)
   }
 
-  // The sum of <round>, which the qalc that stays gave no answer to, asked
-  // of a qalc of its own, once; with the settings changed since, it is
-  // asked again instead (tell()).
-  function again(round) {
-    if (round !== qalc.round || said || run.round === round) return
-    if (askedWith !== JSON.stringify(settings)) return tell(round, null)
+  // The sum in a qalc of its own.
+  function alone() {
+    const money = Calculator.money(sum)
     run.round = round
     run.printed = ""
     run.command = Calculator.command(sum, settings)
-    run.running = true
+    run.environment = Calculator.environment(money ? Commons.Color.stateHome + "/nova/exchange-rates" : scratch)
+    if (money && Date.now() - rates.asked > 3600000) rates.running = true
+    else run.running = true
+  }
+
+  // The sum of <round>, which the qalc that stays gave no answer to, in one
+  // of its own, once.
+  function again(round) {
+    if (round !== qalc.round || said || run.round === round) return
+    if (askedWith !== JSON.stringify(settings)) tell(round, null)
+    else alone()
   }
 
   function start() {
@@ -122,16 +114,12 @@ Item {
     stay.running = true
   }
 
-  // Ends the qalc that stays. Until it has, the sums go to a qalc of their
-  // own.
   function end() {
     if (!stay.running || stay.ending) return
     stay.ending = true
     stay.running = false
   }
 
-  // Half a second, as a qalc of its own keeps (-time 500); another half for
-  // the sum that starts it, which takes some 30 ms.
   Timer {
     id: limit
     onTriggered: {
@@ -140,11 +128,7 @@ Item {
     }
   }
 
-  // The qalc that stays. What it prints for a sum ends at the blank line
-  // and the prompt after its answer. A sum it does not print again first is
-  // not the sum it answers: it is ended, and the sum goes to a qalc of its
-  // own (again()). <round> is the sum written to it last, which its end, or
-  // its being ended, sends there too.
+  // The qalc that stays; <round> is the sum written to it last.
   Process {
     id: stay
     property int round: 0
@@ -152,7 +136,7 @@ Item {
     property bool ending: false
     property bool priming: false
     stdinEnabled: true
-    environment: Calculator.sessionEnvironment(Quickshell.env("XDG_RUNTIME_DIR"))
+    environment: Calculator.sessionEnvironment(qalc.scratch)
     stdout: SplitParser {
       splitMarker: "\n\n> "
       onRead: data => stay.heard(data)
@@ -187,7 +171,6 @@ Item {
     id: run
     property int round: 0
     property string printed: ""
-    environment: Calculator.environment(Quickshell.env("XDG_RUNTIME_DIR"))
     stdout: SplitParser {
       onRead: line => run.printed += line + "\n"
     }
@@ -199,6 +182,21 @@ Item {
     onRunningChanged: if (!running) {
       const round = run.round
       Qt.callLater(() => qalc.tell(round, null))
+    }
+  }
+
+  // The rates, seen to before the first sum about money in an hour.
+  Process {
+    id: rates
+    property real asked: 0
+    property string day: ""
+    command: ["nova-calculator", "--rates"]
+    stdout: SplitParser {
+      onRead: line => rates.day = line
+    }
+    onRunningChanged: if (!running) {
+      asked = Date.now()
+      run.running = true
     }
   }
 }

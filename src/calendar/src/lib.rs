@@ -1,60 +1,33 @@
-//! nova-calendar: the Calendar's two-way sync
-//! (src/shell/plugins/calendar/README.md): iCloud, Google and any CalDAV
-//! server, and read-only subscriptions to an iCal link.
+//! nova-calendar-sync: the Calendar's two-way sync with iCloud, Google and
+//! any CalDAV server, and its read-only subscriptions to an iCal link.
 //!
-//!   nova-calendar-sync [sync] [<id>]     every account and subscription, or one
-//!   nova-calendar-sync add               an account, from a line of JSON on
+//!   nova-calendar-sync [sync] [<id>]   every account and subscription, or one
+//!   nova-calendar-sync add             an account, from a line of JSON on
 //!       stdin: {"type": "icloud" | "caldav", "url", "user", "password"}, or
 //!       {"type": "google"}, which signs in in the browser; prints the account
 //!       and the calendars it found, as JSON
-//!   nova-calendar-sync subscribe         {"url"}, a line on stdin; prints the
-//!       calendar
-//!   nova-calendar-sync remove <id>       an account or a subscription
+//!   nova-calendar-sync subscribe       {"url"}, on stdin; prints the calendar
+//!   nova-calendar-sync remove <id>     an account or a subscription
 //!   nova-calendar-sync set <id> shown=true|false color=<name> name=<text>
-//!   nova-calendar-sync google            exits 0 when Google sign-in is set up
+//!   nova-calendar-sync google          exits 0 when Google sign-in is set up
 //!
 //! Where things are:
-//!   ~/.config/nova/calendars.json        the accounts and calendars: names,
-//!       colours, shown or not; written here only, under a lock, and read by
-//!       the shell. No secret is in it.
-//!   ~/.local/share/nova/calendar/<id>.ics   a calendar's events and tasks,
-//!       one iCalendar file as calendar.ics is, read and written by the shell
-//!   ~/.local/state/nova/calendar-sync/   what the server last had of each
-//!       item (its ETag and its text), the sync tokens, and status.json, how
-//!       each account's last sync went
-//!   the login keyring (secret-tool)      passwords, Google's tokens, and the
+//!   ~/.config/nova/calendars.json      the accounts and calendars, written
+//!       here only, and read by the shell
+//!   ~/.local/share/nova/calendar/<id>.ics    a calendar's events and tasks,
+//!       read and written by the shell too
+//!   ~/.local/state/nova/calendar-sync/       what the server last had of each
+//!       item, and status.json, how each account's last sync went
+//!   the login keyring                  passwords, Google's tokens, and the
 //!       addresses of subscriptions, which can be secrets themselves
 //!
-//! A sync compares three versions of each item: the server's, the file's, and
-//! the one both had at the last sync. What changed on one side only goes to the
-//! other; an edit made offline is only a difference from the last sync, so it
-//! waits in the file until the server can be reached. The server's changes are
-//! found with WebDAV sync-collection (RFC 6578) where it has a sync token, else
-//! by its ctag and each item's ETag; every write says which ETag it replaces
-//! (If-Match), or that it replaces nothing (If-None-Match), so a change made
-//! meanwhile on the phone is never written over: it is merged instead.
-//!
-//! Changed on both sides, an item is merged property by property (a new title
-//! here, a new time there); where both changed the same property differently,
-//! the server's version stays the item and this computer's is kept beside it
-//! as a copy, sent to the server too: nothing is lost, and the phone shows the
-//! same as the computer. Deleted on one side and changed on the other, the
-//! change wins.
-//!
-//! What looks broken deletes nothing. A file gone, emptied, or with most of
-//! its items gone at once (FEW) sends nothing, and gets the server's items
-//! back. A calendar the server stops listing goes, unless its file has changes
-//! not yet sent: then it stays, marked gone, until the server lists it again or
-//! the account is removed. An item the server leaves out of an answer is not
-//! taken as deleted; only a 404 says so.
-//!
-//! The shell writes a calendar's file whole, and may write it while a sync
-//! runs: the file is replaced by swapping it with the new one
-//! (renameat2 RENAME_EXCHANGE), and what was swapped out is checked to be what
-//! the sync read; if the shell wrote meanwhile, the sync merges that too.
-//!
-//! HTTP and TLS are libcurl's; the rest is the crate's own. Tests live in
-//! tests/ (a CalDAV server of their own, on 127.0.0.1).
+//! An item changed here and on the server is merged, property by property;
+//! where both changed the same one, the server's version stays the item and
+//! this computer's is kept beside it as a copy. Deleted on one side and
+//! changed on the other, the change wins. Every write says which version it
+//! replaces, so none is written over unseen; an edit made offline waits in
+//! the file. What looks broken, a file mostly emptied or a server's listing
+//! with nothing in it, deletes nothing.
 
 pub mod curl;
 pub mod dav;
@@ -69,7 +42,7 @@ pub mod url;
 pub mod xml;
 pub mod zone;
 
-use std::io::{BufRead, Write};
+use std::io::BufRead;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::OnceLock;
@@ -78,17 +51,16 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use dav::{discover, href_key, list_calendars, nearest_color, PALETTE};
 use google::GoogleAuth;
 use http::{loopback, Auth, Http};
-use ical::{calendar_of, is_item, parse, serialize, timezones, unescape, value, zone_ids};
-use json::Json;
+use ical::{calendar_of, is_item, timezones, unescape, value, zone_ids, Component};
+use json::{object, parse_object, string, Fields, Json};
 use store::{
-    accounts, accounts_mut, calendars, calendars_mut, edit_config, ensure_dirs, load_config,
-    load_state, new_id, read_file, save_state, save_status, secret_clear, secret_lookup,
-    secret_store, state_path, Lock,
+    config_path, edit_config, load_config, load_state, save_state, save_status, secret_clear,
+    secret_lookup, secret_store, state_path, Lock,
 };
 use sync::CalendarSync;
 
-/// How a sync went wrong: no network, or the server out of reach
-/// (offline); the password or the token refused (signin); or anything else.
+/// How a sync went wrong: the server out of reach (offline), the password or
+/// the token refused (signin), or anything else.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
     Offline,
@@ -96,8 +68,8 @@ pub enum Kind {
     Error,
 }
 
-/// What went wrong, in words for the Calendar to show, and the changes made
-/// here not yet sent.
+/// What went wrong, in words for the Calendar to show, and how many changes
+/// made here are not sent.
 #[derive(Debug, Clone)]
 pub struct SyncError {
     pub kind: Kind,
@@ -106,7 +78,7 @@ pub struct SyncError {
 }
 
 impl SyncError {
-    pub fn new(kind: Kind, words: impl Into<String>) -> SyncError {
+    fn new(kind: Kind, words: impl Into<String>) -> SyncError {
         SyncError {
             kind,
             words: words.into(),
@@ -126,79 +98,62 @@ impl SyncError {
         SyncError::new(Kind::Offline, words)
     }
 
-    fn kind_name(&self) -> &'static str {
-        match self.kind {
-            Kind::Offline => "offline",
-            Kind::Signin => "signin",
-            Kind::Error => "error",
-        }
-    }
-}
-
-/// A calendar nested too deep to read is refused, as any calendar the sync
-/// cannot read is.
-impl From<ical::TooDeep> for SyncError {
-    fn from(e: ical::TooDeep) -> SyncError {
-        SyncError::error(e.to_string())
+    pub fn not_an_address() -> SyncError {
+        SyncError::error("That is not a web address.")
     }
 }
 
 pub struct Settings {
-    pub config_home: PathBuf,
-    pub config_path: PathBuf,
-    pub data_dir: PathBuf,
-    pub state_dir: PathBuf,
+    pub config: PathBuf,
+    pub data: PathBuf,
+    pub state: PathBuf,
     pub nova_path: PathBuf,
-    pub icloud_url: String,
+    pub icloud: String,
     pub google_auth: String,
     pub google_token: String,
     pub google_caldav: String,
-    pub sign_in_time: Duration,
     /// The longest a request may go with no byte moving.
     pub timeout: Duration,
-    /// The longest an account's or a subscription's sync goes on: a server
-    /// that answers a byte at a time does not hold the sync, and its lock,
-    /// for hours.
+    /// The longest an account's sync goes on, however slowly its server
+    /// answers.
     pub sync_time: Duration,
 }
 
-fn env(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.is_empty())
-}
-
-fn seconds_of(name: &str, default: f64) -> Duration {
-    let s = env(name)
-        .and_then(|v| v.trim().parse::<f64>().ok())
-        .filter(|s| s.is_finite() && *s > 0.0);
-    Duration::from_secs_f64(s.unwrap_or(default))
-}
-
+/// Where things are; the servers and the times are other ones in the tests.
 pub fn settings() -> &'static Settings {
     static SETTINGS: OnceLock<Settings> = OnceLock::new();
     SETTINGS.get_or_init(|| {
-        let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()));
-        let dir = |variable: &str, fallback: &str| match std::env::var(variable) {
-            Ok(v) if v.starts_with('/') => PathBuf::from(v),
-            _ => home.join(fallback),
+        let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+        let home = PathBuf::from(env("HOME").unwrap_or("/".into()));
+        let folder = |name: &str, usual: &str| {
+            env(name)
+                .filter(|v| v.starts_with('/'))
+                .map_or(home.join(usual), PathBuf::from)
         };
-        let config_home = dir("XDG_CONFIG_HOME", ".config");
+        let server = |name: &str, usual: &str| env(name).unwrap_or(usual.into());
+        let seconds = |name: &str, usual: u64| {
+            Duration::from_secs(env(name).and_then(|v| v.parse().ok()).unwrap_or(usual))
+        };
         Settings {
-            config_path: config_home.join("nova/calendars.json"),
-            config_home,
-            data_dir: dir("XDG_DATA_HOME", ".local/share").join("nova/calendar"),
-            state_dir: dir("XDG_STATE_HOME", ".local/state").join("nova/calendar-sync"),
-            nova_path: PathBuf::from(env("NOVA_PATH").unwrap_or_else(|| "/usr/share/nova".into())),
-            icloud_url: env("NOVA_CALENDAR_ICLOUD")
-                .unwrap_or_else(|| "https://caldav.icloud.com/".into()),
-            google_auth: env("NOVA_CALENDAR_GOOGLE_AUTH")
-                .unwrap_or_else(|| "https://accounts.google.com/o/oauth2/v2/auth".into()),
-            google_token: env("NOVA_CALENDAR_GOOGLE_TOKEN")
-                .unwrap_or_else(|| "https://oauth2.googleapis.com/token".into()),
-            google_caldav: env("NOVA_CALENDAR_GOOGLE_CALDAV")
-                .unwrap_or_else(|| "https://apidata.googleusercontent.com/caldav/v2/".into()),
-            sign_in_time: seconds_of("NOVA_CALENDAR_SIGN_IN_SECONDS", 300.0),
-            timeout: seconds_of("NOVA_CALENDAR_TIMEOUT", 30.0),
-            sync_time: seconds_of("NOVA_CALENDAR_SYNC_SECONDS", 600.0),
+            config: folder("XDG_CONFIG_HOME", ".config").join("nova"),
+            data: folder("XDG_DATA_HOME", ".local/share").join("nova/calendar"),
+            state: folder("XDG_STATE_HOME", ".local/state").join("nova/calendar-sync"),
+            nova_path: folder("NOVA_PATH", "/usr/share/nova"),
+            icloud: server("NOVA_CALENDAR_ICLOUD", "https://caldav.icloud.com/"),
+            google_auth: server(
+                "NOVA_CALENDAR_GOOGLE_AUTH",
+                "https://accounts.google.com/o/oauth2/v2/auth",
+            ),
+            google_token: server(
+                "NOVA_CALENDAR_GOOGLE_TOKEN",
+                "https://oauth2.googleapis.com/token",
+            ),
+            google_caldav: server(
+                "NOVA_CALENDAR_GOOGLE_CALDAV",
+                "https://apidata.googleusercontent.com/caldav/v2/",
+            ),
+            timeout: seconds("NOVA_CALENDAR_TIMEOUT", 30),
+            sync_time: seconds("NOVA_CALENDAR_SYNC_SECONDS", 600),
         }
     })
 }
@@ -213,338 +168,268 @@ pub fn now() -> f64 {
 // ---- accounts
 
 fn account_auth(account: &Json) -> Result<Auth, SyncError> {
-    let secret = secret_lookup(account.text("id"))?;
-    if account.text("type") == "google" {
-        let client = google::client()
-            .ok_or_else(|| SyncError::signin("Google sign-in is not set up on this computer."))?;
-        let tokens = json::parse(&secret)
-            .filter(Json::is_object)
-            .ok_or_else(|| SyncError::signin("Google asks to sign in again."))?;
-        return Ok(Auth::Google(GoogleAuth::new(
-            Some(account.text("id").to_string()),
-            tokens,
-            client,
-        )));
+    let id = account.text("id");
+    let secret = secret_lookup(id)?;
+    if account.text("type") != "google" {
+        return Ok(Auth::basic(account.text("user"), &secret));
     }
-    Ok(Auth::basic(account.text("user"), &secret))
+    let tokens =
+        parse_object(&secret).ok_or_else(|| SyncError::signin("Google asks to sign in again."))?;
+    let client = google::client()?;
+    Ok(Auth::Google(GoogleAuth::new(
+        Some(id.into()),
+        tokens,
+        client,
+    )))
 }
 
-fn colors_used(config: &Json) -> Vec<Option<String>> {
-    calendars(config)
-        .iter()
-        .map(|c| c.get("color").and_then(Json::as_str).map(str::to_string))
-        .collect()
+fn new_id() -> String {
+    digest::hex(&digest::random(4))
 }
 
-fn add_calendars(config: &mut Json, account: &Json, found: Vec<Json>) -> Vec<Json> {
-    let mut used = colors_used(config);
+fn color_for(config: &Json, server_color: &str) -> Json {
+    let calendars = config.list("calendars").iter();
+    let used: Vec<String> = calendars.map(|c| c.text("color").into()).collect();
+    string(nearest_color(server_color, &used))
+}
+
+/// Calendars the server listed, put in the calendar list as <account>'s.
+fn add_calendars(config: &mut Json, account: &str, found: Vec<Json>) -> Vec<Json> {
     let mut out = Vec::new();
-    for mut info in found {
-        let server_color = info
-            .remove("serverColor")
-            .and_then(|c| c.as_str().map(str::to_string))
-            .unwrap_or_default();
-        let color = nearest_color(&server_color, &used);
-        used.push(Some(color.clone()));
-        let cid = new_id();
-        let name = info.text("name").to_string();
-        for (k, v) in [
-            ("id", Json::str(&cid)),
-            ("account", Json::str(account.text("id"))),
-            ("kind", Json::str("caldav")),
-            ("color", Json::str(color)),
+    for mut calendar in found {
+        let id = new_id();
+        let server_color = calendar.remove("serverColor").unwrap_or(Json::Null);
+        let color = color_for(config, server_color.as_str().unwrap_or(""));
+        let name = string(calendar.text("name"));
+        for (key, value) in [
+            ("id", string(&id)),
+            ("account", string(account)),
+            ("kind", string("caldav")),
+            ("color", color),
             ("shown", Json::Bool(true)),
-            ("file", Json::str(format!("{cid}.ics"))),
-            ("serverName", Json::str(name)),
+            ("file", string(format!("{id}.ics"))),
+            ("serverName", name),
         ] {
-            info.set(k, v);
+            calendar.set(key, value);
         }
-        calendars_mut(config).push(info.clone());
-        out.push(info);
+        config.list_mut("calendars").push(calendar.clone());
+        out.push(calendar);
     }
     out
 }
 
+/// A name new_id gave, and not the calendar on this computer's.
 fn own_id(id: &str) -> bool {
     id.len() == 8 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// A calendar's file and state, once it is gone from the list.
-fn forget_calendar(c: &Json) {
-    let id = c.text("id");
-    if !own_id(id) {
-        return;
+fn forget_calendar(calendar: &Json) {
+    let id = calendar.text("id");
+    if own_id(id) {
+        let _ = std::fs::remove_file(settings().data.join(format!("{id}.ics")));
+        let _ = std::fs::remove_file(state_path(id));
     }
-    let _ = std::fs::remove_file(settings().data_dir.join(format!("{id}.ics")));
-    let _ = std::fs::remove_file(state_path(id));
 }
 
-/// New calendars made on the phone or the web come in, those deleted there
-/// go, and a name changed there follows unless it was changed here. One gone
-/// from the server with changes made here not sent stays, marked gone, and
-/// syncs again if it comes back.
+/// The account's calendars, as the server lists them now: new ones come in,
+/// those gone go, and a name changed there follows unless it was changed
+/// here. One gone with changes made here not sent stays, marked gone, until
+/// the server has it again.
 fn refresh_calendars(http: &mut Http, account: &Json) -> Result<Vec<Json>, SyncError> {
     let found = list_calendars(http, account.text("home"))?;
     if found.is_empty() {
-        // Never so: a server's answer gone wrong.
         return Err(SyncError::error(
             "The server listed none of the account's calendars.",
         ));
     }
-    let id = account.text("id").to_string();
-    let (calendars_now, gone) = edit_config(|config| {
-        let mut seen = Vec::new();
-        let mut new = Vec::new();
+    let id = account.text("id");
+    edit_config(|config| {
+        let (mut seen, mut new) = (Vec::new(), Vec::new());
         for info in found {
-            let k = href_key(info.text("href"));
-            seen.push(k.clone());
-            let mine = calendars_mut(config)
+            let key = href_key(info.text("href"));
+            let mine = config
+                .list_mut("calendars")
                 .iter_mut()
-                .find(|c| c.text("account") == id && href_key(c.text("href")) == k);
-            let Some(c) = mine else {
+                .find(|c| c.text("account") == id && href_key(c.text("href")) == key);
+            seen.push(key);
+            let Some(calendar) = mine else {
                 new.push(info);
                 continue;
             };
-            if c.get("name") == c.get("serverName") {
-                c.set("name", Json::str(info.text("name")));
+            if calendar.text("name") == calendar.text("serverName") {
+                calendar.set("name", string(info.text("name")));
             }
-            c.remove("gone");
-            for key in ["readOnly", "events", "tasks"] {
-                c.set(key, info.get(key).cloned().unwrap_or(Json::Null));
+            calendar.set("serverName", string(info.text("name")));
+            calendar.remove("gone");
+            for key in ["href", "readOnly", "events", "tasks"] {
+                calendar.set(key, info.get(key).cloned().unwrap_or(Json::Null));
             }
-            c.set("serverName", Json::str(info.text("name")));
-            c.set("href", Json::str(info.text("href")));
         }
-        add_calendars(config, account, new);
-        let mut gone = Vec::new();
-        for c in calendars_mut(config).iter_mut() {
+        add_calendars(config, id, new);
+        config.list_mut("calendars").retain_mut(|c| {
             if c.text("account") != id || seen.contains(&href_key(c.text("href"))) {
-                continue;
+                return true;
             }
-            let kept = CalendarSync::new(None, c)
-                .count_pending()
-                .map_or(true, |n| n > 0);
-            if kept {
+            if CalendarSync::new(None, c).count_pending().unwrap_or(1) > 0 {
                 c.set("gone", Json::Bool(true));
-            } else {
-                gone.push(c.text("id").to_string());
+                return true;
             }
-        }
-        let mut forgotten = Vec::new();
-        calendars_mut(config).retain(|c| {
-            let going = c.text("account") == id && gone.contains(&c.text("id").to_string());
-            if going {
-                forgotten.push(c.clone());
-            }
-            !going
+            forget_calendar(c);
+            false
         });
-        let mine = calendars(config)
-            .iter()
-            .filter(|c| c.text("account") == id)
-            .cloned()
-            .collect();
-        Ok((mine, forgotten))
-    })?;
-    for c in &gone {
-        forget_calendar(c);
-    }
-    Ok(calendars_now)
+        Ok(calendars_of(config, id))
+    })
 }
 
-/// The changes left to send, once the account's calendars are synced; one
-/// calendar failing does not stop the others.
+fn calendars_of(config: &Json, account: &str) -> Vec<Json> {
+    let mut calendars = config.list("calendars").to_vec();
+    calendars.retain(|c| c.text("account") == account);
+    calendars
+}
+
+/// An account's calendars synced, each whatever became of the others: how
+/// many changes are left to send.
 fn sync_account(account: &Json) -> Result<usize, SyncError> {
     let mut http = Http::new(Some(account_auth(account)?), account.text("url"));
-    let mut cals: Vec<Json> = calendars(&load_config()?)
-        .iter()
-        .filter(|c| c.text("account") == account.text("id") && c.get("account").is_some())
-        .cloned()
-        .collect();
-    let outcome = (|| -> Result<usize, SyncError> {
-        cals = refresh_calendars(&mut http, account)?;
-        let mut pending = 0;
-        let mut failed: Option<SyncError> = None;
-        for cal in &cals {
-            let mut job = CalendarSync::new(Some(&mut http), cal);
-            if cal.is("gone") {
-                pending += job.count_pending().unwrap_or(0);
-                failed = failed.or_else(|| {
-                    Some(SyncError::error(format!(
-                        "{} is gone from the server. The changes made to it here are kept on this computer.",
-                        cal.text("name")
-                    )))
-                });
-                continue;
-            }
-            if let Err(e) = job.run() {
-                if e.kind != Kind::Error {
-                    return Err(e);
-                }
-                failed = failed.or(Some(e));
-            }
+    let (mut pending, mut failed) = (0, None);
+    let outcome = refresh_calendars(&mut http, account).and_then(|calendars| {
+        for calendar in &calendars {
+            let mut job = CalendarSync::new(Some(&mut http), calendar);
+            let outcome = if calendar.is("gone") {
+                job.pending = job.count_pending().unwrap_or(0);
+                Err(SyncError::error(format!(
+                    "{} is gone from the server. The changes made to it here are kept on this computer.",
+                    calendar.text("name")
+                )))
+            } else {
+                job.run()
+            };
             pending += job.pending;
-        }
-        match failed {
-            Some(mut e) => {
-                e.pending = pending;
-                Err(e)
+            match outcome {
+                Err(e) if e.kind != Kind::Error => return Err(e),
+                outcome => failed = failed.take().or(outcome.err()),
             }
-            None => Ok(pending),
         }
-    })();
-    match outcome {
-        Err(mut e) if e.kind == Kind::Offline => {
-            e.pending = cals
-                .iter()
-                .map(|c| CalendarSync::new(None, c).count_pending().unwrap_or(0))
-                .sum();
-            Err(e)
-        }
-        other => other,
-    }
-}
-
-fn plain_url(address: &str) -> String {
-    let Some(u) = url::split(address) else {
-        return address.to_string();
-    };
-    let host = u.hostname().unwrap_or_default();
-    let host = if host.contains(':') {
-        format!("[{host}]")
-    } else {
-        host
-    };
-    let port = match u.port() {
-        Ok(Some(p)) if p != 0 => format!(":{p}"),
-        _ => String::new(),
-    };
-    url::unsplit(&u.scheme, &format!("{host}{port}"), &u.path, &u.query, "")
-}
-
-fn url_auth(address: &str) -> Option<Auth> {
-    let u = url::split(address)?;
-    let user = u.username().filter(|n| !n.is_empty())?;
-    Some(Auth::basic(
-        &url::unquote(user),
-        &url::unquote(u.password().unwrap_or("")),
-    ))
-}
-
-/// Whether <text> starts as an iCalendar file does.
-fn is_calendar(text: &str) -> bool {
-    let t = text.strip_prefix('\u{feff}').unwrap_or(text).trim_start();
-    t.get(..15)
-        .is_some_and(|s| s.eq_ignore_ascii_case("BEGIN:VCALENDAR"))
-}
-
-pub fn normalize_url(text: &str, webcal: bool) -> Result<String, SyncError> {
-    let mut address = text.trim().to_string();
-    if address.is_empty() {
-        return Err(SyncError::error("An address is needed."));
-    }
-    let has_scheme = address.split_once("://").is_some_and(|(s, _)| {
-        s.starts_with(|c: char| c.is_ascii_alphabetic())
-            && s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
+        Ok(())
     });
-    if !has_scheme {
-        address = format!("https://{address}");
+    let Some(mut e) = outcome.err().or(failed) else {
+        return Ok(pending);
+    };
+    e.pending = pending;
+    if e.kind == Kind::Offline {
+        e.pending = calendars_of(&load_config()?, account.text("id"))
+            .iter()
+            .map(|c| CalendarSync::new(None, c).count_pending().unwrap_or(0))
+            .sum();
     }
-    let bad = || SyncError::error("That is not a web address.");
-    let mut u = url::split(&address).ok_or_else(bad)?;
-    if webcal && (u.scheme == "webcal" || u.scheme == "webcals") {
-        u.scheme = "https".into();
-    }
-    if !(u.scheme == "http" || u.scheme == "https")
-        || u.hostname().is_none()
-        || address
-            .chars()
-            .any(|c| c.is_whitespace() || c == '"' || c == '\\')
-    {
-        return Err(bad());
-    }
-    Ok(u.unsplit())
+    Err(e)
 }
 
-fn sync_subscription(cal: &Json) -> Result<(), SyncError> {
-    let address = secret_lookup(cal.text("id"))?.trim().to_string();
-    let mut state = load_state(cal.text("id"));
-    let path = settings().data_dir.join(cal.text("file"));
-    let mut headers: Vec<(&str, String)> = vec![("Accept", "text/calendar".into())];
-    if path.exists() {
-        if let Some(etag) = state.text("etag") {
-            headers.push(("If-None-Match", etag));
-        }
-        if let Some(modified) = state.text("modified") {
-            headers.push(("If-Modified-Since", modified));
-        }
+/// <text> as the address of a server or, with <webcal>, of a calendar.
+pub fn normalize_url(text: &str, webcal: bool) -> Result<String, SyncError> {
+    let text = text.trim();
+    let (scheme, rest) = text.split_once("://").unwrap_or(("https", text));
+    let scheme = match scheme.to_ascii_lowercase().as_str() {
+        "webcal" | "webcals" if webcal => "https".to_string(),
+        scheme => scheme.to_string(),
+    };
+    let address = format!("{scheme}://{rest}");
+    let odd = |c: char| c.is_whitespace() || c == '"' || c == '\\';
+    if url::parse(&address).is_none() || address.contains(odd) {
+        return Err(SyncError::not_an_address());
     }
-    let mut http = Http::new(url_auth(&address), &address);
-    let h: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let resp = http.request("GET", &plain_url(&address), None, &h)?;
-    drop(http);
+    Ok(address)
+}
+
+// ---- subscriptions
+
+/// What a subscription's address gives now: the calendar and its name, and
+/// what says whether it has changed.
+struct Feed {
+    calendar: Component,
+    name: String,
+    etag: String,
+    modified: String,
+}
+
+/// The calendar at <address>; none where it is as <etag> and <modified> have
+/// it.
+fn fetch_feed(address: &str, etag: &str, modified: &str) -> Result<Option<Feed>, SyncError> {
+    let at = url::parse(address).ok_or_else(SyncError::not_an_address)?;
+    let auth = at
+        .user
+        .as_ref()
+        .map(|(name, password)| Auth::basic(&url::unquote(name), &url::unquote(password)));
+    let address = at.to_string();
+    let mut headers = vec![("Accept", "text/calendar")];
+    headers.extend([("If-None-Match", etag), ("If-Modified-Since", modified)]);
+    headers.retain(|(_, value)| !value.is_empty());
+    let resp = Http::new(auth, &address).request("GET", &address, None, &headers)?;
     if resp.status == 304 {
-        return Ok(());
+        return Ok(None);
     }
-    if resp.status != 200 {
-        dav::check(&resp, false)?;
-    }
-    let text = resp.text();
-    if !is_calendar(&text) {
+    dav::check(&resp)?;
+    let mut root = ical::parse(resp.text().trim_start_matches('\u{feff}'))?;
+    if !root.children.iter().any(|c| c.name == "VCALENDAR") {
         return Err(SyncError::error("The address does not give a calendar."));
     }
-    let mut root = parse(&text)?;
-    let cal_c = calendar_of(&mut root);
-    let named: Vec<String> = timezones(cal_c).into_iter().map(|(k, _)| k).collect();
-    let items: Vec<ical::Component> = cal_c
-        .children
-        .iter()
-        .filter(|c| is_item(c))
-        .cloned()
-        .collect();
-    let extra: Vec<ical::Component> = zone_ids(&items)
+    let calendar = calendar_of(&mut root);
+    // A zone its items name and it does not define.
+    let defined = timezones(calendar);
+    let missing = zone_ids(&calendar.children)
         .into_iter()
-        .filter(|t| !named.contains(t))
-        .filter_map(|t| zone::vtimezone(&t))
-        .collect();
-    let mut children: Vec<ical::Component> = cal_c
-        .children
-        .iter()
-        .filter(|c| !is_item(c))
-        .cloned()
-        .collect();
-    children.extend(extra);
-    children.extend(items);
-    cal_c.children = children;
-    let new = serialize(std::slice::from_ref(cal_c));
-    let write_error = |_| {
-        SyncError::error(format!(
-            "The file of {} could not be written.",
-            cal.text("name")
-        ))
+        .filter(|id| !defined.contains_key(id))
+        .filter_map(|id| zone::vtimezone(&id));
+    calendar.children.extend(missing);
+    calendar.children.sort_by_key(is_item);
+    Ok(Some(Feed {
+        name: dav::chars(unescape(value(calendar, "X-WR-CALNAME")).trim(), 80),
+        etag: resp.header("etag").into(),
+        modified: resp.header("last-modified").into(),
+        calendar: std::mem::take(calendar),
+    }))
+}
+
+fn keep_feed(subscription: &Json, feed: &Feed) -> Result<(), SyncError> {
+    let id = subscription.text("id");
+    let path = settings().data.join(subscription.text("file"));
+    let text = ical::serialize(std::slice::from_ref(&feed.calendar));
+    let mut state = load_state(id);
+    state.fields.set("etag", string(&feed.etag));
+    state.fields.set("modified", string(&feed.modified));
+    store::replace(&path, &text)
+        .and_then(|()| save_state(id, &state))
+        .map_err(|_| {
+            let name = subscription.text("name");
+            SyncError::error(format!("The file of {name} could not be written."))
+        })
+}
+
+fn sync_subscription(subscription: &Json) -> Result<(), SyncError> {
+    let id = subscription.text("id");
+    let address = secret_lookup(id)?;
+    let there = settings().data.join(subscription.text("file")).exists();
+    let state = load_state(id).fields;
+    let known = |key| if there { state.text(key) } else { "" };
+    let Some(feed) = fetch_feed(&address, known("etag"), known("modified"))? else {
+        return Ok(());
     };
-    if read_file(&path).ok().flatten().as_deref() != Some(new.as_str()) {
-        ensure_dirs().map_err(write_error)?;
-        store::replace(&path, &new).map_err(write_error)?;
+    keep_feed(subscription, &feed)?;
+    if feed.name.is_empty() || feed.name == subscription.text("serverName") {
+        return Ok(());
     }
-    state.set("etag", resp.header("etag").map(str::to_string));
-    state.set("modified", resp.header("last-modified").map(str::to_string));
-    save_state(cal.text("id"), &state).map_err(write_error)?;
-    let name = unescape(value(cal_c, "X-WR-CALNAME")).trim().to_string();
-    if !name.is_empty() {
-        let id = cal.text("id").to_string();
-        edit_config(|config| {
-            for c in calendars_mut(config) {
-                if c.text("id") == id && c.get("name") == c.get("serverName") {
-                    let short = Json::str(dav::chars(&name, 80));
-                    c.set("name", short.clone());
-                    c.set("serverName", short);
+    edit_config(|config| {
+        for c in config.list_mut("calendars") {
+            if c.text("id") == id {
+                if c.text("name") == c.text("serverName") {
+                    c.set("name", string(&feed.name));
                 }
+                c.set("serverName", string(&feed.name));
             }
-            Ok(())
-        })?;
-    }
-    Ok(())
+        }
+        Ok(())
+    })
 }
 
 // ---- commands
@@ -552,362 +437,265 @@ fn sync_subscription(cal: &Json) -> Result<(), SyncError> {
 fn read_request() -> Result<Json, SyncError> {
     let mut line = String::new();
     let _ = std::io::stdin().lock().read_line(&mut line);
-    let line = if line.trim().is_empty() {
-        "{}"
-    } else {
-        line.as_str()
-    };
-    json::parse(line.trim_end_matches(['\n', '\r']))
-        .filter(Json::is_object)
-        .ok_or_else(|| SyncError::error("The request could not be read."))
-}
-
-fn print_line(text: &str) {
-    let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "{text}");
+    parse_object(&line).ok_or_else(|| SyncError::error("The request could not be read."))
 }
 
 fn cmd_add() -> Result<(), SyncError> {
     let request = read_request()?;
-    let kind = request.text("type").to_string();
+    let kind = request.text("type");
     let s = settings();
-    let (address, user, mut secret, name, auth) = match kind.as_str() {
-        "google" => {
-            let client = google::client().ok_or_else(|| {
-                SyncError::error("Google sign-in is not set up on this computer.")
-            })?;
-            let (tokens, email) = google::sign_in(&client)?;
-            let name = if email.is_empty() {
-                "Google".to_string()
-            } else {
-                email.clone()
-            };
-            (
-                s.google_caldav.clone(),
-                email,
-                None,
-                name,
-                Auth::Google(GoogleAuth::new(None, tokens, client)),
-            )
+    let (address, user, name, auth, mut secret) = if kind == "google" {
+        let client = google::client()?;
+        let (tokens, email) = google::sign_in(&client)?;
+        let auth = Auth::Google(GoogleAuth::new(None, tokens, client));
+        (
+            s.google_caldav.clone(),
+            email,
+            "Google".to_string(),
+            auth,
+            String::new(),
+        )
+    } else {
+        let (user, password) = (request.text("user").trim(), request.text("password"));
+        if user.is_empty() || password.is_empty() {
+            return Err(SyncError::error("A user name and a password are needed."));
         }
-        "icloud" | "caldav" => {
-            let user = request.text("user").trim().to_string();
-            let password = request.text("password").to_string();
-            if user.is_empty() || password.is_empty() {
-                return Err(SyncError::error("A user name and a password are needed."));
-            }
-            let address = if kind == "icloud" {
-                s.icloud_url.clone()
-            } else {
-                normalize_url(request.text("url"), false)?
-            };
-            let u = url::split(&address)
-                .ok_or_else(|| SyncError::error("That is not a web address."))?;
-            let host = u.hostname().unwrap_or_default();
-            if u.scheme != "https" && !loopback(&host) {
+        let (address, name) = if kind == "icloud" {
+            (s.icloud.clone(), "iCloud".to_string())
+        } else {
+            let address = normalize_url(request.text("url"), false)?;
+            let at = url::parse(&address).ok_or_else(SyncError::not_an_address)?;
+            if at.scheme != "https" && !loopback(&at.host) {
                 return Err(SyncError::error(
                     "The address must start with https://, so that the password is not sent in the clear.",
                 ));
             }
-            let auth = Auth::basic(&user, &password);
-            let name = if kind == "icloud" {
-                "iCloud".to_string()
-            } else {
-                host
-            };
-            (address, user, Some(password), name, auth)
-        }
-        _ => {
-            return Err(SyncError::error(
-                "The account's type is not one the Calendar knows.",
-            ))
-        }
+            (at.to_string(), at.host)
+        };
+        let auth = Auth::basic(user, password);
+        (address, user.to_string(), name, auth, password.to_string())
     };
     let mut http = Http::new(Some(auth), &address);
     let found = match discover(&mut http, &address) {
-        Ok(f) => f,
-        Err(e) if e.kind == Kind::Signin && kind == "icloud" => {
-            return Err(SyncError::signin(
-                "The Apple ID or the app-specific password was not accepted.",
-            ));
+        Err(e) if e.kind == Kind::Signin && kind == "icloud" => Err(SyncError::signin(
+            "The Apple ID or the app-specific password was not accepted.",
+        )),
+        // Google's own address for an account: by its main calendar's name.
+        Err(e) if e.kind == Kind::Error && kind == "google" && !user.is_empty() => {
+            let address = format!("{address}{}/user", url::quote(&user, "@"));
+            discover(&mut http, &address)
         }
-        Err(e) if kind != "google" || e.kind != Kind::Error || user.is_empty() => return Err(e),
-        // Google's own address for the account: its principal, by the
-        // address of its main calendar.
-        Err(_) => discover(
-            &mut http,
-            &format!("{}{}/user", s.google_caldav, url::quote(&user, "/")),
-        )?,
+        found => found,
     };
-    if let Some(Auth::Google(g)) = &http.auth {
-        secret = Some(json::dumps(&g.tokens));
-    }
-    drop(http);
-    if found.calendars.is_empty() {
+    let (home, principal, calendars) = found?;
+    if calendars.is_empty() {
         return Err(SyncError::error("The account has no calendars."));
     }
-    let mut account = Json::object();
-    account.set("id", Json::str(new_id()));
-    account.set("type", Json::str(&kind));
-    account.set("name", Json::str(&name));
-    account.set("user", Json::str(&user));
-    account.set("url", Json::str(&address));
-    account.set("principal", Json::opt(found.principal.clone()));
-    account.set("home", Json::str(&found.home));
-    let calendars_found = found.calendars;
-    let label = if !user.is_empty() && user != name {
-        format!("Calendar: {name} ({user})")
+    if let Some(Auth::Google(google)) = &http.auth {
+        secret = json::write(&google.tokens);
+    }
+    let id = new_id();
+    let label = format!("Calendar: {name} ({user})");
+    let name = if kind == "google" && !user.is_empty() {
+        user.clone()
     } else {
-        format!("Calendar: {name}")
+        name
     };
-    let secret = secret.unwrap_or_default();
-    let (account, cals) = edit_config(|config| {
-        let mine = account
-            .get("principal")
-            .filter(|p| p.truthy())
-            .or(account.get("home"))
-            .cloned();
-        for a in accounts(config) {
-            let theirs = a
-                .get("principal")
-                .filter(|p| p.truthy())
-                .or(a.get("home"))
-                .cloned();
-            if a.text("type") == kind && a.get("user") == account.get("user") && theirs == mine {
-                return Err(SyncError::error("This account is in the Calendar already."));
-            }
+    let account = object([
+        ("id", string(&id)),
+        ("type", string(kind)),
+        ("name", string(&name)),
+        ("user", string(&user)),
+        ("url", string(&address)),
+        ("principal", string(principal)),
+        ("home", string(home)),
+    ]);
+    let calendars = edit_config(|config| {
+        let same = |a: &Json| {
+            ["type", "user", "principal", "home"]
+                .iter()
+                .all(|key| a.text(key) == account.text(key))
+        };
+        if config.list("accounts").iter().any(same) {
+            return Err(SyncError::error("This account is in the Calendar already."));
         }
-        secret_store(account.text("id"), &label, &secret)?;
-        accounts_mut(config).push(account.clone());
-        let cals = add_calendars(config, &account, calendars_found);
-        Ok((account, cals))
+        secret_store(&id, &label, &secret)?;
+        config.list_mut("accounts").push(account.clone());
+        Ok(add_calendars(config, &id, calendars))
     })?;
-    let mut out = Json::object();
-    out.set("account", account);
-    out.set("calendars", Json::Array(cals));
-    print_line(&json::dumps(&out));
+    let added = [("account", account), ("calendars", Json::Array(calendars))];
+    println!("{}", json::write(&object(added)));
     Ok(())
 }
 
 fn cmd_subscribe() -> Result<(), SyncError> {
-    let request = read_request()?;
-    let address = normalize_url(request.text("url"), true)?;
-    let host = url::split(&address)
-        .and_then(|u| u.hostname())
-        .unwrap_or_default();
-    let mut http = Http::new(url_auth(&address), &address);
-    let resp = http.request(
-        "GET",
-        &plain_url(&address),
-        None,
-        &[("Accept", "text/calendar")],
-    )?;
-    drop(http);
-    if resp.status != 200 {
-        dav::check(&resp, false)?;
-    }
-    let text = resp.text();
-    if !is_calendar(&text) {
-        return Err(SyncError::error("The address does not give a calendar."));
-    }
-    let mut root = parse(&text)?;
-    let named = dav::chars(
-        unescape(value(calendar_of(&mut root), "X-WR-CALNAME")).trim(),
-        80,
-    );
-    let name = if named.is_empty() {
-        host.clone()
+    let address = normalize_url(read_request()?.text("url"), true)?;
+    let host = url::parse(&address).map_or(String::new(), |at| at.host);
+    let feed = fetch_feed(&address, "", "")?
+        .ok_or_else(|| SyncError::error("The address does not give a calendar."))?;
+    let name = if feed.name.is_empty() {
+        &host
     } else {
-        named
+        &feed.name
     };
-    let cid = new_id();
-    let entry = edit_config(|config| {
-        let used = colors_used(config);
-        secret_store(&cid, &format!("Calendar: subscription to {host}"), &address)?;
-        let mut entry = Json::object();
-        for (k, v) in [
-            ("id", Json::str(&cid)),
-            ("kind", Json::str("subscription")),
-            ("name", Json::str(&name)),
-            ("serverName", Json::str(&name)),
-            ("host", Json::str(&host)),
-            ("color", Json::str(nearest_color("", &used))),
+    let id = new_id();
+    let calendar = edit_config(|config| {
+        secret_store(&id, &format!("Calendar: subscription to {host}"), &address)?;
+        let calendar = object([
+            ("id", string(&id)),
+            ("kind", string("subscription")),
+            ("name", string(name)),
+            ("serverName", string(name)),
+            ("host", string(&host)),
+            ("color", color_for(config, "")),
             ("shown", Json::Bool(true)),
             ("readOnly", Json::Bool(true)),
             ("events", Json::Bool(true)),
             ("tasks", Json::Bool(false)),
-            ("file", Json::str(format!("{cid}.ics"))),
-        ] {
-            entry.set(k, v);
-        }
-        calendars_mut(config).push(entry.clone());
-        Ok(entry)
+            ("file", string(format!("{id}.ics"))),
+        ]);
+        config.list_mut("calendars").push(calendar.clone());
+        Ok(calendar)
     })?;
-    let _ = sync_subscription(&entry);
-    let mut out = Json::object();
-    out.set("calendar", entry);
-    print_line(&json::dumps(&out));
+    keep_feed(&calendar, &feed)?;
+    println!("{}", json::write(&object([("calendar", calendar)])));
     Ok(())
 }
 
 fn cmd_remove(target: &str) -> Result<(), SyncError> {
     // After a sync running now, which would write the calendars back.
     let _sync = Lock::take("sync.lock")?;
-    let gone = edit_config(|config| {
-        let gone: Vec<Json>;
-        if let Some(at) = accounts(config).iter().position(|a| a.text("id") == target) {
-            gone = calendars(config)
-                .iter()
-                .filter(|c| c.text("account") == target && c.get("account").is_some())
-                .cloned()
-                .collect();
-            accounts_mut(config).remove(at);
+    edit_config(|config| {
+        let account = config
+            .list("accounts")
+            .iter()
+            .any(|a| a.text("id") == target);
+        let (of, kind) = if account {
+            ("account", "caldav")
         } else {
-            gone = calendars(config)
-                .iter()
-                .filter(|c| c.text("id") == target && c.text("kind") == "subscription")
-                .cloned()
-                .collect();
-            if gone.is_empty() {
-                return Err(SyncError::error(format!(
-                    "There is no account or subscription '{target}'."
-                )));
-            }
+            ("id", "subscription")
+        };
+        let goes = |c: &Json| c.text(of) == target && c.text("kind") == kind;
+        if !account && !config.list("calendars").iter().any(goes) {
+            return Err(SyncError::error(format!(
+                "There is no account or subscription '{target}'."
+            )));
         }
-        calendars_mut(config).retain(|c| !gone.contains(c));
-        Ok(gone)
+        config
+            .list("calendars")
+            .iter()
+            .filter(|c| goes(c))
+            .for_each(forget_calendar);
+        config.list_mut("calendars").retain(|c| !goes(c));
+        config
+            .list_mut("accounts")
+            .retain(|a| a.text("id") != target);
+        Ok(())
     })?;
     secret_clear(target);
-    for c in &gone {
-        forget_calendar(c);
-    }
     save_status(target, None)
 }
 
 fn cmd_set(target: &str, pairs: &[String]) -> Result<(), SyncError> {
     edit_config(|config| {
-        let cal = calendars_mut(config)
+        let calendar = config
+            .list_mut("calendars")
             .iter_mut()
             .find(|c| c.text("id") == target)
             .ok_or_else(|| SyncError::error(format!("There is no calendar '{target}'.")))?;
         for pair in pairs {
-            let (key, val) = pair.split_once('=').unwrap_or((pair.as_str(), ""));
-            match key {
-                "shown" if val == "true" || val == "false" => {
-                    cal.set("shown", Json::Bool(val == "true"))
-                }
-                "color" if PALETTE.contains(&val) => cal.set("color", Json::str(val)),
-                "name" if !val.trim().is_empty() => {
-                    cal.set("name", Json::str(dav::chars(val.trim(), 80)))
-                }
+            let (key, value) = pair.split_once('=').unwrap_or((pair.as_str(), ""));
+            let value = match (key, value.trim()) {
+                ("shown", value @ ("true" | "false")) => Json::Bool(value == "true"),
+                ("color", value) if PALETTE.contains(&value) => string(value),
+                ("name", value) if !value.is_empty() => string(dav::chars(value, 80)),
                 _ => {
                     return Err(SyncError::error(format!(
                         "'{pair}' is not a setting of a calendar."
                     )))
                 }
-            }
+            };
+            calendar.set(key, value);
         }
         Ok(())
     })
 }
 
 fn cmd_sync(only: Option<&str>) -> Result<u8, SyncError> {
-    ensure_dirs().map_err(|e| {
-        SyncError::error(format!("The Calendar's folders could not be made ({e})."))
-    })?;
     let _sync = Lock::take("sync.lock")?;
     let config = load_config()?;
-    let mut jobs: Vec<(String, Json, bool)> = accounts(&config)
+    let subscriptions = config.list("calendars").iter();
+    let jobs = config
+        .list("accounts")
         .iter()
-        .map(|a| (a.text("id").to_string(), a.clone(), true))
-        .collect();
-    jobs.extend(
-        calendars(&config)
-            .iter()
-            .filter(|c| c.text("kind") == "subscription")
-            .map(|c| (c.text("id").to_string(), c.clone(), false)),
-    );
+        .chain(subscriptions.filter(|c| c.text("kind") == "subscription"));
     let mut failed = false;
-    for (key, item, is_account) in &jobs {
-        if only.is_some_and(|o| o != key) {
-            continue;
-        }
-        let mut status = Json::object();
-        status.set("state", Json::str("ok"));
-        status.set("at", Json::Int(now() as i64));
-        let outcome = if *is_account {
-            sync_account(item)
+    for job in jobs.filter(|job| only.is_none_or(|id| id == job.text("id"))) {
+        let outcome = if job.text("kind") == "subscription" {
+            sync_subscription(job).map(|()| 0)
         } else {
-            sync_subscription(item).map(|()| 0)
+            sync_account(job)
         };
-        match outcome {
-            Ok(pending) => status.set("pending", Json::Int(pending as i64)),
+        let (state, pending, message) = match outcome {
+            Ok(pending) => ("ok", pending, String::new()),
             Err(e) => {
-                status.set("state", Json::str(e.kind_name()));
-                status.set("message", Json::str(&e.words));
-                status.set("pending", Json::Int(e.pending as i64));
                 failed = failed || e.kind != Kind::Offline;
+                let state = match e.kind {
+                    Kind::Offline => "offline",
+                    Kind::Signin => "signin",
+                    Kind::Error => "error",
+                };
+                (state, e.pending, e.words)
             }
-        }
-        save_status(key, Some(status))?;
+        };
+        let status = object([
+            ("state", string(state)),
+            ("at", Json::Number(now().floor())),
+            ("pending", Json::Number(pending as f64)),
+            ("message", string(message)),
+        ]);
+        save_status(job.text("id"), Some(status))?;
     }
-    // The files and states of calendars no longer in the list, read again
-    // now: one added meanwhile is in it. Without a list, or with one that
-    // cannot be read, nothing goes.
+    sweep()?;
+    Ok(u8::from(failed))
+}
+
+/// The files and states of calendars no longer in the list go; without a
+/// list, or with one that cannot be read, none does.
+fn sweep() -> Result<(), SyncError> {
     let _config = Lock::take("config.lock")?;
-    let s = settings();
-    let known: Option<Vec<String>> = if s.config_path.exists() {
-        load_config().ok().map(|c| {
-            calendars(&c)
-                .iter()
-                .map(|c| c.text("id").to_string())
-                .collect()
-        })
-    } else {
-        None
+    let Some(config) = load_config().ok().filter(|_| config_path().exists()) else {
+        return Ok(());
     };
-    if let Some(known) = known {
-        for (folder, ext) in [(&s.data_dir, ".ics"), (&s.state_dir, ".json")] {
-            let Ok(entries) = std::fs::read_dir(folder) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if let Some(stem) = name.strip_suffix(ext) {
-                    if own_id(stem) && !known.iter().any(|k| k == stem) {
-                        let _ = std::fs::remove_file(entry.path());
-                    }
-                }
+    let s = settings();
+    for (folder, ending) in [(&s.data, ".ics"), (&s.state, ".json")] {
+        for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let name = file.file_name().to_string_lossy().into_owned();
+            let id = name.strip_suffix(ending).unwrap_or("");
+            let known = config.list("calendars").iter().any(|c| c.text("id") == id);
+            if own_id(id) && !known {
+                let _ = std::fs::remove_file(file.path());
             }
         }
     }
-    Ok(if failed { 1 } else { 0 })
+    Ok(())
 }
 
 const USAGE: &str =
-    "Usage: nova calendar sync [<id>] | add | subscribe | remove <id> | set <id> <key>=<value>...";
+    "Usage: nova-calendar-sync [sync] [<id>] | add | subscribe | remove <id> | set <id> <key>=<value>... | google";
 
-fn run(args: &[String]) -> Result<u8, SyncError> {
-    let command = args.first().map_or("sync", String::as_str);
-    match command {
-        "-h" | "--help" => {
-            print_line(USAGE);
-            return Ok(0);
-        }
-        "sync" => return cmd_sync(args.get(1).map(String::as_str)),
-        _ => {}
-    }
-    ensure_dirs().map_err(|e| {
-        SyncError::error(format!("The Calendar's folders could not be made ({e})."))
-    })?;
-    match (command, args.len()) {
-        ("add", _) => cmd_add()?,
-        ("subscribe", _) => cmd_subscribe()?,
-        ("remove", 2) => cmd_remove(&args[1])?,
-        ("set", n) if n >= 3 => cmd_set(&args[1], &args[2..])?,
-        ("google", _) => return Ok(if google::client().is_some() { 0 } else { 1 }),
+fn run(args: &[&str], pairs: &[String]) -> Result<u8, SyncError> {
+    match args {
+        [] | ["sync"] => return cmd_sync(None),
+        ["sync", id] => return cmd_sync(Some(id)),
+        ["add"] => cmd_add()?,
+        ["subscribe"] => cmd_subscribe()?,
+        ["remove", id] => cmd_remove(id)?,
+        ["set", id, _, ..] => cmd_set(id, &pairs[2..])?,
+        ["google"] => return Ok(u8::from(google::client().is_err())),
+        ["-h" | "--help"] => println!("{USAGE}"),
         _ => {
-            eprintln!("nova-calendar-sync: unknown command '{command}'");
+            eprintln!("{USAGE}");
             return Ok(2);
         }
     }
@@ -917,15 +705,14 @@ fn run(args: &[String]) -> Result<u8, SyncError> {
 /// The program: its arguments run, its exit status.
 pub fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match run(&args) {
-        Ok(code) => ExitCode::from(code),
-        Err(e) => {
-            eprintln!("{}", e.words);
-            ExitCode::from(match e.kind {
-                Kind::Signin => 3,
-                Kind::Offline => 4,
-                Kind::Error => 1,
-            })
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let code = run(&words, &args).unwrap_or_else(|e| {
+        eprintln!("{}", e.words);
+        match e.kind {
+            Kind::Signin => 3,
+            Kind::Offline => 4,
+            Kind::Error => 1,
         }
-    }
+    });
+    ExitCode::from(code)
 }

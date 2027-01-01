@@ -1,23 +1,21 @@
 //! The computer the sync runs on (a scratch home, the keyring stubbed), the
-//! phone that changes the server's calendars over HTTP, the shell that edits
-//! the calendar's files, and the server: the fake one, or Radicale.
+//! phone that changes the server's calendars over HTTP, and the shell that
+//! edits the calendar's files.
 
-use super::codec::base64;
 use super::fake::Fake;
+use nova_calendar::curl::{Easy, Request};
 use nova_calendar::ical::{self, Component, Group};
-use nova_calendar::json::{self, Json};
+use nova_calendar::json::{self, object, parse_object, string, Fields, Json};
 use nova_calendar::store::read_file;
+use nova_calendar::{digest, xml};
 use nova_sd::testing::runnable;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Read, Write};
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::io::Write;
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const SYNC: &str = env!("CARGO_BIN_EXE_nova-calendar-sync");
 const SECRET_TOOL: &str = include_str!("secret-tool");
@@ -123,33 +121,11 @@ impl Pc {
         let mut stdin = child.stdin.take().expect("its stdin");
         let _ = stdin.write_all(request.unwrap_or("").as_bytes());
         drop(stdin);
-        let read = |mut pipe: Box<dyn Read + Send>| {
-            thread::spawn(move || {
-                let mut text = String::new();
-                let mut bytes = Vec::new();
-                let _ = pipe.read_to_end(&mut bytes);
-                text.push_str(&String::from_utf8_lossy(&bytes));
-                text
-            })
-        };
-        let out = read(Box::new(child.stdout.take().expect("its stdout")));
-        let err = read(Box::new(child.stderr.take().expect("its stderr")));
-        let start = Instant::now();
-        let status = loop {
-            if let Some(status) = child.try_wait().expect("the sync is waited for") {
-                break status;
-            }
-            if start.elapsed() > Duration::from_secs(120) {
-                let _ = child.kill();
-                let _ = child.wait();
-                panic!("the sync ran for two minutes: {args:?}");
-            }
-            thread::sleep(Duration::from_millis(5));
-        };
+        let out = child.wait_with_output().expect("the sync ends");
         Done {
-            code: status.code().unwrap_or(-1),
-            stdout: out.join().unwrap_or_default(),
-            stderr: err.join().unwrap_or_default(),
+            code: out.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
         }
     }
 
@@ -174,7 +150,7 @@ impl Pc {
     fn json_at(&self, relative: &str) -> Json {
         let text = fs::read_to_string(self.home.join(relative))
             .unwrap_or_else(|e| panic!("{relative} cannot be read: {e}"));
-        json::parse(&text).unwrap_or_else(|| panic!("{relative} is not JSON"))
+        parse_object(&text).unwrap_or_else(|| panic!("{relative} is not JSON"))
     }
 
     pub fn config(&self) -> Json {
@@ -191,15 +167,11 @@ impl Pc {
 
     /// The status of an account or a subscription; an empty one for none.
     pub fn status_of(&self, id: &str) -> Json {
-        self.status().get(id).cloned().unwrap_or_else(Json::object)
+        self.status().get(id).cloned().unwrap_or(object([]))
     }
 
     pub fn calendars(&self) -> Vec<Json> {
-        self.config()
-            .get("calendars")
-            .and_then(Json::as_array)
-            .cloned()
-            .unwrap_or_default()
+        self.config().list("calendars").to_vec()
     }
 
     pub fn calendar(&self, name: &str) -> Json {
@@ -211,12 +183,7 @@ impl Pc {
 
     /// The id of the first account.
     pub fn account(&self) -> String {
-        self.config()
-            .get("accounts")
-            .and_then(Json::as_array)
-            .and_then(|a| a.first())
-            .map(|a| a.text("id").to_string())
-            .expect("an account")
+        self.config().list("accounts")[0].text("id").to_string()
     }
 
     pub fn folder(&self) -> PathBuf {
@@ -251,11 +218,17 @@ impl Pc {
     /// The items of a calendar's file by UID.
     pub fn items(&self, name: &str) -> Items {
         let mut root = ical::parse(&self.text(name)).expect("a calendar not nested too deep");
-        Items(
-            ical::groups(ical::calendar_of(&mut root))
-                .into_iter()
-                .collect(),
-        )
+        Items(ical::groups(ical::calendar_of(&mut root)))
+    }
+
+    /// A property of an item given another value, as the shell does it.
+    pub fn set(&self, name: &str, uid: &str, prop: &str, text: &str) {
+        self.edit(name, |cal| set_prop(cal, uid, prop, text));
+    }
+
+    /// An item deleted, as the shell does it.
+    pub fn delete(&self, name: &str, uid: &str) {
+        self.edit(name, |cal| remove_item(cal, uid));
     }
 
     /// The file changed as the shell changes it: read, edited, written whole.
@@ -272,7 +245,7 @@ impl Pc {
             &["add"],
             Some(&request(&[
                 ("type", "caldav"),
-                ("url", &server.url()),
+                ("url", &server.fake.url()),
                 ("user", &server.user),
                 ("password", &server.password),
             ])),
@@ -285,12 +258,11 @@ impl Pc {
             done.code == 0,
             format!("the account is added ({})", done.stderr.trim()),
         );
-        json::parse(if done.stdout.is_empty() {
-            "{}"
-        } else {
-            &done.stdout
-        })
-        .unwrap_or_else(Json::object)
+        parse_object(&done.stdout).unwrap_or(object([]))
+    }
+
+    pub fn subscribe(&self, url: &str) -> Done {
+        self.run(&["subscribe"], Some(&request(&[("url", url)])))
     }
 
     /// The secrets the stub keeps, whatever their keys.
@@ -325,12 +297,11 @@ impl Drop for Pc {
 
 /// A line of JSON with these fields, as the shell sends the program.
 pub fn request(fields: &[(&str, &str)]) -> String {
-    json::dumps(&Json::Object(
-        fields
-            .iter()
-            .map(|(k, v)| (k.to_string(), Json::str(*v)))
-            .collect(),
-    ))
+    let mut request = object([]);
+    for (k, v) in fields {
+        request.set(k, string(*v));
+    }
+    json::write(&request)
 }
 
 // ---- the items of a file
@@ -428,27 +399,25 @@ pub const ROME: &str = "BEGIN:VTIMEZONE\r\nTZID:Europe/Rome\r\nBEGIN:DAYLIGHT\r\
 DTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\n\
 TZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n";
 
-// ---- the servers
-
-enum Kind {
-    Fake(Fake),
-    Radicale(Radicale),
-}
-
-/// The CalDAV server a scenario runs against.
+/// The fake server, and who may use it.
 pub struct Server {
     pub user: String,
     pub password: String,
-    kind: Kind,
+    pub fake: Fake,
 }
 
 impl Server {
-    /// The fake server, with its default account.
-    pub fn fake() -> Server {
-        Server::fake_as(None, None, None)
+    /// A server with its default account, and a calendar named Home.
+    pub fn new() -> Server {
+        let server = Server::of(None, None, None);
+        let items = ["VEVENT", "VTODO"];
+        server
+            .fake
+            .add_calendar("home", "Home", &items, "#FF2968FF");
+        server
     }
 
-    pub fn fake_as(user: Option<&str>, password: Option<&str>, bearer: Option<&str>) -> Server {
+    pub fn of(user: Option<&str>, password: Option<&str>, bearer: Option<&str>) -> Server {
         let fake = Fake::new(user, password, bearer);
         let (user, password) = {
             let s = fake.state();
@@ -457,163 +426,8 @@ impl Server {
         Server {
             user,
             password,
-            kind: Kind::Fake(fake),
+            fake,
         }
-    }
-
-    /// The server the tests are asked to run on: Radicale where
-    /// NOVA_TEST_RADICALE=1, else the fake one.
-    pub fn any(pc: &Pc) -> Server {
-        if std::env::var("NOVA_TEST_RADICALE").as_deref() != Ok("1") {
-            return Server::fake();
-        }
-        Server {
-            user: "alice".into(),
-            password: "pw-SECRET-1".into(),
-            kind: Kind::Radicale(Radicale::new(&pc.dir)),
-        }
-    }
-
-    pub fn fake_server(&self) -> &Fake {
-        match &self.kind {
-            Kind::Fake(f) => f,
-            Kind::Radicale(_) => panic!("this needs the fake server"),
-        }
-    }
-
-    pub fn is_radicale(&self) -> bool {
-        matches!(self.kind, Kind::Radicale(_))
-    }
-
-    pub fn port(&self) -> u16 {
-        match &self.kind {
-            Kind::Fake(f) => f.port(),
-            Kind::Radicale(r) => r.port,
-        }
-    }
-
-    pub fn url(&self) -> String {
-        format!("http://127.0.0.1:{}/", self.port())
-    }
-
-    pub fn base(&self, cal: &str) -> String {
-        match &self.kind {
-            Kind::Fake(_) => format!("/alice/cals/{cal}/"),
-            Kind::Radicale(_) => format!("/alice/{cal}/"),
-        }
-    }
-
-    pub fn make_calendar(&self, name: &str, display: &str, comps: &[&str], color: &str) {
-        match &self.kind {
-            Kind::Fake(f) => f.add_calendar(name, display, comps, color),
-            Kind::Radicale(_) => {
-                let phone = Phone::new(self);
-                phone.req(
-                    "PROPFIND",
-                    "/alice/",
-                    Some("<d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>"),
-                    &[("Depth", "0")],
-                );
-                let comps: String = comps
-                    .iter()
-                    .map(|c| format!("<c:comp name=\"{c}\"/>"))
-                    .collect();
-                let body = format!(
-                    "<?xml version=\"1.0\" encoding=\"utf-8\"?><c:mkcalendar xmlns:d=\"DAV:\" \
-                     xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:a=\"http://apple.com/ns/ical/\">\
-                     <d:set><d:prop><d:displayname>{display}</d:displayname><a:calendar-color>{color}</a:calendar-color>\
-                     <c:supported-calendar-component-set>{comps}</c:supported-calendar-component-set>\
-                     </d:prop></d:set></c:mkcalendar>"
-                );
-                let (status, _, _) = phone.req("MKCALENDAR", &self.base(name), Some(&body), &[]);
-                assert!(status == 200 || status == 201, "MKCALENDAR said {status}");
-            }
-        }
-    }
-
-    pub fn stop(&self) {
-        match &self.kind {
-            Kind::Fake(f) => f.stop(),
-            Kind::Radicale(r) => r.stop(),
-        }
-    }
-
-    pub fn start(&self) {
-        match &self.kind {
-            Kind::Fake(f) => f.start(),
-            Kind::Radicale(r) => r.start(),
-        }
-    }
-}
-
-/// The radicale on PATH, run with a scratch storage.
-struct Radicale {
-    dir: PathBuf,
-    port: u16,
-    child: Mutex<Option<Child>>,
-}
-
-impl Radicale {
-    fn new(scratch: &Path) -> Radicale {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a free port");
-        let port = listener.local_addr().expect("its address").port();
-        drop(listener);
-        let dir = scratch.join("radicale");
-        fs::create_dir_all(&dir).expect("radicale's folder is made");
-        fs::write(dir.join("users"), "alice:pw-SECRET-1\n").expect("its users");
-        fs::write(
-            dir.join("config"),
-            format!(
-                "[server]\nhosts = 127.0.0.1:{port}\n[auth]\ntype = htpasswd\nhtpasswd_filename = {d}/users\n\
-                 htpasswd_encryption = plain\n[storage]\nfilesystem_folder = {d}/collections\n\
-                 [rights]\ntype = owner_only\n[logging]\nlevel = warning\n",
-                d = dir.display()
-            ),
-        )
-        .expect("its config");
-        let radicale = Radicale {
-            dir,
-            port,
-            child: Mutex::new(None),
-        };
-        radicale.start();
-        radicale
-    }
-
-    fn start(&self) {
-        let log = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.dir.join("log"))
-            .expect("radicale's log");
-        let child = Command::new("radicale")
-            .arg("--config")
-            .arg(self.dir.join("config"))
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .expect("NOVA_TEST_RADICALE=1 needs radicale on PATH");
-        *self.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
-        for _ in 0..100 {
-            if TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)).is_ok() {
-                return;
-            }
-            thread::sleep(Duration::from_millis(100));
-        }
-        panic!("radicale did not start");
-    }
-
-    fn stop(&self) {
-        if let Some(mut child) = self.child.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-impl Drop for Radicale {
-    fn drop(&mut self) {
-        self.stop();
     }
 }
 
@@ -622,150 +436,95 @@ impl Drop for Radicale {
 /// The phone, or the web: the server's calendars changed over HTTP.
 pub struct Phone<'a> {
     server: &'a Server,
-    bearer: Option<String>,
+    auth: String,
 }
 
 impl<'a> Phone<'a> {
     pub fn new(server: &'a Server) -> Phone<'a> {
-        Phone {
-            server,
-            bearer: None,
-        }
+        let pair = format!("{}:{}", server.user, server.password);
+        let auth = format!("Basic {}", digest::base64(pair.as_bytes()));
+        Phone { server, auth }
     }
 
     pub fn with_bearer(server: &'a Server, bearer: &str) -> Phone<'a> {
-        Phone {
-            server,
-            bearer: Some(bearer.into()),
-        }
+        let auth = format!("Bearer {bearer}");
+        Phone { server, auth }
     }
 
-    /// (status, headers by lower-case name, body) of one request.
-    pub fn req(
-        &self,
-        method: &str,
-        path: &str,
-        body: Option<&str>,
-        headers: &[(&str, &str)],
-    ) -> (u16, HashMap<String, String>, String) {
-        let port = self.server.port();
-        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("the server is up");
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-        let auth = match &self.bearer {
-            Some(token) => format!("Bearer {token}"),
-            None => format!(
-                "Basic {}",
-                base64(format!("{}:{}", self.server.user, self.server.password).as_bytes())
-            ),
-        };
-        let mut head = format!(
-            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nAuthorization: {auth}\r\n"
-        );
-        for (k, v) in headers {
-            head.push_str(&format!("{k}: {v}\r\n"));
-        }
-        if let Some(body) = body {
-            if !headers
-                .iter()
-                .any(|(k, _)| k.eq_ignore_ascii_case("content-type"))
-            {
-                head.push_str("Content-Type: application/xml; charset=utf-8\r\n");
-            }
-            head.push_str(&format!("Content-Length: {}\r\n", body.len()));
-        }
-        head.push_str("\r\n");
-        stream
-            .write_all(head.as_bytes())
-            .expect("the request is sent");
-        stream
-            .write_all(body.unwrap_or("").as_bytes())
-            .expect("the body is sent");
-        let mut raw = Vec::new();
-        let _ = stream.read_to_end(&mut raw);
-        let split = raw
-            .windows(4)
-            .position(|w| w == b"\r\n\r\n")
-            .unwrap_or_else(|| panic!("{method} {path}: no answer"));
-        let head = String::from_utf8_lossy(&raw[..split]).into_owned();
-        let mut lines = head.lines();
-        let status: u16 = lines
-            .next()
-            .and_then(|l| l.split_whitespace().nth(1))
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0);
-        let headers: HashMap<String, String> = lines
-            .filter_map(|l| l.split_once(':'))
-            .map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string()))
-            .collect();
-        let mut data = raw[split + 4..].to_vec();
-        if headers
-            .get("transfer-encoding")
-            .is_some_and(|t| t.contains("chunked"))
-        {
-            data = unchunk(&data);
-        }
-        (status, headers, String::from_utf8_lossy(&data).into_owned())
+    /// The status and the body of one request's answer.
+    fn ask(&self, method: &str, path: &str, body: Option<&str>, depth: u8) -> (u16, String) {
+        let answer = Easy::new()
+            .expect("libcurl starts")
+            .perform(&Request {
+                method,
+                url: &format!("{}{path}", self.server.fake.url().trim_end_matches('/')),
+                headers: &[
+                    format!("Authorization: {}", self.auth),
+                    format!("Depth: {depth}"),
+                ],
+                body: body.map(str::as_bytes),
+                timeout: Duration::from_secs(10),
+                idle: Duration::from_secs(10),
+                limit: 1 << 30,
+            })
+            .unwrap_or_else(|code| panic!("{method} {path}: libcurl said {code}"));
+        let text = String::from_utf8_lossy(&answer.body).into_owned();
+        (answer.status, text)
     }
 
-    /// An item written; its ETag, if the server says one.
-    pub fn put(&self, cal: &str, name: &str, text: &str) -> Option<String> {
-        let path = format!("{}{name}", self.server.base(cal));
-        let (status, headers, _) = self.req(
-            "PUT",
-            &path,
-            Some(text),
-            &[("Content-Type", "text/calendar; charset=utf-8")],
-        );
-        assert!(
-            [200, 201, 204].contains(&status),
-            "PUT {path} said {status}"
-        );
-        headers.get("etag").cloned()
+    pub fn put(&self, cal: &str, name: &str, text: &str) {
+        let path = format!("/alice/cals/{cal}/{name}");
+        let (status, _) = self.ask("PUT", &path, Some(text), 0);
+        assert!([201, 204].contains(&status), "PUT {path} said {status}");
+    }
+
+    /// An event made on the phone, an hour of 10 November.
+    pub fn event(&self, cal: &str, uid: &str, title: &str) {
+        let event = vevent(uid, title, ":20261110T100000Z", ":20261110T110000Z", &[]);
+        self.put(cal, &format!("{uid}.ics"), &vcal(&[&event], ""));
+    }
+
+    /// An item changed on the phone: each text, given another.
+    pub fn change(&self, cal: &str, uid: &str, texts: &[(&str, &str)]) {
+        let line = format!("UID:{uid}\r\n");
+        let found = self
+            .resources(cal)
+            .into_iter()
+            .find(|(_, t)| t.contains(&line));
+        let (name, mut text) = found.unwrap_or_else(|| panic!("the server has no {uid} in {cal}"));
+        for (from, to) in texts {
+            text = text.replace(from, to);
+        }
+        self.put(cal, &name, &text);
     }
 
     pub fn delete(&self, cal: &str, name: &str) {
-        let path = format!("{}{name}", self.server.base(cal));
-        let (status, _, _) = self.req("DELETE", &path, None, &[]);
-        assert!([200, 204].contains(&status), "DELETE {path} said {status}");
+        let path = format!("/alice/cals/{cal}/{name}");
+        let (status, _) = self.ask("DELETE", &path, None, 0);
+        assert_eq!(status, 204, "DELETE {path}");
     }
 
-    /// (path, text) of every item of a calendar.
+    /// (name, text) of every item of a calendar.
     fn resources(&self, cal: &str) -> Vec<(String, String)> {
-        let base = self.server.base(cal);
-        let (_, _, body) = self.req(
-            "PROPFIND",
-            &base,
-            Some("<d:propfind xmlns:d=\"DAV:\"><d:prop><d:getetag/></d:prop></d:propfind>"),
-            &[("Depth", "1")],
-        );
-        let mut out = Vec::new();
-        for href in super::codec::element_texts(&body, "href") {
-            let path = href
-                .split_once("://")
-                .map_or(href.as_str(), |(_, r)| r.find('/').map_or("/", |i| &r[i..]))
-                .to_string();
-            if path.trim_end_matches('/') == base.trim_end_matches('/') {
-                continue;
-            }
-            let (status, _, text) = self.req("GET", &path, None, &[]);
-            if status == 200 {
-                out.push((path, text));
-            }
-        }
-        out
+        let (_, body) = self.ask("PROPFIND", &format!("/alice/cals/{cal}/"), None, 1);
+        let listing = xml::parse(body.as_bytes()).expect("the server's listing");
+        let hrefs = listing.all("response").map(|r| r.text("href"));
+        hrefs
+            .filter(|href| !href.ends_with('/'))
+            .map(|href| {
+                let name = href.rsplit('/').next().unwrap_or("");
+                (name.to_string(), self.ask("GET", href, None, 0).1)
+            })
+            .collect()
     }
 
     /// {uid: text} of every item in a calendar.
     pub fn all(&self, cal: &str) -> BTreeMap<String, String> {
         self.resources(cal)
             .into_iter()
-            .map(|(path, text)| {
-                let uid = text
-                    .replace("\r\n", "\n")
-                    .lines()
-                    .find_map(|l| l.strip_prefix("UID:").map(|u| u.trim().to_string()))
-                    .unwrap_or(path);
-                (uid, text)
+            .map(|(name, text)| {
+                let uid = text.lines().find_map(|l| l.strip_prefix("UID:"));
+                (uid.map_or(name, |u| u.trim().to_string()), text)
             })
             .collect()
     }
@@ -776,29 +535,4 @@ impl<'a> Phone<'a> {
             .remove(uid)
             .unwrap_or_else(|| panic!("the server has no {uid} in {cal}"))
     }
-
-    /// The resource's name the server keeps an item under.
-    pub fn name_of(&self, cal: &str, uid: &str) -> String {
-        let want = format!("UID:{uid}");
-        self.resources(cal)
-            .into_iter()
-            .find(|(_, text)| text.contains(&want))
-            .map(|(path, _)| path.rsplit('/').next().unwrap_or("").to_string())
-            .unwrap_or_else(|| panic!("the server has no {uid} in {cal}"))
-    }
-}
-
-fn unchunk(data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut rest = data;
-    while let Some(eol) = rest.windows(2).position(|w| w == b"\r\n") {
-        let size =
-            usize::from_str_radix(String::from_utf8_lossy(&rest[..eol]).trim(), 16).unwrap_or(0);
-        if size == 0 || rest.len() < eol + 2 + size {
-            break;
-        }
-        out.extend_from_slice(&rest[eol + 2..eol + 2 + size]);
-        rest = rest.get(eol + 2 + size + 2..).unwrap_or(&[]);
-    }
-    out
 }

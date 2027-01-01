@@ -7,13 +7,12 @@ import qs.Ui
 import "Model.js" as Model
 import "../../Commons/ClockFormat.js" as ClockFormat
 
-// Calendar: a day, a week or a month of the events and tasks of Nova's
-// calendars (Service.qml, Calendars.qml), the calendars on the left, shown or
-// hidden, and the tasks that have no day on the right. Everything moves by
-// dragging: an event to another time or day, a task to a day, a time, or off
-// its day into the list. An event's bottom edge says when it ends, and a drag
-// over the empty hours makes one. What a read-only calendar has (a
-// subscription's) opens, but does not move.
+// Calendar: a day, a week or a month of the events and tasks of every
+// calendar shown (Service.qml, Calendars.qml), with the calendars at the left
+// and the tasks at the right. Everything moves by dragging: an event to
+// another time or day, a task to a day, a time, or off its day into the list;
+// a drag over empty time makes an event. What a read-only calendar has opens,
+// but does not move.
 //
 // Summoned by the shell, from the menu, the bar's clock, a reminder or the
 // CLI; `date` is the day to show, `page` "day", "week" or "month":
@@ -31,21 +30,48 @@ Item {
   property bool closingFromHost: false
   readonly property var pages: [{ id: "week" }, { id: "day" }, { id: "month" }]
   property string page: "week"
-  // The calendars on the left, from the first time there is more than one;
-  // then as the button left it.
-  property bool sidebarAsked: false
-  property bool sidebarWanted: false
-  readonly property bool sidebar: sidebarAsked ? sidebarWanted : (store !== null && store.list.length > 1)
   property string query: ""
   // A day in the week or the month on screen.
   property real anchor: Model.dayStart(Date.now())
 
-  readonly property real now: clock.date.getTime()
+  readonly property real now: minutes.date.getTime()
   readonly property real today: Model.dayStart(now)
 
   // The service's calendar; on its own (in qml-smoke), one of its own.
   property bool standalone: false
   readonly property var store: service ? service.store : (ownStore.item || null)
+
+  // ---- the panes at the sides: beside the calendar while that leaves it
+  //      room, else one at a time over it (<drawer>)
+
+  readonly property real room: keys.width > 0 ? keys.width : window.implicitWidth
+  readonly property int sideWidth: Style.space(208)
+  readonly property int tasksWidth: Style.space(248)
+  readonly property int least: Style.space(620)
+  // As its button left it; before, there when there is more than one calendar.
+  property var sidebarWanted: null
+  property bool tasksWanted: true
+  property string drawer: ""
+  readonly property bool sidebarDue: sidebarWanted !== null ? sidebarWanted : store !== null && (store.list.length > 1 || store.unreadable)
+  readonly property bool sidebarFits: room >= sideWidth + least
+  readonly property bool sidebar: sidebarFits ? sidebarDue : drawer === "calendars"
+  readonly property bool tasksFit: room - (sidebarFits && sidebarDue ? sideWidth : 0) >= tasksWidth + least
+  readonly property bool tasksShown: tasksFit ? tasksWanted : drawer === "tasks"
+
+  onSidebarFitsChanged: drawer = ""
+  onTasksFitChanged: drawer = ""
+
+  function toggleSidebar() {
+    if (sidebarFits) sidebarWanted = !sidebar
+    else drawer = sidebar ? "" : "calendars"
+  }
+
+  function toggleTasks() {
+    if (tasksFit) tasksWanted = !tasksShown
+    else drawer = tasksShown ? "" : "tasks"
+  }
+
+  // ---- the days on screen
 
   readonly property var labelLocale: Qt.locale("en_US")
   // The bar clock's hours, 24 or 12, which every time of day follows.
@@ -56,9 +82,7 @@ Item {
   readonly property var days: {
     if (page === "day") return [Model.dayStart(anchor)]
     var first = Model.weekOf(anchor, weekStart)
-    var out = []
-    for (var i = 0; i < 7; i++) out.push(Model.addDays(first, i))
-    return out
+    return [0, 1, 2, 3, 4, 5, 6].map(function (n) { return Model.addDays(first, n) })
   }
   readonly property int month: new Date(anchor).getMonth()
   readonly property var monthDays: Model.monthWeeks(new Date(anchor).getFullYear(), month, weekStart)
@@ -66,18 +90,20 @@ Item {
   readonly property real rangeTo: Model.addDays(page === "month" ? monthDays[5][6] : days[days.length - 1], 1)
   readonly property var occs: window.visible && store ? Model.occurrences(store.items, rangeFrom, rangeTo) : []
 
-  readonly property string title: {
-    if (page === "month") return Qt.formatDate(new Date(anchor), "MMMM yyyy")
-    if (page === "day") return weekdayName(anchor, true) + " " + Qt.formatDate(new Date(anchor), "d MMMM yyyy")
-    var a = new Date(days[0])
-    var b = new Date(days[6])
-    if (a.getMonth() === b.getMonth()) return Qt.formatDate(a, "MMMM yyyy")
-    if (a.getFullYear() === b.getFullYear()) return Qt.formatDate(a, "MMM") + " – " + Qt.formatDate(b, "MMM yyyy")
-    return Qt.formatDate(a, "MMM yyyy") + " – " + Qt.formatDate(b, "MMM yyyy")
+  readonly property string title: titled("MMMM", weekdayName(anchor, true) + " " + Qt.formatDate(new Date(anchor), "d MMMM yyyy"))
+  // Where the window has no room for the whole of it.
+  readonly property string shortTitle: titled("MMM", Qt.formatDate(new Date(anchor), "ddd d MMM"))
+
+  function titled(name, day) {
+    if (page === "day") return day
+    var a = new Date(page === "month" ? anchor : days[0]), b = new Date(page === "month" ? anchor : days[6])
+    if (a.getMonth() === b.getMonth()) return Qt.formatDate(a, name + " yyyy")
+    return Qt.formatDate(a, a.getFullYear() === b.getFullYear() ? "MMM" : "MMM yyyy") + " – " + Qt.formatDate(b, "MMM yyyy")
   }
 
   // ---- a drag: what is carried, from where, and where the pointer is, in
   //      the window's terms (content)
+
   readonly property Item content: keys
   property bool dragging: false
   property var dragOcc: null
@@ -90,9 +116,12 @@ Item {
   property int dragBefore: 0
   // Where it was dropped, said by the target while the drop goes on.
   property var dropped: null
+  // The item whose drag Esc called off: its press goes on, and must neither
+  // take it up again nor open it when let go.
+  property var refused: null
 
   SystemClock {
-    id: clock
+    id: minutes
     precision: SystemClock.Minutes
   }
 
@@ -126,31 +155,25 @@ Item {
     anchor = isNaN(day) ? today : day
     closeSheets()
     query = ""
+    drawer = ""
     // Open already, on another workspace: it comes to this one. A window is
     // shown on the workspace it is opened on, so it is closed and opened anew.
     if (window.visible && elsewhere()) close()
-    if (!window.visible) measureRoom()
+    if (!window.visible) measureScreen()
     window.visible = true
     Qt.callLater(focusKeys)
   }
 
-  property size room: Qt.size(Style.space(1080), Style.space(720))
-
-  // The room on the focused screen, as Settings takes it.
-  function measureRoom() {
+  // What the focused screen has room for.
+  property size screenRoom: Qt.size(Style.space(1080), Style.space(720))
+  function measureScreen() {
     var name = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
-    var screens = Quickshell.screens
-    for (var i = 0; i < screens.length; i++) {
-      if (screens[i].name === name) {
-        room = Qt.size(screens[i].width - Style.space(48), screens[i].height - Style.space(80))
-        return
-      }
-    }
+    var screen = Array.from(Quickshell.screens).filter(function (s) { return s.name === name })[0]
+    if (screen) screenRoom = Qt.size(screen.width - Style.space(48), screen.height - Style.space(80))
   }
 
   function elsewhere() {
-    // Hyprland's to answer, and asked only where there is one: without,
-    // Quickshell warns that it has no Hyprland to connect to.
+    // Asked only where there is a Hyprland: without one, Quickshell warns.
     if (!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) return false
     var focused = Hyprland.focusedWorkspace
     return focused !== null && Util.onAnotherWorkspace(Hyprland.toplevels.values, window.title, focused.id)
@@ -173,11 +196,13 @@ Item {
     keyTarget.forceActiveFocus()
   }
 
+  // A sheet closed: the keys are the window's again, unless another opened.
+  function sheetClosed() {
+    if (!editor.opened && !scope.opened && !accountSheet.opened && !calendarSheet.opened) focusKeys()
+  }
+
   function closeSheets() {
-    editor.opened = false
-    scope.opened = false
-    accountSheet.opened = false
-    calendarSheet.opened = false
+    editor.opened = scope.opened = accountSheet.opened = calendarSheet.opened = false
   }
 
   // ---- reading ------------------------------------------------------------
@@ -207,18 +232,15 @@ Item {
     return long ? name : String(name).toUpperCase()
   }
 
-  // ---- moving about -------------------------------------------------------
-
-  function step(delta) {
-    if (page === "month") {
-      var d = new Date(anchor)
-      anchor = Model.dayStart(new Date(d.getFullYear(), d.getMonth() + delta, 1, 12).getTime())
-    } else {
-      anchor = Model.addDays(anchor, (page === "day" ? 1 : 7) * delta)
-    }
+  // When an occurrence is: "Tomorrow, 09:15–10:00", "Thu 7 Jan", "No day".
+  function when(o) {
+    if (o.item.kind === "task" && o.item.due === null) return "No day"
+    var day = Model.dayStart(o.start)
+    var name = day === today ? "Today" : day === Model.addDays(today, 1) ? "Tomorrow"
+      : Qt.formatDate(new Date(day), new Date(day).getFullYear() === new Date(today).getFullYear() ? "ddd d MMM" : "ddd d MMM yyyy")
+    if (o.item.kind === "task") return name + (o.item.dueTime ? ", " + clock(o.start) : "")
+    return name + (o.item.allDay ? "" : ", " + clock(o.start) + "–" + clock(o.end))
   }
-
-  // ---- calendars ----------------------------------------------------------
 
   function colorOf(item) {
     return store ? store.colorOf(item.calendar) : Commons.Color.accent
@@ -234,9 +256,40 @@ Item {
     return c ? c.name : ""
   }
 
-  function toggleSidebar() {
-    sidebarWanted = !sidebar
-    sidebarAsked = true
+  // ---- moving about -------------------------------------------------------
+
+  function step(delta) {
+    if (page === "month") {
+      var d = new Date(anchor)
+      anchor = Model.dayStart(new Date(d.getFullYear(), d.getMonth() + delta, 1, 12).getTime())
+    } else {
+      anchor = Model.addDays(anchor, (page === "day" ? 1 : 7) * delta)
+    }
+  }
+
+  function showToday() {
+    anchor = today
+  }
+
+  function showDay(day, pageWanted) {
+    anchor = day
+    page = pageWanted
+  }
+
+  // A result of the search: its day, in the day or the week, and it open.
+  function showResult(o) {
+    query = ""
+    if (o.start > 0) showDay(Model.dayStart(o.start), page === "month" ? "week" : page)
+    focusKeys()
+    openItem(o)
+  }
+
+  function showFirst() {
+    if (results.found.length) showResult(results.found[0])
+  }
+
+  function reveal(box) {
+    if (viewLoader.item && viewLoader.item.reveal) viewLoader.item.reveal(box)
   }
 
   function addAccount() {
@@ -251,36 +304,20 @@ Item {
     calendarSheet.edit(entry)
   }
 
-  // ---- searching ----------------------------------------------------------
-
-  // A result: its day, in the day or the week, and the item open.
-  function showResult(o) {
-    query = ""
-    if (o.start > 0) {
-      anchor = Model.dayStart(o.start)
-      if (page === "month") page = "week"
-    }
-    focusKeys()
-    openItem(o)
-  }
-
-  function showDay(day, pageWanted) {
-    anchor = day
-    page = pageWanted
-  }
-
   // ---- dragging -----------------------------------------------------------
 
-  function beginDrag(occ, source, grab, day, before) {
+  function beginDrag(occ, source, grab, day) {
     if (dragging || !store || !store.loaded || occ.item.readOnly) return
     dragOcc = occ
     dragSource = source
     dragGrab = grab
     dragSize = Qt.size(source.width, source.height)
     dragDay = day || 0
-    dragBefore = before || 0
+    dragBefore = !occ.item.allDay && occ.start < dragDay ? Math.round((dragDay - occ.start) / Model.MINUTE) : 0
     dragPoint = source.mapToItem(keys, grab.x, grab.y)
     dragging = true
+    // Out of the way of the days it is dragged to.
+    drawer = ""
     proxy.Drag.active = true
   }
 
@@ -300,10 +337,6 @@ Item {
     finishDrag()
     if (where) applyDrop(occ, fromDay, where)
   }
-
-  // The item whose drag Esc called off: its press goes on, and must neither
-  // take it up again nor open it when let go.
-  property var refused: null
 
   function cancelDrag() {
     if (!dragging) return
@@ -364,14 +397,14 @@ Item {
   }
 
   function newEvent(start, end, allDay) {
+    drawer = ""
     editor.create("event", start, end, allDay)
   }
 
   // The next hour today, in this week or month; nine on the day on screen.
   function newEventNow() {
     var inView = today >= rangeFrom && today < rangeTo
-    var start = inView ? Model.atMinutes(today, (new Date(now).getHours() + 1) * 60) : Model.atMinutes(anchor, 9 * 60)
-    if (Model.dayStart(start) !== (inView ? today : anchor)) start = Model.atMinutes(inView ? today : anchor, 23 * 60)
+    var start = Model.atMinutes(inView ? today : anchor, inView ? Math.min(23, new Date(now).getHours() + 1) * 60 : 9 * 60)
     newEvent(start, start + Model.HOUR, false)
   }
 
@@ -395,17 +428,11 @@ Item {
     var to = fields.calendar
     delete fields.calendar
     var from = o.item.calendar
-    var move = function () { if (to !== undefined && to !== from) root.store.moveItem(o.uid, from, to) }
-    if (Object.keys(fields).length === 0) {
-      move()
-      return
-    }
-    if (kind === "task") {
-      store.updateTask(o.uid, fields, from)
-      move()
-    } else {
-      changeEvent(o, fields, move)
-    }
+    var move = function () { if (to !== undefined) root.store.moveItem(o.uid, from, to) }
+    if (Object.keys(fields).length === 0) return move()
+    if (kind === "event") return changeEvent(o, fields, move)
+    store.updateTask(o.uid, fields, from)
+    move()
   }
 
   function deleteItem(o) {
@@ -419,25 +446,17 @@ Item {
   // One time of a repeating event, or all of them: asked, unless the change
   // is to how it repeats, which is the series'. <then>, once it is made.
   function changeEvent(o, fields, then) {
-    if (!o.recurring || fields.repeat !== undefined) {
-      applyChange(o, fields, "all", then)
-      return
-    }
+    if (!o.recurring || fields.repeat !== undefined) return applyChange(o, fields, "all", then)
     // A rule another program set (the 15th of each month, until June), or
     // times listed one by one, are not ones this calendar moves, so a new
     // time is for this time of it only.
-    var series = seriesOf(o)
+    var series = store.items.filter(function (i) {
+      return i.uid === o.uid && i.calendar === o.item.calendar && i.recurrenceId === null && (i.rrule !== null || i.rdates.length > 0)
+    })[0]
     var moved = (fields.start !== undefined && fields.start !== o.start) || (fields.allDay !== undefined && fields.allDay !== o.item.allDay)
-    var fixed = moved && series !== null && (series.rdates.length > 0 || Model.repeatPreset(series.rrule, series.start) === "custom")
+    var fixed = moved && series !== undefined && (series.rdates.length > 0 || Model.repeatPreset(series.rrule, series.start) === "custom")
     askScope(false, function (which) { root.applyChange(o, fields, which, then) }, fixed)
-  }
-
-  // The event an occurrence is a time of, with its rule.
-  function seriesOf(o) {
-    var list = store ? store.items : []
-    for (var i = 0; i < list.length; i++)
-      if (list[i].uid === o.uid && list[i].calendar === o.item.calendar && list[i].recurrenceId === null && (list[i].rrule !== null || list[i].rdates.length > 0)) return list[i]
-    return null
+    scopeEditing = then !== undefined
   }
 
   function applyChange(o, fields, which, then) {
@@ -446,9 +465,13 @@ Item {
   }
 
   property var scopeAction: null
+  // Asked for what the editor was saving: taken back, it opens again as it
+  // was, with all that was typed.
+  property bool scopeEditing: false
 
   function askScope(deleting, action, thisOnly) {
     scopeAction = action
+    scopeEditing = false
     scope.deleting = deleting
     scope.thisOnly = thisOnly === true
     scope.opened = true
@@ -458,19 +481,40 @@ Item {
     var action = scopeAction
     scopeAction = null
     scope.opened = false
-    focusKeys()
     if (action && which) action(which)
+    else if (scopeEditing) editor.opened = true
   }
 
   // ---- window -------------------------------------------------------------
+
+  function press(event) {
+    var text = event.text.toLowerCase()
+    var chord = event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)
+    if (event.key === Qt.Key_Escape) {
+      if (dragging) cancelDrag()
+      else if (drawer !== "") drawer = ""
+      else if (query !== "") query = ""
+      else requestClose()
+    } else if ((event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) || (text === "/" && !chord)) header.search()
+    else if (chord) return false
+    else if (event.key === Qt.Key_Left || event.key === Qt.Key_PageUp || text === "h") step(-1)
+    else if (event.key === Qt.Key_Right || event.key === Qt.Key_PageDown || text === "l") step(1)
+    else if (text === "t") showToday()
+    else if (text === "w") page = "week"
+    else if (text === "d") page = "day"
+    else if (text === "m") page = "month"
+    else if (text === "n") newEventNow()
+    else return false
+    return true
+  }
 
   FloatingWindow {
     id: window
     title: "Calendar"
     color: Commons.Color.background
-    implicitWidth: Math.min(Style.space(root.sidebar ? 1240 : 1080), root.room.width)
-    implicitHeight: Math.min(Style.space(720), root.room.height)
-    minimumSize: Qt.size(Math.min(Style.space(760), root.room.width), Math.min(Style.space(520), root.room.height))
+    implicitWidth: Math.min(Style.space(root.sidebarDue ? 1240 : 1080), root.screenRoom.width)
+    implicitHeight: Math.min(Style.space(720), root.screenRoom.height)
+    minimumSize: Qt.size(Math.min(Style.space(480), root.screenRoom.width), Math.min(Style.space(440), root.screenRoom.height))
 
     onVisibleChanged: {
       if (visible) return
@@ -483,206 +527,94 @@ Item {
       id: keys
       anchors.fill: parent
       focus: true
+      Keys.onPressed: function (event) { event.accepted = root.press(event) }
 
       Item {
         id: keyTarget
         focus: true
       }
 
-      Keys.onPressed: function (event) {
-        var text = event.text.toLowerCase()
-        if (event.key === Qt.Key_Escape) {
-          if (root.dragging) root.cancelDrag()
-          else if (root.query !== "") root.query = ""
-          else root.requestClose()
-        } else if ((event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) || (text === "/" && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier)))) {
-          search.forceActiveFocus()
-        } else if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) {
-          return
-        } else if (event.key === Qt.Key_Left || event.key === Qt.Key_PageUp || text === "h") {
-          root.step(-1)
-        } else if (event.key === Qt.Key_Right || event.key === Qt.Key_PageDown || text === "l") {
-          root.step(1)
-        } else if (text === "t") {
-          root.anchor = root.today
-        } else if (text === "w") {
-          root.page = "week"
-        } else if (text === "d") {
-          root.page = "day"
-        } else if (text === "m") {
-          root.page = "month"
-        } else if (text === "n") {
-          root.newEventNow()
-        } else {
-          return
-        }
-        event.accepted = true
-      }
-
-      // ---- header -------------------------------------------------------
-      Item {
+      Header {
         id: header
         width: parent.width
-        height: Style.space(56)
-
-        Row {
-          anchors.left: parent.left
-          anchors.leftMargin: Style.space(16)
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(6)
-
-          Button {
-            iconText: "󰃱"
-            lit: root.sidebar
-            tooltipText: "Calendars"
-            onClicked: root.toggleSidebar()
-          }
-          Button {
-            text: "Today"
-            bordered: true
-            tooltipText: "T"
-            onClicked: root.anchor = root.today
-          }
-          Button {
-            iconText: "󰅁"
-            tooltipText: "Previous " + root.page
-            onClicked: root.step(-1)
-          }
-          Button {
-            iconText: "󰅂"
-            tooltipText: "Next " + root.page
-            onClicked: root.step(1)
-          }
-          Text {
-            anchors.verticalCenter: parent.verticalCenter
-            leftPadding: Style.space(8)
-            text: root.title
-            color: Commons.Color.foreground
-            font.family: Style.font.family
-            font.pixelSize: Style.font.heading
-            font.bold: true
-            textFormat: Text.PlainText
-          }
-        }
-
-        Row {
-          anchors.right: parent.right
-          anchors.rightMargin: Style.space(16)
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(10)
-
-          TextField {
-            id: search
-            anchors.verticalCenter: parent.verticalCenter
-            width: Style.space(190)
-            placeholderText: "Search"
-            text: root.query
-            onTextEdited: root.query = text
-            onAccepted: {
-              var found = results.found
-              if (found.length) root.showResult(found[0])
-            }
-            Keys.onEscapePressed: function (event) {
-              root.query = ""
-              root.focusKeys()
-              event.accepted = true
-            }
-          }
-          ButtonGroup {
-            anchors.verticalCenter: parent.verticalCenter
-            options: [{ value: "day", label: "Day" }, { value: "week", label: "Week" }, { value: "month", label: "Month" }]
-            value: root.page
-            tabStop: false
-            onChanged: function (value) { root.page = value }
-          }
-          Button {
-            anchors.verticalCenter: parent.verticalCenter
-            iconText: "󰐕"
-            text: "New"
-            bordered: true
-            tooltipText: "N"
-            onClicked: root.newEventNow()
-          }
-        }
+        calendar: root
       }
-
-      Rectangle {
-        id: headerRule
+      Rule {
+        id: rule
         anchors.top: header.bottom
         width: parent.width
-        height: 1
-        color: Qt.alpha(Commons.Color.foreground, 0.08)
       }
 
-      // ---- the calendars, the day, week or month, and the tasks ---------
-      CalendarList {
-        id: sidebarList
-        visible: root.sidebar
-        anchors.top: headerRule.bottom
+      Item {
+        id: under
+        anchors.top: rule.bottom
         anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        width: root.sidebar ? Style.space(210) : 0
-        calendar: root
-      }
+        width: parent.width
+        clip: true
 
-      Rectangle {
-        visible: root.sidebar
-        anchors.top: headerRule.bottom
-        anchors.bottom: parent.bottom
-        anchors.left: sidebarList.right
-        width: 1
-        color: Qt.alpha(Commons.Color.foreground, 0.08)
-      }
+        Loader {
+          id: viewLoader
+          x: side.taken
+          width: parent.width - side.taken - tasks.taken
+          height: parent.height
+          active: window.visible
+          sourceComponent: root.page === "month" ? monthView : weekView
+        }
 
-      Loader {
-        id: viewLoader
-        anchors.top: headerRule.bottom
-        anchors.left: sidebarList.right
-        anchors.right: tasks.left
-        anchors.bottom: parent.bottom
-        anchors.rightMargin: 1
-        anchors.leftMargin: root.sidebar ? 1 : (root.page === "month" ? Style.space(8) : 0)
-        active: window.visible
-        sourceComponent: root.page === "month" ? monthView : weekView
-      }
+        Component {
+          id: weekView
+          WeekView { calendar: root }
+        }
+        Component {
+          id: monthView
+          MonthView { calendar: root }
+        }
 
-      Component {
-        id: weekView
-        WeekView { calendar: root }
-      }
+        SearchResults {
+          id: results
+          visible: root.query.trim() !== ""
+          x: side.taken
+          width: parent.width - x
+          height: parent.height
+          z: 10
+          calendar: root
+          query: root.query
+        }
 
-      Component {
-        id: monthView
-        MonthView { calendar: root }
-      }
+        // Under a pane that is over the calendar.
+        Rectangle {
+          anchors.fill: parent
+          z: 14
+          visible: opacity > 0
+          opacity: root.drawer === "" ? 0 : 1
+          color: Qt.alpha(Commons.Color.background, 0.7)
+          Behavior on opacity { NumberAnimation { duration: Style.motion.quick } }
+          MouseArea {
+            anchors.fill: parent
+            onClicked: root.drawer = ""
+            onWheel: function (wheel) { wheel.accepted = true }
+          }
+        }
 
-      Rectangle {
-        anchors.top: headerRule.bottom
-        anchors.bottom: parent.bottom
-        anchors.right: tasks.left
-        width: 1
-        color: Qt.alpha(Commons.Color.foreground, 0.08)
-      }
-
-      TaskList {
-        id: tasks
-        anchors.top: headerRule.bottom
-        anchors.bottom: parent.bottom
-        anchors.right: parent.right
-        width: Style.space(250)
-        calendar: root
-      }
-
-      SearchResults {
-        id: results
-        visible: root.query.trim() !== ""
-        anchors.top: headerRule.bottom
-        anchors.left: viewLoader.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        z: 10
-        calendar: root
-        query: root.query
+        SidePane {
+          id: side
+          calendar: root
+          width: Math.min(root.sideWidth, parent.width - Style.space(40))
+          height: parent.height
+          shown: root.sidebar
+          over: !root.sidebarFits
+          CalendarList { anchors.fill: parent; calendar: root }
+        }
+        SidePane {
+          id: tasks
+          calendar: root
+          atRight: true
+          width: Math.min(root.tasksWidth, parent.width - Style.space(40))
+          height: parent.height
+          shown: root.tasksShown
+          over: !root.tasksFit
+          TaskList { anchors.fill: parent; calendar: root }
+        }
       }
 
       // What is being dragged, under the pointer.
@@ -695,86 +627,76 @@ Item {
         height: root.dragSize.height
         z: 30
         radius: Style.smallRadius
-        color: Qt.alpha(root.dragOcc ? root.colorOf(root.dragOcc.item) : Commons.Color.accent, 0.4)
-        border.width: 1
-        border.color: root.dragOcc ? root.colorOf(root.dragOcc.item) : Commons.Color.accent
+        color: Qt.alpha(tint, 0.4)
+        border.width: Style.spacing.hairline
+        border.color: tint
         Drag.keys: ["nova-calendar"]
         Drag.hotSpot: root.dragGrab
+        readonly property color tint: root.dragOcc ? root.colorOf(root.dragOcc.item) : Commons.Color.accent
 
-        Text {
-          x: Style.space(6)
+        Words {
+          x: Style.space(8)
           y: Style.space(3)
-          width: parent.width - Style.space(10)
-          text: root.dragOcc ? (root.dragOcc.item.title || (root.dragOcc.item.kind === "task" ? "Task" : "Event")) : ""
-          color: Commons.Color.foreground
-          font.family: Style.font.family
+          width: parent.width - x - Style.space(4)
+          text: root.dragOcc ? root.dragOcc.item.title || (root.dragOcc.item.kind === "task" ? "Task" : "Event") : ""
           font.pixelSize: Style.font.caption
           font.bold: true
-          elide: Text.ElideRight
-          textFormat: Text.PlainText
         }
       }
 
       Editor {
         id: editor
         calendar: root
-        onOpenedChanged: if (!opened && !scope.opened) Qt.callLater(root.focusKeys)
+        onOpenedChanged: Qt.callLater(root.sheetClosed)
       }
-
       AccountSheet {
         id: accountSheet
         calendar: root
-        onOpenedChanged: if (!opened) Qt.callLater(root.focusKeys)
+        onOpenedChanged: Qt.callLater(root.sheetClosed)
       }
-
       CalendarSheet {
         id: calendarSheet
         calendar: root
-        onOpenedChanged: if (!opened) Qt.callLater(root.focusKeys)
+        onOpenedChanged: Qt.callLater(root.sheetClosed)
       }
 
       // This time of a repeating event, or every time?
-      Sheet {
+      Card {
         id: scope
         property bool deleting: false
         property bool thisOnly: false
+        title: deleting ? "Delete a Repeating Event" : "Change a Repeating Event"
         cardWidth: Style.space(400)
+        onOpenedChanged: Qt.callLater(root.sheetClosed)
         onCanceled: root.answerScope("")
+        Keys.onReturnPressed: root.answerScope("this")
+        Keys.onEnterPressed: root.answerScope("this")
 
-        Text {
-          textFormat: Text.PlainText
-          width: parent.width
-          text: scope.deleting ? "Delete a Repeating Event" : "Change a Repeating Event"
-          color: Commons.Color.foreground
-          font.family: Style.font.family
-          font.pixelSize: Style.font.heading
-          font.bold: true
-        }
-        Text {
-          textFormat: Text.PlainText
+        Words {
           width: parent.width
           text: scope.thisOnly ? "It repeats as another program set it, so only this time can move."
             : scope.deleting ? "Delete only this time, or every time it repeats?" : "Change only this time, or every time it repeats?"
-          color: Commons.Color.foreground
-          font.family: Style.font.family
-          font.pixelSize: Style.font.body
           wrapMode: Text.Wrap
         }
-        Row {
+
+        buttons: Row {
           anchors.right: parent.right
           spacing: Style.space(8)
           Button {
+            tabStop: true
             text: "Cancel"
             bordered: true
             onClicked: root.answerScope("")
           }
           Button {
             visible: !scope.thisOnly
+            tabStop: true
             text: "All Events"
             bordered: true
             onClicked: root.answerScope("all")
           }
           Button {
+            tabStop: true
             text: "This Event"
             bordered: true
             selected: true

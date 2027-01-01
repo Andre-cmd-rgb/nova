@@ -3,9 +3,9 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// A calendar's name and colour, one of the theme's; a subscription is also
-// ended here.
-Sheet {
+// A calendar's name and its colour, one of the theme's; a subscription is
+// also ended here.
+Card {
   id: sheet
 
   required property var calendar
@@ -13,9 +13,10 @@ Sheet {
   readonly property var store: calendar.store
   property var entry: null
   readonly property var current: entry && store ? store.entry(entry.id) || entry : entry
+  readonly property bool subscribed: current !== null && current.kind === "subscription"
   property bool confirming: false
-  readonly property var colors: ["accent", "red", "orange", "yellow", "green", "cyan", "blue", "magenta"]
 
+  title: subscribed ? "Subscription" : "Calendar"
   cardWidth: Style.space(420)
   onCanceled: done()
 
@@ -36,103 +37,71 @@ Sheet {
   Keys.onReturnPressed: done()
   Keys.onEnterPressed: done()
 
-  Text {
-    textFormat: Text.PlainText
-    width: parent.width
-    text: sheet.current ? (sheet.current.kind === "subscription" ? "Subscription" : "Calendar") : ""
-    color: Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.heading
-    font.bold: true
-  }
-
-  Row {
-    spacing: Style.space(8)
-    Text {
-      width: Style.space(70)
-      anchors.verticalCenter: parent.verticalCenter
-      text: "Name"
-      color: Commons.Color.mutedText
-      font.family: Style.font.family
-      font.pixelSize: Style.font.bodySmall
-    }
+  Field {
+    label: "Name"
     TextField {
       id: name
-      width: Style.space(280)
+      width: parent.width
+      height: Style.space(32)
+      Accessible.name: "Name"
     }
   }
 
-  Row {
-    spacing: Style.space(8)
-    height: Style.space(30)
-    Text {
-      width: Style.space(70)
-      anchors.verticalCenter: parent.verticalCenter
-      text: "Colour"
-      color: Commons.Color.mutedText
-      font.family: Style.font.family
-      font.pixelSize: Style.font.bodySmall
-    }
+  Field {
+    label: "Colour"
     Repeater {
-      model: sheet.colors
+      model: ["accent", "red", "orange", "yellow", "green", "cyan", "blue", "magenta"]
 
-      Rectangle {
+      Line {
+        id: swatch
         required property string modelData
         readonly property bool chosen: sheet.current !== null && sheet.current.color === modelData
-        anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(24)
+        width: Style.space(28)
         height: width
         radius: width / 2
-        color: Commons.Color.hue(modelData)
-        border.width: chosen ? Style.space(2) : 0
-        border.color: Commons.Color.foreground
+        name: modelData
+        Accessible.role: Accessible.RadioButton
+        Accessible.checked: chosen
+        onClicked: sheet.store.setCalendar(sheet.current.id, "color", modelData)
+
         Rectangle {
           anchors.centerIn: parent
-          visible: parent.chosen
-          width: parent.width - Style.space(8)
+          width: Style.space(20)
           height: width
           radius: width / 2
-          color: "transparent"
-          border.width: Style.space(2)
-          border.color: Commons.Color.background
-        }
-        MouseArea {
-          anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
-          onClicked: sheet.store.setCalendar(sheet.current.id, "color", parent.modelData)
+          color: Commons.Color.hue(swatch.modelData)
+          Words {
+            anchors.centerIn: parent
+            visible: swatch.chosen
+            text: "󰄬"
+            color: Commons.Color.background
+          }
         }
       }
     }
   }
 
-  Text {
-    readonly property string words: sheet.current && sheet.current.kind === "subscription" && sheet.store ? sheet.store.stateWords(sheet.current.id) : ""
-    visible: words !== "" || (sheet.current !== null && sheet.current.kind === "subscription")
+  Words {
+    readonly property string words: sheet.subscribed && sheet.store ? sheet.store.stateWords(sheet.current.id) : ""
+    visible: sheet.subscribed
     width: parent.width
-    text: words !== "" ? words : (sheet.current && sheet.current.host ? sheet.current.host : "")
-    color: words !== "" ? Commons.Color.urgent : Commons.Color.mutedText
-    font.family: Style.font.family
+    text: words || (sheet.current ? sheet.current.host || "" : "")
+    color: words ? Commons.Color.urgent : Commons.Color.mutedText
     font.pixelSize: Style.font.bodySmall
     wrapMode: Text.Wrap
-    textFormat: Text.PlainText
   }
 
-  Text {
+  Words {
     visible: sheet.confirming
     width: parent.width
     text: "End this subscription?"
-    color: Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.body
+    wrapMode: Text.Wrap
   }
 
-  Item {
-    width: parent.width
-    height: doneButton.implicitHeight
-
+  buttons: [
     Button {
-      visible: sheet.current !== null && sheet.current.kind === "subscription"
-      anchors.left: parent.left
+      visible: sheet.subscribed
+      tabStop: true
       text: sheet.confirming ? "Unsubscribe" : "Unsubscribe…"
       foreground: Commons.Color.urgent
       bordered: true
@@ -145,24 +114,14 @@ Sheet {
         sheet.store.remove(sheet.current.id)
         sheet.opened = false
       }
-    }
-    Row {
+    },
+    Button {
       anchors.right: parent.right
-      spacing: Style.space(8)
-      Button {
-        visible: sheet.confirming
-        text: "Cancel"
-        bordered: true
-        onClicked: sheet.confirming = false
-      }
-      Button {
-        id: doneButton
-        visible: !sheet.confirming
-        text: "Done"
-        bordered: true
-        selected: true
-        onClicked: sheet.done()
-      }
+      tabStop: true
+      text: sheet.confirming ? "Cancel" : "Done"
+      bordered: true
+      selected: !sheet.confirming
+      onClicked: sheet.confirming ? sheet.confirming = false : sheet.done()
     }
-  }
+  ]
 }

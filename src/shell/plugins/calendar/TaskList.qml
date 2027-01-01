@@ -1,12 +1,11 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// Beside the calendar: the tasks it has no day for, and those left undone
-// from days gone by. One is dragged from here onto a day or a time; a task
-// dragged here has its day taken away.
+// The tasks the calendar has no day for, and those left undone from days
+// gone by. One is dragged from here onto a day or a time; a task dragged here
+// has its day taken away.
 DropArea {
   id: list
 
@@ -20,69 +19,50 @@ DropArea {
   onDropped: function (drop) { calendar.dropAt("undated", 0, 0) }
 
   function occOf(task) {
-    return { item: task, uid: task.uid, start: task.due === null ? 0 : task.due, end: task.due === null ? 0 : task.due, instance: task.due === null ? 0 : task.due, recurring: false }
-  }
-
-  function addTyped() {
-    var title = field.text.trim()
-    if (title === "") return
-    calendar.store.addTask({ title: title, due: null, calendar: calendar.calendarFor("task") })
-    field.text = ""
+    var due = task.due === null ? 0 : task.due
+    return { item: task, uid: task.uid, start: due, end: due, instance: due, recurring: false }
   }
 
   Rectangle {
     anchors.fill: parent
-    color: list.containsDrag && list.calendar.dragOcc && list.calendar.dragOcc.item.kind === "task" ? Style.hoverFill : Qt.alpha(Commons.Color.foreground, 0.03)
+    color: list.containsDrag && list.calendar.dragOcc && list.calendar.dragOcc.item.kind === "task" ? Style.hoverFill : "transparent"
   }
 
-  component Heading: Text {
-    textFormat: Text.PlainText
-    width: parent.width
-    topPadding: Style.space(10)
-    bottomPadding: Style.space(4)
-    color: Commons.Color.mutedText
-    font.family: Style.font.family
-    font.pixelSize: Style.font.caption
-    font.letterSpacing: Style.font.capsSpacing
+  Words {
+    id: heading
+    x: Style.space(12)
+    y: Style.space(12)
+    text: "Tasks"
+    font.pixelSize: Style.font.heading
     font.bold: true
   }
 
-  Column {
-    id: top
+  TextField {
+    id: field
+    anchors.top: heading.bottom
+    anchors.topMargin: Style.space(8)
     x: Style.space(12)
-    y: Style.space(14)
-    width: parent.width - Style.space(24)
-    spacing: Style.space(8)
-
-    Text {
-      text: "Tasks"
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.heading
-      font.bold: true
+    width: parent.width - 2 * x
+    placeholderText: "Add a task"
+    Accessible.name: placeholderText
+    onAccepted: {
+      var title = text.trim()
+      if (title) list.calendar.store.addTask({ title: title, due: null, calendar: list.calendar.calendarFor("task") })
+      text = ""
     }
-
-    TextField {
-      id: field
-      width: parent.width
-      placeholderText: "Add a task"
-      font.family: Style.font.family
-      font.pixelSize: Style.font.body
-      onAccepted: list.addTyped()
-      Keys.onEscapePressed: function (event) {
-        text = ""
-        list.calendar.focusKeys()
-        event.accepted = true
-      }
+    Keys.onEscapePressed: {
+      text = ""
+      list.calendar.focusKeys()
     }
   }
 
   Flickable {
     id: scroll
-    anchors.top: top.bottom
+    anchors.top: field.bottom
+    anchors.topMargin: Style.space(8)
     anchors.bottom: parent.bottom
-    x: top.x
-    width: top.width
+    x: Style.space(8)
+    width: parent.width - 2 * x
     contentHeight: rows.implicitHeight + Style.space(12)
     boundsBehavior: Flickable.StopAtBounds
     clip: true
@@ -90,45 +70,36 @@ DropArea {
     Column {
       id: rows
       width: parent.width
-      spacing: Style.space(2)
 
-      Heading {
-        visible: list.overdue.length > 0
-        text: "OVERDUE"
-      }
       Repeater {
-        model: list.overdue
+        model: [{ heading: "OVERDUE", tasks: list.overdue }, { heading: "NO DAY", tasks: list.undated }]
 
-        Chip {
+        Column {
+          id: group
           required property var modelData
-          occ: list.occOf(modelData)
-          calendar: list.calendar
-          day: Model.dayStart(modelData.due)
-          lead: Qt.formatDate(new Date(modelData.due), "d MMM")
-        }
-      }
+          visible: modelData.tasks.length > 0
+          width: rows.width
+          bottomPadding: Style.space(8)
 
-      Heading {
-        text: "NO DAY"
-      }
-      Repeater {
-        model: list.undated
+          PanelSectionHeader {
+            x: Style.space(6)
+            height: Style.space(24)
+            verticalAlignment: Text.AlignVCenter
+            text: group.modelData.heading
+          }
+          Repeater {
+            model: group.modelData.tasks
 
-        Chip {
-          required property var modelData
-          occ: list.occOf(modelData)
-          calendar: list.calendar
+            Chip {
+              required property var modelData
+              occ: list.occOf(modelData)
+              calendar: list.calendar
+              day: modelData.due === null ? 0 : Model.dayStart(modelData.due)
+              note: modelData.due === null ? "" : Qt.formatDate(new Date(modelData.due), "d MMM")
+              height: Style.space(24)
+            }
+          }
         }
-      }
-      Text {
-        visible: list.undated.length === 0
-        width: parent.width
-        topPadding: Style.space(2)
-        text: "Tasks for no day in particular, or dragged here off one."
-        color: Commons.Color.mutedText
-        font.family: Style.font.family
-        font.pixelSize: Style.font.caption
-        wrapMode: Text.Wrap
       }
     }
   }
