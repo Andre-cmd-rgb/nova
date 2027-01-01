@@ -72,7 +72,7 @@ fake_icons() {
   render tokyo-night
   DCONF_PROFILE=/nova/ apply
   [ "$(in_home)" = $'.config/ghostty/config\n.config/gtk-4.0/gtk.css' ]
-  [ "$(sort "$state/home.list")" = "$(printf 'added %s\n' "$HOME/.config/dconf/nova" "$HOME/.config/ghostty/config" "$HOME/.config/gtk-4.0/gtk.css")" ]
+  [ "$(nova-home list | sort)" = "$(printf 'added %s\n' "$HOME/.config/dconf/nova" "$HOME/.config/ghostty/config" "$HOME/.config/gtk-4.0/gtk.css")" ]
 }
 
 @test "GTK's settings are left alone outside Nova's own database" {
@@ -226,7 +226,7 @@ fake_icons() {
   render tokyo-night
   apply terminals
   python3 -c 'import sys, tomllib; general = tomllib.load(open(sys.argv[1], "rb"))["general"]; assert len(general["import"]) == 1 and general["live_config_reload"]' "$file"
-  rm "$state/home.list"
+  nova-home restore "$file"
   write_file "$file" $'[general]\nimport = ["mine.toml"]\n'
   apply terminals
   [ "$(cat "$file")" = $'[general]\nimport = ["mine.toml"]' ]

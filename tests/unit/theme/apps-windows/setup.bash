@@ -13,26 +13,7 @@ look_home() {
   live=$XDG_RUNTIME_DIR/nova/look
   mkdir -p "$theme" "$look" "$XDG_CONFIG_HOME" "$XDG_RUNTIME_DIR/nova" "$SCRATCH/bin"
   ln -sfn "$look" "$live"
-  export PATH=$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$PATH
-  export PATH=$PATH:$REPO_ROOT/src/install/bin
-  command -v nova-home >/dev/null || home_keeper
-}
-
-# What nova-home does for this (src/install/bin/nova-home), where it is not built yet.
-home_keeper() {
-  cat >"$SCRATCH/bin/nova-home" <<'NOVA_HOME'
-#!/bin/bash
-list=$XDG_STATE_HOME/nova/home.list
-case $1 in
-  list) cat "$list" 2>/dev/null || true ;;
-  adopt | put)
-    [[ -e $2 ]] && echo "changed $2" >>"$list" || echo "added $2" >>"$list"
-    mkdir -p "${2%/*}"
-    [[ $1 == adopt ]] || { cat >"$2.new" && mv "$2.new" "$2"; }
-    ;;
-esac
-NOVA_HOME
-  chmod +x "$SCRATCH/bin/nova-home"
+  export PATH=$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$REPO_ROOT/src/install/bin:$PATH
 }
 
 # The theme's folder, rendered by Nova's engine.

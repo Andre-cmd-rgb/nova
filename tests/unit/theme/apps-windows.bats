@@ -22,7 +22,6 @@ share() { # picture third colour
 }
 
 @test "GTK 4, GTK 3 and Qt windows take a theme, and the next one while open" {
-  sudo pacman -Syu --noconfirm --needed python-gobject libadwaita adw-gtk-theme papirus-icon-theme python-pyqt6 plasma-integration breeze foot alacritty kitty ghostty konsole dolphin nautilus >/dev/null 2>&1 # TEMPORARY
   local missing
   missing=$(pacman -T sway grim imagemagick python-gobject libadwaita adw-gtk-theme papirus-icon-theme python-pyqt6 plasma-integration breeze || true)
   # Until CI's container has them all (ci/image/packages).
@@ -37,5 +36,5 @@ share() { # picture third colour
     (($(share "$shots/catppuccin-latte.png" "$window" "$light") > 40))
   done
   # What is said of a file of Nova's that an app does not understand.
-  fails grep -iE 'gtk\.css|gtk-4\.0\.css|theme pars|kdeglobals|index\.theme|deprecated|invalid (section|option|value)|config.*error|hard to read' "$shots/said.txt"
+  fails grep -iE 'gtk\.css|gtk-4\.0\.css|theme pars|kdeglobals|index\.theme|deprecated|invalid (section|option|value)|config(uration)? (error|key)|hard to read' "$shots/said.txt"
 }
