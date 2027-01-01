@@ -59,6 +59,9 @@ Column {
     return library && icon ? library.iconSource(icon) : ""
   }
 
+  // Kept until it is done, when the page is left (README.md).
+  readonly property bool changing: changer.running || changes.length > 0
+
   // One at a time; the listing is read again after the last.
   function change(words, shown) {
     failure = ""

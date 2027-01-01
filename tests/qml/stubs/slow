@@ -1,0 +1,7 @@
+#!/bin/sh
+# A command that takes its time: it notes its call in $HOME/stub-calls, as
+# `record` does, only as it ends. One stopped half way leaves no word.
+sleep 0.5
+line=$(basename "$0")
+for word in "$@"; do line="$line $word"; done
+printf '%s\n' "$line" >>"$HOME/stub-calls"

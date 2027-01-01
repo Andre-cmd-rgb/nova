@@ -39,6 +39,9 @@ read them in `Component.onCompleted`:
 | `width` | |
 
 Of a view's signals Settings hears three: `discoveryStarted()`, and the
+A view that runs a change itself says so with `readonly property bool changing`:
+left or closed meanwhile, it is destroyed once that is false.
+
 Bluetooth scan stops once the page is gone; `finished()`, and the page is read
 again; `checking()`, and the page's `FirmwareView` looks for updates too.
 

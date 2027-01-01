@@ -130,6 +130,9 @@ Item {
   // ---- opening and closing
 
   property bool closingFromHost: false
+  // Closed with a change still to make, it stays until that is made
+  // (services/Panels.qml).
+  readonly property bool busy: settingsState.busy || shown.leaving.length > 0
 
   // Opens on the page asked for, or the first: never on the one shown last.
   function open(payloadJson) {
@@ -145,10 +148,10 @@ Item {
     // is opened anew here.
     if (window.visible && elsewhere()) close()
     if (!window.visible) measure()
+    away = false
     page = nearest(asked.page)
     args = asked
     window.visible = true
-    left = false
     settingsState.load()
     Qt.callLater(() => keys.forceActiveFocus())
   }

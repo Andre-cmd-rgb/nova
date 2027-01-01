@@ -58,6 +58,9 @@ Column {
     if (keys.activeFocus && recorder) recorder.forceActiveFocus()
   }
 
+  // Kept until it is done, when the page is left (README.md).
+  readonly property bool changing: changer.running
+
   // `nova shortcuts` with each of <commands>, one after another until one
   // fails; <undo> is run then.
   function change(id, commands, undo) {
