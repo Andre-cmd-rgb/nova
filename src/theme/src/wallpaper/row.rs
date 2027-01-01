@@ -1,85 +1,29 @@
-//! The row of glass capsules each of Nova's wallpapers is (see wallpaper.rs):
-//! each design's layout and light (`layout`), where its capsules are
-//! (`caps`), and the picture.
+//! The row of glass capsules (see wallpaper.rs): where they are (`caps`), and
+//! the picture.
 //!
 //! In units of the design's height, from the picture's middle, x to the
 //! right and y down.
 
 use super::*;
 
-/// A design's layout and light.
-pub(super) struct Layout {
-    count: usize,
-    /// The capsules' width and height, before `grow`.
-    width: f32,
-    height: f32,
-    /// From one capsule's edge to the next one's: less than none overlaps.
-    gap: f32,
-    /// Each capsule's place up or down, by its place along the row (0 to 1).
-    stagger: fn(f32) -> f32,
-    /// The last capsule's size over the first's, the rest in between: a
-    /// row seen a little from one end.
-    grow: f32,
-    /// The back face's offset from the front one, in radii: the side of the
-    /// slab that shows.
-    pub(super) wall: Point,
-    /// Toward the light outside, in the picture's plane (y down).
-    light: Point,
-    /// Which capsule is in front where two overlap.
-    right_in_front: bool,
-    /// How far along the row the color moves from a capsule's top to its foot.
-    pub(super) hue_span: f32,
-    /// How much the light inside leans across a capsule.
-    lean: f32,
-}
-
-pub(super) fn layout(design: Design) -> Layout {
-    let unit = |x: f32, y: f32| {
-        let n = (x * x + y * y).sqrt();
-        (x / n, y / n)
-    };
-    match design {
-        Design::Stepped => Layout {
-            count: 5,
-            width: 0.25,
-            height: 0.54,
-            gap: -0.022,
-            stagger: |t| 0.035 - 0.07 * t,
-            grow: 1.0,
-            wall: (0.19, 0.025),
-            light: unit(0.55, -0.83),
-            right_in_front: false,
-            hue_span: 0.22,
-            lean: -0.05,
-        },
-        Design::Wave => Layout {
-            count: 7,
-            width: 0.172,
-            height: 0.53,
-            gap: -0.014,
-            stagger: |t| 0.024 * (std::f32::consts::TAU * t).sin(),
-            grow: 1.0,
-            wall: (-0.19, 0.025),
-            light: unit(-0.6, -0.8),
-            right_in_front: true,
-            hue_span: 0.16,
-            lean: 0.05,
-        },
-        Design::Depth => Layout {
-            count: 5,
-            width: 0.255,
-            height: 0.6,
-            gap: 0.028,
-            stagger: |_| 0.0,
-            grow: 0.74,
-            wall: (0.06, -0.14),
-            light: unit(0.15, -1.0),
-            right_in_front: false,
-            hue_span: 0.2,
-            lean: 0.0,
-        },
-    }
-}
+/// How many capsules, and their width and height.
+const COUNT: usize = 5;
+const WIDTH: f32 = 0.25;
+pub(super) const HEIGHT: f32 = 0.54;
+pub(super) const RADIUS: f32 = WIDTH / 2.0;
+/// From one capsule's middle to the next one's: they overlap a little, the
+/// left one in front.
+const STEP: f32 = 0.228;
+/// How much higher the last stands than the first.
+const CLIMB: f32 = 0.07;
+/// The back face's offset from the front one: the side of the slab that shows.
+const WALL: Point = (0.19 * RADIUS, 0.025 * RADIUS);
+/// Toward the light outside, in the picture's plane, one long.
+const LIGHT: Point = (0.552_38, -0.833_592);
+/// How far along the row the color moves from a capsule's top to its foot.
+pub(super) const HUE_SPAN: f32 = 0.22;
+/// How much the light inside leans across a capsule.
+const LEAN: f32 = -0.05;
 
 /// The row's box, its back faces in it, is centred this far under the
 /// picture's middle: the middle of what a 21:9 screen shows under the bar,
@@ -87,20 +31,25 @@ pub(super) fn layout(design: Design) -> Layout {
 const CENTRE: f32 = 0.006;
 
 pub(super) struct Cap {
-    /// The middles of the front face's round ends, and its radius.
+    /// The middles of the front face's round ends.
     top: Point,
     foot: Point,
-    pub(super) radius: f32,
     /// The back face's, the same moved.
     back_top: Point,
     back_foot: Point,
-    /// Its middle across, its top and its height.
+    /// Its middle across, and its top.
     pub(super) x: f32,
     pub(super) y0: f32,
-    pub(super) tall: f32,
     /// Its place along the row, 0 to 1.
     pub(super) t: f32,
     reach: [f32; 4],
+}
+
+impl Cap {
+    /// How far down it `y` is: 0 at its top, 1 at its foot.
+    fn down(&self, y: f32) -> f32 {
+        (y - self.y0) / HEIGHT
+    }
 }
 
 /// A rim's width, in heights: a line widened to the pixel it falls in, so
@@ -110,83 +59,53 @@ const RIM: f32 = 0.0007;
 const HALO_REACH: f32 = 0.25;
 const SHADOW_REACH: f32 = 0.25;
 
-pub(super) fn caps(design: &Layout) -> Vec<Cap> {
-    let n = design.count;
-    let last = (n - 1).max(1) as f32;
-    let size = |i: usize| design.grow.powf(i as f32 / last);
-    // Up or down so that the row's box is centred at `CENTRE`.
-    let (mut top, mut bottom) = (f32::MAX, f32::MIN);
-    for i in 0..n {
-        let k = size(i);
-        let middle = (design.stagger)(i as f32 / last);
-        let wall = design.wall.1 * design.width * k / 2.0;
-        top = top.min(middle - design.height * k / 2.0 + wall.min(0.0));
-        bottom = bottom.max(middle + design.height * k / 2.0 + wall.max(0.0));
-    }
-    let raise = CENTRE - (top + bottom) / 2.0;
-    // Each capsule's middle across, edge to edge with `gap` between.
-    let mut xs = vec![0.0f32; n];
-    for i in 1..n {
-        let (a, b) = (size(i - 1), size(i));
-        xs[i] = xs[i - 1] + design.width * (a + b) / 2.0 + design.gap * (a + b) / 2.0;
-    }
-    let shift =
-        (xs[0] - design.width * size(0) / 2.0 + xs[n - 1] + design.width * size(n - 1) / 2.0) / 2.0;
-    (0..n)
+pub(super) fn caps() -> Vec<Cap> {
+    let half = HEIGHT / 2.0 - RADIUS;
+    let grow = HALO_REACH.max(SHADOW_REACH) + RADIUS;
+    (0..COUNT)
         .map(|i| {
-            let k = size(i);
-            let t = i as f32 / last;
-            let radius = design.width * k / 2.0;
-            let tall = design.height * k;
-            let x = xs[i] - shift;
-            let middle = raise + (design.stagger)(t);
-            let half = tall / 2.0 - radius;
-            let top = (x, middle - half);
-            let foot = (x, middle + half);
-            let wall = (design.wall.0 * radius, design.wall.1 * radius);
-            let back_top = (top.0 + wall.0, top.1 + wall.1);
-            let back_foot = (foot.0 + wall.0, foot.1 + wall.1);
-            let grow = HALO_REACH.max(SHADOW_REACH) + radius;
-            let reach = [
-                x - grow - wall.0.abs(),
-                top.1 - grow - wall.1.abs(),
-                x + grow + wall.0.abs(),
-                foot.1 + grow + wall.1.abs(),
-            ];
+            let t = i as f32 / (COUNT - 1) as f32;
+            let x = (i as f32 - (COUNT - 1) as f32 / 2.0) * STEP;
+            let middle = CENTRE - WALL.1 / 2.0 + CLIMB * (0.5 - t);
+            let (top, foot) = ((x, middle - half), (x, middle + half));
+            let back = |front: Point| (front.0 + WALL.0, front.1 + WALL.1);
             Cap {
                 top,
                 foot,
-                radius,
-                back_top,
-                back_foot,
+                back_top: back(top),
+                back_foot: back(foot),
                 x,
-                y0: middle - tall / 2.0,
-                tall,
+                y0: middle - HEIGHT / 2.0,
                 t,
-                reach,
+                reach: [
+                    x - grow - WALL.0,
+                    top.1 - grow - WALL.1,
+                    x + grow + WALL.0,
+                    foot.1 + grow + WALL.1,
+                ],
             }
         })
         .collect()
 }
 
 /// The row's box, its back faces in it: its left, top, right and bottom.
-pub(super) fn bounds(design: &Layout) -> [f32; 4] {
+pub(super) fn bounds() -> [f32; 4] {
     let mut found = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-    for c in caps(design) {
+    for c in caps() {
         for (top, foot) in [(c.top, c.foot), (c.back_top, c.back_foot)] {
-            found[0] = found[0].min(top.0 - c.radius);
-            found[1] = found[1].min(top.1 - c.radius);
-            found[2] = found[2].max(top.0 + c.radius);
-            found[3] = found[3].max(foot.1 + c.radius);
+            found[0] = found[0].min(top.0 - RADIUS);
+            found[1] = found[1].min(top.1 - RADIUS);
+            found[2] = found[2].max(top.0 + RADIUS);
+            found[3] = found[3].max(foot.1 + RADIUS);
         }
     }
     found
 }
 
 /// The row's width, in heights, from the middle out on its wider side and
-/// as much on the other.
-pub(super) fn width(design: Design) -> f32 {
-    let [left, _, right, _] = bounds(&layout(design));
+/// as much on the other: what a screen must show of the width.
+pub(super) fn width() -> f32 {
+    let [left, _, right, _] = bounds();
     2.0 * left.abs().max(right.abs())
 }
 
@@ -275,17 +194,12 @@ fn passing(tint: Linear, v: f32) -> Linear {
     scale(deeper(tint, depth), 1.0 - 0.18 * v * v)
 }
 
-/// The picture `frame` shows, as `render` draws it, in `design`.
-pub(super) fn render(look: &Look, frame: Frame, design: Design) -> Vec<u8> {
-    let design = &layout(design);
+/// The picture `frame` shows, as `render` draws it.
+pub(super) fn render(look: &Look, frame: Frame) -> Vec<u8> {
     let (width, height) = frame.size;
     let (w, h, unit) = (width as f32, height as f32, frame.full as f32);
-    let caps = caps(design);
+    let caps = caps();
     let tints = Tints::new(look);
-    let mut order: Vec<usize> = (0..caps.len()).collect();
-    if !design.right_in_front {
-        order.reverse();
-    }
     let grounds: Vec<Linear> = (0..GROUNDS)
         .map(|i| ground(look, i as f32 / (GROUNDS - 1) as f32))
         .collect();
@@ -304,7 +218,7 @@ pub(super) fn render(look: &Look, frame: Frame, design: Design) -> Vec<u8> {
     let next = Mutex::new(bands.into_iter());
     thread::scope(|scope| {
         for _ in 0..threads {
-            let (caps, order, grounds, next, tints) = (&caps, &order, &grounds, &next, &tints);
+            let (caps, grounds, next, tints) = (&caps, &grounds, &next, &tints);
             let take = move || next.lock().map(|mut bands| bands.next()).ok().flatten();
             scope.spawn(move || {
                 while let Some((band, chunk)) = take() {
@@ -318,8 +232,7 @@ pub(super) fn render(look: &Look, frame: Frame, design: Design) -> Vec<u8> {
                             let out = (p.0 * p.0 + p.1 * p.1).sqrt() / corner;
                             let under =
                                 grounds[((out * (GROUNDS - 1) as f32) as usize).min(GROUNDS - 1)];
-                            let (color, glassy) =
-                                shade(look, design, caps, order, tints, under, p, pixel);
+                            let (color, glassy) = shade(look, caps, tints, under, p, pixel);
                             let mut shown = color.map(shoulder);
                             if glassy {
                                 shown = held(shown, look.cap * HELD);
@@ -339,12 +252,9 @@ pub(super) fn render(look: &Look, frame: Frame, design: Design) -> Vec<u8> {
     out
 }
 
-#[allow(clippy::too_many_arguments)]
 fn shade(
     look: &Look,
-    design: &Layout,
     caps: &[Cap],
-    order: &[usize],
     tints: &Tints,
     under: Linear,
     p: Point,
@@ -357,31 +267,30 @@ fn shade(
     // On a light ground, every capsule's shadow first, away from the light.
     if look.light {
         for c in caps.iter().filter(|c| near(c)) {
-            let off = 0.035 * c.radius / 0.125;
-            let at = (p.0 + design.light.0 * off, p.1 + design.light.1 * off * 1.4);
-            let (d, _, _) = capsule(at, c.top, c.foot, c.radius);
+            let off = 0.035;
+            let at = (p.0 + LIGHT.0 * off, p.1 + LIGHT.1 * off * 1.4);
+            let (d, _, _) = capsule(at, c.top, c.foot, RADIUS);
             let soft = 0.022;
             let shade =
                 0.55 * smoothstep(soft, -soft, d) + 0.45 * (-d.max(0.0) / (2.2 * soft)).exp();
             if shade > 1e-4 {
-                let v = ((p.1 - c.y0) / c.tall).clamp(0.0, 1.0);
-                let tint = tints.at(c.t + design.hue_span * (v - 0.5));
+                let v = c.down(p.1).clamp(0.0, 1.0);
+                let tint = tints.at(c.t + HUE_SPAN * (v - 0.5));
                 let through = scale(deeper(tint, 0.7), 0.82);
                 color = mix(color, times(color, through), 0.42 * shade.min(1.0));
             }
         }
     }
-    for &i in order {
-        let c = &caps[i];
+    for (i, c) in caps.iter().enumerate().rev() {
         if !near(c) {
             continue;
         }
-        let (front, fx, fy) = capsule(p, c.top, c.foot, c.radius);
-        let (back, bx, by) = capsule(p, c.back_top, c.back_foot, c.radius);
+        let (front, fx, fy) = capsule(p, c.top, c.foot, RADIUS);
+        let (back, bx, by) = capsule(p, c.back_top, c.back_foot, RADIUS);
         let body = front.min(back);
-        let v = (p.1 - c.y0) / c.tall;
-        let u = ((p.0 - c.x) / c.radius).clamp(-1.0, 1.0);
-        let t = c.t + design.hue_span * (v.clamp(0.0, 1.0) - 0.5);
+        let v = c.down(p.1);
+        let u = ((p.0 - c.x) / RADIUS).clamp(-1.0, 1.0);
+        let t = c.t + HUE_SPAN * (v.clamp(0.0, 1.0) - 0.5);
         let tint = tints.at(t);
         let pale = mix([1.0; 3], tint, 0.3);
         if body > 0.0 && !look.light {
@@ -397,7 +306,7 @@ fn shade(
         // shows, crisp lines of light in the slab's own hue, white-hot where
         // they face the light; and a soft glow round each.
         let rim_w = RIM;
-        let lit = |nx: f32, ny: f32| (nx * design.light.0 + ny * design.light.1).max(0.0);
+        let lit = |nx: f32, ny: f32| (nx * LIGHT.0 + ny * LIGHT.1).max(0.0);
         let facing = lit(fx, fy).powf(1.5);
         let facing_back = lit(bx, by).powf(1.5);
         let floor = if look.light { 0.55 } else { 0.4 };
@@ -425,15 +334,15 @@ fn shade(
         // Toward the outline, the glass shows its light from higher up, as
         // its rounded edge bends it, and more of it on the side the light
         // outside is.
-        let edge = (1.0 + front / (0.5 * c.radius)).clamp(0.0, 1.0).powi(2);
+        let edge = (1.0 + front / (0.5 * RADIUS)).clamp(0.0, 1.0).powi(2);
         let lit_side = lit(fx, fy);
-        let seen_v = v - 0.1 * edge * (0.4 + 0.6 * lit_side) - 0.05 * u * u + design.lean * u;
+        let seen_v = v - 0.1 * edge * (0.4 + 0.6 * lit_side) - 0.05 * u * u + LEAN * u;
         // Caustics along the inner foot: a few soft streaks of colored light
         // on its curve, each its own length, place and brightness, brighter
         // away from the light.
         let foot_c = c.foot;
         let (gx, gy) = (p.0 - foot_c.0, p.1 - foot_c.1);
-        let rho = (gx * gx + gy * gy).sqrt() / c.radius;
+        let rho = (gx * gx + gy * gy).sqrt() / RADIUS;
         let theta = gx.atan2(gy);
         let mut glint = [0.0f32; 3];
         if covered > 0.0 && front < 0.0 && v > 0.55 {
@@ -444,12 +353,11 @@ fn shade(
                 // to the other.
                 let angle = ((k as f32 + 0.2 + 0.6 * r(1)) / 4.0 * 2.0 - 1.0) * 1.45;
                 let length = 0.14 + 0.24 * r(2);
-                let width = (0.001 + 0.0026 * r(3)) * c.radius / 0.125;
-                let away =
-                    (-(angle.sin() * design.light.0 + angle.cos() * design.light.1)).max(0.0);
+                let width = 0.001 + 0.0026 * r(3);
+                let away = (-(angle.sin() * LIGHT.0 + angle.cos() * LIGHT.1)).max(0.0);
                 let bright = (0.3 + 0.7 * r(4)) * (0.35 + 0.65 * away);
                 let along = (-((theta - angle) / length).powi(2)).exp();
-                let across = (rho - at) * c.radius;
+                let across = (rho - at) * RADIUS;
                 let k_light = bright
                     * along
                     * (line(across, width, pixel) + 0.22 * line(across, 4.0 * width, pixel));
@@ -482,10 +390,7 @@ fn shade(
             }
             g
         } else {
-            let lit = scale(
-                inside(tint, seen_v),
-                1.0 + 0.15 * u * design.light.0.signum() * design.light.0.abs().sqrt(),
-            );
+            let lit = scale(inside(tint, seen_v), 1.0 + 0.15 * u * LIGHT.0.sqrt());
             // Below the color the glass is clear: what is behind shows
             // through it more.
             let clear = 0.28 + 0.32 * smoothstep(0.45, 0.8, v);

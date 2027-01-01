@@ -68,11 +68,10 @@ Usage: nova-theme <command> [args]
                             render templates into <dir> with <dir>/colors.toml
   greeter-file colors.toml|shell.toml
                             print the login screen's copy of the theme in use's
-  wallpaper [--design stepped|wave|depth] <colors.toml> <out> [<width>x<height>]
-                            draw one of Nova's wallpapers (stepped by
-                            default) in a palette's colors (3840x2400 by
-                            default): a .ppm as it is, any other picture
-                            (.jpg, .png) saved by vips
+  wallpaper <colors.toml> <out> [<width>x<height>]
+                            draw Nova's row of glass in a palette's colors
+                            (3840x2400 by default): a .ppm as it is, any
+                            other picture (.jpg, .png) saved by vips
 ";
 
 fn main() -> ExitCode {
@@ -110,8 +109,7 @@ fn run(args: &[&str]) -> Result<()> {
             theme::render_dir(Path::new(dir), &templates)
         }
         ["color", rest @ ..] => color(rest),
-        ["wallpaper", "--design", design, rest @ ..] => wallpaper(design, rest),
-        ["wallpaper", rest @ ..] => wallpaper("stepped", rest),
+        ["wallpaper", rest @ ..] => wallpaper(rest),
         _ => on_paths(&Paths::from_env()?, args),
     }
 }
@@ -192,12 +190,7 @@ fn add(paths: &Paths, args: &[&str]) -> Result<()> {
     }
 }
 
-fn wallpaper(design: &str, args: &[&str]) -> Result<()> {
-    let Some(design) = wallpaper::Design::from_word(design) else {
-        return Err(Error::usage(format!(
-            "wallpaper: no design \"{design}\" (stepped, wave or depth)"
-        )));
-    };
+fn wallpaper(args: &[&str]) -> Result<()> {
     let (colors, out, size) = match args {
         [colors, out] => (colors, out, Some(wallpaper::SHIPPED)),
         [colors, out, given] => (colors, out, size(given)),
@@ -210,7 +203,7 @@ fn wallpaper(design: &str, args: &[&str]) -> Result<()> {
     };
     let look = wallpaper::Look::from_palette(&Palette::load(Path::new(colors))?)
         .map_err(|e| Error::new(format!("{colors}: {e}")))?;
-    let pixels = wallpaper::render(&look, size, design);
+    let pixels = wallpaper::render(&look, size);
     wallpaper::save(Path::new(out), size, &pixels, &look)
 }
 

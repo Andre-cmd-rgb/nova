@@ -483,7 +483,7 @@ mod tests {
     fn normalises_theme_names() {
         assert_eq!(slug("Tokyo Night").unwrap(), "tokyo-night");
         assert_eq!(slug("retro-82").unwrap(), "retro-82");
-        for bad in ["../etc", "", ".hidden", "nord+wave", "a/b"] {
+        for bad in ["../etc", "", ".hidden", "nord+folds", "a/b"] {
             assert!(slug(bad).is_err(), "{bad}");
         }
         assert!(slug(&"a".repeat(128)).is_ok());

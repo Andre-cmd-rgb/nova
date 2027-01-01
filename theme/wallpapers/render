@@ -35,7 +35,7 @@ picture() { # <theme-dir> <design>
     *) name+=+$2 ;;
   esac
   if [[ $2 == stepped ]]; then
-    "$ENGINE" wallpaper --design "$2" "$1/colors.toml" "$WORK/$name.ppm" 3840x2400
+    "$ENGINE" wallpaper "$1/colors.toml" "$WORK/$name.ppm" 3840x2400
   else
     "$WORK/draw" "$2" "$1/colors.toml" 3840x2400 >"$WORK/$name.ppm"
   fi

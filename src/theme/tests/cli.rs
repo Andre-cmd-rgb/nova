@@ -515,7 +515,7 @@ fn a_photo_follows_theme_switches_until_a_theme_picks_its_own() {
 fn each_theme_shows_novas_wallpaper_for_it_until_a_picture_is_picked() {
     let s = Sandbox::new();
     let (white, nord) = (s.nova_wallpaper("white"), s.nova_wallpaper("nord"));
-    let wave = s.nova_wallpaper("nord+wave");
+    let reeds = s.nova_wallpaper("nord+reeds");
     s.ok(&["set", "white"]);
     assert_eq!(s.background(), white);
     s.ok(&["set", "nord"]);
@@ -533,10 +533,10 @@ fn each_theme_shows_novas_wallpaper_for_it_until_a_picture_is_picked() {
     s.ok(&["set", "nord"]);
     assert_eq!(s.background(), photo);
     // One of this theme's lets go of the photo: each theme shows its own.
-    s.set_background(&wave);
+    s.set_background(&reeds);
     s.ok(&["set", "catppuccin"]);
     assert_eq!(s.background(), s.theme("backgrounds/nova.svg"));
-    for (theme, picked) in [("white", &nord), ("gruvbox", &photo), ("nord", &wave)] {
+    for (theme, picked) in [("white", &nord), ("gruvbox", &photo), ("nord", &reeds)] {
         s.ok(&["set", theme]);
         assert_eq!(s.background(), *picked, "{theme}");
     }
@@ -545,8 +545,8 @@ fn each_theme_shows_novas_wallpaper_for_it_until_a_picture_is_picked() {
 #[test]
 fn the_themes_own_backgrounds_are_offered_first_and_the_users_last() {
     let s = Sandbox::new();
-    let [aurora, wave, nord, other] =
-        ["nord+aurora", "nord+wave", "nord", "white"].map(|name| s.nova_wallpaper(name));
+    let [folds, reeds, nord, other] =
+        ["nord+folds", "nord+reeds", "nord", "white"].map(|name| s.nova_wallpaper(name));
     let a = s.photo("a.jpg", ppm(PAPER, DEEP_BLUE));
     // One that cannot be read is offered, as its name, and never shown.
     let broken = s.photo("aa.jpg", jpeg("no picture"));
@@ -559,7 +559,7 @@ fn the_themes_own_backgrounds_are_offered_first_and_the_users_last() {
     symlink(&a, a.with_file_name("z.jpg")).unwrap();
     s.ok(&["set", "nord"]);
     let wordmark = s.theme("backgrounds/nova.svg");
-    let all = [&nord, &aurora, &wave, &wordmark, &other, &a, &broken, &b];
+    let all = [&nord, &folds, &reeds, &wordmark, &other, &a, &broken, &b];
     let listed = s.ok(&["bg", "list"]);
     assert_eq!(listed, all.map(|p| format!("{}\n", p.display())).concat());
 
@@ -573,7 +573,7 @@ fn the_themes_own_backgrounds_are_offered_first_and_the_users_last() {
         ["nova", "nova", "nova", "nova", "nova", "user", "user", "user"]
     );
 
-    for next in [&aurora, &wave, &wordmark, &other, &a, &b, &nord] {
+    for next in [&folds, &reeds, &wordmark, &other, &a, &b, &nord] {
         s.ok(&["bg", "next"]);
         assert_eq!(s.background(), *next);
     }
@@ -1132,16 +1132,5 @@ fn draws_novas_wallpaper_for_a_palette() {
     let header = b"P6\n160 100\n255\n";
     assert!(plain.starts_with(header));
     assert_eq!(plain.len(), header.len() + 160 * 100 * 3);
-    // The stepped row is the one drawn by default.
-    let [stepped, wave] = ["stepped", "wave"].map(|design| {
-        s.ok(&["wallpaper", "--design", design, colors, out, "160x100"]);
-        fs::read(out).unwrap()
-    });
-    assert!(stepped == plain && wave != plain);
-    s.refuses(
-        &["wallpaper", "--design", "spiral", colors, out],
-        2,
-        "spiral",
-    );
     s.refuses(&["wallpaper", colors, out, "0x5"], 2, "size");
 }
