@@ -1,7 +1,7 @@
 {
   "id": "nova.system-update",
-  "name": "Nova update",
-  "description": "A badge while a Nova or app update waits",
+  "name": "Updates",
+  "description": "How many updates wait",
   "kinds": [
     "service",
     "bar-widget"

@@ -54,7 +54,7 @@ BarPopup {
   readonly property var here: trail[trail.length - 1] ?? null
 
   readonly property var levelModel: here ? here.lister.children : entries
-  readonly property var level: Array.isArray(levelModel) ? levelModel : levelModel?.values ?? []
+  readonly property var level: Array.from((Array.isArray(levelModel) ? levelModel : levelModel?.values) ?? [])
   readonly property var leftOut: MenuEntries.leftOut(level, here === null, String(item?.title || item?.id || ""))
   readonly property bool marked: here !== null || level.some(entry => entry.buttonType !== QsMenuButtonType.None)
   readonly property bool pictured: level.some(entry => String(entry.icon || "") !== "")
@@ -175,14 +175,9 @@ BarPopup {
     if (rows.contentY > rows.contentHeight - rows.height) rows.contentY = Math.max(0, rows.contentHeight - rows.height)
   }
 
-  // Tab, for PanelKeys.
-  function switchPanel(by) {
-    step(by)
-  }
-
   PanelKeys {
     anchors.fill: parent
-    panel: root
+    panel: root.host
     onStepped: (dx, dy) => {
       if (dy !== 0) root.step(dy)
       else if (dx < 0) root.ascend()

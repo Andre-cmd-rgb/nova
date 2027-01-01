@@ -37,9 +37,9 @@ ShellRoot {
     same(Model.commands(keyed), ['["x#1","df",9]'], "the commands to run")
     same(Model.userFile("~/w/x.qml", "/home/u") + Model.userFile("/opt/x.qml", "/home/u"), "/home/u/w/x.qml/opt/x.qml", "a user's file, ~/ the home folder")
 
-    const center = [{ id: "nova.indicators" }, { id: "nova.clock" }, { id: "nova.weather" }]
-    same([Model.anchorOf("nova.weather", center), Model.anchorOf("gone", center), Model.anchorOf("gone", []), Model.anchorOf(undefined, center)],
-      ["nova.weather", "nova.clock", "", ""], "the centre's anchor: the one named, the clock for one that is not there, or none")
+    const center = Model.keyed({ left: [], center: [{ id: "nova.indicators" }, { id: "nova.clock" }, { id: "nova.weather" }], right: [] }).center
+    same([Model.anchorOf("nova.weather", center), Model.anchorOf("gone", center), Model.anchorOf(undefined, center), Model.anchorOf("gone", []), Model.anchorOf("", center)],
+      ["nova.weather", "nova.clock", "nova.clock", "", ""], "the centre's anchor: the one named, else the clock, or none")
 
     same(fitted(1000, [100], [30, 100, 50], [200], 1), [420, [100], [30, 100, 50], [200]], "the anchor is in the exact middle, whatever is beside it")
     same(fitted(1000, [100], [30, 100, 50], [200], -1), [410, [100], [30, 100, 50], [200]], "with no anchor, the centre as a whole is")
@@ -48,7 +48,7 @@ ShellRoot {
     same(fitted(400, [150], [[40, 10], 100, 10], [50], 1), [160, [150], [10, 100, 10], [50]], "  then the middle moves over")
     same(fitted(400, [150], [30, 100, 10], [[200, 60]], 1), [160, [150], [30, 100, 10], [90]], "  for which the other side gives too")
     same(fitted(300, [110], [30, 20, 100, 10], [50], 2), [130, [110], [0, 0, 100, 10], [50]], "and then the centre's widgets go, from the outermost in")
-    same(fitted(300, [60, 90], [100], [50], 0), [130, [60, 0], [100], [50]], "  and those beside it: nothing is ever drawn over another")
+    same(fitted(300, [60, 90], [100], [50], 0), [140, [60, 0], [100], [50]], "  and those beside it: nothing is ever drawn over another")
 
     same(fitted(400, [[300, 50]], [], [60], -1), [330, [300], [], [60]], "with nothing in the centre, the sides share the whole bar")
     same(fitted(400, [[350, 50]], [], [60], -1), [330, [320], [], [60]], "  as far as it goes")

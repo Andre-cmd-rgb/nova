@@ -70,7 +70,7 @@ ShellRoot {
       check(same, "and is a panel's tooltip's card" + (same ? "" : ": " + face(card) + ", not " + face(panelTip.contentItem)))
       check(window.implicitWidth === Math.ceil(card.implicitWidth) && window.implicitHeight === Math.ceil(card.implicitHeight), "the window is as big as the card")
       widget.pointedAt = false
-      waiter.when(() => !window.visible && real.tip.target === null, "it goes once the pointer leaves", () => {
+      waiter.when(() => !window.visible, "it goes once the pointer leaves", () => {
         widget.pointedAt = true
         real.tip.ask(widget, "A very long title ".repeat(40))
         waiter.when(() => window.visible, "a long one shows", () => {

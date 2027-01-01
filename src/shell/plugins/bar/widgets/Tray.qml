@@ -79,6 +79,11 @@ BarWidget {
     menuOpen = false
   }
 
+  // Tab, in the card.
+  function switchPanel(by) {
+    menu.step(by)
+  }
+
   // The menu of <item>, or for null the icons that are not on the bar.
   function openMenu(item, at) {
     const again = menuOpen && menuAt === at && menu.item === item

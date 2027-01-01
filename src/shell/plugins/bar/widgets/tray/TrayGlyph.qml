@@ -20,7 +20,7 @@ Item {
   // Decoded at the screen's pixels, sharp at any scale.
   readonly property int pixels: Math.round(Math.min(width, height) * Screen.devicePixelRatio)
 
-  readonly property bool missing: picture.status === Image.Error
+  readonly property bool missing: picture.status === Image.Error || probe.implicitWidth > 1
     || (picture.status === Image.Null && !Pictures.waiting(url, "", { room: pixels }))
 
   Image {
@@ -32,8 +32,18 @@ Item {
     fillMode: Image.PreserveAspectFit
     asynchronous: Util.loadsAsync(source)
     // A symbolic one shows through the effect, which reads it as a layer.
-    visible: !glyph.symbolic
+    visible: !glyph.symbolic && !glyph.missing
     layer.enabled: glyph.symbolic
+  }
+
+  // For an icon with no pixels at all Quickshell draws a placeholder, purple
+  // and black, which is two pixels a side where one was asked for.
+  Image {
+    id: probe
+    visible: false
+    source: glyph.url.startsWith("image://qspixmap/") ? picture.source : ""
+    sourceSize: Qt.size(1, 1)
+    asynchronous: Util.loadsAsync(source)
   }
 
   Text {

@@ -42,12 +42,10 @@ function settingsOf(entry) {
   return settings
 }
 
-// The id of the widget the centre is centred on: the one shell.json names,
+// The id of the widget the <center> is centred on: the one shell.json names,
 // else the clock; "" centres the whole section.
 function anchorOf(asked, center) {
-  const there = id => center.some(entry => entry.id === id)
-  if (!asked || there(asked)) return asked || ""
-  return there("nova.clock") ? "nova.clock" : ""
+  return asked === "" ? "" : [asked, "nova.clock"].find(id => center.some(item => item.entry.id === id)) ?? ""
 }
 
 // The file of a user's own QML widget, ~/ expanded.

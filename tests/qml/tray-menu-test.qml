@@ -73,6 +73,7 @@ ShellRoot {
   property Item host: Item {
     property var bar: test.fakeBar
     function close() { menu.wanted = false }
+    function switchPanel(by) { menu.step(by) }
   }
 
   Tray.TrayMenu {

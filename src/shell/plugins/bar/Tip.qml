@@ -9,13 +9,14 @@ Item {
 
   property Item target: null
   property string text: ""
-  property bool shown: false
+  property bool rested: false
+  readonly property bool shown: pointed && rested
   readonly property bool pointed: !!target && target.visible && target.opacity > 0 && target.pointedAt === true
 
   visible: false
 
   function ask(widget, words) {
-    shown = false
+    rested = false
     target = words ? widget : null
     text = words || ""
   }
@@ -24,11 +25,9 @@ Item {
     if (widget === target) ask(null, "")
   }
 
-  onPointedChanged: if (!pointed) ask(null, "")
-
   Timer {
     interval: 400
-    running: tip.pointed && !tip.shown
-    onTriggered: tip.shown = true
+    running: tip.pointed && !tip.rested
+    onTriggered: tip.rested = true
   }
 }

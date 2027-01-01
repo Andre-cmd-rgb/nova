@@ -4,6 +4,8 @@
 // stub: bin/dbus-app dbus-app
 // warns: HYPRLAND_INSTANCE_SIGNATURE
 // warns: hyprland_focus_grab_v1
+// warns: XDG_CURRENT_DESKTOP sucks
+// warns: Unable to create pixmap for tray icon
 import QtQuick
 import QtTest
 import Quickshell
@@ -120,8 +122,11 @@ ShellRoot {
     input.mouseClick(item, item.width / 2, item.height / 2, button ?? Qt.LeftButton)
   }
 
+  // The open card, drawn whole.
   function picture(name, then) {
-    command.go(["grim", "-g", "880,0 400x300", shots + "/" + name + ".png"], then)
+    const face = all(card, item => item.shown !== undefined && item.verticalInset !== undefined)[0]
+    waiter.when(() => face.opacity === 1, "the card is drawn", () => face.grabToImage(() =>
+      command.go(["grim", "-g", "0,0 1280x300", shots + "/" + name + ".png"], then)))
   }
 
   FileView {
@@ -195,7 +200,9 @@ ShellRoot {
       click(tile("nm-applet"))
       waiter.when(() => card.visible && rows().length >= 3, "a click on an app that answers none opens its menu", () => {
         check(true, "a click on an app that answers none opens its menu")
-        check(!Object.values(widget.deaf).includes(false), "which is known from then on")
+        check(Object.keys(widget.deaf).some(name => name.startsWith("nm-applet") && widget.deaf[name]), "  which is known from then on")
+        const glyph = all(tile("nm-applet"), item => item.missing !== undefined)[0]
+        check(glyph.missing && all(glyph, item => item.visible && item.text === "N").length === 1, "one with no picture shows its initial")
         picture("tray-menu", () => {
           widget.close()
           onBus.signal(9)
