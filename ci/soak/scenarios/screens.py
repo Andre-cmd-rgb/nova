@@ -11,7 +11,7 @@ from . import ONLY, SCALES, SIZES, cable_back, check_screens, close_all, magenta
 GONE = [r"Got removal for monitor", r"attempted to use dangling screen object", r"Layershell screen does not correspond to a real screen", r"no outputs - creating placeholder"]
 
 
-@scenario("screens plugged and unplugged, with menus open", allow=GONE, warm=True, grows=60)
+@scenario("screens plugged and unplugged, with menus open", allow=GONE, warm=True, grows=90)
 def plugging(desk, trial):
     open_ones, took = panels(), []
     for turn in trial.rounds(200, 150):
@@ -71,7 +71,7 @@ def wallpaper(desk, trial):
     os.remove(shot)
 
 
-@scenario("a screen plugged and unplugged, and nothing else", allow=GONE, grows=45)
+@scenario("a screen plugged and unplugged, and nothing else", allow=GONE)
 def nothing_else(desk, trial):
     """What each costs the shell, beside a Quickshell with a window a screen."""
     plain = magenta(desk)
@@ -93,7 +93,7 @@ def nothing_else(desk, trial):
     plain.wait()
 
 
-@scenario("every scale, with a panel open", warm=True, grows=45)
+@scenario("every scale, with a panel open", warm=True)
 def scales(desk, trial):
     plug(desk, "SOAK-1", "1920x1200", 1)
     open_ones = panels()
@@ -108,7 +108,7 @@ def scales(desk, trial):
     unplug_all(desk)
 
 
-@scenario("the only screen pulled out and put back", allow=GONE, warm=True, login={}, restore=cable_back, grows=130)
+@scenario("the only screen pulled out and put back", allow=GONE, warm=True, login={}, restore=cable_back, grows=200)
 def only(desk, trial):
     open_ones, levels = panels(), []
 

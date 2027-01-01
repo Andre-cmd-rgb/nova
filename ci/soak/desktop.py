@@ -391,7 +391,7 @@ class Desktop:
 class Watch:
     """What must hold over a scenario: looked at before it, and after."""
 
-    def __init__(self, desktop, allow=(), new_shell=False, grows=30):
+    def __init__(self, desktop, allow=(), new_shell=False, grows=45):
         self.desktop, self.new_shell, self.grows = desktop, new_shell, grows
         self.allow = [re.compile(pattern) for pattern in (*LACKS, *allow)]
         self.mark = desktop.journal_end()

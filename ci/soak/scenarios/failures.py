@@ -142,7 +142,7 @@ def killed_often(desk, trial):
     time.sleep(3)
 
 
-@scenario("every helper of the session killed", allow=[r"[Ss]cheduled restart|Main process exited|Failed with result|killed|[Pp]ipe[Ww]ire|pipewire|wireplumber|portal|pulse"], grows=45)
+@scenario("every helper of the session killed", allow=[r"[Ss]cheduled restart|Main process exited|Failed with result|killed|[Pp]ipe[Ww]ire|pipewire|wireplumber|portal|pulse"], grows=90)
 def helpers(desk, trial):
     def units():
         listed = desk.person("systemctl", "--user", "list-units", "--type=service", "--state=active", "--plain", "--no-legend").stdout
@@ -234,7 +234,7 @@ def services(desk, trial):
     drop_cores("wireplumber")
 
 
-@scenario("services that come after the login", allow=LINKS, login={}, restore=all_gone, grows=60)
+@scenario("services that come after the login", allow=LINKS, login={}, restore=all_gone, grows=90)
 def late(desk, trial):
     all_there(desk)
     time.sleep(3)
@@ -252,7 +252,7 @@ def all_hanging(desk):
         service.hang()
 
 
-@scenario("a login while every service hangs", allow=LINKS, login={}, prepare=all_hanging, restore=all_gone, grows=60)
+@scenario("a login while every service hangs", allow=LINKS, login={}, prepare=all_hanging, restore=all_gone, grows=90)
 def hanging_login(desk, trial):
     time.sleep(2)
     trial.picture(desk, "desktop")

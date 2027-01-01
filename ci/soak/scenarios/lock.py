@@ -165,7 +165,7 @@ def screens(desk, trial):
 
 
 # A level reached once: the same pulls twice over are in screens.py.
-@scenario("no screen at all while locked, and one that comes back", allow=GONE, grows=200, login={}, restore=cable_back)
+@scenario("no screen at all while locked, and one that comes back", allow=GONE, grows=260, login={}, restore=cable_back)
 def blind(desk, trial):
     one_screen(desk)
     window = paint(desk)

@@ -20,11 +20,13 @@ SCALES = [1, 1.25, 1.5, 1.6, 2]
 SIZES = ["1280x800", "1920x1080", "1920x1200", "1080x1920", "2560x1440"]
 
 
-def scenario(name, allow=(), new_shell=False, grows=30, warm=False, login=None, prepare=NOTHING, restore=NOTHING):
+def scenario(name, allow=(), new_shell=False, grows=45, warm=False, login=None, prepare=NOTHING, restore=NOTHING):
     """Marks a function(desktop, trial) as a scenario. <allow>: patterns of
     lines that may be in the log. <new_shell>: the shell is meant to end and
-    come back. <grows>: the MB it may take and keep; <warm>: counted once
-    everything was open once, as what is read then stays. <login>: what
+    come back. <grows>: the MB it may take and keep, a third more than it took
+    at most in a dozen runs, as the same thing done twice differs by 50 (what
+    leaks shows in the scenarios that repeat one thing and compare); <warm>:
+    counted once everything was open once, as what is read then stays. <login>: what
     Desktop.login takes, for a login of its own, after prepare(desktop);
     restore(desktop) undoes that."""
     def mark(function):

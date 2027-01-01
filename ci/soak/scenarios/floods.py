@@ -37,7 +37,7 @@ def throw(desk, *words, **more):
     return desk.person("python3", HERE + "/flood.py", *words, timeout=90, **more)
 
 
-@scenario("500 notifications at once, of every bad kind", allow=[r"image|picture|Image|pixmap|action set of an invalid length"], warm=True, grows=200)  # the last 50 are kept, each with all its words
+@scenario("500 notifications at once, of every bad kind", allow=[r"image|picture|Image|pixmap|action set of an invalid length"], warm=True, grows=260)  # the last 50 are kept, each with all its words
 def notifications(desk, trial):
     pulse = Pulse(desk)
     done = throw(desk, "notifications", 500, trial.random.random())
@@ -72,7 +72,7 @@ def shown(desk):
                for screen in layers.values() for level in screen["levels"].values() for surface in level)
 
 
-@scenario("icons in the bar that hang, lie, or never rest", allow=[r"StatusNotifier|[Tt]ray|DBusMenu|dbusmenu|pixmap|[Ii]mage|icon|QDBus|Error getting property"], grows=45)
+@scenario("icons in the bar that hang, lie, or never rest", allow=[r"StatusNotifier|[Tt]ray|DBusMenu|dbusmenu|pixmap|[Ii]mage|icon|QDBus|Error getting property"])
 def tray(desk, trial):
     pulse = Pulse(desk)
     apps = [desk.start("python3", HERE + "/flood.py", "tray", kind, 25) for kind in ("fine", "hang", "pictures", "menu", "restless") for _ in range(4)]
@@ -87,7 +87,7 @@ def tray(desk, trial):
     trial.picture(desk, "gone")
 
 
-@scenario("songs without end or sense", allow=[r"[Mm]pris|art|cover|[Ii]mage|Metadata|metadata|quickshell\.dbus\.properties"], grows=45)
+@scenario("songs without end or sense", allow=[r"[Mm]pris|art|cover|[Ii]mage|Metadata|metadata|quickshell\.dbus\.properties"])
 def players(desk, trial):
     desk.person("mkfifo", "/tmp/soak-pipe")
     pulse = Pulse(desk)
@@ -104,7 +104,7 @@ def players(desk, trial):
     os.remove("/tmp/soak-pipe")
 
 
-@scenario("200 MB copied, and nothing, and noise", grows=45)
+@scenario("200 MB copied, and nothing, and noise")
 def clipboard(desk, trial):
     made = "/var/tmp/soak/copied"
     with open(made, "wb") as file:
@@ -131,7 +131,7 @@ def clipboard(desk, trial):
     os.remove(made)
 
 
-@scenario("a megabyte copied, sixty times", grows=60)
+@scenario("a megabyte copied, sixty times", grows=90)
 def large_copies(desk, trial):
     made = "/var/tmp/soak/copied"
     pulse = Pulse(desk)

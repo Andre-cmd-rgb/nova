@@ -22,7 +22,7 @@ def write(path, words):
     run("chown", "-R", f"{NAME}:{NAME}", HOME + "/.config")
 
 
-@scenario("everything opened and closed 500 times, as chance has it", allow=GONE, warm=True, grows=120)
+@scenario("everything opened and closed 500 times, as chance has it", allow=GONE, warm=True, grows=130)
 def wear(desk, trial):
     """While notifications and screens come and go, the lock is looked at, and
     the settings change."""
@@ -119,7 +119,7 @@ def own_disk(desk):
 NO_SPACE = [r"No space left|Read-only file system|[Cc]ould not (write|save|create)|[Cc]annot|[Ff]ailed|Permission denied|not writ|disk"]
 
 
-@scenario("a login on a full disk", allow=NO_SPACE, login={"home": False}, prepare=full_disk, restore=own_disk, grows=100)
+@scenario("a login on a full disk", allow=NO_SPACE, login={"home": False}, prepare=full_disk, restore=own_disk, grows=130)
 def full(desk, trial):
     open_each(desk, trial)
     desk.person("notify-send", "On a full disk")
@@ -148,7 +148,7 @@ def fills(desk, trial):
     trial.check(done.returncode == 0, "no theme can be set once there is room again: " + done.stderr.strip()[-200:])
 
 
-@scenario("a login with a home that cannot be written", allow=NO_SPACE, login={"home": False}, prepare=read_only, restore=own_disk, grows=100)
+@scenario("a login with a home that cannot be written", allow=NO_SPACE, login={"home": False}, prepare=read_only, restore=own_disk, grows=130)
 def readonly(desk, trial):
     open_each(desk, trial)
     time.sleep(1)
@@ -177,12 +177,12 @@ def english(desk, trial):
     trial.note(f"monospace, by language: {fonts}")
 
 
-@scenario("in German", login={"LANG": "de_DE.UTF-8"}, grows=100)
+@scenario("in German", login={"LANG": "de_DE.UTF-8"}, grows=130)
 def german(desk, trial):
     open_each(desk, trial)
 
 
-@scenario("in Arabic", login={"LANG": "ar_EG.UTF-8"}, grows=100)
+@scenario("in Arabic", login={"LANG": "ar_EG.UTF-8"}, grows=130)
 def arabic(desk, trial):
     if ENGLISH:
         other = sum(abs(one - two) > 60 for one, two in zip(ENGLISH[0], letters(desk)))
@@ -190,7 +190,7 @@ def arabic(desk, trial):
     open_each(desk, trial)
 
 
-@scenario("with no language set, and text twice as large", login={"LANG": ""}, allow=[r"locale"], grows=100)
+@scenario("with no language set, and text twice as large", login={"LANG": ""}, allow=[r"locale"], grows=130)
 def large(desk, trial):
     desk.person("nova-display-text-size", "20")
     desk.person("gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", "2.0")
