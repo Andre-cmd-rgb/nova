@@ -79,6 +79,26 @@ links() { find "$etc" -type l -printf '%P -> %l\n' | sort; }
   [ "$output" = "" ]
 }
 
+# Ly enables itself as a unit of a console's, with no display-manager.service.
+@test "Ly makes room too, and comes back" {
+  printf '[Service]\nExecStart=/usr/bin/ly-dm\n' >"$lib/ly@.service"
+  mkdir -p "$etc/multi-user.target.wants"
+  ln -s /usr/lib/systemd/system/ly@.service "$etc/multi-user.target.wants/ly@tty2.service"
+  before=$(links)
+  run login status
+  [ "$output" = "off (ly)" ]
+  run login on
+  [[ $output == *"goes back to ly." ]]
+  [ "$(links)" = "display-manager.service -> /usr/lib/systemd/system/nova-login.service" ]
+  run login status
+  [ "$output" = "on (before: ly)" ]
+  touch "$SCRATCH/running"
+  run login off
+  [ "$output" = "off (ly)" ]
+  [ "$(links)" = "$before" ]
+  grep -qx 'OnFailure=ly@tty2.service' "$NOVA_ROOT/run/systemd/system/nova-login.service"
+}
+
 @test "a computer that stopped at a text login goes back to one" {
   ln -s /usr/lib/systemd/system/multi-user.target "$etc/default.target"
   before=$(links)

@@ -28,15 +28,16 @@ readonly kept=$root/var/lib/nova/login
 
 die() { echo "nova login: $*" >&2; exit 1; }
 
-# What the login screen's link points to, as it is written; nothing without one.
-target() { readlink -- "$etc/$alias" || true; }
+# The unit of the login screen that is on, as its link has it; nothing without
+# one. Ly is the one without the usual link: it is ly@tty2.service.
+target() { readlink -- "$etc/$alias" || find "$etc" -type l -path '*.wants/ly@*.service' -printf '%l\n' -quit; }
 
 is_on() { [[ $(target) == */"$unit" ]]; }
 
 # That unit as a person knows it: plasmalogin for .../plasmalogin.service.
 called() {
   local name=${1##*/}
-  name=${name%.service}
+  name=${name%.service} name=${name%@}
   echo "${name:-the text login}"
 }
 
@@ -52,6 +53,14 @@ put_link() { # name target
 # What the link <name> pointed to before; nothing where there was none.
 before() {
   [[ ! -f $kept/before ]] || awk -F'\t' -v name="$1" '$1 == name { print $2 }' "$kept/before"
+}
+
+# The unit of the login screen there was before, for a word on it.
+former() {
+  [[ ! -f $kept/before ]] || awk -F'\t' -v alias="$alias" '
+    $1 == alias { usual = $2 }
+    $1 != "default.target" && other == "" { other = $2 }
+    END { print usual == "" ? other : usual }' "$kept/before"
 }
 
 people() {
@@ -110,7 +119,7 @@ turn_on() {
   fi
   rm -f -- "$runtime/$unit"
   systemctl daemon-reload || true
-  echo "Nova's login screen is on from the next start of this computer. 'nova login off' goes back to $(called "$(before "$alias")")."
+  echo "Nova's login screen is on from the next start of this computer. 'nova login off' goes back to $(called "$(former)")."
 }
 
 turn_off() {
@@ -135,7 +144,9 @@ turn_off() {
     if [[ -f $kept/before ]]; then
       while IFS=$'\t' read -r name to; do
         [[ $name != "$alias" ]] || continue
-        if [[ $name == default.target ]] || there "$to"; then put_link "$name" "$to"; fi
+        [[ $name == default.target ]] || there "$to" || continue
+        put_link "$name" "$to"
+        [[ $name != *.wants/ly@* || $next == "$alias" ]] || next=${name##*/}
       done <"$kept/before"
     fi
     # The session running now may have come from this login screen. Once it
@@ -155,7 +166,7 @@ turn_off() {
 
 status() {
   if is_on; then
-    echo "on (before: $(called "$(before "$alias")"))"
+    echo "on (before: $(called "$(former)"))"
   else
     echo "off ($(called "$(target)"))"
   fi
