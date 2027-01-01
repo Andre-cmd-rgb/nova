@@ -256,7 +256,10 @@ Item {
     set(key, { up: false, unread: row.unread && !seen })
   }
 
+  // None is later than the longest a toast stays: the computer's clock may
+  // have been set back.
   function aim() {
+    for (const end of Object.values(ends)) end.at = Math.min(end.at, Date.now() + Notes.LONGEST)
     const first = Math.min(...Object.values(ends).map(end => end.at))
     if (still || first === Infinity) return clock.stop()
     clock.interval = Math.max(1, first - Date.now())

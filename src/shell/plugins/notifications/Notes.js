@@ -14,6 +14,9 @@ var CRITICAL = 2
 var PILES = 5
 var KEPT = 50
 
+// The longest a toast stays by itself, in ms.
+var LONGEST = 30000
+
 // ------------------------------------------------------------------ words
 
 var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " " }
@@ -172,10 +175,10 @@ function progressOf(hints) {
 
 // How long a toast stays, in ms: until it is closed (0) for a critical one
 // and one whose sender asks so, else as long as asked, at least 5 s (low) or
-// 8 s and at most 30 s.
+// 8 s and at most LONGEST.
 function stays(urgency, timeout) {
   if (urgency === CRITICAL || timeout === 0 && urgency !== LOW) return 0
-  return Math.min(30000, Math.max(urgency === LOW ? 5000 : 8000, Math.round(timeout) || 0))
+  return Math.min(LONGEST, Math.max(urgency === LOW ? 5000 : 8000, Math.round(timeout) || 0))
 }
 
 // A notification's buttons, but "default", which is a click on the card.

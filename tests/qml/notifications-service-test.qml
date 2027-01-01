@@ -175,6 +175,13 @@ ShellRoot {
       }, () => up() === "script" && said(service.rows) === "two one script"],
       ["and what waits for an answer is back after it", () => service.quiet.sharing = false, () => up() === "two, script"],
 
+      ["with the clock set back an hour, a toast still goes", () => {
+        service.clear(service.now)
+        send("one", {})
+        service.ends[row("one").key].at += 3600000
+        service.aim()
+      }, () => service.ends[row("one").key].at <= Date.now() + 30000],
+
       ["a flood leaves five up and fifty in all, the rest told they ran out", () => {
         one = send("first", {})
         for (let i = 0; i < 400; i++) send("flood", { urgency: 2 })
