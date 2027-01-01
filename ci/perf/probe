@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-import pathlib, subprocess, sys, time, traceback
+import os, pathlib, subprocess, sys, time, traceback
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from computer import Computer, host
+from tracing import Trace
 sh = lambda c: print(f"$ {c}\n" + subprocess.run(c, shell=True, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout, flush=True)
 def attempt(what, *a, **k):
     print(f"\n== {getattr(what, '__name__', what)} {a}", flush=True)
@@ -27,6 +28,14 @@ try:
         attempt(lambda: a.wait("closelayer>>nova-menu", at) - at)
         time.sleep(1)
     attempt(a.user, "grim /tmp/shot.png", check=False)
+    for chord in ("super+ctrl+a", "super+ctrl+b", "super+ctrl+w", "super+ctrl+p", "super+ctrl+d", "super+ctrl+e", "super+escape", "super+k"):
+        n = len(a.events); a.keyboard.press(chord); time.sleep(1.2); a.keyboard.press("escape"); time.sleep(0.8)
+        print(chord, [(round(t - a.started, 3), e) for t, e in a.events[n:]])
+    t = Trace(a); t.start(); time.sleep(20); t.stop()
+    import collections
+    names = {int(x.name): (pid, line[:60]) for pid, line, _ in a.processes() for x in pathlib.Path(f"/proc/{pid}/task").glob("*")}
+    for k, n in collections.Counter((names.get(w.thread, "gone"), w.name, w.by) for w in t.wakes).most_common(60): print(n, k)
+    print(*t.starts, t.file_events, sep="\n")
     sh("mkdir -p /tmp/nova-shots; cp /perf/a/changes/tmp/*.png /tmp/nova-shots/; ls -l /tmp/nova-shots")
 finally:
     sh("cat /tmp/perf-a.log | tail -40")

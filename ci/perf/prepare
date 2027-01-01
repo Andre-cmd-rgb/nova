@@ -14,7 +14,7 @@ mountpoint -q /sys/kernel/tracing || mount -t tracefs tracefs /sys/kernel/tracin
 
 pacman -Sy --noconfirm --needed --noprogressbar $(sed 's/#.*//' ci/perf/packages) | tail -3
 
-cp -a "$root"/. /
+cp -a --no-preserve=ownership "$root"/. /
 useradd -m -k /usr/share/nova/skel -G video,input sam
 echo sam:lantern | chpasswd
 
@@ -39,4 +39,8 @@ systemctl enable --quiet nova-login seatd NetworkManager bluetooth power-profile
 systemctl set-default --quiet graphical.target
 # The runner's own business.
 systemctl mask --quiet systemd-udevd.service systemd-udevd-kernel.socket systemd-udevd-control.socket systemd-udev-trigger.service \
-  systemd-networkd.service systemd-resolved.service getty@.service console-getty.service systemd-modules-load.service
+  systemd-networkd.service systemd-resolved.service getty@.service console-getty.service systemd-modules-load.service \
+  systemd-firstboot.service systemd-journald-audit.socket
+mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nReadKMsg=no\nAudit=no\n' >/etc/systemd/journald.conf.d/perf.conf
+systemd-machine-id-setup
