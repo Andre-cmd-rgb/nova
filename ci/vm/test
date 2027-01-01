@@ -190,8 +190,9 @@ def beside(vm, session, name, log_out):
 
     vm.nothing_of_nova(name, alone, other_desktop(vm, session, name, log_out))
     kept = [rf"^/home/{USER}/\.(config|local/state|local/share)/nova(/|$)"]  # nova remove says it leaves these
-    folder = rf"^/home/{USER}/\.config/gtk-4\.0$"  # made for the one file with Nova's line in it
-    vm.compare(f"{name} after Nova was used", before_home(before), before_home(vm.state("computer")), [*kept, folder], includes=True)
+    # Made for the files with Nova's line in them, and a file that is that line alone.
+    made = rf"^/home/{USER}/\.config/(gtk-4\.0|fontconfig(/conf\.d(/50-nova-monospace\.conf)?)?)$"
+    vm.compare(f"{name} after Nova was used", before_home(before), before_home(vm.state("computer")), [*kept, made], includes=True)
 
     vm.console("nova remove --yes")
     time.sleep(2)

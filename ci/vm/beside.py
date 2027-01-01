@@ -1,5 +1,6 @@
 """Nova and another desktop on one computer, one after the other, time and again."""
 import json
+import subprocess
 import time
 
 from computer import PASSWORD, USER
@@ -103,7 +104,6 @@ def both(vm):
     enter(vm, "plasma")
     signal(vm, "gio launch /usr/share/applications/signal.desktop", "Plasma, set up in Nova")
     vm.check("a sign-in made in Nova holds in Plasma", visit(vm, "gio launch /usr/share/applications/chromium.desktop", "after"))
-    vm.log_out(LOG_OUT["Plasma"])
 
     still_open(vm)
 
@@ -128,22 +128,25 @@ def started(vm):
 
 def still_open(vm):
     """Nova chosen while Plasma, started on another console, is still open."""
+    vm.choose("nova")  # the login screen that comes next reads it
+    vm.log_out(LOG_OUT["Plasma"])
     vm.console("startplasma-wayland", number=5)
     vm.wait(f"pgrep -u {USER} -x plasmashell", 60, "Plasma on a console")
     time.sleep(8)
     vm.shot("Plasma on another screen")
-    vm.choose("nova")
     for _ in range(5):
         vm.key("ctrl+alt+f1", 2)
         if vm.ok("grep -qx tty1 /sys/class/tty/tty0/active"):
             break
     vm.still(20)
     vm.type(PASSWORD + "\n")
-    time.sleep(8)
-    vm.shot("Nova chosen meanwhile", still=False)
+    time.sleep(12)  # the login screen leaves its picture on the screen, and is gone after 5
+    picture = vm.shot("Nova chosen meanwhile", still=False)
     vm.check("Plasma is left alone", "" if vm.ok(f"pgrep -u {USER} -x kwin_wayland && pgrep -u {USER} -x plasmashell") else "it was ended")
     said = vm.run("cat /dev/vcs$(sed s/tty// /sys/class/tty/tty0/active) | tr -d '\\0'", check=False)
     vm.check("Nova says why it does not start", "" if "still logged in to KDE Plasma" in said else f"the screen says: {said.strip()[:300]!r}")
+    light = float(subprocess.run(["identify", "-format", "%[fx:mean]", picture], capture_output=True, text=True, check=True).stdout)
+    vm.check("and it is the console that is seen", "" if light < 0.05 else f"the screen is {light:.0%} light")
     vm.key("enter")
     vm.wait("ps -eo etimes=,comm= | awk '$1 >= 2 && $2 ~ /^plasma-login-gr/ { up = 1 } END { exit !up }'", 40, "the login screen again")
     vm.log_out(LOG_OUT["Plasma"])

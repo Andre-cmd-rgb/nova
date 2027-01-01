@@ -139,10 +139,10 @@ def session():
 
     # The terminal that a program which wants one opens in, from a GNOME app or a menu.
     with open("/tmp/top.sh", "w") as file:
-        file.write("cp /proc/$PPID/comm /tmp/terminal\n")
+        file.write("echo $PPID >/tmp/terminal.pid; cp /proc/$PPID/comm /tmp/terminal\n")
     with open("/tmp/top.desktop", "w") as file:
         file.write("[Desktop Entry]\nType=Application\nName=Top\nTerminal=true\nExec=sh /tmp/top.sh\n")
-    asked("sh", "-c", "rm -f /tmp/terminal; gio launch /tmp/top.desktop >&2; for _ in $(seq 50); do [ ! -s /tmp/terminal ] || break; sleep 0.2; done")
+    asked("sh", "-c", "rm -f /tmp/terminal; gio launch /tmp/top.desktop >/dev/null 2>&1 & for _ in $(seq 50); do [ ! -s /tmp/terminal ] || break; sleep 0.2; done; kill $(cat /tmp/terminal.pid)")
 
     return {
         "started by": {desktop: sorted(names) for desktop, names in of.items()},
