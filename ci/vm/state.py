@@ -66,7 +66,7 @@ def computer():
         "files": files(),
         "packages": sorted(run("pacman", "-Qq").split()),
         "asked for": sorted(run("pacman", "-Qqe").split()),
-        "units": {name: state for name, state in units},
+        "units": {name: state for name, state in units if state != "transient"},
         "keys": sorted(line.split(":")[9] for line in run("pacman-key", "--list-keys", "--with-colons").splitlines() if line.startswith("fpr")),
     }
 
