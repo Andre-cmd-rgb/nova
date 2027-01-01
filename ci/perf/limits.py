@@ -7,16 +7,20 @@ def nova(rows):
     return [row for row in rows if row["nova"]]
 
 
+def real(row):
+    """Whether a laptop has it too: not nova-sessiond's watch for a full processor, which the other
+    computers on this runner fill, what draws in a GPU's place, or what listens to the buses here."""
+    return row["process"] != "gone" and "busctl" not in (row["thread"], row["by"]) and not row["thread"].startswith(("batch-jobs", "llvmpipe"))
+
+
 def wakes(still):
-    """Times a second any thread of Nova's was woken; but for nova-sessiond's watch for a full
-    processor, which the other computers on this runner fill."""
-    return sum(row["times"] for row in nova(still["wakes"]) if row["thread"] != "batch-jobs") / still["seconds"]
+    """Times a second any thread of Nova's was woken."""
+    return sum(row["times"] for row in nova(still["wakes"]) if real(row)) / still["seconds"]
 
 
 def all_wakes(still):
-    """The same of all of the session and its daemons, but for what listens to the buses here."""
-    return sum(row["times"] for row in still["wakes"]
-               if row["process"] != "gone" and "busctl" not in (row["thread"], row["by"]) and row["thread"] != "batch-jobs") / still["seconds"]
+    """The same of all of the session and its daemons."""
+    return sum(row["times"] for row in still["wakes"] if real(row)) / still["seconds"]
 
 
 def megabytes(rows):
