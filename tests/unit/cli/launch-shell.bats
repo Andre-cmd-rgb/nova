@@ -108,6 +108,17 @@ STUB
   [ "$(tail -n 1 "$SCRATCH/logged")" = "-t nova-shell Giving up on the Nova shell after 6 relaunches in under a minute." ]
 }
 
+@test "under the lock it is never given up on, and started every ten seconds: nothing else can open the lock" {
+  crashing_shell 7
+  printf '#!/bin/sh\necho "$1" >>"$SCRATCH/slept"\n' >"$SCRATCH/bin/sleep"
+  printf '#!/bin/sh\nexit 0\n' >"$SCRATCH/bin/nova-hyprland-session-locked"
+  chmod +x "$SCRATCH/bin/nova-hyprland-session-locked"
+  run launch
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"$CALLS")" -eq 8 ]
+  [ "$(paste -sd' ' "$SCRATCH/slept")" = "1 1 1 1 1 10 10" ]
+}
+
 @test "a shell that ran ten seconds or more is started again whenever it ends, not counted, as Quickshell's own crash handler did" {
   # Each run counts as one that long here; seven crashes, more than five,
   # then a clean exit.
