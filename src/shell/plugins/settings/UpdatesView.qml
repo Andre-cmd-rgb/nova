@@ -29,8 +29,10 @@ Column {
   property bool versions: false
   readonly property bool running: progress !== null && !Model.ended(progress)
   readonly property var summary: Model.summary(found, progress, began, checkProc.running, info.version, clock.date.getTime() / 1000)
-  // pacman's own words of a failure, and how to go back.
-  readonly property string trouble: progress && !running ? [progress.detail, progress.back].filter(Boolean).join("\n\n") : ""
+  // pacman's own words of a failure, and how to go back; before an update,
+  // what is wrong with those that wait.
+  readonly property string trouble: running ? "" : progress ? [progress.detail, progress.back].filter(Boolean).join("\n\n")
+    : Model.waiting(found).length > 0 && found.error || ""
 
   Component.onCompleted: {
     look([])

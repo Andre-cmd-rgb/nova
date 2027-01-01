@@ -89,10 +89,11 @@ function summary(list, run, began, looking, nova, now) {
     const steps = [list.download > 0 ? size(list.download) + " to download" : "", list.restart ? "a restart at the end" : ""]
     return { label: count + (count === 1 ? " update" : " updates"), detail: steps.filter(Boolean).join(", "), action: "update", button: "Update Now" }
   }
-  if (looking && (!list || list.error)) return { label: "Looking for updates…", detail: "", action: "" }
-  if (!list || list.error)
-    return { label: "Could not look for updates", detail: list ? list.error : "", action: "check", button: "Try Again" }
-  if (list.restart) return { label: "Restart to finish the last update", detail: "", action: "restart", button: "Restart Now" }
+  if (list && list.restart) return { label: "Restart to finish the last update", detail: "", action: "restart", button: "Restart Now" }
+  // An answer without a time is a count of no servers' answer.
+  const unknown = !list || !!list.error || !list.checked
+  if (looking && unknown) return { label: "Looking for updates…", detail: "", action: "" }
+  if (unknown) return { label: "Could not look for updates", detail: list && list.error || "", action: "check", button: "Try Again" }
   const looked = looking ? "Looking for updates…" : "Looked for updates " + Ago.ago(list.checked, now)
   return { label: "Up to date", detail: (nova ? "Nova " + version(nova) + ". " : "") + looked, action: "check", button: "Check Now" }
 }
