@@ -19,6 +19,7 @@ mod theme;
 mod thumbnails;
 mod wallpaper;
 
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -75,9 +76,12 @@ Usage: nova-theme <command> [args]
 ";
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    match run(&args) {
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let words: Option<Vec<&str>> = args.iter().map(|word| word.to_str()).collect();
+    let done = words
+        .ok_or_else(|| Error::new("a file's name is not in UTF-8: rename the file first"))
+        .and_then(|words| run(&words));
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             if !e.message.is_empty() {

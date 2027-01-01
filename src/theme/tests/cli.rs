@@ -2,6 +2,7 @@
 //! palettes and templates as Nova's data and stubs for the commands it calls.
 
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -1104,6 +1105,11 @@ fn adding_takes_nothing_unless_all_are_pictures() {
     ] {
         s.refuses(&["bg", "add", text(&cave), text(picture)], 1, why);
     }
+    // A name from an old stick or archive, not in UTF-8.
+    let old = std::ffi::OsStr::from_bytes(b"/media/caf\xe9.jpg");
+    let out = s.command(&["bg", "add"]).arg(old).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(said(&out).contains("rename the file"), "{}", said(&out));
     s.refuses(&["bg", "add"], 2, "takes pictures");
     s.refuses(&["bg", "add", "--pick"], 2, "--pick");
     let folder = s.root.join("home/Pictures/Wallpapers");
