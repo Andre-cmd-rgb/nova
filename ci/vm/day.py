@@ -303,8 +303,9 @@ def printer(vm):
     time.sleep(3)
     vm.key("ctrl+p", 5)
     vm.shot("printing the sheet")
-    # The only printer is chosen already. Firefox has the PDFs beside KDE: its
-    # dialog prints with a button, whose word is not read from a picture.
+    # As the dialog opens, as the only printer is the default: Firefox, which has
+    # the PDFs beside KDE, chooses it, and GTK's "Print to LPR" goes to it. What
+    # Firefox's button says is not read from a picture.
     if "firefox" in str(windows(vm)):
         vm.click(1665, 1047)
     else:
