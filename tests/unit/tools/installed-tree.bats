@@ -141,6 +141,18 @@ root_programs() {
   none "unsafe as root" "$(printf '%s\n' "${wrong[@]}")"
 }
 
+# pkexec keeps the umask of whoever calls: with 0, what root writes would be
+# anyone's to change.
+@test "a script that pkexec runs sets its own umask" {
+  local path file wrong=()
+  while IFS= read -r path; do
+    file=$ROOT$path
+    [[ -f $file ]] && head -n 1 "$file" | grep -q bash || continue
+    grep -qx 'umask 022' "$file" || wrong+=("$path")
+  done < <(actions | awk '{ print $5 }'; echo /usr/lib/nova/bin/nova-login)
+  none "no umask 022" "$(printf '%s\n' "${wrong[@]}")"
+}
+
 # systemd gives a oneshot unit no time limit: one that waits on something that
 # never answers would hold its job until the next start.
 @test "every oneshot unit has a start timeout" {

@@ -101,11 +101,21 @@ ask() { list | jq -r "$1"; }
 }
 
 @test "the picture is the person's own, or else the one their other desktops use" {
-  echo theirs >"$NOVA_LOGIN_ICONS/bob"
-  echo old >"$NOVA_LOGIN_ICONS/ada"
-  echo mine >"$NOVA_LOGIN_STATE/people/ada/face"
+  printf '\x89PNG theirs' >"$NOVA_LOGIN_ICONS/bob"
+  printf 'GIF89a old' >"$NOVA_LOGIN_ICONS/ada"
+  printf '\xff\xd8\xff mine' >"$NOVA_LOGIN_STATE/people/ada/face"
   [ "$(ask '.people[0].face')" = "$SCRATCH/looks/ada/face" ]
   [ "$(ask '.people[1].face')" = "$NOVA_LOGIN_ICONS/bob" ]
+}
+
+# One that is drawn from other files would hold up the login screen of all.
+@test "what one account left as its picture or background is drawn only when it is one of pixels" {
+  echo '<svg xmlns="http://www.w3.org/2000/svg"><image href="/dev/zero"/></svg>' |
+    tee "$NOVA_LOGIN_ICONS/bob" "$NOVA_LOGIN_STATE"/people/ada/{face,backdrop.ppm,colors.toml} >/dev/null
+  [ "$(ask '[.people[] | .face] | join("")')" = "" ]
+  [ "$(ask '.people[0].backdrop')" = "" ]
+  echo 'P6 1 1 255 rgb' >"$NOVA_LOGIN_STATE/people/ada/backdrop.ppm"
+  [ "$(ask '.people[0].backdrop')" = "$SCRATCH/looks/ada/backdrop.ppm" ]
 }
 
 # ----------------------------------------------------- a session's side
