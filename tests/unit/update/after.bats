@@ -8,7 +8,7 @@ load ../test_helper
 setup() {
   setup_scratch
   BIN=$SCRATCH/bin DB=$SCRATCH/db
-  export NOVA_UPDATE_RUN=$SCRATCH/run NOVA_UPDATE_SEEN=0 CALLS=$SCRATCH/calls WINDOWS='[]'
+  export NOVA_UPDATE_UNFINISHED=$SCRATCH/unfinished NOVA_UPDATE_RUN=$SCRATCH/run NOVA_UPDATE_SEEN=0 CALLS=$SCRATCH/calls WINDOWS='[]'
   export LAYERS='{"DP-1":{"levels":{"0":[{"namespace":"nova-background"}],"2":[{"namespace":"nova-bar"},{"namespace":"waybar"}]}}}'
   mkdir -p "$BIN" "$DB/local/quickshell-0.3.1-2" "$DB/local/hyprland-0.57.2-1" "$NOVA_UPDATE_RUN"
   touch -d '2 days ago' "$DB/local/quickshell-0.3.1-2/desc" "$DB/local/hyprland-0.57.2-1/desc"
@@ -70,6 +70,27 @@ ended() { # phase back
   after
   [ "$(calls nova-notification-send)" -eq 0 ]
 }
+
+@test "an update that the power cut off is said at the next login, once, with the way to finish it" {
+  echo linux >"$NOVA_UPDATE_UNFINISHED"
+  # It left its lock too, a minute ago, and the computer has started since.
+  touch -d '1 minute ago' "$DB/db.lck"
+  stub uptime 'date "+%F %T"'
+  timeout 20 env "$REPO_ROOT/src/update/nova-update-after"
+  [ "$(calls 'nova-notification-send -u critical .*An update was cut off .*--button Finish It --exec nova-settings updates$')" -eq 1 ]
+  after
+  [ "$(calls nova-notification-send)" -eq 1 ]
+}
+
+@test "one that failed, and said so, is not said to be cut off too" {
+  echo linux >"$NOVA_UPDATE_UNFINISHED"
+  touch -d '1 minute ago' "$NOVA_UPDATE_UNFINISHED"
+  ended failed ''
+  after
+  [ "$(calls nova-notification-send)" -eq 1 ]
+  [ "$(calls 'The update did not finish')" -eq 1 ]
+}
+
 
 @test "a shell whose files were replaced is started anew, once" {
   touch "$DB/local/quickshell-0.3.1-2/desc"

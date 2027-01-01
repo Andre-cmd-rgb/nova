@@ -1,0 +1,11 @@
+[Unit]
+Description=Say that an update was cut off
+ConditionFileNotEmpty=/var/lib/nova/update-unfinished
+PartOf=nova-session.target
+
+[Service]
+# The session does not wait for it: it waits for the shell.
+Type=exec
+# The session may end first, which is no failure.
+SuccessExitStatus=SIGTERM
+ExecStart=/usr/lib/nova/nova-update-after

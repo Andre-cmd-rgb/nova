@@ -2,18 +2,21 @@
 
 # Packages changed, by `nova update` or anything else (nova-update-after.path):
 # the bar's count is made again, an update nobody watches any more says how it
-# ended, and a shell whose files were replaced is started anew.
+# ended, and a shell whose files were replaced is started anew. Run too as the
+# session starts, where an update was cut off (nova-update-unfinished.service).
 
 set -uo pipefail
 
 log=${NOVA_UPDATE_RUN:-/run/nova-update}/last
+unfinished=${NOVA_UPDATE_UNFINISHED:-/var/lib/nova/update-unfinished} # nova-update-system's
 here=$XDG_RUNTIME_DIR/nova
 packages=$(pacman-conf DBPath)
 packages=${packages%/}
 mkdir -p "$here"
 
-# pacman is still at it. A lock a power cut left is not waited for.
-while [[ -n $(find "$packages/db.lck" -mmin -60 2>/dev/null) ]] || systemctl --quiet is-active nova-update.service; do sleep 2; done
+# pacman is still at it. A lock that is older than this start, or than an hour,
+# was left by one that died.
+while [[ -n $(find "$packages/db.lck" -mmin -60 -newermt "$(uptime -s)" 2>/dev/null) ]] || systemctl --quiet is-active nova-update.service; do sleep 2; done
 touch "$here/update-seen"
 
 nova-update-check --offline
@@ -28,6 +31,14 @@ if [[ -n $(find "$log" -mmin -10 2>/dev/null) && ! $here/update-told -nt $log ]]
   else
     nova-notification-send -u critical -g 󰚰 -- "The update did not finish" "$text"
   fi
+fi
+
+# One that the power or a crash cut off could not say how it ended.
+if [[ -s $unfinished && ! $here/update-told -nt $unfinished ]]; then
+  touch "$here/update-told"
+  nova-notification-send -u critical -g 󰚰 -- "An update was cut off" \
+    "Some of its packages may be half installed. Finish it before you restart the computer." \
+    --button "Finish It" --exec nova-settings updates
 fi
 
 # Whether one of these packages was installed since the program started, and
