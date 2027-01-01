@@ -107,6 +107,7 @@ def session():
     return {
         "programs": sorted(programs), "units": sorted(units), "environment": environment,
         "manager": dict(line.split("=", 1) for line in run("systemctl", "--user", "show-environment", user=True).splitlines() if "=" in line),
+        "runtime": sorted(os.listdir(f"/run/user/{USER.pw_uid}")),
         "bus": sorted(line.split()[0] for line in run("busctl", "--user", "--acquired", "--no-legend", "list", user=True).splitlines() if not line.startswith(":")),
     }
 

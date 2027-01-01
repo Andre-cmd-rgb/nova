@@ -31,8 +31,9 @@ HYPRLAND_NOISE = re.compile(r"Wayland backend cannot start|backend \(wayland\) c
 # What does not hold yet, and whose it is to mend: told, but no failure. A line
 # goes when its area has landed.
 KNOWN = [(re.compile(pattern), whose) for pattern, whose in [
-    (r"nova-speaker-tuning-auto\.service", "session: the unit is still there, and nova-audio-tuning, which it starts, is gone with panels-system"),
-    (r"/\.(config|local/state)/nova-batterylife(/|$)", "battery: src/battery/src/paths.rs keeps these beside Nova's own folders, where nova remove leaves them"),
+    (r"^monospace is Noto", "cli or session: Nova installs JetBrains Mono, and nothing makes it the session's monospace until nova-font-set is run"),
+    (r"^The bar and the menus may crash: ", "doctor: said of CachyOS's newest Quickshell and Qt, where no update can bring the two together"),
+    (r"/\.(config|local/state)/nova-batterylife(/|$)", "shell-core: src/shell/Commons/Charge.qml still makes it, beside Nova's own folders, where nova remove leaves it"),
 ]]
 
 # Files that change on a computer without Nova's doing, each with why.
@@ -199,6 +200,8 @@ class Computer(VM):
         self.still(20)
 
     def log_out(self, command="nova-system-logout"):
+        # Plasma stays when it is told to go while parts of it are still starting.
+        self.wait("test -z \"$(/run/vm/as 'systemctl --user list-jobs --no-legend')\"", 60, "the session to have started")
         command() if callable(command) else self.me(command, check=False)
         self.wait(f"! pgrep -u {USER} -x 'Hyprland|plasmashell|kwin_wayland|quickshell'", 40, "the end of the session")
         self.wait("systemctl is-active display-manager", 30)
@@ -230,8 +233,9 @@ class Computer(VM):
             self.check(f"{when}: no errors from Hyprland", "\n".join(line for line in log.splitlines() if re.match(r"\W*(ERR|CRIT)", line) and not HYPRLAND_NOISE.search(line)))
         self.mark()
 
-    def compare(self, what, before, after, kept=()):
-        """Two states of the whole computer."""
+    def compare(self, what, before, after, kept=(), includes=False):
+        """Two states of the whole computer. includes: a line that names a file
+        which is there only while Nova runs may have come to a file."""
         lives = LIVES + HOME_LIVES + [(re.compile(pattern), "Nova's to keep") for pattern in kept]
         changed, details = [], []
         old, new = before["files"], after["files"]
@@ -244,6 +248,8 @@ class Computer(VM):
             changed.append(f"{'new    ' if path not in old else 'gone   ' if path not in new else 'changed'} {path}")
             said = [state["texts"].get(path, "").splitlines() for state in (before, after)]
             lines = [line for line in difflib.unified_diff(*said, lineterm="", n=0) if not re.match(r"---|\+\+\+|@@", line)]
+            if includes and lines and all(re.match(r"\+(.*/run/user/\d+/nova/look/.*)?$", line) for line in lines):
+                changed.pop()
             details.append(changed[-1] + (f"   {old[path]} => {new[path]}" if path in old and path in new else "") + "".join("\n        " + line for line in lines[:60]))
         self.text(f"files {what}.txt".replace(" ", "-"), "\n".join(details))
         self.check(f"{what}: every file as it was", "\n".join(changed))
@@ -256,7 +262,7 @@ class Computer(VM):
 
     def nothing_of_nova(self, desktop, before, after):
         """Another desktop's session, as it was before Nova came."""
-        for part in ("programs", "units", "bus"):
+        for part in ("programs", "units", "bus", "runtime"):
             self.check(f"{desktop}: nothing of Nova's among the {part}", "\n".join(name for name in after[part] if NOVA_RUNS.search(name)))
         for part in ("environment", "manager"):
             old, new = before[part], after[part]

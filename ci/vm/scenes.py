@@ -72,6 +72,7 @@ def stage(vm):
 
 
 def picture(vm, name):
+    vm.move(vm.size[0] - 1, vm.size[1] - 1)
     vm.still(20)
     vm.look(vm.work / "scene.png")
     (vm.work / "scenes").mkdir(exist_ok=True)
