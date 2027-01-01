@@ -15,6 +15,7 @@ ShellRoot {
 
   property var said: []
   property int behind: 0
+  property string about: "it"
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
@@ -54,8 +55,8 @@ ShellRoot {
 
     Sheet {
       id: doubt
-      title: "Delete it?"
-      onCanceled: opened = false
+      title: "Delete " + test.about + "?"
+      onCanceled: { test.about = ""; opened = false }
       onAccepted: { test.said.push("deleted"); opened = false }
 
       Dropdown { id: kind; name: "Kind"; width: parent.width; options: ["One", "Two"]; value: "One"; onChanged: to => value = to }
@@ -68,6 +69,7 @@ ShellRoot {
   }
 
   function at() { return page.Window.activeFocusItem }
+  function says(item, words) { return item.text === words || Array.from(item.children).some(one => says(one, words)) }
 
   function hold() {
     const took = dialog.key({ key: Qt.Key_Return, isAutoRepeat: true })
@@ -136,6 +138,8 @@ ShellRoot {
       input.keyClick(Qt.Key_Return)
       check(kind.value === "Two" && doubt.opened && said.length === 1, "and chooses, the question still up")
       waiter.when(() => at().Accessible.name === "Kind: Two", "the keys are the sheet's again", () => {
+        input.keyClick(Qt.Key_Escape)
+        check(!doubt.opened && says(doubt, "Delete it?"), "it still says what it was about as it goes")
         console.log("DONE")
         Qt.quit()
       })

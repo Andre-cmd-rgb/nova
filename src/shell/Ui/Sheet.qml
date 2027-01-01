@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import qs.Commons
 import qs.Commons as Commons
 
@@ -31,8 +32,18 @@ FocusScope {
   // A double click that opened it must not close it again.
   property real _openedAt: 0
   property Item _before: null
+  // Its heading as it last was while open, which stays as it goes: whoever asks
+  // may have forgotten by then what about.
+  property string _title: ""
+  property string _text: ""
   // What of its own had the keys last.
   property Item _had: null
+
+  function _keepHead() {
+    if (!opened) return
+    _title = title
+    _text = text
+  }
 
   function _holds(item) {
     for (; item; item = item.parent) if (item === sheet) return true
@@ -73,8 +84,11 @@ FocusScope {
   visible: opened || back.opacity > 0
   enabled: opened
 
+  onTitleChanged: Qt.callLater(_keepHead)
+  onTextChanged: Qt.callLater(_keepHead)
   onOpenedChanged: {
     if (opened) {
+      Qt.callLater(_keepHead)
       _openedAt = Date.now()
       _had = null
       _before = Window.activeFocusItem
@@ -141,12 +155,13 @@ FocusScope {
         width: card.width - 2 * card.padding
         height: Style.onGrid(implicitHeight)
         spacing: Style.spacing.md
-        bottomPadding: sheet.title !== "" || sheet.text !== "" ? Style.spacing.xl : 0
+        bottomPadding: name.text !== "" || words.text !== "" ? Style.spacing.xl : 0
 
         Text {
+          id: name
           width: parent.width
           visible: text !== ""
-          text: sheet.title
+          text: sheet.opened ? sheet.title : sheet._title
           textFormat: Text.PlainText
           wrapMode: Text.Wrap
           color: Commons.Color.foreground
@@ -156,9 +171,10 @@ FocusScope {
         }
 
         Text {
+          id: words
           width: parent.width
           visible: text !== ""
-          text: sheet.text
+          text: sheet.opened ? sheet.text : sheet._text
           textFormat: Text.PlainText
           wrapMode: Text.Wrap
           color: Commons.Color.mutedText
@@ -177,6 +193,13 @@ FocusScope {
         clip: contentHeight > height
         interactive: clip
         boundsBehavior: Flickable.StopAtBounds
+        // Beside the form, not over it.
+        ScrollBar.vertical: ScrollBar {
+          parent: card
+          x: body.x + body.width + Style.spacing.xs
+          y: body.y
+          height: body.height
+        }
 
         // What the keys go to, with what is over it.
         readonly property Item focused: sheet.opened ? Window.activeFocusItem : null
