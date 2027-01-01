@@ -103,6 +103,7 @@ optdepends=(
   'power-profiles-daemon: power modes'
   'nova-dictation: speech to text, on this computer alone'
   'pipewire-jack: sound of JACK apps'
+  'xorg-xinit: X11 desktops on the login screen'
   'nautilus: a file manager, where there is no other'
   'gvfs-mtp: phones in Nautilus'
   'gvfs-smb: Windows shares in Nautilus'

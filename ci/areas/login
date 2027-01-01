@@ -4,7 +4,6 @@ data/session/greeter/*
 data/session/greetd/*
 data/session/bin/nova-greeter-*
 data/session/pam.d/nova-greeter*
-tests/unit/session/greeter-*.bats
 src/shell/plugins/greeter/*
 src/login/*
 src/cli/bin/nova-login*

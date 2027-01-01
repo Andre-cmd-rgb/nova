@@ -184,7 +184,6 @@
 5.5 tests/unit/locale/locale.bats
 9.9 tests/unit/preview/front.bats
 2.4 tests/unit/session/cursor.bats
-0.5 tests/unit/session/greeter-session.bats
 2.1 tests/unit/session/hypr-config.bats
 5.3 tests/unit/session/hypr-displays.bats
 0.6 tests/unit/session/keyboard.bats
