@@ -1,47 +1,49 @@
 #!/bin/bash
-# render <nova-theme> <out-dir> [<theme-dir>...]: Nova's three wallpapers for
-# each of its themes (theme/palettes/* by default), drawn by `nova-theme
-# wallpaper` in the theme's colors (src/theme/src/wallpaper.rs), which has
-# vips save them as <out-dir>/<theme>.jpg (the stepped row, the theme's own),
-# <out-dir>/<theme>+wave.jpg and <out-dir>/<theme>+depth.jpg. Run as the
-# nova-wallpapers package is built (packaging/nova-wallpapers), or by `make
-# install-wallpapers`: the pictures are made from the code and the palettes,
-# never kept in git.
+# render <nova-theme> <out-dir> [<theme-dir>...]: Nova's wallpapers in the
+# colours of each of its themes (theme/palettes/* by default), as
+# <out-dir>/<theme>+<design>.jpg, and <theme>.jpg for the one a theme starts
+# with. The rows of glass are `nova-theme wallpaper`'s, the rest draw.rs's.
+# Run as the nova-wallpapers package is built; the pictures are never in git.
 #
-# A theme folder without its colors.toml, a palette the engine refuses (a
-# word of its `wallpaper` line that is no color), or a run that draws
-# nothing fails it: a theme without its wallpaper would show the wordmark
-# without a word, the installer's default (catppuccin) among them.
-#
-# 3840x2400 (wallpaper::SHIPPED), the ThinkPad P1's panel, crops to 16:9 and
-# 21:9 with the row whole, and the shell scales it down smoothly for screens
-# up to 3840 pixels wide from 4:3 to 21:9 (1080p, 1440p, 4K), as sharp as a
-# picture drawn at their size.
-# JPEG at quality 95, 97 on a light ground, with its colors at full
-# resolution (wallpaper::save): the rims stay crisp and the dither that keeps
-# the long gradients free of bands survives, at about a tenth of a PNG's size.
+# 3840x2400 crops to 16:9 and 21:9 with nothing lost, and the shell scales it
+# down to a screen's own pixels. JPEG at 90 with its colours at half the
+# size: with `draw grain` no gradient shows bands, and a tenth of the size of
+# one that keeps its noise.
 set -euo pipefail
 
 (($# >= 2)) || { echo "Usage: render <nova-theme> <out-dir> [<theme-dir>...]" >&2; exit 2; }
-engine=$1 out=$2
+ENGINE=$1 OUT=$2
 shift 2
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 (($#)) || set -- "$here"/../palettes/*/
-command -v vips >/dev/null || { echo "render: vips (libvips) is needed" >&2; exit 1; }
-
-mkdir -p "$out"
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-drawn=0
 for dir in "$@"; do
-  theme=$(basename "$dir")
   [[ -f $dir/colors.toml ]] || { echo "render: $dir has no colors.toml" >&2; exit 1; }
-  for design in stepped wave depth; do
-    name=$theme
-    [[ $design == stepped ]] || name=$theme+$design
-    "$engine" wallpaper --design "$design" "$dir/colors.toml" "$work/$name.jpg" 3840x2400
-    install -m644 "$work/$name.jpg" "$out/$name.jpg"
-  done
-  drawn=$((drawn + 1))
 done
-((drawn > 0)) || { echo "render: no theme to draw a wallpaper for" >&2; exit 1; }
+
+GLASS='stepped wave depth' # the rows of glass
+DRAWN='folds horizon rings reeds ridges aurora'
+WORK=$(mktemp -d)
+trap 'rm -rf -- "$WORK"' EXIT
+mkdir -p "$OUT"
+rustc --edition 2021 -O -o "$WORK/draw" "$here/draw.rs"
+
+picture() { # <theme-dir> <design>
+  local name size=3840x2400
+  name=$(basename "$1")
+  [[ $2 == stepped ]] || name+=+$2
+  if [[ " $GLASS " == *" $2 "* ]]; then
+    "$ENGINE" wallpaper --design "$2" "$1/colors.toml" "$WORK/$name.ppm" "$size"
+    "$WORK/draw" grain <"$WORK/$name.ppm"
+    rm -- "$WORK/$name.ppm"
+  else
+    "$WORK/draw" "$2" "$1/colors.toml" "$size"
+  fi | vips copy stdin "$WORK/$name.jpg[Q=90,optimize-coding,keep=none]"
+  install -m644 "$WORK/$name.jpg" "$OUT/$name.jpg"
+}
+export -f picture
+export ENGINE OUT WORK GLASS
+export CARGO_BUILD_JOBS=1 VIPS_CONCURRENCY=1 # a picture a processor
+
+for dir in "$@"; do
+  for design in $GLASS $DRAWN; do printf '%s\0' "$dir" "$design"; done
+done | xargs -0 -P "$(nproc)" -n 2 bash -euo pipefail -c 'picture "$@"' picture
