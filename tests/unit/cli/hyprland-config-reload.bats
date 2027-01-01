@@ -65,6 +65,12 @@ reloads() { # since the last call
   touch -d '2 hours ago' "$NOVA_PACMAN_LOCK"
   echo three >"$HOME/.config/nova/hypr/input.lua"
   [ "$(reloads)" -eq 1 ]
+  # Nor one that the power went under a minute ago.
+  printf '#!/bin/sh\ndate "+%%F %%T"\n' >"$SCRATCH/bin/uptime"
+  chmod +x "$SCRATCH/bin/uptime"
+  touch -d '1 minute ago' "$NOVA_PACMAN_LOCK"
+  echo four >"$HOME/.config/nova/hypr/input.lua"
+  [ "$(reloads)" -eq 1 ]
 }
 
 @test "a file that changes while Hyprland reloads is taken too" {
