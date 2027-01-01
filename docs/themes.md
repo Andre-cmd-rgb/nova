@@ -17,11 +17,23 @@ Most apps change while they are open. A few take the new colours only when you o
 
 ## Adaptive
 
-The Adaptive theme takes its colours from your wallpaper, and changes with it. A pale picture gives a light theme and a dark one a dark theme. Settings → Appearance keeps it light or dark if you prefer.
+The Adaptive theme takes its colours from your wallpaper, and changes with it. A pale picture gives a light theme and a dark one a dark theme. Settings → Appearance keeps it light or dark if you prefer, or makes it light by day and dark by night. While you use it, the wallpaper picker shows the colours each picture would give.
 
 ## Wallpapers
 
-Each theme comes with wallpapers of its own. Settings → Appearance shows them all, and **Add Pictures…** adds yours. Super+Ctrl+Space opens the picker on its own. In a terminal:
+Each theme comes with six, drawn in its own colours. It starts with a row of glass, and has five more:
+
+| Wallpaper | What it is |
+|---|---|
+| Folds | sheets that lie over each other |
+| Horizon | the edge of a world, and a star coming up behind it |
+| Rings | discs stacked round one point |
+| Reeds | a lamp behind ribbed glass |
+| Ridges | hills in the mist, under a low sun |
+
+Super+Ctrl+Space opens the picker: go through the pictures with the arrows, or type a name. **Add Folder…** there offers the pictures in a folder of yours. With more than one display, **This Screen** keeps a picture to the one you are on.
+
+Settings → Appearance has them too, and **Add Pictures…** there copies yours to `~/Pictures/Wallpapers`. In a terminal:
 
 ```sh
 nova theme bg add --set ~/Downloads/sea.jpg   # copy a picture to ~/Pictures/Wallpapers and use it
