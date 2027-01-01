@@ -1,161 +1,153 @@
 .pragma library
 
 // The screen picker's rules, apart from its windows: what is offered, what is
-// under a point, a region drawn, and where the keys move the highlight. A
-// region is { x, y, w, h } in Hyprland's logical pixels across every screen,
-// written "X,Y WxH" as slurp writes one, which is what the picker answers.
+// under the pointer, what is drawn, where the keys go, and which pixels of
+// which screen that is. A region is { x, y, w, h } in Hyprland's logical
+// pixels, across every screen; a screen is a region with its name and its
+// ratio, how many of its own pixels one of those is (1.6, say).
 
-// "X,Y WxH" as a region, or null.
-function parse(text) {
-  var m = /^(-?\d+),(-?\d+) (\d+)x(\d+)$/.exec(String(text).trim())
-  return m ? { x: +m[1], y: +m[2], w: +m[3], h: +m[4] } : null
+function read(text) {
+  try {
+    const list = JSON.parse(text)
+    return Array.isArray(list) ? list : []
+  } catch (e) {
+    return []
+  }
 }
 
-function format(r) {
-  return r.x + "," + r.y + " " + r.w + "x" + r.h
+// The windows to be seen on every screen, the topmost first, as
+// `hyprctl monitors -j` and `hyprctl clients -j` tell them: those of each
+// screen's workspace and of a special one open over it. Over a full-screen
+// window there is only what is pinned.
+function windows(monitors, clients) {
+  const open = {}, over = {}
+  for (const m of read(monitors)) {
+    if (m.activeWorkspace) open[m.activeWorkspace.id] = true
+    if (m.specialWorkspace && m.specialWorkspace.id) over[m.specialWorkspace.id] = true
+  }
+  const found = []
+  for (const c of read(clients)) {
+    const space = c.workspace ? c.workspace.id : 0
+    if (c.mapped === false || c.hidden || !(open[space] || over[space] || c.pinned)) continue
+    if (!Array.isArray(c.at) || !Array.isArray(c.size) || !(c.size[0] > 0 && c.size[1] > 0)) continue
+    found.push({
+      x: c.at[0], y: c.at[1], w: c.size[0], h: c.size[1], name: String(c.title || c.class || ""),
+      depth: over[space] ? 0 : c.pinned ? 1 : c.fullscreen ? 2 : c.floating ? 3 : 4, used: c.focusHistoryID || 0
+    })
+  }
+  return found.sort((a, b) => a.depth - b.depth || a.used - b.used)
+}
+
+function contains(r, x, y) {
+  return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+}
+
+// The first of <regions> the point is in, or null.
+function under(x, y, regions) {
+  return regions.find(r => contains(r, x, y)) || null
 }
 
 function same(a, b) {
   return !!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
 }
 
-// What `nova-capture-region --layout` prints, a region a line after its kind
-// (focused, monitor, window), as { focused, monitors, windows }.
-function layout(text) {
-  var out = { focused: null, monitors: [], windows: [] }
-  String(text || "").split("\n").forEach(function (line) {
-    var at = line.indexOf(" ")
-    if (at < 0) return
-    var kind = line.slice(0, at), r = parse(line.slice(at + 1))
-    if (!r) return
-    if (kind === "focused") out.focused = r
-    else if (kind === "monitor") out.monitors.push(r)
-    else if (kind === "window") out.windows.push(r)
-  })
-  return out
-}
-
-function contains(r, px, py) {
-  return px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h
-}
-
-// Of <regions>, the smallest that the point is in, the first of those the
-// same size: a floating window over a tiled one, a window over its monitor.
-function under(px, py, regions) {
-  var found = null
-  for (var i = 0; i < regions.length; i++) {
-    var r = regions[i]
-    if (!contains(r, px, py)) continue
-    if (found && r.w * r.h >= found.w * found.h) continue
-    found = r
-  }
-  return found
-}
-
-// What a point offers: the window under it, else the monitor, else nothing.
-function offered(lay, px, py) {
-  return under(px, py, lay.windows) || under(px, py, lay.monitors)
-}
-
-// What RETURN takes: what the point offers, else the focused monitor.
-function highlighted(lay, px, py) {
-  return (isFinite(px) && isFinite(py) ? offered(lay, px, py) : null) || lay.focused
-}
-
-// The region between where a drag began and where it is, whole pixels.
-function drawn(ax, ay, bx, by) {
-  var x = Math.round(Math.min(ax, bx)), y = Math.round(Math.min(ay, by))
-  return { x: x, y: y, w: Math.round(Math.max(ax, bx)) - x, h: Math.round(Math.max(ay, by)) - y }
-}
-
-// A press and a release that drew next to nothing: a click.
-function isClick(r) {
-  return !r || r.w * r.h < 20
-}
-
 // The part of <r> on <screen>, or null.
 function clip(r, screen) {
-  if (!r) return null
-  var x = Math.max(r.x, screen.x), y = Math.max(r.y, screen.y)
-  var right = Math.min(r.x + r.w, screen.x + screen.w), bottom = Math.min(r.y + r.h, screen.y + screen.h)
+  if (!r || !screen) return null
+  const x = Math.max(r.x, screen.x), y = Math.max(r.y, screen.y)
+  const right = Math.min(r.x + r.w, screen.x + screen.w), bottom = Math.min(r.y + r.h, screen.y + screen.h)
   return right > x && bottom > y ? { x: x, y: y, w: right - x, h: bottom - y } : null
 }
 
-// ---- the keys ---------------------------------------------------------------
-
-// The points of a window tried for one where it is the window under the
-// pointer, in eighths of its width and height: nearest the middle first,
-// across and then down at the same distance. Its middle will not do where a
-// smaller window covers that.
-var EIGHTHS = (function () {
-  var rings = []
-  for (var i = 1; i <= 7; i++)
-    for (var j = 1; j <= 7; j++) {
-      var d = (i - 4) * (i - 4) + (j - 4) * (j - 4)
-      ;(rings[d] = rings[d] || []).push([i, j])
-    }
-  var out = []
-  rings.forEach(function (ring) { if (ring) out = out.concat(ring) })
-  return out
-})()
-
-// For each window, a point where it is the one under the pointer, or null
-// for one with no such point: covered, it could not be hovered either.
-function spots(windows) {
-  return windows.map(function (r) {
-    for (var k = 0; k < EIGHTHS.length; k++) {
-      var sx = r.x + Math.floor(r.w * EIGHTHS[k][0] / 8), sy = r.y + Math.floor(r.h * EIGHTHS[k][1] / 8)
-      if (under(sx, sy, windows) === r) return { x: sx, y: sy }
-    }
-    return null
-  })
+// The smallest region every one of <regions> is in.
+function around(regions) {
+  const x = Math.min(...regions.map(r => r.x)), y = Math.min(...regions.map(r => r.y))
+  return { x: x, y: y, w: Math.max(...regions.map(r => r.x + r.w)) - x, h: Math.max(...regions.map(r => r.y + r.h)) - y }
 }
 
-// The windows that can be highlighted, in reading order: down the screen,
-// then left to right.
-function reading(windows) {
-  var at = spots(windows)
-  return windows.filter(function (r, i) { return at[i] !== null }).sort(function (a, b) {
-    return a.y - b.y || a.x - b.x || (format(a) < format(b) ? -1 : format(a) > format(b) ? 1 : 0)
-  })
+function drawn(from, to) {
+  return { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), w: Math.abs(to.x - from.x), h: Math.abs(to.y - from.y) }
 }
 
-// The window the highlight moves to from <current> (a window, or null) with
-// the pointer at px, py: next and prev go round the windows in reading
-// order; an arrow (left, right, up, down) goes to the nearest window whose
-// middle is that way, a step aside counting double, the first in reading
-// order of those as near. From the middle of the window highlighted, or from
-// the pointer where none is. Null where there is nowhere to go.
-function step(windows, current, px, py, way) {
-  var order = reading(windows)
-  var n = order.length
-  if (n === 0) return null
-  var place = -1
-  for (var i = 0; i < n; i++) if (same(order[i], current)) place = i
-  if (way === "next" || way === "prev") {
-    var at = place >= 0 ? place : way === "next" ? -1 : n
-    at += way === "next" ? 1 : -1
-    return order[((at % n) + n) % n]
+// A press and a release this near are a click, not a region.
+function isClick(from, to) {
+  return Math.abs(to.x - from.x) < 4 && Math.abs(to.y - from.y) < 4
+}
+
+// A pointer at the last pixel of a screen means its edge, which it cannot
+// reach.
+function reach(x, y, screen) {
+  return {
+    x: x >= screen.x + screen.w - 1 && x < screen.x + screen.w ? screen.x + screen.w : x,
+    y: y >= screen.y + screen.h - 1 && y < screen.y + screen.h ? screen.y + screen.h : y
   }
-  var unit = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[way]
-  if (!unit) return null
-  var ox = px, oy = py
-  if (current) {
-    ox = current.x + Math.floor(current.w / 2)
-    oy = current.y + Math.floor(current.h / 2)
+}
+
+// ---- pixels -------------------------------------------------------------------
+
+// The part of <r> on <screen> in that screen's own pixels, from its corner,
+// or null.
+function pixels(r, screen) {
+  const part = clip(r, screen)
+  if (!part) return null
+  const at = v => Math.round(v * screen.ratio)
+  const x = at(part.x - screen.x), y = at(part.y - screen.y)
+  const w = at(part.x + part.w - screen.x) - x, h = at(part.y + part.h - screen.y) - y
+  return w > 0 && h > 0 ? { x: x, y: y, w: w, h: h } : null
+}
+
+// "X,Y WxH", in whole pixels.
+function format(r) {
+  const x = Math.round(r.x), y = Math.round(r.y)
+  return x + "," + y + " " + (Math.round(r.x + r.w) - x) + "x" + (Math.round(r.y + r.h) - y)
+}
+
+// What a command is told of <r>, and its size in pixels: the screen it is on
+// with its part in that screen's <pixels> and in <logical> ones, both "" for
+// the whole of it; or, over several screens, no screen and <logical> alone,
+// at the finest screen's ratio. Null off every screen.
+function target(r, screens) {
+  const on = screens.filter(s => pixels(r, s))
+  if (on.length === 0) return null
+  if (on.length > 1) {
+    const ratio = Math.max(...on.map(s => s.ratio))
+    return { screen: "", pixels: "", logical: format(r), w: Math.round(r.w * ratio), h: Math.round(r.h * ratio) }
   }
-  var best = -1, target = null
-  for (var k = 0; k < n; k++) {
-    var r = order[k]
-    if (same(r, current)) continue
-    var dx = r.x + Math.floor(r.w / 2) - ox, dy = r.y + Math.floor(r.h / 2) - oy
-    var ahead = unit[0] * dx + unit[1] * dy, aside = unit[1] * dx - unit[0] * dy
-    if (ahead <= 0) continue
-    var score = ahead + 2 * Math.abs(aside)
-    if (best < 0 || score < best) {
-      best = score
-      target = r
-    }
+  const s = on[0], p = pixels(r, s), all = pixels(s, s)
+  const whole = p.w === all.w && p.h === all.h
+  return { screen: s.name, pixels: whole ? "" : format(p), logical: whole ? "" : format(clip(r, s)), w: p.w, h: p.h }
+}
+
+// ---- the keys -------------------------------------------------------------------
+
+// Whether some of <r> is not covered by the windows over it: one of a few
+// points across it is its own.
+function uncovered(r, windows) {
+  for (let i = 1; i < 12; i++)
+    for (let j = 1; j < 12; j++)
+      if (under(r.x + r.w * i / 12, r.y + r.h * j / 12, windows) === r) return true
+  return false
+}
+
+// The window the highlight goes to from <current> (a window, or null), <from>
+// the pointer: "next" and "prev" go round them in reading order; "left",
+// "right", "up" and "down" to the nearest whose middle is that way, a step
+// aside counting double. Null where there is none.
+function step(windows, current, from, way) {
+  const order = windows.filter(r => uncovered(r, windows)).sort((a, b) => a.y - b.y || a.x - b.x)
+  if (order.length === 0) return null
+  const at = order.findIndex(r => same(r, current))
+  if (way === "next") return order[(at + 1) % order.length]
+  if (way === "prev") return order[((at < 0 ? 0 : at) - 1 + order.length) % order.length]
+  const along = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[way]
+  const start = at < 0 ? from : { x: current.x + current.w / 2, y: current.y + current.h / 2 }
+  let best = null, least = Infinity
+  for (const r of order) {
+    const dx = r.x + r.w / 2 - start.x, dy = r.y + r.h / 2 - start.y
+    const ahead = along[0] * dx + along[1] * dy, aside = Math.abs(along[1] * dx) + Math.abs(along[0] * dy)
+    if (ahead <= 0 || ahead + 2 * aside >= least) continue
+    least = ahead + 2 * aside
+    best = r
   }
-  return target
+  return best
 }

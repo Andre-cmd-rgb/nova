@@ -1,0 +1,32 @@
+#!/bin/bash
+
+# nova:summary=Save part of the screen as a PNG
+# nova:args=<screen> <X,Y WxH> <file>
+# nova:hidden=true
+
+# <screen> is an output's name and the region is in its own pixels, or "" for
+# all of it: grim's -g takes Hyprland's logical ones, which at a scale of 1.6
+# are not the screen's. With no screen the region is logical, over several of
+# them, and grim draws it at the finest's scale. "taken" is said once the
+# pixels are had, and the shell lets the screens go on.
+
+set -euo pipefail
+
+(($# == 3)) || { echo "Usage: nova-capture-grab <screen> <X,Y WxH> <file>" >&2; exit 2; }
+screen=$1 region=$2 file=$3 raw=$3.ppm
+trap 'rm -f -- "$raw"' EXIT
+
+if [[ -n $screen ]]; then
+  grim -t ppm -o "$screen" "$raw"
+else
+  grim -t ppm -g "$region" "$raw"
+fi
+echo taken
+
+make=(copy "$raw" "$file[compression=3]")
+if [[ -n $screen && -n $region ]]; then
+  IFS=' ,x' read -r x y w h <<<"$region"
+  make=(crop "$raw" "$file[compression=3]" "$x" "$y" "$w" "$h")
+fi
+# lint-patterns: decoder the picture grim has just made
+vips "${make[@]}"

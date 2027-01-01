@@ -1,168 +1,50 @@
 #!/bin/bash
 
-# nova:summary=Open an image to mark up and crop, saving the edit beside it under a name of its own
-# nova:args=<image> [editor] [folder [name]]
+# nova:summary=Mark up and crop an image, saving the edit beside it under a name of its own
+# nova:args=<image> ["" <folder> [<name>]]
 # nova:hidden=true
 
-# What a screenshot's notification and a clipboard image open. satty, unless
-# an editor is named (nova-capture-screenshot --editor=, or
-# NOVA_SCREENSHOT_EDITOR; "" for the default), which then gets the path as
-# its only argument.
+# satty works on a copy in $XDG_RUNTIME_DIR, which no app's sandbox sees, and
+# what it saves there is moved into <folder> (the image's own unless one is
+# given) as <name> or the next free name. Written by its name in Pictures, it
+# could go through a link an app put there, over another file; nor is an image
+# that is itself a link opened.
 #
-# The editor works on a copy in a folder of its own in $XDG_RUNTIME_DIR, which
-# no app's sandbox sees, and an edit saved there is moved into <folder> (the
-# image's own unless one is given; made if it is not there) as <name> (the
-# image's own unless one is given) or the next free name (nova-user-dir
-# --publish); the image itself is left as it is. Written over by its name in
-# Pictures, an edit went through a link an app that may write Pictures put
-# there (~/.bashrc, written over with the picture). The image is copied as it
-# is, never through a link (cp -P, which opens it O_NOFOLLOW): one there is
-# refused. A Flatpak editor (an exported wrapper such as org.gimp.GIMP, or the
-# app's id), whose sandbox has no $XDG_RUNTIME_DIR, is shown the copy through
-# the document portal, to that app alone (flatpak document-export --transient)
-# until Edit ends (document-unexport), and gets the path the portal gives. A
-# folder of the copy's own in Pictures instead, 0700 or not, every app given
-# Pictures, the home or the host would see and may write: one could swap the
-# copy for a link while it is open, and an editor given the host would save
-# through it.
-#
-# An editor that hands the file to a window it already has (GIMP, Krita)
-# ends at once and edits the copy later: one other than satty that ended
-# well within NOVA_IMAGE_EDIT_HANDOFF seconds (5), the copy as it was, is
-# waited for NOVA_IMAGE_EDIT_WAIT seconds (an hour). Its window keeps the
-# image open meanwhile, so each edit saved in that time (a second
-# Overwrite, which wrote into a folder already gone) is moved in, under the
-# next free name. An editor open longer than that, closed with nothing
-# saved, edited nothing: the copy goes at once, as it does after satty. One
-# that is not there to run is said.
-#
-# The editor and the move after it run in a scope of their own (nova-launch),
-# so that the shell, which runs this from a notification, can restart
-# meanwhile.
+# It runs in a scope of its own (nova-launch), as the shell that starts it may
+# restart meanwhile.
 
 set -euo pipefail
 
-usage() {
-  echo "Usage: nova-image-edit <image> [editor] [folder [name]]" >&2
-  exit 2
-}
-
-if [[ ${1:-} != --in-scope ]]; then
-  [[ -r ${1:-} ]] || usage
+if [[ ${1-} != --in-scope ]]; then
+  [[ -r ${1-} ]] || { echo 'Usage: nova-image-edit <image> ["" <folder> [<name>]]' >&2; exit 2; }
   exec setsid nova-launch -- "$0" --in-scope "$@"
 fi
-shift
-(($# >= 1 && $# <= 4)) || usage
-image=$1
-editor=${2:-${NOVA_SCREENSHOT_EDITOR:-satty}}
-folder=${3:-$(dirname -- "$image")}
-name=${4:-${image##*/}}
-[[ -n $name && $name != */* && $name != . && $name != .. ]] || usage
+image=$2 folder=${4:-$(dirname -- "$2")} name=${5:-${2##*/}}
 
 say() { # headline description
   nova-notification-send -u critical -- "$1" "$2" || true
 }
 
-private=$(mktemp -d "${XDG_RUNTIME_DIR:?}/nova-image-edit.XXXXXX")
-keep=false doc=''
-# At the end the portal's grant goes, and the copy, unless it is kept.
-leave() {
-  if [[ -n $doc ]]; then flatpak document-unexport --doc-id "$doc" >/dev/null 2>&1 || true; fi
-  $keep || rm -rf -- "$private"
-}
-trap leave EXIT
-mkdir "$private/edit" "$private/out"
-copy=$private/edit/$name
+own=$(mktemp -d "${XDG_RUNTIME_DIR:?}/nova-image-edit.XXXXXX")
+trap 'rm -rf -- "$own"' EXIT
+copy=$own/$name
+# -P opens no link.
 if ! cp -P -- "$image" "$copy" 2>/dev/null || [[ ! -f $copy || -L $copy ]]; then
-  say "The image was not opened" "$image is not a file of its own: a link, or gone."
+  say "The image was not opened" "${image##*/} is gone, or is a link to another file."
   exit 1
 fi
-cp -- "$copy" "$private/before"
+cp -- "$copy" "$own/before"
 
-started=$SECONDS status=0
-if [[ $editor == satty ]]; then
-  # satty's own notification would say the copy's path.
-  satty --filename "$copy" --output-filename "$copy" --copy-command wl-copy --disable-notifications || status=$?
-else
-  shown=$copy run=("$editor")
-  app=${editor##*/}
-  if [[ $app =~ ^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*){2,}$ ]] && flatpak info "$app" >/dev/null 2>&1; then
-    if ! shown=$(flatpak document-export --transient --allow-read --allow-write --app="$app" "$copy" 2>/dev/null) ||
-      [[ $shown != /* ]]; then
-      say "The image was not opened" "$app could not be shown the image: the document portal did not answer."
-      exit 1
-    fi
-    # The document's id, the folder the portal shows it in.
-    doc=${shown%/*}
-    doc=${doc##*/}
-    [[ $doc =~ ^[A-Za-z0-9_-]+$ ]] || doc=''
-    command -v -- "$editor" >/dev/null || run=(flatpak run "$app")
-  fi
-  "${run[@]}" "$shown" || status=$?
-fi
-took=$((SECONDS - started))
-if ((status == 126 || status == 127)); then
-  say "The image was not opened" "The editor $editor was not found, or cannot be run."
-  exit 1
-fi
+# satty's own notification would name the copy.
+satty --filename "$copy" --output-filename "$copy" --copy-command wl-copy --disable-notifications ||
+  say "The image was not opened" "satty ended with an error. Is it installed? sudo pacman -S satty"
+if cmp -s -- "$copy" "$own/before"; then exit 0; fi
 
-# Whether an edit is saved in the copy: a file of its own, not the image.
-edited() {
-  [[ -f $copy && ! -L $copy ]] && ! cmp -s -- "$copy" "$private/before"
-}
-
-# Seconds from the environment (for the tests), or the default.
-seconds() { # value default
-  if [[ $1 =~ ^[0-9]{1,6}$ ]]; then echo "$1"; else echo "$2"; fi
-}
-
-# Waits for an edit saved in the copy, written to its end (the same on two
-# looks a second apart), until the wait for the editor ends.
-wait_for_edit() {
-  local seen='' now
-  while ((SECONDS < until)) && sleep 1; do
-    now=''
-    if edited; then now=$(stat -c '%i %s %y' -- "$copy" 2>/dev/null) || now=''; fi
-    [[ -n $now && $now == "$seen" ]] && return 0
-    seen=$now
-  done
-  return 1
-}
-
-# The edit saved in the copy, moved into the folder. It is renamed aside
-# first, here: moved to another disk, a file is copied and then removed by
-# its name, and at the copy's name that was a save the editor's window made
-# meanwhile.
-publish() {
-  local out=$private/out/$name
-  mv -T -- "$copy" "$out"
-  # What a later save is told from (edited).
-  cp -- "$out" "$private/before"
-  if saved=$(nova-user-dir --publish "$out" "$folder" "$name"); then
-    nova-notification-send -- "Edited image saved" "$saved" --exec nautilus --select "$saved" || true
-  else
-    keep=true
-    say "The edited image was not saved" "It could not be put into $folder; it is kept in $out until you log out."
-    exit 1
-  fi
-}
-
-handed_on=false
-if ! edited; then
-  # Closed with nothing saved: satty, or an editor open for a while. Only
-  # one that ended at once, and well, handed the file on.
-  if [[ $editor == satty ]] || ((status != 0 || took > $(seconds "${NOVA_IMAGE_EDIT_HANDOFF:-}" 5))); then
-    exit 0
-  fi
-  handed_on=true until=$((SECONDS + $(seconds "${NOVA_IMAGE_EDIT_WAIT:-}" 3600)))
-  wait_for_edit || exit 0
-fi
-# A folder given may not be there yet: Pictures, for a clipboard image, on
-# a home that has none.
 mkdir -p -- "$folder" 2>/dev/null || true
-publish
-# The window the file was handed to has it open still, and saves into the
-# copy's name again: each such edit is moved in too, while the wait lasts.
-if $handed_on; then
-  while wait_for_edit; do publish; done
+if saved=$(nova-user-dir --publish "$copy" "$folder" "$name"); then
+  nova-notification-send -- "Edited image saved" "${saved##*/}" --exec nautilus --select "$saved" || true
+else
+  trap - EXIT
+  say "The edited image could not be saved in $folder" "It is in $own until you log out. See that there is room on the disk."
+  exit 1
 fi
