@@ -198,6 +198,8 @@ expect() { # the line `only` should print
 
 @test "an update that was cut off, but not one that runs" {
   touch "$SCRATCH/db/db.lck"
+  # A pacman that only asks something, as the doctor itself does, is none.
+  stub pgrep '[[ " $* " != *" -u 0 "* ]] && echo 5'
   expect "update | An update was cut off | nova update run"
   stub pgrep 'echo 5'
   run doctor
