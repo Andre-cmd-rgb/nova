@@ -74,6 +74,16 @@ ada	wayland-sessions/plasma	1" ]
   [[ $output == *"login screen could not start"*"journalctl -b -t nova-greeter"*"nova login off"* ]]
 }
 
+@test "a cold start off a slow disk, in which all gets on, is waited for" {
+  mv "$SCRATCH/bin/Hyprland" "$SCRATCH/bin/quick"
+  stub Hyprland 'sleep 2; exec quick "$@"'
+  stub quickshell "sleep 2; $lets_in"
+  run timeout 20 "$greeter_session"
+  [ "$status" -eq 0 ]
+  [ ! -e "$SCRATCH/agreety" ]
+  grep -q '^ada' "$NOVA_LOGIN_STATE/greeter/last"
+}
+
 @test "no Hyprland, or one that will not start: a text login" {
   stub Hyprland 'exit 1'
   run timeout 20 "$greeter_session"
@@ -136,6 +146,8 @@ $lets_in"
   stub quickshell 'rm -r "$NOVA_GREETER" && mkdir "$NOVA_GREETER"'
   timeout 20 "$greeter_session" --client
   [ ! -e "$runtime/say" ]
+  read -r -t 1 word <&"$pipe"
+  [ "$word" = up ]
   read -r -t 1 word <&"$pipe"
   [ "$word" = failed ]
 }
