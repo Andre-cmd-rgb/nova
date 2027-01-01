@@ -15,11 +15,12 @@ Column {
 
   property var shell: null
 
-  readonly property var nodes: Pipewire.nodes ? Pipewire.nodes.values : []
+  // PipeWire's; a test has its own.
+  property var nodes: Pipewire.nodes ? Pipewire.nodes.values : []
+  property var selected: Pipewire.defaultAudioSink
+  property var source: Pipewire.defaultAudioSource
   readonly property var media: shell ? shell.serviceFor("nova.media") : null
   readonly property var players: media ? media.players : []
-  readonly property var selected: Pipewire.defaultAudioSink
-  readonly property var source: Pipewire.defaultAudioSource
   // The output whose volume matters: behind an effect that is the default
   // (EasyEffects), the speakers' own, which the keys' service looks up.
   readonly property var keysService: shell ? shell.serviceFor("nova.keys") : null
@@ -85,7 +86,7 @@ Column {
   // turn its music into a call.
   PwNodePeakMonitor {
     id: peak
-    node: root.source
+    node: Pipewire.defaultAudioSource
     enabled: root.onScreen && !!root.source && !AudioNodes.headset(root.source.name)
   }
 

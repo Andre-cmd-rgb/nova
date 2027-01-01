@@ -16,3 +16,4 @@ tests/qml/keyboard-page-*
 tests/qml/touchpad-*
 tests/qml/shortcuts-page-*
 tests/qml/printers-*
+tests/qml/settings-devices-*
