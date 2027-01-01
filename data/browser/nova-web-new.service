@@ -1,0 +1,10 @@
+[Unit]
+Description=Give Nova's look to a browser or editor opened for the first time
+ConditionUser=!@system
+# VS Code may write its list more often than systemd starts a unit.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/lib/nova/bin:/usr/local/bin:/usr/bin
+ExecStart=/usr/lib/nova/bin/nova-theme-apply firefox vscode

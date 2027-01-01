@@ -1,0 +1,17 @@
+[Unit]
+Description=Take Nova's look out of browsers and editors as the session ends
+PartOf=nova-session.target
+ConditionUser=!@system
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Another desktop's Firefox, VS Code, Zed and T3 Code find nothing of Nova's.
+# nova-theme-apply brings it back at the next login.
+ExecStop=-/usr/lib/nova/theme.d/firefox
+ExecStop=-/usr/lib/nova/theme.d/vscode
+ExecStop=-/usr/lib/nova/theme.d/zed
+ExecStop=-/usr/lib/nova/theme.d/t3code
+
+[Install]
+WantedBy=nova-session.target

@@ -1,0 +1,19 @@
+#!/bin/bash
+# Zed: a theme in its themes folder, which it watches, and the choice of it in
+# global_settings.json, which counts for less than the person's own settings.
+# Both are there only while Nova's session runs (nova-web.service).
+set -euo pipefail
+
+dir=${XDG_CONFIG_HOME:-$HOME/.config}/zed
+theme=$dir/themes/nova.json
+global=$dir/global_settings.json
+choice='{ "theme": "Nova" }'
+
+if [[ -z ${1:-} ]]; then
+  [[ $(cat -- "$global" 2>/dev/null) != "$choice" ]] || rm -f -- "$global"
+  rm -f -- "$theme"
+  exit 0
+fi
+[[ ${XDG_CURRENT_DESKTOP:-} == Nova* && -d $dir ]] || exit 0
+cmp -s -- "$1/zed.json" "$theme" || nova-home put "$theme" <"$1/zed.json"
+[[ -e $global ]] || nova-home put "$global" <<<"$choice"
