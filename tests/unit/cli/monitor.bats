@@ -153,6 +153,13 @@ live_two() {
   done
 }
 
+@test "set: a rate of 1000 Hz or more" {
+  jq '.[1].availableModes += ["1920x1080@1000.00Hz"]' "$LIVE" >"$LIVE.new"
+  mv "$LIVE.new" "$LIVE"
+  cmd_set DP-2 mode 1920x1080@1000.00
+  grep -qF 'mode = "1920x1080@1000.00"' "$CALLS"
+}
+
 @test "main: one display at a time, kept at once" {
   cmd_set eDP-1 main
   cmd_set DP-2 main
