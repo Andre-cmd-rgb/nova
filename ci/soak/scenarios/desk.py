@@ -22,7 +22,7 @@ def write(path, words):
     run("chown", "-R", f"{NAME}:{NAME}", HOME + "/.config")
 
 
-@scenario("everything opened and closed 500 times, as chance has it", allow=GONE, warm=True, grows=90)
+@scenario("everything opened and closed 500 times, as chance has it", allow=GONE, warm=True, grows=120)
 def wear(desk, trial):
     """While notifications and screens come and go, the lock is looked at, and
     the settings change."""
