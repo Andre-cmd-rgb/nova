@@ -31,6 +31,10 @@ const FIRST: &str = "catppuccin";
 /// In a render, written last: what it was made from (made_from).
 const MADE_FROM: &str = ".made-from";
 
+/// In a render made before the session began: a hook of the user's has still
+/// to hear of it.
+const UNTOLD: &str = ".untold";
+
 /// "Tokyo Night" and "tokyo-night" name the same theme. Files are named after
 /// it, so it is no longer than half of what a file's name may be.
 pub fn slug(name: &str) -> Result<String> {
@@ -393,10 +397,16 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
     apply(paths, &name, lock(paths)?)
 }
 
-/// Sets the theme `name`, holding the lock `one` until it is in place.
-pub fn apply(paths: &Paths, name: &str, one: File) -> Result<()> {
-    let shown = fs::canonicalize(paths.background()).unwrap_or_default();
+/// What `place` put in place, and the picture there before, its links followed.
+struct Placed {
+    stage: PathBuf,
+    background: PathBuf,
+    shown: PathBuf,
+}
 
+/// Renders the theme `name`, and points current/ at it and its background.
+fn place(paths: &Paths, name: &str) -> Result<Placed> {
+    let shown = fs::canonicalize(paths.background()).unwrap_or_default();
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -410,6 +420,32 @@ pub fn apply(paths: &Paths, name: &str, one: File) -> Result<()> {
     let before = fs::canonicalize(paths.theme()).unwrap_or_default();
     let (background, _) = background::for_theme(paths, name);
     replace_symlinks(&[(&stage, &paths.theme()), (&background, &paths.background())])?;
+    // The render before this one stays: the shell fades from its
+    // background, and an app may still be reading it.
+    let kept = [stage.file_name(), before.file_name()];
+    for old in fs::read_dir(paths.rendered())
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        if !kept.contains(&Some(&old.file_name())) {
+            let _ = fs::remove_dir_all(old.path());
+        }
+    }
+    Ok(Placed {
+        stage,
+        background,
+        shown,
+    })
+}
+
+/// Sets the theme `name`, holding the lock `one` until it is in place.
+pub fn apply(paths: &Paths, name: &str, one: File) -> Result<()> {
+    let Placed {
+        stage,
+        background,
+        shown,
+    } = place(paths, name)?;
     let file = fs::canonicalize(&background).unwrap_or_else(|_| background.clone());
 
     let read = |file: &str| base64(&fs::read(stage.join(file)).unwrap_or_default());
@@ -423,18 +459,6 @@ pub fn apply(paths: &Paths, name: &str, one: File) -> Result<()> {
         .spawn();
     if let Ok(mut shell) = shell {
         let _ = shell.wait();
-    }
-    // The render before this one stays: the shell is fading from its
-    // background, and an app may still be reading it.
-    let kept = [stage.file_name(), before.file_name()];
-    for old in fs::read_dir(paths.rendered())
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
-        if !kept.contains(&Some(&old.file_name())) {
-            let _ = fs::remove_dir_all(old.path());
-        }
     }
     drop(one);
 
@@ -463,23 +487,41 @@ pub fn quiet(program: &str) -> Command {
 /// update of Nova, a template or theme of the user's, day or night) or its
 /// background is not the one in place (it is gone, a switch was cut short);
 /// the first time, sets the theme a home starts with.
-pub fn refresh(paths: &Paths) -> Result<()> {
+///
+/// With `files` only the theme's own files are made, which takes a moment: for
+/// a login, before there is a desktop to tell. The refresh in the session does
+/// what is left.
+pub fn refresh(paths: &Paths, files: bool) -> Result<()> {
     let one = lock(paths)?;
     let name = current(paths).unwrap_or_else(|| FIRST.to_owned());
     let made = fs::read_to_string(paths.theme().join(MADE_FROM)).unwrap_or_default();
     let gone = sources(paths, &name).is_empty();
-    if gone && made.is_empty() {
-        return apply(paths, FIRST, one);
-    }
+    let name = if gone && made.is_empty() {
+        FIRST.to_owned()
+    } else {
+        name
+    };
     let (background, _) = background::for_theme(paths, &name);
     let shown = fs::read_link(paths.background()).is_ok_and(|link| link == background);
-    if gone || (shown && made == made_from(paths, &name)) {
-        drop(one);
-        let _ = backdrop::renew(paths);
-        follow_the_sun(paths);
+    let right = !made.is_empty() && (gone || (shown && made == made_from(paths, &name)));
+    if files {
+        if !right {
+            let placed = place(paths, &name)?;
+            let _ = fs::write(placed.stage.join(UNTOLD), "");
+        }
         return Ok(());
     }
-    apply(paths, &name, one)
+    if !right {
+        return apply(paths, &name, one);
+    }
+    let untold = fs::remove_file(paths.theme().join(UNTOLD)).is_ok();
+    drop(one);
+    let _ = backdrop::renew(paths);
+    follow_the_sun(paths);
+    if untold {
+        let _ = quiet("nova-hook").args(["theme-set", &name]).status();
+    }
+    Ok(())
 }
 
 // ---- the picker ---------------------------------------------------------------

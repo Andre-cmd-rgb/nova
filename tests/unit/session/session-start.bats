@@ -96,6 +96,17 @@ journal() { # text
   [ "$(cat "$SCRATCH/font")" = "JetBrainsMono Nerd Font" ]
 }
 
+# What is left for the session to do: default/hypr/autostart.lua.
+@test "the theme is made before Hyprland starts, and one that hangs costs no login" {
+  stub nova-theme 'echo "nova-theme $*" >>"$CALLS"'
+  stub uwsm 'echo uwsm >>"$CALLS"'
+  start
+  [ "$(cat "$CALLS")" = $'nova-theme refresh --files\nuwsm' ]
+  stub timeout '[[ $1 == -k && $3 -le 5 ]] && echo "timeout: ${*:4}" >>"$CALLS"; exit 124'
+  start
+  [ "$(tail -n 2 "$CALLS")" = $'timeout: nova-theme refresh --files\nuwsm' ]
+}
+
 @test "a login after that changes nothing: a file taken away stays away" {
   start
   rm "$config/hypr/monitors.lua"

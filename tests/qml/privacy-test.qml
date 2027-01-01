@@ -67,6 +67,11 @@ ShellRoot {
     printErrors: false
     onSaved: test.cleared = true
   }
+  FileView {
+    id: sharesFile
+    path: Wake.folder + "/shares"
+    printErrors: false
+  }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
   Component.onCompleted: Qt.callLater(begin)
@@ -167,6 +172,22 @@ ShellRoot {
 
   function garbled() {
     check("a camera file that is not a list is nobody", Privacy.cameraInUse, false)
+    Privacy.groups = []
+    sharesFile.setText('[{"name":"Meet","entry":"","nodes":[60]},{"name":"","entry":"","nodes":[61,62]}]\n')
+    wait(() => Privacy.screenInUse, shares)
+  }
+
+  function shares() {
+    check("who was let share the screen is sent it, by the name its question had", names("screen"), ["Meet", "An app"])
+    Privacy.groups = [link(screen, discord), link(screenNow, obs)]
+    check("  each once, with its stream, which names a program that has no other name", names("screen"), ["Meet", "OBS Studio"])
+    Privacy.groups = []
+    sharesFile.setText("[]\n")
+    wait(() => !Privacy.screenInUse, again)
+  }
+
+  function again() {
+    check("  and not once it has ended", Privacy.using.screen, [])
     cameraFile.setText('[{"command":"chrome","entry":"google-chrome","pids":[1]}]\n')
     wait(() => Privacy.cameraInUse, released)
   }
@@ -174,7 +195,7 @@ ShellRoot {
   function released() {
     const recent = Privacy.recent
     Privacy.release(test)
-    check("released, it forgets the camera's holders", [Privacy.active, Privacy.holders], [false, []])
+    check("released, it forgets the camera's holders and the shares", [Privacy.active, Privacy.holders, Privacy.shares], [false, [], []])
     check("  and says of none that it stopped", Privacy.recent === recent, true)
     // The runtime folder is the next test's too: no camera is left in use.
     cleared = false

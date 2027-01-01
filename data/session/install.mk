@@ -29,7 +29,7 @@ install-session:
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/uwsm $(SESSION_SRC)/uwsm/env-nova
 	install -Dm644 $(SESSION_SRC)/tmpfiles.conf $(DESTDIR)$(PREFIX)/lib/tmpfiles.d/nova.conf
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/xdg-desktop-portal $(SESSION_SRC)/portals/nova-portals.conf
-	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/xdg-desktop-portal/portals $(SESSION_SRC)/portals/nova.portal
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/xdg-desktop-portal/portals $(SESSION_SRC)/portals/*.portal
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/dbus-1/services $(SESSION_SRC)/dbus/*.service
 	$(call put,755,$(NOVA_BIN),$(SESSION_SRC)/bin/*)
 	$(call put-user-units,$(SESSION_SRC)/systemd/*)

@@ -131,6 +131,18 @@ ShellRoot {
     }
   }
 
+  // What the bar waits for as the shell starts (shell.qml).
+  property int ups: 0
+  Connections {
+    target: loader.item
+    function onUpChanged() {
+      if (!test.background.up) return
+      test.ups++
+      // Read again at its screen's scale as the window comes, it keeps the one it has.
+      if (test.ups === 1) test.check(test.background.desktops.instances.every(d => d.under.implicitWidth > 0), "the desktop is up once its picture is read")
+    }
+  }
+
   function finish() {
     console.log("DONE")
     Qt.quit()
@@ -147,6 +159,7 @@ ShellRoot {
   }
 
   function changed() {
+    check(background.up, "  and says so")
     const first = frames.instances[0]
     first.held = 0
     ipc = Array.from(background.data).find(part => part && part.target === "background")

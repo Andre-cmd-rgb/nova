@@ -30,7 +30,7 @@ Scope {
     // Up, and not sideways, so that no edge of the screen is beside its buttons.
     contentItem.y: -Style.nudge
     implicitHeight: screenBar.bar.thickness
-    visible: !remap.remapping
+    visible: screenBar.bar.shown && !remap.remapping
     color: screenBar.bar.transparent ? "transparent" : screenBar.bar.background
     exclusionMode: screenBar.bar.tucked ? ExclusionMode.Ignore : ExclusionMode.Auto
     margins.top: screenBar.bar.tucked ? -implicitHeight : 0
@@ -123,7 +123,7 @@ Scope {
     DrawOnChange {
       id: shadeDrawing
       window: shade
-      shown: shade.strength > 0 && !screenBar.bar.tucked && !remap.remapping
+      shown: shade.strength > 0 && screenBar.bar.shown && !screenBar.bar.tucked && !remap.remapping
       content: [shade.colour, shade.strength]
     }
 
