@@ -7,6 +7,7 @@ import json
 import pathlib
 import re
 import subprocess
+import tempfile
 import time
 
 from computer import PASSWORD, USER, Failed
@@ -53,8 +54,7 @@ def stick(vm):
     """CachyOS's stick, its installer, and the one command before the restart."""
     base = maker()
     vm.pull_the_plug()
-    work = vm.work / "stick"
-    work.mkdir()
+    work = pathlib.Path(tempfile.mkdtemp())  # not among the pictures, which are kept
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", vm.disk, "32G"], check=True)
     vm.iso, vm.memory = base.iso(work), "8G"
     vm.boot(300)
@@ -116,7 +116,7 @@ def stick(vm):
     first_start(vm, "stick")
     keys = vm.me("hyprctl -j getoption input:kb_layout | jq -r .str")
     vm.check("the keys are those chosen in CachyOS's installer", "" if keys.strip() == "pt" else keys)
-    vm.check("a snapshot from before Nova is there", "" if vm.ok("snapper list | grep -c pacman") else vm.run("snapper list"))
+    vm.check("a snapshot from before Nova is there", "" if vm.ok("snapper --csvout list --columns type | grep -x pre") else vm.run("snapper list"))
     vm.check("its packages are whole", vm.run("pacman -Dk | grep -v '^No'; pacman -Qkq nova nova-wallpapers nova-keyring", check=False))
 
 
