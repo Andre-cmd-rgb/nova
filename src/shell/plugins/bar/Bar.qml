@@ -68,6 +68,7 @@ Item {
     })))
     text: root.foreground
     backdrop: Commons.Color.background
+    early: root.desktops?.reading === true
   }
 
   // --------------------------------------------------------- the layout

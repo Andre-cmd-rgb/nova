@@ -159,6 +159,11 @@ ShellRoot {
     check("  asked with the top, the bar's depth, every screen and the theme's two colours", asked.text().trim(), "top 30 #ffffff #000000 1200x1920 1920x1200=/night sky.jpg")
     seeThrough.answered("not an answer")
     check("an answer that is not one changes nothing", String(seeThrough.colour), "#222222")
+    seeThrough.early = true
+    seeThrough.answered("#333333 #cccccc 0.20")
+    check("the last background still on the screen: its ink stays", String(seeThrough.colour), "#222222")
+    seeThrough.early = false
+    check("  and the next one's comes with it", String(seeThrough.colour), "#333333")
     seeThrough.want(false)
     check("solid again: no shade", seeThrough.strength, 0)
     check("  and the theme's text", String(seeThrough.colour), "#ffffff")

@@ -33,6 +33,8 @@ Item {
   property var own: ({})
 
   readonly property alias desktops: screens
+  // Whether a screen still shows the last picture alone.
+  readonly property bool reading: screens.instances.some(desktop => desktop.reading)
 
   // A monitor is the same one on another port.
   function keyOf(screen) {
