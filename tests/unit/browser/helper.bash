@@ -21,4 +21,7 @@ use_theme() { # name
   rm -f "$THEME"/* # a file that is there is the theme's own, and stays
   cp "$REPO_ROOT/theme/palettes/$1/colors.toml" "$THEME/colors.toml"
   "$engine" render "$THEME" "$REPO_ROOT"/theme/templates/{firefox-chrome.css,firefox-content.css,vscode-theme.json,zed.json,t3code.json,claude.json}.tpl
+  # The palette as nova-theme leaves it there, every colour resolved.
+  "$engine" color --file "$THEME/colors.toml" --all | sed -E 's/^([^\t]+)\t(.*)$/\1 = "\2"/' >"$SCRATCH/colors.toml"
+  mv "$SCRATCH/colors.toml" "$THEME/colors.toml"
 }

@@ -436,7 +436,7 @@ fn the_users_theme_files_win_over_novas_and_may_be_links() {
     // As a dotfile manager has them: links into a folder of its own.
     let colors = s.file(
         "home/dotfiles/colors.toml",
-        "background = \"#101010\"\nforeground = \"#fafafa\"\naccent = \"#ff0000\"\n",
+        "background = \"#101010\"\nforeground = \"#fafafa\"\naccent = \"#ff8080\"\n",
     );
     let sunset = s.file("home/dotfiles/sunset.png", ppm(DUSK_PINK, DEEP_BLUE));
     let mine = s.root.join("home/.config/nova/themes/white");
@@ -450,7 +450,7 @@ fn the_users_theme_files_win_over_novas_and_may_be_links() {
     assert_eq!(s.color("background"), "#101010");
     assert_eq!(
         fs::read_to_string(s.theme("foot.ini")).unwrap(),
-        "#ff0000\n"
+        "#ff8080\n"
     );
     let listed = s.ok(&["bg", "list"]);
     assert!(listed.contains("/current/theme/backgrounds/sunset.png\n"));
@@ -465,10 +465,10 @@ fn the_users_theme_files_win_over_novas_and_may_be_links() {
     let shell = s.ok(&["greeter-file", "shell.toml"]);
     assert!(!shell.contains("[bar]") && shell.contains("[lock]"));
     let colors = s.ok(&["greeter-file", "colors.toml"]);
-    assert!(colors.contains("accent = \"#ff0000\"\n"), "{colors}");
+    assert!(colors.contains("accent = \"#ff8080\"\n"), "{colors}");
     let themes = s.ok(&["list", "--colors"]);
     assert!(
-        themes.contains("white\t#101010\t#fafafa\t#ff0000\n"),
+        themes.contains("white\t#101010\t#fafafa\t#ff8080\n"),
         "{themes}"
     );
     assert_eq!(themes.lines().count(), s.ok(&["list"]).lines().count());
