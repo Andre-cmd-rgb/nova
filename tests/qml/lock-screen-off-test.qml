@@ -81,8 +81,19 @@ ShellRoot {
       service.stir()
       darkAfter(2000, "plugged in, the screens go dark two seconds after the last key", () => {
         check(service.password.typed === "", "a password left in the field goes with them")
-        waiter.when(() => count("nova-brightness-display off") === 1, "the screens are turned off", onBattery)
+        waiter.when(() => count("nova-brightness-display off") === 1, "the screens are turned off", volume)
       })
+    })
+  }
+
+  // A key that never reaches the lock screen, which the compositor hears all
+  // the same. No key can be pressed here: the monitor let go says what one does.
+  function volume() {
+    const monitor = service.data.find(part => part && part.isIdle !== undefined)
+    waiter.when(() => monitor.isIdle, "under dark screens any input is listened for", () => {
+      monitor.enabled = false
+      check(!service.darkened, "and one lights them")
+      darkAfter(2000, "for the time they always stay on", onBattery)
     })
   }
 

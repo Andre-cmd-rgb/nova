@@ -286,6 +286,15 @@ Item {
     }
   }
 
+  // A volume key's work is done before the lock screen hears of it, and it
+  // lights the screens all the same: under dark ones any input counts.
+  IdleMonitor {
+    enabled: service.darkened
+    timeout: 0.5
+    respectInhibitors: false
+    onIsIdleChanged: if (!isIdle) service.stir()
+  }
+
   // The time a sleep took does not count, and the reader is back.
   Connections {
     target: Commons.Wake
