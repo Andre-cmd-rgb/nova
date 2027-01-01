@@ -4,6 +4,8 @@ Description=Have Hyprland take a change to its settings
 # greeter's.
 ConditionUser=!@system
 ConditionEnvironment=HYPRLAND_INSTANCE_SIGNATURE
+# Gone with the session, as the watch is.
+PartOf=nova-session.target
 # As often as files change.
 StartLimitIntervalSec=0
 

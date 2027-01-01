@@ -22,10 +22,13 @@ QML_DIRS        += src/shell
 SHELL_SOURCES   += $(shell find src/shell -name '*.sh' -o -path '*/plugins/*/bin/*' -type f)
 
 # CLI name, then the plugin directory and script it runs
-SHELL_CLI := dictation:dictation/bin/dictation
+SHELL_CLI :=
 
-SHELL_DATA := $(shell cd src/shell && find . -type f \( -name '*.qml' -o -name '*.js' -o -name qmldir -o -name '*.json' \))
-SHELL_EXEC := $(shell cd src/shell && find . -type f \( -name '*.sh' -o -path './plugins/*/bin/*' \) ! -path '*/test/*')
+# Dictation is a package of its own (src/dictation/install.mk).
+NOT_DICTATION := ! -path './plugins/dictation/*' ! -name DictationView.qml
+
+SHELL_DATA := $(shell cd src/shell && find . -type f $(NOT_DICTATION) \( -name '*.qml' -o -name '*.js' -o -name qmldir -o -name '*.json' \))
+SHELL_EXEC := $(shell cd src/shell && find . -type f $(NOT_DICTATION) \( -name '*.sh' -o -path './plugins/*/bin/*' \) ! -path '*/test/*')
 
 .PHONY: install-shell
 install-shell:

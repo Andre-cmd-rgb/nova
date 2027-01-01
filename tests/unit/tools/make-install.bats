@@ -13,7 +13,7 @@ load ../test_helper
     run make -n -C "$REPO_ROOT" DESTDIR="$root" install
     [ "$status" -ne 0 ]
     [[ $output == *"make install needs DESTDIR"* ]]
-    run make -n -C "$REPO_ROOT" DESTDIR="$root" install-bash
+    run make -n -C "$REPO_ROOT" DESTDIR="$root" install-cli
     [ "$status" -ne 0 ]
     [[ $output == *"make install needs DESTDIR"* ]]
   done
@@ -22,7 +22,7 @@ load ../test_helper
 }
 
 @test "make install takes any other root, and the targets that are not an install need none" {
-  run make -n -C "$REPO_ROOT" DESTDIR="$BATS_TEST_TMPDIR/root" install-bash
+  run make -n -C "$REPO_ROOT" DESTDIR="$BATS_TEST_TMPDIR/root" install-cli
   [ "$status" -eq 0 ]
   [[ $output == *"$BATS_TEST_TMPDIR/root"* ]]
   run make -s -C "$REPO_ROOT" --eval='print-%: ; @echo $($*)' print-PREFIX
