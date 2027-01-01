@@ -47,6 +47,9 @@ pub struct Asker {
     pub again: bool,
     /// It is not to be asked for: the app gave up, or was told no too often.
     pub refused: bool,
+    /// What it goes on with, as it was kept, or "": a dialog of its own had it
+    /// from this card a moment ago.
+    pub before: String,
 }
 
 /// What is offered where nobody says who asks.
@@ -57,6 +60,7 @@ impl Default for Asker {
             kinds: SCREEN | WINDOW | PART,
             again: true,
             refused: false,
+            before: String::new(),
         }
     }
 }
@@ -71,6 +75,8 @@ impl Asker {
             kinds: said.get(1)?.as_u64()? as u32,
             again: said.get(2)?.as_bool()?,
             refused: said.get(3)?.as_bool()?,
+            // The daemon before an update does not say it.
+            before: said.get(4).and_then(Value::as_str).unwrap_or("").to_owned(),
         })
     }
 }
@@ -295,20 +301,28 @@ pub fn selection(what: &str, again: bool) -> String {
     format!("[SELECTION]{}/{what}", if again { "r" } else { "" })
 }
 
-/// A choice as nova-sessiond keeps it: a window by Hyprland's address, a part
-/// by its screen.
+/// A choice as nova-sessiond keeps it: a window by Hyprland's address.
 fn kept(what: &str, windows: &[Window]) -> String {
     match what.split_once(':') {
         Some(("window", handle)) => {
             let window = windows.iter().find(|w| w.handle == handle);
             format!("window:{}", window.map_or("", |w| &w.address))
         }
-        Some(("region", place)) => {
-            let screen = place.rsplit_once('@').map_or(place, |(screen, _)| screen);
-            format!("region:{screen}")
-        }
         _ => what.to_owned(),
     }
+}
+
+/// The choice kept as <before>, where that very screen or window is there.
+fn same(before: &str, outputs: &[Output], windows: &[Window]) -> Option<String> {
+    let (kind, which) = before.split_once(':')?;
+    if kind == "window" {
+        // "" and 0 are of one whose address xdph does not know.
+        let window = windows.iter().find(|w| w.address == which)?;
+        return (!matches!(which, "" | "0")).then(|| format!("window:{}", window.handle));
+    }
+    let screen = which.rsplit_once('@').map_or(which, |(screen, _)| screen);
+    let there = outputs.iter().any(|o| o.name == screen);
+    there.then(|| before.to_owned())
 }
 
 /// What came of the card.
@@ -398,7 +412,10 @@ pub fn main() -> i32 {
     let dirs = apps::data_dirs();
     let apps = |class: &str| apps::name(class, &dirs);
     let ask = ask(&asker, &outputs, &screens, &windows, &apps, allow_again);
-    let said = choose(&ctx, &ask, &outputs, &slurp);
+    let said = match same(&asker.before, &outputs, &windows) {
+        Some(what) => Said::Yes(what, false),
+        None => choose(&ctx, &ask, &outputs, &slurp),
+    };
     // nova-sessiond first: xdph goes on as soon as the line is there.
     let chose = |what: String| {
         if let Some(bus) = &bus {
@@ -612,7 +629,21 @@ mod tests {
         assert_eq!(kept("window:12", &open), "window:5588f6237c30");
         assert_eq!(kept("window:99", &open), "window:");
         assert_eq!(kept("screen:HDMI:3", &open), "screen:HDMI:3");
-        assert_eq!(kept("region:HDMI:3@1,2,3,4", &open), "region:HDMI:3");
+        assert_eq!(kept("region:DP-2@1,2,3,4", &open), "region:DP-2@1,2,3,4");
+    }
+
+    #[test]
+    fn an_app_goes_on_with_the_very_window_or_screen() {
+        let (open, outs) = (windows(WINDOWS), outputs(OUTPUTS));
+        let same = |before: &str| same(before, &outs, &open);
+        assert_eq!(same("window:5588f6237c30").as_deref(), Some("window:12"));
+        assert_eq!(same("screen:HDMI:3").as_deref(), Some("screen:HDMI:3"));
+        let part = "region:DP-2@1,2,3,4";
+        assert_eq!(same(part).as_deref(), Some(part));
+        // One that is gone, or cannot be told, is asked for.
+        for gone in ["", "window:", "window:0", "window:5588", "screen:DP-9"] {
+            assert_eq!(same(gone), None, "{gone}");
+        }
     }
 
     #[test]
