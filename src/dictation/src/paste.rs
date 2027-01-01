@@ -5,6 +5,10 @@
 //! passes them over, and stay there: nothing says when an app has taken a
 //! paste, and putting back what was there too soon would paste that instead,
 //! maybe a password.
+//!
+//! The keys are pressed only in the window that was active as the recording
+//! ended, and never on a locked screen: hearing the end takes a moment, in
+//! which another window can come up.
 
 use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -39,11 +43,24 @@ fn ask(socket: &Path, request: &str) -> io::Result<String> {
     Ok(answer)
 }
 
-/// Whether the <window> Hyprland describes has the terminal tag, which a
-/// rule sets with a "*" after it.
-fn is_terminal(window: &str) -> bool {
-    let window = json::parse(window);
-    let tags = window.as_ref().and_then(|w| w.get("tags")?.as_array());
+/// What Hyprland says <of> itself: "activewindow", "locked".
+fn state(socket: &Path, of: &str) -> Option<Json> {
+    json::parse(&ask(socket, &format!("j/{of}")).ok()?)
+}
+
+/// The active window, by its address.
+pub fn window(socket: &Path) -> Option<String> {
+    address(state(socket, "activewindow").as_ref())
+}
+
+fn address(window: Option<&Json>) -> Option<String> {
+    Some(window?.get("address")?.as_str()?.to_owned())
+}
+
+/// Whether a <window> has the terminal tag, which a rule sets with a "*"
+/// after it.
+fn is_terminal(window: Option<&Json>) -> bool {
+    let tags = window.and_then(|w| w.get("tags")?.as_array());
     tags.unwrap_or(&[])
         .iter()
         .filter_map(Json::as_str)
@@ -51,8 +68,14 @@ fn is_terminal(window: &str) -> bool {
 }
 
 /// Pastes <text>, put on the clipboard by <copy> (wl-copy, but for tests),
-/// with the keys Hyprland presses on its <socket>.
-pub fn paste(text: &str, mut copy: Command, socket: &Path) -> Result<(), String> {
+/// with the keys Hyprland presses on its <socket>. False, with the words on
+/// the clipboard, where <window> is no longer the one they would go to.
+pub fn paste(
+    text: &str,
+    window: Option<&str>,
+    mut copy: Command,
+    socket: &Path,
+) -> Result<bool, String> {
     let mut copier = copy
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -67,9 +90,13 @@ pub fn paste(text: &str, mut copy: Command, socket: &Path) -> Result<(), String>
         // The keys would paste what was there before.
         return Err("the clipboard could not be set".into());
     }
+    let now = state(socket, "activewindow");
+    let locked = state(socket, "locked").and_then(|s| s.get("locked").cloned());
+    if address(now.as_ref()).as_deref() != window || locked == Some(Json::Bool(true)) {
+        return Ok(false);
+    }
     // A terminal takes Ctrl+V as a key of its own.
-    let terminal = ask(socket, "j/activewindow").is_ok_and(|w| is_terminal(&w));
-    let keys = if terminal {
+    let keys = if is_terminal(now.as_ref()) {
         r#"mods = "SHIFT", key = "Insert""#
     } else {
         r#"mods = "CTRL", key = "V""#
@@ -84,7 +111,7 @@ pub fn paste(text: &str, mut copy: Command, socket: &Path) -> Result<(), String>
     let released = goes("up");
     pressed
         .and(released)
-        .map(drop)
+        .map(|_| true)
         .map_err(|e| format!("Hyprland: {e}"))
 }
 
@@ -100,34 +127,39 @@ mod tests {
     use super::*;
     use std::os::unix::net::UnixListener;
 
-    /// Pastes "Hello" in a <window>, copying with the shell command <copy>:
-    /// what Hyprland was asked, and what came of it.
-    fn pasted(window: &'static str, copy: &str) -> (Vec<String>, Result<(), String>) {
+    /// Pastes "Hello", meant for window 0x1, where Hyprland says that
+    /// <window> is active and <locked>, copying with the shell command
+    /// <copy>: the keys it was asked for, and what came of it.
+    fn pasted(
+        window: &'static str,
+        locked: &'static str,
+        copy: &str,
+    ) -> (Vec<String>, Result<bool, String>) {
         let dir = nova_sd::testing::scratch("dictation-paste");
         let socket = dir.join("hyprland.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let hyprland = std::thread::spawn(move || {
-            let mut asked = Vec::new();
+            let mut keys = Vec::new();
             loop {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut request = [0; 512];
                 let n = stream.read(&mut request).unwrap();
                 let request = String::from_utf8_lossy(&request[..n]).into_owned();
-                if request == "done" {
-                    return asked;
-                }
-                let answer = if request == "j/activewindow" {
-                    window
-                } else {
-                    "ok"
+                let answer = match request.as_str() {
+                    "done" => return keys,
+                    "j/activewindow" => window,
+                    "j/locked" => locked,
+                    _ => {
+                        keys.push(request);
+                        "ok"
+                    }
                 };
                 stream.write_all(answer.as_bytes()).unwrap();
-                asked.push(request);
             }
         });
         let mut command = Command::new("sh");
         command.args(["-c", copy]).current_dir(dir.path());
-        let result = paste("Hello", command, &socket);
+        let result = paste("Hello", Some("0x1"), command, &socket);
         if let Ok(copied) = std::fs::read_to_string(dir.join("copied")) {
             assert_eq!(copied, "Hello");
         }
@@ -135,28 +167,47 @@ mod tests {
         (hyprland.join().unwrap(), result)
     }
 
+    const OPEN: &str = r#"{"locked": false}"#;
+
     #[test]
     fn the_keys_go_down_and_up_once_the_words_are_on_the_clipboard() {
         for (window, keys) in [
             (
-                r#"{"tags": ["terminal*"]}"#,
+                r#"{"address": "0x1", "tags": ["terminal*"]}"#,
                 r#"mods = "SHIFT", key = "Insert""#,
             ),
-            (r#"{"tags": ["terminals"]}"#, r#"mods = "CTRL", key = "V""#),
-            ("Invalid", r#"mods = "CTRL", key = "V""#),
+            (
+                r#"{"address": "0x1", "tags": ["terminals"]}"#,
+                r#"mods = "CTRL", key = "V""#,
+            ),
         ] {
-            let (asked, result) = pasted(window, "cat >copied");
-            assert_eq!(result, Ok(()));
+            let (asked, result) = pasted(window, OPEN, "cat >copied");
+            assert_eq!(result, Ok(true));
             let key = |state| {
                 format!("/dispatch hl.dsp.send_key_state({{ {keys}, state = \"{state}\" }})")
             };
-            assert_eq!(asked, ["j/activewindow".into(), key("down"), key("up")]);
+            assert_eq!(asked, [key("down"), key("up")]);
+        }
+    }
+
+    #[test]
+    fn no_key_is_pressed_in_another_window_nor_on_a_locked_screen() {
+        let here = r#"{"address": "0x1", "tags": []}"#;
+        for (window, locked) in [
+            (r#"{"address": "0x2", "tags": []}"#, OPEN),
+            ("{}", OPEN),
+            (here, r#"{"locked": true}"#),
+        ] {
+            let (asked, result) = pasted(window, locked, "cat >copied");
+            assert_eq!(result, Ok(false), "{window} {locked}");
+            assert!(asked.is_empty(), "{asked:?}");
         }
     }
 
     #[test]
     fn no_key_is_pressed_where_the_clipboard_could_not_be_set() {
-        let (asked, result) = pasted("{}", "cat >/dev/null; exit 1");
+        let here = r#"{"address": "0x1"}"#;
+        let (asked, result) = pasted(here, OPEN, "cat >/dev/null; exit 1");
         assert!(result.is_err());
         assert!(asked.is_empty(), "{asked:?}");
     }

@@ -77,9 +77,10 @@ fn dictate() -> Result<(), String> {
         load: Box::new(move || Ok(Box::new(Engine::load(&model)?) as Box<dyn Ear>)),
         vocab: settings.join("vocab.toml"),
         last: Path::new(&runtime).join("nova/dictation/last"),
-        paste: Box::new(|words| {
+        window: Box::new(|| paste::window(&paste::hyprland()?)),
+        paste: Box::new(|words, window| {
             let socket = paste::hyprland().ok_or("this is not a Hyprland session")?;
-            paste::paste(words, paste::clipboard(), &socket)
+            paste::paste(words, window, paste::clipboard(), &socket)
         }),
     };
     session.run(BufReader::new(io::stdin()), io::stdout())

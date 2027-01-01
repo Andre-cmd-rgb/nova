@@ -77,11 +77,17 @@ ShellRoot {
       dictation.press()
       waiter.when(() => dictation.phase === "message", "a muted microphone is said", () => {
         check(dictation.message === "Blue Yeti is muted" && dictation.hint !== "", "by its name, and what to do")
-        dictation.program = ["sh", "-c", "exit 1"]
+        dictation.program = says("working; echo elsewhere")
         dictation.press()
-        waiter.when(() => dictation.message === "Dictation did not work", "a program that ends without a word is said too", offered)
+        waiter.when(() => dictation.hint === "Super+V pastes the words", "words that were not pasted are said to be on the clipboard", broken)
       })
     })
+  }
+
+  function broken() {
+    dictation.program = ["sh", "-c", "exit 1"]
+    dictation.press()
+    waiter.when(() => dictation.message === "Dictation did not work", "a program that ends without a word is said too", offered)
   }
 
   function offered() {

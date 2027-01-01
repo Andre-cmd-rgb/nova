@@ -120,6 +120,7 @@ Item {
     case "working": phase = "transcribing"; break
     case "done": show("done", 650); break
     case "nothing": say("󰍬", "Nothing heard"); break
+    case "elsewhere": say("󰅍", "Another window came up", "Super+V pastes the words"); break
     case "error": failed(rest); break
     }
   }
