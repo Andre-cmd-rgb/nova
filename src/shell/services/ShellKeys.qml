@@ -58,7 +58,8 @@ QtObject {
     "panel-bluetooth": () => keys.panel("nova.bluetooth"),
     "panel-network": () => keys.panel("nova.network"),
     "panel-power": () => keys.panel("nova.power"),
-    "panel-monitor": () => keys.panel("nova.monitor"),
+    // Settings' Displays where the bar has no widget of them, as it comes.
+    "panel-monitor": () => keys.shell && (keys.shell.toggle("nova.monitor", "{}") || keys.shell.summon("nova.settings", '{"page":"displays"}')),
     "panel-weather": () => keys.panel("nova.weather"),
 
     "panel-right-1": () => keys.panelAt("1"),
