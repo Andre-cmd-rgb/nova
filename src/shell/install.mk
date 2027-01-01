@@ -25,6 +25,8 @@ install-shell:
 	index="$(DESTDIR)$(NOVA_SHARE)/shell/plugins/settings/search-index.json"; \
 	  { command -v qs && tools/settings-index >"$$index" && chmod 644 "$$index"; } >/dev/null || rm -f "$$index"
 	install -d $(DESTDIR)$(NOVA_BIN)
+	install -Dm644 src/shell/plugins/calendar/nova-calendar.desktop $(DESTDIR)$(PREFIX)/share/applications/nova-calendar.desktop
+	install -Dm644 src/shell/plugins/calendar/nova-calendar.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/nova-calendar.svg
 	install -Dm644 src/shell/plugins/calculator/nova-calculator.desktop $(DESTDIR)$(PREFIX)/share/applications/nova-calculator.desktop
 	install -Dm644 src/shell/plugins/calculator/nova-calculator.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/nova-calculator.svg
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/libnova_shell_alloc.so $(DESTDIR)$(NOVA_LIB)/libnova_shell_alloc.so
