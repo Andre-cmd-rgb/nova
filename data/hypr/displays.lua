@@ -601,6 +601,16 @@ function displays.rescale(to)
   hl.exec_cmd("nova-monitor remember " .. nova.quote(display.name) .. " scale " .. exact(scale) .. "; nova-hyprland-x11-scale")
 end
 
+-- The main display, by its match (Settings): the first workspace is its, and
+-- the pointer starts on it.
+function displays.main(key)
+  hl.workspace_rule({ workspace = "1", monitor = key, default = true })
+  local all = all_displays()
+  for _, display in ipairs(all) do
+    if displays.key(display, all) == key then hl.config({ cursor = { default_monitor = display.name } }) end
+  end
+end
+
 -- ------------------------------------------------------------- workspaces
 
 -- A display's workspaces go back to it when it comes back, the one it showed

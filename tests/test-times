@@ -41,7 +41,6 @@
 3.1 tests/qml/desktop-entries-symlink-test.qml
 3.3 tests/qml/desktop-entries-watch-test.qml
 0.0 tests/qml/dictation-test.qml
-6.1 tests/qml/displays-overlap-test.qml
 0.0 tests/qml/displays-test.qml
 1.0 tests/qml/displays-watch-test.qml
 2.0 tests/qml/dnd-schedule-test.qml
@@ -113,12 +112,10 @@
 0.3 tests/qml/screen-recording-test.qml
 0.6 tests/qml/see-through-test.qml
 0.1 tests/qml/service-hold-test.qml
-3.1 tests/qml/settings-displays-test.qml
 15.4 tests/qml/settings-search-test.qml
 0.5 tests/qml/settings-section-test.qml
 1.6 tests/qml/settings-state-test.qml
 0.1 tests/qml/settings-tray-test.qml
-1.0 tests/qml/settings-window-displays-test.qml
 0.2 tests/qml/shell-json-test.qml
 0.5 tests/qml/shortcuts-page-test.qml
 0.6 tests/qml/store-closed-test.qml

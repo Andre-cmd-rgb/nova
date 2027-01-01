@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # nova:summary=Displays: resolution, refresh rate, scale, rotation and arrangement
-# nova:args=[list [--json] | set <display> <setting> <value> | keep | revert | reset <display>]
+# nova:args=[list [--json] | set <display> <setting> <value> | arrange <display>=<X>x<Y>... | keep | revert | reset <display>]
 
 # What Settings → Displays changes, and how it is kept. A change applies at
 # once and is written down only when it is kept (`keep`, the page's Keep
@@ -15,7 +15,11 @@
 #   nova monitor set DP-2 scale 1.25
 #   nova monitor set DP-2 rotate 90
 #   nova monitor set DP-2 position right-of eDP-1
+#   nova monitor set DP-2 mirror eDP-1
+#   nova monitor set DP-2 vrr fullscreen
+#   nova monitor set DP-2 main
 #   nova monitor set DP-2 off
+#   nova monitor arrange eDP-1=0x0 DP-2=1920x-200
 
 set -euo pipefail
 
@@ -66,11 +70,15 @@ JQ_LIB='
     then "nova.displays.\($call)({ \([to_entries[] | "[\(.key | lua)] = \(.value | lua)"] | join(", ")) })"
     else empty end;
   def arrangement: arrangement("arrangement");
+  # What only some displays were given: whose picture one shows ("" its own),
+  # and when its rate follows what it shows.
+  def extras: (if (.mirror | type) == "string" then ", mirror = \(.mirror | lua)" else "" end)
+    + (if .vrr == 0 or .vrr == 1 or .vrr == 3 then ", vrr = \(.vrr)" else "" end);
   # Hyprland keeps what a later rule for the same output leaves out, so one
   # that turns a display back on says disabled = false.
   def rule($output):
     if .disabled == true then "hl.monitor({ output = \($output | lua), disabled = true })"
-    elif valid then "hl.monitor({ output = \($output | lua), disabled = false, mode = \(.mode | lua), position = \(.position | lua), scale = \(if .scale == "auto" then "\"auto\"" else (.scale | tostring) end), transform = \(.transform) })"
+    elif valid then "hl.monitor({ output = \($output | lua), disabled = false, mode = \(.mode | lua), position = \(.position | lua), scale = \(if .scale == "auto" then "\"auto\"" else (.scale | tostring) end), transform = \(.transform)\(extras) })"
     else empty end;
   def gcd($a; $b): if $b == 0 then $a else gcd($b; $a % $b) end;
   # The next scale up that Hyprland takes for a mode: one that divides it into
@@ -117,7 +125,10 @@ cmd_list() {
   fi
   jq -c --argjson saved "$(saved)" --argjson pending "$(jq -c '{until}' "$PENDING" 2>/dev/null || echo null)" "$JQ_LIB"'
     . as $all |
-    {displays: [.[] | . as $d | (key($all)) as $key | {
+    # The one made main, or the first Hyprland has.
+    ([$all[] | select(.disabled != true)] |
+      (first(.[] | select(key($all) as $k | $saved[$k].main == true)) // min_by(.id) // {}) | .name) as $main |
+    {arrange: true, displays: [.[] | . as $d | (key($all)) as $key | {
       name, description, key: $key,
       label: (if (.name | internal) then "Built-in Display"
               else ([.make, .model] | map(select(. != null and . != "")) | join(" ")) as $m | if $m != "" then $m else .name end end),
@@ -126,6 +137,10 @@ cmd_list() {
       # The id Hyprland gives the display this one shows the picture of
       # ("0"), not its name; empty where it shows its own.
       mirrorOf: (if (.mirrorOf // "none") == "none" then "" else .mirrorOf end),
+      # And its connector, for Settings to choose by.
+      mirror: ((.mirrorOf // "none") as $of | first($all[] | select((.id | tostring) == $of) | .name) // ""),
+      vrr: ({"0": "off", "1": "on"}[$saved[$key].vrr // 3 | tostring] // "fullscreen"),
+      main: (.name == $main),
       width, height, refresh: .refreshRate, scale, x, y, transform,
       mode: "\(.width)x\(.height)@\(.refreshRate * 100 | round / 100)",
       logicalWidth: (if .disabled then 0 else logical.w end), logicalHeight: (if .disabled then 0 else logical.h end),
@@ -155,7 +170,10 @@ write_rules() {
   tmp=$(mktemp "$RULES.XXXXXX")
   {
     echo "-- Written by nova monitor (Settings → Displays) from $SAVED and $ARRANGEMENTS; changed there, not here."
-    if [[ -f $SAVED ]]; then jq -r "$JQ_LIB"' to_entries[] | .key as $k | .value | rule($k)' "$SAVED"; fi
+    if [[ -f $SAVED ]]; then
+      jq -r "$JQ_LIB"' (to_entries[] | .key as $k | .value | rule($k)),
+        (first(to_entries[] | select(.value.main == true)) | "nova.displays.main(\(.key | lua))")' "$SAVED"
+    fi
     arrangements | jq -r "$JQ_LIB"' .[] | arrangement'
   } >"$tmp"
   mv "$tmp" "$RULES"
@@ -259,6 +277,27 @@ cmd_set() {
       case $value in 0 | normal) value=0 ;; 90) value=1 ;; 180) value=2 ;; 270) value=3 ;; *) die "rotate takes 0, 90, 180 or 270" ;; esac
       entry=$(jq -c --argjson t "$value" '.transform = $t' <<<"$entry")
       ;;
+    mirror)
+      if [[ $value == off ]]; then
+        entry=$(jq -c '.mirror = ""' <<<"$entry")
+      else
+        [[ $value != "$name" ]] && jq -e --arg o "$value" 'any(.[]; .name == $o and .disabled != true and (.mirrorOf // "none") == "none")' <<<"$live" >/dev/null ||
+          die "no display '$value' on to show the picture of"
+        entry=$(jq -c --arg of "$(key_of "$live" "$value")" '.mirror = $of' <<<"$entry")
+      fi
+      ;;
+    vrr)
+      case $value in off) value=0 ;; on) value=1 ;; fullscreen) value=3 ;; *) die "vrr takes off, fullscreen or on" ;; esac
+      entry=$(jq -c --argjson vrr "$value" '.vrr = $vrr' <<<"$entry")
+      ;;
+    main)
+      # Nothing to go back from, so it is kept at once.
+      candidate=$([[ -f $SAVED ]] && jq -c . "$SAVED" 2>/dev/null || echo '{}')
+      save "$(jq -c --arg key "$key" --argjson entry "$entry" 'map_values(del(.main)) | .[$key] = ((.[$key] // $entry) + {main: true})' <<<"$candidate")"
+      hyprctl eval "$(jq -nr --arg key "$key" "$JQ_LIB"' "nova.displays.main(\($key | lua))"')" >/dev/null ||
+        die "Hyprland did not take the change"
+      return
+      ;;
     position)
       cmd_position "$name" "$value" "${4:-}" "$live" "$candidate"
       return
@@ -271,15 +310,14 @@ cmd_set() {
       ((others > 0)) || die "$name is the only display on"
       entry=$(jq -c '.disabled = true' <<<"$entry")
       ;;
-    *) die "no setting '$setting': mode, scale, rotate, position, on or off" ;;
+    *) die "no setting '$setting': mode, scale, rotate, position, mirror, vrr, main, on or off" ;;
   esac
   candidate=$(jq -c --arg key "$key" --argjson entry "$entry" '.[$key] = $entry' <<<"$candidate")
   propose "$candidate" "$live" "$name"
 }
 
 # Puts <name> left of, right of, above or below <other>, edge to edge, and
-# moves every display so the arrangement starts at 0,0. The arrangement is
-# kept, with the rest, for the displays on now.
+# moves every display so the arrangement starts at 0,0.
 cmd_position() { # <name> <where> <other> <live> <candidate>
   local name=$1 where=$2 other=$3 live=$4 candidate=$5 placed
   case $where in left-of | right-of | above | below) ;; *) die "position takes left-of, right-of, above or below, and a display" ;; esac
@@ -294,7 +332,32 @@ cmd_position() { # <name> <where> <other> <live> <candidate>
      else {x: $o.x, y: ($o.y + $o.h)} end) as $at |
     [$d[] | if .name == $name then .x = $at.x | .y = $at.y else . end] |
     (map(.x) | min) as $mx | (map(.y) | min) as $my | map({name, position: "\(.x - $mx)x\(.y - $my)"})' <<<"$live")
-  local names=() row display entry key arranged='{}'
+  put_at "$live" "$candidate" "$placed"
+}
+
+# Every display on at the place given for it, as Settings draws them.
+cmd_arrange() { # <display>=<X>x<Y>...
+  local live one placed='[]'
+  live=$(monitors)
+  for one in "$@"; do
+    [[ $one =~ ^([A-Za-z0-9._-]+)=(-?[0-9]{1,5})x(-?[0-9]{1,5})$ ]] || die "not a place: $one; a display and where it goes, such as DP-2=1920x0"
+    placed=$(jq -c --arg name "${BASH_REMATCH[1]}" --argjson x "${BASH_REMATCH[2]}" --argjson y "${BASH_REMATCH[3]}" '. + [{$name, $x, $y}]' <<<"$placed")
+  done
+  placed=$(jq -ce --argjson placed "$placed" "$JQ_LIB"'
+    [.[] | select(.disabled != true and (.mirrorOf // "none") == "none") | {name} + logical] as $on |
+    if ($on | map(.name) | sort) != ($placed | map(.name) | sort) then false
+    else [$placed[] | . as $p | $p + first($on[] | select(.name == $p.name))] as $d |
+      if any(range(0; $d | length) as $i | range(0; $i) | [$d[$i], $d[.]];
+        .[0].x < .[1].x + .[1].w and .[1].x < .[0].x + .[0].w and .[0].y < .[1].y + .[1].h and .[1].y < .[0].y + .[0].h)
+      then false
+      else ($d | map(.x) | min) as $mx | ($d | map(.y) | min) as $my | $d | map({name, position: "\(.x - $mx)x\(.y - $my)"}) end
+    end' <<<"$live") || die "an arrangement is a place for each display on, none over another"
+  put_at "$live" "$(saved)" "$placed"
+}
+
+# The displays at their places, kept, with the rest, for the displays on now.
+put_at() { # <live> <candidate> <[{name, position}]>
+  local live=$1 candidate=$2 placed=$3 names=() row display entry key arranged='{}'
   while IFS= read -r row; do
     display=$(jq -r .name <<<"$row")
     names+=("$display")
@@ -376,6 +439,7 @@ main() {
   case ${1:-list} in
     list) cmd_list "${@:2}" ;;
     set) cmd_set "${@:2}" ;;
+    arrange) cmd_arrange "${@:2}" ;;
     keep) cmd_keep ;;
     revert) cmd_revert "${@:2}" ;;
     reset) cmd_reset "${@:2}" ;;

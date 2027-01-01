@@ -81,6 +81,46 @@ live_two() {
   [ "$(jq -c '[.displays[].mirrorOf]' <<<"$output")" = '["","0"]' ]
 }
 
+@test "mirror, variable refresh: in the display's rule, kept, and listed as Settings shows them" {
+  run cmd_list --json
+  [ "$(jq -c '[.arrange, (.displays[] | .mirror, .vrr, .main)]' <<<"$output")" = '[true,"","fullscreen",true,"","fullscreen",false]' ]
+  cmd_set DP-2 mirror eDP-1
+  grep -qF 'transform = 0, mirror = "eDP-1" })' "$CALLS"
+  cmd_set DP-2 vrr on
+  cmd_keep
+  grep -qF 'mirror = "eDP-1", vrr = 1 })' "$rules"
+  cmd_set DP-2 mirror off
+  grep -qF 'mirror = "", vrr = 1 })' "$CALLS"
+  jq '.[1].mirrorOf = "0"' "$LIVE" >"$LIVE.new"
+  mv "$LIVE.new" "$LIVE"
+  run cmd_list --json
+  [ "$(jq -c '.displays[1] | [.mirror, .vrr]' <<<"$output")" = '["eDP-1","on"]' ]
+  run cmd_set eDP-1 mirror DP-2
+  [ "$status" -ne 0 ]
+}
+
+@test "main: one display at a time, kept at once" {
+  cmd_set eDP-1 main
+  cmd_set DP-2 main
+  [ ! -e "$pending" ]
+  [ "$(grep -c 'nova.displays.main' "$rules")" -eq 1 ]
+  grep -qxF 'nova.displays.main("desc:Dell Inc. DELL U2724D 7XQ1234")' "$rules"
+  run cmd_list --json
+  [ "$(jq -c '[.displays[].main]' <<<"$output")" = '[false,true]' ]
+}
+
+@test "arrange: every display where it is put, from 0,0, and refused where one is missing or covers another" {
+  cmd_arrange eDP-1=0x0 DP-2=1920x-240
+  cmd_keep
+  [ "$(arranged)" = "desc:Dell Inc. DELL U2724D 7XQ1234=1920x0 eDP-1=0x240" ]
+  local bad
+  for bad in "eDP-1=0x0" "eDP-1=0x0 DP-2=1900x0" "eDP-1=0x0 DP-2=here"; do
+    # shellcheck disable=SC2086
+    run cmd_arrange $bad
+    [ "$status" -ne 0 ] || { echo "took $bad"; return 1; }
+  done
+}
+
 @test "list: two displays with one description are matched by their connectors" {
   jq '.[0].description = .[1].description | .[0].name = "DP-1"' "$LIVE" >"$LIVE.new"
   mv "$LIVE.new" "$LIVE"

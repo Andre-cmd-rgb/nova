@@ -36,8 +36,16 @@ hl.config({
   },
 })
 
--- Three fingers sideways move to the workspace beside, which follows them.
-hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+-- So many fingers sideways move to the workspace beside, which follows them;
+-- 0 for none. Settings calls it again with its own (nova input, which reads
+-- Nova's number from the line below).
+local swiped = 0
+function nova.swipe(fingers)
+  if swiped > 0 then hl.gesture({ fingers = swiped, direction = "horizontal", action = "unset" }) end
+  if fingers > 0 then hl.gesture({ fingers = fingers, direction = "horizontal", action = "workspace" }) end
+  swiped = fingers
+end
+nova.swipe(3)
 
 -- Terminals each take a touchpad scroll their own way.
 nova.window("(Alacritty|kitty|foot)", { scroll_touchpad = 1.5 })
