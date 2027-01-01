@@ -51,10 +51,14 @@ fi
 
 # In ~/.config/mimeapps.list, where a browser's own "make default" writes too:
 # the last one asked for counts, in every desktop.
+list=${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list
+nova-home adopt "$list"
 for type in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do
   LC_ALL=C gio mime "$type" "$entry" >/dev/null || {
+    nova-home wrote "$list"
     echo "nova-default-browser: $name is not installed" >&2
     exit 1
   }
 done
+nova-home wrote "$list"
 nova-notification-send -g "$glyph" -- "$name is now the default browser" ""

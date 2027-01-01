@@ -18,6 +18,7 @@ setup() {
   stub nova-launch
   stub nova-notification-send
   stub nova-hyprland-focus-app
+  stub nova-home
 }
 
 teardown() { teardown_scratch; }
@@ -95,12 +96,26 @@ nova-launch -- firefox.desktop:new-private-window' ]
   run nova-default-browser firefox
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  grep -q 'Firefox is now the default browser' "$CALLS"
+  # The list is the person's own: nova-home keeps what it was.
+  [ "$(grep -n '' "$CALLS" | grep -v firefox)" = "1:nova-home adopt $XDG_CONFIG_HOME/mimeapps.list
+2:nova-home wrote $XDG_CONFIG_HOME/mimeapps.list
+$(grep -n '^nova-notification-send .*Firefox is now the default browser' "$CALLS")" ]
   local type
   for type in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do
     grep -qF "$type=firefox.desktop" "$XDG_CONFIG_HOME/mimeapps.list"
   done
   [ "$(nova-default-browser)" = firefox ]
+}
+
+@test "a list nova-home says to leave alone is left alone" {
+  browser firefox.desktop firefox
+  browser google-chrome.desktop google-chrome-stable
+  choose google-chrome.desktop
+  stub nova-home 'exit 1'
+  run nova-default-browser firefox
+  [ "$status" -eq 1 ]
+  [ "$(nova-default-browser)" = chrome ]
+  fails grep -q '^nova-notification-send' "$CALLS"
 }
 
 @test "one that is not installed, or that Nova does not know, is not set" {
