@@ -1,15 +1,10 @@
 .pragma library
 
-// What names a tray icon in the tray widget's `hidden` and `names` settings,
-// which the bar reads (plugins/bar/widgets/tray/TrayList.js) and Settings →
-// Menu Bar writes (plugins/settings/TrayIcons.js): one rule for both.
-//
-// An icon is known by its StatusNotifierItem Id. Two apps can share one:
-// Electron's apps all count chrome_status_icon_1, _2… for themselves, so
-// Discord's and Slack's are the same. Such an icon goes by its Id and its
-// Title, a tab between, and hiding it hides it alone; any other goes by its
-// Id, so that a title that changes does not bring it back. An Id alone, as
-// earlier releases kept them, hides every icon with it.
+// What names a tray icon in the tray widget's `hidden` and `names` settings, for
+// the bar, which reads them, and Settings, which writes them: its
+// StatusNotifierItem Id. Electron's apps all share chrome_status_icon_1, so such
+// an icon goes by its Id and its Title, a tab between. An Id alone hides every
+// icon with it.
 
 function idOf(item) {
   return String(item && item.id || "")

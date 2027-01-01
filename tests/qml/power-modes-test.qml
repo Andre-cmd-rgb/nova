@@ -4,18 +4,11 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons
 
-// The power modes on offer and the one in use (Commons/PowerModes.qml), read
-// once for the bar's battery panel, Battery Life and Settings: never while
-// none holds it; at the first hold, once; asked again while a read runs, once
-// more after it; an answer of none keeps what is shown. A mode chosen shows
-// at once, and an answer read before it was set does not take it back; asked
-// for three while the first is set, the last is set after it, then read.
-// Plugged in the modes are on offer as on battery, each power source having
-// its own, and pluggedIn says whose the one in use is. nova-power-profile is
-// a stub, slowed down where the test needs a call still running. A read
-// starts as it is asked, so "no read" is read from the reader at once; a read
-// asked during one starts a turn after that one ends, so each step waits for
-// the modes to be quiet, and a turn more.
+// Commons/PowerModes.qml: nothing read while none holds it, one read at the first
+// hold, and once more after one asked for meanwhile; an answer of none keeps what
+// is shown; a mode chosen shows at once, an older answer does not take it back,
+// and of three asked for the last is set. nova-power-profile is a stub, slow
+// where a call must still be running.
 ShellRoot {
   id: test
 

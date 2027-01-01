@@ -2,19 +2,14 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// A button on the bar: its <text> in the bar's font and ink (the urgent
-// colour while <urgent>), a click from any of the three buttons, a turn of
-// the wheel, and the bar's tooltip, <tip>, while the pointer is on it.
+// A button on the bar: <text>, in the urgent colour while <urgent>, a click from
+// any button, the wheel, and a tooltip, <tip>. It is as thick as the bar and as
+// long as its text and <margin> at each end; one that draws its own content says
+// <hasContent> and sets its size. With nothing to show it is gone, unless it
+// <holdsPlace>; a <veiled> one is unseen and keeps its place.
 //
-// It is as thick as the bar. Along the bar it is its text and <margin> at
-// each end; a caller that draws its own content says so with <hasContent>
-// and sets the size itself. A button
-// with nothing to show is gone, unless it <holdsPlace>; a <veiled> one is
-// unseen but keeps its place.
-//
-// The bar keeps a list of its buttons, so that a click on the bar under an
-// open panel's surface still reaches the button there: each button puts
-// itself on its bar's list, and takes itself off again.
+// The bar lists its buttons, so that a click on the bar under an open panel's
+// surface still reaches the one there.
 Item {
   id: button
 

@@ -20,11 +20,9 @@ QtObject {
     _firstMoves = !!byPointer
   }
 
-  // Whether the pointer at <mouse> over <item> has moved, more than a pixel
-  // across or down, from where it last moved to. The first point after a
-  // reset only marks where it stands, unless the pointer moved the rows. A
-  // smaller step does not mark the spot, so the steps of a slow move add up
-  // until they cross the pixel.
+  // Whether the pointer has moved more than a pixel from where it last moved to. The
+  // first point after a reset only marks where it stands, unless it moved the rows.
+  // Smaller steps add up.
   function moved(item, mouse) {
     if (!item || !mouse) {
       rowsMoved()

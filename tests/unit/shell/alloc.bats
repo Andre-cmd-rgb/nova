@@ -28,13 +28,9 @@ teardown() {
   teardown_scratch
 }
 
-# Quickshell with only what it needs to start, and the library preloaded
-# (preloaded) or not (plain). env execs Quickshell, so the preload is its: a
-# command in between, as timeout would be, would take the library out of
-# LD_PRELOAD itself. The runtime directory and the session bus are
-# test_helper's, never the session's: the scratch one (setup_scratch) and
-# one that is not there; the system bus is one that is not there either.
-# Offscreen, or on the test's sway once start_sway has run.
+# Quickshell with only what it needs to start, with the library (preloaded) or
+# without it (plain). env execs it, as a command in between would take the library
+# out of LD_PRELOAD. The buses are ones that are not there.
 plain() {
   local display=(QT_QPA_PLATFORM=offscreen)
   [[ -z ${SOCKET:-} ]] || display=(QT_QPA_PLATFORM=wayland WAYLAND_DISPLAY="$SOCKET" LIBGL_ALWAYS_SOFTWARE=1)
@@ -70,12 +66,10 @@ start_sway() {
 CACHE_NAMES=(QML_DISK_CACHE QML_DISK_CACHE_PATH QT_DISABLE_SHADER_DISK_CACHE QSG_RHI_DISABLE_DISK_CACHE
   MESA_SHADER_CACHE_DISABLE MESA_SHADER_CACHE_DIR __GL_SHADER_DISK_CACHE __GL_SHADER_DISK_CACHE_PATH)
 
-# A shell, in $SCRATCH/shell/shell.qml, that loads Part.qml by a file:// URL,
-# as the shell loads its plugins (Qt caches only what comes from files),
-# then says how the shell and an app it starts see each of CACHE_NAMES:
-# "SHELL name=value ..." and "APP name=value ...", unset where there is no
-# value. With <draw> true, it opens a window first and waits for a frame of
-# it, so that Qt and Mesa build the window's shaders. <pragmas> go first.
+# A shell that loads Part.qml by a file:// URL, as Qt caches only files, then says
+# how it and an app it starts see each of CACHE_NAMES ("SHELL name=value ...",
+# "APP name=value ..."). With <draw> true it waits for a window's frame first, for
+# the shaders. <pragmas> go first.
 write_shell() { # pragmas draw
   local names
   printf 'import QtQuick\nItem { property int answer: 42 }\n' >"$SCRATCH/shell/Part.qml"
@@ -352,12 +346,8 @@ EOF
 }
 
 @test "with the library, shell.qml's own pragmas change nothing: drawing, the shell keeps its caches in its folder, and an app gets none" {
-  # Nova's shell.qml carries DefaultEnv pragmas that turn each cache off,
-  # for a shell without the library. Quickshell sets one only where getenv()
-  # has no value, and the library has one for each (the cargo test checks
-  # its answers against shell.qml); this is Quickshell itself reading them.
-  # Were a pragma taken, MESA_SHADER_CACHE_DISABLE=true would leave Mesa no
-  # cache, and QML_DISK_CACHE=aot no compiled QML.
+  # shell.qml's DefaultEnv pragmas turn each cache off for a shell without the
+  # library; with it, its answers come first.
   pragmas=$(shell_pragmas)
   [ -n "$pragmas" ]
   start_sway
@@ -396,11 +386,8 @@ EOF
 }
 
 @test "a shell without the library keeps no cache, by shell.qml's pragmas, and an app it starts gets none of them" {
-  # A Quickshell started without the library: by hand, or from a tree that
-  # has none (nova-launch-shell starts it so), with the crash handler on, so
-  # that it starts the shell again in the same process, again without it.
-  # Such a shell must not go back to ~/.cache. Drawing, for Qt's and Mesa's
-  # caches.
+  # Started without the library, with the crash handler on, the shell it starts again
+  # must not go back to ~/.cache either.
   pragmas=$(shell_pragmas)
   [ -n "$pragmas" ]
   start_sway

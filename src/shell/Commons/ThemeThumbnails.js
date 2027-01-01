@@ -1,13 +1,9 @@
 .pragma library
 
-// nova-theme's own thumbnails, the one kind of picture file the shell
-// decodes as it is, with no copy (Commons/Pictures.qml): files nova-theme
-// made through nova-sandboxed and wrote whole in its thumbnails folder in
-// <stateHome> (src/theme/src/picker.rs). A path is one exactly when it is
-// `<stateHome>/nova/thumbnails/<16 hex digits>.jpg`, a background's tile
-// `<16 hex digits>.tile.jpg` there, with nothing that climbs out of the
-// folder. Any other path a request or a row names may be anything (a pipe,
-// an SVG naming one), and is never decoded as a thumbnail.
+// nova-theme's own thumbnails, the one kind of picture file the shell decodes
+// with no copy (Commons/Pictures.qml), as nova-theme made them in its sandbox:
+// <stateHome>/nova/thumbnails/<16 hex digits>.jpg, or .tile.jpg for a tile. Any
+// other path may be anything.
 
 function made(path, stateHome, ending) {
   const folder = String(stateHome || "") + "/nova/thumbnails/"

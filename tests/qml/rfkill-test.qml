@@ -4,14 +4,9 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons
 
-// The shell's one rfkill watch (Rfkill): idle until something holds it,
-// the switches as `rfkill event` says them (a stub that prints the lines in
-// $HOME/rfkill-event as they are written), each type's blocked switches, a
-// change and a switch gone, the lines for one that begins to listen late,
-// the watch stopped once the last hold is let go, not while another holds
-// it, and started again by a hold that comes before the stopped one ended;
-// and one that ends by itself while held (killed here), started again a
-// second on, then two seconds on when it ends again.
+// The shell's one rfkill watch (Rfkill, over a stub): idle until held, each type's
+// blocked switches, a change, a switch gone, the lines for one that listens late,
+// stopped with the last hold, and started again when it ends by itself.
 ShellRoot {
   id: test
 

@@ -120,11 +120,9 @@ QtObject {
     return error
   }
 
-  // Switches a plugin on or off. A bar widget switched on goes where
-  // <placement> says; with none, where Nova's default layout has it, else
-  // to the section its manifest asks for. Any other plugin off by default
-  // is named in plugins. Switched off, a widget leaves the bar, and any
-  // other plugin on by default is listed in disabledPlugins.
+  // Switches a plugin on or off. A bar widget goes where <placement> says, else where
+  // Nova's layout has it, else to its manifest's section. Another plugin is named in
+  // plugins or disabledPlugins, whichever differs from its default.
   function setOn(id, on, placement) {
     if (!ready) return "not ready"
     if (settings.blocked) return settings.blocked

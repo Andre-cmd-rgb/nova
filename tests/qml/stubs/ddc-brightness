@@ -1,14 +1,9 @@
 #!/bin/bash
-# nova-brightness-display-ddc for tests/qml/ddc-display-test.qml: each
-# display's brightness is the number in $HOME/ddc/<monitor>, and one with no
-# such file has no DDC/CI. A command takes 0.3 s, as DDC/CI does, and is
-# written to $HOME/ddc-calls as it starts ("start <monitor> <step>") and as
-# it ends ("end <monitor>"). The keys take the same steps as the helper, by
-# whole percents here, from 1 to 100. A display whose file says "hang" never
-# answers, and never ends: it waits on a child in its process group, as the
-# helper waits on ddcutil, and writes the child's process to $HOME/ddc-child.
-# <file>.slow holds a command's seconds instead, and <file>.fails the
-# commands to fail from now on, each failing one.
+# nova-brightness-display-ddc: $HOME/ddc/<monitor> holds a display's brightness,
+# and one without the file has no DDC/CI. A command takes 0.3 s, or <file>.slow
+# seconds, and is noted in $HOME/ddc-calls as it starts and ends. "hang" never
+# answers, waiting on a child noted in $HOME/ddc-child. <file>.fails is how many
+# commands fail from now on.
 set -uo pipefail
 monitor=$1 step=${2:-}
 echo "start $monitor $step" >>"$HOME/ddc-calls"

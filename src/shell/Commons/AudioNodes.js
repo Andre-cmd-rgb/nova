@@ -1,14 +1,9 @@
 .pragma library
 
-// What a sound device is called, which of PipeWire's nodes are inputs, and
-// which are a Bluetooth headset's microphone: the bar's audio panel,
-// Settings → Sound, Settings → Dictation's Microphone and the dictation
-// pill read them here, so that a microphone has one name and the lists the
-// same ones everywhere.
-//
-// A node's properties are read only once PipeWire has bound it (ready):
-// reading them while capture streams come and go (as dictation starts
-// recording) can upset Quickshell's PipeWire service.
+// What a sound device is called, which of PipeWire's nodes are inputs, and which
+// are a Bluetooth headset's microphone. A node's properties are read only once
+// it is bound (ready): reading them as capture streams come and go can upset
+// Quickshell's PipeWire service.
 
 function propsOf(node) {
   return node && node.ready && node.properties ? node.properties : {}

@@ -1,15 +1,12 @@
 import QtQuick
 import qs.Commons
 
-// A small icon on the bar saying a state is on: do not disturb, a screen
-// recording, the night light, Caffeine. While <lit> it shows its glyph and
-// <tipLit>; while dark it keeps its place unseen, shown faded only while its
-// <host> (the Indicators widget) has the dark ones out, with <tipDark>. It
-// is never in the urgent colour.
+// A small icon on the bar saying a state is on. While <lit> it shows its glyph
+// and <tipLit>; while dark it is shown faded, with <tipDark>, only while its
+// <host> (the Indicators widget) has the dark ones out.
 //
-// The host gives each one a <row>: in "active" it is there while lit, in
-// "inactive" while dark, and gone otherwise. <forced>, true or false, stands
-// in for <lit>. The pointer on a dark one keeps the host showing them all.
+// The host gives each a <row>: in "active" it is there while lit, in "inactive"
+// while dark. <forced> stands in for <lit>.
 BarIcon {
   id: indicator
 

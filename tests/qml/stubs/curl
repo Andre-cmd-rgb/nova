@@ -1,12 +1,7 @@
 #!/bin/sh
-# curl as Commons/picture-copy.sh fetches a player's cover with it, with no
-# network: https://1.1.1.1/<name> (an address on the internet, as the script
-# fetches from no other, never reached) is the file $HOME/web/<name>,
-# written where --output says, with 200 for its answer; one with no file is
-# a 404.
-# Each address asked for is noted in $HOME/web/asked, a line each; one
-# whose name starts with slow takes 2 s. It calls no command by name: one
-# a test stubs too would be the stub.
+# curl for a player's cover, with no network: https://1.1.1.1/<name> is the file
+# $HOME/web/<name>, or a 404, and one whose name starts with slow takes 2 s. Each
+# address is noted in $HOME/web/asked. It calls no command a test may stub.
 out=''
 url=''
 while [ $# -gt 0 ]; do

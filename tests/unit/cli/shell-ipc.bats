@@ -1,14 +1,9 @@
 #!/usr/bin/env bats
 
-# nova-shell (src/shell/ipc): a call to the running shell. It speaks
-# Quickshell's IPC itself, and leaves to `qs ipc`, run as the script it
-# replaced ran it, what it does not read (its Rust tests, cargo test, try
-# each such case against a made-up Quickshell).
-#
-# Against a stubbed qs, with NOVA_SHELL_IPC_CLIENT=qs: what qs is asked, and
-# how each of its answers comes out. The stub prints $QS_REPLY and exits
-# $QS_STATUS, or sleeps past the timeout when $QS_STATUS is "hang". Then
-# against a real Quickshell, offscreen: every answer the same as qs's.
+# nova-shell (src/shell/ipc), first against a stubbed qs (NOVA_SHELL_IPC_CLIENT=qs):
+# what qs is asked, and how each answer comes out. The stub prints $QS_REPLY and
+# exits $QS_STATUS, or sleeps past the timeout when that is "hang". Then against a
+# real Quickshell, offscreen: every answer the same as qs's.
 
 load ../test_helper
 

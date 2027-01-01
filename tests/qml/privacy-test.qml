@@ -4,14 +4,10 @@ import Quickshell.Io
 import Quickshell.Services.Pipewire
 import qs.Commons
 
-// Commons/Privacy.qml, on PipeWire links and nodes that are plain objects
-// and a camera file this test writes: who uses the microphone, a camera and
-// the screen, by their apps' names; what is not a use (a link that carries
-// nothing, a level meter, a filter's input); a recording muted, said so;
-// the Microphone widget's light, only with the default microphone on; and
-// nothing while nothing holds it. A stream's icon is only an icon's name,
-// never a file it names, and a Flatpak holding a camera is named by its
-// sandbox, not by its program.
+// Commons/Privacy.qml, on PipeWire links and nodes that are plain objects and a
+// camera file: who uses what, by their apps' names; what is no use; a recording
+// muted; the Microphone widget's light; and nothing while nothing holds it. An
+// icon is never a file, and a Flatpak is named by its sandbox.
 ShellRoot {
   id: test
 

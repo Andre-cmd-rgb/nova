@@ -5,20 +5,15 @@ import qs.Commons
 import qs.Commons as Commons
 import "Popups.js" as Popups
 
-// A card that pops out of a bar widget, <widget>, as a popup of the bar's
-// own window: below the widget, a gap off it and centred on it, kept that
-// gap from the bar's ends. Being a popup it
-// hears the keyboard only once the pointer has been in it; a panel opened
-// from the keyboard uses PanelSurface instead.
+// A card that pops out of a bar widget, <widget>, as a popup of the bar's window.
+// It hears the keyboard only once the pointer has been in it: a panel opened
+// from the keyboard uses PanelSurface.
 //
-// <host> is the widget that holds it, and its key to the bar's one place for
-// a popup: opening takes the place, closing gives it back, and close() goes
-// through the host's own close() when it has one. A click anywhere but the
-// card and the bar closes it. <wantWidth> and <wantHeight> are what the
-// content would like, fitted to the screen (and the height to <tallest>
-// when set); <wantWidth> is a bar panel's width, Style.spacing.panelWidth,
-// unless the panel says why its own differs. <edgeColor> stands in for the
-// theme's popup border.
+// <host> holds it, and is its key to the bar's one place for a popup. A click
+// anywhere but the card and the bar closes it, through the host's close() when
+// it has one. <wantWidth> and <wantHeight> are what the content would like,
+// fitted to the screen and to <tallest>. <edgeColor> stands in for the theme's
+// popup border.
 PopupWindow {
   id: popup
 

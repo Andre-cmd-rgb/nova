@@ -6,16 +6,9 @@ import Quickshell.Io
 import qs.Commons
 import "Commons/ChargeRule.js" as ChargeRule
 
-// The battery's charge as the shell shows it. ChargeRule's cases, as UPower's
-// device cannot be faked: a battery plugged in and resting full after its
-// charge reads 100%, a limit or a charge short of 95% leaves it as it is.
-// Then Charge itself, with no UPower on the bus, as on a desktop: no battery,
-// so no limit is read of itself; and the limit read from nova battery limit
-// (a stub) as `nova-shell battery limitChanged` asks. And where the battery
-// runs out: the charge from there, a charge limit fixed on it, low and the
-// hibernate by it, the bounds on what is read, and Battery Life's file
-// followed as it changes, read through `nova battery empty --json` (a stub),
-// which checks that it is the battery's in now.
+// The battery's charge as the shell shows it: ChargeRule's cases, then Charge
+// itself with no UPower on the bus: no battery, the limit read when `nova-shell
+// battery limitChanged` asks, and Battery Life's file followed as it changes.
 ShellRoot {
   id: test
 

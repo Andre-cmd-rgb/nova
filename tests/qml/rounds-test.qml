@@ -6,17 +6,11 @@ import Quickshell.Networking
 import qs.Commons as Commons
 import "plugins/panels/weather" as Weather
 
-// Commons/Rounds.qml, the weather's and the calendar's every-so-often: the
-// first round at once, the next a period on, none while the lock is up or
-// the screens are dark, and after the unlock or a wake only the round owed,
-// once. The lock is a stand-in with the lock service's locked and darkened;
-// the wake is said as Commons/Wake says it. "No round" is read as the
-// change is made, from the rounds' own timer, which is the only thing that
-// would bring one later. Then the weather's service: its rounds a quarter of
-// an hour apart, half an hour on battery, under the shell's lock; and a
-// round whose tries all failed, offline (curl a stub that fails while
-// $HOME/curl-down says so), done again as the network, a stand-in, comes
-// back: at once, or under the lock once it goes.
+// Commons/Rounds.qml: the first round at once, the next a period on, none while the
+// lock is up or the screens are dark, and after the unlock or a wake only the
+// round owed, once. Then the weather's service: a quarter of an hour apart, half
+// an hour on battery, and a round that failed offline done again as the network
+// comes back.
 ShellRoot {
   id: test
 

@@ -3,15 +3,10 @@ import QtQuick
 import Quickshell.Bluetooth
 import Quickshell.Io
 
-// Bluetooth on or off, as every switch for it shows it: the bar's menu and
-// Settings alike. A switch clicked shows what it asked for at once, and keeps
-// showing it until BlueZ has it so, which takes seconds when the radio's
-// block powered the controller down and it comes back (a ThinkPad's does);
-// the rest of the time it shows BlueZ's. nova-bluetooth-power does the
-// asking, one call at a time: asked again while one runs, the last asked
-// for runs after it. A switch that BlueZ has not followed a moment after
-// the call is done goes back to BlueZ's, the call failed or not: one that
-// gives up on an adapter slow to come back may see it come yet.
+// Bluetooth on or off, for every switch. One clicked shows what it asked for until
+// BlueZ has it so, which can take seconds, or a moment after the call is done
+// without it; else it shows BlueZ's. nova-bluetooth-power does the asking, one
+// call at a time, the last asked for after it.
 QtObject {
   id: power
 

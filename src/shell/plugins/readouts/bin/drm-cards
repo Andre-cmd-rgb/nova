@@ -1,14 +1,9 @@
 #!/bin/bash
-# drm-cards: one tab-separated line for each graphics card, for the bar's
-# Graphics readout (Readouts.js, parseCards, names the fields).
-#
-#   drm-cards [<drm dir>]     /sys/class/drm unless given
-#
-# A second card that is asleep to save power wakes at nearly anything that
-# reads from it, and then stays awake and costs battery. So of every card
-# this reads only the name of its driver (a link, which does not touch the
-# card) and its runtime_status; the rest only for a card that is awake and
-# whose driver Nova knows.
+# drm-cards [<drm dir>]: one tab-separated line for each graphics card
+# (Readouts.js, parseCards, names the fields). A card asleep wakes at nearly any
+# read, and then costs battery: of every card only its driver's name and its
+# runtime_status are read, and the rest only of one awake whose driver Nova
+# knows.
 
 # No errexit: a card whose files cannot be read still gets its line, with
 # what was read of it.
