@@ -8,9 +8,7 @@
 # be a link, a pipe, or a file the app wrote. So nothing Nova runs, installs
 # or deletes, and nothing it trusts (the App Center's catalog, whose entries
 # Open runs; an answer that says Nova is current), is kept there: short-lived
-# answers go to the runtime folder, through nova-files (Bash) or
-# nova_sd::Folder (Rust), the rest to the user's state (docs/ARCHITECTURE.md,
-# Bash).
+# answers go to the runtime folder, the rest to the user's state.
 #
 # Root's scripts and daemons, and every reader that trusts what it reads (the
 # shell, Hyprland's config, a user unit, a pacman hook, a launcher, the

@@ -1,8 +1,6 @@
 # How long each test file took in CI, in seconds: tools/test-shards splits
 # the tests into CI's parts by it. Made by tools/test-shards times from what
 # a run's parts kept (gh run download <run> -p 'tests-*' -D <dir>).
-8.0 src/battery/tests/roundtrip.sh
-1.6 src/power/test/roundtrip.sh
 0.0 tests/qml/audio-test.qml
 0.0 tests/qml/bar-test.qml
 0.8 tests/qml/bar-tooltip-test.qml
@@ -141,7 +139,6 @@
 1.6 tests/unit/cli/clock-time.bats
 2.0 tests/unit/cli/dispatcher.bats
 1.4 tests/unit/cli/dns.bats
-1.2 tests/unit/cli/files.bats
 2.5 tests/unit/cli/firmware.bats
 0.4 tests/unit/cli/font-set.bats
 2.4 tests/unit/cli/hw.bats
@@ -154,7 +151,6 @@
 1.8 tests/unit/cli/menu-keybindings.bats
 0.2 tests/unit/cli/menu.bats
 2.1 tests/unit/cli/monitor-scaling.bats
-0.3 tests/unit/cli/monitor-state.bats
 10.3 tests/unit/cli/monitor.bats
 2.1 tests/unit/cli/nightlight.bats
 1.1 tests/unit/cli/notification-schedule.bats

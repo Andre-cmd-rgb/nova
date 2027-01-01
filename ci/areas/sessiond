@@ -14,7 +14,6 @@ src/cli/bin/nova-power-lid
 src/cli/bin/nova-hibernation-available
 src/cli/bin/nova-hw-laptop*
 src/cli/bin/nova-hw-clamshell
-src/cli/bin/nova-hw-match
 src/shell/plugins/services/idle/*
 tests/unit/caffeine/*
 tests/unit/session/sleep-lock.bats
