@@ -68,7 +68,8 @@ Column {
   CursorSurface {
     id: surface
     width: parent.width
-    implicitHeight: Math.max(Style.spacing.popupRowHeight, name.implicitHeight + Style.space(8))
+    // By the font and not the name, which another script's letters make taller.
+    implicitHeight: Math.max(Style.spacing.popupRowHeight, Math.ceil(line.height) + Style.space(8))
     hasCursor: row.lit && !(button.active && row.cursor.aside)
     foreground: row._ink
 
@@ -76,6 +77,11 @@ Column {
     Accessible.name: row.label
     Accessible.description: [row.status, row.hint].filter(words => words !== "").join(", ")
     Accessible.onPressAction: row.clicked()
+
+    FontMetrics {
+      id: line
+      font: name.font
+    }
 
     HoverHandler {
       id: hand
