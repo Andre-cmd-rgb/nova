@@ -14,7 +14,7 @@ readonly bin=${NOVA_BIN:-/usr/lib/nova/bin}
 # the words, and what it does. The rest is in `nova help --all`.
 readonly everyday=(
   "|settings|Open Settings"
-  "|theme list|Show the themes; nova theme set <name> changes to one"
+  "|theme list|Show the themes; nova theme set <name> picks one"
   "|theme bg set|Use a picture as the wallpaper"
   "|capture screenshot|Take a picture of the screen"
   "|system lock|Lock the screen"

@@ -58,7 +58,7 @@ configure() {
   printf '%s\n' '[options]' "RootDir = $1/root" "DBPath = $1/db" "CacheDir = $1/cache" "LogFile = $1/pacman.log" \
     "HookDir = $1/hooks" "GPGDir = $1/gnupg" 'Architecture = auto' 'SigLevel = Never' 'DisableSandbox' \
     '[nova]' "Server = file://$1/repos/nova" '[cachyos]' "Server = file://$1/repos/cachyos" >"$1/pacman.conf"
-  printf '#!/bin/bash\nexec fakeroot -- /usr/bin/pacman --config %q "$@"\n' "$1/pacman.conf" >"$1/bin/pacman"
+  printf '#!/bin/bash\n[[ -n ${FAKEROOTKEY:-} ]] || as=(fakeroot --)\nexec "${as[@]}" /usr/bin/pacman --config %q "$@"\n' "$1/pacman.conf" >"$1/bin/pacman"
   printf '#!/bin/bash\nexec /usr/bin/pacman-conf --config %q "$@"\n' "$1/pacman.conf" >"$1/bin/pacman-conf"
   chmod +x "$1"/bin/*
 }

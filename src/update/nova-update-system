@@ -61,7 +61,11 @@ changed=false after=false snapshot='' pacnew=() errors=() notes=() broken=()
 
 pacman_said() { # line
   local line=$1
-  printf '%s\n' "$line"
+  # Nobody answers a question, so what comes next is on its line.
+  if [[ $line =~ '? '\[[yY]/[nN]\]' '(.+)$ ]]; then
+    pacman_said "${BASH_REMATCH[1]}"
+    return
+  fi
   case $line in
     'Package '*'('* | 'Packages ('*) [[ ! $line =~ ^Packages?\ \(([0-9]+)\) ]] || total=${BASH_REMATCH[1]} ;;
     'Total Download Size:'*)
@@ -123,6 +127,7 @@ update_packages() {
       continue
     fi
     line=$part$line part=''
+    printf '%s\n' "$line"
     [[ -z $line ]] || pacman_said "$line"
     ((status == 0)) || break
   done
@@ -194,7 +199,7 @@ why() {
     *'not enough free disk space'* | *'No space left'*) echo "There is not enough space on the disk." ;;
     *signature* | *'invalid or corrupted'*) echo "A package could not be verified. Try again in a few hours." ;;
     *retriev* | *synchronize*) echo "The download stopped. Check the connection, then try again." ;;
-    *) echo "pacman stopped: ${errors[-1]:-no reason given}." ;;
+    *) echo "pacman stopped${errors[*]:+: ${errors[-1]}}." ;;
   esac
 }
 
