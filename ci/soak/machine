@@ -51,6 +51,15 @@ settle_system() { # card
   chmod 1777 /var/tmp/soak/cores
   echo /var/tmp/soak/cores/%e.%p >/proc/sys/kernel/core_pattern
 
+  # Loudspeakers, which play to nobody.
+  mkdir -p /etc/pipewire/pipewire.conf.d
+  cat >/etc/pipewire/pipewire.conf.d/soak.conf <<'SOUND'
+context.objects = [
+  { factory = adapter args = { factory.name = support.null-audio-sink, node.name = soak, node.description = Speakers
+    media.class = Audio/Sink, audio.position = "FL,FR", object.linger = true } }
+]
+SOUND
+
   # Anybody may be any service: the tests stand in for NetworkManager and the rest.
   cat >/etc/dbus-1/system.d/soak.conf <<'BUS'
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">

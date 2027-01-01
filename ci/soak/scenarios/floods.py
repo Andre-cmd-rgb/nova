@@ -5,7 +5,7 @@ import signal
 import threading
 import time
 
-from desktop import HERE, PERSON, files_open, heap, pss, read, run, wait
+from desktop import HERE, PERSON, files_open, heap, made_of, pss, run, wait
 
 from . import close_all, panels, plug, scenario, unplug
 from .lock import SLEEP, asleep, held, secure, suspend, unlock
@@ -189,14 +189,15 @@ def apps(desk, trial):
     pulse.stop(trial, 2)
     desk.person("sh", "-c", f"rm -rf '{folder}'")
     desk.settle(30)
-    held = pss(desk.shell())
+    held = made_of(desk.shell())
     # What the list took is garbage now, collected as a window closes (Panels.qml).
     desk.ipc("shell", "summon", "nova.settings", "{}")
     time.sleep(1)
     desk.ipc("shell", "hide", "nova.settings")
     time.sleep(2)
     desk.settle()
-    trial.note(f"the shell with them gone: {held:.0f} MB, and {pss(desk.shell()):.0f} once a window was closed; threads {read(f'/proc/{desk.shell()}/status').split('Threads:')[1].split()[0]}")
+    trial.note(f"the shell with them gone: {held}")
+    trial.note(f"once a window was closed: {heap(desk.shell(), give_back=True).get('allocated', 0):.0f} in use; {made_of(desk.shell())}")
 
 
 @scenario("three weeks without a restart", allow=[*GONE, *SLEEP, BAD, r"[Tt]ime has been changed|[Cc]lock"], warm=True, login={}, grows=130)
@@ -213,6 +214,8 @@ def weeks(desk, trial):
         shell = desk.shell()
         told.append({"in use": heap(shell, give_back=True).get("allocated", 0), "held": pss(shell), "files": files_open(shell), "on disk": state()})
         trial.note(f"after day {day}: " + ", ".join(f"{what} {count:.0f}" for what, count in told[-1].items()))
+        if told[-1]["held"] > told[0]["held"] + 100:
+            trial.note(made_of(shell))
 
     try:
         for day in trial.rounds(21, 260):
