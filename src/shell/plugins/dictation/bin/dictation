@@ -1,382 +1,133 @@
 #!/bin/bash
 
 # nova:summary=Dictation: hold Super+D, speak, and the words are pasted where the cursor is
-# nova:args=[status|setup|remove|last|vocab|microphone|toggle|cancel]
+# nova:args=[status|setup|remove|last|vocab|toggle]
 
-# dictation — the user's side of Nova's dictation (nova.dictation), run as
-# `nova dictation <command>`: the speech model's download, the words of the
-# last dictation, and the paste (nova-dictationd's). The shell owns the
-# shortcut and the pill at the bottom of the screen; nova-dictationd
-# (src/dictation) records and hears, while the words are said, hands the
-# shell the words, and pastes them.
-#
-# All of it happens on this computer: the recording is in nova-dictationd's
-# memory only, and Parakeet (whisper-cpp's libparakeet) hears it on the
-# integrated GPU, or the CPU where there is none. The network is used once,
-# by `setup`, for the model.
+# The speech model's download, the last dictation's words and the user's
+# spellings. The listening is nova-dictate's (src/dictation), which the shell
+# runs (Dictation.qml).
 
 set -euo pipefail
 
-# NVIDIA's Parakeet TDT 0.6B v3 (CC-BY-4.0), as ggml-org converted it for
-# whisper.cpp (MIT): 25 European languages, English and Spanish among them,
-# each told apart by itself, with punctuation and capitals. The 8-bit file is
-# as accurate as the 16-bit one at half its size. It is pinned to a commit,
-# and used only once its SHA-256 matches: whisper.cpp trusts what it loads.
-MODEL_NAME=ggml-parakeet-tdt-0.6b-v3-q8_0.bin
-MODEL_URL=https://huggingface.co/ggml-org/parakeet-GGUF/resolve/35156454d1a39de06863303dd209fd2bed6ee079/$MODEL_NAME
-MODEL_BYTES=668757119
-MODEL_SIZE="669 MB"
-MODEL_SHA256=4d64e9e96c2792186d072fde0034df0ad670cf680a2f53069052ead827fd600e
+# NVIDIA's Parakeet TDT 0.6B v3 (CC-BY-4.0) in 8 bits, pinned to a commit: a
+# line for each file, its SHA-256, its size and its name.
+URL=https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/14bad591109f9512ad41f964d38c55b3c5d4a67e
+FILES='d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d 93939 vocab.txt
+52a876971ab68a567d3654ae5790234601146ca2808381204e00fdc5b99a3c07 138778 nemo128.onnx
+4a4a463225c6fb65618ce2d26b4a38e825a372a170b7dcbc1cd23a3e6d6dc5b0 23543873 decoder_joint-model.int8.onnx
+9aae7296cc0207f48dab8f983a8a359ec21cf7bdc224d0e70af1a817681cc441 636386400 encoder-model.int8.onnx'
+SIZE="660 MB"
 
-DATA_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/nova-dictation
-MODEL=$DATA_DIR/$MODEL_NAME
-# The speech engine, as nova-dictationd opens it, and nova-dictationd, which
-# knows whether it is one it can use (of the whisper.cpp release it was made
-# for: src/dictation/src/engine.rs).
-ENGINE=${NOVA_DICTATION_LIBRARY:-/usr/lib/whisper-cpp/libparakeet.so.1}
-DAEMON=${NOVA_DICTATIOND:-/usr/lib/nova/nova-dictationd}
-# The last dictation's words, which nova-dictationd keeps.
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/nova/dictation
+MODEL=$STATE/model
 LAST=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/dictation/last
-# Held while the model downloads or is deleted, so that one download runs at
-# a time: in the runtime folder, never left beside the model.
-LOCK=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/dictation-download.lock
+VOCAB=${XDG_CONFIG_HOME:-$HOME/.config}/nova/dictation/vocab.toml
 
 die() {
   printf 'dictation: %s\n' "$*" >&2
   exit 1
 }
 
-# NetworkManager's Metered: 1 is yes, 3 a guess of yes (a phone's hotspot).
-metered() {
-  local value
-  value=$(busctl --system get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
-    org.freedesktop.NetworkManager Metered 2>/dev/null) || return 1
-  [[ $value == "u 1" || $value == "u 3" ]]
+# One download or removal at a time.
+lock() {
+  mkdir -p -- "$STATE"
+  exec 9>"$STATE/lock"
+  flock -n 9 || die "the speech model is being downloaded already"
 }
 
-# Why dictation cannot use this computer's speech engine, if it cannot:
-# "none" where there is none, else nova-dictationd's reason (one of another
-# whisper.cpp release); nothing, and a failure, where it can. check, status
-# and setup all ask here, so that none says ready where another would not.
-engine_unusable() {
-  local why
-  if [[ ! -e $ENGINE ]]; then
-    echo none
-  elif ! why=$("$DAEMON" --engine 2>&1); then
-    echo "${why:-the speech engine could not be opened}"
+cmd_status() {
+  if [[ -d $MODEL ]]; then
+    echo "Ready: hold Super+D and speak, and the words are pasted where the cursor is."
+    echo "A tap listens until the next one; Esc cancels."
   else
-    return 1
+    echo "The speech model is not downloaded yet: nova dictation setup ($SIZE)."
   fi
 }
 
-# --------------------------------------------------------------- the shell's
-
-# One word for the shell: ready, no-engine (whisper-cpp is not installed),
-# with "other" when it is but is not one dictation can use (another release),
-# or no-model, with "metered" when downloading it would spend a data plan.
-cmd_check() {
-  local why
-  if why=$(engine_unusable); then
-    if [[ $why == none ]]; then echo no-engine; else echo "no-engine other"; fi
-  elif [[ -f $MODEL ]]; then
-    echo ready
-  elif metered; then
-    echo "no-model metered"
-  else
-    echo no-model
-  fi
-}
-
-# Pastes <text> where the cursor is, as SUPER + V does: nova-dictationd's
-# paste (src/dictation/src/paste.rs), which the shell's pill runs itself.
-# The words go on the clipboard, marked sensitive, and stay there; what was
-# there before is not put back (paste.rs says why).
-cmd_insert() {
-  local text=${1-}
-  [[ -n $text ]] || return 0
-  exec "$DAEMON" --paste "$text"
-}
-
-# ---------------------------------------------------------------- yours
-
-progress_line() { # <percent> <for the shell?>
-  if [[ $2 == true ]]; then
-    printf 'progress %d\n' "$1"
-  else
-    printf '\rDownloading the speech model (%s): %3d%%' "$MODEL_SIZE" "$1"
-  fi
-}
-
-# Downloads the model, once: a stopped download carries on from where it
-# was, and the file is moved into place only once its SHA-256 matches.
-# --progress prints "progress <percent>" lines, then "checking", for the
-# shell. One download runs at a time: a second (Download in Settings while
-# Super+D downloads, or the other way round) follows the one under way, and
-# carries on from its part if that one stops.
+# A download that stopped carries on from where it was, and the model is in
+# place only once every file is the one Nova knows. Each percent is a line,
+# which the shell's pill shows.
 cmd_setup() {
-  local for_shell=false part size pid lock why
-  [[ ${1:-} == --progress ]] && for_shell=true
-  if why=$(engine_unusable); then
-    [[ $why != none ]] || die "this computer has no speech engine: dictation needs whisper-cpp (nova update installs it)"
-    die "$why; the speech model was not downloaded"
-  fi
-  if [[ -f $MODEL ]]; then
-    $for_shell || echo "The speech model is already here."
-    return 0
-  fi
-  mkdir -p -- "$DATA_DIR" "${LOCK%/*}"
-  exec {lock}>"$LOCK"
-  while ! flock -n "$lock"; do
-    size=$(stat -c %s -- "$MODEL.part" 2>/dev/null || echo 0)
-    progress_line $((size * 100 / MODEL_BYTES)) "$for_shell"
-    sleep 0.5
-  done
-  if [[ -f $MODEL ]]; then
-    exec {lock}>&-
-    $for_shell || printf '\nThe speech model is already here.\n'
-    return 0
-  fi
-  part=$MODEL.part
-  size=$(stat -c %s -- "$part" 2>/dev/null || echo 0)
-  if ((size < MODEL_BYTES)); then
-    curl -fsSL --retry 3 -C - -o "$part" "$MODEL_URL" &
-    pid=$!
-    # Stopped (the pill's Esc), curl stops too, and the part is kept.
+  [[ ! -d $MODEL ]] || return 0
+  lock
+  local part=$MODEL.part sum size name total=0 had get=()
+  mkdir -p -- "$part"
+  while read -r sum size name; do
+    total=$((total + size))
+    [[ $(stat -c %s -- "$part/$name" 2>/dev/null) == "$size" ]] || get+=(-o "$part/$name" "$URL/$name")
+  done <<<"$FILES"
+  if ((${#get[@]})); then
+    curl -fsSL --fail-early --retry 3 -C - "${get[@]}" &
+    # However this ends, the download ends with it.
     # shellcheck disable=SC2064 # the pid is fixed now
-    trap "kill $pid 2>/dev/null; wait $pid 2>/dev/null; exit 1" TERM INT
-    while kill -0 "$pid" 2>/dev/null; do
-      size=$(stat -c %s -- "$part" 2>/dev/null || echo 0)
-      progress_line $((size * 100 / MODEL_BYTES)) "$for_shell"
-      sleep 0.5
-    done
-    trap - TERM INT
-    if ! wait "$pid"; then
-      $for_shell || echo
-      die "the download stopped; nova dictation setup carries on from where it is"
+    trap "kill $! 2>/dev/null; wait" EXIT
+    trap 'exit 1' TERM INT
+    while
+      had=$(find "$part" -type f -printf '%s\n' | awk '{ n += $1 } END { print n + 0 }')
+      echo "$((had * 100 / total))%"
+      kill -0 $! 2>/dev/null
+    do sleep 0.5; done
+    trap - EXIT TERM INT
+    wait $! || die "the download stopped; nova dictation setup carries on from there"
+  fi
+  echo "Checking"
+  while read -r sum size name; do
+    if ! sha256sum --status -c <<<"$sum  $part/$name"; then
+      rm -f -- "$part/$name"
+      die "$name is not the file Nova knows, and was deleted"
     fi
-  fi
-  progress_line 100 "$for_shell"
-  if $for_shell; then echo checking; else echo; fi
-  if [[ $(sha256sum -- "$part" | cut -d' ' -f1) != "$MODEL_SHA256" ]]; then
-    rm -f -- "$part"
-    die "the download is not the model Nova knows, so it was deleted"
-  fi
-  mv -- "$part" "$MODEL"
-  exec {lock}>&-
-  nova-shell -q dictation refresh || true
-  $for_shell || echo "Dictation is ready: hold Super+D and speak."
+  done <<<"$FILES"
+  mv -T -- "$part" "$MODEL"
 }
 
 cmd_remove() {
-  local lock
-  mkdir -p -- "${LOCK%/*}"
-  exec {lock}>"$LOCK"
-  flock -n "$lock" || die "the speech model is being downloaded; stop it first"
-  rm -f -- "$MODEL" "$MODEL.part"
-  exec {lock}>&-
-  rmdir -- "$DATA_DIR" 2>/dev/null || true
-  nova-shell -q dictation refresh || true
-  echo "The speech model is deleted; nova dictation setup downloads it again."
+  lock
+  rm -rf -- "$MODEL" "$MODEL.part"
 }
 
-# The user's spellings, which nova-dictationd reads at every dictation
-# (src/dictation/src/vocab.rs): a file of examples, all commented out, the
-# first time, then the user's editor on it.
-VOCAB=${XDG_CONFIG_HOME:-$HOME/.config}/nova/dictation/vocab.toml
+cmd_last() {
+  [[ -s $LAST ]] || die "no dictation yet since you logged in"
+  cat -- "$LAST"
+  [[ ! -t 1 ]] || echo
+}
 
 cmd_vocab() {
   if [[ ! -e $VOCAB ]]; then
-    mkdir -p -- "$(dirname -- "$VOCAB")"
-    cat >"$VOCAB" <<'TEMPLATE'
-# Your spellings for dictation: words Parakeet writes another way, and how
-# to write them, a line each, as "what Parakeet writes" = "how it is written".
-# The words match in any case, and the marks around them stay. Read at every
-# dictation; take the # off a line to use it.
+    mkdir -p -- "${VOCAB%/*}"
+    cat >"$VOCAB" <<'TOML'
+# Words dictation writes another way, and how you write them, a line each.
+# Take the # off a line to use it.
 #
 # "hyper land" = "Hyprland"
 # "quick shell" = "Quickshell"
-TEMPLATE
+TOML
   fi
   exec nova-launch-editor "$VOCAB"
 }
 
-# The microphone dictation records from: Automatic, or the one chosen
-# (Settings → Dictation), kept as its PipeWire node and its name for people,
-# a line each. nova-dictationd chooses (src/dictation/src/mic.rs), and uses
-# the one chosen while it is connected; Automatic is the default input, but
-# not Bluetooth headphones' microphone while they play music: the
-# computer's own then, so that the music keeps playing.
-MICROPHONE=${XDG_CONFIG_HOME:-$HOME/.config}/nova/dictation/microphone
-
-# The microphones, as nova-dictationd has them: the one dictation records
-# from now (in_use, in_use_name and in_use_for, the headphones it keeps
-# playing), Automatic's (auto, auto_name, auto_for), and each one (nodes,
-# names, states: "not connected" or nothing). All empty where PipeWire did
-# not answer.
-read_microphones() {
-  local kind node name more
-  in_use="" in_use_name="" in_use_for="" auto="" auto_name="" auto_for=""
-  nodes=() names=() states=()
-  while IFS=$'\t' read -r kind node name more; do
-    case $kind in
-    in-use) in_use=$node in_use_name=$name in_use_for=$more ;;
-    automatic) auto=$node auto_name=$name auto_for=$more ;;
-    microphone) nodes+=("$node") names+=("$name") states+=("$more") ;;
-    esac
-  done < <("$DAEMON" --microphones 2>/dev/null || true)
-}
-
-microphone_usage() {
-  echo "Usage: nova dictation microphone [automatic | <node> [<name>]]" >&2
-  exit 2
-}
-
-# microphone: which one dictation records from, and the microphones.
-# automatic, or <node> [<name>]: the choice, which the shell hears of.
-# --shell: a line for Settings, "<chosen node>\t<its name>\t<the one in
-# use>\t<Automatic's node>\t<its name>\t<the headphones it keeps playing>",
-# the chosen ones empty for Automatic. --now: a line for the shell, "<the
-# one in use>\t<its name>\t<the headphones it keeps playing>", or nothing.
-cmd_microphone() {
-  local chosen="" label="" i mark
-  local in_use in_use_name in_use_for auto auto_name auto_for nodes names states
-  case ${1-} in
-  automatic)
-    (($# == 1)) || microphone_usage
-    rm -f -- "$MICROPHONE"
-    nova-shell -q dictation microphone || true
-    echo "Dictation's microphone: Automatic."
-    return 0
-    ;;
-  --shell | --now | "") (($# <= 1)) || microphone_usage ;;
-  -*) microphone_usage ;;
-  *)
-    (($# <= 2)) || microphone_usage
-    [[ $1 != *$'\n'* && ${2-} != *$'\n'* ]] || die "a microphone's name is one line"
-    read_microphones
-    for i in "${!nodes[@]}"; do
-      [[ ${nodes[i]} != "$1" ]] || label=${names[i]}
-    done
-    [[ -n $label ]] || die "$1 is not connected; nova dictation microphone lists the microphones"
-    label=${2:-$label}
-    mkdir -p -- "${MICROPHONE%/*}"
-    printf '%s\n%s\n' "$1" "$label" >"$MICROPHONE.part"
-    mv -- "$MICROPHONE.part" "$MICROPHONE"
-    nova-shell -q dictation microphone || true
-    echo "Dictation's microphone: $label. While it is not connected, dictation uses Automatic."
-    return 0
-    ;;
-  esac
-  if [[ -s $MICROPHONE ]]; then
-    { IFS= read -r chosen; IFS= read -r label; } <"$MICROPHONE" || true
-    [[ $chosen != automatic ]] || chosen=""
-  fi
-  read_microphones
-  case ${1-} in
-  --shell)
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$chosen" "$label" "$in_use" "$auto" "$auto_name" "$auto_for"
-    return 0
-    ;;
-  --now)
-    [[ -z $in_use ]] || printf '%s\t%s\t%s\n' "$in_use" "$in_use_name" "$in_use_for"
-    return 0
-    ;;
-  esac
-  if [[ -n $chosen ]]; then
-    echo "Dictation's microphone: ${label:-$chosen}. While it is not connected, dictation uses Automatic."
-  else
-    echo "Dictation's microphone: Automatic."
-  fi
-  if [[ -n $in_use_for ]]; then
-    echo "It records from $in_use_name now, so that $in_use_for keeps playing music in full quality."
-  elif [[ -n $in_use ]]; then
-    echo "It records from $in_use_name now."
-  fi
-  if ((${#nodes[@]} == 0)); then
-    echo "PipeWire did not say which microphones there are."
-    return 0
-  fi
-  echo
-  echo "Microphones, * in use now:"
-  for i in "${!nodes[@]}"; do
-    mark=" "
-    [[ ${nodes[i]} != "$in_use" ]] || mark="*"
-    printf '%s %s%s: %s\n' "$mark" "${names[i]}" "${states[i]:+ (${states[i]})}" "${nodes[i]}"
-  done
-}
-
-# The last dictation's words, kept in memory until the session ends.
-cmd_last() {
-  [[ -s $LAST ]] || die "no dictation yet in this session"
-  cat -- "$LAST"
-  [[ -t 1 ]] && echo
-  return 0
-}
-
-cmd_status() {
-  local why
-  echo "Hold Super+D and speak, and the words are pasted where the cursor is when"
-  echo "you let go. A tap keeps listening until the next; Esc cancels."
-  echo
-  if ! why=$(engine_unusable); then
-    if [[ -f $MODEL ]]; then
-      echo "Ready. The speech model ($MODEL_SIZE) is in $DATA_DIR."
-    else
-      echo "The speech model is not downloaded yet: nova dictation setup ($MODEL_SIZE)."
-    fi
-  elif [[ $why == none ]]; then
-    echo "Not available here: dictation needs whisper-cpp, which this computer does not have."
-  else
-    echo "Not available here: $why."
-  fi
-}
-
 usage() {
-  cat <<'USAGE'
+  cat <<USAGE
 Usage: nova dictation [command]
 
-Hold Super+D and speak: the words are pasted where the cursor is when you
-let go. A tap keeps listening until the next press, and Esc cancels. It is
-all done on this computer; only the speech model is downloaded, once.
+Hold Super+D and speak: the words are pasted where the cursor is when you let
+go. A tap listens until the next one, and Esc cancels. Nothing you say leaves
+this computer.
 
-Commands:
-  status    whether dictation is ready (the default)
-  setup     download the speech model (669 MB)
-  remove    delete the speech model
-  last      print the last dictation's words again
-  vocab     edit your spellings: words Parakeet writes another way
-  microphone [automatic | <node> [<name>]]
-            the microphones, and the one it records from, or choose one:
-            Automatic takes the computer's own while Bluetooth headphones
-            play music
-  toggle    start listening hands-free, or stop and paste: for a key of your own
-  press     start listening, as Super+D going down does
-  release   stop and paste, as letting Super+D go does, unless it was a tap
-  cancel    stop without pasting
+  status     whether dictation is ready
+  setup      download the speech model ($SIZE)
+  remove     delete the speech model
+  last       print the last dictation's words again
+  vocab      edit how your own words are written
+  toggle     start listening, or stop and paste: for a key of your own
 USAGE
 }
 
-main() {
-  case ${1:-status} in
-  status) cmd_status ;;
-  setup) cmd_setup "${@:2}" ;;
-  remove) cmd_remove ;;
-  press | release | toggle | cancel) nova-shell dictation "$1" >/dev/null ;;
-  last) cmd_last ;;
-  vocab) cmd_vocab ;;
-  microphone) cmd_microphone "${@:2}" ;;
-  check) cmd_check ;;
-  insert) cmd_insert "${@:2}" ;;
-  -h | --help | help) usage ;;
-  *)
-    echo "dictation: unknown command: $1 — try: nova dictation --help" >&2
-    exit 2
-    ;;
-  esac
-}
-
-# Sourced by tests/unit/shell/dictation.bats, which swaps the model for one of
-# its own; executed, it runs.
-if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
-  main "$@"
-fi
+case ${1:-status} in
+status | setup | remove | last | vocab) "cmd_${1:-status}" ;;
+toggle) exec nova-shell dictation toggle ;;
+-h | --help | help) usage ;;
+*)
+  echo "dictation: unknown command: $1. Try: nova dictation --help" >&2
+  exit 2
+  ;;
+esac

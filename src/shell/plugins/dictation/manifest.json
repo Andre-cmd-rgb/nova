@@ -1,12 +1,11 @@
 {
   "id": "nova.dictation",
   "name": "Dictation",
-  "description": "Hold Super+D and speak: the words are pasted where the cursor is, transcribed on this computer.",
+  "description": "Hold Super+D and speak: the words are pasted where the cursor is, written down on this computer.",
   "kinds": [
-    "panel"
+    "service"
   ],
-  "keepLoaded": true,
   "entryPoints": {
-    "panel": "Dictation.qml"
+    "service": "Dictation.qml"
   }
 }

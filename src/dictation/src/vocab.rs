@@ -6,12 +6,10 @@
 //!   "quick shell" = "Quickshell"
 //!   nova = "Nova"
 //!
-//! A line each, as in TOML: the words as Parakeet writes them (quoted when
-//! they hold a space), in any case, and the spelling, quoted. The words are
-//! matched whole, in any case, with the marks around them kept ("hyper
-//! land," is "Hyprland,"). A line that is not of this form is left out and
-//! said in the journal; a [section] line is passed over, so the file can
-//! grow sections without old ones breaking.
+//! A line each, as in TOML: the words as Parakeet writes them, quoted when
+//! they hold a space, and the spelling, quoted. The words are matched whole,
+//! in any case, with the marks around them kept. A line not of this form is
+//! left out.
 
 use std::path::Path;
 
@@ -76,7 +74,7 @@ impl Vocab {
                 let (vocab, wrong) = Vocab::parse(&text);
                 for line in wrong {
                     eprintln!(
-                        "nova-dictationd: {}:{line}: not \"words\" = \"spelling\", left out",
+                        "nova-dictate: {}:{line}: not \"words\" = \"spelling\", left out",
                         path.display()
                     );
                 }

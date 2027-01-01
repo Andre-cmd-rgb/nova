@@ -1,14 +1,11 @@
-//! Nova's dictation daemon, nova-dictationd: speech to text on this
-//! computer's CPU, heard while it is said (docs/ARCHITECTURE.md, Dictation).
+//! Nova's dictation: speech to text on this computer, heard while it is said.
 
-pub mod dictation;
 pub mod engine;
-pub mod look;
+pub mod hearing;
 pub mod mic;
 pub mod paste;
-pub mod server;
+pub mod session;
 pub mod settle;
-pub mod system;
 pub mod tidy;
 pub mod vocab;
 pub mod voice;

@@ -207,8 +207,6 @@ mod tests {
         clean(text, &Vocab::default())
     }
 
-    // The shell's tests of DictationModel.clean (tests/qml/dictation-test.qml),
-    // which this replaces.
     #[test]
     fn one_line_single_spaces_and_a_space_after_a_finished_sentence() {
         assert_eq!(
@@ -255,8 +253,6 @@ mod tests {
         assert_eq!(c("It is 2 2 km away."), "It is 2 2 km away. ");
     }
 
-    // A name written with a small letter first keeps it at a sentence's
-    // start: the shell's tidy made "iPhone" "IPhone" there.
     #[test]
     fn a_sentence_that_starts_with_a_name_keeps_its_spelling() {
         assert_eq!(c("Done. iPhone sync is on."), "Done. iPhone sync is on. ");
