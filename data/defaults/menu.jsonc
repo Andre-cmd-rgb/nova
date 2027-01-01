@@ -44,7 +44,7 @@
   "toggle.touchpad": {"icon": "󰟸", "label": "Touchpad", "when": "nova-hw-touchpad", "checked": "[[ ! -s \"${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/hypr/touchpad-disabled-name\" ]]", "action": "nova-toggle-touchpad"},
 
   // Style
-  "style.theme": {"icon": "󰸌", "label": "Theme", "aliases": ["themes", "colors"], "action": "nova-theme pick"},
+  "style.theme": {"icon": "󰸌", "label": "Theme", "aliases": ["theme", "themes", "colors"], "action": "nova-theme pick"},
   "style.background": {"icon": "", "label": "Background", "aliases": ["wallpaper"], "action": "nova-theme bg pick"},
   "style.bar": {"icon": "󰂵", "label": "Transparent Menu Bar", "fact": "transparentBar", "action": "nova-bar transparent toggle"},
 
@@ -53,13 +53,13 @@
   "system.lock": {"icon": "", "label": "Lock", "action": "nova-system-lock"},
   "system.suspend": {"icon": "󰒲", "label": "Suspend", "aliases": ["sleep"], "action": "nova-system-sleep"},
   "system.hibernate": {"icon": "󰤁", "label": "Hibernate", "when": "nova-hibernation-available", "action": "systemctl hibernate"},
-  "system.logout": {"icon": "󰍃", "label": "Log Out…", "title": "Log out?", "aliases": ["sign out"]},
+  "system.logout": {"icon": "󰍃", "label": "Log Out", "title": "Log out?", "aliases": ["sign out"]},
   "system.logout.now": {"icon": "󰍃", "label": "Log Out Now", "search": false, "action": "nova-system-logout"},
-  "system.reboot": {"icon": "󰜉", "label": "Restart…", "title": "Restart the computer?"},
+  "system.reboot": {"icon": "󰜉", "label": "Restart", "title": "Restart the computer?"},
   "system.reboot.now": {"icon": "󰜉", "label": "Restart Now", "search": false, "action": "nova-system-reboot"},
-  "system.shutdown": {"icon": "󰐥", "label": "Shut Down…", "title": "Shut down the computer?", "aliases": ["power off", "turn off"]},
+  "system.shutdown": {"icon": "󰐥", "label": "Shut Down", "title": "Shut down the computer?", "aliases": ["power off", "turn off"]},
   "system.shutdown.now": {"icon": "󰐥", "label": "Shut Down Now", "search": false, "action": "nova-system-shutdown"},
-  "system.service": {"icon": "󰜉", "label": "Restart a Service"},
+  "system.service": {"icon": "󰖷", "label": "Restart a Service"},
   "system.service.shell": {"icon": "󰍜", "label": "Restart Shell", "action": "nova-restart-shell"},
   "system.service.audio": {"icon": "", "label": "Restart Audio", "action": "nova-restart-audio"},
   "system.service.wifi": {"icon": "󱚾", "label": "Restart Wi-Fi", "action": "nova-restart-wifi"},

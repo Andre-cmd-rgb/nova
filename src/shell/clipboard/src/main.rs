@@ -96,14 +96,21 @@ fn offered() -> Vec<String> {
         .stderr(Stdio::null())
         .output();
     let listed = listed.map(|done| done.stdout).unwrap_or_default();
-    String::from_utf8_lossy(&listed).lines().map(String::from).collect()
+    String::from_utf8_lossy(&listed)
+        .lines()
+        .map(String::from)
+        .collect()
 }
 
 /// All of <input>, or None for more than <most> bytes: read to its end either
 /// way, so that the app copied from is not cut off.
 fn whole(mut input: impl Read, most: usize) -> Option<Vec<u8>> {
     let mut copy = Vec::new();
-    input.by_ref().take(most as u64 + 1).read_to_end(&mut copy).ok()?;
+    input
+        .by_ref()
+        .take(most as u64 + 1)
+        .read_to_end(&mut copy)
+        .ok()?;
     if copy.len() > most {
         let _ = io::copy(&mut input, &mut io::sink());
         return None;
@@ -112,7 +119,8 @@ fn whole(mut input: impl Read, most: usize) -> Option<Vec<u8>> {
 }
 
 fn text_entry(text: &str) -> Option<String> {
-    (!text.trim().is_empty()).then(|| format!("{{\"type\":\"text\",\"text\":{}}}", text::quoted(text)))
+    (!text.trim().is_empty())
+        .then(|| format!("{{\"type\":\"text\",\"text\":{}}}", text::quoted(text)))
 }
 
 fn image_entry(bytes: &[u8]) -> Option<String> {
@@ -137,7 +145,9 @@ fn kept(bytes: &[u8], store: &Path) -> Option<String> {
     if !file.exists() {
         fs::create_dir_all(store).ok()?;
         let part = store.join(format!("{}.part", process::id()));
-        fs::write(&part, bytes).and_then(|()| fs::rename(&part, &file)).ok()?;
+        fs::write(&part, bytes)
+            .and_then(|()| fs::rename(&part, &file))
+            .ok()?;
     }
     file.to_str().map(String::from)
 }
@@ -161,7 +171,8 @@ fn tidy(store: &Path, history: &Path) {
 fn state() -> PathBuf {
     let set = env::var_os("XDG_STATE_HOME").filter(|folder| !folder.is_empty());
     let home = env::var_os("HOME").unwrap_or_default();
-    set.map_or_else(|| Path::new(&home).join(".local/state"), PathBuf::from).join("nova")
+    set.map_or_else(|| Path::new(&home).join(".local/state"), PathBuf::from)
+        .join("nova")
 }
 
 #[cfg(test)]
@@ -195,7 +206,11 @@ mod tests {
         let named = kept(&[PNG, b"named"].concat(), &store).expect("kept");
         kept(&[PNG, b"left"].concat(), &store).expect("kept");
         fs::write(store.join("123.part"), "cut short").expect("a part");
-        fs::write(&history, format!("[{{\"type\":\"image\",\"path\":\"{named}\"}}]")).expect("a history");
+        fs::write(
+            &history,
+            format!("[{{\"type\":\"image\",\"path\":\"{named}\"}}]"),
+        )
+        .expect("a history");
         tidy(&store, &history);
         assert_eq!(fs::read_dir(&store).expect("the store").count(), 1);
         assert!(Path::new(&named).exists());
@@ -217,6 +232,9 @@ mod tests {
     #[test]
     fn blank_text_is_no_entry() {
         assert_eq!(text_entry(" \n\t"), None);
-        assert_eq!(text_entry("a \"b\"\n").as_deref(), Some("{\"type\":\"text\",\"text\":\"a \\\"b\\\"\\u000a\"}"));
+        assert_eq!(
+            text_entry("a \"b\"\n").as_deref(),
+            Some("{\"type\":\"text\",\"text\":\"a \\\"b\\\"\\u000a\"}")
+        );
     }
 }

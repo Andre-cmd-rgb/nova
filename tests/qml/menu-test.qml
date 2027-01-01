@@ -51,10 +51,11 @@ ShellRoot {
     const named = MenuModel.catalogOf(new Map(), new Map(), MenuModel.appItems([{ id: "x", name: "X", line: "", icon: "", words: ["capture"], run: [] }]))
     check(MenuModel.resolve(named, "capture") === "root", "an app's keyword is no route")
 
-    const paged = MenuModel.withPages(MenuModel.readMenuFile(shipped.text()), JSON.stringify({ pages: [{ id: "wifi", label: "Wireless", icon: "W", words: ["lan"], condition: "true" }] }))
-    const pages = Array.from(paged.keys()).filter(id => id.startsWith("settings."))
-    check(pages.join() === "settings.wifi" && paged.get("settings.wifi").action === "nova-settings wifi" && paged.get("settings.wifi").label === "Wireless" && paged.has("capture"),
-      "where Settings lists its pages, those are the menu's")
+    const listed = [{ id: "battery", label: "Battery", icon: "B", when: "battery", words: ["charge"] }, { id: "power", label: "Power", icon: "P", when: "!battery" }, { id: "bar", label: "Bar", icon: "M" }]
+    const paged = MenuModel.withPages(MenuModel.readMenuFile(shipped.text()), JSON.stringify(listed))
+    const pages = Array.from(paged).filter(([id]) => id.startsWith("settings."))
+    check(pages.map(([id, page]) => [id, page.when, page.action].join("|")).join(" ") === "settings.battery|nova-hw-battery|nova-settings battery settings.power|! nova-hw-battery|nova-settings power settings.bar||nova-settings bar"
+      && paged.get("settings.battery").aliases.join() === "charge" && paged.has("capture"), "where Settings lists its pages, those are the menu's (" + JSON.stringify(pages) + ")")
     check(MenuModel.withPages(paged, "") === paged, "and where it does not, menu.jsonc's stay")
 
     guards()

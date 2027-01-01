@@ -85,7 +85,11 @@ pub fn serve(home: &str) -> ExitCode {
             due = false;
             let answer = answer(&query, &search(&files, &query, start));
             let mut out = io::stdout().lock();
-            if out.write_all(answer.as_bytes()).and_then(|()| out.flush()).is_err() {
+            if out
+                .write_all(answer.as_bytes())
+                .and_then(|()| out.flush())
+                .is_err()
+            {
                 break;
             }
         }
@@ -117,7 +121,11 @@ fn read_home(home: &str, elsewhere: &HashSet<String>, take: &mut dyn FnMut(Vec<F
             if into && depth < DEPTH {
                 folders.push_back((path.clone(), depth + 1));
             }
-            found.push(File { path, name: folder.len() + 1, folder: into });
+            found.push(File {
+                path,
+                name: folder.len() + 1,
+                folder: into,
+            });
             left -= 1;
             if left == 0 {
                 take(found);
@@ -134,7 +142,9 @@ fn read_home(home: &str, elsewhere: &HashSet<String>, take: &mut dyn FnMut(Vec<F
 /// The places other computers' files are mounted at, from
 /// /proc/self/mountinfo: reading those can take for ever.
 fn elsewhere(mounts: &str) -> HashSet<String> {
-    const REMOTE: [&str; 8] = ["nfs", "cifs", "smb", "fuse.", "9p", "davfs", "autofs", "ceph"];
+    const REMOTE: [&str; 8] = [
+        "nfs", "cifs", "smb", "fuse.", "9p", "davfs", "autofs", "ceph",
+    ];
     mounts
         .lines()
         .filter_map(|line| {
@@ -165,7 +175,11 @@ fn search<'a>(files: &'a [File], query: &str, start: usize) -> Vec<&'a File> {
     finds.truncate(DATED);
     let changed = |file: &File| fs::symlink_metadata(&file.path).and_then(|meta| meta.modified());
     finds.sort_by_cached_key(|(fit, _, file)| (*fit, Reverse(changed(file).ok())));
-    finds.into_iter().take(BEST).map(|(.., file)| file).collect()
+    finds
+        .into_iter()
+        .take(BEST)
+        .map(|(.., file)| file)
+        .collect()
 }
 
 /// How well a file is what was typed, 0 the best: its name is that, begins
@@ -176,10 +190,15 @@ fn fit(path: &str, at: usize, start: usize, query: &str, words: &[&str]) -> Opti
     if !words.iter().any(|word| name.contains(word)) {
         return None;
     }
-    let stem = name.rsplit_once('.').map_or(name.as_str(), |(stem, _)| stem);
+    let stem = name
+        .rsplit_once('.')
+        .map_or(name.as_str(), |(stem, _)| stem);
     let begins = |word: &&str| {
         name.match_indices(word).any(|(at, _)| {
-            name[..at].chars().next_back().is_none_or(|before| !before.is_alphanumeric())
+            name[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|before| !before.is_alphanumeric())
         })
     };
     if name == query || stem == query {
@@ -192,7 +211,9 @@ fn fit(path: &str, at: usize, start: usize, query: &str, words: &[&str]) -> Opti
         Some(3)
     } else {
         let folders = fold(&path[start..at]);
-        let all = words.iter().all(|word| name.contains(word) || folders.contains(word));
+        let all = words
+            .iter()
+            .all(|word| name.contains(word) || folders.contains(word));
         all.then_some(4)
     }
 }
@@ -223,7 +244,11 @@ fn answer(query: &str, files: &[&File]) -> String {
     for (at, file) in files.iter().enumerate() {
         out.push_str(if at > 0 { ",{\"path\":" } else { "{\"path\":" });
         quote(&mut out, &file.path);
-        out.push_str(if file.folder { ",\"folder\":true}" } else { ",\"folder\":false}" });
+        out.push_str(if file.folder {
+            ",\"folder\":true}"
+        } else {
+            ",\"folder\":false}"
+        });
     }
     out.push_str("]}\n");
     out
@@ -268,13 +293,24 @@ mod tests {
                 scratch.write(&format!("home/{file}"), "");
             }
             let file = fs::File::open(scratch.path(&format!("home/{file}"))).unwrap();
-            file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(day as u64)).unwrap();
+            file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(day as u64))
+                .unwrap();
         }
         assert_eq!(
             found(&scratch, "taxes"),
-            ["Documents/taxes.txt", "Documents/Taxes", "Documents/Taxes 2025.pdf", "Taxes 2019.pdf", "Documents/My taxes.ods", "Documents/syntaxes.md"]
+            [
+                "Documents/taxes.txt",
+                "Documents/Taxes",
+                "Documents/Taxes 2025.pdf",
+                "Taxes 2019.pdf",
+                "Documents/My taxes.ods",
+                "Documents/syntaxes.md"
+            ]
         );
-        assert_eq!(found(&scratch, "letter taxes"), ["Documents/Taxes/letter.odt"]);
+        assert_eq!(
+            found(&scratch, "letter taxes"),
+            ["Documents/Taxes/letter.odt"]
+        );
         assert!(found(&scratch, "document nothing").is_empty());
     }
 
@@ -290,7 +326,14 @@ mod tests {
     #[test]
     fn caches_hidden_folders_links_and_other_computers_are_not_read() {
         let scratch = Scratch::new("skip");
-        for file in [".secret/note", "code/node_modules/note", "server/note", "cache/note", "cache/CACHEDIR.TAG", "real/note"] {
+        for file in [
+            ".secret/note",
+            "code/node_modules/note",
+            "server/note",
+            "cache/note",
+            "cache/CACHEDIR.TAG",
+            "real/note",
+        ] {
             scratch.write(&format!("home/{file}"), "");
         }
         symlink(scratch.path("home/real"), scratch.path("home/note-link")).unwrap();

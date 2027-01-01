@@ -30,15 +30,28 @@ function readMenuFile(text) {
   return entries
 }
 
+// What a page of Settings is for, as its when: names it, asked as a guard.
+const HAS = {
+  wifi: "grep -qsx wlan /sys/class/rfkill/*/type",
+  bluetooth: "grep -qsx bluetooth /sys/class/rfkill/*/type",
+  battery: "nova-hw-battery"
+}
+
 // The entries <shipped> with Settings' pages as Settings lists them
-// (pages.json: id, label, icon, words, condition), where it does.
+// (pages.json: id, label, icon, words, and when, "battery" or "!battery"),
+// where it does.
 function withPages(shipped, text) {
-  const read = parsed(text)
-  const pages = Array.isArray(read) ? read : isFields(read) ? read.pages : null
+  const pages = parsed(text)
   if (!Array.isArray(pages)) return shipped
   const entries = new Map(Array.from(shipped).filter(([id]) => !id.startsWith("settings.")))
   for (const page of pages) {
-    if (page && page.id) entries.set("settings." + page.id, { icon: page.icon, label: page.label, aliases: page.words, when: page.condition, action: "nova-settings " + page.id })
+    if (!page || !page.id) continue
+    const not = String(page.when || "").startsWith("!")
+    const test = HAS[not ? page.when.slice(1) : page.when]
+    entries.set("settings." + page.id, {
+      icon: page.icon, label: page.label, aliases: page.words, action: "nova-settings " + page.id,
+      when: test ? (not ? "! " : "") + test : ""
+    })
   }
   return entries
 }
@@ -146,22 +159,17 @@ function shows(catalog, item, answers) {
 
 // "System › Restart a Service": where an item is, "Nova" at the top.
 function placeOf(catalog, item) {
-  const names = above(catalog, item).filter(menu => menu.id !== "root").map(menu => bare(menu.label))
+  const names = above(catalog, item).filter(menu => menu.id !== "root").map(menu => menu.label)
   return names.reverse().join(" › ") || "Nova"
 }
 
 // -------------------------------------------------------------------- search
 
-// A label without the ellipsis that says it asks first.
-function bare(text) {
-  return String(text).replace(/\s*(?:\u2026|\.\.\.)$/, "")
-}
-
 // The words of a text as a search compares them: in lower case, without
 // accents, and with the parts of LibreOffice and Wi-Fi each a word.
 function wordsOf(text) {
-  return bare(text).replace(/([a-z])([A-Z])/g, "$1 $2").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
-    .split(/[\s._\-\u2010-\u2015\/\\,;:&()\[\]"'’]+/).filter(Boolean)
+  return String(text).replace(/([a-z])([A-Z])/g, "$1 $2").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .split(/[\s._\-\u2010-\u2015\/\\,;:&()\[\]"'’…]+/).filter(Boolean)
 }
 
 // The item with what a search reads of it: the words of its name, and those of

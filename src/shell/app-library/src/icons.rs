@@ -16,10 +16,26 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::walk::{self, Kind};
 
 const PIXMAPS: &str = "/usr/share/pixmaps";
-const THEMES: [&str; 6] = ["hicolor", "Adwaita", "AdwaitaLegacy", "breeze", "breeze-dark", "Papirus"];
+const THEMES: [&str; 6] = [
+    "hicolor",
+    "Adwaita",
+    "AdwaitaLegacy",
+    "breeze",
+    "breeze-dark",
+    "Papirus",
+];
 const KINDS: [&str; 5] = ["apps", "devices", "categories", "preferences", "legacy"];
 const OTHER_KINDS: [&str; 10] = [
-    "actions", "animations", "cursors", "emblems", "emotes", "mimes", "mimetypes", "places", "status", "ui",
+    "actions",
+    "animations",
+    "cursors",
+    "emblems",
+    "emotes",
+    "mimes",
+    "mimetypes",
+    "places",
+    "status",
+    "ui",
 ];
 /// A PNG smaller than this is taken only when there is nothing else.
 const SHARP: u32 = 48;
@@ -52,12 +68,16 @@ pub fn find(roots: &[String], wanted: &BTreeSet<String>) -> BTreeMap<String, Str
         }
     };
     for (place, (_, theme)) in themes.iter().enumerate() {
-        walk::walk(theme, &|name| !OTHER_KINDS.contains(&name), &mut |path, at, _| {
-            let folders = || path[theme.len()..at].split('/');
-            if folders().any(|folder| KINDS.contains(&folder)) {
-                offer(place, path, at, folders().find_map(size).unwrap_or(0));
-            }
-        });
+        walk::walk(
+            theme,
+            &|name| !OTHER_KINDS.contains(&name),
+            &mut |path, at, _| {
+                let folders = || path[theme.len()..at].split('/');
+                if folders().any(|folder| KINDS.contains(&folder)) {
+                    offer(place, path, at, folders().find_map(size).unwrap_or(0));
+                }
+            },
+        );
     }
     for (name, kind) in walk::list(PIXMAPS) {
         if kind != Kind::Folder {
@@ -65,7 +85,9 @@ pub fn find(roots: &[String], wanted: &BTreeSet<String>) -> BTreeMap<String, Str
             offer(themes.len(), &path, PIXMAPS.len() + 1, SHARP);
         }
     }
-    best.into_iter().map(|(name, (_, file))| (name, file)).collect()
+    best.into_iter()
+        .map(|(name, (_, file))| (name, file))
+        .collect()
 }
 
 /// Lower is better: a PNG too small, the theme's place, not an SVG, smaller.
@@ -117,9 +139,16 @@ mod tests {
             scratch.write(file, "");
         }
         // Flatpak's icons are links out of the folder, drawn as they are.
-        symlink(scratch.path("elsewhere"), scratch.path("usr/hicolor/scalable/apps/flat.svg")).unwrap();
+        symlink(
+            scratch.path("elsewhere"),
+            scratch.path("usr/hicolor/scalable/apps/flat.svg"),
+        )
+        .unwrap();
         let wanted = ["own", "small", "both", "printer", "zoom", "flat", "none"];
-        let found = find(&roots, &wanted.iter().map(|name| (*name).to_owned()).collect());
+        let found = find(
+            &roots,
+            &wanted.iter().map(|name| (*name).to_owned()).collect(),
+        );
         let expected = [
             ("both", "usr/hicolor/scalable/apps/both.svg"),
             ("flat", "usr/hicolor/scalable/apps/flat.svg"),

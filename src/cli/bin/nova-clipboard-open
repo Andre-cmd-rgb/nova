@@ -30,6 +30,6 @@ if [[ $text != *$'\n'* ]]; then
     exec nova-launch-browser "https://${BASH_REMATCH[1]}"
   fi
 fi
-mkdir -p -m 700 "${2%/*}"
+(umask 077 && mkdir -p "${2%/*}")
 [[ -e $2 ]] || printf '%s\n' "$text" >"$2"
 exec nova-launch-editor "$2"

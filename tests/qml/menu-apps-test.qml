@@ -1,5 +1,6 @@
 // platform: wayland
 // stub: bin/nova-launch record
+// stub: bin/nova-power-profile nova-power-profile
 // stub: bin/nova-remove-launcher-entry record
 // on Arch's Quickshell: the menu reads the entries itself (nova-app-library)
 import QtQuick
@@ -61,7 +62,7 @@ ShellRoot {
   FileView { id: callsFile; path: test.home + "/stub-calls"; blockAllReads: true; printErrors: false }
   function calls() {
     callsFile.reload()
-    return callsFile.text().trim().split("\n").filter(Boolean)
+    return callsFile.text().trim().split("\n").filter(call => call && !call.startsWith("nova-power-profile"))
   }
 
   Component.onCompleted: waiter.when(() => library.answer !== "", "the apps are read as the shell starts", first)
@@ -87,6 +88,10 @@ ShellRoot {
   }
 
   function menus() {
+    run('mkdir -p ~/.config/nova; echo \'{"apps": {"label": "Apps"}}\' >~/.config/nova/menu.jsonc', opens)
+  }
+
+  function opens() {
     menu = made.createObject(stage, { shell: { appLibrary: library } })
     menu.open("{}")
     waiter.when(() => menu.ready, "the menu reads its files", () => {

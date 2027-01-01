@@ -16,7 +16,11 @@ fn utf16(bytes: &[u8]) -> Option<String> {
         [0xFE, 0xFF, rest @ ..] => (rest, true),
         _ => {
             let nuls = |from: usize| {
-                let nuls = bytes.iter().skip(from).step_by(2).filter(|&&byte| byte == 0);
+                let nuls = bytes
+                    .iter()
+                    .skip(from)
+                    .step_by(2)
+                    .filter(|&&byte| byte == 0);
                 nuls.count() * 4 >= bytes.len() / 2 * 3
             };
             match (nuls(0), nuls(1)) {
@@ -29,7 +33,11 @@ fn utf16(bytes: &[u8]) -> Option<String> {
     let (units, []) = rest.as_chunks::<2>() else {
         return None;
     };
-    let order = if big { u16::from_be_bytes } else { u16::from_le_bytes };
+    let order = if big {
+        u16::from_be_bytes
+    } else {
+        u16::from_le_bytes
+    };
     char::decode_utf16(units.iter().map(|&unit| order(unit)))
         .collect::<Result<_, _>>()
         .ok()

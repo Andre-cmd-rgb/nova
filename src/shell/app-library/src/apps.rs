@@ -53,7 +53,10 @@ pub struct Library {
 
 pub fn read(places: &Places, desktops: &str) -> Library {
     let reader = Reader {
-        desktops: desktops.split(':').filter(|name| !name.is_empty()).collect(),
+        desktops: desktops
+            .split(':')
+            .filter(|name| !name.is_empty())
+            .collect(),
         languages: languages(),
         hides: hides(&walk::read(&places.hides, ENTRY_BYTES).unwrap_or_default()),
         own: format!("{}/", places.data[0]),
@@ -77,10 +80,16 @@ pub fn read(places: &Places, desktops: &str) -> Library {
             library.hidden.push(id);
             continue;
         }
-        let from = if exec[0].ends_with("flatpak") { "Flatpak" } else { "" };
+        let from = if exec[0].ends_with("flatpak") {
+            "Flatpak"
+        } else {
+            ""
+        };
         found.push((reader.app(&entry, &exec, icon, id), exec, from));
     }
-    let games = steam::games(&places.home, &|id| found.iter().any(|(app, ..)| app.id == id));
+    let games = steam::games(&places.home, &|id| {
+        found.iter().any(|(app, ..)| app.id == id)
+    });
     for (app, game) in games {
         if !found.iter().any(|(_, exec, _)| exec.contains(&game)) {
             found.push((app, vec![game], "Steam"));
@@ -242,20 +251,41 @@ impl Reader<'_> {
         // Also found by its name as the developer wrote it ("Files" where it
         // is "Dateien"), by its keywords, by its program (nvim), and by the
         // end of its ID (org.mozilla.firefox).
-        let mut words = vec![entry.get("Name").to_owned(), entry.get("GenericName").to_owned()];
-        for keywords in [entry.text("Keywords", &self.languages).as_str(), entry.get("Keywords")] {
+        let mut words = vec![
+            entry.get("Name").to_owned(),
+            entry.get("GenericName").to_owned(),
+        ];
+        for keywords in [
+            entry.text("Keywords", &self.languages).as_str(),
+            entry.get("Keywords"),
+        ] {
             words.extend(keywords.split(';').map(|word| word.trim().to_owned()));
         }
         let program = exec[0].rsplit('/').next().unwrap_or_default();
-        const WRAPPERS: [&str; 8] =
-            ["env", "sh", "bash", "flatpak", "python", "python3", "java", "gapplication"];
+        const WRAPPERS: [&str; 8] = [
+            "env",
+            "sh",
+            "bash",
+            "flatpak",
+            "python",
+            "python3",
+            "java",
+            "gapplication",
+        ];
         if !WRAPPERS.contains(&program) {
             words.push(program.to_owned());
         }
         words.push(id.rsplit('.').next().unwrap_or_default().to_owned());
         let mut seen = BTreeSet::from([String::new(), name.to_lowercase(), line.to_lowercase()]);
         words.retain(|word| seen.insert(word.to_lowercase()));
-        App { run: launch(&id, &[]), id, name, line, icon, words }
+        App {
+            run: launch(&id, &[]),
+            id,
+            name,
+            line,
+            icon,
+            words,
+        }
     }
 }
 
@@ -295,7 +325,8 @@ fn hides(text: &str) -> Vec<String> {
 /// whole, or a name in PATH.
 fn runs(program: &str, folder: &str) -> bool {
     let runnable = |path: &Path| {
-        fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        fs::metadata(path)
+            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
     };
     if program.is_empty() {
         return false;
@@ -352,7 +383,11 @@ fn languages() -> Vec<String> {
         return Vec::new();
     }
     let mut languages = Vec::new();
-    for one in var("LANGUAGE").unwrap_or_default().split(':').chain([locale.as_str()]) {
+    for one in var("LANGUAGE")
+        .unwrap_or_default()
+        .split(':')
+        .chain([locale.as_str()])
+    {
         let (one, modifier) = one.split_once('@').unwrap_or((one, ""));
         let full = one.split('.').next().unwrap_or_default();
         let short = full.split('_').next().unwrap_or_default();
@@ -368,10 +403,16 @@ fn languages() -> Vec<String> {
 
 /// The folders people keep AppImages in.
 pub fn app_image_folders(home: &str) -> Vec<String> {
-    ["Applications", "AppImages", ".local/bin", "Downloads", "Desktop"]
-        .iter()
-        .map(|folder| format!("{home}/{folder}"))
-        .collect()
+    [
+        "Applications",
+        "AppImages",
+        ".local/bin",
+        "Downloads",
+        "Desktop",
+    ]
+    .iter()
+    .map(|folder| format!("{home}/{folder}"))
+    .collect()
 }
 
 /// The AppImages that can be run: one just downloaded cannot, until it is
@@ -381,7 +422,8 @@ fn app_images(home: &str) -> Vec<String> {
     for folder in app_image_folders(home) {
         for (name, kind) in walk::list(&folder) {
             let path = format!("{folder}/{name}");
-            if kind != Kind::Folder && name.to_lowercase().ends_with(".appimage") && runs(&path, "") {
+            if kind != Kind::Folder && name.to_lowercase().ends_with(".appimage") && runs(&path, "")
+            {
                 images.push(path);
             }
         }
@@ -407,20 +449,26 @@ fn image_name(stem: &str) -> String {
         let word = word.to_lowercase();
         let version = word.strip_prefix('v').unwrap_or(&word);
         version.starts_with(|c: char| c.is_ascii_digit())
-            || ["x86", "x64", "amd64", "aarch64", "arm64", "linux", "latest", "stable"]
-                .iter()
-                .any(|start| word.starts_with(start))
+            || [
+                "x86", "x64", "amd64", "aarch64", "arm64", "linux", "latest", "stable",
+            ]
+            .iter()
+            .any(|start| word.starts_with(start))
     };
     let words: Vec<&str> = stem
         .split(['-', '_', ' '])
         .filter(|word| !word.is_empty())
         .collect();
     let plain = words.iter().take_while(|word| !extra(word)).count();
-    let name = if plain > 0 { words[..plain].join(" ") } else { stem.to_owned() };
+    let name = if plain > 0 {
+        words[..plain].join(" ")
+    } else {
+        stem.to_owned()
+    };
     let mut chars = name.chars();
-    chars
-        .next()
-        .map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
 }
 
 #[cfg(test)]
@@ -440,7 +488,8 @@ mod tests {
 
     /// An entry of the system's, which runs `sh -c <id>` unless told.
     fn entry(scratch: &Scratch, id: &str, lines: &str) {
-        let text = format!("[Desktop Entry]\nType=Application\nName={id}\nExec=sh -c {id}\n{lines}\n");
+        let text =
+            format!("[Desktop Entry]\nType=Application\nName={id}\nExec=sh -c {id}\n{lines}\n");
         scratch.write(&format!("usr/applications/{id}.desktop"), &text);
     }
 
@@ -464,13 +513,26 @@ mod tests {
         entry(&scratch, "kcm_mouse", "X-KDE-AliasFor=systemsettings");
         entry(&scratch, "tool-1.2", "");
         entry(&scratch, "tool", "");
-        scratch.write("home/.local/share/applications/tool.desktop", "[Desktop Entry]\nName=My tool\nExec=sh");
+        scratch.write(
+            "home/.local/share/applications/tool.desktop",
+            "[Desktop Entry]\nName=My tool\nExec=sh",
+        );
         let library = library(&scratch, "# a comment\ntool*\n");
         // The user's own copy of an entry Nova hides is shown.
         assert_eq!(names(&library), ["action", "app", "here", "My tool"]);
         assert_eq!(
             library.hidden,
-            ["elsewhere", "gone", "kcm_mouse", "left-over", "link", "nodisplay", "not-here", "tool-1.2", "trial"]
+            [
+                "elsewhere",
+                "gone",
+                "kcm_mouse",
+                "left-over",
+                "link",
+                "nodisplay",
+                "not-here",
+                "tool-1.2",
+                "trial"
+            ]
         );
     }
 
@@ -478,17 +540,40 @@ mod tests {
     fn two_entries_of_one_command_are_one_app_and_two_of_one_name_say_where_from() {
         let scratch = Scratch::new("same");
         entry(&scratch, "a", "Exec=sh \"-c\" editor %U");
-        entry(&scratch, "b", "Exec=sh -c editor\nIcon=editor.png\nName=Editor");
+        entry(
+            &scratch,
+            "b",
+            "Exec=sh -c editor\nIcon=editor.png\nName=Editor",
+        );
         entry(&scratch, "notes", "Name=Notes");
         scratch.write("bin/flatpak", "");
         let flatpak = scratch.path("bin/flatpak");
+        // lint-patterns: runnable it is only looked at
         fs::set_permissions(&flatpak, fs::Permissions::from_mode(0o755)).unwrap();
-        entry(&scratch, "org.x.Notes", &format!("Name=Notes\nGenericName=Notebook\nExec={flatpak} run org.x.Notes @@u %U @@"));
+        entry(
+            &scratch,
+            "org.x.Notes",
+            &format!("Name=Notes\nGenericName=Notebook\nExec={flatpak} run org.x.Notes @@u %U @@"),
+        );
         let library = library(&scratch, "");
-        let lines: Vec<(&str, &str)> = library.apps.iter().map(|app| (app.id.as_str(), app.line.as_str())).collect();
-        assert_eq!(lines, [("b", ""), ("notes", ""), ("org.x.Notes", "Notebook · Flatpak")]);
+        let lines: Vec<(&str, &str)> = library
+            .apps
+            .iter()
+            .map(|app| (app.id.as_str(), app.line.as_str()))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                ("b", ""),
+                ("notes", ""),
+                ("org.x.Notes", "Notebook · Flatpak")
+            ]
+        );
         assert_eq!(library.icons, BTreeSet::from(["editor".to_owned()]));
-        assert_eq!(library.apps[2].run, ["nova-launch", "--", "org.x.Notes.desktop"]);
+        assert_eq!(
+            library.apps[2].run,
+            ["nova-launch", "--", "org.x.Notes.desktop"]
+        );
     }
 
     #[test]
@@ -504,9 +589,16 @@ mod tests {
         game(steam, "11", "Proton 10.0", "4");
         game(steam, "12", "Downloading", "1026");
         game("disk/Steam", "20", "Portal", "6");
-        let icon = scratch.write(&format!("{steam}/appcache/librarycache/20/{}.jpg", "a1".repeat(20)), "");
-        for image in ["Downloads/krita-5.2.2-x86_64.appimage", "Applications/Cool_App-v2.AppImage"] {
+        let icon = scratch.write(
+            &format!("{steam}/appcache/librarycache/20/{}.jpg", "a1".repeat(20)),
+            "",
+        );
+        for image in [
+            "Downloads/krita-5.2.2-x86_64.appimage",
+            "Applications/Cool_App-v2.AppImage",
+        ] {
             let path = scratch.write(&format!("home/{image}"), "");
+            // lint-patterns: runnable it is only looked at
             fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
         }
         scratch.write("home/Downloads/new.AppImage", "");
@@ -514,18 +606,36 @@ mod tests {
         assert_eq!(names(&library(&scratch, "")), ["Cool App", "Krita"]);
         entry(&scratch, "steam", "Name=Steam");
         let all = library(&scratch, "");
-        assert_eq!(names(&all), ["Cool App", "Half \"Life\"", "Krita", "Portal", "Steam"]);
+        assert_eq!(
+            names(&all),
+            ["Cool App", "Half \"Life\"", "Krita", "Portal", "Steam"]
+        );
         assert_eq!(all.apps[3].icon, icon);
-        assert_eq!(all.apps[3].run, ["nova-launch", "--", "steam.desktop", "steam://rungameid/20"]);
+        assert_eq!(
+            all.apps[3].run,
+            ["nova-launch", "--", "steam.desktop", "steam://rungameid/20"]
+        );
         // A game's shortcut made by Steam is that game.
         entry(&scratch, "Portal", "Exec=sh steam://rungameid/20");
-        assert_eq!(names(&library(&scratch, "")).iter().filter(|name| **name == "Portal").count(), 1);
+        assert_eq!(
+            names(&library(&scratch, ""))
+                .iter()
+                .filter(|name| **name == "Portal")
+                .count(),
+            1
+        );
     }
 
     #[test]
     fn an_exec_line_is_read_as_it_runs() {
-        assert_eq!(command("\"/opt/My App/app\" --name='a b' %U"), ["/opt/My App/app", "--name=a b"]);
-        assert_eq!(command("sh -c \"a \\\\\"b\\\\\"\" %%"), ["sh", "-c", "a \"b\"", "%%"]);
+        assert_eq!(
+            command("\"/opt/My App/app\" --name='a b' %U"),
+            ["/opt/My App/app", "--name=a b"]
+        );
+        assert_eq!(
+            command("sh -c \"a \\\\\"b\\\\\"\" %%"),
+            ["sh", "-c", "a \"b\"", "%%"]
+        );
         assert!(command("").is_empty());
     }
 
