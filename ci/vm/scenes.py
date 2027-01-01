@@ -94,11 +94,14 @@ def scenes(vm, opens, close_all):
         vm.type(command + "\n")
 
     def in_four_themes():
-        """Settings, open while the theme changes, close enough to read."""
+        """Settings in each, close enough to read."""
         folder = vm.work / "scenes"
         names = ["tokyo-night", "catppuccin-latte", "gruvbox"]
         for name in names:
+            close_all(vm)
             theme(name)
+            vm.me("nova-settings appearance")
+            opens(vm, 1, "Settings")
             picture(vm, f"theme-{name}")
         theme("adaptive")
         adaptive, tokyo, latte, gruvbox = [["(", folder / f"{name}.jpg", "-gravity", "center", "-crop", "1280x800+0+0", "+repage", "-resize", "960x600", ")"]

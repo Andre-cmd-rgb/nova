@@ -98,9 +98,8 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 5
       matrix:
-        test: [tour, hyprland, plasma, update, cut-off, pictures]
+        test: [tour, hyprland, plasma, update, pictures]
     env:
       TEST: ${{ matrix.test }}
     steps:

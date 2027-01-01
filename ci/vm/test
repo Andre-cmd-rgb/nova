@@ -7,8 +7,8 @@
   tour       a CachyOS with no desktop: Nova put on it, and everything in it once
   hyprland   beside a stock Hyprland with CachyOS's settings, then removed
   plasma     beside KDE Plasma, which must not notice, then removed
-  update     from the packages before these to these, while somebody is logged in
-  cut-off    the installer stopped half way, by hand and by the plug, then run again
+  update     the packages before these, with the installer stopped half way by hand
+             and by the plug; then these, while somebody is logged in
   pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
 
 Out come index.html, shots/ and texts/. Ends with 1 where something does not hold.
@@ -212,10 +212,33 @@ def plasma(vm):
 
 # Updates, and accidents
 
-def update(vm):
-    vm.install(picture=False, packages="before")
+def cut_off(vm):
+    """The installer stopped by hand, then by the plug, then run to its end: with the packages before these."""
+    before = vm.state("computer")["units"]
+    done = vm.install(wait=False, packages="before")
+    vm.wait("pgrep -x pacman && test -n \"$(find /var/cache/pacman/pkg /var/lib/pacman/sync -newer /run/vm/as -name '*.part' -o -newer /run/vm/as -name '*.zst')\"", 120, "pacman at work")
+    vm.key("ctrl+c")
+    vm.wait(f"test -s {done}", 60, "the installer to stop at Ctrl+C")
+    vm.shot("stopped by hand")
+    vm.check("Ctrl+C leaves no half of Nova", "" if not vm.ok("pacman -Q nova") else "nova is installed")
+    vm.check("Ctrl+C leaves the units as they were", "" if vm.state("computer")["units"] == before else "some changed")
+    vm.key("ctrl+d")
+
+    vm.install(wait=False, packages="before")
+    vm.run(": >/tmp/begun")
+    vm.wait("test \"$(find /var/lib/pacman/local -maxdepth 1 -newer /tmp/begun -type d | wc -l)\" -gt 30", 400, "pacman half way through")
+    vm.shot("half way", still=False)
+    vm.pull_the_plug()
+    vm.boot()
+    vm.run("rm -f /var/lib/pacman/db.lck")  # as install.sh says to
+    vm.check("the computer starts after the power went", "" if vm.ok("systemctl is-active multi-user.target") or vm.ok("sleep 20; systemctl is-active multi-user.target") else "it does not get there")
+    vm.install(packages="before", tries=2)  # a download the power cut left half written is found, deleted, and told
     vm.reboot()
     vm.log_in()
+
+
+def update(vm):
+    cut_off(vm)
     vm.press("Terminal")
     opens(vm, 1, "a terminal")
     vm.me("nova theme set gruvbox", check=False)
@@ -244,32 +267,6 @@ def update(vm):
     vm.well("after logging in again")
 
 
-def cut_off(vm):
-    before = vm.state("computer")["units"]
-    done = vm.install(wait=False)
-    vm.wait("pgrep -x pacman && test -n \"$(find /var/cache/pacman/pkg /var/lib/pacman/sync -newer /run/vm/as -name '*.part' -o -newer /run/vm/as -name '*.zst')\"", 120, "pacman at work")
-    vm.key("ctrl+c")
-    vm.wait(f"test -s {done}", 60, "the installer to stop at Ctrl+C")
-    vm.shot("stopped by hand")
-    vm.check("Ctrl+C leaves no half of Nova", "" if not vm.ok("pacman -Q nova") else "nova is installed")
-    vm.check("Ctrl+C leaves the units as they were", "" if vm.state("computer")["units"] == before else "some changed")
-    vm.key("ctrl+d")
-
-    vm.install(wait=False)
-    vm.run(": >/tmp/begun")
-    vm.wait("test \"$(find /var/lib/pacman/local -maxdepth 1 -newer /tmp/begun -type d | wc -l)\" -gt 30", 400, "pacman half way through")
-    vm.shot("half way", still=False)
-    vm.pull_the_plug()
-    vm.boot()
-    vm.run("rm -f /var/lib/pacman/db.lck")  # as install.sh says to
-    vm.check("the computer starts after the power went", "" if vm.ok("systemctl is-active multi-user.target") or vm.ok("sleep 20; systemctl is-active multi-user.target") else "it does not get there")
-    vm.install(tries=2)  # a download the power cut left half written is found, deleted, and told
-    vm.reboot()
-    vm.log_in()
-    vm.shot("desktop")
-    vm.well("after all that")
-
-
 def pictures(vm):
     vm.install(picture=False)
     scenes.stage(vm)
@@ -286,7 +283,7 @@ def pictures(vm):
 BARE = "bare" if (computer.root / "src/login").exists() else "hyprland"
 
 TESTS = {"tour": (BARE, tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma),
-         "update": (BARE, update), "cut-off": (BARE, cut_off), "pictures": (BARE, pictures)}
+         "update": (BARE, update), "pictures": (BARE, pictures)}
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["base"]:
