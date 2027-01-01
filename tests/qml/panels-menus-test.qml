@@ -208,7 +208,7 @@ ShellRoot {
   readonly property var menus: [
     { name: "sound", made: audio, ready: panel => panel.outputs.length === 2, drive: driveSound },
     { name: "battery", made: power, ready: panel => panel.modes.length === 3 && panel.limit !== null, drive: driveBattery,
-      before: panel => { panel.facts = { time: "3 h 52 min", rate: "8.4 W", size: "46.2 of 50.1 Wh", cycles: "212" } } },
+      before: panel => { panel.facts = { state: "discharging", time: "3h 52m", rate: "8.4W", size: "46.2Wh", cycles: "212" } } },
     { name: "displays", made: monitor, ready: panel => panel.scales.length > 1, drive: driveDisplays, before: panel => panel.take(displays) },
     { name: "clock", made: clock, drive: driveClock, large: driveLargeClock },
     { name: "weather", made: weather, drive: driveWeather },
