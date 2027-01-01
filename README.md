@@ -12,6 +12,8 @@ curl -fsSL https://andre-cmd-rgb.github.io/nova/install | bash
 
 It says what it will do and asks before it starts. Then log out and choose Nova on the login screen.
 
+A new computer can have Nova from its first start, with no other desktop: [Installing Nova](docs/install.md) has the four steps.
+
 ## What you get
 
 - **One key.** Super+Space opens the menu: type an app, a setting or a sum.
@@ -36,6 +38,6 @@ It takes off everything Nova brought. Your settings and your calendars in Nova s
 
 ## Read more
 
-[Using Nova](docs/using.md) · [Keys](docs/keys.md) · [Themes](docs/themes.md) · [Apps](docs/apps.md) · [Questions](docs/faq.md) · [Contributing](docs/contributing.md)
+[Installing](docs/install.md) · [Using Nova](docs/using.md) · [Keys](docs/keys.md) · [Themes](docs/themes.md) · [Apps](docs/apps.md) · [Questions](docs/faq.md) · [Contributing](docs/contributing.md)
 
 Nova is free software under the [MIT license](LICENSE). What it is made from is in [NOTICE](NOTICE).

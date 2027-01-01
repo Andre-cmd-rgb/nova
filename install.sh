@@ -6,6 +6,8 @@
 #   --yes                 asks nothing but the password
 #   --package <file>...   installs these packages, built from a clone, and adds no repository
 #
+# On CachyOS's stick, once its installer is done, it puts Nova into the system
+# on the disk, whose first start is Nova's then.
 # Run again, it updates Nova and repairs it. `nova remove` takes it off.
 # Everything is in functions, called on the last line: a download cut off half
 # way does nothing.
@@ -17,6 +19,7 @@ key=${NOVA_KEY:-E517699D1B31F918EB8C9969640F350B639AD61A}
 log=/var/log/nova-install.log
 state=/var/lib/nova/install # what was here before Nova, for `nova remove`
 modules=/usr/lib/modules
+inside='' # running from the stick, in the system on the disk
 
 # --- What is seen ---------------------------------------------------------
 
@@ -90,7 +93,7 @@ login_screen() {
 
 check() {
   local ID='' PRETTY_NAME='this system' free file
-  ((EUID != 0)) || stop 'Run this as yourself, not as root.' 'It asks for your password once, when it needs it.'
+  [[ -n $inside ]] || ((EUID != 0)) || stop 'Run this as yourself, not as root.' 'It asks for your password once, when it needs it.'
   [[ $(uname -m) == x86_64 ]] || stop "Nova needs a 64-bit Intel or AMD computer. This one is $(uname -m)."
   # shellcheck source=/dev/null
   [[ ! -r /etc/os-release ]] || . /etc/os-release
@@ -103,7 +106,6 @@ check() {
   ! grep -qsE 'subvol=[^ ,]*/[0-9]+/snapshot([ ,]|$)' "${NOVA_CMDLINE:-/proc/cmdline}" ||
     stop 'This is a snapshot, and what is installed in it does not last.' \
       'Restore it first, with limine-snapper-restore, and run this then.'
-  [[ ! -d /run/archiso ]] || stop 'This is the CachyOS USB stick, not an installed system.' 'Install CachyOS first, start it, and run this there.'
   command -v sudo >/dev/null || stop 'This needs sudo, which is not installed.'
   free=$(df --output=avail -BM / | tail -n 1)
   ((${free//[!0-9]/} >= 3000)) || stop "There is not enough space on the disk: ${free// /}B is free, and Nova needs 3 GB." 'Free some, and run this again.'
@@ -124,6 +126,7 @@ plan() {
     say '  update CachyOS, as before any installation (pacman -Syu)'
     ((${#files[@]})) || say "  add Nova's signed repository to /etc/pacman.conf"
     say "  install Nova and what it needs"
+    [[ -n $screen ]] || ((${#extra[@]} == 0)) || say '  add an app for each everyday thing that has none here'
     if [[ -n $screen ]]; then
       say "  leave your desktop and login screen ($screen) as they are"
     else
@@ -135,10 +138,17 @@ plan() {
   say "Where it changes a setting of yours, it keeps the original. ${bold}nova remove${off} puts everything back."
 }
 
+# One question is enough: where sudo asks for the password, that is it.
 agreed() {
   local answer
   [[ -z $yes ]] || return 0
   { exec 4</dev/tty; } 2>/dev/null || stop 'There is no terminal to ask on. Run it with --yes to go ahead.'
+  if [[ -z $inside ]] && ! sudo -n true 2>/dev/null; then
+    exec 4<&-
+    prompt="Password for $(id -un) to go ahead, or Ctrl+C: "
+    echo
+    return 0
+  fi
   printf '\n  Go ahead? [Y/n] '
   read -r answer <&4 || answer=n
   exec 4<&-
@@ -168,7 +178,7 @@ charger() {
 }
 
 main() {
-  local yes='' files=() extra=() screen snapshot='' status=0
+  local yes='' files=() extra=() screen snapshot='' console='' prompt status=0 root=(sudo -p)
   while (($#)); do
     case $1 in
       --yes | -y) yes=yes ;;
@@ -183,6 +193,10 @@ main() {
   looks
   echo
   trap 'printf "\n\n  Nothing was changed.\n\n"; exit 130' INT
+  if [[ -d /run/archiso && -z $inside ]]; then
+    onto_disk
+    return
+  fi
   check
   screen=$(login_screen)
   # snap-pac makes one around every pacman run.
@@ -202,20 +216,112 @@ main() {
     has pipewire-jack jack2 || extra+=(pipewire-jack)
     has power-profiles-daemon tuned tlp auto-cpufreq || extra+=(power-profiles-daemon)
     extra+=(gpu-screen-recorder tesseract-data-eng)
+    # An iPhone and a camera; the computer's firmware; docks on Thunderbolt.
+    extra+=(gvfs-afc gvfs-gphoto2 fwupd bolt)
+    mapfile -t -O "${#extra[@]}" extra < <(dictionaries)
   fi
   # Where the login opens no KWallet, apps keep their passwords in gnome-keyring.
   has nova || has kwallet-pam gnome-keyring || extra+=(gnome-keyring)
   plan
+  prompt="Password for $(id -un): "
   agreed || { printf '\n  Nothing was changed.\n\n'; exit 0; }
   charger
   echo
   trap ':' INT
+  # Somebody at a text login of this computer's own: the login screen can open there.
+  [[ -n $yes || ${TERM:-} != linux || -n ${SSH_CONNECTION:-} ]] || console=yes
+  root+=("  $prompt")
+  [[ -z $inside ]] || root=()
   # All that needs root is one program, so the password is asked for once.
-  sudo -p "  Password for $(id -un): " bash -c "$(declare -f); $(declare -p \
-    site key log state modules bar wide accent soft bold bad off live files extra screen snapshot); as_root" </dev/null || status=$?
+  "${root[@]}" bash -c "$(declare -f); $(declare -p \
+    site key log state modules inside console bar wide accent soft bold bad off live files extra screen snapshot); as_root" </dev/null || status=$?
   ((status != 0)) || return 0
   ((status == 3)) || printf '\n  Nothing was changed.\n\n'
   exit 1
+}
+
+# Spelling, in the languages this computer is set to: it_IT is hunspell-it,
+# and en_GB is hunspell-en_gb.
+dictionaries() {
+  local code known
+  known=$(pacman -Slq | grep '^hunspell-') || return 0
+  for code in $(sed -nE 's/^(LANG|LC_TIME)="?([a-z]+_[A-Z]+).*/\L\2/p' "${NOVA_LOCALE:-/etc/locale.conf}" 2>/dev/null | sort -u); do
+    grep -xm 1 -e "hunspell-$code" <<<"$known" || grep -xm 1 -E "hunspell-${code%_*}(-comprehensive)?" <<<"$known" || true
+  done
+}
+
+# --- On CachyOS's stick ---------------------------------------------------
+
+# Its installer is done, and the system it made is on the disk. Nova goes in
+# there the same way, with that system for the whole computer.
+onto_disk() {
+  local status=0
+  trap ':' INT
+  sudo bash -c "$(declare -f); $(declare -p site key log state modules yes files); on_stick" || status=$?
+  ((status == 0)) || exit 1
+}
+
+on_stick() {
+  export PATH=/usr/bin
+  set -euo pipefail
+  umask 022
+  cd /
+  local disks=() name kind where status=0 again=()
+  looks
+  disk=/run/nova-disk
+  mkdir -p "$disk"
+  trap 'umount -R "$disk" 2>/dev/null || umount -Rl "$disk" 2>/dev/null || true; rmdir "$disk"; rm -f "$disk.fstab"' EXIT
+  trap 'printf "\n\n  Nothing was changed.\n\n"; exit 130' INT
+  find_disks
+  if ((${#disks[@]} == 0)); then
+    while read -r name kind; do
+      [[ $kind == crypto_LUKS && $(lsblk -rno TYPE "$name") != *crypt* ]] || continue
+      say 'The disk is encrypted. Its password opens it.'
+      cryptsetup open "$name" "luks-$(cryptsetup luksUUID "$name")" </dev/tty || stop 'The disk was not opened.'
+    done < <(lsblk -rnpo NAME,FSTYPE)
+    udevadm settle
+    find_disks
+    echo
+  fi
+  ((${#disks[@]})) || stop 'There is no CachyOS on a disk of this computer yet.' \
+    'Install it, with No Desktop, and run this here again once the installer is done.'
+  ((${#disks[@]} == 1)) || stop 'There is more than one CachyOS on this computer.' 'Start the one that is to have Nova, and run this there.'
+  where=$(findmnt -rno TARGET "${disks[0]}" | grep -v '^/run/media/' | sed -n 1p) || true
+  [[ -z $where ]] || stop "The system on the disk is in use still, at $where." "Let CachyOS's installer finish, and run this again."
+  # The name it has for an encrypted disk.
+  name=$(findmnt -rno SOURCE --tab-file "$disk.fstab" /)
+  if [[ $name == /dev/mapper/* && ! -e $name ]]; then
+    dmsetup rename "${disks[0]##*/}" "${name##*/}"
+    udevadm settle
+  fi
+  mount --all --fstab "$disk.fstab" --target-prefix "$disk" && [[ -x $disk/usr/bin/pacman ]] ||
+    stop 'The system on the disk cannot be opened.' 'Start it, and run this there.'
+  if ((${#files[@]})); then
+    mkdir -p "$disk/var/cache/nova-install"
+    cp -- "${files[@]}" "$disk/var/cache/nova-install/"
+    again=(--package "${files[@]/#*\//\/var\/cache\/nova-install\/}")
+  fi
+  [[ -z $yes ]] || again+=(--yes)
+  trap ':' INT
+  systemd-inhibit --what=shutdown:sleep:handle-lid-switch --who=Nova --why='Installing packages' \
+    arch-chroot "$disk" env PATH=/usr/bin LC_ALL=C.UTF-8 bash -c "$(declare -f); $(declare -p site key log state modules)
+      set -euo pipefail; inside=yes; main \"\$@\"" nova "${again[@]}" || status=$?
+  rm -rf "$disk/var/cache/nova-install"
+  return "$status"
+}
+
+# Each partition with a CachyOS on it, and what that has mounted where.
+find_disks() {
+  local name kind folder
+  while read -r name kind; do
+    [[ $kind =~ ^(btrfs|ext4|xfs|f2fs)$ ]] && mount -o ro "$name" "$disk" 2>/dev/null || continue
+    for folder in "$disk/@" "$disk"; do
+      grep -qsx 'ID=cachyos' "$folder"/{etc,usr/lib}/os-release && cp "$folder/etc/fstab" "$disk.fstab" || continue
+      disks+=("$name")
+      break
+    done
+    umount "$disk"
+  done < <(lsblk -rnpo NAME,FSTYPE)
 }
 
 # --- As root --------------------------------------------------------------
@@ -235,7 +341,7 @@ as_root() {
   trap interrupted INT TERM HUP
   trap : PIPE
   # Neither a logout nor a computer switched off leaves half an installation.
-  [[ ! -d /run/systemd/system ]] || whole=(systemd-run --quiet --scope systemd-inhibit
+  [[ -n $inside || ! -d /run/systemd/system ]] || whole=(systemd-run --quiet --scope systemd-inhibit
     --what=shutdown:sleep:handle-lid-switch --who=Nova --why='Installing packages')
 
   show 0 'Getting ready'
@@ -282,6 +388,10 @@ as_root() {
   settled
   trap - EXIT
   finished >&3
+  if [[ $screen == here ]]; then
+    sleep 3
+    systemctl start --no-block display-manager.service
+  fi
 }
 
 # Nothing else installs or removes meanwhile. A lock of pacman's that nobody
@@ -584,21 +694,31 @@ ended() {
   exit 3
 }
 
+# Whether the kernel that runs has its modules still: an update takes them.
+same_kernel() { [[ -e $modules/$(uname -r)/pkgbase ]]; }
+
 finished() {
+  local restart='Restart the computer' ready="${bold}Nova is ready.${off}"
+  [[ -z $inside ]] || restart='Restart the computer, and take the stick out'
   progress 100 'Done'
   [[ -z $live ]] || echo
   echo
   if [[ -z $screen ]]; then
     say "Nova is up to date. What is new shows after you log in again."
-  elif [[ $screen == nova ]]; then
-    say "${bold}Nova is ready.${off} Restart the computer, and log in."
   elif [[ $screen == none ]]; then
     say "${bold}Nova is installed,${off} but its login screen could not be switched on."
     say "Try it with: sudo nova login on"
-  elif [[ -d /usr/lib/modules/$(uname -r) ]]; then
-    say "${bold}Nova is ready.${off} Log out, and choose Nova on the login screen."
+  elif [[ $screen == nova && -n $inside ]]; then
+    say "$ready $restart: it starts with Nova."
+  elif [[ $screen == nova && -n $console ]] && same_kernel; then
+    say "$ready Its login screen opens now."
+    screen=here
+  elif [[ $screen == nova ]]; then
+    say "$ready Type ${bold}reboot${off} to restart the computer, and sign in."
+  elif [[ -z $inside ]] && same_kernel; then
+    say "$ready Log out, and choose Nova on the login screen."
   else
-    say "${bold}Nova is ready.${off} Restart the computer, and choose Nova on the login screen."
+    say "$ready $restart. Then choose Nova on the login screen."
   fi
   echo
 }
