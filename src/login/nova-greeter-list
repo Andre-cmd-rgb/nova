@@ -32,8 +32,10 @@ desktops() {
   ((${#files[@]})) || return 0
   awk '
     function done() {
-      if (id != "" && name != "" && starts && !hidden && !(id in seen)) {
-        seen[id] = 1
+      # The first file of a name counts, also where it hides the others.
+      if (id == "" || id in seen) return
+      seen[id] = 1
+      if (name != "" && starts && !hidden) {
         print id "\037" name "\037" names "\037" try
       }
     }

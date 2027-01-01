@@ -54,6 +54,8 @@ ask() { list | jq -r "$1"; }
   mkdir -p "$SCRATCH/local/wayland-sessions"
   entry "$SCRATCH/local/wayland-sessions/plasma.desktop" 'Name=My Plasma' 'Exec=x'
   [ "$(ask '[.desktops[].name] | join(",")')" = "Nova,My Plasma" ]
+  entry "$SCRATCH/local/wayland-sessions/plasma.desktop" 'Name=My Plasma' 'Exec=x' 'Hidden=true'
+  [ "$(ask '[.desktops[].name] | join(",")')" = Nova ]
 }
 
 @test "X11's desktops are there only with startx, told from Wayland's of the same name" {
