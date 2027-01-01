@@ -16,12 +16,8 @@ trap 'rm -rf -- "$work"' EXIT
 chown builder: -- "$out" "$work"
 
 cd -- "$dir"
-# makepkg exits 8 when what it needs did not install, before anything is
-# built: a mirror that stalled, so only that is tried again.
-for try in 1 2 3; do
-  status=0
-  sudo -u builder -H env PKGDEST="$out" SRCDEST="$work" BUILDDIR="$work" MAKEFLAGS="-j$(nproc)" \
-    ${NOVA_SOURCE:+NOVA_SOURCE="$NOVA_SOURCE"} makepkg --syncdeps --noconfirm --cleanbuild || status=$?
-  ((status == 8 && try < 3)) || exit "$status"
-  sleep 15
-done
+# Only what building needs: what the package needs to run is not asked for.
+mapfile -t needs < <(sudo -u builder bash -c '. ./PKGBUILD; printf "%s\n" "${makedepends[@]}"' | grep . | xargs -r pacman -T || true)
+((${#needs[@]} == 0)) || pacman -Sy --noconfirm --needed "${needs[@]}"
+sudo -u builder -H env PKGDEST="$out" SRCDEST="$work" BUILDDIR="$work" MAKEFLAGS="-j$(nproc)" \
+  ${NOVA_SOURCE:+NOVA_SOURCE="$NOVA_SOURCE"} makepkg --nodeps --noconfirm --cleanbuild

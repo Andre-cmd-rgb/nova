@@ -101,7 +101,8 @@ jobs:
           KEY: ${{ secrets.NOVA_REPO_KEY }}
         run: |
           tools/keyring-check
-          export GNUPGHOME=$(mktemp -d)
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
           gpg --batch --quiet --import <<<"$KEY"
           tools/repo-build --key "$(cut -d: -f1 packaging/nova-keyring/nova-trusted)" \
             --published https://nova-packages.piserver.stream/cachyos/x86_64 out repo

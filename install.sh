@@ -35,15 +35,15 @@ say() { printf '  %s\n' "$*"; }
 # One line, drawn over itself: how far it is, and what is being done.
 at=''
 progress() { # percent text
-  local full=$(($1 * 28 / 100)) done left
+  local full=$(($1 * 28 / 100)) drawn rest
   if [[ -z $live ]]; then
     [[ ${2%%,*} == "$at" ]] || say "${2%%,*}"
     at=${2%%,*}
     return 0
   fi
-  printf -v done '%*s' "$full" ''
-  printf -v left '%*s' "$((28 - full))" ''
-  printf '\r\e[K  %s%s%s%s%s  %s' "$accent" "${done// /$bar}" "$soft" "${left// /$bar}" "$off" "$2"
+  printf -v drawn '%*s' "$full" ''
+  printf -v rest '%*s' "$((28 - full))" ''
+  printf '\r\e[K  %s%s%s%s%s  %s' "$accent" "${drawn// /$bar}" "$soft" "${rest// /$bar}" "$off" "$2"
 }
 
 show() { progress "$@" >&3 2>/dev/null || true; }
@@ -80,7 +80,7 @@ login_screen() {
 }
 
 check() {
-  local ID='' ID_LIKE='' PRETTY_NAME='this system' free file
+  local ID='' PRETTY_NAME='this system' free file
   ((EUID != 0)) || stop 'Run this as yourself, not as root.' 'It asks for your password once, when it needs it.'
   [[ $(uname -m) == x86_64 ]] || stop "Nova needs a 64-bit Intel or AMD computer. This one is $(uname -m)."
   # shellcheck source=/dev/null
