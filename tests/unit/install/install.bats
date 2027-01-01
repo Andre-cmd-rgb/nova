@@ -56,6 +56,13 @@ run_install() { run setsid -w bash "$REPO_ROOT/install.sh" "$@" </dev/null; }
   [ "$(wc -l <<<"$output")" -le 14 ]
 }
 
+@test "a login screen that was taken off, and left its link, is none" {
+  stub readlink 'if [[ $1 == -e ]]; then exit 1; fi; echo /usr/lib/systemd/system/sddm.service'
+  run_install --yes
+  [ "$status" -eq 0 ]
+  [[ $output == *"switch on Nova's login screen"* ]]
+}
+
 @test "with nobody to ask it does nothing" {
   run_install
   [ "$status" -eq 1 ]

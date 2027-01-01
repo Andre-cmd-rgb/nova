@@ -69,10 +69,11 @@ installed() { setsid -w pacman -Qq "$@" 2>/dev/null; }
 
 has() { [[ -n $(installed "$@") ]]; }
 
-# The login screen this computer starts with, by name, or nothing.
+# The login screen this computer starts with, by name, or nothing. The link
+# stays when its package goes.
 login_screen() {
   local unit
-  unit=$(readlink /etc/systemd/system/display-manager.service) || {
+  unit=$(readlink -e /etc/systemd/system/display-manager.service) || {
     ! compgen -G '/etc/systemd/system/*.wants/ly@*.service' >/dev/null || echo 'Ly'
     return 0
   }
