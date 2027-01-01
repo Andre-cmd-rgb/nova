@@ -40,7 +40,10 @@ def throw(desk, *words, **more):
     return desk.person("python3", HERE + "/flood.py", *words, timeout=90, **more)
 
 
-@scenario("500 notifications at once, of every bad kind", allow=[r"image|picture|Image|pixmap|action set of an invalid length"], warm=True, grows=260)  # the last 50 are kept, each with all its words
+BAD = r"image|picture|Image|pixmap|action set of an invalid length"  # what flood.py's notifications are made of
+
+
+@scenario("500 notifications at once, of every bad kind", allow=[BAD], warm=True, grows=260)  # the last 50 are kept, each with all its words
 def notifications(desk, trial):
     pulse = Pulse(desk)
     done = throw(desk, "notifications", 500, trial.random.random())
@@ -196,7 +199,7 @@ def apps(desk, trial):
     trial.note(f"the shell with them gone: {held:.0f} MB, and {pss(desk.shell()):.0f} once a window was closed; threads {read(f'/proc/{desk.shell()}/status').split('Threads:')[1].split()[0]}")
 
 
-@scenario("three weeks without a restart", allow=[*GONE, *SLEEP, r"[Tt]ime has been changed|[Cc]lock"], warm=True, login={}, grows=130)
+@scenario("three weeks without a restart", allow=[*GONE, *SLEEP, BAD, r"[Tt]ime has been changed|[Cc]lock"], warm=True, login={}, grows=130)
 def weeks(desk, trial):
     """A day each round: a night asleep, the lock opened, a screen on the desk
     and off it, messages, copies, and some windows opened and closed."""
@@ -234,6 +237,7 @@ def weeks(desk, trial):
     finally:
         time.clock_settime(time.CLOCK_REALTIME, began + time.monotonic() - monotonic)
     close_all(desk)
+    desk.person("pkill", "-x", "wl-copy")
     first, last = told[0], told[-1]
     trial.check(0 < last["in use"] < first["in use"] + 30, f"{first['in use']:.0f} MB were in use in the first days, {last['in use']:.0f} after weeks")
     trial.check(last["files"] <= first["files"] + 5, f"the shell had {first['files']} files open in the first days, and {last['files']} after weeks")
