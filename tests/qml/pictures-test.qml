@@ -71,6 +71,7 @@ ShellRoot {
     Tray.TrayGlyph { id: climbingGlyph; width: 16; height: 16; source: test.climbing }
     Tray.TrayGlyph { id: drawnGlyph; width: 16; height: 16; source: test.drawnIcon }
     Tray.TrayGlyph { id: unthemedGlyph; width: 16; height: 16; source: "image://icon/nova-no-such-icon?fallback=nova-nor-this"; name: "zed" }
+    Tray.TrayGlyph { id: emojiGlyph; width: 16; height: 16; source: unthemedGlyph.source; name: "\u{1F3A7} Player" }
   }
   function picture(glyph) {
     return glyph.children.find(child => child.status !== undefined)
@@ -197,6 +198,7 @@ ShellRoot {
       "a tray icon with no picture shows its app's initial in its place")
     check(String(picture(unthemedGlyph).source) === "" && initial(unthemedGlyph).visible && initial(unthemedGlyph).text === "Z",
       "  and so does one named for an icon the theme lacks, not Quickshell's purple placeholder")
+    check(initial(emojiGlyph).text === "\u{1F3A7}", "  the whole of an emoji, not half of one: " + initial(emojiGlyph).text)
     counter.running = true
     when(() => counter.count >= 0, "the copies are counted", counted)
   }

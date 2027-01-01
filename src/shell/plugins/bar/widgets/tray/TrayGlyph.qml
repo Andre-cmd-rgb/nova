@@ -55,7 +55,8 @@ Item {
     id: initial
     anchors.centerIn: parent
     visible: glyph.missing
-    text: (glyph.name.trim().charAt(0) || "?").toUpperCase()
+    // A whole character: an emoji is two of a string's.
+    text: String.fromCodePoint((glyph.name.trim() || "?").codePointAt(0)).toUpperCase()
     color: glyph.tint
     font.family: Style.font.family
     font.pixelSize: Math.round(glyph.height * 0.9)
