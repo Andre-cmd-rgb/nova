@@ -6,6 +6,8 @@ import Quickshell.Services.Pam
 import Quickshell.Services.UPower
 import Quickshell.Wayland
 import qs.Commons as Commons
+import qs.Ui as Ui
+import "../bar/widgets" as Bar
 import "../../Commons/ClockFormat.js" as ClockFormat
 import "../../Commons/IdleTimes.js" as IdleTimes
 
@@ -69,8 +71,8 @@ Item {
       return false
     }
     dark.restart()
-    // The password was set in the first layout.
-    Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", "0"])
+    layoutBefore = layouts.at
+    useLayout(0)
     return true
   }
 
@@ -101,6 +103,7 @@ Item {
     dark.stop()
     password.clear()
     finger.stop()
+    if (layouts.several && layouts.at !== layoutBefore) useLayout(layoutBefore)
     note(event)
   }
 
@@ -156,11 +159,43 @@ Item {
         onFailureSeen: password.failure = ""
         onStirred: service.stir()
       }
+
+      Ui.Button {
+        visible: layouts.several
+        anchors { top: parent.top; right: parent.right; margins: Commons.Style.space(24) }
+        opacity: service.leaving ? 0 : 1
+        iconText: "\u{F030C}"
+        text: layouts.code
+        Accessible.name: "Keyboard layout: " + layouts.keymap
+        onHovered: service.stir()
+        onClicked: {
+          service.stir()
+          layouts.next()
+        }
+
+        Behavior on opacity { NumberAnimation { duration: Commons.Style.motion.quick; easing.type: Easing.OutCubic } }
+      }
     }
   }
 
   readonly property string backdrop: Commons.Color.stateHome + "/nova/current/backdrop.ppm"
   readonly property bool twentyFour: ClockFormat.twentyFourIn(config)
+
+  // ---------------------------------------------------------------- the keyboard's layout
+
+  // The password was set in the first layout: the keys type that one as the
+  // screen locks, and the one before it again after. The keys that switch
+  // layouts work under the lock too, so it shows which one is in use.
+  property int layoutBefore: 0
+  readonly property alias layouts: layouts
+  Bar.KeyboardLayoutSeat {
+    id: layouts
+    holders: service.known ? [service] : []
+  }
+
+  function useLayout(index) {
+    Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", String(index)])
+  }
 
   // ---------------------------------------------------------------- a lock left behind
 
