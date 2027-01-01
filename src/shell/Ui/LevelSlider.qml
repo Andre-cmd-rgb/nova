@@ -6,8 +6,9 @@ import qs.Commons as Commons
 // size. A line across the item, filled from its start to a round knob; the
 // knob swells under the pointer. Pressing on the line puts the knob there and
 // dragging takes it along, each place sent by dragged(); letting go sends
-// letGo(). A wheel notch moves it <wheelStep> and sends both at once. <whole>
-// rounds every place to a whole number.
+// letGo(). A wheel notch, or as much of a touchpad's swipe, moves it
+// <wheelStep> and sends both at once. <whole> rounds every place to a whole
+// number.
 //
 // <value> is the level in effect, and the knob shows <knobAt>: <value>, or
 // the place the hand left it. A caller may hold <value> back until its change
@@ -37,6 +38,7 @@ Item {
 
   // Where the hand put the knob; null while the knob follows <value>.
   property var _placed: null
+  property real _wheelLeft: 0
 
   // On a bar's panel, the card's colours; in a window, the window's.
   readonly property color _ink: bar ? Commons.Color.popups.text : Commons.Color.foreground
@@ -72,6 +74,14 @@ Item {
   function _release() {
     letGo(knobAt)
     waiting.restart()
+  }
+
+  function _turn(delta) {
+    const turn = Util.wheelSteps(_wheelLeft, delta)
+    _wheelLeft = turn.remainder
+    if (turn.steps === 0) return
+    _drag(knobAt + turn.steps * wheelStep)
+    _release()
   }
 
   function _placeUnder(x) {
@@ -167,9 +177,6 @@ Item {
     onReleased: level._release()
     // Taken away mid-drag (a popup closing under it): let go where it is.
     onCanceled: level._release()
-    onWheel: wheel => {
-      level._drag(level.knobAt + (wheel.angleDelta.y > 0 ? level.wheelStep : -level.wheelStep))
-      level._release()
-    }
+    onWheel: wheel => level._turn(wheel.angleDelta.y)
   }
 }
