@@ -41,6 +41,7 @@
   "toggle.bar": {"icon": "󰍜", "label": "Show Menu Bar", "checked": "[[ ! -e \"${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/bar-off\" ]]", "action": "nova-toggle-bar"},
   "toggle.window-gaps": {"icon": "", "label": "Window Gaps", "checked": "! nova-hyprland-toggle-enabled window-no-gaps", "action": "nova-hyprland-window-gaps-toggle"},
   "toggle.laptop-display": {"icon": "󰛧", "label": "Laptop Display", "when": "nova-hw-laptop", "once": true, "checked": "! nova-hyprland-toggle-enabled internal-monitor-disable", "action": "nova-hyprland-monitor-internal toggle"},
+  "toggle.mirror": {"icon": "󰍺", "label": "Mirror Displays", "aliases": ["projector", "presentation", "duplicate"], "when": "nova-hw-laptop && hyprctl monitors all -j | jq -e 'length > 1'", "checked": "hyprctl monitors all -j | jq -e 'any(.[]; .disabled == false and .mirrorOf != \"none\")'", "action": "nova-hyprland-monitor-internal-mirror toggle"},
   "toggle.touchpad": {"icon": "󰟸", "label": "Use Touchpad", "when": "nova-hw-touchpad", "checked": "[[ ! -s \"${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/hypr/touchpad-disabled-name\" ]]", "action": "nova-toggle-touchpad"},
 
   // Style

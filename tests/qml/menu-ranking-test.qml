@@ -129,7 +129,7 @@ ShellRoot {
       files: "apps.org.gnome.Nautilus", calc: "apps.nova-calculator", writer: "apps.libreoffice-writer", office: "apps.libreoffice-writer",
       vsc: "apps.code", vscode: "apps.code", "studio code": "apps.code", gimp: "apps.org.gimp.GIMP", pdf: "apps.org.kde.okular", dota: "apps.steam:570",
       "app center": "apps.nova-app-store", store: "apps.nova-app-store", terminal: "apps.foot",
-      wifi: "settings.wifi", "wi-fi": "settings.wifi", "wi fi": "settings.wifi", network: "settings.wifi", bluetooth: "settings.bluetooth", display: "settings.displays", mirror: "settings.displays", "second screen": "settings.displays",
+      wifi: "settings.wifi", "wi-fi": "settings.wifi", "wi fi": "settings.wifi", network: "settings.wifi", bluetooth: "settings.bluetooth", display: "settings.displays", "second screen": "settings.displays",
       volume: "settings.sound", audio: "settings.sound", "dark mode": "settings.appearance", update: "settings.updates", "time zone": "settings.date-time",
       screenshot: "capture.screenshot", record: "capture.screenrecord", "stop recording": "capture.screenrecord", emoji: "capture.emoji", clipboard: "capture.clipboard", lock: "system.lock", sleep: "system.suspend",
       restart: "system.reboot", "shut down": "system.shutdown", "Shut Down…": "system.shutdown", "power off": "system.shutdown", "log out": "system.logout",
@@ -169,6 +169,8 @@ ShellRoot {
     const without = { when: new Map([["settings.bluetooth", false], ["settings.wifi", false]]), checked: new Map() }
     check(keys("network", null, without)[0] === "settings.network", "without Wi-Fi the network's page is the cable's")
     check(!keys("bluetooth", null, without).includes("settings.bluetooth") && keys("bluetooth", null, without)[0] === "system.service.bluetooth", "what this computer has not got is not found")
+    const alone = { when: new Map([["toggle.mirror", false]]), checked: new Map() }
+    check(keys("mirror")[0] === "toggle.mirror" && keys("projector")[0] === "settings.displays" && keys("mirror", null, alone)[0] === "settings.displays", "a projector is mirrored to from here, or in Settings where there is no laptop's display")
     check(MenuModel.searchRows(catalog, "toggle", "night", MenuModel.noAnswers(), null).map(row => row.key).join() === "toggle.nightlight", "a search in a menu stays in it")
 
     still()

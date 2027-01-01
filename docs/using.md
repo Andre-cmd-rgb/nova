@@ -68,7 +68,7 @@ The files in `hypr/` are Hyprland's own language, described in [Hyprland's wiki]
 - **Notifications.** Super+comma sends the last one away, Super+Shift+Alt+comma lists what came, and Super+Ctrl+comma holds them all back until you press it again.
 - **A timer.** Type `timer 10 min tea` in the menu. Typing `timer` alone lists those running, to stop one.
 - **Keep the screen on.** Super+Ctrl+I, for a film or a talk.
-- **A second display.** In Settings → Displays, drag each one to where it stands. **Use as** makes one the main display, or shows the same on both.
+- **A second display.** In Settings → Displays, drag each one to where it stands. **Use as** makes one the main display, or shows the same on both. For a talk, type `mirror` in the menu: the laptop's picture goes to the projector, and back the same way.
 - **Battery.** Settings → Battery says how long the charge lasts and which apps used it. Where the laptop allows it, charging can stop below full, which is kinder to the battery.
 - **Evenings.** Super+Ctrl+N makes the screen warmer. Settings → Displays does it every evening by itself.
 - **Lock.** Super+Ctrl+L. The screen also locks when you have been away for a while: Settings → Lock Screen says how long.

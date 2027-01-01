@@ -253,6 +253,21 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable" })' ]
   [ ! -e "$toggles/internal-monitor-mirror.lua" ]
 }
 
+@test "mirror: its row in the menu is there with a display beside the laptop's, and on while it mirrors" {
+  local row when checked
+  row=$(sed -n 's/^ *"toggle.mirror": \(.*\),$/\1/p' "$REPO_ROOT/data/defaults/menu.jsonc")
+  when=$(jq -r .when <<<"$row") checked=$(jq -r .checked <<<"$row")
+  stub nova-hw-laptop
+  displays "$(display eDP-1 2 on)"
+  fails bash -c "$when"
+  displays "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
+  bash -c "$when"
+  fails bash -c "$checked"
+  displays "$(display eDP-1 2 on)" "$(display DP-2 1 on 0)"
+  bash -c "$when"
+  bash -c "$checked"
+}
+
 @test "internal and mirror: a wrong action is the usage, before Hyprland is asked" {
   for script in nova-hyprland-monitor-internal nova-hyprland-monitor-internal-mirror; do
     run "$script" sideways
