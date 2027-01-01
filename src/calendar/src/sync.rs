@@ -86,15 +86,18 @@ fn lines_of(c: &Component) -> Vec<String> {
     out
 }
 
-/// What a line is merged as: two of one name cannot be changed apart. Each
-/// time left out or added is a name of its own, in whatever zone each side
-/// wrote it.
+/// What a line is merged as: two of one name cannot be changed apart, as the
+/// start and the end, or an event could end before it starts. Each time left
+/// out or added is a name of its own, in whatever zone each side wrote it.
 fn merge_name(line: &str) -> String {
     match split_line(line) {
         Some(p) if is_times(line) => {
             format!("{} {}", p.name, zone::instant(p.value, p.param("TZID")))
         }
-        _ => prop_name(line),
+        _ => match prop_name(line).as_str() {
+            "DTSTART" | "DTEND" | "DUE" | "DURATION" => "WHEN".to_string(),
+            name => name.to_string(),
+        },
     }
 }
 
@@ -115,7 +118,12 @@ fn merge_lists<T: Clone>(
         }
         out
     };
-    let same = |a: &[T], b: &[T]| a.iter().map(&text).eq(b.iter().map(&text));
+    let same = |a: &[T], b: &[T]| {
+        let [mut a, mut b] = [a, b].map(|list| list.iter().map(&text).collect::<Vec<_>>());
+        a.sort();
+        b.sort();
+        a == b
+    };
     let mut versions = [base, local, remote].map(by_name);
     let mut out = Vec::new();
     for name in remote.iter().chain(local).map(&name) {
@@ -968,6 +976,18 @@ mod tests {
         // One put back on one side stays so.
         let put_back = merge_item(&base, &of("SUMMARY:x"), &phone).ok().unwrap();
         assert!(!put_back[0].lines.iter().any(|l| l.contains("20261103")));
+    }
+
+    #[test]
+    fn a_start_and_an_end_changed_apart_are_a_conflict_not_an_event_ending_first() {
+        let of = |start, end| event(&format!("DTSTART:20261103T{start}Z\nDTEND:20261103T{end}Z"));
+        let base = of("090000", "100000");
+        let (later, shorter) = (of("113000", "123000"), of("090000", "093000"));
+        assert!(merge_item(&base, &later, &shorter).is_err());
+        let here = of("093000", "100000");
+        assert!(merge_item(&base, &here, &of("090000", "091500")).is_err());
+        let both = merge_item(&base, &later, &base).ok().unwrap();
+        assert_eq!(value(&both[0], "DTEND"), "20261103T123000Z");
     }
 
     #[test]
