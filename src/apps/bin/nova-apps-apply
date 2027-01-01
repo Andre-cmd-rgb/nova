@@ -26,6 +26,7 @@ fi
 umask 022
 CACHE=${NOVA_PACMAN_CACHE:-/var/cache/pacman/pkg}
 DB=${NOVA_PACMAN_DB:-/var/lib/pacman}
+WRITTEN_OUT=${NOVA_WRITTEN_OUT:-/usr/lib/nova/bin/nova-written-out}
 NAME='^[a-z0-9@_+][a-z0-9@._+-]*$'
 
 # What a removal may never take along: no app, and the computer starts,
@@ -67,12 +68,13 @@ done
 
 # The App Center or the whole session may end while this runs, and pacman is
 # not to be cut off halfway: nobody listening is no reason to stop, its scope
-# is the system's own, and the computer neither sleeps nor shuts down.
+# is the system's own, and the computer neither sleeps nor shuts down. If the
+# power goes instead, the boot menu is whole.
 trap '' PIPE HUP
 transaction() {
   systemd-run --quiet --scope --collect -- \
     systemd-inhibit --what=sleep:shutdown --who='App Center' --why='Installing or removing an app' -- \
-    stdbuf -oL pacman --noconfirm "$@"
+    "$WRITTEN_OUT" stdbuf -oL pacman --noconfirm "$@"
 }
 
 in_repositories() { LC_ALL=C pacman -Si -- "$1" >/dev/null 2>&1; }
@@ -136,6 +138,7 @@ install_app() { # package extra...
   bring_in "$app" "${with[@]}"
   pacman -D --asexplicit -- "$app" >/dev/null
   ((${#new[@]} == 0)) || pacman -D --asdeps -- "${new[@]}" >/dev/null
+  "$WRITTEN_OUT" true
 }
 
 # What they alone needed goes too, unless some of that is the system's.

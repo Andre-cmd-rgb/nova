@@ -67,9 +67,8 @@ teardown() {
   [ "$output" = "$ours" ]
 }
 
-# tools/screenshots gives its whole session NOVA_PROC, a made-up computer's
-# /proc with no processes in it: the processes pgrep found were looked for
-# there, and none was the session's.
+# A session tried out with NOVA_PROC has a made-up computer's /proc, with no
+# processes in it: those pgrep finds are not to be looked for there.
 @test "a made-up computer's /proc in NOVA_PROC is not where the session's processes are read" {
   mkdir -p "$SCRATCH/computer"
   echo 'MemTotal: 32000000 kB' >"$SCRATCH/computer/meminfo"

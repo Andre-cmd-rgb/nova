@@ -51,6 +51,8 @@ missed() { # unit
     bluetooth*) echo "Bluetooth does not work" ;;
     upower*) echo "The battery is not shown" ;;
     power-profiles-daemon* | tuned*) echo "The power mode cannot be changed" ;;
+    # One question, which a mistyped password fails: the next has its own.
+    polkit-agent-helper@*) return 1 ;;
     polkit*) echo "Nothing can ask for the administrator's password" ;;
     nova-update*) echo "Updates were not looked for" ;;
     nova-*) echo "A part of Nova stopped" ;;

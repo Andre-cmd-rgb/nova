@@ -73,7 +73,7 @@ if package=$(pacman -Qqo -- "$desktop_file" 2>/dev/null); then
     failed "Needed by ${needed//,/, }. Remove that first."
   fi
   code=0
-  reason=$(pkexec pacman -Rns --noconfirm -- "$package" 2>&1) || code=$?
+  reason=$(nova-as-root pacman -Rns --noconfirm -- "$package" 2>&1) || code=$?
   case $code in
     0) removed ;;
     126) exit 1 ;; # its password question was closed

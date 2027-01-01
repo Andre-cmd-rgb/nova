@@ -73,6 +73,7 @@ take_computer() {
   configure "$COMPUTER"
   mkdir "$SCRATCH/home" "$SCRATCH/sys"
   for name in curl paru yay flatpak systemctl nova-update-restart-needed systemd-ac-power nm-online; do stub "$name" 'exit 1'; done
+  ln -s "$REPO_ROOT/src/cli/bin/nova-written-out" "$BIN/"
   stub ip 'echo "default via 10.0.2.2 dev eth0"'
   export COMPUTER BIN HOME=$SCRATCH/home NOVA_SYS=$SCRATCH/sys NOVA_PACMAN_LOG=$SCRATCH/computer/pacman.log
   export NOVA_MODULES_DIR=$SCRATCH/modules NOVA_NVIDIA_VERSION_FILE=$SCRATCH/nvidia NOVA_UPDATE_RUN=$SCRATCH/run

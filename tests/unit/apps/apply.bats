@@ -10,6 +10,7 @@ APPLY=$REPO_ROOT/src/apps/bin/nova-apps-apply
 setup() {
   setup_scratch
   export CALLS=$SCRATCH/calls NOVA_PACMAN_DB=$SCRATCH/db NOVA_PACMAN_CACHE=$SCRATCH/cache
+  export NOVA_WRITTEN_OUT=$REPO_ROOT/src/cli/bin/nova-written-out
   mkdir -p "$SCRATCH/bin" "$SCRATCH/db/sync" "$SCRATCH/cache"
   touch "$SCRATCH/db/sync/extra.db" "$CALLS"
   # What is installed, and what the repositories have: a name a line.
@@ -42,6 +43,9 @@ EOF
   printf '#!/bin/bash\nwhile [[ $1 != -- ]]; do shift; done; shift; exec "$@"\n' >"$SCRATCH/bin/systemd-run"
   cp "$SCRATCH/bin/systemd-run" "$SCRATCH/bin/systemd-inhibit"
   printf '#!/bin/bash\necho "flatpak $*" >>"$CALLS"\numask >"$SCRATCH/umask"\n' >"$SCRATCH/bin/flatpak"
+  printf '#!/bin/bash\necho "sync $*" >>"$SCRATCH/synced"\n' >"$SCRATCH/bin/sync"
+  # /boot is a FAT, as on a computer that starts by UEFI.
+  printf '#!/bin/bash\n[[ $* == "-f -c %%T /boot" ]] && echo msdos || echo btrfs\n' >"$SCRATCH/bin/stat"
   chmod +x "$SCRATCH"/bin/*
   export PATH=$SCRATCH/bin:$PATH
 }
@@ -68,6 +72,18 @@ teardown() { teardown_scratch; }
   echo x >"$SCRATCH/db/local/gimp-3.0-1/desc"
   run "$APPLY" install gimp
   [ "$status" -eq 0 ]
+}
+
+@test "the boot menu is on the disk while pacman works, and all of it before the app is there" {
+  echo 1 >"$SCRATCH/slow"
+  run "$APPLY" install gimp
+  [ "$status" -eq 0 ]
+  [ "$(head -n 1 "$SCRATCH/synced")" = 'sync -f /boot' ]
+  [ "$(tail -n 2 "$SCRATCH/synced")" = $'sync -f / /var\nsync -f /boot' ]
+  rm "$SCRATCH/synced"
+  run "$APPLY" remove firefox
+  [ "$status" -eq 0 ]
+  [ "$(tail -n 2 "$SCRATCH/synced")" = $'sync -f / /var\nsync -f /boot' ]
 }
 
 @test "install: how much has arrived, and not what an old download left" {

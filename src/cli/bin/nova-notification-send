@@ -180,7 +180,13 @@ else
 fi
 
 # busctl, as notify-send would read a headline "--hint=..." as its option.
-answer=$(busctl --user -- call \
+if ! answer=$(busctl --user -- call \
   org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify 'susssasa{sv}i' \
-  "$app_name" "$replaces" "$icon" "$headline" "$description" 0 "$((${#hints[@]} / 3))" "${hints[@]}" "$expire")
+  "$app_name" "$replaces" "$icon" "$headline" "$description" 0 "$((${#hints[@]} / 3))" "${hints[@]}" "$expire" 2>&1); then
+  # Without a desktop, whoever runs this on a text console or over ssh reads
+  # it there.
+  [[ -t 2 ]] || fail "$answer"
+  printf '%s\n' "$headline" ${description:+"$description"} >&2
+  answer='u 0'
+fi
 ! $print_id || echo "${answer##* }"

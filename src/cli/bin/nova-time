@@ -116,7 +116,7 @@ zone() {
   if [[ $zone != "${shown[Timezone]:-}" ]]; then
     # Nobody is there to type a password for the weather.
     if $from_weather && ! pkcheck --action-id org.nova.time-zone --process $$ >/dev/null 2>&1; then exit 75; fi
-    pkexec "$APPLY" "$zone" || fail "could not set the time zone; try again"
+    nova-as-root "$APPLY" "$zone" || fail "could not set the time zone; try again"
     # The bar's clock shows the new hours now, not at its next minute.
     nova-shell -q nova.clock refresh || true
     ! $from_weather ||

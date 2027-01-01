@@ -10,8 +10,8 @@ setup() {
   setup_scratch
   export NOVA_POWER_SUPPLY="$SCRATCH/power_supply" NOVA_BATTERY_LIMIT_KEPT="$SCRATCH/state/battery-limit" NOVA_SYS_MODULE="$SCRATCH/module"
   mkdir -p "$SCRATCH/bin"
-  # pkexec runs the same script as root; here, as the test.
-  printf '#!/bin/bash\n[[ $1 == /usr/lib/nova/bin/nova-battery-limit ]] && shift && exec "%s" "$@"\n' "$limit" >"$SCRATCH/bin/pkexec"
+  # nova-as-root runs the same script as root; here, as the test.
+  printf '#!/bin/bash\n[[ $1 == /usr/lib/nova/bin/nova-battery-limit ]] && shift && exec "%s" "$@"\n' "$limit" >"$SCRATCH/bin/nova-as-root"
   for name in nova-shell systemctl; do printf '#!/bin/bash\necho "%s $*" >>"$SCRATCH/calls"\n' "$name" >"$SCRATCH/bin/$name"; done
   chmod +x "$SCRATCH/bin"/*
   export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$PATH"

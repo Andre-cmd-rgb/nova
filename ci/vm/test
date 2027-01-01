@@ -21,6 +21,7 @@
   first-hour  a CachyOS with no desktop, and what anybody does first with a new computer (first_hour.py)
   accidents  on a computer in use: the plug pulled in the middle of the installer and
              of an update, a full disk, a shell that cannot start, and back to a snapshot
+  console    Nova's commands on a text console, `nova update` too, and over ssh
   snapshots  back to those from before and after an update, and one made the system again
   screens, places, more
              odd screens, and odd places to live (odd.py)
@@ -34,6 +35,7 @@ import time
 import apps
 import beside as in_turn
 import computer
+import console
 import day
 import first_hour
 import fresh
@@ -364,6 +366,8 @@ def beside(vm, session, name, log_out):
     # A desktop's first start writes its settings, and its second some more.
     other_desktop(vm, session, name, log_out)
     alone = other_desktop(vm, session, name, log_out)
+    # CachyOS has a newer nano by the time Nova comes, with another file in it.
+    vm.run(AGE + "nano; echo >>/usr/share/nano/c.nanorc")
     before, login = vm.state("computer"), vm.login_screen()
     vm.install(picture=False)
     vm.check("the login screen is still the one it was", "" if vm.login_screen() == login else vm.login_screen())
@@ -877,7 +881,8 @@ TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": (
          "update": ("bare", update), "login": ("bare", login.login), "first-hour": ("bare", first_hour.first_hour),
          "morning": ("bare", day.day(day.MORNING)), "evening": ("bare", day.day(day.EVENING)),
          "morning-kde": ("kde", day.day(day.MORNING)), "evening-kde": ("kde", day.day(day.EVENING)),
-         "accidents": ("bare", accidents), "snapshots": ("bare", snapshots), "screens": ("bare", odd.screens), "places": ("bare", odd.places),
+         "accidents": ("bare", accidents), "snapshots": ("bare", snapshots),
+         "console": ("bare", console.console), "screens": ("bare", odd.screens), "places": ("bare", odd.places),
          "more": ("bare", odd.more), "pictures": ("bare", pictures)}
 
 if __name__ == "__main__":

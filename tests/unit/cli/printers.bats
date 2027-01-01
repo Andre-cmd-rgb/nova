@@ -171,10 +171,10 @@ two_printers() {
 }
 
 @test "start: CUPS on now and at each start, for one password" {
-  stub pkexec ''
+  stub nova-as-root ''
   run "$helper" start
   [ "$status" -eq 0 ]
-  [ "$(calls)" = "pkexec [systemctl] [enable] [--now] [cups.socket]" ]
+  [ "$(calls)" = "nova-as-root [systemctl] [enable] [--now] [cups.socket]" ]
 }
 
 @test "follow: CUPS is asked to say what happens, and its signals are followed" {
