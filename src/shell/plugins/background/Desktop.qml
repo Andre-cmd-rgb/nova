@@ -45,8 +45,10 @@ PanelWindow {
 
   // A picture's pixel for each of the screen's. From the screen's size: a
   // window not yet shown has none.
-  readonly property size pixels: Qt.size(Math.round(modelData.width * devicePixelRatio),
-    Math.round(modelData.height * devicePixelRatio))
+  readonly property size pixels: Qt.size(Math.round(room.width * devicePixelRatio),
+    Math.round(room.height * devicePixelRatio))
+  // By itself: the ratio changes as the window goes, when its screen is gone.
+  readonly property size room: Qt.size(modelData.width, modelData.height)
 
   // What is to be drawn is read.
   readonly property bool pictured: String(shown) === "" ? plugin.known

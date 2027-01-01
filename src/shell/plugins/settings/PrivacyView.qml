@@ -86,7 +86,7 @@ Column {
     change(["reset", id], listing)
   }
 
-  SystemClock { id: clock; precision: SystemClock.Minutes }
+  WallClock { id: clock }
 
   Process {
     id: reader

@@ -15,12 +15,25 @@ case ${1:-} in
     ;;
 esac
 
-# The laptop's own LED, and the one wired to its sound chip. A level set here
-# takes it over from the kernel's trigger, which follows the sound card's
-# switch. Not dell-privacy::micmute: setting that one cuts the microphone off.
+# The laptop's own LED, and the one wired to its sound chip. Not
+# dell-privacy::micmute: setting that one cuts the microphone off.
 # NOVA_LEDS_PATH is for the tests.
 leds=${NOVA_LEDS_PATH:-/sys/class/leds}
+
+# Whether <led> shows something else than <level>.
+wrong() {
+  local now
+  read -r now 2>/dev/null <"$leds/$1/brightness" && ((!now == level))
+}
+
+# Writing 0 takes the LED's trigger away for good, in every desktop until the
+# computer restarts. So a light the kernel already set is left alone, and one
+# still lit gets a moment for the kernel to follow the sound card's switch.
 for led in platform::micmute hda::micmute; do
-  [[ -e $leds/$led/brightness ]] || continue
+  wrong "$led" || continue
+  if ((!level)) && grep -qsF '[audio-micmute]' "$leds/$led/trigger"; then
+    sleep 0.3
+    wrong "$led" || continue
+  fi
   brightnessctl --device="$led" set "$level" >/dev/null 2>&1 || true
 done

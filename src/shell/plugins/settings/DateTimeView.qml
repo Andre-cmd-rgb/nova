@@ -59,9 +59,8 @@ Column {
     run(["nova-time", "zone", zone], { zone: zone, city: place.city, country: place.country, automaticZone: false })
   }
 
-  SystemClock {
+  WallClock {
     id: wallClock
-    precision: SystemClock.Minutes
   }
 
   // The clock was set or the zone changed, here or by something else: the

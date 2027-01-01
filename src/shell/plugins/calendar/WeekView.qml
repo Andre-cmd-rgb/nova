@@ -69,6 +69,7 @@ Item {
   // Seven in the morning at the top, its name whole, or, this week, three
   // hours before now.
   function scrollToMorning() {
+    if (!parent) return // closed again before it was shown
     var minutes = days.indexOf(calendar.today) >= 0 ? Math.max(7 * 60, Model.minutesInDay(calendar.now) - 3 * 60) : 7 * 60
     scrollTo(minutes * hourHeight / 60 - Style.space(12))
   }

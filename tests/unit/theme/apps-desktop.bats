@@ -357,6 +357,9 @@ fake_icons() {
   "$desktop/qt" "$theme"
   [ "$(sed -n 1p "$SCRATCH/told")" = '--user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 4 0' ]
   [ "$(grep -c iconChanged "$SCRATCH/told")" = 6 ]
+  # Plasma 6's word for the fonts; notifyChange's own for them is gone.
+  grep -qxF -- '--user emit /KDEPlatformTheme org.kde.KDEPlatformTheme refreshFonts' "$SCRATCH/told"
+  [ "$(grep -c 'notifyChange ii 1 ' "$SCRATCH/told")" = 0 ]
   [ "$(tail -n 1 "$SCRATCH/told")" = '--user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 0 0' ]
 }
 

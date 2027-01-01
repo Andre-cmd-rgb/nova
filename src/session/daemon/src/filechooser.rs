@@ -49,7 +49,7 @@ use nova_sd::json::{self, quote, Json};
 pub const DUTY: &str = "file-chooser";
 
 const NAME: &str = "org.freedesktop.impl.portal.desktop.nova";
-const PATH: &str = "/org/freedesktop/portal/desktop";
+pub const PATH: &str = "/org/freedesktop/portal/desktop";
 const INTERFACE: &str = "org.freedesktop.impl.portal.FileChooser";
 const REQUEST: &str = "org.freedesktop.impl.portal.Request";
 const ACCESS_DENIED: &str = "org.freedesktop.DBus.Error.AccessDenied";

@@ -113,7 +113,7 @@ The rest of this page is made from Nova's own list of keys.
 
 | Keys | What they do |
 |---|---|
-| Print | Screenshot |
+| Print, Selective Screenshot | Screenshot |
 | Shift+Print | Mark up the last screenshot |
 | Alt+Print | Start or stop screen recording |
 | Super+Print | Pick a color |
@@ -124,7 +124,7 @@ The rest of this page is made from Nova's own list of keys.
 
 | Keys | What they do |
 |---|---|
-| Super+Space | Nova menu |
+| Super+Space, Star | Nova menu |
 | Super+Alt+Space | Apps menu |
 | Super+Esc | System menu |
 | Super+Ctrl+O | Toggle menu |
@@ -136,13 +136,13 @@ The rest of this page is made from Nova's own list of keys.
 | Super+, | Dismiss last notification |
 | Super+Shift+, | Dismiss all notifications |
 | Super+Alt+, | Open last notification |
-| Super+Shift+Alt+, | Notifications |
+| Notification Center, Super+Shift+Alt+, | Notifications |
 | Super+Ctrl+, | Do Not Disturb on or off |
 | Super+Ctrl+A | Sound panel |
 | Super+Ctrl+B | Bluetooth panel |
 | Super+Ctrl+W | Network panel |
 | Super+Ctrl+P | Power panel |
-| Super+Ctrl+D | Display panel |
+| Super+Ctrl+D, Display | Display panel |
 | Super+Ctrl+Alt+D | Calendar |
 | Super+Ctrl+Alt+W | Weather |
 | Super+Ctrl+1 … 9 | Panel 1 to 9 on the bar's right |
@@ -173,6 +173,7 @@ The rest of this page is made from Nova's own list of keys.
 | Touchpad | Touchpad on or off |
 | Touchpad On | Touchpad on |
 | Touchpad Off | Touchpad off |
+| Wi-Fi, Airplane Mode | Wi-Fi on or off |
 | Alt+Volume Up Volume Down | Volume up a little, down a little |
 | Alt+Brightness Up Brightness Down | Brightness up a little, down a little |
 | Next, Alt+Play | Next track |

@@ -23,5 +23,5 @@ put "$look/etc/kded6rc" <<<$'[Module-gtkconfig][$i]\nautoload=false'
 tell() { busctl --user emit "$@" 2>/dev/null || true; }
 tell /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 4 0
 for group in {0..5}; do tell /KIconLoader org.kde.KIconLoader iconChanged i "$group"; done
-tell /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 1 0
+tell /KDEPlatformTheme org.kde.KDEPlatformTheme refreshFonts
 tell /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 0 0

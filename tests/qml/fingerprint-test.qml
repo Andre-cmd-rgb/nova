@@ -52,6 +52,7 @@ ShellRoot {
     test.same(["enroll-stage-passed", "enroll-too-fast", "enroll-duplicate", "enroll-unknown-error"].map(word => Fingerprints.heard("Enroll result: " + word)),
       [{ passed: true, hint: "Lift your finger, and touch again" }, { passed: false, hint: "That was too fast: touch again" }, { error: "This finger is added already." }, { error: "The finger could not be added." }],
       "what fprintd-enroll says, in words")
+    test.same([listed + "auth sufficient pam_fprintd.so # chwd-fprintd\ni 9\n", listed + "i 9\n"].map(Fingerprints.sudo), [true, false], "whether sudo takes a finger too, as the system has set it up")
     list.setText(listed)
     page.active = true
     test.when(() => test.words(page).indexOf(none) >= 0, "a reader that does not answer", () => {

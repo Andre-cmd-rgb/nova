@@ -208,6 +208,9 @@ Item {
 
   // ---------------------------------------------------- keyboard light
 
+  // Where the lights are; a test's own folder.
+  property string leds: "/sys/class/leds"
+
   Process {
     command: ["nova-brightness-keyboard", "device"]
     running: true
@@ -218,14 +221,30 @@ Item {
 
   FileView {
     id: keyboardLevel
-    path: keyboard.device !== "" ? "/sys/class/leds/" + keyboard.device + "/brightness" : ""
+    path: keyboard.device !== "" ? root.leds + "/" + keyboard.device + "/brightness" : ""
     blockAllReads: true
   }
 
   FileView {
     id: keyboardMax
-    path: keyboard.device !== "" ? "/sys/class/leds/" + keyboard.device + "/max_brightness" : ""
+    path: keyboard.device !== "" ? root.leds + "/" + keyboard.device + "/max_brightness" : ""
     blockAllReads: true
+  }
+
+  // Many laptops step the light themselves, as Fn and Space on a ThinkPad,
+  // and send no key: the kernel then touches this file, and for nothing else.
+  FileView {
+    path: keyboard.device !== "" ? root.leds + "/" + keyboard.device + "/brightness_hw_changed" : ""
+    preload: false
+    watchChanges: true
+    onFileChanged: root.showKeyboard()
+  }
+
+  function showKeyboard() {
+    if (keyboard.busy()) return
+    keyboardLevel.reload()
+    const level = parseInt(keyboardLevel.text(), 10), max = parseInt(keyboardMax.text(), 10)
+    if (max > 0 && !isNaN(level)) osd({ icon: "keyboard", value: Math.round(level * 100 / max) })
   }
 
   function pressKeyboard(key) {

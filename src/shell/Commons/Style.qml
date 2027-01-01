@@ -66,8 +66,9 @@ QtObject {
 
   readonly property QtObject font: QtObject {
     // `nova font set` writes it there; fontconfig, which everything else asks
-    // for "monospace", is read only once, at the start.
-    readonly property string family: Commons.Color.shellValues["font.family"] || "monospace"
+    // for "monospace", is read only once, at the start, and answers by the
+    // language: in Arabic, a font with other spaces and digits.
+    readonly property string family: Commons.Color.shellValues["font.family"] || "JetBrainsMono Nerd Font"
     readonly property string menuFamily: family
     readonly property int baseSize: style.fontBaseSize
 
