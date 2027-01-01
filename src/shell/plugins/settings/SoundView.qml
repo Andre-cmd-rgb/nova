@@ -102,7 +102,7 @@ Column {
   }
 
   // A node's volume: the slider and its mute.
-  component Volume: Line {
+  component Volume: ListRow {
     id: volume
     property var node: null
     property real most: 1
@@ -143,7 +143,7 @@ Column {
 
   Section {
     visible: !root.answers
-    Line {
+    ListRow {
       label: "Sound is not running"
       Button {
         text: "Restart sound"
@@ -158,7 +158,7 @@ Column {
     title: "OUTPUT"
     visible: root.answers
 
-    Line {
+    ListRow {
       label: "Device"
       visible: root.outputs.length > 0
       Dropdown {
@@ -174,7 +174,7 @@ Column {
       node: root.output
     }
 
-    Line {
+    ListRow {
       label: "Test sound"
       detail: test.failure
       visible: !!root.output
@@ -198,7 +198,7 @@ Column {
     title: "INPUT"
     visible: root.answers
 
-    Line {
+    ListRow {
       label: "Device"
       visible: root.inputs.length > 0
       Dropdown {
@@ -214,7 +214,7 @@ Column {
       node: root.source
     }
 
-    Line {
+    ListRow {
       label: "Level"
       visible: peak.enabled
       Row {

@@ -111,7 +111,8 @@ read_bar() {
 read_lock() {
   of_config --slurpfile nova "$DEFAULTS_FILE" --argjson fingerprint "$(yes_no fingerprint_reader)" '
     (($nova[0].idle // {}) + (.idle | objects // {} | with_entries(select(.value | type == "number")))) as $idle
-    | {seconds: $idle.lock, screenOff: $idle.screenOff, screenOffOnBattery: $idle.screenOffOnBattery, fingerprint: $fingerprint}'
+    | {seconds: $idle.lock, screenOff: $idle.screenOff, screenOffOnBattery: $idle.screenOffOnBattery,
+       sleepOnBattery: $idle.sleepOnBattery, fingerprint: $fingerprint}'
 }
 
 # Asking wakes fprintd and the reader, so a yes is kept for this boot.

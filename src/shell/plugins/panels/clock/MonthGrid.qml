@@ -34,14 +34,14 @@ Row {
       width: Style.space(32)
       height: grid.headHeight
       radius: Style.cornerRadius
-      color: startPointer.containsMouse ? Style.hoverFillFor(grid.ink, Commons.Color.accent) : "transparent"
+      color: startPointer.containsMouse ? Style.hoverFillFor(grid.ink) : "transparent"
 
       Heading {
         anchors.fill: parent
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         text: "W"
-        color: startPointer.containsMouse ? Style.hoverStateColor(grid.ink, Commons.Color.accent) : Commons.Color.quieter(grid.ink, Commons.Color.popups.background, 0.53)
+        color: startPointer.containsMouse ? grid.ink : Commons.Color.quieter(grid.ink, Commons.Color.popups.background, 0.53)
       }
 
       MouseArea {
@@ -142,7 +142,7 @@ Row {
           width: Style.space(4)
           height: width
           radius: width / 2
-          color: Style.selectedStateColor(grid.ink, Commons.Color.accent)
+          color: grid.ink
         }
 
         Accessible.role: Accessible.Button

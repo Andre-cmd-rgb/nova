@@ -34,15 +34,15 @@ Section {
     onChanged: value => { if (value !== "") root.run(["nova-default-" + kind, value], { [kind]: value }) }
   }
 
-  Line {
+  ListRow {
     label: "Web browser"
     Choice { kind: "browser" }
   }
-  Line {
+  ListRow {
     label: "Editor"
     Choice { kind: "editor" }
   }
-  Line {
+  ListRow {
     label: "Terminal"
     Choice { kind: "terminal" }
   }

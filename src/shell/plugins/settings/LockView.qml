@@ -4,8 +4,8 @@ import qs.Ui
 import "../../Commons/IdleTimes.js" as IdleTimes
 
 // Settings' Lock screen: the password and the fingers that open it, when it
-// locks, and when the screen goes dark under the lock. `{"sheet":
-// "password"}` opens it at the password.
+// locks, when the screen goes dark under the lock, and when the computer then
+// sleeps. `{"sheet": "password"}` opens it at the password.
 Column {
   id: root
 
@@ -40,7 +40,7 @@ Column {
   }
 
   Section {
-    Line {
+    ListRow {
       label: "Password"
       detail: saved.running ? "Changed" : ""
       Button {
@@ -84,13 +84,29 @@ Column {
   Section {
     title: "WHEN LOCKED, TURN OFF THE SCREEN AFTER"
     visible: root.battery
-    Line {
+    ListRow {
       label: "Plugged in"
       ScreenOff { key: "screenOff"; side: "plugged-in" }
     }
-    Line {
+    ListRow {
       label: "On battery"
-      ScreenOff { key: "screenOffOnBattery"; side: "battery" }
+      ScreenOff { id: dark; key: "screenOffOnBattery"; side: "battery" }
+    }
+  }
+
+  // It counts from the dark screen, which never comes where that is off.
+  Section {
+    title: "WHEN LOCKED ON BATTERY, SLEEP AFTER"
+    visible: root.battery && dark.seconds > 0
+    ButtonGroup {
+      readonly property int seconds: IdleTimes.seconds(root.info.sleepOnBattery, "sleepOnBattery")
+      options: IdleTimes.choices([5, 15, 30, 60], seconds)
+      value: IdleTimes.chosen(seconds)
+      onChanged: value => root.run(["nova-idle-sleep", value], { sleepOnBattery: value === "never" ? 0 : Number(value) * 60 })
+    }
+    footer: Caption {
+      width: parent.width
+      text: "Counted from when the screen turns off. Caffeine, sound, a shared screen, an app at work or a login over the network keeps the computer awake."
     }
   }
 }

@@ -39,11 +39,6 @@ Panel {
     opened = false
   }
 
-  // As the bar's IPC calls the toggle, and the menu with the field open.
-  function togglePanel() {
-    toggle()
-  }
-
   // ------------------------------------------------------- another place
 
   property bool editing: false

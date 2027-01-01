@@ -26,7 +26,7 @@ case ${1:-} in -h | --help | help) exec "$(dirname "$(readlink -f "$0")")/nova-c
 source nova-shell-config
 
 ZONEINFO=${NOVA_ZONEINFO:-/usr/share/zoneinfo}
-APPLY=${NOVA_TIME_ZONE_APPLY:-/usr/lib/nova/nova-time-zone-apply}
+APPLY=/usr/lib/nova/nova-time-zone-apply
 
 # timedated's own word on each, from `timedatectl show`.
 declare -A shown=()

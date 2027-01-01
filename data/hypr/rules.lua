@@ -64,6 +64,8 @@ nova.window({
   class = "(sublime_text|DesktopEditors|org\\.gnome\\.Nautilus|org\\.kde\\..*)",
   title = "(Open.*Files?|Open [Ff]older.*|Save.*Files?|Save.*As|Save|All Files|.*wants to (open|save).*|[Cc]hoose.*)",
 }, { tag = "+floating-window" })
+-- LibreOffice's file dialogs are its own, and ask for a size that covers the bar.
+nova.window({ class = "(soffice|libreoffice-.*)", title = "(Open|Save As|Save a Copy|Export|Insert Image)" }, { tag = "+floating-window" })
 
 -- Dialogs that size themselves. soffice is LibreOffice's before there is a
 -- document: which columns a table in a text file has.

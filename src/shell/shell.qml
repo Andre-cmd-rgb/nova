@@ -67,11 +67,10 @@ ShellRoot {
 
   // Toggles the panel of the widget at <index> in a bar <section>: a hotkey
   // can mean "the third panel on the right", and keep meaning it when the
-  // bar is rearranged. Answers the id toggled, or "" when no panel is there.
+  // bar is rearranged.
   function togglePanelAt(section, index) {
     var plugin = bar.panelAt(section, index)
     if (plugin) panels.toggle(plugin, "{}")
-    return plugin || ""
   }
 
   // Writes a plugin's settings into its entries in shell.json. True, and
@@ -254,11 +253,6 @@ ShellRoot {
 
     function toggle(plugin: string, payload: string): void {
       nova.toggle(plugin, payload)
-    }
-
-    // The id toggled, or "unknown".
-    function togglePanelAt(section: string, index: string): string {
-      return nova.togglePanelAt(section, index) || "unknown"
     }
 
     // A method of a loaded plugin.

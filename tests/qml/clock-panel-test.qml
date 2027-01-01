@@ -14,35 +14,7 @@ ShellRoot {
   property Item stage: Item {}
   property var clock: null
 
-  property QtObject fakeBar: QtObject {
-    readonly property int thickness: 30
-    readonly property string fontFamily: "monospace"
-    readonly property color foreground: "white"
-    readonly property color background: "black"
-    readonly property color textColour: "white"
-    readonly property color urgent: "red"
-    readonly property bool textFades: false
-    readonly property bool peek: false
-    property var popup: null
-    property var buttons: []
-    property var summoned: []
-    property var ran: []
-    property QtObject tip: QtObject {
-      function ask(button, text) {}
-      function withdraw(button) {}
-    }
-    property QtObject shell: QtObject {
-      function serviceFor(id) { return null }
-      function summon(id, argument) { test.fakeBar.summoned = test.fakeBar.summoned.concat([id]) }
-      function updateEntryInline(id, entry) {}
-    }
-    function listButton(button, on) {}
-    function copiesOf(id) { return [] }
-    function claimPopup(key, open) { popup = open ? key : null }
-    function inWindow(item, window) { return false }
-    function nextPanel(owner, step) { return false }
-    function run(command) { ran = ran.concat([command]) }
-  }
+  property FakeBar fakeBar: FakeBar {}
 
   function check(name, got, want) {
     const same = JSON.stringify(got) === JSON.stringify(want)

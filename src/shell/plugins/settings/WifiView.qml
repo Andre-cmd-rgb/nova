@@ -192,7 +192,7 @@ Column {
 
   // ---- what shows
 
-  component Network: Line {
+  component Network: ListRow {
     id: entry
     required property string modelData
     readonly property var row: root.rows[modelData] || ({})
@@ -276,7 +276,7 @@ Column {
       model: ScriptModel { values: root.others }
       Network {}
     }
-    Line {
+    ListRow {
       visible: root.others.length === 0
       label: root.current.length + root.known.length === 0 ? "Looking for networks…" : "No other network in reach"
     }

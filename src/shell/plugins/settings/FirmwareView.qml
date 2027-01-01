@@ -83,7 +83,7 @@ Section {
       id: row
       required property var modelData
       readonly property bool installing: modelData.status === "installing"
-      Line {
+      ListRow {
         label: row.modelData.name
         detail: row.installing ? "Installing. Leave the computer on and plugged in."
           : row.modelData.status === "installed" ? "Installed " + row.modelData.version
@@ -112,7 +112,7 @@ Section {
       }
     }
   }
-  Line {
+  ListRow {
     visible: root.restart
     label: "Restart to finish"
     detail: "The screen may stay dark for a few minutes."

@@ -2,7 +2,8 @@
 
 # nova-system-sleep and nova-system-logout: a sleep waits for the lock, goes
 # past what apps hold, and stops, saying so, for what logind would refuse it
-# for; a log out says which apps hold the session's end off, with a button that
+# for; one of an unused computer goes past nothing that is at work, and says so
+# to who asked alone; a log out says which apps hold the session's end off, with a button that
 # goes on anyway.
 
 load ../test_helper
@@ -86,6 +87,96 @@ systemctl sleep" ]
   [ "$status" -eq 1 ]
   grep -qx "nova-notification-send -u critical -g 󰒲 -- The computer will not sleep yet Text &lt;Editor>: Unsaved &amp; open" "$CALLS"
   fails grep -q systemctl "$CALLS"
+}
+
+# An unused computer: nothing at work, until a test says otherwise.
+unused() {
+  stub nova-caffeine 'exit 1'
+  stub loginctl 'case $1 in
+    list-sessions) echo "[{\"session\":\"2\"},{\"session\":\"c7\"}]" ;;
+    show-session) printf "Remote=no\nState=active\n\nRemote=%s\nState=%s\n" "$(cat "$SCRATCH/remote" 2>/dev/null || echo no)" "$(cat "$SCRATCH/state" 2>/dev/null || echo active)" ;;
+  esac'
+  stub pw-dump 'cat "$SCRATCH/devices"'
+  device Audio/Sink suspended
+  stub systemctl '[[ $* != *is-active* ]] || [[ -e $SCRATCH/updating ]]'
+}
+
+device() { # class state
+  echo '[{"id":0,"info":null},{"id":1,"info":{"state":"running","props":{}}},{"id":2,"info":{"state":"'"$2"'","props":{"media.class":"'"$1"'"}}}]' >"$SCRATCH/devices"
+}
+
+awake_for() { # what it says: it does not sleep, and nothing comes up
+  : >"$CALLS"
+  run bin nova-system-sleep unused
+  [ "$status" -eq 1 ]
+  [ "$output" = "$1" ]
+  fails grep -qE "^(systemctl sleep|nova-notification-send|nova-system-sleep-lock)" "$CALLS"
+}
+
+asleep() {
+  : >"$CALLS"
+  run bin nova-system-sleep unused
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(tail -n 1 "$CALLS")" = "systemctl sleep" ]
+}
+
+@test "an unused computer sleeps, locked first, when nothing is at work" {
+  unused
+  asleep
+  grep -qx "nova-system-sleep-lock 20" "$CALLS"
+  # Locks that only delay, and Nova's own on the lid.
+  echo '{"type":"a(ssssuu)","data":[[["sleep","Nova","Locking the screen first","delay",1000,1],["handle-lid-switch","Nova","Its own lid","block",1000,1]]]}' >"$SCRATCH/inhibitors"
+  asleep
+  # PipeWire, logind's list and the like not there.
+  rm "$SCRATCH/devices" "$SCRATCH/inhibitors"
+  stub loginctl 'exit 1'
+  asleep
+}
+
+@test "an unused computer stays awake for Caffeine, for a lock on sleep or idle, and for what apps asked of Nova" {
+  unused
+  stub nova-caffeine '[[ $1 == armed ]]'
+  awake_for "Caffeine"
+  stub nova-caffeine 'exit 1'
+  # The user's own weak lock too, which a sleep they ask for goes past.
+  echo '{"type":"a(ssssuu)","data":[[["sleep","An editor","Agents are working","block",1000,1],["idle:handle-lid-switch","A <b>film</b>","Playing","block-weak",'"$UID"',2]]]}' >"$SCRATCH/inhibitors"
+  awake_for $'An editor: Agents are working\nA <b>film</b>: Playing'
+  echo '{"type":"a(ssssuu)","data":[[]]}' >"$SCRATCH/inhibitors"
+  printf 'logout\tText Editor\tUnsaved\nsuspend\tFiles\tCopying files\nidle\tVideos\tPlaying\n' >"$XDG_RUNTIME_DIR/nova/session-inhibitors"
+  printf 'Videos\tPlaying\n' >"$XDG_RUNTIME_DIR/nova/idle-inhibitors"
+  awake_for $'Files: Copying files\nVideos: Playing'
+  rm "$XDG_RUNTIME_DIR/nova/"*-inhibitors
+  asleep
+}
+
+@test "an unused computer stays awake for an update, somebody logged in over the network, and a device in use" {
+  unused
+  touch "$SCRATCH/updating"
+  awake_for "nova update"
+  rm "$SCRATCH/updating"
+
+  echo yes >"$SCRATCH/remote"
+  awake_for "somebody logged in over the network"
+  # Logged out again, with something left running.
+  echo closing >"$SCRATCH/state"
+  asleep
+
+  local class
+  for class in Audio/Sink Audio/Source Video/Source; do
+    device "$class" running
+    awake_for "sound, a microphone, a camera or a shared screen"
+  done
+  device Audio/Sink idle
+  asleep
+}
+
+@test "an unused computer whose screen is not locked stays awake, and nothing comes up" {
+  unused
+  stub nova-system-sleep-lock 'exit 1'
+  run bin nova-system-sleep unused
+  [ "$status" -eq 1 ]
+  fails grep -qE "^(systemctl sleep|nova-notification-send)" "$CALLS"
 }
 
 @test "nothing holding the session's end off, log out closes the windows" {

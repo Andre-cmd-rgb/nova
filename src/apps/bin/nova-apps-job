@@ -214,6 +214,8 @@ case $kind:$action in
   flathub:*) flathub ;;
   repo:setup)
     apply setup
+    # Flatpak is there now, and its apps are to find the theme.
+    nova-theme-apply gtk >>"$LOG" 2>&1 || true
     say running -1 "Fetching the list of apps"
     # Without Flathub there is still Arch's.
     { nova-apps-refresh --force || nova-apps-catalog; } >>"$LOG" 2>&1 || true

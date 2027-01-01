@@ -18,7 +18,7 @@ server=${NOVA_PRINTERS_SERVER:-ipp://%2Frun%2Fcups%2Fcups.sock/}
 NOVA_REQUESTER=$(id -un)
 export NOVA_REQUESTER
 cups_files=${NOVA_PRINTERS_CUPS_FILES:-/etc/cups/cups-files.conf}
-test_page=${NOVA_PRINTERS_TESTPAGE:-/usr/share/cups/data/testprint}
+test_page=/usr/share/cups/data/testprint
 
 die() {
   echo "nova-printers: $*" >&2

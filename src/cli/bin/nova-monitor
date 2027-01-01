@@ -34,7 +34,7 @@ KEY_MIRROR=$STATE_DIR/toggles/hypr/internal-monitor-mirror.lua
 ARRANGEMENTS=$STATE_DIR/display-arrangements.json
 ARRANGEMENTS_KEPT=16
 PENDING=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/monitors-pending.json
-REVERT_AFTER=${NOVA_MONITOR_REVERT_AFTER:-15}
+REVERT_AFTER=15
 SELF=$(realpath -- "${BASH_SOURCE[0]}")
 
 die() {

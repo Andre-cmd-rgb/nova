@@ -58,7 +58,7 @@ Section {
 
   Repeater {
     model: root.enrolled
-    Line {
+    ListRow {
       id: row
       required property string modelData
       label: Fingerprints.label(modelData)
@@ -72,7 +72,7 @@ Section {
       }
     }
   }
-  Line {
+  ListRow {
     label: root.enrolled.length > 0 ? "Another finger" : "Unlock with your fingerprint"
     detail: root.enrolled.length > 0 ? "" : root.sudo ? "The lock screen and sudo: installing still asks for the password"
       : "The lock screen alone: installing and sudo still ask for the password"

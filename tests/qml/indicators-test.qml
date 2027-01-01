@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import "lib"
 import "plugins/bar/widgets"
 
 // The four switches beside the clock, on a fake bar whose services are plain
@@ -27,22 +28,10 @@ ShellRoot {
     "nova.indicators": recorder, "nova.nightlight": nightLight, "nova.notifications": notifications, "nova.idle": idle
   })
 
-  property QtObject fakeBar: QtObject {
-    readonly property int thickness: 30
-    readonly property string fontFamily: "monospace"
-    readonly property color textColour: "white"
-    readonly property color urgent: "red"
-    readonly property bool textFades: false
-    property QtObject tip: QtObject {
-      function ask(button, text) {}
-      function withdraw(button) {}
-    }
-    property var shell: ({ serviceFor: id => test.services[id] ?? null })
-    function listButton(button, on) {}
+  property FakeBar fakeBar: FakeBar {
+    services: test.services
     property bool pointed: false
-    property var ran: []
     function peeks(widget) { return pointed }
-    function run(command) { ran = ran.concat([command]) }
   }
 
   property Item widget: Indicators {
