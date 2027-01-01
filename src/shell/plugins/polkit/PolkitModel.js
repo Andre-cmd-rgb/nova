@@ -12,7 +12,7 @@ function purpose(message) {
     const [action, name, ...extras] = app[1].split(" ")
     const verb = { install: "Install ", remove: "Remove " }[action]
     if (verb && name)
-      return verb + name + (extras.length ? ", with " + extras.join(", ") : "") + "."
+      return verb + name + (extras.length ? ", with " + extras.join(", ").replace(/, (?=[^,]*$)/, " and ") : "") + "."
     if (action === "setup")
       return "Set up the App Center, with Flatpak and the list of apps."
   }

@@ -109,7 +109,7 @@ ShellRoot {
   }
 
   function behindTheLock() {
-    check(app("install gimp") === "Install gimp." && app("install gimp gimp-help mypaint") === "Install gimp, with gimp-help, mypaint."
+    check(app("install gimp") === "Install gimp." && app("install gimp gimp-help mypaint") === "Install gimp, with gimp-help and mypaint."
       && app("remove gimp gimp-help") === "Remove gimp, with gimp-help.", "an app's package is named, with what goes along")
     check(app("setup") === "Set up the App Center, with Flatpak and the list of apps.", "and the App Center's own set-up")
     check(app("install <b>gimp</b>").includes("nova-apps-apply install <b>gimp</b>"), "what is no package is shown as it was asked")

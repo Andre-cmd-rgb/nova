@@ -78,7 +78,7 @@ PageScroll {
     }
     Caption {
       width: parent.width
-      text: page.aur ? page.updates.aur.join(", ") + ". After the system, built on this computer." : ""
+      text: page.aur ? Model.allText(page.updates.aur) + ". After the system, built on this computer." : ""
     }
     // As in Settings.
     Button {
