@@ -1,3 +1,6 @@
+// warns: Failed to create wl_display
+// warns: The active compositor does not support hyprland_global_shortcuts_v1.
+// warns: GlobalShortcut will not work.
 import QtQuick
 import Quickshell
 import Quickshell.Networking
