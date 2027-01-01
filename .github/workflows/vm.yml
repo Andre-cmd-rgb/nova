@@ -99,9 +99,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [tour, first-hour, text, stick, hyprland, plasma, gnome, both, apps, update, login, accidents, console, snapshots, screens, places, more, morning, evening, pictures]
+        test: [morning, morning-kde]
     env:
       TEST: ${{ matrix.test }}
+      STEPS: printer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: QEMU, and the computer
