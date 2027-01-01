@@ -36,20 +36,13 @@ function object(text) {
   }
 }
 
-// nova-apps-catalog's list, with an index by ID and what a search looks at;
-// null when it is none.
+// nova-apps-catalog's list, with an index by ID; null when it is none.
 function readCatalog(text) {
   var catalog = object(text)
   if (!catalog || !Array.isArray(catalog.apps)) return null
   catalog.byId = Object.create(null)
   catalog.apps.forEach(function (app) {
     catalog.byId[app.id] = app
-    app.words = {
-      name: String(app.name || "").toLowerCase(),
-      keywords: " " + String(app.keywords || "").toLowerCase(),
-      summary: String(app.summary || "").toLowerCase(),
-      id: String(app.id || "").toLowerCase()
-    }
   })
   return catalog
 }
@@ -130,39 +123,96 @@ function inCategory(apps, category) {
   }))
 }
 
-// How well an app matches one word: its name, the start of a word in it, a
-// keyword, its summary, its ID.
-function wordScore(app, word) {
-  var words = app.words
-  if (words.name === word) return 100
-  if (words.name.indexOf(word) === 0) return 80
-  if (words.name.indexOf(" " + word) >= 0) return 60
-  if (words.keywords.indexOf(" " + word) >= 0) return 40
-  if (words.summary.indexOf(word) >= 0) return 20
-  return words.id.indexOf(word) >= 0 ? 10 : 0
+// A text's words as a search compares them, a space before each: no capitals,
+// accents, apostrophes or signs ("KDE-Connect" is " kde connect"), but the
+// ones of C++ and C#.
+function plain(text) {
+  var said = String(text || "").toLowerCase().replace(/['’]/g, "")
+  if (/[^\x00-\x7f]/.test(said)) said = said.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  return (" " + said).replace(/[^a-z0-9+#\u0080-\uffff]+/g, " ").replace(/ $/, "")
 }
 
-// The apps every word matches, best first. A quarter of an app's rank counts
-// too: one of the front page's comes before one with the word for a name.
-function search(apps, query, limit) {
-  var words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return []
-  var found = []
-  ;(apps || []).forEach(function (app) {
-    var total = 0
-    for (var i = 0; i < words.length; i++) {
-      var score = wordScore(app, words[i])
-      if (score === 0) return
-      total += score
+// What a search looks at in an app, made the first time it is asked for.
+function wordsOf(app) {
+  if (!app.words) app.words = { name: plain(app.name), keywords: plain(app.keywords), rest: plain(app.summary) + plain(app.id) }
+  return app.words
+}
+
+// How well an app matches one word: its name, the start of a word in it, a
+// keyword, a part of its name, its summary or ID, a part of any.
+function wordScore(app, word) {
+  var words = wordsOf(app)
+  var start = " " + word
+  if (words.name === start) return 100
+  if (words.name.indexOf(start) === 0) return 80
+  if (words.name.indexOf(start) > 0) return 60
+  if (words.keywords.indexOf(start) >= 0) return 40
+  if (words.name.indexOf(word) >= 0) return 30
+  if (words.rest.indexOf(start) >= 0) return 20
+  return words.rest.indexOf(word) >= 0 || words.keywords.indexOf(word) >= 0 ? 10 : 0
+}
+
+// Whether <word> is <meant> with no more than <most> slips of the finger: a
+// letter too many, too few, wrong, or two the wrong way round.
+function slipped(word, meant, most) {
+  if (word[0] !== meant[0] || Math.abs(word.length - meant.length) > most) return false
+  var before = []
+  var last = []
+  for (var j = 0; j <= meant.length; j++) last.push(j)
+  for (var i = 1; i <= word.length; i++) {
+    var row = [i]
+    for (j = 1; j <= meant.length; j++) {
+      var least = Math.min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (word[i - 1] === meant[j - 1] ? 0 : 1))
+      if (i > 1 && j > 1 && word[i - 1] === meant[j - 2] && word[i - 2] === meant[j - 1]) least = Math.min(least, before[j - 2] + 1)
+      row.push(least)
     }
-    found.push({ app: app, order: total + Math.floor((app.rank || 0) / 4) })
-  })
-  found.sort(function (a, b) { return b.order - a.order || byName(a.app, b.app) })
-  return found.slice(0, limit || 60).map(function (f) { return f.app })
+    before = last
+    last = row
+  }
+  return last[meant.length] <= most
+}
+
+// As wordScore, for a word that may be mistyped; a short one is not guessed.
+function closeScore(app, word) {
+  var score = wordScore(app, word)
+  if (score > 0 || word.length < 5) return score
+  var near = function (text) {
+    return text.split(" ").some(function (meant) { return slipped(word, meant, word.length < 8 ? 1 : 2) })
+  }
+  return near(wordsOf(app).name) ? 60 : near(wordsOf(app).keywords) ? 40 : 0
+}
+
+// { apps, close }: the apps every word matches, best first; when there are
+// none, and then <close>, the ones it may have been mistyped for. An app's
+// rank counts for less the worse it matches: one of the front page's comes
+// before one with the word for a name, but not for a few letters in it.
+function search(apps, query, limit) {
+  var words = plain(query).split(" ").filter(Boolean)
+  var whole = " " + words.join("")
+  var by = function (score) {
+    var found = []
+    if (words.length > 0) (apps || []).forEach(function (app) {
+      var scores = words.map(function (word) { return score(app, word) })
+      var least = Math.min.apply(null, scores)
+      if (least === 0) {
+        // "libre office", "superproductivity"
+        if ((" " + wordsOf(app).name.replace(/ /g, "")).indexOf(whole) !== 0) return
+        scores = [least = 70]
+      }
+      var total = scores.reduce(function (sum, score) { return sum + score }, 0)
+      found.push({ app: app, order: total + Math.min(Math.floor((app.rank || 0) / 4), 4 * least) })
+    })
+    found.sort(function (a, b) { return b.order - a.order || byName(a.app, b.app) })
+    return found.slice(0, limit || 60).map(function (f) { return f.app })
+  }
+  var found = by(wordScore)
+  return found.length > 0 ? { apps: found, close: false } : { apps: by(closeScore), close: true }
 }
 
 function byName(a, b) {
-  return a.words.name < b.words.name ? -1 : a.words.name > b.words.name ? 1 : 0
+  var one = wordsOf(a).name
+  var other = wordsOf(b).name
+  return one < other ? -1 : one > other ? 1 : 0
 }
 
 // The app a word names: its ID or its desktop entry, with or without
@@ -175,7 +225,7 @@ function find(catalog, word) {
   for (var i = 0; i < catalog.apps.length; i++) {
     var app = catalog.apps[i]
     if (bare(app.id) === wanted || bare(app.desktop) === wanted) return app
-    if (!named && app.words.name === wanted) named = app
+    if (!named && String(app.name).toLowerCase() === wanted) named = app
   }
   return named
 }

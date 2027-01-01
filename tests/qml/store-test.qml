@@ -47,9 +47,22 @@ ShellRoot {
     same(names(Model.picks(apps, "browser")), "Google Chrome", "the browsers, for whoever has none")
     same([0, 1, 2, 3].map(day => names(Model.spotlight(apps, day, 2))), ["Inkscape,GIMP", "Krita,Inkscape", "GIMP,Krita", "Inkscape,GIMP"], "the large cards: others each day, each in its turn")
     same(names(Model.spotlight(apps, 5, 4)), "Krita,Inkscape,GIMP", "never one twice")
-    same(names(Model.search(apps, "paint")), "GIMP,Paint,Krita", "a search: a known app with the word for a keyword before an unknown one named it")
-    check(names(Model.search(apps, "image edit")) === "GIMP" && Model.search(apps, "image vector").length === 0, "every word must match")
-    check(Model.search(apps, "  ").length === 0 && Model.search(apps, "a", 2).length === 2, "no words find nothing; a limit")
+    var found = (query, limit) => Model.search(apps, query, limit).apps
+    same(names(found("paint")), "GIMP,Paint,Krita", "a search: a known app with the word for a keyword before an unknown one named it")
+    check(names(found("image edit")) === "GIMP" && found("image vector").length === 0, "every word must match")
+    check(found("  ").length === 0 && found("a", 2).length === 2, "no words find nothing; a limit")
+    var more = Model.readCatalog(JSON.stringify({ apps: [
+      { id: "fr.handbrake.ghb", name: "HandBrake", summary: "Video transcoder", sources: [], rank: 1000 },
+      { id: "org.codeberg.Coder", name: "Code Notes", summary: "Write down code", sources: [], rank: 20 },
+      { id: "org.kde.kdeconnect", name: "KDE Connect", summary: "Join your devices", sources: [], rank: 30 },
+      { id: "org.libreoffice.LibreOffice", name: "LibreOffice", summary: "Write, calculate and present", sources: [], rank: 1000 },
+      { id: "org.labyrinth.Labbe", name: "L’Abbaye des Énigmes", summary: "An old puzzle", sources: [], rank: 20 }
+    ] })).apps
+    var lookFor = query => { var said = Model.search(more, query); return names(said.apps) + (said.close && said.apps.length > 0 ? "?" : "") }
+    same(["code", "kde-connect", "libre office", "labbaye des enigmes", "libreofice", "handbarke", "conect"].map(lookFor),
+      ["Code Notes,HandBrake", "KDE Connect", "LibreOffice", "L’Abbaye des Énigmes", "LibreOffice?", "HandBrake?", "KDE Connect?"],
+      "a name's word before letters in a summary, whatever signs, spaces and accents are typed, and a slip of the finger")
+    same([names(Model.search(apps, "chorme").apps), names(Model.search(apps, "photoshpo").apps), found("blah").length, found("gmp").length], ["Google Chrome", "GIMP", 0, 0], "mistyped, by name or keyword; nothing is guessed from little")
     check(["appstream://org.gimp.GIMP", "org.gimp.GIMP.desktop", "gimp", "GIMP"].every(word => Model.find(catalog, word) === gimp), "an app by a link, its ID, its entry or its name")
     check(["nothing", "constructor", "__proto__", ""].every(word => Model.find(catalog, word) === null), "a word that names none")
 

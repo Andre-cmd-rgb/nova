@@ -226,7 +226,7 @@ StoreData {
           // Return opens the first app found; Down goes into the page.
           onAccepted: {
             root.searched = root.query.trim()
-            var found = Model.search(root.apps, root.searched, 1)
+            var found = Model.search(root.apps, root.searched, 1).apps
             if (found.length > 0) root.show(found[0])
           }
           Keys.onDownPressed: root.focusPage()

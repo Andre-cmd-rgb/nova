@@ -17,8 +17,9 @@ AppGrid {
   readonly property var found: Model.search(store.apps, words, 60)
 
   title: "Results for “" + words + "”"
-  note: found.length === 0 ? "No app is called that, or says it in its summary." : ""
-  model: found
+  note: found.apps.length === 0 ? "No app is called that, or says it in its summary."
+    : found.close ? "No app is called that. These are close to it." : ""
+  model: found.apps
   onWordsChanged: {
     aur = null
     aurFailure = ""
