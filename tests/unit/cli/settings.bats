@@ -7,7 +7,7 @@ setup() {
   export HOME="$SCRATCH/home" XDG_RUNTIME_DIR="$SCRATCH/run"
   export NOVA_PATH="$SCRATCH/share" NOVA_POWER_SUPPLY="$SCRATCH/power_supply" NOVA_DMI_PATH="$SCRATCH/dmi"
   export NOVA_RFKILL_PATH="$SCRATCH/rfkill" NOVA_PROC="$SCRATCH/proc" NOVA_OS_RELEASE="$SCRATCH/os-release"
-  export NOVA_PACMAN_LOG="$SCRATCH/pacman.log"
+  export NOVA_PACMAN_LOG="$SCRATCH/pacman.log" NOVA_PCI_PATH="$SCRATCH/pci"
   mkdir -p "$HOME/.config/nova" "$XDG_RUNTIME_DIR" "$NOVA_PATH/default" "$NOVA_PATH/shell/plugins/settings" "$NOVA_POWER_SUPPLY" \
     "$NOVA_DMI_PATH" "$NOVA_PROC/sys/kernel" "$SCRATCH/bin" "$SCRATCH/sys"
   printf 'model name\t: Example(R) Chip(TM) CPU @ 2.0GHz\nmodel name\t: Example(R) Chip(TM) CPU @ 2.0GHz\n' >"$NOVA_PROC/cpuinfo"
@@ -21,7 +21,7 @@ setup() {
   # Only the tools the commands need, so that nothing this computer has
   # (browsers, a real nova) is in the answers.
   local tool
-  for tool in bash cat jq sed awk grep df find uname sort head tail cut tr mkdir mv mktemp dirname readlink rm env timeout; do
+  for tool in bash cat jq sed awk grep df find uname sort head tail cut tr mkdir mv mktemp dirname readlink rm env timeout tac; do
     ln -s "$(command -v "$tool")" "$SCRATCH/sys/$tool"
   done
   for tool in nova-settings nova-idle-lock nova-idle-screen-off nova-shell-config nova-hw-battery nova-hyprland-toggle-enabled \
@@ -100,6 +100,11 @@ battery() { # <name>
   stub nova-monitor 'exec sleep 30'
   ln -s "$(command -v sleep)" "$SCRATCH/sys/sleep"
   [ "$(why displays)" = "the displays: nova-monitor took too long" ]
+  stub fprintd-enroll
+  stub busctl 'exec sleep 30'
+  SECONDS=0
+  [ "$(state lock .fingerprint)" = false ]
+  [ "$SECONDS" -lt 10 ]
 }
 
 @test "state: displays, keyboard, time and locale are their commands' own answers" {
@@ -255,12 +260,22 @@ battery() { # <name>
 
 @test "state: About's versions, processor, graphics and memory" {
   stub pacman '[[ $1 == -Q ]] && printf "nova 2.0.0rc.1-1\nhyprland 1:0.57.2-3.1\n"; exit 1'
-  stub lspci 'cat <<LIST
-00:02.0 "VGA compatible controller" "Intel Corporation" "TigerLake-H GT1 [UHD Graphics]" -r01 "Lenovo" "Device 22e4"
-01:00.0 "3D controller" "NVIDIA Corporation" "TU117GLM [T1200 Laptop GPU]" -ra1 "Lenovo" "Device 22e4"
-03:00.0 "VGA compatible controller" "Advanced Micro Devices, Inc. [AMD/ATI]" "Phoenix1 [Radeon 780M]" -rdd "Lenovo" "Device 50d0"
-00:1f.3 "Audio device" "Intel Corporation" "Tiger Lake-H HD Audio Controller" -r11 "Lenovo" "Device 22e4"
-LIST'
+  card() { # <address> <class>
+    mkdir -p "$NOVA_PCI_PATH/$1"
+    echo "$2" >"$NOVA_PCI_PATH/$1/class"
+  }
+  card 0000:00:02.0 0x030000
+  card 0000:00:1f.3 0x040380
+  card 0000:01:00.0 0x030200
+  card 0000:03:00.0 0x038000
+  stub udevadm 'case ${*: -1} in
+    */0000:00:02.0) vendor="Intel Corporation" model="TigerLake-H GT1 [UHD Graphics]" ;;
+    */0000:01:00.0) vendor="NVIDIA Corporation" model="TU117GLM [T1200 Laptop GPU]" ;;
+    */0000:03:00.0) vendor="Advanced Micro Devices, Inc. [AMD/ATI]" model="Phoenix1 [Radeon 780M]" ;;
+    *) vendor="Intel Corporation" model="Tiger Lake-H HD Audio Controller" ;;
+  esac
+  printf "PCI_CLASS=30000\nID_VENDOR_FROM_DATABASE=%s\nID_MODEL_FROM_DATABASE=%s\n" "$vendor" "$model"'
+  stub lspci 'echo "a card asleep was woken" >"$HOME/woken"'
   cat >"$NOVA_PACMAN_LOG" <<'LOG'
 [2026-11-01T10:00:00+0100] [PACMAN] starting full system upgrade
 [2026-12-30T10:00:00+0100] [PACMAN] starting full system upgrade
@@ -269,6 +284,7 @@ LOG
   [ "$(state about '[.version, .packages, .system, .updated]')" = '["2.0.0rc.1",{"hyprland":"0.57.2"},"CachyOS","2026-12-30"]' ]
   [ "$(state about '[.cpu, .memory, .hostname]')" = '["Example Chip",1048576,"sundial"]' ]
   [ "$(state about .gpu)" = '["Intel UHD Graphics","NVIDIA T1200 Laptop GPU","AMD Radeon 780M"]' ]
+  [ ! -e "$HOME/woken" ]
 }
 
 # ---- opening
