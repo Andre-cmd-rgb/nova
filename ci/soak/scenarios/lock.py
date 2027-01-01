@@ -1,10 +1,11 @@
 """The lock: once the compositor says it holds, no frame of any screen shows
 the desktop until the right password is given."""
 import os
+import re
 import signal
 import time
 
-from desktop import CORES, NAME, PASSWORD, Broken, Eye, run, wait
+from desktop import CORES, NAME, PASSWORD, Broken, Eye, gdb, processes, read, run, wait
 
 from . import ONLY, SCALES, SIZES, cable_back, magenta, one_screen, paint, plug, scenario, there, unplug, unplug_all
 from .screens import GONE
@@ -47,8 +48,20 @@ def unlock(desk, trial, wrong_before=False):
             trial.check(attempt == 0, "the right password had to be typed again" + (" after a wrong one" if wrong_before else ""))
             return
         trial.picture(desk, "still-locked")
+        trial.note(f"still locked after a right password: {checks(desk)}")
         desk.key("Escape")
     raise Broken(f"the right password does not open the lock: {desk.lock_state()}")
+
+
+def checks(desk):
+    """Where the process is that checks a password for the shell, a child of it."""
+    lines, told = processes(), []
+    parents = {int(pid): int(above) for pid, above in (line.split() for line in run("ps", "-eo", "pid=,ppid=").stdout.splitlines())}
+    for pid, above in parents.items():
+        if above == desk.shell() and lines.get(pid) == lines.get(above):
+            told += [f"{pid} checks:", *re.findall(r"^#.{,140}", gdb("-p", pid, "-ex", "bt 16"), re.M)]
+            told += [f"it waits for {read(f'/proc/{child}/cmdline')} in {read(f'/proc/{child}/wchan')}" for child, mother in parents.items() if mother == pid]
+    return "\n       ".join(told) or "no process checks it"
 
 
 def judge(trial, eye):
@@ -104,6 +117,25 @@ def again(desk, trial):
         unlock(desk, trial, turn % 4 == 1)
     judge(trial, eye)
     window.terminate()
+
+
+@scenario("the right password, typed while a wrong one is checked")
+def hurry(desk, trial):
+    """PAM takes two seconds to turn one down: what is typed meanwhile counts."""
+    for turn in trial.rounds(8, 120):
+        lock(desk)
+        desk.type("wrong")
+        time.sleep(0.2 + turn % 4 * 0.4)
+        desk.type(PASSWORD)
+        began = time.monotonic()
+        if not wait(lambda: not held(desk), 8):
+            trial.check(False, "the right password, typed while a wrong one is checked, does not open the lock")
+            trial.note(f"still locked: {checks(desk)}")
+            trial.picture(desk, "still-locked")
+            wait(lambda: desk.type(PASSWORD) or wait(lambda: not held(desk), 3), 60)
+            trial.note(f"open after {time.monotonic() - began:.0f} s")
+        run("faillock", "--user", NAME, "--reset")
+        time.sleep(0.5)
 
 
 @scenario("screens plugged in and out while locked", allow=GONE)
