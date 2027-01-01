@@ -48,6 +48,11 @@ Item {
   onConnectivityChanged: Qt.callLater(checkPortal)
   Component.onCompleted: Qt.callLater(checkPortal)
 
+  property WifiKey wifiKey: WifiKey {
+    networking: root.networking
+    onTold: (glyph, words) => { if (root.shell) root.shell.summon("nova.osd", JSON.stringify({ icon: glyph, message: words })) }
+  }
+
   // NetworkManager looks again only after minutes: behind a portal it is
   // asked each minute, so that a sign-in just made shows. Nobody signs in
   // while the computer is locked or its screens are dark.

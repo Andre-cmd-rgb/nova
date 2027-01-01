@@ -7,6 +7,8 @@ local function shell(name) return hl.dsp.global("nova:" .. name) end
 nova.section("System")
 
 nova.bind("SUPER + SPACE", "Nova menu", shell("menu-root"), { id = "nova-menu", field = "nova-menu" })
+-- The star a ThinkPad has on F12.
+nova.bind("XF86Favorites", "Nova menu", shell("menu-root"), { id = "star-key", field = "nova-menu" })
 -- The Copilot key: the same menu, so it is listed nowhere.
 nova.bind("SUPER + SHIFT + code:201", nil, shell("menu-root"), { field = "nova-menu" })
 nova.bind("SUPER + ALT + SPACE", "Apps menu", shell("menu-apps"), { id = "apps-menu", field = "nova-menu" })
@@ -21,6 +23,7 @@ nova.bind("SUPER + SHIFT + SPACE", "Show or hide the bar", "nova-toggle-bar", { 
 nova.bind("SUPER + comma", "Dismiss last notification", shell("notification-dismiss"), { id = "dismiss-notification" })
 nova.bind("SUPER + SHIFT + comma", "Dismiss all notifications", shell("notification-dismiss-all"), { id = "dismiss-all-notifications" })
 nova.bind("SUPER + ALT + comma", "Open last notification", shell("notification-open"), { id = "open-notification" })
+nova.bind("XF86NotificationCenter", "Notifications", shell("notification-history"), { id = "notification-key" })
 nova.bind("SUPER + SHIFT + ALT + comma", "Notifications", shell("notification-history"), { id = "notification-history" })
 nova.bind("SUPER + CTRL + comma", "Do Not Disturb on or off", "nova-toggle-notification-silencing", { id = "do-not-disturb" })
 
@@ -29,6 +32,7 @@ nova.bind("SUPER + CTRL + B", "Bluetooth panel", shell("panel-bluetooth"), { id 
 nova.bind("SUPER + CTRL + W", "Network panel", shell("panel-network"), { id = "network-panel" })
 nova.bind("SUPER + CTRL + P", "Power panel", shell("panel-power"), { id = "power-panel" })
 nova.bind("SUPER + CTRL + D", "Display panel", shell("panel-monitor"), { id = "display-panel" })
+nova.bind("XF86Display", "Display panel", shell("panel-monitor"), { id = "display-key" })
 -- The bar clock's month card, or the Calendar where the bar has no clock.
 nova.bind("SUPER + CTRL + ALT + D", "Calendar", "nova-calendar card", { id = "calendar" })
 nova.bind("SUPER + CTRL + ALT + W", "Weather", shell("panel-weather"), { id = "weather" })

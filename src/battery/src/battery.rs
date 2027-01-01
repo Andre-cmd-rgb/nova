@@ -134,7 +134,7 @@ pub fn read(supply: &Path) -> Option<Battery> {
             && number(dir, "online") == Some(1)
     });
     let any = |word: &str| words.iter().any(|w| w == word);
-    let state = if any("Charging") {
+    let mut state = if any("Charging") {
         State::Charging
     } else if any("Discharging") || any("Unknown") && !plugged {
         // Some firmware has no word for a battery nearly empty.
@@ -170,9 +170,11 @@ pub fn read(supply: &Path) -> Option<Battery> {
     };
     let mut percent = gauge.unwrap_or((energy * 100 + full / 2) / full);
     // A charger fills a battery and lets it rest until it has lost a few
-    // percent: full, to a person, as on the bar (ChargeRule.js).
-    if state == State::Full && plugged && limit.is_none() && !long_life && percent >= 95 {
-        percent = 100;
+    // percent: full, to a person, as on the bar (ChargeRule.js). Some firmware
+    // calls that rest "Not charging".
+    let resting = matches!(state, State::Full | State::Waiting);
+    if resting && plugged && limit.is_none() && !long_life && percent >= 95 {
+        (state, percent) = (State::Full, 100);
     }
     Some(Battery {
         state,
@@ -325,6 +327,9 @@ pub mod tests {
         );
         let b = read(&root).unwrap();
         assert_eq!((b.percent, b.limit, b.held()), (100, None, false));
+        supply(&root, "BAT0", "status=Not charging");
+        let b = read(&root).unwrap();
+        assert_eq!((b.state, b.percent, b.held()), (State::Full, 100, false));
         supply(
             &root,
             "BAT0",
