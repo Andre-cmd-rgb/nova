@@ -15,42 +15,37 @@ ShellRoot {
   id: test
 
   readonly property int down: 15
-  readonly property string picture: "/tmp/nova-shots/look/words.ppm"
+  readonly property string picture: Quickshell.env("HOME") + "/words.ppm"
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
   Waiter { id: waiter; seconds: 10 }
-
-  component Words: Repeater {
-    id: many
-    property int from: 0
-    model: 4 * test.down
-    Text {
-      required property int index
-      readonly property int column: index % 4 + many.from
-      readonly property int line: Math.floor(index / 4)
-      x: (column * 157 + line + index % 4 / 4) / 1.25
-      y: (line * 47 + index % 4 / 4) / 1.25
-      text: "Set Hours"
-      color: "white"
-      font.family: Style.font.family
-      font.pixelSize: Style.font.title
-    }
-  }
 
   FloatingWindow {
     id: window
     contentItem { x: Style.nudge; y: Style.nudge }
     color: "black"
 
-    Words { id: words }
-    // TEMPORARY: as they are without the nudge.
-    Item { x: -Style.nudge; y: -Style.nudge; Words { from: 4 } }
+    Repeater {
+      id: words
+      model: 4 * test.down
+      Text {
+        required property int index
+        readonly property int column: index % 4
+        readonly property int line: Math.floor(index / 4)
+        x: (column * 157 + line + column / 4) / 1.25
+        y: (line * 47 + column / 4) / 1.25
+        text: "Set Hours"
+        color: "white"
+        font.family: Style.font.family
+        font.pixelSize: Style.font.title
+      }
+    }
   }
 
   Process {
     id: camera
-    command: ["sh", "-c", 'mkdir -p "${1%/*}"; sleep 0.5; exec grim -t ppm "$1"', "sh", test.picture]
+    command: ["sh", "-c", 'sleep 0.5; exec grim -t ppm "$1"', "sh", test.picture]
     onExited: code => {
       test.check(code === 0, "the window is pictured")
       pixels.path = test.picture
