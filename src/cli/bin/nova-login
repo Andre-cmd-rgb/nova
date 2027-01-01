@@ -20,6 +20,8 @@ set -euo pipefail
 if ((EUID == 0)); then
   for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done
 fi
+# pkexec keeps the caller's, and root links and runs what is written here.
+umask 022
 
 readonly root=${NOVA_ROOT:-} # a test's
 readonly unit=nova-login.service alias=display-manager.service
