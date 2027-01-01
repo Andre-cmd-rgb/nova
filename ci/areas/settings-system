@@ -35,6 +35,5 @@ tests/qml/region-page-*
 tests/qml/datetime-page-*
 tests/qml/firmware-*
 tests/qml/doctor-*
-tests/qml/system-update-*
 tests/qml/updates-*
 # Gone; here until their removal is in nova2.

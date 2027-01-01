@@ -5,9 +5,7 @@ src/cli/bin/nova-toggle-bar
 src/cli/bin/nova-clock-time
 tests/unit/cli/bar.bats
 tests/unit/cli/clock-time.bats
-tests/unit/shell/indicator-status.bats
 tests/qml/bar-*
-tests/qml/command-widget-*
 tests/qml/indicators-*
 tests/qml/keyboard-layout-*
 tests/qml/mic-light-*

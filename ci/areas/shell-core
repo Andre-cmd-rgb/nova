@@ -25,7 +25,6 @@ tests/unit/cli/sandboxed.bats
 tests/unit/shell/alloc.bats
 tests/unit/shell/file-watch.bats
 tests/unit/shell/failure-text.*
-tests/unit/shell/idle-work.bats
 tests/unit/shell/picture-*
 tests/unit/shell/plugin-readmes.bats
 tests/unit/shell/qml-test-*.bats

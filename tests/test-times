@@ -5,7 +5,6 @@
 1.6 src/power/test/roundtrip.sh
 12.4 tests/qml/app-library-test.qml
 0.0 tests/qml/audio-test.qml
-2.0 tests/qml/bar-ipc-test.qml
 0.0 tests/qml/bar-test.qml
 0.8 tests/qml/bar-tooltip-test.qml
 0.0 tests/qml/bar-widgets-test.qml
@@ -35,7 +34,6 @@
 0.2 tests/qml/clock-hours-test.qml
 0.2 tests/qml/clock-panel-test.qml
 0.0 tests/qml/clock-test.qml
-0.3 tests/qml/command-widget-test.qml
 0.2 tests/qml/datetime-page-test.qml
 1.1 tests/qml/desktop-entries-new-folder-test.qml
 3.1 tests/qml/desktop-entries-symlink-test.qml
@@ -56,7 +54,6 @@
 0.1 tests/qml/image-picker-test.qml
 0.1 tests/qml/indicators-test.qml
 0.8 tests/qml/keyboard-layout-seat-test.qml
-0.0 tests/qml/keyboard-layout-test.qml
 0.0 tests/qml/keyboard-mouse-test.qml
 0.2 tests/qml/keyboard-page-test.qml
 0.0 tests/qml/keys-test.qml
@@ -123,8 +120,6 @@
 3.0 tests/qml/store-window-test.qml
 0.4 tests/qml/style-hyprland-test.qml
 0.4 tests/qml/svg-files-test.qml
-0.5 tests/qml/system-update-offline-test.qml
-0.4 tests/qml/system-update-test.qml
 0.1 tests/qml/tooltip-test.qml
 0.3 tests/qml/touchpad-test.qml
 5.6 tests/qml/tray-menu-test.qml
@@ -219,8 +214,6 @@
 6.6 tests/unit/shell/dictation.bats
 2.3 tests/unit/shell/failure-text.bats
 0.2 tests/unit/shell/file-watch.bats
-3.6 tests/unit/shell/idle-work.bats
-0.7 tests/unit/shell/indicator-status.bats
 108.9 tests/unit/shell/join-enterprise.bats
 0.3 tests/unit/shell/keys.bats
 0.3 tests/unit/shell/locked-keys.bats
