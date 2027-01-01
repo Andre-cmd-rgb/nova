@@ -587,7 +587,7 @@ def full_disk(vm):
     vm.check("a theme can be set again", "" if vm.me("nova theme current").strip() == "rose-pine" else vm.me("nova theme current"))
     vm.log_out()
     vm.log_in()
-    vm.well("after the disk was full")
+    vm.well("after the disk was full", besides="/gvfsd-metadata ")  # a file it has mapped cannot grow
 
 
 def no_shell(vm):
