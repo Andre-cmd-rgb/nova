@@ -1,99 +1,94 @@
 .pragma library
+.import "Ago.js" as Ago
 
-// Settings → Privacy's rows, from what `nova-privacy --json` says, apart from
-// Qt: { store, apps: [{ id, flatpak, direct, permissions }], location:
-// { service, weather, nightlight } }. <nameOf> names an app by its id (its
-// desktop entry's Name).
+// What Privacy shows, from what is in use (Commons/Privacy.qml) and from
+// `nova privacy --json`: {store, apps: [{id, flatpak, direct, permissions}],
+// location}. A permission's answer is "yes", "no" or "ask"; what an app has
+// without asking (<direct>) is true or false.
 
-// The permissions the store keeps, as the page names them in its sections.
-var PERMISSIONS = ["camera", "microphone", "location", "screenshot", "background", "notifications", "wallpaper"]
+const KINDS = { camera: "camera", microphone: "microphone", screen: "screen" }
 
-var TITLES = {
-  camera: "CAMERA", microphone: "MICROPHONE", location: "LOCATION",
-  screenshot: "SCREENSHOTS", background: "RUNNING IN THE BACKGROUND",
-  notifications: "NOTIFICATIONS", wallpaper: "WALLPAPER"
+// What a sandboxed app can have: its name, its switch's label, and its word in
+// a sentence where that is another.
+const ASKED = [
+  ["camera", "Camera"], ["microphone", "Microphone"], ["location", "Location"], ["screenshot", "Screenshots"],
+  ["notifications", "Notifications"], ["background", "Running in the background"], ["wallpaper", "Changing the wallpaper"]
+]
+const DIRECT = [
+  ["network", "Internet"], ["files", "All your files"], ["devices", "Camera and other devices", "camera"], ["sound", "Microphone and sound", "microphone"]
+]
+
+// "Camera, microphone and screen"
+function sentence(words) {
+  const text = words.length > 1 ? words.slice(0, -1).join(", ") + " and " + words[words.length - 1] : words.join("")
+  return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-function title(permission) {
-  return TITLES[permission] || ""
+// A row for each app that uses the camera, the microphone or the screen, and
+// then for each that did: {name, icon, now, detail, when}. <using> is
+// Privacy's rows by kind; <recent>, [{kind, key, name, icon, until}].
+function uses(using, recent, now) {
+  const rows = []
+  const row = one => {
+    let found = rows.find(other => other.key === one.key)
+    if (!found) {
+      found = { key: one.key, name: one.name, icon: one.icon, now: false, kinds: [], until: 0 }
+      rows.push(found)
+    }
+    return found
+  }
+  for (const kind in KINDS) {
+    for (const one of (using || {})[kind] || []) {
+      const app = row(one)
+      app.now = true
+      app.kinds.push(KINDS[kind] + (one.muted ? " (muted)" : ""))
+    }
+  }
+  for (const one of recent || []) {
+    const app = row(one)
+    if (app.now || app.kinds.indexOf(KINDS[one.kind]) >= 0) continue
+    app.kinds.push(KINDS[one.kind])
+    app.until = Math.max(app.until, one.until)
+  }
+  return rows.map(app => ({ name: app.name, icon: app.icon, now: app.now, detail: sentence(app.kinds), when: app.now ? "In use" : Ago.ago(app.until, now) }))
 }
 
 function apps(listing) {
-  return listing && Array.isArray(listing.apps) ? listing.apps.filter(function (a) { return a && typeof a.id === "string" && a.id !== "" }) : []
+  return listing && Array.isArray(listing.apps) ? listing.apps : []
 }
 
-function byName(rows) {
-  return rows.sort(function (a, b) { return a.name.localeCompare(b.name) || a.id.localeCompare(b.id) })
+// The apps by name, each with what it may use in a few words.
+function rows(listing, nameOf) {
+  return apps(listing).map(app => ({ id: app.id, name: nameOf(app.id), gone: !app.flatpak, detail: app.flatpak ? may(app) : "No longer installed" }))
+    .sort((a, b) => a.gone - b.gone || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 }
 
-// The apps the store has an answer of for <permission>, by name: { id,
-// name, answer }, <answer> "yes", "no" or "ask".
-function answered(listing, permission, nameOf) {
-  return byName(apps(listing).filter(function (app) {
-    return app.permissions && typeof app.permissions[permission] === "string"
-  }).map(function (app) {
-    return { id: app.id, name: String(nameOf(app.id) || app.id), answer: app.permissions[permission] }
-  }))
+function may(app) {
+  const words = asked(app).concat(direct(app)).filter(one => one.on).map(one => one.word || one.label.charAt(0).toLowerCase() + one.label.slice(1))
+  return words.length ? sentence(words.filter((word, at) => words.indexOf(word) === at)) : "Nothing so far"
 }
 
-// What a switch says under its app: nothing for an answer the switch shows,
-// "Asks first" for an app that has not been answered for good.
-function answerText(answer) {
-  return answer === "ask" ? "Asks first" : ""
+// An app's switches, for what it asked for and what it has without asking:
+// [{name, label, on, detail}].
+function asked(app) {
+  const answers = (app || {}).permissions || {}
+  return ASKED.filter(([name]) => answers[name] !== undefined)
+    .map(([name, label]) => ({ name: name, label: label, on: answers[name] === "yes", detail: answers[name] === "ask" ? "Asks each time" : "" }))
 }
 
-// "the camera and the microphone", for a Flatpak's direct permissions.
-function directText(direct) {
-  var words = (direct || []).map(function (d) { return ({ camera: "the camera", microphone: "the microphone" })[d] || "" })
-    .filter(function (w) { return w !== "" })
-  if (words.length === 0) return ""
-  return "Uses " + (words.length === 1 ? words[0] : words.slice(0, -1).join(", ") + " and " + words[words.length - 1]) + " without asking"
+function direct(app) {
+  const has = (app || {}).direct || {}
+  return DIRECT.filter(([name]) => has[name] !== undefined).map(([name, label, word]) => ({ name: name, label: label, word: word, on: has[name] === true, detail: "" }))
 }
 
-// The sandboxed apps, by name, each with what it may do: { id, name,
-// detail, answers }, <answers> how many answers the store keeps for it (and
-// so whether Reset has anything to forget).
-function sandboxed(listing, nameOf) {
-  return byName(apps(listing).map(function (app) {
-    var answers = Object.keys(app.permissions || {}).length
-    var direct = directText(app.direct)
-    var parts = []
-    if (direct !== "") parts.push(direct)
-    if (answers === 0) parts.push("Has asked for nothing")
-    if (!app.flatpak) parts.push("Not installed as a Flatpak")
-    return { id: app.id, name: String(nameOf(app.id) || app.id), detail: parts.join(". "), answers: answers }
-  }))
-}
-
-// <listing> with <app>'s answer for <permission> set to <answer>, or, with
-// <answer> null, all its answers forgotten: what the page shows at once,
-// before nova-privacy is read again.
-function changed(listing, app, permission, answer) {
-  var copy = JSON.parse(JSON.stringify(listing || {}))
-  apps(copy).forEach(function (a) {
-    if (a.id !== app) return
-    if (answer === null) a.permissions = {}
-    else a.permissions[permission] = answer
+// <listing> as it is once <app> may, or may not, use <name>.
+function changed(listing, id, name, on) {
+  return Object.assign({}, listing, {
+    apps: apps(listing).map(app => {
+      if (app.id !== id) return app
+      return DIRECT.some(one => one[0] === name)
+        ? Object.assign({}, app, { direct: Object.assign({}, app.direct, { [name]: on }) })
+        : Object.assign({}, app, { permissions: Object.assign({}, app.permissions, { [name]: on ? "yes" : "no" }) })
+    })
   })
-  return copy
-}
-
-// What the location's lines say: what Nova controls, and no more. A browser
-// finds where you are from the networks around it, whatever Nova has.
-function serviceText(location) {
-  return location && location.service
-    ? "Installed: apps can ask it where you are; sandboxed apps ask you first. A website asks your browser, which asks you first."
-    : "Nova has no location service. A website can still ask your browser where you are; the browser asks you first."
-}
-
-function weatherText(location) {
-  var place = location && location.weather ? String(location.weather) : ""
-  return place !== "" ? "Uses the place you set: " + place
-    : "Finds your town from your network address, through wttr.in"
-}
-
-function nightlightText(location) {
-  var place = location && location.nightlight ? String(location.nightlight) : ""
-  return place !== "" ? "Follows sunset and sunrise in " + place + ", the weather's place or the time zone's city"
-    : "Knows no place yet. Set the weather's place, or a time zone named after a city"
 }

@@ -1,114 +1,125 @@
 import QtQuick
 import Quickshell.Io
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 
-Section {
+// What `nova doctor` finds wrong, each with the one command that puts it
+// right, and the file to send with a report of a bug.
+Column {
   id: root
-  property var results: []
+  spacing: Style.space(22)
+
+  property var problems: []
+  // The id of the problem being fixed, its command's last words, and why it
+  // did not go.
+  property string fixing: ""
+  property string said: ""
   property string failure: ""
-  readonly property bool busy: doctor.running
-  // The folder nova doctor --bundle put the report in, or that it could not.
-  property string saved: ""
-  readonly property bool saving: bundle.running
+  // The report's path, once it is written.
+  property string report: ""
+  property string reportFailure: ""
 
-  // nova doctor --bundle prints the report's path, then what is in it.
-  function readSaved(text, code) {
-    var path = String(text || "").split("\n")[0].trim()
-    if (code !== 0 || path === "") {
-      saved = "Could not save the report."
-      return
-    }
-    var folder = path.slice(0, path.lastIndexOf("/"))
-    saved = "Saved in " + (folder.slice(folder.lastIndexOf("/") + 1) || "/")
-  }
+  Component.onCompleted: doctor.running = true
 
-  function save() {
-    if (saving) return
-    saved = ""
-    bundle.running = true
-  }
-  Process {
-    id: bundle
-    command: ["nova-doctor", "--bundle"]
-    stdout: StdioCollector { id: bundleOutput }
-    onExited: function (code) { root.readSaved(bundleOutput.text, code) }
-  }
-
-  function readResults(text, code) {
+  function take(text) {
     try {
-      var rows = JSON.parse(text)
-      if (!Array.isArray(rows) || !rows.every(function (r) {
-        return r && ["ok", "warn", "FAIL", "--"].indexOf(r.level) >= 0 && typeof r.what === "string" && Array.isArray(r.how)
-      })) throw new Error("Invalid results")
-      results = rows
-      failure = code > 1 ? "The check could not finish." : ""
-    } catch (e) { failure = "Could not read the check results." }
+      const found = JSON.parse(text).problems
+      if (Array.isArray(found)) problems = found
+    } catch (none) {}
   }
 
-  function check() {
-    if (busy) return
+  function fix(problem) {
+    if (fixing !== "") return
+    fixing = problem.id
+    said = ""
     failure = ""
-    results = []
+    fixer.command = problem.fix
+    fixer.running = true
+  }
+
+  function fixed(why) {
+    if (fixing === "") return
+    fixing = ""
+    failure = why
     doctor.running = true
   }
+
+  function show() {
+    Util.execArgv(["xdg-open", report.slice(0, report.lastIndexOf("/")) || "/"])
+  }
+
   Process {
     id: doctor
     command: ["nova-doctor", "--json"]
-    stdout: StdioCollector { id: output }
-    onExited: function (code) { root.readResults(output.text, code) }
+    stdout: StdioCollector { onStreamFinished: root.take(text) }
   }
-  Line {
-    label: "Check for problems"
-    Button { text: root.busy ? "Checking…" : "Check"; bordered: true; enabled: !root.busy; onClicked: root.check() }
+  Process {
+    id: fixer
+    stdout: SplitParser { onRead: line => { if (line.trim() !== "") root.said = line.trim() } }
+    stderr: StdioCollector { id: complaint }
+    onExited: code => root.fixed(code === 0 ? "" : Util.failureText(complaint.text, root.said || "That did not work."))
+    // A command that cannot start is never heard to exit.
+    onRunningChanged: if (!running) root.fixed("Could not run " + command[0] + ".")
   }
-  Block {
-    joined: true
-    visible: root.results.length > 0
-    spacing: Style.space(8)
+  Process {
+    id: reporter
+    command: ["nova-report"]
+    stdout: StdioCollector { id: written }
+    stderr: StdioCollector { id: reportComplaint }
+    onExited: code => {
+      if (code === 0) root.report = written.text.trim()
+      else root.reportFailure = Util.failureText(reportComplaint.text, "The report could not be written.")
+    }
+    onRunningChanged: if (!running && root.report === "" && root.reportFailure === "") root.reportFailure = "The report could not be written."
+  }
+
+  Section {
+    title: "PROBLEMS"
+    visible: root.problems.length > 0
     Repeater {
-      model: root.results
-      Row {
-        id: result
+      model: root.problems
+      Line {
+        id: row
         required property var modelData
-        width: parent.width
-        spacing: Style.space(8)
-        Text {
-          width: Style.space(40)
-          text: result.modelData.level
-          color: result.modelData.level === "FAIL" ? Commons.Color.urgent
-            : result.modelData.level === "--" ? Commons.Color.mutedText
-            : result.modelData.level === "warn" ? Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.7)
-            : Commons.Color.foreground
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
-          textFormat: Text.PlainText
-        }
-        Column {
-          width: parent.width - Style.space(48)
-          Text {
-            width: parent.width
-            text: result.modelData.what
-            color: Commons.Color.foreground
-            font.family: Style.font.family
-            font.pixelSize: result.modelData.level === "--" ? Style.font.bodySmall : Style.font.body
-            wrapMode: Text.WordWrap
-            textFormat: Text.PlainText
-          }
-          Repeater {
-            model: result.modelData.how
-            Caption { required property string modelData; width: parent.width; text: modelData }
-          }
+        readonly property bool busy: root.fixing === modelData.id
+        label: modelData.title
+        detail: busy && root.said !== "" ? root.said : modelData.detail
+        Button {
+          visible: !!row.modelData.fix
+          text: row.busy ? "Fixing…" : "Fix"
+          enabled: root.fixing === ""
+          opacity: enabled ? 1 : 0.5
+          bordered: true
+          tabStop: true
+          onClicked: root.fix(row.modelData)
         }
       }
     }
+    footer: Caption {
+      width: parent.width
+      visible: text !== ""
+      text: root.failure
+    }
   }
-  footer: Caption { width: parent.width; visible: text.length > 0; text: root.failure }
-  // One file to attach to a bug report: this check, the journal and the rest.
-  Line {
-    label: "Bug report"
-    detail: root.saved
-    Button { text: root.saving ? "Saving…" : "Save"; bordered: true; enabled: !root.saving; onClicked: root.save() }
+
+  Section {
+    Line {
+      label: "Report for a bug"
+      detail: reporter.running ? "Writing it…"
+        : root.report !== "" ? "Saved as " + root.report.slice(root.report.lastIndexOf("/") + 1)
+        : root.reportFailure || "Versions, settings and logs, without your name or your networks"
+      Button {
+        text: root.report !== "" ? "Show" : "Save"
+        enabled: !reporter.running
+        opacity: enabled ? 1 : 0.5
+        bordered: true
+        tabStop: true
+        onClicked: {
+          if (root.report !== "") return root.show()
+          root.reportFailure = ""
+          reporter.running = true
+        }
+      }
+    }
   }
 }

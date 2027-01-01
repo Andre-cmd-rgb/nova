@@ -1,9 +1,9 @@
-# The clock and the time zone: what lets Settings → Date & Time, the menu's
-# Update → Timezone and the weather's automatic time zone (nova time, in
-# src/cli) set the zone and network time without asking for a password.
+# The time zone: the root half of `nova time` (src/cli), and who may run it.
 
 INSTALL_TARGETS += install-time
+SHELL_SOURCES   += data/time/nova-time-zone-apply
 
 .PHONY: install-time
 install-time:
-	install -Dm644 data/time/50-nova-time.rules $(DESTDIR)$(PREFIX)/share/polkit-1/rules.d/50-nova-time.rules
+	install -Dm755 data/time/nova-time-zone-apply $(DESTDIR)$(NOVA_LIB)/nova-time-zone-apply
+	install -Dm644 data/time/org.nova.time-zone.policy $(DESTDIR)$(PREFIX)/share/polkit-1/actions/org.nova.time-zone.policy

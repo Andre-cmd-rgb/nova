@@ -7,81 +7,55 @@ import qs.Ui
 import "../../Commons/ClockFormat.js" as ClockFormat
 import "DateTimeModel.js" as Model
 
-// Date & Time's page in Settings: the clock set over the network or by
-// hand, the time zone picked from a list or following the weather's place
-// (`nova time`), and the menu bar clock's hours and date, which are its
-// format in shell.json (`nova bar set nova.clock format`), and its `hours`
-// for a format without any: the hours every time of day in Nova follows
-// (ClockFormat.js).
-//
-// The clock's own switch is here as well as in Settings → Menu Bar: with
-// it off, the page has nothing else for the clock.
-//
-// Searched for (menu.jsonc's settings.date-time aliases), beside its name:
-// time zone, timezone, clock, 24-hour, 12-hour, network time, ntp.
+// Date & Time: the clock, set over the network or by hand, and the time
+// zone, picked or following the weather's place (`nova time`); and the menu
+// bar's clock, whose hours every time of day in Nova follows.
 Column {
   id: root
   spacing: Style.space(22)
 
-  // `nova time --json`, as `nova-settings state` reads it.
-  property var time: ({})
-  // The bar clock's entry in shell.json, {format, formatAlt, hours}, on the
-  // bar or off it: hidden, it keeps the hours every time of day follows,
-  // and its switches stay. {} where shell.json has no clock at all.
-  property var clock: ({})
-  // The widgets the menu bar shows (`nova settings state`'s bar.shown):
-  // whether the clock is one, and the weather, whose place the automatic
-  // time zone follows, and has none without.
-  property var barShown: []
-  property bool weatherShown: barShown.indexOf("nova.weather") >= 0
-  readonly property bool clockShown: barShown.indexOf("nova.clock") >= 0
-  // Where the sheets open: the window.
+  property var info: ({})
+  // `clock`, the bar clock's settings, kept while it is off the bar too; and
+  // `bar`, for the widgets it shows.
+  property var sections: ({})
+  property var run: null
   property Item overlayParent: null
-  // A command, which the window runs and then reads the state. <changes>:
-  // what it sets, by its path in the whole state; null for none.
-  signal command(var argv, var changes)
 
   // The minute shown.
   property date now: wallClock.date
-
-  // `nova time zones --json`, read as the page is made.
+  // `nova time zones --json`.
   property var zones: []
   property bool zonesRead: false
 
-  readonly property bool hasClock: clock.format !== undefined
+  readonly property var barClock: sections.clock || ({})
+  readonly property var widgets: (sections.bar || {}).shown || []
+  readonly property bool weatherShown: widgets.indexOf("nova.weather") >= 0
+  readonly property bool clockShown: widgets.indexOf("nova.clock") >= 0
+  readonly property bool hasClock: barClock.format !== undefined
+  readonly property string format: barClock.format || ClockFormat.DEFAULT
+  readonly property bool twentyFour: ClockFormat.twentyFourHour(format, barClock.hours)
 
-  // The clock on the menu bar or off it, where it keeps its place and its
-  // format for when it is back (`nova bar put|remove`).
   function showClock(on) {
-    const shown = barShown.filter(id => id !== "nova.clock")
-    command(["nova", "bar", on ? "put" : "remove", "nova.clock"], { "bar.shown": on ? shown.concat(["nova.clock"]) : shown })
+    const shown = widgets.filter(id => id !== "nova.clock")
+    run(["nova-bar", on ? "put" : "remove", "nova.clock"], { "/bar.shown": on ? shown.concat(["nova.clock"]) : shown })
   }
-  readonly property string format: clock.format || ClockFormat.DEFAULT
-  readonly property bool twentyFour: ClockFormat.twentyFourHour(format, clock.hours)
 
-  // The bar clock's hours, its format and its alternate where they show a
-  // time of day, on 24 or 12 hours: a command each.
+  function setClock(key, value) {
+    run(["nova-bar", "set", "nova.clock", key, String(value)].concat(key === "hours" ? ["--json"] : []), { ["/clock." + key]: value })
+  }
+
+  // The hours are kept apart too, for a format that shows none.
   function setHours(twentyFour) {
-    const kept = ClockFormat.keptHours(twentyFour)
-    command(["nova", "bar", "set", "nova.clock", "hours", String(kept), "--json"], { "clock.hours": kept })
+    setClock("hours", ClockFormat.keptHours(twentyFour))
     const next = ClockFormat.withTwentyFourHour(format, twentyFour)
-    if (next !== format) command(["nova", "bar", "set", "nova.clock", "format", next], { "clock.format": next })
-    const alternate = clock.formatAlt || ""
-    if (ClockFormat.hours(alternate) !== 0) {
-      const other = ClockFormat.withTwentyFourHour(alternate, twentyFour)
-      command(["nova", "bar", "set", "nova.clock", "formatAlt", other], { "clock.formatAlt": other })
-    }
-  }
-
-  function setDate(shown) {
-    const next = ClockFormat.withDate(format, shown, clock.hours)
-    command(["nova", "bar", "set", "nova.clock", "format", next], { "clock.format": next })
+    if (next !== format) setClock("format", next)
+    const other = barClock.formatAlt || ""
+    if (ClockFormat.hours(other) !== 0) setClock("formatAlt", ClockFormat.withTwentyFourHour(other, twentyFour))
   }
 
   function setZone(zone) {
-    const place = zones.filter(z => z.zone === zone)[0] || { city: zone, country: "" }
-    command(["nova-time", "zone", zone],
-      { "time.zone": zone, "time.city": place.city, "time.country": place.country, "time.automaticZone": false })
+    const place = zones.find(one => one.zone === zone) || { city: zone, country: "" }
+    run(["nova-time", "zone", zone], { zone: zone, city: place.city, country: place.country, automaticZone: false })
   }
 
   SystemClock {
@@ -93,17 +67,13 @@ Column {
     running: true
     command: ["nova-time", "zones", "--json"]
     stdout: StdioCollector {
-      waitForEnd: true
       onStreamFinished: {
         try {
-          root.zones = JSON.parse(text) || []
-        } catch (e) {
-          root.zones = []
-        }
+          root.zones = JSON.parse(text)
+        } catch (none) {}
         root.zonesRead = true
       }
     }
-    onExited: function (code) { if (code !== 0) root.zonesRead = true }
   }
 
   Section {
@@ -112,11 +82,11 @@ Column {
     Toggle {
       width: parent.width
       label: "Set time and date automatically"
-      detail: Model.networkText(root.time)
-      checked: root.time.ntp === true
-      enabled: root.time.canNtp !== false
-      opacity: enabled ? 1 : 0.4
-      onClicked: root.command(["nova-time", "network", checked ? "off" : "on"], { "time.ntp": !checked })
+      detail: Model.networkText(root.info)
+      checked: root.info.ntp === true
+      enabled: root.info.canNtp !== false
+      opacity: enabled ? 1 : 0.5
+      onClicked: root.run(["nova-time", "network", checked ? "off" : "on"], { ntp: !checked })
     }
 
     Line {
@@ -125,9 +95,8 @@ Column {
       Button {
         text: "Set…"
         bordered: true
-        enabled: root.time.ntp !== true
-        opacity: enabled ? 1 : 0.4
-        tooltipText: enabled ? "" : "Turn off setting the time automatically first"
+        tabStop: true
+        visible: root.info.ntp === false
         onClicked: clockSheet.open()
       }
     }
@@ -139,23 +108,22 @@ Column {
     Toggle {
       width: parent.width
       label: "Set time zone automatically"
-      detail: Model.automaticZoneText(checked, root.weatherShown, root.time.canAutomaticZone)
-      checked: root.time.automaticZone === true
-      // Without the weather in the menu bar there is no place to follow,
-      // and an account that is not an administrator's may not set the zone
-      // with no password asked: it can only be turned off.
-      enabled: checked || (root.weatherShown && root.time.canAutomaticZone !== false)
-      opacity: enabled ? 1 : 0.4
-      onClicked: root.command(["nova-time", "zone", "automatic", checked ? "off" : "on"], { "time.automaticZone": !checked })
+      detail: Model.automaticZoneText(checked, root.weatherShown)
+      checked: root.info.automaticZone === true
+      // Without the weather there is no place to follow.
+      enabled: checked || root.weatherShown
+      opacity: enabled ? 1 : 0.5
+      onClicked: root.run(["nova-time", "zone", "automatic", checked ? "off" : "on"], { automaticZone: !checked })
     }
 
     Line {
       label: "Time zone"
-      detail: Model.placeText(root.time)
+      detail: Model.placeText(root.info)
       Button {
         text: "Change…"
         bordered: true
-        onClicked: zoneSheet.open(root.time.zone)
+        tabStop: true
+        onClicked: zoneSheet.open(root.info.zone)
       }
     }
   }
@@ -183,7 +151,7 @@ Column {
       visible: root.hasClock
       label: "Show the date"
       checked: ClockFormat.showsDate(root.format)
-      onClicked: root.setDate(!checked)
+      onClicked: root.setClock("format", ClockFormat.withDate(root.format, !checked, root.barClock.hours))
     }
   }
 
@@ -194,12 +162,11 @@ Column {
     z: 100
     title: "Time Zone"
     choices: Model.zoneChoices(root.zones)
-    emptyText: root.zonesRead ? "Could not read the time zones." : "Reading the time zones…"
+    emptyText: root.zonesRead ? "The time zones could not be read." : "Reading the time zones…"
     onPicked: value => root.setZone(value)
   }
 
-  // The clock set by hand: a day, as nova time takes it, and a time of day
-  // on the bar clock's hours, filled in with the minute it opens on.
+  // The clock set by hand, filled in with the minute it opens on.
   SettingsSheet {
     id: clockSheet
     parent: root.overlayParent
@@ -218,7 +185,7 @@ Column {
     function set() {
       if (problem !== "") return
       opened = false
-      root.command(["nova-time", "set", day.text.trim(), ClockFormat.written(ClockFormat.typedMinutes(hour.text, root.twentyFour))], null)
+      root.run(["nova-time", "set", day.text.trim(), ClockFormat.written(ClockFormat.typedMinutes(hour.text, root.twentyFour))], null)
     }
 
     onCanceled: opened = false
@@ -248,7 +215,7 @@ Column {
 
       Line {
         label: "Time"
-        detail: root.twentyFour ? "Hours and minutes, on a 24-hour clock" : "Hours, minutes and AM or PM"
+        detail: root.twentyFour ? "Hours and minutes" : "Hours, minutes, AM or PM"
         TextField {
           id: hour
           width: Style.space(140)
@@ -258,11 +225,7 @@ Column {
       }
     }
 
-    Caption {
-      width: parent.width
-      visible: text !== ""
-      text: clockSheet.problem
-    }
+    Failure { text: clockSheet.problem }
 
     Row {
       anchors.right: parent.right
@@ -271,9 +234,10 @@ Column {
       Button {
         text: "Set"
         bordered: true
+        selected: true
         tabStop: true
         enabled: clockSheet.problem === ""
-        opacity: enabled ? 1 : 0.4
+        opacity: enabled ? 1 : 0.5
         onClicked: clockSheet.set()
       }
     }

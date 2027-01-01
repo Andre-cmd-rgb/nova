@@ -1,125 +1,91 @@
+// stub: bin/fprintd-list answers
+// stub: bin/fprintd-enroll answers
+// stub: bin/fprintd-delete answers
+// stub: bin/busctl answers
 import QtQuick
 import Quickshell
+import Quickshell.Io
+import "lib"
 import "plugins/settings" as Settings
 import "plugins/settings/Fingerprints.js" as Fingerprints
 
+// Lock Screen's fingers, over stand-ins for fprintd's tools: the ones there
+// are, one added touch by touch, one that fails, and one taken away.
 ShellRoot {
-  id: test
-  property int saves: 0
-  property bool waitForCancellation: false
+  id: root
 
-  // No fingerprint service is contacted. Only this harmless line producer
-  // runs; the other checks feed the same parser with recorded result lines.
-  Settings.FingerprintSheet {
-    id: sheet
-    width: 700
-    height: 500
-    stages: 9
-    function commandForFinger() {
-      if (test.waitForCancellation) return ["sleep", "10"]
-      return ["sh", "-c", "printf 'Enroll result: enroll-stage-passed\\nEnroll result: enroll-retry-scan\\nEnroll result: enroll-completed\\n'"]
-    }
-    onSaved: {
-      test.saves++
-      check(completed && acceptedTouches === 9 && progress === 1, "line-buffered process output completes the sheet")
-      check(test.saves === 1, "completion reports one saved fingerprint")
-      cancel()
-      test.waitForCancellation = true
-      open()
-      start()
-    }
+  PageTest { id: test }
+
+  readonly property string listed: "found 1 devices\nFingerprints for user sam on Reader (press):\n - #0: left-thumb\n - #1: right-index-finger\n"
+  FileView { id: list; path: Quickshell.env("HOME") + "/fprintd-list"; blockWrites: true; printErrors: false }
+  FileView { id: enroll; path: Quickshell.env("HOME") + "/fprintd-enroll"; blockWrites: true; printErrors: false }
+  // Both of busctl's answers, the reader and its touches.
+  FileView { id: touches; path: Quickshell.env("HOME") + "/busctl"; blockWrites: true; printErrors: false }
+  FileView { id: calls; path: Quickshell.env("HOME") + "/stub-calls"; blockAllReads: true; printErrors: false }
+  function called(pattern) {
+    calls.reload()
+    return (calls.text() || "").split("\n").some(line => pattern.test(line))
   }
 
-  // The enrolment that waits, cancelled once it runs; looked at once its
-  // end has come.
-  Connections {
-    target: sheet.enrollProc
-    function onStarted() {
-      if (!test.waitForCancellation) return
-      sheet.cancel()
-      test.check(!sheet.opened && !sheet.enrolling, "cancel closes the sheet and stops enrolment")
-      test.when(() => !sheet.enrollProc.running, "the cancelled enrolment ends", () => {
-        test.check(test.saves === 1 && !sheet.completed && sheet.error === "", "a cancelled process exit neither saves nor shows an error")
-        console.log("DONE")
-        Qt.quit()
-      })
+  FloatingWindow {
+    implicitWidth: 600
+    implicitHeight: 600
+    Item { id: over; anchors.fill: parent }
+    Loader {
+      id: page
+      width: 560
+      active: false
+      sourceComponent: Settings.FingerprintSettings { overlayParent: over }
     }
   }
-
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 100
-    waiter.restart()
+  function sheet() {
+    return Array.from(over.children).find(item => typeof item.hear === "function")
   }
 
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(false, what)
-        console.log("DONE")
-        Qt.quit()
-      }
-    }
+  Component.onCompleted: Qt.callLater(words)
+
+  function words() {
+    test.same([Fingerprints.enrolled(listed), Fingerprints.enrolled("User sam has no fingers enrolled for Reader.")], [["right-index-finger", "left-thumb"], []], "the fingers fprintd lists")
+    test.same(["i 9\n", "i 0", "", "Failed to get property"].map(Fingerprints.stages), [9, 0, -1, -1], "how many touches the reader wants, and no reader")
+    test.same([Fingerprints.share(3, 9), Fingerprints.share(0, 0), Fingerprints.share(9, 0) < 1], [1 / 3, 0, true], "how far that is, with a reader that does not say, never whole before its end")
+    test.same(["enroll-stage-passed", "enroll-too-fast", "enroll-duplicate", "enroll-unknown-error"].map(word => Fingerprints.heard("Enroll result: " + word)),
+      [{ passed: true, hint: "Lift your finger, and touch again" }, { passed: false, hint: "That was too fast: touch again" }, { error: "This finger is added already." }, { error: "The finger could not be added." }],
+      "what fprintd-enroll says, in words")
+    list.setText(listed)
+    touches.setText("i 5\n")
+    page.active = true
+    test.when(() => test.button(page, "Add…")?.enabled === true, "the reader answers", add)
   }
 
-  Settings.FingerprintSheet { id: realCommand; width: 700; height: 500 }
-  Settings.FingerprintSettings { id: section; active: false; width: 600 }
+  function add() {
+    test.same(test.labels(page), ["Right index", "Left thumb", "Another finger"], "the page: each finger, and another")
+    enroll.setText("Using device /net/reactivated/Fprint/Device/0\nEnroll result: enroll-stage-passed\nEnroll result: enroll-retry-scan\nEnroll result: enroll-stage-passed\nEnroll result: enroll-completed\n")
+    test.button(page, "Add…").clicked()
+    test.same([sheet().finger, sheet().available.indexOf("left-thumb")], ["right-thumb", -1], "one that is there is not offered again")
+    sheet().enrolling = true
+    sheet().hear("Enroll result: enroll-stage-passed")
+    sheet().hear("Enroll result: enroll-finger-not-centered")
+    test.same([sheet().touches, test.words(over), test.buttons(over)], [1, ["Right thumb", "󰈷", "Move your finger to the middle"], ["Cancel"]], "a touch counts, a bad one says what to do")
+    sheet().cancel()
+    sheet().hear("Enroll result: enroll-completed")
+    test.same([sheet().opened, sheet().completed], [false, false], "given up, nothing said later adds it")
+    test.button(page, "Add…").clicked()
+    test.button(over, "Start").clicked()
+    test.when(() => sheet().completed, "the finger is added", () => {
+      test.same([called(/^fprintd-enroll -f right-thumb$/), sheet().touches, test.words(over)[0], test.buttons(over)], [true, 3, "Right thumb added", ["Add Another…", "Done"]], "by fprintd, as it says it")
+      enroll.setText("")
+      test.button(over, "Add Another…").clicked()
+      test.button(over, "Start").clicked()
+      test.when(() => sheet().error !== "", "one that ends with no word", remove)
+    })
+  }
 
-  function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
-
-  Component.onCompleted: Qt.callLater(function () {
-    check(Fingerprints.device('o "/net/reactivated/Fprint/Device/3"\n') === "/net/reactivated/Fprint/Device/3", "default device comes from the bus, with no fixed device index")
-    check(Fingerprints.stages("i 9\n") === 9 && Fingerprints.stages("i 0") === 0 && Fingerprints.stages("unavailable") === 0, "progress uses a valid stage count")
-    var list = "found 1 devices\nUsing device /net/reactivated/Fprint/Device/0\nFingerprints for user test:\n - #0: right-index-finger\n - #1: left-thumb\n - #2: left-thumb\n - #3: invalid\n"
-    check(JSON.stringify(Fingerprints.enrolled(list)) === '["right-index-finger","left-thumb"]', "enrolled fingers are parsed, checked and deduplicated")
-    check(Fingerprints.enrolled("No fingers enrolled").length === 0, "an empty enrolment list stays empty")
-    check(Fingerprints.label("right-index-finger") === "Right index", "finger names stay short")
-    var one = Fingerprints.deleteCommand("left-thumb", true)
-    var all = Fingerprints.deleteCommand("left-thumb", false)
-    check(one[2].indexOf('"$@"') >= 0 && JSON.stringify(one.slice(-2)) === '["-f","left-thumb"]', "single-finger deletion passes the finger as a literal argument")
-    check(all.length === 4 && all.indexOf("-f") < 0, "older fprintd deletes all only after the all-fingers confirmation")
-    realCommand.finger = "right-index-finger"
-    check(JSON.stringify(realCommand.commandForFinger()) === '["stdbuf","-oL","-eL","fprintd-enroll","-f","right-index-finger"]', "enrolment runs directly with immediate line output")
-
-    sheet.open()
-    check(sheet.finger === "right-index-finger", "right index is the first choice")
-    sheet.enrolled = ["right-index-finger"]
-    sheet.open()
-    check(sheet.available.indexOf("right-index-finger") < 0 && sheet.finger === "right-thumb", "already enrolled fingers cannot be overwritten")
-    sheet.enrolling = true
-    sheet.acceptLine("Enroll result: enroll-stage-passed")
-    check(sheet.acceptedTouches === 1 && sheet.progress === 1 / 9, "one accepted touch advances one stage")
-    var retries = ["enroll-retry-scan", "enroll-swipe-too-short", "enroll-finger-not-centered", "enroll-remove-and-retry", "enroll-too-fast"]
-    var hints = ["Lift your finger and touch again", "Too short", "Centre your finger", "Lift your finger and touch again", "Touch more slowly"]
-    for (var i = 0; i < retries.length; i++) {
-      sheet.acceptLine("Enroll result: " + retries[i])
-      check(sheet.hint === hints[i] && sheet.acceptedTouches === 1, retries[i] + " keeps progress and gives a hint")
-    }
-    sheet.acceptLine("Enroll result: enroll-duplicate")
-    check(!sheet.enrolling && sheet.error === "This finger is already added.", "a duplicate is a short, recoverable error")
-    sheet.cancel()
-    sheet.acceptLine("Enroll result: enroll-completed")
-    check(!sheet.completed && saves === 0, "late lines after cancellation cannot save a fingerprint")
-    sheet.open()
-    sheet.enrolling = true
-    sheet.finish(0)
-    check(!sheet.completed && sheet.error === "The fingerprint was not saved.", "exit zero without enroll-completed is not success")
-    sheet.open()
-    sheet.start()
-  })
-
+  function remove() {
+    test.same([test.words(over).pop(), test.buttons(over)], ["The finger could not be added.", ["Cancel", "Try Again"]], "is a failure")
+    test.button(over, "Cancel").clicked()
+    test.button(test.row(page, "Left thumb"), "Remove…").clicked()
+    test.same([test.words(over).indexOf("Remove left thumb?") >= 0, called(/^fprintd-delete/)], [true, false], "a question before one goes")
+    test.button(over, "Remove").clicked()
+    test.when(() => called(/^fprintd-delete \S+ -f left-thumb$/), "that finger alone is taken away", test.done)
+  }
 }

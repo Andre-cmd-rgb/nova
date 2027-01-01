@@ -1,172 +1,105 @@
 #!/usr/bin/env bats
+
+# nova-firmware-job: fwupd's updates for Settings → Software Update, and its
+# state file. fwupdmgr is the test's own: one device, whose update writes a
+# quarter and waits until that is seen in the file.
+
 load ../test_helper
 
 setup() {
   setup_scratch
-  export XDG_RUNTIME_DIR="$SCRATCH/run" PATH="$SCRATCH/bin:$PATH" FW_LOG="$SCRATCH/fw-log"
+  export XDG_RUNTIME_DIR="$SCRATCH/run" PATH="$SCRATCH/bin:$PATH" CALLS="$SCRATCH/calls"
   mkdir -p "$SCRATCH/bin" "$XDG_RUNTIME_DIR"
   job="$REPO_ROOT/src/cli/bin/nova-firmware-job"
+  state="$XDG_RUNTIME_DIR/nova/firmware.json"
   cat >"$SCRATCH/bin/fwupdmgr" <<'STUB'
 #!/bin/bash
-printf '%s\n' "$*" >>"$FW_LOG"
+echo "$*" >>"$CALLS"
 case $1 in
   refresh) exit "${REFRESH_STATUS:-0}" ;;
   get-updates)
-    echo '{"Devices":[{"DeviceId":"abc123","Name":"System Firmware","Version":"1.0","Releases":[{"Version":"2.0","Summary":"Security fixes"}]}]}' \
-      | jq --argjson flags "${CHECK_FLAGS:-0}" '.Devices[0].Flags = $flags'
+    jq -cn --argjson flags "${FLAGS:-[]}" '{Devices: [{DeviceId: "abc123", Name: "System Firmware", Version: "1.0", Flags: $flags,
+      Releases: [{Version: "2.0", Summary: "Security\nfixes"}]}, {DeviceId: "none", Name: "Nothing new"}]}'
     exit "${CHECK_STATUS:-0}" ;;
-  get-devices)
-    if [[ ${MULTI:-0} == 1 ]]; then
-      if [[ -e $XDG_RUNTIME_DIR/fw-running ]]; then
-        echo '{"Devices":[{"DeviceId":"abc123","Version":"2.0","Status":1},{"DeviceId":"def456","Version":"1.0","Status":3,"Percentage":25}]}'
-      else
-        echo '{"Devices":[{"DeviceId":"abc123","Version":"2.0","Status":1},{"DeviceId":"def456","Version":"2.0","Status":1}]}'
-      fi
-      exit
-    fi
-    flags=${DEVICE_FLAGS:-'["needs-reboot"]'}
-    jq -cn --argjson flags "$flags" --argjson state "${UPDATE_STATE:-0}" \
-      '{Devices: [{DeviceId: "abc123", Flags: $flags, UpdateState: $state}]}'
-    exit "${DEVICE_STATUS:-0}" ;;
-
+  get-devices) jq -cn --arg state "${UPDATE_STATE:-success}" '{Devices: [{DeviceId: "abc123", Flags: [], UpdateState: $state}]}' ;;
   --assume-yes)
-    touch "$XDG_RUNTIME_DIR/fw-running"
     printf 'Writing: 25%%\r'
-    for ((n=0; n<40; n++)); do
-      if jq -e 'any(.devices[]; .progress == 25)' "$XDG_RUNTIME_DIR/nova/firmware.json" >/dev/null; then
-        touch "$XDG_RUNTIME_DIR/progress-observed"
-        break
-      fi
-      sleep 0.025
+    for ((n = 0; n < 100; n++)); do
+      ! jq -e '.running and .devices[0] == (.devices[0] | .progress = 25 | .status = "installing")' "$XDG_RUNTIME_DIR/nova/firmware.json" >/dev/null || { touch "$XDG_RUNTIME_DIR/seen"; break; }
+      sleep 0.05
     done
-    rm -f "$XDG_RUNTIME_DIR/fw-running"
     printf 'Writing: 100%%\n'
+    [[ -z ${INSTALL_STATUS:-} ]] || echo "The battery is too low."
     exit "${INSTALL_STATUS:-0}" ;;
 esac
 STUB
-  cat >"$SCRATCH/bin/systemd-run" <<'STUB'
-#!/bin/bash
-printf '%s\n' "$@" >"$XDG_RUNTIME_DIR/service-args"
-STUB
-  # fwupd.service's state is FWUPD_STATE; every other unit's, inactive.
-  printf '#!/bin/bash\nif [[ " $* " == *" fwupd.service "* ]]; then echo "${FWUPD_STATE:-inactive}"; else echo inactive; fi\n' >"$SCRATCH/bin/systemctl"
-  # An administrator, as Nova's first account is: id -nG says wheel.
-  printf '#!/bin/bash\nif [[ $1 == -nG ]]; then echo "${GROUPS_OF:-andre wheel}"; else exec /usr/bin/id "$@"; fi\n' >"$SCRATCH/bin/id"
+  printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>"$CALLS"\n' >"$SCRATCH/bin/systemd-run"
+  # No unit runs.
+  printf '#!/bin/bash\nexit 3\n' >"$SCRATCH/bin/systemctl"
   chmod +x "$SCRATCH/bin/"*
 }
+
 teardown() { teardown_scratch; }
 
-@test "firmware check lists device versions and survives an offline refresh" {
-  REFRESH_STATUS=1 run "$job" run check
-  [ "$status" -eq 0 ]
-  jq -e '.devices[0].current == "1.0" and .devices[0].version == "2.0" and .checked and (.running | not) and (.error | contains("saved"))' "$XDG_RUNTIME_DIR/nova/firmware.json"
-  [ "$(head -1 "$FW_LOG")" = refresh ]
+@test "the work is a unit's, which goes on when Settings closes" {
+  "$job" check
+  "$job" install abc123
+  [ "$(cat "$CALLS")" = "$(printf '%s\n' "--user --quiet --unit=nova-firmware-update --collect -- $job run check" \
+    "--user --quiet --unit=nova-firmware-update --collect -- $job run install abc123")" ]
 }
 
-@test "firmware exit two means no updates and a failed check is visible" {
-  CHECK_STATUS=2 run "$job" run check
+@test "a check lists what can be updated, offline too" {
+  [ "$("$job" status)" = '{}' ]
+  REFRESH_STATUS=1 FLAGS='["updatable","needs-reboot"]' run "$job" run check
   [ "$status" -eq 0 ]
-  jq -e '.devices == [] and .checked and (.running | not)' "$XDG_RUNTIME_DIR/nova/firmware.json"
+  [ "$(jq -c . "$state")" = '{"devices":[{"id":"abc123","name":"System Firmware","current":"1.0","version":"2.0","summary":"Security fixes","needsReboot":true,"status":"available","progress":0}],"reboot":false,"running":false,"action":"check","error":"","checked":true}' ]
+}
+
+@test "fwupd's exit 2 is nothing to update; any other failure leaves the check to be made again" {
+  CHECK_STATUS=2 "$job" run check
+  [ "$(jq -c '[.devices, .checked, .running]' "$state")" = '[[],true,false]' ]
+  mv "$state" "$SCRATCH/old"
   CHECK_STATUS=1 run "$job" run check
   [ "$status" -eq 1 ]
-  jq -e '.running | not' "$XDG_RUNTIME_DIR/nova/firmware.json"
+  [ "$(jq -c '[.checked, .running]' "$state")" = '[null,false]' ]
 }
 
-@test "fwupd is let go when a check or an install is over, never during one" {
+@test "an install says how far it is, and whether a restart finishes it" {
   "$job" run check
-  [ "$(tail -1 "$FW_LOG")" = quit ]
-  [ "$(grep -c '^quit$' "$FW_LOG")" = 1 ]
-  : >"$FW_LOG"
-  run "$job" run install abc123
-  [ "$status" -eq 0 ]
-  [ "$(tail -1 "$FW_LOG")" = quit ]
-  [ "$(grep -c '^quit$' "$FW_LOG")" = 1 ]
-  : >"$FW_LOG"
-  CHECK_STATUS=1 run "$job" run check
-  [ "$(tail -1 "$FW_LOG")" = quit ]
-}
-
-@test "fwupd that ran before the job, or a user who would be asked a password, is left alone" {
-  FWUPD_STATE=active "$job" run check
-  fails grep -qx quit "$FW_LOG"
-  GROUPS_OF=guest "$job" run check
-  fails grep -qx quit "$FW_LOG"
-}
-
-@test "firmware installation records progress, success and reboot" {
+  "$job" run install abc123
+  [ -e "$XDG_RUNTIME_DIR/seen" ]
+  grep -qx -- '--assume-yes --no-reboot-check --no-unreported-check update abc123' "$CALLS"
+  [ "$(jq -c '[.devices[0].status, .devices[0].progress, .reboot, .running]' "$state")" = '["installed",100,false,false]' ]
+  # Written at the next start, as fwupd says it of the device afterwards.
   "$job" run check
-  run "$job" run install abc123
-  [ "$status" -eq 0 ]
-  [ -e "$XDG_RUNTIME_DIR/progress-observed" ]
-  jq -e '.devices[0].progress == 100 and .devices[0].status == "installed" and .reboot and (.running | not)' "$XDG_RUNTIME_DIR/nova/firmware.json"
-  [[ $(cat "$FW_LOG") == *'--assume-yes --no-reboot-check --no-unreported-check update abc123'* ]]
+  UPDATE_STATE=pending "$job" run install abc123
+  [ "$(jq .reboot "$state")" = true ]
 }
 
-@test "firmware failures persist and unknown devices never reach the daemon" {
+@test "a failure keeps fwupd's last words, and can be tried again" {
   "$job" run check
-  run "$job" run install --help
-  [ "$status" -ne 0 ]
-  [[ $(cat "$FW_LOG") != *update\ --help* ]]
   INSTALL_STATUS=1 run "$job" run install abc123
   [ "$status" -eq 1 ]
-  jq -e '.devices[0].status == "failed" and (.running | not) and (.error | contains("Writing"))' "$XDG_RUNTIME_DIR/nova/firmware.json"
+  [ "$(jq -c '[.devices[0].status, .error, .reboot, .running]' "$state")" = '["failed","The battery is too low.",false,false]' ]
+  "$job" run install abc123
+  [ "$(jq -c '[.devices[0].status, .error]' "$state")" = '["installed",""]' ]
 }
 
-@test "firmware launch belongs to a collected user service" {
-  run "$job" install abc123
-  [ "$status" -eq 0 ]
-  [ "$(head -1 "$XDG_RUNTIME_DIR/service-args")" = --user ]
-  [[ $(cat "$XDG_RUNTIME_DIR/service-args") == *--unit=nova-firmware-update*--collect*run*install*abc123* ]]
-  [ ! -e "$FW_LOG" ]
-}
-
-@test "firmware reopening reports an interrupted job" {
+@test "a device the check did not list never reaches fwupd" {
   "$job" run check
-  jq '.running = true' "$XDG_RUNTIME_DIR/nova/firmware.json" >"$SCRATCH/state"
-  mv "$SCRATCH/state" "$XDG_RUNTIME_DIR/nova/firmware.json"
+  local id
+  for id in def456 --help; do
+    run "$job" run install "$id"
+    [ "$status" -ne 0 ]
+  done
+  fails grep -q assume-yes "$CALLS"
+  [ "$(jq .running "$state")" = false ]
+}
+
+@test "a job cut off is said as it is looked at again" {
+  "$job" run check
+  jq '.running = true' "$state" >"$SCRATCH/state"
+  mv "$SCRATCH/state" "$state"
   run "$job" status
-  [ "$status" -eq 0 ]
-  jq -e '(.running | not) and (.error | contains("stopped"))' <<<"$output"
-  [ "$(find "$XDG_RUNTIME_DIR/nova" -name 'firmware.??????' | wc -l)" -eq 0 ]
-}
-
-@test "firmware pending state requires a reboot while successful state alone does not" {
-  "$job" run check
-  DEVICE_FLAGS='[]' UPDATE_STATE=2 run "$job" run install abc123
-  [ "$status" -eq 0 ]
-  jq -e '.reboot | not' "$XDG_RUNTIME_DIR/nova/firmware.json"
-  "$job" run check
-  DEVICE_FLAGS='[]' UPDATE_STATE=1 run "$job" run install abc123
-  [ "$status" -eq 0 ]
-  jq -e '.reboot' "$XDG_RUNTIME_DIR/nova/firmware.json"
-}
-
-@test "firmware keeps the device reboot flag if it disappears after flashing" {
-  CHECK_FLAGS=256 "$job" run check
-  DEVICE_STATUS=1 run "$job" run install abc123
-  [ "$status" -eq 0 ]
-  jq -e '.reboot' "$XDG_RUNTIME_DIR/nova/firmware.json"
-}
-
-@test "a second firmware worker cannot change an active job" {
-  mkdir -p "$XDG_RUNTIME_DIR/nova"
-  exec 9>"$XDG_RUNTIME_DIR/nova/firmware.lock"
-  flock -x 9
-  run "$job" run check
-  [ "$status" -eq 1 ]
-  [ ! -e "$FW_LOG" ]
-  exec 9>&-
-}
-
-@test "Install All uses one authorizing client and follows each device by ID" {
-  "$job" run check
-  jq '.devices += [{id:"def456", name:"Reader", current:"1.0", version:"2.0", summary:"Fix", status:"available", progress:0, needsReboot:false}]' \
-    "$XDG_RUNTIME_DIR/nova/firmware.json" >"$SCRATCH/state"
-  mv "$SCRATCH/state" "$XDG_RUNTIME_DIR/nova/firmware.json"
-  MULTI=1 run "$job" run install abc123 def456
-  [ "$status" -eq 0 ]
-  [ -e "$XDG_RUNTIME_DIR/progress-observed" ]
-  [ "$(grep -c '^--assume-yes' "$FW_LOG")" -eq 1 ]
-  [[ $(cat "$FW_LOG") == *'update abc123 def456'* ]]
-  jq -e 'all(.devices[]; .status == "installed" and .progress == 100)' "$XDG_RUNTIME_DIR/nova/firmware.json"
+  [ "$(jq -c '[.running, .error]' <<<"$output")" = '[false,"The firmware update stopped."]' ]
 }

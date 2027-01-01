@@ -1,0 +1,11 @@
+#!/bin/bash
+# The root half of `nova time zone`: sets the computer's time zone, and that
+# alone. Run through pkexec (org.nova.time-zone); timedated checks the zone.
+set -euo pipefail
+export PATH=/usr/bin
+
+if (($# != 1)) || ! [[ $1 =~ ^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$ ]]; then
+  echo "Usage: nova-time-zone-apply <Area/City>" >&2
+  exit 2
+fi
+exec timedatectl set-timezone "$1"

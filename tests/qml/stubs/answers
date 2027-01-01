@@ -1,0 +1,10 @@
+#!/bin/sh
+# Any command a page asks: it notes the call, a line in $HOME/stub-calls, and
+# says what $HOME/<its name> holds, or $HOME/<its name>.<its first word>,
+# which a test writes. It fails with the status in $HOME/<its name>.status.
+name=${0##*/}
+line=$name
+for word in "$@"; do line="$line $word"; done
+printf '%s\n' "$line" >>"$HOME/stub-calls"
+if [ -f "$HOME/$name.$1" ]; then cat "$HOME/$name.$1"; elif [ -f "$HOME/$name" ]; then cat "$HOME/$name"; fi
+exit "$(cat "$HOME/$name.status" 2>/dev/null || echo 0)"

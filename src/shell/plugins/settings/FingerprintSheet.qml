@@ -1,53 +1,52 @@
 import QtQuick
+import QtQuick.Shapes
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Fingerprints.js" as Fingerprints
 
+// Adds a finger: which one, then a ring that fills with each touch. fprintd
+// asks for the password itself.
 SettingsSheet {
   id: root
 
   property var enrolled: []
+  // How many touches the reader wants; 0 where it does not say.
   property int stages: 0
   property string finger: ""
-  property int acceptedTouches: 0
+  property int touches: 0
   property bool enrolling: false
   property bool completed: false
-  property bool reported: false
   property string hint: ""
   property string error: ""
-  readonly property var available: Fingerprints.fingers.filter(function (finger) { return root.enrolled.indexOf(finger) < 0 })
-  readonly property real progress: stages > 0 ? Math.min(1, acceptedTouches / stages) : 0
+  readonly property var available: Fingerprints.FINGERS.filter(finger => enrolled.indexOf(finger) < 0)
   signal saved()
 
   function open() {
     if (enrollProc.running) return
-    finger = available.length ? available[0] : ""
-    acceptedTouches = 0
-    enrolling = false
+    finger = available[0] || ""
+    touches = 0
     completed = false
-    reported = false
     hint = ""
     error = ""
     opened = true
+    go.forceActiveFocus()
   }
 
-  function commandForFinger() {
-    // fprintd writes to a pipe here; line buffering makes each touch visible
-    // immediately instead of holding all the progress until the process exits.
-    return ["stdbuf", "-oL", "-eL", "fprintd-enroll", "-f", finger]
+  // A pipe would hold fprintd's words back until it ends.
+  function commandFor(finger) {
+    return ["stdbuf", "-oL", "fprintd-enroll", "-f", finger]
   }
 
   function start() {
-    if (!opened || enrolling || enrollProc.running || stages <= 0 || available.indexOf(finger) < 0) return
-    acceptedTouches = 0
+    if (enrolling || enrollProc.running || finger === "") return
+    touches = 0
     completed = false
-    reported = false
-    hint = "Touch the sensor"
+    hint = "Touch the reader"
     error = ""
     enrolling = true
-    enrollProc.command = commandForFinger()
+    enrollProc.command = commandFor(finger)
     enrollProc.running = true
   }
 
@@ -57,112 +56,135 @@ SettingsSheet {
     enrollProc.running = false
   }
 
-  function acceptLine(line) {
-    if (!enrolling || !opened) return
-    var match = /Enroll result: (enroll-[a-z-]+)/.exec(line)
-    if (!match) {
-      if (/alreadyinuse|already in use/i.test(line)) error = "The sensor is busy."
-      else if (/permissiondenied|not authorized|not permitted/i.test(line)) error = "Not permitted."
-      return
-    }
-    var result = match[1]
-    if (result === "enroll-stage-passed") {
-      acceptedTouches = Math.min(stages, acceptedTouches + 1)
-      hint = "Lift your finger and touch again"
-    } else if (result === "enroll-completed") {
-      acceptedTouches = stages
-      completed = true
-      enrolling = false
-      hint = ""
-      error = ""
-    } else {
-      var retries = {
-        "enroll-retry-scan": "Lift your finger and touch again",
-        "enroll-swipe-too-short": "Too short",
-        "enroll-too-fast": "Touch more slowly",
-        "enroll-finger-not-centered": "Centre your finger",
-        "enroll-remove-and-retry": "Lift your finger and touch again"
-      }
-      if (retries[result]) hint = retries[result]
-      else {
-        var failures = {
-          "enroll-data-full": "The sensor is full.",
-          "enroll-duplicate": "This finger is already added.",
-          "enroll-disconnected": "The sensor disconnected."
-        }
-        error = failures[result] || "Could not add this finger."
-        enrolling = false
-        hint = ""
-      }
-    }
-  }
-
-  function finish(exitCode) {
-    if (completed) {
-      if (!reported) { reported = true; saved() }
-    } else if (opened) {
-      enrolling = false
-      hint = ""
-      if (!error) error = exitCode === 0 ? "The fingerprint was not saved." : "Could not add this finger."
-    }
+  function hear(line) {
+    const said = enrolling ? Fingerprints.heard(line) : null
+    if (!said) return
+    if (said.passed) touches += 1
+    hint = said.hint || ""
+    error = said.error || ""
+    if (!said.done && !said.error) return
+    enrolling = false
+    completed = said.done === true
+    if (completed) saved()
   }
 
   onCanceled: cancel()
   Component.onDestruction: cancel()
 
-  // The enrolment; tests/qml/fingerprint-test.qml sees it start and end.
-  property Process enrollProc: Process {
+  Process {
+    id: enrollProc
     environment: ({ LC_ALL: "C" })
-    stdout: SplitParser { onRead: function (line) { root.acceptLine(line) } }
-    stderr: SplitParser { onRead: function (line) { root.acceptLine(line) } }
-    onExited: function (exitCode) { root.finish(exitCode) }
+    stdout: SplitParser { onRead: line => root.hear(line) }
+    stderr: SplitParser { onRead: line => root.hear(line) }
+    onRunningChanged: {
+      if (running || !root.enrolling) return
+      root.enrolling = false
+      root.hint = ""
+      root.error = "The finger could not be added."
+    }
+  }
+
+  component Ring: ShapePath {
+    id: ring
+    property real share: 1
+    fillColor: "transparent"
+    strokeWidth: Style.space(6)
+    capStyle: ShapePath.RoundCap
+    PathAngleArc {
+      centerX: dial.width / 2
+      centerY: dial.height / 2
+      radiusX: dial.width / 2 - Style.space(3)
+      radiusY: radiusX
+      startAngle: -90
+      sweepAngle: 360 * ring.share
+    }
   }
 
   Text {
     width: parent.width
-    text: root.completed ? "Fingerprint added." : (root.enrolling ? "Touch the sensor" : "Add a Finger")
+    text: root.completed ? Fingerprints.label(root.finger) + " added" : root.enrolling ? Fingerprints.label(root.finger) : "Add a Finger"
     textFormat: Text.PlainText
     color: Commons.Color.foreground
     font.family: Style.font.family
     font.pixelSize: Style.font.title
   }
+
+  Item {
+    id: dial
+    visible: root.enrolling || root.completed
+    anchors.horizontalCenter: parent.horizontalCenter
+    width: Style.space(112)
+    height: width
+    Accessible.role: Accessible.ProgressBar
+    Accessible.name: root.hint
+
+    // Where the ring is drawn up to, on its way to where the touches have it.
+    property real share: root.completed ? 1 : Fingerprints.share(root.touches, root.stages)
+    Behavior on share { NumberAnimation { duration: Style.motion.pop; easing.type: Easing.OutCubic } }
+
+    Shape {
+      anchors.fill: parent
+      preferredRendererType: Shape.CurveRenderer
+      Ring { strokeColor: Qt.alpha(Commons.Color.foreground, 0.12) }
+      Ring {
+        strokeColor: dial.share > 0 ? Commons.Color.accent : "transparent"
+        share: dial.share
+      }
+    }
+    Text {
+      anchors.centerIn: parent
+      text: root.completed ? "󰄬" : "󰈷"
+      textFormat: Text.PlainText
+      color: root.completed ? Commons.Color.accent : Commons.Color.foreground
+      font.family: Style.font.family
+      font.pixelSize: Style.font.heroGlyph
+    }
+  }
+  Caption {
+    visible: root.enrolling
+    width: parent.width
+    horizontalAlignment: Text.AlignHCenter
+    text: root.hint
+    color: Commons.Color.foreground
+  }
+
   Dropdown {
     width: parent.width
     visible: !root.enrolling && !root.completed
-    options: root.available.map(function (finger) { return { value: finger, label: Fingerprints.label(finger) } })
+    options: root.available.map(finger => ({ value: finger, label: Fingerprints.label(finger) }))
     value: root.finger
-    onChanged: function (value) { root.finger = value }
+    onChanged: value => root.finger = value
   }
-  ProgressLine {
+  Caption {
     width: parent.width
-    visible: root.enrolling || root.completed
-    fraction: root.progress
+    visible: !root.enrolling && !root.completed
+    text: root.error || "You will touch the reader several times. Move the finger a little each time."
+    color: root.error !== "" ? Commons.Color.urgent : Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.6)
   }
-  Text {
-    width: parent.width
-    visible: root.hint.length > 0 || root.error.length > 0
-    text: root.error || root.hint
-    textFormat: Text.PlainText
-    elide: Text.ElideRight
-    color: root.error ? Commons.Color.urgent : Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.bodySmall
-  }
+
   Row {
     anchors.right: parent.right
-    spacing: Style.space(10)
+    spacing: Style.space(8)
+    Button {
+      text: "Add Another…"
+      visible: root.completed && root.available.length > 0
+      bordered: true
+      tabStop: true
+      onClicked: root.open()
+    }
     Button {
       text: root.completed ? "Done" : "Cancel"
       bordered: true
+      selected: root.completed
       tabStop: true
       onClicked: root.cancel()
     }
     Button {
-      text: root.error ? "Try Again" : "Start"
+      id: go
+      text: root.error !== "" ? "Try Again" : "Start"
       visible: !root.enrolling && !root.completed
-      enabled: !enrollProc.running && root.stages > 0 && root.available.length > 0
-      opacity: enabled ? 1 : 0.5
       bordered: true
+      selected: true
       tabStop: true
       onClicked: root.start()
     }

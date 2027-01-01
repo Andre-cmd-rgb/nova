@@ -1,245 +1,92 @@
-// stub: bin/nova-privacy nova-privacy
+// stub: bin/nova-privacy answers
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Services.Pipewire
-import qs.Commons
+import "lib"
 import "plugins/settings" as Settings
+import "plugins/settings/PrivacyModel.js" as Model
 
-// Settings → Privacy against a stub of nova-privacy and PipeWire links that
-// are plain objects: the apps that use the microphone and the camera now,
-// only said, a muted recording too; a sandboxed app's switch for each answer the
-// permission store keeps, which runs nova privacy allow or deny and shows
-// at once; Reset, offered where there is something to forget; what uses
-// the location; the one line on apps that are not sandboxed; and a change
-// that fails said so. Its notes stand in the text's column, inside a row or
-// under the group, never against the frame, and the hairline above a row
-// with an app's icon starts at the app's name, past the icon.
+// Settings → Privacy: who uses the camera, the microphone and the screen, now
+// and lately, and what each sandboxed app may use, which is changed in a
+// sheet of its own.
 ShellRoot {
-  id: test
+  id: root
 
-  readonly property string home: Quickshell.env("HOME")
+  PageTest { id: test }
 
-  function same(got, want, what) {
-    const equal = JSON.stringify(got) === JSON.stringify(want)
-    console.log((equal ? "ok   " : "FAIL ") + what + (equal ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
+  readonly property var listing: ({
+    store: true,
+    apps: [
+      { id: "org.example.Zoo", flatpak: true, direct: { network: true, files: false }, permissions: { camera: "yes", microphone: "no", location: "ask" } },
+      { id: "org.example.Chess", flatpak: true, direct: {}, permissions: {} },
+      { id: "org.example.Gone", flatpak: false, direct: {}, permissions: { camera: "yes" } }
+    ],
+    location: { service: true, weather: "", nightlight: "Rome" }
+  })
+
+  FileView { id: answer; path: Quickshell.env("HOME") + "/nova-privacy.--json"; blockWrites: true; printErrors: false }
+  FileView { id: status; path: Quickshell.env("HOME") + "/nova-privacy.status"; blockWrites: true; printErrors: false }
+  FileView { id: calls; path: Quickshell.env("HOME") + "/stub-calls"; blockAllReads: true; printErrors: false }
+  function called() {
+    calls.reload()
+    return (calls.text() || "").trim().split("\n").filter(line => line !== "nova-privacy --json")
   }
 
-  // In a window: a page with no parent turns hidden at its first change,
-  // and a Column lays its rows out (and a Section draws its hairlines) only
-  // in one.
   FloatingWindow {
     implicitWidth: 600
-    implicitHeight: 2400
-    color: "black"
-    Settings.PrivacyView { id: page; width: 600; shell: test.fakeShell }
-  }
-
-  // The shell's app library, whose icons are files: every app's is the
-  // Calculator's.
-  property QtObject fakeShell: QtObject {
-    function serviceFor(id) { return id === "nova.weather" ? test : null }
-    property QtObject appLibrary: QtObject {
-      function iconSource(name) { return "file://" + Quickshell.env("TEST_PLUGINS") + "/../../../icons/hicolor/scalable/apps/nova-calculator.svg" }
+    implicitHeight: 900
+    Item { id: over; anchors.fill: parent }
+    Loader {
+      id: page
+      width: 560
+      active: false
+      sourceComponent: Settings.PrivacyView { overlayParent: over; info: ({ schedule: "sunset" }) }
     }
   }
 
-  FileView { id: ranFile; path: test.home + "/privacy-ran"; blockAllReads: true; printErrors: false }
-  property bool failing: false
-  FileView { id: failFile; path: test.home + "/privacy-fail"; printErrors: false; onSaved: test.failing = true }
+  Component.onCompleted: Qt.callLater(words)
 
-  function ran() {
-    ranFile.reload()
-    return ranFile.text().trim().split("\n").filter(line => line !== "")
-  }
-
-  function all(item, test) {
-    let found = []
-    for (const child of item.children) {
-      if (test(child)) found.push(child)
-      found = found.concat(all(child, test))
-    }
-    return found
-  }
-  function find(item, test) { return all(item, test)[0] || null }
-
-  // The page's switches, shown: [label, on, detail].
-  function switches() {
-    return all(page, item => item.checked !== undefined && item.label !== undefined && item.visible && item.parent.visible)
-      .map(item => [item.label, item.checked, item.detail])
-  }
-  function switchFor(label) {
-    return find(page, item => item.checked !== undefined && item.label === label && item.visible)
-  }
-  // Its lines, shown: [label, detail].
-  function lines() {
-    return all(page, item => item.control !== undefined && item.label !== undefined && item.visible && item.parent.visible)
-      .map(item => [item.label, item.detail])
-  }
-  function button(text, near) {
-    return find(near || page, item => item.text === text && typeof item.clicked === "function" && item.visible)
-  }
-  function line(label) {
-    return find(page, item => item.control !== undefined && item.label === label && item.visible)
-  }
-  function shownText(text) {
-    return !!find(page, item => item.text === text && item.visible)
-  }
-  function shownTexts(text) {
-    return all(page, item => item.text === text && item.font !== undefined && item.visible && item.parent.visible)
+  function words() {
+    const using = { camera: [{ key: "a", name: "Firefox", icon: "firefox" }], microphone: [{ key: "a", name: "Firefox", icon: "firefox", muted: true }], screen: [] }
+    const recent = [
+      { kind: "camera", key: "a", name: "Firefox", icon: "firefox", until: 900 },
+      { kind: "microphone", key: "b", name: "Discord", icon: "", until: 700 }, { kind: "screen", key: "b", name: "Discord", icon: "", until: 400 }]
+    test.same(Model.uses(using, recent, 1000).map(row => [row.name, row.detail, row.when]),
+      [["Firefox", "Camera and microphone (muted)", "In use"], ["Discord", "Microphone and screen", "5 minutes ago"]], "a row for each app: now, then lately, the latest time said")
+    test.same([Model.uses({}, undefined, 0), Model.rows({}, id => id)], [[], []], "nothing to say is no row")
+    answer.setText(JSON.stringify(listing))
+    page.active = true
+    test.when(() => test.labels(page).length === 7, "the page is read", look)
   }
 
-  // The Section that holds <item>.
-  function sectionOf(item) {
-    for (let up = item.parent; up; up = up.parent)
-      if (up.textInset !== undefined) return up
-    return null
-  }
-  // Whether <item> starts in its section's text column (a note in a Block,
-  // or under the group): a loose one would stand against the frame.
-  function inColumn(item) {
-    const section = sectionOf(item)
-    return !!section && Math.abs(item.mapToItem(section, 0, 0).x - section.textInset) < 0.5
-  }
-  // The hairline at the top of <row>, and where <row>'s name starts.
-  function hairlineAbove(row) {
-    return find(sectionOf(row), item => item.visible && item.foreground !== undefined && item.height === 1
-      && Math.abs(item.mapToItem(row, 0, 0).y) < 0.5)
-  }
-  function nameX(row) {
-    return find(row, item => item.text === row.label && item.font !== undefined).mapToItem(row, 0, 0).x
-  }
-  function iconShown(row) {
-    return !!row && !!find(row, item => item.status === Image.Ready && item.visible && item.width > 0)
+  function look() {
+    test.same(test.rows(page).map(row => [row.label, row.detail]), [
+      ["Not used since you logged in", ""],
+      ["Weather", "Uses your time zone's city; nobody is asked where you are"], ["Night light", "Sunset and sunrise in Rome"],
+      ["Location service", "Apps can ask it where you are. The ones listed below ask you first."],
+      ["Chess", "Nothing so far"], ["Zoo", "Camera and internet"], ["Gone", "No longer installed"]], "the page: what is in use, who knows the place, the apps by name")
+    test.same([test.buttons(test.row(page, "Zoo")), test.buttons(test.row(page, "Gone"))], [["Change…"], ["Forget"]], "one can be changed, one that is gone forgotten")
+    test.button(test.row(page, "Zoo"), "Change…").clicked()
+    test.same(test.rows(over).map(row => [row.label, row.checked, row.detail]),
+      [["Camera", true, ""], ["Microphone", false, ""], ["Location", false, "Asks each time"], ["Internet", true, ""], ["All your files", false, ""]], "the sheet: what it asked for, and what it has without asking")
+    test.row(over, "Microphone").clicked()
+    test.row(over, "Internet").clicked()
+    test.same([test.row(over, "Microphone").checked, test.row(over, "Internet").checked], [true, false], "a switch turns at once")
+    test.when(() => called().length === 2, "and is set", () => {
+      test.same(called(), ["nova-privacy allow org.example.Zoo microphone", "nova-privacy deny org.example.Zoo network"], "one after the other")
+      test.when(() => test.row(over, "Microphone").checked === false, "then the page reads again what is so", refuse)
+    })
   }
 
-  readonly property var firefox: ({ id: 100, name: "Firefox", description: "", type: 1 | 8 | 4, ready: true,
-    properties: { "application.name": "Firefox" }, audio: { muted: false } })
-  readonly property var mic: ({ id: 40, name: "alsa_input.usb", description: "", type: 1 | 8, ready: true, properties: {}, audio: { muted: false } })
-
-  property var steps: []
-  function go(list) {
-    steps = list
-    advance()
-  }
-  function advance() {
-    if (steps.length === 0) {
-      console.log("DONE")
-      Qt.quit()
-      return
-    }
-    const step = steps.shift()
-    if (typeof step === "function") {
-      step()
-      Qt.callLater(advance)
-    } else {
-      waiter.step = step
-      waiter.tries = 0
-      waiter.restart()
-    }
-  }
-
-  Timer {
-    id: waiter
-    property var step: null
-    property int tries: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (step.until()) {
-        stop()
-        test.advance()
-      } else if (++tries > 100) {
-        stop()
-        test.same(false, true, step.what)
-        test.steps = []
-        console.log("DONE")
-        Qt.quit()
-      }
-    }
-  }
-
-  function until(cond, what) { return { until: cond, what: what } }
-
-  Component.onCompleted: {
-    Privacy.entries = []
-    Privacy.groups = []
-    Qt.callLater(go, [
-      until(() => page.listed, "the page reads nova privacy"),
-      () => {
-        same(lines().filter(l => l[0] === "Not in use").length, 3, "the camera, the microphone and screen sharing: not in use")
-        same(switches(), [
-          ["Camera", true, ""],
-          ["Maps", false, ""],
-          ["Camera", false, "Asks first"]
-        ], "a switch for each answer: the camera allowed, the location not, notifications asked each time")
-        same(lines().filter(l => ["Camera", "Maps", "Quiet"].indexOf(l[0]) >= 0), [
-          ["Camera", ""],
-          ["Maps", "Uses the microphone without asking"],
-          ["Quiet", "Has asked for nothing"]
-        ], "the sandboxed apps, with what they use without asking, by their ids' last parts (no entry names them)")
-        same(button("Reset", line("Quiet")).enabled, false, "Reset is offered only where there is something to forget")
-        same(lines().filter(l => ["Location services", "Weather", "Night light"].indexOf(l[0]) >= 0), [
-          ["Location services", "Nova has no location service. A website can still ask your browser where you are; the browser asks you first."],
-          ["Weather", "Finds your town from your network address, through wttr.in"]
-        ], "the location: no location service, and the weather's own way")
-        page.nightlight = { schedule: "sunset" }
-        same(line("Night light").detail, "Follows sunset and sunrise in Rome, the weather's place or the time zone's city", "the night light, where it follows the sun")
-        same(shownText("Apps installed from Arch's packages are not sandboxed: they can use the camera, the microphone and the screen without asking."), true,
-          "one line on the apps that are not sandboxed")
-
-        Privacy.entries = [{ id: "firefox", name: "Firefox", icon: "firefox", startupClass: "", command: ["firefox"] }]
-        Privacy.groups = [{ source: mic, target: firefox, state: PwLinkState.Active }]
-        same(line("Firefox").detail, "In use now", "an app recording shows under the microphone")
-      },
-      until(() => iconShown(line("Firefox")), "  with its app's icon"),
-      // Two of the sandboxed apps gain menu entries (named as their ids'
-      // last parts, so that their rows keep their labels): their rows gain
-      // their icons.
-      () => {
-        Privacy.entries = Privacy.entries.concat(["org.example.Camera", "org.example.Maps"]
-          .map(id => ({ id: id, name: id.split(".").pop(), icon: id, startupClass: "", command: [id] })))
-      },
-      until(() => iconShown(switchFor("Camera")) && iconShown(line("Maps")),
-        "the sandboxed apps' switches and rows show their icons"),
-      () => {
-        for (const row of [switchFor("Camera"), line("Maps")]) {
-          const cut = hairlineAbove(row)
-          same(!!cut && Math.abs(cut.mapToItem(row, 0, 0).x - nameX(row)) < 0.5 && Math.abs(row.textX - nameX(row)) < 0.5
-            && nameX(row) > Style.spacing.rowPaddingX, true, "the hairline above " + row.label + "'s row starts at its name, past the icon")
-        }
-        const asked = shownTexts("Sandboxed apps that asked:")
-        same([asked.length, asked.every(inColumn)], [2, true], "the camera's and the location's \"apps that asked\" stand in the text's column, in a row")
-        const note = shownTexts("Apps installed from Arch's packages are not sandboxed: they can use the camera, the microphone and the screen without asking.")[0]
-        const frame = sectionOf(note).children[1]
-        same([inColumn(note), note.mapToItem(frame, 0, 0).y >= frame.height], [true, true], "the note on unsandboxed apps stands under the group")
-
-        same(button("Mute", line("Firefox")), null, "  and nothing to change it with: a mute would last")
-        firefox.audio.muted = true
-        Privacy.groups = [{ source: mic, target: firefox, state: PwLinkState.Active }]
-        same(line("Firefox").detail, "In use now, muted", "a muted recording is said so")
-        firefox.audio.muted = false
-        Privacy.groups = []
-
-        switchFor("Maps").clicked()
-        same(switches()[1], ["Maps", true, ""], "a switch turned shows at once")
-      },
-      until(() => ran().length === 1, "the switch runs nova privacy"),
-      () => {
-        same(ran(), ["allow org.example.Maps location"], "  allow, with the app and the permission")
-        button("Reset", line("Camera")).clicked()
-        same(switches().map(s => s[0]), ["Maps"], "Reset forgets the app's answers at once")
-      },
-      until(() => ran().length === 2, "Reset runs nova privacy"),
-      () => {
-        same(ran()[1], "reset org.example.Camera", "  reset, with the app")
-        failFile.setText("yes\n")
-      },
-      until(() => test.failing, "the stub is told to fail"),
-      () => switchFor("Maps").clicked(),
-      until(() => page.failure !== "", "a change that fails is said"),
-      () => same(shownTexts("The permission store refused the change.").map(inColumn), [true], "  in one line, with nova privacy's reason, under the group"),
-      until(() => !switchFor("Maps").checked, "  and undone as the page reads the answers again"),
-    ])
+  function refuse() {
+    status.setText("1")
+    test.button(over, "Reset").clicked()
+    test.same(test.rows(over), [], "reset, the sheet is gone")
+    test.when(() => test.words(page).indexOf("The change was not made.") >= 0, "a refusal is said", () => {
+      test.same(called().pop(), "nova-privacy reset org.example.Zoo", "for the app it was about")
+      page.item.shell = { shellConfig: { timeZone: { automatic: true } }, serviceFor: () => ({}) }
+      test.same(test.row(page, "Time zone") !== null, true, "the automatic time zone is among who asks where the computer is")
+      test.done()
+    })
   }
 }

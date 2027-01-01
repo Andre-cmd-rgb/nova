@@ -4,124 +4,96 @@ import qs.Commons
 import qs.Ui
 import "RegionModel.js" as Model
 
-// Language & Region's page in Settings, over `nova locale`: the language
-// apps use, and the region whose formats they write dates, times, numbers,
-// money and measures in, with an example of each. Both are the account's
-// own (~/.config/locale.conf); a locale this computer has not made yet is
-// made as it is picked. Apps opened from then on have it; the rest, the
-// shell among them, at the next login. Nova itself is in English.
-//
-// Searched for (menu.jsonc's settings.language aliases), beside its name:
-// locale, translation, formats, currency, units, metric.
+// Language & Region (`nova locale`): the language apps use, and the region
+// whose way of writing dates, numbers and money they take, in Nova's
+// session alone.
 Column {
   id: root
   spacing: Style.space(22)
 
-  // `nova locale --json`, as `nova-settings state` reads it.
-  property var locale: ({})
-  // Where the sheets open: the window.
+  property var info: ({})
+  property var run: null
   property Item overlayParent: null
-  // A `nova locale` command, which the window runs and then reads the state.
-  // <changes>: what it sets, by its path in what this view was given; null
-  // for none.
-  signal command(var argv, var changes)
 
-  // `nova locale list --json`, read as the page is made.
+  // `nova locale list --json`.
   property var list: []
   property bool listRead: false
 
-  readonly property var language: locale.language || ({})
-  readonly property var region: locale.region || ({})
+  readonly property var language: info.language || ({})
+  readonly property var region: info.region || ({})
   readonly property var regionLocale: Qt.locale(Model.qtName(region.locale))
-  readonly property var shown: Model.examples(regionLocale, Model.sample())
-  readonly property bool exampled: Model.known(regionLocale)
 
+  // Its own name for itself: "italiano".
   function nativeName(name) {
     const own = Qt.locale(Model.qtName(name))
     return Model.known(own) ? own.nativeLanguageName : ""
   }
 
   function pick(which, value) {
-    const entry = list.filter(e => e.locale === value)[0] || { locale: value, language: value, territory: "" }
-    const changes = {}
-    changes[which] = { locale: entry.locale, language: entry.language, territory: entry.territory }
-    command(["nova-locale", which, value], changes)
+    const entry = list.find(one => one.locale === value)
+    if (entry) run(["nova-locale", which, value], { [which]: entry })
   }
 
   Process {
     running: true
     command: ["nova-locale", "list", "--json"]
     stdout: StdioCollector {
-      waitForEnd: true
       onStreamFinished: {
         try {
-          root.list = JSON.parse(text) || []
-        } catch (e) {
-          root.list = []
-        }
+          root.list = JSON.parse(text)
+        } catch (none) {}
         root.listRead = true
       }
     }
-    onExited: function (code) { if (code !== 0) root.listRead = true }
-  }
-
-  Caption {
-    width: parent.width
-    text: "Nova's own menus and settings are in English. Other apps, such as Chrome, use the language set here."
   }
 
   Section {
     title: "LANGUAGE"
-
     Line {
       label: "Language for apps"
       detail: Model.named(root.language)
       Button {
         text: "Change…"
         bordered: true
+        tabStop: true
         onClicked: languages.open(root.language.locale)
       }
+    }
+    footer: Caption {
+      width: parent.width
+      text: "Nova's own windows are in English."
     }
   }
 
   Section {
     title: "REGION"
-
     Line {
       label: "Region"
       detail: Model.placeOf(root.region)
       Button {
         text: "Change…"
         bordered: true
+        tabStop: true
         onClicked: regions.open(root.region.locale)
       }
     }
-
-    // How apps write each, the region's way.
     Repeater {
-      model: root.exampled ? [
-        { label: "Dates", example: root.shown.date },
-        { label: "Times", example: root.shown.time },
-        { label: "Numbers", example: root.shown.number },
-        { label: "Currency", example: root.shown.currency },
-        { label: "Measurement units", example: root.shown.measurement },
-        { label: "First day of the week", example: root.shown.firstDay }
-      ].filter(row => row.example !== "") : []
-      delegate: Line {
+      model: Model.known(root.regionLocale) ? Model.examples(root.regionLocale) : []
+      Line {
+        id: way
         required property var modelData
         label: modelData.label
         Caption {
-          text: modelData.example
+          text: way.modelData.example
           wrapMode: Text.NoWrap
         }
       }
     }
-  }
-
-  Caption {
-    width: parent.width
-    visible: text !== ""
-    text: Model.pendingText(root.locale)
+    footer: Caption {
+      width: parent.width
+      visible: text !== ""
+      text: Model.pendingText(root.info)
+    }
   }
 
   PickSheet {
@@ -131,7 +103,7 @@ Column {
     z: 100
     title: "Language for Apps"
     choices: Model.choices(root.list, "language", root.nativeName)
-    emptyText: root.listRead ? "Could not read the languages." : "Reading the languages…"
+    emptyText: root.listRead ? "The languages could not be read." : "Reading the languages…"
     onPicked: value => root.pick("language", value)
   }
 
@@ -142,7 +114,7 @@ Column {
     z: 100
     title: "Region"
     choices: Model.choices(root.list, "region", root.nativeName)
-    emptyText: root.listRead ? "Could not read the regions." : "Reading the regions…"
+    emptyText: root.listRead ? "The regions could not be read." : "Reading the regions…"
     onPicked: value => root.pick("region", value)
   }
 }
