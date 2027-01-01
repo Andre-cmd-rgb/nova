@@ -254,7 +254,7 @@ ShellRoot {
     const best = settings.found.rows[settings.found.best]
     same([best.page, best.label], ["lock", "Lock when unused for"], "it finds a section")
     keys.picked(best)
-    waiter.when(() => settings.page === "lock" && shown(item => item.objectName === "found" && item.opacity === 1), "picked, its page opens with it lit", () => {
+    waiter.when(() => settings.page === "lock" && shown(item => item.framed !== undefined && item.found === true), "picked, its page opens with it lit", () => {
       same(settings.press({ key: Qt.Key_Escape, text: "", modifiers: Qt.NoModifier }), true, "Escape")
       same([settings.query, test.hidden], ["", false], "clears the search")
       settings.press({ key: Qt.Key_Escape, text: "", modifiers: Qt.NoModifier })
