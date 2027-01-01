@@ -114,16 +114,11 @@ The rest of this page is made from Nova's own list of keys.
 | Keys | What they do |
 |---|---|
 | Print | Screenshot |
+| Shift+Print | Mark up the last screenshot |
 | Alt+Print | Start or stop screen recording |
 | Super+Print | Pick a color |
 | Super+Ctrl+Print | Copy text from the screen |
 | Super+Ctrl+C | Capture menu |
-
-## Dictation
-
-| Keys | What they do |
-|---|---|
-| Super+D | Dictation (hold to speak, tap for hands-free) |
 
 ## System
 
@@ -186,5 +181,11 @@ The rest of this page is made from Nova's own list of keys.
 | Eject | Eject |
 | Shift+Mute | Next sound output |
 | Shift+Pause, Shift+Play | Next media player |
+
+## Dictation
+
+| Keys | What they do |
+|---|---|
+| Super+D | Dictation (hold to speak, tap for hands-free) |
 
 <!-- /keys -->

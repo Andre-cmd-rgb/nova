@@ -14,4 +14,3 @@ tests/qml/network-*
 tests/qml/bluetooth-panel-*
 tests/qml/bluetooth-power-*
 tests/qml/wifi-test.qml
-tests/qml/wifi-link-*

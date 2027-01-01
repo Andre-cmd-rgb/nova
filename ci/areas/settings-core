@@ -7,5 +7,4 @@ tools/settings-index
 tests/unit/cli/settings.bats
 tests/unit/cli/font-set.bats
 tests/unit/cli/text-size.bats
-tests/unit/shell/settings-rows.*
 tests/qml/settings-*

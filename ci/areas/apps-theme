@@ -4,11 +4,3 @@ theme/templates/gtk4.css.tpl
 theme/templates/adwaita-folders.sed.tpl
 theme/templates/foot.ini.tpl
 theme/templates/btop.theme.tpl
-theme/templates/qt*
-theme/templates/kde*
-theme/templates/alacritty*
-theme/templates/kitty*
-theme/templates/ghostty*
-theme/apps/desktop/*
-theme/icons/*
-tests/unit/theme/apps-*.bats

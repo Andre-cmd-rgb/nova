@@ -38,10 +38,3 @@ tests/qml/doctor-*
 tests/qml/system-update-*
 tests/qml/updates-*
 # Gone; here until their removal is in nova2.
-src/shell/plugins/settings/Dns*
-src/cli/bin/nova-zones
-data/firmware/*
-tests/qml/dns-*
-tests/qml/privacy-names-*
-tests/qml/bluetooth-test.qml
-tests/qml/wifi-link-test.qml

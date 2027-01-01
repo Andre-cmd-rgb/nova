@@ -3,8 +3,5 @@ theme/templates/chromium.theme.tpl
 theme/templates/vscode-theme.json.tpl
 theme/templates/claude.json.tpl
 theme/templates/t3code.json.tpl
-theme/templates/firefox*
-theme/apps/web/*
 data/browser/*
 tests/unit/browser/*
-tests/unit/theme/web-*.bats

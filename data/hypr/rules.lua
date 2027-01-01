@@ -110,7 +110,7 @@ nova.window({ tag = "noidle" }, { idle_inhibit = "always" })
 -- The bar, the menus and the region picker show at once. Panels, toasts and
 -- the volume display move themselves.
 hl.layer_rule({
-  match = { namespace = "(nova-(bar|bar-shade|menu|image-picker|emojis|clipboard|keyboard-panel|notifications|osd)|selection)" },
+  match = { namespace = "(nova-(bar|bar-shade|menu|image-picker|emojis|clipboard|keyboard-panel|notifications|osd|capture|capture-corner)|selection)" },
   no_anim = true,
   animation = "none",
 })

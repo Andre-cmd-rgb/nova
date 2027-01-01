@@ -13,7 +13,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 mkdir -p "$work/nova/default" "$work/state/nova/toggles/hypr"
-ln -s "$here/data/hypr" "$work/nova/default/hypr"
+cp -r "$here/data/hypr" "$work/nova/default/hypr"
+# Dictation's key comes with its own package.
+cp "$here/src/dictation/hypr.lua" "$work/nova/default/hypr/keys/dictation.lua"
 echo 'hl.config({ input = { kb_layout = "us", kb_variant = "" } })' >"$work/state/nova/toggles/hypr/input-settings.lua"
 
 env -i PATH="$PATH" HOME="$work" XDG_STATE_HOME="$work/state" NOVA_PATH="$work/nova" \
