@@ -1,18 +1,12 @@
 .pragma library
 .import "Pictures.js" as Pictures
 
-// Which apps use the camera, the microphone and the screen now, worked out
-// apart from Qt so that the tests reach it: Privacy.qml hands it PipeWire's
-// nodes and links as plain objects, and nova-sessiond's list of the apps that
-// hold a camera's device ($XDG_RUNTIME_DIR/nova/camera, camera.rs).
+// Which apps use the camera, the microphone and the screen now, from PipeWire's
+// nodes and links as plain objects (Privacy.qml's) and nova-sessiond's list of
+// the apps that hold a camera's device.
 //
-// A node: { id, name, description, type, ready, props, muted }, <type>
-// Quickshell's PwNodeType flags, <ready> whether it is bound, <props> its
-// properties once it is ({} before), <muted> whether its audio is muted. A
-// link: { source, target, active }, the ids of the nodes it joins and
-// whether data flows through it now (PwLinkState.Active): a link to a
-// stream that is paused, or to a filter with nothing recording from it, is
-// no use.
+// A node: { id, name, description, type, ready, props, muted }. A link:
+// { source, target, active }: one to a paused stream is no use.
 
 // Quickshell's PwNodeType flags.
 var AUDIO = 1
@@ -23,11 +17,8 @@ var SINK = 16
 
 var KINDS = ["camera", "microphone", "screen"]
 
-// What a source node is a use of when an app records from it: "camera", a
-// camera's (v4l2 or libcamera, through WirePlumber); "screen", a screen
-// shared through the desktop portal (xdg-desktop-portal-hyprland's
-// xdph-streaming-N); "microphone", a source of sound (a microphone, a
-// headset's, a filter in front of one); else "".
+// What an app recording from this source uses: "camera" (v4l2 or libcamera),
+// "screen" (the portal's xdph-streaming-N), "microphone" or "".
 function sourceKind(node) {
   if (!node) return ""
   var type = Number(node.type) || 0
@@ -47,17 +38,12 @@ function sourceKind(node) {
   return ""
 }
 
-// Whether a node fed by a source is an app's stream that records, not a part
-// of the sound system (and bound, so that its properties say which): a
-// hardware node (a microphone played back on the speakers) is not, nor a
-// level meter (stream.monitor, as Quickshell's own and pavucontrol's are),
-// nor a filter's input, which runs only while something records from the
-// filter (node.passive).
+// Whether a node is an app's stream that records: not hardware, a level meter
+// (stream.monitor) or a filter's input (node.passive).
 function isRecorder(node) {
   if (!node || node.ready === false) return false
   var type = Number(node.type) || 0
-  // Quickshell has no type for a video stream (Stream/Input/Video): it is
-  // the one untyped.
+  // A video stream is the one Quickshell has no type for.
   if (!(type & STREAM) && type !== 0) return false
   var props = node.props || {}
   if (props["stream.monitor"] === "true" || props["stream.monitor"] === true) return false
@@ -66,10 +52,8 @@ function isRecorder(node) {
   return category !== "Monitor" && category !== "Manager"
 }
 
-// The names an app's stream may go by, for finding its desktop entry, the
-// surest first: the Flatpak's id the portal gives it (which an app in the
-// sandbox cannot change), then what the app says of itself: its id, its
-// program, its icon's name, its name, the node's name.
+// The names to find its desktop entry by, the surest first: the Flatpak's id
+// from the portal, then what the app says of itself.
 function streamNames(node) {
   var props = node.props || {}
   var names = [props["pipewire.access.portal.app_id"], props["application.id"],
@@ -83,22 +67,15 @@ function streamNames(node) {
   return out
 }
 
-// An icon's name a stream gives, as an icon theme names its icons
-// (Pictures.isIconName); "" for anything else. A path or a URL is none: the
-// app names the file, which may be a pipe that would stall every picture
-// the shell loads.
+// A name in an icon theme only: a path may be a pipe.
 function iconName(value) {
   var name = String(value || "").trim()
   return Pictures.isIconName(name) ? name : ""
 }
 
-// Who uses each kind now, before their names are looked up: for each kind a
-// list of { names, label, icon, entry, streams, muted }, one for each node
-// that records from a source of that kind (its stream's ids in <streams>;
-// <muted> whether it records silence, its stream muted or the device it
-// records from: the bar's click, a mic-mute key), and one for each app
-// nova-sessiond says holds a camera's device (<holders>: [{ entry, command,
-// pids }]).
+// For each kind a list of { names, label, icon, entry, streams, muted }, one for
+// each recording node and each app holding a camera's device ({ entry, command,
+// pids }). <muted>: its stream or the device it records from is.
 function uses(nodes, links, holders) {
   var byId = {}
   ;(nodes || []).forEach(function (node) { if (node) byId[node.id] = node })
@@ -127,26 +104,20 @@ function uses(nodes, links, holders) {
     var command = String(holder.command || "")
     var entry = String(holder.entry || "")
     if (command === "" && entry === "") return
-    // Named by its entry's id where it has one (a Flatpak's, by its
-    // sandbox), not by the program, which names itself.
+    // By its entry's id, not by the program, which names itself.
     out.camera.push({ names: [entry, command].filter(String), label: entry ? idName(entry) : command, icon: "", entry: entry, streams: [], muted: false })
   })
   return out
 }
 
-// What to call an app known by its id alone, as a Flatpak's is
-// (com.discordapp.Discord): its last part, "Discord", for its row's name and
-// letter. Anything else, a program's name too (python3.12), as it is.
+// "Discord" for com.discordapp.Discord; anything else (python3.12) as it is.
 function idName(id) {
   var text = String(id || "")
   return /^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$/.test(text) ? text.slice(text.lastIndexOf(".") + 1) : text
 }
 
-// The desktop entry among <entries> (DesktopEntries' own, or a test's plain
-// objects with id, name, icon, startupClass, command) that one of <names>
-// names: by its id, as it is or in small letters; by its StartupWMClass; by
-// the last part of a reverse-DNS id (org.gnome.Snapshot for snapshot); by its
-// program. The first name that names one wins.
+// The desktop entry one of <names> names: by its id, its StartupWMClass, the last
+// part of a reverse-DNS id, or its program. The first name that names one wins.
 function findEntry(names, entries) {
   var list = entries || []
   for (var n = 0; n < names.length; n++) {
@@ -172,11 +143,8 @@ function findEntry(names, entries) {
   return null
 }
 
-// <found> (uses()) with each named by its app: { key, name, icon, entry,
-// streams, muted } in a list for each kind, one row for each app (two
-// streams of one app are one row, muted when all its streams are), in the
-// order they came. An app with no entry is named as its stream or program
-// names itself.
+// uses() with each named by its app, { key, name, icon, entry, streams, muted }:
+// one row an app, muted when all its streams are.
 function named(found, entries) {
   var out = { camera: [], microphone: [], screen: [] }
   KINDS.forEach(function (kind) {
@@ -209,37 +177,29 @@ function list(names) {
   return names.slice(0, -1).join(", ") + " and " + names[names.length - 1]
 }
 
-// The plain words for a kind: "Camera", "Microphone", "Screen Sharing".
 function title(kind) {
   return ({ camera: "Camera", microphone: "Microphone", screen: "Screen Sharing" })[kind] || ""
 }
 
-// The apps of <rows> by name, a muted recording said so: "Firefox and
-// Discord (muted)".
+// "Firefox and Discord (muted)".
 function names(rows) {
   return list((rows || []).map(function (r) { return r.name + (r.muted ? " (muted)" : "") }))
 }
 
-// What a kind's row says: "In use now by Firefox", or "Not in use". A muted
-// recording says so: "In use now by Discord (muted)".
 function status(rows) {
   if (!rows || rows.length === 0) return "Not in use"
   return "In use now by " + names(rows)
 }
 
-// The bar's tooltip: each kind in use on a line of its own,
-// "Camera: Firefox".
+// The bar's tooltip, a line for each kind in use.
 function tip(using) {
   return KINDS.filter(function (kind) { return ((using || {})[kind] || []).length > 0 })
     .map(function (kind) { return title(kind) + ": " + names(using[kind]) })
     .join("\n")
 }
 
-// Whether a link from <source> to <target> may be a use, by what is known of
-// the two before they are bound (their types): from a source that is no
-// stream to a stream, or to a node with no type (a video stream). Such links
-// and the nodes at their ends are bound, to learn whether data flows and
-// what records.
+// Whether a link may be a use by its ends' types alone: such ends are bound, to
+// learn whether data flows and what records.
 function mayRecord(source, target) {
   if (!source || !target) return false
   var type = Number(source.type) || 0
@@ -247,8 +207,7 @@ function mayRecord(source, target) {
   return !(type & STREAM) && !!(type & SOURCE) && (!!(targetType & STREAM) || targetType === 0)
 }
 
-// nova-sessiond's camera file as a list of { entry, command, pids }; [] for
-// anything else.
+// nova-sessiond's camera file; [] for anything else.
 function holders(text) {
   try {
     var parsed = JSON.parse(String(text || ""))

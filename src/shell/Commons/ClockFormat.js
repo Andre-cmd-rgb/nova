@@ -1,26 +1,16 @@
 .pragma library
 
-// The clock's format, and the two choices Settings → Date & Time makes of it:
-// a 24-hour or a 12-hour clock, and the date shown or not. The format is the
-// bar clock's own setting (nova.clock's `format` in shell.json, as `nova bar
-// set nova.clock format` writes it), a Qt date-time format: Settings changes
-// that one string, and every time of day the shell shows (the calendar, its
-// reminders, Settings' own lines, Battery's chart, the file picker) takes
-// its hours from it, so that the bar and the rest never disagree. A format
-// with no hours ("d MMMM yyyy") cannot say which clock is wanted: the
-// clock's `hours` (12 or 24) keeps the choice for it, written beside every
-// format Settings or the clock's right click writes.
-// tests/unit/shell/single-source.bats finds a place that picks its hours
-// another way.
+// The bar clock's format (nova.clock's `format` in shell.json, a Qt date-time
+// format), and the two choices Settings makes of it: 12 or 24 hours, and the
+// date shown or not. Every time of day the shell shows takes its hours from
+// here. A format with no hours cannot say which: the clock's `hours` (12 or 24)
+// keeps the choice for it.
 
-// Nova's format, data/defaults/shell.json's, and the bar's without one.
+// As in data/defaults/shell.json.
 var DEFAULT = "dddd HH:mm"
 
-// ------------------------------------------------------------ the tokens
-
-// <format> in pieces: { kind, text }, where kind is "field" (a run of one
-// letter, as Qt reads it: "dddd", "HH", "AP"), "quote" (text in quotes, as
-// written) or "other" (anything else, a character a piece).
+// <format> in pieces, { kind, text }: "field" (a run of one letter, or AP),
+// "quote" (text in quotes, as written) or "other" (one character).
 function tokens(format) {
   var text = String(format === undefined || format === null ? "" : format)
   var out = []
@@ -62,10 +52,8 @@ function letter(token) {
 
 function isHour(token) { return letter(token) === "h" || letter(token) === "H" }
 function isMark(token) { return token.kind === "field" && /^[Aa][Pp]?$/.test(token.text) }
-// The minutes, seconds and their parts, which the AM/PM mark follows.
 function isTimePart(token) { return isHour(token) || letter(token) === "m" || letter(token) === "s" || letter(token) === "z" }
-// The day of the month, the month, the year, and Nova's ISO week (ww); a
-// weekday's name (ddd, dddd) is no date by itself.
+// A weekday's name is no date by itself; ww is Nova's ISO week.
 function isDate(token) {
   var l = letter(token)
   return (l === "d" && token.text.length <= 2) || l === "M" || l === "y" || l === "w"
@@ -73,7 +61,6 @@ function isDate(token) {
 function isWeekday(token) { return letter(token) === "d" && token.text.length >= 3 }
 function isSpace(token) { return token.kind === "other" && /\s/.test(token.text) }
 
-// Whitespace and the punctuation between parts, taken off both ends.
 function trimmed(list) {
   var out = list.slice()
   while (out.length > 0 && out[0].kind === "other" && /[\s,.\-\/]/.test(out[0].text)) out.shift()
@@ -81,11 +68,8 @@ function trimmed(list) {
   return out
 }
 
-// --------------------------------------------------------------- the hours
-
-// The hours <format> shows: 12 for h or hh with an AM/PM mark, 24 for H or
-// HH, or h without a mark, which Qt shows on 24 hours ("h:mm" is 22:40);
-// 0 for none.
+// 12 for h with an AM/PM mark; 24 for H, or h without one, which Qt shows on 24
+// hours; 0 for none.
 function hours(format) {
   var list = tokens(format)
   for (var i = 0; i < list.length; i++) {
@@ -95,20 +79,16 @@ function hours(format) {
   return 0
 }
 
-// Whether <format> keeps a 24-hour clock: the hours it shows, and for one
-// without hours (a date alone) <kept>, the clock's `hours`: a 12-hour clock
-// only where that is 12.
+// <kept>, the clock's `hours`, decides for a format without any.
 function twentyFourHour(format, kept) {
   var shown = hours(format)
   return shown === 0 ? Number(kept) !== 12 : shown === 24
 }
 
-// The clock's `hours` for a choice: 24 or 12.
 function keptHours(twentyFour) {
   return twentyFour ? 24 : 12
 }
 
-// Spaces doubled where a part went, and spaces at either end, taken out.
 function spaced(list) {
   var out = []
   for (var i = 0; i < list.length; i++) {
@@ -119,9 +99,7 @@ function spaced(list) {
   return out
 }
 
-// <format> on a 24-hour clock (HH, no AM/PM) or a 12-hour one (h, then AP
-// after the time): "dddd HH:mm" and "dddd h:mm AP" each give the other. One
-// without hours is left as it is.
+// "dddd HH:mm" and "dddd h:mm AP" each give the other.
 function withTwentyFourHour(format, twentyFour) {
   var list = tokens(format)
   if (hours(format) === 0) return joined(list)
@@ -145,25 +123,22 @@ function withTwentyFourHour(format, twentyFour) {
   return joined(out)
 }
 
-// The pattern for a time of day alone, on the clock's hours.
 function timePattern(twentyFour) {
   return twentyFour ? "HH:mm" : "h:mm AP"
 }
 
-// <when> (a Date, or milliseconds) as a time of day on the clock's hours:
 // "22:40", "10:40 PM".
 function timeOf(when, twentyFour) {
   return Qt.formatTime(new Date(when), timePattern(twentyFour))
 }
 
-// An hour alone, as a chart or a day's grid marks it: "22:00", "10 PM".
+// "22:00", "10 PM".
 function hourOf(hour, twentyFour) {
   var at = ((Math.floor(Number(hour)) % 24) + 24) % 24
   return Qt.formatTime(new Date(2000, 0, 1, isFinite(at) ? at : 0), twentyFour ? "HH:mm" : "h AP")
 }
 
-// A time of day as a command takes it and a file keeps it, whatever the
-// clock shows: on 24 hours, "07:30"; from the minutes since midnight.
+// A time of day as a command takes it and a file keeps it: "07:30".
 function written(minutes) {
   var at = ((Math.round(Number(minutes)) % 1440) + 1440) % 1440
   var hour = Math.floor(at / 60)
@@ -171,19 +146,15 @@ function written(minutes) {
   return (hour < 10 ? "0" : "") + hour + (minute < 10 ? ":0" : ":") + minute
 }
 
-// The minutes since midnight a written time ("7:30", "07:30") is; -1 for
-// one that is not one.
+// The minutes since midnight of a written time; -1 for none.
 function minutesOf(text) {
   var match = /^([01]?[0-9]|2[0-3]):([0-5][0-9])$/.exec(String(text === undefined || text === null ? "" : text))
   return match ? Number(match[1]) * 60 + Number(match[2]) : -1
 }
 
-// The minutes since midnight a time typed on the clock's hours is: on 24
-// hours, "22:40" or "7:05"; on 12, "10:40 PM", the mark in either case,
-// with a space or not (a no-break one too, as one copied from an app that
-// writes the time with ICU has), with dots or not ("10:40pm", "10:40 p.m."). A time
-// with a mark is read on 12 hours whichever the clock's; one without, on
-// 12, is none, as it could be either. -1 for none.
+// The minutes since midnight of a time typed: "22:40", "10:40 PM", "10:40 p.m."
+// with a no-break space too. On 12 hours, one without a mark is none, as it
+// could be either.
 function typedMinutes(text, twentyFour) {
   var line = String(text === undefined || text === null ? "" : text).trim()
   var match = /^([0-9]{1,2}):([0-5][0-9])\s*([AaPp])\.?\s*[Mm]?\.?$/.exec(line)
@@ -195,28 +166,18 @@ function typedMinutes(text, twentyFour) {
   return twentyFour ? minutesOf(line) : -1
 }
 
-// A written time as the clock shows one; as it is where it is none.
 function shownTime(text, twentyFour) {
   var minutes = minutesOf(text)
   return minutes < 0 ? String(text) : timeOf(new Date(2000, 0, 1, 0, minutes), twentyFour)
 }
 
-// ---------------------------------------------------------------- the date
-
-// Whether <format> shows the date: the day of the month, the month or the
-// year.
 function showsDate(format) {
   return tokens(format).some(isDate)
 }
 
-// <format> with the date or without it. Shown, "d MMM" goes after the
-// weekday, else before the time, and a weekday's full name is cut to its
-// short one, as in Nova's "ddd d MMM HH:mm"; taken away, everything from
-// the date's first part to its last goes, with the commas and spaces
-// before it ("dddd, d MMMM 'at' HH:mm" is "dddd 'at' HH:mm"), and a short
-// weekday left alone is written out again. What would be left with neither
-// a time nor a weekday is the time alone, on <kept> hours (the clock's
-// `hours`) where the format has none.
+// <format> with "d MMM" after the weekday (cut to its short name) or before the
+// time; or without everything from the date's first part to its last. With
+// neither a time nor a weekday left, the time alone.
 function withDate(format, shown, kept) {
   var list = tokens(format)
   var i
@@ -241,8 +202,7 @@ function withDate(format, shown, kept) {
     last = i
   }
   if (first < 0) return joined(list)
-  // What stood between the part before the date and the date goes with it:
-  // a space is put back where something stays on both sides.
+  // What stood before the date goes with it, for one space.
   var before = list.slice(0, first)
   while (before.length > 0 && before[before.length - 1].kind === "other" && /[\s,.\-\/]/.test(before[before.length - 1].text)) before.pop()
   var after = trimmed(list.slice(last + 1))
@@ -252,15 +212,8 @@ function withDate(format, shown, kept) {
   return joined(rest)
 }
 
-// ------------------------------------------------------ where it is kept
-
-// The bar clock's entry in <config>, shell.json as the shell has it: the
-// first that is not switched off (`off`), else the first that is, as
-// nova-shell-config's CLOCK_ENTRY reads it for nova-settings and the
-// commands; null for none. A bare "nova.clock" is an entry with Nova's
-// format, as the bar has it. A clock taken off the bar keeps its entry, and
-// with it the hours every time of day follows: hidden, it still says 12 or
-// 24.
+// The bar clock's entry in <config> (shell.json): the first not switched off,
+// else the first, as a hidden clock still says 12 or 24; null for none.
 function entryIn(config) {
   var layout = config && config.bar && config.bar.layout ? config.bar.layout : {}
   var sections = ["left", "center", "right"]
@@ -277,14 +230,11 @@ function entryIn(config) {
   return hidden
 }
 
-// Its format, else Nova's.
 function formatIn(config) {
   var entry = entryIn(config)
   return entry && typeof entry.format === "string" && entry.format !== "" ? entry.format : DEFAULT
 }
 
-// Whether every time of day is on 24 hours, by <config>'s clock: its format,
-// and its `hours` for a format without any.
 function twentyFourIn(config) {
   var entry = entryIn(config)
   return twentyFourHour(formatIn(config), entry ? entry.hours : undefined)

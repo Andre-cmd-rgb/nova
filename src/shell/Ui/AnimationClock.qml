@@ -2,20 +2,11 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 
-// Two windows on each screen that keep Qt's animations on a clock of their
-// own. Qt's threaded render loop advances every animation of the shell, and
-// its timers with them while an animation runs, in the frames of its one
-// window shown to the compositor when only one is shown, and with a timer of
-// its own when more are (QSGThreadedRenderLoop::startOrStopAnimationTimer).
-// A still window (Ui/DrawOnChange) draws no frame, so with it alone shown
-// (the bar faded under a fullscreen window) every animation and timer of the
-// shell stopped. These two windows count as shown and never draw: a pixel
-// each, clear, in the background layer, with no input and no keyboard, their
-// updates off once their first frame is on screen, so they never ask for a
-// frame and never stop being shown. Two, so that even with every other
-// window hidden (the background while the lock comes up, or once it drew
-// with nothing on screen, as under a fullscreen window the compositor shows
-// on its own) one of them is never the only one.
+// Two clear pixels on each screen that keep Qt's animations and timers running.
+// With one window shown, Qt's threaded render loop advances them in that
+// window's frames, and a still window (Ui/DrawOnChange) draws none. These count
+// as shown and never draw. Two, so that with every other window hidden neither
+// is the only one.
 Scope {
   id: clock
 

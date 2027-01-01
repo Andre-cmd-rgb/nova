@@ -4,26 +4,14 @@ import Quickshell.Wayland
 import qs.Commons
 import "Popups.js" as Popups
 
-// Where a bar panel opens: a card off its bar widget, <widget>, that works
-// from the keyboard as well as the pointer, opened by a click or by a key
-// binding (Super+Ctrl+W). <host> is the widget's panel (its bar, its
-// <opened>, its close()); the card is open while the host is, unless <open>
-// is bound to something else. <wantWidth> and <wantHeight> are what the
-// content would like, which the card fits to the screen, the height to
-// <tallest> as well when that is set; <wantWidth> is a bar panel's width,
-// Style.spacing.panelWidth, unless the panel says why its own differs. <centred> puts the card in the middle
-// of the bar rather than at the widget. <keys> is the item to have the
-// keyboard while the card is open, mostly the PanelKeys round the content:
-// the compositor gives the surface the keyboard, and Qt needs an item with
-// the focus to hand the keys to.
+// Where a bar panel opens: a card off its bar widget, <widget>, open while its
+// <host> (the panel: bar, opened, close()) is. <wantWidth> and <wantHeight> are
+// what the content would like, fitted to the screen and to <tallest>; <centred>
+// puts the card in the middle of the bar; <keys> is the item that has the
+// keyboard while it is open, mostly the PanelKeys round the content.
 //
-// It is a layer-shell surface over the whole screen with the card on it,
-// not a popup of the bar: a popup hears keys only once a click or the pointer
-// has led the focus through the bar, so one opened from the keyboard would
-// hear none. Each opening takes the keyboard Exclusive for a moment, then
-// OnDemand: Exclusive alone would keep the focus, but Hyprland would also
-// send this surface every pointer event on every monitor, and a click on
-// another monitor could not close the card.
+// It is a layer surface over the whole screen, not a popup of the bar: a popup
+// opened by a key binding hears no keys.
 PanelWindow {
   id: surface
 
@@ -40,13 +28,10 @@ PanelWindow {
 
   readonly property QtObject bar: host ? host.bar : null
 
-  // Where things are, on this screen.
   readonly property var _barWindow: widget ? widget.QsWindow.window : null
   readonly property size _screen: screen ? Qt.size(screen.width, screen.height) : Qt.size(0, 0)
-  // The bar's window, along the top of the screen.
   readonly property rect _barRect: Qt.rect(0, 0, _barWindow ? _barWindow.width : _screen.width, _barWindow ? _barWindow.height : 0)
-  // How deep a click from the top of the screen still lands on the bar: the
-  // bar's own depth, or its window's if deeper, and the gap past it.
+  // How deep a click from the top still lands on the bar.
   readonly property real _barDepth: bar ? Math.max(bar.thickness, _barRect.height) + Style.gapsOut : 0
   // The widget's place in the bar's window; the watcher sees it move.
   readonly property point _widgetAt: {
@@ -58,10 +43,7 @@ PanelWindow {
   readonly property real _cardHeight: Popups.cardHeight(wantHeight, card.verticalInset,
     Popups.room(_screen.height, _barRect.height + Style.gapsOut, Style.gapsOut), tallest)
 
-  // The card's corner. Away from the bar it starts a gap past the bar's
-  // window, whatever the widget's own place across the bar (its row's
-  // centring is in that). Along the bar it is centred on the widget, or on
-  // the screen when <centred>. It keeps a gap from every screen edge.
+  // A gap past the bar, centred on the widget, a gap from every edge.
   readonly property point _cardAt: {
     const gap = Style.gapsOut
     if (!widget || !bar) return Qt.point(gap, gap)
@@ -71,12 +53,11 @@ PanelWindow {
     return Qt.point(Math.round(Popups.within(x, w, _screen.width, gap)), Math.round(Popups.within(y, h, _screen.height, gap)))
   }
 
-  // The keyboard's moment of Exclusive is over.
   property bool _settled: false
-  // Opened in another panel's place: for 150 ms the card is there at once,
-  // and only its content fades in.
+  // Opened in another panel's place: the card is there at once, its content
+  // fades in.
   property bool _takingOver: false
-  // Closed for another to open in its place: for a tick it goes at once.
+  // Closed for another to open in its place: it goes at once.
   property bool _handingOver: false
 
   function close() {
@@ -87,8 +68,7 @@ PanelWindow {
     return y <= _barDepth
   }
 
-  // Hands a click at <x>, <y> to the bar button under it on this panel's
-  // bar, the topmost shown one; false when there is none to take it.
+  // Hands a click to the bar button under it; false when there is none.
   function _clickBar(x, y, button) {
     if (button !== Qt.LeftButton && button !== Qt.RightButton && button !== Qt.MiddleButton) return false
     const win = _barWindow
@@ -105,7 +85,6 @@ PanelWindow {
   }
 
   screen: _barWindow ? _barWindow.screen : null
-  // Up while open, while the card fades, and while it takes another's place.
   visible: open || card.opacity > 0 || _takingOver
   color: "transparent"
   exclusionMode: ExclusionMode.Ignore
@@ -114,15 +93,12 @@ PanelWindow {
 
   WlrLayershell.namespace: "nova-keyboard-panel"
   WlrLayershell.layer: WlrLayer.Overlay
-  // The keyboard goes with <open>, not <visible>: the surface stays up for
-  // the fade, but must let go of the keyboard and the pointer the moment the
-  // card closes. Exclusive first, then OnDemand: Hyprland hands an OnDemand
-  // surface the focus when it maps, not when one still up from its fade asks
-  // again, and Exclusive also takes it from an app holding the pointer.
+  // None the moment it closes, not after the fade. Exclusive at first, as
+  // Hyprland gives an OnDemand surface the focus only when it maps; then
+  // OnDemand, as Exclusive takes the pointer of every other monitor too.
   WlrLayershell.keyboardFocus: !open ? WlrKeyboardFocus.None : _settled ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
 
-  // The bar has one panel open at a time. The hand-over follows <open>;
-  // following <visible>, which lags through the fade, it raced the next one.
+  // The bar has one panel open at a time.
   onOpenChanged: {
     if (open && keys) Qt.callLater(() => { if (surface.open && surface.keys) surface.keys.forceActiveFocus() })
     if (!open) _settled = false
@@ -139,9 +115,6 @@ PanelWindow {
     b: surface.widget
   }
 
-  // Exclusive for 75 ms from the surface showing: a few Qt and Wayland
-  // commits, too short to notice. Closing and summoning again at once, or
-  // summoning while the fade still shows the surface, starts it again.
   Timer {
     interval: 75
     running: surface.open && surface.backingWindowVisible && !surface._settled
@@ -160,10 +133,7 @@ PanelWindow {
     onTriggered: surface._handingOver = false
   }
 
-  // A click outside the card: on the bar's strip it is the bar's button's
-  // under it, so another panel's icon opens its panel in one click; anywhere
-  // else it closes the card. Off through the fade, so that clicks meant for
-  // the windows below reach them.
+  // A click outside the card closes it; on the bar, it is the button's under it.
   MouseArea {
     property bool overBar: false
 
@@ -175,8 +145,7 @@ PanelWindow {
 
     onPositionChanged: mouse => overBar = surface._onBar(mouse.x, mouse.y)
     onExited: overBar = false
-    // While the keyboard is still Exclusive, Hyprland may send here a click
-    // from another monitor, moved over; it is never one on this bar.
+    // While still Exclusive, a click may be another monitor's, moved over.
     onClicked: mouse => {
       if (!(surface._settled && surface._onBar(mouse.x, mouse.y) && surface._clickBar(mouse.x, mouse.y, mouse.button)))
         surface.close()
@@ -189,12 +158,8 @@ PanelWindow {
     acceptedButtons: Qt.AllButtons
   }
 
-  // The compositor looks for the surface under the pointer on the pointer's
-  // own monitor, so a click on another monitor would never reach this one.
-  // While the card is open (not through its fade), every other monitor gets
-  // a clear surface that closes it on a press. None of them takes the
-  // keyboard, or the pointer crossing to its monitor would take it from the
-  // card.
+  // Every other monitor gets a clear surface that closes the card on a press:
+  // one there never reaches this surface.
   Variants {
     model: surface.open ? Quickshell.screens : []
 
@@ -202,8 +167,6 @@ PanelWindow {
       required property var modelData
 
       screen: modelData
-      // Told apart by the output's name: before the card's own screen is
-      // known, one of these could otherwise cover the card's monitor.
       visible: surface.open && !!surface.screen && modelData.name !== surface.screen.name
       color: "transparent"
       exclusionMode: ExclusionMode.Ignore
