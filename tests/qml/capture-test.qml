@@ -298,8 +298,8 @@ ShellRoot {
   function secondScreen() {
     run("swaymsg -q create_output", () => waiter.when(() => capture.screens.length === 2, "a second screen", () => {
       const made = capture.screens[1].name
-      run("swaymsg -q output " + made + " resolution 1024x768 position 800 0", () => waiter.when(
-        () => capture.screens[1].w === 1024 && capture.screens[1].x === 800, "to the right", () => overTwo(made)))
+      run("swaymsg -q output HEADLESS-1 position 0 0; swaymsg -q output " + made + " resolution 1024x768 position 800 0", () => waiter.when(
+        () => capture.screens[0].x === 0 && capture.screens[1].w === 1024 && capture.screens[1].x === 800, "to the right", () => overTwo(made)))
     }))
   }
 

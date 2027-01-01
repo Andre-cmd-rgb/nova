@@ -9,94 +9,68 @@ import qs.Commons as Commons
 import qs.Ui
 import "FilePickerModel.js" as Model
 
-// The file picker's window: the places down the left, the folder's files in
-// the middle under a trail of its path, and under them what the app asked
-// for (a name, its choices, a filter) and the answers. FilePicker.qml makes
-// it for one pick and ends it with the one line it says: finished(line).
-//
-// The list is FolderList.qml's, which reads and watches the folder with
-// commands, nothing of the shell's waiting for them, and says each file's
-// size, date and kind, and whether it is a link, so no row asks anything of
-// the disk but its picture, and only an image's. The few questions the
-// list cannot answer (is this path a folder or a file, can this folder be
-// read, make this folder) are asked of a command, once, when the person has
-// done something that needs the answer.
+// The file picker's window: places down the left, the folder's files under a
+// trail of its path, and below them what the app asked for and the answers.
+// FilePicker.qml makes it for one pick, and it ends with one line: finished().
 //
 // What a pick may choose, by its mode:
 //   open        files; a folder is entered, never chosen
 //   save        a folder to save in, and a name typed or clicked
-//   folder      folders; the files are shown, dimmed, so that the place is known
-//   save-files  the folder the app's files will be saved in
+//   folder      folders; files are shown, dimmed, so that the place is known
+//   save-files  the folder the app's files go in
 FloatingWindow {
   id: win
 
   property var request: null
-  // The bar clock's hours, 24 or 12, which a file's time follows.
+  // The hours the bar's clock has, 24 or 12.
   property bool twentyFour: true
   signal finished(string line)
 
-  // The fields, for a test to type in.
   readonly property alias nameInput: nameField
   readonly property alias locationInput: locationField
+  readonly property alias findInput: findField
   readonly property alias newInput: newField
   readonly property alias confirm: sheet
-  readonly property alias savesList: savesText
-  readonly property alias savesWhere: whereText
-  readonly property alias savesWhereBox: whereView
   readonly property alias fileList: list
-
-  // ---------------------------------------------------------------- state
+  readonly property alias folderList: lister
 
   readonly property string mode: request ? request.mode : "open"
   readonly property bool saves: mode === "save"
   readonly property bool picksFolders: mode === "folder" || mode === "save-files"
-  readonly property bool multiple: request ? request.multiple : false
+  readonly property bool multiple: !!request && request.multiple && !saves
   readonly property var filters: request ? request.filters : []
   readonly property var places: request ? request.places : []
   readonly property var choices: request ? request.choices : []
   readonly property string home: Commons.Color.home
 
   property string folder: request ? request.folder : "/"
-  property var trail: Model.history(request ? request.folder : "/")
+  property var past: []
+  property var future: []
   property bool hidden: request ? request.hidden : false
-  property int filterIndex: request && request.filters.length > 0 ? request.filter : 0
-  // The paths chosen in the list, each with whether it is a folder.
+  property int filterIndex: request ? request.filter : 0
+  property int sortField: Model.BY_NAME
+  property bool sortReversed: false
+  // The paths chosen, each with whether it is a folder; the row the keys are
+  // on, and its name; and where a run with Shift begins.
   property var chosen: ({})
+  property int at: -1
+  property string atName: ""
   property int anchor: -1
-  // A path to select as soon as the list has it.
+  // A path to choose once the list has it.
   property string pending: request ? request.select : ""
-  property int pendingTries: 0
+  // The app's own options, by id.
   property var values: ({})
   property string message: ""
   property bool done: false
-  // Which text field the keys are in: "name", "location", "new", or "" for the list.
-  property string field: ""
   property bool locating: false
   property bool naming: false
-  // "empty", "full" or "no": what is known of a folder that shows nothing.
-  property string bareKind: ""
-  property int sortField: FolderList.Name
-  property bool sortReversed: false
-  property string typed: ""
-  property real typedAt: 0
 
   readonly property var chosenPaths: Object.keys(chosen)
-  readonly property var chosenDirs: chosenPaths.filter(function (p) { return chosen[p] })
-  readonly property var chosenFiles: chosenPaths.filter(function (p) { return !chosen[p] })
-  // The folder a save goes into: save-files' chosen folder, else the one shown.
-  readonly property string saveFolder: mode === "save-files" && chosenDirs.length > 0 ? chosenDirs[0] : folder
-  readonly property bool canBack: Model.canBack(trail)
-  readonly property bool canForward: Model.canForward(trail)
-  readonly property var crumbs: Model.collapse(Model.breadcrumbs(folder, home), 5, 3)
-  readonly property int placeIndex: Model.placeFor(places, folder)
-  readonly property bool filtered: filters.length > 0 && filters[filterIndex].globs.every(function (g) { return g !== "*" }) && filters[filterIndex].globs.length > 0
-  readonly property bool canAccept: {
-    if (saves) return nameField.text !== ""
-    if (picksFolders) return true
-    return chosenPaths.length > 0
-  }
+  // Where a save goes.
+  readonly property string target: mode === "save-files" && chosenPaths.length > 0 ? chosenPaths[0] : folder
+  readonly property bool canAccept: saves ? nameField.text !== "" : picksFolders || chosenPaths.length > 0
 
-  readonly property int rowHeight: Style.space(32)
+  readonly property int rowHeight: Math.max(Style.space(32), Style.font.body + Style.space(12))
   readonly property int iconBox: Style.space(22)
   readonly property int sizeWidth: Style.space(84)
   readonly property int dateWidth: Style.space(138)
@@ -104,60 +78,47 @@ FloatingWindow {
 
   // ---------------------------------------------------------------- window
 
-  // The room on the focused screen, as Settings has it: the usual size
-  // where it fits, a little more on a big screen, and no more than a small
-  // one has.
+  // The focused screen's room, as Settings has it.
   property size room: Qt.size(Style.space(880), Style.space(560))
   property real growth: 1
 
   function measureRoom() {
-    var hyprland = !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
-    var name = hyprland && Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
-    var screens = Quickshell.screens
-    for (var i = 0; i < screens.length; i++) {
-      if (screens[i].name === name) {
-        room = Qt.size(screens[i].width - Style.space(48), screens[i].height - Style.space(80))
-        growth = Util.windowGrowth(screens[i].width, screens[i].height, Style.spaceScale)
-        return
-      }
-    }
+    const name = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+    const on = Array.prototype.find.call(Quickshell.screens, s => s.name === name)
+    if (!on) return
+    room = Qt.size(on.width - Style.space(48), on.height - Style.space(80))
+    growth = Util.windowGrowth(on.width, on.height, Style.spaceScale)
   }
 
-  title: request ? Model.title(request) : ""
+  title: request ? request.title : ""
   visible: request !== null
   color: Commons.Color.background
   implicitWidth: Math.min(Style.space(880 * growth), room.width)
   implicitHeight: Math.min(Style.space(560 * growth), room.height)
-  minimumSize: Qt.size(Math.min(Style.space(600), room.width), Math.min(Style.space(400), room.height))
+  minimumSize: Qt.size(Math.min(Style.space(480), room.width), Math.min(Style.space(360), room.height))
 
-  // The window closed by the window manager is a cancel.
+  // Closed by the window manager.
   onVisibleChanged: if (!visible) cancel()
 
   Component.onCompleted: {
     if (!request) return
-    measureRoom()
-    var all = {}
-    request.choices.forEach(function (c) { all[c.id] = c.value })
+    if (Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) measureRoom()
+    const all = {}
+    for (const c of choices) all[c.id] = c.value
     values = all
     nameField.text = request.name
-    Qt.callLater(start)
+    Qt.callLater(rest)
   }
 
-  // The keys start in the name when there is one to type, with its stem
-  // chosen, and else in the list.
-  function start() {
-    if (saves) {
-      nameField.forceActiveFocus()
-      nameField.select(0, Model.stemLength(nameField.text))
-      field = "name"
-    } else {
-      focusList()
+  // Where the keys are when nothing else has them: the name to save under, its
+  // stem chosen, else the list.
+  function rest() {
+    if (!saves) {
+      list.forceActiveFocus()
+      return
     }
-  }
-
-  function focusList() {
-    field = ""
-    list.forceActiveFocus()
+    nameField.forceActiveFocus()
+    nameField.select(0, Model.stemLength(nameField.text))
   }
 
   // ---------------------------------------------------------------- the answer
@@ -172,215 +133,194 @@ FloatingWindow {
     finish(Model.cancelLine())
   }
 
-  // An answer, once its paths' links are known: a path that is really in
-  // a hidden folder it does not show (the user's own link, ~/Notes to
-  // ~/.local/share/notes), or home or above it, or that goes through a
-  // link out of the folder the link is in (~/Downloads/Exports to
-  // ~/Documents), is asked about, the question starting on Cancel, and on
-  // yes answered as where it leads, as nova-sessiond refuses the first
-  // otherwise (an app could have made the link).
-  // Paths through more than one such link are refused (Model.linkCheck).
-  // The rest, and every path when the links cannot be known, are answered
-  // as they are.
-  function answer(paths) {
-    if (done || linker.running) return
-    linker.paths = paths
-    linker.command = ["sh", "-c", Model.REAL_PATHS, "sh", home].concat(paths)
-    linker.running = true
-  }
-
-  function linked(output) {
-    if (done) return
-    var asked = Model.linkCheck(linker.paths, Model.realPaths(output, linker.paths), home, mode,
-      places.map(function (p) { return p.path }))
-    if (asked.answer) {
-      answerNow(asked.answer)
-      return
-    }
-    if (asked.refused) {
-      message = asked.refused
-      return
-    }
-    linkAnswer = asked.paths
-    linkYes = asked.yes
-    sheet.question = asked.question
-    sheet.asking = true
-  }
-
   function answerNow(paths) {
-    finish(Model.answerLine(paths, filters.length > 0 ? filterIndex : -1, Model.choiceValues(choices, values), hidden))
+    finish(Model.answerLine(paths, filters.length > 0 ? filterIndex : -1, values, hidden))
   }
 
-  // The paths to answer with on yes to the question about a link, and its
-  // button's words; none while the question is the one on replacing.
-  property var linkAnswer: []
-  property string linkYes: ""
+  // <paths>, once it is known where the links on their way lead.
+  function answer(paths) {
+    linker.paths = paths
+    linker.ask(["sh", "-c", Model.REAL_PATHS, "sh", home].concat(paths))
+  }
 
-  Process {
+  Asked {
     id: linker
     property var paths: []
-    stdout: StdioCollector {
-      onStreamFinished: win.linked(text)
+    onAnswered: text => {
+      const say = Model.linkCheck(text, paths, win.home, win.mode, win.places)
+      if (say.question) sheet.ask(say.question, say.yes, 0, () => win.answerNow(say.answer))
+      else if (say.refused) win.message = say.refused
+      else win.answerNow(say.answer)
     }
   }
 
-  // The accept button, and Return in the name: what the mode makes of what
-  // is chosen.
+  // The accept button, and Return in the name.
   function accept() {
-    if (!canAccept || done) return
+    if (!canAccept || done || sheet.asking) return
     message = ""
     if (saves) {
-      var name = nameField.text
-      var problem = Model.nameProblem(name)
-      if (problem !== "") {
-        message = Model.nameMessage(problem)
-        return
-      }
-      look(Model.join(folder, name), "save")
-    } else if (mode === "open") {
-      if (chosenFiles.length === 0 && chosenDirs.length === 1) navigate(chosenDirs[0])
-      else answer(Model.answerPaths(request, folder, "", chosenPaths, chosenDirs))
-    } else {
-      answer(Model.answerPaths(request, folder, "", chosenPaths, chosenDirs))
+      message = Model.nameProblem(nameField.text)
+      if (message === "") finder.look(Model.join(folder, nameField.text), "save")
+      return
     }
+    const files = chosenPaths.filter(p => chosen[p] === picksFolders)
+    if (files.length > 0) answer(files)
+    else if (picksFolders) answer([folder])
+    else navigate(chosenPaths[0])
   }
 
-  // ---------------------------------------------------------------- places
+  // ---------------------------------------------------------------- where
 
   function navigate(path) {
-    path = Model.normalize(path)
-    folder = path
-    trail = Model.visit(trail, path)
-    arrived()
-  }
-
-  function arrived() {
-    chosen = ({})
-    anchor = -1
-    pending = ""
-    message = ""
-    bareKind = ""
-    typed = ""
-    list.currentIndex = -1
-    closeLocation()
-    cancelNaming()
-    bare.restart()
+    if (path !== folder) {
+      past = past.concat([folder])
+      future = []
+    }
+    enter(path)
   }
 
   function goBack() {
-    if (!canBack) return
-    trail = Model.stepped(trail, -1)
-    folder = trail.stack[trail.at]
-    arrived()
+    if (past.length === 0) return
+    const to = past[past.length - 1]
+    past = past.slice(0, -1)
+    future = [folder].concat(future)
+    enter(to)
   }
 
   function goForward() {
-    if (!canForward) return
-    trail = Model.stepped(trail, 1)
-    folder = trail.stack[trail.at]
-    arrived()
+    if (future.length === 0) return
+    const to = future[0]
+    future = future.slice(1)
+    past = past.concat([folder])
+    enter(to)
   }
 
-  function goUp() {
-    if (folder !== "/") navigate(Model.parent(folder))
+  function enter(path) {
+    const typed = locating || naming
+    folder = path
+    chosen = ({})
+    anchor = -1
+    stand(-1)
+    pending = ""
+    message = ""
+    locating = false
+    naming = false
+    findField.text = ""
+    if (typed) rest()
+    else if (!nameField.activeFocus) list.forceActiveFocus()
   }
 
-  function toggleHidden() {
-    hidden = !hidden
+  function openLocation(first) {
+    locating = true
+    locationField.text = first || folder
+    locationField.forceActiveFocus()
+    if (first) locationField.cursorPosition = first.length
+    else locationField.selectAll()
+  }
+
+  // What is at a path: a place typed, or a name about to be saved under.
+  Asked {
+    id: finder
+
+    property string path: ""
+    property string why: ""
+
+    function look(at, reason) {
+      path = at
+      why = reason
+      ask(["find", "-L", at, "-maxdepth", "0", "-printf", "%y"])
+    }
+
+    onAnswered: kind => {
+      if (kind === "d") {
+        if (why === "save") nameField.text = ""
+        win.navigate(path)
+      } else if (why === "save") {
+        if (kind === "") win.answer([path])
+        else sheet.ask("“" + Model.baseName(path) + "” already exists in “" + (Model.baseName(win.folder) || "/") + "”. Replace it?",
+          "Replace", 1, () => win.answer([path]))
+      } else if (kind === "") {
+        win.message = "There is no such file or folder."
+      } else if (win.picksFolders) {
+        win.message = "That is a file, and a folder is wanted."
+      } else if (win.saves) {
+        win.navigate(Model.parent(path))
+        nameField.text = Model.baseName(path)
+      } else {
+        win.answer([path])
+      }
+    }
+  }
+
+  Timer {
+    interval: 4000
+    running: finder.running || linker.running || maker.running
+    onTriggered: win.message = "That place isn’t answering. If it is on the network, check the connection."
   }
 
   // ---------------------------------------------------------------- the list
 
-  function count() {
-    return lister.count
-  }
+  function count() { return lister.rows.length }
+  function nameAt(i) { return Model.nameOf(lister.rows[i] || "") }
+  function pathAt(i) { return Model.join(folder, nameAt(i)) }
+  function isDirAt(i) { return Model.isFolder(lister.rows[i] || "") }
+  // Files are not for choosing where a folder is wanted.
+  function selectable(i) { return i >= 0 && i < count() && (!picksFolders || isDirAt(i)) }
 
-  function pathAt(i) {
-    return i >= 0 && i < lister.count ? lister.rows.get(i).filePath : ""
-  }
-
-  function nameAt(i) {
-    return i >= 0 && i < lister.count ? lister.rows.get(i).fileName : ""
-  }
-
-  function isDirAt(i) {
-    return i >= 0 && i < lister.count && lister.rows.get(i).fileIsDir === true
-  }
-
-  // The folder is being read anew.
-  function loading() {
-    return lister.loading
-  }
-
-  // Folder mode has no use for a file, which is shown but not chosen.
-  function selectable(i) {
-    return !picksFolders || isDirAt(i)
-  }
-
-  // Clicks and keys choose a row: Control adds or takes away one, Shift
-  // runs from the last chosen, where the pick takes several.
+  // A click or a key chooses a row; where several may be, Control adds one or
+  // takes it away, and Shift runs from the last.
   function choose(i, modifiers) {
-    if (i < 0 || i >= count() || !selectable(i)) return
-    var ctrl = (modifiers & Qt.ControlModifier) !== 0
-    var shift = (modifiers & Qt.ShiftModifier) !== 0
-    var next = {}
-    var path = pathAt(i)
-    if (multiple && ctrl) {
-      next = Object.assign({}, chosen)
+    if (!selectable(i)) return
+    const path = pathAt(i)
+    let next = {}
+    if (multiple && (modifiers & Qt.ShiftModifier) && anchor >= 0) {
+      for (let k = Math.min(anchor, i); k <= Math.max(anchor, i); k++)
+        if (selectable(k)) next[pathAt(k)] = isDirAt(k)
+    } else {
+      if (multiple && (modifiers & Qt.ControlModifier)) next = Object.assign({}, chosen)
       if (next.hasOwnProperty(path)) delete next[path]
       else next[path] = isDirAt(i)
       anchor = i
-    } else if (multiple && shift && anchor >= 0) {
-      for (var k = Math.min(anchor, i); k <= Math.max(anchor, i); k++)
-        if (selectable(k)) next[pathAt(k)] = isDirAt(k)
-    } else {
-      next[path] = isDirAt(i)
-      anchor = i
     }
     chosen = next
-    list.currentIndex = i
-    list.positionViewAtIndex(i, ListView.Contain)
     message = ""
     if (saves && !isDirAt(i)) nameField.text = nameAt(i)
+    stand(i)
+  }
+
+  function stand(i) {
+    at = i
+    atName = i < 0 ? "" : nameAt(i)
+    if (i >= 0) list.positionViewAtIndex(i, ListView.Contain)
   }
 
   function selectAll() {
     if (!multiple) return
-    var next = {}
-    for (var i = 0; i < count(); i++)
-      if (selectable(i) && (picksFolders || !isDirAt(i))) next[pathAt(i)] = isDirAt(i)
+    const next = {}
+    for (let i = 0; i < count(); i++) if (isDirAt(i) === picksFolders) next[pathAt(i)] = picksFolders
     chosen = next
   }
 
-  // The next row that can be chosen from <from>, going by <dir>; <from> itself
-  // when there is none.
-  function reach(from, dir) {
-    for (var i = from + dir; i >= 0 && i < count(); i += dir)
-      if (selectable(i)) return i
-    return from
-  }
-
   function move(key, modifiers) {
-    var n = count()
-    if (n === 0) return
-    var at = list.currentIndex
-    var page = Math.max(1, Math.floor(list.height / rowHeight) - 1)
-    var to
-    if (key === Qt.Key_Down) to = at < 0 ? reach(-1, 1) : reach(at, 1)
-    else if (key === Qt.Key_Up) to = at < 0 ? reach(n, -1) : reach(at, -1)
-    else if (key === Qt.Key_Home) to = selectable(0) ? 0 : reach(0, 1)
-    else if (key === Qt.Key_End) to = selectable(n - 1) ? n - 1 : reach(n - 1, -1)
-    else if (key === Qt.Key_PageDown) to = reach(Math.min(n - 1, Math.max(at, 0) + page) + 1, -1)
-    else to = reach(Math.max(0, Math.max(at, 0) - page) - 1, 1)
-    if (to < 0 || to >= n) return
-    choose(to, modifiers)
+    const page = Math.max(1, Math.floor(list.height / rowHeight) - 1)
+    const last = count() - 1
+    const [from, step] = {
+      [Qt.Key_Down]: [at + 1, 1], [Qt.Key_Up]: [at < 0 ? last : at - 1, -1],
+      [Qt.Key_Home]: [0, 1], [Qt.Key_End]: [last, -1],
+      [Qt.Key_PageDown]: [Math.min(last, Math.max(0, at) + page), -1], [Qt.Key_PageUp]: [Math.max(0, at - page), 1]
+    }[key]
+    for (let i = from; i >= 0 && i <= last; i += step) {
+      if (!selectable(i)) continue
+      choose(i, modifiers & Qt.ShiftModifier)
+      return
+    }
   }
 
-  // Return, or two clicks, on the row at <i>: a folder is entered, a file
-  // is what the mode makes of it.
+  // Return, or two clicks: a folder is entered, a file answered with.
   function open(i) {
-    if (i < 0 || i >= count() || !selectable(i)) return
-    if (isDirAt(i)) {
+    if (!selectable(i)) {
+      accept()
+    } else if (isDirAt(i)) {
       navigate(pathAt(i))
     } else {
       if (!chosen.hasOwnProperty(pathAt(i))) choose(i, 0)
@@ -388,305 +328,95 @@ FloatingWindow {
     }
   }
 
-  function activate() {
-    var i = list.currentIndex
-    if (i >= 0 && chosen.hasOwnProperty(pathAt(i))) open(i)
-    else accept()
-  }
-
-  function typeAhead(char) {
-    var now = Date.now()
-    typed = now - typedAt > 1000 ? char : typed + char
-    typedAt = now
-    var start = typed.length === 1 ? Math.max(0, list.currentIndex + 1) : Math.max(0, list.currentIndex)
-    var found = Model.typeAhead(count(), function (i) { return selectable(i) ? nameAt(i) : "" }, typed, start)
-    if (found >= 0) choose(found, 0)
-  }
-
-  // Selects the path asked for as it appears in the list.
-  function applyPending() {
-    if (pending === "" || loading()) return
-    for (var i = 0; i < count(); i++) {
-      if (pathAt(i) === pending) {
-        pending = ""
-        choose(i, 0)
-        list.positionViewAtIndex(i, ListView.Center)
-        return
-      }
-    }
-  }
-
-  // ---------------------------------------------------------------- sorting
-
-  function sortBy(sortKey) {
-    if (sortField === sortKey) {
-      sortReversed = !sortReversed
-    } else {
-      sortField = sortKey
-      sortReversed = false
-    }
-  }
-
-  // ---------------------------------------------------------------- filters
-
   function chooseFilter(index) {
-    if (index < 0 || index >= filters.length || index === filterIndex) return
+    if (index === filterIndex) return
     if (saves) nameField.text = Model.swapExtension(nameField.text, filters[filterIndex].globs, filters[index].globs)
     filterIndex = index
     chosen = ({})
-    anchor = -1
+    stand(-1)
+  }
+
+  function sortBy(field) {
+    sortReversed = sortField === field && !sortReversed
+    sortField = field
   }
 
   function setChoice(id, value) {
-    var next = Object.assign({}, values)
-    next[id] = value
-    values = next
+    values = Object.assign({}, values, { [id]: value })
   }
 
-  // ---------------------------------------------------------------- location
-
-  function openLocation(first) {
-    locating = true
-    field = "location"
-    locationField.text = first !== undefined ? first : folder
-    locationField.forceActiveFocus()
-    if (first === undefined) locationField.selectAll()
-    else locationField.cursorPosition = locationField.text.length
-  }
-
-  function closeLocation() {
-    if (!locating) return
-    locating = false
-    focusList()
-  }
-
-  function goToLocation() {
-    var path = Model.resolveLocation(locationField.text, home, folder)
-    look(path, "location")
-  }
-
-  // ---------------------------------------------------------------- new folder
-
-  function folderTaken(name) {
-    for (var i = 0; i < count(); i++)
-      if (nameAt(i) === name) return true
-    return false
-  }
+  // ---------------------------------------------------------------- a new folder
 
   function startNaming() {
-    if (naming || !(saves || picksFolders)) return
     naming = true
-    field = "new"
-    newField.text = Model.freeName("New Folder", folderTaken)
+    newField.text = Model.freeName("New Folder", lister.lines.map(Model.nameOf))
     newField.forceActiveFocus()
     newField.selectAll()
   }
 
-  function cancelNaming() {
-    if (!naming) return
-    naming = false
-    focusList()
-  }
-
   function makeFolder() {
-    var name = newField.text
-    var problem = Model.nameProblem(name)
-    if (problem !== "") {
-      message = Model.nameMessage(problem)
-      return
-    }
-    if (maker.running) return
-    maker.target = Model.join(folder, name)
-    maker.named = name
-    maker.command = ["sh", "-c", "mkdir -- \"$1\" 2>&1; echo \"status:$?\"", "sh", maker.target]
-    maker.running = true
+    message = Model.nameProblem(newField.text)
+    if (message !== "") return
+    maker.target = Model.join(folder, newField.text)
+    maker.ask(["sh", "-c", "LC_ALL=C mkdir -- \"$1\" 2>&1", "sh", maker.target])
   }
 
-  function madeFolder(output) {
-    var status = /status:(\d+)\s*$/.exec(output)
-    if (status && status[1] === "0") {
-      var path = maker.target
-      naming = false
-      message = ""
-      if (saves) {
-        navigate(path)
-      } else {
-        pending = path
-        pendingTries = 0
-        focusList()
-        lister.refresh()
-      }
-      return
-    }
-    if (output.indexOf("File exists") >= 0) message = "“" + maker.named + "” already exists."
-    else if (output.indexOf("Permission denied") >= 0) message = "You don’t have permission to make a folder here."
-    else if (output.indexOf("Read-only") >= 0) message = "This folder is read-only."
-    else message = "The folder couldn’t be made."
-  }
-
-  Process {
+  Asked {
     id: maker
     property string target: ""
-    property string named: ""
-    stdout: StdioCollector {
-      onStreamFinished: win.madeFolder(text)
-    }
-  }
-
-  // ---------------------------------------------------------------- what is at a path
-
-  // Asks whether a path is a folder, a file or neither, for the location
-  // field and for a name about to be saved under.
-  function look(path, why) {
-    if (finder.running) return
-    finder.path = path
-    finder.why = why
-    finder.command = ["sh", "-c", "if [ -d \"$1\" ]; then echo dir; elif [ -e \"$1\" ]; then echo file; else echo none; fi", "sh", path]
-    finder.running = true
-  }
-
-  function found(kind) {
-    var path = finder.path
-    if (finder.why === "location") {
-      if (kind === "dir") {
-        navigate(path)
-      } else if (kind === "file" && mode === "open") {
-        answer([path])
-      } else if (kind === "file" && saves) {
-        navigate(Model.parent(path))
-        nameField.text = Model.baseName(path)
-      } else {
-        message = kind === "file" ? "That is a file, and a folder is wanted." : "There is no such file or folder."
-      }
-    } else if (finder.why === "save") {
-      if (kind === "dir") {
-        nameField.text = ""
-        navigate(path)
-      } else if (kind === "file") {
-        sheet.question = Model.overwriteQuestion(Model.baseName(path), folder)
-        sheet.asking = true
-      } else {
-        answer([path])
-      }
-    }
-  }
-
-  Process {
-    id: finder
-    property string path: ""
-    property string why: ""
-    stdout: StdioCollector {
-      onStreamFinished: win.found(text.trim())
-    }
-  }
-
-  // A folder that shows nothing: is it empty, unreadable, or has the filter
-  // or the hidden files taken everything out?
-  Timer {
-    id: bare
-    interval: 150
-    onTriggered: {
-      if (win.count() > 0 || win.loading() || reader.running) return
-      reader.path = win.folder
-      reader.command = ["sh", "-c", "if [ ! -r \"$1\" ] || [ ! -x \"$1\" ]; then echo no; elif [ -n \"$(ls -A -- \"$1\" | head -n 1)\" ]; then echo full; else echo empty; fi", "sh", win.folder]
-      reader.running = true
-    }
-  }
-
-  Process {
-    id: reader
-    property string path: ""
-    stdout: StdioCollector {
-      onStreamFinished: {
-        if (reader.path === win.folder) win.bareKind = text.trim()
-        else bare.restart()
-      }
+    onAnswered: (text, code) => {
+      if (code === 0) win.navigate(target)
+      else win.message = text.includes("File exists") ? "“" + Model.baseName(target) + "” already exists."
+        : text.includes("Permission denied") ? "You don’t have permission to make a folder here."
+        : text.includes("Read-only") ? "This folder is read-only." : "The folder couldn’t be made here."
     }
   }
 
   // ---------------------------------------------------------------- keys
 
-  // True for a key the window took. Escape leaves the field or the question
-  // it is in, and else cancels; the arrows, Home, End and the pages move in
-  // the list, and what is typed there searches it.
+  // True for a key the window took; a field has had what it wants of it.
   function handleKey(event) {
-    var took = pressed(event)
-    if (took) event.accepted = true
-    return took
+    event.accepted = pressed(event.key, event.modifiers, event.text || "")
+    return event.accepted
   }
 
-  function pressed(event) {
-    if (sheet.asking) return sheet.key(event)
-    var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
-    var alt = (event.modifiers & Qt.AltModifier) !== 0
-    var key = event.key
+  function pressed(key, modifiers, text) {
+    if (sheet.asking) return sheet.key({ key: key })
+    const ctrl = (modifiers & Qt.ControlModifier) !== 0
+    const alt = (modifiers & Qt.AltModifier) !== 0
     if (key === Qt.Key_Escape) {
-      if (locating) closeLocation()
-      else if (naming) cancelNaming()
-      else cancel()
-      return true
-    }
-    if (ctrl && key === Qt.Key_H) {
-      toggleHidden()
-      return true
-    }
-    if (ctrl && key === Qt.Key_L) {
-      openLocation()
-      return true
-    }
-    if (alt && key === Qt.Key_Left) {
-      goBack()
-      return true
-    }
-    if (alt && key === Qt.Key_Right) {
-      goForward()
-      return true
-    }
-    if (alt && key === Qt.Key_Up) {
-      goUp()
-      return true
-    }
-    if (key === Qt.Key_Up || key === Qt.Key_Down) {
-      if (field === "location" || field === "new") return false
-      move(key, event.modifiers)
-      return true
-    }
-    if (field !== "") return false
-    if (ctrl && key === Qt.Key_A) {
-      selectAll()
-      return true
-    }
-    switch (key) {
-    case Qt.Key_Home:
-    case Qt.Key_End:
-    case Qt.Key_PageUp:
-    case Qt.Key_PageDown:
-      move(key, event.modifiers)
-      return true
-    case Qt.Key_Return:
-    case Qt.Key_Enter:
-      activate()
-      return true
-    case Qt.Key_Backspace:
-      goUp()
-      return true
-    }
-    if (ctrl || alt) return false
-    var text = event.text || ""
-    if (text === "/" || text === "~") {
-      openLocation(text)
-      return true
-    }
-    if (text.length === 1 && text.charCodeAt(0) > 32) {
-      typeAhead(text)
-      return true
-    }
-    return false
+      if (locating || naming) {
+        locating = naming = false
+        list.forceActiveFocus()
+      } else if (findField.text !== "") {
+        findField.text = ""
+        list.forceActiveFocus()
+      } else {
+        cancel()
+      }
+    } else if (ctrl && key === Qt.Key_H) hidden = !hidden
+    else if (ctrl && key === Qt.Key_L) openLocation("")
+    else if (ctrl && key === Qt.Key_F) findField.forceActiveFocus()
+    else if (alt && key === Qt.Key_Left) goBack()
+    else if (alt && key === Qt.Key_Right) goForward()
+    else if (alt && key === Qt.Key_Up) navigate(Model.parent(folder))
+    else if (locationField.activeFocus || newField.activeFocus) return false
+    else if ([Qt.Key_Up, Qt.Key_Down, Qt.Key_PageUp, Qt.Key_PageDown].includes(key)) move(key, modifiers)
+    else if (!list.activeFocus) return false
+    else if (ctrl && key === Qt.Key_A) selectAll()
+    else if (key === Qt.Key_Home || key === Qt.Key_End) move(key, modifiers)
+    else if (key === Qt.Key_Return || key === Qt.Key_Enter) open(at)
+    else if (key === Qt.Key_Backspace) navigate(Model.parent(folder))
+    else if (ctrl || alt) return false
+    else if (text === "/" || text === "~") openLocation(text)
+    else if (text.length > 0 && text.charCodeAt(0) > 32 && text !== "\x7f") {
+      findField.forceActiveFocus()
+      findField.text = text
+    } else return false
+    return true
   }
 
-  // ---------------------------------------------------------------- the model
-
-  readonly property alias folderList: lister
+  // ---------------------------------------------------------------- what is there
 
   FolderList {
     id: lister
@@ -695,505 +425,558 @@ FloatingWindow {
     hidden: win.hidden
     order: win.sortField
     reversed: win.sortReversed
+    typed: findField.text
+
+    onRowsChanged: win.show()
+    onRead: {
+      const i = win.pending === "" ? -1 : rows.findIndex(line => Model.join(folder, Model.nameOf(line)) === win.pending)
+      win.pending = ""
+      if (i < 0) return
+      win.choose(i, 0)
+      list.positionViewAtIndex(i, ListView.Center)
+    }
   }
 
+  // The rows anew, in the place the list was and the keys on the same file;
+  // or, as more is typed to find, on the one most likely meant.
+  property string sought: ""
+  function show() {
+    const y = list.contentY
+    list.model = count()
+    list.forceLayout()
+    list.contentY = Math.max(-list.topMargin, Math.min(y, list.contentHeight - list.height))
+    if (sought === lister.typed || lister.typed === "") {
+      if (atName !== "") at = anchor = lister.rows.findIndex(line => Model.nameOf(line) === atName)
+    } else {
+      const best = Model.bestMatch(lister.rows, lister.typed, picksFolders)
+      chosen = ({})
+      stand(best)
+      if (!saves) choose(best, 0)
+    }
+    sought = lister.typed
+  }
+
+  // Said once it takes a while, so that a folder read at once flashes nothing.
+  property int waited: 0
+  Timer {
+    interval: win.waited === 0 ? 300 : 5000
+    repeat: true
+    running: lister.found === "" && win.waited < 2
+    onTriggered: win.waited++
+  }
   Connections {
     target: lister
-    function onCountChanged() {
-      win.applyPending()
-      bare.restart()
-    }
-    function onRead() {
-      win.applyPending()
-      bare.restart()
-    }
+    function onFoundChanged() { win.waited = 0 }
   }
 
-  // A path to select that the list did not have yet, as the folder is
-  // watched: asked again a few times.
-  Timer {
-    interval: 150
-    repeat: true
-    running: win.pending !== ""
-    onTriggered: {
-      win.applyPending()
-      if (++win.pendingTries > 20) win.pending = ""
-    }
+  // nova-sessiond's memory of the last folder of each app.
+  FileView {
+    id: remembered
+    path: Commons.Color.stateHome + "/nova/file-picker"
+    printErrors: false
   }
+  readonly property string place: (places[Model.placeFor(places, folder)] || { path: "" }).path
+  readonly property var recent: Model.recent(remembered.loaded ? remembered.text() : "", places)
 
   // ---------------------------------------------------------------- the picture
 
+  component Words: Text {
+    textFormat: Text.PlainText
+    color: Commons.Color.foreground
+    font.family: Style.font.family
+    font.pixelSize: Style.font.body
+  }
+
+  component Place: Entry {
+    required property var modelData
+    width: parent.width
+    text: modelData.label
+    glyph: Model.glyph(modelData.glyph)
+    here: modelData.glyph !== "recent" && modelData.path === win.place
+    tooltipText: modelData.glyph === "recent" ? Model.tilde(modelData.path, win.home) : ""
+    onClicked: win.navigate(modelData.path)
+  }
+
   FocusScope {
-    id: scope
     anchors.fill: parent
     focus: true
+    Keys.onPressed: event => win.handleKey(event)
 
-    Keys.onPressed: function (event) { win.handleKey(event) }
+    RowLayout {
+      anchors.fill: parent
+      spacing: 0
+      enabled: !sheet.asking
 
-    // ---- sidebar ----------------------------------------------------------
-    Rectangle {
-      id: sidebar
-      anchors.left: parent.left
-      anchors.top: parent.top
-      anchors.bottom: parent.bottom
-      width: Style.space(190)
-      color: Qt.alpha(Commons.Color.foreground, 0.03)
+      Rectangle {
+        Layout.fillHeight: true
+        Layout.preferredWidth: Style.space(190)
+        // A tile too narrow for both keeps the files.
+        visible: win.width >= Style.space(600)
+        color: Util.alpha(Commons.Color.foreground, 0.03)
 
-      Flickable {
-        anchors.fill: parent
-        anchors.margins: Style.space(12)
-        anchors.topMargin: Style.space(18)
-        contentHeight: entries.implicitHeight
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
+        Flickable {
+          anchors.fill: parent
+          anchors.margins: win.gap
+          contentHeight: entries.implicitHeight
+          boundsBehavior: Flickable.StopAtBounds
+          clip: true
 
-        Column {
-          id: entries
-          width: parent.width
-          spacing: Style.space(2)
+          Column {
+            id: entries
+            width: parent.width
+            spacing: Style.spacing.xxs
 
-          Repeater {
-            model: win.places
+            Repeater {
+              model: win.places
+              Place {}
+            }
 
-            delegate: Rectangle {
-              id: place
-              required property var modelData
-              required property int index
-              readonly property bool here: win.placeIndex === index
-              width: entries.width
-              height: Style.space(32)
-              radius: Style.cornerRadius
-              color: here ? Style.selectedFill : (hover.hovered ? Style.hoverFill : "transparent")
+            PanelSectionHeader {
+              visible: win.recent.length > 0
+              text: "RECENT"
+              leftPadding: Style.spacing.md
+              topPadding: win.gap
+              bottomPadding: Style.spacing.xs
+            }
 
-              HoverHandler { id: hover }
-              TapHandler { onTapped: win.navigate(place.modelData.path) }
-
-              Row {
-                anchors.left: parent.left
-                anchors.leftMargin: Style.space(10)
-                anchors.right: parent.right
-                anchors.rightMargin: Style.space(8)
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Style.space(10)
-
-                Text {
-                  width: Style.space(18)
-                  text: Model.glyph(place.modelData.glyph)
-                  textFormat: Text.PlainText
-                  color: place.here ? Commons.Color.accent : Commons.Color.foreground
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.icon
-                  horizontalAlignment: Text.AlignHCenter
-                }
-
-                Text {
-                  width: parent.width - Style.space(28)
-                  text: place.modelData.label
-                  textFormat: Text.PlainText
-                  elide: Text.ElideRight
-                  color: Commons.Color.foreground
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.body
-                  font.bold: place.here
-                }
-              }
+            Repeater {
+              model: win.recent
+              Place {}
             }
           }
         }
       }
-    }
 
-    // ---- the rest -----------------------------------------------------------
-    Item {
-      id: main
-      anchors.left: sidebar.right
-      anchors.right: parent.right
-      anchors.top: parent.top
-      anchors.bottom: parent.bottom
-      anchors.margins: win.gap
+      ColumnLayout {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.margins: win.gap
+        spacing: Style.space(8)
 
-      // ---- title ----------------------------------------------------------
-      Row {
-        id: heading
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        height: Style.space(30)
-        spacing: Style.space(10)
-
-        Text {
-          id: headingTitle
-          anchors.verticalCenter: parent.verticalCenter
-          width: Math.min(implicitWidth, parent.width)
-          text: win.request ? Model.title(win.request) : ""
-          textFormat: Text.PlainText
+        Words {
+          Layout.fillWidth: true
+          text: win.request ? win.title + (win.request.app !== "" ? "  ·  " + win.request.app : "") : ""
           elide: Text.ElideRight
-          color: Commons.Color.foreground
-          font.family: Style.font.family
+          maximumLineCount: 1
           font.pixelSize: Style.font.title
           font.bold: true
         }
 
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          width: Math.max(0, parent.width - headingTitle.width - parent.spacing)
-          visible: win.request !== null && win.request.app !== ""
-          text: win.request ? "\u00b7 " + win.request.app : ""
-          textFormat: Text.PlainText
-          elide: Text.ElideRight
-          color: Commons.Color.mutedText
-          font.family: Style.font.family
-          font.pixelSize: Style.font.body
-        }
-      }
-
-      // ---- header ---------------------------------------------------------
-      Item {
-        id: header
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: heading.bottom
-        height: Style.spacing.controlHeight + Style.space(4)
-
-        Row {
-          id: steps
-          anchors.verticalCenter: parent.verticalCenter
+        // ---- where it is, and what to look for there
+        RowLayout {
+          Layout.fillWidth: true
           spacing: Style.space(4)
 
           Button {
             iconText: Model.glyph("back")
-            enabled: win.canBack
+            tabStop: true
+            enabled: win.past.length > 0
             opacity: enabled ? 1 : 0.4
-            tooltipText: "Back"
+            tooltipText: "Back (Alt + Left)"
+            Accessible.name: "Back"
             onClicked: win.goBack()
           }
 
           Button {
             iconText: Model.glyph("forward")
-            enabled: win.canForward
+            tabStop: true
+            enabled: win.future.length > 0
             opacity: enabled ? 1 : 0.4
-            tooltipText: "Forward"
+            tooltipText: "Forward (Alt + Right)"
+            Accessible.name: "Forward"
             onClicked: win.goForward()
           }
-        }
 
-        Button {
-          id: newFolderButton
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          visible: win.saves || win.picksFolders
-          iconText: Model.glyph("plus")
-          text: "New Folder"
-          bordered: true
-          onClicked: win.startNaming()
-        }
-
-        // The trail of the path, each part to click.
-        Item {
-          id: trailBox
-          anchors.left: steps.right
-          anchors.leftMargin: win.gap
-          anchors.right: newFolderButton.visible ? newFolderButton.left : parent.right
-          anchors.rightMargin: newFolderButton.visible ? win.gap : 0
-          anchors.verticalCenter: parent.verticalCenter
-          height: parent.height
-          clip: true
-          visible: !win.locating
-
-          Row {
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(2)
+          RowLayout {
+            Layout.fillWidth: true
+            visible: !win.locating
+            spacing: 0
 
             Repeater {
-              model: win.crumbs
+              model: Model.crumbs(win.folder, win.home)
 
-              delegate: Row {
-                id: crumb
+              Entry {
                 required property var modelData
                 required property int index
-                readonly property bool last: index === win.crumbs.length - 1
-                spacing: Style.space(2)
-
-                Text {
-                  visible: crumb.index > 0
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: "›"
-                  color: Commons.Color.mutedText
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.body
-                }
-
-                Rectangle {
-                  anchors.verticalCenter: parent.verticalCenter
-                  width: Math.min(label.implicitWidth + Style.space(12), Style.space(180))
-                  height: Style.space(26)
-                  radius: Style.cornerRadius
-                  color: crumbHover.hovered ? Style.hoverFill : "transparent"
-
-                  HoverHandler { id: crumbHover }
-                  TapHandler { onTapped: win.navigate(crumb.modelData.path) }
-
-                  Text {
-                    id: label
-                    anchors.centerIn: parent
-                    width: Math.min(implicitWidth, parent.width - Style.space(12))
-                    text: crumb.modelData.label
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    color: Commons.Color.foreground
-                    font.family: Style.font.family
-                    font.pixelSize: Style.font.body
-                    font.bold: crumb.last
-                  }
-                }
+                Layout.fillWidth: true
+                Layout.maximumWidth: implicitWidth
+                Layout.minimumWidth: Math.min(implicitWidth, Style.space(32))
+                text: modelData.label
+                strong: modelData.path === win.folder
+                quiet: !strong
+                onClicked: win.navigate(modelData.path)
               }
             }
-          }
-        }
 
-        // The path typed, in place of the trail.
-        TextField {
-          id: locationField
-          anchors.left: steps.right
-          anchors.leftMargin: win.gap
-          anchors.right: trailBox.right
-          anchors.verticalCenter: parent.verticalCenter
-          visible: win.locating
-          placeholderText: "Type a path"
-          onAccepted: win.goToLocation()
-        }
-      }
-
-      // ---- the new folder's name -------------------------------------------
-      Item {
-        id: newRow
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: header.bottom
-        height: win.naming ? Style.spacing.controlHeight + Style.space(8) : 0
-        visible: win.naming
-
-        Row {
-          anchors.fill: parent
-          anchors.topMargin: Style.space(4)
-          spacing: Style.space(8)
-
-          Text {
-            textFormat: Text.PlainText
-            anchors.verticalCenter: parent.verticalCenter
-            text: Model.glyph("folder")
-            color: Commons.Color.accent
-            font.family: Style.font.family
-            font.pixelSize: Style.font.iconLarge
+            Item { Layout.fillWidth: true; Layout.preferredWidth: 1 }
           }
 
           TextField {
+            id: locationField
+            Layout.fillWidth: true
+            visible: win.locating
+            placeholderText: "Type a path"
+            Accessible.name: "Path"
+            onAccepted: finder.look(Model.resolveLocation(text, win.home, win.folder), "location")
+          }
+
+          TextField {
+            id: findField
+            Layout.preferredWidth: Style.space(160)
+            visible: !win.locating
+            placeholderText: "Find here"
+            Accessible.name: "Find in this folder"
+            onAccepted: win.open(win.at)
+          }
+
+          Button {
+            iconText: Model.glyph(win.hidden ? "shown" : "hidden")
+            tabStop: true
+            lit: win.hidden
+            tooltipText: (win.hidden ? "Hide" : "Show") + " hidden files (Ctrl + H)"
+            Accessible.name: "Hidden files"
+            onClicked: win.hidden = !win.hidden
+          }
+
+          Button {
+            visible: win.saves || win.picksFolders
+            iconText: Model.glyph("plus")
+            tabStop: true
+            bordered: true
+            tooltipText: "New Folder"
+            Accessible.name: "New Folder"
+            onClicked: win.startNaming()
+          }
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          visible: win.naming
+          spacing: Style.space(8)
+
+          TextField {
             id: newField
-            width: Style.space(280)
+            Layout.fillWidth: true
+            Layout.maximumWidth: Style.space(320)
+            Accessible.name: "The new folder’s name"
             onAccepted: win.makeFolder()
           }
 
           Button {
             text: "Create"
+            tabStop: true
             bordered: true
             onClicked: win.makeFolder()
           }
         }
-      }
 
-      // ---- columns ----------------------------------------------------------
-      Item {
-        id: columns
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: newRow.bottom
-        height: Style.space(26)
+        // ---- the files
+        ColumnLayout {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          spacing: 0
 
-        Repeater {
-          model: [
-            { key: FolderList.Name, label: "Name" },
-            { key: FolderList.Size, label: "Size" },
-            { key: FolderList.Time, label: "Modified" }
-          ]
+          // Narrow, the date goes first and the size after it.
+          id: files
+          readonly property bool sized: width >= Style.space(340)
+          readonly property bool dated: width >= Style.space(480)
 
-          delegate: Item {
-            id: head
-            required property var modelData
-            required property int index
-            readonly property bool active: win.sortField === modelData.key
-            // Over the row's own columns: the date's at the right edge, the
-            // size's before it, the name's from the icon.
-            x: index === 0 ? win.iconBox + Style.space(18) : index === 1 ? columns.width - win.dateWidth - win.sizeWidth - Style.space(16) : columns.width - win.dateWidth - Style.space(8)
-            width: index === 0 ? columns.width - win.dateWidth - win.sizeWidth - Style.space(34) - win.iconBox : index === 1 ? win.sizeWidth : win.dateWidth
-            height: columns.height
+          RowLayout {
+            Layout.fillWidth: true
+            Layout.rightMargin: Style.space(8)
+            spacing: 0
 
-            Text {
-              anchors.verticalCenter: parent.verticalCenter
-              anchors.left: index === 1 ? undefined : parent.left
-              anchors.right: index === 1 ? parent.right : undefined
-              text: head.modelData.label + (head.active ? " " + Model.glyph(win.sortReversed ? "up" : "down") : "")
-              textFormat: Text.PlainText
-              color: head.active ? Commons.Color.foreground : Commons.Color.mutedText
-              font.family: Style.font.family
-              font.pixelSize: Style.font.bodySmall
-              font.bold: head.active
+            component Heading: Entry {
+              required property int field
+              property string label: ""
+              strong: win.sortField === field
+              quiet: !strong
+              text: label + (strong ? " " + Model.glyph(win.sortReversed ? "up" : "down") : "")
+              Accessible.name: "Sort by " + label
+              onClicked: win.sortBy(field)
             }
 
-            TapHandler { onTapped: win.sortBy(head.modelData.key) }
+            Heading {
+              Layout.fillWidth: true
+              Layout.leftMargin: Style.space(8) + win.iconBox + Style.space(10) - Style.spacing.md
+              field: Model.BY_NAME
+              label: "Name"
+            }
+
+            Heading {
+              Layout.preferredWidth: win.sizeWidth
+              visible: files.sized
+              field: Model.BY_SIZE
+              label: "Size"
+              align: Text.AlignRight
+            }
+
+            Heading {
+              Layout.preferredWidth: win.dateWidth
+              visible: files.dated
+              field: Model.BY_TIME
+              label: "Modified"
+            }
+          }
+
+          PanelSeparator { Layout.fillWidth: true }
+
+          ListView {
+            id: list
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            topMargin: Style.spacing.xxs
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            keyNavigationEnabled: false
+            activeFocusOnTab: true
+            reuseItems: true
+            cacheBuffer: win.rowHeight * 6
+            Controls.ScrollBar.vertical: Controls.ScrollBar {}
+
+            Accessible.role: Accessible.List
+            Accessible.name: "Files in " + (Model.baseName(win.folder) || "/")
+
+            delegate: Item {
+              id: row
+
+              required property int index
+              readonly property var file: Model.entry(lister.rows[index] || "")
+              readonly property string path: Model.join(win.folder, file.name)
+              readonly property bool picked: win.chosen.hasOwnProperty(path)
+              readonly property bool dim: win.picksFolders && !file.folder
+
+              width: list.width
+              height: win.rowHeight
+              opacity: dim ? 0.45 : 1
+
+              Accessible.role: Accessible.ListItem
+              Accessible.name: file.name
+              Accessible.selected: picked
+              Accessible.onPressAction: win.open(index)
+
+              ControlFace {
+                anchors.fill: parent
+                readonly property bool keyed: win.at === row.index && (list.activeFocus || findField.activeFocus)
+                radius: Style.cornerRadius
+                fillState: row.picked ? "selected" : keyed ? "focus" : mouse.containsMouse && !row.dim ? "hover-cursor" : ""
+                edgeState: keyed ? "focus" : ""
+              }
+
+              MouseArea {
+                id: mouse
+                anchors.fill: parent
+                hoverEnabled: true
+                onPressed: list.forceActiveFocus()
+                onClicked: mouse => win.choose(row.index, mouse.modifiers)
+                onDoubleClicked: if (win.selectable(row.index)) win.open(row.index)
+              }
+
+              Item {
+                id: icon
+                x: Style.space(8)
+                anchors.verticalCenter: parent.verticalCenter
+                width: win.iconBox
+                height: win.iconBox
+
+                Words {
+                  anchors.centerIn: parent
+                  visible: thumb.status !== Image.Ready
+                  text: Model.fileGlyph(row.file)
+                  color: row.file.folder ? Commons.Color.accent : Commons.Color.foreground
+                  font.pixelSize: Style.font.iconLarge
+                }
+
+                // From a copy: the file may be a link to a pipe, or an SVG that
+                // names one, and Qt would wait on it.
+                Image {
+                  id: thumb
+                  anchors.fill: parent
+                  visible: status === Image.Ready
+                  source: Pictures.safe(!row.file.folder && row.file.size > 0 && Model.IMAGES.includes(row.file.suffix) ? row.path : "",
+                    row.file.time, { thumb: win.iconBox * 2 })
+                  autoTransform: true
+                  asynchronous: Util.loadsAsync(source)
+                  cache: false
+                  fillMode: Image.PreserveAspectCrop
+                  sourceSize: Qt.size(win.iconBox * 2, win.iconBox * 2)
+                }
+
+                // A link: one out of its folder is asked about.
+                Words {
+                  anchors.right: parent.right
+                  anchors.bottom: parent.bottom
+                  anchors.margins: -Style.space(3)
+                  visible: row.file.link
+                  text: Model.glyph("link")
+                  style: Text.Outline
+                  styleColor: Commons.Color.background
+                }
+              }
+
+              Words {
+                anchors.left: icon.right
+                anchors.leftMargin: Style.space(10)
+                anchors.right: size.left
+                anchors.verticalCenter: parent.verticalCenter
+                text: row.file.name
+                elide: Text.ElideMiddle
+                maximumLineCount: 1
+              }
+
+              Words {
+                id: size
+                anchors.right: date.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: files.sized ? win.sizeWidth : 0
+                rightPadding: Style.spacing.md
+                horizontalAlignment: Text.AlignRight
+                elide: Text.ElideRight
+                text: row.file.folder ? "" : Model.sizeLabel(row.file.size)
+                color: Commons.Color.mutedText
+                font.pixelSize: Style.font.bodySmall
+              }
+
+              Words {
+                id: date
+                anchors.right: parent.right
+                anchors.rightMargin: Style.space(8)
+                anchors.verticalCenter: parent.verticalCenter
+                width: files.dated ? win.dateWidth : 0
+                leftPadding: Style.spacing.md
+                elide: Text.ElideRight
+                text: Model.dateLabel(row.file.time, Date.now(), win.twentyFour)
+                color: Commons.Color.mutedText
+                font.pixelSize: Style.font.bodySmall
+              }
+            }
+
+            Words {
+              anchors.centerIn: parent
+              width: Math.min(parent.width - 2 * win.gap, Style.space(360))
+              visible: win.count() === 0 && text !== ""
+              horizontalAlignment: Text.AlignHCenter
+              wrapMode: Text.WordWrap
+              color: Commons.Color.mutedText
+              text: {
+                const filter = win.filters[win.filterIndex]
+                switch (lister.found) {
+                case "": return ["", "Opening…", "This folder isn’t answering. If it is on the network, check the connection, or choose another place."][win.waited]
+                case "gone": return "This folder is no longer there. Choose another place."
+                case "locked": return "You don’t have permission to look in this folder."
+                }
+                if (lister.lines.length > 0) return "Nothing here is called “" + findField.text + "”."
+                return filter && filter.globs.length > 0 && !filter.globs.includes("*") ? "Nothing of the kind asked for is here."
+                  : win.saves || win.picksFolders ? "This folder is empty." : "This folder is empty. Choose another place."
+              }
+            }
           }
         }
 
-        Rectangle {
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          height: 1
-          color: Qt.alpha(Commons.Color.foreground, 0.12)
+        // ---- what the app asked for, and the answers
+        Words {
+          Layout.fillWidth: true
+          visible: lister.cut && win.message === ""
+          text: "This folder has more files than can be shown. Type a path with Ctrl + L to get to one that is missing."
+          wrapMode: Text.WordWrap
+          color: Commons.Color.mutedText
         }
-      }
 
-      // ---- bottom -------------------------------------------------------------
-      Column {
-        id: bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        spacing: Style.space(8)
-
-        Text {
-          width: parent.width
+        Words {
+          Layout.fillWidth: true
           visible: win.message !== ""
           text: win.message
-          textFormat: Text.PlainText
           wrapMode: Text.WordWrap
           color: Commons.Color.urgent
-          font.family: Style.font.family
-          font.pixelSize: Style.font.body
+          Accessible.role: Accessible.AlertMessage
         }
 
-        // Where a save goes, its whole path. A long one scrolls within
-        // three lines, so that the list above keeps its room, and shows its
-        // end, the folder the file goes in, until the user scrolls.
-        Flickable {
-          id: whereView
-          width: parent.width
+        // Where a save goes, in full: the trail above leaves out the middle of
+        // a long one, and the app chose where the window starts.
+        Words {
+          id: whereText
+          Layout.fillWidth: true
           visible: win.saves || win.mode === "save-files"
-          height: Math.min(whereText.implicitHeight, Math.ceil(whereMetrics.lineSpacing * 3))
-          contentWidth: width
-          contentHeight: whereText.implicitHeight
-          clip: true
-          boundsBehavior: Flickable.StopAtBounds
-          Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
-
-          function toEnd() { contentY = Math.max(0, contentHeight - height) }
-          onContentHeightChanged: toEnd()
-          onHeightChanged: toEnd()
-
-          FontMetrics {
-            id: whereMetrics
-            font: whereText.font
+          text: {
+            const path = Model.tilde(win.target, win.home)
+            return "Saves in " + (path.length > 240 ? "…" + path.slice(-240) : path)
           }
-
-          Text {
-            id: whereText
-            width: whereView.width
-            text: Model.savesIn(win.saveFolder)
-            textFormat: Text.PlainText
-            wrapMode: Text.WrapAnywhere
-            color: Commons.Color.mutedText
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-          }
+          wrapMode: Text.WrapAnywhere
+          color: Commons.Color.mutedText
         }
 
-        // Every name the app's files are saved under, none cut off: each is
-        // granted, and nova-sessiond refuses more than the window lists. A
-        // long list scrolls.
+        // Every name, as each is granted.
         Flickable {
-          id: savesView
-          width: parent.width
+          Layout.fillWidth: true
+          Layout.preferredHeight: Math.min(savesText.implicitHeight, Style.space(96))
           visible: win.mode === "save-files"
-          height: Math.min(savesText.implicitHeight, Style.space(96))
-          contentWidth: width
           contentHeight: savesText.implicitHeight
           clip: true
           boundsBehavior: Flickable.StopAtBounds
-          Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+          Controls.ScrollBar.vertical: Controls.ScrollBar {}
 
-          Text {
+          Words {
             id: savesText
-            width: savesView.width
+            width: parent.width
             text: win.request ? Model.savesLine(win.request.files) : ""
-            textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: Commons.Color.mutedText
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
           }
         }
 
-        Row {
-          width: parent.width
+        RowLayout {
+          Layout.fillWidth: true
           visible: win.saves
           spacing: Style.space(10)
 
-          Text {
-            id: nameLabel
-            anchors.verticalCenter: parent.verticalCenter
-            text: "Name:"
-            color: Commons.Color.foreground
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-          }
+          Words { text: "Name" }
 
           TextField {
             id: nameField
-            width: parent.width - nameLabel.width - parent.spacing
+            Layout.fillWidth: true
+            Accessible.name: "Name"
             onAccepted: win.accept()
             onTextChanged: win.message = ""
           }
         }
 
         RowLayout {
-          width: parent.width
-          spacing: Style.space(12)
+          Layout.fillWidth: true
+          spacing: win.gap
 
           Flow {
             Layout.fillWidth: true
-            Layout.alignment: Qt.AlignVCenter
-            spacing: Style.space(14)
+            spacing: win.gap
 
             Repeater {
               model: win.choices
 
-              delegate: Row {
+              Row {
                 id: choice
                 required property var modelData
+                readonly property bool listed: modelData.options.length > 0
                 spacing: Style.space(8)
 
-                Text {
+                Words {
                   anchors.verticalCenter: parent.verticalCenter
-                  text: choice.modelData.options.length > 0 ? choice.modelData.label + ":" : choice.modelData.label
-                  textFormat: Text.PlainText
-                  color: Commons.Color.foreground
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.body
-                }
-
-                ToggleSwitch {
-                  anchors.verticalCenter: parent.verticalCenter
-                  visible: choice.modelData.options.length === 0
-                  checked: win.values[choice.modelData.id] === "true"
-                  onToggled: win.setChoice(choice.modelData.id, checked ? "false" : "true")
+                  visible: choice.listed
+                  text: choice.modelData.label
                 }
 
                 Dropdown {
-                  anchors.verticalCenter: parent.verticalCenter
-                  visible: choice.modelData.options.length > 0
+                  visible: choice.listed
                   width: Style.space(170)
-                  options: choice.modelData.options.map(function (o) { return { value: o.id, label: o.label } })
+                  options: choice.modelData.options.map(o => ({ value: o.id, label: o.label }))
                   value: win.values[choice.modelData.id] ?? ""
                   onChanged: v => win.setChoice(choice.modelData.id, v)
+                }
+
+                Toggle {
+                  visible: !choice.listed
+                  width: Style.space(280)
+                  label: choice.modelData.label
+                  checked: win.values[choice.modelData.id] === "true"
+                  onClicked: win.setChoice(choice.modelData.id, checked ? "false" : "true")
                 }
               }
             }
@@ -1201,21 +984,24 @@ FloatingWindow {
             Dropdown {
               visible: win.filters.length > 1
               width: Style.space(190)
-              options: win.filters.map(function (f, i) { return { value: String(i), label: f.name } })
+              options: win.filters.map((f, i) => ({ value: String(i), label: f.name }))
               value: String(win.filterIndex)
-              onChanged: v => win.chooseFilter(parseInt(v, 10))
+              onChanged: v => win.chooseFilter(Number(v))
             }
           }
 
           Button {
+            Layout.alignment: Qt.AlignBottom
             text: "Cancel"
+            tabStop: true
             bordered: true
             onClicked: win.cancel()
           }
 
           Button {
-            id: acceptButton
-            text: win.request ? Model.acceptWords(win.request) : ""
+            Layout.alignment: Qt.AlignBottom
+            text: win.request ? win.request.accept : ""
+            tabStop: true
             bordered: true
             lit: true
             enabled: win.canAccept
@@ -1224,192 +1010,31 @@ FloatingWindow {
           }
         }
       }
-
-      // ---- the list -----------------------------------------------------------
-      ListView {
-        id: list
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: columns.bottom
-        anchors.topMargin: Style.space(2)
-        anchors.bottom: bottom.top
-        anchors.bottomMargin: Style.space(10)
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        keyNavigationEnabled: false
-        currentIndex: -1
-        model: lister.rows
-        cacheBuffer: win.rowHeight * 6
-        reuseItems: true
-
-        delegate: Item {
-          id: row
-
-          required property int index
-          required property string fileName
-          required property string filePath
-          required property bool fileIsDir
-          required property bool fileIsLink
-          required property var fileSize
-          required property var fileModified
-          required property string fileSuffix
-
-          readonly property bool picked: win.chosen.hasOwnProperty(filePath)
-          readonly property bool dim: win.picksFolders && !fileIsDir
-          // A picture's thumbnail is a copy of the file, drawn smaller when
-          // it is large (Commons/Pictures.qml): the file may be a link to a
-          // pipe, or an SVG naming one, which Qt would open and wait on,
-          // stalling every picture the shell loads and its quit.
-          readonly property bool image: !fileIsDir && fileSize > 0 && Model.isImage(fileSuffix)
-
-          width: list.width
-          height: win.rowHeight
-
-          Rectangle {
-            anchors.fill: parent
-            radius: Style.cornerRadius
-            color: row.picked ? Style.selectedFill : (rowHover.hovered && !row.dim ? Style.hoverFill : "transparent")
-          }
-
-          HoverHandler { id: rowHover }
-
-          MouseArea {
-            anchors.fill: parent
-            onPressed: win.focusList()
-            onClicked: mouse => win.choose(row.index, mouse.modifiers)
-            onDoubleClicked: win.open(row.index)
-          }
-
-          Item {
-            id: iconBox
-            x: Style.space(8)
-            anchors.verticalCenter: parent.verticalCenter
-            width: win.iconBox
-            height: win.iconBox
-            opacity: row.dim ? 0.4 : 1
-
-            Text {
-              anchors.centerIn: parent
-              visible: !row.image || thumb.status !== Image.Ready
-              text: Model.fileGlyph(row.fileIsDir, row.fileSuffix)
-              textFormat: Text.PlainText
-              color: row.fileIsDir ? Commons.Color.accent : Commons.Color.foreground
-              font.family: Style.font.family
-              font.pixelSize: Style.font.iconLarge
-            }
-
-            Image {
-              id: thumb
-              anchors.fill: parent
-              visible: status === Image.Ready
-              source: Pictures.safe(row.image ? row.filePath : "", row.fileModified, { thumb: win.iconBox * 2 })
-              // Turned as the camera says, as a thumbnail drawn smaller is.
-              autoTransform: true
-              asynchronous: Util.loadsAsync(source)
-              cache: false
-              fillMode: Image.PreserveAspectCrop
-              sourceSize: Qt.size(win.iconBox * 2, win.iconBox * 2)
-            }
-
-            // A link, marked with a small arrow: one out of its folder is
-            // asked about before an answer goes through it.
-            Text {
-              anchors.right: parent.right
-              anchors.bottom: parent.bottom
-              anchors.rightMargin: -Style.space(4)
-              anchors.bottomMargin: -Style.space(3)
-              visible: row.fileIsLink
-              text: Model.glyph("link")
-              textFormat: Text.PlainText
-              color: Commons.Color.foreground
-              style: Text.Outline
-              styleColor: Commons.Color.background
-              font.family: Style.font.family
-              font.pixelSize: Style.font.body
-            }
-          }
-
-          Text {
-            anchors.left: iconBox.right
-            anchors.leftMargin: Style.space(10)
-            anchors.right: sizeText.left
-            anchors.rightMargin: Style.space(8)
-            anchors.verticalCenter: parent.verticalCenter
-            text: row.fileName
-            textFormat: Text.PlainText
-            elide: Text.ElideMiddle
-            color: Commons.Color.foreground
-            opacity: row.dim ? 0.4 : 1
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-            font.bold: row.picked
-          }
-
-          Text {
-            id: sizeText
-            anchors.right: dateText.left
-            anchors.rightMargin: Style.space(8)
-            anchors.verticalCenter: parent.verticalCenter
-            width: win.sizeWidth
-            horizontalAlignment: Text.AlignRight
-            text: row.fileIsDir ? "" : Model.sizeLabel(row.fileSize)
-            textFormat: Text.PlainText
-            color: Commons.Color.mutedText
-            opacity: row.dim ? 0.5 : 1
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-          }
-
-          Text {
-            id: dateText
-            anchors.right: parent.right
-            anchors.rightMargin: Style.space(8)
-            anchors.verticalCenter: parent.verticalCenter
-            width: win.dateWidth
-            text: Model.dateLabel(row.fileModified, Date.now(), win.twentyFour)
-            textFormat: Text.PlainText
-            color: Commons.Color.mutedText
-            opacity: row.dim ? 0.5 : 1
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-          }
-        }
-
-        Text {
-          anchors.centerIn: parent
-          visible: win.count() === 0 && !win.loading() && win.bareKind !== ""
-          text: win.bareKind === "no" ? "This folder can’t be opened"
-            : win.bareKind === "full" && win.filtered ? "No files of this type here"
-            : "This folder is empty"
-          textFormat: Text.PlainText
-          color: Commons.Color.mutedText
-          font.family: Style.font.family
-          font.pixelSize: Style.font.title
-        }
-      }
     }
 
-    // ---- the question on replacing a file, or on a link ----------------------------
     ConfirmDialog {
       id: sheet
       anchors.fill: parent
-      z: 10
-      yes: win.linkAnswer.length > 0 ? win.linkYes : "Replace"
-      startOn: win.linkAnswer.length > 0 ? 0 : 1
+
+      property var then: null
+
+      function ask(what, word, first, done) {
+        question = what
+        yes = word
+        startOn = first
+        then = done
+        asking = true
+        forceActiveFocus()
+      }
+
       onKept: {
         asking = false
-        win.linkAnswer = []
-        if (win.saves) {
-          nameField.forceActiveFocus()
-          win.field = "name"
-        }
+        win.rest()
       }
       onConfirmed: {
         asking = false
-        var paths = win.linkAnswer
-        win.linkAnswer = []
-        if (paths.length > 0) win.answerNow(paths)
-        else win.answer([Model.join(win.folder, nameField.text)])
+        win.rest()
+        then()
       }
     }
   }

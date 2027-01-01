@@ -6,24 +6,16 @@ import "../../Commons/ClockFormat.js" as ClockFormat
 import "FilePickerModel.js" as Model
 
 // Nova's file picker: the window an app gets when it asks the desktop portal
-// for a file to open, a name to save under or a folder to choose. The
-// portal's backend (nova-sessiond) connects to
-// $XDG_RUNTIME_DIR/nova/file-picker.sock, in the user's private runtime
-// folder, and one connection is one pick: it sends the request as its first
-// line, and the window answers with one line, the paths chosen or a cancel,
-// then the connection closes (FilePickerModel.js has the lines each way).
-// A connection the backend closes first is a pick that is over: the window
-// goes without a word.
+// for a file to open, a name to save under or a folder to choose. The portal's
+// backend (nova-sessiond) connects to $XDG_RUNTIME_DIR/nova/file-picker.sock;
+// a connection is a pick: its first line is the request, the window's one line
+// the answer (FilePickerModel.js), and one it closes first is over.
 //
-// One pick at a time: a second connection waits for the first to end, and
-// is dropped from the wait if it closes. The window (Picker.qml) is made
-// only while a pick is being answered and goes after it, so that nothing of
-// it, nor the folder it shows, stays in memory while no app asks, and the
-// commands that read and watch its folder end with it (FolderList.qml).
+// One pick at a time, the others waiting. The window (Picker.qml) is there only
+// while a pick is answered, and the commands that read its folder end with it.
 Item {
   id: root
 
-  // Injected by nova-shell.
   property var shell: null
   property var manifest: null
 
@@ -35,8 +27,8 @@ Item {
   readonly property var window: windowLoader.item
   readonly property var current: picks.length > 0 ? picks[0] : null
 
-  // The pick the window is for, and its request, kept until the next pick:
-  // each has a window of its own, made after the one before is gone.
+  // The pick the window is for, and its request: each has a window of its own,
+  // made after the one before is gone.
   property var shown: null
   property var shownRequest: null
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 
-# nova-previewer, Quick Look's front on D-Bus, as Files calls it (client)
-# on a session bus of its own, with a fake nova-shell in place of the shell.
-# The window itself is the shell's and is tested in tests/qml; what a file is
-# described as, the previewer's Rust tests (cargo test) try against GIO.
+# nova-previewer, Quick Look's front on D-Bus, as Files calls it (client), on a
+# session bus of its own where nova-quick-look.service put it, with a fake
+# nova-shell in the shell's place. The window is tested in tests/qml, what a
+# file is described as in the previewer's own tests.
 
 load ../test_helper
 
@@ -18,7 +18,7 @@ setup_file() {
 setup() {
   setup_scratch
   command -v dbus-run-session >/dev/null || needs dbus-run-session
-  PREVIEWER=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-previewer
+  export PREVIEWER=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-previewer
   [[ -x $PREVIEWER ]] || needs "cargo, to build nova-previewer"
   export SHELL_LOG=$SCRATCH/shell.log
   mkdir -p "$SCRATCH/bin" "$SCRATCH/files"
@@ -34,17 +34,18 @@ EOF
   # GIO would start GVfs on the test's bus, and its FUSE helper reaches for
   # the real runtime folder: local files are all these tests read.
   export GIO_USE_VFS=local
-  # The service file that has D-Bus start the front, as Nova's does.
-  local services=$SCRATCH/dbus/dbus-1/services
-  mkdir -p "$services"
-  sed "s#^Exec=.*#Exec=$PREVIEWER#" "$REPO_ROOT/src/preview/org.gnome.NautilusPreviewer.service" \
-    >"$services/org.gnome.NautilusPreviewer.service"
+  # What is installed, and the unit's own commands run on it.
+  service=$SCRATCH/org.gnome.NautilusPreviewer.service
+  sed "s#^Exec=.*#Exec=$PREVIEWER#" "$REPO_ROOT/src/preview/org.gnome.NautilusPreviewer.service" >"$service"
+  sed -n -e "s#%t#$XDG_RUNTIME_DIR#g" -e "s#/usr/share/nova/quick-look/org.gnome.NautilusPreviewer.service#$service#" \
+    -e 's/^ExecStart=-\?//p' "$REPO_ROOT/src/preview/nova-quick-look.service" >"$SCRATCH/start"
+  sed -n -e "s#%t#$XDG_RUNTIME_DIR#g" -e 's/^ExecStop=-\?//p' "$REPO_ROOT/src/preview/nova-quick-look.service" >"$SCRATCH/stop"
 }
 
 teardown() { teardown_scratch; }
 
 @test "Files' calls: shown, replaced in place, closed, navigated; quits when idle" {
-  XDG_DATA_DIRS=$SCRATCH/dbus run dbus-run-session -- "$BATS_TEST_DIRNAME/client" "$SCRATCH/files"
+  run dbus-run-session -- bash -c 'bash "$SCRATCH/start" && exec "$@"' bash "$BATS_TEST_DIRNAME/client" "$SCRATCH/files"
   echo "$output"
   [ "$status" -eq 0 ]
   [[ $output == *DONE* ]]
@@ -56,7 +57,7 @@ teardown() { teardown_scratch; }
 # failed, which a busy computer can take a while to run: looked at until then.
 @test "a shell that is not there takes the preview away again" {
   export SHELL_FAILS=1
-  run env XDG_DATA_DIRS="$SCRATCH/dbus" dbus-run-session -- bash -c '
+  run dbus-run-session -- bash -c 'bash "$SCRATCH/start"
     call() { gdbus call --session --dest org.gnome.NautilusPreviewer --object-path /org/gnome/NautilusPreviewer "$@"; }
     call --method org.gnome.NautilusPreviewer2.ShowFile "file:///etc/hostname" "" false "" >/dev/null
     for _ in $(seq 100); do
@@ -73,7 +74,7 @@ teardown() { teardown_scratch; }
 # gdbus monitor listens to the front once it has found it (it starts it),
 # and says so; the signal is waited for, not given a moment to come in.
 @test "the shell's own calls, as it makes them with gdbus: a direction, and a window closed" {
-  run env XDG_DATA_DIRS="$SCRATCH/dbus" dbus-run-session -- bash -c '
+  run dbus-run-session -- bash -c 'bash "$SCRATCH/start"
     call() { gdbus call --session --dest org.gnome.NautilusPreviewer --object-path /org/gnome/NautilusPreviewer "$@"; }
     gdbus monitor --session --dest org.gnome.NautilusPreviewer >"$SCRATCH/signals" & monitor=$!
     for _ in $(seq 100); do grep -q "is owned by" "$SCRATCH/signals" && break; sleep 0.1; done
@@ -88,4 +89,19 @@ teardown() { teardown_scratch; }
   [ "$status" -eq 0 ]
   [[ $output == *"<false>"* ]]
   grep -q 'SelectionEvent (uint32 5,)' "$SCRATCH/signals"
+}
+
+# In another desktop Space stays Sushi's, or nothing's.
+@test "Files is answered from the session's start to its end, and not after" {
+  run dbus-run-session -- bash -c '
+    asks() { busctl --user call org.gnome.NautilusPreviewer /org/gnome/NautilusPreviewer org.gnome.NautilusPreviewer2 Close; }
+    asks && echo "before"
+    bash "$SCRATCH/start"
+    asks && echo "during"
+    pkill -xf "$PREVIEWER"
+    bash "$SCRATCH/stop"
+    asks && echo "after"; true'
+  echo "$output"
+  [ "$(grep -xE 'before|during|after' <<<"$output")" = during ]
+  [ -z "$(find "$XDG_RUNTIME_DIR" -name '*.service')" ]
 }

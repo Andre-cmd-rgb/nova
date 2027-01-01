@@ -50,6 +50,7 @@ BorderSurface {
       spacing: Style.spacing.md
 
       ButtonGroup {
+        id: purposes
         tabStop: false
         options: [{ value: "screenshot", label: "Screenshot" }, { value: "record", label: "Record" }, { value: "text", label: "Text" }]
         value: tools.picker.purpose
@@ -62,6 +63,7 @@ BorderSurface {
         text: "Sound"
         tooltipText: "Record what the computer plays (D)"
         bordered: true
+        height: purposes.height
         lit: tools.picker.sound
         onClicked: tools.picker.sound = !tools.picker.sound
       }
@@ -72,6 +74,7 @@ BorderSurface {
         text: "Microphone"
         tooltipText: "Record the microphone (M)"
         bordered: true
+        height: purposes.height
         lit: tools.picker.microphone
         onClicked: tools.picker.microphone = !tools.picker.microphone
       }
@@ -82,6 +85,7 @@ BorderSurface {
         text: "Whole Screen"
         tooltipText: "Ctrl + Return"
         bordered: true
+        height: purposes.height
         onClicked: tools.picker.take(tools.picker.focused)
       }
 
@@ -91,6 +95,7 @@ BorderSurface {
         text: "Stop Recording"
         tooltipText: "Alt + Print"
         bordered: true
+        height: purposes.height
         onClicked: {
           tools.picker.cancel()
           Quickshell.execDetached(["nova-capture-screenrecording", "--stop-recording"])

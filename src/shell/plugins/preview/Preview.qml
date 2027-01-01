@@ -4,232 +4,158 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 import "PreviewModel.js" as Model
 
-// Quick Look: the preview Files opens with Space, one file in a floating
-// window with nothing else on it but its name. nova-previewer (src/preview)
-// takes the request from Files on D-Bus and summons this with the file
-// described as one line of JSON; asked again, the window shows the next file
-// in place. The window is as large as the file's picture allows on the
-// screen; Hyprland rounds it and gives it its border, as for the shell's
-// other windows (data/hypr/rules.lua).
+// Quick Look: the file selected in Files, at a press of Space, in a window with
+// nothing else on it but its name. nova-previewer (src/preview) answers Files
+// and summons this with the file described as a line of JSON; asked again, the
+// next file takes its place. The window is as large as the file allows.
 //
 //   Space, Esc    close
 //   arrows        Files moves its selection that way, and asks for it
-//   Return        open it in its default app, and close
+//   Return        open it in its app, and close
 //
-// What Qt cannot show as it is (a PDF's page, a video's frame, a song's cover,
-// an image format it does not read) is made a picture by bin/thumb. A
-// picture Qt reads is shown from a copy (Commons/Pictures.qml), opened once:
-// the file nova-previewer looked at may be another by the time Qt would
-// open it, a pipe or an SVG naming one, which Qt would wait on; one too big
-// to copy goes to bin/thumb too. A text shows its first part, and the rest,
-// an icon with the name, kind and size.
+// A file may come from anywhere. A picture of the four common kinds is shown
+// from a copy (Commons/Pictures.qml), and everything else the shell does not
+// draw itself (a PDF's page, a video's frame, a song's cover, other pictures)
+// as the PNG bin/thumb makes of it in a sandbox.
 Item {
   id: root
 
-  // Injected by nova-shell.
   property var shell: null
   property var manifest: null
 
-  readonly property string pluginId: "nova.preview"
-
-  // The file shown (PreviewModel.parse), and the picture made for it.
+  // The file shown (PreviewModel.parse), and how many have been: one opened
+  // again may have changed.
   property var info: null
+  property int opened: 0
+  readonly property string kind: info ? info.kind : "other"
+  // A picture through bin/thumb, what it made, or that it made none.
+  property bool converted: false
   property string thumb: ""
   property bool thumbFailed: false
-  // A picture shown through bin/thumb, made a PNG in a sandbox: one the
-  // shell does not decode itself (Model.parse, drawn), or one Qt could not
-  // read.
-  property bool converted: false
   property string head: ""
-  property bool closingFromHost: false
 
-  readonly property string kind: info ? info.kind : "other"
-  // One more for each file opened: its copy is made anew, the file having
-  // maybe changed since the last.
-  property int opened: 0
-  // A picture Qt reads, its copy (Pictures.safe): the picture itself when
-  // its header says it is twice the room a side at most, else drawn no
-  // larger than the room; "" while it is made, and for one refused, which
-  // bin/thumb makes a PNG of.
-  readonly property bool copies: info !== null && info.kind === "image" && !converted && info.path !== ""
-  // The copy's pixels a side, as a picture's decoding size is: the room's,
-  // up to the most a thumbnail is (4096).
-  readonly property int copyPixels: Math.min(4096, Math.max(pictureSize.width, pictureSize.height))
-  readonly property string copy: copies ? Pictures.safe(info.path, opened, { thumb: copyPixels }) : ""
-  readonly property bool refused: copies && copy === "" && !Pictures.waiting(info.path, opened, { thumb: copyPixels })
-  // A turn later, as converting changes what <refused> is worked out from.
-  onRefusedChanged: if (refused) Qt.callLater(() => {
-    if (refused) convert()
-  })
-  // The picture shown: the file's copy when Qt reads it, else the made one.
-  readonly property string pictureSource: {
-    if (!info) return ""
-    if (info.kind === "image" && !converted && info.path !== "") return copy
-    return thumb !== "" ? "file://" + thumb : ""
-  }
-  // A GIF or a WebP may move, and is shown as an animation; every other
-  // picture is decoded no larger than the window can be on this screen.
-  readonly property bool moving: kind === "image" && !converted && info !== null
-    && (info.mime === "image/gif" || info.mime === "image/webp")
+  // The copy of a picture Qt reads, no larger than it is shown; "" while it is
+  // made, and for one refused, which bin/thumb has a try at.
+  readonly property bool copies: kind === "image" && !converted && info.path !== ""
+  readonly property var copyRoom: ({ thumb: Math.min(4096, Math.max(pictureSize.width, pictureSize.height)) })
+  readonly property string copy: copies ? Pictures.safe(info.path, opened, copyRoom) : ""
+  readonly property bool refused: copies && copy === "" && !Pictures.waiting(info.path, opened, copyRoom)
+  // A turn later, as it changes what <refused> is worked out from.
+  onRefusedChanged: if (refused) Qt.callLater(() => { if (refused) convert() })
+
+  readonly property string pictureSource: copies ? copy : thumb !== "" ? "file://" + thumb : ""
+  readonly property bool moving: copies && ["image/gif", "image/webp"].includes(info.mime)
   readonly property Item picture: moving ? movingPicture : stillPicture
-  readonly property bool pictured: (kind === "image" || kind === "pdf" || kind === "video" || kind === "audio")
-    && picture.status === Image.Ready
+  readonly property bool pictured: ["image", "pdf", "video", "audio"].includes(kind) && picture.status === Image.Ready
   readonly property bool texted: kind === "text" && head !== ""
-  readonly property string iconSource: info ? Model.iconFor(info.icon, Pictures.icon) : ""
 
-  // The room on the focused screen, as the App Center takes it: what Hyprland
-  // gives a window to fill, less a margin; and its scale, by which the room
-  // is that many of the screen's pixels.
+  // The room on the focused screen, and its scale.
   property size room: Qt.size(Style.space(1100), Style.space(700))
   property real roomScale: 2
   readonly property size pictureSize: Qt.size(Math.round(room.width * roomScale), Math.round((room.height - headerHeight) * roomScale))
-
-  readonly property real headerHeight: Style.space(34)
+  readonly property real headerHeight: Math.max(Style.space(34), 2 * Style.font.bodySmall)
   readonly property size stage: Model.stage(kind, pictured ? Qt.size(picture.implicitWidth, picture.implicitHeight) : Qt.size(0, 0),
     Qt.size(room.width, room.height - headerHeight), Style.spaceScale)
 
-  // ---- what the shell and the window ask --------------------------------
+  // ---- asked ---------------------------------------------------------------
 
-  function open(payloadJson) {
-    var next = Model.parse(payloadJson)
+  function open(json) {
+    const next = Model.parse(json)
     if (!next) return
-    closingFromHost = false
-    var same = info && info.uri === next.uri
+    const same = info && info.uri === next.uri
     info = next
     if (!same) {
       opened++
       thumb = ""
       thumbFailed = false
-      converted = next.kind === "image" && !next.drawn
       head = ""
+      converted = kind === "image" && !next.drawn
       measureRoom()
-      loadMore()
+      if (next.path !== "" && (converted || !["image", "folder", "other"].includes(kind))) maker.ask()
     }
     window.visible = true
-    Qt.callLater(function () { keys.forceActiveFocus() })
+    Qt.callLater(() => keys.forceActiveFocus())
   }
 
+  // From the shell, which need not be told.
+  property bool closing: false
   function close() {
-    closingFromHost = true
+    closing = true
     window.visible = false
-    closingFromHost = false
+    closing = false
   }
 
   function requestClose() {
-    if (shell && typeof shell.hide === "function") shell.hide(root.pluginId)
-    else window.visible = false
-  }
-
-  // Files moves its selection the way a key points, as GTK numbers the
-  // ways: up 2, down 3, left 4, right 5.
-  function select(direction) {
-    talk(["--method", "org.nova.Previewer.Select", String(direction)])
+    if (shell && typeof shell.hide === "function") shell.hide("nova.preview")
+    else close()
   }
 
   function openInApp() {
-    if (!info) return
     Quickshell.execDetached(["gio", "open", info.uri])
     requestClose()
   }
 
-  // A call to nova-previewer, which is on the bus while the window is open.
-  function talk(words) {
-    Quickshell.execDetached(["gdbus", "call", "--session", "--dest", "org.gnome.NautilusPreviewer",
-      "--object-path", "/org/gnome/NautilusPreviewer"].concat(words))
+  // To nova-previewer, which is there while the window is.
+  function tell(method, word) {
+    Quickshell.execDetached(["gdbus", "call", "--session", "--dest", "org.gnome.NautilusPreviewer", "--object-path",
+      "/org/gnome/NautilusPreviewer", "--method", "org.nova.Previewer." + method, String(word)])
   }
 
   function measureRoom() {
-    // Without Hyprland (a test, a smoke run) there is no screen in focus to
-    // measure, and the room stays as it was.
-    var hyprland = !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
-    var name = hyprland && Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
-    var screens = Quickshell.screens
-    for (var i = 0; i < screens.length; i++) {
-      if (screens[i].name === name) {
-        room = Qt.size(Math.round(screens[i].width * 0.86), Math.round(screens[i].height * 0.86))
-        roomScale = Hyprland.focusedMonitor.scale > 0 ? Hyprland.focusedMonitor.scale : 1
-        return
-      }
-    }
-  }
-
-  // What the file needs made or read, once, as it is asked for.
-  function loadMore() {
-    if (!info || info.path === "") return
-    if (info.kind === "pdf" || info.kind === "video" || info.kind === "audio") makeThumb(info.kind)
-    else if (info.kind === "image" && converted) makeThumb("image")
-    else if (info.kind === "text") readHead()
-  }
-
-  property var thumbWanted: null
-  property string thumbFor: ""
-
-  function makeThumb(kind) {
-    thumbWanted = { kind: kind, path: info.path }
-    if (thumbProc.running) thumbProc.signal(15)
-    else beginThumb()
-  }
-
-  function beginThumb() {
-    if (!thumbWanted) return
-    thumbFor = thumbWanted.path
-    thumbProc.command = [Quickshell.shellPath("plugins/preview/bin/thumb"), thumbWanted.kind, thumbWanted.path]
-    thumbWanted = null
-    thumbProc.running = true
-  }
-
-  // A picture Qt could not read as the file's copy is, or with none:
-  // libvips makes one it can.
-  function unreadable(status) {
-    if (status === Image.Error) convert()
+    if (!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || !Hyprland.focusedMonitor) return
+    const on = Array.prototype.find.call(Quickshell.screens, s => s.name === Hyprland.focusedMonitor.name)
+    if (!on) return
+    room = Qt.size(Math.round(on.width * 0.86), Math.round(on.height * 0.86))
+    roomScale = Hyprland.focusedMonitor.scale || 1
   }
 
   function convert() {
-    if (kind === "image" && !converted && info && info.path !== "") {
-      converted = true
-      makeThumb("image")
-    }
+    converted = true
+    maker.ask()
   }
 
-  function readHead() {
-    if (headProc.running) headProc.signal(15)
-    headProc.command = ["head", "-c", "65536", "--", info.path]
-    headProc.running = true
+  // Qt could not read it after all.
+  function unreadable(status) {
+    if (status === Image.Error && copies) convert()
   }
 
+  // What the file shown needs made or read; for one that came meanwhile, again.
   Process {
-    id: thumbProc
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        var path = String(text).trim()
-        if (root.info && root.thumbFor === root.info.path && path !== "") root.thumb = path
-        else if (root.info && root.thumbFor === root.info.path) root.thumbFailed = true
+    id: maker
+
+    property int of: 0
+
+    function ask() {
+      if (running) running = false
+      else begin()
+    }
+
+    function begin() {
+      of = root.opened
+      command = root.kind === "text" ? ["head", "-c", "65536", "--", root.info.path]
+        : [Quickshell.shellPath("plugins/preview/bin/thumb"), root.kind, root.info.path]
+      running = true
+    }
+
+    stdout: StdioCollector { id: made }
+    onExited: {
+      if (!root.info) return
+      if (of !== root.opened) {
+        if (root.converted || ["pdf", "video", "audio", "text"].includes(root.kind)) begin()
+      } else if (root.kind === "text") {
+        root.head = Model.head(made.text, 200, 240) || ""
+      } else {
+        root.thumb = made.text.trim()
+        root.thumbFailed = root.thumb === ""
       }
     }
-    onExited: root.beginThumb()
   }
 
-  Process {
-    id: headProc
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        var shown = Model.head(text, 200, 240)
-        // A file with a NUL in it is not text: the plain page, as any other.
-        if (shown === null) root.head = ""
-        else root.head = shown
-      }
-    }
-  }
-
-  // Quick Look stays loaded, so that Space shows a file at once, and with it
-  // the last file shown: its picture, up to a screen's worth (an animation
-  // decoded whole), kept for a window that is shut. Shut for two minutes, as
-  // the image picker lets its slices go, it lets the file go too; the next
-  // one opened is read as a new file is.
+  // It stays loaded, so that Space shows a file at once; shut for a while it
+  // lets the last file go, a screen's worth of memory.
   Timer {
     interval: 120000
     running: !window.visible && root.info !== null
@@ -240,7 +166,14 @@ Item {
     }
   }
 
-  // ---- window ---------------------------------------------------------------
+  // ---- window ----------------------------------------------------------------
+
+  component Words: Text {
+    textFormat: Text.PlainText
+    color: Commons.Color.foreground
+    font.family: Style.font.family
+    font.pixelSize: Style.font.body
+  }
 
   FloatingWindow {
     id: window
@@ -249,17 +182,15 @@ Item {
     color: Commons.Color.background
     implicitWidth: root.stage.width
     implicitHeight: root.stage.height + root.headerHeight
-    // The size is the file's, not the user's to change: fixed, the compositor
-    // also takes the new size when another file replaces this one, where an
-    // implicit size alone it keeps to the first.
+    // Fixed, or the compositor keeps to the first file's size.
     minimumSize: Qt.size(implicitWidth, implicitHeight)
     maximumSize: Qt.size(implicitWidth, implicitHeight)
 
+    // Gone, however it went: Files is told of which file.
     onVisibleChanged: {
-      if (visible) return
-      // The window is gone, however it went: Files is told which file it was.
-      if (root.info) root.talk(["--method", "org.nova.Previewer.Closed", String(root.info.seq)])
-      if (!root.closingFromHost && root.shell && typeof root.shell.hide === "function") root.shell.hide(root.pluginId)
+      if (visible || !root.info) return
+      root.tell("Closed", root.info.seq)
+      if (!root.closing) root.requestClose()
     }
 
     FocusScope {
@@ -267,59 +198,51 @@ Item {
       anchors.fill: parent
       focus: true
 
-      Keys.onPressed: function (event) {
-        var direction = event.key === Qt.Key_Up ? 2 : event.key === Qt.Key_Down ? 3
-          : event.key === Qt.Key_Left ? 4 : event.key === Qt.Key_Right ? 5 : 0
-        if (event.key === Qt.Key_Escape || event.key === Qt.Key_Space) root.requestClose()
-        else if (direction > 0) root.select(direction)
-        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.openInApp()
-        else return
+      Accessible.role: Accessible.Document
+      Accessible.name: root.info ? root.info.name + ", " + Model.facts(root.info) : ""
+
+      // GTK's numbers for the ways.
+      readonly property var ways: ({ [Qt.Key_Up]: 2, [Qt.Key_Down]: 3, [Qt.Key_Left]: 4, [Qt.Key_Right]: 5 })
+
+      Keys.onPressed: event => {
         event.accepted = true
+        if (event.key === Qt.Key_Escape || event.key === Qt.Key_Space) root.requestClose()
+        else if (ways[event.key]) root.tell("Select", ways[event.key])
+        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.openInApp()
+        else event.accepted = false
       }
 
-      // The name, small, along the top.
-      Text {
+      Words {
         id: title
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.leftMargin: Style.space(16)
-        anchors.rightMargin: Style.space(16)
+        width: parent.width
         height: root.headerHeight
+        leftPadding: Style.space(16)
+        rightPadding: leftPadding
         verticalAlignment: Text.AlignVCenter
         horizontalAlignment: Text.AlignHCenter
         text: root.info ? root.info.name : ""
         color: Commons.Color.mutedText
-        font.family: Style.font.family
         font.pixelSize: Style.font.bodySmall
         elide: Text.ElideMiddle
-        textFormat: Text.PlainText
+        maximumLineCount: 1
       }
 
       Item {
-        id: content
         anchors.top: title.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         clip: true
 
-        // A picture: an image, a page, a frame, a cover. Decoded at most as
-        // large as the room, in the screen's pixels: a camera's photo is a
-        // screen's worth, some 25 MB, not the 100 MB of its own size, and as
-        // sharp, as the window is never larger than the room. Smaller than
-        // that, it is decoded at its own size, never more, and the window
-        // takes its size from it. Drawn at its own proportions, fitted to the
-        // window, so that it is never stretched while the window takes a new
-        // file's size. Turned as the camera says it was held.
+        // Decoded no larger than the window can be, and drawn at its own
+        // proportions while the window takes another file's size.
         Image {
           id: stillPicture
-          readonly property real fit: implicitWidth > 0 && implicitHeight > 0
-            ? Math.min(parent.width / implicitWidth, parent.height / implicitHeight) : 1
+          readonly property real fit: Math.min(parent.width / Math.max(1, implicitWidth), parent.height / Math.max(1, implicitHeight))
           anchors.centerIn: parent
           width: implicitWidth * fit
           height: implicitHeight * fit
-          visible: !root.moving && (root.kind === "image" || root.kind === "pdf" || root.kind === "video" || root.kind === "audio")
+          visible: !root.moving && root.pictured
           // picture-paths: the file's copy (Pictures.safe), or bin/thumb's
           // PNG, made in a sandbox and checked
           source: root.moving ? "" : root.pictureSource
@@ -327,13 +250,9 @@ Item {
           autoTransform: true
           asynchronous: Util.loadsAsync(source)
           cache: false
-          smooth: true
-          // Qt cannot read this image: libvips makes one it can.
           onStatusChanged: root.unreadable(status)
         }
 
-        // A GIF or a WebP, whole, as an animation is: Qt decodes its frames
-        // at the size asked, the picture's proportions or not.
         AnimatedImage {
           id: movingPicture
           anchors.fill: parent
@@ -343,74 +262,61 @@ Item {
           fillMode: Image.PreserveAspectFit
           asynchronous: Util.loadsAsync(source)
           cache: false
-          smooth: true
-          // An animation moves on only while it is seen.
           playing: window.visible
           onStatusChanged: root.unreadable(status)
         }
 
-        // A text's first part.
         Flickable {
+          id: page
           anchors.fill: parent
           visible: root.texted
-          contentWidth: body.implicitWidth + Style.space(32)
-          contentHeight: body.implicitHeight + Style.space(24)
+          contentWidth: body.implicitWidth
+          contentHeight: body.implicitHeight
           boundsBehavior: Flickable.StopAtBounds
-          clip: true
 
-          Text {
+          TouchpadScroll { flickable: page }
+
+          Words {
             id: body
-            x: Style.space(16)
-            y: Style.space(4)
+            padding: Style.space(16)
+            topPadding: Style.space(4)
             text: root.head
-            color: Commons.Color.foreground
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-            textFormat: Text.PlainText
-            wrapMode: Text.NoWrap
           }
         }
 
-        // Anything else, and a picture or a text that did not come: its icon,
-        // and under it the name, the kind and the size.
+        // Anything else, and what has no picture or text to show.
         Column {
           anchors.centerIn: parent
           width: parent.width - Style.space(48)
           spacing: Style.space(8)
-          visible: !root.pictured && !root.texted && !(root.kind === "image" && picture.status === Image.Loading)
+          visible: !root.pictured && !root.texted && (root.kind !== "image" || root.thumbFailed || root.info.path === "")
 
           Image {
             anchors.horizontalCenter: parent.horizontalCenter
             width: Style.space(96)
-            height: Style.space(96)
+            height: width
             // picture-paths: Pictures.icon(), a plain name's
-            source: root.iconSource
+            source: root.info ? Model.iconFor(root.info.icon, Pictures.icon) : ""
             sourceSize: Qt.size(width * 2, height * 2)
             fillMode: Image.PreserveAspectFit
-            smooth: true
             asynchronous: Util.loadsAsync(source)
           }
 
-          Text {
+          Words {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             text: root.info ? root.info.name : ""
-            color: Commons.Color.foreground
-            font.family: Style.font.family
             font.pixelSize: Style.font.title
             font.bold: true
             elide: Text.ElideMiddle
-            textFormat: Text.PlainText
           }
 
-          Text {
+          Words {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             text: root.info ? Model.facts(root.info) : ""
             color: Commons.Color.mutedText
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-            textFormat: Text.PlainText
+            elide: Text.ElideRight
           }
         }
       }
