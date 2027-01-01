@@ -221,6 +221,16 @@ impl Pc {
         Items(ical::groups(ical::calendar_of(&mut root)))
     }
 
+    /// A property of an item given another value, as the shell does it.
+    pub fn set(&self, name: &str, uid: &str, prop: &str, text: &str) {
+        self.edit(name, |cal| set_prop(cal, uid, prop, text));
+    }
+
+    /// An item deleted, as the shell does it.
+    pub fn delete(&self, name: &str, uid: &str) {
+        self.edit(name, |cal| remove_item(cal, uid));
+    }
+
     /// The file changed as the shell changes it: read, edited, written whole.
     pub fn edit(&self, name: &str, change: impl FnOnce(&mut Component)) {
         let path = self.path(name);
@@ -249,6 +259,10 @@ impl Pc {
             format!("the account is added ({})", done.stderr.trim()),
         );
         parse_object(&done.stdout).unwrap_or(object([]))
+    }
+
+    pub fn subscribe(&self, url: &str) -> Done {
+        self.run(&["subscribe"], Some(&request(&[("url", url)])))
     }
 
     /// The secrets the stub keeps, whatever their keys.
@@ -393,9 +407,12 @@ pub struct Server {
 }
 
 impl Server {
-    /// A server with its default account.
+    /// A server with its default account, and a calendar named Home.
     pub fn new() -> Server {
-        Server::of(None, None, None)
+        let server = Server::of(None, None, None);
+        let items = ["VEVENT", "VTODO"];
+        server.fake.add_calendar("home", "Home", &items, "#FF2968FF");
+        server
     }
 
     pub fn of(user: Option<&str>, password: Option<&str>, bearer: Option<&str>) -> Server {
@@ -457,6 +474,23 @@ impl<'a> Phone<'a> {
         let path = format!("/alice/cals/{cal}/{name}");
         let (status, _) = self.ask("PUT", &path, Some(text), 0);
         assert!([201, 204].contains(&status), "PUT {path} said {status}");
+    }
+
+    /// An event made on the phone, an hour of 10 November.
+    pub fn event(&self, cal: &str, uid: &str, title: &str) {
+        let event = vevent(uid, title, ":20261110T100000Z", ":20261110T110000Z", &[]);
+        self.put(cal, &format!("{uid}.ics"), &vcal(&[&event], ""));
+    }
+
+    /// An item changed on the phone: each text, given another.
+    pub fn change(&self, cal: &str, uid: &str, texts: &[(&str, &str)]) {
+        let line = format!("UID:{uid}\r\n");
+        let found = self.resources(cal).into_iter().find(|(_, t)| t.contains(&line));
+        let (name, mut text) = found.unwrap_or_else(|| panic!("the server has no {uid} in {cal}"));
+        for (from, to) in texts {
+            text = text.replace(from, to);
+        }
+        self.put(cal, &name, &text);
     }
 
     pub fn delete(&self, cal: &str, name: &str) {

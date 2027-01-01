@@ -23,8 +23,6 @@ use std::time::{Duration, Instant};
 use support::fake::{Fake, OAuth};
 use support::pc::*;
 
-const HOME_DAY: [&str; 2] = [":20261110T100000Z", ":20261110T110000Z"];
-
 /// A one-hour event of <start> and <end> in UTC.
 fn hour(uid: &str, title: &str, start: &str, end: &str) -> String {
     vevent(uid, title, start, end, &[])
@@ -83,7 +81,6 @@ fn has_calendar_files(pc: &Pc) -> bool {
 fn discovery_finds_the_principal_the_calendar_home_and_its_calendars_and_sets_and_removes() {
     let pc = Pc::new("discovery");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
     server.fake.add_calendar("work", "Work", &["VEVENT"], "#1BADF8FF");
     let bad = pc.run(
         &["add"],
@@ -218,7 +215,6 @@ fn discovery_finds_the_principal_the_calendar_home_and_its_calendars_and_sets_an
 fn two_way_made_changed_moved_and_deleted_here_and_on_the_phone() {
     let pc = Pc::new("two-way");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
     let phone = Phone::new(&server);
     phone.put(
         "home",
@@ -284,14 +280,12 @@ fn two_way_made_changed_moved_and_deleted_here_and_on_the_phone() {
             ),
         )
     });
-    pc.edit("Home", |cal| {
-        set_prop(cal, "dentist@phone", "SUMMARY", "Dentist (Dr Rossi)")
-    });
+    pc.set("Home", "dentist@phone", "SUMMARY", "Dentist (Dr Rossi)");
     pc.edit("Home", |cal| {
         set_prop(cal, "trip@phone", "DTSTART;VALUE=DATE", "20261113");
         set_prop(cal, "trip@phone", "DTEND;VALUE=DATE", "20261116");
     });
-    pc.edit("Home", |cal| remove_item(cal, "milk@phone"));
+    pc.delete("Home", "milk@phone");
     pc.sync();
     let on_phone = phone.all("home");
     let get = |uid: &str| on_phone.get(uid).cloned().unwrap_or_default();
@@ -317,26 +311,15 @@ fn two_way_made_changed_moved_and_deleted_here_and_on_the_phone() {
     );
 
     // Made, changed and deleted on the phone.
-    phone.put(
+    phone.event("home", "gym@phone", "Gym");
+    phone.change(
         "home",
-        "gym.ics",
-        &vcal(
-            &[&hour(
-                "gym@phone",
-                "Gym",
-                ":20261114T170000Z",
-                ":20261114T180000Z",
-            )],
-            "",
-        ),
-    );
-    phone.put(
-        "home",
-        "dentist.ics",
-        &get("dentist@phone")
-            .replace("Dentist (Dr Rossi)", "Dentist\\, moved")
-            .replace("20261110T110000", "20261110T160000")
-            .replace("20261110T100000", "20261110T150000"),
+        "dentist@phone",
+        &[
+            ("Dentist (Dr Rossi)", "Dentist\\, moved"),
+            ("20261110T110000", "20261110T160000"),
+            ("20261110T100000", "20261110T150000"),
+        ],
     );
     phone.delete("home", "trip.ics");
     pc.sync();
@@ -382,21 +365,8 @@ fn a_server_without_sync_collection_is_read_by_its_ctag_and_etags() {
         s.sync_tokens = false;
         s.etag_on_put = false;
     }
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
     let phone = Phone::new(&server);
-    phone.put(
-        "home",
-        "a.ics",
-        &vcal(
-            &[&hour(
-                "a@phone",
-                "A",
-                ":20261110T100000Z",
-                ":20261110T110000Z",
-            )],
-            "",
-        ),
-    );
+    phone.event("home", "a@phone", "A");
     pc.add(&server);
     pc.sync();
     pc.check(
@@ -415,10 +385,10 @@ fn a_server_without_sync_collection_is_read_by_its_ctag_and_etags() {
         listed == 1,
         format!("an unchanged ctag spares the listing ({listed} PROPFINDs of the calendar)"),
     );
-    pc.edit("Home", |cal| set_prop(cal, "a@phone", "SUMMARY", "A here"));
+    pc.set("Home", "a@phone", "SUMMARY", "A here");
     pc.sync();
     pc.check(
-        Phone::new(&server)
+        phone
             .item("home", "a@phone")
             .contains("A here"),
         "a change here is sent",
@@ -427,13 +397,7 @@ fn a_server_without_sync_collection_is_read_by_its_ctag_and_etags() {
         has_request(&server, "GET"),
         "with no ETag in the answer, what the server kept is read back",
     );
-    phone.put(
-        "home",
-        "a.ics",
-        &Phone::new(&server)
-            .item("home", "a@phone")
-            .replace("A here", "A there"),
-    );
+    phone.change("home", "a@phone", &[("A here", "A there")]);
     pc.sync();
     pc.check(
         summary(pc.items("Home").get("a@phone")).as_deref() == Some("A there"),
@@ -453,7 +417,6 @@ fn a_server_without_sync_collection_is_read_by_its_ctag_and_etags() {
 fn changed_on_both_sides_merged_or_both_kept_and_deleted_on_one_side_changed_on_the_other() {
     let pc = Pc::new("conflict");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
     let phone = Phone::new(&server);
     for uid in ["same", "apart", "gone-here", "gone-there"] {
         phone.put(
@@ -473,33 +436,16 @@ fn changed_on_both_sides_merged_or_both_kept_and_deleted_on_one_side_changed_on_
     }
     pc.add(&server);
     pc.sync();
-    let texts = phone.all("home");
     // Both change the title differently; one changes the place and the other the title;
     // one deleted here and changed there; one changed here and deleted there.
-    phone.put(
-        "home",
-        "same.ics",
-        &texts["same"].replace("Title same", "Phone's title"),
-    );
-    phone.put(
-        "home",
-        "apart.ics",
-        &texts["apart"].replace("Title apart", "New title"),
-    );
-    phone.put(
-        "home",
-        "gone-here.ics",
-        &texts["gone-here"].replace("Room 1", "Room 9"),
-    );
+    phone.change("home", "same", &[("Title same", "Phone's title")]);
+    phone.change("home", "apart", &[("Title apart", "New title")]);
+    phone.change("home", "gone-here", &[("Room 1", "Room 9")]);
     phone.delete("home", "gone-there.ics");
-    pc.edit("Home", |cal| {
-        set_prop(cal, "same", "SUMMARY", "Computer's title")
-    });
-    pc.edit("Home", |cal| set_prop(cal, "apart", "LOCATION", "Room 2"));
-    pc.edit("Home", |cal| remove_item(cal, "gone-here"));
-    pc.edit("Home", |cal| {
-        set_prop(cal, "gone-there", "SUMMARY", "Still wanted")
-    });
+    pc.set("Home", "same", "SUMMARY", "Computer's title");
+    pc.set("Home", "apart", "LOCATION", "Room 2");
+    pc.delete("Home", "gone-here");
+    pc.set("Home", "gone-there", "SUMMARY", "Still wanted");
     pc.sync();
     let items = pc.items("Home");
     let on_phone = phone.all("home");
@@ -560,24 +506,9 @@ fn changed_on_both_sides_merged_or_both_kept_and_deleted_on_one_side_changed_on_
 fn offline_the_edits_wait_in_the_file_and_are_sent_when_the_server_is_back() {
     let pc = Pc::new("offline");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
     let phone = Phone::new(&server);
-    phone.put(
-        "home",
-        "a.ics",
-        &vcal(
-            &[&hour("a", "A", ":20261110T100000Z", ":20261110T110000Z")],
-            "",
-        ),
-    );
-    phone.put(
-        "home",
-        "b.ics",
-        &vcal(
-            &[&hour("b", "B", ":20261110T120000Z", ":20261110T130000Z")],
-            "",
-        ),
-    );
+    phone.event("home", "a", "A");
+    phone.event("home", "b", "B");
     pc.add(&server);
     pc.sync();
     let account = pc.account();
@@ -593,8 +524,8 @@ fn offline_the_edits_wait_in_the_file_and_are_sent_when_the_server_is_back() {
             ),
         )
     });
-    pc.edit("Home", |cal| set_prop(cal, "a", "SUMMARY", "A offline"));
-    pc.edit("Home", |cal| remove_item(cal, "b"));
+    pc.set("Home", "a", "SUMMARY", "A offline");
+    pc.delete("Home", "b");
     let done = pc.sync();
     let status = pc.status_of(&account);
     pc.check(
@@ -633,7 +564,6 @@ fn offline_the_edits_wait_in_the_file_and_are_sent_when_the_server_is_back() {
 fn a_series_with_a_time_moved_on_its_own_changed_on_each_side() {
     let pc = Pc::new("recurring");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
     let phone = Phone::new(&server);
     let series = vcal(
         &[
@@ -662,17 +592,15 @@ fn a_series_with_a_time_moved_on_its_own_changed_on_each_side() {
         "a series comes in with the time moved on its own",
     );
     // On the phone: the moved time changed again. Here: the series' title.
-    let text = phone.item("home", "weekly");
-    phone.put(
+    phone.change(
         "home",
-        "weekly.ics",
-        &text
-            .replace("Planning (later)", "Planning (moved twice)")
-            .replace("20261026T140000", "20261026T160000"),
+        "weekly",
+        &[
+            ("Planning (later)", "Planning (moved twice)"),
+            ("20261026T140000", "20261026T160000"),
+        ],
     );
-    pc.edit("Home", |cal| {
-        set_prop(cal, "weekly", "SUMMARY", "Team planning")
-    });
+    pc.set("Home", "weekly", "SUMMARY", "Team planning");
     pc.sync();
     let group = pc.items("Home").get("weekly").cloned().expect("the series");
     let master = group
@@ -719,21 +647,12 @@ fn a_series_with_a_time_moved_on_its_own_changed_on_each_side() {
 fn a_file_written_from_before_the_servers_change_does_not_undo_it() {
     let pc = Pc::new("stale");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
     let phone = Phone::new(&server);
-    phone.put(
-        "home",
-        "a.ics",
-        &vcal(&[&hour("a", "Before", HOME_DAY[0], HOME_DAY[1])], ""),
-    );
+    phone.event("home", "a", "Before");
     pc.add(&server);
     pc.sync();
     let old = pc.text("Home");
-    phone.put(
-        "home",
-        "a.ics",
-        &phone.item("home", "a").replace("Before", "After"),
-    );
+    phone.change("home", "a", &[("Before", "After")]);
     pc.sync();
     // The shell writes from what it had read before the sync changed the file.
     fs::write(pc.path("Home"), old).expect("the old file");
@@ -776,9 +695,7 @@ fn a_read_only_calendar_sends_nothing_and_keeps_the_servers_version() {
         "a calendar the user may not write is read-only",
     );
     pc.sync();
-    pc.edit("Holidays", |cal| {
-        set_prop(cal, "xmas", "SUMMARY", "Mine now")
-    });
+    pc.set("Holidays", "xmas", "SUMMARY", "Mine now");
     pc.edit("Holidays", |cal| {
         new_component(
             cal,
@@ -800,11 +717,7 @@ fn google_oauth_for_an_installed_app_a_token_renewed_one_taken_back() {
     let mut pc = Pc::new("google");
     let server = Server::of(None, None, Some("access-1"));
     server.fake.add_calendar("primary", "sam@example.org", &["VEVENT"], "#16A765");
-    Phone::with_bearer(&server, "access-1").put(
-        "primary",
-        "a.ics",
-        &vcal(&[&hour("a", "From Google", HOME_DAY[0], HOME_DAY[1])], ""),
-    );
+    Phone::with_bearer(&server, "access-1").event("primary", "a", "From Google");
     fs::create_dir_all(pc.dir.join("nova/calendar")).expect("the shared folder");
     let missing = pc.run(&["google"], None);
     pc.check(
@@ -896,19 +809,7 @@ fn google_oauth_for_an_installed_app_a_token_renewed_one_taken_back() {
         s.bearer = Some("access-2".into());
         s.oauth.as_mut().expect("oauth").requests.clear();
     }
-    Phone::with_bearer(&server, "access-2").put(
-        "primary",
-        "b.ics",
-        &vcal(
-            &[&hour(
-                "b",
-                "Later",
-                ":20261111T100000Z",
-                ":20261111T110000Z",
-            )],
-            "",
-        ),
-    );
+    Phone::with_bearer(&server, "access-2").event("primary", "b", "Later");
     pc.sync();
     let grant = server.fake
         .state()
@@ -944,7 +845,6 @@ fn a_change_made_on_the_phone_as_the_sync_writes_is_not_written_over() {
     // listed the server and before its PUT arrives.
     let pc = Pc::new("race");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
     let phone = Phone::new(&server);
     phone.put(
         "home",
@@ -953,8 +853,8 @@ fn a_change_made_on_the_phone_as_the_sync_writes_is_not_written_over() {
             &[&vevent(
                 "a",
                 "Title",
-                HOME_DAY[0],
-                HOME_DAY[1],
+                ":20261110T100000Z",
+                ":20261110T110000Z",
                 &["LOCATION:Room 1"],
             )],
             "",
@@ -967,7 +867,7 @@ fn a_change_made_on_the_phone_as_the_sync_writes_is_not_written_over() {
         .state()
         .race
         .insert("home/a.ics".into(), on_phone);
-    pc.edit("Home", |cal| set_prop(cal, "a", "SUMMARY", "Title here"));
+    pc.set("Home", "a", "SUMMARY", "Title here");
     pc.sync();
     pc.sync();
     let there = phone.item("home", "a");
@@ -1057,7 +957,7 @@ fn a_subscription_is_read_only_its_address_in_the_keyring_and_a_304_when_unchang
         "http://127.0.0.1:{}/feed.ics?token=FEED-SECRET-9",
         server.fake.port()
     );
-    let done = pc.run(&["subscribe"], Some(&request(&[("url", &url)])));
+    let done = pc.subscribe(&url);
     pc.check(
         done.code == 0,
         format!("subscribing runs ({})", done.stderr.trim()),
@@ -1094,10 +994,7 @@ fn a_subscription_is_read_only_its_address_in_the_keyring_and_a_304_when_unchang
             && pc.text("Team") == text,
         "an unchanged feed is not read again (304)",
     );
-    let bad = pc.run(
-        &["subscribe"],
-        Some(&request(&[("url", "ftp://example.org/x.ics")])),
-    );
+    let bad = pc.subscribe("ftp://example.org/x.ics");
     pc.check(bad.code == 1, "an address that is not a web one is refused");
     pc.check(
         pc.run(&["remove", cal.text("id")], None).code == 0
@@ -1126,7 +1023,7 @@ fn a_feed_nested_too_deep_is_refused_not_a_crash_and_the_sync_goes_on() {
     let deep = nested_too_deep();
     let url = format!("http://127.0.0.1:{}/feed.ics", server.fake.port());
     server.fake.state().feed = Some(("\"d0\"".into(), deep.clone()));
-    let done = pc.run(&["subscribe"], Some(&request(&[("url", &url)])));
+    let done = pc.subscribe(&url);
     pc.check(
         done.code == 1 && done.stderr.contains("nested") && !pc.list_path().exists(),
         format!(
@@ -1136,7 +1033,7 @@ fn a_feed_nested_too_deep_is_refused_not_a_crash_and_the_sync_goes_on() {
         ),
     );
     server.fake.state().feed = Some(("\"f1\"".into(), feed.clone()));
-    let done = pc.run(&["subscribe"], Some(&request(&[("url", &url)])));
+    let done = pc.subscribe(&url);
     pc.check(
         done.code == 0,
         format!("a plain one is not ({})", done.stderr.trim()),
@@ -1177,13 +1074,8 @@ fn nested_too_deep() -> String {
 fn a_server_item_nested_too_deep_is_passed_over_and_the_rest_come_in() {
     let pc = Pc::new("deep-item");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
     let phone = Phone::new(&server);
-    phone.put(
-        "home",
-        "e1.ics",
-        &vcal(&[&hour("e1", "Lunch", HOME_DAY[0], HOME_DAY[1])], ""),
-    );
+    phone.event("home", "e1", "Lunch");
     phone.put("home", "deep.ics", &nested_too_deep());
     pc.add(&server);
     let done = pc.sync();
@@ -1197,14 +1089,7 @@ fn a_server_item_nested_too_deep_is_passed_over_and_the_rest_come_in() {
             done.stderr.trim()
         ),
     );
-    phone.put(
-        "home",
-        "e2.ics",
-        &vcal(
-            &[&hour("e2", "Tea", ":20261111T100000Z", ":20261111T110000Z")],
-            "",
-        ),
-    );
+    phone.event("home", "e2", "Tea");
     let done = pc.sync();
     pc.check(
         done.code == 0 && pc.items("Home").contains("e2") && phone.all("home").len() == 3,
@@ -1214,25 +1099,22 @@ fn a_server_item_nested_too_deep_is_passed_over_and_the_rest_come_in() {
             done.stderr.trim()
         ),
     );
+    phone.put("home", "e1.ics", "not a calendar");
+    let done = pc.sync();
+    pc.check(
+        done.code == 0 && pc.items("Home").contains("e1") && phone.all("home").len() == 3,
+        "one that no longer reads stays as it is here, and there",
+    );
 }
 
 #[test]
 fn a_local_file_nested_too_deep_fails_its_own_calendar_and_no_other() {
     let pc = Pc::new("deep-file");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
     server.fake.add_calendar("work", "Work", &["VEVENT", "VTODO"], "#1BADF8FF");
     let phone = Phone::new(&server);
-    phone.put(
-        "home",
-        "h1.ics",
-        &vcal(&[&hour("h1", "Lunch", HOME_DAY[0], HOME_DAY[1])], ""),
-    );
-    phone.put(
-        "work",
-        "w1.ics",
-        &vcal(&[&hour("w1", "Meeting", HOME_DAY[0], HOME_DAY[1])], ""),
-    );
+    phone.event("home", "h1", "Lunch");
+    phone.event("work", "w1", "Meeting");
     pc.add(&server);
     pc.sync();
     pc.check(
@@ -1242,19 +1124,7 @@ fn a_local_file_nested_too_deep_fails_its_own_calendar_and_no_other() {
     let deep = nested_too_deep();
     fs::write(pc.path("Home"), &deep).expect("the file is written");
     for (cal, uid) in [("home", "h2"), ("work", "w2")] {
-        phone.put(
-            cal,
-            &format!("{uid}.ics"),
-            &vcal(
-                &[&hour(
-                    uid,
-                    "Later",
-                    ":20261112T100000Z",
-                    ":20261112T110000Z",
-                )],
-                "",
-            ),
-        );
+        phone.event(cal, uid, "Later");
     }
     let done = pc.sync();
     // An account's calendars share its status: the first one's error.
@@ -1280,8 +1150,17 @@ fn a_local_file_nested_too_deep_fails_its_own_calendar_and_no_other() {
 fn the_password_is_in_no_file() {
     let pc = Pc::new("secrets");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
-    pc.add(&server);
+    // Typed in the address too, as some do.
+    let (user, password) = (&server.user, &server.password);
+    let url = format!("http://{user}:{password}@127.0.0.1:{}/", server.fake.port());
+    let asked = request(&[
+        ("type", "caldav"),
+        ("url", &url),
+        ("user", user),
+        ("password", password),
+    ]);
+    let done = pc.run(&["add"], Some(&asked));
+    pc.check(done.code == 0, "the account is added");
     pc.sync();
     let mut leaks = Vec::new();
     let mut folders = vec![pc.home.clone()];
@@ -1307,12 +1186,7 @@ fn the_password_is_in_no_file() {
 fn the_password_goes_to_the_accounts_own_server_only() {
     let pc = Pc::new("foreign");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
-    Phone::new(&server).put(
-        "home",
-        "a.ics",
-        &vcal(&[&hour("a", "A", HOME_DAY[0], HOME_DAY[1])], ""),
-    );
+    Phone::new(&server).event("home", "a", "A");
     // Another server, which takes the same password: one sent to it would
     // be let in, and is in its log.
     let other = Fake::new(Some(&server.user), Some(&server.password), None);
@@ -1384,7 +1258,7 @@ fn the_password_goes_to_the_accounts_own_server_only() {
         .moved
         .insert("/feed.ics".into(), format!("{}feed.ics", other.url()));
     let feed = format!("http://bob:FEED-PW-7@127.0.0.1:{}/feed.ics", fake.port());
-    let done = pc.run(&["subscribe"], Some(&request(&[("url", &feed)])));
+    let done = pc.subscribe(&feed);
     pc.check(
         done.code == 0 && pc.calendars().iter().any(|c| c.text("name") == "Moved"),
         format!(
@@ -1404,7 +1278,7 @@ fn the_password_goes_to_the_accounts_own_server_only() {
         "the other one does not",
     );
     other.state().feed_private = true;
-    let done = pc.run(&["subscribe"], Some(&request(&[("url", &feed)])));
+    let done = pc.subscribe(&feed);
     pc.check(
         done.code == 1
             && done.stderr.contains("another server")
@@ -1418,38 +1292,13 @@ fn guard_a_file_gone_emptied_or_mostly_emptied_deletes_nothing_and_an_item_with_
 ) {
     let pc = Pc::new("guard");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
     server.fake.add_calendar("small", "Small", &["VEVENT", "VTODO"], "#FF2968FF");
     let phone = Phone::new(&server);
     for i in 0..8 {
-        phone.put(
-            "home",
-            &format!("e{i}.ics"),
-            &vcal(
-                &[&hour(
-                    &format!("e{i}"),
-                    &format!("Event {i}"),
-                    &format!(":202611{:02}T100000Z", i + 10),
-                    &format!(":202611{:02}T110000Z", i + 10),
-                )],
-                "",
-            ),
-        );
+        phone.event("home", &format!("e{i}"), &format!("Event {i}"));
     }
     for i in 0..2 {
-        phone.put(
-            "small",
-            &format!("s{i}.ics"),
-            &vcal(
-                &[&hour(
-                    &format!("s{i}"),
-                    &format!("Small {i}"),
-                    &format!(":202611{:02}T100000Z", i + 10),
-                    &format!(":202611{:02}T110000Z", i + 10),
-                )],
-                "",
-            ),
-        );
+        phone.event("small", &format!("s{i}"), &format!("Small {i}"));
     }
     pc.add(&server);
     pc.sync();
@@ -1457,19 +1306,7 @@ fn guard_a_file_gone_emptied_or_mostly_emptied_deletes_nothing_and_an_item_with_
     let path = pc.path("Home");
     pc.check(pc.items("Home").len() == 8, "the calendar comes in");
 
-    phone.put(
-        "home",
-        "p.ics",
-        &vcal(
-            &[&hour(
-                "p",
-                "From the phone",
-                ":20261120T100000Z",
-                ":20261120T110000Z",
-            )],
-            "",
-        ),
-    );
+    phone.event("home", "p", "From the phone");
     for what in ["gone", "empty", "that is not a calendar"] {
         match what {
             "gone" => fs::remove_file(&path).expect("the file goes"),
@@ -1518,7 +1355,7 @@ fn guard_a_file_gone_emptied_or_mostly_emptied_deletes_nothing_and_an_item_with_
         "which is sent at the next sync",
     );
 
-    pc.edit("Home", |cal| remove_item(cal, "e0"));
+    pc.delete("Home", "e0");
     pc.sync();
     pc.check(
         !phone.all("home").contains_key("e0") && pc.status_of(&account).text("state") == "ok",
@@ -1555,20 +1392,10 @@ fn listing_a_calendar_the_server_leaves_out_stays_while_it_has_changes_not_sent(
     let phone = Phone::new(&server);
     for name in ["home", "work", "old"] {
         let display = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
-        server.fake.add_calendar(name, &display, &["VEVENT", "VTODO"], "#FF2968FF");
-        phone.put(
-            name,
-            "a.ics",
-            &vcal(
-                &[&hour(
-                    &format!("{name}-a"),
-                    &display,
-                    HOME_DAY[0],
-                    HOME_DAY[1],
-                )],
-                "",
-            ),
-        );
+        if name != "home" {
+            server.fake.add_calendar(name, &display, &["VEVENT", "VTODO"], "#FF2968FF");
+        }
+        phone.event(name, &format!("{name}-a"), &display);
     }
     pc.add(&server);
     pc.sync();
@@ -1601,9 +1428,7 @@ fn listing_a_calendar_the_server_leaves_out_stays_while_it_has_changes_not_sent(
         "and nothing is forgotten",
     );
 
-    pc.edit("Work", |cal| {
-        set_prop(cal, "work-a", "SUMMARY", "Changed here")
-    });
+    pc.set("Work", "work-a", "SUMMARY", "Changed here");
     fake.state().unlisted = ["work", "old"].iter().map(|s| s.to_string()).collect();
     pc.sync();
     let listed = names(&pc);
@@ -1656,21 +1481,9 @@ fn listing_a_calendar_the_server_leaves_out_stays_while_it_has_changes_not_sent(
 fn multiget_an_item_left_out_is_asked_for_again_and_only_a_404_deletes_it() {
     let pc = Pc::new("multiget");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
     let phone = Phone::new(&server);
-    phone.put(
-        "home",
-        "a.ics",
-        &vcal(&[&hour("a", "A", HOME_DAY[0], HOME_DAY[1])], ""),
-    );
-    phone.put(
-        "home",
-        "b.ics",
-        &vcal(
-            &[&hour("b", "B", ":20261111T100000Z", ":20261111T110000Z")],
-            "",
-        ),
-    );
+    phone.event("home", "a", "A");
+    phone.event("home", "b", "B");
     pc.add(&server);
     pc.sync();
     let fake = &server.fake;
@@ -1679,17 +1492,9 @@ fn multiget_an_item_left_out_is_asked_for_again_and_only_a_404_deletes_it() {
         ("ctag and ETags", false, "Two"),
     ] {
         fake.state().sync_tokens = tokens;
-        let texts = phone.all("home");
-        phone.put(
-            "home",
-            "a.ics",
-            &texts["a"].replace("SUMMARY:", &format!("SUMMARY:{tag} ")),
-        );
-        phone.put(
-            "home",
-            "b.ics",
-            &texts["b"].replace("SUMMARY:", &format!("SUMMARY:{tag} ")),
-        );
+        for uid in ["a", "b"] {
+            phone.change("home", uid, &[("SUMMARY:", &format!("SUMMARY:{tag} "))]);
+        }
         fake.state().withheld = ["a.ics".to_string()].into();
         pc.sync();
         let items = pc.items("Home");
@@ -1707,11 +1512,7 @@ fn multiget_an_item_left_out_is_asked_for_again_and_only_a_404_deletes_it() {
         );
     }
     fake.state().sync_tokens = true;
-    phone.put(
-        "home",
-        "a.ics",
-        &phone.item("home", "a").replace("SUMMARY:", "SUMMARY:Last "),
-    );
+    phone.change("home", "a", &[("SUMMARY:", "SUMMARY:Last ")]);
     fake.state().vanished = ["a.ics".to_string()].into();
     pc.sync();
     let items = pc.items("Home");
@@ -1726,12 +1527,7 @@ fn remove_an_account_removed_while_it_syncs_stays_removed_and_a_file_deleted_whi
 ) {
     let pc = Pc::new("remove");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
-    Phone::new(&server).put(
-        "home",
-        "a.ics",
-        &vcal(&[&hour("a", "A", HOME_DAY[0], HOME_DAY[1])], ""),
-    );
+    Phone::new(&server).event("home", "a", "A");
     pc.add(&server);
     pc.sync();
     let account = pc.account();
@@ -1806,10 +1602,7 @@ fn slow_a_server_sending_a_byte_at_a_time_is_stopped_at_the_time_limit() {
         "",
     );
     server.fake.state().feed = Some(("\"f1\"".into(), feed.clone()));
-    let done = pc.run(
-        &["subscribe"],
-        Some(&request(&[("url", &format!("{}feed.ics", server.fake.url()))])),
-    );
+    let done = pc.subscribe(&format!("{}feed.ics", server.fake.url()));
     pc.check(done.code == 0, "a feed is subscribed to");
     let cal = pc
         .calendars()
@@ -1962,12 +1755,7 @@ fn the_login_keyring_in_that_session() {
     }
     let pc = Pc::with_keyring("keyring");
     let server = Server::new();
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
-    Phone::new(&server).put(
-        "home",
-        "a.ics",
-        &vcal(&[&hour("a", "A", HOME_DAY[0], HOME_DAY[1])], ""),
-    );
+    Phone::new(&server).event("home", "a", "A");
     pc.add(&server);
     let account = pc.account();
     let lookup = || {
