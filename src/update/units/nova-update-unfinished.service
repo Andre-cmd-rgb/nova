@@ -2,6 +2,8 @@
 Description=Say that an update was cut off
 ConditionFileNotEmpty=/var/lib/nova/update-unfinished
 PartOf=nova-session.target
+# What it says waits for the shell there.
+After=nova-notification-name.service
 
 [Service]
 # The session does not wait for it: it waits for the shell.
