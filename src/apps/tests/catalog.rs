@@ -116,7 +116,8 @@ fn computer(dir: &Path, flathub: &str, extra: &str) {
         dir,
         "flatpak",
         r#"[ "$1" = remote-ls ] || exit 1
-printf 'app/org.gimp.GIMP/x86_64/stable\t102.5 MB\t268.6 MB\torg.gnome.Platform/x86_64/51\n'
+point=,; [ "$LC_ALL" != C.UTF-8 ] || point=.
+printf "app/org.gimp.GIMP/x86_64/stable\t102${point}5 MB\t268${point}6 MB\torg.gnome.Platform/x86_64/51\n"
 printf 'runtime/org.gnome.Platform/x86_64/51\t432.8 MB\t1.1 GB\t\n'"#,
     );
     script(

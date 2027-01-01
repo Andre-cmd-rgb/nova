@@ -200,10 +200,12 @@ fn read_text(path: &Path) -> Result<String, String> {
     Ok(text)
 }
 
-/// A command's output, or "" when it cannot be run or fails.
+/// A command's output, or "" when it cannot be run or fails; in no language,
+/// for a size is "102,5 MB" in many.
 fn output(program: &str, args: &[&str]) -> String {
     Command::new(program)
         .args(args)
+        .env("LC_ALL", "C.UTF-8")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
