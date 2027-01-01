@@ -40,7 +40,7 @@ for device in "$display" "$keyboard"; do
   # shellcheck disable=SC2086 # the two numbers
   mknod -m 666 "$root$device" c $numbers
 done
-hostname "$1"
+echo "$1" >"$root/etc/hostname"
 cd "$root"
 pivot_root . mnt
 umount -l /mnt
