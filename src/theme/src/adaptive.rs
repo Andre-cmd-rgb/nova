@@ -443,10 +443,19 @@ mod tests {
         let pictures = [
             ("white", picture(&[("#ffffff", 100)])),
             ("black", picture(&[("#000000", 100)])),
-            ("grey", picture(&[("#404040", 50), ("#808080", 50), ("#c0c0c0", 50)])),
+            (
+                "grey",
+                picture(&[("#404040", 50), ("#808080", 50), ("#c0c0c0", 50)]),
+            ),
             ("snow", picture(&[("#f4f8ff", 90), ("#dfe9f5", 20)])),
-            ("night", picture(&[("#04050a", 95), ("#1a2040", 4), ("#ffd890", 1)])),
-            ("neon", picture(&[("#ff00ff", 40), ("#00ffff", 40), ("#ffff00", 20)])),
+            (
+                "night",
+                picture(&[("#04050a", 95), ("#1a2040", 4), ("#ffd890", 1)]),
+            ),
+            (
+                "neon",
+                picture(&[("#ff00ff", 40), ("#00ffff", 40), ("#ffff00", 20)]),
+            ),
             ("red", picture(&[("#ff0000", 100)])),
             ("yellow", picture(&[("#ffff00", 100)])),
             ("green", picture(&[("#00ff00", 60), ("#003000", 40)])),

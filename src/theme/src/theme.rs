@@ -344,7 +344,11 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
     // The render before this one stays: the shell is fading from its
     // background, and an app may still be reading it.
     let kept = [stage.file_name(), before.file_name()];
-    for old in fs::read_dir(paths.rendered()).into_iter().flatten().flatten() {
+    for old in fs::read_dir(paths.rendered())
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         if !kept.contains(&Some(&old.file_name())) {
             let _ = fs::remove_dir_all(old.path());
         }

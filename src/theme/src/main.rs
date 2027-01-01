@@ -23,7 +23,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use error::{Context, Error, Result};
+use error::{Error, Result};
 use palette::{parse_amount, Palette, Rgb};
 use paths::Paths;
 

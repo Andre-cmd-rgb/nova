@@ -321,7 +321,9 @@ fn is_number(s: &str) -> bool {
 /// in do (`{{ background_strip }}`, template::lookup).
 fn valid_key(key: &str) -> bool {
     !key.is_empty()
-        && !["_strip", "_rgb", "_argb"].iter().any(|form| key.ends_with(form))
+        && !["_strip", "_rgb", "_argb"]
+            .iter()
+            .any(|form| key.ends_with(form))
         && key
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')

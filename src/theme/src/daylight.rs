@@ -70,7 +70,9 @@ fn sun(time: f64, latitude: f64, longitude: f64) -> Sun {
         [transit - half, transit + half].map(|turn| (turn + 10957.5) * DAY)
     });
     Sun {
-        up: turns.iter().any(|[rise, set]| (*rise..*set).contains(&time)),
+        up: turns
+            .iter()
+            .any(|[rise, set]| (*rise..*set).contains(&time)),
         until: turns
             .iter()
             .flatten()

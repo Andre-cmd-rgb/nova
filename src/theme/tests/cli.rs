@@ -269,6 +269,24 @@ fn a_theme_comes_in_whole_and_the_shell_and_the_apps_are_told() {
     assert_eq!(fs::read_dir(s.state().join("rendered")).unwrap().count(), 2);
 }
 
+// With a photo, whose pixels were read as it was first shown, in any theme.
+#[test]
+fn a_switch_is_done_before_it_can_be_seen_to_take_time() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    s.set_background(&s.photo("dusk.png", ppm(DUSK_PINK, DEEP_BLUE)));
+    let took = ["white", "adaptive", "gruvbox", "adaptive", "nord"].map(|theme| {
+        let started = Instant::now();
+        s.ok(&["set", theme]);
+        started.elapsed()
+    });
+    let _ = std::io::Write::write_all(
+        &mut std::io::stderr(),
+        format!("TOOK {took:?}\n").as_bytes(),
+    );
+    assert!(*took.iter().min().unwrap() < Duration::from_millis(300));
+}
+
 #[test]
 fn a_theme_that_cannot_be_set_leaves_the_one_in_use() {
     let s = Sandbox::new();
@@ -291,7 +309,12 @@ fn a_login_sets_the_first_theme_then_only_what_has_changed() {
     assert_eq!(s.switches(), 1);
 
     // Nothing new: the apps are looked after, the theme stays as it is.
-    let applied = || s.log("nova-theme-apply").lines().filter(|l| l.is_empty()).count();
+    let applied = || {
+        s.log("nova-theme-apply")
+            .lines()
+            .filter(|l| l.is_empty())
+            .count()
+    };
     s.ok(&["refresh"]);
     soon("the apps told at login", || applied() == 2);
     assert_eq!(s.switches(), 1);
@@ -340,7 +363,10 @@ fn the_users_theme_files_win_over_novas_and_may_be_links() {
 
     s.ok(&["set", "white"]);
     assert_eq!(s.color("background"), "#101010");
-    assert_eq!(fs::read_to_string(s.theme("foot.ini")).unwrap(), "#ff0000\n");
+    assert_eq!(
+        fs::read_to_string(s.theme("foot.ini")).unwrap(),
+        "#ff0000\n"
+    );
     let listed = s.ok(&["bg", "list"]);
     assert!(listed.contains("/current/theme/backgrounds/sunset.png\n"));
     assert!(!listed.contains("gone.png"));
@@ -436,8 +462,14 @@ fn the_themes_own_backgrounds_are_offered_first_and_the_users_last() {
     assert_eq!(listed, all.map(|p| format!("{}\n", p.display())).concat());
 
     let rows = s.ok(&["bg", "list", "--thumbnails"]);
-    let whose: Vec<&str> = rows.lines().map(|r| r.split('\t').nth(2).unwrap()).collect();
-    assert_eq!(whose, ["nova", "nova", "nova", "nova", "nova", "user", "user"]);
+    let whose: Vec<&str> = rows
+        .lines()
+        .map(|r| r.split('\t').nth(2).unwrap())
+        .collect();
+    assert_eq!(
+        whose,
+        ["nova", "nova", "nova", "nova", "nova", "user", "user"]
+    );
 
     for next in [&aurora, &wave, &wordmark, &other, &a, &b, &nord] {
         s.ok(&["bg", "next"]);
@@ -448,7 +480,11 @@ fn the_themes_own_backgrounds_are_offered_first_and_the_users_last() {
     assert_eq!(last, format!("-q background set {}", nord.display()));
     assert_eq!(s.ok(&["bg", "current"]), format!("{}\n", nord.display()));
     let notes = a.with_file_name("notes.txt");
-    s.refuses(&["bg", "set", text(&notes)], 1, "not a picture Nova can show");
+    s.refuses(
+        &["bg", "set", text(&notes)],
+        1,
+        "not a picture Nova can show",
+    );
 }
 
 #[test]
@@ -473,7 +509,10 @@ fn thumbnails_are_made_once_and_old_ones_go() {
     let row = s.row_of(&sea);
     assert_eq!(row.len(), 5);
     let (thumbnail, tile) = (Path::new(&row[1]), Path::new(&row[4]));
-    assert_eq!(thumbnail.parent(), Some(s.state().join("thumbnails").as_path()));
+    assert_eq!(
+        thumbnail.parent(),
+        Some(s.state().join("thumbnails").as_path())
+    );
     for made in [thumbnail, tile] {
         assert_eq!(fs::read(made).unwrap(), ppm(PAPER, DEEP_BLUE)[8..]);
     }
@@ -481,7 +520,10 @@ fn thumbnails_are_made_once_and_old_ones_go() {
     // Listed again, and picked from, nothing is made again. What nothing used
     // for months goes, what is still shown stays.
     let months = SystemTime::now() - Duration::from_secs(90 * 24 * 60 * 60);
-    let gone = s.file("home/.local/state/nova/thumbnails/0123456789abcdef.jpg", "x");
+    let gone = s.file(
+        "home/.local/state/nova/thumbnails/0123456789abcdef.jpg",
+        "x",
+    );
     for old in [&gone, thumbnail] {
         let file = fs::File::options().write(true).open(old).unwrap();
         file.set_modified(months).unwrap();
@@ -511,7 +553,10 @@ fn a_picture_that_never_decodes_is_listed_in_time_without_a_thumbnail() {
     assert!(started.elapsed() < Duration::from_secs(60));
     assert_eq!((row[1].as_str(), row[4].as_str()), ("", ""));
     let pid = fs::read_to_string(s.root.join("pid")).unwrap();
-    assert!(!Path::new("/proc").join(pid.trim()).exists(), "left running");
+    assert!(
+        !Path::new("/proc").join(pid.trim()).exists(),
+        "left running"
+    );
 }
 
 /// A JPEG's width and height, from its frame's header.
@@ -648,7 +693,11 @@ fn by_daylight_the_adaptive_theme_is_light_by_day_and_dark_by_night() {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     // On the equator, where it is noon and where it is midnight now.
     let noon = 180.0 - (now.as_secs() % 86400) as f64 / 240.0;
-    let midnight = if noon > 0.0 { noon - 180.0 } else { noon + 180.0 };
+    let midnight = if noon > 0.0 {
+        noon - 180.0
+    } else {
+        noon + 180.0
+    };
     let place = |longitude: f64| {
         let json = format!("{{\"latitude\":0.1,\"longitude\":{longitude:.2},\"name\":\"\"}}\n");
         s.file("place", json);
@@ -874,6 +923,10 @@ fn draws_novas_wallpaper_for_a_palette() {
         fs::read(out).unwrap()
     });
     assert!(stepped == plain && wave != plain);
-    s.refuses(&["wallpaper", "--design", "spiral", colors, out], 2, "spiral");
+    s.refuses(
+        &["wallpaper", "--design", "spiral", colors, out],
+        2,
+        "spiral",
+    );
     s.refuses(&["wallpaper", colors, out, "0x5"], 2, "size");
 }
