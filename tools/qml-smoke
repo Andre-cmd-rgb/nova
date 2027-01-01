@@ -62,7 +62,6 @@ harness() { # <plugin> <type>
   cat <<EOF
 import QtQuick
 import Quickshell
-import qs.Commons
 import "plugins/$1"
 
 ShellRoot {
@@ -101,7 +100,8 @@ ShellRoot {
       if (!surface || !surface.visible) return harness.done("the window did not open")
       var target = surface.contentItem.children[0]
       if (!harness.backed) {
-        Qt.createQmlObject('import QtQuick; import qs.Commons; Rectangle { anchors.fill: parent; z: -1; color: Color.background }', target)
+        // The window's own colour is not in a picture of what it holds.
+        Qt.createQmlObject('import QtQuick; Rectangle { anchors.fill: parent; z: -1 }', target).color = surface.color
         harness.backed = true
       }
       var ratio = surface.devicePixelRatio || 1

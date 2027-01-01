@@ -199,12 +199,14 @@ class Bus:
         if not flags & 1:
             self.send(2, [(5, ("u", serial)), (6, ("s", fields.get(7, "")))], sig, answer)
 
-    def serve(self):
+    def serve(self, heard=lambda values: None):
         def run():
             while True:
                 message = self.receive()
                 if message[0] == 1:
                     self.answer(message)
+                elif message[0] == 4:
+                    heard(message[4])
         threading.Thread(target=run, daemon=True).start()
 
 
@@ -401,6 +403,8 @@ def hyprland(folder, output, width, height, scale):
     def reply(request):
         flags, _, words = request.rpartition("/")
         words = words.strip()
+        if words == "locked":
+            return "false"
         if words.startswith("getoption"):
             option = words.partition(" ")[2]
             return json.dumps(dict({"option": option, "int": 0, "set": True}, **options.get(option, {})))
@@ -446,13 +450,20 @@ def main():
     music.own("org.mpris.MediaPlayer2.music")
     music.serve()
     print("ready", flush=True)
-    # The tray's watcher is the shell's own, there once it has started.
+    # An app gives its icon to whoever watches the tray, which is the shell,
+    # and again when that one is another.
+    watcher = "org.kde.StatusNotifierWatcher"
     for objects, methods in tray():
         app = Bus(session, objects, methods)
-        watcher = "org.kde.StatusNotifierWatcher"
-        while app.ask(watcher, "/StatusNotifierWatcher", watcher, "RegisterStatusNotifierItem", "s", (app.name,)) is None:
-            time.sleep(0.2)
-        app.serve()
+
+        def register(app=app):
+            app.send(1, [(1, ("o", "/StatusNotifierWatcher")), (2, ("s", watcher)), (3, ("s", "RegisterStatusNotifierItem")), (6, ("s", watcher))],
+                     "s", (app.name,))
+
+        app.ask("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s",
+                (f"type='signal',member='NameOwnerChanged',arg0='{watcher}'",))
+        app.serve(lambda values, register=register: register() if values[0] == watcher and values[-1] else None)
+        register()
     threading.Event().wait()
 
 
