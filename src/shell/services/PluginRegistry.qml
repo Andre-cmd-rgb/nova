@@ -177,23 +177,28 @@ QtObject {
 
   // ---------------------------------------------------------- the index
 
-  function parsed(text, what) {
+  // index.json is [{ "dir": "<dir under plugins/>", "manifest": {...} }].
+  property var own: null
+  // with-dictation.json is another, which comes and goes with a package of its
+  // own (src/dictation/install.mk) while the shell runs.
+  property var added: []
+  onOwnChanged: load()
+  onAddedChanged: load()
+
+  function entries(text) {
     try {
-      return text ? JSON.parse(text) : null
+      return [].concat(JSON.parse(text || "[]"))
     } catch (e) {
-      console.warn("PluginRegistry: " + what + " is not JSON: " + e)
-      return null
+      console.warn("PluginRegistry: a plugin index is not JSON: " + e)
+      return []
     }
   }
 
-  // index.json is [{ "dir": "<dir under plugins/>", "manifest": {...} }].
-  function load(text) {
-    var entries = [].concat(parsed(text, "the plugin index") || [])
-    // Dictation is a package of its own, and has its manifest to itself.
-    entries.push({ dir: "dictation", manifest: parsed(dictation.text(), "dictation's manifest") })
+  function load() {
+    if (!own) return
     var found = ({})
     var where = ({})
-    for (var entry of entries) {
+    for (var entry of own.concat(added)) {
       var manifest = entry ? entry.manifest : null
       if (!Util.isPlainObject(manifest) || !manifest.id || !Array.isArray(manifest.kinds)) continue
       found[manifest.id] = manifest
@@ -207,20 +212,23 @@ QtObject {
 
   // Read at once: the bar is drawn from it.
   onPluginsDirChanged: {
-    dictation.path = pluginsDir ? pluginsDir + "/dictation/manifest.json" : ""
-    dictation.waitForJob()
+    addedIndex.path = pluginsDir ? pluginsDir + "/with-dictation.json" : ""
+    addedIndex.waitForJob()
     index.path = pluginsDir ? pluginsDir + "/index.json" : ""
     index.waitForJob()
   }
 
-  property FileView dictation: FileView { printErrors: false }
+  property WatchedFile addedIndex: WatchedFile {
+    onLoaded: registry.added = registry.entries(text())
+    onLoadFailed: registry.added = []
+  }
 
   property FileView index: FileView {
     printErrors: false
-    onLoaded: registry.load(text())
+    onLoaded: registry.own = registry.entries(text())
     onLoadFailed: function(error) {
       console.error("PluginRegistry: cannot read " + path + ": " + error)
-      registry.load("")
+      registry.own = []
     }
   }
 }

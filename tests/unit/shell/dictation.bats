@@ -101,11 +101,8 @@ stub() { # name body: logs "name args" to $CALLS, then runs body
   stub serve 'printf "HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\nwords"; exec sleep 10'
   socat -d -d TCP-LISTEN:0,bind=127.0.0.1,fork EXEC:serve 2>"$SCRATCH/server" 3>&- &
   server=$!
-  port=''
-  while [[ -z $port ]]; do
-    sleep 0.05
-    port=$(sed -n 's/.* listening on .*:\([0-9]*\)$/\1/p' "$SCRATCH/server")
-  done
+  for _ in $(seq 100); do grep -q listening "$SCRATCH/server" && break; sleep 0.05; done
+  port=$(sed -n 's/.* listening on .*:\([0-9]*\)$/\1/p' "$SCRATCH/server")
   rm "$SCRATCH/bin/curl"
   sed -i "s|^URL=.*|URL=http://127.0.0.1:$port|; s/--speed-time 20/--speed-time 1/; s/in 0 2 4;/in 0;/" "$SCRATCH/bin/nova-dictation"
   run timeout 8 nova-dictation setup
@@ -207,7 +204,11 @@ stub() { # name body: logs "name args" to $CALLS, then runs body
 # The package: Nova's has nothing of dictation, which adds only its own.
 @test "make install leaves dictation out, and install-dictation puts all of it in" {
   grep -q 'install-dictation' < <(make -s -C "$REPO_ROOT" --eval='print-%: ; @echo $($*)' print-INSTALL_TARGETS)
-  fails grep -q 'dictation' < <(make -n -C "$REPO_ROOT" DESTDIR=/nowhere CARGO_TARGET_DIR=/nowhere install | grep nova-dictate)
+  # Two packages with the same file cannot both be installed.
+  make -n -C "$REPO_ROOT" DESTDIR=/nowhere CARGO_TARGET_DIR=/nowhere install >"$SCRATCH/nova"
+  fails grep -oE 'plugins/dictation/|DictationView|nova-dictat(e|ion)|dictation\.lua' "$SCRATCH/nova"
+  "$REPO_ROOT/tools/plugin-index" "$REPO_ROOT/src/shell/plugins" >"$SCRATCH/index.json"
+  fails grep nova.dictation "$SCRATCH/index.json"
   mkdir -p "$SCRATCH/target/release"
   touch "$SCRATCH/target/release/nova-dictate"
   make -s -C "$REPO_ROOT" DESTDIR="$SCRATCH/root" CARGO_TARGET_DIR="$SCRATCH/target" install-dictation
@@ -218,6 +219,8 @@ stub() { # name body: logs "name args" to $CALLS, then runs body
 /usr/share/nova/shell/plugins/dictation/Dictation.qml
 /usr/share/nova/shell/plugins/dictation/bin/dictation
 /usr/share/nova/shell/plugins/dictation/manifest.json
-/usr/share/nova/shell/plugins/settings/DictationView.qml" ]
+/usr/share/nova/shell/plugins/settings/DictationView.qml
+/usr/share/nova/shell/plugins/with-dictation.json" ]
+  [ "$(jq -r '.[] | .dir + " " + .manifest.id' "$SCRATCH/root/usr/share/nova/shell/plugins/with-dictation.json")" = "dictation nova.dictation" ]
   [ -x "$SCRATCH/root/usr/lib/nova/bin/nova-dictation" ]
 }

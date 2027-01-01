@@ -56,6 +56,7 @@ Item {
 
   onPhaseChanged: if (phase !== "idle") look = phase
   onShownChanged: shown ? Bottom.claim("dictation", 0) : Bottom.release("dictation")
+  Component.onDestruction: Bottom.release("dictation")
   // Words said before the lock are not pasted into it.
   onLockedChanged: if (locked) cancel()
 
