@@ -27,6 +27,7 @@ use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Mutex;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::common::Context;
@@ -34,6 +35,10 @@ use nova_sd::json::{self, quote, Json};
 
 /// The shell's socket, in the runtime folder.
 pub const SOCKET: &str = "prompts.sock";
+
+/// How long a card is tried for while the shell does not listen: it starts
+/// with the session, or starts again.
+pub const SHELL_STARTS: Duration = Duration::from_secs(30);
 
 /// The longest line the shell's answer may be: a passphrase is far shorter.
 const LONGEST: u64 = 64 * 1024;
@@ -290,6 +295,25 @@ impl Dialog {
         Dialog::open_at(&ctx.runtime.join(SOCKET), ask)
     }
 
+    /// Asks as open() does, for <patience> while the shell is not listening
+    /// yet; none once <hold> is ended, before the card is up or since.
+    pub fn open_held(
+        ctx: &Context,
+        ask: &Ask,
+        hold: &Hold,
+        patience: Duration,
+    ) -> io::Result<Option<Dialog>> {
+        let since = Instant::now();
+        while !hold.ended(None) {
+            match Dialog::open(ctx, ask) {
+                Ok(dialog) => return Ok((!hold.ended(Some(&dialog))).then_some(dialog)),
+                Err(e) if since.elapsed() >= patience => return Err(e),
+                Err(_) => thread::sleep(Duration::from_millis(250)),
+            }
+        }
+        Ok(None)
+    }
+
     fn open_at(socket: &Path, ask: &Ask) -> io::Result<Dialog> {
         let stream = UnixStream::connect(socket)?;
         let reader = BufReader::new(Timed {
@@ -472,7 +496,6 @@ mod tests {
     use super::*;
     use nova_sd::testing::{scratch, Scratch};
     use std::os::unix::net::UnixListener;
-    use std::thread;
 
     fn listener() -> (Scratch, UnixListener) {
         let dir = scratch("prompt");

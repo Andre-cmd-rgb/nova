@@ -19,13 +19,14 @@
 //!   card goes, and the next question, if any, has its turn.
 //!
 //! A card the shell cannot show yet (the keyring asks as the session starts)
-//! is tried for a while before it is a "no".
+//! is tried for a while before it is a "no". An asker that does not take
+//! PromptReady is stopped too.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use std::{cell::RefCell, rc::Rc};
 
 use nova_sd::poll::{poll, PollFd, POLLIN};
@@ -36,7 +37,7 @@ use nova_sd::{
 use crate::common::{Context, Waker};
 use crate::exchange::Exchange;
 use crate::filechooser::unmnemonic;
-use crate::prompt::{Ask, Dialog, Ender, Field, Glyph, Toggle, Values};
+use crate::prompt::{Ask, Dialog, Field, Glyph, Hold, Toggle, Values, SHELL_STARTS};
 
 pub const DUTY: &str = "keyring";
 
@@ -46,9 +47,6 @@ const INTERFACE: &str = "org.gnome.keyring.internal.Prompter";
 const CALLBACK: &str = "org.gnome.keyring.internal.Prompter.Callback";
 const FAILED: &str = ERROR_FAILED;
 const INVALID_ARGS: &str = ERROR_INVALID_ARGS;
-
-/// How long a card is tried for while the shell does not listen.
-const PATIENCE: Duration = Duration::from_secs(30);
 
 /// A question: the asker's unique name and its callback's path.
 type Key = (String, String);
@@ -173,8 +171,8 @@ struct Prompt {
     /// Its turn has come, and nothing is being asked: the keyring may
     /// PerformPrompt.
     ready: bool,
-    /// The card's thread, while one is up.
-    card: Option<Sender<ToCard>>,
+    /// The card's thread, while one is up, and what ends its question.
+    card: Option<(Sender<ToCard>, Arc<Hold>)>,
     /// The asker's name, watched.
     _watch: Option<Slot>,
 }
@@ -297,7 +295,7 @@ struct CardJob {
     told: Receiver<ToCard>,
     answers: Sender<Answered>,
     waker: Arc<Waker>,
-    enders: Arc<Mutex<HashMap<Key, Ender>>>,
+    hold: Arc<Hold>,
     patience: Duration,
 }
 
@@ -306,29 +304,16 @@ fn card(job: CardJob) {
         let _ = job.answers.send((job.key.clone(), answer));
         job.waker.wake();
     };
-    let since = Instant::now();
-    let mut dialog = loop {
-        match Dialog::open(&job.ctx, &job.first) {
-            Ok(dialog) => break dialog,
-            Err(e) => {
-                // Over before the shell listened: nothing to show.
-                if matches!(
-                    job.told.try_recv(),
-                    Ok(ToCard::Done) | Err(TryRecvError::Disconnected)
-                ) {
-                    return;
-                }
-                if since.elapsed() >= job.patience {
-                    eprintln!("{DUTY}: no card to ask on ({e})");
-                    return tell(None);
-                }
-                thread::sleep(Duration::from_millis(250));
-            }
+    let opened = Dialog::open_held(&job.ctx, &job.first, &job.hold, job.patience);
+    let mut dialog = match opened {
+        Ok(Some(dialog)) => dialog,
+        // Over before its card was up.
+        Ok(None) => return,
+        Err(e) => {
+            eprintln!("{DUTY}: no card to ask on ({e})");
+            return tell(None);
         }
     };
-    if let Ok(ender) = dialog.ender() {
-        job.enders.lock().unwrap().insert(job.key.clone(), ender);
-    }
     loop {
         let answer = dialog.answer();
         let gone = answer.is_none();
@@ -349,7 +334,6 @@ fn card(job: CardJob) {
             }
         }
     }
-    job.enders.lock().unwrap().remove(&job.key);
 }
 
 struct Prompter<'a> {
@@ -358,7 +342,6 @@ struct Prompter<'a> {
     state: Rc<RefCell<State>>,
     answers: Sender<Answered>,
     waker: Arc<Waker>,
-    enders: Arc<Mutex<HashMap<Key, Ender>>>,
     patience: Duration,
 }
 
@@ -398,6 +381,13 @@ impl Prompter<'_> {
             .into_iter()
             .map(|(k, v)| (k, Value::variant(v)))
             .collect();
+        // An asker that does not take it will ask nothing: the next has its turn.
+        let (state, asker) = (Rc::downgrade(&self.state), key.clone());
+        let taken = move |answer: Result<Vec<Value>, Error>| {
+            if let (Err(_), Some(state)) = (answer, state.upgrade()) {
+                state.borrow_mut().calls.push(Call::Stop(asker, false));
+            }
+        };
         let sent = self.bus.call_async(
             &key.0,
             &key.1,
@@ -409,7 +399,7 @@ impl Prompter<'_> {
                 Value::str(exchange),
             ],
             None,
-            |_| {},
+            taken,
         );
         if let Err(e) = sent {
             eprintln!("{DUTY}: could not answer {}: {e}", key.0);
@@ -423,7 +413,7 @@ impl Prompter<'_> {
         };
         let ask = ask(&prompt.props, prompt.kind);
         let warning = plain(&prompt.props.warning);
-        if let Some(card) = &prompt.card {
+        if let Some((card, _)) = &prompt.card {
             // The card is up, busy since its last answer: a warning is the
             // last answer refused (the card shakes and says it), anything
             // else a new question on it.
@@ -445,15 +435,16 @@ impl Prompter<'_> {
                 .join("\n");
         }
         let (tx, told) = mpsc::channel();
-        prompt.card = Some(tx);
+        let hold = Arc::new(Hold::default());
+        prompt.card = Some((tx, hold.clone()));
         let job = CardJob {
             ctx: self.ctx.clone(),
-            key,
+            key: key.clone(),
             first,
             told,
             answers: self.answers.clone(),
             waker: self.waker.clone(),
-            enders: self.enders.clone(),
+            hold,
             patience: self.patience,
         };
         let spawned = thread::Builder::new()
@@ -462,6 +453,8 @@ impl Prompter<'_> {
             .spawn(move || card(job));
         if let Err(e) = spawned {
             eprintln!("{DUTY}: could not ask: {e}");
+            let _ = self.answers.send((key, None));
+            self.waker.wake();
         }
     }
 
@@ -489,7 +482,7 @@ impl Prompter<'_> {
                 if differ {
                     // SAFETY: as above.
                     unsafe { password.as_bytes_mut().fill(0) };
-                    if let Some(card) = &prompt.card {
+                    if let Some((card, _)) = &prompt.card {
                         let _ = card.send(ToCard::Wrong("The passwords do not match.".into()));
                     }
                     return;
@@ -536,14 +529,12 @@ impl Prompter<'_> {
             s.active = None;
         }
         drop(s);
-        if let Some(card) = prompt.card {
+        if let Some((card, hold)) = prompt.card {
             // Answered, the card waits for the duty's word; else it waits
-            // for the user, and is ended.
+            // for the user, or for the shell, and is ended.
             let _ = card.send(ToCard::Done);
             if !prompt.ready {
-                if let Some(ender) = self.enders.lock().unwrap().remove(&key) {
-                    ender.end();
-                }
+                hold.end();
             }
         }
         if told {
@@ -584,7 +575,6 @@ pub fn serve(bus: &Bus, ctx: &Context, patience: Duration) -> Result<(), String>
         state: state.clone(),
         answers,
         waker: waker.clone(),
-        enders: Arc::default(),
         patience,
     };
     loop {
@@ -610,7 +600,7 @@ pub fn serve(bus: &Bus, ctx: &Context, patience: Duration) -> Result<(), String>
 
 pub fn run(ctx: &Context) -> Result<(), String> {
     let bus = Bus::user().map_err(|e| e.to_string())?;
-    serve(&bus, ctx, PATIENCE)
+    serve(&bus, ctx, SHELL_STARTS)
 }
 
 #[cfg(test)]
@@ -619,6 +609,7 @@ mod tests {
     use crate::prompt::fake::Card;
     use crate::testing::{context, wait_until};
     use nova_sd::testing::{scratch, PrivateBus, Scratch};
+    use std::time::Instant;
 
     #[test]
     fn the_card_says_what_the_keyring_asks() {
@@ -928,5 +919,33 @@ mod tests {
         keyring.ready();
         keyring.perform("password", vec![]).unwrap();
         assert_eq!(keyring.ready().reply, "no");
+    }
+
+    #[test]
+    fn a_question_withdrawn_before_its_card_is_up_never_comes_up() {
+        let Some(duty) = start() else { return };
+        let keyring = Keyring::new(&duty.bus.address, "/p");
+        keyring.begin().unwrap();
+        keyring.ready();
+        keyring.perform("password", vec![]).unwrap();
+        // The shell does not listen yet: between two tries it is called off.
+        thread::sleep(Duration::from_millis(50));
+        keyring.stop().unwrap();
+        let card = Card::listen(&duty.ctx.runtime, &[None]);
+        thread::sleep(Duration::from_millis(600));
+        assert!(card.lines().is_empty(), "{:?}", card.lines());
+    }
+
+    #[test]
+    fn an_asker_that_does_not_hear_its_turn_lets_the_next_ask() {
+        let Some(duty) = start() else { return };
+        let keyring = Keyring::new(&duty.bus.address, "/p");
+        let nowhere = [Value::path("/nowhere")];
+        keyring
+            .bus
+            .call(NAME, PATH, INTERFACE, "BeginPrompting", &nowhere)
+            .unwrap();
+        keyring.begin().unwrap();
+        keyring.ready();
     }
 }
