@@ -31,10 +31,13 @@ Ui.Panel {
 
   readonly property var devices: networking.devices ? networking.devices.values : []
   readonly property var port: Model.deviceOf(devices, DeviceType.Wired)
+  // Quickshell looks for NetworkManager once, as the shell starts, and of one
+  // that stops later only the devices go.
+  readonly property bool managed: networking.backend === NetworkBackendType.NetworkManager
   // The link, for Model.js. A cable that is in wins over Wi-Fi: the default
   // route takes it.
   readonly property var link: ({
-    service: networking.backend === NetworkBackendType.NetworkManager,
+    service: managed && !(vpn.nobody && devices.length === 0),
     radio: !!wifi.radio,
     port: !!port,
     wired: !!port && port.connected,
@@ -59,7 +62,7 @@ Ui.Panel {
 
   Vpn {
     id: vpn
-    looking: network.opened && network.link.service
+    looking: network.opened && network.managed
     elsewhere: wifi.asking !== null
   }
 

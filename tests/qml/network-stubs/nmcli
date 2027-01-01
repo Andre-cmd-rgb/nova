@@ -1,9 +1,10 @@
 #!/bin/bash
 # nmcli for network-panel-test.qml: two VPN profiles, one whose password is
-# asked for (it is "right"; with "slow" it is at it until it is turned off), and
-# that of its certificate first where $HOME/vpn-key says so, one whose server
-# does not answer. None is turned off while $HOME/vpn-stuck says so. Calls are noted in $HOME/stub-calls, what is up in
-# $HOME/vpn-up.
+# asked for ("right" is, and with "slow" it is at it until it is turned off),
+# one whose server does not answer. Files in $HOME that say "yes" change that:
+# vpn-key has the first ask for its certificate's password too, vpn-stuck keep
+# on, and nm-off is NetworkManager stopped. Calls are noted in
+# $HOME/stub-calls, what is up in $HOME/vpn-up.
 printf '%s\n' "$*" >>"$HOME/stub-calls"
 up() { [[ $(cat "$HOME/vpn-up" 2>/dev/null) == "$1" ]] && echo yes || echo no; }
 is() { [[ $(cat "$HOME/$1" 2>/dev/null) == yes ]]; }
@@ -12,6 +13,10 @@ asks() {
   echo "Error: Connection activation failed: No valid secrets" >&2
   exit 4
 }
+if is nm-off; then
+  echo "Error: NetworkManager is not running." >&2
+  exit 8
+fi
 case "$*" in
   "-t -e no -f UUID,TYPE,ACTIVE,NAME connection show")
     printf '%s\n' "u-home:802-11-wireless:yes:Home" "u-uni:vpn:$(up u-uni):University" "u-lab:wireguard:no:Lab: second floor"

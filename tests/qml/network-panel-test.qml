@@ -629,11 +629,24 @@ ShellRoot {
     })
   }
 
+  Word { id: stopped; path: Quickshell.env("HOME") + "/nm-off" }
+  function saysHowToStart() { return all(item => String(item.text).includes("systemctl enable --now NetworkManager")).length === 1 }
+
   function gone() {
-    manager.backend = NetworkBackendType.None
+    stopped.setText("yes")
     manager.devices = { values: [] }
+    panel.close()
+    panel.open()
+    when(saysHowToStart, "NetworkManager stopped since, it says how to start it", () => {
+      check("and not that there is no network", header().note, "Not available")
+      manager.backend = NetworkBackendType.None
+      none()
+    })
+  }
+
+  function none() {
     when(() => header().title === "Network", "with no NetworkManager", () => {
-      check("it says how to start it", all(item => String(item.text).includes("systemctl enable --now NetworkManager")).length, 1)
+      check("it says how to start it", saysHowToStart(), true)
       check("and lists nothing", titles(), [])
       picture("none", () => {
         press(Qt.Key_Escape)

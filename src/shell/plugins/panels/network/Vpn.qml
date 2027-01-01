@@ -13,6 +13,8 @@ Scope {
   property bool looking: false
   // { uuid, name, active }, by name.
   property var profiles: []
+  // nmcli found no NetworkManager.
+  property bool nobody: false
   // The one being turned on or off, and { uuid, why, detail } of the last
   // failure.
   property string busy: ""
@@ -151,7 +153,9 @@ Scope {
     command: ["nmcli", "-t", "-e", "no", "-f", "UUID,TYPE,ACTIVE,NAME", "connection", "show"]
     environment: vpn._english
     stdout: StdioCollector { onStreamFinished: vpn.profiles = Model.vpns(text) }
-    onExited: if (again) {
+    onExited: code => {
+      vpn.nobody = code === 8
+      if (!again) return
       again = false
       Qt.callLater(vpn.read)
     }

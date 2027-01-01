@@ -39,7 +39,7 @@ function note(link) {
 
 // What the menu says where it has no networks to show; "" where it has.
 function emptyText(link, networks) {
-  if (!link.service) return "NetworkManager is not running. Start it with: sudo systemctl enable --now NetworkManager"
+  if (!link.service) return "NetworkManager is not running. Start it, then log in again: sudo systemctl enable --now NetworkManager"
   if (link.blocked) return "Wi-Fi is turned off by a switch or a key on this computer."
   if (!link.radio) return link.port ? "" : "This computer has no network device."
   if (!link.on) return "Turn on Wi-Fi to see the networks around you."
