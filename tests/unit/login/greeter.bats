@@ -85,14 +85,14 @@ hands() { HANDS=$* run timeout 60 "$greeter_session"; }
 @test "one person: the password is all it asks, a wrong one is said, and the right one starts Nova" {
   look ada tokyo-night
   hands shown still picture:one type:wrong picture:typed key:Return failed still picture:refused \
-    type:secret key:Return
+    type:zebra7 key:Return
   [ "$status" -eq 0 ]
   [ "$(jq -rs 'map(.type) | join(" ")' "$REQUESTS")" = "create_session post_auth_message_response cancel_session create_session post_auth_message_response start_session" ]
   [ "$(jq -cs 'last | .cmd' "$REQUESTS")" = '["/usr/lib/nova/nova-greeter-run","wayland-sessions/nova"]' ]
   [ "$(jq -rs 'last | .env | join(" ")' "$REQUESTS")" = "XDG_SESSION_TYPE=wayland DESKTOP_SESSION=nova XDG_CURRENT_DESKTOP=Nova XDG_SESSION_DESKTOP=Nova" ]
   [ "$(cat "$NOVA_LOGIN_STATE/greeter/last")" = "ada	wayland-sessions/nova	0" ]
   # The password is nowhere but in what greetd was told.
-  fails grep -rqs secret "$SCRATCH/log" "$NOVA_LOGIN_STATE" "$XDG_RUNTIME_DIR"
+  fails grep -rqs zebra7 "$SCRATCH/log" "$NOVA_LOGIN_STATE" "$XDG_RUNTIME_DIR"
   # Quiet, but for what this computer without a bus or Hyprland lacks.
   [ "$(grep -E '(WARN|ERROR).*(qml|scene|\.qml)|TypeError|ReferenceError' "$SCRATCH/log")" = "" ]
 }
@@ -107,7 +107,7 @@ hands() { HANDS=$* run timeout 60 "$greeter_session"; }
   export NOVA_GREETER_LAYOUTS=us,de
   hands shown still chosen:Ada_Lovelace picture:several key:Right chosen:Bob still picture:several-next \
     key:Right chosen:Evelyn_Boyd_Granville-Hopper click:Ada_Lovelace chosen:Ada_Lovelace key:Right chosen:Bob key:Left \
-    click:Nova still picture:several-desktops click:Plasma type:secret still picture:several-typed key:Return
+    click:Nova still picture:several-desktops click:Plasma type:zebra7 still picture:several-typed key:Return
   [ "$status" -eq 0 ]
   [ "$(jq -rs 'last | .cmd[1]' "$REQUESTS")" = wayland-sessions/plasma ]
   [ "$(tail -n 1 "$NOVA_LOGIN_STATE/greeter/last")" = "ada	wayland-sessions/plasma	1" ]
@@ -117,6 +117,6 @@ hands() { HANDS=$* run timeout 60 "$greeter_session"; }
 @test "a computer nobody has used Nova on yet, small" {
   screen 1366x768 1
   desktops Nova Plasma
-  hands shown still picture:first type:secret key:Return
+  hands shown still picture:first type:zebra7 key:Return
   [ "$status" -eq 0 ]
 }

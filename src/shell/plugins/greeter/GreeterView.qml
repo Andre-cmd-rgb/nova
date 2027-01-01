@@ -140,6 +140,7 @@ Item {
 
       Button {
         visible: text !== ""
+        iconText: "\u{F030C}"
         text: view.greeter.layouts.label
         tooltipText: "Keyboard layout"
         tabStop: true
