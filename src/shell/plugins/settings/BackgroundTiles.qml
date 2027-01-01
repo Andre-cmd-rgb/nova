@@ -45,7 +45,7 @@ Column {
 
   Process {
     id: picking
-    command: ["nova-file-picker", "--title", "Add Pictures", "--accept", "Add", "--multiple", "--images", "--pictures"]
+    command: ["nova-file-picker", "--title", "Add pictures", "--accept", "Add", "--multiple", "--images", "--pictures"]
     stdout: StdioCollector { id: chosen }
     stderr: StdioCollector { id: wrong }
     onExited: code => {
@@ -105,14 +105,14 @@ Column {
       spacing: Style.space(8)
       Button {
         visible: root.novas.length > 0
-        text: root.all ? "Show Fewer" : "Show All of Nova's"
+        text: root.all ? "Show fewer" : "Show all of Nova's"
         bordered: true
         tabStop: true
         onClicked: root.all = !root.all
       }
       Button {
         objectName: "add"
-        text: picking.running ? "Adding…" : "Add Pictures…"
+        text: picking.running ? "Adding…" : "Add pictures…"
         bordered: true
         tabStop: true
         enabled: !picking.running
@@ -143,7 +143,7 @@ Column {
     footer: Button {
       anchors.right: parent.right
       visible: root.yours.length > root.most
-      text: "Show More"
+      text: "Show more"
       bordered: true
       tabStop: true
       onClicked: root.most *= 2

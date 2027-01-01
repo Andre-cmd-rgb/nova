@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Ui
 
-// Settings' Menu Bar: how it looks, and what is in it.
+// Settings' Bar: how it looks, and what is in it.
 Column {
   id: root
 

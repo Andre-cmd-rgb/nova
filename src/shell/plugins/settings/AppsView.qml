@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Ui
 
-// Settings' Default Apps: which app opens what, of those installed.
+// Settings' Default apps: which app opens what, of those installed.
 Section {
   id: root
 

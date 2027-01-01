@@ -120,11 +120,11 @@ Column {
     }
     for (const [query, want] of [["wifi", "wifi: Wi-Fi"], ["window borders", "appearance: Window borders"], ["text size", "appearance: Text size"],
       ["transparent", "bar: Transparent"], ["password", "lock: Password"], ["web browser", "apps: Web browser"], ["kernel", "about: Kernel"],
-      ["night light", "displays: Night Light"], ["tap to click", "keyboard: Tap to click"], ["dark mode", "appearance: Appearance"],
+      ["night light", "displays: Night light"], ["tap to click", "keyboard: Tap to click"], ["dark mode", "appearance: Appearance"],
       ["wallpaper", "appearance: Background"], ["wallp", "appearance: Background"], ["change the wallpaper", "appearance: Background"], ["desktop background", "appearance: Background"],
       ["font size", "appearance: Text size"], ["bigger text", "appearance: Text size"], ["animations", "appearance: Reduce motion"],
       ["taskbar", "bar: Menu Bar"], ["transparency", "bar: Transparent"], ["system tray", "bar: Tray icons"], ["cpu", "bar: In the bar"],
-      ["resolution", "displays: Resolution"], ["beamer", "displays: Displays"], ["hertz", "displays: Refresh rate"], ["mirror", "displays: Use as"], ["zoom", "displays: Scale"], ["blue light", "displays: Night Light"],
+      ["resolution", "displays: Resolution"], ["beamer", "displays: Displays"], ["hertz", "displays: Refresh rate"], ["mirror", "displays: Use as"], ["zoom", "displays: Scale"], ["blue light", "displays: Night light"],
       ["volume", "sound: Volume"], ["headset", "sound: Output"], ["microphone", "sound: Input"], ["mute", "sound: Sound"], ["do not disturb", "notifications: Do Not Disturb"],
       ["mouse speed", "keyboard: Speed"], ["scroll direction", "keyboard: Natural scrolling"], ["keyboard language", "keyboard: Keyboard layouts"], ["printer", "printers: Printers"],
       ["change password", "lock: Password"], ["screensaver", "lock: Lock when unused for"], ["screen off", "lock: When locked, turn off the screen after"], ["fingerprint", "lock: Fingerprint"],

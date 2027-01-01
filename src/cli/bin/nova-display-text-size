@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Size the text of everything: the shell, apps and terminals
+# nova:summary=Show or set the size of text everywhere
 # nova:args=[size|reset]
 
 # One size, in the shell's pixels, of which 12 is the usual:

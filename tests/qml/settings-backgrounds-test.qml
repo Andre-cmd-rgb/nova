@@ -127,10 +127,10 @@ ShellRoot {
     hand.mouseClick(tile("yours", "/p/sea.jpg"))
     same(ran, ["nova-theme set miasma", "nova-theme bg set /p/sea.jpg"], "Return and a click choose one; the one in use sets nothing")
     same(ringed(), ["Nord", "nord.jpg"], "and a click takes the keys' ring away")
-    button("Show All of Nova's").clicked()
+    button("Show all of Nova's").clicked()
     same([files("novas").length, files("novas").slice(0, 4)], [36, ["/n/adaptive.jpg", "/n/adaptive+folds.jpg", "/n/adaptive+rings.jpg", "/n/catppuccin.jpg"]],
       "all of Nova's when asked for, each theme's together")
-    button("Show Fewer").clicked()
+    button("Show fewer").clicked()
     listed.setText(list("white"))
     view.info = look("white", "/n/gruvbox.jpg")
     waiter.when(() => files("ours").indexOf("/r/white/nova.svg") >= 0, "another theme has its own", () => {
@@ -143,10 +143,10 @@ ShellRoot {
   function adds() {
     ran = []
     picked.setText("/home/ann/a b.jpg\n/home/ann/--c.png\n")
-    button("Add Pictures…").clicked()
-    waiter.when(() => button("Adding…") && !button("Adding…").enabled, "Add Pictures… waits for the picker", () => {
+    button("Add pictures…").clicked()
+    waiter.when(() => button("Adding…") && !button("Adding…").enabled, "Add pictures… waits for the picker", () => {
       pickStatus.setText("0\n")
-      waiter.when(() => ran.length === 1 && button("Add Pictures…"), "and adds what was picked", () => {
+      waiter.when(() => ran.length === 1 && button("Add pictures…"), "and adds what was picked", () => {
         same(ran[0], "nova-theme bg add --set -- /home/ann/a b.jpg /home/ann/--c.png", "in one go, the first set")
         fails()
       })
@@ -155,7 +155,7 @@ ShellRoot {
 
   function fails() {
     pickError.setText("nova-file-picker: no window to ask on\n")
-    button("Add Pictures…").clicked()
+    button("Add pictures…").clicked()
     waiter.when(() => button("Adding…"), "asked again", () => {
       pickStatus.setText("2\n")
       waiter.when(() => all(view, item => item.text === "No window to ask on.").length === 1, "a picker that does not open is said there", () => {
@@ -189,7 +189,7 @@ ShellRoot {
     Commons.Backgrounds.read()
     waiter.when(() => Commons.Backgrounds.rows.length === 2000, "2000 pictures are listed", () => {
       same(files("yours").length, 24, "of 2000 pictures, the first rows alone are made")
-      button("Show More").clicked()
+      button("Show more").clicked()
       same(files("yours").length, 48, "and more when asked for")
       console.log("DONE")
       Qt.quit()

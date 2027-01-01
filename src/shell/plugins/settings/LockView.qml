@@ -3,7 +3,7 @@ import qs.Commons
 import qs.Ui
 import "../../Commons/IdleTimes.js" as IdleTimes
 
-// Settings' Lock Screen: the password and the fingers that open it, when it
+// Settings' Lock screen: the password and the fingers that open it, when it
 // locks, and when the screen goes dark under the lock. `{"sheet":
 // "password"}` opens it at the password.
 Column {
