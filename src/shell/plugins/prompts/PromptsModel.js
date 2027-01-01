@@ -22,11 +22,11 @@ var glyphs = {
   printer: "\u{F042A}",
   keyring: "\u{F0306}",
   key: "\u{F030B}",
-  share: "\u{F0E55}",
+  share: "\u{F1483}",
   picture: "\u{F02E9}",
   monitor: "\u{F0379}",
   window: "\u{F05B2}",
-  region: "\u{F0A35}"
+  region: "\u{F0489}"
 }
 var padlock = "\u{F023}"
 

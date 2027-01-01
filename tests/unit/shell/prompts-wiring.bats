@@ -13,11 +13,11 @@ setup() {
   # A service's action, and a program's that pkexec runs.
   cat >"$SCRATCH/bin/pkaction" <<'STUB'
 #!/bin/sh
-echo "$4:"
+echo "$3:"
 echo "  message:           Authentication is required"
 echo "  vendor:            The systemd Project"
 echo "  vendor_url:        https://systemd.io"
-[ "$4" != org.nova.update ] || echo "  annotation:        org.freedesktop.policykit.exec.path -> /usr/lib/nova/bin/nova-update"
+[ "$3" != org.nova.update ] || echo "  annotation:        org.freedesktop.policykit.exec.path -> /usr/lib/nova/bin/nova-update"
 STUB
   chmod +x "$SCRATCH"/bin/*
   export PATH="$SCRATCH/bin:$PATH"
@@ -37,22 +37,22 @@ asker() { "$REPO_ROOT/src/shell/plugins/polkit/bin/asker" "$1"; }
 @test "pkexec asks for the program that ran it, past the shells between" {
   process 90 80 /usr/bin/bash
   process 80 70 /usr/bin/foot
-  [ "$(asker org.freedesktop.policykit.exec)" = foot ]
-  [ "$(asker org.nova.update)" = foot ]
+  [ "$(asker org.freedesktop.policykit.exec)" = "by foot" ]
+  [ "$(asker org.nova.update)" = "by foot" ]
 }
 
 @test "a program from elsewhere is given with its path, whatever it calls itself" {
   process 90 80 "/home/anna/Downloads/Nova (deleted)"
-  [ "$(asker org.freedesktop.policykit.exec)" = /home/anna/Downloads/Nova ]
+  [ "$(asker org.freedesktop.policykit.exec)" = "by /home/anna/Downloads/Nova" ]
 }
 
 @test "Nova's own shell is Nova" {
   process 90 80 /usr/bin/quickshell
-  [ "$(asker org.nova.update)" = Nova ]
+  [ "$(asker org.nova.update)" = "by Nova" ]
 }
 
-@test "a service's action is its vendor's" {
-  [ "$(asker org.freedesktop.systemd1.manage-units)" = "The systemd Project" ]
+@test "a service's action is asked through the service" {
+  [ "$(asker org.freedesktop.systemd1.manage-units)" = "through The systemd Project" ]
 }
 
 @test "nobody is named where nobody is known" {

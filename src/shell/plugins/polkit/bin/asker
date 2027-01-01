@@ -5,7 +5,7 @@
 # polkit does not tell its agent. For pkexec it is the program that ran it,
 # past the shells and wrappers in between, by the file it runs, as a process
 # can call itself anything; one outside /usr is given with its path. For any
-# other action it is whose service guards it, as its policy says.
+# other action it is the service asked that is known, by its policy.
 
 set -euo pipefail
 
@@ -20,11 +20,11 @@ if [[ $1 == org.freedesktop.policykit.exec || $policy == *org.freedesktop.policy
     file=${file% (deleted)}
     case ${file##*/} in
       sh | bash | dash | zsh | fish | env | timeout | nice | setsid | xargs | sudo | pkexec) ;;
-      quickshell | qs) echo Nova; exit 0 ;;
-      *) [[ $file == /usr/* ]] && echo "${file##*/}" || echo "$file"; exit 0 ;;
+      quickshell | qs) echo "by Nova"; exit 0 ;;
+      *) [[ $file != /usr/* ]] || file=${file##*/}; echo "by $file"; exit 0 ;;
     esac
   done
   exit 0
 fi
 
-sed -n 's/^  vendor:  *//p' <<<"$policy" | head -n 1
+sed -n 's/^  vendor:  */through /p' <<<"$policy"

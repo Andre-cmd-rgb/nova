@@ -321,7 +321,7 @@ Item {
             x: card.inset.left
             y: card.inset.top
             width: card.width - card.inset.left - card.inset.right
-            spacing: Style.space(12)
+            spacing: Style.space(16)
 
             Row {
               width: parent.width
@@ -330,7 +330,7 @@ Item {
               CentredGlyph {
                 id: glyph
                 width: Style.space(28)
-                height: Math.max(width, title.font.pixelSize)
+                height: title.contentHeight / Math.max(1, title.lineCount)
                 text: root.ask?.glyph ?? ""
                 fontFamily: root.family
                 fontSize: Style.font.display
@@ -339,7 +339,7 @@ Item {
 
               Column {
                 width: parent.width - glyph.width - parent.spacing
-                spacing: Style.space(6)
+                spacing: Style.space(8)
 
                 Words {
                   id: title
@@ -371,52 +371,59 @@ Item {
               font.bold: true
             }
 
-            Repeater {
-              id: fields
-              model: root.ask?.fields ?? []
+            Column {
+              width: parent.width
+              visible: fields.count > 0 || said.text !== ""
+              spacing: Style.space(8)
 
-              Column {
-                id: field
-                required property var modelData
-                readonly property alias input: input
-                width: content.width
-                spacing: Style.spacing.labelGap
+              Repeater {
+                id: fields
+                model: root.ask?.fields ?? []
 
-                // A field on its own says what it is for while it is empty.
-                Words {
-                  visible: fields.count > 1
-                  text: field.modelData.label
-                  font.pixelSize: Style.font.bodySmall
-                }
+                Column {
+                  id: field
+                  required property var modelData
+                  readonly property alias input: input
+                  width: content.width
+                  spacing: Style.spacing.labelGap
 
-                TextField {
-                  id: input
-                  width: parent.width
-                  text: field.modelData.secret ? "" : field.modelData.value
-                  placeholderText: fields.count > 1 ? "" : field.modelData.label
-                  echoMode: field.modelData.secret ? TextInput.Password : TextInput.Normal
-                  readOnly: root.checking || root.leaving
-                  tint: root.colors.text
-                  paper: root.colors.background
-                  padY: Style.spacing.xl
-                  font.family: root.family
-                  Keys.forwardTo: [keys]
-                  onTextEdited: root.wrong = ""
-                  Accessible.name: field.modelData.label
+                  // A field on its own says what it is for while it is empty.
+                  Words {
+                    visible: fields.count > 1
+                    text: field.modelData.label
+                    font.pixelSize: Style.font.bodySmall
+                  }
+
+                  TextField {
+                    id: input
+                    width: parent.width
+                    text: field.modelData.secret ? "" : field.modelData.value
+                    placeholderText: fields.count > 1 ? "" : field.modelData.label
+                    echoMode: field.modelData.secret ? TextInput.Password : TextInput.Normal
+                    readOnly: root.checking || root.leaving
+                    tint: root.colors.text
+                    paper: root.colors.background
+                    padY: Style.spacing.xl
+                    font.family: root.family
+                    Keys.forwardTo: [keys]
+                    onTextEdited: root.wrong = ""
+                    Accessible.name: field.modelData.label
+                  }
                 }
               }
-            }
 
-            // Kept a line high, so that the card does not grow as it speaks.
-            Words {
-              visible: fields.count > 0 || said !== ""
-              readonly property string said: root.checking ? "Checking…"
-                : [root.wrong, root.note].filter(line => line !== "").join("\n") || (root.capsLock ? "Caps Lock is on" : "")
-              text: said
-              color: root.wrong !== "" ? root.colors.textError : Commons.Color.quieter(root.colors.text, root.colors.background, 0.8)
-              font.pixelSize: Style.font.bodySmall
-              Accessible.role: Accessible.AlertMessage
-              Accessible.name: said
+              // Its line is kept while it says nothing, so that the card
+              // does not grow as it speaks.
+              Words {
+                id: said
+                visible: true
+                text: root.checking ? "Checking…"
+                  : [root.wrong, root.note].filter(line => line !== "").join("\n") || (root.capsLock ? "Caps Lock is on" : "")
+                color: root.wrong !== "" ? root.colors.textError : Commons.Color.quieter(root.colors.text, root.colors.background, 0.8)
+                font.pixelSize: Style.font.bodySmall
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: text
+              }
             }
 
             // A heading over the first of each section.
@@ -457,7 +464,7 @@ Item {
                   hasCursor: pointer.containsMouse && !current
 
                   Accessible.role: Accessible.RadioButton
-                  Accessible.name: label.text
+                  Accessible.name: entry.text
                   Accessible.checked: current
 
                   CentredGlyph {
@@ -471,7 +478,7 @@ Item {
                     color: parent.current ? root.colors.accent : root.colors.text
                   }
                   Words {
-                    id: label
+                    id: entry
                     x: mark.x + mark.width + Style.spacing.xl
                     width: parent.width - x - Style.spacing.xl
                     anchors.verticalCenter: parent.verticalCenter
@@ -534,12 +541,16 @@ Item {
               }
             }
 
+            // The one Return gives is filled.
             Row {
+              id: answers
+              readonly property bool no: cancelButton.activeFocus || (root.held && root.ask?.grants === true)
               anchors.right: parent.right
               spacing: Style.space(8)
 
               Answer {
                 id: cancelButton
+                selected: answers.no
                 text: root.ask?.cancel ?? ""
                 Keys.forwardTo: [keys]
                 onClicked: root.cancel()
@@ -549,7 +560,7 @@ Item {
                 visible: text !== ""
                 enabled: !root.held && !root.checking
                 opacity: enabled ? 1 : 0.5
-                selected: true
+                selected: !answers.no
                 text: root.ask?.accept ?? ""
                 Keys.forwardTo: [keys]
                 onClicked: root.answer()

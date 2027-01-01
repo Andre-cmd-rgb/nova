@@ -65,9 +65,10 @@ ShellRoot {
       check(card.held && !surface.acceptButton.enabled, "a question is held as it comes, its answer switched off")
       waiter.when(() => card.held && card.drawn, "it is drawn", () => {
         press(Qt.Key_Right, Qt.Key_Tab, Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter)
-        input.mouseClick(surface.acceptButton)
         const last = Date.now()
+        input.mouseClick(surface.acceptButton)
         check(heard.length === 0, "the keys and the click an app foresaw answer nothing")
+        check(surface.cancelButton.selected && !surface.acceptButton.selected, "Cancel is the one Return gives")
         waiter.when(() => !card.held, "the question is let go", () => {
           check(freedAt - last >= 750, "0.8 s after the last of them (" + (freedAt - last) + " ms)")
           check(surface.cancelButton.activeFocus, "one that gives an app something starts on Cancel")
