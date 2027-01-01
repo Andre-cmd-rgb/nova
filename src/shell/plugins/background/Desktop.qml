@@ -200,6 +200,7 @@ PanelWindow {
   MouseArea {
     anchors.fill: parent
     acceptedButtons: Qt.LeftButton | Qt.RightButton
-    onDoubleClicked: mouse => desktop.plugin.pick(mouse.button === Qt.RightButton)
+    onPressed: mouse => { if (mouse.button === Qt.RightButton) desktop.plugin.openMenu(desktop.modelData, mouse.x, mouse.y) }
+    onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) desktop.plugin.pick() }
   }
 }

@@ -2,9 +2,9 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// The card PanelSurface shows, in the popups' colours. It grows out from the
-// bar's side with <shown>, and goes faster; its content fades alone while
-// another panel takes its place (<contentShown>, <contentFades>).
+// The card of PanelSurface and of the desktop's menu, in the popups' colours.
+// It grows out from its top with <shown>, and goes faster; its content fades
+// alone while another panel takes its place (<contentShown>, <contentFades>).
 BorderSurface {
   id: face
 

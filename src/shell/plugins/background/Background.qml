@@ -94,8 +94,36 @@ Item {
   }
 
   // A double-click on the desktop.
-  function pick(theme) {
-    Quickshell.execDetached(theme ? ["nova-theme", "pick"] : ["nova-theme", "bg", "pick"])
+  readonly property var picker: ["nova-theme", "bg", "pick"]
+  function pick() {
+    Quickshell.execDetached(picker)
+  }
+
+  // A right click, at <x>, <y> of <screen>: a menu, there only while it shows.
+  property var clicked: null
+  readonly property alias menu: menuLoader.item
+  function openMenu(screen, x, y) {
+    menuLoader.active = false
+    clicked = { screen: screen, x: x, y: y }
+    menuLoader.active = true
+  }
+
+  LazyLoader {
+    id: menuLoader
+
+    DesktopMenu {
+      id: menu
+      place: background.clicked
+      entries: [
+        { glyph: "\uf03e", label: "Change wallpaper…", run: background.picker },
+        { glyph: "\u{F0379}", label: "Displays", run: ["nova-settings", "displays"] },
+        { glyph: "\ue615", label: "Settings", run: ["nova-settings"] }
+      ]
+      onGone: Qt.callLater(background.menuGone, menu)
+    }
+  }
+  function menuGone(one) {
+    if (menu === one) menuLoader.active = false
   }
 
   Process {

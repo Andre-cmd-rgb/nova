@@ -42,7 +42,7 @@ Each theme comes with four, drawn in its own colors. It starts with a row of gla
 
 Super+Ctrl+Space opens the picker: go through the pictures with the arrows, or type a name. **Add folder…** there offers the pictures in a folder of yours. With more than one display, **This display** keeps a picture to the one you are on.
 
-Settings → Appearance has them too, and **Add pictures…** there copies yours to `~/Pictures/Wallpapers`. In a terminal:
+A right click on the empty desktop leads to the picker. Settings → Appearance has them too, and **Add pictures…** there copies yours to `~/Pictures/Wallpapers`. In a terminal:
 
 ```sh
 nova theme bg add --set ~/Downloads/sea.jpg   # copy a picture to ~/Pictures/Wallpapers and use it
