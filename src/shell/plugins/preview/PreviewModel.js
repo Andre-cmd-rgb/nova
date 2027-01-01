@@ -1,6 +1,8 @@
 // Quick Look's rules: the request nova-previewer sends, the window's size for
 // each kind of file, what a text shows and the words under a name.
 
+.import "../file-picker/FilePickerModel.js" as Names
+
 var kinds = ["folder", "image", "pdf", "video", "audio", "text", "other"]
 
 // The file asked for, from the one line of JSON nova-previewer sends, or
@@ -19,7 +21,7 @@ function parse(json) {
   return {
     uri: raw.uri,
     path: text(raw.path),
-    name: text(raw.name) || raw.uri,
+    name: Names.shown(text(raw.name)) || raw.uri,
     mime: text(raw.mime),
     kind: kinds.indexOf(raw.kind) >= 0 ? raw.kind : "other",
     type: text(raw.type),
