@@ -214,6 +214,7 @@ RowLayout {
     }
 
     Flow {
+      id: choices
       Layout.fillWidth: true
       Layout.topMargin: Style.space(4)
       visible: note.buttons.length > 0 && !note.replying
@@ -228,14 +229,25 @@ RowLayout {
         Button {
           required property var modelData
           required property int index
-          text: modelData.says
+          text: says.elidedText
           bordered: true
           selected: modelData.main
           hasCursor: note.cursor === index
           foreground: note.ink
           Accessible.role: Accessible.Button
-          Accessible.name: text
+          Accessible.name: modelData.says
           onClicked: note.press(index)
+
+          // No wider than the card.
+          TextMetrics {
+            id: says
+            font.family: Style.font.family
+            font.pixelSize: Style.font.body
+            font.bold: modelData.main
+            elide: Text.ElideRight
+            elideWidth: choices.width - 2 * Style.spacing.controlPaddingX - Style.space(4)
+            text: modelData.says
+          }
         }
       }
     }
