@@ -20,7 +20,7 @@ ShellRoot {
     { name: "administrator", from: "foot", title: "Authentication needed", accept: "Allow",
       text: "/usr/lib/nova/bin/nova-update wants to run as root, with full control of this computer.",
       fields: [{ id: "answer", label: "Password for anna", secret: true }] },
-    { name: "wrong", from: "The systemd Project", title: "Authentication needed", accept: "Allow",
+    { name: "wrong", says: "Asked through The systemd Project", title: "Authentication needed", accept: "Allow",
       text: "Authentication is required to manage system services or other units.",
       fields: [{ id: "answer", label: "Password for anna", secret: true }],
       wrong: "Wrong password", note: "The account is locked due to 3 failed logins." },
@@ -95,6 +95,7 @@ ShellRoot {
     const question = questions[at]
     card.note = question.note || ""
     card.show(Model.question(question))
+    if (question.says) card.from = question.says
     waiter.when(() => card.surface !== null && !card.held, question.name + " is asked", () => {
       if (question.typed) card.surface.fields.itemAt(0).input.text = question.typed
       if (question.wrong) card.refuse(question.wrong)

@@ -65,19 +65,30 @@ ShellRoot {
       check(card.held && !surface.acceptButton.enabled, "a question is held as it comes, its answer switched off")
       waiter.when(() => card.held && card.drawn, "it is drawn", () => {
         press(Qt.Key_Right, Qt.Key_Tab, Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter)
-        const last = Date.now()
-        input.mouseClick(surface.acceptButton)
-        check(heard.length === 0, "the keys and the click an app foresaw answer nothing")
+        check(heard.length === 0, "the keys an app foresaw answer nothing")
         check(surface.cancelButton.selected && !surface.acceptButton.selected, "Cancel is the one Return gives")
-        waiter.when(() => !card.held, "the question is let go", () => {
-          check(freedAt - last >= 750, "0.8 s after the last of them (" + (freedAt - last) + " ms)")
-          check(surface.cancelButton.activeFocus, "one that gives an app something starts on Cancel")
-          press(Qt.Key_Return)
-          check(heard.join() === "cancel", "so Return says no")
-          press(Qt.Key_Right, Qt.Key_Return)
-          check(heard.join() === "cancel,", "and the arrows go to its answer")
-          yes()
-        })
+        clicked(surface, Date.now())
+      })
+    })
+  }
+
+  // Well after the keys, so that the click is seen to count on its own; the
+  // slow frame before it makes a Timer early.
+  function clicked(surface, keys) {
+    waiter.when(() => Date.now() - keys > 300, "a while passes", () => {
+      check(card.held, "the question is still held")
+      for (const from = Date.now(); Date.now() - from < 150;);
+      const last = Date.now()
+      input.mouseClick(surface.acceptButton)
+      check(heard.length === 0, "nor does a click")
+      waiter.when(() => !card.held, "the question is let go", () => {
+        check(freedAt - last >= 800, "0.8 s after the last of them (" + (freedAt - last) + " ms)")
+        check(surface.cancelButton.activeFocus, "one that gives an app something starts on Cancel")
+        press(Qt.Key_Return)
+        check(heard.join() === "cancel", "so Return says no")
+        press(Qt.Key_Right, Qt.Key_Return)
+        check(heard.join() === "cancel,", "and the arrows go to its answer")
+        yes()
       })
     })
   }

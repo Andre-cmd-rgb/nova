@@ -49,6 +49,8 @@ Item {
   property bool held: false
   // A frame with the question in it is on its way to the screen.
   property bool drawn: false
+  // When the hold was last counted from.
+  property double since: 0
   // The window has not had the keys yet, or another has taken them.
   property bool away: true
 
@@ -119,7 +121,13 @@ Item {
   }
 
   function holdOn() {
-    if (holding.running) holding.restart()
+    if (holding.running) count()
+  }
+
+  function count() {
+    since = Date.now()
+    holding.interval = 800
+    holding.restart()
   }
 
   function keysMoved(here) {
@@ -127,10 +135,16 @@ Item {
     away = !here
   }
 
+  // A Timer counts as animations do, and is early after a slow frame: the
+  // clock has the last word.
   Timer {
     id: holding
-    interval: 800
     onTriggered: {
+      const left = root.since + 800 - Date.now()
+      if (left > 0 && left <= 800) {
+        interval = left
+        return restart()
+      }
       root.held = false
       root.settle()
     }
@@ -262,7 +276,7 @@ Item {
       Connections {
         target: stage.Window.window
         function onAfterAnimating() { if (root.held) root.drawn = true }
-        function onFrameSwapped() { if (root.held && root.drawn && !holding.running) holding.start() }
+        function onFrameSwapped() { if (root.held && root.drawn && !holding.running) root.count() }
         function onActiveChanged() { root.keysMoved(stage.Window.window.active) }
       }
 
