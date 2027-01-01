@@ -24,12 +24,16 @@ Item {
   property bool veiled: false
   property bool pressable: true
   property real margin: 8.5
+  // The click that opens its menu, where it has one: Down's, on the bar's keys.
+  property int menuClick: 0
 
   readonly property int thickness: bar ? bar.thickness : Style.bar.sizeHorizontal
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   // The bar shows the tooltip of a button that is pointed at, shown and
   // pressable.
   readonly property bool pointedAt: visible && pressable && !veiled && hand.containsMouse
+  // The keys' cursor is on it (BarKeys).
+  readonly property bool lit: !!bar && bar.keys?.lit === button
   // The text's own width, for marks lined up with the words rather than
   // the button.
   readonly property real textWidth: words.implicitWidth
@@ -63,6 +67,7 @@ Item {
   Accessible.role: Accessible.Button
   Accessible.name: tip || text
   Accessible.ignored: veiled || !pressable
+  Accessible.focused: lit
   Accessible.onPressAction: click(Qt.LeftButton)
 
   visible: hasContent || holdsPlace
@@ -80,9 +85,22 @@ Item {
     NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
   }
 
+  Loader {
+    anchors.fill: parent
+    anchors.margins: Style.space(2)
+    active: button.lit
+    // The keyboard's ring, in the text's colour: that reads on any bar.
+    sourceComponent: ControlFace {
+      fillState: "focus"
+      tint: button.ink
+      frame: Border.flat(button.ink, Style.focusBorderWidth)
+    }
+  }
+
   Text {
     id: words
     anchors.centerIn: parent
+    anchors.horizontalCenterOffset: Style.nudge
     text: button.text
     textFormat: Text.PlainText
     renderType: Text.NativeRendering

@@ -1,7 +1,7 @@
 .pragma library
 .import "../../Commons/TrayKey.js" as TrayKey
 
-// Menu Bar's tray icons: a row for each icon in the tray and each hidden
+// The Bar page's tray icons: a row for each icon in the tray and each hidden
 // one, and the tray widget's `hidden` and `names` as a switch changes them.
 // Both go by an icon's key (Commons/TrayKey.js); `names` keeps what a hidden
 // icon is called, as its app may not be there to say.

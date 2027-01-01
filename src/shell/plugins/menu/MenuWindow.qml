@@ -10,6 +10,7 @@ import "MenuModel.js" as MenuModel
 // the shade closes the menu.
 PanelWindow {
   id: window
+  contentItem { x: Style.nudge; y: Style.nudge }
 
   required property var menu
   readonly property MenuLook look: MenuLook {}
@@ -156,6 +157,9 @@ PanelWindow {
           id: list
           anchors.fill: parent
           model: shown
+          // The cursor is the menu's own. Qt would give a current row a
+          // highlight, and draw the screen for a second as that grew.
+          currentIndex: -1
           clip: true
           spacing: window.look.rowGap
           boundsBehavior: Flickable.StopAtBounds
@@ -171,12 +175,11 @@ PanelWindow {
             height: section ? window.look.dividerHeight : 0
             visible: section !== ""
 
-            Rectangle {
+            PanelSeparator {
               x: window.look.inset
               anchors.verticalCenter: parent.verticalCenter
               width: parent.width - x * 2
-              height: Style.spacing.hairline
-              color: Util.alpha(window.look.ink, 0.15)
+              foreground: window.look.ink
             }
           }
 
@@ -195,17 +198,12 @@ PanelWindow {
         EdgeFade { flickable: list; paper: window.look.paper; atTop: true }
         EdgeFade { flickable: list; paper: window.look.paper }
 
-        Text {
-          anchors.fill: parent
+        EmptyState {
           visible: shown.count === 0 && (!window.menu.waiting || window.menu.reading)
-          textFormat: Text.PlainText
-          text: window.menu.reading ? "Looking through your files…" : window.menu.typed ? "No matches for “" + window.menu.typed + "”" : "Nothing here yet"
-          color: window.look.quiet
-          font.family: window.look.font
-          font.pixelSize: Style.font.title
-          horizontalAlignment: Text.AlignHCenter
-          verticalAlignment: Text.AlignVCenter
-          elide: Text.ElideRight
+          title: window.menu.reading ? "Looking through your files…" : window.menu.typed ? "No results for “" + window.menu.typed + "”" : "Nothing here yet"
+          ink: window.look.ink
+          paper: window.look.paper
+          family: window.look.font
         }
       }
     }
@@ -216,8 +214,8 @@ PanelWindow {
     id: question
     anchors.fill: parent
     asking: window.menu.asking !== null
-    question: "Uninstall " + (window.menu.asking ? window.menu.asking.label : "") + "?"
-    yes: "Uninstall"
+    question: "Remove " + (window.menu.asking ? window.menu.asking.label : "") + "?"
+    yes: "Remove"
     onKept: window.menu.keep()
     onConfirmed: window.menu.uninstall()
   }

@@ -124,12 +124,6 @@ impl Bus {
             .into_owned())
     }
 
-    /// Whether the connection is still up.
-    pub fn is_open(&self) -> bool {
-        // SAFETY: a live bus.
-        unsafe { ffi::sd_bus_is_open(self.raw) > 0 }
-    }
-
     fn new_call(
         &self,
         destination: &str,
@@ -303,50 +297,6 @@ impl Bus {
                 "Get answered without a variant",
             )),
         }
-    }
-
-    /// Every property of <interface> on the object, as an a{sv} dictionary.
-    pub fn get_all_properties(
-        &self,
-        destination: &str,
-        path: &str,
-        interface: &str,
-    ) -> Result<Value> {
-        let answer = self.call(
-            destination,
-            path,
-            PROPERTIES,
-            "GetAll",
-            &[Value::str(interface)],
-        )?;
-        answer
-            .into_iter()
-            .next()
-            .filter(|v| v.as_dict().is_some())
-            .ok_or_else(|| Error::bus(ERROR_INVALID_ARGS, "GetAll answered without a dictionary"))
-    }
-
-    /// Sets a property (the value is put in its variant here).
-    pub fn set_property(
-        &self,
-        destination: &str,
-        path: &str,
-        interface: &str,
-        name: &str,
-        value: Value,
-    ) -> Result<()> {
-        self.call(
-            destination,
-            path,
-            PROPERTIES,
-            "Set",
-            &[
-                Value::str(interface),
-                Value::str(name),
-                Value::variant(value),
-            ],
-        )?;
-        Ok(())
     }
 
     /// Sends a signal from the object at <path>.
@@ -800,12 +750,6 @@ impl<'a> Message<'a> {
         kind
     }
 
-    pub fn is_signal(&self, interface: &str, member: &str) -> bool {
-        self.kind() == ffi::SD_BUS_MESSAGE_SIGNAL
-            && self.interface() == Some(interface)
-            && self.member() == Some(member)
-    }
-
     pub fn is_method_call(&self) -> bool {
         self.kind() == ffi::SD_BUS_MESSAGE_METHOD_CALL
     }
@@ -1151,7 +1095,7 @@ pub struct Interface {
     name: String,
     methods: Vec<(String, String, String)>,
     signals: Vec<(String, String)>,
-    properties: Vec<(String, String, bool)>,
+    properties: Vec<(String, String)>,
 }
 
 impl Interface {
@@ -1178,13 +1122,7 @@ impl Interface {
 
     /// A property the handler's `get` answers.
     pub fn property(mut self, name: &str, signature: &str) -> Interface {
-        self.properties.push((name.into(), signature.into(), false));
-        self
-    }
-
-    /// A property the handler's `get` answers and its `set` changes.
-    pub fn writable_property(mut self, name: &str, signature: &str) -> Interface {
-        self.properties.push((name.into(), signature.into(), true));
+        self.properties.push((name.into(), signature.into()));
         self
     }
 }
@@ -1198,14 +1136,6 @@ pub trait Handler: 'static {
     /// A property's value; none for one it does not have now.
     fn get(&mut self, _interface: &str, _property: &str) -> Option<Value> {
         None
-    }
-
-    /// Changes a writable property.
-    fn set(&mut self, _interface: &str, property: &str, _value: &Value) -> Result<()> {
-        Err(Error::bus(
-            ERROR_PROPERTY_READ_ONLY,
-            format!("{property} cannot be changed"),
-        ))
     }
 }
 
@@ -1271,8 +1201,7 @@ impl Exported {
             interface
                 .properties
                 .iter()
-                .find(|(n, _, _)| n == name)
-                .cloned()
+                .find(|(n, _)| n == name)
                 .ok_or_else(|| {
                     Error::bus(ERROR_UNKNOWN_PROPERTY, format!("no property {name} here"))
                 })
@@ -1282,7 +1211,7 @@ impl Exported {
                 let properties = interface.properties.clone();
                 let values = properties
                     .iter()
-                    .filter_map(|(name, _, _)| {
+                    .filter_map(|(name, _)| {
                         self.handler
                             .get(interface_name, name)
                             .map(|v| (name.as_str(), v))
@@ -1299,23 +1228,12 @@ impl Exported {
                         Error::bus(ERROR_UNKNOWN_PROPERTY, format!("{name} has no value now"))
                     })
             }
-            ("Set", [_, Value::Str(name), value]) => {
-                let (_, signature, writable) = named(name)?;
-                if !writable {
-                    return Err(Error::bus(
-                        ERROR_PROPERTY_READ_ONLY,
-                        format!("{name} cannot be changed"),
-                    ));
-                }
-                let value = value.unvariant();
-                if value.signature() != signature {
-                    return Err(Error::bus(
-                        ERROR_INVALID_ARGS,
-                        format!("{name} is {signature}"),
-                    ));
-                }
-                self.handler.set(interface_name, name, value)?;
-                Ok(vec![])
+            ("Set", [_, Value::Str(name), _]) => {
+                named(name)?;
+                Err(Error::bus(
+                    ERROR_PROPERTY_READ_ONLY,
+                    format!("{name} cannot be changed"),
+                ))
             }
             _ => Err(Error::bus(
                 ERROR_INVALID_ARGS,
@@ -1358,11 +1276,8 @@ impl Exported {
             for (name, signature) in &interface.signals {
                 xml += &format!("<signal name=\"{name}\">{}</signal>", args(signature, None));
             }
-            for (name, signature, writable) in &interface.properties {
-                let access = if *writable { "readwrite" } else { "read" };
-                xml += &format!(
-                    "<property name=\"{name}\" type=\"{signature}\" access=\"{access}\"/>"
-                );
+            for (name, signature) in &interface.properties {
+                xml += &format!("<property name=\"{name}\" type=\"{signature}\" access=\"read\"/>");
             }
             xml += "</interface>\n";
         }

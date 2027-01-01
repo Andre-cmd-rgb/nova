@@ -13,7 +13,6 @@ var AUDIO = 1
 var VIDEO = 2
 var STREAM = 4
 var SOURCE = 8
-var SINK = 16
 
 var KINDS = ["camera", "microphone", "screen"]
 
@@ -194,7 +193,7 @@ function list(names) {
 }
 
 function title(kind) {
-  return ({ camera: "Camera", microphone: "Microphone", screen: "Screen Sharing" })[kind] || ""
+  return ({ camera: "Camera", microphone: "Microphone", screen: "Screen sharing" })[kind] || ""
 }
 
 // "Firefox and Discord (muted)".

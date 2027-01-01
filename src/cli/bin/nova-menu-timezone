@@ -1,8 +1,8 @@
 #!/bin/bash
 
-# nova:summary=Select and set the system time zone
+# nova:summary=Choose the time zone from a menu
 
-# The zones and the change are nova time's, as Settings → Date & Time has
+# The zones and the change are nova time's, as Settings → Date & time has
 # them: a zone picked here holds, and the automatic one goes off.
 
 set -euo pipefail

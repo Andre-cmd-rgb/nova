@@ -9,7 +9,8 @@
 set -euo pipefail
 
 if ! command -v tesseract >/dev/null; then
-  nova-notification-send -u critical -- "Copying text from the screen needs Tesseract" "sudo pacman -S tesseract-data-eng"
+  nova-notification-send -u normal -g 󰴑 -- "Copying text from the screen needs Tesseract" "It reads the words in a picture, on this computer alone." \
+    --button Install --exec nova-apps-job install tesseract-data-eng Tesseract repo tesseract-data-eng
   exit 1
 fi
 if [[ ${1-} != --take ]]; then

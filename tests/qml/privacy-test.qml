@@ -81,12 +81,12 @@ ShellRoot {
     Privacy.hold(test)
     Privacy.entries = apps
     Privacy.groups = []
-    check("held, and nothing in use", [Privacy.active, Privacy.inUse, Privacy.status("microphone"), Privacy.tip], [true, false, "Not in use", ""])
+    check("held, and nothing in use", [Privacy.active, Privacy.microphoneInUse, Privacy.status("microphone"), Privacy.tip], [true, false, "Not in use", ""])
 
     Privacy.groups = [link(mic, firefox)]
     check("an app recording from the microphone uses it, by its app's name", names("microphone"), ["Firefox"])
     check("  in plain words", [Privacy.status("microphone"), Privacy.names("microphone"), Privacy.tip], ["In use now by Firefox", "Firefox", "Microphone: Firefox"])
-    check("  heard, for the Microphone widget's light", [Privacy.microphoneInUse, Privacy.microphoneHeard, Privacy.inUse], [true, true, true])
+    check("  heard, for the Microphone widget's light", [Privacy.microphoneInUse, Privacy.microphoneHeard], [true, true])
     check("  with its entry's icon", Privacy.using.microphone[0].icon, "firefox")
 
     Privacy.groups = [link(mic, firefox), link(mic, firefoxAgain)]
@@ -135,7 +135,7 @@ ShellRoot {
     Privacy.groups = [link(screenNow, obs)]
     check("  whatever its stream is called", [names("screen"), Privacy.screenInUse], [["OBS Studio"], true])
     Privacy.groups = [link(screen, discord), link(camera, obs), link(mic, firefox)]
-    check("each kind on a line of the tip, in order", Privacy.tip, "Camera: OBS Studio\nMicrophone: Firefox\nScreen Sharing: Discord")
+    check("each kind on a line of the tip, in order", Privacy.tip, "Camera: OBS Studio\nMicrophone: Firefox\nScreen sharing: Discord")
     Privacy.entries = []
     Privacy.entries = apps
     Privacy.groups = []

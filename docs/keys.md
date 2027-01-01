@@ -14,7 +14,7 @@ These five are enough to start:
 
 ## Changing them
 
-Settings → Keyboard Shortcuts: click a shortcut's keys and press the new ones, or switch it off. A terminal does the same:
+Settings → Keyboard shortcuts: click a shortcut's keys and press the new ones, or switch it off. A terminal does the same:
 
 ```sh
 nova shortcuts                                # every shortcut, with its name
@@ -31,7 +31,7 @@ nova.bind("SUPER + SHIFT + M", "Music", "spotify")
 
 Keys Nova already has run both things: free them first with `nova shortcuts off`, or in Settings. If a mistake in that file leaves you stuck, press Ctrl+Alt+F3, log in there, and move the file away.
 
-The number keys, `-`, `=` and `/` are the keys in those places on a US keyboard, whatever your layout prints on them.
+The number keys, `-`, `=` and `/` are the keys in those places on a US keyboard, whatever your layout prints on them. On a few layouts one of them types a letter Nova uses, as `/` does in Turkish F and bépo: that letter's shortcut has the key, and the other has none until you give it one in Settings.
 
 The rest of this page is made from Nova's own list of keys.
 
@@ -42,7 +42,6 @@ The rest of this page is made from Nova's own list of keys.
 | Keys | What they do |
 |---|---|
 | Super+W | Close window |
-| Ctrl+Alt+Delete | Close all windows |
 | Super+T | Float or tile window |
 | Super+F | Full screen |
 | Super+Ctrl+F | Full screen within the tile |
@@ -109,7 +108,7 @@ The rest of this page is made from Nova's own list of keys.
 | Super+Ctrl+T | Activity |
 | Calculator | Calculator |
 
-## Screenshots and Recording
+## Screenshots and recording
 
 | Keys | What they do |
 |---|---|
@@ -126,13 +125,14 @@ The rest of this page is made from Nova's own list of keys.
 |---|---|
 | Super+Space, Star | Nova menu |
 | Super+Alt+Space | Apps menu |
-| Super+Esc | System menu |
+| Super+Esc, Ctrl+Alt+Delete | System menu |
 | Super+Ctrl+O | Toggle menu |
 | Super+K | Search keyboard shortcuts |
 | Super+Ctrl+E | Emoji |
-| Super+Ctrl+Space | Background picker |
+| Super+Ctrl+Space | Wallpaper picker |
 | Super+Shift+Ctrl+Space | Theme picker |
 | Super+Shift+Space | Show or hide the bar |
+| Super+B | Go to the bar |
 | Super+, | Dismiss last notification |
 | Super+Shift+, | Dismiss all notifications |
 | Super+Alt+, | Open last notification |

@@ -88,6 +88,12 @@ registered() {
   [ -z "$(binds media.lua | cut -f3 | grep -vx locked)" ]
 }
 
+# What hands from Windows press when something is stuck.
+@test "Ctrl+Alt+Delete opens the System menu, and no key closes every window" {
+  binds | cut -f1,2 | grep -qxF $'CTRL + ALT + DELETE\tnova:menu-system'
+  fails grep -rn 'get_windows\|window-close-all' "$REPO_ROOT"/data/hypr/keys
+}
+
 @test "a laptop's other Fn keys do something: the star, displays, Wi-Fi, notifications and screenshot" {
   local key keys
   keys=$(binds | cut -f1)

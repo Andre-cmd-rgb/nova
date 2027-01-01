@@ -14,13 +14,11 @@ Column {
   id: root
 
   property var shell: null
-  // As the README has them. Without `run` only the record shows: the page
-  // round it then has the rest.
+  // As the README has them.
   property var info: ({})
   property var run: null
   property var args: ({})
   property string range: args.range === "week" ? "week" : "today"
-  signal rangePicked(string range)
 
   property var record: ({})
   readonly property var now: record.now || ({})
@@ -28,7 +26,7 @@ Column {
   readonly property bool weekly: range === "week"
   readonly property bool twentyFour: ClockFormat.twentyFourIn(shell ? shell.shellConfig : null)
 
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   // ------------------------------------------------------------- the record
 
@@ -161,7 +159,7 @@ Column {
 
     Item {
       id: head
-      // With large text the buttons go under the words, as in a Line.
+      // With large text the buttons go under the words, as in a ListRow.
       readonly property real beside: width - picker.width - Style.space(16)
       readonly property bool under: beside < wanted.advanceWidth
 
@@ -195,14 +193,12 @@ Column {
       }
       ButtonGroup {
         id: picker
+        name: "Battery use"
         anchors.right: parent.right
         y: head.under ? parent.height - height : (parent.height - height) / 2
         options: [{ value: "today", label: "Today" }, { value: "week", label: "Week" }]
         value: root.range
-        onChanged: value => {
-          root.rangePicked(value)
-          if (root.range !== value) root.range = value
-        }
+        onChanged: value => root.range = value
       }
     }
 
@@ -355,7 +351,7 @@ Column {
   // ----------------------------------------------------------- what used it
 
   // The names nova-battery gives what is no app.
-  readonly property var ours: ({ ".desktop": "Nova", ".background": "Background Tasks" })
+  readonly property var ours: ({ ".desktop": "Nova", ".background": "Background tasks" })
 
   function entry(id) {
     // Read again once the entries are there, or change.
@@ -374,7 +370,7 @@ Column {
     Repeater {
       model: root.spell.apps || []
 
-      Line {
+      ListRow {
         id: app
         required property var modelData
         readonly property var entry: root.entry(modelData.id)
@@ -435,7 +431,7 @@ Column {
     }
   }
 
-  component ModeLine: Line {
+  component ModeLine: ListRow {
     id: modeLine
     required property string source
     // Another mode picked for now, from the menu or the bar; said once it has
@@ -466,7 +462,7 @@ Column {
 
   Section {
     title: "POWER MODE"
-    visible: !!root.run && PowerModes.names.length > 0 && !!root.modes.battery
+    visible: PowerModes.names.length > 0 && !!root.modes.battery
 
     ModeLine {
       source: "battery"
@@ -484,14 +480,14 @@ Column {
 
   Section {
     title: "CHARGE LIMIT"
-    visible: !!root.run && (root.limit.kind === "threshold" || root.limit.kind === "switch")
+    visible: root.limit.kind === "threshold" || root.limit.kind === "switch"
     footer: Caption {
       width: parent.width
       visible: root.limit.on !== true
       text: "A battery that is not charged to full each time wears more slowly."
     }
 
-    Line {
+    ListRow {
       visible: root.limit.kind === "threshold"
       label: "Stop charging at"
       detail: root.limit.on && root.limit.start ? "Charges again below " + root.limit.start + "%" : ""
@@ -509,7 +505,7 @@ Column {
     Toggle {
       visible: root.limit.kind === "switch"
       width: parent.width
-      label: "Stop charging below full"
+      label: "Stop charging before full"
       checked: root.limit.on === true
       onClicked: root.run(["nova-battery-limit", checked ? "off" : "on"], { "limit.on": !checked })
     }
@@ -517,7 +513,7 @@ Column {
 
   // ------------------------------------------------------- sleep and the lid
 
-  component Choice: Line {
+  component Choice: ListRow {
     id: choice
     required property string tool
     required property string key
@@ -543,9 +539,8 @@ Column {
 
   Section {
     title: root.record.present ? "SLEEP AND POWER BUTTON" : ""
-    visible: !!root.run
 
-    Line {
+    ListRow {
       visible: root.record.present === true
       label: "Nearly empty"
       detail: "Warns at 10%"
@@ -555,13 +550,13 @@ Column {
       label: "Closing the lid, plugged in"
       tool: "nova-power-lid"
       key: "lid"
-      options: [{ value: "sleep", label: "Sleep" }, { value: "lock", label: "Lock, Keep Running" }]
+      options: [{ value: "sleep", label: "Sleep" }, { value: "lock", label: "Lock, keep running" }]
     }
     Choice {
       label: "Power button"
       tool: "nova-power-button"
       key: "powerButton"
-      options: [{ value: "menu", label: "Menu" }, { value: "sleep", label: "Sleep" }, { value: "off", label: "Shut Down" }]
+      options: [{ value: "menu", label: "Menu" }, { value: "sleep", label: "Sleep" }, { value: "off", label: "Shut down" }]
     }
   }
 
@@ -576,7 +571,7 @@ Column {
 
   Section {
     title: "HEALTH"
-    visible: !!root.run && root.record.fullWh > 0
+    visible: root.record.fullWh > 0
     footer: Caption {
       width: parent.width
       // Where makers too call a battery worn.
@@ -584,13 +579,13 @@ Column {
       text: "Worn: a charge would last " + Math.round(10000 / root.record.health - 100) + "% longer with a new battery."
     }
 
-    Line {
+    ListRow {
       visible: root.record.health > 0
       label: "Maximum capacity"
       detail: root.record.fullWh + " Wh, " + root.record.designWh + " when new"
       Value { text: root.record.health + "%" }
     }
-    Line {
+    ListRow {
       visible: (root.record.cycles || []).length > 0
       label: "Charge cycles"
       Value { text: (root.record.cycles || []).join(" and ") }

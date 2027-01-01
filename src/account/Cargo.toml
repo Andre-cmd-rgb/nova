@@ -2,7 +2,7 @@
 name = "nova-account"
 version = "1.0.0"
 edition = "2021"
-description = "Settings' Change Password: the account's password, and its login keyring's with it"
+description = "Settings' Change password: the account's password, and its login keyring's with it"
 license = "MIT"
 
 [[bin]]

@@ -85,7 +85,7 @@ ShellRoot {
     test.same(failed(corp, ConnectionFailReason.WifiAuthTimeout), ["", "corp", view.toTheMenu], "and so when they timed out")
     test.same(failed(lab, ConnectionFailReason.NoSecrets), ["", "lab", view.toTheMenu], "and so for WPA3 Enterprise")
     test.same([corp.connects, corp.psks, lab.psks], [2, 0, 0], "its saved profile tried, never a passphrase alone")
-    test.same(failed(corp, ConnectionFailReason.WifiNetworkLost), ["", "corp", "Network lost"], "a known enterprise network lost: said as for any other")
+    test.same(failed(corp, ConnectionFailReason.WifiNetworkLost), ["", "corp", "Out of reach"], "a known enterprise network lost: said as for any other")
 
     view.join("eduroam")
     test.same([view.askingSsid, view.failure, eduroam.connects], ["", view.toTheMenu, 0], "an enterprise network not known: the bar's Wi-Fi menu named, nothing joined")
@@ -96,14 +96,15 @@ ShellRoot {
     test.same([view.known, view.others], [["corp", "lab"], ["home", "eduroam"]], "one forgotten goes to the others")
     test.button(test.row(view, "home"), "Join").clicked()
     const field = test.all(stage, item => item.echoMode !== undefined)[0]
+    const sheet = test.all(stage, item => item.accepted !== undefined && item.opened)[0]
     test.same([test.words(stage).indexOf("Password for home") >= 0, field.focus, home.connects], [true, true, 1], "a network that is new asks for its password at once")
     field.text = "horse"
-    field.accepted()
+    sheet.accepted()
     test.same([home.psks, test.words(stage).indexOf("At least 8 characters") >= 0], [0, true], "one too short to be any is not tried")
 
     const row = test.row(view, "eduroam")
     field.text = "wrong horse"
-    field.accepted()
+    sheet.accepted()
     home.known = true
     view.sync()
     test.button(stage, "Cancel").clicked()
@@ -114,11 +115,11 @@ ShellRoot {
 
     home.psks = 0
     field.text = "correct horse"
-    field.accepted()
+    sheet.accepted()
     test.same([home.psks, field.enabled, test.words(stage).indexOf("Connecting…") >= 0], [1, false, true], "which goes to it, and the sheet waits")
     home.connectionFailed(ConnectionFailReason.NoSecrets)
     test.same([view.askingSsid, field.enabled, field.selectionEnd - field.selectionStart], ["home", true, 13], "a wrong one is there to type over")
-    field.accepted()
+    sheet.accepted()
     home.connected = true
     home.known = true
     view.sync()

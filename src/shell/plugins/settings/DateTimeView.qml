@@ -2,17 +2,16 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 import "../../Commons/ClockFormat.js" as ClockFormat
 import "DateTimeModel.js" as Model
 
-// Date & Time: the clock, set over the network or by hand, and the time
+// Date & time: the clock, set over the network or by hand, and the time
 // zone, picked or following the weather's place (`nova time`); and the menu
 // bar's clock, whose hours every time of day in Nova follows.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   property var info: ({})
   // `clock`, the bar clock's settings, kept while it is off the bar too; and
@@ -111,11 +110,10 @@ Column {
       detail: Model.networkText(root.info)
       checked: root.info.ntp === true
       enabled: root.info.canNtp !== false
-      opacity: enabled ? 1 : 0.5
       onClicked: root.run(["nova-time", "network", checked ? "off" : "on"], { ntp: !checked })
     }
 
-    Line {
+    ListRow {
       label: "Date and time"
       // Written anew for each state read: a new zone has the same moment.
       detail: root.info ? Model.nowText(root.now, root.twentyFour) : ""
@@ -139,11 +137,10 @@ Column {
       checked: root.info.automaticZone === true
       // Without the weather there is no place to follow.
       enabled: checked || root.weatherShown
-      opacity: enabled ? 1 : 0.5
       onClicked: root.run(["nova-time", "zone", "automatic", checked ? "off" : "on"], { automaticZone: !checked })
     }
 
-    Line {
+    ListRow {
       label: "Time zone"
       detail: Model.placeText(root.info)
       Button {
@@ -156,11 +153,11 @@ Column {
   }
 
   Section {
-    title: "MENU BAR CLOCK"
+    title: "CLOCK"
 
     Toggle {
       width: parent.width
-      label: "Show in the menu bar"
+      label: "Show on the bar"
       checked: root.clockShown
       onClicked: root.showClock(!checked)
     }
@@ -185,20 +182,20 @@ Column {
   PickSheet {
     id: zoneSheet
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
-    title: "Time Zone"
+    title: "Time zone"
     choices: Model.zoneChoices(root.zones)
-    emptyText: root.zonesRead ? "The time zones could not be read." : "Reading the time zones…"
+    emptyText: root.zonesRead ? "The time zones could not be read." : "Loading the time zones…"
     onPicked: value => root.setZone(value)
   }
 
   // The clock set by hand, filled in with the minute it opens on.
-  SettingsSheet {
+  Sheet {
     id: clockSheet
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
+    title: "Set date and time"
+    first: day
 
     readonly property string problem: Model.clockProblem(day.text, hour.text, root.twentyFour)
 
@@ -206,7 +203,6 @@ Column {
       day.text = Qt.formatDateTime(root.now, "yyyy-MM-dd")
       hour.text = ClockFormat.timeOf(root.now, root.twentyFour)
       opened = true
-      day.forceActiveFocus()
     }
 
     function set() {
@@ -216,20 +212,12 @@ Column {
     }
 
     onCanceled: opened = false
-
-    Text {
-      width: parent.width
-      text: "Set Date and Time"
-      textFormat: Text.PlainText
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.title
-    }
+    onAccepted: set()
 
     Section {
       width: parent.width
 
-      Line {
+      ListRow {
         label: "Date"
         detail: "Year, month and day"
         TextField {
@@ -237,11 +225,10 @@ Column {
           width: Style.space(140)
           Accessible.name: "Date"
           placeholderText: "2026-12-03"
-          onAccepted: clockSheet.set()
         }
       }
 
-      Line {
+      ListRow {
         label: "Time"
         detail: root.twentyFour ? "Hours and minutes" : "Hours, minutes, AM or PM"
         TextField {
@@ -249,26 +236,15 @@ Column {
           width: Style.space(140)
           Accessible.name: "Time"
           placeholderText: ClockFormat.timeOf(new Date(2026, 11, 3, 22, 40), root.twentyFour)
-          onAccepted: clockSheet.set()
         }
       }
     }
 
     Failure { text: clockSheet.problem }
 
-    Row {
-      anchors.right: parent.right
-      spacing: Style.space(8)
-      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: clockSheet.opened = false }
-      Button {
-        text: "Set"
-        bordered: true
-        selected: true
-        tabStop: true
-        enabled: clockSheet.problem === ""
-        opacity: enabled ? 1 : 0.5
-        onClicked: clockSheet.set()
-      }
-    }
+    actions: [
+      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: clockSheet.opened = false },
+      Button { text: "Set"; primary: true; tabStop: true; enabled: clockSheet.problem === ""; onClicked: clockSheet.set() }
+    ]
   }
 }

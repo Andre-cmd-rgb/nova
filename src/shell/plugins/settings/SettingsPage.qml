@@ -47,7 +47,7 @@ Column {
   rightPadding: side
   topPadding: Style.space(28)
   bottomPadding: Style.space(28)
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   // The views gone from the page that have still to end a change of their own.
   property var leaving: []
@@ -188,11 +188,11 @@ Column {
   Section {
     width: page.inner
     visible: page.entry !== null && page.problems.length > 0
-    Line {
+    ListRow {
       label: "Could not read all of this page"
       detail: page.problems.join("\n")
       Button {
-        text: "Try Again"
+        text: "Try again"
         bordered: true
         tabStop: true
         onClicked: page.settings.load()

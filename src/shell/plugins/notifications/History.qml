@@ -170,7 +170,7 @@ PanelSurface {
 
           PanelToolTip {
             visible: allowed.containsMouse
-            text: allowed.checked ? "Do Not Disturb" : "Allow Notifications"
+            text: allowed.checked ? "Do Not Disturb" : "Allow notifications"
           }
         }
       }
@@ -297,7 +297,7 @@ PanelSurface {
                   closable: surface.hasCursor
                   corner: {
                     const time = line.modelData.row.time
-                    const day = new Date(time).toDateString() === new Date().toDateString() ? "" : Qt.formatDate(new Date(time), "ddd ")
+                    const day = new Date(time).toDateString() === new Date().toDateString() ? "" : ClockFormat.inEnglish(time, "ddd ")
                     return day + ClockFormat.timeOf(time, list.twentyFour)
                   }
                   onDismissed: list.service.clear([line.modelData.row])

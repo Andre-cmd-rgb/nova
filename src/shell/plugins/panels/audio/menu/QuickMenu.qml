@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import qs.Commons
 import qs.Ui
 
@@ -56,7 +55,6 @@ PanelSurface {
       contentHeight: sheet.implicitHeight
       interactive: contentHeight > height
       boundsBehavior: Flickable.StopAtBounds
-      ScrollBar.vertical: ScrollBar { policy: view.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
 
       Column {
         id: sheet

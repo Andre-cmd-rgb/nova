@@ -17,6 +17,10 @@ FocusScope {
   property int cursor: -1
   onFoundChanged: cursor = found.best
 
+  // As high as it is with every page in sight.
+  readonly property real wants: pages.reduce((high, one, at) => high + Style.spacing.rowHeight + list.spacing + (at > 0 && pages[at - 1].group !== one.group ? Style.spacing.lg : 0),
+    field.height + 3 * Style.space(12) - list.spacing)
+
   signal opened(string page)
   signal picked(var row)
 
@@ -38,11 +42,10 @@ FocusScope {
     color: Qt.alpha(Commons.Color.foreground, 0.03)
   }
 
-  TextField {
+  SearchField {
     id: field
     anchors { left: parent.left; right: parent.right; top: parent.top }
     anchors.margins: Style.space(12)
-    placeholderText: "Search"
     Accessible.name: "Search Settings"
     Keys.onPressed: event => {
       const rows = sidebar.found.rows
@@ -50,7 +53,6 @@ FocusScope {
       if (by && text === "") list.forceActiveFocus()
       else if (by) sidebar.cursor = Math.max(0, Math.min(rows.length - 1, sidebar.cursor + by))
       else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && rows[sidebar.cursor]) sidebar.picked(rows[sidebar.cursor])
-      else if (event.key === Qt.Key_Escape && text !== "") text = ""
       else return
       event.accepted = true
     }
@@ -71,8 +73,7 @@ FocusScope {
   ListView {
     id: list
     anchors { left: parent.left; right: parent.right; top: field.bottom; bottom: parent.bottom }
-    anchors { leftMargin: Style.space(12); rightMargin: Style.space(12); topMargin: Style.space(12) }
-    bottomMargin: Style.space(12)
+    anchors.margins: Style.space(12)
     visible: field.text.trim() === ""
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -81,8 +82,13 @@ FocusScope {
     Accessible.role: Accessible.List
     Accessible.name: "Pages"
 
+    TouchpadScroll { flickable: list }
+
     model: sidebar.pages
     keyNavigationEnabled: false
+    // The focus is on the row of the page, for a screen reader to say that one.
+    currentIndex: shown
+    highlightFollowsCurrentItem: false
     // The page's own entry in sight, in a window too short for them all.
     readonly property int shown: sidebar.pages.findIndex(one => one.id === sidebar.page)
     onShownChanged: Qt.callLater(follow)

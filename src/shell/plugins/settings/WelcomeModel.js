@@ -74,9 +74,9 @@ function screen(screens, monitor) {
   return screens.find(function (one) { return monitor && one.name === monitor.name }) || screens[0]
 }
 
-// The other desktops' names as a sentence has them: "KDE Plasma and GNOME".
+// The other desktops' names as a sentence has them: "KDE Plasma or GNOME".
 function listed(names) {
-  return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]
+  return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " or " + names[names.length - 1]
 }
 
 // The wordmark's pixels from its text (theme/wordmark/nova.txt: two pixel

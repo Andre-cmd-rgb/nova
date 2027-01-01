@@ -41,11 +41,21 @@ end() { # phase text
 
 running() { systemctl --quiet is-active nova-update.service; }
 
+# Updates that would leave Nova without its bar and menus (nova-update-check)
+# wait, unless the servers have put that right since.
+held() { jq -er 'select(.held) | .error' "${XDG_STATE_HOME:-$HOME/.local/state}/nova/updates.json" 2>/dev/null; }
+if ! $attach && ! running && held >/dev/null; then
+  nova-update-check --json --refresh >/dev/null || true
+  ! why=$(held) || end failed "$why"
+fi
+
 if ! running; then
   ! $attach || exit 3
+  ! nova-in-snapshot ||
+    end failed "This is a snapshot, and an update would not last in it. Restore it first, with “Restore now” or limine-snapper-restore, and update then."
   battery=$(cat "${NOVA_SYS:-/sys}"/class/power_supply/BAT*/capacity 2>/dev/null | sort -n | sed -n 1p) || true
   systemd-ac-power || ((${battery:-100} >= 20)) ||
-    end failed "Plug in the charger first: the battery is at $battery %, and an update must not be cut off."
+    end failed "Plug in the charger first: the battery is at $battery%, and an update must not be cut off."
   say '{"phase":"password","percent":0,"text":"Waiting for your password"}'
   status=0
   nova-as-root /usr/lib/nova/nova-update-system || status=$?

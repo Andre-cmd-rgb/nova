@@ -87,6 +87,25 @@ ago() { # seconds: the last answer is that old
   jq -e '.error == null' "$OUT"
 }
 
+@test "without a way out no server is waited for, and the answer says so" {
+  check
+  ago 4000
+  before=$(jq .checked "$OUT")
+  stub ip ''
+  for name in curl flatpak paru; do stub "$name" "[[ \$* == *--cached* ]] || touch '$SCRATCH/asked'"; done
+  mv "$BIN/pacman" "$BIN/pacman.real"
+  stub pacman "[[ \$1 != -Sy ]] || touch '$SCRATCH/asked'; exec $BIN/pacman.real \"\$@\""
+  run check --refresh
+  [ "${lines[0]}" = "There is no network. Connect, then look again." ]
+  [ ! -e "$SCRATCH/asked" ]
+  [ "$(jq .checked "$OUT")" = "$before" ]
+  [ "$(names app)" = painter ]
+  # Nor where nothing was looked for yet.
+  rm -r "${OUT%/*}"
+  run check
+  [ "$output" = "There is no network. Connect, then look again." ]
+}
+
 @test "once packages changed they are counted again, without the network" {
   check
   ago 600
@@ -132,6 +151,40 @@ ago() { # seconds: the last answer is that old
   [[ $(names system) == *linux-test* ]]
 }
 
+# What the servers have from now on. pacman fetches a list again only when it
+# is newer by a second.
+offer() { # name version
+  package "$COMPUTER/repos/cachyos" "$@"
+  repo-add -q "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" "$COMPUTER/repos/cachyos/$1-$2-any.pkg.tar.gz" >/dev/null
+  touch -d "@$((EPOCHSECONDS + ++offers))" "$COMPUTER/repos/cachyos/cachyos.db.tar.gz"
+}
+
+@test "a Qt the servers have before the Quickshell for it holds the updates back; a patch release does not" {
+  # Arch's news are asked with it too.
+  stub curl '[[ ${*: -1} != file://* ]] || exec /usr/bin/curl "$@"; exit 1'
+  write_file "$FILES/quickshell/.BUILDINFO" $'format = 2\ninstalled = qt6-base-6.12.0-2-x86_64\ninstalled = sway-1.11-1-x86_64\n'
+  offer quickshell 0.3.2-1.1
+  offer qt6-base 6.12.0-2
+  pacman -Sy --noconfirm quickshell qt6-base >/dev/null
+  offer qt6-base 6.12.1-1.1
+  check
+  jq -e '.held == false and .error == null and any(.updates[]; .name == "qt6-base")' "$OUT"
+  offer qt6-base 6.13.0-1.1
+  check --refresh
+  jq -e .held "$OUT"
+  [ "$(jq -r .error "$OUT")" = "These updates do not fit together yet: Quickshell, which draws Nova's bar and menus, is built for Qt 6.12, and Qt is 6.13. Look again in a day or two." ]
+  [[ $(names system) == *linux-test*qt6-base* ]]
+  # Counted again without the network, they still wait.
+  stub curl 'exit 1'
+  check --offline
+  jq -e '.held and (.error | test("Qt is 6.13"))' "$OUT"
+  stub curl '[[ ${*: -1} != file://* ]] || exec /usr/bin/curl "$@"; exit 1'
+  write_file "$FILES/quickshell/.BUILDINFO" $'installed = qt6-base-6.13.0-1-x86_64\n'
+  offer quickshell 0.3.2-2.1
+  check --refresh
+  jq -e '.held == false and .error == null' "$OUT"
+}
+
 @test "a package of the person's own that holds the updates back is named" {
   package "$SCRATCH/own" hobby 1-1 'depend = settled=1.0'
   pacman -U --noconfirm "$SCRATCH"/own/*.pkg.tar.gz >/dev/null
@@ -154,6 +207,10 @@ ago() { # seconds: the last answer is that old
   check --refresh
   [ "$(jq -c '[.updates[].name]' "$OUT")" = '["painter","settled"]' ]
   jq -e '.error == null' "$OUT"
+  stub ip ''
+  check --refresh
+  [ "$(jq -c '[.updates[].name]' "$OUT")" = '["painter","settled"]' ]
+  jq -e '.error == null' "$OUT"
 }
 
 @test "and a package that another program's installation left half there" {
@@ -162,6 +219,24 @@ ago() { # seconds: the last answer is that old
   check
   [ "$(jq -c '[.updates[] | [.name, .old, .new]]' "$OUT")" = '[["painter","1:1.1-2","1:1.1-2"]]' ]
   jq -e '.error == null' "$OUT"
+}
+
+@test "a package list that the power cut short is not counted from, and fetched anew" {
+  check
+  local size list=$HOME/.local/state/nova/pacman/sync/cachyos.db
+  for size in 0 200 -40; do
+    truncate -s "$size" "$list"
+    check --offline
+    [ ! -e "$list" ]
+    [ "$(names app)" = painter ]
+    check --refresh
+    truncate -s "$size" "$list"
+    # Packages changed, for which the lists that are here would do.
+    touch "$COMPUTER/db/local"
+    check
+    jq -e '.error == null' "$OUT"
+    [ "$(names app)" = painter ]
+  done
 }
 
 @test "a package list spoiled on the way is fetched anew at the next look" {

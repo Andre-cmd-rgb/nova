@@ -8,7 +8,7 @@ import time
 from computer import USER
 from first_hour import close_all, opened, windows
 from scenes import put
-from vm import Failed, written
+from vm import Failed
 
 HOME = f"/home/{USER}"
 HERE = __import__("pathlib").Path(__file__).resolve().parent / "call"
@@ -370,9 +370,8 @@ def present(vm, pick, name):
     yes(vm, 2, down=0 if pick == "window" else 1)
     vm.shot(f"{name}, after the card", still=False)
     if not presents(vm, 3):
-        # Chromium's own dialog goes on with its Share, the lowest on the screen.
-        x, y = max((at for at in written(vm.written_now(), "Share")), key=lambda at: at[1])
-        vm.click(x, y)
+        # Chromium's own dialog goes on with its Share, which no letters are read on.
+        vm.click(727, 695)
         vm.shot(f"{name}, after the browser's own", still=False)
     said(vm, "Presenting")
     time.sleep(3)

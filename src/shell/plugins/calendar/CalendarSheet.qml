@@ -5,7 +5,7 @@ import qs.Ui
 
 // A calendar's name and its colour, one of the theme's; a subscription is
 // also ended here.
-Card {
+Sheet {
   id: sheet
 
   required property var calendar
@@ -17,15 +17,15 @@ Card {
   property bool confirming: false
 
   title: subscribed ? "Subscription" : "Calendar"
-  cardWidth: Style.space(420)
+  first: name
   onCanceled: done()
+  onAccepted: done()
 
   function edit(c) {
     entry = c
     confirming = false
     name.text = c.name
     opened = true
-    Qt.callLater(function () { name.forceActiveFocus() })
   }
 
   function done() {
@@ -34,21 +34,17 @@ Card {
     opened = false
   }
 
-  Keys.onReturnPressed: done()
-  Keys.onEnterPressed: done()
-
   Field {
     label: "Name"
     TextField {
       id: name
       width: parent.width
-      height: Style.space(32)
       Accessible.name: "Name"
     }
   }
 
   Field {
-    label: "Colour"
+    label: "Color"
     Repeater {
       model: ["accent", "red", "orange", "yellow", "green", "cyan", "blue", "magenta"]
 
@@ -98,30 +94,27 @@ Card {
     wrapMode: Text.Wrap
   }
 
-  buttons: [
-    Button {
-      visible: sheet.subscribed
-      tabStop: true
-      text: sheet.confirming ? "Unsubscribe" : "Unsubscribe…"
-      foreground: Commons.Color.urgent
-      bordered: true
-      selected: sheet.confirming
-      onClicked: {
-        if (!sheet.confirming) {
-          sheet.confirming = true
-          return
-        }
-        sheet.store.remove(sheet.current.id)
-        sheet.opened = false
+  aside: Button {
+    visible: sheet.subscribed
+    tabStop: true
+    text: sheet.confirming ? "Unsubscribe" : "Unsubscribe…"
+    danger: true
+    bordered: true
+    selected: sheet.confirming
+    onClicked: {
+      if (!sheet.confirming) {
+        sheet.confirming = true
+        return
       }
-    },
-    Button {
-      anchors.right: parent.right
-      tabStop: true
-      text: sheet.confirming ? "Cancel" : "Done"
-      bordered: true
-      selected: !sheet.confirming
-      onClicked: sheet.confirming ? sheet.confirming = false : sheet.done()
+      sheet.store.remove(sheet.current.id)
+      sheet.opened = false
     }
-  ]
+  }
+  actions: Button {
+    tabStop: true
+    text: sheet.confirming ? "Cancel" : "Done"
+    bordered: true
+    primary: !sheet.confirming
+    onClicked: sheet.confirming ? sheet.confirming = false : sheet.done()
+  }
 }

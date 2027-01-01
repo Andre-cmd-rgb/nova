@@ -6,7 +6,7 @@
 set -euo pipefail
 
 if (($# != 1)) || [[ -z $1 || $1 == -* ]]; then
-  echo "Usage: nova-font-set <font-name>" >&2
+  echo "Usage: nova font set <font-name>" >&2
   exit 2
 fi
 font=$1

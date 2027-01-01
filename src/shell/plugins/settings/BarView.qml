@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Ui
 
-// Settings' Menu Bar: how it looks, and what is in it.
+// Settings' Bar: how it looks, and what is in it.
 Column {
   id: root
 
@@ -11,7 +11,7 @@ Column {
 
   readonly property var shown: info.shown || []
 
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   Section {
     Toggle {
@@ -23,7 +23,7 @@ Column {
   }
 
   Section {
-    title: "IN THE BAR"
+    title: "ON THE BAR"
     visible: (root.info.widgets || []).length > 0
     Repeater {
       model: root.info.widgets || []

@@ -77,7 +77,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   [ "$(grep -c '^nova-shell -q nightlight refresh' "$CALLS")" -eq 5 ]
   run nova-toggle-nightlight sideways
   [ "$status" -eq 2 ]
-  [ "$output" = "Usage: nova-toggle-nightlight [on|off|--status]" ]
+  [ "$output" = "Usage: nova toggle nightlight [on|off|--status]" ]
 }
 
 @test "night light: the night is the warmth chosen in Settings, and 4000 K for one out of range" {
@@ -104,7 +104,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   nova-toggle-touchpad
   [ "$(cat "$HOME/.local/state/nova/toggles/hypr/touchpad-disabled-name")" = "elan067a:00-04f3:3197-touchpad" ]
   grep -qxF 'hyprctl eval hl.device({ name = "elan067a:00-04f3:3197-touchpad", enabled = false })' "$CALLS"
-  grep -qx "nova-osd -i touchpad -m Touchpad disabled" "$CALLS"
+  grep -qx "nova-osd -i touchpad -m Touchpad off" "$CALLS"
   nova-toggle-touchpad
   [ ! -e "$HOME/.local/state/nova/toggles/hypr/touchpad-disabled-name" ]
   grep -qxF 'hyprctl eval hl.device({ name = "elan067a:00-04f3:3197-touchpad", enabled = true })' "$CALLS"

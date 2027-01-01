@@ -1,6 +1,6 @@
 .pragma library
 
-// Language & Region's words: what glibc's locale is to Qt, how a region
+// Language & region's words: what glibc's locale is to Qt, how a region
 // writes things, and the lists to pick from. A locale is glibc's name for it
 // ("it_IT.UTF-8", "sr_RS@latin"). The examples are Qt's (CLDR's), but where
 // glibc, which most apps go by, has it otherwise.

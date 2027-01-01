@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import qs.Commons
 import qs.Ui
 
@@ -17,7 +16,10 @@ GridView {
   readonly property int columns: Math.max(1, Math.floor((width - 2 * margin) / Style.space(300)))
 
   clip: true
-  activeFocusOnTab: true
+  // Nothing to go to on a page with no apps.
+  activeFocusOnTab: count > 0 || activeFocus
+  Accessible.role: Accessible.List
+  Accessible.name: title
   keyNavigationEnabled: true
   leftMargin: margin - inset
   rightMargin: margin - inset
@@ -25,7 +27,6 @@ GridView {
   cellWidth: Math.floor((width - leftMargin - rightMargin) / columns)
   cellHeight: Math.max(Style.space(68), Style.space(28) + Math.ceil(2.9 * Style.font.body))
   boundsBehavior: Flickable.StopAtBounds
-  ScrollBar.vertical: ScrollBar {}
 
   Keys.onReturnPressed: if (currentItem) store.show(currentItem.app)
   Keys.onEnterPressed: if (currentItem) store.show(currentItem.app)

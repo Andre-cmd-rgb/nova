@@ -144,7 +144,7 @@ reason() {
   case ${line,,} in
     *"could not resolve"* | *"couldn't resolve"* | *"connect"* | *timeout* | *"timed out"* | *"retrieve"* | *"retrieving"* | *network* | *"unable to load summary"*)
       echo "It could not be downloaded. Check the connection and try again." ;;
-    *"disk space"* | *"space left"*) echo "There is not enough room on the disk." ;;
+    *"disk space"* | *"space left"*) echo "There is not enough space on the disk. Free some, then try again." ;;
     *"lock database"*) echo "Something else is installing software. Try again when it is done." ;;
     *signature* | *corrupted* | *"required key"*)
       echo "What arrived is damaged, or not signed by who it should be. Update the system, then try again." ;;
@@ -152,7 +152,7 @@ reason() {
     *"not allowed for user"*) echo "It takes an administrator's password." ;;
     *"conflicting"* | *"conflicts"*)
       other=$(sed -nE 's/^:: .* are in conflict.* Remove ([^ ?]+)\?.*/\1/p' "$LOG" | head -n 1) || true
-      echo "It cannot be here together with ${other:-something that is installed}." ;;
+      echo "It cannot be installed together with ${other:-something that is there already}. Remove that first." ;;
     "") echo "It stopped with an error. Try again in a while." ;;
     *) echo "${line^}." | sed 's/[.]*$/./' ;;
   esac
@@ -214,6 +214,8 @@ case $kind:$action in
   flathub:*) flathub ;;
   repo:setup)
     apply setup
+    # Flatpak is there now, and its apps are to find the theme.
+    nova-theme-apply gtk >>"$LOG" 2>&1 || true
     say running -1 "Fetching the list of apps"
     # Without Flathub there is still Arch's.
     { nova-apps-refresh --force || nova-apps-catalog; } >>"$LOG" 2>&1 || true

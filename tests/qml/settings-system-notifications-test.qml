@@ -44,8 +44,8 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(look)
 
   function look() {
-    test.same([test.labels(page), test.buttons(page)], [["Notifications are switched off"], ["Turn On"]], "switched off, the page is not empty")
-    test.button(page, "Turn On").clicked()
+    test.same([test.labels(page), test.buttons(page)], [["Notifications are switched off"], ["Turn on"]], "switched off, the page is not empty")
+    test.button(page, "Turn on").clicked()
     test.same(took(), [["nova-shell shell setPluginEnabled nova.notifications true", null]], "and has them back")
 
     nova.service = notifications

@@ -67,7 +67,7 @@ check_shell() {
   if nova-session-pgrep -f nova-launch-shell >/dev/null; then
     problem --safe shell "The bar and the menus are not running" "The Nova shell does not answer." nova restart shell
   else
-    problem shell "The bar and the menus cannot start" "The Nova shell stopped every time: journalctl -b -t nova-shell says why. If an update broke it, the next one may mend it, or go back to the snapshot from before it, in the boot menu." nova update
+    problem shell "The bar and the menus cannot start" "An update may mend them. If one broke them, restart, open Snapshots in the boot menu and choose the one from before it. What went wrong is in journalctl -b -t nova-shell." nova update
   fi
 }
 
@@ -99,7 +99,7 @@ check_others() {
       waybar | hyprpanel | ags | eww) what="It draws a second bar." ;;
       hyprpaper | swaybg | swww-daemon | awww-daemon | wpaperd) what="It draws over Nova's wallpaper." ;;
       hypridle | swayidle) what="It locks the screen or turns it off at times of its own." ;;
-      gammastep | wlsunset | redshift) what="It changes the screen's colour against Nova's night light." ;;
+      gammastep | wlsunset | redshift) what="It changes the screen's color against Nova's night light." ;;
       *) continue ;;
     esac
     unit=$(unit_of "$pid")
@@ -197,7 +197,7 @@ check_theme() {
     file=${template##*/}
     [[ -e $template || $file == colors.toml.tpl ]] || continue
     [[ ! -s $theme/${file%.tpl} ]] || continue
-    problem --safe theme "The theme is incomplete" "${file%.tpl} is missing, so some apps have other colours." \
+    problem --safe theme "The theme is incomplete" "${file%.tpl} is missing, so some apps have other colors." \
       nova theme set "$(nova-theme current 2>/dev/null || echo adaptive)"
     return
   done
@@ -230,6 +230,8 @@ check_disk() {
 
 check_lock() {
   local lock
+  # A snapshot is taken by pacman, and has the lock in it.
+  ! nova-in-snapshot || return 0
   lock=$(pacman-conf DBPath 2>/dev/null)/db.lck
   # root's alone: a person's own pacman, this doctor's too, only asks.
   [[ -e $lock || -s ${NOVA_UPDATE_UNFINISHED:-/var/lib/nova/update-unfinished} ]] && ! pgrep -u 0 -x 'pacman|pamac.*|packagekitd|octopi.*|shelly.*' >/dev/null || return 0

@@ -133,7 +133,7 @@ Item {
   function failed(what) {
     if (what === "no-model") offer("Dictation needs a " + modelSize + " speech model", "Super+D downloads it")
     else if (what === "no-microphone") say("󰍭", "No microphone", "Connect one, and press Super+D again")
-    else if (what === "stopped") say("󰍭", "The microphone stopped")
+    else if (what === "stopped") say("󰍭", "The microphone stopped", "Super+D tries again")
     else if (what.startsWith("muted ")) say("󰍭", what.slice(6) + " is muted", "Unmute it in Settings → Sound")
     else say("󰀦", "Dictation did not work", "Super+D tries again")
   }
@@ -255,7 +255,6 @@ Item {
   IpcHandler {
     target: "dictation"
     function press(): string { return root.press() }
-    function release(): string { return root.release() }
     function toggle(): string { return root.toggle() }
     function cancel(): string { root.cancel(); return root.phase }
   }
@@ -345,7 +344,7 @@ Item {
       Words {
         visible: text !== "" && root.look !== "listening" && root.inWords
         text: root.look !== "downloading" ? root.hint : root.verifying ? "" : root.progress + "%"
-        color: Util.alpha(Commons.Color.popups.text, 0.6)
+        color: Commons.Color.quieter(Commons.Color.popups.text, Commons.Color.popups.background, 0.6)
       }
     }
   }

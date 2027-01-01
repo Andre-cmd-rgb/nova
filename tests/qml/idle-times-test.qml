@@ -2,8 +2,8 @@ import QtQuick
 import Quickshell
 import "Commons/IdleTimes.js" as IdleTimes
 
-// How long the computer waits before it locks, and how long the screens
-// stay on under the lock by the power source, from
+// How long the computer waits before it locks, how long the screens stay on
+// under the lock by the power source, and when it then sleeps, from
 // shell.json's idle, as the idle service, the lock and Settings read it, and
 // as nova idle and nova settings state do: a number is that many whole
 // seconds, 0 or less never, and anything else the default.
@@ -32,7 +32,11 @@ ShellRoot {
       && IdleTimes.screenOff({ screenOff: 600, screenOffOnBattery: true }, true) === 60,
       "anything else is that source's default, and one source's time is not the other's")
 
-    // Settings → Lock Screen: the times on offer, and the one set among them
+    check(IdleTimes.sleep({}, true) === 900 && IdleTimes.sleep(undefined, true) === 900, "dark on battery, it sleeps after a quarter of an hour")
+    check(IdleTimes.sleep({ sleepOnBattery: 300 }, true) === 300 && IdleTimes.sleep({ sleepOnBattery: 0 }, true) === 0
+      && IdleTimes.sleep({ sleepOnBattery: 300 }, false) === 0, "or after the time set, 0 for never, and never plugged in")
+
+    // Settings → Lock screen: the times on offer, and the one set among them
     // whatever it is.
     const values = options => options.map(o => o.value).join(" ")
     check(values(IdleTimes.choices([1, 2, 5, 10], 300)) === "1 2 5 10 never" && IdleTimes.chosen(300) === "5",

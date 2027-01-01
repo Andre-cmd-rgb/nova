@@ -7,11 +7,11 @@ import "plugins/panels/clock/Model.js" as Clock
 import "plugins/file-picker/FilePickerModel.js" as Files
 import "plugins/settings"
 
-// The clock's hours and date, as Settings → Date & Time sets them: the bar
+// The clock's hours and date, as Settings → Date & time sets them: the bar
 // clock's format (ClockFormat.js) on 24 or 12 hours, with or without the
 // date, the hours kept for a format without any, and the bar clock's label
 // (its Model.label) in what the page's switch wrote. The right click's walk
-// keeps to the hours; the calendar, Night Light's and Do Not Disturb's
+// keeps to the hours; the calendar, Night light's and Do Not Disturb's
 // hours, Battery's and Screen Time's charts and the file picker take theirs
 // from the same clock. clock-panel-test has the widget itself follow it.
 ShellRoot {
@@ -78,6 +78,11 @@ ShellRoot {
       ["h:mm a", "d MMMM 'W'ww yyyy"])
     check("the time alone, on each clock", [F.timePattern(true), F.timePattern(false)], ["HH:mm", "h:mm AP"])
     check("whether seconds show", ["dddd HH:mm", "HH:mm:ss", "h:mm:s AP", "'s' HH:mm", ""].map(F.showsSeconds), [false, true, true, false, false])
+    const evening = new Date(2026, 11, 3, 22, 40)
+    check("a day is written the way round the region has it, its words in English",
+      ["en_US", "en_GB", "it_IT", "sv_SE"].map(name => F.dayOf(evening, "dddd d MMMM yyyy", Qt.locale(name))),
+      ["Thursday, December 3, 2026", "Thursday 3 December 2026", "Thursday 3 December 2026", "Thursday 3 December 2026"])
+    check("the short ways too", ["ddd d MMM", "d MMM", "d MMMM", "ddd"].map(format => F.dayOf(evening, format, Qt.locale("en_US"))), ["Thu, Dec 3", "Dec 3", "December 3", "Thu"])
     check("whether the date shows", ["dddd HH:mm", "ddd d MMM HH:mm", "yyyy-MM-dd HH:mm", "'d' HH:mm"].map(F.showsDate), [false, true, true, false])
     check("the date shown: after the weekday, else before the time, the weekday short",
       [F.withDate("dddd HH:mm", true), F.withDate("dddd h:mm AP", true), F.withDate("HH:mm", true), F.withDate("ddd d MMM HH:mm", true),
@@ -106,10 +111,9 @@ ShellRoot {
     // properties would make its lists something else than arrays.
     const lights = nightLight.createObject(stage)
     lights.shell = { shellConfig: hidden, serviceFor: () => null }
-    check("and Night Light's hours with it", [lights.twentyFour, all(lights, item => item.times !== undefined && item.twentyFour !== undefined)[0].twentyFour],
+    check("and Night light's hours with it", [lights.twentyFour, all(lights, item => item.times !== undefined && item.twentyFour !== undefined)[0].twentyFour],
       [false, false])
 
-    const evening = new Date(2026, 11, 3, 22, 40)
     check("a time of day and an hour alone, on each clock",
       [F.timeOf(evening, true), F.timeOf(evening, false), F.hourOf(22, true), F.hourOf(22, false), F.hourOf(0, false), F.hourOf(7, true)],
       ["22:40", "10:40 PM", "22:00", "10 PM", "12 AM", "07:00"])
@@ -137,7 +141,7 @@ ShellRoot {
     check("and on 24 hours to 24, the ISO format among them",
       walk("dddd HH:mm", 24, 5), [["HH:mm", true], ["ddd d MMM HH:mm", true], ["d MMMM 'W'ww yyyy", true], ["yyyy-MM-dd HH:mm", true], ["dddd HH:mm", true]])
 
-    // Night Light's and Do Not Disturb's hours, and the file picker's times.
+    // Night light's and Do Not Disturb's hours, and the file picker's times.
     const line = hoursLine.createObject(stage, { from: "22:00", to: "07:00", twentyFour: false })
     const options = line.times("22:00")
     check("the hours to pick from show on the clock's hours, and are sent as a command takes them",
@@ -185,8 +189,8 @@ ShellRoot {
 
     view.sections = { clock: { format: "dddd h:mm AP", hours: 24 }, bar: { shown: ["nova.menu"] } }
     check("with the clock off the bar, its hours still show, and can be changed",
-      [toggle(view, "Show in the menu bar").checked, toggle(view, "24-hour time").visible, toggle(view, "24-hour time").checked], [false, true, false])
-    check("and its own switch puts it back", [clicked("Show in the menu bar"), sent[0].changes],
+      [toggle(view, "Show on the bar").checked, toggle(view, "24-hour time").visible, toggle(view, "24-hour time").checked], [false, true, false])
+    check("and its own switch puts it back", [clicked("Show on the bar"), sent[0].changes],
       [["nova-bar put nova.clock"], { "/bar.shown": ["nova.menu", "nova.clock"] }])
     view.sections = {}
     check("with no clock in shell.json at all, no switches for its hours", [toggle(view, "24-hour time").visible, toggle(view, "Show the date").visible], [false, false])

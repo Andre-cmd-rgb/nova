@@ -3,7 +3,7 @@ import Quickshell
 import "plugins/settings" as Settings
 import "lib"
 
-// Settings → Lock Screen: with "Lock when unused for" on Never it says that
+// Settings → Lock screen: with "Lock when unused for" on Never it says that
 // the screen stays on, which turns off only under the lock.
 ShellRoot {
   id: test
@@ -43,8 +43,8 @@ ShellRoot {
     return null
   }
   function says() { return find(item => item.visible && item.text === "The screen stays on until you lock it.") !== null }
-  // The one choice that goes up to half an hour.
-  function choice() { return find(item => Array.isArray(item.options) && item.options.some(option => option.value === "30")) }
+  // The one choice that goes from a minute to half an hour.
+  function choice() { return find(item => Array.isArray(item.options) && ["1", "30"].every(value => item.options.some(option => option.value === value))) }
 
   Component.onCompleted: Qt.callLater(() => {
     waiter.when(() => choice() !== null && choice().value === "5", "five minutes are chosen", () => {

@@ -56,7 +56,7 @@ local function command(action)
 end
 
 -- Nova's shortcuts: the keys bound while a section is named, as Settings →
--- Keyboard Shortcuts lists them. Each is known by its id (options.id), which
+-- Keyboard shortcuts lists them. Each is known by its id (options.id), which
 -- stays the same whatever keys it is on; binds of one id (a press and its
 -- release) are one shortcut, and one with no id (a lid switch) is fixed. In
 -- order: { id, section, description, keys (as it comes), bound (the keys it
@@ -122,7 +122,7 @@ end
 --   { launch = "app", focus = "re" }   the window whose class matches re, else app
 --   { tui = "btop" [, focus = true] }  btop in a terminal [or its window, if open]
 -- The description is what SUPER + K and Settings list. Where the action opens a
--- window of the shell's to type in, options.field is its layer's namespace:
+-- window of the shell's that hears keys, options.field is its layer's namespace:
 -- what is typed next goes there (typing.lua). Returns the bind's handle: nil
 -- for a shortcut of Nova's that you turned off.
 function nova.bind(keys, description, action, options)

@@ -230,7 +230,7 @@ Panel {
       width: parent.width
       wrapMode: Text.WordWrap
       textFormat: Text.PlainText
-      text: "Plug in headphones or a screen with speakers, or connect a Bluetooth headset."
+      text: "Plug in headphones or a display with speakers, or connect a Bluetooth headset."
       color: Commons.Color.quieter(sound.ink, Commons.Color.popups.background, 0.71)
       font { family: Style.font.family; pixelSize: Style.font.bodySmall }
     }
@@ -270,7 +270,7 @@ Panel {
 
     MenuSection {
       visible: mic.present
-      title: "MICROPHONE"
+      title: "INPUT"
       reading: mic.muted ? "Muted" : sound.percent(inputRow.held ? inputRow.knobAt : mic.volume)
       quiet: mic.muted
 
@@ -296,7 +296,7 @@ Panel {
           height: Style.space(4)
           radius: height / 2
           color: Util.alpha(sound.ink, 0.18)
-          opacity: mic.muted ? 0.35 : 1
+          opacity: mic.muted ? Style.disabledOpacity : 1
 
           Rectangle {
             width: parent.width * Math.max(0, Math.min(1, peak.peak))

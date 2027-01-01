@@ -40,14 +40,18 @@ icons=$(icon_theme)
 
 # An app in Flatpak's sandbox finds a theme only among Flatpak's extensions: GTK
 # 3 has no other way to be dark there. One that is open keeps the themes it was
-# started with.
+# started with. It is there before the first such app is, which a link may open
+# a moment after it was installed. What is in <arch>/3.22 is the theme's gtk-3.0
+# itself: Flatpak shows it to the app by that name.
 flatpak=${XDG_DATA_HOME:-$HOME/.local/share}/flatpak
 sandboxed=$flatpak/extension/org.gtk.Gtk3theme.$gtk
-if [[ -d $themes/$gtk && ! -d $sandboxed ]] && [[ -d $flatpak/repo || -d /var/lib/flatpak/repo ]] && nova-home adopt "$sandboxed"; then
+part=$(uname -m)/3.22
+if [[ -d $themes/$gtk && ! -e $sandboxed/$part/gtk.css ]] && command -v flatpak >/dev/null && nova-home adopt "$sandboxed"; then
   new=$(mktemp -d "$themes/.new.XXXXXX")
-  mkdir -p "$new/$(uname -m)/3.22"
-  cp -R "$themes/$gtk/gtk-3.0" "$new/$(uname -m)/3.22"
+  mkdir -p "$new/${part%/*}"
+  cp -R "$themes/$gtk/gtk-3.0" "$new/$part"
   chmod 755 "$new"
+  rm -rf "$sandboxed"
   mv "$new" "$sandboxed"
 fi
 
@@ -87,6 +91,11 @@ icon-theme='${icons:-Adwaita}'
 accent-color='$accent'
 $cursor
 EOF
+
+# The page of GNOME Text Editor, which has one of its own and not GTK's. Not
+# locked, as another may be picked there. An open one takes it when next opened.
+put "$look/share/gtksourceview-5/styles/nova-$mode.xml" <"$theme/gtk-editor.xml"
+DCONF_PROFILE=${DCONF_PROFILE%/*}/look dconf write /org/gnome/TextEditor/style-scheme "'nova-$mode'"
 
 # The one before stays, as open apps may still be reading it.
 [[ ! -d $themes ]] || find "$themes" -mindepth 1 -maxdepth 1 ! -name "$gtk" ! -name "${last:-.}" -exec rm -rf {} +

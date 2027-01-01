@@ -6,7 +6,7 @@ SHELL_SOURCES   += $(wildcard src/update/nova-*)
 
 .PHONY: install-update
 install-update:
-	install -Dm755 -t $(DESTDIR)$(NOVA_BIN) src/update/nova-update src/update/nova-update-check src/update/nova-update-run src/update/nova-update-restart-needed
+	install -Dm755 -t $(DESTDIR)$(NOVA_BIN) src/update/nova-update src/update/nova-update-check src/update/nova-update-run src/update/nova-update-restart-needed src/update/nova-in-snapshot src/update/nova-update-lists-whole
 	install -Dm755 -t $(DESTDIR)$(NOVA_LIB) src/update/nova-update-system src/update/nova-update-after src/update/nova-snapshots
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/polkit-1/actions src/update/org.nova.update.policy
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER) src/update/units/*

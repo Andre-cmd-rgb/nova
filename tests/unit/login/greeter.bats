@@ -135,7 +135,7 @@ told() { grep -v '^-j' "$SCRATCH/hyprctl"; }
 @test "without a password Return is enough, and an expired one is told from a wrong one" {
   people 'max:1000:Max' 'kid:1001:Kid'
   echo kid >"$NOVA_LOGIN_STATE/blank"
-  hands shown type:zebra7 key:Return 'failed:Your_password_has_expired._Change_it_on_a_console_(Ctrl+Alt+F2)' still picture:expired \
+  hands shown type:zebra7 key:Return 'failed:Your_password_has_expired._Press_Ctrl+Alt+F2,_and_log_in_there_to_change_it.' still picture:expired \
     key:Right chosen:Kid still picture:no-password key:Return
   [ "$status" -eq 0 ]
   [ "$(jq -rs 'map(.username // empty) | join(" ")' "$REQUESTS")" = "max kid" ]

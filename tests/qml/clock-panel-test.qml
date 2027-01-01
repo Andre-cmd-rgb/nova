@@ -1,48 +1,23 @@
 // platform: wayland
 import QtQuick
+import QtTest
 import Quickshell
 import Quickshell.Io
+import qs.Commons as Commons
 import "lib"
 import "plugins/panels/clock" as Clock
 
 // The clock's bar widget with its month, the real one on a fake bar: the
 // label, the card opened and closed, its keys moving the day and turning the
-// month, and the clicks that change the format or ask for a time zone.
+// month, a touchpad over it, and the clicks that change the format or ask for
+// a time zone.
 ShellRoot {
   id: test
 
   property Item stage: Item {}
   property var clock: null
 
-  property QtObject fakeBar: QtObject {
-    readonly property int thickness: 30
-    readonly property string fontFamily: "monospace"
-    readonly property color foreground: "white"
-    readonly property color background: "black"
-    readonly property color textColour: "white"
-    readonly property color urgent: "red"
-    readonly property bool textFades: false
-    readonly property bool peek: false
-    property var popup: null
-    property var buttons: []
-    property var summoned: []
-    property var ran: []
-    property QtObject tip: QtObject {
-      function ask(button, text) {}
-      function withdraw(button) {}
-    }
-    property QtObject shell: QtObject {
-      function serviceFor(id) { return null }
-      function summon(id, argument) { test.fakeBar.summoned = test.fakeBar.summoned.concat([id]) }
-      function updateEntryInline(id, entry) {}
-    }
-    function listButton(button, on) {}
-    function copiesOf(id) { return [] }
-    function claimPopup(key, open) { popup = open ? key : null }
-    function inWindow(item, window) { return false }
-    function nextPanel(owner, step) { return false }
-    function run(command) { ran = ran.concat([command]) }
-  }
+  property FakeBar fakeBar: FakeBar {}
 
   function check(name, got, want) {
     const same = JSON.stringify(got) === JSON.stringify(want)
@@ -67,6 +42,21 @@ ShellRoot {
     return null
   }
 
+  TestCase { id: input; name: "input"; when: false }
+  Waiter { id: waiter }
+
+  function swiped() {
+    clock.open()
+    const sheet = surfaceOf(clock).keys
+    const month = find(sheet, item => item.dayWidth !== undefined)
+    waiter.when(() => month.width > 0 && surfaceOf(clock).backingWindowVisible, "the month is drawn", () => {
+      for (let i = 0; i < 10; i++) input.mouseWheel(month, month.width / 2, month.height / 2, 0, -12)
+      const today = new Date(sheet.day.getFullYear(), sheet.day.getMonth() + 1)
+      check("a touchpad's ten small turns are one month", sheet.shownAt, { year: today.getFullYear(), month: today.getMonth() })
+      finish()
+    })
+  }
+
   function finish() {
     console.log("DONE")
     Qt.quit()
@@ -87,7 +77,7 @@ ShellRoot {
   function run() {
     clock = made.createObject(stage)
     check("the bar shows a label", clock.label.length > 0, true)
-    // The 24-hour switch of Settings → Date & Time writes the format; the
+    // The 24-hour switch of Settings → Date & time writes the format; the
     // label follows it at once.
     clock.moveTo(new Date(2026, 11, 3, 22, 40))
     clock.settings = { id: "nova.clock", format: "dddd HH:mm" }
@@ -119,6 +109,9 @@ ShellRoot {
     check("opened: the bar knows it is the panel open", test.fakeBar.popup === clock, true)
     const sheet = surfaceOf(clock).keys
     check("it opens on today's month", sheet.onToday, true)
+    const today = find(sheet, item => item.modelData !== undefined && item.modelData.today === true)
+    const number = find(today, item => item.text === String(new Date().getDate()))
+    check("today's number is in the accent, as in the calendar", Qt.colorEqual(number.parent.color, Commons.Color.accent), true)
     sheet.choose("2026-12-31")
     sheet.stepped(1, 0)
     check("Right goes to the next day, and the month with it", [sheet.chosen, sheet.shownAt], ["2027-01-01", { year: 2027, month: 0 }])
@@ -156,9 +149,7 @@ ShellRoot {
     const second = clock.label
     waiter.when(() => clock.label !== second, "seconds move, where the format shows them", () => {
       check("seconds move, where the format shows them", /^\d\d:\d\d:\d\d$/.test(clock.label), true)
-      finish()
+      swiped()
     })
   }
-
-  Waiter { id: waiter }
 }

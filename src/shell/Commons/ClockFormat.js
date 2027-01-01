@@ -132,15 +132,32 @@ function timePattern(twentyFour) {
   return twentyFour ? "HH:mm" : "h:mm AP"
 }
 
+// In English, as all of Nova's text is, whatever the region's language.
+function inEnglish(when, format) {
+  return new Date(when).toLocaleString(Qt.locale("en_US"), format)
+}
+
+// Whether the region writes the month before the day: 1/31/2027.
+function monthFirst(region) {
+  return /^[^dy]*M/.test((region || Qt.locale()).dateFormat(1)) // Locale.ShortFormat
+}
+
+// A day, the way round the region writes it: "Fri 1 Jan", "Fri, Jan 1".
+// <format> has the day before the month.
+function dayOf(when, format, region) {
+  return inEnglish(when, !monthFirst(region) ? format
+    : format.replace(/(^|[^d])d (MMMM?)/, "$1$2 d").replace(/^(dddd?) /, "$1, ").replace(/d (yyyy)/, "d, $1"))
+}
+
 // "22:40", "10:40 PM".
 function timeOf(when, twentyFour) {
-  return Qt.formatTime(new Date(when), timePattern(twentyFour))
+  return inEnglish(when, timePattern(twentyFour))
 }
 
 // "22:00", "10 PM".
 function hourOf(hour, twentyFour) {
   var at = ((Math.floor(Number(hour)) % 24) + 24) % 24
-  return Qt.formatTime(new Date(2000, 0, 1, isFinite(at) ? at : 0), twentyFour ? "HH:mm" : "h AP")
+  return inEnglish(new Date(2000, 0, 1, isFinite(at) ? at : 0), twentyFour ? "HH:mm" : "h AP")
 }
 
 // A time of day as a command takes it and a file keeps it: "07:30".

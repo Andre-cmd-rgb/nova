@@ -8,14 +8,13 @@ import "Pick.js" as Pick
 // move along the ones found, Return or a click picks the one lit, Escape or
 // Cancel closes it. A choice is { value, name, detail }; a search finds all
 // three (Pick.js), or as <match> says.
-SettingsSheet {
+Sheet {
   id: sheet
 
-  property string title: ""
   property var choices: []
   // Said while there are no choices, and when a search finds none.
   property string emptyText: ""
-  property string nothingText: "Nothing found"
+  property string nothingText: "No results"
   property var match: Pick.matching
   signal picked(string value)
 
@@ -31,7 +30,6 @@ SettingsSheet {
     list.currentIndex = Pick.indexOf(found, value)
     list.positionViewAtIndex(list.currentIndex, ListView.Center)
     pointerAt = Qt.point(NaN, NaN)
-    search.forceActiveFocus()
   }
 
   // Lights the row under the pointer once it moves: one at rest, which the
@@ -52,23 +50,14 @@ SettingsSheet {
     picked(found[index].value)
   }
 
+  first: search
   onCanceled: opened = false
+  onAccepted: pick(list.currentIndex)
 
-  Text {
-    width: parent.width
-    text: sheet.title
-    textFormat: Text.PlainText
-    color: Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.title
-  }
-
-  TextField {
+  SearchField {
     id: search
     width: parent.width
-    placeholderText: "Search"
     onTextChanged: list.currentIndex = 0
-    onAccepted: sheet.pick(list.currentIndex)
     Keys.onPressed: function (event) {
       if (event.key === Qt.Key_Down) list.currentIndex = Math.min(sheet.found.length - 1, list.currentIndex + 1)
       else if (event.key === Qt.Key_Up) list.currentIndex = Math.max(0, list.currentIndex - 1)
@@ -85,6 +74,8 @@ SettingsSheet {
     boundsBehavior: Flickable.StopAtBounds
     model: sheet.found
 
+    TouchpadScroll { flickable: list }
+
     HoverHandler {
       onPointChanged: sheet.follow(point.scenePosition)
     }
@@ -94,9 +85,14 @@ SettingsSheet {
       required property var modelData
       required property int index
       width: list.width
-      height: Style.space(32)
+      height: Style.spacing.rowHeight
       radius: Style.cornerRadius
       color: ListView.isCurrentItem ? Style.selectedFill : "transparent"
+      Accessible.role: Accessible.ListItem
+      Accessible.name: [modelData.name, modelData.detail].filter(Boolean).join(", ")
+      Accessible.selected: ListView.isCurrentItem
+      Accessible.focused: ListView.isCurrentItem
+      Accessible.onPressAction: sheet.pick(index)
 
       TapHandler {
         onTapped: sheet.pick(choice.index)
@@ -107,8 +103,8 @@ SettingsSheet {
         anchors.left: parent.left
         anchors.right: detail.left
         anchors.verticalCenter: parent.verticalCenter
-        anchors.leftMargin: Style.space(10)
-        anchors.rightMargin: Style.space(10)
+        anchors.leftMargin: Style.spacing.rowPaddingX
+        anchors.rightMargin: Style.spacing.rowPaddingX
         text: choice.modelData.name
         textFormat: Text.PlainText
         elide: Text.ElideRight
@@ -121,7 +117,7 @@ SettingsSheet {
         id: detail
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        anchors.rightMargin: Style.space(10)
+        anchors.rightMargin: Style.spacing.rowPaddingX
         width: Math.min(implicitWidth, choice.width * 0.5)
         text: choice.modelData.detail || ""
         wrapMode: Text.NoWrap
@@ -129,15 +125,12 @@ SettingsSheet {
       }
     }
 
-    Caption {
-      anchors.centerIn: parent
+    EmptyState {
+      parent: list
       visible: sheet.found.length === 0
-      text: sheet.choices.length === 0 ? sheet.emptyText : sheet.nothingText
+      title: sheet.choices.length === 0 ? sheet.emptyText : sheet.nothingText
     }
   }
 
-  Row {
-    anchors.right: parent.right
-    Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: sheet.opened = false }
-  }
+  actions: Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: sheet.opened = false }
 }

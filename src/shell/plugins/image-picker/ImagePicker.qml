@@ -358,6 +358,7 @@ Item {
 
   PanelWindow {
     id: surface
+    contentItem { x: Style.nudge; y: Style.nudge }
 
     screen: selector.screen
     visible: selector.opened && !selector.away
@@ -392,7 +393,7 @@ Item {
     // everywhere in the shell. Tab walks on to the card's buttons.
     Item {
       id: page
-      anchors.centerIn: parent
+      y: card.sharp((parent.height - height) / 2)
       width: parent.width
       height: selector.expandedHeight + Style.space(20) + card.height
       Keys.onPressed: event => {
@@ -423,6 +424,8 @@ Item {
         // kept (data/hypr/typing.lua), can come now.
         readonly property bool listening: activeFocus && Window.active
         onListeningChanged: if (listening && Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) Hyprland.dispatch("nova.give_keys")
+        Accessible.role: Accessible.List
+        Accessible.name: selector.backgrounds ? "Wallpapers" : "Themes"
 
         Repeater {
           model: ScriptModel { values: selector.around }
@@ -434,17 +437,17 @@ Item {
 
       BorderSurface {
         id: card
-        anchors.bottom: parent.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
+        x: sharp((parent.width - width) / 2)
+        y: sharp(parent.height - height)
         // The words beside the controls, or over them where there is no room
         // for both (large text, a small screen).
         readonly property real most: parent.width - Style.space(32)
         readonly property real inside: most - inset.left - inset.right
         readonly property bool stacked: controls.width > 0 && words.width + Style.space(28) + controls.width > inside
         readonly property bool beside: controls.width > 0 && !stacked
-        width: Math.min(most, Math.max(selector.expandedWidth - 2 * selector.lean,
-          (stacked ? Math.max(words.width, controls.width) : words.width + controls.width) + Style.space(60)))
-        height: (stacked ? words.height + Style.spacing.panelGap + controls.height : Math.max(words.height, controls.height)) + inset.top + inset.bottom
+        width: sharp(Math.min(most, Math.max(selector.expandedWidth - 2 * selector.lean,
+          (stacked ? Math.max(words.width, controls.width) : words.width + controls.width) + Style.space(60))))
+        height: sharp((stacked ? words.height + Style.spacing.panelGap + controls.height : Math.max(words.height, controls.height)) + inset.top + inset.bottom)
         padding: Style.spacing.popupPadding
         radius: Style.cornerRadius
         color: Commons.Color.popups.background
@@ -455,8 +458,8 @@ Item {
         Column {
           id: words
           // In the middle where there is nothing beside it.
-          x: card.beside ? card.inset.left : (card.width - width) / 2
-          y: card.stacked ? card.inset.top : (card.height - height) / 2
+          x: card.sharp(card.beside ? card.inset.left : (card.width - width) / 2)
+          y: card.sharp(card.stacked ? card.inset.top : (card.height - height) / 2)
           width: Math.min(Style.space(260), card.inside)
           spacing: Style.spacing.xxs
 
@@ -464,11 +467,11 @@ Item {
             width: parent.width
             horizontalAlignment: card.beside ? Text.AlignLeft : Text.AlignHCenter
             textFormat: Text.PlainText
-            text: selector.picture ? selector.picture.caption : "No Matches"
+            text: selector.picture ? selector.picture.caption : "No results"
             color: Commons.Color.popups.text
             font.family: Style.font.family
             font.pixelSize: Style.font.title
-            font.weight: Font.DemiBold
+            font.bold: true
             elide: Text.ElideRight
           }
 
@@ -486,8 +489,8 @@ Item {
 
         Row {
           id: controls
-          x: card.stacked ? (card.width - width) / 2 : card.width - card.inset.right - width
-          y: card.stacked ? card.height - card.inset.bottom - height : (card.height - height) / 2
+          x: card.sharp(card.stacked ? (card.width - width) / 2 : card.width - card.inset.right - width)
+          y: card.sharp(card.stacked ? card.height - card.inset.bottom - height : (card.height - height) / 2)
           spacing: Style.spacing.panelGap
 
           // The colours the picture gives the theme, on its background, where
@@ -496,7 +499,7 @@ Item {
             id: swatch
             anchors.verticalCenter: parent.verticalCenter
             visible: selector.backgrounds && selector.adaptive !== "" && width + controls.spacing + buttons.width <= card.inside
-            width: Style.space(8 * 18 + 46)
+            width: Style.space(192)
             height: Style.spacing.controlHeight
             radius: Math.min(Style.cornerRadius, height / 2)
             opacity: selector.swatch ? 1 : 0
@@ -520,7 +523,7 @@ Item {
                 color: swatch.colors ? swatch.colors.ink : "transparent"
                 font.family: Style.font.family
                 font.pixelSize: Style.font.body
-                font.weight: Font.DemiBold
+                font.bold: true
               }
 
               Repeater {
@@ -546,7 +549,8 @@ Item {
             ButtonGroup {
               anchors.verticalCenter: parent.verticalCenter
               visible: selector.perScreen
-              options: [{ value: "all", label: "All Screens" }, { value: "this", label: "This Screen" }]
+              name: "Displays"
+              options: [{ value: "all", label: "All displays" }, { value: "this", label: "This display" }]
               value: selector.scope
               onChanged: value => selector.scope = value
             }
@@ -554,7 +558,7 @@ Item {
             Button {
               anchors.verticalCenter: parent.verticalCenter
               visible: !!selector.picture && selector.picture.folder !== ""
-              text: "Remove Folder"
+              text: "Remove folder"
               bordered: true
               tabStop: true
               onClicked: selector.removeFolder(selector.picture.folder)
@@ -563,7 +567,7 @@ Item {
             Button {
               anchors.verticalCenter: parent.verticalCenter
               visible: selector.backgrounds
-              text: "Add Folder…"
+              text: "Add folder…"
               bordered: true
               tabStop: true
               onClicked: selector.addFolder()

@@ -11,7 +11,7 @@ import "DisplaysModel.js" as Model
 // black goes back by itself unless it is kept.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   // `nova monitor list --json`.
   property var info: ({})
@@ -98,34 +98,20 @@ Column {
     }
   }
 
-  SettingsSheet {
+  Sheet {
     id: question
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
+    title: "Keep these display settings?"
+    text: root.pending ? Model.countdown(Model.secondsLeft(root.pending.until, root.now)) : ""
+    first: goBack
     opened: root.visible && root.pending !== null
-    onOpenedChanged: if (opened) goBack.forceActiveFocus()
     onCanceled: root.run(["nova-monitor", "revert"], { pending: null })
 
-    Text {
-      width: parent.width
-      text: "Keep these display settings?"
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.title
-    }
-    Caption {
-      width: parent.width
-      text: root.pending ? Model.countdown(Model.secondsLeft(root.pending.until, root.now)) : ""
-    }
-    Row {
-      anchors.right: parent.right
-      spacing: Style.space(8)
-      Button { id: goBack; text: "Go Back"; bordered: true; tabStop: true; onClicked: question.canceled() }
+    actions: [
+      Button { id: goBack; text: "Go back"; bordered: true; tabStop: true; onClicked: question.canceled() },
       Button { text: "Keep"; bordered: true; tabStop: true; onClicked: root.run(["nova-monitor", "keep"], { pending: null }) }
-    }
+    ]
   }
 
   // ---- the lid: what closing it does, "" where there is none to close
@@ -180,7 +166,7 @@ Column {
       Caption {
         anchors.centerIn: parent
         visible: !desk.drawn
-        text: "Reading the displays…"
+        text: "Loading the displays…"
       }
 
       Repeater {
@@ -313,7 +299,7 @@ Column {
     title: root.displays.length > 1 ? "SETTINGS" : (root.labels[root.d.name] || "").toUpperCase()
     visible: root.displays.length > 0
 
-    Line {
+    ListRow {
       label: "Display"
       visible: root.displays.length > 1
       Dropdown {
@@ -332,7 +318,7 @@ Column {
       onClicked: root.set(checked ? "off" : "on")
     }
 
-    Line {
+    ListRow {
       label: "Use as"
       visible: root.on && root.onCount > 1 && typeof root.d.mirror === "string"
       Dropdown {
@@ -346,7 +332,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Resolution"
       visible: root.on
       Dropdown {
@@ -359,7 +345,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       id: rate
       readonly property var rates: Model.rates(root.d.modes, root.d.width + "x" + root.d.height)
       label: "Refresh rate"
@@ -373,7 +359,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Variable refresh rate"
       visible: root.on && typeof root.d.vrr === "string"
       ButtonGroup {
@@ -383,7 +369,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Scale"
       visible: root.on && !root.d.mirrorOf
       detail: "Looks like " + root.d.logicalWidth + "\u00a0×\u00a0" + root.d.logicalHeight
@@ -394,7 +380,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Rotation"
       visible: root.on
       ButtonGroup {
@@ -404,11 +390,11 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Closing the lid, plugged in"
       visible: root.d.internal === true && (root.lid === "sleep" || root.lid === "lock")
       ButtonGroup {
-        options: [{ value: "sleep", label: "Sleep" }, { value: "lock", label: "Lock, Keep Running" }]
+        options: [{ value: "sleep", label: "Sleep" }, { value: "lock", label: "Lock, keep running" }]
         value: root.lid
         onChanged: does => {
           if (does === value) return
@@ -421,7 +407,7 @@ Column {
     footer: Button {
       anchors.right: parent.right
       visible: root.d.saved === true
-      text: "Restore Defaults"
+      text: "Restore defaults"
       bordered: true
       tabStop: true
       onClicked: root.run(["nova-monitor", "reset", root.d.name], null)

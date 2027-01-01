@@ -1,7 +1,7 @@
 {
   "id": "nova.image-picker",
   "name": "Image picker",
-  "description": "Pick a background or a theme from a carousel of pictures.",
+  "description": "Pick a wallpaper or a theme from a row of pictures.",
   "kinds": [
     "overlay"
   ],

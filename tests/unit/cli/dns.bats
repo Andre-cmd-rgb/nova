@@ -97,5 +97,5 @@ dns() { "$REPO_ROOT/src/cli/bin/nova-dns" "$@"; }
   [ "$(dns)" = DHCP ]
   run dns Google
   [ "$status" -eq 1 ]
-  [[ $output == *'no network'* ]]
+  [[ $output == *'connect to a network first'* ]]
 }

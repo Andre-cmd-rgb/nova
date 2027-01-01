@@ -194,7 +194,7 @@ ShellRoot {
         check(holiday.readOnly && holiday.reminder === null && !byTitle("Standup").readOnly, "the subscription's are read-only, and its reminders are not set")
         check(cal.sidebar, "the calendars are shown on the left, there being more than one")
         var side = find(function (i) { return i.groups !== undefined })
-        check(side.groups.map(function (g) { return g.heading }).join(",") === "On This Computer,Work Server,Subscriptions", "by where they are: this computer, the account, the subscriptions")
+        check(side.groups.map(function (g) { return g.heading }).join(",") === "On this computer,Work Server,Subscriptions", "by where they are: this computer, the account, the subscriptions")
         check(cal.store.stateWords("acc1") === "Offline, 2 changes not sent" && find(function (i) { return i.text === "Offline, 2 changes not sent" }) !== null,
           "an account offline says so, with the changes it has not sent")
       },
@@ -235,7 +235,7 @@ ShellRoot {
         check(!search.activeFocus && !editor.activeFocus, "and so they are once the search is left")
         cal.store.setCalendar("cccc3333", "name", "Calendar")
         cal.newEvent(local(2026, 10, 30, 9), local(2026, 10, 30, 10), false)
-        check(editor.choices.map(function (o) { return o.label }).join(",") === "Calendar · On This Computer,Work,Calendar · Work Server",
+        check(editor.choices.map(function (o) { return o.label }).join(",") === "Calendar · On this computer,Work,Calendar · Work Server",
           "two calendars of a name say where each is")
         editor.opened = false
         cal.store.setCalendar("cccc3333", "name", "Hidden")
@@ -313,7 +313,7 @@ ShellRoot {
         check(cal.store.entry("dddd4444") !== null && cal.store.entry("dddd4444").name === "Team", "and are in the calendar list")
         sheet.close()
         cal.manageAccount(cal.store.accounts[0])
-        var remove = find(function (i) { return i.text === "Remove Account" })
+        var remove = find(function (i) { return i.text === "Remove account" })
         remove.clicked()
         check(sheet.opened && find(function (i) { return i.text === "Remove this account from this computer? It has 2 changes the server has not got, which will be lost." }) !== null,
           "removing an account asks first, and says what the server has not got")

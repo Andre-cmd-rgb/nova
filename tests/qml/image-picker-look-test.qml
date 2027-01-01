@@ -13,8 +13,9 @@ import "plugins/image-picker" as Picker
 
 // The desktop on a 1920x1200 screen, and the picture picker over it with
 // Nova's wallpapers, in a dark and a light theme: every slice shown has its
-// picture; and on a small screen with twice the text, no words over others.
-// What they look like is kept for whoever looks at CI's pictures.
+// picture; on a small screen with twice the text, no words over others; and at
+// 125% and 150% the card under them is on whole pixels, with its buttons. What
+// they look like is kept for whoever looks at CI's pictures.
 ShellRoot {
   id: test
 
@@ -108,10 +109,47 @@ ShellRoot {
             && boxes.every((other, j) => i === j || one.x >= other.x + other.width || other.x >= one.x + one.width
               || one.y >= other.y + other.height || other.y >= one.y + one.height)),
             "with twice the text on a small screen, no words over others: " + boxes.map(box => [box.x, box.y, box.width, box.height].map(Math.round)).join("  "))
-          shot("picker-200", () => shell.run("swaymsg output HEADLESS-1 resolution 1280x720 >/dev/null", () => {
-            console.log("DONE")
-            Qt.quit()
-          }))
+          shot("picker-200", fraction)
+        })
+      })
+    })
+  }
+
+  // <item>'s card, and its buttons.
+  function faces(item) {
+    if (!item.visible) return []
+    if (item.edgeState !== undefined) return [item]
+    return Array.from(item.children).reduce((all, child) => all.concat(faces(child)), item.frame !== undefined ? [item] : [])
+  }
+
+  function fraction() {
+    picker.close()
+    Commons.Color._loadUserShell("[font]\nbase-size = 12\n")
+    waiter.when(() => Style.fontBaseSize === 12, "the text as it was", () => sharp([1.25, 1.5]))
+  }
+
+  function sharp([scale, ...others]) {
+    shell.run("swaymsg output HEADLESS-1 resolution 1920x1200 scale " + scale + " >/dev/null", () => {
+      const pictures = designs.map(design => nova + "/wallpapers/nord" + design + ".jpg")
+      const surface = Array.from(picker.data).find(part => part && part.contentItem !== undefined)
+      const what = "at " + scale + " the card and its buttons are on whole pixels"
+      picker.start("", pictures.map(path => path + "\t" + path + "\tHoliday Pictures").join("\n"), pictures[2], "", "", false, false)
+      waiter.when(() => {
+        if (surface.width !== 1920 / scale || surface.devicePixelRatio !== scale) return false
+        const found = faces(surface.contentItem)
+        const off = found.find(face => {
+          const at = face.mapToItem(null, 0, 0)
+          return [at.x, at.y, at.x + face.width, at.y + face.height].some(side => Math.abs(side * scale - Math.round(side * scale)) > 0.02)
+        })
+        if (off) throw new Error((off.text || "the card") + " at " + off.mapToItem(null, 0, 0) + ", " + off.width + " by " + off.height)
+        return found.length >= 2
+      }, what, () => {
+        check(true, what)
+        picker.close()
+        if (others.length > 0) return sharp(others)
+        shell.run("swaymsg output HEADLESS-1 resolution 1280x720 scale 1 >/dev/null", () => {
+          console.log("DONE")
+          Qt.quit()
         })
       })
     })

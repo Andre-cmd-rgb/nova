@@ -8,7 +8,7 @@ import qs.Ui
 // right, and the file to send with a report of a bug.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   property var problems: []
   // The id of the problem being fixed, its command's last words, and why it
@@ -69,7 +69,7 @@ Column {
     id: fixer
     stdout: SplitParser { onRead: line => { if (line.trim() !== "") root.said = line.trim() } }
     stderr: StdioCollector { id: complaint }
-    onExited: code => root.fixed(code === 0 ? "" : Util.failureText(complaint.text, root.said || "That did not work."))
+    onExited: code => root.fixed(code === 0 ? "" : Util.failureText(complaint.text, root.said || "That did not work. Try again."))
     // A command that cannot start is never heard to exit.
     onRunningChanged: if (!running) root.fixed("Could not run " + command[0] + ".")
   }
@@ -80,9 +80,9 @@ Column {
     stderr: StdioCollector { id: reportComplaint }
     onExited: code => {
       if (code === 0) root.report = written.text.trim()
-      else root.reportFailure = Util.failureText(reportComplaint.text, "The report could not be written.")
+      else root.reportFailure = Util.failureText(reportComplaint.text, "The report could not be written. Try again.")
     }
-    onRunningChanged: if (!running && root.report === "" && root.reportFailure === "") root.reportFailure = "The report could not be written."
+    onRunningChanged: if (!running && root.report === "" && root.reportFailure === "") root.reportFailure = "The report could not be written. Try again."
   }
 
   Section {
@@ -93,7 +93,7 @@ Column {
         values: root.problems
         objectProp: "id"
       }
-      Line {
+      ListRow {
         id: row
         required property var modelData
         readonly property bool busy: root.fixing === modelData.id
@@ -103,7 +103,6 @@ Column {
           visible: !!row.modelData.fix
           text: row.busy ? "Fixing…" : "Fix"
           enabled: root.fixing === ""
-          opacity: enabled ? 1 : 0.5
           bordered: true
           tabStop: true
           onClicked: root.fix(row.modelData)
@@ -114,7 +113,7 @@ Column {
   }
 
   Section {
-    Line {
+    ListRow {
       label: "Report for a bug"
       detail: reporter.running ? "Writing it…"
         : root.report !== "" ? "Saved as " + root.report.slice(root.report.lastIndexOf("/") + 1)
@@ -122,7 +121,6 @@ Column {
       Button {
         text: root.report !== "" ? "Show" : "Save"
         enabled: !reporter.running
-        opacity: enabled ? 1 : 0.5
         bordered: true
         tabStop: true
         onClicked: {

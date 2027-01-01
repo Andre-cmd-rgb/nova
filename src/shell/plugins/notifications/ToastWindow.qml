@@ -10,6 +10,7 @@ import qs.Commons
 // keyboard from the reply.
 PanelWindow {
   id: window
+  contentItem { x: Style.nudge; y: Style.nudge }
 
   required property var service
   // Its screen's name: once that is unplugged, <screen> is another.
@@ -23,6 +24,9 @@ PanelWindow {
   readonly property bool any: service.piles.length > 0
   // Whether the pointer is on a toast.
   readonly property bool pointed: pointer.hovered && visible
+  // Drawn since it was last shown. The first toast comes in from there on: as
+  // it is listed, its window has yet to be on the screen.
+  property bool framed: false
 
   visible: false
   color: "transparent"
@@ -55,6 +59,12 @@ PanelWindow {
     else leaving.restart()
   }
   Component.onCompleted: visible = any
+
+  onVisibleChanged: if (!visible) framed = false
+  Connections {
+    target: window.framed ? null : area.Window.window
+    function onFrameSwapped() { if (window.visible) window.framed = true }
+  }
 
   Timer {
     id: leaving
@@ -89,6 +99,12 @@ PanelWindow {
       spacing: Style.onPixel(Style.space(8), window.devicePixelRatio)
       interactive: false
       currentIndex: -1
+      opacity: window.framed ? 1 : 0
+      transform: Translate {
+        x: window.framed ? 0 : Style.space(48)
+        Behavior on x { NumberAnimation { duration: Style.motion.enter; easing.type: Easing.OutCubic } }
+      }
+      Behavior on opacity { NumberAnimation { duration: Style.motion.enter; easing.type: Easing.OutCubic } }
 
       model: ScriptModel {
         values: window.service.piles
@@ -103,12 +119,13 @@ PanelWindow {
       }
 
       add: Transition {
+        enabled: window.framed
         NumberAnimation { property: "x"; from: Style.space(48); to: 0; duration: Style.motion.pop; easing.type: Easing.OutCubic }
         NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.motion.pop; easing.type: Easing.OutCubic }
       }
       remove: Transition {
-        NumberAnimation { property: "x"; to: Style.space(48); duration: Style.motion.quick; easing.type: Easing.InCubic }
-        NumberAnimation { property: "opacity"; to: 0; duration: Style.motion.quick; easing.type: Easing.InCubic }
+        NumberAnimation { property: "x"; to: Style.space(48); duration: Style.motion.leave; easing.type: Easing.OutCubic }
+        NumberAnimation { property: "opacity"; to: 0; duration: Style.motion.leave; easing.type: Easing.OutCubic }
       }
       // An arrival cut short by the next one still ends in its place.
       displaced: Transition {

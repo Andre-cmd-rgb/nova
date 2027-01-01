@@ -2,12 +2,11 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 
 // The updates of the computer's own firmware (fwupd's), under Software
 // Update: there only while one waits, goes in or waits for a restart. They
-// are looked for once after a start, and with Check Now; the looking and
+// are looked for once after a start, and with Check now; the looking and
 // the installing are a unit's (nova-firmware-job), which outlives the page.
 Section {
   id: root
@@ -70,7 +69,7 @@ Section {
     id: starter
     stderr: StdioCollector { id: complaint }
     onExited: code => {
-      if (code !== 0 && command[1] === "install") root.trouble = Util.failureText(complaint.text, "The firmware update could not be started.")
+      if (code !== 0 && command[1] === "install") root.trouble = Util.failureText(complaint.text, "The firmware update did not start. Try again.")
     }
   }
 
@@ -83,16 +82,15 @@ Section {
       id: row
       required property var modelData
       readonly property bool installing: modelData.status === "installing"
-      Line {
+      ListRow {
         label: row.modelData.name
         detail: row.installing ? "Installing. Leave the computer on and plugged in."
           : row.modelData.status === "installed" ? "Installed " + row.modelData.version
           : row.modelData.current + " → " + row.modelData.version + (row.modelData.summary ? "\n" + row.modelData.summary : "")
         Button {
           visible: !row.installing && row.modelData.status !== "installed"
-          text: row.modelData.status === "failed" ? "Try Again" : row.modelData.needsReboot ? "Install…" : "Install"
+          text: row.modelData.status === "failed" ? "Try again" : row.modelData.needsReboot ? "Install…" : "Install"
           enabled: !root.busy
-          opacity: enabled ? 1 : 0.5
           bordered: true
           tabStop: true
           onClicked: {
@@ -102,7 +100,7 @@ Section {
         }
         Caption {
           visible: row.installing && row.modelData.progress > 0
-          text: row.modelData.progress + " %"
+          text: row.modelData.progress + "%"
         }
       }
       ProgressLine {
@@ -112,45 +110,30 @@ Section {
       }
     }
   }
-  Line {
+  ListRow {
     visible: root.restart
     label: "Restart to finish"
     detail: "The screen may stay dark for a few minutes."
     Button {
-      text: "Restart Now"
-      bordered: true
-      selected: true
+      text: "Restart now"
+      primary: true
       tabStop: true
       onClicked: Util.execArgv(["nova-system-reboot"])
     }
   }
   footer: Failure { text: root.error }
 
-  SettingsSheet {
+  Sheet {
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
+    title: root.asking ? "Install " + root.asking.name + " " + root.asking.version + "?" : ""
+    text: "Plug in the charger first. A restart finishes it, and the computer must not be turned off before it is through."
     opened: root.asking !== null
     onCanceled: root.asking = null
-    onOpenedChanged: if (opened) go.forceActiveFocus()
-    Text {
-      width: parent.width
-      text: root.asking ? "Install " + root.asking.name + " " + root.asking.version + "?" : ""
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.title
-    }
-    Caption {
-      width: parent.width
-      text: "Plug in the charger first. A restart finishes it, and the computer must not be turned off before it is through."
-    }
-    Row {
-      anchors.right: parent.right
-      spacing: Style.space(8)
-      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: root.asking = null }
-      Button { id: go; text: "Install"; bordered: true; selected: true; tabStop: true; onClicked: root.install(root.asking) }
-    }
+    onAccepted: root.install(root.asking)
+    actions: [
+      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: root.asking = null },
+      Button { text: "Install"; primary: true; tabStop: true; onClicked: root.install(root.asking) }
+    ]
   }
 }

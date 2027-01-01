@@ -179,6 +179,23 @@ says() { # status line...
   [ ! -e "$NOVA_UPDATE_UNFINISHED" ]
 }
 
+@test "nor is a server waited for where there is no way out" {
+  cut_off
+  stub ip ''
+  mv "$BIN/pacman" "$BIN/pacman.real"
+  stub pacman "[[ \$1 != -Sy* ]] || touch '$COMPUTER/asked'; exec $BIN/pacman.real \"\$@\""
+  update
+  [ "$(last .text)" = "2 packages updated." ]
+  [ ! -e "$COMPUTER/asked" ]
+}
+
+@test "what was downloaded is on the disk before anything is installed" {
+  stub sync 'echo "$*" >>"$COMPUTER/synced"; [[ -n $(pacman -Qq brushes 2>/dev/null) ]] || echo "before" >>"$COMPUTER/synced"'
+  says 0 ':: Retrieving packages...' 'checking keyring...' ':: Processing package changes...' 'upgrading linux-test...'
+  update
+  grep -A1 -xF -- "-f $(pacman-conf CacheDir | sed 's,/$,,')" "$COMPUTER/synced" | grep -qx before
+}
+
 @test "the kernel in the boot menu keeps its modules until the new one is there" {
   export NOVA_MODULES_DIR=$COMPUTER/root/usr/lib/modules
   local old=$NOVA_MODULES_DIR/7.4.0
@@ -204,6 +221,19 @@ says() { # status line...
   [ "$(last .phase)" = done ]
   [ ! -e "$old" ]
   [ ! -e "$NOVA_MODULES_DIR/.held" ]
+}
+
+@test "the snapshot taken after an update has none that was cut off in it" {
+  says 0 ':: Processing package changes...' 'upgrading linux-test...' ':: Running post-transaction hooks...' \
+    '(1/2) Updating linux initcpios...' '(2/2) Performing snapper post snapshots for the following configurations...' '==> root: 42'
+  stub pacman "[[ \$1 == -Syu ]] || exec $BIN/pacman.real \"\$@\"
+    while IFS= read -r line; do
+      echo \"\$line\"; sleep 0.5
+      echo \"\$line \$(cat '$NOVA_UPDATE_UNFINISHED')\" >>'$COMPUTER/seen'
+    done <'$COMPUTER/says'"
+  update
+  grep -qx '(1/2) Updating linux initcpios... linux-test' "$COMPUTER/seen"
+  grep -qx '(2/2) Performing snapper post snapshots.* ' "$COMPUTER/seen"
 }
 
 @test "a new kernel's modules are on the disk before it is in the boot menu" {
@@ -267,6 +297,24 @@ says() { # status line...
   [ "$(installed painter)" = 1:1.1-2 ]
 }
 
+@test "a package list that the power cut short is fetched anew, and nothing installed without it" {
+  cut_off
+  local size list=$COMPUTER/db/sync/cachyos.db
+  cp "$list" "$COMPUTER/whole"
+  mv "$COMPUTER/repos/cachyos" "$COMPUTER/away"
+  for size in 0 200 -40; do
+    head -c "$size" "$COMPUTER/whole" >"$list"
+    fails update
+    [ "$(last .text)" = "The download stopped. Check the connection, then try again." ]
+    [ -s "$NOVA_UPDATE_UNFINISHED" ]
+  done
+  mv "$COMPUTER/away" "$COMPUTER/repos/cachyos"
+  update
+  [ "$(last .phase)" = done ]
+  [ -s "$COMPUTER/root/usr/share/painter.bin" ]
+  pacman -Qkq
+}
+
 @test "a hook that fails after the upgrade: its name, and how to go back" {
   stub limine-snapper-sync ''
   says 0 'Packages (2) a-1-1  b-1-1' 'Total Download Size:   8.00 MiB' ':: Retrieving packages...' \
@@ -307,7 +355,7 @@ says() { # status line...
     "error: failed retrieving file 'a-1-1-any.pkg.tar.zst' from mirror.example.org : Failure writing output to destination, passed 16384 returned 0" \
     'error: failed to commit transaction (failed to retrieve some files)'
   fails update
-  [ "$(last .text)" = "There is not enough space on the disk. Make room, then try again." ]
+  [ "$(last .text)" = "There is not enough space on the disk. Free some, then try again." ]
 }
 
 @test "a packager's key that is not known yet: the keyrings first, then once more" {

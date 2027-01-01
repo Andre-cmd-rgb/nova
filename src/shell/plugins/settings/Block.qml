@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 
 // A row of a Section that is not a label and a control: what goes across the
-// whole of it, one piece under another, padded as a Line is. <joined> leaves
+// whole of it, one piece under another, padded as a ListRow is. <joined> leaves
 // out the hairline that would part it from the row before.
 Item {
   id: block

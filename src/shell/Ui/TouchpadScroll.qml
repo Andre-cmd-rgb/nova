@@ -1,6 +1,7 @@
 import QtQuick
 
-// A touchpad scrolls <flickable> as GTK does: the delta times the view's size
+// What everything that scrolls has: the bar at its edge (ScrollThumb), and a
+// touchpad that scrolls <flickable> as GTK does, the delta times the view's size
 // to the power 2/3 over 10, gliding on from the lift and stopping at the ends.
 // Qt moves a view by the bare delta, a crawl under Nova's touchpad factor, and
 // stops dead. A mouse wheel's notch is left to Qt.
@@ -116,6 +117,8 @@ MouseArea {
   onWheel: function (wheel) {
     wheel.accepted = root.take(wheel.pixelDelta.x, wheel.pixelDelta.y, wheel.phase, Date.now())
   }
+
+  ScrollThumb { view: root.across ? null : root.flickable }
 
   // Without phases, no event for this long is a lift.
   Timer {

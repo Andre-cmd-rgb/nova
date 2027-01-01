@@ -52,7 +52,7 @@ ShellRoot {
     asked(raw, surface => waiter.when(() => !card.held, "the question is let go", () => then(surface)))
   }
 
-  readonly property var background: ({ title: "Set as Background", text: "Photos asks.", accept: "Set Background", grants: true })
+  readonly property var background: ({ title: "Set as wallpaper", text: "Photos asks.", accept: "Set wallpaper", grants: true })
   readonly property var pair: ({ title: "Pair", code: "123456", accept: "Pair" })
   readonly property var signIn: ({ title: "Sign in", accept: "Print", fields: [{ id: "user", label: "User", value: "" }, { id: "password", label: "Password", secret: true }] })
   readonly property var share: ({ title: "Share", accept: "Share", grants: true, toggles: [{ id: "again", label: "Again" }],
@@ -66,7 +66,7 @@ ShellRoot {
       waiter.when(() => card.held && card.drawn, "it is drawn", () => {
         press(Qt.Key_Right, Qt.Key_Tab, Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter)
         check(heard.length === 0, "the keys an app foresaw answer nothing")
-        check(surface.cancelButton.selected && !surface.acceptButton.selected, "Cancel is the one Return gives")
+        check(surface.cancelButton.primary && !surface.acceptButton.primary, "Cancel is the one Return gives")
         clicked(surface, Date.now())
       })
     })
@@ -144,7 +144,7 @@ ShellRoot {
 
   // The compositor closes a window whose screen goes, as this does.
   function unplugged() {
-    open({ title: "Unlock", fields: [{ id: "p", label: "Passphrase", secret: true }] }, surface => {
+    open({ title: "Unlock", fields: [{ id: "p", label: "Password", secret: true }] }, surface => {
       press("o", "n")
       surface.contentItem.Window.window.close()
       check(!surface.visible && card.ask !== null, "its screen unplugged, the card's window is gone, and the question is not")
@@ -182,11 +182,18 @@ ShellRoot {
 
   function list() {
     open(share, surface => {
+      const line = surface.choices.itemAtIndex(1)
+      const row = Array.from(line.children).find(child => child.hasCursor !== undefined)
+      input.mouseMove(line, 100, 10)
+      check(!row.hasCursor, "a pointer at rest where the list came up lights nothing of it")
+      input.mouseMove(line, 104, 10)
+      check(row.hasCursor && row.edgeState === "" && !row.current, "one that moves does, with no edge, which would look picked")
       check(card.chosenId === "" && !surface.acceptButton.enabled && surface.cancelButton.activeFocus, "nothing of a list for an app is picked at first: there is Cancel alone")
       input.keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
-      check(!surface.cancelButton.activeFocus && surface.cancelButton.selected && !surface.acceptButton.selected, "nor does its answer look picked from the switch")
+      check(!surface.cancelButton.activeFocus && surface.cancelButton.primary && !surface.acceptButton.primary, "nor does its answer look picked from the switch")
       press(Qt.Key_Down)
       check(card.chosenId === "a" && surface.acceptButton.activeFocus, "the first is picked, and Return gives it")
+      check(!row.hasCursor, "the pointer's light goes as the keys take over")
       press(Qt.Key_Down, Qt.Key_Down, Qt.Key_Down, Qt.Key_Up)
       check(card.chosenId === "b", "the arrows go down the list, stop at its end, and come back")
       press(Qt.Key_Left)

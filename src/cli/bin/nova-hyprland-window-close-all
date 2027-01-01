@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Close all open windows
+# nova:summary=Close all windows
 
 set -euo pipefail
 

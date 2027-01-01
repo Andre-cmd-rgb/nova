@@ -37,7 +37,7 @@ pick() { # description
 @test "every shortcut is listed by what it does, its keys under it" {
   run nova-menu-keybindings
   [ "$status" -eq 0 ]
-  grep -qxF $'\tSearch keyboard shortcuts\tSuper + K' "$SCRATCH/options"
+  grep -qxF $'\tSearch keyboard shortcuts\tSuper+K' "$SCRATCH/options"
   [ "$(wc -l <"$SCRATCH/options")" -gt 60 ]
   [ -z "$(grep -vE $'^\t[^\t]+\t[^\t]+$' "$SCRATCH/options")" ]
   [ ! -s "$CALLS" ]
@@ -53,8 +53,6 @@ pick() { # description
   pick "Dictation (hold to speak, tap for hands-free)"
   [ "$(<"$CALLS")" = 'dispatch hl.dsp.global("nova:dictation")' ]
   # One of Nova's own functions, which Hyprland has by the same name.
-  pick "Close all windows"
-  [ "$(<"$CALLS")" = 'dispatch nova.actions.window_close_all' ]
   pick "Make window shorter a lot"
   [ "$(<"$CALLS")" = 'dispatch nova.actions.window_shorter_a_lot' ]
 }

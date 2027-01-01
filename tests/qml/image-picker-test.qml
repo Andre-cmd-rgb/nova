@@ -136,6 +136,7 @@ ShellRoot {
   function choose() {
     picker.step(1)
     check(picker.picture.caption === "One", "a step is the next picture")
+    check(items(open().contentItem).filter(item => item.Accessible.focused).map(item => item.Accessible.name).join() === "One", "which a screen reader is told")
     picker.step(-3)
     check(picker.picture.caption === "A", "a long step stops at the end")
     picker.step(-1)

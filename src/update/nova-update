@@ -25,7 +25,7 @@ bar() { # percent text
   printf -v full '%*s' "$filled" ''
   printf -v rest '%*s' $((24 - filled)) ''
   ((${#text} <= width - 34)) || text=${text:0:width > 40 ? width - 35 : 5}…
-  printf '\r\e[K  %s%s%s%s%s %3d %%  %s' "$accent" "${full// /━}" "$off$dim" "${rest// /━}" "$off" "$1" "$text"
+  printf '\r\e[K  %s%s%s%s%s %3d%%  %s' "$accent" "${full// /━}" "$off$dim" "${rest// /━}" "$off" "$1" "$text"
 }
 clear_line() { ! $live || printf '\r\e[K'; }
 

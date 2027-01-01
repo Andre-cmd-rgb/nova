@@ -3,6 +3,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "lib"
 import "plugins/services/nightlight" as NightLight
 
 // The night light's schedule in the shell: set hours that hold now turn it
@@ -87,34 +88,7 @@ ShellRoot {
     Qt.quit()
   }
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 100
-    waiter.restart()
-  }
-
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(what, false, true)
-        test.finish()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 5 }
 
   // No switch runs, nor waits for the one running: none more comes until
   // something asks.
@@ -128,11 +102,11 @@ ShellRoot {
   // (Qt.callLater), and this is asked after it.
   // <keeps>, where given, is the turn kept that the step checks.
   function switched(count, what, then, keeps) {
-    Qt.callLater(() => when(() => made().length >= count && quiet(first) && (keeps === undefined || kept() === keeps), what, then))
+    Qt.callLater(() => waiter.when(() => made().length >= count && quiet(first) && (keeps === undefined || kept() === keeps), what, then))
   }
 
   function step1() {
-    when(() => made().length >= 1 && quiet(first) && kept() !== "", "hours that hold now: on", () => {
+    waiter.when(() => made().length >= 1 && quiet(first) && kept() !== "", "hours that hold now: on", () => {
       check("hours that hold now: on", made(), ["on"])
       check("the turn made is kept for the session, by its day", /^on \d{4}-\d\d-\d\d$/.test(kept()), true)
       const ahead = (first.nextTurn - Date.now()) / 60000
@@ -178,7 +152,7 @@ ShellRoot {
         check("on again: its turn, though the night is on already", made().slice(8), ["on"])
         // The turn kept before the shell goes, as it is when one is
         // started again.
-        when(() => kept() === first.made, "  its turn kept", () => {
+        waiter.when(() => kept() === first.made, "  its turn kept", () => {
           first.destroy()
           // Gone at the end of the turn.
           Qt.callLater(restarted)
@@ -191,7 +165,7 @@ ShellRoot {
   // next turn, which it does as it follows the schedule after the read.
   function restarted() {
     second = service.createObject(stage, { shell: fakeShell })
-    when(() => second.nextTurn > 0 && quiet(second), "a shell started again reads the turn kept", () => {
+    waiter.when(() => second.nextTurn > 0 && quiet(second), "a shell started again reads the turn kept", () => {
       check("a shell started again makes no turn made already", made().length, 9)
       // Tromsø at midwinter: no sunrise in the days ahead.
       second.place = { latitude: 69.65, longitude: 18.96 }

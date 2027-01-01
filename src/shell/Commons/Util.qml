@@ -154,11 +154,6 @@ QtObject {
     return !/^\s*image:/i.test(String(source || ""))
   }
 
-  // <text> quoted for bash.
-  function shellQuote(text) {
-    return "'" + String(text || "").replace(/'/g, "'\\''") + "'"
-  }
-
   // UTF-8 text in base64, or "" for anything else. Qt.atob warns when it is
   // given a string.
   function decodeBase64(encoded) {
@@ -178,7 +173,8 @@ QtObject {
 
   // What a command said on stderr as it failed, for a page: its last line,
   // without the names of Nova's programs before it, as a sentence; <otherwise>
-  // when it said nothing. pkexec's refusal is the page's own words, and why.
+  // when it said nothing. pkexec's refusal is the page's own words (their first
+  // sentence), and why.
   function failureText(said, otherwise) {
     const text = String(said || "")
     const refused = /^Error executing command as another user: (.*)$/m.exec(text)
@@ -186,7 +182,7 @@ QtObject {
       const why = refused[1].trim().replace(/[.!]$/, "")
       if (why === "Request dismissed") return otherwise
       const reason = why === "Not authorized" ? "the password was not accepted" : why.charAt(0).toLowerCase() + why.slice(1)
-      const own = String(otherwise || "").replace(/[.!?]$/, "")
+      const own = String(otherwise || "").replace(/[.!?]( .*)?$/, "")
       return own === "" ? reason.charAt(0).toUpperCase() + reason.slice(1) + "." : own + ": " + reason + "."
     }
     const nova = /^nova(-[a-z0-9-]+| [a-z]+):( |$)/

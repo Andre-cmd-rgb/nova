@@ -54,7 +54,7 @@ ShellRoot {
     const modes = [{ width: 2560, height: 1440, refresh: 120, mode: "2560x1440@120.00" }, { width: 2560, height: 1440, refresh: 59.95, mode: "2560x1440@59.95" }]
     return Object.assign({
       displays: [
-        { name: "eDP-1", label: "Built-in Display", internal: true, enabled: true, focused: true, x: 0, y: 0, width: 3840, height: 2400, refresh: 60, scale: 2, transform: 0,
+        { name: "eDP-1", label: "Built-in display", internal: true, enabled: true, focused: true, x: 0, y: 0, width: 3840, height: 2400, refresh: 60, scale: 2, transform: 0,
           logicalWidth: 1920, logicalHeight: 1200, mirrorOf: "", saved: false, modes: [{ width: 3840, height: 2400, refresh: 60, mode: "3840x2400@60.00" }], scales: [1, 1.6, 2] },
         { name: "DP-2", label: "Dell Inc. DELL U2724D", internal: false, enabled: true, focused: false, x: dellX === undefined ? 1920 : dellX, y: 0, width: 2560, height: 1440, refresh: 59.95,
           scale: 1, transform: 0, logicalWidth: 2560, logicalHeight: 1440, mirrorOf: "", saved: true, modes: modes, scales: [1, 1.25] }
@@ -162,7 +162,7 @@ ShellRoot {
     control("Refresh rate").changed("2560x1440@120.00")
     control("Rotation").changed("90")
     row("Use this display").clicked()
-    button("Restore Defaults").clicked()
+    button("Restore defaults").clicked()
     same(sent, ["set DP-2 mode 2560x1440@120.00", "set DP-2 rotate 90", "set DP-2 off", "reset DP-2"], "a rate, a turn and off are not kept yet")
 
     const able = listing()
@@ -181,8 +181,8 @@ ShellRoot {
     sent = []
     same(asked(), false, "nothing is asked while nothing waits")
     view.info = listing({ pending: { until: Date.now() / 1000 + 12 } })
-    same([asked(), button("Go Back").activeFocus], [true, true], "a change that waits is asked about, with the safe answer under the keys")
-    same(all(stage, item => /^Going back in 1[12] seconds\.$/.test(String(item.text))).length, 1, "with the time left")
+    same([asked(), button("Go back").activeFocus], [true, true], "a change that waits is asked about, with the safe answer under the keys")
+    same(all(stage, item => item.lineCount > 0 && /^Going back in 1[12] seconds\.$/.test(item.text)).length, 1, "with the time left")
     hand.keyClick(Qt.Key_Escape)
     button("Keep").clicked()
     same(sent, ["revert", "keep"], "Escape goes back, Keep keeps")
@@ -197,7 +197,7 @@ ShellRoot {
   function clash() {
     rereads = 0
     view.info = listing({}, 0)
-    same([box("DP-2"), all(view, item => item.text === "Reading the displays…")[0].visible], [null, true], "one listed over the other is not drawn")
+    same([box("DP-2"), all(view, item => item.text === "Loading the displays…")[0].visible], [null, true], "one listed over the other is not drawn")
     waiter.when(() => rereads === 1, "they are read again", () => {
       view.info = listing()
       same(box("DP-2") !== null, true, "and drawn once they read right")

@@ -5,10 +5,10 @@ import qs.Commons as Commons
 import qs.Ui
 import "PrintersModel.js" as Model
 
-// Add Printer: the printers on the network and plugged in, then a name and a
+// Add printer: the printers on the network and plugged in, then a name and a
 // driver for the one chosen, the one CUPS recommends unless another is
 // picked.
-SettingsSheet {
+Sheet {
   id: sheet
 
   // The ones there are already.
@@ -73,7 +73,9 @@ SettingsSheet {
     }
   }
 
+  title: device ? "Add “" + (device.info || device.uri) + "”" : "Add printer"
   onCanceled: opened = false
+  onAccepted: add()
 
   Process {
     id: discover
@@ -83,7 +85,7 @@ SettingsSheet {
     onExited: code => {
       sheet.devices = sheet.parsed(discovered.text, "devices")
       sheet.searched = true
-      if (code !== 0) sheet.failure = Util.failureText(discoverErrors.text, "Could not look for printers.")
+      if (code !== 0) sheet.failure = Util.failureText(discoverErrors.text, "Could not look for printers. Close this and try again.")
     }
   }
 
@@ -100,7 +102,7 @@ SettingsSheet {
       }
       sheet.looksForDriver = false
       if (!sheet.driver) sheet.driver = Model.recommended(device, sheet.parsed(fitting.text, "drivers"))
-      if (code !== 0) sheet.failure = Util.failureText(fittingErrors.text, "Could not look for a driver.")
+      if (code !== 0) sheet.failure = Util.failureText(fittingErrors.text, "Could not look for a driver. Choose one from the list.")
     }
   }
 
@@ -112,31 +114,20 @@ SettingsSheet {
     stderr: StdioCollector { id: everyErrors }
     onExited: code => {
       sheet.drivers = sheet.parsed(every.text, "drivers").map(one => ({ value: one.id, name: one.name }))
-      failure = code === 0 ? "No drivers found" : Util.failureText(everyErrors.text, "Could not list the drivers.")
+      failure = code === 0 ? "No drivers found" : Util.failureText(everyErrors.text, "Could not list the drivers. Close this and try again.")
     }
   }
 
   PickSheet {
     id: driverSheet
     parent: sheet.parent
-    anchors.fill: parent
     z: sheet.z + 1
-    title: "Choose a Driver"
+    title: "Choose a driver"
     choices: sheet.drivers
     emptyText: everyDriver.running ? "Loading drivers…" : everyDriver.failure
     nothingText: "No drivers found"
     match: (choices, typed) => Model.matchingDrivers(choices, typed, 200)
     onPicked: value => sheet.driver = { id: value, name: sheet.drivers.find(one => one.value === value).name }
-  }
-
-  Text {
-    width: parent.width
-    text: sheet.device ? "Add “" + (sheet.device.info || sheet.device.uri) + "”" : "Add Printer"
-    textFormat: Text.PlainText
-    elide: Text.ElideRight
-    color: Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.title
   }
 
   ListView {
@@ -147,6 +138,7 @@ SettingsSheet {
     activeFocusOnTab: true
     clip: true
     boundsBehavior: Flickable.StopAtBounds
+    TouchpadScroll { flickable: list }
     model: sheet.fresh
     Keys.onReturnPressed: if (currentIndex >= 0) sheet.choose(sheet.fresh[currentIndex])
     Keys.onEnterPressed: if (currentIndex >= 0) sheet.choose(sheet.fresh[currentIndex])
@@ -167,7 +159,7 @@ SettingsSheet {
       Column {
         id: about
         anchors.verticalCenter: parent.verticalCenter
-        x: Style.space(10)
+        x: Style.spacing.rowPaddingX
         width: parent.width - 2 * x
         spacing: Style.space(2)
         Text {
@@ -189,25 +181,25 @@ SettingsSheet {
       }
     }
 
-    Caption {
-      anchors.centerIn: parent
+    EmptyState {
+      parent: list
       visible: list.count === 0
-      text: sheet.searched ? "No printers found" : "Looking for printers…"
+      glyph: "\u{F042A}"
+      title: sheet.searched ? "No printers found" : "Looking for printers…"
     }
   }
 
   Section {
     visible: sheet.device !== null
 
-    Line {
+    ListRow {
       label: "Name"
       TextField {
         id: nameField
         width: Style.space(220)
-        onAccepted: sheet.add()
       }
     }
-    Line {
+    ListRow {
       objectName: "driver"
       label: "Driver"
       detail: sheet.driver ? sheet.driver.name : sheet.looksForDriver ? "Looking for a driver…" : "No driver found"
@@ -225,35 +217,25 @@ SettingsSheet {
     footer: Caption {
       width: parent.width
       visible: nameField.text !== "" && !Model.validName(nameField.text)
-      text: "A name has no spaces, slashes or number signs."
+      text: "A name cannot have spaces, slashes or number signs."
       color: Commons.Color.urgent
     }
   }
 
   Failure { text: sheet.failure }
 
-  Row {
-    anchors.right: parent.right
-    spacing: Style.space(8)
-    Button {
-      text: "Back"
-      visible: sheet.device !== null
-      bordered: true
-      tabStop: true
-      onClicked: {
-        sheet.device = null
-        list.forceActiveFocus()
-      }
-    }
-    Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: sheet.opened = false }
-    Button {
-      text: "Add"
-      visible: sheet.device !== null
-      bordered: true
-      tabStop: true
-      enabled: sheet.ready
-      opacity: enabled ? 1 : 0.5
-      onClicked: sheet.add()
+  aside: Button {
+    text: "Back"
+    visible: sheet.device !== null
+    bordered: true
+    tabStop: true
+    onClicked: {
+      sheet.device = null
+      list.forceActiveFocus()
     }
   }
+  actions: [
+    Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: sheet.opened = false },
+    Button { text: "Add"; visible: sheet.device !== null; primary: true; tabStop: true; enabled: sheet.ready; onClicked: sheet.add() }
+  ]
 }

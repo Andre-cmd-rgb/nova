@@ -11,6 +11,7 @@ setup() {
   mkdir -p "$HOME" "$SCRATCH/bin"
   printf '#!/bin/bash\necho "$*" >>"$CALLS"\necho "${SHELL_ANSWER:-ok}"\n' >"$SCRATCH/bin/nova-shell"
   printf '#!/bin/bash\n' >"$SCRATCH/bin/sleep"
+  printf '#!/bin/bash\necho "${WAYLAND_DISPLAY-none} ${DISPLAY-none}" >>"$SCRATCH/bookmarks"; exit 1\n' >"$SCRATCH/bin/xdg-user-dirs-gtk-update"
   chmod +x "$SCRATCH"/bin/*
   export PATH="$SCRATCH/bin:$PATH"
 }
@@ -32,10 +33,19 @@ welcome() { "$REPO_ROOT/src/cli/bin/nova-welcome" "$@"; }
   [ "$(wc -l <"$CALLS")" -eq 2 ]
 }
 
+# Without a display, or it would ask about folders in another language.
+@test "the first login gives Files its folders at the side, and no login after it does" {
+  export WAYLAND_DISPLAY=wayland-1 DISPLAY=:1
+  welcome first
+  welcome first
+  welcome
+  [ "$(cat "$SCRATCH/bookmarks")" = "none none" ]
+}
+
 @test "a welcome that could not be shown is shown at the next login" {
   SHELL_ANSWER=unknown run welcome first
   [ "$status" -eq 1 ]
-  [ "$output" = "nova-welcome: could not open the welcome; is the shell running?" ]
+  [ "$output" = "nova-welcome: could not open the welcome; run nova restart shell, and try again" ]
   : >"$CALLS"
   run welcome first
   [ "$status" -eq 0 ]

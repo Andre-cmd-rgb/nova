@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Update Flathub's apps by themselves once a day, or not
+# nova:summary=Turn the daily update of Flathub's apps on or off
 # nova:args=[on | off | --run]
 # nova:examples=nova apps autoupdate | nova apps autoupdate on
 

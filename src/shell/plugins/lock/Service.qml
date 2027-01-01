@@ -45,6 +45,8 @@ Item {
 
   function lock() {
     if (locked && !leaving) {
+      // What was typed before it was asked for opens it no more.
+      if (password.checking) password.clear()
       doubt(true)
       return true
     }
@@ -64,6 +66,14 @@ Item {
     return true
   }
 
+  // Before a sleep. The password typed just before the lid shut, or the finger
+  // still on the power button, would have whoever wakes the computer find the
+  // desktop.
+  function lockForSleep() {
+    finger.rest()
+    return lock()
+  }
+
   function hold() {
     session.locked = true
     if (!session.locked) {
@@ -79,6 +89,7 @@ Item {
   function unlock() {
     if (!locked || leaving) return
     const unseen = darkened
+    picture = surfaces.length > 0 && !unseen ? surfaces[0].picture : ""
     leaving = true
     light()
     dark.stop()
@@ -136,6 +147,7 @@ Item {
 
     WlSessionLockSurface {
       id: surface
+      contentItem { x: Commons.Style.nudge; y: Commons.Style.nudge }
       color: "black"
 
       Component.onCompleted: service.surfaces = service.surfaces.concat([surface])
@@ -148,7 +160,11 @@ Item {
         function onDarkenedChanged() { surface.darkened = service.darkened }
       }
 
+      // The picture on it, "" without one.
+      readonly property alias picture: view.found
+
       LockView {
+        id: view
         anchors.fill: parent
         backdrop: service.backdrop
         name: service.person
@@ -186,6 +202,37 @@ Item {
       }
     }
   }
+
+  // The lock's picture once more, under it while it leaves. Hyprland fades a
+  // layer out as it goes, and would cut from the lock itself to the windows.
+  // Its file is kept here, as the lock's surfaces go before the layer does.
+  property string picture: ""
+  Variants {
+    id: afterimage
+    model: service.leaving && service.picture !== "" ? Quickshell.screens : []
+
+    PanelWindow {
+      required property var modelData
+
+      screen: modelData
+      color: "transparent"
+      anchors { left: true; right: true; top: true; bottom: true }
+      exclusionMode: ExclusionMode.Ignore
+      mask: Region {}
+      WlrLayershell.namespace: "nova-lock-afterimage"
+      WlrLayershell.layer: WlrLayer.Overlay
+      WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+      Image {
+        anchors.fill: parent
+        // picture-paths: nova-theme's backdrop, as LockView's
+        source: Commons.Util.fileUrl(service.picture)
+        fillMode: Image.PreserveAspectCrop
+        cache: false
+      }
+    }
+  }
+  readonly property alias afterimages: afterimage.instances
 
   // What a volume or brightness key set, as the on-screen display is under the
   // lock. A level alone: no program's words come up over it.
@@ -302,6 +349,7 @@ Item {
   // Any key, click or move under the lock: the screens come on, and the time
   // until they go dark starts again.
   function stir() {
+    asleep = false
     if (!locked || leaving) return
     light()
     dark.restart()
@@ -346,10 +394,38 @@ Item {
     onIsIdleChanged: if (!isIdle) service.stir()
   }
 
+  // Dark on battery, the computer goes to sleep. What is at work keeps it
+  // awake, and is asked again once the same time has passed.
+  readonly property int sleepAfter: darkened ? Math.min(IdleTimes.sleep(config.idle, onBattery), 2000000) * 1000 : 0
+  onSleepAfterChanged: if (!sleepAfter) sleeper.running = false
+
+  Timer {
+    interval: Math.max(1, service.sleepAfter)
+    running: service.sleepAfter > 0
+    repeat: true
+    onTriggered: {
+      service.note("unused")
+      service.asleep = true
+      sleeper.running = true
+    }
+  }
+
+  property bool asleep: false
+  Process {
+    id: sleeper
+    command: ["nova-system-sleep", "unused"]
+    stdout: StdioCollector {
+      onStreamFinished: if (text.trim()) service.note("kept-awake: " + text.trim().split("\n").join(", "))
+    }
+    onExited: code => { if (code) service.asleep = false }
+  }
+
   // The time a sleep took does not count, and the reader is back.
   Connections {
     target: Commons.Wake
     function onWoke() {
+      // No key may come with the wake: a power button's wakes and no more.
+      if (service.asleep) service.stir()
       if (dark.running) dark.restart()
       finger.woke()
     }
@@ -414,7 +490,7 @@ Item {
       if (passwordPam.start()) return
       // Nova's own file is gone: the system's rules still open the lock.
       passwordPam.config = "system-auth"
-      if (!passwordPam.start()) refuse("Could not check the password")
+      if (!passwordPam.start()) refuse("Could not check the password. Try again.")
     }
 
     function heard() {
@@ -451,8 +527,8 @@ Item {
     function reason(result) {
       const words = said.filter(line => line !== "").join(" ")
       const minutes = /\(\D*(\d+)\D*\)/.exec(words)
-      if (minutes) return `Too many tries. Try again in ${minutes[1]} ${minutes[1] === "1" ? "minute" : "minutes"}`
-      return words || (result === PamResult.Error ? "Could not check the password" : "Wrong password")
+      if (minutes) return `Too many tries. Try again in ${minutes[1]} ${minutes[1] === "1" ? "minute" : "minutes"}.`
+      return words || (result === PamResult.Error ? "Could not check the password. Try again." : "Wrong password")
     }
   }
 
@@ -473,7 +549,7 @@ Item {
     interval: 45000
     onTriggered: {
       passwordPam.abort()
-      password.refuse("Could not check the password")
+      password.refuse("Could not check the password. Try again.")
     }
   }
 
@@ -497,13 +573,19 @@ Item {
     }
 
     function start() {
-      if (session.secure && !service.leaving && !spent && !fingerPam.active && fingerRules.loaded) fingerPam.start()
+      if (session.secure && !service.leaving && !spent && !resting.running && !fingerPam.active && fingerRules.loaded) fingerPam.start()
     }
 
     function stop() {
       retry.stop()
       fingerPam.abort()
       listening = false
+    }
+
+    // Until the wake, or until no sleep came.
+    function rest() {
+      stop()
+      resting.restart()
     }
 
     function again() {
@@ -514,6 +596,7 @@ Item {
 
     function woke() {
       justWoke.restart()
+      resting.stop()
       retry.stop()
       tries = 0
       start()
@@ -526,7 +609,7 @@ Item {
         tries = 0
         return
       }
-      password.failure = /failed to match/i.test(fingerPam.message) ? "Fingerprint not recognised" : fingerPam.message.trim()
+      password.failure = /failed to match/i.test(fingerPam.message) ? "Fingerprint not recognized. Try again, or use the password." : fingerPam.message.trim()
       service.stir()
     }
 
@@ -534,7 +617,7 @@ Item {
       listening = false
       if (result === PamResult.MaxTries) {
         spent = true
-        password.failure = "Too many tries. Use the password"
+        password.failure = "Too many tries. Use the password."
       } else if ((listened || justWoke.running) && tries < 8) {
         retry.interval = 250 * Math.pow(2, tries)
         tries += 1
@@ -569,6 +652,12 @@ Item {
   Timer {
     id: justWoke
     interval: 5000
+  }
+
+  Timer {
+    id: resting
+    interval: 5000
+    onTriggered: finger.start()
   }
 
   // ---------------------------------------------------------------- who goes by the lock
@@ -626,6 +715,7 @@ Item {
     active: service.previewing
 
     PanelWindow {
+      contentItem { x: Commons.Style.nudge; y: Commons.Style.nudge }
       color: "black"
       anchors { top: true; right: true; bottom: true; left: true }
       exclusionMode: ExclusionMode.Ignore
@@ -656,7 +746,7 @@ Item {
 
     function lock(): string { return service.lock() ? "ok" : "failed" }
     // What nova-sessiond's helpers call before a sleep.
-    function now(): string { return service.lock() ? "ok" : "failed" }
+    function now(): string { return service.lockForSleep() ? "ok" : "failed" }
 
     function state(): string {
       return service.secure ? "secure" : service.sessionOpen ? "unlocked" : "starting"

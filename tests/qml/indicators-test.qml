@@ -1,6 +1,9 @@
+// stub: bin/nova-battery-limit nova-battery-limit
 import QtQuick
 import Quickshell
+import "lib"
 import "plugins/bar/widgets"
+import qs.Commons
 
 // The four switches beside the clock, on a fake bar whose services are plain
 // objects: a click turns one on and lights it, another turns it off, and one
@@ -27,22 +30,10 @@ ShellRoot {
     "nova.indicators": recorder, "nova.nightlight": nightLight, "nova.notifications": notifications, "nova.idle": idle
   })
 
-  property QtObject fakeBar: QtObject {
-    readonly property int thickness: 30
-    readonly property string fontFamily: "monospace"
-    readonly property color textColour: "white"
-    readonly property color urgent: "red"
-    readonly property bool textFades: false
-    property QtObject tip: QtObject {
-      function ask(button, text) {}
-      function withdraw(button) {}
-    }
-    property var shell: ({ serviceFor: id => test.services[id] ?? null })
-    function listButton(button, on) {}
+  property FakeBar fakeBar: FakeBar {
+    services: test.services
     property bool pointed: false
-    property var ran: []
     function peeks(widget) { return pointed }
-    function run(command) { ran = ran.concat([command]) }
   }
 
   property Item widget: Indicators {
@@ -83,7 +74,7 @@ ShellRoot {
     same([lit(), there()], [[], 4], "the pointer on the bar's centre shows them")
     light("Caffeine").click(Qt.LeftButton)
     light("Night light").click(Qt.LeftButton)
-    light("Do not disturb").click(Qt.LeftButton)
+    light("Do Not Disturb").click(Qt.LeftButton)
     light("Screen recording").click(Qt.LeftButton)
     same([fakeBar.ran, nightLight.enabled, notifications.doNotDisturb], [["nova-caffeine toggle", "nova-capture-screenrecording"], true, true],
       "a click turns each on")
@@ -92,9 +83,14 @@ ShellRoot {
     recorder.found = true
     fakeBar.pointed = false
     same([lit(), there(), widget.leastWidth], [["Screen recording", "Night light", "Caffeine"], 3, 3 * slot], "those that are on stay lit, and keep their room")
-    same([light("Caffeine").behind, light("Night light").behind, light("Screen recording").behind, light("Do not disturb").behind], [0, 1, 2, 3],
+    same([light("Caffeine").behind, light("Night light").behind, light("Screen recording").behind, light("Do Not Disturb").behind], [0, 1, 2, 3],
       "side by side by the clock")
     same(light("Caffeine").Accessible.checked, true, "and say so to a screen reader")
+    Charge.device = null
+    const desk = light("Caffeine").tip
+    Charge.device = { isPresent: true }
+    same([desk, light("Caffeine").tip], ["Caffeine on: the screen stays on", "Caffeine on: the screen stays on, and a closed lid locks it"],
+      "Caffeine says what a laptop's closed lid does")
     same(widget.vital, true, "a recording's light is one of the last to go from a bar with no room")
     light("Night light").click(Qt.LeftButton)
     light("Screen recording").click(Qt.LeftButton)

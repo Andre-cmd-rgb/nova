@@ -2,6 +2,8 @@
 Description=Say what the snapshots in the boot menu have to tell
 ConditionPathExists=/usr/bin/limine-snapper-sync
 PartOf=nova-session.target
+# What it says waits for the shell there.
+After=nova-notification-name.service
 
 [Service]
 # The session does not wait for it: it waits for the shell.

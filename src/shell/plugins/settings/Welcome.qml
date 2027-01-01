@@ -134,7 +134,7 @@ Item {
       if (name !== root.theme) {
         if (!resting.running) root.setTheme()
       } else if (code !== 0) {
-        root.failure = Util.failureText(settingSaid.text, "Could not change the look.")
+        root.failure = Util.failureText(settingSaid.text, "Could not change the look. Try again.")
         reading.running = true
       }
     }
@@ -150,7 +150,7 @@ Item {
           root.themes = look.themes || []
           if (!setting.running && !resting.running) root.theme = look.theme
         } catch (e) {
-          root.failure = "Could not read the themes."
+          root.failure = "The looks could not be read. Choose one in Settings later."
         }
       }
     }
@@ -197,6 +197,7 @@ Item {
 
   FloatingWindow {
     id: window
+    contentItem { x: Style.nudge; y: Style.nudge }
     title: "Welcome to Nova"
     visible: false
     color: Commons.Color.background
@@ -334,8 +335,7 @@ Item {
           x: pageLoader.x + pageLoader.width - width
           anchors.verticalCenter: parent.verticalCenter
           text: root.last ? "Done" : "Continue"
-          bordered: true
-          selected: true
+          primary: true
           tabStop: true
           onClicked: root.go(1)
         }
@@ -415,7 +415,7 @@ Item {
         width: parent.width
         Repeater {
           model: Model.keys
-          delegate: Line {
+          delegate: ListRow {
             id: row
             required property var modelData
             readonly property bool tried: root.tried[modelData.id] === true
@@ -437,7 +437,7 @@ Item {
                 height: width
                 text: row.tried ? "󰗠" : "󰄰"
                 fontSize: Style.font.iconLarge
-                color: row.tried ? Commons.Color.accent : Qt.alpha(Commons.Color.foreground, 0.25)
+                color: row.tried ? Commons.Color.accent : Commons.Color.mutedText
                 Behavior on color { ColorAnimation { duration: Style.motion.quick } }
               }
             }
@@ -454,12 +454,12 @@ Item {
       words: "The rest is easy to find."
       Section {
         width: parent.width
-        Line {
+        ListRow {
           label: "Every other key"
           detail: "Search them, and press Return to run one"
           Caps { shortcut: "search-shortcuts" }
         }
-        Line {
+        ListRow {
           label: "Settings"
           detail: "Displays, sound, keys, the look"
           Button {
@@ -469,7 +469,7 @@ Item {
             onClicked: root.goTo("nova.settings")
           }
         }
-        Line {
+        ListRow {
           label: "App Center"
           detail: "Find apps and install them"
           Button {
@@ -479,7 +479,7 @@ Item {
             onClicked: root.goTo("nova.store")
           }
         }
-        Line {
+        ListRow {
           objectName: "elsewhere"
           visible: root.elsewhere !== ""
           label: "Back to " + root.elsewhere
@@ -545,54 +545,13 @@ Item {
     Accessible.checked: chosen
     Accessible.onPressAction: root.pick(modelData.name, true)
 
-    Rectangle {
+    ThemeFace {
       id: face
       width: parent.width
       height: Math.round(width * 10 / 16)
       radius: Style.cornerRadius
-      color: look.modelData.background || Commons.Color.background
-
-      Image {
-        anchors.fill: parent
-        // picture-paths: nova-theme's thumbnail for a tile, which it made in
-        // its own state folder (Commons/Backgrounds.qml)
-        source: look.picture !== "" ? Util.fileUrl(look.picture) : ""
-        sourceSize: Qt.size(Math.round(width * 2), Math.round(height * 2))
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: Util.loadsAsync(source)
-        mipmap: true
-      }
-
-      Rectangle {
-        x: Math.round(face.width * 0.1)
-        y: Math.round(face.height * 0.24)
-        width: Math.round(face.width * 0.5)
-        height: Math.round(face.height * 0.56)
-        radius: Style.smallRadius
-        color: look.modelData.background || Commons.Color.background
-        border.width: 1
-        border.color: look.modelData.accent || Commons.Color.accent
-
-        Column {
-          id: lines
-          anchors.verticalCenter: parent.verticalCenter
-          x: Style.space(8)
-          width: parent.width - 2 * x
-          spacing: Style.space(5)
-          Repeater {
-            model: [0.45, 0.9, 0.7]
-            delegate: Rectangle {
-              required property int index
-              required property real modelData
-              width: Math.round(lines.width * modelData)
-              height: Style.space(3)
-              radius: height / 2
-              color: index === 0 ? look.modelData.accent || Commons.Color.accent
-                : Qt.alpha(look.modelData.foreground || Commons.Color.foreground, 0.6)
-            }
-          }
-        }
-      }
+      theme: look.modelData
+      picture: look.picture
 
       // The picture's corners, painted over in the page's ground, so that no
       // layer is needed to cut them. From one pixel further out, as an edge on

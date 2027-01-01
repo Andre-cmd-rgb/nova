@@ -16,6 +16,7 @@ import "BarModel.js" as BarModel
 //   WidgetSlot  one widget's place
 //   SeeThrough  the text colour of a see-through bar, and its shade
 //   Tip         the tooltip
+//   BarKeys     the bar without a pointer
 //   BarIpc      what a command can ask of the widgets
 Item {
   id: root
@@ -125,6 +126,8 @@ Item {
       tuckedFlag.waitForJob()
       tuckedFlag.reload()
     }
+
+    function keys(): void { root.keys.toggle() }
   }
 
   BarIpc {
@@ -219,10 +222,12 @@ Item {
   }
 
   // The shell's summon, hide and toggle, for the panels that are the bar's.
+  // A widget with nothing to show, as the battery's without one, opens none.
   function openPanel(id) {
     const panel = panelOf(id)
-    panel?.open()
-    return !!panel
+    if (!panel?.visible) return false
+    panel.open()
+    return true
   }
 
   function closePanel(id) {
@@ -236,32 +241,38 @@ Item {
   }
 
   // The one card or panel open: one that opens takes the place, and the one
-  // there closes.
+  // there closes. And its PanelSurface: the one there has the keyboard until
+  // that has, and passes on to it what is pressed.
   property var popup: null
+  property var popupSurface: null
 
-  function claimPopup(key, open) {
+  function claimPopup(key, open, surface) {
     if (!open) {
-      if (popup === key) popup = null
+      if (popup === key) popup = popupSurface = null
       return
     }
     const before = popup
     popup = key
+    popupSurface = surface ?? null
     if (!before || before === key) return
     if ("handOver" in before) before.handOver()
     else if ("close" in before) before.close()
   }
 
-  // --------------------------------------------------------- the pointer
+  // ------------------------------------------- the pointer and the keys
 
   readonly property Tip tip: Tip {}
+  readonly property BarKeys keys: BarKeys { bar: root }
 
   // The centre section the pointer is on. Widgets there show what they
   // otherwise hide (the indicators that are off), but not under a card that
-  // opens over it (its widget says so with `hidesPeek`).
+  // opens over it (its widget says so with `hidesPeek`). So they do while the
+  // keys are on the bar.
   property Item pointedCentre: null
 
   function peeks(widget) {
-    return !!pointedCentre && popup?.hidesPeek !== true && inWindow(pointedCentre, widget.QsWindow.window)
+    const on = keys.lit ?? pointedCentre
+    return !!on && popup?.hidesPeek !== true && inWindow(on, widget.QsWindow.window)
   }
 
   // ------------------------------------------------------------ screens

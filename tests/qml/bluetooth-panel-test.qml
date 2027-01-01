@@ -63,30 +63,7 @@ ShellRoot {
     property var preferredDefaultAudioSink: null
   }
 
-  property QtObject fakeBar: QtObject {
-    readonly property int thickness: 30
-    readonly property string fontFamily: "monospace"
-    readonly property color foreground: "white"
-    readonly property color background: "black"
-    readonly property color textColour: "white"
-    readonly property color urgent: "red"
-    readonly property bool textFades: false
-    readonly property bool peek: false
-    property var popup: null
-    property var buttons: []
-    property QtObject tip: QtObject {
-      function ask(button, text) {}
-      function withdraw(button) {}
-    }
-    property QtObject shell: QtObject {
-      function serviceFor(id) { return null }
-    }
-    function listButton(button, on) {}
-    function claimPopup(key, open) { popup = open ? key : null }
-    function inWindow(item, window) { return false }
-    function nextPanel(owner, step) { return false }
-    function run(command) {}
-  }
+  property FakeBar fakeBar: FakeBar {}
 
   property Item stage: Item {}
   property Panel panel: Panel { parent: test.stage; bar: test.fakeBar; bluez: stack; sound: pipewire }
@@ -167,7 +144,7 @@ ShellRoot {
     camera.running = true
   }
 
-  property var steps: [none, finds, opens, stays, refused, connects, forgets, names, closes, off, blocked, light, large]
+  property var steps: [none, finds, opens, stays, refused, connects, forgets, names, closes, off, blocked, missed, light, large]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -360,6 +337,19 @@ ShellRoot {
     when(() => says("Bluetooth is turned off by a switch or a key on this computer."), "held off by the computer, it says so", () => {
       check("with no switch that would do nothing", switches().length, 0)
       picture("blocked", go)
+    })
+  }
+
+  // An adapter plugged in after the login, which Quickshell does not see.
+  function missed() {
+    events.setText("idx 0 type 2 op 0 soft 0 hard 0\n")
+    stack.defaultAdapter = null
+    when(() => says("Bluetooth started after Nova did. Log in again to use it."), "one that came after the login is said to", () => {
+      check("with no switch that would do nothing", switches().length, 0)
+      picture("missed", () => {
+        stack.defaultAdapter = radio
+        go()
+      })
     })
   }
 }

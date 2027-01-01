@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=List the monospace font families installed
+# nova:summary=List the fonts to choose from
 
 set -euo pipefail
 

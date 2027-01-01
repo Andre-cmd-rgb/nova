@@ -1,6 +1,7 @@
 // platform: wayland
 import QtQuick
 import Quickshell
+import qs.Commons as Commons
 import "plugins/dictation"
 import "lib"
 
@@ -20,6 +21,7 @@ ShellRoot {
 
   Dictation { id: dictation; program: test.listens }
   Waiter { id: waiter }
+  Contrast { id: contrast }
 
   Component.onCompleted: Qt.callLater(held)
 
@@ -77,11 +79,17 @@ ShellRoot {
       dictation.press()
       waiter.when(() => dictation.phase === "message", "a muted microphone is said", () => {
         check(dictation.message === "Blue Yeti is muted" && dictation.hint !== "", "by its name, and what to do")
-        dictation.program = says("working; echo elsewhere")
-        dictation.press()
-        waiter.when(() => dictation.hint === "Super+V pastes the words", "words that were not pasted are said to be on the clipboard", broken)
+        Commons.Color.loadColors('background = "#faf4ed"\nforeground = "#575279"')
+        const reads = () => dictation.phase === "message" && dictation.card.visible && dictation.card.opacity === 1 && contrast.faint(dictation.card, Commons.Color.popups.background).length === 0
+        waiter.when(reads, "which reads in a light theme too", elsewhere)
       })
     })
+  }
+
+  function elsewhere() {
+    dictation.program = says("working; echo elsewhere")
+    dictation.press()
+    waiter.when(() => dictation.hint === "Super+V pastes the words", "words that were not pasted are said to be on the clipboard", broken)
   }
 
   function broken() {

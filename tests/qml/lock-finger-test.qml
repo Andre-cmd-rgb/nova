@@ -114,7 +114,7 @@ ShellRoot {
       service.lock()
       service.darkened = true
       waiter.when(() => service.password.failure !== "", "a wrong finger is noticed", () => {
-        check(service.password.failure === "Fingerprint not recognised" && service.locked, "a finger it does not know opens nothing, and is said")
+        check(service.password.failure === "Fingerprint not recognized. Try again, or use the password." && service.locked, "a finger it does not know opens nothing, and is said")
         check(!service.darkened, "and lights the screens to say so")
         reset(tooMany)
       })
@@ -123,7 +123,7 @@ ShellRoot {
 
   function tooMany() {
     rules(starting + listening + "auth [default=die] pam_debug.so auth=maxtries\n", () => locked(() => {
-      waiter.when(() => service.password.failure === "Too many tries. Use the password", "after too many, the password is asked for", () => {
+      waiter.when(() => service.password.failure === "Too many tries. Use the password.", "after too many, the password is asked for", () => {
         check(!service.finger.listening, "the finger's mark goes")
         service.stir()
         service.finger.woke()
@@ -137,7 +137,18 @@ ShellRoot {
       service.lock()
       waiter.when(() => started() === 1 && service.sessionOpen, "the right finger opens the lock, in a new lock again", () => {
         check(true, "the right finger opens the lock, in a new lock again")
-        finish()
+        asleep()
+      })
+    })
+  }
+
+  // The power button has the reader in it, and puts the computer to sleep.
+  function asleep() {
+    service.lockForSleep()
+    waiter.when(() => service.secure, "the lock is secure", () => {
+      waiter.stays(() => service.locked && !service.leaving && started() === 1, "before a sleep a finger opens nothing", () => {
+        service.finger.woke()
+        waiter.when(() => service.sessionOpen, "after it, it does", finish)
       })
     })
   }

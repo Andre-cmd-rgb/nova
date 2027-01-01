@@ -1,6 +1,6 @@
 {
   "id": "nova.polkit",
-  "name": "Polkit Agent",
+  "name": "Password card",
   "description": "Asks for your password when an app needs root.",
   "kinds": [
     "service"

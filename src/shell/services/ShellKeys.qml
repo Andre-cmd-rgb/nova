@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Hyprland
 
 // The keys that open the shell's menus and panels, deal with notifications and
@@ -7,8 +8,9 @@ import Quickshell.Hyprland
 QtObject {
   id: keys
 
-  // toggle(), togglePanelAt() and serviceFor().
+  // toggle(), summon(), togglePanelAt(), serviceFor() and the bar.
   property var shell: null
+  property var hyprland: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? Hyprland : null
 
   function menu(route) {
     if (keys.shell) keys.shell.toggle("nova.menu", JSON.stringify({ menu: route }))
@@ -18,9 +20,24 @@ QtObject {
     if (keys.shell) keys.shell.toggle(id, "{}")
   }
 
+  // Hyprland keeps what is pressed next for the card that a key puts under the
+  // bar (data/hypr/typing.lua). For none, where <toggle> opened none.
+  function card(toggle) {
+    toggle()
+    if (!keys.shell?.bar?.popup) keys.hyprland?.dispatch("nova.drop_keys")
+  }
+
+  // A panel of the bar's, or Settings' <page> of the same where the bar has
+  // none to open: its widget was taken off, or there is no battery.
+  function barPanel(id, page) {
+    keys.card(() => {
+      if (keys.shell && !keys.shell.toggle(id, "{}")) keys.shell.summon("nova.settings", JSON.stringify({ page: page }))
+    })
+  }
+
   // The panel of the <place>th widget with one on the bar's right.
   function panelAt(place) {
-    if (keys.shell) keys.shell.togglePanelAt("right", place)
+    keys.card(() => keys.shell?.togglePanelAt("right", place))
   }
 
   function call(id, method, args) {
@@ -37,14 +54,16 @@ QtObject {
     "menu-theme": () => keys.menu("theme"),
 
     "panel-emojis": () => keys.panel("nova.emojis"),
-    "panel-audio": () => keys.panel("nova.audio"),
-    "panel-bluetooth": () => keys.panel("nova.bluetooth"),
-    "panel-network": () => keys.panel("nova.network"),
-    "panel-power": () => keys.panel("nova.power"),
-    // Settings' Displays where the bar has no widget of them, as it comes.
-    "panel-monitor": () => keys.shell && (keys.shell.toggle("nova.monitor", "{}") || keys.shell.summon("nova.settings", '{"page":"displays"}')),
-    "panel-weather": () => keys.panel("nova.weather"),
+    "panel-audio": () => keys.barPanel("nova.audio", "sound"),
+    "panel-bluetooth": () => keys.barPanel("nova.bluetooth", "bluetooth"),
+    "panel-network": () => keys.barPanel("nova.network", "wifi"),
+    "panel-power": () => keys.barPanel("nova.power", "battery"),
+    // The bar comes without the displays' widget.
+    "panel-monitor": () => keys.barPanel("nova.monitor", "displays"),
+    // Settings has no page of the weather, but where its widget is turned on.
+    "panel-weather": () => keys.barPanel("nova.weather", "bar"),
 
+    "bar-keys": () => keys.card(() => keys.shell?.bar?.keys.toggle()),
     "panel-right-1": () => keys.panelAt("1"),
     "panel-right-2": () => keys.panelAt("2"),
     "panel-right-3": () => keys.panelAt("3"),
@@ -58,7 +77,7 @@ QtObject {
     "notification-dismiss": () => keys.call("nova.notifications", "dismissNewest"),
     "notification-dismiss-all": () => keys.call("nova.notifications", "dismissAll"),
     "notification-open": () => keys.call("nova.notifications", "invokeNewest"),
-    "notification-history": () => keys.call("nova.notifications", "showHistory"),
+    "notification-history": () => keys.card(() => keys.call("nova.notifications", "showHistory")),
 
     "media-play-pause": () => keys.call("nova.media", "press", ["playPause"]),
     "media-next": () => keys.call("nova.media", "press", ["next"]),
@@ -77,7 +96,7 @@ QtObject {
     GlobalShortcut { appid: "nova"; name: "menu-apps"; description: "Apps menu"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "menu-system"; description: "System menu"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "menu-toggle"; description: "Toggle menu"; onPressed: keys.press(name) },
-    GlobalShortcut { appid: "nova"; name: "menu-background"; description: "Background picker"; onPressed: keys.press(name) },
+    GlobalShortcut { appid: "nova"; name: "menu-background"; description: "Wallpaper picker"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "menu-theme"; description: "Theme picker"; onPressed: keys.press(name) },
 
     GlobalShortcut { appid: "nova"; name: "panel-emojis"; description: "Emoji"; onPressed: keys.press(name) },
@@ -88,6 +107,7 @@ QtObject {
     GlobalShortcut { appid: "nova"; name: "panel-monitor"; description: "Display panel"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "panel-weather"; description: "Weather"; onPressed: keys.press(name) },
 
+    GlobalShortcut { appid: "nova"; name: "bar-keys"; description: "Go to the bar"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "panel-right-1"; description: "Panel 1 on the bar's right"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "panel-right-2"; description: "Panel 2 on the bar's right"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "panel-right-3"; description: "Panel 3 on the bar's right"; onPressed: keys.press(name) },

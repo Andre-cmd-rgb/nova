@@ -331,13 +331,13 @@ fn secret_tool(words: &[&str], key: &str, input: &str) -> Option<String> {
 pub fn secret_store(key: &str, label: &str, secret: &str) -> Result<(), SyncError> {
     secret_tool(&["store", "--label", label], key, secret)
         .map(drop)
-        .ok_or_else(|| SyncError::error("The password could not be kept in the keyring."))
+        .ok_or_else(|| SyncError::error("The password was not kept. Unlock the keyring first."))
 }
 
 pub fn secret_lookup(key: &str) -> Result<String, SyncError> {
     secret_tool(&["lookup"], key, "")
         .filter(|secret| !secret.is_empty())
-        .ok_or_else(|| SyncError::signin("The password is not in the keyring."))
+        .ok_or_else(|| SyncError::signin("Its password is not kept here any more. Sign in again."))
 }
 
 pub fn secret_clear(key: &str) {

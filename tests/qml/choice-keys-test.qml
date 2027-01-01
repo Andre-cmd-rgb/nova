@@ -45,7 +45,7 @@ ShellRoot {
         ButtonGroup { id: group; name: "Size"; options: ["a", "b", "c"]; value: test.size; onChanged: value => test.size = value }
         Dropdown { id: dropdown; name: "Font"; options: ["Iosevka", "Mono", "Noto"]; value: test.font; onChanged: value => test.font = value }
         LevelSlider { id: slider; name: "Volume"; value: test.level; onLetGo: at => test.level = at }
-        SearchField { id: search; onTextChanged: test.found = text }
+        SearchField { id: search; onTextEdited: test.found = text }
       }
     }
   }
@@ -87,8 +87,15 @@ ShellRoot {
     group.forceActiveFocus()
     key(Qt.Key_Right)
     check(size === "b", "an arrow walks a group of buttons, and chooses nothing")
+    check(Array.from(group.children).filter(one => one.Accessible.focused).map(one => one.text).join() === "c", "and a screen reader is told where it is")
     key(Qt.Key_Return)
     check(size === "c", "Return takes the one walked to")
+
+    for (const item of [button, row, alone]) {
+      item.hasCursor = true
+      check(item.Accessible.focused, "a panel's cursor on " + item.Accessible.name + " is the focus to a screen reader")
+      item.hasCursor = false
+    }
 
     slider.forceActiveFocus()
     key(Qt.Key_Right)

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Show and change what sandboxed (Flatpak) apps may use
+# nova:summary=Show or change what apps from Flathub may use
 # nova:args=[--json] | allow|deny <app> <permission> | reset <app>
 
 # A Flatpak app may use some things because it was made so, and asks the
@@ -174,7 +174,7 @@ set_answer() { # yes|no app permission
         values=("$([[ $answer == yes ]] && echo EXACT || echo NONE)" "${used:-0}")
       fi
       store SetPermission sbssas "$table" true "$id" "$app" "${#values[@]}" "${values[@]}" >/dev/null ||
-        fail "the portal did not take the change"
+        fail "the change was not made; try again"
       return
       ;;
   esac
@@ -187,7 +187,7 @@ reset() { # app
   for table in "${FORGET[@]}"; do
     while IFS= read -r id; do
       if store Lookup ss "$table" "$id" | jq -e --arg app "$app" '.data[0] | has($app)' &>/dev/null; then
-        store DeletePermission sss "$table" "$id" "$app" >/dev/null || fail "the portal did not forget the $table answer"
+        store DeletePermission sss "$table" "$id" "$app" >/dev/null || fail "its answer for $table is still kept; try again"
       fi
     done < <(store List s "$table" | jq -r '.data[0][]' 2>/dev/null || true)
   done

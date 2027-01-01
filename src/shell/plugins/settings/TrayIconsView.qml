@@ -4,7 +4,7 @@ import qs.Commons
 import qs.Ui
 import "TrayIcons.js" as TrayIcons
 
-// Menu Bar's tray icons: each in the tray now and each hidden one, with a
+// The Bar page's tray icons: each in the tray now and each hidden one, with a
 // switch.
 Section {
   id: root

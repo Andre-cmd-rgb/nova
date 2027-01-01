@@ -25,7 +25,7 @@ before=$kept/power-profile-before
 readonly ppd=(org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles)
 
 usage() {
-  echo "Usage: nova-power-profile get | list [--active-state] | set <mode> | default [battery|plugged-in <mode>] | restore | end" >&2
+  echo "Usage: nova power profile get | list [--active-state] | set <mode> | default [battery|plugged-in <mode>] | restore | end" >&2
   exit 2
 }
 

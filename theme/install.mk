@@ -20,7 +20,7 @@ install-theme-data:
 	cp -r --no-preserve=mode,ownership theme/palettes/. $(DESTDIR)$(NOVA_SHARE)/themes/
 	install -Dm644 -t $(DESTDIR)$(NOVA_SHARE)/templates theme/templates/*.tpl
 	install -Dm755 -t $(DESTDIR)$(NOVA_LIB)/theme.d $(THEME_APPS)
-	install -Dm644 -t $(DESTDIR)$(NOVA_SHARE)/wordmark theme/wordmark/nova.svg.tpl theme/wordmark/nova.txt
+	install -Dm644 -t $(DESTDIR)$(NOVA_SHARE)/wordmark theme/wordmark/*.svg.tpl theme/wordmark/nova.txt
 	install -Dm644 theme/wordmark/icon.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/nova.svg
 	install -Dm644 theme/wordmark/icon-symbolic.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/symbolic/apps/nova-symbolic.svg
 

@@ -134,8 +134,8 @@ def an_app(vm):
     opened(vm, "App Center")
     time.sleep(3)
     vm.shot("the app center for the first time")
-    if vm.find("Set Up"):
-        vm.click_on("Set Up")
+    if vm.find("Set up"):
+        vm.click_on("Set up")
         time.sleep(3)
         vm.shot("the password to set up the app center")
         vm.type(PASSWORD + "\n")
@@ -154,7 +154,7 @@ def an_app(vm):
     vm.click(*(get if get and get[0] < x + 400 else (x + 247, y - 10)))
     time.sleep(2)
     vm.shot("the password for an app")
-    if vm.find("Authentication needed"):  # not within five minutes of the last one
+    if vm.find("Password needed"):  # not within five minutes of the last one
         vm.type(PASSWORD + "\n")
     time.sleep(6)
     vm.shot("an app on its way")
@@ -192,7 +192,7 @@ def wallpaper(vm):
     time.sleep(1.5)
     vm.shot("the wallpapers")
     was = vm.me("readlink -f ~/.local/state/nova/current/background")
-    x, y = vm.find("BACKGROUND") or (785, 604)
+    x, y = vm.find("WALLPAPER") or (785, 604)
     vm.click(x + 196, y + 60)
     time.sleep(3)
     vm.shot("another wallpaper")
@@ -212,7 +212,7 @@ def files(vm):
     vm.click_on("Set as Background")
     time.sleep(1.5)
     vm.shot("files asks for the background")
-    vm.click_on("Set Background")
+    vm.click_on("Set wallpaper")
     time.sleep(3)
     vm.shot("a picture of one's own in the background")
     vm.check("a picture can be made the background in Files", "" if "arbour" in (now := vm.me("readlink -f ~/.local/state/nova/current/background")) else f"it is {now}")
@@ -233,8 +233,10 @@ def downloads(vm):
     vm.shot("the home folder")
     there = set(vm.run(f"ls {HOME}").splitlines())
     vm.check("the home has its folders", "" if {"Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"} <= there else f"only {sorted(there)}")
+    beside = vm.me("cat ~/.config/gtk-3.0/bookmarks", check=False)
+    vm.check("Files has Downloads and Documents at its side", "" if "/Downloads" in beside and "/Documents" in beside else f"its bookmarks: {beside!r}")
     vm.click_on("Downloads")
-    time.sleep(1)
+    vm.key("enter", 1.5)
     for name in FOR_DOWNLOAD:
         vm.click_on(name.split(".")[0])
         vm.key("enter", 3)
@@ -264,6 +266,15 @@ def copy_and_paste(vm):
     time.sleep(2)
     vm.shot("a part of the screen taken")
     vm.check("the screenshot can be pasted", "" if "image/png" in vm.me("wl-paste -l", check=False) else vm.me("wl-paste -l", check=False) or "nothing is copied")
+
+
+def stuck(vm):
+    """What hands from Windows press when something hangs."""
+    vm.press("Terminal", 2)
+    vm.key("ctrl+alt+delete", 1)
+    vm.shot("ctrl, alt and delete")
+    vm.check("Ctrl+Alt+Delete closes nothing", "" if windows(vm) else "the terminal is gone")
+    close_all(vm)
 
 
 def second_screen(vm):
@@ -322,6 +333,7 @@ def call(vm):
     vm.shot("the browser asks for the screen")
     vm.key("alt+a", 4)
     vm.shot("what to present")
+    vm.key("down")  # picks the first row, which Enter then shares
     vm.key("enter", 3)
     vm.shot("presenting")
     close_all(vm)
@@ -341,7 +353,7 @@ def update(vm):
     time.sleep(15)
     vm.shot("an update is there")
     vm.check("updates can be looked for", vm.me("nova-update-check --json 2>&1 >/dev/null; jq -r '.error // empty' ~/.local/state/nova/updates.json", timeout=240, check=False))
-    vm.click(*(vm.find("Update Now") or (1321, 391)))
+    vm.click(*(vm.find("Update now") or (1321, 391)))
     time.sleep(3)
     vm.shot("the update asks")
     vm.type(PASSWORD + "\n")
@@ -351,7 +363,7 @@ def update(vm):
     close_all(vm)
 
 
-STEPS = [welcome, wifi, browser, an_app, dark, wallpaper, files, downloads, copy_and_paste, second_screen, stick, printer, call, no_bluetooth, update]
+STEPS = [welcome, wifi, browser, an_app, dark, wallpaper, files, downloads, copy_and_paste, stuck, second_screen, stick, printer, call, no_bluetooth, update]
 
 
 def stage(vm):

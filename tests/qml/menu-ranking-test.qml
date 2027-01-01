@@ -105,7 +105,7 @@ ShellRoot {
 
   function catalogWith(apps) {
     return MenuModel.catalogOf(MenuModel.withPages(MenuModel.readMenuFile(shipped.text()), pages.text()), new Map(),
-      MenuModel.appItems(apps).concat(MenuModel.modeItems(["power-saver", "balanced", "performance"], "balanced", mode => ({ "power-saver": "Power Saver", balanced: "Balanced", performance: "Performance" })[mode], () => "P")))
+      MenuModel.appItems(apps).concat(MenuModel.modeItems(["power-saver", "balanced", "performance"], "balanced", mode => ({ "power-saver": "Power saver", balanced: "Balanced", performance: "Performance" })[mode], () => "P")))
   }
 
   // A computer with Wi-Fi, where Settings has no page Network.
@@ -129,14 +129,29 @@ ShellRoot {
       files: "apps.org.gnome.Nautilus", calc: "apps.nova-calculator", writer: "apps.libreoffice-writer", office: "apps.libreoffice-writer",
       vsc: "apps.code", vscode: "apps.code", "studio code": "apps.code", gimp: "apps.org.gimp.GIMP", pdf: "apps.org.kde.okular", dota: "apps.steam:570",
       "app center": "apps.nova-app-store", store: "apps.nova-app-store", terminal: "apps.foot",
-      wifi: "settings.wifi", "wi-fi": "settings.wifi", "wi fi": "settings.wifi", network: "settings.wifi", bluetooth: "settings.bluetooth", display: "settings.displays",
+      wifi: "settings.wifi", "wi-fi": "settings.wifi", "wi fi": "settings.wifi", network: "settings.wifi", bluetooth: "settings.bluetooth", display: "settings.displays", "second screen": "settings.displays", time: "settings.date-time", timer: "toggle.timer", countdown: "toggle.timer", "force quit": "system.force-quit", "not responding": "system.force-quit",
       volume: "settings.sound", audio: "settings.sound", "dark mode": "settings.appearance", update: "settings.updates", "time zone": "settings.date-time",
       screenshot: "capture.screenshot", record: "capture.screenrecord", "stop recording": "capture.screenrecord", emoji: "capture.emoji", clipboard: "capture.clipboard", lock: "system.lock", sleep: "system.suspend",
-      restart: "system.reboot", "shut down": "system.shutdown", "Shut Down…": "system.shutdown", "power off": "system.shutdown", "log out": "system.logout",
+      restart: "system.reboot", "shut down": "system.shutdown", "Shut down…": "system.shutdown", "power off": "system.shutdown", "log out": "system.logout",
       theme: "style.theme", wallpaper: "style.background", "toggle night": "toggle.nightlight", "restart wifi": "system.service.wifi",
       "power saver": "power.power-saver", balanced: "power.balanced", settings: "settings"
     }
     check(wrong(firsts).length === 0, "a word finds first what a person means by it (" + wrong(firsts).join("; ") + ")")
+
+    const open = MenuModel.windowItems([
+      { address: "1a", title: "Budget 2027 — LibreOffice Calc", app: "LibreOffice Calc", icon: "calc", place: "workspace 4" },
+      { address: "2b", title: "Physics course — Mozilla Firefox", app: "Firefox", icon: "firefox", place: "workspace 2" }])
+    const seen = query => MenuModel.searchRows(catalog, "root", query, MenuModel.noAnswers(), null, open).map(row => row.key)
+    check(seen("budget")[0] === "window:1a" && seen("physics")[0] === "window:2b", "an open window is found by its title")
+    check(seen("firefox")[0] === "apps.org.mozilla.firefox" && seen("firefox")[1] === "window:2b", "and by its app's name, after the app")
+    const found = MenuModel.searchRows(catalog, "root", "budget", MenuModel.noAnswers(), null, open)[0]
+    check(found.line === "Open on workspace 4" && found.item.address === "1a", "with where it is")
+    check(!MenuModel.menuRows(catalog, "root", MenuModel.noAnswers()).some(row => row.kind === "window"), "and is in no menu")
+
+    const timer = query => MenuModel.timerRows(query).map(row => [row.label, row.line].concat(row.item.run.slice(1)).join("|")).join()
+    check(timer("timer 10 min tea") === "Timer for 10 minutes|tea|10m|tea" && timer("1h timer") === "Timer for 1 hour|Says when the time is up|1h" && timer("Timer 5") === "Timer for 5 minutes|Says when the time is up|5m",
+      "a timer is set by typing it")
+    check(["timer", "timer 0", "timer 30 h", "egg timer", "timers 5"].every(query => timer(query) === ""), "and only then")
 
     const typos = { firefix: "apps.org.mozilla.firefox", frefox: "apps.org.mozilla.firefox", ifrefox: "apps.org.mozilla.firefox", spotfy: "apps.com.spotify.Client", telegarm: "apps.org.telegram.desktop",
       calcualtor: "apps.nova-calculator", bluetoth: "settings.bluetooth", screnshot: "capture.screenshot", blutooth: "settings.bluetooth", terminla: "apps.foot", settigns: "settings" }
@@ -150,10 +165,12 @@ ShellRoot {
     check(ending.length === 3 && reached.length === 0, "what closes every app is never a search's row, only the question before it (" + reached.join(", ") + ")")
 
     const rows = MenuModel.searchRows(catalog, "root", "wifi", MenuModel.noAnswers(), null)
-    check(rows[0].line === "Settings" && rows.find(row => row.key === "system.service.wifi").line === "System › Restart a Service", "a row says where it is")
+    check(rows[0].line === "Settings" && rows.find(row => row.key === "system.service.wifi").line === "System › Restart a service", "a row says where it is")
     const without = { when: new Map([["settings.bluetooth", false], ["settings.wifi", false]]), checked: new Map() }
     check(keys("network", null, without)[0] === "settings.network", "without Wi-Fi the network's page is the cable's")
     check(!keys("bluetooth", null, without).includes("settings.bluetooth") && keys("bluetooth", null, without)[0] === "system.service.bluetooth", "what this computer has not got is not found")
+    const alone = { when: new Map([["toggle.mirror", false]]), checked: new Map() }
+    check(keys("mirror")[0] === "toggle.mirror" && keys("projector")[0] === "settings.displays" && keys("mirror", null, alone)[0] === "settings.displays", "a projector is mirrored to from here, or in Settings where there is no laptop's display")
     check(MenuModel.searchRows(catalog, "toggle", "night", MenuModel.noAnswers(), null).map(row => row.key).join() === "toggle.nightlight", "a search in a menu stays in it")
 
     still()

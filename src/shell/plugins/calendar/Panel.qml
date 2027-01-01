@@ -90,15 +90,15 @@ Item {
   readonly property real rangeTo: Model.addDays(page === "month" ? monthDays[5][6] : days[days.length - 1], 1)
   readonly property var occs: window.visible && store ? Model.occurrences(store.items, rangeFrom, rangeTo) : []
 
-  readonly property string title: titled("MMMM", weekdayName(anchor, true) + " " + Qt.formatDate(new Date(anchor), "d MMMM yyyy"))
+  readonly property string title: titled("MMMM", ClockFormat.dayOf(anchor, "dddd d MMMM yyyy"))
   // Where the window has no room for the whole of it.
-  readonly property string shortTitle: titled("MMM", Qt.formatDate(new Date(anchor), "ddd d MMM"))
+  readonly property string shortTitle: titled("MMM", ClockFormat.dayOf(anchor, "ddd d MMM"))
 
   function titled(name, day) {
     if (page === "day") return day
     var a = new Date(page === "month" ? anchor : days[0]), b = new Date(page === "month" ? anchor : days[6])
-    if (a.getMonth() === b.getMonth()) return Qt.formatDate(a, name + " yyyy")
-    return Qt.formatDate(a, a.getFullYear() === b.getFullYear() ? "MMM" : "MMM yyyy") + " – " + Qt.formatDate(b, "MMM yyyy")
+    if (a.getMonth() === b.getMonth()) return ClockFormat.inEnglish(a, name + " yyyy")
+    return ClockFormat.inEnglish(a, a.getFullYear() === b.getFullYear() ? "MMM" : "MMM yyyy") + " – " + ClockFormat.inEnglish(b, "MMM yyyy")
   }
 
   // ---- a drag: what is carried, from where, and where the pointer is, in
@@ -236,7 +236,7 @@ Item {
     if (o.item.kind === "task" && o.item.due === null) return "No day"
     var day = Model.dayStart(o.start)
     var name = day === today ? "Today" : day === Model.addDays(today, 1) ? "Tomorrow"
-      : Qt.formatDate(new Date(day), new Date(day).getFullYear() === new Date(today).getFullYear() ? "ddd d MMM" : "ddd d MMM yyyy")
+      : ClockFormat.dayOf(day, new Date(day).getFullYear() === new Date(today).getFullYear() ? "ddd d MMM" : "ddd d MMM yyyy")
     if (o.item.kind === "task") return name + (o.item.dueTime ? ", " + clock(o.start) : "")
     return name + (o.item.allDay ? "" : ", " + clock(o.start) + "–" + clock(o.end))
   }
@@ -509,6 +509,7 @@ Item {
 
   FloatingWindow {
     id: window
+    contentItem { x: Style.nudge; y: Style.nudge }
     title: "Calendar"
     color: Commons.Color.background
     implicitWidth: Math.min(Style.space(root.sidebarDue ? 1240 : 1080), root.screenRoom.width)
@@ -538,10 +539,9 @@ Item {
         width: parent.width
         calendar: root
       }
-      Rule {
+      PanelSeparator {
         id: rule
         anchors.top: header.bottom
-        width: parent.width
       }
 
       Item {
@@ -660,48 +660,38 @@ Item {
       }
 
       // This time of a repeating event, or every time?
-      Card {
+      Sheet {
         id: scope
         property bool deleting: false
         property bool thisOnly: false
-        title: deleting ? "Delete a Repeating Event" : "Change a Repeating Event"
-        cardWidth: Style.space(400)
+        title: deleting ? "Delete a repeating event" : "Change a repeating event"
+        text: scope.thisOnly ? "It repeats as another program set it, so only this time can move."
+          : scope.deleting ? "Delete only this time, or every time it repeats?" : "Change only this time, or every time it repeats?"
         onOpenedChanged: Qt.callLater(root.sheetClosed)
         onCanceled: root.answerScope("")
-        Keys.onReturnPressed: root.answerScope("this")
-        Keys.onEnterPressed: root.answerScope("this")
+        onAccepted: root.answerScope("this")
 
-        Words {
-          width: parent.width
-          text: scope.thisOnly ? "It repeats as another program set it, so only this time can move."
-            : scope.deleting ? "Delete only this time, or every time it repeats?" : "Change only this time, or every time it repeats?"
-          wrapMode: Text.Wrap
-        }
-
-        buttons: Row {
-          anchors.right: parent.right
-          spacing: Style.space(8)
+        actions: [
           Button {
             tabStop: true
             text: "Cancel"
             bordered: true
             onClicked: root.answerScope("")
-          }
+          },
           Button {
             visible: !scope.thisOnly
             tabStop: true
-            text: "All Events"
+            text: "All events"
             bordered: true
             onClicked: root.answerScope("all")
-          }
+          },
           Button {
             tabStop: true
-            text: "This Event"
-            bordered: true
-            selected: true
+            text: "This event"
+            primary: true
             onClicked: root.answerScope("this")
           }
-        }
+        ]
       }
     }
   }

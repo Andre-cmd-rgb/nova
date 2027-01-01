@@ -56,35 +56,7 @@ ShellRoot {
 
   // --------------------------------------------------------------- the bar
 
-  property QtObject bar: QtObject {
-    readonly property int thickness: 30
-    readonly property string fontFamily: "monospace"
-    readonly property color foreground: Commons.Color.foreground
-    readonly property color background: Commons.Color.background
-    readonly property color textColour: Commons.Color.foreground
-    readonly property color urgent: "red"
-    readonly property bool textFades: false
-    readonly property bool peek: false
-    readonly property bool tucked: false
-    property var popup: null
-    property var buttons: []
-    property var summoned: []
-    property QtObject tip: QtObject {
-      function ask(button, text) {}
-      function withdraw(button) {}
-    }
-    property QtObject shell: QtObject {
-      function serviceFor(id) { return test.services[id] || null }
-      function summon(id, argument) { test.bar.summoned = test.bar.summoned.concat([argument]) }
-      function updateEntryInline(id, entry) {}
-    }
-    function listButton(button, on) {}
-    function copiesOf(id) { return [] }
-    function claimPopup(key, open) { popup = open ? key : null }
-    function inWindow(item, window) { return false }
-    function nextPanel(owner, step) { return false }
-    function run(command) {}
-  }
+  property FakeBar bar: FakeBar { services: test.services }
 
   readonly property var services: ({ "nova.keys": keysService, "nova.weather": weatherService, "nova.calendar": calendarService, "nova.media": mediaService })
 
@@ -213,7 +185,7 @@ ShellRoot {
   readonly property var menus: [
     { name: "sound", made: audio, ready: panel => panel.outputs.length === 2, drive: driveSound },
     { name: "battery", made: power, ready: panel => panel.modes.length === 3 && panel.limit !== null, drive: driveBattery,
-      before: panel => { panel.facts = { state: "discharging", time: "3h 52m", rate: "8.4W", size: "46.2Wh", cycles: "212" } } },
+      before: panel => { panel.facts = { state: "discharging", time: "3h 52m", rate: "8.4 W", size: "46.2 Wh", cycles: "212" } } },
     { name: "displays", made: monitor, ready: panel => panel.scales.length > 1, drive: driveDisplays, before: panel => panel.take(displays) },
     { name: "clock", made: clock, drive: driveClock, large: driveLargeClock },
     { name: "weather", made: weather, drive: driveWeather },
@@ -298,6 +270,9 @@ ShellRoot {
     check("battery: no time of Nova's own yet, and none of UPower's in its place", panel.figures, [["Time left", "Not known yet"]])
     panel.facts = facts
     check("battery: what it is doing, and its figures", [panel.flow, panel.figures.map(pair => pair[0])], ["spending", ["Time left", "Using", "Battery size", "Charge cycles"]])
+    const limit = under(cardIn(surfaceOf(panel)), item => item.pressable === false && item.checked !== undefined)
+    check("battery: the charge limit is a switch, off", [limit.visible, limit.checked], [true, false])
+    check("battery: the modes are side by side", under(cardIn(surfaceOf(panel)), item => item.across > 0).across, panel.modes.length)
     keys.stepped(0, 0)
     keys.stepped(1, 0)
     keys.activated(Qt.Key_Return)
@@ -315,6 +290,7 @@ ShellRoot {
     const grid = under(cardIn(surfaceOf(panel)), item => item.across > 1)
     const last = Array.from(grid.children).filter(button => button.lit !== undefined).pop()
     check("displays: the scales fill their row", last.x + last.width, grid.width)
+    check("displays: written as in Settings", grid.choices.slice(0, 2).map(choice => choice.text), ["100%", "125%"])
     keys.stepped(0, 0)
     keys.stepped(-1, 0)
     check("displays: left turns the brightness down", lamp.level, 55)

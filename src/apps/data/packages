@@ -63,7 +63,7 @@ cursor-bin is com.cursor.Cursor cursor.desktop develop Cursor: A code editor wit
 github-desktop is io.github.shiftey.Desktop github-desktop.desktop develop GitHub Desktop: Work with Git and GitHub without the command line
 claude-desktop is com.anthropic.Claude com.anthropic.Claude.desktop work Claude: Anthropic's AI assistant
 chatgpt-desktop is com.openai.chatgpt chatgpt.desktop work ChatGPT: OpenAI's AI assistant
-davinci-resolve is com.blackmagicdesign.resolve DaVinciResolve.desktop create DaVinci Resolve: Edit, colour and mix video as the studios do
+davinci-resolve is com.blackmagicdesign.resolve DaVinciResolve.desktop create DaVinci Resolve: Edit, color and mix video as the studios do
 freefilesync is org.freefilesync.FreeFileSync FreeFileSync.desktop utilities FreeFileSync: Compare folders and keep them the same
 
 google-chrome aur com.google.Chrome google-chrome.desktop

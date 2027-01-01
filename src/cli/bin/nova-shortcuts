@@ -3,16 +3,16 @@
 # nova:summary=Keyboard shortcuts: list them, change one, turn one off, restore them
 # nova:args=[--json | set <id> <keys> | off <id> | reset <id> | reset --all]
 
-# Nova's keyboard shortcuts, and the changes Settings → Keyboard Shortcuts
+# Nova's keyboard shortcuts, and the changes Settings → Keyboard shortcuts
 # makes to them, kept in ~/.config/nova/hypr/shortcuts.lua. A shortcut is
 # named by its id, or by the keys it has now. Keys another shortcut has, or
 # that are kept for typing, apps or the text consoles, are refused, and stderr
 # says why.
 #
 #   nova shortcuts                                 every shortcut, by section, with its id
-#   nova shortcuts set close-window "SUPER + Q"    Close window on Super + Q
+#   nova shortcuts set close-window "SUPER + Q"    Close window on Super+Q
 #   nova shortcuts off "SUPER + SHIFT + B"         the shortcut on those keys does nothing
-#   nova shortcuts reset close-window              Close window on Super + W again
+#   nova shortcuts reset close-window              Close window on Super+W again
 #   nova shortcuts reset --all                     every shortcut as Nova has it, even
 #                                                  when the config has a mistake
 
@@ -30,7 +30,7 @@ help() {
 }
 
 usage() {
-  echo "Usage: nova-shortcuts [--json | set <id> <keys> | off <id> | reset <id> | reset --all]" >&2
+  echo "Usage: nova shortcuts [--json | set <id> <keys> | off <id> | reset <id> | reset --all]" >&2
   exit 2
 }
 

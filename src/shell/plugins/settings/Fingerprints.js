@@ -52,9 +52,9 @@ const HINTS = {
   "enroll-finger-not-centered": "Move your finger to the middle"
 }
 const FAILURES = {
-  "enroll-data-full": "The reader has no room for another finger.",
-  "enroll-duplicate": "This finger is added already.",
-  "enroll-disconnected": "The reader was disconnected."
+  "enroll-data-full": "The reader is full. Remove a finger first.",
+  "enroll-duplicate": "This finger is added already. Use another.",
+  "enroll-disconnected": "The reader was disconnected. Plug it in again."
 }
 
 // What a line of fprintd-enroll's means: {passed, done, hint, error}; null
@@ -65,9 +65,9 @@ function heard(line) {
     const result = match[1]
     if (result === "enroll-completed") return { passed: true, done: true }
     if (HINTS[result]) return { passed: result === "enroll-stage-passed", hint: HINTS[result] }
-    return { error: FAILURES[result] || "The finger could not be added." }
+    return { error: FAILURES[result] || "The finger could not be added. Try again." }
   }
-  if (/AlreadyInUse|already in use/i.test(line)) return { error: "The reader is in use." }
-  if (/PermissionDenied|not authorized/i.test(line)) return { error: "The password was not given." }
+  if (/AlreadyInUse|already in use/i.test(line)) return { error: "The reader is busy. Try again in a moment." }
+  if (/PermissionDenied|not authorized/i.test(line)) return { error: "Adding a finger needs your password. Try again." }
   return null
 }

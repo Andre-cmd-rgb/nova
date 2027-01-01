@@ -60,7 +60,7 @@ ShellRoot {
   }
 
   Component.onCompleted: Qt.callLater(() => {
-    test.same(rows().slice(1), [["Galaxy Buds", "Connected, battery 73 %", ["Forget", "Disconnect"]], ["Mouse", "", ["Forget", "Connect"]], ["Speaker", "", ["Pair"]]],
+    test.same(rows().slice(1), [["Galaxy Buds", "Connected, battery 73%", ["Forget", "Disconnect"]], ["Mouse", "", ["Forget", "Connect"]], ["Speaker", "", ["Pair"]]],
       "the connected first, then the paired, then those nearby; none known only by an address or an id")
     test.when(() => radio.discovering, "it looks for more while the page is open", () => {
       test.same(scans, 1, "and says so, for Settings to end it")

@@ -80,18 +80,18 @@ ShellRoot {
       greetd.authMessage("(10 minutes left to unlock)", false, false, false)
       greetd.authMessage("Password: ", false, true, false)
       greetd.authFailure("pam_authenticate: AUTH_ERR")
-      same(login.failure, "Locked, try again in 10 min", "an account locked for a while says for how long")
+      same(login.failure, "Too many tries. Try again in 10 minutes.", "an account locked for a while says for how long")
     },
     () => {
       ask("right")
       greetd.authMessage("One-time code: ", false, true, true)
-      same(login.failure, "Log in on a console (Ctrl+Alt+F2)", "a question the login screen cannot ask says where it can be answered")
+      same(login.failure, "Press Ctrl+Alt+F2, and log in there.", "a question the login screen cannot ask says where it can be answered")
     },
     () => {
       ask("old")
       greetd.authMessage("You are required to change your password immediately (password expired).", false, false, false)
       greetd.authFailure("pam_acct_mgmt: NEW_AUTHTOK_REQD")
-      same(login.failure, "Your password has expired. Change it on a console (Ctrl+Alt+F2)", "an expired password says where it can be changed")
+      same(login.failure, "Your password has expired. Press Ctrl+Alt+F2, and log in there to change it.", "an expired password says where it can be changed")
     },
     () => {
       ask("")
@@ -102,7 +102,7 @@ ShellRoot {
     () => {
       ask("right")
       greetd.error("the session could not be made")
-      same(login.failure, "Could not log in", "trouble of greetd's own is said")
+      same(login.failure, "Could not log in. Try again.", "trouble of greetd's own is said")
     },
     () => {
       ask("right")

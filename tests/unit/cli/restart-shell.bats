@@ -57,7 +57,7 @@ restart() { "$REPO_ROOT/src/cli/bin/nova-restart-shell"; }
   stub nova-shell 'case $* in "lock status") echo "{\"secure\": true}" ;; esac'
   run restart
   [ "$status" -eq 75 ]
-  [[ $output == *"nova-restart-shell: refusing to restart"* ]]
+  [[ $output == *"nova-restart-shell: the screen is locked"* ]]
   fails grep -q "^quickshell kill" "$CALLS"
 }
 

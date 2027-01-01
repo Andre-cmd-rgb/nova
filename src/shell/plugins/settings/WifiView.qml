@@ -14,7 +14,7 @@ import "../panels/network/Model.js" as Menu
 // checked there, in one place.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   property Item overlayParent: null
   // The welcome leaves the connection's details out.
@@ -161,7 +161,7 @@ Column {
       failure = toTheMenu
     } else if (!row.known && (row.security === WifiSecurityType.StaticWep || row.security === WifiSecurityType.DynamicWep)) {
       failedSsid = ssid
-      failure = "WEP is not supported"
+      failure = "Its WEP security is too old to join"
     } else if (row.secured && !row.known) {
       failedSsid = ""
       failure = ""
@@ -192,7 +192,7 @@ Column {
 
   // ---- what shows
 
-  component Network: Line {
+  component Network: ListRow {
     id: entry
     required property string modelData
     readonly property var row: root.rows[modelData] || ({})
@@ -200,7 +200,7 @@ Column {
     label: modelData
     detail: busy ? Wifi.UNDERWAY[root.busyKind] || ""
       : root.failedSsid === modelData && root.askingSsid !== modelData ? root.failure
-      : row.enterprise ? "Asks for an identity" : row.secured === false ? "No password" : ""
+      : row.enterprise ? "Asks for a user name" : row.secured === false ? "No password" : ""
     Row {
       spacing: Style.space(8)
       Text {
@@ -212,21 +212,21 @@ Column {
         font.family: Style.font.family
         font.pixelSize: Style.font.icon
         Accessible.role: Accessible.StaticText
-        Accessible.name: (entry.row.secured ? "Secured, signal " : "Open, signal ") + (entry.row.signal || 0) + " %"
+        Accessible.name: (entry.row.secured ? "Secured, signal " : "Open, signal ") + (entry.row.signal || 0) + "%"
       }
       Button {
         visible: entry.row.known === true && !entry.row.connected
         text: "Forget"
         bordered: true
         tabStop: true
-        opacity: root.busyKind === "" ? 1 : 0.5
+        opacity: root.busyKind === "" ? 1 : Style.disabledOpacity
         onClicked: root.start("forget", entry.modelData, network => network.forget())
       }
       Button {
         text: entry.row.connected ? "Disconnect" : "Join"
         bordered: true
         tabStop: true
-        opacity: root.busyKind === "" ? 1 : 0.5
+        opacity: root.busyKind === "" ? 1 : Style.disabledOpacity
         onClicked: {
           if (entry.row.connected) root.start("disconnect", entry.modelData, network => network.disconnect())
           else root.join(entry.modelData)
@@ -276,27 +276,28 @@ Column {
       model: ScriptModel { values: root.others }
       Network {}
     }
-    Line {
+    ListRow {
       visible: root.others.length === 0
-      label: root.current.length + root.known.length === 0 ? "Searching…" : "No other network in reach"
+      label: root.current.length + root.known.length === 0 ? "Looking for networks…" : "No other network in reach"
     }
   }
 
-  SettingsSheet {
+  Sheet {
     id: sheet
     readonly property bool joining: root.busyKind === "connect" && root.busySsid === root.askingSsid
     parent: root.overlayParent || root.Window.contentItem
-    anchors.fill: parent
     z: 100
+    title: "Password for " + root.askingSsid
+    first: password
     opened: root.askingSsid !== ""
     onOpenedChanged: {
       password.text = ""
       seen.checked = false
-      if (opened) password.forceActiveFocus()
     }
     // Typed again after a refusal, over the one that was wrong.
     onJoiningChanged: if (!joining && opened) { password.forceActiveFocus(); password.selectAll() }
     onCanceled: root.putAway()
+    onAccepted: join()
 
     function join() {
       const row = root.rows[root.askingSsid] || {}
@@ -311,27 +312,17 @@ Column {
       root.start("connect", root.askingSsid, network => network.connectWithPsk(password.text))
     }
 
-    Text {
-      width: parent.width
-      text: "Password for " + root.askingSsid
-      textFormat: Text.PlainText
-      wrapMode: Text.Wrap
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.title
-    }
     TextField {
       id: password
       width: parent.width
       enabled: !sheet.joining
       echoMode: seen.checked ? TextInput.Normal : TextInput.Password
       Accessible.name: "Password"
-      onAccepted: sheet.join()
     }
     Toggle {
       id: seen
       width: parent.width
-      label: "Show the password"
+      label: "Show password"
       onClicked: checked = !checked
     }
     Caption {
@@ -340,19 +331,9 @@ Column {
       text: sheet.joining ? Wifi.UNDERWAY.connect : root.failedSsid === root.askingSsid ? root.failure : ""
       color: sheet.joining ? Commons.Color.foreground : Commons.Color.urgent
     }
-    Row {
-      anchors.right: parent.right
-      spacing: Style.space(8)
-      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: root.putAway() }
-      Button {
-        text: "Join"
-        bordered: true
-        selected: true
-        tabStop: true
-        enabled: password.text !== "" && !sheet.joining
-        opacity: enabled ? 1 : 0.5
-        onClicked: sheet.join()
-      }
-    }
+    actions: [
+      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: root.putAway() },
+      Button { text: "Join"; primary: true; tabStop: true; enabled: password.text !== "" && !sheet.joining; onClicked: sheet.join() }
+    ]
   }
 }

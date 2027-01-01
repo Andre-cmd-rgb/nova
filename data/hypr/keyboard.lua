@@ -44,21 +44,27 @@ local function from_keymap()
   return function(name) return found[name] end
 end
 
--- Layouts that cannot type Latin letters. nova input reads this line too.
-local NON_LATIN = "af am ara bd bg bt by eg et ge gn gr il in iq ir kg kh kz la lk ma mk mm mn mv my np pk rs ru sy th tj tz ua uz"
+-- Layouts that cannot type Latin letters; a variant that cannot, of one that
+-- can ("us:rus"); and with a dash, one that can, of one that cannot. nova input
+-- reads this line too.
+local NON_LATIN = "af am ara bd bg bt by eg et ge gn gr il in iq ir kg kh kz la lk ma mk mm mn mv my np pk rs ru sy th tj tz ua uz al:veqilharxhi az:cyrillic br:rus brai ca:ike cn:mon_manchu_galik cn:mon_todo_galik cn:mon_trad cn:mon_trad_galik cn:mon_trad_manchu cn:mon_trad_todo cn:mon_trad_xibe cn:tib cn:tib_asciinum cn:ug cz:rus cz:ucw de:ru dz:ar dz:ber fr:geo id:javanese id:melayu-phonetic id:melayu-phoneticx id:pegon-phonetic ie:ogam it:geo jp:kana jp:mac lv:modern-cyr me:cyrillic me:cyrillicalternatequotes me:cyrillicyz ph:capewell-dvorak-bay ph:capewell-qwerf2k6-bay ph:colemak-bay ph:dvorak-bay ph:qwerty-bay pl:ru_phonetic_dvorak se:rus se:swl us:chr us:rus -by:latin -in:eng -in:mara -iq:ku -iq:ku_alt -iq:ku_f -ir:ku -ir:ku_alt -ir:ku_f -kz:latin -lk:us -ma:french -ma:rif -mm:mara -rs:latin -rs:latinalternatequotes -rs:latinunicode -rs:latinunicodeyz -rs:latinyz -ru:cv_latin -ru:ruchey_en -sy:ku -sy:ku_alt -sy:ku_f -ua:crh -ua:crh_alt -ua:crh_f -uz:latin"
 local non_latin = {}
 for code in NON_LATIN:gmatch("%S+") do
   non_latin[code] = true
 end
+local function without_latin(layout, variant)
+  local name = layout .. ":" .. (variant or "")
+  return (non_latin[layout] or non_latin[name]) and not non_latin["-" .. name]
+end
 
 -- Hyprland matches keys against the first layout, whichever is in use, so with
--- a non-Latin one first SUPER + W would do nothing. US goes first then: the one
+-- a non-Latin one first Super+W would do nothing. US goes first then: the one
 -- among them, else one more.
 local function latin_first(layouts, variants)
-  if not non_latin[layouts[1]] then return end
+  if not without_latin(layouts[1], variants[1]) then return end
   local variant = ""
   for i, layout in ipairs(layouts) do
-    if layout == "us" then
+    if layout == "us" and not without_latin(layout, variants[i]) then
       table.remove(layouts, i)
       variant = table.remove(variants, i)
       break

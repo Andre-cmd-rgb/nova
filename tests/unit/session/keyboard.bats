@@ -109,6 +109,13 @@ chosen() { # options args
   [ "$(chosen '' '{ "ru", "de", "us", "fr" }, { "", "", "intl", "" }, ""')" = "us,ru,de,fr|intl,,,|" ]
 }
 
+@test "a variant goes by its own letters, not by its layout's" {
+  printf 'XKBLAYOUT=rs\nXKBVARIANT=latin\n' >"$SCRATCH/vconsole.conf"
+  [ "$(layout)" = "rs|latin|" ]
+  printf 'XKBLAYOUT=us\nXKBVARIANT=rus\n' >"$SCRATCH/vconsole.conf"
+  [ "$(layout)" = "us,us|,rus|grp:alts_toggle" ]
+}
+
 @test "the greeter takes its layout from the same file, and starts without it" {
   grep -q 'dofile("/usr/share/nova/default/hypr/keyboard.lua")' "$REPO_ROOT/data/session/greeter/greeter-hyprland.lua"
   grep -q 'pcall' "$REPO_ROOT/data/session/greeter/greeter-hyprland.lua"

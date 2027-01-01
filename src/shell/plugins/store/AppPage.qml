@@ -155,8 +155,7 @@ PageScroll {
             visible: page.st.action === "get" && (!page.unchecked || page.store.installed.helper !== "")
             width: Math.max(implicitWidth, Style.space(88))
             tabStop: true
-            bordered: true
-            selected: true
+            primary: true
             text: page.unchecked ? "Build…" : "Get"
             onClicked: page.store.install(page.app, page.source)
           }
@@ -168,6 +167,7 @@ PageScroll {
               text: "from"
             }
             ButtonGroup {
+              name: "From"
               options: page.choices
               value: page.source ? page.source.kind : ""
               onChanged: value => page.picked = value

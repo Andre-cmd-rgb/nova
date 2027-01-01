@@ -6,6 +6,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "lib"
 import "plugins/settings" as Settings
 import "plugins/settings/WelcomeModel.js" as Model
 
@@ -25,34 +26,8 @@ ShellRoot {
     check(ok, what + (ok ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
-  // Waits for <done> to hold, then calls <then>; fails <what> after 5 s.
-  function when(done, then, what) {
-    waiter.done = done
-    waiter.then = then
-    waiter.what = what
-    waiter.left = 100
-    waiter.start()
-  }
-
-  Timer {
-    id: waiter
-    property var done: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (done()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(false, what)
-        test.finish()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 5 }
+  function when(done, then, what) { waiter.when(done, what, then) }
 
   FileView {
     id: stateFile
@@ -141,7 +116,7 @@ ShellRoot {
     same(Model.tried("openwindow", "55a,1,org.quickshell,Settings, a foot"), "", "another app's window is not, whatever its title")
     same(Model.tried("workspace", "2"), "", "nor is anything else that happens")
     same([Model.listed([]), Model.listed(["KDE Plasma"]), Model.listed(["GNOME", "KDE Plasma", "Sway"])],
-      ["", "KDE Plasma", "GNOME, KDE Plasma and Sway"], "other desktops, as a sentence names them")
+      ["", "KDE Plasma", "GNOME, KDE Plasma or Sway"], "other desktops, as a sentence names them")
     same(["catppuccin-latte", "rose-pine"].map(Model.title), ["Catppuccin Latte", "Rosé Pine"], "a look's name, as people write it")
     same([null, { name: "HDMI-A-1" }, { name: "gone" }].map(monitor => Model.screen([{ name: "eDP-1" }, { name: "HDMI-A-1" }], monitor).name),
       ["eDP-1", "HDMI-A-1", "eDP-1"], "the screen it is sized for: the focused one, or the first while none is said to be")

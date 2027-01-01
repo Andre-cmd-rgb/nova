@@ -1,7 +1,8 @@
 .pragma library
+.import "../../Commons/ClockFormat.js" as ClockFormat
 .import "Ago.js" as Ago
 
-// What Software Update says: of the updates found (`nova update check
+// What Software update says: of the updates found (`nova update check
 // --json`) and of an update as it runs (the lines of `nova update run
 // --json-progress`).
 
@@ -81,27 +82,27 @@ function summary(list, run, began, looking, nova, now) {
   if (run && run.phase === "password") return { label: "Waiting for your password", detail: "", action: "" }
   if (run && !ended(run)) return { label: "Updating", detail: run.text, action: "" }
   if (run && run.phase === "failed")
-    return { label: began ? "The update did not finish" : "The update did not start", detail: run.text, action: "update", button: "Try Again" }
+    return { label: began ? "The update did not finish" : "The update did not start", detail: run.text, action: "update", button: "Try again" }
   if (run && run.phase === "done")
-    return { label: "Updated", detail: run.text, action: run.restart ? "restart" : "", button: "Restart Now" }
+    return { label: "Updated", detail: run.text, action: run.restart ? "restart" : "", button: "Restart now" }
   const count = waiting(list).length
   if (count > 0) {
     const steps = [list.download > 0 ? size(list.download) + " to download" : "", list.restart ? "a restart at the end" : ""]
-    return { label: count + (count === 1 ? " update" : " updates"), detail: steps.filter(Boolean).join(", "), action: "update", button: "Update Now" }
+    return { label: count + (count === 1 ? " update" : " updates"), detail: steps.filter(Boolean).join(", "), action: "update", button: "Update now" }
   }
-  if (list && list.restart) return { label: "Restart to finish the last update", detail: "", action: "restart", button: "Restart Now" }
+  if (list && list.restart) return { label: "Restart to finish the last update", detail: "", action: "restart", button: "Restart now" }
   // An answer without a time is a count of no servers' answer.
   const unknown = !list || !!list.error || !list.checked
   if (looking && unknown) return { label: "Looking for updates…", detail: "", action: "" }
-  if (unknown) return { label: "Could not look for updates", detail: list && list.error || "", action: "check", button: "Try Again" }
+  if (unknown) return { label: "Could not look for updates", detail: list && list.error || "", action: "check", button: "Try again" }
   const looked = looking ? "Looking for updates…" : "Looked for updates " + Ago.ago(list.checked, now)
-  return { label: "Up to date", detail: (nova ? "Nova " + version(nova) + ". " : "") + looked, action: "check", button: "Check Now" }
+  return { label: "Up to date", detail: (nova ? "Nova " + version(nova) + ". " : "") + looked, action: "check", button: "Check now" }
 }
 
 // "2026-12-30" as "30 December 2026"
 function day(text) {
   const [year, month, date] = String(text).split("-").map(Number)
-  return Qt.formatDate(new Date(year, month - 1, date), "d MMMM yyyy")
+  return ClockFormat.dayOf(new Date(year, month - 1, date), "d MMMM yyyy")
 }
 
 // Arch's announcements since the last update: a page on the web alone.

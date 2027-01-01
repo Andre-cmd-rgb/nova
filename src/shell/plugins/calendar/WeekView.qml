@@ -134,7 +134,7 @@ Item {
       width: view.gutter - Style.space(6)
       y: Style.space(6)
       horizontalAlignment: Text.AlignRight
-      text: "all-day"
+      text: "All day"
       quiet: true
       font.pixelSize: Style.font.caption
       visible: !less.visible
@@ -147,7 +147,7 @@ Item {
       tabStop: true
       iconText: "󰅃"
       iconSize: Style.font.caption
-      tooltipText: "Show Less"
+      tooltipText: "Show less"
       onClicked: view.expanded = false
     }
 
@@ -171,7 +171,7 @@ Item {
           anchors.fill: parent
           color: cell.containsDrag ? Style.hoverFill : cell.swept ? Style.selectedFill : "transparent"
         }
-        Rule { height: parent.height }
+        PanelSeparator { upright: true }
 
         Sweep {
           anchors.fill: parent
@@ -190,10 +190,9 @@ Item {
     }
   }
 
-  Rule {
+  PanelSeparator {
     id: rule
     anchors.top: allDay.bottom
-    width: parent.width
   }
 
   // ---- the hours
@@ -226,7 +225,7 @@ Item {
           quiet: true
           font.pixelSize: Style.font.caption
         }
-        Rule {
+        PanelSeparator {
           x: view.gutter
           width: parent.width - x
         }
@@ -249,7 +248,7 @@ Item {
         width: view.columnWidth
         height: grid.contentHeight
 
-        Rule { height: parent.height }
+        PanelSeparator { upright: true }
 
         MouseArea {
           anchors.fill: parent

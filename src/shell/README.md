@@ -50,12 +50,18 @@ its controls from `Ui`.
 |---|---|
 | a button, a switch, a choice of a few, a choice of many, a level | `Button`, `Toggle`, `ButtonGroup`, `Dropdown`, `LevelSlider` |
 | a line to type in, a search | `TextField`, `SearchField` |
+| the one thing a page or a sheet is for, and what cannot be taken back | `Button`'s `primary`, at most one in sight, and its `danger` |
 | a page's settings | `Section`, with `ListRow` in it |
+| a window's pages, down its side | `SidebarRow` |
+| a line between two parts | `PanelSeparator`, `upright` down a side |
 | a question or a small form over a window | `Sheet`, `ConfirmDialog` |
 | a place with nothing in it | `EmptyState`: what to do, never that all is well |
-| something that takes a while | `Spinner`, which shows after 300 ms, or `ProgressLine` |
+| something that takes a while | `ProgressLine` |
 | an app's picture | `RowIcon`, which takes it from a safe copy (`Commons/Pictures`) |
 | a widget of the bar, and its card | `BarWidget`, `BarButton`; `Panel`, `PanelSurface` |
+
+A new window moves its `contentItem` by `Style.nudge`, or some of its letters
+lose a row of pixels at 125% and 150%.
 
 Every control has a name and a role for a screen reader, shows the keyboard's
 focus and works with Tab, the arrows, Space and Return. A new one is built on
@@ -88,7 +94,6 @@ never starts one. Plugins have targets of their own (`lock`,
 | `summon <id> <payload>` | `ok`, `unknown` | open a panel, overlay or menu |
 | `hide <id>` | | close it |
 | `toggle <id> <payload>` | | one or the other |
-| `togglePanelAt <section> <index>` | id, `unknown` | the bar panel at that place |
 | `call <id> <method> <arg>` | its answer | a method of a loaded plugin |
 | `reloadConfig` | `ok` | read `shell.json` again |
 | `setPluginEnabled <id> <true or false>` | `ok`, an error | switch a plugin on or off |
@@ -116,7 +121,7 @@ merged.
 ```json
 {
   "version": 1,
-  "idle": { "lock": 300, "screenOff": 300, "screenOffOnBattery": 60 },
+  "idle": { "lock": 300, "screenOff": 300, "screenOffOnBattery": 60, "sleepOnBattery": 900 },
   "bar": {
     "transparent": false,
     "centerAnchor": "nova.clock",

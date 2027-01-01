@@ -22,6 +22,8 @@ Item {
   property real wheelStep: 0.05
   property bool whole: false
   property int notches: 0
+  // What it sets is muted: it can still be moved.
+  property bool quiet: false
 
   readonly property bool held: hand.pressed
   readonly property real knobAt: _placed ?? value
@@ -76,7 +78,9 @@ Item {
   implicitWidth: Style.space(200)
   implicitHeight: Style.space(24)
   activeFocusOnTab: !bar
-  opacity: enabled ? 1 : Style.disabledOpacity
+  opacity: enabled && !quiet ? 1 : Style.disabledOpacity
+  // Dimmed as one: the line would show through the knob.
+  layer.enabled: opacity < 1
   onActiveFocusChanged: if (!activeFocus) _byPointer = false
 
   onValueChanged: {

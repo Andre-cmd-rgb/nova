@@ -61,6 +61,7 @@ fake_icons() {
     grep -qF "background = \"$(key background)\"" "$look/etc/alacritty/alacritty.toml"
     grep -qF "prefers-color-scheme: $(key mode)" "$look/gtk-4.0.css"
     python3 -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$look/etc/alacritty/alacritty.toml"
+    python3 -c 'import sys, xml.dom.minidom as xml; xml.parse(sys.argv[1])' "$look"/share/gtksourceview-5/styles/nova-"$(key mode)".xml
   done
 }
 
@@ -145,6 +146,30 @@ fake_icons() {
     # Nobody sets here what would be seen there and not here.
     ! dconf write $at/color-scheme "'\''prefer-light'\''" 2>/dev/null
   ' sh "$desktop" "$theme"
+}
+
+# GNOME's has a setting for it. KDE's take the theme whose background and
+# selection are the window's.
+@test "a text editor's page has the theme's colours, and GNOME's another once somebody picks it" {
+  ln -sf /usr/bin/dconf "$SCRATCH/bin/dconf"
+  settings_profile
+  render catppuccin-latte
+  dbus-run-session -- bash -euc '
+    at=/org/gnome/TextEditor/style-scheme
+    "$1/gtk" "$2"
+    [ "$(dconf read $at)" = "'\''nova-light'\''" ]
+    [ -z "$(env -u DCONF_PROFILE dconf read $at)" ]
+    dconf write $at "'\''classic'\''"
+    "$1/gtk" "$2"
+    [ "$(dconf read $at)" = "'\''classic'\''" ]
+  ' sh "$desktop" "$theme"
+  local page=$look/share/gtksourceview-5/styles/nova-light.xml
+  grep -qF '<style-scheme id="nova-light"' "$page"
+  grep -qE "<style name=\"text\" .*background=\"$(key background)\"" "$page"
+  "$desktop/qt" "$theme"
+  of_window() { sed -n "/^\[Colors:$1\]/,/^\$/s/^BackgroundNormal=//p" "$look/etc/kdeglobals"; }
+  [ "$(jq -r '.metadata.name, .["editor-colors"].BackgroundColor, .["editor-colors"].TextSelection' "$look/share/org.kde.syntax-highlighting/themes/nova.theme")" = \
+    $'Nova\n'"$(of_window View)"$'\n'"$(of_window Selection)" ]
 }
 
 # Files' sort order, a recent file, an account: it would be gone in KDE, and
@@ -232,18 +257,21 @@ fake_icons() {
     mkdir -p "$NOVA_GTK_THEMES/$name"/gtk-{3,4}.0
     echo "/* $name */" >"$NOVA_GTK_THEMES/$name/gtk-3.0/gtk.css"
   done
-  mkdir -p "$flatpak/repo"
+  # Before any app of Flatpak's is there: a link opens one light, or dark, as
+  # soon as it is installed.
+  stub flatpak
   for palette in tokyo-night catppuccin-latte; do
     render "$palette"
     "$desktop/gtk" "$theme"
     name=$(theme_set)
-    # Flatpak's <extension>/<arch>/<branch>, and no other theme's.
+    # Flatpak's <extension>/<arch>/<branch>, and no other theme's. Its runtimes
+    # have "subdirectory-suffix=gtk-3.0": what is in there is that folder.
     [ "$(ls "$flatpak/extension")" = "org.gtk.Gtk3theme.$name" ]
-    cmp "$flatpak/extension/org.gtk.Gtk3theme.$name/$(uname -m)/3.22/gtk-3.0/gtk.css" "$look/share/themes/$name/gtk-3.0/gtk.css"
+    diff -r "$flatpak/extension/org.gtk.Gtk3theme.$name/$(uname -m)/3.22" "$look/share/themes/$name/gtk-3.0"
     [ "$(nova-home list | grep -c Gtk3theme)" = 1 ]
   done
   nova-home restore
-  [ "$(ls "$flatpak")" = repo ]
+  [ ! -e "$flatpak" ]
 }
 
 @test "folders take the accent, and the last theme's stay for open apps" {
@@ -312,6 +340,9 @@ fake_icons() {
   grep -qxF 'TerminalService[$i]=' "$look/etc/kdeglobals"
   fails grep -qF -e '[$i]' -e widgetStyle "$look/share/color-schemes/Nova.colors"
   grep -qxF 'ColorScheme=Nova' "$look/share/color-schemes/Nova.colors"
+  # What KDE's apps take where its own theme is not installed.
+  grep -qxF 'Name=Breeze Dark' "$look/share/color-schemes/BreezeDark.colors"
+  diff <(grep -v ^Name= "$look/share/color-schemes/Nova.colors") <(grep -v ^Name= "$look/share/color-schemes/BreezeLight.colors")
   [ ! -e "$HOME/.config/kdeglobals" ]
 }
 

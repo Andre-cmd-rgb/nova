@@ -48,6 +48,7 @@
 0.2 tests/qml/keyboard-page-test.qml
 0.0 tests/qml/keys-test.qml
 9.8 tests/qml/lock-screen-off-test.qml
+14 tests/qml/lock-sleep-test.qml
 2.3 tests/qml/lock-screens-test.qml
 4.1 tests/qml/lock-view-test.qml
 1.1 tests/qml/media-cover-test.qml

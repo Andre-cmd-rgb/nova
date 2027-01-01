@@ -76,7 +76,7 @@ ShellRoot {
       test.same([called("nova-dns Cloudflare"), page.trouble], [1, ""], "by nova dns")
       chooser().changed("Custom")
       const field = test.all(over, item => item.echoMode !== undefined)[0]
-      test.same([test.words(over)[0], field.text, test.button(over, "Save").enabled], ["DNS Servers", "", false], "servers of one's own are typed in")
+      test.same([test.words(over)[0], field.text, test.button(over, "Save").enabled], ["DNS servers", "", false], "servers of one's own are typed in")
       field.text = "not a server"
       test.same(test.button(over, "Save").enabled, false, "addresses alone")
       field.text = "192.0.2.53, 2001:db8::53"

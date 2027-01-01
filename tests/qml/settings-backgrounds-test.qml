@@ -11,8 +11,8 @@ import "lib"
 // Appearance's tiles: themes and backgrounds in full rows at any width, the
 // one in use ringed, chosen by the pointer and by the keys; the theme's own
 // backgrounds, all of Nova's when asked for, and the user's, to which Add
-// Pictures… adds; no picture shown but a thumbnail nova-theme made; and of
-// thousands, a few at a time.
+// Pictures… adds; no picture shown but a thumbnail nova-theme made; a theme on
+// its wallpaper; and of thousands, a few at a time.
 ShellRoot {
   id: test
 
@@ -127,10 +127,10 @@ ShellRoot {
     hand.mouseClick(tile("yours", "/p/sea.jpg"))
     same(ran, ["nova-theme set miasma", "nova-theme bg set /p/sea.jpg"], "Return and a click choose one; the one in use sets nothing")
     same(ringed(), ["Nord", "nord.jpg"], "and a click takes the keys' ring away")
-    button("Show All of Nova's").clicked()
+    button("Show all of Nova's").clicked()
     same([files("novas").length, files("novas").slice(0, 4)], [36, ["/n/adaptive.jpg", "/n/adaptive+folds.jpg", "/n/adaptive+rings.jpg", "/n/catppuccin.jpg"]],
       "all of Nova's when asked for, each theme's together")
-    button("Show Fewer").clicked()
+    button("Show fewer").clicked()
     listed.setText(list("white"))
     view.info = look("white", "/n/gruvbox.jpg")
     waiter.when(() => files("ours").indexOf("/r/white/nova.svg") >= 0, "another theme has its own", () => {
@@ -143,10 +143,10 @@ ShellRoot {
   function adds() {
     ran = []
     picked.setText("/home/ann/a b.jpg\n/home/ann/--c.png\n")
-    button("Add Pictures…").clicked()
-    waiter.when(() => button("Adding…") && !button("Adding…").enabled, "Add Pictures… waits for the picker", () => {
+    button("Add pictures…").clicked()
+    waiter.when(() => button("Adding…") && !button("Adding…").enabled, "Add pictures… waits for the picker", () => {
       pickStatus.setText("0\n")
-      waiter.when(() => ran.length === 1 && button("Add Pictures…"), "and adds what was picked", () => {
+      waiter.when(() => ran.length === 1 && button("Add pictures…"), "and adds what was picked", () => {
         same(ran[0], "nova-theme bg add --set -- /home/ann/a b.jpg /home/ann/--c.png", "in one go, the first set")
         fails()
       })
@@ -155,7 +155,7 @@ ShellRoot {
 
   function fails() {
     pickError.setText("nova-file-picker: no window to ask on\n")
-    button("Add Pictures…").clicked()
+    button("Add pictures…").clicked()
     waiter.when(() => button("Adding…"), "asked again", () => {
       pickStatus.setText("2\n")
       waiter.when(() => all(view, item => item.text === "No window to ask on.").length === 1, "a picker that does not open is said there", () => {
@@ -165,15 +165,18 @@ ShellRoot {
     })
   }
 
-  // The sea with its thumbnail, a lake with one from elsewhere.
+  // The sea with its thumbnail, a lake with one from elsewhere, and a theme's own.
   function drawn() {
     const own = thumbnails + "0123456789abcdef.tile.jpg"
     listed.setText(["/p/sea.jpg", thumbnails + "0123456789abcdef.jpg", "user", "/p/sea.jpg", own].join("\t") + "\n"
-      + ["/p/lake.jpg", home + "/tile.png", "user", "/p/lake.jpg", home + "/tile.png"].join("\t") + "\n")
+      + ["/p/lake.jpg", home + "/tile.png", "user", "/p/lake.jpg", home + "/tile.png"].join("\t") + "\n"
+      + ["/n/nord.jpg", thumbnails + "0123456789abcdef.jpg", "nova", "/n/nord.jpg", own].join("\t") + "\n")
     Commons.Backgrounds.read()
     const picture = file => all(tile("yours", file), item => item.sourceSize !== undefined)[0]
     waiter.when(() => files("yours").length === 2 && picture("/p/sea.jpg").status === Image.Ready, "a picture shows as its thumbnail", () => {
       same([String(picture("/p/sea.jpg").source), String(picture("/p/lake.jpg").source)], ["file://" + own, ""], "nova-theme's own, and no other")
+      const nord = grid("themes").all.find(one => one.modelData.name === "nord")
+      same(String(all(nord, item => item.sourceSize !== undefined)[0].source), "file://" + own, "a theme is shown on its own wallpaper")
       const before = tile("yours", "/p/sea.jpg")
       const answers = Commons.Backgrounds.answers
       view.info = look("white", "/p/sea.jpg")
@@ -189,7 +192,7 @@ ShellRoot {
     Commons.Backgrounds.read()
     waiter.when(() => Commons.Backgrounds.rows.length === 2000, "2000 pictures are listed", () => {
       same(files("yours").length, 24, "of 2000 pictures, the first rows alone are made")
-      button("Show More").clicked()
+      button("Show more").clicked()
       same(files("yours").length, 48, "and more when asked for")
       console.log("DONE")
       Qt.quit()

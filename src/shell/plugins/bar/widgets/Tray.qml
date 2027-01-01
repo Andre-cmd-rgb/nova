@@ -13,7 +13,7 @@ import "../../../Commons/TrayKey.js" as TrayKey
 // a middle click and the wheel are the app's; a right click opens its menu
 // (TrayMenu), and any click on the icon closes it. Icons past the room on
 // the bar are behind a chevron, which lists them. The `hidden` setting names
-// those Settings → Menu Bar hides.
+// those Settings → Bar hides.
 BarWidget {
   id: tray
   widgetId: "nova.tray"
@@ -188,6 +188,8 @@ BarWidget {
       urgent: tray.rest.some(item => item.status === Status.NeedsAttention)
       tip: tray.rest.length + " more"
 
+      menuClick: Qt.LeftButton
+
       Accessible.role: Accessible.Button
       Accessible.name: tip
 
@@ -206,6 +208,7 @@ BarWidget {
         hasContent: true
         implicitWidth: tray.slot
         tip: TrayList.nameOf(modelData)
+        menuClick: Qt.RightButton
 
         Accessible.role: Accessible.Button
         Accessible.name: tip

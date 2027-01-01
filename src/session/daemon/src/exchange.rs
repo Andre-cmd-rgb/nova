@@ -22,6 +22,8 @@ use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void};
 use std::ptr;
 use std::sync::Once;
 
+use nova_sd::base64;
+
 const HEADER: &str = "[sx-aes-1]";
 
 /// RFC 3526's 1536-bit MODP group (5), the prime.
@@ -240,48 +242,6 @@ fn aes_cbc(key: &[u8; 16], iv: &[u8; 16], data: &mut [u8], encrypt: bool) -> boo
     }
 }
 
-// ---- base64 ----------------------------------------------------------------
-
-const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-fn base64(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
-/// Standard base64, padding and white space allowed; none for anything else.
-fn unbase64(text: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(text.len() / 4 * 3);
-    let (mut n, mut bits) = (0u32, 0);
-    for c in text.bytes().filter(|c| !c.is_ascii_whitespace()) {
-        if c == b'=' {
-            break;
-        }
-        let v = ALPHABET.iter().position(|a| *a == c)? as u32;
-        n = n << 6 | v;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((n >> bits) as u8);
-            n &= (1 << bits) - 1;
-        }
-    }
-    Some(out)
-}
-
 // ---- the exchange ----------------------------------------------------------
 
 /// One side of an exchange: its pair, and the key once the other's public
@@ -337,7 +297,7 @@ impl Exchange {
 
     /// The first message: the public value alone.
     pub fn begin(&self) -> String {
-        format!("{HEADER}\npublic={}\n", base64(&self.public))
+        format!("{HEADER}\npublic={}\n", base64::encode(&self.public))
     }
 
     /// The other side's message. False when it is not one; the key is made
@@ -347,7 +307,10 @@ impl Exchange {
             return false;
         };
         let get = |key: &str| fields.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
-        let Some(public) = get("public").and_then(unbase64).filter(|p| !p.is_empty()) else {
+        let Some(public) = get("public")
+            .and_then(base64::decode)
+            .filter(|p| !p.is_empty())
+        else {
             return false;
         };
         if self.key.is_none() {
@@ -360,7 +323,7 @@ impl Exchange {
             shared.fill(0);
         }
         if let (Some(secret), Some(iv)) = (get("secret"), get("iv")) {
-            let (Some(mut secret), Some(iv)) = (unbase64(secret), unbase64(iv)) else {
+            let (Some(mut secret), Some(iv)) = (base64::decode(secret), base64::decode(iv)) else {
                 return false;
             };
             let key = self.key.expect("made above");
@@ -411,7 +374,11 @@ impl Exchange {
             data.fill(0);
             return None;
         }
-        message.push_str(&format!("secret={}\niv={}\n", base64(&data), base64(&iv)));
+        message.push_str(&format!(
+            "secret={}\niv={}\n",
+            base64::encode(&data),
+            base64::encode(&iv)
+        ));
         Some(message)
     }
 
@@ -443,23 +410,6 @@ fn fields(message: &str) -> Option<Vec<(&str, &str)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn base64_is_the_standard_one() {
-        for (bytes, text) in [
-            (&b""[..], ""),
-            (b"f", "Zg=="),
-            (b"fo", "Zm8="),
-            (b"foo", "Zm9v"),
-            (b"foob", "Zm9vYg=="),
-            (b"\xff\x00\xfe", "/wD+"),
-        ] {
-            assert_eq!(base64(bytes), text);
-            assert_eq!(unbase64(text).unwrap(), bytes);
-        }
-        assert_eq!(unbase64("Zm9v\nYg==").unwrap(), b"foob");
-        assert!(unbase64("Zm9v!").is_none());
-    }
 
     #[test]
     fn hkdf_and_hmac_are_rfc_5869s() {

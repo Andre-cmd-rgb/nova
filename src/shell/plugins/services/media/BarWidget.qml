@@ -223,7 +223,7 @@ Panel {
             iconText: modelData.icon
             iconSize: Style.font.iconLarge
             enabled: Media.can(widget.player, modelData.action)
-            opacity: enabled ? 1.0 : 0.4
+            opacity: enabled ? 1 : Style.disabledOpacity
             onClicked: widget.act(modelData.action, true)
 
             Accessible.role: Accessible.Button
@@ -278,8 +278,8 @@ Panel {
     width: Style.space(64)
     height: width
     radius: Style.smallRadius
-    color: Style.normalFillFor(widget.ink, Commons.Color.accent)
-    frame: Border.controlSpec("normal", widget.ink, Commons.Color.accent)
+    color: Style.normalFillFor(widget.ink)
+    frame: Border.controlSpec("normal", widget.ink)
 
     Image {
       id: art

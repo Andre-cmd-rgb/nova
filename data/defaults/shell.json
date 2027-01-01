@@ -3,7 +3,8 @@
   "idle": {
     "lock": 300,
     "screenOff": 300,
-    "screenOffOnBattery": 60
+    "screenOffOnBattery": 60,
+    "sleepOnBattery": 900
   },
   "bar": {
     "transparent": true,

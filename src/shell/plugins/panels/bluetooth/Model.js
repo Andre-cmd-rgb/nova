@@ -5,10 +5,6 @@
 
 // ---- Devices
 
-function deviceAt(devices, address) {
-  return Array.from(devices || []).find(device => !!device && device.address === address) || null
-}
-
 // Its name: the one the user gave it, where they did.
 function label(device) {
   return Rows.line(device.name || device.deviceName)
@@ -72,7 +68,7 @@ function status(row, doing, sound) {
 
 // ---- The header
 
-// <radio>: { there, blocked, on, turning, connected }.
+// <radio>: { there, blocked, missed, on, turning, connected }.
 function note(radio) {
   if (!radio.there) return "Not available"
   if (radio.blocked) return "Turned off"
@@ -90,6 +86,7 @@ function tip(radio, rows) {
 function emptyText(radio, devices) {
   if (!radio.there) return "This computer has no Bluetooth."
   if (radio.blocked) return "Bluetooth is turned off by a switch or a key on this computer."
+  if (radio.missed) return "Bluetooth started after Nova did. Log in again to use it."
   if (!radio.on) return "Turn on Bluetooth to see your devices."
   return devices > 0 ? "" : "Looking for devices… Put yours in pairing mode."
 }

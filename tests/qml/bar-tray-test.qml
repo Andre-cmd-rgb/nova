@@ -3,7 +3,6 @@
 // stub: bin/nova-tray-quit nova-tray-quit
 // stub: bin/dbus-app dbus-app
 // warns: HYPRLAND_INSTANCE_SIGNATURE
-// warns: hyprland_focus_grab_v1
 // warns: XDG_CURRENT_DESKTOP sucks
 // warns: Unable to create pixmap for tray icon
 import QtQuick
@@ -19,9 +18,10 @@ import "plugins/bar/widgets" as Widgets
 
 // The tray on the real bar: each click and turn of the wheel does what the
 // app expects, an icon with nothing but a menu opens it, the icons past the
-// room are behind a chevron, and a real app on the bus that answers no click
-// (as libappindicator's) has its menu opened by one; and two of Electron's,
-// which have one id and say late where their icons are, show them.
+// room are behind a chevron, the keys alone reach them all, and a real app on
+// the bus that answers no click (as libappindicator's) has its menu opened by
+// one; and two of Electron's, which have one id and say late where their icons
+// are, show them.
 ShellRoot {
   id: test
 
@@ -124,8 +124,8 @@ ShellRoot {
   }
 
   // The card once it is there, for CI's pictures.
-  function picture(name, then) {
-    const face = all(card, item => item.shown !== undefined && item.verticalInset !== undefined)[0]
+  function picture(name, then, surface) {
+    const face = all(surface ?? card, item => item.shown !== undefined && item.verticalInset !== undefined)[0]
     waiter.when(() => face.opacity === 1, "the card is drawn", () =>
       command.go(["grim", "-g", "0,0 1280x300", shots + "/" + name + ".png"], then))
   }
@@ -222,11 +222,57 @@ ShellRoot {
           click(rows()[rows().length - 1])
           waiter.when(() => !card.visible && told.length > 0, "the list closes", () => {
             same(told, [["viber", "activate"]], "a click there is the app's too")
-            onTheBus()
+            byKeys()
           })
         })
       })
     })
+  }
+
+  // Super+B, which starts at the tray, and no pointer.
+  function byKeys() {
+    const walk = bar.keys.data.find(child => child.host === bar.keys)
+    const press = (surface, ...keys) => {
+      input.parent = surface.contentItem
+      keys.forEach(key => input.keyClick(key))
+    }
+    const start = then => {
+      bar.keys.open()
+      waiter.when(() => walk.keys.activeFocus, "the bar has the keys", then)
+    }
+    const menuOf = (item, then) => waiter.when(() => card.open && card.keys.activeFocus && card.item === item, "the card has the keys", then)
+    const behind = widget.rest[0], first = widget.onBar[0]
+    start(() => picture("bar-keys", () => {
+      press(walk, Qt.Key_Return)
+      menuOf(null, () => {
+        press(card, Qt.Key_Down)
+        same([card.overflow, card.current?.words], [true, behind.title], "by the keys, Return on the chevron opens its list")
+        press(card, Qt.Key_Right)
+        menuOf(behind, () => {
+          same(rows().map(row => row.words), ["Quit Discord"], "  where Right opens an icon's menu")
+          press(card, Qt.Key_Escape)
+          same([widget.menuOpen, bar.popup], [false, null], "  which Escape closes")
+          start(() => {
+            press(walk, Qt.Key_Right, Qt.Key_Down)
+            same([card.open, bar.keys.opened], [false, true], "Down on an icon asks for its menu, and the bar has the keys until it is there")
+            press(walk, Qt.Key_Down)
+            menuOf(first, () => {
+              check(markOff(tile(first.id)) >= 0 && markOff(tile(first.id)) <= 1, "  which opens under the icon")
+              check(!bar.keys.opened, "  in the place of the bar's own card")
+              press(card, Qt.Key_Escape)
+              told = []
+              start(() => {
+                press(walk, Qt.Key_Right, Qt.Key_Return)
+                waiter.when(() => told.length > 0, "Return reaches the app", () => {
+                  same([told, widget.menuOpen], [[[first.id, "activate"]], false], "and Return is a click on it")
+                  onTheBus()
+                })
+              })
+            })
+          })
+        })
+      })
+    }, walk))
   }
 
   // A program each: of one with several icons Quickshell 0.3.2 keeps all but

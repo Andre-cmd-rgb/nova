@@ -1,5 +1,5 @@
 #!/bin/bash
 
-# nova:summary=Switch to the next sound output, and say which
+# nova:summary=Switch to the next sound output
 
 exec nova-shell keys nextOutput

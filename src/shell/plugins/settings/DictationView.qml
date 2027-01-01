@@ -12,7 +12,7 @@ import "../../Commons/AudioNodes.js" as AudioNodes
 // dictation service's (plugins/dictation), and goes on with Settings closed.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   property var shell: null
 
@@ -116,7 +116,7 @@ Column {
   }
 
   Section {
-    Line {
+    ListRow {
       label: "Speech model"
       detail: root.downloading ? (root.service.verifying ? "Checking the download" : "Downloading, " + root.service.progress + "%")
         : !root.looked ? ""
@@ -129,6 +129,7 @@ Column {
         visible: root.downloading && !root.service.verifying
         text: "Stop"
         bordered: true
+        tabStop: true
         onClicked: root.service.stopDownload()
       }
 
@@ -136,6 +137,7 @@ Column {
         visible: root.looked && !root.ready && !root.downloading && !!root.service
         text: "Download"
         bordered: true
+        tabStop: true
         onClicked: root.service.download()
       }
 
@@ -143,6 +145,7 @@ Column {
         visible: root.ready
         text: root.sure ? "Remove " + root.modelSize : "Remove"
         bordered: true
+        tabStop: true
         enabled: !removal.running
         onClicked: {
           if (root.sure) removal.running = true
@@ -160,13 +163,13 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       visible: root.ready
       label: "Hold Super+D and speak"
       detail: "The words are pasted when you let go. A tap listens until the next one, and Esc cancels."
     }
 
-    Line {
+    ListRow {
       label: "Microphone"
       detail: root.chosen === "" ? (root.besideHeadset ? "Your headphones keep playing while another microphone listens" : "")
         : !root.connected ? "Automatic is used until it is connected"
@@ -199,12 +202,13 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Kept until you log out"
 
       Button {
         text: "Copy"
         bordered: true
+        tabStop: true
         onClicked: Quickshell.execDetached(["sh", "-c", "nova-dictation last | wl-copy"])
       }
     }
@@ -213,12 +217,13 @@ Column {
   Section {
     title: "YOUR SPELLINGS"
 
-    Line {
+    ListRow {
       label: "Names and words to write your way"
 
       Button {
         text: "Edit"
         bordered: true
+        tabStop: true
         onClicked: Quickshell.execDetached(["nova-dictation", "vocab"])
       }
     }

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Send a Nova desktop notification
+# nova:summary=Show a notification
 # nova:args=[--app-name <app-name>] [-g <glyph>] [-u <low|normal|critical>] [-i <icon>] [-t <ms>] [-r <id>] [-p] [--image <path-or-uri>] [--value <0-100>] [--] <headline> [description] | [options] -- <headline> <description> [--button <words> | --buttons <json>] [--exec <program> [args...]]
 
 # The text can come from anywhere, a web page's title say, so none of it is
@@ -20,7 +20,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: nova-notification-send [--app-name <app-name>] [-g <glyph>] [-u <low|normal|critical>] [-i <icon>] [-t <ms>] [-r <id>] [-p] [--image <path-or-uri>] [--value <0-100>] [--] <headline> [description]" >&2
+  echo "Usage: nova notification send [--app-name <app-name>] [-g <glyph>] [-u <low|normal|critical>] [-i <icon>] [-t <ms>] [-r <id>] [-p] [--image <path-or-uri>] [--value <0-100>] [--] <headline> [description]" >&2
   echo "       nova-notification-send [options] -- <headline> <description> [--button <words> | --buttons <json>] [--exec <program> [args...]]" >&2
 }
 

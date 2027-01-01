@@ -79,7 +79,7 @@ in_unit() { write_file "$NOVA_PROC_PATH/$app/cgroup" "0::/user.slice/user-1000.s
   [ "$status" -eq 1 ]
   run nova-tray-quit quit electron Elsewhere
   [ "$status" -eq 1 ]
-  [ "$(cat "$CALLS")" = "nova-notification-send -- The app did not quit Its icon has gone." ]
+  [ "$(cat "$CALLS")" = "nova-notification-send -- The app did not quit Its icon is gone." ]
   run nova-tray-quit quit
   [ "$status" -eq 2 ]
 }

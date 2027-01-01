@@ -4,7 +4,7 @@
 # nova:args=check | install <device> | status
 # nova:hidden=true
 
-# Settings → Software Update runs this. The work is a user service's, so that
+# Settings → Software update runs this. The work is a user service's, so that
 # closing Settings stops no device halfway through its update, and its state
 # is in $XDG_RUNTIME_DIR/nova/firmware.json:
 #   { action, running, checked, reboot, error,
