@@ -62,7 +62,7 @@ Usage: nova-theme <command> [args]
   mix <#a> <#b> <amount>    blend a toward b by a fraction (0.3) or percent (30%)
   palette <image> [dark|light]
                             print the colors the adaptive theme takes from an
-                            image
+                            image, in the accent picked
   bar top <thickness> <#text> <#background> <width>x<height>[=<image>]...
                             for a see-through bar on screens of those sizes, one
                             with a background of its own naming it: the text
