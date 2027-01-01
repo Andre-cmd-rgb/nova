@@ -226,7 +226,8 @@ Item {
       property int forSerial: 0
       stdout: StdioCollector {}
       stderr: StdioCollector {}
-      onExited: {
+      onRunningChanged: {
+        if (running) return
         if (forSerial === selector.serial) then(stdout.text, stderr.text)
         asking.destroy()
       }
@@ -315,11 +316,16 @@ Item {
     screen: selector.screen
     visible: selector.opened && !selector.away
     anchors { top: true; bottom: true; left: true; right: true }
-    color: Commons.Color.imagePicker.scrim
+    color: "transparent"
     WlrLayershell.namespace: "nova-image-picker"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
     exclusionMode: ExclusionMode.Ignore
+
+    Rectangle {
+      anchors.fill: parent
+      color: Commons.Color.imagePicker.scrim
+    }
 
     // A click above or below the carousel dismisses it; the wheel turns it.
     MouseArea {

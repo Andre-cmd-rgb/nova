@@ -38,6 +38,7 @@ picture() { # <theme-dir> <design>
   else
     "$WORK/draw" "$2" "$1/colors.toml" 3840x2400 >"$WORK/$name.ppm"
   fi
+  # lint-patterns: decoder drawn above
   vips copy "$WORK/$name.ppm" "$WORK/$name.jpg[Q=$quality,optimize-coding,keep=none]"
   rm -- "$WORK/$name.ppm"
   install -m644 "$WORK/$name.jpg" "$OUT/$name.jpg"

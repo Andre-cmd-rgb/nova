@@ -478,7 +478,8 @@ fn horizon(look: &Look, pixel: f32) -> Painter<'_> {
         };
         let world = if look.light {
             let deep = smoothstep(0.0, 0.6, -out);
-            let c = look.at(0.1 + 0.45 * deep, 0.91 - 0.08 * deep);
+            let l = 0.9 - 0.1 * deep;
+            let c = mix(look.at(0.1 + 0.55 * deep, l), look.ground(l), 0.35);
             plus(c, [1.0; 3], 0.3 * fall(-out, 0.03) * near)
         } else {
             let mut c = look.ground(0.075);
