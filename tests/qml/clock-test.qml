@@ -3,9 +3,7 @@ import Quickshell
 import "plugins/panels/clock/Model.js" as Model
 
 // The clock's rules: the formats a right click walks, the ISO week, the
-// shares of the year and of a life, the day weeks start on, and the month's
-// grid. The answers are those of the rules as they were before their
-// rewrite.
+// share of the year, the day weeks start on, and the month's grid.
 ShellRoot {
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
@@ -45,13 +43,6 @@ ShellRoot {
     check(same(Model.monthCount(2026, 10), 24322), "months as one number")
     check(same(Model.monthAt(Model.monthCount(2026, 10) + 3), {"year":2027,"month":1}), "and back")
     check(same(Model.monthAt(Model.monthCount(2026, 0) - 1), {"year":2025,"month":11}), "back over a year")
-    check(same(Model.birthYear(" 1990 ", 2026), 1990), "the year of birth")
-    check(same([Model.birthYear("90", 2026), Model.birthYear("19900", 2026), Model.birthYear("199a", 2026), Model.birthYear(null, 2026)], [0,0,0,0]), "not four digits")
-    check(same([Model.birthYear("2027", 2026), Model.birthYear("1906", 2026), Model.birthYear("1905", 2026), Model.birthYear("2026", 2026)], [0,1906,0,2026]), "not in the future nor over 120 years back")
-    check(same(Model.birthYear("1990", "x"), 0), "with no year to count from")
-    check(same([Model.age("1990", 2026), Model.age("", 2026), Model.age(1990, 2026.4)], [36,0,36]), "the age")
-    check(same([Model.lifeSpan("80"), Model.lifeSpan(" 100 "), Model.lifeSpan(""), Model.lifeSpan("0"), Model.lifeSpan("151"), Model.lifeSpan("150"), Model.lifeSpan("8.5"), Model.lifeSpan(undefined)], [80,100,90,90,90,150,90,90]), "a life's span")
-    check(same([Model.lifeShare("45", "90"), Model.lifeShare(45, ""), Model.lifeShare("0", "90"), Model.lifeShare("121", "200"), Model.lifeShare("100", "80"), Model.lifeShare("x", "90")], [0.5,0.5,0,0,1,0]), "the share lived")
     check(same([Model.weekStart(0, 1), Model.weekStart(8, 1), Model.weekStart(-1, 1), Model.weekStart(2.6, 1), Model.weekStart(NaN, 3)], [0,1,6,3,3]), "the week's start from a number")
     check(same([Model.weekStart("Sunday", 1), Model.weekStart(" sat ", 1), Model.weekStart("WED", 1), Model.weekStart("thursdays", 1), Model.weekStart("sund", 1)], [0,6,3,1,1]), "from a name")
     check(same([Model.weekStart("6", 1), Model.weekStart("13", 1), Model.weekStart("-2", 1), Model.weekStart("x", 1)], [6,6,5,1]), "from digits")

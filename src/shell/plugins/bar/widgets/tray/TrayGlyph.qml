@@ -56,6 +56,7 @@ Item {
     font.pixelSize: Math.round(glyph.height * 0.9)
     font.bold: true
     textFormat: Text.PlainText
+    renderType: Text.NativeRendering
   }
 
   MultiEffect {

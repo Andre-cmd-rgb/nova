@@ -81,7 +81,7 @@ ShellRoot {
     id: icon
     BarWidget {
       id: standIn
-      implicitWidth: row.implicitWidth
+      implicitWidth: row.implicitWidth + (setting("text", "") === "" ? 0 : Style.space(6))
       implicitHeight: thickness
       Row {
         id: row
