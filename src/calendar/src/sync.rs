@@ -45,6 +45,12 @@ struct Fetched {
     text: String,
 }
 
+/// The line of a calendar's file that names the sync's write it was last
+/// edited from: the shell keeps it, and it tells a file written from before
+/// the sync's last write, which that write's changes are not in, from one
+/// they were taken out of.
+const MARK: &str = "X-NOVA-SYNC";
+
 /// A calendar of more items than this losing more than half of them in one
 /// sync is taken to be a broken file, not deletions.
 const FEW: usize = 5;
@@ -252,11 +258,9 @@ impl<'a> CalendarSync<'a> {
         deleted.extend(gone);
         let failed = |_: io::Error| self.file_error();
         let mut text = read_file(&self.path).map_err(failed)?;
-        // Once more for each time the shell writes the file meanwhile. What
-        // never got into the file is not in the state either: at the next
-        // sync it would look deleted here.
-        let mut tries = 0;
-        loop {
+        // Once more for each time the shell writes the file meanwhile; what
+        // is not in it after that is put in by the next sync (catch_up).
+        for _ in 0..6 {
             let merged = self.merge(text.as_deref(), &fetched, &deleted)?;
             fetched.clear();
             deleted.clear();
@@ -264,13 +268,9 @@ impl<'a> CalendarSync<'a> {
                 break;
             }
             let swapped = swap_in(&self.path, &merged, text.as_deref());
-            let Some(newer) = swapped.map_err(|_| self.file_error())? else {
-                break;
-            };
-            text = Some(newer);
-            tries += 1;
-            if tries == 6 {
-                return Err(self.file_error());
+            match swapped.map_err(|_| self.file_error())? {
+                Some(newer) => text = Some(newer),
+                None => break,
             }
         }
         save_state(self.cal.text("id"), &self.state).map_err(|_| self.file_error())?;
@@ -299,7 +299,10 @@ impl<'a> CalendarSync<'a> {
                 .is_some_and(|e| same_group(g, &parse_group(&e.base)))
         };
         items.iter().filter(|(uid, g)| !sent(uid, g)).count()
-            + known.keys().filter(|uid| !items.contains_key(**uid)).count()
+            + known
+                .keys()
+                .filter(|uid| !items.contains_key(**uid))
+                .count()
     }
 
     // ---- what the server changed
@@ -529,7 +532,14 @@ impl<'a> CalendarSync<'a> {
             }
         }
         self.learn_zones(cal);
-        let local = groups(cal);
+        let file = groups(cal);
+        let mark = value(cal, MARK).to_string();
+        let stale = mark != self.state.fields.text("mark");
+        let unknown = stale && mark != self.state.fields.text("before");
+        let mut local = file.clone();
+        if stale {
+            self.catch_up(&mut local);
+        }
         let mut result = local.clone();
         let writable = !self.cal.is("readOnly");
 
@@ -540,35 +550,72 @@ impl<'a> CalendarSync<'a> {
             let Some(entry) = self.state.items.remove(key) else {
                 continue;
             };
-            let unchanged = result.get(&entry.uid).is_some_and(|mine| {
-                same_group(mine, &parse_group(&entry.base))
-                    || same_group(mine, &parse_group(&entry.prev))
-            });
+            let mine = result.get(&entry.uid);
             // Changed here, it stays, and is sent again as a new item.
-            if unchanged || !writable {
+            if !writable || mine.is_some_and(|g| same_group(g, &parse_group(&entry.base))) {
                 result.remove(&entry.uid);
             }
         }
 
-        // A file gone, emptied, or with most of its items gone at once is
-        // more likely broken than edited: nothing is sent, and what it lost
-        // comes back as the server has it.
+        // A file gone, emptied, with most of its items gone at once, or that
+        // comes from none of the sync's last writes is more likely broken
+        // than edited: nothing is sent, and what it lost comes back as the
+        // server has it.
         let known = self.state.items.values();
         let lost: Vec<&Entry> = known.filter(|e| !result.contains_key(&e.uid)).collect();
         let all = self.state.items.len();
-        if writable && !lost.is_empty() && (damaged || (all > FEW && 2 * lost.len() > all)) {
+        let most = all > FEW && 2 * lost.len() > all;
+        if writable && !lost.is_empty() && (damaged || unknown || most) {
             for e in lost {
                 result.insert(e.uid.clone(), parse_group(&e.base));
             }
             self.pending = self.unsent(&result);
             self.error = Some(SyncError::error(format!(
-                "Most of {} was missing on this computer. It was not deleted on the server, and is back.",
+                "What was missing from {} on this computer was not deleted on the server, and is back.",
                 self.cal.text("name")
             )));
         } else {
-            self.send_all(writable, &local, &mut result)?;
+            self.send_all(writable, &mut result)?;
+        }
+
+        let mut written = BTreeMap::new();
+        for uid in file.keys().chain(result.keys()) {
+            let of = |side: &Groups| side.get(uid).cloned().unwrap_or_default();
+            let (had, wrote) = (of(&file), of(&result));
+            if !same_group(&had, &wrote) {
+                written.insert(uid.clone(), [serialize(&had), serialize(&wrote)]);
+            }
+        }
+        if stale || !written.is_empty() {
+            let new = unique();
+            set_line(cal, MARK, &new);
+            self.state.fields.set("before", string(mark));
+            self.state.fields.set("mark", string(new));
+            self.state.written = written;
         }
         Ok(self.write(cal, result))
+    }
+
+    /// <local>, a file written from before the sync's last write, with that
+    /// write's changes in it, and what was edited meanwhile kept.
+    fn catch_up(&self, local: &mut Groups) {
+        for (uid, versions) in &self.state.written {
+            let mine = local.remove(uid).unwrap_or_default();
+            let [had, wrote] = versions.each_ref().map(|text| parse_group(text));
+            let both = match merge_item(&had, &mine, &wrote) {
+                Ok(both) => both,
+                Err(Conflict) if wrote.is_empty() => mine,
+                Err(Conflict) => {
+                    if !mine.is_empty() {
+                        local.extend([copy_of(&mine)]);
+                    }
+                    wrote
+                }
+            };
+            if !both.is_empty() {
+                local.insert(uid.clone(), both);
+            }
+        }
     }
 
     /// An item the server changed, merged into <result>.
@@ -596,18 +643,13 @@ impl<'a> CalendarSync<'a> {
             entry.etag = item.etag.clone();
             return;
         }
-        let edited = mine.filter(|mine| {
-            writable
-                && !same_group(mine, &base)
-                && !same_group(mine, &remote)
-                && !same_group(mine, &parse_group(&entry.prev))
-        });
+        let edited = mine
+            .filter(|mine| writable && !same_group(mine, &base) && !same_group(mine, &remote));
         *entry = Entry {
             href: item.href.clone(),
             uid: uid.clone(),
             etag: item.etag.clone(),
             base: serialize(&remote),
-            prev: std::mem::take(&mut entry.base),
         };
         let Some(mine) = edited else {
             result.insert(uid, remote);
@@ -626,12 +668,7 @@ impl<'a> CalendarSync<'a> {
     }
 
     /// This computer's changes, sent; a read-only calendar's are undone.
-    fn send_all(
-        &mut self,
-        writable: bool,
-        local: &Groups,
-        result: &mut Groups,
-    ) -> Result<(), SyncError> {
+    fn send_all(&mut self, writable: bool, result: &mut Groups) -> Result<(), SyncError> {
         self.pending = 0;
         let keys: BTreeMap<String, String> = self
             .state
@@ -641,17 +678,12 @@ impl<'a> CalendarSync<'a> {
             .collect();
         for (uid, group) in result.clone() {
             let key = keys.get(&uid);
-            if let Some(entry) = key.and_then(|k| self.state.items.get_mut(k)) {
+            if let Some(entry) = key.and_then(|k| self.state.items.get(k)) {
                 let base = parse_group(&entry.base);
                 if same_group(&group, &base) {
-                    if local.get(&uid).is_some_and(|g| same_group(g, &base)) {
-                        // The file has had the server's change.
-                        entry.prev.clear();
-                    }
                     continue;
                 }
-                if !writable || same_group(&group, &parse_group(&entry.prev)) {
-                    // Written from before the server's change, not edited.
+                if !writable {
                     result.insert(uid, base);
                     continue;
                 }
@@ -703,7 +735,6 @@ impl<'a> CalendarSync<'a> {
             uid: uid.to_string(),
             etag,
             base: serialize(group),
-            prev: String::new(),
         };
         self.state.items.insert(key.clone(), entry);
         key

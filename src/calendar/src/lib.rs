@@ -54,8 +54,8 @@ use http::{loopback, Auth, Http};
 use ical::{calendar_of, is_item, timezones, unescape, value, zone_ids, Component};
 use json::{object, parse_object, string, Fields, Json};
 use store::{
-    config_path, edit_config, load_config, load_state, save_state, save_status,
-    secret_clear, secret_lookup, secret_store, state_path, Lock,
+    config_path, edit_config, load_config, load_state, save_state, save_status, secret_clear,
+    secret_lookup, secret_store, state_path, Lock,
 };
 use sync::CalendarSync;
 
@@ -173,8 +173,8 @@ fn account_auth(account: &Json) -> Result<Auth, SyncError> {
     if account.text("type") != "google" {
         return Ok(Auth::basic(account.text("user"), &secret));
     }
-    let tokens = parse_object(&secret)
-        .ok_or_else(|| SyncError::signin("Google asks to sign in again."))?;
+    let tokens =
+        parse_object(&secret).ok_or_else(|| SyncError::signin("Google asks to sign in again."))?;
     let client = google::client()?;
     Ok(Auth::Google(GoogleAuth::new(
         Some(id.into()),

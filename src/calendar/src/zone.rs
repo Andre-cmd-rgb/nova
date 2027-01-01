@@ -95,8 +95,7 @@ impl Rule {
     /// The local time of the change in <year>, in seconds since 1970.
     fn local(&self, year: i64) -> i64 {
         let first = days_from_civil(year, self.month, 1);
-        let mut day =
-            first + (self.weekday - weekday(first)).rem_euclid(7) + 7 * (self.week - 1);
+        let mut day = first + (self.weekday - weekday(first)).rem_euclid(7) + 7 * (self.week - 1);
         if day >= first + month_days(year, self.month) {
             day -= 7;
         }
@@ -316,7 +315,12 @@ pub fn instant(text: &str, tzid: Option<&str>) -> String {
         let n = |digits: &str| digits.parse::<i64>().ok();
         let (y, m, d) = (n(&date[..4])?, n(&date[4..6])?, n(&date[6..])?);
         let (h, mi, s) = (n(&time[..2])?, n(&time[2..4])?, n(&time[4..])?);
-        if !(1..=12).contains(&m) || !(1..=month_days(y, m)).contains(&d) || h > 23 || mi > 59 || s > 59 {
+        if !(1..=12).contains(&m)
+            || !(1..=month_days(y, m)).contains(&d)
+            || h > 23
+            || mi > 59
+            || s > 59
+        {
             return None;
         }
         let local = days_from_civil(y, m, d) * DAY + h * 3600 + mi * 60 + s;
@@ -388,8 +392,20 @@ fn yearly(rules: &Rules) -> Option<Vec<Component>> {
         })
     };
     Some(vec![
-        change("DAYLIGHT", standard, summer.offset, &summer.name, &summer.start)?,
-        change("STANDARD", summer.offset, standard, &rules.name, &summer.end)?,
+        change(
+            "DAYLIGHT",
+            standard,
+            summer.offset,
+            &summer.name,
+            &summer.start,
+        )?,
+        change(
+            "STANDARD",
+            summer.offset,
+            standard,
+            &rules.name,
+            &summer.end,
+        )?,
     ])
 }
 
@@ -415,7 +431,10 @@ fn listed(zone: &Zone) -> Vec<Component> {
             continue;
         }
         let local = format_stamp(at + from);
-        match kinds.iter_mut().find(|(kind, _)| *kind == (from, to, summer)) {
+        match kinds
+            .iter_mut()
+            .find(|(kind, _)| *kind == (from, to, summer))
+        {
             Some((_, times)) => times.push(local),
             None => kinds.push(((from, to, summer), vec![local])),
         }
@@ -475,7 +494,11 @@ mod tests {
             ("20260115T100000", "Australia/Sydney", "20260114T230000Z"),
             ("20260115T100000", "Australia/Lord_Howe", "20260114T230000Z"),
             ("20260715T100000", "Australia/Lord_Howe", "20260714T233000Z"),
-            ("20260715T100000", "/mozilla.org/x/Europe/Rome", "20260715T080000Z"),
+            (
+                "20260715T100000",
+                "/mozilla.org/x/Europe/Rome",
+                "20260715T080000Z",
+            ),
             // What is no local time of a known zone stays as it is.
             ("20260715T100000Z", "Europe/Rome", "20260715T100000Z"),
             ("20260715", "Europe/Rome", "20260715"),
@@ -506,7 +529,10 @@ mod tests {
         assert!(text("Asia/Tokyo").contains("BEGIN:STANDARD\r\nTZOFFSETFROM:+0900\r\nTZOFFSETTO:+0900\r\nTZNAME:JST\r\nDTSTART:19700101T000000\r\n"));
         // A change on the day before the one its rule names: each is listed.
         let nuuk = text("America/Nuuk");
-        assert!(!nuuk.contains("RRULE") && nuuk.contains("RDATE:20270327T230000"), "{nuuk}");
+        assert!(
+            !nuuk.contains("RRULE") && nuuk.contains("RDATE:20270327T230000"),
+            "{nuuk}"
+        );
         assert!(vtimezone("Nowhere/Here").is_none());
         assert!(vtimezone("../etc/passwd").is_none());
     }

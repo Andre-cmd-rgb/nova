@@ -411,7 +411,9 @@ impl Server {
     pub fn new() -> Server {
         let server = Server::of(None, None, None);
         let items = ["VEVENT", "VTODO"];
-        server.fake.add_calendar("home", "Home", &items, "#FF2968FF");
+        server
+            .fake
+            .add_calendar("home", "Home", &items, "#FF2968FF");
         server
     }
 
@@ -485,7 +487,10 @@ impl<'a> Phone<'a> {
     /// An item changed on the phone: each text, given another.
     pub fn change(&self, cal: &str, uid: &str, texts: &[(&str, &str)]) {
         let line = format!("UID:{uid}\r\n");
-        let found = self.resources(cal).into_iter().find(|(_, t)| t.contains(&line));
+        let found = self
+            .resources(cal)
+            .into_iter()
+            .find(|(_, t)| t.contains(&line));
         let (name, mut text) = found.unwrap_or_else(|| panic!("the server has no {uid} in {cal}"));
         for (from, to) in texts {
             text = text.replace(from, to);

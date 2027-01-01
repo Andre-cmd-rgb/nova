@@ -52,8 +52,10 @@ pub fn same_server(a: &str, b: &str) -> Result<bool, SyncError> {
     let read = |address| url::parse(address).ok_or_else(SyncError::not_an_address);
     let (a, b) = (read(a)?, read(b)?);
     let safer = a.scheme == "http" && a.port == 80 && b.scheme == "https" && b.port == 443;
-    Ok(a.host == b.host && (safer || (&a.scheme, a.port) == (&b.scheme, b.port))
-        || icloud(&a) && icloud(&b))
+    Ok(
+        a.host == b.host && (safer || (&a.scheme, a.port) == (&b.scheme, b.port))
+            || icloud(&a) && icloud(&b),
+    )
 }
 
 fn elsewhere(address: &str) -> SyncError {
@@ -164,8 +166,7 @@ impl Http {
             if resp.status == 401 && self.auth.is_some() && !own {
                 return Err(elsewhere(&address));
             }
-            if let (401, false, Some(Auth::Google(google))) =
-                (resp.status, renewed, &mut self.auth)
+            if let (401, false, Some(Auth::Google(google))) = (resp.status, renewed, &mut self.auth)
             {
                 google.refresh()?;
                 renewed = true;
@@ -254,7 +255,11 @@ mod tests {
             (home, "https://cal.example.com:8443/x", false),
             (home, "https://evil.example.com/x", false),
             (cloud, "https://p42-caldav.icloud.com/1/calendars/", true),
-            ("https://p07-caldav.icloud.com/", "https://p42-caldav.icloud.com/", true),
+            (
+                "https://p07-caldav.icloud.com/",
+                "https://p42-caldav.icloud.com/",
+                true,
+            ),
             (cloud, "https://p42-caldav.icloud.com.evil/", false),
             (cloud, "https://px-caldav.icloud.com/", false),
             (cloud, "https://evil-caldav.icloud.com/", false),

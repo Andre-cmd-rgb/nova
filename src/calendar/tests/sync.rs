@@ -56,15 +56,12 @@ fn modified(pc: &Pc, name: &str) -> std::time::SystemTime {
 }
 
 fn has_request(server: &Server, wanted: &str) -> bool {
-    server.fake
-        .state()
-        .log
-        .iter()
-        .any(|(m, _)| m == wanted)
+    server.fake.state().log.iter().any(|(m, _)| m == wanted)
 }
 
 fn sent_anything(server: &Server) -> bool {
-    server.fake
+    server
+        .fake
         .state()
         .log
         .iter()
@@ -75,13 +72,24 @@ fn has_calendar_files(pc: &Pc) -> bool {
     pc.files().iter().any(|f| f != "calendar.ics")
 }
 
+/// Waits until <ready>, a minute at most.
+fn wait_for(mut ready: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !ready() {
+        assert!(start.elapsed() < Duration::from_secs(60), "it never came");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 // ---- scenarios
 
 #[test]
 fn discovery_finds_the_principal_the_calendar_home_and_its_calendars_and_sets_and_removes() {
     let pc = Pc::new("discovery");
     let server = Server::new();
-    server.fake.add_calendar("work", "Work", &["VEVENT"], "#1BADF8FF");
+    server
+        .fake
+        .add_calendar("work", "Work", &["VEVENT"], "#1BADF8FF");
     let bad = pc.run(
         &["add"],
         Some(&request(&[
@@ -144,7 +152,8 @@ fn discovery_finds_the_principal_the_calendar_home_and_its_calendars_and_sets_an
         "found calendars are shown",
     );
     pc.check(
-        server.fake
+        server
+            .fake
             .state()
             .log
             .contains(&("PROPFIND".into(), "/.well-known/caldav".into())),
@@ -203,8 +212,7 @@ fn discovery_finds_the_principal_the_calendar_home_and_its_calendars_and_sets_an
     pc.check(pc.run(&["remove", &account], None).code == 0, "remove runs");
     let left = pc.config();
     pc.check(
-        left.list("accounts").is_empty()
-            && ids(&pc) == ["local"],
+        left.list("accounts").is_empty() && ids(&pc) == ["local"],
         "the account and its calendars are gone from the list",
     );
     pc.check(!has_calendar_files(&pc), "and their files");
@@ -375,7 +383,8 @@ fn a_server_without_sync_collection_is_read_by_its_ctag_and_etags() {
     );
     server.fake.state().clear_log();
     pc.sync();
-    let listed = server.fake
+    let listed = server
+        .fake
         .state()
         .log
         .iter()
@@ -388,9 +397,7 @@ fn a_server_without_sync_collection_is_read_by_its_ctag_and_etags() {
     pc.set("Home", "a@phone", "SUMMARY", "A here");
     pc.sync();
     pc.check(
-        phone
-            .item("home", "a@phone")
-            .contains("A here"),
+        phone.item("home", "a@phone").contains("A here"),
         "a change here is sent",
     );
     pc.check(
@@ -404,7 +411,8 @@ fn a_server_without_sync_collection_is_read_by_its_ctag_and_etags() {
         "a change there is found by its ETag",
     );
     pc.check(
-        !server.fake
+        !server
+            .fake
             .state()
             .log
             .iter()
@@ -643,35 +651,106 @@ fn a_series_with_a_time_moved_on_its_own_changed_on_each_side() {
     );
 }
 
+/// A calendar of a to d, in step; then on the phone b is changed, c deleted
+/// and "new" made, as the sync's next write has to put in the file.
+fn changed_on_the_phone(pc: &Pc, server: &Server) {
+    let phone = Phone::new(server);
+    for uid in ["a", "b", "c", "d"] {
+        phone.event("home", uid, "Before");
+    }
+    pc.add(server);
+    pc.sync();
+    phone.change("home", "b", &[("Before", "From the phone")]);
+    phone.delete("home", "c.ics");
+    phone.event("home", "new", "New on the phone");
+}
+
+/// What the phone did is on both sides, and so is what was done here: a
+/// changed, d deleted.
+fn nothing_lost(pc: &Pc, server: &Server, when: &str) {
+    let (items, phone) = (pc.items("Home"), Phone::new(server).all("home"));
+    let said = |uid: &str| summary(items.get(uid)).unwrap_or_default();
+    pc.check(
+        items.uids() == ["a", "b", "new"] && phone.keys().eq(["a", "b", "new"]),
+        format!(
+            "{when}: the phone's new event is there, and what either deleted is gone ({:?}, {:?})",
+            items.uids(),
+            phone.keys()
+        ),
+    );
+    pc.check(
+        said("b") == "From the phone" && phone["b"].contains("From the phone"),
+        format!("{when}: the phone's change is not undone"),
+    );
+    pc.check(
+        said("a") == "From here" && phone["a"].contains("From here"),
+        format!("{when}: nor the one made here"),
+    );
+}
+
 #[test]
-fn a_file_written_from_before_the_servers_change_does_not_undo_it() {
+fn a_file_written_from_before_the_syncs_last_write_loses_nothing() {
     let pc = Pc::new("stale");
     let server = Server::new();
-    let phone = Phone::new(&server);
-    phone.event("home", "a", "Before");
-    pc.add(&server);
-    pc.sync();
+    changed_on_the_phone(&pc, &server);
     let old = pc.text("Home");
-    phone.change("home", "a", &[("Before", "After")]);
     pc.sync();
-    // The shell writes from what it had read before the sync changed the file.
+    // The shell writes from what it had read before the sync did.
+    fs::write(pc.path("Home"), &old).expect("the old file");
+    pc.set("Home", "a", "SUMMARY", "From here");
+    pc.delete("Home", "d");
+    pc.sync();
+    nothing_lost(&pc, &server, "written after the sync");
+
+    // And one older still, as from a backup: nothing in it was deleted.
+    Phone::new(&server).event("home", "newer", "Newer");
+    pc.sync();
     fs::write(pc.path("Home"), old).expect("the old file");
     pc.sync();
+    let (items, phone) = (pc.items("Home"), Phone::new(&server).all("home"));
     pc.check(
-        phone.item("home", "a").contains("After"),
-        "a file written from before the server's change does not undo it",
+        ["new", "newer"]
+            .iter()
+            .all(|uid| items.contains(uid) && phone.contains_key(*uid)),
+        "a file from before the last syncs deletes nothing",
     );
+}
+
+#[test]
+fn an_edit_made_as_the_sync_runs_loses_nothing() {
+    let pc = Pc::new("meanwhile");
+    let server = Server::new();
+    changed_on_the_phone(&pc, &server);
+    // The sync has read the file and waits for the server to take x.
+    let x = vevent("x", "X", ":20261110T100000Z", ":20261110T110000Z", &[]);
+    pc.edit("Home", |cal| new_component(cal, &x));
+    let path = "/alice/cals/home/x.ics";
+    server.fake.state().delay.insert(path.into(), 1.0);
+    let mut syncing = pc.start_sync();
+    wait_for(|| {
+        let log = &server.fake.state().log;
+        log.contains(&("PUT".into(), path.into()))
+    });
+    pc.set("Home", "a", "SUMMARY", "From here");
+    pc.delete("Home", "d");
+    wait_for(|| syncing.try_wait().is_ok_and(|ended| ended.is_some()));
+    server.fake.state().delay.clear();
     pc.check(
-        summary(pc.items("Home").get("a")).as_deref() == Some("After"),
-        "and the file has the change again",
+        pc.items("Home").contains("x") && Phone::new(&server).all("home").contains_key("x"),
+        "what the sync was sending is sent",
     );
+    pc.delete("Home", "x");
+    pc.sync();
+    nothing_lost(&pc, &server, "written during the sync");
 }
 
 #[test]
 fn a_read_only_calendar_sends_nothing_and_keeps_the_servers_version() {
     let pc = Pc::new("readonly");
     let server = Server::new();
-    server.fake.add_calendar("holidays", "Holidays", &["VEVENT"], "#FF2968FF");
+    server
+        .fake
+        .add_calendar("holidays", "Holidays", &["VEVENT"], "#FF2968FF");
     Phone::new(&server).put(
         "holidays",
         "x.ics",
@@ -685,10 +764,7 @@ fn a_read_only_calendar_sends_nothing_and_keeps_the_servers_version() {
             "",
         ),
     );
-    server.fake
-        .state()
-        .calendar_mut("holidays")
-        .read_only = true;
+    server.fake.state().calendar_mut("holidays").read_only = true;
     pc.add(&server);
     pc.check(
         pc.calendar("Holidays").is("readOnly"),
@@ -716,7 +792,9 @@ fn a_read_only_calendar_sends_nothing_and_keeps_the_servers_version() {
 fn google_oauth_for_an_installed_app_a_token_renewed_one_taken_back() {
     let mut pc = Pc::new("google");
     let server = Server::of(None, None, Some("access-1"));
-    server.fake.add_calendar("primary", "sam@example.org", &["VEVENT"], "#16A765");
+    server
+        .fake
+        .add_calendar("primary", "sam@example.org", &["VEVENT"], "#16A765");
     Phone::with_bearer(&server, "access-1").event("primary", "a", "From Google");
     fs::create_dir_all(pc.dir.join("nova/calendar")).expect("the shared folder");
     let missing = pc.run(&["google"], None);
@@ -753,9 +831,10 @@ fn google_oauth_for_an_installed_app_a_token_renewed_one_taken_back() {
     pc.set_env("NOVA_CALENDAR_GOOGLE_CALDAV", &url);
     let done = pc.run(&["add"], Some(&request(&[("type", "google")])));
     let address = fs::read_to_string(&asked).unwrap_or_default();
-    let query: BTreeMap<String, String> = url::decode(address.split_once('?').map_or("", |(_, q)| q))
-        .into_iter()
-        .collect();
+    let query: BTreeMap<String, String> =
+        url::decode(address.split_once('?').map_or("", |(_, q)| q))
+            .into_iter()
+            .collect();
     let got = |k: &str| query.get(k).cloned().unwrap_or_default();
     pc.check(
         done.code == 0,
@@ -774,21 +853,14 @@ fn google_oauth_for_an_installed_app_a_token_renewed_one_taken_back() {
         got("access_type") == "offline",
         "and asks for a token that lasts",
     );
-    let exchange = server.fake
-        .state()
-        .oauth
-        .as_ref()
-        .expect("oauth")
-        .requests[0]
-        .clone();
+    let exchange = server.fake.state().oauth.as_ref().expect("oauth").requests[0].clone();
     pc.check(
         exchange.get("code_verifier").is_some_and(|v| !v.is_empty())
             && exchange.get("client_secret").map(String::as_str) == Some("not-secret"),
         "the code is exchanged with its verifier",
     );
     let config = pc.config();
-    let account = config.list("accounts")[0]
-        .clone();
+    let account = config.list("accounts")[0].clone();
     pc.check(
         account.text("name") == "sam@example.org" && account.text("type") == "google",
         "the account is named by its address",
@@ -811,12 +883,7 @@ fn google_oauth_for_an_installed_app_a_token_renewed_one_taken_back() {
     }
     Phone::with_bearer(&server, "access-2").event("primary", "b", "Later");
     pc.sync();
-    let grant = server.fake
-        .state()
-        .oauth
-        .as_ref()
-        .expect("oauth")
-        .requests[0]
+    let grant = server.fake.state().oauth.as_ref().expect("oauth").requests[0]
         .get("grant_type")
         .cloned();
     pc.check(
@@ -863,7 +930,8 @@ fn a_change_made_on_the_phone_as_the_sync_writes_is_not_written_over() {
     pc.add(&server);
     pc.sync();
     let on_phone = phone.item("home", "a").replace("Room 1", "Room 5");
-    server.fake
+    server
+        .fake
         .state()
         .race
         .insert("home/a.ics".into(), on_phone);
@@ -890,7 +958,9 @@ fn a_change_made_on_the_phone_as_the_sync_writes_is_not_written_over() {
 fn icloud_has_its_own_words_for_a_refused_password() {
     let mut pc = Pc::new("icloud");
     let server = Server::of(Some("me@icloud.com"), Some("abcd-efgh-ijkl-mnop"), None);
-    server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
+    server
+        .fake
+        .add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
     pc.set_env("NOVA_CALENDAR_ICLOUD", &server.fake.url());
     let bad = pc.run(
         &["add"],
@@ -914,8 +984,7 @@ fn icloud_has_its_own_words_for_a_refused_password() {
     );
     let accounts = pc.config();
     pc.check(
-        done.code == 0
-            && accounts.list("accounts")[0].text("name") == "iCloud",
+        done.code == 0 && accounts.list("accounts")[0].text("name") == "iCloud",
         "an iCloud account is added as iCloud",
     );
 }
@@ -987,7 +1056,8 @@ fn a_subscription_is_read_only_its_address_in_the_keyring_and_a_304_when_unchang
     server.fake.state().clear_log();
     pc.sync();
     pc.check(
-        server.fake
+        server
+            .fake
             .state()
             .log
             .contains(&("GET".into(), "/feed.ics".into()))
@@ -1111,7 +1181,9 @@ fn a_server_item_nested_too_deep_is_passed_over_and_the_rest_come_in() {
 fn a_local_file_nested_too_deep_fails_its_own_calendar_and_no_other() {
     let pc = Pc::new("deep-file");
     let server = Server::new();
-    server.fake.add_calendar("work", "Work", &["VEVENT", "VTODO"], "#1BADF8FF");
+    server
+        .fake
+        .add_calendar("work", "Work", &["VEVENT", "VTODO"], "#1BADF8FF");
     let phone = Phone::new(&server);
     phone.event("home", "h1", "Lunch");
     phone.event("work", "w1", "Meeting");
@@ -1292,7 +1364,9 @@ fn guard_a_file_gone_emptied_or_mostly_emptied_deletes_nothing_and_an_item_with_
 ) {
     let pc = Pc::new("guard");
     let server = Server::new();
-    server.fake.add_calendar("small", "Small", &["VEVENT", "VTODO"], "#FF2968FF");
+    server
+        .fake
+        .add_calendar("small", "Small", &["VEVENT", "VTODO"], "#FF2968FF");
     let phone = Phone::new(&server);
     for i in 0..8 {
         phone.event("home", &format!("e{i}"), &format!("Event {i}"));
@@ -1320,7 +1394,7 @@ fn guard_a_file_gone_emptied_or_mostly_emptied_deletes_nothing_and_an_item_with_
             format!("a file {what} deletes nothing on the server"),
         );
         pc.check(
-            status.text("state") == "error" && status.text("message").contains("Most of Home"),
+            status.text("state") == "error" && status.text("message").contains("missing from Home"),
             format!("and says so: {}", status.text("message")),
         );
         pc.check(
@@ -1393,7 +1467,9 @@ fn listing_a_calendar_the_server_leaves_out_stays_while_it_has_changes_not_sent(
     for name in ["home", "work", "old"] {
         let display = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
         if name != "home" {
-            server.fake.add_calendar(name, &display, &["VEVENT", "VTODO"], "#FF2968FF");
+            server
+                .fake
+                .add_calendar(name, &display, &["VEVENT", "VTODO"], "#FF2968FF");
         }
         phone.event(name, &format!("{name}-a"), &display);
     }
@@ -1535,34 +1611,15 @@ fn remove_an_account_removed_while_it_syncs_stays_removed_and_a_file_deleted_whi
     fake.state().delay.insert("/alice/cals/".into(), 2.0);
     fake.state().clear_log();
     let mut syncing = pc.start_sync();
-    for _ in 0..100 {
-        if fake
-            .state()
-            .log
-            .contains(&("PROPFIND".into(), "/alice/cals/".into()))
-        {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    wait_for(|| {
+        let log = &fake.state().log;
+        log.contains(&("PROPFIND".into(), "/alice/cals/".into()))
+    });
     let removed = pc.run(&["remove", &account], None);
-    let start = Instant::now();
-    while syncing
-        .try_wait()
-        .expect("the sync is waited for")
-        .is_none()
-    {
-        assert!(
-            start.elapsed() < Duration::from_secs(60),
-            "the sync did not end"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    wait_for(|| syncing.try_wait().is_ok_and(|ended| ended.is_some()));
     let config = pc.config();
     pc.check(
-        removed.code == 0
-            && config.list("accounts").is_empty()
-            && ids(&pc) == ["local"],
+        removed.code == 0 && config.list("accounts").is_empty() && ids(&pc) == ["local"],
         format!(
             "an account removed while it syncs does not come back: {:?}",
             names(&pc)

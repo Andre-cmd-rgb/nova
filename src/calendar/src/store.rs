@@ -204,22 +204,24 @@ pub fn state_path(calendar: &str) -> PathBuf {
     settings().state.join(format!("{calendar}.json"))
 }
 
-/// What the server has of one item: its text at the last sync, and before
-/// the server's last change, which a file written from before that change
-/// still has. "" for what there is none of.
+/// What the server has of one item.
 #[derive(Debug, Clone, Default)]
 pub struct Entry {
     pub href: String,
     pub uid: String,
     pub etag: String,
     pub base: String,
-    pub prev: String,
 }
 
-/// A calendar's state: its items, by the path of each on the server, and the
-/// rest: the sync token and the ctag, or a subscription's ETag and date.
+/// A calendar's state.
 pub struct State {
+    /// Its items, by the path of each on the server.
     pub items: BTreeMap<String, Entry>,
+    /// What the sync's last write changed in the file: each item, by its
+    /// UID, before and after, "" where there was none.
+    pub written: BTreeMap<String, [String; 2]>,
+    /// The sync token and the ctag, or a subscription's ETag and date; and
+    /// the mark in the file as that write left it, and the one before.
     pub fields: Json,
 }
 
@@ -229,19 +231,21 @@ pub fn load_state(calendar: &str) -> State {
         .flatten()
         .and_then(|text| parse_object(&text))
         .unwrap_or(object([]));
-    let items = match fields.remove("items") {
-        Some(Json::Object(items)) => items,
+    let mut map = |key| match fields.remove(key) {
+        Some(Json::Object(map)) => map,
         _ => BTreeMap::new(),
     };
+    let (items, written) = (map("items"), map("written"));
     let entry = |v: Json| Entry {
         href: v.text("href").into(),
         uid: v.text("uid").into(),
         etag: v.text("etag").into(),
         base: v.text("base").into(),
-        prev: v.text("prev").into(),
     };
+    let versions = |v: Json| ["had", "wrote"].map(|key| v.text(key).to_string());
     State {
         items: items.into_iter().map(|(k, v)| (k, entry(v))).collect(),
+        written: written.into_iter().map(|(k, v)| (k, versions(v))).collect(),
         fields,
     }
 }
@@ -253,12 +257,15 @@ pub fn save_state(calendar: &str, state: &State) -> io::Result<()> {
             ("uid", string(&e.uid)),
             ("etag", string(&e.etag)),
             ("base", string(&e.base)),
-            ("prev", string(&e.prev)),
         ])
     };
+    let versions =
+        |[had, wrote]: &[String; 2]| object([("had", string(had)), ("wrote", string(wrote))]);
     let items = state.items.iter().map(|(k, e)| (k.clone(), entry(e)));
+    let written = state.written.iter().map(|(k, v)| (k.clone(), versions(v)));
     let mut out = state.fields.clone();
     out.set("items", Json::Object(items.collect()));
+    out.set("written", Json::Object(written.collect()));
     replace(&state_path(calendar), &json::write(&out))
 }
 

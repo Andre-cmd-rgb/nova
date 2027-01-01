@@ -163,7 +163,12 @@ impl Easy {
         let c_method = CString::new(request.method).map_err(|_| E_MALFORMED)?;
         let mut list = Headers(ptr::null_mut());
         // No "Expect: 100-continue" wait before a large body.
-        for line in request.headers.iter().map(String::as_str).chain(["Expect:"]) {
+        for line in request
+            .headers
+            .iter()
+            .map(String::as_str)
+            .chain(["Expect:"])
+        {
             let line = CString::new(line).map_err(|_| E_MALFORMED)?;
             // SAFETY: libcurl copies the string into the list.
             let next = unsafe { curl_slist_append(list.0, line.as_ptr()) };
@@ -194,7 +199,11 @@ impl Easy {
             curl_easy_setopt(h, OPT_TIMEOUT_MS, ms(request.timeout));
             curl_easy_setopt(h, OPT_CONNECTTIMEOUT_MS, ms(request.idle));
             curl_easy_setopt(h, OPT_LOW_SPEED_LIMIT, 1 as c_long);
-            curl_easy_setopt(h, OPT_LOW_SPEED_TIME, request.idle.as_secs().max(1) as c_long);
+            curl_easy_setopt(
+                h,
+                OPT_LOW_SPEED_TIME,
+                request.idle.as_secs().max(1) as c_long,
+            );
             curl_easy_setopt(h, OPT_HTTPHEADER, list.0);
             curl_easy_setopt(h, OPT_WRITEFUNCTION, on_body as WriteFn);
             curl_easy_setopt(h, OPT_WRITEDATA, &mut sink as *mut Sink as *mut c_void);

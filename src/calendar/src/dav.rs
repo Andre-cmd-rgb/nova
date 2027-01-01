@@ -42,9 +42,11 @@ pub fn multistatus(resp: &Response) -> Result<(Vec<Found>, Element), SyncError> 
         let mut props = Element::default();
         for stat in r.all("propstat") {
             if stat.text("status").contains(" 200") {
-                props
-                    .children
-                    .extend(stat.find("prop").into_iter().flat_map(|p| p.children.clone()));
+                props.children.extend(
+                    stat.find("prop")
+                        .into_iter()
+                        .flat_map(|p| p.children.clone()),
+                );
             }
         }
         out.push(Found {
@@ -137,10 +139,7 @@ fn calendar_info(found: &Found) -> Option<Json> {
 /// Where the account at <address> has its calendars, who it is to the
 /// server, and the calendars. A server's address alone is looked up at
 /// /.well-known/caldav first.
-pub fn discover(
-    http: &mut Http,
-    address: &str,
-) -> Result<(String, String, Vec<Json>), SyncError> {
+pub fn discover(http: &mut Http, address: &str) -> Result<(String, String, Vec<Json>), SyncError> {
     let at = url::parse(address).ok_or_else(SyncError::not_an_address)?;
     let starts = if at.path == "/" {
         vec![at.root() + "/.well-known/caldav", at.root() + "/"]
@@ -154,8 +153,7 @@ pub fn discover(
         href => url::join(&f.href, href),
     };
     for start in &starts {
-        let asked =
-            "<d:current-user-principal/><c:calendar-home-set/><d:resourcetype/>";
+        let asked = "<d:current-user-principal/><c:calendar-home-set/><d:resourcetype/>";
         let found = match propfind(http, start, asked, "0") {
             Ok(found) => found,
             Err(e) if e.kind != Kind::Error => return Err(e),
@@ -167,7 +165,10 @@ pub fn discover(
         if let Some(f) = found.first() {
             principal = link(f, "current-user-principal");
             home = link(f, "calendar-home-set");
-            let calendar = f.props.find("resourcetype").and_then(|t| t.find("calendar"));
+            let calendar = f
+                .props
+                .find("resourcetype")
+                .and_then(|t| t.find("calendar"));
             if principal.is_empty() && home.is_empty() && calendar.is_some() {
                 // An address of one calendar: its folder is the home.
                 home = url::join(&f.href, "..");

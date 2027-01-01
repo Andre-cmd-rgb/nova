@@ -86,9 +86,8 @@ pub fn parse(bytes: &[u8]) -> Option<Element> {
         };
     }
     let mut document = open.pop().filter(|_| open.is_empty())?;
-    let alone = document.children.len() == 1
-        && document.text.trim().is_empty()
-        && rest.trim().is_empty();
+    let alone =
+        document.children.len() == 1 && document.text.trim().is_empty() && rest.trim().is_empty();
     document.children.pop().filter(|_| alone)
 }
 

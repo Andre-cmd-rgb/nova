@@ -640,10 +640,7 @@ impl State {
                                 href,
                                 &[
                                     format!("<d:getetag>{}</d:getetag>", escape(etag)),
-                                    format!(
-                                        "<c:calendar-data>{}</c:calendar-data>",
-                                        escape(text)
-                                    ),
+                                    format!("<c:calendar-data>{}</c:calendar-data>", escape(text)),
                                 ],
                             ));
                         }
