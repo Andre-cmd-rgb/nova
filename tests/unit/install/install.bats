@@ -77,6 +77,28 @@ run_install() { run setsid -w bash "$REPO_ROOT/install.sh" "$@" </dev/null; }
   [[ $output == *"Nothing was changed."* ]]
 }
 
+@test "with little left in the battery it asks for the charger, and goes on without" {
+  export NOVA_SYS=$SCRATCH/sys
+  mkdir -p "$NOVA_SYS/class/power_supply/BAT0"
+  echo 24 >"$NOVA_SYS/class/power_supply/BAT0/capacity"
+  stub systemd-ac-power 'exit 1'
+  run_install --yes
+  [[ $output == *"The battery is at 24%: connect the charger"* ]]
+  grep -qx sudo "$CALLS"
+  : >"$CALLS"
+  # Go ahead, and then Enter.
+  SHELL=/bin/bash run timeout 20 script -qec "bash '$REPO_ROOT/install.sh'" /dev/null <<<$'y\n'
+  [[ $output == *"or press Enter to go on"* ]]
+  grep -qx sudo "$CALLS"
+  echo 31 >"$NOVA_SYS/class/power_supply/BAT0/capacity"
+  run_install --yes
+  [[ $output != *"The battery"* ]]
+  echo 24 >"$NOVA_SYS/class/power_supply/BAT0/capacity"
+  stub systemd-ac-power 'exit 0'
+  run_install --yes
+  [[ $output != *"The battery"* ]]
+}
+
 @test "without the network it stops before the password" {
   stub curl 'exit 6'
   run_install --yes

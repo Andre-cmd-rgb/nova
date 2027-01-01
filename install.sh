@@ -139,6 +139,28 @@ agreed() {
   [[ -z $answer || $answer == [yY]* ]]
 }
 
+# An installation must not be cut off. It goes on by itself as the charger is
+# connected.
+charger() {
+  local left status
+  ! systemd-ac-power || return 0
+  left=$(cat "${NOVA_SYS:-/sys}"/class/power_supply/BAT*/capacity 2>/dev/null | sort -n | sed -n 1p) || true
+  ((${left:-100} < 30)) || return 0
+  if [[ -n $yes ]]; then
+    printf '\n  The battery is at %s%%: connect the charger now.\n' "$left"
+    return 0
+  fi
+  printf '\n  The battery is at %s%%: connect the charger, or press Enter to go on without it. ' "$left"
+  exec 4</dev/tty
+  until systemd-ac-power; do
+    status=0
+    read -r -t 1 <&4 || status=$?
+    ((status > 128)) || break
+  done
+  exec 4<&-
+  echo
+}
+
 main() {
   local yes='' files=() extra=() screen snapshot='' status=0
   while (($#)); do
@@ -175,6 +197,7 @@ main() {
   has nova || has kwallet-pam gnome-keyring || extra+=(gnome-keyring)
   plan
   agreed || { printf '\n  Nothing was changed.\n\n'; exit 0; }
+  charger
   echo
   trap ':' INT
   # All that needs root is one program, so the password is asked for once.
