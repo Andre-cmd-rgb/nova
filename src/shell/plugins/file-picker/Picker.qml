@@ -352,7 +352,7 @@ FloatingWindow {
 
   function startNaming() {
     naming = true
-    newField.text = Model.freeName("New Folder", lister.lines.map(Model.nameOf))
+    newField.text = Model.freeName("New folder", lister.lines.map(Model.nameOf))
     newField.forceActiveFocus()
     newField.selectAll()
   }
@@ -651,7 +651,7 @@ FloatingWindow {
 
           Tool {
             visible: win.saves || win.picksFolders
-            says: "New Folder"
+            says: "New folder"
             iconText: Model.glyph("plus")
             bordered: true
             onClicked: win.startNaming()

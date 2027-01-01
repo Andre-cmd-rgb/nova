@@ -1,6 +1,6 @@
 -- Screenshots, screen recording, the colour picker and text from the screen.
 
-nova.section("Screenshots and Recording")
+nova.section("Screenshots and recording")
 
 -- PRINT is the shell's: the screen freezes as the key goes down. While there
 -- is no shell (it is restarting), the command takes the screen in use.

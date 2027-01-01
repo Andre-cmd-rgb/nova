@@ -146,7 +146,7 @@ Column {
     Line {
       label: "Sound is not running"
       Button {
-        text: "Restart Sound"
+        text: "Restart sound"
         bordered: true
         tabStop: true
         onClicked: root.run(["nova-restart-audio"], null)

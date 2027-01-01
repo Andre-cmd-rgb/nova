@@ -40,7 +40,7 @@ Card {
     var accounts = store ? store.accounts : []
     var twice = function (c) { return list.filter(function (x) { return x.name === c.name }).length > 1 }
     return list.map(function (c) {
-      var where = c.kind === "local" ? "On This Computer" : (accounts.filter(function (a) { return a.id === c.account })[0] || {}).name
+      var where = c.kind === "local" ? "On this computer" : (accounts.filter(function (a) { return a.id === c.account })[0] || {}).name
       return { value: c.id, label: twice(c) && where ? c.name + " · " + where : c.name }
     })
   }
@@ -344,7 +344,7 @@ Card {
     visible: editor.isEvent && !(editor.readOnly && editor.repeat === "none")
     label: "Repeats"
     Choice {
-      options: editor.repeat === "custom" ? Model.REPEATS.concat([{ value: "custom", label: "As Set Elsewhere" }]) : Model.REPEATS
+      options: editor.repeat === "custom" ? Model.REPEATS.concat([{ value: "custom", label: "As set elsewhere" }]) : Model.REPEATS
       value: editor.repeat
       onChanged: function (value) { editor.repeat = value }
     }

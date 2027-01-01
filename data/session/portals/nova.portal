@@ -1,4 +1,4 @@
-# Nova's own portal, in nova-sessiond: the file picker, "Set as Background",
+# Nova's own portal, in nova-sessiond: the file picker, "Set as wallpaper",
 # and what apps hold off while they work.
 [portal]
 DBusName=org.freedesktop.impl.portal.desktop.nova

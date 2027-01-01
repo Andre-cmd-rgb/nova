@@ -32,7 +32,7 @@ ShellRoot {
       && IdleTimes.screenOff({ screenOff: 600, screenOffOnBattery: true }, true) === 60,
       "anything else is that source's default, and one source's time is not the other's")
 
-    // Settings → Lock Screen: the times on offer, and the one set among them
+    // Settings → Lock screen: the times on offer, and the one set among them
     // whatever it is.
     const values = options => options.map(o => o.value).join(" ")
     check(values(IdleTimes.choices([1, 2, 5, 10], 300)) === "1 2 5 10 never" && IdleTimes.chosen(300) === "5",

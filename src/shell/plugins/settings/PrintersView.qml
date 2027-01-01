@@ -192,7 +192,7 @@ Column {
       detail: root.absent ? "sudo pacman -S cups" : ""
       Button {
         visible: !root.absent
-        text: "Turn On…"
+        text: "Turn on…"
         bordered: true
         tabStop: true
         enabled: !actor.running
@@ -293,7 +293,7 @@ Column {
       Button {
         anchors.right: parent.right
         visible: root.loaded && !root.off
-        text: "Add Printer…"
+        text: "Add printer…"
         bordered: true
         tabStop: true
         enabled: root.may
@@ -319,7 +319,7 @@ Column {
         spacing: Style.space(8)
         Button {
           id: testPage
-          text: "Print Test Page"
+          text: "Print test page"
           bordered: true
           tabStop: true
           onClicked: root.run(["test-page", root.chosen], unchanged)
@@ -339,7 +339,7 @@ Column {
       visible: root.chosen !== root.listing.default
       label: "Default printer"
       Button {
-        text: "Make Default"
+        text: "Make default"
         bordered: true
         tabStop: true
         onClicked: {
@@ -381,7 +381,7 @@ Column {
       Failure { id: unchanged },
       Button {
         anchors.right: parent.right
-        text: "Remove Printer…"
+        text: "Remove printer…"
         bordered: true
         tabStop: true
         enabled: root.may
@@ -410,7 +410,7 @@ Column {
           // The user name and password are asked for on nova-sessiond's card,
           // and CUPS takes them from the document's owner alone.
           Button {
-            text: "Sign In…"
+            text: "Sign in…"
             bordered: true
             tabStop: true
             visible: Model.asksForPassword(job.modelData) && (!job.modelData.user || job.modelData.user === root.user)

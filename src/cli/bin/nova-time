@@ -6,7 +6,7 @@
 # The clock and the time zone are systemd's timedated's, for the whole
 # computer. The person at the computer may set the zone without a password
 # (nova-time-zone-apply); network time and the clock ask for one, as
-# timedated has it. Settings → Date & Time runs this.
+# timedated has it. Settings → Date & time runs this.
 #
 #   nova time                    the zone, and whether network time is on
 #   nova time zones              the zones to choose from
@@ -120,7 +120,7 @@ zone() {
     # The bar's clock shows the new hours now, not at its next minute.
     nova-shell -q nova.clock refresh || true
     ! $from_weather ||
-      nova-notification-send "Time zone changed to $(place "$zone")" "Set automatically. Turn this off in Settings → Date & Time." || true
+      nova-notification-send "Time zone changed to $(place "$zone")" "Set automatically. Turn this off in Settings → Date & time." || true
   fi
   if ! $from_weather; then
     # A zone picked by hand holds.

@@ -60,13 +60,13 @@ bin() { "$REPO_ROOT/src/cli/bin/$1" "${@:2}"; }
   self=$(readlink -f "$REPO_ROOT/src/cli/bin/nova-system-shutdown")
   run bin nova-system-shutdown
   [ "$status" -eq 1 ]
-  grep -qxF "nova-notification-send -u critical -g 󰐥 -- The computer will not shut down yet Files: Copying files --buttons [{\"says\":\"Shut Down Anyway\",\"argv\":[\"$self\",\"--anyway\"]}]" "$CALLS"
+  grep -qxF "nova-notification-send -u critical -g 󰐥 -- The computer will not shut down yet Files: Copying files --buttons [{\"says\":\"Shut down anyway\",\"argv\":[\"$self\",\"--anyway\"]}]" "$CALLS"
   fails grep -q "systemd-run\|window-close-all" "$CALLS"
 
   : >"$CALLS"
   run bin nova-system-reboot
   [ "$status" -eq 1 ]
-  grep -qF -- "--buttons [{\"says\":\"Restart Anyway\",\"argv\":[\"$self\",\"--restart\",\"--anyway\"]}]" "$CALLS"
+  grep -qF -- "--buttons [{\"says\":\"Restart anyway\",\"argv\":[\"$self\",\"--restart\",\"--anyway\"]}]" "$CALLS"
 
   # The button: past the apps, and on.
   : >"$CALLS"

@@ -664,7 +664,7 @@ Item {
         id: scope
         property bool deleting: false
         property bool thisOnly: false
-        title: deleting ? "Delete a Repeating Event" : "Change a Repeating Event"
+        title: deleting ? "Delete a repeating event" : "Change a repeating event"
         cardWidth: Style.space(400)
         onOpenedChanged: Qt.callLater(root.sheetClosed)
         onCanceled: root.answerScope("")
@@ -690,13 +690,13 @@ Item {
           Button {
             visible: !scope.thisOnly
             tabStop: true
-            text: "All Events"
+            text: "All events"
             bordered: true
             onClicked: root.answerScope("all")
           }
           Button {
             tabStop: true
-            text: "This Event"
+            text: "This event"
             bordered: true
             selected: true
             onClicked: root.answerScope("this")

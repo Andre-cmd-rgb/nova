@@ -170,7 +170,7 @@ PanelSurface {
 
           PanelToolTip {
             visible: allowed.containsMouse
-            text: allowed.checked ? "Do Not Disturb" : "Allow Notifications"
+            text: allowed.checked ? "Do Not Disturb" : "Allow notifications"
           }
         }
       }

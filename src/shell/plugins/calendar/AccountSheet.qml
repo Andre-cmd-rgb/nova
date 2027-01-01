@@ -25,7 +25,7 @@ Card {
   readonly property bool busy: store !== null && store.adding
   readonly property bool noGoogle: type === "google" && store !== null && !store.googleReady
 
-  title: adding ? "Add Account" : mode === "found" && type === "subscription" ? "Subscribed" : account ? account.name : ""
+  title: adding ? "Add account" : mode === "found" && type === "subscription" ? "Subscribed" : account ? account.name : ""
   cardWidth: Style.space(460)
   onCanceled: close()
 
@@ -132,7 +132,7 @@ Card {
     visible: sheet.adding && sheet.type === "icloud"
     Button {
       tabStop: true
-      text: "Make an App-Specific Password"
+      text: "Make an app-specific password"
       fontSize: Style.font.bodySmall
       foreground: Commons.Color.accent
       onClicked: Quickshell.execDetached(["xdg-open", "https://account.apple.com/account/manage"])
@@ -209,7 +209,7 @@ Card {
     Button {
       visible: sheet.mode === "account"
       tabStop: true
-      text: sheet.confirming ? "Remove" : "Remove Account"
+      text: sheet.confirming ? "Remove" : "Remove account"
       foreground: Commons.Color.urgent
       bordered: true
       selected: sheet.confirming
@@ -235,7 +235,7 @@ Card {
       Button {
         visible: sheet.mode === "account" && !sheet.confirming
         tabStop: true
-        text: "Sync Now"
+        text: "Sync now"
         bordered: true
         enabled: sheet.store !== null && !sheet.store.syncing
         opacity: enabled ? 1 : 0.5
@@ -246,7 +246,7 @@ Card {
         tabStop: true
         enabled: !sheet.adding || (!sheet.busy && !sheet.noGoogle)
         opacity: enabled ? 1 : 0.5
-        text: !sheet.adding ? "Done" : sheet.type === "subscription" ? "Subscribe" : "Sign In"
+        text: !sheet.adding ? "Done" : sheet.type === "subscription" ? "Subscribe" : "Sign in"
         bordered: true
         selected: true
         onClicked: sheet.adding ? sheet.submit() : sheet.close()

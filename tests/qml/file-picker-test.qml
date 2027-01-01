@@ -166,7 +166,7 @@ ShellRoot {
     same(["not json", '{"type":"later"}', "[1]", '{"type":"pick","mode":"nope","folder":"/x"}', '{"type":"pick","mode":"open","folder":"x"}'].map(m.parse),
       [null, null, null, null, null], "a line that is not a pick is none")
     const plain = m.parse('{"type":"pick","mode":"folder","folder":"/a/./b/","filter":9}')
-    same([plain.folder, plain.filter, plain.title, plain.accept, plain.places], ["/a/b", 0, "Choose a Folder", "Choose", []], "what a pick leaves out is made plain")
+    same([plain.folder, plain.filter, plain.title, plain.accept, plain.places], ["/a/b", 0, "Choose a folder", "Choose", []], "what a pick leaves out is made plain")
     same(m.crumbs("/h/u/Pictures", "/h/u"), [{ label: "Home", path: "/h/u" }, { label: "Pictures", path: "/h/u/Pictures" }], "a trail from home")
     same(m.crumbs("/a/b/c/d/e/f", "/h").map(c => c.label + c.path), ["//", "…/a/b/c", "d/a/b/c/d", "e/a/b/c/d/e", "f/a/b/c/d/e/f"], "a long one without its middle")
     same([m.join("/", "a"), m.join("/x", "a"), m.parent("/x/y"), m.parent("/x"), m.parent("/")], ["/a", "/x/a", "/x", "/", "/"], "paths")
@@ -334,16 +334,16 @@ ShellRoot {
         key(Qt.Key_Escape)
         same([win.confirm.asking, win.done, win.nameInput.activeFocus], [false, false, true], "Esc keeps it, and the name has the keys")
         win.startNaming()
-        same([win.newInput.text, win.newInput.activeFocus], ["New Folder", true], "a new folder has a name to start with")
+        same([win.newInput.text, win.newInput.activeFocus], ["New folder", true], "a new folder has a name to start with")
         win.newInput.text = "docs"
         win.newInput.accepted()
       },
       until(() => win.message === "“docs” already exists.", "one that is there is said"),
       () => {
-        win.newInput.text = "New Folder"
+        win.newInput.text = "New folder"
         win.newInput.accepted()
       },
-      until(() => win.folder === at("New Folder") && win.folderList.found === "open", "a new folder is made and gone into"),
+      until(() => win.folder === at("New folder") && win.folderList.found === "open", "a new folder is made and gone into"),
       picture("picker-empty"),
       () => win.navigate(test.home + "/Odd"),
       until(() => win.count() === 1, "a folder with a name made to mislead"),
@@ -427,7 +427,7 @@ ShellRoot {
     ], answered(answer([notes + "/todo.md"]), "and answered as where it leads"),
     asked({ mode: "save", name: "new.md", folder: test.home + "/Notes" }), [
       () => win.accept(),
-      until(() => win.confirm.asking && win.confirm.yes === "Save There", "so is saving through it"),
+      until(() => win.confirm.asking && win.confirm.yes === "Save there", "so is saving through it"),
       () => {
         key(Qt.Key_Escape)
         win.cancel()

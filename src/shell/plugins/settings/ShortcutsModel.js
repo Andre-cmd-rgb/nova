@@ -1,6 +1,6 @@
 .pragma library
 
-// Keyboard Shortcuts' rules, apart from its QML: the keys pressed for a new
+// Keyboard shortcuts' rules, apart from its QML: the keys pressed for a new
 // shortcut, as Hyprland writes them, and the list `nova shortcuts --json`
 // gives: { shortcuts, yours, letters, file, changes, problem }.
 
@@ -121,7 +121,7 @@ function named(listing, refusal) {
   return said ? (listing.shortcuts || []).find(one => one.description === said[1]) || null : null
 }
 
-// Whether Restore All Defaults has anything to do: a shortcut changed, a
+// Whether Restore all defaults has anything to do: a shortcut changed, a
 // file of changes (one with a mistake changes none), or a problem to clear.
 function restorable(listing) {
   return (listing.shortcuts || []).some(s => s.state !== "default") || listing.changes === true || String(listing.problem || "") !== ""

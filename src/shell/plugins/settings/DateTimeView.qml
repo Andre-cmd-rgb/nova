@@ -7,7 +7,7 @@ import qs.Ui
 import "../../Commons/ClockFormat.js" as ClockFormat
 import "DateTimeModel.js" as Model
 
-// Date & Time: the clock, set over the network or by hand, and the time
+// Date & time: the clock, set over the network or by hand, and the time
 // zone, picked or following the weather's place (`nova time`); and the menu
 // bar's clock, whose hours every time of day in Nova follows.
 Column {
@@ -187,7 +187,7 @@ Column {
     parent: root.overlayParent
     anchors.fill: parent
     z: 100
-    title: "Time Zone"
+    title: "Time zone"
     choices: Model.zoneChoices(root.zones)
     emptyText: root.zonesRead ? "The time zones could not be read." : "Reading the time zones…"
     onPicked: value => root.setZone(value)
@@ -219,7 +219,7 @@ Column {
 
     Text {
       width: parent.width
-      text: "Set Date and Time"
+      text: "Set date and time"
       textFormat: Text.PlainText
       color: Commons.Color.foreground
       font.family: Style.font.family

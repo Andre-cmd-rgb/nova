@@ -99,7 +99,7 @@ SettingsSheet {
 
   Text {
     width: parent.width
-    text: root.note !== "" ? "Password changed" : "Change Password"
+    text: root.note !== "" ? "Password changed" : "Change password"
     textFormat: Text.PlainText
     color: Commons.Color.foreground
     font.family: Style.font.family

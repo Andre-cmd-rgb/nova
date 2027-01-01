@@ -157,7 +157,7 @@ Section {
 
     Text {
       width: parent.width
-      text: "DNS Servers"
+      text: "DNS servers"
       textFormat: Text.PlainText
       color: Commons.Color.foreground
       font.family: Style.font.family

@@ -82,7 +82,7 @@ BorderSurface {
       Button {
         visible: tools.picker.able
         iconText: "\u{F0379}"
-        text: "Whole Screen"
+        text: "Whole screen"
         tooltipText: "Ctrl + Return"
         bordered: true
         height: purposes.height
@@ -92,7 +92,7 @@ BorderSurface {
       Button {
         visible: tools.recording
         iconText: "\u{F04DB}"
-        text: "Stop Recording"
+        text: "Stop recording"
         tooltipText: "Alt + Print"
         bordered: true
         height: purposes.height

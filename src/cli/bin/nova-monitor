@@ -143,7 +143,7 @@ cmd_list() {
       (first(.[] | select(key($all) as $k | $saved[$k].main == true)) // min_by(.id) // {}) | .name) as $main |
     {arrange: true, displays: [.[] | . as $d | (key($all)) as $key | {
       name, description, key: $key,
-      label: (if (.name | internal) then "Built-in Display"
+      label: (if (.name | internal) then "Built-in display"
               else ([.make, .model] | map(select(. != null and . != "")) | join(" ")) as $m | if $m != "" then $m else .name end end),
       internal: (.name | internal),
       enabled: (.disabled != true), focused: (.focused == true),

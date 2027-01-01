@@ -87,7 +87,7 @@ ShellRoot {
   function run() {
     clock = made.createObject(stage)
     check("the bar shows a label", clock.label.length > 0, true)
-    // The 24-hour switch of Settings → Date & Time writes the format; the
+    // The 24-hour switch of Settings → Date & time writes the format; the
     // label follows it at once.
     clock.moveTo(new Date(2026, 11, 3, 22, 40))
     clock.settings = { id: "nova.clock", format: "dddd HH:mm" }

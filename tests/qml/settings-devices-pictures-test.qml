@@ -33,7 +33,7 @@ ShellRoot {
       x: 0, y: 0, transform: 0, logicalWidth: 2560, logicalHeight: 1440, modes: modes, saved: false }, more)
   }
   function panel(more) {
-    return display("eDP-1", "Built-in Display", Object.assign({ internal: true, focused: true, main: true, width: 3840, height: 2400, refresh: 60, scale: 2,
+    return display("eDP-1", "Built-in display", Object.assign({ internal: true, focused: true, main: true, width: 3840, height: 2400, refresh: 60, scale: 2,
       scales: [1, 1.25, 1.6, 2, 2.5, 3], logicalWidth: 1920, logicalHeight: 1200, modes: [{ width: 3840, height: 2400, refresh: 60, mode: "3840x2400@60.00" }] }, more))
   }
   function displays(list, more) {
@@ -107,7 +107,7 @@ ShellRoot {
   // the words that may end short.
   readonly property var scenes: [
     { name: "displays-laptop", page: "displays", read: Object.assign(displays([panel({ main: true })]), hours), ready: view => view.lid !== "" },
-    { name: "displays-three", page: "displays", read: Object.assign(displays([panel(), upright, tv]), sunset), show: view => { view.chosen = "DP-2" }, long: ["Built-in Display"] },
+    { name: "displays-three", page: "displays", read: Object.assign(displays([panel(), upright, tv]), sunset), show: view => { view.chosen = "DP-2" }, long: ["Built-in display"] },
     { name: "displays-mirror", page: "displays", read: Object.assign(displays([panel(), display("DP-1", "HP Inc. HP E24", { x: 1920 }),
       display("DP-2", "HP Inc. HP E24", { mirrorOf: "0", mirror: "eDP-1" })]), hours), show: view => { view.chosen = "DP-2" } },
     { name: "displays-off", page: "displays", read: Object.assign(displays([panel(), display("DP-1", longName, { enabled: false, logicalWidth: 0, logicalHeight: 0 })]), hours),
@@ -122,7 +122,7 @@ ShellRoot {
     { name: "keyboard", page: "keyboard", read: { input: input }, ready: view => view.known.length > 0 },
     { name: "keyboard-one", page: "keyboard", read: { input: Object.assign({}, input, { layouts: ["us"], switch: "none", caps: "other", touchpad: null }) }, ready: view => view.known.length > 0 },
     { name: "keyboard-add", page: "keyboard", read: { input: input }, ready: view => view.known.length > 0, over: true,
-      show: view => { test.button(view, "Add Layout…").clicked(); field(over, "Search").text = "us" }, then: () => test.all(over, item => item.types !== undefined && item.letter === true).length > 20 },
+      show: view => { test.button(view, "Add layout…").clicked(); field(over, "Search").text = "us" }, then: () => test.all(over, item => item.types !== undefined && item.letter === true).length > 20 },
     { name: "shortcuts", page: "shortcuts", ready: view => view.loaded, show: view => view.refuse("terminal", "“Super + Return” is already used for “Files” in your config.") },
     { name: "shortcuts-clash", page: "shortcuts", ready: view => view.loaded, show: view => view.give("terminal", "SUPER + K") },
     { name: "shortcuts-recording", page: "shortcuts", ready: view => view.loaded, show: view => { view.record("search-shortcuts"); view.heldCaps = ["Super", "Shift", "Ctrl", "Alt"] } },

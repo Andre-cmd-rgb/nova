@@ -29,7 +29,7 @@ if [[ -n $held ]]; then
   held=${held//&/\&amp;}
   held=${held//</\&lt;}
   nova-notification-send -u critical -g 󰍃 -- "Not logging out yet" "$held" \
-    --buttons "$(jq -nc --arg self "$self" '[{says: "Log Out Anyway", argv: [$self, "--anyway"]}]')"
+    --buttons "$(jq -nc --arg self "$self" '[{says: "Log out anyway", argv: [$self, "--anyway"]}]')"
   exit 1
 fi
 

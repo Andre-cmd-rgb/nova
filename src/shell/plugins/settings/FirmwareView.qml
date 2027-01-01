@@ -7,7 +7,7 @@ import qs.Ui
 
 // The updates of the computer's own firmware (fwupd's), under Software
 // Update: there only while one waits, goes in or waits for a restart. They
-// are looked for once after a start, and with Check Now; the looking and
+// are looked for once after a start, and with Check now; the looking and
 // the installing are a unit's (nova-firmware-job), which outlives the page.
 Section {
   id: root
@@ -90,7 +90,7 @@ Section {
           : row.modelData.current + " → " + row.modelData.version + (row.modelData.summary ? "\n" + row.modelData.summary : "")
         Button {
           visible: !row.installing && row.modelData.status !== "installed"
-          text: row.modelData.status === "failed" ? "Try Again" : row.modelData.needsReboot ? "Install…" : "Install"
+          text: row.modelData.status === "failed" ? "Try again" : row.modelData.needsReboot ? "Install…" : "Install"
           enabled: !root.busy
           opacity: enabled ? 1 : 0.5
           bordered: true
@@ -117,7 +117,7 @@ Section {
     label: "Restart to finish"
     detail: "The screen may stay dark for a few minutes."
     Button {
-      text: "Restart Now"
+      text: "Restart now"
       bordered: true
       selected: true
       tabStop: true

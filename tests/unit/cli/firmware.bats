@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 
-# nova-firmware-job: fwupd's updates for Settings → Software Update, and its
+# nova-firmware-job: fwupd's updates for Settings → Software update, and its
 # state file. fwupdmgr is the test's own: one device, whose update writes a
 # quarter and waits until that is seen in the file.
 

@@ -9,7 +9,7 @@ import "plugins/settings/DateTimeModel.js" as Model
 import "plugins/settings/Pick.js" as Pick
 import "Commons/ClockFormat.js" as ClockFormat
 
-// Settings → Date & Time, over stubs/nova-time: the clock set by hand only
+// Settings → Date & time, over stubs/nova-time: the clock set by hand only
 // while the network does not, to a day there is and on the bar clock's
 // hours; the zone found by typing, which ends the automatic one; and the bar
 // clock's own switches.
@@ -106,7 +106,7 @@ ShellRoot {
 
   function zone() {
     test.button(test.row(page, "Time zone"), "Change…").clicked()
-    const zones = test.all(stage, item => item.title === "Time Zone" && typeof item.picked === "function")[0]
+    const zones = test.all(stage, item => item.title === "Time zone" && typeof item.picked === "function")[0]
     test.same(zones.found.length, 6, "the zones, by city")
     const search = test.all(zones, item => item.placeholderText === "Search")[0]
     search.text = "brazil"

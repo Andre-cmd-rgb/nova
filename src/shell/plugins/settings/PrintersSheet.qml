@@ -5,7 +5,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "PrintersModel.js" as Model
 
-// Add Printer: the printers on the network and plugged in, then a name and a
+// Add printer: the printers on the network and plugged in, then a name and a
 // driver for the one chosen, the one CUPS recommends unless another is
 // picked.
 SettingsSheet {
@@ -121,7 +121,7 @@ SettingsSheet {
     parent: sheet.parent
     anchors.fill: parent
     z: sheet.z + 1
-    title: "Choose a Driver"
+    title: "Choose a driver"
     choices: sheet.drivers
     emptyText: everyDriver.running ? "Loading drivers…" : everyDriver.failure
     nothingText: "No drivers found"
@@ -131,7 +131,7 @@ SettingsSheet {
 
   Text {
     width: parent.width
-    text: sheet.device ? "Add “" + (sheet.device.info || sheet.device.uri) + "”" : "Add Printer"
+    text: sheet.device ? "Add “" + (sheet.device.info || sheet.device.uri) + "”" : "Add printer"
     textFormat: Text.PlainText
     elide: Text.ElideRight
     color: Commons.Color.foreground

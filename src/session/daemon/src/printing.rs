@@ -443,7 +443,7 @@ fn notifier(ctx: &Context) -> Result<Sender<Notice>, String> {
                 let text = notice.text.replace('&', "&amp;").replace('<', "&lt;");
                 command.args(["-u", "normal", "-g", GLYPH, "--"]);
                 command.args([notice.headline, &text]);
-                command.args(["--button", "Open Printers", "--exec", "nova-shell"]);
+                command.args(["--button", "Open printers", "--exec", "nova-shell"]);
                 command.args(["shell", "summon", "nova.settings", &notice.payload]);
                 if let Err(e) = retry_busy(|| command.output()) {
                     say!(DUTY, "could not run nova-notification-send: {e}");
@@ -614,7 +614,7 @@ pub fn serve(system: &Bus, ctx: &Context, setup: Setup) -> Result<(), String> {
             if names.iter().any(|n| n == STAMP) {
                 events.borrow_mut().push(Event::Cups);
             }
-            // Printers' Sign In: the job is asked about again, at once.
+            // Printers' Sign in: the job is asked about again, at once.
             if names.iter().any(|n| n == SWITCH) {
                 if let Some(key) = switched(&runtime) {
                     told.remove(&key);
@@ -885,7 +885,7 @@ mod tests {
             office.notices(),
             [format!(
                 "nova-notification-send -u normal -g {GLYPH} -- Paper jam “Office” has a paper jam. \
-                 Clear it and printing carries on. --button Open Printers --exec nova-shell \
+                 Clear it and printing carries on. --button Open printers --exec nova-shell \
                  shell summon nova.settings {{\"page\":\"printers\",\"printer\":\"Office\"}}"
             )]
         );

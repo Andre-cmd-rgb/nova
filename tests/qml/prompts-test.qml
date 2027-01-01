@@ -95,7 +95,7 @@ ShellRoot {
 
   function share() {
     waiter.when(() => connected(drive), "a duty connects again", () => {
-      drive.say({ type: "ask", title: "Share Screen", accept: "Share", grants: true, chosen: "b",
+      drive.say({ type: "ask", title: "Share screen", accept: "Share", grants: true, chosen: "b",
         choices: [{ id: "a", label: "A" }, { id: "b", label: "B" }], toggles: [{ id: "remember", label: "Again", value: false }] })
       waiter.when(() => card.surface !== null && !card.held, "the list is asked", () => {
         card.flip(0)

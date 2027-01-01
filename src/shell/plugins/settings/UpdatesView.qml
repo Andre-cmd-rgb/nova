@@ -5,7 +5,7 @@ import qs.Commons
 import qs.Ui
 import "UpdatesModel.js" as Model
 
-// Software Update: everything that waits, from Nova to CachyOS's packages
+// Software update: everything that waits, from Nova to CachyOS's packages
 // and Flathub's apps, and the one update that installs it all (`nova
 // update`). The update is a unit of the system's: this page only follows it,
 // finds it again when it is opened later, and ends nothing by closing.
@@ -19,7 +19,7 @@ Column {
   property var info: ({})
   // An update is through: what Settings shows may be older than it.
   signal finished()
-  // Check Now was pressed: the page's firmware is looked for too.
+  // Check now was pressed: the page's firmware is looked for too.
   signal checking()
 
   // The updates found, and the last line of the update followed.
@@ -187,7 +187,7 @@ Column {
           }
           Button {
             visible: group.modelData.kind === "aur"
-            text: "Update in a Terminal…"
+            text: "Update in a terminal…"
             bordered: true
             tabStop: true
             onClicked: Util.execArgv(["nova-launch-tui", "--app-id=org.nova.update", "bash", "-c",
@@ -205,7 +205,7 @@ Column {
     }
     footer: Button {
       anchors.right: parent.right
-      text: root.versions ? "Hide Versions" : "Show Versions"
+      text: root.versions ? "Hide versions" : "Show versions"
       bordered: true
       tabStop: true
       onClicked: root.versions = !root.versions

@@ -5,7 +5,7 @@ import Quickshell.Io
 import "plugins/settings" as Settings
 import "plugins/settings/ShortcutsModel.js" as Model
 
-// Settings' Keyboard Shortcuts against a stub of nova-shortcuts: the list and
+// Settings' Keyboard shortcuts against a stub of nova-shortcuts: the list and
 // the search in it, keys recorded as Hyprland writes them, a clash named before
 // anything changes and the keys taken over, a refusal said on its row, and the
 // switch and the ways back to the defaults.
@@ -46,7 +46,7 @@ ShellRoot {
   }
 
   function restoreAll() {
-    return all(page, item => item.text === "Restore All Defaults" && typeof item.clicked === "function")[0]
+    return all(page, item => item.text === "Restore all defaults" && typeof item.clicked === "function")[0]
   }
 
   function all(item, test) {
@@ -73,7 +73,7 @@ ShellRoot {
     return all(line, item => typeof item.toggled === "function" && item.checked !== undefined)[0]
   }
   function restoreOf(line) {
-    return all(line, item => item.tooltipText === "Restore Default")[0]
+    return all(line, item => item.tooltipText === "Restore default")[0]
   }
 
   // A key press as Qt gives it.
@@ -145,7 +145,7 @@ ShellRoot {
       same(row("Float or tile window").detail, "", "one as Nova has it says nothing")
       same(row("Editor").detail, "Hyprland has not taken these keys", "one whose keys Hyprland did not take says so")
       same([restoreOf(row("Close window")).enabled, restoreOf(row("Browser")).enabled, restoreOf(row("Terminal")).enabled],
-        [true, true, false], "Restore Default only where it is not as Nova has it")
+        [true, true, false], "Restore default only where it is not as Nova has it")
       same([switchOf(row("Close window")).checked, switchOf(row("Browser")).checked], [true, false], "the switch shows whether it is on")
       same(capsOf(row("SSH")), ["Super", "Shift", "R"], "the user's own keys are listed")
       same(row("SSH").detail, "In your Hyprland config", "as the config's")
@@ -221,19 +221,19 @@ ShellRoot {
       same(ran()[1], "reset browser", "turning it on again puts it back on its keys")
       restoreOf(row("Close window")).clicked()
     },
-    until(() => ran().length === 3, "Restore Default runs"),
+    until(() => ran().length === 3, "Restore default runs"),
     () => {
-      same(ran()[2], "reset close-window", "Restore Default")
+      same(ran()[2], "reset close-window", "Restore default")
       write(refuseFile, "nova-shortcuts: could not write /home/test/.config/nova/hypr/shortcuts.lua: Permission denied\n", () => {
         restoreAll().clicked()
       })
     },
-    until(() => ran().length === 4 && !!page.refusals[""], "Restore All Defaults runs"),
+    until(() => ran().length === 4 && !!page.refusals[""], "Restore all defaults runs"),
     () => {
-      same(ran()[3], "reset --all", "Restore All Defaults")
+      same(ran()[3], "reset --all", "Restore all defaults")
       check(all(page, item => item.text === "Could not write /home/test/.config/nova/hypr/shortcuts.lua: Permission denied." && item.visible === true).length === 1,
         "its refusal is said under the title")
-      check(restoreAll().enabled, "Restore All Defaults is there while anything is to restore")
+      check(restoreAll().enabled, "Restore all defaults is there while anything is to restore")
       same([Model.restorable({ shortcuts: [{ state: "default" }], changes: false, problem: "" }),
         Model.restorable({ shortcuts: [{ state: "default" }], changes: true, problem: "" }),
         Model.restorable({ shortcuts: [], changes: false, problem: "has a mistake in it" }),

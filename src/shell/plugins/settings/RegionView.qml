@@ -4,7 +4,7 @@ import qs.Commons
 import qs.Ui
 import "RegionModel.js" as Model
 
-// Language & Region (`nova locale`): the language apps use, and the region
+// Language & region (`nova locale`): the language apps use, and the region
 // whose way of writing dates, numbers and money they take, in Nova's
 // session alone.
 Column {
@@ -101,7 +101,7 @@ Column {
     parent: root.overlayParent
     anchors.fill: parent
     z: 100
-    title: "Language for Apps"
+    title: "Language for apps"
     choices: Model.choices(root.list, "language", root.nativeName)
     emptyText: root.listRead ? "The languages could not be read." : "Reading the languages…"
     onPicked: value => root.pick("language", value)

@@ -1,4 +1,4 @@
-// nova-password-change: Settings' Change Password (PasswordSheet.qml). The
+// nova-password-change: Settings' Change password (PasswordSheet.qml). The
 // three passwords come on stdin, each ended by a NUL: the current one, the
 // new one and the new one again. One line of JSON goes out, {"ok", "error",
 // "note"}, and the status is 0 once the password is changed.

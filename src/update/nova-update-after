@@ -101,7 +101,7 @@ if newer Hyprland hyprland; then
     nova-notification-send -u critical -g 󰀦 -- "Do not log out or restart yet" \
       "The Hyprland that was installed does not start. Look for updates again in a few hours." --button "Software Update" --exec nova-settings updates
   elif ! nova-update-restart-needed >/dev/null 2>&1; then
-    nova-notification-send -g 󰍃 -- "Log out to finish the update" "Hyprland was updated." --button "Log Out" --exec nova-system-logout
+    nova-notification-send -g 󰍃 -- "Log out to finish the update" "Hyprland was updated." --button "Log out" --exec nova-system-logout
   fi
 fi
 

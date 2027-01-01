@@ -5,7 +5,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "KeyboardModel.js" as Model
 
-// Add a Layout: xkb's layouts, found as they are typed, and the keys of the
+// Add a layout: xkb's layouts, found as they are typed, and the keys of the
 // one chosen drawn under them before it is added.
 SettingsSheet {
   id: sheet
@@ -70,7 +70,7 @@ SettingsSheet {
 
   Text {
     width: parent.width
-    text: "Add a Layout"
+    text: "Add a layout"
     color: Commons.Color.foreground
     font.family: Style.font.family
     font.pixelSize: Style.font.title

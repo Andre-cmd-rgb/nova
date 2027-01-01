@@ -157,7 +157,7 @@ Column {
 
   Button {
     visible: form.offersUnchecked && !form.busy
-    text: "Join Without Checking"
+    text: "Join without checking"
     bordered: true
     tabStop: true
     foreground: form._ink

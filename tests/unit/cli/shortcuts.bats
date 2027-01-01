@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 
-# nova shortcuts (Settings → Keyboard Shortcuts) reads the keys from the
+# nova shortcuts (Settings → Keyboard shortcuts) reads the keys from the
 # Hyprland config, run again by Lua: Nova's data/hypr with a scratch HOME's own
 # files, and a US keyboard (the layout Settings keeps, which wins over
 # /etc/vconsole.conf's). hyprctl is a stub that notes what it is asked, and
@@ -71,7 +71,7 @@ bound() {
   [ "$(jq -r '.problem' <<<"$output")" = "" ]
   [ "$(jq -r '.changes' <<<"$output")" = false ]
   [ "$(jq -c '[.shortcuts[].section] | reduce .[] as $s ([]; if index([$s]) then . else . + [$s] end)' <<<"$output")" = \
-    '["Windows","Workspaces","Apps","Screenshots and Recording","System","Dictation"]' ]
+    '["Windows","Workspaces","Apps","Screenshots and recording","System","Dictation"]' ]
   [ "$(jq '.shortcuts | length' <<<"$output")" -ge 150 ]
   [ "$(jq '[.shortcuts[] | select((.description | length) == 0 or (.caps | length) == 0)] | length' <<<"$output")" -eq 0 ]
   [ "$(jq -r '.shortcuts[] | select(.id == "close-window") | "\(.description)|\(.caps | join(" "))|\(.state)|\(.defaultKeys)"' <<<"$output")" = \

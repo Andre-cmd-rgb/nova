@@ -9,7 +9,7 @@ import "lib"
 import "plugins/settings" as Settings
 import "plugins/settings/Fingerprints.js" as Fingerprints
 
-// Lock Screen's fingers, over stand-ins for fprintd's tools: the ones there
+// Lock screen's fingers, over stand-ins for fprintd's tools: the ones there
 // are, one added touch by touch, one that fails, and one taken away.
 ShellRoot {
   id: root
@@ -78,16 +78,16 @@ ShellRoot {
     test.button(page, "Add…").clicked()
     test.button(over, "Start").clicked()
     test.when(() => sheet().completed, "the finger is added", () => {
-      test.same([called(/^fprintd-enroll -f right-thumb$/), sheet().touches, test.words(over)[0], test.buttons(over)], [true, 3, "Right thumb added", ["Add Another…", "Done"]], "by fprintd, as it says it")
+      test.same([called(/^fprintd-enroll -f right-thumb$/), sheet().touches, test.words(over)[0], test.buttons(over)], [true, 3, "Right thumb added", ["Add another…", "Done"]], "by fprintd, as it says it")
       enroll.setText("")
-      test.button(over, "Add Another…").clicked()
+      test.button(over, "Add another…").clicked()
       test.button(over, "Start").clicked()
       test.when(() => sheet().error !== "", "one that ends with no word", remove)
     })
   }
 
   function remove() {
-    test.same([test.words(over).pop(), test.buttons(over)], ["The finger could not be added.", ["Cancel", "Try Again"]], "is a failure")
+    test.same([test.words(over).pop(), test.buttons(over)], ["The finger could not be added.", ["Cancel", "Try again"]], "is a failure")
     test.button(over, "Cancel").clicked()
     test.button(test.row(page, "Left thumb"), "Remove…").clicked()
     test.same([test.words(over).indexOf("Remove left thumb?") >= 0, called(/^fprintd-delete/)], [true, false], "a question before one goes")

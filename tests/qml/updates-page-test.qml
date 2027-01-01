@@ -7,7 +7,7 @@ import "lib"
 import "plugins/settings" as Settings
 import "plugins/settings/UpdatesModel.js" as Model
 
-// Software Update: what it says of the updates there are, and an update it
+// Software update: what it says of the updates there are, and an update it
 // follows from its password to its end, whoever started it.
 ShellRoot {
   id: root
@@ -86,7 +86,7 @@ ShellRoot {
     page.take(JSON.stringify(Object.assign({}, list, { error: words })))
     test.same([test.labels(page)[0], test.words(page).indexOf(words) >= 0], ["5 updates", true], "what is wrong with those that wait is said before they are installed")
     page.take(JSON.stringify(list))
-    test.button(page, "Show Versions").clicked()
+    test.button(page, "Show versions").clicked()
     test.same(test.words(page).some(text => /linux-cachyos +7\.0\.1 → 7\.0\.2/.test(text)), true, "the versions, when asked for")
 
     page.hear('{"phase":"password","percent":0,"text":"Waiting for your password"}')
@@ -97,20 +97,20 @@ ShellRoot {
     test.same([test.labels(page), test.row(page, "Updating").detail, test.words(page).indexOf("42 %") >= 0, test.buttons(page)],
       [["Updating"], "Installing 2 of 5: mesa", true, []], "how far it is, and nothing to press")
     page.hear('{"phase":"failed","percent":42,"text":"The download stopped.","detail":"error: x","back":"Choose number 4.","restart":false,"pacnew":[]}')
-    test.same([test.labels(page)[0], test.words(page).indexOf("error: x\n\nChoose number 4.") >= 0, test.button(page, "Try Again") !== null],
+    test.same([test.labels(page)[0], test.words(page).indexOf("error: x\n\nChoose number 4.") >= 0, test.button(page, "Try again") !== null],
       ["The update did not finish", true, true], "a failure: what pacman said, and the way back")
 
     update.setText('{"phase":"check","percent":1,"text":"Looking for updates"}\n'
       + '{"phase":"done","percent":100,"text":"5 packages updated. Restart to finish.","detail":"","back":"","restart":true,"pacnew":["/etc/pacman.conf.pacnew"]}\n')
-    test.button(page, "Try Again").clicked()
+    test.button(page, "Try again").clicked()
     test.when(() => test.labels(page)[0] === "Updated", "the update is through", () => {
       test.same(called().pop(), "nova-update-run --json-progress", "one command does it")
-      test.same([test.labels(page), test.row(page, "Updated").detail, test.button(page, "Restart Now") !== null, root.finishes],
+      test.same([test.labels(page), test.row(page, "Updated").detail, test.button(page, "Restart now") !== null, root.finishes],
         [["Updated", "New versions of settings you changed"], "5 packages updated. Restart to finish.", true, 1], "done: the restart, the settings to compare, and the list gone")
       page.progress = null
       page.take(JSON.stringify(none))
-      test.button(page, "Check Now").clicked()
-      test.same(root.checks, 1, "Check Now looks for firmware too")
+      test.button(page, "Check now").clicked()
+      test.same(root.checks, 1, "Check now looks for firmware too")
       test.when(() => called().indexOf("nova-update-check --json --refresh") >= 0, "and asks the servers anew", test.done)
     })
   }

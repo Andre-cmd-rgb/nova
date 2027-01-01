@@ -6,7 +6,7 @@ import qs.Commons
 import qs.Ui
 import "ShortcutsModel.js" as Model
 
-// Keyboard Shortcuts, over `nova shortcuts`: a click on a shortcut's keys
+// Keyboard shortcuts, over `nova shortcuts`: a click on a shortcut's keys
 // records new ones, the next key pressed with what is held. Keys another
 // shortcut has are said to be before anything changes, and can be taken from
 // it. Your own config's keys are listed after Nova's, as they are.
@@ -31,7 +31,7 @@ Column {
   property var heldCaps: []
   // Keys recorded that another shortcut has: { id, keys, caps, other }.
   property var clash: null
-  // Why a shortcut was not changed, by its id; "" for Restore All Defaults.
+  // Why a shortcut was not changed, by its id; "" for Restore all defaults.
   property var refusals: ({})
 
   function refuse(id, why) {
@@ -314,7 +314,7 @@ Column {
               anchors.verticalCenter: parent.verticalCenter
               visible: row.clash === null
               iconText: "\u{F099B}"
-              tooltipText: "Restore Default"
+              tooltipText: "Restore default"
               tabStop: enabled
               enabled: (row.shortcut.state || "default") !== "default"
               opacity: enabled ? 1 : 0
@@ -374,7 +374,7 @@ Column {
   Button {
     anchors.right: parent.right
     visible: root.loaded
-    text: "Restore All Defaults"
+    text: "Restore all defaults"
     bordered: true
     tabStop: true
     enabled: Model.restorable(root.listing) && !changer.running

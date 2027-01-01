@@ -1,6 +1,6 @@
 .pragma library
 
-// Keyboard & Mouse's rules, apart from its QML.
+// Keyboard & mouse's rules, apart from its QML.
 
 // xkb's layouts and their variants, from its list of them (evdev.lst), each
 // { value, name }: "de" or "de:nodeadkeys", and "German (no dead keys)", by

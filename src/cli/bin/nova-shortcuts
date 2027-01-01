@@ -3,7 +3,7 @@
 # nova:summary=Keyboard shortcuts: list them, change one, turn one off, restore them
 # nova:args=[--json | set <id> <keys> | off <id> | reset <id> | reset --all]
 
-# Nova's keyboard shortcuts, and the changes Settings → Keyboard Shortcuts
+# Nova's keyboard shortcuts, and the changes Settings → Keyboard shortcuts
 # makes to them, kept in ~/.config/nova/hypr/shortcuts.lua. A shortcut is
 # named by its id, or by the keys it has now. Keys another shortcut has, or
 # that are kept for typing, apps or the text consoles, are refused, and stderr

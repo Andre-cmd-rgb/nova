@@ -16,13 +16,13 @@ It is the same system as everywhere else in CachyOS: `pacman`, `paru`, `flatpak`
 
 | App | What it does |
 |---|---|
-| Calendar | Your days, weeks and months, with tasks beside them. **Add Account** syncs with iCloud or any CalDAV server, or follows a calendar that somebody shares as a link. Click the clock to see it small, or run `nova calendar`. |
+| Calendar | Your days, weeks and months, with tasks beside them. **Add account** syncs with iCloud or any CalDAV server, or follows a calendar that somebody shares as a link. Click the clock to see it small, or run `nova calendar`. |
 | Calculator | Sums, units and money, with a history. The menu answers sums too. |
 | Settings | [Everything about the desktop](using.md#settings). |
 
 ## Apps you start with
 
-Settings → Default Apps chooses the browser, the editor and the terminal that the keys, the links and your text files open. The browser and the editor are KDE's too; the terminal is for Nova alone.
+Settings → Default apps chooses the browser, the editor and the terminal that the keys, the links and your text files open. The browser and the editor are KDE's too; the terminal is for Nova alone.
 
 ## Games
 

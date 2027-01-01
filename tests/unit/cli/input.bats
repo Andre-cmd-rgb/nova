@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 
-# nova input, behind Settings → Keyboard & Mouse: what it reads back from
+# nova input, behind Settings → Keyboard & mouse: what it reads back from
 # Hyprland, what it keeps, the Lua it writes from that, and what it refuses.
 # Hyprland is a stub that answers getoption from $LIVE and logs every call;
 # xkb's list of layouts is a few lines of the real one.

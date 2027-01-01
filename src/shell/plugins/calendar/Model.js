@@ -723,12 +723,12 @@ function countdown(o, now) {
 
 var REPEATS = [
   { value: "none", label: "Never" },
-  { value: "daily", label: "Every Day" },
-  { value: "weekdays", label: "Every Weekday" },
-  { value: "weekly", label: "Every Week" },
-  { value: "biweekly", label: "Every 2 Weeks" },
-  { value: "monthly", label: "Every Month" },
-  { value: "yearly", label: "Every Year" }
+  { value: "daily", label: "Every day" },
+  { value: "weekdays", label: "Every weekday" },
+  { value: "weekly", label: "Every week" },
+  { value: "biweekly", label: "Every 2 weeks" },
+  { value: "monthly", label: "Every month" },
+  { value: "yearly", label: "Every year" }
 ]
 
 function repeatRule(preset, start) {
@@ -765,19 +765,19 @@ function sameRule(a, b) {
 
 var TIMED_REMINDERS = [
   { value: "none", label: "None" },
-  { value: "0", label: "At the Start" },
-  { value: "-300000", label: "5 Minutes Before" },
-  { value: "-600000", label: "10 Minutes Before" },
-  { value: "-900000", label: "15 Minutes Before" },
-  { value: "-1800000", label: "30 Minutes Before" },
-  { value: "-3600000", label: "1 Hour Before" },
-  { value: "-86400000", label: "1 Day Before" }
+  { value: "0", label: "At the start" },
+  { value: "-300000", label: "5 minutes before" },
+  { value: "-600000", label: "10 minutes before" },
+  { value: "-900000", label: "15 minutes before" },
+  { value: "-1800000", label: "30 minutes before" },
+  { value: "-3600000", label: "1 hour before" },
+  { value: "-86400000", label: "1 day before" }
 ]
 
 var ALL_DAY_REMINDERS = [
   { value: "none", label: "None" },
-  { value: "32400000", label: "On the Day, 9:00" },
-  { value: "-54000000", label: "The Day Before, 9:00" }
+  { value: "32400000", label: "On the day, 9:00" },
+  { value: "-54000000", label: "The day before, 9:00" }
 ]
 
 // A new timed event's; a new all-day one has none.
@@ -883,7 +883,7 @@ function newItem(root, name, now) {
 function addEvent(root, fields, now, zone) {
   var c = newItem(root, "VEVENT", now)
   setTimes(c, fields.start, fields.end, !!fields.allDay, zone)
-  setText(c, "SUMMARY", fields.title || "New Event")
+  setText(c, "SUMMARY", fields.title || "New event")
   setText(c, "DESCRIPTION", fields.notes)
   setText(c, "LOCATION", fields.location)
   var rule = repeatRule(fields.repeat, fields.start)
@@ -1023,7 +1023,7 @@ function forAll(o, fields) {
 
 // What an event says, besides when: its title, notes, place and reminder.
 function applyWords(c, fields) {
-  if (fields.title !== undefined) setText(c, "SUMMARY", fields.title || "New Event")
+  if (fields.title !== undefined) setText(c, "SUMMARY", fields.title || "New event")
   if (fields.notes !== undefined) setText(c, "DESCRIPTION", fields.notes)
   if (fields.location !== undefined) setText(c, "LOCATION", fields.location)
   if (fields.reminder !== undefined) setReminder(c, fields.reminder)
@@ -1084,7 +1084,7 @@ function deleteEvent(root, uid, instance, scope, now, zone) {
 function addTask(root, fields, now, zone) {
   var c = newItem(root, "VTODO", now)
   Ical.setProp(c, "STATUS", "NEEDS-ACTION")
-  setText(c, "SUMMARY", fields.title || "New Task")
+  setText(c, "SUMMARY", fields.title || "New task")
   setText(c, "DESCRIPTION", fields.notes)
   if (fields.due !== null && fields.due !== undefined) Ical.setTime(c, "DUE", fields.due, !fields.dueTime, zone)
   return Ical.text(c, "UID")
@@ -1111,7 +1111,7 @@ function doneOnce(c, now, zone, zones) {
 function updateTask(root, uid, fields, now, zone) {
   var c = masterOf(root, uid)
   if (!c) return false
-  if (fields.title !== undefined) setText(c, "SUMMARY", fields.title || "New Task")
+  if (fields.title !== undefined) setText(c, "SUMMARY", fields.title || "New task")
   if (fields.notes !== undefined) setText(c, "DESCRIPTION", fields.notes)
   if (fields.due !== undefined) {
     Ical.removeProp(c, "DTSTART")

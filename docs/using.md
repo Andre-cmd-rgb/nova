@@ -27,7 +27,7 @@ Windows tile: a new one takes its share of the screen beside the others, and the
 
 ## The menu
 
-<img src="images/menu.jpg" alt="The Nova menu in the middle of the screen: a search field over Apps, Capture, Toggle, Style, Power Mode, Settings, App Center and System" width="720">
+<img src="images/menu.jpg" alt="The Nova menu in the middle of the screen: a search field over Apps, Capture, Toggle, Style, Power mode, Settings, App Center and System" width="720">
 
 Super+Space opens it, and the star at the left of the bar does too. Type to search, or go through the list with the arrows. It works out sums and conversions as you type them: `15% of 80`, `5 km in miles`. Return copies the answer.
 
@@ -37,7 +37,7 @@ Entries of your own go in `~/.config/nova/menu.jsonc`, laid over Nova's (`/usr/s
 
 ## The bar
 
-Workspaces on the left, the clock in the middle, and sound, network, Bluetooth and battery on the right. Click one for its panel. Drag one to move it. Settings → Menu Bar shows and hides them.
+Workspaces on the left, the clock in the middle, and sound, network, Bluetooth and battery on the right. Click one for its panel. Drag one to move it. Settings → Bar shows and hides them.
 
 When an app uses your camera, your microphone or your screen, the bar says so, and names the app when you point at it.
 
@@ -69,7 +69,7 @@ The files in `hypr/` are Hyprland's own language, described in [Hyprland's wiki]
 - **A second display.** In Settings → Displays, drag each one to where it stands. **Use as** makes one the main display, or shows the same on both.
 - **Battery.** Settings → Battery says how long the charge lasts and which apps used it. Where the laptop allows it, charging can stop below full, which is kinder to the battery.
 - **Evenings.** Super+Ctrl+N makes the screen warmer. Settings → Displays does it every evening by itself.
-- **Lock.** Super+Ctrl+L. The screen also locks when you have been away for a while: Settings → Lock Screen says how long.
+- **Lock.** Super+Ctrl+L. The screen also locks when you have been away for a while: Settings → Lock screen says how long.
 
 ## Dictation
 
@@ -77,6 +77,6 @@ It is a package of its own: get it in Settings → Dictation, or with `sudo pacm
 
 ## Updates
 
-Nova updates with the rest of CachyOS. Settings → Software Update, or `nova update` in a terminal, updates everything at once. `sudo pacman -Syu` is just as good.
+Nova updates with the rest of CachyOS. Settings → Software update, or `nova update` in a terminal, updates everything at once. `sudo pacman -Syu` is just as good.
 
 If something does not work, `nova doctor` looks for what is wrong and says how to put it right.

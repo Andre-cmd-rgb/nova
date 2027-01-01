@@ -52,7 +52,7 @@ ShellRoot {
     asked(raw, surface => waiter.when(() => !card.held, "the question is let go", () => then(surface)))
   }
 
-  readonly property var background: ({ title: "Set as Background", text: "Photos asks.", accept: "Set Background", grants: true })
+  readonly property var background: ({ title: "Set as wallpaper", text: "Photos asks.", accept: "Set wallpaper", grants: true })
   readonly property var pair: ({ title: "Pair", code: "123456", accept: "Pair" })
   readonly property var signIn: ({ title: "Sign in", accept: "Print", fields: [{ id: "user", label: "User", value: "" }, { id: "password", label: "Password", secret: true }] })
   readonly property var share: ({ title: "Share", accept: "Share", grants: true, toggles: [{ id: "again", label: "Again" }],

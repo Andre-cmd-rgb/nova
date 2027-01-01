@@ -147,7 +147,7 @@ Item {
       tabStop: true
       iconText: "󰅃"
       iconSize: Style.font.caption
-      tooltipText: "Show Less"
+      tooltipText: "Show less"
       onClicked: view.expanded = false
     }
 

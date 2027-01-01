@@ -25,7 +25,7 @@ usage() {
 
 self=$(readlink -f "${BASH_SOURCE[0]}")
 step='' how=()
-action=poweroff osd=shutdown doing="Shutting down" verb="shut down" name="Shut Down"
+action=poweroff osd=shutdown doing="Shutting down" verb="shut down" name="Shut down"
 for word in "$@"; do
   case $word in
     --restart)

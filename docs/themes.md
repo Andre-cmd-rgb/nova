@@ -42,9 +42,9 @@ Each theme comes with six, drawn in its own colours. It starts with a row of gla
 | Reeds | a lamp behind ribbed glass |
 | Ridges | hills in the mist, under a low sun |
 
-Super+Ctrl+Space opens the picker: go through the pictures with the arrows, or type a name. **Add Folder…** there offers the pictures in a folder of yours. With more than one display, **This Screen** keeps a picture to the one you are on.
+Super+Ctrl+Space opens the picker: go through the pictures with the arrows, or type a name. **Add folder…** there offers the pictures in a folder of yours. With more than one display, **This screen** keeps a picture to the one you are on.
 
-Settings → Appearance has them too, and **Add Pictures…** there copies yours to `~/Pictures/Wallpapers`. In a terminal:
+Settings → Appearance has them too, and **Add pictures…** there copies yours to `~/Pictures/Wallpapers`. In a terminal:
 
 ```sh
 nova theme bg add --set ~/Downloads/sea.jpg   # copy a picture to ~/Pictures/Wallpapers and use it

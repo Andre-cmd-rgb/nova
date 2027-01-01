@@ -14,7 +14,7 @@ Item {
   readonly property var store: calendar.store
   readonly property var groups: {
     var list = store ? store.list : []
-    var out = [{ heading: "On This Computer", account: null, calendars: list.filter(function (c) { return c.kind === "local" }) }]
+    var out = [{ heading: "On this computer", account: null, calendars: list.filter(function (c) { return c.kind === "local" }) }]
     ;(store ? store.accounts : []).forEach(function (a) {
       out.push({ heading: a.name, account: a, calendars: list.filter(function (c) { return c.account === a.id }) })
     })
@@ -138,7 +138,7 @@ Item {
     anchors.bottomMargin: Style.space(8)
     tabStop: true
     iconText: "󰐕"
-    text: "Add Account"
+    text: "Add account"
     fontSize: Style.font.bodySmall
     onClicked: side.calendar.addAccount()
   }

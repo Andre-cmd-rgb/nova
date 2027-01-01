@@ -1,7 +1,7 @@
 .pragma library
 .import "../../Commons/ClockFormat.js" as ClockFormat
 
-// Date & Time's words and checks. <time> is `nova time --json`: {zone, city,
+// Date & time's words and checks. <time> is `nova time --json`: {zone, city,
 // country, ntp, canNtp, synced, automaticZone}.
 
 function networkText(time) {

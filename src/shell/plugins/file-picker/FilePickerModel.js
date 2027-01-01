@@ -9,7 +9,7 @@
 
 // ---------------------------------------------------------------- the request
 
-var TITLES = { "open": "Open", "save": "Save", "folder": "Choose a Folder", "save-files": "Save Files" }
+var TITLES = { "open": "Open", "save": "Save", "folder": "Choose a folder", "save-files": "Save files" }
 var ACCEPTS = { "open": "Open", "save": "Save", "folder": "Choose", "save-files": "Save" }
 
 // The line of a pick as the window uses it, what it leaves out made plain;
@@ -144,7 +144,7 @@ function swapExtension(name, before, now) {
   return ext && was.length > 0 && name.length >= was[0].length ? name.slice(0, 1 - was[0].length) + ext[1] : name
 }
 
-// A name not taken: "New Folder", then "New Folder 2".
+// A name not taken: "New folder", then "New folder 2".
 function freeName(base, taken) {
   var name = base
   for (var n = 2; taken.indexOf(name) >= 0; n++) name = base + " " + n
@@ -294,7 +294,7 @@ function linkCheck(said, paths, home, mode, places) {
   return {
     question: "“" + oneLine(baseName(asked.link), 48) + "” is a link to " + oneLine(tilde(asked.to, f[0]), 96) + ". "
       + (word === "Save" ? "Save there?" : word + " it?"),
-    yes: word === "Save" ? "Save There" : word,
+    yes: word === "Save" ? "Save there" : word,
     answer: answer
   }
 }
