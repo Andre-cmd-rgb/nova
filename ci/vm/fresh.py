@@ -11,6 +11,7 @@ import tempfile
 import time
 
 from computer import PASSWORD, USER, Failed
+from first_hour import close_all, menu, opened
 from login import GREETER
 
 DISK = "violet"  # the encrypted disk's own password
@@ -41,6 +42,7 @@ def first_start(vm, name):
     time.sleep(6)
     vm.shot("the first desktop")
     vm.check("one welcome, Nova's", "CachyOS Hello is there too" if vm.ok(HELLO) else "")
+    vm.check("the App Center needs no setting up", vm.me("nova-apps-installed | jq -r '.missing[]'"))
     vm.check("nova doctor finds nothing wrong", vm.me("nova doctor --json | jq -r '.problems[] | \"\\(.title): \\(.detail)\"'", check=False))
     vm.well("at the first login")
     vm.text(f"start-{name}.txt", vm.run("systemd-analyze; systemd-analyze critical-chain nova-login.service; systemd-analyze blame | head -30", check=False))
@@ -133,6 +135,21 @@ def unpacked(vm):
     vm.check("what was packed comes out as it was, and stays", "" if vm.me(now) == packed else vm.me(now))
 
 
+def store(vm):
+    """The App Center at a new computer: apps at once, Flathub's a little later, and no password."""
+    menu(vm, "app center")
+    opened(vm, "App Center")
+    begun = time.time()
+    time.sleep(3)
+    vm.shot("the app center for the first time")
+    vm.wait("test -e /var/lib/flatpak/appstream/flathub/x86_64/active/appstream.xml", 180, "Flathub's list")
+    print(f"Flathub's list is there after {time.time() - begun:.0f} s", flush=True)
+    time.sleep(6)
+    vm.shot("the app center with Flathub's apps")
+    vm.check("the App Center asks for nothing", "Set Up" if vm.find("Set Up") else "")
+    close_all(vm)
+
+
 def text(vm):
     """CachyOS as it starts with no desktop: the one command, one question, and no restart."""
     begun = time.time()
@@ -164,6 +181,7 @@ def text(vm):
     vm.log_in()
     vm.shot("after a restart")
     vm.check("CachyOS Hello stays away", "it is there" if vm.ok(HELLO) else "")
+    store(vm)
     unpacked(vm)
     vm.well("after a restart")
 

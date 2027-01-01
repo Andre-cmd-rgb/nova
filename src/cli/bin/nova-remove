@@ -24,12 +24,15 @@ say() { printf '  %s\n' "$*"; }
 tell() { { "$@" >&3; } 2>/dev/null || true; }
 before() { cat "$state/$1" 2>/dev/null || true; }
 
+# Whether somebody has an app of Flatpak's, which does not start without it.
+flatpaks() { [[ -n $(compgen -G '/var/lib/flatpak/app/*/current' || compgen -G '/home/*/.local/share/flatpak/app/*/current') ]]; }
+
 # Nova's packages, and the apps install.sh chose for a computer that had none.
 targets() {
   {
     LC_ALL=C pacman -Qi | awk '/^Name / { name = $3 } /^URL / && $3 ~ /\/Andre-cmd-rgb\/nova$/ { print name }'
     pacman -Qdq | grep -xFf <(before extra | grep .)
-  } | grep -vxFf <(before packages) || true
+  } | grep -vxFf <(before packages; ! flatpaks || echo flatpak) || true
 }
 
 # Those, and what only they need.
@@ -141,6 +144,7 @@ leftovers() {
         mapfile -t -O "${#accounts[@]}" accounts < <(awk '$1 ~ /^u/ { print $2 }' "$file" | grep -vxFf <(before users))
         mapfile -t -O "${#groups[@]}" groups < <(awk '$1 ~ /^[ug]/ { print $2 }' "$file" | grep -vxFf <(before groups))
         ;;
+      /usr/bin/flatpak) folders+=(/var/lib/flatpak) ;;
       /usr/lib/tmpfiles.d/nova.conf) mapfile -t watched < <(awk '$1 == "d" && $2 !~ /^\/run\// { print $2 }' "$file") ;;
       /usr/lib/tmpfiles.d/*.conf | /etc/tmpfiles.d/*.conf)
         mapfile -t -O "${#folders[@]}" folders < <(awk '$1 ~ /^[dDqQv]/ { print $2 }' "$file")
@@ -264,6 +268,8 @@ as_root() {
   tell echo
   tell say 'Removing the packages'
   mapfile -t list < <(targets)
+  # As if installed by hand, where it stays: it is theirs now.
+  ! flatpaks || ! grep -qxF flatpak "$state/extra" || pacman -D --asexplicit flatpak || true
   if ! LC_ALL=C packages; then
     tell echo
     tell say "${bad}Nova is still here: its packages could not be removed.${off}"

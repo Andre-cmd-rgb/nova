@@ -218,6 +218,8 @@ main() {
     extra+=(gpu-screen-recorder tesseract-data-eng)
     # Files' "Format…" for a USB stick.
     has gnome-disk-utility partitionmanager gparted || extra+=(gnome-disk-utility)
+    # What the App Center would ask a password for.
+    extra+=(flatpak archlinux-appstream-data)
     # An iPhone and a camera; the computer's firmware; docks on Thunderbolt.
     extra+=(gvfs-afc gvfs-gphoto2 fwupd bolt)
     mapfile -t -O "${#extra[@]}" extra < <(dictionaries)
@@ -642,8 +644,13 @@ megabytes() { # of a folder that files move about in
 settle() {
   local came=()
   was_here() { grep -qxF "$1" "$state/packages"; }
-  mapfile -t came < <(pacman -Qq | grep -xFf <(printf '%s\n' nova-keyring nova-wallpapers; cat "$state/extra"))
+  mapfile -t came < <(pacman -Qq | grep -xFf <(printf '%s\n' nova-keyring nova-wallpapers; cat "$state/extra") |
+    grep -vxFf "$state/packages")
   ((${#came[@]} == 0)) || pacman -D --asdeps "${came[@]}"
+  # A Flatpak that was used before has the sources somebody chose. Without the
+  # network it is the App Center that adds this one.
+  [[ " ${came[*]} " != *' flatpak '* ]] || grep -qxF /var/lib/flatpak "$state/folders" ||
+    timeout 60 flatpak remote-add --system --if-not-exists flathub /usr/share/flatpak/remotes.d/flathub.flatpakrepo || true
   was_here bluez || ! has bluez || systemctl enable bluetooth.service
 }
 
