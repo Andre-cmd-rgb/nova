@@ -334,8 +334,7 @@ Item {
           x: pageLoader.x + pageLoader.width - width
           anchors.verticalCenter: parent.verticalCenter
           text: root.last ? "Done" : "Continue"
-          bordered: true
-          selected: true
+          primary: true
           tabStop: true
           onClicked: root.go(1)
         }
