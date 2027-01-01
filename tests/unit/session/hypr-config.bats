@@ -291,6 +291,49 @@ fullscreen_state 0, float enable, resize 1300x900, center, pin, alter_zorder
 fullscreen_state 0, pin, float disable' ] || { echo "$output"; false; }
 }
 
+# Two tiles side by side, and the edge between them, which is all Hyprland
+# moves, between a tenth of the display and nine: to the right for +x, whichever
+# of the two asks.
+@test "SUPER + - and =: a window gets narrower and wider as the key says, on the left and on the right" {
+  run hypr '
+    local keys, edge, left, window = {}, 500, true, nil
+    local any = setmetatable({}, { __index = function(t) return t end, __call = function() return "something else" end })
+    setmetatable(hl.dsp, { __index = function() return any end })
+    hl.dsp.window = setmetatable({ resize = function(t) return t or "the mouse" end }, { __index = function() return any end })
+    hl.dispatch = function(by) edge = math.max(100, math.min(900, edge + by.x)) end
+    hl.bind = function(combo, action) keys[combo] = action end
+    hl.get_active_window = function() return window end
+    window = setmetatable({ mapped = true, fullscreen = 0 }, { __index = function(_, name)
+      if name == "size" then return { x = left and edge or 1000 - edge, y = 600 } end
+    end })
+    require("default.hypr.keys.windows")
+    local function press(...)
+      local sizes = {}
+      for _, combo in ipairs({ ... }) do
+        keys["SUPER + " .. combo]()
+        sizes[#sizes + 1] = window.size.x
+      end
+      print(table.concat(sizes, " "))
+    end
+    for _, side in ipairs({ true, false }) do
+      left, edge = side, 500
+      press("code:20", "code:21", "ALT + code:21", "CTRL + code:20")
+      -- As far as it goes, where it stays, and back.
+      press("CTRL + code:20", "code:20", "code:21")
+      press("CTRL + code:21", "CTRL + code:21", "CTRL + code:21", "code:21", "code:20")
+    end
+    window.fullscreen = 2
+    press("code:20")'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = '400 500 525 225
+100 100 200
+500 800 900 900 800
+400 500 525 225
+100 100 200
+500 800 900 900 800
+800' ] || { echo "$output"; false; }
+}
+
 @test "the zoom key stops at the most Hyprland takes, 10" {
   run hypr '
     local keys, zoom = {}, 8

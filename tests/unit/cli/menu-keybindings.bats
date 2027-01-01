@@ -47,14 +47,16 @@ pick() { # description
   pick "Search keyboard shortcuts"
   [ "$status" -eq 0 ]
   [ "$(<"$CALLS")" = 'dispatch hl.dsp.exec_cmd("nova-menu-keybindings")' ]
-  pick "Make window shorter a lot"
-  [[ $(<"$CALLS") == 'dispatch hl.dsp.window.resize({ '*'["y"] = -300'*' })' ]]
+  pick "Next workspace"
+  [ "$(<"$CALLS")" = 'dispatch hl.dsp.focus({ ["workspace"] = "e+1" })' ]
   # One that the shell answers.
   pick "Dictation (hold to speak, tap for hands-free)"
   [ "$(<"$CALLS")" = 'dispatch hl.dsp.global("nova:dictation")' ]
   # One of Nova's own functions, which Hyprland has by the same name.
   pick "Close all windows"
   [ "$(<"$CALLS")" = 'dispatch nova.actions.window_close_all' ]
+  pick "Make window shorter a lot"
+  [ "$(<"$CALLS")" = 'dispatch nova.actions.window_shorter_a_lot' ]
 }
 
 @test "your own keys are listed and run too" {
