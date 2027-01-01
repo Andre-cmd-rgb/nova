@@ -50,7 +50,7 @@ show() { # the second to give up at
     HYPRLAND_NO_SD_VARS=1 systemd-cat -t nova-greeter \
       Hyprland --config "$share/greeter/hyprland.lua" </dev/null 3>&- &
     echo "pid $!" >&3
-    wait $! || true
+    wait $! 2>/dev/null || true
     echo ended >&3
   } &
   while [[ $word != ended ]]; do

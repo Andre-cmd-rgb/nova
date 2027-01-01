@@ -125,6 +125,8 @@ ada	wayland-sessions/plasma	1" ]
   [ "$status" -eq 0 ]
   [ -s "$SCRATCH/agreety" ]
   fails running "$(cat "$SCRATCH/pid")"
+  # Nothing of the shell's own over the login prompt.
+  [[ $output != *Killed* ]]
 }
 
 @test "a login screen that stops comes back, and takes a login" {
