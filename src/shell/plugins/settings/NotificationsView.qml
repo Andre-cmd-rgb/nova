@@ -18,7 +18,7 @@ Section {
 
   title: "DO NOT DISTURB"
 
-  Line {
+  ListRow {
     visible: root.off
     label: "Notifications are switched off"
     Button {
@@ -37,7 +37,7 @@ Section {
     onClicked: if (root.service) root.service.setDoNotDisturb(!root.service.doNotDisturb)
   }
 
-  Line {
+  ListRow {
     visible: !root.off
     label: "Every day"
     ButtonGroup {

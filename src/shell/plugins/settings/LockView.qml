@@ -40,7 +40,7 @@ Column {
   }
 
   Section {
-    Line {
+    ListRow {
       label: "Password"
       detail: saved.running ? "Changed" : ""
       Button {
@@ -84,11 +84,11 @@ Column {
   Section {
     title: "WHEN LOCKED, TURN OFF THE SCREEN AFTER"
     visible: root.battery
-    Line {
+    ListRow {
       label: "Plugged in"
       ScreenOff { key: "screenOff"; side: "plugged-in" }
     }
-    Line {
+    ListRow {
       label: "On battery"
       ScreenOff { key: "screenOffOnBattery"; side: "battery" }
     }

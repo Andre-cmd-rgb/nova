@@ -159,7 +159,7 @@ Column {
 
     Item {
       id: head
-      // With large text the buttons go under the words, as in a Line.
+      // With large text the buttons go under the words, as in a ListRow.
       readonly property real beside: width - picker.width - Style.space(16)
       readonly property bool under: beside < wanted.advanceWidth
 
@@ -369,7 +369,7 @@ Column {
     Repeater {
       model: root.spell.apps || []
 
-      Line {
+      ListRow {
         id: app
         required property var modelData
         readonly property var entry: root.entry(modelData.id)
@@ -430,7 +430,7 @@ Column {
     }
   }
 
-  component ModeLine: Line {
+  component ModeLine: ListRow {
     id: modeLine
     required property string source
     // Another mode picked for now, from the menu or the bar; said once it has
@@ -486,7 +486,7 @@ Column {
       text: "A battery that is not charged to full each time wears more slowly."
     }
 
-    Line {
+    ListRow {
       visible: root.limit.kind === "threshold"
       label: "Stop charging at"
       detail: root.limit.on && root.limit.start ? "Charges again below " + root.limit.start + "%" : ""
@@ -512,7 +512,7 @@ Column {
 
   // ------------------------------------------------------- sleep and the lid
 
-  component Choice: Line {
+  component Choice: ListRow {
     id: choice
     required property string tool
     required property string key
@@ -539,7 +539,7 @@ Column {
   Section {
     title: root.record.present ? "SLEEP AND POWER BUTTON" : ""
 
-    Line {
+    ListRow {
       visible: root.record.present === true
       label: "Nearly empty"
       detail: "Warns at 10%"
@@ -578,13 +578,13 @@ Column {
       text: "Worn: a charge would last " + Math.round(10000 / root.record.health - 100) + "% longer with a new battery."
     }
 
-    Line {
+    ListRow {
       visible: root.record.health > 0
       label: "Maximum capacity"
       detail: root.record.fullWh + " Wh, " + root.record.designWh + " when new"
       Value { text: root.record.health + "%" }
     }
-    Line {
+    ListRow {
       visible: (root.record.cycles || []).length > 0
       label: "Charge cycles"
       Value { text: (root.record.cycles || []).join(" and ") }

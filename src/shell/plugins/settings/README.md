@@ -50,7 +50,7 @@ Of a view's signals Settings hears three: `discoveryStarted()`, and the
 Bluetooth scan stops once the page is gone; `finished()`, and the page is read
 again; `checking()`, and the page's `FirmwareView` looks for updates too.
 
-It is made of `Section`, with a `title` in capitals, holding `Line`, `Toggle`
+It is made of `Section`, with a `title` in capitals, holding `ListRow`, `Toggle`
 and `Block` rows; a note or an adding button is the section's `footer`.
 Details and questions go in a `SettingsSheet`, and why something the view ran
 itself failed in a `Failure`. Sections stand `Style.space(22)` apart.

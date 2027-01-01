@@ -42,7 +42,7 @@ Section {
     onClicked: root.service.setNightlight(!root.service.enabled)
   }
 
-  Line {
+  ListRow {
     label: "Schedule"
     detail: root.schedule !== "sunset" ? ""
       : !root.place ? "No location. Set one in the weather card."
@@ -63,7 +63,7 @@ Section {
     onPicked: (end, time) => root.run(["nova-nightlight-schedule", end, time], { [end]: time })
   }
 
-  Line {
+  ListRow {
     label: "Warmth"
     detail: 5500 - Math.round(warmth.knobAt) * 100 + " K"
     // From 5500 K on the left to 2500 K, the warmest.
