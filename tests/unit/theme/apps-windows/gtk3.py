@@ -21,6 +21,8 @@ for label, style in [("Button", None), ("Suggested", "suggested-action"), ("Dele
     button = Gtk.Button(label=label)
     if style:
         button.get_style_context().add_class(style)
+    if label == "Suggested":
+        main = button
     buttons.add(button)
 switches = Gtk.Box(spacing=12)
 for on in (True, False):
@@ -46,4 +48,13 @@ for part in [icons, buttons, switches, Gtk.Entry(text="Some text"), choice, slid
     page.add(part)
 window.add(page)
 window.show_all()
+
+
+def check():
+    style = main.get_style_context()
+    if style.get_color(main.get_state_flags()).to_string() != style.lookup_color("accent_fg_color")[1].to_string():
+        print("the main button's text is hard to read", flush=True)
+
+
+GLib.timeout_add(800, check)
 Gtk.main()

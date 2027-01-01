@@ -1,11 +1,11 @@
 #!/bin/bash
-# session <pictures' folder> <first theme> <second theme>: GTK 4, GTK 3, Qt and
-# terminal windows under a headless sway, one picture in the first theme, one
-# of the same windows after the change to the second, one of windows opened
-# then. Run by apps-windows.bats in a bus of its own.
+# session <pictures' folder> <first theme> <second theme>: GTK 4, GTK 3 and Qt
+# windows side by side under a headless sway: in the first theme, after the
+# change to the second, and opened again. Then the terminals and file managers
+# there are, in the second theme and after the change back to the first. Run by
+# apps-windows.bats in a bus of its own.
 set -euo pipefail
 shots=$1 first=$2 second=$3
-mkdir -p "$shots"
 here=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(cd "$here/../../../.." && pwd)
 # shellcheck source=tests/unit/theme/apps-windows/setup.bash
@@ -14,88 +14,57 @@ needs() { echo "needs $1" >&2; exit 1; }
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 
 look_home
+mkdir -p "$HOME"/{Documents,Downloads,Music,Pictures,Videos}
 # shellcheck source=theme/apps/desktop/apps.env
 . "$desktop/apps.env"
 export DCONF_PROFILE=$SCRATCH/nova/dconf/profile GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland
-export GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 XDG_CURRENT_DESKTOP=Nova:Hyprland NO_AT_BRIDGE=1 GTK_A11Y=none LC_ALL=en_US.UTF-8
-# What pacman's hooks make on a computer, and a container may lack.
+export GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 XDG_CURRENT_DESKTOP=Nova:Hyprland GTK_A11Y=none NO_AT_BRIDGE=1 LC_ALL=en_US.UTF-8
+# What pacman's hooks make on a computer, and a container lacks.
 mkdir -p "$SCRATCH/share/glib-2.0/schemas" "$SCRATCH/share/mime"
 glib-compile-schemas --targetdir="$SCRATCH/share/glib-2.0/schemas" /usr/share/glib-2.0/schemas 2>/dev/null
 cp -R /usr/share/mime/packages "$SCRATCH/share/mime"
 update-mime-database "$SCRATCH/share/mime"
 export XDG_DATA_DIRS=$XDG_DATA_DIRS:$SCRATCH/share
 
-printf 'output HEADLESS-1 resolution 1920x1200\ndefault_border none\ngaps inner 12\n' >"$SCRATCH/sway.conf"
-WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c "$SCRATCH/sway.conf" >"$SCRATCH/sway.log" 2>&1 &
+printf 'output HEADLESS-1 resolution 1920x1200\ndefault_border none\n' >"$SCRATCH/sway.conf"
+WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c "$SCRATCH/sway.conf" &
+socket() { find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name "$1" | sed -n 1p; }
 for _ in {1..100}; do
-  WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | sed -n 1p)
-  [[ -z $WAYLAND_DISPLAY ]] || break
+  WAYLAND_DISPLAY=$(socket 'wayland-*') SWAYSOCK=$(socket 'sway-ipc.*')
+  [[ -z $WAYLAND_DISPLAY || -z $SWAYSOCK ]] || break
   sleep 0.1
 done
-export WAYLAND_DISPLAY
-SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'sway-ipc.*' | sed -n 1p)
-export SWAYSOCK
-# The settings' portal, which libadwaita asks, starts with all this too.
+export WAYLAND_DISPLAY SWAYSOCK
+# The settings' portal, which libadwaita asks, is started with all this too.
 dbus-update-activation-environment --all
 
 windows() { swaymsg -t get_tree | jq '[.. | objects | select(.pid? and .type? == "con")] | length'; }
-open() { # command...: one window at a time, so that they stand in this order
+open() { # command...: and wait for its window, so that they stand in this order
   local before
   before=$(windows)
   "$@" >>"$shots/said.txt" 2>&1 &
   for _ in {1..100}; do (($(windows) == before)) || return 0; sleep 0.1; done
   echo "no window: $*" >&2
+  return 1
 }
-shoot() { sleep 2; grim "$shots/$1.png"; }
-change() {
-  local start=${EPOCHREALTIME/./}
-  render "$1"
-  for script in gtk qt terminals; do
-    start=${EPOCHREALTIME/./}
-    "$desktop/$script" "$theme"
-    echo "$script: $(((${EPOCHREALTIME/./} - start) / 1000)) ms in $1" >>"$shots/times.txt"
-  done
-}
-toolkits() {
-  open python3 "$here/gtk4.py"
-  open python3 "$here/gtk3.py"
-  open python3 "$here/qt.py"
-}
+toolkits() { for kit in gtk4 gtk3 qt; do open python3 "$here/$kit.py"; done; }
+close() { swaymsg '[title=".*"] kill' >/dev/null; while (($(windows))); do sleep 0.1; done; }
+change() { render "$1"; apply; }
+shoot() { sleep 1.5; grim "$shots/$1.png"; }
 
+: >"$shots/said.txt"
 change "$first"
 toolkits
 shoot "$first"
-dbus-monitor --session "interface='org.kde.KIconLoader'" "interface='org.kde.KGlobalSettings'" >"$shots/signals.txt" 2>&1 &
 change "$second"
 shoot "$first-to-$second"
-echo "--- notifyChange 4" >>"$shots/said.txt"
-busctl --user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 4 0
-sleep 1.5
-echo "--- iconChanged 0" >>"$shots/said.txt"
-busctl --user emit /KIconLoader org.kde.KIconLoader iconChanged i 0
-sleep 1.5
-shoot "$first-to-$second-again"
-gsettings get org.gnome.desktop.interface icon-theme >>"$shots/said.txt"
-swaymsg '[title=".*"] kill' >/dev/null
-sleep 1
+close
 toolkits
 shoot "$second"
-swaymsg '[title=".*"] kill' >/dev/null
-sleep 1
-for command in ${NOVA_WINDOWS:-foot alacritty kitty ghostty konsole dolphin nautilus}; do
-  command -v "$command" >/dev/null || continue
-  open "$command"
+close
+for app in foot alacritty kitty ghostty konsole dolphin nautilus; do
+  ! command -v "$app" >/dev/null || open "$app"
 done
 shoot "$second-apps"
 change "$first"
 shoot "$second-to-$first-apps"
-swaymsg '[title=".*"] kill' >/dev/null
-sleep 1
-cp /usr/bin/btop "$SCRATCH/btop"
-sed "s|/usr/bin/btop|$SCRATCH/btop|" "$desktop/btop.sh" >"$SCRATCH/bin/btop"
-chmod +x "$SCRATCH/bin/btop"
-open foot btop
-mkdir -p "$HOME"/{Documents,Downloads,Music,Pictures,Public,Videos}
-open dolphin
-open nautilus --new-window
-shoot "$first-apps"

@@ -1,24 +1,23 @@
 /* The palette for libadwaita, and for GTK 4 without it. GTK reads this as an
-   app starts and never again: held to the theme's own light or dark, an app
-   open through a change to the other follows it in libadwaita's colours,
-   rather than keep this palette. */
+   app starts, and again when the desktop goes from dark to light or back. An
+   app that is dark in a light theme, by its own choice, stays libadwaita's. */
 @media (prefers-color-scheme: {{ mode }}) {
   :root {
     --accent-bg-color: {{ accent }};
-    --accent-fg-color: {{ legible background accent 4.5 }};
+    --accent-fg-color: {{ on accent }};
     --accent-color: {{ legible accent background 4.5 }};
 
     --destructive-bg-color: {{ red }};
-    --destructive-fg-color: {{ legible background red 4.5 }};
+    --destructive-fg-color: {{ on red }};
     --destructive-color: {{ legible red background 4.5 }};
     --success-bg-color: {{ green }};
-    --success-fg-color: {{ legible background green 4.5 }};
+    --success-fg-color: {{ on green }};
     --success-color: {{ legible green background 4.5 }};
     --warning-bg-color: {{ yellow }};
-    --warning-fg-color: {{ legible background yellow 4.5 }};
+    --warning-fg-color: {{ on yellow }};
     --warning-color: {{ legible yellow background 4.5 }};
     --error-bg-color: {{ red }};
-    --error-fg-color: {{ legible background red 4.5 }};
+    --error-fg-color: {{ on red }};
     --error-color: {{ legible red background 4.5 }};
 
     --window-bg-color: {{ background }};

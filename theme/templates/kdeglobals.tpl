@@ -51,14 +51,14 @@ BackgroundNormal={{ accent }}
 BackgroundAlternate={{ mix background accent 30% }}
 DecorationFocus={{ accent }}
 DecorationHover={{ accent }}
-ForegroundNormal={{ legible background accent 4.5 }}
-ForegroundInactive={{ legible background accent 4.5 }}
-ForegroundActive={{ legible background accent 4.5 }}
-ForegroundLink={{ legible background accent 4.5 }}
-ForegroundVisited={{ legible background accent 4.5 }}
-ForegroundNegative={{ legible background accent 4.5 }}
-ForegroundNeutral={{ legible background accent 4.5 }}
-ForegroundPositive={{ legible background accent 4.5 }}
+ForegroundNormal={{ on accent }}
+ForegroundInactive={{ on accent }}
+ForegroundActive={{ on accent }}
+ForegroundLink={{ on accent }}
+ForegroundVisited={{ on accent }}
+ForegroundNegative={{ on accent }}
+ForegroundNeutral={{ on accent }}
+ForegroundPositive={{ on accent }}
 
 [Colors:Tooltip][$i]
 BackgroundNormal={{ mix background foreground 4% }}

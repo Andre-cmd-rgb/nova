@@ -3,20 +3,20 @@
    libadwaita's names and derives GTK's older ones from them (theme_bg_color
    and the rest, which Qt reads). */
 @define-color accent_bg_color {{ accent }};
-@define-color accent_fg_color {{ legible background accent 4.5 }};
+@define-color accent_fg_color {{ on accent }};
 @define-color accent_color {{ legible accent background 4.5 }};
 
 @define-color destructive_bg_color {{ red }};
-@define-color destructive_fg_color {{ legible background red 4.5 }};
+@define-color destructive_fg_color {{ on red }};
 @define-color destructive_color {{ legible red background 4.5 }};
 @define-color success_bg_color {{ green }};
-@define-color success_fg_color {{ legible background green 4.5 }};
+@define-color success_fg_color {{ on green }};
 @define-color success_color {{ legible green background 4.5 }};
 @define-color warning_bg_color {{ yellow }};
-@define-color warning_fg_color {{ legible background yellow 4.5 }};
+@define-color warning_fg_color {{ on yellow }};
 @define-color warning_color {{ legible yellow background 4.5 }};
 @define-color error_bg_color {{ red }};
-@define-color error_fg_color {{ legible background red 4.5 }};
+@define-color error_fg_color {{ on red }};
 @define-color error_color {{ legible red background 4.5 }};
 
 @define-color window_bg_color {{ background }};

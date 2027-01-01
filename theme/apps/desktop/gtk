@@ -1,8 +1,8 @@
 #!/bin/bash
 
 # GTK 3, GTK 4 and libadwaita, and with them the system's dialogs, X11 apps, and
-# Qt apps where KDE is not installed. Light or dark, GTK 3's theme, icons and
-# accent change in open windows; libadwaita reads its palette as an app starts.
+# Qt apps where KDE is not installed. All of it changes in open windows, but for
+# libadwaita's palette from one dark theme to another (templates/gtk4.css.tpl).
 
 # shellcheck source=theme/apps/desktop/look.bash
 . "${0%/*}/look.bash"
