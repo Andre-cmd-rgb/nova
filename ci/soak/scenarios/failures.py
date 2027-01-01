@@ -187,7 +187,7 @@ def sound(desk, trial):
             desk.person("systemctl", "--user", "reset-failed")
             desk.person("systemctl", "--user", "start", "pipewire.service", "wireplumber.service")
             trial.check(wait(lambda: heard(desk), 20, 0.3), "nor once they were started by hand: the shell does not find it again")
-    drop_cores(("wireplumber", "wp-", "pipewire"))
+    drop_cores(("wireplumber", "wp-", "pipewire", "(wireplumber)", "(pipewire)"))  # in brackets as systemd starts them
 
 
 @scenario("every helper of the session killed", allow=RESTARTS, grows=90)

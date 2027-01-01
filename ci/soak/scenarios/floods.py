@@ -203,8 +203,16 @@ def apps(desk, trial):
 @scenario("three weeks without a restart", allow=[*GONE, *SLEEP, BAD, r"[Tt]ime has been changed|[Cc]lock"], warm=True, login={}, grows=130)
 def weeks(desk, trial):
     """A day each round: a night asleep, the lock opened, a screen on the desk
-    and off it, messages, copies, and some windows opened and closed."""
+    and off it, apps updated, messages, copies, and some windows opened and
+    closed."""
     began, monotonic, mark, told = time.time(), time.monotonic(), desk.journal_end(), []
+    folder = desk.environment["HOME"] + "/.local/share/applications"
+    desk.person("mkdir", "-p", folder)
+
+    def update(numbers, version):
+        for number in numbers:
+            with open(f"{folder}/soak-{number}.desktop", "w") as file:
+                file.write(f"[Desktop Entry]\nType=Application\nName=Soak App {number}\nComment=Version {version}\nExec=true\nIcon=soak\nCategories=Utility;\n")
 
     def state():
         return int(run("du", "-sk", desk.environment["HOME"]).stdout.split()[0]) / 1024
@@ -217,6 +225,7 @@ def weeks(desk, trial):
         if told[-1]["held"] > told[0]["held"] + 100:
             trial.note(made_of(shell))
 
+    update(range(300), 0)
     try:
         for day in trial.rounds(21, 260):
             suspend()
@@ -227,6 +236,7 @@ def weeks(desk, trial):
             unlock(desk, trial)
             plug(desk, "SOAK-1", "1920x1200", 1.25)
             throw(desk, "notifications", 15, trial.random.random())
+            update(trial.random.sample(range(300), 20), day)
             for number in range(5):
                 desk.copy(f"copied on day {day}, {number} {'x' * 2000}".encode())
             for plugin, payload in trial.random.sample(panels(), 5):
@@ -241,6 +251,8 @@ def weeks(desk, trial):
         time.clock_settime(time.CLOCK_REALTIME, began + time.monotonic() - monotonic)
     close_all(desk)
     desk.person("pkill", "-x", "wl-copy")
+    trial.note(f"the shell is {made_of(desk.shell())}")
+    desk.person("sh", "-c", f"rm -f '{folder}'/soak-*")
     first, last = told[0], told[-1]
     trial.check(0 < last["in use"] < first["in use"] + 30, f"{first['in use']:.0f} MB were in use in the first days, {last['in use']:.0f} after weeks")
     trial.check(last["files"] <= first["files"] + 5, f"the shell had {first['files']} files open in the first days, and {last['files']} after weeks")
