@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "WelcomeModel.js" as WelcomeModel
 
 // Settings' Appearance: the theme and the background, the text, and how
 // windows look and move.
@@ -13,55 +14,23 @@ Column {
 
   spacing: Style.spacing.huge
 
-  // "tokyo-night" as a title.
-  function titled(name) {
-    return String(name).split("-").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ")
-  }
-
   Section {
     title: "THEME"
     Tiles {
       objectName: "themes"
       Repeater {
         model: root.info.themes || []
-        // A small desktop in the theme's colours.
         delegate: Tile {
-          id: theme
           required property var modelData
-          readonly property color ink: modelData.foreground || Commons.Color.foreground
-          name: root.titled(modelData.name)
+          name: WelcomeModel.title(modelData.name)
           named: true
           chosen: modelData.name === root.info.theme
           onPicked: root.run(["nova-theme", "set", modelData.name], { theme: modelData.name })
 
-          Rectangle {
-            id: desk
+          ThemeFace {
             anchors.fill: parent
-            color: theme.modelData.background || Commons.Color.background
-            Rectangle {
-              width: parent.width
-              height: Math.round(parent.height * 0.12)
-              color: Qt.alpha(theme.ink, 0.12)
-            }
-            Column {
-              x: Math.round(parent.width * 0.12)
-              y: Math.round(parent.height * 0.34)
-              spacing: Math.round(parent.height * 0.1)
-              Repeater {
-                model: [
-                  { long: 0.36, color: theme.modelData.accent || Commons.Color.accent },
-                  { long: 0.68, color: Qt.alpha(theme.ink, 0.8) },
-                  { long: 0.5, color: Qt.alpha(theme.ink, 0.4) }
-                ]
-                delegate: Rectangle {
-                  required property var modelData
-                  width: Math.round(desk.width * modelData.long)
-                  height: Math.max(2, Math.round(desk.height * 0.08))
-                  radius: height / 2
-                  color: modelData.color
-                }
-              }
-            }
+            theme: modelData
+            picture: WelcomeModel.picture(Commons.Backgrounds.rows, modelData.name)
           }
         }
       }

@@ -11,8 +11,8 @@ import "lib"
 // Appearance's tiles: themes and backgrounds in full rows at any width, the
 // one in use ringed, chosen by the pointer and by the keys; the theme's own
 // backgrounds, all of Nova's when asked for, and the user's, to which Add
-// Pictures… adds; no picture shown but a thumbnail nova-theme made; and of
-// thousands, a few at a time.
+// Pictures… adds; no picture shown but a thumbnail nova-theme made; a theme on
+// its wallpaper; and of thousands, a few at a time.
 ShellRoot {
   id: test
 
@@ -165,15 +165,18 @@ ShellRoot {
     })
   }
 
-  // The sea with its thumbnail, a lake with one from elsewhere.
+  // The sea with its thumbnail, a lake with one from elsewhere, and a theme's own.
   function drawn() {
     const own = thumbnails + "0123456789abcdef.tile.jpg"
     listed.setText(["/p/sea.jpg", thumbnails + "0123456789abcdef.jpg", "user", "/p/sea.jpg", own].join("\t") + "\n"
-      + ["/p/lake.jpg", home + "/tile.png", "user", "/p/lake.jpg", home + "/tile.png"].join("\t") + "\n")
+      + ["/p/lake.jpg", home + "/tile.png", "user", "/p/lake.jpg", home + "/tile.png"].join("\t") + "\n"
+      + ["/n/nord.jpg", thumbnails + "0123456789abcdef.jpg", "nova", "/n/nord.jpg", own].join("\t") + "\n")
     Commons.Backgrounds.read()
     const picture = file => all(tile("yours", file), item => item.sourceSize !== undefined)[0]
     waiter.when(() => files("yours").length === 2 && picture("/p/sea.jpg").status === Image.Ready, "a picture shows as its thumbnail", () => {
       same([String(picture("/p/sea.jpg").source), String(picture("/p/lake.jpg").source)], ["file://" + own, ""], "nova-theme's own, and no other")
+      const nord = grid("themes").all.find(one => one.modelData.name === "nord")
+      same(String(all(nord, item => item.sourceSize !== undefined)[0].source), "file://" + own, "a theme is shown on its own wallpaper")
       const before = tile("yours", "/p/sea.jpg")
       const answers = Commons.Backgrounds.answers
       view.info = look("white", "/p/sea.jpg")

@@ -445,7 +445,9 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().path())
             .collect();
-        templates.push(theme.join("wordmark/nova.svg.tpl"));
+        for name in ["nova", "preview"] {
+            templates.push(theme.join(format!("wordmark/{name}.svg.tpl")));
+        }
         let tokens: Vec<String> = templates
             .iter()
             .flat_map(|t| {

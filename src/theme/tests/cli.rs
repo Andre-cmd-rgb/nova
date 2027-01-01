@@ -801,9 +801,7 @@ fn the_pickers_apply_what_is_picked_and_nothing_when_dismissed() {
     s.file("pick", format!("{}\n", sea.display()));
     s.ok(&["bg", "pick"]);
     assert_eq!(s.background(), sea);
-    // Each theme is shown as its name, the wordmark, in its own colors.
     let white = s.state().join("theme-previews/white.svg");
-    assert!(fs::read_to_string(&white).unwrap().contains("#ffffff"));
     s.file("pick", format!("{}\n", white.display()));
     s.ok(&["pick"]);
     assert_eq!(s.ok(&["current"]), "white\n");
@@ -828,6 +826,25 @@ fn the_pickers_apply_what_is_picked_and_nothing_when_dismissed() {
     assert!(left.is_empty(), "{left:?}");
     s.stub("nova-shell", "exit 1");
     s.refuses(&["pick"], 1, "the shell did not open the picker");
+}
+
+#[test]
+fn the_picker_shows_a_theme_as_the_desktop_it_makes() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    s.nova_wallpaper("white");
+    s.ok(&["pick"]);
+    let shown = |theme: &str| {
+        let file = s.state().join(format!("theme-previews/{theme}.svg"));
+        fs::read_to_string(file).unwrap()
+    };
+    let white = shown("white");
+    let picture = white.find("href=\"data:image/jpeg;base64,").unwrap();
+    let window = white.find("fill=\"#ffffff\" stroke").unwrap();
+    let wordmark = white.find("<path").unwrap();
+    assert!(picture < window && window < wordmark, "{white}");
+    // With no wallpaper the wordmark is the desktop's background.
+    assert!(!shown("nord").contains("<image"));
 }
 
 // ---- the accent --------------------------------------------------------------------

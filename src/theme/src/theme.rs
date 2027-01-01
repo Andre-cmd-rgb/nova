@@ -484,11 +484,13 @@ pub fn refresh(paths: &Paths) -> Result<()> {
 
 // ---- the picker ---------------------------------------------------------------
 
-/// The wordmark in each theme's colors, named `<theme>.svg`, which the picker
-/// shows as the theme's name.
+/// The desktop in each theme, named `<theme>.svg`, as the picker shows it: its
+/// wallpaper and a window over it, or the wordmark where it has none.
 fn previews(paths: &Paths) -> Result<Vec<PathBuf>> {
     let tpl = wordmark(paths);
     let wordmark = fs::read_to_string(&tpl).context(tpl.display())?;
+    let tpl = tpl.with_file_name("preview.svg.tpl");
+    let desktop = fs::read_to_string(&tpl).context(tpl.display())?;
     let folder = paths.state.join("theme-previews");
     fs::create_dir_all(&folder).context(folder.display())?;
     let mut previews = Vec::new();
@@ -497,7 +499,13 @@ fn previews(paths: &Paths) -> Result<Vec<PathBuf>> {
             continue;
         };
         let file = folder.join(format!("{name}.svg"));
-        let svg = template::render(&wordmark, &palette);
+        let mut svg = template::render(&wordmark, &palette);
+        if let Some(wallpaper) = wallpaper_of(paths, &name) {
+            let letters: Vec<&str> = svg.lines().filter(|l| l.starts_with("<path")).collect();
+            svg = template::render(&desktop, &palette)
+                .replace("WORDMARK", &letters.concat())
+                .replace("PICTURE", &base64(&wallpaper));
+        }
         // One that is the same keeps its time, and with it its thumbnail.
         if fs::read_to_string(&file).ok().as_ref() != Some(&svg) {
             write_atomic(&file, svg)?;
@@ -510,6 +518,13 @@ fn previews(paths: &Paths) -> Result<Vec<PathBuf>> {
         }
     }
     Ok(previews)
+}
+
+/// The thumbnail of the picture `theme` has as its background.
+fn wallpaper_of(paths: &Paths, theme: &str) -> Option<Vec<u8>> {
+    let (_, picture) = background::for_theme(paths, theme);
+    let shown = thumbnails::of(paths, &[picture?], false).pop()?;
+    fs::read(shown.thumbnail?).ok()
 }
 
 /// Opens the theme picker and applies the choice.
