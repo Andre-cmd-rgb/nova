@@ -102,15 +102,15 @@ save() { # folder leaving
 }
 
 # The recording as an MP4, its video as it is, less the tenth of a second in
-# which the recorder starts. Its sound is brought to -14 LUFS, and
-# is silent for 400 ms, where the microphone pops as it opens. Behind the
-# apps, in background.slice: this service weighs more than they do, so that
-# no picture is dropped.
+# which the recorder starts. Its sound is brought to -14 LUFS, and is silent
+# for 400 ms, where the microphone pops as it opens; loudnorm makes it
+# 192 kHz, which few players take. Behind the apps, in background.slice: this
+# service weighs more than they do, so that no picture is dropped.
 finish() { # recording video
   local -a sound=()
   # lint-patterns: decoder the recording gpu-screen-recorder has just made
   if [[ $(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$1") == *audio* ]]; then
-    sound=(-af "volume=enable='lt(t,0.4)':volume=0,afade=t=in:st=0.4:d=0.05,loudnorm=I=-14:TP=-1.5:LRA=11" -c:a aac)
+    sound=(-af "volume=enable='lt(t,0.4)':volume=0,afade=t=in:st=0.4:d=0.05,loudnorm=I=-14:TP=-1.5:LRA=11" -c:a aac -ar 48000)
   fi
   # lint-patterns: decoder the recording gpu-screen-recorder has just made
   systemd-run --user --scope --quiet --collect --expand-environment=no --slice=background.slice -- \

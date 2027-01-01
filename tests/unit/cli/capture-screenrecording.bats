@@ -67,6 +67,7 @@ streams() { ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$1" | 
   grep -q '^recorder -w region -region 300x200+-1920+40 -a default_output|default_input -ac aac -c mkv ' "$CALLS"
   file=$(echo "$videos"/Recording*.mp4)
   [ "$(streams "$file")" = 'video audio' ]
+  [ "$(ffprobe -v error -select_streams a -show_entries stream=sample_rate -of csv=p=0 "$file")" = 48000 ]
   grep -q "^shell -q nova.capture show $XDG_RUNTIME_DIR/nova/capture\.[A-Za-z0-9]*/shown\.png $file$" "$CALLS"
   [ -s "$(echo "$XDG_RUNTIME_DIR"/nova/capture.*/shown.png)" ]
   [ -z "$(ls -A "$work")" ]
