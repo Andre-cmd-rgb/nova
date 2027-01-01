@@ -17,4 +17,5 @@ singleton Util Util.qml
 singleton Wake Wake.qml
 Backoff Backoff.qml
 Rounds Rounds.qml
+WallClock WallClock.qml
 WatchedFile WatchedFile.qml

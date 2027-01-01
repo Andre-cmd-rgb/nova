@@ -254,8 +254,10 @@ ShellRoot {
     when(() => calc.previewShown && lines(startsFile).length === stayed.length + 1, () => {
       const started = lines(startsFile)
       key(Qt.Key_Escape, "\u001b")
+      // As the shell does it: gone before the key is done with.
+      calc.shell = { hide: () => loader.active = false }
       key(Qt.Key_Escape, "\u001b")
-      check(!window().visible, "Esc with nothing to clear closes it")
+      check(loader.item === null, "Esc with nothing to clear closes it")
       when(() => !runs(started[started.length - 1]), () => {
         check(true, "and the qalc that stayed while it was open is gone")
         finish()

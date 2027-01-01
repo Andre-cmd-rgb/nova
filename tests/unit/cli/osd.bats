@@ -123,8 +123,32 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   # An HP's is the sound chip's alone.
   rm -r "$NOVA_LEDS_PATH/platform::micmute"
   : >"$CALLS"
+  echo 1 >"$NOVA_LEDS_PATH/hda::micmute/brightness"
   run "$REPO_ROOT/src/cli/bin/nova-brightness-keyboard-mute" off
   [ "$(cat "$CALLS")" = 'brightnessctl --device=hda::micmute set 0' ]
+}
+
+@test "microphone light: one the kernel sets itself stays the kernel's, for the other desktops too" {
+  local led=$NOVA_LEDS_PATH/platform::micmute
+  mkdir -p "$led"
+  echo 'none [audio-micmute] timer' >"$led/trigger"
+  # Already right, as at every login: writing 0 would take the trigger away.
+  echo 0 >"$led/brightness"
+  run "$REPO_ROOT/src/cli/bin/nova-brightness-keyboard-mute" off
+  [ "$status" -eq 0 ]
+  [ ! -s "$CALLS" ]
+  # Going dark by itself, a moment after the microphone is unmuted.
+  echo 1 >"$led/brightness"
+  stub sleep "echo 0 >'$led/brightness'"
+  run "$REPO_ROOT/src/cli/bin/nova-brightness-keyboard-mute" off
+  [ "$status" -eq 0 ]
+  [ -z "$(grep brightnessctl "$CALLS")" ]
+  : >"$CALLS"
+  rm "$SCRATCH/bin/sleep"
+  # Lit for another microphone than the one in use: that one has to be told.
+  echo 1 >"$led/brightness"
+  run "$REPO_ROOT/src/cli/bin/nova-brightness-keyboard-mute" off
+  [ "$(cat "$CALLS")" = 'brightnessctl --device=platform::micmute set 0' ]
 }
 
 @test "microphone light: none there, nothing done; anything but on or off refused" {

@@ -120,9 +120,8 @@ Item {
   // take it up again nor open it when let go.
   property var refused: null
 
-  SystemClock {
+  WallClock {
     id: minutes
-    precision: SystemClock.Minutes
   }
 
   Loader {

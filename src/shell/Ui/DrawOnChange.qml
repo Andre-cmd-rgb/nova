@@ -48,6 +48,9 @@ Item {
   function map() {
     if (gate.shown && gate.ready && !gate.mapped) gate.mapped = true
   }
+  function unmap() {
+    if (!gate.shown) gate.mapped = false
+  }
 
   function changed() {
     dirty = true
@@ -77,7 +80,7 @@ Item {
   onShownChanged: {
     changed()
     if (shown) map()
-    else Qt.callLater(function () { if (!gate.shown) gate.mapped = false })
+    else Qt.callLater(gate.unmap) // by name, or it runs for a window that is gone
   }
   Component.onCompleted: map()
   onBackingChanged: {

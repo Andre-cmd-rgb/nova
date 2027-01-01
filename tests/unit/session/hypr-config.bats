@@ -632,6 +632,7 @@ below 38' ] || { echo "$output"; false; }
       ["SUPER + ESCAPE"] = "nova-menu", ["SUPER + CTRL + O"] = "nova-menu", ["SUPER + K"] = "nova-menu", ["SUPER + CTRL + C"] = "nova-menu",
       ["SUPER + CTRL + E"] = "nova-emojis", ["SUPER + CTRL + V"] = "nova-clipboard",
       ["SUPER + CTRL + SPACE"] = "nova-image-picker", ["SUPER + SHIFT + CTRL + SPACE"] = "nova-image-picker",
+      ["XF86Favorites"] = "nova-menu", ["XF86NotificationCenter"] = "nova-keyboard-panel", ["XF86Display"] = "nova-keyboard-panel",
       ["SUPER + B"] = "nova-keyboard-panel", ["SUPER + SHIFT + ALT + comma"] = "nova-keyboard-panel",
       ["SUPER + CTRL + A"] = "nova-keyboard-panel", ["SUPER + CTRL + B"] = "nova-keyboard-panel", ["SUPER + CTRL + W"] = "nova-keyboard-panel",
       ["SUPER + CTRL + P"] = "nova-keyboard-panel", ["SUPER + CTRL + D"] = "nova-keyboard-panel", ["SUPER + CTRL + ALT + D"] = "nova-keyboard-panel",

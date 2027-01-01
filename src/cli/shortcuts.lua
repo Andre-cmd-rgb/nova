@@ -287,7 +287,7 @@ local key_caps = {
   XF86KBDLIGHTONOFF = "Keyboard Light", XF86TOUCHPADTOGGLE = "Touchpad", XF86TOUCHPADON = "Touchpad On",
   XF86TOUCHPADOFF = "Touchpad Off", XF86AUDIONEXT = "Next", XF86AUDIOPREV = "Previous", XF86AUDIOPLAY = "Play",
   XF86AUDIOPAUSE = "Pause", XF86AUDIOSTOP = "Stop", XF86EJECT = "Eject", XF86CALCULATOR = "Calculator",
-  XF86POWEROFF = "Power",
+  XF86POWEROFF = "Power", XF86WLAN = "Wi-Fi", XF86RFKILL = "Airplane Mode", XF86FAVORITES = "Star",
   ["MOUSE_DOWN"] = "Scroll Down", ["MOUSE_UP"] = "Scroll Up", ["MOUSE_LEFT"] = "Scroll Left", ["MOUSE_RIGHT"] = "Scroll Right",
   ["MOUSE:272"] = "Click", ["MOUSE:273"] = "Right Click", ["MOUSE:274"] = "Middle Click",
 }
