@@ -13,6 +13,12 @@ def wakes(still):
     return sum(row["times"] for row in nova(still["wakes"]) if row["thread"] != "batch-jobs") / still["seconds"]
 
 
+def all_wakes(still):
+    """The same of all of the session and its daemons, but for what listens to the buses here."""
+    return sum(row["times"] for row in still["wakes"]
+               if row["process"] != "gone" and "busctl" not in (row["thread"], row["by"]) and row["thread"] != "batch-jobs") / still["seconds"]
+
+
 def megabytes(rows):
     return sum(row["mb"] for row in nova(rows))
 
@@ -45,6 +51,8 @@ LIMITS = [
      lambda found: wakes(found["quiet"])),
     ("Wake-ups of Nova's, locked and dark", "a second", 1, "nothing is shown, so nothing has to run",
      lambda found: wakes(found["night"])),
+    ("Wake-ups of everything, left alone", "a second", 8, "Hyprland alone takes three",
+     lambda found: all_wakes(found["quiet"])),
     ("Programs started, left alone", "", 0, "nothing happens, so nothing has to start",
      lambda found: started(found["quiet"])),
     ("Programs started, locked and dark", "", 0, "nothing happens, so nothing has to start",

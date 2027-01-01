@@ -4,7 +4,7 @@ and how still it is when nobody is there. Three computers side by side on one
 runner (computer.py):
 
   hands  is used: every window opened, 200 openings, the theme, new shells
-  quiet  is left alone at its desktop, on battery
+  quiet  is left alone at its desktop with a terminal open, on battery
   night  is left alone locked, with its screen off
 
 Only `hands` keeps the processor busy. Of the other two, events are counted,
@@ -97,8 +97,10 @@ def still(computer, found, seconds):
 
 
 def quiet(computer, found, seconds):
-    computer.user("nova-idle-lock 30")  # a lock falls due within the five minutes
-    computer.settle(20)
+    computer.settle()
+    computer.user("nova-idle-lock 30")  # or it locks within the five minutes
+    computer.run("foot")  # people leave a window open
+    computer.settle()
     still(computer, found, seconds)
     found["missed"] = computer.missed()
 

@@ -3,6 +3,7 @@ real Hyprland on a display the kernel makes up (vkms) and a keyboard it makes
 up too (uinput). The runner has no GPU, so Mesa draws on the processor.
 """
 import atexit
+import collections
 import fcntl
 import json
 import os
@@ -197,10 +198,16 @@ class Computer:
                 if not self.heard.wait(max(0, end - time.monotonic())):
                     raise TimeoutError(f"no {event} within {timeout} s")
 
-    def settle(self, seconds=8):
-        """Until the session is up and has gone still."""
+    def settle(self):
+        """Until the session is up and what a login starts is done: five seconds on a fiftieth of a processor."""
         self.wait("^openlayer>>nova-bar$", timeout=40)
-        time.sleep(seconds)
+        end, now = time.monotonic() + 90, 0
+        while time.monotonic() < end:
+            before, now = now, int(re.search(r"usage_usec (\d+)", (self.cgroup / "cpu.stat").read_text())[1])
+            if now - before < 100_000:
+                return
+            time.sleep(5)
+        raise TimeoutError("never still")
 
     # Its processes
 
@@ -251,27 +258,28 @@ class Computer:
             spent[name] = spent.get(name, 0) + stat(pid)[1]
         return spent
 
+    def maps(self, pid):
+        """A process's share of memory in MB (PSS), by the file each part of it is of."""
+        held, file = collections.Counter(), ""
+        for line in pathlib.Path(f"/proc/{pid}/smaps").read_text().splitlines():
+            if line.startswith("Pss:"):
+                held[file] += int(line.split()[1]) / 1024
+            elif re.match(r"[0-9a-f]+-[0-9a-f]+ ", line):
+                file = (line.split(maxsplit=5)[5:] or ["its own"])[0]
+        return held
+
     def memory(self):
-        """Each of the session's processes' share of memory in MB (PSS). Of the shell's, what only
-        drawing on the processor takes is counted apart: a computer with a GPU has none of it."""
+        """Each of the session's processes' share of memory in MB. What only drawing on the
+        processor takes is counted apart: a computer with a GPU has none of it."""
         found = []
         for pid, (name, nova) in self.processes().items():
             try:
-                text = pathlib.Path(f"/proc/{pid}/smaps").read_text()
+                held = self.maps(pid)
             except OSError:
                 continue
-            total = drawing = 0
-            file = ""
-            for line in text.splitlines():
-                if line.startswith("Pss:"):
-                    share = int(line.split()[1])
-                    total += share
-                    if re.search(r"libLLVM|libgallium|swrast|memfd:|/dev/dri|/dmabuf", file):
-                        drawing += share
-                elif re.match(r"[0-9a-f]+-[0-9a-f]+ ", line):
-                    file = line.split(maxsplit=5)[5] if len(line.split(maxsplit=5)) > 5 else ""
-            if total:
-                found.append({"process": name, "nova": nova, "mb": round((total - drawing) / 1024, 1), "drawing": round(drawing / 1024, 1)})
+            drawing = sum(mb for file, mb in held.items() if re.search(r"libLLVM|libgallium|swrast|memfd:|/dev/dri|/dmabuf", file))
+            if held.total():
+                found.append({"process": name, "nova": nova, "mb": round(held.total() - drawing, 1), "drawing": round(drawing, 1)})
         return sorted(found, key=lambda row: -row["mb"])
 
     def missed(self, seconds=9):
