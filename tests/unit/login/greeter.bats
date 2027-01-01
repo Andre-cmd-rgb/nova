@@ -31,6 +31,9 @@ setup() {
 exec sway -c "$SCRATCH/sway.conf"'
   stub hyprctl 'echo "$*" >>"$SCRATCH/hyprctl"'
   stub nova-theme-apply :
+  # The theme engine's decoder runs as it is: a container has no sandbox to give.
+  stub nova-sandboxed 'shift 2; exec "$@"'
+  export NOVA_SANDBOXED=$SCRATCH/bin/nova-sandboxed
   stub agreety 'echo "a text login" >>"$SCRATCH/log"; exit 9'
   ln -s "$engine" "$SCRATCH/bin/nova-theme"
   desktops Nova

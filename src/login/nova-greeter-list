@@ -42,7 +42,7 @@ desktops() {
       done()
       n = split(FILENAME, part, "/")
       id = part[n - 1] "/" substr(part[n], 1, length(part[n]) - 8)
-      if (id !~ /^[a-z]+\/[A-Za-z0-9._-]+$/) id = ""
+      if (id !~ /^[a-z-]+\/[A-Za-z0-9._-]+$/) id = ""
       name = names = try = ""
       starts = hidden = inside = 0
     }

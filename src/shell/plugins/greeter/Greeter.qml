@@ -13,9 +13,9 @@ import "../../Commons/IdleTimes.js" as IdleTimes
 //
 // nova-greeter-session runs it, and gives it a folder (NOVA_GREETER) with
 // greeter.json, what there is to show (src/login/nova-greeter-list), and a pipe,
-// `say`, for two words: "ready" once it shows, and "launched" once greetd has
-// taken a desktop to start and the screen is black, which ends it. What the
-// person chose goes to `choice` there.
+// `say`, for a word: "ready" once it shows, and, which ends it, "failed" or,
+// once greetd has taken a desktop to start and the screen is black, "launched".
+// What the person chose goes to `choice` there.
 Scope {
   id: root
 
@@ -182,7 +182,7 @@ Scope {
     }
     pick(people.find(known => known.id === found.last) || people[0])
     // Nobody to log in, or nothing to start: a text login can do more.
-    if (!person || !desktop) Qt.quit()
+    if (!person || !desktop) say("failed")
     // No display yet: nothing will be drawn, and nothing is wrong.
     else if (Quickshell.screens.length === 0) drawn()
   }

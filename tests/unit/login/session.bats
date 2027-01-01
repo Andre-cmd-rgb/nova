@@ -150,3 +150,10 @@ while sleep 0.05; do :; done'
   fails grep -E '^[a-z].*(gnome_keyring|kwallet)' "$pam/nova-greeter"
   grep -qE '^password +required +pam_deny.so$' "$pam/nova-greeter-session"
 }
+
+@test "Hyprland takes the login screen's settings, each of them" {
+  [[ -x /usr/bin/Hyprland ]] || needs hyprland
+  run timeout 20 /usr/bin/Hyprland --verify-config --config "$REPO_ROOT/data/session/greeter/greeter-hyprland.lua"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
