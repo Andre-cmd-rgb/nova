@@ -114,7 +114,7 @@ ShellRoot {
       service.lock()
       service.darkened = true
       waiter.when(() => service.password.failure !== "", "a wrong finger is noticed", () => {
-        check(service.password.failure === "Fingerprint not recognised" && service.locked, "a finger it does not know opens nothing, and is said")
+        check(service.password.failure === "Fingerprint not recognized. Try again, or use the password." && service.locked, "a finger it does not know opens nothing, and is said")
         check(!service.darkened, "and lights the screens to say so")
         reset(tooMany)
       })
@@ -123,7 +123,7 @@ ShellRoot {
 
   function tooMany() {
     rules(starting + listening + "auth [default=die] pam_debug.so auth=maxtries\n", () => locked(() => {
-      waiter.when(() => service.password.failure === "Too many tries. Use the password", "after too many, the password is asked for", () => {
+      waiter.when(() => service.password.failure === "Too many tries. Use the password.", "after too many, the password is asked for", () => {
         check(!service.finger.listening, "the finger's mark goes")
         service.stir()
         service.finger.woke()

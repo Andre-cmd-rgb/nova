@@ -238,7 +238,7 @@ Item {
 
         Words {
           anchors.horizontalCenter: parent.horizontalCenter
-          text: Qt.formatDate(view.now, "dddd, d MMMM")
+          text: ClockFormat.dayOf(view.now, "dddd d MMMM")
           font.pixelSize: Style.font.heading
         }
       }

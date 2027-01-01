@@ -132,7 +132,7 @@ Paths are under `plugins/`. A linked name has a README of its own.
 | Emojis | `nova.emojis` | overlay `emojis/Emojis.qml` | the emoji picker |
 | File picker | `nova.file-picker` | service `file-picker/FilePicker.qml` | the window apps get when they ask for a file to open, a name to save under or a folder to choose, through the desktop portal (`nova.portal`) |
 | Image picker | `nova.image-picker` | overlay `image-picker/ImagePicker.qml` | images to choose from, for `nova theme` (below) |
-| Lock Screen | `nova.lock` | service `lock/Service.qml` | the lock screen (below) |
+| Lock screen | `nova.lock` | service `lock/Service.qml` | the lock screen (below) |
 | Quick Look | `nova.preview` | panel `preview/Preview.qml` | the preview Files opens with Space (`src/preview`) |
 | Nova menu | `nova.menu` | menu `menu/Menu.qml`, widget `menu/BarWidget.qml` | the menu and its button (below) |
 | [Notifications](notifications/README.md) | `nova.notifications` | service `notifications/Service.qml`, widget `notifications/Bell.qml` | the notification server, its toasts, the list of those that went by, and Do Not Disturb; its page is `settings/NotificationsView.qml` |
