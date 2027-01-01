@@ -115,6 +115,7 @@ PanelWindow {
       title: picker.placeholder
       typed: picker.query
       press: event => picker.press(event)
+      hyprland: picker.hyprland
       onEdited: text => picker.searched(text)
     }
 

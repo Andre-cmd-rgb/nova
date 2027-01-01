@@ -443,6 +443,140 @@ fullscreen_state 0, pin, float disable' ] || { echo "$output"; false; }
   [ "$output" = "$(printf 'bind RETURN pick {description=Pick}\nclosing\nclosing the last\nunbind\none closes unseen\nbind RETURN pick {description=Pick}\nunbind')" ]
 }
 
+# A Hyprland with data/hypr/typing.lua and the keys of <file>..., the shell's
+# background on screen and two windows, which says what it is asked for. <lua>
+# has press(keys), which runs what they are bound to; type_key(code), one pressed,
+# which is "below" where no one keeps it; down, the keys held; show and hide, a
+# layer put on screen and taken off; late(), the time after which no key is kept.
+typing() { # lua file...
+  hypr '
+    local bound, layers, listener, submap, making = {}, { ["nova-background"] = true }, nil, os.getenv("SUBMAP") or "", nil
+    down = {}
+    hl.bind = function(keys, run, options)
+      if making then
+        assert(making == "nova:typing" and keys == "catchall" and options.ignore_mods, "not every key is kept")
+        making = "made"
+      else
+        bound[keys] = bound[keys] or {}
+        table.insert(bound[keys], run)
+      end
+    end
+    hl.define_submap = function(name, make) making = name make() assert(making == "made") making = nil end
+    hl.get_current_submap = function() return submap end
+    hl.on = function(event, run)
+      assert(event == "input.keyboard.key")
+      listener = run
+      return { remove = function() listener = nil end }
+    end
+    hl.timer = function(run, when) assert(when.type == "oneshot" and when.timeout <= 1000) late = run end
+    hl.is_key_down = function(key) return down[key] or false end
+    hl.get_layers = function(filter) return { { mapped = layers[filter.namespace] or false } } end
+    hl.get_devices = function()
+      return { { type = "pointer" }, { type = "keyboard", caps_lock = true }, { type = "keyboard", main = true, num_lock = true, caps_lock = false } }
+    end
+    hl.get_windows = function() return { { xwayland = true, address = "an X11 window" }, { address = "a window" } } end
+    hl.dispatch = function(run) if type(run) == "function" then run() end end
+    hl.dsp.global = function(name) return function() print(name) end end
+    hl.dsp.submap = function(name) return function() submap = name == "reset" and "" or name print("submap " .. name) end end
+    hl.dsp.send_key_state = function(key)
+      return function() print(key.state .. " [" .. key.mods .. "] " .. key.key .. (key.window and " in " .. key.window.address or "")) end
+    end
+    function press(keys) for _, run in ipairs(bound[keys]) do hl.dispatch(run) end end
+    function type_key(code)
+      if listener then listener(code, 0, 1) listener(code, 0, 0) end
+      if submap ~= "nova:typing" then print("below " .. code) end
+    end
+    function show(layer) layers[layer] = true end
+    function hide(layer) layers[layer] = nil end
+    require("default.hypr.typing")
+    for file in ("'"${*:2}"'"):gmatch("%S+") do require("default.hypr.keys." .. file) end
+    '"$1"
+}
+
+@test "what is typed right after the menu's key is kept from the window below, and goes into the menu's field" {
+  run typing '
+    press("SUPER + SPACE")
+    type_key(54)
+    down.Shift_R = true type_key(50) type_key(38) down.Shift_R = nil
+    -- A shortcut, and nothing typed.
+    down.Super_L = true type_key(55) down.Super_L = nil
+    nova.give_keys()
+    type_key(36)
+    show("nova-menu")
+    print("the field has the keyboard")
+    nova.give_keys()
+    type_key(39)
+    nova.give_keys()
+    late()' desktop
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  # Each with Num Lock, as it is; and then the field is given the keyboard
+  # anew, as the keys sent took Num Lock and the layout from it.
+  [ "$output" = 'submap nova:typing
+nova:menu-root
+the field has the keyboard
+submap reset
+down [MOD2] code:54
+up [MOD2] code:54
+down [SHIFT MOD2] code:50
+up [SHIFT MOD2] code:50
+down [SHIFT MOD2] code:38
+up [SHIFT MOD2] code:38
+down [MOD2] code:36
+up [MOD2] code:36
+up [] code:8 in a window
+below 39' ] || { echo "$output"; false; }
+}
+
+@test "keys are kept for a second at most, and not without a shell or with the menu open" {
+  run typing '
+    press("SUPER + SPACE")
+    type_key(54)
+    late()
+    type_key(38)
+    print("open") show("nova-menu")
+    press("SUPER + SPACE")
+    type_key(54)
+    print("no shell") hide("nova-menu") hide("nova-background")
+    press("SUPER + SPACE")
+    type_key(54)' desktop
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = 'submap nova:typing
+nova:menu-root
+submap reset
+below 38
+open
+nova:menu-root
+below 54
+no shell
+nova:menu-root
+below 54' ] || { echo "$output"; false; }
+}
+
+@test "a config read again while keys are kept lets them go" {
+  SUBMAP=nova:typing run typing 'type_key(38)'
+  [ "$output" = $'submap reset\nbelow 38' ] || { echo "$output"; false; }
+  SUBMAP=mine run typing 'type_key(38)'
+  [ "$output" = 'below 38' ] || { echo "$output"; false; }
+}
+
+@test "every key that opens something to type in keeps what is typed next for it" {
+  run typing '
+    for keys, layer in pairs({
+      ["SUPER + SPACE"] = "nova-menu", ["SUPER + SHIFT + code:201"] = "nova-menu", ["SUPER + ALT + SPACE"] = "nova-menu",
+      ["SUPER + ESCAPE"] = "nova-menu", ["SUPER + CTRL + O"] = "nova-menu", ["SUPER + K"] = "nova-menu", ["SUPER + CTRL + C"] = "nova-menu",
+      ["SUPER + CTRL + E"] = "nova-emojis", ["SUPER + CTRL + V"] = "nova-clipboard",
+      ["SUPER + CTRL + SPACE"] = "nova-image-picker", ["SUPER + SHIFT + CTRL + SPACE"] = "nova-image-picker",
+    }) do
+      local sent, say = 0, print
+      print = function(line) if line:match("^down") then sent = sent + 1 end end
+      press(keys) type_key(38) show(layer) nova.give_keys() hide(layer)
+      print = say
+      if sent ~= 1 then print(keys) end
+    end
+    print("done")' desktop clipboard capture
+  [ "$output" = done ] || { echo "$output"; false; }
+}
+
 # ------------------------------------------------------------------ the rules
 
 rules() { hypr 'require("default.hypr.rules")'; }

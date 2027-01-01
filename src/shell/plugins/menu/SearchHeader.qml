@@ -1,4 +1,6 @@
 import QtQuick
+import Quickshell
+import Quickshell.Hyprland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -15,6 +17,7 @@ Item {
   property string typed: ""
   property bool inMenu: false
   property var press: event => false
+  property var hyprland: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? Hyprland : null
   property alias end: trailing.data
   // Whether a letter typed now only makes the text longer: the caret is at its
   // end, nothing is selected, nor half composed by an input method.
@@ -71,6 +74,11 @@ Item {
     anchors.verticalCenter: parent.verticalCenter
     clip: contentWidth > width
     focus: true
+    // What was typed since the key that opened this, which Hyprland has kept
+    // (data/hypr/typing.lua), can come now. The focus alone is there before
+    // the window has the keyboard.
+    readonly property bool listening: activeFocus && Window.active
+    onListeningChanged: if (listening && header.hyprland) header.hyprland.dispatch("nova.give_keys")
     maximumLength: 500
     color: header.look.ink
     selectedTextColor: header.look.ink
