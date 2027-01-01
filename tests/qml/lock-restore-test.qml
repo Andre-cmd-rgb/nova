@@ -75,10 +75,17 @@ ShellRoot {
       waiter.when(() => service.secure && delays() === "0,1000", "the lock is secure", () => {
         check(delays() === "0,1000", "Hyprland covers the screens itself until it is, and only until then")
         check(hints() === "true" && drives() === "off", "logind hears of the lock, and no drive mounts")
-        service.unlock()
-        waiter.when(() => service.sessionOpen && hints() === "true,false" && drives() === "off,on", "it opens, and both hear of it", again)
+        // As nova-sessiond writes it.
+        sh.run(`cd "$XDG_RUNTIME_DIR/nova" && echo "1 0" >.logind && mv .logind logind`, () => {
+          waiter.when(() => /^true(,true)+$/.test(hints()), "a logind started again hears of it too", opens)
+        })
       })
     })
+  }
+
+  function opens() {
+    service.unlock()
+    waiter.when(() => service.sessionOpen && /^true(,true)+,false$/.test(hints()) && drives() === "off,on", "it opens, and both hear of it", again)
   }
 
   // A lock of an open session: nothing to cover, and nothing to ask first.

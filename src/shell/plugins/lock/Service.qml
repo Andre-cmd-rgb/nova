@@ -510,8 +510,14 @@ Item {
     onExited: if (said !== value) tell()
   }
 
-  // logind's LockedHint, which other programs read.
+  // logind's LockedHint, which other programs read. A logind started again knows
+  // nothing of it, and nova-sessiond writes this file as one comes.
+  Commons.WatchedFile {
+    path: service.secure && Commons.Wake.watching ? Commons.Wake.folder + "/logind" : ""
+    onLoaded: hint.tell()
+  }
   Told {
+    id: hint
     value: service.secure
     words: ["busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
       "org.freedesktop.login1.Session", "SetLockedHint", "b"]
