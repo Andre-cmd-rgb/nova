@@ -192,6 +192,20 @@ ShellRoot {
       card.leave()
       waiter.when(() => card.surface === null, "the card goes", () => {
         check(card.ask === null, "the card goes, and nothing of the question stays")
+        cancelledAfterWrong()
+      })
+    })
+  }
+
+  // The card's owner takes it away as it hears of the cancel.
+  function cancelledAfterWrong() {
+    asked(signIn, () => {
+      card.refuse("No")
+      const from = Date.now()
+      press(Qt.Key_Escape)
+      card.leave()
+      waiter.when(() => card.surface === null, "the cancelled card goes", () => {
+        check(Date.now() - from < 1000, "cancelled after a wrong answer, it goes at once (" + (Date.now() - from) + " ms)")
         console.log("DONE")
         Qt.quit()
       })

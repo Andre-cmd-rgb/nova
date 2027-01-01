@@ -81,7 +81,7 @@ Item {
     Qt.callLater(takeKeys)
   }
 
-  // At once, unless it has just said what was wrong.
+  // At once, unless it has just said what was wrong, and nobody cancelled.
   function leave() {
     if (!ask || leaving) return
     clearSecrets()
@@ -105,6 +105,7 @@ Item {
   function cancel() {
     if (!ask || leaving) return
     clearSecrets()
+    wrong = ""
     cancelled()
   }
 
