@@ -22,6 +22,7 @@ src/cli/bin/nova-user-dir
 tests/unit/session/session-*.bats
 tests/unit/session/unit-order.bats
 tests/unit/session/mime.bats
+tests/unit/session/mpv.bats
 tests/unit/cli/launch.bats
 tests/unit/cli/launch-browser.bats
 tests/unit/cli/session-*.bats
