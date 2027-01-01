@@ -167,6 +167,41 @@ says() { # status line...
   [ ! -e "$NOVA_UPDATE_UNFINISHED" ]
 }
 
+@test "the kernel in the boot menu keeps its modules until the new one is there" {
+  export NOVA_MODULES_DIR=$COMPUTER/root/usr/lib/modules
+  local old=$NOVA_MODULES_DIR/7.4.0
+  write_file "$old/kernel/fs/vfat.ko" vfat
+  write_file "$old/pkgbase" linux-test
+  write_file "$old/vmlinuz" kernel
+  printf '%s\n' %FILES% usr/ usr/lib/ usr/lib/modules/{,7.4.0/{,kernel/{,fs/{,vfat.ko}},pkgbase,vmlinuz}} >"$COMPUTER/db/local/linux-test-7.4.0-1/files"
+  # depmod's, which no package has.
+  write_file "$old/modules.dep" dep
+  # Cut off after the packages, before the hooks.
+  mv "$BIN/pacman" "$BIN/pacman.real"
+  stub pacman "$BIN/pacman.real \"\$@\" || exit; [[ \$1 != -Syu || ! -e $COMPUTER/cut ]]"
+  : >"$COMPUTER/cut"
+  fails update
+  [ "$(installed linux-test)" = 7.4.1-1 ]
+  [ "$(cat "$old/kernel/fs/vfat.ko")" = vfat ]
+  [ -e "$old/modules.dep" ]
+  # Nothing takes it for a kernel that is installed.
+  [ ! -e "$old/pkgbase" ]
+  [ ! -e "$old/vmlinuz" ]
+  rm "$COMPUTER/cut"
+  update
+  [ "$(last .phase)" = done ]
+  [ ! -e "$old" ]
+  [ ! -e "$NOVA_MODULES_DIR/.held" ]
+}
+
+@test "a new kernel's modules are on the disk before it is in the boot menu" {
+  stub sync 'echo "$*, $(tail -n 1 "$NOVA_UPDATE_RUN/progress" | jq -r .text)" >>"$COMPUTER/synced"'
+  says 0 ':: Processing package changes...' 'upgrading linux-test...' ':: Running post-transaction hooks...' \
+    '(1/2) Updating module dependencies...' '(2/2) Updating linux initcpios...'
+  update
+  grep -qxF -- "-f $NOVA_MODULES_DIR, Updating module dependencies" "$COMPUTER/synced"
+}
+
 @test "a package cut off by another program stops no update, and is put on again" {
   cut_off
   rm "$NOVA_UPDATE_UNFINISHED"
