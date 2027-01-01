@@ -166,6 +166,14 @@ says() { # status line...
   [ "$(cat "$NOVA_UPDATE_UNFINISHED")" = settled ]
 }
 
+@test "a package list spoiled by a page of a hotel's network is fetched anew" {
+  pacman -Sy >/dev/null
+  echo '<html>Please sign in</html>' >"$COMPUTER/db/sync/cachyos.db"
+  update
+  [ "$(last .phase)" = done ]
+  [ "$(installed painter)" = 1:1.1-2 ]
+}
+
 @test "a hook that fails after the upgrade: its name, and how to go back" {
   stub limine-snapper-sync ''
   says 0 'Packages (2) a-1-1  b-1-1' 'Total Download Size:   8.00 MiB' ':: Retrieving packages...' \

@@ -127,6 +127,15 @@ ago() { # seconds: the last answer is that old
   jq -e '.error == null' "$OUT"
 }
 
+@test "a package list spoiled on the way is fetched anew at the next look" {
+  check
+  echo '<html>Please sign in</html>' >"$HOME/.local/state/nova/pacman/sync/cachyos.db"
+  check --refresh
+  check --refresh
+  jq -e '.error == null' "$OUT"
+  [ "$(names app)" = painter ]
+}
+
 @test "Flatpak's updates, with their names and sizes" {
   stub flatpak 'case "$*" in
     "remote-ls --updates"*) printf "org.example.Draw\tDraw\t2.0\t12.5\u00a0MB\norg.example.Runtime\t\t\t800\u00a0kB\n" ;;

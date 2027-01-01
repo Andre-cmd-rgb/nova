@@ -139,6 +139,8 @@ packages() {
     return 0
   fi
   LC_ALL=C pacman -Qu --dbpath "$lists" 2>/dev/null | awk '!/\[/ { print "= -", $1, $4, 0 }' >plan || true
+  # A list that is no list, as a hotel's sign-in page leaves one: a new one next time.
+  ! grep -qF "$lists/sync/" plan.out || rm -rf "$lists/sync"
   [[ ! -s error ]] || return 0
   sed -nE 's/^:: (.*(conflict|breaks|unable to).*)/These updates do not fit together yet: \1./p' plan.out | sed -n '$p' >error
   [[ -s error ]] || sed -n 's/^error: /pacman stopped: /p' plan.out | sed -n 1p >error

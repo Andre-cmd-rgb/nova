@@ -260,6 +260,8 @@ upgrade
 if ((status)) && ! $changed; then
   case ${errors[*]} in
     *'conflicting files'*) ! own_files || upgrade --overwrite '*' ;;
+    # A list that is no list, as a hotel's sign-in page leaves one.
+    *'/sync/'*) upgrade --refresh ;;
     # A computer not updated for months does not know the newer packagers' keys yet.
     *signature* | *'invalid or corrupted'*)
       say check 3 "Fetching the packagers' new keys"
