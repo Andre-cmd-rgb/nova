@@ -69,6 +69,12 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
+    const scans = [true, false, true].map(seen => {
+      view.seen = seen
+      return radio.scannerEnabled
+    })
+    test.same(scans, [true, false, true], "the radio looks around only while the page is seen")
+
     test.same(["corp", "lab", "home", "eduroam"].map(name => !!view.rows[name] && view.rows[name].enterprise), [true, true, false, true], "the rows: which are enterprise ones, WPA3's 192-bit mode among them")
 
     test.same(failed(home, ConnectionFailReason.NoSecrets), ["home", "home", "Password needed"], "a known network's passphrase failed: the page asks for it again")

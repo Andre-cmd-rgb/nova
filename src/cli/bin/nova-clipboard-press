@@ -1,0 +1,25 @@
+#!/bin/bash
+
+# nova:summary=Press the keys that paste, in the window a picker was opened over
+# nova:args=[<window address>]
+# nova:hidden=true
+
+# The keys of SUPER + V (data/hypr/keys/clipboard.lua): Shift + Insert would
+# paste what was selected last in most terminals. Ends with 1, and presses
+# nothing, where no window is active, or another than the one named.
+
+set -euo pipefail
+
+# A moment for the window to have the keys again.
+sleep 0.15
+# shellcheck disable=SC2016 # jq's own variable
+mods=$(hyprctl activewindow -j 2>/dev/null | jq -er --arg under "${1:-}" '
+  select(.address and ($under == "" or (.address | ltrimstr("0x")) == ($under | ltrimstr("0x"))))
+  | if any(.tags[]?; . == "terminal" or . == "terminal*") then "CTRL SHIFT" else "CTRL" end') || exit 1
+
+key_goes() { hyprctl dispatch "hl.dsp.send_key_state({ mods = \"$mods\", key = \"V\", state = \"$1\" })" >/dev/null; }
+
+# Let go whatever became of the press: a key must never stay down.
+key_goes down || true
+sleep 0.05
+key_goes up

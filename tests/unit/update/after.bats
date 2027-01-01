@@ -48,6 +48,13 @@ ended() { # phase back
   [ "$(cat "$CALLS")" = "nova-update-check --offline" ]
 }
 
+@test "the session's entries of apps with sign-ins of Plasma's are made again" {
+  stub nova-launch 'echo "nova-launch $*" >>"$CALLS"'
+  mkdir -p "$XDG_RUNTIME_DIR/nova/sign-ins"
+  after
+  [ "$(calls 'nova-launch --sign-ins')" -eq 1 ]
+}
+
 @test "the end of an update nobody watched is said, once" {
   ended done ''
   after
@@ -81,6 +88,19 @@ ended() { # phase back
   [ "$(calls 'nova-notification-send -u critical .*An update was cut off .*--button Finish It --exec nova-settings updates$')" -eq 1 ]
   after
   [ "$(calls nova-notification-send)" -eq 1 ]
+}
+
+@test "that word goes once the update was finished, in a terminal say" {
+  echo linux >"$NOVA_UPDATE_UNFINISHED"
+  stub nova-notification-send 'echo 7'
+  stub busctl 'echo "busctl $*" >>"$CALLS"; [[ $* != *GetNameOwner* ]] || echo "s \":1.34\""'
+  after
+  after
+  [ "$(calls CloseNotification)" -eq 0 ]
+  rm "$NOVA_UPDATE_UNFINISHED"
+  after
+  after
+  [ "$(calls '^busctl .*call :1\.34 .*CloseNotification u 7$')" -eq 1 ]
 }
 
 @test "one that failed, and said so, is not said to be cut off too" {

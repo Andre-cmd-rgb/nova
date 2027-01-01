@@ -9,6 +9,8 @@ import "plugins/services/media" as Media
 // widget itself, with a bar, a player and its service faked.
 //
 //   - a title that does not fit runs past while it plays on a bar seen;
+//   - once, for it took a third of a processor as long as music played;
+//   - the next title runs past too;
 //   - it stops under a fullscreen window, and runs again after it;
 //   - it stops paused, and with the bar tucked away;
 //   - a title that fits never runs.
@@ -16,7 +18,7 @@ ShellRoot {
   id: test
 
   property bool playing: true
-  property string title: "A title much longer than the hundred and eighty pixels of the bar"
+  property string title: "A title a little too long for the bar"
 
   QtObject {
     id: player
@@ -60,12 +62,12 @@ ShellRoot {
   }
 
   // Runs <then> once <ready> holds, looking every 50 ms; fails <what> after
-  // five seconds.
+  // fifteen seconds.
   function when(ready, what, then) {
     waiter.ready = ready
     waiter.what = what
     waiter.then = then
-    waiter.left = 100
+    waiter.left = 300
     waiter.restart()
   }
 
@@ -107,10 +109,13 @@ ShellRoot {
       bar.tucked = true
       test.check("it stops with the bar tucked away", widget.scrolling, false)
       bar.tucked = false
-      test.title = "Short"
-      when(() => widget.implicitWidth > 0, "a short title is shown", function () {
-        test.check("a title that fits never runs", widget.scrolling, false)
-        test.finish()
+      when(() => !widget.scrolling, "it runs past once", function () {
+        test.title = "The next title, too long for the bar as well"
+        when(() => widget.scrolling, "the next title runs past too", function () {
+          test.check("the next title runs past too", widget.scrolling, true)
+          test.title = "Short"
+          when(() => !widget.scrolling, "a title that fits never runs", test.finish)
+        })
       })
     })
   })

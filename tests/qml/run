@@ -220,6 +220,15 @@ for test in "${tests[@]}"; do
     echo "FAIL sway's screen not back at a scale of 1" >>"$said"
     status=1
   fi
+  # A test that unplugged sway's screen leaves one with another name and size:
+  # the next test gets a sway of its own.
+  if [[ -n $compositor ]] && ! swaymsg -s "$ipc" -r -t get_outputs 2>/dev/null | jq -e 'map(.name) == ["HEADLESS-1"]' >/dev/null; then
+    kill "$compositor" 2>/dev/null || true
+    wait "$compositor" 2>/dev/null || true
+    rm -rf "$work/sway"
+    mkdir -m 700 "$work/sway"
+    socket='' ipc='' compositor=''
+  fi
   if [[ -n ${NOVA_QML_TIMES:-} ]]; then
     took=$((${EPOCHREALTIME//[!0-9]/} - started))
     printf '%d.%d tests/qml/%s.qml\n' $((took / 1000000)) $((took % 1000000 / 100000)) "$name" >>"$NOVA_QML_TIMES"

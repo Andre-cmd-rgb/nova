@@ -23,6 +23,8 @@ runuser -u sam -- touch /home/sam/.local/state/nova/welcomed
 runuser -u sam -- cp -r /usr/share/nova/first-login/hypr /home/sam/.config/nova/
 echo 'hl.monitor({ output = "", mode = "1920x1200@60", position = "0x0", scale = 1.25 })' >/home/sam/.config/nova/hypr/monitors.lua
 glib-compile-schemas /usr/share/glib-2.0/schemas
+# Every computer has it, and NetworkManager looks for it every four seconds where it is missing.
+mkdir -p /usr/lib/firmware
 
 # The login, as the login screen makes it, but for the seat: several
 # computers here share the runner's one console, so seatd hands out the display.

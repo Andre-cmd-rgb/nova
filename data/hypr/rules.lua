@@ -18,9 +18,12 @@ nova.window({ float = false }, { no_shadow = true })
 
 -- Blur costs GPU time for each window that has it: terminals alone, whose
 -- background is a little see-through. They carry the terminal tag, which
--- SUPER + C and V go by too.
+-- SUPER + C and V, the clipboard history and the emojis go by too: one that is
+-- not here is given Ctrl + V, which pastes in no terminal.
 nova.window(
-  "(Alacritty|kitty|com\\.mitchellh\\.ghostty|foot|org\\.codeberg\\.dnkl\\.foot|(org\\.)?wezterm.*|org\\.nova\\..*|TUI\\..*)",
+  "(Alacritty|kitty|com\\.mitchellh\\.ghostty|foot|org\\.codeberg\\.dnkl\\.foot|(org\\.wezfurlong\\.)?wezterm.*|org\\.nova\\..*|TUI\\..*"
+    .. "|org\\.kde\\.(konsole|yakuake)|org\\.gnome\\.(Console|Terminal|Ptyxis)|com\\.system76\\.CosmicTerm"
+    .. "|(xfce4-|mate-|deepin-|lx|q)terminal|terminator)",
   { tag = "+terminal" }
 )
 nova.window(".*", { no_blur = true })

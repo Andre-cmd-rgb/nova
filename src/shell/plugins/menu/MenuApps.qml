@@ -52,6 +52,7 @@ Item {
   // (A test sets its own.)
   property string scanner: Quickshell.env("NOVA_PATH") + "/shell/services/app-library"
   property string answer: ""
+  property bool unread: true
   property var watched: []
 
   Process {
@@ -67,6 +68,8 @@ Item {
       if (again) Qt.callLater(() => scan.running = true)
       again = false
     }
+    // A turn later: one that never started has no exit.
+    onRunningChanged: if (!running) Qt.callLater(() => library.unread = false)
   }
 
   function take(text) {
