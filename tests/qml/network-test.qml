@@ -64,10 +64,10 @@ ShellRoot {
     // The rows.
     const networks = [{ key: "Home", group: Model.KNOWN }, { key: "Cafe", group: "" }]
     const names = entries => entries.map(one => one.key)
-    check("the sign-in first, then what is the user's, the changing part last", names(Model.entries(networks, [{ uuid: "v" }], true, true)), ["portal", "wifi:Home", "vpn:v", "wifi:Cafe", "other"])
-    const shown = Model.entries(networks, [{ uuid: "v" }], false, true)
+    const shown = Model.entries(networks, [{ uuid: "v" }], true)
+    check("what is the user's first, the changing part last", names(shown), ["wifi:Home", "vpn:v", "wifi:Cafe", "other"])
     check("a heading over each part", shown.map((_, index) => Rows.heading(shown, index)), ["KNOWN NETWORKS", "VPN", "OTHER NETWORKS", ""])
-    check("with Wi-Fi off, the VPNs alone", names(Model.entries([], [{ uuid: "v" }], false, false)), ["vpn:v"])
+    check("with Wi-Fi off, the VPNs alone", names(Model.entries([], [{ uuid: "v" }], false)), ["vpn:v"])
 
     const before = [{ key: "a", group: "K" }, { key: "b", group: "" }]
     const now = [{ key: "c", group: "K", more: 1 }, { key: "b", group: "" }]

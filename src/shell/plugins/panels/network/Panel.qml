@@ -10,9 +10,9 @@ import "Rows.js" as Rows
 import "../../../Commons/Wifi.js" as Wifi
 
 // The network on the bar: its icon is the link the computer is on, a cable or
-// Wi-Fi with its bars. A click opens the menu: Wi-Fi's switch, the sign-in
-// page of a network that wants one, the networks in reach, a hidden one by its
-// name, and the VPNs there are profiles for. w turns Wi-Fi on or off, as does
+// Wi-Fi with its bars. A click opens the menu: Wi-Fi's switch, the networks in
+// reach, the one in use opening its sign-in page if it wants one, a hidden one
+// by its name, and the VPNs there are profiles for. w turns Wi-Fi on or off, as does
 // `nova-shell nova.network toggleNetwork`. Addresses, bands and DNS are on
 // Settings' Wi-Fi page.
 //
@@ -40,7 +40,7 @@ Ui.Panel {
     blocked: networking.wifiHardwareEnabled === false,
     on: wifi.on,
     joined: !!wifi.joined,
-    portal: networking.connectivity === NetworkConnectivity.Portal
+    portal: networking.connectivity === NetworkConnectivity.Portal && !(port && port.connected)
   })
   readonly property bool switchable: link.service && link.radio && !link.blocked
   readonly property string glyph: Model.linkGlyph(link.wired, wifi.signalStrength)
@@ -77,7 +77,7 @@ Ui.Panel {
 
   // ---- the rows --------------------------------------------------------------
 
-  readonly property var entries: Model.entries(wifi.places, link.service ? vpn.profiles : [], link.portal, switchable && link.on)
+  readonly property var entries: Model.entries(wifi.places, link.service ? vpn.profiles : [], switchable && link.on)
 
   Cursor {
     id: spot
@@ -90,7 +90,6 @@ Ui.Panel {
   function describe(key) {
     if (key.startsWith("wifi:")) return describeNetwork(key.slice(5))
     if (key.startsWith("vpn:")) return describeVpn(key.slice(4))
-    if (key === "portal") return { icon: "󰖟", title: "Sign in to " + (wifi.joined ? wifi.joined.name || "Wi-Fi" : "the network"), hint: "Open the sign-in page" }
     if (key !== "other") return ({})
     const job = !!wifi.doing && wifi.doing.ssid === ""
     const failure = wifi.failure && wifi.failure.ssid === "" ? wifi.failure : null
@@ -103,13 +102,14 @@ Ui.Panel {
     if (!row) return ({})
     const job = wifi.doing && wifi.doing.ssid === ssid ? wifi.doing : null
     const failure = wifi.failure && wifi.failure.ssid === ssid ? wifi.failure : null
+    const portal = row.connected && link.portal
     return {
       icon: Wifi.signalGlyph(row.gone ? 0 : row.signal), title: ssid, current: row.connected, faint: row.gone === true,
       open: wifi.asking === ssid, busy: !!job, failed: !job && !!failure,
-      status: job ? Wifi.UNDERWAY[job.verb] : failure ? failure.why : row.gone ? "Out of reach" : row.connected ? "Connected" : "",
+      status: job ? Wifi.UNDERWAY[job.verb] : failure ? failure.why : row.gone ? "Out of reach" : portal ? "Sign in required" : row.connected ? "Connected" : "",
       mark: wifi.asks(row.security) ? "󰌾" : "",
-      action: row.known && !row.connected && !row.gone ? "󰅙" : "", actionName: "Forget",
-      hint: row.gone || wifi.asking === ssid ? "" : row.connected ? "Disconnect" : "Join"
+      action: row.known && (!row.connected || portal) && !row.gone ? "󰅙" : "", actionName: "Forget",
+      hint: job || row.gone || wifi.asking === ssid ? "" : portal ? "Sign in" : row.connected ? "Disconnect" : "Join"
     }
   }
 
@@ -122,7 +122,7 @@ Ui.Panel {
       icon: "󰖂", title: one.name, current: one.active, open: vpn.asking === uuid, busy: busy, failed: !busy && !!failure,
       status: busy ? (one.active ? Wifi.UNDERWAY.disconnect : Wifi.UNDERWAY.connect) : failure ? failure.why : one.active ? "Connected" : "",
       detail: failure && !busy ? failure.detail : "",
-      hint: one.active ? "Disconnect" : "Connect"
+      hint: busy || vpn.asking === uuid ? "" : one.active ? "Disconnect" : "Connect"
     }
   }
 
@@ -130,11 +130,10 @@ Ui.Panel {
     if (key === "switch") toggleNetwork()
     else if (key === "other") wifi.asking === "" ? wifi.putAway() : wifi.ask("")
     else if (key.startsWith("vpn:")) vpn.toggle(key.slice(4))
-    else if (key.startsWith("wifi:")) wifi.choose(key.slice(5))
-    else if (key === "portal") {
+    else if (link.portal && wifi.joined && key === "wifi:" + wifi.joined.name) {
       Quickshell.execDetached(["nova-launch-browser", Model.PORTAL_PAGE])
       close()
-    }
+    } else if (key.startsWith("wifi:")) wifi.choose(key.slice(5))
   }
 
   function forget(key) {
@@ -215,7 +214,6 @@ Ui.Panel {
           ink: network.ink
 
           end: ToggleSwitch {
-            id: wifiSwitch
             visible: network.switchable
             checked: wifi.on
             hasCursor: spot.on("switch")
@@ -225,11 +223,6 @@ Ui.Panel {
             Accessible.role: Accessible.CheckBox
             Accessible.name: "Wi-Fi"
             Accessible.checked: checked
-
-            PanelToolTip {
-              visible: wifiSwitch.containsMouse
-              text: wifi.on ? "Turn Wi-Fi off" : "Turn Wi-Fi on"
-            }
           }
         }
 
@@ -250,7 +243,7 @@ Ui.Panel {
       MenuList {
         id: list
         anchors { left: parent.left; right: parent.right }
-        y: head.height + (network.entries.length > 0 ? Style.space(8) : 0)
+        y: head.height + (network.entries.length === 0 ? 0 : Style.space(empty.visible ? 16 : 8))
         height: Math.max(0, keys.height - y)
 
         model: ScriptModel { values: network.entries.map(entry => entry.key) }
@@ -311,6 +304,7 @@ Ui.Panel {
               note: wifi.note
               offersUnchecked: wifi.offersUnchecked
               ink: network.ink
+              indent: row.indent
               onSubmitted: typed => {
                 if (kind === "hidden") wifi.joinHidden(typed.name, typed.password)
                 else if (kind === "enterprise") wifi.joinEnterprise(ssid, typed.identity, typed.password, typed.domain, typed.checked)
@@ -329,6 +323,7 @@ Ui.Panel {
               id: answer
               busy: entry.shown.busy === true
               ink: network.ink
+              indent: row.indent
               onSubmitted: typed => vpn.answer(typed.password)
               Connections {
                 target: vpn

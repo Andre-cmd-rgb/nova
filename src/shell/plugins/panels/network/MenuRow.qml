@@ -3,11 +3,12 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// A row of the network and the Bluetooth menu: an icon, a name, at the right
-// what is going on with it, and at the end a small button (<action>, a
-// glyph) while the row is lit, or a quiet <mark> in its place. It is as tall
-// whatever it says, so that the rows below it stay where they are; what it
-// opens (a prompt) goes under it.
+// A row of the network and the Bluetooth menu: an icon, a name, and at the
+// right what is going on with it, or with nothing to say what a click does
+// (<hint>), while the row is lit. At the end is a quiet <mark>, or while it is
+// lit a small button (<action>, a glyph). It is as tall whatever it says, so
+// that the rows below it stay where they are; what it opens (a prompt) goes
+// under it.
 //
 // The menu's <cursor> lights it, at <stop>, and the pointer moves that here.
 Column {
@@ -20,6 +21,7 @@ Column {
   property string icon: ""
   property string title: ""
   property string status: ""
+  property string hint: ""
   property bool failed: false
   // More on a failure, a line or two under the row.
   property string detail: ""
@@ -29,22 +31,22 @@ Column {
   property string mark: ""
   property string action: ""
   property string actionName: ""
-  // What a click does, said under the pointer.
-  property string hint: ""
   // What is under it while it is <open>.
   property bool open: false
   property Component under: null
 
-  signal clicked(int button)
+  // Where its words begin, and what is under it.
+  readonly property real indent: Style.spacing.rowPaddingX + Style.font.iconLarge + Style.space(12)
+
+  signal clicked()
   signal acted()
 
-  readonly property bool _lit: cursor.on(stop) || cursor.onAside(stop)
+  readonly property bool _lit: cursor.shown && cursor.at === stop
   readonly property color _quiet: Commons.Color.quieter(ink, Commons.Color.popups.background, 0.67)
 
   spacing: Style.space(4)
 
   CursorSurface {
-    id: face
     width: parent.width
     implicitHeight: Style.space(32)
     hasCursor: row.cursor.on(row.stop)
@@ -54,48 +56,32 @@ Column {
     Accessible.role: Accessible.Button
     Accessible.name: row.title
     Accessible.description: [row.status, row.hint].filter(words => words !== "").join(", ")
-    Accessible.onPressAction: row.clicked(Qt.LeftButton)
+    Accessible.onPressAction: row.clicked()
 
     MouseArea {
       id: pointer
       anchors.fill: parent
       hoverEnabled: true
-      acceptedButtons: Qt.LeftButton | Qt.RightButton
       cursorShape: Qt.PointingHandCursor
       onContainsMouseChanged: if (containsMouse) row.cursor.point(row.stop, false)
-      onClicked: mouse => row.clicked(mouse.button)
+      onClicked: row.clicked()
     }
 
-    // Made only when they are wanted, here and the button: a menu has many
-    // rows.
-    Loader {
-      anchors.fill: parent
-      active: row.hint !== "" && pointer.containsMouse
-      sourceComponent: Item {
-        PanelToolTip {
-          visible: pointer.containsMouse
-          text: row.hint
-        }
-      }
-    }
-
-    Text {
-      id: glyph
-      anchors { left: parent.left; leftMargin: Style.space(8); verticalCenter: parent.verticalCenter }
-      width: Style.space(20)
-      horizontalAlignment: Text.AlignHCenter
-      textFormat: Text.PlainText
+    CentredGlyph {
+      x: Style.spacing.rowPaddingX
+      width: Style.font.iconLarge
+      height: parent.height
       text: row.icon
-      color: row.faint || !row.current ? row._quiet : row.ink
-      font { family: Style.font.family; pixelSize: Style.font.heading }
+      color: row.current && !row.faint ? row.ink : row._quiet
+      fontSize: Style.font.heading
     }
 
     Text {
       anchors {
-        left: glyph.right
-        leftMargin: Style.space(8)
-        right: saying.visible ? saying.left : tail.left
-        rightMargin: Style.space(8)
+        left: parent.left
+        leftMargin: row.indent
+        right: saying.left
+        rightMargin: saying.text !== "" ? Style.space(12) : 0
         verticalCenter: parent.verticalCenter
       }
       textFormat: Text.PlainText
@@ -109,30 +95,31 @@ Column {
       id: saying
       anchors { right: tail.left; rightMargin: tail.width > 0 ? Style.space(4) : 0; verticalCenter: parent.verticalCenter }
       width: Math.min(implicitWidth, Math.round(parent.width * 0.5))
-      visible: text !== ""
       textFormat: Text.PlainText
-      text: row.status
+      text: row.status || (row._lit ? row.hint : "")
       elide: Text.ElideRight
       color: row.failed ? Commons.Color.urgent : row._quiet
       font { family: Style.font.family; pixelSize: Style.font.bodySmall }
     }
 
-    // As wide whether it shows the mark, the button or neither.
+    // The mark's ink, and the button's, end where the words of a row without
+    // one do.
     Item {
       id: tail
-      anchors { right: parent.right; rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
-      width: row.mark !== "" || row.action !== "" ? Style.space(24) : Style.space(4)
+      readonly property bool used: row.mark !== "" || button.active
+      anchors { right: parent.right; rightMargin: used ? Style.space(6) : Style.spacing.rowPaddingX }
+      width: used ? Style.space(24) : 0
       height: parent.height
 
-      Text {
-        anchors.centerIn: parent
+      CentredGlyph {
+        anchors.fill: parent
         visible: !button.active
-        textFormat: Text.PlainText
         text: row.mark
         color: row._quiet
-        font { family: Style.font.family; pixelSize: Style.font.subtitle }
+        fontSize: Style.font.subtitle
       }
 
+      // Made only when it is wanted: a menu has many rows.
       Loader {
         id: button
         anchors.centerIn: parent
@@ -155,9 +142,9 @@ Column {
   }
 
   Text {
-    visible: row.detail !== ""
-    x: Style.space(36)
-    width: parent.width - 2 * x
+    visible: text !== ""
+    x: row.indent
+    width: parent.width - x - Style.spacing.rowPaddingX
     bottomPadding: Style.space(4)
     textFormat: Text.PlainText
     wrapMode: Text.WordWrap
@@ -166,8 +153,11 @@ Column {
     font { family: Style.font.family; pixelSize: Style.font.bodySmall }
   }
 
+  // Out of the column while it is shut: a Loader is as tall as what it last
+  // held.
   Loader {
     width: parent.width
+    visible: active
     active: row.open
     sourceComponent: row.under
   }

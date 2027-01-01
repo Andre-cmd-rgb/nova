@@ -18,6 +18,8 @@ Column {
   property string note: ""
   property bool offersUnchecked: false
   property color ink: Commons.Color.popups.text
+  // Where the row's words begin.
+  property real indent: 0
 
   // What was typed: { name, identity, domain, password, checked }.
   signal submitted(var typed)
@@ -42,8 +44,8 @@ Column {
   spacing: Style.space(6)
   topPadding: Style.space(2)
   bottomPadding: Style.space(8)
-  leftPadding: Style.space(36)
-  rightPadding: Style.space(4)
+  leftPadding: indent
+  rightPadding: Style.space(6)
   readonly property real _room: width - leftPadding - rightPadding
 
   property real _off: 0

@@ -1,5 +1,6 @@
 // platform: wayland
 // stub: bin/nmcli ../network-stubs/nmcli
+// stub: bin/nova-launch-browser record
 import QtQuick
 import QtTest
 import Quickshell
@@ -112,7 +113,8 @@ ShellRoot {
     function run(command) {}
   }
 
-  property Panel panel: Panel { bar: test.fakeBar; networking: manager }
+  property Item stage: Item {}
+  property Panel panel: Panel { parent: test.stage; bar: test.fakeBar; networking: manager }
 
   // ---- what it looks at ------------------------------------------------------
 
@@ -121,7 +123,8 @@ ShellRoot {
     console.log((same ? "ok   " : "FAIL ") + what + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
-  readonly property var card: Array.from(panel.data).find(child => child.keys !== undefined && child.host !== undefined)
+  property var card: null
+  function findCard() { card = Array.from(panel.data).find(child => child.keys !== undefined && child.host !== undefined) }
 
   // Every shown item under <item> for which <wanted> holds.
   function all(wanted, item) {
@@ -193,7 +196,10 @@ ShellRoot {
     Qt.quit()
   }
 
-  Component.onCompleted: Qt.callLater(go)
+  Component.onCompleted: Qt.callLater(() => {
+    findCard()
+    go()
+  })
 
   readonly property var first: ["Home", "Ana's phone", "Lab: second floor", "University", "eduroam", "Café Centrale", next.name, "Vodafone-4471", "Other Network…"]
 
@@ -255,9 +261,9 @@ ShellRoot {
         check("as a wrong password", row(next.name).status, "Wrong password")
         check("the field is there to type it over", [field("Password").activeFocus, field("Password").selectedText.length], [true, 11])
         picture("wrong-password", () => {
-          type("the one")
+          type("the right one")
           press(Qt.Key_Return)
-          check("tried at once", asked[1], "connect with the one " + next.name)
+          check("tried at once", asked[1], "connect with the right one " + next.name)
           next.state = ConnectionState.Connected
           home.state = ConnectionState.Disconnected
           when(() => row(next.name).status === "Connected" && field("Password") === null, "it is joined, and the prompt gone", go)
@@ -278,6 +284,7 @@ ShellRoot {
       check("tried once", asked, ["connect with wrong Vodafone-4471"])
       press(Qt.Key_Escape)
       when(() => field("Password") === null, "Escape puts the prompt away", () => {
+        check("and its room with it", row("Vodafone-4471").height, row("Café Centrale").height)
         check("and forgets it, the menu still open", [asked[1], far.known, panel.opened], ["forget Vodafone-4471", false, true])
         go()
       })
@@ -380,13 +387,22 @@ ShellRoot {
     })
   }
 
+  // Its row says so and takes the click, and nothing moves for it.
   function portal() {
+    const before = titles()
     manager.connectivity = NetworkConnectivity.Portal
-    when(() => row("Sign in to " + next.name) !== null, "a network that wants a sign-in has a row for it", () => {
-      check("the first", titles()[0], "Sign in to " + next.name)
+    when(() => row(next.name).status === "Sign in required", "a network that wants a sign-in says so", () => {
+      check("the rows stay as they were", titles(), before)
       picture("portal", () => {
-        manager.connectivity = NetworkConnectivity.Full
-        go()
+        choose(next.name)
+        when(() => !panel.opened, "a click on it opens the page", () => {
+          check("and does not leave the network", next.connected, true)
+          calls.reload()
+          check("the sign-in page", calls.text().includes("nova-launch-browser http://ping.archlinux.org/nm-check.txt"), true)
+          manager.connectivity = NetworkConnectivity.Full
+          panel.open()
+          when(() => row(next.name) !== null, "the menu is back", go)
+        })
       })
     })
   }

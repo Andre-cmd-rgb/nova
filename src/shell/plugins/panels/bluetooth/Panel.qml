@@ -273,7 +273,6 @@ Ui.Panel {
           ink: bluetooth.ink
 
           end: ToggleSwitch {
-            id: radioSwitch
             visible: bluetooth.reachable && !bluetooth.radio.blocked
             checked: bluetooth.radio.on
             hasCursor: spot.on("switch")
@@ -283,11 +282,6 @@ Ui.Panel {
             Accessible.role: Accessible.CheckBox
             Accessible.name: "Bluetooth"
             Accessible.checked: checked
-
-            PanelToolTip {
-              visible: radioSwitch.containsMouse
-              text: bluetooth.radio.on ? "Turn Bluetooth off" : "Turn Bluetooth on"
-            }
           }
         }
 

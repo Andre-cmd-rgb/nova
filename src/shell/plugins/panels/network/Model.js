@@ -164,12 +164,11 @@ function secretFile(secrets) {
 // Everything under the header, top to bottom, by key and heading. The networks
 // out of the user's list come last: that part grows and shrinks as the radio
 // looks around, and pushes nothing else.
-function entries(networks, vpns, portal, joinable) {
+function entries(networks, vpns, joinable) {
   const known = networks.filter(row => row.group === KNOWN)
   const others = networks.filter(row => row.group !== KNOWN)
   const heading = known.length > 0 ? "OTHER NETWORKS" : "NETWORKS"
   return [].concat(
-    portal ? [{ key: "portal", group: "" }] : [],
     known.map(row => ({ key: "wifi:" + row.key, group: KNOWN })),
     vpns.map(vpn => ({ key: "vpn:" + vpn.uuid, group: "VPN" })),
     others.map(row => ({ key: "wifi:" + row.key, group: heading })),

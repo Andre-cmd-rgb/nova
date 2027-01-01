@@ -86,14 +86,16 @@ ShellRoot {
     function run(command) {}
   }
 
-  property Panel panel: Panel { bar: test.fakeBar; bluez: stack; sound: pipewire }
+  property Item stage: Item {}
+  property Panel panel: Panel { parent: test.stage; bar: test.fakeBar; bluez: stack; sound: pipewire }
 
   function check(what, got, want) {
     const same = JSON.stringify(got) === JSON.stringify(want)
     console.log((same ? "ok   " : "FAIL ") + what + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
-  readonly property var card: Array.from(panel.data).find(child => child.keys !== undefined && child.host !== undefined)
+  property var card: null
+  function findCard() { card = Array.from(panel.data).find(child => child.keys !== undefined && child.host !== undefined) }
 
   // Every shown item under <item> for which <wanted> holds.
   function all(wanted, item) {
@@ -169,7 +171,10 @@ ShellRoot {
     Qt.quit()
   }
 
-  Component.onCompleted: Qt.callLater(go)
+  Component.onCompleted: Qt.callLater(() => {
+    findCard()
+    go()
+  })
 
   function none() {
     check("with no adapter it is not on the bar", panel.visible, false)
