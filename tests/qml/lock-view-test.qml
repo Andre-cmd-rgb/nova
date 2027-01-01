@@ -273,6 +273,14 @@ ShellRoot {
     view.now = new Date(2026, 8, 30, 12, 34)
     const time = find(item => item.text === "12:34 PM")
     check(time !== null && time.width < 400, "the time fits a narrow screen")
+
+    const over = find(item => item.cursorShape === Qt.BlankCursor)
+    check(over !== null, "the pointer is hidden as the screen locks")
+    keys.mouseMove(view, 100, 100)
+    keys.mouseMove(view, 102, 101)
+    check(over.cursorShape === Qt.BlankCursor, "a touch of the table does not bring it back")
+    keys.mouseMove(view, 140, 100)
+    check(over.cursorShape === Qt.ArrowCursor, "and it shows once it is moved")
     finish()
   }
 }

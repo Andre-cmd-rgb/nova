@@ -448,12 +448,20 @@ Item {
     }
   }
 
-  // Over everything: the field is written by keys alone.
+  // Over everything: the field is written by keys alone. The pointer may lie
+  // on the field as the screen locks: hidden, until moved.
   MouseArea {
+    property point first: Qt.point(-1, -1)
+    property bool moved: false
     anchors.fill: parent
     acceptedButtons: Qt.AllButtons
     hoverEnabled: true
-    onPositionChanged: view.stirred()
+    cursorShape: moved ? Qt.ArrowCursor : Qt.BlankCursor
+    onPositionChanged: mouse => {
+      view.stirred()
+      if (first.x < 0) first = Qt.point(mouse.x, mouse.y)
+      else if (Math.abs(mouse.x - first.x) + Math.abs(mouse.y - first.y) > 4) moved = true
+    }
     onPressed: {
       view.stirred()
       view.focusField()
