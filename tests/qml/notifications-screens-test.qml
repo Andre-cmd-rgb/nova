@@ -55,7 +55,9 @@ ShellRoot {
   function plugged() {
     if (service.windows.length !== 2) return false
     second = Quickshell.screens[1].name
-    return !!card(windowOn(second))
+    // Drawn: until then its window has yet to be told its size, and what is
+    // pointed at moves away.
+    return !!card(windowOn(second)) && windowOn(second).framed
   }
 
   TestCase {
