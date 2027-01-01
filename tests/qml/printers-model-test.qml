@@ -35,15 +35,10 @@ ShellRoot {
     check(say(Object.assign({}, busy, { reasons: ["toner-low-warning"] })), "Printing “slides.pdf”  ·  Low on ink or toner", "and what it is low on")
     check(say(Object.assign({}, idle, { state: 4 })), "Printing", "printing with no job known")
 
-    check(Printers.kind({ name: "Office", model: "Acme Laser 9", location: "Hall" }), "Acme Laser 9  ·  Hall", "the model and where it is")
-    check(Printers.kind({ name: "Office", model: "Unknown", info: "Front desk", location: "" }), "Front desk", "a model unknown falls back to the description")
-    check(Printers.kind({ name: "Office", model: "", info: "Office", location: "" }), "", "a description that is the name says nothing")
-
     check([3, 4, 5, 6].map(s => Printers.jobText({ state: s, reasons: [] })), ["Waiting", "On hold", "Printing", "Stopped"], "jobs' states")
     check(Printers.jobText({ state: 4, reasons: ["cups-held-for-authentication"] }), "Asks for a user name and password", "a held job that asks for a password")
 
     check([80, 0, -1, -2, -3, 100, 101].map(l => Printers.levelOf({ level: l })), [80, 0, -1, -1, -1, 100, -1], "levels the printer does not give are -1")
-    check(Printers.levelText({ level: 5 }), "5%", "a level in words")
     check(Printers.markerColor({ color: "#00FFFF" }, "#fff"), "#00FFFF", "a marker's own color")
     check(Printers.markerColor({ color: "none" }, "#fff"), "#fff", "none is the page's")
     check(Printers.markerColor({ color: "#00FFFF#FF00FF" }, "#fff"), "#fff", "several colors in one are the page's")

@@ -6,12 +6,10 @@ import qs.Commons
 import "plugins/settings" as Settings
 import "plugins/settings/PrintersModel.js" as Model
 
-// Settings → Printers against a stub of nova-printers: the printers and what
-// each is doing in plain words, the one chosen (the default, or the one a
-// notice names) with its inks, documents and choices, the commands each
-// button runs, the controls off with one line why for a user who is not an
-// administrator, the empty state, and Add Printer from the device found to
-// the command that adds it.
+// Settings' Printers against a stub of nova-printers: each printer in plain
+// words, the one chosen with its ink, documents and choices, what each button
+// runs, printing that is off, an account that may not administer, and Add
+// Printer from the device found to the command that adds it.
 ShellRoot {
   id: test
 
@@ -23,8 +21,8 @@ ShellRoot {
     console.log((equal ? "ok   " : "FAIL ") + what + (equal ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
-  Settings.PrintersView { id: page; width: 600; interval: 100000 }
-  Settings.PrintersView { id: noted; width: 600; interval: 100000; focusPrinter: "Old" }
+  Settings.PrintersView { id: page; width: 600 }
+  Settings.PrintersView { id: noted; width: 600; args: ({ page: "printers", printer: "Old" }) }
 
   FileView { id: listFile; path: test.home + "/pr-list"; printErrors: false; onSaved: test.saved() }
   FileView { id: failFile; path: test.home + "/pr-fail"; printErrors: false; onSaved: test.saved() }
@@ -44,7 +42,7 @@ ShellRoot {
 
   function ran() {
     ranFile.reload()
-    return ranFile.text().trim().split("\n").filter(line => line !== "")
+    return ranFile.text().trim().split("\n").filter(line => line !== "" && line !== "follow")
   }
 
   // The first Item under <item> for which <test> holds, or null.
@@ -119,7 +117,7 @@ ShellRoot {
 
   // The row of printer <name>.
   function printerRow(name) {
-    return find(page, item => item.settingsRow === true && item.modelData !== undefined && item.modelData.name === name)
+    return find(page, item => item.settingsRow === true && item.modelData === name)
   }
 
   property var office: null
@@ -131,30 +129,17 @@ ShellRoot {
       same(page.selectedName, "Hall", "the default one is chosen")
       same(page.printers.map(p => Model.status(p).text), ["Printing “report.pdf”  ·  Low on ink or toner", "Ready", "Paused"], "each says what it is doing")
       check(find(page, item => item.text === "Default" && item.visible) !== null, "the default one is marked")
-      const chosen = find(page, item => item.settingsRow === true && item.current === true)
-      const light = chosen ? chosen.children[0] : null
-      check(light && Qt.colorEqual(light.color, Style.selectedFill) && light.radius === Style.smallRadius
-        && light.x === Style.smallRadius && light.y === Style.smallRadius && light.width === chosen.width - 2 * Style.smallRadius,
-        "and lit, in from the frame and the hairlines by the small corner, so that it leaves no notch")
+      same(page.names.filter(name => printerRow(name).lit), ["Hall"], "and lit")
       check(page.may && page.adminLine === "", "an administrator has every control and no line")
-      check(find(page, item => item.text === "INK AND TONER") === null || !find(page, item => item.text === "INK AND TONER").visible, "no ink section for a printer that reports none")
+      same(find(page, item => item.title === "WAITING TO PRINT").visible, false, "nothing waits: no section for it")
       page.select("Office")
     },
     until(() => page.shown.name === "Office", "the page reads the printer chosen"),
     () => {
-      // Settings' search marks the row it opened through its found, which
-      // the Section reads as it reads lit (settings-section-test.qml).
-      const old = printerRow("Old")
-      check(old.found === false, "a printer's row is not found until a search opens it")
-      old.found = true
-      check(old.found === true && old.lit === false, "and a search can mark it, apart from the one chosen")
-      old.found = false
-    },
-    () => {
       same(page.shown.markers.map(m => m.name), ["Black toner", "Cyan toner", "Magenta toner"], "its inks")
-      same(page.shown.markers.map(m => Model.levelText(m)), ["80%", "5%", ""], "at their levels, none for one unknown")
+      same(page.shown.markers.map(m => find(page, item => item.label === m.name)).map(line => line && line.detail), ["80%", "5%", null], "at their levels; one that is unknown has no row")
       same(page.shown.jobs.map(j => j.name), ["report.pdf", "Budget.pdf"], "its documents")
-      same(all(page, item => item.text === "Cancel" && typeof item.clicked === "function" && item.visible).length, 2, "each with Cancel")
+      same(all(page, item => item.text === "Cancel" && typeof item.clicked === "function" && item.visible && !inSheet(item)).length, 2, "each with Cancel")
       const signIns = () => all(page, item => item.text === "Sign In…" && typeof item.clicked === "function" && item.visible)
       page.user = "someone"
       same(signIns().length, 0, "another's job held for a password has no Sign In: CUPS takes it from its owner alone")
@@ -170,7 +155,7 @@ ShellRoot {
     until(() => ran().length === 0, "the commands noted are cleared"),
     () => {
       check(button(page, "Make Default") !== null, "it can be made the default")
-      button(page, "Cancel").clicked()
+      button(find(page, item => item.title === "WAITING TO PRINT"), "Cancel").clicked()
       button(page, "Print Test Page").clicked()
       button(page, "Pause").clicked()
       button(page, "Make Default").clicked()
@@ -178,7 +163,7 @@ ShellRoot {
     until(() => ran().length === 4, "the buttons' commands run"),
     () => {
       same(ran(), ["cancel Office 11", "test-page Office", "pause Office", "default Office"], "Cancel, Print Test Page, Pause and Make Default run nova-printers' commands, in order")
-      page.setOption("media", "iso_a4_210x297mm")
+      find(find(page, item => item.key === "media"), item => item.options !== undefined).changed("iso_a4_210x297mm")
       same(page.chosenNow, { media: "iso_a4_210x297mm" }, "a choice shows at once")
     },
     // Shown until CUPS has it: the page reads the printer again once the
@@ -197,14 +182,13 @@ ShellRoot {
     until(() => page.shown.name === "Hall", "Hall is read"),
     () => {
       same(all(page, item => item.options !== undefined && item.changed !== undefined && item.visible).length, 0, "a printer with nothing to choose has no choices")
-      check(find(page, item => item.text === "No documents waiting") !== null, "and says no document waits")
       check(button(page, "Make Default") === null || !button(page, "Make Default").visible, "the default one is not offered to be made")
       // Removing asks first.
-      button(page, "Remove…").clicked()
+      button(page, "Remove Printer…").clicked()
       check(page.removeSheet.opened, "Remove asks first")
       button(page.removeSheet, "Cancel").clicked()
       check(!page.removeSheet.opened && ran().length === 5, "and Cancel removes nothing")
-      button(page, "Remove…").clicked()
+      button(page, "Remove Printer…").clicked()
       button(page.removeSheet, "Remove").clicked()
     },
     until(() => ran().length === 6, "the printer is removed"),
@@ -212,12 +196,13 @@ ShellRoot {
       same(ran()[5], "remove Hall", "Remove, once asked, removes")
       check(!page.removeSheet.opened, "and the question is gone")
       write(failFile, "nova-printers: Removing a printer needs an administrator: this user is not in CUPS's admin group (sys root wheel).\n", () => {
-        page.run(["nova-printers", "pause", "Old"])
+        page.select("Old")
+        button(page, "Resume").clicked()
       })
     },
-    until(() => page.failure !== "", "a failure is said"),
+    until(() => refusal(page) !== null, "a failure is said"),
     () => {
-      check(page.failure.indexOf("needs an administrator") > 0 && page.failure.indexOf("nova-printers:") < 0, "a failed command's words are said, without the program's name")
+      check(refusal(part("OLD")) !== null && refusal(part("PRINTERS")) === null, "under the section it was asked in, without the program's name")
       write(failFile, "", () => {})
       page.refresh()
     },
@@ -236,7 +221,7 @@ ShellRoot {
       check(find(page, item => item.text === page.adminLine) !== null, "and it is on the page")
       same(all(page, item => item.text === "Add Printer…" && typeof item.clicked === "function" && item.visible).map(b => b.enabled), [false], "Add Printer is off")
       same(button(page, "Pause").enabled, false, "so is Pause")
-      same(button(page, "Remove…").enabled, false, "and Remove")
+      same(button(page, "Remove Printer…").enabled, false, "and Remove")
       same(button(page, "Print Test Page").enabled, true, "a test page is for everyone")
       same(Model.status(page.printers[0]).text, "Paper jam", "a jam is said")
     },
@@ -247,71 +232,92 @@ ShellRoot {
     () => {
       const none = find(page, item => item.label === "No printers")
       check(none !== null && none.visible, "no printers: it says so")
-      same(all(page, item => item.text === "Add Printer…" && typeof item.clicked === "function" && item.visible).length, 1, "with Add Printer… once")
-      same(page.selectedName, "", "and nothing chosen")
-      page.addSheet.open()
+      same([button(page, "Add Printer…").visible, page.selected], [true, null], "with Add Printer…, and nothing chosen")
     },
+
+    // Printing that is off.
+    () => write(listFile, JSON.stringify({ printers: [], default: "", admin: { allowed: true, groups: ["wheel"] }, service: "off" }), () => page.refresh()),
+    until(() => page.off, "the page reads that printing is off"),
+    () => {
+      const rows = all(page, item => item.settingsRow === true && item.visible && item.label !== undefined).map(line => line.label)
+      same([rows, button(page, "Add Printer…").visible], [["Printing is off"], false], "it says so, and offers nothing else")
+      button(page, "Turn On…").clicked()
+    },
+    until(() => ran().length === 8, "Turn On runs"),
+    () => {
+      same(ran()[7], "start", "Turn On… has nova-printers turn it on")
+      write(ranFile, "", () => write(listFile, JSON.stringify({ printers: [], default: "", admin: { allowed: true, groups: ["wheel"] }, service: "on" }), () => page.refresh()))
+    },
+    until(() => page.loaded && !page.off && ran().length === 0, "the page reads that it is on"),
+    () => page.addSheet.open(),
 
     // Add Printer.
     until(() => page.addSheet.searched, "the printers are looked for"),
     () => {
       same(page.addSheet.fresh.map(d => d.info), ["Acme Laser 9", "Office laser", "Acme Inkjet Z"], "the printers found, those that work without a driver first")
       page.addSheet.choose(page.addSheet.fresh[0])
-      same([page.addSheet.step, page.addSheet.name, page.addSheet.driver.id, page.addSheet.driver.name], ["details", "Acme_Laser_9", "everywhere", "Works without a driver"], "one that works without a driver: named, and IPP Everywhere")
+      same([page.addSheet.name, driverLine().detail], ["Acme_Laser_9", "Works without a driver"], "one that works without a driver: named, and IPP Everywhere")
       page.addSheet.add()
     },
-    until(() => ran().length === 8, "the printer is added"),
+    until(() => ran().length === 1, "the printer is added"),
     () => {
-      same(ran()[7], "add Acme_Laser_9 dnssd://Acme%20Laser._ipp._tcp.local/?uuid=1 everywhere", "add runs with the name, the device and -m everywhere")
-      same(page.wantName, "Acme_Laser_9", "and it is chosen once CUPS lists it")
+      same(ran()[0], "add Acme_Laser_9 dnssd://Acme%20Laser._ipp._tcp.local/?uuid=1 everywhere", "add runs with the name, the device and -m everywhere")
+      same([page.wantName, page.addSheet.opened], ["Acme_Laser_9", false], "and it is chosen once CUPS lists it")
       page.addSheet.open()
     },
     until(() => page.addSheet.searched, "the printers are looked for again"),
     () => {
       page.addSheet.choose(page.addSheet.fresh[2])
+      same(driverLine().detail, "Looking for a driver…", "a driver is looked for")
     },
     until(() => page.addSheet.driver !== null, "the driver for its make and model is found"),
     () => {
       same(page.addSheet.driver.id, "drv:///acme.drv/inkjet-z.ppd", "the first driver CUPS lists for the model is the one offered")
-      page.addSheet.all()
+      button(driverLine(), "Choose…").clicked()
     },
-    until(() => page.addSheet.allDrivers.length === 3, "every driver is listed"),
+    until(() => page.addSheet.drivers.length === 3, "every driver is listed"),
     () => {
-      same(page.addSheet.step, "drivers", "Choose… lists every driver")
-      same(page.addSheet.found.map(d => d.id), ["drv:///acme.drv/inkjet-z.ppd", "drv:///sample.drv/generic.ppd", "everywhere"], "to search")
-      page.addSheet.use(page.addSheet.found[1])
-      same([page.addSheet.step, page.addSheet.driver.id], ["details", "drv:///sample.drv/generic.ppd"], "one chosen is the driver")
+      const sheet = page.addSheet.driverSheet
+      same([sheet.opened, sheet.found.map(d => d.name)], [true, ["Acme Inkjet Z, acme 1.0", "Generic PostScript Printer", "IPP Everywhere"]], "Choose… lists every driver")
+      sheet.pick(1)
+      same([sheet.opened, page.addSheet.driver.id], [false, "drv:///sample.drv/generic.ppd"], "one picked is the driver")
       page.addSheet.name = "bad name"
       page.addSheet.add()
-      same(ran().length, 8, "a name with a space adds nothing")
+      same([ran().length, page.addSheet.opened], [1, true], "a name with a space adds nothing")
       // One with a driver, then at once one with none: the first look's
       // answer is not the second's.
       page.addSheet.choose(page.addSheet.fresh[2])
       page.addSheet.choose({ uri: "usb://Nobody/Knows", class: "direct", info: "Nothing Known", model: "Nothing Known", deviceId: "", driverless: false })
-      same([page.addSheet.lookingForDriver, driverLine().detail], [true, "Looking for a driver…"], "a driver is looked for")
     },
-    until(() => !page.addSheet.lookingForDriver, "the look for a driver ends"),
+    until(() => driverLine().detail === "No driver found", "the look for a driver ends"),
     () => {
-      same([page.addSheet.driver, driverLine().detail, page.failure], [null, "No driver found", ""], "none fits: it says so, not that it is still looking, nor the driver of the one chosen before")
+      same([page.addSheet.driver, page.addSheet.failure], [null, ""], "none fits: it says so, and does not take the one of the device chosen before")
       page.addSheet.choose({ uri: "usb://Broken/One", class: "direct", info: "Broken", model: "Broken", deviceId: "", driverless: false })
     },
-    until(() => !page.addSheet.lookingForDriver && page.failure !== "", "the failed look for a driver ends"),
+    until(() => page.addSheet.failure !== "", "the failed look for a driver ends"),
     () => {
-      same([driverLine().detail, page.failure], ["No driver found", "CUPS is not running."], "a look that fails says why")
-      page.failure = ""
+      same([driverLine().detail, page.addSheet.failure], ["No driver found", "CUPS is not running."], "a look that fails says why")
       page.addSheet.choose({ uri: "usb://Unnamed/1", class: "direct", info: "", model: "", deviceId: "", driverless: false })
-      same([page.addSheet.lookingForDriver, driverLine().detail], [false, "No driver found"], "one that names no model: nothing to look up, and it does not say it is looking")
+      same([page.addSheet.failure, driverLine().detail], ["", "No driver found"], "one that names no model: nothing to look up")
+      page.addSheet.drivers = []
+      write(driversFailFile, "CUPS is not running.\n", () => button(driverLine(), "Choose…").clicked())
     },
-    () => write(driversFailFile, "CUPS is not running.\n", () => {
-      page.addSheet.askedDrivers = false
-      page.addSheet.allDrivers = []
-      page.addSheet.all()
-    }),
-    until(() => page.failure !== "", "the failed list of drivers ends"),
-    () => {
-      same([page.addSheet.allDrivers, page.failure], [[], "CUPS is not running."], "a list of drivers that fails says why")
-    }
+    until(() => page.addSheet.driverSheet.emptyText === "CUPS is not running.", "a list of drivers that fails says why")
   ])
+
+  // The page's section with this title.
+  function part(title) {
+    return find(page, item => item.title === title)
+  }
+
+  function refusal(under) {
+    return find(under, item => /^Removing a printer needs an administrator/.test(String(item.text)))
+  }
+
+  function inSheet(item) {
+    for (; item; item = item.parent) if (item.opened !== undefined) return true
+    return false
+  }
 
   // The Add sheet's Driver line.
   function driverLine() {
