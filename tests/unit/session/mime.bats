@@ -68,6 +68,13 @@ default_for() { # type [desktops]
   done
 }
 
+@test "a PDF opens in the PDF reader, not in a browser that claims it too" {
+  app org.gnome.Papers 'application/pdf;'
+  app org.example.Browser 'text/html;application/pdf;'
+  apps_changed
+  [ "$(default_for application/pdf)" = org.gnome.Papers.desktop ]
+}
+
 @test "another desktop on the computer has none of Nova's choices" {
   [ "$(default_for inode/directory)" = org.gnome.Nautilus.desktop ]
   [ "$(default_for inode/directory KDE)" = org.kde.dolphin.desktop ]

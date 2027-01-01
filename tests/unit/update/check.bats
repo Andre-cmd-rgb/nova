@@ -104,6 +104,18 @@ ago() { # seconds: the last answer is that old
   [ ! -e "$OUT" ]
 }
 
+@test "--offline after servers that never answered leaves the reason there, and the next look asks them" {
+  mv "$COMPUTER/repos" "$SCRATCH/away"
+  check
+  [ -d "$HOME/.local/state/nova/pacman/sync" ]
+  touch -d '+1 minute' "$COMPUTER/db/local"
+  check --offline
+  [ "$(jq -r .error "$OUT")" = "The package servers did not answer." ]
+  mv "$SCRATCH/away" "$COMPUTER/repos"
+  check
+  jq -e '.error == null and .checked > 0' "$OUT"
+}
+
 @test "everything up to date" {
   pacman -Syu --noconfirm >/dev/null
   run check

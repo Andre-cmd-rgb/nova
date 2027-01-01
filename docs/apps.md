@@ -1,6 +1,6 @@
 # Apps
 
-Nova uses the apps you have. Those from KDE or GNOME work here too, in Nova's look.
+Nova uses the apps you have. Those from KDE or GNOME work here too, in Nova's look. A computer that had no desktop gets one app for each everyday thing with Nova: the web, files, pictures, video, text and PDFs.
 
 ## The App Center
 
