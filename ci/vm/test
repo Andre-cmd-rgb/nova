@@ -232,6 +232,9 @@ def beside(vm, session, name, log_out):
     # What an update of CachyOS changes is not Nova's doing: that goes first.
     vm.run("pacman -Syu --noconfirm", 600)
     vm.choose(session)
+    # An app of Flatpak's for everybody. Nova makes the folder it is in, where it is missing.
+    shown = "/var/lib/flatpak/exports/share/applications"
+    vm.run(f"mkdir -p {shown} && printf '[Desktop Entry]\\nType=Application\\nName=Example\\nExec=true\\n' >{shown}/org.example.App.desktop")
     vm.reboot()
     # A desktop's first start writes its settings, and its second some more.
     other_desktop(vm, session, name, log_out)
@@ -347,10 +350,14 @@ def update(vm):
     settings = vm.run(f"cd /home/{USER}/.config/nova && find . -type f -exec sha256sum {{}} + | sort -k2")
     old = vm.run("pacman -Q nova").strip()
 
-    vm.type("sudo pacman -U --noconfirm /run/vm/packages/*.zst\n")
-    time.sleep(1.5)
+    # Nova's repository, as it is once these packages are out.
+    vm.run("mkdir /var/tmp/repo && cp /run/vm/packages/*.zst /var/tmp/repo/ && chmod -R a+rX /var/tmp/repo && repo-add -q /var/tmp/repo/nova.db.tar.gz /var/tmp/repo/*.zst"
+           " && printf '[nova]\nSigLevel = Optional TrustAll\nServer = file:///var/tmp/repo\n' >>/etc/pacman.conf")
+    vm.type("nova update\n")
+    vm.wait("pgrep -x pkexec", 90, "the question for the password")
+    vm.shot("nova update asks for the password")
     vm.type(PASSWORD + "\n")
-    vm.wait(f"test \"$(pacman -Q nova)\" != '{old}' && ! pgrep -x pacman", 120, "the update")
+    vm.wait(f"test \"$(pacman -Q nova)\" != '{old}' && ! systemctl is-active nova-update", 240, "the update")
     vm.still(20)
     vm.shot("after the update")
     vm.check("the windows are still open", "" if windows(vm) == open_before else f"{windows(vm)} windows of {open_before}")
