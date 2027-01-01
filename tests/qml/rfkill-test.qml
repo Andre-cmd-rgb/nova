@@ -74,7 +74,7 @@ ShellRoot {
     when(() => Object.keys(Rfkill.switches).length === 3, "held, the watch says the switches", () => {
       check("each switch as the watch says it", heard, ["0:0", "1:0", "2:0"])
       check("Bluetooth's switches, blocked or not", Rfkill.blocked(Rfkill.bluetooth), { "0": true })
-      check("the modem's", Rfkill.blocked(Rfkill.wwan), { "1": false })
+      check("the modem's", Rfkill.blocked(5), { "1": false })
       check("the switches as lines, for one that listens late", Rfkill.lines(),
         ["idx 0 type 2 op 0 soft 1 hard 0", "idx 1 type 5 op 0 soft 0 hard 0", "idx 2 type 1 op 0 soft 0 hard 1"])
       Rfkill.take("idx 0 type 2 op 2 soft 0 hard 0")
