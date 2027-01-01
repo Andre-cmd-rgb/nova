@@ -259,12 +259,16 @@ remember() {
 }
 
 repository() {
-  local dir
+  local dir found
   dir=$(mktemp -d)
   curl -fsSL --retry 3 --max-time 60 -o "$dir/nova.gpg" "$site/nova.gpg"
+  # Only the key this script names is trusted. It has to be the one key of the
+  # file: somebody else's can carry Nova's as a subkey, and answer to its name.
+  found=$(gpg --homedir "$dir" --batch --with-colons --show-keys "$dir/nova.gpg" |
+    awk -F: '$1 == "pub" { primary = 1 } $1 == "fpr" && primary { print $10; primary = 0 }')
+  [[ $found == "$key" ]] || { echo "error: $site/nova.gpg is not Nova's key"; return 1; }
   pacman-key --add "$dir/nova.gpg"
   rm -r "$dir"
-  # Only the key this script names is trusted, whatever came with it.
   pacman-key --lsign-key "$key"
   printf "# Nova's repository. \`nova remove\` deletes this file.\nServer = %s\n" "$site" >/etc/pacman.d/nova-mirrorlist
   if ! grep -q '^# nova: begin' /etc/pacman.conf; then
