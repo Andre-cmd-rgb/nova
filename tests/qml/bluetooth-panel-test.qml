@@ -113,6 +113,7 @@ ShellRoot {
   function titles() { return rows().map(one => one.title) }
   function says(text) { return all(item => item.text === text).length > 0 }
   function header() { return all(item => item.note !== undefined && item.title !== undefined && item.glyph !== undefined)[0] }
+  function tips() { return Array.from(panel.children).map(child => child.tip).filter(tip => tip !== undefined) }
   function switches() { return all(item => item.checked !== undefined && item.pressable === true) }
 
   FileView {
@@ -191,7 +192,7 @@ ShellRoot {
     when(() => titles().length > 0, "the rows are there", () => {
       check("those connected, those paired, those around; none without a name", titles(), first)
       check("headphones say their battery and how their sound is sent", row("WH-1000XM5").status, "80% · LDAC")
-      check("the header counts", header().note, "1 connected")
+      check("the header counts, the bar names", [header().note, tips()], ["1 connected", ["WH-1000XM5 80%"]])
       check("a scan runs", radio.discovering, true)
       picture("open", go)
     })

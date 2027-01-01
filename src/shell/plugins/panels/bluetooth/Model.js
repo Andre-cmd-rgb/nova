@@ -76,6 +76,12 @@ function note(radio) {
   return radio.connected > 0 ? radio.connected + " connected" : "On"
 }
 
+// The bar's tooltip: what is connected, each with its battery.
+function tip(radio, rows) {
+  const connected = rows.filter(row => row.connected).map(row => row.title + (row.battery >= 0 ? " " + row.battery + "%" : ""))
+  return connected.join(", ") || "Bluetooth: " + note(radio).toLowerCase()
+}
+
 function emptyText(radio, devices) {
   if (radio.blocked) return "Bluetooth is turned off by a switch or a key on this computer."
   if (!radio.on) return "Turn on Bluetooth to see your devices."

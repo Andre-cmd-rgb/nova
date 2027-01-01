@@ -169,7 +169,7 @@ Ui.Panel {
     anchors.fill: parent
     bar: network.bar
     glyph: network.glyph
-    tip: network.link.wired ? "Ethernet" : wifi.joined ? wifi.joined.name || "Wi-Fi" : Model.note(network.link)
+    tip: network.link.wired ? "Ethernet" : wifi.joined ? wifi.joined.name || "Wi-Fi" : Model.title(network.link) + ": " + Model.note(network.link).toLowerCase()
     onClicked: network.toggle()
   }
 
@@ -321,6 +321,7 @@ Ui.Panel {
             id: secret
             JoinForm {
               id: answer
+              verb: "Connect"
               busy: entry.shown.busy === true
               ink: network.ink
               indent: row.indent

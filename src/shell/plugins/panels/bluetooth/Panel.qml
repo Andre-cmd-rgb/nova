@@ -228,6 +228,7 @@ Ui.Panel {
     anchors.fill: parent
     bar: bluetooth.bar
     glyph: bluetooth.glyph
+    tip: Model.tip(bluetooth.radio, bluetooth.rows)
     onClicked: which => {
       if (which === Qt.RightButton) bluetooth.toggleBluetooth()
       else bluetooth.toggle()

@@ -12,6 +12,8 @@ Column {
 
   // "password", "enterprise" or "hidden".
   property string kind: "password"
+  // What its button does, in a word.
+  property string verb: "Join"
   property bool busy: false
   property string identity: ""
   property bool asksDomain: false
@@ -119,7 +121,7 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       enabled: !form.busy
       iconText: "󰄬"
-      tooltipText: "Join"
+      tooltipText: form.verb
       foreground: form.ink
       tabStop: true
       hasCursor: activeFocus
