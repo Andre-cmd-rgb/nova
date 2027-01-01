@@ -12,3 +12,4 @@ fontconfig libxml2 libxkbcommon libqalculate libnotify
 libpulse pipewire pipewire-audio wireplumber
 flatpak archlinux-appstream-data uwsm hyprland btrfs-progs
 ffmpeg poppler imagemagick
+gsettings-desktop-schemas

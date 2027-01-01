@@ -226,7 +226,6 @@
 74.8 tests/unit/cli/doctor.bats
 1.2 tests/unit/cli/files.bats
 2.5 tests/unit/cli/firmware.bats
-3.1 tests/unit/cli/flatpak-gl.bats
 0.4 tests/unit/cli/font-set.bats
 2.4 tests/unit/cli/hw.bats
 1.6 tests/unit/cli/hyprland-windows.bats
