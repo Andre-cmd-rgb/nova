@@ -8,6 +8,7 @@ import Quickshell
 import Quickshell.Io
 import "lib"
 import "plugins/panels/bluetooth"
+import "plugins/panels/bluetooth/Model.js" as Model
 import qs.Commons as Commons
 
 // The Bluetooth menu, the real Panel.qml on a made-up bar, with made-up
@@ -180,6 +181,8 @@ ShellRoot {
   })
 
   function none() {
+    const around = Array.from({ length: 20 }, (_, i) => ({ address: "AA:BB:CC:00:01:" + (10 + i), name: "Device " + (37 * i % 20) }))
+    check("new devices stand in the order they were found", Model.rows(around).map(one => one.title), around.map(one => one.name))
     check("with no adapter it is not on the bar", panel.visible, false)
     panel.open()
     when(() => says("This computer has no Bluetooth."), "its menu, opened all the same, says why", () => {

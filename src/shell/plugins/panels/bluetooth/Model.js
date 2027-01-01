@@ -54,7 +54,8 @@ function rows(devices) {
     battery: device.batteryAvailable ? Math.round(device.battery * 100) : -1
   }))
   const rank = row => GROUPS.indexOf(row.group)
-  return all.sort((a, b) => rank(a) - rank(b) || (rank(a) < 2 ? a.title.localeCompare(b.title) : 0))
+  // Qt's sort puts those that are equal in any order: the new ones stay out.
+  return all.filter(row => rank(row) < 2).sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title)).concat(all.filter(row => rank(row) === 2))
 }
 
 var UNDERWAY = { pair: "Pairing…", connect: "Connecting…", disconnect: "Disconnecting…", forget: "Forgetting…" }
