@@ -43,9 +43,10 @@ Item {
   signal crossed(bool over)
 
   // A click, from the pointer or passed on by the bar: the tooltip goes
-  // first.
+  // first, and another widget's menu.
   function click(which) {
     if (bar) bar.tip.withdraw(button)
+    bar?.pressed?.(button)
     clicked(which)
   }
 

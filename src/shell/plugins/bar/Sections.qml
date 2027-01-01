@@ -15,7 +15,7 @@ Item {
   required property Item bar
   property string screenName: ""
 
-  readonly property int edge: Style.space(8)
+  readonly property int edge: bar.edge
   readonly property var slots: bar.slots.filter(slot => slot.sections === root)
   readonly property var fitted: {
     const sizes = name => bar.layout[name].map(item => {
@@ -25,6 +25,32 @@ Item {
     return BarModel.fit(width, edge, sizes("left"), sizes("center"), sizes("right"),
       bar.layout.center.findIndex(item => item.entry.id === bar.anchor))
   }
+
+  // --------------------------------------------------- the pointer
+
+  // Under the widgets: a press where there is none.
+  MouseArea {
+    anchors.fill: parent
+    acceptedButtons: Qt.AllButtons
+    onPressed: root.bar.pressed(null)
+  }
+
+  component Corner: MouseArea {
+    function button() {
+      return root.bar.buttonAt(root.QsWindow.window, x, 0)
+    }
+
+    width: root.edge
+    height: root.height
+    hoverEnabled: true
+    acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+    cursorShape: containsMouse && button() ? Qt.PointingHandCursor : Qt.ArrowCursor
+    onClicked: mouse => button()?.click(mouse.button)
+    onWheel: wheel => button()?.scrolled(wheel.angleDelta.y)
+  }
+
+  Corner {}
+  Corner { anchors.right: parent.right }
 
   // ------------------------------------------------- moving a widget
 
