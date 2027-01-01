@@ -39,6 +39,8 @@ Column {
   readonly property bool paused: !!selected && selected.state === 5
   // Chosen once it is listed: the one just added, or a notification's.
   property string wantName: ""
+  // Printing was got or turned on here: the printers near come next.
+  property bool begun: false
   onArgsChanged: {
     if (!args.printer) return
     wantName = String(args.printer)
@@ -94,7 +96,11 @@ Column {
       } else {
         root.look()
       }
-      if (code === 0 && !root.off) follower.running = true
+      if (code === 0 && !root.off) {
+        follower.running = true
+        if (root.begun && root.may && root.printers.length === 0) addSheet.open()
+        root.begun = false
+      }
       if (again) Qt.callLater(root.refresh)
       again = false
     }
@@ -156,6 +162,7 @@ Column {
         failure.text = Util.failureText(actErrors.text, "That did not work.")
         root.queue = []
         root.chosenNow = ({})
+        root.begun = false
       }
       if (root.queue.length > 0) root.pump()
       else root.refresh()
@@ -194,9 +201,13 @@ Column {
       extras: ["ipp-usb"]
       label: "Printing"
       offer: "Finds the printers on this network and on a cable, and prints from every app."
-      after: "Turning it on…"
-      // Arch leaves CUPS off, and who installs printing here wants to print.
-      onStageChanged: if (stage === "done" && root.absent) root.run(["start"])
+      after: "Looking for printers…"
+      // It is turned on with it (nova-apps-apply).
+      onStageChanged: {
+        if (stage !== "done" && stage !== "failed") return
+        root.begun = stage === "done"
+        root.refresh()
+      }
     }
 
     ListRow {
@@ -208,7 +219,10 @@ Column {
         tabStop: true
         enabled: !actor.running
         opacity: enabled ? 1 : 0.5
-        onClicked: root.run(["start"])
+        onClicked: {
+          root.begun = true
+          root.run(["start"])
+        }
       }
     }
 

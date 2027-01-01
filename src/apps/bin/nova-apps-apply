@@ -9,7 +9,8 @@
 # It takes package names and nothing else. It never brings in newer package
 # lists than the system is at, which would leave the rest behind them, and it
 # never removes what Nova or the system stands on. An extra goes in as a
-# dependency, and out with its app once nothing else needs it.
+# dependency, and out with its app once nothing else needs it. Printing (cups)
+# is turned on with it: Arch leaves it off, and that would ask a second time.
 #
 # What pacman says goes to stdout, with a line "@<percent>" as the downloads
 # arrive. Exit status: 3 when the system has to be updated first, 75 while
@@ -135,6 +136,7 @@ install_app() { # package extra...
   bring_in "$app" "${with[@]}"
   pacman -D --asexplicit -- "$app" >/dev/null
   ((${#new[@]} == 0)) || pacman -D --asdeps -- "${new[@]}" >/dev/null
+  [[ $app != cups ]] || systemctl --quiet enable --now cups.socket
 }
 
 # What they alone needed goes too, unless some of that is the system's.

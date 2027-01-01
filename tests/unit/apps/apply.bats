@@ -57,6 +57,19 @@ teardown() { teardown_scratch; }
   fails grep -qE -- '-S(y|u)' "$CALLS"
 }
 
+@test "install: printing is turned on with it, for the one password, and nothing else is" {
+  printf '#!/bin/bash\necho "systemctl $*" >>"$CALLS"\n' >"$SCRATCH/bin/systemctl"
+  chmod +x "$SCRATCH/bin/systemctl"
+  printf '%s\n' cups ipp-usb >>"$SCRATCH/repos"
+  run "$APPLY" install gimp
+  [ "$status" -eq 0 ]
+  fails grep -q '^systemctl ' "$CALLS"
+  rm -r "$NOVA_PACMAN_CACHE/download-x"
+  run "$APPLY" install cups ipp-usb
+  [ "$status" -eq 0 ]
+  [ "$(tail -n 1 "$CALLS")" = 'systemctl --quiet enable --now cups.socket' ]
+}
+
 @test "a package that was cut off while it was unpacked: the system's update first, which mends it" {
   mkdir -p "$SCRATCH/db/local/gimp-3.0-1"
   run "$APPLY" install gimp

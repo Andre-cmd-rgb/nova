@@ -267,18 +267,15 @@ ShellRoot {
     () => {
       const install = button(page, "Install…")
       same([printerText("Printing"), install.visible, button(page, "Turn On…").visible], [true, true, false], "where CUPS is not installed, it can be had there")
+      check(!page.addSheet.opened, "and no printer is looked for before")
       install.clicked()
-      jobs.setText(JSON.stringify({ id: "cups", state: "done", text: "", progress: 100, error: "" }) + "\n")
+      write(ranFile, "", () => write(listFile, JSON.stringify({ printers: [], default: "", admin: { allowed: true, groups: ["wheel"] }, service: "on" }), () =>
+        jobs.setText(JSON.stringify({ id: "cups", state: "done", text: "", progress: 100, error: "" }) + "\n")))
     },
-    until(() => ran().length === 9, "CUPS is installed"),
-    () => {
-      same(ran()[8], "start", "and turned on with it, with no second button to find")
-      write(ranFile, "", () => write(listFile, JSON.stringify({ printers: [], default: "", admin: { allowed: true, groups: ["wheel"] }, service: "on" }), () => page.refresh()))
-    },
-    until(() => page.loaded && !page.off && ran().length === 0, "the page reads that it is on"),
-    () => page.addSheet.open(),
 
-    // Add Printer.
+    // Add Printer, which comes by itself once printing is there.
+    until(() => page.addSheet.opened, "once it is installed, the printers near are looked for"),
+    () => same(ran(), [], "with no second password: it was turned on as it was installed"),
     until(() => page.addSheet.searched, "the printers are looked for"),
     () => {
       same(page.addSheet.fresh.map(d => d.info), ["Acme Laser 9", "Office laser", "Acme Inkjet Z"], "the printers found, those that work without a driver first")
