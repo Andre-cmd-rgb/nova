@@ -202,6 +202,8 @@ echo "$*" >>"$HOME/stub-calls"
   }
 
   function end() {
+    const cut = items().filter(item => item.truncated === true).map(item => item.text)
+    check(cut.length === 0, "with text at twice its size nothing is cut off" + (cut.length ? ": " + cut.join(" | ") : ""))
     callsFile.reload()
     check(callsFile.text().indexOf("default battery balanced\n") >= 0, "the mode set is the battery's own")
     console.log("DONE")

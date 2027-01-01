@@ -121,7 +121,7 @@ Column {
       color: Commons.Color.foreground
       font.family: Style.font.family
       font.pixelSize: Style.font.title
-      elide: Text.ElideRight
+      wrapMode: Text.WordWrap
       textFormat: Text.PlainText
     }
     Caption {
@@ -160,12 +160,20 @@ Column {
     visible: root.record.present === true
 
     Item {
+      id: head
+      // With large text the buttons go under the words, as in a Line.
+      readonly property real beside: width - picker.width - Style.space(16)
+      readonly property bool under: beside < wanted.advanceWidth
+
       width: parent.width
-      height: Math.max(picker.height, readout.height)
+      height: under ? readout.height + Style.spacing.md + picker.height : Math.max(picker.height, readout.height)
+
+      TextMetrics { id: wanted; text: chart.summary[1]; font: saidOf.font }
 
       Column {
         id: readout
-        anchors { left: parent.left; right: picker.left; rightMargin: Style.space(16); verticalCenter: parent.verticalCenter }
+        y: head.under ? 0 : (parent.height - height) / 2
+        width: head.under ? parent.width : head.beside
         spacing: Style.space(2)
 
         Text {
@@ -178,6 +186,7 @@ Column {
           textFormat: Text.PlainText
         }
         Caption {
+          id: saidOf
           width: parent.width
           text: chart.said[1]
           elide: Text.ElideRight
@@ -186,7 +195,8 @@ Column {
       }
       ButtonGroup {
         id: picker
-        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+        anchors.right: parent.right
+        y: head.under ? parent.height - height : (parent.height - height) / 2
         options: [{ value: "today", label: "Today" }, { value: "week", label: "Week" }]
         value: root.range
         onChanged: value => {
