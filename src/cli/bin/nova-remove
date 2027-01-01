@@ -83,7 +83,7 @@ alone() {
 }
 
 packages() {
-  local mine guarded=() units files failed='' whole=()
+  local mine guarded=() failed='' whole=()
   # What was here before Nova stays, also where nothing asks for it any more:
   # as if installed by hand, for as long as this takes.
   while mapfile -t mine < <(going | grep -xFf <(before packages)) && ((${#mine[@]})); do
@@ -92,17 +92,13 @@ packages() {
   done
   files=$(going | xargs pacman -Qlq)
   leftovers <<<"$files"
-  mapfile -t units < <(before units)
-  # Enabled by the first charge limit somebody set.
-  ! systemctl -q is-enabled nova-battery-limit.service 2>/dev/null || units+=(nova-battery-limit.service)
-  ((${#units[@]} == 0)) || systemctl disable "${units[@]}" || true
+  # Firmware keeps a charge limit, and nothing else here could take it off.
+  [[ ! -e /var/lib/nova/battery-limit ]] || "$bin/nova-battery-limit" off || true
   [[ ! -d /run/systemd/system ]] || whole=(systemd-inhibit --what=shutdown:sleep:handle-lid-switch
     --who=Nova --why='Removing packages')
   setsid -w "${whole[@]}" pacman -Rnsu --noconfirm "${list[@]}" || failed=yes
   ((${#guarded[@]} == 0)) || pacman -D --asdeps "${guarded[@]}"
-  [[ -n $failed ]] || return 0
-  ((${#units[@]} == 0)) || systemctl enable "${units[@]}"
-  return 1
+  [[ -z $failed ]]
 }
 
 # The accounts and the folders that the packages going, whose files are on
@@ -128,6 +124,16 @@ leftovers() {
         ;;
     esac
   done
+}
+
+# What had switched on a unit that is gone: pacman leaves those links.
+links() {
+  local unit link
+  while IFS=$'\t' read -r unit link; do
+    grep -qxF -- "$unit" <<<"$files" || continue
+    rm -f -- "$link"
+    [[ $link != *.wants/* ]] || rmdir -- "${link%/*}" 2>/dev/null || true
+  done < <(find /etc/systemd/system /etc/systemd/user -xtype l ! -name display-manager.service -printf '%l\t%p\n' 2>/dev/null)
 }
 
 sweep() {
@@ -171,7 +177,7 @@ repository() {
 }
 
 as_root() {
-  local log list tools accounts groups folders
+  local log list tools files accounts groups folders
   cd /
   alone || exit 1
   log=$(mktemp /tmp/nova-remove.XXXXXX)
@@ -197,6 +203,7 @@ as_root() {
     exit 3
   fi
   tell say 'Putting everything back'
+  links
   sweep
   homes
   repository

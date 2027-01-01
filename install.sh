@@ -357,10 +357,7 @@ settle() {
   was_here() { grep -qxF "$1" "$state/packages"; }
   mapfile -t came < <(pacman -Qq | grep -xFf <(printf '%s\n' nova-keyring nova-wallpapers; cat "$state/extra"))
   ((${#came[@]} == 0)) || pacman -D --asdeps "${came[@]}"
-  if ! was_here bluez && has bluez; then
-    systemctl enable bluetooth.service
-    echo bluetooth.service >>"$state/units"
-  fi
+  was_here bluez || ! has bluez || systemctl enable bluetooth.service
 }
 
 screen_on() {
