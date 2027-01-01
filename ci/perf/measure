@@ -28,26 +28,33 @@ import traceback
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import limits  # noqa: E402
 import report  # noqa: E402
 from computer import WINDOWS, Computer  # noqa: E402
 from tracing import Trace  # noqa: E402
 
 OPENINGS = 200
 
+def held(computer):
+    """Nova's memory in MB, once the allocator has given back what it does in its ten seconds."""
+    time.sleep(11)
+    return computer.memory()
+
+
 def hands(computer, found, _):
     computer.settle()
     found["memory"] = {"start": computer.memory()}
-    first, again = {}, collections.defaultdict(list)
-    for name in WINDOWS:
-        first[name] = computer.open(name)
-    time.sleep(3)
-    found["memory"]["opened"] = computer.memory()
-    for number in range(OPENINGS - len(WINDOWS)):
-        name = list(WINDOWS)[number % len(WINDOWS)]
-        again[name].append(computer.open(name))
-    time.sleep(3)
-    found["memory"]["after"] = computer.memory()
-    found["open"] = {name: {"first": first[name], "again": statistics.median(again[name])} for name in WINDOWS}
+    first = {name: computer.open(name) for name in WINDOWS}
+    found["memory"]["opened"] = held(computer)
+    found["open"] = {}
+    was = limits.megabytes(computer.memory())
+    for name in WINDOWS:  # each by itself, so that what one keeps is told from the others'
+        again = [computer.open(name) for _ in range(OPENINGS // len(WINDOWS))]
+        time.sleep(1)
+        now = limits.megabytes(computer.memory())
+        found["open"][name] = {"first": first[name], "again": statistics.median(again), "kept": now - was}
+        was = now
+    found["memory"]["after"] = held(computer)
 
     found["theme"] = [computer.theme(theme) for theme in ("gruvbox", "catppuccin-latte", "tokyo-night")]
 
@@ -64,9 +71,10 @@ def still(computer, found, seconds):
     """What a computer does by itself for <seconds>."""
     spent = computer.processor_time()
     who = computer.names()
+    buses = [computer.bus(bus) for bus in ("user", "system")]
+    time.sleep(1)
     trace = Trace(computer)
     trace.start()
-    buses = [computer.bus(bus) for bus in ("user", "system")]
     time.sleep(seconds)
     trace.stop()
     messages = [message for bus in buses for message in bus()]

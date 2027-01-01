@@ -96,6 +96,16 @@ def stat(pid):
     return int(fields[1]), (int(fields[11]) + int(fields[12])) / tick, int(fields[19]) / tick
 
 
+def connect(folder, name):
+    """To a socket of Hyprland's, by a short name for its folder: a path of a socket's has 107 letters at most."""
+    link, short = socket.socket(socket.AF_UNIX), os.open(folder, os.O_PATH)
+    try:
+        link.connect(f"/proc/self/fd/{short}/{name}")
+    finally:
+        os.close(short)
+    return link
+
+
 class Computer:
     def __init__(self, name):
         self.name = name
@@ -148,8 +158,7 @@ class Computer:
 
     def run(self, command):
         """Starts a command as a key of Hyprland's would, and gives the moment."""
-        link = socket.socket(socket.AF_UNIX)
-        link.connect(str(self.hypr / ".socket.sock"))
+        link = connect(self.hypr, ".socket.sock")
         moment = time.monotonic()
         link.sendall(f"/dispatch hl.dsp.exec_cmd({json.dumps(command)})".encode())
         answer = link.recv(1000).decode()
@@ -161,16 +170,13 @@ class Computer:
 
     def _listen(self):
         """Hyprland's events, each with the moment it came."""
-        link = socket.socket(socket.AF_UNIX)
-        while True:
+        while not self.hypr:
             for file in self.run_dir.glob(f"user/{USER.pw_uid}/hypr/*/.socket2.sock"):
                 try:
-                    link.connect(str(file))
+                    link = connect(file.parent, file.name)
                     self.hypr = file.parent
-                except OSError:
-                    continue
-            if self.hypr:
-                break
+                except ConnectionRefusedError:
+                    pass
             time.sleep(0.005)
         kept = b""
         while part := link.recv(1 << 16):
@@ -286,8 +292,6 @@ class Computer:
         (bus, sender's process, what)."""
         command = f"busctl --{which} --json=short"
         enter = self._as_user if which == "user" else lambda command: self._enter("sh", "-c", command)
-        out = open(f"/tmp/perf-{self.name}-{which}", "w+")
-        listener = subprocess.Popen(enter(f"exec {command} monitor"), stdout=out, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
         senders = {}
 
         def who():
@@ -295,10 +299,13 @@ class Computer:
                 senders[row["name"]] = row.get("process") or "gone"
 
         who()
+        out = open(f"/tmp/perf-{self.name}-{which}", "w+")
+        listener = subprocess.Popen(enter(f"exec {command} monitor"), stdout=out, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
 
         def stop():
-            who()
             listener.terminate()
+            who()
+            senders["org.freedesktop.DBus"] = "the bus"
             out.seek(0)
             found = []
             for line in out:
@@ -331,14 +338,10 @@ class Computer:
         return took * 1000
 
     def theme(self, name):
-        """Seconds from the ask until the theme is on, and until every process it started is done."""
-        before = set(self.processes())
+        """Seconds until the theme is on and every app has been told, when the command is done."""
         since = time.monotonic()
         self.user(f"nova theme set {name}")
-        on = time.monotonic() - since
-        while set(self.processes()) - before and time.monotonic() - since < 20:
-            time.sleep(0.02)
-        return {"theme": name, "on": on, "done": time.monotonic() - since}
+        return time.monotonic() - since
 
     def shot(self, file):
         self.user("timeout 5 grim shot.png", check=False)  # a dark screen gives no frame
