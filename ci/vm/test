@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""One test of Nova on a real computer (a virtual one, as vm.py makes it).
+
+  ci/vm/test <test> <base folder> <packages folder> <out folder>
+  ci/vm/test base <test>       which computer it wants (ci/vm/base)
+
+  tour       a CachyOS with no desktop: Nova put on it, and everything in it once
+  hyprland   beside a stock Hyprland with CachyOS's settings, then removed
+  plasma     beside KDE Plasma, which must not notice, then removed
+  update     from the packages before these to these, while somebody is logged in
+  cut-off    the installer stopped half way, by hand and by the plug, then run again
+
+Out come index.html, shots/ and texts/. Ends with 1 where something does not hold.
+"""
+import sys
+import time
+
+import computer
+from computer import PASSWORD, USER
+
+
+# The tour
+
+PAGES = "wifi bluetooth notifications sound displays keyboard shortcuts dictation printers battery appearance bar lock privacy apps language date-time updates about"
+PANELS = {"sound": "super+ctrl+a", "bluetooth": "super+ctrl+b", "network": "super+ctrl+w", "power": "super+ctrl+p", "display": "super+ctrl+d",
+          "calendar": "super+ctrl+alt+d", "weather": "super+ctrl+alt+w", "emoji": "super+ctrl+e", "clipboard": "super+ctrl+v"}
+
+
+def windows(vm):
+    return int(vm.me("hyprctl -j clients | jq 'map(select(.mapped)) | length'"))
+
+
+def opens(vm, count, what):
+    vm.wait(f"test \"$(/run/vm/as 'hyprctl -j clients | jq \"map(select(.mapped)) | length\"')\" -ge {count}", 20, what)
+
+
+def close_all(vm):
+    while windows(vm):
+        before = windows(vm)
+        vm.key("super+w")
+        vm.wait(f"test \"$(/run/vm/as 'hyprctl -j clients | jq \"map(select(.mapped)) | length\"')\" -lt {before}", 10, "a window to close")
+
+
+def tour(vm):
+    vm.install()
+    vm.reboot()
+    vm.log_in(picture="login screen")
+    vm.shot("desktop")
+    vm.well("after logging in")
+    if windows(vm):
+        vm.shot("welcome")
+        close_all(vm)
+
+    vm.key("super+space")
+    vm.shot("menu")
+    vm.type("set")
+    vm.shot("menu search")
+    vm.key("escape"); vm.key("escape"); vm.key("escape")
+
+    vm.key("super+enter")
+    opens(vm, 1, "a terminal")
+    vm.shot("terminal")
+    vm.type("fastfetch\n")
+    vm.key("super+enter")
+    opens(vm, 2, "a second terminal")
+    vm.shot("two terminals side by side")
+    vm.key("super+t")
+    vm.shot("one of them floating")
+    vm.check("Super+T floats a window", "" if vm.me("hyprctl -j activewindow | jq .floating").strip() == "true" else "it still tiles")
+    vm.key("super+t")
+    vm.key("super+2")
+    vm.shot("an empty workspace")
+    vm.key("super+1")
+    close_all(vm)
+
+    for name, keys in PANELS.items():
+        vm.key(keys)
+        vm.shot(f"{name} panel")
+        vm.key("escape")
+    vm.key("super+k", 0.5)
+    vm.shot("keyboard shortcuts")
+    vm.key("escape")
+
+    for page in PAGES.split():
+        vm.me(f"nova-settings {page}", check=False)
+        vm.check(f"Settings opens at {page}", "" if vm.status == 0 else f"nova-settings {page} ended with {vm.status}")
+        vm.shot(f"settings {page}")
+    close_all(vm)
+
+    vm.me("notify-send -a Calendar 'Lunch with Mira' 'At 13:00, at the harbour'; sleep 0.4; notify-send -a Files 'The copy is done' '24 photos are in Pictures'")
+    vm.shot("notifications")
+    vm.key("super+shift+comma")
+    vm.key("super+shift+alt+comma")
+    vm.shot("notification history")
+    vm.key("escape")
+
+    vm.key("super+enter")
+    opens(vm, 1, "a terminal")
+    vm.key("print", 0.8)
+    vm.shot("taking a screenshot")
+    vm.click(960, 600)
+    vm.wait(f"ls /home/{USER}/Pictures/*.png", 15, "the screenshot in Pictures")
+    vm.shot("the screenshot taken")
+    close_all(vm)
+
+    vm.key("super+shift+ctrl+space")
+    vm.shot("theme picker")
+    vm.key("escape"); vm.key("escape")
+    vm.key("super+enter")
+    opens(vm, 1, "a terminal")
+    for theme in ("catppuccin-latte", "gruvbox", "rose-pine"):
+        vm.me(f"nova-theme set {theme}", check=False)
+        vm.check(f"the theme changes to {theme}", "" if vm.status == 0 else f"nova-theme set ended with {vm.status}")
+        vm.shot(f"theme {theme}")
+    vm.key("super+space")
+    vm.shot("menu in rose pine")
+    vm.key("escape"); vm.key("escape")
+    vm.well("after the tour")
+
+    vm.key("super+ctrl+l")
+    vm.wait("test \"$(/run/vm/as nova-shell lock state)\" = secure", 10, "the lock")
+    vm.shot("locked")
+    vm.type("wrong\n")
+    time.sleep(1)
+    vm.shot("a wrong password")
+    vm.check("a wrong password keeps it locked", "" if vm.me("nova-shell lock state").strip() == "secure" else "it opened")
+    time.sleep(2)
+    vm.type(PASSWORD)
+    vm.shot("a password being typed", still=False)
+    vm.key("enter")
+    vm.wait("test \"$(/run/vm/as nova-shell lock state)\" = unlocked", 10, "the desktop after the right password")
+    vm.shot("unlocked")
+
+    vm.key("super+escape")
+    vm.shot("system menu")
+    vm.key("escape")
+    vm.well("before logging out")
+    vm.log_out()
+    vm.shot("login screen again")
+    vm.log_in()
+    vm.shot("desktop again")
+    vm.well("after logging in again")
+
+
+# Beside another desktop
+
+def other_desktop(vm, session, name, log_out):
+    """Its session as it is now, and how it looks."""
+    vm.choose(session)
+    vm.run("systemctl restart display-manager")
+    vm.log_in("plasma" if name == "Plasma" else session)
+    time.sleep(5)
+    vm.still(20)
+    vm.shot(f"{name}")
+    state = vm.state("session")
+    vm.log_out(log_out)
+    return state
+
+
+def beside(vm, session, name, log_out):
+    alone = other_desktop(vm, session, name, log_out)
+    before = vm.state("computer")
+    vm.install(picture=False)
+    vm.check("the login screen is still the one it was", "" if vm.login_screen() in ("sddm", "plasmalogin") else vm.login_screen())
+    vm.choose("nova")
+    vm.reboot()
+    vm.log_in(picture="login screen with Nova")
+    vm.shot("Nova")
+    vm.well("Nova beside " + name)
+    vm.me("nova-theme set gruvbox", check=False)
+    vm.key("super+enter")
+    opens(vm, 1, "a terminal")
+    vm.shot("Nova in use")
+    vm.log_out()
+
+    vm.nothing_of_nova(name, alone, other_desktop(vm, session, name, log_out))
+    kept = [rf"^/home/{USER}/\.(config|local/state)/nova(/|$)"]
+    vm.compare(f"{name} after Nova was used", before_home(before), before_home(vm.state("computer")), kept)
+
+    vm.console("nova remove --yes")
+    time.sleep(2)
+    vm.type(PASSWORD + "\n")
+    vm.wait("! pacman -Q nova", 240, "Nova to be gone")
+    vm.wait("test -s /tmp/4.status", 60, "the end of nova remove")
+    vm.shot("removed")
+    vm.compare("after nova remove", before, vm.state("computer"), kept)
+    vm.reboot()
+    other_desktop(vm, session, name, log_out)
+
+
+def before_home(state):
+    """Only the home: the rest of the computer has Nova on it at that moment."""
+    return {**state, "files": {path: about for path, about in state["files"].items() if path.startswith("/home/")}, "packages": [], "asked for": [], "keys": [], "units": {}}
+
+
+def hyprland(vm):
+    beside(vm, "hyprland", "Hyprland", "hyprctl dispatch exit")
+
+
+def plasma(vm):
+    beside(vm, "plasma", "Plasma", "qdbus6 org.kde.Shutdown /Shutdown logout")
+
+
+# Updates, and accidents
+
+def update(vm):
+    vm.install(picture=False, packages="before")
+    vm.reboot()
+    vm.log_in()
+    vm.key("super+enter")
+    opens(vm, 1, "a terminal")
+    vm.me("nova-theme set gruvbox", check=False)
+    vm.shot("before the update")
+    vm.well("before the update")
+    settings = vm.run(f"cd /home/{USER}/.config/nova && find . -type f -exec sha256sum {{}} + | sort -k2")
+    old = vm.run("pacman -Q nova").strip()
+
+    vm.type("sudo pacman -U --noconfirm /run/vm/packages/*.zst\n")
+    time.sleep(1.5)
+    vm.type(PASSWORD + "\n")
+    vm.wait(f"test \"$(pacman -Q nova)\" != '{old}' && ! pgrep -x pacman", 120, "the update")
+    vm.still(20)
+    vm.shot("after the update")
+    vm.check("the terminal is still open", "" if windows(vm) == 1 else f"{windows(vm)} windows")
+    vm.check("the settings are untouched", "" if settings == vm.run(f"cd /home/{USER}/.config/nova && find . -type f -exec sha256sum {{}} + | sort -k2") else "files in ~/.config/nova changed")
+    vm.key("super+space")
+    vm.shot("menu after the update")
+    vm.key("escape"); vm.key("escape")
+    vm.well("after the update")
+    close_all(vm)
+    vm.log_out()
+    vm.log_in()
+    vm.shot("logged in again")
+    vm.well("after logging in again")
+
+
+def cut_off(vm):
+    before = vm.state("computer")["units"]
+    done = vm.install(wait=False)
+    vm.wait("pgrep -x pacman && test -n \"$(find /var/cache/pacman/pkg /var/lib/pacman/sync -newer /run/vm/as -name '*.part' -o -newer /run/vm/as -name '*.zst')\"", 120, "pacman at work")
+    vm.key("ctrl+c")
+    vm.wait(f"test -s {done}", 60, "the installer to stop at Ctrl+C")
+    vm.shot("stopped by hand")
+    vm.check("Ctrl+C leaves no half of Nova", "" if not vm.ok("pacman -Q nova") else "nova is installed")
+    vm.check("Ctrl+C leaves the units as they were", "" if vm.state("computer")["units"] == before else "some changed")
+    vm.key("ctrl+d")
+
+    vm.install(wait=False)
+    vm.run(": >/tmp/begun")
+    vm.wait("test \"$(find /var/lib/pacman/local -maxdepth 1 -newer /tmp/begun -type d | wc -l)\" -gt 30", 400, "pacman half way through")
+    vm.shot("half way", still=False)
+    vm.pull_the_plug()
+    vm.boot()
+    vm.check("the computer starts after the power went", "" if vm.ok("systemctl is-active multi-user.target") or vm.ok("sleep 20; systemctl is-active multi-user.target") else "it does not get there")
+    vm.install()
+    vm.reboot()
+    vm.log_in()
+    vm.shot("desktop")
+    vm.well("after all that")
+
+
+TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma),
+         "update": ("bare", update), "cut-off": ("bare", cut_off)}
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["base"]:
+        print(TESTS[sys.argv[2]][0])
+    elif len(sys.argv) == 5 and sys.argv[1] in TESTS:
+        computer.run(sys.argv[1], TESTS[sys.argv[1]][1], *sys.argv[2:])
+    else:
+        sys.exit(__doc__)

@@ -102,9 +102,9 @@ class Computer(VM):
 
     # Nova
 
-    def install(self, picture=True, wait=True):
+    def install(self, picture=True, wait=True, packages=""):
         """The way a person does it: at a console, with install.sh."""
-        files = " ".join(f"/run/vm/packages/{file.name}" for file in sorted((self.share / "packages").iterdir()))
+        files = f"/run/vm/packages/{packages}/*.zst".replace("//", "/")
         begun = time.time()
         if (self.share / "install.sh").exists():
             done = self.console(f"bash /run/vm/install.sh --yes --package {files}")

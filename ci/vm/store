@@ -1,11 +1,12 @@
 #!/bin/bash
-# The base computers' disks, kept on ghcr.io as the package nova-vm, a tag each.
+# The base computers' disks, and the packages an update starts from, kept on
+# ghcr.io as the package nova-vm, a tag each.
 #
 #   ci/vm/store age <tag>             days since it was made; fails where there is none
-#   ci/vm/store push <tag> <folder>   disk.qcow2 and firmware.fd
+#   ci/vm/store push <tag> <folder>   every file in it
 #   ci/vm/store pull <tag> <folder>
 #
-# A disk goes up and comes down in parts side by side, which is what makes it
+# A file goes up and comes down in parts side by side, which is what makes it
 # quick, and as plain blobs, so that nothing is unpacked: QEMU reads the file
 # as it is. Needs GITHUB_ACTOR and GITHUB_TOKEN.
 set -euo pipefail
@@ -46,8 +47,9 @@ case $what in
   push)
     parts=$(mktemp -d -p "$folder")
     trap 'rm -rf -- "$parts"' EXIT
-    split -b 400M -d "$folder/disk.qcow2" "$parts/disk.qcow2."
-    cp -- "$folder/firmware.fd" "$parts"
+    for file in "$folder"/*; do
+      [[ ! -f $file ]] || split -b 400M -d -- "$file" "$parts/${file##*/}."
+    done
     printf '{}' >"$parts/config"
     config=$(send "$parts/config")
     rm "$parts/config"
@@ -58,7 +60,7 @@ case $what in
       schemaVersion: 2, mediaType: $type,
       config: ($config | del(.annotations) | .mediaType = "application/vnd.oci.image.config.v1+json"), layers: $layers,
       annotations: {"org.opencontainers.image.created": $now, "org.opencontainers.image.source": "https://github.com/Andre-cmd-rgb/nova",
-        "org.opencontainers.image.description": "The disks ci/vm tests Nova on: CachyOS as its own installer leaves it"}}' |
+        "org.opencontainers.image.description": "What ci/vm tests Nova on: CachyOS as its own installer leaves it"}}' |
       curl -fsS -X PUT -H "$auth" -H "Content-Type: $type" --data-binary @- "https://ghcr.io/v2/$name/manifests/$tag"
     ;;
   pull)
@@ -67,6 +69,9 @@ case $what in
     export auth name folder
     manifest | jq -r '.layers[] | .annotations["org.opencontainers.image.title"] + " " + .digest' |
       xargs -P 8 -L 1 bash -c 'set -euo pipefail; fetch "$@"' _
-    for part in "$folder"/disk.qcow2.*; do cat "$part" && rm "$part"; done >"$folder/disk.qcow2"
+    for first in "$folder"/*.00; do
+      file=${first%.00}
+      for part in "$file".[0-9][0-9]; do cat -- "$part" && rm -- "$part"; done >"$file"
+    done
     ;;
 esac

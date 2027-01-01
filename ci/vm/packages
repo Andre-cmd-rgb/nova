@@ -1,0 +1,34 @@
+#!/bin/bash
+# This commit's packages for ci/vm, as the builder user, from what ci/run has
+# already built and installed below $NOVA_ROOT: the real PKGBUILDs, with their
+# dependencies and scriptlets, around that tree, so that nothing is built twice.
+#
+#   ci/vm/packages <folder> [version]
+set -euo pipefail
+
+out=$(mkdir -p "$1" && cd "$1" && pwd)
+version=${2:-2.0.0.$(date -u +%Y%m%d%H%M)}
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+root=${NOVA_ROOT:-/tmp/nova-root}
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+export PKGDEST=$out PKGEXT=.pkg.tar.zst PACKAGER='Nova <nova@localhost>'
+
+pack() { # package, what its package() does
+  mkdir "$work/$1"
+  cp "$repo/packaging/$1"/* "$work/$1"
+  mv "$work/$1/PKGBUILD" "$work/$1/real"
+  cat >"$work/$1/PKGBUILD" <<END
+source ./real
+source=() sha256sums=() makedepends=() checkdepends=()
+pkgver=$version
+unset -f pkgver prepare build check
+package() { $2; }
+END
+  (cd "$work/$1" && makepkg --nodeps --noconfirm --force)
+}
+
+pack nova "cp -a --no-preserve=ownership '$root/.' \"\$pkgdir\" && rm -rf \"\$pkgdir/usr/share/nova/wallpapers\"; install -Dm644 '$repo/LICENSE' -t \"\$pkgdir/usr/share/licenses/nova\""
+pack nova-wallpapers "cp -a --no-preserve=ownership '$repo/out/wallpapers/.' \"\$pkgdir\""
+(cd "$repo/packaging/nova-keyring" && BUILDDIR=$work makepkg --nodeps --noconfirm --force)
+ls -l "$out"
