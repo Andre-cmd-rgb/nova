@@ -146,7 +146,7 @@ def store(vm):
     print(f"Flathub's list is there after {time.time() - begun:.0f} s", flush=True)
     time.sleep(6)
     vm.shot("the app center with Flathub's apps")
-    vm.check("the App Center asks for nothing", "Set Up" if vm.find("Set Up") else "")
+    vm.check("the App Center asks for nothing", "it asks to be set up" if vm.find("Set up") else "")
     close_all(vm)
 
 

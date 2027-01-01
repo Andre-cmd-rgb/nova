@@ -129,22 +129,13 @@ def browser(vm):
 
 
 def an_app(vm):
-    """From the App Center, which has nothing to show yet at a new computer."""
+    """From the App Center, which is full of apps at its first opening."""
     menu(vm, "app center", "the app center in the menu")
     opened(vm, "App Center")
     time.sleep(3)
     vm.shot("the app center for the first time")
-    if vm.find("Set up"):
-        vm.click_on("Set up")
-        time.sleep(3)
-        vm.shot("the password to set up the app center")
-        vm.type(PASSWORD + "\n")
-        time.sleep(8)
-        vm.shot("the app center setting up")
-        vm.wait("pacman -Q flatpak archlinux-appstream-data && ! /run/vm/as 'systemctl --user is-active nova-apps-setup.service'", 180, "the App Center to be set up")
-        time.sleep(3)
-    vm.shot("the app center with apps")
-    vm.click_on("Search")
+    vm.check("the App Center needs no setting up", "it asks to be set up" if vm.find("Set up") else "")
+    # Its search has the focus.
     vm.type("vlc")
     time.sleep(2)
     vm.shot("looking for an app")
