@@ -57,6 +57,13 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
   [ "$(time_ --json | jq -c '[.zone, .city, .country]')" = '["Europe/Vatican","Vatican",""]' ]
 }
 
+@test "timedated that does not answer is said, and no zone is made up" {
+  rm "$SHOW"
+  run time_ --json
+  [ "$status" -eq 1 ]
+  [ "$output" = "nova-time: systemd-timedated does not answer" ]
+}
+
 @test "the zones to choose from: each country's, and UTC, by city" {
   run time_ zones --json
   [ "$status" -eq 0 ]
