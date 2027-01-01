@@ -86,6 +86,8 @@ arriving() { # bytes to come
     have=$(du -sbc "$CACHE"/download-*/ 2>/dev/null | tail -n 1 | cut -f 1) || true
     percent=$((${have:-0} * 100 / $1))
     ((percent <= 100)) || percent=100
+    # A cancel ends the script, and pacman goes on without it.
+    kill -0 "$$" 2>/dev/null || return 0
     ((percent > said)) || continue
     said=$percent
     printf '@%d\n' "$percent"

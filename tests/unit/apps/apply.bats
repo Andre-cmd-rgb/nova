@@ -64,6 +64,15 @@ teardown() { teardown_scratch; }
   grep -qx '@[1-9][0-9]*' <<<"$output"
 }
 
+@test "install: cancelled, nothing is left behind once pacman is through" {
+  echo 2 >"$SCRATCH/slow"
+  setsid "$APPLY" install gimp >"$SCRATCH/said" 2>&1 3>&- &
+  for _ in {1..50}; do [[ ! -s $SCRATCH/said ]] || break; sleep 0.1; done
+  kill "$!"
+  for _ in {1..60}; do pgrep -s "$!" >/dev/null || break; sleep 0.1; done
+  fails pgrep -s "$!" -a
+}
+
 @test "install: a game's 32-bit graphics driver is this computer's, not the first by name" {
   run "$APPLY" install steam
   [ "$status" -eq 0 ]
