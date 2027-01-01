@@ -143,6 +143,8 @@ ShellRoot {
     same([Model.listed([]), Model.listed(["KDE Plasma"]), Model.listed(["GNOME", "KDE Plasma", "Sway"])],
       ["", "KDE Plasma", "GNOME, KDE Plasma and Sway"], "other desktops, as a sentence names them")
     same(["catppuccin-latte", "rose-pine"].map(Model.title), ["Catppuccin Latte", "Rosé Pine"], "a look's name, as people write it")
+    same([null, { name: "HDMI-A-1" }, { name: "gone" }].map(monitor => Model.screen([{ name: "eDP-1" }, { name: "HDMI-A-1" }], monitor).name),
+      ["eDP-1", "HDMI-A-1", "eDP-1"], "the screen it is sized for: the focused one, or the first while none is said to be")
     same(Model.caps("not json"), Model.usual, "no answer: the keys as they come")
     same([616, 500, 300, 100].map(width => Model.across(width, 120, 16, 12)), [4, 3, 2, 1], "the looks fill their rows at any width")
     same(Model.picture([{ nova: true, path: "/w/nord+wave.jpg", tile: "wave" }, { nova: false, path: "/home/x/nord.jpg", tile: "mine" },

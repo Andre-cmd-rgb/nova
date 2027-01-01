@@ -84,12 +84,13 @@ Item {
   readonly property bool hyprland: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
   property QtObject events: hyprland ? Hyprland : null
 
-  // The room on the focused screen, its bar and its gaps left out.
+  // The room on the focused screen, its bar and its gaps left out. At a first
+  // login Hyprland may not have said yet which that is.
   property size room: Qt.size(Style.space(720), Style.space(640))
 
   function measureRoom() {
-    if (!hyprland || !Hyprland.focusedMonitor) return
-    const screen = Array.from(Quickshell.screens).find(s => s.name === Hyprland.focusedMonitor.name)
+    if (!hyprland) return
+    const screen = Model.screen(Array.from(Quickshell.screens), Hyprland.focusedMonitor)
     if (screen) room = Qt.size(screen.width - Style.space(48), screen.height - Style.space(80))
   }
 
