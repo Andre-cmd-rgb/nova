@@ -131,6 +131,7 @@ follow() { # rel
 adopt() { # rel
   local rel=$1 file=$home/$1 dir made=()
   if known "$rel"; then
+    mkdir -p -- "$(dirname -- "$file")"
     # Cut off before it was done: the person's own link is still there.
     [[ $kind == link ]] && same "$file" "$store/kept/$rel" || { follow "$rel" || true; return 0; }
   else

@@ -180,6 +180,15 @@ home_now() {
   [ "$(cat "$HOME/.config/new/list")" = mine ]
 }
 
+@test "a folder deleted since is made again for the next change" {
+  echo original >"$file"
+  echo nova | nova-home put "$file"
+  rm -r "$HOME/.config/app"
+  echo nova again | nova-home put "$file"
+  nova-home restore
+  [ "$(cat "$file")" = original ]
+}
+
 # No file can grow past nothing: what a full disk does to every write.
 @test "on a full disk nothing that is kept is lost" {
   echo original >"$file"
