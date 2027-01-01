@@ -16,6 +16,7 @@ ShellRoot {
   id: test
 
   property var told: []
+  property string holder: ""
 
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
@@ -51,9 +52,8 @@ ShellRoot {
       keys: hands
       wantHeight: 100
       hyprland: ({ dispatch: what => { test.told = test.told.concat(paned.widgetId + " " + what) } })
-      // Sway takes the keyboard from a panel that no longer asks for all of it,
-      // which Hyprland does not.
-      on_SettledChanged: if (_settled) _settled = false
+      // No keyboard here to be given: the test says who has it.
+      hasKeys: test.holder === paned.widgetId
 
       PanelKeys {
         id: hands
@@ -75,7 +75,7 @@ ShellRoot {
   }
 
   function panel(id) { return bar.copiesOf(id)[0] }
-  function holds(id) { return panel(id).card.visible && panel(id).card.WlrLayershell.keyboardFocus !== WlrKeyboardFocus.None }
+  function asks(id) { return panel(id).card.visible && panel(id).card.WlrLayershell.keyboardFocus !== WlrKeyboardFocus.None }
   function press(id, ...keys) {
     input.parent = panel(id).card.contentItem
     keys.forEach(key => input.keyClick(key))
@@ -85,11 +85,12 @@ ShellRoot {
 
   function opens() {
     bar.openPanel("one")
-    same([panel("one").opened, told], [true, []], "a panel opens: Hyprland is asked for nothing yet")
-    waiter.when(() => told.length > 0, "the panel has the keyboard", () => {
-      same([told, panel("one").card.contentItem.Window.active], [["one nova.give_keys"], true], "what it kept is asked for once the panel has the keyboard")
+    waiter.when(() => panel("one").card.backingWindowVisible && panel("one").card.keys.activeFocus, "a panel opens", () => {
+      same(told, [], "a panel without the keyboard yet asks Hyprland for nothing")
+      holder = "one"
+      same(told, ["one nova.give_keys"], "and for what was pressed since its key, once it has it")
       press("one", Qt.Key_Down)
-      same(panel("one").heard, [[0, 1]], "  which hears the keys")
+      same(panel("one").heard, [[0, 1]], "  which goes into the panel")
       next()
     })
   }
@@ -97,17 +98,32 @@ ShellRoot {
   function next() {
     press("one", Qt.Key_Tab)
     same(["one", "two"].map(id => panel(id).opened), [false, true], "Tab opens the next one in its place")
-    check(holds("one"), "  and the first has the keyboard until that one has it")
+    check(asks("one"), "  and the first keeps the keyboard until that one has it")
     press("one", Qt.Key_Down, Qt.Key_Return, Qt.Key_Tab, Qt.Key_Up)
-    same(["one", "two", "three"].map(id => panel(id).heard), [[[0, 1]], [[0, 1], "Return"], [[0, -1]]], "  and passes on what it hears, to the one after that too")
-    waiter.when(() => panel("three").card.contentItem.Window.active && !holds("one"), "the last has the keyboard", () => {
-      check(!holds("one") && !holds("two") && holds("three"), "once the last has the keyboard, no other holds on to it")
+    same(["one", "two", "three"].map(id => panel(id).heard), [[[0, 1]], [[0, 1], "Return"], [[0, -1]]],
+      "  and passes on what it hears, to the one after that too")
+    waiter.when(() => panel("three").card.backingWindowVisible, "the last is there", () => {
+      check(asks("one"), "  on screen, and without the keyboard yet, it has the first wait")
+      holder = "three"
+      check(!asks("one") && !asks("two") && asks("three"), "once it has the keyboard, no other holds on to it")
       waiter.when(() => !panel("one").card.visible && !panel("two").card.visible, "the others are gone", () => {
         press("three", Qt.Key_Escape)
-        check(!holds("three") && bar.popup === null, "and Escape gives the window below the keyboard at once")
-        console.log("DONE")
-        Qt.quit()
+        check(!asks("three") && bar.popup === null, "and Escape gives the window below the keyboard at once")
+        late()
       })
+    })
+  }
+
+  // One that never gets the keyboard, as on a screen that went.
+  function late() {
+    bar.openPanel("one")
+    holder = "one"
+    bar.openPanel("two")
+    check(asks("one"), "a panel waits for the one in its place")
+    waiter.when(() => !asks("one"), "but not for long", () => {
+      check(bar.panelOpen("two"), "but not for long, should that one not get the keyboard")
+      console.log("DONE")
+      Qt.quit()
     })
   }
 }

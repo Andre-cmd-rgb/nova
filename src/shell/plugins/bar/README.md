@@ -80,8 +80,8 @@ Or a QML file, `{ "id": "notes", "source": "~/.config/nova/notes.qml" }`: an
 - `run(command)`: runs it with bash;
 - `tip.ask(item, text)` and `tip.withdraw(item)`: the tooltip, while
   `item.pointedAt`;
-- `claimPopup(owner, open, keys)` and `popup`: the one card or panel that is
-  open, and the item in it that hears the keys;
+- `claimPopup(owner, open, surface)` and `popup`: the one card or panel that is
+  open, and its `PanelSurface`;
 - `nextPanel(owner, step)`, `copiesOf(id)`: the panel beside one, and a
   widget's copies, one for each screen;
 - `shell.serviceFor(id)`: a service, which `BarWidget`'s `sharedId` holds.

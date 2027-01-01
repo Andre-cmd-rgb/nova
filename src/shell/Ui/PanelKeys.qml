@@ -30,7 +30,7 @@ Item {
 
   focus: true
   Keys.priority: Keys.BeforeItem
-  Keys.forwardTo: closed && panel.bar?.popupKeys ? [panel.bar.popupKeys] : []
+  Keys.forwardTo: closed && panel.bar?.popupSurface?.keys ? [panel.bar.popupSurface.keys] : []
   Keys.onPressed: event => {
     if (typing && !closed) return
     event.accepted = true

@@ -67,14 +67,15 @@ PanelWindow {
   // in between would go to the window below. PanelKeys passes it on.
   property bool _lending: false
   readonly property bool _takesKeys: open || host?.handingOver === true
-    || _lending && !!bar?.popup && !bar.popupKeys?.Window.active
+    || _lending && !!bar?.popup && !bar.popupSurface?.hasKeys
   on_TakesKeysChanged: if (!_takesKeys) _settled = false
 
-  // What was pressed since the key that opened it, which Hyprland has kept
-  // (data/hypr/typing.lua), can come once it has the keyboard.
+  // Whether it has the keyboard; a test, on a screen with none, says it. What
+  // was pressed since the key that opened it, which Hyprland has kept
+  // (data/hypr/typing.lua), can come then.
+  property bool hasKeys: card.Window.active
   property var hyprland: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? Hyprland : null
-  readonly property bool _hasKeys: card.Window.active
-  on_HasKeysChanged: if (_hasKeys && open) hyprland?.dispatch("nova.give_keys")
+  onHasKeysChanged: if (hasKeys && open) hyprland?.dispatch("nova.give_keys")
 
   function close() {
     Popups.dismiss(surface)
@@ -124,7 +125,7 @@ PanelWindow {
     _handingOver = !open && !!host && host.handingOver === true
     _lending = _handingOver
     _takingOver = open && !!bar.popup && bar.popup !== key
-    bar.claimPopup(key, open, keys)
+    bar.claimPopup(key, open, surface)
   }
 
   TransformWatcher {

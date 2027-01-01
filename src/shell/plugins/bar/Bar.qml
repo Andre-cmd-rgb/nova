@@ -239,19 +239,19 @@ Item {
   }
 
   // The one card or panel open: one that opens takes the place, and the one
-  // there closes. And what in it hears the keys, for the one there to pass on
-  // those that still come to it (PanelKeys).
+  // there closes. And its PanelSurface: the one there has the keyboard until
+  // that has, and passes on to it what is pressed.
   property var popup: null
-  property Item popupKeys: null
+  property var popupSurface: null
 
-  function claimPopup(key, open, keys) {
+  function claimPopup(key, open, surface) {
     if (!open) {
-      if (popup === key) popup = popupKeys = null
+      if (popup === key) popup = popupSurface = null
       return
     }
     const before = popup
     popup = key
-    popupKeys = keys ?? null
+    popupSurface = surface ?? null
     if (!before || before === key) return
     if ("handOver" in before) before.handOver()
     else if ("close" in before) before.close()
