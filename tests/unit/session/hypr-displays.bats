@@ -188,6 +188,7 @@ hypr() { # lua
       end,
       get_monitors = function() return monitors end,
       get_active_monitor = function() return focused end,
+      get_active_window = function() return window end,
       exec_cmd = function(command) print("exec " .. command) end,
       timer = function(fn) fn() end,
       get_workspaces = function() return workspaces end,
@@ -200,7 +201,7 @@ hypr() { # lua
           return
         end
         if d.focus then
-          print("go to workspace " .. d.focus.workspace)
+          print(d.focus.window and "keys to the " .. d.focus.window.title or "go to workspace " .. d.focus.workspace)
           return
         end
         print("move " .. d.move.workspace .. " to " .. d.move.monitor)
@@ -990,6 +991,23 @@ show 2 on DP-6'
 show 2 on DP-8
 move 3 to DP-9
 show 3 on DP-9'
+}
+
+@test "the display in use goes: the keys go to the window last used on the one left, else its own comes in sight" {
+  local two='monitors = { panel(), l27h() }
+    local home, away = ws(1, "eDP-1", true), ws(2, "DP-5", true)
+    window = { title = "browser", workspace = away }
+    focused = find("eDP-1")
+    load_config()'
+  gives "$two
+    home.last_window = { title = \"editor\", workspace = home }
+    unplug(\"DP-5\")" 'keys to the editor'
+  gives "$two
+    unplug(\"DP-5\")" 'keys to the browser'
+  # The other one goes, and the window in use is in sight.
+  gives "$two
+    home.last_window, window = { title = \"editor\" }, { title = \"mail\", workspace = { active = true } }
+    unplug(\"DP-5\")" ''
 }
 
 @test "what had to leave a display is remembered over a reload, by this Hyprland alone, and is only data" {
