@@ -16,6 +16,8 @@ Text {
   color: Commons.Color.quieter(foreground, Commons.Color.popups.background, 0.7)
   textFormat: Text.PlainText
   elide: Text.ElideRight
+  // Over its rows also in Arabic or Hebrew.
+  horizontalAlignment: Text.AlignLeft
   // A glyph can rise above its line, and a list that clips would cut it.
   topPadding: Math.ceil(font.pixelSize * 0.15)
   height: Style.onGrid(implicitHeight)
