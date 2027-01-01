@@ -355,7 +355,7 @@ pub fn serve(bus: &Bus, ctx: &Context) -> Result<(), String> {
 }
 
 pub fn run(ctx: &Context) -> Result<(), String> {
-    let bus = Bus::system().map_err(|e| e.to_string())?;
+    let bus = ctx.system_bus().map_err(|e| e.to_string())?;
     serve(&bus, ctx)
 }
 

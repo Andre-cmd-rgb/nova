@@ -208,7 +208,9 @@ mod tests {
         wait_until("the dock's passes", || lid() == 2);
         assert_eq!(clamshell(), 6);
         // A reload fits what may have changed, with no pass.
-        hyprland.write_all(b"workspace>>3\nconfigreloaded>>\n").unwrap();
+        hyprland
+            .write_all(b"workspace>>3\nconfigreloaded>>\n")
+            .unwrap();
         wait_until("the reload", || count(&dir, "nova-theme sharpen") == 7);
         // Nothing more comes of it.
         thread::sleep(QUICK.settled * 2);

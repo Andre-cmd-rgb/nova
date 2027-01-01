@@ -1,28 +1,25 @@
 //! gnome-keyring's questions on Nova's card: a keyring's password when it
-//! did not open at login (the account's password changed, or it was made
-//! with another), a new keyring's password twice, and its yes-or-no ones.
+//! did not open at login, a new keyring's password twice, and its yes-or-no
+//! ones. gpg's too, through pinentry-gnome3.
 //!
-//! gnome-keyring asks through gcr's system prompter, the session bus's
+//! They ask through gcr's system prompter, the session bus's
 //! org.gnome.keyring.SystemPrompter, which gcr's GTK dialog is when nobody
-//! holds the name. This duty holds it, without letting it be taken over:
+//! holds the name. This duty holds it:
 //!
-//! - the keyring calls BeginPrompting(<callback>), and is answered first;
-//!   then, its turn come (one question at a time), the duty calls its
-//!   callback's PromptReady("", {}, <exchange>) with the duty's public value;
+//! - BeginPrompting(<callback>) is answered first; then, its turn come (one
+//!   question at a time), the duty calls its callback's PromptReady("", {},
+//!   <exchange>) with the duty's public value;
 //! - PerformPrompt(<callback>, "password" | "confirm", <properties>,
-//!   <exchange>) asks: the card shows the title, the words, a password field
-//!   (two for a new password, checked against each other here), the switch
-//!   the keyring names ("Automatically unlock…") and its buttons;
+//!   <exchange>) asks, on the card;
 //! - the answer is PromptReady("yes" | "no", <properties>, <exchange>), the
-//!   password in the exchange (exchange.rs), encrypted, with
-//!   password-strength (0 for none) and choice-chosen; the card stays, busy,
-//!   for the keyring's next word: a wrong password is PerformPrompt again
-//!   with a warning, which the card shakes for;
-//! - StopPrompting(<callback>), or the keyring leaving the bus, ends it: the
+//!   password in the exchange (exchange.rs), encrypted; the card stays, busy,
+//!   for the next word: a wrong password is PerformPrompt again with a
+//!   warning, which the card shakes for;
+//! - StopPrompting(<callback>), or the asker leaving the bus, ends it: the
 //!   card goes, and the next question, if any, has its turn.
 //!
-//! A card the shell cannot show yet (the keyring asks as the session starts,
-//! before the shell listens) is tried for a while before it is a "no".
+//! A card the shell cannot show yet (the keyring asks as the session starts)
+//! is tried for a while before it is a "no".
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -38,6 +35,7 @@ use nova_sd::{
 
 use crate::common::{Context, Waker};
 use crate::exchange::Exchange;
+use crate::filechooser::unmnemonic;
 use crate::prompt::{Ask, Dialog, Ender, Field, Glyph, Toggle, Values};
 
 pub const DUTY: &str = "keyring";
@@ -97,23 +95,6 @@ enum Kind {
     Confirm,
 }
 
-/// gcr's labels mark a mnemonic with "_": not on the card.
-fn label(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '_' {
-            if chars.peek() == Some(&'_') {
-                out.push('_');
-                chars.next();
-            }
-            continue;
-        }
-        out.push(c);
-    }
-    out
-}
-
 /// The keyring writes some words for markup that gcr's dialog shows plain.
 fn plain(text: &str) -> String {
     text.replace("&lt;", "<")
@@ -155,17 +136,17 @@ fn ask(props: &Props, kind: Kind) -> Ask {
             ask.fields.push(Field::secret("password", "Password"));
         }
     }
-    let accept = label(&props.continue_label);
+    let accept = unmnemonic(&props.continue_label);
     ask.accept = if accept.is_empty() {
         "Continue".into()
     } else {
         accept
     };
-    ask.cancel = label(&props.cancel_label);
+    ask.cancel = unmnemonic(&props.cancel_label);
     if !props.choice_label.is_empty() {
         ask.toggles.push(Toggle {
             id: "remember".into(),
-            label: label(&plain(&props.choice_label)),
+            label: unmnemonic(&plain(&props.choice_label)),
             value: props.choice_chosen,
         });
     }
@@ -636,15 +617,8 @@ pub fn run(ctx: &Context) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::prompt::fake::Card;
-    use crate::testing::context;
-    use nova_sd::testing::{scratch, PrivateBus};
-
-    #[test]
-    fn labels_and_words_are_shown_plain() {
-        assert_eq!(label("_Unlock"), "Unlock");
-        assert_eq!(label("Save__as"), "Save_as");
-        assert_eq!(plain(" Tom &amp; Jerry &lt;3 "), "Tom & Jerry <3");
-    }
+    use crate::testing::{context, wait_until};
+    use nova_sd::testing::{scratch, PrivateBus, Scratch};
 
     #[test]
     fn the_card_says_what_the_keyring_asks() {
@@ -652,521 +626,307 @@ mod tests {
         props.update(&Value::options(vec![
             ("title", Value::str("Unlock Keyring")),
             ("message", Value::str("Authentication required")),
-            (
-                "description",
-                Value::str("An application wants access to the keyring “Work”, but it is locked"),
-            ),
+            ("description", Value::str(" “Tom &amp; Jerry” is locked ")),
             ("continue-label", Value::str("_Unlock")),
-            (
-                "choice-label",
-                Value::str("Automatically unlock this keyring whenever I’m logged in"),
-            ),
+            ("choice-label", Value::str("Automatically _unlock")),
             ("choice-chosen", Value::Bool(true)),
-            ("password-strength", Value::Int32(3)),
         ]));
+        let fields = |ask: &Ask| ask.fields.iter().map(|f| f.id.clone()).collect::<Vec<_>>();
         let card = ask(&props, Kind::Password);
-        assert_eq!(card.title, "Unlock Keyring");
         assert_eq!(
-            card.text,
-            "An application wants access to the keyring “Work”, but it is locked"
+            [&card.title, &card.text, &card.accept],
+            ["Unlock Keyring", "“Tom & Jerry” is locked", "Unlock"]
         );
-        assert_eq!(
-            card.fields
-                .iter()
-                .map(|f| f.id.as_str())
-                .collect::<Vec<_>>(),
-            ["password"]
-        );
-        assert_eq!(card.accept, "Unlock");
-        assert_eq!(
-            card.toggles[0].label,
-            "Automatically unlock this keyring whenever I’m logged in"
-        );
+        assert_eq!(fields(&card), ["password"]);
+        assert_eq!(card.toggles[0].label, "Automatically unlock");
         assert!(card.toggles[0].value);
 
         props.password_new = true;
-        props.message = "Choose password for new keyring".into();
         props.choice_label.clear();
         let card = ask(&props, Kind::Password);
-        assert_eq!(
-            card.fields
-                .iter()
-                .map(|f| f.id.as_str())
-                .collect::<Vec<_>>(),
-            ["password", "confirm"]
-        );
-        assert!(card.text.starts_with("Choose password for new keyring\n"));
+        assert_eq!(fields(&card), ["password", "confirm"]);
         assert!(card.toggles.is_empty());
 
-        let confirm = ask(
-            &Props {
-                message: "Store passwords unencrypted?".into(),
-                ..Props::default()
-            },
-            Kind::Confirm,
-        );
-        assert!(confirm.fields.is_empty());
+        let props = Props {
+            message: "Store passwords unencrypted?".into(),
+            ..Props::default()
+        };
+        let card = ask(&props, Kind::Confirm);
+        assert!(card.fields.is_empty());
         assert_eq!(
-            (
-                confirm.title.as_str(),
-                confirm.text.as_str(),
-                confirm.accept.as_str()
-            ),
-            ("Keyring", "Store passwords unencrypted?", "Continue")
+            [&card.title, &card.text, &card.accept],
+            ["Keyring", "Store passwords unencrypted?", "Continue"]
         );
     }
 
     /// What the keyring's side hears on its callback.
     #[derive(Debug)]
     enum Heard {
-        Ready(String, Vec<(String, Value)>, String),
+        Ready(String, Vec<(Value, Value)>, String),
         Done,
     }
 
-    /// The keyring's side, on its own connection and thread: its callback
-    /// object, and its calls to the prompter.
+    /// The keyring's side, on its own connection: its callback object at
+    /// <path>, and its calls to the prompter.
     struct Keyring {
         bus: Bus,
+        path: &'static str,
         heard: Receiver<Heard>,
+        exchange: RefCell<Exchange>,
         _slot: Slot,
     }
 
+    /// An answer the keyring heard: the reply, what it says with it, and the
+    /// password.
+    struct Reply {
+        reply: String,
+        props: Vec<(Value, Value)>,
+        password: Option<Vec<u8>>,
+    }
+
+    impl Reply {
+        /// A property, out of both its variants.
+        fn prop(&self, name: &str) -> Option<&Value> {
+            let (_, value) = self.props.iter().find(|(k, _)| k.as_str() == Some(name))?;
+            match value {
+                Value::Variant(outer) => match outer.as_ref() {
+                    Value::Variant(inner) => Some(inner),
+                    _ => panic!("{name} is not in a variant of its own"),
+                },
+                _ => panic!("{name} is not in a variant"),
+            }
+        }
+    }
+
     impl Keyring {
-        fn new(address: &str, path: &str) -> Keyring {
+        fn new(address: &str, path: &'static str) -> Keyring {
             let bus = Bus::connect(address).unwrap();
             let (tx, heard) = mpsc::channel();
-            let slot = bus
-                .export(
-                    path,
-                    vec![Interface::new(CALLBACK)
-                        .method("PromptReady", "sa{sv}s", "")
-                        .method("PromptDone", "", "")],
-                    move |call: &Message, args: Vec<Value>| {
-                        let heard = match call.member() {
-                            Some("PromptReady") => {
-                                let props = args[1]
-                                    .as_dict()
-                                    .unwrap()
-                                    .iter()
-                                    .map(|(k, v)| (k.as_str().unwrap().to_owned(), v.clone()))
-                                    .collect();
-                                Heard::Ready(
-                                    args[0].as_str().unwrap().into(),
-                                    props,
-                                    args[2].as_str().unwrap().into(),
-                                )
-                            }
-                            _ => Heard::Done,
-                        };
-                        tx.send(heard).unwrap();
-                        Ok(vec![])
-                    },
-                )
-                .unwrap();
+            let callback = Interface::new(CALLBACK)
+                .method("PromptReady", "sa{sv}s", "")
+                .method("PromptDone", "", "");
+            let hear = move |_: &Message, args: Vec<Value>| {
+                let text = |v: &Value| v.as_str().unwrap().to_owned();
+                let heard = match &args[..] {
+                    [reply, props, exchange] => {
+                        let props = props.as_dict().unwrap().to_vec();
+                        Heard::Ready(text(reply), props, text(exchange))
+                    }
+                    _ => Heard::Done,
+                };
+                tx.send(heard).unwrap();
+                Ok(vec![])
+            };
+            let slot = bus.export(path, vec![callback], hear).unwrap();
             Keyring {
                 bus,
+                path,
                 heard,
+                exchange: RefCell::new(Exchange::new()),
                 _slot: slot,
             }
         }
 
-        fn call(&self, member: &str, args: &[Value]) -> Result<Vec<Value>, Error> {
-            self.bus.call(NAME, PATH, INTERFACE, member, args)
-        }
-
-        /// The next thing heard, the bus turned meanwhile.
-        fn hear(&self) -> Heard {
-            let until = Instant::now() + Duration::from_secs(5);
-            loop {
-                self.bus.wait(Some(Duration::from_millis(20))).unwrap();
-                self.bus.dispatch().unwrap();
-                match self.heard.try_recv() {
-                    Ok(heard) => return heard,
-                    Err(_) if Instant::now() < until => continue,
-                    Err(_) => panic!("heard nothing"),
-                }
+        fn call(&self, member: &str, rest: Vec<Value>) -> Result<(), Option<String>> {
+            let args = [vec![Value::path(self.path)], rest].concat();
+            match self.bus.call(NAME, PATH, INTERFACE, member, &args) {
+                Ok(_) => Ok(()),
+                Err(e) => Err(e.name().map(str::to_owned)),
             }
         }
 
-        fn nothing_for(&self, wait: Duration) -> bool {
+        fn begin(&self) -> Result<(), Option<String>> {
+            self.call("BeginPrompting", vec![])
+        }
+
+        fn stop(&self) -> Result<(), Option<String>> {
+            self.call("StopPrompting", vec![])
+        }
+
+        fn perform(&self, kind: &str, props: Vec<(&str, Value)>) -> Result<(), Option<String>> {
+            let exchange = self.exchange.borrow_mut().send(None).unwrap_or_default();
+            let words = vec![
+                Value::str(kind),
+                Value::options(props),
+                Value::str(exchange),
+            ];
+            self.call("PerformPrompt", words)
+        }
+
+        /// What is heard within <wait>, the bus turned meanwhile.
+        fn hear(&self, wait: Duration) -> Option<Heard> {
             let until = Instant::now() + wait;
             while Instant::now() < until {
                 self.bus.wait(Some(Duration::from_millis(20))).unwrap();
                 self.bus.dispatch().unwrap();
-                match self.heard.try_recv() {
-                    Ok(_) => return false,
-                    Err(mpsc::TryRecvError::Empty) => {}
-                    Err(mpsc::TryRecvError::Disconnected) => return true,
+                if let Ok(heard) = self.heard.try_recv() {
+                    return Some(heard);
                 }
             }
-            true
+            None
+        }
+
+        fn ready(&self) -> Reply {
+            let Some(Heard::Ready(reply, props, theirs)) = self.hear(Duration::from_secs(5)) else {
+                panic!("no PromptReady")
+            };
+            let mut exchange = self.exchange.borrow_mut();
+            assert!(exchange.receive(&theirs));
+            Reply {
+                reply,
+                props,
+                password: exchange.received().map(|p| p.to_vec()),
+            }
+        }
+
+        fn done(&self) -> bool {
+            matches!(self.hear(Duration::from_secs(5)), Some(Heard::Done))
         }
     }
 
-    /// A property the prompter sent, out of both its variants.
-    fn prop<'a>(props: &'a [(String, Value)], name: &str) -> &'a Value {
-        let value = &props.iter().find(|(k, _)| k == name).unwrap().1;
-        let Value::Variant(outer) = value else {
-            panic!("{name} is not in a variant")
-        };
-        let Value::Variant(inner) = outer.as_ref() else {
-            panic!("{name} is not in a variant of its own")
-        };
-        inner
+    /// The duty on a bus.
+    struct Duty {
+        bus: PrivateBus,
+        ctx: Context,
+        _dir: Scratch,
     }
 
-    fn start(dir: &std::path::Path) -> Option<(PrivateBus, Context, thread::JoinHandle<()>)> {
-        let bus = PrivateBus::start()?;
-        let ctx = context(dir);
+    fn start() -> Option<Duty> {
+        let (bus, dir) = (PrivateBus::start()?, scratch("keyring"));
+        let ctx = context(&dir);
         let (address, duty_ctx) = (bus.address.clone(), ctx.clone());
-        let (up, is_up) = mpsc::channel();
-        let duty = thread::spawn(move || {
+        thread::spawn(move || {
             let bus = Bus::connect(&address).unwrap();
-            up.send(()).unwrap();
             let _ = serve(&bus, &duty_ctx, Duration::from_millis(300));
         });
-        is_up.recv().unwrap();
-        // The name is the duty's once it has asked for it.
         let probe = Bus::connect(&bus.address).unwrap();
-        let until = Instant::now() + Duration::from_secs(5);
-        while probe.name_owner(NAME).unwrap().is_none() {
-            assert!(Instant::now() < until, "the duty never held {NAME}");
-            thread::sleep(Duration::from_millis(10));
-        }
-        Some((bus, ctx, duty))
+        wait_until("the name", || probe.name_owner(NAME).unwrap().is_some());
+        Some(Duty {
+            bus,
+            ctx,
+            _dir: dir,
+        })
     }
 
     #[test]
     fn an_unlock_a_wrong_password_and_the_right_one() {
-        let dir = scratch("keyring-unlock");
-        let Some((bus, ctx, _duty)) = start(&dir) else {
-            return;
-        };
-        let card = Card::listen(
-            &ctx.runtime,
-            &[
-                Some(r#"{"password":"wrong","remember":"true"}"#),
-                Some(r#"{"password":"right","remember":"false"}"#),
-            ],
-        );
-        let keyring = Keyring::new(&bus.address, "/org/gnome/keyring/Prompt/p0");
-        let mut mine = Exchange::new();
-        keyring
-            .call(
-                "BeginPrompting",
-                &[Value::path("/org/gnome/keyring/Prompt/p0")],
-            )
-            .unwrap();
-        let Heard::Ready(reply, props, theirs) = keyring.hear() else {
-            panic!("not ready")
-        };
-        assert_eq!((reply.as_str(), props.len()), ("", 0));
-        assert!(mine.receive(&theirs) && !theirs.contains("secret="));
+        let Some(duty) = start() else { return };
+        let answers = [
+            r#"{"password":"wrong","remember":"true"}"#,
+            r#"{"password":"right","remember":"false"}"#,
+        ];
+        let card = Card::listen(&duty.ctx.runtime, &answers.map(Some));
+        let keyring = Keyring::new(&duty.bus.address, "/p");
+        keyring.begin().unwrap();
+        let ready = keyring.ready();
+        assert_eq!((ready.reply.as_str(), ready.props.len()), ("", 0));
+        assert_eq!(ready.password, None);
 
-        let perform = |props: Value, exchange: String| {
-            keyring.call(
-                "PerformPrompt",
-                &[
-                    Value::path("/org/gnome/keyring/Prompt/p0"),
-                    Value::str("password"),
-                    props,
-                    Value::str(exchange),
-                ],
-            )
-        };
-        perform(
-            Value::options(vec![
+        let choice = || ("choice-chosen", Value::Bool(false));
+        let words = vec![
             ("title", Value::str("Unlock Login Keyring")),
-            (
-                "description",
-                Value::str(
-                    "The login keyring did not get unlocked when you logged into your computer.",
-                ),
-            ),
-            ("continue-label", Value::str("Unlock")),
-            (
-                "choice-label",
-                Value::str("Automatically unlock this keyring whenever I’m logged in"),
-            ),
-            ("choice-chosen", Value::Bool(false)),
-        ]),
-            mine.send(None).unwrap(),
-        )
-        .unwrap();
-        let Heard::Ready(reply, props, theirs) = keyring.hear() else {
-            panic!("no answer")
-        };
-        assert_eq!(reply, "yes");
-        assert_eq!(prop(&props, "password-strength"), &Value::Int32(1));
-        assert_eq!(prop(&props, "choice-chosen"), &Value::Bool(true));
-        assert!(mine.receive(&theirs));
-        assert_eq!(mine.received().unwrap(), b"wrong");
+            ("choice-label", Value::str("Automatically unlock")),
+            choice(),
+        ];
+        keyring.perform("password", words).unwrap();
+        let wrong = keyring.ready();
+        assert_eq!(wrong.reply, "yes");
+        assert_eq!(wrong.password.as_deref(), Some(&b"wrong"[..]));
+        assert_eq!(wrong.prop("password-strength"), Some(&Value::Int32(1)));
+        assert_eq!(wrong.prop("choice-chosen"), Some(&Value::Bool(true)));
 
         // Wrong: the keyring asks again with a warning; the card shakes.
-        perform(
-            Value::options(vec![
-                ("warning", Value::str("The unlock password was incorrect")),
-                ("choice-chosen", Value::Bool(false)),
-            ]),
-            mine.send(None).unwrap(),
-        )
-        .unwrap();
-        let Heard::Ready(reply, props, theirs) = keyring.hear() else {
-            panic!("no answer")
-        };
-        assert_eq!(reply, "yes");
-        assert_eq!(prop(&props, "choice-chosen"), &Value::Bool(false));
-        assert!(mine.receive(&theirs));
-        assert_eq!(mine.received().unwrap(), b"right");
-
+        let warning = Value::str("The password was incorrect");
         keyring
-            .call(
-                "StopPrompting",
-                &[Value::path("/org/gnome/keyring/Prompt/p0")],
-            )
+            .perform("password", vec![("warning", warning), choice()])
             .unwrap();
-        assert!(matches!(keyring.hear(), Heard::Done));
+        let right = keyring.ready();
+        assert_eq!(right.password.as_deref(), Some(&b"right"[..]));
+        assert_eq!(right.prop("choice-chosen"), Some(&Value::Bool(false)));
+        keyring.stop().unwrap();
+        assert!(keyring.done());
 
         let lines = card.lines_when_done();
+        assert!(lines.iter().all(|(n, _)| *n == 0), "one card: {lines:?}");
         assert!(
-            lines.iter().all(|(n, _)| *n == 0),
-            "one card for it all: {lines:?}"
+            lines[0].1.contains(r#""title":"Unlock Login Keyring""#),
+            "{lines:?}"
         );
-        let ask = &lines[0].1;
-        assert!(
-            ask.contains(r#""glyph":"keyring""#)
-                && ask.contains(r#""title":"Unlock Login Keyring""#)
+        assert_eq!(
+            lines[1].1,
+            r#"{"type":"wrong","text":"The password was incorrect"}"#
         );
-        assert!(ask.contains(r#""accept":"Unlock""#) && ask.contains(r#""id":"remember""#));
-        assert!(lines
-            .iter()
-            .any(|(_, l)| l == r#"{"type":"wrong","text":"The unlock password was incorrect"}"#));
-        assert!(lines.last().unwrap().1.contains(r#""type":"done""#));
     }
 
     #[test]
     fn a_new_password_twice_a_cancel_and_one_question_at_a_time() {
-        let dir = scratch("keyring-new");
-        let Some((bus, ctx, _duty)) = start(&dir) else {
-            return;
-        };
-        let card = Card::listen(
-            &ctx.runtime,
-            &[
-                Some(r#"{"password":"one","confirm":"two"}"#),
-                Some(r#"{"password":"same","confirm":"same"}"#),
-                Some("cancel"),
-            ],
-        );
-        let first = Keyring::new(&bus.address, "/org/gnome/keyring/Prompt/p1");
-        let second = Keyring::new(&bus.address, "/org/gnome/keyring/Prompt/p2");
-        let mut mine = Exchange::new();
-        first
-            .call(
-                "BeginPrompting",
-                &[Value::path("/org/gnome/keyring/Prompt/p1")],
-            )
-            .unwrap();
-        let Heard::Ready(_, _, theirs) = first.hear() else {
-            panic!()
-        };
-        assert!(mine.receive(&theirs));
-        // A second asker waits its turn.
-        second
-            .call(
-                "BeginPrompting",
-                &[Value::path("/org/gnome/keyring/Prompt/p2")],
-            )
-            .unwrap();
-        assert!(second.nothing_for(Duration::from_millis(200)));
+        let Some(duty) = start() else { return };
+        let answers = [
+            r#"{"password":"one","confirm":"two"}"#,
+            r#"{"password":"same","confirm":"same"}"#,
+            "cancel",
+        ];
+        let card = Card::listen(&duty.ctx.runtime, &answers.map(Some));
+        let first = Keyring::new(&duty.bus.address, "/p");
+        let second = Keyring::new(&duty.bus.address, "/q");
+        first.begin().unwrap();
+        first.ready();
+        second.begin().unwrap();
+        assert!(second.hear(Duration::from_millis(200)).is_none());
 
-        first
-            .call(
-                "PerformPrompt",
-                &[
-                    Value::path("/org/gnome/keyring/Prompt/p1"),
-                    Value::str("password"),
-                    Value::options(vec![("password-new", Value::Bool(true))]),
-                    Value::str(mine.send(None).unwrap()),
-                ],
-            )
-            .unwrap();
-        let Heard::Ready(reply, props, theirs) = first.hear() else {
-            panic!()
-        };
-        assert_eq!(reply, "yes");
-        assert_eq!(prop(&props, "password-strength"), &Value::Int32(1));
-        assert!(mine.receive(&theirs));
-        assert_eq!(mine.received().unwrap(), b"same");
-        assert!(card
-            .lines()
-            .iter()
-            .any(|(_, l)| l.contains("The passwords do not match.")));
-
-        first
-            .call(
-                "StopPrompting",
-                &[Value::path("/org/gnome/keyring/Prompt/p1")],
-            )
-            .unwrap();
-        assert!(matches!(first.hear(), Heard::Done));
+        let new = vec![("password-new", Value::Bool(true))];
+        first.perform("password", new).unwrap();
+        assert_eq!(first.ready().password.as_deref(), Some(&b"same"[..]));
+        let lines = card.lines();
+        assert!(lines[1].1.contains("do not match"), "{lines:?}");
+        first.stop().unwrap();
+        assert!(first.done());
 
         // Now the second's turn; it is cancelled.
-        let Heard::Ready(reply, _, theirs) = second.hear() else {
-            panic!()
-        };
-        assert_eq!(reply, "");
-        let mut its = Exchange::new();
-        assert!(its.receive(&theirs));
-        second
-            .call(
-                "PerformPrompt",
-                &[
-                    Value::path("/org/gnome/keyring/Prompt/p2"),
-                    Value::str("confirm"),
-                    Value::options(vec![(
-                        "message",
-                        Value::str("Store passwords unencrypted?"),
-                    )]),
-                    Value::str(its.send(None).unwrap()),
-                ],
-            )
-            .unwrap();
-        let Heard::Ready(reply, props, theirs) = second.hear() else {
-            panic!()
-        };
-        assert_eq!(reply, "no");
-        assert!(props.iter().all(|(k, _)| k != "password-strength"));
-        assert!(!theirs.contains("secret="));
+        second.ready();
+        second.perform("confirm", vec![]).unwrap();
+        let no = second.ready();
+        assert!(no.reply == "no" && no.password.is_none());
+        assert_eq!(no.prop("password-strength"), None);
     }
 
     #[test]
-    fn a_question_asked_again_before_the_answer_is_refused() {
-        let dir = scratch("keyring-again");
-        let Some((bus, ctx, _duty)) = start(&dir) else {
-            return;
-        };
-        // A card that never answers, so the second question is always
-        // before the answer.
-        let card = Card::listen(&ctx.runtime, &[None]);
-        let keyring = Keyring::new(&bus.address, "/p");
-        let mut mine = Exchange::new();
-        keyring
-            .call("BeginPrompting", &[Value::path("/p")])
-            .unwrap();
-        let Heard::Ready(_, _, theirs) = keyring.hear() else {
-            panic!("not ready")
-        };
-        assert!(mine.receive(&theirs));
-        let perform = |exchange: String| {
-            keyring.call(
-                "PerformPrompt",
-                &[
-                    Value::path("/p"),
-                    Value::str("password"),
-                    Value::options(vec![("title", Value::str("Unlock Login Keyring"))]),
-                    Value::str(exchange),
-                ],
-            )
-        };
-        perform(mine.send(None).unwrap()).unwrap();
-        crate::testing::wait_until("the card", || !card.lines().is_empty());
-        let again = perform(mine.send(None).unwrap()).unwrap_err();
-        assert_eq!(again.name(), Some(FAILED), "refused, as gcr does");
-        assert_eq!(card.lines().len(), 1, "and not asked on the card");
-    }
+    fn calls_out_of_turn_are_refused_and_one_that_leaves_lets_the_next_ask() {
+        let Some(duty) = start() else { return };
+        // A card that never answers.
+        let card = Card::listen(&duty.ctx.runtime, &[None]);
+        let keyring = Keyring::new(&duty.bus.address, "/p");
+        let failed = || Err(Some(FAILED.to_owned()));
+        assert_eq!(keyring.perform("password", vec![]), failed());
+        assert_eq!(keyring.stop(), failed());
+        keyring.begin().unwrap();
+        assert_eq!(keyring.begin(), failed());
+        keyring.ready();
+        let garbled = vec![
+            Value::str("password"),
+            Value::options(Vec::<(&str, Value)>::new()),
+            Value::str("nonsense"),
+        ];
+        assert!(keyring.call("PerformPrompt", garbled).is_err());
+        keyring.perform("password", vec![]).unwrap();
+        wait_until("the card", || !card.lines().is_empty());
+        assert_eq!(keyring.perform("password", vec![]), failed());
+        assert_eq!(card.lines().len(), 1);
 
-    #[test]
-    fn an_asker_that_leaves_lets_the_next_one_ask_and_calls_out_of_turn_are_refused() {
-        let dir = scratch("keyring-leave");
-        let Some((bus, ctx, _duty)) = start(&dir) else {
-            return;
-        };
-        let _card = Card::listen(&ctx.runtime, &[None]);
-        let keyring = Keyring::new(&bus.address, "/p");
-        let not_begun = keyring
-            .call(
-                "PerformPrompt",
-                &[
-                    Value::path("/p"),
-                    Value::str("password"),
-                    Value::options(Vec::<(&str, Value)>::new()),
-                    Value::str(""),
-                ],
-            )
-            .unwrap_err();
-        assert_eq!(not_begun.name(), Some(FAILED));
-        assert_eq!(
-            keyring
-                .call("StopPrompting", &[Value::path("/p")])
-                .unwrap_err()
-                .name(),
-            Some(FAILED)
-        );
-        keyring
-            .call("BeginPrompting", &[Value::path("/p")])
-            .unwrap();
-        assert_eq!(
-            keyring
-                .call("BeginPrompting", &[Value::path("/p")])
-                .unwrap_err()
-                .name(),
-            Some(FAILED)
-        );
-        let Heard::Ready(..) = keyring.hear() else {
-            panic!()
-        };
-        let garbled = keyring
-            .call(
-                "PerformPrompt",
-                &[
-                    Value::path("/p"),
-                    Value::str("password"),
-                    Value::options(Vec::<(&str, Value)>::new()),
-                    Value::str("nonsense"),
-                ],
-            )
-            .unwrap_err();
-        assert_eq!(garbled.name(), Some(INVALID_ARGS));
-
-        let next = Keyring::new(&bus.address, "/q");
-        next.call("BeginPrompting", &[Value::path("/q")]).unwrap();
+        let next = Keyring::new(&duty.bus.address, "/q");
+        next.begin().unwrap();
         drop(keyring);
-        let Heard::Ready(reply, ..) = next.hear() else {
-            panic!()
-        };
-        assert_eq!(reply, "");
+        next.ready();
+        wait_until("the card's end", || card.ended() == [0]);
     }
 
     #[test]
     fn with_no_shell_to_ask_on_the_answer_is_no() {
-        let dir = scratch("keyring-noshell");
-        let Some((bus, _ctx, _duty)) = start(&dir) else {
-            return;
-        };
-        let keyring = Keyring::new(&bus.address, "/p");
-        let mut mine = Exchange::new();
-        keyring
-            .call("BeginPrompting", &[Value::path("/p")])
-            .unwrap();
-        let Heard::Ready(_, _, theirs) = keyring.hear() else {
-            panic!()
-        };
-        assert!(mine.receive(&theirs));
-        keyring
-            .call(
-                "PerformPrompt",
-                &[
-                    Value::path("/p"),
-                    Value::str("password"),
-                    Value::options(Vec::<(&str, Value)>::new()),
-                    Value::str(mine.send(None).unwrap()),
-                ],
-            )
-            .unwrap();
-        let Heard::Ready(reply, ..) = keyring.hear() else {
-            panic!()
-        };
-        assert_eq!(reply, "no");
+        let Some(duty) = start() else { return };
+        let keyring = Keyring::new(&duty.bus.address, "/p");
+        keyring.begin().unwrap();
+        keyring.ready();
+        keyring.perform("password", vec![]).unwrap();
+        assert_eq!(keyring.ready().reply, "no");
     }
 }

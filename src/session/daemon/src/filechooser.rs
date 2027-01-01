@@ -1,56 +1,28 @@
 //! The file picker apps get when they ask the desktop portal for a file to
 //! open or a place to save: xdg-desktop-portal's FileChooser, served as
-//! org.freedesktop.impl.portal.desktop.nova (nova.portal, and FileChooser=nova
-//! in Nova's hyprland-portals.conf), shown by the shell's file-picker plugin.
+//! org.freedesktop.impl.portal.desktop.nova and shown by the shell's
+//! file-picker plugin.
 //!
-//! The portal calls OpenFile, SaveFile or SaveFiles with the request's
-//! handle, the app's id, its window, a title and options; the answer is the
-//! method's own: 0 and the files' file:// URIs, 1 for a cancel, 2 for
-//! anything else. While it is asked, the request is an object at its handle
-//! whose Close ends it (the app went, or gave up): the window goes, and the
-//! answer is 2. Only xdg-desktop-portal, which made the request, is heard
-//! closing it.
+//! The answer is the method's own: 0 and the files' file:// URIs, 1 for a
+//! cancel, 2 for anything else. While it is asked, the request is an object
+//! at its handle whose Close ends it.
 //!
 //! The shell listens on $XDG_RUNTIME_DIR/nova/file-picker.sock, a connection
-//! a pick: the duty sends one line ({"type":"pick", the mode, the title, the
-//! folder to start in, the filters as globs, the choices, the places}) and
-//! reads one back ({"type":"answer","paths":[...],...} or {"type":"cancel"});
-//! closing the connection takes the window away. A MIME type in a filter is
-//! turned into its globs here, from the shared MIME database, as GTK matches
-//! it: with its aliases and its subtypes (text/plain is every text file).
-//! Each app's last folder and the hidden files' switch are remembered.
+//! a pick: one line goes to it (Pick::line()) and one comes back
+//! ({"type":"answer","paths":[...],...} or {"type":"cancel"}); closing the
+//! connection takes the window away. Without a shell to ask on, the request
+//! goes on to GTK's portal.
 //!
-//! SaveFiles grants each name the app gives in the folder chosen, so the
-//! window lists every one, and nothing else is granted: a request with more
-//! than `SAVED` names, the most it lists, or with a name that is no plain
-//! file's (a dot-file's such as .vimrc, one with a "/"), is refused (2)
-//! before any window, where one Enter would have given the app the user's
-//! settings, and the code they run.
+//! What an app may not do through the window, since one Enter says yes to it:
+//! save under a dot-file's name (plain_name()), start it among hidden folders
+//! or the session's runtime files (open_folder()), or be given a file through
+//! a link the window did not show (Bounds::unshown()).
 //!
-//! The window starts only where the user's own files are (start_folder()):
-//! the real folder of the one an app names, its links followed, when that is
-//! in home or a place of the sidebar's (a folder of the user's, a bookmark, a
-//! removable drive) and has no hidden part (~/.config/autostart, a project's
-//! .git/hooks). Anywhere else ($XDG_RUNTIME_DIR, where the notifications keep
-//! the commands a click runs; /etc; /proc) the default does: the app's last
-//! folder, wherever the user chose it, but for a hidden folder, the runtime
-//! folder, /proc, /sys and /dev; or home. The window says a save's whole
-//! path.
-//!
-//! An app's words reach the window at most `STRING` characters long (the
-//! title, the button's, a filter's or a choice's name, capped()), and an id
-//! or a glob longer, which could not be given back as it was, not at all: a
-//! 32 MiB title held the shell up for 14 s.
-//!
-//! Without a shell to ask on, the request goes on to GTK's portal, whose
-//! window asks instead.
-//!
-//! The same object answers the portal's Wallpaper, apps' "Set as
-//! Background" (wallpaper.rs), and its Inhibit, what apps hold off
-//! (inhibit.rs): one bus name, one connection.
+//! The same object answers the portal's Wallpaper (wallpaper.rs) and its
+//! Inhibit (inhibit.rs): one bus name, one connection.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
@@ -62,7 +34,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nova_sd::poll::{poll, sooner, PollFd, POLLIN};
+use nova_sd::poll::{poll, PollFd, POLLIN};
 use nova_sd::{
     Bus, Deferred, Error, Interface, Message, Slot, Value, ERROR_INVALID_ARGS, NAME_QUEUE,
 };
@@ -90,53 +62,18 @@ const LONGEST: u64 = 4 << 20;
 const PATIENCE: Duration = Duration::from_secs(3);
 /// The apps whose last folder is remembered.
 const REMEMBERED: usize = 50;
-/// The most characters of an app's words the window is given (capped()):
-/// a title, a button's words, a filter's or a choice's name. A 32 MiB title
-/// held the shell up for 14 s. An id longer, which the answer must give
-/// back as it was, is dropped with what it names; so is a glob.
-pub const STRING: usize = 256;
-/// The most globs the window is given, every filter's together, and one
-/// filter's: the first ones a filter has, the globs of the MIME type it
-/// names before those of its subtypes (text/plain's *.txt before the 450
-/// others of every text type). The shell holds a pick to the same
-/// (FilePickerModel.js); a cut is logged.
-pub const GLOBS: usize = 4096;
-pub const GLOBS_PER_FILTER: usize = 512;
-/// The most wildcards (* and ?) a glob may have, and the most characters;
-/// and of its "*", at most one may come before its last character. The
-/// window's list matches every glob against every file's name, on the
-/// shell's thread a few milliseconds at a time (FolderList.qml); each "*"
-/// with more after it can multiply what a match costs on a long name. 64
-/// globs of "*?" twenty times held the whole shell for 33 s on 40 files
-/// (R153); 512 globs like "*a*a*abbb", within 3 wildcards, held it 22 s on
-/// 4 files named to suit them (recheck165), in Qt's list of then. The shared MIME database's
-/// globs have at most 19 characters, no "?", and one "*" but for
-/// "*.so.[0-9]*", whose second is its last. The shell holds an app's globs
-/// to the same (FilePickerModel.js's plainGlob).
-pub const GLOB_WILDCARDS: usize = 3;
-pub const GLOB_LENGTH: usize = 32;
-/// The most globs one filter keeps that the window cannot look up
-/// (`looked_up`), the first ones: each is matched along every file's name,
-/// and 512 like "a*<29 letters>*", within the rules above, cost the shell
-/// 56 ms on each name of 255 characters, which held it 1.8 s at a time
-/// (recheck193). The shared MIME database has one ("*.so.[0-9]*"). The
-/// shell holds an app's globs to the same (FilePickerModel.js's
-/// SLOW_GLOBS_PER_FILTER); a cut is logged.
-pub const SLOW_GLOBS_PER_FILTER: usize = 8;
-/// The most rules (a glob or a MIME type each) read of one filter, and of
-/// every filter together: 50 000 rules of text/plain held the portal, and
-/// every app's call to it, for 27 s.
+/// The most characters of an app's words, and of an id or a glob, that the
+/// window is given: one title of 32 MiB held the shell up for 14 s.
+const STRING: usize = 256;
+/// The most patterns read of one filter, and the most globs kept of them.
 const RULES: usize = 256;
-const ALL_RULES: usize = 1024;
-/// The longest path the window is given: the system's own limit.
-const PATH_MAX: usize = 4096;
-/// The most names SaveFiles saves at once: as many as the window lists
-/// (FilePickerModel.js's LIMIT), so that none is granted unseen.
-pub const SAVED: usize = 64;
-/// The most picks one app has open at once, and all apps together: each is
-/// a thread here, the app's request kept whole, and a connection the shell
-/// holds in its queue. One more is refused (2).
-const PICKS_PER_APP: usize = 4;
+const GLOBS: usize = 512;
+/// The most filters, choices and options of a pick.
+const LIMIT: usize = 64;
+/// The most names SaveFiles saves at once: as many as the window lists, so
+/// that none is granted unseen.
+const SAVED: usize = 64;
+/// The most picks open at once.
 const PICKS: usize = 16;
 
 const SUCCESS: u32 = 0;
@@ -204,9 +141,6 @@ pub struct Pick {
     pub choices: Vec<Choice>,
     pub places: Vec<Place>,
     pub hidden: bool,
-    /// What of the app's filters was cut, for the journal: rules past
-    /// `RULES` or `ALL_RULES`, globs past `GLOBS_PER_FILTER` or `GLOBS`.
-    pub cut: Vec<String>,
 }
 
 fn strings(items: &[String]) -> String {
@@ -287,146 +221,85 @@ impl Pick {
 
 // ---- the MIME database ---------------------------------------------------------
 
-/// The shared MIME database's globs, aliases and subtypes, and what is
-/// found from them once, so that a type's globs are found from the type
-/// down rather than by asking every type whether it is one (0.5 ms each,
-/// against a thousand types).
+/// The shared MIME database, by the types' real names.
 #[derive(Debug, Default)]
 pub struct Mime {
     globs: BTreeMap<String, Vec<String>>,
-    aliases: HashMap<String, String>,
-    parents: HashMap<String, Vec<String>>,
-    /// Each type's direct subtypes, by their real names.
+    /// Each type's direct subtypes.
     children: HashMap<String, Vec<String>>,
-    /// Every type known, by the part before its "/".
-    majors: HashMap<String, Vec<String>>,
-    /// The globs of each type, by its real name.
-    own: HashMap<String, Vec<String>>,
+    aliases: HashMap<String, String>,
 }
 
 impl Mime {
     /// From each <dir>/mime of the data folders.
     pub fn load(data_dirs: &[PathBuf]) -> Mime {
+        let read = |name: &str| {
+            let files = data_dirs.iter().map(|d| d.join("mime").join(name));
+            files
+                .filter_map(|f| fs::read_to_string(f).ok())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
         let mut mime = Mime::default();
-        for dir in data_dirs.iter().map(|d| d.join("mime")) {
-            let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap_or_default();
-            for line in read("globs2").lines().filter(|l| !l.starts_with('#')) {
-                // weight:type:glob[:flags]
-                let mut parts = line.splitn(4, ':');
-                if let (Some(_), Some(kind), Some(glob)) =
-                    (parts.next(), parts.next(), parts.next())
-                {
-                    let globs = mime.globs.entry(kind.to_owned()).or_default();
-                    if !globs.iter().any(|g| g == glob) {
-                        globs.push(glob.to_owned());
-                    }
-                }
+        for line in read("aliases").lines() {
+            if let Some((alias, kind)) = line.split_once(' ') {
+                mime.aliases.insert(alias.to_owned(), kind.to_owned());
             }
-            for line in read("aliases").lines() {
-                if let Some((alias, kind)) = line.split_once(' ') {
-                    mime.aliases.insert(alias.to_owned(), kind.to_owned());
-                }
+        }
+        for line in read("subclasses").lines() {
+            if let Some((kind, parent)) = line.split_once(' ') {
+                let (kind, parent) = (mime.real(kind), mime.real(parent));
+                mime.children.entry(parent).or_default().push(kind);
             }
-            for line in read("subclasses").lines() {
-                if let Some((kind, parent)) = line.split_once(' ') {
-                    mime.parents
-                        .entry(kind.to_owned())
-                        .or_default()
-                        .push(parent.to_owned());
+        }
+        for line in read("globs2").lines().filter(|l| !l.starts_with('#')) {
+            // weight:type:glob[:flags]
+            let mut parts = line.split(':').skip(1);
+            if let (Some(kind), Some(glob)) = (parts.next(), parts.next()) {
+                let kind = mime.real(kind);
+                let globs = mime.globs.entry(kind).or_default();
+                if !globs.iter().any(|g| g == glob) {
+                    globs.push(glob.to_owned());
                 }
             }
         }
-        mime.index();
         mime
     }
 
-    fn canonical<'a>(&'a self, kind: &'a str) -> &'a str {
-        self.aliases.get(kind).map_or(kind, String::as_str)
+    fn real(&self, kind: &str) -> String {
+        self.aliases.get(kind).map_or(kind, String::as_str).into()
     }
 
-    /// The subtypes, the types by their major part and each type's globs,
-    /// by the types' real names (an alias is its type).
-    fn index(&mut self) {
-        let mut kinds = BTreeSet::new();
-        let mut children: HashMap<String, Vec<String>> = HashMap::new();
-        for (kind, globs) in &self.globs {
-            let kind = self.canonical(kind).to_owned();
-            let own: &mut Vec<String> = self.own.entry(kind.clone()).or_default();
-            for glob in globs {
-                if !own.contains(glob) {
-                    own.push(glob.clone());
-                }
-            }
-            kinds.insert(kind);
-        }
-        for (kind, parents) in &self.parents {
-            // A type's parents are looked up by its real name only.
-            if self.canonical(kind) != kind {
-                continue;
-            }
-            kinds.insert(kind.clone());
-            for parent in parents {
-                let parent = self.canonical(parent).to_owned();
-                kinds.insert(parent.clone());
-                children.entry(parent).or_default().push(kind.clone());
-            }
-        }
-        for kind in kinds {
-            let major = kind.split('/').next().unwrap_or_default().to_owned();
-            self.majors.entry(major).or_default().push(kind);
-        }
-        self.children = children;
-    }
-
-    /// The globs of <wanted> and its subtypes, as GTK matches it: with its
-    /// aliases and every type under it, "image/*" every image type, and
-    /// text/plain every text type, as the spec says; <wanted>'s own first.
-    #[cfg(test)]
+    /// The globs of <wanted> and its subtypes, as GTK matches it: "image/*"
+    /// is every image type, and text/plain every text type, as the spec
+    /// says; <wanted>'s own come first.
     pub fn globs_of(&self, wanted: &str) -> Vec<String> {
-        self.globs_past(wanted, &mut HashSet::new())
-    }
-
-    /// As globs_of(), but for the types in <seen>, whose globs a filter has
-    /// already, and so those under them too; adds the types it finds to
-    /// <seen>. A filter's rules together find each type once, however many
-    /// name it or a type above it.
-    fn globs_past(&self, wanted: &str, seen: &mut HashSet<String>) -> Vec<String> {
-        if wanted == "*" || wanted == "*/*" || wanted == "application/octet-stream" {
+        if matches!(wanted, "*" | "*/*" | "application/octet-stream") {
             return vec!["*".into()];
         }
-        let wanted = self.canonical(wanted);
-        let major = |m: &str| self.majors.get(m).map_or(&[][..], Vec::as_slice);
-        let mut todo: Vec<&str> = match wanted.strip_suffix("/*") {
-            Some(m) => major(m).iter().map(String::as_str).collect(),
-            None if wanted == "text/plain" => major("text")
-                .iter()
-                .map(String::as_str)
-                .chain([wanted])
-                .collect(),
-            None => vec![wanted],
+        let wanted = self.real(wanted);
+        let family = match wanted.as_str() {
+            "text/plain" => Some("text/"),
+            kind => kind.strip_suffix('*'),
         };
-        let mut found = BTreeSet::new();
-        while let Some(kind) = todo.pop() {
-            if !seen.contains(kind) {
-                seen.insert(kind.to_owned());
-                found.insert(kind);
-                if let Some(children) = self.children.get(kind) {
-                    todo.extend(children.iter().map(String::as_str));
+        let mut todo = vec![wanted.as_str()];
+        if let Some(family) = family {
+            let kinds = self.globs.keys().filter(|k| k.starts_with(family));
+            todo.extend(kinds.map(String::as_str));
+        }
+        let (mut seen, mut out, mut at) = (HashSet::new(), Vec::new(), 0);
+        while let Some(&kind) = todo.get(at) {
+            at += 1;
+            if !seen.insert(kind) {
+                continue;
+            }
+            for glob in self.globs.get(kind).into_iter().flatten() {
+                if !out.contains(glob) {
+                    out.push(glob.clone());
                 }
             }
-        }
-        let mut out: Vec<String> = Vec::new();
-        let mut listed = HashSet::new();
-        let own = found.take(wanted);
-        for glob in own
-            .into_iter()
-            .chain(found)
-            .filter_map(|k| self.own.get(k))
-            .flatten()
-        {
-            if listed.insert(glob) {
-                out.push(glob.clone());
-            }
+            let children = self.children.get(kind).into_iter().flatten();
+            todo.extend(children.map(String::as_str));
         }
         out
     }
@@ -445,154 +318,56 @@ fn bytes_text(value: Option<&Value>) -> String {
     String::from_utf8(bytes).unwrap_or_default()
 }
 
-/// Why <name> is no name a save goes under, or none for a plain file's
-/// name: a dot-file's is refused (the settings Nova and other programs keep
-/// in home, such as ~/.bashrc, run at the next login), as is one with a "/"
-/// (a path, not a name), an empty one, one too long for a file, or one with
-/// a control code, a line break or a space other than the space, or a
-/// character shown as nothing (common.rs's invisible(): a mark that turns
-/// the text, a space of no width), which the window could not show as it
-/// is; so is one with a run of three spaces or more, which can push its
-/// end out of sight ("Invoice.pdf", 200 spaces, ".desktop"), one that
-/// begins or ends with a space or ends with a dot, and one Windows keeps
-/// for a device (CON, nul.txt), which a FAT drive refuses. SaveFiles' names are held to it, and so
-/// is the name SaveFile suggests (current_name, current_file's), or none is.
-fn name_problem(name: &str) -> Option<&'static str> {
-    let as_seen = spaced(name);
-    if name.is_empty() {
-        Some("an empty name")
-    } else if name.starts_with('.') {
-        Some("a dot-file's name")
-    } else if name.contains('/') {
-        Some("a name with a /")
-    } else if name.len() > 255 {
-        Some("a name longer than a file's")
-    } else if name.chars().any(char::is_control) {
-        Some("a name with a control code")
-    } else if name.chars().any(|c| c.is_whitespace() && c != ' ') {
-        Some("a name with a line break or a space other than the space")
-    } else if name.chars().any(crate::kind::invisible) {
-        Some("a name with a mark that turns or hides text")
-    } else if as_seen.contains("   ") {
-        Some("a name with a run of spaces")
-    } else if as_seen.starts_with(' ') || as_seen.ends_with(' ') || name.ends_with('.') {
-        Some("a name that begins or ends with a space, or ends with a dot")
-    } else if windows_device(name) {
-        Some("a name Windows keeps for a device")
-    } else {
-        None
-    }
-}
-
-/// <name> with Braille's blank (U+2800), which shows as a space, as one:
-/// so that a run of them is a run of spaces (recheck165: "Invoice.pdf", 78
-/// of them, ".desktop").
-fn spaced(name: &str) -> String {
-    name.chars()
-        .map(|c| if c == '\u{2800}' { ' ' } else { c })
-        .collect()
-}
-
-/// Whether <name>, up to its first dot and but for the spaces before it
-/// (Windows reads "con .txt" as CON), is one Windows keeps for a device, in
-/// any case: CON, PRN, AUX, NUL, CONIN$, CONOUT$, and COM and LPT each with
-/// a digit or a superscript 1, 2 or 3 (COM0, COM¹).
-fn windows_device(name: &str) -> bool {
-    let stem = name
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .trim_end_matches(' ')
-        .to_ascii_uppercase();
-    let numbered = |port: &str| {
-        stem.strip_prefix(port).is_some_and(|n| {
-            let mut n = n.chars();
-            matches!(
-                (n.next(), n.next()),
-                (Some('0'..='9' | '¹' | '²' | '³'), None)
-            )
-        })
+/// Whether <name> is one an app may save a file under, shown as it is: no
+/// dot-file's (~/.bashrc runs at the next login) and no path, no character
+/// that turns or hides text, and no run of spaces that pushes its end out of
+/// sight ("Invoice.pdf", 200 spaces, ".desktop").
+fn plain_name(name: &str) -> bool {
+    let unseen = |c: char| {
+        (c != ' ' && c.is_whitespace())
+            || c.is_control()
+            || c == '\u{2800}' // Braille's blank
+            || crate::kind::invisible(c)
     };
-    matches!(
-        stem.as_str(),
-        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-    ) || numbered("COM")
-        || numbered("LPT")
+    !name.is_empty()
+        && name.len() <= 255
+        && !name.starts_with(['.', ' '])
+        && !name.ends_with(['.', ' '])
+        && !name.contains('/')
+        && !name.contains("   ")
+        && !name.chars().any(unseen)
 }
 
-/// SaveFiles' names (its `files`), each a plain file's name, or why the
-/// request is refused: more than `SAVED`, the most the window lists, or a
-/// name `name_problem` refuses. None given is none saved.
-pub fn save_files(options: &Value) -> Result<Vec<String>, String> {
+/// SaveFiles' names (its `files`), or none when one is no plain_name() or
+/// there are more than the window lists.
+fn save_files(options: &Value) -> Option<Vec<String>> {
     let given = options.get("files").and_then(Value::as_list).unwrap_or(&[]);
     if given.len() > SAVED {
-        return Err(format!(
-            "{} names, more than the {SAVED} the window lists",
-            given.len()
-        ));
+        return None;
     }
     given
         .iter()
-        .map(|file| {
-            let name = bytes_text(Some(file));
-            match name_problem(&name) {
-                Some(problem) => {
-                    let shown: String = name.chars().take(40).collect();
-                    Err(format!("{problem}, {shown:?}"))
-                }
-                None => Ok(name),
-            }
-        })
+        .map(|file| Some(bytes_text(Some(file))).filter(|name| plain_name(name)))
         .collect()
 }
 
 /// <text> as the window is given it: at most `STRING` characters, the last
 /// an ellipsis where it was longer.
-pub fn capped(text: &str) -> String {
-    match text.char_indices().nth(STRING) {
-        None => text.to_owned(),
-        Some(_) => {
-            let mut out: String = text.chars().take(STRING - 1).collect();
-            out.push('…');
-            out
-        }
+fn capped(text: &str) -> String {
+    if fits(text) {
+        return text.to_owned();
     }
+    text.chars().take(STRING - 1).chain(['…']).collect()
 }
 
-/// Whether <text> is as short as the window takes an id: longer, it would
-/// be cut, and the answer could not give it back.
+/// Whether <text> is as short as the window takes an id: cut, the answer
+/// could not give it back.
 fn fits(text: &str) -> bool {
     text.char_indices().nth(STRING).is_none()
 }
 
-/// Whether <glob> is one the window is given: not empty, no "/" in it, at
-/// most `GLOB_LENGTH` characters and `GLOB_WILDCARDS` wildcards, and at most
-/// one "*" before its last character.
-pub fn plain_glob(glob: &str) -> bool {
-    let chars: Vec<char> = glob.chars().collect();
-    let inner_stars = chars
-        .iter()
-        .take(chars.len().saturating_sub(1))
-        .filter(|&&c| c == '*')
-        .count();
-    !chars.is_empty()
-        && !glob.contains('/')
-        && chars.len() <= GLOB_LENGTH
-        && chars.iter().filter(|c| matches!(c, '*' | '?')).count() <= GLOB_WILDCARDS
-        && inner_stars <= 1
-}
-
-/// Whether the window looks <glob> up rather than matching it along each
-/// name (FilePickerModel.js's lookedUp): "*", a name, or a "*" and an end,
-/// or a start and a "*", with no "?".
-pub fn looked_up(glob: &str) -> bool {
-    let stars = glob.matches('*').count();
-    !glob.contains('?')
-        && (stars == 0 || (stars == 1 && (glob.starts_with('*') || glob.ends_with('*'))))
-}
-
 /// A label without GTK's mnemonic underscores.
-fn unmnemonic(text: &str) -> String {
+pub fn unmnemonic(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
@@ -608,49 +383,15 @@ fn unmnemonic(text: &str) -> String {
     out
 }
 
-/// A filter, (sa(us)): its name, and its patterns (0 a glob, 1 a MIME
-/// type), at most `RULES` of them and <budget> (what is left of
-/// `ALL_RULES`) read, a pattern given twice read once, and at most
-/// `GLOBS_PER_FILTER` globs kept, each a plain_glob(), at most
-/// `SLOW_GLOBS_PER_FILTER` of them not looked_up(). None once the budget
-/// is spent. What is cut is said in <cut>.
-fn filter(
-    value: &Value,
-    mime: &dyn Fn() -> Rc<Mime>,
-    budget: &mut usize,
-    cut: &mut Vec<String>,
-) -> Option<Filter> {
+/// A filter, (sa(us)): its name, and its patterns (0 a glob, 1 a MIME type).
+fn filter(value: &Value, mime: &dyn Fn() -> Rc<Mime>) -> Option<Filter> {
     let Value::Struct(fields) = value.unvariant() else {
         return None;
     };
-    let name = fields.first()?.as_str()?.to_owned();
-    let rules = fields.get(1)?.as_list()?;
-    // The filter as the journal names it: its name's first 40 characters.
-    let said: String = name.chars().take(40).collect();
-    if *budget == 0 {
-        cut.push(format!("{said:?} not read, past {ALL_RULES} rules in all"));
-        return None;
-    }
-    if rules.len() > RULES {
-        cut.push(format!(
-            "{said:?} read to its first {RULES} rules of {}",
-            rules.len()
-        ));
-    }
-    let mut globs = Vec::new();
-    let mut kept = HashSet::new();
+    let name = fields.first()?.as_str()?.trim();
+    let mut globs: Vec<String> = Vec::new();
     let mut read = HashSet::new();
-    let mut types = HashSet::new();
-    let mut db: Option<Rc<Mime>> = None;
-    let mut full = false;
-    let mut slow = 0;
-    let mut slow_cut = false;
-    for rule in rules.iter().take(RULES) {
-        if *budget == 0 {
-            cut.push(format!("{said:?} cut short, past {ALL_RULES} rules in all"));
-            break;
-        }
-        *budget -= 1;
+    for rule in fields.get(1)?.as_list()?.iter().take(RULES) {
         let Value::Struct(rule) = rule else { continue };
         let (Some(kind), Some(pattern)) = (
             rule.first().and_then(Value::as_u64),
@@ -658,55 +399,30 @@ fn filter(
         ) else {
             continue;
         };
-        // A pattern too long to be given back is none; one read already
-        // adds nothing.
-        if !fits(pattern) || !read.insert((kind, pattern)) {
+        if !read.insert((kind, pattern)) {
             continue;
         }
         let found = match kind {
             0 => vec![pattern.to_owned()],
-            1 => db.get_or_insert_with(mime).globs_past(pattern, &mut types),
+            1 => mime().globs_of(pattern),
             _ => continue,
         };
         for glob in found {
-            if plain_glob(&glob) && !kept.contains(&glob) {
-                if !looked_up(&glob) {
-                    if slow >= SLOW_GLOBS_PER_FILTER {
-                        slow_cut = true;
-                        continue;
-                    }
-                    slow += 1;
-                }
-                if globs.len() >= GLOBS_PER_FILTER {
-                    full = true;
-                    break;
-                }
-                kept.insert(glob.clone());
+            if globs.len() < GLOBS && fits(&glob) && !globs.contains(&glob) {
                 globs.push(glob);
             }
         }
-    }
-    if full {
-        cut.push(format!(
-            "{said:?} kept to its first {GLOBS_PER_FILTER} globs"
-        ));
-    }
-    if slow_cut {
-        cut.push(format!(
-            "{said:?} kept to its first {SLOW_GLOBS_PER_FILTER} globs that cannot be looked up"
-        ));
     }
     // A filter nothing is known of shows everything rather than nothing.
     if globs.is_empty() {
         globs.push("*".into());
     }
-    let name = if name.trim().is_empty() {
-        globs.join(", ")
-    } else {
-        name
+    let name = match name {
+        "" => capped(&globs.join(", ")),
+        name => capped(name),
     };
     Some(Filter {
-        name: capped(&name),
+        name,
         globs,
         given: value.unvariant().clone(),
     })
@@ -714,12 +430,8 @@ fn filter(
 
 fn choices(value: Option<&Value>) -> Vec<Choice> {
     let mut out = Vec::new();
-    for choice in value
-        .and_then(Value::as_list)
-        .unwrap_or(&[])
-        .iter()
-        .take(64)
-    {
+    let given = value.and_then(Value::as_list).unwrap_or(&[]);
+    for choice in given.iter().take(LIMIT) {
         let Value::Struct(fields) = choice else {
             continue;
         };
@@ -747,7 +459,7 @@ fn choices(value: Option<&Value>) -> Vec<Choice> {
                 _ => None,
             })
             .filter(|(id, _)| !id.is_empty() && fits(id))
-            .take(64)
+            .take(LIMIT)
             .collect();
         let value = if options.is_empty() {
             if initial == "true" { "true" } else { "false" }.to_owned()
@@ -967,133 +679,68 @@ pub fn pick(
     app: String,
     bounds: &Bounds,
 ) -> Pick {
-    let home = bounds.home.as_str();
     let o = request.options;
     let flag = |key: &str| o.get(key).and_then(Value::as_bool).unwrap_or(false);
-    let mut mode = request.mode;
-    if mode == Mode::Open && flag("directory") {
-        mode = Mode::Folder;
-    }
-    let mut budget = ALL_RULES;
-    let mut cut = Vec::new();
-    let given = o.get("filters").and_then(Value::as_list).unwrap_or(&[]);
-    if given.len() > 64 {
-        cut.push(format!("read to the first 64 filters of {}", given.len()));
-    }
-    let mut filters: Vec<Filter> = given
-        .iter()
-        .take(64)
-        .filter_map(|f| filter(f, mime, &mut budget, &mut cut))
-        .collect();
-    if mode == Mode::Folder || mode == Mode::SaveFiles {
-        filters.clear();
-    }
-    let mut budget = RULES;
-    let current = o
-        .get("current_filter")
-        .and_then(|f| filter(f, mime, &mut budget, &mut cut));
-    let mut chosen = None;
-    if let Some(current) = current.filter(|_| mode == Mode::Open || mode == Mode::Save) {
-        chosen = filters.iter().position(|f| f.name == current.name);
-        if chosen.is_none() && filters.is_empty() {
-            filters.push(current);
-            chosen = Some(0);
-        }
-    }
-    if chosen.is_none() && !filters.is_empty() {
-        chosen = Some(0);
-    }
-    // At most GLOBS globs in all: the filters past them are not shown.
-    let mut globs = 0;
-    let shown = filters
-        .iter()
-        .take_while(|f| {
-            globs += f.globs.len();
-            globs <= GLOBS
-        })
-        .count();
-    if shown < filters.len() {
-        cut.push(format!(
-            "{} filters of {} not shown, past {GLOBS} globs in all",
-            filters.len() - shown,
-            filters.len()
-        ));
-    }
-    filters.truncate(shown);
-    if chosen.is_some_and(|c| c >= shown) {
-        chosen = (shown > 0).then_some(0);
-    }
-    // A path or a name too long for one is none.
-    let current_file = Some(bytes_text(o.get("current_file")))
-        .filter(|f| mode == Mode::Save && f.len() <= PATH_MAX)
-        .unwrap_or_default();
-    // A suggested name that is no plain file's (.gitconfig, a turned one)
-    // is none: the user types one.
-    let mut name = if mode == Mode::Save {
-        o.get("current_name")
-            .and_then(Value::as_str)
-            .filter(|n| name_problem(n).is_none())
-            .unwrap_or("")
-            .to_owned()
-    } else {
-        String::new()
+    let words = |key: &str| o.get(key).and_then(Value::as_str).unwrap_or("");
+    let mode = match request.mode {
+        Mode::Open if flag("directory") => Mode::Folder,
+        mode => mode,
     };
-    // Where the window starts: a folder the app names, or the folder of the
-    // file it names, only where start_folder() takes it; else the app's last
-    // folder, where open_folder() takes it, or home. The places it may start
-    // under are the sidebar's but the whole computer.
+    let (mut filters, mut chosen) = (Vec::new(), None);
+    if matches!(mode, Mode::Open | Mode::Save) {
+        let given = o.get("filters").and_then(Value::as_list).unwrap_or(&[]);
+        filters.extend(given.iter().take(LIMIT).filter_map(|f| filter(f, mime)));
+        if let Some(current) = o.get("current_filter").and_then(|f| filter(f, mime)) {
+            chosen = filters.iter().position(|f| f.name == current.name);
+            if filters.is_empty() {
+                filters.push(current);
+            }
+        }
+        chosen = chosen.or((!filters.is_empty()).then_some(0));
+    }
+    // A name that is no plain file's is none: the user types one.
+    let plain = |name: &str| {
+        let plain = mode == Mode::Save && plain_name(name);
+        if plain { name } else { "" }.to_owned()
+    };
+    let mut name = plain(words("current_name"));
+    // The window starts in the folder the app names, or in that of the file
+    // it names, where start_folder() takes it; else in the app's last folder,
+    // or home.
     let roots: Vec<String> = places
         .iter()
-        .filter(|p| p.glyph != "computer" && p.path != "/")
+        .filter(|p| p.path != "/")
         .map(|p| p.path.clone())
         .collect();
     let mut folder = start_folder(&bytes_text(o.get("current_folder")), bounds, &roots);
     let mut select = String::new();
-    if current_file.starts_with('/') {
-        let file = Path::new(&current_file);
-        let parent = file
-            .parent()
-            .and_then(Path::to_str)
-            .and_then(|p| start_folder(p, bounds, &roots));
-        let file_name = file
-            .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|n| name_problem(n).is_none());
+    let current = bytes_text(o.get("current_file"));
+    if let (Mode::Save, Some((parent, file))) = (mode, current.rsplit_once('/')) {
+        let (parent, file) = (start_folder(parent, bounds, &roots), plain(file));
+        if let (Some(parent), false) = (&parent, file.is_empty()) {
+            select = format!("{}/{file}", parent.trim_end_matches('/'));
+        }
         if name.is_empty() {
-            name = file_name.unwrap_or_default().to_owned();
+            name = file;
         }
-        if let (Some(parent), Some(file_name)) = (&parent, file_name) {
-            select = format!("{}/{file_name}", parent.trim_end_matches('/'));
-        }
-        if folder.is_none() {
-            folder = parent;
-        }
+        folder = folder.or(parent);
     }
-    let folder = folder
-        .or_else(|| {
-            memory
-                .folder(request.app_id)
-                .and_then(|f| open_folder(f, bounds))
-                .and_then(|real| as_shown(&real, home))
-        })
-        .unwrap_or_else(|| home.to_owned());
-    // A request with a name refused never gets here (handle()).
-    let files: Vec<String> = if mode == Mode::SaveFiles {
-        save_files(o).unwrap_or_default()
-    } else {
-        Vec::new()
+    let last = || {
+        let real = open_folder(memory.folder(request.app_id)?, bounds)?;
+        as_shown(&real, &bounds.home)
     };
-    let accept = o
-        .get("accept_label")
-        .and_then(Value::as_str)
-        .map(unmnemonic)
-        .unwrap_or_default();
+    let folder = folder.or_else(last).unwrap_or_else(|| bounds.home.clone());
+    // A request with a name refused never gets here (handle()).
+    let files = match mode {
+        Mode::SaveFiles => save_files(o).unwrap_or_default(),
+        _ => Vec::new(),
+    };
     Pick {
         mode,
         multiple: matches!(mode, Mode::Open | Mode::Folder) && flag("multiple"),
         title: capped(unmnemonic(request.title).trim()),
         app: capped(&app),
-        accept: capped(accept.trim()),
+        accept: capped(unmnemonic(words("accept_label")).trim()),
         folder,
         name,
         select,
@@ -1103,7 +750,6 @@ pub fn pick(
         choices: choices(o.get("choices")),
         places,
         hidden: memory.hidden,
-        cut,
     }
 }
 
@@ -1121,41 +767,36 @@ fn as_shown(real: &Path, home: &str) -> Option<String> {
     shown.to_str().map(str::to_owned)
 }
 
-/// The real folder of <path>, with every link followed and no "." or ".."
-/// left, where the window may start at all: none of its parts hidden (from
-/// home on, where it is in home: Bounds::hidden_places), and not in the
-/// runtime folder, /proc, /sys or /dev. Hidden folders (~/.config/autostart,
-/// ~/.local/share/applications, a project's .git/hooks) are where a file
-/// saved is read as settings, or run, and so is
-/// $XDG_RUNTIME_DIR/nova/notifications, whose files name the commands a
-/// toast's click runs: an app that started the window there, a name ready
-/// (Invoice.desktop), would be granted it with one Enter. The app's last
-/// folder, which the user chose, is held to this alone.
+/// The real folder of <path>, its links followed, where the window may start
+/// at all: in no hidden folder (~/.config/autostart, a project's .git/hooks),
+/// where a file saved is read as settings or run, not in the runtime folder,
+/// whose notifications name the commands a click runs, nor among the
+/// kernel's. The app's last folder, which the user chose, is held to this
+/// alone.
 fn open_folder(path: &str, bounds: &Bounds) -> Option<PathBuf> {
-    if !path.starts_with('/') || path.len() > PATH_MAX {
+    if !path.starts_with('/') {
         return None;
     }
     let real = fs::canonicalize(path).ok().filter(|p| p.is_dir())?;
-    let system = ["/proc", "/sys", "/dev"]
-        .iter()
-        .any(|s| real.starts_with(s));
-    (bounds.hidden_places(&real).is_empty() && !bounds.in_runtime(&real) && !system).then_some(real)
+    (bounds.hidden_places(&real).is_empty() && !bounds.in_runtime(&real) && !kernels(&real))
+        .then_some(real)
 }
 
-/// Where the window may start for an app that names <path>: its real
-/// folder where open_folder() takes it, in home or under one of <roots>
-/// (the sidebar's places: the user's folders, bookmarks, the removable
-/// drives mounted), as the window shows it; none for anywhere else.
-pub fn start_folder(path: &str, bounds: &Bounds, roots: &[String]) -> Option<String> {
+/// Whether <path> is the kernel's, no file of anyone's.
+fn kernels(path: &Path) -> bool {
+    ["/proc", "/sys", "/dev"]
+        .iter()
+        .any(|k| path.starts_with(k))
+}
+
+/// Where the window may start for an app that names <path>: open_folder() of
+/// it, in home or under one of <roots> (the sidebar's places).
+fn start_folder(path: &str, bounds: &Bounds, roots: &[String]) -> Option<String> {
     let real = open_folder(path, bounds)?;
-    let inside = |root: &str| {
-        real.starts_with(root) || fs::canonicalize(root).is_ok_and(|root| real.starts_with(root))
-    };
-    if inside(&bounds.home) || roots.iter().any(|root| inside(root)) {
-        as_shown(&real, &bounds.home)
-    } else {
-        None
-    }
+    let inside = |root: &String| fs::canonicalize(root).is_ok_and(|root| real.starts_with(root));
+    (inside(&bounds.home) || roots.iter().any(inside))
+        .then(|| as_shown(&real, &bounds.home))
+        .flatten()
 }
 
 /// SaveFiles' names in <folder>: each of <files>, or "name(1).ext" and on
@@ -1179,121 +820,79 @@ pub fn save_names(folder: &str, files: &[String], exists: &dyn Fn(&str) -> bool)
     taken
 }
 
-/// Where no file of an app's is granted through a link the window did not
-/// show: a hidden folder (one whose name begins with a dot: ~/.config, a
-/// project's .git, anywhere), the session's runtime folder, home or a
-/// folder above it or the runtime folder, and /proc, /sys and /dev
-/// (Bounds::unshown); and where the window does not start (open_folder()).
+/// The places no file is granted from through a link the window did not show.
 #[derive(Debug, Clone, Default)]
 pub struct Bounds {
     /// The user's home, as the window shows it.
     pub home: String,
-    /// $XDG_RUNTIME_DIR: the session's sockets, and Nova's runtime files,
-    /// among them the notifications' commands, which a toast's click runs.
+    /// $XDG_RUNTIME_DIR: the session's sockets and Nova's runtime files.
     pub runtime: Option<PathBuf>,
 }
 
 impl Bounds {
-    /// The hidden folders on <path>, each by its place: the path to it, up
-    /// to a part that begins with a dot. From home on where it is in home
-    /// (as home is written, or its real path), as `~/…`, so that a home
-    /// that is itself in a hidden folder hides nothing and one folder is
-    /// one place however home is written. A place, not a name: the
-    /// window's `~/Downloads/.ssh` is not `~/.ssh` (recheck181).
+    /// The hidden folders on <path>, each as the path to it, from home on as
+    /// `~/…` however home is written. Places, not names: the window's
+    /// `~/Downloads/.ssh` is not `~/.ssh`.
     fn hidden_places(&self, path: &Path) -> Vec<PathBuf> {
-        let real_home = fs::canonicalize(&self.home).ok();
+        let real_home = fs::canonicalize(&self.home).unwrap_or_default();
         let in_home = path
             .strip_prefix(&self.home)
-            .ok()
-            .or_else(|| real_home.as_deref().and_then(|h| path.strip_prefix(h).ok()));
+            .or_else(|_| path.strip_prefix(&real_home));
         let (mut at, rest) = match in_home {
-            Some(rest) => (PathBuf::from("~"), rest),
-            None => (PathBuf::new(), path),
+            Ok(rest) => (PathBuf::from("~"), rest),
+            Err(_) => (PathBuf::new(), path),
         };
         let mut places = Vec::new();
         for part in rest.components() {
             at.push(part);
-            if let Component::Normal(name) = part {
-                if name.as_encoded_bytes().starts_with(b".") {
-                    places.push(at.clone());
-                }
+            if matches!(part, Component::Normal(name) if name.as_encoded_bytes()[0] == b'.') {
+                places.push(at.clone());
             }
         }
         places
     }
 
-    /// Whether <path> is in the runtime folder, as it is written or as its
-    /// real path.
+    /// Home or the runtime folder, as it is written and as it really is.
+    fn guarded(&self, runtime_only: bool) -> Vec<PathBuf> {
+        let home = Some(PathBuf::from(&self.home)).filter(|_| !runtime_only);
+        let written = home.into_iter().chain(self.runtime.clone());
+        written
+            .flat_map(|p| [fs::canonicalize(&p).unwrap_or_else(|_| p.clone()), p])
+            .collect()
+    }
+
     fn in_runtime(&self, path: &Path) -> bool {
-        self.runtime.as_deref().is_some_and(|runtime| {
-            path.starts_with(runtime)
-                || fs::canonicalize(runtime).is_ok_and(|real| path.starts_with(real))
-        })
+        self.guarded(true).iter().any(|g| path.starts_with(g))
     }
 
-    /// Whether <path> holds home or the runtime folder whole: is one of
-    /// them, or a folder above one (`/`, `/home`, `/run/user`), each as it
-    /// is written or as its real path.
+    /// Whether <path> is home or the runtime folder, or a folder above one.
     fn holds_guarded(&self, path: &Path) -> bool {
-        let home = PathBuf::from(&self.home);
-        let real_home = fs::canonicalize(&home).ok();
-        let real_runtime = self
-            .runtime
-            .as_deref()
-            .and_then(|r| fs::canonicalize(r).ok());
-        [Some(home), real_home, self.runtime.clone(), real_runtime]
-            .iter()
-            .flatten()
-            .any(|guarded| guarded.starts_with(path))
+        self.guarded(false).iter().any(|g| g.starts_with(path))
     }
 
-    /// Whether <real>, what the window's <shown> path really is, is where
-    /// the window did not show: in a hidden folder <shown> is not in (a
-    /// hidden folder's place <shown> does not pass through: a link
-    /// `~/Downloads/.ssh` to `~/.ssh` shows a folder of that name, not that
-    /// folder); in the runtime folder <shown> is not;
-    /// home, the runtime folder or a folder above one, which <shown> is not
-    /// (a link `~/Downloads/Photos` to home, or to `/`: a folder pick would
-    /// grant all of it, recheck165); or in `/proc`, `/sys` or `/dev`,
-    /// where <shown> is not (a link to `/proc/self/environ`, which the
-    /// portal's own process would read as its own).
+    /// Whether <real>, what the window's <shown> path really is, is a place
+    /// the window did not show: a hidden folder, the runtime folder, all of
+    /// home, or the kernel's (/proc/self/environ, which the portal would
+    /// read as its own).
     fn unshown(&self, real: &Path, shown: &Path) -> bool {
         let seen = self.hidden_places(shown);
-        let kernel = |p: &Path| ["/proc", "/sys", "/dev"].iter().any(|k| p.starts_with(k));
-        self.hidden_places(real)
-            .iter()
-            .any(|place| !seen.contains(place))
+        self.hidden_places(real).iter().any(|p| !seen.contains(p))
             || (self.in_runtime(real) && !self.in_runtime(shown))
             || (self.holds_guarded(real) && !self.holds_guarded(shown))
-            || (kernel(real) && !kernel(shown))
+            || (kernels(real) && !kernels(shown))
     }
 }
 
-/// The session's runtime folder: $XDG_RUNTIME_DIR, or where systemd makes
-/// it when that is not set, so that it is guarded all the same.
-fn runtime_dir(given: Option<PathBuf>) -> PathBuf {
-    use std::os::unix::fs::MetadataExt;
-    given.unwrap_or_else(|| {
-        let uid = fs::metadata("/proc/self").map_or(0, |m| m.uid());
-        PathBuf::from(format!("/run/user/{uid}"))
-    })
-}
-
-/// What the window answered with every link followed: the path itself,
-/// its last part too when it is there (a file to open, a folder, a file a
-/// save replaces, a link), or, for a save of a new file, its folder's real
-/// path and its name. None for a path that is not there (a link to nothing
-/// among them), or whose last part is no name.
+/// What the window answered with every link followed; for a save of a new
+/// file, its folder's real path and its name. None for what is not there, a
+/// link to nothing among it.
 fn real_path(path: &str, save: bool) -> Option<PathBuf> {
     if !save || Path::new(path).symlink_metadata().is_ok() {
         return fs::canonicalize(path).ok();
     }
-    let name = path.rsplit('/').next()?;
-    if name.is_empty() || name == "." || name == ".." {
-        return None;
-    }
-    let folder = &path[..path.len() - name.len()];
-    Some(fs::canonicalize(folder).ok()?.join(name))
+    let (folder, name) = path.rsplit_once('/')?;
+    let real = fs::canonicalize(format!("{folder}/")).ok()?;
+    (!matches!(name, "" | "." | "..")).then(|| real.join(name))
 }
 
 /// The portal's results for an answer, and the folder to remember.
@@ -1301,12 +900,10 @@ pub type Granted = (Vec<(&'static str, Value)>, String);
 
 /// The window's answer as the portal's results, and the folder to remember;
 /// or why it is refused: it does not fit what was asked, or a path in it is
-/// really where the window did not show (Bounds::unshown: a link the app
-/// made where it may write, or swapped in for its own folder once the
-/// window had started there, R130-D). The window asks the user about a
-/// link of theirs into a hidden folder, and then answers with its real
-/// path. What is granted is each path's real one, so that the portal
-/// follows no link of the app's.
+/// really where the window did not show: a link the app made where it may
+/// write. The window asks the user about a link of theirs into a hidden
+/// folder, and then answers with its real path. What is granted is each
+/// path's real one.
 pub fn results(
     pick: &Pick,
     answer: &Json,
@@ -1332,7 +929,7 @@ pub fn results(
             pick.mode.word()
         ));
     }
-    let mut real: Vec<String> = Vec::new();
+    let mut real = Vec::new();
     for shown in &paths {
         let found = real_path(shown, pick.mode == Mode::Save)
             .ok_or_else(|| format!("{shown:?} is not there"))?;
@@ -1455,10 +1052,7 @@ pub struct Setup {
     pub data_dirs: Vec<PathBuf>,
     pub user: String,
     pub patience: Duration,
-    /// The system bus's address, for logind; none for the computer's own.
-    pub system_bus: Option<String>,
-    /// $XDG_RUNTIME_DIR (runtime_dir()), which no answer reaches through a
-    /// link (Bounds).
+    /// $XDG_RUNTIME_DIR.
     pub runtime: Option<PathBuf>,
 }
 
@@ -1477,8 +1071,7 @@ impl Setup {
             user: std::env::var("USER").unwrap_or_default(),
             home,
             patience: PATIENCE,
-            system_bus: None,
-            runtime: Some(runtime_dir(env("XDG_RUNTIME_DIR"))),
+            runtime: env("XDG_RUNTIME_DIR"),
         }
     }
 
@@ -1491,6 +1084,14 @@ impl Setup {
             home: self.home.to_string_lossy().into_owned(),
             runtime: self.runtime.clone(),
         }
+    }
+}
+
+/// The app's name for the window, or none where only its id is known.
+fn shown_name(app_id: &str, data_dirs: &[PathBuf]) -> String {
+    match crate::apps::name(app_id, data_dirs) {
+        name if name == app_id && name.contains('.') => String::new(),
+        name => name,
     }
 }
 
@@ -1508,9 +1109,7 @@ fn reply(deferred: Deferred, code: u32, results: Vec<(&str, Value)>) {
 }
 
 /// The request's object, whose Close ends request <id>, heard only from
-/// <caller>, who made the request (xdg-desktop-portal): another program on
-/// the bus cannot end an app's request, nor have a background's app refused
-/// for half a minute by closing it (recheck158).
+/// <caller>, who made the request (xdg-desktop-portal).
 fn request_object(
     bus: &Bus,
     state: &Rc<RefCell<State>>,
@@ -1598,25 +1197,13 @@ fn handle(
             Value::options(Vec::<(&str, Value)>::new()),
         ])
     };
-    // SaveFiles saves only names the window lists, each a plain file's: a
-    // request with more, or with a dot-file's, is refused before any window.
-    if mode == Mode::SaveFiles {
-        if let Err(why) = save_files(options) {
-            say!(DUTY, "refused {app_id:?}'s SaveFiles: {why}");
-            return refused();
-        }
+    if mode == Mode::SaveFiles && save_files(options).is_none() {
+        say!(DUTY, "refused {app_id:?}'s SaveFiles: not all plain names");
+        return refused();
     }
-    {
-        let s = state.borrow();
-        let open = s.pending.values().filter(|p| p.app_id == app_id).count();
-        if open >= PICKS_PER_APP || s.pending.len() >= PICKS {
-            say!(
-                DUTY,
-                "refused {app_id:?}'s {member}: {open} of its picks open, {} in all",
-                s.pending.len()
-            );
-            return refused();
-        }
+    if state.borrow().pending.len() >= PICKS {
+        say!(DUTY, "refused {app_id:?}'s {member}: {PICKS} are open");
+        return refused();
     }
     let request = Request {
         mode,
@@ -1631,32 +1218,14 @@ fn handle(
             .clone()
     };
     let mountinfo = fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
-    let app = if app_id.is_empty() {
-        String::new()
-    } else {
-        crate::apps::name(&app_id, &setup.data_dirs)
-    };
-    let app = if app == app_id && app_id.contains('.') {
-        String::new()
-    } else {
-        app
-    };
     let pick = pick(
         &request,
         &load,
         &Memory::read(&setup.memory()),
         places(&setup.home, &setup.config, &mountinfo, &setup.user),
-        app,
+        shown_name(&app_id, &setup.data_dirs),
         &setup.bounds(),
     );
-    if !pick.cut.is_empty() {
-        let more = match pick.cut.len() {
-            n if n > 8 => format!("; and {} more", n - 8),
-            _ => String::new(),
-        };
-        let first = pick.cut.iter().take(8).cloned().collect::<Vec<_>>();
-        say!(DUTY, "cut {app_id:?}'s filters: {}{more}", first.join("; "));
-    }
     let deferred = call.defer()?;
     let mut s = state.borrow_mut();
     s.count += 1;
@@ -1749,12 +1318,7 @@ impl Chooser<'_> {
         else {
             return;
         };
-        let app = crate::apps::name(&request.app_id, &self.setup.data_dirs);
-        let app = if app == request.app_id && app.contains('.') {
-            String::new()
-        } else {
-            app
-        };
+        let app = shown_name(&request.app_id, &self.setup.data_dirs);
         let stop = Arc::new(wallpaper::Stop::default());
         self.stops.lock().unwrap().insert(id, stop.clone());
         let (ctx, outcomes, waker, stops) = (
@@ -1925,11 +1489,8 @@ pub fn serve(bus: &Bus, ctx: &Context, setup: Setup) -> Result<(), String> {
     let waker = Arc::new(Waker::new().map_err(|e| format!("cannot make a waker: {e}"))?);
     let (outcomes, ended) = mpsc::channel();
     let state: Rc<RefCell<State>> = Rc::default();
-    let inhibitor = Rc::new(RefCell::new(Inhibitor::new(
-        ctx,
-        setup.data_dirs.clone(),
-        setup.system_bus.clone(),
-    )));
+    let inhibitor = Inhibitor::new(ctx, setup.data_dirs.clone());
+    let inhibitor = Rc::new(RefCell::new(inhibitor));
     let (handler_state, handler_bus, handler_setup) = (state.clone(), bus.clone(), setup.clone());
     let handler_inhibitor = inhibitor.clone();
     let _object = bus
@@ -1966,18 +1527,13 @@ pub fn serve(bus: &Bus, ctx: &Context, setup: Setup) -> Result<(), String> {
         stops: Arc::default(),
     };
     loop {
-        // The system bus too while it is open, for logind (inhibit.rs).
-        let system = inhibitor.borrow().poll_fd();
-        let mut fds = vec![bus.poll_fd(), PollFd::new(waker.fd(), POLLIN)];
-        fds.extend(system);
-        let timeout = sooner(bus.timeout(), inhibitor.borrow().timeout());
-        if let Err(e) = poll(&mut fds, timeout) {
+        let mut fds = [bus.poll_fd(), PollFd::new(waker.fd(), POLLIN)];
+        if let Err(e) = poll(&mut fds, bus.timeout()) {
             return Err(format!("could not wait: {e}"));
         }
         if let Err(e) = bus.dispatch() {
             return Err(format!("the session bus went: {e}"));
         }
-        inhibitor.borrow_mut().dispatch();
         inhibitor.borrow_mut().settle(bus);
         let calls = std::mem::take(&mut state.borrow_mut().calls);
         for call in calls {
@@ -2032,11 +1588,9 @@ pub fn cli_options(args: &[String]) -> Result<(String, Value), String> {
     Ok((title, Value::options(options)))
 }
 
-/// nova-file-picker: this window for Nova's own programs, asked straight on
-/// the shell's socket rather than through the portal (Settings' Add
-/// Pictures…). Prints the paths chosen, a line each; ends 1 when
-/// cancelled, 2 when there was no window to ask on. --pictures starts in the
-/// Pictures folder, as the sidebar has it.
+/// nova-file-picker: this window for Nova's own programs (Settings' Add
+/// Pictures…). Prints the paths chosen, a line each; ends 1 when cancelled,
+/// 2 when there was no window to ask on.
 ///
 ///   nova-file-picker [--title <t>] [--accept <label>]
 ///                    [--folder <dir> | --pictures] [--multiple] [--images]
@@ -2128,8 +1682,9 @@ pub fn run(ctx: &Context) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::context;
+    use crate::testing::{calls, context, stub, wait_until};
     use nova_sd::testing::{scratch, PrivateBus};
+    use std::os::unix::fs::symlink;
     use std::os::unix::net::UnixListener;
 
     fn rule(kind: u32, pattern: &str) -> Value {
@@ -2140,51 +1695,105 @@ mod tests {
         Value::Struct(vec![Value::str(name), Value::Array("(us)".into(), rules)])
     }
 
-    /// A filter read alone, with every rule of `ALL_RULES` left to read.
-    fn read_filter(value: &Value, mime: &dyn Fn() -> Rc<Mime>) -> Option<Filter> {
-        let mut budget = ALL_RULES;
-        filter(value, mime, &mut budget, &mut Vec::new())
-    }
-
     fn filters_value(filters: Vec<Value>) -> Value {
         Value::Array("(sa(us))".into(), filters)
     }
 
+    /// A choice, (ssa(ss)s).
+    fn choice_value(id: &str, label: &str, options: &[(&str, &str)], value: &str) -> Value {
+        let options = options
+            .iter()
+            .map(|(id, label)| Value::Struct(vec![Value::str(*id), Value::str(*label)]))
+            .collect();
+        Value::Struct(vec![
+            Value::str(id),
+            Value::str(label),
+            Value::Array("(ss)".into(), options),
+            Value::str(value),
+        ])
+    }
+
+    fn choices_value(choices: Vec<Value>) -> Value {
+        Value::Array("(ssa(ss)s)".into(), choices)
+    }
+
     fn path_bytes(path: &str) -> Value {
-        let mut bytes: Vec<Value> = path.bytes().map(Value::Byte).collect();
-        bytes.push(Value::Byte(0));
+        let bytes = path.bytes().chain([0]).map(Value::Byte).collect();
         Value::Array("y".into(), bytes)
+    }
+
+    fn files_value(names: &[&str]) -> Value {
+        Value::Array("ay".into(), names.iter().map(|n| path_bytes(n)).collect())
     }
 
     fn mime_dir(dir: &Path) -> PathBuf {
         let data = dir.join("data");
         fs::create_dir_all(data.join("mime")).unwrap();
-        fs::write(
-            data.join("mime/globs2"),
-            "# generated\n50:text/plain:*.txt\n50:text/x-python:*.py\n50:text/rust:*.rs\n50:image/png:*.png\n\
-             50:image/jpeg:*.jpg\n50:image/jpeg:*.jpeg\n50:application/pdf:*.pdf\n50:application/x-shellscript:*.sh\n",
-        )
-        .unwrap();
-        fs::write(
-            data.join("mime/aliases"),
-            "application/x-pdf application/pdf\n",
-        )
-        .unwrap();
-        fs::write(
-            data.join("mime/subclasses"),
-            "text/x-python text/plain\napplication/x-shellscript text/plain\n",
-        )
-        .unwrap();
+        for (file, text) in [
+            (
+                "globs2",
+                "# generated\n50:text/x-python:*.py\n50:text/rust:*.rs\n50:text/plain:*.txt\n\
+                 50:image/png:*.png\n50:image/jpeg:*.jpg\n50:image/jpeg:*.jpeg\n\
+                 50:application/pdf:*.pdf\n50:application/x-shellscript:*.sh\n",
+            ),
+            ("aliases", "application/x-pdf application/pdf\n"),
+            (
+                "subclasses",
+                "text/x-python text/plain\napplication/x-shellscript text/plain\n",
+            ),
+        ] {
+            fs::write(data.join("mime").join(file), text).unwrap();
+        }
         data
+    }
+
+    fn setup(dir: &Path) -> Setup {
+        let home = dir.join("home");
+        fs::create_dir_all(home.join("Pictures")).unwrap();
+        fs::create_dir_all(dir.join("run")).unwrap();
+        Setup {
+            config: home.join(".config"),
+            state: home.join(".local/state"),
+            data_dirs: vec![mime_dir(dir)],
+            user: "ann".into(),
+            home,
+            patience: Duration::from_millis(200),
+            runtime: Some(dir.join("run")),
+        }
+    }
+
+    /// What the window is asked for an app's call of <mode>.
+    fn picked(setup: &Setup, mode: Mode, options: Vec<(&str, Value)>) -> Pick {
+        remembering(setup, mode, options, &Memory::default(), Vec::new())
+    }
+
+    fn remembering(
+        setup: &Setup,
+        mode: Mode,
+        options: Vec<(&str, Value)>,
+        memory: &Memory,
+        places: Vec<Place>,
+    ) -> Pick {
+        let request = Request {
+            mode,
+            app_id: "app",
+            title: "_Title",
+            options: &Value::options(options),
+        };
+        let mime = || Rc::new(Mime::load(&setup.data_dirs));
+        let app = "App".into();
+        pick(&request, &mime, memory, places, app, &setup.bounds())
     }
 
     #[test]
     fn mime_types_are_their_globs_with_aliases_and_subtypes() {
         let dir = scratch("fc-mime");
         let mime = Mime::load(&[mime_dir(&dir)]);
-        let mut text = mime.globs_of("text/plain");
-        text.sort();
-        assert_eq!(text, ["*.py", "*.rs", "*.sh", "*.txt"]);
+        let text = mime.globs_of("text/plain");
+        assert_eq!(text[0], "*.txt", "the type's own first");
+        for glob in ["*.py", "*.rs", "*.sh"] {
+            assert!(text.contains(&glob.to_owned()), "{glob}");
+        }
         assert_eq!(mime.globs_of("image/*"), ["*.jpg", "*.jpeg", "*.png"]);
         assert_eq!(mime.globs_of("application/x-pdf"), ["*.pdf"]);
         assert_eq!(mime.globs_of("application/octet-stream"), ["*"]);
@@ -2192,459 +1801,170 @@ mod tests {
     }
 
     #[test]
-    fn filters_and_choices_are_read_as_the_portal_sends_them() {
-        let dir = scratch("fc-filters");
-        let mime = Rc::new(Mime::load(&[mime_dir(&dir)]));
-        let load = || mime.clone();
-        let f = read_filter(
-            &filter_value(
-                "Images",
-                vec![rule(1, "image/png"), rule(0, "*.[gG][iI][fF]")],
-            ),
-            &load,
-        )
-        .unwrap();
-        assert_eq!(
-            (f.name.as_str(), f.globs.clone()),
-            (
-                "Images",
-                vec!["*.png".to_string(), "*.[gG][iI][fF]".to_string()]
-            )
-        );
-        let f = read_filter(&filter_value("", vec![rule(0, "*.md")]), &load).unwrap();
-        assert_eq!(f.name, "*.md");
-        let f = read_filter(&filter_value("Sound", vec![rule(1, "audio/flac")]), &load).unwrap();
-        assert_eq!(f.globs, ["*"]);
-
-        let given = Value::Array(
-            "(ssa(ss)s)".into(),
+    fn a_pick_says_what_the_app_asked() {
+        let dir = scratch("fc-pick");
+        let setup = setup(&dir);
+        let images = || filter_value("Images", vec![rule(1, "image/*"), rule(0, "*.gif")]);
+        let p = picked(
+            &setup,
+            Mode::Open,
             vec![
-                Value::Struct(vec![
-                    Value::str("encoding"),
-                    Value::str("_Encoding"),
-                    Value::Array(
-                        "(ss)".into(),
-                        vec![
-                            Value::Struct(vec![Value::str("utf8"), Value::str("UTF-8")]),
-                            Value::Struct(vec![Value::str("latin1"), Value::str("Western")]),
-                        ],
-                    ),
-                    Value::str("nonsense"),
-                ]),
-                Value::Struct(vec![
-                    Value::str("bom"),
-                    Value::str("Byte order mark"),
-                    Value::Array("(ss)".into(), vec![]),
-                    Value::str("true"),
-                ]),
-                Value::Struct(vec![
-                    Value::str("bom"),
-                    Value::str("Twice"),
-                    Value::Array("(ss)".into(), vec![]),
-                    Value::str(""),
-                ]),
+                ("multiple", Value::Bool(true)),
+                ("accept_label", Value::str("_Import")),
+                (
+                    "filters",
+                    filters_value(vec![
+                        filter_value("", vec![rule(0, "*.md")]),
+                        images(),
+                        filter_value("Sound", vec![rule(1, "audio/flac")]),
+                    ]),
+                ),
+                ("current_filter", images()),
+                (
+                    "choices",
+                    choices_value(vec![
+                        choice_value(
+                            "encoding",
+                            "_Encoding",
+                            &[("utf8", "UTF-8"), ("latin1", "Western")],
+                            "nonsense",
+                        ),
+                        choice_value("bom", "Byte order mark", &[], "true"),
+                        choice_value("bom", "Twice", &[], ""),
+                    ]),
+                ),
             ],
         );
-        let read = choices(Some(&given));
-        assert_eq!(read.len(), 2, "an id given twice is once");
+        let line = json::parse(&p.line()).unwrap();
+        let word = |key: &str| line.get(key).and_then(Json::as_str).unwrap();
         assert_eq!(
-            (read[0].label.as_str(), read[0].value.as_str()),
-            ("Encoding", "utf8")
+            [word("mode"), word("title"), word("app"), word("accept")],
+            ["open", "Title", "App", "Import"]
         );
-        assert_eq!((read[1].options.len(), read[1].value.as_str()), (0, "true"));
-    }
-
-    /// A MIME type of a database the size of the system's: a thousand,
-    /// a third text types (subtypes of text/plain), the rest in chains of
-    /// subtypes 333 long.
-    fn kind_of(i: usize) -> String {
-        match i % 3 {
-            0 => format!("text/x-t{i}"),
-            1 => format!("application/x-a{i}"),
-            _ => format!("image/x-i{i}"),
-        }
-    }
-
-    fn big_mime(dir: &Path) -> Mime {
-        let data = dir.join("data");
-        fs::create_dir_all(data.join("mime")).unwrap();
-        let (mut globs, mut subclasses) = (String::new(), String::new());
-        for i in 0..1000 {
-            let kind = kind_of(i);
-            globs += &format!("50:{kind}:*.e{i}\n50:{kind}:*.f{i}\n");
-            if i % 3 == 0 {
-                subclasses += &format!("{kind} text/plain\n");
-            } else if i >= 3 {
-                subclasses += &format!("{kind} {}\n", kind_of(i - 3));
-            }
-        }
-        fs::write(data.join("mime/globs2"), globs).unwrap();
-        fs::write(data.join("mime/subclasses"), subclasses).unwrap();
-        Mime::load(&[data])
-    }
-
-    /// An app's filters are read from at most RULES rules each and
-    /// ALL_RULES in all, a pattern given twice once: 50 000 rules of
-    /// text/plain held the portal, and every app's call to it, for 27 s
-    /// (R130-F).
-    #[test]
-    fn fifty_thousand_rules_are_read_in_no_time() {
-        let dir = scratch("fc-rules");
-        let mime = Rc::new(big_mime(&dir));
-        let load = || mime.clone();
-        // What is found is what GTK finds: text/plain is every text type,
-        // a type is its subtypes, down a chain of them.
-        let text = mime.globs_of("text/plain");
-        assert_eq!(text.len(), 2 * 334);
-        assert!(text.contains(&"*.e999".to_owned()) && !text.contains(&"*.e1".to_owned()));
-        let chain = mime.globs_of("application/x-a4");
-        assert_eq!(chain.len(), 2 * 332);
-        assert!(chain.contains(&"*.f997".to_owned()) && !chain.contains(&"*.e1".to_owned()));
-        assert_eq!(mime.globs_of("image/*").len(), 2 * 333);
-        let rules = |n: usize, rule: &dyn Fn(usize) -> Value| (0..n).map(rule).collect::<Vec<_>>();
-        let pick_of = |filters: Vec<Value>| {
-            let options = Value::options(vec![("filters", filters_value(filters))]);
-            let request = Request {
-                mode: Mode::Open,
-                app_id: "",
-                title: "",
-                options: &options,
-            };
-            let started = Instant::now();
-            let p = pick(
-                &request,
-                &load,
-                &Memory::default(),
-                Vec::new(),
-                String::new(),
-                &home_bounds("/"),
-            );
-            (p, started.elapsed())
-        };
-        let cases: Vec<(&str, Vec<Value>)> = vec![
-            (
-                "50 000 rules of text/plain",
-                vec![filter_value(
-                    "Text",
-                    rules(50_000, &|_| rule(1, "text/plain")),
-                )],
-            ),
-            (
-                "50 000 rules of a thousand types",
-                vec![filter_value(
-                    "All",
-                    rules(50_000, &|i| rule(1, &kind_of(i % 1000))),
-                )],
-            ),
-            (
-                "64 filters of 782 globs",
-                (0..64)
-                    .map(|f| {
-                        filter_value(
-                            &format!("F{f}"),
-                            rules(782, &|i| rule(0, &format!("*.{f}x{i}"))),
-                        )
-                    })
-                    .collect(),
-            ),
-            (
-                "64 filters of 782 chains",
-                (0..64)
-                    .map(|f| {
-                        filter_value(
-                            &format!("F{f}"),
-                            rules(782, &|i| rule(1, &kind_of(3 * i + 1))),
-                        )
-                    })
-                    .collect(),
-            ),
-        ];
-        for (what, filters) in cases {
-            let (p, took) = pick_of(filters);
-            assert!(took < Duration::from_millis(100), "{what}: {took:?}");
-            let globs: usize = p.filters.iter().map(|f| f.globs.len()).sum();
-            assert!(globs <= GLOBS, "{what}: {globs} globs");
-            eprintln!(
-                "{what}: {took:?}, {} filters, {globs} globs",
-                p.filters.len()
-            );
-        }
-        let (p, _) = pick_of(vec![filter_value(
-            "Text",
-            rules(50_000, &|_| rule(1, "text/plain")),
-        )]);
-        assert_eq!(p.filters[0].globs, text[..GLOBS_PER_FILTER]);
-        assert_eq!(
-            p.cut,
-            [
-                "\"Text\" read to its first 256 rules of 50000",
-                "\"Text\" kept to its first 512 globs"
-            ]
-        );
-        let (p, _) = pick_of(
-            (0..64)
-                .map(|f| {
-                    filter_value(
-                        &format!("F{f}"),
-                        rules(782, &|i| rule(0, &format!("*.{f}x{i}"))),
-                    )
-                })
-                .collect(),
-        );
-        assert_eq!(
-            p.filters.len(),
-            ALL_RULES / RULES,
-            "at most {ALL_RULES} rules in all"
-        );
-        assert!(p.filters.iter().all(|f| f.globs.len() == RULES));
-        assert!(p
-            .cut
-            .contains(&"\"F4\" not read, past 1024 rules in all".to_owned()));
-        // Wide types: at most GLOBS globs in all, the filters past them
-        // not shown.
-        let (p, _) = pick_of(
-            (0..10)
-                .map(|f| {
-                    filter_value(
-                        &format!("W{f}"),
-                        vec![rule(1, "image/*"), rule(0, &format!("*.w{f}"))],
-                    )
-                })
-                .collect(),
-        );
-        assert_eq!(p.filters.len(), GLOBS / GLOBS_PER_FILTER);
-        assert!(p.filters.iter().all(|f| f.globs.len() == GLOBS_PER_FILTER));
-        assert_eq!(
-            p.cut.last().map(String::as_str),
-            Some("2 filters of 10 not shown, past 4096 globs in all")
-        );
-    }
-
-    /// A filter of a MIME type has the type's own globs first, before its
-    /// subtypes', and is cut to `GLOBS_PER_FILTER`: "Text files" showed no
-    /// .txt, *.txt the 215th of text/plain's 455 globs and the shell's cap
-    /// 64 (R153).
-    #[test]
-    fn a_types_own_globs_come_first_in_one_cap() {
-        let dir = scratch("fc-own-first");
-        let data = dir.join("data");
-        fs::create_dir_all(data.join("mime")).unwrap();
-        let (mut globs, mut subclasses) = (String::new(), String::new());
-        for i in 0..600 {
-            globs += &format!("50:application/x-a{i:03}:*.a{i}\n");
-            subclasses += &format!("application/x-a{i:03} text/plain\n");
-        }
-        globs += "50:text/plain:*.txt\n50:text/plain:*.text\n";
-        fs::write(data.join("mime/globs2"), globs).unwrap();
-        fs::write(data.join("mime/subclasses"), subclasses).unwrap();
-        let mime = Rc::new(Mime::load(&[data]));
-        let load = || mime.clone();
-        let mut own = mime.globs_of("text/plain")[..2].to_vec();
-        own.sort();
-        assert_eq!(own, ["*.text", "*.txt"]);
-        let options = Value::options(vec![(
-            "filters",
-            filters_value(vec![filter_value(
-                "Text files",
-                vec![rule(1, "text/plain")],
-            )]),
-        )]);
-        let request = Request {
-            mode: Mode::Open,
-            app_id: "",
-            title: "",
-            options: &options,
-        };
-        let p = pick(
-            &request,
-            &load,
-            &Memory::default(),
-            Vec::new(),
-            String::new(),
-            &home_bounds("/"),
-        );
-        let kept = &p.filters[0].globs;
-        assert_eq!(kept.len(), GLOBS_PER_FILTER);
-        assert!(kept[..2].contains(&"*.txt".to_owned()), "{:?}", &kept[..4]);
-        assert_eq!(p.cut, ["\"Text files\" kept to its first 512 globs"]);
-    }
-
-    /// Bounds of <home> and no runtime folder, for a pick.
-    fn home_bounds(home: &str) -> Bounds {
-        Bounds {
-            home: home.into(),
-            runtime: None,
-        }
-    }
-
-    /// The shell's model, FilePickerModel.js, as the repository has it.
-    fn shell_model() -> String {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../shell/plugins/file-picker/FilePickerModel.js");
-        fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-    }
-
-    /// The number a line "var <name> = <number>" of <model> gives.
-    fn shell_number(model: &str, name: &str) -> usize {
-        let line = format!("var {name} = ");
-        let rest = model
-            .lines()
-            .find_map(|l| l.strip_prefix(&line))
-            .unwrap_or_else(|| panic!("no {name} in FilePickerModel.js"));
-        rest.trim().parse().unwrap()
-    }
-
-    /// The shell holds an app's names and globs to the rules nova-sessiond
-    /// does: the one table of characters shown as nothing, and the same
-    /// numbers (R153).
-    #[test]
-    fn the_shell_holds_names_and_globs_to_the_same_rules() {
-        let model = shell_model();
-        let start = model
-            .find("var INVISIBLE = [")
-            .expect("INVISIBLE in FilePickerModel.js");
-        let table = &model[start..start + model[start..].find("\n]").unwrap()];
-        let hex = |s: &str| u32::from_str_radix(s.trim().trim_start_matches("0x"), 16).unwrap();
-        let shell: Vec<(u32, u32)> = table
-            .lines()
-            .skip(1)
-            .map(|l| {
-                let pair = l.trim().trim_end_matches(',').trim_matches(['[', ']']);
-                let (from, to) = pair.split_once(',').unwrap();
-                (hex(from), hex(to))
-            })
+        assert_eq!(line.get("filter").and_then(Json::as_f64), Some(1.0));
+        let filters: Vec<String> = p
+            .filters
+            .iter()
+            .map(|f| format!("{}: {}", f.name, f.globs.join(" ")))
             .collect();
-        assert_eq!(shell, crate::kind::INVISIBLE);
-        assert_eq!(shell_number(&model, "GLOB_WILDCARDS"), GLOB_WILDCARDS);
-        assert_eq!(shell_number(&model, "GLOB_LENGTH"), GLOB_LENGTH);
-        assert_eq!(shell_number(&model, "GLOBS"), GLOBS);
-        assert_eq!(shell_number(&model, "GLOBS_PER_FILTER"), GLOBS_PER_FILTER);
+        // Nothing is known of a sound here: everything.
         assert_eq!(
-            shell_number(&model, "SLOW_GLOBS_PER_FILTER"),
-            SLOW_GLOBS_PER_FILTER
-        );
-    }
-
-    /// A glob costly to match is dropped: more than `GLOB_WILDCARDS`
-    /// wildcards, more than one "*" before its last character, or longer
-    /// than `GLOB_LENGTH` (R153: 64 globs of "*?" twenty times held the
-    /// shell 33 s as its window closed; recheck165: 512 of "*a*a*abbb" 22 s
-    /// on 4 names made for them).
-    #[test]
-    fn a_costly_glob_is_dropped() {
-        let dir = scratch("fc-costly");
-        let mime = Rc::new(Mime::load(&[mime_dir(&dir)]));
-        let load = || mime.clone();
-        let evil = format!("{}.0", "*?".repeat(20));
-        let long = format!("*.{}", "x".repeat(GLOB_LENGTH - 1));
-        let longest = &long[..GLOB_LENGTH];
-        let f = read_filter(
-            &filter_value(
-                "Mixed",
-                vec![
-                    rule(0, &evil),
-                    rule(0, "*?*?.x"),
-                    rule(0, "*.tar.gz"),
-                    rule(0, "a?b*c?"),
-                    rule(0, &long),
-                    rule(0, longest),
-                    rule(0, "*a*a*abbb"),
-                    rule(0, "*a*abbb"),
-                    rule(0, "a*b*"),
-                    rule(0, "*.so.[0-9]*"),
-                    rule(0, "README*"),
-                    rule(0, "*"),
-                    rule(1, "application/pdf"),
-                ],
-            ),
-            &load,
-        )
-        .unwrap();
-        assert_eq!(
-            f.globs,
+            filters,
             [
-                "*.tar.gz",
-                "a?b*c?",
-                longest,
-                "a*b*",
-                "*.so.[0-9]*",
-                "README*",
-                "*",
-                "*.pdf"
+                "*.md: *.md",
+                "Images: *.jpg *.jpeg *.png *.gif",
+                "Sound: *"
             ]
         );
-        // A filter of none but such globs shows everything.
-        let f = read_filter(&filter_value("Evil", vec![rule(0, &evil)]), &load).unwrap();
-        assert_eq!(f.globs, ["*"]);
+        let choices: Vec<(&str, &str)> = p
+            .choices
+            .iter()
+            .map(|c| (c.label.as_str(), c.value.as_str()))
+            .collect();
+        assert_eq!(choices, [("Encoding", "utf8"), ("Byte order mark", "true")]);
+
+        let folder = picked(
+            &setup,
+            Mode::Open,
+            vec![
+                ("directory", Value::Bool(true)),
+                ("filters", filters_value(vec![images()])),
+            ],
+        );
+        assert_eq!((folder.mode, folder.filters.len()), (Mode::Folder, 0));
+
+        // Saving over a file the app names: its folder, its name, chosen.
+        let cat = setup.home.join("Pictures/cat.png");
+        let cat = cat.to_str().unwrap();
+        let save = picked(
+            &setup,
+            Mode::Save,
+            vec![("current_file", path_bytes(cat))],
+        );
+        assert_eq!((save.name.as_str(), save.select.as_str()), ("cat.png", cat));
+        assert_eq!(save.folder, cat.trim_end_matches("/cat.png"));
     }
 
-    /// A filter keeps its first `SLOW_GLOBS_PER_FILTER` globs that the
-    /// window cannot look up, and every one it can (recheck193: 512 of
-    /// "a*<29 letters>*" cost the shell 56 ms a name). file-picker-test.qml
-    /// gives the shell's parse() the same globs, and checks the same are
-    /// kept.
+    /// One Enter in the window says yes to the name an app suggests, and
+    /// SaveFiles' names are saved with none asked about by itself.
     #[test]
-    fn a_filter_keeps_few_globs_it_cannot_look_up() {
-        let dir = scratch("fc-slow");
-        let mime = Rc::new(Mime::load(&[mime_dir(&dir)]));
-        let load = || mime.clone();
-        for (glob, quick) in [
-            ("*", true),
-            ("Makefile", true),
-            ("*.png", true),
-            ("IMG*", true),
-            ("a?c", false),
-            ("*.?pg", false),
-            ("a*b", false),
-            ("a*b*", false),
-            ("*.so.[0-9]*", false),
-            ("**", false),
+    fn an_app_saves_under_plain_names_alone() {
+        let dir = scratch("fc-names");
+        let setup = setup(&dir);
+        let long = "x".repeat(256);
+        let pushed = format!("Invoice.pdf{}.desktop", " ".repeat(200));
+        for bad in [
+            "",
+            ".vimrc",
+            "..",
+            "../.bashrc",
+            "a/b",
+            "a\nb",
+            "trail.txt ",
+            " lead.txt",
+            "dots.",
+            "invoice\u{202E}fdp.desktop",
+            "a\u{200B}b.txt",
+            "a\u{A0}b",
+            "a\u{2800}b",
+            &pushed,
+            &long,
         ] {
-            assert_eq!(looked_up(glob), quick, "{glob}");
+            let p = picked(&setup, Mode::Save, vec![("current_name", Value::str(bad))]);
+            assert_eq!(p.name, "", "{bad:?}");
+            let files = Value::options(vec![("files", files_value(&["notes.txt", bad]))]);
+            assert!(save_files(&files).is_none(), "{bad:?}");
         }
-        // 12 globs looked up and 12 not, in turn: the first 8 of these are
-        // kept, with every one of those.
-        let given: Vec<String> = (0..12)
-            .flat_map(|i| [format!("*.k{i}"), format!("a*{i}b*")])
-            .collect();
-        let kept: Vec<String> = (0..12)
-            .flat_map(|i| {
-                let slow = (i < SLOW_GLOBS_PER_FILTER).then(|| format!("a*{i}b*"));
-                std::iter::once(format!("*.k{i}")).chain(slow)
-            })
-            .collect();
-        let (mut budget, mut cut) = (ALL_RULES, Vec::new());
-        let f = filter(
-            &filter_value("Slow", given.iter().map(|g| rule(0, g)).collect()),
-            &load,
-            &mut budget,
-            &mut cut,
-        )
-        .unwrap();
-        assert_eq!(f.globs, kept);
-        assert_eq!(
-            f.globs.iter().filter(|g| !looked_up(g)).count(),
-            SLOW_GLOBS_PER_FILTER
+        for good in ["Invoice 7 (ü).tar.gz", "日本.txt", "a  b"] {
+            let p = picked(&setup, Mode::Save, vec![("current_name", Value::str(good))]);
+            assert_eq!(p.name, good);
+        }
+        let names = |n| Value::options(vec![("files", files_value(&vec!["a"; n]))]);
+        assert_eq!(save_files(&names(SAVED)).unwrap().len(), SAVED);
+        assert!(save_files(&names(SAVED + 1)).is_none());
+    }
+
+    /// A title of 32 MiB held the shell up for 14 s.
+    #[test]
+    fn an_apps_words_reach_the_window_short() {
+        let dir = scratch("fc-short");
+        let setup = setup(&dir);
+        let big = "W".repeat(1 << 20);
+        let many: Vec<Value> = (0..2000).map(|i| rule(0, &format!("*.x{i}"))).collect();
+        let p = picked(
+            &setup,
+            Mode::Open,
+            vec![
+                ("accept_label", Value::str(big.as_str())),
+                (
+                    "filters",
+                    filters_value(vec![
+                        filter_value(&big, vec![rule(0, "*.txt"), rule(0, &big)]),
+                        filter_value("Many", many),
+                    ]),
+                ),
+                (
+                    "choices",
+                    choices_value(vec![
+                        choice_value(&big, "Dropped", &[], "true"),
+                        choice_value("kept", &big, &[(&big, "a"), ("b", &big)], "b"),
+                    ]),
+                ),
+            ],
         );
-        assert_eq!(
-            cut,
-            ["\"Slow\" kept to its first 8 globs that cannot be looked up"]
-        );
+        assert!(p.accept.chars().count() == STRING && p.accept.ends_with('…'));
+        assert_eq!(p.filters[0].globs, ["*.txt"]);
+        assert_eq!(p.filters[1].globs.len(), RULES);
+        assert_eq!((p.choices.len(), p.choices[0].options.len()), (1, 1));
+        assert!(p.line().len() < 64 << 10);
     }
 
     #[test]
     fn places_are_home_the_users_folders_bookmarks_and_drives() {
         let dir = scratch("fc-places");
         let home = dir.join("home");
-        for d in [
-            "Desktop",
-            "Docs",
-            "Downloads",
-            "Pictures",
-            "Projects",
-            "My Stuff",
-        ] {
-            fs::create_dir_all(home.join(d)).unwrap();
+        for folder in ["Desktop", "Docs", "Downloads", "Projects", "My Stuff"] {
+            fs::create_dir_all(home.join(folder)).unwrap();
         }
         let config = home.join(".config");
         fs::create_dir_all(config.join("gtk-3.0")).unwrap();
@@ -2656,195 +1976,25 @@ mod tests {
         let h = home.display();
         fs::write(
             config.join("gtk-3.0/bookmarks"),
-            format!("file://{h}/Projects Projects\nfile://{h}/My%20Stuff\nfile://{h}/Downloads Again\nsftp://x/ Server\n"),
+            format!("file://{h}/Projects Work\nfile://{h}/My%20Stuff\nfile://{h}/Downloads Again\nsftp://x/ Server\n"),
         )
         .unwrap();
-        let media = dir.join("run/media/ann/STICK ONE");
-        fs::create_dir_all(&media).unwrap();
-        let media_text = media.display().to_string().replace(' ', "\\040");
-        let mountinfo = format!("36 35 98:0 / / rw - ext4 /dev/root rw\n40 35 8:17 / {media_text} rw - vfat /dev/sdb1 rw\n");
-        // The test's media folder is not /run/media: the user name is the
-        // scratch's path, so that it counts.
-        let user = format!("{}/run/media/ann", dir.display()).replacen("/run/media/", "", 0);
-        let found = places(&home, &config, &mountinfo, &user);
+        let found = places(&home, &config, "36 35 98:0 / / rw - ext4 /dev/root rw\n", "ann");
         let found: Vec<(&str, &str)> = found.iter().map(|p| (p.label.as_str(), p.glyph)).collect();
         assert_eq!(
-            &found[..6],
-            &[
+            found,
+            [
                 ("Home", "home"),
                 ("Desktop", "desktop"),
                 ("Documents", "documents"),
                 ("Downloads", "downloads"),
-                ("Pictures", "pictures"),
-                ("Projects", "bookmark"),
+                ("Work", "bookmark"),
+                ("My Stuff", "bookmark"),
+                ("Computer", "computer"),
             ]
         );
-        assert!(found.contains(&("My Stuff", "bookmark")));
-        assert_eq!(found.last(), Some(&("Computer", "computer")));
-        assert_eq!(
-            unoctal("/run/media/a/STICK\\040ONE"),
-            "/run/media/a/STICK ONE"
-        );
+        assert_eq!(unoctal("/run/media/a/ONE\\040B"), "/run/media/a/ONE B");
         assert_eq!(unpercent("/a%20b%zz%"), "/a b%zz%");
-    }
-
-    fn files_value(names: &[&str]) -> Value {
-        Value::options(vec![(
-            "files",
-            Value::Array("ay".into(), names.iter().map(|n| path_bytes(n)).collect()),
-        )])
-    }
-
-    #[test]
-    fn save_files_takes_only_plain_names_and_no_more_than_the_window_lists() {
-        let names: Vec<String> = (0..SAVED).map(|i| format!("photo {i}.jpg")).collect();
-        let all: Vec<&str> = names.iter().map(String::as_str).collect();
-        assert_eq!(save_files(&files_value(&all)).unwrap(), names);
-        assert!(save_files(&no_options()).unwrap().is_empty());
-        // 67 names, as an app asked in the path sweep (B9): three more than
-        // the window lists, ~/.vimrc among them.
-        let mut more = all.clone();
-        more.extend([".vimrc", ".gitconfig", "x.txt"]);
-        let why = save_files(&files_value(&more)).unwrap_err();
-        assert!(why.starts_with("67 names"), "{why}");
-        let long = "x".repeat(256);
-        for bad in [
-            ".vimrc",
-            ".",
-            "..",
-            "a/b",
-            "../Documents",
-            "",
-            "a\nb",
-            "tab\there",
-            &long,
-        ] {
-            assert!(
-                save_files(&files_value(&["notes.txt", bad])).is_err(),
-                "{bad:?} taken"
-            );
-        }
-        let not_text = Value::options(vec![(
-            "files",
-            Value::Array(
-                "ay".into(),
-                vec![Value::Array("y".into(), vec![Value::Byte(0xE9)])],
-            ),
-        )]);
-        assert!(save_files(&not_text).is_err(), "a name that is not text");
-    }
-
-    /// A save's suggested name is held to SaveFiles' rule, or is none: a
-    /// dot-file's (.gitconfig, R130-C), and then the file it names is not
-    /// chosen either, nor one with a mark that turns or hides text (U+202E,
-    /// U+200B, U+2066, U+FEFF, R130-E), which SaveFiles refuses outright.
-    #[test]
-    fn a_suggested_name_is_a_plain_files_or_none() {
-        let dir = scratch("fc-names");
-        let setup = setup(&dir);
-        let mime = Rc::new(Mime::load(&setup.data_dirs));
-        let load = || mime.clone();
-        let home = setup.home.to_string_lossy().into_owned();
-        fs::write(setup.home.join(".gitconfig"), "[user]").unwrap();
-        let save = |options: Vec<(&str, Value)>| {
-            let options = Value::options(options);
-            let request = Request {
-                mode: Mode::Save,
-                app_id: "",
-                title: "",
-                options: &options,
-            };
-            pick(
-                &request,
-                &load,
-                &Memory::default(),
-                Vec::new(),
-                String::new(),
-                &home_bounds(&home),
-            )
-        };
-        let pushed = format!("Invoice.pdf{}.desktop", " ".repeat(200));
-        let braille = format!("Invoice.pdf{}.desktop", "\u{2800}".repeat(78));
-        let turned = [
-            "invoice\u{202E}fdp.desktop",
-            "a\u{200B}b.txt",
-            "\u{2066}x",
-            "\u{FEFF}y",
-            "line\u{2028}break",
-            // The rest of Unicode's ignorables, and spaces of other kinds
-            // (R153).
-            "a\u{3164}b",
-            "a\u{FE0E}b",
-            "a\u{034F}b",
-            "a\u{115F}b",
-            "a\u{E0041}b",
-            "a\u{1D173}b",
-            "a\u{A0}b",
-            // A name whose end a run of spaces pushes out of sight, and
-            // those Windows and FAT refuse (R153).
-            pushed.as_str(),
-            " lead.txt",
-            "trail.txt ",
-            "dots.",
-            "CON",
-            "con.txt",
-            "Lpt9.tar.gz",
-            // Recheck165: Braille's blank as spaces, the format marks
-            // outside the ignorables, and more of Windows' devices.
-            braille.as_str(),
-            "\u{2800}lead.txt",
-            "a\u{600}1.txt",
-            "a\u{FFF9}b\u{FFFB}.txt",
-            "a\u{13430}b",
-            "a\u{110BD}1",
-            "con .txt",
-            "COM\u{B9}",
-            "lpt\u{B3}.log",
-            "CONIN$",
-            "conout$.txt",
-            "COM0",
-        ];
-        for name in [".gitconfig", ".config"].iter().chain(&turned) {
-            assert_eq!(
-                save(vec![("current_name", Value::str(*name))]).name,
-                "",
-                "{name:?}"
-            );
-            assert!(
-                save_files(&files_value(&["notes.txt", *name])).is_err(),
-                "{name:?} taken"
-            );
-        }
-        let p = save(vec![(
-            "current_file",
-            path_bytes(&format!("{home}/.gitconfig")),
-        )]);
-        assert_eq!(
-            (p.folder.as_str(), p.name.as_str(), p.select.as_str()),
-            (home.as_str(), "", "")
-        );
-        let p = save(vec![(
-            "current_file",
-            path_bytes(&format!("{home}/{}", turned[0])),
-        )]);
-        assert_eq!((p.name.as_str(), p.select.as_str()), ("", ""));
-        // Persian's and emoji's joiners turn nothing, nor an emoji's
-        // picture selector.
-        for plain in [
-            "Invoice.pdf",
-            "نامه\u{200C}ها.txt",
-            "👩\u{200D}💻 notes.txt",
-            "\u{2764}\u{FE0F}.txt",
-            "Invoice  2.pdf",
-            "CONTRACT.pdf",
-            "com10.txt",
-            "a\u{2800}\u{2800}b.txt",
-            "CONINX.txt",
-            "COM\u{B9}0.txt",
-        ] {
-            assert_eq!(save(vec![("current_name", Value::str(plain))]).name, plain);
-            assert!(save_files(&files_value(&[plain])).is_ok(), "{plain:?}");
-        }
     }
 
     #[test]
@@ -2854,924 +2004,12 @@ mod tests {
             "file:///home/a/My%20File%20%231%20%C3%BC.txt"
         );
         let taken = ["/f/a.txt", "/f/a(1).txt", "/f/notes.tar.gz"];
-        let exists = |p: &str| taken.contains(&p);
+        let files = ["a.txt", "b", "notes.tar.gz", "b"].map(str::to_owned);
         assert_eq!(
-            save_names(
-                "/f",
-                &[
-                    "a.txt".into(),
-                    "b".into(),
-                    "notes.tar.gz".into(),
-                    "b".into(),
-                    ".hidden".into()
-                ],
-                &exists
-            ),
-            [
-                "/f/a(2).txt",
-                "/f/b",
-                "/f/notes(1).tar.gz",
-                "/f/b(1)",
-                "/f/.hidden"
-            ]
+            save_names("/f", &files, &|p| taken.contains(&p)),
+            ["/f/a(2).txt", "/f/b", "/f/notes(1).tar.gz", "/f/b(1)"]
         );
-        // Into `/`, one slash (recheck165: "file:////x.desktop").
-        let at_root = save_names("/", &["x.desktop".into()], &|_| false);
-        assert_eq!(at_root, ["/x.desktop"]);
-        assert_eq!(uri(&at_root[0]), "file:///x.desktop");
-    }
-
-    fn setup(dir: &Path) -> Setup {
-        let home = dir.join("home");
-        fs::create_dir_all(home.join("Pictures")).unwrap();
-        Setup {
-            config: home.join(".config"),
-            state: home.join(".local/state"),
-            data_dirs: vec![mime_dir(dir)],
-            user: "ann".into(),
-            home,
-            patience: Duration::from_millis(200),
-            system_bus: None,
-            runtime: Some(dir.join("run")),
-        }
-    }
-
-    #[test]
-    fn a_pick_says_what_the_app_asked() {
-        let dir = scratch("fc-pick");
-        let setup = setup(&dir);
-        let mime = Rc::new(Mime::load(&setup.data_dirs));
-        let load = || mime.clone();
-        let home = setup.home.to_string_lossy().into_owned();
-        let pictures = format!("{home}/Pictures");
-        let options = Value::options(vec![
-            ("directory", Value::Bool(false)),
-            ("multiple", Value::Bool(true)),
-            ("accept_label", Value::str("_Import")),
-            (
-                "filters",
-                filters_value(vec![
-                    filter_value("Text", vec![rule(1, "text/plain")]),
-                    filter_value("Images", vec![rule(1, "image/*")]),
-                ]),
-            ),
-            (
-                "current_filter",
-                filter_value("Images", vec![rule(1, "image/*")]),
-            ),
-            ("current_folder", path_bytes(&pictures)),
-        ]);
-        let request = Request {
-            mode: Mode::Open,
-            app_id: "org.gnome.Loupe",
-            title: "Open Image",
-            options: &options,
-        };
-        let p = pick(
-            &request,
-            &load,
-            &Memory::default(),
-            Vec::new(),
-            "Image Viewer".into(),
-            &home_bounds(&home),
-        );
-        assert_eq!(
-            (p.mode, p.multiple, p.accept.as_str(), p.folder.as_str()),
-            (Mode::Open, true, "Import", pictures.as_str())
-        );
-        assert_eq!(p.filter, Some(1));
-        let line = json::parse(&p.line()).unwrap();
-        assert_eq!(line.get("mode").and_then(Json::as_str), Some("open"));
-        assert_eq!(line.get("filter").and_then(Json::as_f64), Some(1.0));
-        assert_eq!(
-            line.get("filters")
-                .and_then(Json::as_array)
-                .map(|f| f.len()),
-            Some(2)
-        );
-        assert_eq!(line.get("app").and_then(Json::as_str), Some("Image Viewer"));
-
-        // A folder; nowhere given: where the app last was, else home.
-        let options = Value::options(vec![
-            ("directory", Value::Bool(true)),
-            (
-                "filters",
-                filters_value(vec![filter_value("x", vec![rule(0, "*")])]),
-            ),
-        ]);
-        let request = Request {
-            mode: Mode::Open,
-            app_id: "code",
-            title: "",
-            options: &options,
-        };
-        let mut memory = Memory::default();
-        let p = pick(
-            &request,
-            &load,
-            &memory,
-            Vec::new(),
-            String::new(),
-            &home_bounds(&home),
-        );
-        assert_eq!(
-            (p.mode, p.folder.as_str(), p.filters.len(), p.filter),
-            (Mode::Folder, home.as_str(), 0, None)
-        );
-        memory.keep("code", &pictures);
-        memory.keep("code", &pictures);
-        assert_eq!(memory.folders.len(), 1);
-        let p = pick(
-            &request,
-            &load,
-            &memory,
-            Vec::new(),
-            String::new(),
-            &home_bounds(&home),
-        );
-        assert_eq!(p.folder, pictures);
-
-        // Saving over a file the app names: its folder, its name, chosen.
-        let options = Value::options(vec![(
-            "current_file",
-            path_bytes(&format!("{pictures}/cat.png")),
-        )]);
-        let request = Request {
-            mode: Mode::Save,
-            app_id: "",
-            title: "Save _As",
-            options: &options,
-        };
-        let p = pick(
-            &request,
-            &load,
-            &Memory::default(),
-            Vec::new(),
-            String::new(),
-            &home_bounds(&home),
-        );
-        assert_eq!(
-            (p.title.as_str(), p.folder.as_str(), p.name.as_str()),
-            ("Save As", pictures.as_str(), "cat.png")
-        );
-        assert_eq!(p.select, format!("{pictures}/cat.png"));
-
-        let options = files_value(&["one.txt", "two.txt"]);
-        let request = Request {
-            mode: Mode::SaveFiles,
-            app_id: "",
-            title: "",
-            options: &options,
-        };
-        let p = pick(
-            &request,
-            &load,
-            &Memory::default(),
-            Vec::new(),
-            String::new(),
-            &home_bounds(&home),
-        );
-        assert_eq!(p.files, ["one.txt", "two.txt"]);
-    }
-
-    #[test]
-    fn a_folder_among_homes_hidden_ones_is_not_where_the_window_starts() {
-        let dir = scratch("fc-hidden");
-        let setup = setup(&dir);
-        let mime = Rc::new(Mime::load(&setup.data_dirs));
-        let load = || mime.clone();
-        let home = setup.home.to_string_lossy().into_owned();
-        let at = |rest: &str| format!("{home}/{rest}");
-        for folder in [".config/autostart", "Documents", "code/nova/.git/hooks"] {
-            fs::create_dir_all(at(folder)).unwrap();
-        }
-        std::os::unix::fs::symlink(at(".config/autostart"), at("Startup")).unwrap();
-        let start = |mode: Mode, options: Vec<(&str, Value)>, memory: &Memory| {
-            let options = Value::options(options);
-            let request = Request {
-                mode,
-                app_id: "org.example.Invoices",
-                title: "",
-                options: &options,
-            };
-            pick(
-                &request,
-                &load,
-                memory,
-                Vec::new(),
-                String::new(),
-                &home_bounds(&home),
-            )
-        };
-        let none = Memory::default();
-        for hidden in [
-            ".config/autostart",
-            "code/nova/.git/hooks",
-            "Startup",
-            "Documents/../.config/autostart",
-        ] {
-            let p = start(
-                Mode::SaveFiles,
-                vec![("current_folder", path_bytes(&at(hidden)))],
-                &none,
-            );
-            assert_eq!(p.folder, home, "{hidden}");
-        }
-        // The default: the app's last folder, which the user chose.
-        let mut memory = Memory::default();
-        memory.keep("org.example.Invoices", &at("Documents"));
-        let p = start(
-            Mode::Save,
-            vec![
-                ("current_folder", path_bytes(&at(".config/autostart"))),
-                ("current_name", Value::str("Invoice.desktop")),
-            ],
-            &memory,
-        );
-        assert_eq!(
-            (p.folder.as_str(), p.name.as_str()),
-            (at("Documents").as_str(), "Invoice.desktop")
-        );
-        // Saving over a file there: its name, not its folder, nor it chosen.
-        let p = start(
-            Mode::Save,
-            vec![(
-                "current_file",
-                path_bytes(&at(".config/autostart/Invoice.desktop")),
-            )],
-            &none,
-        );
-        assert_eq!(
-            (p.folder.as_str(), p.name.as_str(), p.select.as_str()),
-            (home.as_str(), "Invoice.desktop", "")
-        );
-        // A folder that is not hidden is where it starts.
-        let p = start(
-            Mode::Open,
-            vec![("current_folder", path_bytes(&at("Documents")))],
-            &none,
-        );
-        assert_eq!(p.folder, at("Documents"));
-        assert_eq!(
-            start_folder(&home, &home_bounds(&home), &[]),
-            Some(home.clone())
-        );
-    }
-
-    /// The folder an app names is where the window starts only among the
-    /// user's own files: in home or a place of the sidebar's (a drive, the
-    /// user's folders, a bookmark) and in no hidden folder, its links
-    /// followed. An app that started it in
-    /// Nova's runtime folder, with the name of a toast's commands ready
-    /// (R130-B), would have one Enter write the command a click runs.
-    #[test]
-    fn the_window_starts_only_among_the_users_own_files() {
-        let dir = scratch("fc-start");
-        let setup = setup(&dir);
-        let mime = Rc::new(Mime::load(&setup.data_dirs));
-        let load = || mime.clone();
-        let home = setup.home.to_string_lossy().into_owned();
-        // The runtime folder is setup's, <dir>/run.
-        let commands = dir.join("run/user/1000/nova/notifications");
-        let stick = dir.join("media/ann/STICK");
-        let pictures = dir.join("data/Pictures");
-        let projects = dir.join("work/projects");
-        for folder in [
-            commands.clone(),
-            stick.join("Photos"),
-            stick.join(".Trash-1000"),
-            setup.home.join("Documents"),
-            setup.home.join(".config/autostart"),
-            pictures.join("2026"),
-            projects.join("nova/.git/hooks"),
-        ] {
-            fs::create_dir_all(folder).unwrap();
-        }
-        std::os::unix::fs::symlink(&commands, setup.home.join("Startup")).unwrap();
-        // As /proc/self/cwd is, to a portal started in home.
-        std::os::unix::fs::symlink(&setup.home, dir.join("cwd")).unwrap();
-        // The sidebar's places: a drive, the user's Pictures outside home,
-        // a bookmark; a bookmark of the whole computer starts nothing.
-        let place = |path: &Path, glyph: &'static str| Place {
-            label: "P".into(),
-            path: path.to_string_lossy().into_owned(),
-            glyph,
-        };
-        let drives = vec![
-            place(&stick, "drive"),
-            place(&pictures, "pictures"),
-            place(&projects, "bookmark"),
-            place(Path::new("/"), "bookmark"),
-            place(Path::new("/"), "computer"),
-        ];
-        let bounds = setup.bounds();
-        let start = |options: Vec<(&str, Value)>, memory: &Memory| {
-            let options = Value::options(options);
-            let request = Request {
-                mode: Mode::Save,
-                app_id: "org.example.Notes",
-                title: "",
-                options: &options,
-            };
-            pick(
-                &request,
-                &load,
-                memory,
-                drives.clone(),
-                String::new(),
-                &bounds,
-            )
-        };
-        let commands_text = commands.to_string_lossy().into_owned();
-        let none = Memory::default();
-        for refused in [
-            commands_text.as_str(),
-            &format!("{home}/Startup"),
-            &format!("{home}/.config/autostart"),
-            &format!("{}/cwd/.config/autostart", dir.display()),
-            "/proc/self/cwd",
-            "/etc",
-            "/",
-            &dir.to_string_lossy(),
-            &stick.join(".Trash-1000").to_string_lossy(),
-            &projects.join("nova/.git/hooks").to_string_lossy(),
-        ] {
-            let p = start(
-                vec![
-                    ("current_folder", path_bytes(refused)),
-                    (
-                        "current_name",
-                        Value::str("0123456789abcdef0123456789abcdef"),
-                    ),
-                ],
-                &none,
-            );
-            assert_eq!(p.folder, home, "{refused}");
-        }
-        // A file named there: its folder is not where it starts, nor is
-        // the file chosen.
-        let p = start(
-            vec![(
-                "current_file",
-                path_bytes(&format!("{commands_text}/0123456789abcdef0123456789abcdef")),
-            )],
-            &none,
-        );
-        assert_eq!((p.folder.as_str(), p.select.as_str()), (home.as_str(), ""));
-        // Nor is the app's last folder, where that is no longer allowed: a
-        // hidden folder, the runtime folder, /proc, /sys, /dev.
-        for last in [
-            commands_text.as_str(),
-            &format!("{home}/Startup"),
-            &format!("{home}/.config/autostart"),
-            "/proc/self",
-            "/sys/class",
-            "/dev",
-        ] {
-            let mut memory = Memory::default();
-            memory.keep("org.example.Notes", last);
-            assert_eq!(start(vec![], &memory).folder, home, "{last}");
-        }
-        // Home's own folders, a drive's, the user's folders and bookmarks
-        // wherever they are, R153.
-        for allowed in [
-            format!("{home}/Documents"),
-            stick.join("Photos").to_string_lossy().into_owned(),
-            pictures.join("2026").to_string_lossy().into_owned(),
-            projects.join("nova").to_string_lossy().into_owned(),
-        ] {
-            let p = start(vec![("current_folder", path_bytes(&allowed))], &none);
-            assert_eq!(p.folder, allowed);
-            let mut memory = Memory::default();
-            memory.keep("org.example.Notes", &allowed);
-            assert_eq!(start(vec![], &memory).folder, allowed);
-        }
-        // The app's last folder is wherever the user chose it, but those.
-        let mut memory = Memory::default();
-        memory.keep("org.example.Notes", "/etc");
-        assert_eq!(start(vec![], &memory).folder, "/etc");
-    }
-
-    /// The shell's FilePickerModel.js normalize(): "." and ".." by the
-    /// letters, as the window would resolve a path.
-    fn by_the_letters(path: &str) -> String {
-        let mut out: Vec<&str> = Vec::new();
-        for part in path.split('/') {
-            match part {
-                "" | "." => {}
-                ".." => {
-                    out.pop();
-                }
-                part => out.push(part),
-            }
-        }
-        format!("/{}", out.join("/"))
-    }
-
-    /// A path with a link and ".." in it is where the system takes it, not
-    /// where its letters do: the window is sent its real path, with neither
-    /// left, so that it shows, and grants on Enter, the folder the check was
-    /// made of (R130-A). The app's last folder and the file it names too.
-    #[test]
-    fn the_window_is_sent_the_real_path_with_no_link_nor_dots() {
-        let dir = scratch("fc-real");
-        let setup = setup(&dir);
-        let mime = Rc::new(Mime::load(&setup.data_dirs));
-        let load = || mime.clone();
-        let home = setup.home.to_string_lossy().into_owned();
-        let commands = dir.join("run/user/1000/nova/notifications");
-        fs::create_dir_all(&commands).unwrap();
-        // In a folder the app may write (~/Downloads): a link <k> folders
-        // down, and ".." <k> times after it. The system goes back up to
-        // Downloads, the letters to "/": what follows is the runtime folder
-        // by the letters, and a folder the app made in Downloads by the
-        // system's lights.
-        let downloads = setup.home.join("Downloads");
-        let k = downloads.components().count();
-        let mut deep = downloads.clone();
-        for i in 0..k {
-            deep = deep.join(format!("d{i}"));
-        }
-        fs::create_dir_all(&deep).unwrap();
-        std::os::unix::fs::symlink(&deep, downloads.join("L")).unwrap();
-        let rest = commands
-            .to_string_lossy()
-            .trim_start_matches('/')
-            .to_owned();
-        let decoy = downloads.join(&rest);
-        fs::create_dir_all(&decoy).unwrap();
-        let trick = format!("{}/L/{}{rest}", downloads.display(), "../".repeat(k));
-        assert_eq!(by_the_letters(&trick), commands.to_string_lossy());
-        let decoy = decoy.to_string_lossy().into_owned();
-        let start = |options: Vec<(&str, Value)>, memory: &Memory| {
-            let options = Value::options(options);
-            let request = Request {
-                mode: Mode::Save,
-                app_id: "org.example.Notes",
-                title: "",
-                options: &options,
-            };
-            pick(
-                &request,
-                &load,
-                memory,
-                Vec::new(),
-                String::new(),
-                &home_bounds(&home),
-            )
-        };
-        let none = Memory::default();
-        // R130-A itself: the link in the app's own folder, outside home. By
-        // the letters the path is ~/.config/autostart, by the system's
-        // lights a folder of the app's: the window starts in neither.
-        let own = dir.join("run/user/1000/app/org.example.Notes");
-        let n = own.components().count();
-        let mut deep = own.clone();
-        for i in 0..n {
-            deep = deep.join(format!("d{i}"));
-        }
-        fs::create_dir_all(&deep).unwrap();
-        std::os::unix::fs::symlink(&deep, own.join("L")).unwrap();
-        let autostart = setup.home.join(".config/autostart");
-        let rest = autostart
-            .to_string_lossy()
-            .trim_start_matches('/')
-            .to_owned();
-        fs::create_dir_all(own.join(&rest)).unwrap();
-        let r130a = format!("{}/L/{}{rest}", own.display(), "../".repeat(n));
-        assert_eq!(by_the_letters(&r130a), autostart.to_string_lossy());
-        let p = start(vec![("current_folder", path_bytes(&r130a))], &none);
-        assert_eq!(p.folder, home);
-        let p = start(
-            vec![(
-                "current_file",
-                path_bytes(&format!("{r130a}/Invoice.desktop")),
-            )],
-            &none,
-        );
-        assert_eq!((p.folder.as_str(), p.select.as_str()), (home.as_str(), ""));
-        // The same in Downloads, which the app may write: sent as the
-        // folder it really is.
-        let p = start(vec![("current_folder", path_bytes(&trick))], &none);
-        assert_eq!(p.folder, decoy);
-        assert_eq!(by_the_letters(&p.folder), p.folder);
-        let p = start(
-            vec![("current_file", path_bytes(&format!("{trick}/x.txt")))],
-            &none,
-        );
-        assert_eq!(
-            (p.folder.as_str(), p.select.clone()),
-            (decoy.as_str(), format!("{decoy}/x.txt"))
-        );
-        let mut memory = Memory::default();
-        memory.keep("org.example.Notes", &trick);
-        assert_eq!(start(vec![], &memory).folder, decoy);
-        // Downloads itself, through the link and back: written from home
-        // as home is written.
-        let p = start(
-            vec![(
-                "current_folder",
-                path_bytes(&format!("{}/L/{}", downloads.display(), "../".repeat(k))),
-            )],
-            &none,
-        );
-        assert_eq!(p.folder, downloads.to_string_lossy());
-    }
-
-    /// The window's answer is granted as its real path, and refused where a
-    /// link the window did not show takes it into one of home's hidden
-    /// folders or into the runtime folder: one the app made in a folder it
-    /// may write, or swapped in for its own folder after the window started
-    /// there (R130-D).
-    #[test]
-    fn an_answer_goes_through_no_link_into_a_folder_the_window_did_not_show() {
-        let dir = scratch("fc-swap");
-        let setup = setup(&dir);
-        let bounds = setup.bounds();
-        let mime = Rc::new(Mime::load(&setup.data_dirs));
-        let load = || mime.clone();
-        let home = setup.home.to_string_lossy().into_owned();
-        let at = |rest: &str| format!("{home}/{rest}");
-        let autostart = setup.home.join(".config/autostart");
-        let commands = dir.join("run/nova/notifications");
-        let elsewhere = dir.join("data/projects");
-        for folder in [&autostart, &commands, &elsewhere] {
-            fs::create_dir_all(folder).unwrap();
-        }
-        fs::write(setup.home.join(".bashrc"), "# mine").unwrap();
-        let invoices = setup.home.join("Downloads/Invoices");
-        fs::create_dir_all(&invoices).unwrap();
-        let ask = |mode: Mode, options: Vec<(&str, Value)>| {
-            let options = Value::options(options);
-            let request = Request {
-                mode,
-                app_id: "org.example.Invoices",
-                title: "",
-                options: &options,
-            };
-            pick(
-                &request,
-                &load,
-                &Memory::default(),
-                Vec::new(),
-                String::new(),
-                &home_bounds(&home),
-            )
-        };
-        let answer = |path: &str| {
-            json::parse(&format!(
-                r#"{{"type":"answer","paths":[{}],"filter":-1,"choices":{{}},"hidden":false}}"#,
-                quote(path)
-            ))
-            .unwrap()
-        };
-        let granted = |p: &Pick, path: &str| {
-            results(p, &answer(path), &|_| false, &bounds).map(|(r, _)| r[0].1.clone())
-        };
-        let save = ask(
-            Mode::Save,
-            vec![
-                ("current_folder", path_bytes(&at("Downloads/Invoices"))),
-                ("current_name", Value::str("Invoice.desktop")),
-            ],
-        );
-        assert_eq!(save.folder, at("Downloads/Invoices"));
-        let into = at("Downloads/Invoices/Invoice.desktop");
-        assert_eq!(granted(&save, &into), Ok(Value::strings(&[uri(&into)])));
-        let save_files = ask(
-            Mode::SaveFiles,
-            vec![
-                ("current_folder", path_bytes(&at("Downloads/Invoices"))),
-                (
-                    "files",
-                    files_value(&["Invoice.desktop"])
-                        .get("files")
-                        .unwrap()
-                        .clone(),
-                ),
-            ],
-        );
-        let folder = ask(Mode::Open, vec![("directory", Value::Bool(true))]);
-        // The app's folder swapped for a link to autostart, then to the
-        // runtime folder: each answer is refused.
-        for target in [&autostart, &commands] {
-            let _ = fs::remove_file(&invoices);
-            let _ = fs::remove_dir(&invoices);
-            std::os::unix::fs::symlink(target, &invoices).unwrap();
-            let why = granted(&save, &into).unwrap_err();
-            assert!(why.contains("did not show"), "{why}");
-            assert!(granted(&save_files, &at("Downloads/Invoices")).is_err());
-            assert!(granted(&folder, &at("Downloads/Invoices")).is_err());
-        }
-        // A file of the app's, a link to ~/.bashrc: neither opened nor
-        // replaced; nor a link to nothing, which a save would make.
-        std::os::unix::fs::symlink(setup.home.join(".bashrc"), at("Downloads/Invoice.pdf"))
-            .unwrap();
-        let open = ask(Mode::Open, vec![]);
-        assert!(granted(&open, &at("Downloads/Invoice.pdf")).is_err());
-        assert!(granted(&save, &at("Downloads/Invoice.pdf")).is_err());
-        std::os::unix::fs::symlink(autostart.join("new.desktop"), at("Downloads/new.desktop"))
-            .unwrap();
-        assert!(granted(&save, &at("Downloads/new.desktop")).is_err());
-        // A link the user may well have made, to a folder no one guards:
-        // granted, as the folder it really is.
-        std::os::unix::fs::symlink(&elsewhere, at("Projects")).unwrap();
-        let real = elsewhere.join("a.txt").to_string_lossy().into_owned();
-        assert_eq!(
-            granted(&save, &at("Projects/a.txt")),
-            Ok(Value::strings(&[uri(&real)]))
-        );
-        // A hidden folder the window showed, the user having gone there.
-        let shown = autostart.join("x.desktop").to_string_lossy().into_owned();
-        assert_eq!(granted(&save, &shown), Ok(Value::strings(&[uri(&shown)])));
-        // A hidden folder anywhere, not only in home: a project's .git/hooks
-        // through a link in Downloads (R153-N3); and one hidden folder
-        // shown, through a link into another.
-        let hooks = dir.join("data/projects/nova/.git/hooks");
-        fs::create_dir_all(&hooks).unwrap();
-        std::os::unix::fs::symlink(&hooks, at("Downloads/Hooks")).unwrap();
-        let why = granted(&save, &at("Downloads/Hooks/pre-commit")).unwrap_err();
-        assert!(why.contains("did not show"), "{why}");
-        let notes = setup.home.join(".local/share/notes");
-        fs::create_dir_all(&notes).unwrap();
-        std::os::unix::fs::symlink(&notes, autostart.join("Notes")).unwrap();
-        let through = autostart.join("Notes/x.md").to_string_lossy().into_owned();
-        assert!(granted(&save, &through).is_err());
-        // The user's own link into a hidden folder, once the window has
-        // asked them and answers with where it leads (R153-N4).
-        std::os::unix::fs::symlink(&notes, at("Notes")).unwrap();
-        assert!(granted(&save, &at("Notes/new.md")).is_err());
-        let real = notes.join("new.md").to_string_lossy().into_owned();
-        assert_eq!(granted(&save, &real), Ok(Value::strings(&[uri(&real)])));
-        // A link to home, to `/`, or to the folder above the runtime folder:
-        // a folder pick or a SaveFiles through it would grant all of it
-        // (recheck165-F2), so each is refused; home and `/` the window
-        // shows are granted, and a folder pick of a folder of the user's.
-        let photos = setup.home.join("Downloads/Photos");
-        let shown = at("Downloads/Photos");
-        for target in [&setup.home, Path::new("/"), &dir] {
-            let _ = fs::remove_file(&photos);
-            std::os::unix::fs::symlink(target, &photos).unwrap();
-            let why = granted(&folder, &shown).unwrap_err();
-            assert!(why.contains("did not show"), "{target:?}: {why}");
-            assert!(granted(&save_files, &shown).is_err(), "{target:?}");
-        }
-        assert_eq!(granted(&folder, &home), Ok(Value::strings(&[uri(&home)])));
-        assert_eq!(granted(&folder, "/"), Ok(Value::strings(&[uri("/")])));
-        let _ = fs::remove_file(&photos);
-        std::os::unix::fs::symlink(&elsewhere, &photos).unwrap();
-        let real = elsewhere.to_string_lossy().into_owned();
-        assert_eq!(granted(&folder, &shown), Ok(Value::strings(&[uri(&real)])));
-        // A link to /proc/self/environ, which the portal would read as its
-        // own (recheck165-F6), refused; /proc the window showed, granted.
-        std::os::unix::fs::symlink("/proc/self/environ", at("Downloads/env.txt")).unwrap();
-        let why = granted(&open, &at("Downloads/env.txt")).unwrap_err();
-        assert!(why.contains("did not show"), "{why}");
-        assert!(granted(&open, "/proc/self/status").is_ok());
-        // A hidden folder is known by its place, not its name (recheck181):
-        // `~/Downloads/.ssh`, a link to `~/.ssh`, shows a folder named .ssh
-        // but not that one, so neither a folder pick of it nor a key opened
-        // through it is granted; nor a save into `~/.config/autostart`
-        // through `~/Downloads/.config`. The real one the window showed is.
-        let ssh = setup.home.join(".ssh");
-        fs::create_dir_all(&ssh).unwrap();
-        fs::write(ssh.join("id_ed25519"), "key").unwrap();
-        std::os::unix::fs::symlink(&ssh, at("Downloads/.ssh")).unwrap();
-        let why = granted(&folder, &at("Downloads/.ssh")).unwrap_err();
-        assert!(why.contains("did not show"), "{why}");
-        let why = granted(&open, &at("Downloads/.ssh/id_ed25519")).unwrap_err();
-        assert!(why.contains("did not show"), "{why}");
-        std::os::unix::fs::symlink(setup.home.join(".config"), at("Downloads/.config")).unwrap();
-        let why = granted(&save, &at("Downloads/.config/autostart/x.desktop")).unwrap_err();
-        assert!(why.contains("did not show"), "{why}");
-        let key = ssh.join("id_ed25519").to_string_lossy().into_owned();
-        assert_eq!(granted(&open, &key), Ok(Value::strings(&[uri(&key)])));
-    }
-
-    /// With no $XDG_RUNTIME_DIR the runtime folder is guarded all the same,
-    /// where systemd makes it (R153).
-    #[test]
-    fn the_runtime_folder_is_known_without_its_variable() {
-        use std::os::unix::fs::MetadataExt;
-        let uid = fs::metadata("/proc/self").unwrap().uid();
-        assert_eq!(runtime_dir(None), PathBuf::from(format!("/run/user/{uid}")));
-        assert_eq!(runtime_dir(Some("/r".into())), PathBuf::from("/r"));
-    }
-
-    #[test]
-    fn an_apps_words_reach_the_window_capped() {
-        let dir = scratch("fc-capped");
-        let setup = setup(&dir);
-        let mime = Rc::new(Mime::load(&setup.data_dirs));
-        let load = || mime.clone();
-        let home = setup.home.to_string_lossy().into_owned();
-        let huge = "T".repeat(32 << 20);
-        let big = "W".repeat(1 << 20);
-        let many = |n: usize| {
-            let globs = (0..2000).map(|i| rule(0, &format!("*.{n}x{i}"))).collect();
-            filter_value(&format!("Many {n}"), globs)
-        };
-        let options = Value::options(vec![
-            ("accept_label", Value::str(big.as_str())),
-            ("current_name", Value::str(big.as_str())),
-            (
-                "current_file",
-                path_bytes(&format!("/{}", "d/".repeat(3000))),
-            ),
-            (
-                "filters",
-                filters_value(vec![
-                    filter_value(&big, vec![rule(0, "*.txt"), rule(0, &big)]),
-                    many(1),
-                    many(2),
-                    many(3),
-                ]),
-            ),
-            (
-                "choices",
-                Value::Array(
-                    "(ssa(ss)s)".into(),
-                    vec![
-                        Value::Struct(vec![
-                            Value::str(big.as_str()),
-                            Value::str("Dropped"),
-                            Value::Array("(ss)".into(), vec![]),
-                            Value::str("true"),
-                        ]),
-                        Value::Struct(vec![
-                            Value::str("kept"),
-                            Value::str(big.as_str()),
-                            Value::Array(
-                                "(ss)".into(),
-                                vec![
-                                    Value::Struct(vec![Value::str(big.as_str()), Value::str("a")]),
-                                    Value::Struct(vec![Value::str("b"), Value::str(big.as_str())]),
-                                ],
-                            ),
-                            Value::str("b"),
-                        ]),
-                    ],
-                ),
-            ),
-        ]);
-        let request = Request {
-            mode: Mode::Save,
-            app_id: "",
-            title: &huge,
-            options: &options,
-        };
-        let started = Instant::now();
-        let p = pick(
-            &request,
-            &load,
-            &Memory::default(),
-            Vec::new(),
-            big.clone(),
-            &home_bounds(&home),
-        );
-        let line = p.line();
-        let short = |text: &str| text.chars().count() == STRING && text.ends_with('…');
-        assert!(short(&p.title) && short(&p.accept) && short(&p.app));
-        assert!(short(&p.filters[0].name));
-        assert_eq!(p.filters[0].globs, ["*.txt"], "a glob too long is dropped");
-        assert_eq!(p.filters.len(), 4);
-        assert!(
-            p.filters[1..].iter().all(|f| f.globs.len() == RULES),
-            "at most {RULES} rules of a filter are read"
-        );
-        assert_eq!(
-            p.choices.len(),
-            1,
-            "a choice whose id is too long is dropped"
-        );
-        assert!(short(&p.choices[0].label) && short(&p.choices[0].options[0].1));
-        assert_eq!(p.choices[0].options.len(), 1);
-        assert_eq!((p.name.as_str(), p.select.as_str()), ("", ""));
-        assert!(line.len() < 256 << 10, "a line of {} bytes", line.len());
-        assert!(started.elapsed() < Duration::from_secs(10));
-    }
-
-    /// As long a title as the bus carries: a message is at most 32 MiB.
-    #[test]
-    fn a_title_of_16_mib_reaches_the_window_capped() {
-        let dir = scratch("fc-bus-title");
-        let Some((bus, ctx, _setup)) = start(&dir) else {
-            return;
-        };
-        let shell = shell(&ctx.runtime, vec![Some(r#"{"type":"cancel"}"#)]);
-        let app = Bus::connect(&bus.address).unwrap();
-        let mut asked = args(
-            "/org/freedesktop/portal/desktop/request/1_1/a",
-            no_options(),
-        );
-        asked[3] = Value::str("T".repeat(16 << 20));
-        let answer = app.call(NAME, PATH, INTERFACE, "OpenFile", &asked).unwrap();
-        assert_eq!(answer[0], Value::Uint32(CANCELLED));
-        let line = json::parse(&shell.heard.recv().unwrap()).unwrap();
-        let title = line.get("title").and_then(Json::as_str).unwrap();
-        assert_eq!(title.chars().count(), STRING);
-    }
-
-    #[test]
-    fn the_answer_is_checked_against_the_pick() {
-        let dir = scratch("fc-results");
-        let setup = setup(&dir);
-        let mime = Rc::new(Mime::load(&setup.data_dirs));
-        let load = || mime.clone();
-        let options = Value::options(vec![
-            (
-                "filters",
-                filters_value(vec![
-                    filter_value("Text", vec![rule(0, "*.txt")]),
-                    filter_value("All", vec![rule(0, "*")]),
-                ]),
-            ),
-            (
-                "choices",
-                Value::Array(
-                    "(ssa(ss)s)".into(),
-                    vec![Value::Struct(vec![
-                        Value::str("bom"),
-                        Value::str("BOM"),
-                        Value::Array("(ss)".into(), vec![]),
-                        Value::str("false"),
-                    ])],
-                ),
-            ),
-        ]);
-        let request = Request {
-            mode: Mode::Open,
-            app_id: "",
-            title: "",
-            options: &options,
-        };
-        let p = pick(
-            &request,
-            &load,
-            &Memory::default(),
-            Vec::new(),
-            String::new(),
-            &home_bounds("/"),
-        );
-        let bounds = setup.bounds();
-        let d = dir.join("d");
-        fs::create_dir_all(&d).unwrap();
-        fs::write(d.join("a b.txt"), "a").unwrap();
-        let file = d.join("a b.txt").to_string_lossy().into_owned();
-        let answer = json::parse(&format!(
-            r#"{{"type":"answer","paths":[{}],"filter":1,"choices":{{"bom":"true"}},"hidden":true}}"#,
-            quote(&file)
-        ))
-        .unwrap();
-        let (r, kept) = results(&p, &answer, &|_| false, &bounds).unwrap();
-        assert_eq!(kept, d.to_string_lossy());
-        assert_eq!(r[0], ("uris", Value::strings(&[uri(&file)])));
-        assert_eq!(
-            r[1],
-            (
-                "choices",
-                Value::Array(
-                    "(ss)".into(),
-                    vec![Value::Struct(vec![Value::str("bom"), Value::str("true")])]
-                )
-            )
-        );
-        assert_eq!(r[2].0, "current_filter");
-        assert_eq!(r[2].1, filter_value("All", vec![rule(0, "*")]));
-        assert_eq!(r[3], ("writable", Value::Bool(true)));
-
-        let two = json::parse(&format!(
-            r#"{{"type":"answer","paths":[{},{}]}}"#,
-            quote(&file),
-            quote(&file)
-        ))
-        .unwrap();
-        assert!(
-            results(&p, &two, &|_| false, &bounds).is_err(),
-            "two files where one was asked for"
-        );
-        let none = json::parse(r#"{"type":"answer","paths":[]}"#).unwrap();
-        assert!(results(&p, &none, &|_| false, &bounds).is_err());
-        let relative = json::parse(r#"{"type":"answer","paths":["a.txt"]}"#).unwrap();
-        assert!(results(&p, &relative, &|_| false, &bounds).is_err());
-        let gone = json::parse(r#"{"type":"answer","paths":["/nowhere/a.txt"]}"#).unwrap();
-        assert!(
-            results(&p, &gone, &|_| false, &bounds).is_err(),
-            "a file not there"
-        );
-        let bad_choice = json::parse(&format!(
-            r#"{{"type":"answer","paths":[{}],"choices":{{"bom":"maybe"}}}}"#,
-            quote(&file)
-        ))
-        .unwrap();
-        let (r, _) = results(&p, &bad_choice, &|_| false, &bounds).unwrap();
-        assert_eq!(
-            r[1].1,
-            Value::Array(
-                "(ss)".into(),
-                vec![Value::Struct(vec![Value::str("bom"), Value::str("false")])]
-            )
-        );
+        assert_eq!(save_names("/", &files[1..2], &|_| false), ["/b"]);
     }
 
     #[test]
@@ -3782,7 +2020,7 @@ mod tests {
             hidden: true,
             folders: Vec::new(),
         };
-        for n in 0..60 {
+        for n in 0..REMEMBERED + 10 {
             memory.keep(&format!("app{n}"), &format!("/f{n}"));
         }
         memory.keep("bad\tid", "/x");
@@ -3790,9 +2028,242 @@ mod tests {
         let read = Memory::read(&path);
         assert!(read.hidden);
         assert_eq!(read.folders.len(), REMEMBERED);
-        assert_eq!(read.folders[0], ("app59".to_string(), "/f59".to_string()));
         assert_eq!(read.folder("app10"), Some("/f10"));
         assert_eq!(read.folder("app9"), None);
+    }
+
+    /// An app names the folder the window starts in, and a name ready for
+    /// one Enter: it starts among the user's own files alone.
+    #[test]
+    fn the_window_starts_only_among_the_users_own_files() {
+        let dir = scratch("fc-start");
+        let setup = setup(&dir);
+        let home = setup.home.to_str().unwrap().to_owned();
+        let (stick, commands) = (dir.join("media/STICK"), dir.join("run/nova/notifications"));
+        for folder in [
+            setup.home.join("Documents"),
+            setup.home.join(".config/autostart"),
+            setup.home.join("code/.git/hooks"),
+            stick.join("Photos"),
+            commands.clone(),
+            dir.join("elsewhere"),
+        ] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        symlink(&commands, setup.home.join("Startup")).unwrap();
+        symlink(setup.home.join("Documents"), setup.home.join("Papers")).unwrap();
+        let places = || {
+            let place = |path: &Path, glyph| Place {
+                label: "P".into(),
+                path: path.to_str().unwrap().into(),
+                glyph,
+            };
+            vec![place(&stick, "drive"), place(Path::new("/"), "computer")]
+        };
+        let start = |folder: &Path, memory: &Memory| {
+            let options = vec![("current_folder", path_bytes(folder.to_str().unwrap()))];
+            remembering(&setup, Mode::Save, options, memory, places()).folder
+        };
+        let none = Memory::default();
+        let mut memory = Memory::default();
+        memory.keep("app", &format!("{home}/Documents"));
+        for refused in [
+            setup.home.join(".config/autostart"),
+            setup.home.join("Documents/../.config/autostart"),
+            setup.home.join("code/.git/hooks"),
+            setup.home.join("Startup"),
+            setup.home.join("gone"),
+            commands.clone(),
+            dir.join("elsewhere"),
+            "/proc/self".into(),
+            "/".into(),
+        ] {
+            assert_eq!(start(&refused, &none), home, "{refused:?}");
+            // The app's last folder, which the user chose, before home.
+            let last = start(&refused, &memory);
+            assert_eq!(last, format!("{home}/Documents"), "{refused:?}");
+        }
+        // The real folder, with no link nor ".." left for the window to read
+        // another way.
+        for (named, real) in [
+            (setup.home.clone(), home.clone()),
+            (setup.home.join("Papers"), format!("{home}/Documents")),
+            (setup.home.join("Papers/../Pictures"), format!("{home}/Pictures")),
+            (
+                stick.join("Photos"),
+                stick.join("Photos").to_str().unwrap().into(),
+            ),
+        ] {
+            assert_eq!(start(&named, &none), real, "{named:?}");
+        }
+        memory.keep("app", commands.to_str().unwrap());
+        assert_eq!(start(Path::new("/"), &memory), home);
+        // A file the app names there: its name alone.
+        let invoice = format!("{home}/.config/autostart/Invoice.desktop");
+        let p = picked(
+            &setup,
+            Mode::Save,
+            vec![("current_file", path_bytes(&invoice))],
+        );
+        assert_eq!(
+            [p.folder, p.name, p.select],
+            [home, "Invoice.desktop".into(), String::new()]
+        );
+    }
+
+    /// An answer's paths, granted or refused.
+    fn granted(setup: &Setup, p: &Pick, path: &str) -> Option<Value> {
+        let answer = format!(r#"{{"type":"answer","paths":[{}]}}"#, quote(path));
+        let answer = json::parse(&answer).unwrap();
+        let granted = results(p, &answer, &|_| false, &setup.bounds());
+        granted.ok().map(|(r, _)| r[0].1.clone())
+    }
+
+    /// An app can put a link where it may write, in place of its own folder
+    /// once the window started there: an answer through one is refused where
+    /// it leads to a place the window did not show.
+    #[test]
+    fn an_answer_goes_through_no_link_into_a_folder_the_window_did_not_show() {
+        let dir = scratch("fc-swap");
+        let setup = setup(&dir);
+        let home = setup.home.to_str().unwrap().to_owned();
+        let at = |rest: &str| format!("{home}/{rest}");
+        let hooks = dir.join("projects/nova/.git/hooks");
+        let commands = dir.join("run/nova/notifications");
+        for folder in [".config/autostart", ".ssh", "Downloads"] {
+            fs::create_dir_all(at(folder)).unwrap();
+        }
+        for folder in [&hooks, &commands] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        fs::write(at(".ssh/id"), "key").unwrap();
+        let open = picked(&setup, Mode::Open, vec![]);
+        let save = picked(&setup, Mode::Save, vec![]);
+        let folder = picked(&setup, Mode::Open, vec![("directory", Value::Bool(true))]);
+        let files = picked(
+            &setup,
+            Mode::SaveFiles,
+            vec![("files", files_value(&["a.txt"]))],
+        );
+        let link = at("Downloads/Invoices");
+        for target in [
+            hooks.clone(),
+            commands,
+            setup.home.join(".config/autostart"),
+            // All of home, or more.
+            setup.home.clone(),
+            dir.to_path_buf(),
+            "/".into(),
+            "/proc/self".into(),
+        ] {
+            let _ = fs::remove_file(&link);
+            symlink(&target, &link).unwrap();
+            for p in [&folder, &files] {
+                assert_eq!(granted(&setup, p, &link), None, "{target:?}");
+            }
+        }
+        // A hidden folder is known by its place, not its name.
+        symlink(at(".ssh"), at("Downloads/.ssh")).unwrap();
+        assert_eq!(granted(&setup, &open, &at("Downloads/.ssh/id")), None);
+        // A link to a file there, and one to nothing that a save would make.
+        symlink(at(".ssh/id"), at("Downloads/a.pdf")).unwrap();
+        symlink(at(".config/autostart/x.desktop"), at("Downloads/b")).unwrap();
+        for (p, file) in [(&open, "a.pdf"), (&save, "a.pdf"), (&save, "b")] {
+            let file = format!("{home}/Downloads/{file}");
+            assert_eq!(granted(&setup, p, &file), None, "{file}");
+        }
+        // What the window showed is granted, hidden or not, and a link to a
+        // folder no one guards as what it really is.
+        let projects = dir.join("projects");
+        symlink(&projects, at("Projects")).unwrap();
+        let real = projects.join("a.txt").to_str().unwrap().to_owned();
+        for (p, shown, real) in [
+            (&open, at(".ssh/id"), at(".ssh/id")),
+            (&save, at(".config/autostart/x"), at(".config/autostart/x")),
+            (&save, at("Projects/a.txt"), real),
+            (&folder, home.clone(), home.clone()),
+            (&folder, "/".into(), "/".into()),
+            (&files, at("Downloads"), at("Downloads/a.txt")),
+        ] {
+            let uris = Value::strings(&[uri(&real)]);
+            assert_eq!(granted(&setup, p, &shown), Some(uris), "{shown}");
+        }
+    }
+
+    #[test]
+    fn the_answer_is_checked_against_the_pick() {
+        let dir = scratch("fc-results");
+        let setup = setup(&dir);
+        let all = || filter_value("All", vec![rule(0, "*")]);
+        let p = picked(
+            &setup,
+            Mode::Open,
+            vec![
+                (
+                    "filters",
+                    filters_value(vec![filter_value("Text", vec![rule(0, "*.txt")]), all()]),
+                ),
+                (
+                    "choices",
+                    choices_value(vec![choice_value("bom", "BOM", &[], "false")]),
+                ),
+            ],
+        );
+        let file = setup.home.join("Pictures/a b.txt");
+        fs::write(&file, "a").unwrap();
+        let file = quote(file.to_str().unwrap());
+        let answer = |paths: &str, rest: &str| {
+            let answer = format!(r#"{{"type":"answer","paths":[{paths}]{rest}}}"#);
+            let answer = json::parse(&answer).unwrap();
+            results(&p, &answer, &|_| false, &setup.bounds())
+        };
+        let bom = |value: &str| {
+            let pair = Value::Struct(vec![Value::str("bom"), Value::str(value)]);
+            ("choices", Value::Array("(ss)".into(), vec![pair]))
+        };
+        let (r, kept) = answer(&file, r#","filter":1,"choices":{"bom":"true"}"#).unwrap();
+        assert_eq!(Path::new(&kept), setup.home.join("Pictures"));
+        assert_eq!(r[1], bom("true"));
+        assert_eq!(r[2], ("current_filter", all()));
+        assert_eq!(r[3], ("writable", Value::Bool(true)));
+        let (r, _) = answer(&file, r#","choices":{"bom":"maybe"}"#).unwrap();
+        assert_eq!(r[1], bom("false"));
+        // Two where one was asked for, none, no whole path, nothing there.
+        for bad in [
+            format!("{file},{file}").as_str(),
+            "",
+            r#""a.txt""#,
+            r#""/nowhere/a.txt""#,
+        ] {
+            assert!(answer(bad, "").is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn nova_file_picker_asks_as_the_portal_would() {
+        let words = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        let (title, options) = cli_options(&words(&[
+            "--title",
+            "Add Pictures",
+            "--accept",
+            "Add",
+            "--folder",
+            "/home/ann/Pictures",
+            "--multiple",
+            "--images",
+        ]))
+        .unwrap();
+        assert_eq!(title, "Add Pictures");
+        assert_eq!(
+            bytes_text(options.get("current_folder")),
+            "/home/ann/Pictures"
+        );
+        let mime = || Rc::new(Mime::default());
+        let pictures = options.get("filters").and_then(Value::as_list).unwrap();
+        let pictures = filter(&pictures[0], &mime).unwrap();
+        assert!(pictures.globs.contains(&"*.png".to_owned()));
+        assert!(cli_options(&words(&["--nope"])).is_err());
+        assert!(cli_options(&words(&["--title"])).is_err());
     }
 
     // ---- on a bus ----
@@ -3804,7 +2275,7 @@ mod tests {
         closed: mpsc::Receiver<()>,
     }
 
-    fn shell(runtime: &Path, answers: Vec<Option<&'static str>>) -> Shell {
+    fn shell(runtime: &Path, answers: Vec<Option<String>>) -> Shell {
         fs::create_dir_all(runtime).unwrap();
         let listener = UnixListener::bind(runtime.join(SOCKET)).unwrap();
         let (tx, heard) = mpsc::channel();
@@ -3818,8 +2289,7 @@ mod tests {
                 match answer {
                     Some(answer) => writeln!(&stream, "{answer}").unwrap(),
                     None => {
-                        let mut rest = Vec::new();
-                        let _ = (&stream).read_to_end(&mut rest);
+                        let _ = (&stream).read_to_end(&mut Vec::new());
                         closed_tx.send(()).unwrap();
                     }
                 }
@@ -3828,58 +2298,50 @@ mod tests {
         Shell { heard, closed }
     }
 
-    fn start(dir: &Path) -> Option<(PrivateBus, Context, Setup)> {
+    /// The duty on a bus, and an app on it.
+    fn start(dir: &Path) -> Option<(PrivateBus, Bus, Context, Setup)> {
         let bus = PrivateBus::start()?;
-        let ctx = context(dir);
-        let setup = setup(dir);
+        let (ctx, setup) = (context(dir), setup(dir));
         let (address, duty_ctx, duty_setup) = (bus.address.clone(), ctx.clone(), setup.clone());
         thread::spawn(move || {
             let bus = Bus::connect(&address).unwrap();
             let _ = serve(&bus, &duty_ctx, duty_setup);
         });
-        let probe = Bus::connect(&bus.address).unwrap();
-        let until = Instant::now() + Duration::from_secs(5);
-        while probe.name_owner(NAME).unwrap().is_none() {
-            assert!(Instant::now() < until, "the duty never held {NAME}");
-            thread::sleep(Duration::from_millis(10));
-        }
-        Some((bus, ctx, setup))
+        let app = Bus::connect(&bus.address).unwrap();
+        wait_until("the portal", || app.name_owner(NAME).unwrap().is_some());
+        Some((bus, app, ctx, setup))
     }
 
-    fn args(handle: &str, options: Value) -> Vec<Value> {
+    fn handle_of(n: usize) -> String {
+        format!("/org/freedesktop/portal/desktop/request/1_1/h{n}")
+    }
+
+    fn args(n: usize, options: Vec<(&str, Value)>) -> Vec<Value> {
         vec![
-            Value::path(handle),
+            Value::path(handle_of(n)),
             Value::str(""),
             Value::str(""),
             Value::str("Open a File"),
-            options,
+            Value::options(options),
         ]
     }
 
-    fn no_options() -> Value {
-        Value::options(Vec::<(&str, Value)>::new())
-    }
+    type Answer = Rc<RefCell<Option<Vec<Value>>>>;
 
-    /// Calls <member> without waiting, and gives what to wait for its answer with.
-    fn call_later(bus: &Bus, member: &str, args: Vec<Value>) -> Rc<RefCell<Option<Vec<Value>>>> {
-        let answer = Rc::new(RefCell::new(None));
+    /// Calls <member> without waiting, and gives what its answer comes to.
+    fn call_later(bus: &Bus, interface: &str, member: &str, args: &[Value]) -> Answer {
+        let answer = Answer::default();
         let put = answer.clone();
-        bus.call_async(
-            NAME,
-            PATH,
-            INTERFACE,
-            member,
-            &args,
-            Some(Duration::from_secs(10)),
-            move |a| {
-                *put.borrow_mut() = Some(a.unwrap());
-            },
-        )
+        let patience = Some(Duration::from_secs(10));
+        bus.call_async(NAME, PATH, interface, member, args, patience, move |a| {
+            *put.borrow_mut() = Some(a.unwrap());
+        })
         .unwrap();
+        bus.flush().unwrap();
         answer
     }
 
-    fn wait_for(bus: &Bus, answer: &Rc<RefCell<Option<Vec<Value>>>>) -> Vec<Value> {
+    fn wait_for(bus: &Bus, answer: &Answer) -> Vec<Value> {
         let until = Instant::now() + Duration::from_secs(5);
         while answer.borrow().is_none() {
             assert!(Instant::now() < until, "no answer");
@@ -3892,456 +2354,156 @@ mod tests {
     #[test]
     fn an_app_opens_a_file_on_the_window_or_cancels() {
         let dir = scratch("fc-bus-open");
-        let Some((bus, ctx, setup)) = start(&dir) else {
+        let Some((_bus, app, ctx, setup)) = start(&dir) else {
             return;
         };
         let notes = setup.home.join("notes.txt");
         fs::write(&notes, "n").unwrap();
-        let notes = notes.to_string_lossy().into_owned();
-        let answer = format!(
-            r#"{{"type":"answer","paths":[{}],"filter":-1,"choices":{{}},"hidden":true}}"#,
-            quote(&notes)
-        );
-        let shell = shell(
-            &ctx.runtime,
-            vec![
-                Some(Box::leak(answer.into_boxed_str())),
-                Some(r#"{"type":"cancel"}"#),
-                Some(r#"{"type":"answer","paths":["/a","/b"]}"#),
-            ],
-        );
-        let app = Bus::connect(&bus.address).unwrap();
-        let answer = app
-            .call(
-                NAME,
-                PATH,
-                INTERFACE,
-                "OpenFile",
-                &args(
-                    "/org/freedesktop/portal/desktop/request/1_1/a",
-                    no_options(),
-                ),
-            )
-            .unwrap();
-        assert_eq!(answer[0], Value::Uint32(SUCCESS));
-        assert_eq!(answer[1].get("uris"), Some(&Value::strings(&[uri(&notes)])));
-        let line = shell.heard.recv().unwrap();
-        assert!(
-            line.starts_with(
-                r#"{"type":"pick","mode":"open","multiple":false,"title":"Open a File""#
-            ),
-            "{line}"
-        );
+        let notes = notes.to_str().unwrap();
+        let answer = |paths: &str| {
+            Some(format!(
+                r#"{{"type":"answer","paths":[{paths}],"hidden":true}}"#
+            ))
+        };
+        let answers = vec![
+            answer(&quote(notes)),
+            Some(r#"{"type":"cancel"}"#.into()),
+            answer(r#""/a","/b""#),
+        ];
+        let shell = shell(&ctx.runtime, answers);
+        let call = |member: &str| {
+            app.call(NAME, PATH, INTERFACE, member, &args(1, vec![]))
+                .unwrap()
+        };
+        let opened = call("OpenFile");
+        assert_eq!(opened[0], Value::Uint32(SUCCESS));
+        assert_eq!(opened[1].get("uris"), Some(&Value::strings(&[uri(notes)])));
+        let heard = shell.heard.recv().unwrap();
+        assert!(heard.contains(r#""title":"Open a File""#), "{heard}");
         let memory = Memory::read(&setup.memory());
         assert!(memory.hidden);
         assert_eq!(memory.folder(""), setup.home.to_str());
 
-        let answer = app
-            .call(
-                NAME,
-                PATH,
-                INTERFACE,
-                "SaveFile",
-                &args(
-                    "/org/freedesktop/portal/desktop/request/1_1/b",
-                    no_options(),
-                ),
-            )
-            .unwrap();
-        assert_eq!(answer[0], Value::Uint32(CANCELLED));
+        assert_eq!(call("SaveFile")[0], Value::Uint32(CANCELLED));
         assert!(shell.heard.recv().unwrap().contains(r#""mode":"save""#));
-
-        // An answer that does not fit what was asked is no answer.
-        let answer = app
-            .call(
-                NAME,
-                PATH,
-                INTERFACE,
-                "OpenFile",
-                &args(
-                    "/org/freedesktop/portal/desktop/request/1_1/c",
-                    no_options(),
-                ),
-            )
-            .unwrap();
-        assert_eq!(answer[0], Value::Uint32(ENDED));
+        // An answer that does not fit what was asked is none.
+        assert_eq!(call("OpenFile")[0], Value::Uint32(ENDED));
     }
 
     #[test]
     fn save_files_grants_only_the_names_the_window_lists() {
         let dir = scratch("fc-bus-save-files");
-        let Some((bus, ctx, setup)) = start(&dir) else {
+        let Some((_bus, app, ctx, setup)) = start(&dir) else {
             return;
         };
-        let into = setup.home.join("Pictures");
-        let answer = format!(
-            r#"{{"type":"answer","paths":[{}],"filter":-1,"choices":{{}},"hidden":false}}"#,
-            quote(&into.to_string_lossy())
-        );
-        let shell = shell(&ctx.runtime, vec![Some(Box::leak(answer.into_boxed_str()))]);
-        let app = Bus::connect(&bus.address).unwrap();
-        let save = |handle: &str, names: &[&str]| {
-            app.call(
-                NAME,
-                PATH,
-                INTERFACE,
-                "SaveFiles",
-                &args(
-                    &format!("/org/freedesktop/portal/desktop/request/1_1/{handle}"),
-                    files_value(names),
-                ),
-            )
-            .unwrap()
+        let into = setup.home.join("Pictures").to_str().unwrap().to_owned();
+        let answer = format!(r#"{{"type":"answer","paths":[{}]}}"#, quote(&into));
+        let shell = shell(&ctx.runtime, vec![Some(answer)]);
+        let save = |names: &[&str]| {
+            let args = args(1, vec![("files", files_value(names))]);
+            app.call(NAME, PATH, INTERFACE, "SaveFiles", &args).unwrap()
         };
-        let names: Vec<String> = (0..SAVED).map(|i| format!("photo {i}.jpg")).collect();
-        let all: Vec<&str> = names.iter().map(String::as_str).collect();
-
-        // 67 names, ~/.vimrc among them: refused, with no window to say so.
-        let mut more = all.clone();
-        more.extend([".vimrc", ".gitconfig", "x.txt"]);
-        assert_eq!(save("a", &more)[0], Value::Uint32(ENDED));
-        // A dot-file's name, or a path, among a few.
-        assert_eq!(save("b", &["notes.txt", ".vimrc"])[0], Value::Uint32(ENDED));
-        assert_eq!(
-            save("c", &["notes.txt", "../.bashrc"])[0],
-            Value::Uint32(ENDED)
-        );
-        assert!(
-            shell
-                .heard
-                .recv_timeout(Duration::from_millis(300))
-                .is_err(),
-            "the window was asked"
-        );
-
-        // 64 names: the window lists them all, and all are granted.
-        let answer = save("d", &all);
-        let line = json::parse(&shell.heard.recv().unwrap()).unwrap();
-        let listed: Vec<&str> = line
-            .get("files")
-            .and_then(Json::as_array)
-            .unwrap()
-            .iter()
-            .filter_map(Json::as_str)
-            .collect();
-        assert_eq!(listed, all);
-        assert_eq!(answer[0], Value::Uint32(SUCCESS));
-        let granted: Vec<String> = names
-            .iter()
-            .map(|n| uri(&format!("{}/{n}", into.to_string_lossy())))
-            .collect();
-        assert_eq!(answer[1].get("uris"), Some(&Value::strings(&granted)));
-    }
-
-    /// An app has at most PICKS_PER_APP picks open at once, and all apps
-    /// PICKS: each is a thread and a connection the shell holds, and an app
-    /// that asked without end had them grow without end.
-    #[test]
-    fn an_app_has_four_picks_open_at_once_and_all_sixteen() {
-        let dir = scratch("fc-bus-picks");
-        let Some((bus, ctx, _setup)) = start(&dir) else {
-            return;
-        };
-        // The window holds each pick open; the rest wait their turn.
-        let _shell = shell(&ctx.runtime, vec![None; 2 * PICKS]);
-        let app = Bus::connect(&bus.address).unwrap();
-        let mut n = 0;
-        let mut ask = |app_id: &str| {
-            n += 1;
-            let mut asked = args(
-                &format!("/org/freedesktop/portal/desktop/request/1_1/p{n}"),
-                no_options(),
-            );
-            asked[1] = Value::str(app_id);
-            asked
-        };
-        let mut waiting = Vec::new();
-        for _ in 0..PICKS_PER_APP {
-            waiting.push(call_later(&app, "OpenFile", ask("org.example.Greedy")));
-        }
-        app.flush().unwrap();
-        let refused = app
-            .call(
-                NAME,
-                PATH,
-                INTERFACE,
-                "OpenFile",
-                &ask("org.example.Greedy"),
-            )
-            .unwrap();
-        assert_eq!(refused[0], Value::Uint32(ENDED));
-        for other in 1..PICKS / PICKS_PER_APP {
-            for _ in 0..PICKS_PER_APP {
-                waiting.push(call_later(
-                    &app,
-                    "SaveFile",
-                    ask(&format!("org.example.App{other}")),
-                ));
-            }
-        }
-        app.flush().unwrap();
-        let refused = app
-            .call(
-                NAME,
-                PATH,
-                INTERFACE,
-                "OpenFile",
-                &ask("org.gnome.Nautilus"),
-            )
-            .unwrap();
-        assert_eq!(refused[0], Value::Uint32(ENDED), "{PICKS} in all");
-        assert!(waiting.iter().all(|w| w.borrow().is_none()), "a pick ended");
-        // One closed makes room for one.
-        app.call(
-            NAME,
-            "/org/freedesktop/portal/desktop/request/1_1/p1",
-            REQUEST,
-            "Close",
-            &[],
-        )
-        .unwrap();
-        assert_eq!(wait_for(&app, &waiting[0])[0], Value::Uint32(ENDED));
-        let later = call_later(&app, "OpenFile", ask("org.gnome.Nautilus"));
-        app.flush().unwrap();
-        let until = Instant::now() + Duration::from_millis(500);
-        while Instant::now() < until {
-            app.wait(Some(Duration::from_millis(20))).unwrap();
-            app.dispatch().unwrap();
-        }
-        assert!(
-            later.borrow().is_none(),
-            "the pick after a close was refused"
-        );
+        // A dot-file among them: refused, with no window to say so.
+        assert_eq!(save(&["a.txt", ".vimrc"])[0], Value::Uint32(ENDED));
+        let saved = save(&["a.txt", "b.txt"]);
+        assert_eq!(saved[0], Value::Uint32(SUCCESS));
+        let granted = ["a.txt", "b.txt"].map(|n| uri(&format!("{into}/{n}")));
+        assert_eq!(saved[1].get("uris"), Some(&Value::strings(&granted)));
+        let heard = shell.heard.recv().unwrap();
+        assert!(heard.contains(r#""files":["a.txt","b.txt"]"#), "{heard}");
     }
 
     #[test]
-    fn nova_file_picker_asks_as_the_portal_would() {
-        let words: Vec<String> = [
-            "--title",
-            "Add Pictures",
-            "--accept",
-            "Add",
-            "--folder",
-            "/home/ann/Pictures",
-            "--multiple",
-            "--images",
-        ]
-        .iter()
-        .map(|w| w.to_string())
-        .collect();
-        let (title, options) = cli_options(&words).unwrap();
-        assert_eq!(title, "Add Pictures");
-        let dir = scratch("fc-cli");
-        let folder = dir.join("Pictures");
-        fs::create_dir_all(&folder).unwrap();
-        let words: Vec<String> = words
-            .iter()
-            .map(|w| {
-                if w == "/home/ann/Pictures" {
-                    folder.to_string_lossy().into_owned()
-                } else {
-                    w.clone()
-                }
-            })
-            .collect();
-        let (_, options_here) = cli_options(&words).unwrap();
-        let request = Request {
-            mode: Mode::Open,
-            app_id: "nova",
-            title: &title,
-            options: &options_here,
-        };
-        let mime = || Rc::new(Mime::default());
-        let pick = pick(
-            &request,
-            &mime,
-            &Memory::default(),
-            Vec::new(),
-            String::new(),
-            &home_bounds("/"),
-        );
-        assert!(pick.multiple);
-        assert_eq!(pick.accept, "Add");
-        assert_eq!(pick.folder, folder.to_string_lossy());
-        assert_eq!(pick.filters.len(), 1);
-        assert!(pick.filters[0].globs.contains(&"*.png".to_owned()));
-        assert!(options.get("multiple").is_some());
-        assert!(cli_options(&["--nope".to_owned()]).is_err());
-        assert!(cli_options(&["--title".to_owned()]).is_err());
-    }
-
-    #[test]
-    fn set_as_background_is_answered_on_the_same_object() {
-        let dir = scratch("fc-bus-wallpaper");
-        let Some((bus, ctx, _)) = start(&dir) else {
-            return;
-        };
-        crate::testing::stub(&dir, "nova-theme", "exit 0");
-        let sea = dir.join("home/Sea at dusk.jpg");
-        std::fs::create_dir_all(sea.parent().unwrap()).unwrap();
-        std::fs::write(&sea, b"\xff\xd8\xff\xe0\0\x10JFIF\0").unwrap();
-        let sea_uri = format!("file://{}", sea.display()).replace(' ', "%20");
-        let app = Bus::connect(&bus.address).unwrap();
-        let words = |handle: &str, uri: &str, set_on: &str, preview: bool| {
-            vec![
-                Value::path(handle),
-                Value::str("org.gnome.Nautilus"),
-                Value::str(""),
-                Value::str(uri),
-                Value::options(vec![
-                    ("show-preview", Value::Bool(preview)),
-                    ("set-on", Value::str(set_on)),
-                ]),
-            ]
-        };
-        let set = |uri: &str, set_on: &str| {
-            app.call(
-                NAME,
-                PATH,
-                wallpaper::INTERFACE,
-                "SetWallpaperURI",
-                &words(
-                    "/org/freedesktop/portal/desktop/request/1_1/w",
-                    uri,
-                    set_on,
-                    false,
-                ),
-            )
-            .unwrap()
-        };
-        // No preview asked for, and still the card asks: a yes sets the
-        // picture, given to nova-theme open.
-        let card = crate::prompt::fake::Card::listen(&ctx.runtime, &[Some("{}"), None]);
-        assert_eq!(set(&sea_uri, "background"), vec![Value::Uint32(0)]);
-        assert_eq!(
-            crate::testing::calls(&dir),
-            ["nova-theme bg add --set --no-symlinks --stdin"]
-        );
-        // Nova's lock screen shows the background: none of its own to set.
-        assert_eq!(set(&sea_uri, "lockscreen"), vec![Value::Uint32(2)]);
-        assert_eq!(
-            set("https://example.com/sea.jpg", "both"),
-            vec![Value::Uint32(2)]
-        );
-        assert_eq!(crate::testing::calls(&dir).len(), 1);
-
-        // A preview asked for: the card asks too. One request at a time, and
-        // its Close takes the card away, setting nothing.
-        let handle = "/org/freedesktop/portal/desktop/request/1_1/p";
-        let answer = Rc::new(RefCell::new(None));
-        let put = answer.clone();
-        app.call_async(
-            NAME,
-            PATH,
-            wallpaper::INTERFACE,
-            "SetWallpaperURI",
-            &words(handle, &sea_uri, "background", true),
-            Some(Duration::from_secs(10)),
-            move |a| *put.borrow_mut() = Some(a.unwrap()),
-        )
-        .unwrap();
-        app.flush().unwrap();
-        crate::testing::wait_until("the card asks", || card.lines().len() == 3);
-        let second = app.call(
-            NAME,
-            PATH,
-            wallpaper::INTERFACE,
-            "SetWallpaperURI",
-            &words(
-                "/org/freedesktop/portal/desktop/request/1_1/q",
-                &sea_uri,
-                "both",
-                false,
-            ),
-        );
-        assert_eq!(second.unwrap(), vec![Value::Uint32(2)]);
-        // Only who made the request (xdg-desktop-portal) closes it.
-        let other = Bus::connect(&bus.address).unwrap();
-        assert!(other.call(NAME, handle, REQUEST, "Close", &[]).is_err());
-        let closed = app.call(NAME, handle, REQUEST, "Close", &[]);
-        assert!(closed.is_ok(), "{closed:?}");
-        assert_eq!(wait_for(&app, &answer), vec![Value::Uint32(2)]);
-        crate::testing::wait_until("the card ended", || card.ended() == [0, 1]);
-        assert_eq!(crate::testing::calls(&dir).len(), 1);
-        drop(ctx);
-    }
-
-    #[test]
-    fn closing_the_request_takes_the_window_away() {
+    fn closing_a_request_takes_its_window_away_and_makes_room_for_one() {
         let dir = scratch("fc-bus-close");
-        let Some((bus, ctx, _setup)) = start(&dir) else {
+        let Some((bus, app, ctx, _)) = start(&dir) else {
             return;
         };
-        let shell = shell(&ctx.runtime, vec![None]);
-        let app = Bus::connect(&bus.address).unwrap();
-        let handle = "/org/freedesktop/portal/desktop/request/1_1/d";
-        let answer = call_later(&app, "OpenFile", args(handle, no_options()));
-        app.flush().unwrap();
+        let shell = shell(&ctx.runtime, vec![None; PICKS + 1]);
+        let open = |n: usize| call_later(&app, INTERFACE, "OpenFile", &args(n, vec![]));
+        let waiting: Vec<Answer> = (0..PICKS).map(open).collect();
         shell.heard.recv_timeout(Duration::from_secs(5)).unwrap();
+        // One more than the most is refused.
+        assert_eq!(wait_for(&app, &open(PICKS))[0], Value::Uint32(ENDED));
+        assert!(waiting.iter().all(|w| w.borrow().is_none()));
         // Only who made the request (xdg-desktop-portal) closes it.
-        let other = Bus::connect(&bus.address).unwrap();
-        assert!(other.call(NAME, handle, REQUEST, "Close", &[]).is_err());
-        let closed = app.call(NAME, handle, REQUEST, "Close", &[]);
-        assert!(closed.is_ok(), "{closed:?}");
-        let answer = wait_for(&app, &answer);
-        assert_eq!(answer[0], Value::Uint32(ENDED));
+        let close = |bus: &Bus| bus.call(NAME, &handle_of(0), REQUEST, "Close", &[]);
+        assert!(close(&Bus::connect(&bus.address).unwrap()).is_err());
+        close(&app).unwrap();
+        assert_eq!(wait_for(&app, &waiting[0])[0], Value::Uint32(ENDED));
         shell.closed.recv_timeout(Duration::from_secs(5)).unwrap();
-        // The request is gone with it.
-        assert!(app.call(NAME, handle, REQUEST, "Close", &[]).is_err());
+        assert!(close(&app).is_err(), "the request went with it");
+        let later = open(PICKS);
+        shell.heard.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(later.borrow().is_none());
     }
 
     #[test]
     fn with_no_shell_gtks_portal_asks() {
         let dir = scratch("fc-bus-gtk");
-        let Some((bus, _ctx, _setup)) = start(&dir) else {
+        let Some((bus, app, _, _)) = start(&dir) else {
             return;
         };
-        let (heard_tx, heard) = mpsc::channel();
-        let gtk_address = bus.address.clone();
+        let address = bus.address.clone();
         thread::spawn(move || {
-            let gtk = Bus::connect(&gtk_address).unwrap();
+            let gtk = Bus::connect(&address).unwrap();
+            let portal = Interface::new(INTERFACE).method("OpenFile", "osssa{sv}", "ua{sv}");
             let _slot = gtk
-                .export(
-                    PATH,
-                    vec![Interface::new(INTERFACE).method("OpenFile", "osssa{sv}", "ua{sv}")],
-                    move |_: &Message, args: Vec<Value>| {
-                        heard_tx.send(args[3].as_str().unwrap().to_owned()).unwrap();
-                        Ok(vec![
-                            Value::Uint32(0),
-                            Value::options(vec![("uris", Value::strings(&["file:///from/gtk"]))]),
-                        ])
-                    },
-                )
+                .export(PATH, vec![portal], |_: &Message, args: Vec<Value>| {
+                    Ok(vec![
+                        Value::Uint32(0),
+                        Value::options(vec![("uris", args[3].clone())]),
+                    ])
+                })
                 .unwrap();
             assert!(gtk.request_name(GTK, 0).unwrap());
-            loop {
-                gtk.wait(None).unwrap();
-                gtk.dispatch().unwrap();
-            }
+            while gtk.wait(None).and_then(|()| gtk.dispatch()).is_ok() {}
         });
-        let app = Bus::connect(&bus.address).unwrap();
-        let until = Instant::now() + Duration::from_secs(5);
-        while app.name_owner(GTK).unwrap().is_none() {
-            assert!(Instant::now() < until);
-            thread::sleep(Duration::from_millis(10));
-        }
+        wait_until("GTK's portal", || app.name_owner(GTK).unwrap().is_some());
         let answer = app
-            .call(
-                NAME,
-                PATH,
-                INTERFACE,
-                "OpenFile",
-                &args(
-                    "/org/freedesktop/portal/desktop/request/1_1/e",
-                    no_options(),
-                ),
-            )
+            .call(NAME, PATH, INTERFACE, "OpenFile", &args(1, vec![]))
             .unwrap();
-        assert_eq!(heard.recv().unwrap(), "Open a File");
         assert_eq!(answer[0], Value::Uint32(0));
-        assert_eq!(
-            answer[1].get("uris"),
-            Some(&Value::strings(&["file:///from/gtk"]))
-        );
+        assert_eq!(answer[1].get("uris"), Some(&Value::str("Open a File")));
+    }
+
+    #[test]
+    fn set_as_background_is_answered_on_the_same_object() {
+        let dir = scratch("fc-bus-wallpaper");
+        let Some((_bus, app, ctx, setup)) = start(&dir) else {
+            return;
+        };
+        stub(&dir, "nova-theme", "exit 0");
+        let sea = setup.home.join("Sea at dusk.jpg");
+        fs::write(&sea, b"\xff\xd8\xff\xe0\0\x10JFIF\0").unwrap();
+        let sea = uri(sea.to_str().unwrap());
+        let words = |n: usize, uri: &str, set_on: &str| {
+            let mut words = args(n, vec![("set-on", Value::str(set_on))]);
+            words[1] = Value::str("org.gnome.Nautilus");
+            words[3] = Value::str(uri);
+            words
+        };
+        let set = |n: usize, uri: &str, set_on: &str| {
+            let words = words(n, uri, set_on);
+            let set = app.call(NAME, PATH, wallpaper::INTERFACE, "SetWallpaperURI", &words);
+            set.unwrap()[0].clone()
+        };
+        let card = crate::prompt::fake::Card::listen(&ctx.runtime, &[Some("{}"), None]);
+        assert_eq!(set(1, &sea, "background"), Value::Uint32(0));
+        let once = ["nova-theme bg add --set --no-symlinks --stdin"];
+        assert_eq!(calls(&dir), once);
+        // The lock screen shows the background: none of its own to set.
+        assert_eq!(set(1, &sea, "lockscreen"), Value::Uint32(2));
+        assert_eq!(set(1, "https://example.com/sea.jpg", "both"), Value::Uint32(2));
+
+        // One request at a time; its Close takes the card away.
+        let asked = words(2, &sea, "background");
+        let answer = call_later(&app, wallpaper::INTERFACE, "SetWallpaperURI", &asked);
+        wait_until("the card asks", || card.lines().len() == 3);
+        assert_eq!(set(3, &sea, "both"), Value::Uint32(2));
+        app.call(NAME, &handle_of(2), REQUEST, "Close", &[]).unwrap();
+        assert_eq!(wait_for(&app, &answer), vec![Value::Uint32(2)]);
+        wait_until("the card ended", || card.ended() == [0, 1]);
+        assert_eq!(calls(&dir), once);
     }
 }

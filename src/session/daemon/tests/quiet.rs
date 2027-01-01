@@ -64,7 +64,10 @@ fn hyprland(dir: &Path) {
     let events = UnixListener::bind(dir.join(".socket2.sock")).unwrap();
     let requests = UnixListener::bind(dir.join(".socket.sock")).unwrap();
     thread::spawn(move || {
-        let _open: Vec<_> = events.incoming().collect();
+        let mut open = Vec::new();
+        for listener in events.incoming() {
+            open.push(listener);
+        }
     });
     thread::spawn(move || {
         for mut asked in requests.incoming().flatten() {

@@ -64,6 +64,9 @@ pub fn id(file: &Path) -> String {
 /// case), the one whose StartupWMClass it is, or a reverse-DNS one that ends
 /// in it (com.bambulab.BambuStudio for BambuStudio). Hidden entries are none.
 pub fn entry_of(class: &str, folders: &[PathBuf]) -> Option<PathBuf> {
+    if class.is_empty() {
+        return None;
+    }
     let lower = class.to_lowercase();
     let listed = files(folders);
     let find = |fits: &dyn Fn(&Path) -> bool| {

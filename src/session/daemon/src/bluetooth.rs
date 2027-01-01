@@ -599,7 +599,7 @@ pub fn run(ctx: &Context) -> Result<(), String> {
         say!(DUTY, "not in a Hyprland session: no pairing asked for here");
         return Ok(());
     }
-    let bus = Bus::system().map_err(|e| e.to_string())?;
+    let bus = ctx.system_bus().map_err(|e| e.to_string())?;
     serve(&bus, ctx)
 }
 

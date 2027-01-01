@@ -21,8 +21,8 @@ use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 use crate::common::{retry_busy, write_atomically, Context};
-use crate::{apps, hypr};
 use crate::prompt::{Ask, Choice, Dialog, Glyph, Toggle};
+use crate::{apps, hypr};
 use nova_sd::json::{self, Json};
 
 /// How long every request is refused, with no card, after a no.

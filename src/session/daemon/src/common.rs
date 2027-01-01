@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::Duration;
 
+use nova_sd::Bus;
+
 /// A line for the journal, from one duty.
 #[macro_export]
 macro_rules! say {
@@ -51,6 +53,8 @@ pub struct Context {
     pub bin: Option<PathBuf>,
     /// /proc, or a stand-in.
     pub proc: PathBuf,
+    /// The system bus's address, for the tests; none for the computer's own.
+    pub system: Option<String>,
 }
 
 impl Context {
@@ -70,7 +74,16 @@ impl Context {
             login: std::env::var("XDG_SESSION_ID").unwrap_or_default(),
             bin: None,
             proc: PathBuf::from("/proc"),
+            system: None,
         })
+    }
+
+    /// A connection of its own to the system bus.
+    pub fn system_bus(&self) -> nova_sd::Result<Bus> {
+        match &self.system {
+            Some(address) => Bus::connect(address),
+            None => Bus::system(),
+        }
     }
 
     /// $XDG_RUNTIME_DIR/nova, made if it is not there yet (private to the user).

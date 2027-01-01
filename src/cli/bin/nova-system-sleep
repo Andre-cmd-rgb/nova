@@ -6,8 +6,8 @@
 set -euo pipefail
 
 case "$#:${1:-}" in
-  0:) verb=sleep ;;
-  1:hibernate) verb=hibernate ;;
+  0:) verb="sleep" ;;
+  1:hibernate) verb="hibernate" ;;
   *) echo "Usage: nova system sleep [hibernate]" >&2; exit 2 ;;
 esac
 

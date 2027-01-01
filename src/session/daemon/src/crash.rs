@@ -416,7 +416,12 @@ pub fn run(ctx: &Context) -> Result<(), String> {
     };
     // SAFETY: getuid cannot fail.
     let source = user_journal(unsafe { getuid() }).map_or(Source::Everything, Source::Active);
-    follow(ctx, &hypr, Crashes::open(source)?, apps::folders(&apps::data_dirs()))
+    follow(
+        ctx,
+        &hypr,
+        Crashes::open(source)?,
+        apps::folders(&apps::data_dirs()),
+    )
 }
 
 /// Follows the Hyprland at <hypr> and the crashes in <journal> until Hyprland ends.
