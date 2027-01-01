@@ -1,0 +1,24 @@
+[Unit]
+Description=Keep the notifications' D-Bus name for Nova's shell
+# A person's session only, never the greeter's.
+ConditionUser=!@system
+# An app that notifies before the shell is up, or while it restarts, has the
+# bus start whatever claims org.freedesktop.Notifications in a service file:
+# mako, dunst, Plasma's. Another program would then have the name for the
+# whole session. Nova's file, on the bus for this session alone, only waits
+# for the shell. It comes before the installed ones, and goes with the session.
+PartOf=nova-session.target
+# One still running from another desktop's session.
+Conflicts=mako.service dunst.service swaync.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/install -Dm644 /usr/share/nova/notifications/org.freedesktop.Notifications.service %t/dbus-1/services/org.freedesktop.Notifications.service
+ExecStart=/usr/bin/busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig
+ExecStop=/usr/bin/rm -f %t/dbus-1/services/org.freedesktop.Notifications.service
+ExecStop=-/usr/bin/busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig
+TimeoutStartSec=10
+
+[Install]
+WantedBy=nova-session.target

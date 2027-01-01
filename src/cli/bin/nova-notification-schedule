@@ -1,25 +1,25 @@
 #!/bin/bash
 
-# nova:summary=Show or set the hours Do Not Disturb holds every day
-# nova:args=[off | hours | <from> <to> | from <time> | to <time>]
+# nova:summary=Show or set when Do Not Disturb holds by itself
+# nova:args=[off | hours | <from> <to> | from <time> | to <time> | automatic <on|off>]
 
-# doNotDisturb in ~/.config/nova/shell.json, which the shell's notifications
-# follow: Do Not Disturb comes on at the first time and goes off at the
-# second, every day, on the clock. `hours` alone takes the hours set before,
-# 22:00 to 07:00 at first, and `from` or `to` changes one of them. A switch
-# by hand, from the bar, the keys or the menu, lasts until the next turn.
-# Off ends a Do Not Disturb the schedule turned on.
+# doNotDisturb in ~/.config/nova/shell.json, which the shell follows: on at
+# the first time and off at the second, every day. `hours` alone takes the
+# hours set before, 22:00 to 07:00 at first. A switch by hand lasts until the
+# next turn. `automatic` is whether notifications also wait while the screen
+# is shared, or a game or a film has all of it; they do unless it is off.
 
 set -euo pipefail
 
 source nova-shell-config
 
-synopsis="nova notification schedule [off|hours|<from> <to>|from <time>|to <time>], the times as 22:00"
+synopsis="nova notification schedule [off|hours|<from> <to>|from <time>|to <time>|automatic <on|off>], the times as 22:00"
 
 said() {
   in_effect | jq -r '.doNotDisturb | objects // {} |
     if .schedule == "hours" then "From \(.from // "22:00") to \(.to // "07:00"), every day."
-    else "Off: Do Not Disturb comes on only by hand." end'
+    else "Off: Do Not Disturb comes on only by hand." end,
+    if .automatic == false then "Notifications come also while the screen is shared, or a game or a film has all of it." else empty end'
 }
 
 case ${1:-} in
@@ -30,6 +30,11 @@ case ${1:-} in
   off | hours)
     (($# == 1)) || fail_usage "$synopsis"
     commit '.doNotDisturb = (.doNotDisturb | objects // {}) + {schedule: $schedule}' --arg schedule "$1"
+    said
+    ;;
+  automatic)
+    [[ $# -eq 2 && $2 == @(on|off) ]] || fail_usage "$synopsis"
+    commit '.doNotDisturb = (.doNotDisturb | objects // {}) + {automatic: $on}' --argjson on "$([[ $2 == on ]] && echo true || echo false)"
     said
     ;;
   *)

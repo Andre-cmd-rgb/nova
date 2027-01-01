@@ -14,12 +14,12 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
-    var keys = Face.parse({ icon: "volume", value: 40 })
+    var keys = Face.parse({ icon: "", value: 40 })
     check(keys.level && keys.fill === 0.4 && keys.words === "40%" && keys.duration === 1200
-      && keys.glyph === Face.glyphFor("volume-high", 40), "a level from the keys: its readout, the speaker, 1.2 s")
+      && keys.glyph === Face.ICONS["volume-medium"], "a level from the keys: its readout, the speaker, 1.2 s")
 
     var cli = Face.parse({ icon: "", message: "", value: "20", progressText: "20%", max: "100", duration: "" })
-    check(cli.level && cli.fill === 0.2 && cli.words === "20%" && cli.glyph === Face.glyphFor("volume-low", 20),
+    check(cli.level && cli.fill === 0.2 && cli.words === "20%" && cli.glyph === Face.ICONS["volume-low"],
       "nova-osd -p 20: every field a string, no icon, the speaker with one wave")
 
     check(Face.parse({ value: 150, max: 100 }).fill === 1 && Face.parse({ value: -5 }).fill === 0
@@ -32,11 +32,9 @@ ShellRoot {
     check(Face.parse({ duration: 0 }).duration === 0 && Face.parse({ duration: "abc" }).duration === 1200
       && Face.parse({ duration: -9 }).duration === 0, "0 stays until closed, a duration that is no number is the default")
 
-    check(Face.parse({ icon: "" }).glyph === Face.glyphFor("volume-muted", -1) && Face.parse({ icon: "constructor" }).glyph === "constructor",
-      "a name the OSD does not know is shown as it is, one Object has too")
-
-    check(Face.parse({ icon: "Media-Play" }).glyph === Face.glyphFor("media-play"),
-      "the icon's name is matched whatever its case")
+    check(Face.parse({ icon: "volume", value: 40 }).glyph === keys.glyph && Face.parse({ icon: "constructor", value: 40 }).glyph === keys.glyph
+      && Face.parse({ icon: "󱓞", message: "Launching" }).glyph === "󱓞",
+      "a name it does not know is never written out: the speaker; a glyph is shown as it is")
 
     const waves = [0, 1, 33, 34, 66, 67, 100].map(v => Face.parse({ value: v }).glyph)
     const icons = Face.ICONS
@@ -44,7 +42,7 @@ ShellRoot {
       icons["volume-medium"], icons["volume-high"], icons["volume-high"]]), "the speaker's waves: none at 0, then one to a third, two to two thirds, three")
 
     // As the pill sets them out: one gap between every two pieces.
-    var sizes = { ink: 20.4, widestInk: 25.2, readout: 40.5, words: 30, gap: 9, bar: 110, wordsMax: 420 }
+    var sizes = { ink: 20.4, widestInk: 25.2, inkMax: 28, readout: 40.5, words: 30, gap: 9, bar: 110, wordsMax: 420 }
     var level = Face.layout(keys, sizes)
     check(level.ink === 21 && level.column === 26 && level.barX === 35 && level.textX === 154 && level.textWidth === 41
       && level.width === 195, "a level: the icon's column as wide as the widest icon, a gap, the level, a gap, the readout")
@@ -55,6 +53,10 @@ ShellRoot {
     check(Face.layout(Face.parse({ icon: "keyboard", message: "" }), sizes).width === 21, "an icon alone: its ink")
     check(Face.layout(Face.parse({ icon: "media-play", message: "Song" }), sizes).textX === long.textX,
       "a player's words start where any notice's do")
+
+    sizes.ink = 0
+    check(Face.parse({ message: "Hello" }).glyph === "" && Face.layout(message, sizes).textX === 0, "a message without an icon: the words alone")
+    sizes.ink = 20.4
 
     // The window keeps one size (Ui/PillWindow.qml), so no face is wider
     // than its room: an icon's ink stops at inkMax, and a level's readout is

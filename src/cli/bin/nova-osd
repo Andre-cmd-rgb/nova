@@ -27,7 +27,5 @@ while (($#)); do
   shift 2
 done
 
-# The shell's osd plugin takes every field as a string, and draws a level as a
-# bar out of max with the percentage beside it.
 nova-shell -q osd show "$(jq -cn --arg icon "$icon" --arg message "$message" --arg value "$progress" \
   --arg progressText "${progress:+$progress%}" --arg max 100 --arg duration "$duration" '$ARGS.named')"

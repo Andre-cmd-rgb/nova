@@ -1,13 +1,20 @@
 {
   "id": "nova.notifications",
   "name": "Notifications",
-  "description": "Notifications as toasts on every screen, with do-not-disturb and a history.",
+  "description": "Notifications as toasts on every screen, a list of those that went by, and do-not-disturb.",
   "kinds": [
-    "service"
+    "service",
+    "bar-widget"
   ],
   "keepLoaded": true,
   "first": true,
   "entryPoints": {
-    "service": "Service.qml"
+    "service": "Service.qml",
+    "barWidget": "Bell.qml"
+  },
+  "barWidget": {
+    "switchable": true,
+    "defaultSection": "right",
+    "description": "A bell that opens the list of notifications."
   }
 }

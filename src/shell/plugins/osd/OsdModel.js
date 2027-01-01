@@ -1,100 +1,66 @@
 .pragma library
 
 // What the OSD shows for a request, and where on its card: an icon, and a
-// level with its readout or a few words. Requests come as nova-osd sends
-// them, every field a string, or from the shell's keys and panels, with
-// numbers.
+// level with its readout or a few words. Requests come from nova-osd, every
+// field a string, and from the shell's keys and panels, with numbers.
 
-// Icons by the names callers give. A name not here is shown as it is, so a
-// caller can pass a glyph of its own.
+// Icons by the names callers give. What is no name is a glyph, shown as it is.
 var ICONS = {
-  "volume-muted": "\u{EEE8}", "volume-mute": "\u{EEE8}", "muted": "\u{EEE8}", "mute": "\u{EEE8}",
-  "volume-low": "\u{F026}",
-  "volume-medium": "\u{F027}",
-  "volume-high": "\u{F028}", "volume": "\u{F028}",
-  "microphone-muted": "\u{F036D}", "microphone-off": "\u{F036D}", "mic-muted": "\u{F036D}", "mic-off": "\u{F036D}",
-  "microphone": "\u{F036C}", "mic": "\u{F036C}",
-  "keyboard": "\u{F030C}",
-  "brightness": "\u{F0379}", "display": "\u{F0379}",
-  "touchpad": "\u{F07F8}",
-  "touch": "\u{F0741}", "touchscreen": "\u{F0741}",
-  "reboot": "\u{F0709}", "restart": "\u{F0709}",
-  "shutdown": "\u{F0425}", "power": "\u{F0425}", "poweroff": "\u{F0425}",
-  "logout": "\u{F0343}", "sign-out": "\u{F0343}", "leave": "\u{F0343}",
-  "media": "\u{F075A}", "player": "\u{F075A}", "media-source": "\u{F075A}", "player-source": "\u{F075A}",
-  "media-play": "\u{F040A}", "player-play": "\u{F040A}",
-  "media-pause": "\u{F03E4}", "player-pause": "\u{F03E4}",
-  "media-next": "\u{F04AD}", "player-next": "\u{F04AD}",
-  "media-previous": "\u{F04AE}", "player-previous": "\u{F04AE}"
+  "volume-muted": "\u{EEE8}", "volume-low": "\u{F026}", "volume-medium": "\u{F027}", "volume-high": "\u{F028}",
+  "microphone": "\u{F036C}", "microphone-muted": "\u{F036D}",
+  "brightness": "\u{F0379}", "keyboard": "\u{F030C}", "touchpad": "\u{F07F8}",
+  "reboot": "\u{F0709}", "shutdown": "\u{F0425}", "logout": "\u{F0343}",
+  "media-source": "\u{F075A}", "media-play": "\u{F040A}", "media-pause": "\u{F03E4}", "media-next": "\u{F04AD}", "media-previous": "\u{F04AE}"
 }
 
-// The speaker by the level: the first of these it is at or under, else
-// its three waves.
+// The speaker by the level: the first of these it is at or under, else its
+// three waves.
 var SPEAKER = [[0, "volume-muted"], [33, "volume-low"], [66, "volume-medium"]]
 
-// The glyph by an icon's name, any case; a name not known is the glyph
-// itself, and with no name it is the speaker, by the level (-1: none given).
+// Without an icon it knows, a level (<percent>, -1 for a message) is the
+// speaker's, and a message has none.
 function glyphFor(name, percent) {
-  const key = String(name || "").toLowerCase()
-  if (Object.prototype.hasOwnProperty.call(ICONS, key)) return ICONS[key]
+  if (Object.prototype.hasOwnProperty.call(ICONS, name)) return ICONS[name]
+  if (name !== "" && !/^[\w-]+$/.test(name)) return name
+  if (percent < 0) return ""
   const band = SPEAKER.find(([most]) => percent <= most)
-  return key ? name : ICONS[band ? band[1] : "volume-high"]
+  return ICONS[band ? band[1] : "volume-high"]
 }
 
-// A field as nova-osd would have sent it.
-function asText(value) {
-  return value === undefined ? "" : String(value)
-}
-
-// A request ({ icon, message, value, max, progressText, duration }, each one
-// optional) as the card shows it:
-//   glyph       the icon
-//   level       whether it shows a level: a value given and no message
-//   fill        the share of the bar the level fills, 0 to 1
-//   words       the message, or the level's readout: progressText, or else
-//               the percentage
-//   duration    in ms, 0 to stay until closed, 1200 when none is given
+// A request, { icon, message, value, max, progressText, duration }, each
+// optional, as the card shows it: its <glyph>; whether it shows a <level> (a
+// value and no message), and the share of it that is filled, <fill>, 0 to 1;
+// its <words>, the message or the level's readout; and its <duration>, in
+// ms, 0 to stay until it is closed.
 function parse(request) {
-  var message = String(request.message || "")
-  var given = asText(request.value)
-  var max = Math.max(1, parseInt(asText(request.max) || "100", 10))
-  var number = parseInt(given || "0", 10)
-  var level = given !== "" && !isNaN(number) && message === ""
-  var value = level ? Math.min(max, Math.max(0, number)) : 0
-  var percent = level ? Math.round(value * 100 / max) : -1
-  var duration = parseInt(asText(request.duration) || "1200", 10)
+  const message = String(request.message || "")
+  const max = Math.max(1, parseInt(request.max, 10) || 100)
+  const number = parseInt(request.value, 10)
+  const level = !isNaN(number) && message === ""
+  const value = level ? Math.min(max, Math.max(0, number)) : 0
+  const percent = level ? Math.round(value * 100 / max) : -1
+  const duration = parseInt(request.duration, 10)
   return {
-    glyph: glyphFor(request.icon || "", percent),
-    level,
+    glyph: glyphFor(String(request.icon || ""), percent),
+    level: level,
     fill: value / max,
     words: message || (level ? String(request.progressText || percent + "%") : ""),
     duration: isNaN(duration) ? 1200 : Math.max(0, duration)
   }
 }
 
-// Where the pill's pieces go, from the left of its row, for a face of
-// parse() and what the OSD measured of it:
-//   ink, widestInk        the icon's ink, and the widest level icon's (the
-//                         speaker with three waves, Ui/Pill.qml's levelInk)
-//   inkMax                the most ink an icon is given, if set
-//   readout, words        the widest readout's advance ("100%", the pill's
-//                         readoutWidth), and the words'
-//   gap, bar, wordsMax    the pill's gap, its level's length, the words'
-//                         most room
-// The icon sits in a column, as wide as its ink, or beside a level the
-// widest icon's, and no wider than inkMax. Each piece starts a gap after
-// the one before: the level after the icon, and its readout after it, as
-// wide as the widest readout, so that the bar stays put as the speaker's
-// waves come and go and the percentage grows; words after the icon, cut at
-// wordsMax.
+// Where the pieces go, from the left of the pill's row, for a face of
+// parse() and what the OSD measured: the icon's <ink>, the widest level
+// icon's (<widestInk>), the most an icon is given (<inkMax>), the widest
+// <readout>, the <words>, and the pill's <gap>, <bar> and <wordsMax>. Beside
+// a level the icon and the readout have the room of the widest, so that the
+// bar stays put as the speaker's waves come and go.
 function layout(face, sizes) {
-  var most = sizes.inkMax === undefined ? Infinity : sizes.inkMax
-  var ink = Math.min(Math.ceil(sizes.ink), most)
-  var column = face.level ? Math.min(Math.max(ink, Math.ceil(sizes.widestInk)), most) : ink
-  var barX = column + sizes.gap
-  var textX = face.level ? barX + sizes.bar + sizes.gap : column + sizes.gap
-  var textWidth = face.level ? Math.ceil(sizes.readout)
-    : Math.min(Math.ceil(sizes.words), sizes.wordsMax)
+  const ink = Math.min(Math.ceil(sizes.ink), sizes.inkMax)
+  const column = face.level ? Math.min(Math.max(ink, Math.ceil(sizes.widestInk)), sizes.inkMax) : ink
+  const barX = column > 0 ? column + sizes.gap : 0
+  const textX = face.level ? barX + sizes.bar + sizes.gap : barX
+  const textWidth = face.level ? Math.ceil(sizes.readout) : Math.min(Math.ceil(sizes.words), sizes.wordsMax)
   return {
     ink: ink,
     column: column,
@@ -104,4 +70,3 @@ function layout(face, sizes) {
     width: face.level || face.words !== "" ? textX + textWidth : column
   }
 }
-
