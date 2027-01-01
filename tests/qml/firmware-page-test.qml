@@ -59,11 +59,11 @@ ShellRoot {
     test.when(() => called().indexOf("nova-firmware-job install a1") >= 0, "and then installed", () => {
       test.same(test.words(over), [], "the question gone")
       page.item.take(JSON.stringify({ running: true, devices: [device({ status: "installing", progress: 40 })] }))
-      test.same([test.row(page, "System Firmware").detail, test.words(page).indexOf("40 %") >= 0, test.buttons(page)],
+      test.same([test.row(page, "System Firmware").detail, test.words(page).indexOf("40%") >= 0, test.buttons(page)],
         ["Installing. Leave the computer on and plugged in.", true, []], "how far it is")
       const row = test.row(page, "System Firmware")
       page.item.take(JSON.stringify({ running: true, devices: [device({ status: "installing", progress: 41 })] }))
-      test.same([test.row(page, "System Firmware") === row, test.words(page).indexOf("41 %") >= 0], [true, true], "the same row, further")
+      test.same([test.row(page, "System Firmware") === row, test.words(page).indexOf("41%") >= 0], [true, true], "the same row, further")
       page.item.take(JSON.stringify({ running: false, reboot: true, devices: [device({ status: "installed" })] }))
       test.same([test.labels(page), test.buttons(page)], [["System Firmware", "Restart to finish"], ["Restart now"]], "a restart finishes it")
       page.item.take(JSON.stringify({ running: false, error: "The battery is too low.", devices: [device({ status: "failed" })] }))

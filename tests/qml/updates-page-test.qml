@@ -94,7 +94,7 @@ ShellRoot {
     page.hear('{"phase":"cancelled","percent":0,"text":"The update was not started."}')
     test.same(test.labels(page)[0], "5 updates", "not given, nothing happened")
     page.hear('{"phase":"install","percent":42,"text":"Installing 2 of 5: mesa"}')
-    test.same([test.labels(page), test.row(page, "Updating").detail, test.words(page).indexOf("42 %") >= 0, test.buttons(page)],
+    test.same([test.labels(page), test.row(page, "Updating").detail, test.words(page).indexOf("42%") >= 0, test.buttons(page)],
       [["Updating"], "Installing 2 of 5: mesa", true, []], "how far it is, and nothing to press")
     page.hear('{"phase":"failed","percent":42,"text":"The download stopped.","detail":"error: x","back":"Choose number 4.","restart":false,"pacnew":[]}')
     test.same([test.labels(page)[0], test.words(page).indexOf("error: x\n\nChoose number 4.") >= 0, test.button(page, "Try again") !== null],

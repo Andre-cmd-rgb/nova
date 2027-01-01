@@ -101,7 +101,7 @@ impl SyncError {
     }
 
     pub fn not_an_address() -> SyncError {
-        SyncError::error("That is not a web address.")
+        SyncError::error("That is not a web address. It starts with https://.")
     }
 }
 
@@ -379,7 +379,7 @@ fn fetch_feed(address: &str, etag: &str, modified: &str) -> Result<Option<Feed>,
     dav::check(&resp)?;
     let mut root = ical::parse(resp.text().trim_start_matches('\u{feff}'))?;
     if !root.children.iter().any(|c| c.name == "VCALENDAR") {
-        return Err(SyncError::error("The address does not give a calendar."));
+        return Err(SyncError::error("There is no calendar at that address. Check it."));
     }
     let calendar = calendar_of(&mut root);
     // A zone its items name and it does not define.
@@ -552,7 +552,7 @@ fn cmd_subscribe() -> Result<(), SyncError> {
     let address = normalize_url(read_request()?.text("url"), true)?;
     let host = url::parse(&address).map_or(String::new(), |at| at.host);
     let feed = fetch_feed(&address, "", "")?
-        .ok_or_else(|| SyncError::error("The address does not give a calendar."))?;
+        .ok_or_else(|| SyncError::error("There is no calendar at that address. Check it."))?;
     let name = if feed.name.is_empty() {
         &host
     } else {

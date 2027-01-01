@@ -102,7 +102,7 @@ Section {
         }
         Caption {
           visible: row.installing && row.modelData.progress > 0
-          text: row.modelData.progress + " %"
+          text: row.modelData.progress + "%"
         }
       }
       ProgressLine {

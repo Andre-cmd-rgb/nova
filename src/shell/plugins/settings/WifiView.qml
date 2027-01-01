@@ -212,7 +212,7 @@ Column {
         font.family: Style.font.family
         font.pixelSize: Style.font.icon
         Accessible.role: Accessible.StaticText
-        Accessible.name: (entry.row.secured ? "Secured, signal " : "Open, signal ") + (entry.row.signal || 0) + " %"
+        Accessible.name: (entry.row.secured ? "Secured, signal " : "Open, signal ") + (entry.row.signal || 0) + "%"
       }
       Button {
         visible: entry.row.known === true && !entry.row.connected

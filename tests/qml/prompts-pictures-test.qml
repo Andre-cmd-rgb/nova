@@ -46,7 +46,7 @@ ShellRoot {
       choices: Array.from({ length: 12 }, (none, i) => ({ id: "w" + i, label: "Window " + i, detail: "foot", glyph: "window", section: "Windows" })),
       toggles: [{ id: "again", label: "Share it again without asking", value: false }] },
     { name: "background", glyph: "picture", title: "Set as wallpaper", accept: "Set wallpaper", grants: true,
-      text: "“Photos” asks to use a picture in ~/.var/app/org.example.Photos/" + "cache/".repeat(12) + "x as the background: “sea.jpg”." }
+      text: "“Photos” asks to use a picture in ~/.var/app/org.example.Photos/" + "cache/".repeat(12) + "x as your wallpaper: “sea.jpg”." }
   ]
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }

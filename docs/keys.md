@@ -130,7 +130,7 @@ The rest of this page is made from Nova's own list of keys.
 | Super+Ctrl+O | Toggle menu |
 | Super+K | Search keyboard shortcuts |
 | Super+Ctrl+E | Emoji |
-| Super+Ctrl+Space | Background picker |
+| Super+Ctrl+Space | Wallpaper picker |
 | Super+Shift+Ctrl+Space | Theme picker |
 | Super+Shift+Space | Show or hide the bar |
 | Super+, | Dismiss last notification |

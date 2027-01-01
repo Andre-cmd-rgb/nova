@@ -206,7 +206,7 @@ pub fn question(app: &str, real: &Path, home: Option<&Path>) -> Ask {
         "" => "an app".into(),
         app => shown(app, 40, 0),
     };
-    ask.text = format!("“{name}” in {folder} becomes the background.");
+    ask.text = format!("“{name}” in {folder} becomes your wallpaper.");
     ask.accept = "Set wallpaper".into();
     // A yes lets the app change the desktop: Cancel is chosen at first.
     ask.grants = true;
@@ -373,7 +373,7 @@ mod tests {
             ]
         );
         let (_, line) = &card.lines()[0];
-        let said = "“passport.jpg” in ~/Documents becomes the background.";
+        let said = "“passport.jpg” in ~/Documents becomes your wallpaper.";
         assert!(line.contains(said), "{line}");
         assert!(line.contains(r#""from":"Photos""#), "{line}");
         assert!(line.contains(r#""grants":true"#), "{line}");
@@ -424,7 +424,7 @@ mod tests {
             (ask.from, ask.text)
         };
         let said = |who: &str, folder: &str, name: &str| {
-            let text = format!("“{name}” in {folder} becomes the background.");
+            let text = format!("“{name}” in {folder} becomes your wallpaper.");
             (who.to_owned(), text)
         };
         assert_eq!(

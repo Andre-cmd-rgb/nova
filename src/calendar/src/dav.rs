@@ -14,8 +14,10 @@ pub fn check(resp: &Response) -> Result<(), SyncError> {
     Err(match resp.status {
         0..=299 => return Ok(()),
         401 | 403 => SyncError::signin("The user name or the password was not accepted."),
-        404 => SyncError::error("The server has no calendar at that address."),
-        s @ 500.. => SyncError::error(format!("The server failed to answer ({s}).")),
+        404 => SyncError::error("There is no calendar at that address. Check it."),
+        s @ 500.. => {
+            SyncError::error(format!("The server failed to answer ({s}). Try again later."))
+        }
         s => SyncError::error(format!("The server refused the request ({s}).")),
     })
 }
@@ -70,7 +72,7 @@ pub fn propfind(
     let resp = http.xml("PROPFIND", address, &body, depth)?;
     if resp.status != 207 {
         check(&resp)?;
-        return Err(SyncError::error("The server is not a CalDAV server."));
+        return Err(SyncError::error("That address has no CalDAV calendars. Check it."));
     }
     Ok(multistatus(&resp)?.0)
 }
@@ -147,7 +149,7 @@ pub fn discover(http: &mut Http, address: &str) -> Result<(String, String, Vec<J
         vec![address.to_string()]
     };
     let (mut principal, mut home) = (String::new(), String::new());
-    let mut refused = SyncError::error("No calendars were found at that address.");
+    let mut refused = SyncError::error("No calendars were found at that address. Check it.");
     let link = |f: &Found, name: &str| match f.props.find(name).map_or("", |p| p.text("href")) {
         "" => String::new(),
         href => url::join(&f.href, href),

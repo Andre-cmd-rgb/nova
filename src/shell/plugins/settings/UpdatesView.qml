@@ -114,7 +114,7 @@ Column {
       }
       Caption {
         visible: root.running && root.progress.percent > 0
-        text: visible ? root.progress.percent + " %" : ""
+        text: visible ? root.progress.percent + "%" : ""
       }
     }
     Block {
