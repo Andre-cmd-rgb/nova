@@ -28,6 +28,11 @@ Column {
   property var changes: []
   readonly property var app: (listing.apps || []).find(one => one.id === chosen) || null
   readonly property var location: listing.location || ({})
+  // Who uses a place: the weather, the night light, and the automatic time
+  // zone, which asks the web while no place is set.
+  readonly property bool forecast: !shell || !!shell.serviceFor("nova.weather")
+  readonly property bool sunset: info.schedule === "sunset"
+  readonly property bool zoned: !!shell && forecast && !location.weather && shell.shellConfig?.timeZone?.automatic === true
   readonly property var library: shell && shell.appLibrary ? shell.appLibrary : null
 
   Component.onCompleted: reader.running = true
@@ -131,22 +136,24 @@ Column {
 
   Section {
     title: "LOCATION"
-    visible: weather.visible || nightlight.visible || service.visible
+    visible: root.forecast || root.sunset || root.zoned || root.location.service === true
     Line {
-      id: weather
-      visible: !root.shell || !!root.shell.serviceFor("nova.weather")
+      visible: root.forecast
       label: "Weather"
-      detail: root.location.weather ? root.location.weather : "Your town, found by your network's address"
+      detail: root.location.weather ? root.location.weather : "Uses your time zone's city; nobody is asked where you are"
     }
     Line {
-      id: nightlight
-      visible: root.info.schedule === "sunset"
+      visible: root.zoned
+      label: "Time zone"
+      detail: "Set by your internet address, which a web service is asked about"
+    }
+    Line {
+      visible: root.sunset
       label: "Night light"
       detail: root.location.nightlight ? "Sunset and sunrise in " + root.location.nightlight
         : "Knows no place yet: set the weather's, or a time zone with a city"
     }
     Line {
-      id: service
       visible: root.location.service === true
       label: "Location service"
       detail: "Apps can ask it where you are. The ones listed below ask you first."

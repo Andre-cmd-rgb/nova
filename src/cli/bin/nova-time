@@ -80,7 +80,7 @@ status_json() {
 
 status() {
   read_show
-  echo "Time zone: $(place "${shown[Timezone]:-UTC}") (${shown[Timezone]:-UTC})$(! automatic || echo ", from the weather's place")"
+  echo "Time zone: $(place "${shown[Timezone]:-UTC}") (${shown[Timezone]:-UTC})$(! automatic || echo ", set automatically")"
   case ${shown[NTP]:-}:${shown[NTPSynchronized]:-} in
     yes:yes) echo "Network time: on, synchronised" ;;
     yes:*) echo "Network time: on, not synchronised yet" ;;
@@ -95,7 +95,7 @@ zone() {
     automatic)
       case ${2:-} in
         '') automatic && echo on || echo off ;;
-        on) set_automatic true && echo "The time zone follows the weather's place." ;;
+        on) set_automatic true && echo "The time zone follows the weather's place, or else your internet address." ;;
         off) set_automatic false && echo "The time zone stays as it is set." ;;
         *) fail "automatic is on or off, not '$2'" ;;
       esac
@@ -119,7 +119,7 @@ zone() {
     # The bar's clock shows the new hours now, not at its next minute.
     nova-shell -q nova.clock refresh || true
     ! $from_weather ||
-      nova-notification-send "Time zone changed to $(place "$zone")" "Set from the weather's place. Turn this off in Settings → Date & Time." || true
+      nova-notification-send "Time zone changed to $(place "$zone")" "Set automatically. Turn this off in Settings → Date & Time." || true
   fi
   if ! $from_weather; then
     # A zone picked by hand holds.

@@ -39,12 +39,15 @@ ShellRoot {
       id: page
       width: 560
       info: ({ version: "2.0.0" })
-      property int rereads: 0
-      reread: () => { rereads += 1 }
     }
   }
   property int checks: 0
-  Connections { target: page; function onChecking() { root.checks++ } }
+  property int finishes: 0
+  Connections {
+    target: page
+    function onChecking() { root.checks++ }
+    function onFinished() { root.finishes++ }
+  }
 
   FileView { id: update; path: Quickshell.env("HOME") + "/nova-update-run"; blockWrites: true; printErrors: false }
   FileView { id: calls; path: Quickshell.env("HOME") + "/stub-calls"; blockAllReads: true; printErrors: false }
@@ -96,7 +99,7 @@ ShellRoot {
     test.button(page, "Try Again").clicked()
     test.when(() => test.labels(page)[0] === "Updated", "the update is through", () => {
       test.same(called().pop(), "nova-update-run --json-progress", "one command does it")
-      test.same([test.labels(page), test.row(page, "Updated").detail, test.button(page, "Restart Now") !== null, page.rereads],
+      test.same([test.labels(page), test.row(page, "Updated").detail, test.button(page, "Restart Now") !== null, root.finishes],
         [["Updated", "New versions of settings you changed"], "5 packages updated. Restart to finish.", true, 1], "done: the restart, the settings to compare, and the list gone")
       page.progress = null
       page.take(JSON.stringify(none))

@@ -60,11 +60,11 @@ install_on() { # device
   done || status=$?
   # A device may be away, restarting into what it was given.
   now=$(fwupdmgr get-devices --json 2>/dev/null | jq -c --arg id "$id" '[.Devices[]? | select(.DeviceId == $id)][0] // {}') || now=''
-  change --arg id "$id" --arg now "$now" --argjson done "$((status == 0))" --rawfile log "$log" '
+  change --arg id "$id" --arg now "$now" --argjson went "$((status == 0))" --rawfile log "$log" '
     ($now | fromjson? // {}) as $now
     | ($now.UpdateState | . == "pending" or . == "needs-reboot") as $pending
     | .running = false
-    | if $done == 1 or $pending then
+    | if $went == 1 or $pending then
         '"$MINE"' |= (.status = "installed" | .progress = 100)
         | .reboot = (.reboot or $pending or '"$MINE"'.needsReboot or (($now.Flags // []) | index("needs-reboot") != null))
       else '"$MINE"'.status = "failed" | .error = ($log | rtrimstr("\n") | split("\n") | last // "") end'

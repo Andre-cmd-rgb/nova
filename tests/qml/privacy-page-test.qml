@@ -62,7 +62,7 @@ ShellRoot {
   function look() {
     test.same(test.rows(page).map(row => [row.label, row.detail]), [
       ["Not used since you logged in", ""],
-      ["Weather", "Your town, found by your network's address"], ["Night light", "Sunset and sunrise in Rome"],
+      ["Weather", "Uses your time zone's city; nobody is asked where you are"], ["Night light", "Sunset and sunrise in Rome"],
       ["Location service", "Apps can ask it where you are. The ones listed below ask you first."],
       ["Chess", "Nothing so far"], ["Zoo", "Camera and internet"], ["Gone", "No longer installed"]], "the page: what is in use, who knows the place, the apps by name")
     test.same([test.buttons(test.row(page, "Zoo")), test.buttons(test.row(page, "Gone"))], [["Change…"], ["Forget"]], "one can be changed, one that is gone forgotten")
@@ -84,6 +84,8 @@ ShellRoot {
     test.same(test.rows(over), [], "reset, the sheet is gone")
     test.when(() => test.words(page).indexOf("The change was not made.") >= 0, "a refusal is said", () => {
       test.same(called().pop(), "nova-privacy reset org.example.Zoo", "for the app it was about")
+      page.item.shell = { shellConfig: { timeZone: { automatic: true } }, serviceFor: () => ({}) }
+      test.same(test.row(page, "Time zone") !== null, true, "the automatic time zone is among who asks where the computer is")
       test.done()
     })
   }

@@ -13,12 +13,23 @@ Section {
   property var shell: null
 
   readonly property var service: shell ? shell.serviceFor("nova.notifications") : null
+  readonly property bool off: shell !== null && !service
   readonly property string schedule: info.schedule === "hours" ? "hours" : "off"
 
   title: "DO NOT DISTURB"
-  visible: service !== null
 
+  Line {
+    visible: root.off
+    label: "Notifications are switched off"
+    Button {
+      text: "Turn On"
+      bordered: true
+      tabStop: true
+      onClicked: root.run(["nova-shell", "shell", "setPluginEnabled", "nova.notifications", "true"], null)
+    }
+  }
   Toggle {
+    visible: !root.off
     width: parent.width
     label: "Do Not Disturb"
     detail: "Notifications wait in the list. Urgent ones still show."
@@ -27,6 +38,7 @@ Section {
   }
 
   Line {
+    visible: !root.off
     label: "Every day"
     ButtonGroup {
       options: [{ value: "off", label: "Off" }, { value: "hours", label: "Set Hours" }]
@@ -36,7 +48,7 @@ Section {
   }
 
   HoursLine {
-    visible: root.schedule === "hours"
+    visible: !root.off && root.schedule === "hours"
     twentyFour: ClockFormat.twentyFourIn(root.shell ? root.shell.shellConfig : null)
     from: root.info.from || "22:00"
     to: root.info.to || "07:00"

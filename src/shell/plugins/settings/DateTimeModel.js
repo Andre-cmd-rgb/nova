@@ -14,10 +14,9 @@ function placeText(time) {
   return [time.city || time.zone, time.country].filter(Boolean).join(", ")
 }
 
-// The automatic zone is that of the weather's place, which it has only while
-// the weather is in the menu bar.
+// The weather finds the automatic zone, and only while it is in the menu bar.
 function automaticZoneText(on, weatherShown) {
-  if (weatherShown) return on ? "Follows the weather's place" : ""
+  if (weatherShown) return on ? "Follows the weather's place, or else your internet address" : ""
   return on ? "It stays as it is while the weather is not in the menu bar" : "This needs the weather in the menu bar"
 }
 

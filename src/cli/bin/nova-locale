@@ -112,9 +112,6 @@ set_locale() { # language|region name
   mkdir -p "${CONF%/*}"
   printf '%s\n' "# Written by nova locale. Without this file, Nova uses the computer's." "${lines[@]}" >"$CONF.new"
   mv -f "$CONF.new" "$CONF"
-  # What a service or a link starts from now on; a variable that would speak
-  # over LANG is emptied, which is none to glibc.
-  dbus-update-activation-environment --systemd "${lines[@]}" LANGUAGE= LC_MESSAGES= LC_CTYPE= LC_COLLATE= 2>/dev/null || true
   IFS=$'\t' read -r _ language territory < <(described <<<"$2")
   if [[ $1 == language ]]; then
     echo "Apps you open from now on are in $language${territory:+ ($territory)}; log out to have it everywhere."

@@ -20,7 +20,7 @@ function label(finger) {
 
 // The fingers, as fprintd-list has them: " - #0: left-thumb".
 function enrolled(text) {
-  const found = Array.from(String(text).matchAll(/^\s*-\s*#\d+:\s*([a-z-]+)\s*$/gm), match => match[1])
+  const found = String(text).split("\n").map(line => (/^\s*-\s*#\d+:\s*([a-z-]+)\s*$/.exec(line) || [])[1])
   return FINGERS.filter(finger => found.indexOf(finger) >= 0)
 }
 

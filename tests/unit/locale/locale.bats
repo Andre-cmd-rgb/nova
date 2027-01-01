@@ -92,9 +92,9 @@ own() { grep -v '^#' "$HOME/.config/nova/locale.conf"; }
   [ "$(own | grep -c '=sr_RS@latin$')" -eq 9 ]
   locale_ language en_US.UTF-8
   [ "$(locale_ --json | jq -c '[.language.locale, .region.locale, .session.language]')" = '["en_US.UTF-8","sr_RS@latin","en_US.UTF-8"]' ]
-  # What the session starts from now on has them at once, and nothing that
-  # would speak over LANG.
-  grep -q '^dbus --systemd LANG=en_US.UTF-8 LC_TIME=sr_RS@latin .*LANGUAGE= LC_MESSAGES= ' "$CALLS"
+  # A variable given to the user's systemd now would outlive the session, and
+  # be there in the next desktop.
+  fails grep -q ^dbus "$CALLS"
 }
 
 @test "a locale that is not there yet is made, and it alone, listed for glibc's updates" {

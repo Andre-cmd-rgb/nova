@@ -17,7 +17,8 @@ Column {
   spacing: Style.space(22)
 
   property var info: ({})
-  property var reread: null
+  // An update is through: what Settings shows may be older than it.
+  signal finished()
   // Check Now was pressed: the page's firmware is looked for too.
   signal checking()
 
@@ -60,7 +61,7 @@ Column {
     if (said.phase !== "done") return
     // What is left is counted again, a moment after.
     found = null
-    if (reread) reread()
+    finished()
   }
 
   function act(action) {

@@ -217,7 +217,7 @@ ShellRoot {
   Process {
     running: true
     command: ["sh", "-c", 'mkdir -p "$1"; shift; while [ $# -gt 0 ]; do printf %s "$2" >"$HOME/$1"; shift 2; done', "answers", root.shots]
-      .concat(Object.entries(root.answers).flat())
+      .concat(Object.entries(root.answers).reduce((all, one) => all.concat(one), []))
     onExited: root.next()
   }
 
