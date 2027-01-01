@@ -1,6 +1,5 @@
 // platform: wayland
 import QtQuick
-import QtTest
 import Quickshell
 import Quickshell.Io
 import "lib"
@@ -89,14 +88,20 @@ ShellRoot {
     return all(list.contentItem, item => item.contentFades !== undefined)[0]
   }
 
-  TestCase {
-    id: input
-    name: "input"
-    when: false
-  }
+  // As PanelKeys hands them on: the headless compositor has no keyboard, and
+  // gives no window the focus.
   function keys(...pressed) {
-    input.parent = list.contentItem
-    for (const key of pressed) input.keyClick(key)
+    const does = {
+      up: () => list.keys.stepped(0, -1),
+      down: () => list.keys.stepped(0, 1),
+      left: () => list.keys.stepped(-1, 0),
+      right: () => list.keys.stepped(1, 0),
+      enter: () => list.keys.activated(Qt.Key_Return),
+      x: () => list.keys.erased(),
+      tab: () => list.keys.panel.switchPanel(1),
+      escape: () => list.keys.panel.close()
+    }
+    for (const key of pressed) does[key]()
   }
 
   property bool taken: false
@@ -131,15 +136,15 @@ ShellRoot {
     }],
     ["on the newest", () => {}, () => on() === "Robin"],
     ["a picture of it", () => shoot("list"), () => taken],
-    ["Down goes along it, to the app's others and then the next app's", () => keys(Qt.Key_Down, Qt.Key_Down, Qt.Key_Down), () => on() === "holiday-pictures.zip"],
-    ["x clears one, and the next takes its place", () => keys(Qt.Key_X), () => service.rows.length === 4 && on() === "Copied"],
-    ["Up and Right get to a button", () => keys(Qt.Key_Up, Qt.Key_Up, Qt.Key_Up, Qt.Key_Right, Qt.Key_Right), () => on() === "Robin" && list.button === 1],
-    ["  and Return presses it", () => keys(Qt.Key_Return), () => friend.told === "read" && service.rows.length === 3 && on() === "Alex"],
+    ["Down goes along it, to the app's others and then the next app's", () => keys("down", "down", "down"), () => on() === "holiday-pictures.zip"],
+    ["x clears one, and the next takes its place", () => keys("x"), () => service.rows.length === 4 && on() === "Copied"],
+    ["Up and Right get to a button", () => keys("up", "up", "up", "right", "right"), () => on() === "Robin" && list.button === 1],
+    ["  and Return presses it", () => keys("enter"), () => friend.told === "read" && service.rows.length === 3 && on() === "Alex"],
     ["one that comes meanwhile is in it, and no toast", () => send("Sam", "", {}), () => service.rows.length === 4 && service.piles.length === 0 && service.unread === 0],
-    ["Tab goes to the switch, which Return turns", () => keys(Qt.Key_Tab, Qt.Key_Return), () => on() === "switch" && service.doNotDisturb],
-    ["beside it, all are cleared at once", () => keys(Qt.Key_Left, Qt.Key_Return), () => service.rows.length === 0 && on() === "switch"],
+    ["Tab goes to the switch, which Return turns", () => keys("tab", "enter"), () => on() === "switch" && service.doNotDisturb],
+    ["beside it, all are cleared at once", () => keys("left", "enter"), () => service.rows.length === 0 && on() === "switch"],
     ["a picture of it empty", () => shoot("list-empty"), () => taken],
-    ["Escape closes it, and nothing of it stays", () => keys(Qt.Key_Escape), () => list === null && bar.popup === null]
+    ["Escape closes it, and nothing of it stays", () => keys("escape"), () => list === null && bar.popup === null]
   ]
   function next() {
     const step = steps.shift()
