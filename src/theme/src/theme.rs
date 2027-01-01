@@ -5,7 +5,7 @@
 //! old theme or the new one. The shell and the apps (nova-theme-apply) are
 //! then told at the same time.
 
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -165,9 +165,10 @@ pub fn adaptive(paths: &Paths, choice: Option<&str>) -> Result<()> {
         return Err(Error::usage("adaptive takes auto, dark, light or daylight"));
     }
     fs::create_dir_all(&paths.state).context(paths.state.display())?;
+    let one = lock(paths)?;
     write_atomic(&chosen(paths), format!("{choice}\n"))?;
     match current(paths) {
-        Some(name) if is_adaptive(paths) => set(paths, &name),
+        Some(name) if is_adaptive(paths) => apply(paths, &name, one),
         _ => Ok(()),
     }
 }
@@ -324,9 +325,20 @@ fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
 
 // ---- switching ----------------------------------------------------------------
 
+/// One change of the theme or its background at a time. What a change goes by,
+/// the theme in use first of all, is read once it has the lock, as the change
+/// before it left it.
+pub fn lock(paths: &Paths) -> Result<File> {
+    fsutil::lock(&paths.runtime, "theme")
+}
+
 pub fn set(paths: &Paths, requested: &str) -> Result<()> {
     let name = slug(requested)?;
-    let one = fsutil::lock(&paths.runtime, "theme")?;
+    apply(paths, &name, lock(paths)?)
+}
+
+/// Sets the theme `name`, holding the lock `one` until it is in place.
+pub fn apply(paths: &Paths, name: &str, one: File) -> Result<()> {
     let shown = fs::canonicalize(paths.background()).unwrap_or_default();
 
     let stamp = SystemTime::now()
@@ -334,13 +346,13 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
         .unwrap_or_default()
         .as_nanos();
     let stage = paths.rendered().join(format!("{name}.{stamp:x}"));
-    fill(paths, &name, &stage).inspect_err(|_| {
+    fill(paths, name, &stage).inspect_err(|_| {
         let _ = fs::remove_dir_all(&stage);
     })?;
 
     fs::create_dir_all(paths.current()).context(paths.current().display())?;
     let before = fs::canonicalize(paths.theme()).unwrap_or_default();
-    let (background, _) = background::for_theme(paths, &name);
+    let (background, _) = background::for_theme(paths, name);
     replace_symlinks(&[(&stage, &paths.theme()), (&background, &paths.background())])?;
     let file = fs::canonicalize(&background).unwrap_or_else(|_| background.clone());
 
@@ -373,7 +385,7 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
     let _ = backdrop::renew(paths);
     follow_the_sun(paths);
     let applied = apps.and_then(|mut apps| apps.wait());
-    let _ = quiet("nova-hook").args(["theme-set", &name]).status();
+    let _ = quiet("nova-hook").args(["theme-set", name]).status();
     match applied {
         Ok(_) => Ok(()),
         Err(e) => bail!("theme '{name}' is set, but nova-theme-apply did not run: {e}"),
@@ -396,15 +408,17 @@ pub fn quiet(program: &str) -> Command {
 /// background is not the one in place (it is gone, a switch was cut short);
 /// the first time, sets the theme a home starts with.
 pub fn refresh(paths: &Paths) -> Result<()> {
+    let one = lock(paths)?;
     let name = current(paths).unwrap_or_else(|| FIRST.to_owned());
     let made = fs::read_to_string(paths.theme().join(MADE_FROM)).unwrap_or_default();
     let gone = sources(paths, &name).is_empty();
     if gone && made.is_empty() {
-        return set(paths, FIRST);
+        return apply(paths, FIRST, one);
     }
     let (background, _) = background::for_theme(paths, &name);
     let shown = fs::read_link(paths.background()).is_ok_and(|link| link == background);
     if gone || (shown && made == made_from(paths, &name)) {
+        drop(one);
         // An app installed since takes the theme now; the session does not
         // wait for it.
         let _ = quiet("nova-theme-apply").spawn();
@@ -412,7 +426,7 @@ pub fn refresh(paths: &Paths) -> Result<()> {
         follow_the_sun(paths);
         return Ok(());
     }
-    set(paths, &name)
+    apply(paths, &name, one)
 }
 
 // ---- the picker ---------------------------------------------------------------

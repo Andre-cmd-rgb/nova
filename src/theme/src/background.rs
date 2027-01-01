@@ -12,7 +12,7 @@
 //! every theme shows its own again.
 
 use std::collections::HashSet;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 use crate::backdrop;
@@ -161,11 +161,15 @@ fn kept_path(paths: &Paths, image: &Path) -> Result<PathBuf> {
 }
 
 pub fn set(paths: &Paths, image: &Path) -> Result<()> {
+    apply(paths, image, theme::lock(paths)?)
+}
+
+/// Sets the background, holding the lock `one` until it is in place.
+fn apply(paths: &Paths, image: &Path, one: File) -> Result<()> {
     let theme = current_theme(paths)?;
     let image = kept_path(paths, image)?;
     // One that cannot be read would leave the desktop with no picture.
     thumbnails::sample(paths, &image)?;
-    let one = fsutil::lock(&paths.runtime, "theme")?;
     let picks = by_theme(paths);
     fs::create_dir_all(&picks).context(picks.display())?;
     replace_symlink(&image, &picks.join(&theme))?;
@@ -179,8 +183,7 @@ pub fn set(paths: &Paths, image: &Path) -> Result<()> {
     // An adaptive theme takes its colors from its background: the two come in
     // together.
     if theme::is_adaptive(paths) {
-        drop(one);
-        return theme::set(paths, &theme);
+        return theme::apply(paths, &theme, one);
     }
     replace_symlink(&image, &paths.background())?;
     let _ = quiet("nova-shell")
@@ -208,11 +211,12 @@ fn position(paths: &Paths, images: &[PathBuf]) -> Option<usize> {
 
 /// The next one that can be read.
 pub fn next(paths: &Paths) -> Result<()> {
+    let one = theme::lock(paths)?;
     let images = list(paths)?;
     let after = position(paths, &images).map_or(0, |i| i + 1);
     let mut next = images.iter().cycle().skip(after).take(images.len());
     match next.find(|image| thumbnails::sample(paths, image).is_ok()) {
-        Some(image) => set(paths, image),
+        Some(image) => apply(paths, image, one),
         None => bail!("no backgrounds to switch between"),
     }
 }

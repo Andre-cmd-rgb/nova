@@ -394,6 +394,42 @@ fn a_background_that_cannot_be_put_in_place_leaves_the_theme_too() {
 }
 
 #[test]
+fn a_change_goes_by_what_the_one_before_it_left() {
+    let s = Sandbox::new();
+    let photo = s.photo("photo.png", ppm(PAPER, DEEP_BLUE));
+    s.ok(&["set", "white"]);
+    s.ok(&["set", "nord"]);
+    let current = s.state().join("current");
+    let renders = fs::read_dir(s.state().join("rendered")).unwrap();
+    let white = renders
+        .map(|e| e.unwrap().path())
+        .find(|render| text(render).contains("/white."))
+        .unwrap();
+    // nova-theme <args> while another change sets white.
+    let behind = |args: &[&str]| {
+        let one = fs::File::create(s.root.join("run/nova/theme.lock")).unwrap();
+        one.lock().unwrap();
+        let mut waiting = s.command(args).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        fs::remove_file(current.join("theme")).unwrap();
+        symlink(&white, current.join("theme")).unwrap();
+        drop(one);
+        assert!(waiting.wait().unwrap().success(), "{args:?}");
+    };
+
+    // The pick is white's, not nord's.
+    behind(&["bg", "set", text(&photo)]);
+    let picks = s.state().join("backgrounds/by-theme");
+    assert_eq!(fs::read_link(picks.join("white")).unwrap(), photo);
+    assert!(!picks.join("nord").is_symlink());
+    // A sunset's or a login's look at the theme does not bring nord back.
+    s.ok(&["set", "nord"]);
+    s.file("share/templates/new.tpl", "{{ accent }}\n");
+    behind(&["refresh"]);
+    assert_eq!(s.ok(&["current"]), "white\n");
+}
+
+#[test]
 fn the_users_theme_files_win_over_novas_and_may_be_links() {
     let s = Sandbox::new();
     // As a dotfile manager has them: links into a folder of its own.
