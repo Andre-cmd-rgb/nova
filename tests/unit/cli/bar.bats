@@ -19,7 +19,8 @@ if [[ $ANSWER == absent ]]; then echo "nova-shell: the shell is not running" >&2
 if [[ $ANSWER == starting && $(wc -l <"$CALLS") -lt 3 ]]; then echo "not ready"; exit 0; fi
 if [[ $ANSWER == starting ]]; then echo ok; else echo "$ANSWER"; fi
 STUB
-  chmod +x "$SCRATCH/bin/nova-shell"
+  printf '#!/bin/bash\necho "theme-apply $*" >>"$CALLS"\n' >"$SCRATCH/bin/nova-theme-apply"
+  chmod +x "$SCRATCH/bin/nova-shell" "$SCRATCH/bin/nova-theme-apply"
   export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$PATH"
 }
 
@@ -64,7 +65,7 @@ settings() { jq -cS "$1" "$HOME/.config/nova/shell.json"; }
   [ "$(settings .idle.lock)" = 60 ]
 }
 
-@test "put, move, set and remove ask the shell, with only the place given" {
+@test "put, move, set and remove ask the shell, with only the place given; the login screen takes the clock's hours" {
   nova-bar put nova.weather left --index 2
   nova-bar put nova.weather --after nova.clock
   nova-bar move nova.tray right
@@ -75,6 +76,7 @@ settings() { jq -cS "$1" "$HOME/.config/nova/shell.json"; }
 shell putBarWidget nova.weather {"after":"nova.clock"}
 shell moveBarWidget nova.tray {"section":"right"}
 shell setBarWidget nova.clock format "HH:mm" {}
+theme-apply greeter
 shell setBarWidget nova.tray hidden ["discord"] {}
 shell setPluginEnabled nova.weather false' ]
 }
