@@ -41,7 +41,7 @@ ShellRoot {
 
     const all = EmojiSearch.parse(installed.text())
     const first = query => EmojiSearch.search(all, query, [])[0]
-    const wrong = [["cat", "😺"], ["lock", "🔒"], ["thumbs up", "👍"], ["partying_face", "🥳"], ["t-shirt", "👕"], ["italy", "🇮🇹"], ["face_with_tears_of_joy", "😂"]].filter(pair => first(pair[0]) !== pair[1])
+    const wrong = [["cat", "😺"], ["lock", "🔒"], ["thumbs up", "👍"], ["partying_face", "🥳"], ["t-shirt", "👕"], ["italy", "🇮🇹"], ["face_with_tears_of_joy", "😂"], ["heart red", "❤️"], ["smile cat", "😺"]].filter(pair => first(pair[0]) !== pair[1])
     check(all.length > 1800 && wrong.length === 0, "Nova's list finds an emoji by its name (" + wrong.map(pair => pair[0] + " → " + first(pair[0])).join("; ") + ")")
 
     picker.all = all
