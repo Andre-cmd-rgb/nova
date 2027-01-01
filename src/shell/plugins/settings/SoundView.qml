@@ -176,8 +176,7 @@ Column {
         text: test.running ? "Playing…" : "Play"
         bordered: true
         tabStop: true
-        enabled: !test.running
-        opacity: enabled ? 1 : 0.5
+        // Not off while it plays, which would take the keys from it.
         onClicked: test.running = true
       }
     }

@@ -7,7 +7,8 @@ import "plugins/settings"
 
 // Settings' Sound: without PipeWire it says so, and restarts it; an app's
 // volume stays in the hand, and its mute under the keys, while others start
-// and stop.
+// and stop. The test sound leaves the keys on its button, here without a sound
+// server to play on.
 ShellRoot {
   id: root
 
@@ -30,6 +31,7 @@ ShellRoot {
   App { id: music; name: "Music" }
   App { id: game; name: "Game" }
   App { id: call; name: "Call" }
+  App { id: speakers; name: "speakers"; isStream: false }
 
   FloatingWindow {
     implicitWidth: 640
@@ -49,6 +51,7 @@ ShellRoot {
     music.id = 41
     game.id = 42
     call.id = 43
+    speakers.id = 44
     test.when(() => view.Window.window && view.Window.window.visible, "the page shows", silent)
   }
 
@@ -77,8 +80,20 @@ ShellRoot {
       test.when(() => !test.row(view, "Music"), "one stops", () => {
         hand.keyClick(Qt.Key_Space)
         test.same([game.audio.muted, call.audio.muted], [true, false], "the keys are still on the app's own mute")
-        test.done()
+        play()
       })
+    })
+  }
+
+  function play() {
+    view.selected = speakers
+    const line = test.row(view, "Test sound")
+    const button = test.button(line, "Play")
+    button.forceActiveFocus()
+    hand.keyClick(Qt.Key_Return)
+    test.when(() => line.detail !== "", "the test sound says that it did not play", () => {
+      test.same([button.text, button.activeFocus], ["Play", true], "and can be played again by the same key")
+      test.done()
     })
   }
 }
