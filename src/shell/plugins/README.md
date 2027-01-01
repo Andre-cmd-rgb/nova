@@ -31,7 +31,7 @@ build collects them into `index.json` and refuses a wrong one
 | `enabledByDefault: false` | off until `shell.json` names it, in the bar or in `plugins` |
 | `alwaysOn: true` | no off |
 | `barWidget.defaultSection` | where the widget goes when switched on, if Nova's default layout does not have it; else the center |
-| `barWidget.switchable: true` | Settings → Menu Bar has a switch for the widget; any other widget is always on the bar |
+| `barWidget.switchable: true` | Settings → Bar has a switch for the widget; any other widget is always on the bar |
 
 Settings lists a widget by `barWidget.displayName` (else `name`) and
 `barWidget.description` (else `description`).
@@ -132,7 +132,7 @@ Paths are under `plugins/`. A linked name has a README of its own.
 | Emojis | `nova.emojis` | overlay `emojis/Emojis.qml` | the emoji picker |
 | File picker | `nova.file-picker` | service `file-picker/FilePicker.qml` | the window apps get when they ask for a file to open, a name to save under or a folder to choose, through the desktop portal (`nova.portal`) |
 | Image picker | `nova.image-picker` | overlay `image-picker/ImagePicker.qml` | images to choose from, for `nova theme` (below) |
-| Lock Screen | `nova.lock` | service `lock/Service.qml` | the lock screen (below) |
+| Lock screen | `nova.lock` | service `lock/Service.qml` | the lock screen (below) |
 | Quick Look | `nova.preview` | panel `preview/Preview.qml` | the preview Files opens with Space (`src/preview`) |
 | Nova menu | `nova.menu` | menu `menu/Menu.qml`, widget `menu/BarWidget.qml` | the menu and its button (below) |
 | [Notifications](notifications/README.md) | `nova.notifications` | service `notifications/Service.qml`, widget `notifications/Bell.qml` | the notification server, its toasts, the list of those that went by, and Do Not Disturb; its page is `settings/NotificationsView.qml` |
@@ -144,14 +144,14 @@ Paths are under `plugins/`. A linked name has a README of its own.
 | Network | `nova.network` | widget `panels/network/Panel.qml` | the network link, and its panel |
 | Power | `nova.power` | widget `panels/power/Panel.qml` | the battery's charge, and its panel |
 | Weather | `nova.weather` | service `panels/weather/Forecast.qml`, widget `panels/weather/BarWidget.qml` | the weather, and the forecast's card |
-| Polkit Agent | `nova.polkit` | service `polkit/PolkitAgent.qml` | the password card when an app needs root (below) |
+| Password card | `nova.polkit` | service `polkit/PolkitAgent.qml` | the password card when an app needs root (below) |
 | Prompts | `nova.prompts` | service `prompts/Prompts.qml` | the card nova-sessiond asks on: an encrypted drive's passphrase, a Bluetooth pairing's code, a network's password (below) |
 | [Readouts](readouts/README.md) | `nova.readouts`, `nova.cpu`, `nova.graphics`, `nova.memory` | service `readouts/Service.qml`, widgets `readouts/Cpu.qml`, `Graphics.qml`, `Memory.qml` | how busy the processor and graphics card are and how much memory is in use, on the bar (off until switched on) |
 | Battery | `nova.battery` | service `services/battery/Service.qml` | the low-battery warning, the power mode, and the record of how long the battery lasts (`nova battery`), which `settings/BatteryLifeView.qml` shows |
 | Idle | `nova.idle` | service `services/idle/Service.qml` | the lock after `idle.lock` in `shell.json`, and Caffeine |
 | Volume and brightness keys | `nova.keys` | service `services/keys/Service.qml` | the volume, brightness and keyboard light keys, and the microphone's mute light |
 | Media | `nova.media` | service `services/media/Service.qml`, widget `services/media/BarWidget.qml` | the MPRIS players, and what plays |
-| Night Light | `nova.nightlight` | service `services/nightlight/Service.qml` | hyprsunset's colour temperature, and its schedule; its section is `settings/NightLightView.qml` |
+| Night light | `nova.nightlight` | service `services/nightlight/Service.qml` | hyprsunset's colour temperature, and its schedule; its section is `settings/NightLightView.qml` |
 | Network sign-in | `nova.network-portal` | service `services/network/Service.qml` | a notification when a network asks to sign in, and the Wi-Fi key |
 | [Settings](settings/README.md) | `nova.settings` | panel `settings/Panel.qml` | Settings' window, and its search (below) |
 | Welcome | `nova.welcome` | panel `settings/Welcome.qml` | what a new account sees first (below) |
@@ -194,7 +194,8 @@ Everything that asks something of the person at the computer does it on one
 card, `prompts/PromptCard.qml`: it says what is asked and who asks. An app can
 ask just before a Return it foresees, so for the first 0.8 s only Cancel and
 typing do something, and a question that gives an app something starts on
-Cancel. Two ask on it:
+Cancel, with nothing of its list picked: once something is, Return gives it. Two
+ask on it:
 
 - `polkit/PolkitAgent.qml`, for an app that needs root. While the screen is
   locked it refuses at once: what is typed or touched "to unlock" must not

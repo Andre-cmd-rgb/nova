@@ -8,7 +8,8 @@ import "plugins/bar/widgets" as Widgets
 // bar, from Commons/Privacy.qml with PipeWire links that are plain objects:
 // nothing shows while nothing is in use; an icon for each kind in use shows,
 // in a fixed order, in the urgent colour, its tooltip naming the apps, and a
-// click opens Settings → Privacy; and it all goes once the use ends. The
+// click opens Settings → Privacy, or stops what is shared of the screen; and
+// it all goes once the use ends. The
 // microphone's is left to the Microphone widget where that is on the bar and
 // lit, never hidden while it is not (the default microphone muted, a
 // recording muted). The Microphone widget lights for the same recordings and
@@ -54,6 +55,7 @@ ShellRoot {
 
   readonly property var mic: node(40, "alsa_input.usb", 1 | 8, {})
   readonly property var camera: node(50, "v4l2_input.usb", 2 | 8, { "media.role": "Camera" })
+  readonly property var shared: node(60, "xdg-desktop-portal-hyprland", 2 | 8, { "media.name": "xdph-streaming-1" })
   readonly property var firefox: node(100, "Firefox", 1 | 8 | 4, { "application.process.binary": "firefox" })
   readonly property var meter: node(102, "Quickshell", 1 | 8 | 4, { "stream.monitor": "true" })
   readonly property var zoom: node(110, "Zoom", 0, { "application.name": "ZOOM VoiceEngine", "application.process.binary": "zoom" })
@@ -142,6 +144,22 @@ ShellRoot {
 
     icons(indicator)[0].clicked(Qt.LeftButton)
     check("a click opens Settings → Privacy", fakeBar.ran, ["nova-settings privacy"])
+
+    fakeBar.ran = []
+    Privacy.groups = []
+    Privacy.shares = [{ name: "Zoom", entry: "us.zoom.Zoom", nodes: [60] }]
+    check("the screen shared: its icon names who is sent it, and says how to stop it", shown(),
+      [["\u{F1483}", "Screen sharing: Zoom\nClick to stop", true]])
+    icons(indicator)[0].clicked(Qt.LeftButton)
+    check("  a click stops it", fakeBar.ran.map(line => line.split(" ").slice(-2).join(" ")), ["org.nova.Sharing Stop"])
+    icons(indicator)[0].clicked(Qt.RightButton)
+    check("  a right click opens Settings → Privacy", fakeBar.ran.slice(1), ["nova-settings privacy"])
+    fakeBar.ran = []
+    Privacy.shares = []
+    Privacy.groups = [link(shared, zoom)]
+    check("shared by another way than Nova's: nothing here can stop it", shown(), [["\u{F1483}", "Screen sharing: Zoom", true]])
+    icons(indicator)[0].clicked(Qt.LeftButton)
+    check("  so a click opens Settings → Privacy", fakeBar.ran, ["nova-settings privacy"])
 
     Privacy.groups = [link(mic, meter)]
     check("a level meter is no use: nothing shows", [indicator.visible, indicator.implicitWidth], [false, 0])

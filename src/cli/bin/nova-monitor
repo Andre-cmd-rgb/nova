@@ -34,7 +34,7 @@ KEY_MIRROR=$STATE_DIR/toggles/hypr/internal-monitor-mirror.lua
 ARRANGEMENTS=$STATE_DIR/display-arrangements.json
 ARRANGEMENTS_KEPT=16
 PENDING=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/monitors-pending.json
-REVERT_AFTER=${NOVA_MONITOR_REVERT_AFTER:-15}
+REVERT_AFTER=15
 SELF=$(realpath -- "${BASH_SOURCE[0]}")
 
 die() {
@@ -100,7 +100,7 @@ JQ_LIB='
 '
 
 monitors() {
-  hyprctl monitors all -j 2>/dev/null || die "cannot reach Hyprland"
+  hyprctl monitors all -j 2>/dev/null || die "Hyprland does not answer; log out and back in"
 }
 
 key_of() { # <live json> <name>
@@ -143,7 +143,7 @@ cmd_list() {
       (first(.[] | select(key($all) as $k | $saved[$k].main == true)) // min_by(.id) // {}) | .name) as $main |
     {arrange: true, displays: [.[] | . as $d | (key($all)) as $key | {
       name, description, key: $key,
-      label: (if (.name | internal) then "Built-in Display"
+      label: (if (.name | internal) then "Built-in display"
               else ([.make, .model] | map(select(. != null and . != "")) | join(" ")) as $m | if $m != "" then $m else .name end end),
       internal: (.name | internal),
       enabled: (.disabled != true), focused: (.focused == true),
@@ -250,7 +250,7 @@ propose() { # <candidate json> <live json> <name>...
   # One a display: a rule Hyprland refused may come after one it took.
   if ! hyprctl eval "$rules" >/dev/null; then
     cmd_revert --stamp "$stamp" || true
-    die "Hyprland did not take the change"
+    die "the display did not take the change; choose another"
   fi
   # X11 apps take a new scale at once.
   nova-hyprland-x11-scale 2>/dev/null || true
@@ -275,7 +275,7 @@ cmd_set() {
   # back as its rules have it, with nothing to keep.
   if [[ -z $entry && $setting == on ]]; then
     hyprctl eval "nova.displays.switch(\"$name\", true)" >/dev/null ||
-      die "Hyprland did not take the change"
+      die "the display did not take the change; choose another"
     return 0
   fi
   [[ -n $entry ]] || entry=$(entry_now "$live" "$name")
@@ -320,7 +320,7 @@ cmd_set() {
       candidate=$(kept)
       save "$(jq -c --arg key "$key" --argjson entry "$entry" 'map_values(del(.main)) | .[$key] = ((.[$key] // $entry) + {main: true})' <<<"$candidate")"
       hyprctl eval "$(jq -nr --arg key "$key" "$JQ_LIB"' "nova.displays.main(\($key | lua))"')" >/dev/null ||
-        die "Hyprland did not take the change"
+        die "the display did not take the change; choose another"
       return
       ;;
     position)

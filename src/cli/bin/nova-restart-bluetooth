@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Bring Bluetooth back: lift its block, then restart bluetoothd
+# nova:summary=Restart Bluetooth
 
 set -euo pipefail
 

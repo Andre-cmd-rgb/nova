@@ -278,8 +278,8 @@ Panel {
     width: Style.space(64)
     height: width
     radius: Style.smallRadius
-    color: Style.normalFillFor(widget.ink, Commons.Color.accent)
-    frame: Border.controlSpec("normal", widget.ink, Commons.Color.accent)
+    color: Style.normalFillFor(widget.ink)
+    frame: Border.controlSpec("normal", widget.ink)
 
     Image {
       id: art

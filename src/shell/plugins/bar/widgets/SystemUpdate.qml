@@ -3,7 +3,7 @@ import qs.Commons
 import qs.Ui
 
 // How many updates wait, and nothing while none does. A click opens
-// Settings on Software Update.
+// Settings on Software update.
 BarWidget {
   id: widget
   widgetId: "nova.system-update"

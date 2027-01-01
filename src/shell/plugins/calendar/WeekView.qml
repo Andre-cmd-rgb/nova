@@ -134,7 +134,7 @@ Item {
       width: view.gutter - Style.space(6)
       y: Style.space(6)
       horizontalAlignment: Text.AlignRight
-      text: "all-day"
+      text: "All day"
       quiet: true
       font.pixelSize: Style.font.caption
       visible: !less.visible
@@ -147,7 +147,7 @@ Item {
       tabStop: true
       iconText: "󰅃"
       iconSize: Style.font.caption
-      tooltipText: "Show Less"
+      tooltipText: "Show less"
       onClicked: view.expanded = false
     }
 

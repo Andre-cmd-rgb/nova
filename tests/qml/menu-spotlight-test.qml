@@ -6,6 +6,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "lib"
 import "plugins/menu"
 import "plugins/calculator/Calculator.js" as Calculator
 import "plugins/menu/MenuModel.js" as MenuModel
@@ -52,34 +53,8 @@ ShellRoot {
     return stat !== "" && !/\) Z /.test(stat)
   }
 
-  // <next> once <ready> holds, looked at every 50 ms for up to 5 s.
-  function when(ready, next, what) {
-    waiter.ready = ready
-    waiter.next = next
-    waiter.what = what
-    waiter.tries = 0
-    waiter.restart()
-  }
-
-  Timer {
-    id: waiter
-    property var ready: null
-    property var next: null
-    property string what: ""
-    property int tries: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        next()
-      } else if (++tries > 100) {
-        stop()
-        test.check(false, what)
-        test.finish()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 5 }
+  function when(ready, next, what) { waiter.when(ready, what, next) }
 
   function finish() {
     console.log("DONE")

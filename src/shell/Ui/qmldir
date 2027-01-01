@@ -4,7 +4,6 @@ module qs.Ui
 AnimationClock AnimationClock.qml
 BarButton BarButton.qml
 BarIcon BarIcon.qml
-BarPopup BarPopup.qml
 BarWidget BarWidget.qml
 BarWidgetService BarWidgetService.qml
 BorderSurface BorderSurface.qml
@@ -40,7 +39,6 @@ Section Section.qml
 ServiceHold ServiceHold.qml
 Shake Shake.qml
 Sheet Sheet.qml
-Spinner Spinner.qml
 TextField TextField.qml
 Toggle Toggle.qml
 ToggleSwitch ToggleSwitch.qml

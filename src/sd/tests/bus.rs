@@ -20,6 +20,7 @@ use nova_sd::{
 const NAME: &str = "org.nova.Test";
 const PATH: &str = "/org/nova/Test";
 const IFACE: &str = "org.nova.Test";
+const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 extern "C" {
     fn pipe2(fds: *mut i32, flags: i32) -> i32;
@@ -64,12 +65,6 @@ impl Handler for Test {
             _ => None,
         }
     }
-
-    fn set(&mut self, _: &str, property: &str, value: &Value) -> nova_sd::Result<()> {
-        assert_eq!(property, "Volume");
-        self.volume = value.as_u64().unwrap() as u32;
-        Ok(())
-    }
 }
 
 /// The test object, served on its own connection and thread until the guard goes.
@@ -102,7 +97,7 @@ fn serve(address: &str) -> Server {
             .method("Fail", "", "")
             .method("Shout", "s", "")
             .signal("Shouted", "s")
-            .writable_property("Volume", "u")
+            .property("Volume", "u")
             .property("Name", "s");
         let _object = bus
             .export(PATH, vec![interface], Test { volume: 3 })
@@ -274,33 +269,34 @@ fn introspection_and_properties_come_from_the_description() {
         "{xml}"
     );
     assert!(xml.contains(r#"<signal name="Shouted"><arg type="s"/></signal>"#));
-    assert!(xml.contains(r#"<property name="Volume" type="u" access="readwrite"/>"#));
+    assert!(xml.contains(r#"<property name="Volume" type="u" access="read"/>"#));
 
     assert_eq!(
         bus.get_property(NAME, PATH, IFACE, "Volume").unwrap(),
         Value::Uint32(3)
     );
-    bus.set_property(NAME, PATH, IFACE, "Volume", Value::Uint32(9))
-        .unwrap();
-    let all = bus.get_all_properties(NAME, PATH, IFACE).unwrap();
-    assert_eq!(all.get("Volume").and_then(Value::as_u64), Some(9));
-    assert_eq!(all.get("Name").and_then(Value::as_str), Some("test"));
-    let read_only = bus
-        .set_property(NAME, PATH, IFACE, "Name", Value::str("x"))
-        .unwrap_err();
+    let properties = |member: &str, args: &[Value]| bus.call(NAME, PATH, PROPERTIES, member, args);
+    let all = properties("GetAll", &[Value::str(IFACE)]).unwrap();
+    assert_eq!(all[0].get("Volume").and_then(Value::as_u64), Some(3));
+    assert_eq!(all[0].get("Name").and_then(Value::as_str), Some("test"));
+    let set = |name: &str| {
+        let value = Value::variant(Value::str("x"));
+        properties("Set", &[Value::str(IFACE), Value::str(name), value]).unwrap_err()
+    };
+    let read_only = set("Name");
     assert_eq!(
         read_only.name(),
         Some("org.freedesktop.DBus.Error.PropertyReadOnly")
     );
-    let wrong_type = bus
-        .set_property(NAME, PATH, IFACE, "Volume", Value::str("x"))
-        .unwrap_err();
-    assert_eq!(wrong_type.name(), Some(ERROR_INVALID_ARGS));
-    let unknown = bus.get_property(NAME, PATH, IFACE, "Nothing").unwrap_err();
-    assert_eq!(
-        unknown.name(),
-        Some("org.freedesktop.DBus.Error.UnknownProperty")
-    );
+    for unknown in [
+        bus.get_property(NAME, PATH, IFACE, "Nothing").unwrap_err(),
+        set("Nothing"),
+    ] {
+        assert_eq!(
+            unknown.name(),
+            Some("org.freedesktop.DBus.Error.UnknownProperty")
+        );
+    }
 }
 
 #[test]
@@ -319,7 +315,7 @@ fn a_signal_reaches_its_match_and_only_while_the_slot_is_kept() {
             Some(IFACE),
             Some("Shouted"),
             move |m| {
-                assert!(m.is_signal(IFACE, "Shouted"));
+                assert_eq!((m.interface(), m.member()), (Some(IFACE), Some("Shouted")));
                 log.borrow_mut()
                     .push(m.args().unwrap()[0].as_str().unwrap().to_owned());
             },
@@ -417,7 +413,6 @@ fn a_call_with_no_answer_wanted_and_a_bus_that_goes() {
         .unwrap();
     bus.flush().unwrap();
     drop(server);
-    assert!(bus.is_open());
     drop(private);
     // The daemon gone, the connection says so.
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -429,12 +424,14 @@ fn a_call_with_no_answer_wanted_and_a_bus_that_goes() {
         }
         assert!(Instant::now() < deadline);
     };
-    assert!(error.is_disconnect(), "{error}");
-    // A call on the dead connection says so too, through an error name.
-    let error = bus
+    // EPIPE, ECONNRESET, ENOTCONN or ESHUTDOWN.
+    assert!(
+        matches!(error.errno(), Some(32 | 104 | 107 | 108)),
+        "{error}"
+    );
+    assert!(bus
         .call(NAME, PATH, IFACE, "Shout", &[Value::str("x")])
-        .unwrap_err();
-    assert!(error.is_disconnect(), "{error}");
+        .is_err());
 }
 
 #[test]

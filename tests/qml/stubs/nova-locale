@@ -1,5 +1,5 @@
 #!/bin/sh
-# nova locale, as Settings → Language & Region's tests and the smoke run
+# nova locale, as Settings → Language & region's tests and the smoke run
 # need it:
 #   --json        $HOME/locale.json, or English (United States) for apps,
 #                 the UK's formats, as the session started with them

@@ -86,6 +86,8 @@ pacman_said() { # line
     'checking keyring'* | 'checking package integrity'*)
       phase=install
       say install "$from" "Checking the packages"
+      # Whole on the disk, or one cut off could not be finished from them.
+      sync -f "$cache" 2>/dev/null || true
       ;;
     # A server that was skipped before is no reason any more.
     ':: Processing package changes'*) changed=true errors=() ;;
@@ -104,6 +106,9 @@ pacman_said() { # line
       [[ $line =~ ^\(\ *([0-9]+)/\ *([0-9]+)\)\ (.*[^.])\.*$ ]] || return 0
       hook=${BASH_REMATCH[3]}
       if $after; then
+        # This snapshot is of an update that is through. Gone back to, it must not
+        # say that one was cut off.
+        [[ $hook != *'post snapshots'* ]] || rm -f -- "$unfinished"
         # One of them puts the new kernel into the boot menu: its modules, and
         # the list of them that the hook before makes, are on the disk by then.
         sync -f "$modules" 2>/dev/null || true
@@ -274,7 +279,7 @@ why() {
       ;;
     *'conflicting files'*) echo "Files are in the way of the new packages. Move them away, or remove the package they belong to, then try again." ;;
     *'not enough free disk space'* | *'No space left'* | *'writing output'* | *'writing received data'*)
-      echo "There is not enough space on the disk. Make room, then try again."
+      echo "There is not enough space on the disk. Free some, then try again."
       ;;
     *signature* | *'invalid or corrupted'* | *'missing from keyring'*) echo "A package could not be verified. Try again in a few hours." ;;
     *retriev* | *synchronize*) echo "The download stopped. Check the connection, then try again." ;;
@@ -307,7 +312,10 @@ mend() {
 }
 [[ -e $lock ]] || mend
 
+# Without a way out every server would be waited for, and what was cut off is
+# finished from what had been downloaded.
 how=-Syu
+[[ ! -s $unfinished || -n $({ ip route show default; ip -6 route show default; } 2>&1) ]] || how=-Su
 upgrade() { # option...
   status=0
   update_packages pacman "$how" --noconfirm --color never "$@" "${again[@]}" || status=$?
@@ -323,6 +331,15 @@ own_files() {
 }
 
 say check 1 "Looking for updates"
+if ! nova-update-lists-whole "$db"; then
+  fetched=$(pacman -Syy --color never </dev/null 2>&1 3>&-)
+  printf '%s\n' "$fetched"
+  nova-update-lists-whole "$db" || {
+    mapfile -t errors < <(sed -n 's/^error: //p' <<<"$fetched")
+    finish failed "$(why)" "$(tail -n 6 <<<"$fetched")"
+    exit 1
+  }
+fi
 [[ ! -s $unfinished ]] || mapfile -t again < <(pacman -Qq 2>/dev/null | grep -xFf "$unfinished" | grep -xFf <(pacman -Slq 2>/dev/null))
 upgrade
 # The update that was cut off had downloaded all of it, and the kernel that

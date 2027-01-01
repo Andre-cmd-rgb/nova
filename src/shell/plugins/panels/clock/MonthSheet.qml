@@ -3,6 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
+import "../../../Commons/ClockFormat.js" as ClockFormat
 
 // What the clock's card shows: today's date, the share of the year gone, and
 // a month with its ISO weeks (MonthGrid.qml). With Nova's calendar on, a day
@@ -148,7 +149,7 @@ PanelKeys {
         width: Math.min(implicitWidth, grid.width)
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: Qt.locale("en_US").toString(sheet.day, "MMMM d")
+        text: ClockFormat.dayOf(sheet.day, "d MMMM")
         color: heroPointer.containsMouse ? Style.hoverStateColor(sheet.ink, Commons.Color.accent) : sheet.ink
         font { family: sheet.family; pixelSize: Style.font.hero; bold: true }
 
@@ -199,7 +200,7 @@ PanelKeys {
             width: Math.round(parent.width * yearRail.share)
             height: parent.height
             radius: parent.radius
-            color: Style.selectedStateColor(sheet.ink, Commons.Color.accent)
+            color: sheet.ink
           }
         }
       }
@@ -217,7 +218,7 @@ PanelKeys {
           id: monthName
           anchors.centerIn: parent
           textFormat: Text.PlainText
-          text: Qt.locale("en_US").toString(new Date(sheet.shownAt.year, sheet.shownAt.month, 1, 12), "MMMM yyyy").toUpperCase()
+          text: ClockFormat.inEnglish(new Date(sheet.shownAt.year, sheet.shownAt.month, 1, 12), "MMMM yyyy").toUpperCase()
           color: sheet.ink
           font { family: sheet.family; pixelSize: Style.font.body; letterSpacing: Style.font.capsSpacing; bold: true }
         }
@@ -240,8 +241,15 @@ PanelKeys {
         width: parent.width
         height: grid.height
 
+        // In whole notches: a touchpad's turns are many and small.
         WheelHandler {
-          onWheel: event => sheet.turn(-Math.sign(event.angleDelta.y))
+          property real left: 0
+          acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+          onWheel: event => {
+            const turned = Util.wheelSteps(left, event.angleDelta.y)
+            left = turned.remainder
+            if (turned.steps !== 0) sheet.turn(-turned.steps)
+          }
         }
 
         MonthGrid {

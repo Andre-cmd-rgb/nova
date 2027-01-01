@@ -56,35 +56,7 @@ ShellRoot {
 
   // --------------------------------------------------------------- the bar
 
-  property QtObject bar: QtObject {
-    readonly property int thickness: 30
-    readonly property string fontFamily: "monospace"
-    readonly property color foreground: Commons.Color.foreground
-    readonly property color background: Commons.Color.background
-    readonly property color textColour: Commons.Color.foreground
-    readonly property color urgent: "red"
-    readonly property bool textFades: false
-    readonly property bool peek: false
-    readonly property bool tucked: false
-    property var popup: null
-    property var buttons: []
-    property var summoned: []
-    property QtObject tip: QtObject {
-      function ask(button, text) {}
-      function withdraw(button) {}
-    }
-    property QtObject shell: QtObject {
-      function serviceFor(id) { return test.services[id] || null }
-      function summon(id, argument) { test.bar.summoned = test.bar.summoned.concat([argument]) }
-      function updateEntryInline(id, entry) {}
-    }
-    function listButton(button, on) {}
-    function copiesOf(id) { return [] }
-    function claimPopup(key, open) { popup = open ? key : null }
-    function inWindow(item, window) { return false }
-    function nextPanel(owner, step) { return false }
-    function run(command) {}
-  }
+  property FakeBar bar: FakeBar { services: test.services }
 
   readonly property var services: ({ "nova.keys": keysService, "nova.weather": weatherService, "nova.calendar": calendarService, "nova.media": mediaService })
 
@@ -213,7 +185,7 @@ ShellRoot {
   readonly property var menus: [
     { name: "sound", made: audio, ready: panel => panel.outputs.length === 2, drive: driveSound },
     { name: "battery", made: power, ready: panel => panel.modes.length === 3 && panel.limit !== null, drive: driveBattery,
-      before: panel => { panel.facts = { state: "discharging", time: "3h 52m", rate: "8.4W", size: "46.2Wh", cycles: "212" } } },
+      before: panel => { panel.facts = { state: "discharging", time: "3h 52m", rate: "8.4 W", size: "46.2 Wh", cycles: "212" } } },
     { name: "displays", made: monitor, ready: panel => panel.scales.length > 1, drive: driveDisplays, before: panel => panel.take(displays) },
     { name: "clock", made: clock, drive: driveClock, large: driveLargeClock },
     { name: "weather", made: weather, drive: driveWeather },

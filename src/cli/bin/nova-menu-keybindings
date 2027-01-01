@@ -74,7 +74,7 @@ LUA
 }
 
 shortcuts=$(nova-shortcuts --json)
-picked=$(jq -r '((.shortcuts[] | select(.state != "off")), .yours[]) | "\t\(.description)\t\(.caps | join(" + "))"' <<<"$shortcuts" |
+picked=$(jq -r '((.shortcuts[] | select(.state != "off")), .yours[]) | "\t\(.description)\t\(.caps | join("+"))"' <<<"$shortcuts" |
   nova-menu-select 'Keyboard shortcuts' -- --width 560 --height 520) || exit 0
 run=$(action "${picked%%$'\t'*}")
 [[ -n $run ]] || exit 0

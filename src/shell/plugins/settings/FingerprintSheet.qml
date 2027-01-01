@@ -80,7 +80,7 @@ SettingsSheet {
       if (running || !root.enrolling) return
       root.enrolling = false
       root.hint = ""
-      root.error = "The finger could not be added."
+      root.error = "The finger could not be added. Try again."
     }
   }
 
@@ -102,7 +102,7 @@ SettingsSheet {
 
   Text {
     width: parent.width
-    text: root.completed ? Fingerprints.label(root.finger) + " added" : root.enrolling ? Fingerprints.label(root.finger) : "Add a Finger"
+    text: root.completed ? Fingerprints.label(root.finger) + " added" : root.enrolling ? Fingerprints.label(root.finger) : "Add a finger"
     textFormat: Text.PlainText
     color: Commons.Color.foreground
     font.family: Style.font.family
@@ -166,7 +166,7 @@ SettingsSheet {
     anchors.right: parent.right
     spacing: Style.space(8)
     Button {
-      text: "Add Another…"
+      text: "Add another…"
       visible: root.completed && root.available.length > 0
       bordered: true
       tabStop: true
@@ -181,7 +181,7 @@ SettingsSheet {
     }
     Button {
       id: go
-      text: root.error !== "" ? "Try Again" : "Start"
+      text: root.error !== "" ? "Try again" : "Start"
       visible: !root.enrolling && !root.completed
       bordered: true
       selected: true

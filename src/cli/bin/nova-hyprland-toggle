@@ -6,7 +6,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: nova-hyprland-toggle <flag-name> [on|off|toggle]" >&2
+  echo "Usage: nova hyprland toggle <flag-name> [on|off|toggle]" >&2
   exit 2
 }
 

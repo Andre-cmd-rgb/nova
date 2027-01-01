@@ -134,7 +134,7 @@ Item {
       if (name !== root.theme) {
         if (!resting.running) root.setTheme()
       } else if (code !== 0) {
-        root.failure = Util.failureText(settingSaid.text, "Could not change the look.")
+        root.failure = Util.failureText(settingSaid.text, "Could not change the look. Try again.")
         reading.running = true
       }
     }
@@ -150,7 +150,7 @@ Item {
           root.themes = look.themes || []
           if (!setting.running && !resting.running) root.theme = look.theme
         } catch (e) {
-          root.failure = "Could not read the themes."
+          root.failure = "The looks could not be read. Choose one in Settings later."
         }
       }
     }
@@ -415,7 +415,7 @@ Item {
         width: parent.width
         Repeater {
           model: Model.keys
-          delegate: Line {
+          delegate: ListRow {
             id: row
             required property var modelData
             readonly property bool tried: root.tried[modelData.id] === true
@@ -437,7 +437,7 @@ Item {
                 height: width
                 text: row.tried ? "󰗠" : "󰄰"
                 fontSize: Style.font.iconLarge
-                color: row.tried ? Commons.Color.accent : Qt.alpha(Commons.Color.foreground, 0.25)
+                color: row.tried ? Commons.Color.accent : Commons.Color.mutedText
                 Behavior on color { ColorAnimation { duration: Style.motion.quick } }
               }
             }
@@ -454,12 +454,12 @@ Item {
       words: "The rest is easy to find."
       Section {
         width: parent.width
-        Line {
+        ListRow {
           label: "Every other key"
           detail: "Search them, and press Return to run one"
           Caps { shortcut: "search-shortcuts" }
         }
-        Line {
+        ListRow {
           label: "Settings"
           detail: "Displays, sound, keys, the look"
           Button {
@@ -469,7 +469,7 @@ Item {
             onClicked: root.goTo("nova.settings")
           }
         }
-        Line {
+        ListRow {
           label: "App Center"
           detail: "Find apps and install them"
           Button {
@@ -479,7 +479,7 @@ Item {
             onClicked: root.goTo("nova.store")
           }
         }
-        Line {
+        ListRow {
           objectName: "elsewhere"
           visible: root.elsewhere !== ""
           label: "Back to " + root.elsewhere

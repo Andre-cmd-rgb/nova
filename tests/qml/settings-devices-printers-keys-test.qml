@@ -6,8 +6,8 @@ import "lib"
 import "plugins/settings"
 
 // Settings' Printers by the keys alone: Cancel keeps them while the documents
-// before it print, and Make Default, which goes once it is done, hands them on.
-// Back in Add Printer gives them to the list again.
+// before it print, and Make default, which goes once it is done, hands them on.
+// Back in Add printer gives them to the list again.
 ShellRoot {
   id: root
 
@@ -37,10 +37,10 @@ ShellRoot {
     test.when(() => !test.row(view, "report.pdf"), "the first is printed", () => {
       test.same([cancel.activeFocus, test.button(test.row(view, "Budget.pdf"), "Cancel") === cancel], [true, true], "Cancel of the one after it still has the keys")
 
-      test.button(view, "Make Default").forceActiveFocus()
+      test.button(view, "Make default").forceActiveFocus()
       hand.keyClick(Qt.Key_Return)
       view.listing = Object.assign({}, view.listing, { default: "Office" })
-      test.same([test.button(view, "Make Default"), test.button(view, "Print Test Page").activeFocus], [null, true], "Make Default goes, and the button over it has them")
+      test.same([test.button(view, "Make default"), test.button(view, "Print test page").activeFocus], [null, true], "Make default goes, and the button over it has them")
       view.addSheet.open()
       test.when(() => view.addSheet.fresh.length > 0, "printers to add are found", back)
     })

@@ -60,6 +60,12 @@ look() { "$REPO_ROOT/src/update/nova-snapshots"; }
   [ "$(cat "$SCRATCH/restored")" = "restore in tty" ]
 }
 
+@test "as the session starts, it speaks once there is something that waits for the shell" {
+  for unit in nova-snapshots nova-update-unfinished; do
+    grep -qx 'After=nova-notification-name.service' "$REPO_ROOT/src/update/units/$unit.service" || { echo "$unit"; false; }
+  done
+}
+
 @test "the boot menu could not be given a snapshot: said with the reason, and looked for from then on" {
   export SAID=$'an older one\nNot enough free space on /boot'
   look

@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 
 // What Settings' search found: each page with something on it, and under it
 // what was found there.
@@ -19,6 +20,8 @@ ListView {
   clip: true
   spacing: Style.space(2)
   onCursorChanged: if (cursor >= 0 && cursor < count) positionViewAtIndex(cursor, ListView.Contain)
+
+  TouchpadScroll { flickable: list }
 
   delegate: SidebarRow {
     required property var modelData

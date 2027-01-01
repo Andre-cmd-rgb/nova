@@ -8,9 +8,8 @@ import Quickshell.Io
 QtObject {
   id: rfkill
 
-  // The kernel's types of switch.
+  // The kernel's type for Bluetooth's switches.
   readonly property int bluetooth: 2
-  readonly property int wwan: 5
 
   // { idx: { type, soft, hard } }, a new object at each change.
   property var switches: ({})

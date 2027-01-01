@@ -42,7 +42,7 @@ ShellRoot {
       && Util.failureText(refused, "") === "The password was not accepted.", "pkexec's refusal says the password was not accepted")
     check(Util.failureText("Error executing command as another user: Request dismissed\n", "Could not change DNS.") === "Could not change DNS."
       && Util.failureText("Error executing command as another user: Request dismissed\n", "") === "", "pkexec closed unanswered: the page's own words")
-    check(Util.failureText("Error executing command as another user: No authentication agent found.\n", "That did not work.")
+    check(Util.failureText("Error executing command as another user: No authentication agent found.\n", "That did not work. Try again.")
       === "That did not work: no authentication agent found.", "another pkexec failure: the page's words, and pkexec's")
     check(Util.stepIndex(0, -1, 4) === 3 && Util.stepIndex(3, 1, 4) === 0, "an arrow wraps round the ends")
     check(Util.stepIndex(0, -6, 4) === 0 && Util.stepIndex(1, 6, 4) === 3 && Util.stepIndex(9, -6, 12) === 3,

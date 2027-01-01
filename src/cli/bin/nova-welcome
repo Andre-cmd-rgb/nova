@@ -15,14 +15,23 @@ set -euo pipefail
 
 seen=${XDG_STATE_HOME:-$HOME/.local/state}/nova/welcomed
 
+# Downloads, Documents and the others at the side of Files are bookmarks, which
+# only GNOME's login makes, by this program of theirs: where there are none yet.
+# Without a display, as it would ask about folders in another language first.
+bookmarks() {
+  ! command -v xdg-user-dirs-gtk-update >/dev/null ||
+    env -u WAYLAND_DISPLAY -u DISPLAY xdg-user-dirs-gtk-update 2>/dev/null || true
+}
+
 # The shell answers ok, or unknown for a plugin switched off.
 summon() {
   [[ $(nova-shell shell summon nova.welcome '{}') == ok ]] ||
-    { echo "nova-welcome: could not open the welcome; is the shell running?" >&2; return 1; }
+    { echo "nova-welcome: could not open the welcome; run nova restart shell, and try again" >&2; return 1; }
 }
 
 first() {
   [[ ! -e $seen ]] || return 0
+  bookmarks
   # A login with the password gets here while the shell still starts.
   local tries=40
   until ((--tries == 0)) || summon 2>/dev/null; do sleep 0.5; done

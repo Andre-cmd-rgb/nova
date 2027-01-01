@@ -490,7 +490,7 @@ impl Agent<'_> {
             }
             // A code shown, and Cancel pressed: the pairing is called off.
             None if outcome.answer.is_err() => {
-                say!(DUTY, "the pairing was cancelled");
+                say!(DUTY, "the pairing was canceled");
                 self.shared.borrow_mut().shown = None;
                 let _ =
                     self.bus

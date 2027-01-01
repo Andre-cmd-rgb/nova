@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Print the name of the currently focused Hyprland monitor
+# nova:summary=Show the name of the display in use
 
 set -euo pipefail
 

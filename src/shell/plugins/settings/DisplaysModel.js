@@ -11,7 +11,7 @@ var rotations = [
 
 var vrrs = [
   { value: "off", label: "Off" },
-  { value: "fullscreen", label: "Full Screen" },
+  { value: "fullscreen", label: "Full screen" },
   { value: "on", label: "Always" }
 ]
 
@@ -108,8 +108,8 @@ function rotation(transform) {
 // picture of another. The main one is that until another is made it.
 function uses(displays, display, labels) {
   var own = []
-  if (display.main || !display.mirror) own.push({ value: "main", label: "Main Display" })
-  if (!display.main) own.push({ value: "off", label: "Extended Display" })
+  if (display.main || !display.mirror) own.push({ value: "main", label: "Main display" })
+  if (!display.main) own.push({ value: "off", label: "Extended display" })
   return own.concat((displays || [])
     .filter(function (d) { return d.name !== display.name && d.enabled && !d.mirror })
     .map(function (d) { return { value: d.name, label: "Mirror of " + labels[d.name] } }))

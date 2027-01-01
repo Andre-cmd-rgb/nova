@@ -10,7 +10,7 @@
 //!   duty   {"type":"ask","glyph":…,"title":…,"text":…,"code":…,"from":…,
 //!           "fields":[{"id":…,"label":…,"secret":…,"value":…}],"accept":…,
 //!           "cancel":…,"grants":…,"choices":[{"id":…,"label":…,
-//!           "detail":…,"glyph":…,"section":…}],"chosen":…,
+//!           "detail":…,"glyph":…,"section":…,"window":…}],"chosen":…,
 //!           "toggles":[{"id":…,"label":…,"value":…}]}
 //!   shell  {"type":"answer","values":{"<id>":"…"}}, or {"type":"cancel"}
 //!   duty   {"type":"done"}               the card goes
@@ -109,6 +109,9 @@ pub struct Choice {
     /// The card's name for its glyph: "monitor", "window", "region".
     pub glyph: String,
     pub section: String,
+    /// The window it stands for, by its address in Hyprland, for the card to
+    /// show a picture of; or "".
+    pub window: String,
 }
 
 /// A switch: its answer is "true" or "false" under <id>.
@@ -124,8 +127,9 @@ pub struct Toggle {
 /// (<chosen> at first, else the first) and the switches. It is answered with
 /// <accept> or Cancel (in <cancel>'s words, when given), or only waits, with
 /// no <accept>. Return gives <accept>, but Cancel where it <grants> an app
-/// something (a background, a look at the screen): such a question has no
-/// fields, and any are left out, as Return there would answer yes.
+/// something (a background, a look at the screen), until one of its list is
+/// picked: none is at first. Such a question has no fields, and any are left
+/// out, as Return there would answer yes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     pub glyph: Glyph,
@@ -180,12 +184,13 @@ impl Ask {
             .iter()
             .map(|c| {
                 format!(
-                    r#"{{"id":{},"label":{},"detail":{},"glyph":{},"section":{}}}"#,
+                    r#"{{"id":{},"label":{},"detail":{},"glyph":{},"section":{},"window":{}}}"#,
                     quote(&c.id),
                     quote(&c.label),
                     quote(&c.detail),
                     quote(&c.glyph),
-                    quote(&c.section)
+                    quote(&c.section),
+                    quote(&c.window)
                 )
             })
             .collect();
@@ -510,7 +515,7 @@ mod tests {
     fn passphrase_ask() -> Ask {
         let mut ask = Ask::new(Glyph::Drive, "“Samsung T7” is encrypted");
         ask.fields
-            .push(Field::secret("passphrase", "Enter passphrase"));
+            .push(Field::secret("passphrase", "Enter password"));
         ask.accept = "Unlock".into();
         ask
     }
@@ -544,7 +549,7 @@ mod tests {
     // In a field Return answers yes, whatever the person was typing.
     #[test]
     fn a_question_that_grants_an_app_something_has_no_fields() {
-        let mut ask = Ask::new(Glyph::Share, "Share Screen");
+        let mut ask = Ask::new(Glyph::Share, "Share screen");
         ask.accept = "Share".into();
         ask.fields.push(Field::plain("user", "User name", "ada"));
         let fields = |ask: &Ask| {

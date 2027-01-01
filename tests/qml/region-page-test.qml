@@ -5,7 +5,7 @@ import "lib"
 import "plugins/settings"
 import "plugins/settings/RegionModel.js" as Model
 
-// Settings → Language & Region, over stubs/nova-locale: glibc's names as Qt
+// Settings → Language & region, over stubs/nova-locale: glibc's names as Qt
 // takes them, how a region writes things, the language and the region found
 // by typing and picked, and the line that says a login is due.
 ShellRoot {
@@ -89,9 +89,11 @@ ShellRoot {
 
     page.info = { language: us, region: uk, session: session }
     test.button(test.row(page, "Language for apps"), "Change…").clicked()
-    const languages = sheet("Language for Apps")
+    const languages = sheet("Language for apps")
     const field = test.all(languages, item => item.placeholderText === "Search")[0]
     test.same(languages.found[listOf(languages).currentIndex].value, "en_US.UTF-8", "the sheet opens on the language in use")
+    test.same(test.all(listOf(languages), item => item.Accessible.focused).map(row => [row.Accessible.role === Accessible.ListItem, row.Accessible.name.startsWith("English (United States)")]),
+      [[true, true]], "which a screen reader is told")
     field.text = "deutsch"
     test.same(languages.found.map(one => one.value), ["de_DE.UTF-8"], "a language found by its own name")
     field.text = "serb"

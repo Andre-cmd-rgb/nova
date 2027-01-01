@@ -75,6 +75,7 @@ Column {
 
     Accessible.role: Accessible.Button
     Accessible.name: row.label
+    Accessible.focused: hasCursor
     Accessible.description: [row.status, row.hint].filter(words => words !== "").join(", ")
     Accessible.onPressAction: row.clicked()
 

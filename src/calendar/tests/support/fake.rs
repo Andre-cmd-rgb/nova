@@ -27,7 +27,7 @@
 //! HTTP/1.1 with keep-alive and a Content-Length on every answer, which is
 //! all the sync's libcurl needs.
 
-use nova_calendar::digest::{b64url, base64, sha256};
+use nova_calendar::digest::{b64url, sha256};
 use nova_calendar::url::{decode, quote, unquote};
 use nova_calendar::xml::{self, escape, Element};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -489,7 +489,7 @@ impl State {
             None => {
                 got == format!(
                     "Basic {}",
-                    base64(format!("{}:{}", self.user, self.password).as_bytes())
+                    nova_sd::base64::encode(format!("{}:{}", self.user, self.password).as_bytes())
                 )
             }
         }

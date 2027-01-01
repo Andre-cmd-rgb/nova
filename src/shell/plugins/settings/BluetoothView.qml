@@ -125,14 +125,14 @@ Column {
     }
   }
 
-  component Device: Line {
+  component Device: ListRow {
     id: entry
     required property string modelData
     readonly property var row: root.rows[modelData] || ({})
     readonly property string busy: root.pending[modelData] || ""
     label: row.name || ""
     detail: ({ connect: "Connecting…", pair: "Pairing…", disconnect: "Disconnecting…", forget: "Forgetting…" })[busy]
-      || (row.connected ? "Connected" + (row.battery >= 0 ? ", battery " + row.battery + " %" : "")
+      || (row.connected ? "Connected" + (row.battery >= 0 ? ", battery " + row.battery + "%" : "")
         : root.failure.address === modelData ? root.failure.text : "")
     Row {
       spacing: Style.space(8)
@@ -158,7 +158,7 @@ Column {
       width: parent.width
       label: "Bluetooth"
       detail: BluetoothPower.turning === "on" ? "Turning on…" : BluetoothPower.turning === "off" ? "Turning off…"
-        : !root.available ? "The radio does not answer"
+        : !root.available ? "It does not answer. Try Restart Bluetooth in the menu."
         : root.blocked ? "Bluetooth is turned off by a switch or a key on this computer." : ""
       enabled: root.available && !root.blocked
       checked: BluetoothPower.on
@@ -182,10 +182,10 @@ Column {
       model: ScriptModel { values: root.nearby }
       Device {}
     }
-    Line {
+    ListRow {
       visible: root.nearby.length === 0
-      label: "Searching…"
-      detail: "Put the device in pairing mode: most have a button to hold"
+      label: "Looking for devices…"
+      detail: "Put yours in pairing mode: most have a button to hold"
     }
   }
 }

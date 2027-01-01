@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Close every window, then end the session
+# nova:summary=Close every app, then log out
 # nova:args=[--anyway]
 
 set -euo pipefail
@@ -9,7 +9,7 @@ self=$(readlink -f "${BASH_SOURCE[0]}")
 case ${1:-} in
   '' | --anyway) ;;
   *)
-    echo "Usage: nova-system-logout [--anyway]" >&2
+    echo "Usage: nova system logout [--anyway]" >&2
     exit 2
     ;;
 esac
@@ -29,7 +29,7 @@ if [[ -n $held ]]; then
   held=${held//&/\&amp;}
   held=${held//</\&lt;}
   nova-notification-send -u critical -g 󰍃 -- "Not logging out yet" "$held" \
-    --buttons "$(jq -nc --arg self "$self" '[{says: "Log Out Anyway", argv: [$self, "--anyway"]}]')"
+    --buttons "$(jq -nc --arg self "$self" '[{says: "Log out anyway", argv: [$self, "--anyway"]}]')"
   exit 1
 fi
 

@@ -2289,7 +2289,7 @@ mod tests {
         let words = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
         let (title, options) = cli_options(&words(&[
             "--title",
-            "Add Pictures",
+            "Add pictures",
             "--accept",
             "Add",
             "--folder",
@@ -2298,7 +2298,7 @@ mod tests {
             "--images",
         ]))
         .unwrap();
-        assert_eq!(title, "Add Pictures");
+        assert_eq!(title, "Add pictures");
         assert_eq!(
             bytes_text(options.get("current_folder")),
             "/home/ann/Pictures"

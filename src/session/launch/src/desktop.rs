@@ -128,10 +128,9 @@ fn environment_languages() -> Vec<String> {
 impl Entry {
     pub fn read(path: &Path) -> Result<Entry, String> {
         let file = path.display();
-        let bytes =
-            fs::read(path).map_err(|e| format!("Could not read the desktop entry {file}: {e}"))?;
-        let mut entry = Entry::from_bytes(&bytes)
-            .map_err(|e| format!("The desktop entry {file} is not one: {e}"))?;
+        let bytes = fs::read(path).map_err(|e| format!("{file} could not be read: {e}"))?;
+        let mut entry =
+            Entry::from_bytes(&bytes).map_err(|e| format!("{file} is not an app's file: {e}"))?;
         entry.path = path.to_owned();
         entry.languages = environment_languages();
         Ok(entry)
@@ -213,16 +212,14 @@ impl Entry {
     pub fn check_runnable(&self, workdir: Option<&Path>) -> Result<(), String> {
         let file = self.path.display();
         if self.is_true("Hidden") {
-            return Err(format!("The desktop entry {file} is hidden"));
+            return Err(format!("{file} is hidden"));
         }
         if let Some(program) = self
             .text("Desktop Entry", "TryExec")
             .filter(|t| !t.is_empty())
         {
             if which_in(&program, workdir).is_none() {
-                return Err(format!(
-                    "The desktop entry {file} is not for this computer: {program} is not installed"
-                ));
+                return Err(format!("{file} needs {program}, which is not installed"));
             }
         }
         Ok(())
@@ -234,7 +231,7 @@ impl Entry {
         let group = match action {
             Some(action) => {
                 if !self.has_action(action) {
-                    return Err(format!("The desktop entry {file} has no action {action}"));
+                    return Err(format!("{file} has no action {action}"));
                 }
                 format!("Desktop Action {action}")
             }
@@ -244,15 +241,13 @@ impl Entry {
             .text(&group, "Exec")
             .filter(|l| !l.trim_ascii().is_empty())
             .ok_or_else(|| match action {
-                Some(action) => {
-                    format!("The action {action} of the desktop entry {file} has no Exec")
-                }
-                None => format!("The desktop entry {file} has no Exec"),
+                Some(action) => format!("The action {action} of {file} has no Exec"),
+                None => format!("{file} has no Exec"),
             })?;
-        let words = tokenize(&line)
-            .map_err(|e| format!("The desktop entry {file} has an Exec GLib cannot read: {e}"))?;
+        let words =
+            tokenize(&line).map_err(|e| format!("{file} has an Exec GLib cannot read: {e}"))?;
         if words[0].is_empty() {
-            return Err(format!("The desktop entry {file} has an empty Exec"));
+            return Err(format!("{file} has an empty Exec"));
         }
         Ok(words)
     }
@@ -409,20 +404,18 @@ pub fn commands(
             }
             if let Some((_, code @ ('f' | 'F' | 'u' | 'U'))) = chars.next() {
                 if taker.is_some() {
-                    return Err("The desktop entry's Exec asks for files twice".into());
+                    return Err("Its Exec asks for files twice".into());
                 }
                 let quoted = exec.quoted(at).contains(&offset);
                 if matches!(code, 'F' | 'U') && word.len() != 2 && !quoted {
-                    return Err(format!(
-                        "The desktop entry's Exec has %{code} inside a word: {word}"
-                    ));
+                    return Err(format!("Its Exec has %{code} inside a word: {word}"));
                 }
                 taker = Some((at, code, quoted));
             }
         }
     }
     if !files.is_empty() && taker.is_none() {
-        return Err("This desktop entry does not take files or addresses".into());
+        return Err("It does not take files or addresses".into());
     }
 
     let one = |file: Option<&OsString>| -> Vec<OsString> {

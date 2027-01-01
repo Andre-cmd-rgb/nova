@@ -131,7 +131,7 @@ commit() { # program [jq option...]
   exec {held}<"${file%/*}"
   flock -w 10 "$held" || fail "another change is still being made; try again"
   shell_config_next=$(mktemp "$file.XXXXXX")
-  in_effect | jq -S -e "$@" "$program" >"$shell_config_next" || fail "could not update shell config"
+  in_effect | jq -S -e "$@" "$program" >"$shell_config_next" || fail "the change was not kept; try again"
   mv -f "$shell_config_next" "$file"
   shell_config_next=""
   exec {held}<&-

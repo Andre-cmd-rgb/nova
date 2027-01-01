@@ -5,7 +5,7 @@ import qs.Commons
 import qs.Ui
 import "UpdatesModel.js" as Model
 
-// Software Update: everything that waits, from Nova to CachyOS's packages
+// Software update: everything that waits, from Nova to CachyOS's packages
 // and Flathub's apps, and the one update that installs it all (`nova
 // update`). The update is a unit of the system's: this page only follows it,
 // finds it again when it is opened later, and ends nothing by closing.
@@ -19,7 +19,7 @@ Column {
   property var info: ({})
   // An update is through: what Settings shows may be older than it.
   signal finished()
-  // Check Now was pressed: the page's firmware is looked for too.
+  // Check now was pressed: the page's firmware is looked for too.
   signal checking()
 
   // The updates found, and the last line of the update followed.
@@ -92,14 +92,14 @@ Column {
     id: runProc
     stdout: SplitParser { onRead: line => root.hear(line) }
     // Its last line says how the update ended, unless it was killed.
-    onRunningChanged: if (!running && root.running) root.progress = { phase: "failed", text: "Its progress can no longer be read." }
+    onRunningChanged: if (!running && root.running) root.progress = { phase: "failed", text: "It stopped answering. Try again." }
   }
   // A small file of each, which says that it is set up.
   FileView { id: snapshots; path: "/usr/share/libalpm/hooks/05-snap-pac-pre.hook"; printErrors: false }
   FileView { id: bootMenu; path: "/usr/share/libalpm/hooks/10-limine-snapper-lock.hook"; printErrors: false }
 
   Section {
-    Line {
+    ListRow {
       label: root.summary.label
       detail: root.summary.detail
       Button {
@@ -114,7 +114,7 @@ Column {
       }
       Caption {
         visible: root.running && root.progress.percent > 0
-        text: visible ? root.progress.percent + " %" : ""
+        text: visible ? root.progress.percent + "%" : ""
       }
     }
     Block {
@@ -132,7 +132,7 @@ Column {
         text: root.trouble
       }
     }
-    Line {
+    ListRow {
       readonly property var files: root.progress && root.progress.pacnew || []
       visible: files.length > 0
       label: "New versions of settings you changed"
@@ -154,7 +154,7 @@ Column {
     Repeater {
       id: news
       model: Model.news(root.found)
-      Line {
+      ListRow {
         id: story
         required property var modelData
         label: "Arch Linux, " + Model.day(modelData.date)
@@ -178,7 +178,7 @@ Column {
       Block {
         id: group
         required property var modelData
-        Line {
+        ListRow {
           label: group.modelData.label
           detail: root.versions ? "" : group.modelData.detail
           Caption {
@@ -187,7 +187,7 @@ Column {
           }
           Button {
             visible: group.modelData.kind === "aur"
-            text: "Update in a Terminal…"
+            text: "Update in a terminal…"
             bordered: true
             tabStop: true
             onClicked: Util.execArgv(["nova-launch-tui", "--app-id=org.nova.update", "bash", "-c",
@@ -205,7 +205,7 @@ Column {
     }
     footer: Button {
       anchors.right: parent.right
-      text: root.versions ? "Hide Versions" : "Show Versions"
+      text: root.versions ? "Hide versions" : "Show versions"
       bordered: true
       tabStop: true
       onClicked: root.versions = !root.versions

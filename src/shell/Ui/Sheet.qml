@@ -146,6 +146,7 @@ FocusScope {
         clip: contentHeight > height
         interactive: clip
         boundsBehavior: Flickable.StopAtBounds
+        TouchpadScroll { z: -1; flickable: body }
 
         Column {
           id: form

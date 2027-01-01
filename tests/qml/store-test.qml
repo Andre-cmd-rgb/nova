@@ -123,13 +123,14 @@ ShellRoot {
       { name: "Inkscape", old: "1", new: "2", size: 1, kind: "flatpak", app: "io.example.Inkscape" }
     ] }), catalog)
     same([names(updates.apps.map(update => update.app)), updates.apps[0].text, updates.apps[1].text, updates.others], ["GIMP,Krita", "3.0.4 → 3.0.6 · 110 MB", "5", 2], "Flathub's apps, by their ID: two can have one name")
-    same(Model.systemText(updates), "GIMP, and 2 other packages", "what comes with the system")
+    same(Model.systemText(updates), "GIMP and 2 other packages", "what comes with the system")
     var apart = Model.readUpdates(JSON.stringify({ updates: [
       { name: "google-chrome", old: "1", new: "2", size: 0, kind: "aur" }, { name: "paint-old", old: "1", new: "2", size: 0, kind: "aur" },
       { name: "Platform", old: "1", new: "2", size: 1, kind: "flatpak", app: "org.example.Platform" }
     ] }), catalog)
     same([apart.aur, Model.systemText(apart)], [["Google Chrome", "paint-old"], "1 package"], "the AUR's do not come with the system; what Flathub's apps stand on does, when none of them has an update")
-    same([Model.systemText({ withSystem: ["A", "B", "C", "D", "E"], others: 1 }), Model.systemText({ withSystem: [], others: 1 })], ["A, B, C and 2 more apps, and 1 other package", "1 package"], "many, and one")
+    same([["A", "B", "C", "D", "E"], ["A", "B", "C", "D"], ["A", "B"], []].map(names => Model.systemText({ withSystem: names, others: names.length === 2 ? 0 : 1 })),
+      ["A, B, C, 2 more apps and 1 other package", "A, B, C, 1 more app and 1 other package", "A and B", "1 package"], "many, and one")
     same([
       Model.updatable(updates, {}, fromFlathub, 0).length,
       Model.updatable(updates, { "org.kde.krita": { action: "update", state: "done", line: 4 } }, fromFlathub, 4).length,

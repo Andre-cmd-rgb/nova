@@ -73,7 +73,7 @@ SettingsSheet {
       opened = note !== ""
       changed()
     } else {
-      error = String(result.error || "Could not change the password.")
+      error = String(result.error || "The password could not be changed. Try again.")
       current.forceActiveFocus()
     }
   }
@@ -99,7 +99,7 @@ SettingsSheet {
 
   Text {
     width: parent.width
-    text: root.note !== "" ? "Password changed" : "Change Password"
+    text: root.note !== "" ? "Password changed" : "Change password"
     textFormat: Text.PlainText
     color: Commons.Color.foreground
     font.family: Style.font.family

@@ -40,12 +40,12 @@ Card {
     var accounts = store ? store.accounts : []
     var twice = function (c) { return list.filter(function (x) { return x.name === c.name }).length > 1 }
     return list.map(function (c) {
-      var where = c.kind === "local" ? "On This Computer" : (accounts.filter(function (a) { return a.id === c.account })[0] || {}).name
+      var where = c.kind === "local" ? "On this computer" : (accounts.filter(function (a) { return a.id === c.account })[0] || {}).name
       return { value: c.id, label: twice(c) && where ? c.name + " · " + where : c.name }
     })
   }
 
-  title: (isNew ? "New " : "") + (isEvent ? "Event" : "Task")
+  title: isNew ? (isEvent ? "New event" : "New task") : isEvent ? "Event" : "Task"
   cardWidth: Style.space(460)
   onCanceled: opened = false
 
@@ -200,15 +200,15 @@ Card {
       v.end = endValue()
       v.repeat = repeat
       v.reminder = Model.reminderOffset(reminder)
-      if (isNaN(v.start)) return wrong(allDay ? "The first day is not a date." : "The start is not a day and a time.")
-      if (isNaN(v.end)) return wrong(allDay ? "The last day is not a date." : "The end is not a day and a time.")
+      if (isNaN(v.start)) return wrong(allDay ? "Write the first day like 2026-12-03." : "Write the start like 2026-12-03 and 9:00.")
+      if (isNaN(v.end)) return wrong(allDay ? "Write the last day like 2026-12-03." : "Write the end like 2026-12-03 and 10:00.")
       if (v.end < v.start || (allDay && v.end <= v.start)) return wrong("It ends before it starts.")
     } else {
       var day = dueDate.text.trim() === "" ? null : Model.parseDate(dueDate.text)
       var minutes = dueClock.text.trim() === "" ? null : Model.parseClock(dueClock.text)
-      if (day !== null && isNaN(day)) return wrong("The day is not a date.")
-      if (minutes !== null && isNaN(minutes)) return wrong("The time is not a time.")
-      if (minutes !== null && day === null) return wrong("A time needs a day.")
+      if (day !== null && isNaN(day)) return wrong("Write the day like 2026-12-03.")
+      if (minutes !== null && isNaN(minutes)) return wrong("Write the time like 9:00.")
+      if (minutes !== null && day === null) return wrong("Give it a day too, not just a time.")
       v.due = minutes === null ? day : Model.atMinutes(day, minutes)
       v.dueTime = minutes !== null
       v.done = done
@@ -271,6 +271,7 @@ Card {
 
   ButtonGroup {
     visible: editor.isNew
+    name: "Event or task"
     options: [{ value: "event", label: "Event" }, { value: "task", label: "Task" }]
     value: editor.kind
     onChanged: function (value) { editor.setKind(value) }
@@ -344,7 +345,7 @@ Card {
     visible: editor.isEvent && !(editor.readOnly && editor.repeat === "none")
     label: "Repeats"
     Choice {
-      options: editor.repeat === "custom" ? Model.REPEATS.concat([{ value: "custom", label: "As Set Elsewhere" }]) : Model.REPEATS
+      options: editor.repeat === "custom" ? Model.REPEATS.concat([{ value: "custom", label: "As set elsewhere" }]) : Model.REPEATS
       value: editor.repeat
       onChanged: function (value) { editor.repeat = value }
     }
@@ -353,7 +354,7 @@ Card {
     visible: editor.isEvent && !editor.readOnly
     label: "Reminder"
     Choice {
-      options: Model.reminderOptions(editor.allDay, Model.reminderOffset(editor.reminder))
+      options: Model.reminderOptions(editor.allDay, Model.reminderOffset(editor.reminder), editor.clockText)
       value: editor.reminder
       onChanged: function (value) { editor.reminder = value }
     }

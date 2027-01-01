@@ -20,8 +20,6 @@ Item {
   // Icon name to file. Each change is a new object, so that every binding on
   // iconSource() reads it again.
   property var iconFiles: ({})
-  // The entries that ask for the discrete GPU, as { id: true }.
-  property var prefersDiscrete: ({})
 
   // What to draw for an entry's Icon: a URL as it is, a path as a URL, a name
   // as the file found for it, or "", which is drawn as the app's initial.
@@ -77,9 +75,6 @@ Item {
     try {
       const read = JSON.parse(text)
       iconFiles = read.icons
-      const discrete = {}
-      for (const id of read.discrete) discrete[id] = true
-      prefersDiscrete = discrete
       // The same paths keep their watches.
       if (JSON.stringify(read.watch) !== JSON.stringify(watched)) watched = read.watch
       apps = read.apps

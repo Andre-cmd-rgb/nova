@@ -100,12 +100,12 @@ Section {
     stderr: StdioCollector { id: complaint }
     onExited: code => {
       if (code === 0) root.provider = command[1]
-      else if (root.next.length === 0) root.trouble = Util.failureText(complaint.text, "DNS could not be changed.")
+      else if (root.next.length === 0) root.trouble = Util.failureText(complaint.text, "DNS could not be changed. Try again.")
     }
     onRunningChanged: if (!running) Qt.callLater(root.apply)
   }
 
-  Line {
+  ListRow {
     label: "IP address"
     detail: root.link.ip || ""
     Button {
@@ -116,12 +116,12 @@ Section {
       onClicked: Quickshell.execDetached(["wl-copy", "--", root.link.ip])
     }
   }
-  Line {
+  ListRow {
     visible: !!root.link.gateway
     label: "Router"
     detail: root.link.gateway || ""
   }
-  Line {
+  ListRow {
     label: "DNS"
     detail: root.link.dns || ""
     Dropdown {
@@ -157,7 +157,7 @@ Section {
 
     Text {
       width: parent.width
-      text: "DNS Servers"
+      text: "DNS servers"
       textFormat: Text.PlainText
       color: Commons.Color.foreground
       font.family: Style.font.family

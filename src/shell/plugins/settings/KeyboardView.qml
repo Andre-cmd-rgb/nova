@@ -5,7 +5,7 @@ import qs.Commons
 import qs.Ui
 import "KeyboardModel.js" as Model
 
-// Keyboard & Mouse, over `nova input`. The first layout is the one each
+// Keyboard & mouse, over `nova input`. The first layout is the one each
 // session starts with; one without Latin letters gets US ahead of it, so
 // that Nova's keys work.
 Column {
@@ -89,7 +89,7 @@ Column {
     onClicked: root.change(index, step, _ringed)
   }
 
-  component Speed: Line {
+  component Speed: ListRow {
     id: speedLine
     property string device: ""
     property real speed: 0
@@ -115,13 +115,13 @@ Column {
       id: chosen
       // By name, so that a row moved stays the same row.
       model: ScriptModel { values: root.layouts }
-      delegate: Line {
+      delegate: ListRow {
         id: row
         required property string modelData
         required property int index
         readonly property var movers: [up, down, out]
         label: Model.nameOf(root.known, modelData)
-        detail: root.layouts.length > 1 && !out.enabled ? "Stays for Nova’s keys, which need Latin letters" : ""
+        detail: root.layouts.length > 1 && !out.enabled ? "Stays for Nova's shortcuts, which need Latin letters" : ""
 
         Row {
           spacing: Style.space(8)
@@ -133,7 +133,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       visible: root.layouts.length > 1
       label: "Next layout"
       Dropdown {
@@ -147,7 +147,7 @@ Column {
     footer: Button {
       id: add
       anchors.right: parent.right
-      text: "Add Layout…"
+      text: "Add layout…"
       bordered: true
       tabStop: true
       visible: Model.room(root.layouts, root.nonLatin) > 0
@@ -158,7 +158,7 @@ Column {
   Section {
     title: "KEYS"
 
-    Line {
+    ListRow {
       label: "Caps Lock key"
       Dropdown {
         options: Model.caps(root.info.caps)
@@ -169,7 +169,7 @@ Column {
 
     // Each of the two sends the other where its knob is, not as the state
     // had it, which is read back only once every change has run.
-    Line {
+    ListRow {
       label: "Delay until repeat"
       detail: delay.knobAt * 50 + " ms"
       LevelSlider {
@@ -185,7 +185,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Repeat rate"
       detail: rate.knobAt + " per second"
       LevelSlider {
@@ -224,7 +224,7 @@ Column {
       path: "mouse.natural"
     }
 
-    Line {
+    ListRow {
       label: "Primary button"
       ButtonGroup {
         options: [{ value: "left", label: "Left" }, { value: "right", label: "Right" }]
@@ -257,20 +257,20 @@ Column {
       path: "touchpad.tap"
     }
 
-    Line {
+    ListRow {
       label: "Right click"
       ButtonGroup {
-        options: [{ value: "two-fingers", label: "Two Fingers" }, { value: "corner", label: "Bottom Right Corner" }]
+        options: [{ value: "two-fingers", label: "Two fingers" }, { value: "corner", label: "Bottom right corner" }]
         value: root.touchpad.corner === true ? "corner" : "two-fingers"
         onChanged: way => { if (way !== value) root.run(["nova-input", "right-click", way], { "touchpad.corner": way === "corner" }) }
       }
     }
 
-    Line {
+    ListRow {
       label: "Swipe between workspaces"
       visible: typeof root.touchpad.swipe === "number"
       ButtonGroup {
-        options: [{ value: "3", label: "Three Fingers" }, { value: "4", label: "Four Fingers" }, { value: "off", label: "Off" }]
+        options: [{ value: "3", label: "Three fingers" }, { value: "4", label: "Four fingers" }, { value: "off", label: "Off" }]
         value: root.touchpad.swipe ? String(root.touchpad.swipe) : "off"
         onChanged: fingers => { if (fingers !== value) root.run(["nova-input", "swipe", fingers], { "touchpad.swipe": Number(fingers) || 0 }) }
       }

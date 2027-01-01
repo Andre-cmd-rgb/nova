@@ -52,7 +52,7 @@ Rectangle {
       tabStop: true
       bordered: true
       selected: true
-      text: "Set Up"
+      text: "Set up"
       onClicked: card.store.setUp()
     }
     Progress {

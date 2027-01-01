@@ -117,7 +117,7 @@ Item {
     contentHeight: grid.cellHeight * 8 + look.peek
     empty: emojis.found.length === 0
     emptyGlyph: "\u{F0209}"
-    emptyText: "No matches for “" + emojis.query + "”"
+    emptyText: "No results for “" + emojis.query + "”"
 
     onSearched: text => emojis.search(text)
     onDismissed: emojis.dismiss()

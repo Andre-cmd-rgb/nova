@@ -1,5 +1,5 @@
 -- Nova's keyboard shortcuts, for `nova shortcuts` and Settings → Keyboard
--- Shortcuts: read from the Hyprland config itself, and changed in the file
+-- shortcuts: read from the Hyprland config itself, and changed in the file
 -- Nova reads before it binds them (~/.config/nova/hypr/shortcuts.lua).
 --
 --   lua shortcuts.lua                   every shortcut, by section, as text
@@ -124,7 +124,8 @@ local function stand_in()
         if type(input.kb_options) == "string" then layout.options = input.kb_options end
       end
     end,
-    get_config = function() return nil end,
+    -- Of what it asks for, only the keyboard's layout is known here.
+    get_config = function(name) return layout[tostring(name):match("^input%.kb_(%a+)$")] end,
   }, { __index = function() return nothing end })
 end
 
@@ -339,7 +340,7 @@ local function caps(keys, dragged)
 end
 
 local function caps_text(keys, dragged)
-  return table.concat(caps(keys, dragged), " + ")
+  return table.concat(caps(keys, dragged), "+")
 end
 
 -- ---- Nova's shortcuts, and the others --------------------------------------
@@ -435,7 +436,7 @@ local function function_key(word)
 end
 
 -- The kernel's console switch, which comes before Hyprland sees the keys.
-local console = "Ctrl + Alt + F1 to F12 switch to a text console."
+local console = "Ctrl+Alt+F1 to F12 switch to a text console."
 
 -- Why <keys> cannot be a shortcut of Nova's, or nil. The keys Nova gives a
 -- shortcut are its choice, and not asked about.
@@ -536,7 +537,7 @@ local function write_changes(changes)
   end
   local text = {
     "-- Your changes to Nova's keyboard shortcuts, made in Settings → Keyboard\n",
-    "-- Shortcuts (nova shortcuts): each shortcut by its id, as nova shortcuts\n",
+    "-- shortcuts (nova shortcuts): each shortcut by its id, as nova shortcuts\n",
     "-- lists them, and the keys it has now, or false for one turned off. Nova\n",
     "-- reads this before it binds its keys. Your own keys go in bindings.lua.\n",
     "return {\n",
@@ -610,7 +611,7 @@ local function fail(message, code)
   os.exit(code or 1)
 end
 
-local usage = "Usage: nova-shortcuts [--json | set <id> <keys> | off <id> | reset <id> | reset --all]"
+local usage = "Usage: nova shortcuts [--json | set <id> <keys> | off <id> | reset <id> | reset --all]"
 
 local function as_json(listed, yours, problem)
   local have = hyprland_keys()

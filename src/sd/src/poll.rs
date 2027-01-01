@@ -11,7 +11,6 @@ use std::time::Duration;
 use crate::ffi;
 
 pub const POLLIN: i16 = 0x1;
-pub const POLLPRI: i16 = 0x2;
 pub const POLLOUT: i16 = 0x4;
 pub const POLLERR: i16 = 0x8;
 pub const POLLHUP: i16 = 0x10;

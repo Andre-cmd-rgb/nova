@@ -14,7 +14,7 @@ file=${XDG_STATE_HOME:-$HOME/.local/state}/nova/settings/weather.json
 usage="Usage: nova weather location [--set <name> [lat,lon] | --clear]"
 
 fail() {
-  echo "nova weather location: $1" >&2
+  echo "nova-weather-location: $1" >&2
   exit 1
 }
 

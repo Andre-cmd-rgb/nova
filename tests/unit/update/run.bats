@@ -10,7 +10,8 @@ setup() {
   BIN=$SCRATCH/bin
   export NOVA_UPDATE_RUN=$SCRATCH/run NOVA_SYS=$SCRATCH/sys UNIT=$SCRATCH/unit
   mkdir "$BIN" "$NOVA_UPDATE_RUN"
-  export PATH="$BIN:$REPO_ROOT/src/cli/bin:$PATH" WAYLAND_DISPLAY=test
+  export PATH="$BIN:$REPO_ROOT/src/cli/bin:$REPO_ROOT/src/update:$PATH" WAYLAND_DISPLAY=test NOVA_CMDLINE=$SCRATCH/cmdline
+  echo 'quiet rw rootflags=subvol=/@ root=UUID=1' >"$NOVA_CMDLINE"
   stub systemd-ac-power 'exit 0'
   stub systemctl 'case "$*" in
     *is-active*) [[ -e $UNIT ]] ;;
@@ -56,6 +57,30 @@ update() { "$REPO_ROOT/src/update/nova-update-run" "$@"; }
   run update
   [ "$status" -eq 1 ]
   [ "$output" = $'Waiting for your password\nThe download stopped.\nerror: x\nChoose number 4.' ]
+}
+
+@test "a snapshot is not updated, and no password is asked for" {
+  echo 'quiet rw rootflags=subvol=/@/.snapshots/8/snapshot root=UUID=1' >"$NOVA_CMDLINE"
+  stub pkexec 'touch "$SCRATCH/asked"'
+  run update --json-progress
+  [ "$status" -eq 1 ]
+  [[ $(jq -r '.phase, .text' <<<"$output") == $'failed\nThis is a snapshot'* ]]
+  [ ! -e "$SCRATCH/asked" ]
+}
+
+@test "updates that wait for the sake of Nova's bar are looked at once more, and no password is asked for" {
+  export XDG_STATE_HOME=$SCRATCH/state
+  write_file "$XDG_STATE_HOME/nova/updates.json" '{"held":true,"error":"Not yet."}'
+  stub nova-update-check 'echo "$*" >>"$SCRATCH/looked"'
+  run update --json-progress
+  [ "$status" -eq 1 ]
+  [ "$(jq -r '.phase, .text' <<<"$output")" = $'failed\nNot yet.' ]
+  [ "$(cat "$SCRATCH/looked")" = "--json --refresh" ]
+  # The servers have put it right.
+  stub nova-update-check 'echo "{\"held\":false}" >"$XDG_STATE_HOME/nova/updates.json"'
+  run update --json-progress
+  [ "$status" -eq 0 ]
+  [ "${lines[2]}" = "$DONE" ]
 }
 
 @test "no password, no update" {
@@ -110,7 +135,7 @@ update() { "$REPO_ROOT/src/update/nova-update-run" "$@"; }
   write_file "$NOVA_SYS/class/power_supply/BAT1/capacity" 19
   run update --json-progress
   [ "$status" -eq 1 ]
-  [ "$(jq -r .text <<<"$output")" = "Plug in the charger first: the battery is at 19 %, and an update must not be cut off." ]
+  [ "$(jq -r .text <<<"$output")" = "Plug in the charger first: the battery is at 19%, and an update must not be cut off." ]
   echo 20 >"$NOVA_SYS/class/power_supply/BAT1/capacity"
   run update --json-progress
   [ "$status" -eq 0 ]

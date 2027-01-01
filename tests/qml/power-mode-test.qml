@@ -18,7 +18,7 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
-    check(["power-saver", "balanced", "performance"].map(PowerMode.name).join("|") === "Power Saver|Balanced|Performance",
+    check(["power-saver", "balanced", "performance"].map(PowerMode.name).join("|") === "Power saver|Balanced|Performance",
       "power-profiles-daemon's three by their names")
     check(PowerMode.name("low-power") === "Low Power" && PowerMode.name("turbo_boost") === "Turbo Boost",
       "one it does not know, in words")

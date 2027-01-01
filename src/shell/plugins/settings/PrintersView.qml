@@ -83,7 +83,7 @@ Column {
         root.listing = JSON.parse(listed.text)
         unlisted.text = ""
       } catch (none) {
-        unlisted.text = Util.failureText(listErrors.text, "Could not reach the print service.")
+        unlisted.text = Util.failureText(listErrors.text, "The print service does not answer. Open this page again.")
       }
       root.loaded = true
       if (root.names.indexOf(root.wantName) >= 0) {
@@ -153,7 +153,7 @@ Column {
     stderr: StdioCollector { id: actErrors }
     onExited: code => {
       if (code !== 0) {
-        failure.text = Util.failureText(actErrors.text, "That did not work.")
+        failure.text = Util.failureText(actErrors.text, "That did not work. Try again.")
         root.queue = []
         root.chosenNow = ({})
       }
@@ -163,7 +163,7 @@ Column {
   }
 
   // One of the user's own choices for the printer.
-  component Choice: Line {
+  component Choice: ListRow {
     id: choice
     property string key: ""
     property var offered: []
@@ -186,13 +186,24 @@ Column {
   Section {
     title: "PRINTERS"
 
-    Line {
-      visible: root.off
-      label: root.absent ? "Printing needs CUPS" : "Printing is off"
-      detail: root.absent ? "sudo pacman -S cups" : ""
+    // ipp-usb: a printer on a cable that speaks as those in the network do.
+    InstallLine {
+      id: getting
+      visible: root.absent
+      pkg: "cups"
+      extras: ["ipp-usb"]
+      label: "Printing"
+      offer: "Finds the printers on this network and on a cable, and prints from every app."
+      after: "Turning it on…"
+      // Arch leaves CUPS off, and who installs printing here wants to print.
+      onStageChanged: if (stage === "done" && root.absent) root.run(["start"])
+    }
+
+    ListRow {
+      visible: root.off && !root.absent
+      label: "Printing is off"
       Button {
-        visible: !root.absent
-        text: "Turn On…"
+        text: "Turn on…"
         bordered: true
         tabStop: true
         enabled: !actor.running
@@ -282,7 +293,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       visible: root.loaded && !root.off && root.printers.length === 0
       label: "No printers"
     }
@@ -290,10 +301,11 @@ Column {
     footer: [
       Failure { id: unlisted },
       Failure { id: failed },
+      Failure { text: getting.failed },
       Button {
         anchors.right: parent.right
         visible: root.loaded && !root.off
-        text: "Add Printer…"
+        text: "Add printer…"
         bordered: true
         tabStop: true
         enabled: root.may
@@ -312,14 +324,14 @@ Column {
     title: root.chosen.toUpperCase()
     visible: root.selected !== null
 
-    Line {
+    ListRow {
       label: root.selected ? root.selected.model || root.selected.info || root.chosen : ""
       detail: root.selected ? root.selected.location || "" : ""
       Row {
         spacing: Style.space(8)
         Button {
           id: testPage
-          text: "Print Test Page"
+          text: "Print test page"
           bordered: true
           tabStop: true
           onClicked: root.run(["test-page", root.chosen], unchanged)
@@ -335,11 +347,11 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       visible: root.chosen !== root.listing.default
       label: "Default printer"
       Button {
-        text: "Make Default"
+        text: "Make default"
         bordered: true
         tabStop: true
         onClicked: {
@@ -352,7 +364,7 @@ Column {
 
     Repeater {
       model: (root.shown.markers || []).filter(one => Model.levelOf(one) >= 0)
-      Line {
+      ListRow {
         id: marker
         required property var modelData
         readonly property int level: Model.levelOf(modelData)
@@ -381,7 +393,7 @@ Column {
       Failure { id: unchanged },
       Button {
         anchors.right: parent.right
-        text: "Remove Printer…"
+        text: "Remove printer…"
         bordered: true
         tabStop: true
         enabled: root.may
@@ -400,7 +412,7 @@ Column {
     Repeater {
       // By the document, so that Cancel keeps the keys as others print.
       model: ScriptModel { objectProp: "id"; values: root.shown.jobs || [] }
-      Line {
+      ListRow {
         id: job
         required property var modelData
         label: modelData.name || "Document"
@@ -410,7 +422,7 @@ Column {
           // The user name and password are asked for on nova-sessiond's card,
           // and CUPS takes them from the document's owner alone.
           Button {
-            text: "Sign In…"
+            text: "Sign in…"
             bordered: true
             tabStop: true
             visible: Model.asksForPassword(job.modelData) && (!job.modelData.user || job.modelData.user === root.user)

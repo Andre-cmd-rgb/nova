@@ -7,7 +7,7 @@ import qs.Ui
 import "../../Commons/ClockFormat.js" as ClockFormat
 import "DateTimeModel.js" as Model
 
-// Date & Time: the clock, set over the network or by hand, and the time
+// Date & time: the clock, set over the network or by hand, and the time
 // zone, picked or following the weather's place (`nova time`); and the menu
 // bar's clock, whose hours every time of day in Nova follows.
 Column {
@@ -115,7 +115,7 @@ Column {
       onClicked: root.run(["nova-time", "network", checked ? "off" : "on"], { ntp: !checked })
     }
 
-    Line {
+    ListRow {
       label: "Date and time"
       // Written anew for each state read: a new zone has the same moment.
       detail: root.info ? Model.nowText(root.now, root.twentyFour) : ""
@@ -143,7 +143,7 @@ Column {
       onClicked: root.run(["nova-time", "zone", "automatic", checked ? "off" : "on"], { automaticZone: !checked })
     }
 
-    Line {
+    ListRow {
       label: "Time zone"
       detail: Model.placeText(root.info)
       Button {
@@ -156,11 +156,11 @@ Column {
   }
 
   Section {
-    title: "MENU BAR CLOCK"
+    title: "CLOCK"
 
     Toggle {
       width: parent.width
-      label: "Show in the menu bar"
+      label: "Show on the bar"
       checked: root.clockShown
       onClicked: root.showClock(!checked)
     }
@@ -187,9 +187,9 @@ Column {
     parent: root.overlayParent
     anchors.fill: parent
     z: 100
-    title: "Time Zone"
+    title: "Time zone"
     choices: Model.zoneChoices(root.zones)
-    emptyText: root.zonesRead ? "The time zones could not be read." : "Reading the time zones…"
+    emptyText: root.zonesRead ? "The time zones could not be read." : "Loading the time zones…"
     onPicked: value => root.setZone(value)
   }
 
@@ -219,7 +219,7 @@ Column {
 
     Text {
       width: parent.width
-      text: "Set Date and Time"
+      text: "Set date and time"
       textFormat: Text.PlainText
       color: Commons.Color.foreground
       font.family: Style.font.family
@@ -229,7 +229,7 @@ Column {
     Section {
       width: parent.width
 
-      Line {
+      ListRow {
         label: "Date"
         detail: "Year, month and day"
         TextField {
@@ -241,7 +241,7 @@ Column {
         }
       }
 
-      Line {
+      ListRow {
         label: "Time"
         detail: root.twentyFour ? "Hours and minutes" : "Hours, minutes, AM or PM"
         TextField {

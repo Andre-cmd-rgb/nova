@@ -93,7 +93,7 @@ impl GoogleAuth {
                     "invalid_grant" | "unauthorized_client" | "invalid_client" => {
                         SyncError::signin("Google asks to sign in again.")
                     }
-                    _ => SyncError::error("Google did not give a new token."),
+                    _ => SyncError::error("Google did not answer as it should. Try again later."),
                 })
             }
         };
@@ -136,7 +136,7 @@ fn come_back(server: &TcpListener, state: &str) -> Result<String, SyncError> {
     let _ = server.set_nonblocking(true);
     loop {
         if Instant::now() >= deadline {
-            return Err(SyncError::error("Google sign-in took too long."));
+            return Err(SyncError::error("Google sign-in took too long. Try again."));
         }
         let Ok((mut conn, _)) = server.accept() else {
             std::thread::sleep(Duration::from_millis(50));
@@ -190,7 +190,7 @@ fn come_back(server: &TcpListener, state: &str) -> Result<String, SyncError> {
 pub fn sign_in(client: &Json) -> Result<(Json, String), SyncError> {
     let verifier = b64url(&random(48));
     let state = b64url(&random(24));
-    let no_browser = |_| SyncError::error("The browser could not be opened.");
+    let no_browser = |_| SyncError::error("No browser opens. Set one in Settings → Default apps.");
     let server = TcpListener::bind("127.0.0.1:0").map_err(no_browser)?;
     let port = server.local_addr().map_err(no_browser)?.port();
     let redirect = format!("http://127.0.0.1:{port}");
@@ -216,7 +216,7 @@ pub fn sign_in(client: &Json) -> Result<(Json, String), SyncError> {
     let answer = ask_token(client, &fields)?
         .ok()
         .filter(|a| a.is("refresh_token"))
-        .ok_or_else(|| SyncError::signin("Google did not let the Calendar in."))?;
+        .ok_or_else(|| SyncError::signin("Google did not let the Calendar in. Try again."))?;
     // Who signed in, as the middle of the id_token says.
     let email = answer
         .text("id_token")

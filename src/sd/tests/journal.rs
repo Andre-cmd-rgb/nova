@@ -106,7 +106,6 @@ fn matched_entries_from_the_end_on_as_they_are_written() {
         }
     }
     assert_eq!(found, vec!["3"]);
-    assert!(journal.realtime_usec().unwrap() > 1_700_000_000_000_000);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

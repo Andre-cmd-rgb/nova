@@ -15,7 +15,7 @@ SettingsSheet {
   property var choices: []
   // Said while there are no choices, and when a search finds none.
   property string emptyText: ""
-  property string nothingText: "Nothing found"
+  property string nothingText: "No results"
   property var match: Pick.matching
   signal picked(string value)
 
@@ -85,6 +85,8 @@ SettingsSheet {
     boundsBehavior: Flickable.StopAtBounds
     model: sheet.found
 
+    TouchpadScroll { flickable: list }
+
     HoverHandler {
       onPointChanged: sheet.follow(point.scenePosition)
     }
@@ -97,6 +99,11 @@ SettingsSheet {
       height: Style.space(32)
       radius: Style.cornerRadius
       color: ListView.isCurrentItem ? Style.selectedFill : "transparent"
+      Accessible.role: Accessible.ListItem
+      Accessible.name: [modelData.name, modelData.detail].filter(Boolean).join(", ")
+      Accessible.selected: ListView.isCurrentItem
+      Accessible.focused: ListView.isCurrentItem
+      Accessible.onPressAction: sheet.pick(index)
 
       TapHandler {
         onTapped: sheet.pick(choice.index)

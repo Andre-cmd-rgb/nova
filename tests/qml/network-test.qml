@@ -46,10 +46,10 @@ ShellRoot {
     check("WPA3's has any", Model.passwordFault("abc", true), "")
     const reasons = { NoSecrets: 1, WifiAuthTimeout: 4, WifiNetworkLost: 5, WifiClientDisconnected: 2, WifiClientFailed: 3 }
     check("a password just typed and not taken is wrong", [1, 4, 2, 3, 5].map(reason => Model.failure(reason, true, true, reasons)),
-      ["Wrong password", "Wrong password", "Check the password", "Check the password", "Network lost"])
+      ["Wrong password", "Wrong password", "Check the password", "Check the password", "Out of reach"])
     check("one saved that is not there is asked for", Model.failure(1, true, false, reasons), "Password needed")
     check("the join scripts' ends", [3, 10, 11, 12, 13, 14, 1].map(code => Model.scriptFailure(code, reasons)),
-      ["Timed out connecting", "Not confirmed", "Wrong password", "Cannot join", "Not let in", "Network lost", "Failed to connect"])
+      ["Took too long to connect", "Not confirmed", "Wrong password", "Cannot join", "Not let in", "Out of reach", "Could not connect"])
     check("a note where there is more to say", [3, 10, 11, 12, 13, 14, 1].map(code => Model.scriptNote(code, false) !== ""), [false, true, false, true, true, false, false])
 
     // The server of a school's network.

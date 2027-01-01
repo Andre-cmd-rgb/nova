@@ -31,7 +31,8 @@ Scope {
     visible: screenBar.bar.shown && !remap.remapping
     color: screenBar.bar.transparent ? "transparent" : screenBar.bar.background
     exclusionMode: screenBar.bar.tucked ? ExclusionMode.Ignore : ExclusionMode.Auto
-    margins.top: screenBar.bar.tucked ? -implicitHeight : 0
+    // A tucked bar is out while the keys are on it.
+    margins.top: screenBar.bar.tucked && !screenBar.bar.inWindow(screenBar.bar.keys.lit, strip) ? -implicitHeight : 0
     WlrLayershell.namespace: "nova-bar"
     WlrLayershell.layer: WlrLayer.Top
 

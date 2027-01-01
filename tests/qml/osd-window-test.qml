@@ -111,8 +111,27 @@ ShellRoot {
     const pill = cards(windowOf(dictation).contentItem, false)
     check(pill.length === 1 && pill[0].height > 0 && seen.every(s => s.face === face(pill[0])),
       "every card, a level's too, is the dictation's card but for its width")
-    console.log("DONE")
-    Qt.quit()
+    shown = cards(window.contentItem, true)[0]
+    osd.close()
+  }
+
+  // There at once, whatever it shows, and gone with a fade.
+  property var shown: null
+  property var strengths: []
+  Connections {
+    target: test.shown
+    function onOpacityChanged() {
+      test.strengths.push(test.shown.opacity)
+      if (test.shown.opacity === 1) {
+        test.check(test.strengths.length === 1, "one that comes back is there at once")
+        console.log("DONE")
+        Qt.quit()
+      } else if (test.shown.opacity === 0) {
+        test.check(test.strengths.length > 1, "it goes with a fade (" + test.strengths.length + " steps)")
+        test.strengths = []
+        osd.open(JSON.stringify(Object.assign({ duration: "0" }, test.faces[0])))
+      }
+    }
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.

@@ -69,16 +69,29 @@ nova-system-sleep" ]
   fails grep -qx "systemctl sleep" "$CALLS"
 }
 
-@test "shut, with another display on: the desktop moves over, and nothing locks" {
+@test "shut, with another display on: the desktop moves over, and nothing locks, under Caffeine neither" {
   stub nova-hw-external-monitors
+  nova-system-lid shut
+  [ "$(called)" = nova-hyprland-monitor-clamshell ]
+  : >"$CALLS"
+  write_file "$XDG_RUNTIME_DIR/nova/caffeine" "Keeping the screen on"
   nova-system-lid shut
   [ "$(called)" = nova-hyprland-monitor-clamshell ]
 }
 
-@test "shut under Caffeine: the panel goes dark and nothing else" {
+@test "shut under Caffeine: it locks, and programs run on with the panel dark, also where no lock comes" {
   write_file "$XDG_RUNTIME_DIR/nova/caffeine" "Keeping the screen on"
   nova-system-lid shut
-  [ "$(called)" = "$dark" ]
+  [ "$(called)" = "nova-shell lock now
+nova-system-lock
+nova-system-sleep-lock 30
+$dark" ]
+  : >"$CALLS"
+  stub nova-system-sleep-lock 'exit 1'
+  stub systemctl
+  nova-system-lid check
+  [ "$(tail -n 1 "$CALLS")" = "$dark" ]
+  fails grep -qE 'nova-system-sleep$|systemctl' "$CALLS"
 }
 
 @test "shut and set to lock: it runs on plugged in, with the panel dark, and sleeps on battery" {

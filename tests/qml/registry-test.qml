@@ -153,7 +153,7 @@ ShellRoot {
     var before = JSON.stringify(config)
     check(registry.setOn("nova.bar", false) !== "" && registry.isOn("nova.bar") && JSON.stringify(config) === before,
       "the bar has no off")
-    check(registry.setOn("nova.lock", false) === "Lock Screen cannot be switched off"
+    check(registry.setOn("nova.lock", false) === "Lock screen cannot be switched off"
       && registry.isOn("nova.lock") && JSON.stringify(config) === before, "nor has the lock")
     config.disabledPlugins = ["nova.lock"]
     check(registry.isOn("nova.lock"), "the lock stays on even when shell.json lists it as off")

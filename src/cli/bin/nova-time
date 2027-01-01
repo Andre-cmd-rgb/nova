@@ -6,7 +6,7 @@
 # The clock and the time zone are systemd's timedated's, for the whole
 # computer. The person at the computer may set the zone without a password
 # (nova-time-zone-apply); network time and the clock ask for one, as
-# timedated has it. Settings → Date & Time runs this.
+# timedated has it. Settings → Date & time runs this.
 #
 #   nova time                    the zone, and whether network time is on
 #   nova time zones              the zones to choose from
@@ -26,7 +26,7 @@ case ${1:-} in -h | --help | help) exec "$(dirname "$(readlink -f "$0")")/nova-c
 source nova-shell-config
 
 ZONEINFO=${NOVA_ZONEINFO:-/usr/share/zoneinfo}
-APPLY=${NOVA_TIME_ZONE_APPLY:-/usr/lib/nova/nova-time-zone-apply}
+APPLY=/usr/lib/nova/nova-time-zone-apply
 
 # timedated's own word on each, from `timedatectl show`.
 declare -A shown=()
@@ -35,7 +35,7 @@ read_show() {
   while IFS='=' read -r key value; do
     [[ -z $key ]] || shown[$key]=$value
   done < <(timedatectl show 2>/dev/null)
-  ((${#shown[@]})) || fail "systemd-timedated does not answer"
+  ((${#shown[@]})) || fail "the clock service (systemd-timedated) does not answer; restart the computer"
 }
 
 # UTC and each country's zones, as "zone<TAB>city<TAB>country" by city; or
@@ -83,8 +83,8 @@ status() {
   read_show
   echo "Time zone: $(place "${shown[Timezone]:-UTC}") (${shown[Timezone]:-UTC})$(! automatic || echo ", set automatically")"
   case ${shown[NTP]:-}:${shown[NTPSynchronized]:-} in
-    yes:yes) echo "Network time: on, synchronised" ;;
-    yes:*) echo "Network time: on, not synchronised yet" ;;
+    yes:yes) echo "Network time: on" ;;
+    yes:*) echo "Network time: on, waiting for a time server" ;;
     *) echo "Network time: off" ;;
   esac
 }
@@ -116,11 +116,11 @@ zone() {
   if [[ $zone != "${shown[Timezone]:-}" ]]; then
     # Nobody is there to type a password for the weather.
     if $from_weather && ! pkcheck --action-id org.nova.time-zone --process $$ >/dev/null 2>&1; then exit 75; fi
-    nova-as-root "$APPLY" "$zone" || fail "could not set the time zone"
+    nova-as-root "$APPLY" "$zone" || fail "could not set the time zone; try again"
     # The bar's clock shows the new hours now, not at its next minute.
     nova-shell -q nova.clock refresh || true
     ! $from_weather ||
-      nova-notification-send "Time zone changed to $(place "$zone")" "Set automatically. Turn this off in Settings → Date & Time." || true
+      nova-notification-send "Time zone changed to $(place "$zone")" "Set automatically. Turn this off in Settings → Date & time." || true
   fi
   if ! $from_weather; then
     # A zone picked by hand holds.
@@ -134,8 +134,8 @@ network() {
   case ${1:-} in
     '') [[ ${shown[NTP]:-} == yes ]] && echo on || echo off ;;
     on | off)
-      [[ ${shown[CanNTP]:-yes} == yes ]] || fail "no network time service is installed"
-      timedatectl set-ntp "$([[ $1 == on ]] && echo true || echo false)" || fail "could not turn network time $1"
+      [[ ${shown[CanNTP]:-yes} == yes ]] || fail "this computer has no network time service"
+      timedatectl set-ntp "$([[ $1 == on ]] && echo true || echo false)" || fail "could not turn network time $1; try again"
       echo "Network time is $1."
       ;;
     *) fail "network is on or off, not '$1'" ;;
@@ -148,7 +148,7 @@ set_clock() { # day time
   [[ $2 =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || fail "a time is HH:MM, as 22:40, not '$2'"
   read_show
   [[ ${shown[NTP]:-} != yes ]] || fail "network time sets the clock; turn it off first: nova time network off"
-  timedatectl set-time "$1 $2:00" || fail "could not set the clock"
+  timedatectl set-time "$1 $2:00" || fail "could not set the clock; try again"
   nova-shell -q nova.clock refresh || true
   echo "The clock is set to $1 $2."
 }

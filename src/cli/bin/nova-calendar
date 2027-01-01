@@ -9,9 +9,9 @@
 # 2026-10-29, or what date(1) reads as one: tomorrow, next friday.
 #
 # `card` is SUPER + CTRL + ALT + D's: the bar clock's month card, opened or
-# closed, and where the bar has no clock to open it from (Settings → Menu
-# Bar can take the clock off) the Calendar itself, as `nova calendar` opens
-# it: brought over where it is open elsewhere, not closed.
+# closed, and where the bar has no clock to open it from (Settings → Bar can
+# take the clock off) the Calendar itself, as `nova calendar` opens it:
+# brought over where it is open elsewhere, not closed.
 
 set -euo pipefail
 
@@ -41,4 +41,4 @@ if ((${#words[@]})); then
 fi
 
 nova-shell shell summon nova.calendar "$(jq -nc --arg page "$page" --arg date "$day" '{page: $page, date: $date}')" >/dev/null ||
-  { echo "nova-calendar: could not open the Calendar; is the shell running?" >&2; exit 1; }
+  { echo "nova-calendar: could not open the Calendar; run nova restart shell, and try again" >&2; exit 1; }

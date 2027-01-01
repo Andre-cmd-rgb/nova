@@ -2,8 +2,8 @@
 .import "Pictures.js" as Pictures
 
 // Which apps use the camera, the microphone and the screen now, from PipeWire's
-// nodes and links as plain objects (Privacy.qml's) and nova-sessiond's list of
-// the apps that hold a camera's device.
+// nodes and links as plain objects (Privacy.qml's) and nova-sessiond's lists of
+// the apps that hold a camera's device and of those that are sent the screen.
 //
 // A node: { id, name, description, type, ready, props, muted }. A link:
 // { source, target, active }: one to a paused stream is no use.
@@ -13,7 +13,6 @@ var AUDIO = 1
 var VIDEO = 2
 var STREAM = 4
 var SOURCE = 8
-var SINK = 16
 
 var KINDS = ["camera", "microphone", "screen"]
 
@@ -75,18 +74,33 @@ function iconName(value) {
 }
 
 // For each kind a list of { names, label, icon, entry, streams, muted }, one for
-// each recording node and each app holding a camera's device ({ entry, command,
-// pids }). <muted>: its stream or the device it records from is.
-function uses(nodes, links, holders) {
+// each recording node, each app holding a camera's device ({ entry, command,
+// pids }) and each share of the screen ({ name, entry, nodes }), whose own nodes
+// it stands for. <muted>: its stream or the device it records from is.
+function uses(nodes, links, holders, shares) {
   var byId = {}
   ;(nodes || []).forEach(function (node) { if (node) byId[node.id] = node })
   var out = { camera: [], microphone: [], screen: [] }
   var seen = {}
+  var shareOf = {}
+  ;(Array.isArray(shares) ? shares : []).forEach(function (share) {
+    var entry = String(share.entry || "")
+    var name = String(share.name || "")
+    var use = { names: [entry, name].filter(String), label: name, icon: "", entry: entry, streams: [], muted: false }
+    ;(Array.isArray(share.nodes) ? share.nodes : []).forEach(function (id) { shareOf[id] = use })
+    out.screen.push(use)
+  })
   ;(links || []).forEach(function (link) {
     if (!link || !link.active) return
     var kind = sourceKind(byId[link.source])
     var target = byId[link.target]
     if (kind === "" || !isRecorder(target)) return
+    var share = kind === "screen" ? shareOf[link.source] : null
+    if (share) {
+      // A program from a terminal has no name but the one it gives here.
+      if (share.names.length === 0) share.names = streamNames(target)
+      return
+    }
     var key = kind + ":" + target.id
     if (seen[key]) return
     seen[key] = true
@@ -179,7 +193,7 @@ function list(names) {
 }
 
 function title(kind) {
-  return ({ camera: "Camera", microphone: "Microphone", screen: "Screen Sharing" })[kind] || ""
+  return ({ camera: "Camera", microphone: "Microphone", screen: "Screen sharing" })[kind] || ""
 }
 
 // "Firefox and Discord (muted)".
@@ -225,8 +239,8 @@ function mayRecord(source, target) {
   return !(type & STREAM) && !!(type & SOURCE) && (!!(targetType & STREAM) || targetType === 0)
 }
 
-// nova-sessiond's camera file; [] for anything else.
-function holders(text) {
+// The rows of nova-sessiond's camera or shares file; [] for anything else.
+function fromFile(text) {
   try {
     var parsed = JSON.parse(String(text || ""))
     return Array.isArray(parsed) ? parsed.filter(function (h) { return h && typeof h === "object" }) : []

@@ -4,7 +4,7 @@ import qs.Commons as Commons
 import qs.Ui
 
 // Settings' About: this computer, and the versions of what runs on it.
-// Copy Details puts them on the clipboard for a bug report, without the
+// Copy details puts them on the clipboard for a bug report, without the
 // computer's name or anything else of the user's.
 Column {
   id: root
@@ -49,7 +49,7 @@ Column {
     ].join("\n")
   }
 
-  component Fact: Line {
+  component Fact: ListRow {
     id: fact
     property string value: ""
     visible: value !== ""
@@ -84,7 +84,7 @@ Column {
     Fact { label: "Hyprland"; value: root.packages.hyprland || "" }
     footer: Button {
       anchors.right: parent.right
-      text: copied.running ? "Copied" : "Copy Details"
+      text: copied.running ? "Copied" : "Copy details"
       bordered: true
       tabStop: true
       onClicked: {

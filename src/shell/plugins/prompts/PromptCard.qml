@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
@@ -20,13 +21,17 @@ import qs.Ui
 // 0.8 s from any key or click on it before then: only Escape, Cancel and
 // typing in a field do something, and the rest is switched off, a button
 // already pressed with it. A question that gives an app something (<grants>)
-// starts on Cancel. One covered by another card is held anew as the keys
+// starts on Cancel, with nothing of its list picked; what is picked then is
+// what Return gives. One covered by another card is held anew as the keys
 // come back to it.
 Item {
   id: root
 
   // The window's name, for the compositor.
   property string windowName: "nova-prompts"
+  // Asked while the screen is shared: the others see black and not the card,
+  // by its window's name (data/hypr/rules.lua).
+  property bool unseen: false
   // Said under the fields besides what was wrong: PAM's own words.
   property string note: ""
   // Who asks, under the question.
@@ -48,6 +53,11 @@ Item {
   property bool capsLock: false
   property int shake: 0
 
+  // Nothing of its list is picked yet: there is no answer to give.
+  readonly property bool unpicked: !!ask && ask.choices.length > 0 && chosenId === ""
+  // Return gives its answer, and not Cancel.
+  readonly property bool sure: !!ask && (!ask.grants || chosenId !== "")
+
   property bool held: false
   // A frame with the question in it is on its way to the screen.
   property bool drawn: false
@@ -68,6 +78,7 @@ Item {
     capsLock = false
     wrong = ""
     from = question.from
+    if (!surface) unseen = Privacy.screenInUse
     ask = question
     chosenId = question.chosen
     toggleStates = question.toggles.map(toggle => toggle.value)
@@ -95,7 +106,7 @@ Item {
   }
 
   function answer() {
-    if (!ask || checking || leaving || held) return
+    if (!ask || checking || leaving || held || unpicked) return
     const texts = inputs().map(input => input.text)
     if (texts.includes("")) return takeKeys()
     wrong = ""
@@ -175,7 +186,7 @@ Item {
     let to = surface.keys
     if (checking || leaving) to = surface.keys
     else if (all.length > 0) to = all.find(input => input.text === "") || all[all.length - 1]
-    else if (!held && ask.accept !== "") to = ask.grants ? surface.cancelButton : surface.acceptButton
+    else if (!held && ask.accept !== "") to = sure ? surface.acceptButton : surface.cancelButton
     to.forceActiveFocus()
   }
 
@@ -226,8 +237,14 @@ Item {
     const last = ask.choices.length - 1
     if (last < 0 || checking) return
     const at = Math.max(0, Math.min(last, ask.choices.findIndex(choice => choice.id === chosenId) + step))
-    chosenId = ask.choices[at].id
+    pick(ask.choices[at].id)
+  }
+
+  // Return gives it from now on.
+  function pick(id) {
+    chosenId = id
     reveal()
+    takeKeys()
   }
 
   // The chosen one in sight: it is what a yes gives.
@@ -235,6 +252,13 @@ Item {
     if (!surface || !ask) return
     const at = ask.choices.findIndex(choice => choice.id === chosenId)
     if (at >= 0) surface.choices.positionViewAtIndex(at, ListView.Contain)
+  }
+
+  // The window at <address>, to take a picture of; null where there is none.
+  function windowAt(address) {
+    if (address === "" || !Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) return null
+    const found = Hyprland.toplevels.values.find(window => String(window.address).replace(/^0x/, "") === address)
+    return found?.wayland ?? null
   }
 
   function flip(which) {
@@ -247,6 +271,11 @@ Item {
       root.leaving = false
       root.ask = null
     }
+  }
+
+  ServiceHold {
+    service: Privacy
+    holder: root
   }
 
   Shake {
@@ -264,7 +293,7 @@ Item {
       id: cardWindow
       anchors { top: true; bottom: true; left: true; right: true }
       color: "transparent"
-      WlrLayershell.namespace: root.windowName
+      WlrLayershell.namespace: root.windowName + (root.unseen ? "-unseen" : "")
       WlrLayershell.layer: WlrLayer.Overlay
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
       exclusionMode: ExclusionMode.Ignore
@@ -483,6 +512,7 @@ Item {
               interactive: contentHeight > height
               boundsBehavior: Flickable.StopAtBounds
               spacing: Style.spacing.xxs
+              TouchpadScroll { flickable: choices }
               model: root.ask?.choices ?? []
 
               delegate: Column {
@@ -502,42 +532,69 @@ Item {
                   topPadding: choice.index === 0 ? 0 : Style.space(8)
                 }
 
+                // A window's has a picture of it, and its app on a line below.
                 CursorSurface {
+                  id: row
+                  readonly property bool pictured: choice.modelData.window !== ""
                   width: parent.width
-                  height: Style.space(36)
+                  height: Style.space(pictured ? 56 : 36)
                   foreground: root.colors.text
                   current: root.chosenId === choice.modelData.id
                   hasCursor: pointer.containsMouse && !current
 
                   Accessible.role: Accessible.RadioButton
-                  Accessible.name: entry.text
+                  Accessible.name: said
                   Accessible.checked: current
+                  readonly property string said: [choice.modelData.label, choice.modelData.detail].filter(part => part !== "").join("  ·  ")
 
                   CentredGlyph {
                     id: mark
                     x: Style.spacing.xl
-                    width: Style.space(20)
+                    width: Style.space(row.pictured ? 72 : 20)
                     height: parent.height
+                    visible: picture.item?.hasContent !== true
                     text: choice.modelData.glyph
                     fontFamily: root.family
                     fontSize: Style.font.icon
                     color: parent.current ? root.colors.accent : root.colors.text
                   }
-                  Words {
-                    id: entry
+                  // As the card opens: one that moved would cost a frame each.
+                  Loader {
+                    id: picture
+                    readonly property var window: root.windowAt(choice.modelData.window)
+                    anchors.centerIn: mark
+                    active: window !== null
+                    sourceComponent: ScreencopyView {
+                      constraintSize: Qt.size(mark.width, row.height - 2 * Style.spacing.sm)
+                      captureSource: picture.window
+                    }
+                  }
+                  Column {
                     x: mark.x + mark.width + Style.spacing.xl
                     width: parent.width - x - Style.spacing.xl
                     anchors.verticalCenter: parent.verticalCenter
-                    text: [choice.modelData.label, choice.modelData.detail].filter(part => part !== "").join("  ·  ")
-                    maximumLineCount: 1
-                    font.bold: parent.current
+
+                    Words {
+                      height: Style.onGrid(implicitHeight)
+                      text: row.pictured ? choice.modelData.label : row.said
+                      maximumLineCount: 1
+                      font.bold: row.current
+                    }
+                    Words {
+                      visible: row.pictured && text !== ""
+                      height: Style.onGrid(implicitHeight)
+                      text: choice.modelData.detail
+                      maximumLineCount: 1
+                      color: Commons.Color.quieter(root.colors.text, root.colors.background, 0.8)
+                      font.pixelSize: Style.font.bodySmall
+                    }
                   }
                   MouseArea {
                     id: pointer
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.chosenId = choice.modelData.id
+                    onClicked: root.pick(choice.modelData.id)
                   }
                 }
               }
@@ -590,7 +647,7 @@ Item {
             // The one Return gives is filled.
             Row {
               id: answers
-              readonly property bool no: cancelButton.activeFocus || (root.held && root.ask?.grants === true)
+              readonly property bool no: cancelButton.activeFocus || root.unpicked || (root.held && !root.sure)
               anchors.right: parent.right
               spacing: Style.space(8)
 
@@ -604,7 +661,7 @@ Item {
               Answer {
                 id: acceptButton
                 visible: text !== ""
-                enabled: !root.held && !root.checking
+                enabled: !root.held && !root.checking && !root.unpicked
                 opacity: enabled ? 1 : 0.5
                 selected: !answers.no
                 text: root.ask?.accept ?? ""

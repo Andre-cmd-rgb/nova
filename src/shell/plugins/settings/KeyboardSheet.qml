@@ -5,7 +5,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "KeyboardModel.js" as Model
 
-// Add a Layout: xkb's layouts, found as they are typed, and the keys of the
+// Add a layout: xkb's layouts, found as they are typed, and the keys of the
 // one chosen drawn under them before it is added.
 SettingsSheet {
   id: sheet
@@ -70,7 +70,7 @@ SettingsSheet {
 
   Text {
     width: parent.width
-    text: "Add a Layout"
+    text: "Add a layout"
     color: Commons.Color.foreground
     font.family: Style.font.family
     font.pixelSize: Style.font.title
@@ -97,6 +97,8 @@ SettingsSheet {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     model: sheet.found
+
+    TouchpadScroll { flickable: list }
 
     delegate: Rectangle {
       id: option
@@ -134,7 +136,7 @@ SettingsSheet {
     Caption {
       anchors.centerIn: parent
       visible: sheet.found.length === 0
-      text: sheet.known.length === 0 ? "Could not load layouts." : "No layouts found"
+      text: sheet.known.length === 0 ? "The layouts could not be read. Open this page again." : "No results"
     }
   }
 
@@ -170,7 +172,7 @@ SettingsSheet {
             width: board.key
             height: Math.round(board.key * 1.25)
             radius: Style.smallRadius
-            color: Style.normalFillFor(Commons.Color.foreground, Commons.Color.accent)
+            color: Style.normalFillFor(Commons.Color.foreground)
             Text {
               anchors.horizontalCenter: parent.horizontalCenter
               anchors.bottom: cap.letter ? undefined : parent.bottom

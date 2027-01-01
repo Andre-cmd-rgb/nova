@@ -19,6 +19,7 @@ Stop {
   Accessible.role: several ? Accessible.CheckBox : Accessible.RadioButton
   Accessible.name: note !== "" ? text + ", " + note : text
   Accessible.checked: chosen
+  Accessible.focused: hasCursor
   Accessible.onPressAction: clicked()
 
   component Words: Text {

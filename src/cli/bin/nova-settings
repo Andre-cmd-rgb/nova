@@ -66,8 +66,8 @@ read_appearance() {
     --arg theme "$(ask "the theme" nova-theme current)" \
     --arg themes "$(ask "the themes" nova-theme list --colors)" \
     --arg adaptive "$(nova-theme adaptive 2>/dev/null)" \
-    --arg background "$(ask "the background" nova-theme bg current)" \
-    --arg backgrounds "$(ask "the backgrounds" nova-theme bg list)" \
+    --arg background "$(ask "the wallpaper" nova-theme bg current)" \
+    --arg backgrounds "$(ask "the wallpapers" nova-theme bg list)" \
     --arg font "$(ask "the font" nova-font-current)" \
     --arg fonts "$(ask "the fonts" nova-font-list)" \
     --arg size "$(ask "the text size" nova-display-text-size)" \
@@ -111,7 +111,8 @@ read_bar() {
 read_lock() {
   of_config --slurpfile nova "$DEFAULTS_FILE" --argjson fingerprint "$(yes_no fingerprint_reader)" '
     (($nova[0].idle // {}) + (.idle | objects // {} | with_entries(select(.value | type == "number")))) as $idle
-    | {seconds: $idle.lock, screenOff: $idle.screenOff, screenOffOnBattery: $idle.screenOffOnBattery, fingerprint: $fingerprint}'
+    | {seconds: $idle.lock, screenOff: $idle.screenOff, screenOffOnBattery: $idle.screenOffOnBattery,
+       sleepOnBattery: $idle.sleepOnBattery, fingerprint: $fingerprint}'
 }
 
 # Asking wakes fprintd and the reader, so a yes is kept for this boot.
@@ -250,6 +251,6 @@ case ${1:-} in
       usage_error "no page '$page'; the pages are: $(jq -r 'map(.id) | join(" ")' "$plugins/settings/pages.json")"
     fi
     nova-shell shell summon nova.settings "$(jq -nc --arg page "$page" '{page: $page}')" >/dev/null ||
-      fail "could not open Settings; is the shell running?"
+      fail "could not open Settings; run nova restart shell, and try again"
     ;;
 esac

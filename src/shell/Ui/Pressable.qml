@@ -34,6 +34,7 @@ ControlFace {
   Accessible.role: _role
   Accessible.name: tooltipText
   Accessible.focusable: tabStop
+  Accessible.focused: hasCursor
   Accessible.onPressAction: clicked()
 
   // Taken though it is no Tab stop: a key meant to click this must not reach

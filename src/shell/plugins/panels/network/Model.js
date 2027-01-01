@@ -101,7 +101,7 @@ function scriptNote(code, saved) {
     return "This could be someone posing as the network. If your school or office changed its server, forget the network and join again."
   }
   if (code === UNCONFIRMED) return "This could be someone posing as the network, or its server has another domain. Your school or office knows which."
-  if (code === UNSEEN) return "The network said no before it asked for the password. Check the username; if it is right, your school or office knows how else to join."
+  if (code === UNSEEN) return "The network said no before it asked for the password. Check the user name; if it is right, your school or office knows how else to join."
   if (code === IWD) return "Wi-Fi here runs on iwd, which joins this network only with the settings file your school or office gives."
   return ""
 }

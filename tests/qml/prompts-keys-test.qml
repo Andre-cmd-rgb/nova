@@ -52,7 +52,7 @@ ShellRoot {
     asked(raw, surface => waiter.when(() => !card.held, "the question is let go", () => then(surface)))
   }
 
-  readonly property var background: ({ title: "Set as Background", text: "Photos asks.", accept: "Set Background", grants: true })
+  readonly property var background: ({ title: "Set as wallpaper", text: "Photos asks.", accept: "Set wallpaper", grants: true })
   readonly property var pair: ({ title: "Pair", code: "123456", accept: "Pair" })
   readonly property var signIn: ({ title: "Sign in", accept: "Print", fields: [{ id: "user", label: "User", value: "" }, { id: "password", label: "Password", secret: true }] })
   readonly property var share: ({ title: "Share", accept: "Share", grants: true, toggles: [{ id: "again", label: "Again" }],
@@ -144,7 +144,7 @@ ShellRoot {
 
   // The compositor closes a window whose screen goes, as this does.
   function unplugged() {
-    open({ title: "Unlock", fields: [{ id: "p", label: "Passphrase", secret: true }] }, surface => {
+    open({ title: "Unlock", fields: [{ id: "p", label: "Password", secret: true }] }, surface => {
       press("o", "n")
       surface.contentItem.Window.window.close()
       check(!surface.visible && card.ask !== null, "its screen unplugged, the card's window is gone, and the question is not")
@@ -182,13 +182,22 @@ ShellRoot {
 
   function list() {
     open(share, surface => {
+      check(card.chosenId === "" && !surface.acceptButton.enabled && surface.cancelButton.activeFocus, "nothing of a list for an app is picked at first: there is Cancel alone")
+      input.keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
+      check(!surface.cancelButton.activeFocus && surface.cancelButton.selected && !surface.acceptButton.selected, "nor does its answer look picked from the switch")
+      press(Qt.Key_Down)
+      check(card.chosenId === "a" && surface.acceptButton.activeFocus, "the first is picked, and Return gives it")
       press(Qt.Key_Down, Qt.Key_Down, Qt.Key_Down, Qt.Key_Up)
       check(card.chosenId === "b", "the arrows go down the list, stop at its end, and come back")
+      press(Qt.Key_Left)
       input.mouseClick(surface.choices.itemAtIndex(2))
-      check(card.chosenId === "c", "a click chooses too")
+      check(card.chosenId === "c" && surface.acceptButton.activeFocus, "a click picks too, and goes to the answer from Cancel")
+      input.keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
       input.keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
       press(Qt.Key_Space)
       check(card.toggleStates[0] === true && heard.length === 0, "Tab reaches the switch, and Space turns it")
+      press(Qt.Key_Tab, Qt.Key_Tab, Qt.Key_Return)
+      check(heard.length === 1 && heard[0] === "", "Return gives what is picked")
       card.leave()
       waiter.when(() => card.surface === null, "the card goes", () => {
         check(card.ask === null, "the card goes, and nothing of the question stays")

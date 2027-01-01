@@ -13,8 +13,10 @@
 //   network-password   a network that connects by itself and lacks its password
 //   printing           a printer out of paper, a held job's password, while jobs are queued
 //   keyring-prompts    the keyring's, gpg's and ssh's questions, on the card
-//   file-chooser       the desktop portal: files to open and save, Set as Background, Inhibit
+//   file-chooser       the desktop portal: files to open and save, Set as wallpaper, Inhibit
+//   screen-sharing     the desktop portal's ScreenCast: who asks, what is shared, and its end
 //   camera-watch       which apps hold a camera, for the shell's privacy indicator
+//   sound-watch        PipeWire and WirePlumber, started again once systemd gave them up
 //
 // A duty that fails says why and starts again after a pause, longer each time
 // in a row; the others go on. nova-sessiond.service runs it.
@@ -40,8 +42,10 @@ mod kind;
 mod network;
 mod printing;
 mod prompt;
+mod screencast;
 mod share;
 mod sleep;
+mod sound;
 #[cfg(test)]
 mod testing;
 mod wallpaper;
@@ -57,7 +61,7 @@ static MEMORY: common::Emptied = common::Emptied;
 
 type Duty = fn(&Context) -> Result<(), String>;
 
-const DUTIES: [(&str, Duty); 12] = [
+const DUTIES: [(&str, Duty); 14] = [
     (idle::DUTY, idle::run),
     (sleep::DUTY, sleep::run),
     (clock::DUTY, clock::run),
@@ -69,7 +73,9 @@ const DUTIES: [(&str, Duty); 12] = [
     (printing::DUTY, printing::run),
     (keyring::DUTY, keyring::run),
     (filechooser::DUTY, filechooser::run),
+    (screencast::DUTY, screencast::run),
     (camera::DUTY, camera::run),
+    (sound::DUTY, sound::run),
 ];
 
 /// Runs a duty again after each failure: 2 s after the first in a row, up to

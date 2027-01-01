@@ -9,7 +9,7 @@
 
 // ---------------------------------------------------------------- the request
 
-var TITLES = { "open": "Open", "save": "Save", "folder": "Choose a Folder", "save-files": "Save Files" }
+var TITLES = { "open": "Open", "save": "Save", "folder": "Choose a folder", "save-files": "Save files" }
 var ACCEPTS = { "open": "Open", "save": "Save", "folder": "Choose", "save-files": "Save" }
 
 // The line of a pick as the window uses it, what it leaves out made plain;
@@ -126,7 +126,7 @@ function recent(remembered, places) {
 // Why a name will not do, in words: "" when it will.
 function nameProblem(name) {
   if (name === "") return "Type a name first."
-  if (name.indexOf("/") >= 0) return "A name can’t contain “/”."
+  if (name.indexOf("/") >= 0) return "A name cannot have “/” in it."
   return name === "." || name === ".." ? "“.” and “..” are not names a file can have." : ""
 }
 
@@ -144,7 +144,7 @@ function swapExtension(name, before, now) {
   return ext && was.length > 0 && name.length >= was[0].length ? name.slice(0, 1 - was[0].length) + ext[1] : name
 }
 
-// A name not taken: "New Folder", then "New Folder 2".
+// A name not taken: "New folder", then "New folder 2".
 function freeName(base, taken) {
   var name = base
   for (var n = 2; taken.indexOf(name) >= 0; n++) name = base + " " + n
@@ -266,9 +266,9 @@ function leadsAway(l, realHome, places) {
 //   { answer }                 give it
 //   { question, yes, answer }  ask first, and on yes give this one
 //   { refused }                say why not
-function linkCheck(said, paths, home, mode, places) {
+function linkCheck(said, paths, mode, places) {
   var f = said.split("\0")
-  if (f[paths.length + 1] !== "links") return { refused: "That is gone, or its name can’t be read. Choose something else." }
+  if (f[paths.length + 1] !== "links") return { refused: "That is gone, or its name cannot be read. Choose something else." }
   var away = []
   for (var i = paths.length + 2; i + 2 < f.length; i += 3) {
     var l = { link: f[i], base: f[i + 1], to: f[i + 2] }
@@ -283,10 +283,10 @@ function linkCheck(said, paths, home, mode, places) {
     // Where it leads by what is answered: the link may have been changed
     // between the two looks.
     var rest = paths[i].slice(through.link.length)
-    if (!f[i + 1].endsWith(rest)) return { refused: "Where a link chosen leads has changed. Choose it again." }
+    if (!f[i + 1].endsWith(rest)) return { refused: "That link leads somewhere else now. Choose it again." }
     var to = f[i + 1].slice(0, f[i + 1].length - rest.length) || "/"
     if (asked && (asked.link !== through.link || asked.to !== to))
-      return { refused: "More than one link that leads elsewhere is chosen. Choose through one at a time." }
+      return { refused: "Two or more of these are links to other places. Choose one of them at a time." }
     asked = { link: through.link, to: to }
   }
   if (!asked) return { answer: paths }
@@ -294,7 +294,7 @@ function linkCheck(said, paths, home, mode, places) {
   return {
     question: "“" + oneLine(baseName(asked.link), 48) + "” is a link to " + oneLine(tilde(asked.to, f[0]), 96) + ". "
       + (word === "Save" ? "Save there?" : word + " it?"),
-    yes: word === "Save" ? "Save There" : word,
+    yes: word === "Save" ? "Save there" : word,
     answer: answer
   }
 }
@@ -352,10 +352,9 @@ function shown(name) {
 
 // ---------------------------------------------------------------- how a file is shown
 
-var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-// "Today 14:02", "Yesterday 09:10", "12 Mar", "12 Mar 2025"; the time on the
-// bar clock's hours (<twentyFour>, by default 24): "Today 2:02 PM".
+// "Today 14:02", "Yesterday 09:10", "12 Mar", "12 Mar 2025" ("Mar 12, 2025"
+// where the month comes first); the time on the bar clock's hours
+// (<twentyFour>, by default 24): "Today 2:02 PM".
 function dateLabel(when, now, twentyFour) {
   var d = new Date(when)
   if (isNaN(d.getTime())) return ""
@@ -365,13 +364,12 @@ function dateLabel(when, now, twentyFour) {
   var clock = ClockFormat.timeOf(d, twentyFour !== false)
   if (days === 0) return "Today " + clock
   if (days === 1) return "Yesterday " + clock
-  var words = d.getDate() + " " + MONTHS[d.getMonth()]
-  return d.getFullYear() === n.getFullYear() ? words : words + " " + d.getFullYear()
+  return ClockFormat.dayOf(d, d.getFullYear() === n.getFullYear() ? "d MMM" : "d MMM yyyy")
 }
 
-// "812 B", "4 KB", "1.2 MB": thousands, as the rest of Nova.
+// "812 B", "4 kB", "1.2 MB": thousands, as the rest of Nova.
 function sizeLabel(bytes) {
-  var units = ["B", "KB", "MB", "GB", "TB"]
+  var units = ["B", "kB", "MB", "GB", "TB"]
   var n = bytes
   var i = 0
   for (; n >= 999.5 && i < units.length - 1; i++) n /= 1000

@@ -11,7 +11,7 @@ import "Privacy.js" as Model
 // - PipeWire's links that carry data from a microphone, a camera or a shared
 //   screen to an app's stream; only those and their ends are bound;
 // - nova-sessiond's $XDG_RUNTIME_DIR/nova/camera, for an app that opens a
-//   camera's device itself.
+//   camera's device itself, and its shares, for who was let share the screen.
 //
 // using: { camera, microphone, screen }, each a list of { key, name, icon, entry,
 // streams, muted }, one for each app.
@@ -43,12 +43,20 @@ QtObject {
 
   // The folder is Wake's, made as the shell starts.
   property var holders: []
-  onActiveChanged: if (!active) holders = []
+  // Those of the screen's that nova-sessiond can end.
+  property var shares: []
+  onActiveChanged: if (!active) holders = shares = []
 
   property WatchedFile cameraFile: WatchedFile {
     path: privacy.active && Wake.watching ? Wake.folder + "/camera" : ""
-    onLoaded: privacy.holders = Model.holders(text())
+    onLoaded: privacy.holders = Model.fromFile(text())
     onLoadFailed: privacy.holders = []
+  }
+
+  property WatchedFile sharesFile: WatchedFile {
+    path: privacy.active && Wake.watching ? Wake.folder + "/shares" : ""
+    onLoaded: privacy.shares = Model.fromFile(text())
+    onLoadFailed: privacy.shares = []
   }
 
   function snapshot(node) {
@@ -70,7 +78,7 @@ QtObject {
       nodes.push(snapshot(group.source), snapshot(group.target))
       links.push({ source: group.source.id, target: group.target.id, active: group.state === PwLinkState.Active })
     }
-    return Model.uses(nodes, links, holders)
+    return Model.uses(nodes, links, holders, shares)
   }
 
   readonly property var using: Model.named(found, entries)
@@ -88,7 +96,6 @@ QtObject {
   readonly property bool cameraInUse: using.camera.length > 0
   readonly property bool microphoneInUse: using.microphone.length > 0
   readonly property bool screenInUse: using.screen.length > 0
-  readonly property bool inUse: cameraInUse || microphoneInUse || screenInUse
   readonly property bool microphoneHeard: using.microphone.some(row => !row.muted)
   // Muted, or not there to say.
   readonly property bool defaultMicMuted: !defaultMic || !defaultMic.audio || defaultMic.audio.muted === true

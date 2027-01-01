@@ -60,9 +60,9 @@ ShellRoot {
       Section {
         id: grouped
         title: "TOUCHPAD"
-        Line { id: speed; label: "Speed"; Rectangle { width: 100; height: 20 } }
+        ListRow { id: speed; label: "Speed"; Rectangle { width: 100; height: 20 } }
         Toggle { id: natural; width: parent.width; label: "Natural scrolling" }
-        Line { id: hidden; visible: false; label: "Hidden" }
+        ListRow { id: hidden; visible: false; label: "Hidden" }
         Toggle { id: tap; width: parent.width; label: "Tap to click"; detail: "A light touch clicks" }
         footer: [
           Rectangle { id: add; anchors.right: parent.right; width: 80; height: 24 },
@@ -80,13 +80,13 @@ ShellRoot {
       Section {
         id: emptied
         title: "MY DEVICES"
-        Line { id: device; label: "Headphones" }
+        ListRow { id: device; label: "Headphones" }
         Caption { id: none; width: parent.width; visible: !device.visible; text: "No devices" }
       }
 
       Section {
         id: sliding
-        Line { label: "Delay until repeat"; LevelSlider { id: slider; width: 200; value: 0.5 } }
+        ListRow { label: "Delay until repeat"; LevelSlider { id: slider; width: 200; value: 0.5 } }
       }
 
       // A list with an icon in each row, as Printers' is, and a row whose
@@ -95,7 +95,7 @@ ShellRoot {
         id: listed
         Item { readonly property bool settingsRow: true; width: parent.width; height: 56 }
         Item { id: printer; readonly property bool settingsRow: true; property real textX: 40; property bool lit: false; property bool found: false; width: parent.width; height: 56 }
-        Line {
+        ListRow {
           id: byDefault
           label: "Default printer"
           Rectangle { visible: false; width: 120; height: 28 }
@@ -109,8 +109,8 @@ ShellRoot {
       id: narrow
       y: 1200
       width: 320
-      Line { id: scale; label: "Scale"; detail: "Looks like 2400 × 1500"; Rectangle { id: scales; width: 250; height: 28 } }
-      Line { id: rotation; label: "Rotation"; Rectangle { id: turns; width: 120; height: 28 } }
+      ListRow { id: scale; label: "Scale"; detail: "Looks like 2400 × 1500"; Rectangle { id: scales; width: 250; height: 28 } }
+      ListRow { id: rotation; label: "Rotation"; Rectangle { id: turns; width: 120; height: 28 } }
     }
   }
 
@@ -169,7 +169,7 @@ ShellRoot {
       "a row with an icon has its hairline start at its text")
     const wordsX = (row, words) => textIn(row, words).mapToItem(row, 0, 0).x
     check(speed.textX === wordsX(speed, "Speed") && tap.textX === wordsX(tap, "Tap to click") && speed.textX === Style.spacing.rowPaddingX,
-      "a Line and a Toggle say where their words start")
+      "a ListRow and a Toggle say where their words start")
     check(Math.abs(rightIn(byDefault, yes) - (byDefault.width - Style.spacing.rowPaddingX)) < 0.5,
       "of two controls that stand in for each other, the one shown stands at the right")
     device.visible = false

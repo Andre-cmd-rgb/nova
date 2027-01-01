@@ -2,8 +2,9 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "WelcomeModel.js" as WelcomeModel
 
-// Settings' Appearance: the theme and the background, the text, and how
+// Settings' Appearance: the theme and the wallpaper, the text, and how
 // windows look and move.
 Column {
   id: root
@@ -12,11 +13,6 @@ Column {
   property var run: null
 
   spacing: Style.space(22)
-
-  // "tokyo-night" as a title.
-  function titled(name) {
-    return String(name).split("-").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ")
-  }
 
   Section {
     title: "THEME"
@@ -29,7 +25,7 @@ Column {
           id: theme
           required property var modelData
           readonly property color ink: modelData.foreground || Commons.Color.foreground
-          name: root.titled(modelData.name)
+          name: WelcomeModel.title(modelData.name)
           named: true
           chosen: modelData.name === root.info.theme
           onPicked: root.run(["nova-theme", "set", modelData.name], { theme: modelData.name })
@@ -70,17 +66,17 @@ Column {
 
   Section {
     visible: (root.info.adaptive || "") !== "" || (root.info.accent || "") !== ""
-    Line {
+    ListRow {
       visible: (root.info.adaptive || "") !== ""
       label: "Light or dark"
-      detail: ({ auto: "As the background is", daylight: "Light by day, dark by night" })[root.info.adaptive] || ""
+      detail: ({ auto: "As the wallpaper is", daylight: "Light by day, dark by night" })[root.info.adaptive] || ""
       ButtonGroup {
-        options: [{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "daylight", label: "Day & Night" }]
+        options: [{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "daylight", label: "Day & night" }]
         value: root.info.adaptive || "auto"
         onChanged: value => root.run(["nova-theme", "adaptive", value], { adaptive: value })
       }
     }
-    Line {
+    ListRow {
       visible: (root.info.accent || "") !== ""
       label: "Accent"
       detail: swatches.named
@@ -101,7 +97,7 @@ Column {
 
   Section {
     title: "TEXT"
-    Line {
+    ListRow {
       label: "Font"
       Dropdown {
         options: root.info.fonts || []
@@ -109,7 +105,7 @@ Column {
         onChanged: value => root.run(["nova-font-set", value], { font: value })
       }
     }
-    Line {
+    ListRow {
       label: "Text size"
       detail: textSize.knobAt + " px"
       LevelSlider {

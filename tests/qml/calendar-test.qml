@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import "Commons/ClockFormat.js" as ClockFormat
 import "plugins/calendar/Ical.js" as Ical
 import "plugins/calendar/Model.js" as Model
 
@@ -156,11 +157,15 @@ ShellRoot {
     check(Model.repeatPreset(Model.parseRrule("FREQ=WEEKLY;BYDAY=TH"), local(2026, 10, 29)) === "weekly" && Model.repeatPreset(Model.parseRrule("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"), local(2026, 10, 29)) === "weekdays"
       && Model.repeatPreset(Model.parseRrule("FREQ=WEEKLY;WKST=SU"), local(2026, 10, 29)) === "weekly", "a rule as the choice it is, its day named or not")
     check(Model.repeatPreset(Model.parseRrule("FREQ=DAILY;COUNT=5"), 0) === "custom" && Model.repeatPreset(null, 0) === "none", "a rule the window did not make is custom")
-    check(Model.reminderOptions(false, -7200000).some(function (o) { return o.label === "120 Minutes Before" }), "a reminder the window did not make is offered as itself")
+    check(Model.reminderOptions(false, -7200000).some(function (o) { return o.label === "2 hours before" }), "a reminder the window did not make is offered as itself")
+    var written = function (time) { return ClockFormat.timeOf(time, false) }
+    check(Model.reminderOptions(true, -2 * 86400000 + 66600000, written).map(function (o) { return o.label }).join("; ")
+      === "None; On the day, 9:00 AM; The day before, 9:00 AM; 2 days before, 6:30 PM", "an all-day event's are told by the bar clock's hours")
 
     check(Model.parseClock("9") === 540 && Model.parseClock("930") === 570 && Model.parseClock("09.30") === 570 && Model.parseClock("21:30") === 1290, "times typed in")
     check(Model.parseClock("9:30 pm") === 1290 && Model.parseClock("12am") === 0 && isNaN(Model.parseClock("25:00")) && isNaN(Model.parseClock("13pm")), "with am and pm, and not past the day")
     check(Model.parseDate("2026-10-29") === local(2026, 10, 29) && Model.parseDate("29/10/2026") === local(2026, 10, 29) && isNaN(Model.parseDate("31/02/2026")), "days typed in, the day first")
+    check(Model.parseDate("10/29/2026", Qt.locale("en_US")) === local(2026, 10, 29) && Model.parseDate("29.10.2026", Qt.locale("en_US")) === local(2026, 10, 29), "or the month, where the region writes it so")
 
     // ---- editing
     var now = local(2026, 10, 28, 12)

@@ -3,6 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
+import "../../../Commons/ClockFormat.js" as ClockFormat
 
 // The clock card's month (MonthSheet.qml): always six weeks, so that the card
 // keeps its height, with the ISO week numbers at the left. The W over them
@@ -33,14 +34,14 @@ Row {
       width: Style.space(32)
       height: grid.headHeight
       radius: Style.cornerRadius
-      color: startPointer.containsMouse ? Style.hoverFillFor(grid.ink, Commons.Color.accent) : "transparent"
+      color: startPointer.containsMouse ? Style.hoverFillFor(grid.ink) : "transparent"
 
       Heading {
         anchors.fill: parent
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         text: "W"
-        color: startPointer.containsMouse ? Style.hoverStateColor(grid.ink, Commons.Color.accent) : Commons.Color.quieter(grid.ink, Commons.Color.popups.background, 0.53)
+        color: startPointer.containsMouse ? grid.ink : Commons.Color.quieter(grid.ink, Commons.Color.popups.background, 0.53)
       }
 
       MouseArea {
@@ -141,12 +142,13 @@ Row {
           width: Style.space(4)
           height: width
           radius: width / 2
-          color: Style.selectedStateColor(grid.ink, Commons.Color.accent)
+          color: grid.ink
         }
 
         Accessible.role: Accessible.Button
-        Accessible.name: grid.english.toString(Model.noonOf(key), "dddd, MMMM d") + (modelData.today ? ", today" : "") + (grid.panel.busy[key] === true ? ", busy" : "")
+        Accessible.name: ClockFormat.dayOf(Model.noonOf(key), "dddd d MMMM") + (modelData.today ? ", today" : "") + (grid.panel.busy[key] === true ? ", busy" : "")
         Accessible.selected: key === grid.panel.chosen
+        Accessible.focused: key === grid.panel.chosen
         Accessible.onPressAction: grid.panel.choose(key)
 
         TapHandler {

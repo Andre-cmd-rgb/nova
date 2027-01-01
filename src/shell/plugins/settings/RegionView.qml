@@ -4,7 +4,7 @@ import qs.Commons
 import qs.Ui
 import "RegionModel.js" as Model
 
-// Language & Region (`nova locale`): the language apps use, and the region
+// Language & region (`nova locale`): the language apps use, and the region
 // whose way of writing dates, numbers and money they take, in Nova's
 // session alone.
 Column {
@@ -49,7 +49,7 @@ Column {
 
   Section {
     title: "LANGUAGE"
-    Line {
+    ListRow {
       label: "Language for apps"
       detail: Model.named(root.language)
       Button {
@@ -67,7 +67,7 @@ Column {
 
   Section {
     title: "REGION"
-    Line {
+    ListRow {
       label: "Region"
       detail: Model.placeOf(root.region)
       Button {
@@ -79,7 +79,7 @@ Column {
     }
     Repeater {
       model: Model.known(root.regionLocale) ? Model.examples(root.regionLocale) : []
-      Line {
+      ListRow {
         id: way
         required property var modelData
         label: modelData.label
@@ -101,9 +101,9 @@ Column {
     parent: root.overlayParent
     anchors.fill: parent
     z: 100
-    title: "Language for Apps"
+    title: "Language for apps"
     choices: Model.choices(root.list, "language", root.nativeName)
-    emptyText: root.listRead ? "The languages could not be read." : "Reading the languages…"
+    emptyText: root.listRead ? "The languages could not be read. Open this page again." : "Loading the languages…"
     onPicked: value => root.pick("language", value)
   }
 
@@ -114,7 +114,7 @@ Column {
     z: 100
     title: "Region"
     choices: Model.choices(root.list, "region", root.nativeName)
-    emptyText: root.listRead ? "The regions could not be read." : "Reading the regions…"
+    emptyText: root.listRead ? "The regions could not be read. Open this page again." : "Loading the regions…"
     onPicked: value => root.pick("region", value)
   }
 }

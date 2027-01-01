@@ -109,6 +109,7 @@ optdepends=(
   'gvfs-smb: Windows shares in Nautilus'
   'loupe: pictures'
   'mpv: video and music'
+  'mpv-mpris: the media keys in mpv'
   'gnome-text-editor: text files'
   'plasma-integration: the theme in open KDE apps, where there is no Plasma'
   'papers: PDF files'

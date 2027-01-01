@@ -20,15 +20,15 @@ ShellRoot {
   readonly property var questions: kinds.concat(kinds.filter(kind => ["keyring", "printer", "share", "windows"].includes(kind.name))
     .map(kind => Object.assign({}, kind, { name: kind.name + "-200", large: true })))
   readonly property var kinds: [
-    { name: "administrator", from: "foot", title: "Authentication needed", accept: "Allow",
+    { name: "administrator", from: "foot", title: "Password needed", accept: "Allow",
       text: "“/usr/bin/pacman -S --needed krita” wants to run as root, with full control of this computer.",
       fields: [{ id: "answer", label: "Password for anna", secret: true }] },
-    { name: "wrong", says: "Asked through The systemd Project", title: "Authentication needed", accept: "Allow",
-      text: "Authentication is required to manage system services or other units.",
+    { name: "wrong", says: "Asked through The systemd Project", title: "Password needed", accept: "Allow",
+      text: "To manage system services or other units.",
       fields: [{ id: "answer", label: "Password for anna", secret: true }],
       wrong: "Wrong password", note: "The account is locked due to 3 failed logins." },
     { name: "drive", glyph: "drive", title: "“Backup” is encrypted", accept: "Unlock", typed: "correct horse",
-      fields: [{ id: "passphrase", label: "Passphrase", secret: true }] },
+      fields: [{ id: "passphrase", label: "Password", secret: true }] },
     { name: "keyring", glyph: "keyring", title: "Unlock Login Keyring", accept: "Unlock",
       text: "The password you use to log in to your computer no longer matches that of your login keyring.",
       fields: [{ id: "password", label: "Password", secret: true }],
@@ -36,17 +36,19 @@ ShellRoot {
     { name: "pair", glyph: "bluetooth", title: "Pair with “Pixel 8”", text: "Does “Pixel 8” show this code?", code: "482913", accept: "Pair" },
     { name: "printer", glyph: "printer", title: "Sign in to print", text: "“Office” asks who is printing.", accept: "Print",
       fields: [{ id: "user", label: "User name", value: "anna" }, { id: "password", label: "Password", secret: true }] },
-    { name: "share", glyph: "share", from: "Firefox", title: "Share Screen", text: "Choose what the app will see.", accept: "Share", grants: true, chosen: "window:93",
-      choices: [{ id: "screen:1", label: "Built-in display", detail: "2560 × 1600", glyph: "monitor", section: "Screens" },
-                { id: "screen:2", label: "Dell U2723QE", detail: "3840 × 2160", glyph: "monitor", section: "Screens" },
-                { id: "window:93", label: "Notes", detail: "foot", glyph: "window", section: "Windows" },
+    { name: "share", glyph: "share", from: "Firefox", title: "Share screen", text: "Choose what Firefox will see.", accept: "Share", grants: true, chosen: "window:93",
+      choices: [{ id: "screen:1", label: "Built-in display", detail: "2560 × 1600", glyph: "monitor", section: "Displays" },
+                { id: "screen:2", label: "Dell U2723QE", detail: "3840 × 2160", glyph: "monitor", section: "Displays" },
+                { id: "window:93", label: "Notes", detail: "foot", glyph: "window", section: "Windows", window: "5d2c" },
                 { id: "region", label: "Part of a screen", glyph: "region", section: "Other" }],
-      toggles: [{ id: "again", label: "Share it again without asking", value: false }] },
-    { name: "windows", glyph: "share", from: "Firefox", title: "Share Screen", text: "Choose what the app will see.", accept: "Share", grants: true, chosen: "w11",
-      choices: Array.from({ length: 12 }, (none, i) => ({ id: "w" + i, label: "Window " + i, detail: "foot", glyph: "window", section: "Windows" })),
-      toggles: [{ id: "again", label: "Share it again without asking", value: false }] },
-    { name: "background", glyph: "picture", title: "Set as Background", accept: "Set Background", grants: true,
-      text: "“Photos” asks to use a picture in ~/.var/app/org.example.Photos/" + "cache/".repeat(12) + "x as the background: “sea.jpg”." }
+      toggles: [{ id: "again", label: "Let Firefox share it again without asking", value: false }] },
+    { name: "share-at-first", glyph: "share", from: "Firefox", title: "Share screen", text: "Choose what Firefox will see.", accept: "Share", grants: true,
+      choices: [{ id: "screen:1", label: "Built-in display", detail: "2560 × 1600", glyph: "monitor", section: "Displays" }] },
+    { name: "windows", glyph: "share", from: "Firefox", title: "Share screen", text: "Choose what Firefox will see.", accept: "Share", grants: true, chosen: "w11",
+      choices: Array.from({ length: 12 }, (none, i) => ({ id: "w" + i, label: "Window " + i, detail: "foot", glyph: "window", section: "Windows", window: "5d2c" })),
+      toggles: [{ id: "again", label: "Let Firefox share it again without asking", value: false }] },
+    { name: "background", glyph: "picture", title: "Set as wallpaper", accept: "Set wallpaper", grants: true,
+      text: "“Photos” asks to use a picture in ~/.var/app/org.example.Photos/" + "cache/".repeat(12) + "x as your wallpaper: “sea.jpg”." }
   ]
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
@@ -106,6 +108,7 @@ ShellRoot {
     waiter.when(() => card.surface !== null && !card.held, question.name + " is asked", () => {
       if (question.typed) card.surface.fields.itemAt(0).input.text = question.typed
       if (question.wrong) card.refuse(question.wrong)
+      if (question.chosen) card.pick(question.chosen)
       waiter.stays(() => card.surface.keys.parent.height < card.surface.height, question.name + " fits the screen", () => {
         const missing = cut(card.surface.contentItem)
         check(missing.length === 0, question.name + ": nothing on it is cut off" + missing.map(text => ": " + text).join(""))

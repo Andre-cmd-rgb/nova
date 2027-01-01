@@ -169,7 +169,7 @@ Item {
     contentHeight: bare ? Style.space(140) : look.rowHeight * 8 + look.rowGap * 7 + (history.entries.length > 8 ? look.rowGap + look.peek : 0)
     empty: rows.count === 0
     emptyGlyph: "\u{F014C}"
-    emptyText: bare ? "What you copy shows up here" : "No matches for “" + clipboard.query + "”"
+    emptyText: bare ? "What you copy shows up here" : "No results for “" + clipboard.query + "”"
 
     onSearched: text => clipboard.search(text)
     onDismissed: clipboard.close()
@@ -205,6 +205,8 @@ Item {
       width: Math.min(Style.space(360), parent.width / 2)
       height: parent.height
       model: rows
+      // As the menu's list (MenuWindow.qml).
+      currentIndex: -1
       clip: true
       spacing: picker.look.rowGap
       boundsBehavior: Flickable.StopAtBounds
@@ -271,7 +273,7 @@ Item {
         id: keys
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: picker.look.lineGap }
         textFormat: Text.PlainText
-        text: "Return pastes · Shift + Return copies\nAlt + Return opens · Delete removes"
+        text: "Return pastes · Shift+Return copies\nAlt+Return opens · Delete removes"
         color: picker.look.quiet
         font.family: picker.look.font
         font.pixelSize: Style.font.bodySmall

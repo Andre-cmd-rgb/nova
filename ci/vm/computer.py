@@ -38,7 +38,7 @@ CODE = re.compile(r"\b(Type|Reference|Syntax|Range)Error\b|Binding loop|Unable t
 # What Hyprland says at every start: it first tries to run inside another
 # desktop, there is no graphics card here (vm.py), and nothing is plugged into
 # the second screen's socket. A runner at work on something else is slow.
-HYPRLAND_NOISE = re.compile(r"Wayland backend cannot start|backend \(wayland\) could not start|Implementation wayland failed|eglInitialize errored|get the gamma_size prop|getCurrentCRTC: No CRTC 0|when a page-flip is awaiting|Cannot commit a disconnected output|your system is too slow")
+HYPRLAND_NOISE = re.compile(r"Wayland backend cannot start|backend \(wayland\) could not start|Implementation wayland failed|eglInitialize errored|get the gamma_size prop|getCurrentCRTC: No CRTC 0|when a page-flip is awaiting|Cannot commit a disconnected output|your system is too slow|no ctm prop support")
 
 # What does not hold yet, and whose it is to mend: told, but no failure. A line
 # goes when its area has landed.
@@ -122,7 +122,8 @@ class Computer(VM):
     def press(self, what, pause=0.05):
         """Nova's key for something, by what Super+K calls it."""
         if what not in self.keys:
-            for bind in json.loads(self.me("hyprctl -j binds")):
+            # A laptop's own keys last: this keyboard has none of them.
+            for bind in sorted(json.loads(self.me("hyprctl -j binds")), key=lambda bind: bind["key"].startswith("XF86")):
                 mods = [name for bit, name in ((64, "super"), (4, "ctrl"), (8, "alt"), (1, "shift")) if bind["modmask"] & bit]
                 self.keys.setdefault(bind["description"], "+".join(mods + [bind["key"].lower()]))
         if what not in self.keys:
@@ -278,11 +279,11 @@ class Computer(VM):
         return [line for line in self.run(f"journalctl -b --no-pager -o short-precise {after} {options}", check=False).splitlines()
                 if not NOISE.search(line) and not line.startswith("-- ")]
 
-    def well(self, when):
-        """Nothing failed, and the shell and Hyprland have nothing to complain of."""
+    def well(self, when, besides="^$"):
+        """Nothing failed, and the shell and Hyprland have nothing to complain of. besides: what may have crashed."""
         self.check(f"{when}: no failed units", self.run("systemctl --failed --no-legend --plain", check=False))
         self.check(f"{when}: none of the person's units failed", self.me("systemctl --user --failed --no-legend --plain", check=False))
-        self.check(f"{when}: nothing crashed", self.run("coredumpctl list --no-legend --no-pager 2>/dev/null", check=False))
+        self.check(f"{when}: nothing crashed", self.run(f"coredumpctl list --no-legend --no-pager 2>/dev/null | grep -vE {shlex.quote(besides)}", check=False))
         shell = self.journal("-t nova-shell -p warning")
         self.text(f"shell-{when}.txt".replace(" ", "-"), "\n".join(shell))
         self.check(f"{when}: no errors from the shell", "\n".join(self.journal("-t nova-shell -p err") + [line for line in shell if CODE.search(line)]))
@@ -377,8 +378,11 @@ class Computer(VM):
 
 # Kept of every test, to read why something did not hold.
 LAST_WORDS = {
-    "journal": "journalctl --no-pager -o short-precise -n 8000",
-    "crashes": "coredumpctl info --no-pager 2>/dev/null",
+    "journal": "journalctl --no-pager -o short-precise -n 40000",
+    "crashes": "coredumpctl list --json=short 2>/dev/null | jq -r '.[].pid' | sort -u | tail -n 30 | xargs -rn 1 coredumpctl info --no-pager 2>/dev/null",
+    "install": "cat /var/log/nova-install.log",
+    "pacman": "tail -n 4000 /var/log/pacman.log",
+    "boot": "cat /boot/limine.conf; ls -lR /boot; ls /usr/lib/modules /etc/mkinitcpio.d /etc/pacman.d/hooks",
     "processes": "ps axfo user,pid,stat,args; loginctl; systemctl --failed --no-pager",
     "hyprland": "tail -n +1 /run/user/*/hypr/*/hyprland.log",
     "quickshell": "tail -n +1 /run/user/*/quickshell/by-id/*/log.log",

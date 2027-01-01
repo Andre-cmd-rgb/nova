@@ -5,7 +5,7 @@ import Quickshell.Io
 import "plugins/settings" as Settings
 import "plugins/settings/ShortcutsModel.js" as Model
 
-// Settings' Keyboard Shortcuts against a stub of nova-shortcuts: the list and
+// Settings' Keyboard shortcuts against a stub of nova-shortcuts: the list and
 // the search in it, keys recorded as Hyprland writes them, a clash named before
 // anything changes and the keys taken over, a refusal said on its row, and the
 // switch and the ways back to the defaults.
@@ -46,7 +46,7 @@ ShellRoot {
   }
 
   function restoreAll() {
-    return all(page, item => item.text === "Restore All Defaults" && typeof item.clicked === "function")[0]
+    return all(page, item => item.text === "Restore all defaults" && typeof item.clicked === "function")[0]
   }
 
   function all(item, test) {
@@ -59,7 +59,7 @@ ShellRoot {
     return found
   }
 
-  // The row (a Line) of the shortcut named <label>.
+  // The row (a ListRow) of the shortcut named <label>.
   function row(label) {
     return all(page, item => item.label === label && item.detail !== undefined)[0]
   }
@@ -73,7 +73,7 @@ ShellRoot {
     return all(line, item => typeof item.toggled === "function" && item.checked !== undefined)[0]
   }
   function restoreOf(line) {
-    return all(line, item => item.tooltipText === "Restore Default")[0]
+    return all(line, item => item.tooltipText === "Restore default")[0]
   }
 
   // A key press as Qt gives it.
@@ -140,12 +140,12 @@ ShellRoot {
       same(all(page, item => item.title !== undefined && item.visible && typeof item.title === "string" && item.title !== "").map(s => s.title),
         ["WINDOWS", "APPS", "SYSTEM", "YOUR OWN"], "each a section of Settings, and the user's own keys last")
       same(capsOf(row("Close window")), ["Super", "Q"], "a shortcut's keys as key caps")
-      same(row("Close window").detail, "Default: Super + W", "one changed says the keys it comes with")
+      same(row("Close window").detail, "Default: Super+W", "one changed says the keys it comes with")
       check(capsOf(row("Browser")).length === 3 && all(row("Browser"), item => item.faded === true).length === 3, "the keys of one turned off are dimmed")
       same(row("Float or tile window").detail, "", "one as Nova has it says nothing")
-      same(row("Editor").detail, "Hyprland has not taken these keys", "one whose keys Hyprland did not take says so")
+      same(row("Editor").detail, "Hyprland did not take these keys. Choose others.", "one whose keys Hyprland did not take says so")
       same([restoreOf(row("Close window")).enabled, restoreOf(row("Browser")).enabled, restoreOf(row("Terminal")).enabled],
-        [true, true, false], "Restore Default only where it is not as Nova has it")
+        [true, true, false], "Restore default only where it is not as Nova has it")
       same([switchOf(row("Close window")).checked, switchOf(row("Browser")).checked], [true, false], "the switch shows whether it is on")
       same(capsOf(row("SSH")), ["Super", "Shift", "R"], "the user's own keys are listed")
       same(row("SSH").detail, "In your Hyprland config", "as the config's")
@@ -160,7 +160,7 @@ ShellRoot {
       same(found("super+q"), ["Close window"], "by its keys")
       same(found("apps"), ["Terminal", "Browser", "Editor"], "by its section")
       same(found("ssh"), ["SSH"], "and so are the user's own")
-      same([found("zzz"), all(page, item => item.text === "No shortcuts found")[0].visible], [[], true], "nothing found says so")
+      same([found("zzz"), all(page, item => item.text === "No results")[0].visible], [[], true], "nothing found says so")
       search.text = ""
 
       // Recording: a modifier alone is waited on, then the key is sent.
@@ -187,7 +187,7 @@ ShellRoot {
       same([line.detail, capsOf(line), ran().length], ["", ["Super", "T"], 1], "Cancel leaves both as they were")
       page.record("float-or-tile")
       press(0x52, meta | shift, 27)
-      same([line.detail, ran().length], ["Super + Shift + R is already used for “SSH” in your config.", 1], "the user's own keys are theirs")
+      same([line.detail, ran().length], ["Super+Shift+R is already used for “SSH” in your config.", 1], "the user's own keys are theirs")
       // K's key with the Greek layout on, a Kappa there.
       page.record("float-or-tile")
       press(0x39a, meta, 45)
@@ -196,7 +196,7 @@ ShellRoot {
     until(() => ran().length === 3, "Replace runs"),
     () => {
       same(ran().slice(1), ["off search-shortcuts", "set float-or-tile SUPER + K"], "Replace takes the keys from the other, and gives them")
-      write(refuseFile, "nova-shortcuts: Super + Comma is already used for “Terminal”.\n", () => page.change("float-or-tile", [["set", "float-or-tile", "SUPER + code:59"]]))
+      write(refuseFile, "nova-shortcuts: Super+Comma is already used for “Terminal”.\n", () => page.change("float-or-tile", [["set", "float-or-tile", "SUPER + code:59"]]))
     },
     until(() => page.clash !== null, "a clash only the command knows comes back"),
     () => {
@@ -221,19 +221,19 @@ ShellRoot {
       same(ran()[1], "reset browser", "turning it on again puts it back on its keys")
       restoreOf(row("Close window")).clicked()
     },
-    until(() => ran().length === 3, "Restore Default runs"),
+    until(() => ran().length === 3, "Restore default runs"),
     () => {
-      same(ran()[2], "reset close-window", "Restore Default")
+      same(ran()[2], "reset close-window", "Restore default")
       write(refuseFile, "nova-shortcuts: could not write /home/test/.config/nova/hypr/shortcuts.lua: Permission denied\n", () => {
         restoreAll().clicked()
       })
     },
-    until(() => ran().length === 4 && !!page.refusals[""], "Restore All Defaults runs"),
+    until(() => ran().length === 4 && !!page.refusals[""], "Restore all defaults runs"),
     () => {
-      same(ran()[3], "reset --all", "Restore All Defaults")
+      same(ran()[3], "reset --all", "Restore all defaults")
       check(all(page, item => item.text === "Could not write /home/test/.config/nova/hypr/shortcuts.lua: Permission denied." && item.visible === true).length === 1,
         "its refusal is said under the title")
-      check(restoreAll().enabled, "Restore All Defaults is there while anything is to restore")
+      check(restoreAll().enabled, "Restore all defaults is there while anything is to restore")
       same([Model.restorable({ shortcuts: [{ state: "default" }], changes: false, problem: "" }),
         Model.restorable({ shortcuts: [{ state: "default" }], changes: true, problem: "" }),
         Model.restorable({ shortcuts: [], changes: false, problem: "has a mistake in it" }),

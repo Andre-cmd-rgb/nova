@@ -16,7 +16,7 @@ setup() {
       fi
       if [[ -n ${DEPENDENCY_ERROR:-} ]]; then echo "$DEPENDENCY_ERROR" >&2; exit 1; fi ;;
   esac'
-  stub nova-as-root 'if [[ -n ${REMOVE_ERROR:-} ]]; then echo "$REMOVE_ERROR" >&2; exit 1; fi'
+  stub nova-as-root 'if [[ -n ${REMOVE_ERROR:-} ]]; then echo "$REMOVE_ERROR" >&2; exit "${REMOVE_CODE:-1}"; fi'
   stub nova-notification-send ':'
   stub update-desktop-database ':'
   stub flatpak 'case $1 in
@@ -47,22 +47,28 @@ stub() {
   [ "$status" -eq 1 ]
   DEPENDENCY_ERROR="error: removing editor breaks dependency 'editor' required by nova" run "$remove" editor
   [ "$status" -eq 1 ]
-  [[ $(cat "$CALLS") == *'required by nova'* ]]
+  [[ $(cat "$CALLS") == *'Needed by nova.'* ]]
   fails grep -qE '^nova-as-root ' "$CALLS"
 }
 
 @test "another app needing a package refuses removal and explains why" {
-  DEPENDENCY_ERROR="removing editor breaks dependency 'editor<3' required by another-app" run "$remove" editor
+  DEPENDENCY_ERROR=$'error: failed to prepare transaction (could not satisfy dependencies)\n:: removing editor breaks dependency \'editor<3\' required by another-app\n:: removing editor breaks dependency \'editor\' required by a-third' run "$remove" editor
   [ "$status" -eq 1 ]
-  [[ $(cat "$CALLS") == *"Could not remove editor removing editor breaks dependency 'editor&lt;3' required by another-app"* ]]
+  [[ $(cat "$CALLS") == *'Could not remove editor Needed by a-third, another-app. Remove that first.'* ]]
   fails grep -qE '^nova-as-root ' "$CALLS"
 }
 
-@test "polkit cancellation or a transaction failure is reported" {
-  REMOVE_ERROR='Authentication dismissed' run "$remove" editor 'My Editor'
+@test "what pacman stopped at is reported, and a password not accepted; closing its question is not" {
+  REMOVE_ERROR='error: <failed>' run "$remove" editor 'My Editor'
   [ "$status" -eq 1 ]
-  [[ $(cat "$CALLS") == *'Could not remove My Editor Authentication dismissed'* ]]
-  [[ $(cat "$CALLS") != *'nova-notification-send Removed '* ]]
+  [[ $(cat "$CALLS") == *'Could not remove My Editor error: &lt;failed>'* ]]
+  REMOVE_ERROR='Error executing command as another user: Not authorized' REMOVE_CODE=127 run "$remove" editor 'My Editor'
+  [ "$status" -eq 1 ]
+  [[ $(cat "$CALLS") == *'Could not remove My Editor The password was not accepted. Try again.'* ]]
+  rm "$CALLS"
+  REMOVE_ERROR='Error executing command as another user: Request dismissed' REMOVE_CODE=126 run "$remove" editor 'My Editor'
+  [ "$status" -eq 1 ]
+  fails grep -q '^nova-notification-send ' "$CALLS"
 }
 
 @test "user and system flatpaks use their own scope without nova-as-root" {
@@ -84,7 +90,7 @@ stub() {
   OWNER='' run "$remove" editor
   [ "$status" -eq 1 ]
   [ -f "$XDG_DATA_DIRS/applications/editor.desktop" ]
-  [[ $(cat "$CALLS") == *'No package owns'* ]]
+  [[ $(cat "$CALLS") == *'It did not come from a repository'* ]]
 }
 
 @test "an entry in a folder, as Wine's are, is removed" {

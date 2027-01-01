@@ -1,8 +1,9 @@
--- Keys pressed right after one that opens a window of the shell's to type in:
--- the menu, the clipboard, the emojis. That window has the keyboard once it is
--- on screen, and until then a key would go to the app below. So they are kept
--- here from the key on, and pressed again in its field when the shell says the
--- field has the keyboard (SearchHeader.qml, ImagePicker.qml).
+-- Keys pressed right after one that opens a window of the shell's that takes
+-- them: the menu, the clipboard, the emojis, a panel of the bar. That window has
+-- the keyboard once it is on screen, and until then a key would go to the app
+-- below. So they are kept here from the key on, and pressed again in the window
+-- when the shell says it has the keyboard (SearchHeader.qml, ImagePicker.qml,
+-- PanelSurface.qml).
 
 local SUBMAP = "nova:typing"
 -- The longest they are kept, in ms, should the window not come.
@@ -85,4 +86,9 @@ end
 -- For the shell, once the field has the keyboard.
 function nova.give_keys()
   if kept and on_screen(kept.namespace) then let_go() end
+end
+
+-- For the shell, where the key opened no such window (ShellKeys.qml).
+function nova.drop_keys()
+  if kept then let_go() end
 end

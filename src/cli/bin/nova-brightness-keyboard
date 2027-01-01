@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Step the keyboard backlight up, down or round, or turn it off and back on
+# nova:summary=Make the keyboard's light brighter or dimmer, or turn it off and back on
 # nova:args=[--no-osd] <up|down|cycle|off|restore|device>
 
 # The keys are the shell's (nova.keys), which asks this for the device; up,
@@ -16,7 +16,7 @@ if [[ ${1:-} == --no-osd ]]; then
 fi
 what=${1:-up}
 if [[ ! $what =~ ^(up|down|cycle|off|restore|device)$ ]]; then
-  echo "Usage: nova-brightness-keyboard [--no-osd] <up|down|cycle|off|restore|device>" >&2
+  echo "Usage: nova brightness keyboard [--no-osd] <up|down|cycle|off|restore|device>" >&2
   exit 2
 fi
 

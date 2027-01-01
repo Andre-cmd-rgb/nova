@@ -45,6 +45,7 @@ nova.window("org\\.quickshell", { float = true, center = true })
 nova.window({ class = "org\\.quickshell", title = "Welcome to Nova" }, { pin = true })
 
 -- Small tools and viewers, in the middle at 876x600, or most of a small screen.
+-- Not what shows documents: a PDF is read beside the notes taken of it.
 nova.window({ tag = "floating-window" }, {
   float = true,
   center = true,
@@ -52,8 +53,8 @@ nova.window({ tag = "floating-window" }, {
 })
 for _, class in ipairs({
   "org\\.nova\\.(btop|terminal|bash)", "org\\.codeberg\\.dnkl\\.foot", "TUI\\.float",
-  "imv|mpv|org\\.gnome\\.(Loupe|Evince|Papers|FileRoller|font-viewer|Characters|baobab|DiskUtility)",
-  "org\\.kde\\.(gwenview|okular|ark|haruna|kcharselect|partitionmanager)",
+  "imv|mpv|org\\.gnome\\.(Loupe|FileRoller|font-viewer|Characters|baobab|DiskUtility)",
+  "org\\.kde\\.(gwenview|ark|haruna|kcharselect|partitionmanager)",
   "(org\\.pulseaudio\\.)?pavucontrol|nm-connection-editor|\\.?blueman-manager(-wrapped)?|system-config-printer",
   -- Every window of a portal is a dialog: a file, a screen to share, a permission.
   "xdg-desktop-portal-(gtk|gnome|kde)|org\\.freedesktop\\.impl\\.portal\\.desktop\\.kde",
@@ -64,6 +65,8 @@ nova.window({
   class = "(sublime_text|DesktopEditors|org\\.gnome\\.Nautilus|org\\.kde\\..*)",
   title = "(Open.*Files?|Open [Ff]older.*|Save.*Files?|Save.*As|Save|All Files|.*wants to (open|save).*|[Cc]hoose.*)",
 }, { tag = "+floating-window" })
+-- LibreOffice's file dialogs are its own, and ask for a size that covers the bar.
+nova.window({ class = "(soffice|libreoffice-.*)", title = "(Open|Save As|Save a Copy|Export|Insert Image)" }, { tag = "+floating-window" })
 
 -- Dialogs that size themselves. soffice is LibreOffice's before there is a
 -- document: which columns a table in a text file has.
@@ -114,10 +117,13 @@ nova.window({ tag = "noidle" }, { idle_inhibit = "always" })
 
 -- ----------------------------------------------------------------- layers
 
--- The bar, the menus and the region picker show at once. Panels, toasts and
--- the volume display move themselves.
+-- The menus and the region picker show at once. Panels, toasts and the volume
+-- display move themselves. The bar fades, as a window takes the full screen.
 hl.layer_rule({
-  match = { namespace = "(nova-(bar|bar-shade|menu|image-picker|emojis|clipboard|keyboard-panel|notifications|osd|capture|capture-corner)|selection)" },
+  match = { namespace = "(nova-(bar-shade|menu|image-picker|emojis|clipboard|keyboard-panel|notifications|osd|capture|capture-corner)|selection)" },
   no_anim = true,
   animation = "none",
 })
+-- A question asked while the screen is shared (plugins/prompts): who watches
+-- sees black until it is answered, not what is asked or typed.
+hl.layer_rule({ match = { namespace = "nova-(prompts|polkit)-unseen" }, no_screen_share = true })

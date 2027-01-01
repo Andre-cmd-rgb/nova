@@ -168,6 +168,7 @@ PageScroll {
               text: "from"
             }
             ButtonGroup {
+              name: "From"
               options: page.choices
               value: page.source ? page.source.kind : ""
               onChanged: value => page.picked = value

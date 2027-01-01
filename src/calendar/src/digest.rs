@@ -1,8 +1,10 @@
 //! SHA-256 (Google's PKCE challenge, and a name for an item whose UID cannot
-//! be one), base64, and randomness from the kernel.
+//! be one), base64url, and randomness from the kernel.
 
 use std::fs::File;
 use std::io::Read;
+
+use nova_sd::base64;
 
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
@@ -75,29 +77,9 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-pub fn base64(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
-        for i in 0..4 {
-            out.push(if i <= chunk.len() {
-                ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char
-            } else {
-                '='
-            });
-        }
-    }
-    out
-}
-
 /// base64url without its padding (RFC 7636's).
 pub fn b64url(bytes: &[u8]) -> String {
-    base64(bytes)
+    base64::encode(bytes)
         .trim_end_matches('=')
         .replace('+', "-")
         .replace('/', "_")
@@ -105,24 +87,7 @@ pub fn b64url(bytes: &[u8]) -> String {
 
 /// base64url, its padding optional; none for what is not.
 pub fn unb64url(text: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(text.len() / 4 * 3);
-    let (mut n, mut bits) = (0u32, 0);
-    for c in text.trim_end_matches('=').bytes() {
-        let c = match c {
-            b'-' => b'+',
-            b'_' => b'/',
-            c => c,
-        };
-        let v = ALPHABET.iter().position(|a| *a == c)? as u32;
-        n = n << 6 | v;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((n >> bits) as u8);
-            n &= (1 << bits) - 1;
-        }
-    }
-    (bits < 6).then_some(out)
+    base64::decode(&text.replace('-', "+").replace('_', "/"))
 }
 
 /// <n> bytes from the kernel's random pool.
@@ -166,8 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn base64s() {
-        assert_eq!(base64(b"alice:pw"), "YWxpY2U6cHc=");
+    fn base64urls() {
         assert_eq!(b64url(&[0xfb, 0xff]), "-_8");
         assert_eq!(unb64url("-_8").unwrap(), vec![0xfb, 0xff]);
         assert_eq!(
@@ -175,6 +139,5 @@ mod tests {
             b"{\"email\": \"a@b.c\"}"
         );
         assert!(unb64url("a").is_none());
-        assert_eq!(base64(b"fo"), "Zm8=");
     }
 }

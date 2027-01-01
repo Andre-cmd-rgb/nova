@@ -5,7 +5,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "Fingerprints.js" as Fingerprints
 
-// The fingers that open the lock screen, in Settings' Lock Screen. What else
+// The fingers that open the lock screen, in Settings' Lock screen. What else
 // they open is the system's to say: CachyOS lets them into sudo on a computer
 // with a reader.
 Section {
@@ -51,14 +51,14 @@ Section {
   Process {
     id: remover
     onExited: code => {
-      if (code !== 0) root.error = "The fingerprint could not be removed."
+      if (code !== 0) root.error = "The fingerprint could not be removed. Try again."
       root.read()
     }
   }
 
   Repeater {
     model: root.enrolled
-    Line {
+    ListRow {
       id: row
       required property string modelData
       label: Fingerprints.label(modelData)
@@ -72,12 +72,12 @@ Section {
       }
     }
   }
-  Line {
+  ListRow {
     label: root.enrolled.length > 0 ? "Another finger" : "Unlock with your fingerprint"
     detail: root.enrolled.length > 0 ? "" : root.sudo ? "The lock screen and sudo: installing still asks for the password"
       : "The lock screen alone: installing and sudo still ask for the password"
     Button {
-      text: root.enrolled.length > 0 ? "Add…" : "Set Up…"
+      text: root.enrolled.length > 0 ? "Add…" : "Set up…"
       bordered: true
       tabStop: true
       enabled: root.stages >= 0 && enrollment.available.length > 0
@@ -85,7 +85,7 @@ Section {
       onClicked: enrollment.open()
     }
   }
-  footer: Failure { text: root.error || (root.silent ? "The fingerprint reader does not answer." : "") }
+  footer: Failure { text: root.error || (root.silent ? "The fingerprint reader does not answer. Restart the computer to wake it." : "") }
 
   FingerprintSheet {
     id: enrollment

@@ -25,14 +25,14 @@ ShellRoot {
       ["", "󰁺", "󰁹", true])
 
     // As nova-battery-info --shell prints them.
-    const facts = Model.fields("percentage\t62%\nstate\tdischarging\nrate\t8.4W\nsize\t46.2Wh\ntime\t3h 52m\ncycles\t212\n")
+    const facts = Model.fields("percentage\t62%\nstate\tdischarging\nrate\t8.4 W\nsize\t46.2 Wh\ntime\t3h 52m\ncycles\t212\n")
     check("the figures on battery", Model.figures(facts, "spending"),
-      [["Time left", "3h 52m"], ["Using", "8.4W"], ["Battery size", "46.2Wh"], ["Charge cycles", "212"]])
+      [["Time left", "3h 52m"], ["Using", "8.4 W"], ["Battery size", "46.2 Wh"], ["Charge cycles", "212"]])
     check("plugged in, the time left is no time to full, nor its power a charge's", Model.figures(facts, "charging").slice(0, 2),
-      [["Time to full", "Not known yet"], ["Battery size", "46.2Wh"]])
+      [["Time to full", "Not known yet"], ["Battery size", "46.2 Wh"]])
     check("nor the other way", Model.figures(Object.assign({}, facts, { state: "charging" }), "spending")[0], ["Time left", "Not known yet"])
     check("full, no time and no power; and no power where the battery does not say it",
-      [Model.figures(facts, "full").length, Model.figures(Object.assign({}, facts, { rate: "0W" }), "spending").map(pair => pair[0])],
+      [Model.figures(facts, "full").length, Model.figures(Object.assign({}, facts, { rate: "0 W" }), "spending").map(pair => pair[0])],
       [2, ["Time left", "Battery size", "Charge cycles"]])
 
     const limit = told => Model.limit(JSON.stringify(told))

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Toggle window gaps between none and the default
+# nova:summary=Turn the gaps between windows on or off
 
 set -euo pipefail
 

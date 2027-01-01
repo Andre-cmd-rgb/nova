@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Enable, disable, toggle, or recover the internal laptop display
+# nova:summary=Turn the laptop's own display on or off
 # nova:args=<on|off|toggle|recover>
 
 set -euo pipefail
@@ -18,7 +18,7 @@ wake() { hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })' >/dev/null; }
 panel_on() {
   if [[ -f $rule ]]; then
     nova-hyprland-toggle internal-monitor-disable off
-    say "Laptop display enabled"
+    say "Laptop display on"
   fi
   wake
 }
@@ -26,14 +26,14 @@ panel_on() {
 panel_off() {
   local panel
   panel=$(nova-hyprland-monitor-laptop)
-  [[ -n $panel ]] || refuse "No laptop display found"
-  nova-hyprland-monitor-external-active || refuse "Can't disable the only active display"
+  [[ -n $panel ]] || refuse "This computer has no display of its own"
+  nova-hyprland-monitor-external-active || refuse "The laptop's display stays on: no other is"
   # Mirrored, it has to stay on.
   [[ ! -f $rule && ! -f $toggles/internal-monitor-mirror.lua ]] || return 0
   mkdir -p "$toggles"
   printf 'hl.monitor({ output = "%s", disabled = true })\n' "$panel" >"$rule"
   hyprctl reload >/dev/null
-  say "Laptop display disabled"
+  say "Laptop display off"
 }
 
 case ${1:-} in

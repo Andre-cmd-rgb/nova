@@ -182,7 +182,7 @@ BarWidgetService {
 
   // ------------------------------------------------------- the time zone
 
-  // Settings → Date & Time can have the computer's time zone follow where it
+  // Settings → Date & time can have the computer's time zone follow where it
   // is: the place set, whose zone counts at once, else the internet
   // address's. That one is a guess which a VPN moves, so it counts once two
   // rounds in a row agree, or at once as the setting is turned on.

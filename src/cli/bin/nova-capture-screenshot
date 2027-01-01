@@ -26,7 +26,7 @@ case ${1-} in
     set -- --take "$still" ''
     ;;
   --take) ;;
-  *) echo "Usage: nova-capture-screenshot [screen]" >&2; exit 2 ;;
+  *) echo "Usage: nova capture screenshot [screen]" >&2; exit 2 ;;
 esac
 
 run=${XDG_RUNTIME_DIR:?}/nova
@@ -39,7 +39,7 @@ own=$(mktemp -d "$run/capture.XXXXXX")
 name="Screenshot $(date '+%Y-%m-%d %H.%M.%S').png"
 if ! nova-capture-cut "$2" "$own/$name" "${@:3}"; then
   rm -rf -- "$own"
-  say "The screenshot was not taken" "The screen could not be read. Try again; if it goes on, log out and in."
+  say "The screenshot was not taken" "The screen could not be read. Try again. If that does not help, log out and back in."
   exit 1
 fi
 cp -- "$own/$name" "$own/shown.png"
@@ -50,7 +50,7 @@ dir=$(nova-user-dir PICTURES)/Screenshots
 mkdir -p -- "$dir" 2>/dev/null || true
 if ! file=$(nova-user-dir --publish "$own/$name" "$dir" "$name"); then
   say "The screenshot could not be saved in $dir" \
-    "It is $($copied && echo 'on the clipboard, and ')in $own until you log out. See that there is room on the disk." \
+    "It is $($copied && echo 'on the clipboard, and ')in $own until you log out. Free some space on the disk, then move it from there." \
     --exec nova-capture-reveal "$own/$name"
   exit 1
 fi

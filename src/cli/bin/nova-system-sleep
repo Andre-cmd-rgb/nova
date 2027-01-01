@@ -1,28 +1,75 @@
 #!/bin/bash
 
 # nova:summary=Lock the screen and sleep, unless a program holds sleep off
-# nova:args=[hibernate]
+# nova:args=[hibernate | unused]
+
+# unused: nobody is there (the lock screen, dark, on battery). Then anything at
+# work keeps the computer awake; standard output says what, and no notice comes up.
 
 set -euo pipefail
 
 case "$#:${1:-}" in
   0:) verb="sleep" ;;
   1:hibernate) verb="hibernate" ;;
-  *) echo "Usage: nova system sleep [hibernate]" >&2; exit 2 ;;
+  1:unused) verb="unused" ;;
+  *) echo "Usage: nova system sleep [hibernate | unused]" >&2; exit 2 ;;
 esac
+
+inhibitors() { # jq's test of one: what, who, why, mode, uid
+  timeout 5 busctl --json=short call org.freedesktop.login1 /org/freedesktop/login1 \
+    org.freedesktop.login1.Manager ListInhibitors 2>/dev/null |
+    jq -r --argjson me "$UID" ".data[0][] | select($1)"' | "\(.[1]): \(.[2])"' 2>/dev/null || true
+}
 
 # The programs logind would refuse the sleep for, which `systemctl sleep`
 # would say where nobody reads it: one with a block lock, and another user's
 # with a weak one. An app that asked through the portal (Files, copying) is
 # not one: the sleep is the user's own wish.
 holders() {
-  busctl --json=short call org.freedesktop.login1 /org/freedesktop/login1 \
-    org.freedesktop.login1.Manager ListInhibitors 2>/dev/null |
-    jq -r --argjson me "$UID" '.data[0][]
-      | select((.[0] | split(":") | index("sleep"))
-        and (.[3] == "block" or (.[3] == "block-weak" and .[4] != $me)))
-      | "\(.[1]): \(.[2])" | gsub("&"; "&amp;") | gsub("<"; "&lt;")' 2>/dev/null || true
+  # shellcheck disable=SC2016 # jq's
+  inhibitors '(.[0] | split(":") | index("sleep")) and (.[3] == "block" or (.[3] == "block-weak" and .[4] != $me))' |
+    sed 's/&/\&amp;/g; s/</\&lt;/g'
 }
+
+# Somebody logged in over the network. A session that is closing has nobody in
+# it, only what was left running.
+remote() {
+  local sessions
+  mapfile -t sessions < <(loginctl list-sessions --json=short 2>/dev/null | jq -r '.[].session' 2>/dev/null)
+  ((${#sessions[@]})) || return 1
+  { loginctl show-session "${sessions[@]}" --property=Remote --property=State 2>/dev/null || true; } |
+    awk -v RS= '/Remote=yes/ && !/State=closing/ { found = 1 } END { exit !found }'
+}
+
+# A device of PipeWire's that runs has an app at its other end.
+devices() {
+  { timeout 5 pw-dump --no-colors 2>/dev/null || true; } |
+    jq -e 'any(.[]; .info.state? == "running" and (.info.props["media.class"]? | strings | test("^(Audio|Video)/")))' >/dev/null 2>&1
+}
+
+# What an unused computer is awake for, a line each.
+busy() {
+  local run=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova
+  ! nova-caffeine armed || echo "Caffeine"
+  inhibitors '(.[0] | split(":") | index("sleep") or index("idle")) and (.[3] | startswith("block"))'
+  # What apps asked of nova-sessiond: no sleep (Files, copying), and the screen on.
+  sed -nE 's/^suspend\t([^\t]*)\t/\1: /p' "$run/session-inhibitors" 2>/dev/null || true
+  sed 's/\t/: /' "$run/idle-inhibitors" 2>/dev/null || true
+  # It holds sleep off itself only around pacman, not while Flatpak downloads.
+  ! systemctl --quiet is-active nova-update.service || echo "nova update"
+  ! remote || echo "somebody logged in over the network"
+  ! devices || echo "sound, a microphone, a camera or a shared screen"
+}
+
+if [[ $verb == unused ]]; then
+  awake=$(busy)
+  if [[ -n $awake ]]; then
+    echo "$awake"
+    exit 1
+  fi
+  nova-system-sleep-lock 20
+  exec systemctl sleep
+fi
 
 held=$(holders)
 if [[ -n $held ]]; then
@@ -31,7 +78,7 @@ if [[ -n $held ]]; then
 fi
 # The lock first, however long it takes: logind waits only seconds for it.
 if ! nova-system-sleep-lock 20; then
-  nova-notification-send -u critical -g 󰌾 -- "The computer stays awake" "The screen could not be locked first. Log out and in again, then try once more."
+  nova-notification-send -u critical -g 󰌾 -- "The computer stays awake" "The screen could not be locked first. Log out and back in, then try again."
   exit 1
 fi
 exec systemctl "$verb"

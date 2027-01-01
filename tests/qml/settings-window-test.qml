@@ -199,7 +199,7 @@ ShellRoot {
       same(row("Web browser") !== null, true, "and shows its rows all the same")
       same(text("That did not work"), null, "and the page left took its failure with it")
       stateFile.setText(JSON.stringify(whole))
-      hand.mouseClick(shown(item => item.text === "Try Again" && item.clicked !== undefined))
+      hand.mouseClick(shown(item => item.text === "Try again" && item.clicked !== undefined))
       waiter.when(() => !row("Could not read all of this page"), "until it can", leaving)
     })
   }

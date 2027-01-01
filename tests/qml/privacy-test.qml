@@ -67,6 +67,11 @@ ShellRoot {
     printErrors: false
     onSaved: test.cleared = true
   }
+  FileView {
+    id: sharesFile
+    path: Wake.folder + "/shares"
+    printErrors: false
+  }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
   Component.onCompleted: Qt.callLater(begin)
@@ -76,12 +81,12 @@ ShellRoot {
     Privacy.hold(test)
     Privacy.entries = apps
     Privacy.groups = []
-    check("held, and nothing in use", [Privacy.active, Privacy.inUse, Privacy.status("microphone"), Privacy.tip], [true, false, "Not in use", ""])
+    check("held, and nothing in use", [Privacy.active, Privacy.microphoneInUse, Privacy.status("microphone"), Privacy.tip], [true, false, "Not in use", ""])
 
     Privacy.groups = [link(mic, firefox)]
     check("an app recording from the microphone uses it, by its app's name", names("microphone"), ["Firefox"])
     check("  in plain words", [Privacy.status("microphone"), Privacy.names("microphone"), Privacy.tip], ["In use now by Firefox", "Firefox", "Microphone: Firefox"])
-    check("  heard, for the Microphone widget's light", [Privacy.microphoneInUse, Privacy.microphoneHeard, Privacy.inUse], [true, true, true])
+    check("  heard, for the Microphone widget's light", [Privacy.microphoneInUse, Privacy.microphoneHeard], [true, true])
     check("  with its entry's icon", Privacy.using.microphone[0].icon, "firefox")
 
     Privacy.groups = [link(mic, firefox), link(mic, firefoxAgain)]
@@ -130,7 +135,7 @@ ShellRoot {
     Privacy.groups = [link(screenNow, obs)]
     check("  whatever its stream is called", [names("screen"), Privacy.screenInUse], [["OBS Studio"], true])
     Privacy.groups = [link(screen, discord), link(camera, obs), link(mic, firefox)]
-    check("each kind on a line of the tip, in order", Privacy.tip, "Camera: OBS Studio\nMicrophone: Firefox\nScreen Sharing: Discord")
+    check("each kind on a line of the tip, in order", Privacy.tip, "Camera: OBS Studio\nMicrophone: Firefox\nScreen sharing: Discord")
     Privacy.entries = []
     Privacy.entries = apps
     Privacy.groups = []
@@ -167,6 +172,22 @@ ShellRoot {
 
   function garbled() {
     check("a camera file that is not a list is nobody", Privacy.cameraInUse, false)
+    Privacy.groups = []
+    sharesFile.setText('[{"name":"Meet","entry":"","nodes":[60]},{"name":"","entry":"","nodes":[61,62]}]\n')
+    wait(() => Privacy.screenInUse, shares)
+  }
+
+  function shares() {
+    check("who was let share the screen is sent it, by the name its question had", names("screen"), ["Meet", "An app"])
+    Privacy.groups = [link(screen, discord), link(screenNow, obs)]
+    check("  each once, with its stream, which names a program that has no other name", names("screen"), ["Meet", "OBS Studio"])
+    Privacy.groups = []
+    sharesFile.setText("[]\n")
+    wait(() => !Privacy.screenInUse, again)
+  }
+
+  function again() {
+    check("  and not once it has ended", Privacy.using.screen, [])
     cameraFile.setText('[{"command":"chrome","entry":"google-chrome","pids":[1]}]\n')
     wait(() => Privacy.cameraInUse, released)
   }
@@ -174,7 +195,7 @@ ShellRoot {
   function released() {
     const recent = Privacy.recent
     Privacy.release(test)
-    check("released, it forgets the camera's holders", [Privacy.active, Privacy.holders], [false, []])
+    check("released, it forgets the camera's holders and the shares", [Privacy.active, Privacy.holders, Privacy.shares], [false, [], []])
     check("  and says of none that it stopped", Privacy.recent === recent, true)
     // The runtime folder is the next test's too: no camera is left in use.
     cleared = false

@@ -90,8 +90,8 @@ ShellRoot {
     test.same(test.row(page, "Zoo") === zoo, true, "its row is the one that had the keys")
     status.setText("1")
     test.row(over, "Camera").clicked()
-    test.when(() => test.words(over).indexOf("The change was not made.") >= 0, "a change refused is said in the sheet it was made in", () => {
-      test.same(test.words(page).indexOf("The change was not made."), -1, "and not behind it")
+    test.when(() => test.words(over).indexOf("The change was not made. Try again.") >= 0, "a change refused is said in the sheet it was made in", () => {
+      test.same(test.words(page).indexOf("The change was not made. Try again."), -1, "and not behind it")
       refuse()
     })
   }
@@ -99,7 +99,7 @@ ShellRoot {
   function refuse() {
     test.button(over, "Reset").clicked()
     test.same(test.rows(over), [], "reset, the sheet is gone")
-    test.when(() => test.words(page).indexOf("The change was not made.") >= 0, "a refusal is said", () => {
+    test.when(() => test.words(page).indexOf("The change was not made. Try again.") >= 0, "a refusal is said", () => {
       test.same(called().pop(), "nova-privacy reset org.example.Zoo", "for the app it was about")
       page.item.shell = { shellConfig: { timeZone: { automatic: true } }, serviceFor: () => ({}) }
       test.same(test.row(page, "Time zone") !== null, true, "the automatic time zone is among who asks where the computer is")

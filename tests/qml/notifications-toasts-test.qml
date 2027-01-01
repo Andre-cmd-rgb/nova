@@ -127,12 +127,42 @@ ShellRoot {
   function field() {
     return all(window.contentItem, item => item.placeholderText !== undefined)[0] || null
   }
+  // How much of a toast is to be seen, from 0 to 1, in each frame of the window.
+  property var seen: []
+  function strength(item) {
+    let all = 1
+    for (; item; item = item.parent) all *= item.opacity
+    return all
+  }
+  Connections {
+    target: test.window ? test.window.contentItem.Window.window : null
+    function onFrameSwapped() { if (test.cards().length > 0) test.seen.push(test.strength(test.cards()[0])) }
+  }
+  // And of one that goes, at each step of it.
+  property var goer: null
+  property var going: []
+  Connections {
+    target: test.goer
+    function onOpacityChanged() { test.going.push(test.goer.opacity) }
+  }
+
   // Whether the window was there still, a moment after its last toast left.
   property bool lingered: false
 
   property var friend: null
   property var steps: [
+    ["the first toast comes in from the window's first frame on, and is not there at once",
+      () => send("Copied", "", { appName: "Files", appIcon: icons + "nova-calculator.svg" }),
+      () => seen[0] < 0.5 && seen[seen.length - 1] === 1],
+    ["one that goes is mostly gone half way, before the next takes its place", () => {
+      goer = all(window.contentItem, item => item.spread !== undefined)[0]
+      service.dismissAll()
+    }, () => {
+      const steps = going.filter(strength => strength > 0 && strength < 1)
+      return !window.visible && steps.length > 0 && steps.reduce((sum, strength) => sum + strength, 0) / steps.length < 0.5
+    }],
     ["the toasts are in the corner, one below the other", () => {
+      service.clear(service.now)
       send("Copied", "", { appName: "Files", appIcon: icons + "nova-calculator.svg" })
       send("Alex", "Lunch at one?")
       send("Alex", "Or <b>half past</b>, if that is <a href=\"https://example.com\">better</a> for you: the kitchen closes at two, and I would like to have a word about Friday before the others come back from their meeting in town.")

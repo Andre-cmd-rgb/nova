@@ -108,7 +108,7 @@ Column {
   Process {
     id: changer
     stderr: StdioCollector { id: complaint }
-    onExited: code => { if (code !== 0) root.failure = Util.failureText(complaint.text, "The change was not made.") }
+    onExited: code => { if (code !== 0) root.failure = Util.failureText(complaint.text, "The change was not made. Try again.") }
     onRunningChanged: if (!running) Qt.callLater(root.next)
   }
 
@@ -120,7 +120,7 @@ Column {
         values: Model.uses(root.using, root.recent, clock.date.getTime() / 1000)
         objectProp: "key"
       }
-      Line {
+      ListRow {
         id: use
         required property var modelData
         icon: root.picture(modelData.icon)
@@ -141,7 +141,7 @@ Column {
         }
       }
     }
-    Line {
+    ListRow {
       visible: uses.count === 0
       label: "Not in use"
     }
@@ -150,23 +150,23 @@ Column {
   Section {
     title: "LOCATION"
     visible: root.forecast || root.sunset || root.zoned || root.location.service === true
-    Line {
+    ListRow {
       visible: root.forecast
       label: "Weather"
       detail: root.location.weather ? root.location.weather : "Uses your time zone's city; nobody is asked where you are"
     }
-    Line {
+    ListRow {
       visible: root.zoned
       label: "Time zone"
       detail: "Set by your internet address, which a web service is asked about"
     }
-    Line {
+    ListRow {
       visible: root.sunset
       label: "Night light"
       detail: root.location.nightlight ? "Sunset and sunrise in " + root.location.nightlight
-        : "Knows no place yet: set the weather's, or a time zone with a city"
+        : "Needs a place. Set your town in the weather on the bar."
     }
-    Line {
+    ListRow {
       visible: root.location.service === true
       label: "Location service"
       detail: "Apps can ask it where you are. The ones listed below ask you first."
@@ -182,7 +182,7 @@ Column {
         values: Model.rows(root.listing, root.nameOf, id => root.entryOf(id) !== null)
         objectProp: "id"
       }
-      Line {
+      ListRow {
         id: row
         required property var modelData
         readonly property var entry: root.entryOf(modelData.id)
@@ -203,7 +203,7 @@ Column {
       }
     }
     footer: [
-      Failure { text: root.app ? "" : root.failure || (root.unread ? "What the apps may use could not be read." : "") },
+      Failure { text: root.app ? "" : root.failure || (root.unread ? "What the apps may use could not be read. Open this page again." : "") },
       Caption {
         width: parent.width
         text: "An app from Flathub can use only what is listed with it. Every other app is part of the system, and can use all of it without asking."
@@ -231,12 +231,14 @@ Column {
     }
 
     Flickable {
+      id: scroller
       width: parent.width
       height: Math.min(permissions.height, sheet.height - Style.space(200))
       contentHeight: permissions.height
       boundsBehavior: Flickable.StopAtBounds
       clip: true
       ScrollBar.vertical: ScrollBar {}
+      TouchpadScroll { flickable: scroller }
 
       Column {
         id: permissions

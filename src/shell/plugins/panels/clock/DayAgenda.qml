@@ -3,6 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
+import "../../../Commons/ClockFormat.js" as ClockFormat
 
 // What the day chosen in the clock's card (MonthSheet.qml) holds, from Nova's
 // calendar: all-day events, the others by their start, then tasks. A task's
@@ -50,7 +51,7 @@ Column {
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: agenda.panel.chosen === agenda.panel.dayKey ? "TODAY" : Qt.locale("en_US").toString(Model.noonOf(agenda.panel.chosen), "ddd, MMMM d").toUpperCase()
+      text: agenda.panel.chosen === agenda.panel.dayKey ? "TODAY" : ClockFormat.dayOf(Model.noonOf(agenda.panel.chosen), "dddd d MMMM").toUpperCase()
       color: Commons.Color.quieter(agenda.ink, Commons.Color.popups.background, 0.71)
       font.family: agenda.panel.family
       font.pixelSize: Style.font.bodySmall
@@ -119,7 +120,7 @@ Column {
     width: agenda.width
     height: Style.space(26)
     radius: Style.cornerRadius
-    color: hover.hovered ? Style.hoverFillFor(agenda.ink, Commons.Color.accent) : "transparent"
+    color: hover.hovered ? Style.hoverFillFor(agenda.ink) : "transparent"
 
     HoverHandler {
       id: hover
@@ -159,7 +160,7 @@ Column {
           visible: entry.task
           anchors.verticalCenter: parent.verticalCenter
           text: entry.done ? "󰄵" : "󰄱"
-          color: entry.done ? entry.faded : Style.selectedStateColor(agenda.ink, Commons.Color.accent)
+          color: entry.done ? entry.faded : agenda.ink
           font.family: agenda.panel.family
           font.pixelSize: Style.font.icon
 

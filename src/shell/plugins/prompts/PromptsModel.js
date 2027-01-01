@@ -7,11 +7,13 @@
 //
 // An ask has, all optional: a "glyph" by name, a "title", a "text", "from"
 // (the app that asks), a "code" to compare, "fields" ({id, label, secret,
-// value}), "choices" ({id, label, detail, glyph, section}) and the "chosen"
-// one's id, "toggles" ({id, label, value}), and its answers' words, "accept"
-// and "cancel"; without "accept" it only waits, with Cancel. <grants> says
-// that the answer gives an app something. In the answer's values a choice is
-// "choice", and a toggle "true" or "false".
+// value}), "choices" ({id, label, detail, glyph, section, window}, the last a
+// window's address in Hyprland, for its picture) and the "chosen" one's id,
+// "toggles" ({id, label, value}), and its answers' words, "accept" and
+// "cancel"; without "accept" it only waits, with Cancel. <grants> says that
+// the answer gives an app something: no choice is chosen then until the person
+// picks it. In the answer's values a choice is "choice", and a toggle "true"
+// or "false".
 
 .pragma library
 
@@ -62,7 +64,8 @@ function question(raw) {
   }))
   const choices = items(raw.choices, 64, choice => ({
     label: oneLine(choice.label, 120), detail: oneLine(choice.detail, 120),
-    glyph: glyphs[choice.glyph] || "", section: oneLine(choice.section, 40)
+    glyph: glyphs[choice.glyph] || "", section: oneLine(choice.section, 40),
+    window: /^[0-9a-f]+$/.test(choice.window) ? choice.window : ""
   }))
   const from = oneLine(raw.from, 200)
   return {
@@ -73,7 +76,7 @@ function question(raw) {
     code: oneLine(raw.code, 20),
     fields: fields,
     choices: choices,
-    chosen: (choices.find(choice => choice.id === raw.chosen) || choices[0])?.id ?? "",
+    chosen: grants ? "" : (choices.find(choice => choice.id === raw.chosen) || choices[0])?.id ?? "",
     toggles: items(raw.toggles, 2, toggle => ({ label: oneLine(toggle.label, 120), value: toggle.value === true })),
     accept: oneLine(raw.accept, 40) || (fields.length > 0 ? "OK" : ""),
     cancel: oneLine(raw.cancel, 40) || "Cancel",

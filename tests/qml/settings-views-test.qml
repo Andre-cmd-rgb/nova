@@ -107,24 +107,30 @@ ShellRoot {
     same([row(appearance, "Accent").detail, swatches.choices.length], ["The theme's own", 10], "and gone with the next")
 
     row(bar, "CPU").clicked()
-    same(test.ran, ["nova-bar put nova.cpu", { shown: ["nova.clock", "nova.weather", "nova.cpu"] }], "Menu Bar: a widget on")
+    same(test.ran, ["nova-bar put nova.cpu", { shown: ["nova.clock", "nova.weather", "nova.cpu"] }], "Bar: a widget on")
     row(bar, "Weather").clicked()
     same(test.ran, ["nova-bar remove nova.weather", { shown: ["nova.clock"] }], "and off")
     row(bar, "Transparent").clicked()
     same(test.ran, ["nova-bar transparent false", { transparent: false }], "the bar solid")
 
-    same(row(lock, "On battery"), null, "Lock Screen: one time to dark without a battery")
+    same(row(lock, "On battery"), null, "Lock screen: one time to dark without a battery")
     lock.sections = { has: { battery: true } }
     const battery = control(lock, "On battery")
     same(battery.value, "1", "and one on battery with one")
     battery.changed("never")
     same(test.ran, ["nova-idle-screen-off battery never", { screenOffOnBattery: 0 }], "which is set apart")
+    const sleep = () => all(lock, item => item.options !== undefined && item.visible && String(item.name).toLowerCase() === "when locked on battery, sleep after")[0]
+    same([sleep().value, sleep().options.map(one => one.label)], ["15", ["5 min", "15 min", "30 min", "60 min", "Never"]], "the computer then sleeps after a quarter of an hour")
+    sleep().changed("30")
+    same(test.ran, ["nova-idle-sleep 30", { sleepOnBattery: 1800 }], "or the time chosen")
+    lock.info = { seconds: 300, screenOff: 300, screenOffOnBattery: 0 }
+    same(sleep(), undefined, "and is not asked for where the screen stays on")
     const sheets = () => all(over, item => item.opened === true).length
     same(sheets(), 0, "no sheet is up")
     lock.args = { page: "lock", sheet: "password" }
     same(sheets(), 1, "opened for the password, its sheet is")
 
-    same(control(apps, "Editor").options.map(one => one.label), ["VS Code", "Zed"], "Default Apps: the editors by name, Zed once")
+    same(control(apps, "Editor").options.map(one => one.label), ["VS Code", "Zed"], "Default apps: the editors by name, Zed once")
     same([control(apps, "Editor").value, control(apps, "Terminal").options.map(one => one.label)], ["zed", ["Foot"]], "and the one set, listed or not")
     same([control(apps, "Web browser").currentLabel(), control(apps, "Web browser").options.map(one => one.label)], ["Example Browser", ["Firefox", "Example Browser"]],
       "a browser Nova has no name for, by its own")
@@ -136,7 +142,7 @@ ShellRoot {
 
     same([about.nova, about.memory(33285996544), about.disk(1000204886016)], ["2.0.0-rc.1", "32 GB", "1.0 TB"], "About: a release by its name, sizes as the box has them")
     const details = about.details()
-    same([/Hyprland|hyprland 0\.57\.2/.test(details), /ThinkPad X1/.test(details), /updated 2026-12-30/.test(details)], [true, true, true], "Copy Details has the versions and the computer")
+    same([/Hyprland|hyprland 0\.57\.2/.test(details), /ThinkPad X1/.test(details), /updated 2026-12-30/.test(details)], [true, true, true], "Copy details has the versions and the computer")
     same(details.indexOf("sundial"), -1, "and not its name")
     console.log("DONE")
     Qt.quit()

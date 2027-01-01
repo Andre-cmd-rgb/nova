@@ -71,7 +71,7 @@ ids() { jq -r '.apps[].id' | sort | paste -sd ' '; }
 @test "a Flatpak, linked into its folder, is an app with its icon; a broken link is none" {
   local icons=$SCRATCH/flatpak/icons/hicolor/scalable/apps
   mkdir -p "$icons"
-  printf '[Desktop Entry]\nName=Game\nExec=true\nIcon=org.game.Game\nPrefersNonDefaultGPU=true\n' >"$SCRATCH/app/org.game.Game.desktop"
+  printf '[Desktop Entry]\nName=Game\nExec=true\nIcon=org.game.Game\n' >"$SCRATCH/app/org.game.Game.desktop"
   echo '<svg/>' >"$SCRATCH/app/icon.svg"
   ln -s "$SCRATCH/app/org.game.Game.desktop" "$SCRATCH/flatpak/applications/"
   ln -s "$SCRATCH/app/icon.svg" "$icons/org.game.Game.svg"
@@ -79,7 +79,6 @@ ids() { jq -r '.apps[].id' | sort | paste -sd ' '; }
   run scan
   [ "$(ids <<<"$output")" = org.game.Game ]
   [ "$(jq -r '.icons["org.game.Game"]' <<<"$output")" = "$icons/org.game.Game.svg" ]
-  [ "$(jq -c .discrete <<<"$output")" = '["org.game.Game"]' ]
 }
 
 @test "untrusted: no link is followed out of a folder, and a FIFO, a loop or a huge entry holds nothing up" {

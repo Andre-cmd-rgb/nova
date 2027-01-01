@@ -82,18 +82,31 @@ BorderSurface {
       Button {
         visible: tools.picker.able
         iconText: "\u{F0379}"
-        text: "Whole Screen"
-        tooltipText: "Ctrl + Return"
+        text: "Whole screen"
+        tooltipText: "Ctrl+Return"
         bordered: true
         height: purposes.height
         onClicked: tools.picker.take(tools.picker.focused)
       }
 
       Button {
+        visible: !tools.picker.able && !tools.recording
+        iconText: "\u{F01DA}"
+        text: "Install…"
+        bordered: true
+        height: purposes.height
+        onClicked: {
+          const wanted = tools.picker.purpose === "record" ? ["gpu-screen-recorder", "The screen recorder"] : ["tesseract-data-eng", "Tesseract"]
+          tools.picker.cancel()
+          Quickshell.execDetached(["nova-apps-job", "install", wanted[0], wanted[1], "repo", wanted[0]])
+        }
+      }
+
+      Button {
         visible: tools.recording
         iconText: "\u{F04DB}"
-        text: "Stop Recording"
-        tooltipText: "Alt + Print"
+        text: "Stop recording"
+        tooltipText: "Alt+Print"
         bordered: true
         height: purposes.height
         onClicked: {
@@ -111,10 +124,9 @@ BorderSurface {
       text: {
         const c = tools.picker
         if (tools.recording) return "A recording is running."
-        if (!c.able) return c.purpose === "record" ? "Recording needs gpu-screen-recorder: sudo pacman -S gpu-screen-recorder"
-          : "Copying text needs Tesseract: sudo pacman -S tesseract-data-eng"
-        if (c.purpose === "record") return "Click a window or drag an area to record it. Alt + Print stops the recording."
-        return c.purpose === "text" ? "Drag over the words to copy." : "Click a window or drag an area. Esc gives up."
+        if (!c.able) return c.purpose === "record" ? "Recording needs gpu-screen-recorder." : "Copying text needs Tesseract, which reads it on this computer alone."
+        if (c.purpose === "record") return "Click a window or drag an area to record it. Alt+Print stops the recording."
+        return c.purpose === "text" ? "Drag over the words to copy." : "Click a window or drag an area. Esc cancels."
       }
       textFormat: Text.PlainText
       color: Commons.Color.quieter(Commons.Color.popups.text, Commons.Color.popups.background, 0.7)

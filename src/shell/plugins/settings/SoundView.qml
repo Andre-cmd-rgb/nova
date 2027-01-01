@@ -98,11 +98,11 @@ Column {
     id: test
     property string failure: ""
     command: ["sh", "-c", "cd /usr/share/sounds/freedesktop/stereo && pw-play audio-channel-front-left.oga && pw-play audio-channel-front-right.oga"]
-    onExited: code => test.failure = code === 0 ? "" : "Could not play the test sound"
+    onExited: code => test.failure = code === 0 ? "" : "The test sound did not play. Choose another output, or try again."
   }
 
   // A node's volume: the slider and its mute.
-  component Volume: Line {
+  component Volume: ListRow {
     id: volume
     property var node: null
     property real most: 1
@@ -143,10 +143,10 @@ Column {
 
   Section {
     visible: !root.answers
-    Line {
+    ListRow {
       label: "Sound is not running"
       Button {
-        text: "Restart Sound"
+        text: "Restart sound"
         bordered: true
         tabStop: true
         onClicked: root.run(["nova-restart-audio"], null)
@@ -158,7 +158,7 @@ Column {
     title: "OUTPUT"
     visible: root.answers
 
-    Line {
+    ListRow {
       label: "Device"
       visible: root.outputs.length > 0
       Dropdown {
@@ -174,7 +174,7 @@ Column {
       node: root.output
     }
 
-    Line {
+    ListRow {
       label: "Test sound"
       detail: test.failure
       visible: !!root.output
@@ -198,7 +198,7 @@ Column {
     title: "INPUT"
     visible: root.answers
 
-    Line {
+    ListRow {
       label: "Device"
       visible: root.inputs.length > 0
       Dropdown {
@@ -214,7 +214,7 @@ Column {
       node: root.source
     }
 
-    Line {
+    ListRow {
       label: "Level"
       visible: peak.enabled
       Row {

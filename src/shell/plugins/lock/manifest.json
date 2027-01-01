@@ -1,7 +1,7 @@
 {
   "id": "nova.lock",
-  "name": "Lock Screen",
-  "description": "Locks the session, and opens it with the password or a fingerprint.",
+  "name": "Lock screen",
+  "description": "Locks the screen, and opens it with the password or a fingerprint.",
   "alwaysOn": true,
   "kinds": [
     "service"

@@ -19,12 +19,15 @@ src/cli/bin/nova-hyprland-x11-scale
 src/cli/bin/nova-hyprland-focus-app
 src/cli/bin/nova-hook
 src/cli/bin/nova-user-dir
+src/cli/bin/nova-force-quit
 tests/unit/session/session-*.bats
 tests/unit/session/unit-order.bats
 tests/unit/session/mime.bats
+tests/unit/session/mpv.bats
 tests/unit/cli/launch.bats
 tests/unit/cli/launch-browser.bats
 tests/unit/cli/session-*.bats
 tests/unit/cli/x11-scale.bats
 tests/unit/cli/user-dir.bats
+tests/unit/cli/force-quit.bats
 tests/unit/session/fixtures/*

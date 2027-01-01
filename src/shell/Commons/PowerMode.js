@@ -3,7 +3,7 @@
 // A power mode in words, its icon, and nova-power-profile's list of them.
 
 // As GNOME and KDE call them.
-var NAMES = { "power-saver": "Power Saver", "balanced": "Balanced", "performance": "Performance" }
+var NAMES = { "power-saver": "Power saver", "balanced": "Balanced", "performance": "Performance" }
 var ICONS = { "power-saver": "󰌪", "balanced": "󰊚", "performance": "󰓅" }
 // For a mode of another name.
 var OTHER_ICON = "󰂄"
@@ -21,16 +21,9 @@ function icon(mode) {
   return Object.prototype.hasOwnProperty.call(ICONS, text) ? ICONS[text] : OTHER_ICON
 }
 
-// Each power source has its own mode, so a choice says whose it is, and for how
-// long.
+// Each power source has its own mode, so a choice says whose it is.
 function title(pluggedIn) {
   return pluggedIn ? "POWER MODE, PLUGGED IN" : "POWER MODE, ON BATTERY"
-}
-
-function lasts(pluggedIn) {
-  return pluggedIn
-    ? "While plugged in, and every time it is plugged in again."
-    : "On battery, until it is plugged in. Every unplug starts in the mode set in Settings."
 }
 
 // `nova-power-profile list --active-state`: a mode, a tab, and 1 on the one in use.

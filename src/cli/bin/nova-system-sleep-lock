@@ -62,6 +62,8 @@ patience=$((10#${NOVA_LOCK_PATIENCE:-120} * 1000))
 begun=$(now)
 dark=0 restarted=false
 why="the shell did not answer in time"
+# Of a lock that is up too: a password in the middle of its check would open it.
+[[ $mode == --resumed ]] || ask now >/dev/null
 while :; do
   read -r secure asked < <(ask status | jq -r '"\(.secure == true) \(.requested == true)"' 2>/dev/null) || true
   # Another locker can have taken the lock over and opened it, which the shell
@@ -105,7 +107,7 @@ case $mode in
     screens off
     keep_dark
     nova-notification-send -u critical -g 󰌾 -- "The screen was not locked before sleep" \
-      "It stayed off until it was. If this comes back, log out and in again." >/dev/null 2>&1 &
+      "It stayed off until it was. If it happens again, log out and back in." >/dev/null 2>&1 &
     ;;
   --resumed)
     rm -f -- "$late"

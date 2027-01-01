@@ -1,10 +1,11 @@
 .pragma library
 
-// shell.json's idle times, in seconds: how long until it locks, and how long the
-// screens stay on under the lock. 0 or less is never, and anything that is no
-// number is the default; `nova idle lock` and Settings read them so too. The
-// defaults are data/defaults/shell.json's.
-var DEFAULTS = { lock: 300, screenOff: 300, screenOffOnBattery: 60 }
+// shell.json's idle times, in seconds: how long until it locks, how long the
+// screens stay on under the lock, and how long after that, on battery, the
+// computer sleeps. 0 or less is never, and anything that is no number is the
+// default; `nova idle lock` and Settings read them so too. The defaults are
+// data/defaults/shell.json's.
+var DEFAULTS = { lock: 300, screenOff: 300, screenOffOnBattery: 60, sleepOnBattery: 900 }
 
 function seconds(value, which) {
   if (typeof value !== "number" || !isFinite(value)) return DEFAULTS[which]
@@ -15,6 +16,11 @@ function seconds(value, which) {
 function screenOff(times, onBattery) {
   var which = onBattery ? "screenOffOnBattery" : "screenOff"
   return seconds(times ? times[which] : undefined, which)
+}
+
+// From dark screens to sleep: on battery only.
+function sleep(times, onBattery) {
+  return onBattery ? seconds(times ? times.sleepOnBattery : undefined, "sleepOnBattery") : 0
 }
 
 // "never", or whole minutes.
