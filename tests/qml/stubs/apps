@@ -14,7 +14,7 @@
 #                         for an old system, the set-up goes on
 #   nova-apps-autoupdate  $HOME/autoupdate, or off
 #   nova                  `nova update check --json`: $HOME/updates.json, or
-#                         two of each
+#                         two of each, and one of the AUR's
 # The calls that change something, and nova-apps-open's, are noted in
 # $HOME/stub-calls.
 name=$(basename "$0")
@@ -145,6 +145,7 @@ case $name in
       {"name":"foot","old":"1.24.0-1","new":"1.25.0-1","size":300000,"kind":"app"},
       {"name":"linux-cachyos","old":"7.4.0-5","new":"7.4.0-6","size":150000000,"kind":"system"},
       {"name":"mesa","old":"26.3.1-1","new":"26.3.2-1","size":12000000,"kind":"system"},
+      {"name":"google-chrome","old":"142.0-1","new":"143.0-1","size":0,"kind":"aur"},
       {"name":"Inkscape","old":"1.4","new":"1.4.2","size":110000000,"kind":"flatpak","app":"org.inkscape.Inkscape"},
       {"name":"Obsidian","old":"1.8","new":"1.8","size":92000000,"kind":"flatpak","app":"md.obsidian.Obsidian"},
       {"name":"Freedesktop Platform","old":"25.08","new":"25.08","size":40000000,"kind":"flatpak","app":"org.freedesktop.Platform"}]}'

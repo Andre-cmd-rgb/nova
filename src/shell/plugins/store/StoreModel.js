@@ -330,7 +330,8 @@ function details(entry, from, source) {
 
 // `nova update check --json` as the Updates page shows it: { apps: Flathub's,
 // each { app, item, text }, withSystem: the names of the repositories' apps,
-// others: how many packages come with them, error }; null for no answer.
+// others: how many packages come with them, aur: the names of the AUR's,
+// error }; null for no answer.
 function readUpdates(text, catalog) {
   var read = object(text)
   if (!read || !Array.isArray(read.updates) || !catalog) return null
@@ -342,18 +343,23 @@ function readUpdates(text, catalog) {
       else byPackage[s.package] = app
     })
   })
-  var out = { apps: [], withSystem: [], others: 0, error: String(read.error || "") }
+  var out = { apps: [], withSystem: [], others: 0, aur: [], error: String(read.error || "") }
+  var parts = 0
   read.updates.forEach(function (item) {
     var app = item.kind === "flatpak" ? byFlatpak[item.app] : byPackage[item.name]
     if (item.kind === "flatpak") {
-      // A runtime comes with its app.
       if (app) out.apps.push({ app: app, item: item, text: versionText(item) })
+      else parts++
+    } else if (item.kind === "aur") {
+      out.aur.push(app ? app.name : item.name)
     } else if (app) {
       out.withSystem.push(app.name)
     } else {
       out.others++
     }
   })
+  // What Flathub's apps stand on comes with them, or else with the system.
+  if (out.apps.length === 0) out.others += parts
   return out
 }
 
