@@ -6,6 +6,7 @@
   ci/areas.py files <area>          the files an area owns
   ci/areas.py strays <area> <base>  files changed since <base> that are another area's
   ci/areas.py tests <area>          the area's own unit and QML tests
+  ci/areas.py touched <base>        the areas of the files changed since <base>
 
 ci/areas/<area> has a pattern a line; * matches / too. Where several match,
 the longest pattern (its fixed characters) wins, so `a/b/*` beats `a/*`.
@@ -61,6 +62,10 @@ def main():
         for path in strays:
             print(f"{path}: belongs to {owner(path)}, not {area}", file=sys.stderr)
         return 1 if strays else 0
+    if what == "touched":
+        changed = git("diff", "--name-only", f"{args[0]}...HEAD")
+        print("\n".join(sorted({owner(path) for path in changed} - {None})))
+        return 0
     if what == "tests":
         for path in tracked():
             if owner(path) == args[0] and (path.endswith(".bats") or path.endswith("-test.qml")):

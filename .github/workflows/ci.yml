@@ -1,6 +1,7 @@
 # Every push to nova2 and main, and every pull request: built once, then
 # linted and tested in parts side by side. An agent's branch, n2/<area>, has
-# one job instead: that area's own files and tests (ci/areas).
+# one job instead: that area's own files and tests (ci/areas); n2/all/<topic>
+# may change any file, and tests the areas it touched.
 # ci/run is what each job does; ci/image the container they run in.
 name: ci
 

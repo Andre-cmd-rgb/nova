@@ -1,0 +1,3 @@
+# Nova under stress: things taken away, killed, repeated and raced, on a real compositor.
+ci/soak/*
+.github/workflows/soak.yml

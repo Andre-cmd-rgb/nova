@@ -94,23 +94,32 @@ session() {
   tools/shell-smoke --root "$root" --shots "$shots/session"
 }
 
-# An agent's own part: that it kept to its files, then its lints and tests.
-# All of it runs, whatever fails, so that one push says everything.
+# One branch's part: that it kept to its area's files, then the lints and the
+# area's tests. The area `all` may change any file, and runs the tests of each
+# area it touched. All of it runs, whatever fails, so that one push says
+# everything.
 area() {
-  local name=$1 base=$2 failed=() crates=() units=() qmls=() files file
+  local name=$1 base=$2 failed=() areas=() crates=() units=() qmls=() files='' file
   attempt() { say "$*"; "$@" || failed+=("$*"); }
-  attempt ci/areas.py strays "$name" "$base"
+  if [[ $name == all ]]; then
+    mapfile -t areas < <(ci/areas.py touched "$base")
+  else
+    areas=("$name")
+    attempt ci/areas.py strays "$name" "$base"
+  fi
   attempt lint
+  for name in "${areas[@]}"; do
+    files+=$(ci/areas.py files "$name")$'\n'
+    while IFS= read -r file; do
+      case $file in *.bats) units+=("$file") ;; *.qml) qmls+=("$file") ;; esac
+    done < <(ci/areas.py tests "$name")
+  done
   while IFS= read -r file; do
-    crates+=("$(sed -n 's/^name = "\(.*\)"/\1/p' "$file" | head -1)")
-  done < <(ci/areas.py files "$name" | grep '/Cargo\.toml$')
+    [[ $file != */Cargo.toml ]] || crates+=("$(sed -n 's/^name = "\(.*\)"/\1/p' "$file" | head -1)")
+  done <<<"$files"
   ((${#crates[@]} == 0)) || attempt rust "${crates[@]}"
-  while IFS= read -r file; do
-    case $file in *.bats) units+=("$file") ;; *.qml) qmls+=("$file") ;; esac
-  done < <(ci/areas.py tests "$name")
   attempt bats_files "${units[@]}"
   attempt qml_files "${qmls[@]}"
-  files=$(ci/areas.py files "$name")
   if grep -qE '^src/shell/|^theme/|^data/defaults/' <<<"$files"; then
     attempt windows
     attempt session

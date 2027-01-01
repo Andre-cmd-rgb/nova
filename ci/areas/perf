@@ -1,0 +1,3 @@
+# How fast and how quiet Nova is, measured on every change, each number with a limit.
+ci/perf/*
+.github/workflows/perf.yml
