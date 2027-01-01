@@ -116,16 +116,19 @@ touch plan flatpak flatpak.old aur news
 # ---- CachyOS's packages
 
 packages() {
-  local again=() own broken
+  local again=() broken=() own entry
   mkdir -p "$lists"
   rm -rf "$lists/local"
   ln -s "$real/local" "$lists/local"
   # pacman stops at a package that was cut off while it was unpacked, and has
   # no description: then a copy without it.
-  if [[ -s $unfinished ]] && broken=$(find "$real/local" -mindepth 1 -maxdepth 1 -type d ! -exec test -s {}/desc \; -printf '%f\n') && [[ -n $broken ]]; then
+  for entry in "$real"/local/*/; do
+    [[ -s ${entry}desc ]] || { entry=${entry%/}; broken+=("${entry##*/}"); }
+  done
+  if ((${#broken[@]})); then
     rm "$lists/local"
     cp -Rs "$real/local" "$lists/local"
-    (cd "$lists/local" && xargs -d '\n' rm -r -- <<<"$broken")
+    (cd "$lists/local" && rm -r -- "${broken[@]}")
   fi
   if ! $offline; then
     rm -f "$lists/db.lck"
@@ -133,7 +136,10 @@ packages() {
       echo "The package servers did not answer." >error
   fi
   # What an update that was cut off began with is installed again.
-  [[ ! -s $unfinished ]] || mapfile -t again < <(grep -xFf "$unfinished" installed.names | grep -xFf <(pacman -Slq --dbpath "$lists" 2>/dev/null))
+  if [[ -s $unfinished ]] || ((${#broken[@]})); then
+    mapfile -t again < <(printf '%s\n' "${broken[@]%-*-*}" | cat - "$unfinished" 2>/dev/null | grep -xFf - installed.names |
+      grep -xFf <(pacman -Slq --dbpath "$lists" 2>/dev/null))
+  fi
   # As the upgrade would go: with what replaces a package and what is new.
   # The size is what is still to be downloaded.
   if pacman -Su --print --print-format '= %r %n %v %s' --noconfirm --dbpath "$lists" "${again[@]}" >plan.out 2>&1; then

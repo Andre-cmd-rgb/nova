@@ -157,6 +157,16 @@ says() { # status line...
   [ "$(last .text)" = "Everything is up to date." ]
 }
 
+@test "a package cut off by another program stops no update, and is put on again" {
+  cut_off
+  rm "$NOVA_UPDATE_UNFINISHED"
+  update
+  [ "$(last .text)" = "1 package updated." ]
+  [ -s "$COMPUTER/root/usr/share/painter.bin" ]
+  pacman -Qkq
+  [ ! -e "$NOVA_UPDATE_UNFINISHED" ]
+}
+
 @test "finishing one takes no file of the person's that is in the way of another package" {
   cut_off
   write_file "$FILES/steady/usr/share/steady" theirs

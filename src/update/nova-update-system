@@ -270,20 +270,21 @@ db=$(pacman-conf DBPath)
 db=${db%/} lock=${db%/}/db.lck
 if [[ -e $lock && -z $(find /proc/[0-9]*/fd -lname "$lock" 2>/dev/null) ]]; then rm -f -- "$lock"; fi
 
-# A package cut off while it was unpacked has a folder in pacman's database
-# with no description, and pacman does nothing at all until it can read one.
+# A package cut off while it was unpacked, by this or by whatever else
+# installed it, has a folder in pacman's database with no description, and
+# pacman does nothing at all until it can read one.
 mend() {
   local entry name
   for entry in "$db"/local/*/; do
     [[ ! -s ${entry}desc ]] || continue
     name=${entry%/}
     name=${name##*/}
-    grep -qxFe "${name%-*-*}" "$unfinished" || continue
+    grep -qsxFe "${name%-*-*}" "$unfinished" || begun "${name%-*-*}"
     printf '%%NAME%%\n%s\n\n%%VERSION%%\n%s\n\n' "${name%-*-*}" "${name#"${name%-*-*}"-}" >"${entry}desc"
     touch "${entry}files"
   done
 }
-[[ ! -s $unfinished || -e $lock ]] || mend
+[[ -e $lock ]] || mend
 
 upgrade() { # option...
   status=0
