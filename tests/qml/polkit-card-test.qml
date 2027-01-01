@@ -132,14 +132,38 @@ ShellRoot {
         check(flow.submitted.join() === "early,right", "the next goes at once")
         flow.ask("Verification code: ", true)
         check(card.ask.fields[0].label === "Verification code" && !card.ask.fields[0].secret, "another question of PAM's is asked as PAM words it")
-        flow.authenticationSucceeded()
-        waiter.when(() => card.surface === null, "a right answer: the card goes", lockComes)
+        type("123", () => {
+          flow.authenticationFailed()
+          flow.ask("Password: ", false)
+          check(card.ask.fields[0].label === "Password for anna" && card.wrong === "Wrong answer", "a wrong one starts over at the password, and the card says why")
+          flow.authenticationSucceeded()
+          waiter.when(() => card.surface === null, "a right answer: the card goes", finger)
+        })
       })
     }))
   }
 
-  function lockComes() {
+  // PAM waits for a finger before it asks for the password.
+  function finger() {
     over()
+    request()
+    flow.supplementaryMessage = "Place your finger on the reader"
+    waiter.when(() => card.surface !== null && card.surface.fields.count === 1, "the card is up", () => {
+      const field = card.surface.fields.itemAt(0).input
+      field.text = "half a pass"
+      flow.authenticationFailed()
+      check(field.text === "half a pass" && card.wrong === "", "a finger not known takes away nothing typed, and is no wrong password")
+      type("password", () => {
+        check(card.checking && card.busy === "Place your finger on the reader", "a password typed while PAM waits for a finger: the card says what it waits for")
+        flow.authenticationSucceeded()
+        over()
+        check(agent.early === "", "the finger was right: the password is not kept")
+        waiter.when(() => card.surface === null, "the card goes", lockComes)
+      })
+    })
+  }
+
+  function lockComes() {
     request()
     waiter.when(() => card.surface !== null, "the next request is asked", () => {
       lock.sessionOpen = false

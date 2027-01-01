@@ -67,9 +67,10 @@ Item {
     const next = question()
     if (JSON.stringify(next.fields) !== JSON.stringify(card.ask.fields)) {
       early = ""
-      const from = card.from
+      const from = card.from, wrong = card.wrong
       card.show(next)
       card.from = from
+      if (wrong !== "") card.refuse(wrong)
     } else if (early !== "") {
       flow.submit(early)
       early = ""
@@ -92,6 +93,7 @@ Item {
   onLockedChanged: if (locked) refuse()
   // Whichever polkit announces first, the request or its flow.
   onFlowChanged: {
+    early = ""
     if (!flow) card.leave()
     else if (locked) refuse()
   }
@@ -99,7 +101,11 @@ Item {
   Connections {
     target: agent.flow
     function onIsResponseRequiredChanged() { agent.asked() }
-    function onAuthenticationFailed() { card.refuse("Wrong password") }
+    // With nothing answered it was a finger that was not known, and a
+    // password may be half typed.
+    function onAuthenticationFailed() {
+      if (card.checking) card.refuse(/^Password/.test(card.ask.fields[0].label) ? "Wrong password" : "Wrong answer")
+    }
     function onAuthenticationSucceeded() { card.leave() }
     function onAuthenticationRequestCancelled() { card.leave() }
   }
@@ -108,6 +114,8 @@ Item {
     id: card
     windowName: "nova-polkit"
     note: agent.flow ? String(agent.flow.supplementaryMessage || "") : ""
+    // PAM's turn, after a password typed before it asked: "Place your finger…"
+    busy: agent.early !== "" && note !== "" ? note : "Checking…"
     onAnswered: texts => agent.answer(texts[0])
     onCancelled: agent.cancel()
   }

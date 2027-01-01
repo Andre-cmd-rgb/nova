@@ -199,7 +199,9 @@ ShellRoot {
 
   // The card's owner takes it away as it hears of the cancel.
   function cancelledAfterWrong() {
+    card.capsLock = true
     asked(signIn, () => {
+      check(!card.capsLock, "Caps Lock is not said to be on before a letter shows it")
       card.refuse("No")
       const from = Date.now()
       press(Qt.Key_Escape)

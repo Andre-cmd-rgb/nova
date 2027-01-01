@@ -31,8 +31,10 @@ Item {
   property string note: ""
   // Who asks, under the question.
   property string from: ""
-  // Answered, until the answer is known to be right or wrong.
+  // Answered, until the answer is known to be right or wrong; and what is
+  // said the while.
   property bool checking: false
+  property string busy: "Checking…"
 
   signal answered(var texts)
   signal cancelled()
@@ -63,6 +65,7 @@ Item {
     lingering.stop()
     leaving = false
     checking = false
+    capsLock = false
     wrong = ""
     from = question.from
     ask = question
@@ -448,7 +451,7 @@ Item {
               Words {
                 id: said
                 visible: true
-                text: root.checking ? "Checking…"
+                text: root.checking ? root.busy
                   : [root.wrong, root.note].filter(line => line !== "").join("\n") || (root.capsLock ? "Caps Lock is on" : "")
                 color: root.wrong !== "" ? root.colors.textError : Commons.Color.quieter(root.colors.text, root.colors.background, 0.8)
                 font.pixelSize: Style.font.bodySmall
