@@ -66,19 +66,24 @@ Item {
   onCheckingChanged: if (!checking && next) submit()
   onFailureChanged: if (failing) shake.restart()
 
+  onBackdropChanged: readBackdrop()
   Component.onCompleted: {
     field.show(typed)
-    probe.path = backdrop
-    const bytes = probe.data()
-    // An empty buffer, a file that is not there, can't be read as bytes.
-    look(bytes && bytes.byteLength > 0 ? new Uint8Array(bytes) : [])
-    probe.path = ""
     if (takesInput) Qt.callLater(focusField)
   }
 
   // Read before the first frame, which is then the finished lock screen; one
   // that is not there is passed over without a word in the log.
-  property bool backdropThere: false
+  property string found: ""
+  function readBackdrop() {
+    probe.path = backdrop
+    const bytes = probe.data()
+    probe.path = ""
+    // An empty buffer, a file that is not there, can't be read as bytes.
+    look(bytes && bytes.byteLength > 0 ? new Uint8Array(bytes) : [])
+    found = seen.length > 0 ? backdrop : ""
+  }
+
   FileView {
     id: probe
     blockLoading: true
@@ -86,7 +91,6 @@ Item {
   }
 
   function look(bytes) {
-    backdropThere = bytes.length > 0
     const some = []
     for (let i = bytes.length - 3; i > 0; i -= 3 * 307) {
       const colour = Qt.rgba(bytes[i] / 255, bytes[i + 1] / 255, bytes[i + 2] / 255, 1)
@@ -179,7 +183,7 @@ Item {
       id: picture
       anchors.fill: parent
       // picture-paths: nova-theme's backdrop, in the user's state folder
-      source: view.backdropThere ? Util.fileUrl(view.backdrop) : ""
+      source: Util.fileUrl(view.found)
       fillMode: Image.PreserveAspectCrop
       asynchronous: false
       cache: false

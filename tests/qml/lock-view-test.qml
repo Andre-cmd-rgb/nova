@@ -134,6 +134,17 @@ ShellRoot {
     show({ backdrop: home + "/none.ppm" })
     look(seen => {
       check(seen.black === 0, "without a backdrop the theme's background shows, and the log says nothing")
+      view.backdrop = home + "/backdrop.ppm"
+      look(changed)
+    })
+  }
+
+  // The login screen, as another person is chosen.
+  function changed(seen) {
+    check(seen.right - seen.left > 30 && seen.right < 95, `another backdrop is drawn at once, and shaded for itself (${Math.round(seen.left)}, ${Math.round(seen.right)})`)
+    view.backdrop = home + "/gone.ppm"
+    look(none => {
+      check(none.black === 0 && Math.abs(none.right - none.left) < 10, "one that is not there leaves the theme's background")
       show({ backdrop: home + "/backdrop.ppm" })
       look(pictured)
     })
