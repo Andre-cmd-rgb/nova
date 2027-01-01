@@ -167,6 +167,19 @@ home_now() {
   [ "$(cat "$file")" = 'color green' ]
 }
 
+@test "a change nothing came of is forgotten: a file made there later is the person's" {
+  before=$(home_now)
+  nova-home adopt "$HOME/.config/new/list"
+  run nova-home wrote "$HOME/.config/new/list"
+  [ "$status" -eq 0 ]
+  [ "$(home_now)" = "$before" ]
+  [ -z "$(nova-home list)" ]
+  mkdir "$HOME/.config/new"
+  echo mine >"$HOME/.config/new/list"
+  nova-home restore
+  [ "$(cat "$HOME/.config/new/list")" = mine ]
+}
+
 # No file can grow past nothing: what a full disk does to every write.
 @test "on a full disk nothing that is kept is lost" {
   echo original >"$file"

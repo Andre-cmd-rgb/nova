@@ -160,6 +160,11 @@ adopt() { # rel
 wrote() { # rel
   known "$1" || die "$(tilde "$1") was not adopted"
   [[ ! -d $home/$1 ]] || return 0
+  # Nothing came of the change: a file made there later is the person's.
+  if [[ $kind == none && ! -e $home/$1 && ! -L $home/$1 ]]; then
+    restore "$1"
+    return
+  fi
   [[ -f $home/$1 ]] || die "$(tilde "$1") is not there"
   keep wrote "$1"
 }
