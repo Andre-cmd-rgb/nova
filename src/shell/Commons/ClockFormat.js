@@ -79,6 +79,11 @@ function hours(format) {
   return 0
 }
 
+// Whether <format> shows seconds, which then have to move.
+function showsSeconds(format) {
+  return tokens(format).some(function (token) { return letter(token) === "s" })
+}
+
 // <kept>, the clock's `hours`, decides for a format without any.
 function twentyFourHour(format, kept) {
   var shown = hours(format)

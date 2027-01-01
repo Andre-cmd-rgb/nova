@@ -26,7 +26,7 @@ Panel {
 
   // The settings holding the format and its alternate, and the hours they
   // are on: the format's, or `hours` for one with none (ClockFormat.js).
-  readonly property string pattern: setting("format", ClockFormat.DEFAULT)
+  readonly property string pattern: setting("format", "") || ClockFormat.DEFAULT
   readonly property bool twentyFour: ClockFormat.twentyFourHour(pattern, setting("hours", 24))
   readonly property string alternate: ClockFormat.withTwentyFourHour(setting("formatAlt", "d MMMM 'W'ww yyyy"), twentyFour)
   readonly property var ring: Model.formatRing(pattern, alternate, Model.presetsOn(twentyFour))
@@ -87,7 +87,7 @@ Panel {
 
   SystemClock {
     id: tick
-    precision: SystemClock.Minutes
+    precision: ClockFormat.showsSeconds(clock.pattern) ? SystemClock.Seconds : SystemClock.Minutes
     onDateChanged: clock.moveTo(date)
   }
 
