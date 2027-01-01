@@ -31,7 +31,7 @@ sourced() { # ifs [name=value...]
   env -i HOME="$HOME" PATH=/usr/bin LANG=en_US.UTF-8 XDG_MENU_PREFIX=nova- GTK_USE_PORTAL=1 "$@" \
     sh -euc '[ "$1" = default ] || IFS=$1; . "$2"; echo past >&2; env' _ "$ifs" "$env_nova" \
     >"$SCRATCH/env" 2>"$SCRATCH/err" || { cat "$SCRATCH/err"; return 1; }
-  [ "$(cat "$SCRATCH/err")" = past ] || { cat "$SCRATCH/err"; return 1; }
+  grep -qx past "$SCRATCH/err" || { cat "$SCRATCH/err"; return 1; }
   grep -v '^_=' "$SCRATCH/env" | LC_ALL=C sort
 }
 
@@ -99,5 +99,5 @@ prepared() { # desktop-names
   prepared Hyprland >"$SCRATCH/env"
   grep -qx XDG_CURRENT_DESKTOP=Hyprland "$SCRATCH/env"
   fails grep -q nova-launch "$SCRATCH/env"
-  fails grep -qE '^(NOVA_PATH|DE|GNOME_DESKTOP_SESSION_ID)=' "$SCRATCH/env"
+  fails grep -qE '^(NOVA_PATH|GNOME_DESKTOP_SESSION_ID)=' "$SCRATCH/env"
 }

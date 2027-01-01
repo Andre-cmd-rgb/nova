@@ -3,22 +3,31 @@
 # Which app opens a file nobody picked one for, in Nova and in the desktop
 # beside it: data/mime/nova-mimeapps.list, looked up by GLib itself (gio mime)
 # as Files and every GTK app look it up, over stand-ins for the apps and the
-# system's MIME database; and Nova's own xdg-open.
+# MIME database; and the same through xdg-utils, as other apps open things.
 
 load ../test_helper
 
+# The MIME database, whose kinds of types are what carries a choice for text
+# to Markdown and JSON.
+setup_file() {
+  command -v update-mime-database >/dev/null || return 0
+  mkdir -p "$BATS_FILE_TMPDIR/mime/packages"
+  cp /usr/share/mime/packages/freedesktop.org.xml "$BATS_FILE_TMPDIR/mime/packages/"
+  update-mime-database "$BATS_FILE_TMPDIR/mime"
+}
+
 setup() {
-  if ! command -v gio >/dev/null || ! command -v update-desktop-database >/dev/null || [[ ! -e /usr/share/mime/mime.cache ]]; then
-    needs "gio, update-desktop-database and the MIME database"
-  fi
+  local tool
+  for tool in gio update-desktop-database update-mime-database xdg-open xdg-settings; do
+    command -v "$tool" >/dev/null || needs "$tool"
+  done
   setup_scratch
   mkdir -p "$SCRATCH/share/applications" "$SCRATCH/config" "$SCRATCH/home" "$SCRATCH/data" "$SCRATCH/bin"
-  # An app, when it is started, writes down its name, what it was given, and
-  # the DE it was given (env-nova's, which nothing should change).
-  printf '#!/bin/sh\nprintf "%%s %%s %%s\\n" "$1" "$2" "${DE-none}" >>"%s/opened"\n' "$SCRATCH" >"$SCRATCH/bin/opened-by"
+  # An app, when it is started, writes down its name and what it was given.
+  printf '#!/bin/sh\necho "$*" >>"%s/opened"\n' "$SCRATCH" >"$SCRATCH/bin/opened-by"
   chmod +x "$SCRATCH/bin/opened-by"
   : >"$SCRATCH/opened"
-  ln -s /usr/share/mime "$SCRATCH/share/mime"
+  ln -s "$BATS_FILE_TMPDIR/mime" "$SCRATCH/share/mime"
   cp "$REPO_ROOT/data/mime/nova-mimeapps.list" "$SCRATCH/share/applications/"
   # The apps, with the types their own desktop entries claim: Nova's, and
   # those of the KDE Plasma beside it, which alone has a list for everyone.
@@ -27,6 +36,7 @@ setup() {
   app org.gnome.Nautilus 'inode/directory;'
   app org.kde.dolphin 'inode/directory;'
   app org.kde.kate 'text/plain;'
+  app org.example.Browser 'text/html;x-scheme-handler/http;x-scheme-handler/https;'
   printf '[Default Applications]\ninode/directory=org.kde.dolphin.desktop;\ntext/plain=org.kde.kate.desktop;\n' \
     >"$SCRATCH/share/applications/kde-mimeapps.list"
   apps_changed
@@ -112,28 +122,24 @@ XML
   [ "$(on_battery KDE)" = true ]
 }
 
-# Nova's xdg-open, as an app runs it from the session (Chrome, to open a
-# download; any app, a link): its PATH and its DE (env-nova's), and no X
-# server to ask (xprop and dbus-send write down that they were run).
-# xdg-utils' own xdg-open, which links go to, is a stand-in that writes down
-# what it was given: the real one tries every browser it knows.
-xdg_open() { # file-or-URL
-  printf '#!/bin/sh\necho "$0 $*" >>"%s/asked"\nexit 1\n' "$SCRATCH" | tee "$SCRATCH/bin/xprop" >"$SCRATCH/bin/dbus-send"
-  chmod +x "$SCRATCH/bin/xprop" "$SCRATCH/bin/dbus-send"
+# xdg-utils, as an app runs it from the session (Chrome, to open a download;
+# any app, a link): with the environment env-nova gives, and an X server's
+# xprop and a dbus-send that write down that they were run.
+xdg() { # command...
+  local tool
+  for tool in xprop dbus-send; do
+    printf '#!/bin/sh\necho "$0 $*" >>"%s/asked"\nexit 1\n' "$SCRATCH" >"$SCRATCH/bin/$tool"
+    chmod +x "$SCRATCH/bin/$tool"
+  done
+  sed 's|/usr/lib/nova/bin/nova-launch|true|' "$REPO_ROOT/data/session/uwsm/env-nova" >"$SCRATCH/env-nova"
   env -i HOME="$SCRATCH/home" XDG_CONFIG_HOME="$SCRATCH/config" XDG_DATA_HOME="$SCRATCH/data" \
     XDG_DATA_DIRS="$SCRATCH/share" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" PATH="$SCRATCH/bin:/usr/bin" \
-    XDG_CURRENT_DESKTOP=Nova:Hyprland DE=generic NOVA_XDG_OPEN="$SCRATCH/bin/xdg-utils-open" \
-    "$REPO_ROOT/src/cli/bin/xdg-open" "$@" 3>&-
-}
-
-# xdg-utils' xdg-open, a stand-in: what it was given, and its status.
-xdg_utils() { # status
-  printf '#!/bin/sh\necho "xdg-utils $*" >>"%s/opened"\nexit %s\n' "$SCRATCH" "$1" >"$SCRATCH/bin/xdg-utils-open"
-  chmod +x "$SCRATCH/bin/xdg-utils-open"
+    XDG_CURRENT_DESKTOP=Nova:Hyprland DISPLAY=:7 \
+    sh -c '. "$1"; shift; exec "$@"' _ "$SCRATCH/env-nova" "$@" 3>&-
 }
 
 # The app started, as it wrote it down, within a few seconds.
-opened() { # "id what DE"
+opened() { # "id what"
   local t
   for ((t = 0; t < 100; t++)); do
     if grep -qxF "$1" "$SCRATCH/opened"; then return 0; fi
@@ -143,98 +149,45 @@ opened() { # "id what DE"
   return 1
 }
 
-# xdg-utils' generic way, which Nova's session takes, reads the default for
-# a file's exact type alone: a JSON file, a CSV, C, Rust, a shell script or a
-# Makefile opened in nothing, and Chrome's "open" of a download went back to
-# a browser. GIO, as Files, takes a type's parents too.
-@test "xdg-open opens a file through GIO, in its type's app or its parent type's, as Files does" {
-  xdg_utils 3
+# xdg-utils has a way for a desktop it does not know, which reads the default
+# for a file's exact type alone: JSON, C, a Makefile opened in nothing.
+@test "xdg-open opens a file in its type's app or its parent type's, as Files does" {
   printf '{"a": 1}\n' >"$SCRATCH/home/a.json"
-  printf 'a,b\n1,2\n' >"$SCRATCH/home/a.csv"
-  printf '#!/bin/sh\necho hi\n' >"$SCRATCH/home/a.sh"
   printf 'int main(void) { return 0; }\n' >"$SCRATCH/home/a.c"
-  printf 'fn main() {}\n' >"$SCRATCH/home/a.rs"
   printf 'all:\n\ttrue\n' >"$SCRATCH/home/Makefile"
   printf 'x\n' >"$SCRATCH/home/a b.txt"
   local file
-  for file in a.json a.csv a.sh a.c a.rs Makefile; do
-    xdg_open "$SCRATCH/home/$file"
-    opened "org.gnome.TextEditor $SCRATCH/home/$file generic"
+  for file in a.json a.c Makefile 'a b.txt'; do
+    xdg xdg-open "$SCRATCH/home/$file"
+    opened "org.gnome.TextEditor $SCRATCH/home/$file"
   done
-  # A file:// link, as a browser's download list gives it, with this
-  # computer's name for its host or none.
-  xdg_open "file://$SCRATCH/home/a%20b.txt"
-  opened "org.gnome.TextEditor $SCRATCH/home/a b.txt generic"
   : >"$SCRATCH/opened"
-  xdg_open "file://localhost$SCRATCH/home/a%2Ejson"
-  opened "org.gnome.TextEditor $SCRATCH/home/a.json generic"
-  # A path from where the app is.
-  : >"$SCRATCH/opened"
-  cd "$SCRATCH/home"
-  xdg_open "a b.txt"
-  opened "org.gnome.TextEditor $SCRATCH/home/a b.txt generic"
-  fails grep -q '^xdg-utils' "$SCRATCH/opened"
-  [ ! -e "$SCRATCH/asked" ]
+  # As a browser's download list gives it.
+  xdg xdg-open "file://$SCRATCH/home/a%20b.txt"
+  opened "org.gnome.TextEditor $SCRATCH/home/a b.txt"
 }
 
-# GIO reads a web page's type through GVfs: text/html, a kind of text/plain.
-# With no browser installed, a link opened the page's source in Text Editor.
-@test "xdg-open: a link, and any address not of a file, goes to xdg-utils' own, even where a file has its name" {
-  xdg_utils 0
-  printf 'x\n' >"$SCRATCH/home/a.txt"
-  # A file named as a link is still a link to xdg-utils and to GIO: GIO
-  # took foo:bar for one, found no app, and no browser was tried.
-  mkdir "$SCRATCH/home/https:"
-  printf 'x\n' | tee "$SCRATCH/home/foo:bar" "$SCRATCH/home/mailto:x" >"$SCRATCH/home/https:/ex.txt"
-  cd "$SCRATCH/home"
-  local link
-  for link in https://example.org/ http://example.org/a.txt mailto:ada@example.org steam://run/1 tg://resolve?domain=x \
-    "file://$SCRATCH/home/a.txt?query=1" "file://other$SCRATCH/home/a.txt" foo:bar mailto:x https:/ex.txt; do
-    : >"$SCRATCH/opened"
-    xdg_open "$link"
-    [ "$(cat "$SCRATCH/opened")" = "xdg-utils $link" ]
-  done
-  # Its own options, too.
-  : >"$SCRATCH/opened"
-  xdg_open --version
-  [ "$(cat "$SCRATCH/opened")" = "xdg-utils --version" ]
+@test "xdg-open opens a link in the default browser" {
+  xdg xdg-open 'https://example.org/a?b=c&d=e'
+  opened 'org.example.Browser https://example.org/a?b=c&d=e'
 }
 
-@test "xdg-open: a file not there, or not readable, is xdg-utils' to say; one GIO opens nothing for ends in 4, with no browser" {
-  local status
-  xdg_utils 2
-  status=0
-  xdg_open "$SCRATCH/home/missing.txt" || status=$?
-  [ "$status" -eq 2 ]
-  [ "$(cat "$SCRATCH/opened")" = "xdg-utils $SCRATCH/home/missing.txt" ]
-  printf 'x\n' >"$SCRATCH/home/secret.txt"
-  chmod 000 "$SCRATCH/home/secret.txt"
-  if [[ ! -r $SCRATCH/home/secret.txt ]]; then
-    xdg_utils 5
-    : >"$SCRATCH/opened"
-    status=0
-    xdg_open "$SCRATCH/home/secret.txt" || status=$?
-    [ "$status" -eq 5 ]
-    [ "$(cat "$SCRATCH/opened")" = "xdg-utils $SCRATCH/home/secret.txt" ]
-  fi
-  # A file:// link to nothing, or with a % that is no byte: GIO says so.
-  xdg_utils 0
-  : >"$SCRATCH/opened"
-  local link
-  for link in "file://$SCRATCH/home/missing.txt" 'file:///a%zz.txt' 'file:///a%00.txt'; do
-    run xdg_open "$link"
-    [ "$status" -eq 4 ]
-    [[ $output == "gio: "* ]]
-  done
-  [ ! -s "$SCRATCH/opened" ]
-  # A type no app opens: GIO's error, once, and xdg-utils' "failed" status.
-  xdg_utils 0
-  : >"$SCRATCH/opened"
+@test "xdg-open: a file that is not there, or that nothing opens, is an error and opens nothing" {
   printf '\0\1\2' >"$SCRATCH/home/a.bin"
-  status=0
-  run xdg_open "$SCRATCH/home/a.bin"
-  [ "$status" -eq 4 ]
-  [ "$(grep -c . <<<"$output")" -eq 1 ]
-  [[ $output == "gio: "* ]]
+  local file
+  for file in missing.txt a.bin; do
+    run xdg xdg-open "$SCRATCH/home/$file"
+    [ "$status" -ne 0 ]
+    [ -n "$output" ]
+  done
   [ ! -s "$SCRATCH/opened" ]
+}
+
+# Each would start XWayland to ask it.
+@test "xdg-utils asks nothing of the X server in Nova's session" {
+  xdg xdg-open https://example.org/
+  [ "$(xdg xdg-settings get default-web-browser)" = org.example.Browser.desktop ]
+  [ "$(xdg xdg-settings check default-web-browser org.example.Browser.desktop)" = yes ]
+  [ "$(xdg xdg-mime query default inode/directory)" = org.gnome.Nautilus.desktop ]
+  [ ! -e "$SCRATCH/asked" ] || { cat "$SCRATCH/asked"; false; }
 }

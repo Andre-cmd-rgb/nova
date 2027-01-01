@@ -21,7 +21,9 @@ setup() {
     printf '[Unit]\nDescription=%s\n' "$target" >"$units/$target.target"
   done
   printf '[Unit]\nRefuseManualStart=yes\nWants=graphical-session-pre.target\n' >"$units/graphical-session.target"
+  printf '[Socket]\nListenStream=%%t/bus\n' >"$units/dbus.socket"
   # The stock units Nova's are ordered against, as their packages have them.
+  stock dbus
   stock pipewire pipewire-pulse wireplumber wayland-session-waitenv
   stock xdg-desktop-portal 'PartOf=graphical-session.target' 'After=graphical-session.target'
   stock xdg-desktop-portal-hyprland 'PartOf=graphical-session.target' 'After=graphical-session.target'

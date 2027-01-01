@@ -145,7 +145,8 @@ fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
         path: &source,
         icon: icon.as_deref(),
     };
-    let mut commands = desktop::commands(&exec, files, &fields).map_err(|e| format!("{e}: {id}"))?;
+    let mut commands =
+        desktop::commands(&exec, files, &fields).map_err(|e| format!("{e}: {id}"))?;
     if entry.prefers_discrete_gpu() && desktop::which_in(PREFER[0], None).is_some() {
         for command in &mut commands {
             command.splice(0..0, PREFER.iter().map(OsString::from));

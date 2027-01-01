@@ -21,11 +21,10 @@ export XDG_SESSION_CLASS=user
 export QT_QPA_PLATFORMTHEME=gtk3
 # Electron apps from before it chose Wayland by itself.
 export ELECTRON_OZONE_PLATFORM_HINT=wayland
-# xdg-utils knows no Nova: without this each of its scripts asks the X server
-# what desktop this is.
-export DE=generic
-# Chrome, VS Code and the like keep sign-ins in the login keyring where they
-# take the desktop for GNOME, which is all this old name still does.
+# This old name has an app that knows no Nova take it for GNOME: xdg-open then
+# opens files and links as Files does, rather than ask the X server what
+# desktop this is, and Chrome, VS Code and the like keep sign-ins in the
+# login keyring.
 export GNOME_DESKTOP_SESSION_ID=this-is-deprecated
 # nova-launch gives it to apps. The shell has it from nobody: GTK in it would
 # wait on the portal while the portal waits on the shell.

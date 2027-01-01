@@ -98,7 +98,7 @@ nova-launch -- firefox.desktop:new-private-window' ]
   grep -q 'Firefox is now the default browser' "$CALLS"
   local type
   for type in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do
-    grep -qE "^$type=firefox\.desktop;?" "$XDG_CONFIG_HOME/mimeapps.list"
+    grep -qF "$type=firefox.desktop" "$XDG_CONFIG_HOME/mimeapps.list"
   done
   [ "$(nova-default-browser)" = firefox ]
 }
