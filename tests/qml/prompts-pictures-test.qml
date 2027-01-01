@@ -3,20 +3,23 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import qs.Commons as Commons
 import "lib"
 import "plugins/prompts" as Prompts
 import "plugins/prompts/PromptsModel.js" as Model
 
-// Every kind of question on the card: each fits the screen and has no text
-// cut off. A picture of each goes beside the installed tree, in
-// nova-shots/prompts, which CI keeps.
+// Every kind of question on the card, the tallest at 200% text too: each fits
+// the screen and has no text cut off. A picture of each goes beside the
+// installed tree, in nova-shots/prompts, which CI keeps.
 ShellRoot {
   id: test
 
   readonly property string shots: Quickshell.env("TEST_PLUGINS") + "/../../../../../../nova-shots/prompts"
   property int at: -1
 
-  readonly property var questions: [
+  readonly property var questions: kinds.concat(kinds.filter(kind => ["keyring", "printer", "share", "windows"].includes(kind.name))
+    .map(kind => Object.assign({}, kind, { name: kind.name + "-200", large: true })))
+  readonly property var kinds: [
     { name: "administrator", from: "foot", title: "Authentication needed", accept: "Allow",
       text: "“/usr/bin/pacman -S --needed krita” wants to run as root, with full control of this computer.",
       fields: [{ id: "answer", label: "Password for anna", secret: true }] },
@@ -38,6 +41,9 @@ ShellRoot {
                 { id: "screen:2", label: "Dell U2723QE", detail: "3840 × 2160", glyph: "monitor", section: "Screens" },
                 { id: "window:93", label: "Notes", detail: "foot", glyph: "window", section: "Windows" },
                 { id: "region", label: "Part of a screen", glyph: "region", section: "Other" }],
+      toggles: [{ id: "again", label: "Share it again without asking", value: false }] },
+    { name: "windows", glyph: "share", from: "Firefox", title: "Share Screen", text: "Choose what the app will see.", accept: "Share", grants: true, chosen: "w11",
+      choices: Array.from({ length: 12 }, (none, i) => ({ id: "w" + i, label: "Window " + i, detail: "foot", glyph: "window", section: "Windows" })),
       toggles: [{ id: "again", label: "Share it again without asking", value: false }] },
     { name: "background", glyph: "picture", title: "Set as Background", accept: "Set Background", grants: true,
       text: "“Photos” asks to use a picture in ~/.var/app/org.example.Photos/" + "cache/".repeat(12) + "x as the background: “sea.jpg”." }
@@ -93,6 +99,7 @@ ShellRoot {
       return
     }
     const question = questions[at]
+    if (question.large) Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": "24" })
     card.note = question.note || ""
     card.show(Model.question(question))
     if (question.says) card.from = question.says
@@ -102,6 +109,8 @@ ShellRoot {
       waiter.stays(() => card.surface.keys.parent.height < card.surface.height, question.name + " fits the screen", () => {
         const missing = cut(card.surface.contentItem)
         check(missing.length === 0, question.name + ": nothing on it is cut off" + missing.map(text => ": " + text).join(""))
+        const list = card.surface.choices, chosen = list.itemAtIndex((question.choices || []).findIndex(choice => choice.id === question.chosen))
+        check(!question.chosen || chosen && chosen.y >= list.contentY && chosen.y + chosen.height <= list.contentY + list.height + 1, question.name + ": what is chosen is in sight")
         camera.exec(["grim", shots + "/" + String(at + 1) + "-" + question.name + ".png"])
       })
     })

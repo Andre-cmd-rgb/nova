@@ -181,6 +181,7 @@ Item {
 
   // The same, unless a field has them: an answer switched off loses them.
   function settle() {
+    reveal()
     if (!inputs().some(input => input.activeFocus)) takeKeys()
   }
 
@@ -226,7 +227,14 @@ Item {
     if (last < 0 || checking) return
     const at = Math.max(0, Math.min(last, ask.choices.findIndex(choice => choice.id === chosenId) + step))
     chosenId = ask.choices[at].id
-    surface.choices.positionViewAtIndex(at, ListView.Contain)
+    reveal()
+  }
+
+  // The chosen one in sight: it is what a yes gives.
+  function reveal() {
+    if (!surface || !ask) return
+    const at = ask.choices.findIndex(choice => choice.id === chosenId)
+    if (at >= 0) surface.choices.positionViewAtIndex(at, ListView.Contain)
   }
 
   function flip(which) {
@@ -460,12 +468,13 @@ Item {
               }
             }
 
-            // A heading over the first of each section.
+            // A heading over the first of each section. It leaves room for the
+            // answers under it, whatever the size of the text.
             ListView {
               id: choices
               width: parent.width
               visible: count > 0
-              height: Math.min(contentHeight, Style.space(320))
+              height: Math.min(contentHeight, Style.space(320), Math.max(Style.space(80), cardWindow.height - Style.space(260)))
               clip: true
               enabled: !root.held && !root.checking
               interactive: contentHeight > height
