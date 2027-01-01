@@ -21,6 +21,7 @@ import "../../Commons/ClockFormat.js" as ClockFormat
 //   blank               Return does with nothing typed
 //   checking, failure   a check under way; why the last one failed
 //   takesInput          whether the field takes keys
+//   dark                the screens are off: the clock stands still
 //   level               what a volume or brightness key set, as the on-screen
 //                       display has it (OsdModel.parse), or null
 //
@@ -41,6 +42,7 @@ Item {
   property bool checking: false
   property string failure: ""
   property bool takesInput: true
+  property bool dark: false
   property var level: null
 
   signal edited(string text)
@@ -170,14 +172,19 @@ Item {
 
   property date now: new Date()
 
-  // SystemClock's next minute is late by as long as the computer slept.
+  // A new minute is a new frame, and nobody sees one on dark screens: as they
+  // light, the time is right at once. SystemClock's next minute is late by as
+  // long as the computer slept, so a wake starts it again too.
+  onDarkChanged: setClock()
   Connections {
     target: Commons.Wake
-    function onWoke() {
-      clock.enabled = false
-      clock.enabled = true
-      view.now = new Date()
-    }
+    function onWoke() { view.setClock() }
+  }
+
+  function setClock() {
+    clock.enabled = false
+    clock.enabled = !dark
+    now = new Date()
   }
 
   // ---------------------------------------------------------------- what shows

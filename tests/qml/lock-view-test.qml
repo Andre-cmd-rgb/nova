@@ -5,6 +5,7 @@ import QtTest
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import qs.Commons as Commons
 import "plugins/lock"
 import "plugins/osd/OsdModel.js" as Face
 import "lib"
@@ -252,6 +253,15 @@ ShellRoot {
     failure = "Wrong password"
     type("t")
     check(failure === "" && typed === "t", "typing on puts the failure away, and loses no letter")
+
+    const clock = Array.from(view.data).find(part => part.date !== undefined)
+    view.dark = true
+    check(!clock.enabled, "under dark screens the clock draws no new minute")
+    Commons.Wake.woke()
+    check(!clock.enabled, "nor after a wake that leaves them dark")
+    view.now = new Date(2026, 0, 1)
+    view.dark = false
+    check(clock.enabled && Date.now() - view.now.getTime() < 2000, "and is right before they show it")
 
     stage.anchors.fill = undefined
     stage.width = 400

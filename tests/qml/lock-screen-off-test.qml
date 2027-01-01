@@ -84,6 +84,7 @@ ShellRoot {
       service.password.typed = "left here"
       service.stir()
       darkAfter(2000, "plugged in, the screens go dark two seconds after the last key", () => {
+        check(Array.from(service.surfaces[0].contentItem.children).some(item => item.dark === true), "the lock screen knows")
         check(service.password.typed === "", "a password left in the field goes with them")
         waiter.when(() => count("nova-brightness-display off") === 1, "the screens are turned off", volume)
       })

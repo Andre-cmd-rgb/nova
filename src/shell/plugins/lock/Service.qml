@@ -141,6 +141,13 @@ Item {
       Component.onCompleted: service.surfaces = service.surfaces.concat([surface])
       Component.onDestruction: service.surfaces = service.surfaces.filter(other => other !== surface)
 
+      // One plugged in while the others are dark is lit, and its clock goes.
+      property bool darkened: false
+      Connections {
+        target: service
+        function onDarkenedChanged() { surface.darkened = service.darkened }
+      }
+
       LockView {
         anchors.fill: parent
         backdrop: service.backdrop
@@ -148,6 +155,7 @@ Item {
         twentyFour: service.twentyFour
         fingerReady: finger.listening
         takesInput: service.locked && !service.leaving
+        dark: surface.darkened
         going: service.leaving
         checking: password.checking
         prompt: password.prompt
