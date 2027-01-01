@@ -223,13 +223,7 @@ QtObject {
   function pressedFillFor(ink) { return fill("pressed", ink) }
   function selectionFillFor(ink) { return fill("selection", ink) }
   function hoverStateColor(ink) { return ink || Commons.Color.foreground }
-  function selectedStateColor(ink) { return ink || Commons.Color.foreground }
   function normalBorderFor(ink) { return Border.edge("normal", ink) }
-
-  // A field's fill.
-  function controlFill(focused, hot, ink) {
-    return fill(focused ? "focus" : hot ? "hover-cursor" : "normal", ink)
-  }
 
   readonly property color hoverFill: hoverFillFor(Commons.Color.foreground)
   readonly property color selectedFill: selectedFillFor(Commons.Color.foreground)
