@@ -170,6 +170,12 @@ EOF
     ([.shortcuts[] | select(.state != "off") | { keys: (.caps | join("+")), id }] | group_by(.keys)[] | select(length > 1)
       | "\($on): \(.[0].keys) is \(map(.id) | join(" and "))"),
     (.letters // {} | select(length < 13) | "\($on): types no Latin letters, and is not in NON_LATIN (data/hypr/keyboard.lua)")'
+  # One that types them all needs no US ahead of it, whose keys a password would be typed on.
+  LAYOUT=$layout VARIANT=$variant lua -e 'hl = { get_config = function() end }
+    local layout = os.getenv("LAYOUT")
+    os.exit(dofile(os.getenv("NOVA_PATH") .. "/default/hypr/keyboard.lua").chosen({ layout }, { os.getenv("VARIANT") }, "").kb_layout == layout)' ||
+    (($(xkbcli compile-keymap --layout "$layout" ${variant:+--variant "$variant"} 2>/dev/null | grep -cE '\[[[:space:]]*[a-z],[[:space:]]*[A-Z]') < 20)) ||
+    echo "$1: types Latin letters, and has US put ahead of it (NON_LATIN in data/hypr/keyboard.lua)"
 }
 
 @test "on every layout Settings offers, no key does two things, and SUPER with a letter does the one it should" {

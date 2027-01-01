@@ -16,7 +16,8 @@ setup() {
   ln -s "$REPO_ROOT/data/hypr/keyboard.lua" "$NOVA_PATH/default/hypr/keyboard.lua"
   printf 'nova.swipe(3)\n' >"$NOVA_PATH/default/hypr/input.lua"
   printf '%s\n' '! layout' '  us              English (US)' '  de              German' '  fr              French' '  ru              Russian' '' \
-    '! variant' '  intl            us: English (US, intl., with dead keys)' '  nodeadkeys      de: German (no dead keys)' '' \
+    '! variant' '  intl            us: English (US, intl., with dead keys)' '  nodeadkeys      de: German (no dead keys)' \
+    '  rus             us: Russian (US, phonetic)' '  ruchey_en       ru: Russian (engineering, EN)' '' \
     '! option' '  grp:alts_toggle      Both Alts together' >"$NOVA_XKB_RULES"
   # Each getoption asked for, answered from $LIVE ("option<TAB>json"), in
   # Hyprland's form; nothing when Hyprland is not there ($LIVE missing).
@@ -204,6 +205,10 @@ LUA
   [ "$status" -eq 1 ]
   [[ $output == *"ru first gets US ahead of it, and xkb takes four layouts at most"* ]]
   [ ! -e "$saved" ]
+  run cmd_layouts us:rus de fr ru
+  [ "$status" -eq 1 ]
+  [[ $output == *"us:rus first gets US ahead of it"* ]]
+  cmd_layouts ru:ruchey_en de fr ru
   cmd_layouts ru de fr us:intl
   cmd_layouts ru de fr
   cmd_layouts de fr ru us
