@@ -79,9 +79,9 @@ BarWidget {
 
   Switch {
     index: 2
-    name: "Do not disturb"
+    name: "Do Not Disturb"
     glyph: "\u{F009B}"
-    tip: on ? "Do not disturb on" : "Do not disturb"
+    tip: on ? "Do Not Disturb on" : "Do Not Disturb"
     onClicked: widget.notifications?.setDoNotDisturb(!on)
   }
 

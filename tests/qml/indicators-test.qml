@@ -83,7 +83,7 @@ ShellRoot {
     same([lit(), there()], [[], 4], "the pointer on the bar's centre shows them")
     light("Caffeine").click(Qt.LeftButton)
     light("Night light").click(Qt.LeftButton)
-    light("Do not disturb").click(Qt.LeftButton)
+    light("Do Not Disturb").click(Qt.LeftButton)
     light("Screen recording").click(Qt.LeftButton)
     same([fakeBar.ran, nightLight.enabled, notifications.doNotDisturb], [["nova-caffeine toggle", "nova-capture-screenrecording"], true, true],
       "a click turns each on")
@@ -92,7 +92,7 @@ ShellRoot {
     recorder.found = true
     fakeBar.pointed = false
     same([lit(), there(), widget.leastWidth], [["Screen recording", "Night light", "Caffeine"], 3, 3 * slot], "those that are on stay lit, and keep their room")
-    same([light("Caffeine").behind, light("Night light").behind, light("Screen recording").behind, light("Do not disturb").behind], [0, 1, 2, 3],
+    same([light("Caffeine").behind, light("Night light").behind, light("Screen recording").behind, light("Do Not Disturb").behind], [0, 1, 2, 3],
       "side by side by the clock")
     same(light("Caffeine").Accessible.checked, true, "and say so to a screen reader")
     same(widget.vital, true, "a recording's light is one of the last to go from a bar with no room")
