@@ -47,9 +47,13 @@ ShellRoot {
     return MenuModel.searchRows(catalog, "root", query, answers || MenuModel.noAnswers(), memory || null).map(row => row.key)
   }
 
+  // A computer with Wi-Fi, where Settings has no page Network.
+  readonly property var wireless: ({ when: new Map([["settings.network", false]]), checked: new Map() })
+
   // Each query of <firsts> that does not find its item first.
   function wrong(firsts, memory) {
-    return Object.keys(firsts).filter(query => keys(query, memory)[0] !== firsts[query]).map(query => query + " → " + keys(query, memory).slice(0, 3).join(" "))
+    const found = query => keys(query, memory, wireless)
+    return Object.keys(firsts).filter(query => found(query)[0] !== firsts[query]).map(query => query + " → " + found(query).slice(0, 3).join(" "))
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.

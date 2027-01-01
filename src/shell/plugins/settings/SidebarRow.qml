@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 
 // A row of Settings' sidebar: a page, with its icon, or under one what a
 // search found on it, with a quieter <hint>.
@@ -21,6 +22,7 @@ Item {
   Accessible.role: Accessible.ListItem
   Accessible.name: label
   Accessible.selected: selected
+  Accessible.focused: focused
   Accessible.onPressAction: clicked()
 
   Rectangle {
@@ -35,15 +37,14 @@ Item {
     HoverHandler { id: pointer }
     TapHandler { onTapped: row.clicked() }
 
-    Text {
+    // Centred on its ink: a glyph's cell leaves some of them to one side.
+    CentredGlyph {
       anchors { left: parent.left; leftMargin: Style.space(10); verticalCenter: parent.verticalCenter }
       width: Style.space(18)
+      height: width
       text: row.icon
       color: row.selected ? Commons.Color.accent : Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.icon
-      horizontalAlignment: Text.AlignHCenter
-      textFormat: Text.PlainText
+      fontSize: Style.font.icon
     }
 
     Column {

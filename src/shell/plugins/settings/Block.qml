@@ -19,6 +19,14 @@ Item {
   width: parent ? parent.width : 0
   implicitHeight: (joined ? 0 : _padY) + pieces.implicitHeight + _padY
 
+  // Found by a search.
+  Rectangle {
+    anchors.fill: parent
+    visible: block.found
+    radius: Style.cornerRadius
+    color: Style.hoverFill
+  }
+
   Column {
     id: pieces
     x: block._padX

@@ -17,6 +17,7 @@ NOVA_PATH=${NOVA_PATH:-/usr/share/nova}
 DMI=${NOVA_DMI_PATH:-/sys/class/dmi/id}
 RFKILL=${NOVA_RFKILL_PATH:-/sys/class/rfkill}
 PROC=${NOVA_PROC:-/proc}
+PCI=${NOVA_PCI_PATH:-/sys/bus/pci/devices}
 OS_RELEASE=${NOVA_OS_RELEASE:-/etc/os-release}
 PACMAN_LOG=${NOVA_PACMAN_LOG:-/var/log/pacman.log}
 # The shell's settings as the shell has them: in_effect, CLOCK_ENTRY.
@@ -24,6 +25,8 @@ source nova-shell-config
 
 SECTIONS="has appearance battery displays input nightlight doNotDisturb bar lock apps time locale clock about"
 plugins=$NOVA_PATH/shell/plugins
+# How long a command may take.
+PATIENCE=${NOVA_SETTINGS_PATIENCE:-5}
 
 # What <command> prints; where it fails, or hangs, a line that says <what>
 # could not be read, and why.
@@ -35,7 +38,7 @@ ask() { # <what> <command>...
     return
   fi
   said=$(mktemp -p "$work")
-  timeout "${NOVA_SETTINGS_PATIENCE:-5}" "$@" 2>"$said" || code=$?
+  timeout "$PATIENCE" "$@" 2>"$said" || code=$?
   ((code != 124)) || echo "$1 took too long" >"$said"
   ((code == 0)) || echo "$what: $(tail -n 1 "$said" | sed "s/^$1: //" | grep . || echo "$1 failed ($code)")" >&2
 }
@@ -59,7 +62,7 @@ read_appearance() {
   local still=null
   if [[ -f $NOVA_PATH/default/hypr/toggles/reduce-motion.lua ]]; then still=$(yes_no nova-hyprland-toggle-enabled reduce-motion); fi
   jq -nc \
-    --argjson still "$still" --arg accent "$(nova-theme accent 2>/dev/null)" \
+    --argjson still "$still" --arg accent "$(ask "the accent" nova-theme accent)" \
     --arg theme "$(ask "the theme" nova-theme current)" \
     --arg themes "$(ask "the themes" nova-theme list --colors)" \
     --arg adaptive "$(nova-theme adaptive 2>/dev/null)" \
@@ -116,7 +119,7 @@ fingerprint_reader() {
   local kept=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/fingerprint-reader
   [[ ! -e $kept ]] || return 0
   command -v fprintd-enroll >/dev/null || return 1
-  [[ $(busctl --system call net.reactivated.Fprint /net/reactivated/Fprint/Manager \
+  [[ $(timeout "$PATIENCE" busctl --system call net.reactivated.Fprint /net/reactivated/Fprint/Manager \
     net.reactivated.Fprint.Manager GetDevices) == "ao "[1-9]* ]] || return 1
   mkdir -p "${kept%/*}"
   : >"$kept"
@@ -173,14 +176,21 @@ dmi() { # <field> -> what the maker wrote in it
   esac
 }
 
+# From udev: lspci reads a card's own registers, and wakes one that sleeps.
 graphics() {
-  lspci -mm 2>/dev/null | awk -F'"' '$2 ~ /VGA|3D|Display/ {
-    vendor = $4; name = $6
-    if (match(vendor, /\[[^]\/]*/)) vendor = substr(vendor, RSTART + 1, RLENGTH - 1)
-    else sub(/,? (Corporation|Inc).*/, "", vendor)
-    if (match(name, /\[.*\]/)) name = substr(name, RSTART + 1, RLENGTH - 2)
-    print vendor " " name
-  }'
+  local card class
+  for card in "$PCI"/*; do
+    read -r class 2>/dev/null <"$card/class" && [[ $class == 0x03* ]] || continue
+    udevadm info -q property -p "$card" 2>/dev/null | awk -F= '
+      $1 == "ID_VENDOR_FROM_DATABASE" { vendor = $2 }
+      $1 == "ID_MODEL_FROM_DATABASE" { name = substr($0, length($1) + 2) }
+      END {
+        if (match(vendor, /\[[^]\/]*/)) vendor = substr(vendor, RSTART + 1, RLENGTH - 1)
+        else sub(/,? (Corporation|Inc).*/, "", vendor)
+        if (match(name, /\[.*\]/)) name = substr(name, RSTART + 1, RLENGTH - 2)
+        if (name != "") print vendor " " name
+      }'
+  done
 }
 
 # CachyOS has no versions: the day it was last updated says how new it is.
@@ -192,7 +202,7 @@ read_about() {
     --arg disk "$(df -B1 --output=size,avail / | tail -n 1)" \
     --arg kernel "$(uname -r)" --arg hostname "$(cat "$PROC/sys/kernel/hostname")" \
     --arg system "$(sed -n -E 's/^PRETTY_NAME="?([^"]*)"?$/\1/p' "$OS_RELEASE")" \
-    --arg updated "$(awk '/starting full system upgrade/ { day = substr($1, 2, 10) } END { print day }' "$PACMAN_LOG" 2>/dev/null)" \
+    --arg updated "$(tac "$PACMAN_LOG" 2>/dev/null | awk '/starting full system upgrade/ { print substr($1, 2, 10); exit }')" \
     --arg packages "$(pacman -Q nova hyprland quickshell qt6-base 2>/dev/null)" \
     "$JQ"' ($packages | lines | map(split(" ") | {key: .[0], value: (.[1] | sub("^[0-9]+:"; "") | sub("-[0-9.]+$"; ""))})
       | from_entries) as $packages

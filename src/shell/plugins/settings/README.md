@@ -20,6 +20,7 @@ would run, and the state is read again after it.
 | `empty` | what the page says while none of its views shows |
 | `service` | the plugin whose service must be on, or `!plugin` for one that must not; it goes before `when` |
 | `words` | what else people call it, for the search |
+| `also` | what else people call a section or a row of it, by its title or label: `{"Background": ["wallpaper"]}`. The search opens it there |
 
 ## A view
 
@@ -38,6 +39,11 @@ read them in `Component.onCompleted`:
 | `property var shell: null` | for `shell.serviceFor(id)` and `shell.appLibrary` |
 | `property Item overlayParent: null` | the `parent` of a `SettingsSheet`, which goes over the whole window |
 | `width` | |
+
+A view that runs a change itself says so with `readonly property bool changing`:
+left or closed meanwhile, it is destroyed once that is false. A `Process` says
+that it runs only once it has started, so start it before the change is taken
+off the view's own list.
 
 Of a view's signals Settings hears three: `discoveryStarted()`, and the
 Bluetooth scan stops once the page is gone; `finished()`, and the page is read

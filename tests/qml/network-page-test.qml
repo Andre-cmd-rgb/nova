@@ -56,6 +56,14 @@ ShellRoot {
     })
   }
 
+  function fast() {
+    for (const one of ["Cloudflare", "Google", "DHCP"]) chooser().changed(one)
+    test.when(() => page.asked === "", "three chosen in a moment", () => {
+      test.same([called("nova-dns DHCP"), (calls.text() || "").trim().split("\n").filter(one => one.startsWith("nova-dns ")).pop()], [1, "nova-dns DHCP"], "end on the last")
+      test.done()
+    })
+  }
+
   function chooser() {
     return test.all(page, item => item.options !== undefined && typeof item.changed === "function")[0]
   }
@@ -73,7 +81,7 @@ ShellRoot {
       test.same(test.button(over, "Save").enabled, false, "addresses alone")
       field.text = "192.0.2.53, 2001:db8::53"
       test.button(over, "Save").clicked()
-      test.when(() => called("nova-dns Custom 192.0.2.53 2001:db8::53") === 1, "and set", test.done)
+      test.when(() => called("nova-dns Custom 192.0.2.53 2001:db8::53") === 1 && page.asked === "", "and set", fast)
     })
   }
 }
