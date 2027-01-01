@@ -205,7 +205,7 @@ EOS
   chmod +x "$SCRATCH/bin/sway" "$SCRATCH/bin/swaymsg"
 }
 
-@test "a test with a scale runs on sway's screen at it, told so, and the next at 1" {
+@test "a test with a scale has a sway of its own with its screen at it, told so, and the next one at 1" {
   fake_sway
   printf '// platform: wayland\n// scale: 1.6\n// env: NOVA_TEST_SCALE=1.6\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/a-test.qml"
   printf '// platform: wayland\n// env: NOVA_TEST_SCALE=1\n// says: ok   two\n// says: DONE\n' >"$SCRATCH/qml/b-test.qml"
@@ -213,8 +213,7 @@ EOS
   [ "$status" -eq 0 ]
   [ "$output" = "ok   a-test (1 checks)
 ok   b-test (1 checks)" ]
-  [ "$(<"$SCRATCH/swaymsg.log")" = "output HEADLESS-1 scale 1.6
-output HEADLESS-1 scale 1" ]
+  [ "$(<"$SCRATCH/swaymsg.log")" = "output HEADLESS-1 scale 1.6" ]
 }
 
 @test "a guarded test runs with the shell's own library, and no other does" {
@@ -239,6 +238,5 @@ ok   b-test (1 checks)" ]
 FAIL sway took no scale of 9
 FAIL word-test (bad scale: big, a number, for a test on platform: wayland)
 FAIL offscreen-test (bad scale: 1.6, a number, for a test on platform: wayland)" ]
-  [ "$(<"$SCRATCH/swaymsg.log")" = "output HEADLESS-1 scale 9
-output HEADLESS-1 scale 1" ]
+  [ "$(<"$SCRATCH/swaymsg.log")" = "output HEADLESS-1 scale 9" ]
 }
