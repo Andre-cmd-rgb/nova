@@ -24,6 +24,14 @@ Item {
   // The first and the last day a drag has swept over (Sweep.qml), or null.
   property var swept: null
 
+  // Where a column or a row starts, on a whole pixel.
+  function columnStart(column) {
+    return Math.round(column * cellWidth)
+  }
+  function rowStart(row) {
+    return header.height + Math.round(row * cellHeight)
+  }
+
   function dayAt(x, y) {
     var week = Math.max(0, Math.min(5, Math.floor((y - header.height) / cellHeight)))
     return weeks[week][Math.max(0, Math.min(6, Math.floor(x / cellWidth)))]
@@ -38,7 +46,8 @@ Item {
 
       Words {
         required property var modelData
-        width: view.cellWidth
+        required property int index
+        width: view.columnStart(index + 1) - view.columnStart(index)
         height: header.height
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
@@ -60,17 +69,18 @@ Item {
       required property int index
       readonly property real day: modelData
       readonly property int column: index % 7
+      readonly property int row: Math.floor(index / 7)
       readonly property bool inMonth: new Date(day).getMonth() === view.calendar.month
       readonly property bool swept: view.swept !== null && day >= view.swept[0] && day <= view.swept[1]
-      readonly property var content: view.rows[Math.floor(index / 7)][column]
+      readonly property var content: view.rows[row][column]
       readonly property int shown: content.lines.length
 
-      x: column * view.cellWidth
-      y: header.height + Math.floor(index / 7) * view.cellHeight
+      x: view.columnStart(column)
+      y: view.rowStart(row)
       // The title of an event over several days goes on over the next.
       z: 7 - column
-      width: view.cellWidth
-      height: view.cellHeight
+      width: view.columnStart(column + 1) - x
+      height: view.rowStart(row + 1) - y
       keys: ["nova-calendar"]
       onDropped: function (drop) { view.calendar.dropAt("day", day, 0) }
 

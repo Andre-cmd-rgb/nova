@@ -18,11 +18,15 @@ Mark {
   property int stretch: -1
   readonly property int bottomMinutes: stretch >= 0 ? stretch : modelData.bottom
   readonly property int lineHeight: Math.ceil(Style.font.caption * 1.35)
-  // The lines there is room for: its title's, then one for its time and one
-  // for its place.
+  // The lines there is room for: its title's, then one for its time, where
+  // that is not cut, and one for its place.
   readonly property int lines: Math.max(1, Math.floor((height - Style.space(4)) / lineHeight))
+  readonly property bool timed: lines > 1 && short.advanceWidth <= words.width
   readonly property string from: calendar.clock(occ.start)
   readonly property string time: from + "–" + calendar.clock(stretch >= 0 ? Model.atMinutes(day, stretch) : occ.end)
+
+  // Quiet words, to be read on the box's colour.
+  readonly property color soft: Qt.alpha(Commons.Color.foreground, 0.72)
 
   occ: modelData.occ
   under: edge.visible ? edge.height : 0
@@ -32,23 +36,22 @@ Mark {
   height: Math.max(Style.space(14), (bottomMinutes - modelData.top) * hourHeight / 60 - Style.space(1))
   z: stretch >= 0 ? 5 : 1
   radius: Style.smallRadius
-  color: tint
+  color: Qt.tint(Commons.Color.background, Qt.alpha(tint, hot || stretch >= 0 ? 0.36 : 0.24))
   clip: true
 
   onActiveFocusChanged: if (activeFocus) calendar.reveal(box)
 
-  // The box is its colour, and this all of it but a stripe at the left.
   Rectangle {
     x: Style.space(3)
-    width: parent.width - x
-    height: parent.height
-    topRightRadius: box.radius
-    bottomRightRadius: box.radius
-    color: Qt.tint(Commons.Color.background, Qt.alpha(box.tint, box.hot || box.stretch >= 0 ? 0.36 : 0.24))
+    y: x
+    width: Style.space(3)
+    height: parent.height - 2 * y
+    radius: width / 2
+    color: box.tint
   }
 
   Column {
-    x: Style.space(8)
+    x: Style.space(10)
     y: Style.space(2)
     width: parent.width - x - Style.space(4)
 
@@ -60,16 +63,16 @@ Mark {
       font.bold: true
       lineHeight: box.lineHeight
       lineHeightMode: Text.FixedHeight
-      wrapMode: box.lines > 2 ? Text.Wrap : Text.NoWrap
-      maximumLineCount: Math.max(1, box.lines - 1)
+      wrapMode: maximumLineCount > 1 ? Text.Wrap : Text.NoWrap
+      maximumLineCount: box.timed ? box.lines - 1 : box.lines
     }
     // The whole time, or its start, or none: never a part of it.
     Words {
       id: clock
-      visible: box.lines > words.lineCount && short.advanceWidth <= width
+      visible: box.timed
       width: parent.width
       text: long.advanceWidth <= width ? box.time : box.from
-      quiet: true
+      color: box.soft
       font.pixelSize: Style.font.caption
       lineHeight: box.lineHeight
       lineHeightMode: Text.FixedHeight
@@ -78,7 +81,7 @@ Mark {
       visible: box.item.location !== "" && clock.visible && box.lines > words.lineCount + 1
       width: parent.width
       text: box.item.location
-      quiet: true
+      color: box.soft
       font.pixelSize: Style.font.caption
       lineHeight: box.lineHeight
       lineHeightMode: Text.FixedHeight

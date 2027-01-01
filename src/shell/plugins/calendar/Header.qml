@@ -84,10 +84,11 @@ Item {
 
   TextField {
     id: field
+    readonly property int wide: Style.space(200)
     visible: !header.narrow || !header.titled
-    x: header.narrow ? days.x : pages.x - header.gap - width
+    x: header.narrow ? days.x : pages.x - header.gap - wide
     y: (header.line - height) / 2
-    width: header.narrow ? right.x - header.gap - x : Style.space(200)
+    width: header.narrow ? right.x - header.gap - days.x : wide
     height: pages.height
     placeholderText: "Search"
     text: header.calendar.query

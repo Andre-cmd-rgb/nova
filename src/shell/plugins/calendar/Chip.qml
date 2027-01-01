@@ -26,7 +26,7 @@ Mark {
   x: comes ? 0 : gap
   width: (parent ? parent.width : 0) - x - (goes ? 0 : gap)
   height: Style.space(22)
-  before: isTask ? box.width + Style.space(6) : 0
+  before: isTask ? box.x + box.width : 0
 
   radius: Style.smallRadius
   topLeftRadius: comes ? 0 : radius
@@ -62,7 +62,7 @@ Mark {
     id: words
     visible: !chip.joined
     anchors.verticalCenter: parent.verticalCenter
-    x: chip.isTask ? box.x + box.width + Style.space(4) : Style.space(8)
+    x: chip.isTask ? box.x + box.width : Style.space(8)
     width: Math.max(0, chip.width + (chip.span - 1) * (chip.parent ? chip.parent.width : 0) - x - Style.space(4) -
       (tail.visible ? tail.implicitWidth + Style.space(6) : 0))
     text: chip.title

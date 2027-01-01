@@ -131,9 +131,10 @@ ShellRoot {
       event("s", ["DTSTART:20261026T090000", "DTEND:20261026T091500", "RRULE:FREQ=DAILY;COUNT=10", "SUMMARY:Plan the day"]) +
       event("o", ["DTSTART:20261029T080000", "DTEND:20261029T083000", "SUMMARY:Plan, over"]) +
       event("n", ["DTSTART:20261029T113000", "DTEND:20261029T123000", "SUMMARY:Plan, now"]) +
+      "BEGIN:VTODO\r\nUID:l\r\nSUMMARY:Plan, late\r\nDUE;VALUE=DATE:20261012\r\nEND:VTODO\r\n" +
       "BEGIN:VTODO\r\nUID:k\r\nSUMMARY:Plan, to do\r\nDUE:20261029T100000\r\nEND:VTODO\r\n"))), "plan", local(2026, 10, 29, 12))
-    check(found.map(function (o) { return o.uid }).join("") === "knso" && starts(found.slice(2, 3)) === "2026-10-30 09:00",
-      "a search gives what is still to come first, a series by its next time, then what is over")
+    check(found.map(function (o) { return o.uid }).join("") === "knslo" && starts(found.slice(2, 3)) === "2026-10-30 09:00",
+      "a search gives what is still to come first, a series by its next time, then what is overdue, then what is over")
 
     // ---- reminders
     var reminded = Model.items(Ical.parse(file(

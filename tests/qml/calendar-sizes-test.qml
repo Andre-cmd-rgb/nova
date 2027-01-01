@@ -1,6 +1,7 @@
 // stub: bin/nova-calendar-sync nova-calendar-sync
 // stub: bin/nova-calculator record
 // stub: bin/qalc qalc
+// warns: This plugin does not support propagateSizeHints()
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -150,7 +151,7 @@ ShellRoot {
       [calendar, 1240, 720, "light", "editor", () => { calendar.query = ""; calendar.page = "week"; calendar.newEventNow() }],
       [calendar, 480, 440, "dark", "editor", () => {}],
       [calendar, 480, 700, "light", "account", () => { calendar.closeSheets(); calendar.addAccount() }],
-      [calendar, 960, 1040, "light", "large-week", () => { calendar.closeSheets(); calendar.page = "week"; text(24) }],
+      [calendar, 960, 1040, "light", "large-week", () => { calendar.closeSheets(); calendar.page = "week"; hoursStay(() => text(24)) }],
       [calendar, 1920, 1080, "dark", "large-month", page("month")],
       [calculator, 960, 1040, "dark", "large-scientific", keys("scientific", false)],
       [calculator, 600, 1040, "light", "large-basic", keys("basic", false)],
@@ -190,6 +191,14 @@ ShellRoot {
       waiter.when(() => (!ready || ready()) && settled(surface), what + " settles",
         () => beat.stays(() => settled(surface), what + " stays so", () => look(window, what)))
     })
+  }
+
+  function hoursStay(change) {
+    const week = find(surface, i => i.scrollTo !== undefined)
+    const hours = find(week, i => i.contentY !== undefined && i.contentHeight === 24 * week.hourHeight)
+    week.scrollTo(2 * week.hourHeight)
+    change()
+    check(Math.abs(hours.contentY / week.hourHeight - 2) < 0.1, "the hours in view stay there as the text grows (" + hours.contentY / week.hourHeight + ")")
   }
 
   // Nothing on its way in or out.

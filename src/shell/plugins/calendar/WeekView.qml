@@ -16,8 +16,10 @@ Item {
   readonly property var occs: calendar.occs
   // The whole day where there is room for it.
   readonly property int hourHeight: Math.max(Style.space(44), Math.ceil(grid.height / 24))
-  readonly property int gutter: width < Style.space(560) ? Style.space(52) : Style.space(60)
-  readonly property real columnWidth: Math.max(0, (width - gutter) / Math.max(1, days.length))
+  // The hours' names, and what is left of the width when every day has as
+  // many whole pixels.
+  readonly property int gutter: width - columnWidth * days.length
+  readonly property int columnWidth: Math.max(0, Math.floor((width - Style.space(width < Style.space(560) ? 52 : 60)) / days.length))
 
   // The all-day part shows three lines, or all of them once asked.
   property bool expanded: false
@@ -54,7 +56,14 @@ Item {
   }
 
   function scrollTo(y) {
-    grid.contentY = Math.max(0, Math.min(grid.contentHeight - grid.height, y))
+    grid.contentY = Math.max(0, Math.min(24 * hourHeight - grid.height, y))
+  }
+
+  // The hours in view stay in view as they grow or shrink with the window.
+  property int hadHeight: 0
+  onHourHeightChanged: {
+    if (hadHeight > 0) scrollTo(grid.contentY * hourHeight / hadHeight)
+    hadHeight = hourHeight
   }
 
   // Seven in the morning at the top, or, this week, three hours before now.

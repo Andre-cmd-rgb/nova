@@ -493,8 +493,8 @@ Item {
         Button {
           id: historyButton
           x: root.pad
-          y: root.pad
-          height: root.headerHeight
+          y: modes.y
+          height: modes.height
           iconText: "󰋚"
           bordered: true
           selected: root.showsHistory
@@ -506,6 +506,7 @@ Item {
         }
 
         ButtonGroup {
+          id: modes
           x: parent.width - width - root.pad
           y: root.pad + Math.round((root.headerHeight - height) / 2)
           options: [{ value: "basic", label: "Basic" }, { value: "scientific", label: "Scientific" }]
