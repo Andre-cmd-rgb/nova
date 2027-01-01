@@ -366,6 +366,8 @@ def beside(vm, session, name, log_out):
     # A desktop's first start writes its settings, and its second some more.
     other_desktop(vm, session, name, log_out)
     alone = other_desktop(vm, session, name, log_out)
+    # CachyOS has a newer nano by the time Nova comes, with another file in it.
+    vm.run(AGE + "nano; echo >>/usr/share/nano/c.nanorc")
     before, login = vm.state("computer"), vm.login_screen()
     vm.install(picture=False)
     vm.check("the login screen is still the one it was", "" if vm.login_screen() == login else vm.login_screen())
