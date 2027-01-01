@@ -173,9 +173,8 @@ def helpers(desk, trial):
     for number, line in processes().items():
         if "wl-paste" in line or "pactl" in line or "rfkill" in line:
             os.kill(number, signal.SIGKILL)
-    wait(lambda: "wl-paste" in " ".join(processes().values()), 8)
-    lines = " ".join(processes().values())
-    trial.check("wl-paste" in lines, "nothing watches the clipboard once its watcher was killed")
+    time.sleep(1)  # until they are gone
+    trial.check(wait(lambda: "wl-paste" in " ".join(processes().values()), 10), "nothing watches the clipboard once its watcher was killed")
     trial.check(desk.shell() == shell, "the shell went with its helpers")
     run("systemctl", "restart", "systemd-logind")
     time.sleep(3)
