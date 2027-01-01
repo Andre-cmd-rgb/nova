@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "plugins/lock"
+import "plugins/osd/OsdModel.js" as Face
 import "lib"
 
 // The lock screen's view by itself: what its first frame shows, and what its
@@ -176,6 +177,10 @@ ShellRoot {
     show({ name: "Sam Doe" })
     waiter.when(() => field.activeFocus, "the field has the keys with nothing clicked", () => {
       check(shows("Sam Doe") && shows("Enter password"), "it says whose password it wants")
+      view.level = Face.parse({ value: 40 })
+      check(shows("40%"), "the level a volume key set is drawn")
+      view.level = null
+      check(!shows("40%"), "and goes")
       waiter.when(() => shows("Caps Lock is on"), "Caps Lock left on shows before a key is typed", letters)
     })
   }

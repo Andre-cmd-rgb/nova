@@ -21,6 +21,8 @@ import "../../Commons/ClockFormat.js" as ClockFormat
 //   blank               Return does with nothing typed
 //   checking, failure   a check under way; why the last one failed
 //   takesInput          whether the field takes keys
+//   level               what a volume or brightness key set, as the on-screen
+//                       display has it (OsdModel.parse), or null
 //
 // edited(text) and submitted(text) hand the field back; failureSeen() says a
 // key was typed after a failure; stirred() is any key, click or move.
@@ -39,6 +41,7 @@ Item {
   property bool checking: false
   property string failure: ""
   property bool takesInput: true
+  property var level: null
 
   signal edited(string text)
   signal submitted(string text)
@@ -379,6 +382,50 @@ Item {
           text: "Caps Lock is on"
           font.pixelSize: Style.font.title
           Accessible.role: Accessible.AlertMessage
+        }
+      }
+
+      // Where the on-screen display shows it, which is under the lock; over words
+      // that reach down here, for the moment it is there.
+      Loader {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: parent.height - Commons.Bottom.foot - height
+        active: view.level !== null
+        sourceComponent: Pill {
+          id: pill
+          rowWidth: levelRowWidth
+
+          Row {
+            height: parent.height
+            spacing: pill.gap
+
+            Words {
+              width: Math.min(Math.ceil(pill.levelInk), pill.inkMax)
+              height: parent.height
+              text: view.level?.glyph ?? ""
+              font.pixelSize: pill.glyphSize
+              color: Commons.Color.popups.text
+              elide: Text.ElideNone
+              Accessible.ignored: true
+            }
+
+            ProgressLine {
+              anchors.verticalCenter: parent.verticalCenter
+              width: pill.barLength
+              ink: Commons.Color.popups.text
+              fill: Commons.Color.popups.text
+              fraction: view.level?.fill ?? 0
+            }
+
+            Words {
+              width: Math.ceil(pill.readoutWidth)
+              height: parent.height
+              text: view.level?.words ?? ""
+              font.pixelSize: pill.wordsSize
+              color: Commons.Color.popups.text
+              horizontalAlignment: Text.AlignRight
+            }
+          }
         }
       }
     }

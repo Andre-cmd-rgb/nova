@@ -154,6 +154,7 @@ Item {
         blank: true
         failure: password.failure
         typed: password.typed
+        level: service.level
         onEdited: text => password.typed = text
         onSubmitted: text => password.submit(text)
         onFailureSeen: password.failure = ""
@@ -177,6 +178,11 @@ Item {
       }
     }
   }
+
+  // What a volume or brightness key set, as the on-screen display is under the
+  // lock. A level alone: no program's words come up over it.
+  readonly property var osd: locked && Commons.Bottom.holder === "osd" && shell?.panels ? shell.panels.itemOf("nova.osd") : null
+  readonly property var level: osd?.face.level ? osd.face : null
 
   readonly property string backdrop: Commons.Color.stateHome + "/nova/current/backdrop.ppm"
   readonly property bool twentyFour: ClockFormat.twentyFourIn(config)
