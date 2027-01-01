@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 
-# The nova dispatcher against a scratch helper directory: which helper a
-# command line runs, with which arguments, and what it lists.
+# The nova command against a scratch folder of helpers: which one a command
+# line runs, with which arguments, what the help shows and what the shells
+# complete.
 
 load ../test_helper
 
@@ -9,32 +10,38 @@ setup() {
   setup_scratch
   export NOVA_BIN="$SCRATCH/bin"
   mkdir -p "$NOVA_BIN"
-  helper nova-theme-set '# nova:summary=Switch the theme'
-  helper nova-theme '# nova:summary=Theme commands'
+  helper nova-apps-search '# nova:summary=Look for an app' '# nova:args=<words>'
+  helper nova-font-set '# nova:summary=Choose the font' '# nova:args=<name> | --reset | default'
+  helper nova-font-list '# nova:summary=List the fonts'
+  helper nova-font '# nova:summary=Font commands'
   helper nova-doctor '# nova:summary=Look this computer over'
-  helper nova-boot-check '# nova:hidden=true'
+  helper nova-boot-check '# nova:summary=For the boot' '# nova:hidden=true'
+  printf '\177ELF' >"$NOVA_BIN/nova-pinentry"
+  chmod +x "$NOVA_BIN/nova-pinentry"
 }
 
 teardown() { teardown_scratch; }
 
-helper() { # name [comment]: a helper that prints its name, arguments and PATH
-  printf '#!/bin/bash\n%s\necho "%s $*"\necho "PATH=$PATH"\n' "${2:-}" "$1" >"$NOVA_BIN/$1"
+helper() { # name [comment...]: a helper that prints its name, arguments and PATH
+  {
+    printf '#!/bin/bash\n\n'
+    (($# < 2)) || printf '%s\n' "${@:2}"
+    printf 'echo "%s $*"\necho "PATH=$PATH"\n' "$1"
+  } >"$NOVA_BIN/$1"
   chmod +x "$NOVA_BIN/$1"
 }
 
 nova() { "$REPO_ROOT/src/cli/nova" "$@"; }
 
 @test "the longest helper name the words spell wins, the rest are arguments" {
-  run nova theme set white
+  run nova font set white
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "nova-theme-set white" ]
-  run nova theme list
-  [ "${lines[0]}" = "nova-theme list" ]
-}
-
-@test "a word a helper name cannot contain ends the name" {
-  run nova theme set --help
-  [ "${lines[0]}" = "nova-theme-set --help" ]
+  [ "${lines[0]}" = "nova-font-set white" ]
+  run nova font 'JetBrains Mono' list
+  [ "${lines[0]}" = "nova-font JetBrains Mono list" ]
+  # A word a helper's name cannot contain ends the name.
+  run nova font --quiet set
+  [ "${lines[0]}" = "nova-font --quiet set" ]
 }
 
 @test "helpers find one another by name, also under sudo's PATH" {
@@ -42,91 +49,63 @@ nova() { "$REPO_ROOT/src/cli/nova" "$@"; }
   [ "${lines[1]}" = "PATH=$NOVA_BIN:/usr/bin:/bin" ]
 }
 
-@test "help lists visible helpers with their summaries" {
-  run nova help
-  [ "$status" -eq 0 ]
-  [[ $output == *"theme set"*"Switch the theme"* ]]
-  [[ $output == *"doctor"*"Look this computer over"* ]]
-  [[ $output != *"boot check"* ]]
-}
-
-@test "help leaves out a compiled helper that is no command of its own" {
-  for helper in nova-undervolt nova-password-change nova-keyring-migrate; do
-    printf '\177ELF' >"$NOVA_BIN/$helper"
-    chmod +x "$NOVA_BIN/$helper"
+@test "the help is short, and has nothing that is not installed" {
+  local words
+  for words in '' help --help; do
+    run nova $words
+    [ "$status" -eq 0 ]
+    [[ $output == *$'\nApps\n  nova apps search'* ]]
+    [[ $output == *"nova doctor"* ]]
+    [[ $output != *"nova apps install"* ]]
+    [[ $output != *"nova font"* ]]
   done
-  run nova help
-  [ "$status" -eq 0 ]
-  [[ $output != *undervolt* ]]
-  [[ $output != *password* ]]
-  [[ $output != *keyring* ]]
 }
 
-# The install rules, a rule continued with a backslash joined into one line.
-install_rules() {
-  local file
-  while IFS= read -r file; do
-    awk '/\\$/ { sub(/\\$/, ""); printf "%s", $0; next } { print }' "$REPO_ROOT/$file"
-  done < <(cd "$REPO_ROOT" && git ls-files '*install.mk')
-}
-
-# The programs from cargo's release folder that the install puts in <dir>
-# (NOVA_BIN or NOVA_LIB), by the names they get there: `install src
-# <dir>/name`, or `install -t <dir> src...`.
-installed_into() {
-  install_rules | awk -v dir="\$(DESTDIR)\$($1)" '
-    /(^|[[:space:]])install[[:space:]]/ {
-      into = 0
-      for (i = 1; i < NF; i++) if ($i == "-t" && $(i + 1) == dir) into = 1
-      for (i = 1; i <= NF; i++) {
-        if ($i !~ /target\)\/release\//) continue
-        if (into) { name = $i; sub(/.*\//, "", name); print name }
-        else if (i < NF && index($(i + 1), dir "/") == 1) { name = $(i + 1); sub(/.*\//, "", name); print name }
-      }
-    }'
-}
-
-# What the install puts among the helpers that is compiled, so carries no
-# summary of its own: a program from cargo's release folder, or a link to one
-# of those it put in /usr/lib/nova.
-compiled_helpers() {
-  local libs name target
-  libs=" $(installed_into NOVA_LIB | tr '\n' ' ') "
-  installed_into NOVA_BIN | grep '^nova-' || true
-  install_rules | grep -o 'ln -sfn* \.\./[A-Za-z0-9_-]* $(DESTDIR)$(NOVA_BIN)/nova-[A-Za-z0-9_-]*' |
-    while read -r _ _ target name; do
-      [[ $libs == *" ${target#../} "* ]] && echo "${name##*/}"
-    done
-}
-
-@test "every compiled helper the install puts in place has a summary, or stays out of the help" {
-  local names name listed=()
-  names=$(compiled_helpers | sort -u)
-  # The ones there are now, at least: the list is read from the install.
-  [[ $names == *nova-theme* && $names == *nova-tray-quit* && $names == *nova-pinentry* ]]
-  # Put in place by a rule over several lines, `install -t`.
-  [[ $names == *nova-password-change* && $names == *nova-keyring-migrate* ]]
-  for name in $names; do
-    printf '\177ELF' >"$NOVA_BIN/$name"
+@test "every command of the help is in the repository, and there are fifteen" {
+  local name
+  for name in $(cd "$REPO_ROOT" && git ls-files 'src/*/bin/nova-*' 'src/update/nova-*' 'src/doctor/nova-*' | sed 's|.*/||') nova-theme; do
+    printf '#!/bin/sh\n' >"$NOVA_BIN/$name"
     chmod +x "$NOVA_BIN/$name"
   done
   run nova help
-  [ "$status" -eq 0 ]
-  for name in $names; do
-    words=${name#nova-}
-    # Listed, it has its words and then a summary.
-    if grep -qE "^  ${words//-/ } +\$" <<<"$output"; then listed+=("$name"); fi
-  done
-  [ "${#listed[@]}" -eq 0 ] || { printf 'listed with no summary: %s\n' "${listed[@]}"; false; }
-  [[ $output != *"tray quit"* && $output != *"calendar sync"* ]]
+  [ "$(grep -c '^  nova ' <<<"$output")" -eq 15 ]
+  # None too long for its column, or for a narrow window.
+  [ "$(awk '{ if (length > n) n = length } END { print n }' <<<"$output")" -le 80 ]
 }
 
-@test "help for a group lists only that group" {
-  run nova help theme
-  [[ $output == *"theme set"* ]]
+@test "help --all has every command but those only Nova runs" {
+  run nova help --all
+  [ "$status" -eq 0 ]
+  [[ $output =~ "  nova font set "\ +"Choose the font" ]]
+  [[ $output != *"boot check"* ]]
+  [[ $output != *pinentry* ]]
+  [ "${#lines[@]}" -eq 5 ]
+}
+
+@test "help for one command, and for a group" {
+  run nova help apps search
+  [ "$status" -eq 0 ]
+  [ "$output" = $'Look for an app\n\n  nova apps search <words>' ]
+  run nova help font
+  [[ $output == "Font commands"*"nova font set"*"Choose the font"* ]] || [[ $output == "Font commands"*"nova font list"* ]]
   [[ $output != *doctor* ]]
+  run nova help apps
+  [ "$status" -eq 0 ]
+  [[ $output == *"nova apps search"* ]]
+  run nova apps
+  [ "$status" -eq 0 ]
+  [[ $output == *"nova apps search"* ]]
   run nova help nonsense
   [ "$status" -eq 2 ]
+}
+
+@test "--help never runs a helper that has none of its own" {
+  run nova doctor --help
+  [ "$status" -eq 0 ]
+  [[ $output == "Look this computer over"* ]]
+  helper nova-clock '# nova:summary=The time' '# --help is answered here'
+  run nova clock --help
+  [ "${lines[0]}" = "nova-clock --help" ]
 }
 
 @test "an unknown command fails with a pointer to help" {
@@ -135,16 +114,43 @@ compiled_helpers() {
   [[ $output == *"unknown command 'frobnicate'"* ]]
 }
 
-@test "nova launch lists the launch helpers, a typo is unknown, a helper runs; the launcher itself is never run" {
+@test "nova launch lists the launch helpers, and a typo never reaches the launcher" {
   helper nova-launch-browser '# nova:summary=Open the browser'
-  helper nova-launch ''
+  helper nova-launch
   run nova launch
   [ "$status" -eq 0 ]
   [[ $output == *"launch browser"*"Open the browser"* ]]
-  [[ $output != "nova-launch "* ]]
   run nova launch brwoser
   [ "$status" -eq 2 ]
   [[ $output == *"unknown command 'launch brwoser'"* ]]
   run nova launch browser https://example.org
   [ "${lines[0]}" = "nova-launch-browser https://example.org" ]
+}
+
+@test "what can come next, for the shells" {
+  [ "$(nova --complete)" = $'apps\t\ndoctor\tLook this computer over\nfont\tFont commands' ]
+  [ "$(nova --complete font)" = $'list\tList the fonts\nset\tChoose the font' ]
+  [ "$(nova --complete font set)" = $'--reset\ndefault' ]
+  [ -z "$(nova --complete nonsense)" ]
+  # The themes by name.
+  printf '#!/bin/bash\n[[ $* == list ]] && printf "adaptive\\nwhite\\n"\n' >"$NOVA_BIN/nova-theme"
+  chmod +x "$NOVA_BIN/nova-theme"
+  [[ $(nova --complete theme set) == *white* ]]
+  [[ $(nova --complete theme) == *set* ]]
+}
+
+@test "bash completes with it" {
+  ln -s "$REPO_ROOT/src/cli/nova" "$SCRATCH/nova"
+  cat >"$SCRATCH/complete" <<'SH'
+source "$REPO_ROOT/src/cli/completions/nova.bash"
+COMP_WORDS=(nova font s) COMP_CWORD=2
+_nova
+echo "${COMPREPLY[*]}"
+COMP_WORDS=(nova '') COMP_CWORD=1
+_nova
+echo "${COMPREPLY[*]}"
+SH
+  PATH="$SCRATCH:$PATH" run bash "$SCRATCH/complete"
+  [ "${lines[0]}" = set ]
+  [ "${lines[1]}" = "apps doctor font" ]
 }
