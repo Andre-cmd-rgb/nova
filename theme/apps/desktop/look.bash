@@ -51,9 +51,11 @@ put() { # file
 # <file>, a person's own, becomes standard input. Once: what somebody took out
 # of it again stays out.
 change() { # file
-  command -v nova-home >/dev/null || return 0
-  ! grep -qxF -e "changed $1" -e "added $1" < <(nova-home list) || return 0
-  nova-home put "$1" || true
+  if command -v nova-home >/dev/null && ! grep -qxF -e "changed $1" -e "added $1" < <(nova-home list); then
+    nova-home put "$1" || true
+  fi
+  # Read to its end, as who writes here would else be stopped, and the script.
+  cat >/dev/null
 }
 
 # <line> first in it, where whatever follows wins over it.

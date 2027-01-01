@@ -304,6 +304,17 @@ fake_icons() {
   [ "$(cat "$file")" = $'[general]\nimport = ["mine.toml"]' ]
 }
 
+@test "a long file of somebody's own stops nothing, its line taken out again" {
+  local file=$HOME/.config/alacritty/alacritty.toml
+  write_file "$file" "[general]"$'\n'"$(yes '# a long line of somebody'"'"'s own notes' | head -n 9000)"
+  cp "$file" "$SCRATCH/own"
+  render tokyo-night
+  apply terminals
+  cp "$SCRATCH/own" "$file"
+  apply terminals
+  cmp "$SCRATCH/own" "$file"
+}
+
 @test "colours picked in Ghostty stay" {
   write_file "$HOME/.config/ghostty/config" $'theme = Dracula\n'
   render tokyo-night
