@@ -44,18 +44,23 @@ theme() { # name lines
   [ ! -e "$SCRATCH/out/typo.jpg" ]
 }
 
-@test "every theme has every picture, at 3840x2400, and the package is under 15 MB" {
-  local palette design file bytes=0
+@test "every theme has every picture, at 3840x2400, under 15 MB in all, and brings its thumbnail and its tile, under 5" {
+  local palette design file small bytes=0 copies=0
   for palette in "$REPO_ROOT"/theme/palettes/*/; do
     palette=$(basename "$palette")
     for design in '' +folds +horizon +reeds; do
       file=$INSTALLED/$palette$design.jpg
       [ "$(vipsheader -f width "$file")x$(vipsheader -f height "$file")" = 3840x2400 ]
       bytes=$((bytes + $(stat -c %s "$file")))
+      small=$INSTALLED/small/$palette$design
+      [ "$(vipsheader -f width "$small.jpg")x$(vipsheader -f height "$small.jpg")" = 1536x864 ]
+      [ "$(vipsheader -f width "$small.tile.jpg")x$(vipsheader -f height "$small.tile.jpg")" = 640x360 ]
+      copies=$((copies + $(cat "$small.jpg" "$small.tile.jpg" | wc -c)))
     done
   done
-  echo "$bytes bytes"
+  echo "$bytes bytes, and $copies"
   ((bytes < 15000000))
+  ((copies < 5000000))
 }
 
 # For whoever looks at them: every design in every theme, in CI's pictures.

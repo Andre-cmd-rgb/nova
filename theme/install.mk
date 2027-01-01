@@ -1,6 +1,6 @@
 # Palettes, the templates every theme renders, the scripts that hand a theme to
 # each app (nova-theme-apply), the wordmark, and Nova's cursor, made from
-# theme/cursor's SVGs as it is installed. Nova's wallpapers, some 15 MB that
+# theme/cursor's SVGs as it is installed. Nova's wallpapers, some 20 MB that
 # change far less often, are a package of their own (packaging/nova-wallpapers):
 # `make install-wallpapers` draws them with the theme engine.
 

@@ -157,6 +157,15 @@ panel() { # <name> <plugin> [<payload>] [<seconds to wait>]
   sleep 0.3
 }
 
+# The menu with <text> searched.
+searched() { # <name> <text>
+  ipc shell summon nova.menu "{}" >/dev/null || true
+  ipc shell call nova.menu edit "$2" >/dev/null || fail "search the menu for $2"
+  shot "$1" 1.2
+  ipc shell hide nova.menu >/dev/null || true
+  sleep 0.3
+}
+
 # Says <lines> to one of the shell's sockets and stays on it for a picture.
 card() { # <name> <socket> <line>
   { printf '%s\n' "$3"; sleep 2.5; } | timeout 5 socat - "UNIX-CONNECT:$XDG_RUNTIME_DIR/nova/$2" >/dev/null 2>&1 &
@@ -191,6 +200,8 @@ desktop() {
   panel power nova.power
   local menu
   for menu in root system capture toggle style; do panel "menu-$menu" nova.menu "{\"menu\":\"$menu\"}"; done
+  searched menu-search pro
+  searched menu-nothing "a name nobody has given to anything"
   panel clipboard nova.clipboard
   panel emojis nova.emojis
   panel settings nova.settings '{"page":"displays"}' 2

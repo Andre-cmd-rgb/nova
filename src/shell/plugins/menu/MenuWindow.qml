@@ -16,6 +16,7 @@ PanelWindow {
   readonly property alias card: card
   readonly property alias question: question
   readonly property alias list: list
+  readonly property alias search: search
 
   visible: menu.opened && menu.ready
   anchors { top: true; bottom: true; left: true; right: true }
@@ -31,16 +32,15 @@ PanelWindow {
 
   // The card opens centred. The first key typed, or a menu walked into, pins
   // its top where it is: from then on it grows and shrinks downward, to no
-  // more than the height it opened with, or the usual one where that is more.
+  // more than the height it opened with, or that of eight rows, as the menu at
+  // its top has, where that is more.
   property int pinnedTop: -1
   property int rowsCap: -1
   readonly property int top: pinnedTop >= 0 ? pinnedTop : Math.max(Style.gapsOut, Math.round((area.height - cardHeight) / 2))
-  // Eight rows, as the menu at its top has.
-  readonly property int usual: look.rowHeight * 8 + look.rowGap * 7
 
   function pin() {
     if (!visible || pinnedTop >= 0) return
-    const most = Math.max(rowsHeight, menu.choosing ? 0 : usual)
+    const most = Math.max(rowsHeight, menu.choosing ? 0 : MenuModel.listHeight(Array(8).fill({}), roomForRows(), look.rows))
     pinnedTop = Math.min(top, Math.max(Style.gapsOut, area.height - Style.gapsOut - around - most))
     rowsCap = most
   }
@@ -101,7 +101,7 @@ PanelWindow {
   }
 
   function takeKeys() {
-    card.forceActiveFocus()
+    search.takeKeys()
   }
 
   ListModel { id: shown }
@@ -127,12 +127,6 @@ PanelWindow {
     y: window.top
     color: window.look.paper
     frame: window.look.frame
-    focus: true
-    Keys.onPressed: event => { if (window.menu.press(event)) event.accepted = true }
-
-    Accessible.role: Accessible.EditableText
-    Accessible.name: window.menu.title
-    Accessible.description: window.menu.typed
 
     // A click on the card is not one on the shade.
     MouseArea { anchors.fill: parent }
@@ -143,12 +137,15 @@ PanelWindow {
       spacing: window.look.headerGap
 
       SearchHeader {
+        id: search
         width: parent.width
         look: window.look
         title: window.menu.title
         typed: window.menu.typed
         inMenu: window.menu.here !== "root"
+        press: event => window.menu.press(event)
         onBack: window.menu.back()
+        onEdited: text => window.menu.edit(text)
       }
 
       Item {
@@ -200,9 +197,9 @@ PanelWindow {
 
         Text {
           anchors.fill: parent
-          visible: shown.count === 0 && !window.menu.waiting
+          visible: shown.count === 0 && (!window.menu.waiting || window.menu.reading)
           textFormat: Text.PlainText
-          text: window.menu.typed ? "No matches for “" + window.menu.typed + "”" : "Nothing here yet"
+          text: window.menu.reading ? "Looking through your files…" : window.menu.typed ? "No matches for “" + window.menu.typed + "”" : "Nothing here yet"
           color: window.look.quiet
           font.family: window.look.font
           font.pixelSize: Style.font.title

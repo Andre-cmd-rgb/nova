@@ -14,4 +14,4 @@ nova.bind("SHIFT + PRINT", "Mark up the last screenshot", hl.dsp.global("nova:sc
 nova.bind("ALT + PRINT", "Start or stop screen recording", "nova-capture-screenrecording", { id = "screen-recording" })
 nova.bind("SUPER + PRINT", "Pick a color", "nova-session-pgrep --signal TERM -x hyprpicker || hyprpicker -a", { id = "pick-color" })
 nova.bind("SUPER + CTRL + PRINT", "Copy text from the screen", "nova-capture-text", { id = "copy-text-from-screen" })
-nova.bind("SUPER + CTRL + C", "Capture menu", "nova-menu toggle capture", { id = "capture-menu" })
+nova.bind("SUPER + CTRL + C", "Capture menu", "nova-menu toggle capture", { id = "capture-menu", field = "nova-menu" })

@@ -19,7 +19,18 @@ mkdir -p "$here"
 while [[ -n $(find "$packages/db.lck" -mmin -60 -newermt "$(uptime -s)" 2>/dev/null) ]] || systemctl --quiet is-active nova-update.service; do sleep 2; done
 touch "$here/update-seen"
 
+# What was said of an update that was cut off goes once it was finished, in a
+# terminal say. Only from the shell that has it: another counts its own anew.
+if [[ ! -s $unfinished && -e $here/update-cut-off ]]; then
+  read -r shell notice <"$here/update-cut-off"
+  rm "$here/update-cut-off"
+  busctl --user --quiet call "$shell" /org/freedesktop/Notifications \
+    org.freedesktop.Notifications CloseNotification u "$notice" 2>/dev/null
+fi
+
 nova-update-check --offline
+# The entries it has of some apps are of those that were installed.
+[[ ! -d $here/sign-ins ]] || nova-launch --sign-ins
 
 # What follows an update (nova-update-run) marks its last line as seen.
 sleep "${NOVA_UPDATE_SEEN:-2}"
@@ -36,9 +47,12 @@ fi
 # One that the power or a crash cut off could not say how it ended.
 if [[ -s $unfinished && ! $here/update-told -nt $unfinished ]]; then
   touch "$here/update-told"
-  nova-notification-send -u critical -g 󰚰 -- "An update was cut off" \
+  notice=$(nova-notification-send -u critical -p -g 󰚰 -- "An update was cut off" \
     "Some of its packages may be half installed. Finish it before you restart the computer." \
-    --button "Finish It" --exec nova-settings updates
+    --button "Finish It" --exec nova-settings updates)
+  shell=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
+    org.freedesktop.DBus GetNameOwner s org.freedesktop.Notifications | cut -d'"' -f2)
+  echo "$shell $notice" >"$here/update-cut-off"
 fi
 
 # Whether one of these packages was installed since the program started, and

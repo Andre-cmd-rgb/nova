@@ -77,6 +77,17 @@ default_for() { # type [desktops]
   [ "$(default_for text/plain)" = org.gnome.TextEditor.desktop ]
 }
 
+@test "a link to an app opens in the App Center in Nova, and never in another desktop" {
+  sed 's/^TryExec=.*//; s/^Exec=nova /Exec=true /' "$REPO_ROOT/src/apps/data/nova-app-store.desktop" >"$SCRATCH/share/applications/nova-app-store.desktop"
+  apps_changed
+  [ "$(default_for x-scheme-handler/appstream)" = nova-app-store.desktop ]
+  [ -z "$(default_for x-scheme-handler/appstream KDE)" ]
+  app org.kde.discover.urlhandler 'x-scheme-handler/appstream;'
+  apps_changed
+  [ "$(default_for x-scheme-handler/appstream)" = nova-app-store.desktop ]
+  [ "$(default_for x-scheme-handler/appstream KDE)" = org.kde.discover.urlhandler.desktop ]
+}
+
 # Files' "Open With" and xdg-mime name text/plain alone: Markdown, JSON or
 # Python going elsewhere would be a choice not kept.
 @test "your own choice wins, and one for text carries to the kinds of text" {

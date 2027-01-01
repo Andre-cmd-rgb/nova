@@ -8,6 +8,7 @@
 // stub: bin/nova-clipboard-open record
 // stub: bin/nova-launch record
 import QtQuick
+import QtTest
 import Quickshell
 import Quickshell.Io
 import "lib"
@@ -42,6 +43,10 @@ ShellRoot {
 
     const more = ClipboardHistory.added([text("a"), text("b"), text("c")], text("b"), 3)
     check(more.map(entry => entry.text).join("") === "bac" && ClipboardHistory.added(more, text("d"), 3).map(entry => entry.text).join("") === "dba", "a copy goes on top, once, and the oldest falls off the end")
+    const pictures = ClipboardHistory.added(Array.from({ length: 80 }, (none, i) => ({ type: "image", path: "/c/" + i })), text("a"), 300)
+    const long = ClipboardHistory.added(Array.from({ length: 9 }, (none, i) => text(i + "b".repeat(1000000))), text("a"), 300)
+    check(pictures.length === 51 && pictures[50].path === "/c/49" && long.length === 5 && long[4].text[0] === "3",
+      "no more than 50 pictures, and some MB of text (" + pictures.length + ", " + long.length + ")")
 
     const now = new Date(2026, 0, 7, 15, 0).getTime()
     const at = (day, hour) => new Date(2026, 0, day, hour, 5).getTime() / 1000
@@ -55,6 +60,7 @@ ShellRoot {
       "a row for each, with when it was copied (" + views.map(view => [view.kind, view.label, view.when].join("|")).join("; ") + ")")
     check(ClipboardHistory.views(entries, now, false)[0].when === "2:05 PM", "on the clock's hours")
     check(views[1].whole === "  Hello\n\tWorld " && views[4].whole === "/home/me/a.txt\n/home/me/b%zz.txt", "and the whole of it beside them")
+    check(views.map(view => view.files).join() === "false,false,false,true,false", "what is files and nothing else can be pasted as files")
     const places = query => ClipboardHistory.rows(views, query, 50).map(view => view.place).join("")
     check(places("") === "01234" && places("world HELLO") === "1" && places("screenshot") === "0" && places("cat one") === "3" && places("nope") === "" && ClipboardHistory.rows(views, "", 2).length === 2,
       "a search finds every word typed, in any case")
@@ -74,7 +80,7 @@ ShellRoot {
   ]
   Process {
     id: seed
-    command: ["bash", "-c", 'mkdir -p "$1/clipboard-images" "$2/clipboard" && vips black "$1/clipboard-images/p.png" 2000 2000 && cp "$1/clipboard-images/p.png" ~/photo.png && printf "%s\\n" "$3" >"$1/clipboard-history.json"',
+    command: ["bash", "-c", 'mkdir -p "$1/clipboard-images" "$2/clipboard" && vips black "$1/clipboard-images/p.png" 2000 2000 && cp "$1/clipboard-images/p.png" ~/photo.png && printf "%s\\n" "$3" >"$1/clipboard-history.json" && chmod 600 "$1/clipboard-history.json"',
       "bash", test.state, test.runtime, JSON.stringify(test.seeded)]
     onExited: code => {
       test.check(code === 0, "a history on disk")
@@ -119,8 +125,25 @@ ShellRoot {
     const hint = parts(object => String(object.text).startsWith("Return pastes"))[0]
     waiter.when(() => hint.width > 0, "the keys are shown", () => {
       check(hint.lineCount === 2 && !hint.truncated, "its keys are said whole, in two lines")
-      moves()
+      input.parent = parts(object => object.surfaceName === "nova-clipboard")[0].contentItem
+      const focused = () => hint.Window.window.activeFocusItem
+      waiter.when(() => focused() && focused().cursorPosition !== undefined, "the search has the keys", edits)
     })
+  }
+
+  // QtTest's key presses, to the picker's window.
+  TestCase {
+    id: input
+    name: "input"
+    when: false
+  }
+
+  function edits() {
+    for (const key of ["l", "a", "a", "s", "t", Qt.Key_Left, Qt.Key_Left, Qt.Key_Left, Qt.Key_Delete]) input.keyClick(key)
+    check(clipboard.query === "last" && history().entries.length === 7, "with the caret among the letters, Delete takes out a letter and no entry (" + clipboard.query + ")")
+    input.keyClick(Qt.Key_Escape)
+    check(clipboard.query === "" && clipboard.opened, "Escape clears the search")
+    moves()
   }
 
   function moves() {
@@ -157,14 +180,30 @@ ShellRoot {
         paste(1, Qt.AltModifier, "nova-clipboard-open text " + files + Qt.md5("  two\n\tlines \n") + ".txt", "Alt+Return opens it", () =>
           paste(3, Qt.NoModifier, "nova-clipboard-paste image/png " + state + "clipboard-images/p.png", "Return pastes a picture", () =>
             paste(3, Qt.AltModifier, "nova-clipboard-open image " + state + "clipboard-images/p.png", "Alt+Return opens a picture", () =>
-              paste(4, Qt.AltModifier, "nova-launch -- xdg-open " + home + "/photo.png", "Alt+Return opens a file", removes))))))
+              paste(4, Qt.AltModifier, "nova-launch -- xdg-open " + home + "/photo.png", "Alt+Return opens a file", () =>
+                paste(4, Qt.NoModifier, "nova-clipboard-paste text/uri-list", "Return pastes it as a file", over)))))))
+  }
+
+  // Another window comes up while the picker is open.
+  function over() {
+    const window = parts(object => object.surfaceName === "nova-clipboard")[0]
+    const before = calls().length
+    window.hyprland = { activeToplevel: { address: "a1" } }
+    clipboard.open()
+    window.hyprland = { activeToplevel: { address: "b2" } }
+    press(Qt.Key_Return, Qt.NoModifier)
+    waiter.when(() => calls().length > before, "a paste", () => {
+      check(calls()[before] === "nova-clipboard-paste --into a1", "a paste is for the window the picker was opened over (" + calls()[before] + ")")
+      window.hyprland = null
+      removes()
+    })
   }
 
   Process {
     id: listing
     property var then: null
     property string said: ""
-    command: ["bash", "-c", 'ls "$1/clipboard-images" "$2/clipboard" 2>/dev/null | paste -sd " "; cat "$1/clipboard-history.json"', "bash", test.state, test.runtime]
+    command: ["bash", "-c", 'ls "$1/clipboard-images" "$2/clipboard" 2>/dev/null | paste -sd " "; cat "$1/clipboard-history.json"; stat -c "rights %a" "$1/clipboard-history.json"', "bash", test.state, test.runtime]
     stdout: StdioCollector { onStreamFinished: listing.said = text }
   }
   // What is on the disk, once it is as <wanted>.
@@ -210,12 +249,12 @@ ShellRoot {
     const before = calls().length
     dialog.confirmed()
     check(!dialog.asking && clipboard.found.length === 0 && clipboard.opened, "Yes empties it")
-    onDisk(said => said.trim() === "[]", "nothing of it is left on the disk", () => {
+    onDisk(said => /^\s*\[\]\s+rights/.test(said), "nothing of it is left on the disk", () => {
       check(calls().slice(before).includes("wl-copy --clear"), "nor on the clipboard")
       const words = parts(object => object.text === "What you copy shows up here")[0]
       check(words && words.visible && words.width >= words.implicitWidth, "and the card says what it is for")
       history().add('{"type":"text","text":"after"}')
-      onDisk(said => said.includes('"after"'), "the next copy is kept again", () => {
+      onDisk(said => said.includes('"after"') && said.includes("rights 600"), "the next copy is kept again, still for its owner alone", () => {
         console.log("DONE")
         Qt.quit()
       })

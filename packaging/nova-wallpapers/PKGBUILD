@@ -37,6 +37,7 @@ build() {
 package() {
   cd nova
   install -Dm644 -t "$pkgdir/usr/share/nova/wallpapers" wallpapers/*.jpg
+  install -Dm644 -t "$pkgdir/usr/share/nova/wallpapers/small" wallpapers/small/*.jpg
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
 }
 
