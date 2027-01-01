@@ -1,0 +1,9 @@
+#!/bin/bash
+# Makes a GitHub runner ready for ci/vm: QEMU, its firmware, and /dev/kvm for
+# everybody.
+set -euo pipefail
+sudo chmod 666 /dev/kvm
+sudo apt-get -qq update
+sudo apt-get -qq install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf imagemagick </dev/null >/dev/null
+qemu-system-x86_64 --version | head -1
+nproc; free -h | sed -n 2p; df -h / /mnt /tmp; grep -m1 'model name' /proc/cpuinfo

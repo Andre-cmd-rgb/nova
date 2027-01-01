@@ -1,0 +1,286 @@
+"""A computer in QEMU, driven like a person would: keys, mouse, and a look at
+the screen. Commands run in it as root through a port of its own (agent.py),
+which systemd starts from a credential in the firmware's tables, so nothing is
+ever written to its disk for the tests' sake.
+
+The display is virtio-gpu without 3D, as a runner has no GPU to share: Mesa
+then draws on the processor (llvmpipe) into dumb buffers, which Hyprland and
+Plasma take. QEMU's standard VGA does not do: it has no GBM.
+"""
+import base64
+import json
+import os
+import pathlib
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+here = pathlib.Path(__file__).resolve().parent
+WIDTH, HEIGHT = 1920, 1200
+
+# What QEMU calls a key, where that is not the character itself.
+KEYS = {
+    "super": "meta_l", "enter": "ret", "escape": "esc", "space": "spc", "pageup": "pgup", "pagedown": "pgdn",
+    " ": "spc", "\n": "ret", "\t": "tab", "-": "minus", "=": "equal", "[": "bracket_left", "]": "bracket_right",
+    "\\": "backslash", ";": "semicolon", "'": "apostrophe", "`": "grave_accent", ",": "comma", ".": "dot", "/": "slash",
+    "print": "print",
+}
+SHIFTED = dict(zip('~!@#$%^&*()_+{}|:"<>?', "`1234567890-=[]\\;',./"))
+
+
+def say(text):
+    print(time.strftime("%H:%M:%S"), text, flush=True)
+
+
+class Failed(Exception):
+    pass
+
+
+class Channel:
+    """JSON, a line each way."""
+
+    def __init__(self, link):
+        self.link, self.kept = link, b""
+
+    def send(self, **message):
+        self.link.settimeout(None)
+        self.link.sendall(json.dumps(message).encode() + b"\n")
+
+    def receive(self, timeout):
+        self.link.settimeout(timeout)
+        while b"\n" not in self.kept:
+            part = self.link.recv(1 << 20)
+            if not part:
+                raise Failed("the virtual machine is gone")
+            self.kept += part
+        line, self.kept = self.kept.split(b"\n", 1)
+        return json.loads(line)
+
+
+class VM:
+    def __init__(self, disk, firmware, work, iso=None, memory="6G", size=(WIDTH, HEIGHT)):
+        self.disk, self.firmware, self.iso, self.memory, self.size = disk, firmware, iso, memory, size
+        self.work = pathlib.Path(work).resolve()
+        self.share = self.work / "share"
+        self.shots = self.work / "shots"
+        for folder in (self.share, self.shots):
+            folder.mkdir(parents=True, exist_ok=True)
+        self.process = self.qmp = self.agent = None
+        self.count = 0
+
+    # Power
+
+    def start(self):
+        for name in ("qmp", "agent"):
+            (self.work / name).unlink(missing_ok=True)
+        code = next(p for p in ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/edk2/x64/OVMF_CODE.4m.fd") if os.path.exists(p))
+        unit = (
+            "[Unit]\nDescription=The tests' hand\nConditionPathExists=!/etc/initrd-release\nDefaultDependencies=no\n"
+            "After=systemd-tmpfiles-setup.service\nConflicts=shutdown.target\nBefore=shutdown.target\n"
+            "[Service]\nImportCredential=vm.agent\nExecStart=/usr/bin/python3 ${CREDENTIALS_DIRECTORY}/vm.agent\n"
+        )
+        credentials = {
+            "systemd.extra-unit.vm-agent.service": unit,
+            "systemd.unit-dropin.sysinit.target": "[Unit]\nWants=vm-agent.service\n",
+            "vm.agent": (here / "agent.py").read_text(),
+        }
+        args = [
+            "qemu-system-x86_64", "-machine", "q35,accel=kvm", "-smp", str(min(os.cpu_count() or 4, 8)), "-m", self.memory,
+            # The same processor on every runner, whatever it has: CachyOS picks its packages by it.
+            "-cpu", "x86-64-v3,+aes,+pclmulqdq,+rdrand,+rdseed",
+            "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={code}",
+            "-drive", f"if=pflash,format=raw,unit=1,file={self.firmware}",
+            "-drive", f"file={self.disk},if=none,id=disk,cache=unsafe,discard=unmap,detect-zeroes=unmap",
+            "-device", "virtio-blk-pci,drive=disk,bootindex=1",
+            "-device", f"virtio-vga,xres={self.size[0]},yres={self.size[1]}", "-display", "none",
+            "-device", "virtio-tablet-pci", "-device", "virtio-rng-pci",
+            "-netdev", "user,id=net", "-device", "virtio-net-pci,netdev=net",
+            "-audiodev", "none,id=sound", "-device", "intel-hda", "-device", "hda-duplex,audiodev=sound",
+            "-virtfs", f"local,path={self.share},mount_tag=share,security_model=none",
+            "-device", "virtio-serial-pci", "-chardev", f"socket,id=agent,path={self.work}/agent,server=on,wait=off",
+            "-device", "virtserialport,chardev=agent,name=vm.agent",
+            "-qmp", f"unix:{self.work}/qmp,server=on,wait=off", "-monitor", "none", "-serial", f"file:{self.work}/serial.log",
+        ]
+        for name, value in credentials.items():
+            coded = base64.b64encode(value.encode()).decode()
+            args += ["-smbios", f"type=11,value=io.systemd.credential.binary:{name}={coded}"]
+        if self.iso:
+            args += ["-drive", f"file={self.iso},media=cdrom,if=none,id=iso,readonly=on",
+                     "-device", "ide-cd,drive=iso,bootindex=0"]
+        self.process = subprocess.Popen(args, stdin=subprocess.DEVNULL)
+        self.qmp = self._connect("qmp")
+        self.qmp.receive(30)
+        self.command("qmp_capabilities")
+        self.agent = self._connect("agent")
+
+    def _connect(self, name):
+        for _ in range(100):
+            if self.process.poll() is not None:
+                raise Failed(f"QEMU ended with {self.process.returncode}")
+            try:
+                link = socket.socket(socket.AF_UNIX)
+                link.connect(str(self.work / name))
+                return Channel(link)
+            except OSError:
+                time.sleep(0.1)
+        raise Failed(f"QEMU opened no {name} socket")
+
+    def command(self, name, **arguments):
+        self.qmp.send(execute=name, arguments=arguments)
+        while True:
+            reply = self.qmp.receive(60)
+            if "return" in reply:
+                return reply["return"]
+            if "error" in reply:
+                raise Failed(f"{name}: {reply['error']['desc']}")
+
+    def booted(self, timeout=180):
+        """Waits until the system answers; a boot's first answer is its agent's greeting."""
+        end = time.time() + timeout
+        while True:
+            try:
+                if self.agent.receive(max(1, end - time.time())).get("ready"):
+                    break
+            except (TimeoutError, ValueError):
+                if time.time() > end:
+                    raise Failed(f"no answer from the system within {timeout} s")
+        self.run("mkdir -p /run/vm && mount -t 9p -o trans=virtio,version=9p2000.L,msize=262144 share /run/vm")
+
+    def boot(self, timeout=180):
+        self.start()
+        self.booted(timeout)
+
+    def reboot(self, timeout=180):
+        self.run("systemctl --no-block reboot")
+        self.booted(timeout)
+
+    def off(self, timeout=90):
+        """Shut down as the power button would."""
+        if self.process and self.process.poll() is None:
+            self.run("sync; systemctl --no-block poweroff")
+            self.process.wait(timeout)
+
+    def pull_the_plug(self):
+        if self.process and self.process.poll() is None:
+            self.process.kill()
+            self.process.wait()
+
+    # Commands
+
+    def run(self, command, timeout=60, check=True, log=None):
+        """Runs as root, and gives what it printed. log: a file it is also written to as it comes."""
+        self.count += 1
+        self.agent.send(id=self.count, run=command, timeout=timeout)
+        out, file = [], open(log, "a") if log else None
+        while True:
+            reply = self.agent.receive(timeout + 30)
+            if reply.get("id") != self.count:
+                continue
+            if "out" in reply:
+                out.append(reply["out"])
+                if file:
+                    file.write(reply["out"])
+                    file.flush()
+                continue
+            self.status = reply["status"]
+            break
+        text = "".join(out)
+        if check and self.status != 0:
+            raise Failed(f"{command[:300]}\nended with {self.status}:\n{text[-4000:]}")
+        return text
+
+    def ok(self, command, timeout=60):
+        self.run(command, timeout, check=False)
+        return self.status == 0
+
+    def wait(self, command, timeout=30, what=None):
+        """Until the command succeeds."""
+        end = time.time() + timeout
+        while not self.ok(command):
+            if time.time() > end:
+                raise Failed(f"not within {timeout} s: {what or command}")
+            time.sleep(0.3)
+
+    # Hands
+
+    def _input(self, *events):
+        self.command("input-send-event", events=list(events))
+
+    def _key(self, name, down):
+        name = KEYS.get(name, name)
+        self._input({"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": name}}})
+
+    def key(self, chord, pause=0.05):
+        """One key, or a chord: "enter", "super+t"."""
+        keys = chord.lower().split("+")
+        for name in keys:
+            self._key(name, True)
+            time.sleep(0.02)
+        for name in reversed(keys):
+            self._key(name, False)
+        time.sleep(pause)
+
+    def type(self, text, pause=0.03):
+        for character in text:
+            if character in SHIFTED:
+                self.key("shift+" + KEYS.get(SHIFTED[character], SHIFTED[character]), pause)
+            elif character.isupper():
+                self.key("shift+" + character, pause)
+            else:
+                self.key(KEYS.get(character, character), pause)
+
+    def move(self, x, y):
+        """To a place on the screen, in its pixels."""
+        self._input(*({"type": "abs", "data": {"axis": axis, "value": int(at * 32767 / size)}}
+                      for axis, at, size in (("x", x, self.size[0]), ("y", y, self.size[1]))))
+        time.sleep(0.05)
+
+    def click(self, x, y, button="left"):
+        self.move(x, y)
+        for down in (True, False):
+            self._input({"type": "btn", "data": {"down": down, "button": button}})
+            time.sleep(0.05)
+
+    # Eyes
+
+    def look(self, file):
+        self.command("screendump", filename=str(file), format="png")
+
+    def still(self, timeout=15, quiet=1.0):
+        """Until nothing on the screen has moved for a while. Gives up quietly: a clock or a caret may not rest."""
+        now, seen, since, end = self.work / "now.ppm", None, time.time(), time.time() + timeout
+        while time.time() < end:
+            self.command("screendump", filename=str(now))
+            picture = now.read_bytes()
+            if picture != seen:
+                seen, since = picture, time.time()
+            elif time.time() - since >= quiet:
+                return True
+            time.sleep(0.15)
+        return False
+
+    def shot(self, name, still=True, timeout=15):
+        if still:
+            self.still(timeout)
+        number = len(list(self.shots.glob("*.png"))) + 1
+        file = self.shots / f"{number:02}-{name.lower().replace(' ', '-')}.png"
+        self.look(file)
+        say(f"picture: {file.name}")
+        return file
+
+
+def overlay(base, work):
+    """A disk of this test's own over a base that stays as it is, and its firmware's memory."""
+    base, work = pathlib.Path(base), pathlib.Path(work)
+    work.mkdir(parents=True, exist_ok=True)
+    disk = work / "disk.qcow2"
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", str(base / "disk.qcow2"), str(disk)], check=True)
+    firmware = work / "firmware.fd"
+    shutil.copyfile(base / "firmware.fd", firmware)
+    return disk, firmware
+
+
+if __name__ == "__main__":
+    sys.exit("vm.py: a library; see ci/vm/base and ci/vm/test")

@@ -1,0 +1,71 @@
+# The proof that Nova works: CachyOS in a virtual machine (a runner has
+# /dev/kvm), Nova installed on it, used, pictured and removed. ci/vm/test has
+# the tests, ci/vm/base the computers they run on, kept on ghcr.io and made
+# again each week. By hand on any branch: push it as vm/<anything>.
+name: vm
+
+on:
+  push:
+    branches: [nova2, main, n2/vmtest, 'vm/**']
+  schedule:
+    - cron: '23 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: vm-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      make: ${{ steps.plan.outputs.make }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: plan
+        name: Which computers are missing, or older than a week
+        run: |
+          tag=$(sha256sum ci/vm/base | cut -c1-10) make=()
+          for base in bare hyprland kde; do
+            age=$(ci/vm/store age "$base-$tag" 2>/dev/null) || age=none
+            echo "$base: $age"
+            [[ $age != none ]] && ((age < 9)) && [[ $GITHUB_EVENT_NAME != schedule ]] || make+=("$base")
+          done
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          echo "make=$(jq -nc '$ARGS.positional' --args "${make[@]}")" >>"$GITHUB_OUTPUT"
+
+  base:
+    needs: plan
+    if: needs.plan.outputs.make != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        base: ${{ fromJSON(needs.plan.outputs.make) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: ci/vm/ready
+      - name: CachyOS, by its own installer
+        run: ci/vm/base "${{ matrix.base }}" /tmp/base
+      - name: Keep it
+        run: ci/vm/store push "${{ matrix.base }}-${{ needs.plan.outputs.tag }}" /tmp/base
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'base-${{ matrix.base }}', path: /tmp/base/log, if-no-files-found: ignore, retention-days: 5 }
