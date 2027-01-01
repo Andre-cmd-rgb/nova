@@ -79,6 +79,9 @@ Scope {
   // prompt. Under its fields a note, and whether joining without the check of
   // the server is offered there.
   property var asking: null
+  // The menu asks for something else: no prompt opens by itself, which would
+  // take the keys from it halfway through a password.
+  property bool elsewhere: false
   property bool asksDomain: false
   property string note: ""
   property bool offersUnchecked: false
@@ -95,7 +98,7 @@ Scope {
 
   // The prompt put away, and what it was doing stopped.
   function putAway() {
-    if (doing && doing.verb === "connect" && doing.typed) cancel()
+    if (doing && doing.ssid === asking && doing.verb === "connect" && doing.typed) cancel()
     asking = null
     if (!doing) _discard()
   }
@@ -312,7 +315,7 @@ Scope {
 
   function _joined() {
     _unproven = ""
-    asking = null
+    if (asking === doing.ssid) asking = null
     failure = null
     _end()
   }
@@ -349,7 +352,7 @@ Scope {
     _end()
     failure = { ssid: was.ssid, why: Model.failure(reason, secret, was.typed, _reasons) }
     _tell()
-    if (secret && looking && Wifi.asksAgain(reason, true, _reasons)) ask(was.ssid)
+    if (secret && looking && asking === null && !elsewhere && Wifi.asksAgain(reason, true, _reasons)) ask(was.ssid)
     if (asking === was.ssid) refused()
     else _discard()
   }

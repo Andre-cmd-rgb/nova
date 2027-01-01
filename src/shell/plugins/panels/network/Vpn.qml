@@ -20,6 +20,8 @@ Scope {
   // The one a secret is asked for, and the secret's name in nmcli's words.
   property string asking: ""
   property string wanted: ""
+  // As Wireless.qml's.
+  property bool elsewhere: false
   property var _given: ({})
   signal refused()
 
@@ -85,6 +87,10 @@ Scope {
     // the server did not take ("Invalid secrets"), a saved one too.
     const refusal = /Invalid secrets/.test(said)
     const missing = Model.missingSecret(said) || (refusal ? wanted || "vpn.secrets.password" : "")
+    if (missing !== "" && looking && elsewhere) {
+      failure = { uuid: uuid, why: "Password needed", detail: "" }
+      return
+    }
     if (missing !== "" && looking) {
       const wrong = refusal || _given[missing] !== undefined
       asking = uuid

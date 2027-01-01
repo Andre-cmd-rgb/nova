@@ -54,11 +54,13 @@ Ui.Panel {
     id: wifi
     networking: network.networking
     looking: network.opened
+    elsewhere: vpn.asking !== ""
   }
 
   Vpn {
     id: vpn
     looking: network.opened && network.link.service
+    elsewhere: wifi.asking !== null
   }
 
   // NetworkManager looks for a sign-in page only now and then: it is asked
@@ -127,6 +129,9 @@ Ui.Panel {
   }
 
   function press(key) {
+    // A click on another row puts a prompt away, and lets what it began go on.
+    if (key.startsWith("vpn:")) wifi.asking = null
+    else if (key !== "switch") vpn.putAway()
     if (key === "switch") toggleNetwork()
     else if (key === "other") wifi.asking === "" ? wifi.putAway() : wifi.ask("")
     else if (key.startsWith("vpn:")) vpn.toggle(key.slice(4))

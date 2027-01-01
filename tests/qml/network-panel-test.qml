@@ -195,7 +195,7 @@ ShellRoot {
   // ---- what happens ----------------------------------------------------------
 
   // One after the other, each handed what goes on to the next.
-  property var steps: [opens, stays, comesBack, many, wrong, givesUp, silent, moves, hidden, asksForServer, vpn, vpnFails, portal, wired, off, blocked, gone]
+  property var steps: [opens, stays, comesBack, many, wrong, givesUp, two, silent, moves, hidden, asksForServer, vpn, vpnFails, portal, wired, off, blocked, gone]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -321,6 +321,48 @@ ShellRoot {
         check("and its room with it", row("Vodafone-4471").height, row("Café Centrale").height)
         check("and forgets it, the menu still open", [asked[1], far.known, panel.opened], ["forget Vodafone-4471", false, true])
         go()
+      })
+    })
+  }
+
+  // One network fails, or is joined, while the password of another is typed:
+  // the rest of it is not to land in the field of the first.
+  function two() {
+    choose("Home")
+    choose("Vodafone-4471")
+    when(() => field("Password")?.activeFocus === true, "one password is typed while another network is joined", () => {
+      press(Qt.Key_Escape)
+      check("put away, the join goes on", row("Home").status, "Connecting…")
+      choose("Vodafone-4471")
+      when(() => field("Password")?.activeFocus === true, "typed again", () => {
+        type("half of")
+        home.state = ConnectionState.Disconnected
+        home.connectionFailed(ConnectionFailReason.NoSecrets)
+        when(() => row("Home").failed, "the other one fails", () => {
+          check("the field stays, with what was typed", [row("Vodafone-4471").open, row("Home").open, field("Password").text, field("Password").activeFocus], [true, false, "half of", true])
+          choose("Ana's phone")
+          choose("Vodafone-4471")
+          when(() => field("Password")?.activeFocus === true, "and again", () => {
+            type("half of")
+            phone.state = ConnectionState.Connected
+            when(() => row("Ana's phone").status === "Connected", "the other one is joined", () => {
+              check("the field stays as well", [row("Vodafone-4471").open, field("Password")?.text], [true, "half of"])
+              choose("Home")
+              choose("University")
+              when(() => row("University").open && field("Password")?.activeFocus === true, "a VPN's password is typed", () => {
+                type("half of")
+                home.state = ConnectionState.Disconnected
+                home.connectionFailed(ConnectionFailReason.NoSecrets)
+                when(() => row("Home").failed, "a network fails", () => {
+                  check("the VPN's field stays", [row("University").open, field("Password")?.text], [true, "half of"])
+                  press(Qt.Key_Escape)
+                  phone.state = ConnectionState.Disconnected
+                  when(() => !row("University").open, "it is put away", go)
+                })
+              })
+            })
+          })
+        })
       })
     })
   }
