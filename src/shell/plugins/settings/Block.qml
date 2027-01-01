@@ -1,12 +1,9 @@
 import QtQuick
 import qs.Commons
 
-// A row of a Section's group that is not a label and a control: what goes
-// across the whole row (the last words dictated, a device's firmware with
-// its summary and progress, the theme's swatches), one piece under another,
-// padded inside the frame as a Line is. <joined> leaves out the hairline
-// that would part it from the row before (a download's progress under its
-// row).
+// A row of a Section that is not a label and a control: what goes across the
+// whole of it, one piece under another, padded as a Line is. <joined> leaves
+// out the hairline that would part it from the row before.
 Item {
   id: block
   property bool joined: false

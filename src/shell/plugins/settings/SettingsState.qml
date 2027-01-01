@@ -3,10 +3,10 @@ import Quickshell.Io
 import qs.Commons
 import "Asked.js" as Asked
 
-// What Settings and the welcome show, and how they change it. `nova-settings
-// state` fills <info>; a change is a command run() is given, run one at a
-// time and in order, and the state is read again once the last is done, so
-// that what is shown is what is set.
+// What Settings shows, and how it changes it. `nova-settings state` fills
+// <info>; a change is a command run() is given, run one at a time and in
+// order, and the state is read again once the last is done, so that what is
+// shown is what is set.
 //
 // A change shows at once: what it sets is laid over what was read until a
 // read begun after its command has it as it is. One that fails goes at once,

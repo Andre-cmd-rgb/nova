@@ -126,7 +126,6 @@ battery() { # <name> [<file> <value>]...
   stub fwupdmgr
   battery BAT0
   [ "$(state has .)" = '{"wifi":true,"bluetooth":true,"battery":true,"firmware":true}' ]
-  [ "$(state radios .)" = '["bluetooth","wlan"]' ]
 }
 
 # ---- the look

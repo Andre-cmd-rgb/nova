@@ -1,6 +1,5 @@
 .pragma library
-// Finding a choice in a long list as it is typed (PickSheet): a time zone,
-// a language, a region. A choice is { value, name, detail }.
+// Finding a choice, { value, name, detail }, as it is typed (PickSheet).
 
 // <text> as a search sees it: in lower case, without accents, and _ as a
 // space: "São_Paulo" is "sao paulo".

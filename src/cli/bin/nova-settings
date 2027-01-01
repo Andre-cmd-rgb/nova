@@ -22,7 +22,7 @@ PACMAN_LOG=${NOVA_PACMAN_LOG:-/var/log/pacman.log}
 # The shell's settings as the shell has them: in_effect, CLOCK_ENTRY.
 source nova-shell-config
 
-SECTIONS="has appearance battery radios bluetooth displays input nightlight doNotDisturb bar lock apps time locale clock about"
+SECTIONS="has appearance battery bluetooth displays input nightlight doNotDisturb bar lock apps time locale clock about"
 plugins=$NOVA_PATH/shell/plugins
 
 # What <command> prints; where it fails, or hangs, a line that says <what>
@@ -152,8 +152,6 @@ read_battery() {
     "$JQ"' {present: $present, health: $health, cycles: ($cycles | split(" ") | map(tonumber)),
       limit: ($limit | object), empty: ($empty | object), lid: $lid, powerButton: $button, hibernate: $hibernate}'
 }
-
-read_radios() { cat "$RFKILL"/rfkill*/type 2>/dev/null | jq -Rnc '[inputs] | unique'; }
 
 read_bluetooth() { ask "Bluetooth Low Energy" nova-bluetooth-le --json; }
 

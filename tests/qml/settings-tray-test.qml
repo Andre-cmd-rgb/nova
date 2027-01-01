@@ -4,13 +4,10 @@ import "plugins/settings" as Settings
 import "plugins/settings/TrayIcons.js" as TrayIcons
 import "plugins/bar/widgets/tray/TrayList.js" as TrayList
 
-// Settings → Menu Bar's tray icons (TrayIconsView), with stand-in icons, as
-// there is no bus here for the tray to list real ones: a row for each icon
-// in the tray and each hidden one, by its app's name; a switch that hides a
-// shown one (its name kept first, then its key hidden) and shows a hidden
-// one again, each through `nova-bar set nova.tray`. An icon's own menu ends
-// with Quit, so this is where an icon is hidden. Two apps that share an Id
-// (Electron's) have a row each, and the bar hides only the one hidden.
+// Menu Bar's tray icons, with stand-ins: a row for each in the tray and each
+// hidden one, by its app's name, with a switch that hides it, its name kept,
+// or shows it again. Two apps that share an Id (Electron's) have a row each,
+// and the bar hides only the one hidden.
 ShellRoot {
   id: test
 
@@ -40,25 +37,15 @@ ShellRoot {
     id: made
     Settings.TrayIconsView {
       width: 600
-      onCommand: (argv, changes) => test.ran = test.ran.concat([{ argv: argv, changes: changes }])
+      run: (argv, changes) => { test.ran = test.ran.concat([{ argv: argv, changes: changes }]) }
     }
   }
 
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
-    // What is kept: an id hidden once, a name in one line.
-    same(TrayIcons.hide(["a"], "b"), ["a", "b"], "hiding one adds its id")
-    same([TrayIcons.hide(["a"], "a"), TrayIcons.hide(undefined, "a"), TrayIcons.hide(["a"], "")], [["a"], ["a"], ["a"]],
-      "once, and not for no id")
-    same(TrayIcons.show(["a", "b"], "a"), ["b"], "showing one takes its id out")
-    same(TrayIcons.named({ a: "A" }, "telegram", { title: " Telegram\n Desktop ", tooltipTitle: "T" }), { a: "A", telegram: "Telegram Desktop" },
-      "a hidden icon keeps its app's name, in one line")
-    same([TrayIcons.named(null, "x", { title: "", tooltipTitle: "Tip" }), TrayIcons.named(["no"], "x", {}), TrayIcons.named({}, "", { title: "A" })],
-      [{ x: "Tip" }, {}, {}], "its tooltip's when it has no title; nothing for none")
-
     // The rows.
-    const icons = [{ id: "steam", title: "Steam" }, { id: "telegram", title: "", tooltipTitle: "Telegram" },
+    const icons = [{ id: "steam", title: "Steam" }, { id: "telegram", title: "", tooltipTitle: " Telegram\n " },
       { id: "steam", title: "Steam" }, { id: "", title: "No id" }, { id: "quiet", title: "" }]
     same(TrayIcons.rows(icons, ["blueman", "telegram"], { blueman: "Bluetooth" }), [
       { id: "blueman", name: "Bluetooth", hidden: true, here: false },
@@ -74,8 +61,8 @@ ShellRoot {
     const chats = [discord, slack]
     same(TrayIcons.rows(chats, [], {}).map(row => [row.id, row.name]),
       [["chrome_status_icon_1\tDiscord", "Discord"], ["chrome_status_icon_1\tSlack", "Slack"]], "two apps, one Id: a row each")
-    const away = TrayIcons.hide([], TrayIcons.rows([discord], [], {})[0].id)
-    same(away, ["chrome_status_icon_1\tDiscord"], "hidden by its Id and Title, though it runs alone")
+    const away = [TrayIcons.rows([discord], [], {})[0].id]
+    same(away, ["chrome_status_icon_1\tDiscord"], "known by its Id and Title, though it runs alone")
     same(TrayList.shown(chats, away).map(item => item.title), ["Slack"], "the bar leaves out Discord alone")
     same(TrayIcons.rows(chats, away, {}).map(row => [row.name, row.hidden]), [["Discord", true], ["Slack", false]],
       "and Settings shows it so")
@@ -90,13 +77,12 @@ ShellRoot {
     same(TrayIcons.show(["steam", "steam\tSteam", "b"], "steam", []), ["b"], "an Id shown with what else named it")
     // Any other Id is the icon whatever its title says.
     same(TrayList.shown([{ id: "telegram", title: "Telegram (3)" }], ["telegram"]), [], "a title that changes keeps it hidden")
-    same(TrayIcons.itemOf(chats, "chrome_status_icon_1\tSlack"), slack, "a row's icon, by its key")
     const steams = [{ id: "steam", title: "Steam" }, { id: "steam", title: "Steam Beta" }]
     same(TrayIcons.rows(steams, [], {}).map(row => row.id), ["steam\tSteam", "steam\tSteam Beta"],
       "any Id two apps share, by its titles")
 
     // The view: switches on for the shown, off for the hidden.
-    const view = made.createObject(test.stage, { items: icons, bar: { hiddenTray: ["blueman", "telegram"], hiddenTrayNames: { blueman: "Bluetooth" } } })
+    const view = made.createObject(test.stage, { items: icons, info: { hiddenTray: ["blueman", "telegram"], hiddenTrayNames: { blueman: "Bluetooth" } } })
     check(view.visible, "the section shows while there is an icon to list")
     const toggles = () => all(view, item => item.label !== undefined && item.checked !== undefined && item.detail !== undefined)
     same(toggles().map(t => [t.label, t.checked, t.detail]), [["Bluetooth", false, "Not running"], ["quiet", true, ""],
@@ -115,7 +101,7 @@ ShellRoot {
     same(test.ran.map(r => r.argv), [["nova-bar", "set", "nova.tray", "hidden", '["telegram"]', "--json"]],
       "Bluetooth's turned on: it is no longer hidden, though its app is not running")
 
-    const empty = made.createObject(test.stage, { items: [], bar: {} })
+    const empty = made.createObject(test.stage, { items: [], info: {} })
     check(!empty.visible, "with no icon and none hidden, there is no section")
 
     console.log("DONE")

@@ -140,9 +140,21 @@ ShellRoot {
       const id = left.shift()
       settings.page = id
       waiter.when(() => page.wanted === id && page.views.length === 1 && page.views[0] !== null
-        && page.children.filter(child => child.visible && child.height > 0).length === 2, id + " opens, alone under its title", next)
+        && page.children.filter(child => child.visible && child.height > 0).length === 2, id + " opens, alone under its title",
+        () => id === "lock" ? sheet(next) : next())
     }
     next()
+  }
+
+  function sheet(next) {
+    const change = shown(item => item.text === "Change…" && item.clicked !== undefined)
+    change.forceActiveFocus()
+    change.clicked()
+    const open = shown(item => item.opened === true && item.canceled !== undefined)
+    same([settings.press({ key: Qt.Key_T, text: "t", modifiers: Qt.NoModifier }), settings.query], [false, ""], "with a sheet up, no key starts a search")
+    open.canceled()
+    same(change.activeFocus, true, "closed, it gives the keys back to the button")
+    waiter.when(() => !open.visible, "and goes", next)
   }
 
   function lacking(page) {

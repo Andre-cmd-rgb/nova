@@ -40,7 +40,7 @@ Column {
 
   TrayIconsView {
     width: root.width
-    bar: root.info
-    onCommand: (argv, changes) => root.run(argv, changes)
+    info: root.info
+    run: root.run
   }
 }

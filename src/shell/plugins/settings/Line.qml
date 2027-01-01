@@ -3,32 +3,20 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// A label on the left, a control on the right: a row of settings. In a
-// Section's framed group it is one of its rows: it pads itself inside the
-// frame, and is never less tall than a control and a little room above and
-// below it. <joined> leaves out the hairline that would part it from the
-// row before. Before the label, an app's <icon> (an image's source:
-// shell.appLibrary's iconSource()); where there is none or it cannot be
-// drawn, an <app> row shows the app's initial instead (Ui/RowIcon.qml), and
-// another row nothing.
+// A label on the left, with a <detail> under it, and a control on the right:
+// a row of settings. In a Section it pads itself inside the frame, and
+// <joined> leaves out the hairline that would part it from the row before.
+// An <icon> goes before the label; an <app> row without one shows the app's
+// initial (Ui/RowIcon.qml).
 //
-// The words keep the room they need on one line, up to a share of a narrow
-// window's: a control too wide to leave them that much (the displays' seven
-// scales, in Settings at its narrowest) goes under them, at the right, so
-// that "Looks like 2400 × 1500" is never broken in two. Past that share, a
-// label too long is cut short with an ellipsis, and a caption wraps.
-//
-// The control is what shows of it: one hidden takes no room, so that of two
-// that stand in for each other ("Make Default", or "Yes" once it is), the
-// one shown stands at the right.
+// The words keep the room they need on one line, up to a share of the row: a
+// control too wide to leave them that goes under them, at the right.
 Item {
   id: line
   property string label: ""
   property string detail: ""
   property bool joined: false
   property string icon: ""
-  // An app's row: where its icon is none or will not draw, the app's
-  // initial on a tile in its place, so that a list's apps line up.
   property bool app: false
   default property alias control: slot.data
 
@@ -84,8 +72,7 @@ Item {
     }
   }
 
-  // How far what shows of the control reaches, across or down: childrenRect
-  // counts a hidden child too.
+  // childrenRect counts a hidden child too.
   function _reach(across) {
     var most = 0
     for (var i = 0; i < slot.children.length; i++) {
