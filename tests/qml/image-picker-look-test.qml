@@ -89,7 +89,7 @@ ShellRoot {
     picker.given = wallpapers.reduce((given, path) => Object.assign(given, { [path]: swatch }), {})
     background.bring(wallpapers[1], {})
     const desktop = background.desktops.instances[0]
-    waiter.when(() => String(desktop.shown).includes(wallpapers[1]) && !desktop.needed, theme + ": the desktop at rest", () =>
+    waiter.when(() => String(desktop.shown) === String(background.picture) && !desktop.fading && !desktop.needed, theme + ": the desktop at rest", () =>
       shot("desktop-" + theme, () => pick(theme, wallpapers)))
   }
 
