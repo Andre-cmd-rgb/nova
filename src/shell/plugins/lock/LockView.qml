@@ -164,9 +164,8 @@ Item {
 
   // ---------------------------------------------------------------- the clock
 
-  SystemClock {
+  WallClock {
     id: clock
-    precision: SystemClock.Minutes
     onDateChanged: view.now = date
   }
 
