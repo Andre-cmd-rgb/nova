@@ -1,14 +1,18 @@
 #!/usr/bin/env bats
 
 # data/hypr/keyboard.lua, which the session's input.lua and the login greeter
-# both take the keyboard layout from, against a scratch vconsole.conf; and
+# both take the keyboard layout from, against scratch files in /etc; and
 # the layouts Settings keeps, against a stand-in for Hyprland's options.
 
 load ../test_helper
 
 setup() {
   setup_scratch
-  sed "s,/etc/vconsole.conf,$SCRATCH/vconsole.conf," "$REPO_ROOT/data/hypr/keyboard.lua" >"$SCRATCH/keyboard.lua"
+  sed "s,\"/etc/vconsole.conf,\"$SCRATCH/vconsole.conf,; s,\"/etc/X11/xorg.conf.d/,\"$SCRATCH/,; s,\"/usr/share/systemd/,\"$SCRATCH/," \
+    "$REPO_ROOT/data/hypr/keyboard.lua" >"$SCRATCH/keyboard.lua"
+  # As systemd has it, tabs and all.
+  printf '%s\t\t%s\t%s\t\t%s\t%s\t\t-\n' '# keymap' layout model variant options it it pc105 - terminate:ctrl_alt_bksp \
+    de-latin1-nodeadkeys de pc105 nodeadkeys - ru ru,us pc105 - grp:shifts_toggle >"$SCRATCH/kbd-model-map"
 }
 
 teardown() { teardown_scratch; }
@@ -33,11 +37,48 @@ layout() {
     'XKBLAYOUTS=xx' 'XKBLAYOUT=de' 'XKBVARIANTX=no' >"$SCRATCH/vconsole.conf"
   [ "$(layout)" = "de|extd|" ]
   printf '%s\n' 'XKBLAYOUT="ru,us"' 'XKBVARIANT=' >"$SCRATCH/vconsole.conf"
-  [ "$(layout)" = "us,ru,us|,|grp:alts_toggle" ]
+  [ "$(layout)" = "us,ru|,|grp:alts_toggle" ]
 }
 
-@test "no vconsole.conf: US" {
+@test "two layouts and the keys that switch them, as CachyOS's installer writes them for Russian" {
+  printf '%s\n' KEYMAP=ruwin_alt_sh-UTF-8 XKBLAYOUT=us,ru XKBMODEL=pc105 XKBVARIANT=, XKBOPTIONS=grp:alt_shift_toggle >"$SCRATCH/vconsole.conf"
+  [ "$(layout)" = "us,ru|,|grp:alt_shift_toggle" ]
+}
+
+@test "two layouts that nothing says how to switch: both Alts, beside the options there are" {
+  printf '%s\n' XKBLAYOUT=us,gr XKBOPTIONS=caps:escape,grp_led:scroll >"$SCRATCH/vconsole.conf"
+  [ "$(layout)" = "us,gr|,|caps:escape,grp_led:scroll,grp:alts_toggle" ]
+}
+
+@test "the layout in X11's file alone, where CachyOS's installer for the terminal writes it" {
+  printf 'KEYMAP=it\nFONT=ter-v16n\n' >"$SCRATCH/vconsole.conf"
+  printf '%s\n' 'Section "InputClass"' '    Identifier "system-keyboard"' '    MatchIsKeyboard "on"' \
+    '    Option "XkbLayout" "it"' '    Option "XkbVariant" "winkeys"' 'EndSection' >"$SCRATCH/00-keyboard.conf"
+  [ "$(layout)" = "it|winkeys|" ]
+}
+
+@test "the console's keymap alone: the layout systemd takes it for" {
+  printf 'KEYMAP=de-latin1-nodeadkeys\n' >"$SCRATCH/vconsole.conf"
+  [ "$(layout)" = "de|nodeadkeys|" ]
+  printf 'KEYMAP=ru\n' >"$SCRATCH/vconsole.conf"
+  [ "$(layout)" = "us,ru|,|grp:shifts_toggle" ]
+  printf 'KEYMAP=of-my-own\n' >"$SCRATCH/vconsole.conf"
   [ "$(layout)" = "us||" ]
+}
+
+@test "none of it: US" {
+  rm "$SCRATCH/kbd-model-map"
+  [ "$(layout)" = "us||" ]
+}
+
+@test "every layout of xkb's without Latin letters is known for one" {
+  local layout missing=''
+  known=" $(sed -n 's/^local NON_LATIN = "\(.*\)"$/\1/p' "$REPO_ROOT/data/hypr/keyboard.lua") "
+  # Not for a language: braille, and the signs of APL.
+  for layout in $(awk '/^! / { on = ($2 == "layout"); next } on && $1 !~ /^(apl|bqn|brai|custom)$/ { print $1 }' /usr/share/X11/xkb/rules/evdev.lst); do
+    [ "$(xkbcli compile-keymap --layout "$layout" 2>/dev/null | grep -cE '\[[[:space:]]*[a-z],[[:space:]]*[A-Z]')" -gt 9 ] || [[ $known == *" $layout "* ]] || missing+=" $layout"
+  done
+  [ -z "$missing" ] || { echo "not in NON_LATIN:$missing"; false; }
 }
 
 # M.chosen, for the layouts Settings keeps (nova input): <lua lists and

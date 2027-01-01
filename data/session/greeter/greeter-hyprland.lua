@@ -15,6 +15,18 @@ hl.monitor({
   position = "auto",
   scale = "auto",
 })
+-- At the scale and the rate the session gives it: neither the size of things
+-- nor the display's mode changes as one logs in. Without that the login screen
+-- still starts.
+pcall(function()
+  package.path = "/usr/share/nova/?.lua;" .. package.path
+  require("default.hypr.displays").settle()
+end)
+-- A display unplugged takes the keys with it, and Hyprland gives them to the
+-- password's field on another only as the pointer moves: so it does, on the spot.
+hl.on("monitor.removed", function()
+  hl.timer(function() hl.dispatch(hl.dsp.cursor.move(hl.get_cursor_pos())) end, { timeout = 200, type = "oneshot" })
+end)
 
 hl.config({
   general = {

@@ -65,11 +65,12 @@ sh|b c|" ]
 startx /usr/bin/env $SCRATCH/bin/desktop a" ]
 }
 
-@test "Nova starts without a log of its own, which uwsm gives it" {
+@test "Nova too starts in the login shell's settings, as uwsm reads none but sh's" {
   entry wayland-sessions/nova "$SCRATCH/bin/desktop a"
-  echo 'export SETTING=plain' >"$HOME/.profile"
+  echo 'export SETTING=mine' >"$HOME/.bash_profile"
   SHELL=/bin/bash start wayland-sessions/nova
-  [ "$output" = "plain|a|" ]
+  [ "$output" = "log nova
+mine|a|" ]
 }
 
 @test "no such desktop: an error, and nothing run" {

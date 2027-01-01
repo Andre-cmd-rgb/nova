@@ -7,7 +7,7 @@ hl.config({
   input = {
     kb_layout = keyboard.layout,
     kb_variant = keyboard.variant,
-    -- No key is remapped: Caps Lock is Caps Lock.
+    -- No key is remapped but by the computer's own options.
     kb_options = keyboard.options,
     -- A held key repeats sooner and faster.
     repeat_rate = 40,

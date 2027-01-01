@@ -865,6 +865,18 @@ function displays.bring_back(display)
   look()
 end
 
+-- Hyprland leaves the keys with the window that had them on a display that
+-- went, though its workspace is out of sight on another now: they go to the
+-- window last used on the one in sight, or where there is none, that one's
+-- workspace is shown.
+local function keys_in_sight()
+  local window, display = hl.get_active_window(), hl.get_active_monitor()
+  local here = display and display.active_workspace
+  if not here or (window and window.workspace and window.workspace.active) then return end
+  local to = here.last_window or window
+  if to then hl.dispatch(hl.dsp.focus({ window = to })) end
+end
+
 -- ------------------------------------------------------------------ watch
 
 look()
@@ -897,6 +909,8 @@ hl.on("monitor.removed", function(display)
   -- Told of one switched off by its rule too, which is still plugged in.
   local rule = rule_made(display)
   displays.settle(not (rule and rule.disabled) and display or nil)
+  -- Once a menu that was open there has let go of them.
+  hl.timer(keys_in_sight, { timeout = 200, type = "oneshot" })
 end)
 hl.on("workspace.move_to_monitor", displays.workspace_moved)
 hl.on("workspace.created", displays.workspace_created)

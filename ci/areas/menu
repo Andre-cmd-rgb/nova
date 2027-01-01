@@ -20,3 +20,4 @@ tests/unit/shell/clipboard-*
 tests/qml/menu-*
 tests/qml/clipboard-*
 tests/qml/emojis-*
+tests/qml/screen-gone-*

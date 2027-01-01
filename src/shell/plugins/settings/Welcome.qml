@@ -595,14 +595,16 @@ Item {
       }
 
       // The picture's corners, painted over in the page's ground, so that no
-      // layer is needed to cut them.
+      // layer is needed to cut them. From one pixel further out, as an edge on
+      // half a pixel is the picture's too, and a clip may leave it out.
       Item {
         anchors.fill: parent
+        anchors.margins: -1
         visible: face.radius > 0
         clip: true
         Rectangle {
           anchors.fill: parent
-          anchors.margins: -border.width
+          anchors.margins: 1 - border.width
           radius: face.radius + border.width
           color: "transparent"
           border.width: Math.ceil(face.radius)

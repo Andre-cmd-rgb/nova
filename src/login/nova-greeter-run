@@ -39,12 +39,6 @@ profile() {
   done
 }
 
-# uwsm reads the login shell's settings for Nova itself.
-if [[ $name == nova ]]; then
-  profile
-  exec "${command[@]}"
-fi
-
 [[ $id != xsessions/* ]] || command=(startx /usr/bin/env "${command[@]}")
 shell=()
 case ${SHELL##*/} in

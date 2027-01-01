@@ -24,6 +24,8 @@ PanelWindow {
   WlrLayershell.layer: WlrLayer.Overlay
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
   exclusionMode: ExclusionMode.Ignore
+  // By the compositor, as its screen went.
+  onClosed: menu.close()
 
   readonly property size area: look.sizeOf(window)
 
