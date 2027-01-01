@@ -48,6 +48,8 @@ Item {
   property bool noRoom: false
 
   readonly property bool busy: phase === "listening" || phase === "transcribing"
+  // Whether a dictation's program is there still: its words are kept by its end.
+  readonly property bool running: dictation.running
   readonly property bool shown: phase !== "idle"
   // A message or the volume may take the bottom of the screen for a moment.
   readonly property bool seen: shown && Bottom.holder === "dictation"

@@ -100,7 +100,7 @@ Column {
   Connections {
     target: root.service
     ignoreUnknownSignals: true
-    function onPhaseChanged() { if (root.service.phase === "done") last.reload() }
+    function onRunningChanged() { if (!root.service.running) last.reload() }
   }
 
   Timer {
