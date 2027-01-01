@@ -13,11 +13,12 @@ mkdir -p -- "$2"
 out=$(cd -- "$2" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-chown builder: -- "$out" "$work"
+mkdir -- "$work/sources" "$work/build"
+chown -R builder: -- "$out" "$work"
 
 cd -- "$dir"
 # Only what building needs: what the package needs to run is not asked for.
-mapfile -t needs < <(sudo -u builder bash -c '. ./PKGBUILD; printf "%s\n" "${makedepends[@]}"' | grep . | xargs -r pacman -T || true)
+mapfile -t needs < <(sudo -u builder bash -c '. ./PKGBUILD; printf "%s\n" "${makedepends[@]}"' 2>/dev/null | grep . | xargs -r pacman -T || true)
 ((${#needs[@]} == 0)) || pacman -Sy --noconfirm --needed "${needs[@]}"
-sudo -u builder -H env PKGDEST="$out" SRCDEST="$work" BUILDDIR="$work" MAKEFLAGS="-j$(nproc)" \
+sudo -u builder -H env PKGDEST="$out" SRCDEST="$work/sources" BUILDDIR="$work/build" MAKEFLAGS="-j$(nproc)" \
   ${NOVA_SOURCE:+NOVA_SOURCE="$NOVA_SOURCE"} makepkg --nodeps --noconfirm --cleanbuild

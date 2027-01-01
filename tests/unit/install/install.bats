@@ -121,3 +121,12 @@ run_install() { run setsid -w bash "$REPO_ROOT/install.sh" "$@" </dev/null; }
   run eval 'progress 1 "Downloading, 1 of 9 MB"; progress 2 "Downloading, 2 of 9 MB"; progress 50 Finishing'
   [ "$output" = $'  Downloading\n  Finishing' ]
 }
+
+@test "the apps it chooses for a computer that has none are optional packages of Nova's" {
+  optional=$(bash -c 'source "$1" && printf "%s\n" "${optdepends[@]%%:*}"' _ "$REPO_ROOT/packaging/nova/PKGBUILD")
+  apps=$(sed -nE 's/^.*extra\+=\(([^)]+)\).*/\1/p' "$REPO_ROOT/install.sh")
+  [ "$(wc -w <<<"$apps")" -ge 5 ]
+  for app in $apps; do
+    grep -qxF "$app" <<<"$optional" || { echo "$app is no optdepends"; false; }
+  done
+}
