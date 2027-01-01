@@ -124,7 +124,7 @@ class Computer(VM):
         say(f"installed in {time.time() - begun:.0f} s")
         self.check("nova is installed", "" if self.ok("pacman -Q nova") else "pacman does not know it")
         self.key("ctrl+d")
-        if not (self.share / "install.sh").exists():
+        if not self.ok("test -x /usr/lib/nova/bin/nova-login"):
             self.stand_in_login()
         return done
 
