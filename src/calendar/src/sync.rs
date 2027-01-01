@@ -890,13 +890,7 @@ impl<'a> CalendarSync<'a> {
 
     /// An item new here (with no <key>) or changed, sent; where it changed on
     /// the server meanwhile, that is merged, and it is sent again.
-    fn send(
-        &mut self,
-        uid: &str,
-        mut group: Group,
-        mut key: Option<String>,
-        result: &mut Groups,
-    ) {
+    fn send(&mut self, uid: &str, mut group: Group, mut key: Option<String>, result: &mut Groups) {
         let mut href = url::join(&self.href(), &url::quote(&resource_name(uid), "@"));
         // Whether the server will not take its own ETag as a condition, as
         // with a weak one.

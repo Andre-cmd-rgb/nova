@@ -1012,7 +1012,11 @@ fn a_sign_in_page_in_place_of_an_answer_loses_nothing() {
     let (here, there) = (pc.items("Home"), phone.all("home"));
     pc.check(
         here.uids() == ["a", "new@nova"] && there.keys().eq(["a", "new@nova"]),
-        format!("past the page, each is sent ({:?}, {:?})", here.uids(), there.keys()),
+        format!(
+            "past the page, each is sent ({:?}, {:?})",
+            here.uids(),
+            there.keys()
+        ),
     );
     pc.check(
         there.get("a").is_some_and(|t| t.contains("Changed here")),
@@ -1050,8 +1054,7 @@ fn an_event_whose_answer_never_came_is_not_made_twice() {
     pc.sync();
     let (here, there) = (pc.items("Home"), phone.all("home"));
     pc.check(
-        here.uids() == ["cut@nova", "killed@nova"]
-            && there.keys().eq(["cut@nova", "killed@nova"]),
+        here.uids() == ["cut@nova", "killed@nova"] && there.keys().eq(["cut@nova", "killed@nova"]),
         format!(
             "each is there once, and the deleted one is gone ({:?}, {:?})",
             here.uids(),
@@ -1109,7 +1112,10 @@ fn a_server_with_weak_etags_or_none_has_every_change() {
         let there = phone.all("home");
         pc.check(
             there.keys().eq(["a", "new@nova"]) && there["a"].contains("Changed here"),
-            format!("{kind}: changed, deleted and made here ({:?})", there.keys()),
+            format!(
+                "{kind}: changed, deleted and made here ({:?})",
+                there.keys()
+            ),
         );
         pc.check(
             pc.items("Home").uids() == ["a", "new@nova"] && pending(&pc) == 0.0,
@@ -1144,7 +1150,10 @@ fn an_account_or_a_feed_that_could_not_be_added_leaves_no_secret() {
         let done = pc.run_with_room(99, false, &[command], Some(&request(fields)));
         pc.check(
             done.code == 1 && done.stderr.contains("could not be written"),
-            format!("{command}: with no room for the list, it fails: {}", done.stderr.trim()),
+            format!(
+                "{command}: with no room for the list, it fails: {}",
+                done.stderr.trim()
+            ),
         );
         pc.check(
             pc.secrets().is_empty(),
@@ -1176,7 +1185,10 @@ fn a_disk_full_or_a_sync_killed_as_it_keeps_its_state_loses_nothing() {
             .map(|file| file.file_name().to_string_lossy().into_owned())
             .filter(|name| name.ends_with(".tmp"))
             .collect();
-        pc.check(left.is_empty(), format!("{when}: and no half file stays ({left:?})"));
+        pc.check(
+            left.is_empty(),
+            format!("{when}: and no half file stays ({left:?})"),
+        );
     }
 }
 
@@ -1250,7 +1262,10 @@ fn a_feed_that_only_says_when_it_was_asked_for_is_not_written_again() {
     );
     server.fake.state().feed = feed("DTSTAMP:20261103T000000Z", "Day off");
     pc.sync();
-    pc.check(pc.text(name).contains("Day off"), "one changed, it is written");
+    pc.check(
+        pc.text(name).contains("Day off"),
+        "one changed, it is written",
+    );
 }
 
 #[test]

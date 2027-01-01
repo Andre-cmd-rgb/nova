@@ -414,12 +414,10 @@ fn keep_feed(subscription: &Json, feed: &Feed) -> Result<(), SyncError> {
         true => Ok(()),
         false => store::replace(&path, &text),
     };
-    written
-        .and_then(|()| save_state(id, &state))
-        .map_err(|_| {
-            let name = subscription.text("name");
-            SyncError::error(format!("The file of {name} could not be written."))
-        })
+    written.and_then(|()| save_state(id, &state)).map_err(|_| {
+        let name = subscription.text("name");
+        SyncError::error(format!("The file of {name} could not be written."))
+    })
 }
 
 fn sync_subscription(subscription: &Json) -> Result<(), SyncError> {

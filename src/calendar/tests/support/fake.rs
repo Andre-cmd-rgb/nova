@@ -626,10 +626,7 @@ impl State {
                 for (name, (etag, _)) in &c.items {
                     out.push(self.response(
                         &format!("{base}{}", quote(name, "/")),
-                        &[
-                            self.getetag(etag),
-                            "<d:resourcetype/>".into(),
-                        ],
+                        &[self.getetag(etag), "<d:resourcetype/>".into()],
                     ));
                 }
             }
@@ -671,10 +668,7 @@ impl State {
                 for name in names {
                     let href = format!("{base}{}", quote(name, "/"));
                     match c.items.get(name) {
-                        Some((etag, _)) => out.push(self.response(
-                            &href,
-                            &[self.getetag(etag)],
-                        )),
+                        Some((etag, _)) => out.push(self.response(&href, &[self.getetag(etag)])),
                         None => out.push(self.gone(&href)),
                     }
                 }
