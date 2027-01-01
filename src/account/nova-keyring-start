@@ -8,12 +8,18 @@ set -euo pipefail
 
 services=${NOVA_DBUS_SERVICES:-/usr/share/dbus-1/services}
 hand_over=${NOVA_KWALLET_INIT:-/usr/lib/pam_kwallet_init}
+# A name KWallet alone has, and takes once it has the Secret Service's.
+kwallet=org.kde.secretservicecompat
 
 # KWallet, started by the login with its password, waits on this socket for
 # the session's environment before it opens the wallet. Plasma hands it over
 # in KDE; the socket stays there once it has.
 socket=${PAM_KWALLET5_LOGIN:-$XDG_RUNTIME_DIR/kwallet5.socket}
 if [[ -S $socket && -x $hand_over ]] && PAM_KWALLET5_LOGIN=$socket "$hand_over"; then
+  # Where gnome-keyring is installed too, D-Bus would start it at a question
+  # that came before KWallet is up: the desktop portal waits for this.
+  [[ ! -e $services/org.freedesktop.secrets.service ]] ||
+    gdbus wait --session --timeout 5 "$kwallet" || true
   exit 0
 fi
 
@@ -24,7 +30,6 @@ fi
 # KWallet, not started by this login: nothing starts it at a question to the
 # Secret Service, so it starts here, and asks for the wallet's password at
 # the first one.
-kwallet=org.kde.secretservicecompat
 if [[ -e $services/$kwallet.service ]]; then
   exec busctl --user --quiet call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
     StartServiceByName su "$kwallet" 0

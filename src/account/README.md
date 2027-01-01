@@ -15,7 +15,10 @@ that an app finds the same passwords in Nova as in the other desktop.
 
 gnome-keyring is never added beside KWallet: its package turns itself on for
 every user and desktop, and its D-Bus file can take the Secret Service before
-KWallet does, in KDE too.
+KWallet does, in KDE too. Where both are, the desktop portal waits for KWallet.
+
+Flatpak apps ask the desktop portal, which `nova-portals.conf` sends to the
+same store.
 
 Every login the computer may have opens the store: SDDM's, Plasma's and ly's
 PAM files name both modules already, and Nova's greeter and lock screen have

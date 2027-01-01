@@ -17,7 +17,8 @@ setup() {
 #!/bin/sh
 env | socat STDIN UNIX-CONNECT:$PAM_KWALLET5_LOGIN
 STUB
-  chmod +x "$SCRATCH/bin/busctl" "$NOVA_KWALLET_INIT"
+  printf '#!/bin/bash\necho "gdbus $*" >>"$CALLS"\nexit 1\n' >"$SCRATCH/bin/gdbus"
+  chmod +x "$SCRATCH/bin/"* "$NOVA_KWALLET_INIT"
   export PATH="$SCRATCH/bin:$PATH"
 }
 
@@ -40,15 +41,24 @@ waiting_wallet() {
   return 1
 }
 
-@test "KWallet, started by the login, is given the session's environment, gnome-keyring there or not" {
+@test "KWallet, started by the login, is given the session's environment" {
   waiting_wallet
   has org.kde.secretservicecompat
-  has org.freedesktop.secrets
   WAYLAND_DISPLAY=wayland-nova run start
   [ "$status" -eq 0 ]
   wait "$wallet"
   grep -qx 'WAYLAND_DISPLAY=wayland-nova' "$SCRATCH/environment"
   [ ! -e "$CALLS" ]
+}
+
+@test "where gnome-keyring is too, KWallet is waited for, and one that never comes holds up nothing" {
+  waiting_wallet
+  has org.kde.secretservicecompat
+  has org.freedesktop.secrets
+  run start
+  [ "$status" -eq 0 ]
+  wait "$wallet"
+  [ "$(cat "$CALLS")" = "gdbus wait --session --timeout 5 org.kde.secretservicecompat" ]
 }
 
 @test "gnome-keyring is left to D-Bus, and KWallet beside it is not started" {
@@ -74,4 +84,10 @@ waiting_wallet() {
   run start
   [ "$status" -eq 0 ]
   [[ $output == *"no password store is installed"* ]]
+}
+
+# The first of the list that is installed is the one. KWallet's is on every
+# computer with an app of KDE's, whichever store the login opened.
+@test "Flatpak apps are sent to the store the others use" {
+  grep -qx 'org.freedesktop.impl.portal.Secret=gnome-keyring;kwallet' "$REPO_ROOT/data/session/portals/nova-portals.conf"
 }

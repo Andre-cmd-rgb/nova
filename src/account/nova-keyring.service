@@ -5,6 +5,8 @@ ConditionUser=!@system
 PartOf=nova-session.target
 # The environment KWallet is given has the session's display in it.
 After=graphical-session-pre.target
+# The portal starts the store for Flatpak apps, so the right one is up first.
+Before=xdg-desktop-portal.service
 
 [Service]
 Type=oneshot

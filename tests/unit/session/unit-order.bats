@@ -86,6 +86,14 @@ starts() { grep -qF "Action: $1 -> start" "$SCRATCH/transaction"; }
     here && $1 == "Before:" && $2 == "xdg-desktop-portal.service" { found = 1 } END { exit !found }' "$SCRATCH/transaction"
 }
 
+# The portal asks D-Bus for the password store, which starts gnome-keyring
+# where KWallet, the login's, has not answered yet.
+@test "the password store is up before the desktop portal asks for it" {
+  transaction
+  awk '$2 == "Unit" && NF == 3 { here = ($3 == "nova-keyring.service:") }
+    here && $1 == "Before:" && $2 == "xdg-desktop-portal.service" { found = 1 } END { exit !found }' "$SCRATCH/transaction"
+}
+
 @test "another desktop's login starts nothing of Nova's" {
   sed -i 's/ nova-session\.target//' "$units/a-login.target"
   transaction
