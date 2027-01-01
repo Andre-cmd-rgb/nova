@@ -63,6 +63,15 @@ run_install() { run setsid -w bash "$REPO_ROOT/install.sh" "$@" </dev/null; }
   [[ $output == *"switch on Nova's login screen"* ]]
 }
 
+@test "a snapshot is no place for it" {
+  export NOVA_CMDLINE=$SCRATCH/cmdline
+  echo 'quiet rw rootflags=subvol=/@/.snapshots/8/snapshot root=UUID=1' >"$NOVA_CMDLINE"
+  run_install --yes
+  [ "$status" -eq 1 ]
+  [[ $output == *"This is a snapshot"*limine-snapper-restore* ]]
+  fails grep -qx sudo "$CALLS"
+}
+
 @test "with nobody to ask it does nothing" {
   run_install
   [ "$status" -eq 1 ]

@@ -98,6 +98,11 @@ check() {
   [[ $ID == cachyos || -n $(pacman-conf --repo-list | grep -x cachyos) ]] ||
     stop "Nova is a desktop for CachyOS, and this is $PRETTY_NAME." \
       "Arch works too once it has CachyOS's repositories: https://wiki.cachyos.org/features/optimized_repos"
+  # The boot partition is not in a snapshot: a kernel put there from one would
+  # find no modules after the restart.
+  ! grep -qsE 'subvol=[^ ,]*/[0-9]+/snapshot([ ,]|$)' "${NOVA_CMDLINE:-/proc/cmdline}" ||
+    stop 'This is a snapshot, and what is installed in it does not last.' \
+      'Restore it first, with limine-snapper-restore, and run this then.'
   [[ ! -d /run/archiso ]] || stop 'This is the system on the CachyOS stick.' 'Install CachyOS first, start it, and run this there.'
   command -v sudo >/dev/null || stop 'This needs sudo, which is not installed.'
   free=$(df --output=avail -BM / | tail -n 1)
