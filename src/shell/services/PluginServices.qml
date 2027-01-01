@@ -35,7 +35,8 @@ Item {
       }
     }
     if (stopped) running = kept
-    queue = Object.keys(registry.manifests).filter(id => !running[id] && registry.isOn(id) && registry.has(registry.manifests[id], "service"))
+    queue = Object.keys(registry.manifests).filter(id => !running[id] && registry.isOn(id)
+      && registry.has(registry.manifests[id], "service") && registry.entryUrl(registry.manifests[id], "service") !== "")
     if (!making) makeNext()
   }
 
