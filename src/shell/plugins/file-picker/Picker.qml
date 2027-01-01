@@ -237,7 +237,7 @@ FloatingWindow {
         win.navigate(path)
       } else if (why === "save") {
         if (kind === "") win.answer([path])
-        else sheet.ask("“" + Model.baseName(path) + "” already exists in “" + (Model.baseName(win.folder) || "/") + "”. Replace it?",
+        else sheet.ask("“" + Model.oneLine(Model.baseName(path), 96) + "” already exists in “" + (Model.oneLine(Model.baseName(win.folder), 48) || "/") + "”. Replace it?",
           "Replace", () => win.answer([path]))
       } else if (kind === "") {
         win.message = "There is no such file or folder."
@@ -366,7 +366,7 @@ FloatingWindow {
     property string target: ""
     onAnswered: (text, code) => {
       if (code === 0) win.navigate(target)
-      else win.message = text.includes("File exists") ? "“" + Model.baseName(target) + "” already exists."
+      else win.message = text.includes("File exists") ? "“" + Model.shown(Model.baseName(target)) + "” already exists."
         : text.includes("Permission denied") ? "You don’t have permission to make a folder here."
         : text.includes("Read-only") ? "This folder is read-only." : "The folder couldn’t be made here."
     }
@@ -493,7 +493,7 @@ FloatingWindow {
     label: modelData.label
     glyph: Model.glyph(modelData.glyph)
     lit: modelData.glyph !== "recent" && modelData.path === win.place
-    tooltipText: modelData.glyph === "recent" ? Model.tilde(modelData.path, win.home) : ""
+    tooltipText: modelData.glyph === "recent" ? Model.shown(Model.tilde(modelData.path, win.home)) : ""
     onClicked: win.navigate(modelData.path)
   }
 
@@ -741,7 +741,7 @@ FloatingWindow {
             Controls.ScrollBar.vertical: Controls.ScrollBar {}
 
             Accessible.role: Accessible.List
-            Accessible.name: "Files in " + (Model.baseName(win.folder) || "/")
+            Accessible.name: "Files in " + (Model.shown(Model.baseName(win.folder)) || "/")
 
             delegate: Item {
               id: row
@@ -749,6 +749,7 @@ FloatingWindow {
               required property int index
               readonly property var file: Model.entry(lister.rows[index] || "")
               readonly property string path: Model.join(win.folder, file.name)
+              readonly property string name: Model.shown(file.name)
               readonly property bool picked: win.chosen.hasOwnProperty(path)
               readonly property bool dim: win.picksFolders && !file.folder
 
@@ -757,7 +758,7 @@ FloatingWindow {
               opacity: dim ? 0.45 : 1
 
               Accessible.role: Accessible.ListItem
-              Accessible.name: file.name
+              Accessible.name: name
               Accessible.selected: picked
               Accessible.onPressAction: win.open(index)
 
@@ -825,7 +826,7 @@ FloatingWindow {
                 anchors.leftMargin: Style.space(10)
                 anchors.right: size.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.file.name
+                text: row.name
                 elide: Text.ElideMiddle
                 maximumLineCount: 1
               }
@@ -904,7 +905,7 @@ FloatingWindow {
           Layout.fillWidth: true
           visible: win.saves || win.mode === "save-files"
           text: {
-            const path = Model.tilde(win.target, win.home)
+            const path = Model.shown(Model.tilde(win.target, win.home))
             return "Saves in " + (path.length > 240 ? "…" + path.slice(-240) : path)
           }
           wrapMode: Text.WrapAnywhere

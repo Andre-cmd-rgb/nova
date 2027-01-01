@@ -87,7 +87,7 @@ function crumbs(path, home) {
   path.slice(at.length).split("/").forEach(function (part) {
     if (part === "") return
     at += "/" + part
-    all.push({ label: part, path: at })
+    all.push({ label: shown(part), path: at })
   })
   return all.length <= 5 ? all : [all[0], { label: "…", path: all[all.length - 4].path }].concat(all.slice(-3))
 }
@@ -116,7 +116,7 @@ function recent(remembered, places) {
     var path = line.slice(line.indexOf("\t") + 1)
     var known = function (p) { return p.path === path }
     if (line.indexOf("\t") < 0 || path.charAt(0) !== "/" || out.length >= 5 || places.some(known) || out.some(known)) return
-    out.push({ label: baseName(path) || "/", path: path, glyph: "recent" })
+    out.push({ label: shown(baseName(path)) || "/", path: path, glyph: "recent" })
   })
   return out
 }
@@ -341,6 +341,12 @@ function oneLine(text, max) {
   if (line.length <= max) return line.join("")
   var half = Math.floor((max - 1) / 2)
   return line.slice(0, half).concat(["…"], line.slice(-half)).join("")
+}
+
+// A name or a path as it is shown: on one line, with no unseen mark that turns
+// the words by it round.
+function shown(name) {
+  return /^[\x20-\x7e]*$/.test(name) ? name : oneLine(name, 4096)
 }
 
 // ---------------------------------------------------------------- how a file is shown
