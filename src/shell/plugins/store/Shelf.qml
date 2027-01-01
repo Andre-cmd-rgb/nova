@@ -15,6 +15,9 @@ Column {
   // The page that has all of the kind, "" for none.
   property string all: ""
   readonly property int columns: Math.max(1, Math.floor(width / Style.space(300)))
+  // Whole rows; the page of the kind has the rest.
+  readonly property var shown: apps.slice(0, apps.length > columns ? apps.length - apps.length % columns : columns)
+  onShownChanged: tiles.at = 0
 
   visible: apps.length > 0
   spacing: Style.space(8)
@@ -34,6 +37,8 @@ Column {
       id: seeAll
       visible: shelf.all !== ""
       anchors.right: parent.right
+      // Its words in line with the buttons under it.
+      anchors.rightMargin: -Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
       tabStop: true
       text: "See All"
@@ -50,8 +55,8 @@ Column {
     activeFocusOnTab: true
     Keys.onPressed: event => {
       var by = ({ [Qt.Key_Left]: -1, [Qt.Key_Right]: 1, [Qt.Key_Up]: -shelf.columns, [Qt.Key_Down]: shelf.columns })[event.key]
-      if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) shelf.store.show(shelf.apps[at])
-      else if (by !== undefined && shelf.apps[at + by]) {
+      if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) shelf.store.show(shelf.shown[at])
+      else if (by !== undefined && shelf.shown[at + by]) {
         at += by
         shelf.scroller.reveal(each.itemAt(at))
       } else return
@@ -60,7 +65,7 @@ Column {
 
     Repeater {
       id: each
-      model: shelf.apps
+      model: shelf.shown
       delegate: AppTile {
         required property var modelData
         required property int index

@@ -296,7 +296,7 @@ function facts(entry, from, source, told, installed) {
   else if (source.kind === "aur")
     add("Source", "AUR", "Nobody checks it", true)
   else
-    add("Source", "CachyOS", source.repo ? "From " + source.repo : "")
+    add("Source", "CachyOS", source.repo ? "From its " + source.repo + " repository" : "")
   if (size.installed > 0)
     add("Size", sizeText(size.installed), !from && size.download > 0 ? sizeText(size.download) + " to download" : "")
   else if (from || source.kind !== "aur")

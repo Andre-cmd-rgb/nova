@@ -2,7 +2,7 @@ import QtQuick
 import QtTest
 import Quickshell
 import Quickshell.Io
-import qs.Commons
+import qs.Commons as Commons
 
 // What the App Center's tests share: its window's controls by their words,
 // keys and clicks, the calls stubs/apps noted, pictures for CI to keep, and
@@ -159,7 +159,7 @@ Item {
     parent: null
     anchors.fill: parent
     z: -1
-    color: Color.background
+    color: Commons.Color.background
   }
 
   Component.onCompleted: sh("mkdir -p /tmp/nova-shots/store")

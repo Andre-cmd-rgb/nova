@@ -41,7 +41,7 @@ ShellRoot {
     store.room = Qt.size(960, 640)
     scene.play([
       ["the window opens on its front page", () => scene.window().visible && scene.cards().length === 3 && store.installed && store.page === "discover" && scene.listed().length > 0, () => {
-        scene.check(scene.listed().join() === "Firefox,Steam,LibreOffice,GIMP,VLC,GIMP,Inkscape,Blender,LibreOffice,Obsidian,Steam,SuperTuxKart,Firefox,VLC", "the best-known, then a few of each kind: " + scene.listed().join())
+        scene.check(scene.listed().join() === "Firefox,Steam,LibreOffice,GIMP,VLC,Blender,GIMP,Inkscape,LibreOffice,Obsidian,Steam,SuperTuxKart,Firefox,VLC", "the best-known, then whole rows of each kind: " + scene.listed().join())
         scene.check(scene.all(item => item.text === "See All" && item.clicked).length === 5, "and the way to all of a kind")
       }],
       scene.picture("discover"),
@@ -64,7 +64,7 @@ ShellRoot {
         scene.key(Qt.Key_Return)
       }],
 
-      ["Return opens an app's page", () => store.shownId === "org.gimp.GIMP" && scene.says("Verified by its developer") === false && scene.says("From extra"), () => {
+      ["Return opens an app's page", () => store.shownId === "org.gimp.GIMP" && scene.says("Verified by its developer") === false && scene.says("From its extra repository"), () => {
         scene.check(scene.button("Get") && !scene.button("Open") && scene.button("Search"), "Get, and the way back to the search")
       }],
       ["what one should know first", () => ["152 MB", "41 MB to download", "Not sandboxed", "Can use all your files", "Open source", "The GIMP team"].every(scene.says), null],

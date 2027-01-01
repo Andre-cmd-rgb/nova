@@ -71,7 +71,7 @@ ShellRoot {
     var said = (from, source, told, installed) => Model.facts(entry, from, source, told, installed).map(fact => [fact.label, fact.value, fact.detail].filter(Boolean).join(": ") + (fact.warn ? "!" : ""))
     same(said(null, flathub, { files: "some" }, none), ["Source: Flathub: Verified by its developer", "Size: 1.2 GB: 400 MB to download", "Access: Sandboxed: Can use some of your folders", "License: Open source: GPL-3.0+ and Other"], "Flathub's facts, its runtime in the size")
     same(said(Model.installedFrom(gimp, fromFlathub), flathub, { files: "none" }, fromFlathub).slice(1, 3), ["Size: 300 MB", "Access: Sandboxed: Cannot see your files"], "and once it is here")
-    same(said(null, repo, { download: 41e6, installed: 152e6 }, none), ["Source: CachyOS: From extra", "Size: 152 MB: 41 MB to download", "Access: Not sandboxed: Can use all your files", "License: Open source: GPL-3.0+ and Other"], "a repository's")
+    same(said(null, repo, { download: 41e6, installed: 152e6 }, none), ["Source: CachyOS: From its extra repository", "Size: 152 MB: 41 MB to download", "Access: Not sandboxed: Can use all your files", "License: Open source: GPL-3.0+ and Other"], "a repository's")
     same([said(null, repo, null, none)[1], said(null, repo, {}, none)[1]], ["Size: …", "Size: Unknown"], "a size asked for, and one nobody knows")
     same(said(null, aur, null, none).slice(0, 2), ["Source: AUR: Nobody checks it!", "Access: Not sandboxed: Can use all your files"], "the AUR's, with a warning")
     same([Model.licence("LicenseRef-proprietary").value, Model.licence("")], ["Proprietary", null], "a licence that is none")
