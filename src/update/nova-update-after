@@ -14,6 +14,7 @@ mkdir -p "$here"
 
 # pacman is still at it. A lock a power cut left is not waited for.
 while [[ -n $(find "$packages/db.lck" -mmin -60 2>/dev/null) ]] || systemctl --quiet is-active nova-update.service; do sleep 2; done
+touch "$here/update-seen"
 
 nova-update-check --offline
 
@@ -46,17 +47,19 @@ newer() { # program package...
 }
 
 if newer quickshell nova quickshell qt6-base qt6-declarative; then
-  # A window of the shell's (Settings, the App Center) would close with it.
+  # The lock, also where nobody can say whether it is on, and what would close
+  # with the shell: a window, a panel, a password or a reply being typed.
   open() {
-    nova-hyprland-session-locked ||
-      hyprctl clients -j | jq -e 'any(.[]; .class == "org.quickshell")' >/dev/null
+    local locked=0
+    nova-hyprland-session-locked || locked=$?
+    ((locked != 1)) || hyprctl clients -j | jq -e 'any(.[]; .class == "org.quickshell")' >/dev/null ||
+      hyprctl layers -j | jq -e 'any(.. | .namespace? // empty;
+        startswith("nova-") and (IN("nova-background", "nova-bar", "nova-bar-shade", "nova-animation-clock") | not))' >/dev/null
   }
   until ! open || ((SECONDS > 900)); do sleep 5; done
-  if open; then
+  if open || ! nova-restart-shell; then
     nova-notification-send -g 󰚰 -- "Nova was updated" "Refresh the desktop to use it. Nothing you have open closes but Nova's own windows." \
       --button "Refresh" --exec nova-restart-shell
-  else
-    nova-restart-shell
   fi
 fi
 
@@ -65,3 +68,6 @@ fi
 if newer Hyprland hyprland && ! nova-update-restart-needed >/dev/null 2>&1; then
   nova-notification-send -g 󰍃 -- "Log out to finish the update" "Hyprland was updated." --button "Log Out" --exec nova-system-logout
 fi
+
+# While this waited, nothing was woken by what else was installed.
+[[ ! $packages/local -nt $here/update-seen ]] || exec "$0"
