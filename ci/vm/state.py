@@ -87,10 +87,16 @@ def computer():
              for line in run("systemctl", scope, "list-unit-files", "--no-legend", "--no-pager").splitlines()]
     found = files()
     texts = {path: text(path) for path in found if path.startswith(USER.pw_dir + "/")}
+    owners = {}
+    for line in run("pacman", "-Ql").splitlines():
+        package, path = line.split(" ", 1)
+        owners.setdefault(path.rstrip("/"), []).append(package)
     return {
         "files": found,
         "texts": {path: said for path, said in texts.items() if said is not None},
         "packages": sorted(run("pacman", "-Qq").split()),
+        "versions": dict(line.split() for line in run("pacman", "-Q").splitlines()),
+        "owners": owners,
         "asked for": sorted(run("pacman", "-Qqe").split()),
         "units": {name: state for name, state in units if state != "transient"},
         "keys": sorted(line.split(":")[9] for line in run("pacman-key", "--list-keys", "--with-colons").splitlines() if line.startswith("fpr")),
