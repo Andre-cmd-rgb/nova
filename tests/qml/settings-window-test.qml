@@ -47,7 +47,7 @@ ShellRoot {
 
   Settings.Panel {
     id: settings
-    shell: ({ serviceFor: id => id === "nova.notifications" ? {} : null, hide: id => { test.hidden = true }, appLibrary: null })
+    shell: ({ serviceFor: () => null, hide: id => { test.hidden = true }, appLibrary: null })
   }
 
   readonly property var whole: ({
@@ -114,13 +114,15 @@ ShellRoot {
 
   // A page this computer has no use for opens the one in its place.
   function places() {
-    const opened = ["battery", "power", "dictation", "nowhere"].map(id => {
+    const opened = ["battery", "power", "dictation", "nowhere", "notifications"].map(id => {
       settings.open(JSON.stringify({ page: id }))
       return settings.page
     })
-    same(opened, ["power", "power", "get-dictation", settings.pages[0].id], "asked for a page that is not for this computer, the one in its place")
-    settings.open(JSON.stringify({ page: "wifi" }))
-    waiter.when(() => text("Not connected"), "Network without a connection says so", dictation)
+    same(opened, ["power", "power", "get-dictation", settings.pages[0].id, "notifications"], "asked for a page that is not for this computer, the one in its place")
+    waiter.when(() => row("Notifications are switched off"), "Notifications switched off can be had back there", () => {
+      settings.open(JSON.stringify({ page: "wifi" }))
+      waiter.when(() => text("Not connected"), "Network without a connection says so", dictation)
+    })
   }
 
   // Dictation offers to install itself, and says how far that is.

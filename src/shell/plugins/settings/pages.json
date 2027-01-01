@@ -6,7 +6,7 @@
   {"id": "bar", "label": "Menu Bar", "icon": "󰍜", "group": 2, "views": ["BarView"], "sections": ["bar"], "words": ["widgets", "tray"]},
   {"id": "displays", "label": "Displays", "icon": "󰍹", "group": 2, "views": ["DisplaysView", "NightLightView"], "sections": ["displays", "nightlight"], "words": ["monitor", "screen", "resolution", "scale", "hidpi", "night light"]},
   {"id": "sound", "label": "Sound", "icon": "󰕾", "group": 2, "views": ["SoundView"], "sections": [], "words": ["audio", "volume", "speakers", "headphones", "microphone"]},
-  {"id": "notifications", "label": "Notifications", "icon": "󰂚", "group": 2, "views": ["NotificationsView"], "sections": ["doNotDisturb"], "service": "nova.notifications", "words": ["do not disturb", "dnd", "alerts"]},
+  {"id": "notifications", "label": "Notifications", "icon": "󰂚", "group": 2, "views": ["NotificationsView"], "sections": ["doNotDisturb"], "words": ["do not disturb", "dnd", "alerts"]},
   {"id": "keyboard", "label": "Keyboard & Mouse", "icon": "󰌌", "group": 3, "views": ["KeyboardView"], "sections": ["input"], "words": ["touchpad", "trackpad", "layout", "input", "scrolling"]},
   {"id": "shortcuts", "label": "Keyboard Shortcuts", "icon": "󰧺", "group": 3, "views": ["ShortcutsView"], "sections": [], "words": ["keys", "keybindings", "hotkeys", "key bindings"]},
   {"id": "dictation", "label": "Dictation", "icon": "󰍬", "group": 3, "views": ["DictationView"], "sections": [], "when": "dictation", "words": ["speech", "voice typing", "speech to text"]},
