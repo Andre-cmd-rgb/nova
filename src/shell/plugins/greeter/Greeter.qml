@@ -36,6 +36,8 @@ Scope {
   property string trouble: ""
   readonly property bool checking: login.checking
   readonly property string failure: login.failure || trouble
+  // An account without a password: Return alone is enough.
+  readonly property bool blank: person !== null && person.blank === true
   // On the way out: the screen goes black, as the desktop will begin.
   property bool leaving: false
 

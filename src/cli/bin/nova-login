@@ -11,8 +11,9 @@
 #
 # Two verbs are for Nova itself: `people` prints who can log in, a line each,
 # "<account>:<uid>:<name>"; `prepare` (nova-login.service, as root) makes the
-# folder where each of them keeps their look for the login screen, and the one
-# where the login screen keeps what they chose last.
+# folder where each of them keeps their look for the login screen, the one
+# where the login screen keeps what they chose last, and for it alone the list
+# of who has no password, for whom Return is enough.
 
 set -euo pipefail
 
@@ -75,11 +76,16 @@ people() {
 }
 
 prepare() {
-  local everyone name uid folder owner=() greeter=()
+  local everyone all=yes name uid folder owner=() greeter=()
   if ((EUID == 0)); then greeter=(-o greeter -g greeter); fi
   install -d -m 755 "$root/var/lib/nova" "$kept" "$kept/people"
   install -d -m 700 "${greeter[@]}" "$kept/greeter"
-  everyone=$(people)
+  # On a full disk the old list stays.
+  if ! { { timeout 2 getent shadow || true; } | awk -F: '$2 == "" { print $1 }' |
+    install -m 640 "${greeter[@]:2}" /dev/stdin "$kept/blank.new" && mv -f -- "$kept/blank.new" "$kept/blank"; }; then
+    rm -f -- "$kept/blank.new"
+  fi
+  everyone=$(people) || all=''
   # Its person's to write, the login screen's to read, and nobody else's.
   while IFS=: read -r name uid _; do
     [[ -n $name ]] || continue

@@ -1,11 +1,12 @@
 #!/bin/bash
 
 # What the login screen shows, as JSON:
-#   {"people": [{"id", "name", "look", "backdrop", "face", "desktop", "layout", "ended"}],
+#   {"people": [{"id", "name", "look", "backdrop", "face", "desktop", "layout", "ended", "blank"}],
 #    "desktops": [{"id", "name", "environment"}],
 #    "last": "<the id of who logged in last>"}
-# `desktop` and `layout` are what the person chose last, and `ended` whether that
-# desktop stopped as soon as it had started. `look` is a folder below <looks>,
+# `desktop` and `layout` are what the person chose last, `ended` whether that
+# desktop stopped as soon as it had started, and `blank` whether they have no
+# password (nova-login prepare). `look` is a folder below <looks>,
 # copied there from what the person's own session left for the login screen
 # (src/login/theme.d/greeter): a copy is whole, a plain file, and cannot change.
 # What is there is the person's to write, so it may be anything: no more of it is
@@ -89,9 +90,10 @@ colours() {
 # "person", their account, name, look, its background, their picture, whether
 # their desktop ended, and whether they have no password.
 people() {
-  local id name from to file backdrop face ended
+  local id name from to file backdrop face ended open blank
+  open=$'\n'$(cat -- "$state/blank" 2>/dev/null)$'\n'
   while IFS=: read -r id _ name; do
-    from=$state/people/$id to=$looks/$id backdrop='' face='' ended=''
+    from=$state/people/$id to=$looks/$id backdrop='' face='' ended='' blank=''
     mkdir -p -- "$to"
     for file in colors.toml shell.toml clock.json; do copy "$file" 65536; done
     [[ ! -f $to/shell.toml ]] || colours "$to/shell.toml"
@@ -106,7 +108,8 @@ people() {
       if pixels "$file"; then face=$file; break; fi
     done
     [[ -z $(find "$from/started" -newermt '-6 seconds' 2>/dev/null) ]] || ended=1
-    printf 'person\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$to" "$backdrop" "$face" "$ended"
+    [[ $open != *$'\n'"$id"$'\n'* ]] || blank=1
+    printf 'person\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$to" "$backdrop" "$face" "$ended" "$blank"
   done < <(nova-login people)
 }
 
@@ -124,7 +127,7 @@ chosen() { [[ ! -f $state/greeter/last ]] || sed 's/^/last\t/' "$state/greeter/l
   {
     people: [$lines | rows("person")[] | .[1] as $id
       | ([$last[] | select(.[1] == $id)] | last) as $chose
-      | { id: $id, name: .[2], look: .[3], backdrop: .[4], face: .[5], ended: (.[6] == "1"),
+      | { id: $id, name: .[2], look: .[3], backdrop: .[4], face: .[5], ended: (.[6] == "1"), blank: (.[7] == "1"),
           desktop: ($chose[2] // ""), layout: ($chose[3] // "0" | tonumber? // 0) }],
     desktops: [$desktops[] | (.[3] | split(";") | map(select(. != "")) | join(":")) as $current
       | { id: .[1], name: (.[2] | short),

@@ -22,9 +22,11 @@ echo "$*" >>"$CALLS"
 STUB
   cat >"$SCRATCH/bin/getent" <<'STUB'
 #!/bin/sh
-cat "$SCRATCH/passwd"
+[ ! -e "$SCRATCH/silent" ] || [ "$1" != passwd ] || exec sleep 30
+cat "$SCRATCH/$1"
 STUB
   chmod +x "$SCRATCH"/bin/*
+  printf '%s\n' 'root:!*:20000::::::' 'ada:$y$j9T$x:20000:0:99999:7:::' 'bob::20000:0:99999:7:::' >"$SCRATCH/shadow"
   printf '%s\n' 'root:x:0:0::/root:/bin/bash' 'greeter:x:963:963::/:/bin/bash' \
     'ada:x:1000:1000:Ada Lovelace,Room 1,,:/home/ada:/usr/bin/fish' 'bob:x:1001:1001::/home/bob:/bin/bash' \
     'mail:x:1002:1002::/home/mail:/usr/bin/nologin' 'nobody:x:65534:65534::/:/usr/bin/nologin' >"$SCRATCH/passwd"
@@ -260,12 +262,27 @@ bob:1001:bob" ]
   login prepare
   [ "$(stat -c %a "$kept/people/ada")" = 2750 ]
   [ "$(stat -c %a "$kept/greeter")" = 700 ]
+  # Who logs in with Return alone is the login screen's to know, and no one else's.
+  [ "$(cat "$kept/blank")" = bob ]
+  [ "$(stat -c %a "$kept/blank")" = 640 ]
   touch "$kept/people/ada/colors.toml" "$kept/people/bob/colors.toml"
   sed -i /^bob:/d "$SCRATCH/passwd"
   login prepare
   [ -e "$kept/people/ada/colors.toml" ]
   [ ! -e "$kept/people/bob" ]
   [ ! -e "$kept/people/mail" ]
+}
+
+@test "on a full disk the list of who has no password stays, and so do the people" {
+  login prepare
+  rmdir "$kept/people/ada"
+  # An empty file is made, and nothing goes into it.
+  printf '#!/bin/bash\n[[ $* != *blank* ]] || { : >"${!#}"; exit 1; }\nexec /usr/bin/install "$@"\n' >"$SCRATCH/bin/install"
+  chmod +x "$SCRATCH/bin/install"
+  login prepare
+  [ "$(cat "$kept/blank")" = bob ]
+  [ -d "$kept/people/ada" ]
+  [ ! -e "$kept/blank.new" ]
 }
 
 @test "the unit is a login screen's, and a broken greetd ends at a text login" {

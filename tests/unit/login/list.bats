@@ -83,6 +83,11 @@ ask() { list | jq -r "$1"; }
   [ "$(ask '[.people[].ended] | join(" ")')" = "false false" ]
 }
 
+@test "who has no password is told from who has one" {
+  echo bob >"$NOVA_LOGIN_STATE/blank"
+  [ "$(ask '[.people[].blank] | join(" ")')" = "false true" ]
+}
+
 @test "a look is a copy of plain files, never of what a link names" {
   echo 'background = "#000000"' >"$NOVA_LOGIN_STATE/people/ada/colors.toml"
   echo secret >"$SCRATCH/secret"

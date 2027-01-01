@@ -1,6 +1,7 @@
 #!/usr/bin/python3
-"""A stand-in for greetd: its socket, and one account, ada, with the password
-"zebra7". Like PAM it takes a moment to refuse a wrong one.
+"""A stand-in for greetd: its socket, and the accounts ada, with the password
+"zebra7", max, whose "zebra7" has expired, and kid, who has none. Like PAM it
+takes a moment to refuse a wrong one.
 
     greetd <socket> <log>
 
@@ -43,7 +44,7 @@ while True:
             say(connection, type="auth_message", auth_message_type="secret", auth_message="Password: ")
         elif kind == "post_auth_message_response" and asked:
             asked = False
-            if user == "ada" and request.get("response") == "zebra7":
+            if (user, request.get("response")) in (("ada", "zebra7"), ("kid", "")):
                 say(connection, type="success")
             else:
                 time.sleep(0.6)

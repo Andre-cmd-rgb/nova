@@ -56,6 +56,8 @@ Item {
     fadeIn: !view.greeter.told
     takesInput: !view.greeter.leaving
     typed: view.greeter.typed
+    prompt: view.greeter.blank ? "Press Return to log in" : ""
+    blank: view.greeter.blank
     checking: view.greeter.checking
     failure: view.greeter.failure
     onEdited: text => view.greeter.typed = text
