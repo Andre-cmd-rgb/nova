@@ -257,7 +257,8 @@ class Computer(VM):
             about = f"{'new    ' if path not in old else 'gone   ' if path not in new else 'changed'} {path}"
             said = [state["texts"].get(path, "").splitlines() for state in (before, after)]
             lines = [line for line in difflib.unified_diff(*said, lineterm="", n=0) if not re.match(r"---|\+\+\+|@@", line)]
-            if not (includes and lines and all(re.match(r"\+(.*/run/user/\d+/nova/look/.*)?$", line) for line in lines)):
+            live = [bool(re.match(r"\+.*/run/user/\d+/nova/look/", line)) for line in lines]
+            if not includes or not any(live) or not (all(live) or path not in old and "nova" in path.rsplit("/", 1)[1]):
                 changed.append(about)
             details.append(about + (f"   {old[path]} => {new[path]}" if path in old and path in new else "") + "".join("\n        " + line for line in lines[:60]))
         self.text(f"files {what}.txt".replace(" ", "-"), "\n".join(details))
