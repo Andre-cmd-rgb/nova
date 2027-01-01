@@ -11,13 +11,15 @@ from limits import LIMITS
 def before():
     """What the last run on nova2 measured, from its artifact; none where there is none to be had."""
     def get(url):
-        request = urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"})
+        request = urllib.request.Request(url)
+        # Not for where GitHub sends on to: the artifacts' host refuses what it did not ask for.
+        request.add_unredirected_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN']}")
         return urllib.request.urlopen(request, timeout=20).read()
 
     try:
         api = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/actions"
-        runs = json.loads(get(f"{api}/workflows/perf.yml/runs?branch=nova2&status=completed&per_page=5"))["workflow_runs"]
-        for run in runs:
+        runs = json.loads(get(f"{api}/workflows/perf.yml/runs?branch=nova2&status=completed&per_page=30"))["workflow_runs"]
+        for run in (run for run in runs if run["conclusion"] != "cancelled"):
             for artifact in json.loads(get(f"{api}/runs/{run['id']}/artifacts"))["artifacts"]:
                 if artifact["name"] == "perf" and str(run["id"]) != os.environ.get("GITHUB_RUN_ID"):
                     return json.loads(zipfile.ZipFile(io.BytesIO(get(artifact["archive_download_url"]))).read("results.json"))
