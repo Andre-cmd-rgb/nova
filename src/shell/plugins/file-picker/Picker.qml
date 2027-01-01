@@ -507,7 +507,6 @@ FloatingWindow {
     Layout.preferredWidth: findField.implicitHeight
     Layout.preferredHeight: findField.implicitHeight
     tabStop: true
-    opacity: enabled ? 1 : 0.4
     tooltipText: says + (keys !== "" ? " (" + keys + ")" : "")
     Accessible.name: says
   }
@@ -631,12 +630,13 @@ FloatingWindow {
             onAccepted: finder.look(Model.resolveLocation(text, win.home, win.folder), "location")
           }
 
-          TextField {
+          SearchField {
             id: findField
             Layout.preferredWidth: Style.space(160)
             visible: !win.locating
             placeholderText: "Find here"
             Accessible.name: "Find in this folder"
+            Keys.onEscapePressed: event => { if (event.accepted) list.forceActiveFocus() }
             // With nothing found, not the folder itself.
             onAccepted: if (win.at >= 0) win.open(win.at)
           }
@@ -758,7 +758,7 @@ FloatingWindow {
 
               width: list.width
               height: win.rowHeight
-              opacity: dim ? 0.45 : 1
+              opacity: dim ? Style.disabledOpacity : 1
 
               Accessible.role: Accessible.ListItem
               Accessible.name: name
@@ -861,24 +861,24 @@ FloatingWindow {
               }
             }
 
-            Words {
-              anchors.centerIn: parent
-              width: Math.min(parent.width - 2 * win.gap, Style.space(360))
-              visible: win.count() === 0 && text !== ""
-              horizontalAlignment: Text.AlignHCenter
-              wrapMode: Text.WordWrap
-              color: Commons.Color.mutedText
-              text: {
+            EmptyState {
+              // Its glyph, what it says, and what to do.
+              readonly property var why: {
                 const filter = win.filters[win.filterIndex]
                 switch (lister.found) {
-                case "": return ["", "Opening…", "This folder isn’t answering. If it is on the network, check the connection, or choose another place."][win.waited]
-                case "gone": return "This folder is no longer there. Choose another place."
-                case "locked": return "You don’t have permission to look in this folder."
+                case "": return [[], ["folder", "Opening…"],
+                  ["cloud-off", "This folder isn’t answering", "If it is on the network, check the connection, or choose another place."]][win.waited]
+                case "gone": return ["folder", "This folder is no longer there", "Choose another place."]
+                case "locked": return ["lock", "You don’t have permission to look in this folder"]
                 }
-                if (lister.lines.length > 0) return "Nothing here is called “" + findField.text + "”."
-                return filter && filter.globs.length > 0 && !filter.globs.includes("*") ? "Nothing here matches “" + filter.name + "”."
-                  : win.saves || win.picksFolders ? "This folder is empty." : "This folder is empty. Choose another place."
+                if (lister.lines.length > 0) return ["find", "Nothing here is called “" + findField.text + "”"]
+                return filter && filter.globs.length > 0 && !filter.globs.includes("*") ? ["file", "Nothing here matches “" + filter.name + "”"]
+                  : ["folder", "This folder is empty", win.saves || win.picksFolders ? "" : "Choose another place."]
               }
+              visible: win.count() === 0 && title !== ""
+              glyph: why[0] ? Model.glyph(why[0]) : ""
+              title: why[1] ?? ""
+              hint: why[2] ?? ""
             }
           }
         }
@@ -1020,10 +1020,8 @@ FloatingWindow {
             Layout.preferredHeight: foot.line
             text: win.request ? win.request.accept : ""
             tabStop: true
-            bordered: true
-            lit: true
+            primary: true
             enabled: win.canAccept
-            opacity: enabled ? 1 : 0.45
             onClicked: win.accept()
           }
         }
