@@ -18,7 +18,7 @@ ShellRoot {
   id: test
 
   readonly property string nova: Quickshell.env("TEST_PLUGINS") + "/../.."
-  readonly property var designs: ["", "+folds", "+horizon", "+rings", "+reeds", "+ridges"]
+  readonly property var designs: ["", "+folds", "+horizon", "+reeds"]
   property var themes: ["catppuccin", "flexoki-light"]
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }

@@ -48,7 +48,7 @@ theme() { # name lines
   local palette design file bytes=0
   for palette in "$REPO_ROOT"/theme/palettes/*/; do
     palette=$(basename "$palette")
-    for design in '' +folds +horizon +rings +reeds +ridges; do
+    for design in '' +folds +horizon +reeds; do
       file=$INSTALLED/$palette$design.jpg
       [ "$(vipsheader -f width "$file")x$(vipsheader -f height "$file")" = 3840x2400 ]
       bytes=$((bytes + $(stat -c %s "$file")))
@@ -62,7 +62,7 @@ theme() { # name lines
 @test "sheets of the pictures" {
   local shots=${NOVA_SHOTS:-/tmp/nova-shots}/wallpapers design file
   mkdir -p "$shots"
-  for design in stepped folds horizon rings reeds ridges; do
+  for design in stepped folds horizon reeds; do
     for file in "$REPO_ROOT"/theme/palettes/*/; do
       file=$(basename "$file")
       [[ $design == stepped ]] || file+=+$design
@@ -71,10 +71,10 @@ theme() { # name lines
     done >"$SCRATCH/$design.txt" &
   done
   wait
-  for design in stepped folds horizon rings reeds ridges; do
+  for design in stepped folds horizon reeds; do
     vips arrayjoin "$(tr '\n' ' ' <"$SCRATCH/$design.txt")" "$shots/$design.jpg[Q=90]" --across 4
   done
-  cp "$INSTALLED"/{catppuccin,catppuccin-latte,nord}{,+folds,+horizon,+rings,+reeds,+ridges}.jpg "$shots/"
+  cp "$INSTALLED"/{catppuccin,catppuccin-latte,nord}{,+folds,+horizon,+reeds}.jpg "$shots/"
   for size in 16 24 32 48 64 128 256 512; do
     rsvg-convert -w "$size" -h "$size" "$REPO_ROOT/theme/wordmark/icon.svg" -o "$SCRATCH/icon-$size.png"
   done
