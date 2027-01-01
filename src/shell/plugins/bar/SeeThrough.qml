@@ -11,8 +11,9 @@ Item {
 
   property bool wanted: false
   property int thickness: 0
-  property int screenWidth: 0
-  property int screenHeight: 0
+  // The screens' sizes, "<width>x<height>", a comma between: each cuts the
+  // background to its own shape, and the text has to read on all of them.
+  property string screens: ""
   property color text
   property color backdrop
 
@@ -47,7 +48,7 @@ Item {
   }
 
   function ask() {
-    if (wanted) soon.restart()
+    if (wanted && screens !== "") soon.restart()
     else colour = text
   }
 
@@ -72,8 +73,7 @@ Item {
   }
 
   onThicknessChanged: ask()
-  onScreenWidthChanged: ask()
-  onScreenHeightChanged: ask()
+  onScreensChanged: ask()
   onTextChanged: ask()
   onBackdropChanged: ask()
 
@@ -89,7 +89,7 @@ Item {
       }
       const opaque = color => String(Qt.rgba(color.r, color.g, color.b, 1))
       picker.command = seeThrough.pickCommand.concat(["top", String(seeThrough.thickness),
-        seeThrough.screenWidth + "x" + seeThrough.screenHeight, opaque(seeThrough.text), opaque(seeThrough.backdrop)])
+        seeThrough.screens, opaque(seeThrough.text), opaque(seeThrough.backdrop)])
       picker.running = true
     }
   }

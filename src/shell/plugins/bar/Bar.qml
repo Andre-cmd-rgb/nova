@@ -57,12 +57,9 @@ Item {
   // Measured on the first screen: every one shows the same background, cut
   // to its own shape.
   readonly property SeeThrough seeThrough: SeeThrough {
-    readonly property var on: Quickshell.screens[0] ?? null
-
     wanted: root.config?.transparent === true
     thickness: root.thickness
-    screenWidth: on ? on.width : 0
-    screenHeight: on ? on.height : 0
+    screens: Array.from(new Set(Quickshell.screens.map(screen => screen.width + "x" + screen.height))).sort().join()
     text: root.foreground
     backdrop: Commons.Color.background
   }

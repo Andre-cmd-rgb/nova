@@ -20,8 +20,7 @@ ShellRoot {
   Bar.SeeThrough {
     id: seeThrough
     pickCommand: [test.home + "/pick"]
-    screenWidth: 1920
-    screenHeight: 1200
+    screens: "1200x1920,1920x1200"
     thickness: 26
     text: "#ffffff"
     backdrop: "#000000"
@@ -157,7 +156,7 @@ ShellRoot {
     check("  with its shade", String(seeThrough.shade), "#dddddd")
     check("  at its strength", seeThrough.strength, 0.4)
     asked.reload()
-    check("  asked with the top, the bar's depth, the screen and the theme's two colours", asked.text().trim(), "top 30 1920x1200 #ffffff #000000")
+    check("  asked with the top, the bar's depth, every screen and the theme's two colours", asked.text().trim(), "top 30 1200x1920,1920x1200 #ffffff #000000")
     seeThrough.answered("not an answer")
     check("an answer that is not one changes nothing", String(seeThrough.colour), "#222222")
     seeThrough.want(false)

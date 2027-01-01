@@ -37,12 +37,12 @@ pub struct Ink {
     pub strength: f64,
 }
 
-/// How opaque a layer of `shade` over `strip` must be for `ink` to read on
-/// all but a little of it; `None` when no layer does it.
-fn layer_needed(strip: &[Rgb], ink: Rgb, shade: Rgb) -> Option<f64> {
+/// How opaque a layer of `shade` over each of `strips` must be for `ink` to
+/// read on all but a little of every one; `None` when no layer does it.
+fn layer_needed(strips: &[Vec<Rgb>], ink: Rgb, shade: Rgb) -> Option<f64> {
     let ink = apca_luminance(ink);
-    let may_fail = (strip.len() as f64 * MAY_FALL_SHORT) as usize;
-    (0..=50).map(|step| f64::from(step) / 50.0).find(|&alpha| {
+    let reads = |strip: &[Rgb], alpha: f64| {
+        let may_fail = (strip.len() as f64 * MAY_FALL_SHORT) as usize;
         // A layer that fails is known to once one more than may fail has.
         let short = strip
             .iter()
@@ -50,22 +50,25 @@ fn layer_needed(strip: &[Rgb], ink: Rgb, shade: Rgb) -> Option<f64> {
             .take(may_fail + 1)
             .count();
         short <= may_fail
-    })
+    };
+    (0..=50)
+        .map(|step| f64::from(step) / 50.0)
+        .find(|&alpha| strips.iter().all(|strip| reads(strip, alpha)))
 }
 
-/// The ink and shade for a bar over `strip`, the photo's pixels behind it, in
-/// a theme whose text is `text` on `backdrop`.
-pub fn ink(strip: &[Rgb], text: Rgb, backdrop: Rgb) -> Ink {
+/// The ink and shade for a bar over `strips`, the photo's pixels behind it on
+/// each screen, in a theme whose text is `text` on `backdrop`.
+pub fn ink(strips: &[Vec<Rgb>], text: Rgb, backdrop: Rgb) -> Ink {
     let plain = Ink {
         ink: text,
         shade: backdrop,
         strength: 0.0,
     };
-    if strip.is_empty() {
+    if strips.iter().all(Vec::is_empty) {
         return plain;
     }
-    let own = layer_needed(strip, text, backdrop);
-    let other = layer_needed(strip, backdrop, text);
+    let own = layer_needed(strips, text, backdrop);
+    let other = layer_needed(strips, backdrop, text);
     let (ink, shade, layer) = match (own, other) {
         (Some(own), Some(other)) if other + OWN_BY < own => (backdrop, text, other),
         (Some(own), _) => (text, backdrop, own),
@@ -81,20 +84,26 @@ pub fn ink(strip: &[Rgb], text: Rgb, backdrop: Rgb) -> Ink {
     }
 }
 
-/// The ink and shade for a bar `thickness` deep along the top of a screen of
-/// `screen` pixels, over the background in use. With no background that can
-/// be read, the theme's text and no shade.
+/// The ink and shade for a bar `thickness` deep along the top of each of
+/// `screens`, by their size in pixels, over the background in use: one for
+/// all, though each cuts the background to its own shape. With no background
+/// that can be read, the theme's text and no shade.
 pub fn on_background(
     paths: &Paths,
     thickness: u32,
-    screen: (u32, u32),
+    screens: &[(u32, u32)],
     text: Rgb,
     backdrop: Rgb,
 ) -> Ink {
-    let strip = thumbnails::sample(paths, &paths.background())
-        .map(|pixels| pixels.behind_bar(screen, thickness))
+    let strips: Vec<_> = thumbnails::sample(paths, &paths.background())
+        .map(|pixels| {
+            screens
+                .iter()
+                .map(|&screen| pixels.behind_bar(screen, thickness))
+                .collect()
+        })
         .unwrap_or_default();
-    ink(&strip, text, backdrop)
+    ink(&strips, text, backdrop)
 }
 
 #[cfg(test)]
@@ -110,13 +119,13 @@ mod tests {
 
     #[test]
     fn a_dark_photo_needs_no_shade() {
-        let got = ink(&[Rgb(20, 24, 40); 200], TEXT, NIGHT);
+        let got = ink(&[vec![Rgb(20, 24, 40); 200]], TEXT, NIGHT);
         assert_eq!((got.ink, got.strength), (TEXT, 0.0));
     }
 
     #[test]
     fn a_pale_photo_takes_the_dark_ink_and_no_shade() {
-        let got = ink(&[Rgb(240, 240, 235); 200], TEXT, NIGHT);
+        let got = ink(&[vec![Rgb(240, 240, 235); 200]], TEXT, NIGHT);
         assert_eq!((got.ink, got.shade, got.strength), (NIGHT, TEXT, 0.0));
     }
 
@@ -125,7 +134,7 @@ mod tests {
         // A pink dusk: neither color reads on it as it is.
         let dusk = Rgb(0xa0, 0x6c, 0xa8);
         assert!(reads(TEXT, dusk) < CONTRAST && reads(NIGHT, dusk) < CONTRAST);
-        let got = ink(&[dusk; 200], TEXT, NIGHT);
+        let got = ink(&[vec![dusk; 200]], TEXT, NIGHT);
         assert_eq!((got.ink, got.shade), (TEXT, NIGHT));
         assert!(
             got.strength > 0.2 && got.strength < STRONGEST,
@@ -140,14 +149,25 @@ mod tests {
     fn a_speck_of_light_does_not_shade_the_bar() {
         let mut sky = vec![Rgb(18, 22, 44); 190];
         sky.extend([Rgb(250, 250, 240); 10]);
-        assert_eq!(ink(&sky, TEXT, NIGHT).strength, 0.0);
+        assert_eq!(ink(&[sky], TEXT, NIGHT).strength, 0.0);
     }
 
     #[test]
     fn half_dark_and_half_bright_keeps_the_themes_ink_and_shades() {
         let mut sky = vec![Rgb(18, 22, 44); 100];
         sky.extend([Rgb(0xd0, 0x90, 0xb0); 100]);
-        let got = ink(&sky, TEXT, NIGHT);
+        let got = ink(&[sky], TEXT, NIGHT);
+        assert_eq!(got.ink, TEXT);
+        assert!(got.strength > 0.0);
+    }
+
+    #[test]
+    fn every_screens_part_of_the_photo_counts() {
+        // An upright screen shows the photo's middle alone: a pale moon.
+        let wide = vec![Rgb(18, 22, 44); 384];
+        let upright = vec![Rgb(0xd0, 0x90, 0xb0); 24];
+        assert_eq!(ink(std::slice::from_ref(&wide), TEXT, NIGHT).strength, 0.0);
+        let got = ink(&[wide, upright], TEXT, NIGHT);
         assert_eq!(got.ink, TEXT);
         assert!(got.strength > 0.0);
     }
@@ -155,8 +175,9 @@ mod tests {
     #[test]
     fn a_light_theme_is_the_same_the_other_way_round() {
         let (text, paper) = (Rgb(0x12, 0x12, 0x12), Rgb(0xff, 0xff, 0xff));
-        assert_eq!(ink(&[Rgb(235, 235, 235); 50], text, paper).strength, 0.0);
-        let night = ink(&[Rgb(10, 10, 20); 50], text, paper);
+        let day = ink(&[vec![Rgb(235, 235, 235); 50]], text, paper);
+        assert_eq!((day.ink, day.strength), (text, 0.0));
+        let night = ink(&[vec![Rgb(10, 10, 20); 50]], text, paper);
         assert_eq!((night.ink, night.strength), (paper, 0.0));
     }
 

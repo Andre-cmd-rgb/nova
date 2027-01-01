@@ -62,8 +62,8 @@ Usage: nova-theme <command> [args]
   palette <image> [dark|light]
                             print the colors the adaptive theme takes from an
                             image
-  bar top <thickness> <width>x<height> <#text> <#background>
-                            for a see-through bar on a screen of that size: the
+  bar top <thickness> <width>x<height>[,...] <#text> <#background>
+                            for a see-through bar on screens of those sizes: the
                             text color that reads on the background there, and
                             the shade behind it: <#ink> <#shade> <strength>
   render <dir> <template>...
@@ -138,18 +138,18 @@ fn on_paths(paths: &Paths, args: &[&str]) -> Result<()> {
         ["bg", "set", image] => background::set(paths, Path::new(image)),
         ["bg", "next"] => background::next(paths),
         ["bg", "pick"] => background::pick(paths),
-        ["bar", "top", thickness, screen, text, backdrop] => {
-            let (Ok(thickness), Some(screen), Some(text), Some(backdrop)) = (
+        ["bar", "top", thickness, screens, text, backdrop] => {
+            let (Ok(thickness), Some(screens), Some(text), Some(backdrop)) = (
                 thickness.parse(),
-                size(screen),
+                screens.split(',').map(size).collect::<Option<Vec<_>>>(),
                 Rgb::parse(text),
                 Rgb::parse(backdrop),
             ) else {
                 return Err(Error::usage(
-                    "bar takes a thickness, a screen size and two #rrggbb colors",
+                    "bar takes a thickness, the screens' sizes and two #rrggbb colors",
                 ));
             };
-            let ink = bar::on_background(paths, thickness, screen, text, backdrop);
+            let ink = bar::on_background(paths, thickness, &screens, text, backdrop);
             print_lines([format!("{} {} {:.2}", ink.ink, ink.shade, ink.strength)])
         }
         ["palette", image, mode @ ..] if mode.len() <= 1 => {
