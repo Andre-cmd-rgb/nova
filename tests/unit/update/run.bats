@@ -68,6 +68,21 @@ update() { "$REPO_ROOT/src/update/nova-update-run" "$@"; }
   [ ! -e "$SCRATCH/asked" ]
 }
 
+@test "updates that wait for the sake of Nova's bar are looked at once more, and no password is asked for" {
+  export XDG_STATE_HOME=$SCRATCH/state
+  write_file "$XDG_STATE_HOME/nova/updates.json" '{"held":true,"error":"Not yet."}'
+  stub nova-update-check 'echo "$*" >>"$SCRATCH/looked"'
+  run update --json-progress
+  [ "$status" -eq 1 ]
+  [ "$(jq -r '.phase, .text' <<<"$output")" = $'failed\nNot yet.' ]
+  [ "$(cat "$SCRATCH/looked")" = "--json --refresh" ]
+  # The servers have put it right.
+  stub nova-update-check 'echo "{\"held\":false}" >"$XDG_STATE_HOME/nova/updates.json"'
+  run update --json-progress
+  [ "$status" -eq 0 ]
+  [ "${lines[2]}" = "$DONE" ]
+}
+
 @test "no password, no update" {
   stub pkexec 'exit 126'
   run update --json-progress

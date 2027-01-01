@@ -823,7 +823,7 @@ def in_a_snapshot(vm, kernel):
     vm.log_in()
     time.sleep(10)
     close_all(vm)
-    told = vm.run(f"cat /run/user/$(id -u {USER})/nova/notifications/rows.json")
+    told = vm.run(f"cat /run/user/$(id -u {USER})/nova/notifications/rows.json", check=False)
     vm.check("it says to restore it, and nothing of an update that was cut off", "" if "Restore" in told and "cut off" not in told else told)
     vm.check("nova doctor knows of none either", "" if "update" not in vm.me("nova doctor --json | jq -r '.problems[].id'").split() else vm.me("nova doctor", check=False))
 
