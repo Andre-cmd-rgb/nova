@@ -176,6 +176,10 @@ ShellRoot {
     same([bar.panelAt("right", 1), bar.panelAt("right", "3"), bar.panelAt("right", 4), bar.panelAt("left", 1)], ["one", "two", "", ""],
       "the keys count a section's panels")
     check(bar.openPanel("one") && !bar.openPanel("a") && !bar.openPanel("gone"), "a panel opens by its id, a widget without one does not")
+    const empty = slot("two").widget
+    empty.visible = false
+    check(!bar.openPanel("two") && bar.panelOpen("one"), "nor does one of a widget with nothing to show")
+    empty.visible = true
     same(opened(), ["one"], "the panel is open")
     bar.openPanel("nova.clock")
     same(opened(), ["nova.clock"], "another takes its place")

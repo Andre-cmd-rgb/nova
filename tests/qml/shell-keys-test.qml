@@ -100,11 +100,15 @@ ShellRoot {
           "with no service, its keys do nothing")
     check(made["menu-root"].length === 1 && made["panel-right-3"][0] === "shell togglePanelAt right 3", "the shell's own keys go on")
 
-    // The bar comes without the displays' widget: its key opens Settings'
-    // page of them, rather than nothing.
+    // A widget taken off the bar, or never on it: its key opens Settings'
+    // page of the same, rather than nothing.
     shell.widgets = false
     made = pressAll()
-    check(made["panel-monitor"][1] === 'shell summon nova.settings {"page":"displays"}', "with no widget for it, the display key opens Settings' Displays")
+    var pages = { audio: "sound", bluetooth: "bluetooth", network: "wifi", power: "battery", monitor: "displays", weather: "bar" }
+    for (var panel in pages) {
+      var asked = made["panel-" + panel][1]
+      check(asked === 'shell summon nova.settings {"page":"' + pages[panel] + '"}', "with no widget for it, panel-" + panel + " opens Settings: " + asked)
+    }
 
     // No shell: nothing at all, and no error.
     keys.shell = null

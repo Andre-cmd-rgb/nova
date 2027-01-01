@@ -217,10 +217,12 @@ Item {
   }
 
   // The shell's summon, hide and toggle, for the panels that are the bar's.
+  // A widget with nothing to show, as the battery's without one, opens none.
   function openPanel(id) {
     const panel = panelOf(id)
-    panel?.open()
-    return !!panel
+    if (!panel?.visible) return false
+    panel.open()
+    return true
   }
 
   function closePanel(id) {

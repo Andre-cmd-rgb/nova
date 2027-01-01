@@ -18,6 +18,12 @@ QtObject {
     if (keys.shell) keys.shell.toggle(id, "{}")
   }
 
+  // A panel of the bar's, or Settings' <page> of the same where the bar has
+  // none to open: its widget was taken off, or there is no battery.
+  function barPanel(id, page) {
+    if (keys.shell && !keys.shell.toggle(id, "{}")) keys.shell.summon("nova.settings", JSON.stringify({ page: page }))
+  }
+
   // The panel of the <place>th widget with one on the bar's right.
   function panelAt(place) {
     if (keys.shell) keys.shell.togglePanelAt("right", place)
@@ -37,13 +43,14 @@ QtObject {
     "menu-theme": () => keys.menu("theme"),
 
     "panel-emojis": () => keys.panel("nova.emojis"),
-    "panel-audio": () => keys.panel("nova.audio"),
-    "panel-bluetooth": () => keys.panel("nova.bluetooth"),
-    "panel-network": () => keys.panel("nova.network"),
-    "panel-power": () => keys.panel("nova.power"),
-    // Settings' Displays where the bar has no widget of them, as it comes.
-    "panel-monitor": () => keys.shell && (keys.shell.toggle("nova.monitor", "{}") || keys.shell.summon("nova.settings", '{"page":"displays"}')),
-    "panel-weather": () => keys.panel("nova.weather"),
+    "panel-audio": () => keys.barPanel("nova.audio", "sound"),
+    "panel-bluetooth": () => keys.barPanel("nova.bluetooth", "bluetooth"),
+    "panel-network": () => keys.barPanel("nova.network", "wifi"),
+    "panel-power": () => keys.barPanel("nova.power", "battery"),
+    // The bar comes without the displays' widget.
+    "panel-monitor": () => keys.barPanel("nova.monitor", "displays"),
+    // Settings has no page of the weather, but where its widget is turned on.
+    "panel-weather": () => keys.barPanel("nova.weather", "bar"),
 
     "panel-right-1": () => keys.panelAt("1"),
     "panel-right-2": () => keys.panelAt("2"),
