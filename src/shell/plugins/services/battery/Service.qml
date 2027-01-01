@@ -18,13 +18,13 @@ Item {
   property int charging: Charge.present ? Charge.device.state : 0
   property real energy: Charge.present ? Charge.device.energy : 0
 
-  // Where the computer sleeps or hibernates, in percent: before 2, where
-  // UPower turns it off. nova-battery counts the time left to here (RESERVE
-  // in src/battery/src/figures.rs).
+  // Where the computer sleeps or hibernates, in percent. nova-battery counts
+  // the time left to here (RESERVE in src/battery/src/figures.rs).
   readonly property int actAt: 3
   readonly property bool critical: draining && percent <= actAt
-  // How long its notice gives to plug in, in ms.
-  property int grace: 30000
+  // How long its notice gives to plug in, in ms. At 2% UPower turns the
+  // computer off 20 seconds after it sees it: Nova is before that.
+  property int grace: percent > 2 ? 30000 : 10000
 
   onLowChanged: warn()
   onCriticalChanged: critical ? countdown.begin() : countdown.end()
@@ -56,6 +56,8 @@ Item {
   Timer {
     id: countdown
     interval: battery.grace
+    // The charge fell to where there is less time.
+    onIntervalChanged: if (running) begin()
 
     function begin() {
       notice.running = true

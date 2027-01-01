@@ -26,6 +26,17 @@ ShellRoot {
     return callsFile.text().split("\n").filter(each => each === line).length
   }
 
+  // One as the shell starts on a battery nearly empty already.
+  Loader {
+    id: late
+    active: false
+    sourceComponent: Battery.Service {
+      draining: true
+      percent: 3
+      grace: 60000
+    }
+  }
+
   // Each notice is given the id of the one before, 7 from the stand-in.
   function calls(what) {
     callsFile.reload()
@@ -42,6 +53,8 @@ ShellRoot {
       () => count("nova-power-profile restore") === 1 && count(reading) === 0 && calls("soon").length === 0, 300],
     ["no clock runs", () => {},
       () => !battery.data.some(child => child.interval !== undefined && child.running), 0],
+    ["at 2% the notice is shorter than UPower's wait of 20 seconds", () => battery.percent = 2,
+      () => battery.grace === 10000, 0],
     ["low: one warning", () => { battery.percent = 9; battery.low = true },
       () => count(low) === 1, 0],
     ["low again after a charge: one more", () => { battery.low = false; battery.low = true },
@@ -54,6 +67,8 @@ ShellRoot {
       () => count(reading) === 3, 300],
     ["nearly empty: the notice first, of half a minute", () => { battery.percent = 3; battery.draining = true },
       () => calls("soon 30 0").length === 1 && calls("now").length === 0, 300],
+    ["emptier within the wait: a shorter one, and a notice that says so", () => battery.percent = 2,
+      () => calls("soon 10 7").length === 1 && calls("now").length === 0, 300],
     ["the charger in within the wait: the notice goes, and nothing more comes", () => { battery.draining = false; battery.grace = 400 },
       () => calls("over 7").length === 1 && calls("now").length === 0, 700],
     ["on battery again: the notice, then sleep", () => battery.draining = true,
@@ -66,6 +81,8 @@ ShellRoot {
       () => !refuse.running && calls("refused").length === 1, 1000],
     ["the charger in: all of it ends", () => battery.draining = false,
       () => calls("over 7").length === 2, 0],
+    ["the shell started on a battery nearly empty: the notice at once", () => late.active = true,
+      () => calls("soon 60").length === 1, 300],
   ]
   property int step: -1
   property real began: 0
