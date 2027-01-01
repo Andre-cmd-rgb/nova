@@ -67,7 +67,7 @@ Item {
     }
   }
 
-  Label {
+  Words {
     id: days
     visible: header.titled
     x: (header.narrow ? side.x + side.width : ways.x + ways.width) + header.gap

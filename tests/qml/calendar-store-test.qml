@@ -53,7 +53,7 @@ ShellRoot {
   Process {
     id: prepare
     running: true
-    command: ["sh", "-c", 'mkdir -p "$1/folder.ics" "$2" && printf "Not a calendar at all" >"$1/other.ics" && printf %s "$3" >"$1/work.ics" && printf %s "$3" >"$1/home.ics"'
+    command: ["sh", "-c", 'mkdir -p "$1/folder.ics" "$2" && printf "Not a calendar at all" >"$1/other.ics" && printf %s "$3" >"$1/work.ics" && printf %s "$3" >"$1/home.ics" && : >"$1/missing"'
       + ' && printf \'{"version":1,"accounts":[],"calendars":[{"id":"folder","kind":"caldav","name":"Broken","file":"folder.ics"},{"id":"work","kind":"caldav","name":"Work","file":"work.ics"}]}\' >"$2/calendars.json"',
       "sh", test.folder, Quickshell.env("HOME") + "/.config/nova", test.event("Planning")]
     onExited: loader.active = true
@@ -101,7 +101,7 @@ ShellRoot {
     })
   }
 
-  // No folder to write in.
+  // A file is where the folder should be.
   function failing() {
     const { work, lost } = loader.item
     lost.addEvent({ title: "Kept", start: hour(9), end: hour(10) })
@@ -118,7 +118,7 @@ ShellRoot {
 
   Process {
     id: making
-    command: ["mkdir", "-p", test.folder + "/missing"]
+    command: ["sh", "-c", 'rm "$1" && mkdir "$1"', "sh", test.folder + "/missing"]
     onExited: test.saved()
   }
 

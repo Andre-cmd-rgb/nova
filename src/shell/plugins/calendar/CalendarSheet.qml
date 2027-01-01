@@ -70,7 +70,7 @@ Sheet {
           height: width
           radius: width / 2
           color: Commons.Color.hue(swatch.modelData)
-          Label {
+          Words {
             anchors.centerIn: parent
             visible: swatch.chosen
             text: "󰄬"
@@ -81,7 +81,7 @@ Sheet {
     }
   }
 
-  Label {
+  Words {
     readonly property string words: sheet.subscribed && sheet.store ? sheet.store.stateWords(sheet.current.id) : ""
     visible: sheet.subscribed
     width: parent.width
@@ -91,7 +91,7 @@ Sheet {
     wrapMode: Text.Wrap
   }
 
-  Label {
+  Words {
     visible: sheet.confirming
     width: parent.width
     text: "End this subscription?"

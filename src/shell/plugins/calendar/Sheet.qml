@@ -71,7 +71,7 @@ FocusScope {
 
     MouseArea { anchors.fill: parent }
 
-    Label {
+    Words {
       id: heading
       x: card.inset.left
       y: card.inset.top

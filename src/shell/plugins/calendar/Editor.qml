@@ -254,7 +254,7 @@ Sheet {
     visible: !editor.allDay
     width: Style.space(84)
   }
-  component Weekday: Label {
+  component Weekday: Words {
     property string date: ""
     readonly property real day: Model.parseDate(date)
     height: Style.space(32)
@@ -299,7 +299,7 @@ Sheet {
       value: editor.calendarId
       onChanged: function (value) { editor.calendarId = value }
     }
-    Label {
+    Words {
       visible: editor.readOnly
       height: Style.space(32)
       verticalAlignment: Text.AlignVCenter
@@ -335,7 +335,7 @@ Sheet {
   // One another zone keeps says when it is there.
   Field {
     visible: editor.elsewhere !== null
-    Label {
+    Words {
       width: parent.width
       text: editor.elsewhere ? editor.clockText(editor.elsewhere.start) + "–" + editor.clockText(editor.elsewhere.end) + " in " + editor.elsewhere.place : ""
       quiet: true
@@ -395,7 +395,7 @@ Sheet {
     readOnly: editor.readOnly
   }
 
-  Label {
+  Words {
     visible: editor.error !== ""
     width: parent.width
     text: editor.error

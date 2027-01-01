@@ -57,7 +57,7 @@ Item {
     model: pane.calculator.history
     boundsBehavior: Flickable.StopAtBounds
 
-    delegate: Pressable {
+    delegate: Button {
       id: entry
       required property var modelData
       required property int index

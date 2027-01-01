@@ -73,7 +73,7 @@ Item {
     file.setText(wrote)
   }
 
-  function written(saved) {
+  function landed(saved) {
     var told = asking
     asking = []
     writing = false
@@ -157,7 +157,7 @@ Item {
       if (error === FileViewError.FileNotFound) store.read("")
       else store.unreadable = true
     }
-    onSaved: store.written(true)
-    onSaveFailed: store.written(false)
+    onSaved: store.landed(true)
+    onSaveFailed: store.landed(false)
   }
 }

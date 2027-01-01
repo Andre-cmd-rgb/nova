@@ -58,8 +58,8 @@ function money(sum) {
 // "12.50 CHF"; or "" for what is none. Less than ten cents keeps three
 // digits, and the yen and the won have no cents.
 function cash(result) {
-  const found = new RegExp("^(−?)(" + SIGN + "?)(−?)(\\d[\\d ]*(?:\\.\\d+)?(?:E−?\\d+)?) ?([A-Z]{3}|" + SIGN + ")?$").exec(result)
-  const coin = found ? found[2] || found[5] : ""
+  const found = new RegExp("^(−?)(" + SIGN + "|[A-Z]{3} )?(−?)(\\d[\\d ]*(?:\\.\\d+)?(?:E−?\\d+)?) ?([A-Z]{3}|" + SIGN + ")?$").exec(result)
+  const coin = found ? (found[2] || found[5] || "").trim() : ""
   if (!coin) return ""
   const code = SIGNS[coin] || coin
   const sign = Object.keys(SIGNS).find(s => SIGNS[s] === code)

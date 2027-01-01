@@ -10,7 +10,7 @@ Line {
   required property real day
   property bool quiet: false
   property real size: Style.font.bodySmall
-  property string text: new Date(day).getDate()
+  property string label: new Date(day).getDate()
   readonly property bool isToday: day === calendar.today
 
   // Each of a month's would be a stop for Tab: D, W and the arrows do as much.
@@ -23,10 +23,10 @@ Line {
   fillState: under && !isToday ? "hover-cursor" : ""
   onClicked: calendar.showDay(day, "day")
 
-  Label {
+  Words {
     id: words
     anchors.centerIn: parent
-    text: number.text
+    text: number.label
     quiet: number.quiet
     color: number.isToday ? Commons.Color.background : quiet ? Commons.Color.mutedText : Commons.Color.foreground
     font.pixelSize: number.size

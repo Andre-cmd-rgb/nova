@@ -4,7 +4,7 @@ import qs.Ui
 
 // A row that is pressed, by the pointer or by Return once Tab is on it.
 // <name> is what a screen reader says.
-Pressable {
+Button {
   id: line
 
   property string name: ""

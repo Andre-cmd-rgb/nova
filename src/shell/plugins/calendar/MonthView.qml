@@ -36,7 +36,7 @@ Item {
     Repeater {
       model: view.weeks[0]
 
-      Label {
+      Words {
         required property var modelData
         width: view.cellWidth
         height: header.height
@@ -93,7 +93,7 @@ Item {
         y: Style.space(3)
         calendar: view.calendar
         day: cell.day
-        text: new Date(cell.day).getDate() === 1 ? Qt.formatDate(new Date(cell.day), "d MMM") : new Date(cell.day).getDate()
+        label: new Date(cell.day).getDate() === 1 ? Qt.formatDate(new Date(cell.day), "d MMM") : new Date(cell.day).getDate()
         quiet: !cell.inMonth
       }
 

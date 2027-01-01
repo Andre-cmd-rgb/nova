@@ -46,7 +46,7 @@ Mark {
   }
 
   // The box to tick, which takes its own click and does not open the task.
-  Label {
+  Words {
     id: box
     visible: chip.isTask
     x: Style.space(4)
@@ -58,7 +58,7 @@ Mark {
     TapHandler { onTapped: chip.calendar.toggleTask(chip.item) }
   }
 
-  Label {
+  Words {
     id: words
     visible: !chip.joined
     anchors.verticalCenter: parent.verticalCenter
@@ -70,7 +70,7 @@ Mark {
     font.pixelSize: Style.font.caption
     font.strikeout: chip.item.done
   }
-  Label {
+  Words {
     id: tail
     visible: chip.note !== "" && chip.span === 1 && chip.width >= Style.space(130)
     anchors.verticalCenter: parent.verticalCenter

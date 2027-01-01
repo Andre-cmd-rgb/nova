@@ -52,7 +52,7 @@ Mark {
     y: Style.space(2)
     width: parent.width - x - Style.space(4)
 
-    Label {
+    Words {
       id: words
       width: parent.width
       text: box.title
@@ -64,7 +64,7 @@ Mark {
       maximumLineCount: Math.max(1, box.lines - 1)
     }
     // The whole time, or its start, or none: never a part of it.
-    Label {
+    Words {
       id: clock
       visible: box.lines > words.lineCount && short.advanceWidth <= width
       width: parent.width
@@ -74,7 +74,7 @@ Mark {
       lineHeight: box.lineHeight
       lineHeightMode: Text.FixedHeight
     }
-    Label {
+    Words {
       visible: box.item.location !== "" && clock.visible && box.lines > words.lineCount + 1
       width: parent.width
       text: box.item.location

@@ -628,7 +628,7 @@ Item {
         Drag.hotSpot: root.dragGrab
         readonly property color tint: root.dragOcc ? root.colorOf(root.dragOcc.item) : Commons.Color.accent
 
-        Label {
+        Words {
           x: Style.space(8)
           y: Style.space(3)
           width: parent.width - x - Style.space(4)
@@ -666,7 +666,7 @@ Item {
         Keys.onReturnPressed: root.answerScope("this")
         Keys.onEnterPressed: root.answerScope("this")
 
-        Label {
+        Words {
           width: parent.width
           text: scope.thisOnly ? "It repeats as another program set it, so only this time can move."
             : scope.deleting ? "Delete only this time, or every time it repeats?" : "Change only this time, or every time it repeats?"

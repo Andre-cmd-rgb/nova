@@ -6,18 +6,17 @@ import qs.Ui
 // A key of the Calculator: a digit faint, a function a little stronger, an
 // operator and = in the theme's accent. <flashed> is the keyboard pressing
 // it, shown as a press; <lit> a switch that is on (2nd).
-Pressable {
+Button {
   id: key
 
   required property string label
   required property string kind
   property string name: label
-  property bool lit: false
   property bool flashed: false
-  property real fontSize: Style.font.heading
 
   readonly property bool strong: kind === "operator" || kind === "equals"
 
+  fontSize: Style.font.heading
   edgeState: _ringed ? "focus" : ""
   tint: strong ? Commons.Color.background : Commons.Color.foreground
   color: strong ? Commons.Color.accent

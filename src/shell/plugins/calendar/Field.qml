@@ -16,7 +16,7 @@ Item {
   width: parent ? parent.width : 0
   height: (stacked ? words.height : 0) + flow.implicitHeight
 
-  Label {
+  Words {
     id: words
     width: field.stacked ? field.width : field.start - Style.space(8)
     height: field.stacked ? Style.space(20) : Math.min(flow.implicitHeight, Style.space(32))

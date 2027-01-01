@@ -21,7 +21,7 @@ Rectangle {
     onWheel: function (wheel) { wheel.accepted = true }
   }
 
-  Label {
+  Words {
     visible: results.found.length === 0
     anchors.horizontalCenter: parent.horizontalCenter
     y: Style.space(40)
@@ -61,14 +61,14 @@ Rectangle {
         width: parent.width - x - Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Style.space(2)
-        Label {
+        Words {
           id: title
           width: parent.width
           text: row.item.title || (row.item.kind === "task" ? "Task" : "Event")
           quiet: row.past
           font.strikeout: row.item.done
         }
-        Label {
+        Words {
           id: detail
           width: parent.width
           text: results.calendar.when(row.modelData) + (row.item.location ? " · " + row.item.location : "")

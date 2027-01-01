@@ -139,7 +139,7 @@ Sheet {
     }
   }
 
-  Label {
+  Words {
     visible: sheet.adding && sheet.type === "google"
     width: parent.width
     text: sheet.noGoogle ? "Google sign-in is not set up on this computer." : sheet.busy ? "Continue in the browser." : "Sign in with Google in the browser."
@@ -153,7 +153,7 @@ Sheet {
 
   // ---- what adding found, or an account already there
 
-  Label {
+  Words {
     visible: sheet.mode === "account" && text !== ""
     width: parent.width
     text: sheet.account ? [sheet.account.user, sheet.account.type === "caldav" ? sheet.account.url : ""].filter(function (s) { return s && s !== sheet.account.name }).join(" · ") : ""
@@ -161,7 +161,7 @@ Sheet {
     font.pixelSize: Style.font.bodySmall
     elide: Text.ElideMiddle
   }
-  Label {
+  Words {
     visible: sheet.mode === "account" && text !== ""
     width: parent.width
     text: sheet.account && sheet.store ? sheet.store.stateWords(sheet.account.id) : ""
@@ -189,7 +189,7 @@ Sheet {
     }
   }
 
-  Label {
+  Words {
     visible: text !== ""
     width: parent.width
     text: sheet.error || (!sheet.busy || sheet.type === "google" ? "" : sheet.type === "subscription" ? "Subscribing…" : "Signing in…")
@@ -197,7 +197,7 @@ Sheet {
     wrapMode: Text.Wrap
   }
 
-  Label {
+  Words {
     readonly property string unsent: sheet.confirming && sheet.store ? sheet.store.unsent(sheet.account.id) : ""
     visible: sheet.confirming
     width: parent.width

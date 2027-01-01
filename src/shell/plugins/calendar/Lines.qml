@@ -51,7 +51,7 @@ Column {
     name: more.text
     onClicked: lines.moreAsked()
 
-    Label {
+    Words {
       id: more
       x: Style.space(5)
       width: parent.width - x

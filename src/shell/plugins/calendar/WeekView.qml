@@ -88,7 +88,7 @@ Item {
         Column {
           anchors.centerIn: parent
           spacing: Style.space(2)
-          Label {
+          Words {
             anchors.horizontalCenter: parent.horizontalCenter
             text: view.calendar.weekdayName(dayHead.modelData)
             quiet: true
@@ -118,7 +118,7 @@ Item {
     // Over the hours: a drag here is for a day, not for a time.
     z: 2
 
-    Label {
+    Words {
       width: view.gutter - Style.space(6)
       y: Style.space(6)
       horizontalAlignment: Text.AlignRight
@@ -205,7 +205,7 @@ Item {
         width: grid.width
         height: view.hourHeight
 
-        Label {
+        Words {
           visible: index > 0
           width: view.gutter - Style.space(6)
           y: -height / 2
@@ -327,7 +327,7 @@ Item {
     color: Qt.alpha(tint, 0.24)
     border.width: Style.space(2)
     border.color: tint
-    Label {
+    Words {
       id: words
       x: Style.space(8)
       y: Style.space(3)

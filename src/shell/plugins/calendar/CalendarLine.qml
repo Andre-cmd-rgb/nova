@@ -33,7 +33,7 @@ Line {
     border.width: Style.space(2)
     border.color: line.hue
 
-    Label {
+    Words {
       anchors.centerIn: parent
       visible: line.entry.shown
       text: "󰄬"
@@ -42,7 +42,7 @@ Line {
     }
   }
 
-  Label {
+  Words {
     anchors.left: box.right
     anchors.leftMargin: Style.space(8)
     anchors.right: parent.right

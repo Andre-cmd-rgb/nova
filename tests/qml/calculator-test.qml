@@ -111,8 +111,8 @@ ShellRoot {
     const money = Calculator.command("100 usd to -eur")
     check(money.includes("upxrates 10000") && !money.includes("-nocurrencies") && money[money.length - 1] === "100 USD to EUR" && !Calculator.piped("100 usd to -eur")
       && Calculator.command("5 km to -miles").includes("-nocurrencies"), "only a sum about money has qalc know the currencies, and never ask about their rates")
-    const cash = ["€451.0385", "12.5 CHF", "−€3.2", "$1 234.567", "¥15 872.31", "₿1.23456E−5", "3.2 mi", "14"].map(Calculator.cash)
-    check(cash.join("|") === "€451.04|12.50 CHF|−€3.20|$1234.57|¥15872|₿0.0000123||", "amounts to the cent (" + cash.join("|") + ")")
+    const cash = ["€451.0385", "12.5 CHF", "CHF 83.1781", "−€3.2", "$1 234.567", "¥15 872.31", "₿1.23456E−5", "3.2 mi", "14"].map(Calculator.cash)
+    check(cash.join("|") === "€451.04|12.50 CHF|83.18 CHF|−€3.20|$1234.57|¥15872|₿0.0000123||", "amounts to the cent (" + cash.join("|") + ")")
     const trimmed = ["x ≈ 17.31370850", "x ≈ 2.000000000E19", "x = 1.50 mi", "x = 100.0", "x ≈ 3.106855961 mi"].map(printed => Calculator.answer(printed, "").label)
     check(trimmed.join("|") === "17.3137085|2E19|1.5 mi|100|3.106855961 mi" && Calculator.answer("8 = 0000 1000", "8 to bin").label === "0000 1000",
       "an answer read back for both drops the zeros a rounded number ends in, but a base's digits (" + trimmed.join("|") + ")")

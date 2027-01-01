@@ -44,7 +44,7 @@ fn recurrence_key(c: &Component) -> String {
         Some(p) => format!(
             "{}|{}",
             c.name,
-            zone::instant(p.value, p.param("TZID"), p.param("VALUE") == Some("DATE"))
+            zone::instant(p.value, p.param("TZID"))
         ),
         None => format!("{}|", c.name),
     }

@@ -82,7 +82,7 @@ Item {
             }
           }
 
-          Words { of: group.account }
+          State { of: group.account }
 
           Repeater {
             model: group.of.calendars.length
@@ -103,7 +103,7 @@ Item {
                   onClicked: side.calendar.editCalendar(row.entry)
                 }
               }
-              Words { of: row.entry }
+              State { of: row.entry }
             }
           }
         }
@@ -112,7 +112,7 @@ Item {
   }
 
   // What an account or a calendar has to say, when it has anything.
-  component Words: Label {
+  component State: Words {
     property var of: null
     readonly property var synced: of && side.store ? side.store.status[of.id] || null : null
     visible: text !== ""

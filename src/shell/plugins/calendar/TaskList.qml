@@ -28,7 +28,7 @@ DropArea {
     color: list.containsDrag && list.calendar.dragOcc && list.calendar.dragOcc.item.kind === "task" ? Style.hoverFill : "transparent"
   }
 
-  Label {
+  Words {
     id: heading
     x: Style.space(12)
     y: Style.space(12)
