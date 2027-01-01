@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Measures a whole Nova session: how fast it answers, what memory it holds,
+and how still it is when nobody is there. Three computers side by side on one
+runner (computer.py):
+
+  hands  is used: every window opened, 200 openings, the theme, new shells
+  quiet  is left alone at its desktop, on battery
+  night  is left alone locked, with its screen off
+
+Only `hands` keeps the processor busy. Of the other two, events are counted,
+which a busy processor does not change.
+
+  ci/perf/measure <folder> [<seconds left alone>]
+
+writes results.json and summary.md there, and fails when a number is over its
+limit (limits.py). Left alone for five minutes, if not told otherwise.
+"""
+import collections
+import json
+import pathlib
+import re
+import statistics
+import subprocess
+import sys
+import threading
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import report  # noqa: E402
+from computer import Computer  # noqa: E402
+from tracing import Trace  # noqa: E402
+
+OPENINGS = 200
+
+# What a person opens: how, and what Hyprland says once its first frame is there.
+PANEL = "^openlayer>>nova-keyboard-panel$"
+WINDOWS = {
+    "menu": ("super+space", "^openlayer>>nova-menu$"),
+    "apps": ("super+alt+space", "^openlayer>>nova-menu$"),
+    "system menu": ("super+escape", "^openlayer>>nova-menu$"),
+    "emoji": ("super+ctrl+e", "^openlayer>>nova-emojis$"),
+    "sound": ("super+ctrl+a", PANEL),
+    "bluetooth": ("super+ctrl+b", PANEL),
+    "network": ("super+ctrl+w", PANEL),
+    "power": ("super+ctrl+p", PANEL),
+    "display": ("super+ctrl+d", PANEL),
+    "weather": ("super+ctrl+alt+w", PANEL),
+    "calendar card": ("super+ctrl+alt+d", PANEL),
+    "settings": ("nova-settings", "^openwindow>>.*,Settings$"),
+}
+
+
+def opened(computer, name):
+    """Opens a window and closes it again; gives the milliseconds from the key to its first frame."""
+    how, event = WINDOWS[name]
+    if "+" in how:
+        since = computer.keyboard.press(how)
+    else:
+        since = computer.run(how)
+    took = computer.wait(event, since) - since
+    time.sleep(0.25)
+    closing = computer.keyboard.press("escape" if name != "settings" else "super+w")
+    computer.wait("^closewindow>>" if name == "settings" else event.replace("open", "close"), closing)
+    time.sleep(0.05)
+    return took * 1000
+
+
+def hands(computer, found, _):
+    computer.settle()
+    found["memory"] = {"start": computer.memory()}
+    first, again = {}, collections.defaultdict(list)
+    for name in WINDOWS:
+        first[name] = opened(computer, name)
+    time.sleep(3)
+    found["memory"]["opened"] = computer.memory()
+    for number in range(OPENINGS - len(WINDOWS)):
+        name = list(WINDOWS)[number % len(WINDOWS)]
+        again[name].append(opened(computer, name))
+    time.sleep(3)
+    found["memory"]["after"] = computer.memory()
+    found["open"] = {name: {"first": first[name], "again": statistics.median(again[name])} for name in WINDOWS}
+
+    found["theme"] = [computer.theme(theme) for theme in ("gruvbox", "catppuccin-latte", "tokyo-night")]
+
+    bars = []
+    for _ in range(5):
+        since = computer.run("nova-restart-shell")
+        drawn = computer.wait("^openlayer>>nova-bar$", since, 20)
+        bars.append((drawn - computer.shell_started()) * 1000)
+        time.sleep(1.5)
+    found["bar"] = bars
+
+
+def still(computer, found, seconds):
+    """What a computer does by itself for <seconds>."""
+    spent = computer.processor_time()
+    trace = Trace(computer)
+    trace.start()
+    buses = [computer.bus(bus) for bus in ("user", "system")]
+    time.sleep(seconds)
+    trace.stop()
+    messages = [message for bus in buses for message in bus()]
+    now = computer.processor_time()
+    who = computer.names()
+    wakes = collections.defaultdict(list)
+    for wake in trace.wakes:
+        wakes[who.get(wake.thread, ("gone", False)), wake.name, wake.by].append(wake.at)
+    found.update({
+        "seconds": trace.seconds,
+        "wakes": sorted(({"process": name, "nova": nova, "thread": thread, "by": by, "times": len(at),
+                          "every": statistics.median(b - a for a, b in zip(at, at[1:])) if len(at) > 2 else None}
+                         for ((name, nova), thread, by), at in wakes.items()), key=lambda row: -row["times"]),
+        "started": [{"at": start.at, "file": start.file, "by": start.by} for start in trace.starts],
+        "file events": {who.get(thread, ("gone", False))[0]: times for thread, times in trace.file_events.items()},
+        "messages": [{"bus": bus, "from": sender, "message": what, "times": times}
+                     for (bus, sender, what), times in collections.Counter(messages).most_common()],
+        "processor": {name: round(now[name] - spent.get(name, 0), 2) for name in now if now[name] - spent.get(name, 0) >= 0.01},
+    })
+
+
+def quiet(computer, found, seconds):
+    computer.user("nova-idle-lock 30")  # a lock falls due within the five minutes
+    computer.settle(20)
+    still(computer, found, seconds)
+
+
+def night(computer, found, seconds):
+    computer.settle()
+    computer.user("nova-system-lock")
+    time.sleep(65)  # the screen goes off a minute after the lock, on battery
+    still(computer, found, max(60, seconds - 60))
+
+
+def main(out, seconds=300):
+    out = pathlib.Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    found, failures, threads = {}, [], []
+
+    def work(what, computer):
+        try:
+            what(computer, found.setdefault(computer.name, {}), int(seconds))
+        except Exception as error:
+            failures.append(f"{computer.name}: {type(error).__name__}: {error}")
+            computer.save(out)
+
+    for what in (hands, quiet, night):
+        computer = Computer(what.__name__)
+        computer.start()
+        threads.append(threading.Thread(target=work, args=(what, computer)))
+        threads[-1].start()
+    for thread in threads:
+        thread.join()
+    (out / "results.json").write_text(json.dumps(found, indent=1))
+    over = [] if failures else report.write(found, out / "summary.md")
+    print((out / "summary.md").read_text() if not failures else json.dumps(found)[:20000])
+    for problem in failures + over:
+        print(f"::error::{problem}")
+    return bool(failures or over)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    sys.exit(main(*sys.argv[1:]))

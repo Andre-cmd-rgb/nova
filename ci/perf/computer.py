@@ -6,7 +6,9 @@ import fcntl
 import json
 import os
 import pathlib
+import pwd
 import re
+import shutil
 import socket
 import struct
 import subprocess
@@ -14,16 +16,10 @@ import threading
 import time
 
 here = pathlib.Path(__file__).resolve().parent
-USER = "sam"
-HOST = pathlib.Path("/proc/1/root")
+USER = pwd.getpwnam("sam")
 
-KEYS = {"super": 125, "ctrl": 29, "alt": 56, "shift": 42, "space": 57, "escape": 1, "enter": 28, "k": 37, "comma": 51,
-        "a": 30, "b": 48, "d": 32, "e": 18, "l": 38, "p": 25, "t": 20, "v": 47, "w": 17}
-
-
-def host(*command):
-    """Runs on the runner itself, whose kernel this is."""
-    return subprocess.run(["nsenter", "-t", "1", "-m", "-u", "-i", "-n", "--", *command], check=True, capture_output=True, text=True).stdout
+KEYS = {"super": 125, "ctrl": 29, "alt": 56, "shift": 42, "space": 57, "escape": 1, "enter": 28,
+        "a": 30, "b": 48, "d": 32, "e": 18, "p": 25, "w": 17}
 
 
 def display(name):
@@ -57,7 +53,7 @@ class Keyboard:
         fcntl.ioctl(self.file, 0x405C5503, struct.pack("4H80sI", 3, 1, 1, 1, f"{name} keyboard".encode(), 0))  # UI_DEV_SETUP
         fcntl.ioctl(self.file, 0x5501)  # UI_DEV_CREATE
         sysname = fcntl.ioctl(self.file, 0x8040552C, bytes(64)).rstrip(b"\0").decode()  # UI_GET_SYSNAME
-        time.sleep(0.5)
+        time.sleep(0.5)  # until the runner's udev knows it, which libinput asks
         self.node = "/dev/input/" + next(pathlib.Path(f"/sys/devices/virtual/input/{sysname}").glob("event*")).name
 
     def _send(self, key, down):
@@ -76,58 +72,87 @@ class Keyboard:
         return pressed
 
 
+def stat(pid):
+    """A process's parent, the seconds of processor it has had, and when it started."""
+    fields = pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    tick = os.sysconf("SC_CLK_TCK")
+    return int(fields[1]), (int(fields[11]) + int(fields[12])) / tick, int(fields[19]) / tick
+
+
 class Computer:
     def __init__(self, name):
         self.name = name
         self.run_dir = pathlib.Path(f"/perf/{name}/run")
-        self.cgroup = HOST / f"sys/fs/cgroup/perf-{name}"
+        self.cgroup = pathlib.Path(f"/proc/1/root/sys/fs/cgroup/perf-{name}")
         self.events = []  # (moment, event) from Hyprland
         self.heard = threading.Condition()
+        self.hypr = None
+
+    # Its start, and a hand in it
 
     def start(self):
         self.keyboard = Keyboard(self.name)
-        self.log = open(f"/tmp/perf-{self.name}.log", "w")
-        self.boot = subprocess.Popen([here / "boot", self.name, display(self.name), self.keyboard.node], stdout=self.log, stderr=self.log)
+        log = open(f"/tmp/perf-{self.name}.log", "w")
+        boot = subprocess.Popen([here / "boot", self.name, display(self.name), self.keyboard.node], stdout=log, stderr=log)
         self.started = time.monotonic()
         for _ in range(100):
-            children = pathlib.Path(f"/proc/{self.boot.pid}/task/{self.boot.pid}/children").read_text().split()
+            children = pathlib.Path(f"/proc/{boot.pid}/task/{boot.pid}/children").read_text().split()
             if children and "systemd" in os.readlink(f"/proc/{children[0]}/exe"):
                 self.first = children[0]
                 break
             time.sleep(0.1)
         else:
-            raise RuntimeError("systemd did not start:\n" + pathlib.Path(self.log.name).read_text())
+            raise RuntimeError("systemd did not start:\n" + pathlib.Path(log.name).read_text())
         threading.Thread(target=self._listen, daemon=True).start()
 
-    def root(self, *command, check=True, timeout=60):
-        done = subprocess.run(["nsenter", "-t", self.first, "-m", "-u", "-i", "-n", "-p", "-C", "--", *command],
-                              capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    def _enter(self, *command):
+        return ["nsenter", "-t", self.first, "-m", "-u", "-i", "-n", "-p", "-C", "--", *command]
+
+    def _as_user(self, command):
+        bus = f"/run/user/{USER.pw_uid}"
+        session = [f"HYPRLAND_INSTANCE_SIGNATURE={self.hypr.name}"] if self.hypr else []
+        return self._enter("runuser", "-u", USER.pw_name, "--", "env", "-C", USER.pw_dir, "-i", f"HOME={USER.pw_dir}", "LANG=C.UTF-8",
+                           "NOVA_PATH=/usr/share/nova", "PATH=/usr/lib/nova/bin:/usr/bin", f"XDG_RUNTIME_DIR={bus}",
+                           f"DBUS_SESSION_BUS_ADDRESS=unix:path={bus}/bus", "WAYLAND_DISPLAY=wayland-1", *session, "sh", "-c", command)
+
+    def _ask(self, command, check=True):
+        done = subprocess.run(command, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
         if check and done.returncode:
-            raise RuntimeError(f"{' '.join(command)}: {done.returncode}\n{done.stdout}{done.stderr}")
+            raise RuntimeError(f"{command[-1]}: {done.returncode}\n{done.stdout}{done.stderr}")
         return done.stdout
 
-    def user(self, command, **options):
-        """A shell command as the person logged in, with the session's environment."""
-        found = self.root("runuser", "-u", USER, "--", "env", f"XDG_RUNTIME_DIR=/run/user/{self.uid}", "systemctl", "--user", "show-environment")
-        words = [line for line in found.splitlines() if re.match(r"\w+=[^$]", line)]
-        return self.root("runuser", "-u", USER, "--", "env", *words, "sh", "-c", command, **options)
+    def root(self, *command, **options):
+        return self._ask(self._enter(*command), **options)
 
-    @property
-    def uid(self):
-        import pwd
-        return pwd.getpwnam(USER).pw_uid
+    def user(self, command, **options):
+        """A shell command as the person logged in."""
+        return self._ask(self._as_user(command), **options)
+
+    def run(self, command):
+        """Starts a command as a key of Hyprland's would, and gives the moment."""
+        link = socket.socket(socket.AF_UNIX)
+        link.connect(str(self.hypr / ".socket.sock"))
+        moment = time.monotonic()
+        link.sendall(f"/dispatch hl.dsp.exec_cmd({json.dumps(command)})".encode())
+        answer = link.recv(1000).decode()
+        if answer != "ok":
+            raise RuntimeError(f"{command}: {answer}")
+        return moment
+
+    # What Hyprland says
 
     def _listen(self):
         """Hyprland's events, each with the moment it came."""
+        link = socket.socket(socket.AF_UNIX)
         while True:
-            found = list(self.run_dir.glob(f"user/{self.uid}/hypr/*/.socket2.sock"))
-            if found:
+            for file in self.run_dir.glob(f"user/{USER.pw_uid}/hypr/*/.socket2.sock"):
                 try:
-                    link = socket.socket(socket.AF_UNIX)
-                    link.connect(str(found[0]))
-                    break
+                    link.connect(str(file))
+                    self.hypr = file.parent
                 except OSError:
-                    pass
+                    continue
+            if self.hypr:
+                break
             time.sleep(0.005)
         kept = b""
         while part := link.recv(1 << 16):
@@ -145,17 +170,140 @@ class Computer:
                 for moment, text in self.events:
                     if moment >= since and re.search(event, text):
                         return moment
-                if not self.heard.wait(end - time.monotonic()):
-                    raise TimeoutError(f"{self.name}: no {event} within {timeout} s")
+                if not self.heard.wait(max(0, end - time.monotonic())):
+                    raise TimeoutError(f"no {event} within {timeout} s")
+
+    def settle(self, seconds=8):
+        """Until the session is up and has gone still."""
+        self.wait("^openlayer>>nova-bar$", timeout=40)
+        time.sleep(seconds)
+
+    # Its processes
 
     def processes(self):
-        """Every process of this computer, by its number out here: (pid, command line, unit)."""
-        found = []
+        """Its processes: {pid out here: (name, whether Nova's)}. Nova's are its own programs and
+        scripts, the shell, and what any of them started and still has below it."""
+        found = {}
         for file in self.cgroup.glob("**/cgroup.procs"):
-            for pid in file.read_text().split():
+            for pid in map(int, file.read_text().split()):
                 try:
-                    line = pathlib.Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace").strip()
+                    words = pathlib.Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0")
+                    found[pid] = (self._name(words), stat(pid)[0])
                 except OSError:
                     continue
-                found.append((int(pid), line, file.parent.name))
-        return sorted(found)
+
+        def nova(pid):
+            name, parent = found[pid]
+            return name.startswith("nova") or name == "shell" or (parent in found and nova(parent))
+
+        return {pid: (name, nova(pid)) for pid, (name, _) in found.items()}
+
+    @staticmethod
+    def _name(words):
+        if os.path.basename(words[0]) in ("bash", "sh", "python3") and len(words) > 1 and words[1].startswith("/"):
+            words = words[1:]
+        if os.path.basename(words[0]) in ("quickshell", "qs") and "/usr/share/nova/shell" in words:
+            return "shell"
+        return os.path.basename(words[0].split(" ")[0]) or "gone"
+
+    def names(self):
+        """Its threads' processes: {thread: (name, whether Nova's)}."""
+        found = {}
+        for pid, whose in self.processes().items():
+            for thread in pathlib.Path(f"/proc/{pid}/task").glob("*"):
+                found[int(thread.name)] = whose
+        return found
+
+    def shell(self):
+        return next(pid for pid, (name, _) in self.processes().items() if name == "shell")
+
+    def shell_started(self):
+        """The moment the shell's process was made, as time.monotonic() counts."""
+        return stat(self.shell())[2] - time.clock_gettime(time.CLOCK_BOOTTIME) + time.monotonic()
+
+    def processor_time(self):
+        spent = {}
+        for pid, (name, _) in self.processes().items():
+            spent[name] = spent.get(name, 0) + stat(pid)[1]
+        return spent
+
+    def memory(self):
+        """Each of the session's processes' share of memory in MB (PSS). Of the shell's, what only
+        drawing on the processor takes is counted apart: a computer with a GPU has none of it."""
+        found = []
+        for pid, (name, nova) in self.processes().items():
+            try:
+                text = pathlib.Path(f"/proc/{pid}/smaps").read_text()
+            except OSError:
+                continue
+            total = drawing = 0
+            file = ""
+            for line in text.splitlines():
+                if line.startswith("Pss:"):
+                    share = int(line.split()[1])
+                    total += share
+                    if re.search(r"libLLVM|libgallium|swrast|memfd:|/dev/dri|/dmabuf", file):
+                        drawing += share
+                elif re.match(r"[0-9a-f]+-[0-9a-f]+ ", line):
+                    file = line.split(maxsplit=5)[5] if len(line.split(maxsplit=5)) > 5 else ""
+            if total:
+                found.append({"process": name, "nova": nova, "mb": round((total - drawing) / 1024, 1), "drawing": round(drawing / 1024, 1)})
+        return sorted(found, key=lambda row: -row["mb"])
+
+    # Its buses
+
+    def bus(self, which):
+        """Listens to a bus until the function it gives is called, which gives each message as
+        (bus, sender's process, what)."""
+        command = f"busctl --{which} --json=short"
+        enter = self._as_user if which == "user" else lambda command: self._enter("sh", "-c", command)
+        out = open(f"/tmp/perf-{self.name}-{which}", "w+")
+        listener = subprocess.Popen(enter(f"exec {command} monitor"), stdout=out, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        senders = {}
+
+        def who():
+            for row in json.loads(self._ask(enter(f"{command} list"))):
+                senders[row["name"]] = row.get("process") or "gone"
+
+        who()
+
+        def stop():
+            who()
+            listener.terminate()
+            out.seek(0)
+            found = []
+            for line in out:
+                try:
+                    message = json.loads(line)
+                except ValueError:
+                    continue
+                what = message.get("member") or message.get("type")
+                found.append((which, senders.get(message.get("sender"), message.get("sender")), f"{message.get('interface', '')}.{what}"))
+            return found
+
+        return stop
+
+    # What a person does
+
+    def theme(self, name):
+        """Seconds from the ask until the theme is on, and until every process it started is done."""
+        before = set(self.processes())
+        since = time.monotonic()
+        self.user(f"nova theme set {name}")
+        on = time.monotonic() - since
+        while set(self.processes()) - before and time.monotonic() - since < 20:
+            time.sleep(0.02)
+        return {"theme": name, "on": on, "done": time.monotonic() - since}
+
+    def shot(self, file):
+        self.user("grim /tmp/shot.png", check=False)
+        shutil.copy(f"/perf/{self.name}/changes/tmp/shot.png", file)
+
+    def save(self, out):
+        """What a failure leaves to look at."""
+        (out / f"{self.name}-journal.txt").write_text(self.root("journalctl", "--no-pager", "-o", "short-monotonic", check=False))
+        (out / f"{self.name}-events.txt").write_text("".join(f"{moment - self.started:.3f} {event}\n" for moment, event in self.events))
+        try:
+            self.shot(out / f"{self.name}.png")
+        except OSError:
+            pass
