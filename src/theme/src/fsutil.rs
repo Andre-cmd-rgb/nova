@@ -55,12 +55,16 @@ pub fn remove_if_present(path: &Path) -> io::Result<()> {
 }
 
 /// Copies what is in `src` into `dst`, over what is there. A link to a file
-/// (a dotfile manager's) is copied as that file; what leads nowhere is not.
+/// (a dotfile manager's) is copied as that file; what leads nowhere is not,
+/// nor what is hidden (the history of a theme that is a git clone).
 pub fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
     fs::create_dir_all(dst).context(dst.display())?;
     for entry in fs::read_dir(src).context(src.display())? {
         let entry = entry.context(src.display())?;
         let (from, to) = (entry.path(), dst.join(entry.file_name()));
+        if hidden(&from) {
+            continue;
+        }
         if entry.file_type().is_ok_and(|t| t.is_dir()) {
             copy_tree(&from, &to)?;
         } else if from.is_file() {
@@ -71,6 +75,11 @@ pub fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+pub fn hidden(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default();
+    name.as_encoded_bytes().starts_with(b".")
 }
 
 /// The pictures in `dir` by name, none for a folder that is not there. One

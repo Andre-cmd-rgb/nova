@@ -444,6 +444,8 @@ fn the_users_theme_files_win_over_novas_and_may_be_links() {
     symlink(&colors, mine.join("colors.toml")).unwrap();
     symlink(&sunset, mine.join("backgrounds/sunset.png")).unwrap();
     symlink("/nonexistent/photo.png", mine.join("backgrounds/gone.png")).unwrap();
+    // And its history, which is no part of the theme.
+    s.file("home/.config/nova/themes/white/.git/HEAD", "main\n");
     s.file("home/.config/nova/templates/foot.ini.tpl", "{{ accent }}\n");
 
     s.ok(&["set", "white"]);
@@ -452,6 +454,7 @@ fn the_users_theme_files_win_over_novas_and_may_be_links() {
         fs::read_to_string(s.theme("foot.ini")).unwrap(),
         "#ff8080\n"
     );
+    assert!(!s.theme(".git").exists());
     let listed = s.ok(&["bg", "list"]);
     assert!(listed.contains("/current/theme/backgrounds/sunset.png\n"));
     assert!(!listed.contains("gone.png"));

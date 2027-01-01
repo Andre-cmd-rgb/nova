@@ -306,12 +306,13 @@ fn made_from(paths: &Paths, name: &str) -> String {
     lines
 }
 
-/// Every file under `dir`, in order of name.
+/// Every file under `dir` that is not hidden, in order of name.
 fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
     let mut entries: Vec<PathBuf> = fs::read_dir(dir)
         .into_iter()
         .flatten()
         .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|path| !fsutil::hidden(path))
         .collect();
     entries.sort();
     for path in entries {
