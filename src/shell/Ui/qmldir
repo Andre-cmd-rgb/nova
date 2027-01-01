@@ -4,7 +4,6 @@ module qs.Ui
 AnimationClock AnimationClock.qml
 BarButton BarButton.qml
 BarIcon BarIcon.qml
-BarPopup BarPopup.qml
 BarWidget BarWidget.qml
 BarWidgetService BarWidgetService.qml
 BorderSurface BorderSurface.qml

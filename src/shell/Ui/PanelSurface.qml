@@ -24,6 +24,7 @@ PanelWindow {
   property real wantHeight: 0
   property real tallest: 0
 
+  property alias padding: card.padding
   default property alias content: card.content
 
   readonly property QtObject bar: host ? host.bar : null
