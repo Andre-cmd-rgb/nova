@@ -219,6 +219,13 @@ transaction_alone() { # command in front...
   [ ! -e "$SCRATCH/keys" ]
 }
 
+@test "what runs pacman as root lets its hooks find CachyOS's mkinitcpio, which writes the boot menu" {
+  cd "$REPO_ROOT"
+  for program in install.sh src/cli/bin/nova-remove src/apps/bin/nova-apps-apply src/update/nova-update-system; do
+    grep -q 'export PATH=[^ ]*/usr/local/bin:[^ ]*/usr/bin' "$program" || { echo "$program"; false; }
+  done
+}
+
 @test "the boot menu is on the disk while packages go on, and all of it before it is done" {
   stub stat 'if [[ $* == "-f -c %T /boot" ]]; then echo msdos; elif [[ $1 == -f ]]; then echo btrfs; else exec /usr/bin/stat "$@"; fi'
   stub sync 'echo "sync $*" >>"$CALLS"'

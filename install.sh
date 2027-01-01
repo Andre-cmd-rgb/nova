@@ -220,7 +220,8 @@ main() {
 # --- As root --------------------------------------------------------------
 
 as_root() {
-  export PATH=/usr/bin LC_ALL=C
+  # CachyOS's own mkinitcpio is in /usr/local, and only that one writes the boot menu.
+  export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin LC_ALL=C
   set -euo pipefail
   umask 022
   cd /

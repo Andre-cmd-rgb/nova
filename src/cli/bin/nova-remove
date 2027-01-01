@@ -11,7 +11,7 @@
 #
 # --purge also deletes what you made with Nova, its settings and calendars.
 
-((EUID != 0)) || export PATH=/usr/bin
+((EUID != 0)) || export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin # CachyOS's mkinitcpio is in /usr/local
 set -euo pipefail
 
 bin=/usr/lib/nova/bin
