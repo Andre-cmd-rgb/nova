@@ -26,7 +26,13 @@ ShellRoot {
       width: 200
       TextField { id: line; width: 200; placeholderText: "Name" }
       Calendar.NotesField { id: notes; width: 200; placeholderText: "Notes" }
-      Menu.SearchHeader { id: header; width: 200; look: Menu.MenuLook {}; title: "Search"; hyprland: null }
+      Menu.SearchHeader {
+        id: header
+        width: 200
+        look: Menu.MenuLook {}
+        title: "Search"
+        hyprland: null
+      }
     }
   }
 
