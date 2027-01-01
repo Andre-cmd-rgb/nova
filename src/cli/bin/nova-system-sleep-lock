@@ -64,6 +64,11 @@ dark=0 restarted=false
 why="the shell did not answer in time"
 while :; do
   read -r secure asked < <(ask status | jq -r '"\(.secure == true) \(.requested == true)"' 2>/dev/null) || true
+  # Another locker can have taken the lock over and opened it, which the shell
+  # finds as it is asked again.
+  if [[ ${secure:-} == true && $(timeout --kill-after=0.1s 0.5s hyprctl locked 2>/dev/null) == false ]]; then
+    secure=false asked=false
+  fi
   if [[ ${secure:-} == true ]]; then
     if [[ $mode == --resumed ]]; then
       rm -f -- "$late"

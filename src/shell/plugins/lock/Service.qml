@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.Pam
 import Quickshell.Services.UPower
@@ -41,7 +42,10 @@ Item {
   // ---------------------------------------------------------------- locking
 
   function lock() {
-    if (locked && !leaving) return true
+    if (locked && !leaving) {
+      doubt(true)
+      return true
+    }
     if (locked) {
       // Asked for again while the last one fades out.
       leaving = false
@@ -164,6 +168,37 @@ Item {
     if (!locked || session.locked) return
     known = false
     end("lost")
+  }
+
+  // Another locker (hyprlock, swaylock) can take the lock over and open it, and
+  // neither it nor Hyprland says so here: Hyprland is asked as a window takes
+  // the focus, which none can under a lock, and as the lock is asked for again.
+  function doubt(wanted) {
+    if (!secure || leaving) return
+    other.wanted = other.wanted || wanted
+    other.running = true
+  }
+
+  Connections {
+    target: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? Hyprland : null
+    enabled: service.secure
+    function onRawEvent(event) { if (event.name === "activewindow") service.doubt(false) }
+  }
+
+  Process {
+    id: other
+    property bool wanted: false
+    command: ["hyprctl", "locked"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        const again = other.wanted
+        other.wanted = false
+        if (text.trim() !== "false" || !service.secure || service.leaving) return
+        session.locked = false
+        service.end("opened-by-another")
+        if (again) service.lock()
+      }
+    }
   }
 
   function heard(answer) {

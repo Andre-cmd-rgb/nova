@@ -95,8 +95,37 @@ ShellRoot {
       check(service.lock() && !service.leaving, "asked for again while it opens, it stays")
       waiter.stays(() => service.secure && service.locked, "and is not let go", () => {
         service.unlock()
-        waiter.when(() => service.sessionOpen, "it opens", finish)
+        waiter.when(() => service.sessionOpen, "it opens", another)
       })
+    })
+  }
+
+  // hyprlock or swaylock takes the lock over and is opened, and Hyprland tells
+  // the shell of neither.
+  function another() {
+    service.lock()
+    waiter.when(() => service.secure, "the lock is secure", () => {
+      service.doubt(false)
+      waiter.stays(() => service.secure && service.locked, "Hyprland asked, a lock that holds stays", () => {
+        sh.run("echo false >\"$HOME/locked\"", () => {
+          service.doubt(false)
+          waiter.when(() => service.sessionOpen, "one that another locker opened is over here too", () => {
+            check(!service.secure, "and nothing takes the session for a locked one")
+            service.lock()
+            waiter.when(() => service.secure, "the lock is secure", lockedAgain)
+          })
+        })
+      })
+    })
+  }
+
+  function lockedAgain() {
+    let lost = false
+    service.secureChanged.connect(() => { if (!service.secure) lost = true })
+    service.lock()
+    waiter.when(() => lost && service.secure && service.locked, "and a lock asked for then is a new one", () => {
+      service.unlock()
+      waiter.when(() => service.sessionOpen, "it opens", finish)
     })
   }
 }

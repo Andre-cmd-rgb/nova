@@ -54,6 +54,13 @@ asked() { grep -c '^nova-shell lock now' "$CALLS" || true; }
   fails grep -q nova-brightness-display "$CALLS"
 }
 
+@test "a lock another locker took over and opened is not taken for one" {
+  stub hyprctl '[[ $1 != locked ]] || { grep -q "lock now" "$CALLS" && echo true || echo false; }'
+  run "$lock" 3
+  [ "$status" -eq 0 ]
+  [ "$(asked)" -eq 1 ]
+}
+
 @test "a shell that is starting again is asked until it answers" {
   stub nova-shell 'echo x >>"$POLLS"
     (($(wc -l <"$POLLS") > 6)) || exit 1
