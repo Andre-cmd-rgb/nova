@@ -257,8 +257,9 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable" })' ]
   local row when checked
   row=$(sed -n 's/^ *"toggle.mirror": \(.*\),$/\1/p' "$REPO_ROOT/data/defaults/menu.jsonc")
   when=$(jq -r .when <<<"$row") checked=$(jq -r .checked <<<"$row")
-  stub nova-hw-laptop
   displays "$(display eDP-1 2 on)"
+  fails bash -c "$when"
+  displays "$(display DP-1 1 on)" "$(display DP-2 1 on)"
   fails bash -c "$when"
   displays "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
   bash -c "$when"
