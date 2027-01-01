@@ -39,8 +39,9 @@ read them in `Component.onCompleted`:
 | `property Item overlayParent: null` | the `parent` of a `SettingsSheet`, which goes over the whole window |
 | `width` | |
 
-A view that starts a Bluetooth scan has `signal discoveryStarted()`; Settings
-stops the scan once the page is gone.
+Of a view's signals Settings hears three: `discoveryStarted()`, and the
+Bluetooth scan stops once the page is gone; `finished()`, and the page is read
+again; `checking()`, and the page's `FirmwareView` looks for updates too.
 
 It is made of `Section`, with a `title` in capitals, holding `Line`, `Toggle`
 and `Block` rows; a note or an adding button is the section's `footer`.

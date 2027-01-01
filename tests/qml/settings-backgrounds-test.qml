@@ -31,7 +31,7 @@ ShellRoot {
   // wordmark of the one in use, and the user's picture.
   function list(theme) {
     const line = (path, whose, file) => [path, "", whose, file].join("\t") + "\n"
-    const three = name => ["", "+wave", "+depth"].map(design => line("/n/" + name + design + ".jpg", "nova", "/n/" + name + design + ".jpg")).join("")
+    const three = name => ["", "+folds", "+rings"].map(design => line("/n/" + name + design + ".jpg", "nova", "/n/" + name + design + ".jpg")).join("")
     return themes.map(three).join("") + line("/s/" + theme + "/backgrounds/nova.svg", "nova", "/r/" + theme + "/nova.svg")
       + line("/p/sea.jpg", "user", "/p/sea.jpg")
   }
@@ -103,7 +103,7 @@ ShellRoot {
   }
 
   function laidOut() {
-    same(files("ours"), ["/n/nord.jpg", "/n/nord+wave.jpg", "/n/nord+depth.jpg", "/r/nord/nova.svg"], "first the theme's own")
+    same(files("ours"), ["/n/nord.jpg", "/n/nord+folds.jpg", "/n/nord+rings.jpg", "/r/nord/nova.svg"], "first the theme's own")
     same(grid("novas") === undefined, true, "not all of Nova's")
     for (const [width, six, four] of [[423, 3, 4], [563, 6, 4], [720, 6, 4], [1400, 6, 4]]) {
       view.width = width
@@ -127,7 +127,7 @@ ShellRoot {
     same(ran, ["nova-theme set miasma", "nova-theme bg set /p/sea.jpg"], "Return and a click choose one; the one in use sets nothing")
     same(ringed(), ["Nord", "nord.jpg"], "and a click takes the keys' ring away")
     button("Show All of Nova's").clicked()
-    same([files("novas").length, files("novas").slice(0, 4)], [36, ["/n/adaptive.jpg", "/n/adaptive+wave.jpg", "/n/adaptive+depth.jpg", "/n/catppuccin.jpg"]],
+    same([files("novas").length, files("novas").slice(0, 4)], [36, ["/n/adaptive.jpg", "/n/adaptive+folds.jpg", "/n/adaptive+rings.jpg", "/n/catppuccin.jpg"]],
       "all of Nova's when asked for, each theme's together")
     button("Show Fewer").clicked()
     listed.setText(list("white"))

@@ -3,7 +3,6 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Asked.js" as Asked
-import "OldViews.js" as OldViews
 
 // A page of Settings: its title, what of it could not be read, and its views
 // one under another (pages.json), made once what they show is known. What a
@@ -71,7 +70,7 @@ Column {
       const made = Qt.createComponent(Qt.resolvedUrl(name + ".qml"))
       view = made.status === Component.Ready ? made.createObject(page) : null
       if (!view) throw new Error(made.errorString())
-      const section = view.section || OldViews.sectionOf(name) || names[0] || ""
+      const section = view.section || names[0] || ""
       const run = (argv, changes) => page.run(argv, Asked.under(section, changes))
       give(view, "width", () => page.inner)
       give(view, "shell", () => page.shell)
@@ -83,7 +82,10 @@ Column {
       }
       if ("run" in view && typeof view.run !== "function") view.run = run
       if ("reread" in view && typeof view.reread !== "function") view.reread = page.settings.load
-      OldViews.adopt(name, view, page, run)
+      give(view, "monitor", () => page.section("has").firmware === true)
+      view.finished?.connect(() => page.settings.load())
+      view.checking?.connect(() => page.viewOf("FirmwareView")?.check())
+      view.discoveryStarted?.connect(() => page.discoveryStarted())
       return view
     } catch (error) {
       if (view) view.destroy()

@@ -27,7 +27,7 @@ Column {
 
   spacing: Style.space(22)
 
-  // Nova's are named <theme>.jpg, <theme>+wave.jpg and so on.
+  // Nova's are named <theme>.jpg, <theme>+folds.jpg and so on.
   function drawnFor(one) {
     return fileName(one).replace(/\.[^.]*$/, "").split("+")[0]
   }
