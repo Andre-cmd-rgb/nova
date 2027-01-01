@@ -284,8 +284,8 @@ Item {
   Timer {
     id: lingering
     onTriggered: {
-      root.leaving = false
       root.ask = null
+      root.leaving = false
     }
   }
 
@@ -312,7 +312,9 @@ Item {
       color: "transparent"
       WlrLayershell.namespace: root.windowName + (root.unseen ? "-unseen" : "")
       WlrLayershell.layer: WlrLayer.Overlay
-      WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+      // None as it fades: a window that opens meanwhile, as of the app just
+      // allowed, would come up without them.
+      WlrLayershell.keyboardFocus: root.leaving && root.wrong === "" ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
       exclusionMode: ExclusionMode.Ignore
 
       readonly property alias keys: keys

@@ -2,6 +2,7 @@
 import QtQuick
 import QtTest
 import Quickshell
+import Quickshell.Wayland
 import "lib"
 import "plugins/prompts" as Prompts
 import "plugins/prompts/PromptsModel.js" as Model
@@ -205,7 +206,9 @@ ShellRoot {
       check(card.toggleStates[0] === true && heard.length === 0, "Tab reaches the switch, and Space turns it")
       press(Qt.Key_Tab, Qt.Key_Tab, Qt.Key_Return)
       check(heard.length === 1 && heard[0] === "", "Return gives what is picked")
+      check(surface.WlrLayershell.keyboardFocus === WlrKeyboardFocus.Exclusive, "the card has the keys while it is up")
       card.leave()
+      check(surface.WlrLayershell.keyboardFocus === WlrKeyboardFocus.None, "and none as it fades: an app it let open may have them")
       waiter.when(() => card.surface === null, "the card goes", () => {
         check(card.ask === null, "the card goes, and nothing of the question stays")
         cancelledAfterWrong()
