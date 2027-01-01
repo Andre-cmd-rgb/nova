@@ -22,6 +22,7 @@ def stage(vm, *more):
         put(vm, f"call/{name}", (HERE / name).read_text())
     put(vm, "call/clock.sh", "exec foot -T Timetable -a timetable sh -c 'while :; do printf \"\\r%s\" \"$(date +%T.%N)\"; sleep 0.1; done'\n")
     put(vm, ".config/chromium-flags.conf", "--disable-gpu\n--no-first-run\n--enable-logging=stderr\n")
+    vm.run("""mkdir -p /etc/firefox/policies && echo '{"policies":{"SkipTermsOfUse":true,"OverrideFirstRunPage":"","DontCheckDefaultBrowser":true}}' >/etc/firefox/policies/policies.json""")
     for name in ("Recorder", "Meeting"):
         put(vm, f".local/share/applications/com.example.{name}.desktop", f"[Desktop Entry]\nType=Application\nName={name}\nExec=true\nIcon=camera-web\n")
     vm.run(f"chown -R {USER}:{USER} {HOME}")
@@ -343,7 +344,7 @@ def present(vm, pick, name):
     if vm.browser == "firefox" and vm.find("Allow", beside="Block"):
         vm.key("alt+a", 2)
         vm.shot(f"{name}: after that")
-    if vm.browser != "firefox" and not vm.find("Choose what"):
+    if vm.browser != "firefox" and not vm.find(f"{vm.browser} will see"):
         vm.click_on("Entire Screen" if pick == "screen" else "Window")
         time.sleep(2)
         vm.shot(f"{name}: in the browser's own")
@@ -382,7 +383,8 @@ def call(browser):
         vm.browser = browser
         begin(vm, *(["chromium"] if browser == "chromium" else []))
         try:
-            vm.me(f"nova-launch -- {browser}.desktop http://localhost:8000/", check=False)
+            # It stays while the browser does.
+            vm.me(f"setsid -f nova-launch -- {browser}.desktop http://localhost:8000/ >/dev/null 2>&1", check=False)
             opened(vm, "Call with Mira", 60)
             time.sleep(3)
             for step in (in_call, present_screen, present_window):
