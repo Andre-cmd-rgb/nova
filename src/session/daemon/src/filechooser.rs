@@ -63,12 +63,16 @@ const LONGEST: u64 = 4 << 20;
 const PATIENCE: Duration = Duration::from_secs(3);
 /// The apps whose last folder is remembered.
 const REMEMBERED: usize = 50;
-/// The most characters of an app's words, and of an id or a glob, that the
-/// window is given: one title of 32 MiB held the shell up for 14 s.
+/// The most characters of an app's words, and of an id, that the window is
+/// given: one title of 32 MiB held the shell up for 14 s.
 const STRING: usize = 256;
 /// The most patterns read of one filter, and the most globs kept of them.
 const RULES: usize = 256;
 const GLOBS: usize = 512;
+/// The most characters of a glob, and the most wildcards: each can have every
+/// name in a folder matched from each of its letters on, all over again.
+const GLOB: usize = 32;
+const WILDCARDS: usize = 3;
 /// The most filters, choices and options of a pick.
 const LIMIT: usize = 64;
 /// The most names SaveFiles saves at once: as many as the window lists, so
@@ -367,6 +371,12 @@ fn fits(text: &str) -> bool {
     text.char_indices().nth(STRING).is_none()
 }
 
+/// Whether a folder's names are matched against <glob> in no time.
+fn cheap(glob: &str) -> bool {
+    let wild = |c: &char| matches!(c, '*' | '?');
+    glob.chars().count() <= GLOB && glob.chars().filter(wild).count() <= WILDCARDS
+}
+
 /// A label without GTK's mnemonic underscores.
 pub fn unmnemonic(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -409,7 +419,7 @@ fn filter(value: &Value, mime: &dyn Fn() -> Rc<Mime>) -> Option<Filter> {
             _ => continue,
         };
         for glob in found {
-            if globs.len() < GLOBS && fits(&glob) && !globs.contains(&glob) {
+            if globs.len() < GLOBS && cheap(&glob) && !globs.contains(&glob) {
                 globs.push(glob);
             }
         }
@@ -1951,6 +1961,7 @@ mod tests {
                     "filters",
                     filters_value(vec![
                         filter_value(&big, vec![rule(0, "*.txt"), rule(0, &big)]),
+                        filter_value("Slow", vec![rule(0, "*a*a*a*b"), rule(0, "*.so.?*")]),
                         filter_value("Many", many),
                     ]),
                 ),
@@ -1965,7 +1976,8 @@ mod tests {
         );
         assert!(p.accept.chars().count() == STRING && p.accept.ends_with('…'));
         assert_eq!(p.filters[0].globs, ["*.txt"]);
-        assert_eq!(p.filters[1].globs.len(), RULES);
+        assert_eq!(p.filters[1].globs, ["*.so.?*"]);
+        assert_eq!(p.filters[2].globs.len(), RULES);
         assert_eq!((p.choices.len(), p.choices[0].options.len()), (1, 1));
         assert!(p.line().len() < 64 << 10);
     }
