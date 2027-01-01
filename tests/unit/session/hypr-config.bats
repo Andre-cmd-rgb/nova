@@ -120,7 +120,7 @@ hypr() { # lua
     out:write(#nova.shortcuts, ' ', STARTS or 0, '\\n')
     out:close()"
   write_file "$MINE/looknfeel.lua" "io.open('$SCRATCH/looknfeel', 'w'):close()"
-  for file in autostart behavior cursor displays env input keyboard look rules keys/{apps,capture,clipboard,desktop,media,windows}; do
+  for file in autostart behavior cursor displays env input keyboard login look rules keys/{apps,capture,clipboard,desktop,media,windows}; do
     for what in 'hl.no_longer_there({})' 'hl.config({ general = { no_longer_there = 1 } })'; do
       rm -rf "$NOVA_PATH/default/hypr" "$SCRATCH"/{last,looknfeel}
       cp -r "$SCRATCH/hypr" "$NOVA_PATH/default/hypr"
@@ -131,9 +131,9 @@ hypr() { # lua
       [[ $status -ne 0 && $output == *"$file.lua"*no_longer_there* ]] || { echo "$file: $output"; false; }
       [ -e "$SCRATCH/looknfeel" ] || { echo "$file, $what: your files are not read"; false; }
       read -r shortcuts starts <"$SCRATCH/last" || { echo "$file, $what: the switches are not read"; false; }
-      # The other files' keys, and what the session starts: one in autostart, one in displays.
+      # The other files' keys, and what the session starts: one each in autostart, displays and login.
       ((shortcuts > 80)) || { echo "$file, $what: $shortcuts shortcuts"; false; }
-      [[ $starts -eq 2 || $file == @(autostart|displays) ]] || { echo "$file, $what: the shell does not start"; false; }
+      [[ $starts -eq 3 || $file == @(autostart|displays|login) ]] || { echo "$file, $what: the shell does not start"; false; }
     done
   done
 }
@@ -858,6 +858,50 @@ session_start() { # display...
   [ "$status" -eq 0 ]
   [[ $output != *"env J2D_UISCALE"* ]]
   [[ $output == *"exec nova-launch-shell"* ]]
+}
+
+# From the login screen to the shell's first frame (login.lua).
+@test "before the shell is there the screen has the picture's colour, else the theme's" {
+  ground() { hypr 'require("default.hypr.login")' | sed -n 's/^config {misc={background_color=\(.*\)}}$/\1/p'; }
+  [ "$(ground)" = 'rgb(000000)' ]
+  write_file "$(dirname "$THEME")/colors.toml" $'accent = "#89b4fa"\nbackground = "#1e1e2e"\n'
+  [ "$(ground)" = 'rgb(1e1e2e)' ]
+  # The mean: of 97 pixels of one colour and one of another.
+  local copy
+  copy=$(dirname "$(dirname "$THEME")")/backdrop.ppm
+  { printf 'P6\n# 0123456789abcdef\n98 1\n255\n'; printf '\x10\x20\x30%.0s' {1..97}; printf '\x20\x40\x50'; } >"$copy"
+  [ "$(ground)" = 'rgb(183040)' ]
+  # Cut short by a full disk, or another's.
+  printf 'P6\n# 0123456789abcdef\n98 1\n255\n' >"$copy"
+  [ "$(ground)" = 'rgb(1e1e2e)' ]
+  printf 'not one' >"$copy"
+  [ "$(ground)" = 'rgb(1e1e2e)' ]
+}
+
+@test "the pointer comes with the desktop's picture, or five seconds after without one, and a reload leaves it" {
+  local login='
+    local handlers, late = {}
+    hl.on = function(event, callback) handlers[event] = callback end
+    hl.timer = function(callback, options) late = callback; print("in " .. options.timeout) end
+    hl.get_monitors = function() return DISPLAYS end
+    local config = hl.config
+    hl.config = function(t) if t.cursor then config(t) end end
+    require("default.hypr.login")
+  '
+  run hypr "DISPLAYS = {} $login"'
+    handlers["hyprland.start"]()
+    handlers["layer.opened"]({ namespace = "some-app" })
+    print("the picture")
+    handlers["layer.opened"]({ namespace = "nova-background" })
+    handlers["layer.opened"]({ namespace = "nova-background" })
+    late()'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = $'config {cursor={invisible=true}}\nin 5000\nthe picture\nconfig {cursor={invisible=false}}' ]
+  run hypr "DISPLAYS = {} $login"' handlers["hyprland.start"](); late()'
+  [ "${lines[2]}" = 'config {cursor={invisible=false}}' ]
+  run hypr "DISPLAYS = { {} } $login"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
 }
 
 # The graphics cards of a computer, each <vendor> or <vendor>:boot, and what the
