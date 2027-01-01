@@ -53,8 +53,6 @@ pick() { # description
   pick "Dictation (hold to speak, tap for hands-free)"
   [ "$(<"$CALLS")" = 'dispatch hl.dsp.global("nova:dictation")' ]
   # One of Nova's own functions, which Hyprland has by the same name.
-  pick "Close all windows"
-  [ "$(<"$CALLS")" = 'dispatch nova.actions.window_close_all' ]
   pick "Make window shorter a lot"
   [ "$(<"$CALLS")" = 'dispatch nova.actions.window_shorter_a_lot' ]
 }

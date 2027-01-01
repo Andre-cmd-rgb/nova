@@ -9,15 +9,6 @@ local dsp = hl.dsp
 -- rather than scripts, so that a press starts no process. They are in
 -- nova.actions, by which SUPER + K runs them too.
 
--- Every window asked to close, as its close button would, then the first
--- workspace, for whatever opens next.
-function nova.actions.window_close_all()
-  for _, window in ipairs(hl.get_windows()) do
-    hl.dispatch(dsp.window.close({ window = window }))
-  end
-  hl.dispatch(dsp.focus({ workspace = "1" }))
-end
-
 local function focused()
   local window = hl.get_active_window()
   return window and window.mapped and window or nil
@@ -77,7 +68,6 @@ end
 nova.section("Windows")
 
 nova.bind("SUPER + W", "Close window", dsp.window.close(), { id = "close-window" })
-nova.bind("CTRL + ALT + DELETE", "Close all windows", nova.actions.window_close_all, { id = "close-all-windows" })
 
 nova.bind("SUPER + T", "Float or tile window", dsp.window.float({ action = "toggle" }), { id = "float-or-tile" })
 nova.bind("SUPER + F", "Full screen", dsp.window.fullscreen({ mode = "fullscreen" }), { id = "full-screen" })

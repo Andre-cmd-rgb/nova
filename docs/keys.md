@@ -42,7 +42,6 @@ The rest of this page is made from Nova's own list of keys.
 | Keys | What they do |
 |---|---|
 | Super+W | Close window |
-| Ctrl+Alt+Delete | Close all windows |
 | Super+T | Float or tile window |
 | Super+F | Full screen |
 | Super+Ctrl+F | Full screen within the tile |
@@ -126,7 +125,7 @@ The rest of this page is made from Nova's own list of keys.
 |---|---|
 | Super+Space, Star | Nova menu |
 | Super+Alt+Space | Apps menu |
-| Super+Esc | System menu |
+| Super+Esc, Ctrl+Alt+Delete | System menu |
 | Super+Ctrl+O | Toggle menu |
 | Super+K | Search keyboard shortcuts |
 | Super+Ctrl+E | Emoji |
