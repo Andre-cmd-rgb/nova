@@ -1,6 +1,6 @@
 .pragma library
 // The weather's rules, kept apart from the asking (Forecast.qml) and the
-// panel (Panel.qml): the place, what Open-Meteo answers, the units and the
+// menu (BarWidget.qml): the place, what Open-Meteo answers, the units and the
 // glyphs.
 
 function parsed(text) {
