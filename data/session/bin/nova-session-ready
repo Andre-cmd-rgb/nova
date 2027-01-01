@@ -21,6 +21,13 @@ done < <(env -0)
 dbus-update-activation-environment --systemd "${names[@]}"
 systemctl --user start --no-block nova-session.target
 
+# CachyOS's own welcome waits in this login's queue, as in every desktop's. At
+# the login that shows Nova's (nova-welcome.service) it is taken out again, and
+# nothing of it is changed: it comes at the next, and in any other desktop.
+if [[ ! -e ${XDG_STATE_HOME:-${HOME:-}/.local/state}/nova/welcomed ]]; then
+  systemctl --user stop --no-block 'app-cachyos\x2dhello@autostart.service' 2>/dev/null || true
+fi
+
 # uwsm takes every variable named to it back at logout, so that none of them
 # reaches the desktop logged in to next.
 exec uwsm finalize "${names[@]}"
