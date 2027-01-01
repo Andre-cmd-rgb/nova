@@ -324,6 +324,15 @@ plugged eDP-1: preferred at auto, 2
 plugged DP-5: 2560x1440@99.95 at auto, 1'
 }
 
+@test "the login screen has each display at the scale and the rate the session gives it" {
+  sed "s,/usr/share/nova,$NOVA_PATH,g" "$REPO_ROOT/data/session/greeter/greeter-hyprland.lua" >"$SCRATCH/greeter.lua"
+  gives "dofile('$SCRATCH/greeter.lua')
+    plug(display('eDP-1', 'AU Optronics 0xD291', { 286, 179 }, { '1920x1200@60' }))
+    plug(l27h())
+    now('login')" 'login eDP-1: preferred at auto, 1.25
+login DP-5: 2560x1440@99.95 at auto, 1'
+}
+
 @test "a rule for a display wins, by its connector or its description, and another of its model gets its own" {
   rule "$lenovo" 2560x1440@74.78 0x0 1.25 | settings
   gives 'monitors = { l27h(), dell() }
