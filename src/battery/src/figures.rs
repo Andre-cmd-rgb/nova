@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use crate::apps;
 use crate::battery::{Battery, State};
 use crate::clock;
-use crate::record::{Row, Use};
+use crate::record::{self, Row, Use};
 
 /// Where Nova sleeps or hibernates, in percent: the time left is to there.
 /// The battery service's `actAt` (services/battery) is the same.
@@ -14,13 +14,27 @@ pub const RESERVE: i64 = 3;
 /// How many days the usual draw is taken over.
 pub const USUAL_DAYS: i32 = 14;
 
+/// Whether <to> was noted with the computer on since <from>. One between them
+/// may be lost (a line cut off), or they are days apart (a time zone further
+/// west goes on in yesterday's file).
+fn follows(from: &Row, to: &Row) -> bool {
+    to.awake > 0 && (to.time - from.time - to.awake).abs() <= record::DRIFT
+}
+
+/// More charge than before: it was plugged in while nobody looked.
+fn charged(from: &Row, to: &Row) -> bool {
+    to.energy > from.energy + from.full / 100
+}
+
 /// Two readings on battery, one after the other: the seconds awake between
 /// them, 0 where the computer slept or was off, and the µWh that went.
 fn drains(rows: &[Row]) -> impl Iterator<Item = (&Row, i64, i64)> {
     rows.windows(2)
         .filter(|pair| pair.iter().all(|row| row.state == State::Discharging))
+        .filter(|pair| pair[1].awake == 0 || follows(&pair[0], &pair[1]))
         // Another battery put in, or its gauge set right: no energy went.
         .filter(|pair| (pair[0].full - pair[1].full).abs() <= pair[0].full / 33)
+        .filter(|pair| !charged(&pair[0], &pair[1]))
         .map(|pair| {
             let gone = (pair[0].energy - pair[1].energy).max(0);
             (&pair[1], pair[1].awake, gone)
@@ -42,7 +56,7 @@ pub fn rate(rows: &[Row], state: State, usual: Option<f64>, now: i64) -> Option<
     let (mut energy, mut time, mut began) = (0.0, 0.0, now);
     for pair in rows.windows(2) {
         let (from, to) = (&pair[0], &pair[1]);
-        if from.state != state || to.state != state || to.awake <= 0 || to.time < now - 1800 {
+        if from.state != state || to.state != state || !follows(from, to) || to.time < now - 1800 {
             continue;
         }
         began = began.min(from.time);
@@ -144,9 +158,7 @@ pub fn stretch(rows: &[Row]) -> Option<Stretch> {
     let mut first = rows.last().filter(|r| r.state == State::Discharging)?;
     let mut awake = 0;
     for pair in rows.windows(2).rev() {
-        // More charge than before: it was plugged in while nobody looked.
-        let charged = pair[1].energy > pair[0].energy + pair[0].full / 100;
-        if pair[0].state != State::Discharging || charged {
+        if pair[0].state != State::Discharging || charged(&pair[0], &pair[1]) {
             break;
         }
         awake += pair[1].awake;
@@ -365,6 +377,26 @@ mod tests {
         let rows = [row(NOON, State::Discharging, 20_000_000, 60)];
         let unplugged = battery(State::Discharging, 20_000_000, 45_000_000);
         assert_eq!(now(&unplugged, &rows, None, NOON).left, None);
+    }
+
+    #[test]
+    fn a_line_lost_or_a_day_out_of_order_is_no_time_on_battery() {
+        let mut rows = drain(NOON, 20, 30_000_000, 6.0);
+        rows.drain(5..10);
+        assert!((usual(&rows).unwrap() - 6.0).abs() < 0.01);
+        // West of midnight: the day before goes on, then today's first file.
+        let mut rows = drain(NOON + 36_000, 30, 20_000_000, 6.0);
+        rows.extend(drain(NOON, 30, 30_000_000, 6.0));
+        rows.extend_from_slice(&drain(NOON + 37_800, 30, 17_000_000, 6.0)[1..]);
+        assert!((usual(&rows).unwrap() - 6.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn charged_while_nobody_looked_is_no_time_on_battery() {
+        let mut rows = drain(NOON, 20, 30_000_000, 6.0);
+        let later = NOON + 1200 + 7200;
+        rows.push(row(later, State::Discharging, 39_000_000, 7200));
+        assert!((usual(&rows).unwrap() - 6.0).abs() < 0.01);
     }
 
     #[test]

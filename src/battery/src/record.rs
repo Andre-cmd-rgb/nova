@@ -19,6 +19,9 @@ use crate::clock;
 const WAIT: i64 = 600;
 /// How many days are kept.
 const KEEP: i32 = 30;
+/// How many seconds the two clocks may differ over, between two readings,
+/// before the computer slept or its clock was set.
+pub const DRIFT: i64 = 5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
@@ -168,7 +171,7 @@ impl Record {
         let mut live = Live::read(&self.live);
         let first = live.time == 0;
         let since = awake - live.awake;
-        let slept = first || (time - live.time - since).abs() > 5;
+        let slept = first || (time - live.time - since).abs() > DRIFT;
         let row = Row {
             time,
             state: battery.state,
