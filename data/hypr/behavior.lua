@@ -10,9 +10,6 @@ hl.config({
   misc = {
     disable_hyprland_logo = true,
     disable_splash_rendering = true,
-    -- Before the shell's first frame, and behind the desktop's picture as it
-    -- loads: black, as the boot before it.
-    background_color = "rgb(000000)",
     disable_scale_notification = true,
     -- Nova starts Hyprland by its own name, through uwsm: neither is a mistake
     -- to warn about.

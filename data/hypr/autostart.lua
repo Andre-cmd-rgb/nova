@@ -25,12 +25,12 @@ hl.on("hyprland.start", function()
   -- after it; at logout all of it is taken back.
   hl.exec_cmd("nova-session-ready")
 
-  -- The theme again if an update changed what it is made from, so that the
-  -- shell starts in it; never for long, as a hook of yours may hang.
-  hl.exec_cmd("timeout -k 2 15 nova-theme refresh; exec nova-launch-shell")
+  -- In the theme nova-session-start has made.
+  hl.exec_cmd("nova-launch-shell")
   hl.exec_cmd("sleep 2 && nova-hook post-boot")
   -- An app installed since the last login takes the theme, and every app one
-  -- set in another desktop. Not at once: its hundred small programs would have
-  -- the processor the bar needs to come up.
-  hl.exec_cmd("sleep 2 && nova-theme-apply")
+  -- set in another desktop; then what is left of a theme just made, a hook of
+  -- yours last, as it may hang. Not at once: their hundred small programs would
+  -- have the processor the bar needs to come up.
+  hl.exec_cmd("sleep 2 && { nova-theme-apply; nova-theme refresh; }")
 end)

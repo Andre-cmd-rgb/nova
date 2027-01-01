@@ -23,11 +23,25 @@ readonly runtime=${XDG_RUNTIME_DIR:-/nonexistent}/nova-greeter
 home=${NOVA_LOGIN_STATE:-/var/lib/nova/login}/greeter
 hyprland=''
 
+# The console shows from the login screen's end to the desktop's first frame: its
+# black is the colour that desktop begins on, the person's own for Nova's.
+# The login screen's Hyprland begins on it too.
+paint() { # person desktop
+  export NOVA_GREETER_GROUND='#000000'
+  if [[ $2 == wayland-sessions/nova ]]; then
+    NOVA_GREETER_GROUND=$(jq -r --arg id "$1" \
+      'first(.people[]? | select(.id == $id) | .ground) // "#000000"' "$runtime/greeter.json") || NOVA_GREETER_GROUND='#000000'
+  fi
+  # The kernel draws no console until a character is written on it, and leaves the
+  # boot's last picture there: one in the same colour, then.
+  printf '\e]P0%s\e[2J\e[30m.\e[m' "${NOVA_GREETER_GROUND#\#}"
+}
+
 # greetd's own login prompt, then the person's shell; leaving it brings the
 # login screen back for another try. Without agreety greetd ends, and
 # nova-login.service starts the console's.
 text_login() { # what happened
-  printf '\e[?25h\e[H\e[2J%s\n%s\n\n' "Nova's login screen $1. 'journalctl -b -t nova-greeter' says why." \
+  printf '\e]R\e[?25h\e[H\e[2J%s\n%s\n\n' "Nova's login screen $1. 'journalctl -b -t nova-greeter' says why." \
     "Log in here. 'nova login off' goes back to the login screen this computer had."
   # It asks on stderr. What it makes of /etc/issue on stdout has the
   # "{PRETTY_NAME}" of CachyOS's left in it.
@@ -45,7 +59,7 @@ hear() { # [seconds]
 # Shows the login screen once. <outcome>: launched, shown (it was up, and is
 # gone), or nothing.
 show() { # the second to give up at
-  local word='' last=$1
+  local word='' last=$1 person desktop
   outcome=''
   while read -r -t 0.01 -u 3; do :; done
   {
@@ -69,6 +83,7 @@ show() { # the second to give up at
         word=''
         while [[ $word != ended && $word != late ]]; do hear 2; done
         [[ $word == ended ]] || kill -KILL "$hyprland" 2>/dev/null || true
+        if [[ $outcome == launched ]] && IFS=$'\t' read -r person desktop _ <"$runtime/choice"; then paint "$person" "$desktop"; fi
         break
         ;;
     esac
@@ -104,6 +119,8 @@ server() {
   deadline=$((SECONDS + patience))
   timeout 5 "$library/nova-greeter-list" "$runtime/looks" >"$runtime/greeter.json" || true
   jq -e '.people != [] and .desktops != []' "$runtime/greeter.json" >/dev/null 2>&1 || text_login "found nobody to log in, or no desktop"
+
+  paint "$(jq -r .last "$runtime/greeter.json")" wayland-sessions/nova
 
   while true; do
     since=$SECONDS

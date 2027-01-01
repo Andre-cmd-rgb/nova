@@ -117,7 +117,7 @@ case $name in
       cancel) say "$2" install flathub cancelled -1 "" "" ;;
       *)
         if [[ $4 == repo && $1 != remove ]]; then
-          say "$2" "$1" repo failed -1 "" "This computer is behind its package lists. Update the system first, then try again." true
+          say "$2" "$1" repo failed -1 "" "Update the system first: newer versions are out." true
           exit 0
         fi
         say "$2" "$1" "$4" running 40 "Downloading" ""
