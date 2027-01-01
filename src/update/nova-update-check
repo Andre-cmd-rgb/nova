@@ -93,8 +93,10 @@ if $background; then
   ((age > 11 * 3600)) || exit 0
   battery=$(cat "${NOVA_SYS:-/sys}"/class/power_supply/BAT*/capacity 2>/dev/null | sort -n | sed -n 1p) || true
   systemd-ac-power || ((${battery:-100} >= 30)) || exit 0
-  # After a sleep or a login the network takes a moment.
+  # After a sleep or a login the network takes a moment, in which a person may ask.
+  flock -u 9
   nm-online -q -t 60 2>/dev/null || exit 0
+  flock 9
   metered=$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
     org.freedesktop.NetworkManager Metered 2>/dev/null) || metered=''
   [[ $metered != 'u 1' && $metered != 'u 3' ]] || exit 0 # yes, and a guessed yes

@@ -144,6 +144,17 @@ ago() { # seconds: the last answer is that old
   [ "$(names app)" = painter ]
 }
 
+@test "a look that waits for the network holds up nobody" {
+  check
+  ago 50000
+  stub systemd-ac-power 'exit 0'
+  stub nm-online 'touch "$SCRATCH/waiting"; sleep 20; exit 1'
+  check --background 3>&- &
+  timeout 5 bash -c 'until [[ -e $SCRATCH/waiting ]]; do sleep 0.05; done'
+  timeout 10 "$REPO_ROOT/src/update/nova-update-check" --json >/dev/null
+  pkill -P "$!" || true
+}
+
 @test "Flatpak's updates, with their names and sizes" {
   stub flatpak 'case "$*" in
     "remote-ls --updates"*) printf "org.example.Draw\tDraw\t2.0\t12.5\u00a0MB\norg.example.Runtime\t\t\t800\u00a0kB\n" ;;
