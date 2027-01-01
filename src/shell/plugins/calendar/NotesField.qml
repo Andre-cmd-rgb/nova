@@ -26,11 +26,11 @@ Controls.TextArea {
   Keys.onTabPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
   Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
 
-  background: ControlFace {
+  background: BorderSurface {
     id: face
     readonly property string look: root.activeFocus ? "focus" : root.hovered ? "hover-cursor" : "normal"
-    fillState: look
-    edgeState: look
+    color: Style.fill(look, Commons.Color.foreground, Commons.Color.accent)
+    frame: Border.controlSpec(look, Commons.Color.foreground, Commons.Color.accent)
     padX: Style.spacing.controlPaddingX
     padY: Style.spacing.inputPaddingY
     radius: Style.cornerRadius
