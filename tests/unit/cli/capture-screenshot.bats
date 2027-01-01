@@ -114,6 +114,16 @@ pixels() { vips copy "$1" "$SCRATCH/out.ppm" && tail -c "$2" "$SCRATCH/out.ppm" 
   [ "$(ls "$kept")" = 'Screenshot 2026-12-05 10.00.00.png' ]
 }
 
+# It was lost without a word.
+@test "a screenshot that cannot be copied is saved all the same, and that is said" {
+  stub wl-copy 'exit 1'
+  shot --take "$still" ''
+  file="$shots/Screenshot 2026-12-05 10.00.00.png"
+  [ -s "$file" ]
+  grep -qx "notify -u critical -- The screenshot is not on the clipboard It is saved as $file\." "$CALLS"
+  grep -q "^shell -q nova.capture show .* $file$" "$CALLS"
+}
+
 @test "a screen that cannot be read is said" {
   stub grim 'exit 1'
   rm -r "$still"
