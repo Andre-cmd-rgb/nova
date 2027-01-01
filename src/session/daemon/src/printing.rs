@@ -38,9 +38,9 @@ const NOTIFIER: &str = "org.cups.cupsd.Notifier";
 const SWITCH: &str = "printer-sign-in";
 /// The answers a card takes before it goes; the job stays held.
 const TRIES: u32 = 3;
-const SYSTEMD: &str = "org.freedesktop.systemd1";
-const SYSTEMD_PATH: &str = "/org/freedesktop/systemd1";
-const MANAGER: &str = "org.freedesktop.systemd1.Manager";
+pub const SYSTEMD: &str = "org.freedesktop.systemd1";
+pub const SYSTEMD_PATH: &str = "/org/freedesktop/systemd1";
+pub const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 const GLYPH: &str = "\u{f042a}";
 
 #[derive(Clone)]
