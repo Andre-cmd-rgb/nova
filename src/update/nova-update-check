@@ -101,7 +101,10 @@ if $background; then
     org.freedesktop.NetworkManager Metered 2>/dev/null) || metered=''
   [[ $metered != 'u 1' && $metered != 'u 3' ]] || exit 0 # yes, and a guessed yes
 elif $offline; then
-  [[ -s $out && -d $lists/sync ]] || exit 0
+  # With no answer from the servers yet there is nothing to count, and why
+  # there is none stays to be read.
+  [[ -d $lists/sync ]] || exit 0
+  jq -e '.checked > 0' "$out" &>/dev/null || exit 0
 elif ! $refresh; then
   [[ $out -ot $real/local || $out -ot /var/lib/flatpak/.changed || $out -ot ${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/.changed ]] ||
     ((age >= 3600 && EPOCHSECONDS - $(stat -c %Y "$out") >= 60)) || serve
