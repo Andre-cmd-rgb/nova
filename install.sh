@@ -190,6 +190,9 @@ main() {
     has gwenview loupe eog imv nomacs || extra+=(loupe)
     has mpv vlc haruna celluloid showtime || extra+=(mpv)
     has kate gnome-text-editor gedit mousepad || extra+=(gnome-text-editor)
+    has okular evince papers zathura || extra+=(papers)
+    has firefox chromium google-chrome brave-bin microsoft-edge-stable-bin vivaldi librewolf cachy-browser zen-browser-bin ||
+      extra+=(firefox)
     has pipewire-jack jack2 || extra+=(pipewire-jack)
     has power-profiles-daemon tuned tlp auto-cpufreq || extra+=(power-profiles-daemon)
   fi

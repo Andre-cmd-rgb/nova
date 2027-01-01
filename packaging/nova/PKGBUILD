@@ -112,6 +112,8 @@ optdepends=(
   'mpv: video and music'
   'gnome-text-editor: text files'
   'plasma-integration: the theme in open KDE apps, where there is no Plasma'
+  'papers: PDF files'
+  'firefox: the web, where there is no other browser'
   'gpu-screen-recorder: screen recording'
   'tesseract: text copied off the screen'
   'tesseract-data-eng: English for it'
