@@ -36,7 +36,8 @@ settle_system() { # card
   # What a container must not do to the computer it is on, and what has nothing to do here.
   for unit in tmp.mount getty@tty1.service systemd-sysctl.service systemd-udev-trigger.service \
     systemd-coredump.socket systemd-networkd.service systemd-networkd.socket systemd-resolved.service \
-    systemd-timesyncd.service greetd.service; do
+    systemd-timesyncd.service greetd.service NetworkManager.service bluetooth.service upower.service \
+    power-profiles-daemon.service; do
     ln -sf /dev/null "/etc/systemd/system/$unit"
   done
   for unit in suspend hibernate hybrid-sleep suspend-then-hibernate; do

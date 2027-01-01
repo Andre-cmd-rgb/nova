@@ -29,7 +29,7 @@ LACKS = [
     r"built against Qt|Failed to register with host portal|pids\.max|Network will not work",
     r"RTKit|gnome-keyring|QWaylandTextInput",
     r"(UPower|upower|[Bb]lue[Zz]|ObjectManager).*(ServiceUnknown|not activatable|not work|DBusError)|Could not start UPower",
-    r"rtkit|RTKit|realtime|real-time",
+    r"rtkit|RTKit|realtime|real-time|ksecretd",
     r"llvmpipe|libEGL|MESA|Vulkan|vulkan",
     r"fprintd|Fprint",
     r"g_variant_get_uint32|Failed to start Multimedia Service Session Manager|nmcli",
@@ -37,7 +37,9 @@ LACKS = [
 ]
 
 # What others start for the login and keep, whatever Nova does.
-STAYS = r"systemd|\(sd-pam\)|dbus|pipewire|wireplumber|gnome-keyring|gvfs|dconf|at-spi|xdg-(document|permission)"
+STAYS = r"systemd|\(sd-pam\)|dbus|pipewire|wireplumber|gnome-keyring|ksecretd|gvfs|dconf|at-spi|xdg-(document|permission)"
+# What runs for a while after a login, and ends by itself.
+ENDS = r"nova-update-check|fakeroot|faked|pacman -Sy"
 
 
 class Broken(Exception):
@@ -404,7 +406,7 @@ class Watch:
 
         def settled():
             now = self.look()
-            left = [line for line in now["processes"] - self.before["processes"] if not re.search(STAYS, line)]
+            left = [line for line in now["processes"] - self.before["processes"] if not re.search(f"{STAYS}|{ENDS}", line)]
             grown = now["memory"] - self.before["memory"]
             return None if left or grown > self.grows else now
         now = wait(settled, 20, 1) or self.look()
@@ -415,19 +417,20 @@ class Watch:
         for line, count in (now["processes"] - self.before["processes"]).items():
             if now["shell"] != self.before["shell"] and (SHELL in line or "wl-paste" in line):
                 continue
-            if re.search(STAYS, line):  # started by the first that asks for it
+            if re.search(f"{STAYS}|{ENDS}", line):  # started by the first that asks for it
                 continue
             wrong.append(f"left running: {count} × {line[:160]}")
         grown = now["memory"] - self.before["memory"]
         if grown > self.grows and not self.new_shell:
-            used = heap(now["shell"], give_back=True)
-            wrong.append(f"the shell grew by {grown:.0f} MB, {self.before['memory']:.0f} to {now['memory']:.0f}: {made_of(now['shell'])} (before: {self.parts}); "
-                         f"{used.get('allocated', 0):.0f} MB are in use, and {pss(now['shell']):.0f} are left once it gives the rest back")
+            parts, used = made_of(now["shell"]), heap(now["shell"], give_back=True)
+            wrong.append(f"the shell grew by {grown:.0f} MB, {self.before['memory']:.0f} to {now['memory']:.0f}, and is at {pss(now['shell']):.0f} once its allocator "
+                         f"gives back what nothing uses ({used.get('allocated', 0):.0f} are in use). Before: {self.parts}. After: {parts}")
         files = now["files"] - self.before["files"]
         if files > 8 and not self.new_shell:
             wrong.append(f"the shell keeps {files} more files open than before")
         for core in sorted(os.listdir(CORES)):
-            wrong.append(crash(core))
+            if not core.startswith("ksecretd"):  # KDE's
+                wrong.append(crash(core))
         said = collections.Counter()
         for who, priority, words in desktop.journal(self.mark):
             if priority <= 4 and not any(pattern.search(f"{who}: {words}") for pattern in self.allow):
