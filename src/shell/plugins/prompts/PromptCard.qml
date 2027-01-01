@@ -539,18 +539,22 @@ Item {
                     x: Style.spacing.xl
                     width: Style.space(row.pictured ? 72 : 20)
                     height: parent.height
-                    visible: !picture.hasContent
+                    visible: picture.item?.hasContent !== true
                     text: choice.modelData.glyph
                     fontFamily: root.family
                     fontSize: Style.font.icon
                     color: parent.current ? root.colors.accent : root.colors.text
                   }
                   // As the card opens: one that moved would cost a frame each.
-                  ScreencopyView {
+                  Loader {
                     id: picture
+                    readonly property var window: root.windowAt(choice.modelData.window)
                     anchors.centerIn: mark
-                    constraintSize: Qt.size(mark.width, row.height - 2 * Style.spacing.sm)
-                    captureSource: root.windowAt(choice.modelData.window)
+                    active: window !== null
+                    sourceComponent: ScreencopyView {
+                      constraintSize: Qt.size(mark.width, row.height - 2 * Style.spacing.sm)
+                      captureSource: picture.window
+                    }
                   }
                   Column {
                     x: mark.x + mark.width + Style.spacing.xl
