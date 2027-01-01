@@ -25,7 +25,7 @@ use crate::walk::{self, Kind};
 const PATIENCE: Duration = Duration::from_millis(250);
 const AGAIN: Duration = Duration::from_secs(1);
 const DEPTH: usize = 12;
-const FILES: usize = 300_000;
+const FILES: usize = 1_000_000;
 /// The files an answer has, and those whose dates are looked at for it.
 const BEST: usize = 6;
 const DATED: usize = 200;
