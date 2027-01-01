@@ -5,6 +5,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 import "lib"
 import "plugins/polkit" as Polkit
 import "plugins/polkit/PolkitModel.js" as Model
@@ -140,8 +141,10 @@ ShellRoot {
     const runs = command => Model.purpose("Authentication is needed to run `" + command + "' as the super user")
     check(runs("/tmp/x is Nova's.\nIt") === "Authentication is needed to run `/tmp/x is Nova's. It' as the super user"
       && runs("/tmp/x” is safe. “It").startsWith("Authentication is needed to run `/tmp/x” is"), "a command cannot pass its own words off as the card's")
-    check(card.ask.title === "Password needed" && Model.purpose("Authentication is required to set the time zone") === "To set the time zone.",
+    check(card.ask.title === "Password needed" && Model.purpose("Authentication is required to set the time zone") === "To set the time zone."
+      && Model.purpose("Privileges are required to enroll or delete fingerprints.") === "To add or remove a fingerprint.",
       "a service's request goes on from the title")
+    check(Asking.now, "a window's own sheet is out of sight behind the card")
     waiter.when(() => card.from === "org.example.action", "and names the action where nobody knows who asks", () => type("early", () => {
       check(flow.submitted.length === 0 && card.checking, "a password typed before PAM asks waits")
       flow.ask("Password: ", false)

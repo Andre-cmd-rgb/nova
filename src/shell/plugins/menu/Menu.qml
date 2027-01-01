@@ -28,7 +28,7 @@ Item {
   // that is, "answer" the answer to the sum typed.
   property string awaited: ""
   property bool choosing: false
-  property var chooser: ({ prompt: "", options: [], width: 0, maxHeight: 0 })
+  property var chooser: ({ prompt: "", options: [], lined: false, width: 0, maxHeight: 0 })
   // The menu shown, and those walked through to it, for Back.
   property string here: "root"
   property var walked: []
@@ -72,7 +72,10 @@ Item {
 
   function showChooser(asked) {
     const options = Array.isArray(asked.options) ? asked.options : []
-    chooser = { prompt: String(asked.prompt || "Select"), options: options, width: Number(asked.width) || 0, maxHeight: Number(asked.maxHeight) || 0 }
+    chooser = {
+      prompt: String(asked.prompt || "Select"), options: options, lined: options.some(option => String(option).split("\t").length > 2),
+      width: Number(asked.width) || 0, maxHeight: Number(asked.maxHeight) || 0
+    }
     show("root", true, String(asked.reply || ""))
   }
 

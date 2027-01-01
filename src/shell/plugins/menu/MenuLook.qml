@@ -19,7 +19,11 @@ QtObject {
   readonly property var cursorFrame: Border.surfaceSpec("menu", "selected-border", Commons.Color.menu.selectedBorder, 0)
 
   readonly property int radius: Style.cornerRadius
-  readonly property int width: Style.space(460)
+  // Slim, as a menu's words are short. What lists text of any length is wide:
+  // the clipboard, the emoji picker, a chooser whose options have a line under
+  // them.
+  readonly property int width: Style.space(340)
+  readonly property int wide: Style.space(460)
   // Around the card's content. The rows' own padding comes on top, so that
   // the search and the rows begin in one column.
   readonly property int padding: Style.space(12)

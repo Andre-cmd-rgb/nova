@@ -28,6 +28,8 @@ Item {
   readonly property var piles: Notes.piles(rows, replying)
   // What came and was neither seen in the list nor dismissed.
   readonly property int unread: rows.filter(row => row.unread).length
+  // Something is in the list, past its time as a toast.
+  readonly property bool waiting: rows.some(row => !row.up && !row.passing)
 
   // The rows as they are now; <rows>, which the windows draw, follows once a
   // turn, however many came in it.

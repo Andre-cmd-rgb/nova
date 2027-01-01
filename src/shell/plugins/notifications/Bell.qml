@@ -1,15 +1,16 @@
 import QtQuick
 import qs.Ui
 
-// The bell: a mark on it says something came that was not seen. A click
-// opens the list, a right click turns Do Not Disturb on or off.
+// The bell, there while the list has something in it or is open, as an empty
+// list has nothing to say: a mark on it says something came that was not seen.
+// A click opens the list, a right click turns Do Not Disturb on or off.
 BarWidget {
   id: bell
   widgetId: "nova.notifications"
 
   readonly property var service: bar?.shell?.serviceFor("nova.notifications") ?? null
 
-  visible: !!service
+  visible: service?.waiting === true || service?.listing === true
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 

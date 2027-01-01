@@ -142,6 +142,9 @@ FocusScope {
       radius: Style.cornerRadius
       color: Commons.Color.background
       frame: Border.popupSpec(Commons.Color.popups.border, Style.normalBorderWidth)
+      // Nova's own card is over it, about the same size.
+      opacity: Asking.now ? 0 : 1
+      Behavior on opacity { NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic } }
       scale: sheet.opened ? 1 : 0.97
       Behavior on scale { NumberAnimation { duration: sheet.opened ? Style.motion.enter : Style.motion.leave; easing.type: Easing.OutCubic } }
 

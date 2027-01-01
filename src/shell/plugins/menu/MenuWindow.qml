@@ -51,7 +51,8 @@ PanelWindow {
     rowsCap = -1
   }
 
-  readonly property int cardWidth: Math.min(menu.choosing && menu.chooser.width > 0 ? Style.space(menu.chooser.width) : look.width, area.width - Style.gapsOut * 2)
+  readonly property int cardWidth: Math.min(!menu.choosing ? look.width : menu.chooser.width > 0 ? Style.space(menu.chooser.width) : menu.chooser.lined ? look.wide : look.width,
+    area.width - Style.gapsOut * 2)
   // What the card has besides its rows.
   readonly property int around: look.padding * 2 + look.headerHeight + look.headerGap
   readonly property int rowsHeight: MenuModel.listHeight(menu.rows, roomForRows(), look.rows)
