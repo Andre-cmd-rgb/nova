@@ -48,6 +48,7 @@ ControlFace {
   readonly property bool _lit: panelCursor ? hasCursor : clickable && hand.containsMouse
   readonly property bool _ringed: activeFocus && !_byPointer
   property bool _byPointer: false
+  readonly property color _behind: Qt.tint(_grouped ? parent.groupPaper : paper, Style.fill(fillState, ink))
   readonly property real _wordsWant: Math.min(Style.space(220),
     Math.ceil(Math.max(title.implicitWidth, detail !== "" ? note.implicitWidth : 0)))
   readonly property bool _under: slot.width > 0 && width - 2 * _padX - lead.room - slot.width - Style.spacing.xl < _wordsWant
@@ -150,7 +151,7 @@ ControlFace {
       text: row.detail
       textFormat: Text.PlainText
       wrapMode: Text.Wrap
-      color: Commons.Color.quieter(row.ink, row.paper, 0.6)
+      color: Commons.Color.quieter(row.ink, row._behind, 0.6)
       font.family: Style.font.family
       font.pixelSize: Style.font.bodySmall
     }
