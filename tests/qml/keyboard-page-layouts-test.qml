@@ -1,3 +1,4 @@
+// stub: bin/nova-input answers
 import QtQuick
 import QtTest
 import Quickshell
@@ -6,7 +7,8 @@ import "plugins/settings"
 
 // Settings' keyboard layouts by the keys alone: a layout moved keeps them, one
 // taken out gives them to the next, and a button that would change nothing is
-// off, with why.
+// off, with why. In a window too low for Add a Layout, Tab brings its buttons
+// in sight.
 ShellRoot {
   id: root
 
@@ -20,6 +22,7 @@ ShellRoot {
     Item {
       id: stage
       anchors.fill: parent
+      Item { id: low; width: 600; height: 300 }
       TestCase { id: hand; name: "hand"; when: false }
       KeyboardView {
         id: view
@@ -65,6 +68,18 @@ ShellRoot {
     view.info = { layouts: ["us", "gr"], nonLatin: ["gr"], touchpad: null }
     test.same([on("us"), on("gr")], [[false, false, false], [false, false, true]], "the US that Nova's keys need before Greek cannot be moved or removed")
     test.same([row("us").detail !== "", row("gr").detail], [true, ""], "and says so")
-    test.done()
+
+    view.overlayParent = low
+    test.button(view, "Add Layout…").clicked()
+    hand.keyClick(Qt.Key_Tab)
+    const cancel = test.button(low, "Cancel")
+    test.same(cancel.activeFocus, true, "Tab goes from the search to Cancel")
+    test.when(() => inSight(cancel), "and brings it in sight", test.done)
+  }
+  function inSight(item) {
+    let sight = item
+    while (sight.contentY === undefined) sight = sight.parent
+    const y = item.mapToItem(sight, 0, 0).y
+    return y >= 0 && y + item.height <= sight.height
   }
 }
