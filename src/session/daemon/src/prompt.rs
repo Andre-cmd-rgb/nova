@@ -10,7 +10,7 @@
 //!   duty   {"type":"ask","glyph":…,"title":…,"text":…,"code":…,"from":…,
 //!           "fields":[{"id":…,"label":…,"secret":…,"value":…}],"accept":…,
 //!           "cancel":…,"grants":…,"choices":[{"id":…,"label":…,
-//!           "detail":…,"glyph":…,"section":…}],"chosen":…,
+//!           "detail":…,"glyph":…,"section":…,"window":…}],"chosen":…,
 //!           "toggles":[{"id":…,"label":…,"value":…}]}
 //!   shell  {"type":"answer","values":{"<id>":"…"}}, or {"type":"cancel"}
 //!   duty   {"type":"done"}               the card goes
@@ -109,6 +109,9 @@ pub struct Choice {
     /// The card's name for its glyph: "monitor", "window", "region".
     pub glyph: String,
     pub section: String,
+    /// The window it stands for, by its address in Hyprland, for the card to
+    /// show a picture of; or "".
+    pub window: String,
 }
 
 /// A switch: its answer is "true" or "false" under <id>.
@@ -180,12 +183,13 @@ impl Ask {
             .iter()
             .map(|c| {
                 format!(
-                    r#"{{"id":{},"label":{},"detail":{},"glyph":{},"section":{}}}"#,
+                    r#"{{"id":{},"label":{},"detail":{},"glyph":{},"section":{},"window":{}}}"#,
                     quote(&c.id),
                     quote(&c.label),
                     quote(&c.detail),
                     quote(&c.glyph),
-                    quote(&c.section)
+                    quote(&c.section),
+                    quote(&c.window)
                 )
             })
             .collect();

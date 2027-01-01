@@ -22,6 +22,7 @@ nova.section(nil)
 require("default.hypr.env")
 require("default.hypr.look")
 require("default.hypr.behavior")
+require("default.hypr.login")
 require("default.hypr.input")
 require("default.hypr.rules")
 

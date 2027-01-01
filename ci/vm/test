@@ -13,8 +13,12 @@
              and by the plug; then these, while somebody is logged in; then removed
   apps       beside KDE: the apps CachyOS brings, and more from its repositories (apps.py)
   flathub    the apps people get from Flathub, and Steam (apps.py)
+  login      the login screen from power on to the desktop, with parts of it broken (login.py)
+  first-hour  a CachyOS with no desktop, and what anybody does first with a new computer (first_hour.py)
   accidents  on a computer in use: the plug pulled in the middle of the installer and
              of an update, a full disk, a shell that cannot start, and back to a snapshot
+  screens, places, more
+             odd screens, and odd places to live (odd.py)
   pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
 
 Out come index.html, shots/ and texts/. Ends with 1 where something does not hold.
@@ -25,7 +29,9 @@ import time
 import apps
 import beside as in_turn
 import computer
+import first_hour
 import login
+import odd
 import scenes
 from computer import PASSWORD, USER, differ
 
@@ -363,6 +369,7 @@ def beside(vm, session, name, log_out):
     vm.log_in(picture="login screen with Nova")
     vm.shot("Nova")
     vm.well("Nova beside " + name)
+    vm.check("one network icon and one Bluetooth icon, Nova's", vm.run("pgrep -ax 'nm-applet|blueman-applet'", check=False))
     if by_hand:
         look_round(vm)
         vm.log_out(lambda: from_the_menu(vm))
@@ -710,8 +717,9 @@ def pictures(vm):
 
 TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma), "gnome": ("bare", gnome),
          "both": ("kde", in_turn.both), "apps": ("kde", apps.apps), "flathub": ("bare", apps.flathub),
-         "update": ("bare", update), "login": ("bare", login.login),
-         "accidents": ("bare", accidents), "pictures": ("bare", pictures)}
+         "update": ("bare", update), "login": ("bare", login.login), "first-hour": ("bare", first_hour.first_hour),
+         "accidents": ("bare", accidents), "screens": ("bare", odd.screens), "places": ("bare", odd.places),
+         "more": ("bare", odd.more), "pictures": ("bare", pictures)}
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["base"]:

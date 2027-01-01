@@ -108,6 +108,11 @@ wait_for_the_last() {
 
 {
   [[ -d $config/hypr ]] || first_login
+  # The theme again where an update changed what it is made from, and the first
+  # one a home has: now, as the login screen's picture still stands, so that
+  # Hyprland and the shell begin in it. The apps take it in the session
+  # (default/hypr/autostart.lua).
+  timeout -k 1 5 nova-theme refresh --files
   # The laptop's panel, turned off for a display since unplugged.
   [[ ! -e $state/toggles/hypr/internal-monitor-disable.lua ]] || nova-hw-recover-internal-monitor
   wait_for_the_last

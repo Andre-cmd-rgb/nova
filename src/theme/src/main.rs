@@ -33,8 +33,9 @@ const USAGE: &str = "\
 Usage: nova-theme <command> [args]
 
   set <theme>               apply a theme
-  refresh                   apply the theme in use again, if its files, Nova's
-                            templates or the time of day ask for it
+  refresh [--files]         apply the theme in use again, if its files, Nova's
+                            templates or the time of day ask for it; --files
+                            tells no app: for a login, before the desktop is up
   list [--colors]           list the installed themes; --colors adds each one's
                             background, foreground and accent, tab-separated
   current                   print the current theme
@@ -128,7 +129,8 @@ fn run(args: &[&str]) -> Result<()> {
 fn on_paths(paths: &Paths, args: &[&str]) -> Result<()> {
     match args {
         ["set", name] => theme::set(paths, name),
-        ["refresh"] => theme::refresh(paths),
+        ["refresh"] => theme::refresh(paths, false),
+        ["refresh", "--files"] => theme::refresh(paths, true),
         ["list"] => print_lines(theme::list(paths)),
         ["list", "--colors"] => print_lines(theme::list_colors(paths)),
         ["current"] => print_lines(theme::current(paths)),

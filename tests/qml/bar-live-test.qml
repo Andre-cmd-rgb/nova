@@ -9,10 +9,11 @@ import "lib"
 import "plugins/bar" as Parts
 
 // The real bar on a real screen, and then on two, with widgets of the test's
-// own: a change of shell.json keeps the widgets that stay; a widget is
-// clicked and dragged; panels open one at a time and by their keys; the keys
-// go along the bar; the bar is tucked away; what a command asks reaches the
-// right copy; and a user's command runs once for every screen.
+// own: it is there once it is shown, its widgets in it; a change of shell.json
+// keeps the widgets that stay; a widget is clicked and dragged; panels open one
+// at a time and by their keys; the keys go along the bar; the bar is tucked
+// away; what a command asks reaches the right copy; and a user's command runs
+// once for every screen.
 ShellRoot {
   id: test
 
@@ -94,6 +95,7 @@ ShellRoot {
 
   Parts.Bar {
     id: bar
+    shown: false
     focusedScreen: "HEADLESS-1"
     shell: ({ registry: { move: (id, place) => { test.moves = test.moves.concat([[id, place]]) } } })
     widgets: ({
@@ -136,7 +138,14 @@ ShellRoot {
 
   // --------------------------------------------------------- the steps
 
-  Component.onCompleted: waiter.when(() => laid("HEADLESS-1", 7), "the bar is up", layouts)
+  readonly property bool up: bar.slots.length > 0 && bar.slots[0].QsWindow.window?.backingWindowVisible === true
+
+  // As the shell shows it once the desktop's picture is there (shell.qml).
+  Component.onCompleted: waiter.when(() => bar.slots.filter(slot => slot.widget).length === 7, "its widgets are made", () =>
+    waiter.stays(() => !up, "until it is shown there is no bar, not an empty one either", () => {
+      bar.shown = true
+      waiter.when(() => up && laid("HEADLESS-1", 7), "the bar is up", layouts)
+    }))
 
   function layouts() {
     same(row("HEADLESS-1"), ["a", "b", "peek", "nova.clock", "one", "two", "disk"], "each widget in its place, and nothing for an id of no widget")

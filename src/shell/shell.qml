@@ -106,9 +106,12 @@ ShellRoot {
     shell: nova
   }
 
-  // The bar and the desktop's picture come first: everything else is made once
-  // the bar is there, or two seconds after the start if it never is. Each
+  // The desktop's picture comes first, then the bar with its widgets in it:
+  // before them it is an empty strip on nothing. Everything else is made once
+  // both are there, or two seconds after the start if they never are. Each
   // window takes Qt a moment to set up, AnimationClock's too.
+  readonly property bool pictured: !registry.isOn("nova.background") || pluginServices.running["nova.background"]?.up === true
+  readonly property bool whole: pictured && Object.keys(barWidgets.widgets).length > 0
   property bool drawn: false
 
   LazyLoader {
@@ -122,8 +125,8 @@ ShellRoot {
     }
   }
 
-  // The picture is asked for before the bar's widgets: that costs the bar
-  // nothing, and after them it came a third of a second behind the bar.
+  // The picture is asked for before the bar's widgets: it is read while they
+  // load.
   function syncPlugins() {
     if (!drawn) pluginServices.sync("nova.background")
     barWidgets.sync()
@@ -133,6 +136,7 @@ ShellRoot {
   }
 
   onDrawnChanged: {
+    barItem.shown = true
     rest.active = true
     syncPlugins()
   }
@@ -142,10 +146,11 @@ ShellRoot {
     function onUpdated() { nova.syncPlugins() }
   }
 
-  // Its frame is on its way a moment after its widgets are made.
+  // The bar's frame is on its way a moment after it is shown.
+  onWholeChanged: if (whole) barItem.shown = true
   Timer {
     interval: 50
-    running: nova.registry.ready && !nova.barWidgets.busy && !nova.drawn
+    running: nova.whole && !nova.drawn
     onTriggered: nova.drawn = true
   }
 
@@ -165,6 +170,7 @@ ShellRoot {
 
   Bar {
     id: barItem
+    shown: false
     widgets: nova.barWidgets.widgets
     config: nova.barConfig
     shell: nova

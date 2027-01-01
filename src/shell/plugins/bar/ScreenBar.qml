@@ -28,7 +28,7 @@ Scope {
     id: strip
 
     implicitHeight: screenBar.bar.thickness
-    visible: !remap.remapping
+    visible: screenBar.bar.shown && !remap.remapping
     color: screenBar.bar.transparent ? "transparent" : screenBar.bar.background
     exclusionMode: screenBar.bar.tucked ? ExclusionMode.Ignore : ExclusionMode.Auto
     // A tucked bar is out while the keys are on it.
@@ -121,7 +121,7 @@ Scope {
     DrawOnChange {
       id: shadeDrawing
       window: shade
-      shown: shade.strength > 0 && !screenBar.bar.tucked && !remap.remapping
+      shown: shade.strength > 0 && screenBar.bar.shown && !screenBar.bar.tucked && !remap.remapping
       content: [shade.colour, shade.strength]
     }
 

@@ -28,6 +28,8 @@ Item {
   // The bar's part of shell.json.
   property var config: ({})
   property var shell: null
+  // Whether it is on the screens yet.
+  property bool shown: true
 
   // ----------------------------------------------------------- the look
 
