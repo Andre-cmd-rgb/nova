@@ -1,7 +1,7 @@
 //! nova-dictate: one dictation, run by the shell as Super+D goes down
 //! (session.rs says how they talk), and gone once its words are pasted.
 
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -43,13 +43,18 @@ fn record(microphone: &Microphone) -> Command {
     command
 }
 
+/// To the shell, which may be gone: println! would panic.
+fn say(words: &str) {
+    let _ = writeln!(io::stdout(), "{words}");
+}
+
 /// What the shell is to say, or why there is nothing it could.
 fn dictate() -> Result<(), String> {
     let settings = folder("XDG_CONFIG_HOME", ".config").join("nova/dictation");
     let model = folder("XDG_STATE_HOME", ".local/state").join("nova/dictation/model");
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("no $XDG_RUNTIME_DIR")?;
     if !model.is_dir() {
-        println!("error no-model");
+        say("error no-model");
         return Ok(());
     }
     let dump = Command::new("timeout")
@@ -63,11 +68,11 @@ fn dictate() -> Result<(), String> {
         mic::lid_closed(),
     );
     let Some(microphone) = microphone else {
-        println!("error no-microphone");
+        say("error no-microphone");
         return Ok(());
     };
     if let Some(name) = microphone.muted {
-        println!("error muted {name}");
+        say(&format!("error muted {name}"));
         return Ok(());
     }
     // The first to go where memory runs out, as the largest by far.
@@ -95,7 +100,7 @@ fn main() -> ExitCode {
     let Err(why) = dictate() else {
         return ExitCode::SUCCESS;
     };
-    eprintln!("nova-dictate: {why}");
-    println!("error failed");
+    let _ = writeln!(io::stderr(), "nova-dictate: {why}");
+    say("error failed");
     ExitCode::FAILURE
 }
