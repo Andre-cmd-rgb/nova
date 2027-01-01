@@ -137,7 +137,8 @@ Item {
     order = screens.map(s => s.name)
     frozen = layout
     folder = Quickshell.env("XDG_RUNTIME_DIR") + "/nova/still-" + Date.now()
-    grim.command = ["sh", "-c", "mkdir -p \"$1\" && cd \"$1\" || exit; shift; i=0; for screen; do grim -t ppm -o \"$screen\" $i.ppm & i=$((i + 1)); done; wait",
+    // A screen that is off may never give its picture.
+    grim.command = ["sh", "-c", "mkdir -p \"$1\" && cd \"$1\" || exit; shift; i=0; for screen; do timeout 5 grim -t ppm -o \"$screen\" $i.ppm & i=$((i + 1)); done; wait",
       "sh", folder].concat(order)
     grim.running = true
     windowSearch.running = true

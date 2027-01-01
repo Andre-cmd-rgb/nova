@@ -5,6 +5,7 @@
 // warns: GlobalShortcut will not work.
 // warns: Failed to find render device
 // warns: Render format initialization failed
+// warns: /0.ppm
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -279,7 +280,18 @@ ShellRoot {
       screenLock.locked = true
       waiter.stays(() => !capture.opened, "nor is it there where the lock came before the stills", () => {
         screenLock.locked = false
-        record()
+        stuck()
+      })
+    })
+  }
+
+  // A screen that never gives its picture, as one that is off.
+  function stuck() {
+    run(`printf '#!/bin/sh\nexec sleep 60\n' >"\${PATH%%:*}/grim"; chmod +x "\${PATH%%:*}/grim"`, () => {
+      capture.ask("screenshot")
+      waiter.when(() => read("nova-notification-send").includes("The screen could not be read"), "said, and the key is not dead", () => {
+        same([capture.opened, capture.freezing], [false, false], "with nothing left open")
+        run(`rm "\${PATH%%:*}/grim" "$1/nova-notification-send"`, record)
       })
     })
   }

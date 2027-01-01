@@ -22,7 +22,7 @@ case ${1-} in
   '' | screen)
     if [[ -z ${1-} ]] && nova-shell nova.capture pick screenshot >/dev/null 2>&1; then exit 0; fi
     still=$(mktemp -d "${XDG_RUNTIME_DIR:?}/nova-still.XXXXXX")
-    grim -t ppm -o "$(nova-hyprland-monitor-focused)" "$still/0.ppm" || true
+    timeout 5 grim -t ppm -o "$(nova-hyprland-monitor-focused)" "$still/0.ppm" || true
     set -- --take "$still" ''
     ;;
   --take) ;;
