@@ -20,7 +20,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-use support::fake::{Fake, OAuth};
+use support::fake::{Etags, Fake, OAuth};
 use support::pc::*;
 
 /// A one-hour event of <start> and <end> in UTC.
@@ -1065,6 +1065,41 @@ fn an_item_at_a_new_address_is_the_same_item() {
         there["a"].contains("Room 2") && there["a"].contains("STATUS:CONFIRMED"),
         "with what either side changed in it",
     );
+}
+
+#[test]
+fn a_server_with_weak_etags_or_none_has_every_change() {
+    for (kind, etags) in [("weak", Etags::Weak), ("none", Etags::None)] {
+        let pc = Pc::new(&format!("etags-{kind}"));
+        let server = Server::new();
+        let phone = Phone::new(&server);
+        server.fake.state().etags = etags;
+        phone.event("home", "a", "A");
+        phone.event("home", "b", "B");
+        pc.add(&server);
+        pc.sync();
+        pc.set("Home", "a", "SUMMARY", "Changed here");
+        pc.delete("Home", "b");
+        made_here(&pc, "new@nova");
+        pc.sync();
+        let there = phone.all("home");
+        pc.check(
+            there.keys().eq(["a", "new@nova"]) && there["a"].contains("Changed here"),
+            format!("{kind}: changed, deleted and made here ({:?})", there.keys()),
+        );
+        pc.check(
+            pc.items("Home").uids() == ["a", "new@nova"] && pending(&pc) == 0.0,
+            format!("{kind}: and nothing waits ({})", pending(&pc)),
+        );
+        phone.change("home", "a", &[("SUMMARY:", "LOCATION:Room 7\r\nSUMMARY:")]);
+        pc.set("Home", "a", "SUMMARY", "Changed again");
+        pc.sync();
+        let a = phone.item("home", "a");
+        pc.check(
+            a.contains("Room 7") && a.contains("Changed again"),
+            format!("{kind}: changed on both sides, it has both"),
+        );
+    }
 }
 
 #[test]

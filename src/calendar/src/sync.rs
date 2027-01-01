@@ -441,24 +441,20 @@ impl<'a> CalendarSync<'a> {
         Ok(Some((resp.header("etag").to_string(), resp.text())))
     }
 
-    /// Writes an item over the one with <etag>, or over none where that is
-    /// "": its new ETag, and what the server kept of it.
+    /// Writes an item on the <condition> that what it replaces is what was
+    /// seen of it: its new ETag, and what the server kept of it.
     fn put(
         &mut self,
         href: &str,
         uid: &str,
         group: &[Component],
-        etag: &str,
+        condition: Option<(&str, &str)>,
     ) -> Result<(String, Group), Failure> {
         let mut cal = ical::new_calendar();
         cal.children = self.zones_of(group);
         cal.children.extend_from_slice(group);
-        let condition = if etag.is_empty() {
-            ("If-None-Match", "*")
-        } else {
-            ("If-Match", etag)
-        };
-        let headers = [("Content-Type", "text/calendar; charset=utf-8"), condition];
+        let mut headers = vec![("Content-Type", "text/calendar; charset=utf-8")];
+        headers.extend(condition);
         let resp = self
             .http()
             .request("PUT", href, Some(&serialize(&[cal])), &headers)?;
@@ -729,28 +725,39 @@ impl<'a> CalendarSync<'a> {
                 result.insert(uid, parse_group(&entry.base));
                 continue;
             }
-            match self.delete(&entry.href, &entry.etag) {
-                Ok(()) => {
-                    self.state.items.remove(&key);
-                }
-                // Changed there meanwhile: the change wins.
-                Err(Failure::Changed) => match self.get(&entry.href) {
-                    Ok(Some((etag, text))) => match self.read_item(&text) {
-                        Some((_, remote)) => {
-                            self.record(&entry.href, &uid, etag, &remote);
-                            result.insert(uid, remote);
-                        }
-                        None => self.not_sent(unreadable()),
-                    },
-                    Ok(None) => {
-                        self.state.items.remove(&key);
-                    }
-                    Err(e) => self.not_sent(e),
-                },
-                Err(Failure::Sync(e)) => self.not_sent(e),
-            }
+            self.send_deletion(&uid, &key, entry, result);
         }
         Ok(())
+    }
+
+    /// An item deleted here, deleted there, unless it changed there
+    /// meanwhile: the change wins.
+    fn send_deletion(&mut self, uid: &str, key: &str, mut entry: Entry, result: &mut Groups) {
+        loop {
+            match self.delete(&entry.href, &entry.etag) {
+                Ok(()) => break,
+                Err(Failure::Changed) => {}
+                Err(Failure::Sync(e)) => return self.not_sent(e),
+            }
+            let (etag, text) = match self.get(&entry.href) {
+                Ok(Some(found)) => found,
+                Ok(None) => break,
+                Err(e) => return self.not_sent(e),
+            };
+            if etag == entry.etag && !etag.is_empty() {
+                // It did not change: the server will not take its own ETag
+                // as a condition, as with a weak one.
+                entry.etag.clear();
+                continue;
+            }
+            let Some((_, remote)) = self.read_item(&text) else {
+                return self.not_sent(unreadable());
+            };
+            self.record(&entry.href, uid, etag, &remote);
+            result.insert(uid.to_string(), remote);
+            return;
+        }
+        self.state.items.remove(key);
     }
 
     /// The new items about to be sent, put in the state on the disk as the
@@ -790,6 +797,9 @@ impl<'a> CalendarSync<'a> {
         result: &mut Groups,
     ) {
         let mut href = url::join(&self.href(), &url::quote(&resource_name(uid), "@"));
+        // Whether the server will not take its own ETag as a condition, as
+        // with a weak one.
+        let mut refused = false;
         for _ in 0..4 {
             let entry = key.as_ref().and_then(|k| self.state.items.get(k)).cloned();
             let entry = entry.unwrap_or_default();
@@ -799,7 +809,13 @@ impl<'a> CalendarSync<'a> {
                 let sending = &mut self.state.sending;
                 sending.insert(uid.to_string(), serialize(&group));
             }
-            match self.put(&href, uid, &group, &entry.etag) {
+            let condition = match entry.etag.as_str() {
+                _ if key.is_none() => Some(("If-None-Match", "*")),
+                "" => None,
+                _ if refused => None,
+                etag => Some(("If-Match", etag)),
+            };
+            match self.put(&href, uid, &group, condition) {
                 Ok((etag, kept)) => {
                     self.record(&href, uid, etag, &kept);
                     result.insert(uid.to_string(), kept);
@@ -828,6 +844,7 @@ impl<'a> CalendarSync<'a> {
                 href = url::join(&self.href(), &(unique() + ".ics"));
                 continue;
             }
+            refused = key.is_some() && etag == entry.etag;
             key = Some(self.record(&href, uid, etag, &remote));
             match merge_item(&parse_group(&entry.base), &group, &remote) {
                 Ok(both) => {
