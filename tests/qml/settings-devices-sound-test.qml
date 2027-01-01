@@ -30,7 +30,7 @@ ShellRoot {
   }
   App { id: music; name: "Music" }
   App { id: game; name: "Game" }
-  App { id: call; name: "Call" }
+  App { id: call; name: "" }
   App { id: speakers; name: "speakers"; isStream: false }
 
   FloatingWindow {
@@ -69,7 +69,7 @@ ShellRoot {
     const slider = test.all(test.row(view, "Game"), item => typeof item.letGo === "function")[0]
     hand.mousePress(slider, slider.width / 2, slider.height / 2)
     view.nodes = [call, music, game]
-    test.when(() => test.row(view, "Call"), "another app starts", () => {
+    test.when(() => test.row(view, "Unnamed app"), "another app starts, one that gives no name", () => {
       test.same([slider.held, test.all(test.row(view, "Game"), item => item === slider).length], [true, 1], "the volume in the hand stays there")
       hand.mouseMove(slider, slider.width, slider.height / 2)
       hand.mouseRelease(slider, slider.width, slider.height / 2)

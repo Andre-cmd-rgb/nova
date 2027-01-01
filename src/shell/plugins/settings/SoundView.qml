@@ -41,10 +41,12 @@ Column {
   }
 
   function sync() {
-    var here = Array.from(nodes).filter(n => !!n && !!n.name)
-    keep("outputs", here.filter(n => n.isSink && !n.isStream && String(n.name).indexOf("effect_input.") !== 0
+    var here = Array.from(nodes).filter(n => !!n)
+    // A device is chosen by its name; an app may have none.
+    var devices = here.filter(n => !!n.name)
+    keep("outputs", devices.filter(n => n.isSink && !n.isStream && String(n.name).indexOf("effect_input.") !== 0
       && (n === selected || availability.plugged[String(n.name)] !== false)).map(row))
-    keep("inputs", AudioNodes.inputs(here).map(row))
+    keep("inputs", AudioNodes.inputs(devices).map(row))
     var streams = Audio.streams(here)
     keep("apps", streams.map(n => ({ id: n.id, name: Audio.streamName(n, Array.from(players), streams) })))
   }
