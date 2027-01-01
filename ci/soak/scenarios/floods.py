@@ -221,6 +221,8 @@ def weeks(desk, trial):
                 file.write(f"[Desktop Entry]\nType=Application\nName=Soak App {number}\nComment=Version {version}\nExec=true\nIcon=soak\nCategories=Utility;\n")
 
     def state():
+        # The App Center closed while its list was made leaves the half of it, which the next to make it clears away.
+        desk.person("nova-apps-catalog", timeout=60)
         return int(run("du", "-sk", desk.environment["HOME"]).stdout.split()[0]) / 1024
 
     def look(day):
