@@ -114,7 +114,8 @@ class VM:
         if self.iso:
             args += ["-drive", f"file={self.iso},media=cdrom,if=none,id=iso,readonly=on",
                      "-device", "ide-cd,drive=iso,bootindex=0"]
-        self.process = subprocess.Popen(args, stdin=subprocess.DEVNULL)
+        with (self.work / "qemu.log").open("a") as log:
+            self.process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stderr=log)
         self.qmp = self._connect("qmp")
         self.qmp.receive(30)
         self.command("qmp_capabilities")
@@ -123,7 +124,7 @@ class VM:
     def _connect(self, name):
         for _ in range(100):
             if self.process.poll() is not None:
-                raise Failed(f"QEMU ended with {self.process.returncode}")
+                raise Failed(f"QEMU ended with {self.process.returncode}: {(self.work / 'qemu.log').read_text()[-2000:]}")
             try:
                 link = socket.socket(socket.AF_UNIX)
                 link.connect(str(self.sockets / name))
