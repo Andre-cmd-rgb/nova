@@ -8,6 +8,21 @@ set -euo pipefail
 
 [[ -n ${1:-} ]] || exit 0
 
+# What is on the clipboard now is put back after: the files, text or picture
+# of it. A password is not, as its own app could not take it off again then.
+was=$(mktemp -d "${XDG_RUNTIME_DIR:?}/nova-emoji.XXXXXX")
+trap 'rm -rf -- "$was"' EXIT
+types=$(timeout 1 wl-paste --list-types 2>/dev/null) || types=''
+type=''
+if [[ $types != *x-kde-passwordManagerHint* ]]; then
+  for type in text/uri-list 'text/plain;charset=utf-8' text/plain UTF8_STRING STRING image/png ''; do
+    [[ $'\n'$types$'\n' != *$'\n'"$type"$'\n'* ]] || break
+  done
+fi
+if [[ -n $type ]]; then
+  timeout 1 wl-paste --no-newline --type "$type" >"$was/copy" 2>/dev/null || type=''
+fi
+
 # wtype cannot type most emoji, so this pastes one. wl-copy holds it on the
 # clipboard while SHIFT + Insert pastes it, then lets go: in the foreground,
 # so that it can be stopped, and marked sensitive, so that clipboard history
@@ -16,5 +31,7 @@ printf '%s' "$1" | wl-copy --type text/plain --sensitive --foreground &
 holder=$!
 sleep 0.15
 wtype -M shift -k Insert -m shift 2>/dev/null || true
-sleep 0.2
+# A slow window has to have read it before the other is back.
+sleep 0.5
 kill "$holder" 2>/dev/null || true
+if [[ -n $type ]]; then wl-copy --type "$type" <"$was/copy"; fi

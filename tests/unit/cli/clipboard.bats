@@ -92,3 +92,36 @@ edited() { # times
   [ "$status" -eq 2 ]
   [[ $output == "Usage: nova-clipboard-open "* ]]
 }
+
+# ---------------------------------------------------------------- an emoji
+
+# A clipboard with <types> on it, whose contents are "kept <type>".
+holds() { # type...
+  printf '%s\n' "$@" >"$SCRATCH/types"
+  stub wl-paste 'if [[ $* == *--list-types* ]]; then cat "${CALLS%/*}/types"; else echo "asked $*" >>"$CALLS.asked"; printf "kept %s" "${@: -1}"; fi'
+  stub wl-copy 'printf "wl-copy %s<%s>\n" "$*" "$(cat; echo .)" >>"$CALLS"; if [[ $* == *--foreground* ]]; then exec sleep 60; fi'
+  stub wtype 'until [[ -s $CALLS ]]; do sleep 0.01; done; printf "wtype %s\n" "$*" >>"$CALLS"'
+}
+
+@test "emoji: it is pasted, and what was on the clipboard is there again" {
+  emoji=$'wl-copy --type text/plain --sensitive --foreground<😺.>\nwtype -M shift -k Insert -m shift'
+  holds text/html text/plain UTF8_STRING
+  nova-menu-emoji-insert 😺
+  [ "$(<"$CALLS")" = "$emoji"$'\nwl-copy --type text/plain<kept text/plain.>' ]
+  rm "$CALLS"
+  holds text/plain 'text/plain;charset=utf-8' text/uri-list
+  nova-menu-emoji-insert 😺
+  [ "$(<"$CALLS")" = "$emoji"$'\nwl-copy --type text/uri-list<kept text/uri-list.>' ]
+  rm "$CALLS"
+  holds text/html image/png
+  nova-menu-emoji-insert 😺
+  [ "$(<"$CALLS")" = "$emoji"$'\nwl-copy --type image/png<kept image/png.>' ]
+  [ -z "$(ls "$XDG_RUNTIME_DIR")" ]
+}
+
+@test "emoji: a password on the clipboard is neither read nor put back" {
+  holds text/plain x-kde-passwordManagerHint
+  nova-menu-emoji-insert 😺
+  [ "$(grep -c '^wl-copy' "$CALLS")" -eq 1 ]
+  [ ! -e "$CALLS.asked" ]
+}
