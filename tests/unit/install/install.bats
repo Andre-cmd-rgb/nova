@@ -97,7 +97,7 @@ run_install() { run setsid -w bash "$REPO_ROOT/install.sh" "$@" </dev/null; }
   : >"$CALLS"
   # Go ahead, and then Enter.
   SHELL=/bin/bash run timeout 20 script -qec "bash '$REPO_ROOT/install.sh'" /dev/null <<<$'y\n'
-  [[ $output == *"or press Enter to go on"* ]]
+  [[ $output == *"or press Return to go on"* ]]
   grep -qx sudo "$CALLS"
   echo 31 >"$NOVA_SYS/class/power_supply/BAT0/capacity"
   run_install --yes

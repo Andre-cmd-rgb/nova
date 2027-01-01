@@ -161,7 +161,7 @@ Column {
       failure = toTheMenu
     } else if (!row.known && (row.security === WifiSecurityType.StaticWep || row.security === WifiSecurityType.DynamicWep)) {
       failedSsid = ssid
-      failure = "WEP is not supported"
+      failure = "Its WEP security is too old to join"
     } else if (row.secured && !row.known) {
       failedSsid = ""
       failure = ""
@@ -200,7 +200,7 @@ Column {
     label: modelData
     detail: busy ? Wifi.UNDERWAY[root.busyKind] || ""
       : root.failedSsid === modelData && root.askingSsid !== modelData ? root.failure
-      : row.enterprise ? "Asks for an identity" : row.secured === false ? "No password" : ""
+      : row.enterprise ? "Asks for a user name" : row.secured === false ? "No password" : ""
     Row {
       spacing: Style.space(8)
       Text {
@@ -212,7 +212,7 @@ Column {
         font.family: Style.font.family
         font.pixelSize: Style.font.icon
         Accessible.role: Accessible.StaticText
-        Accessible.name: (entry.row.secured ? "Secured, signal " : "Open, signal ") + (entry.row.signal || 0) + " %"
+        Accessible.name: (entry.row.secured ? "Secured, signal " : "Open, signal ") + (entry.row.signal || 0) + "%"
       }
       Button {
         visible: entry.row.known === true && !entry.row.connected
@@ -278,7 +278,7 @@ Column {
     }
     ListRow {
       visible: root.others.length === 0
-      label: root.current.length + root.known.length === 0 ? "Searching…" : "No other network in reach"
+      label: root.current.length + root.known.length === 0 ? "Looking for networks…" : "No other network in reach"
     }
   }
 
@@ -322,7 +322,7 @@ Column {
     Toggle {
       id: seen
       width: parent.width
-      label: "Show the password"
+      label: "Show password"
       onClicked: checked = !checked
     }
     Caption {

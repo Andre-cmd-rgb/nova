@@ -13,7 +13,7 @@
 //   network-password   a network that connects by itself and lacks its password
 //   printing           a printer out of paper, a held job's password, while jobs are queued
 //   keyring-prompts    the keyring's, gpg's and ssh's questions, on the card
-//   file-chooser       the desktop portal: files to open and save, Set as Background, Inhibit
+//   file-chooser       the desktop portal: files to open and save, Set as wallpaper, Inhibit
 //   screen-sharing     the desktop portal's ScreenCast: who asks, what is shared, and its end
 //   camera-watch       which apps hold a camera, for the shell's privacy indicator
 //   sound-watch        PipeWire and WirePlumber, started again once systemd gave them up

@@ -1,12 +1,12 @@
 #!/bin/bash
 
-# nova:summary=Show, set, or adjust focused Hyprland monitor scaling
+# nova:summary=Show or change the scale of the display in use
 # nova:args=[up|down|SCALE]
 
 set -euo pipefail
 
 usage() {
-  echo "Usage: nova-hyprland-monitor-scaling [up|down|SCALE]"
+  echo "Usage: nova hyprland monitor scaling [up|down|SCALE]"
 }
 
 # The config does it (data/hypr/displays.lua), for the focused display alone.

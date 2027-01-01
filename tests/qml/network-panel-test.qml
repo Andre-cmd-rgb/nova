@@ -187,7 +187,7 @@ ShellRoot {
     go()
   })
 
-  readonly property var first: ["Home", "Ana's phone", "Lab: second floor", "University", "eduroam", "Café Centrale", next.name, "Vodafone-4471", "Other Network…"]
+  readonly property var first: ["Home", "Ana's phone", "Lab: second floor", "University", "eduroam", "Café Centrale", next.name, "Vodafone-4471", "Other network…"]
 
   function opens() {
     check("shut, the radio does not look around", radio.scannerEnabled, false)
@@ -213,7 +213,7 @@ ShellRoot {
     radio.networks = { values: [home, phone, late, cafe, next, far] }
     when(() => row("Just found") !== null, "a network is found", () => {
       check("no row moved", row("Café Centrale").mapToItem(null, 0, 0).y, at)
-      check("one gone keeps its place, faint, one found goes last", [titles().indexOf("eduroam"), row("eduroam").faint, row("eduroam").status, titles().indexOf("Other Network…"), titles().indexOf("Just found")], [4, true, "Out of reach", 8, 9])
+      check("one gone keeps its place, faint, one found goes last", [titles().indexOf("eduroam"), row("eduroam").faint, row("eduroam").status, titles().indexOf("Other network…"), titles().indexOf("Just found")], [4, true, "Out of reach", 8, 9])
       check("bars at an edge do not flicker", row("Ana's phone").icon, bars)
       picture("held", go)
     })
@@ -391,7 +391,7 @@ ShellRoot {
     choose("Ana's phone")
     when(() => row("Ana's phone").status === "Connecting…", "a phone's network connects", () => {
       phone.state = ConnectionState.Disconnected
-      when(() => row("Ana's phone").status === "Failed to connect", "a failure without a word is one", () => {
+      when(() => row("Ana's phone").status === "Could not connect", "a failure without a word is one", () => {
         check("a known network is kept", phone.known, true)
         go()
       })
@@ -417,14 +417,14 @@ ShellRoot {
           check("which turns it off", manager.wifiEnabled, false)
           press(Qt.Key_W)
           check("and w on again", manager.wifiEnabled, true)
-          when(() => row("Other Network…") !== null, "the networks are back", go)
+          when(() => row("Other network…") !== null, "the networks are back", go)
         })
       })
     })
   }
 
   function hidden() {
-    choose("Other Network…")
+    choose("Other network…")
     when(() => field("Network name")?.activeFocus === true, "a hidden network's name is asked for", () => {
       type("attic")
       press(Qt.Key_Return)
@@ -432,10 +432,10 @@ ShellRoot {
       picture("hidden", () => {
         type("short")
         press(Qt.Key_Return)
-        check("a password that cannot be is not tried, and is there to type over", [row("Other Network…").status, field("Password, if it has one").selectedText.length], ["At least 8 characters", 5])
+        check("a password that cannot be is not tried, and is there to type over", [row("Other network…").status, field("Password, if it has one").selectedText.length], ["At least 8 characters", 5])
         type("not the one")
         press(Qt.Key_Return)
-        check("one that can is", row("Other Network…").status, "Connecting…")
+        check("one that can is", row("Other network…").status, "Connecting…")
         panel.close()
         when(() => {
           calls.reload()
@@ -452,20 +452,25 @@ ShellRoot {
   // the check offered.
   function asksForServer() {
     choose("eduroam")
-    when(() => field("Username, such as name@school.edu")?.activeFocus === true, "a school's network asks who it is", () => {
+    when(() => field("User name, such as name@school.edu")?.activeFocus === true, "a school's network asks who it is", () => {
       type("ana")
       press(Qt.Key_Return)
       type("secret")
       press(Qt.Key_Return)
       when(() => field("Server's domain, such as school.edu")?.activeFocus === true, "and what its server is called", () => {
-        check("or to join without the check", says("Join Without Checking"), true)
+        check("or to join without the check", says("Join without checking"), true)
         type("radius")
         press(Qt.Key_Return)
         check("one that is none is said to be", [field("Server's domain, such as school.edu").selectedText, all(item => /has a dot in it/.test(item.text)).length], ["radius", 1])
         radio.networks = { values: [home, phone, cafe, next, far] }
         when(() => row("eduroam").faint, "the network drops out of reach", () => {
-          check("and what was typed stays", field("Username, such as name@school.edu")?.text, "ana")
+          check("and what was typed stays", field("User name, such as name@school.edu")?.text, "ana")
           radio.networks = { values: [home, phone, school, cafe, next, far] }
+          // As join-enterprise makes a profile for the attempt, and takes it away.
+          school.nmSettings = [{ read: () => ({ "802-1x": { identity: "anonymous" } }) }]
+          const during = field("User name, such as name@school.edu")?.text
+          school.nmSettings = []
+          check("also while the join has a profile, and after it", [during, field("User name, such as name@school.edu")?.text], ["ana", "ana"])
           picture("school", () => {
             press(Qt.Key_Escape)
             when(() => field("Password") === null, "and is put away", go)
@@ -669,12 +674,12 @@ ShellRoot {
     when(() => row("eduroam") !== null && row("University") !== null, "the rows are there, " + name, () => {
       picture(name, () => {
         choose("eduroam")
-        when(() => field("Username, such as name@school.edu")?.activeFocus === true, "a form, " + name, () => {
+        when(() => field("User name, such as name@school.edu")?.activeFocus === true, "a form, " + name, () => {
           type("ana")
           press(Qt.Key_Return)
           type("secret")
           press(Qt.Key_Return)
-          when(() => says("Join Without Checking"), "with all its fields, " + name, () => {
+          when(() => says("Join without checking"), "with all its fields, " + name, () => {
             picture(name + "-school", () => {
               check("no words are cut or over others", crossed(), [])
               panel.close()

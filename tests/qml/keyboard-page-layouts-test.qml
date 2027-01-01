@@ -7,7 +7,7 @@ import "plugins/settings"
 
 // Settings' keyboard layouts by the keys alone: a layout moved keeps them, one
 // taken out gives them to the next, and a button that would change nothing is
-// off, with why. In a window too low for Add a Layout, its buttons are in sight.
+// off, with why. In a window too low for Add a layout, its buttons are in sight.
 ShellRoot {
   id: root
 
@@ -60,7 +60,7 @@ ShellRoot {
     hand.keyClick(Qt.Key_Return)
     test.same([view.layouts, at()], [["fr", "de"], "de 0"], "one taken out gives them to the next")
     hand.keyClick(Qt.Key_Return)
-    test.same([view.layouts, test.button(view, "Add Layout…").activeFocus], [["fr"], true], "and the last but one to Add Layout")
+    test.same([view.layouts, test.button(view, "Add layout…").activeFocus], [["fr"], true], "and the last but one to Add Layout")
 
     view.sent = null
     root.sent = []
@@ -69,7 +69,7 @@ ShellRoot {
     test.same([row("us").detail !== "", row("gr").detail], [true, ""], "and says so")
 
     view.overlayParent = low
-    test.button(view, "Add Layout…").clicked()
+    test.button(view, "Add layout…").clicked()
     hand.keyClick(Qt.Key_Tab)
     const cancel = test.button(low, "Cancel")
     test.same(cancel.activeFocus, true, "Tab goes from the search to Cancel")

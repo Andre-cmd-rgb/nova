@@ -5,7 +5,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "KeyboardModel.js" as Model
 
-// Add a Layout: xkb's layouts, found as they are typed, and the keys of the
+// Add a layout: xkb's layouts, found as they are typed, and the keys of the
 // one chosen drawn under them before it is added.
 Sheet {
   id: sheet
@@ -34,7 +34,7 @@ Sheet {
     picked(choice.value)
   }
 
-  title: "Add a Layout"
+  title: "Add a layout"
   first: search
   onCanceled: opened = false
   onAccepted: add()
@@ -128,7 +128,8 @@ Sheet {
     EmptyState {
       parent: list
       visible: sheet.found.length === 0
-      title: sheet.known.length === 0 ? "The layouts could not be read" : "No layouts found"
+      title: sheet.known.length === 0 ? "The layouts could not be read" : "No results"
+      hint: sheet.known.length === 0 ? "Open this page again." : ""
     }
   }
 

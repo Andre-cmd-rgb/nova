@@ -1,6 +1,6 @@
 {
   "id": "nova.nightlight",
-  "name": "Night Light",
+  "name": "Night light",
   "description": "The night light, hyprsunset's warmer screen, for the bar's switch, and its schedule.",
   "kinds": [
     "service"

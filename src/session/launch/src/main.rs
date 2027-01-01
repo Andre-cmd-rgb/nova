@@ -65,7 +65,7 @@ fn report(message: &str) {
                 "error",
                 "-a",
                 "nova-launch",
-                "App failure",
+                "The app did not open",
             ])
             .arg(message)
             .status();
@@ -112,14 +112,14 @@ fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-')
         {
-            return Err(format!("{action} is not the name of a desktop action"));
+            return Err(format!("{action} is not the name of an action"));
         }
     }
     if !id_is_valid(id) {
-        return Err(format!("{id} is not a desktop entry id"));
+        return Err(format!("{id} is not an app's name"));
     }
     let path = desktop::find(&desktop::application_dirs(), id)
-        .ok_or_else(|| format!("There is no desktop entry {id}"))?;
+        .ok_or_else(|| format!("{id} is not installed"))?;
     let entry = Entry::read(&path)?;
     // Where the app runs: its Path, and what is relative in the entry is
     // relative to that.
@@ -127,7 +127,7 @@ fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
     if let Some(dir) = &workdir {
         if !dir.is_dir() {
             return Err(format!(
-                "The desktop entry {id} wants to run in {}, which is not a folder",
+                "{id} wants to run in {}, which is not a folder",
                 dir.display()
             ));
         }
@@ -135,10 +135,7 @@ fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
     entry.check_runnable(workdir.as_deref())?;
     let exec = entry.exec(action)?;
     if desktop::which_in(&exec[0], workdir.as_deref()).is_none() {
-        return Err(format!(
-            "The desktop entry {id} starts {}, which is not installed",
-            exec[0]
-        ));
+        return Err(format!("{id} starts {}, which is not installed", exec[0]));
     }
     let absolute = env::current_dir().map_or(path.clone(), |d| d.join(&path));
     let source = absolute.to_string_lossy().into_owned();

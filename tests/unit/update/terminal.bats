@@ -81,7 +81,7 @@ in_terminal() { script -qec "$REPO_ROOT/src/update/nova-update" /dev/null | sed 
   stub paru 'echo "PARU $*"'
   export WAITING='[{"kind":"system"},{"kind":"aur"}]' TERM=xterm
   echo y | in_terminal >"$SCRATCH/screen"
-  grep -F ' 50 %  Installing 1 of 2: a' "$SCRATCH/screen"
+  grep -F ' 50%  Installing 1 of 2: a' "$SCRATCH/screen"
   grep -F '━━━' "$SCRATCH/screen"
   grep -F "Update the AUR's packages too, with paru?" "$SCRATCH/screen"
   # Another program is called nova there.

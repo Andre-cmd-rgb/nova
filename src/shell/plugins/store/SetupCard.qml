@@ -51,7 +51,7 @@ Rectangle {
       visible: card.st.action !== "busy"
       tabStop: true
       primary: true
-      text: "Set Up"
+      text: "Set up"
       onClicked: card.store.setUp()
     }
     Progress {

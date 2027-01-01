@@ -98,7 +98,7 @@ Ui.Panel {
     if (key !== "other") return ({})
     const job = !!wifi.doing && wifi.doing.ssid === ""
     const failure = wifi.failure && wifi.failure.ssid === "" ? wifi.failure : null
-    return { icon: "󰐕", title: "Other Network…", open: wifi.asking === "", busy: job, failed: !!failure,
+    return { icon: "󰐕", title: "Other network…", open: wifi.asking === "", busy: job, failed: !!failure,
       status: job ? Wifi.UNDERWAY.connect : failure ? failure.why : "" }
   }
 

@@ -5,7 +5,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "PrintersModel.js" as Model
 
-// Add Printer: the printers on the network and plugged in, then a name and a
+// Add printer: the printers on the network and plugged in, then a name and a
 // driver for the one chosen, the one CUPS recommends unless another is
 // picked.
 Sheet {
@@ -73,7 +73,7 @@ Sheet {
     }
   }
 
-  title: device ? "Add “" + (device.info || device.uri) + "”" : "Add Printer"
+  title: device ? "Add “" + (device.info || device.uri) + "”" : "Add printer"
   onCanceled: opened = false
   onAccepted: add()
 
@@ -85,7 +85,7 @@ Sheet {
     onExited: code => {
       sheet.devices = sheet.parsed(discovered.text, "devices")
       sheet.searched = true
-      if (code !== 0) sheet.failure = Util.failureText(discoverErrors.text, "Could not look for printers.")
+      if (code !== 0) sheet.failure = Util.failureText(discoverErrors.text, "Could not look for printers. Close this and try again.")
     }
   }
 
@@ -102,7 +102,7 @@ Sheet {
       }
       sheet.looksForDriver = false
       if (!sheet.driver) sheet.driver = Model.recommended(device, sheet.parsed(fitting.text, "drivers"))
-      if (code !== 0) sheet.failure = Util.failureText(fittingErrors.text, "Could not look for a driver.")
+      if (code !== 0) sheet.failure = Util.failureText(fittingErrors.text, "Could not look for a driver. Choose one from the list.")
     }
   }
 
@@ -114,7 +114,7 @@ Sheet {
     stderr: StdioCollector { id: everyErrors }
     onExited: code => {
       sheet.drivers = sheet.parsed(every.text, "drivers").map(one => ({ value: one.id, name: one.name }))
-      failure = code === 0 ? "No drivers found" : Util.failureText(everyErrors.text, "Could not list the drivers.")
+      failure = code === 0 ? "No drivers found" : Util.failureText(everyErrors.text, "Could not list the drivers. Close this and try again.")
     }
   }
 
@@ -122,7 +122,7 @@ Sheet {
     id: driverSheet
     parent: sheet.parent
     z: sheet.z + 1
-    title: "Choose a Driver"
+    title: "Choose a driver"
     choices: sheet.drivers
     emptyText: everyDriver.running ? "Loading drivers…" : everyDriver.failure
     nothingText: "No drivers found"
@@ -217,7 +217,7 @@ Sheet {
     footer: Caption {
       width: parent.width
       visible: nameField.text !== "" && !Model.validName(nameField.text)
-      text: "A name has no spaces, slashes or number signs."
+      text: "A name cannot have spaces, slashes or number signs."
       color: Commons.Color.urgent
     }
   }

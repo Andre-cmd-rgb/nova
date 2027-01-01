@@ -1,12 +1,12 @@
 #!/bin/bash
 
-# nova:summary=Enable, disable, or toggle the touchpad
+# nova:summary=Turn the touchpad on or off
 # nova:args=[on|off|toggle]
 
 set -euo pipefail
 
 usage() {
-  echo "Usage: nova-toggle-touchpad [on|off|toggle]" >&2
+  echo "Usage: nova toggle touchpad [on|off|toggle]" >&2
   exit 2
 }
 
@@ -40,7 +40,7 @@ turn_on() {
   rm -f "$kept"
   usable_device
   set_enabled true
-  nova-osd -i touchpad -m "Touchpad enabled" || true
+  nova-osd -i touchpad -m "Touchpad on" || true
 }
 
 turn_off() {
@@ -48,7 +48,7 @@ turn_off() {
   set_enabled false
   mkdir -p "${kept%/*}"
   printf '%s\n' "$device" >"$kept"
-  nova-osd -i touchpad -m "Touchpad disabled" || true
+  nova-osd -i touchpad -m "Touchpad off" || true
 }
 
 # Toggles when given nothing, as the touchpad key does.

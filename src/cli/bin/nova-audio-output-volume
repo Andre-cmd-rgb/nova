@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Turn the output volume up or down, or mute it, and show it in the OSD
+# nova:summary=Turn the volume up or down, or mute it
 # nova:args=<raise|lower|mute-toggle|+N|-N>
 
 # The volume keys from a terminal: the shell takes the step, as it does theirs.
@@ -13,5 +13,5 @@ esac
 if [[ ${1:-} =~ ^([+-])0*([0-9]{1,3})$ ]]; then
   exec nova-shell keys volume "${BASH_REMATCH[1]#+}${BASH_REMATCH[2]}"
 fi
-echo "Usage: nova-audio-output-volume <raise|lower|mute-toggle|+N|-N>" >&2
+echo "Usage: nova audio output volume <raise|lower|mute-toggle|+N|-N>" >&2
 exit 2

@@ -28,7 +28,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
 @test "osd: --help prints how to call it, and shows nothing" {
   run "$REPO_ROOT/src/cli/bin/nova-osd" --help
   [ "$status" -eq 0 ]
-  [ "$output" = "Usage: nova-osd [-i|--icon <icon>] [-m|--message <text>] [-p|--progress <0-100>] [-d|--duration <ms>]" ]
+  [ "$output" = "Usage: nova osd [-i|--icon <icon>] [-m|--message <text>] [-p|--progress <0-100>] [-d|--duration <ms>]" ]
   [ ! -s "$CALLS" ]
 }
 

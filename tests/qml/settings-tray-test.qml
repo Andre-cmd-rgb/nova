@@ -4,7 +4,7 @@ import "plugins/settings" as Settings
 import "plugins/settings/TrayIcons.js" as TrayIcons
 import "plugins/bar/widgets/tray/TrayList.js" as TrayList
 
-// Menu Bar's tray icons, with stand-ins: a row for each in the tray and each
+// The Bar page's tray icons, with stand-ins: a row for each in the tray and each
 // hidden one, by its app's name, with a switch that hides it, its name kept,
 // or shows it again. Two apps that share an Id (Electron's) have a row each,
 // and the bar hides only the one hidden.

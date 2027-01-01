@@ -11,7 +11,7 @@ case ${1:-toggle} in
   on) flag=off ;;
   off) flag=on ;;
   *)
-    echo "Usage: nova-toggle-bar [toggle|on|off]" >&2
+    echo "Usage: nova toggle bar [toggle|on|off]" >&2
     exit 2
     ;;
 esac

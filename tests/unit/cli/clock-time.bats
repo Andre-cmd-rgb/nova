@@ -56,5 +56,10 @@ layout() { # json
   printf '#!/bin/bash\nprintf "%%s\\n" "${@: -1}" >"%s/sent"\n' "$SCRATCH" >"$SCRATCH/bin/nova-notification-send"
   chmod +x "$SCRATCH/bin/nova-notification-send"
   "$REPO_ROOT/src/cli/bin/nova-notification-time"
-  [[ $(cat "$SCRATCH/sent") =~ ^[A-Za-z]+\ ([1-9]|1[0-2]):[0-5][0-9]\ [AP]M\ \ · ]]
+  [[ $(cat "$SCRATCH/sent") =~ ^[A-Za-z]+\ ([1-9]|1[0-2]):[0-5][0-9]\ [AP]M\ \ ·\ \ [1-9][0-9]?\ [A-Z][a-z]+\ 20[0-9][0-9]\ \ ·\ \ Week\ [1-9] ]]
+  # The month first where the region has it so.
+  printf '#!/bin/bash\necho %%m/%%d/%%Y\n' >"$SCRATCH/bin/locale"
+  chmod +x "$SCRATCH/bin/locale"
+  LC_ALL= LC_TIME=en_US.UTF-8 "$REPO_ROOT/src/cli/bin/nova-notification-time" 2>/dev/null
+  [[ $(cat "$SCRATCH/sent") =~ ·\ \ [A-Z][a-z]+\ [1-9][0-9]?,\ 20[0-9][0-9]\ \ · ]]
 }

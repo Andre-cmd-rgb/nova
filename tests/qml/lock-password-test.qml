@@ -128,7 +128,7 @@ ShellRoot {
     rules("nova-lock-password", said + "auth optional pam_exec.so quiet expose_authtok /bin/false\nauth required pam_deny.so\n", () => locked(() => {
       type("right")
       waiter.when(() => service.password.failure !== "", "the check ends", () => {
-        check(service.password.failure === "Too many tries. Try again in 9 minutes", "the system's limit is said, with its minutes: " + service.password.failure)
+        check(service.password.failure === "Too many tries. Try again in 9 minutes.", "the system's limit is said, with its minutes: " + service.password.failure)
         code()
       })
     }))
@@ -166,7 +166,7 @@ ShellRoot {
       service.patience.interval = 300
       type("right")
       waiter.when(() => service.password.failure !== "", "a check that never ends is given up", () => {
-        check(service.password.failure === "Could not check the password" && !service.password.checking && service.locked,
+        check(service.password.failure === "Could not check the password. Try again." && !service.password.checking && service.locked,
           "that is said, and the field is free again")
         slow()
       })

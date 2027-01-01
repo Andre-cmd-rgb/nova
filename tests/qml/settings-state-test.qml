@@ -108,7 +108,7 @@ ShellRoot {
     state.run(["sh", "-c", write({ transparent: true, tray: "c" }, 300)], { "bar.tray": "c" })
     same(state.busy, true, "Settings is busy with them")
     waiter.when(() => idle() && state.asked.length === 0, "a command that hangs is stopped, and the one after it run", () => {
-      same([state.failure, state.info.bar.transparent, state.busy], ["That took too long, and was stopped.", true, false], "which is said, and the change shown goes back")
+      same([state.failure, state.info.bar.transparent, state.busy], ["That took too long, and was stopped. Try again.", true, false], "which is said, and the change shown goes back")
       state.patience = 5000
       unread()
     })

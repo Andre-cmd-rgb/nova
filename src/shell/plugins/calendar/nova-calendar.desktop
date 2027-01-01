@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Calendar
+Comment=Events, tasks and reminders
+Keywords=agenda;appointment;schedule;event;meeting;task;todo;reminder;month;week;
+Icon=nova-calendar
+Exec=nova calendar
+TryExec=nova
+Terminal=false
+StartupNotify=false
+Categories=Office;Calendar;
+OnlyShowIn=Nova;

@@ -36,7 +36,7 @@ ShellRoot {
     sheet.open()
     sheet.busy = true
     sheet.finish(0, 'not JSON')
-    check(sheet.opened && sheet.error === "Could not change the password.", "missing results fail closed")
+    check(sheet.opened && sheet.error === "The password could not be changed. Try again.", "missing results fail closed")
     sheet.cancel()
 
     sheet.open()
@@ -54,7 +54,7 @@ ShellRoot {
     sheet.repeatedPassword = "new"
     sheet.submit()
     waitFor(function () { return !sheet.busy }, function (done) {
-      check(done && sheet.opened && sheet.error === "Could not change the password.", "a helper that cannot start lets the sheet go, saying so")
+      check(done && sheet.opened && sheet.error === "The password could not be changed. Try again.", "a helper that cannot start lets the sheet go, saying so")
       check(!sheet.currentPassword && !sheet.newPassword && !sheet.repeatedPassword, "and clears the secrets")
       sheet.cancel()
       check(!sheet.opened, "which can then be cancelled")

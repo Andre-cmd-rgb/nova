@@ -6,7 +6,7 @@ import "SettingsSearch.js" as Search
 // What Settings' search looks through, read at the first search:
 // search-index.json, which the build makes of the pages' QML
 // (tools/settings-index), or that QML itself where there is none. The rows a
-// view's command lists (Keyboard Shortcuts') are added as it answers.
+// view's command lists (Keyboard shortcuts') are added as it answers.
 QtObject {
   id: settingsIndex
 

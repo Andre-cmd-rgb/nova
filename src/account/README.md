@@ -42,7 +42,7 @@ can take over; it asks only when the wallet's password is not the login's.
 
 ## Changing the password
 
-`nova-password-change` is Settings' Change Password. `passwd` changes the
+`nova-password-change` is Settings' Change password. `passwd` changes the
 account's password; the helper then asks gnome-keyring to change the login
 keyring's, as gnome-keyring's own PAM module would. Nova edits no PAM file of
 another package's for it. Once `passwd` has its last answer the change is

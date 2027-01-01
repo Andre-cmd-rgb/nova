@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import qs.Commons
 import qs.Ui
 import "MenuModel.js" as MenuModel
@@ -108,9 +109,9 @@ Item {
     } else if (!typed.trim()) {
       rows = MenuModel.menuRows(source.catalog, here, source.answers)
     } else {
-      const finds = MenuModel.searchRows(source.catalog, here, typed, source.answers, source.memory)
+      const finds = MenuModel.searchRows(source.catalog, here, typed, source.answers, source.memory, here === "root" ? source.windows() : [])
       rows = here !== "root" ? finds : MenuModel.answerRows(source.answerFor(typed), typed)
-        .concat(finds, MenuModel.fileRows(source.files, typed, Quickshell.env("HOME")))
+        .concat(MenuModel.timerRows(typed), finds, MenuModel.fileRows(source.files, typed, Quickshell.env("HOME")))
       if (here === "root" && rows.length === 0 && !waiting && !source.isSum) rows = [MenuModel.storeRow(typed)]
     }
     window.show(rows)
@@ -202,6 +203,7 @@ Item {
 
   function run(item) {
     if (item.kind === "app") apps.launch(item)
+    else if (item.kind === "window") Hyprland.dispatch("hl.dsp.focus({ window = \"address:0x" + item.address + "\" })")
     else if (item.mode) PowerModes.set(item.mode)
     else if (item.run) Quickshell.execDetached(item.run)
     else Util.execDetached(item.command)

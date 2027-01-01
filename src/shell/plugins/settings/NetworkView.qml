@@ -99,7 +99,7 @@ Section {
     stderr: StdioCollector { id: complaint }
     onExited: code => {
       if (code === 0) root.provider = command[1]
-      else if (root.next.length === 0) root.trouble = Util.failureText(complaint.text, "DNS could not be changed.")
+      else if (root.next.length === 0) root.trouble = Util.failureText(complaint.text, "DNS could not be changed. Try again.")
     }
     onRunningChanged: if (!running) Qt.callLater(root.apply)
   }
@@ -139,7 +139,7 @@ Section {
     id: sheet
     parent: root.overlayParent
     z: 100
-    title: "DNS Servers"
+    title: "DNS servers"
     first: field
     readonly property var servers: field.text.trim().split(/[\s,]+/).filter(Boolean)
 

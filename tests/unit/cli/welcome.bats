@@ -45,7 +45,7 @@ welcome() { "$REPO_ROOT/src/cli/bin/nova-welcome" "$@"; }
 @test "a welcome that could not be shown is shown at the next login" {
   SHELL_ANSWER=unknown run welcome first
   [ "$status" -eq 1 ]
-  [ "$output" = "nova-welcome: could not open the welcome; is the shell running?" ]
+  [ "$output" = "nova-welcome: could not open the welcome; run nova restart shell, and try again" ]
   : >"$CALLS"
   run welcome first
   [ "$status" -eq 0 ]

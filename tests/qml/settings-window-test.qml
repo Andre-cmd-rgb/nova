@@ -110,14 +110,14 @@ ShellRoot {
 
   function again() {
     settings.close()
-    settings.fitTo(1536, 960)
     settings.open("{}")
     const pages = shown(item => item.follow !== undefined)
-    waiter.when(() => pages.height > 0 && pages.count === settings.pages.length, "opened on a laptop's screen", () => {
-      // The window here is as high as the test's own screen lets it be.
+    waiter.when(() => pages.height > 0 && pages.count === settings.pages.length, "opened again", () => {
+      // As it opens it measures the test's own screen.
+      settings.fitTo(1536, 960)
       const room = settings.fit.height - (window().contentItem.height - pages.height)
       same([pages.contentHeight <= room, settings.fit.height <= 960 - 80], [true, true],
-        "every page's name is in sight there (" + pages.contentHeight + " in " + room + ")")
+        "every page's name is in sight on a laptop's screen (" + pages.contentHeight + " in " + room + ")")
       settings.close()
       settings.fitTo(1280, 680)
       same(settings.fit.height, 600, "and on a small screen the window is no higher than that has room for")
@@ -218,7 +218,7 @@ ShellRoot {
       same(row("Web browser") !== null, true, "and shows its rows all the same")
       same(text("That did not work"), null, "and the page left took its failure with it")
       stateFile.setText(JSON.stringify(whole))
-      hand.mouseClick(shown(item => item.text === "Try Again" && item.clicked !== undefined))
+      hand.mouseClick(shown(item => item.text === "Try again" && item.clicked !== undefined))
       waiter.when(() => !row("Could not read all of this page"), "until it can", leaving)
     })
   }

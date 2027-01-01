@@ -171,7 +171,7 @@ pub fn screens(monitors: &str) -> BTreeMap<String, Screen> {
             let text = |key: &str| m.get(key).and_then(Json::as_str).unwrap_or("").trim();
             let label =
                 if name.starts_with("eDP") || name.starts_with("LVDS") || name.starts_with("DSI") {
-                    "Built-in Display".to_owned()
+                    "Built-in display".to_owned()
                 } else if !text("model").is_empty() {
                     text("model").to_owned()
                 } else {
@@ -208,7 +208,7 @@ pub fn ask(
     let takes = |kinds: u32| all || asker.kinds & kinds != 0;
     let outputs = if takes(SCREEN) { outputs } else { &[] };
     let windows = if takes(WINDOW) { windows } else { &[] };
-    let mut ask = Ask::new(Glyph::Share, "Share Screen");
+    let mut ask = Ask::new(Glyph::Share, "Share screen");
     ask.text = format!("Choose what {app} will see.");
     ask.accept = "Share".into();
     ask.grants = true;
@@ -225,7 +225,7 @@ pub fn ask(
             label,
             detail: format!("{w} × {h}"),
             glyph: "monitor".into(),
-            section: "Screens".into(),
+            section: "Displays".into(),
             window: String::new(),
         });
     }
@@ -255,7 +255,7 @@ pub fn ask(
     if takes(SCREEN | PART) {
         ask.choices.push(Choice {
             id: "region".into(),
-            label: "Part of the Screen…".into(),
+            label: "Part of the screen…".into(),
             detail: "Draw the area to share".into(),
             glyph: "region".into(),
             section: "Area".into(),
@@ -485,7 +485,7 @@ mod tests {
         assert_eq!(
             s["eDP-1"],
             Screen {
-                label: "Built-in Display".into(),
+                label: "Built-in display".into(),
                 pixels: Some((2560, 1600))
             }
         );
@@ -506,7 +506,7 @@ mod tests {
         scr.insert(
             "eDP-1".to_string(),
             Screen {
-                label: "Built-in Display".into(),
+                label: "Built-in display".into(),
                 pixels: Some((2560, 1600)),
             },
         );
@@ -551,19 +551,24 @@ mod tests {
         assert_eq!(
             rows,
             vec![
-                ("screen:eDP-1", "Built-in Display", "2560 × 1600", "Screens"),
-                ("screen:DP-2", "U2720Q", "DP-2  ·  2560 × 1440", "Screens"),
+                (
+                    "screen:eDP-1",
+                    "Built-in display",
+                    "2560 × 1600",
+                    "Displays"
+                ),
+                ("screen:DP-2", "U2720Q", "DP-2  ·  2560 × 1440", "Displays"),
                 (
                     "screen:HDMI:3",
                     "U2720Q",
                     "HDMI:3  ·  1920 × 1080",
-                    "Screens"
+                    "Displays"
                 ),
                 ("window:12", "Nova — Mozilla Firefox", "Firefox", "Windows"),
                 ("window:7", "foot", "", "Windows"),
                 (
                     "region",
-                    "Part of the Screen…",
+                    "Part of the screen…",
                     "Draw the area to share",
                     "Area"
                 ),

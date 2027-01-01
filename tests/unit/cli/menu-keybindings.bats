@@ -37,7 +37,7 @@ pick() { # description
 @test "every shortcut is listed by what it does, its keys under it" {
   run nova-menu-keybindings
   [ "$status" -eq 0 ]
-  grep -qxF $'\tSearch keyboard shortcuts\tSuper + K' "$SCRATCH/options"
+  grep -qxF $'\tSearch keyboard shortcuts\tSuper+K' "$SCRATCH/options"
   [ "$(wc -l <"$SCRATCH/options")" -gt 60 ]
   [ -z "$(grep -vE $'^\t[^\t]+\t[^\t]+$' "$SCRATCH/options")" ]
   [ ! -s "$CALLS" ]

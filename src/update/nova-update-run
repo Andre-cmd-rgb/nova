@@ -44,10 +44,10 @@ running() { systemctl --quiet is-active nova-update.service; }
 if ! running; then
   ! $attach || exit 3
   ! nova-in-snapshot ||
-    end failed "This is a snapshot, and an update would not last in it. Restore it first, with Restore now or limine-snapper-restore, and update then."
+    end failed "This is a snapshot, and an update would not last in it. Restore it first, with “Restore now” or limine-snapper-restore, and update then."
   battery=$(cat "${NOVA_SYS:-/sys}"/class/power_supply/BAT*/capacity 2>/dev/null | sort -n | sed -n 1p) || true
   systemd-ac-power || ((${battery:-100} >= 20)) ||
-    end failed "Plug in the charger first: the battery is at $battery %, and an update must not be cut off."
+    end failed "Plug in the charger first: the battery is at $battery%, and an update must not be cut off."
   say '{"phase":"password","percent":0,"text":"Waiting for your password"}'
   status=0
   nova-as-root /usr/lib/nova/nova-update-system || status=$?

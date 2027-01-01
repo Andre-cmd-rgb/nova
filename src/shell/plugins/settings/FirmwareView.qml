@@ -6,7 +6,7 @@ import qs.Ui
 
 // The updates of the computer's own firmware (fwupd's), under Software
 // Update: there only while one waits, goes in or waits for a restart. They
-// are looked for once after a start, and with Check Now; the looking and
+// are looked for once after a start, and with Check now; the looking and
 // the installing are a unit's (nova-firmware-job), which outlives the page.
 Section {
   id: root
@@ -69,7 +69,7 @@ Section {
     id: starter
     stderr: StdioCollector { id: complaint }
     onExited: code => {
-      if (code !== 0 && command[1] === "install") root.trouble = Util.failureText(complaint.text, "The firmware update could not be started.")
+      if (code !== 0 && command[1] === "install") root.trouble = Util.failureText(complaint.text, "The firmware update did not start. Try again.")
     }
   }
 
@@ -89,7 +89,7 @@ Section {
           : row.modelData.current + " → " + row.modelData.version + (row.modelData.summary ? "\n" + row.modelData.summary : "")
         Button {
           visible: !row.installing && row.modelData.status !== "installed"
-          text: row.modelData.status === "failed" ? "Try Again" : row.modelData.needsReboot ? "Install…" : "Install"
+          text: row.modelData.status === "failed" ? "Try again" : row.modelData.needsReboot ? "Install…" : "Install"
           enabled: !root.busy
           bordered: true
           tabStop: true
@@ -100,7 +100,7 @@ Section {
         }
         Caption {
           visible: row.installing && row.modelData.progress > 0
-          text: row.modelData.progress + " %"
+          text: row.modelData.progress + "%"
         }
       }
       ProgressLine {
@@ -115,7 +115,7 @@ Section {
     label: "Restart to finish"
     detail: "The screen may stay dark for a few minutes."
     Button {
-      text: "Restart Now"
+      text: "Restart now"
       primary: true
       tabStop: true
       onClicked: Util.execArgv(["nova-system-reboot"])

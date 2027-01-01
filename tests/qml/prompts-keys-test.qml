@@ -52,7 +52,7 @@ ShellRoot {
     asked(raw, surface => waiter.when(() => !card.held, "the question is let go", () => then(surface)))
   }
 
-  readonly property var background: ({ title: "Set as Background", text: "Photos asks.", accept: "Set Background", grants: true })
+  readonly property var background: ({ title: "Set as wallpaper", text: "Photos asks.", accept: "Set wallpaper", grants: true })
   readonly property var pair: ({ title: "Pair", code: "123456", accept: "Pair" })
   readonly property var signIn: ({ title: "Sign in", accept: "Print", fields: [{ id: "user", label: "User", value: "" }, { id: "password", label: "Password", secret: true }] })
   readonly property var share: ({ title: "Share", accept: "Share", grants: true, toggles: [{ id: "again", label: "Again" }],
@@ -144,7 +144,7 @@ ShellRoot {
 
   // The compositor closes a window whose screen goes, as this does.
   function unplugged() {
-    open({ title: "Unlock", fields: [{ id: "p", label: "Passphrase", secret: true }] }, surface => {
+    open({ title: "Unlock", fields: [{ id: "p", label: "Password", secret: true }] }, surface => {
       press("o", "n")
       surface.contentItem.Window.window.close()
       check(!surface.visible && card.ask !== null, "its screen unplugged, the card's window is gone, and the question is not")

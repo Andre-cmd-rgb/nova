@@ -192,7 +192,7 @@ Column {
       label: "Could not read all of this page"
       detail: page.problems.join("\n")
       Button {
-        text: "Try Again"
+        text: "Try again"
         bordered: true
         tabStop: true
         onClicked: page.settings.load()

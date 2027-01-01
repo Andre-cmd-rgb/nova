@@ -618,13 +618,10 @@ fn a_mistake_is_said_on_stderr_and_in_a_notification_and_starts_nothing() {
             vec!["--", "no-such-command-here"],
             "Command not found: no-such-command-here",
         ),
-        (
-            vec!["--", "gone.desktop"],
-            "There is no desktop entry gone.desktop",
-        ),
+        (vec!["--", "gone.desktop"], "gone.desktop is not installed"),
         (
             vec!["--", "gone.desktop:action"],
-            "There is no desktop entry gone.desktop",
+            "gone.desktop is not installed",
         ),
     ] {
         let _ = fs::remove_file(&told);
@@ -1021,8 +1018,7 @@ fn an_entry_is_opened_by_its_id_alone_never_by_a_path() {
         assert_eq!(run.status.code(), Some(1), "{word}");
         let said = text(&run.stderr);
         assert!(
-            said.contains("is not a desktop entry id")
-                || said.contains("There is no desktop entry"),
+            said.contains("is not an app's name") || said.contains("is not installed"),
             "{word}: {said}"
         );
     }

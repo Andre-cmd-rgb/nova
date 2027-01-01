@@ -3,6 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
+import "../../Commons/ClockFormat.js" as ClockFormat
 
 // A month: six weeks of days, each with as much of what it has as fits. An
 // item is dragged to another day, keeping its time; a drag over empty days
@@ -104,7 +105,7 @@ Item {
         y: Style.space(3)
         calendar: view.calendar
         day: cell.day
-        label: new Date(cell.day).getDate() === 1 ? Qt.formatDate(new Date(cell.day), "d MMM") : new Date(cell.day).getDate()
+        label: new Date(cell.day).getDate() === 1 ? ClockFormat.dayOf(cell.day, "d MMM") : new Date(cell.day).getDate()
         quiet: !cell.inMonth
       }
 

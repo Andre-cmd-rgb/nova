@@ -21,7 +21,7 @@ case ${1:-} in
     ;;
   up | down | max | min | [1-9]% | [1-9][0-9]% | 100%) exec nova-shell keys brightness "${1%\%}" ;;
   *)
-    echo "Usage: nova-brightness-display <up|down|max|min|N%|off|on>" >&2
+    echo "Usage: nova brightness display <up|down|max|min|N%|off|on>" >&2
     exit 2
     ;;
 esac

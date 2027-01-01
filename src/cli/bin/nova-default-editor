@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Say or set the default editor, which text files open in
+# nova:summary=Show or set the default editor, which text files open in
 # nova:args=[--installed | code|codium|cursor|zed|sublime_text|kate|gnome-text-editor|helix|nvim|vim|micro|emacs]
 
 set -euo pipefail
@@ -81,7 +81,7 @@ for editor in "${editors[@]}"; do
   [[ $short != "$1" ]] || break
 done
 if [[ $short != "$1" ]]; then
-  echo "Usage: nova-default-editor [--installed | code|codium|cursor|zed|sublime_text|kate|gnome-text-editor|helix|nvim|vim|micro|emacs]" >&2
+  echo "Usage: nova default editor [--installed | code|codium|cursor|zed|sublime_text|kate|gnome-text-editor|helix|nvim|vim|micro|emacs]" >&2
   exit 2
 fi
 start_of "$command" "$entries" >/dev/null || { echo "nova-default-editor: $name is not installed" >&2; exit 1; }

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Show or choose the DNS servers of the network in use
+# nova:summary=Show or set the DNS servers of the network in use
 # nova:args=[Cloudflare|Google|DHCP|Custom <server>...]
 
 # Without an argument, whose servers the network in use has: Cloudflare,
@@ -16,7 +16,7 @@ fail() {
 }
 
 usage() {
-  echo "Usage: nova-dns [Cloudflare|Google|DHCP|Custom <server>...]" >&2
+  echo "Usage: nova dns [Cloudflare|Google|DHCP|Custom <server>...]" >&2
   exit 2
 }
 
@@ -73,5 +73,5 @@ case $choice:$# in
   Custom:[1-4]) ;;
   *) usage ;;
 esac
-link || fail "there is no network to set DNS servers for"
+link || fail "connect to a network first: there is none to set DNS servers for"
 use "$@"

@@ -85,7 +85,7 @@ ShellRoot {
     test.same(failed(corp, ConnectionFailReason.WifiAuthTimeout), ["", "corp", view.toTheMenu], "and so when they timed out")
     test.same(failed(lab, ConnectionFailReason.NoSecrets), ["", "lab", view.toTheMenu], "and so for WPA3 Enterprise")
     test.same([corp.connects, corp.psks, lab.psks], [2, 0, 0], "its saved profile tried, never a passphrase alone")
-    test.same(failed(corp, ConnectionFailReason.WifiNetworkLost), ["", "corp", "Network lost"], "a known enterprise network lost: said as for any other")
+    test.same(failed(corp, ConnectionFailReason.WifiNetworkLost), ["", "corp", "Out of reach"], "a known enterprise network lost: said as for any other")
 
     view.join("eduroam")
     test.same([view.askingSsid, view.failure, eduroam.connects], ["", view.toTheMenu, 0], "an enterprise network not known: the bar's Wi-Fi menu named, nothing joined")

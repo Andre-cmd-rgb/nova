@@ -96,7 +96,7 @@ fn question(args: &[Value]) -> Option<Question> {
 
 impl Question {
     fn card(&self) -> Ask {
-        let mut ask = Ask::new(Glyph::Network, &format!("Connect to “{}”", self.network));
+        let mut ask = Ask::new(Glyph::Network, &format!("Join “{}”", self.network));
         ask.text = if self.refused {
             "It does not take the password saved for it.".into()
         } else {
@@ -107,7 +107,7 @@ impl Question {
             user => format!("Password for {user}"),
         };
         ask.fields.push(Field::secret("password", &label));
-        ask.accept = "Connect".into();
+        ask.accept = "Join".into();
         ask
     }
 
@@ -378,7 +378,7 @@ mod tests {
         };
         let asks = question(&asked(office(), SIGN_IN, "password", MAY_ASK)).unwrap();
         let card = asks.card();
-        assert_eq!(card.title, "Connect to “Office”");
+        assert_eq!(card.title, "Join “Office”");
         assert_eq!(card.fields[0].label, "Password for ada@example.org");
         let key = asked(office(), SIGN_IN, "private-key-password", MAY_ASK);
         assert_eq!(question(&key), None);
@@ -457,7 +457,7 @@ mod tests {
         let card = Card::listen(&ctx.runtime, &answers);
         hears("long enough");
         let lines = card.lines();
-        let asks = r#""glyph":"network","title":"Connect to “Home 5G”""#;
+        let asks = r#""glyph":"network","title":"Join “Home 5G”""#;
         assert!(lines[0].1.contains(asks), "{lines:?}");
         assert!(lines[1].1.contains("8 to 63 characters"), "{lines:?}");
         secrets(MAY_ASK);

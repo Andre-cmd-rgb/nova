@@ -134,7 +134,7 @@ Item {
     if (!monitors[name]) {
       const made = monitor.createObject(root, { monitor: name })
       made.shown.connect(showBrightness)
-      made.unavailable.connect(() => root.osd({ icon: "brightness", message: "Set on the monitor itself" }))
+      made.unavailable.connect(() => root.osd({ icon: "brightness", message: "Use the display's own buttons" }))
       monitors[name] = made
     }
     return monitors[name]
@@ -315,7 +315,7 @@ Item {
     // <key>: up, down, max, min, or a percent.
     function brightness(key: string): string {
       const lit = root.light(root.target())
-      if (!lit) return "This display's brightness cannot be set from here."
+      if (!lit) return "This display's brightness is set with its own buttons."
       const percent = parseInt(key, 10)
       if (isNaN(percent)) lit.press(key)
       else lit.set(Math.max(1, Math.min(100, percent)))

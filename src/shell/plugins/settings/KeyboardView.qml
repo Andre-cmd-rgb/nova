@@ -5,7 +5,7 @@ import qs.Commons
 import qs.Ui
 import "KeyboardModel.js" as Model
 
-// Keyboard & Mouse, over `nova input`. The first layout is the one each
+// Keyboard & mouse, over `nova input`. The first layout is the one each
 // session starts with; one without Latin letters gets US ahead of it, so
 // that Nova's keys work.
 Column {
@@ -120,7 +120,7 @@ Column {
         required property int index
         readonly property var movers: [up, down, out]
         label: Model.nameOf(root.known, modelData)
-        detail: root.layouts.length > 1 && !out.enabled ? "Stays for Nova’s keys, which need Latin letters" : ""
+        detail: root.layouts.length > 1 && !out.enabled ? "Stays for Nova's shortcuts, which need Latin letters" : ""
 
         Row {
           spacing: Style.space(8)
@@ -146,7 +146,7 @@ Column {
     footer: Button {
       id: add
       anchors.right: parent.right
-      text: "Add Layout…"
+      text: "Add layout…"
       bordered: true
       tabStop: true
       visible: Model.room(root.layouts, root.nonLatin) > 0
@@ -259,7 +259,7 @@ Column {
     ListRow {
       label: "Right click"
       ButtonGroup {
-        options: [{ value: "two-fingers", label: "Two Fingers" }, { value: "corner", label: "Bottom Right Corner" }]
+        options: [{ value: "two-fingers", label: "Two fingers" }, { value: "corner", label: "Bottom right corner" }]
         value: root.touchpad.corner === true ? "corner" : "two-fingers"
         onChanged: way => { if (way !== value) root.run(["nova-input", "right-click", way], { "touchpad.corner": way === "corner" }) }
       }
@@ -269,7 +269,7 @@ Column {
       label: "Swipe between workspaces"
       visible: typeof root.touchpad.swipe === "number"
       ButtonGroup {
-        options: [{ value: "3", label: "Three Fingers" }, { value: "4", label: "Four Fingers" }, { value: "off", label: "Off" }]
+        options: [{ value: "3", label: "Three fingers" }, { value: "4", label: "Four fingers" }, { value: "off", label: "Off" }]
         value: root.touchpad.swipe ? String(root.touchpad.swipe) : "off"
         onChanged: fingers => { if (fingers !== value) root.run(["nova-input", "swipe", fingers], { "touchpad.swipe": Number(fingers) || 0 }) }
       }

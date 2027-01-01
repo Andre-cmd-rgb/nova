@@ -9,7 +9,7 @@ import "lib"
 import "plugins/settings" as Settings
 import "plugins/settings/Fingerprints.js" as Fingerprints
 
-// Lock Screen's fingers, over stand-ins for fprintd's tools: the ones there
+// Lock screen's fingers, over stand-ins for fprintd's tools: the ones there
 // are, one added touch by touch, one that fails, and one taken away.
 ShellRoot {
   id: root
@@ -17,7 +17,7 @@ ShellRoot {
   PageTest { id: test }
 
   readonly property string listed: "found 1 devices\nFingerprints for user sam on Reader (press):\n - #0: left-thumb\n - #1: right-index-finger\n"
-  readonly property string none: "The fingerprint reader does not answer."
+  readonly property string none: "The fingerprint reader does not answer. Restart the computer to wake it."
   FileView { id: list; path: Quickshell.env("HOME") + "/fprintd-list"; blockWrites: true; printErrors: false }
   FileView { id: enroll; path: Quickshell.env("HOME") + "/fprintd-enroll"; blockWrites: true; printErrors: false }
   // Both of busctl's answers, the reader and its touches.
@@ -50,7 +50,7 @@ ShellRoot {
     test.same(["i 9\n", "i 0", "", "Failed to get property"].map(Fingerprints.stages), [9, 0, -1, -1], "how many touches the reader wants, and no reader")
     test.same([Fingerprints.share(3, 9), Fingerprints.share(0, 0), Fingerprints.share(9, 0) < 1], [1 / 3, 0, true], "how far that is, with a reader that does not say, never whole before its end")
     test.same(["enroll-stage-passed", "enroll-too-fast", "enroll-duplicate", "enroll-unknown-error"].map(word => Fingerprints.heard("Enroll result: " + word)),
-      [{ passed: true, hint: "Lift your finger, and touch again" }, { passed: false, hint: "That was too fast: touch again" }, { error: "This finger is added already." }, { error: "The finger could not be added." }],
+      [{ passed: true, hint: "Lift your finger, and touch again" }, { passed: false, hint: "That was too fast: touch again" }, { error: "This finger is added already. Use another." }, { error: "The finger could not be added. Try again." }],
       "what fprintd-enroll says, in words")
     test.same([listed + "auth sufficient pam_fprintd.so # chwd-fprintd\ni 9\n", listed + "i 9\n"].map(Fingerprints.sudo), [true, false], "whether sudo takes a finger too, as the system has set it up")
     list.setText(listed)
@@ -78,16 +78,16 @@ ShellRoot {
     test.button(page, "Add…").clicked()
     test.button(over, "Start").clicked()
     test.when(() => sheet().completed, "the finger is added", () => {
-      test.same([called(/^fprintd-enroll -f right-thumb$/), sheet().touches, test.words(over)[0], test.buttons(over)], [true, 3, "Right thumb added", ["Add Another…", "Done"]], "by fprintd, as it says it")
+      test.same([called(/^fprintd-enroll -f right-thumb$/), sheet().touches, test.words(over)[0], test.buttons(over)], [true, 3, "Right thumb added", ["Add another…", "Done"]], "by fprintd, as it says it")
       enroll.setText("")
-      test.button(over, "Add Another…").clicked()
+      test.button(over, "Add another…").clicked()
       test.button(over, "Start").clicked()
       test.when(() => sheet().error !== "", "one that ends with no word", remove)
     })
   }
 
   function remove() {
-    test.same([test.words(over).pop(), test.buttons(over)], ["The finger could not be added.", ["Cancel", "Try Again"]], "is a failure")
+    test.same([test.words(over).pop(), test.buttons(over)], ["The finger could not be added. Try again.", ["Cancel", "Try again"]], "is a failure")
     test.button(over, "Cancel").clicked()
     test.button(test.row(page, "Left thumb"), "Remove…").clicked()
     test.same([test.words(over).indexOf("Remove left thumb?") >= 0, called(/^fprintd-delete/)], [true, false], "a question before one goes")

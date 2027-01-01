@@ -316,9 +316,12 @@ for f, text in TEXT.items():
     for m in re.finditer(r'(?:nova\.settings[^\n]{0,12}?|payload: [^\n]*)\\?"page\\?": ?\\?"([a-z-]+)\\?"|nova[- ]settings ([a-z-]+)(?= ?[`\'"\n)])', text):
         if (m[1] or m[2]) not in ids | {"state"}:
             missing("settings", f, m.start(), f"Settings has no page {m[1] or m[2]}")
-    for m in re.finditer(r"Settings(?:\*\*)? → (?:\*\*)?((?:[A-Z][\w-]*)(?: (?:[A-Z][\w-]*|&))*)((?:\\n\S*)?\n)?", text):
-        if not any((m[1] + " ").startswith(label + " ") or m[2] and label.startswith(m[1]) for label in labels):
-            missing("settings", f, m.start(), f"Settings has no page called {m[1]}")
+    # A name may go on in the next line, after what makes that a comment.
+    for m in re.finditer(r"Settings(?:\*\*)? → (?:\*\*)?(?=[A-Z])", text):
+        name = re.sub(r"(?:\\n\S*)?\n[\s\"#/*-]*", " ", text[m.end():m.end() + 80])
+        if not any(re.match(re.escape(label) + r"(?![\w-])", name) for label in labels):
+            name = re.match(r"[\w-]+(?: & [\w-]+| [\w-]+)?", name)[0]
+            missing("settings", f, m.start(), f"Settings has no page called {name}")
 
 # ---- units, folders, layers, toggles and templates
 
@@ -362,7 +365,7 @@ for name in sorted(RENDERED):
 ICONS = set(re.findall(r'"([\w-]+)": "\\u', CODE[SHELL + "plugins/osd/OsdModel.js"]))
 for f, offset, name, words in CALLS:
     for option, icon in zip(words, words[1:]) if name == "nova-osd" else ():
-        if option in ("-i", "--icon") and isinstance(icon, str) and icon not in ICONS:
+        if option in ("-i", "--icon") and isinstance(icon, str) and icon not in ICONS and icon[:1] != "<":
             missing("icons", f, offset, f"the on-screen display has no icon {icon}")
 for f, text in CODE.items():
     for m in re.finditer(r"(?m)^Icon=(nova.*)$", text):

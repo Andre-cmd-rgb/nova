@@ -3,7 +3,7 @@
 # nova:summary=Keyboard, mouse and touchpad: layouts, key repeat, Caps Lock, speed, scrolling and gestures
 # nova:args=[--json | layouts <layout[:variant]>... | switch <alts|alt-shift|ctrl-shift|none> | caps <caps-lock|ctrl|escape|compose|none> | repeat <ms> <per-second> | speed <mouse|touchpad> <-1 to 1> | natural-scroll <mouse|touchpad> <on|off> | acceleration <on|off> | primary-button <left|right> | tap-to-click <on|off> | right-click <two-fingers|corner> | swipe <3|4|off> | preview <layout[:variant]>]
 
-# What Settings → Keyboard & Mouse changes, and how it is kept. A change is
+# What Settings → Keyboard & mouse changes, and how it is kept. A change is
 # ~/.local/state/nova/input.json, written out as Hyprland settings in
 # toggles/hypr/input-settings.lua, which loads after ~/.config/nova/hypr/input.lua
 # and so wins over it for what was set here. With no arguments, what is in
@@ -55,7 +55,7 @@ write_rules() {
   mkdir -p "${RULES%/*}"
   tmp=$(mktemp "$RULES.XXXXXX")
   {
-    echo "-- Written by nova input (Settings → Keyboard & Mouse) from $SAVED; changed there, not here."
+    echo "-- Written by nova input (Settings → Keyboard & mouse) from $SAVED; changed there, not here."
     jq -r --argjson switches "$SWITCHES" --argjson caps "$CAPS" '
       def number($low; $high): type == "number" and . >= $low and . <= $high;
       def flag: type == "boolean";

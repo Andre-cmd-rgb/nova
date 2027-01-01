@@ -258,7 +258,7 @@ FloatingWindow {
   Timer {
     interval: 4000
     running: finder.running || linker.running || maker.running
-    onTriggered: win.message = "That place isn’t answering. If it is on the network, check the connection."
+    onTriggered: win.message = "That place does not answer. If it is on the network, check the connection."
   }
 
   // ---------------------------------------------------------------- the list
@@ -352,7 +352,7 @@ FloatingWindow {
 
   function startNaming() {
     naming = true
-    newField.text = Model.freeName("New Folder", lister.lines.map(Model.nameOf))
+    newField.text = Model.freeName("New folder", lister.lines.map(Model.nameOf))
     newField.forceActiveFocus()
     newField.selectAll()
   }
@@ -370,8 +370,8 @@ FloatingWindow {
     onAnswered: (text, code) => {
       if (code === 0) win.navigate(target)
       else win.message = text.includes("File exists") ? "“" + Model.shown(Model.baseName(target)) + "” already exists."
-        : text.includes("Permission denied") ? "You don’t have permission to make a folder here."
-        : text.includes("Read-only") ? "This folder is read-only." : "The folder couldn’t be made here."
+        : text.includes("Permission denied") ? "You are not allowed to make a folder here. Choose another place."
+        : text.includes("Read-only") ? "Nothing can be written here. Choose another place." : "The folder could not be made. Choose another place."
     }
   }
 
@@ -586,7 +586,7 @@ FloatingWindow {
 
           Tool {
             says: "Back"
-            keys: "Alt + Left"
+            keys: "Alt+Left"
             iconText: Model.glyph("back")
             enabled: win.past.length > 0
             onClicked: win.goBack()
@@ -594,7 +594,7 @@ FloatingWindow {
 
           Tool {
             says: "Forward"
-            keys: "Alt + Right"
+            keys: "Alt+Right"
             iconText: Model.glyph("forward")
             enabled: win.future.length > 0
             onClicked: win.goForward()
@@ -646,7 +646,7 @@ FloatingWindow {
 
           Tool {
             says: "Hidden files"
-            keys: "Ctrl + H"
+            keys: "Ctrl+H"
             iconText: Model.glyph(win.hidden ? "shown" : "hidden")
             lit: win.hidden
             onClicked: win.hidden = !win.hidden
@@ -654,7 +654,7 @@ FloatingWindow {
 
           Tool {
             visible: win.saves || win.picksFolders
-            says: "New Folder"
+            says: "New folder"
             iconText: Model.glyph("plus")
             bordered: true
             onClicked: win.startNaming()
@@ -670,7 +670,7 @@ FloatingWindow {
             id: newField
             Layout.fillWidth: true
             Layout.maximumWidth: Style.space(320)
-            Accessible.name: "The new folder’s name"
+            Accessible.name: "The new folder's name"
             onAccepted: win.makeFolder()
           }
 
@@ -871,9 +871,9 @@ FloatingWindow {
                 const filter = win.filters[win.filterIndex]
                 switch (lister.found) {
                 case "": return [[], ["folder", "Opening…"],
-                  ["cloud-off", "This folder isn’t answering", "If it is on the network, check the connection, or choose another place."]][win.waited]
+                  ["cloud-off", "This folder does not answer", "If it is on the network, check the connection, or choose another place."]][win.waited]
                 case "gone": return ["folder", "This folder is no longer there", "Choose another place."]
-                case "locked": return ["lock", "You don’t have permission to look in this folder"]
+                case "locked": return ["lock", "You are not allowed to look in this folder", "Choose another place."]
                 }
                 if (lister.lines.length > 0) return ["find", "Nothing here is called “" + findField.text + "”"]
                 return filter && filter.globs.length > 0 && !filter.globs.includes("*") ? ["file", "Nothing here matches “" + filter.name + "”"]
@@ -891,7 +891,7 @@ FloatingWindow {
         Words {
           Layout.fillWidth: true
           visible: lister.cut && win.message === ""
-          text: "This folder has more files than can be shown. Type a path with Ctrl + L to get to one that is missing."
+          text: "This folder has more files than can be shown. Type a path with Ctrl+L to get to one that is missing."
           wrapMode: Text.WordWrap
           color: Commons.Color.mutedText
         }

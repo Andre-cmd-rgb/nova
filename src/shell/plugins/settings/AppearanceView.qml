@@ -4,7 +4,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "WelcomeModel.js" as WelcomeModel
 
-// Settings' Appearance: the theme and the background, the text, and how
+// Settings' Appearance: the theme and the wallpaper, the text, and how
 // windows look and move.
 Column {
   id: root
@@ -42,9 +42,9 @@ Column {
     ListRow {
       visible: (root.info.adaptive || "") !== ""
       label: "Light or dark"
-      detail: ({ auto: "As the background is", daylight: "Light by day, dark by night" })[root.info.adaptive] || ""
+      detail: ({ auto: "As the wallpaper is", daylight: "Light by day, dark by night" })[root.info.adaptive] || ""
       ButtonGroup {
-        options: [{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "daylight", label: "Day & Night" }]
+        options: [{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "daylight", label: "Day & night" }]
         value: root.info.adaptive || "auto"
         onChanged: value => root.run(["nova-theme", "adaptive", value], { adaptive: value })
       }

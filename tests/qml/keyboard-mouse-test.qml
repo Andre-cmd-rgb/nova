@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import "plugins/settings/KeyboardModel.js" as Model
 
-// The Keyboard & Mouse page's rules: xkb's layouts read from its list, by
+// The Keyboard & mouse page's rules: xkb's layouts read from its list, by
 // name; the ones found as a name is typed; the chosen ones moved and taken
 // out; the keys that switch them; and the pointer's speed in words.
 ShellRoot {

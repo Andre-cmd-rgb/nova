@@ -14,7 +14,7 @@ Sheet {
   property var choices: []
   // Said while there are no choices, and when a search finds none.
   property string emptyText: ""
-  property string nothingText: "Nothing found"
+  property string nothingText: "No results"
   property var match: Pick.matching
   signal picked(string value)
 

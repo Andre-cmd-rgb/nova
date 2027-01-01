@@ -44,7 +44,7 @@ Sheet {
   }
 
   Field {
-    label: "Colour"
+    label: "Color"
     Repeater {
       model: ["accent", "red", "orange", "yellow", "green", "cyan", "blue", "magenta"]
 

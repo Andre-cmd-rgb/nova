@@ -67,7 +67,7 @@ Sheet {
     if (completed) saved()
   }
 
-  title: completed ? Fingerprints.label(finger) + " added" : enrolling ? Fingerprints.label(finger) : "Add a Finger"
+  title: completed ? Fingerprints.label(finger) + " added" : enrolling ? Fingerprints.label(finger) : "Add a finger"
   onCanceled: cancel()
   onAccepted: completed ? cancel() : start()
   Component.onDestruction: cancel()
@@ -81,7 +81,7 @@ Sheet {
       if (running || !root.enrolling) return
       root.enrolling = false
       root.hint = ""
-      root.error = "The finger could not be added."
+      root.error = "The finger could not be added. Try again."
     }
   }
 
@@ -156,7 +156,7 @@ Sheet {
 
   actions: [
     Button {
-      text: "Add Another…"
+      text: "Add another…"
       visible: root.completed && root.available.length > 0
       bordered: true
       tabStop: true
@@ -170,7 +170,7 @@ Sheet {
       onClicked: root.cancel()
     },
     Button {
-      text: root.error !== "" ? "Try Again" : "Start"
+      text: root.error !== "" ? "Try again" : "Start"
       visible: !root.enrolling && !root.completed
       primary: true
       tabStop: true

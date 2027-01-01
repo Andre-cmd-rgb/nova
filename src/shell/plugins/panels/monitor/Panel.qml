@@ -108,7 +108,7 @@ Panel {
     if (isNaN(percent)) return "error: not a number: " + value
     // The display focused now: the menu's was found when it was last open.
     light = keysService ? keysService.light(keysService.target()) : null
-    if (!light) return "error: this display's brightness cannot be set from here"
+    if (!light) return "error: this display's brightness is set with its own buttons"
     setLevel(percent)
     return "ok"
   }
@@ -222,14 +222,14 @@ Panel {
     PanelHeader {
       glyph: Model.screensIcon(display.outputs.length)
       title: display.outputs.length > 1 ? "Displays" : "Display"
-      note: !display.focused ? "" : display.light && !display.light.reachable ? "Brightness is set on the monitor" : display.focused.label
+      note: !display.focused ? "" : display.light && !display.light.reachable ? "Set its brightness with its own buttons" : display.focused.label
       ink: display.ink
     }
 
     MenuSection {
       visible: display.dimmable
       title: "BRIGHTNESS"
-      reading: lightRow.held ? Math.round(lightRow.knobAt) + "%" : display.level >= 0 ? display.level + "%" : "Asking the monitor…"
+      reading: lightRow.held ? Math.round(lightRow.knobAt) + "%" : display.level >= 0 ? display.level + "%" : "Asking the display…"
 
       SliderRow {
         id: lightRow

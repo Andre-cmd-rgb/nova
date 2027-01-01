@@ -3,6 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
+import "../../../Commons/ClockFormat.js" as ClockFormat
 
 // The clock card's month (MonthSheet.qml): always six weeks, so that the card
 // keeps its height, with the ISO week numbers at the left. The W over them
@@ -142,7 +143,7 @@ Row {
         }
 
         Accessible.role: Accessible.Button
-        Accessible.name: grid.english.toString(Model.noonOf(key), "dddd, MMMM d") + (modelData.today ? ", today" : "") + (grid.panel.busy[key] === true ? ", busy" : "")
+        Accessible.name: ClockFormat.dayOf(Model.noonOf(key), "dddd d MMMM") + (modelData.today ? ", today" : "") + (grid.panel.busy[key] === true ? ", busy" : "")
         Accessible.selected: key === grid.panel.chosen
         Accessible.focused: key === grid.panel.chosen
         Accessible.onPressAction: grid.panel.choose(key)

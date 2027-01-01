@@ -72,12 +72,12 @@ Sheet {
       opened = note !== ""
       changed()
     } else {
-      error = String(result.error || "Could not change the password.")
+      error = String(result.error || "The password could not be changed. Try again.")
       current.forceActiveFocus()
     }
   }
 
-  title: note !== "" ? "Password Changed" : "Change Password"
+  title: note !== "" ? "Password changed" : "Change password"
   first: current
   onCanceled: cancel()
   // Return goes on to what is still to be typed.

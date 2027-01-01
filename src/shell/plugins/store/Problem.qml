@@ -21,7 +21,7 @@ Column {
     visible: problem.st.update
     tabStop: true
     bordered: true
-    text: "Software Update"
+    text: "Open Software update"
     onClicked: problem.store.openSoftwareUpdate()
   }
 }

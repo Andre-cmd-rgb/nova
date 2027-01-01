@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Caffeine: the screen stays on, and a closed lid only turns it off
+# nova:summary=Keep the computer awake (Caffeine), or let it sleep again
 # nova:args=[on [why] | off | toggle | status]
 
 # While it is on nobody is counted away: no idle lock, and a laptop's closed

@@ -351,7 +351,7 @@ Column {
   // ----------------------------------------------------------- what used it
 
   // The names nova-battery gives what is no app.
-  readonly property var ours: ({ ".desktop": "Nova", ".background": "Background Tasks" })
+  readonly property var ours: ({ ".desktop": "Nova", ".background": "Background tasks" })
 
   function entry(id) {
     // Read again once the entries are there, or change.
@@ -505,7 +505,7 @@ Column {
     Toggle {
       visible: root.limit.kind === "switch"
       width: parent.width
-      label: "Stop charging below full"
+      label: "Stop charging before full"
       checked: root.limit.on === true
       onClicked: root.run(["nova-battery-limit", checked ? "off" : "on"], { "limit.on": !checked })
     }
@@ -550,13 +550,13 @@ Column {
       label: "Closing the lid, plugged in"
       tool: "nova-power-lid"
       key: "lid"
-      options: [{ value: "sleep", label: "Sleep" }, { value: "lock", label: "Lock, Keep Running" }]
+      options: [{ value: "sleep", label: "Sleep" }, { value: "lock", label: "Lock, keep running" }]
     }
     Choice {
       label: "Power button"
       tool: "nova-power-button"
       key: "powerButton"
-      options: [{ value: "menu", label: "Menu" }, { value: "sleep", label: "Sleep" }, { value: "off", label: "Shut Down" }]
+      options: [{ value: "menu", label: "Menu" }, { value: "sleep", label: "Sleep" }, { value: "off", label: "Shut down" }]
     }
   }
 

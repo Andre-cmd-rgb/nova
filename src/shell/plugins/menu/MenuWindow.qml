@@ -200,7 +200,7 @@ PanelWindow {
 
         EmptyState {
           visible: shown.count === 0 && (!window.menu.waiting || window.menu.reading)
-          title: window.menu.reading ? "Looking through your files…" : window.menu.typed ? "No matches for “" + window.menu.typed + "”" : "Nothing here yet"
+          title: window.menu.reading ? "Looking through your files…" : window.menu.typed ? "No results for “" + window.menu.typed + "”" : "Nothing here yet"
           ink: window.look.ink
           paper: window.look.paper
           family: window.look.font
@@ -214,8 +214,8 @@ PanelWindow {
     id: question
     anchors.fill: parent
     asking: window.menu.asking !== null
-    question: "Uninstall " + (window.menu.asking ? window.menu.asking.label : "") + "?"
-    yes: "Uninstall"
+    question: "Remove " + (window.menu.asking ? window.menu.asking.label : "") + "?"
+    yes: "Remove"
     onKept: window.menu.keep()
     onConfirmed: window.menu.uninstall()
   }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 
-# nova-password-change, Settings' Change Password, against a fake passwd that
+# nova-password-change, Settings' Change password, against a fake passwd that
 # asks as PAM does (on its terminal, flushing what was typed ahead, each
 # prompt in pieces) and a real gnome-keyring, on a D-Bus session of its own
 # and a scratch home.

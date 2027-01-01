@@ -31,7 +31,7 @@ PageScroll {
       enabled: !page.store.checking
       tabStop: true
       bordered: true
-      text: page.store.checking ? "Checking…" : "Check Again"
+      text: page.store.checking ? "Checking…" : "Check again"
       onClicked: page.store.checkUpdates(true)
     }
   }
@@ -61,7 +61,7 @@ PageScroll {
     Button {
       tabStop: true
       bordered: true
-      text: "Open Software Update"
+      text: "Open Software update"
       onClicked: page.store.openSoftwareUpdate()
     }
   }
@@ -78,13 +78,13 @@ PageScroll {
     }
     Caption {
       width: parent.width
-      text: page.aur ? page.updates.aur.join(", ") + ". After the system, built on this computer." : ""
+      text: page.aur ? Model.allText(page.updates.aur) + ". After the system, built on this computer." : ""
     }
     // As in Settings.
     Button {
       tabStop: true
       bordered: true
-      text: "Update in a Terminal…"
+      text: "Update in a terminal…"
       onClicked: Util.execArgv(["nova-launch-tui", "--app-id=org.nova.update", "bash", "-c",
         "nova-update; echo; read -rsn1 -p 'Press any key to close.'"])
     }
@@ -113,7 +113,7 @@ PageScroll {
         anchors.verticalCenter: parent.verticalCenter
         tabStop: true
         bordered: true
-        text: "Update All"
+        text: "Update all"
         onClicked: each.waiting.forEach(update => page.store.update(update.app))
       }
     }
@@ -158,7 +158,7 @@ PageScroll {
     visible: page.store.installed !== null && page.store.missing.indexOf("flatpak") < 0
     Toggle {
       label: "Update Flathub's apps automatically"
-      detail: "Once a day, on mains power and never on a metered connection. CachyOS's apps are updated with the system."
+      detail: "Once a day, while plugged in, and never on a metered connection. CachyOS's apps are updated with the system."
       checked: page.store.autoUpdate
       onClicked: page.store.setAutoUpdate(!checked)
     }

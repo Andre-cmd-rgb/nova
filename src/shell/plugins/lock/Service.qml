@@ -490,7 +490,7 @@ Item {
       if (passwordPam.start()) return
       // Nova's own file is gone: the system's rules still open the lock.
       passwordPam.config = "system-auth"
-      if (!passwordPam.start()) refuse("Could not check the password")
+      if (!passwordPam.start()) refuse("Could not check the password. Try again.")
     }
 
     function heard() {
@@ -527,8 +527,8 @@ Item {
     function reason(result) {
       const words = said.filter(line => line !== "").join(" ")
       const minutes = /\(\D*(\d+)\D*\)/.exec(words)
-      if (minutes) return `Too many tries. Try again in ${minutes[1]} ${minutes[1] === "1" ? "minute" : "minutes"}`
-      return words || (result === PamResult.Error ? "Could not check the password" : "Wrong password")
+      if (minutes) return `Too many tries. Try again in ${minutes[1]} ${minutes[1] === "1" ? "minute" : "minutes"}.`
+      return words || (result === PamResult.Error ? "Could not check the password. Try again." : "Wrong password")
     }
   }
 
@@ -549,7 +549,7 @@ Item {
     interval: 45000
     onTriggered: {
       passwordPam.abort()
-      password.refuse("Could not check the password")
+      password.refuse("Could not check the password. Try again.")
     }
   }
 
@@ -609,7 +609,7 @@ Item {
         tries = 0
         return
       }
-      password.failure = /failed to match/i.test(fingerPam.message) ? "Fingerprint not recognised" : fingerPam.message.trim()
+      password.failure = /failed to match/i.test(fingerPam.message) ? "Fingerprint not recognized. Try again, or use the password." : fingerPam.message.trim()
       service.stir()
     }
 
@@ -617,7 +617,7 @@ Item {
       listening = false
       if (result === PamResult.MaxTries) {
         spent = true
-        password.failure = "Too many tries. Use the password"
+        password.failure = "Too many tries. Use the password."
       } else if ((listened || justWoke.running) && tries < 8) {
         retry.interval = 250 * Math.pow(2, tries)
         tries += 1

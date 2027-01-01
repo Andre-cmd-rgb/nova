@@ -6,7 +6,7 @@ import qs.Commons
 import qs.Ui
 import "ShortcutsModel.js" as Model
 
-// Keyboard Shortcuts, over `nova shortcuts`: a click on a shortcut's keys
+// Keyboard shortcuts, over `nova shortcuts`: a click on a shortcut's keys
 // records new ones, the next key pressed with what is held. Keys another
 // shortcut has are said to be before anything changes, and can be taken from
 // it. Your own config's keys are listed after Nova's, as they are.
@@ -31,7 +31,7 @@ Column {
   property var heldCaps: []
   // Keys recorded that another shortcut has: { id, keys, caps, other }.
   property var clash: null
-  // Why a shortcut was not changed, by its id; "" for Restore All Defaults.
+  // Why a shortcut was not changed, by its id; "" for Restore all defaults.
   property var refusals: ({})
 
   function refuse(id, why) {
@@ -124,7 +124,7 @@ Column {
         root.loaded = true
         root.unread = ""
       } catch (none) {
-        root.unread = Util.failureText(listErrors.text, "Could not read the shortcuts.")
+        root.unread = Util.failureText(listErrors.text, "Could not read the shortcuts. Open this page again.")
       }
       if (again) Qt.callLater(root.read)
       again = false
@@ -150,7 +150,7 @@ Column {
         return
       }
       if (code !== 0) {
-        const said = Util.failureText(changeErrors.text, "That did not work.")
+        const said = Util.failureText(changeErrors.text, "That did not work. Try again.")
         const tried = command
         // Keys that are the same by another name, which only the command knows.
         const other = tried[1] === "set" && !undo ? Model.named(root.listing, said) : null
@@ -203,7 +203,7 @@ Column {
     EmptyState {
       id: none
       glyph: "\u{F0349}"
-      title: "No shortcuts found"
+      title: "No results"
     }
   }
 
@@ -315,7 +315,7 @@ Column {
               anchors.verticalCenter: parent.verticalCenter
               visible: row.clash === null
               iconText: "\u{F099B}"
-              tooltipText: "Restore Default"
+              tooltipText: "Restore default"
               tabStop: enabled
               enabled: (row.shortcut.state || "default") !== "default"
               opacity: enabled ? 1 : 0
@@ -375,7 +375,7 @@ Column {
   Button {
     anchors.right: parent.right
     visible: root.loaded
-    text: "Restore All Defaults"
+    text: "Restore all defaults"
     bordered: true
     tabStop: true
     enabled: Model.restorable(root.listing) && !changer.running

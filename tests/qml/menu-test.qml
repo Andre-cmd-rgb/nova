@@ -45,7 +45,7 @@ ShellRoot {
     check(mine.items.get("year").label === "2048" && mine.items.get("constructor").label === "Builder", "a label may be a number, and an id any word")
 
     const nova = catalog(shipped.text())
-    const routes = { root: "root", nothing: "root", capture: "capture", "Power_Menu": "system", theme: "style.theme", wallpaper: "style.background", "capture.screenrecord": "capture.screenrecord" }
+    const routes = { root: "root", nothing: "root", capture: "capture", "Power_Menu": "system", theme: "style.theme", wallpaper: "style.background", background: "style.background", sleep: "system.suspend", suspend: "system.suspend", "capture.screenrecord": "capture.screenrecord" }
     const wrong = Object.keys(routes).filter(route => MenuModel.resolve(nova, route) !== routes[route])
     check(wrong.length === 0, "a route is an id or an alias, in any case (" + wrong.join(", ") + ")")
     const named = MenuModel.catalogOf(new Map(), new Map(), MenuModel.appItems([{ id: "x", name: "X", line: "", icon: "", words: ["capture"], run: [] }]))

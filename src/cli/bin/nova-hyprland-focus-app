@@ -1,12 +1,12 @@
 #!/bin/bash
 
-# nova:summary=Focus a Hyprland window by application identity
+# nova:summary=Go to an app's window
 # nova:args=<app-name>
 
 set -euo pipefail
 
 if [[ -z ${1:-} ]]; then
-  echo "Usage: nova-hyprland-focus-app <app-name>" >&2
+  echo "Usage: nova hyprland focus app <app-name>" >&2
   exit 2
 fi
 

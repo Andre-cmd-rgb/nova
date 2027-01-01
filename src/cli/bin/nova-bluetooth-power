@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Turn Bluetooth on or off, remembered across reboots
+# nova:summary=Turn Bluetooth on or off
 # nova:args=<on|off|toggle|is-on>
 
 # Bluetooth is on or off by its rfkill soft block, for every adapter at once,
@@ -55,7 +55,7 @@ case ${1:-} in
   toggle) if is_on; then rfkill block bluetooth; else turn_on; fi ;;
   is-on) is_on ;;
   *)
-    echo "Usage: nova-bluetooth-power <on|off|toggle|is-on>" >&2
+    echo "Usage: nova bluetooth power <on|off|toggle|is-on>" >&2
     exit 2
     ;;
 esac

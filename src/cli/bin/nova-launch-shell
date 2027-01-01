@@ -108,7 +108,7 @@ while true; do
     elif ((relaunches > 5)); then
       logger -t nova-shell "Giving up on the Nova shell after $relaunches relaunches in under a minute."
       # An empty screen would say nothing: Hyprland has notices of its own.
-      hyprctl notify 3 3600000 0 "Nova's bar and menus could not start. Super + Return opens a terminal: run nova doctor there." >/dev/null || true
+      hyprctl notify 3 3600000 0 "The bar and the menus could not start. Press Super+Return, and run nova doctor in the terminal." >/dev/null || true
       exit 1
     fi
   fi

@@ -425,7 +425,7 @@ Item {
         readonly property bool listening: activeFocus && Window.active
         onListeningChanged: if (listening && Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) Hyprland.dispatch("nova.give_keys")
         Accessible.role: Accessible.List
-        Accessible.name: selector.backgrounds ? "Backgrounds" : "Themes"
+        Accessible.name: selector.backgrounds ? "Wallpapers" : "Themes"
 
         Repeater {
           model: ScriptModel { values: selector.around }
@@ -467,7 +467,7 @@ Item {
             width: parent.width
             horizontalAlignment: card.beside ? Text.AlignLeft : Text.AlignHCenter
             textFormat: Text.PlainText
-            text: selector.picture ? selector.picture.caption : "No Matches"
+            text: selector.picture ? selector.picture.caption : "No results"
             color: Commons.Color.popups.text
             font.family: Style.font.family
             font.pixelSize: Style.font.title
@@ -549,8 +549,8 @@ Item {
             ButtonGroup {
               anchors.verticalCenter: parent.verticalCenter
               visible: selector.perScreen
-              name: "Screens"
-              options: [{ value: "all", label: "All Screens" }, { value: "this", label: "This Screen" }]
+              name: "Displays"
+              options: [{ value: "all", label: "All displays" }, { value: "this", label: "This display" }]
               value: selector.scope
               onChanged: value => selector.scope = value
             }
@@ -558,7 +558,7 @@ Item {
             Button {
               anchors.verticalCenter: parent.verticalCenter
               visible: !!selector.picture && selector.picture.folder !== ""
-              text: "Remove Folder"
+              text: "Remove folder"
               bordered: true
               tabStop: true
               onClicked: selector.removeFolder(selector.picture.folder)
@@ -567,7 +567,7 @@ Item {
             Button {
               anchors.verticalCenter: parent.verticalCenter
               visible: selector.backgrounds
-              text: "Add Folder…"
+              text: "Add folder…"
               bordered: true
               tabStop: true
               onClicked: selector.addFolder()

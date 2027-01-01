@@ -13,7 +13,7 @@ import "../../../Commons/TrayKey.js" as TrayKey
 // a middle click and the wheel are the app's; a right click opens its menu
 // (TrayMenu), and any click on the icon closes it. Icons past the room on
 // the bar are behind a chevron, which lists them. The `hidden` setting names
-// those Settings → Menu Bar hides.
+// those Settings → Bar hides.
 BarWidget {
   id: tray
   widgetId: "nova.tray"

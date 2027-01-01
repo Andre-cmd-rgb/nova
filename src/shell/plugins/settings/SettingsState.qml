@@ -171,9 +171,9 @@ QtObject {
     property var change: null
     property bool late: false
     stderr: StdioCollector { id: actionErrors }
-    onExited: code => settings.finished(late ? "That took too long, and was stopped."
+    onExited: code => settings.finished(late ? "That took too long, and was stopped. Try again."
       : code === 0 ? ""
-      : Util.failureText(actionErrors.text, "That did not work (exit " + code + ")."))
+      : Util.failureText(actionErrors.text, "That did not work. Try again."))
     onRunningChanged: if (!running && change) settings.finished("Could not run " + command[0] + ".")
   }
 }

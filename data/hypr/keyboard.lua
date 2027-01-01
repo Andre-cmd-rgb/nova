@@ -58,7 +58,7 @@ local function without_latin(layout, variant)
 end
 
 -- Hyprland matches keys against the first layout, whichever is in use, so with
--- a non-Latin one first SUPER + W would do nothing. US goes first then: the one
+-- a non-Latin one first Super+W would do nothing. US goes first then: the one
 -- among them, else one more.
 local function latin_first(layouts, variants)
   if not without_latin(layouts[1], variants[1]) then return end

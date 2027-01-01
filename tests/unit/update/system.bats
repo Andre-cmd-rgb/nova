@@ -355,7 +355,7 @@ says() { # status line...
     "error: failed retrieving file 'a-1-1-any.pkg.tar.zst' from mirror.example.org : Failure writing output to destination, passed 16384 returned 0" \
     'error: failed to commit transaction (failed to retrieve some files)'
   fails update
-  [ "$(last .text)" = "There is not enough space on the disk. Make room, then try again." ]
+  [ "$(last .text)" = "There is not enough space on the disk. Free some, then try again." ]
 }
 
 @test "a packager's key that is not known yet: the keyrings first, then once more" {

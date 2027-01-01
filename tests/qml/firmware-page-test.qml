@@ -5,7 +5,7 @@ import Quickshell.Io
 import "lib"
 import "plugins/settings" as Settings
 
-// Software Update's firmware: nothing while there is none, a question before
+// Software update's firmware: nothing while there is none, a question before
 // one that a restart finishes, and how far it is, from the job's file.
 ShellRoot {
   id: root
@@ -59,15 +59,15 @@ ShellRoot {
     test.when(() => called().indexOf("nova-firmware-job install a1") >= 0, "and then installed", () => {
       test.same(test.words(over), [], "the question gone")
       page.item.take(JSON.stringify({ running: true, devices: [device({ status: "installing", progress: 40 })] }))
-      test.same([test.row(page, "System Firmware").detail, test.words(page).indexOf("40 %") >= 0, test.buttons(page)],
+      test.same([test.row(page, "System Firmware").detail, test.words(page).indexOf("40%") >= 0, test.buttons(page)],
         ["Installing. Leave the computer on and plugged in.", true, []], "how far it is")
       const row = test.row(page, "System Firmware")
       page.item.take(JSON.stringify({ running: true, devices: [device({ status: "installing", progress: 41 })] }))
-      test.same([test.row(page, "System Firmware") === row, test.words(page).indexOf("41 %") >= 0], [true, true], "the same row, further")
+      test.same([test.row(page, "System Firmware") === row, test.words(page).indexOf("41%") >= 0], [true, true], "the same row, further")
       page.item.take(JSON.stringify({ running: false, reboot: true, devices: [device({ status: "installed" })] }))
-      test.same([test.labels(page), test.buttons(page)], [["System Firmware", "Restart to finish"], ["Restart Now"]], "a restart finishes it")
+      test.same([test.labels(page), test.buttons(page)], [["System Firmware", "Restart to finish"], ["Restart now"]], "a restart finishes it")
       page.item.take(JSON.stringify({ running: false, error: "The battery is too low.", devices: [device({ status: "failed" })] }))
-      test.same([test.buttons(page), test.words(page).pop()], [["Try Again"], "The battery is too low."], "a failure, in fwupd's words")
+      test.same([test.buttons(page), test.words(page).pop()], [["Try again"], "The battery is too low."], "a failure, in fwupd's words")
       test.done()
     })
   }

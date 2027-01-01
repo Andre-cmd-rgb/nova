@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Ui
 import "Model.js" as Model
+import "../../Commons/ClockFormat.js" as ClockFormat
 
 // The tasks the calendar has no day for, and those left undone from days
 // gone by. One is dragged from here onto a day or a time; a task dragged here
@@ -95,7 +96,7 @@ DropArea {
               occ: list.occOf(modelData)
               calendar: list.calendar
               day: modelData.due === null ? 0 : Model.dayStart(modelData.due)
-              note: modelData.due === null ? "" : Qt.formatDate(new Date(modelData.due), "d MMM")
+              note: modelData.due === null ? "" : ClockFormat.dayOf(modelData.due, "d MMM")
               height: Style.space(24)
             }
           }

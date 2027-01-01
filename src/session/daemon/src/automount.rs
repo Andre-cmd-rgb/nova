@@ -311,7 +311,7 @@ fn unlock(ctx: &Context, cards: &Cards, path: &str, label: String) {
             cards.lock().unwrap().retain(|_, other| !mine(other));
         });
     if let Err(e) = started {
-        say!(DUTY, "could not ask for a passphrase: {e}");
+        say!(DUTY, "could not ask for a password: {e}");
     }
 }
 
@@ -319,7 +319,7 @@ fn unlock(ctx: &Context, cards: &Cards, path: &str, label: String) {
 /// opens the drive with it. A wrong one shakes the card, and it asks again.
 fn ask(ctx: &Context, card: &Hold, path: &str, label: &str) -> Result<(), String> {
     let mut question = Ask::new(Glyph::Drive, &format!("“{label}” is encrypted"));
-    let passphrase = Field::secret("passphrase", "Enter passphrase");
+    let passphrase = Field::secret("passphrase", "Enter password");
     question.fields.push(passphrase);
     question.accept = "Unlock".into();
     let opened = Dialog::open_held(ctx, &question, card, SHELL_STARTS)
@@ -343,7 +343,7 @@ fn ask(ctx: &Context, card: &Hold, path: &str, label: &str) -> Result<(), String
             .and_then(|bus| bus.call_timeout(UDISKS, path, ENCRYPTED, "Unlock", &words, PATIENCE));
         match opened {
             Err(e) if e.name().is_some_and(|n| n.ends_with(".Error.Failed")) => {
-                let _ = dialog.wrong(&format!("That passphrase did not open “{label}”."));
+                let _ = dialog.wrong(&format!("That password did not open “{label}”."));
             }
             opened => {
                 dialog.done();

@@ -3,7 +3,7 @@ import Quickshell
 import "plugins/settings" as Settings
 import "lib"
 
-// Settings → Lock Screen: with "Lock when unused for" on Never it says that
+// Settings → Lock screen: with "Lock when unused for" on Never it says that
 // the screen stays on, which turns off only under the lock.
 ShellRoot {
   id: test

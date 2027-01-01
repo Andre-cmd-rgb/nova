@@ -1,5 +1,5 @@
 //! The account's language and formats, its `locale.conf`
-//! (`$XDG_CONFIG_HOME/nova/locale.conf`, which Settings → Language & Region and
+//! (`$XDG_CONFIG_HOME/nova/locale.conf`, which Settings → Language & region and
 //! `nova locale` write), for the session as it starts and for each app. The
 //! file is the account's whole locale: a variable it does not name is unset. A
 //! locale glibc has not made would leave an app in C, with a warning: it

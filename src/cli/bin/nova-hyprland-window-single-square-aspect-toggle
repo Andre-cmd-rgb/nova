@@ -1,12 +1,12 @@
 #!/bin/bash
 
-# nova:summary=Toggle single-window square aspect ratio
+# nova:summary=Make a lone window square, or full size again
 
 set -euo pipefail
 
 # Said only once Hyprland has the new setting: a toggle that failed stops here.
 now=$(nova-hyprland-toggle single-window-aspect-ratio)
 case $now in
-  on) nova-notification-send -g  "Enable single-window square aspect ratio" ;;
-  off) nova-notification-send -g  "Disable single-window square aspect ratio" ;;
+  on) nova-notification-send -g  "A lone window is square now" ;;
+  off) nova-notification-send -g  "A lone window fills the screen again" ;;
 esac

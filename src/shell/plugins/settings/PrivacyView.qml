@@ -107,7 +107,7 @@ Column {
   Process {
     id: changer
     stderr: StdioCollector { id: complaint }
-    onExited: code => { if (code !== 0) root.failure = Util.failureText(complaint.text, "The change was not made.") }
+    onExited: code => { if (code !== 0) root.failure = Util.failureText(complaint.text, "The change was not made. Try again.") }
     onRunningChanged: if (!running) Qt.callLater(root.next)
   }
 
@@ -163,7 +163,7 @@ Column {
       visible: root.sunset
       label: "Night light"
       detail: root.location.nightlight ? "Sunset and sunrise in " + root.location.nightlight
-        : "Knows no place yet: set the weather's, or a time zone with a city"
+        : "Needs a place. Set your town in the weather on the bar."
     }
     ListRow {
       visible: root.location.service === true
@@ -202,7 +202,7 @@ Column {
       }
     }
     footer: [
-      Failure { text: root.app ? "" : root.failure || (root.unread ? "What the apps may use could not be read." : "") },
+      Failure { text: root.app ? "" : root.failure || (root.unread ? "What the apps may use could not be read. Open this page again." : "") },
       Caption {
         width: parent.width
         text: "An app from Flathub can use only what is listed with it. Every other app is part of the system, and can use all of it without asking."

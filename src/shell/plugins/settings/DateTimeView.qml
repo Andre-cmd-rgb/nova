@@ -6,7 +6,7 @@ import qs.Ui
 import "../../Commons/ClockFormat.js" as ClockFormat
 import "DateTimeModel.js" as Model
 
-// Date & Time: the clock, set over the network or by hand, and the time
+// Date & time: the clock, set over the network or by hand, and the time
 // zone, picked or following the weather's place (`nova time`); and the menu
 // bar's clock, whose hours every time of day in Nova follows.
 Column {
@@ -153,11 +153,11 @@ Column {
   }
 
   Section {
-    title: "MENU BAR CLOCK"
+    title: "CLOCK"
 
     Toggle {
       width: parent.width
-      label: "Show in the menu bar"
+      label: "Show on the bar"
       checked: root.clockShown
       onClicked: root.showClock(!checked)
     }
@@ -183,9 +183,9 @@ Column {
     id: zoneSheet
     parent: root.overlayParent
     z: 100
-    title: "Time Zone"
+    title: "Time zone"
     choices: Model.zoneChoices(root.zones)
-    emptyText: root.zonesRead ? "The time zones could not be read." : "Reading the time zones…"
+    emptyText: root.zonesRead ? "The time zones could not be read." : "Loading the time zones…"
     onPicked: value => root.setZone(value)
   }
 
@@ -194,7 +194,7 @@ Column {
     id: clockSheet
     parent: root.overlayParent
     z: 100
-    title: "Set Date and Time"
+    title: "Set date and time"
     first: day
 
     readonly property string problem: Model.clockProblem(day.text, hour.text, root.twentyFour)

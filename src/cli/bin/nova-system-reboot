@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Reboot after closing application windows
+# nova:summary=Close every app, then restart the computer
 
 # As a shutdown is (nova-system-shutdown --restart): held up, it says so
 # before a window closes, and a restart that fails says so too.
