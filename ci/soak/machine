@@ -47,6 +47,7 @@ settle_system() { # card
   chmod 1777 /var/tmp/soak/cores
   echo /var/tmp/soak/cores/%e.%p >/proc/sys/kernel/core_pattern
 
+  mkdir -p /etc/dbus-1/system.d
   # Anybody may be any service: the tests stand in for NetworkManager and the rest.
   cat >/etc/dbus-1/system.d/soak.conf <<'BUS'
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
@@ -111,6 +112,7 @@ up() {
     xdg-desktop-portal-hyprland pipewire-pulse brightnessctl foot python-dbusmock >/dev/null
   rsync -rlpt --omit-dir-times --chown=root:root --chmod=D755 "$tree"/ /
   glib-compile-schemas /usr/share/glib-2.0/schemas
+  printf "%s.UTF-8 UTF-8\n" de_DE ar_EG >>/etc/locale.gen && locale-gen >/dev/null
   settle_system "$card"
   boot
 }
