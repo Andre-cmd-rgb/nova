@@ -46,7 +46,7 @@ record() { # screen region
   # Both in one track: most players play only one.
   if ((${#sound[@]})); then what+=(-a "$(IFS='|'; echo "${sound[*]}")" -ac aac); fi
 
-  mkdir -p -m 700 "$work"
+  mkdir -p "$work"
   own=$(mktemp -d "$work/XXXXXX")
   file="$own/Recording $(date '+%Y-%m-%d %H.%M.%S').mkv"
   # Held until it is saved: no other recording takes it for one cut short.
@@ -85,7 +85,7 @@ save() { # folder leaving
       rm -f -- "$made"
       made=$raw
     fi
-    mkdir -p -m 700 "$XDG_RUNTIME_DIR/nova"
+    mkdir -p "$XDG_RUNTIME_DIR/nova"
     shown=$(mktemp -d "$XDG_RUNTIME_DIR/nova/capture.XXXXXX")/shown.png
     # lint-patterns: decoder the recording gpu-screen-recorder has just made
     $2 || ffmpeg -v error -y -i "$made" -frames:v 1 -vf "scale='min(960,iw)':-2" "$shown" || true

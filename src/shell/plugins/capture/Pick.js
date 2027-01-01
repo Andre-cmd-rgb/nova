@@ -3,8 +3,9 @@
 // The screen picker's rules, apart from its windows: what is offered, what is
 // under the pointer, what is drawn, where the keys go, and which pixels of
 // which screen that is. A region is { x, y, w, h } in Hyprland's logical
-// pixels, across every screen; a screen is a region with its name and its
-// ratio, how many of its own pixels one of those is (1.6, say).
+// pixels, across every screen; a screen is a region with its name, its ratio,
+// how many of its own pixels one of those is (1.6, say), and the number of its
+// still.
 
 function read(text) {
   try {
@@ -102,20 +103,28 @@ function format(r) {
   return x + "," + y + " " + (Math.round(r.x + r.w) - x) + "x" + (Math.round(r.y + r.h) - y)
 }
 
-// What a command is told of <r>, and its size in pixels: the screen it is on
-// with its part in that screen's <pixels> and in <logical> ones, both "" for
-// the whole of it; or, over several screens, no screen and <logical> alone,
-// at the finest screen's ratio. Null off every screen.
+// What a command is told of <r>, or null off every screen: its size in
+// pixels, those of the finest screen it is on; the screen it is on and where,
+// in <logical> pixels, "" for the whole of it; and its <parts>, one a screen,
+// each its still, where it is in that, how much larger it is made, and where
+// in the picture it goes.
 function target(r, screens) {
   const on = screens.filter(s => pixels(r, s))
   if (on.length === 0) return null
-  if (on.length > 1) {
-    const ratio = Math.max(...on.map(s => s.ratio))
-    return { screen: "", pixels: "", logical: format(r), w: Math.round(r.w * ratio), h: Math.round(r.h * ratio) }
+  const ratio = Math.max(...on.map(s => s.ratio))
+  const parts = on.map(s => {
+    const p = pixels(r, s), part = clip(r, s)
+    return [s.still, p.x, p.y, p.w, p.h, ratio / s.ratio,
+      on.length > 1 ? Math.round((part.x - r.x) * ratio) : 0, on.length > 1 ? Math.round((part.y - r.y) * ratio) : 0]
+  })
+  const one = parts[0], all = pixels(on[0], on[0])
+  return {
+    w: on.length > 1 ? Math.round(r.w * ratio) : one[3],
+    h: on.length > 1 ? Math.round(r.h * ratio) : one[4],
+    screen: on[0].name,
+    logical: one[3] === all.w && one[4] === all.h ? "" : format(clip(r, on[0])),
+    parts: parts
   }
-  const s = on[0], p = pixels(r, s), all = pixels(s, s)
-  const whole = p.w === all.w && p.h === all.h
-  return { screen: s.name, pixels: whole ? "" : format(p), logical: whole ? "" : format(clip(r, s)), w: p.w, h: p.h }
 }
 
 // ---- the keys -------------------------------------------------------------------

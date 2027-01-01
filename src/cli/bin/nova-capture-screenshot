@@ -4,8 +4,8 @@
 # nova:args=[screen]
 
 # With no words the shell asks what to take (plugins/capture), and runs this
-# with --take <screen> <region>, as nova-capture-grab reads them. `screen`
-# takes the one in focus at once; so does a shell that is not there to ask.
+# with --take and what nova-capture-cut is to cut out. `screen` takes the one
+# in focus at once; so does a shell that is not there to ask.
 #
 # It goes to Pictures/Screenshots, the clipboard and the corner of the screen.
 # The clipboard and the corner have a copy in $XDG_RUNTIME_DIR, which no app's
@@ -21,21 +21,23 @@ say() { # headline description [command...]
 case ${1-} in
   '' | screen)
     if [[ -z ${1-} ]] && nova-shell nova.capture pick screenshot >/dev/null 2>&1; then exit 0; fi
-    set -- --take "$(nova-hyprland-monitor-focused)" ''
+    still=$(mktemp -d "${XDG_RUNTIME_DIR:?}/nova-still.XXXXXX")
+    grim -t ppm -o "$(nova-hyprland-monitor-focused)" "$still/0.ppm" || true
+    set -- --take "$still" ''
     ;;
   --take) ;;
   *) echo "Usage: nova-capture-screenshot [screen]" >&2; exit 2 ;;
 esac
 
 run=${XDG_RUNTIME_DIR:?}/nova
-mkdir -p -m 700 "$run"
+mkdir -p "$run"
 # The copies of earlier ones. What could not be saved has another name, and stays.
 find "$run" -maxdepth 2 -path "$run/capture.*/shown.png" -mmin +1 -delete
 find "$run" -maxdepth 1 -name 'capture.*' -type d -empty -mmin +1 -delete
 
 own=$(mktemp -d "$run/capture.XXXXXX")
 name="Screenshot $(date '+%Y-%m-%d %H.%M.%S').png"
-if ! nova-capture-grab "$2" "$3" "$own/$name"; then
+if ! nova-capture-cut "$2" "$own/$name" "${@:3}"; then
   rm -rf -- "$own"
   say "The screenshot was not taken" "The screen could not be read. Try again; if it goes on, log out and in."
   exit 1

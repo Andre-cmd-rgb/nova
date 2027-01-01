@@ -9,14 +9,13 @@ import qs.Ui
 import "Pick.js" as Pick
 
 // Picking on the screen, for a screenshot, a recording or text to copy: every
-// screen stands still the moment PRINT goes down, the rest dimmed, and a
-// window, a screen or a region drawn on it is taken. Tools.qml, at the bottom
-// of the screen in focus, chooses what for; the command that does it is run
-// with what was picked. Kept loaded, so that it is there at once.
+// screen stands still as PRINT goes down, the rest dimmed, and a window, a
+// screen or a region drawn on it is taken. Tools.qml, at the bottom of the
+// screen in focus, chooses what for; the command that does it is run with what
+// was picked. Corner.qml then shows it in the corner.
 //
-// The still stays, bare, until the command says it has the picture
-// ("taken"), so that what is saved is what was seen. Corner.qml then shows it
-// in the corner.
+// The stills are pictures grim makes, in a folder of each pick's own, and what
+// is saved is cut out of them: what was seen, pixel for pixel, at any scale.
 //
 //   nova-shell nova.capture pick "<purpose> [sound] [microphone]"
 //   nova-shell nova.capture show <still> <file>   what was saved, and a copy
@@ -28,9 +27,12 @@ Item {
   property var shell: null
   property var manifest: null
 
-  // "", "picking", or "taken" while the still is held for a command.
-  property string phase: ""
-  readonly property bool opened: phase !== ""
+  // Whether the stills are being made, and whether they are on screen.
+  readonly property bool freezing: grim.running
+  property bool opened: false
+  // The pick's folder, and the screens as they were, by name.
+  property string folder: ""
+  property var order: []
   // "screenshot", "record" or "text".
   property string purpose: "screenshot"
   property bool sound: false
@@ -59,7 +61,7 @@ Item {
   // A screen's own pixels to one of Hyprland's, by its name, as its still says.
   property var ratios: ({})
   readonly property var screens: Array.prototype.map.call(Quickshell.screens, s => ({
-    name: s.name, x: s.x, y: s.y, w: s.width, h: s.height, ratio: ratios[s.name] || 1
+    name: s.name, x: s.x, y: s.y, w: s.width, h: s.height, ratio: ratios[s.name] || 1, still: order.indexOf(s.name)
   }))
   readonly property string focusedName: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : screens.length ? screens[0].name : ""
   readonly property var focused: screens.find(s => s.name === focusedName) || screens[0]
@@ -78,7 +80,7 @@ Item {
     appid: "nova"
     name: "screenshot"
     description: "Screenshot"
-    onPressed: capture.opened ? capture.end() : capture.ask("screenshot")
+    onPressed: capture.opened ? capture.cancel() : capture.ask("screenshot")
   }
 
   GlobalShortcut {
@@ -95,7 +97,7 @@ Item {
       sound = asked.includes("sound")
       microphone = asked.includes("microphone")
     }
-    if (phase === "picking") return
+    if (opened || freezing) return
     // The last shot out of the corner first, so as not to be in this one.
     if (shot) {
       shot = null
@@ -112,7 +114,7 @@ Item {
   }
 
   function freeze() {
-    if (phase !== "") return
+    if (opened || freezing) return
     windows = []
     known = false
     clicked = false
@@ -121,15 +123,23 @@ Item {
     from = null
     pointer = null
     carrying = false
-    phase = "picking"
+    order = screens.map(s => s.name)
+    folder = Quickshell.env("XDG_RUNTIME_DIR") + "/nova/still-" + Date.now()
+    grim.command = ["sh", "-c", "mkdir -p \"$1\" && cd \"$1\" || exit; shift; i=0; for screen; do grim -t ppm -o \"$screen\" $i.ppm & i=$((i + 1)); done; wait",
+      "sh", folder].concat(order)
+    grim.running = true
     windowSearch.running = true
     toolSearch.running = true
   }
 
-  function end() {
-    phase = ""
-    settling.stop()
-    holding.stop()
+  Process {
+    id: grim
+    onExited: capture.opened = true
+  }
+
+  function cancel() {
+    opened = false
+    Quickshell.execDetached(["rm", "-rf", "--", folder])
   }
 
   Process {
@@ -159,65 +169,27 @@ Item {
 
   // ---- taken ----------------------------------------------------------------
 
-  // <r>, a region, a window or a screen. Its command runs a few frames later,
-  // once the screens show the still bare.
+  // <r>, a region, a window or a screen, handed to its command, which takes
+  // the stills away once it is done with them.
   function take(r) {
     const picked = r && able ? Pick.target(r, screens) : null
-    if (phase !== "picking" || !picked) return
+    if (!opened || !picked) return
     if (purpose === "record") {
-      settling.command = ["nova-capture-screenrecording", "--start", picked.screen, picked.logical]
-        .concat(sound ? ["--with-desktop-audio"] : [], microphone ? ["--with-microphone-audio"] : [])
+      cancel()
+      Quickshell.execDetached(["nova-capture-screenrecording", "--start", picked.screen, picked.logical]
+        .concat(sound ? ["--with-desktop-audio"] : [], microphone ? ["--with-microphone-audio"] : []))
     } else {
-      settling.command = [purpose === "text" ? "nova-capture-text" : "nova-capture-screenshot", "--take",
-        picked.screen, picked.screen ? picked.pixels : picked.logical]
-    }
-    phase = "taken"
-    settling.restart()
-    holding.restart()
-  }
-
-  Timer {
-    id: settling
-    property var command: []
-    interval: 80
-    onTriggered: {
-      // What is recorded is the screen as it goes on.
-      const holds = capture.purpose !== "record"
-      if (!holds) capture.end()
-      jobs.createObject(capture, { command: command, holds: holds }).running = true
+      opened = false
+      Quickshell.execDetached([purpose === "text" ? "nova-capture-text" : "nova-capture-screenshot", "--take",
+        folder, picked.w + "x" + picked.h].concat(...picked.parts))
     }
   }
 
-  Component {
-    id: jobs
-
-    Process {
-      id: job
-      // Whether the still waits for it. It goes on after, to save, while
-      // another pick may have begun.
-      property bool holds: false
-
-      function letGo() {
-        if (holds) capture.end()
-        holds = false
-      }
-
-      stdout: SplitParser {
-        onRead: line => { if (line === "taken") job.letGo() }
-      }
-      onRunningChanged: {
-        if (running) return
-        letGo()
-        job.destroy()
-      }
-    }
-  }
-
-  // A command that hangs does not keep the screens still.
-  Timer {
-    id: holding
-    interval: 10000
-    onTriggered: capture.end()
+  function unreadable() {
+    if (!opened) return
+    cancel()
+    Quickshell.execDetached(["nova-notification-send", "-u", "critical", "--", "The screen could not be read",
+      "Try again; if it goes on, log out and in."])
   }
 
   // ---- the corner -----------------------------------------------------------
@@ -252,7 +224,7 @@ Item {
 
   function hover(x, y) {
     pointer = { x: x, y: y }
-    if (phase === "picking" && known) highlight = Pick.under(x, y, windows.concat(screens))
+    if (known) highlight = Pick.under(x, y, windows.concat(screens))
   }
 
   function press(x, y) {
@@ -291,8 +263,7 @@ Item {
 
   function key(event) {
     event.accepted = true
-    if (phase !== "picking") return
-    if (event.key === Qt.Key_Escape) end()
+    if (event.key === Qt.Key_Escape) cancel()
     else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
       take((event.modifiers & Qt.ControlModifier ? null : highlight) || focused)
     else if (event.key === Qt.Key_Space) carrying = !!from
@@ -314,11 +285,11 @@ Item {
       id: frame
 
       required property var modelData
-      readonly property var area: capture.screens.find(s => s.name === modelData.name) || { x: 0, y: 0, w: 1, h: 1, ratio: 1 }
+      readonly property var area: capture.screens.find(s => s.name === modelData.name) || { x: 0, y: 0, w: 1, h: 1, ratio: 1, still: -1 }
       readonly property bool inFocus: capture.focusedName === modelData.name
 
       screen: modelData
-      visible: capture.opened
+      visible: capture.opened && still.status === Image.Ready
       color: "transparent"
       anchors {
         top: true
@@ -329,7 +300,8 @@ Item {
       exclusionMode: ExclusionMode.Ignore
       WlrLayershell.layer: WlrLayer.Overlay
       WlrLayershell.namespace: "nova-capture"
-      WlrLayershell.keyboardFocus: capture.phase === "picking" && inFocus ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+      WlrLayershell.keyboardFocus: inFocus ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+      onVisibleChanged: if (visible && inFocus) face.forceActiveFocus()
 
       Item {
         id: face
@@ -338,24 +310,21 @@ Item {
         Keys.onPressed: event => capture.key(event)
         Keys.onReleased: event => { if (event.key === Qt.Key_Space && !event.isAutoRepeat) capture.carrying = false }
 
-        // Taken anew at every pick. Until it comes nothing is drawn: the
-        // screen as it is shows through, and no dimming is caught in it.
-        Loader {
+        Image {
           id: still
           anchors.fill: parent
-          active: capture.opened
-          sourceComponent: ScreencopyView {
-            captureSource: frame.modelData
-            live: false
-            onSourceSizeChanged: {
-              const ratio = Math.max(sourceSize.width, sourceSize.height) / Math.max(frame.modelData.width, frame.modelData.height)
-              if (ratio > 0) capture.ratios = Object.assign({}, capture.ratios, { [frame.modelData.name]: ratio })
-            }
+          // picture-paths: grim's, in a folder of the shell's own
+          source: capture.opened && frame.area.still >= 0 ? Util.fileUrl(capture.folder + "/" + frame.area.still + ".ppm") : ""
+          asynchronous: Util.loadsAsync(source)
+          cache: false
+          // One of its pixels is one of the screen's.
+          smooth: false
+          onStatusChanged: {
+            if (status === Image.Error) capture.unreadable()
+            else if (status === Image.Ready)
+              capture.ratios = Object.assign({}, capture.ratios, { [frame.modelData.name]: implicitWidth / frame.modelData.width })
           }
         }
-
-        readonly property bool shown: !!still.item && still.item.hasContent && capture.phase === "picking"
-        onShownChanged: if (shown && frame.inFocus) forceActiveFocus()
 
         // What is not dimmed here, on the edges of the screen's own pixels:
         // what is drawn, else what is highlighted.
@@ -367,12 +336,11 @@ Item {
 
         Item {
           anchors.fill: parent
-          visible: face.shown
-          opacity: visible ? 1 : 0
+          opacity: frame.visible ? 1 : 0
           clip: true
 
           Behavior on opacity {
-            enabled: face.shown
+            enabled: frame.visible
             NumberAnimation { duration: Style.motion.quick }
           }
 
@@ -433,15 +401,14 @@ Item {
           anchors.fill: parent
           hoverEnabled: true
           acceptedButtons: Qt.LeftButton | Qt.RightButton
-          // Nor is the pointer in the picture where Hyprland draws it itself.
-          cursorShape: capture.phase === "taken" ? Qt.BlankCursor : capture.carrying ? Qt.ClosedHandCursor : Qt.CrossCursor
+          cursorShape: capture.carrying ? Qt.ClosedHandCursor : Qt.CrossCursor
           onContainsMouseChanged: if (containsMouse) capture.hover(frame.area.x + mouseX, frame.area.y + mouseY)
           onPositionChanged: mouse => {
             if (capture.from) capture.drag(frame.area.x + mouse.x, frame.area.y + mouse.y)
             else capture.hover(frame.area.x + mouse.x, frame.area.y + mouse.y)
           }
           onPressed: mouse => {
-            if (mouse.button === Qt.RightButton) capture.end()
+            if (mouse.button === Qt.RightButton) capture.cancel()
             else capture.press(frame.area.x + mouse.x, frame.area.y + mouse.y)
           }
           onReleased: mouse => { if (mouse.button === Qt.LeftButton) capture.release() }
@@ -451,7 +418,7 @@ Item {
           id: tools
           picker: capture
           room: face.width - 2 * Style.space(24)
-          visible: face.shown && frame.inFocus
+          visible: frame.inFocus
           opacity: capture.from ? 0 : 1
           x: Math.round((face.width - width) / 2)
           y: Math.round(face.height - height - Style.space(48))

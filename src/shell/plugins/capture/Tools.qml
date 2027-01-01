@@ -92,7 +92,7 @@ BorderSurface {
         tooltipText: "Alt + Print"
         bordered: true
         onClicked: {
-          tools.picker.end()
+          tools.picker.cancel()
           Quickshell.execDetached(["nova-capture-screenrecording", "--stop-recording"])
         }
       }

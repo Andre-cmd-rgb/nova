@@ -547,7 +547,7 @@ mod tests {
         }
         assert!(!drawn_as_it_is(&dir.join("gone.png")));
         let info = describe(&format!("file://{}", dir.join("a.png").display()));
-        assert_eq!((info.kind, info.drawn), ("image", true));
+        assert_eq!((info.kind, info.drawn), ("image", true), "{info:?}");
         let info = describe(&format!("file://{}", dir.join("png.tga").display()));
         assert!(!info.drawn);
         let _ = std::fs::remove_dir_all(dir);

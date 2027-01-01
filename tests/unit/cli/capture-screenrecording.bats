@@ -49,9 +49,9 @@ until_() { for _ in {1..100}; do if "$@"; then return 0; fi; sleep 0.1; done; re
 
 # A recording started and under way, its service in the background.
 begin() {
-  recording "$@" >"$SCRATCH/said" 2>&1 3>&- &
+  "$REPO_ROOT/src/cli/bin/nova-capture-screenrecording" "$@" >"$SCRATCH/said" 2>&1 3>&- &
   service=$!
-  until_ grep -q 'nova.indicators refresh' "$CALLS"
+  until_ grep -qs 'nova.indicators refresh' "$CALLS"
 }
 
 streams() { ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$1" | xargs; }

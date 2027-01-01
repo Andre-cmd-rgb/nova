@@ -115,7 +115,7 @@ ShellRoot {
     // clipboard and the other commands write down what they are given.
     run(`bin=\${PATH%%:*}; real=\$(cd "${Quickshell.env("TEST_PLUGINS")}/../../../../lib/nova/bin" && pwd)
       mkdir -p "$bin" "$2"
-      for own in nova-capture-screenshot nova-capture-grab nova-user-dir; do ln -sf "$real/$own" "$bin/"; done
+      for own in nova-capture-screenshot nova-capture-cut nova-user-dir; do ln -sf "$real/$own" "$bin/"; done
       printf '#!/bin/sh\\ncat >"$HOME/clipboard"\\n' >"$bin/wl-copy"
       for said in nova-shell nova-capture-text nova-capture-screenrecording nova-notification-send nova-image-edit; do
         printf '#!/bin/sh\\nfor word; do echo "$word"; done >"$HOME/%s.part"; mv "$HOME/%s.part" "$HOME/%s"\\n' $said $said $said >"$bin/$said"
@@ -135,8 +135,9 @@ ShellRoot {
   // The picker up, for <words>, the windows of this desktop on offer.
   function pick(words, then) {
     capture.ask(words)
-    waiter.when(() => capture.phase === "picking" && capture.known && Object.keys(capture.ratios).length === capture.screens.length,
+    waiter.when(() => capture.opened && capture.known && capture.screens.every(s => s.still >= 0 && capture.ratios[s.name] > 0),
       "the screens stand still for " + words, () => {
+        if (capture.screens.length === 1) same(capture.ratios["HEADLESS-1"], 1.6, "the screen's own pixels are told from its still")
         capture.found(JSON.stringify(capture.screens.map((s, i) => ({
           name: s.name, activeWorkspace: { id: i + 1 }, specialWorkspace: { id: i ? -98 : 0 } }))), test.clients)
         then()
@@ -183,12 +184,9 @@ ShellRoot {
         capture.press(430, 60)
         capture.drag(431, 61)
         capture.release()
-        same(capture.phase, "taken", "a click takes the window, and the still is held")
+        same(capture.opened, false, "a click takes the window")
         // 410,40 370x390 at 1.6.
-        saved("592x624+656+64", (still, path) => {
-          same(capture.phase, "", "and let go")
-          corner(still, path)
-        })
+        saved("592x624+656+64", corner)
       })
     })
   }
@@ -263,7 +261,7 @@ ShellRoot {
     pick("record sound", () => waiter.when(() => !capture.able, "no recorder is installed", () => {
       same([capture.purpose, capture.sound, capture.microphone], ["record", true, false], "asked to record, with the sound")
       press(Qt.Key_Return)
-      same(capture.phase, "picking", "nothing is taken without one")
+      same(capture.opened, true, "nothing is taken without one")
       picture("recorder-missing", () => {
         press(Qt.Key_Escape)
         run(`for tool in gpu-screen-recorder tesseract; do printf '#!/bin/sh\n' >"\${PATH%%:*}/$tool"; chmod +x "\${PATH%%:*}/$tool"; done`, recordWindow)
@@ -290,8 +288,8 @@ ShellRoot {
     pick("text", () => waiter.when(() => capture.able, "a reader is installed", () => {
       press(Qt.Key_Return, Qt.ControlModifier)
       waiter.when(() => read("nova-capture-text") !== "", "the reader is asked", () => {
-        same(read("nova-capture-text").trim().split("\n"), ["--take", "HEADLESS-1"], "for the whole screen")
-        waiter.when(() => !capture.opened, "a command that ends without a word lets the screens go", secondScreen)
+        same(read("nova-capture-text").trim().split("\n"), ["--take", capture.folder, "1280x720", "0", "0", "0", "1280", "720", "1", "0", "0"], "for the whole screen")
+        secondScreen()
       })
     }))
   }

@@ -4,7 +4,7 @@
 # nova:args=
 
 # The shell asks for the part, as for a screenshot, and runs this with --take
-# <screen> <region>, as nova-capture-grab reads them.
+# and what nova-capture-cut is to cut out.
 
 set -euo pipefail
 
@@ -18,7 +18,7 @@ fi
 
 own=$(mktemp -d "${XDG_RUNTIME_DIR:?}/nova-text.XXXXXX")
 trap 'rm -rf -- "$own"' EXIT
-nova-capture-grab "$2" "$3" "$own/text.png"
+nova-capture-cut "$2" "$own/text.png" "${@:3}"
 
 # Every language installed; with all of them (the tesseract-data group) it
 # would take minutes, and English has to do.
