@@ -15,6 +15,10 @@ export LC_ALL=C.UTF-8
 umask 022
 
 run=${NOVA_UPDATE_RUN:-/run/nova-update}
+# The packages an update that did not end well had begun with. Some may be
+# half there and no hook has run for any, so that the computer may not start,
+# while pacman takes them all for updated: the next update installs them again.
+unfinished=${NOVA_UPDATE_UNFINISHED:-/var/lib/nova/update-unfinished}
 
 if (($# == 0)); then
   mkdir -p "$run"
@@ -59,7 +63,7 @@ size() { # bytes
 # ---- pacman
 
 total=0 installed=0 want=0 phase=check from=3 hook=''
-changed=false after=false snapshot='' pacnew=() errors=() notes=() broken=()
+changed=false after=false snapshot='' pacnew=() errors=() notes=() broken=() again=()
 
 pacman_said() { # line
   local line=$1
@@ -81,6 +85,7 @@ pacman_said() { # line
     ':: Processing package changes'*) changed=true ;;
     'upgrading '*... | 'installing '*... | 'reinstalling '*... | 'downgrading '*... | 'removing '*...)
       installed=$((installed < total ? installed + 1 : total))
+      [[ $line == removing* ]] || begun "${line#* }"
       line=${line#* }
       say install $((from + (80 - from) * installed / (total ? total : 1))) "Installing $installed of $total: ${line%...}"
       ;;
@@ -98,10 +103,16 @@ pacman_said() { # line
     'warning: '*' installed as '*.pacnew) pacnew+=("${line##* installed as }") ;;
     'error: command failed to execute correctly'*) broken+=("$hook") ;;
     'error: '*) errors+=("${line#error: }") ;;
-    ':: '*conflict* | ':: '*'breaks dependency'* | ':: '*'unable to satisfy'* | *' exists in filesystem'*)
+    ':: '*conflict* | ':: '*'breaks dependency'* | ':: '*'unable to satisfy'* | *' exists in filesystem'* | *' exists in both '*)
       notes+=("${line#:: }")
       ;;
   esac
+}
+
+begun() { # package...
+  mkdir -p "${unfinished%/*}"
+  echo "${1%...}" >>"$unfinished"
+  sync -d "$unfinished"
 }
 
 # pacman names no progress of a download into a pipe: what is there is counted.
@@ -210,25 +221,59 @@ cache=${cache%/}
 restart=false
 
 # One left by a power cut: pacman keeps its lock open for as long as it runs.
-lock=$(pacman-conf DBPath)
-lock=${lock%/}/db.lck
+db=$(pacman-conf DBPath)
+db=${db%/} lock=${db%/}/db.lck
 if [[ -e $lock && -z $(find /proc/[0-9]*/fd -lname "$lock" 2>/dev/null) ]]; then rm -f -- "$lock"; fi
 
-say check 1 "Looking for updates"
-status=0
-update_packages pacman -Syu --noconfirm --color never || status=$?
-# A computer not updated for months does not know the newer packagers' keys yet.
-if ((status)) && ! $changed && [[ ${errors[*]} == *signature* || ${errors[*]} == *'invalid or corrupted'* ]]; then
-  say check 3 "Fetching the packagers' new keys"
-  mapfile -t keyrings < <(pacman -Qq archlinux-keyring cachyos-keyring nova-keyring 2>/dev/null)
-  pacman -Sy --noconfirm --color never "${keyrings[@]}" </dev/null 2>&1 3>&-
+# A package cut off while it was unpacked has a folder in pacman's database
+# with no description, and pacman does nothing at all until it can read one.
+mend() {
+  local entry name
+  for entry in "$db"/local/*/; do
+    [[ ! -s ${entry}desc ]] || continue
+    name=${entry%/}
+    name=${name##*/}
+    grep -qxFe "${name%-*-*}" "$unfinished" || continue
+    printf '%%NAME%%\n%s\n\n%%VERSION%%\n%s\n\n' "${name%-*-*}" "${name#"${name%-*-*}"-}" >"${entry}desc"
+    touch "${entry}files"
+  done
+}
+[[ ! -s $unfinished || -e $lock ]] || mend
+
+upgrade() { # option...
   status=0
-  update_packages pacman -Syu --noconfirm --color never || status=$?
+  update_packages pacman -Syu --noconfirm --color never "$@" "${again[@]}" || status=$?
+}
+
+# Every file in the way is no package's, and one that was cut off brings it: its own.
+own_files() {
+  local note
+  ((${#notes[@]})) || return 1
+  for note in "${notes[@]}"; do
+    [[ $note == *' exists in filesystem' && " ${again[*]} " == *" ${note%%:*} "* ]] || return 1
+  done
+}
+
+say check 1 "Looking for updates"
+[[ ! -s $unfinished ]] || mapfile -t again < <(pacman -Qq 2>/dev/null | grep -xFf "$unfinished" | grep -xFf <(pacman -Slq 2>/dev/null))
+upgrade
+if ((status)) && ! $changed; then
+  case ${errors[*]} in
+    *'conflicting files'*) ! own_files || upgrade --overwrite '*' ;;
+    # A computer not updated for months does not know the newer packagers' keys yet.
+    *signature* | *'invalid or corrupted'*)
+      say check 3 "Fetching the packagers' new keys"
+      mapfile -t keyrings < <(pacman -Qq archlinux-keyring cachyos-keyring nova-keyring 2>/dev/null)
+      pacman -Sy --noconfirm --color never "${keyrings[@]}" </dev/null 2>&1 3>&-
+      upgrade
+      ;;
+  esac
 fi
 if ((status)); then
   finish failed "$(why)" "$(printf '%s\n' "${notes[@]}" "${errors[@]}" | sed '/^$/d' | tail -n 6)"
   exit 1
 fi
+rm -f -- "$unfinished"
 
 flatpak_apps
 

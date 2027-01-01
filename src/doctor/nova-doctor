@@ -217,8 +217,8 @@ check_disk() {
 check_lock() {
   local lock
   lock=$(pacman-conf DBPath 2>/dev/null)/db.lck
-  [[ -e $lock ]] && ! pgrep -x 'pacman|paru|yay|pamac.*|packagekitd|octopi.*|shelly.*' >/dev/null || return 0
-  problem update "An update was cut off" "Nothing can be installed until it is finished." nova update run
+  [[ -e $lock || -s ${NOVA_UPDATE_UNFINISHED:-/var/lib/nova/update-unfinished} ]] && ! pgrep -x 'pacman|paru|yay|pamac.*|packagekitd|octopi.*|shelly.*' >/dev/null || return 0
+  problem update "An update was cut off" "Some of its packages may be half installed. Finish it before you restart the computer." nova update run
 }
 
 # ---- all of them

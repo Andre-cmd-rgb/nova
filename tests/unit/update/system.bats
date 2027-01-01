@@ -117,6 +117,55 @@ says() { # status line...
   [ "$(last .phase)" = done ]
 }
 
+@test "an update cut off is finished: its packages are installed again, whole" {
+  cut_off
+  update
+  [ "$(last .phase)" = done ]
+  [ "$(last .text)" = "2 packages updated." ]
+  [ -s "$COMPUTER/root/usr/share/painter.bin" ]
+  grep -qx usr/share/painter.bin "$COMPUTER"/db/local/painter-*/files
+  pacman -Qkq
+  # Once: the next one has nothing to do.
+  [ ! -e "$NOVA_UPDATE_UNFINISHED" ]
+  update
+  [ "$(last .text)" = "Everything is up to date." ]
+}
+
+@test "finishing one takes no file of the person's that is in the way of another package" {
+  cut_off
+  write_file "$FILES/steady/usr/share/steady" theirs
+  package "$COMPUTER/repos/cachyos" steady 1.2-1
+  rm -r "$FILES/steady"
+  repo-add -q "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" "$COMPUTER/repos/cachyos/steady-1.2-1-any.pkg.tar.gz" >/dev/null
+  # Newer than the one fetched a moment ago, or pacman keeps that.
+  touch -d '+1 minute' "$COMPUTER/repos/cachyos/cachyos.db.tar.gz"
+  write_file "$COMPUTER/root/usr/share/steady" mine
+  fails update
+  [[ $(last .detail) == *"usr/share/steady exists in filesystem"* ]]
+  [ "$(cat "$COMPUTER/root/usr/share/steady")" = mine ]
+  [ -s "$NOVA_UPDATE_UNFINISHED" ]
+}
+
+@test "nothing is written over where nothing was cut off" {
+  local name
+  for name in daemon steady; do
+    write_file "$FILES/$name/usr/share/both" "$name"
+    package "$COMPUTER/repos/cachyos" "$name" 1.3-1
+    rm "$FILES/$name/usr/share/both"
+    repo-add -q "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" "$COMPUTER/repos/cachyos/$name-1.3-1-any.pkg.tar.gz" >/dev/null
+  done
+  fails update
+  [[ $(last .detail) == *"usr/share/both exists in both "* ]]
+  [ ! -e "$COMPUTER/root/usr/share/both" ]
+}
+
+@test "what a failed update began with is kept for the next one" {
+  says 1 'Packages (2) settled-1.1-1 nova-2.1.0-1' ':: Processing package changes...' 'upgrading settled...' \
+    'error: problem occurred while upgrading settled'
+  fails update
+  [ "$(cat "$NOVA_UPDATE_UNFINISHED")" = settled ]
+}
+
 @test "a hook that fails after the upgrade: its name, and how to go back" {
   stub limine-snapper-sync ''
   says 0 'Packages (2) a-1-1  b-1-1' 'Total Download Size:   8.00 MiB' ':: Retrieving packages...' \

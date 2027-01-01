@@ -37,6 +37,7 @@ lists=$state/pacman
 real=$(pacman-conf DBPath)
 real=${real%/}
 root=$(pacman-conf RootDir)
+unfinished=${NOVA_UPDATE_UNFINISHED:-/var/lib/nova/update-unfinished} # nova-update-system's
 
 # ---- the answer, for a person
 
@@ -113,16 +114,27 @@ touch plan flatpak flatpak.old aur news
 # ---- CachyOS's packages
 
 packages() {
+  local again=() broken
+  mkdir -p "$lists"
+  rm -rf "$lists/local"
+  ln -s "$real/local" "$lists/local"
+  # pacman stops at a package that was cut off while it was unpacked, and has
+  # no description: then a copy without it.
+  if [[ -s $unfinished ]] && broken=$(find "$real/local" -mindepth 1 -maxdepth 1 -type d ! -exec test -s {}/desc \; -printf '%f\n') && [[ -n $broken ]]; then
+    rm "$lists/local"
+    cp -Rs "$real/local" "$lists/local"
+    (cd "$lists/local" && xargs -d '\n' rm -r -- <<<"$broken")
+  fi
   if ! $offline; then
-    mkdir -p "$lists"
-    ln -sfn "$real/local" "$lists/local"
     rm -f "$lists/db.lck"
     timeout 120 fakeroot -- pacman -Sy --disable-sandbox-filesystem --dbpath "$lists" --logfile /dev/null &>sync.log ||
       echo "The package servers did not answer." >error
   fi
+  # What an update that was cut off began with is installed again.
+  [[ ! -s $unfinished ]] || mapfile -t again < <(grep -xFf "$unfinished" installed.names | grep -xFf <(pacman -Slq --dbpath "$lists" 2>/dev/null))
   # As the upgrade would go: with what replaces a package and what is new.
   # The size is what is still to be downloaded.
-  if pacman -Su --print --print-format '= %r %n %v %s' --noconfirm --dbpath "$lists" >plan.out 2>&1; then
+  if pacman -Su --print --print-format '= %r %n %v %s' --noconfirm --dbpath "$lists" "${again[@]}" >plan.out 2>&1; then
     grep '^= ' plan.out >plan || true
     return 0
   fi
@@ -188,6 +200,7 @@ news() {
 
 # It warns of a repository whose list was never fetched.
 pacman -Q >installed 2>/dev/null || { echo "nova-update-check: pacman does not say what is installed" >&2; exit 1; }
+cut -d ' ' -f 1 installed >installed.names
 packages &
 flatpaks &
 aur &

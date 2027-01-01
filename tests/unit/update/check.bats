@@ -120,6 +120,13 @@ ago() { # seconds: the last answer is that old
   [[ $(names system) == *linux-test* ]]
 }
 
+@test "what an update that was cut off began with waits to be installed again" {
+  cut_off
+  check
+  [ "$(jq -c '[.updates[] | [.name, .old, .new]]' "$OUT")" = '[["painter","1:1.1-2","1:1.1-2"],["settled","1.1-1","1.1-1"]]' ]
+  jq -e '.error == null' "$OUT"
+}
+
 @test "Flatpak's updates, with their names and sizes" {
   stub flatpak 'case "$*" in
     "remote-ls --updates"*) printf "org.example.Draw\tDraw\t2.0\t12.5\u00a0MB\norg.example.Runtime\t\t\t800\u00a0kB\n" ;;

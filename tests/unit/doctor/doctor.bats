@@ -172,6 +172,12 @@ expect() { # the line `only` should print
   [ "$output" = "Nova is fine." ]
 }
 
+@test "one that was cut off, where the start of the computer took pacman's lock away" {
+  export NOVA_UPDATE_UNFINISHED=$SCRATCH/unfinished
+  echo linux-cachyos >"$NOVA_UPDATE_UNFINISHED"
+  expect "update | An update was cut off | nova update run"
+}
+
 @test "a theme cut off half way" {
   stub nova-theme 'echo white'
   : >"$THEME/kitty.conf"
