@@ -4,7 +4,7 @@ import qs.Commons as Commons
 import "Options.js" as Options
 
 // One choice from a list: a field showing the chosen option, that opens the
-// list (DropdownPopup) below itself. <options> as Options.js reads them.
+// list (DropdownPopup) beside itself. <options> as Options.js reads them.
 // <value> is the owner's to set, on changed(): so the field shows what the
 // setting holds, also when a change fails.
 //
@@ -108,7 +108,6 @@ Item {
     DropdownPopup {
       id: list
       owner: dropdown
-      y: field.height + Style.spacing.xs
       width: field.width
     }
   }
