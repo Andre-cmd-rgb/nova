@@ -8,16 +8,10 @@
 //! shade is only as strong as the photo there needs: over a dark sky there is
 //! none, and the bar is the photo and the text.
 
-use std::fs;
-
 use crate::color::{apca_luminance, apca_of};
-use crate::image::{Edge, Pixels};
 use crate::palette::Rgb;
 use crate::paths::Paths;
-
-/// How large the background is read for the strip behind the bar: a bar is a
-/// fortieth of the screen's height, and needs a few rows of pixels.
-const SAMPLE_SIZE: u32 = 640;
+use crate::thumbnails;
 
 /// The lightness contrast (APCA) the text is given against what is behind
 /// it: a bar is short words in a small size, to be read at a glance.
@@ -87,25 +81,19 @@ pub fn ink(strip: &[Rgb], text: Rgb, backdrop: Rgb) -> Ink {
     }
 }
 
-/// The ink and shade for a bar `thickness` deep along `edge` of a screen of
+/// The ink and shade for a bar `thickness` deep along the top of a screen of
 /// `screen` pixels, over the background in use. With no background that can
 /// be read, the theme's text and no shade.
 pub fn on_background(
     paths: &Paths,
-    edge: Edge,
     thickness: u32,
     screen: (u32, u32),
     text: Rgb,
     backdrop: Rgb,
 ) -> Ink {
-    let strip: Vec<Rgb> = fs::canonicalize(paths.background())
-        .ok()
-        .and_then(|image| Pixels::load(paths, &image, SAMPLE_SIZE).ok())
-        .map(|pixels| pixels.strip(screen, edge, thickness))
-        .unwrap_or_default()
-        .into_iter()
-        .flatten()
-        .collect();
+    let strip = thumbnails::sample(paths, &paths.background())
+        .map(|pixels| pixels.behind_bar(screen, thickness))
+        .unwrap_or_default();
     ink(&strip, text, backdrop)
 }
 

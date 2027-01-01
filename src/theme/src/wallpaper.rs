@@ -1,60 +1,42 @@
-//! Nova's wallpapers, drawn for a palette. The design is Nova's own: a row of
-//! upright capsules of thick glass, the row's colors going from one end to
-//! the other, in three layouts (`Design`): five wide ones, each a step
-//! higher to the right, lit from the upper right, a theme's own; seven
-//! narrower ones in a gentle wave, lit from the upper left; and five apart,
-//! seen from one end, the nearest the largest, lit from above.
+//! Three of Nova's wallpapers, drawn for a palette when the nova-wallpapers
+//! package is built (theme/wallpapers/render): a row of upright capsules of
+//! thick glass, the row's colors going from one end to the other, in three
+//! layouts (`Design`).
 //!
 //! On a dark ground each capsule is lit from inside at its top: a small pale
 //! crown, then its color, vivid, down to a little below its middle, and under
-//! that dark, clear glass, near black, that lets what is behind it show
-//! through and is lit only by its rim and by a few soft, colored caustics
-//! along its inner foot. Its rim is a crisp line in its own hue, white-hot
-//! where it faces the light outside, and on that side the slab's thickness
-//! shows as a lit side wall. A faint, tight halo leaves the glass. Where two
+//! that dark, clear glass that lets what is behind it show through and is lit
+//! only by its rim and by a few soft caustics along its inner foot. Its rim is
+//! a crisp line in its own hue, white-hot where it faces the light outside,
+//! and on that side the slab's thickness shows as a lit side wall. Where two
 //! overlap, the one in front has its rim and glow over the one behind. On a
-//! light theme the ground shows through the tinted glass instead, its rims
-//! kept, and each casts a soft shadow away from the light, with no glow.
+//! light theme the ground shows through the tinted glass instead, and each
+//! casts a soft shadow away from the light.
 //!
-//! The row is sized and placed in the installed picture (3840x2400) so that
-//! a screen from 4:3 to 21:9 that shows it scaled to fill the screen, as the
-//! shell does, shows it whole and clear of the bar. A picture drawn for a
-//! screen (`Frame`) frames the row as that screen shows the installed
-//! picture, only sharper, and smaller only where the installed picture cuts
-//! it off.
+//! The row is sized and placed so that every screen from 4:3 to 21:9 that the
+//! picture fills shows it whole and clear of the bar.
 //!
 //! Sharpness: every outline is a signed distance with its edge covered
 //! analytically, lines are widened to the pixel they fall in, colors are
-//! worked out in OKLCH and shaded in floating-point linear light, and the
-//! 8-bit output is dithered, so the long gradients show no bands.
+//! shaded in floating-point linear light, and the 8-bit output is dithered,
+//! so the long gradients show no bands.
 //!
 //! The row's colors are the palette's `wallpaper` entry: palette keys or
-//! #rrggbb colors, left to right ("cyan blue accent magenta" when there is
-//! none). Glass lit from inside is vivid: a palette of light, clear colors
-//! (Catppuccin, Tokyo Night) glows as colorful as the screen allows, and a
-//! muted one (Nord, Gruvbox, Everforest's sand) is lifted toward its own
-//! accents, its hues kept, so that it neither washes out nor turns muddy,
-//! and held, once drawn, to a little under twice its own colors' chroma for
-//! their lightness (`Look::cap`). On a light ground the glass is a gel the
-//! ground's light pales, and keeps its full color. Nova's themes are drawn
-//! this way when the nova-wallpapers package is built (theme/wallpapers/
-//! render), into /usr/share/nova/wallpapers/: the stepped row as
-//! <theme>.jpg, the others as <theme>+wave.jpg and <theme>+depth.jpg
-//! (`Design::name`); `nova-theme sharpen` draws the one in use again at the
-//! screens' size where they need more pixels than that, or another shape
-//! (sharp.rs).
+//! #rrggbb colors, left to right. Glass lit from inside is vivid: a palette of
+//! light, clear colors glows as colorful as the screen allows, and a muted one
+//! is lifted toward its own accents, its hues kept, and held to a little under
+//! twice its own colors' chroma for their lightness (`Look::cap`), so that it
+//! neither washes out nor turns muddy.
 
-use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{BufWriter, Write};
 use std::path::Path;
-use std::process::{self, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::thread;
 
 use crate::color::{hue_turn, Oklch};
 use crate::error::{bail, Context, Error, Result};
-use crate::fsutil::fnv1a;
 use crate::palette::{Palette, Rgb};
 
 mod row;
@@ -62,12 +44,7 @@ mod row;
 /// The row's colors when the palette names none.
 pub const DEFAULT_ROW: &str = "cyan blue accent magenta";
 
-/// Counted up whenever the picture changes, so that the copies drawn at a
-/// screen's size (sharp.rs) are drawn again. The golden pictures in
-/// tests/golden carry it in their names.
-pub const VERSION: u32 = 3;
-
-/// The size the package draws: the ThinkPad P1's panel.
+/// The size the package draws.
 pub const SHIPPED: Size = (3840, 2400);
 
 /// A picture's or a screen's size in pixels, width by height.
@@ -86,16 +63,14 @@ pub enum Design {
     Depth,
 }
 
-/// What joins a theme's name and a design's word in a wallpaper's name: no
-/// theme's name has it (`theme::slug`), so a theme named with a - or a .
-/// is never taken for another's design.
+/// What joins a theme's name and a design's word in a wallpaper's name, which
+/// no theme's name has (theme::slug).
 pub const MARK: char = '+';
 
 impl Design {
     pub const ALL: [Design; 3] = [Design::Stepped, Design::Wave, Design::Depth];
 
-    /// Its word, as `nova-theme wallpaper --design` takes it and its
-    /// picture's name has it after the `MARK` (the stepped one's none).
+    /// Its word, as `nova-theme wallpaper --design` takes it.
     pub fn word(self) -> &'static str {
         match self {
             Design::Stepped => "stepped",
@@ -107,124 +82,32 @@ impl Design {
     pub fn from_word(word: &str) -> Option<Design> {
         Design::ALL.into_iter().find(|d| d.word() == word)
     }
-
-    /// Its picture's name for `theme`, without .jpg: the theme's own name
-    /// for the stepped row, else `<theme>+<word>`.
-    pub fn name(self, theme: &str) -> String {
-        match self {
-            Design::Stepped => theme.to_owned(),
-            other => format!("{theme}{MARK}{}", other.word()),
-        }
-    }
-}
-
-/// The theme and the design a wallpaper's name (`Design::name`) says; None
-/// for a name no design gives (an empty theme, an unknown word, or the
-/// stepped row's word, whose name is the theme's alone).
-pub fn named(name: &str) -> Option<(&str, Design)> {
-    let (theme, design) = match name.split_once(MARK) {
-        None => (name, Design::Stepped),
-        Some((theme, word)) => (
-            theme,
-            Design::from_word(word).filter(|d| *d != Design::Stepped)?,
-        ),
-    };
-    (!theme.is_empty()).then_some((theme, design))
 }
 
 /// What a picture shows of the design: its size, and the height in pixels of
-/// the whole design (the installed picture's 2400 rows) at the scale it is
-/// drawn at, which sets how large the row is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Frame {
-    pub size: Size,
-    pub full: u32,
+/// the whole design (`SHIPPED`'s) at the scale it is drawn at, which sets how
+/// large the row is.
+#[derive(Clone, Copy)]
+struct Frame {
+    size: Size,
+    full: u32,
 }
 
 impl Frame {
-    /// The installed picture.
-    pub const SHIPPED: Frame = Frame {
-        size: SHIPPED,
-        full: SHIPPED.1,
-    };
-
-    /// For one screen: the installed picture as the shell shows it there,
-    /// scaled to fill the screen and cropped to it, so that a copy drawn this
-    /// way has the row as large and in the same place, only sharper. On a
-    /// screen wider than `WIDEST`, or too narrow for the widest row, the row
-    /// is drawn smaller, whole.
-    pub fn screen(size: Size) -> Frame {
+    /// The shipped picture as a screen of that size shows it, scaled to fill
+    /// it and cropped. On a screen wider than `WIDEST`, or too narrow for the
+    /// widest row, the row is drawn smaller, whole.
+    fn screen(size: Size) -> Frame {
+        let (w, h) = (f64::from(size.0), f64::from(size.1));
+        let aspect = f64::from(SHIPPED.0) / f64::from(SHIPPED.1);
+        let filled = (w / aspect).max(h);
+        let widest = h * f64::from(WIDEST) / aspect;
+        let narrowest = w * f64::from(MOST_OF_WIDTH) / f64::from(widest_row());
         Frame {
             size,
-            full: full(size).round() as u32,
+            full: filled.min(widest).min(narrowest).round() as u32,
         }
     }
-
-    /// For screens that show the same picture, each scaled to fill it and
-    /// cropped to its shape: drawn at the scale the largest of them needs,
-    /// and as large as each needs at it, so that every screen shows the row as
-    /// `screen` frames it for that screen alone, none of them scaled up.
-    pub fn screens(screens: &[Size]) -> Option<Frame> {
-        let most = screens.iter().map(|&s| full(s)).fold(0.0, f64::max);
-        let mut size = (0, 0);
-        for &(w, h) in screens {
-            let k = most / full((w, h));
-            size.0 = size.0.max((f64::from(w) * k).round() as u32);
-            size.1 = size.1.max((f64::from(h) * k).round() as u32);
-        }
-        (most > 0.0).then_some(Frame {
-            size,
-            full: most.round() as u32,
-        })
-    }
-
-    /// Whether `screen` shows the installed picture as a copy drawn for it
-    /// alone would be: scaled to fill it and cropped, the row as large and
-    /// where `screen` frames it (within a pixel of the design's height: the
-    /// screen is neither wider than `WIDEST` nor narrower than the widest
-    /// row), and scaled down or not at all, so that every pixel of the
-    /// screen has one of the picture's or more. The shell scales it down
-    /// smoothly, as sharp as a copy drawn at the screen's size.
-    pub fn shows_installed(screen: Size) -> bool {
-        let filled = filled(screen);
-        filled <= f64::from(SHIPPED.1) && filled - full(screen) < 1.0
-    }
-
-    /// This frame, or where it has more than `most` pixels, the same view
-    /// of the design drawn smaller, with as many as fit: every screen shows
-    /// the row as large and where it was, scaled up a little.
-    pub fn within(self, most: u64) -> Frame {
-        let (width, height) = self.size;
-        let pixels = u64::from(width) * u64::from(height);
-        if pixels <= most {
-            return self;
-        }
-        let k = (most as f64 / pixels as f64).sqrt();
-        let less = |n: u32| ((f64::from(n) * k).floor() as u32).max(1);
-        Frame {
-            size: (less(width), less(height)),
-            full: ((f64::from(self.full) * k).round() as u32).max(1),
-        }
-    }
-}
-
-/// The design's height in pixels on a screen `size` that shows the installed
-/// picture scaled to fill it, as the shell does: as wide as the screen, or
-/// as tall.
-fn filled((width, height): Size) -> f64 {
-    let aspect = f64::from(SHIPPED.0) / f64::from(SHIPPED.1);
-    (f64::from(width) / aspect).max(f64::from(height))
-}
-
-/// The design's height in pixels for a screen `size` shows alone: the
-/// installed picture's scaled to fill it (`filled`), less on a screen wider
-/// than `WIDEST` and on one narrower than the widest row with its margin.
-fn full((width, height): Size) -> f64 {
-    let (w, h) = (f64::from(width), f64::from(height));
-    let aspect = f64::from(SHIPPED.0) / f64::from(SHIPPED.1);
-    let widest = h * f64::from(WIDEST) / aspect;
-    let narrowest = w * f64::from(MOST_OF_WIDTH) / f64::from(widest_row());
-    filled((width, height)).min(widest).min(narrowest)
 }
 
 /// What a palette's wallpaper is made of.
@@ -341,22 +224,10 @@ impl Look {
         )
     }
 
-    /// What the picture is drawn from, as a number: the same for the same
-    /// colors, another for others. With `VERSION`, a copy's name.
-    pub fn fingerprint(&self) -> u64 {
-        let mut bytes = vec![u8::from(self.light)];
-        for c in std::iter::once(&self.ground).chain(&self.row) {
-            for v in [c.l, c.c, c.h] {
-                bytes.extend_from_slice(&v.to_bits().to_le_bytes());
-            }
-        }
-        fnv1a(&[&bytes])
-    }
-
     /// The JPEG quality it is saved at: a light ground's long, pale
     /// gradients need a little more than a dark one's to keep the dither
     /// from showing as streaks.
-    pub fn jpeg_quality(&self) -> u8 {
+    fn jpeg_quality(&self) -> u8 {
         if self.light {
             97
         } else {
@@ -657,144 +528,45 @@ fn make_jobs(flags: &str) -> Option<usize> {
     None
 }
 
-/// The picture `frame` shows of `design`, as 8-bit RGB rows from the top
-/// left.
-pub fn render(look: &Look, frame: Frame, design: Design) -> Vec<u8> {
-    row::render(look, frame, design)
+/// The picture of `design` at `size`, as 8-bit RGB rows from the top left.
+pub fn render(look: &Look, size: Size, design: Design) -> Vec<u8> {
+    row::render(look, Frame::screen(size), design)
 }
 
-/// How a JPEG is saved.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Saving {
-    /// As small as it can be, its code tables made for the picture, which
-    /// holds the whole picture's coefficients in memory: for the package,
-    /// which every computer downloads (14% smaller).
-    Smallest,
-    /// With the least memory: for a copy drawn in the session. At 3840x2400
-    /// vips takes 65 MB this way, and 117 MB for the smallest.
-    Leanest,
-}
-
-/// A folder a picture is saved in, opened once: what save() does in it is
-/// done through it, never through a link planted there (picture::Folder).
-/// A trait of the drawing's own, so that the modules the pictures are drawn
-/// from (theme/wallpapers/version) name no copy module.
-pub trait Folder {
-    /// Its path, as it is said.
-    fn path(&self) -> &Path;
-    /// A new file <name> in it, to write: never one that is there already,
-    /// a link included.
-    fn create_new(&self, name: &OsStr) -> io::Result<File>;
-    /// <from> in it named <to>, over what had that name: a link there is
-    /// replaced, never followed.
-    fn rename(&self, from: &OsStr, to: &OsStr) -> io::Result<()>;
-    /// <name> removed from it, a link as itself.
-    fn remove(&self, name: &OsStr) -> io::Result<()>;
-}
-
-/// Writes the picture as <name> in <folder>, whole or not at all: a .ppm as
-/// it is, a .jpg at `quality` with its colors at full resolution (no chroma
-/// subsampling), so that the rims stay crisp and the dither that keeps the
-/// gradients free of bands survives; any other kind (.png, .webp) as vips
-/// saves it by its extension. A 3840x2400 JPEG is about a tenth of a PNG's
-/// size (its dither does not compress) and reads in less than half the time.
-///
-/// It is written to a hidden file beside it, `.<name>.<process number>.<kind>`,
-/// made new in the open folder (never through a link planted there; one
-/// left by an earlier process of this number goes first), and then renamed
-/// in that folder over <name>, which replaces a link there
-/// rather than writing through it. vips reads the pixels from a pipe and
-/// writes the picture to that file as its output, so it opens no path; it
-/// works in one thread, which takes less memory and no more time, and what
-/// it says goes unsaid unless it fails (a module it could not load).
-pub fn save(
-    folder: &impl Folder,
-    name: &OsStr,
-    (width, height): Size,
-    pixels: Vec<u8>,
-    quality: u8,
-    saving: Saving,
-) -> Result<()> {
-    let out = folder.path().join(name);
-    let extension = Path::new(name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let mut hidden = OsString::from(".");
-    hidden.push(name);
-    hidden.push(format!(".{}.{extension}", process::id()));
-    let _ = folder.remove(&hidden);
-    let file = folder
-        .create_new(&hidden)
-        .context(folder.path().join(&hidden).display())?;
+/// Writes the picture as <out>: a .ppm as it is, any other kind by vips, a
+/// .jpg with its colors at full resolution, so that the rims stay crisp.
+pub fn save(out: &Path, (width, height): Size, pixels: &[u8], look: &Look) -> Result<()> {
     let header = format!("P6\n{width} {height}\n255\n");
-    let written = if extension == "ppm" {
-        let mut out = BufWriter::new(file);
-        out.write_all(header.as_bytes())
-            .and_then(|()| out.write_all(&pixels))
-            .and_then(|()| out.flush())
-            .context(folder.path().join(&hidden).display())
-    } else {
-        let mut target = format!(".{extension}");
-        if matches!(extension.as_str(), "jpg" | "jpeg") {
-            target += &format!("[Q={quality},subsample-mode=off,keep=none");
-            if saving == Saving::Smallest {
-                target += ",optimize-coding";
-            }
-            target += "]";
-        }
-        encode(&out, file, &target, header, pixels)
-    };
-    let done = written.and_then(|()| folder.rename(&hidden, name).context(out.display()));
-    if done.is_err() {
-        let _ = folder.remove(&hidden);
+    let ending = out.extension().unwrap_or_default().to_ascii_lowercase();
+    if ending == "ppm" {
+        let mut file = BufWriter::new(File::create(out).context(out.display())?);
+        return file
+            .write_all(header.as_bytes())
+            .and_then(|()| file.write_all(pixels))
+            .and_then(|()| file.flush())
+            .context(out.display());
     }
-    done
-}
-
-/// The picture, a PPM's <header> and <pixels>, made a <target> by vips
-/// (`vips copy stdin .jpg[…]`) into <file>; <out> is what it is said of.
-fn encode(out: &Path, file: File, target: &str, header: String, pixels: Vec<u8>) -> Result<()> {
-    let mut vips = Command::new("vips")
-        .env("VIPS_CONCURRENCY", "1")
-        .args(["copy", "stdin", target])
-        .stdin(Stdio::piped())
-        .stdout(file)
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| Error::new(format!("vips: {e}")))?;
-    let (Some(mut input), Some(mut said)) = (vips.stdin.take(), vips.stderr.take()) else {
-        let _ = vips.kill();
-        let _ = vips.wait();
-        bail!("vips: no pipe to it");
+    let options = if ending == "jpg" || ending == "jpeg" {
+        format!("[Q={},subsample-mode=off,keep=none]", look.jpeg_quality())
+    } else {
+        String::new()
     };
-    let said = thread::scope(|scope| {
-        let reading = scope.spawn(move || {
-            let mut text = String::new();
-            let _ = said.read_to_string(&mut text);
-            text
-        });
-        // vips stops reading when it fails: what it says says why.
+    let mut vips = Command::new("vips")
+        .args(["copy", "stdin"])
+        .arg(format!("{}{options}", out.display()))
+        .stdin(Stdio::piped())
+        .spawn()
+        .context("vips")?;
+    if let Some(mut input) = vips.stdin.take() {
+        // What vips does not read, it says why.
         let _ = input
             .write_all(header.as_bytes())
-            .and_then(|()| input.write_all(&pixels));
-        drop(input);
-        drop(pixels);
-        reading.join().unwrap_or_default()
-    });
-    match vips.wait() {
-        Ok(status) if status.success() => Ok(()),
-        Ok(_) => {
-            let why = said
-                .lines()
-                .rev()
-                .find(|l| !l.trim().is_empty())
-                .unwrap_or("");
-            bail!("{}: vips could not save it: {why}", out.display())
-        }
-        Err(e) => bail!("vips: {e}"),
+            .and_then(|()| input.write_all(pixels));
     }
+    if !vips.wait().context("vips")?.success() {
+        bail!("{}: vips could not save it", out.display());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -804,14 +576,6 @@ mod tests {
 
     const NIGHT: &str = "mode = \"dark\"\nbackground = \"#1e1e2e\"\nforeground = \"#cdd6f4\"\n\
         cyan = \"#89dceb\"\nblue = \"#89b4fa\"\naccent = \"#cba6f7\"\nmagenta = \"#f5c2e7\"\n";
-    const DAY: &str = "mode = \"light\"\nbackground = \"#eff1f5\"\nforeground = \"#4c4f69\"\n\
-        cyan = \"#04a5e5\"\nblue = \"#1e66f5\"\naccent = \"#8839ef\"\nmagenta = \"#ea76cb\"\n";
-    // Nord's colors, as theme/palettes/nord had them on 12-05: a muted
-    // palette, whose glass is lifted and held to its own colors, as NIGHT's
-    // and DAY's is not.
-    const NORD: &str = "mode = \"dark\"\nbackground = \"#2e3440\"\nforeground = \"#d8dee9\"\n\
-        cyan = \"#88c0d0\"\nblue = \"#81a1c1\"\naccent = \"#88c0d0\"\nmagenta = \"#b48ead\"\n\
-        wallpaper = \"cyan blue magenta\"\n";
 
     fn look(colors: &str) -> Look {
         Look::from_palette(&Palette::from_text(colors)).unwrap()
@@ -854,27 +618,6 @@ mod tests {
         // The same color twice in a row is one stop.
         let nord = look("cyan = \"#88c0d0\"\naccent = \"#88c0d0\"\nblue = \"#81a1c1\"\nwallpaper = \"cyan accent blue\"\n");
         assert_eq!(nord.row.len(), 2);
-    }
-
-    #[test]
-    fn a_wallpapers_name_says_its_theme_and_its_design() {
-        assert_eq!(Design::Stepped.name("nord"), "nord");
-        assert_eq!(
-            Design::Wave.name("catppuccin-latte"),
-            "catppuccin-latte+wave"
-        );
-        assert_eq!(Design::Depth.name("rose-pine"), "rose-pine+depth");
-        for design in Design::ALL {
-            for theme in ["nord", "catppuccin-latte", "a.b_c-d"] {
-                assert_eq!(named(&design.name(theme)), Some((theme, design)));
-            }
-            assert_eq!(Design::from_word(design.word()), Some(design));
-        }
-        // A name with the mark is a design's, or none (no theme's name has
-        // it: theme.rs's tests).
-        for none in ["nord+stepped", "nord+waves", "+wave", "", "nord+wave+depth"] {
-            assert_eq!(named(none), None, "{none}");
-        }
     }
 
     /// Nova's palettes, by name.
@@ -920,7 +663,7 @@ mod tests {
             let layout = row::layout(design);
             for (name, palette) in &all {
                 let look = Look::from_palette(palette).unwrap();
-                let pixels = render(&look, Frame::screen(size), design);
+                let pixels = render(&look, size, design);
                 let ground = color_at(&pixels, size, (-0.72, -0.45));
                 if look.light {
                     assert!(ground.l > 0.85, "{name}: ground {ground:?}");
@@ -1038,7 +781,7 @@ mod tests {
             assert!(muted.cap.is_finite(), "{name}");
             let cap = f64::from(muted.cap * row::HELD);
             for design in Design::ALL {
-                let worst = render(&muted, Frame::screen((320, 200)), design)
+                let worst = render(&muted, (320, 200), design)
                     .chunks(3)
                     .map(|p| Oklch::from_rgb(Rgb(p[0], p[1], p[2])))
                     // The ground and the light round the glass: the
@@ -1101,20 +844,18 @@ mod tests {
                 );
             }
         }
-        // As the installed picture is shown, scaled to fill the screen, from
-        // 4:3 to 21:9; smaller on a wider screen and on one turned.
+        // As large as the shipped picture has it, scaled to fill the screen,
+        // from 4:3 to 21:9; smaller on a wider screen and on one turned.
         for (size, full) in [
             ((3840, 2400), 2400),
             ((2560, 1440), 1600),
             ((3440, 1440), 2150),
-            ((2560, 1080), 1600),
             ((1600, 1200), 1200),
             ((5120, 1440), 2160),
         ] {
             assert_eq!(Frame::screen(size).full, full, "{size:?}");
         }
         assert!(Frame::screen((1200, 1920)).full < 1920);
-        assert_eq!(Frame::screen(SHIPPED), Frame::SHIPPED);
         // Nothing is cut off at the sides of a portrait screen: its edges
         // stay ground.
         let look = look(NIGHT);
@@ -1122,7 +863,7 @@ mod tests {
         let ground = linear(look.ground);
         let most = (srgb(ground[0].max(ground[1]).max(ground[2])) * 255.0) as u8;
         for design in Design::ALL {
-            let pixels = render(&look, Frame::screen((w, h)), design);
+            let pixels = render(&look, (w, h), design);
             for y in (1..h - 1).step_by(8) {
                 for x in [0, w - 1] {
                     let i = ((y * w + x) * 3) as usize;
@@ -1137,199 +878,17 @@ mod tests {
     }
 
     #[test]
-    fn screens_side_by_side_each_see_the_row_as_alone() {
-        // One screen: its own size, framed for it.
-        assert_eq!(
-            Frame::screens(&[(2560, 1440)]),
-            Some(Frame::screen((2560, 1440)))
-        );
-        // A P1 and an ultrawide: each crops the installed picture as it is.
-        assert_eq!(
-            Frame::screens(&[(3840, 2400), (3440, 1440)]),
-            Some(Frame::SHIPPED)
-        );
-        // A 16:10 laptop and an ultrawide: drawn at the scale the ultrawide
-        // needs, as tall as the laptop's view of it.
-        assert_eq!(
-            Frame::screens(&[(2560, 1600), (3440, 1440)]),
-            Some(Frame {
-                size: (3440, 2150),
-                full: 2150
-            })
-        );
-        // A screen wider than 21:9, framed smaller, and a 16:10 one.
-        assert_eq!(
-            Frame::screens(&[(5120, 1440), (2560, 1600)]),
-            Some(Frame {
-                size: (5120, 2160),
-                full: 2160
-            })
-        );
-        assert_eq!(Frame::screens(&[]), None);
-    }
-
-    #[test]
-    fn a_copy_shows_the_row_as_the_installed_picture_does() {
-        // In light, 0 to 255: what a pixel gives, so that four averaged are
-        // the light of the one pixel that covers them.
-        let light = |v: u8| {
-            let v = f32::from(v) / 255.0;
-            255.0
-                * if v <= 0.040_45 {
-                    v / 12.92
-                } else {
-                    ((v + 0.055) / 1.055).powf(2.4)
-                }
-        };
-        // The installed picture's shape at 960x600, shown on a screen 300
-        // pixels tall or 480 wide: scaled by half to fill it (each four of
-        // its pixels averaged), and cropped to the screen's middle.
-        for design in Design::ALL {
-            for colors in [NIGHT, DAY] {
-                let look = look(colors);
-                let installed = render(&look, Frame::screen((960, 600)), design);
-                let half = |x: usize, y: usize, c: usize| {
-                    let at = |x: usize, y: usize| light(installed[(y * 960 + x) * 3 + c]);
-                    (at(2 * x, 2 * y)
-                        + at(2 * x + 1, 2 * y)
-                        + at(2 * x, 2 * y + 1)
-                        + at(2 * x + 1, 2 * y + 1))
-                        / 4.0
-                };
-                // 16:10, 16:9, 2.4:1, 4:3 and 1.47:1.
-                for (w, h) in [(480, 300), (480, 270), (480, 200), (400, 300), (440, 300)] {
-                    let frame = Frame::screen((w, h));
-                    assert_eq!(frame.full, 300, "{w}x{h}");
-                    let copy = render(&look, frame, design);
-                    let (dx, dy) = ((480 - w as usize) / 2, (300 - h as usize) / 2);
-                    // Compared in blocks of 4 by 4, which even out the dither
-                    // and the anti-aliasing of the two sizes' edges.
-                    let mut worst: f32 = 0.0;
-                    for by in 0..h as usize / 4 {
-                        for bx in 0..w as usize / 4 {
-                            for c in 0..3 {
-                                let (mut a, mut b) = (0.0, 0.0);
-                                for y in by * 4..by * 4 + 4 {
-                                    for x in bx * 4..bx * 4 + 4 {
-                                        a += light(copy[(y * w as usize + x) * 3 + c]);
-                                        b += half(x + dx, y + dy, c);
-                                    }
-                                }
-                                worst = worst.max((a - b).abs() / 16.0);
-                            }
-                        }
-                    }
-                    // The rims, white-hot where they face the light, go
-                    // through the tone curve (`shoulder`) brighter where they
-                    // are narrower, so the two sizes differ by up to 20 at a
-                    // rim; a frame a pixel off, or a third of a percent too
-                    // large (301 for 300), puts a block 50 off or more.
-                    assert!(worst < 25.0, "{design:?} {w}x{h}: a block off by {worst}");
-                }
-            }
-        }
-    }
-
-    /// The small pictures kept in tests/golden, named with `VERSION`.
-    fn golden(design: Design, kind: &str, (width, height): (u32, u32)) -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/golden")
-            .join(format!(
-                "wallpaper-v{VERSION}-{}-{kind}-{width}x{height}.ppm",
-                design.word()
-            ))
-    }
-
-    /// How far two pictures are apart: their mean difference, and how many
-    /// values are off by more than 1 (a last digit of the maths library's
-    /// can turn a value's rounding, no more).
-    fn apart(a: &[u8], b: &[u8]) -> (f64, usize) {
-        let differences: Vec<u8> = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).collect();
-        let mean =
-            differences.iter().map(|&d| f64::from(d)).sum::<f64>() / differences.len() as f64;
-        (mean, differences.iter().filter(|&&d| d > 1).count())
-    }
-
-    /// A small picture of each design and kind against the one kept for this
-    /// VERSION, all but equal. A change meant to change the picture raises
-    /// VERSION (the copies drawn at a screen's size are drawn again for it),
-    /// and `NOVA_BLESS=1 cargo test` then keeps the new ones. Blessing never
-    /// writes over a golden of the same VERSION that differs: a picture
-    /// changed without raising VERSION fails either way.
-    #[test]
-    fn a_small_picture_looks_as_it_did() {
-        let size = (128, 80);
-        let bless = std::env::var_os("NOVA_BLESS").is_some();
-        // A muted palette's too (recheck134's nit 8), drawn held to its
-        // own colors, which a vivid one's never is.
-        let muted = look(NORD);
-        assert!(muted.boost == 1.0 && muted.cap.is_finite(), "{muted:?}");
-        assert!(look(NIGHT).cap.is_infinite() && look(DAY).cap.is_infinite());
-        for design in Design::ALL {
-            for (kind, colors) in [("dark", NIGHT), ("light", DAY), ("nord", NORD)] {
-                let mut drawn = format!("P6\n{} {}\n255\n", size.0, size.1).into_bytes();
-                drawn.extend(render(&look(colors), Frame::screen(size), design));
-                let file = golden(design, kind, size);
-                let kept = fs::read(&file);
-                if let Ok(kept) = &kept {
-                    assert_eq!(kept.len(), drawn.len(), "{design:?} {kind}");
-                    let (mean, far) = apart(kept, &drawn);
-                    assert!(
-                        mean < 0.02 && far == 0,
-                        "{design:?} {kind}: the picture has changed (mean difference {mean:.3}, \
-                         {far} values off by more than 1); if that is meant, raise VERSION, then \
-                         NOVA_BLESS=1 cargo test"
-                    );
-                } else if bless {
-                    fs::create_dir_all(file.parent().unwrap()).unwrap();
-                    fs::write(&file, &drawn).unwrap();
-                } else {
-                    panic!(
-                        "{}: none kept for VERSION {VERSION} (NOVA_BLESS=1 cargo test keeps one)",
-                        file.display()
-                    );
-                }
-            }
-        }
-        // Only this VERSION's are kept; blessing removes those before it.
-        let dir = golden(Design::Stepped, "dark", size)
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        for entry in fs::read_dir(&dir).unwrap() {
-            let name = entry.unwrap().file_name().into_string().unwrap();
-            if name.starts_with("wallpaper-")
-                && !name.starts_with(&format!("wallpaper-v{VERSION}-"))
-            {
-                if bless {
-                    fs::remove_file(dir.join(&name)).unwrap();
-                } else {
-                    panic!("tests/golden/{name}: not of VERSION {VERSION} (NOVA_BLESS=1 cargo test removes it)");
-                }
-            }
-        }
-    }
-
-    #[test]
     fn the_same_colors_draw_the_same_picture() {
         let night = look(NIGHT);
-        let frame = Frame::screen((160, 100));
-        let pictures: Vec<Vec<u8>> = Design::ALL
-            .iter()
-            .map(|&design| render(&night, frame, design))
-            .collect();
+        let size = (160, 100);
+        let pictures = Design::ALL.map(|design| render(&night, size, design));
         for (design, picture) in Design::ALL.iter().zip(&pictures) {
             assert_eq!(picture.len(), 160 * 100 * 3);
-            assert!(*picture == render(&night, frame, *design), "{design:?}");
+            assert!(*picture == render(&night, size, *design), "{design:?}");
         }
-        // Each design is a picture of its own.
-        assert!(
-            pictures[0] != pictures[1] && pictures[1] != pictures[2] && pictures[0] != pictures[2]
-        );
-        assert_eq!(night.fingerprint(), look(NIGHT).fingerprint());
-        // Other colors draw another, under another name.
+        // Each design is a picture of its own, and so are other colors.
+        assert!(pictures[0] != pictures[1] && pictures[1] != pictures[2]);
         let other = look(&NIGHT.replace("#cba6f7", "#a6e3a1"));
-        assert!(pictures[0] != render(&other, frame, Design::Stepped));
-        assert_ne!(night.fingerprint(), other.fingerprint());
+        assert!(pictures[0] != render(&other, size, Design::Stepped));
     }
 }

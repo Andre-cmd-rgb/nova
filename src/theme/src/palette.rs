@@ -5,12 +5,11 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io::ErrorKind;
+use std::fs;
 use std::path::Path;
 
 use crate::color::{apart, legible_lightness, Oklch};
 use crate::error::{Context, Result};
-use crate::fsutil;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
@@ -88,21 +87,11 @@ pub struct Palette {
     colors: BTreeMap<String, String>,
 }
 
-/// The most a colors.toml may hold: Nova's are some 2 KB.
-const MOST: u64 = 64 << 10;
-
 impl Palette {
-    /// The palette in the colors.toml <path>, its links followed: a regular
-    /// file of 64 KiB at most (fsutil::read_regular), so that a link a
-    /// theme's colors.toml is, made to name a pipe as it is read, never
-    /// holds `set` (and the theme's lock) or `list --colors` up.
+    /// The palette in the colors.toml <path>; lines it cannot read are named
+    /// and left out.
     pub fn load(path: &Path) -> Result<Palette> {
-        let text = fsutil::read_regular(path, MOST)
-            .and_then(|bytes| {
-                String::from_utf8(bytes)
-                    .map_err(|_| std::io::Error::new(ErrorKind::InvalidData, "not UTF-8 text"))
-            })
-            .context(path.display())?;
+        let text = fs::read_to_string(path).context(path.display())?;
         let (colors, skipped) = parse(&text);
         for key in skipped {
             eprintln!(
@@ -201,10 +190,7 @@ impl Palette {
         let yellow = p.or("yellow", fg);
         let orange = p.keep("orange", yellow);
         p.keep("brown", orange.mix(BLACK, 0.5));
-        for (alias, of) in [
-            ("purple", "magenta"),
-            ("bright_purple", "bright_magenta"),
-        ] {
+        for (alias, of) in [("purple", "magenta"), ("bright_purple", "bright_magenta")] {
             let color = p.or(of, fg);
             p.put(alias, color);
         }
@@ -232,11 +218,9 @@ impl Palette {
     }
 }
 
-/// What a palette key holds. Values are pasted into Hyprland's Lua config,
-/// CSS, JSON, TOML and a sed script (adwaita-folders.sed), so each key takes
-/// one shape of value, and nothing a sink could read as more: a color is
-/// `#rrggbb` and nothing else, whoever wrote the palette (a theme downloaded,
-/// the adaptive theme's colors kept from a photo).
+/// What a palette key holds. Values are pasted into Lua, CSS, JSON, TOML and
+/// sed scripts, so each key takes one shape of value, and nothing those could
+/// read as more, whoever wrote the palette.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
     /// `#rrggbb`: every key but the ones below.
@@ -333,15 +317,11 @@ fn is_number(s: &str) -> bool {
     digits(int) && frac.is_none_or(digits)
 }
 
-/// A key a colors.toml may set. None ends in `_strip` or `_rgb`: a template
-/// reads `{{ background_strip }}` as background's color without its `#`, and
-/// `{{ background_rgb }}` as its `r,g,b` (template::lookup), and a key of
-/// that name would be pasted there instead, a `#rrggbb` where Chrome's
-/// color policy, foot and Hyprland take another shape.
+/// A key a colors.toml may set. None ends as the forms a template asks a color
+/// in do (`{{ background_strip }}`, template::lookup).
 fn valid_key(key: &str) -> bool {
     !key.is_empty()
-        && !key.ends_with("_strip")
-        && !key.ends_with("_rgb")
+        && !["_strip", "_rgb", "_argb"].iter().any(|form| key.ends_with(form))
         && key
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')

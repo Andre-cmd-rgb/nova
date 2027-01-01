@@ -169,7 +169,7 @@ fn plain(word: &str, p: &Palette) -> Option<Color> {
 }
 
 /// The next color of <words>: a key, `#rrggbb`, or a function in parentheses.
-fn operand<'a>(words: &mut dyn Iterator<Item = &'a str>, p: &Palette) -> Option<Color> {
+fn operand(words: &mut dyn Iterator<Item = &str>, p: &Palette) -> Option<Color> {
     match words.next()? {
         "(" => {
             let name = words.next()?;
@@ -180,7 +180,7 @@ fn operand<'a>(words: &mut dyn Iterator<Item = &'a str>, p: &Palette) -> Option<
     }
 }
 
-fn call<'a>(name: &str, words: &mut dyn Iterator<Item = &'a str>, p: &Palette) -> Option<Color> {
+fn call(name: &str, words: &mut dyn Iterator<Item = &str>, p: &Palette) -> Option<Color> {
     let mut next = || operand(words, p);
     let first = next()?;
     let solid = |rgb| Some(Color { rgb, alpha: None });
@@ -254,58 +254,6 @@ fn gradient(function: &str, spec: &str, p: &Palette) -> Option<String> {
             None => colors.join(" "),
         },
     })
-}
-
-/// The table name of a `[name]` header line (not `[[array]]`), allowing a
-/// trailing comment.
-fn header(line: &str) -> Option<&str> {
-    let rest = line.trim_start().strip_prefix('[')?;
-    if rest.starts_with('[') {
-        return None;
-    }
-    let end = rest.find(']')?;
-    let after = rest[end + 1..].trim_start();
-    (end > 0 && (after.is_empty() || after.starts_with('#'))).then(|| &rest[..end])
-}
-
-/// Replaces `[section]` of a TOML document with the body of `replacement`, or
-/// appends it when the document has no such section.
-pub fn replace_section(toml: &str, section: &str, replacement: &str) -> String {
-    let body: Vec<&str> = replacement
-        .lines()
-        .filter(|l| header(l) != Some(section))
-        .collect();
-    let body = body.join("\n");
-    let block = format!("[{section}]\n{}\n", body.trim_end_matches('\n'));
-
-    let mut out = String::with_capacity(toml.len() + block.len());
-    let mut inside = false;
-    let mut done = false;
-    for line in toml.lines() {
-        if let Some(name) = header(line) {
-            if inside {
-                out.push_str(&block);
-                out.push('\n');
-                inside = false;
-                done = true;
-            }
-            if name == section {
-                inside = true;
-                continue;
-            }
-        }
-        if !inside {
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    if !done {
-        if !inside && !out.is_empty() {
-            out.push('\n');
-        }
-        out.push_str(&block);
-    }
-    out
 }
 
 #[cfg(test)]
@@ -402,7 +350,10 @@ mod tests {
             "#80808080"
         );
         assert_eq!(
-            render("{{ mix_strip (on foreground) (mix #000000 #ffffff 100%) 0% }}", &p),
+            render(
+                "{{ mix_strip (on foreground) (mix #000000 #ffffff 100%) 0% }}",
+                &p
+            ),
             "ffffff"
         );
         for broken in [
@@ -422,7 +373,9 @@ mod tests {
         let p = Palette::from_text("background = \"#1a1b26\"\nforeground = \"#c0caf5\"\n");
         assert_eq!(render("{{ on #7aa2f7 }}", &p), "#1a1b26");
         assert_eq!(render("{{ on #202040 }}", &p), "#c0caf5");
-        for surface in ["#777777", "#7f7f7f", "#a04040", "#ff0000", "#00ff00", "#8839ef"] {
+        for surface in [
+            "#777777", "#7f7f7f", "#a04040", "#ff0000", "#00ff00", "#8839ef",
+        ] {
             let text = Rgb::parse(&render(&format!("{{{{ on {surface} }}}}"), &p)).unwrap();
             let ratio = contrast(text, Rgb::parse(surface).unwrap());
             assert!(ratio >= 4.5, "{text} on {surface}: {ratio:.2}");
@@ -436,7 +389,11 @@ mod tests {
         for (token, in_dark, in_light) in [
             ("if_dark vs-dark vs", "vs-dark", "vs"),
             ("if_dark background accent_rgb", "#000000", "110,110,110"),
-            ("if_dark_strip (mix #000000 #ffffff 50%) #ffffff", "808080", "ffffff"),
+            (
+                "if_dark_strip (mix #000000 #ffffff 50%) #ffffff",
+                "808080",
+                "ffffff",
+            ),
         ] {
             let token = format!("{{{{ {token} }}}}");
             assert_eq!(render(&token, &dark), in_dark);
@@ -536,8 +493,7 @@ mod tests {
             "#62a0ea x/e 45deg",
             "45deg",
         ];
-        let hex =
-            |s: &str| matches!(s.len(), 6 | 8) && s.bytes().all(|b| b.is_ascii_hexdigit());
+        let hex = |s: &str| matches!(s.len(), 6 | 8) && s.bytes().all(|b| b.is_ascii_hexdigit());
         let decimal = |s: &str| {
             let parts: Vec<&str> = s.split(',').collect();
             matches!(parts.len(), 3 | 4)
@@ -584,30 +540,5 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn replaces_a_middle_section() {
-        let toml = "[a]\nx = 1\n\n[lock]\ny = 2\n\n[b]\nz = 3\n";
-        assert_eq!(
-            replace_section(toml, "lock", "[lock]\ny = 9\n"),
-            "[a]\nx = 1\n\n[lock]\ny = 9\n\n[b]\nz = 3\n"
-        );
-    }
-
-    #[test]
-    fn replaces_a_last_section_and_appends_a_missing_one() {
-        assert_eq!(
-            replace_section("[a]\nx = 1\n\n[lock]\ny = 2\n", "lock", "y = 9"),
-            "[a]\nx = 1\n\n[lock]\ny = 9\n"
-        );
-        assert_eq!(
-            replace_section("[a]\nx = 1\n", "lock", "y = 9\n\n"),
-            "[a]\nx = 1\n\n[lock]\ny = 9\n"
-        );
-        assert_eq!(
-            replace_section("[[a]]\n[lock] # c\n", "lock", "y = 9"),
-            "[[a]]\n[lock]\ny = 9\n"
-        );
     }
 }
