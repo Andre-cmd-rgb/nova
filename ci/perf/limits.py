@@ -45,6 +45,8 @@ LIMITS = [
      lambda found: megabytes(found["hands"]["memory"]["start"])),
     ("Nova's memory once all was opened", "MB", 320, "what Qt keeps of windows made once",
      lambda found: megabytes(found["hands"]["memory"]["opened"])),
+    ("Nova's memory after 200 openings, left alone", "MB", 320, "what a person has who used it and went",
+     lambda found: megabytes(found["hands"]["memory"]["left"])),
     ("Nova's memory gained in 200 openings", "MB", 25, "more is a leak: the heap breathes by about ten",
      lambda found: megabytes(found["hands"]["memory"]["after"]) - megabytes(found["hands"]["memory"]["opened"])),
     ("Wake-ups of Nova's, left alone", "a second", 2, "a still screen needs the clock, once a minute",

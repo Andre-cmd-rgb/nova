@@ -36,8 +36,11 @@ from tracing import Trace  # noqa: E402
 OPENINGS = 200
 
 def held(computer):
-    """Nova's memory in MB, once the allocator has given back what it does in its ten seconds."""
+    """Nova's memory in MB once what was freed is given back: the allocator does so ten seconds
+    later, and only as the shell does something."""
     time.sleep(11)
+    computer.open("sound")
+    time.sleep(1)
     return computer.memory()
 
 
@@ -54,6 +57,8 @@ def hands(computer, found, _):
         now = limits.megabytes(computer.memory())
         found["open"][name] = {"first": first[name], "again": statistics.median(again), "kept": now - was}
         was = now
+    time.sleep(11)
+    found["memory"]["left"] = computer.memory()
     found["memory"]["after"] = held(computer)
 
     found["theme"] = [computer.theme(theme) for theme in ("gruvbox", "catppuccin-latte", "tokyo-night")]
