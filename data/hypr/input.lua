@@ -40,6 +40,13 @@ hl.config({
 -- 0 for none. Settings calls it again with its own (nova input, which reads
 -- Nova's number from the line below).
 local swiped = 0
+local hyprland_gesture = hl.gesture
+-- Taken away in your input.lua, Nova's is not there for Settings to replace:
+-- to take it away twice is a mistake to Hyprland.
+hl.gesture = function(spec)
+  if type(spec) == "table" and spec.action == "unset" and spec.direction == "horizontal" and spec.fingers == swiped then swiped = 0 end
+  return hyprland_gesture(spec)
+end
 function nova.swipe(fingers)
   if swiped > 0 then hl.gesture({ fingers = swiped, direction = "horizontal", action = "unset" }) end
   if fingers > 0 then hl.gesture({ fingers = fingers, direction = "horizontal", action = "workspace" }) end

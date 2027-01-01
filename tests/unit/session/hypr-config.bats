@@ -380,6 +380,20 @@ fullscreen_state 0, pin, float disable' ] || { echo "$output"; false; }
   [[ $output == *"workspace_swipe_create_new=false"* ]]
 }
 
+@test "the swipe chosen in Settings is taken after yours, as your input.lua offers to take Nova's away, or after another of Settings'" {
+  local fingers
+  sed -n 's/^-- \(hl\.gesture(.*"unset" })\)$/\1/p' "$REPO_ROOT/data/skel/.config/nova/hypr/input.lua" >"$MINE/input.lua"
+  [ -s "$MINE/input.lua" ]
+  for fingers in 0 3 4; do
+    write_file "$TOGGLES/input-settings.lua" "nova.swipe(3) nova.swipe(4) nova.swipe($fingers)"$'\n'
+    run verify
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    write_file "$TOGGLES/input-settings.lua" "nova.swipe($fingers)"$'\n'
+    run verify
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  done
+}
+
 @test "Caps Lock is Caps Lock: Nova's input settings remap no key" {
   run hypr 'require("default.hypr.input")'
   [ "$status" -eq 0 ]
