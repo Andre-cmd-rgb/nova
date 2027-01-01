@@ -345,7 +345,7 @@ Item {
       Words {
         visible: text !== "" && root.look !== "listening" && root.inWords
         text: root.look !== "downloading" ? root.hint : root.verifying ? "" : root.progress + "%"
-        color: Util.alpha(Commons.Color.popups.text, 0.6)
+        color: Commons.Color.quieter(Commons.Color.popups.text, Commons.Color.popups.background, 0.6)
       }
     }
   }
