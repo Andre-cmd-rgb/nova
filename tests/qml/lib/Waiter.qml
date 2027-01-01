@@ -1,19 +1,14 @@
 import QtQuick
 
-// A test's wait for what it checks, not for a time
-// (tests/unit/shell/qml-test-waits.bats): when(ready, what, then) looks
-// every 50 ms and goes on to <then> the moment <ready> holds. <seconds>
-// without it (3 by default) is a failure: it prints "FAIL <what>", with the
-// error <ready> last threw if it threw one, and ends the test.
+// A test's wait for what it checks, not for a time. `Waiter { id: waiter }` after
+// `import "lib"`:
 //
-// stays(holds, what, then) is a check that nothing changes: it looks every
-// 50 ms for a beat (<beatLooks> looks, 300 ms by default), says "ok <what>"
-// and goes on to <then> if <holds> held at every look, and fails as above
-// the first time it does not, so that a change that comes a turn or a
-// timer later is seen.
-//
-// A test makes one, `Waiter { id: waiter }` after `import "lib"`, and the
-// runner (tests/qml/run) puts this folder beside it.
+//   when(ready, what, then)   goes on to <then> the moment <ready> holds;
+//                             <seconds> without it is a failure, with the error
+//                             <ready> last threw, and ends the test
+//   stays(holds, what, then)  goes on if <holds> held for a beat (<beatLooks>
+//                             looks, 300 ms), and fails the first time it does
+//                             not
 Timer {
   id: waiter
 
@@ -24,7 +19,6 @@ Timer {
   property string what: ""
   property string failure: ""
   property int left: 0
-  // Whether it looks that <ready> stays, rather than comes.
   property bool staying: false
 
   function when(ready, what, then) {

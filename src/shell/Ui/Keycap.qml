@@ -16,7 +16,7 @@ Rectangle {
 
   width: Math.max(height, name.implicitWidth + Style.spacing.xl)
   height: Math.max(Style.space(24), metrics.height + Style.spacing.md)
-  // style-values: a key's picture is round as the key is, in a square theme too
+  // A key's picture is round as the key is, in a square theme too
   radius: Style.space(6)
   color: lit ? Qt.alpha(Commons.Color.accent, 0.14) : Style.normalFillFor(Commons.Color.foreground)
   border.width: Style.normalBorderWidth

@@ -66,7 +66,6 @@ Item {
 
   visible: hasContent || holdsPlace
   opacity: hasContent && !veiled ? 1 : 0
-  // style-values: click target
   implicitWidth: Math.max(12, Style.barSize(12), words.implicitWidth + 2 * Style.spaceReal(margin))
   implicitHeight: thickness
 

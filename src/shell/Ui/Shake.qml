@@ -12,7 +12,7 @@ SequentialAnimation {
 
   component Swing: NumberAnimation { target: shake.target; property: shake.property; easing.type: Easing.InOutQuad }
 
-  // style-values: a shake is quicker than any animation of Style.motion
+  // A shake is quicker than any animation of Style.motion
   Swing { to: -shake.swing; duration: 35 }
   Swing { to: shake.swing; duration: 50 }
   Swing { to: 0; duration: 55 }
