@@ -92,8 +92,9 @@ ShellRoot {
     const monitor = service.data.find(part => part && part.isIdle !== undefined)
     waiter.when(() => monitor.isIdle, "under dark screens any input is listened for", () => {
       monitor.enabled = false
-      check(!service.darkened, "and one lights them")
-      darkAfter(2000, "for the time they always stay on", onBattery)
+      waiter.when(() => !service.darkened, "and one lights them", () => {
+        darkAfter(2000, "for the time they always stay on", onBattery)
+      })
     })
   }
 

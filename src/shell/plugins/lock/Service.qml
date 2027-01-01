@@ -55,6 +55,7 @@ Item {
       return true
     }
     locked = true
+    previewing = false
     note("lock-requested")
     if (known) return hold()
     grace.give(0)
@@ -609,7 +610,7 @@ Item {
     }
 
     function preview(): string {
-      service.previewing = true
+      service.previewing = !service.locked
       return "ok"
     }
 

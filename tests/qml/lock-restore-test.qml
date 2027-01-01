@@ -90,8 +90,10 @@ ShellRoot {
 
   // A lock of an open session: nothing to cover, and nothing to ask first.
   function again() {
+    service.previewing = true
     const from = Date.now()
     service.lock()
+    check(!service.previewing, "a preview left open is not there to take the password after it")
     let took = 0
     const secure = () => { if (service.secure && !took) took = Date.now() - from }
     service.secureChanged.connect(secure)
