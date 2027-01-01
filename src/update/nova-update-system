@@ -151,7 +151,7 @@ update_packages() {
 
 # ---- Flatpak
 
-flatpaks=0
+flatpaks=0 flatpak_error=''
 # Flatpak fetches NVIDIA's driver for the module that is loaded. The one just
 # installed is the one its apps need after the restart.
 gl_drivers() {
@@ -167,10 +167,11 @@ update_flatpaks() { # command...
   local line
   while IFS= read -r line; do
     printf '%s\n' "$line"
+    [[ $line != [Ee]rror:* ]] || flatpak_error=${flatpak_error:-${line#*: }}
     [[ $line =~ ^(Installing|Updating)\ ((app|runtime)/)?([A-Za-z0-9._-]+)/ ]] || continue
     flatpaks=$((flatpaks + 1))
     say apps $((95 + (flatpaks < 4 ? flatpaks : 4))) "Updating ${BASH_REMATCH[4]}"
-  done < <("$@" -y --noninteractive </dev/null 2>&1 3>&- || echo "nova-update: Flatpak failed")
+  done < <("$@" -y --noninteractive </dev/null 2>&1 3>&- || echo "error: Flatpak failed")
 }
 
 flatpak_apps() {
@@ -303,9 +304,15 @@ elif ((flatpaks)); then
 fi
 if ((${#broken[@]})); then
   finish "done" "$text, but this step failed: ${broken[0]}." "journalctl -u nova-update says why."
-elif nova-update-restart-needed >/dev/null 2>&1; then
-  restart=true
-  finish "done" "$text. Restart to finish."
-else
-  finish "done" "$text."
+  exit
 fi
+detail=''
+if [[ -n $flatpak_error ]]; then
+  text="${text/Everything is/Everything else is}, but not every app from Flatpak could be updated"
+  detail=$flatpak_error
+fi
+if nova-update-restart-needed >/dev/null 2>&1; then
+  restart=true
+  text+='. Restart to finish'
+fi
+finish "done" "$text." "$detail"

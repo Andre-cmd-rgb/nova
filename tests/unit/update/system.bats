@@ -265,6 +265,15 @@ says() { # status line...
   grep -- "XDG_RUNTIME_DIR=/run/user/$(id -u)" "$COMPUTER/as-user"
 }
 
+@test "Flatpak's apps that could not be updated are not called up to date" {
+  mkdir -p "$HOME/.local/share/flatpak/repo"
+  stub flatpak '[[ $* == *--user* ]] || exit 0; echo "error: While pulling: No space left on device"; exit 1'
+  says 0 ' there is nothing to do'
+  update
+  [ "$(last .text)" = "Everything else is up to date, but not every app from Flatpak could be updated." ]
+  [[ $(last .detail) == *"No space left on device"* ]]
+}
+
 @test "it starts once, as a unit of the system's, for who asked" {
   stub systemctl 'exit 3'
   stub systemd-run 'echo "$*" >>"$COMPUTER/started"'
