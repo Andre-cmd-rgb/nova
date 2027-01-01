@@ -34,8 +34,7 @@ PanelWindow {
   }
 
   function inFiles() {
-    run(["gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1", "--object-path", "/org/freedesktop/FileManager1",
-      "--method", "org.freedesktop.FileManager1.ShowItems", "['" + Util.fileUrl(shot.file).replace(/'/g, "%27") + "']", ""])
+    run(["nova-capture-reveal", shot.file])
   }
 
   onUpChanged: if (up) seen = true

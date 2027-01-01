@@ -51,7 +51,7 @@ mkdir -p -- "$dir" 2>/dev/null || true
 if ! file=$(nova-user-dir --publish "$own/$name" "$dir" "$name"); then
   say "The screenshot could not be saved in $dir" \
     "It is $($copied && echo 'on the clipboard, and ')in $own until you log out. See that there is room on the disk." \
-    --exec nautilus --select "$own/$name"
+    --exec nova-capture-reveal "$own/$name"
   exit 1
 fi
 $copied || say "The screenshot is not on the clipboard" "It is saved as $file."

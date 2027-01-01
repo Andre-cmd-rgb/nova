@@ -36,7 +36,7 @@ edit() { "$REPO_ROOT/src/cli/bin/nova-image-edit" "$@"; }
   edit "$SHOTS/shot.png"
   [ "$(cat "$SHOTS/shot.png" "$SHOTS/shot-2.png")" = $'PNG\nEDITED' ]
   grep -q "^satty --filename $XDG_RUNTIME_DIR/nova-image-edit\." "$CALLS"
-  grep -qx "notify -- Edited image saved shot-2.png --exec nautilus --select $SHOTS/shot-2.png" "$CALLS"
+  grep -qx "notify -- Edited image saved shot-2.png --exec nova-capture-reveal $SHOTS/shot-2.png" "$CALLS"
   [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
 }
 

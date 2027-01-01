@@ -106,6 +106,11 @@ pixels() { vips copy "$1" "$SCRATCH/out.ppm" && tail -c "$2" "$SCRATCH/out.ppm" 
   [ -s "$kept/Screenshot 2026-12-05 10.00.00.png" ]
   [ -s "$SCRATCH/clipboard" ]
   grep -q "^notify -u critical -- The screenshot could not be saved in $shots It is on the clipboard, and in $kept until you log out" "$CALLS"
+  # A click shows it, in whichever file manager there is.
+  grep -q -- "--exec nova-capture-reveal $kept/Screenshot" "$CALLS"
+  stub busctl 'printf "%s\n" "${@: -2:1}" >"$SCRATCH/asked"'
+  "$REPO_ROOT/src/cli/bin/nova-capture-reveal" "$HOME/Pictures/50% \"più\" #1's.png"
+  [ "$(cat "$SCRATCH/asked")" = "file://$HOME/Pictures/50%25%20%22pi%C3%B9%22%20%231%27s.png" ]
   # The next one leaves it there, and takes the copies of older ones.
   touch -d '1 hour ago' "$kept"/*
   chmod u+w "$shots"

@@ -1,0 +1,14 @@
+#!/bin/bash
+
+# nova:summary=Show a file in the file manager, selected in its folder
+# nova:args=<file>
+# nova:hidden=true
+
+# On D-Bus, where whichever file manager is installed answers.
+
+set -euo pipefail
+
+[[ ${1-} == /* ]] || { echo "Usage: nova-capture-reveal <file>" >&2; exit 2; }
+uri=file://$(jq -rn --arg path "$1" '$path | split("/") | map(@uri) | join("/")')
+exec busctl --user call org.freedesktop.FileManager1 /org/freedesktop/FileManager1 \
+  org.freedesktop.FileManager1 ShowItems ass 1 "$uri" ''
