@@ -236,6 +236,19 @@ fake_icons() {
   [ ! -e "$HOME/.config/kdeglobals" ]
 }
 
+# `nova theme set` works there too, and its terminals and apps are open.
+@test "a theme set in another desktop changes no app there" {
+  write_file "$HOME/.config/kitty/kitty.conf" $'font_size 14\n'
+  render tokyo-night
+  stub busctl 'touch "$SCRATCH/told"'
+  stub nova-session-pgrep 'touch "$SCRATCH/told"; exit 1'
+  XDG_CURRENT_DESKTOP=KDE DCONF_PROFILE=/nova/ apply
+  [ ! -e "$SCRATCH/told" ]
+  [ ! -e "$SCRATCH/dconf" ]
+  [ "$(in_home)" = .config/kitty/kitty.conf ]
+  [ "$(cat "$HOME/.config/kitty/kitty.conf")" = 'font_size 14' ]
+}
+
 # The other way round, an open app is drawn again with the folders of before.
 @test "an open KDE app hears of the icons first, and of the colours last" {
   render tokyo-night

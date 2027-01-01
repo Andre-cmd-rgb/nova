@@ -11,6 +11,10 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+# `nova theme set` works in KDE too, where it changes no app: each login to
+# Nova hands them the theme.
+[[ ${XDG_CURRENT_DESKTOP:-} == Nova* ]] || exit 0
+
 # The folder itself and not the link to it, which the next theme takes: a file
 # of two themes' colours would keep them, by the name of one.
 theme=$(realpath -- "${1:?the folder of the theme}")

@@ -18,7 +18,7 @@ mkdir -p "$HOME"/{Documents,Downloads,Music,Pictures,Videos}
 # shellcheck source=theme/apps/desktop/apps.env
 . "$desktop/apps.env"
 export DCONF_PROFILE=$SCRATCH/nova/dconf/profile GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland
-export GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 XDG_CURRENT_DESKTOP=Nova:Hyprland GTK_A11Y=none NO_AT_BRIDGE=1 LC_ALL=en_US.UTF-8
+export GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none NO_AT_BRIDGE=1 LC_ALL=en_US.UTF-8
 # What pacman's hooks make on a computer, and a container lacks.
 mkdir -p "$SCRATCH/share/glib-2.0/schemas" "$SCRATCH/share/mime"
 glib-compile-schemas --targetdir="$SCRATCH/share/glib-2.0/schemas" /usr/share/glib-2.0/schemas 2>/dev/null
