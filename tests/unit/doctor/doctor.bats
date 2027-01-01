@@ -17,7 +17,7 @@ setup() {
   write_file "$NOVA_PATH/templates/kitty.conf.tpl"
   write_file "$THEME/colors.toml" x
   write_file "$THEME/kitty.conf" x
-  write_file "$NOVA_USR/share/xdg-desktop-portal/nova-portals.conf" $'[preferred]\ndefault=hyprland;gtk\norg.freedesktop.impl.portal.Secret=gnome-keyring\n'
+  write_file "$NOVA_USR/share/xdg-desktop-portal/nova-portals.conf" $'[preferred]\ndefault=hyprland;gtk\norg.freedesktop.impl.portal.Secret=gnome-keyring;kwallet\n'
   for portal in hyprland gtk gnome-keyring; do write_file "$NOVA_USR/share/xdg-desktop-portal/portals/$portal.portal"; done
   # All is well.
   for name in nova nova-shell quickshell; do stub "$name" ''; done
@@ -157,6 +157,15 @@ expect() { # the line `only` should print
 @test "a portal that is not installed" {
   rm "$NOVA_USR/share/xdg-desktop-portal/portals/hyprland.portal"
   expect "portal-hyprland | xdg-desktop-portal-hyprland is missing | pkexec pacman -S --needed --noconfirm xdg-desktop-portal-hyprland"
+}
+
+@test "no store for passwords is a fault, and KWallet is one" {
+  local portals=$NOVA_USR/share/xdg-desktop-portal/portals
+  rm "$portals/gnome-keyring.portal"
+  expect "portal-gnome-keyring | gnome-keyring is missing | pkexec pacman -S --needed --noconfirm gnome-keyring"
+  : >"$portals/kwallet.portal"
+  run doctor
+  [ "$output" = "Nova is fine." ]
 }
 
 @test "Quickshell or Hyprland built for another version of a library" {

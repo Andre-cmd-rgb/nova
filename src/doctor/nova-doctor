@@ -112,7 +112,11 @@ check_portals() {
     case $name in
       hyprland) what="Apps cannot record or share the screen." ;;
       gtk) what="Apps do not follow dark and light, and some cannot open files." ;;
-      gnome-keyring) what="Apps cannot keep passwords." package=gnome-keyring ;;
+      gnome-keyring)
+        # KWallet keeps them where KDE is, and the two get in each other's way.
+        [[ ! -f $usr/share/xdg-desktop-portal/portals/kwallet.portal ]] || continue
+        what="Apps cannot keep passwords." package=gnome-keyring
+        ;;
       *) continue ;;
     esac
     problem "portal-$name" "$package is missing" "$what" pkexec pacman -S --needed --noconfirm "$package"
