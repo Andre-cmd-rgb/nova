@@ -10,7 +10,7 @@ setup() {
   setup_scratch
   export NOVA_BIN="$SCRATCH/bin"
   mkdir -p "$NOVA_BIN"
-  helper nova-apps-search '# nova:summary=Look for an app' '# nova:args=<words>'
+  helper nova-apps-store '# nova:summary=Open the App Center' '# nova:args=<words>'
   helper nova-font-set '# nova:summary=Choose the font' '# nova:args=<name> | --reset | default'
   helper nova-font-list '# nova:summary=List the fonts'
   helper nova-font '# nova:summary=Font commands'
@@ -54,14 +54,14 @@ nova() { "$REPO_ROOT/src/cli/nova" "$@"; }
   for words in '' help --help; do
     run nova $words
     [ "$status" -eq 0 ]
-    [[ $output == *$'\nApps\n  nova apps search'* ]]
+    [[ $output == *$'\nApps\n  nova apps store'* ]]
     [[ $output == *"nova doctor"* ]]
-    [[ $output != *"nova apps install"* ]]
+    [[ $output != *"nova capture"* ]]
     [[ $output != *"nova font"* ]]
   done
 }
 
-@test "every command of the help is in the repository, and there are fifteen" {
+@test "every command of the help is in the repository, and there are thirteen" {
   local name
   # nova-remove comes with the area install.
   for name in $(cd "$REPO_ROOT" && git ls-files 'src/*/bin/nova-*' 'src/update/nova-*' 'src/doctor/nova-*' | sed 's|.*/||') nova-theme nova-remove; do
@@ -69,7 +69,7 @@ nova() { "$REPO_ROOT/src/cli/nova" "$@"; }
     chmod +x "$NOVA_BIN/$name"
   done
   run nova help
-  [ "$(grep -c '^  nova ' <<<"$output")" -eq 15 ]
+  [ "$(grep -c '^  nova ' <<<"$output")" -eq 13 ]
   # None too long for its column, or for a narrow window.
   [ "$(awk '{ if (length > n) n = length } END { print n }' <<<"$output")" -le 80 ]
   # And each has more to say when asked, as its last line promises.
@@ -91,18 +91,18 @@ nova() { "$REPO_ROOT/src/cli/nova" "$@"; }
 }
 
 @test "help for one command, and for a group" {
-  run nova help apps search
+  run nova help apps store
   [ "$status" -eq 0 ]
-  [ "$output" = $'Look for an app\n\n  nova apps search <words>' ]
+  [ "$output" = $'Open the App Center\n\n  nova apps store <words>' ]
   run nova help font
   [[ $output == "Font commands"*"nova font set"*"Choose the font"* ]] || [[ $output == "Font commands"*"nova font list"* ]]
   [[ $output != *doctor* ]]
   run nova help apps
   [ "$status" -eq 0 ]
-  [[ $output == *"nova apps search"* ]]
+  [[ $output == *"nova apps store"* ]]
   run nova apps
   [ "$status" -eq 0 ]
-  [[ $output == *"nova apps search"* ]]
+  [[ $output == *"nova apps store"* ]]
   run nova help nonsense
   [ "$status" -eq 2 ]
 }
