@@ -10,8 +10,9 @@ use crate::google::GoogleAuth;
 use crate::url::{self, Url};
 use crate::{settings, SyncError};
 
+const MB: usize = 1024 * 1024;
 /// A calendar's answer is not near this.
-const MAX_BYTES: usize = 64 * 1024 * 1024;
+const MAX_BYTES: usize = 64 * MB;
 
 pub enum Auth {
     Basic(String),
@@ -91,6 +92,7 @@ pub struct Http {
     pub auth: Option<Auth>,
     server: String,
     deadline: Instant,
+    limit: usize,
     easy: Option<Easy>,
 }
 
@@ -100,8 +102,15 @@ impl Http {
             auth,
             server: server.to_string(),
             deadline: Instant::now() + settings().sync_time,
+            limit: MAX_BYTES,
             easy: None,
         }
+    }
+
+    /// Answers of no more than <mb> megabytes.
+    pub fn at_most(mut self, mb: usize) -> Http {
+        self.limit = mb * MB;
+        self
     }
 
     /// A request with XML in it, as PROPFIND and REPORT are.
@@ -180,7 +189,8 @@ impl Http {
     }
 
     /// One request and its answer. Where the open connection went meanwhile,
-    /// it is asked once more on a new one.
+    /// it is asked once more on a new one; but for a PUT, which the server
+    /// may have taken, and would refuse as one it has already.
     fn perform(
         &mut self,
         method: &str,
@@ -207,7 +217,7 @@ impl Http {
                 body: body.map(str::as_bytes),
                 timeout: left,
                 idle: settings().timeout,
-                limit: MAX_BYTES,
+                limit: self.limit,
             };
             let failed = match easy.perform(&request) {
                 Ok(answer) => return Ok(answer),
@@ -215,7 +225,12 @@ impl Http {
             };
             self.easy = None;
             match failed {
-                curl::E_WRITE_ERROR => return Err(SyncError::error("The server sent too much.")),
+                curl::E_WRITE_ERROR => {
+                    return Err(SyncError::error(format!(
+                        "It is larger than {} MB, too large to show.",
+                        self.limit / MB
+                    )))
+                }
                 curl::E_PEER_FAILED_VERIFICATION => {
                     return Err(SyncError::error("The server's certificate is not trusted."))
                 }
@@ -224,7 +239,8 @@ impl Http {
                 {
                     return Err(too_long())
                 }
-                curl::E_GOT_NOTHING | curl::E_SEND_ERROR | curl::E_RECV_ERROR if !fresh => {}
+                curl::E_GOT_NOTHING | curl::E_SEND_ERROR | curl::E_RECV_ERROR
+                    if !fresh && method != "PUT" => {}
                 _ => return Err(unreachable()),
             }
         }

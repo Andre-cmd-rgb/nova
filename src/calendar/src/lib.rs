@@ -10,6 +10,8 @@
 //!   nova-calendar-sync remove <id>     an account or a subscription
 //!   nova-calendar-sync set <id> shown=true|false color=<name> name=<text>
 //!   nova-calendar-sync google          exits 0 when Google sign-in is set up
+//!   nova-calendar-sync zones <name>... prints a calendar of those time zones,
+//!       for the shell to read the events whose file does not define theirs
 //!
 //! Where things are:
 //!   ~/.config/nova/calendars.json      the accounts and calendars, written
@@ -344,6 +346,10 @@ pub fn normalize_url(text: &str, webcal: bool) -> Result<String, SyncError> {
 
 // ---- subscriptions
 
+/// The most megabytes of a subscription, which anybody can have made: the
+/// shell reads it whole, and the desktop stands still meanwhile.
+const FEED_MB: usize = 10;
+
 /// What a subscription's address gives now: the calendar and its name, and
 /// what says whether it has changed.
 struct Feed {
@@ -365,7 +371,8 @@ fn fetch_feed(address: &str, etag: &str, modified: &str) -> Result<Option<Feed>,
     let mut headers = vec![("Accept", "text/calendar")];
     headers.extend([("If-None-Match", etag), ("If-Modified-Since", modified)]);
     headers.retain(|(_, value)| !value.is_empty());
-    let resp = Http::new(auth, &address).request("GET", &address, None, &headers)?;
+    let mut http = Http::new(auth, &address).at_most(FEED_MB);
+    let resp = http.request("GET", &address, None, &headers)?;
     if resp.status == 304 {
         return Ok(None);
     }
@@ -391,6 +398,8 @@ fn fetch_feed(address: &str, etag: &str, modified: &str) -> Result<Option<Feed>,
     }))
 }
 
+/// Puts a feed's calendar in its file, unless the file has the same but for
+/// its stamps, which some servers give anew at every look.
 fn keep_feed(subscription: &Json, feed: &Feed) -> Result<(), SyncError> {
     let id = subscription.text("id");
     let path = settings().data.join(subscription.text("file"));
@@ -398,12 +407,17 @@ fn keep_feed(subscription: &Json, feed: &Feed) -> Result<(), SyncError> {
     let mut state = load_state(id);
     state.fields.set("etag", string(&feed.etag));
     state.fields.set("modified", string(&feed.modified));
-    store::replace(&path, &text)
-        .and_then(|()| save_state(id, &state))
-        .map_err(|_| {
-            let name = subscription.text("name");
-            SyncError::error(format!("The file of {name} could not be written."))
-        })
+    let had = store::read_file(&path).ok().flatten().unwrap_or_default();
+    let same = ical::parse(&had)
+        .is_ok_and(|mut root| ical::canon(calendar_of(&mut root)) == ical::canon(&feed.calendar));
+    let written = match same {
+        true => Ok(()),
+        false => store::replace(&path, &text),
+    };
+    written.and_then(|()| save_state(id, &state)).map_err(|_| {
+        let name = subscription.text("name");
+        SyncError::error(format!("The file of {name} could not be written."))
+    })
 }
 
 fn sync_subscription(subscription: &Json) -> Result<(), SyncError> {
@@ -510,6 +524,7 @@ fn cmd_add() -> Result<(), SyncError> {
         ("principal", string(principal)),
         ("home", string(home)),
     ]);
+    let mut stored = false;
     let calendars = edit_config(|config| {
         let same = |a: &Json| {
             ["type", "user", "principal", "home"]
@@ -520,9 +535,14 @@ fn cmd_add() -> Result<(), SyncError> {
             return Err(SyncError::error("This account is in the Calendar already."));
         }
         secret_store(&id, &label, &secret)?;
+        stored = true;
         config.list_mut("accounts").push(account.clone());
         Ok(add_calendars(config, &id, calendars))
-    })?;
+    });
+    if calendars.is_err() && stored {
+        secret_clear(&id);
+    }
+    let calendars = calendars?;
     let added = [("account", account), ("calendars", Json::Array(calendars))];
     println!("{}", json::write(&object(added)));
     Ok(())
@@ -556,7 +576,8 @@ fn cmd_subscribe() -> Result<(), SyncError> {
         ]);
         config.list_mut("calendars").push(calendar.clone());
         Ok(calendar)
-    })?;
+    })
+    .inspect_err(|_| secret_clear(&id))?;
     keep_feed(&calendar, &feed)?;
     println!("{}", json::write(&object([("calendar", calendar)])));
     Ok(())
@@ -660,8 +681,9 @@ fn cmd_sync(only: Option<&str>) -> Result<u8, SyncError> {
     Ok(u8::from(failed))
 }
 
-/// The files and states of calendars no longer in the list go; without a
-/// list, or with one that cannot be read, none does.
+/// The files and states of calendars no longer in the list go, and what a
+/// killed sync left half written; without a list, or with one that cannot be
+/// read, none does.
 fn sweep() -> Result<(), SyncError> {
     let _config = Lock::take("config.lock")?;
     let Some(config) = load_config().ok().filter(|_| config_path().exists()) else {
@@ -673,7 +695,7 @@ fn sweep() -> Result<(), SyncError> {
             let name = file.file_name().to_string_lossy().into_owned();
             let id = name.strip_suffix(ending).unwrap_or("");
             let known = config.list("calendars").iter().any(|c| c.text("id") == id);
-            if own_id(id) && !known {
+            if own_id(id) && !known || store::left_over(&name) {
                 let _ = std::fs::remove_file(file.path());
             }
         }
@@ -681,8 +703,15 @@ fn sweep() -> Result<(), SyncError> {
     Ok(())
 }
 
+fn cmd_zones(names: &[&str]) {
+    let mut zones = ical::new_calendar();
+    let known = names.iter().filter_map(|name| zone::vtimezone(name));
+    zones.children.extend(known);
+    print!("{}", ical::serialize(&[zones]));
+}
+
 const USAGE: &str =
-    "Usage: nova-calendar-sync [sync] [<id>] | add | subscribe | remove <id> | set <id> <key>=<value>... | google";
+    "Usage: nova-calendar-sync [sync] [<id>] | add | subscribe | remove <id> | set <id> <key>=<value>... | google | zones <name>...";
 
 fn run(args: &[&str], pairs: &[String]) -> Result<u8, SyncError> {
     match args {
@@ -693,6 +722,7 @@ fn run(args: &[&str], pairs: &[String]) -> Result<u8, SyncError> {
         ["remove", id] => cmd_remove(id)?,
         ["set", id, _, ..] => cmd_set(id, &pairs[2..])?,
         ["google"] => return Ok(u8::from(google::client().is_err())),
+        ["zones", names @ ..] => cmd_zones(names),
         ["-h" | "--help"] => println!("{USAGE}"),
         _ => {
             eprintln!("{USAGE}");

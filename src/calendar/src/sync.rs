@@ -8,10 +8,10 @@ use std::path::PathBuf;
 
 use crate::dav::{check, href_key, multistatus, propfind, NS};
 use crate::digest::{hex, sha256, unique};
-use crate::http::Http;
+use crate::http::{Http, Response};
 use crate::ical::{
     self, calendar_of, canon, groups, is_item, parse, parse_group, prop_name, same_group,
-    serialize, set_line, timezones, value, zone_ids, Component, Group, STAMPS,
+    serialize, set_line, split_line, timezones, value, zone_ids, Component, Group, STAMPS,
 };
 use crate::json::{string, Fields, Json};
 use crate::store::{load_state, read_file, save_state, swap_in, Entry, State};
@@ -64,6 +64,43 @@ fn recurrence_key(c: &Component) -> String {
     format!("{}|{}", c.name, at.unwrap_or_default())
 }
 
+/// Whether <line> is the times left out of a series, or added to it.
+fn is_times(line: &str) -> bool {
+    ["EXDATE", "RDATE"].contains(&prop_name(line).as_str())
+}
+
+/// A component's lines to merge, without its stamps: each time left out of a
+/// series, or added to it, on a line of its own.
+fn lines_of(c: &Component) -> Vec<String> {
+    let mut out = Vec::with_capacity(c.lines.len());
+    for line in &c.lines {
+        match split_line(line) {
+            Some(p) if is_times(line) => {
+                let name = &line[..line.len() - p.value.len()];
+                out.extend(p.value.split(',').map(|time| format!("{name}{time}")));
+            }
+            _ if STAMPS.contains(&prop_name(line).as_str()) => {}
+            _ => out.push(line.clone()),
+        }
+    }
+    out
+}
+
+/// What a line is merged as: two of one name cannot be changed apart, as the
+/// start and the end, or an event could end before it starts. Each time left
+/// out or added is a name of its own, in whatever zone each side wrote it.
+fn merge_name(line: &str) -> String {
+    match split_line(line) {
+        Some(p) if is_times(line) => {
+            format!("{} {}", p.name, zone::instant(p.value, p.param("TZID")))
+        }
+        _ => match prop_name(line).as_str() {
+            "DTSTART" | "DTEND" | "DUE" | "DURATION" => "WHEN".to_string(),
+            name => name.to_string(),
+        },
+    }
+}
+
 /// Both sides changed the same thing differently.
 struct Conflict;
 
@@ -74,20 +111,26 @@ fn merge_lists<T: Clone>(
     name: impl Fn(&T) -> String,
     text: impl Fn(&T) -> String,
 ) -> Result<Vec<T>, Conflict> {
-    let of = |list: &[T], wanted: &str| -> Vec<T> {
-        let named = list.iter().filter(|item| name(item) == wanted);
-        named.cloned().collect()
-    };
-    let same = |a: &[T], b: &[T]| a.iter().map(&text).eq(b.iter().map(&text));
-    let mut names: Vec<String> = Vec::new();
-    for item in remote.iter().chain(local) {
-        if !names.contains(&name(item)) {
-            names.push(name(item));
+    let by_name = |list: &[T]| {
+        let mut out: BTreeMap<String, Vec<T>> = BTreeMap::new();
+        for item in list {
+            out.entry(name(item)).or_default().push(item.clone());
         }
-    }
+        out
+    };
+    let same = |a: &[T], b: &[T]| {
+        let [mut a, mut b] = [a, b].map(|list| list.iter().map(&text).collect::<Vec<_>>());
+        a.sort();
+        b.sort();
+        a == b
+    };
+    let mut versions = [base, local, remote].map(by_name);
     let mut out = Vec::new();
-    for name in names {
-        let [b, l, r] = [base, local, remote].map(|list| of(list, &name));
+    for name in remote.iter().chain(local).map(&name) {
+        // Nothing is left of a name met before.
+        let [b, l, r] = versions
+            .each_mut()
+            .map(|version| version.remove(&name).unwrap_or_default());
         if same(&l, &r) || same(&l, &b) {
             out.extend(r);
         } else if same(&r, &b) {
@@ -111,15 +154,14 @@ fn merge_component(versions: [Option<&Component>; 3]) -> Result<Option<Component
     let [Some(base), Some(local), Some(remote)] = versions else {
         return Err(Conflict);
     };
-    let lines = [base, local, remote].map(|c| {
-        let mut lines = c.lines.clone();
-        lines.retain(|l| !STAMPS.contains(&prop_name(l).as_str()));
-        lines
-    });
+    let lines = [base, local, remote].map(lines_of);
     let mut lines = merge_lists(
         [&lines[0], &lines[1], &lines[2]],
-        |l| prop_name(l),
-        String::clone,
+        |l| merge_name(l),
+        |l| match is_times(l) {
+            true => merge_name(l),
+            false => l.clone(),
+        },
     )?;
     let children = merge_lists(
         [&base.children, &local.children, &remote.children],
@@ -170,6 +212,12 @@ fn copy_of(group: &[Component]) -> (String, Group) {
 
 fn unreadable() -> SyncError {
     SyncError::error("An item on the server could not be read.")
+}
+
+/// Whether an answer may be a sign-in page's, in place of the server's own.
+fn is_page(resp: &Response) -> bool {
+    let kind = resp.header("content-type").to_ascii_lowercase();
+    resp.status == 200 && kind.starts_with("text/html")
 }
 
 /// The name an item is given on the server.
@@ -264,6 +312,10 @@ impl<'a> CalendarSync<'a> {
             let merged = self.merge(text.as_deref(), &fetched, &deleted)?;
             fetched.clear();
             deleted.clear();
+            // The state first, which says what the file is about to have: a
+            // file left as it was is then one from before this write
+            // (catch_up).
+            save_state(self.cal.text("id"), &self.state).map_err(|_| self.file_error())?;
             if text.as_deref() == Some(merged.as_str()) {
                 break;
             }
@@ -273,7 +325,6 @@ impl<'a> CalendarSync<'a> {
                 None => break,
             }
         }
-        save_state(self.cal.text("id"), &self.state).map_err(|_| self.file_error())?;
         self.error.take().map_or(Ok(()), Err)
     }
 
@@ -332,7 +383,12 @@ impl<'a> CalendarSync<'a> {
         }
         let mut changed = BTreeMap::new();
         let mut gone: BTreeSet<String> = self.state.items.keys().cloned().collect();
-        for f in propfind(self.http(), &href, "<d:getetag/><d:resourcetype/>", "1")? {
+        let listed = propfind(self.http(), &href, "<d:getetag/><d:resourcetype/>", "1")?;
+        if listed.is_empty() {
+            // Not even the calendar itself: it says nothing of its items.
+            return Err(SyncError::error("The server's answer could not be read."));
+        }
+        for f in listed {
             let folder = f.props.find("resourcetype");
             if folder.is_some_and(|t| !t.children.is_empty()) {
                 continue;
@@ -348,7 +404,7 @@ impl<'a> CalendarSync<'a> {
         Ok((changed, gone))
     }
 
-    /// None where the server no longer takes the token.
+    /// None where the server no longer takes the token, or fails at this.
     fn changes_since_token(&mut self) -> Result<Option<Changes>, SyncError> {
         let href = self.href();
         let mut token = self.state.fields.text("token").to_string();
@@ -361,7 +417,7 @@ impl<'a> CalendarSync<'a> {
                 escape(&token)
             );
             let resp = self.http().xml("REPORT", &href, &body, "1")?;
-            if matches!(resp.status, 400 | 403 | 409) {
+            if resp.status != 207 && resp.status != 401 {
                 return Ok(None);
             }
             check(&resp)?;
@@ -435,23 +491,20 @@ impl<'a> CalendarSync<'a> {
         Ok(Some((resp.header("etag").to_string(), resp.text())))
     }
 
-    /// Writes an item over the one with <etag>, or over none where that is
-    /// "": its new ETag, and where the server says none, what it kept.
+    /// Writes an item on the <condition> that what it replaces is what was
+    /// seen of it: its new ETag, and what the server kept of it.
     fn put(
         &mut self,
         href: &str,
+        uid: &str,
         group: &[Component],
-        etag: &str,
-    ) -> Result<(String, Option<String>), Failure> {
+        condition: Option<(&str, &str)>,
+    ) -> Result<(String, Group), Failure> {
         let mut cal = ical::new_calendar();
         cal.children = self.zones_of(group);
         cal.children.extend_from_slice(group);
-        let condition = if etag.is_empty() {
-            ("If-None-Match", "*")
-        } else {
-            ("If-Match", etag)
-        };
-        let headers = [("Content-Type", "text/calendar; charset=utf-8"), condition];
+        let mut headers = vec![("Content-Type", "text/calendar; charset=utf-8")];
+        headers.extend(condition);
         let resp = self
             .http()
             .request("PUT", href, Some(&serialize(&[cal])), &headers)?;
@@ -461,13 +514,17 @@ impl<'a> CalendarSync<'a> {
             _ => check(&resp)?,
         }
         let new = resp.header("etag");
-        if !new.is_empty() && !new.starts_with("W/") {
-            return Ok((new.to_string(), None));
+        if !new.is_empty() && !new.starts_with("W/") && !is_page(&resp) {
+            return Ok((new.to_string(), group.to_vec()));
         }
-        Ok(match self.get(href)? {
-            Some((etag, text)) => (etag, Some(text)),
-            None => (String::new(), None),
-        })
+        // It may keep the item in words of its own (RFC 4791, 5.3.4), or be
+        // no calendar at all: an item recorded as sent that is not there
+        // would be taken for one deleted there.
+        let (etag, text) = self.get(href)?.unwrap_or_default();
+        match self.read_item(&text) {
+            Some((kept, group)) if kept == uid => Ok((etag, group)),
+            _ => Err(unreadable().into()),
+        }
     }
 
     fn delete(&mut self, href: &str, etag: &str) -> Result<(), Failure> {
@@ -478,7 +535,13 @@ impl<'a> CalendarSync<'a> {
             412 => Err(Failure::Changed),
             404 => Ok(()),
             401 | 403 => Err(self.refused().into()),
-            _ => check(&resp).map_err(Failure::Sync),
+            _ => {
+                check(&resp)?;
+                if is_page(&resp) && self.get(href)?.is_some() {
+                    return Err(unreadable().into());
+                }
+                Ok(())
+            }
         }
     }
 
@@ -542,6 +605,9 @@ impl<'a> CalendarSync<'a> {
         }
         let mut result = local.clone();
         let writable = !self.cal.is("readOnly");
+        if !writable {
+            self.keep_here(&local)?;
+        }
 
         for (key, item) in fetched {
             self.take(key, item, writable, &local, &mut result);
@@ -596,6 +662,54 @@ impl<'a> CalendarSync<'a> {
         Ok(self.write(cal, result))
     }
 
+    /// What was changed here in a calendar that has become read-only since, in
+    /// <local>, put in this computer's own before the server's takes its
+    /// place.
+    fn keep_here(&mut self, local: &Groups) -> Result<(), SyncError> {
+        let known = self.state.items.values();
+        let bases: Groups = known
+            .map(|e| (e.uid.clone(), parse_group(&e.base)))
+            .collect();
+        let as_sent = |(uid, mine): &(&String, &Group)| {
+            bases.get(*uid).is_some_and(|base| same_group(mine, base))
+        };
+        let mine: Vec<(&String, &Group)> = local.iter().filter(|item| !as_sent(item)).collect();
+        // With nothing known, it is the state that is gone.
+        if bases.is_empty() || mine.is_empty() {
+            return Ok(());
+        }
+        let failed = || SyncError::error("This computer's calendar could not be read or written.");
+        let path = settings().data.join("calendar.ics");
+        for _ in 0..6 {
+            let text = read_file(&path).map_err(|_| failed())?;
+            let had = text.as_deref().unwrap_or("");
+            let mut root = parse(had)?;
+            if !had.trim().is_empty() && !root.children.iter().any(|c| c.name == "VCALENDAR") {
+                return Err(failed());
+            }
+            let cal = calendar_of(&mut root);
+            self.learn_zones(cal);
+            let mut items = groups(cal);
+            for (uid, group) in &mine {
+                match items.get(*uid) {
+                    Some(there) if same_group(there, group) => {}
+                    Some(_) => items.extend([copy_of(group)]),
+                    None => items.extend([((*uid).clone(), (*group).clone())]),
+                }
+            }
+            let new = self.write(cal, items);
+            let swapped = swap_in(&path, &new, text.as_deref());
+            if swapped.map_err(|_| failed())?.is_none() {
+                self.error = Some(SyncError::error(format!(
+                    "{} takes no changes any more. Those not sent are in this computer's calendar.",
+                    self.cal.text("name")
+                )));
+                return Ok(());
+            }
+        }
+        Err(failed())
+    }
+
     /// <local>, a file written from before the sync's last write, with that
     /// write's changes in it, and what was edited meanwhile kept.
     fn catch_up(&self, local: &mut Groups) {
@@ -630,27 +744,31 @@ impl<'a> CalendarSync<'a> {
         let Some((uid, remote)) = self.read_item(&item.text) else {
             return;
         };
-        let known = self.state.items.contains_key(key);
-        if !known {
+        let items = &mut self.state.items;
+        let known = items.remove(key).or_else(|| {
             // The same item at another address: the old one is gone.
-            self.state.items.retain(|_, e| e.uid != uid);
-        }
-        let entry = self.state.items.entry(key.to_string()).or_default();
-        let base = parse_group(&entry.base);
-        let mine = local.get(&uid);
-        if known && mine.is_none() && same_group(&remote, &base) {
-            // Deleted here, and unchanged there but for its ETag.
-            entry.etag = item.etag.clone();
-            return;
-        }
-        let edited =
-            mine.filter(|mine| writable && !same_group(mine, &base) && !same_group(mine, &remote));
-        *entry = Entry {
+            let old = items.iter().find(|(_, e)| e.uid == uid)?.0.clone();
+            items.remove(&old)
+        });
+        // Sent as a new item, it is no other one: what the server made of it
+        // is a change to what was sent.
+        let sent = self.state.sending.remove(&uid);
+        let base = known.as_ref().map(|e| &e.base).or(sent.as_ref());
+        let base = parse_group(base.map_or("", String::as_str));
+        let entry = Entry {
             href: item.href.clone(),
             uid: uid.clone(),
             etag: item.etag.clone(),
             base: serialize(&remote),
         };
+        self.state.items.insert(key.to_string(), entry);
+        let mine = local.get(&uid);
+        if mine.is_none() && (sent.is_some() || known.is_some() && same_group(&remote, &base)) {
+            // Deleted here, and unchanged there but for its ETag.
+            return;
+        }
+        let edited =
+            mine.filter(|mine| writable && !same_group(mine, &base) && !same_group(mine, &remote));
         let Some(mine) = edited else {
             result.insert(uid, remote);
             return;
@@ -676,6 +794,10 @@ impl<'a> CalendarSync<'a> {
             .iter()
             .map(|(k, e)| (e.uid.clone(), k.clone()))
             .collect();
+        if writable {
+            let new = result.iter().filter(|(uid, _)| !keys.contains_key(*uid));
+            self.announce(new.map(|(uid, g)| (uid.clone(), serialize(g))).collect())?;
+        }
         for (uid, group) in result.clone() {
             let key = keys.get(&uid);
             if let Some(entry) = key.and_then(|k| self.state.items.get(k)) {
@@ -691,7 +813,7 @@ impl<'a> CalendarSync<'a> {
                 result.remove(&uid);
                 continue;
             }
-            self.send(&uid, group, key.cloned(), result)?;
+            self.send(&uid, group, key.cloned(), result);
         }
         for (uid, key) in keys {
             if result.contains_key(&uid) {
@@ -704,31 +826,57 @@ impl<'a> CalendarSync<'a> {
                 result.insert(uid, parse_group(&entry.base));
                 continue;
             }
-            match self.delete(&entry.href, &entry.etag) {
-                Ok(()) => {
-                    self.state.items.remove(&key);
-                }
-                // Changed there meanwhile: the change wins.
-                Err(Failure::Changed) => match self.get(&entry.href)? {
-                    Some((etag, text)) => match self.read_item(&text) {
-                        Some((_, remote)) => {
-                            self.record(&entry.href, &uid, etag, &remote);
-                            result.insert(uid, remote);
-                        }
-                        None => self.not_sent(unreadable()),
-                    },
-                    None => {
-                        self.state.items.remove(&key);
-                    }
-                },
-                Err(Failure::Sync(e)) => self.not_sent(e),
-            }
+            self.send_deletion(&uid, &key, entry, result);
         }
+        Ok(())
+    }
+
+    /// An item deleted here, deleted there, unless it changed there
+    /// meanwhile: the change wins.
+    fn send_deletion(&mut self, uid: &str, key: &str, mut entry: Entry, result: &mut Groups) {
+        loop {
+            match self.delete(&entry.href, &entry.etag) {
+                Ok(()) => break,
+                Err(Failure::Changed) => {}
+                Err(Failure::Sync(e)) => return self.not_sent(e),
+            }
+            let (etag, text) = match self.get(&entry.href) {
+                Ok(Some(found)) => found,
+                Ok(None) => break,
+                Err(e) => return self.not_sent(e),
+            };
+            if etag == entry.etag && !etag.is_empty() {
+                // It did not change: the server will not take its own ETag
+                // as a condition, as with a weak one.
+                entry.etag.clear();
+                continue;
+            }
+            let Some((_, remote)) = self.read_item(&text) else {
+                return self.not_sent(unreadable());
+            };
+            self.record(&entry.href, uid, etag, &remote);
+            result.insert(uid.to_string(), remote);
+            return;
+        }
+        self.state.items.remove(key);
+    }
+
+    /// The new items about to be sent, put in the state on the disk as the
+    /// last sync left it: whatever becomes of this one, the next knows them
+    /// when the server has them.
+    fn announce(&mut self, new: BTreeMap<String, String>) -> Result<(), SyncError> {
+        if !new.is_empty() {
+            let mut state = load_state(self.cal.text("id"));
+            state.sending.extend(new.clone());
+            save_state(self.cal.text("id"), &state).map_err(|_| self.file_error())?;
+        }
+        self.state.sending = new;
         Ok(())
     }
 
     /// What the server has of an item now; the item's key.
     fn record(&mut self, href: &str, uid: &str, etag: String, group: &[Component]) -> String {
+        self.state.sending.remove(uid);
         let key = href_key(href);
         let entry = Entry {
             href: href.to_string(),
@@ -742,58 +890,62 @@ impl<'a> CalendarSync<'a> {
 
     /// An item new here (with no <key>) or changed, sent; where it changed on
     /// the server meanwhile, that is merged, and it is sent again.
-    fn send(
-        &mut self,
-        uid: &str,
-        mut group: Group,
-        mut key: Option<String>,
-        result: &mut Groups,
-    ) -> Result<(), SyncError> {
+    fn send(&mut self, uid: &str, mut group: Group, mut key: Option<String>, result: &mut Groups) {
         let mut href = url::join(&self.href(), &url::quote(&resource_name(uid), "@"));
+        // Whether the server will not take its own ETag as a condition, as
+        // with a weak one.
+        let mut refused = false;
         for _ in 0..4 {
             let entry = key.as_ref().and_then(|k| self.state.items.get(k)).cloned();
             let entry = entry.unwrap_or_default();
             if key.is_some() {
                 href = entry.href;
+            } else {
+                let sending = &mut self.state.sending;
+                sending.insert(uid.to_string(), serialize(&group));
             }
-            match self.put(&href, &group, &entry.etag) {
+            let condition = match entry.etag.as_str() {
+                _ if key.is_none() => Some(("If-None-Match", "*")),
+                "" => None,
+                _ if refused => None,
+                etag => Some(("If-Match", etag)),
+            };
+            match self.put(&href, uid, &group, condition) {
                 Ok((etag, kept)) => {
-                    if let Some((_, kept)) = kept.and_then(|text| self.read_item(&text)) {
-                        group = kept;
-                        result.insert(uid.to_string(), group.clone());
-                    }
-                    self.record(&href, uid, etag, &group);
-                    return Ok(());
+                    self.record(&href, uid, etag, &kept);
+                    result.insert(uid.to_string(), kept);
+                    return;
                 }
-                Err(Failure::Sync(e)) => {
-                    self.not_sent(e);
-                    return Ok(());
-                }
+                Err(Failure::Sync(e)) => return self.not_sent(e),
                 Err(Failure::Changed) => {}
             }
-            let Some((etag, text)) = self.get(&href)? else {
-                // Deleted there meanwhile: the change made here wins, as a
-                // new item.
-                if let Some(key) = key.take() {
-                    self.state.items.remove(&key);
+            let (etag, text) = match self.get(&href) {
+                Ok(Some(found)) => found,
+                Ok(None) => {
+                    // Deleted there meanwhile: the change made here wins, as
+                    // a new item.
+                    if let Some(key) = key.take() {
+                        self.state.items.remove(&key);
+                    }
+                    continue;
                 }
-                continue;
+                Err(e) => return self.not_sent(e),
             };
             let Some((theirs, remote)) = self.read_item(&text) else {
-                self.not_sent(unreadable());
-                return Ok(());
+                return self.not_sent(unreadable());
             };
             if key.is_none() && theirs != uid {
                 // Another item has the address: this one takes another.
                 href = url::join(&self.href(), &(unique() + ".ics"));
                 continue;
             }
+            refused = key.is_some() && etag == entry.etag;
             key = Some(self.record(&href, uid, etag, &remote));
             match merge_item(&parse_group(&entry.base), &group, &remote) {
                 Ok(both) => {
                     result.insert(uid.to_string(), both.clone());
                     if same_group(&both, &remote) {
-                        return Ok(());
+                        return;
                     }
                     group = both;
                 }
@@ -806,7 +958,6 @@ impl<'a> CalendarSync<'a> {
             }
         }
         self.pending += 1;
-        Ok(())
     }
 
     /// The file with <items> in it: its own lines, the zones they name, and
@@ -851,6 +1002,37 @@ mod tests {
         // Deleted on one side and changed on the other is a conflict too.
         assert!(merge_item(&base, &[], &phone).is_err());
         assert!(merge_item(&base, &[], &base).is_ok_and(|g| g.is_empty()));
+    }
+
+    #[test]
+    fn two_times_left_out_of_a_series_at_once_are_both_left_out() {
+        let of = |left_out: &str| event(&format!("RRULE:FREQ=DAILY\n{left_out}"));
+        let base = of("EXDATE:20261103T090000Z");
+        let here = of("EXDATE:20261103T090000Z\nEXDATE;TZID=Europe/Rome:20261105T100000\nEXDATE:20261107T090000Z");
+        let phone = of("EXDATE:20261103T090000Z,20261104T090000Z,20261105T090000Z");
+        let both = merge_item(&base, &here, &phone).ok().expect("no conflict");
+        let left_out = |day: &str| both[0].lines.iter().filter(|l| l.contains(day)).count();
+        assert_eq!(
+            ["20261103", "20261104", "20261105", "20261107"].map(left_out),
+            [1, 1, 1, 1],
+            "{:?}",
+            both[0].lines
+        );
+        // One put back on one side stays so.
+        let put_back = merge_item(&base, &of("SUMMARY:x"), &phone).ok().unwrap();
+        assert!(!put_back[0].lines.iter().any(|l| l.contains("20261103")));
+    }
+
+    #[test]
+    fn a_start_and_an_end_changed_apart_are_a_conflict_not_an_event_ending_first() {
+        let of = |start, end| event(&format!("DTSTART:20261103T{start}Z\nDTEND:20261103T{end}Z"));
+        let base = of("090000", "100000");
+        let (later, shorter) = (of("113000", "123000"), of("090000", "093000"));
+        assert!(merge_item(&base, &later, &shorter).is_err());
+        let here = of("093000", "100000");
+        assert!(merge_item(&base, &here, &of("090000", "091500")).is_err());
+        let both = merge_item(&base, &later, &base).ok().unwrap();
+        assert_eq!(value(&both[0], "DTEND"), "20261103T123000Z");
     }
 
     #[test]

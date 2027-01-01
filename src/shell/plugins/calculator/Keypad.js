@@ -1,4 +1,5 @@
 .pragma library
+.import "Calculator.js" as Calculator
 
 // The Calculator's keys and what each does, apart from how they are drawn: a
 // key turns one state of the display into the next. A state is
@@ -375,11 +376,10 @@ function written(state, text) {
 
 // Words from elsewhere (pasted, from the menu, from nova calculator) as
 // the display writes them: on one line, at most 200 characters, without the
-// = they may end with or the commas of thousands; * as ×, - as − but inside
-// a word, and / as ÷ between numbers (km/h stays).
+// = they may end with, the numbers with a point (Calculator.pointed); * as ×,
+// - as − but inside a word, and / as ÷ between numbers (km/h stays).
 function tidy(text) {
-  return String(text || "").replace(/\s+/g, " ").trim().replace(/\s*=+$/, "").slice(0, 200)
-    .replace(/(\d),(?=\d{3}(\D|$))/g, "$1")
+  return Calculator.pointed(String(text || "").replace(/\s+/g, " ").trim().replace(/\s*=+$/, "").slice(0, 200))
     .replace(/\*/g, "×")
     .replace(/-/g, (dash, at, all) => /[a-z]/i.test(all[at - 1] || "") && /[a-z]/i.test(all[at + 1] || "") ? dash : "−")
     .replace(/([\d)])\s*\/\s*(?=[\d(.])/g, "$1÷")

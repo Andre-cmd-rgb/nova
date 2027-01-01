@@ -250,6 +250,18 @@ ShellRoot {
     check(starts(allDays) === "2026-10-05, 2026-10-12, 2026-10-19" && allDays.every(function (o) { return o.item.allDay }),
       "a series made all-day takes back the times moved on their own")
 
+    // ---- all-day events on the days the clocks change, 23 and 25 hours long
+    function on(root, days) {
+      return days.map(function (d) { return Model.dayItems(Model.occurrences(Model.items(root), d, Model.addDays(d, 1)), d).length }).join()
+    }
+    var sundays = Model.parse(file(event("s", ["DTSTART;VALUE=DATE:20270307", "RRULE:FREQ=WEEKLY", "SUMMARY:Market"]) +
+      event("b", ["DTSTART;VALUE=DATE:20261025", "DTEND;VALUE=DATE:20261026", "RRULE:FREQ=YEARLY", "SUMMARY:Birthday"])))
+    check(on(sundays, [local(2027, 3, 27), local(2027, 3, 28), local(2027, 3, 29)]) === "0,1,0", "an all-day series is on its day alone, the day summer time starts too")
+    check(on(sundays, [local(2027, 10, 24), local(2027, 10, 25), local(2027, 10, 26)]) === "1,1,0", "one whose first day had 25 hours is on one day in the years after")
+    var trip = Model.parse(file(event("w", ["DTSTART;VALUE=DATE:20260328", "DTEND;VALUE=DATE:20260330", "SUMMARY:Trip"])))
+    Model.updateEvent(trip, "w", local(2026, 3, 28), { start: local(2026, 4, 4) }, "all", now, "")
+    check(on(trip, [local(2026, 4, 3), local(2026, 4, 4), local(2026, 4, 5), local(2026, 4, 6)]) === "0,1,1,0", "two days moved from that weekend to the next are still two")
+
     var member = "ATTENDEE;MEMBER=\"mailto:a@x.org\",\"mailto:b@x.org\";X-P=a,b:mailto:c@x.org"
     check(Ical.serialize(Ical.parse(file(event("m", ["DTSTART:20261029T090000", member])))).indexOf(member) >= 0, "a parameter that is a list is written back as it was")
 

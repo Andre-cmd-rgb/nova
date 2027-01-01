@@ -32,6 +32,7 @@ const OPT_HEADERDATA: c_int = 10029;
 const OPT_CUSTOMREQUEST: c_int = 10036;
 const OPT_FOLLOWLOCATION: c_int = 52;
 const OPT_HEADERFUNCTION: c_int = 20079;
+const OPT_FRESH_CONNECT: c_int = 74;
 const OPT_HTTPGET: c_int = 80;
 const OPT_NOSIGNAL: c_int = 99;
 const OPT_POSTFIELDSIZE_LARGE: c_int = 30120;
@@ -217,6 +218,12 @@ impl Easy {
                 None => {
                     curl_easy_setopt(h, OPT_HTTPGET, 1 as c_long);
                 }
+            }
+            if request.method == "PUT" {
+                // On a connection it had already, libcurl sends a request
+                // again by itself when that one dies with no answer; the
+                // server may have taken the first.
+                curl_easy_setopt(h, OPT_FRESH_CONNECT, 1 as c_long);
             }
             if request.method != "GET" || request.body.is_some() {
                 curl_easy_setopt(h, OPT_CUSTOMREQUEST, c_method.as_ptr());

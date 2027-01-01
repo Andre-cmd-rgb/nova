@@ -20,16 +20,20 @@ function unfold(text) {
 // NAME;PARAM=value;PARAM="quoted: value":value, or null for a line that is
 // none (no colon outside quotes).
 function parseLine(line) {
-  var parts = []
-  var from = 0
-  var quoted = false
-  for (var i = 0; i < line.length; i++) {
-    var c = line.charAt(i)
-    if (c === '"') quoted = !quoted
-    if (quoted || (c !== ";" && c !== ":")) continue
-    parts.push(line.slice(from, i))
-    from = i + 1
-    if (c === ":") break
+  var from = line.indexOf(":") + 1
+  var parts = line.slice(0, Math.max(0, from - 1)).split(";")
+  // With a quote, the colon may be inside it: letter by letter.
+  if (parts.length > 1 && line.lastIndexOf('"', from) >= 0) {
+    parts = []
+    from = 0
+    for (var i = 0, quoted = false; i < line.length; i++) {
+      var c = line.charAt(i)
+      if (c === '"') quoted = !quoted
+      if (quoted || (c !== ";" && c !== ":")) continue
+      parts.push(line.slice(from, i))
+      from = i + 1
+      if (c === ":") break
+    }
   }
   if (line.charAt(from - 1) !== ":") return null
   var params = {}
@@ -77,6 +81,8 @@ function octets(code) {
 
 // Folded at 75 octets, never inside a character.
 function fold(line) {
+  // ASCII, as most are, by its length: a file has hundreds of thousands.
+  if (!/[^\x00-\x7f]/.test(line)) return line.slice(0, 75) + line.slice(75).replace(/[\s\S]{1,74}/g, "\r\n $&")
   var out = []
   var current = ""
   var size = 0
@@ -185,11 +191,11 @@ function localTime(year, month, date, hours, minutes, seconds, ms) {
 }
 
 // A DATE or DATE-TIME property as { time, allDay, zone }: a date is its day's
-// first moment here, a time ending in Z is UTC, and a time with a TZID the
-// file's VTIMEZONEs define (<zones>, zonesOf) is read on that zone's clock,
-// which is returned with it. Any other time is this computer's: floating, or
-// in a zone the file does not define (the calendar writes the system's own
-// zone, with no VTIMEZONE, and reads it back so). null when unreadable.
+// first moment here, a time ending in Z is UTC, and a time with a TZID among
+// <zones> (the file's VTIMEZONEs, zonesOf, and those Model.js knows) is read
+// on that zone's clock, which is returned with it. Any other time is this
+// computer's: floating, in its own zone, which the calendar writes with no
+// VTIMEZONE, or in one nothing defines. null when unreadable.
 function parseTime(p, zones) {
   if (!p) return null
   var m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z?))?$/.exec(String(p.value).trim())
@@ -377,11 +383,13 @@ function setTime(c, name, time, allDay, zone) {
   else setProp(c, name, formatLocal(time), zone ? { TZID: zone } : {})
 }
 
-// [+|-]P[nW][nD][T[nH][nM][nS]] in milliseconds, or null.
+// [+|-]P[nW][nD][T[nH][nM][nS]] in milliseconds, or null; also for one longer
+// than there are dates.
 function parseDuration(value) {
   var m = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(String(value || "").trim())
   if (!m || value === "P" || /T$/.test(value)) return null
   var ms = ((+(m[2] || 0) * 7 + +(m[3] || 0)) * 86400 + +(m[4] || 0) * 3600 + +(m[5] || 0) * 60 + +(m[6] || 0)) * 1000
+  if (ms > 8.64e15) return null
   return m[1] === "-" ? -ms : ms
 }
 

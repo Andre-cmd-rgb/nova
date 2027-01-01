@@ -66,10 +66,11 @@ Item {
     hadHeight = hourHeight
   }
 
-  // Seven in the morning at the top, or, this week, three hours before now.
+  // Seven in the morning at the top, its name whole, or, this week, three
+  // hours before now.
   function scrollToMorning() {
     var minutes = days.indexOf(calendar.today) >= 0 ? Math.max(7 * 60, Model.minutesInDay(calendar.now) - 3 * 60) : 7 * 60
-    scrollTo(minutes * hourHeight / 60)
+    scrollTo(minutes * hourHeight / 60 - Style.space(12))
   }
 
   // An event reached with Tab, scrolled into view.

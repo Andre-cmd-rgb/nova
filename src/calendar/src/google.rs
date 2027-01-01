@@ -143,7 +143,8 @@ fn come_back(server: &TcpListener, state: &str) -> Result<String, SyncError> {
             continue;
         };
         let _ = conn.set_nonblocking(false);
-        let _ = conn.set_read_timeout(Some(Duration::from_secs(10)));
+        // A browser may keep a spare connection, and say nothing on it.
+        let _ = conn.set_read_timeout(Some(Duration::from_secs(1)));
         let mut buffer = [0u8; 8192];
         let n = conn.read(&mut buffer).unwrap_or(0);
         // "GET /?code=…&state=… HTTP/1.1"

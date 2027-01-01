@@ -16,7 +16,12 @@
 //! calendar-multiget leaves out, or answers 404), delay ({path: seconds}
 //! before answering), feed_private (the feed asks for the password), trickle
 //! (seconds between the feed's bytes), race (a change of the phone's that
-//! gets in just before a PUT). Every request is in state().log as
+//! gets in just before a PUT), rewrites (it keeps what is PUT in words of its
+//! own, as Google and iCloud do), lost (the answer to the next PUT never
+//! comes: the connection is cut after this many seconds), portal (the methods
+//! a sign-in page answers, with a 200, for an item), blank (a calendar's
+//! listing has nothing in it), sync_fails (what sync-collection answers),
+//! etags (how it says them). Every request is in state().log as
 //! (method, path), and its Authorization header in state().auths.
 //!
 //! HTTP/1.1 with keep-alive and a Content-Length on every answer, which is
@@ -73,6 +78,15 @@ impl OAuth {
     }
 }
 
+/// How the server says an item's ETag.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Etags {
+    Strong,
+    /// Marked weak, which no If-Match takes (RFC 9110).
+    Weak,
+    None,
+}
+
 pub struct State {
     pub user: String,
     pub password: String,
@@ -91,7 +105,13 @@ pub struct State {
     pub trickle: f64,
     pub log: Vec<(String, String)>,
     pub auths: Vec<Option<String>>,
-    etags: u64,
+    pub rewrites: bool,
+    pub lost: Option<f64>,
+    pub portal: BTreeSet<&'static str>,
+    pub blank: bool,
+    pub sync_fails: Option<u16>,
+    pub etags: Etags,
+    etag: u64,
     /// (ETag, text) served at /feed.ics.
     pub feed: Option<(String, String)>,
     pub oauth: Option<OAuth>,
@@ -160,6 +180,8 @@ enum Reply {
     Plain(u16, Vec<(String, String)>, Vec<u8>),
     /// A 200 sent a byte at a time, this many seconds apart.
     Trickle(Vec<u8>, f64),
+    /// None: the connection is cut after this many seconds.
+    Lost(f64),
 }
 
 fn reply(status: u16, data: impl Into<Vec<u8>>, headers: &[(&str, &str)]) -> Reply {
@@ -218,7 +240,13 @@ impl Fake {
                     trickle: 0.0,
                     log: Vec::new(),
                     auths: Vec::new(),
-                    etags: 0,
+                    rewrites: false,
+                    lost: None,
+                    portal: BTreeSet::new(),
+                    blank: false,
+                    sync_fails: None,
+                    etags: Etags::Strong,
+                    etag: 0,
                     feed: None,
                     oauth: None,
                     race: HashMap::new(),
@@ -364,6 +392,10 @@ fn write_reply(stream: &mut TcpStream, reply: Reply) -> std::io::Result<()> {
     let (status, headers, data, trickle) = match reply {
         Reply::Plain(status, headers, data) => (status, headers, data, 0.0),
         Reply::Trickle(data, seconds) => (200, Vec::new(), data, seconds),
+        Reply::Lost(seconds) => {
+            thread::sleep(Duration::from_secs_f64(seconds));
+            return Err(std::io::ErrorKind::ConnectionAborted.into());
+        }
     };
     let mut head = format!("HTTP/1.1 {status} {}\r\n", reason(status));
     for (k, v) in headers {
@@ -477,6 +509,22 @@ impl State {
         )
     }
 
+    /// An ETag as this server says it.
+    fn said(&self, etag: &str) -> String {
+        match self.etags {
+            Etags::Strong => etag.to_string(),
+            Etags::Weak => format!("W/{etag}"),
+            Etags::None => String::new(),
+        }
+    }
+
+    fn getetag(&self, etag: &str) -> String {
+        match self.said(etag).as_str() {
+            "" => String::new(),
+            etag => format!("<d:getetag>{}</d:getetag>", escape(etag)),
+        }
+    }
+
     fn response(&self, href: &str, props: &[String]) -> String {
         format!(
             "<d:response><d:href>{}</d:href><d:propstat><d:prop>{}</d:prop>\
@@ -570,15 +618,15 @@ impl State {
         let c = self.calendar(cal).expect("a calendar that was found");
         let base = format!("/alice/cals/{}/", c.name);
         if r.method == "PROPFIND" {
+            if self.blank && r.header("depth") == Some("1") {
+                return self.multistatus(&[], "");
+            }
             let mut out = vec![self.response(&base, &self.props(c))];
             if r.header("depth") == Some("1") {
                 for (name, (etag, _)) in &c.items {
                     out.push(self.response(
                         &format!("{base}{}", quote(name, "/")),
-                        &[
-                            format!("<d:getetag>{}</d:getetag>", escape(etag)),
-                            "<d:resourcetype/>".into(),
-                        ],
+                        &[self.getetag(etag), "<d:resourcetype/>".into()],
                     ));
                 }
             }
@@ -590,6 +638,9 @@ impl State {
         let body = xml::parse(&r.body).unwrap_or_default();
         match body.name.as_str() {
             "sync-collection" => {
+                if let Some(status) = self.sync_fails {
+                    return reply(status, "", &[]);
+                }
                 if !self.sync_tokens {
                     return reply(403, "", &[]);
                 }
@@ -617,10 +668,7 @@ impl State {
                 for name in names {
                     let href = format!("{base}{}", quote(name, "/"));
                     match c.items.get(name) {
-                        Some((etag, _)) => out.push(self.response(
-                            &href,
-                            &[format!("<d:getetag>{}</d:getetag>", escape(etag))],
-                        )),
+                        Some((etag, _)) => out.push(self.response(&href, &[self.getetag(etag)])),
                         None => out.push(self.gone(&href)),
                     }
                 }
@@ -639,7 +687,7 @@ impl State {
                             out.push(self.response(
                                 href,
                                 &[
-                                    format!("<d:getetag>{}</d:getetag>", escape(etag)),
+                                    self.getetag(etag),
                                     format!("<c:calendar-data>{}</c:calendar-data>", escape(text)),
                                 ],
                             ));
@@ -654,69 +702,74 @@ impl State {
     }
 
     fn resource(&mut self, r: &Request, cal: &str, name: &str) -> Reply {
+        if self.portal.contains(r.method.as_str()) {
+            let page = "<html><body>Sign in to the network</body></html>";
+            return reply(200, page, &[("Content-Type", "text/html")]);
+        }
         if r.method == "PUT" {
             if let Some(text) = self.race.remove(&format!("{cal}/{name}")) {
-                self.etags += 1;
-                let etag = format!("\"e{}\"", self.etags);
-                let c = self.calendar_mut(cal);
-                c.items.insert(name.to_string(), (etag, text));
-                c.changed(name);
+                self.keep(cal, name, text);
             }
         }
-        let etag_on_put = self.etag_on_put;
-        let new_etag = format!("\"e{}\"", self.etags + 1);
-        let c = self.calendar_mut(cal);
-        let current = c.items.get(name).cloned();
+        let current = self.calendar_mut(cal).items.get(name).cloned();
         if r.method == "GET" {
             return match current {
                 None => reply(404, "", &[]),
-                Some((etag, text)) => reply(
-                    200,
-                    text,
-                    &[("ETag", &etag), ("Content-Type", "text/calendar")],
-                ),
+                Some((etag, text)) => {
+                    let etag = self.said(&etag);
+                    let headers = [("Content-Type", "text/calendar"), ("ETag", &etag)];
+                    reply(200, text, &headers[..2 - usize::from(etag.is_empty())])
+                }
             };
         }
         let (matching, none) = (r.header("if-match"), r.header("if-none-match"));
-        let stale =
-            matching.is_some_and(|m| !m.is_empty() && current.as_ref().is_none_or(|(e, _)| e != m));
+        let stale = matching.is_some_and(|m| {
+            !m.is_empty() && (m.starts_with("W/") || current.as_ref().is_none_or(|(e, _)| e != m))
+        });
         if stale || (none == Some("*") && current.is_some()) {
             return reply(412, "", &[]);
         }
+        if ["PUT", "DELETE"].contains(&r.method.as_str()) && self.calendar_mut(cal).read_only {
+            return reply(403, "", &[]);
+        }
         match r.method.as_str() {
             "PUT" => {
-                if c.read_only {
-                    return reply(403, "", &[]);
+                let mut text = String::from_utf8_lossy(&r.body).into_owned();
+                if self.rewrites && !text.contains("STATUS:") {
+                    text = text.replace("END:VEVENT", "STATUS:CONFIRMED\r\nEND:VEVENT");
                 }
-                c.items.insert(
-                    name.to_string(),
-                    (
-                        new_etag.clone(),
-                        String::from_utf8_lossy(&r.body).into_owned(),
-                    ),
-                );
-                c.changed(name);
-                self.etags += 1;
+                let etag = self.keep(cal, name, text);
+                if let Some(seconds) = self.lost.take() {
+                    return Reply::Lost(seconds);
+                }
                 let status = if current.is_some() { 204 } else { 201 };
-                if etag_on_put {
-                    reply(status, "", &[("ETag", &new_etag)])
+                if self.etag_on_put && !self.rewrites && self.etags == Etags::Strong {
+                    reply(status, "", &[("ETag", &etag)])
                 } else {
                     reply(status, "", &[])
                 }
             }
             "DELETE" => {
-                if c.read_only {
-                    return reply(403, "", &[]);
-                }
                 if current.is_none() {
                     return reply(404, "", &[]);
                 }
+                let c = self.calendar_mut(cal);
                 c.items.remove(name);
                 c.changed(name);
                 reply(204, "", &[])
             }
             _ => reply(405, "", &[]),
         }
+    }
+
+    /// An item kept as <text>: its new ETag.
+    fn keep(&mut self, cal: &str, name: &str, text: String) -> String {
+        self.etag += 1;
+        let etag = format!("\"e{}\"", self.etag);
+        let c = self.calendar_mut(cal);
+        c.items.insert(name.to_string(), (etag.clone(), text));
+        c.changed(name);
+        etag
     }
 
     fn serve_feed(&self, r: &Request) -> Reply {

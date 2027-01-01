@@ -111,8 +111,11 @@ impl Pc {
 
     /// The program run with <args>, and <request> on its stdin.
     pub fn run(&self, args: &[&str], request: Option<&str>) -> Done {
-        let mut child = self
-            .command(args)
+        Pc::finish(self.command(args), request)
+    }
+
+    fn finish(mut command: Command, request: Option<&str>) -> Done {
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -145,6 +148,26 @@ impl Pc {
             println!("  sync said: {}", done.stderr.trim());
         }
         done
+    }
+
+    /// The program run where no file longer than <bytes> can be written: as
+    /// on a full disk, or <killed> as it tries.
+    pub fn run_with_room(
+        &self,
+        bytes: usize,
+        killed: bool,
+        args: &[&str],
+        request: Option<&str>,
+    ) -> Done {
+        let trap = if killed { "" } else { "trap '' XFSZ; " };
+        let words = format!("{trap}exec prlimit --fsize={bytes} \"$0\" \"$@\"");
+        let mut command = Command::new("bash");
+        command
+            .args(["-c", &words, SYNC])
+            .args(args)
+            .env_clear()
+            .envs(self.env.iter().map(|(k, v)| (k, v)));
+        Pc::finish(command, request)
     }
 
     fn json_at(&self, relative: &str) -> Json {
