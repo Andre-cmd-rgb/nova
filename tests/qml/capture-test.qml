@@ -182,7 +182,7 @@ ShellRoot {
   }
 
   function clickWindow() {
-    pick("screenshot", () => {
+    run(`mkdir -p "$XDG_RUNTIME_DIR/nova/still-1"; touch -d '1 hour ago' "$XDG_RUNTIME_DIR/nova/still-1"`, () => pick("screenshot", () => {
       capture.hover(30, 50)
       same(capture.highlight.name, "left", "the window under the pointer")
       capture.hover(310, 160)
@@ -196,9 +196,12 @@ ShellRoot {
         capture.release()
         same(capture.opened, false, "a click takes the window")
         // 410,40 370x390 at 1.6.
-        saved("592x624+656+64", corner)
+        saved("592x624+656+64", (still, path) => run(`ls "$XDG_RUNTIME_DIR/nova"`, left => {
+          same(left.includes("still-"), false, "no still is left, nor those of a shell that died")
+          corner(still, path)
+        }))
       })
-    })
+    }))
   }
 
   function corner(still, path) {
