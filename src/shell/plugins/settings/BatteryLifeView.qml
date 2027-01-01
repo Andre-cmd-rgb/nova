@@ -76,7 +76,7 @@ Column {
   }
 
   function charge(spell) {
-    return percent(spell.used) + " of a charge at " + power(spell.watts) + (spell.asleep >= 1 ? ", " + percent(spell.asleep) + " of it asleep" : "")
+    return percent(spell.used) + " of a charge at " + power(spell.watts) + (spell.asleep >= 1 ? ", " + percent(spell.asleep) + " while asleep" : "")
   }
 
   readonly property string doing: {
@@ -332,7 +332,7 @@ Column {
             anchors.verticalCenter: parent.verticalCenter
             width: Style.space(8)
             height: width
-            radius: Style.cornerRadius > 0 ? Style.space(2) : 0
+            radius: Style.smallRadius
             color: key.modelData.charged ? Commons.Color.accent : Commons.Color.foreground
             opacity: key.modelData.charged ? 1 : 0.5
           }
@@ -527,7 +527,7 @@ Column {
   }
 
   Section {
-    title: root.record.present ? "SLEEP AND POWER BUTTON" : "POWER BUTTON"
+    title: root.record.present ? "SLEEP AND POWER BUTTON" : ""
     visible: !!root.run
 
     Line {

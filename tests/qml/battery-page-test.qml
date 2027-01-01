@@ -137,7 +137,7 @@ echo "$*" >>"$HOME/stub-calls"
     check(shows("62%") && shows("3h 12m left"), "the charge, and the time left")
     check(shows("7.2 W  ·  1h 40m since 96%"), "the draw, and since when")
     check(shows("5h 30m") && shows("At your usual 7.1 W"), "how long a full charge lasts")
-    check(shows("2h 30m on battery") && shows("44% of a charge at 7.2 W, 2% of it asleep"), "today in a line")
+    check(shows("2h 30m on battery") && shows("44% of a charge at 7.2 W, 2% while asleep"), "today in a line")
 
     const chart = find(item => item.columns !== undefined && item.peak !== undefined)
     check(chart.columns.length === 24 && chart.words(9).join() === "09:00  ·  82%,57m on battery at 6.1 W", "an hour, read out")
