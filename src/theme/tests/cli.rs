@@ -263,7 +263,9 @@ fn a_theme_comes_in_whole_and_the_shell_and_the_apps_are_told() {
     assert!(s
         .log("nova-shell")
         .starts_with("-q background themeTransition "));
-    assert!(s.log("nova-theme-apply").lines().any(str::is_empty));
+    // The apps are told once, however much is switched.
+    let told = s.log("nova-theme-apply");
+    assert_eq!(told.lines().filter(|l| l.is_empty()).count(), 1, "{told}");
     assert_eq!(s.log("nova-hook"), "theme-set tokyo-night\n");
 
     s.ok(&["set", "white"]);
