@@ -1,23 +1,47 @@
 #!/bin/bash
 # nmcli for network-panel-test.qml: two VPN profiles, one whose password is
-# asked for (it is "right"), one whose server does not answer. Calls are noted
-# in $HOME/stub-calls, what is up in $HOME/vpn-up.
+# asked for ("right" is, and with "slow" it is at it until it is turned off),
+# one whose server does not answer. Files in $HOME that say "yes" change that:
+# vpn-key has the first ask for its certificate's password too, vpn-stuck keep
+# on, and nm-off is NetworkManager stopped. Calls are noted in
+# $HOME/stub-calls, what is up in $HOME/vpn-up.
 printf '%s\n' "$*" >>"$HOME/stub-calls"
 up() { [[ $(cat "$HOME/vpn-up" 2>/dev/null) == "$1" ]] && echo yes || echo no; }
+is() { [[ $(cat "$HOME/$1" 2>/dev/null) == yes ]]; }
+asks() {
+  echo "Warning: password for 'vpn.secrets.$1' not given in 'passwd-file' and nmcli cannot ask without '--ask' option." >&2
+  echo "Error: Connection activation failed: No valid secrets" >&2
+  exit 4
+}
+if is nm-off; then
+  echo "Error: NetworkManager is not running." >&2
+  exit 8
+fi
 case "$*" in
   "-t -e no -f UUID,TYPE,ACTIVE,NAME connection show")
     printf '%s\n' "u-home:802-11-wireless:yes:Home" "u-uni:vpn:$(up u-uni):University" "u-lab:wireguard:no:Lab: second floor"
     ;;
   "connection up uuid u-uni passwd-file /dev/stdin")
-    if [[ $(cat) != vpn.secrets.password:right ]]; then
-      echo "Error: Connection activation failed: Invalid secrets" >&2
-      exit 4
-    fi
-    echo u-uni >"$HOME/vpn-up"
+    given=$(cat)
+    case $given in
+      *vpn.secrets.password:right) echo u-uni >"$HOME/vpn-up" ;;
+      *vpn.secrets.password:slow)
+        until [[ -e $HOME/vpn-off ]]; do sleep 0.05; done
+        rm "$HOME/vpn-off"
+        echo "Error: Connection activation failed: The connection was disconnected by the user" >&2
+        exit 4
+        ;;
+      *vpn.secrets.password:*)
+        echo "Error: Connection activation failed: Invalid secrets" >&2
+        exit 4
+        ;;
+      *) asks password ;;
+    esac
     ;;
-  "connection up uuid u-uni")
-    echo "Warning: password for 'vpn.secrets.password' not given in 'passwd-file' and nmcli cannot ask without '--ask' option." >&2
-    echo "Error: Connection activation failed: No valid secrets" >&2
+  "connection up uuid u-uni") if is vpn-key; then asks cert-pass; else asks password; fi ;;
+  # bin/join-hidden's, which no password is right for.
+  *"connection up uuid "*" ifname wlan0 passwd-file /dev/stdin")
+    echo "Error: Connection activation failed: Secrets were required, but not provided" >&2
     exit 4
     ;;
   "connection up uuid u-lab")
@@ -25,5 +49,11 @@ case "$*" in
     echo "Hint: use 'journalctl -xe NM_CONNECTION=u-lab' to get more details." >&2
     exit 4
     ;;
-  "connection down uuid u-uni") rm "$HOME/vpn-up" ;;
+  "connection down uuid u-uni")
+    if is vpn-stuck; then
+      echo "Error: Connection 'University' deactivation failed: it did not answer" >&2
+      exit 1
+    fi
+    rm "$HOME/vpn-up" 2>/dev/null || touch "$HOME/vpn-off"
+    ;;
 esac

@@ -8,6 +8,8 @@ import Quickshell
 import Quickshell.Io
 import "lib"
 import "plugins/panels/bluetooth"
+import "plugins/panels/bluetooth/Model.js" as Model
+import qs.Commons as Commons
 
 // The Bluetooth menu, the real Panel.qml on a made-up bar, with made-up
 // devices for BlueZ's and key presses and clicks (QtTest's) to its window:
@@ -111,6 +113,7 @@ ShellRoot {
   function rows() { return all(item => item.place !== undefined && item.title !== undefined) }
   function row(title) { return rows().find(one => one.title === title) || null }
   function titles() { return rows().map(one => one.title) }
+  function sections() { return all(item => item.reading !== undefined && item.title !== undefined).map(one => one.title) }
   function says(text) { return all(item => item.text === text).length > 0 }
   function header() { return all(item => item.note !== undefined && item.title !== undefined && item.glyph !== undefined)[0] }
   function tips() { return Array.from(panel.children).map(child => child.tip).filter(tip => tip !== undefined) }
@@ -164,7 +167,7 @@ ShellRoot {
     camera.running = true
   }
 
-  property var steps: [none, opens, stays, refused, connects, forgets, closes, off, blocked]
+  property var steps: [none, finds, opens, stays, refused, connects, forgets, names, closes, off, blocked, light, large]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -178,6 +181,8 @@ ShellRoot {
   })
 
   function none() {
+    const around = Array.from({ length: 20 }, (_, i) => ({ address: "AA:BB:CC:00:01:" + (10 + i), name: "Device " + (37 * i % 20) }))
+    check("new devices stand in the order they were found", Model.rows(around).map(one => one.title), around.map(one => one.name))
     check("with no adapter it is not on the bar", panel.visible, false)
     panel.open()
     when(() => says("This computer has no Bluetooth."), "its menu, opened all the same, says why", () => {
@@ -189,16 +194,37 @@ ShellRoot {
     })
   }
 
+  // With the pointer on the menu already, as a scan takes a while.
+  function finds() {
+    const all = stack.devices
+    stack.devices = { values: [mouse] }
+    panel.open()
+    input.parent = card.contentItem
+    when(() => row("MX Master 3") !== null, "a device paired before is there at once", () => {
+      input.mouseMove(row("MX Master 3"), 100, 10)
+      input.mouseMove(row("MX Master 3"), 104, 10)
+      stack.devices = { values: [mouse, keyboard] }
+      when(() => row("Keyboard K380") !== null, "a new one is found", () => {
+        check("and is not among those paired", sections(), ["PAIRED", "AVAILABLE"])
+        away()
+        panel.close()
+        stack.devices = all
+        go()
+      })
+    })
+  }
+
   readonly property var first: ["WH-1000XM5", "Kitchen speaker", "MX Master 3", "Keyboard K380"]
 
   function opens() {
     panel.open()
-    input.parent = card.contentItem
-    when(() => titles().length > 0, "the rows are there", () => {
+    when(() => titles().length === first.length, "the rows are there", () => {
       check("those connected, those paired, those around; none without a name", titles(), first)
       check("headphones say their battery and how their sound is sent", row("WH-1000XM5").status, "80% · LDAC")
       check("the header counts, the bar names", [header().note, tips()], ["1 connected", ["WH-1000XM5 80%"]])
       check("a scan runs", radio.discovering, true)
+      const begins = words => all(item => item.text === words)[0].mapToItem(null, 0, 0).x
+      check("the header's words begin where the rows' do", begins("Bluetooth"), begins("WH-1000XM5"))
       picture("open", go)
     })
   }
@@ -225,7 +251,13 @@ ShellRoot {
     when(() => row("Keyboard K380").failed, "one that refuses says so", () => {
       check("and what to do", [row("Keyboard K380").status, row("Keyboard K380").detail], ["Could not pair", "Put it in pairing mode and try again."])
       check("its pairing was asked for", called("nova-bluetooth-device --quiet pair AA:BB:CC:00:00:04"), true)
-      picture("refused", go)
+      picture("refused", () => {
+        choose(late.deviceName)
+        when(() => row(late.deviceName).failed, "one that pairs and does not connect says so", () => {
+          check("and not that it did not pair", [row(late.deviceName).status, row(late.deviceName).detail], ["Could not connect", "It is paired: try again once it is on and near."])
+          go()
+        })
+      })
     })
   }
 
@@ -254,11 +286,29 @@ ShellRoot {
     })
   }
 
+  function names() {
+    headphones.name = "Ana's headphones"
+    unnamed.paired = true
+    stack.devices = { values: stack.devices.values.concat([unnamed]) }
+    late.deviceName = "A phone\njust switched on"
+    when(() => row("Ana's headphones") !== null, "a device the user named has that name", () => {
+      check("one that is paired is there without a name", row("AA-BB-CC-00-00-05") !== null, true)
+      check("a name is on one line", row("A phone just switched on") !== null, true)
+      go()
+    })
+  }
+
   function closes() {
     when(() => radio.discovering, "the scan runs", () => {
       input.keyClick(Qt.Key_Escape)
       check("Escape closes the menu", panel.opened, false)
-      when(() => !radio.discovering, "and the scan ends", go)
+      when(() => !radio.discovering, "and the scan ends", () => {
+        radio.discovering = true
+        waiter.stays(() => radio.discovering, "one that Settings starts then is let be", () => {
+          radio.discovering = false
+          go()
+        })
+      })
     })
   }
 
@@ -273,6 +323,36 @@ ShellRoot {
         when(() => called("nova-bluetooth-power on"), "as asked", go)
       })
     })
+  }
+
+  FileView {
+    id: latte
+    path: Quickshell.env("TEST_PLUGINS") + "/../../themes/catppuccin-latte/colors.toml"
+    blockLoading: true
+  }
+
+  // With all there is to say: a battery, a failure, a long name.
+  function looks(name, then) {
+    events.setText("idx 0 type 2 op 0 soft 0 hard 0\n")
+    radio.enabled = true
+    late.deviceName = "A phone with a very long name of its owner's"
+    panel.close()
+    panel.open()
+    when(() => row("Keyboard K380") !== null && switches().length === 1, "the rows are there, " + name, () => {
+      card.reveal(row("Keyboard K380"))
+      choose("Keyboard K380")
+      when(() => row("Keyboard K380").failed, "one fails, " + name, () => picture(name, then))
+    })
+  }
+
+  function light() {
+    Commons.Color.loadColors(latte.text())
+    looks("light", go)
+  }
+
+  function large() {
+    Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": "24" })
+    looks("large", go)
   }
 
   function blocked() {

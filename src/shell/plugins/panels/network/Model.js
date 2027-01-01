@@ -5,9 +5,10 @@
 // A network's bars, and what a failed join reads as, are Commons/Wifi.js's,
 // which Settings' Wi-Fi page shares.
 
-// A page NetworkManager itself fetches to tell a network that wants a
-// sign-in, which such a network answers with its own.
-var PORTAL_PAGE = "http://ping.archlinux.org/nm-check.txt"
+// A page for a network that wants a sign-in to answer with its own, which it
+// can only without https. Not the one NetworkManager asks for: browsers open
+// every address of archlinux.org's by https alone, and would show an error.
+var PORTAL_PAGE = "http://networkcheck.kde.org/"
 
 // ---- The link
 
@@ -38,7 +39,7 @@ function note(link) {
 
 // What the menu says where it has no networks to show; "" where it has.
 function emptyText(link, networks) {
-  if (!link.service) return "NetworkManager is not running. Start it with: sudo systemctl enable --now NetworkManager"
+  if (!link.service) return "NetworkManager is not running. Start it, then log in again: sudo systemctl enable --now NetworkManager"
   if (link.blocked) return "Wi-Fi is turned off by a switch or a key on this computer."
   if (!link.radio) return link.port ? "" : "This computer has no network device."
   if (!link.on) return "Turn on Wi-Fi to see the networks around you."
@@ -82,11 +83,13 @@ var TIMED_OUT = 3
 var UNCONFIRMED = 10
 var REFUSED = 11
 var IWD = 12
+var UNSEEN = 13
 var LOST = 14
 
 function scriptFailure(code, reasons) {
   if (code === UNCONFIRMED) return "Not confirmed"
   if (code === IWD) return "Cannot join"
+  if (code === UNSEEN) return "Not let in"
   if (code === TIMED_OUT) return Wifi.TIMED_OUT.connect
   return Wifi.failureText(code === REFUSED ? reasons.WifiAuthTimeout : code === LOST ? reasons.WifiNetworkLost : undefined, true, reasons)
 }
@@ -98,11 +101,13 @@ function scriptNote(code, saved) {
     return "This could be someone posing as the network. If your school or office changed its server, forget the network and join again."
   }
   if (code === UNCONFIRMED) return "This could be someone posing as the network, or its server has another domain. Your school or office knows which."
+  if (code === UNSEEN) return "The network said no before it asked for the password. Check the username; if it is right, your school or office knows how else to join."
   if (code === IWD) return "Wi-Fi here runs on iwd, which joins this network only with the settings file your school or office gives."
   return ""
 }
 
 var DOMAIN_NOTE = "To check that the network is the real one, its server's domain is needed. Your school or office knows it."
+var NO_DOMAIN_NOTE = "A server's domain has a dot in it, such as school.edu. Your school or office knows it."
 var UNCHECKED_NOTE = "Without the check, someone posing as the network could get your password."
 
 // <text> as the domain a server's certificate is checked against; "" for
@@ -143,6 +148,12 @@ function missingSecret(said) {
   return found ? found[1] : ""
 }
 
+// And in words, for its field: "Certificate password" for an OpenVPN key's.
+function secretName(wanted) {
+  const words = String(wanted || "").split(".").pop().replace(/[-_]/g, " ").replace(/^http /, "").replace(/\bcert\b/, "certificate").replace(/\bpass\b/, "password") || "password"
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 // Why nmcli could not turn a VPN on, as a sentence: after its error comes a
 // hint about the journal.
 function trouble(said) {
@@ -166,13 +177,16 @@ function secretFile(secrets) {
 // looks around, and pushes nothing else.
 function entries(networks, vpns, joinable) {
   const known = networks.filter(row => row.group === KNOWN)
-  const others = networks.filter(row => row.group !== KNOWN)
+  const others = networks.filter(row => row.group !== KNOWN && (joinable || row.key !== HIDDEN.key))
   const heading = known.length > 0 ? "OTHER NETWORKS" : "NETWORKS"
   return [].concat(
     known.map(row => ({ key: "wifi:" + row.key, group: KNOWN })),
     vpns.map(vpn => ({ key: "vpn:" + vpn.uuid, group: "VPN" })),
-    others.map(row => ({ key: "wifi:" + row.key, group: heading })),
-    joinable ? [{ key: "other", group: heading }] : [])
+    others.map(row => ({ key: row.key === HIDDEN.key ? "other" : "wifi:" + row.key, group: heading })))
 }
 
 var KNOWN = "KNOWN NETWORKS"
+// The networks' sections, and the row for one that hides its name, which has
+// its place among them: a network found while it is pointed at goes under it.
+var SECTIONS = [KNOWN, ""]
+var HIDDEN = { key: "", group: "" }

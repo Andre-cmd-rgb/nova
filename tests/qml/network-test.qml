@@ -33,6 +33,9 @@ ShellRoot {
       [/switch or a key/.test(Model.emptyText(link({ blocked: true, on: false }), 0)), /NetworkManager is not running/.test(Model.emptyText(link({ service: false }), 0))], [true, true])
     check("with networks to list, no more words", Model.emptyText(link({}), 3), "")
 
+    // By https alone, as a browser has it for these, no network can answer.
+    check("the sign-in page is one a browser opens without https", /^http:\/\/(?!.*(archlinux|gnome)\.org)/.test(Model.PORTAL_PAGE), true)
+
     // Signal.
     check("bars at an edge stay as they are", [Model.steady(39, 41), Model.steady(39, 47), Model.steady(61, 59), Model.steady(61, 54)], [39, 47, 61, 54])
     check("a signal seen first, or gone, is taken at once", [Model.steady(undefined, 41), Model.steady(-1, 20), Model.steady(80, -1)], [41, 20, -1])
@@ -45,9 +48,9 @@ ShellRoot {
     check("a password just typed and not taken is wrong", [1, 4, 2, 3, 5].map(reason => Model.failure(reason, true, true, reasons)),
       ["Wrong password", "Wrong password", "Check the password", "Check the password", "Network lost"])
     check("one saved that is not there is asked for", Model.failure(1, true, false, reasons), "Password needed")
-    check("the join scripts' ends", [3, 10, 11, 12, 14, 1].map(code => Model.scriptFailure(code, reasons)),
-      ["Timed out connecting", "Not confirmed", "Wrong password", "Cannot join", "Network lost", "Failed to connect"])
-    check("a note where there is more to say", [3, 10, 11, 12, 14, 1].map(code => Model.scriptNote(code, false) !== ""), [false, true, false, true, false, false])
+    check("the join scripts' ends", [3, 10, 11, 12, 13, 14, 1].map(code => Model.scriptFailure(code, reasons)),
+      ["Timed out connecting", "Not confirmed", "Wrong password", "Cannot join", "Not let in", "Network lost", "Failed to connect"])
+    check("a note where there is more to say", [3, 10, 11, 12, 13, 14, 1].map(code => Model.scriptNote(code, false) !== ""), [false, true, false, true, true, false, false])
 
     // The server of a school's network.
     check("a domain", ["Radius.Uni.it.", "uni", "10.0.0.1", "-uni.it", "uni..it", "", null].map(Model.domainName), ["radius.uni.it", "", "", "", "", "", ""])
@@ -58,23 +61,25 @@ ShellRoot {
     check("the VPNs among the profiles, by name", Model.vpns("a:802-11-wireless:yes:Home\nb:wireguard:no:Work: Rome\nc:vpn:yes:Office\n:wireguard:no:x\n"),
       [{ uuid: "c", name: "Office", active: true }, { uuid: "b", name: "Work: Rome", active: false }])
     check("the secret nmcli misses", [Model.missingSecret("Warning: password for 'vpn.secrets.password' not given in 'passwd-file' and nmcli cannot ask without '--ask' option."), Model.missingSecret("Error: no")], ["vpn.secrets.password", ""])
+    check("and what it is called", ["vpn.secrets.password", "vpn.secrets.cert-pass", "vpn.secrets.http-proxy-password", ""].map(Model.secretName), ["Password", "Certificate password", "Proxy password", "Password"])
     check("why a VPN does not connect, without nmcli's hint", [Model.trouble("Error: Connection activation failed: The connection attempt timed out\nHint: use 'journalctl -xe NM_CONNECTION=u' to get more details."), Model.trouble("")], ["The connection attempt timed out.", ""])
     check("a secret as nmcli's file has it", Model.secretFile({ "vpn.secrets.password": "aé 9" }), "vpn.secrets.password:a\\303\\251\\0409\n")
 
     // The rows.
-    const networks = [{ key: "Home", group: Model.KNOWN }, { key: "Cafe", group: "" }]
+    const networks = [{ key: "Home", group: Model.KNOWN }, { key: "Cafe", group: "" }, Model.HIDDEN]
     const names = entries => entries.map(one => one.key)
     const shown = Model.entries(networks, [{ uuid: "v" }], true)
     check("what is the user's first, the changing part last", names(shown), ["wifi:Home", "vpn:v", "wifi:Cafe", "other"])
     check("a section for each part", Rows.groups(shown).map(group => [group, Rows.keys(shown, group)]),
       [["KNOWN NETWORKS", ["wifi:Home"]], ["VPN", ["vpn:v"]], ["OTHER NETWORKS", ["wifi:Cafe", "other"]]])
-    check("with Wi-Fi off, the VPNs alone", names(Model.entries([], [{ uuid: "v" }], false)), ["vpn:v"])
+    check("with Wi-Fi off, the VPNs alone", names(Model.entries([Model.HIDDEN], [{ uuid: "v" }], false)), ["vpn:v"])
 
     const before = [{ key: "a", group: "K" }, { key: "b", group: "" }]
     const now = [{ key: "c", group: "K", more: 1 }, { key: "b", group: "" }]
-    check("a list no one is at is in the best order", Rows.arrange(before, now, false), [{ key: "c", group: "K" }, { key: "b", group: "" }])
-    check("held, each row stays, and a new one goes last", Rows.arrange(before, now, true), [{ key: "a", group: "K" }, { key: "b", group: "" }, { key: "c", group: "" }])
-    check("held with nothing in it, it fills", Rows.arrange([], now, true).length, 2)
+    check("a list no one is at is in the best order", Rows.arrange(before, now, false, ["K", ""]), [{ key: "c", group: "K" }, { key: "b", group: "" }])
+    check("held, each row stays, and a new one goes last", Rows.arrange(before, now, true, ["K", ""]), [{ key: "a", group: "K" }, { key: "b", group: "" }, { key: "c", group: "" }])
+    check("in the section it belongs to, where that is further down", Rows.arrange(before.slice(0, 1), now, true, ["K", ""]), [{ key: "a", group: "K" }, { key: "c", group: "K" }, { key: "b", group: "" }])
+    check("held with nothing in it, it fills", Rows.arrange([], now, true, ["K", ""]).length, 2)
 
     console.log("DONE")
     Qt.quit()

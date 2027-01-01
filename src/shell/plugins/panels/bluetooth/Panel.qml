@@ -68,7 +68,7 @@ Ui.Panel {
   onHeldChanged: if (!held) Qt.callLater(arrange)
 
   function arrange() {
-    if (opened) places = Rows.arrange(places, rows, held && live)
+    if (opened) places = Rows.arrange(places, rows, held && live, Model.GROUPS)
     else if (!live) places = []
   }
 
@@ -117,14 +117,14 @@ Ui.Panel {
   }
 
   // nova-bluetooth-device's two lines on what went wrong, or none for a
-  // pairing the user turned down.
+  // pairing the user turned down. One that paired may not connect after it.
   function ended(address, verb, code, said) {
     const left = Object.assign({}, doing)
     delete left[address]
     doing = left
     if (code === 0 && (verb === "pair" || verb === "connect")) sounded.wait(address)
     if (code === 0 || said.length < 2) return
-    if (opened) failure = { address: address, why: verb === "pair" ? "Could not pair" : "Could not connect", detail: said[1] }
+    if (opened) failure = { address: address, why: said[0].startsWith("Could not pair") ? "Could not pair" : "Could not connect", detail: said[1] }
     else Quickshell.execDetached(["nova-notification-send", "-u", "normal", "-g", "󰂯", "--", said[0], said[1]])
   }
 
@@ -185,6 +185,9 @@ Ui.Panel {
   // Quickshell drops a stop sent before the start has been answered.
   property bool scans: false
   readonly property bool scanning: !!adapter && adapter.discovering === true
+  // Over: the next one, with the menu shut, is somebody else's.
+  onScanningChanged: if (!scanning && !opened) scans = false
+  onLiveChanged: if (!live) scans = false
 
   Timer {
     interval: 1000

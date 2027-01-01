@@ -31,10 +31,13 @@ Ui.Panel {
 
   readonly property var devices: networking.devices ? networking.devices.values : []
   readonly property var port: Model.deviceOf(devices, DeviceType.Wired)
+  // Quickshell looks for NetworkManager once, as the shell starts, and of one
+  // that stops later only the devices go.
+  readonly property bool managed: networking.backend === NetworkBackendType.NetworkManager
   // The link, for Model.js. A cable that is in wins over Wi-Fi: the default
   // route takes it.
   readonly property var link: ({
-    service: networking.backend === NetworkBackendType.NetworkManager,
+    service: managed && !(vpn.nobody && devices.length === 0),
     radio: !!wifi.radio,
     port: !!port,
     wired: !!port && port.connected,
@@ -54,11 +57,13 @@ Ui.Panel {
     id: wifi
     networking: network.networking
     looking: network.opened
+    elsewhere: vpn.asking !== ""
   }
 
   Vpn {
     id: vpn
-    looking: network.opened && network.link.service
+    looking: network.opened && network.managed
+    elsewhere: wifi.asking !== null
   }
 
   // NetworkManager looks for a sign-in page only now and then: it is asked
@@ -100,7 +105,7 @@ Ui.Panel {
   function describeNetwork(ssid) {
     const row = wifi.rows.get(ssid)
     if (!row) return ({})
-    const job = wifi.doing && wifi.doing.ssid === ssid ? wifi.doing : null
+    const job = wifi.doing && wifi.doing.ssid === ssid ? wifi.doing : wifi.joining === ssid ? { verb: "connect" } : null
     const failure = wifi.failure && wifi.failure.ssid === ssid ? wifi.failure : null
     const portal = row.connected && link.portal
     return {
@@ -120,13 +125,16 @@ Ui.Panel {
     const failure = vpn.failure && vpn.failure.uuid === uuid ? vpn.failure : null
     return {
       icon: "󰖂", title: one.name, current: one.active, open: vpn.asking === uuid, busy: busy, failed: !busy && !!failure,
-      status: busy ? (one.active ? Wifi.UNDERWAY.disconnect : Wifi.UNDERWAY.connect) : failure ? failure.why : one.active ? "Connected" : "",
+      status: busy ? (one.active ? Wifi.UNDERWAY.disconnect : Wifi.UNDERWAY.connect) : vpn.waiting === uuid ? "Waiting…" : failure ? failure.why : one.active ? "Connected" : "",
       detail: failure && !busy ? failure.detail : "",
       hint: busy || vpn.asking === uuid ? "" : one.active ? "Disconnect" : "Connect"
     }
   }
 
   function press(key) {
+    // A click on another row puts a prompt away, and lets what it began go on.
+    if (key.startsWith("vpn:")) wifi.asking = null
+    else if (key !== "switch") vpn.putAway()
     if (key === "switch") toggleNetwork()
     else if (key === "other") wifi.asking === "" ? wifi.putAway() : wifi.ask("")
     else if (key.startsWith("vpn:")) vpn.toggle(key.slice(4))
@@ -144,7 +152,7 @@ Ui.Panel {
   }
 
   function putAway() {
-    if (vpn.asking !== "") vpn.putAway()
+    if (vpn.asking !== "") vpn.giveUp()
     if (wifi.asking !== null) wifi.putAway()
   }
 
@@ -165,7 +173,7 @@ Ui.Panel {
     anchors.fill: parent
     bar: network.bar
     glyph: network.glyph
-    tip: network.link.wired ? "Ethernet" : wifi.joined ? wifi.joined.name || "Wi-Fi" : Model.title(network.link) + ": " + Model.note(network.link).toLowerCase()
+    tip: network.link.wired ? "Ethernet" : wifi.joined ? Rows.line(wifi.joined.name) || "Wi-Fi" : Model.title(network.link) + ": " + Model.note(network.link).toLowerCase()
     onClicked: network.toggle()
   }
 
@@ -210,7 +218,7 @@ Ui.Panel {
       width: parent.width
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
-      text: Model.emptyText(network.link, wifi.places.length)
+      text: Model.emptyText(network.link, wifi.rows.size)
       color: Commons.Color.quieter(network.ink, Commons.Color.popups.background, 0.71)
       font { family: Style.font.family; pixelSize: Style.font.bodySmall }
     }
@@ -254,9 +262,9 @@ Ui.Panel {
               JoinForm {
                 id: form
                 readonly property string ssid: row.modelData.slice(5)
-                kind: row.modelData === "other" ? "hidden" : wifi.enterprise(ssid) ? "enterprise" : "password"
+                kind: row.modelData === "other" ? "hidden" : wifi.asksIdentity ? "enterprise" : "password"
                 identity: kind === "enterprise" ? wifi.identityOf(ssid) : ""
-                busy: row.shown.busy === true
+                busy: !!wifi.doing && wifi.doing.ssid === ssid
                 asksDomain: wifi.asksDomain
                 note: wifi.note
                 offersUnchecked: wifi.offersUnchecked
@@ -279,6 +287,7 @@ Ui.Panel {
               JoinForm {
                 id: answer
                 verb: "Connect"
+                secret: Model.secretName(vpn.wanted)
                 busy: row.shown.busy === true
                 indent: row.indent
                 onDismissed: network.putAway()
