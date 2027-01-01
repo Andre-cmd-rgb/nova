@@ -107,6 +107,12 @@ live_two() {
   grep -qxF 'nova.displays.main("desc:Dell Inc. DELL U2724D 7XQ1234")' "$rules"
   run cmd_list --json
   [ "$(jq -c '[.displays[].main]' <<<"$output")" = '[false,true]' ]
+  # Never with a mode that waits to be kept, which the display may not show.
+  rm "$saved"
+  cmd_set DP-2 mode 2560x1440@120.00
+  run cmd_set DP-2 main
+  [ "$status" -ne 0 ]
+  [ ! -e "$saved" ]
 }
 
 @test "arrange: every display where it is put, from 0,0, and refused where one is missing or covers another" {

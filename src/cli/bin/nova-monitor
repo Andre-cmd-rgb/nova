@@ -293,7 +293,9 @@ cmd_set() {
       entry=$(jq -c --argjson vrr "$value" '.vrr = $vrr' <<<"$entry")
       ;;
     main)
-      # Nothing to go back from, so it is kept at once.
+      # Nothing to go back from, so it is kept at once; not with a change that
+      # may yet go back.
+      [[ ! -f $PENDING ]] || die "a change waits to be kept: nova monitor keep, or nova monitor revert"
       candidate=$([[ -f $SAVED ]] && jq -c . "$SAVED" 2>/dev/null || echo '{}')
       save "$(jq -c --arg key "$key" --argjson entry "$entry" 'map_values(del(.main)) | .[$key] = ((.[$key] // $entry) + {main: true})' <<<"$candidate")"
       hyprctl eval "$(jq -nr --arg key "$key" "$JQ_LIB"' "nova.displays.main(\($key | lua))"')" >/dev/null ||
