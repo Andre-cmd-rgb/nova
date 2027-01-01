@@ -20,6 +20,7 @@ tools/qml-smoke
 tools/shell-smoke
 tests/unit/cli/restart-shell.bats
 tests/unit/cli/launch-shell.bats
+tests/unit/cli/shell-config.bats
 tests/unit/cli/shell-ipc.bats
 tests/unit/cli/sandboxed.bats
 tests/unit/shell/alloc.bats
