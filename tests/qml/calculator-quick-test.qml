@@ -107,6 +107,14 @@ ShellRoot {
     "3 dollars * 4": /^\$12\.00$/, "1 btc in usd": /^\$\d+\.\d\d$/, "1 eur in yen": /^¥\d+$/, "1 eur in btc": /^₿0\.0000\d+$/, "5 usd - 8 usd": /^−\$3\.00$/
   })
 
+  // Sums as they are typed, and the answer everybody expects: a percent of
+  // what it is added to, commas, brackets not closed, a power of a power.
+  readonly property var expected: ({
+    "50+10%": "55", "100-10%": "90", "200*15%": "30", "15% of 80": "12", "50%": "0.5", "3,5+1": "4.5", "1.234,5+1": "1235.5",
+    "1,234.5+1": "1235.5", "gcd(100,250)": "50", "2^3^2": "512", "-3^2": "−9", "(2+3)*(4+1": "25", "sqrt(16": "4", "7 mod 4": "3",
+    "1/3": "0.3333333333", "0.1+0.2": "0.3", "1 m + 1 cm": "1.01 m", "2 x 3": "6", "10!": "3628800", "1e3+1": "1001", "1/0": "", "3 apples + 2": ""
+  })
+
   // Runs <sums>, each in a qalc of its own as Calculator.command words it
   // with <settings>, four at a time, each into a file of its own; <then>
   // gets what each printed, in their order.
@@ -224,7 +232,16 @@ ShellRoot {
       const found = Calculator.answer(printed[i] || "", Calculator.qalcForm(Calculator.written(sum)))
       return found === null || !money[sum].test(found.label)
     })
+    oneShot.ask(Object.keys(expected).map(sum => Calculator.qalcForm(Calculator.written(sum))), ["angle deg"], everyday)
     check(wrong.length === 0, "money is worked out to the cent, its sign before it (" + wrong.map(sum => sum + " → " + printed[Object.keys(money).indexOf(sum)]).join("; ") + ")")
+  }
+
+  function everyday(printed) {
+    const wrong = Object.keys(expected).map((sum, i) => {
+      const found = Calculator.answer(printed[i] || "", Calculator.qalcForm(Calculator.written(sum)))
+      return [sum, found ? found.label : "", printed[i]]
+    }).filter(([sum, label]) => label !== expected[sum])
+    check(wrong.length === 0, "sums as they are typed come out as expected (" + wrong.map(w => w.join(" → ")).join("; ") + ")")
     shell.running = true
   }
 

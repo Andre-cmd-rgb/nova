@@ -82,6 +82,14 @@ ShellRoot {
 
     const tidied = ["2*(3+4)", "10 / 4", "60 mph in km/h", "-5 - 2", "x-ray", "1,234.5 + 1", " 2+2 = ", "a\nb"].map(Keypad.tidy)
     check(tidied.join("|") === "2×(3+4)|10÷4|60 mph in km/h|−5 − 2|x-ray|1234.5 + 1|2+2|a b", "words from elsewhere as the keys write them (" + tidied.join("|") + ")")
+    const numbers = ["3,5+1", "1,234.5", "1.234,5", "1,234,567", "1.234.567", "0,125", "1,23", "12345,678", "1.5", "gcd(100,250)+1,5", "sin(3,5)", "(1,5+2)×3"]
+    const pointed = numbers.map(number => Calculator.pointed(number, false)).join("|")
+    check(pointed === "3.5+1|1234.5|1234.5|1234567|1234567|0.125|1.23|12345.678|1.5|gcd(100,250)+1.5|sin(3.5)|(1.5+2)×3"
+      && numbers.map(number => Calculator.pointed(number, true)).join("|") === pointed, "a number written with a comma or with points between its thousands reads as it is meant (" + pointed + ")")
+    check(Calculator.pointed("1,234+1", false) === "1234+1" && Calculator.pointed("1,234+1", true) === "1.234+1",
+      "one comma before three digits is the thousands', or the decimals' where the language writes them so")
+    check(Keypad.tidy("gcd(100,250)") === "gcd(100,250)" && Calculator.expression("3,5*2") === "3.5*2",
+      "the values of a function stay apart in a sum that comes from the menu (" + Keypad.tidy("gcd(100,250)") + ")")
     check(Keypad.pasted({ typed: "2×", previous: "", done: false }, "21").typed === "2×21" && Keypad.pasted(done, "3*3").typed === "3×3",
       "a paste goes after the sum, and after = in its place")
     const sum = { expression: "2×(3+4)", result: "14" }

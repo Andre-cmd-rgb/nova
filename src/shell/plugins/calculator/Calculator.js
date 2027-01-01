@@ -76,8 +76,31 @@ function written(text) {
   return String(text || "").trim().replace(/\s+/g, " ").replace(/\s*[=]+$/, "")
 }
 
+// <text> with its numbers as qalc reads them, a point before the decimals and
+// nothing between the thousands: 1,234.5 and 1.234,5 are 1234.5, and 3,5 is
+// 3.5. One comma before three digits (1,234) is what it is in the user's
+// language, decimals where <comma>. In a function's brackets (gcd(100,250))
+// commas part its values, and stay.
+function pointed(text, comma = Qt.locale().decimalPoint === ",") {
+  const calls = []
+  return String(text).replace(/[A-Za-z_]\w*\s*\(|[()]|\d[\d.,]*\d/g, part => {
+    if (part === ")") calls.pop()
+    else if (part.endsWith("(")) calls.push(part !== "(" && !/^(sin|cos|tan|ln|sqrt|abs|exp)\b/i.test(part))
+    else if (!calls.includes(true)) return pointedNumber(part, comma)
+    return part
+  })
+}
+
+function pointedNumber(number, comma) {
+  if (/^\d{1,3}(,\d{3}){2,}$/.test(number) || /^\d{1,3}(,\d{3})+\.\d+$/.test(number)) return number.replace(/,/g, "")
+  if (/^\d{1,3}(\.\d{3}){2,}$/.test(number) || /^\d{1,3}(\.\d{3})+,\d+$/.test(number)) return number.replace(/\./g, "").replace(",", ".")
+  if (!/^\d+,\d+$/.test(number)) return number
+  return number.replace(",", !comma && /^[1-9]\d{0,2},\d{3}$/.test(number) ? "" : ".")
+}
+
 // <text> (written) the way qalc should read it. qalc reads × ÷ − √ ∛ ² ³ ⁻¹
 // π and sin⁻¹ as they are; the rest is put its way:
+//   "3,5 + 1"        3.5 + 1 (pointed)
 //   "15% of 80"      15% × 80
 //   "2 x 3"          2 × 3
 //   "log(100)"       log10(100): a calculator's log, where qalc's own warns
@@ -86,7 +109,7 @@ function written(text) {
 //   "72 f in c"      72 °F to -°C: a letter of the three temperature scales
 //                    on both sides is that scale, not a farad and a coulomb
 function qalcForm(text) {
-  text = text.replace(/(\d\s*%) of /gi, "$1 × ").replace(/(\d) [x×] (?=[\d(.])/gi, "$1 × ").replace(/(^|[^a-z])log\(/gi, "$1log10(")
+  text = pointed(text).replace(/(\d\s*%) of /gi, "$1 × ").replace(/(\d) [x×] (?=[\d(.])/gi, "$1 × ").replace(/(^|[^a-z])log\(/gi, "$1log10(")
   const conversion = /^(.+) (?:in|to|into|as) ([^\d\s()+*\/^=!%,][^()+*=!%,]*)$/i.exec(text)
   if (!conversion) return text
   const [, amount, unit] = conversion
