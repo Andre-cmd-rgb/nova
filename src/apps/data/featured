@@ -1,7 +1,8 @@
 # The App Center's front page, chosen by hand: "key id", in the order shown,
 # the ID being the app's in Flathub's or Arch's app list. The key is
 # `spotlight`, the large cards at the top, three of them each day, which need
-# a good first screenshot; `popular`, the row below them; or a category's
+# a good first screenshot; `popular`, the row below them; `browser`, a row
+# only for whoever has no web browser; or a category's
 # (create, work, play, develop, internet, media, learn, utilities), whose few
 # come after them and first on its own page. An app the lists lack is left
 # out.
@@ -18,6 +19,11 @@ spotlight net.supertuxkart.SuperTuxKart
 spotlight org.darktable.Darktable
 spotlight org.telegram.desktop
 spotlight org.gimp.GIMP
+
+browser org.mozilla.firefox
+browser com.brave.Browser
+browser app.zen_browser.zen
+browser com.google.Chrome
 
 popular org.mozilla.firefox
 popular com.valvesoftware.Steam

@@ -5,8 +5,9 @@
 
 # "flatpak", Flathub's apps and whose they are, "runtimes" what they stand
 # on; "pacman", each package's version, "leaves" the ones nothing needs, and
-# "nova" the ones Nova does; "helper", the AUR helper there is; and
-# "missing", what the App Center has to be set up with.
+# "nova" the ones Nova does; "helper", the AUR helper there is; "browser",
+# whether a web link has an app to open it; and "missing", what the App
+# Center has to be set up with.
 
 set -euo pipefail
 
@@ -16,6 +17,9 @@ helper=''
 for name in paru yay; do
   if have "$name"; then helper=$name && break; fi
 done
+
+browser=true
+nova-cmd-default-browser >/dev/null 2>&1 || browser=false
 
 missing=''
 have flatpak || missing+=$'flatpak\n'
@@ -28,7 +32,7 @@ exec jq -nc \
   --rawfile packages <(pacman -Q 2>/dev/null) \
   --rawfile leaves <(pacman -Qqtt 2>/dev/null) \
   --rawfile nova <(LC_ALL=C pacman -Qi nova 2>/dev/null) \
-  --arg helper "$helper" --arg missing "$missing" '
+  --arg helper "$helper" --argjson browser "$browser" --arg missing "$missing" '
   def lines: split("\n") | map(select(. != ""));
   {
     flatpak: ($apps | lines | map(split("\t") | {app: .[0], scope: (.[1] // "system"), version: (.[2] // "")})),
@@ -38,5 +42,6 @@ exec jq -nc \
     nova: ($nova | [match("(?m)^Depends On +: (.*(\n .*)*)").captures[0].string // ""
       | splits("\\s+") | sub("[<>=].*"; "") | select(. != "" and . != "None")]),
     helper: $helper,
+    browser: $browser,
     missing: ($missing | lines)
   }'

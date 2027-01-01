@@ -11,6 +11,12 @@ PageScroll {
   readonly property int cards: Math.max(1, Math.min(4, Math.floor(inner / Style.space(210))))
   readonly property int day: Math.floor(Date.now() / 86400000)
   readonly property var spotlight: Model.spotlight(store.apps, day, cards)
+  // Browsers, where there is none; they stay when one is got, to be opened.
+  property bool browserless: false
+  readonly property var browsers: browserless ? Model.picks(store.apps, "browser") : []
+  readonly property bool browserMissing: store.installed !== null && !store.installed.browser
+  onBrowserMissingChanged: if (browserMissing) browserless = true
+  Component.onCompleted: browserless = browserMissing
 
   Shots {
     id: shots
@@ -59,8 +65,16 @@ PageScroll {
     width: parent.width
     store: page.store
     scroller: page
+    title: "Choose a web browser"
+    apps: page.browsers
+  }
+
+  Shelf {
+    width: parent.width
+    store: page.store
+    scroller: page
     title: "Popular"
-    apps: Model.picks(page.store.apps, "popular")
+    apps: Model.picks(page.store.apps, "popular").filter(app => page.browsers.indexOf(app) < 0)
   }
 
   Repeater {

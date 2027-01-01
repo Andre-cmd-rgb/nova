@@ -25,7 +25,7 @@ say() { mkdir -p "${jobs%/*}" && jq -nc --arg id "$1" --arg action "$2" --arg ki
   --argjson progress "$5" --arg text "$6" --arg error "$7" --argjson update "${8:-false}" \
   '{$id, $action, $kind, name: $id, $state, $progress, $text, $error, $update}' >>"$jobs"; }
 
-# id|name|summary|category|colour|sources|featured|popular|spotlight|keywords
+# id|name|summary|category|colour|sources|featured|popular|spotlight|keywords|browser
 apps='org.gimp.GIMP|GIMP|Create images and edit photographs|create|8d6e53|repo:gimp flathub:org.gimp.GIMP|1|4|3|photoshop paint
 org.inkscape.Inkscape|Inkscape|Draw freely with lines and shapes|create|3c4f76|flathub:org.inkscape.Inkscape|2|0|2|vector
 org.blender.Blender|Blender|Model, animate and render in three dimensions|create|e87d0d|repo:blender flathub:org.blender.Blender|3|6|0|3d
@@ -34,8 +34,8 @@ org.libreoffice.LibreOffice|LibreOffice|Write, calculate and present|work|18a303
 md.obsidian.Obsidian|Obsidian|Notes that link to each other, in plain files|work|7c3aed|flathub:md.obsidian.Obsidian|2|0|4|notes
 com.valvesoftware.Steam|Steam|Buy, install and play games|play|1b4f72|repo:steam flathub:com.valvesoftware.Steam|1|2|0|games
 net.supertuxkart.SuperTuxKart|SuperTuxKart|Race karts with Tux and friends|play|c0392b|repo:supertuxkart|2|0|0|racing
-org.mozilla.firefox|Firefox|Browse the web fast and in private|internet|e66000|repo:firefox flathub:org.mozilla.firefox|1|1|0|browser
-com.google.Chrome|Google Chrome|The browser built by Google|internet|4285f4|aur:google-chrome|0|0|0|browser
+org.mozilla.firefox|Firefox|Browse the web fast and in private|internet|e66000|repo:firefox flathub:org.mozilla.firefox|1|1|0|browser|1
+com.google.Chrome|Google Chrome|The browser built by Google|internet|4285f4|aur:google-chrome|0|0|0|browser|2
 org.videolan.VLC|VLC|Plays almost every film and song there is, from a disk, a drive or the network|media|f58220|repo:vlc flathub:org.videolan.VLC|1|5|0|video
 foot|Foot|A fast, small terminal|utilities|607d8b|repo:foot|0|0|0|terminal'
 
@@ -58,7 +58,7 @@ case $name in
           {id: .[0], name: .[1], summary: .[2], category: .[3], icon: "\($home)/icons/\(.[0]).svg", iconName: "",
            desktop: "\(.[0]).desktop", keywords: .[9], page: "\(.[0]).json", shot: "https://pictures.test/\(.[4])/900",
            sources: [.[5] | split(" ")[] | split(":") | {kind: .[0]} + (if .[0] == "flathub" then {app: .[1]} else {package: .[1]} end)],
-           featured: (.[6] | tonumber), popular: (.[7] | tonumber), spotlight: (.[8] | tonumber)}
+           featured: (.[6] | tonumber), popular: (.[7] | tonumber), spotlight: (.[8] | tonumber), browser: (.[10] // "0" | tonumber)}
           | .rank = (if .featured > 0 then 1000 else 40 end)]}' >"$HOME/list.new"
       jq -c '.apps[] | select(.id != "org.kde.krita") | . as $app | . + {
           developer: "The \(.name) team", license: "GPL-3.0-or-later AND LGPL-3.0-or-later", homepage: "https://\(.name | ascii_downcase).test/",

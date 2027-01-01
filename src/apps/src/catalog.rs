@@ -63,10 +63,12 @@ pub struct App {
     pub category: &'static str,
     pub sources: Vec<Source>,
     /// Its place on the front page, from 1: among its category's few, in the
-    /// Popular row, and among the large cards. An app can be in each.
+    /// Popular row, among the large cards, and in the row of browsers for
+    /// whoever has none. An app can be in each.
     pub featured: Option<usize>,
     pub popular: Option<usize>,
     pub spotlight: Option<usize>,
+    pub browser: Option<usize>,
     pub rank: u64,
 }
 
@@ -80,6 +82,7 @@ impl App {
             featured: None,
             popular: None,
             spotlight: None,
+            browser: None,
             rank: 0,
         }
     }
@@ -563,8 +566,9 @@ fn add_aur(shelf: &mut Shelf, known: &[Known]) {
     }
 }
 
-/// The large cards at the top of the front page, and the row below them.
+/// The large cards at the top of the front page, and the rows below them.
 pub const SPOTLIGHT: &str = "spotlight";
+pub const BROWSER: &str = "browser";
 pub const POPULAR: &str = "popular";
 
 fn place_featured(shelf: &mut Shelf, featured: &[(String, String)]) {
@@ -577,6 +581,7 @@ fn place_featured(shelf: &mut Shelf, featured: &[(String, String)]) {
         let place = match key.as_str() {
             SPOTLIGHT => &mut app.spotlight,
             POPULAR => &mut app.popular,
+            BROWSER => &mut app.browser,
             _ => &mut app.featured,
         };
         if place.is_some() {
@@ -723,6 +728,7 @@ fn write_brief(out: &mut String, app: &App) {
         ("featured", app.featured),
         (POPULAR, app.popular),
         (SPOTLIGHT, app.spotlight),
+        (BROWSER, app.browser),
     ] {
         if let Some(n) = place {
             o.num(key, n as u64);
@@ -928,7 +934,8 @@ mod tests {
             )]),
             featured: parse_featured(
                 "create org.gimp.GIMP # the best\ncreate nowhere\n\nplay org.example.Tiny\n\
-                 popular com.google.Chrome\npopular org.gimp.GIMP\nspotlight org.gimp.GIMP\n",
+                 popular com.google.Chrome\npopular org.gimp.GIMP\nspotlight org.gimp.GIMP\n\
+                 browser com.google.Chrome\n",
             ),
             ..Default::default()
         }
@@ -1053,7 +1060,8 @@ mod tests {
         let featured = parse_featured(include_str!("../data/featured"));
         for (key, id) in &featured {
             assert!(
-                [SPOTLIGHT, POPULAR].contains(&key.as_str()) || category_named(key).is_some(),
+                [SPOTLIGHT, POPULAR, BROWSER].contains(&key.as_str())
+                    || category_named(key).is_some(),
                 "{key} {id}"
             );
         }
@@ -1104,7 +1112,9 @@ mod tests {
             (gimp.featured, gimp.popular, gimp.spotlight),
             (Some(1), Some(2), Some(1))
         );
-        assert_eq!(app(&apps, "com.google.Chrome").category, "internet");
+        let chrome = app(&apps, "com.google.Chrome");
+        assert_eq!((chrome.category, chrome.browser), ("internet", Some(1)));
+        assert_eq!(chrome.featured, None, "no place on its category's page");
     }
 
     #[test]

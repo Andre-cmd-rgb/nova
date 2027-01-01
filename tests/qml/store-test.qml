@@ -30,7 +30,7 @@ ShellRoot {
       { id: "org.inkscape.Inkscape", name: "Inkscape", summary: "Vector graphics editor", category: "create", sources: [{ kind: "flathub", app: "org.inkscape.Inkscape" }], featured: 1, popular: 0, spotlight: 1, rank: 1020 },
       { id: "org.kde.krita", name: "Krita", summary: "Digital painting", category: "create", keywords: "paint", sources: [{ kind: "flathub", app: "org.kde.krita" }], spotlight: 3, rank: 40 },
       { id: "paint", name: "Paint", summary: "A program", category: "create", sources: [{ kind: "repo", package: "paint" }], rank: 25 },
-      { id: "com.google.Chrome", name: "Google Chrome", category: "internet", desktop: "google-chrome.desktop", sources: [aur], featured: 1, popular: 2, rank: 1060 },
+      { id: "com.google.Chrome", name: "Google Chrome", category: "internet", desktop: "google-chrome.desktop", sources: [aur], featured: 1, popular: 2, browser: 1, rank: 1060 },
       { id: "foot", name: "Foot", category: "utilities", sources: [{ kind: "repo", package: "foot" }], rank: 25 },
       { id: "libfoo", name: "Foo Viewer", category: "utilities", sources: [{ kind: "repo", package: "libfoo" }], rank: 25 }
     ] }))
@@ -44,6 +44,7 @@ ShellRoot {
     // ---- lists ----
     same(names(Model.inCategory(apps, "create")), "Inkscape,GIMP,Krita,Paint", "a kind: its chosen apps, then the rest")
     same(names(Model.picks(apps, "popular")), "GIMP,Google Chrome", "the best-known, of every kind")
+    same(names(Model.picks(apps, "browser")), "Google Chrome", "the browsers, for whoever has none")
     same([0, 1, 2, 3].map(day => names(Model.spotlight(apps, day, 2))), ["Inkscape,GIMP", "Krita,Inkscape", "GIMP,Krita", "Inkscape,GIMP"], "the large cards: others each day, each in its turn")
     same(names(Model.spotlight(apps, 5, 4)), "Krita,Inkscape,GIMP", "never one twice")
     same(names(Model.search(apps, "paint")), "GIMP,Paint,Krita", "a search: a known app with the word for a keyword before an unknown one named it")

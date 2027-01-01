@@ -33,13 +33,15 @@ stub() { # name body
     -Qi) printf "Name            : nova\nDepends On      : hyprland  foot>=1.0\n                  quickshell\nOptional Deps   : None\n" ;;
   esac'
   stub paru ''
+  stub nova-cmd-default-browser 'echo firefox.desktop'
   run nova-apps-installed
   [ "$status" -eq 0 ]
-  [ "$output" = '{"flatpak":[{"app":"org.gimp.GIMP","scope":"system","version":"3.2"},{"app":"org.x.Y","scope":"user","version":""}],"runtimes":["org.gnome.Platform/x86_64/51"],"pacman":{"foot":"1.2-1","krita":"5-1"},"leaves":["krita"],"nova":["hyprland","foot","quickshell"],"helper":"paru","missing":[]}' ]
-  # A flatpak without Flathub, and no list of Arch's apps.
+  [ "$output" = '{"flatpak":[{"app":"org.gimp.GIMP","scope":"system","version":"3.2"},{"app":"org.x.Y","scope":"user","version":""}],"runtimes":["org.gnome.Platform/x86_64/51"],"pacman":{"foot":"1.2-1","krita":"5-1"},"leaves":["krita"],"nova":["hyprland","foot","quickshell"],"helper":"paru","browser":true,"missing":[]}' ]
+  # A flatpak without Flathub, no list of Arch's apps, and no browser.
   stub flatpak ''
+  stub nova-cmd-default-browser 'exit 1'
   rm "$SCRATCH/swcatalog/xml/extra.xml.gz"
-  [ "$(nova-apps-installed | jq -c .missing)" = '["flathub","list"]' ]
+  [ "$(nova-apps-installed | jq -c '[.browser, .missing]')" = '[false,["flathub","list"]]' ]
 }
 
 @test "refresh: once a day, for whoever has Flathub" {

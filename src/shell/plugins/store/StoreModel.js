@@ -79,6 +79,7 @@ function readInstalled(text) {
     leaves: setOf(read.leaves),
     nova: setOf(read.nova),
     helper: read.helper || "",
+    browser: read.browser !== false,
     missing: read.missing || []
   }
 }
@@ -105,9 +106,10 @@ function readJobs(text, since) {
 
 // ---- lists ------------------------------------------------------------------
 
-// The front page's picks under a key: "spotlight", "popular", or a category.
+// The front page's picks under a key: "spotlight", "popular", "browser", or a
+// category.
 function picks(apps, key) {
-  var place = key === "spotlight" || key === "popular" ? key : "featured"
+  var place = ["spotlight", "popular", "browser"].indexOf(key) >= 0 ? key : "featured"
   return (apps || [])
     .filter(function (app) { return app[place] > 0 && (place !== "featured" || app.category === key) })
     .sort(function (a, b) { return a[place] - b[place] })

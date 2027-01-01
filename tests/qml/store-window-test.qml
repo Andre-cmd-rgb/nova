@@ -100,7 +100,7 @@ ShellRoot {
 
       ["a link opens its app's page; one of the AUR warns", () => store.shownId === "com.google.Chrome" && scene.says("Nobody checks it") && scene.button("Build…"), null],
       scene.picture("aur"),
-      ["", () => true, () => scene.sh("echo '{\"flatpak\":[],\"pacman\":{},\"helper\":\"\"}' >\"$HOME/installed.json\"")],
+      ["", () => true, () => scene.sh("echo '{\"flatpak\":[],\"pacman\":{},\"helper\":\"\",\"browser\":false}' >\"$HOME/installed.json\"")],
       ["", () => scene.ran, () => store.readInstalled()],
       ["without a helper, the way to one", () => scene.button("Install paru") && !scene.button("Build…"), () => scene.press("Install paru")],
       ["which can need the system's update first", () => scene.button("Software Update") && scene.called("nova-apps-job install paru paru repo paru"), () => store.open('{"app":"org.kde.krita"}')],
@@ -110,6 +110,13 @@ ShellRoot {
       scene.picture("create"),
 
       ["", () => true, () => store.open("{}")],
+      ["where there is no browser, some to choose from first", () => scene.says("Choose a web browser") && scene.listed().join().startsWith("Firefox,Google Chrome,Steam,"), null],
+      scene.picture("browser"),
+      ["", () => true, () => scene.sh("echo '{\"flatpak\":[],\"pacman\":{\"firefox\":\"145.0-1\"},\"browser\":true}' >\"$HOME/installed.json\"")],
+      ["", () => scene.ran, () => store.readInstalled()],
+      ["the one got stays there, to be opened", () => store.installed.browser && scene.says("Choose a web browser") && scene.button("Open"), () => store.choose("create")],
+      ["", () => store.page === "create" && !front(), () => store.choose("discover")],
+      ["and the next time there is nothing to choose", () => front() && scene.listed()[1] === "Steam" && !scene.says("Choose a web browser"), null],
       ["", () => front() && front().contentHeight > front().height + 300, () => {
         front().contentY = 300
         store.show(store.catalog.byId["org.gimp.GIMP"])
