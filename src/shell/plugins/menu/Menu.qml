@@ -13,14 +13,8 @@ Item {
 
   // Set by the shell once the plugin has loaded.
   property var shell: null
-  // The apps: the shell's, once it has this library for its own; else one here.
-  readonly property var apps: shell && shell.appLibrary && shell.appLibrary.apps ? shell.appLibrary : own.item
-
-  Loader {
-    id: own
-    active: !(plugin.shell && plugin.shell.appLibrary && plugin.shell.appLibrary.apps)
-    sourceComponent: MenuApps { shell: plugin.shell }
-  }
+  // The installed apps (MenuApps.qml).
+  readonly property var apps: shell ? shell.appLibrary : null
 
   // ------------------------------------------------------------------ state
 
