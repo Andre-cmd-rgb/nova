@@ -200,9 +200,9 @@ PanelWindow {
 
         Text {
           anchors.fill: parent
-          visible: shown.count === 0 && !window.menu.waiting
+          visible: shown.count === 0 && (!window.menu.waiting || window.menu.reading)
           textFormat: Text.PlainText
-          text: window.menu.typed ? "No matches for “" + window.menu.typed + "”" : "Nothing here yet"
+          text: window.menu.reading ? "Looking through your files…" : window.menu.typed ? "No matches for “" + window.menu.typed + "”" : "Nothing here yet"
           color: window.look.quiet
           font.family: window.look.font
           font.pixelSize: Style.font.title

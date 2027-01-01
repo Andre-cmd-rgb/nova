@@ -22,9 +22,23 @@ Item {
   signal updated()
 
   onOpenChanged: if (!open) {
-    find("")
+    search("")
     finder.running = false
-    calculate("")
+  }
+
+  // <text> is worked out where it is a sum; for anything else files are
+  // looked for too ("" for neither).
+  function search(text) {
+    query = text
+    calculate(text)
+    seek()
+  }
+
+  property string query: ""
+
+  // The files found last stay while it is seen whether this is a sum.
+  function seek() {
+    if (!calculating) find(isSum ? "" : query)
   }
 
   // ------------------------------------------------------------ the catalog
@@ -36,6 +50,10 @@ Item {
   readonly property var catalog: MenuModel.catalogOf(MenuModel.withPages(shipped || new Map(), pages), mine,
     MenuModel.appItems(apps ? apps.apps : []).concat(MenuModel.modeItems(PowerModes.names, PowerModes.active, PowerModes.name, PowerModes.icon)))
   onCatalogChanged: updated()
+  // Whether the apps are still to be read, as the shell starts. Said once
+  // what goes by it is known too, or the menu would wait on for apps read.
+  readonly property bool unread: !!apps && apps.unread === true
+  onUnreadChanged: Qt.callLater(updated)
 
   WatchedFile {
     path: Quickshell.env("NOVA_PATH") + "/default/menu.jsonc"
@@ -157,23 +175,31 @@ Item {
 
   // The files found last, for the search <found>, and the search asked now
   // (none under three letters). nova-app-library reads the home folder once
-  // something is asked, and ends with the menu.
+  // something is asked, and ends with the menu. Until it has read all of it,
+  // which a slow disk makes long (<reading>), <files> are those so far.
   property var files: []
   property string found: ""
   property string sought: ""
+  property bool reading: false
   readonly property bool seeking: sought !== "" && found !== sought
 
   function find(query) {
     const text = query.trim().replace(/\s+/g, " ")
     const next = text.length >= 3 ? text : ""
     if (next === sought) return
+    // Where nothing was found, nothing is for more letters.
+    const none = found !== "" && files.length === 0 && next.startsWith(found)
     sought = next
-    if (next) {
+    if (none) {
+      ask.stop()
+      found = next
+    } else if (next) {
       ask.restart()
     } else {
       ask.stop()
       files = []
       found = ""
+      reading = false
     }
   }
 
@@ -196,13 +222,16 @@ Item {
       onRead: line => {
         const answer = JSON.parse(line)
         if (answer.query !== source.sought) return
+        const same = !answer.done && source.reading && JSON.stringify(answer.files) === JSON.stringify(source.files)
         source.files = answer.files
-        source.found = answer.query
-        source.updated()
+        source.found = answer.done ? answer.query : ""
+        source.reading = !answer.done
+        if (!same) source.updated()
       }
     }
     onExited: {
       source.found = source.sought
+      source.reading = false
       source.updated()
     }
   }
@@ -217,6 +246,9 @@ Item {
   property var worked: ({})
   property var shown: null
   readonly property bool calculating: sum !== "" && !worked.hasOwnProperty(sum)
+  // One without an answer is a sum still being typed ("12 *"); but with a
+  // letter in it, it is none ("covid-19").
+  readonly property bool isSum: sum !== "" && !(worked[sum] === null && sum.toLowerCase() !== sum.toUpperCase())
 
   function calculate(query) {
     const next = Calculator.expression(query)
@@ -280,7 +312,10 @@ Item {
     onAnswered: (sum, answer) => {
       if (!source.sum || source.worked.hasOwnProperty(sum)) return
       source.keep(sum, answer || null)
-      if (sum === source.sum) source.shown = answer || null
+      if (sum === source.sum) {
+        source.shown = answer || null
+        source.seek()
+      }
       source.updated()
     }
   }

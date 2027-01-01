@@ -27,9 +27,11 @@ Item {
   property bool opened: false
   readonly property bool ready: source.ready
   // Something typed is still being looked for, and may be all there is.
-  readonly property bool waiting: source.calculating || source.seeking
-  // Return came before the answer to the sum typed: it is taken once there.
-  property bool answerAwaited: false
+  readonly property bool waiting: source.calculating || source.seeking || source.unread
+  readonly property bool reading: source.reading
+  // Return came too soon: "first" takes the first row once it is sure what
+  // that is, "answer" the answer to the sum typed.
+  property string awaited: ""
   property bool choosing: false
   property var chooser: ({ prompt: "", options: [], width: 0, maxHeight: 0 })
   // The menu shown, and those walked through to it, for Back.
@@ -50,7 +52,7 @@ Item {
 
   onOpenedChanged: if (!opened) {
     asking = null
-    answerAwaited = false
+    awaited = ""
     typed = ""
   }
 
@@ -115,7 +117,7 @@ Item {
       const finds = MenuModel.searchRows(source.catalog, here, typed, source.answers, source.memory)
       rows = here !== "root" ? finds : MenuModel.answerRows(source.answerFor(typed), typed)
         .concat(finds, MenuModel.fileRows(source.files, typed, Quickshell.env("HOME")))
-      if (here === "root" && rows.length === 0 && !waiting && !source.sum) rows = [MenuModel.storeRow(typed)]
+      if (here === "root" && rows.length === 0 && !waiting && !source.isSum) rows = [MenuModel.storeRow(typed)]
     }
     window.show(rows)
     const still = lit ? rows.findIndex(row => row.key === lit) : -1
@@ -133,10 +135,19 @@ Item {
       }
       if (!source.catalog.items.has(plugin.here)) plugin.here = "root"
       plugin.relist(true)
-      if (!plugin.answerAwaited || source.calculating) return
-      plugin.answerAwaited = false
-      if (plugin.rows.length > 0 && plugin.rows[0].kind === "answer") plugin.take(0)
+      plugin.takeAwaited()
     }
+  }
+
+  // What Return was pressed for, now that more is known. A file or an answer
+  // may still be another until all is; and it was not for the App Center.
+  function takeAwaited() {
+    const kind = rows.length > 0 ? rows[0].kind : ""
+    const late = kind === "" || kind === "file" || kind === "answer"
+    if (!awaited || (late && waiting)) return
+    const wanted = awaited === "answer" ? kind === "answer" : kind !== "" && rows[0].key !== "store-search"
+    awaited = ""
+    if (wanted) take(0)
   }
 
   // ------------------------------------------------------------ moving about
@@ -152,12 +163,10 @@ Item {
   // What is typed is now <text>.
   function filter(text, byPointer) {
     typed = text
-    answerAwaited = false
+    awaited = ""
     cursor = 0
     gate.rowsMoved(byPointer)
-    const everywhere = !choosing && here === "root"
-    source.calculate(everywhere ? typed : "")
-    source.find(everywhere && !source.sum ? typed : "")
+    source.search(!choosing && here === "root" ? typed : "")
     relist()
   }
 
@@ -180,12 +189,12 @@ Item {
   // Does what the row at <index> is for.
   function take(index, byPointer) {
     const row = rows[index]
-    if (asking || !row) return
-    if (row.kind === "choice") return close(row.item.pick)
-    if (row.kind === "answer" && source.calculating) {
-      answerAwaited = true
+    if (asking) return
+    if (!row || (row.kind === "answer" && source.calculating)) {
+      if (waiting && typed.trim()) awaited = row ? "answer" : "first"
       return
     }
+    if (row.kind === "choice") return close(row.item.pick)
     if (source.catalog.items.has(row.key)) source.learn(typed, row.key)
     if (row.kind === "menu") {
       window.pin()

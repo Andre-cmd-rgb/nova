@@ -41,6 +41,8 @@ ShellRoot {
   }
   function copies() { return lines(callsFile).filter(line => line.startsWith("wl-copy")) }
 
+  function answers() { return menu.rows.filter(row => row.kind === "answer").length }
+
   // Whether process <pid> runs: it is there, and not a zombie.
   function runs(pid) {
     procFile.path = "/proc/" + pid + "/stat"
@@ -178,7 +180,7 @@ ShellRoot {
       "and so is one worked out earlier in the same search")
     menu.filter("12*3x")
     when(() => !menu.waiting, () => {
-      check(menu.rows.length === 0, "a sum qalc cannot work out has no row, and leaves none of the last")
+      check(answers() === 0, "a sum qalc cannot work out has no row, and leaves none of the last")
       menu.filter("-5 - 2")
       when(() => menu.rows.length === 1, () => {
         check(menu.rows[0].label === "−7", "an answer below zero shows its minus")
@@ -255,7 +257,7 @@ ShellRoot {
     menu.filter("slow(1)")
     when(() => !menu.waiting, () => {
       const took = Date.now() - asked
-      check(menu.rows.length === 0 && took >= 450 && took < 2500 && !runs(before[before.length - 1]),
+      check(answers() === 0 && took >= 450 && took < 2500 && !runs(before[before.length - 1]),
         "a sum qalc takes too long at has no answer after half a second, and that qalc is ended (" + took + " ms)")
       menu.filter("log10(100)")
       when(() => menu.rows.length === 1 && !menu.waiting, () => {

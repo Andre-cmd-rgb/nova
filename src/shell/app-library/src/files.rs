@@ -3,17 +3,19 @@
 //! answers each search on stdin with the best few, and ends with the menu, as
 //! stdin does. It keeps nothing.
 //!
-//!     {"query":"<as asked>","files":[{"path":"<path>","folder":false},…]}
+//!     {"query":"<as asked>","files":[{"path":"<path>","folder":false},…],"done":true}
 //!
-//! The first answer waits for the whole folder to be read, but no longer than
-//! PATIENCE; one given before that is given again after it.
+//! An answer waits for the whole folder to be read, but no longer than
+//! PATIENCE. One given before that, of what is read so far, is not "done", and
+//! is given again every AGAIN and at the end: a slow disk, or one that no
+//! longer answers, holds nothing up.
 
 use std::cmp::Reverse;
 use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::io::{self, Write};
 use std::process::ExitCode;
-use std::sync::mpsc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -21,6 +23,7 @@ use crate::quote;
 use crate::walk::{self, Kind};
 
 const PATIENCE: Duration = Duration::from_millis(250);
+const AGAIN: Duration = Duration::from_secs(1);
 const DEPTH: usize = 12;
 const FILES: usize = 300_000;
 /// The files an answer has, and those whose dates are looked at for it.
@@ -72,29 +75,48 @@ pub fn serve(home: &str) -> ExitCode {
         let _ = tell.send(Event::End);
     });
 
-    let began = Instant::now();
-    let (mut files, mut query, mut read, mut due) = (Vec::new(), String::new(), false, false);
-    for event in heard {
+    let mut out = io::stdout().lock();
+    answers(&heard, start, &mut |answer| {
+        out.write_all(answer.as_bytes())
+            .and_then(|()| out.flush())
+            .is_ok()
+    });
+    ExitCode::SUCCESS
+}
+
+/// Answers the searches `heard`, among the files heard of meanwhile, until
+/// the last of them or until `tell` says no.
+fn answers(heard: &Receiver<Event>, start: usize, tell: &mut dyn FnMut(String) -> bool) {
+    let (mut files, mut query, mut read) = (Vec::new(), String::new(), false);
+    // When the search asked last is to be answered; None once it has been.
+    let mut due = None::<Instant>;
+    let patient = Instant::now() + PATIENCE;
+    loop {
+        let event = match due {
+            Some(at) => heard.recv_timeout(at.saturating_duration_since(Instant::now())),
+            None => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
         match event {
-            Event::Found(more) => files.extend(more),
-            Event::Read => (read, due) = (true, !query.is_empty()),
-            Event::Search(text) => (query, due) = (text, true),
-            Event::End => break,
-        }
-        if due && (read || began.elapsed() > PATIENCE) {
-            due = false;
-            let answer = answer(&query, &search(&files, &query, start));
-            let mut out = io::stdout().lock();
-            if out
-                .write_all(answer.as_bytes())
-                .and_then(|()| out.flush())
-                .is_err()
-            {
-                break;
+            Ok(Event::Found(more)) => files.extend(more),
+            Ok(Event::Read) => {
+                read = true;
+                due = due.map(|_| Instant::now());
             }
+            Ok(Event::Search(text)) => {
+                query = text;
+                let now = Instant::now();
+                due = Some(if read { now } else { now.max(patient) });
+            }
+            Ok(Event::End) | Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if due.is_some_and(|at| at <= Instant::now()) {
+            if !tell(answer(&query, &search(&files, &query, start), read)) {
+                return;
+            }
+            due = (!read).then(|| Instant::now() + AGAIN);
         }
     }
-    ExitCode::SUCCESS
 }
 
 /// The visible files and folders of `home`, the nearest first, a few thousand
@@ -218,26 +240,52 @@ fn fit(path: &str, at: usize, start: usize, query: &str, words: &[&str]) -> Opti
     }
 }
 
-/// `text` in lower case and without accents: "Perché" is found by "perche".
+/// `text` in lower case and without accents, as the menu compares its own
+/// rows (MenuModel.wordsOf): "Perché" is found by "perche", "Řízení" by
+/// "rizeni", "Έγγραφα" by "εγγραφα".
 fn fold(text: &str) -> String {
     text.chars()
         .flat_map(char::to_lowercase)
         // An accent of its own, as macOS writes names.
         .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
         .map(|c| match c {
-            'à'..='å' => 'a',
-            'ç' => 'c',
-            'è'..='ë' => 'e',
-            'ì'..='ï' => 'i',
-            'ñ' => 'n',
-            'ò'..='ö' => 'o',
-            'ù'..='ü' => 'u',
+            'à'..='å' | 'ā' | 'ă' | 'ą' | 'ǎ' | 'ạ'..='ặ' => 'a',
+            'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
+            'ď' => 'd',
+            'è'..='ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' | 'ẹ'..='ệ' => 'e',
+            'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
+            'ĥ' => 'h',
+            'ì'..='ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ỉ' | 'ị' => 'i',
+            'ĵ' => 'j',
+            'ķ' => 'k',
+            'ĺ' | 'ļ' | 'ľ' => 'l',
+            'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
+            'ò'..='ö' | 'ō' | 'ŏ' | 'ő' | 'ơ' | 'ọ'..='ợ' => 'o',
+            'ŕ' | 'ŗ' | 'ř' => 'r',
+            'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => 's',
+            'ţ' | 'ť' | 'ț' => 't',
+            'ù'..='ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' | 'ư' | 'ụ'..='ự' => 'u',
+            'ŵ' => 'w',
+            'ý' | 'ÿ' | 'ŷ' | 'ỳ'..='ỹ' => 'y',
+            'ź' | 'ż' | 'ž' => 'z',
+            'ά' => 'α',
+            'έ' => 'ε',
+            'ή' => 'η',
+            'ί' | 'ϊ' | 'ΐ' => 'ι',
+            'ό' => 'ο',
+            'ύ' | 'ϋ' | 'ΰ' => 'υ',
+            'ώ' => 'ω',
+            // The last letter of a word in capitals is no other letter.
+            'ς' => 'σ',
+            'й' => 'и',
+            'ё' => 'е',
+            'ї' => 'і',
             c => c,
         })
         .collect()
 }
 
-fn answer(query: &str, files: &[&File]) -> String {
+fn answer(query: &str, files: &[&File], done: bool) -> String {
     let mut out = String::from("{\"query\":");
     quote(&mut out, query);
     out.push_str(",\"files\":[");
@@ -250,7 +298,11 @@ fn answer(query: &str, files: &[&File]) -> String {
             ",\"folder\":false}"
         });
     }
-    out.push_str("]}\n");
+    out.push_str(if done {
+        "],\"done\":true}\n"
+    } else {
+        "],\"done\":false}\n"
+    });
     out
 }
 
@@ -321,6 +373,71 @@ mod tests {
         scratch.write("home/cafe\u{301}.txt", "");
         assert_eq!(found(&scratch, "perche"), ["Perché no.txt"]);
         assert_eq!(found(&scratch, "CAFÉ"), ["cafe\u{301}.txt"]);
+        for (name, typed) in [
+            ("Řízení žádostí.odt", "rizeni zadosti"),
+            ("Übergrößen İşler.txt", "isler"),
+            ("Đường phố.jpg", "phố"),
+            ("ΈΓΓΡΑΦΟΣ.pdf", "εγγραφος"),
+            ("Мой чёрный.txt", "мои черныи"),
+        ] {
+            scratch.write(&format!("home/{name}"), "");
+            assert_eq!(found(&scratch, typed), [name]);
+        }
+    }
+
+    /// What `answers` says to `events`, each sent after so many milliseconds.
+    fn told(events: Vec<(u64, Event)>) -> Vec<String> {
+        let (tell, heard) = mpsc::channel();
+        thread::spawn(move || {
+            for (after, event) in events {
+                thread::sleep(Duration::from_millis(after));
+                if tell.send(event).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut told = Vec::new();
+        answers(&heard, 2, &mut |answer| {
+            told.push(answer);
+            true
+        });
+        told
+    }
+
+    fn file(path: &str) -> File {
+        File {
+            path: path.to_owned(),
+            name: path.rfind('/').unwrap() + 1,
+            folder: false,
+        }
+    }
+
+    #[test]
+    fn a_disk_that_does_not_answer_holds_up_no_search() {
+        // Nothing more is ever read after the first file.
+        let told = told(vec![
+            (0, Event::Found(vec![file("/h/tax.pdf")])),
+            (0, Event::Search("tax".into())),
+            (PATIENCE.as_millis() as u64 + 400, Event::End),
+        ]);
+        assert_eq!(
+            told,
+            ["{\"query\":\"tax\",\"files\":[{\"path\":\"/h/tax.pdf\",\"folder\":false}],\"done\":false}\n"]
+        );
+    }
+
+    #[test]
+    fn an_answer_is_whole_once_the_home_folder_is_read() {
+        let told = told(vec![
+            (0, Event::Search("tax".into())),
+            (10, Event::Found(vec![file("/h/tax.pdf")])),
+            (0, Event::Read),
+            (100, Event::Search("none".into())),
+            (100, Event::End),
+        ]);
+        assert_eq!(told.len(), 2);
+        assert!(told[0].contains("/h/tax.pdf") && told[0].ends_with("\"done\":true}\n"));
+        assert_eq!(told[1], "{\"query\":\"none\",\"files\":[],\"done\":true}\n");
     }
 
     #[test]
