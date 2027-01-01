@@ -1,0 +1,100 @@
+import QtQuick
+import Quickshell
+import Quickshell.Services.Greetd
+import "plugins/greeter"
+
+// What a login on the login screen says when it is refused, and that no answer
+// of greetd's leaves the field stuck: with a stand-in for greetd, whose PAM
+// says what this test has it say.
+ShellRoot {
+  id: test
+
+  QtObject {
+    id: greetd
+    property int state: GreetdState.Inactive
+    property var told: []
+    signal authMessage(string message, bool error, bool responseRequired, bool echoResponse)
+    signal authFailure(string message)
+    signal error(string error)
+    signal readyToLaunch()
+    signal launched()
+    function createSession(user) {
+      state = GreetdState.Authenticating
+      told.push("create " + user)
+    }
+    function cancelSession() {
+      state = GreetdState.Inactive
+      told.push("cancel")
+    }
+    function respond(text) { told.push("answer " + text) }
+    function launch(command, environment, quit) { told.push("launch " + command.join(" ")) }
+  }
+
+  property int welcomes: 0
+
+  Login {
+    id: login
+    greetd: greetd
+    onWelcome: test.welcomes++
+  }
+
+  function check(ok, what) {
+    console.log((ok ? "ok   " : "FAIL ") + what)
+  }
+
+  function same(got, want, what) {
+    check(got === want, what + (got === want ? "" : ": got '" + got + "', want '" + want + "'"))
+  }
+
+  // Ada types <password>, and PAM asks for it.
+  function ask(password) {
+    greetd.told = []
+    login.enter("ada", password)
+    greetd.authMessage("Password: ", false, true, false)
+  }
+
+  function open() {
+    return !login.checking && greetd.state === GreetdState.Inactive && login.held === ""
+  }
+
+  Component.onCompleted: {
+    ask("wrong")
+    same(greetd.told.join(), "create ada,answer wrong", "the password is given when PAM asks")
+    same(login.held, "", "and is kept no longer")
+    check(login.checking, "a check is under way")
+    login.enter("ada", "again")
+    same(greetd.told.length, 2, "one login at a time")
+    greetd.authFailure("pam_authenticate: AUTH_ERR")
+    same(login.failure, "Wrong password", "a refusal is said in words")
+    check(open(), "and the field is free again")
+
+    login.enter("ada", "wrong")
+    greetd.authMessage("The account is locked due to 3 failed logins.", false, false, false)
+    greetd.authMessage("(10 minutes left to unlock)", false, false, false)
+    greetd.authMessage("Password: ", false, true, false)
+    greetd.authFailure("pam_authenticate: AUTH_ERR")
+    same(login.failure, "Locked, try again in 10 min", "an account locked for a while says for how long")
+    check(open(), "and the field is free again")
+
+    ask("right")
+    greetd.authMessage("One-time code: ", false, true, true)
+    same(login.failure, "Log in on a console (Ctrl+Alt+F2)", "a question the login screen cannot ask says where it can be answered")
+    check(open(), "and the field is free again")
+
+    ask("right")
+    greetd.error("the session could not be made")
+    same(login.failure, "Could not log in", "trouble of greetd's own is said")
+    check(open(), "and the field is free again")
+
+    ask("right")
+    same(login.failure, "", "a new try starts without the last one's failure")
+    greetd.state = GreetdState.ReadyToLaunch
+    greetd.readyToLaunch()
+    same(test.welcomes, 1, "the right password is in, once")
+    login.start(["desktop"], [])
+    same(greetd.told.join(), "create ada,answer right,launch desktop", "and the desktop starts")
+
+    console.log("DONE")
+    Qt.quit()
+  }
+}

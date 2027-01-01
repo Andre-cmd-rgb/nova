@@ -42,9 +42,19 @@ CursorSurface {
     radius: Style.cornerRadius
     color: "transparent"
 
-    RowIcon {
-      width: tile.side
+    Image {
+      id: face
+      anchors.fill: parent
+      // picture-paths: the person's picture, a copy made for the login screen
       source: Util.fileUrl(tile.person.face)
+      sourceSize.height: height * Screen.devicePixelRatio
+      fillMode: Image.PreserveAspectCrop
+      asynchronous: Util.loadsAsync(source)
+    }
+
+    InitialTile {
+      anchors.fill: parent
+      visible: face.status === Image.Null || face.status === Image.Error
       name: tile.person.name
     }
   }

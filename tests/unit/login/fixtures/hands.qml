@@ -53,6 +53,13 @@ ShellRoot {
     return null
   }
 
+  // What there is on the screen, for a failure to show.
+  function tree(item, indent) {
+    if (!item) return indent + "nothing"
+    return indent + item + (item.visible ? "" : " hidden") + (item.text ? " '" + item.text + "'" : "") + "\n"
+      + Array.from(item.children).map(child => tree(child, indent + "  ")).join("")
+  }
+
   function waitFor(done) {
     wait = done
     left = 100
@@ -107,7 +114,7 @@ ShellRoot {
     onTriggered: {
       if (root.wait) {
         if (!root.wait()) {
-          if (--root.left <= 0) root.say("FAIL waited in vain: " + root.moves[0])
+          if (--root.left <= 0) root.say("FAIL waited in vain: " + root.moves[0] + "\n" + root.tree(root.window()?.contentItem, "  "))
           return
         }
         root.wait = null

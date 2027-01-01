@@ -73,9 +73,10 @@ people() { # "account:uid:name"...
 look() { # person theme
   local theirs=$NOVA_LOGIN_STATE/people/$1
   mkdir -p "$theirs"
-  nova-theme set "$2" >"$SCRATCH/theme" 2>&1 || { cat "$SCRATCH/theme"; return 1; }
-  nova-theme greeter-file colors.toml >"$theirs/colors.toml"
-  nova-theme greeter-file shell.toml >"$theirs/shell.toml"
+  # The engine takes no wallpaper through a link an app could have made.
+  NOVA_PATH=$installed nova-theme set "$2" >"$SCRATCH/theme" 2>&1 || { cat "$SCRATCH/theme"; return 1; }
+  NOVA_PATH=$installed nova-theme greeter-file colors.toml >"$theirs/colors.toml"
+  NOVA_PATH=$installed nova-theme greeter-file shell.toml >"$theirs/shell.toml"
   cp "$XDG_STATE_HOME/nova/current/backdrop.ppm" "$theirs/"
 }
 
