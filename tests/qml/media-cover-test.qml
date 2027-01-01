@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import "lib"
 import "plugins/services/media" as Media
 
 // The media card's cover is the file the player names, which may be a pipe:
@@ -47,23 +48,10 @@ ShellRoot {
     function press() { }
   }
 
-  QtObject {
+  FakeBar {
     id: bar
-    readonly property var shell: QtObject {
-      function serviceFor(id) { return id === "nova.media" ? media : null }
-    }
-    property bool tucked: false
-    property var popup: null
-    property var buttons: []
-    function claimPopup(key, open) { popup = open ? key : null }
-    readonly property color textColour: "white"
-    readonly property bool textFades: true
-    readonly property string fontFamily: "sans-serif"
-    readonly property int thickness: 30
-    readonly property var tip: QtObject {
-      function ask() { }
-      function withdraw() { }
-    }
+    textFades: true
+    services: ({ "nova.media": media })
   }
 
   Media.BarWidget {

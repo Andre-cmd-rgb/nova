@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import "lib"
 import "plugins/readouts" as Readouts
 
 // A widget's hold on its service (Ui/ServiceHold.qml), through the CPU
@@ -26,23 +27,7 @@ ShellRoot {
   property FakeService first: FakeService {}
   property FakeService second: FakeService {}
 
-  property QtObject fakeBar: QtObject {
-    readonly property int thickness: 30
-    readonly property string fontFamily: "monospace"
-    readonly property color textColour: "white"
-    readonly property color urgent: "red"
-    readonly property bool textFades: false
-    readonly property bool peek: false
-    property QtObject tip: QtObject {
-      function ask(button, text) {}
-      function withdraw(button) {}
-    }
-    property QtObject shell: QtObject {
-      function serviceFor(id) { return id === "nova.readouts" ? test.service : null }
-    }
-    function listButton(button, on) {}
-    function run(command) {}
-  }
+  property FakeBar fakeBar: FakeBar { services: ({ "nova.readouts": test.service }) }
 
   function check(name, got, want) {
     const same = JSON.stringify(got) === JSON.stringify(want)
