@@ -191,6 +191,7 @@ ago() { # seconds: the last answer is that old
   pacman -U --noconfirm "$SCRATCH"/own/*.pkg.tar.gz >/dev/null
   package "$COMPUTER/repos/cachyos" nvidia-580xx-utils 580.2-1 'provides = nvidia-utils=580.2'
   repo-add -q "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" "$COMPUTER/repos/cachyos"/nvidia-*.pkg.tar.gz >/dev/null
+  touch -d '+1 minute' "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" # newer, though made in the same second
   echo 580.1 >"$NOVA_NVIDIA_VERSION_FILE"
   check --refresh
   jq -e .restart "$OUT"
