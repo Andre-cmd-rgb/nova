@@ -186,7 +186,14 @@ def apps(desk, trial):
     pulse.stop(trial, 2)
     desk.person("sh", "-c", f"rm -rf '{folder}'")
     desk.settle(30)
-    trial.note(f"the shell with them gone: {pss(desk.shell()):.0f} MB; threads {read(f'/proc/{desk.shell()}/status').split('Threads:')[1].split()[0]}")
+    held = pss(desk.shell())
+    # What the list took is garbage now, collected as a window closes (Panels.qml).
+    desk.ipc("shell", "summon", "nova.settings", "{}")
+    time.sleep(1)
+    desk.ipc("shell", "hide", "nova.settings")
+    time.sleep(2)
+    desk.settle()
+    trial.note(f"the shell with them gone: {held:.0f} MB, and {pss(desk.shell()):.0f} once a window was closed; threads {read(f'/proc/{desk.shell()}/status').split('Threads:')[1].split()[0]}")
 
 
 @scenario("three weeks without a restart", allow=[*GONE, *SLEEP, r"[Tt]ime has been changed|[Cc]lock"], warm=True, login={}, grows=130)
