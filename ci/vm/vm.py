@@ -23,7 +23,7 @@ WIDTH, HEIGHT = 1920, 1200
 
 # What QEMU calls a key, where that is not the character itself.
 KEYS = {
-    "super": "meta_l", "enter": "ret", "escape": "esc", "space": "spc", "pageup": "pgup", "pagedown": "pgdn",
+    "super": "meta_l", "enter": "ret", "return": "ret", "escape": "esc", "space": "spc", "pageup": "pgup", "pagedown": "pgdn",
     " ": "spc", "\n": "ret", "\t": "tab", "-": "minus", "=": "equal", "[": "bracket_left", "]": "bracket_right",
     "\\": "backslash", ";": "semicolon", "'": "apostrophe", "`": "grave_accent", ",": "comma", ".": "dot", "/": "slash",
     "print": "print",

@@ -72,7 +72,7 @@ def scenes(vm, opens, close_all):
         time.sleep(1)
 
     def terminal(count, command):
-        vm.key("super+enter")
+        vm.press("Terminal")
         opens(vm, count, "a terminal")
         time.sleep(0.5)
         vm.type(f"clear; {command}\n")
@@ -83,7 +83,7 @@ def scenes(vm, opens, close_all):
     terminal(3, "bat --style=plain ~/Documents/Exhibition.md 2>/dev/null || cat ~/Documents/Exhibition.md")
     time.sleep(3)
     picture(vm, "desktop")
-    vm.key("super+space")
+    vm.press("Nova menu")
     picture(vm, "menu")
     vm.key("escape")
     close_all(vm)
@@ -110,6 +110,6 @@ def scenes(vm, opens, close_all):
     subprocess.run(["montage", *parts, "-tile", "2x2", "-geometry", "960x600+0+0", "-quality", "90", vm.work / "scenes" / "themes.jpg"], check=True)
 
     theme("adaptive")
-    vm.key("super+ctrl+l")
+    vm.press("Lock screen")
     vm.wait("test \"$(/run/vm/as nova-shell lock state)\" = secure", 10, "the lock")
     picture(vm, "lock")

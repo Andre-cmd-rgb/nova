@@ -23,9 +23,7 @@ from computer import PASSWORD, USER
 
 # The tour
 
-PAGES = "wifi bluetooth notifications sound displays keyboard shortcuts dictation printers battery appearance bar lock privacy apps language date-time updates about"
-PANELS = {"sound": "super+ctrl+a", "bluetooth": "super+ctrl+b", "network": "super+ctrl+w", "power": "super+ctrl+p", "display": "super+ctrl+d",
-          "calendar": "super+ctrl+alt+d", "weather": "super+ctrl+alt+w", "emoji": "super+ctrl+e", "clipboard": "super+ctrl+v"}
+PANELS = ["Sound panel", "Bluetooth panel", "Network panel", "Power panel", "Display panel", "Calendar", "Weather", "Emoji", "Clipboard history"]
 
 
 def windows(vm):
@@ -39,7 +37,7 @@ def opens(vm, count, what):
 def close_all(vm):
     while windows(vm):
         before = windows(vm)
-        vm.key("super+w")
+        vm.press("Close window")
         vm.wait(f"test \"$(/run/vm/as 'hyprctl -j clients | jq \"map(select(.mapped)) | length\"')\" -lt {before}", 10, "a window to close")
 
 
@@ -53,17 +51,17 @@ def tour(vm):
         vm.shot("welcome")
         close_all(vm)
 
-    vm.key("super+space")
+    vm.press("Nova menu")
     vm.shot("menu")
     vm.type("set")
     vm.shot("menu search")
     vm.key("escape"); vm.key("escape"); vm.key("escape")
 
-    vm.key("super+enter")
+    vm.press("Terminal")
     opens(vm, 1, "a terminal")
     vm.shot("terminal")
     vm.type("fastfetch\n")
-    vm.key("super+enter")
+    vm.press("Terminal")
     opens(vm, 2, "a second terminal")
     vm.shot("two terminals side by side")
     vm.key("super+t")
@@ -75,15 +73,16 @@ def tour(vm):
     vm.key("super+1")
     close_all(vm)
 
-    for name, keys in PANELS.items():
-        vm.key(keys)
-        vm.shot(f"{name} panel")
+    for name in PANELS:
+        vm.press(name)
+        vm.shot(name)
         vm.key("escape")
-    vm.key("super+k", 0.5)
+    vm.press("Search keyboard shortcuts", 0.5)
     vm.shot("keyboard shortcuts")
     vm.key("escape")
 
-    for page in PAGES.split():
+    pages = vm.run("cd /usr/share/nova/shell/plugins/settings; jq -r '(.pages? // .)[].id' pages.json 2>/dev/null || sed -n 's/^PAGES=\"\\(.*\\)\"/\\1/p' /usr/lib/nova/bin/nova-settings")
+    for page in pages.split():
         vm.me(f"nova-settings {page}", check=False)
         vm.check(f"Settings opens at {page}", "" if vm.status == 0 else f"nova-settings {page} ended with {vm.status}")
         vm.shot(f"settings {page}")
@@ -91,35 +90,35 @@ def tour(vm):
 
     vm.me("notify-send -a Calendar 'Lunch with Mira' 'At 13:00, at the harbour'; sleep 0.4; notify-send -a Files 'The copy is done' '24 photos are in Pictures'")
     vm.shot("notifications")
-    vm.key("super+shift+comma")
-    vm.key("super+shift+alt+comma")
+    vm.press("Dismiss all notifications")
+    vm.press("Notification history")
     vm.shot("notification history")
     vm.key("escape")
 
-    vm.key("super+enter")
+    vm.press("Terminal")
     opens(vm, 1, "a terminal")
-    vm.key("print", 0.8)
+    vm.press("Screenshot", 0.8)
     vm.shot("taking a screenshot")
     vm.click(960, 600)
     vm.wait(f"ls /home/{USER}/Pictures/*.png", 15, "the screenshot in Pictures")
     vm.shot("the screenshot taken")
     close_all(vm)
 
-    vm.key("super+shift+ctrl+space")
+    vm.press("Theme picker")
     vm.shot("theme picker")
     vm.key("escape"); vm.key("escape")
-    vm.key("super+enter")
+    vm.press("Terminal")
     opens(vm, 1, "a terminal")
     for theme in ("catppuccin-latte", "gruvbox", "rose-pine"):
         vm.me(f"nova-theme set {theme}", check=False)
         vm.check(f"the theme changes to {theme}", "" if vm.status == 0 else f"nova-theme set ended with {vm.status}")
         vm.shot(f"theme {theme}")
-    vm.key("super+space")
+    vm.press("Nova menu")
     vm.shot("menu in rose pine")
     vm.key("escape"); vm.key("escape")
     vm.well("after the tour")
 
-    vm.key("super+ctrl+l")
+    vm.press("Lock screen")
     vm.wait("test \"$(/run/vm/as nova-shell lock state)\" = secure", 10, "the lock")
     vm.shot("locked")
     vm.type("wrong\n")
@@ -133,7 +132,7 @@ def tour(vm):
     vm.wait("test \"$(/run/vm/as nova-shell lock state)\" = unlocked", 10, "the desktop after the right password")
     vm.shot("unlocked")
 
-    vm.key("super+escape")
+    vm.press("System menu")
     vm.shot("system menu")
     vm.key("escape")
     vm.well("before logging out")
@@ -170,7 +169,7 @@ def beside(vm, session, name, log_out):
     vm.shot("Nova")
     vm.well("Nova beside " + name)
     vm.me("nova-theme set gruvbox", check=False)
-    vm.key("super+enter")
+    vm.press("Terminal")
     opens(vm, 1, "a terminal")
     vm.shot("Nova in use")
     vm.log_out()
@@ -209,7 +208,7 @@ def update(vm):
     vm.install(picture=False, packages="before")
     vm.reboot()
     vm.log_in()
-    vm.key("super+enter")
+    vm.press("Terminal")
     opens(vm, 1, "a terminal")
     vm.me("nova-theme set gruvbox", check=False)
     vm.shot("before the update")
@@ -225,7 +224,7 @@ def update(vm):
     vm.shot("after the update")
     vm.check("the terminal is still open", "" if windows(vm) == 1 else f"{windows(vm)} windows")
     vm.check("the settings are untouched", "" if settings == vm.run(f"cd /home/{USER}/.config/nova && find . -type f -exec sha256sum {{}} + | sort -k2") else "files in ~/.config/nova changed")
-    vm.key("super+space")
+    vm.press("Nova menu")
     vm.shot("menu after the update")
     vm.key("escape"); vm.key("escape")
     vm.well("after the update")

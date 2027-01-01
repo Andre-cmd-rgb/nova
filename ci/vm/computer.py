@@ -58,7 +58,7 @@ class Computer(VM):
             shutil.copy(here / name, self.share)
         if (root / "install.sh").exists():
             shutil.copy(root / "install.sh", self.share)
-        self.since = None
+        self.since, self.keys = None, {}
 
     # What is found out
 
@@ -78,6 +78,16 @@ class Computer(VM):
     def me(self, command, **options):
         """As the person, in their session."""
         return self.run(f"/run/vm/as {shlex.quote(command)}", **options)
+
+    def press(self, what, pause=0.05):
+        """Nova's key for something, by what Super+K calls it."""
+        if what not in self.keys:
+            for bind in json.loads(self.me("hyprctl -j binds")):
+                mods = [name for bit, name in ((64, "super"), (4, "ctrl"), (8, "alt"), (1, "shift")) if bind["modmask"] & bit]
+                self.keys.setdefault(bind["description"], "+".join(mods + [bind["key"].lower()]))
+        if what not in self.keys:
+            raise Failed(f"no key for {what!r}")
+        self.key(self.keys[what], pause)
 
     def state(self, what):
         text = self.run(f"python3 /run/vm/state.py {what} >/run/vm/state.json", timeout=180)
