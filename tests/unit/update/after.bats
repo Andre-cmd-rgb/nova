@@ -120,6 +120,13 @@ ended() { # phase back
   [ "$(calls 'nova-update-check --offline')" -eq 2 ]
 }
 
+@test "what an update started ends with the session: no other desktop sees it" {
+  local unit
+  for unit in "$REPO_ROOT"/src/update/units/*; do
+    grep -qx PartOf=nova-session.target "$unit" || { echo "$unit"; return 1; }
+  done
+}
+
 @test "the shell is restarted as soon as its window closes" {
   touch "$DB/local/quickshell-0.3.1-2/desc"
   stub hyprctl '[[ ! -e $SCRATCH/closed ]] || { echo "[]"; exit; }; touch "$SCRATCH/closed"; echo "[{\"class\":\"org.quickshell\"}]"'

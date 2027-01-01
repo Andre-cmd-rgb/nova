@@ -1,5 +1,6 @@
 [Unit]
 Description=Look for updates
+PartOf=nova-session.target
 
 [Service]
 Type=oneshot
