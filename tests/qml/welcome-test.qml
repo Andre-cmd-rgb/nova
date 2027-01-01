@@ -143,6 +143,8 @@ ShellRoot {
     same([Model.listed([]), Model.listed(["KDE Plasma"]), Model.listed(["GNOME", "KDE Plasma", "Sway"])],
       ["", "KDE Plasma", "GNOME, KDE Plasma and Sway"], "other desktops, as a sentence names them")
     same(["catppuccin-latte", "rose-pine"].map(Model.title), ["Catppuccin Latte", "Rosé Pine"], "a look's name, as people write it")
+    same([null, { name: "HDMI-A-1" }, { name: "gone" }].map(monitor => Model.screen([{ name: "eDP-1" }, { name: "HDMI-A-1" }], monitor).name),
+      ["eDP-1", "HDMI-A-1", "eDP-1"], "the screen it is sized for: the focused one, or the first while none is said to be")
     same(Model.caps("not json"), Model.usual, "no answer: the keys as they come")
     same([616, 500, 300, 100].map(width => Model.across(width, 120, 16, 12)), [4, 3, 2, 1], "the looks fill their rows at any width")
     same(Model.picture([{ nova: true, path: "/w/nord+wave.jpg", tile: "wave" }, { nova: false, path: "/home/x/nord.jpg", tile: "mine" },
@@ -206,7 +208,15 @@ ShellRoot {
     same([welcome.page, Object.keys(welcome.tried)], ["done", []], "opened again on the page asked for, from the start")
     welcome.goTo("nova.settings")
     same(theShell.asked.slice(1), ["hide nova.welcome", "summon nova.settings"], "Settings takes its place")
-    sizes([[720, 640], [480, 400]], Model.pages)
+    welcome.open(JSON.stringify({ page: "keys" }))
+    window().visible = false
+    when(() => window().visible && named("key").length === 5, () => {
+      same([Object.keys(welcome.tried), theShell.asked.length], [["close-window"], 3],
+        "the key that closes a window, tried on the welcome, is marked, and the other keys stay in sight")
+      window().visible = false
+      same(theShell.asked.slice(3), ["hide nova.welcome"], "and pressed again closes it")
+      sizes([[720, 640], [480, 400]], Model.pages)
+    }, "the welcome comes back when its keys page is closed by the key it teaches")
   }
 
   // Each page in windows of these sizes: every word in sight across, and the

@@ -29,7 +29,7 @@ Keys for programs of your own go in `~/.config/nova/hypr/bindings.lua`:
 nova.bind("SUPER + SHIFT + M", "Music", "spotify")
 ```
 
-Keys Nova already has run both things: free them first with `nova shortcuts off`, or in Settings. If a mistake in that file leaves you stuck, press Ctrl+Alt+F3, log in there, and run `nova shortcuts reset --all` or move the file away.
+Keys Nova already has run both things: free them first with `nova shortcuts off`, or in Settings. If a mistake in that file leaves you stuck, press Ctrl+Alt+F3, log in there, and move the file away.
 
 The number keys, `-`, `=` and `/` are the keys in those places on a US keyboard, whatever your layout prints on them.
 
@@ -189,3 +189,5 @@ The rest of this page is made from Nova's own list of keys.
 | Super+D | Dictation (hold to speak, tap for hands-free) |
 
 <!-- /keys -->
+
+Dictation is there only with its package, [nova-dictation](using.md#dictation).

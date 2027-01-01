@@ -69,6 +69,11 @@ function across(width, least, gap, count) {
   return 1
 }
 
+// The screen of a monitor of Hyprland's, or the first while there is none.
+function screen(screens, monitor) {
+  return screens.find(function (one) { return monitor && one.name === monitor.name }) || screens[0]
+}
+
 // The other desktops' names as a sentence has them: "KDE Plasma and GNOME".
 function listed(names) {
   return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]

@@ -23,7 +23,7 @@ Windows tile: a new one takes its share of the screen beside the others, and the
 | move or resize one | hold Super and drag with the left or the right button |
 | fill the screen | Super+F |
 
-**Workspaces** are desks side by side. Super+1 to Super+0 go to one, and with Shift they take the window along. Super+Tab, or a swipe on the touchpad, goes to the next one with windows on it. The numbers at the left of the bar are the desks in use.
+**Workspaces** are desks side by side. Super+1 to Super+0 go to one, and with Shift they take the window along. Super+Tab, or a swipe with three fingers on the touchpad, goes to the next one with windows on it. The numbers at the left of the bar are the desks: the bright ones have windows on them.
 
 ## The menu
 
@@ -43,9 +43,9 @@ When an app uses your camera, your microphone or your screen, the bar says so, a
 
 ## Settings
 
-Open it from the menu, or with `nova settings`. The search at the top finds a setting by any word for it. A change takes effect at once. A change to a display goes back by itself after 15 seconds unless you keep it, so a wrong one cannot leave you with a dark screen.
+Open it from the menu, or with `nova settings`. The search at the top finds a setting by any word for it. A change takes effect at once. A change that could leave a display dark goes back by itself after 15 seconds unless you keep it.
 
-What Nova has no switch for is in files of yours, which Nova never rewrites:
+What Nova has no switch for is in files of yours. Nova never rewrites them, but for `shell.json`, where Settings keeps the bar:
 
 | File in `~/.config/nova` | For |
 |---|---|
@@ -61,17 +61,19 @@ The files in `hypr/` are Hyprland's own language, described in [Hyprland's wiki]
 
 ## Every day
 
-- **Pictures of the screen.** Print freezes the screen: click a window, or drag over a part of it. Alt+Print records it, and stops again.
+- **Pictures of the screen.** Print freezes the screen: click a window, or drag over a part of it. Alt+Print records it, and stops again; where `gpu-screen-recorder` is missing, it says how to get it.
 - **Copy and paste.** Super+C, Super+V and Super+X work in every window, in a terminal too. Super+Ctrl+V brings back what you copied before.
-- **Look at a file.** In Files, the space bar shows a picture, a PDF or a text without opening it.
+- **Look at a file.** In Nautilus, the file manager of GNOME, the space bar shows a picture, a PDF or a text without opening it.
 - **Notifications.** Super+comma sends the last one away, Super+Shift+Alt+comma lists what came, and Super+Ctrl+comma holds them all back until you press it again.
 - **Keep the screen on.** Super+Ctrl+I, for a film or a talk.
+- **A second display.** In Settings → Displays, drag each one to where it stands. **Use as** makes one the main display, or shows the same on both.
+- **Battery.** Settings → Battery says how long the charge lasts and which apps used it. Where the laptop allows it, charging can stop below full, which is kinder to the battery.
 - **Evenings.** Super+Ctrl+N makes the screen warmer. Settings → Displays does it every evening by itself.
 - **Lock.** Super+Ctrl+L. The screen also locks when you have been away for a while: Settings → Lock Screen says how long.
 
 ## Dictation
 
-Install it first, from Settings or with `sudo pacman -S nova-dictation`. Then hold Super+D, speak, and let go: the words are written where the cursor is. It runs on your computer, and nothing you say leaves it. The first time, it offers to download its speech model.
+It is a package of its own: get it in Settings → Dictation, or with `sudo pacman -S nova-dictation`, then log out and in. Hold Super+D, speak, and let go: the words are written where the cursor is. It runs on your computer, and nothing you say leaves it. The first time, it offers to download its speech model.
 
 ## Updates
 

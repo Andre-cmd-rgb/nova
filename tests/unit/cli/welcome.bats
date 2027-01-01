@@ -104,6 +104,26 @@ sorted_keys() {
   [ "$output" = "" ] || { echo "no key of Nova's: $output"; return 1; }
 }
 
+@test "every nova command the docs and the website name is one that Nova has" {
+  {
+    git -C "$REPO_ROOT" ls-files 'src/*/nova-*' | sed 's|.*/||'
+    sed -n 's/^name = "\(nova-.*\)"/\1/p' "$REPO_ROOT"/src/*/Cargo.toml "$REPO_ROOT"/src/*/*/Cargo.toml
+  } | sort -u >"$SCRATCH/helpers"
+  cat "$REPO_ROOT"/README.md "$REPO_ROOT"/docs/*.md "$REPO_ROOT/site/index.html" |
+    grep -oP '(^|`|<code>)nova \K[a-z]+( [a-z]+){0,2}' | sort -u >"$SCRATCH/named"
+  [ "$(wc -l <"$SCRATCH/named")" -gt 12 ]
+  # As src/cli/nova does: the longest helper its words spell.
+  local words name missing=''
+  while read -r words; do
+    name=nova-${words// /-}
+    until grep -qxF -- "$name" "$SCRATCH/helpers"; do
+      name=${name%-*}
+      [[ $name != nova ]] || { missing+="nova $words"$'\n'; break; }
+    done
+  done <"$SCRATCH/named"
+  [ "$missing" = "" ] || { echo "no command of Nova's: $missing"; return 1; }
+}
+
 @test "the links and pictures of the docs and the website lead somewhere" {
   local file link bad=0
   "$REPO_ROOT/site/build" "$SCRATCH/site"

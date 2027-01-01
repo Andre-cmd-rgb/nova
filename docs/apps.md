@@ -8,7 +8,7 @@ Nova uses the apps you have. Those from KDE or GNOME work here too, in Nova's lo
 
 Open it from the menu. Search, look at an app's pictures, its size and where it comes from, and press **Get**. **Installed** has what you can remove, and **Updates** what is out of date.
 
-Apps come from CachyOS's own repositories, or from [Flathub](https://flathub.org), whose apps are kept apart from the rest of the system. Where an app is in both, its page lets you choose.
+Apps come from CachyOS's own repositories, or from [Flathub](https://flathub.org), whose apps are kept apart from the rest of the system. Where an app is in both, its page lets you choose. A search can go on to the AUR, where anybody can upload a package and nobody checks it: the App Center says so before it builds one.
 
 It is the same system as everywhere else in CachyOS: `pacman`, `paru`, `flatpak` and Octopi go on working beside it, and what they install shows there too.
 
@@ -16,8 +16,8 @@ It is the same system as everywhere else in CachyOS: `pacman`, `paru`, `flatpak`
 
 | App | What it does |
 |---|---|
-| Calendar | Your days, weeks and months, with tasks beside them. **Add Account** syncs with iCloud or any CalDAV server. Click the clock to see it small, or run `nova calendar`. |
-| Calculator | Sums, sizes and units, with a history. The menu answers sums too. |
+| Calendar | Your days, weeks and months, with tasks beside them. **Add Account** syncs with iCloud or any CalDAV server, or follows a calendar that somebody shares as a link. Click the clock to see it small, or run `nova calendar`. |
+| Calculator | Sums, units and money, with a history. The menu answers sums too. |
 | Settings | [Everything about the desktop](using.md#settings). |
 
 ## Apps you start with

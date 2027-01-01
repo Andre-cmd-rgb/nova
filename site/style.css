@@ -6,7 +6,7 @@
   --accent: #cca5ff;
   --raised: color-mix(in oklab, var(--bg) 94%, var(--fg));
   --line: color-mix(in oklab, var(--bg) 82%, var(--fg));
-  --soft: color-mix(in oklab, var(--bg) 28%, var(--fg));
+  --soft: color-mix(in oklab, var(--bg) 12%, var(--fg));
   --sans: Inter, system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
   color-scheme: dark;

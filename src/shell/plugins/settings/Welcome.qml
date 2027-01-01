@@ -10,7 +10,8 @@ import "WelcomeModel.js" as Model
 // The welcome, which an account's first login opens, once (nova-welcome): a
 // look to pick, which the whole desktop takes at once; five keys, each marked
 // as it is pressed, since they work here as everywhere; and where the rest
-// is. Escape, Skip and the key that closes any window leave it at any page.
+// is. Escape, Skip and the key that closes any window leave it at any page;
+// where that key is taught, its first press only marks it.
 //
 //   nova-shell shell summon nova.welcome '{"page":"keys"}'
 Item {
@@ -61,7 +62,7 @@ Item {
 
   function requestClose() {
     if (shell && typeof shell.hide === "function") shell.hide(root.pluginId)
-    else window.visible = false
+    else close()
   }
 
   function go(by) {
@@ -83,12 +84,13 @@ Item {
   readonly property bool hyprland: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
   property QtObject events: hyprland ? Hyprland : null
 
-  // The room on the focused screen, its bar and its gaps left out.
+  // The room on the focused screen, its bar and its gaps left out. At a first
+  // login Hyprland may not have said yet which that is.
   property size room: Qt.size(Style.space(720), Style.space(640))
 
   function measureRoom() {
-    if (!hyprland || !Hyprland.focusedMonitor) return
-    const screen = Array.from(Quickshell.screens).find(s => s.name === Hyprland.focusedMonitor.name)
+    if (!hyprland) return
+    const screen = Model.screen(Array.from(Quickshell.screens), Hyprland.focusedMonitor)
     if (screen) room = Qt.size(screen.width - Style.space(48), screen.height - Style.space(80))
   }
 
@@ -202,8 +204,15 @@ Item {
     implicitHeight: Math.min(Style.space(640), root.room.height)
     minimumSize: Qt.size(Math.min(Style.space(400), root.room.width), Math.min(Style.space(320), root.room.height))
 
+    // Closed by its key, or by Hyprland.
     onVisibleChanged: {
-      if (!visible && !root.closingFromHost && root.shell && typeof root.shell.hide === "function") root.shell.hide(root.pluginId)
+      if (visible || root.closingFromHost) return
+      if (root.page !== "keys" || root.tried["close-window"]) return root.requestClose()
+      root.tried = Object.assign({}, root.tried, { "close-window": true })
+      Qt.callLater(() => {
+        window.visible = true
+        pageLoader.forceActiveFocus()
+      })
     }
 
     FocusScope {
