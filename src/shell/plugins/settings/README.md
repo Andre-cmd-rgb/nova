@@ -19,6 +19,7 @@ would run, and the state is read again after it.
 | `standsFor` | the page it is there in place of, on a computer without what that one needs: Settings asked for that opens this |
 | `empty` | what the page says while none of its views shows |
 | `words` | what else people call it, for the search |
+| `also` | what else people call a section or a row of it, by its title or label: `{"Background": ["wallpaper"]}`. The search opens it there |
 
 ## A view
 
@@ -38,10 +39,10 @@ read them in `Component.onCompleted`:
 | `property Item overlayParent: null` | the `parent` of a `SettingsSheet`, which goes over the whole window |
 | `width` | |
 
-Of a view's signals Settings hears three: `discoveryStarted()`, and the
 A view that runs a change itself says so with `readonly property bool changing`:
 left or closed meanwhile, it is destroyed once that is false.
 
+Of a view's signals Settings hears three: `discoveryStarted()`, and the
 Bluetooth scan stops once the page is gone; `finished()`, and the page is read
 again; `checking()`, and the page's `FirmwareView` looks for updates too.
 
