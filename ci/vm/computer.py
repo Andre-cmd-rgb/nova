@@ -146,7 +146,8 @@ class Computer(VM):
 
     def log_in(self, session="nova", picture=None):
         """Types the password on the login screen that is up."""
-        self.wait("systemctl is-active display-manager", 60)
+        self.wait("systemctl is-active display-manager && ps -eo comm= | grep -qE '^(quickshell|sddm-greeter|plasma-login-gr)'", 60, "a login screen")
+        time.sleep(1)
         self.still(20)
         if picture:
             self.shot(picture, still=False)
