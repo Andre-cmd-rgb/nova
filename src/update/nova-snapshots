@@ -1,0 +1,32 @@
+#!/bin/bash
+
+# What the snapshots in Limine's menu have to tell a person, in the place of
+# limine-snapper-sync's own notices, which Nova's session leaves out
+# (data/session/not-in-nova.conf): that the computer was started from one, and
+# that the menu could not be given the newest ones. Run as the session starts
+# and after packages changed (nova-update-after).
+
+set -euo pipefail
+
+command -v limine-snapper-sync >/dev/null || exit 0
+here=$XDG_RUNTIME_DIR/nova
+looked=${XDG_STATE_HOME:-$HOME/.local/state}/nova/snapshots-looked
+mkdir -p "$here" "${looked%/*}"
+
+if [[ $(<"${NOVA_PROC:-/proc}/cmdline") =~ rootflags=[^\ ]*subvol=[^\ ]*/[0-9]+/snapshot ]]; then
+  [[ ! -e $here/snapshot-told ]] || exit 0
+  touch "$here/snapshot-told"
+  # In a terminal of its own, limine-snapper-restore opens none.
+  exec nova-notification-send -u critical -g 󰋚 -- "This is a snapshot of the system" \
+    "The system and its apps are as they were when it was taken. What you install or change in them now is gone at the next start, unless you restore the snapshot." \
+    --buttons '[{"says": "Restore…", "argv": ["nova-launch-tui", "--app-id=org.nova.update", "bash", "-c",
+      "XDG_SESSION_TYPE=tty limine-snapper-restore; echo; read -rsn1 -p \"Press any key to close.\""]},
+      {"says": "Restart", "argv": ["nova-system-reboot"], "main": true}]'
+fi
+
+# Since the last look, or, for the first one, since the computer started.
+since=(-b)
+[[ ! -e $looked ]] || since=(--since "@$(stat -c %Y "$looked")")
+touch "$looked"
+said=$(journalctl "${since[@]}" -q -p err -o cat -t limine-snapper-sync -t limine-snapper-watcher 2>/dev/null | sed -n '$p') || said=''
+[[ -z $said ]] || nova-notification-send -u normal -g 󰋚 -- "The boot menu may lack the newest snapshots" "limine-snapper-sync: $said"

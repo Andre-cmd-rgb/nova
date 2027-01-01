@@ -520,6 +520,7 @@ def snapshot(vm):
     vm.check("the snapshot is what runs", "" if ".snapshots" in vm.run("findmnt -no SOURCE /") else vm.run("cat /proc/cmdline"))
     vm.log_in()
     vm.shot("in the snapshot")
+    vm.check("it is said that this is a snapshot", "" if vm.ok("/run/vm/as 'test -e $XDG_RUNTIME_DIR/nova/snapshot-told'") else "nothing was said")
 
 
 def accidents(vm):

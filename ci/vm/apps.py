@@ -35,6 +35,27 @@ OPENS_IN = {
     "text/html": "firefox", "x-scheme-handler/https": "firefox",
 }
 
+# What CachyOS starts in every desktop and Nova does itself (data/session/not-in-nova.conf).
+THEIRS = {
+    "Cachy-Update's icon": r"app-arch\x2dupdate\x2dtray@autostart.service",
+    "CachyOS's welcome": r"app-cachyos\x2dhello@autostart.service",
+    "what Limine says of snapshots": r"app-limine\x2dsnapper\x2dnotify@autostart.service",
+}
+
+
+def theirs(vm):
+    """Which of them were started since the login, the daily look for updates, which
+    is started here, and the entries in the home that start programs."""
+    vm.wait("/run/vm/as 'systemctl --user is-active xdg-desktop-autostart.target'", 40, "the programs that start by themselves")
+    time.sleep(6)
+    started = {what for what, unit in THEIRS.items()
+               if vm.me(f"systemctl --user show -P ExecMainStartTimestampMonotonic '{unit}'", check=False).strip() not in ("", "0")}
+    vm.me("systemctl --user start --no-block arch-update.service", check=False)
+    time.sleep(1)
+    if vm.me("systemctl --user show -P ConditionResult arch-update.service", check=False).strip() == "yes":
+        started.add("Cachy-Update's daily look")
+    return started, vm.me("cd ~/.config/autostart 2>/dev/null && tail -n +1 *", check=False)
+
 
 def clients(vm):
     return [window for window in json.loads(vm.me("hyprctl -j clients")) if window["mapped"]]
@@ -103,7 +124,7 @@ def one(vm, name, command, keys=None, then=()):
     close_all(vm)
 
 
-def ready(vm, packages):
+def ready(vm, packages, in_plasma=lambda vm: None):
     vm.run("pacman -Syu --noconfirm --needed " + packages, 900)
     vm.install(picture=False)
     vm.run("timedatectl set-ntp false; date -s 10:24")
@@ -118,6 +139,7 @@ def ready(vm, packages):
     vm.log_in("plasma")
     time.sleep(5)
     vm.still(20)
+    in_plasma(vm)
     vm.choose("nova")
     vm.log_out("busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout")
     vm.log_in()
@@ -127,7 +149,17 @@ def ready(vm, packages):
 
 
 def apps(vm):
-    ready(vm, "okular libreoffice-fresh code alacritty spectacle kdeconnect haruna gwenview kate ark")
+    beside = []
+    ready(vm, "okular libreoffice-fresh code alacritty spectacle kdeconnect haruna gwenview kate ark cachy-update cachyos-hello",
+          lambda vm: beside.extend(theirs(vm)))
+    everything = {*THEIRS, "Cachy-Update's daily look"}
+    vm.check("in Plasma, what CachyOS starts starts as ever", "\n".join(f"{what} did not" for what in sorted(everything - beside[0])))
+    started, entries = theirs(vm)
+    vm.check("in Nova, nothing of CachyOS's starts that Nova does itself", "\n".join(sorted(started)))
+    vm.check("and nothing in the home says so", "" if entries == beside[1] else entries)
+    vm.run("logger -t limine-snapper-sync -p err 'Not enough free space on /boot for snapshot 12'")
+    vm.me("/usr/lib/nova/nova-snapshots")
+    see(vm, "a snapshot the boot menu could not take")
     vm.text("entries.txt", vm.run("ls /usr/share/applications; pacman -Q", check=False))
     wrong = []
     for kind, wanted in OPENS_IN.items():
@@ -190,8 +222,10 @@ def flathub(vm):
     vm.me("nova default browser firefox", check=False)
     vm.text("browser before.txt", vm.me("nova default browser; nova default browser --installed", check=False))
     start(vm, "com.google.Chrome.desktop")
+    see(vm, "chrome's terms")
+    vm.key("enter", 4)
     see(vm, "chrome asks to be the default")
-    vm.key("enter", 6)
+    vm.key("enter", 8)
     see(vm, "chrome for the first time")
     said = vm.me("nova default browser; nova default browser --installed; cat ~/.config/mimeapps.list; echo; find ~/.var/app/com.google.Chrome/config -maxdepth 1 -type f | xargs tail -n +1", check=False)
     vm.text("browser after.txt", said)

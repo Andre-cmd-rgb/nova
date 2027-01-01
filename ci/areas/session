@@ -2,6 +2,7 @@
 data/session/install.mk
 data/session/nova.desktop
 data/session/tmpfiles.conf
+data/session/not-in-nova.conf
 data/session/bin/nova-session-*
 data/session/uwsm/*
 data/session/portals/*
@@ -22,6 +23,7 @@ src/cli/bin/nova-user-dir
 tests/unit/session/session-*.bats
 tests/unit/session/unit-order.bats
 tests/unit/session/mime.bats
+tests/unit/session/not-in-nova.bats
 tests/unit/cli/launch.bats
 tests/unit/cli/launch-browser.bats
 tests/unit/cli/session-*.bats

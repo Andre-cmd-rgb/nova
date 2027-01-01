@@ -55,6 +55,8 @@ if [[ -s $unfinished && ! $here/update-told -nt $unfinished ]]; then
   echo "$shell $notice" >"$here/update-cut-off"
 fi
 
+"${0%/*}/nova-snapshots" || true
+
 # Whether one of these packages was installed since the program started, and
 # since that was last said.
 newer() { # program package...
