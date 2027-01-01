@@ -6,8 +6,8 @@ description = "Nova's Calendar sync: iCloud, Google and CalDAV calendars, and iC
 license = "MIT"
 rust-version = "1.89"
 
-# No crates, as everywhere in Nova: HTTP and TLS are libcurl's, the rest
-# (XML, JSON, iCalendar, time zones, SHA) is small enough to be the crate's.
+# No crates but Nova's own: HTTP and TLS are libcurl's, and the rest (XML,
+# iCalendar, time zones, SHA-256) is small enough to be written here.
 
 [lib]
 path = "src/lib.rs"
@@ -16,7 +16,6 @@ path = "src/lib.rs"
 name = "nova-calendar-sync"
 path = "src/main.rs"
 
-# The tests only, never the program: they write the files they run as
-# the workspace's other tests do (nova_sd::testing::runnable).
-[dev-dependencies]
+# Its JSON, and for the tests its way to write a file that is run.
+[dependencies]
 nova-sd = { path = "../sd" }

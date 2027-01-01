@@ -22,9 +22,9 @@
 //! HTTP/1.1 with keep-alive and a Content-Length on every answer, which is
 //! all the sync's libcurl needs.
 
-use super::codec::{
-    base64, base64url, element_texts, form, quote, root_name, sha256, unquote, xml_escape,
-};
+use nova_calendar::digest::{b64url, base64, sha256};
+use nova_calendar::url::{decode, quote, unquote};
+use nova_calendar::xml::{self, escape, Element};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -432,7 +432,7 @@ impl State {
             if !cal.is_empty() && self.calendar(cal).is_some() {
                 match resource {
                     Some(name) if !name.is_empty() && !name.contains('/') => {
-                        return self.resource(r, cal, &unquote(name, false));
+                        return self.resource(r, cal, &unquote(name));
                     }
                     None | Some("") => return self.collection(r, cal),
                     _ => {}
@@ -481,7 +481,7 @@ impl State {
         format!(
             "<d:response><d:href>{}</d:href><d:propstat><d:prop>{}</d:prop>\
              <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>",
-            xml_escape(href),
+            escape(href),
             props.concat()
         )
     }
@@ -489,7 +489,7 @@ impl State {
     fn gone(&self, href: &str) -> String {
         format!(
             "<d:response><d:href>{}</d:href><d:status>{NOT_FOUND}</d:status></d:response>",
-            xml_escape(href)
+            escape(href)
         )
     }
 
@@ -549,7 +549,7 @@ impl State {
             .collect();
         let mut props = vec![
             "<d:resourcetype><d:collection/><c:calendar/></d:resourcetype>".to_string(),
-            format!("<d:displayname>{}</d:displayname>", xml_escape(&c.display)),
+            format!("<d:displayname>{}</d:displayname>", escape(&c.display)),
             format!("<a:calendar-color>{}</a:calendar-color>", c.color),
             format!(
                 "<c:supported-calendar-component-set>{comps}</c:supported-calendar-component-set>"
@@ -576,7 +576,7 @@ impl State {
                     out.push(self.response(
                         &format!("{base}{}", quote(name, "/")),
                         &[
-                            format!("<d:getetag>{}</d:getetag>", xml_escape(etag)),
+                            format!("<d:getetag>{}</d:getetag>", escape(etag)),
                             "<d:resourcetype/>".into(),
                         ],
                     ));
@@ -587,16 +587,13 @@ impl State {
         if r.method != "REPORT" {
             return reply(405, "", &[]);
         }
-        let body = String::from_utf8_lossy(&r.body);
-        match root_name(&body).as_deref() {
-            Some("sync-collection") => {
+        let body = xml::parse(&r.body).unwrap_or_default();
+        match body.name.as_str() {
+            "sync-collection" => {
                 if !self.sync_tokens {
                     return reply(403, "", &[]);
                 }
-                let token = element_texts(&body, "sync-token")
-                    .into_iter()
-                    .next()
-                    .unwrap_or_default();
+                let token = body.text("sync-token").to_string();
                 let since = token
                     .strip_prefix("http://fake/sync/")
                     .and_then(|n| n.parse::<i64>().ok());
@@ -622,7 +619,7 @@ impl State {
                     match c.items.get(name) {
                         Some((etag, _)) => out.push(self.response(
                             &href,
-                            &[format!("<d:getetag>{}</d:getetag>", xml_escape(etag))],
+                            &[format!("<d:getetag>{}</d:getetag>", escape(etag))],
                         )),
                         None => out.push(self.gone(&href)),
                     }
@@ -630,27 +627,27 @@ impl State {
                 let extra = format!("<d:sync-token>http://fake/sync/{}</d:sync-token>", c.seq);
                 self.multistatus(&out, &extra)
             }
-            Some("calendar-multiget") => {
+            "calendar-multiget" => {
                 let mut out = Vec::new();
-                for href in element_texts(&body, "href") {
-                    let name = unquote(href.rsplit('/').next().unwrap_or(""), false);
+                for href in body.all("href").map(Element::words) {
+                    let name = unquote(href.rsplit('/').next().unwrap_or(""));
                     if self.withheld.contains(&name) {
                         continue;
                     }
                     match c.items.get(&name) {
                         Some((etag, text)) if !self.vanished.contains(&name) => {
                             out.push(self.response(
-                                &href,
+                                href,
                                 &[
-                                    format!("<d:getetag>{}</d:getetag>", xml_escape(etag)),
+                                    format!("<d:getetag>{}</d:getetag>", escape(etag)),
                                     format!(
                                         "<c:calendar-data>{}</c:calendar-data>",
-                                        xml_escape(text)
+                                        escape(text)
                                     ),
                                 ],
                             ));
                         }
-                        _ => out.push(self.gone(&href)),
+                        _ => out.push(self.gone(href)),
                     }
                 }
                 self.multistatus(&out, "")
@@ -744,7 +741,7 @@ impl State {
 
     /// Google's sign-in page, signed in at once: back to the app with a code.
     fn sign_in(&mut self, r: &Request) -> Reply {
-        let fields: HashMap<String, String> = form(&r.query).into_iter().collect();
+        let fields: HashMap<String, String> = decode(&r.query).into_iter().collect();
         let oauth = self.oauth.as_mut().expect("Google's endpoints are set");
         oauth.challenge = fields.get("code_challenge").cloned();
         let back = format!(
@@ -759,7 +756,7 @@ impl State {
     /// Google's token endpoint: a code for the verifier its challenge was
     /// made from, and a refresh token for a new access token.
     fn token(&mut self, r: &Request) -> Reply {
-        let fields: HashMap<String, String> = form(&String::from_utf8_lossy(&r.body))
+        let fields: HashMap<String, String> = decode(&String::from_utf8_lossy(&r.body))
             .into_iter()
             .collect();
         let access = self.bearer.clone().unwrap_or_default();
@@ -771,11 +768,11 @@ impl State {
         }
         let answer = match get("grant_type") {
             "authorization_code" => {
-                let challenge = base64url(&sha256(get("code_verifier").as_bytes()));
+                let challenge = b64url(&sha256(get("code_verifier").as_bytes()));
                 if get("code") != oauth.code || Some(&challenge) != oauth.challenge.as_ref() {
                     return reply(400, "{\"error\": \"invalid_grant\"}", &[]);
                 }
-                let claims = base64url(format!("{{\"email\": \"{}\"}}", oauth.email).as_bytes());
+                let claims = b64url(format!("{{\"email\": \"{}\"}}", oauth.email).as_bytes());
                 format!(
                     "{{\"access_token\": \"{access}\", \"expires_in\": 3600, \"refresh_token\": \"{}\", \"id_token\": \"x.{claims}.y\"}}",
                     oauth.refresh

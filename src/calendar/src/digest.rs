@@ -1,7 +1,8 @@
-//! SHA-1 (a resource's name for a UID too odd to be one), SHA-256 (Google's
-//! PKCE challenge), base64, and randomness from the kernel.
+//! SHA-256 (Google's PKCE challenge, and a name for an item whose UID cannot
+//! be one), base64, and randomness from the kernel.
 
-use std::ffi::c_void;
+use std::fs::File;
+use std::io::Read;
 
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
@@ -20,7 +21,12 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
         0x5be0cd19,
     ];
-    for block in padded(data, false).chunks(64) {
+    // Padded to whole blocks of 64 bytes, its length in bits last.
+    let mut message = data.to_vec();
+    message.push(0x80);
+    message.resize((message.len() + 8).next_multiple_of(64) - 8, 0);
+    message.extend_from_slice(&(data.len() as u64 * 8).to_be_bytes());
+    for block in message.chunks(64) {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes(block[i * 4..i * 4 + 4].try_into().expect("4 bytes"));
@@ -65,66 +71,13 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     out
 }
 
-pub fn sha1(data: &[u8]) -> [u8; 20] {
-    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
-    for block in padded(data, false).chunks(64) {
-        let mut w = [0u32; 80];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes(block[i * 4..i * 4 + 4].try_into().expect("4 bytes"));
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e] = h;
-        for (i, wi) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | (!b & d), 0x5A827999),
-                20..=39 => (b ^ c ^ d, 0x6ED9EBA1),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDC),
-                _ => (b ^ c ^ d, 0xCA62C1D6),
-            };
-            let t = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(*wi);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = t;
-        }
-        for (x, y) in h.iter_mut().zip([a, b, c, d, e]) {
-            *x = x.wrapping_add(y);
-        }
-    }
-    let mut out = [0; 20];
-    for (i, v) in h.iter().enumerate() {
-        out[i * 4..i * 4 + 4].copy_from_slice(&v.to_be_bytes());
-    }
-    out
-}
-
-/// The message padded to whole 64-byte blocks, its length in bits last.
-fn padded(data: &[u8], _little: bool) -> Vec<u8> {
-    let mut m = data.to_vec();
-    m.push(0x80);
-    while m.len() % 64 != 56 {
-        m.push(0);
-    }
-    m.extend_from_slice(&((data.len() as u64).wrapping_mul(8)).to_be_bytes());
-    m
-}
-
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-const STANDARD: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const URLSAFE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-fn encode(bytes: &[u8], alphabet: &[u8; 64], pad: bool) -> String {
+pub fn base64(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let n = chunk
@@ -132,34 +85,35 @@ fn encode(bytes: &[u8], alphabet: &[u8; 64], pad: bool) -> String {
             .enumerate()
             .fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
         for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(alphabet[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else if pad {
-                out.push('=');
-            }
+            out.push(if i <= chunk.len() {
+                ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char
+            } else {
+                '='
+            });
         }
     }
     out
 }
 
-pub fn base64(bytes: &[u8]) -> String {
-    encode(bytes, STANDARD, true)
-}
-
 /// base64url without its padding (RFC 7636's).
 pub fn b64url(bytes: &[u8]) -> String {
-    encode(bytes, URLSAFE, false)
+    base64(bytes)
+        .trim_end_matches('=')
+        .replace('+', "-")
+        .replace('/', "_")
 }
 
 /// base64url, its padding optional; none for what is not.
 pub fn unb64url(text: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(text.len() / 4 * 3);
     let (mut n, mut bits) = (0u32, 0);
-    for c in text.bytes() {
-        if c == b'=' {
-            break;
-        }
-        let v = URLSAFE.iter().position(|a| *a == c)? as u32;
+    for c in text.trim_end_matches('=').bytes() {
+        let c = match c {
+            b'-' => b'+',
+            b'_' => b'/',
+            c => c,
+        };
+        let v = ALPHABET.iter().position(|a| *a == c)? as u32;
         n = n << 6 | v;
         bits += 6;
         if bits >= 8 {
@@ -171,40 +125,18 @@ pub fn unb64url(text: &str) -> Option<Vec<u8>> {
     (bits < 6).then_some(out)
 }
 
-extern "C" {
-    fn getrandom(buf: *mut c_void, len: usize, flags: u32) -> isize;
-}
-
 /// <n> bytes from the kernel's random pool.
 pub fn random(n: usize) -> Vec<u8> {
-    let mut out = vec![0u8; n];
-    let mut filled = 0;
-    while filled < n {
-        // SAFETY: the rest of a buffer of ours.
-        let got = unsafe { getrandom(out[filled..].as_mut_ptr().cast(), n - filled, 0) };
-        if got > 0 {
-            filled += got as usize;
-        } else if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-            panic!("the kernel gave no random bytes");
-        }
-    }
+    let mut out = vec![0; n];
+    File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut out))
+        .expect("the kernel gives random bytes");
     out
 }
 
-/// A random UUID (version 4).
-pub fn uuid4() -> String {
-    let mut b = random(16);
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    let h = hex(&b);
-    format!(
-        "{}-{}-{}-{}-{}",
-        &h[..8],
-        &h[8..12],
-        &h[12..16],
-        &h[16..20],
-        &h[20..]
-    )
+/// A name nothing else has.
+pub fn unique() -> String {
+    hex(&random(16))
 }
 
 #[cfg(test)]
@@ -226,11 +158,6 @@ mod tests {
             hex(&sha256(&long)),
             "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3"
         );
-        assert_eq!(
-            hex(&sha1(b"abc")),
-            "a9993e364706816aba3e25717850c26c9cd0d89d"
-        );
-        assert_eq!(hex(&sha1(b"")), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
         // RFC 7636's example: the verifier and its challenge.
         assert_eq!(
             b64url(&sha256(b"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")),
@@ -248,8 +175,6 @@ mod tests {
             b"{\"email\": \"a@b.c\"}"
         );
         assert!(unb64url("a").is_none());
-        let id = uuid4();
-        assert_eq!(id.len(), 36);
-        assert_eq!(&id[14..15], "4");
+        assert_eq!(base64(b"fo"), "Zm8=");
     }
 }
