@@ -45,14 +45,22 @@ SHEET = """<svg xmlns="http://www.w3.org/2000/svg" width="595" height="842" font
 TABLE = """<svg xmlns="http://www.w3.org/2000/svg" width="900" height="500" font-family="Inter" font-size="44"><rect width="900" height="500" fill="white"/>
 <text x="60" y="120">Timetable</text><text x="60" y="230">Wednesday 10:15 Physics</text><text x="60" y="330">Thursday 08:30 Chemistry</text></svg>"""
 
-# A printer in the school's network, from CUPS's own package, which the computer
-# itself does not have yet.
+# A printer in the school's network, a device of its own with a name of its own
+# there: resolved hears no name from the computer it runs on. It is from CUPS's
+# package, which the computer itself does not have yet.
 PRINTER = """
 set -e
 mkdir -p /tmp/printed /tmp/cups; chmod 777 /tmp/printed
 pacman -Swdd --noconfirm --cachedir /tmp/cups cups >/dev/null
 bsdtar -xf /tmp/cups/cups-[0-9]*.pkg.tar.zst -C /tmp/cups usr/bin/ippeveprinter
-systemd-run --quiet --unit=school-printer /tmp/cups/usr/bin/ippeveprinter -d /tmp/printed -k -p 8631 -M Northfield -m Laser 'School Printer'
+ip netns add printer
+ip link add school0 type veth peer name eth0 netns printer
+ip addr add 10.78.0.1/24 dev school0; ip link set school0 up
+ip -n printer link set lo up; ip -n printer addr add 10.78.0.2/24 dev eth0; ip -n printer link set eth0 up
+systemd-run --quiet --unit=school-printer ip netns exec printer unshare -mu sh -c '
+  hostname northfield-laser; mount -t tmpfs tmpfs /run; mkdir /run/dbus
+  dbus-daemon --system --fork --nopidfile; avahi-daemon -D; sleep 2
+  exec /tmp/cups/usr/bin/ippeveprinter -d /tmp/printed -k -p 8631 -M Northfield -m Laser "School Printer"'
 """
 
 # A course's page, which says in its title what reached it.
@@ -254,7 +262,7 @@ def stick(vm):
     close_all(vm)
     vm.press("Files", 3)
     vm.shot("the stick in Files")
-    vm.click(257, 310)  # The sign beside its name.
+    vm.click(257, vm.find("SCHOOL")[1])  # The sign beside its name.
     time.sleep(4)
     vm.shot("the stick ejected")
     vm.check("the stick can be pulled out", "" if not vm.ok("findmnt -rno TARGET | grep SCHOOL") else "it is still mounted")
@@ -284,7 +292,9 @@ def printer(vm):
     time.sleep(3)
     vm.shot("the school's printer picked")
     vm.click_on("Add", beside="Cancel")
-    vm.wait("lpstat -a | grep .", 40, "the printer to be added")
+    time.sleep(1)
+    vm.shot("the school's printer being added", still=False)
+    vm.wait("lpstat -a | grep . && ! pgrep -x lpadmin", 60, "the printer to be added")
     time.sleep(3)
     vm.shot("the school's printer added")
     close_all(vm)
@@ -296,7 +306,7 @@ def printer(vm):
     vm.click_on("School_Printer")
     time.sleep(2)
     vm.shot("the school's printer chosen")
-    vm.click_on("Print", beside="Cancel")
+    vm.key("enter")
     try:
         vm.wait("ls /tmp/printed/* | grep . && ! lpstat -o | grep .", 60, "the sheet at the printer")
     finally:
@@ -342,7 +352,7 @@ def at_the_projector(vm):
         time.sleep(1)
     # It goes back by itself 15 s after, unless it is kept.
     vm.shot("mirrored", still=False)
-    vm.click_on("Keep")
+    vm.click_on("Keep", beside="Go back")
     time.sleep(18)
     vm.shot("mirrored and kept")
     vm.shot("the projector mirrored", screen=1)
