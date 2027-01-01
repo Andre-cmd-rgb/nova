@@ -9,6 +9,11 @@
 // other package's. Nothing else is told a password, and every copy held here
 // is wiped.
 //
+// The change is made by a second process of this program's. The shell kills
+// what it started as Settings closes, which between the account's password
+// and the keyring's would leave the two apart. Until passwd has its last
+// answer the second ends with the first; from then on it finishes.
+//
 // NOVA_PASSWD names the passwd to run, for the tests.
 
 use std::cmp::Reverse;
@@ -50,9 +55,11 @@ extern "C" {
 const POLLIN: i16 = 1;
 const SIGTERM: c_int = 15;
 const SIG_IGN: usize = 1;
+const PR_SET_PDEATHSIG: c_int = 1;
 const PR_SET_DUMPABLE: c_int = 4;
 const NO: c_ulong = 0;
 
+const WORK: &str = "--work";
 const LONGEST: usize = 1024;
 const MISSING: &str = "Enter all three passwords.";
 const DIFFERENT: &str = "The new passwords are not the same.";
@@ -235,6 +242,10 @@ fn change_account(passwords: &[Secret; 3]) -> Result<(), String> {
             if [Prompt::Current, Prompt::New, Prompt::Repeat].get(sent) != Some(&kind) {
                 break 'talk false;
             }
+            if kind == Prompt::Repeat {
+                // SAFETY: no handler of ours, only the signal ignored.
+                unsafe { signal(SIGTERM, SIG_IGN) };
+            }
             let mut answer = Secret::with_room(LONGEST + 1);
             answer.0.extend_from_slice(&passwords[sent].0);
             answer.0.push(b'\n');
@@ -254,10 +265,10 @@ fn change_account(passwords: &[Secret; 3]) -> Result<(), String> {
 }
 
 /// gnome-keyring's login keyring given the new password too, asked as its own
-/// PAM module asks, so that the next login still opens it. A keyring whose
-/// password was another keeps it, and gnome-keyring asks for it at the next
-/// login.
-fn change_keyring(old: &Secret, new: &Secret) -> io::Result<()> {
+/// PAM module asks, so that the next login still opens it. False for a
+/// keyring whose password was another: it keeps it, and gnome-keyring asks
+/// for it at the next login.
+fn change_keyring(old: &Secret, new: &Secret) -> io::Result<bool> {
     const CHANGE: u32 = 2;
     let runtime = env::var_os("XDG_RUNTIME_DIR").ok_or(io::ErrorKind::NotFound)?;
     let mut daemon = UnixStream::connect(PathBuf::from(runtime).join("keyring/control"))?;
@@ -278,11 +289,15 @@ fn change_keyring(old: &Secret, new: &Secret) -> io::Result<()> {
         ask.0.extend_from_slice(part);
     }
     daemon.write_all(&ask.0)?;
-    daemon.read_exact(&mut [0; 8])
+    // Its length, and 0 for done.
+    let mut reply = [0; 8];
+    daemon.read_exact(&mut reply)?;
+    Ok(reply[4..] == [0; 4])
 }
 
-/// What is left to do by hand: only KWallet can give a wallet a new password.
-fn note() -> &'static str {
+/// What is left to do by hand: only KWallet can give a wallet a new password,
+/// and a keyring may have <kept> its own.
+fn note(kept: bool) -> &'static str {
     let folder = |name| env::var_os(name).map(PathBuf::from);
     let data = match folder("XDG_DATA_HOME") {
         Some(data) => data,
@@ -290,6 +305,8 @@ fn note() -> &'static str {
     };
     if data.join("kwalletd/kdewallet.kwl").exists() {
         "KWallet keeps its old password. Give it the new one in KWalletManager."
+    } else if kept && data.join("keyrings/login.keyring").exists() {
+        "Saved passwords keep their old password. You are asked for it at the next login."
     } else {
         ""
     }
@@ -299,11 +316,8 @@ fn change() -> Result<&'static str, String> {
     let stdin = io::stdin().as_fd().try_clone_to_owned();
     let passwords = read_passwords(File::from(stdin.map_err(|_| MISSING)?))?;
     change_account(&passwords)?;
-    // Cancelled from here on, the keyring would be left with the old one.
-    // SAFETY: no handler of ours, only the signal ignored.
-    unsafe { signal(SIGTERM, SIG_IGN) };
-    let _ = change_keyring(&passwords[0], &passwords[1]);
-    Ok(note())
+    let followed = change_keyring(&passwords[0], &passwords[1]);
+    Ok(note(matches!(followed, Ok(false))))
 }
 
 fn json(text: &str) -> String {
@@ -316,15 +330,36 @@ fn json(text: &str) -> String {
         .collect()
 }
 
+/// The second process, and how it ended.
+fn in_its_own() -> io::Result<ExitCode> {
+    let mut work = Command::new(env::current_exe()?);
+    // SAFETY: a system call alone.
+    unsafe {
+        work.arg(WORK).pre_exec(|| {
+            prctl(PR_SET_PDEATHSIG, SIGTERM as c_ulong);
+            Ok(())
+        });
+    }
+    Ok(ExitCode::from(u8::from(!work.status()?.success())))
+}
+
 fn main() -> ExitCode {
-    // No core dump, and no other program of the user's reads its memory.
-    // SAFETY: a flag of this process's own.
-    unsafe { prctl(PR_SET_DUMPABLE, NO) };
-    let (ok, error, note) = match change() {
+    let mut result = Err("Could not start the password change.".into());
+    if env::args().nth(1).as_deref() == Some(WORK) {
+        // No core dump, and no other program of the user's reads its memory.
+        // SAFETY: a flag of this process's own.
+        unsafe { prctl(PR_SET_DUMPABLE, NO) };
+        result = change();
+    } else if let Ok(code) = in_its_own() {
+        return code;
+    }
+    let (ok, error, note) = match result {
         Ok(note) => (true, String::new(), note),
         Err(error) => (false, error, ""),
     };
-    println!(
+    // Nobody may be there to hear it any more.
+    let _ = writeln!(
+        io::stdout(),
         r#"{{"ok": {ok}, "error": "{}", "note": "{note}"}}"#,
         json(&error)
     );

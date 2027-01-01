@@ -68,6 +68,7 @@ if [[ $new == 'echo secret' ]]; then
   echo "passwd: rejected $new"
   exit 1
 fi
+[[ -z ${PASSWD_SLOW:-} ]] || { : >"$ARGV_LOG.answered"; sleep 1; }
 echo "passwd: password updated successfully"
 STUB
   chmod +x "$SCRATCH/bin/passwd"
@@ -183,11 +184,34 @@ export -f change_all keep_a_secret
   [ "$output" = chrome-key ]
 }
 
+# Settings closed while it says "Changing…": the shell kills the helper.
+killed_once_answered() {
+  local shell_end helper_pid
+  printf '%s\0' 'old secret' 'new secret' 'new secret' >"$ARGV_LOG.input"
+  exec {shell_end}< <(exec "$helper" <"$ARGV_LOG.input")
+  helper_pid=$!
+  until [[ -e $ARGV_LOG.answered ]]; do sleep 0.02; done
+  kill -KILL "$helper_pid"
+  # What it says, to the end of the change.
+  cat <&"$shell_end"
+}
+export -f killed_once_answered
+
+@test "killed once passwd has its answers, the keyring still follows the account" {
+  export helper PASSWD_SLOW=1
+  logged_in 'old secret' keep_a_secret
+  run logged_in 'old secret' killed_once_answered
+  [ "$(jq -r .ok <<<"$output")" = true ]
+  run logged_in 'new secret' secret-tool lookup application chrome
+  [ "$output" = chrome-key ]
+}
+
 @test "a login keyring with a password of its own keeps it, and the account's changes" {
   export helper
   logged_in 'its own' keep_a_secret
   run logged_in 'old secret' change_all 'old secret' 'new secret'
   [ "$(jq -r .ok <<<"$output")" = true ]
+  [[ $(jq -r .note <<<"$output") == "Saved passwords keep their old password."* ]]
   run logged_in 'its own' secret-tool lookup application chrome
   [ "$output" = chrome-key ]
 }
