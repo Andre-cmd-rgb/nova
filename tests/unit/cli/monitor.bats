@@ -108,10 +108,8 @@ live_two() {
   # The displays are settled in the same eval, so that one made larger is
   # never shown over the one beside it.
   [ "$(sed -n '/^hyprctl eval/,$p' "$CALLS" | sed -n 2p)" = 'nova.displays.changed()' ]
-  # X11 apps are told the displays as they are after the change, and Nova's
-  # wallpaper is drawn for them.
-  [ "$(grep -e '^hyprctl eval' -e '^nova-hyprland-x11-scale' -e '^nova-theme' "$CALLS" | cut -d' ' -f1 | paste -sd,)" = "hyprctl,nova-hyprland-x11-scale,nova-theme" ]
-  grep -qx 'nova-theme sharpen' "$CALLS"
+  # X11 apps are told the displays as they are after the change.
+  [ "$(grep -e '^hyprctl eval' -e '^nova-hyprland-x11-scale' "$CALLS" | cut -d' ' -f1 | paste -sd,)" = "hyprctl,nova-hyprland-x11-scale" ]
   grep -q "^setsid -f .*nova-monitor revert --stamp $(jq -r .stamp "$pending") --after 15$" "$CALLS"
   [ "$(jq -r '.until - now | . > 0 and . <= 15' "$pending")" = true ]
   [ ! -e "$saved" ]

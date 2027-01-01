@@ -217,10 +217,8 @@ propose() { # <candidate json> <live json> <name>...
     cmd_revert --stamp "$stamp" || true
     die "Hyprland did not take the change"
   fi
-  # X11 apps take a new scale at once, and the wallpaper is drawn for a new
-  # mode or turn.
+  # X11 apps take a new scale at once.
   nova-hyprland-x11-scale 2>/dev/null || true
-  nova-theme sharpen >/dev/null 2>&1 || true
   setsid -f "$SELF" revert --stamp "$stamp" --after "$REVERT_AFTER" </dev/null >/dev/null 2>&1
 }
 
