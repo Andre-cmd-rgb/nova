@@ -148,6 +148,7 @@ Item {
         going: service.leaving
         checking: password.checking
         prompt: password.prompt
+        blank: true
         failure: password.failure
         typed: password.typed
         onEdited: text => password.typed = text
@@ -328,6 +329,10 @@ Item {
     // said on the way.
     property string prompt: ""
     property var said: []
+    // Return with nothing typed: PAM lets an account without a password in
+    // unasked. One with a password is asked for it, which ends this before it
+    // counts as a wrong one.
+    property bool blank: false
 
     function clear() {
       patience.stop()
@@ -337,13 +342,19 @@ Item {
       prompt = ""
       failure = ""
       checking = false
+      blank = false
     }
 
     function submit(text) {
-      if (!service.locked || service.leaving || checking || text === "") return
-      failure = ""
-      checking = true
-      patience.restart()
+      if (!service.locked || service.leaving || checking) return
+      if (text === "" && (blank || prompt !== "")) return
+      if (blank) passwordPam.abort()
+      blank = text === ""
+      checking = !blank
+      if (!blank) {
+        failure = ""
+        patience.restart()
+      }
       if (prompt !== "") {
         prompt = ""
         passwordPam.respond(text)
@@ -358,7 +369,10 @@ Item {
     }
 
     function heard() {
-      if (!passwordPam.responseRequired) {
+      if (blank && passwordPam.responseRequired) {
+        blank = false
+        passwordPam.abort()
+      } else if (!passwordPam.responseRequired) {
         said = said.concat([passwordPam.message.trim()])
       } else if (given !== "") {
         passwordPam.respond(given)
@@ -371,6 +385,10 @@ Item {
     }
 
     function refuse(why) {
+      if (blank) {
+        blank = false
+        return
+      }
       patience.stop()
       given = ""
       prompt = ""

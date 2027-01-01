@@ -221,6 +221,11 @@ ShellRoot {
   function checked() {
     keys.keyClick(Qt.Key_Return)
     check(given.length === 0, "Return in an empty field asks nothing")
+    view.blank = true
+    keys.keyClick(Qt.Key_Return)
+    check(given.length === 1 && given[0] === "", "but where the account may have no password")
+    view.blank = false
+    given = []
     type("one")
     keys.keyClick(Qt.Key_Return)
     check(given.join() === "one" && typed === "", "Return hands the password over, and the field lets go of it")

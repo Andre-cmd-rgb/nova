@@ -158,7 +158,30 @@ ShellRoot {
     rules("system-auth", auth, () => sh.run("rm \"$HOME/pam/nova-lock-password\"", () => {
       service.patience.interval = 20000
       type("right")
-      waiter.when(() => service.sessionOpen, "without Nova's rules the system's open it", finish)
+      waiter.when(() => service.sessionOpen, "without Nova's rules the system's open it", none)
+    }))
+  }
+
+  // pam_unix lets an account without a password in and asks nothing.
+  function none() {
+    rules("nova-lock-password", auth, () => locked(() => {
+      service.passwordPam.config = "nova-lock-password"
+      const password = service.password
+      let asked = false
+      service.passwordPam.activeChanged.connect(() => asked = true)
+      keys.keyClick(Qt.Key_Return)
+      check(asked && !password.checking, "Return with nothing typed asks PAM, and says nothing of it")
+      waiter.when(() => !password.blank, "PAM wants a password", () => {
+        check(service.locked && password.failure === "" && password.prompt === "", "an account with one is not let in, nor told off")
+        keys.keyClick(Qt.Key_Return)
+        type("right")
+        waiter.when(() => service.sessionOpen, "a password typed meanwhile opens the lock", () => {
+          rules("nova-lock-password", "auth sufficient pam_permit.so\n", () => locked(() => {
+            keys.keyClick(Qt.Key_Return)
+            waiter.when(() => service.sessionOpen, "an account without a password is let in", finish)
+          }))
+        })
+      })
     }))
   }
 }

@@ -18,6 +18,7 @@ import "../../Commons/ClockFormat.js" as ClockFormat
 //   fingerReady         a finger can open it too: the mark shows
 //   typed               the holder's copy of the field
 //   prompt              what to type, where it is not the password
+//   blank               Return does with nothing typed
 //   checking, failure   a check under way; why the last one failed
 //   takesInput          whether the field takes keys
 //
@@ -34,6 +35,7 @@ Item {
   property bool fingerReady: false
   property string typed: ""
   property string prompt: ""
+  property bool blank: false
   property bool checking: false
   property string failure: ""
   property bool takesInput: true
@@ -55,7 +57,7 @@ Item {
 
   function submit() {
     next = checking
-    if (checking || typed === "") return
+    if (checking || (typed === "" && !blank)) return
     const given = typed
     edited("")
     submitted(given)
