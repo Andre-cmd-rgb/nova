@@ -1,58 +1,33 @@
 #!/bin/bash
-# nmcli as the network panel's enterprise join asks it
-# (panels/network/bin/join-enterprise), with nothing of NetworkManager's
-# reached; tests/unit/shell/join-enterprise.bats uses it too. Each call is
-# noted in $HOME/stub-calls, a line a call, as `record` notes one; where
-# $HOME/nmcli-looks-apart is, those of a look (`join-enterprise look`,
-# which the panel runs as a prompt opens, beside its joins) are noted in
-# $HOME/stub-looks instead, so that a join's calls are told apart. Where
-# $HOME/nmcli-spy holds a text (an identity), each call looks through every
-# process's arguments for it, and notes each one that has it in
-# $HOME/nmcli-spied, as "<pid> <arguments>".
+# nmcli for the network panel's tests and join-enterprise.bats. What it reads and
+# writes in $HOME:
 #
-# NetworkManager's profiles are $HOME/nmcli-profiles, one a line, split by
-# tabs: uuid, type, name, SSID, key management, EAP method, inner method,
-# sign-in timeout, CA certificate, system CAs, domain, autoconnect, and
-# (optional) any other settings as <property>=<value> pairs split by ";".
-# `connection add`, `modify` and `delete` change them as nmcli would (a
-# setting with no column of its own kept with the other settings), and
-# `connection show` lists them (-t -f, of UUID, TYPE and NAME) or gives the
-# fields of those it is given (uuid <uuid>, one or more: -t name:value
-# lines, or -g values, an empty line between two profiles), leaving out
-# those of a setting the profile has none of, and escaping : and \ unless
-# -e no; at one unknown it stops, and ends in 10, as nmcli does.
-# connection.timestamp is 0 unless the profile's other settings give it.
-# <NL> in a profile's text is a line break, which nmcli writes as it is, -e
-# no or not; <SEMI> in its other settings is a ";", which splits them
-# there. $HOME/nmcli-show-extra, where there is one, is added to a
-# profile's fields (-f), as lines that are no field. `add` and `modify` end
-# with the code in $HOME/nmcli-add-exit and $HOME/nmcli-modify-exit
-# (modify waits $HOME/nmcli-modify-sleep seconds first), changing nothing
-# unless it is 0.
-# `connection up` notes its open files (their numbers) in
-# $HOME/nmcli-up-fds, its process in $HOME/nmcli-up-pid, waits
-# $HOME/nmcli-up-sleep seconds, then ends with the code in
-# $HOME/nmcli-up-exit, or, where $HOME/nmcli-up-exits has a line left, its
-# first one, taken away (a code a call); `device show` prints
-# $HOME/nmcli-device.
+#   stub-calls          each call, a line; with nmcli-looks-apart there, those
+#                       of `join-enterprise look` go to stub-looks instead
+#   nmcli-spy           a text looked for in every process's arguments at each
+#                       call; finds go to nmcli-spied, "<pid> <arguments>"
+#   nmcli-profiles      the profiles, a line each, split by tabs: uuid, type,
+#                       name, SSID, key management, EAP method, inner method,
+#                       sign-in timeout, CA certificate, system CAs, domain,
+#                       autoconnect, other settings as <property>=<value>;...
+#                       <NL> is a line break, <SEMI> a ";"
+#   nmcli-show-extra    lines added to a profile's fields that are no field
+#   nmcli-{add,modify}-exit, nmcli-modify-sleep
+#                       how those end; they change nothing unless it is 0
+#   nmcli-up-{fds,pid}  the open files and the process of `connection up`
+#   nmcli-up-{sleep,exit,exits}
+#                       how long it takes and how it ends (exits: a line a call)
+#   nmcli-device        what `device show` prints
+#   nmcli-edit-env, nmcli-set
+#                       what `connection edit` was given: its cache and readline
+#                       keys; each set as <property>=<value>, remove and save
+#   nmcli-{set,save}-refused
+#                       a set or save to refuse
 #
-# `connection edit` notes the cache and readline keys it was given
-# (XDG_CACHE_HOME=..., INPUTRC=..., a line each) in $HOME/nmcli-edit-env,
-# and reads its prompt as nmcli 1.58 does: each line stripped
-# of the spaces at either end, then `set <property> <value>`, the value what
-# follows the spaces after the property, and a value left empty asked for
-# on the next line (which is then the value, stripped too). What each set
-# gave is added to $HOME/nmcli-set as <property>=<value>, `remove
-# <property>` and `save` as lines of their own: a password nmcli would
-# change shows changed there. A save puts what was set in the profile, but
-# a password, which NetworkManager keeps among its secrets. As
-# nmcli does, it says what it did after an "nmcli> " prompt, goes on past a
-# set it refused ($HOME/nmcli-set-refused) with an Error: line, and ends in
-# 0 all the same; a save it refused ($HOME/nmcli-save-refused) ends in 1.
-# And as nmcli does, at `quit` it writes every line it was given to
-# nmcli-history in $XDG_CACHE_HOME (else ~/.cache), letting it go without a
-# word where it cannot; a cache that is no folder (/dev/null) it warns of as
-# it starts, as nmcli does reading the history it cannot.
+# It answers as nmcli 1.58 does: escapes : and \ unless -e no, stops at an
+# unknown profile with 10, and in `connection edit` strips each line, asks for an
+# empty value on the next, goes on past a refused set, and at `quit` writes what
+# it was given to nmcli-history in $XDG_CACHE_HOME.
 line=nmcli
 for word in "$@"; do line="$line $word"; done
 noted=$HOME/stub-calls

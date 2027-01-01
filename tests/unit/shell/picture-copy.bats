@@ -1,21 +1,9 @@
 #!/usr/bin/env bats
 
-# Commons/picture-copy.sh, the one copy of a picture another program names
-# (Commons/Pictures.qml, notifications' files.sh): a regular file alone,
-# looked at without opening it and opened without waiting, 5 MiB at most
-# read within 1 s, a copy taking its place only whole, the user's alone to
-# read; a pipe, a link to one, a device, a file under a lease and a file too big
-# get none, at once, and the jobs after them run. A copy is of a picture
-# that names no other file: a PNG, a JPEG, a GIF, a WebP or an XPM as it
-# is, anything else drawn as a PNG by librsvg from its standard input (an
-# SVG, which Qt would let name a pipe), or none. A player's cover at an
-# https address is fetched into such a copy, from an address on the
-# internet alone, 1 MiB at most within 3 s, following no redirect, and not
-# on a metered connection, nor one NetworkManager says nothing of: checked
-# against a server of the test's own on 127.0.0.1, with a certificate of
-# its own, which curl is told to trust (CURL_CA_BUNDLE) and the script, in
-# its source tree alone, to take (NOVA_PICTURE_TEST_ADDRESS), and no
-# network.
+# Commons/picture-copy.sh: what it copies, what it draws and what it refuses, as
+# its own header says. Covers are fetched from a server of the test's own on
+# 127.0.0.1, whose certificate curl is told to trust (CURL_CA_BUNDLE) and whose
+# address the script takes in its source tree alone (NOVA_PICTURE_TEST_ADDRESS).
 
 load ../test_helper
 
@@ -512,17 +500,12 @@ for turn in (1, 3, 6, 8):
     'no ::ffff:0:127.0.0.1' 'no ::ffff:0:8.8.8.8' 8.8.8.8 2606:4700:4700::1111 ::ffff:8.8.8.8)" ]
 }
 
-# A server on 127.0.0.1, https on $https and plain http on $http, with a
-# certificate of its own: a picture (/good.png), a photo of 600 by 400
-# (/photo.png), an SVG naming a pipe (/naming.svg), a redirect to the picture by https (/moved), by http
-# (/to-http) and to a file:// (/to-file), a picture that says it is 1.5 MiB
-# (/big) and one that says nothing of its size and goes on (/endless, 64
-# MiB of chunks, unless the client lets go first, which the server notes),
-# a page that is no picture (/page), one that starts a picture and then
-# waits 10 s (/slow), and a 404 (/gone). Every answer says its length or
-# comes in chunks: a body that ends with the connection is one that TLS
-# says was cut short. The machine's own network has no say: no proxy, and
-# busctl a stand-in that says the connection is not metered.
+# A server on 127.0.0.1, https on $https and plain http on $http: pictures
+# (/good.png, /photo.png), an SVG naming a pipe (/naming.svg), redirects to the
+# picture (/moved, /to-http, /to-file), one that says it is 1.5 MiB (/big), one
+# that goes on without saying (/endless), a page (/page), one that waits 10 s
+# (/slow) and a 404 (/gone). Each says its length or comes in chunks, as TLS
+# calls a body cut short otherwise. No proxy, and not metered.
 serve() {
   local s=$SCRATCH/server
   mkdir -p "$s"
