@@ -220,6 +220,8 @@ ShellRoot {
       check(bar.panelOpen("one") && bar.closePanel("one") && !on("HEADLESS-2").opened, "and closes wherever it is open")
       ipc(["call", "nova.clock", "refresh"], () => {
         same(bar.copiesOf("nova.clock").map(clock => clock.refreshed), [1, 1], "a new time zone reaches the clock on both")
+        bar.focusedScreen = "HEADLESS-2"
+        bar.openPanel("one")
         command.go(["swaymsg", "output HEADLESS-2 unplug"], () =>
           waiter.when(() => bar.slots.every(slot => slot.screenName === "HEADLESS-1") && bar.copiesOf("a").length === 1, "and its bar goes with it", finish))
       })
@@ -228,6 +230,7 @@ ShellRoot {
 
   function finish() {
     check(true, "unplugged, its bar goes with it")
+    check(!bar.popup && bar.openPanel("one") && bar.popup === slot("one").widget, "  and a panel open there, which opens here again")
     console.log("DONE")
     Qt.quit()
   }
