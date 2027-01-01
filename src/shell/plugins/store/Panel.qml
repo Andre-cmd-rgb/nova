@@ -39,12 +39,15 @@ StoreData {
   following: window.visible
 
   // Where the page under an app's was, for Back.
-  property var left: null
+  property var scrolled: null
 
-  // Through none, so that another app's page is made anew.
+  // Through none, so that another app's page is made anew. The page keeps
+  // its app while it goes.
+  property var opened: null
   function show(app) {
-    if (shownId === "" && content.item) left = { y: content.item.contentY, index: content.item.currentIndex }
+    if (shownId === "" && content.item) scrolled = { y: content.item.contentY, index: content.item.currentIndex }
     shownId = ""
+    opened = app
     shownId = app.id
   }
 
@@ -53,8 +56,8 @@ StoreData {
     Qt.callLater(() => {
       var page = content.item
       if (!page) return
-      if (left && left.index !== undefined) page.currentIndex = left.index
-      if (left && left.y !== undefined) page.contentY = left.y
+      if (scrolled && scrolled.index !== undefined) page.currentIndex = scrolled.index
+      if (scrolled) page.contentY = scrolled.y
       if (page.currentItem) page.currentItem.forceActiveFocus()
       else page.forceActiveFocus()
     })
@@ -94,6 +97,7 @@ StoreData {
   onShownIdChanged: viewer.pictures = []
   onQueryChanged: settle.restart()
   onSearchedChanged: if (searched !== "") shownId = ""
+  onShownChanged: if (shown) opened = shown
   onCatalogChanged: findWanted()
 
   Timer {
@@ -363,6 +367,6 @@ StoreData {
   }
   Component {
     id: appPage
-    AppPage { store: root; app: root.shown }
+    AppPage { store: root; app: root.opened }
   }
 }

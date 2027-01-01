@@ -30,6 +30,10 @@ ShellRoot {
     return item && item.app ? item.app.name : item && item.text !== undefined ? item.text : ""
   }
 
+  function front() {
+    return scene.all(item => item.spotlight !== undefined)[0]
+  }
+
   Component.onCompleted: {
     store.open("{}")
     scene.play([
@@ -102,6 +106,14 @@ ShellRoot {
       ["an app nobody knows is searched for", () => store.searched === "no-such-app" && store.shownId === "", () => store.open('{"page":"create"}')],
       ["opened at a page", () => store.page === "create" && store.searched === "" && scene.listed().join() === "GIMP,Inkscape,Blender,Krita", null],
       scene.picture("create"),
+
+      ["", () => true, () => store.open("{}")],
+      ["", () => front() && front().contentHeight > front().height + 300, () => {
+        front().contentY = 300
+        store.show(store.catalog.byId["org.gimp.GIMP"])
+      }],
+      ["", () => !front() && scene.button("Discover"), () => scene.press("Discover")],
+      ["Back is where one was", () => front() && front().contentY === 300 && front().contentHeight > front().height, null],
 
       // Twice the text, in the smallest window.
       ["", () => true, () => scene.sh("mkdir -p \"$HOME/.config/nova\" && printf '[font]\\nbase-size = 24\\n' >\"$HOME/.config/nova/shell.toml\"")],

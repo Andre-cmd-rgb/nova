@@ -294,7 +294,7 @@ PageScroll {
   }
 
   Column {
-    visible: rows.count > 0 || site.visible
+    visible: rows.count > 0 || !!page.entry.homepage
     width: parent.width
     spacing: Style.space(10)
 

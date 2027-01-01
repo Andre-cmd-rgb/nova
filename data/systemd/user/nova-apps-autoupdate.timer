@@ -1,10 +1,8 @@
 [Unit]
 Description=Update Flathub's apps by themselves, once a day
-ConditionUser=!@system
 # There only while it is switched on (nova-apps-autoupdate).
 ConditionPathExists=%E/nova/apps-autoupdate
 PartOf=nova-session.target
-After=graphical-session.target
 
 [Timer]
 # Every few hours, since a turn can find the laptop on battery or offline;

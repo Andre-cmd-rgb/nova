@@ -102,14 +102,18 @@ stub() { # name body
   grep -qx 'arg=some &app' "$CALLS"
 }
 
-@test "the AUR: built by the user's own helper, in a terminal" {
-  stub nova-launch-tui 'echo "$*" >>"$CALLS"'
-  stub yay ''
-  # A paru of this computer's own is not the test's.
-  command -v paru >/dev/null && stub paru ''
+@test "the AUR: built by the user's own helper, in a terminal, and the App Center hears of it" {
+  stub nova-launch-tui 'shift; "$@" </dev/null'
+  for helper in yay paru; do
+    # A paru of this computer's own is not the test's.
+    [[ $helper == yay ]] || command -v paru >/dev/null || continue
+    stub "$helper" 'echo "helper $*" >>"$CALLS"'
+  done
+  export XDG_RUNTIME_DIR=$SCRATCH/run
+  mkdir -p "$XDG_RUNTIME_DIR/nova/apps"
   run nova-apps-aur install google-chrome
-  [ "$status" -eq 0 ]
-  grep -qE 'aur (paru|yay) google-chrome$' "$CALLS"
+  grep -qx 'helper -S -- google-chrome' "$CALLS"
+  [ "$(jq -r .state "$XDG_RUNTIME_DIR/nova/apps/jobs")" = done ]
   run nova-apps-aur install '--root=/'
   [ "$status" -eq 2 ]
 }
