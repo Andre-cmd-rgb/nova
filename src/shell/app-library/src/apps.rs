@@ -50,9 +50,6 @@ pub struct App {
 pub struct Library {
     /// By name.
     pub apps: Vec<App>,
-    /// The entries left out, and those that ask for the discrete GPU, by ID.
-    pub hidden: Vec<String>,
-    pub discrete: Vec<String>,
     /// Every icon name the entries give, those left out among them.
     pub icons: BTreeSet<String>,
 }
@@ -78,12 +75,8 @@ pub fn read(places: &Places, desktops: &str) -> Library {
         if !icon.is_empty() && !icon.contains('/') {
             library.icons.insert(icon.clone());
         }
-        if entry.is("PrefersNonDefaultGPU") || entry.is("X-KDE-RunOnDiscreteGpu") {
-            library.discrete.push(id.clone());
-        }
         let exec = command(entry.get("Exec"));
         if reader.hides(&entry, &exec, &path, &id) {
-            library.hidden.push(id);
             continue;
         }
         let from = if exec[0].ends_with("flatpak") {
@@ -560,20 +553,6 @@ mod tests {
         let library = library(&scratch, "# a comment\ntool*\n");
         // The user's own copy of an entry Nova hides is shown.
         assert_eq!(names(&library), ["action", "app", "here", "My tool"]);
-        assert_eq!(
-            library.hidden,
-            [
-                "elsewhere",
-                "gone",
-                "kcm_mouse",
-                "left-over",
-                "link",
-                "nodisplay",
-                "not-here",
-                "tool-1.2",
-                "trial"
-            ]
-        );
     }
 
     #[test]

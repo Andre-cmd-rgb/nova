@@ -67,11 +67,6 @@ Item {
       osd.open(requestJson)
       return "ok"
     }
-
-    function close(): string {
-      osd.close()
-      return "ok"
-    }
   }
 
   // By its ink, as Nerd Font glyphs spill out of their cells.

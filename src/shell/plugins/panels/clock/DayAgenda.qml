@@ -114,7 +114,7 @@ Column {
     width: agenda.width
     height: Style.space(26)
     radius: Style.cornerRadius
-    color: hover.hovered ? Style.hoverFillFor(agenda.ink, Commons.Color.accent) : "transparent"
+    color: hover.hovered ? Style.hoverFillFor(agenda.ink) : "transparent"
 
     HoverHandler {
       id: hover
@@ -154,7 +154,7 @@ Column {
           visible: entry.task
           anchors.verticalCenter: parent.verticalCenter
           text: entry.done ? "󰄵" : "󰄱"
-          color: entry.done ? entry.faded : Style.selectedStateColor(agenda.ink, Commons.Color.accent)
+          color: entry.done ? entry.faded : agenda.ink
           font.family: agenda.panel.family
           font.pixelSize: Style.font.icon
 

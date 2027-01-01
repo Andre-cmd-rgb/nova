@@ -630,6 +630,15 @@ window_rule {match={class=org\.quickshell,title=Welcome to Nova},pin=true}' ]
   fails grep -qxE -- "$rule" <<<libreoffice-calc
 }
 
+# As large as it asks to be, it covered the bar at 125 %.
+@test "LibreOffice's file dialogs are of a good size, and its questions as large as they ask" {
+  title=$(rules | sed -n 's/^window_rule {match={class=(soffice|libreoffice-\.\*),title=\(.*\)},tag=+floating-window}$/\1/p')
+  grep -qxE -- "$title" <<<Open
+  grep -qxE -- "$title" <<<'Save As'
+  fails grep -qxE -- "$title" <<<'Save Document?'
+  fails grep -qxE -- "$title" <<<'Text Import - [Prices.csv]'
+}
+
 # Chrome's first windows, its terms of service and its welcome, come before
 # Chrome has named itself: a window with no app ID.
 @test "a window that names no app floats in the middle, and nothing is tiled by a rule" {

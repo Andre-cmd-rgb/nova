@@ -164,7 +164,7 @@ Sheet {
             width: board.key
             height: Math.round(board.key * 1.25)
             radius: Style.smallRadius
-            color: Style.normalFillFor(Commons.Color.foreground, Commons.Color.accent)
+            color: Style.normalFillFor(Commons.Color.foreground)
             Text {
               anchors.horizontalCenter: parent.horizontalCenter
               anchors.bottom: cap.letter ? undefined : parent.bottom

@@ -19,7 +19,7 @@ Section {
   readonly property string stage: job.state || ""
   readonly property bool busy: ["waiting", "running", "done"].indexOf(stage) >= 0
 
-  Line {
+  ListRow {
     label: "Dictation"
     detail: root.stage === "done" ? "Starting it"
       : root.busy ? root.job.text + (root.job.progress > 0 ? " " + root.job.progress + "%" : "")

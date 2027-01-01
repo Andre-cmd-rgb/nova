@@ -13,7 +13,6 @@ var AUDIO = 1
 var VIDEO = 2
 var STREAM = 4
 var SOURCE = 8
-var SINK = 16
 
 var KINDS = ["camera", "microphone", "screen"]
 

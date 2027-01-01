@@ -13,7 +13,6 @@ Item {
   property bool dimmed: false
   property string title: ""
   property string note: ""
-  property alias noteOpacity: noteLine.opacity
   property color ink: Commons.Color.foreground
   property string family: Style.font.family
   property alias end: endSlot.data

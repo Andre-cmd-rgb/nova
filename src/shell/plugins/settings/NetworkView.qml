@@ -104,7 +104,7 @@ Section {
     onRunningChanged: if (!running) Qt.callLater(root.apply)
   }
 
-  Line {
+  ListRow {
     label: "IP address"
     detail: root.link.ip || ""
     Button {
@@ -115,12 +115,12 @@ Section {
       onClicked: Quickshell.execDetached(["wl-copy", "--", root.link.ip])
     }
   }
-  Line {
+  ListRow {
     visible: !!root.link.gateway
     label: "Router"
     detail: root.link.gateway || ""
   }
-  Line {
+  ListRow {
     label: "DNS"
     detail: root.link.dns || ""
     Dropdown {

@@ -113,7 +113,7 @@ Column {
       onClicked: root.run(["nova-time", "network", checked ? "off" : "on"], { ntp: !checked })
     }
 
-    Line {
+    ListRow {
       label: "Date and time"
       // Written anew for each state read: a new zone has the same moment.
       detail: root.info ? Model.nowText(root.now, root.twentyFour) : ""
@@ -140,7 +140,7 @@ Column {
       onClicked: root.run(["nova-time", "zone", "automatic", checked ? "off" : "on"], { automaticZone: !checked })
     }
 
-    Line {
+    ListRow {
       label: "Time zone"
       detail: Model.placeText(root.info)
       Button {
@@ -217,7 +217,7 @@ Column {
     Section {
       width: parent.width
 
-      Line {
+      ListRow {
         label: "Date"
         detail: "Year, month and day"
         TextField {
@@ -228,7 +228,7 @@ Column {
         }
       }
 
-      Line {
+      ListRow {
         label: "Time"
         detail: root.twentyFour ? "Hours and minutes" : "Hours, minutes, AM or PM"
         TextField {

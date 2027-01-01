@@ -93,7 +93,7 @@ Column {
         values: root.problems
         objectProp: "id"
       }
-      Line {
+      ListRow {
         id: row
         required property var modelData
         readonly property bool busy: root.fixing === modelData.id
@@ -113,7 +113,7 @@ Column {
   }
 
   Section {
-    Line {
+    ListRow {
       label: "Report for a bug"
       detail: reporter.running ? "Writing it…"
         : root.report !== "" ? "Saved as " + root.report.slice(root.report.lastIndexOf("/") + 1)

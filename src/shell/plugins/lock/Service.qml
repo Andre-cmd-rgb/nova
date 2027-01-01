@@ -303,6 +303,7 @@ Item {
   // Any key, click or move under the lock: the screens come on, and the time
   // until they go dark starts again.
   function stir() {
+    asleep = false
     if (!locked || leaving) return
     light()
     dark.restart()
@@ -347,10 +348,38 @@ Item {
     onIsIdleChanged: if (!isIdle) service.stir()
   }
 
+  // Dark on battery, the computer goes to sleep. What is at work keeps it
+  // awake, and is asked again once the same time has passed.
+  readonly property int sleepAfter: darkened ? Math.min(IdleTimes.sleep(config.idle, onBattery), 2000000) * 1000 : 0
+  onSleepAfterChanged: if (!sleepAfter) sleeper.running = false
+
+  Timer {
+    interval: Math.max(1, service.sleepAfter)
+    running: service.sleepAfter > 0
+    repeat: true
+    onTriggered: {
+      service.note("unused")
+      service.asleep = true
+      sleeper.running = true
+    }
+  }
+
+  property bool asleep: false
+  Process {
+    id: sleeper
+    command: ["nova-system-sleep", "unused"]
+    stdout: StdioCollector {
+      onStreamFinished: if (text.trim()) service.note("kept-awake: " + text.trim().split("\n").join(", "))
+    }
+    onExited: code => { if (code) service.asleep = false }
+  }
+
   // The time a sleep took does not count, and the reader is back.
   Connections {
     target: Commons.Wake
     function onWoke() {
+      // No key may come with the wake: a power button's wakes and no more.
+      if (service.asleep) service.stir()
       if (dark.running) dark.restart()
       finger.woke()
     }

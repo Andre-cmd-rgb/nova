@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import "lib"
 import "plugins/services/media" as Media
 
 // The media card's cover is the file the player names, which may be a pipe:
@@ -47,23 +48,10 @@ ShellRoot {
     function press() { }
   }
 
-  QtObject {
+  FakeBar {
     id: bar
-    readonly property var shell: QtObject {
-      function serviceFor(id) { return id === "nova.media" ? media : null }
-    }
-    property bool tucked: false
-    property var popup: null
-    property var buttons: []
-    function claimPopup(key, open) { popup = open ? key : null }
-    readonly property color textColour: "white"
-    readonly property bool textFades: true
-    readonly property string fontFamily: "sans-serif"
-    readonly property int thickness: 30
-    readonly property var tip: QtObject {
-      function ask() { }
-      function withdraw() { }
-    }
+    textFades: true
+    services: ({ "nova.media": media })
   }
 
   Media.BarWidget {
@@ -102,33 +90,7 @@ ShellRoot {
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 100
-    waiter.restart()
-  }
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(false, what)
-        test.end()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 5 }
 
   // A pipe and a picture where a player would put them, and a picture and
   // a page that is none on the web as the faked curl serves them; and a
@@ -157,17 +119,17 @@ ShellRoot {
     art = "file://" + pipe
     widget.open()
     check(String(cover().source) === "", "a cover is not shown before its copy is made")
-    when(() => answered(pipe), "the pipe is answered for", piped)
+    waiter.when(() => answered(pipe), "the pipe is answered for", piped)
   }
 
   function piped() {
     check(String(cover().source) === "" && cover().status === Image.Null, "a pipe as the cover gets no copy, and is never opened")
     after.source = "file://" + photo
-    when(() => after.status === Image.Ready, "a picture loaded after it still loads", () => {
+    waiter.when(() => after.status === Image.Ready, "a picture loaded after it still loads", () => {
       check(true, "  and a picture loaded after it still loads")
       art = "file://" + photo
       track = 2
-      when(() => cover().status === Image.Ready, "a cover file is shown", shown)
+      waiter.when(() => cover().status === Image.Ready, "a cover file is shown", shown)
     })
   }
 
@@ -181,7 +143,7 @@ ShellRoot {
     art = "file://" + photo
     track = 4
     check(String(cover().source) === "", "the next track's cover, under the same name, is copied anew")
-    when(() => cover().status === Image.Ready, "the next track's cover is shown", () => {
+    waiter.when(() => cover().status === Image.Ready, "the next track's cover is shown", () => {
       check(String(cover().source) !== firstCopy, "  and shown from its own copy")
       track = 2
       check(String(cover().source) === firstCopy, "a track's cover asked for again is the copy made")
@@ -198,14 +160,14 @@ ShellRoot {
     art = "https://1.1.1.1/cover.png"
     track = 6
     check(String(cover().source) === "", "a cover at an https address is not loaded before its copy is made")
-    when(() => cover().status === Image.Ready, "a cover at an https address is shown", () => {
+    waiter.when(() => cover().status === Image.Ready, "a cover at an https address is shown", () => {
       webCopy = String(cover().source)
       check(webCopy.startsWith(copies), "a cover at an https address is shown from its copy, never from the address")
       track = 7
       check(String(cover().source) === webCopy, "  and the next track's at the same address is the copy made")
       art = "https://1.1.1.1/page.png"
       track = 8
-      when(() => answered(art), "the page is answered for", () => {
+      waiter.when(() => answered(art), "the page is answered for", () => {
         check(String(cover().source) === "" && cover().status === Image.Null, "an address that gives no picture shows nothing")
         check(JSON.stringify(fetched()) === JSON.stringify(["https://1.1.1.1/cover.png", "https://1.1.1.1/page.png"]),
           "each https address is fetched once, and the http one never (" + fetched().join(" ") + ")")
@@ -221,9 +183,9 @@ ShellRoot {
     Image { id: probe }
   }
   function drawnSmaller(what, then) {
-    when(() => cover().status === Image.Ready && answered(art.replace(/^file:\/\//, "")), what + " is shown", () => {
+    waiter.when(() => cover().status === Image.Ready && answered(art.replace(/^file:\/\//, "")), what + " is shown", () => {
       probe.source = cover().source
-      when(() => probe.status === Image.Ready, what + "'s copy loads", () => {
+      waiter.when(() => probe.status === Image.Ready, what + "'s copy loads", () => {
         const room = Math.ceil(Math.max(cover().width, cover().height))
         check(String(cover().source).startsWith(copies) && probe.implicitWidth === room && probe.implicitHeight === room,
           what + " past twice the cover's pixels is shown from a copy drawn no larger (" + probe.implicitWidth + " by " + probe.implicitHeight

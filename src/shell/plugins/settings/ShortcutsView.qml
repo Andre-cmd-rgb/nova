@@ -220,7 +220,7 @@ Column {
       Repeater {
         model: ScriptModel { values: (root.sections.find(one => one.name === section.modelData) || { shortcuts: [] }).shortcuts.map(one => one.id) }
 
-        delegate: Line {
+        delegate: ListRow {
           id: row
           required property string modelData
           readonly property var shortcut: root.byId[modelData] || ({ caps: [] })
@@ -353,7 +353,7 @@ Column {
     Repeater {
       id: own
       model: Model.matching(root.listing.yours, search.text)
-      delegate: Line {
+      delegate: ListRow {
         id: mine
         required property var modelData
         label: modelData.description

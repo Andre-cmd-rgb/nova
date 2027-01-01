@@ -116,7 +116,7 @@ Column {
   }
 
   Section {
-    Line {
+    ListRow {
       label: "Speech model"
       detail: root.downloading ? (root.service.verifying ? "Checking the download" : "Downloading, " + root.service.progress + "%")
         : !root.looked ? ""
@@ -160,13 +160,13 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       visible: root.ready
       label: "Hold Super+D and speak"
       detail: "The words are pasted when you let go. A tap listens until the next one, and Esc cancels."
     }
 
-    Line {
+    ListRow {
       label: "Microphone"
       detail: root.chosen === "" ? (root.besideHeadset ? "Your headphones keep playing while another microphone listens" : "")
         : !root.connected ? "Automatic is used until it is connected"
@@ -199,7 +199,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Kept until you log out"
 
       Button {
@@ -213,7 +213,7 @@ Column {
   Section {
     title: "YOUR SPELLINGS"
 
-    Line {
+    ListRow {
       label: "Names and words to write your way"
 
       Button {

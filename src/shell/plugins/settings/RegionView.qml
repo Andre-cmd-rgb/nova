@@ -49,7 +49,7 @@ Column {
 
   Section {
     title: "LANGUAGE"
-    Line {
+    ListRow {
       label: "Language for apps"
       detail: Model.named(root.language)
       Button {
@@ -67,7 +67,7 @@ Column {
 
   Section {
     title: "REGION"
-    Line {
+    ListRow {
       label: "Region"
       detail: Model.placeOf(root.region)
       Button {
@@ -79,7 +79,7 @@ Column {
     }
     Repeater {
       model: Model.known(root.regionLocale) ? Model.examples(root.regionLocale) : []
-      Line {
+      ListRow {
         id: way
         required property var modelData
         label: modelData.label

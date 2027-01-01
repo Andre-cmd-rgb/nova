@@ -16,19 +16,7 @@ ShellRoot {
   property Widgets.KeyboardLayoutSeat service: Widgets.KeyboardLayoutSeat {}
   readonly property var services: ({ "nova.keyboard-layout": service })
 
-  property QtObject fakeBar: QtObject {
-    readonly property int thickness: 30
-    readonly property string fontFamily: "monospace"
-    readonly property color textColour: "white"
-    readonly property color urgent: "red"
-    readonly property bool textFades: false
-    property QtObject tip: QtObject {
-      function ask(button, text) {}
-      function withdraw(button) {}
-    }
-    property var shell: ({ serviceFor: id => test.services[id] ?? null })
-    function listButton(button, on) {}
-  }
+  property FakeBar fakeBar: FakeBar { services: test.services }
 
   Waiter {
     id: waiter

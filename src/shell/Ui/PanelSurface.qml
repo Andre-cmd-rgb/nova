@@ -67,7 +67,7 @@ PanelWindow {
     Popups.dismiss(surface)
   }
 
-  function _onBar(x, y) {
+  function _onBar(y) {
     return y <= _barDepth
   }
 
@@ -148,11 +148,11 @@ PanelWindow {
     acceptedButtons: Qt.AllButtons
     cursorShape: overBar ? Qt.PointingHandCursor : Qt.ArrowCursor
 
-    onPositionChanged: mouse => overBar = surface._onBar(mouse.x, mouse.y)
+    onPositionChanged: mouse => overBar = surface._onBar(mouse.y)
     onExited: overBar = false
     // While still Exclusive, a click may be another monitor's, moved over.
     onClicked: mouse => {
-      if (!(surface._settled && surface._onBar(mouse.x, mouse.y) && surface._clickBar(mouse.x, mouse.y, mouse.button)))
+      if (!(surface._settled && surface._onBar(mouse.y) && surface._clickBar(mouse.x, mouse.y, mouse.button)))
         surface.close()
     }
   }

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import Quickshell
 import qs.Ui
+import "lib"
 
 // The touchpad's scroll, as GTK moves a view: the fingers' delta times the
 // view's size to the power 2/3 over 10, never past either end, and a
@@ -25,34 +26,7 @@ ShellRoot {
     Qt.quit()
   }
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 100
-    waiter.restart()
-  }
-
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(false, what)
-        test.finish()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 5 }
 
   Item {
     Flickable {
@@ -179,7 +153,7 @@ ShellRoot {
     for (t = 7000; t <= 7080; t += 10) pageScroll.take(0, -3, Qt.ScrollUpdate, t)
     pageScroll.take(0, 0, Qt.ScrollEnd, 7085)
     check(page.flicking && page.contentY < 800, "lifted short of the bottom, the view glides on toward it")
-    when(() => !page.flicking && !page.moving, "the glide ends", () => {
+    waiter.when(() => !page.flicking && !page.moving, "the glide ends", () => {
       check(page.contentY === 800 && page.furthest === 800,
         "a glide into the bottom stops there, and never runs past it: " + page.contentY + ", at most " + page.furthest)
       finish()

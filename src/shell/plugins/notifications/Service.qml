@@ -284,13 +284,11 @@ Item {
   function dismissNewest() {
     const row = newest()
     if (row) dismiss(row.key)
-    return !!row
   }
 
   function invokeNewest() {
     const row = newest()
     if (row) invoke(row.key)
-    return !!row
   }
 
   // -------------------------------------------------------------- answers
@@ -434,13 +432,9 @@ Item {
   IpcHandler {
     target: "notifications"
 
-    function dndState(): string {
-      return notifications.doNotDisturb ? "on" : "off"
-    }
-
     function toggleDnd(): string {
       notifications.setDoNotDisturb(!notifications.doNotDisturb)
-      return dndState()
+      return notifications.doNotDisturb ? "on" : "off"
     }
 
     function showHistory(): string {
@@ -451,14 +445,6 @@ Item {
     function dismissAll(): string {
       notifications.dismissAll()
       return "ok"
-    }
-
-    function dismissOne(): string {
-      return notifications.dismissNewest() ? "ok" : "none"
-    }
-
-    function invokeLast(): string {
-      return notifications.invokeNewest() ? "ok" : "none"
     }
   }
 

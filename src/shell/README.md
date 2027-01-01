@@ -56,7 +56,7 @@ its controls from `Ui`.
 | a line between two parts | `PanelSeparator`, `upright` down a side |
 | a question or a small form over a window | `Sheet`, `ConfirmDialog` |
 | a place with nothing in it | `EmptyState`: what to do, never that all is well |
-| something that takes a while | `Spinner`, which shows after 300 ms, or `ProgressLine` |
+| something that takes a while | `ProgressLine` |
 | an app's picture | `RowIcon`, which takes it from a safe copy (`Commons/Pictures`) |
 | a widget of the bar, and its card | `BarWidget`, `BarButton`; `Panel`, `PanelSurface` |
 
@@ -94,7 +94,6 @@ never starts one. Plugins have targets of their own (`lock`,
 | `summon <id> <payload>` | `ok`, `unknown` | open a panel, overlay or menu |
 | `hide <id>` | | close it |
 | `toggle <id> <payload>` | | one or the other |
-| `togglePanelAt <section> <index>` | id, `unknown` | the bar panel at that place |
 | `call <id> <method> <arg>` | its answer | a method of a loaded plugin |
 | `reloadConfig` | `ok` | read `shell.json` again |
 | `setPluginEnabled <id> <true or false>` | `ok`, an error | switch a plugin on or off |
@@ -122,7 +121,7 @@ merged.
 ```json
 {
   "version": 1,
-  "idle": { "lock": 300, "screenOff": 300, "screenOffOnBattery": 60 },
+  "idle": { "lock": 300, "screenOff": 300, "screenOffOnBattery": 60, "sleepOnBattery": 900 },
   "bar": {
     "transparent": false,
     "centerAnchor": "nova.clock",

@@ -88,7 +88,7 @@ Column {
     onClicked: root.change(index, step, _ringed)
   }
 
-  component Speed: Line {
+  component Speed: ListRow {
     id: speedLine
     property string device: ""
     property real speed: 0
@@ -114,7 +114,7 @@ Column {
       id: chosen
       // By name, so that a row moved stays the same row.
       model: ScriptModel { values: root.layouts }
-      delegate: Line {
+      delegate: ListRow {
         id: row
         required property string modelData
         required property int index
@@ -132,7 +132,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       visible: root.layouts.length > 1
       label: "Next layout"
       Dropdown {
@@ -157,7 +157,7 @@ Column {
   Section {
     title: "KEYS"
 
-    Line {
+    ListRow {
       label: "Caps Lock key"
       Dropdown {
         options: Model.caps(root.info.caps)
@@ -168,7 +168,7 @@ Column {
 
     // Each of the two sends the other where its knob is, not as the state
     // had it, which is read back only once every change has run.
-    Line {
+    ListRow {
       label: "Delay until repeat"
       detail: delay.knobAt * 50 + " ms"
       LevelSlider {
@@ -184,7 +184,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Repeat rate"
       detail: rate.knobAt + " per second"
       LevelSlider {
@@ -223,7 +223,7 @@ Column {
       path: "mouse.natural"
     }
 
-    Line {
+    ListRow {
       label: "Primary button"
       ButtonGroup {
         options: [{ value: "left", label: "Left" }, { value: "right", label: "Right" }]
@@ -256,7 +256,7 @@ Column {
       path: "touchpad.tap"
     }
 
-    Line {
+    ListRow {
       label: "Right click"
       ButtonGroup {
         options: [{ value: "two-fingers", label: "Two Fingers" }, { value: "corner", label: "Bottom Right Corner" }]
@@ -265,7 +265,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Swipe between workspaces"
       visible: typeof root.touchpad.swipe === "number"
       ButtonGroup {

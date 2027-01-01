@@ -20,7 +20,6 @@ import "Pick.js" as Pick
 //   nova-shell nova.capture pick "<purpose> [sound] [microphone]"
 //   nova-shell nova.capture show <still> <file>   what was saved, and a copy
 //                                                 of it only Nova can write
-//   nova-shell nova.capture markup                the last one, to mark up
 Item {
   id: capture
 
@@ -84,7 +83,6 @@ Item {
 
     function pick(words: string): void { capture.ask(words) }
     function show(still: string, file: string): void { capture.show(still, file) }
-    function markup(): void { capture.markup() }
   }
 
   GlobalShortcut {

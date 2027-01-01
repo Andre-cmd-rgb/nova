@@ -49,7 +49,7 @@ Column {
     ].join("\n")
   }
 
-  component Fact: Line {
+  component Fact: ListRow {
     id: fact
     property string value: ""
     visible: value !== ""

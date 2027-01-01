@@ -10,6 +10,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons as Commons
+import "lib"
 import "plugins/panels/power" as Power
 import "plugins/panels/audio" as Audio
 import "plugins/panels/network" as Network
@@ -63,34 +64,9 @@ ShellRoot {
   property color wrong: "white"
   property Item stage: Item {}
 
-  property QtObject fakeBar: QtObject {
-    readonly property int thickness: 30
-    readonly property string fontFamily: "monospace"
-    readonly property color foreground: test.wrong
-    readonly property color background: "black"
-    readonly property color textColour: test.wrong
-    readonly property color urgent: "red"
-    readonly property bool textFades: false
-    readonly property bool peek: false
-    readonly property bool tucked: false
-    property var popup: null
-    property var buttons: []
-    property var summoned: []
-    property QtObject tip: QtObject {
-      function ask(button, text) {}
-      function withdraw(button) {}
-    }
-    property QtObject shell: QtObject {
-      function serviceFor(id) { return id === "nova.media" ? test.mediaService : id === "nova.weather" ? test.forecast : null }
-      function summon(id, argument) {}
-      function updateEntryInline(id, entry) {}
-    }
-    function listButton(button, on) {}
-    function copiesOf(id) { return [] }
-    function claimPopup(key, open) { popup = open ? key : null }
-    function inWindow(item, window) { return false }
-    function nextPanel(owner, step) { return false }
-    function run(command) {}
+  property FakeBar fakeBar: FakeBar {
+    textColour: test.wrong
+    services: ({ "nova.media": test.mediaService, "nova.weather": test.forecast })
   }
 
   // The weather's service, which a closed panel asks nothing of.

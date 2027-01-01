@@ -7,7 +7,7 @@ use nova_calendar::curl::{Easy, Request};
 use nova_calendar::ical::{self, Component, Group};
 use nova_calendar::json::{self, object, parse_object, string, Fields, Json};
 use nova_calendar::store::read_file;
-use nova_calendar::{digest, xml};
+use nova_calendar::xml;
 use nova_sd::testing::runnable;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -465,7 +465,7 @@ pub struct Phone<'a> {
 impl<'a> Phone<'a> {
     pub fn new(server: &'a Server) -> Phone<'a> {
         let pair = format!("{}:{}", server.user, server.password);
-        let auth = format!("Basic {}", digest::base64(pair.as_bytes()));
+        let auth = format!("Basic {}", nova_sd::base64::encode(pair.as_bytes()));
         Phone { server, auth }
     }
 

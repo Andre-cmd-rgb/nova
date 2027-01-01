@@ -56,35 +56,7 @@ ShellRoot {
 
   // --------------------------------------------------------------- the bar
 
-  property QtObject bar: QtObject {
-    readonly property int thickness: 30
-    readonly property string fontFamily: "monospace"
-    readonly property color foreground: Commons.Color.foreground
-    readonly property color background: Commons.Color.background
-    readonly property color textColour: Commons.Color.foreground
-    readonly property color urgent: "red"
-    readonly property bool textFades: false
-    readonly property bool peek: false
-    readonly property bool tucked: false
-    property var popup: null
-    property var buttons: []
-    property var summoned: []
-    property QtObject tip: QtObject {
-      function ask(button, text) {}
-      function withdraw(button) {}
-    }
-    property QtObject shell: QtObject {
-      function serviceFor(id) { return test.services[id] || null }
-      function summon(id, argument) { test.bar.summoned = test.bar.summoned.concat([argument]) }
-      function updateEntryInline(id, entry) {}
-    }
-    function listButton(button, on) {}
-    function copiesOf(id) { return [] }
-    function claimPopup(key, open) { popup = open ? key : null }
-    function inWindow(item, window) { return false }
-    function nextPanel(owner, step) { return false }
-    function run(command) {}
-  }
+  property FakeBar bar: FakeBar { services: test.services }
 
   readonly property var services: ({ "nova.keys": keysService, "nova.weather": weatherService, "nova.calendar": calendarService, "nova.media": mediaService })
 

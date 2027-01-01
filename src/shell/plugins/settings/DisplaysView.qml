@@ -299,7 +299,7 @@ Column {
     title: root.displays.length > 1 ? "SETTINGS" : (root.labels[root.d.name] || "").toUpperCase()
     visible: root.displays.length > 0
 
-    Line {
+    ListRow {
       label: "Display"
       visible: root.displays.length > 1
       Dropdown {
@@ -318,7 +318,7 @@ Column {
       onClicked: root.set(checked ? "off" : "on")
     }
 
-    Line {
+    ListRow {
       label: "Use as"
       visible: root.on && root.onCount > 1 && typeof root.d.mirror === "string"
       Dropdown {
@@ -332,7 +332,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Resolution"
       visible: root.on
       Dropdown {
@@ -345,7 +345,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       id: rate
       readonly property var rates: Model.rates(root.d.modes, root.d.width + "x" + root.d.height)
       label: "Refresh rate"
@@ -359,7 +359,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Variable refresh rate"
       visible: root.on && typeof root.d.vrr === "string"
       ButtonGroup {
@@ -369,7 +369,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Scale"
       visible: root.on && !root.d.mirrorOf
       detail: "Looks like " + root.d.logicalWidth + "\u00a0×\u00a0" + root.d.logicalHeight
@@ -380,7 +380,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Rotation"
       visible: root.on
       ButtonGroup {
@@ -390,7 +390,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       label: "Closing the lid, plugged in"
       visible: root.d.internal === true && (root.lid === "sleep" || root.lid === "lock")
       ButtonGroup {

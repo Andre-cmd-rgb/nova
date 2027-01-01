@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Networking
+import "lib"
 import "plugins/calendar" as Calendar
 
 // An account's calendar after the boot's first unlock, with the lock and
@@ -48,7 +49,7 @@ ShellRoot {
         calendars: [{ id: "home", account: "acc1", kind: "caldav", name: "Home", color: "green", shown: true, readOnly: false, events: true, tasks: false, file: "home.ics" }] })]
     onExited: {
       test.calendars = made.createObject(test.stage, { lock: lock, networking: network, onBattery: false })
-      test.when(() => !test.calendars.atLogin.running && !test.calendars.syncer.running && test.syncs() === 1, "the login's sync runs and ends", test.loggedIn)
+      waiter.when(() => !test.calendars.atLogin.running && !test.calendars.syncer.running && test.syncs() === 1, "the login's sync runs and ends", test.loggedIn)
     }
   }
 
@@ -57,33 +58,7 @@ ShellRoot {
     Calendar.Calendars {}
   }
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 100
-    waiter.restart()
-  }
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(what, false, true)
-        test.finish()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 5 }
 
   function finish() {
     console.log("DONE")
@@ -102,7 +77,7 @@ ShellRoot {
     check("the network back under the lock: no sync", [calendars.syncer.running, syncs()], [false, 1])
     lock.locked = false
     check("unlocked: the sync owed runs at once", calendars.syncer.running, true)
-    when(() => !calendars.syncer.running && syncs() === 2, "the sync owed ends", owed)
+    waiter.when(() => !calendars.syncer.running && syncs() === 2, "the sync owed ends", owed)
   }
 
   function owed() {
@@ -112,7 +87,7 @@ ShellRoot {
     network.connectivity = NetworkConnectivity.Limited
     network.connectivity = NetworkConnectivity.Full
     check("the network back, unlocked: a sync at once", calendars.syncer.running, true)
-    when(() => !calendars.syncer.running && syncs() === 3, "that sync ends", finish)
+    waiter.when(() => !calendars.syncer.running && syncs() === 3, "that sync ends", finish)
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.

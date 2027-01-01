@@ -92,30 +92,7 @@ ShellRoot {
     property bool wifiHardwareEnabled: true
   }
 
-  property QtObject fakeBar: QtObject {
-    readonly property int thickness: 30
-    readonly property string fontFamily: "monospace"
-    readonly property color foreground: "white"
-    readonly property color background: "black"
-    readonly property color textColour: "white"
-    readonly property color urgent: "red"
-    readonly property bool textFades: false
-    readonly property bool peek: false
-    property var popup: null
-    property var buttons: []
-    property QtObject tip: QtObject {
-      function ask(button, text) {}
-      function withdraw(button) {}
-    }
-    property QtObject shell: QtObject {
-      function serviceFor(id) { return null }
-    }
-    function listButton(button, on) {}
-    function claimPopup(key, open) { popup = open ? key : null }
-    function inWindow(item, window) { return false }
-    function nextPanel(owner, step) { return false }
-    function run(command) {}
-  }
+  property FakeBar fakeBar: FakeBar {}
 
   property Item stage: Item {}
   property Panel panel: Panel { parent: test.stage; bar: test.fakeBar; networking: manager }

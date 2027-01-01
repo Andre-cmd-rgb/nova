@@ -99,7 +99,7 @@ Column {
   FileView { id: bootMenu; path: "/usr/share/libalpm/hooks/10-limine-snapper-lock.hook"; printErrors: false }
 
   Section {
-    Line {
+    ListRow {
       label: root.summary.label
       detail: root.summary.detail
       Button {
@@ -131,7 +131,7 @@ Column {
         text: root.trouble
       }
     }
-    Line {
+    ListRow {
       readonly property var files: root.progress && root.progress.pacnew || []
       visible: files.length > 0
       label: "New versions of settings you changed"
@@ -153,7 +153,7 @@ Column {
     Repeater {
       id: news
       model: Model.news(root.found)
-      Line {
+      ListRow {
         id: story
         required property var modelData
         label: "Arch Linux, " + Model.day(modelData.date)
@@ -177,7 +177,7 @@ Column {
       Block {
         id: group
         required property var modelData
-        Line {
+        ListRow {
           label: group.modelData.label
           detail: root.versions ? "" : group.modelData.detail
           Caption {

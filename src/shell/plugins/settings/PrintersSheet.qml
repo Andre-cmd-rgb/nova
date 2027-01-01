@@ -193,14 +193,14 @@ Sheet {
   Section {
     visible: sheet.device !== null
 
-    Line {
+    ListRow {
       label: "Name"
       TextField {
         id: nameField
         width: Style.space(220)
       }
     }
-    Line {
+    ListRow {
       objectName: "driver"
       label: "Driver"
       detail: sheet.driver ? sheet.driver.name : sheet.looksForDriver ? "Looking for a driver…" : "No driver found"

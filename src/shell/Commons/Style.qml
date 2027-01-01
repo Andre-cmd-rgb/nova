@@ -204,8 +204,6 @@ QtObject {
     readonly property int fade: reduced ? 0 : 320
     // One round of what goes on and on.
     readonly property int beat: 900
-    // How long something may take before it says that it is working.
-    readonly property int patience: 300
   }
 
   // ---------------------------------------------------------------- controls
@@ -226,13 +224,7 @@ QtObject {
   function selectedFillFor(ink) { return fill("selected", ink) }
   function pressedFillFor(ink) { return fill("pressed", ink) }
   function hoverStateColor(ink) { return ink || Commons.Color.foreground }
-  function selectedStateColor(ink) { return ink || Commons.Color.foreground }
   function normalBorderFor(ink) { return Border.edge("normal", ink) }
-
-  // A field's fill.
-  function controlFill(focused, hot, ink) {
-    return fill(focused ? "focus" : hot ? "hover-cursor" : "normal", ink)
-  }
 
   readonly property color hoverFill: hoverFillFor(Commons.Color.foreground)
   readonly property color selectedFill: selectedFillFor(Commons.Color.foreground)
