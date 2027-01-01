@@ -299,7 +299,8 @@ transaction() { # percent from, to, pacman's operation and targets
   shift 2
   mid=$((from + (to - from) * 2 / 3))
   cache=$(pacman-conf CacheDir | sed -n 1p)
-  pacman "$@" --noconfirm --print --print-format '%s' >"$state/sizes"
+  # What is in the way of it, pacman says in place of the sizes.
+  pacman "$@" --noconfirm --print --print-format '%s' >"$state/sizes" || { cat "$state/sizes"; return 1; }
   size=$(awk '/^[0-9]+$/ { sum += $1 } END { printf "%d", sum / 1e6 }' "$state/sizes")
   count=$(grep -cE '^[0-9]+$' "$state/sizes" || true)
   rm "$state/sizes"
@@ -384,7 +385,8 @@ ended() {
   trap - EXIT
   trap '' INT TERM HUP PIPE
   set +e
-  why=$(tail -n "+$begun" "$log" | grep -E '^(error|curl|==> ERROR): ?' | tail -n 1)
+  why=$(tail -n "+$begun" "$log" |
+    grep -E '^(error|curl|==> ERROR): ?|^:: .*(are in conflict|unable to satisfy|breaks dependency)| exists in filesystem' | tail -n 1)
   exec 5>&1 >&3
   progress_end
   if has nova; then
