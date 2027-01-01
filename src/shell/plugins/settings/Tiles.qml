@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.Commons
 
 // Tiles to choose one from, in an even grid as wide as its room: <across> of
@@ -15,13 +16,15 @@ Grid {
   property bool keyed: false
 
   readonly property real gap: Style.space(12)
-  readonly property int cell: Math.max(1, Math.floor((width - (columns - 1) * gap) / columns))
+  // In whole pixels of the screen, for edges that are sharp at any scale.
+  readonly property real ratio: QsWindow.window?.devicePixelRatio || 1
+  readonly property real cell: Math.max(1, Math.floor((width - (columns - 1) * gap) / columns * ratio) / ratio)
 
   width: parent ? parent.width : 0
   columns: width >= across * Style.space(64) + (across - 1) * gap ? across : Math.ceil(across / 2)
   rowSpacing: gap
   // What the whole pixels of the tiles leave over goes between them.
-  columnSpacing: columns > 1 ? Math.floor((width - columns * cell) / (columns - 1)) : 0
+  columnSpacing: columns > 1 ? Math.floor((width - columns * cell) / (columns - 1) * ratio) / ratio : 0
 
   // Not taken back while it has the focus, which Qt refuses.
   activeFocusOnTab: all.length > 0 || activeFocus
