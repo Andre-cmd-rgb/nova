@@ -28,7 +28,7 @@ ShellRoot {
       Button {
         id: own
         property bool asked: false
-        text: asked ? "Remove" : "Remove Account"
+        text: asked ? "Remove" : "Remove account"
         danger: true
         onClicked: asked ? test.removed++ : asked = true
       }
