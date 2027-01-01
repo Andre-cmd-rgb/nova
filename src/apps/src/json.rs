@@ -1,20 +1,6 @@
 //! A JSON writer for the catalog: objects written a field at a time.
 
-pub fn string(out: &mut String, s: &str) {
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
+use nova_sd::json::quote;
 
 /// An object, its fields added in order.
 pub struct Object<'a> {
@@ -33,13 +19,13 @@ impl<'a> Object<'a> {
             self.out.push(',');
         }
         self.first = false;
-        string(self.out, key);
+        self.out.push_str(&quote(key));
         self.out.push(':');
     }
 
     pub fn str(&mut self, key: &str, value: &str) -> &mut Self {
         self.key(key);
-        string(self.out, value);
+        self.out.push_str(&quote(value));
         self
     }
 
@@ -70,7 +56,7 @@ impl<'a> Object<'a> {
             if i > 0 {
                 self.out.push(',');
             }
-            string(self.out, v);
+            self.out.push_str(&quote(v));
         }
         self.out.push(']');
         self

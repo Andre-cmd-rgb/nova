@@ -70,7 +70,7 @@ Column {
 
   Section {
     visible: (root.info.adaptive || "") !== "" || (root.info.accent || "") !== ""
-    Line {
+    ListRow {
       visible: (root.info.adaptive || "") !== ""
       label: "Light or dark"
       detail: ({ auto: "As the background is", daylight: "Light by day, dark by night" })[root.info.adaptive] || ""
@@ -80,7 +80,7 @@ Column {
         onChanged: value => root.run(["nova-theme", "adaptive", value], { adaptive: value })
       }
     }
-    Line {
+    ListRow {
       visible: (root.info.accent || "") !== ""
       label: "Accent"
       detail: swatches.named
@@ -101,7 +101,7 @@ Column {
 
   Section {
     title: "TEXT"
-    Line {
+    ListRow {
       label: "Font"
       Dropdown {
         options: root.info.fonts || []
@@ -109,7 +109,7 @@ Column {
         onChanged: value => root.run(["nova-font-set", value], { font: value })
       }
     }
-    Line {
+    ListRow {
       label: "Text size"
       detail: textSize.knobAt + " px"
       LevelSlider {

@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import "lib"
 import "plugins/readouts" as Readouts
 
 // A widget's hold on its service (Ui/ServiceHold.qml), through the CPU
@@ -26,23 +27,7 @@ ShellRoot {
   property FakeService first: FakeService {}
   property FakeService second: FakeService {}
 
-  property QtObject fakeBar: QtObject {
-    readonly property int thickness: 30
-    readonly property string fontFamily: "monospace"
-    readonly property color textColour: "white"
-    readonly property color urgent: "red"
-    readonly property bool textFades: false
-    readonly property bool peek: false
-    property QtObject tip: QtObject {
-      function ask(button, text) {}
-      function withdraw(button) {}
-    }
-    property QtObject shell: QtObject {
-      function serviceFor(id) { return id === "nova.readouts" ? test.service : null }
-    }
-    function listButton(button, on) {}
-    function run(command) {}
-  }
+  property FakeBar fakeBar: FakeBar { services: ({ "nova.readouts": test.service }) }
 
   function check(name, got, want) {
     const same = JSON.stringify(got) === JSON.stringify(want)
@@ -59,34 +44,7 @@ ShellRoot {
     Qt.quit()
   }
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 100
-    waiter.restart()
-  }
-
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(what, false, true)
-        test.finish()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 5 }
 
   Component.onCompleted: Qt.callLater(run)
 
@@ -99,7 +57,7 @@ ShellRoot {
     check("the service made again: the hold moved to the new one", [first.held, second.held], [[], ["cpu"]])
     widget.destroy()
     // Gone at the end of the turn, it lets go as it goes.
-    when(() => second.held.length === 0, "the widget gone: let go", () => {
+    waiter.when(() => second.held.length === 0, "the widget gone: let go", () => {
       check("the widget gone: let go", second.held, [])
       finish()
     })

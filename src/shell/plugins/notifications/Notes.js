@@ -6,7 +6,6 @@
 
 // Quickshell's NotificationUrgency.
 var LOW = 0
-var NORMAL = 1
 var CRITICAL = 2
 
 // How many piles of toasts are up at once, and how many notifications the

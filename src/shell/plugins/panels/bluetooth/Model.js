@@ -5,10 +5,6 @@
 
 // ---- Devices
 
-function deviceAt(devices, address) {
-  return Array.from(devices || []).find(device => !!device && device.address === address) || null
-}
-
 // Its name: the one the user gave it, where they did.
 function label(device) {
   return Rows.line(device.name || device.deviceName)

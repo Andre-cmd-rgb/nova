@@ -8,7 +8,7 @@ import "../../Commons/ClockFormat.js" as ClockFormat
 // half hour and shown as the bar clock has its hours. A pick sends its own end
 // alone, "from" or "to", as a command takes it ("22:00"). A time set by hand
 // is offered too.
-Line {
+ListRow {
   id: hours
 
   property string from: "22:00"

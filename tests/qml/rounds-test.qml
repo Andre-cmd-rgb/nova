@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Networking
 import qs.Commons as Commons
+import "lib"
 import "plugins/panels/weather" as Weather
 
 // Commons/Rounds.qml: the first round at once, the next a period on, none while the
@@ -84,34 +85,7 @@ ShellRoot {
     Qt.quit()
   }
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 100
-    waiter.restart()
-  }
-
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(what, false, true)
-        test.finish()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 5 }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
   Component.onCompleted: Qt.callLater(run)
@@ -120,7 +94,7 @@ ShellRoot {
     check("not wanted: no round, none waiting", [count, rounds.timer.running], [0, false])
     rounds.wanted = true
     check("wanted: the first round at once, and the next waited for", [count, rounds.timer.running], [1, true])
-    when(() => count === 2, "a period on, the next round", periodOn)
+    waiter.when(() => count === 2, "a period on, the next round", periodOn)
   }
 
   function periodOn() {
@@ -188,7 +162,7 @@ ShellRoot {
 
   function offline() {
     forecast.hold(holder)
-    when(() => forecast.spent, "held offline: a round, its tries all spent", spent)
+    waiter.when(() => forecast.spent, "held offline: a round, its tries all spent", spent)
   }
 
   function spent() {
@@ -202,7 +176,7 @@ ShellRoot {
   function online() {
     network.connectivity = NetworkConnectivity.Full
     check("online: the round is done again at once", forecast.spent, false)
-    when(() => answers() >= 1, "online, the weather comes", () => {
+    waiter.when(() => answers() >= 1, "online, the weather comes", () => {
       network.connectivity = NetworkConnectivity.None
       next = offlineAgain
       down.setText("down")
@@ -211,7 +185,7 @@ ShellRoot {
 
   function offlineAgain() {
     forecast.refresh()
-    when(() => forecast.spent, "offline again: the next round's tries spent", spentAgain)
+    waiter.when(() => forecast.spent, "offline again: the next round's tries spent", spentAgain)
   }
 
   function spentAgain() {
@@ -226,7 +200,7 @@ ShellRoot {
     check("online under the lock: owed, not done", [forecast.spent, forecast.rounds.timer.running], [true, false])
     lock.locked = false
     check("unlocked: the round owed is done at once", forecast.spent, false)
-    when(() => answers() > before, "unlocked, the weather comes", () => {
+    waiter.when(() => answers() > before, "unlocked, the weather comes", () => {
       forecast.release(holder)
       finish()
     })

@@ -1,14 +1,12 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.Services.Mpris
 import Quickshell.Services.Pipewire
 import "MediaModel.js" as Media
 
 // Nova's media players: the one the media keys, the bar's media widget and
 // the audio panel act on (activePlayer), and the list the widget offers.
-// The keys come as `nova-shell media <action>`, and what each did shows on
-// the on-screen display.
+// What a key did shows on the on-screen display.
 Item {
   id: media
 
@@ -139,7 +137,7 @@ Item {
   // does.
   function stepSource(step) {
     var list = cycle
-    if (list.length === 0) return false
+    if (list.length === 0) return
     var current = activePlayer
     var at = Math.max(0, list.findIndex(player => Media.playerKey(player) === Media.playerKey(current)))
     var next = list[(at + step + list.length) % list.length]
@@ -150,7 +148,6 @@ Item {
       Media.halt(current)
     }
     Qt.callLater(() => announce({ words: "Source", icon: "media-source" }, next))
-    return true
   }
 
   function announce(said, player) {
@@ -190,16 +187,5 @@ Item {
         media.announce(said, now)
       }
     }
-  }
-
-  IpcHandler {
-    target: "media"
-
-    function playPause(): string { return media.press("playPause") ? "ok" : "unhandled" }
-    function next(): string { return media.press("next") ? "ok" : "unhandled" }
-    function previous(): string { return media.press("previous") ? "ok" : "unhandled" }
-    // The next or previous player, the playing moved over to it.
-    function sourceSwitch(): string { return media.stepSource(1) ? "ok" : "unhandled" }
-    function sourceSwitchPrevious(): string { return media.stepSource(-1) ? "ok" : "unhandled" }
   }
 }

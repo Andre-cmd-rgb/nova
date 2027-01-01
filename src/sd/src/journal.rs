@@ -102,17 +102,6 @@ impl Journal {
         Ok(())
     }
 
-    /// The matches before this, or those after it: entries of one kind or
-    /// of another.
-    pub fn add_disjunction(&mut self) -> Result<()> {
-        // SAFETY: a live journal.
-        check(
-            unsafe { ffi::sd_journal_add_disjunction(self.raw) },
-            "matching journal entries",
-        )?;
-        Ok(())
-    }
-
     pub fn seek_head(&mut self) -> Result<()> {
         // SAFETY: a live journal.
         check(
@@ -178,17 +167,6 @@ impl Journal {
         let bytes = unsafe { std::slice::from_raw_parts(data as *const u8, length) };
         let value = bytes.get(field.len() + 1..).unwrap_or_default();
         Ok(Some(String::from_utf8_lossy(value).into_owned()))
-    }
-
-    /// When the entry was written, in microseconds since 1970.
-    pub fn realtime_usec(&mut self) -> Result<u64> {
-        let mut usec = 0;
-        // SAFETY: a live journal and a valid pointer.
-        check(
-            unsafe { ffi::sd_journal_get_realtime_usec(self.raw, &mut usec) },
-            "reading the journal",
-        )?;
-        Ok(usec)
     }
 
     /// The descriptor that becomes readable as the journal changes (inotify), for poll().

@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import "lib"
 
 // The shell's one rfkill watch (Rfkill, over a stub): idle until held, each type's
 // blocked switches, a change, a switch gone, the lines for one that listens late,
@@ -20,34 +21,7 @@ ShellRoot {
     Qt.quit()
   }
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 100
-    waiter.restart()
-  }
-
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(what, false, true)
-        test.finish()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 5 }
 
   property var heard: []
   Connections {
@@ -71,10 +45,10 @@ ShellRoot {
 
   function held() {
     Rfkill.hold()
-    when(() => Object.keys(Rfkill.switches).length === 3, "held, the watch says the switches", () => {
+    waiter.when(() => Object.keys(Rfkill.switches).length === 3, "held, the watch says the switches", () => {
       check("each switch as the watch says it", heard, ["0:0", "1:0", "2:0"])
       check("Bluetooth's switches, blocked or not", Rfkill.blocked(Rfkill.bluetooth), { "0": true })
-      check("the modem's", Rfkill.blocked(Rfkill.wwan), { "1": false })
+      check("the modem's", Rfkill.blocked(5), { "1": false })
       check("the switches as lines, for one that listens late", Rfkill.lines(),
         ["idx 0 type 2 op 0 soft 1 hard 0", "idx 1 type 5 op 0 soft 0 hard 0", "idx 2 type 1 op 0 soft 0 hard 1"])
       Rfkill.take("idx 0 type 2 op 2 soft 0 hard 0")
@@ -101,7 +75,7 @@ ShellRoot {
   function heldAgain() {
     check("let go by the last, the watch is stopped and still ending", [Rfkill.holds, Rfkill.watch.running], [0, true])
     Rfkill.hold()
-    when(() => Rfkill.watch.running && Object.keys(Rfkill.switches).length === 3, "held again as it ends, the watch starts again", () => {
+    waiter.when(() => Rfkill.watch.running && Object.keys(Rfkill.switches).length === 3, "held again as it ends, the watch starts again", () => {
       check("started again, it says the switches", Rfkill.blocked(Rfkill.bluetooth), { "0": true })
       endsByItself(1000, () => endsByItself(2000, letGo))
     })
@@ -112,9 +86,9 @@ ShellRoot {
   function endsByItself(wait, then) {
     const at = Date.now()
     Rfkill.watch.signal(15)
-    when(() => !Rfkill.watch.running, "killed, the watch ends", () => {
+    waiter.when(() => !Rfkill.watch.running, "killed, the watch ends", () => {
       check("ended, it knows no switch", Rfkill.switches, {})
-      when(() => Rfkill.watch.running && Object.keys(Rfkill.switches).length === 3, "ended by itself while held, the watch starts again", () => {
+      waiter.when(() => Rfkill.watch.running && Object.keys(Rfkill.switches).length === 3, "ended by itself while held, the watch starts again", () => {
         const took = Date.now() - at
         check("started again " + wait + " ms on, give or take: " + took + " ms", took >= wait - 100 && took < wait + 1500, true)
         then()
@@ -124,7 +98,7 @@ ShellRoot {
 
   function letGo() {
     Rfkill.release()
-    when(() => !Rfkill.watch.running, "let go by the last, the watch stops", () => {
+    waiter.when(() => !Rfkill.watch.running, "let go by the last, the watch stops", () => {
       check("stopped, it knows no switch, and waits for nothing", [Rfkill.switches, Rfkill.backoff.running], [{}, false])
       finish()
     })

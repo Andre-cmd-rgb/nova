@@ -59,7 +59,7 @@ ShellRoot {
     return found
   }
 
-  // The row (a Line) of the shortcut named <label>.
+  // The row (a ListRow) of the shortcut named <label>.
   function row(label) {
     return all(page, item => item.label === label && item.detail !== undefined)[0]
   }

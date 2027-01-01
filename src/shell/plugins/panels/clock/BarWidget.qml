@@ -73,10 +73,6 @@ Panel {
     save({ weekStartDay: Model.weekStartName(Model.otherWeekStart(weekStart)) })
   }
 
-  function togglePanel() {
-    toggle()
-  }
-
   // ---- the panel
 
   // It opens on today.
