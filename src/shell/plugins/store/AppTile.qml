@@ -67,8 +67,10 @@ Item {
       visible: tile.st.action !== "busy"
       text: tile.st.error || tile.note || (tile.app ? tile.app.summary || "" : "")
       color: tile.st.error ? warning() : quiet
-      wrapMode: Text.NoWrap
+      // Why an install failed ends with what to do about it.
+      wrapMode: tile.st.error ? Text.WordWrap : Text.NoWrap
       elide: Text.ElideRight
+      maximumLineCount: 2
     }
     ProgressLine {
       visible: tile.st.action === "busy"
