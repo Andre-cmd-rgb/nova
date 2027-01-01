@@ -253,8 +253,11 @@ ShellRoot {
           same([widget.menuOpen, bar.popup], [false, null], "  which Escape closes")
           start(() => {
             press(walk, Qt.Key_Right, Qt.Key_Down)
+            same([card.open, bar.keys.opened], [false, true], "Down on an icon asks for its menu, and the bar has the keys until it is there")
+            press(walk, Qt.Key_Down)
             menuOf(first, () => {
-              check(markOff(tile(first.id)) >= 0 && markOff(tile(first.id)) <= 1, "Down on an icon opens its menu, under it")
+              check(markOff(tile(first.id)) >= 0 && markOff(tile(first.id)) <= 1, "  which opens under the icon")
+              check(!bar.keys.opened, "  in the place of the bar's own card")
               press(card, Qt.Key_Escape)
               told = []
               start(() => {

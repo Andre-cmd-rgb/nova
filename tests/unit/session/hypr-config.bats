@@ -611,13 +611,31 @@ below 54' ] || { echo "$output"; false; }
   [ "$output" = 'below 38' ] || { echo "$output"; false; }
 }
 
-@test "every key that opens something to type in keeps what is typed next for it" {
+@test "where the key opened nothing, the shell has the keys go on to the window at once" {
+  run typing '
+    press("SUPER + CTRL + code:18")
+    type_key(54)
+    nova.drop_keys()
+    type_key(38)
+    nova.drop_keys()' desktop
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = 'submap nova:typing
+nova:panel-right-9
+submap reset
+below 38' ] || { echo "$output"; false; }
+}
+
+@test "every key that opens something to type in, or a panel, keeps what is typed next for it" {
   run typing '
     for keys, layer in pairs({
       ["SUPER + SPACE"] = "nova-menu", ["SUPER + SHIFT + code:201"] = "nova-menu", ["SUPER + ALT + SPACE"] = "nova-menu",
       ["SUPER + ESCAPE"] = "nova-menu", ["SUPER + CTRL + O"] = "nova-menu", ["SUPER + K"] = "nova-menu", ["SUPER + CTRL + C"] = "nova-menu",
       ["SUPER + CTRL + E"] = "nova-emojis", ["SUPER + CTRL + V"] = "nova-clipboard",
       ["SUPER + CTRL + SPACE"] = "nova-image-picker", ["SUPER + SHIFT + CTRL + SPACE"] = "nova-image-picker",
+      ["SUPER + B"] = "nova-keyboard-panel", ["SUPER + SHIFT + ALT + comma"] = "nova-keyboard-panel",
+      ["SUPER + CTRL + A"] = "nova-keyboard-panel", ["SUPER + CTRL + B"] = "nova-keyboard-panel", ["SUPER + CTRL + W"] = "nova-keyboard-panel",
+      ["SUPER + CTRL + P"] = "nova-keyboard-panel", ["SUPER + CTRL + D"] = "nova-keyboard-panel", ["SUPER + CTRL + ALT + D"] = "nova-keyboard-panel",
+      ["SUPER + CTRL + ALT + W"] = "nova-keyboard-panel", ["SUPER + CTRL + code:10"] = "nova-keyboard-panel", ["SUPER + CTRL + code:18"] = "nova-keyboard-panel",
     }) do
       local sent, say = 0, print
       print = function(line) if line:match("^down") then sent = sent + 1 end end

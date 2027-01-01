@@ -239,16 +239,19 @@ Item {
   }
 
   // The one card or panel open: one that opens takes the place, and the one
-  // there closes.
+  // there closes. And what in it hears the keys, for the one there to pass on
+  // those that still come to it (PanelKeys).
   property var popup: null
+  property Item popupKeys: null
 
-  function claimPopup(key, open) {
+  function claimPopup(key, open, keys) {
     if (!open) {
-      if (popup === key) popup = null
+      if (popup === key) popup = popupKeys = null
       return
     }
     const before = popup
     popup = key
+    popupKeys = keys ?? null
     if (!before || before === key) return
     if ("handOver" in before) before.handOver()
     else if ("close" in before) before.close()

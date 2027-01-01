@@ -16,6 +16,7 @@ ShellRoot {
   id: root
 
   property var calls: []
+  property var told: []
 
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
@@ -28,7 +29,8 @@ ShellRoot {
     id: shell
     property bool services: true
     property bool widgets: true
-    readonly property var bar: ({ keys: { toggle: () => { root.calls.push("bar keys toggle") } } })
+    property var popup: null
+    readonly property var bar: ({ popup: popup, keys: { toggle: () => { root.calls.push("bar keys toggle") } } })
     function toggle(id, payload) { root.calls.push("shell toggle " + id + " " + payload); return widgets }
     function summon(id, payload) { root.calls.push("shell summon " + id + " " + payload); return true }
     function togglePanelAt(section, index) { root.calls.push("shell togglePanelAt " + section + " " + index); return "" }
@@ -55,6 +57,7 @@ ShellRoot {
   ShellKeys {
     id: keys
     shell: shell
+    hyprland: ({ dispatch: what => { root.told.push(what) } })
   }
 
   FileView {
@@ -110,6 +113,20 @@ ShellRoot {
       var asked = made["panel-" + panel][1]
       check(asked === 'shell summon nova.settings {"page":"' + pages[panel] + '"}', "with no widget for it, panel-" + panel + " opens Settings: " + asked)
     }
+
+    // Hyprland keeps what is pressed next for a panel's key, and is told where
+    // no panel came.
+    var untold = names => names.filter(name => {
+      root.told = []
+      keys.press(name)
+      return root.told.join() !== "nova.drop_keys"
+    })
+    var panelled = keys.shortcuts.map(shortcut => shortcut.name).filter(name => /^(bar-keys|notification-history|panel-(?!emojis).*)$/.test(name))
+    check(panelled.length === 17 && untold(panelled).length === 0, "where a key opens no panel, Hyprland keeps no keys for one: " + untold(panelled).join())
+    shell.popup = keys
+    check(untold(panelled).length === 17, "  and where it does, it goes on keeping them")
+    shell.popup = null
+    check(untold(["menu-root", "panel-emojis"]).length === 2, "  as it does for the menu and the emojis")
 
     // No shell: nothing at all, and no error.
     keys.shell = null

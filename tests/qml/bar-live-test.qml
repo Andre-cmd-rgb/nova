@@ -11,8 +11,8 @@ import "plugins/bar" as Parts
 // The real bar on a real screen, and then on two, with widgets of the test's
 // own: a change of shell.json keeps the widgets that stay; a widget is
 // clicked and dragged; panels open one at a time and by their keys; the keys
-// go along the bar; the bar is tucked away; what a command asks reaches the right copy; and a user's
-// command runs once for every screen.
+// go along the bar; the bar is tucked away; what a command asks reaches the
+// right copy; and a user's command runs once for every screen.
 ShellRoot {
   id: test
 

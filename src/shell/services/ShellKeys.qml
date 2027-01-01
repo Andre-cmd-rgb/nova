@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Hyprland
 
 // The keys that open the shell's menus and panels, deal with notifications and
@@ -9,6 +10,7 @@ QtObject {
 
   // toggle(), summon(), togglePanelAt(), serviceFor() and the bar.
   property var shell: null
+  property var hyprland: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? Hyprland : null
 
   function menu(route) {
     if (keys.shell) keys.shell.toggle("nova.menu", JSON.stringify({ menu: route }))
@@ -18,15 +20,24 @@ QtObject {
     if (keys.shell) keys.shell.toggle(id, "{}")
   }
 
+  // Hyprland keeps what is pressed next for the card that a key puts under the
+  // bar (data/hypr/typing.lua). For none, where <toggle> opened none.
+  function card(toggle) {
+    toggle()
+    if (!keys.shell?.bar?.popup) keys.hyprland?.dispatch("nova.drop_keys")
+  }
+
   // A panel of the bar's, or Settings' <page> of the same where the bar has
   // none to open: its widget was taken off, or there is no battery.
   function barPanel(id, page) {
-    if (keys.shell && !keys.shell.toggle(id, "{}")) keys.shell.summon("nova.settings", JSON.stringify({ page: page }))
+    keys.card(() => {
+      if (keys.shell && !keys.shell.toggle(id, "{}")) keys.shell.summon("nova.settings", JSON.stringify({ page: page }))
+    })
   }
 
   // The panel of the <place>th widget with one on the bar's right.
   function panelAt(place) {
-    if (keys.shell) keys.shell.togglePanelAt("right", place)
+    keys.card(() => keys.shell?.togglePanelAt("right", place))
   }
 
   function call(id, method, args) {
@@ -52,7 +63,7 @@ QtObject {
     // Settings has no page of the weather, but where its widget is turned on.
     "panel-weather": () => keys.barPanel("nova.weather", "bar"),
 
-    "bar-keys": () => keys.shell?.bar?.keys.toggle(),
+    "bar-keys": () => keys.card(() => keys.shell?.bar?.keys.toggle()),
     "panel-right-1": () => keys.panelAt("1"),
     "panel-right-2": () => keys.panelAt("2"),
     "panel-right-3": () => keys.panelAt("3"),
@@ -66,7 +77,7 @@ QtObject {
     "notification-dismiss": () => keys.call("nova.notifications", "dismissNewest"),
     "notification-dismiss-all": () => keys.call("nova.notifications", "dismissAll"),
     "notification-open": () => keys.call("nova.notifications", "invokeNewest"),
-    "notification-history": () => keys.call("nova.notifications", "showHistory"),
+    "notification-history": () => keys.card(() => keys.call("nova.notifications", "showHistory")),
 
     "media-play-pause": () => keys.call("nova.media", "press", ["playPause"]),
     "media-next": () => keys.call("nova.media", "press", ["next"]),

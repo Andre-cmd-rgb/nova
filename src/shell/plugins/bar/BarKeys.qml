@@ -44,10 +44,13 @@ Panel {
     at = all[(all.indexOf(at) + by + all.length) % all.length]
   }
 
-  // A panel or a menu that opens takes this card's place.
+  // A panel that opens takes this card's place, and so does an app's menu, but
+  // only once the app has said what is in it: the keys are here until then.
   function press(which) {
+    const widget = slotOf(at)?.widget
+    if (widget?.menuOpen) return
     at.click(which)
-    close()
+    if (bar.popup === walk && !widget?.menuOpen) close()
   }
 
   function descend() {
