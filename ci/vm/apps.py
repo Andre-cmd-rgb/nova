@@ -43,6 +43,12 @@ THEIRS = {
 }
 
 
+# What each app in the tray says of its icon.
+TRAY = """busctl --user --json=short get-property org.kde.StatusNotifierWatcher /StatusNotifierWatcher org.kde.StatusNotifierWatcher \\
+RegisteredStatusNotifierItems | jq -r '.data[]' | while read -r icon; do echo "== $icon"
+for name in Id Title ToolTip IconName IconThemePath; do echo "$name: $(busctl --user get-property "${icon%%/*}" "/${icon#*/}" org.kde.StatusNotifierItem "$name" 2>&1)"; done; done"""
+
+
 def theirs(vm):
     """Which of them were started since the login, the daily look for updates, which
     is started here, and the entries in the home that start programs."""
@@ -111,10 +117,13 @@ def asks_for_a_file(vm, name, keys="ctrl+o"):
     vm.key("escape", 0.8)
 
 
-def one(vm, name, command, keys=None, then=()):
+def one(vm, name, command, keys=None, then=(), welcome=False):
+    """<welcome>: whether it greets a new person with a window that takes the keys."""
     window = start(vm, command)
     if window:
         see(vm, name)
+        if welcome:
+            vm.key("escape", 1.5)
         if keys:
             asks_for_a_file(vm, name, keys)
         for what, key in then:
@@ -150,7 +159,7 @@ def ready(vm, packages, in_plasma=lambda vm: None):
 
 def apps(vm):
     beside = []
-    ready(vm, "okular libreoffice-fresh code alacritty spectacle kdeconnect haruna gwenview kate ark cachy-update cachyos-hello",
+    ready(vm, "okular libreoffice-fresh code alacritty kdeconnect haruna gwenview kate ark cachy-update cachyos-hello",
           lambda vm: beside.extend(theirs(vm)))
     everything = {*THEIRS, "Cachy-Update's daily look"}
     vm.check("in Plasma, what CachyOS starts starts as ever", "\n".join(f"{what} did not" for what in sorted(everything - beside[0])))
@@ -177,13 +186,16 @@ def apps(vm):
     one(vm, "haruna", f"org.kde.haruna.desktop {HOME}/Videos/Trip.mp4", "ctrl+o")
     one(vm, "okular", f"org.kde.okular.desktop {HOME}/Documents/Ticket.pdf", "ctrl+o")
     one(vm, "ark", f"org.kde.ark.desktop {HOME}/Downloads/Photos.zip", "ctrl+o", [("extracts", "ctrl+e")])
-    one(vm, "spectacle", "org.kde.spectacle.desktop")
     one(vm, "kde connect", "org.kde.kdeconnect.app.desktop")
     one(vm, "alacritty", "Alacritty.desktop")
     one(vm, "firefox", "firefox.desktop https://cachyos.org", "ctrl+o")
-    one(vm, "vs code", f"code-oss.desktop {HOME}/Documents", "ctrl+o")
-    one(vm, "libreoffice writer", "libreoffice-writer.desktop", "ctrl+o")
-    one(vm, "libreoffice calc", f"libreoffice-calc.desktop {HOME}/Documents/Prices.csv")
+    one(vm, "vs code", f"code-oss.desktop {HOME}/Documents", "ctrl+o", welcome=True)
+    one(vm, "libreoffice writer", "libreoffice-writer.desktop", "ctrl+o", welcome=True)
+    start(vm, f"libreoffice-calc.desktop {HOME}/Documents/Prices.csv")
+    see(vm, "libreoffice calc")
+    asks = [window for window in clients(vm) if window["class"] == "soffice"]
+    vm.check("LibreOffice's question about a text file floats", "" if asks and all(window["floating"] for window in asks) else str(clients(vm)))
+    close_all(vm)
     one(vm, "cachyos hello", "cachyos-hello.desktop")
     one(vm, "package installer", "cachyos-pi.desktop")
     one(vm, "arch-update", "arch-update.desktop")
@@ -208,7 +220,7 @@ def apps(vm):
     vm.key("super+b", 0.6)
     see(vm, "the bar and its tray")
     vm.key("escape")
-    vm.text("tray.txt", vm.me("busctl --user list --no-legend | grep -i -e statusnotifier -e tray; ps -eo args | grep -i -e tray -e indicator | grep -v grep", check=False))
+    vm.text("tray.txt", vm.me(TRAY, check=False))
     vm.text("apps.log", vm.run("cat /tmp/apps.log", check=False))
     vm.well("after the apps")
 
@@ -240,12 +252,13 @@ def flathub(vm):
     start(vm, "com.discordapp.Discord.desktop", 120)
     time.sleep(25)
     see(vm, "discord")
+    vm.text("tray.txt", vm.me(TRAY, check=False))
     close_all(vm)
     start(vm, "com.spotify.Client.desktop", 120)
     time.sleep(10)
     see(vm, "spotify")
     close_all(vm)
-    one(vm, "vs code", f"com.visualstudio.code.desktop {HOME}/Documents", "ctrl+o")
+    one(vm, "vs code", f"com.visualstudio.code.desktop {HOME}/Documents", "ctrl+o", welcome=True)
     start(vm, "steam.desktop", 120)
     for moment in range(6):
         time.sleep(15)
