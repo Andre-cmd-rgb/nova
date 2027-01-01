@@ -20,7 +20,7 @@ Item {
   property var items: []
   property bool loaded: false
   property bool unreadable: false
-  readonly property bool writable: loaded && !calendar.readOnly
+  readonly property bool writable: loaded && !unreadable && !calendar.readOnly
   // A subscription's reminders are its publisher's, and not said.
   readonly property var options: ({ id: calendar.id, readOnly: !!calendar.readOnly, tasks: calendar.tasks !== false,
     reminders: calendar.kind !== "subscription" })
@@ -30,13 +30,19 @@ Item {
   signal edited()
   signal unsaved()
 
-  // The edits made, those made when the file was last asked for, and what was
-  // last written: what is read before an edit has landed must not undo it.
-  property int edits: 0
-  property int seen: 0
+  // What the file is asked for: "read", "write", "check" (read back once it
+  // is written) or nothing. One thing at a time: a FileView drops a read
+  // asked for during another or a write, and a write asked for as it says the
+  // last one is done; and it says "saved" too where the new file could not
+  // take the old one's place.
+  property string step: "read"
+  // To do next: an edit to write, a change of the file to read.
+  property bool dirty: false
+  property bool changed: false
+  // What the file had when last read; what this calendar wrote last; and
+  // whether that got there.
+  property string held: ""
   property string wrote: ""
-  property bool writing: false
-  property bool again: false
   property bool kept: true
   // What waits to hear whether the file has an edit: now, and next.
   property var asking: []
@@ -52,36 +58,72 @@ Item {
   }
 
   function look() {
-    seen = edits
-    file.reload()
+    changed = true
+    next()
   }
 
   function commit(then) {
-    edits++
     items = Model.items(root, options)
     if (then) waiting = waiting.concat([then])
-    if (writing) again = true
-    else write()
+    dirty = true
+    next()
+  }
+
+  function next() {
+    if (step !== "") return
+    if (dirty) write()
+    else if (changed) ask("read")
+  }
+
+  function ask(what) {
+    step = what
+    changed = false
+    file.reload()
   }
 
   function write() {
-    writing = true
-    again = false
+    dirty = false
     asking = waiting
     waiting = []
     wrote = Model.serialize(root)
+    // A FileView does nothing, and says nothing, for the text it has.
+    if (wrote === held) {
+      landed(true)
+      return next()
+    }
+    step = "write"
     file.setText(wrote)
   }
 
   function landed(saved) {
     var told = asking
     asking = []
-    writing = false
     kept = saved
     if (saved) edited()
     else unsaved()
     told.forEach(function (then) { then(saved) })
-    if (again && !writing) write()
+  }
+
+  function failed() {
+    ask("read")
+    landed(false)
+  }
+
+  // The file's <text>; none where there is no file (<missing>), or it cannot
+  // be read.
+  function found(text, missing) {
+    var before = held
+    var checked = step === "check"
+    step = ""
+    held = text || ""
+    if (checked) landed(text !== null && text !== before)
+    if (!loaded && text === null) {
+      if (missing) read("")
+      else unreadable = true
+    }
+    // An edit not in the file is newer than what the file has.
+    if (text !== null && step === "" && !dirty && kept && !(loaded && text === wrote)) read(text)
+    next()
   }
 
   // Makes <change> and writes it; what <change> gives, or false for none.
@@ -144,20 +186,10 @@ Item {
     atomicWrites: true
     printErrors: false
     onFileChanged: store.look()
-    onLoaded: {
-      var text = file.text()
-      // While a change is not in the file, what the calendar has is newer.
-      if (store.writing || !store.kept || (store.loaded && text === store.wrote)) return
-      if (store.seen !== store.edits) store.look()
-      else store.read(text)
-    }
-    // No file yet is an empty calendar, written at its first edit.
-    onLoadFailed: function (error) {
-      if (store.loaded) return
-      if (error === FileViewError.FileNotFound) store.read("")
-      else store.unreadable = true
-    }
-    onSaved: store.landed(true)
-    onSaveFailed: store.landed(false)
+    // Once the FileView is done with what it tells of.
+    onLoaded: Qt.callLater(store.found, file.text(), false)
+    onLoadFailed: function (error) { Qt.callLater(store.found, null, error === FileViewError.FileNotFound) }
+    onSaved: Qt.callLater(store.ask, "check")
+    onSaveFailed: Qt.callLater(store.failed)
   }
 }

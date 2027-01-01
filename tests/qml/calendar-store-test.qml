@@ -1,3 +1,5 @@
+// The folder of one is a file, which cannot be watched:
+// warns: inotify_add_watch
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -96,8 +98,13 @@ ShellRoot {
     store.addEvent({ title: "Second", start: hour(12), end: hour(13) })
     store.look()
     store.addEvent({ title: "Third", start: hour(13), end: hour(14) })
-    waiter.when(() => !store.writing && ["First", "Second", "Third"].every(t => fileOf("home.ics").indexOf("SUMMARY:" + t) > 0), "three edits while the file is read and written are all in it", () => {
-      waiter.stays(() => titles(store) === "First,Planning,Second,Third", "and in the calendar, whatever was read meanwhile", failing)
+    waiter.when(() => store.step === "" && ["First", "Second", "Third"].every(t => fileOf("home.ics").indexOf("SUMMARY:" + t) > 0), "three edits while the file is read and written are all in it", () => {
+      waiter.stays(() => titles(store) === "First,Planning,Second,Third", "and in the calendar, whatever was read meanwhile", () => {
+        let told = null
+        store.edit(() => true, saved => { told = saved })
+        check(told === true, "an edit that leaves the file as it is is done at once, and holds up no other")
+        failing()
+      })
     })
   }
 
