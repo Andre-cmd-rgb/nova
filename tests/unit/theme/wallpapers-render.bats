@@ -14,9 +14,9 @@ setup() {
   ENGINE=$SCRATCH/nova-theme
   cat >"$ENGINE" <<'STUB'
 #!/bin/bash
-[[ $1 == wallpaper && $2 == --design ]] || exit 2
-if grep -q refuse "$4"; then echo "nova-theme: no color" >&2; exit 1; fi
-{ printf 'P6\n16 10\n255\n'; head -c 480 /dev/zero | tr '\0' '\200'; } >"$5"
+[[ $1 == wallpaper && $2 == */colors.toml ]] || exit 2
+if grep -q refuse "$2"; then echo "nova-theme: no color" >&2; exit 1; fi
+{ printf 'P6\n16 10\n255\n'; head -c 480 /dev/zero | tr '\0' '\200'; } >"$3"
 STUB
   chmod +x "$ENGINE"
 }

@@ -2,6 +2,7 @@
 //! palettes and templates as Nova's data and stubs for the commands it calls.
 
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -262,7 +263,9 @@ fn a_theme_comes_in_whole_and_the_shell_and_the_apps_are_told() {
     assert!(s
         .log("nova-shell")
         .starts_with("-q background themeTransition "));
-    assert!(s.log("nova-theme-apply").lines().any(str::is_empty));
+    // The apps are told once, however much is switched.
+    let told = s.log("nova-theme-apply");
+    assert_eq!(told.lines().filter(|l| l.is_empty()).count(), 1, "{told}");
     assert_eq!(s.log("nova-hook"), "theme-set tokyo-night\n");
 
     s.ok(&["set", "white"]);
@@ -352,12 +355,90 @@ fn a_login_sets_the_first_theme_then_only_what_has_changed() {
 }
 
 #[test]
+fn a_power_cut_just_after_a_switch_does_not_lose_the_theme() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    // The files were never written out: their names are there, empty.
+    for entry in fs::read_dir(s.state().join("current/theme")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            fs::write(path, "").unwrap();
+        }
+    }
+    s.ok(&["refresh"]);
+    assert_eq!(s.ok(&["current"]), "nord\n");
+    assert_eq!(s.color("background"), "#2e3440");
+}
+
+#[test]
+fn a_switch_cut_short_before_its_background_is_finished_at_the_next_login() {
+    let s = Sandbox::new();
+    let (white, nord) = (s.nova_wallpaper("white"), s.nova_wallpaper("nord"));
+    s.ok(&["set", "white"]);
+    let link = s.state().join("current/background");
+    fs::remove_file(&link).unwrap();
+    symlink(&nord, &link).unwrap();
+    s.ok(&["refresh"]);
+    assert_eq!(s.background(), white);
+}
+
+#[test]
+fn a_background_that_cannot_be_put_in_place_leaves_the_theme_too() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    // In the way of the new link, as a full disk is.
+    let way = s.file("home/.local/state/nova/current/background.new/x", "");
+    s.refuses(&["set", "white"], 1, "background.new");
+    assert_eq!(s.ok(&["current"]), "nord\n");
+    assert_eq!(s.switches(), 1);
+    fs::remove_dir_all(way.parent().unwrap()).unwrap();
+    s.ok(&["set", "white"]);
+    assert_eq!(s.ok(&["current"]), "white\n");
+}
+
+#[test]
+fn a_change_goes_by_what_the_one_before_it_left() {
+    let s = Sandbox::new();
+    let photo = s.photo("photo.png", ppm(PAPER, DEEP_BLUE));
+    s.ok(&["set", "white"]);
+    s.ok(&["set", "nord"]);
+    let current = s.state().join("current");
+    let renders = fs::read_dir(s.state().join("rendered")).unwrap();
+    let white = renders
+        .map(|e| e.unwrap().path())
+        .find(|render| text(render).contains("/white."))
+        .unwrap();
+    // nova-theme <args> while another change sets white.
+    let behind = |args: &[&str]| {
+        let one = fs::File::create(s.root.join("run/nova/theme.lock")).unwrap();
+        one.lock().unwrap();
+        let mut waiting = s.command(args).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        fs::remove_file(current.join("theme")).unwrap();
+        symlink(&white, current.join("theme")).unwrap();
+        drop(one);
+        assert!(waiting.wait().unwrap().success(), "{args:?}");
+    };
+
+    // The pick is white's, not nord's.
+    behind(&["bg", "set", text(&photo)]);
+    let picks = s.state().join("backgrounds/by-theme");
+    assert_eq!(fs::read_link(picks.join("white")).unwrap(), photo);
+    assert!(!picks.join("nord").is_symlink());
+    // A sunset's or a login's look at the theme does not bring nord back.
+    s.ok(&["set", "nord"]);
+    s.file("share/templates/new.tpl", "{{ accent }}\n");
+    behind(&["refresh"]);
+    assert_eq!(s.ok(&["current"]), "white\n");
+}
+
+#[test]
 fn the_users_theme_files_win_over_novas_and_may_be_links() {
     let s = Sandbox::new();
     // As a dotfile manager has them: links into a folder of its own.
     let colors = s.file(
         "home/dotfiles/colors.toml",
-        "background = \"#101010\"\nforeground = \"#fafafa\"\naccent = \"#ff0000\"\n",
+        "background = \"#101010\"\nforeground = \"#fafafa\"\naccent = \"#ff8080\"\n",
     );
     let sunset = s.file("home/dotfiles/sunset.png", ppm(DUSK_PINK, DEEP_BLUE));
     let mine = s.root.join("home/.config/nova/themes/white");
@@ -365,14 +446,17 @@ fn the_users_theme_files_win_over_novas_and_may_be_links() {
     symlink(&colors, mine.join("colors.toml")).unwrap();
     symlink(&sunset, mine.join("backgrounds/sunset.png")).unwrap();
     symlink("/nonexistent/photo.png", mine.join("backgrounds/gone.png")).unwrap();
+    // And its history, which is no part of the theme.
+    s.file("home/.config/nova/themes/white/.git/HEAD", "main\n");
     s.file("home/.config/nova/templates/foot.ini.tpl", "{{ accent }}\n");
 
     s.ok(&["set", "white"]);
     assert_eq!(s.color("background"), "#101010");
     assert_eq!(
         fs::read_to_string(s.theme("foot.ini")).unwrap(),
-        "#ff0000\n"
+        "#ff8080\n"
     );
+    assert!(!s.theme(".git").exists());
     let listed = s.ok(&["bg", "list"]);
     assert!(listed.contains("/current/theme/backgrounds/sunset.png\n"));
     assert!(!listed.contains("gone.png"));
@@ -386,10 +470,10 @@ fn the_users_theme_files_win_over_novas_and_may_be_links() {
     let shell = s.ok(&["greeter-file", "shell.toml"]);
     assert!(!shell.contains("[bar]") && shell.contains("[lock]"));
     let colors = s.ok(&["greeter-file", "colors.toml"]);
-    assert!(colors.contains("accent = \"#ff0000\"\n"), "{colors}");
+    assert!(colors.contains("accent = \"#ff8080\"\n"), "{colors}");
     let themes = s.ok(&["list", "--colors"]);
     assert!(
-        themes.contains("white\t#101010\t#fafafa\t#ff0000\n"),
+        themes.contains("white\t#101010\t#fafafa\t#ff8080\n"),
         "{themes}"
     );
     assert_eq!(themes.lines().count(), s.ok(&["list"]).lines().count());
@@ -433,7 +517,7 @@ fn a_photo_follows_theme_switches_until_a_theme_picks_its_own() {
 fn each_theme_shows_novas_wallpaper_for_it_until_a_picture_is_picked() {
     let s = Sandbox::new();
     let (white, nord) = (s.nova_wallpaper("white"), s.nova_wallpaper("nord"));
-    let wave = s.nova_wallpaper("nord+wave");
+    let reeds = s.nova_wallpaper("nord+reeds");
     s.ok(&["set", "white"]);
     assert_eq!(s.background(), white);
     s.ok(&["set", "nord"]);
@@ -451,10 +535,10 @@ fn each_theme_shows_novas_wallpaper_for_it_until_a_picture_is_picked() {
     s.ok(&["set", "nord"]);
     assert_eq!(s.background(), photo);
     // One of this theme's lets go of the photo: each theme shows its own.
-    s.set_background(&wave);
+    s.set_background(&reeds);
     s.ok(&["set", "catppuccin"]);
     assert_eq!(s.background(), s.theme("backgrounds/nova.svg"));
-    for (theme, picked) in [("white", &nord), ("gruvbox", &photo), ("nord", &wave)] {
+    for (theme, picked) in [("white", &nord), ("gruvbox", &photo), ("nord", &reeds)] {
         s.ok(&["set", theme]);
         assert_eq!(s.background(), *picked, "{theme}");
     }
@@ -463,8 +547,8 @@ fn each_theme_shows_novas_wallpaper_for_it_until_a_picture_is_picked() {
 #[test]
 fn the_themes_own_backgrounds_are_offered_first_and_the_users_last() {
     let s = Sandbox::new();
-    let [aurora, wave, nord, other] =
-        ["nord+aurora", "nord+wave", "nord", "white"].map(|name| s.nova_wallpaper(name));
+    let [folds, reeds, nord, other] =
+        ["nord+folds", "nord+reeds", "nord", "white"].map(|name| s.nova_wallpaper(name));
     let a = s.photo("a.jpg", ppm(PAPER, DEEP_BLUE));
     // One that cannot be read is offered, as its name, and never shown.
     let broken = s.photo("aa.jpg", jpeg("no picture"));
@@ -477,7 +561,7 @@ fn the_themes_own_backgrounds_are_offered_first_and_the_users_last() {
     symlink(&a, a.with_file_name("z.jpg")).unwrap();
     s.ok(&["set", "nord"]);
     let wordmark = s.theme("backgrounds/nova.svg");
-    let all = [&nord, &aurora, &wave, &wordmark, &other, &a, &broken, &b];
+    let all = [&nord, &folds, &reeds, &wordmark, &other, &a, &broken, &b];
     let listed = s.ok(&["bg", "list"]);
     assert_eq!(listed, all.map(|p| format!("{}\n", p.display())).concat());
 
@@ -491,7 +575,7 @@ fn the_themes_own_backgrounds_are_offered_first_and_the_users_last() {
         ["nova", "nova", "nova", "nova", "nova", "user", "user", "user"]
     );
 
-    for next in [&aurora, &wave, &wordmark, &other, &a, &b, &nord] {
+    for next in [&folds, &reeds, &wordmark, &other, &a, &b, &nord] {
         s.ok(&["bg", "next"]);
         assert_eq!(s.background(), *next);
     }
@@ -507,6 +591,34 @@ fn the_themes_own_backgrounds_are_offered_first_and_the_users_last() {
     );
     // Every login would come up with no picture.
     s.refuses(&["bg", "set", text(&broken)], 1, "cannot be read");
+    assert_eq!(s.background(), nord);
+}
+
+#[test]
+fn a_picture_that_cannot_be_read_is_refused_and_passed_over() {
+    let s = Sandbox::new();
+    let nord = s.nova_wallpaper("nord");
+    let broken = s.photo("broken.jpg", jpeg("no picture"));
+    let sea = s.photo("sea.png", ppm(PAPER, DEEP_BLUE));
+    s.ok(&["set", "nord"]);
+    s.refuses(&["bg", "set", text(&broken)], 1, "cannot be read");
+    assert_eq!(s.background(), nord);
+    for next in [&s.theme("backgrounds/nova.svg"), &sea] {
+        s.ok(&["bg", "next"]);
+        assert_eq!(s.background(), *next);
+    }
+    // One that breaks once it is picked gives way to the theme's own.
+    fs::write(&sea, jpeg("cut short")).unwrap();
+    s.ok(&["refresh"]);
+    assert_eq!(s.background(), nord);
+
+    // A picture that has its reader leave a pipe keeps nobody waiting at it.
+    s.stub(
+        "vipsthumbnail",
+        "while [ $# -gt 1 ]; do shift; done; mkfifo \"${1%%\\[*}\"",
+    );
+    let crafted = s.photo("crafted.png", ppm(DUSK_PINK, DEEP_BLUE));
+    s.refuses(&["bg", "set", text(&crafted)], 1, "cannot be read");
     assert_eq!(s.background(), nord);
 }
 
@@ -575,6 +687,11 @@ fn a_picture_that_never_decodes_is_listed_in_time_without_a_thumbnail() {
     let row = s.row_of(&stuck);
     assert!(started.elapsed() < Duration::from_secs(60));
     assert_eq!((row[1].as_str(), row[4].as_str()), ("", ""));
+    // Nor does it take that long again, or become the background.
+    let started = Instant::now();
+    assert_eq!(s.row_of(&stuck), row);
+    s.refuses(&["bg", "set", text(&stuck)], 1, "cannot be read");
+    assert!(started.elapsed() < Duration::from_secs(5));
     let pid = fs::read_to_string(s.root.join("pid")).unwrap();
     assert!(
         !Path::new("/proc").join(pid.trim()).exists(),
@@ -718,6 +835,25 @@ fn the_adaptive_theme_takes_its_colors_from_the_background() {
 }
 
 #[test]
+fn an_adaptive_theme_takes_its_colors_from_a_background_it_brings() {
+    let s = Sandbox::new();
+    let own = fs::read(s.root.join("share/themes/adaptive/colors.toml")).unwrap();
+    s.file("home/.config/nova/themes/mine/colors.toml", own);
+    let dusk = ppm(DUSK_PINK, DEEP_BLUE);
+    s.file("home/.config/nova/themes/mine/backgrounds/dusk.png", dusk);
+    s.ok(&["set", "mine"]);
+    assert_eq!(s.color("background"), ADAPTIVE_OWN);
+    s.set_background(&s.theme("backgrounds/dusk.png"));
+    let from_dusk = s.color("background");
+    assert_ne!(from_dusk, ADAPTIVE_OWN);
+    // And again when it comes back after another theme.
+    s.ok(&["set", "nord"]);
+    s.ok(&["set", "mine"]);
+    assert_eq!(s.color("background"), from_dusk);
+    assert_eq!(s.background(), s.theme("backgrounds/dusk.png"));
+}
+
+#[test]
 fn the_adaptive_theme_stays_dark_or_light_when_told_to() {
     let s = Sandbox::new();
     let paper = s.photo("paper.png", ppm(PAPER, PAPER));
@@ -770,6 +906,13 @@ fn by_daylight_the_adaptive_theme_is_light_by_day_and_dark_by_night() {
     let asked = s.log("systemd-run");
     assert!(asked.trim_end().ends_with(" nova-theme refresh"), "{asked}");
     assert!(asked.contains("PartOf=nova-session.target"), "{asked}");
+    // In another time zone it is looked at again at once.
+    let zone = asked.lines().last().unwrap();
+    assert!(zone.contains(" --on-timezone-change "), "{asked}");
+    // What the apps leave running in the background is not killed.
+    assert!(asked
+        .lines()
+        .all(|unit| unit.contains(" --property=KillMode=process ")));
     let at = asked.split("--on-calendar=@").nth(1).unwrap();
     let at: u64 = at.split(' ').next().unwrap().parse().unwrap();
     let hours = (at - now.as_secs()) as f64 / 3600.0;
@@ -782,6 +925,17 @@ fn by_daylight_the_adaptive_theme_is_light_by_day_and_dark_by_night() {
     s.ok(&["refresh"]);
     assert_eq!(s.color("mode"), "dark");
     assert_eq!(s.switches(), switches + 1);
+
+    // With no place known, it is day when the clock says so.
+    fs::remove_file(s.root.join("place")).unwrap();
+    for (sun, mode) in [(noon, "light"), (midnight, "dark")] {
+        let minutes = (sun * 4.0) as i32;
+        let sign = if minutes < 0 { '-' } else { '+' };
+        let (hours, rest) = (minutes.abs() / 60, minutes.abs() % 60);
+        s.stub("date", &format!("echo {sign}{hours:02}{rest:02}"));
+        s.ok(&["refresh"]);
+        assert_eq!(s.color("mode"), mode);
+    }
 }
 
 #[test]
@@ -789,10 +943,8 @@ fn the_adaptive_theme_keeps_its_own_colors_without_a_photo_it_can_read() {
     let s = Sandbox::new();
     let photo = s.photo("photo.png", ppm(DUSK_PINK, DEEP_BLUE));
     s.ok(&["set", "adaptive"]);
-    s.set_background(&photo);
-    assert_ne!(s.color("background"), ADAPTIVE_OWN);
-    fs::write(&photo, jpeg("no picture")).unwrap();
-    let out = s.run(&["set", "adaptive"]);
+    s.stub("nova-sandboxed", "exit 1");
+    let out = s.run(&["bg", "set", text(&photo)]);
     assert!(out.status.success());
     assert!(said(&out).contains("keeps the colors it came with"));
     assert_eq!(s.color("background"), ADAPTIVE_OWN);
@@ -875,8 +1027,8 @@ fn the_lock_backdrop_follows_the_background_and_the_login_screen_takes_it() {
 
     // A picture that cannot be read takes the old one away with it, rather
     // than leave the lock showing another picture.
-    fs::write(&dusk, jpeg("no picture")).unwrap();
-    s.ok(&["refresh"]);
+    s.stub("nova-sandboxed", "exit 1");
+    s.set_background(&s.photo("sea.png", ppm(PAPER, DEEP_BLUE)));
     assert!(!backdrop.exists());
     assert_eq!(greeter(), 5);
 }
@@ -889,7 +1041,7 @@ fn adding_copies_pictures_into_the_wallpapers_folder_and_overwrites_nothing() {
     s.all_pictures();
     s.ok(&["set", "white"]);
     let folder = s.root.join("home/Pictures/Wallpapers");
-    let sea = s.file("home/Downloads/sea.jpg", jpeg("the sea"));
+    let sea = s.file("home/Downloads/sea.jpg", ppm(PAPER, DEEP_BLUE));
     let add = |args: &[&str]| PathBuf::from(s.ok(&[&["bg", "add"][..], args].concat()).trim_end());
 
     let first = folder.join("sea.jpg");
@@ -900,7 +1052,7 @@ fn adding_copies_pictures_into_the_wallpapers_folder_and_overwrites_nothing() {
     fs::write(&sea, jpeg("another sea")).unwrap();
     let second = folder.join("sea (2).jpg");
     assert_eq!(add(&[text(&sea)]), second);
-    assert_eq!(fs::read(&first).unwrap(), jpeg("the sea"));
+    assert_eq!(fs::read(&first).unwrap(), ppm(PAPER, DEEP_BLUE));
     assert_eq!(fs::read(&second).unwrap(), jpeg("another sea"));
     // One in the folder already stays where it is.
     assert_eq!(add(&[text(&second)]), second);
@@ -917,7 +1069,7 @@ fn adding_takes_the_picture_open_on_the_standard_input() {
     let s = Sandbox::new();
     s.all_pictures();
     s.ok(&["set", "white"]);
-    let scan = s.file("home/Documents/scan.jpg", jpeg("a scan"));
+    let scan = s.file("home/Documents/scan.jpg", ppm(PAPER, PAPER));
     let folder = s.root.join("home/Pictures/Wallpapers");
     let add = |input: Stdio| {
         s.command(&["bg", "add", "--set", "--no-symlinks", "--stdin"])
@@ -932,7 +1084,7 @@ fn adding_takes_the_picture_open_on_the_standard_input() {
     assert!(out.status.success(), "{}", said(&out));
     let copy = folder.join("scan.jpg");
     assert_eq!(out.stdout, format!("{}\n", copy.display()).as_bytes());
-    assert_eq!(fs::read(&copy).unwrap(), jpeg("a scan"));
+    assert_eq!(fs::read(&copy).unwrap(), ppm(PAPER, PAPER));
     assert_eq!(s.background(), copy);
     for input in [Stdio::null(), Stdio::piped()] {
         assert_eq!(add(input).status.code(), Some(1));
@@ -958,6 +1110,11 @@ fn adding_takes_nothing_unless_all_are_pictures() {
     ] {
         s.refuses(&["bg", "add", text(&cave), text(picture)], 1, why);
     }
+    // A name from an old stick or archive, not in UTF-8.
+    let old = std::ffi::OsStr::from_bytes(b"/media/caf\xe9.jpg");
+    let out = s.command(&["bg", "add"]).arg(old).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(said(&out).contains("rename the file"), "{}", said(&out));
     s.refuses(&["bg", "add"], 2, "takes pictures");
     s.refuses(&["bg", "add", "--pick"], 2, "--pick");
     let folder = s.root.join("home/Pictures/Wallpapers");
@@ -977,16 +1134,5 @@ fn draws_novas_wallpaper_for_a_palette() {
     let header = b"P6\n160 100\n255\n";
     assert!(plain.starts_with(header));
     assert_eq!(plain.len(), header.len() + 160 * 100 * 3);
-    // The stepped row is the one drawn by default.
-    let [stepped, wave] = ["stepped", "wave"].map(|design| {
-        s.ok(&["wallpaper", "--design", design, colors, out, "160x100"]);
-        fs::read(out).unwrap()
-    });
-    assert!(stepped == plain && wave != plain);
-    s.refuses(
-        &["wallpaper", "--design", "spiral", colors, out],
-        2,
-        "spiral",
-    );
     s.refuses(&["wallpaper", colors, out, "0x5"], 2, "size");
 }

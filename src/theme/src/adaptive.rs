@@ -460,8 +460,12 @@ mod tests {
             ("yellow", picture(&[("#ffff00", 100)])),
             ("green", picture(&[("#00ff00", 60), ("#003000", 40)])),
             ("blue", picture(&[("#0000ff", 100)])),
+            ("halves", picture(&[("#000000", 50), ("#ffffff", 50)])),
+            ("mud", picture(&[("#7a7468", 80), ("#8a8578", 20)])),
+            ("nothing", Vec::new()),
             ("dusk", dusk()),
         ];
+        crate::palette::tests::heading();
         for (name, pixels) in &pictures {
             for mode in [Mode::Dark, Mode::Light] {
                 let p = crate::palette::Palette::from_text(&colors(pixels, Some(mode)));

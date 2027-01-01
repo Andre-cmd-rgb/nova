@@ -119,3 +119,87 @@ out' ]
   "$hyprland" "$theme"
   [ "$(cat "$CALLS")" = 'hyprctl reload' ]
 }
+
+# ---- Nova's own scripts, as they are installed side by side -------------------
+
+# A home with every app they know in it, and each script counted as it starts.
+every_app() {
+  # shellcheck source=tests/unit/theme/apps-windows/setup.bash
+  source "$REPO_ROOT/tests/unit/theme/apps-windows/setup.bash"
+  local app file
+  look_home
+  unset T3CODE_HOME CLAUDE_CONFIG_DIR
+  export XDG_CURRENT_DESKTOP=Nova:Hyprland HYPRLAND_INSTANCE_SIGNATURE=test DCONF_PROFILE=/nova/
+  for app in foot alacritty kitty ghostty konsole btop busctl hyprctl nova-hyprland-x11-scale; do
+    printf '#!/bin/sh\n' >"$SCRATCH/bin/$app"
+  done
+  printf '#!/bin/sh\n[ "$1" != load ] || cat >"$HOME/dconf"\n' >"$SCRATCH/bin/dconf"
+  printf '#!/bin/sh\nexit 1\n' >"$SCRATCH/bin/nova-session-pgrep"
+  chmod +x "$SCRATCH"/bin/*
+  parts=()
+  for file in "$REPO_ROOT"/theme/apps/*/*; do
+    [[ ${file##*/} != *.* ]] || continue
+    parts+=("${file##*/}")
+    app "${file##*/}" "echo ${file##*/} >>\"\$CALLS\"; exec '$file' \"\$@\""
+  done
+  ((${#parts[@]} > 5))
+}
+
+new_home() {
+  rm -rf -- "${HOME:?}"
+  mkdir -p "$HOME/.vscode/extensions" "$HOME/.claude" "$HOME/.t3/userdata" "$HOME/.mozilla/firefox/a.default" \
+    "$XDG_CONFIG_HOME/zed" "$XDG_CONFIG_HOME/alacritty" "$look"
+  echo '[]' >"$HOME/.vscode/extensions/extensions.json"
+  echo '{}' >"$HOME/.mozilla/firefox/a.default/times.json"
+  echo '[window]' >"$XDG_CONFIG_HOME/alacritty/alacritty.toml"
+  render tokyo-night
+  : >"$CALLS"
+}
+
+# What they left in the home, in no order of theirs, and no time of day.
+left() {
+  find "$HOME" \( -type f -o -type l \) ! -path "$theme/*" ! -name '.*lock' | sort | while IFS= read -r file; do
+    echo "== ${file#"$HOME/"}"
+    case $file in
+      */share/icons/*) ;;
+      *) if [[ -L $file ]]; then readlink "$file"; else sed -E 's/"[0-9]{4}-[0-9T:.-]+Z"/now/g' "$file" | sort; fi ;;
+    esac
+  done
+}
+
+@test "Nova's own scripts run once a change, side by side, and leave what each leaves alone" {
+  every_app
+  new_home
+  local from took=''
+  for part in "${parts[@]}"; do
+    from=${EPOCHREALTIME/[^0-9]/}
+    "$NOVA_THEME_D/$part" "$theme"
+    took+="$part $(((${EPOCHREALTIME/[^0-9]/} - from) / 1000)), "
+  done
+  left >"$SCRATCH/alone"
+  for file in .vscode/extensions/nova.nova-theme-1.0.0/theme.json .claude/themes/nova.json .t3/userdata/themes/nova.json \
+    .mozilla/firefox/a.default/user.js .config/zed/themes/nova.json .config/gtk-4.0/gtk.css .local/state/nova/look/etc/kdeglobals dconf; do
+    grep -qxF "== $file" "$SCRATCH/alone" || { echo "no $file"; false; }
+  done
+  new_home
+  from=${EPOCHREALTIME/[^0-9]/}
+  "$apply"
+  echo "# ms: ${took}all side by side $(((${EPOCHREALTIME/[^0-9]/} - from) / 1000))" >&3
+  [ "$(sort "$CALLS")" = "$(printf '%s\n' "${parts[@]}" | sort)" ]
+  left | diff "$SCRATCH/alone" -
+}
+
+@test "one of Nova's own scripts that hangs or breaks keeps the theme from no other app" {
+  every_app
+  export NOVA_ICONS=$SCRATCH/none # made afresh in each new home, they take a moment
+  for part in "${parts[@]}"; do
+    new_home
+    cp "$NOVA_THEME_D/$part" "$SCRATCH/whole"
+    app "$part" 'echo broken; exit 3'
+    "$apply"
+    [ "$(grep -c '^logger ' "$CALLS")" = 1 ]
+    grep -q "^logger .*$part did not take the theme (3)" "$CALLS"
+    [ "$(grep -vc '^logger ' "$CALLS")" = $((${#parts[@]} - 1)) ]
+    cp "$SCRATCH/whole" "$NOVA_THEME_D/$part"
+  done
+}

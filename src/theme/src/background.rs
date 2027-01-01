@@ -12,7 +12,7 @@
 //! every theme shows its own again.
 
 use std::collections::HashSet;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 use crate::backdrop;
@@ -54,17 +54,30 @@ fn novas(paths: &Paths) -> Vec<PathBuf> {
     all
 }
 
-/// The background `theme` shows, or None for the wordmark.
-pub fn for_theme(paths: &Paths, theme: &str) -> Option<PathBuf> {
-    [by_theme(paths).join(theme), shared(paths)]
+/// The background `theme` shows: its path, which outlives a render, and the
+/// picture there, or None for the wordmark, which takes the theme's colors.
+/// One of the theme's own is looked for among its files, as current/theme may
+/// still be another.
+pub fn for_theme(paths: &Paths, theme: &str) -> (PathBuf, Option<PathBuf>) {
+    let wordmark = paths.theme().join("backgrounds/nova.svg");
+    let picks = [by_theme(paths).join(theme), shared(paths)];
+    picks
         .iter()
         .filter_map(|pick| fs::read_link(pick).ok())
-        .find(|picked| picked.is_file())
-        .or_else(|| {
+        .chain(
             novas(paths)
                 .into_iter()
-                .find(|image| drawn_for(image) == (theme, ""))
+                .filter(|i| drawn_for(i) == (theme, "")),
+        )
+        .find_map(|path| {
+            let picture = match path.strip_prefix(paths.theme()) {
+                Ok(inside) => theme::file_of(paths, theme, inside),
+                Err(_) => Some(path.clone()).filter(|file| file.is_file()),
+            }
+            .filter(|file| file.starts_with(&paths.share) || !thumbnails::broken(paths, file));
+            (picture.is_some() || path == wordmark).then_some((path, picture))
         })
+        .unwrap_or((wordmark, None))
 }
 
 /// A background offered: whether it is Nova's, and the file it is, links
@@ -141,6 +154,12 @@ fn kept_path(paths: &Paths, image: &Path) -> Result<PathBuf> {
     if !file.is_file() || !kind::named(&file) {
         bail!("{}: not a picture Nova can show", image.display());
     }
+    if thumbnails::broken(paths, &file) {
+        bail!(
+            "{}: this picture cannot be read (see nova theme bg list for others)",
+            image.display()
+        );
+    }
     let render = fs::canonicalize(paths.theme())?;
     match file.strip_prefix(&render) {
         Ok(inside) => Ok(paths.theme().join(inside)),
@@ -149,11 +168,15 @@ fn kept_path(paths: &Paths, image: &Path) -> Result<PathBuf> {
 }
 
 pub fn set(paths: &Paths, image: &Path) -> Result<()> {
+    // Read, and kept, before its turn comes: a large one takes a while.
+    let _ = thumbnails::sample(paths, image);
+    apply(paths, image, theme::lock(paths)?)
+}
+
+/// Sets the background, holding the lock `one` until it is in place.
+fn apply(paths: &Paths, image: &Path, one: File) -> Result<()> {
     let theme = current_theme(paths)?;
     let image = kept_path(paths, image)?;
-    // One that cannot be read would leave the desktop with no picture.
-    thumbnails::sample(paths, &image)?;
-    let one = fsutil::lock(&paths.runtime, "theme")?;
     let picks = by_theme(paths);
     fs::create_dir_all(&picks).context(picks.display())?;
     replace_symlink(&image, &picks.join(&theme))?;
@@ -167,8 +190,7 @@ pub fn set(paths: &Paths, image: &Path) -> Result<()> {
     // An adaptive theme takes its colors from its background: the two come in
     // together.
     if theme::is_adaptive(paths) {
-        drop(one);
-        return theme::set(paths, &theme);
+        return theme::apply(paths, &theme, one);
     }
     replace_symlink(&image, &paths.background())?;
     let _ = quiet("nova-shell")
@@ -196,11 +218,12 @@ fn position(paths: &Paths, images: &[PathBuf]) -> Option<usize> {
 
 /// The next one that can be read.
 pub fn next(paths: &Paths) -> Result<()> {
+    let one = theme::lock(paths)?;
     let images = list(paths)?;
     let after = position(paths, &images).map_or(0, |i| i + 1);
     let mut next = images.iter().cycle().skip(after).take(images.len());
-    match next.find(|image| thumbnails::sample(paths, image).is_ok()) {
-        Some(image) => set(paths, image),
+    match next.find(|image| !thumbnails::broken(paths, image)) {
+        Some(image) => apply(paths, image, one),
         None => bail!("no backgrounds to switch between"),
     }
 }

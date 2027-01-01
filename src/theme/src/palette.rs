@@ -131,8 +131,9 @@ impl Palette {
 
     /// The palette with every key it leaves out worked out from the others.
     /// What is text reads on the background, whatever the theme wrote: the
-    /// foregrounds, muted, and the terminal's colors 1 to 15, each moved in
-    /// lightness by the least it takes. The hues by name stay the theme's.
+    /// foregrounds, muted, the accent, and the terminal's colors 1 to 15, each
+    /// moved in lightness by the least it takes. The hues by name stay the
+    /// theme's.
     fn derive(colors: BTreeMap<String, String>) -> Palette {
         let mut p = Palette { colors };
         let bg = p.rgb("background").unwrap_or(BLACK);
@@ -185,8 +186,10 @@ impl Palette {
             p.put(&format!("color{}", i + 1), normal);
             p.put(&format!("color{}", i + 9), vivid);
         }
-        let blue = p.or("blue", fg);
-        p.keep("accent", blue);
+        // Also on a row under the pointer, a shade nearer the text's color.
+        let accent = p.or("accent", p.or("blue", fg));
+        let row = bg.mix(fg, 0.08);
+        p.put("accent", legible_lightness(accent, row, READS));
         let yellow = p.or("yellow", fg);
         let orange = p.keep("orange", yellow);
         p.keep("brown", orange.mix(BLACK, 0.5));
@@ -379,29 +382,94 @@ pub mod tests {
     use super::*;
     use crate::color::{contrast, hue_turn};
     use std::fs;
+    use std::io::{self, Write};
 
-    /// What every palette keeps to, the adaptive ones too (adaptive.rs).
+    /// What every palette keeps to, the adaptive ones too (adaptive.rs): text
+    /// reads on what it is drawn on. Its contrasts are a row of the tests' log,
+    /// under what heading() writes there.
     pub fn check(name: &str, p: &Palette) {
         let color = |key: &str| p.rgb(key).unwrap_or_else(|| panic!("{name}: no {key}"));
-        let on = color("background");
-        let least = |key: &str, on: Rgb, ratio: f64| {
-            let got = contrast(color(key), on);
-            assert!(got >= ratio, "{name}: {key} is {got:.2}:1 on {on}");
-        };
-        least("foreground", on, 6.5);
-        least("foreground", color("lighter_background"), 4.5);
-        least("accent", on, 3.0);
-        least("selection_foreground", color("selection_background"), 4.5);
+        let pairs = pairs(p, &color);
+        // Past print!, whose words a test that passes keeps to itself.
+        write!(io::stdout(), "{name:17}").unwrap();
+        for (_, got, _) in &pairs {
+            write!(io::stdout(), "{got:13.2}").unwrap();
+        }
+        writeln!(io::stdout()).unwrap();
+        for (what, got, least) in pairs {
+            assert!(got >= least, "{name}: {what} is {got:.2}:1");
+        }
+
         let sixteen: Vec<Rgb> = (0..16).map(|i| color(&format!("color{i}"))).collect();
         for (i, a) in sixteen.iter().enumerate() {
-            if i > 0 {
-                least(&format!("color{i}"), on, 4.5);
-            }
             for (j, b) in sixteen.iter().enumerate().skip(i + 1) {
                 let far = apart(*a, *b);
                 assert!(far >= 0.03, "{name}: colors {i} {a} and {j} {b}: {far:.3}");
             }
         }
+    }
+
+    pub fn heading() {
+        let p = Palette::from_text("");
+        write!(io::stdout(), "\n{:17}", "").unwrap();
+        for (what, ..) in pairs(&p, &|key: &str| p.rgb(key).unwrap()) {
+            write!(io::stdout(), "{what:>13}").unwrap();
+        }
+        writeln!(io::stdout()).unwrap();
+    }
+
+    /// The text on the screen: what it is, its contrast with what it is drawn
+    /// on, and the least that may be (WCAG asks for 4.5).
+    fn pairs(p: &Palette, color: &dyn Fn(&str) -> Rgb) -> Vec<(&'static str, f64, f64)> {
+        let [bg, fg, muted, accent] = ["background", "foreground", "muted", "accent"].map(color);
+        // The shell's row under the pointer, and the one chosen (Style.qml).
+        let (hover, chosen) = (bg.mix(fg, 0.08), bg.mix(fg, 0.18));
+        // A group's tabs: nearly solid, over the wallpaper that is worst.
+        let lua = include_str!("../../../theme/templates/hyprland.lua.tpl");
+        let lua = crate::template::render(lua, p);
+        let after = |words: &str| {
+            let digits = &lua[lua.find(words).unwrap() + words.len()..];
+            let alpha = u8::from_str_radix(&digits[6..8], 16).unwrap_or(255);
+            let color = Rgb::parse(&format!("#{}", &digits[..6])).unwrap();
+            (color, f64::from(alpha) / 255.0)
+        };
+        let tab = |text: &str, fill: &str| {
+            let ((text, _), (fill, alpha)) = (after(text), after(fill));
+            let on = |wallpaper: Rgb| contrast(text, wallpaper.mix(fill, alpha));
+            on(WHITE).min(on(BLACK))
+        };
+        let tab_text = tab("text_color = \"rgb(", " active = \"rgba(");
+        let quiet_tab = tab("text_color_inactive = \"rgb(", " inactive = \"rgba(");
+        let terminal = (1..16).map(|i| contrast(color(&format!("color{i}")), bg));
+        let raised = color("lighter_background");
+        // btop writes its numbers in its meters' colors.
+        let btop = include_str!("../../../theme/templates/btop.theme.tpl");
+        let btop = crate::template::render(btop, p);
+        let meters = btop.lines().filter_map(|line| {
+            let (key, value) = line.split_once("]=\"")?;
+            let (_, part) = key.rsplit_once('_')?;
+            let color = Rgb::parse(value.trim_end_matches('"'))?;
+            let meter = matches!(part, "start" | "mid" | "end");
+            meter.then(|| contrast(color, bg))
+        });
+        let selected = color("selection_background");
+        let selected = contrast(color("selection_foreground"), selected);
+        vec![
+            ("text", contrast(fg, bg), 6.5),
+            ("text/hover", contrast(fg, hover), 4.5),
+            ("text/chosen", contrast(fg, chosen), 4.5),
+            ("text/raised", contrast(fg, raised), 4.5),
+            ("selected", selected, 4.5),
+            ("accent", contrast(accent, bg), 4.5),
+            ("accent/hover", contrast(accent, hover), 4.5),
+            ("quiet", contrast(muted, bg), 4.5),
+            // Beside the row's own text, which says what it is.
+            ("quiet/hover", contrast(muted, hover), 3.5),
+            ("tab", tab_text, 4.5),
+            ("quiet tab", quiet_tab, 4.5),
+            ("terminal", terminal.fold(21.0, f64::min), 4.5),
+            ("btop", meters.fold(21.0, f64::min), 4.5),
+        ]
     }
 
     #[test]
@@ -529,9 +597,8 @@ pub mod tests {
         assert_eq!(p.get("purple"), p.get("magenta"));
     }
 
-    /// Every palette Nova installs: what is text reads on its background, the
-    /// accent stands out from it, a selection reads, and no two of the
-    /// terminal's sixteen look the same.
+    /// Every palette Nova installs: what is text reads on what it is drawn on,
+    /// and no two of the terminal's sixteen look the same.
     #[test]
     fn every_palette_reads_and_has_sixteen_colors_to_tell_apart() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../theme/palettes");
@@ -541,6 +608,7 @@ pub mod tests {
             .collect();
         names.sort();
         assert_eq!(names.len(), 12);
+        heading();
         for name in &names {
             let text = fs::read_to_string(dir.join(name).join("colors.toml")).unwrap();
             let (written, skipped) = parse(&text);

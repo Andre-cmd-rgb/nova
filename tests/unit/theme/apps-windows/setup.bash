@@ -43,3 +43,9 @@ apply() { # [script...]: every app's, or these
   (($#)) || set -- gtk qt terminals
   for script; do "$desktop/$script" "$theme"; done
 }
+
+# How much of a quarter of a picture is exactly this colour, in hundredths.
+share() { # picture quarter colour
+  magick "$1" -crop "480x1200+$((480 * $2))+0" +repage -fill black +opaque "$3" -fill white -opaque "$3" \
+    -format '%[fx:int(100*mean)]' info:
+}
