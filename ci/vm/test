@@ -272,8 +272,12 @@ def beside(vm, session, name, log_out):
     vm.wait("! pacman -Q nova", 240, "Nova to be gone")
     vm.wait("test -s /tmp/4.status", 60, "the end of nova remove")
     vm.shot("removed")
-    vm.compare("after nova remove", before, vm.state("computer"), kept)
+    after = vm.state("computer")
+    if name == "Hyprland":
+        after["units"].pop("nova-login.service", None)  # in /run, for the login screen this session came from
+    vm.compare("after nova remove", before, after, kept)
     vm.reboot()
+    vm.check("after a restart Nova's login screen is gone", "the unit is still there" if vm.ok("systemctl cat nova-login.service") else "")
     other_desktop(vm, session, name, log_out)
 
 

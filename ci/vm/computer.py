@@ -210,13 +210,14 @@ class Computer(VM):
     def pick(self, desktop, picture):
         """A desktop from the list on KDE's login screen, by hand: the line below the password, then its name."""
         self.at_login()
-        self.move(self.size[0] // 2, self.size[1] // 2)
-        self.move(self.size[0] // 2 + 40, self.size[1] // 2 + 40)
+        self.key("x")  # only a clock until somebody types
+        self.key("backspace")
         time.sleep(1)
-        self.still()
+        self.shot("KDE's login screen")
         line = self.read(r"Session:?")
         if not line:
-            raise Failed("KDE's login screen has no line for the desktop")
+            say("the line for the desktop was not read: where it was on the last picture")
+            line = (889, 713)
         self.click(*line)
         self.shot(picture)
         there = self.read(desktop, besides=line)

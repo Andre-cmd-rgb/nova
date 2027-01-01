@@ -78,7 +78,8 @@ def settle(vm):
     put(vm, ".config/nova/hypr/monitors.lua", MONITOR)
     vm.me("hyprctl reload")
     vm.wait("test \"$(/run/vm/as 'hyprctl -j monitors | jq .[0].scale')\" = 1.25", 15, "the display at 125 %")
-    said = vm.me("nova-apps-refresh 2>&1", timeout=240, check=False)
+    # As a unit of theirs: polkit lets only who is logged in fetch it.
+    said = vm.me("systemd-run --user --wait --pipe --quiet --setenv=PATH nova-apps-refresh 2>&1", timeout=240, check=False)
     vm.check("Flathub's list of apps arrives", "" if vm.status == 0 else said)
 
 
