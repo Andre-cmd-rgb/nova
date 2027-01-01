@@ -35,7 +35,7 @@ jobs:
         run: ci/perf/prepare
       - name: Measure
         env: { GITHUB_TOKEN: '${{ github.token }}' }
-        run: ci/perf/measure /tmp/perf
+        run: ci/perf/measure /tmp/perf ${{ github.ref == 'refs/heads/n2/all/perf' && 120 || 300 }}
       - name: Which lines of the shell take the time
         if: always() && github.ref == 'refs/heads/n2/all/perf'
         run: ci/perf/profile /tmp/perf
