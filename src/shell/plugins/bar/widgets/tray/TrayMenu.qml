@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -228,7 +227,8 @@ BarPopup {
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       interactive: contentHeight > height
-      ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+      TouchpadScroll { flickable: rows }
 
       Column {
         id: list

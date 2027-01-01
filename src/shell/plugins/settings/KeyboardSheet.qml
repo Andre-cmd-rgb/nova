@@ -90,6 +90,8 @@ Sheet {
     boundsBehavior: Flickable.StopAtBounds
     model: sheet.found
 
+    TouchpadScroll { flickable: list }
+
     delegate: Rectangle {
       id: option
       required property var modelData

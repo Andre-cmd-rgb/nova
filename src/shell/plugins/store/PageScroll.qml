@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import qs.Commons
 import qs.Ui
 
@@ -17,7 +16,6 @@ Flickable {
   contentHeight: column.implicitHeight + 2 * margin
   boundsBehavior: Flickable.StopAtBounds
   clip: true
-  ScrollBar.vertical: ScrollBar {}
 
   Keys.onPressed: event => {
     var most = Math.max(0, contentHeight - height)

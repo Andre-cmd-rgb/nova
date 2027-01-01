@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import qs.Commons
 import qs.Commons as Commons
 
@@ -187,7 +186,8 @@ FocusScope {
         id: body
         x: card.padding
         y: head.y + head.height
-        width: head.width
+        // To the card's edge, where the bar is, beside the form and not over it.
+        width: card.width - card.padding
         height: card.height - y - foot.room - card.padding
         // The card on whole pixels can be a part of one too low for its form,
         // which is no reason to scroll.
@@ -195,13 +195,6 @@ FocusScope {
         clip: contentHeight > height
         interactive: clip
         boundsBehavior: Flickable.StopAtBounds
-        // Beside the form, not over it.
-        ScrollBar.vertical: ScrollBar {
-          parent: card
-          x: body.x + body.width + Style.spacing.xs
-          y: body.y
-          height: body.height
-        }
 
         // What the keys go to, with what is over it.
         readonly property Item focused: sheet.opened ? Window.activeFocusItem : null
@@ -216,9 +209,11 @@ FocusScope {
 
         Column {
           id: form
-          width: body.width
+          width: head.width
           spacing: Style.spacing.lg
         }
+
+        TouchpadScroll { z: -1; flickable: body }
       }
 
       // Over the others where the card is too narrow for both.

@@ -95,6 +95,8 @@ FocusScope {
     Keys.onUpPressed: sidebar.step(-1)
     Keys.onDownPressed: sidebar.step(1)
 
+    TouchpadScroll { flickable: list }
+
     delegate: SidebarRow {
       required property var modelData
       required property int index

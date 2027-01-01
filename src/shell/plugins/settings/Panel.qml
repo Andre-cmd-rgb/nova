@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import Quickshell
 import Quickshell.Hyprland
 import qs.Commons
@@ -289,7 +288,6 @@ Item {
         contentHeight: paper.height
         boundsBehavior: Flickable.StopAtBounds
         clip: true
-        ScrollBar.vertical: ScrollBar {}
 
         // What the keys go to is brought in sight.
         readonly property Item focused: window.visible ? Window.activeFocusItem : null

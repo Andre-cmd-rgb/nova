@@ -43,6 +43,7 @@ tests/qml/plugin-services-*
 tests/qml/progress-line-*
 tests/qml/readouts-*
 tests/qml/registry-*
+tests/qml/scroll-*
 tests/qml/remap-*
 tests/qml/rfkill-*
 tests/qml/rounds-*

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import Quickshell
 import qs.Commons
 import qs.Ui
@@ -21,7 +20,6 @@ ListView {
   rightMargin: margin - inset
   bottomMargin: margin
   boundsBehavior: Flickable.StopAtBounds
-  ScrollBar.vertical: ScrollBar {}
   // By ID, so that a list read again keeps its place and its rows.
   model: ScriptModel {
     values: Model.installedApps(list.store.apps, list.store.installed).map(app => app.id)

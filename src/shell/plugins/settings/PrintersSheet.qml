@@ -142,6 +142,8 @@ Sheet {
     Keys.onReturnPressed: if (currentIndex >= 0) sheet.choose(sheet.fresh[currentIndex])
     Keys.onEnterPressed: if (currentIndex >= 0) sheet.choose(sheet.fresh[currentIndex])
 
+    TouchpadScroll { flickable: list }
+
     delegate: Rectangle {
       id: option
       required property var modelData

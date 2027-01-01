@@ -486,6 +486,8 @@ Item {
               spacing: Style.spacing.xxs
               model: root.ask?.choices ?? []
 
+              TouchpadScroll { flickable: choices }
+
               delegate: Column {
                 id: choice
                 required property var modelData

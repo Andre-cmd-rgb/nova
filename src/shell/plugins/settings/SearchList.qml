@@ -20,6 +20,8 @@ ListView {
   spacing: Style.space(2)
   onCursorChanged: if (cursor >= 0 && cursor < count) positionViewAtIndex(cursor, ListView.Contain)
 
+  TouchpadScroll { flickable: list }
+
   delegate: SidebarRow {
     required property var modelData
     required property int index

@@ -33,6 +33,8 @@ Flickable {
     else if (item.y + item.height > contentY + height) contentY = item.y + item.height - height
   }
 
+  TouchpadScroll { flickable: sidebar }
+
   Column {
     id: entries
     width: parent.width

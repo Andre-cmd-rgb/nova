@@ -54,3 +54,4 @@ internal ControlFace ControlFace.qml
 internal DropdownPopup DropdownPopup.qml
 internal PopupFace PopupFace.qml
 internal Pressable Pressable.qml
+internal ScrollThumb ScrollThumb.qml
