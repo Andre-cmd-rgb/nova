@@ -1,28 +1,3 @@
 #!/bin/bash
-
-# nova:summary=Have passwd change the login keyring's password too
+# nova:summary=Nothing: here only until data/session/install.mk stops naming it
 # nova:hidden=true
-
-# passwd (Menu → Update → Password) runs its own PAM stack, /etc/pam.d/passwd,
-# which shadow owns and Nova cannot ship. Without pam_gnome_keyring there, the
-# account's password changes and the login keyring stays locked with the old
-# one: after the next login Chrome and every app that keeps secrets asks for
-# the old password. One line lets the keyring follow. The file is one pacman
-# keeps local edits to, so a shadow upgrade leaves it (and writes a .pacnew).
-# Run by a pacman hook after every transaction that installs nova or shadow.
-
-set -euo pipefail
-# As root, commands come from root's own folders alone, whatever PATH it was
-# given: sudo keeps the caller's (tests/unit/tools/installed-tree.bats).
-((EUID != 0)) || export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
-
-# As root, no NOVA_ variable is read, here or by what this runs: they are
-# test seams (tests/unit/tools/installed-tree.bats).
-if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
-
-PAM=${NOVA_PAM_PASSWD:-/etc/pam.d/passwd}
-
-[[ -f $PAM ]] || exit 0
-# Any pam_gnome_keyring line, Nova's or one written by hand, is left alone.
-! grep -q 'pam_gnome_keyring' "$PAM" || exit 0
-printf '%s\n' '-password  optional  pam_gnome_keyring.so' >>"$PAM"

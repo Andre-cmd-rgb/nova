@@ -1,13 +1,9 @@
-# After the transaction, so shadow's /etc/pam.d/passwd is there even when
-# pacstrap installs it beside nova.
+# Nothing: here only until data/session/install.mk stops installing hooks.
 [Trigger]
 Type = Package
-Operation = Install
-Operation = Upgrade
-Target = nova
-Target = shadow
+Operation = Remove
+Target = nova-no-such-package
 
 [Action]
-Description = Letting passwd change the login keyring's password too...
 When = PostTransaction
-Exec = /usr/lib/nova/bin/nova-keyring-passwd
+Exec = /usr/bin/true

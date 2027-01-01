@@ -1,31 +1,27 @@
 // nova-password-change: Settings' Change Password (PasswordSheet.qml). The
 // three passwords come on stdin, each ended by a NUL: the current one, the
-// new one and the new one again. One line of JSON goes out, {"ok", "error"},
-// and the status is 0 once the password is changed.
+// new one and the new one again. One line of JSON goes out, {"ok", "error",
+// "note"}, and the status is 0 once the password is changed.
 //
-// passwd must own the PAM conversation so pwquality and the login keyring
-// both take part. A pipe races PAM's terminal flush; each prompt is answered
-// on a private terminal instead. Only a short diagnostic leaves this
-// process, never the conversation, and never a password.
+// passwd changes the account's password, on a terminal of its own: PAM
+// throws away what a pipe sends ahead of a prompt. The login keyring is
+// changed with it from here, since no stock PAM file does and Nova edits no
+// other package's. Nothing else is told a password, and every copy held here
+// is wiped.
 //
 // NOVA_PASSWD names the passwd to run, for the tests.
 
-use std::ffi::{c_char, c_int, c_void, CString};
-use std::os::unix::ffi::OsStrExt;
+use std::cmp::Reverse;
+use std::env;
+use std::ffi::{c_char, c_int, c_ulong, c_void};
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::os::fd::{AsFd, AsRawFd, FromRawFd};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Termios {
-    iflag: u32,
-    oflag: u32,
-    cflag: u32,
-    lflag: u32,
-    line: u8,
-    cc: [u8; 32],
-    ispeed: u32,
-    ospeed: u32,
-}
 
 #[repr(C)]
 struct PollFd {
@@ -34,123 +30,72 @@ struct PollFd {
     revents: i16,
 }
 
-#[repr(C)]
-struct Rlimit {
-    current: u64,
-    most: u64,
-}
-
-/// glibc's sigset_t: 1024 bits.
-#[repr(C)]
-struct SigSet([u64; 16]);
-
-// The C library's terminal, process and signal calls, which std has not.
+// The C library's calls that std has not.
 extern "C" {
-    fn forkpty(
-        master: *mut c_int,
+    fn openpty(
+        ours: *mut c_int,
+        theirs: *mut c_int,
         name: *mut c_char,
-        termios: *const Termios,
+        settings: *const c_void,
         size: *const c_void,
     ) -> c_int;
-    fn tcgetattr(fd: c_int, termios: *mut Termios) -> c_int;
-    fn tcsetattr(fd: c_int, when: c_int, termios: *const Termios) -> c_int;
-    fn execve(path: *const c_char, argv: *const *const c_char, envp: *const *const c_char)
-        -> c_int;
-    fn _exit(status: c_int) -> !;
-    fn poll(fds: *mut PollFd, count: u64, timeout: c_int) -> c_int;
-    fn read(fd: c_int, buffer: *mut c_void, count: usize) -> isize;
-    fn write(fd: c_int, buffer: *const c_void, count: usize) -> isize;
+    fn login_tty(terminal: c_int) -> c_int;
     fn close(fd: c_int) -> c_int;
-    fn waitpid(pid: c_int, status: *mut c_int, options: c_int) -> c_int;
-    fn killpg(group: c_int, signal: c_int) -> c_int;
-    fn setrlimit(resource: c_int, limit: *const Rlimit) -> c_int;
-    fn sigemptyset(set: *mut SigSet) -> c_int;
-    fn sigaddset(set: *mut SigSet, signal: c_int) -> c_int;
-    fn sigprocmask(how: c_int, set: *const SigSet, old: *mut SigSet) -> c_int;
-    fn signalfd(fd: c_int, set: *const SigSet, flags: c_int) -> c_int;
+    fn poll(fds: *mut PollFd, count: c_ulong, timeout: c_int) -> c_int;
     fn signal(signal: c_int, handler: usize) -> usize;
+    fn prctl(option: c_int, ...) -> c_int;
+    fn explicit_bzero(bytes: *mut c_void, count: usize);
 }
 
-const ECHO: u32 = 0o10;
-const ECHONL: u32 = 0o100;
-const TCSANOW: c_int = 0;
 const POLLIN: i16 = 1;
-const WNOHANG: c_int = 1;
-const SIGINT: c_int = 2;
-const SIGKILL: c_int = 9;
-const SIGPIPE: c_int = 13;
 const SIGTERM: c_int = 15;
-const SIG_DFL: usize = 0;
-const RLIMIT_CORE: c_int = 4;
-const SIG_BLOCK: c_int = 0;
-const SIG_UNBLOCK: c_int = 1;
-const SFD_CLOEXEC: c_int = 0o2000000;
-const EIO: i32 = 5;
+const SIG_IGN: usize = 1;
+const PR_SET_DUMPABLE: c_int = 4;
+const NO: c_ulong = 0;
 
-/// Why it stopped short.
-enum Stop {
-    /// Something to tell the person.
-    Said(String),
-    /// SIGTERM or SIGINT: Settings cancelled. Nothing is said.
-    Cancelled,
+const LONGEST: usize = 1024;
+const MISSING: &str = "Enter all three passwords.";
+const DIFFERENT: &str = "The new passwords are not the same.";
+
+/// Bytes wiped as they are let go. Their room is made once, since a Vec that
+/// grows leaves a copy behind.
+struct Secret(Vec<u8>);
+
+impl Secret {
+    fn with_room(room: usize) -> Secret {
+        Secret(Vec::with_capacity(room))
+    }
 }
 
-/// Waits for <fd> to be readable, or <deadline>, or a signal on <signals>.
-/// True once it is readable.
-fn wait_for(fd: c_int, signals: c_int, deadline: Instant) -> Result<bool, Stop> {
-    let left = deadline.saturating_duration_since(Instant::now());
-    let mut fds = [
-        PollFd {
-            fd,
-            events: POLLIN,
-            revents: 0,
-        },
-        PollFd {
-            fd: signals,
-            events: POLLIN,
-            revents: 0,
-        },
-    ];
-    // SAFETY: two pollfds, as many as said.
-    let ready = unsafe { poll(fds.as_mut_ptr(), 2, left.as_millis().min(60_000) as c_int) };
-    if ready > 0 && fds[1].revents != 0 {
-        return Err(Stop::Cancelled);
+impl Drop for Secret {
+    fn drop(&mut self) {
+        // SAFETY: the vector's own room, all of it.
+        unsafe { explicit_bzero(self.0.as_mut_ptr().cast(), self.0.capacity()) }
     }
-    Ok(ready > 0 && fds[0].revents != 0)
 }
 
-fn read_passwords(signals: c_int) -> Result<[Vec<u8>; 3], Stop> {
-    let all_three = || Stop::Said("Enter all three passwords.".into());
-    let mut values: Vec<Vec<u8>> = Vec::new();
-    let mut value = Vec::new();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while values.len() < 3 {
-        if !wait_for(0, signals, deadline)? {
-            return Err(all_three());
-        }
-        let mut byte = 0u8;
-        // SAFETY: one byte into one byte; stdin is read a byte at a time, so nothing past the third NUL is taken.
-        let got = unsafe { read(0, (&mut byte as *mut u8).cast(), 1) };
-        if got <= 0 {
-            return Err(all_three());
-        }
-        if byte == 0 {
-            values.push(std::mem::take(&mut value));
-        } else if byte < 32 || byte == 127 || value.len() >= 1024 {
-            return Err(Stop::Said(
-                "That password contains unsupported characters or is too long.".into(),
-            ));
-        } else {
-            value.push(byte);
+/// The three passwords, a byte at a time: a buffered read would keep a copy.
+fn read_passwords(mut from: impl Read) -> Result<[Secret; 3], String> {
+    let mut passwords = [(); 3].map(|()| Secret::with_room(LONGEST));
+    for password in &mut passwords {
+        loop {
+            let mut byte = [0];
+            from.read_exact(&mut byte).map_err(|_| MISSING)?;
+            match byte[0] {
+                0 => break,
+                1..=31 | 127 => return Err("A password cannot hold that character.".into()),
+                _ if password.0.len() == LONGEST => return Err("That password is too long.".into()),
+                byte => password.0.push(byte),
+            }
         }
     }
-    if values.iter().any(Vec::is_empty) {
-        return Err(all_three());
+    if passwords.iter().any(|password| password.0.is_empty()) {
+        return Err(MISSING.into());
     }
-    if values[1] != values[2] {
-        return Err(Stop::Said("The new passwords are not the same.".into()));
+    if passwords[1].0 != passwords[2].0 {
+        return Err(DIFFERENT.into());
     }
-    values.try_into().map_err(|_| all_three())
+    Ok(passwords)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -160,462 +105,235 @@ enum Prompt {
     Repeat,
 }
 
-/// passwd's prompts, as PAM's modules word them, in any case: the first one
-/// found in <pending>, and where it ends. Where two begin at the same place,
-/// the current password's is taken first, then the retyped one's.
-fn prompt(pending: &[u8]) -> Option<(Prompt, usize)> {
-    const PROMPTS: [(Prompt, &[&str]); 3] = [
-        (
-            Prompt::Current,
-            &[
-                "(current) password:",
-                "(current) unix password:",
-                "current password:",
-                "current unix password:",
-            ],
-        ),
-        (
-            Prompt::Repeat,
-            &[
-                "retype password:",
-                "retype new password:",
-                "retype new unix password:",
-            ],
-        ),
-        (
-            Prompt::New,
-            &[
-                "new password:",
-                "new unix password:",
-                "enter new password:",
-                "enter new unix password:",
-            ],
-        ),
-    ];
-    let lower = pending.to_ascii_lowercase();
-    let mut best: Option<(usize, usize, Prompt, usize)> = None;
-    for (rank, (kind, words)) in PROMPTS.iter().enumerate() {
-        for word in *words {
-            if let Some(at) = find(&lower, word.as_bytes()) {
-                let candidate = (at, rank, *kind, at + word.len());
-                if best.is_none_or(|b| (at, rank) < (b.0, b.1)) {
-                    best = Some(candidate);
-                }
+/// The first prompt for a password in what passwd <said>, as PAM's modules
+/// word them, and where it ends.
+fn prompt(said: &[u8]) -> Option<(Prompt, usize)> {
+    const ASKED: &[u8] = b"password:";
+    let said = said.to_ascii_lowercase();
+    let holds = |line: &[u8], word: &str| line.windows(word.len()).any(|w| w == word.as_bytes());
+    for at in 0..said.len() {
+        if !said[at..].starts_with(ASKED) {
+            continue;
+        }
+        let line = said[..at].rsplit(|b| matches!(b, b'\r' | b'\n')).next()?;
+        // "Retype new password:" has both words.
+        for (word, kind) in [
+            ("retype", Prompt::Repeat),
+            ("current", Prompt::Current),
+            ("new", Prompt::New),
+        ] {
+            if holds(line, word) {
+                return Some((kind, at + ASKED.len()));
             }
         }
-    }
-    best.map(|(_, _, kind, end)| (kind, end))
-}
-
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack.windows(needle.len()).position(|w| w == needle)
-}
-
-fn replace(haystack: &[u8], needle: &[u8], with: &[u8]) -> Vec<u8> {
-    if needle.is_empty() {
-        return haystack.to_vec();
-    }
-    let mut out = Vec::with_capacity(haystack.len());
-    let mut at = 0;
-    while at < haystack.len() {
-        if haystack[at..].starts_with(needle) {
-            out.extend_from_slice(with);
-            at += needle.len();
-        } else {
-            out.push(haystack[at]);
-            at += 1;
-        }
-    }
-    out
-}
-
-/// White space as Python's str.isspace() has it, which the old helper's
-/// patterns and strip() went by: Unicode's, and the four separators.
-fn space(c: char) -> bool {
-    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
-}
-
-/// The first <most> characters of <text>.
-fn first(text: &str, most: usize) -> String {
-    text.chars().take(most).collect()
-}
-
-/// The lines of <text>, at every line break a Python reads as one.
-fn lines(text: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut chars = text.char_indices().peekable();
-    while let Some((at, c)) = chars.next() {
-        let breaks = matches!(
-            c,
-            '\n' | '\r'
-                | '\u{b}'
-                | '\u{c}'
-                | '\u{1c}'
-                | '\u{1d}'
-                | '\u{1e}'
-                | '\u{85}'
-                | '\u{2028}'
-                | '\u{2029}'
-        );
-        if breaks {
-            out.push(&text[start..at]);
-            let mut next = at + c.len_utf8();
-            if c == '\r' {
-                if let Some(&(_, '\n')) = chars.peek() {
-                    chars.next();
-                    next += 1;
-                }
-            }
-            start = next;
-        }
-    }
-    if start < text.len() {
-        out.push(&text[start..]);
-    }
-    out
-}
-
-/// What passwd's weak-password complaint says, after "BAD PASSWORD:".
-fn weak_reason(text: &str) -> Option<String> {
-    let lower = text.to_ascii_lowercase();
-    let mut from = 0;
-    while let Some(found) = lower[from..].find("bad password:") {
-        let rest = &text[from + found + "bad password:".len()..];
-        let spaces = rest.len() - rest.trim_start_matches(space).len();
-        let line = rest[spaces..].split(['\r', '\n']).next().unwrap_or("");
-        if !line.is_empty() {
-            return Some(first(line.trim_matches(space), 160));
-        }
-        // Only spaces to the line's end: a reason of nothing.
-        if rest[..spaces].chars().any(|c| c != '\r' && c != '\n') {
-            return Some(String::new());
-        }
-        from += found + 1;
     }
     None
 }
 
-/// The one short diagnostic that leaves this process: never the
-/// conversation, and never a password, should passwd say one back.
-fn reason(output: &[u8], sent: usize, passwords: &[Vec<u8>; 3]) -> String {
-    let mut sorted: Vec<&Vec<u8>> = passwords.iter().collect();
-    sorted.sort_by_key(|p| std::cmp::Reverse(p.len()));
-    let mut output = output.to_vec();
-    for password in sorted {
-        output = replace(&output, password, b"[hidden]");
-    }
-    let text = String::from_utf8_lossy(&output).into_owned();
-    if let Some(weak) = weak_reason(&text) {
-        return weak;
-    }
-    let lower = text.to_ascii_lowercase();
-    let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
-    if sent <= 1
-        && has(&[
-            "authentication failure",
-            "authentication token manipulation error",
-            "incorrect",
-            "wrong",
-        ])
-    {
+/// Why it did not work, from the first thing passwd <said> that is no prompt,
+/// with no password in it, should passwd say one back.
+fn reason(said: &[u8], sent: usize, passwords: &[Secret; 3]) -> String {
+    let said = String::from_utf8_lossy(said).replace('\r', "\n");
+    let why = said
+        .lines()
+        .filter(|line| prompt(line.as_bytes()).is_none())
+        .map(|line| line.trim().trim_start_matches("passwd:").trim_start())
+        .map(|line| line.trim_start_matches("BAD PASSWORD:").trim())
+        .find(|line| {
+            !line.is_empty()
+                && !line.starts_with("Changing password")
+                && !line.ends_with("unchanged")
+        });
+    let Some(why) = why else {
+        return "Could not change the password.".into();
+    };
+    let lower = why.to_ascii_lowercase();
+    let says = |word| lower.contains(word);
+    if sent <= 1 && (says("authentication") || says("incorrect") || says("wrong")) {
         return "The current password is not right.".into();
     }
-    if has(&["do not match", "not match", "mismatch"]) {
-        return "The new passwords are not the same.".into();
+    if says("not match") {
+        return DIFFERENT.into();
     }
-    for line in lines(&text) {
-        let line = line.trim_matches(space);
-        if !line.starts_with("passwd:") {
-            continue;
-        }
-        let low = line.to_ascii_lowercase();
-        if !low.contains("unchanged") && !low.contains("changing password") {
-            return first(line["passwd:".len()..].trim_matches(space), 160);
-        }
+    let mut longest: Vec<&Secret> = passwords.iter().collect();
+    longest.sort_by_key(|password| Reverse(password.0.len()));
+    let mut why = why.to_string();
+    for password in longest {
+        why = why.replace(&*String::from_utf8_lossy(&password.0), "[hidden]");
     }
-    "Could not change the password.".into()
+    why.chars().take(160).collect()
 }
 
-/// The exit status a wait status stands for: a signal's, negative.
-fn exit_code(status: c_int) -> i32 {
-    if status & 0x7f == 0 {
-        (status >> 8) & 0xff
-    } else {
-        -(status & 0x7f)
+/// A new terminal: our end of it and passwd's.
+fn terminal() -> io::Result<(File, File)> {
+    let (mut ours, mut theirs) = (-1, -1);
+    let (name, none) = (std::ptr::null_mut(), std::ptr::null());
+    // SAFETY: two valid out-pointers; no name, settings or size asked.
+    if unsafe { openpty(&mut ours, &mut theirs, name, none, none) } < 0 {
+        return Err(io::Error::last_os_error());
     }
+    // SAFETY: both just made, and nobody else's.
+    Ok(unsafe { (File::from_raw_fd(ours), File::from_raw_fd(theirs)) })
 }
 
-/// passwd, run on a terminal of its own, each prompt answered in turn.
-fn change(passwords: &[Vec<u8>; 3], signals: c_int) -> Result<(), Stop> {
-    // Everything the child needs is made before the fork: after it, only
-    // calls that are safe in a forked child.
-    let program = std::env::var_os("NOVA_PASSWD")
-        .filter(|p| !p.is_empty())
-        .unwrap_or_else(|| "/usr/bin/passwd".into());
+/// Whether <file> has something to read before <deadline>.
+fn readable(file: &File, deadline: Instant) -> bool {
+    let left = deadline.saturating_duration_since(Instant::now());
+    let mut fd = PollFd {
+        fd: file.as_raw_fd(),
+        events: POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one pollfd, as said.
+    unsafe { poll(&mut fd, 1, left.as_millis() as c_int) > 0 }
+}
+
+/// passwd, each of its prompts answered in turn.
+fn change_account(passwords: &[Secret; 3]) -> Result<(), String> {
+    let cannot = |_| "Could not start the password change.".to_string();
+    let (mut ours, theirs) = terminal().map_err(cannot)?;
     // By its path: a passwd earlier in PATH (~/.local/bin) would be handed
     // the current password.
-    let path = CString::new(program.as_bytes()).map_err(|_| Stop::Said(start_failed()))?;
-    let name = CString::new("passwd").unwrap();
-    let argv = [name.as_ptr(), std::ptr::null()];
-    let environment: Vec<CString> = std::env::vars_os()
-        .filter(|(key, _)| key != "LC_ALL")
-        .filter_map(|(key, value)| {
-            let mut entry = key.as_bytes().to_vec();
-            entry.push(b'=');
-            entry.extend_from_slice(value.as_bytes());
-            CString::new(entry).ok()
-        })
-        .chain([CString::new("LC_ALL=C").unwrap()])
-        .collect();
-    let mut envp: Vec<*const c_char> = environment.iter().map(|e| e.as_ptr()).collect();
-    envp.push(std::ptr::null());
-    let set = cancel_signals();
-
-    let mut terminal: c_int = -1;
-    // SAFETY: a valid out-pointer for the terminal; no name, settings or size asked.
-    let pid = unsafe {
-        forkpty(
-            &mut terminal,
-            std::ptr::null_mut(),
-            std::ptr::null(),
-            std::ptr::null(),
-        )
-    };
-    if pid < 0 {
-        return Err(Stop::Said(start_failed()));
-    }
-    if pid == 0 {
-        // SAFETY: the child, alone in it: the terminal's settings, the signals
-        // given back to passwd, and the exec, with what was made before the
-        // fork. Rust ignores SIGPIPE for itself; passwd gets the default back.
-        unsafe {
-            let mut attributes = std::mem::zeroed::<Termios>();
-            if tcgetattr(0, &mut attributes) == 0 {
-                attributes.lflag &= !(ECHO | ECHONL);
-                tcsetattr(0, TCSANOW, &attributes);
+    let program = env::var_os("NOVA_PASSWD");
+    let mut passwd = Command::new(program.unwrap_or("/usr/bin/passwd".into()));
+    passwd.env("LC_ALL", "C");
+    let (our_end, their_end) = (ours.as_raw_fd(), theirs.as_raw_fd());
+    // passwd holding our end too would not end with this process, as it does
+    // when Settings cancels: its terminal hangs up.
+    // SAFETY: system calls alone, on descriptors open until spawn is done.
+    unsafe {
+        passwd.pre_exec(move || {
+            close(our_end);
+            match login_tty(their_end) {
+                0 => Ok(()),
+                _ => Err(io::Error::last_os_error()),
             }
-            signal(SIGPIPE, SIG_DFL);
-            sigprocmask(SIG_UNBLOCK, &set, std::ptr::null_mut());
-            execve(path.as_ptr(), argv.as_ptr(), envp.as_ptr());
-            _exit(127);
-        }
+        });
     }
-    let mut child = Child { pid, terminal };
-    let result = converse(&mut child, passwords, signals);
-    child.end();
-    result
-}
+    let mut passwd = passwd.spawn().map_err(cannot)?;
+    drop(theirs);
 
-fn start_failed() -> String {
-    "Could not start the password change.".into()
-}
-
-/// passwd and its terminal, which go together.
-struct Child {
-    pid: c_int,
-    terminal: c_int,
-}
-
-impl Child {
-    /// Whether passwd has ended, and how.
-    fn ended(&mut self) -> Option<c_int> {
-        if self.pid == 0 {
-            return None;
-        }
-        let mut status = 0;
-        // SAFETY: our child, and a valid pointer.
-        if unsafe { waitpid(self.pid, &mut status, WNOHANG) } == self.pid {
-            self.pid = 0;
-            return Some(status);
-        }
-        None
-    }
-
-    /// The terminal closed and, should passwd still run, it and its PAM
-    /// session ended: cancelling Settings ends them too.
-    fn end(&mut self) {
-        if self.terminal >= 0 {
-            // SAFETY: our terminal, closed once.
-            unsafe { close(self.terminal) };
-            self.terminal = -1;
-        }
-        if self.pid > 0 {
-            let mut status = 0;
-            // SAFETY: passwd leads its own session (forkpty), so its group is its pid.
-            unsafe {
-                killpg(self.pid, SIGKILL);
-                waitpid(self.pid, &mut status, 0);
-            }
-            self.pid = 0;
-        }
-    }
-}
-
-fn converse(child: &mut Child, passwords: &[Vec<u8>; 3], signals: c_int) -> Result<(), Stop> {
-    let mut output: Vec<u8> = Vec::new();
-    let mut pending: Vec<u8> = Vec::new();
-    let mut sent = 0;
-    let mut status = None;
+    let (mut said, mut looked, mut sent) = (Vec::new(), 0, 0);
     let deadline = Instant::now() + Duration::from_secs(45);
-    let expected = [Prompt::Current, Prompt::New, Prompt::Repeat];
-    while Instant::now() < deadline {
-        let soon = Instant::now() + Duration::from_millis(100);
-        if wait_for(child.terminal, signals, soon)? {
-            let mut buffer = [0u8; 4096];
-            // SAFETY: a buffer as long as said, and our terminal.
-            let got = unsafe { read(child.terminal, buffer.as_mut_ptr().cast(), buffer.len()) };
-            let chunk: &[u8] = if got > 0 {
-                &buffer[..got as usize]
-            } else if got < 0 && std::io::Error::last_os_error().raw_os_error() != Some(EIO) {
-                return Err(Stop::Said(start_failed()));
-            } else {
-                &[]
-            };
-            keep(&mut output, chunk);
-            pending.extend_from_slice(chunk);
-            while let Some((kind, end)) = prompt(&pending) {
-                pending.drain(..end);
-                // Some accounts have no old password; passwd starts at new.
-                if sent == 0 && kind == Prompt::New {
-                    sent = 1;
-                }
-                if sent >= 3 || kind != expected[sent] {
-                    return Err(Stop::Said(reason(&output, sent, passwords)));
-                }
-                let mut answer = passwords[sent].clone();
-                answer.push(b'\n');
-                // SAFETY: the answer's bytes, to our terminal.
-                if unsafe { write(child.terminal, answer.as_ptr().cast(), answer.len()) } < 0 {
-                    return Err(Stop::Said(start_failed()));
-                }
-                sent += 1;
+    let ended = 'talk: loop {
+        if said.len() > 16384 || !readable(&ours, deadline) {
+            break false;
+        }
+        let mut chunk = [0; 4096];
+        // An error is passwd's end closed, after the last thing it said.
+        match ours.read(&mut chunk) {
+            Ok(got) if got > 0 => said.extend_from_slice(&chunk[..got]),
+            _ => break true,
+        }
+        while let Some((kind, end)) = prompt(&said[looked..]) {
+            looked += end;
+            // An account without a password yet is asked for the new one first.
+            if sent == 0 && kind == Prompt::New {
+                sent = 1;
             }
-            if pending.len() > 4096 {
-                pending.drain(..pending.len() - 4096);
+            // Out of turn, it asks again for one it did not take.
+            if [Prompt::Current, Prompt::New, Prompt::Repeat].get(sent) != Some(&kind) {
+                break 'talk false;
             }
+            let mut answer = Secret::with_room(LONGEST + 1);
+            answer.0.extend_from_slice(&passwords[sent].0);
+            answer.0.push(b'\n');
+            if ours.write_all(&answer.0).is_err() {
+                break 'talk false;
+            }
+            sent += 1;
         }
-        if let Some(ended) = child.ended() {
-            status = Some(ended);
-            // passwd may have said why and ended between the last read and
-            // now: what it said is read before the reason is made from it.
-            drain(child.terminal, signals, &mut output)?;
-            break;
-        }
-    }
-    if status.is_none() {
-        status = child.ended();
-    }
-    match status {
-        Some(status) if exit_code(status) == 0 && sent == 3 => Ok(()),
-        _ => Err(Stop::Said(reason(&output, sent, passwords))),
-    }
-}
-
-/// <chunk> added to what passwd said, of which the last 16 KiB are kept.
-fn keep(output: &mut Vec<u8>, chunk: &[u8]) {
-    output.extend_from_slice(chunk);
-    if output.len() > 16384 {
-        output.drain(..output.len() - 16384);
-    }
-}
-
-/// The rest of what passwd wrote to its terminal, once it has ended: read
-/// until the terminal has no more (its end, or nothing for a moment).
-fn drain(terminal: c_int, signals: c_int, output: &mut Vec<u8>) -> Result<(), Stop> {
-    let mut buffer = [0u8; 4096];
-    while wait_for(
-        terminal,
-        signals,
-        Instant::now() + Duration::from_millis(50),
-    )? {
-        // SAFETY: a buffer as long as said, and our terminal.
-        let got = unsafe { read(terminal, buffer.as_mut_ptr().cast(), buffer.len()) };
-        if got <= 0 {
-            break;
-        }
-        keep(output, &buffer[..got as usize]);
-    }
-    Ok(())
-}
-
-fn cancel_signals() -> SigSet {
-    let mut set = SigSet([0; 16]);
-    // SAFETY: a sigset_t of glibc's size.
-    unsafe {
-        sigemptyset(&mut set);
-        sigaddset(&mut set, SIGINT);
-        sigaddset(&mut set, SIGTERM);
-    }
-    set
-}
-
-fn json_string(text: &str) -> String {
-    let mut out = String::from("\"");
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out + "\""
-}
-
-fn main() {
-    // No core file of a process that held passwords.
-    // SAFETY: a valid rlimit.
-    unsafe {
-        setrlimit(
-            RLIMIT_CORE,
-            &Rlimit {
-                current: 0,
-                most: 0,
-            },
-        );
-    }
-    // SIGTERM and SIGINT, Settings cancelling, are read from a descriptor
-    // where the waits look for them, so that passwd is ended with this.
-    let set = cancel_signals();
-    // SAFETY: the set just made; the descriptor is new and ours.
-    let signals = unsafe {
-        sigprocmask(SIG_BLOCK, &set, std::ptr::null_mut());
-        let fd = signalfd(-1, &set, SFD_CLOEXEC);
-        if fd < 0 {
-            // Without one, the signals end this as they would by default.
-            sigprocmask(SIG_UNBLOCK, &set, std::ptr::null_mut());
-        }
-        fd
     };
-    let result = read_passwords(signals).and_then(|passwords| change(&passwords, signals));
-    let (ok, error) = match result {
-        Ok(()) => (true, String::new()),
-        Err(Stop::Said(error)) => (false, error),
-        Err(Stop::Cancelled) => std::process::exit(1),
+    if !ended {
+        let _ = passwd.kill();
+    }
+    match passwd.wait() {
+        Ok(status) if status.success() && sent == 3 => Ok(()),
+        _ => Err(reason(&said, sent, passwords)),
+    }
+}
+
+/// gnome-keyring's login keyring given the new password too, asked as its own
+/// PAM module asks, so that the next login still opens it. A keyring whose
+/// password was another keeps it, and gnome-keyring asks for it at the next
+/// login.
+fn change_keyring(old: &Secret, new: &Secret) -> io::Result<()> {
+    const CHANGE: u32 = 2;
+    let runtime = env::var_os("XDG_RUNTIME_DIR").ok_or(io::ErrorKind::NotFound)?;
+    let mut daemon = UnixStream::connect(PathBuf::from(runtime).join("keyring/control"))?;
+    daemon.set_read_timeout(Some(Duration::from_secs(10)))?;
+    daemon.set_write_timeout(Some(Duration::from_secs(10)))?;
+    let size = |bytes: usize| (bytes as u32).to_be_bytes();
+    let length = 16 + old.0.len() + new.0.len();
+    let mut ask = Secret::with_room(length + 1);
+    for part in [
+        &[0u8][..], // what the daemon reads our user with
+        &size(length),
+        &CHANGE.to_be_bytes(),
+        &size(old.0.len()),
+        &old.0,
+        &size(new.0.len()),
+        &new.0,
+    ] {
+        ask.0.extend_from_slice(part);
+    }
+    daemon.write_all(&ask.0)?;
+    daemon.read_exact(&mut [0; 8])
+}
+
+/// What is left to do by hand: only KWallet can give a wallet a new password.
+fn note() -> &'static str {
+    let folder = |name| env::var_os(name).map(PathBuf::from);
+    let data = match folder("XDG_DATA_HOME") {
+        Some(data) => data,
+        None => folder("HOME").unwrap_or_default().join(".local/share"),
     };
-    println!("{{\"ok\": {ok}, \"error\": {}}}", json_string(&error));
-    std::process::exit(if ok { 0 } else { 1 });
+    if data.join("kwalletd/kdewallet.kwl").exists() {
+        "KWallet keeps its old password. Give it the new one in KWalletManager."
+    } else {
+        ""
+    }
+}
+
+fn change() -> Result<&'static str, String> {
+    let stdin = io::stdin().as_fd().try_clone_to_owned();
+    let passwords = read_passwords(File::from(stdin.map_err(|_| MISSING)?))?;
+    change_account(&passwords)?;
+    // Cancelled from here on, the keyring would be left with the old one.
+    // SAFETY: no handler of ours, only the signal ignored.
+    unsafe { signal(SIGTERM, SIG_IGN) };
+    let _ = change_keyring(&passwords[0], &passwords[1]);
+    Ok(note())
+}
+
+fn json(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '"' | '\\' => format!("\\{c}"),
+            c if c < ' ' => " ".into(),
+            c => c.into(),
+        })
+        .collect()
+}
+
+fn main() -> ExitCode {
+    // No core dump, and no other program of the user's reads its memory.
+    // SAFETY: a flag of this process's own.
+    unsafe { prctl(PR_SET_DUMPABLE, NO) };
+    let (ok, error, note) = match change() {
+        Ok(note) => (true, String::new(), note),
+        Err(error) => (false, error, ""),
+    };
+    println!(
+        r#"{{"ok": {ok}, "error": "{}", "note": "{note}"}}"#,
+        json(&error)
+    );
+    ExitCode::from(u8::from(!ok))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn what_passwd_said_last_is_read_after_it_ends() {
-        use std::io::Write;
-        use std::os::fd::AsRawFd;
-        // Its last words written and its end of the terminal closed, as an
-        // ended passwd leaves them; no signal descriptor (poll skips -1).
-        let (mut passwd, terminal) = std::os::unix::net::UnixStream::pair().unwrap();
-        passwd.write_all(b"passwd: rejected\n").unwrap();
-        drop(passwd);
-        let mut output = b"New password: ".to_vec();
-        assert!(drain(terminal.as_raw_fd(), -1, &mut output).is_ok());
-        assert_eq!(output, b"New password: passwd: rejected\n");
-    }
 
     #[test]
     fn prompts_as_pam_words_them() {
@@ -624,58 +342,36 @@ mod tests {
             prompt(b"(current) UNIX password:"),
             Some((Prompt::Current, 24))
         );
-        assert_eq!(prompt(b"New password: "), Some((Prompt::New, 13)));
         assert_eq!(prompt(b"Enter new UNIX password:"), Some((Prompt::New, 24)));
-        // The retyped one, though "new password:" is in it.
         assert_eq!(prompt(b"Retype new password: "), Some((Prompt::Repeat, 20)));
+        assert_eq!(
+            prompt(b"BAD PASSWORD: too short\r\nNew password: "),
+            Some((Prompt::New, 38))
+        );
         assert_eq!(prompt(b"Curr"), None);
         assert_eq!(prompt(b"Changing password for anna."), None);
     }
 
     #[test]
-    fn a_reason_never_holds_a_password() {
-        let passwords = [
-            b"old".to_vec(),
-            b"new secret".to_vec(),
-            b"new secret".to_vec(),
-        ];
+    fn a_reason_says_what_passwd_said_and_never_a_password() {
+        let passwords = ["old", "old one", "old one"].map(|p| Secret(p.into()));
+        let why = |said: &str, sent| reason(said.as_bytes(), sent, &passwords);
+        assert_eq!(why("passwd: rejected old one\n", 3), "rejected [hidden]");
         assert_eq!(
-            reason(b"passwd: rejected new secret\n", 3, &passwords),
-            "rejected [hidden]"
+            why("Current password: \r\nBAD PASSWORD: It is too short\r\n", 2),
+            "It is too short"
         );
         assert_eq!(
-            reason(
-                b"BAD PASSWORD: The password is shorter than 12 characters\r\n",
-                2,
-                &passwords
-            ),
-            "The password is shorter than 12 characters"
-        );
-        assert_eq!(
-            reason(
-                b"passwd: Authentication token manipulation error\n",
-                1,
-                &passwords
-            ),
+            why("passwd: Authentication token manipulation error\n", 1),
             "The current password is not right."
         );
+        assert_eq!(why("Sorry, passwords do not match.\n", 3), DIFFERENT);
         assert_eq!(
-            reason(b"Sorry, passwords do not match.\n", 3, &passwords),
-            "The new passwords are not the same."
-        );
-        assert_eq!(
-            reason(
-                b"Changing password for anna.\npasswd: password unchanged\n",
-                3,
-                &passwords
+            why(
+                "Changing password for anna.\npasswd: password unchanged\n",
+                3
             ),
             "Could not change the password."
         );
-    }
-
-    #[test]
-    fn lines_break_where_a_python_breaks_them() {
-        assert_eq!(lines("a\r\nb\rc\nd"), vec!["a", "b", "c", "d"]);
-        assert_eq!(lines("a\n"), vec!["a"]);
     }
 }
