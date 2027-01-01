@@ -188,8 +188,9 @@ ShellRoot {
       page.record("float-or-tile")
       press(0x52, meta | shift, 27)
       same([line.detail, ran().length], ["Super + Shift + R is already used for “SSH” in your config.", 1], "the user's own keys are theirs")
+      // K's key with the Greek layout on, a Kappa there.
       page.record("float-or-tile")
-      press(0x4b, meta, 45)
+      press(0x39a, meta, 45)
       button(line, "Replace").clicked()
     },
     until(() => ran().length === 3, "Replace runs"),
@@ -242,6 +243,10 @@ ShellRoot {
       same(drag.enabled, false, "one done with the mouse takes no keys")
 
       // Keys as Hyprland writes them.
+      same(Model.keysOf(0x41, meta, 38), "SUPER + A", "a letter by its name")
+      const us = { 24: "Q", 38: "A" }
+      same([Model.keysOf(0x41, meta, 24, us), Model.keysOf(0x4d, meta, 47, us)], ["SUPER + Q", "SUPER + code:47"],
+        "with French on over a US layout, the key pressed and not the one of that letter on the US one: what Hyprland goes by")
       same(Model.keysOf(0x31, meta, 10), "SUPER + code:10", "the number row by its place, as Nova binds it")
       same(Model.keysOf(0x3c, meta | shift, 59), "SUPER + SHIFT + code:59", "punctuation by its place, whatever Shift makes of it")
       same(Model.keysOf(0x01000002, alt | shift, 23), "SHIFT + ALT + TAB", "Shift + Tab is Tab")

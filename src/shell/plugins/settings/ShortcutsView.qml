@@ -94,7 +94,7 @@ Column {
       stopRecording()
       return
     }
-    const typed = Model.keysOf(event.key, event.modifiers, event.nativeScanCode)
+    const typed = Model.keysOf(event.key, event.modifiers, event.nativeScanCode, listing.letters)
     if (typed === "") return
     const id = recording
     stopRecording()
