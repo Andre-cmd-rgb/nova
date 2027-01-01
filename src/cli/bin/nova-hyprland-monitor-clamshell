@@ -18,10 +18,11 @@ by_hand=$toggles/internal-monitor-disable.lua
 [[ ! -f $by_hand ]] || nova-hyprland-monitor-internal recover || true
 [[ ! -f $toggles/internal-monitor-mirror.lua ]] || nova-hyprland-monitor-internal-mirror recover || true
 
-# Whether another display is on, and the panel's name, off or on.
+# Whether another display is on, and the panel's name, off or on. FALLBACK is
+# what Hyprland makes up while none is.
 answer=$(hyprctl monitors all -j | jq -r '
   def internal: .name | test("^(eDP|LVDS|DSI)-[0-9]+$");
-  "\(any(.[]; .disabled == false and (internal | not))) \(first(.[] | select(internal)).name // "")"')
+  "\(any(.[]; .disabled == false and .name != "FALLBACK" and (internal | not))) \(first(.[] | select(internal)).name // "")"')
 read -r other_on panel <<<"$answer"
 
 if [[ $other_on == true ]] && nova-hw-clamshell; then

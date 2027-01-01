@@ -128,6 +128,26 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   [ ! -e "$toggles/internal-monitor-mirror.lua" ]
 }
 
+@test "the display Hyprland makes up while none is on is not another one: the panel comes back" {
+  # Off by hand, and the external display unplugged.
+  write_file "$toggles/internal-monitor-disable.lua" "$panel_rule"$'\n'
+  displays "$(display eDP-1 2 off)" "$(display FALLBACK 1 on)"
+  lid open
+  clamshell
+  [ "$status" -eq 0 ]
+  [ ! -e "$toggles/internal-monitor-disable.lua" ]
+  grep -qx "hyprctl reload" "$CALLS"
+  # Off for the lid, and the display on the dock switched off by a rule.
+  write_file "$toggles/internal-monitor-clamshell.lua" "$panel_rule"$'\n'
+  displays "$(display eDP-1 2 off)" "$(display DP-2 1 off)" "$(display FALLBACK 1 on)"
+  stub nova-caffeine
+  lid closed
+  docked
+  clamshell
+  [ "$status" -eq 0 ]
+  [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
+}
+
 @test "a display whose name could be Lua is no laptop panel" {
   displays "$(display 'eDP-1"x' 2 on)" "$(display DP-2 1 on)"
   lid closed
