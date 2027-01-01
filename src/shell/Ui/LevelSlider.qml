@@ -15,7 +15,7 @@ Item {
   id: level
 
   property QtObject bar: null
-  property string name: ""
+  property string name: Util.nameAbove(level)
   property real value: 0
   property real from: 0
   property real to: 1

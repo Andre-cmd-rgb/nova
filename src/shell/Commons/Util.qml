@@ -27,6 +27,16 @@ QtObject {
     return 1 + 0.25 * Math.max(0, Math.min(1, (reach - 1600) / 800))
   }
 
+  // The name of a control for a screen reader, when it has none of its own: the
+  // label of the row that holds it, else its section's title.
+  function nameAbove(item) {
+    for (let above = item.parent; above; above = above.parent) {
+      const words = above.label || above.title
+      if (words && typeof words === "string") return words
+    }
+    return ""
+  }
+
   // A list's cursor moved by <step> over <length> rows: an arrow (a step of
   // one) wraps round the ends, a page stops at them.
   function stepIndex(at, step, length) {

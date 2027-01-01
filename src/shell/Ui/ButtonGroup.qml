@@ -13,7 +13,7 @@ Row {
 
   property var options: []
   property string value: ""
-  property string name: ""
+  property string name: Util.nameAbove(group)
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family

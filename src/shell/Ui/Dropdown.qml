@@ -14,7 +14,7 @@ Item {
 
   property string value: ""
   property var options: []
-  property string name: ""
+  property string name: Util.nameAbove(dropdown)
   property color foreground: Commons.Color.popups.text
   property color background: Commons.Color.popups.background
   property color accent: Commons.Color.accent
