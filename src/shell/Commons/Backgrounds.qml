@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import qs.Commons as Commons
 import "ThemeThumbnails.js" as ThemeThumbnails
@@ -12,6 +13,8 @@ import "ThemeThumbnails.js" as ThemeThumbnails
 // from a run that failed, changes nothing.
 QtObject {
   id: backgrounds
+
+  readonly property string share: Quickshell.env("NOVA_PATH") || ""
 
   // { path, thumbnail (1536x864), tile (640x360), nova, file }, in nova-theme's
   // order. A thumbnail or tile is "" unless it is a file nova-theme made, as the
@@ -36,8 +39,8 @@ QtObject {
     answer.split("\n").forEach(function (line) {
       const parts = line.split("\t")
       if (parts.length < 4 || !parts[0]) return
-      const thumbnail = ThemeThumbnails.isThumbnail(parts[1], Commons.Color.stateHome) ? parts[1] : ""
-      const tile = ThemeThumbnails.isTile(parts[4], Commons.Color.stateHome) ? parts[4] : thumbnail
+      const thumbnail = ThemeThumbnails.isThumbnail(parts[1], Commons.Color.stateHome, share) ? parts[1] : ""
+      const tile = ThemeThumbnails.isTile(parts[4], Commons.Color.stateHome, share) ? parts[4] : thumbnail
       taken.push({ path: parts[0], thumbnail: thumbnail, tile: tile, nova: parts[2] === "nova", file: parts[3] })
     })
     backgrounds.text = answer

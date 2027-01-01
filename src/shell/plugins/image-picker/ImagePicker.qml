@@ -420,6 +420,10 @@ Item {
         height: selector.expandedHeight
         focus: true
         activeFocusOnTab: true
+        // What was typed since the key that opened this, which Hyprland has
+        // kept (data/hypr/typing.lua), can come now.
+        readonly property bool listening: activeFocus && Window.active
+        onListeningChanged: if (listening && Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) Hyprland.dispatch("nova.give_keys")
 
         Repeater {
           model: ScriptModel { values: selector.around }

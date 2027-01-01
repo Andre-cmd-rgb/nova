@@ -67,7 +67,7 @@ Item {
     dismiss()
     used = EmojiSearch.usedNow(used, emoji)
     memory.setText(JSON.stringify(used) + "\n")
-    Quickshell.execDetached(["nova-menu-emoji-insert", emoji])
+    Quickshell.execDetached(["nova-menu-emoji-insert", emoji, picker.under])
   }
 
   // Left and Right go round the ends; a row or a page up and down stops there.

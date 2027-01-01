@@ -6,7 +6,7 @@
 
 # Runs the scripts in /usr/lib/nova/theme.d side by side, each with the theme's
 # folder as its argument, or only those named. `nova-theme` calls this once the
-# new theme is in place, and at each login.
+# new theme is in place, and the session once its bar is up.
 #
 # A script is one app's part: it puts the app's file where the app reads it,
 # and tells an open app to read it again. It does nothing where its app is not

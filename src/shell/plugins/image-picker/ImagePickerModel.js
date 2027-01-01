@@ -36,8 +36,8 @@ function merge(images, more) {
 
 // Whether <thumbnail> is one of nova-theme's own, shown as it is. Any other
 // path may be anything (a pipe, an SVG naming one): a copy is shown.
-function isThemeThumbnail(thumbnail, stateHome) {
-  return ThemeThumbnails.isThumbnail(thumbnail, stateHome)
+function isThemeThumbnail(thumbnail, stateHome, share) {
+  return ThemeThumbnails.isThumbnail(thumbnail, stateHome, share)
 }
 
 // Each image's place among those <filter> keeps, -1 for one it drops: "lake

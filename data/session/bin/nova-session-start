@@ -30,29 +30,78 @@ ending() {
   [[ ${states//inactive/} == *activ* ]]
 }
 
-# Another desktop of this person's, still in use on another screen.
+# Another desktop of this person's, still open in another console: its
+# session, or, where it was typed into the console and logind calls that a
+# text login, the lock it holds on its display's name.
 in_use() {
-  local id session
+  local id session lock consoles=()
   for id in $(loginctl show-user "$UID" --property=Sessions --value); do
     [[ $id != "${XDG_SESSION_ID:-}" ]] || continue
-    session=$(loginctl show-session "$id" --property=Type --property=State)
-    [[ $session != *State=closing* && $session =~ Type=(wayland|x11) ]] && return
+    session=$(loginctl show-session "$id" --property=Type --property=State --property=VTNr)
+    [[ $session != *State=closing* ]] || continue
+    console=''
+    [[ ! $session =~ VTNr=([1-9][0-9]*) ]] || console=${BASH_REMATCH[1]}
+    [[ ! $session =~ Type=(wayland|x11) ]] || return 0
+    [[ -z $console ]] || consoles+=("$console")
+  done
+  console=''
+  ((${#consoles[@]} != 1)) || console=${consoles[0]}
+  ! pgrep -u "$UID" -x Xorg >/dev/null || return 0
+  for lock in "$XDG_RUNTIME_DIR"/wayland-*.lock; do
+    [[ ! -e $lock ]] || flock --nonblock "$lock" true || return 0
   done
   return 1
+}
+
+# This session's console is looked at, or nobody can say.
+shown() { [[ $(loginctl show-session "${XDG_SESSION_ID:-}" --property=Active --value) != no ]]; }
+
+# The login screen goes some seconds after the login, and leaves its last
+# picture on the screen. Only a console that turns to text is drawn over it
+# (KDSETMODE: KD_GRAPHICS, KD_TEXT).
+draw() { python3 -c 'from fcntl import ioctl; ioctl(3, 0x4B3A, 1); ioctl(3, 0x4B3A, 0)' 2>/dev/null; }
+
+# The console is black, and the login screen would only come back: it says
+# why, and where to go. Enter goes back; once the other desktop has ended,
+# Nova starts as it was asked to.
+stay_out() {
+  local desktop turn=0
+  echo "another desktop of yours is still open: log out of it first" >&2
+  { exec 3<>/dev/tty; } 2>/dev/null || exit 1
+  desktop=$(systemctl --user show-environment | sed -n 's/^XDG_CURRENT_DESKTOP=//p')
+  case $desktop in
+    KDE*) desktop='KDE Plasma' ;;
+    '') desktop='another desktop' ;;
+    *) desktop=${desktop%%:*} ;;
+  esac
+  {
+    printf '\e[H\e[2J\n  %s\n  %s\n\n' "You are still logged in to $desktop. Two desktops cannot be open at once." \
+      "Nothing in it was closed."
+    [[ -z $console ]] || printf '  Ctrl+Alt+F%-2s  %s\n' "$console" "goes to it. Log out there to start Nova."
+    printf '  Enter         %s\n' "goes back to the login screen."
+  } >&3
+  while in_use || ! shown; do
+    ((turn++ > 5)) || draw
+    read -rs -t 2 -u 3
+    # Anything but that the time is up: a key, or no console any more.
+    (($? > 128)) || exit 0
+  done
+  printf '\e[H\e[2J' >&3
+  exec 3>&-
 }
 
 wait_for_the_last() {
   local tries
   for ((tries = 0; tries < 50; tries++)); do
     ending || return 0
+    if ((tries % 20 == 19)) && in_use; then
+      stay_out
+      tries=0
+    fi
     sleep 0.1
   done
-  if in_use; then
-    echo "another desktop of yours is still running: log out of it first" >&2
-  else
-    # Left behind by a desktop that crashed.
-    systemctl --user stop "${last[@]}"
-  fi
+  # Left behind by a desktop that crashed.
+  systemctl --user stop "${last[@]}"
 }
 
 {

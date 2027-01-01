@@ -287,6 +287,12 @@ ShellRoot {
       const before = readCount().length
       hyprland.rawEvent({ name: "monitoraddedv2", data: "3,DP-5,Lenovo Group Limited L27h-4A" })
       waiter.when(() => readCount().length > before, "and again as one is plugged in", () => {
+        const page = shown(item => item.viewOf !== undefined)
+        const seen = [true, false].map(locked => {
+          services = { "nova.lock": { locked: locked } }
+          return [settings.seen, page.seen]
+        })
+        same(seen, [[false, false], [true, true]], "behind the lock its page knows that nobody sees it")
         settings.close()
         same(watch.active, false, "and not while Settings is closed")
         console.log("DONE")

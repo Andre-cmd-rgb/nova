@@ -6,8 +6,9 @@ import "services"
 
 // The services of the plugins that are on: one running object each, made one
 // after the other, once however often they are synced, and destroyed when
-// their plugin is switched off. One whose manifest names no file holds up none
-// of the others. The battery's service stands in.
+// their plugin is switched off; or one alone, before the others. One whose
+// manifest names no file holds up none of the others. The battery's service
+// stands in.
 ShellRoot {
   id: test
 
@@ -42,9 +43,17 @@ ShellRoot {
   property var one: null
 
   Component.onCompleted: {
-    services.sync()
-    services.sync()
-    waiter.when(settled, "the services are made", made)
+    services.sync("nova.two")
+    waiter.when(settled, "one is made before the others", () => {
+      const two = services.serviceFor("nova.two")
+      check("that one alone", [services.serviceFor("nova.one"), !!two], [null, true])
+      services.sync()
+      services.sync()
+      waiter.when(settled, "the services are made", () => {
+        check("the one made before stays", services.serviceFor("nova.two") === two, true)
+        made()
+      })
+    })
   }
 
   function made() {

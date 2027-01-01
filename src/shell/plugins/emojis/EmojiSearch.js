@@ -22,16 +22,20 @@ function startsWord(k, needle) {
 }
 
 // The emoji that match <query>: those used last first, then those with a word
-// it begins, then those with it inside one, each in the list's order.
+// it begins, then those with a word for each of its own, in any order, then
+// those with them inside one, each in the list's order.
 function search(emojis, query, used) {
   const needle = words(query.trim())
+  const parts = needle.split(/\s+/)
   const starts = []
+  const apart = []
   const inside = []
   for (const emoji of emojis) {
     if (startsWord(emoji.k, needle)) starts.push(emoji.e)
-    else if (emoji.k.includes(needle)) inside.push(emoji.e)
+    else if (parts.every(part => startsWord(emoji.k, part))) apart.push(emoji.e)
+    else if (parts.every(part => emoji.k.includes(part))) inside.push(emoji.e)
   }
-  const found = starts.concat(inside)
+  const found = starts.concat(apart, inside)
   // Not a Set of them: Qt searches one from its front for each it adds.
   const first = used.filter(emoji => found.includes(emoji))
   return first.concat(found.filter(emoji => !first.includes(emoji)))

@@ -64,9 +64,22 @@ ShellRoot {
       "the connected first, then the paired, then those nearby; none known only by an address or an id")
     test.when(() => radio.discovering, "it looks for more while the page is open", () => {
       test.same(scans, 1, "and says so, for Settings to end it")
-      pair()
+      view.seen = false
+      radio.discovering = false
+      later.start()
     })
   })
+
+  // Longer than a scan that ended is left.
+  Timer {
+    id: later
+    interval: 1300
+    onTriggered: {
+      test.same(radio.discovering, false, "out of sight, it lets the radio be")
+      view.seen = true
+      test.when(() => radio.discovering, "and looks again once it is seen", root.pair)
+    }
+  }
 
   function pair() {
     test.button(test.row(view, "Speaker"), "Pair").clicked()

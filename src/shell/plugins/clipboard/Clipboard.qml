@@ -23,6 +23,7 @@ Item {
   // The shell's summon, hide and toggle.
   function open() {
     opened = true
+    read()
     search("")
     Qt.callLater(picker.takeKeys)
   }
@@ -39,10 +40,13 @@ Item {
   property var found: []
   readonly property var chosen: found[cursor] || null
 
+  function read() {
+    views = ClipboardHistory.views(history.entries, Date.now(), ClockFormat.twentyFourIn(shell ? shell.shellConfig : null))
+  }
+
   function search(text) {
     query = text
     cursor = 0
-    views = ClipboardHistory.views(history.entries, Date.now(), ClockFormat.twentyFourIn(shell ? shell.shellConfig : null))
     relist()
   }
 
@@ -84,9 +88,9 @@ Item {
     if (!view) return
     const entry = history.entries[view.place]
     close()
-    const paste = ["nova-clipboard-paste"].concat(how === "copy" ? ["--copy-only"] : [])
+    const paste = ["nova-clipboard-paste"].concat(how === "copy" ? ["--copy-only"] : picker.under ? ["--into", picker.under] : [])
     if (view.kind === "image") Quickshell.execDetached(how === "open" ? ["nova-clipboard-open", "image", entry.path] : paste.concat(["image/png", entry.path]))
-    else if (how !== "open") helper.give(entry.text, paste)
+    else if (how !== "open") helper.give(entry.text, paste.concat(view.files ? ["text/uri-list"] : []))
     else if (view.path) Quickshell.execDetached(["nova-launch", "--", "xdg-open", view.path])
     else helper.give(entry.text, ["nova-clipboard-open", "text", history.textFile(entry)])
   }
@@ -138,6 +142,7 @@ Item {
     onEntriesChanged: {
       if (!clipboard.opened) return
       const at = clipboard.cursor
+      clipboard.read()
       clipboard.search(clipboard.query)
       clipboard.moveTo(at)
     }

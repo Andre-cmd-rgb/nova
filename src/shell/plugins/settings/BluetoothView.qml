@@ -105,11 +105,12 @@ Column {
     }
   }
 
+  property bool seen: true
   // A device's name, battery and connection change without a word.
   Timer {
     interval: 1500
     repeat: true
-    running: true
+    running: root.seen
     onTriggered: root.sync()
   }
   // A scan ends by itself after a while.
@@ -117,7 +118,7 @@ Column {
     interval: 1000
     repeat: true
     triggeredOnStart: true
-    running: root.powered && !root.adapter.discovering
+    running: root.seen && root.powered && !root.adapter.discovering
     onTriggered: {
       root.discoveryStarted()
       root.adapter.discovering = true

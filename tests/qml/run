@@ -18,7 +18,6 @@
 #   // platform: wayland         a headless sway rather than offscreen, for a
 #                                test that opens a layer-shell window
 #   // scale: 1.6                sway's screen at that scale (NOVA_TEST_SCALE)
-#   // unplugs                   sway's own screen: the test after it gets another
 #   // zone: America/Santiago    another time zone than Europe/Rome
 #   // bus: session              a session bus of the test's own; without it
 #                                there is none, nor a system bus
@@ -221,17 +220,18 @@ for test in "${tests[@]}"; do
     echo "FAIL sway's screen not back at a scale of 1" >>"$said"
     status=1
   fi
+  # A test that unplugged sway's screen leaves one with another name and size:
+  # the next test gets a sway of its own.
+  if [[ -n $compositor ]] && ! swaymsg -s "$ipc" -r -t get_outputs 2>/dev/null | jq -e 'map(.name) == ["HEADLESS-1"]' >/dev/null; then
+    kill "$compositor" 2>/dev/null || true
+    wait "$compositor" 2>/dev/null || true
+    rm -rf "$work/sway"
+    mkdir -m 700 "$work/sway"
+    socket='' ipc='' compositor=''
+  fi
   if [[ -n ${NOVA_QML_TIMES:-} ]]; then
     took=$((${EPOCHREALTIME//[!0-9]/} - started))
     printf '%d.%d tests/qml/%s.qml\n' $((took / 1000000)) $((took % 1000000 / 100000)) "$name" >>"$NOVA_QML_TIMES"
-  fi
-  # No scale or size reaches a screen sway makes later, under another name.
-  if [[ -n $compositor ]] && grep -q '^// unplugs$' "$test"; then
-    kill "$compositor" 2>/dev/null || true
-    wait "$compositor" 2>/dev/null || true
-    rm -rf "${work:?}/sway"
-    mkdir -m 700 "$work/sway"
-    socket='' ipc='' compositor=''
   fi
   ((${#stubs[@]} == 0)) || rm -f "${stubs[@]}"
   # A folder a test took its permissions from (a watcher refused) goes too.

@@ -17,6 +17,7 @@ Column {
   // What Settings was opened with.
   property var args: ({})
   property var shell: null
+  property bool seen: true
   property Item overlayParent: null
 
   // A view asked for a scan of Bluetooth's.
@@ -84,6 +85,7 @@ Column {
       const run = (argv, changes) => page.run(argv, Asked.under(section, changes))
       give(view, "width", () => page.inner)
       give(view, "shell", () => page.shell)
+      give(view, "seen", () => page.seen)
       give(view, "overlayParent", () => page.overlayParent)
       give(view, "args", () => page.args)
       if ("info" in view) {

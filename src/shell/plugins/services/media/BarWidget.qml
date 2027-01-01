@@ -8,10 +8,10 @@ import "../../panels/audio/menu"
 import "MediaModel.js" as Media
 
 // What plays, on the bar: a play or pause mark, title and artist, running
-// past while it plays and does not fit. A click plays or pauses, a middle
-// click skips on, the wheel goes back or on; a right click opens the menu
-// with the cover, the buttons and every player to pick from. The playing is
-// the media service's.
+// past once where they do not fit. A click plays or pauses, a middle click
+// skips on, the wheel goes back or on; a right click opens the menu with the
+// cover, the buttons and every player to pick from. The playing is the media
+// service's.
 Panel {
   id: widget
   widgetId: "nova.media"
@@ -98,8 +98,9 @@ Panel {
       }
     }
 
-    // Running past costs a frame each refresh, so only while it plays, can be
-    // seen and the menu is closed.
+    // Running past costs a frame each refresh, so once for a title, as it
+    // begins to play or can be seen again, and never under the menu. The
+    // tooltip has all of it for whoever missed it.
     Item {
       id: ticker
       anchors.verticalCenter: parent.verticalCenter
@@ -114,13 +115,14 @@ Panel {
         text: widget.title + (widget.artist ? "  ·  " + widget.artist : "")
         color: widget.bar.textColour
         font.pixelSize: Style.font.body
+        onTextChanged: if (scroll.wanted) scroll.restart()
 
         NumberAnimation on x {
           id: scroll
-          running: tape.implicitWidth > ticker.width && !widget.opened
+          readonly property bool wanted: tape.implicitWidth > ticker.width && !widget.opened
             && !widget.bar.tucked && !widget.covered && widget.playing
+          running: wanted
           onRunningChanged: if (!running) tape.x = 0
-          loops: Animation.Infinite
           duration: Math.max(6000, tape.implicitWidth * 25)
           from: ticker.width
           to: -tape.implicitWidth

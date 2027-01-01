@@ -32,3 +32,6 @@ audio/opus=mpv.desktop;
 audio/x-wav=mpv.desktop;
 audio/wav=mpv.desktop;
 audio/aac=mpv.desktop;
+# The App Center's own entry claims no links: KDE and GNOME would open them in
+# it too, where it does not run.
+x-scheme-handler/appstream=nova-app-store.desktop;
