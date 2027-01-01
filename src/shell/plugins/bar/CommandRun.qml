@@ -24,7 +24,8 @@ Item {
 
   Timer {
     id: again
-    interval: Math.max(1, run.words[2]) * 1000
+    // At most what a Timer can count to, 24 days.
+    interval: Math.min(2147483, Math.max(1, run.words[2])) * 1000
     onTriggered: program.running = true
   }
 }
