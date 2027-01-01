@@ -78,7 +78,7 @@ Column {
     }
   }
 
-  SystemClock { id: clock; precision: SystemClock.Minutes }
+  WallClock { id: clock }
 
   WatchedFile {
     path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/nova/updates.json"

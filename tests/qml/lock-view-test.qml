@@ -248,8 +248,11 @@ ShellRoot {
     failure = "Wrong password"
     check(shows("Wrong password"), "why it failed is said")
     checking = false
-    check(given.join() === "one,two" && typed === "", "and the next one goes as the check ends")
+    check(given.length === 1, "and does not go from inside the check's end")
+    waiter.when(() => given.join() === "one,two" && typed === "", "but right after it", again)
+  }
 
+  function again() {
     failure = "Wrong password"
     type("t")
     check(failure === "" && typed === "t", "typing on puts the failure away, and loses no letter")
