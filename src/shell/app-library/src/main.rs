@@ -8,12 +8,10 @@
 //! games and the AppImages in the home folder:
 //!
 //!     {"apps":[{"id","name","line","icon","words":[…],"run":[…]},…],
-//!      "icons":{"<name>":"<file>",…},"watch":["<path>",…],
-//!      "hidden":["<id>",…],"discrete":["<id>",…]}
+//!      "icons":{"<name>":"<file>",…},"watch":["<path>",…]}
 //!
 //! `icons` is the file of each icon the entries name (icons.rs); `watch` what
-//! to watch to hear of an app that comes or goes; `hidden` the entries left
-//! out; `discrete` those that ask for the discrete GPU.
+//! to watch to hear of an app that comes or goes.
 //!
 //! The folders are anyone's to fill (`~/.local/share`, Flatpak's exports), so
 //! they are read as a stranger's (walk.rs).
@@ -162,8 +160,6 @@ fn answer(library: &apps::Library, icons: &BTreeMap<String, String>, watch: &[St
     }
     out.push('}');
     list(&mut out, ",\"watch\":", watch);
-    list(&mut out, ",\"hidden\":", &library.hidden);
-    list(&mut out, ",\"discrete\":", &library.discrete);
     out.push_str("}\n");
     out
 }
