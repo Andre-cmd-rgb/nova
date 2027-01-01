@@ -41,7 +41,16 @@ join.onclick = () => navigator.mediaDevices.getUserMedia({video: true, audio: tr
 share.onclick = () => navigator.mediaDevices.getDisplayMedia({video: true}).then(s => { me.srcObject = s; say("Presenting") }, e => say("Refused " + e.name))
 </script>"""
 
-FOR_DOWNLOAD = ["Sketchbook.AppImage", "Painter.deb", "Setup.exe"]
+# What websites give: an app for any Linux, ones for Debian and Windows, and
+# what Flathub's Install button does.
+FOR_DOWNLOAD = {
+    "Sketchbook.AppImage": "#!/bin/sh\nexec foot sleep 20\n",
+    "Painter.deb": "!<arch>\n",
+    "Setup.exe": "MZ",
+    "GIMP.flatpakref": "[Flatpak Ref]\nName=org.gimp.GIMP\nBranch=stable\nUrl=https://dl.flathub.org/repo/\n",
+}
+# One that somebody made, for the older FUSE, as most are.
+VAULT = "https://github.com/keepassxreboot/keepassxc/releases/download/2.7.9/KeePassXC-2.7.9-x86_64.AppImage"
 
 
 def windows(vm):
@@ -183,7 +192,19 @@ def wallpaper(vm):
     vm.click(500, 700, "right")
     time.sleep(1)
     vm.shot("right click on the desktop")
-    vm.key("escape")
+    x, y = vm.find("Displays") or (600, 760)
+    vm.click(x, y)
+    time.sleep(2)
+    vm.shot("displays from the desktop")
+    vm.check("a right click on the desktop leads to its settings", "" if any("settings" in " ".join(window).lower() for window in windows(vm)) else f"open: {windows(vm)}")
+    close_all(vm)
+    vm.click(1910, 1190, "right")
+    time.sleep(0.8)
+    vm.shot("right click in the corner")
+    vm.key("down")
+    vm.key("enter", 1.5)
+    vm.shot("the wallpapers from the desktop")
+    vm.key("escape", 0.6)
     menu(vm, "wallpaper", "wallpaper in the menu")
     time.sleep(1.5)
     vm.shot("the wallpapers")
@@ -244,12 +265,62 @@ def downloads(vm):
     vm.check("Files has Downloads and Documents at its side", "" if "/Downloads" in beside and "/Documents" in beside else f"its bookmarks: {beside!r}")
     vm.click_on("Downloads")
     vm.key("enter", 1.5)
-    for name in FOR_DOWNLOAD:
+
+    def asks(name, words):
         vm.click_on(name)
-        vm.key("enter", 3)
+        vm.key("enter", 2)
         vm.shot(f"{name} opened")
-        vm.key("escape", 0.6)
+        vm.check(f"{name}: Nova's card says {words!r}", "" if vm.find(words) else "it is not on the screen")
+
+    there = lambda path: vm.ok(f"test -x {HOME}/{path}")
+    asks("Sketchbook.AppImage", "comes from the web")
+    vm.key("enter", 1.5)  # on Cancel
+    vm.check("nothing runs without a yes", "" if not there("Downloads/Sketchbook.AppImage") and len(windows(vm)) == 1 else str(windows(vm)))
+    vm.key("enter", 1.5)
+    vm.key("right", 0.3)
+    vm.shot("about to open it")
+    vm.key("enter", 3)
+    vm.shot("the app from a website")
+    vm.check("an AppImage runs, and is kept in Applications", "" if there("Applications/Sketchbook.AppImage") and len(windows(vm)) == 2 else str(windows(vm)))
+    vm.check("and comes up with the keys", "" if "foot" in vm.me("hyprctl -j activewindow | jq -r .class") else vm.me("hyprctl activewindow"))
+    vm.press("Close window", 1)
+
+    asks("KeePassXC.AppImage", "comes from the web")
+    vm.key("right", 0.3)
+    vm.key("enter")
+    opened(vm, "keepassxc", 40)
+    time.sleep(3)
+    vm.shot("a real app from a website")
     close_all(vm)
+    vm.press("Nova menu", 0.6)
+    vm.type("keepass")
+    time.sleep(0.8)
+    vm.shot("it is in the menu")
+    vm.key("enter")
+    opened(vm, "keepassxc", 20)
+    vm.check("it opens from the menu, with its own icon", "" if vm.ok(f"grep -q '^Icon=/' {HOME}/.local/share/applications/appimage-KeePassXC*.desktop") else vm.run(f"cat {HOME}/.local/share/applications/appimage-*", check=False))
+    close_all(vm)
+    vm.press("Nova menu", 0.6)
+    vm.type("keepass")
+    time.sleep(0.8)
+    vm.key("delete", 1)
+    vm.shot("taking it away again")
+    vm.key("enter", 2.5)
+    vm.shot("taken away")
+    vm.check("an AppImage taken out of the menu is in the trash", vm.run(f"ls {HOME}/Applications | grep KeePass", check=False))
+
+    for name, words in (("Painter.deb", "is for Debian"), ("Setup.exe", "for Windows"), ("GIMP.flatpakref", "")):
+        vm.press("Files", 2.5)
+        vm.click_on("Downloads")
+        vm.key("enter", 1.5)
+        if words:
+            asks(name, words)
+        else:
+            vm.click_on(name)
+        vm.key("enter", 3)
+        vm.shot(f"where {name} leads")
+        vm.check(f"{name} leads to the App Center", "" if any("App Center" in title for _, title in windows(vm)) else f"open: {windows(vm)}")
+        close_all(vm)
 
 
 def copy_and_paste(vm):
@@ -380,8 +451,9 @@ def stage(vm):
     vm.run(ROUTER, 120)
     put(vm, "Documents/Packing list.txt", "passport\nsun cream\nthe good camera\n")
     put(vm, "call/index.html", CALL)
-    for name in FOR_DOWNLOAD:
-        put(vm, f"Downloads/{name}", "#!/bin/sh\nexec foot sleep 20\n")
+    for name, content in FOR_DOWNLOAD.items():
+        put(vm, f"Downloads/{name}", content)
+    vm.run(f"curl -fsSL -o {HOME}/Downloads/KeePassXC.AppImage {VAULT}", 300)
     put(vm, "boarding.svg", LETTER)
     vm.run(f"cd {HOME} && mkdir -p Documents Pictures && rsvg-convert -f pdf -o 'Documents/Boarding pass.pdf' boarding.svg && rm boarding.svg")
     subprocess.run(["convert", "-size", "1600x1000", "gradient:#f6a65a-#2b4a7a", "-fill", "#1b2b45", "-draw", "rectangle 0,700 1600,1000", vm.share / "harbour.jpg"], check=True)
