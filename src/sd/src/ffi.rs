@@ -145,11 +145,24 @@ extern "C" {
     pub fn sd_bus_message_get_interface(m: *mut sd_bus_message) -> *const c_char;
     pub fn sd_bus_message_get_member(m: *mut sd_bus_message) -> *const c_char;
     pub fn sd_bus_message_get_signature(m: *mut sd_bus_message, complete: c_int) -> *const c_char;
+    pub fn sd_bus_message_sensitive(m: *mut sd_bus_message) -> c_int;
     pub fn sd_bus_message_set_expect_reply(m: *mut sd_bus_message, b: c_int) -> c_int;
     pub fn sd_bus_message_append_basic(
         m: *mut sd_bus_message,
         type_: c_char,
         p: *const c_void,
+    ) -> c_int;
+    pub fn sd_bus_message_append_array(
+        m: *mut sd_bus_message,
+        type_: c_char,
+        ptr: *const c_void,
+        size: usize,
+    ) -> c_int;
+    pub fn sd_bus_message_read_array(
+        m: *mut sd_bus_message,
+        type_: c_char,
+        ptr: *mut *const c_void,
+        size: *mut usize,
     ) -> c_int;
     pub fn sd_bus_message_open_container(
         m: *mut sd_bus_message,

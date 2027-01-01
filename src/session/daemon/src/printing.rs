@@ -438,9 +438,11 @@ fn notifier(ctx: &Context) -> Result<Sender<Notice>, String> {
         .spawn(move || {
             for notice in told {
                 let mut command = ctx.command("nova-notification-send");
-                // After --, both are text whatever a printer calls itself.
+                // After --, both are text whatever a printer calls itself,
+                // and the second is markup, where a document's name says none.
+                let text = notice.text.replace('&', "&amp;").replace('<', "&lt;");
                 command.args(["-u", "normal", "-g", GLYPH, "--"]);
-                command.args([notice.headline, &notice.text]);
+                command.args([notice.headline, &text]);
                 command.args(["--button", "Open Printers", "--exec", "nova-shell"]);
                 command.args(["shell", "summon", "nova.settings", &notice.payload]);
                 if let Err(e) = retry_busy(|| command.output()) {
@@ -1011,9 +1013,13 @@ mod tests {
         let Some(office) = Office::start("active") else {
             return;
         };
-        office.holds(HELD);
+        // Named by a web page, say: no link of it in the notice.
+        let name = r#"R&D <a href="https://example.org">plan</a>"#;
+        office.holds(&HELD.replace("Budget.pdf", name));
         office.says("JobCreated");
         wait_until("the notice", || office.notices().len() == 1);
-        assert!(office.notices()[0].contains("Printer asks for a password"));
+        let notice = &office.notices()[0];
+        assert!(notice.contains("Printer asks for a password"), "{notice}");
+        assert!(notice.contains("“R&amp;D &lt;a href="), "{notice}");
     }
 }

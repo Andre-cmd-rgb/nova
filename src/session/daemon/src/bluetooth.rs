@@ -37,6 +37,7 @@ use nova_sd::{Bus, Deferred, Error, Interface, Message, Slot, Value};
 use crate::common::{
     Context, FolderWatch, Waker, IN_CLOSE_WRITE, IN_CREATE, IN_DELETE, IN_MOVED_FROM, IN_MOVED_TO,
 };
+use crate::idle::one_line;
 use crate::prompt::{Ask, Dialog, Field, Glyph, Hold};
 use crate::say;
 
@@ -486,7 +487,8 @@ impl Agent<'_> {
         }
     }
 
-    /// The device's name, as BlueZ has it, else its address.
+    /// The device's name, which it gives itself (one plain line of it), else
+    /// its address.
     fn name(&self, device: &str) -> String {
         self.bus
             .call_timeout(
@@ -498,11 +500,8 @@ impl Agent<'_> {
                 Some(Duration::from_secs(2)),
             )
             .ok()
-            .and_then(|a| {
-                a.first()
-                    .and_then(|v| v.unvariant().as_str().map(str::to_owned))
-            })
-            .filter(|a| !a.trim().is_empty())
+            .and_then(|a| Some(one_line(a.first()?.as_str()?, 60)))
+            .filter(|a| !a.is_empty())
             .unwrap_or_else(|| address_of(device).unwrap_or_else(|| device.to_owned()))
     }
 }
@@ -642,7 +641,7 @@ mod tests {
         }
 
         fn get(&mut self, _: &str, property: &str) -> Option<Value> {
-            (property == "Alias").then(|| Value::str("Pixel 8"))
+            (property == "Alias").then(|| Value::str("Pixel\n\u{202e}8"))
         }
     }
 

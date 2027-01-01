@@ -19,7 +19,7 @@ use nova_sd::{Bus, Deferred, Error, Interface, Message, Value};
 
 use crate::common::{Context, Waker};
 use crate::idle::one_line;
-use crate::prompt::{Ask, Dialog, Field, Glyph, Hold};
+use crate::prompt::{Ask, Dialog, Field, Glyph, Hold, SHELL_STARTS};
 use crate::say;
 
 pub const DUTY: &str = "network-password";
@@ -113,10 +113,11 @@ impl Question {
 
     /// The answer typed on the card, as NetworkManager takes it.
     fn ask(&self, ctx: &Context, card: &Hold) -> Option<Value> {
-        let mut dialog = Dialog::open(ctx, &self.card())
-            .inspect_err(|e| say!(DUTY, "no card to ask on: {e}"))
-            .ok()?;
         let until = Instant::now() + PATIENCE;
+        // NetworkManager asks as the session starts, before the shell listens.
+        let mut dialog = Dialog::open_held(ctx, &self.card(), card, SHELL_STARTS)
+            .inspect_err(|e| say!(DUTY, "no card to ask on: {e}"))
+            .ok()??;
         loop {
             if card.ended(Some(&dialog)) {
                 return None;
@@ -416,7 +417,6 @@ mod tests {
             Some("cancel"),
             None,
         ];
-        let card = Card::listen(&ctx.runtime, &answers);
         // Before there is a NetworkManager, and as another takes its place.
         let _duty = duty(&private.address, &ctx, serve);
         drop(manager(&private.address));
@@ -450,8 +450,11 @@ mod tests {
 
         secrets(MAY_ASK | BY_HAND);
         hears("NoSecrets");
-        assert!(card.lines().is_empty());
+        // Asked as the session starts: the shell listens only later.
         secrets(MAY_ASK | REFUSED);
+        thread::sleep(Duration::from_millis(400));
+        assert!(!heard.lock().unwrap().iter().any(|l| l == "UserCanceled"));
+        let card = Card::listen(&ctx.runtime, &answers);
         hears("long enough");
         let lines = card.lines();
         let asks = r#""glyph":"network","title":"Connect to “Home 5G”""#;

@@ -1025,8 +1025,7 @@ struct Pending {
     args: Vec<Value>,
     pick: Pick,
     app_id: String,
-    /// The request's object, for its Close.
-    _request: Option<Slot>,
+    _ends: [Option<Slot>; 2],
     forwarded: bool,
 }
 
@@ -1034,7 +1033,7 @@ struct Pending {
 struct Setting {
     deferred: Deferred,
     request: wallpaper::Request,
-    _request: Option<Slot>,
+    _ends: [Option<Slot>; 2],
 }
 
 enum Call {
@@ -1119,18 +1118,25 @@ fn reply(deferred: Deferred, code: u32, results: Vec<(&str, Value)>) {
     let _ = deferred.reply(Ok(vec![Value::Uint32(code), Value::options(results)]));
 }
 
-/// The request's object, whose Close ends request <id>, heard only from
-/// <caller>, who made the request (xdg-desktop-portal).
-fn request_object(
+/// What ends request <id>: its object's Close, heard only from <caller>, who
+/// made the request (xdg-desktop-portal), and the caller leaving the bus, which
+/// leaves nobody to answer.
+fn endings(
     bus: &Bus,
     state: &Rc<RefCell<State>>,
     handle: &str,
     id: u64,
     caller: Option<&str>,
-) -> Option<Slot> {
+) -> [Option<Slot>; 2] {
+    let weak = Rc::downgrade(state);
+    let left = bus.watch_name(caller.unwrap_or_default(), move |owner| {
+        if let (None, Some(state)) = (owner, weak.upgrade()) {
+            state.borrow_mut().calls.push(Call::Close(id));
+        }
+    });
     let weak = Rc::downgrade(state);
     let caller = caller.map(str::to_owned);
-    bus.export(
+    let object = bus.export(
         handle,
         vec![Interface::new(REQUEST).method("Close", "", "")],
         move |close: &Message, _: Vec<Value>| {
@@ -1145,8 +1151,8 @@ fn request_object(
             }
             Ok(vec![])
         },
-    )
-    .ok()
+    );
+    [object.ok(), left.ok().map(|(slot, _)| slot)]
 }
 
 /// SetWallpaperURI: answered once the picture is set, or refused.
@@ -1168,13 +1174,13 @@ fn set_wallpaper(
     let mut s = state.borrow_mut();
     s.count += 1;
     let id = s.count;
-    let object = request_object(bus, state, handle, id, call.sender());
+    let ends = endings(bus, state, handle, id, call.sender());
     s.settings.insert(
         id,
         Setting {
             deferred,
             request,
-            _request: object,
+            _ends: ends,
         },
     );
     s.calls.push(Call::Wallpaper(id));
@@ -1241,7 +1247,7 @@ fn handle(
     let mut s = state.borrow_mut();
     s.count += 1;
     let id = s.count;
-    let request = request_object(bus, state, &handle, id, call.sender());
+    let ends = endings(bus, state, &handle, id, call.sender());
     s.pending.insert(
         id,
         Pending {
@@ -1250,7 +1256,7 @@ fn handle(
             args,
             pick,
             app_id,
-            _request: request,
+            _ends: ends,
             forwarded: false,
         },
     );
@@ -1258,24 +1264,29 @@ fn handle(
     Ok(vec![])
 }
 
+/// The picks on the shell's windows, and what ends each: none until its window
+/// is there. One taken away is over, and no window comes up for it.
+type Streams = Arc<Mutex<HashMap<u64, Option<UnixStream>>>>;
+
 /// One pick on the shell's window, on its own thread.
-fn ask(
-    socket: PathBuf,
-    id: u64,
-    line: String,
-    patience: Duration,
-    streams: Arc<Mutex<HashMap<u64, UnixStream>>>,
-) -> Outcome {
+fn ask(socket: PathBuf, id: u64, line: String, patience: Duration, streams: Streams) -> Outcome {
     let since = Instant::now();
     let stream = loop {
+        if !streams.lock().unwrap().contains_key(&id) {
+            return Outcome::Failed;
+        }
         match UnixStream::connect(&socket) {
             Ok(stream) => break stream,
             Err(_) if since.elapsed() < patience => thread::sleep(Duration::from_millis(100)),
-            Err(_) => return Outcome::NoShell,
+            Err(_) => {
+                streams.lock().unwrap().remove(&id);
+                return Outcome::NoShell;
+            }
         }
     };
-    if let Ok(clone) = stream.try_clone() {
-        streams.lock().unwrap().insert(id, clone);
+    match streams.lock().unwrap().get_mut(&id) {
+        Some(slot) => *slot = stream.try_clone().ok(),
+        None => return Outcome::Failed,
     }
     let outcome = (|| {
         (&stream).write_all(format!("{line}\n").as_bytes()).ok()?;
@@ -1304,7 +1315,7 @@ struct Chooser<'a> {
     state: Rc<RefCell<State>>,
     outcomes: Sender<(u64, Outcome)>,
     waker: Arc<Waker>,
-    streams: Arc<Mutex<HashMap<u64, UnixStream>>>,
+    streams: Streams,
     /// Each background's answer under way, to stop with its request.
     stops: Arc<Mutex<HashMap<u64, Arc<Hold>>>>,
 }
@@ -1359,6 +1370,7 @@ impl Chooser<'_> {
             return;
         };
         let socket = self.ctx.runtime.join(SOCKET);
+        self.streams.lock().unwrap().insert(id, None);
         let (outcomes, waker, streams, patience) = (
             self.outcomes.clone(),
             self.waker.clone(),
@@ -1374,6 +1386,7 @@ impl Chooser<'_> {
                 waker.wake();
             });
         if spawned.is_err() {
+            self.streams.lock().unwrap().remove(&id);
             self.finish(id, ENDED, Vec::new());
         }
     }
@@ -1393,7 +1406,7 @@ impl Chooser<'_> {
         let Some(pending) = self.state.borrow_mut().pending.remove(&id) else {
             return;
         };
-        if let Some(stream) = self.streams.lock().unwrap().remove(&id) {
+        if let Some(Some(stream)) = self.streams.lock().unwrap().remove(&id) {
             let _ = stream.shutdown(Shutdown::Both);
         }
         if pending.forwarded {
@@ -1652,7 +1665,7 @@ pub fn main() -> i32 {
         0,
         pick.line(),
         setup.patience,
-        Arc::default(),
+        Arc::new(Mutex::new(HashMap::from([(0, None)]))),
     );
     match outcome {
         Outcome::Answer(doc) => {
@@ -2468,6 +2481,31 @@ mod tests {
         let later = open(PICKS);
         shell.heard.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(later.borrow().is_none());
+    }
+
+    #[test]
+    fn a_request_over_before_its_window_is_up_or_whose_portal_left_has_none() {
+        let dir = scratch("fc-bus-gone");
+        let Some((bus, app, ctx, _)) = start(&dir) else {
+            return;
+        };
+        // The shell does not listen yet, and the app closes its request.
+        let early = call_later(&app, INTERFACE, "OpenFile", &args(0, vec![]));
+        wait_until("the request", || {
+            app.call(NAME, &handle_of(0), REQUEST, "Close", &[]).is_ok()
+        });
+        let shell = shell(&ctx.runtime, vec![None, None]);
+        assert_eq!(wait_for(&app, &early)[0], Value::Uint32(ENDED));
+        assert!(shell
+            .heard
+            .recv_timeout(Duration::from_millis(500))
+            .is_err());
+        // The portal crashes with a window up: nobody is left to answer.
+        let portal = Bus::connect(&bus.address).unwrap();
+        let _answer = call_later(&portal, INTERFACE, "OpenFile", &args(1, vec![]));
+        shell.heard.recv_timeout(Duration::from_secs(5)).unwrap();
+        drop(portal);
+        shell.closed.recv_timeout(Duration::from_secs(5)).unwrap();
     }
 
     #[test]

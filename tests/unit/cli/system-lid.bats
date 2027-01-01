@@ -44,7 +44,7 @@ nova-system-sleep-lock 30
 nova-system-sleep" ]
 }
 
-@test "shut, and the lock late: it waits for it as long as the lid is shut, and never sleeps without" {
+@test "shut, and the lock late: it waits for it, and sleeps once it is up" {
   stub nova-system-sleep-lock '[[ -e $SCRATCH/asked ]] && exit 0; : >"$SCRATCH/asked"; exit 1'
   nova-system-lid shut
   [ "$(grep -c nova-system-sleep-lock "$CALLS")" -eq 2 ]
@@ -53,6 +53,20 @@ nova-system-sleep" ]
   stub nova-system-sleep-lock 'echo "state: open" >"$NOVA_LID_PATH/LID0/state"; exit 1'
   nova-system-lid shut
   [ "$(tail -n 1 "$CALLS")" = "nova-system-sleep-lock 30" ]
+}
+
+@test "shut, and no lock comes: asleep in the bag all the same, by logind's way, which locks at the wake" {
+  stub nova-system-sleep-lock 'exit 1'
+  stub systemctl
+  timeout 20 nova-system-lid shut
+  [ "$(grep -c "nova-system-sleep-lock 30" "$CALLS")" -eq 4 ]
+  [ "$(tail -n 1 "$CALLS")" = "systemctl sleep" ]
+  # Not while an update holds the lid.
+  : >"$CALLS"
+  echo '{"data":[[["shutdown:handle-lid-switch","an update","","block",0,2]]]}' >"$SCRATCH/inhibitors"
+  timeout 20 nova-system-lid shut
+  [ "$(tail -n 1 "$CALLS")" = "$dark" ]
+  fails grep -qx "systemctl sleep" "$CALLS"
 }
 
 @test "shut, with another display on: the desktop moves over, and nothing locks" {
@@ -87,6 +101,12 @@ nova-system-sleep" ]
   fails grep -qx nova-system-sleep "$CALLS"
 }
 
+@test "another desktop's hold on the keys and the lid, KDE's in the background, keeps no shut laptop awake" {
+  echo '{"data":[[["handle-lid-switch","Nova","","block",1000,1],["handle-power-key:handle-suspend-key:handle-hibernate-key:handle-lid-switch","PowerDevil","KDE handles power events","block",1000,2]]]}' >"$SCRATCH/inhibitors"
+  nova-system-lid shut
+  [ "$(tail -n 1 "$CALLS")" = nova-system-sleep ]
+}
+
 @test "a sleep that is refused leaves the panel dark, not lit in a bag" {
   stub nova-system-sleep 'exit 1'
   nova-system-lid shut
@@ -102,6 +122,14 @@ nova-shell -q lock wake" ]
   : >"$CALLS"
   nova-system-lid check
   [ -z "$(called)" ]
+}
+
+@test "opened after a sleep the lock was late for: the panel stays dark until the lock lights it" {
+  write_file "$NOVA_LID_PATH/LID0/state" "state: open"
+  write_file "$XDG_RUNTIME_DIR/nova/sleep-unsecured"
+  nova-system-lid opened
+  fails grep -qxF "$lit" "$CALLS"
+  grep -qx "nova-shell -q lock wake" "$CALLS"
 }
 
 @test "the lid's choice is kept in the settings, sleep by default" {

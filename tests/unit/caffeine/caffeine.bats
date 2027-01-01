@@ -37,7 +37,16 @@ teardown() { teardown_scratch; }
   [ "$(wc -l <"$CALLS")" -eq 4 ]
 }
 
+@test "turned off with the lid shut, by a job that is done say, the lid is looked at" {
+  echo "state: closed" >"$NOVA_LID_PATH/LID0/state"
+  nova-caffeine on >/dev/null
+  fails grep -q nova-system-lid "$CALLS"
+  nova-caffeine off
+  [ "$(tail -n 1 "$CALLS")" = "nova-system-lid check" ]
+}
+
 @test "a low battery ends it, and has the lid looked at; off already, it does nothing" {
+  echo "state: closed" >"$NOVA_LID_PATH/LID0/state"
   nova-caffeine on >/dev/null
   run nova-caffeine low-battery
   [ "$status" -eq 0 ]

@@ -27,6 +27,7 @@ use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Mutex;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::common::Context;
@@ -34,6 +35,10 @@ use nova_sd::json::{self, quote, Json};
 
 /// The shell's socket, in the runtime folder.
 pub const SOCKET: &str = "prompts.sock";
+
+/// How long a card is tried for while the shell does not listen: it starts
+/// with the session, or starts again.
+pub const SHELL_STARTS: Duration = Duration::from_secs(30);
 
 /// The longest line the shell's answer may be: a passphrase is far shorter.
 const LONGEST: u64 = 64 * 1024;
@@ -290,6 +295,25 @@ impl Dialog {
         Dialog::open_at(&ctx.runtime.join(SOCKET), ask)
     }
 
+    /// Asks as open() does, for <patience> while the shell is not listening
+    /// yet; none once <hold> is ended, before the card is up or since.
+    pub fn open_held(
+        ctx: &Context,
+        ask: &Ask,
+        hold: &Hold,
+        patience: Duration,
+    ) -> io::Result<Option<Dialog>> {
+        let since = Instant::now();
+        while !hold.ended(None) {
+            match Dialog::open(ctx, ask) {
+                Ok(dialog) => return Ok((!hold.ended(Some(&dialog))).then_some(dialog)),
+                Err(e) if since.elapsed() >= patience => return Err(e),
+                Err(_) => thread::sleep(Duration::from_millis(250)),
+            }
+        }
+        Ok(None)
+    }
+
     fn open_at(socket: &Path, ask: &Ask) -> io::Result<Dialog> {
         let stream = UnixStream::connect(socket)?;
         let reader = BufReader::new(Timed {
@@ -470,9 +494,12 @@ pub mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nova_sd::testing::{scratch, Scratch};
+    use crate::testing::context;
+    use nova_sd::testing::{scratch, PrivateBus, Scratch};
+    use nova_sd::{Bus, Value};
+    use std::fs;
+    use std::os::unix::fs::FileExt;
     use std::os::unix::net::UnixListener;
-    use std::thread;
 
     fn listener() -> (Scratch, UnixListener) {
         let dir = scratch("prompt");
@@ -696,5 +723,56 @@ mod tests {
     fn no_shell_listening_is_an_error() {
         let dir = scratch("prompt");
         assert!(Dialog::open_at(&dir.join(SOCKET), &passphrase_ask()).is_err());
+    }
+
+    /// Whether what this process can write to has the text <turned> is, each
+    /// of its bytes turned over, so that it is not found in itself.
+    fn in_memory(turned: &[u8]) -> bool {
+        let maps = fs::read_to_string("/proc/self/maps").unwrap();
+        let memory = fs::File::open("/proc/self/mem").unwrap();
+        let mut page = vec![0; 1 << 16];
+        for line in maps.lines().filter(|l| l.contains(" rw-p ")) {
+            let (from, to) = line.split(' ').next().unwrap().split_once('-').unwrap();
+            let [mut at, end] = [from, to].map(|hex| u64::from_str_radix(hex, 16).unwrap());
+            while at < end {
+                let most = page.len().min((end - at) as usize);
+                // Another test's memory may have gone since.
+                let read = memory.read_at(&mut page[..most], at).unwrap_or(0);
+                let mut places = page[..read].windows(turned.len());
+                if places.any(|found| found.iter().zip(turned).all(|(a, b)| *a == !b)) {
+                    return true;
+                }
+                // What lies across two pages is in the next.
+                at += (page.len() - turned.len()) as u64;
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn a_password_is_nowhere_in_memory_once_it_was_used() {
+        let Some(private) = PrivateBus::start() else {
+            return;
+        };
+        let dir = scratch("memory");
+        let ctx = context(&dir);
+        // Not a constant, which the program itself would hold.
+        let turned: Vec<u8> = (0..24).map(|n| !(b'a' + n * 7 % 26)).collect();
+        let typed: String = turned.iter().map(|b| char::from(!b)).collect();
+        let answer = format!(r#"{{"passphrase":"{typed}"}}"#);
+        let card = fake::Card::listen(&ctx.runtime, &[Some(&answer)]);
+        drop((typed, answer));
+        let bus = Bus::connect(&private.address).unwrap();
+        let mut dialog = Dialog::open(&ctx, &passphrase_ask()).unwrap();
+        let passphrase = dialog.answer().unwrap().remove("passphrase").unwrap();
+        assert!(in_memory(&turned));
+        // Told to who wants it, here nobody.
+        let words = [Value::Str(passphrase)];
+        let told = bus.call("org.nova.Nobody", "/", "org.nova.Nobody", "Unlock", &words);
+        assert!(told.is_err());
+        drop(words);
+        dialog.done();
+        card.lines_when_done();
+        assert!(!in_memory(&turned));
     }
 }

@@ -34,7 +34,8 @@ use crate::common::{
     write_atomically, Context, FolderWatch, IN_CLOSE_WRITE, IN_CREATE, IN_DELETE, IN_MOVED_FROM,
     IN_MOVED_TO,
 };
-use crate::prompt::{Ask, Dialog, Field, Glyph, Hold};
+use crate::idle::one_line;
+use crate::prompt::{Ask, Dialog, Field, Glyph, Hold, SHELL_STARTS};
 use crate::say;
 
 pub const DUTY: &str = "automount";
@@ -142,23 +143,23 @@ fn device(objects: &Objects, path: &str) -> String {
         .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_owned())
 }
 
-/// What a person calls the drive: its label, else its make and model, else its device.
+/// What a person calls the drive: its label, else its make and model, else its
+/// device. Each but the last is the drive's own word: one plain line of it.
 pub fn label(objects: &Objects, path: &str) -> String {
-    if let Some(label) = prop(objects, path, BLOCK, "IdLabel")
-        .and_then(Value::as_str)
-        .filter(|l| !l.trim().is_empty())
-    {
-        return label.trim().to_owned();
+    let shown = |value: &Value| {
+        let text = one_line(value.as_str()?, 80);
+        (!text.is_empty()).then_some(text)
+    };
+    if let Some(label) = prop(objects, path, BLOCK, "IdLabel").and_then(shown) {
+        return label;
     }
     let drive = link(objects, path, BLOCK, "Drive").or_else(|| {
         link(objects, path, PARTITION, "Table").and_then(|t| link(objects, &t, BLOCK, "Drive"))
     });
     if let Some(drive) = drive {
-        let words: Vec<&str> = ["Vendor", "Model"]
+        let words: Vec<String> = ["Vendor", "Model"]
             .iter()
-            .filter_map(|n| prop(objects, &drive, DRIVE, n).and_then(Value::as_str))
-            .map(str::trim)
-            .filter(|w| !w.is_empty())
+            .filter_map(|n| prop(objects, &drive, DRIVE, n).and_then(shown))
             .collect();
         if !words.is_empty() {
             return words.join(" ");
@@ -263,10 +264,13 @@ fn ask(ctx: &Context, card: &Hold, path: &str, label: &str) -> Result<(), String
     let passphrase = Field::secret("passphrase", "Enter passphrase");
     question.fields.push(passphrase);
     question.accept = "Unlock".into();
-    let mut dialog = Dialog::open(ctx, &question)
+    let opened = Dialog::open_held(ctx, &question, card, SHELL_STARTS)
         .map_err(|e| format!("no card to ask on ({e}); Files asks as the drive is opened"))?;
+    let Some(mut dialog) = opened else {
+        return Ok(());
+    };
     for _ in 0..TRIES {
-        // Called off, before the card was up or since.
+        // Called off while the last answer was tried.
         if card.ended(Some(&dialog)) {
             return Ok(());
         }
@@ -533,7 +537,11 @@ mod tests {
             ("HintIgnore", Value::Bool(hints.contains("ignored"))),
             (
                 "IdLabel",
-                Value::str(if name == "sde1" { "Backup" } else { "" }),
+                Value::str(if name == "sde1" {
+                    "Back\u{202e}\nup"
+                } else {
+                    ""
+                }),
             ),
             ("CryptoBackingDevice", backing),
             ("Drive", Value::path("/")),
@@ -617,7 +625,7 @@ mod tests {
         ] {
             assert_eq!(decide(&objects, &at(name)), action, "{name}");
         }
-        assert_eq!(label(&objects, &at("sde1")), "Backup");
+        assert_eq!(label(&objects, &at("sde1")), "Back up");
         assert_eq!(label(&objects, &at("dm-9")), "/dev/dm-9");
     }
 
@@ -828,10 +836,10 @@ mod tests {
         let heard = card.lines_when_done();
         assert!(heard.iter().all(|(n, _)| *n == 0), "one card: {heard:?}");
         assert!(
-            heard[0].1.contains(r#""title":"“Backup” is encrypted""#),
+            heard[0].1.contains(r#""title":"“Back up” is encrypted""#),
             "{heard:?}"
         );
-        assert!(heard[1].1.contains("did not open “Backup”"), "{heard:?}");
+        assert!(heard[1].1.contains("did not open “Back up”"), "{heard:?}");
     }
 
     #[test]
@@ -862,6 +870,9 @@ mod tests {
         };
         wait_until("the other drive", || computer.mounted() == ["sdz1"]);
         assert!(computer.tried().is_empty());
+        // The shell is back: the drive is asked for.
+        let card = Shell::listen(&ctx.runtime, &[None]);
+        wait_until("the question", || card.lines().len() == 1);
     }
 
     #[test]

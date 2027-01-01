@@ -138,6 +138,9 @@ fn at_rest_no_thread_of_the_daemon_wakes_up() {
     // Its start, and the looks at the displays after it.
     thread::sleep(Duration::from_secs(10));
     let before = wakes(daemon.0.id());
+    // Nobody reads its memory, and no core dump has it: passwords pass
+    // through there. What the kernel then keeps from others is its environment too.
+    assert!(fs::read(format!("/proc/{}/environ", daemon.0.id())).is_err());
     // Every duty is there, asleep.
     assert!(before.len() >= 12, "{before:?}");
     thread::sleep(Duration::from_secs(8));

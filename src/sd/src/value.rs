@@ -26,6 +26,9 @@ pub enum Value {
     /// is copied by sd-bus, and stays the caller's.
     Fd(Arc<OwnedFd>),
     Array(String, Vec<Value>),
+    /// An array of bytes, as it is read from a message: a value for each
+    /// would take seventy times the room, and an app may send millions.
+    Bytes(Vec<u8>),
     Dict(String, String, Vec<(Value, Value)>),
     Struct(Vec<Value>),
     Variant(Box<Value>),
@@ -47,6 +50,9 @@ impl PartialEq for Value {
             (Str(a), Str(b)) | (Path(a), Path(b)) | (Signature(a), Signature(b)) => a == b,
             (Fd(a), Fd(b)) => a.as_raw_fd() == b.as_raw_fd(),
             (Array(s, a), Array(t, b)) => s == t && a == b,
+            (Bytes(a), other) | (other, Bytes(a)) => {
+                other.signature() == "ay" && other.as_bytes().as_ref() == Some(a)
+            }
             (Dict(k, v, a), Dict(l, w, b)) => k == l && v == w && a == b,
             (Struct(a), Struct(b)) => a == b,
             (Variant(a), Variant(b)) => a == b,
@@ -108,6 +114,7 @@ impl Value {
             Value::Signature(_) => "g".into(),
             Value::Fd(_) => "h".into(),
             Value::Array(element, _) => format!("a{element}"),
+            Value::Bytes(_) => "ay".into(),
             Value::Dict(key, value, _) => format!("a{{{key}{value}}}"),
             Value::Struct(fields) => {
                 let inner: String = fields.iter().map(Value::signature).collect();
@@ -208,6 +215,9 @@ impl Value {
 
     /// An array of bytes as bytes: a{ay} paths and the like.
     pub fn as_bytes(&self) -> Option<Vec<u8>> {
+        if let Value::Bytes(bytes) = self.unvariant() {
+            return Some(bytes.clone());
+        }
         self.as_list()?
             .iter()
             .map(|b| match b {

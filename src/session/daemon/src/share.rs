@@ -21,6 +21,7 @@ use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 use crate::common::{retry_busy, write_atomically, Context};
+use crate::idle::one_line;
 use crate::prompt::{Ask, Choice, Dialog, Glyph, Toggle};
 use crate::{apps, hypr};
 use nova_sd::json::{self, Json};
@@ -91,7 +92,7 @@ pub fn windows(list: &str) -> Vec<Window> {
             Some(Window {
                 handle: handle.to_owned(),
                 class: class.trim().to_owned(),
-                title: title.trim().to_owned(),
+                title: one_line(title, 120),
             })
         })
         .collect()
@@ -344,7 +345,7 @@ mod tests {
     use nova_sd::testing::scratch;
 
     const WINDOWS: &str = "12[HC>]firefox[HT>]Nova — Mozilla Firefox[HE>]94046733433904[HA>]\
-        7[HC>]foot[HT>][HE>]0[HA>]x[HC>]bad[HT>]No handle[HE>]0[HA>]";
+        7[HC>]foot[HT>]\u{202e}[HE>]0[HA>]x[HC>]bad[HT>]No handle[HE>]0[HA>]";
     const OUTPUTS: &str =
         "5:eDP-1:0:0:1707:1067;4:DP-2:1707:0:2560:1440;6:HDMI:3:4267:0:1920:1080;";
 

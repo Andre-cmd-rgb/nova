@@ -1,7 +1,8 @@
 //! What the duties share: where the session's files are, how a helper is
 //! run, and the few C library calls std lacks.
 
-use std::ffi::{c_char, c_int, CString};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::ffi::{c_char, c_int, c_ulong, c_void, CString};
 use std::fs;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -264,7 +265,39 @@ impl Backoff {
     }
 }
 
+/// This program's memory, emptied as it is given back: a password typed on a
+/// card passes through a reader's buffer, JSON and a message's words, and each
+/// would leave it behind.
+pub struct Emptied;
+
+// SAFETY: std's own allocator, whose memory is written to just before it goes.
+unsafe impl GlobalAlloc for Emptied {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        System.alloc(layout)
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        System.alloc_zeroed(layout)
+    }
+
+    unsafe fn dealloc(&self, memory: *mut u8, layout: Layout) {
+        explicit_bzero(memory.cast(), layout.size());
+        System.dealloc(memory, layout)
+    }
+}
+
+/// No core dump of this process, and no other program of the user's reads its
+/// memory: passwords pass through it.
+pub fn keep_memory_private() {
+    const PR_SET_DUMPABLE: c_int = 4;
+    let no: c_ulong = 0;
+    // SAFETY: a flag of this process's own.
+    unsafe { prctl(PR_SET_DUMPABLE, no) };
+}
+
 extern "C" {
+    fn explicit_bzero(memory: *mut c_void, size: usize);
+    fn prctl(option: c_int, ...) -> c_int;
     fn inotify_init1(flags: c_int) -> c_int;
     fn inotify_add_watch(fd: c_int, path: *const c_char, mask: u32) -> c_int;
     fn pipe2(fds: *mut c_int, flags: c_int) -> c_int;

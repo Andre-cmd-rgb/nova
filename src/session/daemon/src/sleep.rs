@@ -43,6 +43,10 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 /// the lock's hint (LockedHint.qml).
 pub const NEW_LOGIND: &str = "logind";
 
+/// The file that says a sleep began before the lock was up
+/// (nova-system-sleep-lock).
+const UNSECURED: &str = "sleep-unsecured";
+
 /// A lid still shut this long after a wake puts the computer back to sleep:
 /// time enough to plug a display in, or to open it.
 const WOKEN_SHUT: Duration = Duration::from_secs(20);
@@ -107,8 +111,31 @@ impl Watch<'_> {
     /// A logind, the first or one started again: its locks taken anew.
     fn meet_logind(&mut self) {
         (self.sleep, self.button, self.switch) = (None, None, None);
-        self.sleep = self.inhibit("sleep", "Locking the screen first", "delay");
+        // On its way to sleep already, it says so no more, and gives no lock.
+        let going = self
+            .bus
+            .get_property(LOGIND, PATH, MANAGER, "PreparingForSleep");
+        if going.ok().and_then(|going| going.as_bool()) == Some(true) {
+            self.lock_for_sleep();
+        } else {
+            self.sleep = self.inhibit("sleep", "Locking the screen first", "delay");
+        }
         self.find_session();
+    }
+
+    /// The screen locked as logind is about to sleep. What did not lock it in
+    /// time leaves the marker for the wake; a helper that was ended or could
+    /// not start has it left for it.
+    fn lock_for_sleep(&self) {
+        if self.ctx.run(&["nova-system-sleep-lock"]).is_none() {
+            let marked = self
+                .ctx
+                .runtime_dir()
+                .and_then(|dir| std::fs::write(dir.join(UNSECURED), ""));
+            if let Err(e) = marked {
+                say!(DUTY, "could not leave word for the wake: {e}");
+            }
+        }
     }
 
     /// The session this runs for: the one Hyprland was started in, which its
@@ -207,7 +234,7 @@ impl Watch<'_> {
     /// Woken from a sleep the lock was late for: the screens stay off until
     /// it is up.
     fn relock(&self) {
-        if self.ctx.runtime.join("sleep-unsecured").exists() {
+        if self.ctx.runtime.join(UNSECURED).exists() {
             self.ctx
                 .spawn(&["nova-system-sleep-lock", "--resumed"], true);
         }
@@ -229,10 +256,12 @@ impl Watch<'_> {
                 if self.session.as_ref().is_some_and(|(own, _)| *own == path) {
                     say!(DUTY, "logind asked for the lock");
                     self.ctx.spawn(&["nova-system-lock"], true);
+                    // And again until it is up: the shell may be starting.
+                    self.ctx.spawn(&["nova-system-sleep-lock", "30"], true);
                 }
             }
             Event::Sleep(true) => {
-                self.ctx.run(&["nova-system-sleep-lock"]);
+                self.lock_for_sleep();
                 self.sleep = None;
                 self.again = None;
             }
@@ -390,6 +419,8 @@ mod tests {
         /// not taken the session in yet.
         refusals: usize,
         inactive: bool,
+        /// About to sleep already as the daemon comes: no lock is given.
+        going: bool,
         /// Shut, and on battery.
         lid: Option<(bool, bool)>,
     }
@@ -402,6 +433,10 @@ mod tests {
         fn call(&mut self, call: &Message, args: Vec<Value>) -> nova_sd::Result<Vec<Value>> {
             let mut machine = self.0.lock().unwrap();
             if call.member() == Some("Inhibit") {
+                if machine.going && args[0].as_str() == Some("sleep") {
+                    let name = "org.freedesktop.login1.OperationInProgress";
+                    return Err(nova_sd::Error::bus(name, "already running"));
+                }
                 let mut fds = [0; 2];
                 // SAFETY: a valid array of two.
                 assert_eq!(unsafe { pipe2(fds.as_mut_ptr(), 0o2000000) }, 0);
@@ -428,6 +463,7 @@ mod tests {
             let machine = self.0.lock().unwrap();
             let value = match property {
                 "Active" => !machine.inactive,
+                "PreparingForSleep" => machine.going,
                 "LidIsPresent" => machine.lid.is_some(),
                 "LidIsClosed" => machine.lid?.0,
                 _ => machine.lid?.1,
@@ -442,7 +478,8 @@ mod tests {
             let manager = Interface::new(MANAGER)
                 .method("Inhibit", "ssss", "h")
                 .method("GetSession", "s", "o")
-                .signal("PrepareForSleep", "b");
+                .signal("PrepareForSleep", "b")
+                .property("PreparingForSleep", "b");
             let session = Interface::new(SESSION)
                 .signal("Lock", "")
                 .signal("Unlock", "")
@@ -585,6 +622,51 @@ if [[ -e '{0}/unsecured' ]]; then : >\"$marker\"; exit 1; fi",
     }
 
     #[test]
+    fn a_daemon_that_comes_as_the_computer_goes_to_sleep_locks_it_all_the_same() {
+        let Some(private) = PrivateBus::start() else {
+            return;
+        };
+        let dir = scratch("sleep");
+        let ctx = context(&dir);
+        lock_stub(&dir);
+        let machine = Shared::default();
+        machine.lock().unwrap().going = true;
+        let logind = logind(&private.address, &machine);
+        let _duty = duty(&private.address, &ctx, serve);
+        wait_until("the screen", || {
+            calls(&dir) == vec!["nova-system-sleep-lock"]
+        });
+        // Too late for that sleep's own lock, in time for the next.
+        machine.lock().unwrap().going = false;
+        sleep_signal(&logind, false);
+        wait_until("a lock", || locks(&machine, "sleep") == (1, 1));
+    }
+
+    #[test]
+    fn a_lock_helper_that_is_ended_has_the_wake_lock_the_screen() {
+        let Some(private) = PrivateBus::start() else {
+            return;
+        };
+        let dir = scratch("sleep");
+        let ctx = context(&dir);
+        stub(
+            &dir,
+            "nova-system-sleep-lock",
+            "[[ ${1:-} == --resumed ]] || kill -KILL $$",
+        );
+        let machine = Shared::default();
+        let logind = logind(&private.address, &machine);
+        let _duty = duty(&private.address, &ctx, serve);
+        wait_until("a lock", || locks(&machine, "sleep") == (1, 1));
+        sleep_signal(&logind, true);
+        wait_until("it let go", || locks(&machine, "sleep") == (1, 0));
+        sleep_signal(&logind, false);
+        wait_until("the lock after the wake", || {
+            calls(&dir).ends_with(&["nova-system-sleep-lock --resumed".into()])
+        });
+    }
+
+    #[test]
     fn logind_s_lock_for_this_session_locks_it_and_its_unlock_opens_nothing() {
         // The session is logind's "auto", or the one the start handed on.
         for (login, own, other) in [("", OWN, OTHER), ("c1", OTHER, OWN)] {
@@ -595,6 +677,7 @@ if [[ -e '{0}/unsecured' ]]; then : >\"$marker\"; exit 1; fi",
             let mut ctx = context(&dir);
             ctx.login = login.into();
             stub(&dir, "nova-system-lock", "exit 0");
+            stub(&dir, "nova-system-sleep-lock", "exit 0");
             // Not known at the first asking: asked again at a Lock.
             let machine = Shared::default();
             machine.lock().unwrap().refusals = 1;
@@ -604,9 +687,14 @@ if [[ -e '{0}/unsecured' ]]; then : >\"$marker\"; exit 1; fi",
             session_signal(&logind, other, "Lock");
             session_signal(&logind, own, "Unlock");
             session_signal(&logind, own, "Lock");
-            wait_until("the screen", || calls(&dir) == vec!["nova-system-lock"]);
+            let asked = || {
+                let mut asked = calls(&dir);
+                asked.sort();
+                asked == ["nova-system-lock", "nova-system-sleep-lock 30"]
+            };
+            wait_until("the screen", asked);
             thread::sleep(Duration::from_millis(200));
-            assert_eq!(calls(&dir), vec!["nova-system-lock"]);
+            assert!(asked(), "{:?}", calls(&dir));
         }
     }
 

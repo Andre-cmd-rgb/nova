@@ -24,11 +24,13 @@ panel() { # on|off
   [[ -z $name ]] || hyprctl dispatch "hl.dsp.dpms({ action = \"$1\", monitor = \"$name\" })" >/dev/null 2>&1 || true
 }
 
-# Whether a program other than Nova holds the lid in logind.
+# Whether a program other than Nova holds the lid in logind. One that holds the
+# power key with it is another desktop's own handling, which KDE keeps for as
+# long as it runs, in the background too: nothing that needs the computer on.
 held() {
   busctl --json=short call org.freedesktop.login1 /org/freedesktop/login1 \
     org.freedesktop.login1.Manager ListInhibitors 2>/dev/null |
-    jq -e '.data[0] | any((.[0] | split(":") | index("handle-lid-switch")) and .[1] != "Nova")' >/dev/null 2>&1
+    jq -e '.data[0] | any((.[0] | split(":") | index("handle-lid-switch") and (index("handle-power-key") | not)) and .[1] != "Nova")' >/dev/null 2>&1
 }
 
 shut() {
@@ -44,19 +46,29 @@ shut() {
   # At once, then the rest of a lock (the keyboard layout, 1Password).
   timeout --kill-after=0.1s 1s nova-shell lock now >/dev/null 2>&1 || true
   nova-system-lock >/dev/null 2>&1 9>&- || true
-  # Never asleep unlocked: a shell that is starting again gets the time.
+  # A shell that is starting again gets the time to lock first. One that stays
+  # away does not keep the computer awake in a bag: it sleeps, and the wake
+  # leaves the screens off until the lock is up (nova-system-sleep-lock).
+  local tries=0
+  local -a sleep=(nova-system-sleep)
   until nova-system-sleep-lock 30; do
     nova-hw-laptop-closed || return 0
+    if ((++tries == 4)); then
+      sleep=(systemctl sleep)
+      break
+    fi
   done
   if held || { [[ $(nova-power-lid) == lock ]] && systemd-ac-power; }; then
     panel off
   elif nova-hw-laptop-closed; then
-    nova-system-sleep 9>&- || panel off
+    "${sleep[@]}" 9>&- || panel off
   fi
 }
 
 opened() {
-  panel on
+  # Asleep before the lock was up, the session is open: nova-system-sleep-lock
+  # lights the screens once it is locked.
+  [[ -e $XDG_RUNTIME_DIR/nova/sleep-unsecured ]] || panel on
   nova-hyprland-monitor-clamshell >/dev/null 2>&1 || true
   # No key lit the panel, so the lock counts its time to dark from here.
   nova-shell -q lock wake >/dev/null 2>&1 || true
