@@ -137,7 +137,7 @@ class VM:
                 time.sleep(0.1)
         raise Failed(f"QEMU opened no {name} socket")
 
-    def command(self, name, **arguments):
+    def command(self, name, /, **arguments):
         self.qmp.send(execute=name, arguments=arguments)
         while True:
             reply = self.qmp.receive(60)
