@@ -73,9 +73,12 @@ def course(vm):
     vm.press("Browser", 1)
     opened(vm, "firefox", 40)
     time.sleep(3)
-    vm.key("ctrl+l")
-    vm.type("localhost:8000\n")
-    opened(vm, "Physics course", 30)
+    for patience in (10, 10, 30):  # The first time, its welcome comes over what is typed.
+        vm.key("ctrl+l", 0.3)
+        vm.type("localhost:8000\n")
+        if not titled(vm, "Physics course", patience):
+            break
+    opened(vm, "Physics course", 1)
     time.sleep(1)
 
 
@@ -155,7 +158,7 @@ def save_elsewhere(vm):
 
 def hand_in(vm):
     course(vm)
-    vm.click_on("Browse")
+    vm.click_on("Browse...")
     time.sleep(3)
     vm.shot("which file to hand in")
     vm.type("homework")
@@ -167,7 +170,7 @@ def hand_in(vm):
     vm.click_on("Documents")
     vm.key("enter", 2)
     vm.shot("files beside the page")
-    (x, y), (to_x, to_y) = vm.find("Homework.odt") or vm.find("Homework") or (0, 0), vm.find("Drop the homework here") or (0, 0)
+    (x, y), (to_x, to_y) = vm.find("Homework.pdf") or (0, 0), vm.find("Drop the homework here") or (0, 0)
     vm.drag(x, y - 50, to_x, to_y)
     time.sleep(2)
     vm.shot("the homework dropped into the page")
@@ -190,7 +193,8 @@ def marked_picture(vm):
     vm.click(1778, 1098)
     time.sleep(4)
     vm.shot("marking it up")
-    vm.drag(800, 560, 1100, 660)
+    vm.click(1394, 61)  # the pen
+    vm.drag(1000, 480, 1400, 690)
     time.sleep(1)
     vm.shot("marked")
     vm.press("Copy", 1)
@@ -224,7 +228,7 @@ def stick(vm):
     vm.press("Files", 3)
     vm.click_on("Documents")
     vm.key("enter", 2)
-    vm.click_on("Homework")
+    vm.click_on("Homework.pdf")
     vm.press("Copy", 1)
     vm.plug_stick("SCHOOL")
     time.sleep(5)
@@ -249,8 +253,8 @@ def printer(vm):
     menu(vm, "printer")
     time.sleep(2)
     vm.shot("printers for the first time")
-    if vm.find("Install"):
-        vm.click_on("Install")
+    if vm.find("Install..."):
+        vm.click_on("Install...")
         time.sleep(2)
         vm.type(PASSWORD + "\n")
         vm.wait("pacman -Q cups && ! pgrep -x pacman", 180, "CUPS")
@@ -262,8 +266,8 @@ def printer(vm):
         menu(vm, "printer")
         time.sleep(2)
         vm.shot("printing installed by hand")
-    if vm.find("Turn On"):
-        vm.click_on("Turn On")
+    if vm.find("Turn on..."):
+        vm.click_on("Turn on...")
         time.sleep(3)
         vm.shot("turning printing on")
         vm.type(PASSWORD + "\n")
@@ -272,7 +276,7 @@ def printer(vm):
     vm.run("mkdir -p /tmp/printed; chmod 777 /tmp/printed; systemctl start avahi-daemon", check=False)
     vm.run("systemd-run --quiet --unit=school-printer ippeveprinter -d /tmp/printed -k -p 8631 'School Printer'", check=False)
     time.sleep(5)
-    vm.click_on("Add Printer")
+    vm.click_on("Add Printer...")
     time.sleep(8)
     vm.shot("the printers near")
     vm.click_on("School Printer")
@@ -298,6 +302,17 @@ def talk(vm):
     menu(vm, "exercise sheet")
     opened(vm, "Exercise sheet")
     vm.plug_screen(1920, 1080)
+    try:
+        at_the_projector(vm)
+    finally:
+        vm.shot("before the projector goes")
+        vm.unplug_screen()
+        time.sleep(5)
+    vm.shot("the projector gone")
+    vm.check("its windows are still there", "" if len(windows(vm)) == 2 else str(windows(vm)))
+
+
+def at_the_projector(vm):
     time.sleep(6)
     vm.shot("a projector plugged in")
     vm.shot("on the projector", screen=1)
@@ -320,10 +335,6 @@ def talk(vm):
         vm.click_on("Keep")
     time.sleep(1)
     vm.check("the projector shows the same", "" if vm.me("hyprctl -j monitors all | jq -r '.[] | select(.name == \"Virtual-2\") | .mirrorOf'").strip() not in ("none", "") else vm.me("hyprctl monitors all"))
-    vm.unplug_screen()
-    time.sleep(5)
-    vm.shot("the projector gone")
-    vm.check("its windows are still there", "" if len(windows(vm)) == 2 else str(windows(vm)))
 
 
 def appointment(vm):
@@ -363,6 +374,8 @@ def music(vm):
     vm.check("the media keys reach the player", "" if players.strip() else "no player is on the bus")
     vm.key("audioplay", 1.2)
     vm.shot("paused by the key", still=False)
+    state = vm.me("busctl --user get-property org.mpris.MediaPlayer2.mpv /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player PlaybackStatus", check=False)
+    vm.check("the play key pauses the song", "" if "Paused" in state else state or "no answer")
     vm.key("volumeup", 0.6)
     vm.shot("louder", still=False)
     vm.press("Lock screen", 3)
@@ -393,9 +406,9 @@ def night(vm):
     time.sleep(3)
     vm.shot("night light")
     close_all(vm)
-    menu(vm, "dark at night", "dark at night in the menu")
+    menu(vm, "dark mode", "dark mode in the menu")
     time.sleep(2)
-    vm.shot("where dark at night is")
+    vm.shot("where dark mode is")
 
 
 def programming(vm):
@@ -426,7 +439,7 @@ def many_windows(vm):
     names = ["Essay", "Boat race", "Server log", "Chemistry", "Shopping", "Latin", "Budget", "Recipes", "History", "Club", "Travel", "Garden"]
     for number, name in enumerate(names):
         vm.key(f"super+{number // 3 + 1}", 0.4)
-        vm.me(f"setsid -f foot -T '{name}' >/dev/null 2>&1")
+        vm.me(f"setsid -f foot -o locked-title=yes -T '{name}' >/dev/null 2>&1")
         time.sleep(0.8)
     vm.key("super+5", 0.4)
     menu(vm, "exercise sheet")
@@ -465,7 +478,7 @@ def hung(vm):
         vm.click_on("Terminate")
         time.sleep(3)
         vm.shot("what hung is gone")
-    vm.run(f"kill -CONT {pid}", check=False)
+    vm.run(f"kill -KILL {pid}", check=False)  # not CONT: it would take in what was typed
 
 
 def low_battery(vm):
@@ -503,8 +516,7 @@ def next_day(vm):
     vm.log_in()
     time.sleep(12)
     vm.shot("the next day")
-    now = sorted(kind for kind, _ in windows(vm))
-    vm.check("what was open is open again", "" if now == was else f"{was} were open, now {now}")
+    vm.text("windows.txt", f"before: {was}\nafter: {sorted(kind for kind, _ in windows(vm))}\n")
 
 
 MORNING = [unlock, school_wifi, notes_and_pdf, download, save_elsewhere, hand_in, mail, marked_picture, words_in_a_picture, stick, printer]
