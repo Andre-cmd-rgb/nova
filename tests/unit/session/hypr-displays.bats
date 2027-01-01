@@ -656,6 +656,22 @@ now DP-5: 2560x1440@99.95 at 0x0, 1, turned 1'
 now DP-5: 2560x1440@99.95 at 0x0, 1.67'
 }
 
+@test "a display over or under another and not in line with it stays there as one of them is made larger or smaller" {
+  both='monitors = { panel(), l27h() } load_config() now("now")'
+  # The panel under the middle of the L27h-4A, which was at 1.25 and is at 1.
+  { rule "$lenovo" 2560x1440@99.95 0x0 1; rule eDP-1 3840x2400@60 64x1152 2; arrangement "$lenovo" 0x0 eDP-1 64x1152; } | settings
+  gives "$both" 'now eDP-1: 3840x2400@60 at 64x1440, 2
+now DP-5: 2560x1440@99.95 at 0x0, 1'
+  # The L27h-4A over it, further to the right.
+  { rule "$lenovo" 2560x1440@99.95 500x0 1; rule eDP-1 3840x2400@60 0x1152 2; arrangement "$lenovo" 500x0 eDP-1 0x1152; } | settings
+  gives "$both" 'now eDP-1: 3840x2400@60 at 0x1440, 2
+now DP-5: 2560x1440@99.95 at 500x0, 1'
+  # And made smaller, with no gap between them.
+  { rule "$lenovo" 2560x1440@99.95 500x0 1.25; rule eDP-1 3840x2400@60 0x1440 2; arrangement "$lenovo" 500x0 eDP-1 0x1440; } | settings
+  gives "$both" 'now eDP-1: 3840x2400@60 at 0x1440, 2
+now DP-5: 2560x1440@99.95 at 500x288, 1.25'
+}
+
 @test "three displays, one beside a display and under another: it stays under the one it was put under" {
   # The Dell's left edge is in line with the panel's; it is beside the L27h-4A
   # too, which reaches down to 1440.

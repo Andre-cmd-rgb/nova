@@ -32,7 +32,7 @@ ShellRoot {
     check(say(Object.assign({}, idle, { state: 5, reasons: ["paused", "media-jam-error"] })), "Paper jam", "a jam over a pause")
     const busy = Object.assign({}, idle, { state: 4, jobs: [{ id: 3, name: "report.pdf", state: 3 }, { id: 4, name: "slides.pdf", state: 5 }] })
     check(say(busy), "Printing “slides.pdf”", "the document being printed is named")
-    check(say(Object.assign({}, busy, { reasons: ["toner-low-warning"] })), "Printing “slides.pdf”  ·  Low on ink or toner", "and what it is low on")
+    check(say(Object.assign({}, busy, { reasons: ["toner-low-warning"] })), "Low on ink or toner  ·  Printing “slides.pdf”", "and, before it, what it is low on")
     check(say(Object.assign({}, idle, { state: 4 })), "Printing", "printing with no job known")
 
     check([3, 4, 5, 6].map(s => Printers.jobText({ state: s, reasons: [] })), ["Waiting", "On hold", "Printing", "Stopped"], "jobs' states")

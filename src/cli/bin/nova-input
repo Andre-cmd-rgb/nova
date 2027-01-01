@@ -43,8 +43,9 @@ help() {
   "${self%/*}/nova-cmd-help" "$self"
 }
 
+# -e, for a file left empty as the power went.
 saved() {
-  jq -c 'if type == "object" then . else {} end' "$SAVED" 2>/dev/null || echo '{}'
+  jq -ce 'if type == "object" then . else {} end' "$SAVED" 2>/dev/null || echo '{}'
 }
 
 # The Lua for what is kept. Hyprland runs it, so only values of the shapes

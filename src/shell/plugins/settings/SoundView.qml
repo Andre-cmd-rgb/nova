@@ -14,12 +14,15 @@ Column {
   spacing: Style.space(22)
 
   property var shell: null
+  property var run: null
 
-  readonly property var nodes: Pipewire.nodes ? Pipewire.nodes.values : []
+  // PipeWire's; a test has its own. Without an answer there is no list.
+  property bool answers: Pipewire.ready
+  property var nodes: Pipewire.nodes ? Pipewire.nodes.values : []
+  property var selected: Pipewire.defaultAudioSink
+  property var source: Pipewire.defaultAudioSource
   readonly property var media: shell ? shell.serviceFor("nova.media") : null
   readonly property var players: media ? media.players : []
-  readonly property var selected: Pipewire.defaultAudioSink
-  readonly property var source: Pipewire.defaultAudioSource
   // The output whose volume matters: behind an effect that is the default
   // (EasyEffects), the speakers' own, which the keys' service looks up.
   readonly property var keysService: shell ? shell.serviceFor("nova.keys") : null
@@ -38,10 +41,12 @@ Column {
   }
 
   function sync() {
-    var here = Array.from(nodes).filter(n => !!n && !!n.name)
-    keep("outputs", here.filter(n => n.isSink && !n.isStream && String(n.name).indexOf("effect_input.") !== 0
+    var here = Array.from(nodes).filter(n => !!n)
+    // A device is chosen by its name; an app may have none.
+    var devices = here.filter(n => !!n.name)
+    keep("outputs", devices.filter(n => n.isSink && !n.isStream && String(n.name).indexOf("effect_input.") !== 0
       && (n === selected || availability.plugged[String(n.name)] !== false)).map(row))
-    keep("inputs", AudioNodes.inputs(here).map(row))
+    keep("inputs", AudioNodes.inputs(devices).map(row))
     var streams = Audio.streams(here)
     keep("apps", streams.map(n => ({ id: n.id, name: Audio.streamName(n, Array.from(players), streams) })))
   }
@@ -85,7 +90,7 @@ Column {
   // turn its music into a call.
   PwNodePeakMonitor {
     id: peak
-    node: root.source
+    node: Pipewire.defaultAudioSource
     enabled: root.onScreen && !!root.source && !AudioNodes.headset(root.source.name)
   }
 
@@ -115,11 +120,15 @@ Column {
         to: volume.most
         enabled: !!volume.audio
         opacity: volume.audio && !volume.muted ? 1 : 0.5
+        // Dimmed as one: the line would show through the knob.
+        layer.enabled: opacity < 1
         value: volume.audio ? volume.audio.volume : 0
         onDragged: at => { if (volume.audio) volume.audio.volume = at }
       }
       Button {
         anchors.verticalCenter: parent.verticalCenter
+        // Square: its two icons are not as wide as each other.
+        width: height
         iconText: volume.muted ? "\u{F075F}" : "\u{F057E}"
         tooltipText: volume.muted ? "Unmute" : "Mute"
         bordered: true
@@ -133,7 +142,21 @@ Column {
   }
 
   Section {
+    visible: !root.answers
+    Line {
+      label: "Sound is not running"
+      Button {
+        text: "Restart Sound"
+        bordered: true
+        tabStop: true
+        onClicked: root.run(["nova-restart-audio"], null)
+      }
+    }
+  }
+
+  Section {
     title: "OUTPUT"
+    visible: root.answers
 
     Line {
       label: "Device"
@@ -159,8 +182,7 @@ Column {
         text: test.running ? "Playing…" : "Play"
         bordered: true
         tabStop: true
-        enabled: !test.running
-        opacity: enabled ? 1 : 0.5
+        // Not off while it plays, which would take the keys from it.
         onClicked: test.running = true
       }
     }
@@ -174,6 +196,7 @@ Column {
 
   Section {
     title: "INPUT"
+    visible: root.answers
 
     Line {
       label: "Device"
@@ -223,9 +246,12 @@ Column {
 
   Section {
     title: "APPS"
+    visible: root.answers
 
     Repeater {
-      model: root.apps
+      // By the stream, so that one that comes or goes leaves the others'
+      // sliders in the hand.
+      model: ScriptModel { objectProp: "id"; values: root.apps }
       Volume {
         required property var modelData
         label: modelData.name

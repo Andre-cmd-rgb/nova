@@ -34,15 +34,23 @@ function nameOf(known, value) {
 }
 
 // The layouts of <known> that <typed> finds, by a word of their name or by
-// their code, but those <chosen> already; every one for nothing typed.
+// their code, but those <chosen> already; every one for nothing typed. The
+// one whose code it is comes first, then its variants and those whose name
+// starts with it: "fr" is Breton's too, and "de" is in "no dead keys".
 function matching(known, typed, chosen) {
   const words = String(typed || "").toLowerCase().split(/\s+/).filter(w => w !== "")
-  return (known || []).filter(k => {
+  const rank = k => {
+    const code = k.value.toLowerCase()
+    if (words.length === 0 || code === words[0]) return 0
+    return code.startsWith(words[0] + ":") || k.name.toLowerCase().startsWith(words.join(" ")) ? 1 : 2
+  }
+  const found = (known || []).filter(k => {
     if ((chosen || []).indexOf(k.value) >= 0) return false
     const name = k.name.toLowerCase()
     const code = k.value.toLowerCase()
     return words.every(w => name.indexOf(w) >= 0 || code === w || code.startsWith(w + ":"))
   })
+  return [0, 1, 2].reduce((all, at) => all.concat(found.filter(k => rank(k) === at)), [])
 }
 
 // <list> with its entry at <index> moved <step> places, or taken out with a
@@ -67,6 +75,14 @@ function ahead(list, nonLatin) {
   const us = next.findIndex(value => value.split(":")[0] === "us")
   const first = us < 0 ? "us" : next.splice(us, 1)[0]
   return [first].concat(next)
+}
+
+// <list> with its entry at <index> moved or taken out, as moved() has it and
+// Hyprland takes it; null where that leaves it as it is, as for the US ahead
+// of a layout with no Latin letters.
+function after(list, index, step, nonLatin) {
+  const next = ahead(moved(list, index, step), nonLatin)
+  return next.length === 0 || JSON.stringify(next) === JSON.stringify(list) ? null : next
 }
 
 // How many more layouts <list> takes, as ahead() has it: xkb takes four.

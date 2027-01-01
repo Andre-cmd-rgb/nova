@@ -9,7 +9,7 @@ case $1 in
       cat "$HOME/sc-list"
     else
       cat <<'JSON'
-{"file":"/home/test/.config/nova/hypr/shortcuts.lua","changes":true,"problem":"","shortcuts":[
+{"file":"/home/test/.config/nova/hypr/shortcuts.lua","changes":true,"problem":"","letters":{"24":"Q","27":"R","45":"K","56":"B"},"shortcuts":[
  {"id":"close-window","section":"Windows","description":"Close window","keys":"SUPER + Q","defaultKeys":"SUPER + W","caps":["Super","Q"],"defaultCaps":["Super","W"],"state":"changed","mouse":false,"taken":true},
  {"id":"float-or-tile","section":"Windows","description":"Float or tile window","keys":"SUPER + T","defaultKeys":"SUPER + T","caps":["Super","T"],"defaultCaps":["Super","T"],"state":"default","mouse":false,"taken":true},
  {"id":"drag-window","section":"Windows","description":"Move window","keys":"SUPER + mouse:272","defaultKeys":"SUPER + mouse:272","caps":["Super","Drag"],"defaultCaps":["Super","Drag"],"state":"default","mouse":true,"taken":true},

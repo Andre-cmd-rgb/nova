@@ -67,6 +67,18 @@ FocusScope {
         boundsBehavior: Flickable.StopAtBounds
         clip: interactive
 
+        // What the keys go to is brought in sight, with a heading over it.
+        readonly property Item focused: root.opened ? Window.activeFocusItem : null
+        onFocusedChanged: {
+          let at = focused
+          while (at && at !== form) at = at.parent
+          if (!at) return
+          const gap = Style.space(32)
+          const top = focused.mapToItem(form, 0, 0).y
+          const lowest = Math.min(contentHeight, top + focused.height + gap) - height
+          contentY = Math.max(0, Math.min(top - gap, Math.max(contentY, lowest)))
+        }
+
         Column {
           id: form
           width: parent.width

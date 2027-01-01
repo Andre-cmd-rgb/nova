@@ -2,7 +2,7 @@
 
 // Keyboard Shortcuts' rules, apart from its QML: the keys pressed for a new
 // shortcut, as Hyprland writes them, and the list `nova shortcuts --json`
-// gives: { shortcuts, yours, file, changes, problem }.
+// gives: { shortcuts, yours, letters, file, changes, problem }.
 
 // The list as it was last read, which the page opens with.
 const last = { listing: null }
@@ -52,13 +52,15 @@ function heldCaps(modifiers) {
   return MODIFIERS.filter(m => (modifiers & m.mask) !== 0).map(m => m.cap)
 }
 
-// The key of a key press as Hyprland takes it: a letter A to Z by its name,
-// a key that types nothing by its keysym's, any other by its keycode, which
-// Qt gives as the scan code; "" for a modifier alone or a key it cannot
-// place.
-function keyName(key, scanCode) {
+// The key of a key press as Hyprland takes it: a letter A to Z by its name in
+// the first layout, which Hyprland goes by whatever layout is on (<letters>,
+// the list's, by their keycodes), a key that types nothing by its keysym's,
+// any other by its keycode, which Qt gives as the scan code; "" for a modifier
+// alone or a key it cannot place.
+function keyName(key, scanCode, letters) {
   if (isModifier(key)) return ""
-  if (key >= 0x41 && key <= 0x5a) return String.fromCharCode(key)
+  if (letters && letters[scanCode]) return letters[scanCode]
+  if (!letters && key >= 0x41 && key <= 0x5a) return String.fromCharCode(key)
   if (NAMED[key]) return NAMED[key]
   if (key >= F1 && key < F1 + 12) return "F" + (key - F1 + 1)
   return scanCode > 0 ? "code:" + scanCode : ""
@@ -66,8 +68,8 @@ function keyName(key, scanCode) {
 
 // A key press as the keys of a shortcut ("SUPER + SHIFT + Q"); "" for a
 // modifier alone, or a key Hyprland could not be given.
-function keysOf(key, modifiers, scanCode) {
-  const name = keyName(key, scanCode)
+function keysOf(key, modifiers, scanCode, letters) {
+  const name = keyName(key, scanCode, letters)
   if (name === "") return ""
   return held(modifiers).concat([name]).join(" + ")
 }
