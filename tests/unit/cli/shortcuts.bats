@@ -13,7 +13,9 @@ setup() {
   export HOME=$SCRATCH/home XDG_STATE_HOME=$SCRATCH/home/.local/state NOVA_PATH=$SCRATCH/nova CALLS=$SCRATCH/calls
   export XDG_RUNTIME_DIR=$SCRATCH/run HYPRLAND_INSTANCE_SIGNATURE=test BINDS=$SCRATCH/binds.json TMPDIR=$SCRATCH/tmp
   mkdir -p "$NOVA_PATH/default" "$HOME/.config/nova/hypr" "$SCRATCH/bin" "$XDG_STATE_HOME/nova/toggles/hypr" "$XDG_RUNTIME_DIR" "$TMPDIR"
-  ln -s "$REPO_ROOT/data/hypr" "$NOVA_PATH/default/hypr"
+  cp -r "$REPO_ROOT/data/hypr" "$NOVA_PATH/default/hypr"
+  # Dictation's keys come with its own package.
+  cp "$REPO_ROOT/src/dictation/hypr.lua" "$NOVA_PATH/default/hypr/keys/dictation.lua"
   ln -s "$REPO_ROOT/src/cli/shortcuts.lua" "$NOVA_PATH/shortcuts.lua"
   echo 'hl.config({ input = { kb_layout = "us", kb_variant = "" } })' >"$XDG_STATE_HOME/nova/toggles/hypr/input-settings.lua"
   : >"$CALLS"
@@ -80,7 +82,6 @@ bound() {
   [ "$(field volume-up caps)" = "Volume Up" ]
   [ "$(field drag-window caps)" = "Super + Drag" ]
   [ "$(field drag-window mouse)" = "true" ]
-  # The two binds of dictation, the press and the release, are one shortcut.
   [ "$(jq '[.shortcuts[] | select(.id == "dictation")] | length' <<<"$output")" -eq 1 ]
   [ ! -e "$(file)" ]
 }
@@ -177,10 +178,9 @@ nova_binds() {
   [ "$(field float-or-tile state)" = default ]
 }
 
-@test "the press and the release of dictation, and both halves of Alt + Tab, go to the new keys together" {
+@test "dictation, and both halves of Alt + Tab, go to the new keys" {
   shortcuts set dictation "SUPER + ALT + V"
-  [ "$(bound | grep -c '^SUPER + ALT + V')" -eq 2 ]
-  grep -qx $'SUPER + ALT + V\trelease' <(bound)
+  [ "$(bound | grep -c '^SUPER + ALT + V$')" -eq 1 ]
   fails grep -qE $'^SUPER \\+ D(\t|$)' <(bound)
   shortcuts set next-window "SUPER + ALT + N"
   [ "$(bound | grep -c '^SUPER + ALT + N$')" -eq 2 ]

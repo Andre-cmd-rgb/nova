@@ -72,7 +72,8 @@ Nova made), menu, service worker and build are Nova's own, under the MIT License
 Dictation (src/shell/plugins/dictation) downloads, at its first use and not with Nova,
 NVIDIA's Parakeet TDT 0.6B v3 speech model (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3),
 licensed under CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/), in the
-conversion ggml-org made of it for whisper.cpp (https://huggingface.co/ggml-org/parakeet-GGUF).
+conversion istupakov made of it for ONNX Runtime
+(https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx).
 Nova does not redistribute it.
 
 The [nova] package repository also carries programs of other projects, each built by its
@@ -87,8 +88,6 @@ folder under packaging/ (Nova's own are packaging/nova and packaging/nova-keyrin
 - NVIDIA's open GPU kernel modules (https://github.com/NVIDIA/open-gpu-kernel-modules,
   MIT and GPL-2.0-only), unmodified, built from Arch's nvidia-open-dkms sources for
   linux-nova, after Arch's nvidia-open packaging (0BSD), by packaging/nvidia-open-nova.
-- whisper.cpp (https://github.com/ggml-org/whisper.cpp, MIT, with the copy of ggml, MIT,
-  that the release carries), from its release tag, unmodified, by packaging/whisper-cpp.
 - Hyprland (https://github.com/hyprwm/Hyprland, BSD-3-Clause), from its release tag, with
   Nova's patches packaging/hyprland/xwayland-scale.patch, release-bind.patch,
   xwayland-emulated-modes.patch, xwayland-relative-motion.patch,

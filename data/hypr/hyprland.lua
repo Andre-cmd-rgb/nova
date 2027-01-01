@@ -12,9 +12,11 @@ require("default.hypr.autostart")
 
 -- The shortcuts, in the order Settings lists them, with your changes from there.
 nova.read_shortcut_changes()
-for _, keys in ipairs({ "windows", "apps", "capture", "dictation", "desktop", "clipboard", "media" }) do
+for _, keys in ipairs({ "windows", "apps", "capture", "desktop", "clipboard", "media" }) do
   require("default.hypr.keys." .. keys)
 end
+-- There only with nova-dictation.
+pcall(require, "default.hypr.keys.dictation")
 nova.section(nil)
 
 require("default.hypr.env")

@@ -101,6 +101,7 @@ makedepends=(
 optdepends=(
   'gnome-keyring: saved passwords, where there is no KWallet'
   'power-profiles-daemon: power modes'
+  'nova-dictation: speech to text, on this computer alone'
   'pipewire-jack: sound of JACK apps'
   'nautilus: a file manager, where there is no other'
   'gvfs-mtp: phones in Nautilus'

@@ -71,7 +71,7 @@ The files in `hypr/` are Hyprland's own language, described in [Hyprland's wiki]
 
 ## Dictation
 
-Hold Super+D, speak, and let go: the words are written where the cursor is. It runs on your computer, and nothing you say leaves it. The first time, it offers to download its speech model.
+Install it first, from Settings or with `sudo pacman -S nova-dictation`. Then hold Super+D, speak, and let go: the words are written where the cursor is. It runs on your computer, and nothing you say leaves it. The first time, it offers to download its speech model.
 
 ## Updates
 
