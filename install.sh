@@ -248,13 +248,15 @@ alone() {
 # What `nova remove` must know to leave everything as it was: kept from the
 # first time on, and so never written over.
 remember() {
-  [[ ! -e $state/packages ]] || return 0
+  touch "$state/unfinished" "$state/extra"
+  printf '%s\n' "${extra[@]}" | sort -u -o "$state/extra" - "$state/extra"
+  [[ ! -s $state/packages ]] || return 0
   getent passwd | cut -d: -f1 >"$state/users"
   getent group | cut -d: -f1 >"$state/groups"
-  find /var/lib /var/cache /var/log -maxdepth 2 -type d >"$state/folders"
-  touch "$state/units" "$state/unfinished"
-  printf '%s\n' "${extra[@]}" >"$state/extra"
+  # A folder that goes while it looks is no reason to stop.
+  find /var/lib /var/cache /var/log -maxdepth 2 -type d >"$state/folders" || true
   pacman -Qq >"$state/packages.new"
+  sync "$state"/*
   mv "$state/packages.new" "$state/packages"
 }
 
