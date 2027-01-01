@@ -683,6 +683,40 @@ fn the_pickers_apply_what_is_picked_and_nothing_when_dismissed() {
     s.refuses(&["pick"], 1, "the shell did not open the picker");
 }
 
+// ---- the accent --------------------------------------------------------------------
+
+#[test]
+fn an_accent_chosen_is_every_theme_s_until_it_is_given_back() {
+    const YELLOW: &str = "#ffd75f";
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let own = s.color("accent");
+    let listed = s.ok(&["list", "--colors"]);
+    assert_eq!(s.ok(&["accent"]), "theme\n");
+    s.refuses(&["accent", "yellow"], 2, "#rrggbb");
+
+    let switches = s.switches();
+    s.ok(&["accent", "#FFD75F"]);
+    assert_eq!(s.ok(&["accent"]), format!("{YELLOW}\n"));
+    assert_eq!(s.color("accent"), YELLOW);
+    assert_eq!(s.switches(), switches + 1);
+    // The list tells of the themes' own, and nothing is left to refresh.
+    assert_eq!(s.ok(&["list", "--colors"]), listed);
+    s.ok(&["refresh"]);
+    assert_eq!(s.switches(), switches + 1);
+
+    // On white the same yellow is deeper, or nobody would see it.
+    s.ok(&["set", "white"]);
+    let deeper = s.color("accent");
+    assert_ne!(deeper, YELLOW);
+    assert_ne!(deeper, "#000000");
+
+    s.ok(&["set", "nord"]);
+    s.ok(&["accent", "theme"]);
+    assert_eq!(s.ok(&["accent"]), "theme\n");
+    assert_eq!(s.color("accent"), own);
+}
+
 // ---- the adaptive theme ------------------------------------------------------------
 
 #[test]

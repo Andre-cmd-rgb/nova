@@ -135,9 +135,10 @@ battery() { # <name>
     current) echo white ;;
     "bg list") printf "/a.svg\n/b.jpg\n" ;;
     "bg current") echo /a.svg ;;
+    accent) echo "#e62d42" ;;
     *) echo "nova-theme: the theme in use is not adaptive" >&2; exit 1 ;;
   esac'
-  [ "$(state appearance '[.theme, .adaptive, .background, .backgrounds]')" = '["white","","/a.svg",2]' ]
+  [ "$(state appearance '[.theme, .adaptive, .accent, .background, .backgrounds]')" = '["white","","#e62d42","/a.svg",2]' ]
   [ "$(state appearance '.themes[1]')" = '{"name":"nord","background":"#2e3440","foreground":"#d8dee9","accent":"#88c0d0"}' ]
   # A theme that is not adaptive is no failure.
   [[ $(why appearance) != *adaptive* ]]

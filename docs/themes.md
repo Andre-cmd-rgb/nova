@@ -13,6 +13,8 @@ nova theme set nord    # use one
 
 There are twelve: Adaptive, Catppuccin, Catppuccin Latte, Everforest, Flexoki Light, Gruvbox, Kanagawa, Miasma, Nord, Rosé Pine, Tokyo Night and White.
 
+Settings → Appearance has accents too: one you choose there is used in every theme until you go back to the theme's own. `nova theme accent` does the same in a terminal.
+
 Most apps change while they are open. A few take the new colours only when you open them again: GNOME's newer ones do, when you go from one dark theme to another.
 
 ## Adaptive

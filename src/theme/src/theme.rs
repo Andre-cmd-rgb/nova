@@ -13,10 +13,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::adaptive::{self, Mode};
 use crate::backdrop;
 use crate::background;
+use crate::color::legible_lightness;
 use crate::daylight;
 use crate::error::{bail, Context, Error, Result};
 use crate::fsutil::{self, base64, copy_tree, images_in, replace_symlink, write_atomic};
-use crate::palette::Palette;
+use crate::palette::{Palette, Rgb};
 use crate::paths::Paths;
 use crate::picker;
 use crate::template;
@@ -170,6 +171,45 @@ fn follow_the_sun(paths: &Paths) {
     }
 }
 
+// ---- the accent ---------------------------------------------------------------
+
+/// Where the accent chosen with `nova theme accent` is kept, for every theme
+/// and over its own.
+fn accent_file(paths: &Paths) -> PathBuf {
+    paths.state.join("accent")
+}
+
+fn chosen_accent(paths: &Paths) -> Option<Rgb> {
+    Rgb::parse(fs::read_to_string(accent_file(paths)).ok()?.trim())
+}
+
+/// `nova theme accent`: prints the accent chosen, "theme" for each theme's
+/// own, or takes another and sets the theme again.
+pub fn accent(paths: &Paths, choice: Option<&str>) -> Result<()> {
+    let word = |accent: Option<Rgb>| accent.map_or("theme".to_owned(), |c| c.to_string());
+    let Some(choice) = choice else {
+        println!("{}", word(chosen_accent(paths)));
+        return Ok(());
+    };
+    let accent = Rgb::parse(choice);
+    if accent.is_none() && choice != "theme" {
+        return Err(Error::usage("accent takes theme or a #rrggbb color"));
+    }
+    fs::create_dir_all(&paths.state).context(paths.state.display())?;
+    write_atomic(&accent_file(paths), format!("{}\n", word(accent)))?;
+    current(paths).map_or(Ok(()), |name| set(paths, &name))
+}
+
+/// `palette` with the accent chosen, moved in lightness where it would not
+/// show on the background.
+fn with_accent(paths: &Paths, palette: Palette) -> Palette {
+    let (Some(accent), Some(on)) = (chosen_accent(paths), palette.rgb("background")) else {
+        return palette;
+    };
+    let accent = legible_lightness(accent, on, 3.0);
+    Palette::from_text(&format!("{}accent = \"{accent}\"\n", palette.to_toml()))
+}
+
 // ---- rendering ----------------------------------------------------------------
 
 /// The colors a theme is drawn in: its colors.toml's, the user's before
@@ -258,7 +298,7 @@ fn wordmark(paths: &Paths) -> PathBuf {
 
 /// `name` rendered whole into `stage`.
 fn fill(paths: &Paths, name: &str, stage: &Path) -> Result<()> {
-    let palette = palette_of(paths, name)?;
+    let palette = with_accent(paths, palette_of(paths, name)?);
     let backgrounds = stage.join("backgrounds");
     fs::create_dir_all(&backgrounds).context(backgrounds.display())?;
     for dir in sources(paths, name) {
@@ -275,12 +315,12 @@ fn fill(paths: &Paths, name: &str, stage: &Path) -> Result<()> {
     render(&wordmark(paths), &backgrounds.join("nova.svg"), &palette)
 }
 
-/// What a render of `name` is made from, a line each: the templates and the
-/// theme's files, Nova's and the user's, with their marks, and what an
-/// adaptive theme goes by.
+/// What a render of `name` is made from, a line each: the templates, the
+/// theme's files, Nova's and the user's, and the accent chosen, with their
+/// marks, and what an adaptive theme goes by.
 fn made_from(paths: &Paths, name: &str) -> String {
     let mut files = templates(paths);
-    files.push(wordmark(paths));
+    files.extend([wordmark(paths), accent_file(paths)]);
     for dir in sources(paths, name) {
         files_under(&dir, &mut files);
     }

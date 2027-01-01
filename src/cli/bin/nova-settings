@@ -57,13 +57,12 @@ read_has() {
 }
 
 # adaptive is empty for a theme that is not, which nova-theme says by failing,
-# accent where it has none to choose, and reduceMotion null where nothing
-# switches it.
+# and reduceMotion null where nothing switches it.
 read_appearance() {
   local still=null
   if [[ -f $NOVA_PATH/default/hypr/toggles/reduce-motion.lua ]]; then still=$(yes_no nova-hyprland-toggle-enabled reduce-motion); fi
   jq -nc \
-    --argjson still "$still" --arg accent "$(nova-theme accent 2>/dev/null)" \
+    --argjson still "$still" --arg accent "$(ask "the accent" nova-theme accent)" \
     --arg theme "$(ask "the theme" nova-theme current)" \
     --arg themes "$(ask "the themes" nova-theme list --colors)" \
     --arg adaptive "$(nova-theme adaptive 2>/dev/null)" \
