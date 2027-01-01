@@ -20,6 +20,13 @@ root = here.parent.parent
 # What runs because Nova runs. In another desktop's session there is none of it.
 NOVA_RUNS = re.compile(r"nova|quickshell", re.I)
 
+# Variables that are another's at each login.
+OWN = re.compile(r"(XDG_SESSION_ID|XDG_SESSION_PATH|XDG_SEAT_PATH|XDG_VTNR|INVOCATION_ID|JOURNAL_STREAM|MANAGERPID.*|SYSTEMD_EXEC_PID|.*PID|.*COOKIE|.*_SOCKET|SESSION_MANAGER|ICEAUTHORITY|XAUTHORITY|.*ACTIVATION.*|MEMORY_PRESSURE.*|WINDOWID|HYPRLAND_INSTANCE_SIGNATURE)$")
+
+# Services of the account's, no desktop's own: they go on where somebody logs
+# in to the next one within seconds.
+LASTING = {"at-spi2-registryd", "dconf-service", "pipewire", "pipewire-pulse", "wireplumber"}
+
 # Lines in the journal that say nothing about Nova: the virtual machine's own.
 NOISE = re.compile("|".join([
     r"vm-agent", r"virtio", r"kauditd", r"audit:",
@@ -49,7 +56,7 @@ LIVES = [(re.compile(pattern), why) for pattern, why in [
     (r"^/etc/(passwd|group|shadow|gshadow|subuid|subgid)-$", "the last copy the tools keep"),
     (r"^/var/\.updated$", "the system's own"),
     (r"^/var/lib/(logrotate|plymouth|man-db|PackageKit|fwupd|flatpak/.*lock|geoclue|rpcbind|bluetooth|alsa|cups|snapper|limine.*|private|machines|portables|lastlog|logind|dbus|plocate|pkgfile|cachyos.*|systemd-.*)(/|$)", "services' own"),
-    (r"^/var/lib/(sddm|plasmalogin|greetd)(/|$)", "the login screens' memory of who came last"),
+    (r"^/var/lib/(sddm|plasmalogin|greetd|gdm)(/|$)", "the login screens' memory of who came last"),
     (r"^/usr/(share|lib)/.*(\.cache|mimeinfo\.cache|gschemas\.compiled|loaders\.cache|mime/.*|info/dir|fonts\.(dir|scale))$", "made again from what is installed"),
     (r"^/usr/share/(vulkan|glib-2.0)$|__pycache__", "made again from what is installed"),
     (r"^/root/\.(gnupg|local|config|bash_history|lesshst)(/|$)", "root's own"),
@@ -64,6 +71,7 @@ HOME_LIVES = [(re.compile(rf"^/home/{USER}/" + pattern), why) for pattern, why i
     (r"\.local/share/(hyprland|sddm)(/|$)", "Hyprland's and the login screen's own"),
     (r"\.config/cachyos(/|$|-hello\.json$)", "CachyOS's welcome, which starts in every desktop"),
     (r"\.local/share/(kwalletd|kactivitymanagerd)(/|$)|\.local/state/(UserFeedback.*|.*staterc)$", "Plasma's memory"),
+    (r"\.config/ibus(/|$)|\.local/share/(gnome-shell|icc)(/|$)", "GNOME's memory"),
     (r"\.local/share/(keyrings|recently-used\.xbel|gvfs-metadata)(/|$)", "programs' own"),
 ]]
 
@@ -76,7 +84,7 @@ class Computer(VM):
         super().__init__(disk, firmware, out)
         self.results, self.texts = [], out / "texts"
         self.texts.mkdir(exist_ok=True)
-        for name in ("as", "state.py"):
+        for name in ("as", "state.py", "website.py"):
             shutil.copy(here / name, self.share)
         shutil.copy(root / "install.sh", self.share)
         self.since, self.keys = None, {}
@@ -182,23 +190,27 @@ class Computer(VM):
             self.run(f"printf '[Last]\\nSession={file}\\nUser={USER}\\n' >/var/lib/sddm/state.conf; chown sddm: /var/lib/sddm/state.conf")
         elif manager == "plasmalogin":  # has a memory of it from the first login on
             self.run(f"grep -rl LastLoggedInSession /var/lib/plasmalogin | xargs -r sed -i '/LastLoggedInSession/s/[a-z-]*\\.desktop/{session}.desktop/g'")
+        elif manager == "gdm":
+            self.run(f"mkdir -p /var/lib/AccountsService/users; printf '[User]\\nSession={session}\\nSystemAccount=false\\n' >/var/lib/AccountsService/users/{USER}; systemctl try-restart accounts-daemon")
 
     def log_in(self, session="nova", picture=None):
         """Types the password on the login screen that is up."""
         # One that stays: Nova's makes room for a text login when it cannot start.
-        self.wait("systemctl is-active display-manager && ps -eo etimes=,comm= | awk '$1 >= 3 && $2 ~ /^(quickshell|sddm-greeter|plasma-login-gr)/ || $2 == \"agreety\" { up = 1 } END { exit !up }'", 90, "a login screen")
+        self.wait("systemctl is-active display-manager && ps -eo etimes=,comm= | awk '$1 >= 3 && $2 ~ /^(quickshell|sddm-greeter|plasma-login-gr|gnome-shell)/ || $2 == \"agreety\" { up = 1 } END { exit !up }'", 90, "a login screen")
         self.still(20)
         if self.ok("pgrep -x agreety"):
             raise Failed("Nova's login screen made room for a text login (texts/quickshell.txt)")
         if picture:
             self.shot(picture, still=False)
+        if self.login_screen() == "gdm":
+            self.key("enter", 1.5)  # the one person there is
         self.type(PASSWORD)
         if picture:
             time.sleep(0.5)
             self.shot(picture + " password", still=False)
         self.mark()
         self.key("enter")
-        main = {"nova": "quickshell", "plasma": "plasmashell"}.get(session, "Hyprland")
+        main = {"nova": "quickshell", "plasma": "plasmashell", "gnome": "gnome-shell"}.get(session, "Hyprland")
         self.wait(f"pgrep -u {USER} -x {main}", 60, f"{main} for {USER}")
         if session == "nova":
             self.wait("test \"$(/run/vm/as nova-shell shell ping)\" = ok", 30, "Nova's shell")
@@ -206,7 +218,7 @@ class Computer(VM):
 
     def log_out(self, command="nova-system-logout"):
         command() if callable(command) else self.me(command, check=False)
-        self.wait(f"! pgrep -u {USER} -x 'Hyprland|plasmashell|kwin_wayland|quickshell'", 40, "the end of the session")
+        self.wait(f"! pgrep -u {USER} -x 'Hyprland|plasmashell|kwin_wayland|quickshell|gnome-shell'", 40, "the end of the session")
         self.wait("systemctl is-active display-manager", 30)
 
     def shows(self, what, without):
@@ -271,15 +283,33 @@ class Computer(VM):
 
     def nothing_of_nova(self, desktop, before, after):
         """Another desktop's session, as it was before Nova came."""
+        # Folders of its own in /run/user last as long as those services.
         for part in ("programs", "units", "bus", "runtime"):
-            self.check(f"{desktop}: nothing of Nova's among the {part}", "\n".join(name for name in after[part] if NOVA_RUNS.search(name)))
+            self.check(f"{desktop}: nothing of Nova's among the {part}", "\n".join(
+                name for name in after[part] if NOVA_RUNS.search(name) and not (part == "runtime" and name in ("nova", "quickshell"))))
+        self.check(f"{desktop}: nothing of Nova's for other people's apps", self.run(
+            "cd /run/user/1000; ls -d nova/look nova/sign-ins/* systemd/user/*/nova-* 2>/dev/null", check=False))
         for part in ("environment", "manager"):
             old, new = before[part], after[part]
             odd = [f"{name}: {old.get(name)} => {new.get(name)}" for name in sorted(old.keys() | new.keys())
-                   if old.get(name) != new.get(name) and not re.match(r"(XDG_SESSION_ID|XDG_SESSION_PATH|XDG_SEAT_PATH|XDG_VTNR|INVOCATION_ID|JOURNAL_STREAM|MANAGERPID.*|SYSTEMD_EXEC_PID|.*PID|.*COOKIE|.*_SOCKET|SESSION_MANAGER|ICEAUTHORITY|XAUTHORITY|.*ACTIVATION.*|MEMORY_PRESSURE.*|WINDOWID|HYPRLAND_INSTANCE_SIGNATURE)$", name)]
+                   if old.get(name) != new.get(name) and not OWN.match(name)]
             self.check(f"{desktop}: the same {part}", "\n".join(odd))
-        more = [f"new   {name}" for name in after["programs"] if name not in before["programs"]] + [f"gone  {name}" for name in before["programs"] if name not in after["programs"]]
+        for part in ("fonts", "default apps"):
+            self.check(f"{desktop}: the same {part}", "\n".join(f"{name}: {before[part][name]} => {after[part][name]}" for name in before[part] if before[part][name] != after[part][name]))
+        self.check(f"{desktop}: nothing runs that Nova started", "\n".join(name for name in after["started by"]["nova"] if name not in LASTING))
+        self.check(f"{desktop}: nothing of Nova's in the menu", "\n".join(name for name in after["menu"] if NOVA_RUNS.search(name)))
+        more = [f"in the menu: {name}" for name in after["menu"] if name not in before["menu"]] + [f"new   {name}" for name in after["programs"] if name not in before["programs"]] + [f"gone  {name}" for name in before["programs"] if name not in after["programs"]]
         self.text(f"programs in {desktop}.txt".replace(" ", "-"), "\n".join(more))
+
+    def nothing_of_the_other(self, desktop, alone, after):
+        """Nova's session, as it is where no other desktop ran before it."""
+        for part in ("environment", "manager"):
+            old, new = alone[part], after[part]
+            self.check(f"Nova after {desktop}: the same {part}", "\n".join(
+                f"{name}: {old.get(name)} => {new.get(name)}" for name in sorted(old.keys() | new.keys())
+                if old.get(name) != new.get(name) and not OWN.match(name)))
+        self.check(f"Nova after {desktop}: nothing runs that it started", "\n".join(sorted(
+            f"{name}, started by {other}" for other, names in after["started by"].items() if other != "nova" for name in names if name not in LASTING)))
 
     # The report
 
