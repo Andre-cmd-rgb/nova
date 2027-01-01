@@ -112,6 +112,15 @@ expect() { # the line `only` should print
   expect "other-waybar | waybar is running beside Nova | systemctl --user stop waybar.service"
 }
 
+@test "another program asks for passwords: stopping it now would leave nobody to ask" {
+  bash -c 'exec -a /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 sleep 60' 3>&- &
+  PROGRAM=$!
+  timeout 5 bash -c "until tr '\\0' ' ' </proc/$PROGRAM/cmdline | grep '^/usr/lib/polkit' >/dev/null; do sleep 0.05; done"
+  stub nova-session-pgrep "echo $PROGRAM"
+  stub ps 'echo -'
+  expect "other-polkit-gnome-authentication-agent-1 | polkit-gnome-authentication-agent-1 asks for passwords, not Nova | none"
+}
+
 @test "a mistake in the person's own settings, by its line" {
   printf '{\n  "bar": {,\n}\n' >"$CONFIG/shell.json"
   expect "settings-shell | A mistake in shell.json, line 2 | nova launch editor $CONFIG/shell.json"
