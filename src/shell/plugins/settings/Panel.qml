@@ -67,6 +67,7 @@ Item {
     return one.when[0] === "!" ? has[one.when.slice(1)] === false : has[one.when] !== false
   }
 
+  readonly property alias loaded: settingsState.loaded
   SettingsState {
     id: settingsState
     sections: ["has"].concat(root.entry ? root.entry.sections : [])

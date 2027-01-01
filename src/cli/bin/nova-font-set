@@ -25,17 +25,17 @@ nova-font-key family "\"${quoted//\"/\\\"}\""
 # own folder, so the file there includes one that is there while Nova's session
 # runs (nova-look.service), and other desktops keep their font.
 xml=$(sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' <<<"$font")
-config() { # <file> <what it holds>
-  mkdir -p "${1%/*}"
-  printf '<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">\n<fontconfig>\n%s\n</fontconfig>\n' "$2" >"$1.tmp"
-  mv "$1.tmp" "$1"
+config() { # <what it holds>
+  printf '<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">\n<fontconfig>\n%s\n</fontconfig>\n' "$1"
 }
-config "${XDG_STATE_HOME:-$HOME/.local/state}/nova/look/fonts.conf" '  <match target="pattern">
+look=${XDG_STATE_HOME:-$HOME/.local/state}/nova/look
+mkdir -p "$look"
+config '  <match target="pattern">
     <test name="family" qual="any"><string>monospace</string></test>
     <edit name="family" mode="prepend_first" binding="strong"><string>'"$xml"'</string></edit>
-  </match>'
+  </match>' >"$look/fonts.conf.tmp"
+mv "$look/fonts.conf.tmp" "$look/fonts.conf"
 theirs=${XDG_CONFIG_HOME:-$HOME/.config}/fontconfig/conf.d/50-nova-monospace.conf
-if command -v nova-home >/dev/null && nova-home adopt "$theirs"; then
-  config "$theirs" "  <!-- The font chosen in Nova, in Nova's session only. -->
-  <include ignore_missing=\"yes\">${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/look/fonts.conf</include>"
-fi
+config "  <!-- The font chosen in Nova, in Nova's session only. -->
+  <include ignore_missing=\"yes\">${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/look/fonts.conf</include>" |
+  nova-home put "$theirs" || echo "nova-font-set: only Nova itself has the font: $theirs was left alone" >&2

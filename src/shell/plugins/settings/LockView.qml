@@ -62,8 +62,9 @@ Column {
     title: "LOCK WHEN UNUSED FOR"
     ButtonGroup {
       id: after
+      // No more than the narrowest window has room for, one set by hand with them.
       readonly property int seconds: IdleTimes.seconds(root.info.seconds, "lock")
-      options: IdleTimes.choices([1, 2, 5, 10, 15, 30], seconds)
+      options: IdleTimes.choices([1, 5, 10, 30], seconds)
       value: IdleTimes.chosen(seconds)
       onChanged: value => root.run(["nova-idle-lock", value], { seconds: value === "never" ? 0 : Number(value) * 60 })
     }
