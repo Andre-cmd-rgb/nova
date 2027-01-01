@@ -144,3 +144,10 @@ nova-brightness-display on" ]
   wait "$first"
   [ "$(grep -c 'nova-brightness-display on' "$CALLS")" -eq 1 ]
 }
+
+@test "the daemon that locks before a sleep starts again however it ended, and is never given up" {
+  local unit="$REPO_ROOT/src/session/systemd/nova-sessiond.service"
+  # A stray SIGTERM ends it as a clean exit.
+  grep -qx 'Restart=always' "$unit"
+  grep -qx 'StartLimitIntervalSec=0' "$unit"
+}
