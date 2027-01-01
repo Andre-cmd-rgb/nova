@@ -268,7 +268,7 @@ def hanging_login(desk, trial):
     trial.picture(desk, "all-answer")
 
 
-@scenario("the clock set, and time zones", allow=[r"[Tt]ime has been changed|[Cc]lock"])
+@scenario("the clock set, and time zones", allow=[r"[Tt]ime has been changed|[Cc]lock|negative intervals"])
 def clock(desk, trial):
     began, monotonic = time.time(), time.monotonic()
 
@@ -280,14 +280,16 @@ def clock(desk, trial):
         # the clocks look at it as the minute they wait for is over.
         zone("Europe/Rome")
         time.sleep((57 - time.time()) % 60)
+        mark = desk.journal_end()
         run("date", "-u", "-s", "2027-10-31 01:30:10")
         time.sleep(5)
         shell = desk.shell()
         used = ticks(shell)
         time.sleep(4)
         used = (ticks(shell) - used) / 4
+        spun = sum("negative intervals" in words for _, _, words in desk.journal(mark))
         trial.note(f"in the hour that comes twice the shell takes {used:.0f} % of a processor")
-        trial.check(used < 15, f"the shell takes {used:.0f} % of a processor in the hour that comes twice")
+        trial.check(used < 15 and spun < 20, f"the shell takes {used:.0f} % of a processor in the hour that comes twice, and its clock looks for the next minute {spun} times in 9 s")
         trial.picture(desk, "twice")
         for name in ("America/St_Johns", "Pacific/Apia", "Asia/Kathmandu", "Europe/Rome"):
             zone(name)
