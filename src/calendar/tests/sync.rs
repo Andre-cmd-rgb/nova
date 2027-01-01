@@ -1178,6 +1178,31 @@ fn a_server_that_fails_at_sync_collection_is_read_by_its_listing() {
 }
 
 #[test]
+fn a_feed_that_only_says_when_it_was_asked_for_is_not_written_again() {
+    let pc = Pc::new("feed-stamps");
+    let server = Server::new();
+    let feed = |stamp: &str, title: &str| {
+        let event = hour("h1", title, ";VALUE=DATE:20261208", ";VALUE=DATE:20261209");
+        let text = vcal(&[&event], "").replace("DTSTAMP:20261101T000000Z", stamp);
+        Some((String::new(), text))
+    };
+    server.fake.state().feed = feed("DTSTAMP:20261101T000000Z", "Holiday");
+    pc.subscribe(&format!("{}feed.ics", server.fake.url()));
+    let calendars = pc.calendars();
+    let name = calendars[1].text("name");
+    let before = modified(&pc, name);
+    server.fake.state().feed = feed("DTSTAMP:20261102T000000Z", "Holiday");
+    pc.sync();
+    pc.check(
+        modified(&pc, name) == before,
+        "its events as they were, the file is left alone",
+    );
+    server.fake.state().feed = feed("DTSTAMP:20261103T000000Z", "Day off");
+    pc.sync();
+    pc.check(pc.text(name).contains("Day off"), "one changed, it is written");
+}
+
+#[test]
 fn icloud_has_its_own_words_for_a_refused_password() {
     let mut pc = Pc::new("icloud");
     let server = Server::of(Some("me@icloud.com"), Some("abcd-efgh-ijkl-mnop"), None);

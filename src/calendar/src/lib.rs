@@ -391,6 +391,8 @@ fn fetch_feed(address: &str, etag: &str, modified: &str) -> Result<Option<Feed>,
     }))
 }
 
+/// Puts a feed's calendar in its file, unless the file has the same but for
+/// its stamps, which some servers give anew at every look.
 fn keep_feed(subscription: &Json, feed: &Feed) -> Result<(), SyncError> {
     let id = subscription.text("id");
     let path = settings().data.join(subscription.text("file"));
@@ -398,7 +400,14 @@ fn keep_feed(subscription: &Json, feed: &Feed) -> Result<(), SyncError> {
     let mut state = load_state(id);
     state.fields.set("etag", string(&feed.etag));
     state.fields.set("modified", string(&feed.modified));
-    store::replace(&path, &text)
+    let had = store::read_file(&path).ok().flatten().unwrap_or_default();
+    let same = ical::parse(&had)
+        .is_ok_and(|mut root| ical::canon(calendar_of(&mut root)) == ical::canon(&feed.calendar));
+    let written = match same {
+        true => Ok(()),
+        false => store::replace(&path, &text),
+    };
+    written
         .and_then(|()| save_state(id, &state))
         .map_err(|_| {
             let name = subscription.text("name");
