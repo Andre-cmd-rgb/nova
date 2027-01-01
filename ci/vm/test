@@ -17,6 +17,7 @@ import sys
 import time
 
 import computer
+import login
 import scenes
 from computer import PASSWORD, USER
 
@@ -358,7 +359,7 @@ def pictures(vm):
 BARE = "bare" if (computer.root / "src/login").exists() else "hyprland"
 
 TESTS = {"tour": (BARE, tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma),
-         "update": (BARE, update), "pictures": (BARE, pictures)}
+         "update": (BARE, update), "login": (BARE, login.login), "pictures": (BARE, pictures)}
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["base"]:

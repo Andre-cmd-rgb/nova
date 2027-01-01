@@ -108,6 +108,16 @@ if nova.swipe then nova.swipe(0) end' ]
   grep -qF '{ "", "nodeadkeys" }, "")' "$rules"
 }
 
+@test "the login screen is told of other keys, once Hyprland has them, and of nothing else" {
+  stub nova-theme-apply
+  cmd_layouts de
+  cmd_switch alt-shift
+  cmd_caps escape
+  cmd_repeat 300 30
+  [ "$(grep -c '^nova-theme-apply' "$CALLS")" -eq 3 ]
+  [ "$(grep -A1 '^hyprctl reload$' "$CALLS" | sed -n 2p)" = 'nova-theme-apply greeter' ]
+}
+
 @test "the mouse's speed and acceleration leave the touchpad's as they were" {
   live_laptop
   cmd_speed mouse 0.4

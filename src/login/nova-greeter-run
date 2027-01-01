@@ -5,8 +5,8 @@
 #   nova-greeter-run wayland-sessions/plasma
 #
 # greetd runs it with PAM's environment alone, so what the person's login shell
-# sets is read here, as other login screens do. What the desktop prints goes to
-# the journal (journalctl -t plasma), so the console stays black.
+# sets is read here, as other login screens do. What that and the desktop print
+# goes to the journal (journalctl -t plasma), so the console stays black.
 
 set -uo pipefail
 
@@ -36,7 +36,7 @@ profile() {
   for file in /etc/profile "$HOME/.profile"; do
     # shellcheck disable=SC1090 # the system's and the person's own
     if [[ -r $file ]]; then . "$file"; fi
-  done
+  done > >(exec systemd-cat -t "$name") 2>&1
 }
 
 [[ $id != xsessions/* ]] || command=(startx /usr/bin/env "${command[@]}")

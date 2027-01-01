@@ -70,6 +70,8 @@ ShellRoot {
       same(greetd.told.length, 2, "one login at a time")
       greetd.authFailure("pam_authenticate: AUTH_ERR")
       same(login.failure, "Wrong password", "a refusal is said in words")
+      greetd.error("i/o error: Broken pipe (os error 32)")
+      same(login.failure, "Wrong password", "and stands, as greetd cannot call off what has failed")
       check(login.checking, "the field waits for greetd to be done with it")
     },
     () => {
@@ -84,6 +86,18 @@ ShellRoot {
       ask("right")
       greetd.authMessage("One-time code: ", false, true, true)
       same(login.failure, "Log in on a console (Ctrl+Alt+F2)", "a question the login screen cannot ask says where it can be answered")
+    },
+    () => {
+      ask("old")
+      greetd.authMessage("You are required to change your password immediately (password expired).", false, false, false)
+      greetd.authFailure("pam_acct_mgmt: NEW_AUTHTOK_REQD")
+      same(login.failure, "Your password has expired. Change it on a console (Ctrl+Alt+F2)", "an expired password says where it can be changed")
+    },
+    () => {
+      ask("")
+      same(greetd.told.join(), "create ada,answer ", "an empty password is an answer like another")
+      greetd.authFailure("pam_authenticate: AUTH_ERR")
+      same(login.failure, "Wrong password", "where it is not the right one")
     },
     () => {
       ask("right")

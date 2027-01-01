@@ -112,6 +112,10 @@ change() { # program [jq option...]
   reload_hyprland >/dev/null 2>&1 || echo "nova-input: kept; Hyprland takes it as it starts" >&2
 }
 
+# The login screen's copy of the layouts (src/login/theme.d/greeter): a password
+# is typed there too.
+tell_login() { nova-theme-apply greeter >/dev/null 2>&1 || true; }
+
 # From a text console, which names no Hyprland, the first one running.
 reload_hyprland() {
   if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then hyprctl reload; else hyprctl -i 0 reload; fi
@@ -210,6 +214,7 @@ cmd_layouts() {
     die "$first first gets US ahead of it, and xkb takes four layouts at most: name three, or US among the four"
   fi
   change '.layouts = $ARGS.positional' --args "$@"
+  tell_login
 }
 
 named() { # names word what
@@ -219,11 +224,13 @@ named() { # names word what
 cmd_switch() {
   named "$SWITCHES" "${1:-}" switch
   change '.switch = $name' --arg name "$1"
+  tell_login
 }
 
 cmd_caps() {
   named "$CAPS" "${1:-}" caps
   change '.caps = $name' --arg name "$1"
+  tell_login
 }
 
 cmd_repeat() {

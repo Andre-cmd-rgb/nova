@@ -2,6 +2,12 @@
 -- `greeter`: it runs Quickshell on every display and nothing else. No keys, no
 -- motion, no X11.
 
+-- First of all: a setting below that a newer Hyprland no longer knows then
+-- costs a detail, not the login screen.
+hl.on("hyprland.start", function()
+  hl.exec_cmd("/usr/lib/nova/bin/nova-greeter-session --client")
+end)
+
 -- Nova's cursor theme (theme/cursor), named, as Hyprcursor left to itself takes
 -- whichever theme it finds first.
 hl.env("XCURSOR_THEME", "Nova")
@@ -42,6 +48,8 @@ hl.config({
   },
   animations = { enabled = false },
   input = { numlock_by_default = true },
+  -- Not alone on a black screen: the login screen brings it (Greeter.qml).
+  cursor = { invisible = true },
   misc = {
     disable_hyprland_logo = true,
     disable_splash_rendering = true,
@@ -64,12 +72,15 @@ hl.config({
 })
 
 -- The computer's keyboard layouts, as the session has them, so the password is
--- typed on the same keys. Without them the login screen still starts.
+-- typed on the same keys; who set others in Settings has those (Layouts.qml).
+-- Without them the login screen still starts.
 local ok, keyboard = pcall(function()
   return dofile("/usr/share/nova/default/hypr/keyboard.lua").layout()
 end)
 if ok then
   hl.env("NOVA_GREETER_LAYOUTS", keyboard.layout)
+  hl.env("NOVA_GREETER_VARIANTS", keyboard.variant)
+  hl.env("NOVA_GREETER_OPTIONS", keyboard.options)
   hl.config({
     input = {
       kb_layout = keyboard.layout,
@@ -78,7 +89,3 @@ if ok then
     },
   })
 end
-
-hl.on("hyprland.start", function()
-  hl.exec_cmd("/usr/lib/nova/bin/nova-greeter-session --client")
-end)

@@ -16,13 +16,16 @@ QtObject {
   signal welcome()
   signal started()
 
-  // The password, until PAM asks for it; and what PAM has said meanwhile.
+  // The password, until PAM asks for it, and whether it has; and what PAM has
+  // said meanwhile.
   property string held: ""
+  property bool given: false
   property string said: ""
 
   function enter(account, password) {
     if (checking || greetd.state !== GreetdState.Inactive) return
     held = password
+    given = false
     said = ""
     failure = ""
     checking = true
@@ -60,18 +63,25 @@ QtObject {
     function onAuthMessage(message, error, responseRequired, echoResponse) {
       if (!responseRequired) {
         login.said = (login.said + " " + message).trim()
-      } else if (login.held === "") {
-        // A second question, an expired password's or a one-time code's, is
-        // for a text login to ask.
+      } else if (login.given) {
+        // A second question, a one-time code's say, is for a text login to ask.
+        login.said = ""
         login.refuse("Log in on a console (Ctrl+Alt+F2)")
       } else {
+        login.given = true
         login.greetd.respond(login.held)
         login.held = ""
       }
     }
 
-    function onAuthFailure(message) { login.refuse("Wrong password") }
-    function onError(error) { login.refuse("Could not log in") }
+    function onAuthFailure(message) {
+      // The right password, and greetd cannot ask for the new one.
+      const expired = message.includes("NEW_AUTHTOK_REQD")
+      if (expired) login.said = ""
+      login.refuse(expired ? "Your password has expired. Change it on a console (Ctrl+Alt+F2)" : "Wrong password")
+    }
+    // After a refusal it is only that greetd cannot call off what has failed.
+    function onError(error) { if (login.failure === "") login.refuse("Could not log in") }
 
     function onReadyToLaunch() {
       login.held = ""

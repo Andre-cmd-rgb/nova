@@ -74,6 +74,16 @@ ada	wayland-sessions/plasma	1" ]
   [[ $output == *"login screen could not start"*"journalctl -b -t nova-greeter"*"nova login off"* ]]
 }
 
+@test "a cold start off a slow disk, in which all gets on, is waited for" {
+  mv "$SCRATCH/bin/Hyprland" "$SCRATCH/bin/quick"
+  stub Hyprland 'sleep 2; exec quick "$@"'
+  stub quickshell "sleep 2; $lets_in"
+  run timeout 20 "$greeter_session"
+  [ "$status" -eq 0 ]
+  [ ! -e "$SCRATCH/agreety" ]
+  grep -q '^ada' "$NOVA_LOGIN_STATE/greeter/last"
+}
+
 @test "no Hyprland, or one that will not start: a text login" {
   stub Hyprland 'exit 1'
   run timeout 20 "$greeter_session"
@@ -86,12 +96,37 @@ ada	wayland-sessions/plasma	1" ]
   [ -s "$SCRATCH/agreety" ]
 }
 
+@test "nobody to log in, or no desktop to start: a text login at once" {
+  for found in '{"people": [], "desktops": [{}]}' '{"people": [{}], "desktops": []}' ''; do
+    rm -f "$SCRATCH/agreety"
+    stub nova-greeter-list "echo '$found'" "$NOVA_LIB"
+    SECONDS=0
+    run timeout 20 "$greeter_session"
+    [ "$status" -eq 0 ]
+    ((SECONDS < 2))
+    [ -s "$SCRATCH/agreety" ]
+    [ ! -e "$SCRATCH/hyprland" ]
+  done
+}
+
+@test "on a full disk a login goes on, and the choices kept before stay" {
+  echo 'bob	wayland-sessions/nova	0' >"$NOVA_LOGIN_STATE/greeter/last"
+  ln -s /dev/full "$NOVA_LOGIN_STATE/greeter/last.new"
+  stub quickshell "$lets_in"
+  run timeout 20 "$greeter_session"
+  [ "$status" -eq 0 ]
+  [ ! -e "$SCRATCH/agreety" ]
+  [ "$(cat "$NOVA_LOGIN_STATE/greeter/last")" = 'bob	wayland-sessions/nova	0' ]
+}
+
 @test "a Hyprland that hangs is ended for the text login" {
   stub Hyprland 'trap "" TERM; echo $$ >"$SCRATCH/pid"; while :; do sleep 0.1; done'
   run timeout 20 "$greeter_session"
   [ "$status" -eq 0 ]
   [ -s "$SCRATCH/agreety" ]
   fails running "$(cat "$SCRATCH/pid")"
+  # Nothing of the shell's own over the login prompt.
+  [[ $output != *Killed* ]]
 }
 
 @test "a login screen that stops comes back, and takes a login" {
@@ -102,6 +137,21 @@ $lets_in"
   [ ! -e "$SCRATCH/agreety" ]
   grep -q '^ada' "$NOVA_LOGIN_STATE/greeter/last"
   [ "$(wc -l <"$SCRATCH/hyprland")" -eq 2 ]
+}
+
+@test "the last word of one that is gone is not in the way of the next" {
+  runtime=$XDG_RUNTIME_DIR/nova-greeter
+  mkdir -p "$runtime"
+  mkfifo "$runtime/say"
+  exec {pipe}<>"$runtime/say"
+  # The next one begins while this one ends, and is about to make its pipe.
+  stub quickshell 'rm -r "$NOVA_GREETER" && mkdir "$NOVA_GREETER"'
+  timeout 20 "$greeter_session" --client
+  [ ! -e "$runtime/say" ]
+  read -r -t 1 word <&"$pipe"
+  [ "$word" = up ]
+  read -r -t 1 word <&"$pipe"
+  [ "$word" = failed ]
 }
 
 @test "one that keeps stopping makes room for a text login" {
@@ -158,6 +208,14 @@ while sleep 0.05; do :; done'
   # Not there on every computer, and no error where it is not.
   fails grep -E '^[a-z].*(gnome_keyring|kwallet)' "$pam/nova-greeter"
   grep -qE '^password +required +pam_deny.so$' "$pam/nova-greeter-session"
+}
+
+@test "a setting that Hyprland no longer knows leaves the login screen to start" {
+  run lua - "$REPO_ROOT/data/session/greeter/greeter-hyprland.lua" <<'LUA'
+hl = setmetatable({ on = function(event) print(event) end }, { __index = function() error("refused") end })
+pcall(dofile, arg[1])
+LUA
+  [ "$output" = hyprland.start ]
 }
 
 @test "Hyprland takes the login screen's settings, each of them" {

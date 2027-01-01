@@ -22,9 +22,11 @@ echo "$*" >>"$CALLS"
 STUB
   cat >"$SCRATCH/bin/getent" <<'STUB'
 #!/bin/sh
-cat "$SCRATCH/passwd"
+[ ! -e "$SCRATCH/silent" ] || [ "$1" != passwd ] || exec sleep 30
+cat "$SCRATCH/$1"
 STUB
   chmod +x "$SCRATCH"/bin/*
+  printf '%s\n' 'root:!*:20000::::::' 'ada:$y$j9T$x:20000:0:99999:7:::' 'bob::20000:0:99999:7:::' >"$SCRATCH/shadow"
   printf '%s\n' 'root:x:0:0::/root:/bin/bash' 'greeter:x:963:963::/:/bin/bash' \
     'ada:x:1000:1000:Ada Lovelace,Room 1,,:/home/ada:/usr/bin/fish' 'bob:x:1001:1001::/home/bob:/bin/bash' \
     'mail:x:1002:1002::/home/mail:/usr/bin/nologin' 'nobody:x:65534:65534::/:/usr/bin/nologin' >"$SCRATCH/passwd"
@@ -166,6 +168,71 @@ links() { find "$etc" -type l -printf '%P -> %l\n' | sort; }
   [ "$(cat "$etc/display-manager.service")" = '[Service]' ]
 }
 
+# The <n>th step of <verb> that changes something never comes: the power went.
+cut_off() { # n verb
+  mkdir -p "$SCRATCH/knife"
+  cat >"$SCRATCH/knife/ln" <<'STUB'
+#!/bin/bash
+echo >>"$SCRATCH/steps"
+if (($(wc -l <"$SCRATCH/steps") == CUT)); then kill -KILL $PPID; exit 1; fi
+exec /usr/bin/"${0##*/}" "$@"
+STUB
+  chmod +x "$SCRATCH/knife/ln"
+  local name
+  for name in mv rm install find; do cp "$SCRATCH/knife/ln" "$SCRATCH/knife/$name"; done
+  rm -f "$SCRATCH/steps"
+  CUT=$1 PATH=$SCRATCH/knife:$PATH login "$2" >/dev/null 2>&1 || true
+}
+
+# A link that starts a login screen, and the unit it names is there.
+some_login() {
+  local link
+  for link in "$etc/display-manager.service" "$etc/multi-user.target.wants/ly@tty2.service"; do
+    [[ ! -L $link || ! -f $NOVA_ROOT$(readlink "$link") ]] || return 0
+  done
+  return 1
+}
+
+@test "cut off at any step, there is still a login screen, and off still gives back what there was" {
+  other plasmalogin display-manager.service graphical.target.wants/plasmalogin.service
+  printf '[Service]\nExecStart=/usr/bin/ly-dm\n' >"$lib/ly@.service"
+  ln -s /usr/lib/systemd/system/multi-user.target "$etc/default.target"
+  for kind in plasmalogin ly; do
+    if [[ $kind == ly ]]; then
+      rm -r "$etc/display-manager.service" "$etc/graphical.target.wants"
+      mkdir -p "$etc/multi-user.target.wants"
+      ln -s /usr/lib/systemd/system/ly@.service "$etc/multi-user.target.wants/ly@tty2.service"
+    fi
+    before=$(links)
+    for ((n = 1; n <= 14; n++)); do
+      echo "$kind, step $n of on"
+      cut_off "$n" on
+      some_login
+      login off >/dev/null
+      [ "$(links)" = "$before" ]
+      # Seen through by another on, it is as if nothing had been.
+      cut_off "$n" on
+      login on >/dev/null
+      [ "$(links)" = "default.target -> /usr/lib/systemd/system/graphical.target
+display-manager.service -> /usr/lib/systemd/system/nova-login.service" ]
+      echo "$kind, step $n of off"
+      cut_off "$n" off
+      some_login
+      login off >/dev/null
+      [ "$(links)" = "$before" ]
+    done
+  done
+}
+
+@test "greetd, which came with Nova, is not taken for the login screen there was" {
+  other ly display-manager.service
+  login on
+  rm "$lib/ly.service"
+  other greetd
+  run login off
+  [ "$output" = "off (the text login)" ]
+}
+
 # A person who logged in on Nova's login screen may turn it off, and remove Nova,
 # before they log out: the login screen they come back to is the other one.
 @test "off in a session of Nova's login screen leaves it a unit that makes room for the other one" {
@@ -191,16 +258,49 @@ links() { find "$etc" -type l -printf '%P -> %l\n' | sort; }
 bob:1001:bob" ]
 }
 
+@test "accounts from elsewhere: systemd-homed's count, and where nobody answers there are this computer's own" {
+  echo 'ivy:x:60201:60201:Ivy:/home/ivy:/bin/bash' >>"$SCRATCH/passwd"
+  run login people
+  [[ $output == *"ivy:60201:Ivy" ]]
+  login prepare
+  mkdir -p "$NOVA_ROOT/etc"
+  head -n 4 "$SCRATCH/passwd" >"$NOVA_ROOT/etc/passwd"
+  touch "$SCRATCH/silent"
+  SECONDS=0
+  run login people
+  ((SECONDS < 5))
+  [ "$output" = "ada:1000:Ada Lovelace
+bob:1001:bob" ]
+  # Who did not answer is not gone.
+  login prepare
+  [ -d "$kept/people/ivy" ]
+}
+
 @test "each person has a folder for their look that others cannot read, gone with their account" {
   login prepare
   [ "$(stat -c %a "$kept/people/ada")" = 2750 ]
   [ "$(stat -c %a "$kept/greeter")" = 700 ]
+  # Who logs in with Return alone is the login screen's to know, and no one else's.
+  [ "$(cat "$kept/blank")" = bob ]
+  [ "$(stat -c %a "$kept/blank")" = 640 ]
   touch "$kept/people/ada/colors.toml" "$kept/people/bob/colors.toml"
   sed -i /^bob:/d "$SCRATCH/passwd"
   login prepare
   [ -e "$kept/people/ada/colors.toml" ]
   [ ! -e "$kept/people/bob" ]
   [ ! -e "$kept/people/mail" ]
+}
+
+@test "on a full disk the list of who has no password stays, and so do the people" {
+  login prepare
+  rmdir "$kept/people/ada"
+  # An empty file is made, and nothing goes into it.
+  printf '#!/bin/bash\n[[ $* != *blank* ]] || { : >"${!#}"; exit 1; }\nexec /usr/bin/install "$@"\n' >"$SCRATCH/bin/install"
+  chmod +x "$SCRATCH/bin/install"
+  login prepare
+  [ "$(cat "$kept/blank")" = bob ]
+  [ -d "$kept/people/ada" ]
+  [ ! -e "$kept/blank.new" ]
 }
 
 @test "the unit is a login screen's, and a broken greetd ends at a text login" {

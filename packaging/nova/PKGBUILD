@@ -130,7 +130,7 @@ sha256sums=(SKIP)
 
 # v2.0.0-beta.1 is 2.0.0beta.1, which pacman sorts before 2.0.0. Commits after
 # a tag add .r<count>.g<commit>, which sorts after it. Before the first tag of
-# Nova 2 it is an alpha.
+# the first release it is an alpha.
 pkgver() {
   cd nova
   local tag count

@@ -54,6 +54,8 @@ ask() { list | jq -r "$1"; }
   mkdir -p "$SCRATCH/local/wayland-sessions"
   entry "$SCRATCH/local/wayland-sessions/plasma.desktop" 'Name=My Plasma' 'Exec=x'
   [ "$(ask '[.desktops[].name] | join(",")')" = "Nova,My Plasma" ]
+  entry "$SCRATCH/local/wayland-sessions/plasma.desktop" 'Name=My Plasma' 'Exec=x' 'Hidden=true'
+  [ "$(ask '[.desktops[].name] | join(",")')" = Nova ]
 }
 
 @test "X11's desktops are there only with startx, told from Wayland's of the same name" {
@@ -81,6 +83,23 @@ ask() { list | jq -r "$1"; }
   [ "$(ask '[.people[].ended] | join(" ")')" = "false false" ]
 }
 
+@test "who has no password is told from who has one" {
+  echo bob >"$NOVA_LOGIN_STATE/blank"
+  [ "$(ask '[.people[].blank] | join(" ")')" = "false true" ]
+}
+
+@test "the layouts a person types on, and nothing there that Hyprland would run" {
+  theirs=$NOVA_LOGIN_STATE/people/ada/keyboard.json
+  echo '{"layout": "us,de", "variant": ",nodeadkeys", "options": "grp:alt_shift_toggle", "more": 1}' >"$theirs"
+  [ "$(ask '.people[] | .keyboard | tojson')" = '{"layout":"us,de","variant":",nodeadkeys","options":"grp:alt_shift_toggle"}
+null' ]
+  for wrong in '{"layout": "de\" }) os.execute(\"id", "variant": "", "options": ""}' '{"layout": "de", "variant": ["x"], "options": ""}' \
+    '{"layout": "", "variant": "", "options": ""}' '{"layout": "de"}' '["de"]' 'de'; do
+    echo "$wrong" >"$theirs"
+    [ "$(ask '[.people[].keyboard] | tojson')" = '[null,null]' ]
+  done
+}
+
 @test "a look is a copy of plain files, never of what a link names" {
   echo 'background = "#000000"' >"$NOVA_LOGIN_STATE/people/ada/colors.toml"
   echo secret >"$SCRATCH/secret"
@@ -93,9 +112,28 @@ ask() { list | jq -r "$1"; }
   [ "$(jq -r '.people[0] | "\(.look) \(.face) \(.backdrop)"' <<<"$looked")" = "$SCRATCH/looks/ada  " ]
 }
 
-@test "who has never used Nova has the theme and the wallpaper it starts with" {
+@test "what a person leaves is no more than a look: nothing huge, no size, no picture that is a program" {
+  theirs=$NOVA_LOGIN_STATE/people/ada
+  head -c 200000 /dev/zero >"$theirs/colors.toml"
+  printf '%s\n' '[lock]' 'text = "#ffffff"' ' [font]' 'base-size = 900' $'\u00a0[spacing]' 'rows = 900' '[menu]' 'border = "#000000"' >"$theirs/shell.toml"
+  echo '<svg xmlns="http://www.w3.org/2000/svg"/>' | tee "$theirs/backdrop.ppm" >"$theirs/face"
+  cp "$theirs/face" "$NOVA_LOGIN_ICONS/bob"
   looked=$(list)
-  [ "$(jq -r '.people[1].backdrop' <<<"$looked")" = "$NOVA_PATH/wallpapers/catppuccin.jpg" ]
+  # As somebody new to Nova, then.
+  cmp "$SCRATCH/looks/ada/colors.toml" "$NOVA_PATH/themes/catppuccin/colors.toml"
+  [ "$(jq -r '.people[0].backdrop' <<<"$looked")" = "$NOVA_PATH/greeter/backdrop.ppm" ]
+  [ "$(jq -r '[.people[].face] | join("")' <<<"$looked")" = "" ]
+  [ "$(cat "$SCRATCH/looks/ada/shell.toml")" = '[lock]
+text = "#ffffff"
+[menu]
+border = "#000000"' ]
+  head -c 2000000 /dev/zero | cat <(echo P6) - >"$theirs/backdrop.ppm"
+  [ "$(ask '.people[0].backdrop')" = "$NOVA_PATH/greeter/backdrop.ppm" ]
+}
+
+@test "who has never used Nova has the theme it starts with, and its wallpaper as the lock shows it" {
+  looked=$(list)
+  [ "$(jq -r '.people[1].backdrop' <<<"$looked")" = "$NOVA_PATH/greeter/backdrop.ppm" ]
   cmp "$SCRATCH/looks/bob/colors.toml" "$NOVA_PATH/themes/catppuccin/colors.toml"
   [ -f "$REPO_ROOT/theme/palettes/catppuccin/colors.toml" ]
 }
@@ -106,6 +144,8 @@ ask() { list | jq -r "$1"; }
   printf '\xff\xd8\xff mine' >"$NOVA_LOGIN_STATE/people/ada/face"
   [ "$(ask '.people[0].face')" = "$SCRATCH/looks/ada/face" ]
   [ "$(ask '.people[1].face')" = "$NOVA_LOGIN_ICONS/bob" ]
+  rm -r "$NOVA_LOGIN_STATE/people/ada/face" "$SCRATCH/looks"
+  [ "$(ask '.people[0].face')" = "$NOVA_LOGIN_ICONS/ada" ]
 }
 
 # One that is drawn from other files would hold up the login screen of all.
@@ -150,6 +190,19 @@ look() {
   ln -s "$SCRATCH/secret" "$SCRATCH/home/.face"
   look
   [ "$(ls -A "$theirs" | xargs)" = 'colors.toml shell.toml' ]
+}
+
+@test "a session leaves the layouts it types on, and another desktop's leaves them as they are" {
+  theirs=$NOVA_LOGIN_STATE/people/$(id -un)
+  mkdir -p "$theirs"
+  stub nova-theme 'echo "$*"'
+  stub hyprctl '[[ "$1 $2" == "-j --batch" ]] || exit 1
+printf "{\"option\": \"input:kb_%s\", \"str\": \"%s\", \"set\": true}\n\n\n" layout us,de variant ,nodeadkeys options caps:escape'
+  look
+  [ "$(cat "$theirs/keyboard.json")" = '{"layout":"us,de","variant":",nodeadkeys","options":"caps:escape"}' ]
+  stub hyprctl 'echo "HYPRLAND_INSTANCE_SIGNATURE not set!"; exit 1'
+  look
+  [ "$(jq -r .layout "$theirs/keyboard.json")" = us,de ]
 }
 
 @test "without Nova's login screen a session leaves nothing" {

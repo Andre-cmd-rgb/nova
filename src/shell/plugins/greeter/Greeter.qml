@@ -36,6 +36,8 @@ Scope {
   property string trouble: ""
   readonly property bool checking: login.checking
   readonly property string failure: login.failure || trouble
+  // An account without a password: Return alone is enough.
+  readonly property bool blank: person !== null && person.blank === true
   // On the way out: the screen goes black, as the desktop will begin.
   property bool leaving: false
 
@@ -53,7 +55,7 @@ Scope {
     person = chosen
     typed = ""
     desktop = desktops.find(known => known.id === chosen.desktop) || desktops[0] || null
-    keyboards.use(chosen.layout)
+    keyboards.pick(chosen.keyboard, chosen.layout)
     login.failure = chosen.ended && desktop ? desktop.name + " stopped as soon as it started" : ""
     trouble = ""
   }
@@ -79,11 +81,13 @@ Scope {
     leaving = verb !== "suspend"
   }
 
-  // The first frame is up: nova-greeter-session stops counting the seconds.
+  // The first frame is up: nova-greeter-session stops counting the seconds, and
+  // the pointer is the view's to hide.
   function drawn() {
     if (told || folder === "") return
     told = true
     say("ready")
+    Quickshell.execDetached(["hyprctl", "eval", "hl.config({ cursor = { invisible = false } })"])
   }
   property bool told: false
 

@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use error::{Error, Result};
+use image::Pixels;
 use palette::{parse_amount, Palette, Rgb};
 use paths::Paths;
 
@@ -76,6 +77,9 @@ Usage: nova-theme <command> [args]
                             draw Nova's row of glass in a palette's colors
                             (3840x2400 by default): a .ppm as it is, any
                             other picture (.jpg, .png) saved by vips
+  backdrop <colors.toml> <out.ppm>
+                            draw that wallpaper as the lock and the login screen
+                            show it: small, and blurred
 ";
 
 fn main() -> ExitCode {
@@ -114,6 +118,7 @@ fn run(args: &[&str]) -> Result<()> {
         }
         ["color", rest @ ..] => color(rest),
         ["wallpaper", rest @ ..] => wallpaper(rest),
+        ["backdrop", colors, out] => backdrop(colors, out),
         _ => on_paths(&Paths::from_env()?, args),
     }
 }
@@ -211,10 +216,26 @@ fn wallpaper(args: &[&str]) -> Result<()> {
             "wallpaper takes a colors.toml, a file to draw and a size up to 16384x16384",
         ));
     };
-    let look = wallpaper::Look::from_palette(&Palette::load(Path::new(colors))?)
-        .map_err(|e| Error::new(format!("{colors}: {e}")))?;
+    let look = look(colors)?;
     let pixels = wallpaper::render(&look, size);
     wallpaper::save(Path::new(out), size, &pixels, &look)
+}
+
+fn backdrop(colors: &str, out: &str) -> Result<()> {
+    let (width, height) = (384, 240);
+    let drawn = wallpaper::render(&look(colors)?, (width, height));
+    let (drawn, _) = drawn.as_chunks::<3>();
+    let pixels = Pixels {
+        width: width as usize,
+        height: height as usize,
+        rgb: drawn.iter().map(|p| Rgb(p[0], p[1], p[2])).collect(),
+    };
+    backdrop::save(Path::new(out), "P6\n", &backdrop::blur(&pixels))
+}
+
+fn look(colors: &str) -> Result<wallpaper::Look> {
+    wallpaper::Look::from_palette(&Palette::load(Path::new(colors))?)
+        .map_err(|e| Error::new(format!("{colors}: {e}")))
 }
 
 fn print_lines<T: std::fmt::Display>(lines: impl IntoIterator<Item = T>) -> Result<()> {

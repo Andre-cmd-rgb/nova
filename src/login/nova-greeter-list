@@ -1,13 +1,17 @@
 #!/bin/bash
 
 # What the login screen shows, as JSON:
-#   {"people": [{"id", "name", "look", "backdrop", "face", "desktop", "layout", "ended"}],
+#   {"people": [{"id", "name", "look", "backdrop", "face", "keyboard", "desktop", "layout", "ended", "blank"}],
 #    "desktops": [{"id", "name", "environment"}],
 #    "last": "<the id of who logged in last>"}
-# `desktop` and `layout` are what the person chose last, and `ended` whether that
-# desktop stopped as soon as it had started. `look` is a folder below <looks>,
+# `keyboard` is the {"layout", "variant", "options"} the person types on, null for
+# the computer's. `desktop` and `layout` are what they chose last, `ended` whether that
+# desktop stopped as soon as it had started, and `blank` whether they have no
+# password (nova-login prepare). `look` is a folder below <looks>,
 # copied there from what the person's own session left for the login screen
 # (src/login/theme.d/greeter): a copy is whole, a plain file, and cannot change.
+# What is there is the person's to write, so it may be anything: no more of it is
+# taken than a look needs, and no picture but of the kinds named here.
 # Who has never used Nova has the theme it starts with, and its wallpaper.
 #
 #   nova-greeter-list <looks>
@@ -32,8 +36,10 @@ desktops() {
   ((${#files[@]})) || return 0
   awk '
     function done() {
-      if (id != "" && name != "" && starts && !hidden && !(id in seen)) {
-        seen[id] = 1
+      # The first file of a name counts, also where it hides the others.
+      if (id == "" || id in seen) return
+      seen[id] = 1
+      if (name != "" && starts && !hidden) {
         print id "\037" name "\037" names "\037" try
       }
     }
@@ -69,27 +75,45 @@ pixels() { # file
   [[ -s $1 && -r $1 && $(head -c 4 -- "$1" | od -An -tx1 | tr -d ' \n') =~ ^(5036|89504e47|ffd8ff|47494638|52494646|424d) ]]
 }
 
-# "person", their account, name, look, its background, their picture, and whether
-# their desktop ended.
+# <file> of <from>, in <to>, where it is a file and no longer than <most> bytes.
+copy() { # file most
+  [[ -f $from/$1 && ! -L $from/$1 ]] || return 0
+  timeout 2 head -c "$(($2 + 1))" -- "$from/$1" >"$to/$1" || { rm -f -- "$to/$1"; return 0; }
+  (($(stat -c %s -- "$to/$1") <= $2)) || rm -f -- "$to/$1"
+}
+
+# The colours of a shell.toml: a size there could leave the password no room.
+colours() {
+  LC_ALL=C awk '{ gsub(/[^ -~]|^[[:space:]]+/, "") }
+    /^\[/ { ours = /^\[(borders|popups|notifications|polkit|lock|menu|tooltip)\]/ } ours' "$1" >"$1.new" && mv -- "$1.new" "$1"
+}
+
+# "person", their account, name, look, its background, their picture, whether
+# their desktop ended, whether they have no password, and their keyboard.
 people() {
-  local id name from to file backdrop face ended
+  local id name from to file backdrop face ended open blank keyboard
+  open=$'\n'$(cat -- "$state/blank" 2>/dev/null)$'\n'
   while IFS=: read -r id _ name; do
-    from=$state/people/$id to=$looks/$id backdrop='' face='' ended=''
+    from=$state/people/$id to=$looks/$id backdrop='' face='' ended='' blank='' keyboard=''
     mkdir -p -- "$to"
-    for file in colors.toml shell.toml clock.json backdrop.ppm face; do
-      [[ -f $from/$file && ! -L $from/$file ]] || continue
-      timeout 2 head -c 20M -- "$from/$file" >"$to/$file" || rm -f -- "$to/$file"
-    done
+    for file in colors.toml shell.toml clock.json keyboard.json; do copy "$file" 65536; done
+    [[ ! -f $to/shell.toml ]] || colours "$to/shell.toml"
+    copy backdrop.ppm 1000000
+    copy face 20000000
     if [[ ! -s $to/colors.toml ]]; then
       cp -- "$share/themes/$first/colors.toml" "$to/colors.toml"
-      backdrop=$share/wallpapers/$first.jpg
+      backdrop=$share/greeter/backdrop.ppm
     fi
     ! pixels "$to/backdrop.ppm" || backdrop=$to/backdrop.ppm
     for file in "$to/face" "${NOVA_LOGIN_ICONS:-/var/lib/AccountsService/icons}/$id"; do
       if pixels "$file"; then face=$file; break; fi
     done
     [[ -z $(find "$from/started" -newermt '-6 seconds' 2>/dev/null) ]] || ended=1
-    printf 'person\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$to" "$backdrop" "$face" "$ended"
+    [[ $open != *$'\n'"$id"$'\n'* ]] || blank=1
+    # Hyprland runs them as Lua (Layouts.qml): nothing but xkb's names.
+    [[ ! -f $to/keyboard.json ]] || keyboard=$(jq -c '{layout, variant, options}
+      | select(all(.[]; type == "string" and length < 200 and (test("[^A-Za-z0-9_,:()+-]") | not)) and .layout != "")' "$to/keyboard.json" 2>/dev/null)
+    printf 'person\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$to" "$backdrop" "$face" "$ended" "$blank" "$keyboard"
   done < <(nova-login people)
 }
 
@@ -107,7 +131,8 @@ chosen() { [[ ! -f $state/greeter/last ]] || sed 's/^/last\t/' "$state/greeter/l
   {
     people: [$lines | rows("person")[] | .[1] as $id
       | ([$last[] | select(.[1] == $id)] | last) as $chose
-      | { id: $id, name: .[2], look: .[3], backdrop: .[4], face: .[5], ended: (.[6] == "1"),
+      | { id: $id, name: .[2], look: .[3], backdrop: .[4], face: .[5], ended: (.[6] == "1"), blank: (.[7] == "1"),
+          keyboard: (.[8] | fromjson? // null),
           desktop: ($chose[2] // ""), layout: ($chose[3] // "0" | tonumber? // 0) }],
     desktops: [$desktops[] | (.[3] | split(";") | map(select(. != "")) | join(":")) as $current
       | { id: .[1], name: (.[2] | short),

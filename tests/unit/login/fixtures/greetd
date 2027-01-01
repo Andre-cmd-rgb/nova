@@ -1,6 +1,8 @@
 #!/usr/bin/python3
-"""A stand-in for greetd: its socket, and one account, ada, with the password
-"zebra7". Like PAM it takes a moment to refuse a wrong one.
+"""A stand-in for greetd: its socket, and the accounts ada, with the password
+"zebra7", max, whose "zebra7" has expired, and kid, who has none. Like PAM it
+takes a moment to refuse a wrong one, and like greetd it cannot cancel a login
+that has failed.
 
     greetd <socket> <log>
 
@@ -34,22 +36,29 @@ def say(connection, **answer):
 
 while True:
     connection, _ = server.accept()
-    user, asked = "", False
+    user, asked, failed = "", False, False
     while (request := read(connection)) is not None:
         print(json.dumps(request), file=log)
         kind = request["type"]
         if kind == "create_session":
-            user, asked = request["username"], True
+            user, asked, failed = request["username"], True, False
             say(connection, type="auth_message", auth_message_type="secret", auth_message="Password: ")
         elif kind == "post_auth_message_response" and asked:
             asked = False
-            if user == "ada" and request.get("response") == "zebra7":
+            if (user, request.get("response")) in (("ada", "zebra7"), ("kid", "")):
                 say(connection, type="success")
+                continue
+            failed = True
+            if user == "max" and request.get("response") == "zebra7":
+                say(connection, type="error", error_type="auth_error", description="pam_acct_mgmt: NEW_AUTHTOK_REQD")
             else:
                 time.sleep(0.6)
                 say(connection, type="error", error_type="auth_error", description="pam_authenticate: AUTH_ERR")
         elif kind == "start_session" and not asked:
             say(connection, type="success")
+        elif kind == "cancel_session" and failed:
+            failed = False
+            say(connection, type="error", error_type="error", description="i/o error: Broken pipe (os error 32)")
         elif kind == "cancel_session":
             say(connection, type="success")
         else:

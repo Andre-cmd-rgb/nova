@@ -6,8 +6,9 @@
 # greetd (src/login/nova-login.service) runs this on the first console as the
 # user `greeter`. It starts Hyprland, whose start hook runs this again with
 # --client for Quickshell and src/shell/greeter.qml, and is told through a pipe
-# how that goes. A login screen that shows nothing within ten seconds, or keeps
-# ending, makes room for a text login: nobody is locked out by a broken one.
+# how that goes. A login screen that shows nothing within ten seconds (ten more
+# once Hyprland is up), or keeps ending, makes room for a text login: nobody is
+# locked out by a broken one.
 
 set -euo pipefail
 
@@ -32,8 +33,8 @@ text_login() { # what happened
   exec agreety --cmd '"$SHELL" -l'
 }
 
-# The next word from the pipe: "pid <n>" and "ended" of Hyprland, "ready" once
-# the login screen shows, "launched" or "failed" as it ends. "late" after
+# The next word from the pipe: "pid <n>", "up" and "ended" of Hyprland, "ready"
+# once the login screen shows, "launched" or "failed" as it ends. "late" after
 # <seconds>.
 hear() { # [seconds]
   read -r ${1:+-t "$1"} -u 3 word || word=late
@@ -42,20 +43,22 @@ hear() { # [seconds]
 # Shows the login screen once. <outcome>: launched, shown (it was up, and is
 # gone), or nothing.
 show() { # the second to give up at
-  local word=''
+  local word='' last=$1
   outcome=''
   while read -r -t 0.01 -u 3; do :; done
   {
     HYPRLAND_NO_SD_VARS=1 systemd-cat -t nova-greeter \
       Hyprland --config "$share/greeter/hyprland.lua" </dev/null 3>&- &
     echo "pid $!" >&3
-    wait $! || true
+    wait $! 2>/dev/null || true
     echo ended >&3
   } &
   while [[ $word != ended ]]; do
-    if [[ -n $outcome ]]; then hear; else hear "$((SECONDS < $1 ? $1 - SECONDS : 0)).01"; fi
+    if [[ -n $outcome ]]; then hear; else hear "$((SECONDS < last ? last - SECONDS : 0)).01"; fi
     case $word in
       pid\ *) hyprland=${word#pid } ;;
+      # A cold start off a slow disk takes its time, and is not broken.
+      up) last=$((SECONDS + patience)) ;;
       ready) outcome=shown ;;
       launched | failed | late)
         [[ $word != launched ]] || outcome=launched
@@ -76,11 +79,9 @@ remember() {
   local person
   [[ -s $runtime/choice ]] || return 0
   IFS=$'\t' read -r person _ <"$runtime/choice" || true
-  {
-    [[ ! -f $home/last ]] || awk -F'\t' -v person="$person" '$1 != person' "$home/last"
-    cat -- "$runtime/choice"
-  } >"$home/last.new"
-  mv -f -- "$home/last.new" "$home/last"
+  # On a full disk the old file stays.
+  { { [[ ! -f $home/last ]] || awk -F'\t' -v person="$person" '$1 != person' "$home/last"; } &&
+    cat -- "$runtime/choice"; } >"$home/last.new" && mv -f -- "$home/last.new" "$home/last"
 }
 
 server() {
@@ -100,6 +101,7 @@ server() {
   export HOME="$home"
   deadline=$((SECONDS + patience))
   timeout 5 "$library/nova-greeter-list" "$runtime/looks" >"$runtime/greeter.json" || true
+  jq -e '.people != [] and .desktops != []' "$runtime/greeter.json" >/dev/null 2>&1 || text_login "found nobody to log in, or no desktop"
 
   while true; do
     since=$SECONDS
@@ -125,14 +127,17 @@ server() {
 }
 
 client() {
+  # Opened now: said late, its last word is not for the login screen after it.
+  exec 3>"$runtime/say"
+  echo up >&3
   export NOVA_GREETER=$runtime
   NOVA_THEME_DIR=$runtime/looks/$(jq -r '.last' "$runtime/greeter.json" 2>/dev/null || true)
   export NOVA_THEME_DIR
   # It says "launched" itself, and is then ended: where it ends, it has failed.
   # A crash is this script's to handle, not its reporter's window.
   QT_QPA_PLATFORM=wayland QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
-    quickshell --no-color --no-detailed-logs -p "$share/shell/greeter.qml" || true
-  echo failed >"$runtime/say"
+    quickshell --no-color --no-detailed-logs -p "$share/shell/greeter.qml" 3>&- || true
+  echo failed >&3
 }
 
 case ${1:-} in

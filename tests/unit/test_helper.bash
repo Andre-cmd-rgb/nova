@@ -49,6 +49,7 @@ install_tree() { # root
   mkdir -p "$target/release"
   for name in $(grep -ohE 'target\)/release/[A-Za-z0-9_.-]+' "$REPO_ROOT"/Makefile "$REPO_ROOT"/*/install.mk "$REPO_ROOT"/*/*/install.mk | sed 's|.*/||' | sort -u); do
     printf '#!/bin/sh\n' >"$target/release/$name"
+    chmod +x "$target/release/$name"
   done
   targets=$(make -s -C "$REPO_ROOT" --eval='print-%: ; @echo $($*)' print-INSTALL_TARGETS)
   # shellcheck disable=SC2046 # the targets, a word each
