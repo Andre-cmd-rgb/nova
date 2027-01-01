@@ -262,7 +262,8 @@ def stick(vm):
     close_all(vm)
     vm.press("Files", 3)
     vm.shot("the stick in Files")
-    vm.click(257, vm.find("SCHOOL")[1])  # The sign beside its name.
+    # The sign beside its name.
+    vm.click(139 if vm.ok("command -v dolphin") else 257, vm.find("SCHOOL")[1])
     time.sleep(4)
     vm.shot("the stick ejected")
     vm.check("the stick can be pulled out", "" if not vm.ok("findmnt -rno TARGET | grep SCHOOL") else "it is still mounted")
@@ -291,8 +292,7 @@ def printer(vm):
     vm.click_on("School Printer", timeout=30)
     time.sleep(3)
     vm.shot("the school's printer picked")
-    vm.click_on("Add", beside="Cancel")
-    time.sleep(1)
+    vm.key("enter", 1)
     vm.shot("the school's printer being added", still=False)
     vm.wait("lpstat -a | grep . && ! pgrep -x lpadmin", 60, "the printer to be added")
     time.sleep(3)
@@ -301,8 +301,11 @@ def printer(vm):
     menu(vm, "exercise sheet")
     opened(vm, "Exercise sheet")
     time.sleep(3)
-    vm.key("ctrl+p", 4)
+    vm.key("ctrl+p", 5)
     vm.shot("printing the sheet")
+    if "firefox" in str(windows(vm)):  # It has the PDFs beside KDE.
+        vm.click_on("Save to PDF")
+        time.sleep(1)
     vm.click_on("School_Printer")
     time.sleep(2)
     vm.shot("the school's printer chosen")
@@ -350,9 +353,11 @@ def at_the_projector(vm):
             raise Failed(f"{choice!r} is not on the screen")
         vm.click(at[0] // 2, at[1])
         time.sleep(1)
-    # It goes back by itself 15 s after, unless it is kept.
+    # It goes back by itself 15 s after, unless it is kept: the button after the
+    # one that has the keyboard, as to read the screen takes too long here.
     vm.shot("mirrored", still=False)
-    vm.click_on("Keep", beside="Go back")
+    vm.key("tab", 0.3)
+    vm.key("enter", 1)
     time.sleep(18)
     vm.shot("mirrored and kept")
     vm.shot("the projector mirrored", screen=1)
