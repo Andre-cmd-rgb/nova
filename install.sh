@@ -20,12 +20,16 @@ state=/var/lib/nova/install # what was here before Nova, for `nova remove`
 # --- What is seen ---------------------------------------------------------
 
 looks() {
-  bar='-' accent='' soft='' bold='' bad='' off='' live=''
+  local columns
+  bar='-' wide=28 accent='' soft='' bold='' bad='' off='' live=''
   [[ $(locale charmap 2>/dev/null) != UTF-8 ]] || bar='━'
   # The console's own font has the thin line only.
   [[ $bar != '━' || ${TERM:-} != linux ]] || bar='─'
   [[ -t 1 && ${TERM:-dumb} != dumb ]] || return 0
   live=yes
+  # A line that wraps cannot be drawn over: the bar gives way to the words.
+  read -r _ columns < <({ stty size </dev/tty; } 2>/dev/null) || columns=0
+  ((columns == 0 || columns >= wide + 38)) || wide=$((columns > 38 ? columns - 38 : 0))
   [[ -z ${NO_COLOR:-} ]] || return 0
   accent=$'\e[94m' soft=$'\e[90m' bold=$'\e[1m' bad=$'\e[91m' off=$'\e[0m'
 }
@@ -35,13 +39,13 @@ say() { printf '  %s\n' "$*"; }
 # One line, drawn over itself: how far it is, and what is being done.
 at=''
 progress() { # percent text
-  local full=$(($1 * 28 / 100)) drawn rest step=$1$2
+  local full=$(($1 * wide / 100)) drawn rest step=$1$2
   [[ -n $live ]] || step=${2%%,*}
   [[ $step != "$at" ]] || return 0
   at=$step
   [[ -n $live ]] || { say "$step"; return 0; }
   printf -v drawn '%*s' "$full" ''
-  printf -v rest '%*s' "$((28 - full))" ''
+  printf -v rest '%*s' "$((wide - full))" ''
   printf '\r\e[K  %s%s%s%s%s  %s' "$accent" "${drawn// /$bar}" "$soft" "${rest// /$bar}" "$off" "$2"
 }
 
@@ -176,7 +180,7 @@ main() {
   trap ':' INT
   # All that needs root is one program, so the password is asked for once.
   sudo -p "  Password for $(id -un): " bash -c "$(declare -f); $(declare -p \
-    site key log state bar accent soft bold bad off live files extra screen snapshot); as_root" </dev/null || status=$?
+    site key log state bar wide accent soft bold bad off live files extra screen snapshot); as_root" </dev/null || status=$?
   ((status != 0)) || return 0
   ((status == 3)) || printf '\n  Nothing was changed.\n\n'
   exit 1

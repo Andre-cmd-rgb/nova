@@ -109,11 +109,22 @@ run_install() { run setsid -w bash "$REPO_ROOT/install.sh" "$@" </dev/null; }
 }
 
 @test "the progress line stays one line, and grows from empty to full" {
-  live=yes bar='#' accent='' soft='' off=''
+  live=yes bar='#' wide=28 accent='' soft='' off=''
   [[ $(progress 0 'Downloading, 0 of 9 MB') == $'\r\e[K  ############################  Downloading, 0 of 9 MB' ]]
   accent='<' soft='|' off='>'
   [[ $(progress 50 x) == $'\r\e[K  <##############|##############>  x' ]]
   [[ $(progress 100 x) == $'\r\e[K  <############################|>  x' ]]
+}
+
+@test "in a narrow window the line does not wrap" {
+  live=yes bar='#' wide=10 accent='<' soft='|' off='>'
+  [[ $(progress 50 x) == $'\r\e[K  <#####|#####>  x' ]]
+  command -v script >/dev/null || needs "script"
+  for columns in 30 50 65 66 120; do
+    SHELL=/bin/bash run script -qec "stty cols $columns; TERM=xterm; source <(sed '\$d' '$REPO_ROOT/install.sh'); looks; progress 50 'Installing, 1234 of 1234 packages'" /dev/null
+    line=$(sed $'s/\e\\[[0-9;]*[A-Za-z]//g; s/\r//g' <<<"$output")
+    ((columns < 38 || ${#line} < columns)) || { echo "$columns: ${#line} wide"; false; }
+  done
 }
 
 @test "into a file, each step is a line, once" {
