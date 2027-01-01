@@ -63,7 +63,8 @@ nova() { "$REPO_ROOT/src/cli/nova" "$@"; }
 
 @test "every command of the help is in the repository, and there are fifteen" {
   local name
-  for name in $(cd "$REPO_ROOT" && git ls-files 'src/*/bin/nova-*' 'src/update/nova-*' 'src/doctor/nova-*' | sed 's|.*/||') nova-theme; do
+  # nova-remove comes with the area install.
+  for name in $(cd "$REPO_ROOT" && git ls-files 'src/*/bin/nova-*' 'src/update/nova-*' 'src/doctor/nova-*' | sed 's|.*/||') nova-theme nova-remove; do
     printf '#!/bin/sh\n' >"$NOVA_BIN/$name"
     chmod +x "$NOVA_BIN/$name"
   done

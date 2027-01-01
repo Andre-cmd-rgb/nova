@@ -18,14 +18,14 @@ fi
 
 # One line, drawn over itself.
 bar() { # percent text
-  local width filled done rest text=$2
+  local width filled full rest text=$2
   $live || { echo "$text"; return; }
   width=$(tput cols 2>/dev/null) || width=80
   filled=$(($1 * 24 / 100))
-  printf -v done '%*s' "$filled" ''
+  printf -v full '%*s' "$filled" ''
   printf -v rest '%*s' $((24 - filled)) ''
   ((${#text} <= width - 34)) || text=${text:0:width > 40 ? width - 35 : 5}…
-  printf '\r\e[K  %s%s%s%s%s %3d %%  %s' "$accent" "${done// /━}" "$off$dim" "${rest// /━}" "$off" "$1" "$text"
+  printf '\r\e[K  %s%s%s%s%s %3d %%  %s' "$accent" "${full// /━}" "$off$dim" "${rest// /━}" "$off" "$1" "$text"
 }
 clear_line() { ! $live || printf '\r\e[K'; }
 
@@ -56,7 +56,7 @@ if ((waiting)); then
   done < <(nova-update-run --json-progress)
   clear_line
   trap - INT
-  if [[ $phase == done ]]; then
+  if [[ $phase == "done" ]]; then
     printf '%s%s%s\n' "$bold" "$text" "$off"
   else
     status=1

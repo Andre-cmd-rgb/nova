@@ -22,7 +22,7 @@ sleep "${NOVA_UPDATE_SEEN:-2}"
 if [[ -n $(find "$log" -mmin -10 2>/dev/null) && ! $here/update-told -nt $log ]]; then
   touch "$here/update-told"
   IFS=$'\t' read -r phase text < <(jq -r '[.phase, .text + (if .back == "" then "" else " " + .back end)] | @tsv' "$log")
-  if [[ $phase == done ]]; then
+  if [[ $phase == "done" ]]; then
     nova-notification-send -g 󰚰 -- "Updates installed" "$text"
   else
     nova-notification-send -u critical -g 󰚰 -- "The update did not finish" "$text"

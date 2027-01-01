@@ -181,7 +181,8 @@ expect() { # the line `only` should print
 @test "a full disk, with the old packages to clear where there are any" {
   stub df 'echo "Avail 1B-blocks Mounted"; echo "900000000 100000000000 /"; echo "1500000000 20000000000 /home"'
   expect "disk-/ | The disk is almost full | none"
-  truncate -s 2G "$SCRATCH/cache"
+  mkdir "$SCRATCH/cache"
+  truncate -s 2G "$SCRATCH/cache/old.pkg.tar.zst"
   expect "disk-/ | The disk is almost full | pkexec paccache -rk1"
 }
 

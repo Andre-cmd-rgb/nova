@@ -26,7 +26,7 @@ file() { write_file "$FILES/$1/$2" "${3:-x}"; }
 make_computer() {
   export FILES=$BATS_FILE_TMPDIR/files MADE=$BATS_FILE_TMPDIR/made
   local old=$BATS_FILE_TMPDIR/old name
-  mkdir -p "$MADE"/{root,db,cache,repos/cachyos,repos/nova,bin}
+  mkdir -p "$MADE"/{root,db,cache,gnupg,hooks,repos/cachyos,repos/nova,bin}
   file painter usr/share/applications/painter.desktop $'[Desktop Entry]\nName=Painter\n'
   file daemon usr/share/applications/daemon.desktop $'[Desktop Entry]\nName=Daemon\nNoDisplay=true\n'
   file settled etc/settled.conf $'colour=blue\n'

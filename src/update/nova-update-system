@@ -235,10 +235,10 @@ elif ((flatpaks)); then
   text="$(count "$flatpaks" Flatpak) updated"
 fi
 if ((${#broken[@]})); then
-  finish done "$text, but this step failed: ${broken[0]}." "journalctl -u nova-update says why."
+  finish "done" "$text, but this step failed: ${broken[0]}." "journalctl -u nova-update says why."
 elif nova-system-restart-needed >/dev/null 2>&1; then
   restart=true
-  finish done "$text. Restart to finish."
+  finish "done" "$text. Restart to finish."
 else
-  finish done "$text."
+  finish "done" "$text."
 fi
