@@ -38,7 +38,8 @@ StoreData {
 
   following: window.visible
 
-  // Where the page under an app's was, for Back.
+  // Where the page under an app's was, for Back. An app opened before the list
+  // was read had none under it.
   property var scrolled: null
 
   // Through none, so that another app's page is made anew. The page keeps
@@ -56,8 +57,8 @@ StoreData {
     Qt.callLater(() => {
       var page = content.item
       if (!page) return
-      if (scrolled && scrolled.index !== undefined) page.currentIndex = scrolled.index
-      if (scrolled) page.contentY = scrolled.y
+      if (scrolled?.index !== undefined) page.currentIndex = scrolled.index
+      if (scrolled?.y !== undefined) page.contentY = scrolled.y
       if (page.currentItem) page.currentItem.forceActiveFocus()
       else page.forceActiveFocus()
     })

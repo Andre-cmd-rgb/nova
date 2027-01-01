@@ -5,6 +5,7 @@
 // stub: bin/nova-apps-autoupdate apps
 // stub: bin/nova-apps-job apps
 // stub: bin/nova-apps-shots apps
+// stub: bin/nova-apps-facts apps
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -13,7 +14,8 @@ import "plugins/store" as Store
 
 // With its window shut, the App Center asks nothing because a job ended: at
 // login, and when nova-apps-job is used by hand. Opening it asks once, and
-// what had failed before is not news.
+// what had failed before is not news. An app's page can be asked for before the
+// list of apps is read, by a link or a file of Flathub's.
 ShellRoot {
   Loader {
     id: loader
@@ -51,6 +53,14 @@ ShellRoot {
       scene.check(loader.item.statusOf(loader.item.catalog.byId.foot).error === "", "an old failure is not news")
       scene.sh(job)
     }],
-    ["a new one is, and asks again", () => times() === 2 && loader.item.statusOf(loader.item.catalog.byId.foot).error !== "", null]
+    ["a new one is, and asks again", () => times() === 2 && loader.item.statusOf(loader.item.catalog.byId.foot).error !== "", () => { loader.active = false }],
+
+    ["", () => !loader.item, () => { loader.active = true }],
+    ["", () => loader.item, () => {
+      loader.item.open('{"app":"foot"}')
+      scene.check(!loader.item.catalog, "an app is asked for before the list is read")
+    }],
+    ["its page opens", () => loader.item.shownId === "foot" && scene.button("Discover"), () => scene.press("Discover")],
+    ["Back leads to the front page, which has the keys", () => scene.all(item => item.spotlight !== undefined && item.activeFocus).length === 1, null]
   ])
 }
