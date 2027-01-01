@@ -30,24 +30,23 @@ function readMenuFile(text) {
   return entries
 }
 
-// What a page of Settings is for, as its when: names it, asked as a guard.
+// What a page of Settings is for, asked as a guard: by its when:, or by its id,
+// as Dictation is a package of its own.
 const HAS = {
   wifi: "grep -qsx wlan /sys/class/rfkill/*/type",
   bluetooth: "grep -qsx bluetooth /sys/class/rfkill/*/type",
-  battery: "nova-hw-battery"
+  battery: "nova-hw-battery",
+  dictation: "command -v nova-dictation"
 }
 
-// The entries <shipped> with Settings' pages as Settings lists them
-// (pages.json: id, label, icon, words, and when, "battery" or "!battery"),
-// where it does.
+// The entries <shipped> and one for each of Settings' pages, which Settings
+// lists in pages.json: id, label, icon, words, and when, "battery" or
+// "!battery".
 function withPages(shipped, text) {
-  const pages = parsed(text)
-  if (!Array.isArray(pages)) return shipped
-  const entries = new Map(Array.from(shipped).filter(([id]) => !id.startsWith("settings.")))
-  for (const page of pages) {
-    if (!page || !page.id) continue
+  const entries = new Map(shipped)
+  for (const page of parsed(text) || []) {
     const not = String(page.when || "").startsWith("!")
-    const test = HAS[not ? page.when.slice(1) : page.when]
+    const test = HAS[not ? page.when.slice(1) : page.when || page.id]
     entries.set("settings." + page.id, {
       icon: page.icon, label: page.label, aliases: page.words, action: "nova-settings " + page.id,
       when: test ? (not ? "! " : "") + test : ""
@@ -368,7 +367,7 @@ function fileRows(found, query, home) {
 var ROLES = ["key", "kind", "glyph", "appIcon", "label", "line", "section", "mark"]
 
 function listRow(item, answers, line, section) {
-  const mark = item.mark || (item.kind === "menu" ? "more" : item.checked || (item.fact && !item.when) ? answers.checked.get(item.id) ? "on" : "off" : "")
+  const mark = item.mark || (item.kind === "menu" ? "more" : item.checked || item.fact ? answers.checked.get(item.id) ? "on" : "off" : "")
   return {
     key: item.id, kind: item.kind, glyph: item.icon, appIcon: item.appIcon || "", label: item.label,
     line: line, section: section, mark: mark, item: item
@@ -431,7 +430,7 @@ function knownAnswers(catalog, facts, kept) {
   const known = noAnswers()
   for (const item of catalog.items.values()) {
     const fact = facts[item.fact]
-    if (typeof fact === "boolean") known[item.when ? "when" : "checked"].set(item.id, fact)
+    if (typeof fact === "boolean") known.checked.set(item.id, fact)
     else if (item.once && kept.has(item.when)) known.when.set(item.id, kept.get(item.when))
   }
   return known

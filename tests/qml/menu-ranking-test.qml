@@ -3,8 +3,8 @@ import Quickshell
 import Quickshell.Io
 import "plugins/menu/MenuModel.js" as MenuModel
 
-// What the menu's search finds, and in what order: Nova's own menu.jsonc with
-// the apps of an ordinary computer. The first row is what Return takes, so
+// What the menu's search finds, and in what order: Nova's own menu.jsonc and
+// Settings' own pages, with the apps of an ordinary computer. The first row is what Return takes, so
 // most of these say which that is.
 ShellRoot {
   id: test
@@ -14,6 +14,12 @@ ShellRoot {
   FileView {
     id: shipped
     path: Quickshell.env("TEST_PLUGINS") + "/../../default/menu.jsonc"
+    blockLoading: true
+  }
+
+  FileView {
+    id: pages
+    path: Quickshell.env("TEST_PLUGINS") + "/settings/pages.json"
     blockLoading: true
   }
 
@@ -50,7 +56,7 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
-    catalog = MenuModel.catalogOf(MenuModel.readMenuFile(shipped.text()), new Map(),
+    catalog = MenuModel.catalogOf(MenuModel.withPages(MenuModel.readMenuFile(shipped.text()), pages.text()), new Map(),
       MenuModel.appItems(apps).concat(MenuModel.modeItems(["power-saver", "balanced", "performance"], "balanced", mode => ({ "power-saver": "Power Saver", balanced: "Balanced", performance: "Performance" })[mode], () => "P")))
 
     const firsts = {
@@ -60,7 +66,7 @@ ShellRoot {
       "app center": "apps.nova-app-store", store: "apps.nova-app-store", terminal: "apps.foot",
       wifi: "settings.wifi", "wi-fi": "settings.wifi", "wi fi": "settings.wifi", network: "settings.wifi", bluetooth: "settings.bluetooth", display: "settings.displays",
       volume: "settings.sound", audio: "settings.sound", "dark mode": "settings.appearance", update: "settings.updates", "time zone": "settings.date-time",
-      screenshot: "capture.screenshot", emoji: "capture.emoji", clipboard: "capture.clipboard", lock: "system.lock", sleep: "system.suspend",
+      screenshot: "capture.screenshot", record: "capture.screenrecord", "stop recording": "capture.screenrecord", emoji: "capture.emoji", clipboard: "capture.clipboard", lock: "system.lock", sleep: "system.suspend",
       restart: "system.reboot", "shut down": "system.shutdown", "Shut Down…": "system.shutdown", "power off": "system.shutdown", "log out": "system.logout",
       theme: "style.theme", wallpaper: "style.background", "toggle night": "toggle.nightlight", "restart wifi": "system.service.wifi",
       "power saver": "power.power-saver", balanced: "power.balanced", settings: "settings"

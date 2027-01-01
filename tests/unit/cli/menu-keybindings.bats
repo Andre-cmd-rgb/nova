@@ -11,7 +11,9 @@ setup() {
   setup_scratch
   export HOME=$SCRATCH/home XDG_STATE_HOME=$SCRATCH/home/.local/state XDG_RUNTIME_DIR=$SCRATCH/run NOVA_PATH=$SCRATCH/nova CALLS=$SCRATCH/calls
   mkdir -p "$NOVA_PATH/default" "$HOME/.config/nova/hypr" "$SCRATCH/bin" "$XDG_RUNTIME_DIR"
-  ln -s "$REPO_ROOT/data/hypr" "$NOVA_PATH/default/hypr"
+  cp -r "$REPO_ROOT/data/hypr" "$NOVA_PATH/default/hypr"
+  # Dictation's keys come with its own package.
+  cp "$REPO_ROOT/src/dictation/hypr.lua" "$NOVA_PATH/default/hypr/keys/dictation.lua"
   ln -s "$REPO_ROOT/src/cli/shortcuts.lua" "$NOVA_PATH/shortcuts.lua"
   : >"$CALLS"
   stub hyprctl '[[ $1 == binds ]] || echo "$*" >>"$CALLS"'
@@ -47,6 +49,9 @@ pick() { # description
   [ "$(<"$CALLS")" = 'dispatch hl.dsp.exec_cmd("nova-menu-keybindings")' ]
   pick "Make window shorter a lot"
   [[ $(<"$CALLS") == 'dispatch hl.dsp.window.resize({ '*'["y"] = -300'*' })' ]]
+  # One that the shell answers.
+  pick "Dictation (hold to speak, tap for hands-free)"
+  [ "$(<"$CALLS")" = 'dispatch hl.dsp.global("nova:dictation")' ]
   # One of Nova's own functions, which Hyprland has by the same name.
   pick "Close all windows"
   [ "$(<"$CALLS")" = 'dispatch nova.actions.window_close_all' ]

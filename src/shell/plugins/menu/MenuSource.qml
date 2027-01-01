@@ -49,7 +49,10 @@ Item {
   FileView {
     path: Quickshell.env("NOVA_PATH") + "/shell/plugins/settings/pages.json"
     printErrors: false
-    onLoaded: source.pages = text()
+    onLoaded: {
+      source.pages = text()
+      source.askGuards()
+    }
   }
 
   WatchedFile {
@@ -102,13 +105,11 @@ Item {
     const notifications = service("nova.notifications")
     const idle = service("nova.idle")
     const light = service("nova.nightlight")
-    const recorder = service("nova.indicators")
     return {
       doNotDisturb: notifications ? notifications.doNotDisturb === true : null,
       caffeine: idle && idle.switchRead === true ? idle.caffeine === true : null,
       nightLight: light ? light.enabled === true : null,
-      transparentBar: shell && shell.shellJson && shell.shellJson.ready === true ? !!shell.barConfig && shell.barConfig.transparent === true : null,
-      recording: recorder && recorder.wanted === true && recorder.looked === true ? recorder.found === true : null
+      transparentBar: shell && shell.shellJson && shell.shellJson.ready === true ? !!shell.barConfig && shell.barConfig.transparent === true : null
     }
   }
 

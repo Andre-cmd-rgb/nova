@@ -2,8 +2,8 @@
 
 # The default menu: every entry has an icon. Nerd Font glyphs in U+E000-U+F8FF
 # are easy to lose when the file is rewritten, and an empty one only shows as
-# a gap in the menu. A search finds every Settings page, and no route is
-# taken twice.
+# a gap in the menu. Settings' pages are not among them, and no route is taken
+# twice.
 
 load ../test_helper
 
@@ -19,15 +19,9 @@ menu_json() {
   sed -E '/^\s*\/\//d' "$REPO_ROOT/data/defaults/menu.jsonc" | tr '\n' ' ' | sed -E 's/,\s*\}/}/g'
 }
 
-# One entry for each page nova settings opens, in its order, each opening its
-# own page; once Settings lists its pages itself, the menu reads that instead.
-@test "the menu has an entry for every Settings page, which opens it" {
-  [ ! -e "$REPO_ROOT/src/shell/plugins/settings/pages.json" ] || skip "Settings lists its own pages"
-  pages=$(sed -n 's/^PAGES="\(.*\)"$/\1/p' "$REPO_ROOT/src/cli/bin/nova-settings")
-  [ -n "$pages" ]
-  listed=$(menu_json | jq -r 'to_entries[] | select(.key | startswith("settings.")) | "\(.key) \(.value.action)"')
-  expected=$(for page in $pages; do echo "settings.$page nova-settings $page"; done)
-  [ "$listed" = "$expected" ]
+# Settings lists its pages itself (pages.json), and the menu reads them there.
+@test "the menu names no page of Settings" {
+  [ "$(menu_json | jq -r 'keys[] | select(startswith("settings."))')" = "" ]
 }
 
 # A command that went leaves its entry doing nothing, without a word.

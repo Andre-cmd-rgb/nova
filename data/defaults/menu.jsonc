@@ -9,12 +9,15 @@
   //   when     a command; the entry shows only where it succeeds
   //   once     true: `when` is asked once, for what cannot change meanwhile
   //   checked  a command; the entry is a switch, on where it succeeds
-  //   fact     what the shell itself knows, asked before `when` or `checked`:
-  //            caffeine, doNotDisturb, nightLight, recording, transparentBar
+  //   fact     the same, where the shell itself knows it: caffeine,
+  //            doNotDisturb, nightLight, transparentBar
   //   search   false: no search finds it
+  //
+  // A search finds Settings' pages too: settings.sound is the one
+  // `nova settings sound` opens.
 
   "apps": {"icon": "󰀻", "label": "Apps", "aliases": ["app", "applications"]},
-  "capture": {"icon": "", "label": "Capture", "aliases": ["screenrecord"]},
+  "capture": {"icon": "", "label": "Capture"},
   "toggle": {"icon": "󰔡", "label": "Toggle", "aliases": ["toggles", "switches"]},
   "style": {"icon": "", "label": "Style", "aliases": ["look"]},
   "power": {"icon": "󰌪", "label": "Power Mode", "aliases": ["power-mode"]},
@@ -24,11 +27,7 @@
 
   // Capture
   "capture.screenshot": {"icon": "", "label": "Screenshot", "aliases": ["print screen"], "action": "nova-capture-screenshot"},
-  "capture.screenrecord.stop": {"icon": "", "label": "Stop Recording", "fact": "recording", "when": "nova-session-pgrep -f '^gpu-screen-recorder'", "action": "nova-capture-screenrecording --stop-recording"},
-  "capture.screenrecord": {"icon": "", "label": "Screen Recording"},
-  "capture.screenrecord.no-audio": {"icon": "", "label": "Without Sound", "action": "nova-capture-screenrecording"},
-  "capture.screenrecord.desktop-audio": {"icon": "", "label": "With the Computer's Sound", "action": "nova-capture-screenrecording --with-desktop-audio"},
-  "capture.screenrecord.microphone": {"icon": "", "label": "With Sound and Microphone", "action": "nova-capture-screenrecording --with-desktop-audio --with-microphone-audio"},
+  "capture.screenrecord": {"icon": "", "label": "Screen Recording", "aliases": ["record", "stop recording"], "action": "nova-capture-screenrecording"},
   "capture.text": {"icon": "󰴑", "label": "Text", "aliases": ["ocr"], "when": "command -v tesseract", "action": "nova-capture-text"},
   "capture.color": {"icon": "󰃉", "label": "Color", "aliases": ["color picker"], "action": "nova-session-pgrep --signal TERM -x hyprpicker || hyprpicker -a"},
   "capture.emoji": {"icon": "", "label": "Emoji", "aliases": ["emojis", "smileys"], "action": "nova-shell shell toggle nova.emojis"},
@@ -64,28 +63,4 @@
   "system.service.audio": {"icon": "", "label": "Restart Audio", "action": "nova-restart-audio"},
   "system.service.wifi": {"icon": "󱚾", "label": "Restart Wi-Fi", "action": "nova-restart-wifi"},
   "system.service.bluetooth": {"icon": "󰂯", "label": "Restart Bluetooth", "action": "nova-restart-bluetooth"},
-
-  // Settings' pages, which only a search finds, and Settings' own search finds
-  // them by these aliases too. Where Settings lists its pages itself
-  // (plugins/settings/pages.json), that list is used instead.
-  "settings.wifi": {"icon": "󰖩", "label": "Wi-Fi", "aliases": ["wireless", "network", "internet"], "when": "grep -qsx wlan /sys/class/rfkill/*/type", "action": "nova-settings wifi"},
-  "settings.bluetooth": {"icon": "󰂯", "label": "Bluetooth", "aliases": ["pairing"], "when": "grep -qsx bluetooth /sys/class/rfkill/*/type", "action": "nova-settings bluetooth"},
-  "settings.notifications": {"icon": "󰂚", "label": "Notifications", "aliases": ["do not disturb", "dnd", "alerts"], "action": "nova-settings notifications"},
-  "settings.sound": {"icon": "󰕾", "label": "Sound", "aliases": ["audio", "volume", "speakers", "headphones", "microphone"], "action": "nova-settings sound"},
-  "settings.displays": {"icon": "󰍹", "label": "Displays", "aliases": ["monitor", "screen", "resolution", "scale", "hidpi", "night light"], "action": "nova-settings displays"},
-  "settings.keyboard": {"icon": "󰌌", "label": "Keyboard & Mouse", "aliases": ["touchpad", "trackpad", "layout", "input", "scrolling"], "action": "nova-settings keyboard"},
-  "settings.shortcuts": {"icon": "󰧺", "label": "Keyboard Shortcuts", "aliases": ["keys", "keybindings", "hotkeys", "key bindings"], "action": "nova-settings shortcuts"},
-  "settings.dictation": {"icon": "󰍬", "label": "Dictation", "aliases": ["speech", "voice typing", "speech to text"], "action": "nova-settings dictation"},
-  "settings.printers": {"icon": "󰐪", "label": "Printers", "aliases": ["printer", "print", "scanner", "cups", "ink", "toner"], "action": "nova-settings printers"},
-  "settings.battery": {"icon": "󰁹", "label": "Battery", "aliases": ["charge", "charging", "lid", "hibernate", "power button"], "when": "nova-hw-battery", "action": "nova-settings battery"},
-  "settings.performance": {"icon": "󰌪", "label": "Performance", "aliases": ["speed", "power saver", "balanced"], "action": "nova-settings performance"},
-  "settings.appearance": {"icon": "󰸌", "label": "Appearance", "aliases": ["dark mode", "light mode", "accent", "text size", "fonts"], "action": "nova-settings appearance"},
-  "settings.bar": {"icon": "󰍜", "label": "Menu Bar", "aliases": ["widgets"], "action": "nova-settings bar"},
-  "settings.lock": {"icon": "󰌾", "label": "Lock Screen", "aliases": ["password", "idle", "fingerprint"], "action": "nova-settings lock"},
-  "settings.privacy": {"icon": "󰞀", "label": "Privacy", "aliases": ["permissions", "camera", "microphone access", "location", "screen sharing"], "action": "nova-settings privacy"},
-  "settings.apps": {"icon": "󰀻", "label": "Default Apps", "aliases": ["browser", "editor", "terminal"], "action": "nova-settings apps"},
-  "settings.language": {"icon": "󰗊", "label": "Language & Region", "aliases": ["locale", "translation", "formats", "currency", "units", "metric"], "action": "nova-settings language"},
-  "settings.date-time": {"icon": "󰃰", "label": "Date & Time", "aliases": ["time zone", "timezone", "clock", "24-hour", "12-hour", "network time", "ntp"], "action": "nova-settings date-time"},
-  "settings.updates": {"icon": "󰚰", "label": "Software Update", "aliases": ["updates", "upgrade"], "action": "nova-settings updates"},
-  "settings.about": {"icon": "󰋼", "label": "About", "aliases": ["version", "computer", "hostname"], "action": "nova-settings about"},
 }
