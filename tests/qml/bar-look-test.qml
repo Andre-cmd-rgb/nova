@@ -11,6 +11,7 @@ import qs.Ui
 import "lib"
 import "plugins/bar" as Parts
 import "plugins/bar/widgets" as Widgets
+import "plugins/notifications" as Notifications
 import "plugins/panels/clock" as Clock
 
 // The real bar, as full as it gets (ten workspaces, a very long title,
@@ -76,6 +77,7 @@ ShellRoot {
   Component { id: updateBadge; Widgets.SystemUpdate {} }
   Component { id: layoutCode; Widgets.KeyboardLayout {} }
   Component { id: clock; Clock.BarWidget {} }
+  Component { id: bell; Notifications.Bell {} }
 
   // A stand-in for the widgets of the panels: an icon, and words beside it.
   Component {
@@ -105,7 +107,7 @@ ShellRoot {
     widgets: ({
       "nova.workspaces": { component: workspaces }, "nova.active-window": { component: title }, "nova.tray": { component: tray },
       "nova.indicators": { component: indicators }, "nova.clock": { component: clock }, "nova.system-update": { component: updateBadge },
-      "nova.keyboard-layout": { component: layoutCode }, icon: { component: icon }
+      "nova.keyboard-layout": { component: layoutCode }, "nova.notifications": { component: bell }, icon: { component: icon }
     })
     config: ({
       centerAnchor: "nova.clock",
@@ -113,7 +115,7 @@ ShellRoot {
         left: [{ id: "icon", glyph: "\u{F1119}" }, { id: "nova.workspaces" }, { id: "nova.active-window" }],
         center: [{ id: "nova.indicators" }, { id: "nova.clock", format: "dddd HH:mm" }, { id: "nova.keyboard-layout" },
           { id: "icon", glyph: "\u{F0599}", text: "21°" }, { id: "nova.system-update" }],
-        right: [{ id: "nova.tray" }, { id: "icon", glyph: "\u{F00AF}" }, { id: "icon", glyph: "\u{F05A9}" },
+        right: [{ id: "nova.tray" }, { id: "nova.notifications" }, { id: "icon", glyph: "\u{F00AF}" }, { id: "icon", glyph: "\u{F05A9}" },
           { id: "icon", glyph: "\u{F057E}" }, { id: "icon", glyph: "\u{F0079}", text: "87%" }]
       }
     })
@@ -143,6 +145,8 @@ ShellRoot {
     if (!all.some(place => place.id === "nova.indicators#1")) return "the light of a recording that runs is gone"
     const off = middle.x + middle.width / 2 - sections.width / 2
     if (centred && Math.abs(off) > 1) return "the clock is " + off + " px off the middle"
+    const [bell, beside] = ["nova.notifications#1", "icon#3"].map(key => all.find(place => place.id === key))
+    if (bell && beside && bell.width !== beside.width) return "the bell has " + bell.width + " px and the icon beside it " + beside.width
     const shown = bar.copiesOf("nova.tray")[0]
     if (shown.onBar.length * shown.slot > shown.width + 0.5) return "the tray's icons are over its room"
     const pictures = glyphs(shown).filter(glyph => !glyph.missing).map(glyph => glyph.children[0])
@@ -209,7 +213,7 @@ ShellRoot {
     if (light) Commons.Color.loadColors(palette.text())
     Commons.Color.loadShell("[font]\nbase-size = " + text + "\n")
     command.go(["swaymsg", "output HEADLESS-1 resolution " + width + "x400 scale " + scale], () =>
-      waiter.when(() => sections && Math.abs(sections.width - width / scale) <= 1 && Style.font.baseSize === text && bar.slots.length === 13,
+      waiter.when(() => sections && Math.abs(sections.width - width / scale) <= 1 && Style.font.baseSize === text && bar.slots.length === 14,
         "the screen is " + width + " at " + scale, measured))
   }
 
