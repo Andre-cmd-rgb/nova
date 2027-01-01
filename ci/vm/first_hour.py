@@ -129,22 +129,13 @@ def browser(vm):
 
 
 def an_app(vm):
-    """From the App Center, which has nothing to show yet at a new computer."""
+    """From the App Center, which is full of apps at its first opening."""
     menu(vm, "app center", "the app center in the menu")
     opened(vm, "App Center")
     time.sleep(3)
     vm.shot("the app center for the first time")
-    if vm.find("Set up"):
-        vm.click_on("Set up")
-        time.sleep(3)
-        vm.shot("the password to set up the app center")
-        vm.type(PASSWORD + "\n")
-        time.sleep(8)
-        vm.shot("the app center setting up")
-        vm.wait("pacman -Q flatpak archlinux-appstream-data && ! /run/vm/as 'systemctl --user is-active nova-apps-setup.service'", 180, "the App Center to be set up")
-        time.sleep(3)
-    vm.shot("the app center with apps")
-    vm.click_on("Search")
+    vm.check("the App Center needs no setting up", "it asks to be set up" if vm.find("Set up") else "")
+    # Its search has the focus.
     vm.type("vlc")
     time.sleep(2)
     vm.shot("looking for an app")
@@ -183,6 +174,11 @@ def dark(vm):
     close_all(vm)
 
 
+def of_the_desktop(vm):
+    """The wallpaper there is now."""
+    return vm.me("readlink -f ~/.local/state/nova/current/background")
+
+
 def wallpaper(vm):
     vm.click(500, 700, "right")
     time.sleep(1)
@@ -191,12 +187,21 @@ def wallpaper(vm):
     menu(vm, "wallpaper", "wallpaper in the menu")
     time.sleep(1.5)
     vm.shot("the wallpapers")
-    was = vm.me("readlink -f ~/.local/state/nova/current/background")
-    x, y = vm.find("WALLPAPER") or (785, 604)
-    vm.click(x + 196, y + 60)
+    was = of_the_desktop(vm)
+    vm.click(1475, 620)  # the picture beside the one there is now
+    time.sleep(1)
+    vm.shot("another wallpaper chosen")
+    vm.click(960, 550)
     time.sleep(3)
     vm.shot("another wallpaper")
-    vm.check("a click changes the wallpaper", "" if vm.me("readlink -f ~/.local/state/nova/current/background") != was else f"it is still {was}")
+    vm.check("two clicks in the picker change the wallpaper", "" if (now := of_the_desktop(vm)) != was else f"it is still {was}")
+    menu(vm, "appearance")
+    time.sleep(2)
+    x, y = vm.find("WALLPAPER") or (785, 633)
+    vm.click(x + 354, y + 60)
+    time.sleep(3)
+    vm.shot("a wallpaper from settings")
+    vm.check("a click in Settings changes the wallpaper", "" if of_the_desktop(vm) not in (was, now) else f"it is still {now}")
     close_all(vm)
 
 
@@ -212,10 +217,12 @@ def files(vm):
     vm.click_on("Set as Background")
     time.sleep(1.5)
     vm.shot("files asks for the background")
-    vm.click_on("Set wallpaper")
+    # The button, by the card's title: words in a button are not always read.
+    x, y = vm.find("Set as wallpaper") or (894, 544)
+    vm.click(x + 182, y + 108)
     time.sleep(3)
     vm.shot("a picture of one's own in the background")
-    vm.check("a picture can be made the background in Files", "" if "arbour" in (now := vm.me("readlink -f ~/.local/state/nova/current/background")) else f"it is {now}")
+    vm.check("a picture can be made the background in Files", "" if "arbour" in (now := of_the_desktop(vm)) else f"it is {now}")
     menu(vm, "boarding", "a file found in the menu")
     time.sleep(4)
     vm.shot("a pdf opened")
@@ -353,7 +360,9 @@ def update(vm):
     time.sleep(15)
     vm.shot("an update is there")
     vm.check("updates can be looked for", vm.me("nova-update-check --json 2>&1 >/dev/null; jq -r '.error // empty' ~/.local/state/nova/updates.json", timeout=240, check=False))
-    vm.click(*(vm.find("Update now") or (1321, 391)))
+    # The button, by the page's title, whose words are in the list at the side too.
+    x, y = vm.find("Software update") or (845, 290)
+    vm.click(1321, (y if x > 700 else 290) + 62)
     time.sleep(3)
     vm.shot("the update asks")
     vm.type(PASSWORD + "\n")

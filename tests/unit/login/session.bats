@@ -76,6 +76,16 @@ ada	wayland-sessions/plasma	1" ]
   [[ $output == *$'\e]P0102030\e[2J'*$'\e]R'*'could not start'* ]]
 }
 
+@test "the displays are as whoever logged in last set them" {
+  stub nova-greeter-list 'echo "{\"last\": \"bob\", \"people\": [{\"id\": \"ada\", \"displays\": [{\"output\": \"eDP-1\", \"mode\": \"1x1@1\", \"scale\": 2, \"transform\": 0}]},
+    {\"id\": \"bob\", \"displays\": [{\"output\": \"desc:A B 1\", \"mode\": \"2560x1440@60\", \"scale\": 1.25, \"transform\": 1}]}]}"' "$NOVA_LIB"
+  sed -i '2i cp "$XDG_RUNTIME_DIR/nova-greeter/displays" "$SCRATCH/displays"' "$SCRATCH/bin/Hyprland"
+  stub quickshell "$lets_in"
+  run timeout 20 "$greeter_session"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SCRATCH/displays")" = "2560x1440@60	1.25	1	desc:A B 1" ]
+}
+
 @test "it starts no portals: Hyprland's would crash as the login screen ends" {
   stub systemctl 'echo "$*" >>"$SCRATCH/systemctl"'
   stub quickshell "$lets_in"

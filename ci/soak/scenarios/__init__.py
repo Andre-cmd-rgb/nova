@@ -135,20 +135,22 @@ def magenta(desk):
     return painter
 
 
-def panels():
-    """Those of PANELS this Nova has; a widget's only while it is in the bar."""
+def panels(desk):
+    """Those of PANELS this Nova has; a widget's only while it is in the bar, and
+    has something to show: this computer has no Bluetooth and no battery but
+    those that stand in for them."""
     bar, found = read("/usr/share/nova/default/shell.json"), []
     for folder, _, files in os.walk(SHELL + "/plugins"):
         if "manifest.json" in files:
             about = json.loads(read(folder + "/manifest.json"))
             if {"panel", "overlay", "menu"} & set(about["kinds"]) or f'"{about["id"]}"' in bar:
                 found.append(about["id"])
-    return [panel for panel in PANELS if panel[0] in found]
+    return [panel for panel in PANELS if panel[0] in found and (desk.stand_ins or panel[0] not in ("nova.bluetooth", "nova.power"))]
 
 
 def open_each(desk, trial=None):
     """Everything opened once; with a trial, looked at."""
-    for plugin, payload in panels():
+    for plugin, payload in panels(desk):
         opened = desk.ipc("shell", "summon", plugin, payload) == "ok"
         time.sleep(1 if trial else 0.4)
         if trial:
@@ -165,6 +167,11 @@ def in_time(trial, took, what):
     trial.check(slow[1] < 2 and slow[0] < 5, f"the shell took {slow[0]:.1f} and {slow[1]:.1f} s {what}")
 
 
+def press(desk, name):
+    """What Nova's key of that name does (ShellKeys.qml)."""
+    desk.hypr(f"/dispatch hl.dsp.global(\"nova:{name}\")")
+
+
 def close_all(desk):
-    for plugin in sorted({plugin for plugin, _ in panels()}):
+    for plugin in sorted({plugin for plugin, _ in panels(desk)}):
         desk.ipc("shell", "hide", plugin)

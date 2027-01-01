@@ -9,6 +9,10 @@
 //!   asks here (org.nova.Sharing) is that one's. An app that gives up takes
 //!   its card away, and one that was told no three times in half a minute is
 //!   refused without a card for as long: the card takes the keys;
+//! - what an app was let share while it runs. Chromium, and what is built on
+//!   it, shares twice: for the picture in a dialog of its own, then for the
+//!   call. The second is given the same without a second card. xdph would do
+//!   it by the window's class, and might take another window of that app;
 //! - what is shared with whom, in $XDG_RUNTIME_DIR/nova/shares, for the light
 //!   in the bar, whose click ends it (Stop);
 //! - when it is over: the shared window closed, the screen unplugged, xdph
@@ -71,6 +75,14 @@ const FOREVER: Duration = Duration::from_micros(u64::MAX);
 const NOES: u32 = 3;
 const COOL: Duration = Duration::from_secs(30);
 
+/// PersistMode: what was chosen holds while the app runs.
+const WHILE_IT_RUNS: u64 = 1;
+/// And how long after it ended a share may go on without a card. An app that
+/// comes later than this is not going on with it.
+const SOON: Duration = Duration::from_secs(30);
+/// Who gave the data by which a share is known again.
+const ISSUER: &str = "nova";
+
 const SIGTERM: c_int = 15;
 extern "C" {
     fn kill(pid: c_int, signal: c_int) -> c_int;
@@ -102,9 +114,12 @@ struct Share {
     entry: String,
     /// Who asked: the desktop portal, whose leaving ends it.
     caller: String,
-    /// "screen:<name>", "region:<name of its screen>", "window:<address>"
-    /// ("window:" alone for one that cannot be told), or "" for not known.
+    /// "screen:<name>", "region:<name of its screen>@<x>,<y>,<w>,<h>",
+    /// "window:<address>" ("window:" alone for one that cannot be told), or ""
+    /// for not known.
     what: String,
+    /// The app asked to share the same again while it runs.
+    goes_on: bool,
     /// Its streams in PipeWire; none until it has started.
     nodes: Vec<u64>,
     _session: Option<Slot>,
@@ -132,6 +147,9 @@ struct Front {
     asks: VecDeque<Ask>,
     shares: BTreeMap<String, Share>,
     callers: HashMap<String, Slot>,
+    /// What an app that goes on with it shared in a session, and when it ended
+    /// that.
+    over: HashMap<String, (String, Instant)>,
     /// How often each app was told no, and when last.
     noes: HashMap<String, (u32, Instant)>,
     count: u64,
@@ -225,6 +243,29 @@ fn restored(results: &Value, windows: &dyn Fn(&str) -> Vec<String>) -> String {
     said("output").map_or_else(String::new, |output| format!("screen:{output}"))
 }
 
+/// The answer to Start with the data by which <session> is known again. The
+/// desktop portal keeps it, and gives the app a token for it.
+fn known_again(mut results: Vec<Value>, session: &str) -> Vec<Value> {
+    if let Some(Value::Dict(_, _, entries)) = results.get_mut(1) {
+        let data = Value::Struct(vec![
+            Value::str(ISSUER),
+            Value::Uint32(1),
+            Value::variant(Value::str(session)),
+        ]);
+        let mut add = |key: &str, value| entries.push((Value::str(key), Value::variant(value)));
+        add("restore_data", data);
+        add("persist_mode", Value::Uint32(WHILE_IT_RUNS as u32));
+    }
+    results
+}
+
+/// The session an app goes on with, in its SelectSources.
+fn goes_on_with(args: &[Value]) -> Option<&str> {
+    let data = args.get(3)?.get("restore_data")?.as_list()?;
+    let ours = data.first()?.as_str() == Some(ISSUER);
+    data.get(2)?.as_str().filter(|_| ours)
+}
+
 /// The addresses of a class's windows, in Hyprland's j/clients.
 fn windows_of(clients: &str, class: &str) -> Vec<String> {
     let list = json::parse(clients);
@@ -245,6 +286,7 @@ impl Front {
             asks: VecDeque::new(),
             shares: BTreeMap::new(),
             callers: HashMap::new(),
+            over: HashMap::new(),
             noes: HashMap::new(),
             count: 0,
             locked: false,
@@ -366,6 +408,7 @@ impl Front {
             entry,
             caller,
             what: String::new(),
+            goes_on: false,
             nodes: Vec::new(),
             _session: None,
         };
@@ -425,7 +468,8 @@ impl Front {
 
     /// The card's program, process <args[0]>, leader of its group, is run for
     /// the question xdph has: which app's it is, the kinds it takes, whether
-    /// it would share again without asking, and whether not to ask at all.
+    /// it would share again without asking, whether not to ask at all, and
+    /// what it goes on with sharing, or "".
     fn asking(&mut self, args: &[Value]) -> Answer {
         let pid = args.first().and_then(Value::as_u64).unwrap_or(0);
         let Some(ask) = self.asks.front_mut().filter(|ask| ask.sent) else {
@@ -435,7 +479,14 @@ impl Front {
         ask.picker = c_int::try_from(pid).ok().filter(|pid| *pid > 1);
         let option = |key: &str| ask.args.get(3)?.get(key)?.as_u64();
         let kinds = option("types").unwrap_or(KINDS.into()) as u32;
-        let again = option("persist_mode").unwrap_or(0) > 0;
+        let again = option("persist_mode").unwrap_or(0) > WHILE_IT_RUNS;
+        let before = goes_on_with(&ask.args).and_then(|session| {
+            let shared = self.shares.get(session).map(|share| &share.what);
+            shared.or_else(|| {
+                let (what, ended) = self.over.get(session)?;
+                (ended.elapsed() < SOON).then_some(what)
+            })
+        });
         let refused = self
             .noes
             .get(&ask.name)
@@ -445,6 +496,7 @@ impl Front {
             Value::Uint32(kinds),
             Value::Bool(again),
             Value::Bool(refused || ask.gave_up),
+            Value::str(before.map_or("", String::as_str)),
         ])
     }
 
@@ -462,6 +514,8 @@ impl Front {
         } else {
             self.noes.remove(&ask.name);
             if let Some(share) = self.shares.get_mut(&ask.session) {
+                let mode = ask.args.get(3).and_then(|o| o.get("persist_mode"));
+                share.goes_on = mode.and_then(Value::as_u64) == Some(WHILE_IT_RUNS);
                 share.what = what.to_owned();
             }
         }
@@ -470,6 +524,7 @@ impl Front {
 
     /// The user ends what is shared.
     fn stop(&mut self) -> Answer {
+        self.over.clear();
         self.end("the user stopped it", |share| !share.nodes.is_empty());
         Ok(vec![])
     }
@@ -489,6 +544,12 @@ impl Front {
                 Event::Chosen(id, said) => self.chosen(id, said),
                 Event::Started(session, answer, said) => {
                     self.started(&session, &said);
+                    let share = self.shares.get(&session);
+                    let goes_on = share.is_some_and(|s| s.goes_on && !s.nodes.is_empty());
+                    let said = match said {
+                        Ok(results) if goes_on => Ok(known_again(results, &session)),
+                        said => said,
+                    };
                     pass_on(answer, said);
                 }
                 Event::GaveUp(id) => self.give_up(|ask| ask.id == id),
@@ -497,6 +558,9 @@ impl Front {
                     if let Some(share) = self.shares.remove(&session) {
                         self.close_xdphs(&session);
                         self.ended(&share, "the app stopped it");
+                        if share.goes_on && !share.nodes.is_empty() {
+                            self.over.insert(session, (share.what, Instant::now()));
+                        }
                     }
                 }
                 Event::Left(name) if name == XDPH => {
@@ -641,14 +705,24 @@ impl Front {
         match hypr::split(line) {
             ("closewindow", address) => {
                 let gone = format!("window:{address}");
+                self.over.retain(|_, (what, _)| *what != gone);
                 self.end("its window closed", |share| share.what == gone);
             }
             ("monitorremoved", name) => {
-                let gone = [format!("screen:{name}"), format!("region:{name}")];
-                self.end("its screen went", |share| gone.contains(&share.what));
+                let (screen, part) = (format!("screen:{name}"), format!("region:{name}@"));
+                let gone = |what: &str| what == screen || what.starts_with(&part);
+                self.over.retain(|_, (what, _)| !gone(what));
+                self.end("its screen went", |share| gone(&share.what));
             }
             _ => {}
         }
+    }
+
+    /// Whether Hyprland has something to say here: there is a session, or an
+    /// app may go on with one.
+    fn listens(&mut self) -> bool {
+        self.over.retain(|_, (_, ended)| ended.elapsed() < SOON);
+        !self.shares.is_empty() || !self.over.is_empty()
     }
 
     // The file.
@@ -693,6 +767,7 @@ impl Front {
                 entry: of("entry").to_owned(),
                 caller: caller.to_owned(),
                 what: of("what").to_owned(),
+                goes_on: false,
                 nodes: nodes
                     .iter()
                     .filter_map(|n| Some(n.as_f64()? as u64))
@@ -745,7 +820,7 @@ pub fn serve(bus: &Bus, ctx: &Context, data_dirs: Vec<PathBuf>) -> Result<(), St
                     .property("AvailableCursorModes", "u")
                     .property("version", "u"),
                 Interface::new(OURS)
-                    .method("Asking", "u", "subb")
+                    .method("Asking", "u", "subbs")
                     .method("Chose", "s", "")
                     .method("Stop", "", ""),
             ],
@@ -766,12 +841,11 @@ pub fn serve(bus: &Bus, ctx: &Context, data_dirs: Vec<PathBuf>) -> Result<(), St
     front.borrow_mut().take_up();
     bus.request_name(NAME, NAME_QUEUE)
         .map_err(|e| format!("cannot ask for {NAME}: {e}"))?;
-    // Heard while there is a session only: Hyprland has something to say at
-    // every step of the user's.
+    // Heard while it matters only: Hyprland has something to say at every step
+    // of the user's.
     let mut windows: Option<hypr::Events> = None;
     loop {
-        let sharing = !front.borrow().shares.is_empty();
-        if !sharing {
+        if !front.borrow_mut().listens() {
             windows = None;
         } else if windows.is_none() {
             let hypr = ctx.hypr.as_deref();
@@ -895,6 +969,8 @@ mod tests {
         bus: Bus,
         app: &'static str,
         said: Rc<RefCell<Vec<String>>>,
+        /// By what it may go on with the last share it was given.
+        token: Rc<RefCell<Option<Value>>>,
         _closed: Slot,
     }
 
@@ -919,6 +995,7 @@ mod tests {
                 bus,
                 app,
                 said,
+                token: Rc::default(),
                 _closed: closed,
             }
         }
@@ -933,11 +1010,13 @@ mod tests {
                 args.push(Value::str(""));
             }
             args.push(Value::options(options));
-            let said = self.said.clone();
+            let (said, token) = (self.said.clone(), self.token.clone());
             let line = format!("{member} {session}");
             let then = move |answer: Answer| {
-                let code = answer.unwrap()[0].as_u64().unwrap();
+                let answer = answer.unwrap();
+                let code = answer[0].as_u64().unwrap();
                 said.borrow_mut().push(format!("{line} {code}"));
+                *token.borrow_mut() = answer[1].get("restore_data").cloned();
             };
             self.bus
                 .call_async(NAME, PATH, CAST, member, &args, Some(FOREVER), then)
@@ -973,7 +1052,11 @@ mod tests {
         }
 
         fn shares(&self, xdph: &Xdph, session: &str, what: &str) {
-            self.wants(session, vec![]);
+            self.shares_with(xdph, session, what, vec![]);
+        }
+
+        fn shares_with(&self, xdph: &Xdph, session: &str, what: &str, options: Vec<(&str, Value)>) {
+            self.wants(session, options);
             xdph.was_told(&format!("SelectSources {session}"));
             self.ours("Asking", &[Value::Uint32(0)]).unwrap();
             self.ours("Chose", &[Value::str(what)]).unwrap();
@@ -1086,6 +1169,7 @@ mod tests {
                 Value::Uint32(kinds),
                 Value::Bool(again),
                 Value::Bool(refused),
+                Value::str(""),
             ]
         };
         let asking = || recorder.ours("Asking", &[Value::Uint32(0)]).unwrap();
@@ -1204,7 +1288,7 @@ mod tests {
         recorder.shares(&xdph, "window", "window:abc");
         let (mut says, _) = hyprland.accept().unwrap();
         recorder.shares(&xdph, "screen", "screen:DP-1");
-        recorder.shares(&xdph, "part", "region:DP-2");
+        recorder.shares(&xdph, "part", "region:DP-2@1,2,3,4");
         recorder.shares(&xdph, "whole", "screen:DP-3");
         says.write_all(b"closewindow>>abcd\nmonitorremoved>>DP\nclosewindow>>abc\n")
             .unwrap();
@@ -1218,6 +1302,57 @@ mod tests {
         drop(xdph);
         recorder.hears("Closed whole");
         setup.lists("[]");
+    }
+
+    /// Chromium's: once for its own dialog, then for the call.
+    #[test]
+    fn an_app_goes_on_with_what_it_just_shared_and_with_nothing_else() {
+        let Some(setup) = setup("cast-goes-on") else {
+            return;
+        };
+        let hyprland = UnixListener::bind(setup.dir.join("hypr/.socket2.sock")).unwrap();
+        let xdph = Xdph::start(&setup.address);
+        setup.portal();
+        let app = Asker::new(&setup.address, "com.example.Meeting");
+        let mode = || ("persist_mode", Value::Uint32(1));
+        let dialog = |session: &str, what: &str| {
+            app.shares_with(&xdph, session, what, vec![mode()]);
+            app.token.take().expect("something to go on by")
+        };
+        // What the card's program is told that the app goes on with; no
+        // switch is on the card for it. The card is cancelled then.
+        let goes_on = |session: &str, token: Value| {
+            app.wants(session, vec![mode(), ("restore_data", token)]);
+            xdph.was_told(&format!("SelectSources {session}"));
+            let told = app.ours("Asking", &[Value::Uint32(0)]).unwrap();
+            assert_eq!(told[2], Value::Bool(false));
+            xdph.answers(1);
+            app.hears(&format!("SelectSources {session} 1"));
+            told[4].as_str().unwrap().to_owned()
+        };
+        let token = dialog("one", "window:abc1");
+        let (mut says, _) = hyprland.accept().unwrap();
+        // Before the dialog has ended its own, and after.
+        assert_eq!(goes_on("two", token.clone()), "window:abc1");
+        app.close("session", "one");
+        xdph.was_told("Close one");
+        assert_eq!(goes_on("three", token.clone()), "window:abc1");
+        // Another window may come to the address of one that closed.
+        app.shares(&xdph, "screen", "screen:DP-1");
+        says.write_all(b"closewindow>>abc1\nmonitorremoved>>DP-1\n")
+            .unwrap();
+        app.hears("Closed screen");
+        assert_eq!(goes_on("four", token), "");
+
+        // What the user stopped is asked for anew.
+        let token = dialog("five", "screen:DP-2");
+        app.ours("Stop", &[]).unwrap();
+        app.hears("Closed five");
+        assert_eq!(goes_on("six", token), "");
+
+        // And an app that does not ask to go on is given nothing to do it by.
+        app.shares(&xdph, "seven", "screen:DP-2");
+        assert!(app.token.take().is_none());
     }
 
     #[test]

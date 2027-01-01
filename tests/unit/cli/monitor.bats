@@ -255,6 +255,17 @@ live_two() {
   fails grep -q "reload" "$CALLS"
 }
 
+@test "a scale kept, by Settings or the keys, is the login screen's too" {
+  stub nova-theme-apply 'jq -c "[.[].scale]" "$XDG_STATE_HOME/nova/monitors.json" >>"$SCRATCH/told"'
+  cmd_set DP-2 scale 1.25
+  [ ! -e "$SCRATCH/told" ]
+  cmd_keep
+  cmd_remember DP-2 scale 1.6
+  [ "$(cat "$SCRATCH/told")" = "[1.25]
+[1.6]" ]
+  grep -qx 'nova-theme-apply greeter' "$CALLS"
+}
+
 @test "a change that was waiting as the session ended goes back at the next look, and is not kept with the next one" {
   main set DP-2 mode 1920x1080@60.00
   main list --json

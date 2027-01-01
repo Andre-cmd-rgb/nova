@@ -135,17 +135,28 @@ begun() { # package...
 
 # With its old package pacman takes a kernel's modules away, and that kernel is
 # the boot menu's until the last hooks have run: cut off in between, the
-# computer would start to a root prompt and no further. So they are linked aside
-# and put back, without what calls them an installed kernel, until all is through.
+# computer would start to a root prompt and no further. So pacman is told to
+# leave them, and what other packages had in there is linked aside and put back,
+# without what calls it an installed kernel, until all is through.
 modules=${NOVA_MODULES_DIR:-/usr/lib/modules}
-hold_modules() {
-  local kernel
+hold_modules() { # what pacman is told to install
+  local kernel name
   rm -rf "$modules/.held"
-  mkdir "$modules/.held" 2>/dev/null || return 0
-  for kernel in "$modules"/*/pkgbase; do
-    [[ ! -e $kernel ]] || cp -al "${kernel%/*}" "$modules/.held/" || true
-  done
-  rm -rf "$modules"/.held/*/{pkgbase,vmlinuz,build,source}
+  echo '[options]' >"$run/pacman.conf"
+  if mkdir "$modules/.held" 2>/dev/null; then
+    for kernel in "$modules"/*/pkgbase; do
+      [[ -e $kernel ]] || continue
+      name=$(<"$kernel") kernel=${kernel%/*}
+      cp -al "$kernel" "$modules/.held/" || true
+      # One that is installed once more is to be replaced where it is.
+      [[ " $* " != *" $name "* ]] || pacman -Qu "$name" &>/dev/null || continue
+      touch "$kernel/.held" || true
+      kernel=usr/lib/modules/${kernel##*/}
+      echo "NoUpgrade = $kernel/kernel/* $kernel/modules.*" >>"$run/pacman.conf"
+    done
+    rm -rf "$modules"/.held/*/{pkgbase,vmlinuz,build,source}
+  fi
+  echo "Include = ${NOVA_PACMAN_CONF:-/etc/pacman.conf}" >>"$run/pacman.conf"
 }
 put_back() { # [all]: also what another package had in there
   local kernel to
@@ -177,9 +188,9 @@ downloading() {
 update_packages() {
   local line part='' status=0 pid at=$SECONDS
   phase=check total=0 installed=0 after=false errors=() notes=()
-  hold_modules
+  hold_modules "$@"
   exec 4< <(exec 3>&- 2>&1 systemd-inhibit --what=shutdown:sleep:handle-lid-switch --mode=block \
-    --who='nova update' --why='Installing updates' "$@" </dev/null)
+    --who='nova update' --why='Installing updates' "$@" --config "$run/pacman.conf" </dev/null)
   pid=$!
   while :; do
     status=0

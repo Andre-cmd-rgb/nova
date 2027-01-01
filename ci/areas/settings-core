@@ -1,10 +1,13 @@
 # Settings: the window, its sidebar and search, and the pages about how Nova looks. Every page is a file of its own.
 src/shell/plugins/settings/*
 src/cli/bin/nova-settings
+src/cli/bin/nova-pack
+src/cli/bin/nova-unpack
 src/cli/bin/nova-font-*
 src/cli/bin/nova-display-text-size
 tools/settings-index
 tests/unit/cli/settings.bats
+tests/unit/cli/pack.bats
 tests/unit/cli/font-set.bats
 tests/unit/cli/text-size.bats
 tests/qml/settings-*

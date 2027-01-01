@@ -150,6 +150,10 @@ class Motion(Computer):
         return False
 
     def time(self, name, do, most=8, screen=0):
+        # The bar's clock moves at each new minute, which is not what is timed.
+        left = 60 - time.time() % 60
+        if left < 4:
+            time.sleep(left + 1)
         self.still(most=most)
         self.flips.clear()
         since = do()

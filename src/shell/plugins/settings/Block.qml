@@ -17,7 +17,7 @@ Item {
   readonly property real _padY: _grouped ? Style.spacing.md : 0
 
   width: parent ? parent.width : 0
-  implicitHeight: (joined ? 0 : _padY) + pieces.implicitHeight + _padY
+  implicitHeight: Style.onGrid((joined ? 0 : _padY) + pieces.implicitHeight + _padY)
 
   // Found by a search.
   Rectangle {

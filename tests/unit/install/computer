@@ -64,8 +64,11 @@ if [[ $how == repository ]]; then
 fi
 # Folders that Nova or what it needs would make are here already: with an app of
 # Flatpak's for everybody, empty, and as a link to where somebody put it.
-mkdir -p /var/lib/flatpak/{app/org.example.App,exports/share/applications} /etc/nvme /srv/bluetooth
-echo '[Desktop Entry]' >/var/lib/flatpak/exports/share/applications/org.example.App.desktop
+mkdir -p /etc/nvme /srv/bluetooth
+if [[ $how == repository ]]; then
+  mkdir -p /var/lib/flatpak/{app/org.example.App,exports/share/applications}
+  echo '[Desktop Entry]' >/var/lib/flatpak/exports/share/applications/org.example.App.desktop
+fi
 echo paired >/srv/bluetooth/info
 ln -s /srv/bluetooth /var/lib/bluetooth
 computer >/tmp/before
@@ -269,11 +272,21 @@ rm /usr/share/wayland-sessions/nova.desktop
 must install repaired
 must test -e /usr/share/wayland-sessions/nova.desktop
 
+if [[ $how == files ]]; then
+  step 'The App Center has all it needs, on a computer that had no desktop'
+  must test "$(flatpak remotes --system --columns=name)" = flathub
+  must test "$(as_ada /usr/lib/nova/bin/nova-apps-installed | jq -c .missing)" = '[]'
+  # An app of Flatpak's somebody installed: it stays, and Flatpak with it.
+  mkdir -p /var/lib/flatpak/app/org.example.Kept/current
+fi
+
 step 'Not removed while something else installs'
 answer=y
 exec 8>/var/lib/pacman/db.lck
 never on_terminal busy "XDG_CURRENT_DESKTOP=Nova nova remove"
 must grep -q 'Something else' "$shown/busy"
+never grep -q flatpak "$shown/busy"
+rm -rf /var/lib/flatpak/app/org.example.Kept
 must test -e "$zed"
 must pacman -Q nova
 exec 8>&-
@@ -290,6 +303,7 @@ if [[ $how == files ]]; then
   stop='Removing the packages'
   time must on_terminal removed "nova remove"
   must grep -q 'Nova is off' "$shown/removed"
+  must grep -q flatpak "$shown/removed"
   # What another account calls its files says nothing to this terminal.
   must grep -q '\.config/odd\]0;title: Nova made it' "$shown/removed"
   # What needs bluez still has it, and it works.

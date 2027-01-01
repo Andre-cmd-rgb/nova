@@ -8,6 +8,8 @@
   hyprland   beside a stock Hyprland with CachyOS's settings, then removed
   plasma     beside KDE Plasma, which must not notice, then removed
   gnome      beside GNOME, likewise
+  stick      an empty disk: CachyOS's own stick and installer, Nova from there, the first start
+  text       a CachyOS with no desktop, from its text login to the first desktop, with no restart
   both       Plasma and Nova in turn, five times, with apps signed in in both
   update     the packages before these, with the installer stopped half way by hand
              and by the plug; then these, while somebody is logged in; then removed
@@ -36,6 +38,7 @@ import computer
 import console
 import day
 import first_hour
+import fresh
 import login
 import odd
 import scenes
@@ -597,9 +600,17 @@ def updated(vm, how=""):
     vm.check("the update ends well" + how, "" if vm.ok("jq -e '.phase == \"done\"' /run/nova-update/last") else vm.run("cat /run/nova-update/last"))
 
 
+def count_modules(vm, kernel):
+    """From now on, ten times a second: how many files of this kernel's are there."""
+    at = f"/usr/lib/modules/{kernel}"
+    vm.run(f"nohup sh -c 'while sleep 0.1; do find {at}/kernel {at}/modules.dep {at}/modules.order -type f 2>/dev/null | wc -l; done' >/run/vm/counted 2>&1 &")
+
+
 def cut_at_the_last_hooks(vm, log, older):
     vm.wait(f"grep -q 'Updating linux initcpios' {log}", 400, "the last hooks")
     vm.pull_the_plug()
+    counted = [int(line) for line in (vm.share / "counted").read_text().split()]
+    vm.check("at no moment was the older kernel without one of its modules", "" if min(counted) == counted[0] > 1000 else f"{min(counted)} of {counted[0]}, for {sum(count < counted[0] for count in counted)} of {len(counted)} looks")
     vm.boot()
     vm.check("it starts with the older kernel, and its modules", "" if vm.run("uname -r").strip() == older and vm.ok("modprobe vfat") else vm.run("uname -r; ls /usr/lib/modules/*"))
 
@@ -617,6 +628,7 @@ def installer_cut(vm):
     """The installer, run again, updates the system too."""
     kernel, older = older_kernel(vm)
     vm.run("rm /var/log/nova-install.log")
+    count_modules(vm, older)
     vm.install(wait=False)
     cut_at_the_last_hooks(vm, "/var/log/nova-install.log", older)
     vm.at_login()
@@ -639,6 +651,7 @@ def power_cut(vm):
     vm.check("nova doctor knows of it too", "" if "update" in vm.me("nova doctor --json | jq -r '.problems[].id'").split() else vm.me("nova doctor", check=False))
     vm.key("escape")
 
+    count_modules(vm, older)
     begin_update(vm)
     cut_at_the_last_hooks(vm, "/run/nova-update/progress", older)
     vm.log_in()
@@ -843,6 +856,7 @@ def pictures(vm):
 
 
 TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma), "gnome": ("bare", gnome),
+         "text": ("bare", fresh.text), "stick": ("bare", fresh.stick),
          "both": ("kde", in_turn.both), "apps": ("kde", apps.apps), "flathub": ("bare", apps.flathub),
          "update": ("bare", update), "login": ("bare", login.login), "first-hour": ("bare", first_hour.first_hour),
          "morning": ("bare", day.day(day.MORNING)), "evening": ("bare", day.day(day.EVENING)),

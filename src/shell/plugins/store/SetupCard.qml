@@ -6,7 +6,7 @@ import "StoreModel.js" as Model
 
 // What the App Center lacks on this computer, and one button that brings it,
 // for one password.
-Rectangle {
+CursorSurface {
   id: card
 
   property var store: null
@@ -17,8 +17,8 @@ Rectangle {
   readonly property bool needed: missing.length > 0 || st.action === "busy"
 
   implicitHeight: body.implicitHeight + 2 * Style.space(20)
-  radius: Style.cornerRadius
-  color: Qt.alpha(Commons.Color.accent, 0.1)
+  restColor: Qt.alpha(Commons.Color.accent, 0.1)
+  edgeState: "normal"
 
   Column {
     id: body
