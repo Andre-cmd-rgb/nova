@@ -1,7 +1,7 @@
 {
   "id": "nova.welcome",
   "name": "Welcome",
-  "description": "A new account's first minutes: a Wi-Fi network where there is none, the theme, the night light, Chrome and VS Code where the install could not build them, and the keys to know.",
+  "description": "The first login's window: a look to pick, the five keys that matter to try, and where the rest is.",
   "kinds": [
     "panel"
   ],
