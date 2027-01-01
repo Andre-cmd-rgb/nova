@@ -47,7 +47,7 @@ unsafe impl Sync for Conf {}
 /// jemalloc's options for the program, in MALLOC_CONF's syntax.
 #[allow(non_upper_case_globals)]
 #[no_mangle]
-pub static malloc_conf: Conf = Conf(c"narenas:2,thp:never".as_ptr());
+pub static malloc_conf: Conf = Conf(c"narenas:2,thp:never,background_thread:true".as_ptr());
 
 /// The library's file name, as it is built and installed.
 const OWN: &str = "libnova_shell_alloc.so";
@@ -455,7 +455,10 @@ mod tests {
     fn the_setting_is_what_jemalloc_is_given() {
         // SAFETY: the pointer is the literal's, which lives for the program.
         let conf = unsafe { std::ffi::CStr::from_ptr(malloc_conf.0) };
-        assert_eq!(conf.to_str().unwrap(), "narenas:2,thp:never");
+        assert_eq!(
+            conf.to_str().unwrap(),
+            "narenas:2,thp:never,background_thread:true"
+        );
     }
 
     /// What getenv() answers for each of <names>, given the caches' answers,
