@@ -188,13 +188,14 @@ main() {
   if [[ -z $screen ]] && ! has nova; then
     has dolphin nautilus thunar nemo pcmanfm-qt || extra+=(nautilus gvfs-mtp gvfs-smb)
     has gwenview loupe eog imv nomacs || extra+=(loupe)
-    has mpv vlc haruna celluloid showtime || extra+=(mpv)
+    has mpv vlc haruna celluloid showtime || extra+=(mpv mpv-mpris)
     has kate gnome-text-editor gedit mousepad || extra+=(gnome-text-editor)
     has okular evince papers zathura || extra+=(papers)
     has firefox chromium google-chrome brave-bin microsoft-edge-stable-bin vivaldi librewolf cachy-browser zen-browser-bin ||
       extra+=(firefox)
     has pipewire-jack jack2 || extra+=(pipewire-jack)
     has power-profiles-daemon tuned tlp auto-cpufreq || extra+=(power-profiles-daemon)
+    extra+=(gpu-screen-recorder tesseract-data-eng)
   fi
   # Where the login opens no KWallet, apps keep their passwords in gnome-keyring.
   has nova || has kwallet-pam gnome-keyring || extra+=(gnome-keyring)
