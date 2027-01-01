@@ -1,0 +1,35 @@
+<!doctype html><meta charset=utf-8><title>Call with Mira</title>
+<style>body{font:20px sans-serif;margin:30px}button{font:20px sans-serif;padding:10px 20px}video{width:560px;display:block;margin:16px 0;background:#888}</style>
+<h1>Call with Mira</h1>
+<button id=join autofocus>Join the call</button> <button id=share>Present</button> <button id=stop>Finish</button>
+<video id=me autoplay muted playsinline></video><p id=said>Waiting
+<script>
+const small = Object.assign(document.createElement("canvas"), {width: 8, height: 8}).getContext("2d", {willReadFrequently: true})
+let frames = 0, shown = null
+const tell = (what, more) => fetch("/log", {method: "POST", keepalive: true, body: JSON.stringify({at: new Date().toTimeString().slice(0, 8), what, ...more})})
+const count = () => { frames++; me.requestVideoFrameCallback(count) }
+me.requestVideoFrameCallback(count)
+setInterval(() => {
+  if (!shown) return
+  const track = shown.getVideoTracks()[0]
+  small.drawImage(me, 0, 0, 8, 8)
+  const dots = small.getImageData(0, 0, 8, 8).data, sum = [0, 0, 0]
+  for (let i = 0; i < dots.length; i++) if (i % 4 < 3) sum[i % 4] += dots[i]
+  const set = track.getSettings()
+  tell("frames", {frames, hidden: document.hidden, size: me.videoWidth + "x" + me.videoHeight, colour: sum.map(n => Math.round(n / 64)).join(","),
+    state: track.readyState, muted: track.muted, surface: set.displaySurface, label: track.label})
+  frames = 0
+}, 1000)
+const show = (kind, stream) => {
+  me.srcObject = shown = stream
+  said.textContent = kind
+  tell(kind, {tracks: stream.getTracks().map(t => [t.kind, t.label])})
+  for (const track of stream.getTracks())
+    for (const event of ["ended", "mute", "unmute"]) track.addEventListener(event, () => { said.textContent = kind + " " + event; tell(track.kind + " " + event) })
+}
+const no = kind => error => { said.textContent = kind + " refused: " + error.name; tell(kind + " refused", {error: error.name + ": " + error.message}) }
+join.onclick = () => navigator.mediaDevices.getUserMedia({video: true, audio: true}).then(s => show("In the call", s), no("The call"))
+share.onclick = () => { tell("asks"); navigator.mediaDevices.getDisplayMedia({video: true, audio: true}).then(s => show("Presenting", s), no("Presenting")) }
+stop.onclick = () => { shown?.getTracks().forEach(t => t.stop()); shown = null; said.textContent = "Finished"; tell("finished") }
+navigator.mediaDevices.ondevicechange = async () => tell("devices", {devices: (await navigator.mediaDevices.enumerateDevices()).map(d => d.kind + ": " + d.label)})
+</script>
