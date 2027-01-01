@@ -258,6 +258,24 @@ display-manager.service -> /usr/lib/systemd/system/nova-login.service" ]
 bob:1001:bob" ]
 }
 
+@test "accounts from elsewhere: systemd-homed's count, and where nobody answers there are this computer's own" {
+  echo 'ivy:x:60201:60201:Ivy:/home/ivy:/bin/bash' >>"$SCRATCH/passwd"
+  run login people
+  [[ $output == *"ivy:60201:Ivy" ]]
+  login prepare
+  mkdir -p "$NOVA_ROOT/etc"
+  head -n 4 "$SCRATCH/passwd" >"$NOVA_ROOT/etc/passwd"
+  touch "$SCRATCH/silent"
+  SECONDS=0
+  run login people
+  ((SECONDS < 5))
+  [ "$output" = "ada:1000:Ada Lovelace
+bob:1001:bob" ]
+  # Who did not answer is not gone.
+  login prepare
+  [ -d "$kept/people/ivy" ]
+}
+
 @test "each person has a folder for their look that others cannot read, gone with their account" {
   login prepare
   [ "$(stat -c %a "$kept/people/ada")" = 2750 ]

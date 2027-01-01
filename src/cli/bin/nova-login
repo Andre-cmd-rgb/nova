@@ -66,8 +66,15 @@ former() {
     END { print usual == "" ? other : usual }' "$kept/before"
 }
 
+# Every account; only this computer's own, and false, where the ones from
+# elsewhere (a company's directory) do not answer: they hold up no login.
+accounts() {
+  timeout 2 getent passwd || { cat -- "$root/etc/passwd"; return 1; }
+}
+
+# Up to 60513: systemd-homed's are the last of a person's.
 people() {
-  getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /\/(nologin|false)$/ {
+  accounts | awk -F: '$3 >= 1000 && $3 <= 60513 && $7 !~ /\/(nologin|false)$/ {
     name = $5
     sub(/,.*/, "", name)
     gsub(/[[:cntrl:]]/, "", name)
@@ -92,6 +99,7 @@ prepare() {
     if ((EUID == 0)); then owner=(-o "$uid" -g greeter); fi
     install -d -m 2750 "${owner[@]}" "$kept/people/$name"
   done <<<"$everyone"
+  [[ -n $all ]] || return 0
   for folder in "$kept"/people/*/; do
     name=$(basename -- "$folder")
     [[ $'\n'$everyone == *$'\n'"$name:"* ]] || rm -rf -- "$folder"
