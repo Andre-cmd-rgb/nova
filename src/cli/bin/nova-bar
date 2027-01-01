@@ -116,6 +116,8 @@ case $command in
       value=$(jq -cn --arg value "$4" '$value')
     fi
     ask setBarWidget "$id" "$3" "$value" "{}"
+    # The login screen's clock has the same hours (src/login/theme.d/greeter).
+    [[ $id != nova.clock || $3 != @(hours|format) ]] || nova-theme-apply greeter >/dev/null 2>&1 || true
     echo "$id's $3 is set"
     ;;
   -h | --help | help | '') usage ;;
