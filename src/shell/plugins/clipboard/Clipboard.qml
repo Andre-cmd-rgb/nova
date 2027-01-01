@@ -230,11 +230,10 @@ Item {
       anchors { left: list.right; right: parent.right; top: parent.top; bottom: parent.bottom; leftMargin: picker.look.inset * 2 + 1; rightMargin: picker.look.inset }
       visible: rows.count > 0
 
-      Rectangle {
+      PanelSeparator {
+        upright: true
         x: -picker.look.inset - width
-        width: Style.spacing.hairline
-        height: parent.height
-        color: Util.alpha(picker.look.ink, 0.15)
+        foreground: picker.look.ink
       }
 
       // A picture's file by its name until the picture is there, or where it

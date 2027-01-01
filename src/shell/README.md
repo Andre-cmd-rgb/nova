@@ -49,7 +49,10 @@ its controls from `Ui`.
 |---|---|
 | a button, a switch, a choice of a few, a choice of many, a level | `Button`, `Toggle`, `ButtonGroup`, `Dropdown`, `LevelSlider` |
 | a line to type in, a search | `TextField`, `SearchField` |
+| the one thing a page or a sheet is for, and what cannot be taken back | `Button`'s `primary`, at most one in sight, and its `danger` |
 | a page's settings | `Section`, with `ListRow` in it |
+| a window's pages, down its side | `SidebarRow` |
+| a line between two parts | `PanelSeparator`, `upright` down a side |
 | a question or a small form over a window | `Sheet`, `ConfirmDialog` |
 | a place with nothing in it | `EmptyState`: what to do, never that all is well |
 | something that takes a while | `Spinner`, which shows after 300 ms, or `ProgressLine` |

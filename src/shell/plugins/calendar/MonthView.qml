@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 import "Model.js" as Model
 
 // A month: six weeks of days, each with as much of what it has as fits. An
@@ -89,8 +90,8 @@ Item {
         color: cell.containsDrag ? Style.hoverFill : cell.swept ? Style.selectedFill
           : cell.inMonth ? "transparent" : Qt.alpha(Commons.Color.foreground, 0.03)
       }
-      Rule { width: parent.width }
-      Rule { height: parent.height; visible: cell.column > 0 }
+      PanelSeparator {}
+      PanelSeparator { upright: true; visible: cell.column > 0 }
 
       Sweep {
         anchors.fill: parent

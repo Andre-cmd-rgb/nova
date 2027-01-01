@@ -256,12 +256,9 @@ StoreData {
         }
       }
 
-      Rectangle {
+      PanelSeparator {
+        upright: true
         anchors.left: sidebar.right
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: 1
-        color: Qt.alpha(Commons.Color.foreground, 0.08)
       }
 
       // Made only while the window is open.

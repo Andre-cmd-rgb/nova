@@ -265,11 +265,10 @@ Item {
         onPicked: row => root.pick(row)
       }
 
-      Rectangle {
+      PanelSeparator {
         id: edge
-        anchors { left: sidebar.right; top: parent.top; bottom: parent.bottom }
-        width: 1
-        color: Qt.alpha(Commons.Color.foreground, 0.08)
+        upright: true
+        anchors.left: sidebar.right
       }
 
       Flickable {

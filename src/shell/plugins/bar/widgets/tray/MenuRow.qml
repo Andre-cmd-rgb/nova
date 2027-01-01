@@ -50,14 +50,12 @@ Item {
     font { family: row.card.face; pixelSize: Style.font.body }
   }
 
-  Rectangle {
+  PanelSeparator {
     visible: row.line
     x: row.gap
     y: Math.floor(row.height / 2)
     width: row.width - 2 * x
-    height: 1
-    color: Commons.Color.popups.border
-    opacity: 0.45
+    foreground: row.card.ink
   }
 
   CursorSurface {

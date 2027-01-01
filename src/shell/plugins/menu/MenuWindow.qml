@@ -174,12 +174,11 @@ PanelWindow {
             height: section ? window.look.dividerHeight : 0
             visible: section !== ""
 
-            Rectangle {
+            PanelSeparator {
               x: window.look.inset
               anchors.verticalCenter: parent.verticalCenter
               width: parent.width - x * 2
-              height: Style.spacing.hairline
-              color: Util.alpha(window.look.ink, 0.15)
+              foreground: window.look.ink
             }
           }
 

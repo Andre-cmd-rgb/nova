@@ -170,7 +170,7 @@ Item {
           anchors.fill: parent
           color: cell.containsDrag ? Style.hoverFill : cell.swept ? Style.selectedFill : "transparent"
         }
-        Rule { height: parent.height }
+        PanelSeparator { upright: true }
 
         Sweep {
           anchors.fill: parent
@@ -189,10 +189,9 @@ Item {
     }
   }
 
-  Rule {
+  PanelSeparator {
     id: rule
     anchors.top: allDay.bottom
-    width: parent.width
   }
 
   // ---- the hours
@@ -225,7 +224,7 @@ Item {
           quiet: true
           font.pixelSize: Style.font.caption
         }
-        Rule {
+        PanelSeparator {
           x: view.gutter
           width: parent.width - x
         }
@@ -248,7 +247,7 @@ Item {
         width: view.columnWidth
         height: grid.contentHeight
 
-        Rule { height: parent.height }
+        PanelSeparator { upright: true }
 
         MouseArea {
           anchors.fill: parent

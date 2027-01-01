@@ -539,10 +539,9 @@ Item {
         width: parent.width
         calendar: root
       }
-      Rule {
+      PanelSeparator {
         id: rule
         anchors.top: header.bottom
-        width: parent.width
       }
 
       Item {

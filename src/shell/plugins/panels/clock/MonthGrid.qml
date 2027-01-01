@@ -86,13 +86,12 @@ Row {
     width: Style.space(14)
     height: days.height
 
-    Rectangle {
+    PanelSeparator {
+      upright: true
       x: Math.round((parent.width - width) / 2)
       y: grid.headHeight + grid.lineGap
-      width: Style.spacing.hairline
       height: parent.height - y
-      color: grid.ink
-      opacity: 0.1
+      foreground: grid.ink
     }
   }
 

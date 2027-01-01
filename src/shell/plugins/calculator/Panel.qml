@@ -632,12 +632,10 @@ Item {
           calculator: root
         }
 
-        Rectangle {
+        PanelSeparator {
+          upright: true
           visible: root.beside
           anchors.right: parent.right
-          width: Style.spacing.hairline
-          height: parent.height
-          color: Qt.alpha(Commons.Color.foreground, 0.1)
         }
       }
     }

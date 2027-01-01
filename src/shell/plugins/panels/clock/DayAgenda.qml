@@ -35,12 +35,7 @@ Column {
     panel.openCalendar(panel.chosen)
   }
 
-  Rectangle {
-    width: parent.width
-    height: Style.spacing.hairline
-    color: agenda.ink
-    opacity: 0.12
-  }
+  PanelSeparator { foreground: agenda.ink }
 
   Item {
     width: parent.width
