@@ -119,6 +119,21 @@ hypr() { # lua
           end
         end
       end
+      placed = boxes
+    end
+    -- The displays the pointer cannot get to from the first: it crosses where
+    -- the edges of two meet, and not at a corner.
+    function apart()
+      local near, far = { table.remove(placed, 1) }, placed
+      for _, a in ipairs(near) do
+        for i = #far, 1, -1 do
+          local b = far[i]
+          local across = math.min(a.x + a.w, b.x + b.w) - math.max(a.x, b.x)
+          local down = math.min(a.y + a.h, b.y + b.h) - math.max(a.y, b.y)
+          if math.min(across, down) >= 0 and math.max(across, down) > 0 then near[#near + 1] = table.remove(far, i) end
+        end
+      end
+      for _, b in ipairs(far) do print("out of reach: " .. b.name) end
     end
     function fire(event, ...)
       for _, fn in ipairs(handlers[event] or {}) do fn(...) end
@@ -237,9 +252,10 @@ hypr() { # lua
       require("default.hypr.toggles")
       lay_out("loaded")
     end
-    -- Each display on <what>: how Hyprland has it now, and any two that were
-    -- ever one over the other.
+    -- Each display on <what>: how Hyprland has it now, any two that were ever
+    -- one over the other, and any the pointer cannot get to.
     function now(what)
+      lay_out(what)
       for _, d in ipairs(monitors) do
         local r = rule_for(d)
         print(what .. " " .. d.name .. ": " .. (r.disabled == true and "off"
@@ -247,6 +263,7 @@ hypr() { # lua
       end
       if #covered > 0 then print("covered " .. table.concat(covered, "; ")) end
       covered = {}
+      apart()
     end
     -- Displays of the kinds the tests plug in.
     l27h = function() return display("DP-5", "Lenovo Group Limited L27h-4A UPHTD4K5", { 597, 336 },
@@ -573,6 +590,59 @@ now DP-5: 2560x1440@99.95 at 0x0, 1.67'
       load_config()
       print(rule_for(find("DP-2")).position, rule_for(find("eDP-1")).position, #covered)' "2560x${panel#*:}"$'\t2560x0\t0'
   done
+}
+
+@test "no display is left where the pointer cannot get to, when the one between goes or another comes" {
+  # The middle one of three: the two others close up, in their order.
+  { rule eDP-1 3840x2400@60 5120x0 2
+    rule "$lenovo" 2560x1440@99.95 0x0 1
+    rule "$dell" 3840x2160@60 2560x0 1.5
+    arrangement "$lenovo" 0x0 "$dell" 2560x0 eDP-1 5120x0; } | settings
+  gives 'monitors = { panel(), l27h(), dell() }
+    load_config()
+    unplug("DP-2")
+    now("closed up")' 'closed up eDP-1: 3840x2400@60 at 2560x0, 2
+closed up DP-5: 2560x1440@99.95 at 0x0, 1'
+  # The one above the panel: the other met the panel only at a corner.
+  { rule eDP-1 3840x2400@60 0x1440 2
+    rule "$lenovo" 2560x1440@99.95 0x0 1
+    rule "$dell" 3840x2160@60 2560x0 1.5
+    arrangement "$lenovo" 0x0 "$dell" 2560x0 eDP-1 0x1440; } | settings
+  gives 'monitors = { panel(), l27h(), dell() }
+    load_config()
+    now("three")
+    unplug("DP-5")
+    now("two")' 'three eDP-1: 3840x2400@60 at 0x1440, 2
+three DP-5: 2560x1440@99.95 at 0x0, 1
+three DP-2: 3840x2160@60 at 2560x0, 1.5
+two eDP-1: 3840x2400@60 at 0x1440, 2
+two DP-2: 3840x2160@60 at 1920x1440, 1.5'
+  # A panel kept under the display at home, and a display it never saw.
+  { rule eDP-1 3840x2400@60 0x1440 2; rule "$lenovo" 2560x1440@99.95 0x0 1; arrangement "$lenovo" 0x0 eDP-1 0x1440; } | settings
+  gives 'monitors = { panel() }
+    load_config()
+    plug(dell())
+    now("new")' 'new eDP-1: 3840x2400@60 at 0x1440, 2
+new DP-2: preferred at 1920x1440, 1.5'
+  # Another in place of the one between, which Hyprland puts at the far right.
+  { rule eDP-1 3840x2400@60 0x0 2
+    rule "$lenovo" 2560x1440@99.95 -2560x1200 1
+    arrangement eDP-1 0x0 "$dell" -2560x0 "$lenovo" -2560x1200; } | settings
+  gives 'monitors = { panel(), l27h(), display("DP-9", "Other 27 1", { 597, 336 }, { "2560x1440@60" }) }
+    load_config()
+    now("swapped")' 'swapped eDP-1: 3840x2400@60 at 0x0, 2
+swapped DP-5: 2560x1440@99.95 at 4480x0, 1
+swapped DP-9: preferred at 1920x0, 1'
+  rm "$SETTINGS"
+  # A gap of yours is yours.
+  gives 'monitors = { panel(), l27h() }
+    load_config([[
+      hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 2 })
+      hl.monitor({ output = "DP-5", mode = "preferred", position = "3000x0", scale = 1 })
+    ]])
+    now("yours")' 'yours eDP-1: preferred at 0x0, 2
+yours DP-5: preferred at 3000x0, 1
+out of reach: DP-5'
 }
 
 @test "a display whose place is another's by now comes beside it, never over it" {

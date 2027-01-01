@@ -353,25 +353,27 @@ local function move(entry, position)
   if entry.spec.output == "" then entry.spec.output = entry.key end
 end
 
--- Each display where the arrangement kept for these very displays has it;
--- where none is, where its rule does.
+-- Each display where the arrangement kept for these very displays has it, or
+-- the one for them and the fewest others, which are off now; where none holds
+-- them all, where its rule does.
 local function arrange(on)
   if #on < 2 then return end
-  local keys = {}
-  for _, entry in ipairs(on) do keys[entry.key] = true end
+  local best, fewest
   for _, arrangement in ipairs(arrangements) do
-    if same_displays(arrangement, keys) then
-      local at = fitted(on, arrangement)
-      for _, entry in ipairs(on) do move(entry, at[entry.key]) end
-      return
-    end
+    local others, holds = -#on, true
+    for _ in pairs(arrangement) do others = others + 1 end
+    for _, entry in ipairs(on) do holds = holds and arrangement[entry.key] ~= nil end
+    if holds and (not best or others < fewest) then best, fewest = arrangement, others end
   end
+  if not best then return end
+  local at = fitted(on, best)
+  for _, entry in ipairs(on) do move(entry, at[entry.key]) end
 end
 
--- The last word: no display covers another, which Hyprland calls an invalid
--- layout. The one that would goes where Hyprland puts a display with no place
--- of its own, right of the others. The laptop's panel stays, then the first by
--- its match, so that it is the same one every time.
+-- No display covers another, which Hyprland calls an invalid layout. The one
+-- that would goes where Hyprland puts a display with no place of its own,
+-- right of the others. The laptop's panel stays, then the first by its match,
+-- so that it is the same one every time.
 local function unclash(on)
   table.sort(on, function(a, b)
     local a_panel, b_panel = nova.internal(a.display.name), nova.internal(b.display.name)
@@ -394,6 +396,59 @@ local function unclash(on)
         taken[#taken + 1] = { x = x, y = y, w = w, h = h }
       end
     end
+  end
+end
+
+-- Whether the pointer can go from one of two places to the other: it crosses
+-- where their edges meet, not at a corner.
+local function meet(a, b)
+  local beside = a.y < b.y + b.h and b.y < a.y + a.h
+  local under = a.x < b.x + b.w and b.x < a.x + a.w
+  return beside ~= under and a.x <= b.x + b.w and b.x <= a.x + a.w and a.y <= b.y + b.h and b.y <= a.y + a.h
+end
+
+-- The last word: no display stands where the pointer cannot get to. A place
+-- from Settings was beside displays that may be off now, and Hyprland's "auto"
+-- is at the top right, which the others may not reach. Such a one goes right
+-- of those in reach. Your own rules' places stay, gaps and all.
+local function join(on)
+  local near, far, right = {}, {}, 0
+  local function place(entry, x, y, into)
+    local w, h = size_of(entry.display, entry.spec)
+    if w > 0 then into[#into + 1] = { entry = entry, x = x, y = y, w = w, h = h } end
+    right = math.max(right, x + w)
+  end
+  for _, entry in ipairs(on) do
+    local x, y = point(entry.spec.position)
+    local settings = false
+    for _, arrangement in ipairs(arrangements) do settings = settings or arrangement[entry.key] ~= nil end
+    if x then place(entry, x, y, settings and far or near) end
+  end
+  for _, entry in ipairs(on) do
+    if entry.spec.position == "auto" then place(entry, right, 0, far) end
+  end
+  if #near == 0 then near[1] = table.remove(far, 1) end
+  table.sort(far, function(a, b) return a.x < b.x or a.x == b.x and a.y < b.y end)
+
+  local seen, last, moved = 0, near[1], false
+  while #far > 0 do
+    while seen < #near do
+      seen = seen + 1
+      local from = near[seen]
+      if from.x + from.w > last.x + last.w then last = from end
+      for index = #far, 1, -1 do
+        if meet(from, far[index]) then near[#near + 1] = table.remove(far, index) end
+      end
+    end
+    local next = table.remove(far, 1)
+    if next then
+      next.x, next.y, moved = last.x + last.w, last.y, true
+      near[#near + 1] = next
+    end
+  end
+  -- All of them by their places then: "auto" would be right of one moved.
+  for _, box in ipairs(moved and near or {}) do
+    move(box.entry, string.format("%dx%d", box.x, box.y))
   end
 end
 
@@ -502,6 +557,7 @@ function displays.settle(gone)
   local on = on_entries(all, worked_out)
   arrange(on)
   unclash(on)
+  join(on)
 
   -- A rule made for a display wins over the worked-out ones, so it comes after.
   local sequence = rules
