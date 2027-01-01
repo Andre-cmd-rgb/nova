@@ -29,10 +29,10 @@ NAME='^[a-z0-9@_+][a-z0-9@._+-]*$'
 
 # What a removal may never take along: no app, and the computer starts,
 # connects or shows a picture with it.
-SYSTEM='base|base-devel|filesystem|glibc|linux.*|.*-ucode|limine.*|grub|refind|systemd.*|mkinitcpio.*|dracut'
-SYSTEM+='|pacman.*|cachyos-.*|chwd|sudo|polkit|btrfs-progs|cryptsetup|snapper'
+SYSTEM='base|base-devel|filesystem|glibc|linux.*|.*-ucode|limine.*|grub|refind|systemd|systemd-.*|mkinitcpio.*|dracut'
+SYSTEM+='|pacman|pacman-mirrorlist|cachyos-.*|chwd|sudo|polkit|btrfs-progs|cryptsetup|snapper|sddm|gdm|lightdm'
 SYSTEM+='|networkmanager|iwd|wpa_supplicant|bluez.*|pipewire.*|wireplumber'
-SYSTEM+='|mesa|vulkan-.*|nvidia.*|hyprland|quickshell|xdg-desktop-portal.*|flatpak|nova|nova-.*'
+SYSTEM+='|mesa|vulkan-(icd|intel|nouveau|radeon|swrast|virtio).*|nvidia.*|hyprland|quickshell|xdg-desktop-portal.*|flatpak|nova|nova-.*'
 
 usage() {
   echo "Usage: nova-apps-apply install|remove <package> [<extra>...] | setup" >&2
@@ -131,24 +131,26 @@ install_app() { # package extra...
   ((${#new[@]} == 0)) || pacman -D --asdeps -- "${new[@]}" >/dev/null
 }
 
+# What they alone needed goes too, unless some of that is the system's.
+take_out() { # package...
+  local how=-Rns
+  ! LC_ALL=C pacman -Rsp --print-format %n -- "$@" 2>/dev/null | grep -xE "$SYSTEM" >/dev/null || how=-Rn
+  transaction "$how" -- "$@"
+}
+
 remove_app() { # package extra...
-  local app=$1 going
+  local app=$1 why
   local -a left=()
   shift
   installed "$app" || die "$app is not installed"
   ! grep -qxE "$SYSTEM" <<<"$app" || die "$app is part of the system"
   pacman -Qlq -- "$app" | grep -E '^/usr/share/applications/[^/]+\.desktop$' >/dev/null || die "$app is not an app"
-  going=$(LC_ALL=C pacman -Rsp --print-format %n -- "$app" 2>&1) ||
-    die "$(sed -nE 's/.* required by (.*)/\1 needs it/p' <<<"$going" | head -n 1 | grep . || echo "$app cannot be removed")"
-  # What it alone needed goes too, unless some of that is the system's.
-  if grep -qxE "$SYSTEM" <<<"$going"; then
-    transaction -Rn -- "$app"
-  else
-    transaction -Rns -- "$app"
-  fi
+  why=$(LC_ALL=C pacman -Rsp --print-format %n -- "$app" 2>&1) ||
+    die "$(sed -nE 's/.* required by (.*)/\1 needs it/p' <<<"$why" | head -n 1 | grep . || echo "$app cannot be removed")"
+  take_out "$app"
   (($#)) || return 0
   mapfile -t left < <(pacman -Qqdt -- "$@" 2>/dev/null | grep -vxE "$SYSTEM")
-  ((${#left[@]} == 0)) || transaction -Rns -- "${left[@]}"
+  ((${#left[@]} == 0)) || take_out "${left[@]}"
 }
 
 set_up() {

@@ -132,10 +132,20 @@ teardown() { teardown_scratch; }
 
 @test "remove: what the system stands on stays, though the app alone needed it" {
   printf 'libfoo\nnetworkmanager\n' >"$SCRATCH/along"
-  run "$APPLY" remove firefox
+  echo helper >"$SCRATCH/orphans"
+  run "$APPLY" remove firefox helper
   [ "$status" -eq 0 ]
   grep -qx 'pacman --noconfirm -Rn -- firefox' "$CALLS"
+  grep -qx 'pacman --noconfirm -Rn -- helper' "$CALLS"
   fails grep -q -- '-Rns' "$CALLS"
+}
+
+@test "remove: apps for the system's things are apps" {
+  printf '%s\n' systemdgenie pacman-offline vulkan-tools >>"$SCRATCH/have"
+  for name in systemdgenie pacman-offline vulkan-tools; do
+    run "$APPLY" remove "$name"
+    [ "$status" -eq 0 ]
+  done
 }
 
 @test "remove: never the system's, Nova's, a library, or what another app needs" {
