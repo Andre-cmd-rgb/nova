@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # nova:summary=Cut a picture out of the stills of the screens
-# nova:args=<folder> <file> <W>x<H> [<still> <x> <y> <w> <h> <scale> <left> <top>]...
+# nova:args=<folder> <file> <W>x<H> [<still> <x> <y> <w> <h> <wider> <higher> <left> <top>]...
 # nova:hidden=true
 
 # <folder> has a still of each screen, 0.ppm and on, as grim made them, and
@@ -12,7 +12,7 @@
 
 set -euo pipefail
 
-(($# >= 3 && ($# - 3) % 8 == 0)) || { echo "Usage: nova-capture-cut <folder> <file> <W>x<H> [<still> <x> <y> <w> <h> <scale> <left> <top>]..." >&2; exit 2; }
+(($# >= 3 && ($# - 3) % 9 == 0)) || { echo "Usage: nova-capture-cut <folder> <file> <W>x<H> [<still> <x> <y> <w> <h> <wider> <higher> <left> <top>]..." >&2; exit 2; }
 folder=$1 size=$3
 png="$(realpath -- "$2")[compression=3]"
 shift 3
@@ -24,16 +24,16 @@ draw() { vips "$@"; }
 
 if (($# == 0)); then
   draw copy 0.ppm "$png"
-elif (($# == 8)); then
+elif (($# == 9)); then
   draw crop "$1.ppm" "$png" "${@:2:4}"
 else
   draw black all.v "${size%x*}" "${size#*x}" --bands 3
   while (($#)); do
     draw crop "$1.ppm" part.v "${@:2:4}"
-    draw resize part.v scaled.v "$6"
-    draw insert all.v scaled.v next.v "$7" "$8"
+    draw resize part.v scaled.v "$6" --vscale "$7"
+    draw insert all.v scaled.v next.v "$8" "$9"
     mv next.v all.v
-    shift 8
+    shift 9
   done
   draw copy all.v "$png" --interpretation srgb
 fi

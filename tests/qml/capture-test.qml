@@ -120,7 +120,24 @@ ShellRoot {
 
   // ---- -------------------------------------------------------------------------
 
+  // The parts of a region over two screens fill the picture, with no pixel
+  // between them, whatever the two scales and wherever it is drawn.
+  function seams() {
+    const wrong = []
+    for (const [left, right] of [[1.25, 1.6], [1.6, 1.25], [1, 1.5], [2, 1.3333333]]) {
+      const screens = [{ name: "a", x: 0, y: 0, w: 1600, h: 900, ratio: left, still: 0 }, { name: "b", x: 1600, y: 0, w: 1600, h: 900, ratio: right, still: 1 }]
+      for (let i = 0; i < 40; i++) {
+        const got = Pick.target({ x: 10 + i * 0.37, y: 20 + i * 0.13, w: 2500 + i * 0.71, h: 300 + i * 0.29 }, screens)
+        const [one, other] = got.parts.map(([still, x, y, w, h, wider, higher, left, top]) => ({ x: left, y: top, w: Math.round(w * wider), h: Math.round(h * higher) }))
+        if (one.x !== 0 || one.x + one.w !== other.x || other.x + other.w !== got.w || one.y !== 0 || other.y !== 0 || one.h !== got.h || other.h !== got.h)
+          wrong.push([left, right, i])
+      }
+    }
+    same(wrong, [], "a region over two screens has no seam, at any two scales")
+  }
+
   function begin() {
+    seams()
     // Nova's commands as they are installed; the shell's own answers, the
     // clipboard and the other commands write down what they are given.
     run(`bin=\${PATH%%:*}; real=\$(cd "${Quickshell.env("TEST_PLUGINS")}/../../../../lib/nova/bin" && pwd)
@@ -330,7 +347,7 @@ ShellRoot {
     pick("text", () => waiter.when(() => capture.able, "a reader is installed", () => {
       press(Qt.Key_Return, Qt.ControlModifier)
       waiter.when(() => read("nova-capture-text") !== "", "the reader is asked", () => {
-        same(read("nova-capture-text").trim().split("\n"), ["--take", capture.folder, "1280x720", "0", "0", "0", "1280", "720", "1", "0", "0"], "for the whole screen")
+        same(read("nova-capture-text").trim().split("\n"), ["--take", capture.folder, "1280x720", "0", "0", "0", "1280", "720", "1", "1", "0", "0"], "for the whole screen")
         secondScreen()
       })
     }))

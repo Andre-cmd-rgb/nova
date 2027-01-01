@@ -106,23 +106,30 @@ function format(r) {
 // What a command is told of <r>, or null off every screen: its size in
 // pixels, those of the finest screen it is on; the screen it is on and where,
 // in <logical> pixels, "" for the whole of it; and its <parts>, one a screen,
-// each its still, where it is in that, how much larger it is made, and where
-// in the picture it goes.
+// each its still, where it is in that, how much wider and higher it is made,
+// and where in the picture it goes.
 function target(r, screens) {
   const on = screens.filter(s => pixels(r, s))
   if (on.length === 0) return null
-  const ratio = Math.max(...on.map(s => s.ratio))
+  // Every part's edges are on the finest screen's own pixels, so that two
+  // parts that meet on the desktop meet in the picture.
+  const finest = on.reduce((a, b) => b.ratio > a.ratio ? b : a)
+  const placed = part => {
+    const at = v => Math.round(v * finest.ratio)
+    const x = at(part.x - finest.x), y = at(part.y - finest.y)
+    return { x: x, y: y, w: at(part.x + part.w - finest.x) - x, h: at(part.y + part.h - finest.y) - y }
+  }
+  const all = placed(clip(r, around(on)))
   const parts = on.map(s => {
-    const p = pixels(r, s), part = clip(r, s)
-    return [s.still, p.x, p.y, p.w, p.h, ratio / s.ratio,
-      on.length > 1 ? Math.round((part.x - r.x) * ratio) : 0, on.length > 1 ? Math.round((part.y - r.y) * ratio) : 0]
-  })
-  const one = parts[0], all = pixels(on[0], on[0])
+    const p = pixels(r, s), to = placed(clip(r, s))
+    return [s.still, p.x, p.y, p.w, p.h, to.w / p.w, to.h / p.h, to.x - all.x, to.y - all.y]
+  }).filter(part => part[5] > 0 && part[6] > 0)
+  const one = pixels(r, on[0]), whole = pixels(on[0], on[0])
   return {
-    w: on.length > 1 ? Math.round(r.w * ratio) : one[3],
-    h: on.length > 1 ? Math.round(r.h * ratio) : one[4],
+    w: all.w,
+    h: all.h,
     screen: on[0].name,
-    logical: one[3] === all.w && one[4] === all.h ? "" : format(clip(r, on[0])),
+    logical: same(one, whole) ? "" : format(clip(r, on[0])),
     parts: parts
   }
 }

@@ -46,7 +46,7 @@ stills() { mkdir -p "$still" && cp "$SCRATCH/screen.ppm" "$still/0.ppm" && cp "$
 pixels() { vips copy "$1" "$SCRATCH/out.ppm" && tail -c "$2" "$SCRATCH/out.ppm" | od -An -v -tu1 | xargs; }
 
 @test "a region is saved pixel for pixel, on the clipboard and in the corner" {
-  shot --take "$still" 3x2 1 2 1 3 2 1 0 0
+  shot --take "$still" 3x2 1 2 1 3 2 1 1 0 0
   file="$shots/Screenshot 2026-12-05 10.00.00.png"
   [ "$(pixels "$file" 18)" = "$(seq 30 38 | xargs) $(seq 54 62 | xargs)" ]
   cmp "$file" "$SCRATCH/clipboard"
@@ -55,14 +55,14 @@ pixels() { vips copy "$1" "$SCRATCH/out.ppm" && tail -c "$2" "$SCRATCH/out.ppm" 
   [ "$(find "$XDG_RUNTIME_DIR/nova" -type f -printf '%f\n')" = shown.png ]
   # Two in a second keep both.
   stills
-  shot --take "$still" 8x6 0 0 0 8 6 1 0 0
+  shot --take "$still" 8x6 0 0 0 8 6 1 1 0 0
   [ "$(pixels "$shots/Screenshot 2026-12-05 10.00.00-2.png" 144)" = "$(seq 0 143 | xargs)" ]
 }
 
 @test "a region over two screens is put together at the finer one's scale" {
   # The right half of the first, and under its last two columns two pixels
   # of the second, twice as large.
-  shot --take "$still" 6x6 0 4 0 4 6 1 0 0 1 0 0 1 1 2 4 2
+  shot --take "$still" 6x6 0 4 0 4 6 1 1 0 0 1 0 0 1 1 2 2 4 2
   file="$shots/Screenshot 2026-12-05 10.00.00.png"
   [ "$(vipsheader -f width "$file") $(vipsheader -f height "$file") $(vipsheader -f bands "$file")" = '6 6 3' ]
   # Its first row: the first screen's, then nothing, black. Its third: the
@@ -126,7 +126,7 @@ pixels() { vips copy "$1" "$SCRATCH/out.ppm" && tail -c "$2" "$SCRATCH/out.ppm" 
 @test "the text of a region is copied, read in the languages installed" {
   stub tesseract 'if [[ $1 == --list-langs ]]; then printf "%s\n" "List of available languages (3):" eng ita osd; exit; fi
 echo "tesseract ${*:2}" >>"$CALLS"; printf "Ciao\nthere\n"'
-  run text --take "$still" 3x2 0 2 1 3 2 1 0 0
+  run text --take "$still" 3x2 0 2 1 3 2 1 1 0 0
   [ "$status" -eq 0 ]
   [ "$(cat "$SCRATCH/clipboard")" = $'Ciao\nthere' ]
   grep -q '^tesseract stdout -l eng+ita ' "$CALLS"
