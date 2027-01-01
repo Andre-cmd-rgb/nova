@@ -250,7 +250,7 @@ class Computer(VM):
         """Two states of the whole computer. includes: a line that names a file
         which is there only while Nova runs may have come to a file."""
         lives = LIVES + HOME_LIVES + [(re.compile(pattern), "Nova's to keep") for pattern in kept]
-        changed, details = [], []
+        changed, details, fine = {}, [], []
         old, new = before["files"], after["files"]
         for path in sorted(old.keys() | new.keys()):
             if old.get(path) == new.get(path) or any(rule.search(path) for rule, _ in lives):
@@ -262,9 +262,13 @@ class Computer(VM):
             said = [state["texts"].get(path, "").splitlines() for state in (before, after)]
             lines = [line for line in difflib.unified_diff(*said, lineterm="", n=0) if not re.match(r"---|\+\+\+|@@", line)]
             live = [bool(re.match(r"\+.*/run/user/\d+/nova/look/", line)) for line in lines]
-            if not includes or not any(live) or not (all(live) or path not in old and "nova" in path.rsplit("/", 1)[1]):
-                changed.append(about)
+            if includes and any(live) and (all(live) or path not in old and "nova" in path.rsplit("/", 1)[1]):
+                fine.append(path)
+            else:
+                changed[path] = about
             details.append(about + (f"   {old[path]} => {new[path]}" if path in old and path in new else "") + "".join("\n        " + line for line in lines[:60]))
+        # A folder made for such a file.
+        changed = [about for path, about in changed.items() if path in old or not any(file.startswith(path + "/") for file in fine)]
         self.text(f"files {what}.txt".replace(" ", "-"), "\n".join(details))
         self.check(f"{what}: every file as it was", "\n".join(changed))
         for part in ("packages", "asked for", "keys"):
