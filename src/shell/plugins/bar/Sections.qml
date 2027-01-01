@@ -49,7 +49,7 @@ Item {
   }
 
   function drop(slot) {
-    const place = beside ? { fromSection: slot.section, section: beside.section, [after ? "after" : "before"]: beside.widgetId } : null
+    const place = beside && BarModel.moved(bar.config?.layout, slot.key, beside.key, after)
     beside = null
     dragged = null
     // Once the pointer is done with the slot, which may go with the move.

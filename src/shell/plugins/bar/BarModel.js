@@ -128,3 +128,32 @@ function dropPlace(places, x) {
   }
   return nearest && { slot: nearest.slot, after: nearest.after }
 }
+
+// Where <key>'s widget is in shell.json's own <layout>, which lists those
+// that are off too: { section, index }, or null.
+function placeIn(layout, key) {
+  const seen = {}
+  for (const section of SECTIONS) {
+    const list = Array.isArray(layout?.[section]) ? layout[section] : []
+    for (let index = 0; index < list.length; index++) {
+      const entry = list[index]
+      if (typeof entry !== "string" && (!entry?.id || entry.off === true)) continue
+      const id = String(entry.id ?? entry)
+      seen[id] = (seen[id] || 0) + 1
+      if (id + "#" + seen[id] === key) return { section: section, index: index }
+    }
+  }
+  return null
+}
+
+// The move that puts <key>'s widget before or <after> <beside>'s, in
+// shell.json's <layout>, by their places there: an id may be on the bar
+// twice. null where one of them is not in it.
+function moved(layout, key, beside, after) {
+  const from = placeIn(layout, key)
+  const to = placeIn(layout, beside)
+  if (!from || !to) return null
+  // It is taken out first, and those after it move up.
+  const ahead = from.section === to.section && from.index < to.index
+  return { fromSection: from.section, fromIndex: from.index, section: to.section, index: to.index + (after ? 1 : 0) - (ahead ? 1 : 0) }
+}

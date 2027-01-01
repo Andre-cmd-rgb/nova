@@ -165,7 +165,7 @@ ShellRoot {
     sections.follow(Qt.point(to.x + 20, from.y))
     input.mouseRelease(sections, to.x + 20, from.y)
     waiter.when(() => moves.length > 0, "the move is saved", () => {
-      same(moves, [["a", { fromSection: "left", section: "right", after: "two" }]], "let go, the move is saved in shell.json")
+      same(moves, [["a", { fromSection: "left", fromIndex: 1, section: "right", index: 3 }]], "let go, the move is saved in shell.json")
       check(slot("a").widget.clicks === 1 && sections.dragged === null, "and is no click")
       panels()
     })

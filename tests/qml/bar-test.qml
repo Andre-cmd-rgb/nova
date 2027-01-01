@@ -15,9 +15,13 @@ ShellRoot {
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
   Component.onCompleted: Qt.callLater(run)
 
-  // Widgets of these widths, [width, least] for one that can do with less.
+  // Widgets of these widths, [width, least] for one that can do with less,
+  // { vital: width } for one that goes last.
   function wide(name, sizes) {
-    return sizes.map((size, i) => ({ key: name + i, width: [].concat(size)[0], least: [].concat(size).pop() }))
+    return sizes.map((size, i) => {
+      const room = [].concat(size.vital ?? size)
+      return { key: name + i, width: room[0], least: room[room.length - 1], vital: size.vital !== undefined }
+    })
   }
 
   // Fitted into <length>, with 10 at the ends: the centre's start, then the
@@ -50,6 +54,10 @@ ShellRoot {
     same(fitted(300, [110], [30, 20, 100, 10], [50], 2), [130, [110], [0, 0, 100, 10], [50]], "and then the centre's widgets go, from the outermost in")
     same(fitted(300, [60, 90], [100], [50], 0), [140, [60, 0], [100], [50]], "  and those beside it: nothing is ever drawn over another")
 
+    same(fitted(300, [60, { vital: 90 }], [100], [50], 0), [140, [0, 90], [100], [50]], "  a light that says an app looks or listens the last of them")
+    same(fitted(400, [150], [[200, 60]], [150], -1), [160, [150], [80], [150]], "  and none as long as the middle can do with less")
+    same([12.2, 0, -4, NaN, Infinity, undefined].map(Model.pixels), [13, 0, 0, 0, 0, 0], "a width that is none takes no room, and costs no other widget its own")
+
     same(fitted(400, [[300, 50]], [], [60], -1), [330, [300], [], [60]], "with nothing in the centre, the sides share the whole bar")
     same(fitted(400, [[350, 50]], [], [60], -1), [330, [320], [], [60]], "  as far as it goes")
 
@@ -65,11 +73,21 @@ ShellRoot {
       "a widget lands beside the nearest edge")
     same(Model.dropPlace([], 1), null, "and nowhere with no widget there")
 
+    const saved = { left: ["a", { id: "b", off: true }, { id: "a", size: 2 }], center: [], right: [{ id: "c" }, { id: "a" }] }
+    same(["a#1", "a#2", "a#3", "b#1", "c#1", "d#1"].map(key => Model.placeIn(saved, key)),
+      [{ section: "left", index: 0 }, { section: "left", index: 2 }, { section: "right", index: 1 }, null, { section: "right", index: 0 }, null],
+      "a widget's place in shell.json, an id twice on the bar or some switched off")
+    same([Model.moved(saved, "a#1", "a#2", true), Model.moved(saved, "a#3", "a#1", false), Model.moved(saved, "c#1", "a#2", false), Model.moved(saved, "gone#1", "a#1", false)],
+      [{ fromSection: "left", fromIndex: 0, section: "left", index: 2 }, { fromSection: "right", fromIndex: 1, section: "left", index: 0 },
+        { fromSection: "right", fromIndex: 0, section: "left", index: 2 }, null], "  by which it is the one dragged that moves, and beside the one it was let go at")
+
     const icons = [{ id: "telegram", title: "Telegram" }, { id: "blueman", title: "B" }, { id: "blueman", title: "A" }, { id: "nm-applet" }]
     same(Tray.shown(icons, []).map(item => item.title), ["A", "B", null, "Telegram"], "the tray's icons are by id, then by title")
     same(Tray.shown(icons, ["telegram", "blueman\tA"]).map(item => item.id), ["blueman", "nm-applet"], "those hidden are left out, by Id or by Id and title")
     same([Tray.nameOf({ id: "x", title: "X", tooltipTitle: "X: 3 new" }), Tray.nameOf({ id: "x" }), Tray.nameOf({ id: "chrome_status_icon_1" })],
       ["X: 3 new", "x", "An app"], "an icon is called by its tooltip, its title or its id, never by Chromium's counter")
+    same([Tray.nameOf({ id: "x", title: "Chat\n\n\u0007 3\tnew" }), Tray.nameOf({ id: "x", title: " \n" }), Tray.nameOf({ id: "x", title: "y".repeat(1e6) }).length],
+      ["Chat 3 new", "x", 300], "  on one line, and a short one, whatever it says")
 
     console.log("DONE")
     Qt.quit()
