@@ -31,11 +31,22 @@ packages=("$from"/*.pkg.tar.zst)
 mkdir -p -- "$out"
 [[ -z $(ls -A -- "$out") ]] || die "$out is not empty"
 
+# Only a clear no is one: a server that does not answer may well have it.
+is_published() { # file name
+  local code status=0
+  [[ -n $published ]] || return 1
+  code=$(curl -sSL --retry 3 -o /dev/null -w '%{http_code}' "$published/$1") || status=$?
+  # 37: a file:// that is not there.
+  [[ $code != 404 && $status != 37 ]] || return 1
+  [[ $status == 0 && $code =~ ^(200|000)$ ]] || die "$published/$1 cannot be read ($code)"
+}
+
 for package in "${packages[@]}"; do
   name=${package##*/}
   # A web address would change any other character, and pacman not find it.
   [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || die "$name has a character an address cannot have"
-  if [[ -n $published ]] && curl -fsSL --retry 3 -o "$out/$name.sig" "$published/$name.sig"; then
+  if is_published "$name.sig"; then
+    curl -fsSL --retry 3 -o "$out/$name.sig" "$published/$name.sig"
     curl -fsSL --retry 3 -o "$out/$name" "$published/$name"
     gpg --batch --quiet --verify "$out/$name.sig" "$out/$name" || die "$published/$name has no good signature"
   else
