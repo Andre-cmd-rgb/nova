@@ -10,18 +10,14 @@
 --   lua shortcuts.lua reset --all       every one of them
 --
 -- A shortcut's <id> is its name in data/hypr/keys ("close-window"), or the
--- keys it has now, or else the keys it comes with. Keys are written as
--- Hyprland takes them: modifiers and one key, joined by " + ".
+-- keys it has now, or else the keys it comes with.
 --
--- The config is run here as Hyprland runs it, with a stand-in for Hyprland's
--- `hl` that writes down the keys bound and unbound, so what is listed is what
--- Hyprland has: Nova's keys (data/hypr/keys, under nova.section), your changes
--- to them, and the keys of your own config. A change is refused, its reason
--- said in a line on stderr, when its keys are another's, or are kept for
--- typing, apps or the consoles. nova-shortcuts runs this, then has Hyprland
--- read its config again.
+-- The config is run here with a stand-in for Hyprland's `hl` that writes down
+-- the keys bound and unbound, so what is listed is what Hyprland has: Nova's
+-- keys, your changes to them, and the keys of your own config.
 
 local home = os.getenv("HOME") or ""
+local plain_require = require
 local config = (os.getenv("NOVA_PATH") or "/usr/share/nova") .. "/default/hypr/hyprland.lua"
 
 -- ---- JSON -----------------------------------------------------------------
@@ -55,6 +51,11 @@ end
 
 local function list(items)
   return setmetatable(items or {}, { __metatable = "list" })
+end
+
+-- A value as one shell word.
+local function quote(value)
+  return "'" .. tostring(value):gsub("'", "'\\''") .. "'"
 end
 
 -- ---- the config, run with a stand-in for hl ----------------------------------
@@ -127,27 +128,45 @@ local function stand_in()
   }, { __index = function() return nothing end })
 end
 
--- Runs the config; what it prints goes nowhere, as in Hyprland. Says why it
--- stopped, when it did: the keys bound before that are there all the same.
+-- The first mistake in the config, as Lua says it: its file, line and what.
+local mistake
+
+-- Hyprland's require: a file with a mistake is noted and the rest goes on,
+-- and a path with a * in it is every file it matches.
+local function careful_require(name)
+  if name:sub(1, 1) ~= "/" then
+    local there, missing = package.searchpath(name, package.path)
+    if not there then error("module '" .. name .. "' not found" .. missing, 2) end
+  end
+  local files = { name }
+  if name:find("*", 1, true) then
+    files = {}
+    local found = io.popen("ls -d -- " .. quote(name):gsub("%*", "'*'") .. " 2>/dev/null")
+    for path in found:lines() do files[#files + 1] = path end
+    found:close()
+    if #files == 0 then error("module '" .. name .. "' not found", 2) end
+  end
+  local out
+  for _, each in ipairs(files) do
+    local ok, result = pcall(each:sub(1, 1) == "/" and dofile or plain_require, each)
+    if ok then out = result else mistake = mistake or tostring(result) end
+  end
+  return out == nil and {} or out
+end
+
+-- Runs the config; what it prints goes nowhere, as in Hyprland. Returns what
+-- is wrong with it: the keys bound all the same are listed.
 local function run_config()
+  local there = io.open(config)
+  if not there then return "There is no Hyprland config at " .. config .. "." end
+  there:close()
   stand_in()
   local print_was = print
-  print = function() end
-  local problem
-  local there = io.open(config)
-  if not there then
-    problem = "There is no Hyprland config at " .. config .. "."
-  else
-    there:close()
-    local chunk, err = loadfile(config)
-    if chunk then
-      local ok, failure = pcall(chunk)
-      if not ok then err = failure end
-    end
-    if err then problem = "Your Hyprland config stopped with an error: " .. tostring(err) end
-  end
-  print = print_was
-  return problem
+  print, require = function() end, careful_require
+  local ok, failure = pcall(dofile, config)
+  print, require = print_was, plain_require
+  if not ok then mistake = mistake or tostring(failure) end
+  return mistake and "Your Hyprland config has a mistake: " .. mistake
 end
 
 -- ---- the keyboard ----------------------------------------------------------
@@ -466,11 +485,6 @@ end
 -- ---- the file of changes -------------------------------------------------------
 
 local file = home .. "/.config/nova/hypr/shortcuts.lua"
-
--- A value as one shell word.
-local function quote(value)
-  return "'" .. tostring(value):gsub("'", "'\\''") .. "'"
-end
 
 -- Where a change is written: the file, or what it links to, so that a link
 -- (to a dotfiles folder) stays one.

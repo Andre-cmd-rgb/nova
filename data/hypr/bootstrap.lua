@@ -1,13 +1,15 @@
--- Run first by ~/.config/nova/hypr/hyprland.lua: where the config's modules come
--- from. Yours (hypr.*) are in ~/.config/nova, Nova's (default.hypr.*) in NOVA_PATH,
--- both ahead of Lua's own path. Hyprland starts each load of the config in a
--- new Lua state, so this runs on a clean slate every time.
+-- Where the config's modules come from: Nova's are default.hypr.*, yours
+-- hypr.* in ~/.config/nova, and the tools' and the theme's in Nova's state.
 
-local nova_path = os.getenv("NOVA_PATH")
-if nova_path == nil or nova_path == "" then nova_path = "/usr/share/nova" end
-package.path = os.getenv("HOME") .. "/.config/nova/?.lua;" .. nova_path .. "/?.lua;" .. package.path
+local function setting(name, default)
+  local value = os.getenv(name) or ""
+  return value ~= "" and value or default
+end
 
--- Every display rule the config makes is noted from here on, for
--- displays.lua: a rule of yours for a display counts even where your file
--- makes it before Nova's defaults load.
-require("default.hypr.monitor-rules")
+local home = os.getenv("HOME")
+package.path = table.concat({
+  setting("NOVA_PATH", "/usr/share/nova") .. "/?.lua",
+  home .. "/.config/nova/?.lua",
+  setting("XDG_STATE_HOME", home .. "/.local/state") .. "/nova/?.lua",
+  package.path,
+}, ";")

@@ -5,14 +5,9 @@
 
 local dsp = hl.dsp
 
--- Four of the keys below are Lua of Hyprland's own, each the commands of its
--- nova-hyprland-window-* script, step for step: a press starts no process
--- (it started bash, jq and a hyprctl for each step: ten processes for
--- SUPER + O, seven of them hyprctl, one after another). The scripts stay,
--- for `nova hyprland window` and the logout's close-all. Like them, each
--- acts on the focused window as `hyprctl activewindow` names it (none when
--- it is not mapped), and does nothing without one. In nova.actions, so that
--- SUPER + K can run them too.
+-- The keys below that take more than one step of Hyprland's are Lua functions
+-- rather than scripts, so that a press starts no process. They are in
+-- nova.actions, by which SUPER + K runs them too.
 
 -- Every window asked to close, as its close button would, then the first
 -- workspace, for whatever opens next.
@@ -25,54 +20,32 @@ end
 
 local function focused()
   local window = hl.get_active_window()
-  if window and window.mapped then return window end
+  return window and window.mapped and window or nil
 end
 
--- The window told it is fullscreen (client state 2) while Hyprland keeps it
--- in its tile (internal state 0), so a video or a game fills only that tile;
--- or told it is not, when it was.
+-- The window believes it is full screen while it stays in its tile, so a
+-- video or a game fills only that.
 function nova.actions.window_tiled_fullscreen_toggle()
   local window = focused()
-  local told = window and window.fullscreen_client or 0
-  hl.dispatch(dsp.window.fullscreen_state({ internal = 0, client = told == 2 and 0 or 2 }))
+  if not window then return end
+  hl.dispatch(dsp.window.fullscreen_state({ internal = 0, client = window.fullscreen_client == 2 and 0 or 2 }))
 end
 
--- The focused window floated at 1300x900 in the middle of its display,
--- pinned on every workspace, on top and tagged pop; or, the one popped
--- (pinned), back into the tiling, untagged. A step Hyprland refuses with an
--- error ends it there, as it ended the script; one it only warns about (a
--- window it will not pin) does not.
+-- The window floats in the middle, on top and on every workspace; or, one that
+-- does already, goes back into the tiling.
 function nova.actions.window_pop()
   local window = focused()
   if not window then return end
-  local steps
   if window.pinned then
-    steps = {
-      dsp.window.pin({ window = window }),
-      dsp.window.float({ window = window, action = "toggle" }),
-      dsp.window.tag({ window = window, tag = "-pop" }),
-    }
-  else
-    steps = {
-      dsp.window.float({ window = window, action = "toggle" }),
-      dsp.window.resize({ window = window, x = 1300, y = 900 }),
-      dsp.window.center({ window = window }),
-      dsp.window.pin({ window = window }),
-      dsp.window.alter_zorder({ window = window, mode = "top" }),
-      dsp.window.tag({ window = window, tag = "+pop" }),
-    }
+    hl.dispatch(dsp.window.pin({ window = window }))
+    hl.dispatch(dsp.window.float({ window = window, action = "disable" }))
+    return
   end
-  for _, step in ipairs(steps) do
-    local result = hl.dispatch(step)
-    if type(result) == "table" and result.ok == false and result.level == "error" then return end
-  end
-end
-
--- The focused window drawn opaque, or see-through as before.
-function nova.actions.window_transparency_toggle()
-  local window = focused()
-  if not window then return end
-  hl.dispatch(dsp.window.set_prop({ window = window, prop = "opaque", value = "toggle" }))
+  hl.dispatch(dsp.window.float({ window = window, action = "enable" }))
+  hl.dispatch(dsp.window.resize({ window = window, x = 1300, y = 900 }))
+  hl.dispatch(dsp.window.center({ window = window }))
+  hl.dispatch(dsp.window.pin({ window = window }))
+  hl.dispatch(dsp.window.alter_zorder({ window = window, mode = "top" }))
 end
 
 nova.section("Windows")
@@ -89,23 +62,25 @@ nova.bind("SUPER + J", "Split the other way", dsp.layout("togglesplit"), { id = 
 nova.bind("SUPER + P", "Window at its own size in its tile", dsp.window.pseudo(), { id = "window-own-size" })
 nova.bind("SUPER + ALT + Home", "Remember window width", "nova-hyprland-window-width save", { id = "remember-window-width" })
 nova.bind("SUPER + Home", "Restore window width", "nova-hyprland-window-width restore", { id = "restore-window-width" })
-nova.bind("SUPER + BACKSPACE", "Make window see-through or solid", nova.actions.window_transparency_toggle, { id = "see-through-or-solid" })
+-- The tag is a rule's (rules.lua).
+nova.bind("SUPER + BACKSPACE", "Make window see-through or solid", dsp.window.tag({ tag = "see-through" }), { id = "see-through-or-solid" })
 nova.bind("SUPER + SHIFT + BACKSPACE", "Gaps between windows on or off", "nova-hyprland-window-gaps-toggle", { id = "gaps-on-or-off" })
 nova.bind("SUPER + CTRL + BACKSPACE", "Lone window square or full size", "nova-hyprland-window-single-square-aspect-toggle", { id = "lone-window-square" })
 
-nova.bind("SUPER + LEFT", "Focus window to the left", dsp.focus({ direction = "l" }), { id = "focus-left" })
-nova.bind("SUPER + RIGHT", "Focus window to the right", dsp.focus({ direction = "r" }), { id = "focus-right" })
-nova.bind("SUPER + UP", "Focus window above", dsp.focus({ direction = "u" }), { id = "focus-up" })
-nova.bind("SUPER + DOWN", "Focus window below", dsp.focus({ direction = "d" }), { id = "focus-down" })
+local directions = { { "LEFT", "l", "left" }, { "RIGHT", "r", "right" }, { "UP", "u", "up" }, { "DOWN", "d", "down" } }
+local beside = { left = "to the left", right = "to the right", up = "above", down = "below" }
+for _, each in ipairs(directions) do
+  local key, direction, name = each[1], each[2], each[3]
+  nova.bind("SUPER + " .. key, "Focus window " .. beside[name], dsp.focus({ direction = direction }), { id = "focus-" .. name })
+end
+for _, each in ipairs(directions) do
+  local key, direction, name = each[1], each[2], each[3]
+  nova.bind("SUPER + SHIFT + " .. key, "Swap window " .. (name == "left" and "to the left" or name == "right" and "to the right" or name),
+    dsp.window.swap({ direction = direction }), { id = "swap-" .. name })
+end
 
-nova.bind("SUPER + SHIFT + LEFT", "Swap window to the left", dsp.window.swap({ direction = "l" }), { id = "swap-left" })
-nova.bind("SUPER + SHIFT + RIGHT", "Swap window to the right", dsp.window.swap({ direction = "r" }), { id = "swap-right" })
-nova.bind("SUPER + SHIFT + UP", "Swap window up", dsp.window.swap({ direction = "u" }), { id = "swap-up" })
-nova.bind("SUPER + SHIFT + DOWN", "Swap window down", dsp.window.swap({ direction = "d" }), { id = "swap-down" })
-
--- ALT + TAB cycles the windows and raises the one it lands on, which a
--- floating window behind another needs: two binds of the same keys, one
--- shortcut.
+-- The window ALT + TAB lands on is raised too, which one behind a floating
+-- window needs: two binds of the same keys, one shortcut.
 nova.bind("ALT + TAB", "Next window", dsp.window.cycle_next(), { id = "next-window" })
 nova.bind("ALT + SHIFT + TAB", "Previous window", dsp.window.cycle_next({ next = false }), { id = "previous-window" })
 nova.bind("ALT + TAB", nil, dsp.window.bring_to_top(), { id = "next-window" })
@@ -127,11 +102,10 @@ nova.bind("SUPER + mouse:273", "Resize window", dsp.window.resize(), { id = "dra
 -- Groups: windows stacked in one tile, as tabs.
 nova.bind("SUPER + G", "Group window, or undo the group", dsp.group.toggle(), { id = "group-window" })
 nova.bind("SUPER + ALT + G", "Move window out of its group", dsp.window.move({ out_of_group = true }), { id = "out-of-group" })
-
-nova.bind("SUPER + ALT + LEFT", "Move window into the group to the left", dsp.window.move({ into_group = "l" }), { id = "into-group-left" })
-nova.bind("SUPER + ALT + RIGHT", "Move window into the group to the right", dsp.window.move({ into_group = "r" }), { id = "into-group-right" })
-nova.bind("SUPER + ALT + UP", "Move window into the group above", dsp.window.move({ into_group = "u" }), { id = "into-group-up" })
-nova.bind("SUPER + ALT + DOWN", "Move window into the group below", dsp.window.move({ into_group = "d" }), { id = "into-group-down" })
+for _, each in ipairs(directions) do
+  local key, direction, name = each[1], each[2], each[3]
+  nova.bind("SUPER + ALT + " .. key, "Move window into the group " .. beside[name], dsp.window.move({ into_group = direction }), { id = "into-group-" .. name })
+end
 
 nova.bind("SUPER + ALT + TAB", "Next window in group", dsp.group.next(), { id = "group-next" })
 nova.bind("SUPER + ALT + SHIFT + TAB", "Previous window in group", dsp.group.prev(), { id = "group-previous" })
@@ -145,26 +119,18 @@ end
 
 nova.section("Workspaces")
 
-for number = 1, 10 do
-  local key = "code:" .. (number + 9)
-  local workspace = tostring(number)
-  nova.bind("SUPER + " .. key, "Switch to workspace " .. number, dsp.focus({ workspace = workspace }), { id = "workspace-" .. number })
+local function each_workspace(mods, describe, action, id)
+  for number = 1, 10 do
+    nova.bind(mods .. " + code:" .. (number + 9), describe:format(number), action(tostring(number)), { id = id:format(number) })
+  end
 end
-for number = 1, 10 do
-  local key = "code:" .. (number + 9)
-  local workspace = tostring(number)
-  nova.bind("SUPER + SHIFT + " .. key, "Move window to workspace " .. number, dsp.window.move({ workspace = workspace }), { id = "to-workspace-" .. number })
-end
-for number = 1, 10 do
-  local key = "code:" .. (number + 9)
-  local workspace = tostring(number)
-  nova.bind(
-    "SUPER + SHIFT + ALT + " .. key,
-    "Move window to workspace " .. number .. ", staying here",
-    dsp.window.move({ workspace = workspace, follow = false }),
-    { id = "to-workspace-" .. number .. "-staying" }
-  )
-end
+each_workspace("SUPER", "Switch to workspace %d", function(workspace) return dsp.focus({ workspace = workspace }) end, "workspace-%d")
+each_workspace("SUPER + SHIFT", "Move window to workspace %d", function(workspace)
+  return dsp.window.move({ workspace = workspace })
+end, "to-workspace-%d")
+each_workspace("SUPER + SHIFT + ALT", "Move window to workspace %d, staying here", function(workspace)
+  return dsp.window.move({ workspace = workspace, follow = false })
+end, "to-workspace-%d-staying")
 
 nova.bind("SUPER + TAB", "Next workspace", dsp.focus({ workspace = "e+1" }), { id = "next-workspace" })
 nova.bind("SUPER + SHIFT + TAB", "Previous workspace", dsp.focus({ workspace = "e-1" }), { id = "previous-workspace" })
@@ -177,7 +143,8 @@ nova.bind("SUPER + ALT + S", "Move window to the scratchpad", dsp.window.move({ 
 
 nova.bind("CTRL + ALT + TAB", "Next display", dsp.focus({ monitor = "+1" }), { id = "next-display" })
 nova.bind("CTRL + ALT + SHIFT + TAB", "Previous display", dsp.focus({ monitor = "-1" }), { id = "previous-display" })
-nova.bind("SUPER + SHIFT + ALT + LEFT", "Move workspace to the display on the left", dsp.workspace.move({ monitor = "l" }), { id = "workspace-to-display-left" })
-nova.bind("SUPER + SHIFT + ALT + RIGHT", "Move workspace to the display on the right", dsp.workspace.move({ monitor = "r" }), { id = "workspace-to-display-right" })
-nova.bind("SUPER + SHIFT + ALT + UP", "Move workspace to the display above", dsp.workspace.move({ monitor = "u" }), { id = "workspace-to-display-up" })
-nova.bind("SUPER + SHIFT + ALT + DOWN", "Move workspace to the display below", dsp.workspace.move({ monitor = "d" }), { id = "workspace-to-display-down" })
+local towards = { left = "on the left", right = "on the right", up = "above", down = "below" }
+for _, each in ipairs(directions) do
+  local key, direction, name = each[1], each[2], each[3]
+  nova.bind("SUPER + SHIFT + ALT + " .. key, "Move workspace to the display " .. towards[name], dsp.workspace.move({ monitor = direction }), { id = "workspace-to-display-" .. name })
+end

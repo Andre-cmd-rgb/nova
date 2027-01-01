@@ -7,12 +7,8 @@ local function key(id, keys, description, action)
   nova.bind(keys, description, action, { id = id, locked = true })
 end
 
--- Volume, brightness, the keyboard light and the media player are the
--- shell's global shortcuts (volume to the keyboard light its nova.keys
--- service, the player src/shell/services/ShellKeys.qml): a press starts no
--- process, or one lookup behind a speaker tuning, and a backlight step one
--- brightnessctl. A global shortcut gets a press and a release and nothing
--- between, so the shell repeats a held key itself.
+-- The shell's, as global shortcuts: a press starts no process. The shell
+-- repeats a held key itself, as it gets only the press and the release.
 local function shell(name)
   return hl.dsp.global("nova:" .. name)
 end
@@ -38,7 +34,7 @@ key("volume-down-a-little", "ALT + XF86AudioLowerVolume", "Volume down a little"
 key("brightness-up-a-little", "ALT + XF86MonBrightnessUp", "Brightness up a little", shell("brightness-up-fine"))
 key("brightness-down-a-little", "ALT + XF86MonBrightnessDown", "Brightness down a little", shell("brightness-down-fine"))
 
--- The player the shell shows (its media service).
+-- The player the shell shows.
 key("next-track", "XF86AudioNext", "Next track", shell("media-next"))
 key("next-track-play-key", "ALT + XF86AudioPlay", "Next track", shell("media-next"))
 key("play-pause-pause-key", "XF86AudioPause", "Play or pause", shell("media-play-pause"))

@@ -3,11 +3,9 @@
 
 nova.section("System")
 
--- Presses mods + key in what has the focus, a window or a layer (a panel), and
--- lets go 50 ms later. Hyprland's send_shortcut can leave the key it sends held
--- and repeating (https://github.com/hyprwm/Hyprland/discussions/14099), so the
--- press and the release go separately. A virtual keyboard (wtype) would not
--- do: the SUPER still held down would join the shortcut.
+-- Presses mods + key in what has the focus, and lets go 50 ms later:
+-- Hyprland's send_shortcut can leave the key held and repeating
+-- (https://github.com/hyprwm/Hyprland/discussions/14099).
 local function tap(mods, key)
   local function key_goes(state)
     hl.dispatch(hl.dsp.send_key_state({ mods = mods, key = key, state = state }))

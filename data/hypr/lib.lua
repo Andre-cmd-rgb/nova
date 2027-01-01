@@ -1,19 +1,17 @@
--- The global `nova`: Nova's helpers for its Hyprland config, and for yours in
--- ~/.config/hypr. `o` is the same table, under the name older configs use.
+-- The global `nova`: what Nova's Hyprland settings are written with, and yours
+-- in ~/.config/nova/hypr can be.
 --
 --   nova.bind(keys, description, action [, options])
 --   nova.section(name)              the shortcuts' section in Settings, for the binds after it
---                                   (each of Nova's shortcuts has options.id, its name)
 --   nova.window(match, rules)
 --   nova.launch(command)            the command as an app of its own
 --   nova.launch_on_start(command)   that, once the session has started
 --   nova.exec_on_start(command)     the command as is, once the session has started
---   nova.actions                    Lua functions Nova's keys run, by name
+--   nova.actions                    Lua functions the keys run, by name
 
 local function setting(name, default)
-  local value = os.getenv(name)
-  if value == nil or value == "" then return default end
-  return value
+  local value = os.getenv(name) or ""
+  return value ~= "" and value or default
 end
 
 local home = os.getenv("HOME")
@@ -22,15 +20,10 @@ nova = {
   home = home,
   path = setting("NOVA_PATH", "/usr/share/nova"),
   lib = setting("NOVA_LIB", "/usr/lib/nova"),
-  -- Where Nova's tools keep the user's state.
   state = setting("XDG_STATE_HOME", home .. "/.local/state") .. "/nova",
+  -- SUPER + K runs one as `hyprctl dispatch nova.actions.<name>`.
+  actions = {},
 }
-o = nova
-
--- The Lua functions Nova's keys run (keys/windows.lua), by name: SUPER + K
--- runs one as Hyprland's `hyprctl dispatch nova.actions.<name>`, which takes
--- a function as it takes a dispatcher.
-nova.actions = {}
 
 -- A value as one shell word.
 function nova.quote(value)
@@ -39,6 +32,12 @@ end
 
 function nova.launch(command)
   return "nova-launch -- " .. command
+end
+
+-- Whether a connector is the laptop's own panel.
+function nova.internal(name)
+  name = name or ""
+  return (name:match("^eDP%-") or name:match("^LVDS%-") or name:match("^DSI%-")) ~= nil
 end
 
 -- What a key runs, from one of the shorthands nova.bind takes.
@@ -57,26 +56,21 @@ local function command(action)
   return action
 end
 
--- Nova's keyboard shortcuts: the keys bound while a section is named, which
--- Settings → Keyboard Shortcuts lists under that name, as `nova shortcuts`
--- does. Each is known by its id (options.id, "close-window"), which stays
--- the same whatever keys it comes with, and binds with the same id (a press
--- and its release) are one shortcut, named by the one with a description. A
--- bind in a section with no id (a lid switch) is fixed. What was bound is
--- kept in nova.shortcuts, in order: { id, section, description, keys (as it
--- comes), bound (the keys it has now, or false for one turned off), options,
--- handle }.
+-- Nova's shortcuts: the keys bound while a section is named, as Settings →
+-- Keyboard Shortcuts lists them. Each is known by its id (options.id), which
+-- stays the same whatever keys it is on; binds of one id (a press and its
+-- release) are one shortcut, and one with no id (a lid switch) is fixed. In
+-- order: { id, section, description, keys (as it comes), bound (the keys it
+-- has, false when turned off), options, handle }.
 nova.shortcuts = {}
 
 local section
--- The section the binds after this are in; nil for binds that are no
--- shortcut of Nova's (yours, and those Nova makes as a layer opens).
 function nova.section(name)
   section = name
 end
 
--- The modifiers by every name Hyprland takes for them, and in the order
--- they are written.
+-- The modifiers by every name Hyprland takes for them, and the order they
+-- are written in.
 local modifiers = {
   SUPER = "SUPER", WIN = "SUPER", LOGO = "SUPER", MOD4 = "SUPER", META = "SUPER",
   SHIFT = "SHIFT", CTRL = "CTRL", CONTROL = "CTRL", ALT = "ALT", MOD1 = "ALT",
@@ -84,8 +78,7 @@ local modifiers = {
 }
 local order = { "SUPER", "SHIFT", "CTRL", "ALT", "CAPS", "MOD2", "MOD3", "MOD5" }
 
--- Keys in one form: "super+shift + b" is "SUPER + SHIFT + b", the
--- modifiers in one order and spelling and the keys as written.
+-- Keys in one form: "super+shift + b" is "SUPER + SHIFT + b".
 function nova.combo(keys)
   local held, words = {}, {}
   for word in tostring(keys):gmatch("[^+]+") do
@@ -100,15 +93,13 @@ function nova.combo(keys)
   for _, modifier in ipairs(order) do
     if held[modifier] then combo[#combo + 1] = modifier end
   end
-  for _, word in ipairs(words) do combo[#combo + 1] = word end
+  table.move(words, 1, #words, #combo + 1, combo)
   return table.concat(combo, " + ")
 end
 
--- Your changes to Nova's shortcuts, which Settings writes (nova shortcuts):
--- a table from a shortcut's id to the keys it has now, or to false. Read
--- with no globals (only strings' own methods are there to call); a file that
--- cannot be read changes nothing, so a mistake in it leaves Nova's keys as
--- they come.
+-- Your changes to Nova's shortcuts, which Settings writes (nova shortcuts): a
+-- table from a shortcut's id to the keys it has now, or to false. Read as
+-- data, with no globals; a file that cannot be read changes nothing.
 nova.shortcuts_file = home .. "/.config/nova/hypr/shortcuts.lua"
 local changes = {}
 
@@ -164,25 +155,15 @@ function nova.bind(keys, description, action, options)
   return shortcut.handle
 end
 
--- A key that turns one of Nova's toggles (nova-toggle-<name>) on or off.
-function nova.bind_toggle(keys, description, toggle, options)
-  return nova.bind(keys, description, "nova-toggle-" .. toggle, options)
-end
-
--- Binds that exist only while a layer of `namespace` is on screen: made by
--- make(), which returns their handles, as the first opens, and removed by
--- handle once none is left (unbinding the key would take a binding of the
--- same key in your config with it). Hyprland is asked which are left, rather
--- than told by a count, so one close that goes unseen is put right at the next.
--- They are no shortcuts of Nova's: they are made outside any section.
+-- Binds that are there only while a layer of `namespace` is on screen: make()
+-- makes them and returns their handles. They go by handle, as unbinding their
+-- keys would take your own binds of the same keys too. Hyprland is asked which
+-- layers are left: a count would be wrong for good after one missed close.
 function nova.bind_while_layer(namespace, make)
   local handles
   hl.on("layer.opened", function(layer)
     if layer.namespace ~= namespace or handles then return end
-    local was = section
-    section = nil
     handles = make()
-    section = was
   end)
   hl.on("layer.closed", function(layer)
     if layer.namespace ~= namespace or not handles then return end
@@ -197,14 +178,8 @@ end
 -- A window rule. `match` is a class pattern, or a table of what to match
 -- ({ class = ..., title = ..., tag = ... }).
 function nova.window(match, rules)
-  local rule = {}
+  local rule = { match = type(match) == "string" and { class = match } or match }
   for key, value in pairs(rules) do rule[key] = value end
-  if type(match) == "string" then
-    rule.match = { class = match }
-  else
-    rule.match = {}
-    for key, value in pairs(match) do rule.match[key] = value end
-  end
   return hl.window_rule(rule)
 end
 
@@ -214,35 +189,4 @@ end
 
 function nova.launch_on_start(command)
   nova.exec_on_start(nova.launch(command))
-end
-
--- Runs a Lua file when it exists. Errors inside it surface as usual.
-function nova.run_if_present(path)
-  local file = io.open(path)
-  if not file then return end
-  file:close()
-  dofile(path)
-end
-
--- The *.lua files in each directory, sorted, from one process: Lua cannot list
--- a directory itself. Returns { [directory] = { path, ... } }.
-function nova.lua_files(directories)
-  local found = {}
-  local words = {}
-  for _, directory in ipairs(directories) do
-    found[directory] = {}
-    words[#words + 1] = nova.quote(directory)
-  end
-
-  local find = io.popen("exec find " .. table.concat(words, " ") .. " -maxdepth 1 -type f -name '*.lua' 2>/dev/null")
-  if find then
-    for path in find:lines() do
-      local list = found[path:match("^(.*)/[^/]*$")]
-      if list then list[#list + 1] = path end
-    end
-    find:close()
-  end
-
-  for _, list in pairs(found) do table.sort(list) end
-  return found
 end

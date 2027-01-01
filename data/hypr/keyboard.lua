@@ -1,13 +1,10 @@
--- The keyboard layout, from /etc/vconsole.conf, where the installer writes
--- XKBLAYOUT and XKBVARIANT. The session (input.lua) and the login greeter
--- both read it here, so a password is typed on the same keys at both. The
--- layouts chosen in Settings are the session's alone (M.chosen).
+-- The keyboard layout, from /etc/vconsole.conf. The session (input.lua) and
+-- the login greeter both read it here, so a password is typed on the same keys
+-- at both. nova-input uses M.chosen for the layouts chosen in Settings.
 
 local M = {}
 
--- A setting there, a shell-style NAME=value line: the value of the last line
--- for that name, with a trailing comment off and then its quotes. nil when no
--- line sets it, or there is no file.
+-- A setting there, without its quotes and comment; nil where none sets it.
 local function vconsole(name)
   local file = io.open("/etc/vconsole.conf")
   if not file then return nil end
@@ -27,11 +24,9 @@ for code in NON_LATIN:gmatch("%S+") do
   non_latin[code] = true
 end
 
--- { layout, variant, options } for Hyprland's kb_layout, kb_variant and
--- kb_options. Hyprland matches key bindings against the first layout listed,
--- whichever is in use, so with a non-Latin one first SUPER + W and every
--- other letter binding would do nothing. US goes first then, and Left Alt +
--- Right Alt switches to the system's layout.
+-- { layout, variant, options }. Hyprland matches keys against the first layout,
+-- whichever is in use, so with a non-Latin one first SUPER + W would do nothing.
+-- US goes first then, and Left Alt + Right Alt switches.
 function M.layout()
   local layout, variant = vconsole("XKBLAYOUT") or "us", vconsole("XKBVARIANT") or ""
   if non_latin[layout:match("^[^,]*")] then
@@ -40,14 +35,10 @@ function M.layout()
   return { layout = layout, variant = variant, options = "" }
 end
 
--- The layouts chosen in Settings → Keyboard & Mouse (nova input), as a list
--- of layouts and one of their variants, and the grp: option that switches
--- between them, "" for none and nil for what is set already: Hyprland's
--- input settings for them. A non-Latin layout first gets US ahead of it, as
--- above: the US among them, moved up, else one more (nova input keeps the
--- whole to four, xkb's most). The options set so far, Nova's and yours, are
--- kept, all but their switch; with no switch set anywhere, two layouts or
--- more get both Alts.
+-- Hyprland's input settings for the layouts chosen in Settings (nova input): a
+-- list of layouts, one of their variants, and the grp: option that switches
+-- between them ("" for none, nil for what is set already, else both Alts). US
+-- goes ahead of a non-Latin first one, as above; other options are kept.
 function M.chosen(layouts, variants, switch)
   if non_latin[layouts[1]] then
     local at

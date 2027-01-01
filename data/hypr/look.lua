@@ -1,44 +1,42 @@
--- How windows look: gaps, borders, groups and their tab bar, and animations.
--- The theme sets the border colors after this (theme/templates/hyprland.lua.tpl).
--- Only what differs from Hyprland's own defaults is set: its gaps between
--- windows (5) and dwindle layout are Nova's too.
+-- How windows look and move: gaps, borders, corners, shadows and animations.
+-- The theme sets the colours after this (theme/templates/hyprland.lua.tpl).
 -- https://wiki.hypr.land/Configuring/Basics/Variables/
 
 local border = { colors = { "rgba(33ccffee)", "rgba(00ff99ee)" }, angle = 45 }
 local inactive_border = "rgba(595959aa)"
 
 hl.config({
+  -- 8 between windows and 8 at the screen's edge, on the 4 px grid.
   general = {
-    gaps_out = 10,
+    gaps_in = 4,
+    gaps_out = 8,
     border_size = 2,
     col = { active_border = border, inactive_border = inactive_border },
   },
 
-  -- Round corners, which the shell's bar, menus and panels take for theirs
-  -- (src/shell/Commons/Style.qml). No shadows, which cost GPU work for every
-  -- window in every frame. Blur behind the terminal alone (rules.lua), which
-  -- asks for it and whose background is a little see-through
-  -- (theme/templates/foot.ini.tpl): a tiled one has only the desktop's
-  -- background behind it, whose blur Hyprland makes once and keeps until the
-  -- background changes (new_optimizations, on by default).
   decoration = {
+    -- The shell's panels and menus take theirs from this one.
     rounding = 8,
-    shadow = { enabled = false },
-    blur = { enabled = true, size = 8, passes = 3 },
+    -- Floating windows stand above the tiles on a soft shadow; the tiles have
+    -- none (rules.lua), so the desktop costs nothing for it.
+    shadow = { range = 24, render_power = 3, color = "rgba(00000066)", offset = { 0, 4 } },
+    -- Behind terminals alone (rules.lua). Hyprland blurs the background once
+    -- for the tiled ones, and keeps it.
+    blur = { size = 8, passes = 3 },
+    dim_special = 0.3,
   },
 
-  -- The tab bar of a group: a tab a gradient, its title bold for the window
-  -- in view. Its colours are the theme's (theme/templates/hyprland.lua.tpl).
+  -- A group's tabs. The title of the window in view is bold.
   group = {
     col = { border_active = border, border_inactive = inactive_border },
     groupbar = {
-      height = 22,
+      height = 24,
       font_size = 12,
       font_family = "monospace",
       font_weight_active = "ultraheavy",
       indicator_height = 1,
-      indicator_gap = 5,
-      gaps_in = 5,
+      indicator_gap = 4,
+      gaps_in = 4,
       gaps_out = 0,
       gradients = true,
       gradient_rounding = 0,
@@ -47,72 +45,69 @@ hl.config({
   },
 })
 
+-- ---------------------------------------------------------------- motion
+-- Things come in about 200 ms and leave in 130, and nothing bounces.
 -- https://wiki.hypr.land/Configuring/Advanced-and-Cool/Animations/
--- Hyprland has "default" and "linear" of its own.
-local function bezier(name, x1, y1, x2, y2)
-  hl.curve(name, { type = "bezier", points = { { x1, y1 }, { x2, y2 } } })
-end
-bezier("easeOutQuint", 0.23, 1, 0.32, 1)
-bezier("almostLinear", 0.5, 0.5, 0.75, 1.0)
-bezier("quick", 0.15, 0, 0.1, 1)
 
--- Windows move, resize and open on a spring, as in the config Hyprland 0.57
--- ships as its example. A timed curve such as easeOutQuint sets off at full
--- speed: it covered nearly a fifth of a move in its first frame (222 of the
--- 1195 logical pixels the first terminal's edge goes as a second one opens),
--- so a window jumped as it began, and jumped again each time its place
--- changed before it got there, as when terminals are opened one after
--- another and each splits the last. A spring starts from rest. Sent
--- somewhere new while it moves, a window keeps its speed only as a share of
--- the way per second (hyprutils scales the speed for single numbers, not for
--- a position or a size), so a window split the other way while it is still
--- opening still turns at once, less sharply.
--- This one is damped to 0.95 of critical (damping 42; critical is 2 x the
--- square root of its stiffness, 44): it comes to rest without passing its
--- place by a pixel, and without the slow last creep of a fully damped
--- spring. The example's ("easy") overshot by 2%, an edge passing its tile by
--- 22 pixels and coming back. Gentler than easeOutQuint and a little
--- slower, as hyprutils steps it at 60 frames a second: a first frame of 64
--- pixels (222), at most 164 a frame (222), 90% of the way in 0.17 s (0.15),
--- 99% in 0.28 s (0.25). It was 400/38 (54 and 150 pixels, 0.18 and 0.3 s)
--- until windows were wanted a little quicker to open and close; the
--- stiffness and damping went up together, keeping the damping and the
--- start from rest.
--- A spring takes no speed; hl.animation asks for one all the same.
+-- What changes place moves on a spring, which starts from rest and can be sent
+-- elsewhere on its way. Damping just under critical, twice the stiffness's
+-- square root: it stops without passing its place, and without a slow creep.
 hl.curve("settle", { type = "spring", mass = 1, stiffness = 484, damping = 42 })
+-- The same, slower, for a whole workspace's way across the screen.
+hl.curve("glide", { type = "spring", mass = 1, stiffness = 289, damping = 32.5 })
+-- What only appears or changes colour.
+hl.curve("ease", { type = "bezier", points = { { 0.25, 1 }, { 0.5, 1 } } })
 
+-- The last word on how workspaces move, yours included, for `at_once` below.
+local workspaces
+local animation = hl.animation
+hl.animation = function(spec)
+  if spec.leaf == "workspaces" then workspaces = spec end
+  return animation(spec)
+end
+
+-- Speeds are in tenths of a second; a spring has its own, but must name one.
 local function animate(leaf, speed, curve, style)
-  hl.animation({ leaf = leaf, enabled = true, speed = speed, bezier = curve, style = style })
-end
-local function spring(leaf, curve, style)
-  hl.animation({ leaf = leaf, enabled = true, speed = 1, spring = curve, style = style })
-end
-local function still(leaf)
-  hl.animation({ leaf = leaf, enabled = false })
+  local kind = (curve == "settle" or curve == "glide") and "spring" or "bezier"
+  hl.animation({ leaf = leaf, enabled = true, speed = speed, [kind] = curve, style = style })
 end
 
--- A window opens from 87% of its size and fades in as the spring brings it
--- to its place; a closing one is a picture of its last frame, which shrinks
--- to 87% in a straight line in 0.14 s and fades out nearly as straight
--- (almostLinear) in 0.13 s (a speed is tenths of a second). Its contents,
--- border and blur go as one only in Nova's Hyprland
--- (packaging/hyprland/UPSTREAM.md): Hyprland 0.57.2 took that picture
--- after a terminal had already given up its contents, so an empty border
--- shrank, around a blur that outlasted it.
-animate("global", 10, "default")
-animate("border", 5.39, "easeOutQuint")
-spring("windows", "settle")
-spring("windowsIn", "settle", "popin 87%")
-animate("windowsOut", 1.36, "linear", "popin 87%")
-animate("fadeIn", 1.58, "almostLinear")
-animate("fadeOut", 1.33, "almostLinear")
-animate("fade", 3.03, "quick")
-still("fadeSwitch")
-animate("layers", 3.81, "easeOutQuint")
-animate("layersIn", 4, "easeOutQuint", "fade")
-animate("layersOut", 1.5, "linear", "fade")
-animate("fadeLayersIn", 1.79, "almostLinear")
-animate("fadeLayersOut", 1.39, "almostLinear")
--- Switching workspaces is instant.
-still("workspaces")
-animate("specialWorkspace", 3, "easeOutQuint", "slidevert")
+animate("global", 2, "ease")
+animate("windows", 1, "settle")
+animate("windowsIn", 1, "settle", "popin 90%")
+animate("windowsOut", 1.3, "ease", "popin 95%")
+animate("fadeIn", 1.5, "ease")
+animate("fadeOut", 1.3, "linear")
+-- The focus is where the key sent it at once.
+hl.animation({ leaf = "fadeSwitch", enabled = false })
+animate("border", 1.3, "ease")
+animate("layersIn", 2, "ease", "fade")
+animate("layersOut", 1.3, "ease", "fade")
+animate("fadeLayersIn", 1.5, "ease")
+animate("fadeLayersOut", 1.3, "linear")
+animate("workspaces", 1, "glide", "slide")
+animate("specialWorkspaceIn", 1, "settle", "slidefadevert 10%")
+animate("specialWorkspaceOut", 1.3, "ease", "slidefadevert 10%")
+
+-- A workspace slides after a swipe and for a click, which show where it is.
+-- With Super held it is there at once: whoever presses a key knows where they
+-- are going. Hyprland reads whether to animate at the next frame.
+local presses = 0
+hl.on("workspace.active", function()
+  if workspaces.enabled == false or not (hl.is_key_down("Super_L") or hl.is_key_down("Super_R")) then return end
+  presses = presses + 1
+  local this = presses
+  animation({ leaf = "workspaces", enabled = false })
+  hl.timer(function()
+    if this == presses then animation(workspaces) end
+  end, { timeout = 80, type = "oneshot" })
+end)
+
+-- foot empties its window before it closes it, so what would fade is a frame
+-- round nothing: its windows go at once, and the others glide into the place.
+hl.on("window.close", function(window)
+  local class = tostring(window.class)
+  if class:match("foot$") or class:match("^org%.nova%.") or class:match("^TUI%.") then
+    hl.dispatch(hl.dsp.window.set_prop({ window = window, prop = "no_anim", value = "1" }))
+  end
+end)
