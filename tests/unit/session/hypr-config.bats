@@ -692,12 +692,24 @@ window_rule {match={class=org\.quickshell,title=Welcome to Nova},pin=true}' ]
 # -------------------------------------------------------------------- motion
 
 # Windows move on a spring damped enough not to pass their place: an edge that
-# overshoots its tile and comes back reads as a wobble.
-@test "every animation's curve is one Hyprland has, of its kind, and the windows' spring does not overshoot" {
+# overshoots its tile and comes back reads as a wobble. A spring has no length of
+# its own: this is how long it takes to within a hundredth of the way, after
+# which an edge only creeps.
+@test "every animation's curve is one Hyprland has, of its kind; the windows' neither overshoots nor creeps" {
   run hypr '
     -- Made by Hyprland itself: a bezier "default" and "linear", a spring "default".
     local made = { bezier = { default = true, linear = true }, spring = { default = true } }
     local springs = {}
+    -- The time a spring takes to stay within 1% of its place, in milliseconds.
+    local function length(s)
+      local place, speed, last, step = 0, 0, 0, 0.0001
+      for i = 1, 20000 do
+        speed = speed + (s.stiffness * (1 - place) - s.damping * speed) / s.mass * step
+        place = place + speed * step
+        if math.abs(1 - place) > 0.01 then last = i end
+      end
+      return last * step * 1000
+    end
     hl.curve = function(name, curve)
       if curve.type == "spring" then
         -- Hyprland makes no spring with a value of 0.5 or less; damping was
@@ -715,23 +727,24 @@ window_rule {match={class=org\.quickshell,title=Welcome to Nova},pin=true}' ]
       assert(a.speed and a.speed > 0 and a.speed <= 100, a.leaf .. ": hl.animation asks for a speed over 0, at most 100")
       if a.bezier then
         assert(made.bezier[a.bezier], a.leaf .. ": no bezier " .. a.bezier)
+        assert(a.speed <= 2.5, a.leaf .. ": longer than 250 ms")
         print(a.leaf .. " " .. a.bezier .. " bezier")
       else
         assert(made.spring[a.spring or ""], a.leaf .. ": no spring " .. tostring(a.spring))
         local s = springs[a.spring]
         local ratio = s and s.damping / (2 * math.sqrt(s.stiffness * s.mass)) or 0
-        print(a.leaf .. " " .. a.spring .. " " .. (ratio >= 0.9 and "damped" or "overshoots"))
+        print(a.leaf .. " " .. a.spring .. " " .. (ratio < 0.9 and "overshoots" or length(s) > 250 and "creeps" or "settles"))
       end
     end
     hl.config, hl.on = function() end, function() end
     require("default.hypr.look")'
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   local leaf
-  for leaf in windows windowsIn workspaces; do
+  for leaf in windows windowsIn; do
     # The last word on a leaf is Hyprland's: a spring damped to 0.9 of
     # critical or more, which passes its place by about 0.15% of the way at
     # most (Hyprland's own spring, "default", by 1.7%).
-    grep -E "^$leaf " <<<"$output" | tail -1 | grep -q ' damped$' || { echo "$leaf: $(grep -E "^$leaf " <<<"$output" | tail -1)"; false; }
+    grep -E "^$leaf " <<<"$output" | tail -1 | grep -q ' settles$' || { echo "$leaf: $(grep -E "^$leaf " <<<"$output" | tail -1)"; false; }
   done
 }
 

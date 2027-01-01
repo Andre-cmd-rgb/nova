@@ -52,7 +52,7 @@ hl.config({
 -- What changes place moves on a spring, which starts from rest and can be sent
 -- elsewhere on its way. Damping just under critical, twice the stiffness's
 -- square root: it stops without passing its place, and without a slow creep.
-hl.curve("settle", { type = "spring", mass = 1, stiffness = 484, damping = 42 })
+hl.curve("settle", { type = "spring", mass = 1, stiffness = 900, damping = 57 })
 -- The same, slower, for a whole workspace's way across the screen.
 hl.curve("glide", { type = "spring", mass = 1, stiffness = 289, damping = 32.5 })
 -- What only appears or changes colour.
