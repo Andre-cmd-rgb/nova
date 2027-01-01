@@ -18,7 +18,7 @@ seen=${XDG_STATE_HOME:-$HOME/.local/state}/nova/welcomed
 # The shell answers ok, or unknown for a plugin switched off.
 summon() {
   [[ $(nova-shell shell summon nova.welcome '{}') == ok ]] ||
-    { echo "nova-welcome: could not open the welcome; is the shell running?" >&2; return 1; }
+    { echo "nova-welcome: could not open the welcome; run nova restart shell, and try again" >&2; return 1; }
 }
 
 first() {

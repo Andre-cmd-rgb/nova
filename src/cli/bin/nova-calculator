@@ -28,4 +28,4 @@ case ${1:-} in
 esac
 
 nova-shell shell summon nova.calculator "$(jq -nc --arg expression "$*" '{expression: $expression}')" >/dev/null ||
-  { echo "nova-calculator: could not open the Calculator; is the shell running?" >&2; exit 1; }
+  { echo "nova-calculator: could not open the Calculator; run nova restart shell, and try again" >&2; exit 1; }

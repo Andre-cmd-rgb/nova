@@ -41,4 +41,4 @@ if ((${#words[@]})); then
 fi
 
 nova-shell shell summon nova.calendar "$(jq -nc --arg page "$page" --arg date "$day" '{page: $page, date: $date}')" >/dev/null ||
-  { echo "nova-calendar: could not open the Calendar; is the shell running?" >&2; exit 1; }
+  { echo "nova-calendar: could not open the Calendar; run nova restart shell, and try again" >&2; exit 1; }

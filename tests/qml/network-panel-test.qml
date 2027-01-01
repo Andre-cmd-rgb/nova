@@ -414,7 +414,7 @@ ShellRoot {
     choose("Ana's phone")
     when(() => row("Ana's phone").status === "Connecting…", "a phone's network connects", () => {
       phone.state = ConnectionState.Disconnected
-      when(() => row("Ana's phone").status === "Failed to connect", "a failure without a word is one", () => {
+      when(() => row("Ana's phone").status === "Could not connect", "a failure without a word is one", () => {
         check("a known network is kept", phone.known, true)
         go()
       })

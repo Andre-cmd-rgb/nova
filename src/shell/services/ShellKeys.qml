@@ -77,7 +77,7 @@ QtObject {
     GlobalShortcut { appid: "nova"; name: "menu-apps"; description: "Apps menu"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "menu-system"; description: "System menu"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "menu-toggle"; description: "Toggle menu"; onPressed: keys.press(name) },
-    GlobalShortcut { appid: "nova"; name: "menu-background"; description: "Background picker"; onPressed: keys.press(name) },
+    GlobalShortcut { appid: "nova"; name: "menu-background"; description: "Wallpaper picker"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "menu-theme"; description: "Theme picker"; onPressed: keys.press(name) },
 
     GlobalShortcut { appid: "nova"; name: "panel-emojis"; description: "Emoji"; onPressed: keys.press(name) },
