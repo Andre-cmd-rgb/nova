@@ -16,10 +16,9 @@ USER = pwd.getpwuid(1000)
 # What changes on a computer nobody touches: caches, logs, snapshots, and the
 # package database, whose word is taken from pacman below.
 ALIVE = {
-    "/proc", "/sys", "/dev", "/run", "/tmp", "/var/tmp", "/var/cache", "/var/log", "/.snapshots", "/home/.snapshots",
+    "/proc", "/sys", "/dev", "/run", "/tmp", "/var/tmp", "/var/log", "/.snapshots", "/home/.snapshots",
     "/var/lib/pacman", "/var/lib/systemd", "/etc/pacman.d/gnupg", "/var/lib/NetworkManager", "/var/lib/upower",
-    "/var/lib/dhcpcd", "/var/lib/AccountsService", "/var/lib/colord", "/var/lib/power-profiles-daemon", "/root/.cache",
-    USER.pw_dir + "/.cache",
+    "/var/lib/dhcpcd", "/var/lib/AccountsService", "/var/lib/colord", "/var/lib/power-profiles-daemon",
 }
 
 
@@ -49,7 +48,7 @@ def files():
     found, left = {}, ["/"]
     while left:
         for entry in os.scandir(left.pop()):
-            if entry.path in ALIVE:
+            if entry.path in ALIVE or entry.name.lstrip(".") == "cache":
                 continue
             try:
                 found[entry.path] = describe(entry.path)
