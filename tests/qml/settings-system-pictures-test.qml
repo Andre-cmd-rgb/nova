@@ -19,14 +19,17 @@ import "lib"
 import "plugins/settings" as Settings
 
 // The pages and sheets that no picture of the session shows, as it has no
-// updates, no fingerprint reader and no Wi-Fi: at Settings' own width and at
-// its narrowest, none cuts off a word. A picture of each goes beside the
-// installed tree, in nova-shots/settings-system, which CI keeps.
+// updates, no fingerprint reader and no Wi-Fi: at Settings' own width, at its
+// narrowest, and with text twice as big on a small screen, no word is cut off
+// and none stands out of the page. Two pictures of each go beside the
+// installed tree, in nova-shots/settings-system, which CI keeps: dark, and
+// light with the big text.
 ShellRoot {
   id: root
 
   readonly property string shots: Quickshell.env("TEST_PLUGINS") + "/../../../../../../nova-shots/settings-system"
   property int at: -1
+  property bool big: false
 
   // What the commands answer.
   readonly property var answers: ({
@@ -195,11 +198,12 @@ ShellRoot {
   }
 
   FloatingWindow {
-    implicitWidth: 640
-    implicitHeight: 760
+    implicitWidth: 720
+    implicitHeight: 1520
     Rectangle {
       id: paper
-      anchors.fill: parent
+      width: stage.width
+      height: 760 * (root.big ? 2 : 1)
       color: Commons.Color.background
       Item {
         id: stage
@@ -223,6 +227,36 @@ ShellRoot {
     onExited: root.next()
   }
 
+  // The words that stand out of the page.
+  function out() {
+    return test.all(stage, item => {
+      if (!item.text || item.font === undefined) return false
+      const left = item.mapToItem(stage, 0, 0).x
+      return left < 0 || left + item.width > stage.width + 0.5
+    }).map(item => item.text)
+  }
+  function fits(what) {
+    test.same([test.cut(stage), out()], [[], []], what)
+  }
+
+  readonly property var dark: ({ background: "#101315", foreground: "#cacccc", accent: "#cacccc", urgent: "#a55555" })
+  readonly property var light: ({ background: "#eff1f5", foreground: "#4c4f69", accent: "#1e66f5", urgent: "#d20f39" })
+  property var values: null
+  function dress(big) {
+    if (!values) values = Commons.Color.shellValues
+    root.big = big
+    Object.assign(Commons.Color, big ? light : dark)
+    Commons.Color.shellValues = big ? Object.assign({}, values, { "font.base-size": "24" }) : values
+    stage.width = big ? 720 : 640
+  }
+
+  function picture(name, then) {
+    paper.grabToImage(result => {
+      test.same(result.saveToFile(shots + "/" + String(at + 1).padStart(2, "0") + "-" + name + ".png"), true, "a picture of it")
+      then()
+    })
+  }
+
   function next() {
     at++
     page.sourceComponent = null
@@ -233,13 +267,16 @@ ShellRoot {
     test.when(() => !scene.ready || scene.ready(page.item), scene.name + " is ready", () => {
       scene.show(page.item)
       test.stays(() => page.item !== null, scene.name + " stands, at its narrowest", () => {
-        test.same(test.cut(stage), [], "and cuts off no word")
-        stage.width = 640
-        test.stays(() => page.item !== null, "and at its own width", () => {
-          test.same(test.cut(stage), [], "nor does it there")
-          paper.grabToImage(result => {
-            test.same(result.saveToFile(shots + "/" + String(at + 1).padStart(2, "0") + "-" + scene.name + ".png"), true, "a picture of it")
-            next()
+        fits("and its words fit")
+        dress(true)
+        test.stays(() => page.item !== null, "with big text on a small screen", () => {
+          fits("they fit there")
+          picture(scene.name + "-big", () => {
+            dress(false)
+            test.stays(() => page.item !== null, "and at its own width", () => {
+              fits("and there")
+              picture(scene.name, next)
+            })
           })
         })
       })
