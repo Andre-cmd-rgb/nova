@@ -11,7 +11,7 @@ mod support;
 
 use nova_calendar::ical::{self, Component};
 use nova_calendar::json::{self, Fields, Json};
-use nova_calendar::store::swap_in;
+use nova_calendar::store::{read_file, swap_in};
 use nova_calendar::zone::vtimezone;
 use nova_calendar::{normalize_url, url};
 use nova_sd::testing::{needs, runnable};
@@ -786,6 +786,23 @@ fn a_read_only_calendar_sends_nothing_and_keeps_the_servers_version() {
         "what was changed in it here goes back to the server's",
     );
     pc.check(!sent_anything(&server), "and nothing is sent");
+    let own = pc.folder().join("calendar.ics");
+    let text = read_file(&own).ok().flatten().unwrap_or_default();
+    let status = pc.status_of(pc.calendar("Holidays").text("account"));
+    pc.check(
+        text.contains("SUMMARY:Mine now")
+            && text.contains("UID:new@nova")
+            && status.text("message").contains("this computer's calendar"),
+        format!(
+            "it is in this computer's calendar, and it says so: {}",
+            status.text("message")
+        ),
+    );
+    pc.sync();
+    pc.check(
+        read_file(&own).ok().flatten().as_ref() == Some(&text),
+        "once",
+    );
 }
 
 #[test]

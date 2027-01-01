@@ -50,7 +50,8 @@ file, and the list says how many do.
 
 Nothing is lost: an item changed on both sides is merged property by property,
 and where both changed the same one, this computer's version stays beside the
-server's as a copy. A change wins over a deletion. A file that is gone, empty
+server's as a copy. A change wins over a deletion. What was not sent to a
+calendar that has become read-only goes to this computer's. A file that is gone, empty
 or has lost most of its events at once is taken to be broken, and gets them
 back. One the shell cannot read takes no edits.
 

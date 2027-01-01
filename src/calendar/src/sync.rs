@@ -605,6 +605,9 @@ impl<'a> CalendarSync<'a> {
         }
         let mut result = local.clone();
         let writable = !self.cal.is("readOnly");
+        if !writable {
+            self.keep_here(&local)?;
+        }
 
         for (key, item) in fetched {
             self.take(key, item, writable, &local, &mut result);
@@ -657,6 +660,54 @@ impl<'a> CalendarSync<'a> {
             self.state.written = written;
         }
         Ok(self.write(cal, result))
+    }
+
+    /// What was changed here in a calendar that has become read-only since, in
+    /// <local>, put in this computer's own before the server's takes its
+    /// place.
+    fn keep_here(&mut self, local: &Groups) -> Result<(), SyncError> {
+        let known = self.state.items.values();
+        let bases: Groups = known
+            .map(|e| (e.uid.clone(), parse_group(&e.base)))
+            .collect();
+        let as_sent = |(uid, mine): &(&String, &Group)| {
+            bases.get(*uid).is_some_and(|base| same_group(mine, base))
+        };
+        let mine: Vec<(&String, &Group)> = local.iter().filter(|item| !as_sent(item)).collect();
+        // With nothing known, it is the state that is gone.
+        if bases.is_empty() || mine.is_empty() {
+            return Ok(());
+        }
+        let failed = || SyncError::error("This computer's calendar could not be read or written.");
+        let path = settings().data.join("calendar.ics");
+        for _ in 0..6 {
+            let text = read_file(&path).map_err(|_| failed())?;
+            let had = text.as_deref().unwrap_or("");
+            let mut root = parse(had)?;
+            if !had.trim().is_empty() && !root.children.iter().any(|c| c.name == "VCALENDAR") {
+                return Err(failed());
+            }
+            let cal = calendar_of(&mut root);
+            self.learn_zones(cal);
+            let mut items = groups(cal);
+            for (uid, group) in &mine {
+                match items.get(*uid) {
+                    Some(there) if same_group(there, group) => {}
+                    Some(_) => items.extend([copy_of(group)]),
+                    None => items.extend([((*uid).clone(), (*group).clone())]),
+                }
+            }
+            let new = self.write(cal, items);
+            let swapped = swap_in(&path, &new, text.as_deref());
+            if swapped.map_err(|_| failed())?.is_none() {
+                self.error = Some(SyncError::error(format!(
+                    "{} takes no changes any more. Those not sent are in this computer's calendar.",
+                    self.cal.text("name")
+                )));
+                return Ok(());
+            }
+        }
+        Err(failed())
     }
 
     /// <local>, a file written from before the sync's last write, with that
