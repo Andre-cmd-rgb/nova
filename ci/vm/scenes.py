@@ -62,6 +62,8 @@ def put(vm, path, content):
 
 def stage(vm):
     """Before the login: the files, the hour, and the battery of a laptop."""
+    said = vm.run("/usr/lib/nova/nova-apps-apply setup 2>&1", 120, check=False)
+    vm.check("the App Center sets up Flathub", "" if vm.status == 0 else said)
     vm.run("modprobe test_power battery_capacity=82 ac_online=off battery_status=discharging", check=False)
     vm.run("timedatectl set-ntp false; date -s 10:24")
     put(vm, ".config/nova/hypr/monitors.lua", MONITOR)
@@ -91,9 +93,18 @@ def scenes(vm, opens, close_all):
         time.sleep(0.5)
         vm.type(command + "\n")
 
-    def float_it(width, height):
-        for what in ('float({ action = "enable" })', f"resize({{ x = {width}, y = {height} }})", "center()"):
-            vm.me(f"hyprctl dispatch 'hl.dsp.window.{what}'")
+    def in_four_themes():
+        """Settings, open while the theme changes, close enough to read."""
+        folder = vm.work / "scenes"
+        names = ["tokyo-night", "catppuccin-latte", "gruvbox"]
+        for name in names:
+            theme(name)
+            picture(vm, f"theme-{name}")
+        theme("adaptive")
+        adaptive, tokyo, latte, gruvbox = [["(", folder / f"{name}.jpg", "-gravity", "center", "-crop", "1280x800+0+0", "+repage", "-resize", "960x600", ")"]
+                                           for name in ["settings"] + [f"theme-{name}" for name in names]]
+        subprocess.run(["convert", "(", *adaptive, *tokyo, "+append", ")", "(", *latte, *gruvbox, "+append", ")",
+                        "-append", "-quality", "90", folder / "themes.jpg"], check=True)
 
     theme("adaptive")
     terminal(1, "btop")
@@ -116,22 +127,12 @@ def scenes(vm, opens, close_all):
         vm.check(f"{name} opens", "" if vm.status == 0 else said)
         time.sleep(8 if name == "store" else 1.5)
         picture(vm, name)
+        if name == "settings":
+            in_four_themes()
         vm.key("escape")
         time.sleep(0.5)
         close_all(vm)
 
-    parts = []
-    for name in ("tokyo-night", "catppuccin-latte", "gruvbox", "rose-pine"):
-        theme(name)
-        terminal(1, ABOUT)
-        float_it(860, 480)
-        picture(vm, f"theme-{name}")
-        parts.append(vm.work / "scenes" / f"theme-{name}.jpg")
-        close_all(vm)
-    rows = [["(", *pair, "-resize", "50%", "+append", ")"] for pair in (parts[:2], parts[2:])]
-    subprocess.run(["convert", *rows[0], *rows[1], "-append", "-quality", "90", vm.work / "scenes" / "themes.jpg"], check=True)
-
-    theme("adaptive")
     vm.press("Lock screen")
     vm.wait("test \"$(/run/vm/as nova-shell lock state)\" = secure", 10, "the lock")
     picture(vm, "lock")
