@@ -332,7 +332,8 @@ Item {
   function bringForward(row) {
     const names = [row.entry, row.app].filter(name => name !== "" && name !== "notify-send")
     if (names.length > 0)
-      Quickshell.execDetached(["bash", "-c", 'for name; do nova-hyprland-focus-app "$name" && exit; done', "bash"].concat(names))
+      // The command takes a pattern.
+      Quickshell.execDetached(["bash", "-c", 'for name; do nova-hyprland-focus-app "$name" && exit; done', "bash"].concat(names.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))))
   }
 
   // The notification being replied to, and the window the field is in: a

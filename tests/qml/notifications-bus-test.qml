@@ -108,7 +108,9 @@ ShellRoot {
     ["  which a press runs", () => service.press(row("six").key, 0), () => ran() === "reopen a b c\n" && !row("six")],
     ["another", () => start([sender, "-p", "-u", "normal", "--", "seven", "", "--exec", "reopen", "never"]), () => answer === "7" && row("seven")?.run !== null],
     ["a program that takes its place does not take its command", () => notify(7, "eight"), () => row("eight")?.own === false && row("eight").run === null],
-    ["  and a click brings that program forward", () => service.invoke(row("eight").key), () => ran() === "reopen a b c\nnova-hyprland-focus-app Chat\n"]
+    ["  and a click brings that program forward", () => service.invoke(row("eight").key), () => ran() === "reopen a b c\nnova-hyprland-focus-app Chat\n"],
+    ["one whose name would be a pattern", () => call("Notify", ["Note++ (2)", "0", "", "nine", "", "@as []", "@a{sv} {}", "int32 -1"]), () => row("nine") !== null],
+    ["  is looked for by its name", () => service.invoke(row("nine").key), () => ran().endsWith("\nnova-hyprland-focus-app Note\\+\\+ \\(2\\)\n")]
   ]
   function next() {
     const step = steps.shift()
