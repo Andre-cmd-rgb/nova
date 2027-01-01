@@ -190,7 +190,7 @@ pub fn ask(
             label,
             detail: format!("{w} × {h}"),
             glyph: "monitor".into(),
-            section: "Screens".into(),
+            section: "Displays".into(),
         });
     }
     // Two screens of the same model: their names tell them apart.
@@ -460,13 +460,18 @@ mod tests {
         assert_eq!(
             rows,
             vec![
-                ("screen:eDP-1", "Built-in display", "2560 × 1600", "Screens"),
-                ("screen:DP-2", "U2720Q", "DP-2  ·  2560 × 1440", "Screens"),
+                (
+                    "screen:eDP-1",
+                    "Built-in display",
+                    "2560 × 1600",
+                    "Displays"
+                ),
+                ("screen:DP-2", "U2720Q", "DP-2  ·  2560 × 1440", "Displays"),
                 (
                     "screen:HDMI:3",
                     "U2720Q",
                     "HDMI:3  ·  1920 × 1080",
-                    "Screens"
+                    "Displays"
                 ),
                 ("window:12", "Nova — Mozilla Firefox", "Firefox", "Windows"),
                 ("window:7", "foot", "", "Windows"),
