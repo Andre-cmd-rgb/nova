@@ -19,7 +19,7 @@ if [[ $(<"${NOVA_PROC:-/proc}/cmdline") =~ rootflags=[^\ ]*subvol=[^\ ]*/[0-9]+/
   # In a terminal of its own, limine-snapper-restore opens none.
   exec nova-notification-send -u critical -g 󰋚 -- "This is a snapshot of the system" \
     "The system and its apps are as they were when it was taken. What you install or change in them now is gone at the next start, unless you restore the snapshot." \
-    --buttons '[{"says": "Restore…", "argv": ["nova-launch-tui", "--app-id=org.nova.update", "bash", "-c",
+    --buttons '[{"says": "Restore now", "argv": ["nova-launch-tui", "--app-id=org.nova.update", "bash", "-c",
       "XDG_SESSION_TYPE=tty limine-snapper-restore; echo; read -rsn1 -p \"Press any key to close.\""]},
       {"says": "Restart", "argv": ["nova-system-reboot"], "main": true}]'
 fi

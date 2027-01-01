@@ -50,7 +50,7 @@ look() { "$REPO_ROOT/src/update/nova-snapshots"; }
   look
   [ "$(grep -cx 'This is a snapshot of the system' "$SCRATCH/sent")" -eq 1 ]
   sed -n '/^--buttons$/,$p' "$SCRATCH/sent" | sed 1d >"$SCRATCH/buttons"
-  [ "$(jq -r '[.[].says] | join(" ")' "$SCRATCH/buttons")" = 'Restore… Restart' ]
+  [ "$(jq -r '[.[].says] | join(" ")' "$SCRATCH/buttons")" = 'Restore now Restart' ]
   [ "$(jq -r '.[1].argv | join(" ")' "$SCRATCH/buttons")" = nova-system-reboot ]
   # What the button runs, in its terminal: no second one is opened.
   stub limine-snapper-restore 'echo "restore in $XDG_SESSION_TYPE" >"$SCRATCH/restored"'
