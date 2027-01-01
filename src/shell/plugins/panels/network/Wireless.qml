@@ -130,6 +130,13 @@ Scope {
     return Wifi.asksForSecret(security, WifiSecurityType.Open, WifiSecurityType.Owe)
   }
 
+  // Why no password joins a network of this security, "" where one does:
+  // Quickshell hands none on for it.
+  function _fault(security) {
+    if ([WifiSecurityType.StaticWep, WifiSecurityType.DynamicWep].includes(security)) return "WEP is not supported"
+    return [WifiSecurityType.Leap, WifiSecurityType.Unknown].includes(security) ? "Not supported" : ""
+  }
+
   function enterprise(ssid) {
     const network = named(ssid)
     return !!network && Wifi.isEnterprise(network.security, WifiSecurityType)
@@ -173,8 +180,8 @@ Scope {
     } else if (network.connected) {
       _begin(ssid, "disconnect")
       network.disconnect()
-    } else if (!network.known && (network.security === WifiSecurityType.StaticWep || network.security === WifiSecurityType.DynamicWep)) {
-      failure = { ssid: ssid, why: "WEP is not supported" }
+    } else if (!network.known && _fault(network.security) !== "") {
+      failure = { ssid: ssid, why: _fault(network.security) }
     } else if (!network.known && asks(network.security)) {
       failure = null
       ask(ssid)
@@ -362,7 +369,7 @@ Scope {
     _end()
     failure = { ssid: was.ssid, why: Model.failure(reason, secret, was.typed, _reasons) }
     _tell()
-    if (secret && looking && asking === null && !elsewhere && Wifi.asksAgain(reason, true, _reasons)) ask(was.ssid)
+    if (secret && _fault(network.security) === "" && looking && asking === null && !elsewhere && Wifi.asksAgain(reason, true, _reasons)) ask(was.ssid)
     if (asking === was.ssid) refused()
     else _discard()
   }

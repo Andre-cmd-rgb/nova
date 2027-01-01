@@ -195,7 +195,7 @@ ShellRoot {
   // ---- what happens ----------------------------------------------------------
 
   // One after the other, each handed what goes on to the next.
-  property var steps: [opens, stays, comesBack, many, wrong, givesUp, two, closesEarly, silent, moves, hidden, asksForServer, vpn, vpnFails, names, portal, wired, off, blocked, gone]
+  property var steps: [opens, stays, comesBack, many, wrong, givesUp, two, closesEarly, unknown, silent, moves, hidden, asksForServer, vpn, vpnFails, names, portal, wired, off, blocked, gone]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -384,6 +384,18 @@ ShellRoot {
       cafe.known = false
       panel.open()
       when(() => row("Café Centrale") !== null, "the menu is back", go)
+    })
+  }
+
+  // One that no password would join says so, and asks for none.
+  function unknown() {
+    asked = []
+    cafe.security = WifiSecurityType.Leap
+    choose("Café Centrale")
+    when(() => row("Café Centrale").status === "Not supported", "a network of a kind it cannot join says so", () => {
+      check("and nothing is asked", [field("Password"), asked], [null, []])
+      cafe.security = WifiSecurityType.Open
+      go()
     })
   }
 
