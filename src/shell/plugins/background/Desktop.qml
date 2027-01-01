@@ -30,7 +30,6 @@ PanelWindow {
   readonly property alias under: under
   readonly property alias over: over
   readonly property alias fade: fade
-  readonly property alias drawing: drawing
 
   // Whether the pictures are held. Let go a turn after the frame that has
   // them: DrawOnChange says it is still for a moment as that frame is synced.
@@ -65,8 +64,9 @@ PanelWindow {
     begin()
   }
 
+  // Once a change: as it ends, the image under has the new picture and says so.
   function begin() {
-    if (!fading || fade.running || over.status !== Image.Ready) return
+    if (!fading || over.opacity > 0 || over.status !== Image.Ready) return
     if (under.status === Image.Ready) fade.start()
     else if (under.status === Image.Error) arrive()
   }
@@ -75,9 +75,14 @@ PanelWindow {
   // finds it in Qt's cache while the one over still holds it.
   function arrive() {
     plugin.takeTheme()
-    fade.stop()
+    over.opacity = 1
     from = incoming
     shown = incoming
+    end()
+  }
+
+  function end() {
+    fade.stop()
     incoming = ""
     over.opacity = 0
   }
@@ -144,7 +149,7 @@ PanelWindow {
     source: desktop.incoming
     onStatusChanged: {
       if (status !== Image.Error) return desktop.begin()
-      desktop.incoming = ""
+      desktop.end()
       desktop.plugin.refused()
     }
   }

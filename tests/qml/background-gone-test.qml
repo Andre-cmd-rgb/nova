@@ -111,7 +111,7 @@ ShellRoot {
   function pipe() {
     background.bring(path("d"), { quiet: true })
     remap(() => waiter.when(() => desktop.visible, "a picture never read still has the desktop shown", () => {
-      check(desktop.under.status !== Image.Ready, "a picture never read still has the desktop shown")
+      check(desktop.under.status === Image.Loading, "a picture never read still has the desktop shown")
       shell.run("{ printf 'P6\\n64 40\\n255\\n'; head -c 7680 /dev/zero; } >\"$HOME/d.ppm\"", () =>
         waiter.when(() => test.drewPipe, "and once it is read, it is drawn", () => {
           check(true, "and once it is read, it is drawn")

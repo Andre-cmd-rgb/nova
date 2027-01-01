@@ -112,7 +112,7 @@ Item {
 
         Rectangle {
           anchors.fill: parent
-          color: Util.alpha(Commons.Color.background, 0.42 * (1 - slice.open))
+          color: Util.alpha(Commons.Color.background, 0.2 * (1 - slice.open))
         }
       }
 

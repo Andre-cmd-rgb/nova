@@ -4,13 +4,16 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 import "lib"
+import "plugins/background"
 import "plugins/image-picker" as Picker
 
-// The picture picker on a 1920x1200 screen, with Nova's wallpapers, in a dark
-// and a light theme: every slice shown has its picture. What it looks like is
-// kept for whoever looks at CI's pictures.
+// The desktop on a 1920x1200 screen, and the picture picker over it with
+// Nova's wallpapers, in a dark and a light theme: every slice shown has its
+// picture. What they look like is kept for whoever looks at CI's pictures.
 ShellRoot {
   id: test
 
@@ -23,6 +26,12 @@ ShellRoot {
   Waiter {
     id: waiter
     seconds: 20
+  }
+
+  AnimationClock { }
+
+  Background {
+    id: background
   }
 
   Picker.ImagePicker {
@@ -51,8 +60,15 @@ ShellRoot {
     return Array.from(item.children).reduce((all, child) => all.concat(images(child)), own)
   }
 
-  Component.onCompleted: shell.run("swaymsg output HEADLESS-1 resolution 1920x1200 >/dev/null", () =>
-    waiter.when(() => Quickshell.screens[0].width === 1920, "a 1920x1200 screen", look))
+  function shot(name, then) {
+    shell.run("mkdir -p /tmp/nova-shots/look && sleep 0.5 && grim /tmp/nova-shots/look/" + name + ".png", then)
+  }
+
+  Component.onCompleted: {
+    BootLock.pending = false
+    shell.run("swaymsg output HEADLESS-1 resolution 1920x1200 >/dev/null", () =>
+      waiter.when(() => Quickshell.screens[0].width === 1920, "a 1920x1200 screen", look))
+  }
 
   function look() {
     if (themes.length === 0) {
@@ -71,6 +87,13 @@ ShellRoot {
     const swatch = { ground: String(Commons.Color.background), ink: String(Commons.Color.foreground),
       hues: ["accent", "red", "orange", "yellow", "green", "cyan", "blue", "magenta"].map(hue => String(Commons.Color.hue(hue))) }
     picker.given = wallpapers.reduce((given, path) => Object.assign(given, { [path]: swatch }), {})
+    background.bring(wallpapers[1], {})
+    const desktop = background.desktops.instances[0]
+    waiter.when(() => String(desktop.shown).includes(wallpapers[1]) && !desktop.needed, theme + ": the desktop at rest", () =>
+      shot("desktop-" + theme, () => pick(theme, wallpapers)))
+  }
+
+  function pick(theme, wallpapers) {
     picker.start("", wallpapers.join("\n"), wallpapers[7], "", "", false, false)
     const surface = Array.from(picker.data).find(part => part && part.contentItem !== undefined)
     waiter.when(() => {
@@ -78,7 +101,7 @@ ShellRoot {
       return surface.width === 1920 && list.length >= 8 && list.every(image => image.status === Image.Ready)
     }, theme + ": every slice has its picture", () => {
       check(true, theme + ": every slice has its picture")
-      shell.run("mkdir -p /tmp/nova-shots/image-picker && sleep 0.5 && grim /tmp/nova-shots/image-picker/" + theme + ".png", () => {
+      shot("picker-" + theme, () => {
         picker.close()
         look()
       })

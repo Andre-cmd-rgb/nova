@@ -21,7 +21,7 @@ ShellRoot {
 
   readonly property string home: Quickshell.env("HOME")
   readonly property var background: loader.item
-  readonly property var ipc: background ? Array.from(background.data).find(part => part && part.target === "background") : null
+  property var ipc: null
   property string plugged: ""
 
   // A password login: no boot lock to wait for.
@@ -33,14 +33,11 @@ ShellRoot {
   Waiter {
     id: waiter
     seconds: 6
+    // Longer than a change, so that one more after it is seen.
+    beatLooks: 9
   }
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
-  function trace(what, d) {
-    console.log("ok   trace " + Date.now() % 100000 + " " + what + " " + [d.modelData.name, String(d.under.source).slice(-10), "status " + d.under.status,
-      d.under.implicitWidth, d.under.sourceSize, "shown " + String(d.shown).slice(-10), "in " + String(d.incoming).slice(-10), "needed " + d.needed + " " + d.wanted + " " + d.pictured, "still " + d.drawing.still, "ready " + d.drawing.ready, "dirty " + d.drawing.dirty,
-      "owed " + d.drawing.owed + " of " + d.drawing.syncs + " " + d.drawing.swaps, "on " + d.updatesEnabled].join(", "))
-  }
   function path(name) { return home + "/" + name + ".ppm" }
   function desktopOn(name) { return background.desktops.instances.find(d => d.modelData.name === name) }
   function framesOn(name) { return frames.instances.find(f => f.modelData.modelData.name === name) }
@@ -74,11 +71,12 @@ ShellRoot {
   }
 
   function settled(what, names, then) {
-    waiter.when(() => rest() && (names === null || frames.instances.every(f =>
-      f.drawn.source.includes("/" + (names[f.modelData.modelData.name] || names["*"]) + ".ppm"))), what + ": at rest", () => {
-      if (names) shows(names, what)
-      then()
-    })
+    waiter.when(() => rest() && frames.instances.every(f =>
+      f.drawn.source.includes("/" + (names[f.modelData.modelData.name] || names["*"]) + ".ppm")), what + ": at rest", () =>
+      waiter.stays(rest, what + ": and it stays so", () => {
+        shows(names, what)
+        then()
+      }))
   }
 
   // What each desktop's window drew: the picture under, as Qt synced it into
@@ -97,20 +95,8 @@ ShellRoot {
       property int held: 0
       readonly property Connections watch: Connections {
         target: frame.modelData.contentItem.Window.window
-        readonly property Connections gate: Connections {
-          target: frame.modelData.drawing
-          function onDirtyChanged() { test.trace("dirty", frame.modelData) }
-          function onReadyChanged() { test.trace("ready", frame.modelData) }
-        }
-        readonly property Connections desk: Connections {
-          target: frame.modelData
-          function onNeededChanged() { test.trace("needed", frame.modelData) }
-          function onShownChanged() { test.trace("shown", frame.modelData) }
-          function onVisibleChanged() { test.trace("visible", frame.modelData) }
-        }
         function onAfterAnimating() {
           const d = frame.modelData
-          test.trace("sync", d)
           frame.syncing = {
             source: String(d.under.source),
             read: d.under.implicitWidth + "x" + d.under.implicitHeight,
@@ -120,7 +106,6 @@ ShellRoot {
           frame.held = Math.max(frame.held, [d.under, d.over].filter(image => String(image.source) !== "").length)
         }
         function onFrameSwapped() {
-          test.trace("swap", frame.modelData)
           frame.drawn = frame.syncing
           frame.count++
           if (!frame.drawn.pictured) frame.bare++
@@ -167,6 +152,7 @@ ShellRoot {
   function changed() {
     const first = frames.instances[0]
     first.held = 0
+    ipc = Array.from(background.data).find(part => part && part.target === "background")
     ipc.set(path("b"))
     settled("a change", { "*": "b" }, () => {
       check(first.held === 2, "a change holds the old picture and the new one, no more (" + first.held + ")")
