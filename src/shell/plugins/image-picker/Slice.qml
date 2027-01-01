@@ -33,6 +33,12 @@ Item {
   onNearChanged: if (near) made = true
   Component.onCompleted: made = near
 
+  Accessible.role: Accessible.ListItem
+  Accessible.name: image ? image.caption : ""
+  Accessible.selected: chosen
+  Accessible.focused: chosen
+  Accessible.onPressAction: picker.choose(index)
+
   visible: near
   x: (picker.room.width - picker.expandedWidth) / 2 + (away <= 0 ? away * picker.pitch
     : away < 1 ? away * (picker.expandedWidth - picker.lean)

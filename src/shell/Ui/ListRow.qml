@@ -75,6 +75,7 @@ ControlFace {
   Accessible.name: label
   Accessible.description: detail
   Accessible.focusable: tabStop
+  Accessible.focused: hasCursor
   Accessible.selected: current
   Accessible.onPressAction: if (clickable) clicked()
 

@@ -20,6 +20,7 @@ Item {
   Accessible.role: Accessible.Button
   Accessible.name: app ? app.name : ""
   Accessible.description: app ? app.summary || "" : ""
+  Accessible.focused: hasCursor
   Accessible.onPressAction: store.show(app)
 
   CursorSurface {

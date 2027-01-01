@@ -21,6 +21,11 @@ Item {
   implicitHeight: Math.max(Style.space(56), Style.space(16)
     + (under ? words.implicitHeight + Style.space(8) + buttons.implicitHeight : Math.max(words.implicitHeight, buttons.implicitHeight)))
 
+  Accessible.role: Accessible.ListItem
+  Accessible.name: app ? app.name : ""
+  Accessible.description: line
+  Accessible.onPressAction: store.show(app)
+
   CursorSurface {
     anchors.fill: parent
     anchors.topMargin: Style.space(1)

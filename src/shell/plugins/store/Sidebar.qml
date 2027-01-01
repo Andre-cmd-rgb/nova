@@ -18,6 +18,8 @@ Flickable {
   boundsBehavior: Flickable.StopAtBounds
   clip: true
   activeFocusOnTab: true
+  Accessible.role: Accessible.List
+  Accessible.name: "Pages"
 
   Keys.onPressed: event => {
     var by = event.key === Qt.Key_Down ? 1 : event.key === Qt.Key_Up ? -1 : 0
@@ -53,6 +55,7 @@ Flickable {
         Accessible.role: Accessible.ListItem
         Accessible.name: modelData.label + (count > 0 ? ", " + count : "")
         Accessible.selected: selected
+        Accessible.focused: selected && sidebar.activeFocus
         Accessible.onPressAction: sidebar.picked(modelData.id)
 
         Rectangle {
