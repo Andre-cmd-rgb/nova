@@ -1,11 +1,10 @@
 .pragma library
 
 // The night light's schedule, apart from its QML: when the sun rises and
-// sets, and the last time the schedule turned the night light on or off.
+// sets, and the turns that makes.
 
 // The warmth a night light has unless one is chosen, and the range Settings
-// offers, in kelvin. hyprsunset's daylight is 6500 K, and below 6000 K the
-// screen counts as warmed (nova-toggle-nightlight).
+// offers, in kelvin.
 var NIGHT = 4000
 var WARMEST = 2500
 var COOLEST = 5500

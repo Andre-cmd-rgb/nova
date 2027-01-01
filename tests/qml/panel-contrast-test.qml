@@ -5,6 +5,7 @@
 // stub: bin/rfkill rfkill
 // stub: bin/hyprctl record
 // stub: bin/gdbus gdbus
+// warns: HYPRLAND_INSTANCE_SIGNATURE is unset
 import QtQuick
 import Quickshell
 import Quickshell.Io

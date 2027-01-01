@@ -61,7 +61,7 @@ ShellRoot {
   }
   function calls(name) {
     noted.reload()
-    return String(noted.text() || "").split("\n").filter(line => line.startsWith(name))
+    return String(noted.text() || "").split("\n").filter(line => line !== "" && line.startsWith(name))
   }
 
   // What the stubs answer from, written before what follows runs.

@@ -198,8 +198,7 @@ Item {
     function playPause(): string { return media.press("playPause") ? "ok" : "unhandled" }
     function next(): string { return media.press("next") ? "ok" : "unhandled" }
     function previous(): string { return media.press("previous") ? "ok" : "unhandled" }
-    // nova-audio-source-switch: the next or previous source, playback
-    // moving over.
+    // The next or previous player, the playing moved over to it.
     function sourceSwitch(): string { return media.stepSource(1) ? "ok" : "unhandled" }
     function sourceSwitchPrevious(): string { return media.stepSource(-1) ? "ok" : "unhandled" }
   }

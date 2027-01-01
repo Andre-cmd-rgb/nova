@@ -3,13 +3,10 @@
 # nova:summary=Show or set when the night light comes on and goes off by itself
 # nova:args=[off | sunset | hours | <from> <to> | from <time> | to <time>]
 
-# nightlight in ~/.config/nova/shell.json, which the shell's night light
-# follows: from sunset to sunrise, by the sun where the weather's place is,
-# else where the time zone is; or at set hours every day, on the clock.
-# `hours` alone takes the hours set before, 22:00 to 07:00 at first, and
-# `from` or `to` changes one of them. A switch by hand, from the bar, the
-# keys or the menu, lasts until the next turn. Off ends a night the schedule
-# turned on.
+# nightlight in ~/.config/nova/shell.json, which the shell follows: by the sun
+# where the weather's place is, else where the time zone is, or at set hours
+# every day. `hours` alone takes the hours set before, 22:00 to 07:00 at
+# first. A switch by hand lasts until the next turn.
 
 set -euo pipefail
 

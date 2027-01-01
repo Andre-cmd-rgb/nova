@@ -6,6 +6,8 @@
 // stub: bin/nova-power-profile power-modes
 // stub: bin/nova-display-text-size record
 // stub: bin/nova-hyprland-monitor-scaling record
+// stub: bin/nova-audio-sink-availability record
+// warns: HYPRLAND_INSTANCE_SIGNATURE is unset
 import QtQuick
 import Quickshell
 import Quickshell.Io

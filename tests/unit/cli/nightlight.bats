@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 
 # The night light's schedule and warmth, written to shell.json and said back,
-# and the place its sunset is for: the weather's, else the time zone's, from
-# time zone tables the test writes. The shell and the toggle are stubs that
-# write down each call.
+# and the place the weather and its sunset are for: the one set, else the time
+# zone's city, from tables the test writes. The shell, the toggle and curl are
+# stubs that write down each call.
 
 load ../test_helper
 
@@ -93,20 +93,41 @@ settings() { jq -c "$1" "$HOME/.config/nova/shell.json"; }
   [ "$(nova-nightlight-warmth)" = "4000 K" ]
 }
 
-@test "place: the weather's where it has coordinates, else the time zone's" {
-  printf '# a comment\nIT\t+4154+01229\tEurope/Rome\nUS\t+404251-0740023\tAmerica/New_York\n' >"$NOVA_ZONEINFO/zone1970.tab"
+@test "place: the one set where it has coordinates, else the time zone's city, with the time zone's country" {
+  printf '# a comment\nIT,SM,VA\t+4154+01229\tEurope/Rome\nUS\t+404251-0740023\tAmerica/New_York\n' >"$NOVA_ZONEINFO/zone1970.tab"
   printf 'LI\t+4709+00931\tEurope/Vaduz\n' >"$NOVA_ZONEINFO/zone.tab"
   ln -s /usr/share/zoneinfo/Europe/Rome "$NOVA_LOCALTIME"
-  [ "$(nova-nightlight-place)" = '{"latitude":41.9,"longitude":12.4833,"name":"Rome"}' ]
+  [ "$(nova-nightlight-place)" = '{"name":"Rome","latitude":41.9,"longitude":12.4833,"country":"IT","set":false}' ]
+  [ "$(nova-weather-location)" = Rome ]
   ln -sfn ../usr/share/zoneinfo/posix/America/New_York "$NOVA_LOCALTIME"
-  [ "$(nova-nightlight-place)" = '{"latitude":40.7142,"longitude":-74.0064,"name":"New York"}' ]
+  [ "$(nova-nightlight-place)" = '{"name":"New York","latitude":40.7142,"longitude":-74.0064,"country":"US","set":false}' ]
   ln -sfn /usr/share/zoneinfo/Europe/Vaduz "$NOVA_LOCALTIME"
-  [ "$(nova-nightlight-place)" = '{"latitude":47.15,"longitude":9.5167,"name":"Vaduz"}' ]
+  [ "$(nova-nightlight-place)" = '{"name":"Vaduz","latitude":47.15,"longitude":9.5167,"country":"LI","set":false}' ]
   mkdir -p "$XDG_STATE_HOME/nova/settings"
   echo '{"name":"Malibu"}' >"$XDG_STATE_HOME/nova/settings/weather.json"
-  [ "$(nova-nightlight-place)" = '{"latitude":47.15,"longitude":9.5167,"name":"Vaduz"}' ]
-  echo '{"name":"Malibu","latitude":34.03,"longitude":-118.78}' >"$XDG_STATE_HOME/nova/settings/weather.json"
-  [ "$(nova-nightlight-place)" = '{"latitude":34.03,"longitude":-118.78,"name":"Malibu"}' ]
+  [ "$(nova-nightlight-place | jq -r .name)" = Vaduz ]
+  nova-weather-location --set Malibu 34.03,-118.78
+  [ "$(nova-nightlight-place)" = '{"name":"Malibu","latitude":34.03,"longitude":-118.78,"country":"LI","set":true}' ]
+  [ "$(nova-weather-location)" = Malibu ]
+  nova-weather-location --clear
+  [ "$(nova-weather-location)" = Vaduz ]
+}
+
+@test "the weather's place: a name alone is looked up once, and one not found or offline changes nothing" {
+  printf 'IT\t+4154+01229\tEurope/Rome\n' >"$NOVA_ZONEINFO/zone1970.tab"
+  ln -s /usr/share/zoneinfo/Europe/Rome "$NOVA_LOCALTIME"
+  stub curl 'case $* in *name=Cork*) echo "{\"results\":[{\"name\":\"Cork\",\"latitude\":51.9,\"longitude\":-8.47,\"country\":\"Ireland\"}]}" ;; *name=Nowhere*) echo "{}" ;; *) exit 6 ;; esac'
+  nova-weather-location --set Cork
+  [ "$(jq -c . "$XDG_STATE_HOME/nova/settings/weather.json")" = '{"name":"Cork","latitude":51.9,"longitude":-8.47}' ]
+  run nova-weather-location --set Nowhere
+  [ "$status" -eq 1 ]
+  [[ $output == *"no town called Nowhere"* ]]
+  run nova-weather-location --set Offline
+  [ "$status" -eq 1 ]
+  [[ $output == *"Try again once the computer is online"* ]]
+  run nova-weather-location --set Cork north
+  [ "$status" -eq 1 ]
+  [ "$(nova-weather-location)" = Cork ]
 }
 
 @test "place: none for a zone that is no place, or with no tables" {
@@ -115,6 +136,9 @@ settings() { jq -c "$1" "$HOME/.config/nova/shell.json"; }
   run nova-nightlight-place
   [ "$status" -eq 1 ]
   [ -z "$output" ]
+  run nova-weather-location
+  [ "$status" -eq 1 ]
+  [[ $output == *"nova weather location --set <town>"* ]]
   ln -sfn /usr/share/zoneinfo/Europe/Rome "$NOVA_LOCALTIME"
   rm "$NOVA_ZONEINFO/zone1970.tab"
   run nova-nightlight-place

@@ -170,7 +170,16 @@ Panel {
     typing: weather.editing
     onPressed: weather.pressed()
 
+    PanelHeader {
+      visible: !weather.place
+      glyph: Model.PIN
+      title: "Weather"
+      note: weather.forecast?.located ? "No place yet" : ""
+      ink: weather.ink
+    }
+
     Item {
+      visible: !!weather.place
       width: parent.width
       height: Math.max(picture.height, where.height)
 
@@ -201,7 +210,7 @@ Panel {
           width: parent.width
           horizontalAlignment: Text.AlignRight
           elide: Text.ElideRight
-          text: weather.place?.name || (weather.place ? "Your place" : "No place")
+          text: weather.place?.name || "Your place"
           font { pixelSize: Style.font.title; bold: true }
         }
 
