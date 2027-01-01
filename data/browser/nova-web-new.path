@@ -1,0 +1,18 @@
+[Unit]
+Description=Watch for a browser or editor opened for the first time
+PartOf=nova-session.target
+# So it ends first, and does not see what nova-web.service takes out.
+After=nova-web.service
+ConditionUser=!@system
+
+[Path]
+# Firefox makes a profile here, and VS Code its list with the first extension.
+PathChanged=%h/.mozilla/firefox
+PathChanged=%E/mozilla/firefox
+PathChanged=%h/.vscode/extensions/extensions.json
+PathChanged=%h/.vscode-oss/extensions/extensions.json
+PathChanged=%h/.cursor/extensions/extensions.json
+PathChanged=%h/.windsurf/extensions/extensions.json
+
+[Install]
+WantedBy=nova-session.target

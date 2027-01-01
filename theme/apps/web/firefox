@@ -1,0 +1,43 @@
+#!/bin/bash
+# Firefox. Each profile gets a userChrome.css and a userContent.css of one
+# import, and a link, chrome/nova, through which they find the theme only while
+# Nova's session runs: in another desktop the imports find nothing, and Firefox
+# looks as it always did. Firefox reads them as it starts.
+set -euo pipefail
+
+session=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/firefox
+# With no theme the session has ended (nova-web.service).
+[[ -n ${1:-} ]] || { rm -f -- "$session"; exit 0; }
+[[ ${XDG_CURRENT_DESKTOP:-} == Nova* ]] || exit 0
+
+pref=toolkit.legacyUserProfileCustomizations.stylesheets
+
+# One profile, once: what the person takes out again stays out.
+dress() { # profile folder
+  local chrome=$1/chrome
+  [[ -d $1 && -O $1 && ! -L $chrome/nova && ! -e $chrome/nova ]] || return 0
+  ! grep -qxF "added $chrome/nova" <<<"$kept" || return 0
+  # Someone with a style of their own, in use or switched off, keeps it.
+  [[ ! -s $chrome/userChrome.css && ! -s $chrome/userContent.css ]] || return 0
+  ! grep -qs "$pref\".*false" "$1/user.js" || return 0
+  nova-home adopt "$chrome/nova"
+  ln -s -- "$session" "$chrome/nova"
+  nova-home wrote "$chrome/nova"
+  sheet "$chrome/userChrome.css" firefox-chrome.css
+  sheet "$chrome/userContent.css" firefox-content.css
+  { cat -- "$1/user.js" 2>/dev/null || true; printf 'user_pref("%s", true);\n' "$pref"; } | nova-home put "$1/user.js"
+}
+
+sheet() { # file stylesheet
+  printf '/* Nova, only in its own session. Rules of yours go below and win. */\n@import url("nova/%s");\n' "$2" | nova-home put "$1"
+}
+
+mkdir -p -- "${session%/*}"
+ln -sfn -- "$1" "$session"
+kept=$(nova-home list)
+for root in "$HOME/.mozilla/firefox" "${XDG_CONFIG_HOME:-$HOME/.config}/mozilla/firefox"; do
+  # Not only those of profiles.ini, which has one of several made in Firefox's
+  # menu; from there, the ones kept elsewhere.
+  for file in "$root"/*/times.json; do dress "${file%/*}"; done
+  while IFS= read -r profile; do dress "$profile"; done < <(sed -n 's|^Path=/|/|p' "$root/profiles.ini" 2>/dev/null)
+done
