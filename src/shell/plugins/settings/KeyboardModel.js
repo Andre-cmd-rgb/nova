@@ -69,6 +69,14 @@ function ahead(list, nonLatin) {
   return [first].concat(next)
 }
 
+// <list> with its entry at <index> moved or taken out, as moved() has it and
+// Hyprland takes it; null where that leaves it as it is, as for the US ahead
+// of a layout with no Latin letters.
+function after(list, index, step, nonLatin) {
+  const next = ahead(moved(list, index, step), nonLatin)
+  return next.length === 0 || JSON.stringify(next) === JSON.stringify(list) ? null : next
+}
+
 // How many more layouts <list> takes, as ahead() has it: xkb takes four.
 function room(list, nonLatin) {
   return 4 - ahead(list, nonLatin).length

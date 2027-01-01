@@ -49,6 +49,9 @@ ShellRoot {
       "a non-Latin layout first gets US ahead of it: the one among them, else one more")
     check(same(Model.ahead(["de", "ru"], nonLatin), ["de", "ru"]) && same(Model.ahead([], nonLatin), []) && same(Model.ahead(["ru"], undefined), ["ru"]),
       "and none for a Latin one first, or no list")
+    check(same(Model.after(["us", "de"], 0, 1, nonLatin), ["de", "us"]) && same(Model.after(["us", "ru", "de"], 1, 0, nonLatin), ["us", "de"]), "one moved, and one taken out")
+    check([[0, 1], [1, -1], [0, 0]].every(way => Model.after(["us", "ru"], way[0], way[1], nonLatin) === null), "with a non-Latin one after it, the US cannot go: Hyprland would have it back first")
+    check(Model.after(["us"], 0, 0, nonLatin) === null, "nor the only one")
     check(Model.room(["us", "de"], nonLatin) === 2 && Model.room(["ru", "de", "fr"], nonLatin) === 0 && Model.room(["ru", "us", "fr"], nonLatin) === 1,
       "room for four in all, the US counted")
 
