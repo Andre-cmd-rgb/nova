@@ -5,6 +5,8 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::theme::quiet;
+
 const DAY: f64 = 86400.0;
 
 /// Whether the sun is up, and when that changes, in seconds since 1970.
@@ -100,19 +102,24 @@ fn sun(time: f64, latitude: f64, longitude: f64) -> Sun {
     }
 }
 
-/// Has systemd run `nova-theme refresh` at `time`, in this session only. One
-/// set for that time already is left as it is.
+/// Has systemd run `nova-theme refresh` at `time`, and whenever the computer
+/// comes to another time zone, in this session only. One planned already is
+/// left as it is. What an app's part of a theme has in the background
+/// (nova-theme-apply) goes on once the refresh is done.
 pub fn refresh_at(time: u64) {
-    let _ = Command::new("systemd-run")
-        .args(["--user", "--quiet", "--collect"])
-        .arg(format!("--unit=nova-theme-daylight-{time}"))
-        .arg(format!("--on-calendar=@{time}"))
-        .arg("--timer-property=PartOf=nova-session.target")
-        .args(["nova-theme", "refresh"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    let unit = "--unit=nova-theme-daylight";
+    for when in [
+        [format!("{unit}-{time}"), format!("--on-calendar=@{time}")],
+        [format!("{unit}-zone"), "--on-timezone-change".into()],
+    ] {
+        let _ = quiet("systemd-run")
+            .args(["--user", "--quiet", "--collect"])
+            .args(when)
+            .arg("--timer-property=PartOf=nova-session.target")
+            .arg("--property=KillMode=process")
+            .args(["nova-theme", "refresh"])
+            .status();
+    }
 }
 
 #[cfg(test)]

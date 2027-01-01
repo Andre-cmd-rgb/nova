@@ -900,6 +900,13 @@ fn by_daylight_the_adaptive_theme_is_light_by_day_and_dark_by_night() {
     let asked = s.log("systemd-run");
     assert!(asked.trim_end().ends_with(" nova-theme refresh"), "{asked}");
     assert!(asked.contains("PartOf=nova-session.target"), "{asked}");
+    // In another time zone it is looked at again at once.
+    let zone = asked.lines().last().unwrap();
+    assert!(zone.contains(" --on-timezone-change "), "{asked}");
+    // What the apps leave running in the background is not killed.
+    assert!(asked
+        .lines()
+        .all(|unit| unit.contains(" --property=KillMode=process ")));
     let at = asked.split("--on-calendar=@").nth(1).unwrap();
     let at: u64 = at.split(' ').next().unwrap().parse().unwrap();
     let hours = (at - now.as_secs()) as f64 / 3600.0;
