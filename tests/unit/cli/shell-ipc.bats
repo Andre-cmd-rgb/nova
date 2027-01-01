@@ -8,8 +8,7 @@
 # Against a stubbed qs, with NOVA_SHELL_IPC_CLIENT=qs: what qs is asked, and
 # how each of its answers comes out. The stub prints $QS_REPLY and exits
 # $QS_STATUS, or sleeps past the timeout when $QS_STATUS is "hang". Then
-# against a real Quickshell, offscreen: every answer the same as qs's, and
-# nova-session-guard reading the lock through it.
+# against a real Quickshell, offscreen: every answer the same as qs's.
 
 load ../test_helper
 

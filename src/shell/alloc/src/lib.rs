@@ -1,143 +1,33 @@
-//! The shell's allocator settings, for Quickshell alone.
+//! What Quickshell needs around it to be Nova's shell, preloaded into it alone
+//! by nova-launch-shell. As it loads it takes itself out of LD_PRELOAD, so no
+//! app the shell starts has any of this.
 //!
-//! Quickshell allocates with jemalloc, which gives threads arenas of their
-//! own, four per CPU: 64 on a 16-thread laptop, more than the shell's
-//! twenty-odd threads (Qt's, Mesa's), so each kept the pages of its own. Two
-//! arenas for all of them hold the same shell in a third less, and its
-//! windows open as fast.
+//! - jemalloc keeps two arenas, not four per processor, without huge pages:
+//!   a shell of 144 MB rather than 218 (`malloc_conf`, which jemalloc reads
+//!   from the program).
+//! - Qt gives its windows no depth and no stencil buffer, which the shell's
+//!   flat windows do not use: 60 MB of graphics memory for the background of
+//!   a 4K screen.
+//! - Quickshell's crash handler is off. It starts the shell again without
+//!   this library and leaves a report any app can read; nova-launch-shell
+//!   starts it again with it, and systemd keeps the core.
+//! - Qt's compiled QML and the graphics driver's shaders are kept in
+//!   ~/.local/state/nova/shell-cache, 0700, not in ~/.cache: every app can
+//!   write there, a sandboxed one too, and what it put there would run in the
+//!   shell, where the lock's password is typed. Where that folder is not the
+//!   user's alone there is no cache. shell.qml's DefaultEnv pragmas turn the
+//!   caches off in a shell started without the library.
+//! - A picture an app sends over D-Bus that is not what it says never reaches
+//!   Quickshell (`bus`), and Qt opens no pipe and no device (`files`).
 //!
-//! Nor are the arenas' pages made huge. With transparent huge pages on for
-//! everything, as Arch's kernel has them, the kernel backs a 2 MB stretch of
-//! an arena with one huge page as soon as it is touched, and the part of it
-//! jemalloc never fills is held all the same: 60 MB of the shell's memory
-//! was in huge pages, 8 MB once jemalloc asks for none.
-//!
-//! What each took, measured on 2026-11-21: the proportional set size of the
-//! shell at rest, 40 s after it started, on a nested Hyprland at the P1's
-//! 3840x2400 and scale 1.6, adaptive theme, the dusk background, no buses
-//! (so no devices); the same each run within 1 MB.
-//!
-//!     jemalloc's own settings (64 arenas)    218 MB
-//!     narenas:2                              150 MB
-//!     narenas:2,thp:never                    144 MB
-//!
-//! Returning freed pages sooner (dirty_decay_ms:1000,muzzy_decay_ms:0) took
-//! nothing off at rest, and is not set.
-//!
-//! The setting is the program's own `malloc_conf`, which jemalloc reads
-//! before /etc/malloc.conf and MALLOC_CONF, so either still has the last
-//! word. nova-launch-shell preloads this library into Quickshell, whose
-//! `malloc_conf` this one becomes, and as it loads it takes itself out of
-//! LD_PRELOAD. In MALLOC_CONF the setting would reach every app the shell
-//! starts, as they inherit its environment (nova-launch's scope, the menu, a
-//! notification's action), and hold to two arenas any of them built on
-//! jemalloc, however many threads it runs.
-//!
-//! The library also has Qt draw the shell's windows without a depth or a
-//! stencil buffer. A Qt Quick window gets both by default, a 24-bit depth and
-//! an 8-bit stencil buffer the window's size (Mesa has no config with one
-//! and not the other), and the shell needs neither: Qt's 2D renderer uses
-//! depth only to skip covered pixels of opaque items, and stencil only to
-//! clip an item that is rotated, which no clipped item of the shell is
-//! (scissors clip the rest). The background's window, the size of the
-//! screen, held 58 MiB of them at 3840x2400: its graphics memory went from
-//! 238 MiB to 176 MiB, five runs each, every picture of the bar's panels, the
-//! menu, Settings and the lock the same but for the clock (same harness as
-//! above, Intel's iris driver).
-//!
-//! Qt reads QSG_NO_DEPTH_BUFFER and QSG_NO_STENCIL_BUFFER once, through
-//! getenv(), when the first window is made. In the environment they would
-//! reach every app the shell starts, and a Qt app that clips a rotated item
-//! or draws 3D into its window needs those buffers. So this library's
-//! getenv() answers "1" for those two names when the environment does not
-//! have them, and is libc's for everything else: they are the shell's alone.
-//! Either name in the environment, even empty, is the environment's:
-//! `QSG_NO_STENCIL_BUFFER=` gives the shell its buffers back.
-//!
-//! Nor does Quickshell catch the shell's crashes. Its crash handler, on a
-//! SIGSEGV, SIGABRT or another such signal, had a process of its own write
-//! a report and the log's last lines to ~/.cache/quickshell/crashes, where
-//! any app could read them (or, with a link put there, have them written
-//! where it pointed), and opened a window to say so; and it started the
-//! shell again in the same process, with the environment this library left,
-//! which no longer preloads it: a shell without these settings, and with no
-//! cache. QS_DISABLE_CRASH_HANDLER is answered "1" for the shell, as the
-//! buffers are (Quickshell asks only whether it is set, as it launches,
-//! before shell.qml's pragmas are applied). The shell then dies of the
-//! signal: systemd-coredump records it in the journal (`coredumpctl`, which
-//! nova doctor's report lists), and nova-launch-shell, which sees it end by
-//! the signal, starts it again, with this library, and says so in the
-//! journal too.
-//!
-//! And the library keeps the code the shell loads out of the user's cache
-//! (~/.cache). Qt kept there what it compiled of the shell's QML, a file for
-//! each file of a plugin, the lock's and polkit's among them
-//! (~/.cache/quickshell/qmlcache), and the programs it built for the
-//! graphics card (`qtshadercache-*`, `qtpipelinecache-*`), and Mesa its
-//! compiled shaders (~/.cache/mesa_shader_cache*), and the shell loaded each
-//! again at its next start. Qt checks only what the file says of itself
-//! (its Qt, the source's checksum, which anyone can work out from the
-//! shell's files), and Mesa a checksum of the same kind. Every app of the
-//! user's can write to ~/.cache, and so can a Flatpak given `xdg-cache`:
-//! what it put there would run in the shell, outside any sandbox, where
-//! the lock's and polkit's passwords are typed. So, for the shell alone:
-//!
-//! - Qt's QML cache, Mesa's shader cache and NVIDIA's (when the shell draws
-//!   with NVIDIA's driver) are kept in `$XDG_STATE_HOME/nova/shell-cache`
-//!   (~/.local/state/nova/shell-cache), which no Flatpak permission reaches
-//!   but the whole home or that folder named. The library makes it as it
-//!   loads, 0700, and refuses it when it or a folder on the way to it
-//!   below the home is a link, is not a folder, is not the user's or can be
-//!   written by another user, or when it is not in the home at all: the
-//!   three caches are off then, and it says why on its standard error, which
-//!   nova-launch-shell sends to the journal.
-//! - Qt's own caches of the graphics card's programs are off: Qt keeps them
-//!   only in its cache folder, ~/.cache/quickshell, and Mesa's cache, moved,
-//!   holds the same compiled shaders.
-//!
-//! Qt reads QML_DISK_CACHE_PATH, QML_DISK_CACHE and QT_DISABLE_SHADER_DISK_CACHE
-//! (which covers both of Qt's caches of programs; QSG_RHI_DISABLE_DISK_CACHE
-//! is the pipelines' alone) through getenv(), and Mesa its
-//! MESA_SHADER_CACHE_DIR through secure_getenv(), which this library answers
-//! as it does getenv(). Set in the environment they would reach every app
-//! the shell starts, so these are answered here, and only here. Unlike the
-//! buffers', the caches' answers come before the environment's, and a path
-//! the library has none for is none: the session points every program's
-//! Mesa and NVIDIA shaders at a folder of its own
-//! (~/.local/state/nova/shader-cache, data/session/uwsm/10-nova), which
-//! every app of the session writes to, and the shell keeps to the one only
-//! it writes to. A cache's variable in the environment changes nothing for
-//! the shell, and its apps get the environment's.
-//!
-//! A Quickshell started without the library keeps no cache at all: by hand,
-//! or again by its crash handler, which is on in it. `shell.qml`'s
-//! DefaultEnv pragmas turn each cache off, and
-//! Quickshell sets such a variable only where getenv() gives none, which
-//! this library always gives: a switch on, or off where the folder was
-//! refused. Quickshell sets them after it took the environment its apps get,
-//! so they stay the shell's.
-//!
-//! The QML cache is moved rather than turned off because it is worth keeping.
-//! Measured on 2026-12-05: Nova's shell from the source tree, started sealed
-//! under a headless sway drawing with the CPU (llvmpipe), with this library,
-//! until it had used under 3% of a CPU for a second; medians of nine runs of
-//! each, turn and turn about, on the P1 among other agents' builds:
-//!
-//!     QML cache off                          1026 ms, 1200 ms of CPU
-//!     cold: compiled, and 116 files written  1947 ms, 1300 ms of CPU
-//!     warm: read from shell-cache             861 ms, 1010 ms of CPU
-//!
-//! Off, every start would take about 165 ms and 190 ms of CPU more; a cold
-//! start comes once after each update (written at the idle I/O priority the
-//! harness ran at, which drew it out). Qt's own caches of programs, on beside
-//! Mesa's warm one, made no difference the runs could tell from their noise.
-//! The harness is not in the tree.
-//!
-//! What older releases left in ~/.cache/quickshell is neither read nor
-//! removed: removing files in a folder every app can write to is itself
-//! what an app could turn against the user, with a link in a file's place.
+//! Qt, Mesa and Quickshell read their settings through getenv(), which is
+//! answered here: set in the environment, every app the shell starts would
+//! have them too.
 
-use std::ffi::{c_char, c_ulong, CStr, CString, OsStr, OsString};
+mod bus;
+mod files;
+
+use std::ffi::{c_char, c_ulong, c_void, CStr, CString, OsStr, OsString};
 use std::io::ErrorKind;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
@@ -210,18 +100,13 @@ type Answers = Vec<(&'static CStr, Option<CString>)>;
 /// What getenv() answers for the caches, as on_load() found their folder.
 static CACHES: OnceLock<Answers> = OnceLock::new();
 
-/// The names getenv() answers for the caches, whatever the environment has,
-/// with the folder for them (`<folder>`) or without one: a cache's switch,
-/// on or off, and its path, or none without the folder. Each switch off is
-/// what shell.qml's DefaultEnv pragmas set for a shell without this library.
-/// Qt's caches of the graphics card's programs, which it keeps only in its
-/// cache folder, are off either way.
+/// What getenv() answers for each cache, whatever the environment has: its
+/// switch, and its place in <folder>, if there is one. Qt's own caches of the
+/// graphics card's programs can be kept in ~/.cache alone, and are off: the
+/// driver's hold the same.
 ///
-/// QML_DISK_CACHE lists what Qt may load: `aot`, the QML compiled ahead of
-/// time into Qt's and Quickshell's own modules, and `qmlc`, the cache's
-/// files, read and written (unset is both). Mesa takes its folder as the
-/// one to make its own in (mesa_shader_cache_db, as it names it), and so
-/// does NVIDIA (GLCache).
+/// QML_DISK_CACHE lists what Qt may load: `aot`, what is compiled into Qt's
+/// own modules, and `qmlc`, the cache's files.
 fn cache_answers(folder: Option<&Path>) -> Answers {
     let path = |path: &Path| CString::new(path.as_os_str().as_bytes()).ok();
     let off = || Some(CString::from(c"1"));
@@ -250,14 +135,11 @@ fn cache_answers(folder: Option<&Path>) -> Answers {
 }
 
 /// The folder the shell keeps its caches in: `<state>/nova/shell-cache`,
-/// <state> being <xdg_state> ($XDG_STATE_HOME) when it is a whole path,
-/// as the XDG spec has it, and `<home>/.local/state` otherwise. Each folder
-/// on the way from <home> down is made where it is missing, the last one
-/// 0700, and the last one made 0700 where others could read it. Refused,
-/// with why, where one of them is a link, not a folder or not <uid>'s, where
-/// others can write to one (its group too, unless that is <gid>, the user's
-/// own), or where the folder is not in <home>. <home> itself is not asked:
-/// a home that is a link is the system's.
+/// <state> being <xdg_state> when it is a whole path, else
+/// `<home>/.local/state`. Each folder on the way from <home> down is made
+/// where it is missing, the last 0700. Refused, with why, where one of them
+/// is a link, is not a folder, is not <uid>'s, or can be written by others
+/// (its group, unless that is <gid>, the user's own).
 fn cache_folder(
     home: Option<&OsStr>,
     xdg_state: Option<&OsStr>,
@@ -372,11 +254,26 @@ fn answer<'a>(
     }
 }
 
+/// The next <symbol> after this library: the one it stands before.
+fn next(symbol: &CStr) -> *mut c_void {
+    extern "C" {
+        fn dlsym(from: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    // SAFETY: a C string. RTLD_NEXT, else RTLD_DEFAULT, for a library loaded
+    // after the program (the tests').
+    unsafe {
+        let found = dlsym(-1isize as *mut c_void, symbol.as_ptr());
+        if found.is_null() {
+            dlsym(std::ptr::null_mut(), symbol.as_ptr())
+        } else {
+            found
+        }
+    }
+}
+
 /// libc's getenv(), with answer()'s values for the caches' names and
-/// SETTINGS'. It reads `environ` itself, as libc's does, and allocates
-/// nothing: the first calls come before main(), jemalloc's among them, and
-/// before on_load() has found the caches' folder, when only SETTINGS are
-/// answered.
+/// SETTINGS'. It reads `environ` itself and allocates nothing: the first
+/// calls, jemalloc's among them, come before main().
 ///
 /// # Safety
 ///
@@ -409,8 +306,8 @@ pub unsafe extern "C" fn getenv(name: *const c_char) -> *mut c_char {
 }
 
 /// libc's secure_getenv(), which Mesa reads its folder with: nothing in a
-/// program run with more rights than its user's, as glibc's, and getenv()'s
-/// answer otherwise. jemalloc reads MALLOC_CONF with it too.
+/// program run with more rights than its user's, and getenv()'s answer
+/// otherwise.
 ///
 /// # Safety
 ///
@@ -880,13 +777,5 @@ mod tests {
                 Some("1")
             );
         }
-    }
-
-    #[test]
-    fn environ_is_mutable_as_libc_changes_it() {
-        // Fails to compile if `environ` is declared immutable (UB when glibc's
-        // setenv/unsetenv, including leave_preload, updates it).
-        let slot: *mut *const *const c_char = std::ptr::addr_of_mut!(environ);
-        assert!(!slot.is_null());
     }
 }

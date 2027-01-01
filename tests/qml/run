@@ -1,117 +1,35 @@
 #!/bin/bash
-# The shell's logic tests: each tests/qml/*-test.qml runs under Quickshell's
-# offscreen platform against an installed shell tree, in a scratch home and
-# runtime folder of its own, and reports a line per check ("ok   ..." or
-# "FAIL ..."), then "DONE". A FAIL, a QML warning or error, or a test that
-# never reaches DONE fails the run. What a test says is read from qs's own
-# output, all of it there once qs has ended (`qs log` reads the log file
-# qs writes on a thread of its own, which had not always caught up yet: a
-# test that passed failed with its last lines missing). Each test's home,
-# runtime folder, output and power source file are new, at paths of their
-# own, and go as it ends: a file one test leaves there (a service's state),
-# or a process it left running writes there late, is never read by the next.
+# The shell's logic tests: each tests/qml/*-test.qml runs under Quickshell
+# against an installed shell tree, in a home and a runtime folder of its own,
+# and says a line per check ("ok   ..." or "FAIL ..."), then "DONE". A FAIL, a
+# QML warning or error, or no DONE fails it.
 #
 #   tests/qml/run --root <dir> [<name>...]
 #
-# --root is a `make install DESTDIR=<dir>` tree, the one tools/qml-smoke uses.
-# Names (preview, for preview-test.qml) run those tests alone. The scratch
-# folder is made in TMPDIR (/tmp without it); one too deep for Quickshell's
-# socket in a test's runtime folder is refused, saying so: Quickshell could
-# not listen there, and every test would fail.
+# --root is a `make install DESTDIR=<dir>` tree. Names (preview, for
+# preview-test.qml) run those tests alone.
 #
 # A test asks for what it needs on lines of its own:
-#   // zone: America/Santiago        another time zone than Europe/Rome
-#   // stub: bin/nova-x nova-x       copies tests/qml/stubs/nova-x to
-#                                    <scratch>/bin/nova-x, executable, for
-#                                    this test only; the scratch's bin is on
-#                                    PATH, the test's home is $HOME (a stub
-#                                    at home/<path> goes to $HOME/<path>),
-#                                    and the stub may read its answer from a
-#                                    file the test writes into $HOME; a stub
-#                                    line with a path out of the scratch, or
-#                                    a stub not in tests/qml/stubs, fails the
-#                                    test before anything of it is made
+#   // stub: bin/nova-x nova-x   copies tests/qml/stubs/nova-x to the scratch's
+#                                bin/nova-x, which is on PATH; home/<path> goes
+#                                to $HOME/<path>
+#   // warns: <words>            a warning with these words is meant
+#   // warns once: <words>       the same, once: a second is a problem
+#   // platform: wayland         a headless sway rather than offscreen, for a
+#                                test that opens a layer-shell window
+#   // scale: 1.6                sway's screen at that scale (NOVA_TEST_SCALE)
+#   // zone: America/Santiago    another time zone than Europe/Rome
+#   // bus: session              a session bus of the test's own; without it
+#                                there is none, nor a system bus
+#   // guarded                   the library the shell runs with (src/shell/
+#                                alloc), and so its guards
+#   // quickshell: <patch>       skipped: it needs a Quickshell Nova no longer
+#                                builds
+# A test that finds as it runs that the machine lacks something prints
+# "NEEDS <what>" and ends: it is skipped.
 #
-#   // warns: <words>                a warning with these words in it is
-#                                    one the test sets out to cause (a
-#                                    command that cannot start), not a
-#                                    problem
-#   // warns once: <words>           the same for one such warning: a
-#                                    second is a problem (a warning that
-#                                    should not come again at each change)
-#
-#   // platform: wayland             runs under a headless sway rather than
-#                                    offscreen, for a test that opens a bar
-#                                    panel (a layer-shell window, which
-#                                    offscreen has no backend for); sway is
-#                                    started once, in a runtime folder of
-#                                    its own, which the tests reach by its
-#                                    socket's whole path, and swaymsg by
-#                                    SWAYSOCK's; a machine without sway
-#                                    skips such a test, saying so, and one
-#                                    whose sway gives no display fails it
-#   // scale: 1.6                    with platform: wayland, sway's screen
-#                                    at that scale for this test (the
-#                                    P1's panel's), and at 1 again after
-#                                    it; the test reads it as
-#                                    NOVA_TEST_SCALE (1 without the line).
-#                                    One that is no number, or a test not
-#                                    on wayland, fails the test
-#
-#   // quickshell: <patch>           needs a Quickshell with this patch,
-#                                    named in `qs --version`; CachyOS's has
-#                                    none, so the test is skipped, saying
-#                                    so. A test that reads or writes
-#                                    desktop entries names
-#                                    desktop-entry-watch.patch, or says on a
-#                                    line `// on Arch's Quickshell: <why>`
-#                                    it passes without
-#                                    (tests/unit/shell/qml-test-patches.bats)
-#
-#   // bus: session                  a session bus of the test's own,
-#                                    started for it and gone with it: what
-#                                    the test serves there (a notification
-#                                    server, a tray) and what it starts
-#                                    (gdbus, a stub app) find each other on
-#                                    it, and nothing else is there, nor is
-#                                    anything started on demand; a machine
-#                                    without dbus-run-session skips it
-#
-#   NEEDS <what>                     a line a test prints, and then ends,
-#                                    when it finds as it runs that this
-#                                    machine lacks what it needs (a Qt SVG
-#                                    that reads no file an SVG names): it
-#                                    is skipped, saying so, unless it went
-#                                    wrong before that (a FAIL, a warning,
-#                                    an exit other than 0), which fails it
-#
-# Under NOVA_STRICT_TESTS (CI) a test that would be skipped fails instead;
-# tests/unit/tools/workflows.bats checks that CI sets it here, and installs
-# sway and Quickshell.
-#
-# A test that crashes Quickshell fails, and leaves nothing running: its crash
-# handler, which would start a crash reporter that stays open, and start the
-# shell again after a crash past its first 10 seconds, is off
-# (QS_DISABLE_CRASH_HANDLER).
-#
-# No test reaches a bus of the machine's: the system and session bus
-# addresses point at nothing (but a test's own session bus, above), so that
-# Quickshell's Bluetooth, Networking, PipeWire and UPower report no devices
-# on any machine, and nothing of the one it runs on is touched. Nor is its
-# power policy's word, /run/nova-power.source: NOVA_POWER_SOURCE names a
-# file of the test's own instead, not there as it starts, which it may
-# write.
-#
-# In a user namespace that leaves root unmapped (nova-verify's bwrap), root's
-# files, / among them, show as the overflow uid. NOVA_TEST_ROOT_UID names
-# it, as tests/unit/shell/join-enterprise.bats does, so that
-# bin/join-enterprise counts them as root's there too: otherwise no
-# certificate a test gives it, all of them below /, is one that only root
-# and the user can change.
-#
-# NOVA_QML_TIMES=<file>: how long each test that ran took is added to
-# <file>, as "<seconds> tests/qml/<name>-test.qml", which CI keeps for
-# tests/test-times (tools/test-shards splits the tests by it).
+# Under NOVA_STRICT_TESTS (CI) what would be skipped fails instead.
+# NOVA_QML_TIMES=<file>: how long each test took is added to it.
 
 set -euo pipefail
 
@@ -121,7 +39,7 @@ tests=()
 while (($# > 0)); do
   case $1 in
     --root) root=${2:?}; shift 2 ;;
-    -*) sed -n '2,/^$/s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+    -*) echo "usage: tests/qml/run --root <dir> [<name>...]" >&2; exit 2 ;;
     *)
       [[ -f $here/$1-test.qml ]] || { echo "qml tests: no test named $1" >&2; exit 2; }
       tests+=("$here/$1-test.qml")
@@ -131,8 +49,6 @@ while (($# > 0)); do
 done
 ((${#tests[@]} > 0)) || tests=("$here"/*-test.qml)
 [[ -n $root && -f $root/usr/share/nova/shell/plugins/index.json ]] || { echo "qml tests: --root needs an installed shell tree" >&2; exit 2; }
-# The qs first on the caller's PATH, run by its path: the tests run with a
-# PATH of their own, and a Quickshell build is tested by putting it first.
 qs=$(command -v qs) || { echo "qml tests: needs quickshell (qs)" >&2; exit 1; }
 root=$(cd "$root" && pwd)
 plugins=$root/usr/share/nova/shell/plugins
@@ -141,38 +57,27 @@ work=$(mktemp -d)
 compositor=''
 runs=0
 trap '[[ -z $compositor ]] || kill "$compositor" 2>/dev/null; chmod -R u+rwx "$work" 2>/dev/null; rm -rf "$work"' EXIT
-# Quickshell listens on <runtime folder>/quickshell/by-id/<id>/ipc.sock, its
-# id its pid and the second it started, in base 36: 12 letters at most (5
-# for the pid, 6 for the second, 7 from 2039). Qt takes a socket's path of
-# 106 bytes at most, 2 short of the 108 the system has room for: Quickshell
-# listened at 106 and not at 107 (review180), and past them every test
-# fails on its "Failed to start IPC server", which does not say why.
+# Quickshell's socket is <runtime folder>/quickshell/by-id/<id>/ipc.sock, and
+# a socket's path is 106 bytes at most: past them every test fails without
+# saying why.
 longest=$work/run.${#tests[@]}/quickshell/by-id/xxxxxxxxxxxx/ipc.sock
 if (($(printf %s "$longest" | wc -c) > 106)); then
-  echo "qml tests: the scratch folder's path is too long ($work): Quickshell's socket in a test's runtime folder, as $longest, would pass the 106 bytes Qt takes for a socket's path; set TMPDIR to a shorter folder" >&2
+  echo "qml tests: the scratch folder's path is too long ($work) for Quickshell's socket, as $longest; set TMPDIR to a shorter folder" >&2
   exit 2
 fi
 mkdir -p "$work/sway" "$work/shell" "$work/bin" "$work/default"
 chmod 700 "$work/sway"
-# No Hyprland here, on a desktop or in CI: what asks it (Style's rounding and
-# gaps) gets the answer it gets without a session, whether or not hyprctl is
-# installed. Such stand-ins for every test live in a folder of their own, on
-# PATH after the tests' stubs: a test's stub of the same name comes first,
-# and taking it away after the test leaves the stand-in, not nothing (a
-# machine with Hyprland would not notice; CI, without it, would).
+# No Hyprland here: what asks it (Style's rounding) gets no answer, whether
+# or not hyprctl is installed. Such stand-ins come after a test's own stubs.
 printf '#!/bin/sh\nexit 1\n' >"$work/default/hyprctl"
 chmod +x "$work/default/hyprctl"
-# The shell's decoders run in nova-sandboxed (NOVA_SANDBOXED), which CI's
-# container cannot make: a stand-in runs the command as it is, on the
-# pictures a test made. The sandbox itself is tested in
-# tests/unit/shell/picture-copy.bats.
+# CI's container cannot make nova-sandboxed's sandbox, which picture-copy.bats
+# tests: this runs the command as it is.
 printf '#!/bin/sh\nshift 2\nexec "$@"\n' >"$work/default/nova-sandboxed"
 chmod +x "$work/default/nova-sandboxed"
 for d in Commons Ui services plugins; do ln -s "$root/usr/share/nova/shell/$d" "$work/shell/$d"; done
-# What tests share (lib/Waiter.qml, a wait for a condition), beside each.
 ln -s "$here/lib" "$work/shell/lib"
-# A test's own session bus (// bus: session): a socket in the scratch, and no
-# folder of services to start on demand, as the session's has.
+# A test's own session bus, which starts no service on demand.
 mkdir -p "$work/bus"
 cat >"$work/bus.conf" <<EOF
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
@@ -189,11 +94,8 @@ cat >"$work/bus.conf" <<EOF
 </busconfig>
 EOF
 
-# Starts sway on its headless backend, the way tools/shell-smoke does, in a
-# runtime folder of its own (the tests' are made anew for each), and sets
-# <socket> to the display it opened and <ipc> to the path swaymsg reaches
-# it by (SWAYSOCK, as a test's runtime folder has no sway-ipc.*.sock);
-# false when it gives none, and then it is not asked again.
+# Starts sway on its headless backend, once: <socket> is its display, <ipc>
+# swaymsg's. False where it gives none, and then it is not asked again.
 socket='' ipc='' no_display=0
 start_compositor() {
   [[ -z $socket ]] || return 0
@@ -214,8 +116,6 @@ start_compositor() {
   return 1
 }
 
-# A test this machine cannot run: skipped, saying why, or failed under
-# NOVA_STRICT_TESTS.
 skip() {
   if [[ -n ${NOVA_STRICT_TESTS:-} ]]; then
     echo "FAIL $1 (needs $2)"
@@ -274,9 +174,8 @@ for test in "${tests[@]}"; do
     failed=1
     continue
   fi
-  # The stubs it asks for, every line checked before anything of the test's
-  # is made: a bad one fails it and leaves nothing, no stub of its others on
-  # PATH for the tests after it.
+  # Every stub's line is checked before any is made: none is left on PATH for
+  # the tests after a bad one.
   dests=() sources=() stubs=() bad=''
   while read -r dest source; do
     if [[ $dest != /* && $dest != *..* && $dest != default/* && -f $here/stubs/$source ]]; then
@@ -291,10 +190,8 @@ for test in "${tests[@]}"; do
     failed=1
     continue
   fi
-  # Each test has a home, a runtime folder, an output and a power source
-  # file of its own, at paths no test before it had, empty but for what it
-  # writes there: a process a test left running (a command it started
-  # detached) writes into its own, gone, never into the next test's.
+  # At paths no test before it had: a process a test left running writes into
+  # its own, gone, never into the next one's.
   runs=$((runs + 1))
   home=$work/home.$runs run=$work/run.$runs said=$work/said.$runs power=$work/power-source.$runs
   mkdir "$home"
@@ -310,11 +207,10 @@ for test in "${tests[@]}"; do
   cp "$test" "$work/shell/$name.qml"
   status=0
   started=${EPOCHREALTIME//[!0-9]/}
-  # A zone with summer time, here and in CI alike, for the calendar's times
-  # across a change to or from it; a test names another on a line of its
-  # own, as "// zone: America/Santiago".
+  # A zone with summer time, for the calendar.
   zone=$(sed -n 's#^// zone: ##p' "$test" | head -n 1)
-  # A test's scale is sway's for it alone: set before it, and 1 again after.
+  preload=()
+  ! grep -q '^// guarded$' "$test" || preload=(LD_PRELOAD="$root/usr/lib/nova/libnova_shell_alloc.so")
   if [[ -n $scale ]] && ! swaymsg -s "$ipc" output HEADLESS-1 scale "$scale" >/dev/null 2>&1; then
     echo "FAIL sway took no scale of $scale" >"$said"
     status=1
@@ -324,7 +220,7 @@ for test in "${tests[@]}"; do
       QS_DISABLE_CRASH_HANDLER=1 DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/no-bus" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-bus" \
       NOVA_TEST_ROOT_UID="$(</proc/sys/kernel/overflowuid)" \
       NOVA_POWER_SOURCE="$power" NOVA_SANDBOXED="$work/default/nova-sandboxed" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$(jq length "$plugins/index.json")" \
-      timeout 60 "${session[@]}" "$qs" --no-color -p "$work/shell/$name.qml" >"$said" 2>&1 || status=$?
+      timeout 60 "${session[@]}" env "${preload[@]}" "$qs" --no-color -p "$work/shell/$name.qml" >"$said" 2>&1 || status=$?
   fi
   if [[ -n $scale ]] && ! swaymsg -s "$ipc" output HEADLESS-1 scale 1 >/dev/null 2>&1; then
     echo "FAIL sway's screen not back at a scale of 1" >>"$said"
@@ -340,15 +236,10 @@ for test in "${tests[@]}"; do
   rm -rf "${run:?}" "${home:?}"
   log=$(<"$said")
   rm -f "$said" "$power"
-  # The locale and window-mask lines are the offscreen platform's, not ours,
-  # and the lines about a bus, a PipeWire daemon or a NetworkManager are
-  # Quickshell's, saying there is none. So is "got operation finished from
-  # dropped operation": a FileView's read or write that a newer one replaced
-  # ended after it, and its result was thrown away, as it should be. Whether
-  # it is said at all is a matter of timing (a path that changes twice in a
-  # moment): a slow machine says it, and a test passed everywhere else fails.
-  # "Quickshell was built against Qt …" is the repository's: a Qt patch
-  # release goes out without a rebuild of Quickshell.
+  # What is not the shell's: the offscreen platform's lines, Quickshell's that
+  # there is no bus, PipeWire or NetworkManager, or that a newer Qt is there
+  # than it was built with, and one about a FileView's read that a newer one
+  # replaced, which a slow machine alone says.
   problems=$(grep -E '^ *(WARN|ERROR|CRIT|FATAL)|FAIL ' <<<"$log" | grep -vE 'Detected locale|window masks|Could not connect to DBus|Failed to (connect|create) pipewire context|Could not find an available backend|got operation finished from dropped operation|Quickshell was built against Qt' || true)
   while IFS= read -r words; do
     [[ -z $words || -z $problems ]] || problems=$(grep -vF -e "$words" <<<"$problems" || true)

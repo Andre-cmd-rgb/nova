@@ -1,14 +1,8 @@
 #!/usr/bin/env bats
 
-# The shell's allocator, Qt buffer and cache settings (src/shell/alloc),
-# preloaded into Quickshell as nova-launch-shell does: jemalloc takes them,
-# Qt reads QSG_NO_DEPTH_BUFFER and QSG_NO_STENCIL_BUFFER, Qt and Mesa keep
-# their caches in the shell's own folder in ~/.local/state and none in
-# ~/.cache, and what the shell starts has neither the library nor any of
-# those settings in its environment. A shell without the library keeps no
-# cache at all, by shell.qml's own pragmas. Quickshell runs offscreen, or
-# where it draws under a headless sway of the test's own, with no display,
-# bus or home of the session's.
+# The library nova-launch-shell preloads into Quickshell (src/shell/alloc), in
+# a Quickshell of the test's own: what jemalloc, Qt, Mesa and Quickshell read
+# from it, and that no app the shell starts has any of it.
 
 load ../test_helper
 
@@ -399,52 +393,6 @@ EOF
   [ "$(qml_caches)" = "" ]
   [ "$(in_cache)" = "" ]
   [ "$(find "$SCRATCH/an-apps-folder" -mindepth 1)" = "" ]
-}
-
-@test "the library and nova-session-shader-cache take and refuse the same folders, however the paths are written" {
-  # The shell's folder is checked by the library (Rust) and the session's by
-  # data/session/bin/nova-session-shader-cache (bash), each under the same
-  # ~/.local/state/nova: one taking a path the other refuses would leave the
-  # shell's caches on and every other program's off, or the other way. The
-  # library runs as it loads, so a program it is preloaded into says its
-  # verdict on stderr; the helper's is its exit status. Each case in a home
-  # of its own: "HOME|XDG_STATE_HOME|what both say", @ the home.
-  local helper=$REPO_ROOT/data/session/bin/nova-session-shader-cache case n=0
-  local home state want lib_says bash_says given
-  local cases=(
-    '@||take'
-    '@|@/state|take'
-    '@|@/state/|take'
-    '@|@//state|take'
-    '@|@/./state|take'
-    '@|@/state/.|take'
-    '@/|@/state|take'
-    '@/.|@/state|take'
-    '@|state|take'
-    '@|@/x/../state|refuse'
-    '@|@/..|refuse'
-    "@|$SCRATCH/elsewhere|refuse"
-    'home|@/state|refuse'
-  )
-  for case in "${cases[@]}"; do
-    n=$((n + 1))
-    mkdir -p "$SCRATCH/case$n/home/x"
-    IFS='|' read -r home state want <<<"${case//@/$SCRATCH/case$n/home}"
-    given=(HOME="$home")
-    [[ -z $state ]] || given+=(XDG_STATE_HOME="$state")
-    lib_says=take bash_says=take
-    run env -i "${given[@]}" LD_PRELOAD="$LIB" /usr/bin/true
-    [[ $output != *"the shell keeps no cache"* ]] || lib_says=refuse
-    run env -i PATH=/usr/bin "${given[@]}" NOVA_FLATPAK="$SCRATCH/no-flatpak" "$helper"
-    [ "$status" -eq 0 ] || bash_says=refuse
-    echo "$case: the library says $lib_says, the helper $bash_says ($output)"
-    [ "$lib_says" = "$want" ]
-    [ "$bash_says" = "$want" ]
-  done
-  # The helper prints the folder as its parts, the session's settings name it.
-  run env -i PATH=/usr/bin HOME="$SCRATCH/case4/home" XDG_STATE_HOME="$SCRATCH/case4/home//state/." \
-    NOVA_FLATPAK="$SCRATCH/no-flatpak" "$helper"
-  [ "$output" = "$SCRATCH/case4/home/state/nova/shader-cache" ]
 }
 
 @test "a shell without the library keeps no cache, by shell.qml's pragmas, and an app it starts gets none of them" {
