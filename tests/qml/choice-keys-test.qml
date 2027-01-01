@@ -1,7 +1,7 @@
 import QtQuick
 import QtTest
 import Quickshell
-import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "lib"
 
@@ -56,7 +56,7 @@ ShellRoot {
   // Whether a ring in the accent is drawn round or in <item>.
   function ringed(item) {
     if (item.visible && item.edgeState === "focus") return true
-    if (item.visible && item.border?.width > 0 && Qt.colorEqual(item.border.color, Color.accent)) return true
+    if (item.visible && item.border?.width > 0 && Qt.colorEqual(item.border.color, Commons.Color.accent)) return true
     return Array.from(item.children).some(ringed)
   }
 

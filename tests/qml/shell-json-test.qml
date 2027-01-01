@@ -74,7 +74,11 @@ ShellRoot {
     check("  Nova's bar itself untouched", json.defaults.bar.transparent, false)
     check("a change that answers false saves nothing", json.edit(config => false), false)
     writes()
-    // Right after the shell's own save, as a `nova bar` write may land.
+    waiter.when(() => saved().includes('"transparent": true'), "the change is on disk", outside)
+  }
+
+  // Right after the shell's own save, as a `nova bar` write may land.
+  function outside() {
     user.setText('{ "version": 1, "idle": { "lock": 60 }, "plugins": [] }\n')
     waiter.when(() => json.current.idle.lock === 60, "a file written from outside is read", broken)
   }

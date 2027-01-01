@@ -174,11 +174,11 @@ ShellRoot {
   // frame up. A second later the change is synced into a new frame, and the
   // updates go off once that is drawn.
   function lostFrame() {
+    const before = probe.frames
     drawing.syncs += 2
-    const lost = drawing.syncs
-    drawing.owed = lost
+    drawing.owed = drawing.syncs
     drawing.dirty = false
-    waitFor(() => drawing.owed > lost && !still.updatesEnabled, 3000, "after frames never swapped, the change is drawn in a new frame and its updates go off again", function () {
+    waitFor(() => probe.frames > before && !still.updatesEnabled, 3000, "after frames never swapped, the change is drawn in a new frame and its updates go off again", function () {
       test.check(true, "after frames never swapped, the change is drawn in a new frame and its updates go off again")
       const frames = probe.frames
       test.paint = "green"
