@@ -16,7 +16,6 @@ tests/unit/session/keyboard.bats
 tests/unit/cli/clamshell.bats
 tests/unit/cli/hyprland-*.bats
 tests/unit/cli/monitor*.bats
-tests/unit/cli/reload-guard.bats
 tests/unit/cli/shortcuts.bats
 tests/unit/cli/toggles.bats
 tests/qml/shell-keys-*

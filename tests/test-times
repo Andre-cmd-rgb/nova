@@ -256,7 +256,6 @@
 1.9 tests/unit/cli/power-status.bats
 5.9 tests/unit/cli/printers.bats
 2.2 tests/unit/cli/privacy.bats
-1.4 tests/unit/cli/reload-guard.bats
 0.7 tests/unit/cli/remove-launcher-entry.bats
 1.9 tests/unit/cli/restart-shell.bats
 0.2 tests/unit/cli/sandboxed.bats
