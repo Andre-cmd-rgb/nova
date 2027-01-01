@@ -82,7 +82,7 @@ Item {
     TextMetrics { id: whole; font: days.font; text: header.calendar.title }
   }
 
-  TextField {
+  SearchField {
     id: field
     readonly property int wide: Style.space(200)
     visible: !header.narrow || !header.titled
@@ -90,14 +90,12 @@ Item {
     y: (header.line - height) / 2
     width: header.narrow ? right.x - header.gap - days.x : wide
     height: pages.height
-    placeholderText: "Search"
     text: header.calendar.query
-    Accessible.name: "Search"
     onTextEdited: header.calendar.query = text
     onActiveFocusChanged: if (!activeFocus) header.searching = false
     onAccepted: header.calendar.showFirst()
-    Keys.onEscapePressed: {
-      header.calendar.query = ""
+    Keys.onEscapePressed: event => {
+      event.accepted = true
       header.calendar.focusKeys()
     }
   }

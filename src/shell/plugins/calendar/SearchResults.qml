@@ -21,12 +21,10 @@ Rectangle {
     onWheel: function (wheel) { wheel.accepted = true }
   }
 
-  Words {
+  EmptyState {
     visible: results.found.length === 0
-    anchors.horizontalCenter: parent.horizontalCenter
-    y: Style.space(40)
-    text: "No results"
-    quiet: true
+    glyph: "\u{F0349}"
+    title: "No results"
   }
 
   ListView {

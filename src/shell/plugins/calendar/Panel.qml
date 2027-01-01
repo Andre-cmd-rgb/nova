@@ -661,48 +661,38 @@ Item {
       }
 
       // This time of a repeating event, or every time?
-      Card {
+      Sheet {
         id: scope
         property bool deleting: false
         property bool thisOnly: false
         title: deleting ? "Delete a Repeating Event" : "Change a Repeating Event"
-        cardWidth: Style.space(400)
+        text: scope.thisOnly ? "It repeats as another program set it, so only this time can move."
+          : scope.deleting ? "Delete only this time, or every time it repeats?" : "Change only this time, or every time it repeats?"
         onOpenedChanged: Qt.callLater(root.sheetClosed)
         onCanceled: root.answerScope("")
-        Keys.onReturnPressed: root.answerScope("this")
-        Keys.onEnterPressed: root.answerScope("this")
+        onAccepted: root.answerScope("this")
 
-        Words {
-          width: parent.width
-          text: scope.thisOnly ? "It repeats as another program set it, so only this time can move."
-            : scope.deleting ? "Delete only this time, or every time it repeats?" : "Change only this time, or every time it repeats?"
-          wrapMode: Text.Wrap
-        }
-
-        buttons: Row {
-          anchors.right: parent.right
-          spacing: Style.space(8)
+        actions: [
           Button {
             tabStop: true
             text: "Cancel"
             bordered: true
             onClicked: root.answerScope("")
-          }
+          },
           Button {
             visible: !scope.thisOnly
             tabStop: true
             text: "All Events"
             bordered: true
             onClicked: root.answerScope("all")
-          }
+          },
           Button {
             tabStop: true
             text: "This Event"
-            bordered: true
-            selected: true
+            primary: true
             onClicked: root.answerScope("this")
           }
-        }
+        ]
       }
     }
   }
