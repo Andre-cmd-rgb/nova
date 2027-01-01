@@ -124,6 +124,17 @@ ShellRoot {
         check(times.length === 2 && times[0] === local(2026, 10, 28, 19) && times[1] === local(2026, 11, 3, 18), "this time on its own went to Wednesday at seven, the next stays on Tuesday")
       },
       function () {
+        cal.openItem(Model.occurrences(cal.store.items, local(2026, 11, 3), local(2026, 11, 4)).filter(function (o) { return o.uid === test.gym })[0])
+        var editor = find(function (i) { return i.keptStart !== undefined })
+        var title = find(function (i) { return i.placeholderText === "Title" })
+        title.text = "Swimming"
+        editor.save()
+        check(!editor.opened && cal.scopeAction !== null, "a repeating event changed in the editor asks too")
+        cal.answerScope("")
+        check(editor.opened && title.text === "Swimming" && byUid(test.gym).title !== "Swimming", "taken back, the editor is there again with what was typed")
+        editor.opened = false
+      },
+      function () {
         var chip = find(function (i) { return i.note !== undefined && i.occ && i.occ.uid === test.task })
         var friday = find(function (i) { return i.list !== undefined && i.keys !== undefined && i.modelData === local(2026, 10, 30) })
         drag(chip, friday, 10, 10)

@@ -456,6 +456,7 @@ Item {
     var moved = (fields.start !== undefined && fields.start !== o.start) || (fields.allDay !== undefined && fields.allDay !== o.item.allDay)
     var fixed = moved && series !== undefined && (series.rdates.length > 0 || Model.repeatPreset(series.rrule, series.start) === "custom")
     askScope(false, function (which) { root.applyChange(o, fields, which, then) }, fixed)
+    scopeEditing = then !== undefined
   }
 
   function applyChange(o, fields, which, then) {
@@ -464,9 +465,13 @@ Item {
   }
 
   property var scopeAction: null
+  // Asked for what the editor was saving: taken back, it opens again as it
+  // was, with all that was typed.
+  property bool scopeEditing: false
 
   function askScope(deleting, action, thisOnly) {
     scopeAction = action
+    scopeEditing = false
     scope.deleting = deleting
     scope.thisOnly = thisOnly === true
     scope.opened = true
@@ -477,6 +482,7 @@ Item {
     scopeAction = null
     scope.opened = false
     if (action && which) action(which)
+    else if (scopeEditing) editor.opened = true
   }
 
   // ---- window -------------------------------------------------------------
