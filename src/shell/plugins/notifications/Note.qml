@@ -57,7 +57,7 @@ RowLayout {
     id: face
 
     readonly property var app: note.service.appOf(note.row)
-    readonly property string initial: note.row.own || note.row.app === "notify-send" ? "" : note.row.app
+    readonly property string initial: note.row.own || note.row.app === "notify-send" || note.row.app + note.row.entry === "" ? "" : note.service.nameOf(note.row)
     readonly property bool waiting: Pictures.waiting(note.row.image, note.row.key + note.row.version, { room: 96 })
     readonly property bool pictured: note.row.image !== "" && (waiting || photo.status === Image.Ready || photo.status === Image.Loading)
     readonly property string icon: iconOf(note.row.icon) || iconOf(app ? app.icon : "")
@@ -146,7 +146,7 @@ RowLayout {
       Words {
         id: summary
         Layout.alignment: Qt.AlignTop
-        text: note.row.summary || note.row.app
+        text: note.row.summary || note.service.nameOf(note.row)
         font.bold: true
         font.pixelSize: note.summarySize
         maximumLineCount: 2

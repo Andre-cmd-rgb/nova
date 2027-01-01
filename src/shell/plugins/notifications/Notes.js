@@ -259,7 +259,7 @@ function groupOf(row) {
 
 // What waits for an answer stands alone, and so does what names no app.
 function alone(row) {
-  return row.own || row.stays === 0 || row.app === "" || row.app === "notify-send"
+  return row.own || row.stays === 0 || groupOf(row) === "" || row.app === "notify-send"
 }
 
 // The toasts that are up, an app's in one pile, as [{ key, rows }]: critical

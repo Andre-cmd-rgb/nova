@@ -121,7 +121,7 @@ Item {
   }
 
   function nameOf(row) {
-    return row.own && row.app === "nova-action" ? "Nova" : appOf(row)?.name || row.app || "Other"
+    return row.own && row.app === "nova-action" ? "Nova" : appOf(row)?.name || row.app || row.entry.split(".").pop() || "Other"
   }
 
   // ------------------------------------------------------------- arrivals

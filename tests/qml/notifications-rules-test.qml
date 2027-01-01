@@ -77,6 +77,8 @@ ShellRoot {
     const rows = [row("1"), row("2", { app: "Mail" }), row("3"), row("4", { app: "Mail", urgency: 2, stays: 0 }), row("5", { up: false }), row("6", ours), row("7", ours)]
     const keys = piles => piles.map(pile => pile.rows.map(row => row.key).join("+")).join(" ")
     is("an app's toasts are one pile, what waits for an answer and Nova's own stand alone, critical ones first", keys(Notes.piles(rows, "")), "4 1+3 2 6 7")
+    is("an app that goes by its desktop entry alone, as in a Flatpak, has a pile too, and what names neither has none",
+      keys(Notes.piles([row("1", { app: "", entry: "org.gnome.Fractal" }), row("2", { app: "", entry: "org.gnome.Fractal" }), row("3", { app: "" }), row("4", { app: "" })], "")), "1+2 3 4")
     is("one being replied to stays on top of its pile", keys(Notes.piles(rows, "3")), "4 3+1 2 6 7")
     is("the list has each app's together", Notes.lines(rows).map(line => line.head ? line.key : line.row.key).join(" "), "app chat 1 3 5 app mail 2 4 app nova 6 7")
 
