@@ -442,6 +442,16 @@ pub mod tests {
         let quiet_tab = tab("text_color_inactive = \"rgb(", " inactive = \"rgba(");
         let terminal = (1..16).map(|i| contrast(color(&format!("color{i}")), bg));
         let raised = color("lighter_background");
+        // btop writes its numbers in its meters' colors.
+        let btop = include_str!("../../../theme/templates/btop.theme.tpl");
+        let btop = crate::template::render(btop, p);
+        let meters = btop.lines().filter_map(|line| {
+            let (key, value) = line.split_once("]=\"")?;
+            let (_, part) = key.rsplit_once('_')?;
+            let color = Rgb::parse(value.trim_end_matches('"'))?;
+            let meter = matches!(part, "start" | "mid" | "end");
+            meter.then(|| contrast(color, bg))
+        });
         let selected = color("selection_background");
         let selected = contrast(color("selection_foreground"), selected);
         vec![
@@ -458,6 +468,7 @@ pub mod tests {
             ("tab", tab_text, 4.5),
             ("quiet tab", quiet_tab, 4.5),
             ("terminal", terminal.fold(21.0, f64::min), 4.5),
+            ("btop", meters.fold(21.0, f64::min), 4.5),
         ]
     }
 
