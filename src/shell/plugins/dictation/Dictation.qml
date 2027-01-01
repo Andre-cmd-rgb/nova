@@ -42,10 +42,14 @@ Item {
   readonly property bool downloading: setup.running
   property int progress: 0
   property bool verifying: false
-  // The last download ended without the model, and nobody stopped it.
+  // The last download ended without the model, and nobody stopped it; for
+  // want of room, if so.
   property bool downloadFailed: false
+  property bool noRoom: false
 
   readonly property bool busy: phase === "listening" || phase === "transcribing"
+  // Whether a dictation's program is there still: its words are kept by its end.
+  readonly property bool running: dictation.running
   readonly property bool shown: phase !== "idle"
   // A message or the volume may take the bottom of the screen for a moment.
   readonly property bool seen: shown && Bottom.holder === "dictation"
@@ -54,6 +58,7 @@ Item {
 
   onPhaseChanged: if (phase !== "idle") look = phase
   onShownChanged: shown ? Bottom.claim("dictation", 0) : Bottom.release("dictation")
+  Component.onDestruction: Bottom.release("dictation")
   // Words said before the lock are not pasted into it.
   onLockedChanged: if (locked) cancel()
 
@@ -120,6 +125,7 @@ Item {
     case "working": phase = "transcribing"; break
     case "done": show("done", 650); break
     case "nothing": say("󰍬", "Nothing heard"); break
+    case "elsewhere": say("󰅍", "Another window came up", "Super+V pastes the words"); break
     case "error": failed(rest); break
     }
   }
@@ -190,6 +196,7 @@ Item {
     progress = 0
     verifying = false
     downloadFailed = false
+    noRoom = false
     setup.running = true
   }
 
@@ -215,7 +222,9 @@ Item {
     onExited: code => {
       if (stopped) return
       root.downloadFailed = code !== 0
+      root.noRoom = code === 3
       if (code === 0) root.say("󰄬", "Dictation is ready", "Hold Super+D and speak")
+      else if (root.noRoom) root.offer("The speech model needs " + root.modelSize + " of free space", "Super+D tries again")
       else root.offer("The download stopped", "Super+D carries on")
     }
   }

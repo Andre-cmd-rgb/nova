@@ -66,10 +66,11 @@ Item {
     return (there || pages[0]).id
   }
 
-  // Whether this computer has what a page is for. Until that is known, it
-  // is offered where it says what it needs, and not where it says what not.
+  // Whether this computer has what a page is for. The shell knows its services
+  // at once, and as they come and go. Until the rest is known, a page is
+  // offered where it says what it needs, and not where it says what not.
   function offered(one) {
-    if (one.service && shell && !shell.serviceFor(one.service)) return false
+    if (one.service && shell) return !!shell.serviceFor(one.service.replace("!", "")) !== one.service.startsWith("!")
     if (!one.when) return true
     const has = settingsState.info.has || {}
     return one.when[0] === "!" ? has[one.when.slice(1)] === false : has[one.when] !== false

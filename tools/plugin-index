@@ -4,6 +4,9 @@
 # build instead of leaving a plugin silently missing from the desktop.
 #
 #   tools/plugin-index <plugins dir> >index.json
+#   tools/plugin-index <plugins dir> dictation >with-dictation.json
+#
+# Dictation is a package of its own, and has an index of its own.
 #
 # A plugin is a directory with a manifest.json, one or two levels down
 # (bar/, panels/audio/); a directory holding several widgets names each one's
@@ -14,6 +17,8 @@ set -euo pipefail
 
 dir=${1:?usage: plugin-index <plugins dir>}
 cd "$dir"
+which=(! -path './dictation/*')
+[[ -z ${2:-} ]] || which=(-path "./$2/*")
 
 # The problems with one manifest, a line each. A kind is loaded from the
 # entry point of the same name (bar-widget from barWidget).
@@ -56,7 +61,7 @@ while IFS= read -r -d '' manifest; do
     continue
   fi
   entries+=("$(jq -c --arg dir "$sub" '{dir: $dir, manifest: .}' "$manifest")")
-done < <(find . -mindepth 2 -maxdepth 3 -type f \( -name manifest.json -o -name '*.manifest.json' \) ! -path './dictation/*' -print0 | LC_ALL=C sort -z)
+done < <(find . -mindepth 2 -maxdepth 3 -type f \( -name manifest.json -o -name '*.manifest.json' \) "${which[@]}" -print0 | LC_ALL=C sort -z)
 
 ((failed == 0)) || exit 1
 ((${#entries[@]} > 0)) || { echo "plugin-index: no manifests under $dir" >&2; exit 1; }
