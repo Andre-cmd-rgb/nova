@@ -1,4 +1,5 @@
 // platform: wayland
+// warns: QWaylandTextInputv3
 // stub: bin/nova-launch record
 // stub: bin/nova-power-profile nova-power-profile
 // stub: bin/nova-remove-launcher-entry record
@@ -12,8 +13,9 @@ import "plugins/menu"
 // The menu's apps and files, from the program that reads them: an app
 // installed while the shell runs comes, into a folder that was not there too,
 // and one taken away goes, with nothing read again for other files; the files
-// of the home folder; an app started and uninstalled from the menu; and a
-// launch slow to show a window says so.
+// of the home folder; an app started and uninstalled from the menu; a launch
+// slow to show a window says so; and Return pressed before what was typed is
+// found opens that, and nothing else, however slow the disk is.
 ShellRoot {
   id: test
 
@@ -140,6 +142,7 @@ ShellRoot {
       menu.press(key(Qt.Key_Escape))
       check(menu.asking === null && menu.opened && calls().length === 1, "Escape keeps it")
       menu.press(key(Qt.Key_Delete))
+      check(menu.press(key(Qt.Key_X, "x")) && menu.typed === "nova test", "what is typed meanwhile goes nowhere")
       menu.press(key(Qt.Key_Return, "\r"))
       uninstalls()
     })
@@ -148,7 +151,7 @@ ShellRoot {
   function uninstalls() {
     waiter.when(() => calls().length === 2, "Return uninstalls it", () => {
       check(calls()[1] === "nova-remove-launcher-entry nova-test Nova Test", "by its entry (" + calls()[1] + ")")
-      run('mkdir -p ~/Documents/"Tax 2026" ~/.hidden ~/node_modules/x; touch ~/Documents/"Tax 2026"/"Tax return.pdf" ~/Documents/Recipe.txt ~/.hidden/taxi ~/node_modules/x/tax', files)
+      run('mkdir -p ~/Documents/"Tax 2026" ~/.hidden ~/node_modules/x; touch ~/Documents/"Tax 2026"/"Tax return.pdf" ~/Documents/"Covid-19 pass.pdf" ~/Documents/Recipe.txt ~/.hidden/taxi ~/node_modules/x/tax', files)
     })
   }
 
@@ -181,8 +184,96 @@ ShellRoot {
     menu.filter("zzzzzz")
     waiter.when(() => menu.rows.length === 1, "where nothing is found", () => {
       check(menu.rows[0].line === "App Center" && menu.rows[0].label === "Look for “zzzzzz”" && menu.rows[0].item.run[menu.rows[0].item.run.length - 1] === '{"search":"zzzzzz"}', "the App Center is asked")
-      console.log("DONE")
-      Qt.quit()
+      menu.filter("zzzzzzz")
+      check(menu.rows.length === 1 && menu.rows[0].label === "Look for “zzzzzzz”", "and with more letters still, without a blink")
+      signs()
+    })
+  }
+
+  // A name like a sum.
+  function signs() {
+    menu.filter("covid-19")
+    waiter.when(() => found().length === 1, "a file with a number and a sign in its name is found", () => {
+      check(menu.rows[0].label === "Covid-19 pass.pdf", "as any other (" + found().join("; ") + ")")
+      menu.filter("covid-20")
+      waiter.when(() => menu.rows.length === 1 && menu.rows[0].line === "App Center", "and where there is none the App Center is asked", soon)
+    })
+  }
+
+  // ------------------------------------------------ Return before the results
+
+  function enter() { menu.press(key(Qt.Key_Return, "\r")) }
+
+  function soon() {
+    menu.filter("tax return")
+    check(menu.rows.length === 0 && menu.waiting, "a file is a moment coming")
+    enter()
+    waiter.when(() => calls().length === 4, "Return pressed before a file is found opens it", () => {
+      check(calls()[3].endsWith("/Tax return.pdf") && !menu.opened, "once it is (" + calls()[3] + ")")
+      menu.open("{}")
+      menu.filter("nowhere")
+      enter()
+      waiter.when(() => menu.rows.length === 1, "where nothing is found", () =>
+        waiter.stays(() => menu.opened && menu.rows.length === 1, "it does not go to the App Center by itself", slowDisk))
+    })
+  }
+
+  // The home folder on a disk that takes long: the program has read only some
+  // of it, and the rest once ~/read is there. So for the apps.
+  function slowDisk() {
+    menu.close()
+    const slow = '#!/bin/bash\nuntil_read() { until [ -e ~/read ]; do sleep 0.05; done; }\n'
+      + 'if [ "$1" != files ]; then until_read; exec "' + library.scanner + '" "$@"; fi\n'
+      + 'while IFS= read -r query; do\n'
+      + '  printf \'{"query":"%s","files":[],"done":false}\\n\' "$query"\n  until_read\n'
+      + '  printf \'{"query":"%s","files":[{"path":"%s/Late letter.odt","folder":false}],"done":true}\\n\' "$query" "$HOME"\ndone\n'
+    run("printf %s '" + slow.replace(/'/g, "'\\''") + "' >~/slow; chmod +x ~/slow", () => {
+      late.active = true
+      menu = made.createObject(stage, { shell: { appLibrary: late.item } })
+      menu.open("{}")
+      waiter.when(() => menu.ready, "the menu reads its files", () => {
+        menu.filter("nova test")
+        waiter.when(() => menu.reading, "the home folder takes long", () => {
+          check(menu.rows.length === 0, "nothing is offered instead meanwhile")
+          enter()
+          menu.filter("letter")
+          enter()
+          waiter.stays(() => menu.opened && menu.rows.length === 0, "nor opened", () => {
+            run("touch ~/read", () => waiter.when(() => calls().length === 5, "Return pressed meanwhile opens the file", () => {
+              check(calls()[4] === "nova-launch -- xdg-open " + home + "/Late letter.odt", "once the disk has it (" + calls()[4] + ")")
+              lateApps()
+            }))
+          })
+        })
+      })
+    })
+  }
+
+  Loader {
+    id: late
+    active: false
+    sourceComponent: MenuApps { scanner: test.home + "/slow" }
+  }
+
+  function lateApps() {
+    late.active = false
+    run("rm ~/read", () => {
+      late.active = true
+      menu = made.createObject(stage, { shell: { appLibrary: late.item } })
+      menu.open("{}")
+      waiter.when(() => menu.ready, "the menu reads its files", () => {
+        menu.filter("no")
+        enter()
+        waiter.stays(() => menu.opened && menu.rows.length === 0, "apps not read yet are waited for", () => {
+          menu.filter("nova test")
+          enter()
+          run("touch ~/read", () => waiter.when(() => calls().length === 6, "and Return pressed meanwhile opens one", () => {
+            check(calls()[5] === "nova-launch -- nova-test.desktop", "once it is there (" + calls()[5] + ")")
+            console.log("DONE")
+            Qt.quit()
+          }))
+        })
+      })
     })
   }
 }

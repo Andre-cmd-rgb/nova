@@ -5,6 +5,7 @@
 dofile((os.getenv("NOVA_PATH") or "/usr/share/nova") .. "/default/hypr/bootstrap.lua")
 
 require("default.hypr.lib")
+require("default.hypr.typing")
 -- Before any display rule is made: it notes them all.
 require("default.hypr.displays")
 require("default.hypr.autostart")

@@ -37,8 +37,12 @@ audio/ogg=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
 audio/webm=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
 audio/opus=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
 audio/x-wav=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/wav=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
 audio/aac=org.kde.elisa.desktop;org.kde.haruna.desktop;mpv.desktop;
 x-scheme-handler/http=firefox.desktop;
 x-scheme-handler/https=firefox.desktop;
 text/html=firefox.desktop;
 application/xhtml+xml=firefox.desktop;
+# The App Center's own entry claims no links: KDE and GNOME would open them in
+# it too, where it does not run.
+x-scheme-handler/appstream=nova-app-store.desktop;

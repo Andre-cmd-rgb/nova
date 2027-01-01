@@ -20,6 +20,13 @@ case ":${XDG_DATA_DIRS:=/usr/local/share:/usr/share}:" in
   *) export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:$XDG_DATA_DIRS" ;;
 esac
 
+# Chromium's and Electron's apps keep their sign-ins where they do in Plasma:
+# nova-sign-ins.service makes the programs and entries that tell them so.
+if [ -e /usr/share/wayland-sessions/plasma.desktop ]; then
+  export PATH="$XDG_RUNTIME_DIR/nova/sign-ins/bin:$PATH"
+  export XDG_DATA_DIRS="$XDG_RUNTIME_DIR/nova/sign-ins/share:$XDG_DATA_DIRS"
+fi
+
 # What logind knows and the session is not told: Files' search index starts
 # only for a user's session.
 export XDG_SESSION_CLASS=user
@@ -31,7 +38,7 @@ export ELECTRON_OZONE_PLATFORM_HINT=wayland
 # This old name has an app that knows no Nova take it for GNOME: xdg-open then
 # opens files and links as Files does, rather than ask the X server what
 # desktop this is, and Chrome, VS Code and the like keep sign-ins in the
-# login keyring.
+# login keyring, as in GNOME.
 export GNOME_DESKTOP_SESSION_ID=this-is-deprecated
 # nova-launch gives it to apps. The shell has it from nobody: GTK in it would
 # wait on the portal while the portal waits on the shell.

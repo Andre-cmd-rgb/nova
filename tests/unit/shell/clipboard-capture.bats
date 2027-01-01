@@ -24,7 +24,7 @@ setup() {
   mkdir -p "$SCRATCH/bin" "$XDG_STATE_HOME/nova"
   ln -s "${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-clipboard-capture" "$SCRATCH/bin/capture"
   : >"$SCRATCH/types"
-  printf '#!/bin/bash\necho "$*" >>"%s/asked"\ncat "%s/types"\n' "$SCRATCH" "$SCRATCH" >"$SCRATCH/bin/wl-paste"
+  printf '#!/bin/bash\necho "$*" >>"%s/asked"\n[[ $* == --list-types ]] || { printf "file:///home/a%%%%20b.txt\\r\\nfile:///c\\r\\n"; exit; }\ncat "%s/types"\n' "$SCRATCH" "$SCRATCH" >"$SCRATCH/bin/wl-paste"
   chmod +x "$SCRATCH/bin/wl-paste"
   export PATH="$SCRATCH/bin:$PATH" CLIPBOARD_STATE=data
 }
@@ -86,6 +86,17 @@ png() { printf '\x89PNG\r\n\x1a\n%s' "$1"; }
   [ -z "$output" ]
 }
 
+@test "files copied in a file manager are files again, however it writes them as text" {
+  printf 'text/uri-list\ntext/plain;charset=utf-8\n' >"$SCRATCH/types"
+  for text in "/home/a b.txt /c" $'file:///home/a b.txt\nfile:///c'; do
+    run capture text < <(printf %s "$text")
+    [ "$(jq -r .text <<<"$output")" = $'file:///home/a%20b.txt\nfile:///c' ]
+  done
+  printf 'text/plain\n' >"$SCRATCH/types"
+  run capture text < <(printf /usr/bin/env)
+  [ "$(jq -r .text <<<"$output")" = /usr/bin/env ]
+}
+
 @test "a text over 1 MiB is no entry, and is read to its end" {
   run bash -c 'head -c 1048576 /dev/zero | tr "\0" a | capture text | jq ".text | length"'
   [ "$output" = 1048576 ]
@@ -102,6 +113,22 @@ png() { printf '\x89PNG\r\n\x1a\n%s' "$1"; }
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   [ "$(ls "$store")" = "${named##*/}" ]
+}
+
+@test "what was copied is for its owner alone, what an older Nova kept too" {
+  history=$XDG_STATE_HOME/nova/clipboard-history.json
+  umask 022
+  capture image < <(png one) >/dev/null
+  [ "$(stat -c %a "$store")" = 700 ]
+  rm -r "$store"
+  capture tidy
+  [ "$(stat -c %a "$store" "$history" | paste -sd' ')" = "700 600" ]
+  chmod 755 "$store"
+  echo '[{"type":"text","text":"kept"}]' >"$history"
+  chmod 644 "$history"
+  capture tidy
+  [ "$(stat -c %a "$store" "$history" | paste -sd' ')" = "700 600" ]
+  [ "$(jq -r '.[].text' "$history")" = kept ]
 }
 
 @test "anything else is a usage error" {

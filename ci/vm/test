@@ -7,10 +7,14 @@
   tour       a CachyOS with no desktop: Nova put on it, and everything in it once
   hyprland   beside a stock Hyprland with CachyOS's settings, then removed
   plasma     beside KDE Plasma, which must not notice, then removed
+  gnome      beside GNOME, likewise
+  both       Plasma and Nova in turn, five times, with apps signed in in both
   update     the packages before these, with the installer stopped half way by hand
              and by the plug; then these, while somebody is logged in; then removed
   apps       beside KDE: the apps CachyOS brings, and more from its repositories (apps.py)
   flathub    beside KDE: the apps people get from Flathub, and Steam
+  accidents  on a computer in use: the plug pulled in the middle of the installer and
+             of an update, a full disk, a shell that cannot start, and back to a snapshot
   pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
 
 Out come index.html, shots/ and texts/. Ends with 1 where something does not hold.
@@ -19,6 +23,7 @@ import sys
 import time
 
 import apps
+import beside as in_turn
 import computer
 import login
 import scenes
@@ -43,6 +48,58 @@ def close_all(vm):
         before = windows(vm)
         vm.press("Close window")
         vm.wait(f"test \"$(/run/vm/as 'hyprctl -j clients | jq \"map(select(.mapped)) | length\"')\" -lt {before}", 10, "a window to close")
+
+
+def pastes(vm):
+    """What the clipboard and the emoji picker give the terminal they were opened over."""
+    vm.press("Terminal")
+    opens(vm, 1, "a terminal")
+    vm.still()
+    vm.type("cat >~/pasted\n")
+    vm.me("{ printf 'what was copied' | wl-copy; printf 'what was selected' | wl-copy --primary; } >/dev/null 2>&1")
+    vm.press("Clipboard history", 0.5)
+    vm.shot("clipboard history over a terminal")
+    vm.key("enter", 1)
+    vm.press("Emoji", 0.5)
+    vm.type("grinning cat")
+    vm.shot("emoji over a terminal")
+    vm.key("enter", 2)
+    vm.shot("pasted into a terminal")
+    vm.key("enter"); vm.key("ctrl+d", 0.5)
+    got = vm.run(f"cat /home/{USER}/pasted; rm /home/{USER}/pasted")
+    vm.check("the clipboard and the emoji picker paste into a terminal", "" if got.strip() == "what was copied😺" else f"it was given {got!r}")
+    kept = vm.me("wl-paste -n", check=False)
+    vm.check("an emoji leaves the clipboard as it was", "" if kept == "what was copied" else f"it holds {kept!r}")
+    close_all(vm)
+
+
+def types_at_once(vm):
+    """What is typed with no pause after a key that opens something to type in: it is for that, all of it, and none for the window below."""
+    vm.press("Terminal")
+    opens(vm, 1, "a terminal")
+    vm.still()
+    vm.type("cat >~/below\n")
+    vm.me("for text in 'the first' 'the second'; do printf '%s' \"$text\" | wl-copy; sleep 1; done >/dev/null 2>&1")
+    vm.press("Clipboard history", 0)
+    vm.type("first\n", 0)
+    vm.still()
+    vm.press("Emoji", 0)
+    vm.type("grinning cat\n", 0)
+    vm.still()
+    vm.press("Nova menu", 0)
+    vm.type("1234*5\n", 0)
+    vm.still()
+    answer = vm.me("wl-paste -n", check=False)
+    vm.check("a sum typed at once after the menu's key is worked out", "" if answer == "6170" else f"the clipboard holds {answer!r}")
+    vm.press("System menu", 0)
+    vm.type("log out", 0)
+    vm.shot("log out typed at once after the system menu's key")
+    vm.key("escape"); vm.key("escape", 0.5)
+    vm.key("enter"); vm.key("ctrl+d", 0.5)
+    got = vm.run(f"cat /home/{USER}/below; rm /home/{USER}/below").strip()
+    vm.check("what is typed at once goes to the clipboard, the emojis and the menus, and not to the window below",
+             "" if got == "the first😺" else f"the window below was given {got!r}")
+    close_all(vm)
 
 
 def tour(vm):
@@ -88,6 +145,8 @@ def tour(vm):
     vm.press("Search keyboard shortcuts", 0.5)
     vm.shows("keyboard shortcuts", empty)
     vm.key("escape")
+    pastes(vm)
+    types_at_once(vm)
 
     pages = vm.run("cd /usr/share/nova/shell/plugins/settings; jq -r '(.pages? // .)[].id' pages.json 2>/dev/null || sed -n 's/^PAGES=\"\\(.*\\)\"/\\1/p' /usr/lib/nova/bin/nova-settings")
     for page in pages.split():
@@ -173,7 +232,7 @@ def beside(vm, session, name, log_out):
     alone = other_desktop(vm, session, name, log_out)
     before = vm.state("computer")
     vm.install(picture=False)
-    vm.check("the login screen is still the one it was", "" if vm.login_screen() in ("sddm", "plasmalogin") else vm.login_screen())
+    vm.check("the login screen is still the one it was", "" if vm.login_screen() in ("sddm", "plasmalogin", "gdm") else vm.login_screen())
     vm.choose("nova")
     vm.reboot()
     vm.log_in(picture="login screen with Nova")
@@ -188,7 +247,9 @@ def beside(vm, session, name, log_out):
 
     vm.nothing_of_nova(name, alone, other_desktop(vm, session, name, log_out))
     kept = [rf"^/home/{USER}/\.(config|local/state|local/share)/nova(/|$)"]  # nova remove says it leaves these
-    vm.compare(f"{name} after Nova was used", before_home(before), before_home(vm.state("computer")), kept, includes=True)
+    # Made for the files with Nova's line in them, and a file that is that line alone.
+    made = rf"^/home/{USER}/\.config/(gtk-4\.0|fontconfig(/conf\.d(/50-nova-monospace\.conf)?)?)$"
+    vm.compare(f"{name} after Nova was used", before_home(before), before_home(vm.state("computer")), [*kept, made], includes=True)
 
     vm.console("nova remove --yes")
     time.sleep(2)
@@ -212,6 +273,11 @@ def hyprland(vm):
 
 def plasma(vm):
     beside(vm, "plasma", "Plasma", "busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout")
+
+
+def gnome(vm):
+    in_turn.gnome(vm)
+    beside(vm, "gnome", "GNOME", in_turn.LOG_OUT["GNOME"])
 
 
 # Updates, and accidents
@@ -292,6 +358,186 @@ def removed(vm):
     vm.check("the computer starts after the power went once more", "" if vm.ok("systemctl is-active multi-user.target") or vm.ok("sleep 20; systemctl is-active multi-user.target") else "it does not get there")
 
 
+# Accidents on a computer in use
+
+# As if these packages were installed long ago: the next update puts them on again.
+AGE = r"""
+age() {
+  local name entry
+  for name; do
+    for entry in /var/lib/pacman/local/"$name"-*-*; do
+      entry=${entry##*/}
+      [[ ${entry%-*-*} == "$name" ]] || continue
+      sed -i '/^%VERSION%$/{n;s/.*/0-1/}' "/var/lib/pacman/local/$entry/desc"
+      mv "/var/lib/pacman/local/$entry" "/var/lib/pacman/local/$name-0-1"
+    done
+  done
+}
+age """
+SYSTEM = "mkinitcpio hyprland quickshell qt6-base qt6-declarative foot btrfs-progs pipewire"
+
+
+def begin_update(vm):
+    """nova update as a person runs it, as far as the password."""
+    vm.press("Terminal")
+    opens(vm, 1, "a terminal")
+    vm.still(20)
+    vm.type("nova update\n")
+    vm.wait("/run/vm/as 'hyprctl -j layers' | grep -q nova-polkit", 90, "the question for the password")
+    vm.shot("the password for an update")
+    vm.type(PASSWORD + "\n")
+
+
+def older_kernel(vm, running, kernel):
+    """As if what is in the boot menu were one, whose modules go with its package."""
+    vm.run(f"cd /usr/lib/modules && mv {running} older && sed -i 's,modules/{running}/,modules/older/,' /var/lib/pacman/local/{kernel}-[0-9]*/files")
+
+
+def cut_at_the_last_hooks(vm, log):
+    vm.wait(f"grep -q 'Updating linux initcpios' {log}", 400, "the last hooks")
+    vm.pull_the_plug()
+    vm.boot()
+    vm.check("the kernel of the boot menu has kept its modules", "" if vm.ok("test -d /usr/lib/modules/older/kernel") else vm.run("ls /usr/lib/modules/*"))
+    vm.check("so has the new one", "" if vm.ok("modprobe vfat") else vm.run("ls /usr/lib/modules/*"))
+
+
+def no_older_kernel(vm, running):
+    left = vm.run("ls -A /usr/lib/modules")
+    vm.check("nothing is left of the older kernel", "" if left.split() == [running] else left)
+
+
+def installer_cut(vm):
+    """The installer, run again, updates the system too."""
+    running = vm.run("uname -r").strip()
+    kernel = vm.run(f"cat /usr/lib/modules/{running}/pkgbase").strip()
+    vm.run(AGE + kernel + "; rm /var/log/nova-install.log")
+    older_kernel(vm, running, kernel)
+    vm.install(wait=False)
+    cut_at_the_last_hooks(vm, "/var/log/nova-install.log")
+    vm.install()
+    no_older_kernel(vm, running)
+    vm.check("the kernel's package is whole", vm.run(f"pacman -Qkq {kernel}", check=False))
+    vm.reboot()
+    vm.log_in()
+
+
+def power_cut(vm):
+    running = vm.run("uname -r").strip()
+    kernel = vm.run(f"cat /usr/lib/modules/{running}/pkgbase").strip()
+    names = f"{kernel} {SYSTEM}"
+    vm.run(AGE + names)
+    begin_update(vm)
+    vm.wait(f"grep -q 'Installing .*: {kernel}\"' /run/nova-update/progress", 400, "the kernel being installed")
+    vm.pull_the_plug()
+    vm.boot()
+    vm.log_in()
+    vm.wait("/run/vm/as 'hyprctl -j layers' | grep -q nova-notifications", 30, "a word on the update that was cut off")
+    vm.shot("after the power went")
+    vm.check("nova doctor knows of it too", "" if "update" in vm.me("nova doctor --json | jq -r '.problems[].id'").split() else vm.me("nova doctor", check=False))
+    vm.key("escape")
+
+    older_kernel(vm, running, kernel)
+    begin_update(vm)
+    cut_at_the_last_hooks(vm, "/run/nova-update/progress")
+    vm.log_in()
+    told = f"grep -q 'An update was cut off' /run/user/$(id -u {USER})/nova/notifications/rows.json"
+    vm.wait(told, 30, "a word on the update that was cut off")
+    vm.run("nmcli networking off")  # its modules might be among those that went
+    begin_update(vm)
+    vm.wait("grep -q '\"phase\":\"\\(done\\|failed\\)\"' /run/nova-update/progress", 400, "the end of the update")
+    vm.shot("the update is through")
+    vm.run("nmcli networking on")
+    vm.check("the update ends well, without a network", "" if vm.ok("jq -e '.phase == \"done\"' /run/nova-update/last") else vm.run("cat /run/nova-update/last"))
+    vm.check("its packages are whole", vm.run(f"pacman -Qkq {names}; pacman -Dk | grep -v '^No'", check=False))
+    vm.wait(f"! {told}", 30, "the word on it to go")
+    vm.check("nothing is left to finish", vm.run("cat /var/lib/nova/update-unfinished 2>/dev/null", check=False))
+    no_older_kernel(vm, running)
+    close_all(vm)
+    vm.reboot()
+    vm.log_in()
+    vm.well("after the update was finished")
+
+
+def full_disk(vm):
+    vm.me("nova theme set gruvbox; nova bar transparent true", check=False)
+    vm.run("sync; fallocate -l $(df -B1 --output=avail / | tail -n 1) /full; dd if=/dev/zero of=/fuller bs=1M; sync", check=False, timeout=300)
+    vm.text("full-disk.txt", "\n\n".join(f"$ {command}\n{vm.me(command, check=False)}" for command in (
+        "df -h /", "nova theme set rose-pine", "nova bar transparent false", "nova power button sleep", "nova doctor", "nova update check --refresh")))
+    vm.shot("the disk is full")
+    vm.log_out()
+    vm.log_in()
+    vm.press("Nova menu")
+    vm.shot("logged in with a full disk")
+    vm.key("escape"); vm.key("escape")
+    vm.check("the settings are whole", "" if vm.ok(f"jq -e .bar /home/{USER}/.config/nova/shell.json") else vm.me("ls -l ~/.config/nova; cat ~/.config/nova/shell.json", check=False))
+    vm.check("and the theme is", "" if vm.me("nova theme current").strip() == "gruvbox" else vm.me("nova theme current"))
+    vm.run("rm -f /full /fuller; sync")
+    vm.me("nova theme set rose-pine", check=False)
+    vm.check("a theme can be set again", "" if vm.me("nova theme current").strip() == "rose-pine" else vm.me("nova theme current"))
+    vm.log_out()
+    vm.log_in()
+    vm.well("after the disk was full")
+
+
+def no_shell(vm):
+    shell = "/usr/share/nova/shell/shell.qml"
+    vm.run(f"cp {shell} /root/; sed -i '1i this is no QML' {shell}")
+    vm.log_out()
+    try:
+        vm.still(20)
+        time.sleep(3)
+        vm.type(PASSWORD + "\n")
+        vm.wait("journalctl -b -t nova-shell | grep -q 'Giving up'", 90, "the shell to be given up on")
+        time.sleep(2)
+        vm.shot("a shell that cannot start", still=False)
+        vm.key("super+enter")
+        vm.wait(f"pgrep -u {USER} -x foot", 20, "a terminal without the shell")
+        time.sleep(2)
+        vm.type("nova doctor\n")
+        time.sleep(4)
+        vm.shot("nova doctor says why", still=False)
+    finally:
+        vm.run(f"cp /root/shell.qml {shell}; mkdir /var/lib/pacman/local/x; rmdir /var/lib/pacman/local/x")
+    vm.wait("test \"$(/run/vm/as nova-shell shell ping)\" = ok", 60, "the shell, once it can start again")
+    vm.shot("and the shell is back")
+    close_all(vm)
+
+
+def snapshot(vm):
+    """A computer that starts only to a root prompt, its modules gone, and the way back from there."""
+    vm.run("mv /usr/lib/modules/$(uname -r) /root/; sync")
+    vm.pull_the_plug()
+    vm.start()
+    for _ in range(24):  # any key stops the countdown
+        vm.key("x", 0.5)
+    for turn in ("the boot menu", "its snapshots", "one of them"):
+        vm.key("down", 0.5)
+        vm.shot(turn, still=False)
+        vm.key("enter", 1)
+    vm.key("down", 0.5)
+    vm.key("enter")
+    vm.booted()
+    vm.check("the snapshot is what runs", "" if ".snapshots" in vm.run("findmnt -no SOURCE /") else vm.run("cat /proc/cmdline"))
+    vm.log_in()
+    vm.shot("in the snapshot")
+
+
+def accidents(vm):
+    vm.install(picture=False)
+    vm.reboot()
+    vm.log_in()
+    close_all(vm)
+    for accident in (installer_cut, power_cut, full_disk, no_shell, snapshot):
+        try:
+            accident(vm)
+        except computer.Failed as error:
+            vm.check(f"{accident.__name__}: it can be gone through", str(error))
+            vm.shot(f"{accident.__name__} stopped", still=False)
+            vm.pull_the_plug()
+            vm.boot()
+            vm.log_in()
+
+
 def pictures(vm):
     vm.install(picture=False)
     scenes.stage(vm)
@@ -308,8 +554,9 @@ def pictures(vm):
 BARE = "bare" if (computer.root / "src/login").exists() else "hyprland"
 
 TESTS = {"tour": (BARE, tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma),
-         "update": (BARE, update), "login": (BARE, login.login), "pictures": (BARE, pictures),
-         "apps": ("kde", apps.apps), "flathub": ("kde", apps.flathub)}
+         "gnome": (BARE, gnome), "both": ("kde", in_turn.both), "apps": ("kde", apps.apps),
+         "flathub": ("kde", apps.flathub), "update": (BARE, update), "login": (BARE, login.login),
+         "accidents": (BARE, accidents), "pictures": (BARE, pictures)}
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["base"]:

@@ -1,0 +1,10 @@
+# For the desktops beside Nova. Their GNOME apps open a program that wants a
+# terminal with xdg-terminal-exec once that is installed, and Nova brings it;
+# it took any terminal there was, Nova's too. These are the ones GLib takes
+# without it, in its order.
+org.gnome.Console.desktop
+org.gnome.Terminal.desktop
+mate-terminal.desktop
+xfce4-terminal.desktop
+com.gexperts.Tilix.desktop
+org.kde.konsole.desktop

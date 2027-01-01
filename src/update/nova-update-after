@@ -2,21 +2,35 @@
 
 # Packages changed, by `nova update` or anything else (nova-update-after.path):
 # the bar's count is made again, an update nobody watches any more says how it
-# ended, and a shell whose files were replaced is started anew.
+# ended, and a shell whose files were replaced is started anew. Run too as the
+# session starts, where an update was cut off (nova-update-unfinished.service).
 
 set -uo pipefail
 
 log=${NOVA_UPDATE_RUN:-/run/nova-update}/last
+unfinished=${NOVA_UPDATE_UNFINISHED:-/var/lib/nova/update-unfinished} # nova-update-system's
 here=$XDG_RUNTIME_DIR/nova
 packages=$(pacman-conf DBPath)
 packages=${packages%/}
 mkdir -p "$here"
 
-# pacman is still at it. A lock a power cut left is not waited for.
-while [[ -n $(find "$packages/db.lck" -mmin -60 2>/dev/null) ]] || systemctl --quiet is-active nova-update.service; do sleep 2; done
+# pacman is still at it. A lock that is older than this start, or than an hour,
+# was left by one that died.
+while [[ -n $(find "$packages/db.lck" -mmin -60 -newermt "$(uptime -s)" 2>/dev/null) ]] || systemctl --quiet is-active nova-update.service; do sleep 2; done
 touch "$here/update-seen"
 
+# What was said of an update that was cut off goes once it was finished, in a
+# terminal say. Only from the shell that has it: another counts its own anew.
+if [[ ! -s $unfinished && -e $here/update-cut-off ]]; then
+  read -r shell notice <"$here/update-cut-off"
+  rm "$here/update-cut-off"
+  busctl --user --quiet call "$shell" /org/freedesktop/Notifications \
+    org.freedesktop.Notifications CloseNotification u "$notice" 2>/dev/null
+fi
+
 nova-update-check --offline
+# The entries it has of some apps are of those that were installed.
+[[ ! -d $here/sign-ins ]] || nova-launch --sign-ins
 
 # What follows an update (nova-update-run) marks its last line as seen.
 sleep "${NOVA_UPDATE_SEEN:-2}"
@@ -28,6 +42,17 @@ if [[ -n $(find "$log" -mmin -10 2>/dev/null) && ! $here/update-told -nt $log ]]
   else
     nova-notification-send -u critical -g 󰚰 -- "The update did not finish" "$text"
   fi
+fi
+
+# One that the power or a crash cut off could not say how it ended.
+if [[ -s $unfinished && ! $here/update-told -nt $unfinished ]]; then
+  touch "$here/update-told"
+  notice=$(nova-notification-send -u critical -p -g 󰚰 -- "An update was cut off" \
+    "Some of its packages may be half installed. Finish it before you restart the computer." \
+    --button "Finish It" --exec nova-settings updates)
+  shell=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
+    org.freedesktop.DBus GetNameOwner s org.freedesktop.Notifications | cut -d'"' -f2)
+  echo "$shell $notice" >"$here/update-cut-off"
 fi
 
 # Whether one of these packages was installed since the program started, and
@@ -45,6 +70,9 @@ newer() { # program package...
   done
   return 1
 }
+
+# A shell that could not start, and was given up on, may with what was installed.
+nova-session-pgrep -f nova-launch-shell >/dev/null || nova-restart-shell || true
 
 if newer quickshell nova quickshell qt6-base qt6-declarative; then
   # The lock, also where nobody can say whether it is on, and what would close
@@ -64,9 +92,15 @@ if newer quickshell nova quickshell qt6-base qt6-declarative; then
 fi
 
 # The compositor cannot be replaced under open windows. Where the computer has
-# to restart, that was said already.
-if newer Hyprland hyprland && ! nova-update-restart-needed >/dev/null 2>&1; then
-  nova-notification-send -g 󰍃 -- "Log out to finish the update" "Hyprland was updated." --button "Log Out" --exec nova-system-logout
+# to restart, that was said already. One whose libraries do not fit it starts
+# no more: then the session that runs is the one to keep.
+if newer Hyprland hyprland; then
+  if ! timeout 5 Hyprland --version &>/dev/null; then
+    nova-notification-send -u critical -g 󰀦 -- "Do not log out or restart yet" \
+      "The Hyprland that was installed does not start. Look for updates again in a few hours." --button "Software Update" --exec nova-settings updates
+  elif ! nova-update-restart-needed >/dev/null 2>&1; then
+    nova-notification-send -g 󰍃 -- "Log out to finish the update" "Hyprland was updated." --button "Log Out" --exec nova-system-logout
+  fi
 fi
 
 # While this waited, nothing was woken by what else was installed.

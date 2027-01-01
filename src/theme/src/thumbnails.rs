@@ -9,8 +9,12 @@
 //! <mark>.broken     empty: libvips could not read it (broken)
 //! ```
 //!
-//! The shell decodes the first two as they are, only by these names in that
-//! folder (Commons/ThemeThumbnails.js). A picture may be anything a person or
+//! Nova's own wallpapers bring the first two with them (theme/wallpapers/render):
+//! made here, they would take a laptop's whole processor for seconds after the
+//! first login.
+//!
+//! The shell decodes the first two as they are, only by these names in these
+//! folders (Commons/ThemeThumbnails.js). A picture may be anything a person or
 //! an app downloaded, so libvips reads it in nova-sandboxed, for so long and
 //! with so much memory at most; one it cannot read is listed without.
 
@@ -57,7 +61,7 @@ fn folder(paths: &Paths) -> PathBuf {
 /// `image` as a few thousand pixels, upright.
 pub fn sample(paths: &Paths, image: &Path) -> Result<Pixels> {
     let image = fs::canonicalize(image).context(image.display())?;
-    let [_, _, file] = files(&folder(paths), &image);
+    let [_, _, file] = files(paths, &image);
     if let Ok(pixels) = Pixels::read(&file) {
         return Ok(pixels);
     }
@@ -68,21 +72,20 @@ pub fn sample(paths: &Paths, image: &Path) -> Result<Pixels> {
 /// Whether `image` is no picture, or one that would keep the shell busy for
 /// good, as far as can be told: not where the sandbox does not run.
 pub fn broken(paths: &Paths, image: &Path) -> bool {
-    let [_, _, file] = files(&folder(paths), image);
+    let [_, _, file] = files(paths, image);
     sample(paths, image).is_err() && file.with_extension("broken").exists()
 }
 
 /// The thumbnail of `image` if it is made already.
 pub fn made(paths: &Paths, image: &Path) -> Option<PathBuf> {
-    let [thumbnail, _, _] = files(&folder(paths), image);
+    let [thumbnail, _, _] = files(paths, image);
     used(&thumbnail).then_some(thumbnail)
 }
 
 /// A thumbnail for each of `images`, made side by side where missing, as far
 /// as PATIENCE goes; with `all`, a tile and a sample too, so that whichever is
-/// picked comes in at once.
+/// picked comes in at once. One of Nova's has its sample made as it is picked.
 pub fn of(paths: &Paths, images: &[PathBuf], all: bool) -> Vec<Shown> {
-    let folder = folder(paths);
     let todo = Mutex::new(images.iter());
     let started = Instant::now();
     let next = || {
@@ -98,18 +101,18 @@ pub fn of(paths: &Paths, images: &[PathBuf], all: bool) -> Vec<Shown> {
             scope.spawn(|| {
                 while let Some(image) = next() {
                     // A failure shows as a picture without a thumbnail.
-                    let _ = make(&folder, image, all);
+                    let _ = make(paths, image, all);
                 }
             });
         }
     });
     if all {
-        clear(&folder);
+        clear(&folder(paths));
     }
     images
         .iter()
         .map(|image| {
-            let [thumbnail, tile, _] = files(&folder, image);
+            let [thumbnail, tile, _] = files(paths, image);
             Shown {
                 thumbnail: Some(thumbnail).filter(|f| f.is_file()),
                 tile: Some(tile).filter(|f| all && f.is_file()),
@@ -119,14 +122,29 @@ pub fn of(paths: &Paths, images: &[PathBuf], all: bool) -> Vec<Shown> {
 }
 
 /// Where the thumbnail, the tile and the sample of `image` are kept.
-fn files(folder: &Path, image: &Path) -> [PathBuf; 3] {
+fn files(paths: &Paths, image: &Path) -> [PathBuf; 3] {
     let image = fs::canonicalize(image).unwrap_or_else(|_| image.to_owned());
-    let mark = fsutil::mark(&image);
-    ["jpg", "tile.jpg", "ppm"].map(|end| folder.join(format!("{mark}.{end}")))
+    let (folder, mark) = (folder(paths), fsutil::mark(&image));
+    let [thumbnail, tile, sample] =
+        ["jpg", "tile.jpg", "ppm"].map(|end| folder.join(format!("{mark}.{end}")));
+    let [thumbnail, tile] = brought(paths, &image).unwrap_or([thumbnail, tile]);
+    [thumbnail, tile, sample]
 }
 
-fn make(folder: &Path, image: &Path, all: bool) -> Result<()> {
-    let [thumbnail, tile, sample] = files(folder, image);
+/// The thumbnail and the tile that came with `image`, one of Nova's wallpapers.
+fn brought(paths: &Paths, image: &Path) -> Option<[PathBuf; 2]> {
+    let folder = paths.nova_wallpapers();
+    let name = image.strip_prefix(&folder).ok()?.to_str()?;
+    let name = name.strip_suffix(".jpg")?;
+    let small = ["jpg", "tile.jpg"].map(|end| folder.join(format!("small/{name}.{end}")));
+    small.iter().all(|file| file.is_file()).then_some(small)
+}
+
+fn make(paths: &Paths, image: &Path, all: bool) -> Result<()> {
+    if brought(paths, image).is_some() {
+        return Ok(());
+    }
+    let [thumbnail, tile, sample] = files(paths, image);
     if !used(&thumbnail) {
         draw(image, &thumbnail, &THUMBNAIL)?;
     }
@@ -196,8 +214,12 @@ fn age(file: &Path) -> Option<Duration> {
     Some(time.elapsed().unwrap_or_default())
 }
 
-/// Whether <file> is there; its time is when it was last used, by the month.
+/// Whether <file> is there, and not as a power cut leaves one just written,
+/// empty; its time is when it was last used, by the month.
 fn used(file: &Path) -> bool {
+    if fs::metadata(file).is_ok_and(|m| m.len() == 0) {
+        return false;
+    }
     let Some(age) = age(file) else {
         return false;
     };

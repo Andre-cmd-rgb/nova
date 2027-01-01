@@ -11,4 +11,4 @@ install-update:
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/polkit-1/actions src/update/org.nova.update.policy
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER) src/update/units/*
 	install -d $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants
-	ln -sf -t $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants ../nova-update-check.timer ../nova-update-after.path
+	ln -sf -t $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants ../nova-update-check.timer ../nova-update-after.path ../nova-update-unfinished.service

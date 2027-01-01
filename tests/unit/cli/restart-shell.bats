@@ -35,6 +35,8 @@ restart() { "$REPO_ROOT/src/cli/bin/nova-restart-shell"; }
   [ "$status" -eq 0 ]
   [ "$(grep -oE '^(quickshell kill|hyprctl dispatch)' "$CALLS" | paste -sd,)" = "quickshell kill,quickshell kill,hyprctl dispatch" ]
   grep -qF 'hyprctl dispatch hl.dsp.exec_cmd("nova-launch-shell")' "$CALLS"
+  # Hyprland's notice of a shell that could not start goes.
+  [ "$(tail -n 1 "$CALLS")" = "hyprctl dismissnotify" ]
 }
 
 @test "the terminal hanging up as the shell dies does not stop the restart" {

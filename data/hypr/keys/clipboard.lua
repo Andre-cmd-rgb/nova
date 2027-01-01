@@ -34,4 +34,4 @@ nova.bind("SUPER + V", "Paste", function()
   if in_terminal() then tap("CTRL SHIFT", "V") else tap("CTRL", "V") end
 end, { id = "paste" })
 nova.bind("SUPER + X", "Cut", function() tap("CTRL", "X") end, { id = "cut" })
-nova.bind("SUPER + CTRL + V", "Clipboard history", "nova-shell shell toggle nova.clipboard", { id = "clipboard-history" })
+nova.bind("SUPER + CTRL + V", "Clipboard history", "nova-shell shell toggle nova.clipboard", { id = "clipboard-history", field = "nova-clipboard" })

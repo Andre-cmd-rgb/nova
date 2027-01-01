@@ -89,14 +89,14 @@ ids() { jq -r '.apps[].id' | sort | paste -sd ' '; }
   [ "$(scan | ids)" = plain ]
 }
 
-@test "untrusted: a name's newlines, quotes and escapes are only its text, in one line of JSON" {
+@test "untrusted: a name's newlines, quotes and escapes are only its text, in one line of JSON and in the menu" {
   local odd=$'new\nline "quoted" \\ \e[31m\t'
   printf '[Desktop Entry]\nName=Odd "one" \\\\ \e[31m\nExec=true\n' >"$apps/$odd.desktop"
   run scan
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 1 ]
   [ "$(jq -r '.apps[0].id' <<<"$output")" = "$odd" ]
-  [ "$(jq -r '.apps[0].name' <<<"$output")" = $'Odd "one" \\ \e[31m' ]
+  [ "$(jq -r '.apps[0].name' <<<"$output")" = 'Odd "one" \ [31m' ]
   [ "$(jq -r '.apps[0].run[-1]' <<<"$output")" = "$odd.desktop" ]
 }
 
