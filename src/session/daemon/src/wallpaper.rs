@@ -101,10 +101,11 @@ impl Stop {
         }
     }
 
-    /// Whether it was closed; the card it is on from now, or none.
+    /// Whether it was closed; the card it is on from now, or none. A closed
+    /// one holds no card, whose connection would keep it on the screen.
     fn stopped(&self, card: Option<Ender>) -> bool {
         let mut state = self.state.lock().unwrap();
-        state.1 = card;
+        state.1 = if state.0 { None } else { card };
         state.0
     }
 }
@@ -220,7 +221,10 @@ pub fn question(app: &str, real: &Path, home: Option<&Path>) -> Ask {
     let name = shown(&name, 40, 15);
     let dir = real.parent().unwrap_or(Path::new("/"));
     let dir = match home.and_then(|home| dir.strip_prefix(home).ok()) {
-        Some(rest) => Path::new("~").components().chain(rest.components()).collect(),
+        Some(rest) => Path::new("~")
+            .components()
+            .chain(rest.components())
+            .collect(),
         None => dir.to_path_buf(),
     };
     let folder = shown(&dir.to_string_lossy(), 100, 40);
@@ -307,7 +311,10 @@ mod tests {
     fn reads_the_uri_and_options_as_the_portal_sends_them() {
         let path = |uri: &str| read(&args(uri, "both")).map(|r| r.path);
         for (uri, file) in [
-            ("file:///home/ann/Sea%20at%20dusk.jpg", "/home/ann/Sea at dusk.jpg"),
+            (
+                "file:///home/ann/Sea%20at%20dusk.jpg",
+                "/home/ann/Sea at dusk.jpg",
+            ),
             ("file://localhost/tmp/a.png", "/tmp/a.png"),
             ("file:///home/ann/..sea.jpg", "/home/ann/..sea.jpg"),
         ] {
@@ -393,7 +400,8 @@ mod tests {
             ]
         );
         let (_, line) = &card.lines()[0];
-        let said = "“Photos” asks to use a picture in ~/Documents as the background: “passport.jpg”.";
+        let said =
+            "“Photos” asks to use a picture in ~/Documents as the background: “passport.jpg”.";
         assert!(line.contains(said), "{line}");
         assert!(line.contains(r#""grants":true"#), "{line}");
     }
@@ -406,7 +414,9 @@ mod tests {
         let at = |name: &str| desk.home.join(name);
         symlink(&scan, at("link.jpg")).unwrap();
         symlink(at("Documents"), at("folder")).unwrap();
-        let pipe = std::process::Command::new("mkfifo").arg(at("pipe.jpg")).status();
+        let pipe = std::process::Command::new("mkfifo")
+            .arg(at("pipe.jpg"))
+            .status();
         assert!(pipe.unwrap().success());
         let large = File::create(at("large.jpg")).unwrap();
         large.write_at(JPEG, 0).unwrap();

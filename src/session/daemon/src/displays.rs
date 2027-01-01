@@ -97,10 +97,12 @@ fn work(ctx: &Context, pace: Pace, heard: &Receiver<Heard>) {
         }
         if let Some((_, looks)) = look.filter(|(at, _)| *at <= now) {
             look = None;
-            // 1: every display has a mode. Anything else may yet change.
-            if ctx.run(&["nova-hyprland-monitor-modeless"]) != Some(1) && looks < RELOADS {
-                if ctx.run(&["nova-hyprland-reload-guard", "paused"]) != Some(0) {
-                    ctx.run(&["hyprctl", "reload"]);
+            // 0: one has no mode, 1: every one has. Hyprland not saying may yet change.
+            let answer = ctx.run(&["nova-hyprland-monitor-modeless"]);
+            if answer != Some(1) && looks < RELOADS {
+                if answer == Some(0) {
+                    // It does nothing in the middle of an update.
+                    ctx.run(&["nova-hyprland-config-reload", "now"]);
                 }
                 look = Some((Instant::now() + pace.reload * 2u32.pow(looks), looks + 1));
             }
@@ -150,7 +152,6 @@ mod tests {
     use super::*;
     use crate::testing::{calls, context, stub, wait_until};
     use nova_sd::testing::{scratch, Scratch};
-    use std::fs;
     use std::io::Write;
     use std::os::unix::net::{UnixListener, UnixStream};
 
@@ -159,6 +160,8 @@ mod tests {
         settled: Duration::from_millis(900),
         reload: Duration::from_millis(50),
     };
+
+    const RELOAD: &str = "nova-hyprland-config-reload now";
 
     /// A watch on a Hyprland of the test's, with stubs for what it runs;
     /// <modeless> is the body of the look for a display with no mode.
@@ -170,12 +173,10 @@ mod tests {
             "nova-hyprland-x11-scale",
             "nova-theme",
             "nova-system-lid",
-            "hyprctl",
+            "nova-hyprland-config-reload",
         ] {
             stub(&dir, name, "exit 0");
         }
-        let held = format!("[[ -e '{}/held' ]]", dir.display());
-        stub(&dir, "nova-hyprland-reload-guard", &held);
         stub(&dir, "nova-hyprland-monitor-modeless", modeless);
         let listener = UnixListener::bind(dir.join(".socket2.sock")).unwrap();
         let hypr = dir.to_path_buf();
@@ -223,25 +224,24 @@ mod tests {
         // Hyprland says so of each reload, which must not start it over.
         let (dir, mut hyprland) = watched("exit 0");
         for n in 1..=RELOADS as usize {
-            wait_until("a reload", || count(&dir, "hyprctl reload") == n);
+            wait_until("a reload", || count(&dir, RELOAD) == n);
             hyprland.write_all(b"configreloaded>>\n").unwrap();
         }
         thread::sleep(QUICK.reload * 2u32.pow(RELOADS) + QUICK.settled);
-        assert_eq!(count(&dir, "hyprctl reload"), RELOADS as usize);
+        assert_eq!(count(&dir, RELOAD), RELOADS as usize);
     }
 
     #[test]
-    fn a_display_that_got_its_mode_or_an_update_under_way_gets_no_reload() {
+    fn a_display_that_got_its_mode_or_a_hyprland_that_does_not_say_gets_no_reload() {
         let (dir, _hyprland) = watched("(($(grep -c modeless \"${0%/*}/../calls\") <= 2))");
         wait_until("its mode", || {
             count(&dir, "nova-hyprland-monitor-modeless") == 3
         });
-        assert_eq!(count(&dir, "hyprctl reload"), 2);
-        let (dir, _hyprland) = watched("exit 0");
-        fs::write(dir.join("held"), "").unwrap();
+        assert_eq!(count(&dir, RELOAD), 2);
+        let (dir, _hyprland) = watched("exit 2");
         wait_until("the looks", || {
             count(&dir, "nova-hyprland-monitor-modeless") as u32 > RELOADS
         });
-        assert!(count(&dir, "hyprctl reload") <= 1);
+        assert_eq!(count(&dir, RELOAD), 0);
     }
 }
