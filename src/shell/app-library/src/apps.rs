@@ -16,6 +16,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::env;
 use std::fs;
+use std::hash::Hash;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -26,6 +27,11 @@ use crate::Places;
 /// An entry is read no further than this; the longest, with every language's
 /// keywords, are 20 kB.
 const ENTRY_BYTES: u64 = 1 << 20;
+
+/// The most letters of a name or a word, and the most words of an app: the
+/// menu goes through them all at every key.
+const LETTERS: usize = 120;
+const WORDS: usize = 200;
 
 /// One app: `id` is what the menu knows it by, `line` says what it is, `icon`
 /// is a file or an icon's name, `words` are what else a search finds it by,
@@ -111,23 +117,59 @@ pub fn read(places: &Places, desktops: &str) -> Library {
             None => kept.push(one),
         }
     }
-    kept.sort_by_cached_key(|(app, ..)| (app.name.to_lowercase(), app.id.clone()));
-    let mut names: HashMap<String, usize> = HashMap::new();
-    for (app, ..) in &kept {
-        *names.entry(app.name.to_lowercase()).or_default() += 1;
+    for (app, ..) in &mut kept {
+        app.name = shown(&app.name);
+        app.line = shown(&app.line);
     }
-    library.apps = kept
-        .into_iter()
-        .map(|(mut app, _, from)| {
-            // Two apps of one name are told apart by where they are from.
-            if names[&app.name.to_lowercase()] > 1 && !from.is_empty() && app.line != from {
-                let line = [app.line.as_str(), from];
-                app.line = line[usize::from(app.line.is_empty())..].join(" · ");
-            }
-            app
-        })
-        .collect();
+    kept.sort_by_cached_key(|(app, ..)| (app.name.to_lowercase(), app.id.clone()));
+    // Two apps of one name are told apart by where they are from, and two that
+    // still read the same by their IDs.
+    let from: Vec<&str> = kept.iter().map(|(.., from)| *from).collect();
+    library.apps = kept.into_iter().map(|(app, ..)| app).collect();
+    let named = |app: &App| app.name.to_lowercase();
+    tell_apart(&mut library.apps, named, &|at, _| from[at].to_owned());
+    tell_apart(
+        &mut library.apps,
+        |app| (named(app), app.line.clone()),
+        &|_, app| shown(app.id.rsplit('/').next().unwrap_or_default()),
+    );
     library
+}
+
+/// Adds to the line of each of `apps` with the `same` as another what `more`
+/// says of it, unless that is nothing, or the line already.
+fn tell_apart<K: Eq + Hash>(
+    apps: &mut [App],
+    same: impl Fn(&App) -> K,
+    more: &dyn Fn(usize, &App) -> String,
+) {
+    let mut count = HashMap::new();
+    for app in apps.iter() {
+        *count.entry(same(app)).or_insert(0) += 1;
+    }
+    for (at, app) in apps.iter_mut().enumerate() {
+        let more = more(at, app);
+        if count[&same(app)] < 2 || more.is_empty() || app.line == more {
+            continue;
+        }
+        if !app.line.is_empty() {
+            app.line.push_str(" · ");
+        }
+        app.line.push_str(&more);
+    }
+}
+
+/// A text of an entry's, or a file's name, as the menu shows it: one line, not
+/// endless, and with none of the characters that turn round those after them.
+fn shown(text: &str) -> String {
+    let plain: String = text
+        .chars()
+        .take(LETTERS * 4)
+        .filter(|c| !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let words: Vec<&str> = plain.split_whitespace().collect();
+    words.join(" ").chars().take(LETTERS).collect()
 }
 
 /// The path and ID of each entry, files and links to files (Flatpak's are
@@ -180,7 +222,8 @@ impl Entry {
     fn text(&self, key: &str, languages: &[String]) -> String {
         let translated = languages
             .iter()
-            .find_map(|language| self.0.get(&format!("{key}[{language}]")));
+            .filter_map(|language| self.0.get(&format!("{key}[{language}]")))
+            .find(|text| !text.is_empty());
         unescape(translated.map_or(self.get(key), String::as_str))
     }
 
@@ -237,7 +280,7 @@ impl Reader<'_> {
             || !entry.get("OnlyShowIn").is_empty() && !named("OnlyShowIn")
             || named("NotShowIn")
             || !kind.is_empty() && kind != "Application"
-            || entry.get("Name").is_empty()
+            || shown(entry.get("Name")).is_empty()
             || !runs(program, entry.get("Path"))
             || !entry.get("TryExec").is_empty() && !runs(entry.get("TryExec"), "")
             || !entry.get("X-KDE-AliasFor").is_empty()
@@ -251,15 +294,12 @@ impl Reader<'_> {
         // Also found by its name as the developer wrote it ("Files" where it
         // is "Dateien"), by its keywords, by its program (nvim), and by the
         // end of its ID (org.mozilla.firefox).
-        let mut words = vec![
-            entry.get("Name").to_owned(),
-            entry.get("GenericName").to_owned(),
-        ];
+        let mut words = vec![shown(entry.get("Name")), shown(entry.get("GenericName"))];
         for keywords in [
             entry.text("Keywords", &self.languages).as_str(),
             entry.get("Keywords"),
         ] {
-            words.extend(keywords.split(';').map(|word| word.trim().to_owned()));
+            words.extend(keywords.split(';').take(WORDS).map(shown));
         }
         let program = exec[0].rsplit('/').next().unwrap_or_default();
         const WRAPPERS: [&str; 8] = [
@@ -273,9 +313,9 @@ impl Reader<'_> {
             "gapplication",
         ];
         if !WRAPPERS.contains(&program) {
-            words.push(program.to_owned());
+            words.push(shown(program));
         }
-        words.push(id.rsplit('.').next().unwrap_or_default().to_owned());
+        words.push(shown(id.rsplit('.').next().unwrap_or_default()));
         let mut seen = BTreeSet::from([String::new(), name.to_lowercase(), line.to_lowercase()]);
         words.retain(|word| seen.insert(word.to_lowercase()));
         App {
@@ -574,6 +614,45 @@ mod tests {
             library.apps[2].run,
             ["nova-launch", "--", "org.x.Notes.desktop"]
         );
+    }
+
+    #[test]
+    fn two_apps_that_read_the_same_show_their_ids() {
+        let scratch = Scratch::new("alike");
+        entry(
+            &scratch,
+            "one.Files",
+            "Name=Files\nGenericName=File Manager",
+        );
+        entry(&scratch, "two", "Name=files\nGenericName=File Manager");
+        entry(&scratch, "three", "Name=Files\nGenericName=Folders");
+        let library = library(&scratch, "");
+        let mut lines: Vec<&str> = library.apps.iter().map(|app| app.line.as_str()).collect();
+        lines.sort_unstable();
+        assert_eq!(
+            lines,
+            ["File Manager · one.Files", "File Manager · two", "Folders"]
+        );
+    }
+
+    #[test]
+    fn a_name_is_one_short_line_whatever_the_entry_says() {
+        let scratch = Scratch::new("odd");
+        entry(
+            &scratch,
+            "long",
+            &format!(
+                "Name={}\nKeywords={}",
+                "a\\nb \u{202e}c ".repeat(50_000),
+                "word;".repeat(1000) + &"x;".repeat(1000)
+            ),
+        );
+        entry(&scratch, "blank", "Name=\u{202e}\u{7}");
+        let library = library(&scratch, "");
+        assert_eq!(library.apps.len(), 1);
+        let app = &library.apps[0];
+        assert!(app.name.starts_with("a b c a b c") && app.name.chars().count() == LETTERS);
+        assert!(!app.words.contains(&"x".to_owned()) && app.words.contains(&"word".to_owned()));
     }
 
     #[test]

@@ -82,6 +82,9 @@ ShellRoot {
     const toggles = MenuModel.menuRows(nova, "toggle", MenuModel.withKnown(MenuModel.noAnswers(), known)).map(row => row.key + " " + row.mark)
     check(toggles.includes("toggle.notifications on") && toggles.includes("toggle.caffeine off") && toggles.includes("toggle.touchpad off"), "a switch's row says on or off (" + toggles.join(", ") + ")")
 
+    const odd = MenuModel.fileRows([{ path: "/h/a\nb/\u202Egpj.exe", folder: false }], "exe", "/h")[0]
+    check(odd.label === "gpj.exe" && odd.line === "~/a b" && odd.item.run[3] === "/h/a\nb/\u202Egpj.exe", "a file's name is shown on one line and the way it runs, and opened as it is")
+
     const hidden = catalog('{ "tools": { "label": "Tools" }, "tools.saw": { "label": "Saw", "when": "x", "action": "a" }, "bench": { "label": "Bench" }, "bench.vise": { "label": "Vise", "action": "b" } }')
     const no = { when: new Map([["tools.saw", false]]), checked: new Map() }
     check(MenuModel.menuRows(hidden, "root", no).map(row => row.key).join() === "bench", "a menu with nothing to show is not shown")

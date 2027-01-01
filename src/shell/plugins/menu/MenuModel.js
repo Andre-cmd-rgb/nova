@@ -354,10 +354,16 @@ function fileRows(found, query, home) {
     const at = file.path.lastIndexOf("/")
     const folder = file.path.slice(0, at)
     return listRow({
-      id: "file:" + file.path, kind: "file", icon: file.folder ? "\u{F024B}" : "\u{F0214}", label: file.path.slice(at + 1),
+      id: "file:" + file.path, kind: "file", icon: file.folder ? "\u{F024B}" : "\u{F0214}", label: oneLine(file.path.slice(at + 1)),
       run: ["nova-launch", "--", "xdg-open", file.path], path: file.path
-    }, null, folder.startsWith(home) ? "~" + folder.slice(home.length) : folder, "files")
+    }, null, oneLine(folder.startsWith(home) ? "~" + folder.slice(home.length) : folder), "files")
   })
+}
+
+// A file's name as a row shows it, whatever is in it: on one line, and with no
+// character that turns round those after it ("gpj.exe" for "exe.jpg").
+function oneLine(name) {
+  return name.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]+/g, " ")
 }
 
 // ----------------------------------------------------------- the list's rows
