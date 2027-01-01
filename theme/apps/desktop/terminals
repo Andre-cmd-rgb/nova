@@ -14,9 +14,10 @@ sized() { sed "s/@size@/$size/" "$theme/$1"; } # template
 
 # A foot.ini of somebody's own can only include what is always there:
 #   include=~/.local/state/nova/look/etc/foot/foot.ini
+# Without that line it has colours of its own, in open windows too.
 if has foot; then
   sized foot.ini | put "$look/etc/foot/foot.ini"
-  paint foot
+  [[ -f $config/foot/foot.ini ]] && ! grep -q '^[[:space:]]*include.*/nova/look/' "$config/foot/foot.ini" || paint foot
 fi
 
 # It reads the file again by itself.

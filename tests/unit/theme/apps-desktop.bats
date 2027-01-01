@@ -374,6 +374,17 @@ PY
   grep -qF "]4;1;$(key color1)" "$SCRATCH/said"
 }
 
+@test "a foot.ini of somebody's own keeps its colours in open windows too" {
+  render tokyo-night
+  stub nova-session-pgrep '[ "$2" != foot ] || touch "$SCRATCH/looked"; exit 1'
+  write_file "$HOME/.config/foot/foot.ini" $'[colors]\nbackground=002b36\n'
+  apply terminals
+  [ ! -e "$SCRATCH/looked" ]
+  write_file "$HOME/.config/foot/foot.ini" $'include=~/.local/state/nova/look/etc/foot/foot.ini\n'
+  apply terminals
+  [ -e "$SCRATCH/looked" ]
+}
+
 @test "btop has its own settings in Nova, made from somebody's own" {
   write_file "$HOME/.config/btop/btop.conf" $'vim_keys = false\ncolor_theme = "dracula"\n'
   render tokyo-night
