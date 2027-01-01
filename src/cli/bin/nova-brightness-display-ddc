@@ -1,273 +1,60 @@
 #!/bin/bash
 
-# nova:summary=Show or change the brightness of an external display, over DDC/CI
-# nova:args=<monitor> [+N%|N%-|N%] | --forget [monitor]
+# nova:summary=Read the brightness of a monitor over DDC/CI, for the shell
+# nova:args=<monitor> [bus]
 # nova:hidden=true
 
-# Without a step, the brightness in percent; with one, the percent it is set
-# to. The keys' 5% steps go by 1% at 5% and under, as a backlight's do, and
-# nothing goes below 1% or above 100%. 1 for a display not reached.
-# --forget drops what was kept about a display (all of them, without a name),
-# so that the next use looks for its bus afresh: the shell's brightness keys
-# run it as a display comes or goes. A run still going for the display that
-# went keeps nothing after it.
+# Prints "<bus> <value> <max> <reversed>": the I2C bus the monitor is on, its
+# brightness out of its most, and 1 for one that runs it backwards, 0 being
+# its brightest. Looking for the bus can take seconds, so the shell gives the
+# one it had from here before. 1 for a monitor that does not answer.
 
 set -euo pipefail
 
-runtime=${XDG_RUNTIME_DIR:-/tmp}/nova/brightness-ddc
-if [[ ${1:-} == --forget ]]; then
-  if [[ -n ${2:-} ]]; then
-    forgotten=$runtime/${2//[^[:alnum:]_.-]/_}
-    rm -f "$forgotten"
-    # The display's era, which a run reads as it starts (keep).
-    mkdir -p "$runtime" 2>/dev/null || true
-    echo "$EPOCHREALTIME $$" >"$forgotten.era" 2>/dev/null || true
-  else
-    rm -f "${runtime:?}"/*
-  fi
-  exit 0
-fi
-
-monitor=${1:-}
-step=${2:-}
-[[ -n $monitor ]] || exit 1
-[[ -z $step || $step =~ ^\+?[0-9]+%$ || $step =~ ^[0-9]+%-$ ]] || exit 1
-# The step's number, in decimal whatever zeros lead it.
-amount=$((10#0${step//[!0-9]/}))
-
-# ddcutil is slow, so what it found is kept, a line in a file for each display:
-#   <bus> <time>         the I2C bus the display is on, found at <time>; or
-#                        "none", no DDC/CI found by a detect that answered, not
-#                        looked for again for a minute
-#   <bus> <time> <max>   and the brightness range, read at <time>: trusted for
-#                        ten seconds, for a brightness set as a percentage
-# Keeping it is never worth failing over. Nor is it kept once the display
-# has been forgotten since the run began (--forget, as the monitor came or
-# went): the run was for the monitor before, and a detect of its might have
-# missed the one after it.
-kept=$runtime/${monitor//[^[:alnum:]_.-]/_}
+monitor=${1:?the monitor, as Hyprland names it}
+known=${2:-}
 # NOVA_HARDWARE and NOVA_DRM_PATH are for the tests.
 hardware=${NOVA_HARDWARE:-/usr/share/nova/hardware}
 drm=${NOVA_DRM_PATH:-/sys/class/drm}
-printf -v now '%(%s)T' -1
+connectors=("$drm"/card*-"$monitor")
+connector=${connectors[0]}
 
-read_era() {
-  era_now=""
-  if [[ -r $kept.era ]]; then read -r era_now <"$kept.era" || true; fi
-}
-read_era
-era=$era_now
-
-keep() { # bus [max]
-  read_era
-  [[ $era_now == "$era" ]] || return 0
-  mkdir -p "${kept%/*}" 2>/dev/null || true
-  echo "$1 $now${2:+ $2}" >"$kept" 2>/dev/null || true
+# A monitor or a bus that stops answering would hold ddcutil for as long as
+# it waits; one left running would hold the bus's lock.
+ddc() { # seconds argument...
+  timeout -k 1 "$1" ddcutil --skip-ddc-checks "${@:2}" 2>/dev/null
 }
 
-# ddcutil, given five seconds at most, its output in $said: a monitor or a
-# bus that stops answering (a monitor going to sleep mid-command, a dock
-# unplugged, a stuck driver) would otherwise hold the keys up for as long as
-# ddcutil waits. A detect is given ten, as it asks every bus in turn, which
-# can take NVIDIA's driver more than five with monitors that answer. One that
-# runs out of time sets $hung, and nothing more is asked of ddcutil in this
-# run: the display is not reached, whatever was to follow. 1 when it failed.
-# A ddcutil that does not end at the TERM is killed a second later: left
-# running, it would hold its bus's lock, and the next press would lose the
-# bus to it. --foreground keeps it in this helper's process group, which the
-# shell's keys stop whole at their own limit (DdcDisplay.qml): its timeout
-# gets that TERM too, and passes it on.
-hung=false
-ddc() {
-  local status=0 seconds=5
-  said=""
-  if $hung; then return 1; fi
-  [[ $1 != detect ]] || seconds=10
-  said=$(timeout --foreground -k 1 "$seconds" ddcutil --skip-ddc-checks "$@" 2>/dev/null) || status=$?
-  # 124 at the TERM, 137 at the KILL after it.
-  if ((status == 124 || status == 137)); then hung=true; fi
-  return "$status"
-}
-
-# The display's maker and model as ddcutil names them, such as HCH:HETECH:
-# the three letters of the EDID's manufacturer code, and its name descriptor.
-model() {
-  local edid="" file bytes code maker="" name="" at i char
-  for file in "$drm"/card*-"$monitor"/edid; do
-    [[ -e $file ]] && edid=$file
-    break
-  done
-  [[ -n $edid ]] || return 1
-  read -r -d '' -a bytes < <(od -An -v -tu1 -N128 "$edid") || true
-  ((${#bytes[@]} == 128)) || return 1
-  # Three letters of five bits each, 1 for A, in the big-endian word at 8.
-  code=$((bytes[8] << 8 | bytes[9]))
-  for i in 10 5 0; do
-    printf -v char '\\x%x' $(((code >> i & 31) + 64))
-    printf -v char '%b' "$char"
-    maker+=$char
-  done
-  # The name is the descriptor (of four, 18 bytes each) tagged 0xfc: up to 13
-  # characters after its 5-byte header, a newline ending it and spaces after.
-  for at in 54 72 90 108; do
-    ((bytes[at] == 0 && bytes[at + 1] == 0 && bytes[at + 2] == 0 && bytes[at + 3] == 252)) || continue
-    for ((i = at + 5; i < at + 18 && bytes[i] != 10; i++)); do
-      printf -v char '\\x%x' "${bytes[i]}"
-      printf -v char '%b' "$char"
-      name+=$char
-    done
-    break
-  done
-  name=${name%"${name##*[![:space:]]}"}
-  [[ -n $name ]] || return 1
-  echo "$maker:$name"
-}
-
-# Some displays run their brightness backwards, 0 the brightest; the numbers
-# are flipped for them, so that the keys and the slider go the right way.
-reversed=false
-if model=$(model) && grep -qxF -- "$model" "$hardware/ddc-reversed" 2>/dev/null; then
-  reversed=true
-fi
-
-# The bus a display's connector names in sysfs, where its driver names one:
-# i915, amdgpu and most others link the connector to its DDC bus (ddc), a
-# DisplayPort one through its AUX channel, a dock's or an MST hub's display
-# too; failing the link, a DisplayPort connector's AUX channel is the I2C
-# adapter under it. NVIDIA's driver names none. Reading it costs nothing and
-# is never out of date, so it comes before what was kept.
-sysfs_bus() {
-  local connector link adapter
-  for connector in "$drm"/card*-"$monitor"; do
-    [[ -d $connector ]] || continue
-    link=$(readlink "$connector/ddc" 2>/dev/null || true)
-    if [[ ${link##*/} =~ ^i2c-([0-9]+)$ ]]; then
-      echo "${BASH_REMATCH[1]}"
-      return 0
-    fi
-    for adapter in "$connector"/i2c-*; do
-      if [[ ${adapter##*/} =~ ^i2c-([0-9]+)$ ]]; then
-        echo "${BASH_REMATCH[1]}"
-        return 0
-      fi
-    done
+# The bus its connector names: a link to it (ddc), or the adapter of a
+# DisplayPort's own channel under it. NVIDIA's driver names none.
+named_bus() {
+  local link
+  for link in "$(readlink "$connector/ddc" 2>/dev/null)" "$connector"/i2c-*; do
+    [[ ${link##*/} =~ ^i2c-([0-9]+)$ ]] && echo "${BASH_REMATCH[1]}" && return
   done
   return 1
 }
 
-# The bus the display is on, in $bus: the one its connector names, or as kept,
-# or as ddcutil detect finds it, where each display's "I2C bus:" line comes
-# before its "DRM connector:" line, cardN-<monitor>. 1 for none. $fresh says
-# whether it was looked for just now, rather than kept from before. A detect
-# that answers without the display is kept as "none"; one cut off is no
-# answer, and the next press looks again.
-find_bus() {
-  local was="" since="" line found=""
-  bus=""
-  fresh=true
-  if bus=$(sysfs_bus); then
-    if [[ -r $kept ]]; then read -r was _ <"$kept" || true; fi
-    [[ $was == "$bus" ]] || keep "$bus"
-    return 0
-  fi
-  if [[ -r $kept ]]; then read -r was since _ <"$kept" || true; fi
-  if [[ $was =~ ^[0-9]+$ ]]; then
-    bus=$was
-    fresh=false
-    return 0
-  fi
-  if [[ $was == none && $since =~ ^[0-9]+$ ]] && ((now - since < 60)); then return 1; fi
-  ddc detect --brief || true
-  if $hung; then return 1; fi
-  while read -r line; do
-    case $line in
-      "I2C bus:"*) found=${line##*/i2c-} ;;
-      "DRM connector:"*)
-        line=${line##* }
-        if [[ -z $bus && ${line#card*-} == "$monitor" && $found =~ ^[0-9]+$ ]]; then bus=$found; fi
-        found=""
-        ;;
-    esac
-  done <<<"$said"
-  if [[ -z $bus ]]; then
-    keep none
-    return 1
-  fi
-  keep "$bus"
-}
-
-# The brightness, in $value out of $max, flipped for a display that runs
-# backwards; the range is kept. A bus kept from before that does not answer
-# may be another display's by now (a dock's displays plugged in another
-# order): it is looked for again at once, and asked once more. 1 when it
-# cannot be read, and the bus is looked for again next time.
-read_brightness() {
-  find_bus || return 1
-  ask_brightness && return 0
-  # A display that stopped answering is no sign of a bus moved.
-  if $hung; then return 1; fi
-  rm -f "$kept"
-  if ! $fresh; then
-    find_bus || return 1
-    ask_brightness && return 0
-    rm -f "$kept"
-  fi
-  return 1
+# The bus ddcutil finds it on, asking every bus in turn: each monitor's "I2C
+# bus:" line comes before its "DRM connector:" line, cardN-<monitor>.
+detected_bus() {
+  ddc 10 detect --brief | awk -v monitor="$monitor" '
+    /I2C bus:/ { bus = $NF; sub(/.*i2c-/, "", bus) }
+    /DRM connector:/ { name = $NF; sub(/^card[0-9]+-/, "", name); if (name == monitor && !found) { print bus; found = 1 } }
+    END { exit !found }'
 }
 
 # getvcp's line: VCP 10 C <value> <max>.
-ask_brightness() {
-  local tag code kind
-  value="" max=""
-  ddc --bus "$bus" getvcp 10 --brief || true
-  while read -r tag code kind value max _; do
-    if [[ $tag == VCP && ${code^^} == 10 && $kind == C && $value =~ ^[0-9]+$ && $max =~ ^[0-9]+$ ]] && ((max > 0)); then break; fi
-    value="" max=""
-  done <<<"$said"
-  [[ -n $max ]] || return 1
-  if $reversed; then value=$((max - value)); fi
-  keep "$bus" "$max"
+read_bus() { # bus
+  local value max reversed=0
+  read -r _ _ _ value max _ < <(ddc 5 --bus "$1" getvcp 10 --brief | grep -E '^VCP 10 C [0-9]+ [1-9][0-9]*') || return 1
+  # A model's name is plain text in its EDID.
+  if grep -qaFf <(grep -v '^#' "$hardware/ddc-reversed") "$connector/edid" 2>/dev/null; then reversed=1; fi
+  echo "$1 $value $max $reversed"
 }
 
-# Of the range, rounded to the nearest percent.
-percent() { echo $(((value * 100 + max / 2) / max)); }
-
-bus="" value="" max="" fresh=false
-if [[ -z $step ]]; then
-  read_brightness || exit 1
-  percent
-  exit 0
-fi
-
-if [[ $step == +* || $step == *- ]]; then
-  read_brightness || exit 1
-  from=$(percent)
-  if [[ $step == +* ]]; then
-    target=$((amount == 5 && from < 5 ? from + 1 : from + amount))
-  else
-    target=$((amount == 5 && from <= 5 ? from - 1 : from - amount))
-  fi
-else
-  # Set as a percentage, the range is all it needs, and a fresh one is kept.
-  target=$amount
-  since=""
-  if [[ -r $kept ]]; then read -r bus since max <"$kept" || true; fi
-  # A connector that names another bus than the one kept has another display
-  # on it.
-  named=$(sysfs_bus || true)
-  if ! [[ $bus =~ ^[0-9]+$ && $since =~ ^[0-9]+$ && $max =~ ^[0-9]+$ ]] || ((max == 0 || since > now || now - since >= 10)) ||
-    [[ -n $named && $named != "$bus" ]]; then
-    read_brightness || exit 1
-  fi
-fi
-
-((target >= 1)) || target=1
-((target <= 100)) || target=100
-raw=$(((target * max + 50) / 100))
-if $reversed; then raw=$((max - raw)); fi
-
-if ! ddc --bus "$bus" --noverify setvcp 10 "$raw"; then
-  rm -f "$kept"
-  exit 1
-fi
-echo "$target"
+bus=$(named_bus) || bus=$known
+if [[ -n $bus ]] && read_bus "$bus"; then exit 0; fi
+# A bus from before may be another monitor's by now (a dock's, plugged in
+# another order).
+bus=$(detected_bus) && read_bus "$bus"

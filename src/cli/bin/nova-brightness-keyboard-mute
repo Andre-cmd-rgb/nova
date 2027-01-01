@@ -15,17 +15,9 @@ case ${1:-} in
     ;;
 esac
 
-# The microphone-mute LEDs, as the kernel names them: the laptop's,
-# platform::micmute (ThinkPads, Dell, ASUS, Huawei, Lenovo IdeaPads and
-# Yogas), and the sound chip's, hda::micmute (HP's, and others wired to the
-# chip). Each starts out following ALSA's capture switch (the kernel's
-# audio-micmute trigger), which PipeWire's mute does not always move; a level
-# set here takes over from it. The shell sets one each time the default
-# microphone's mute changes, wherever it was changed (services/keys,
-# MicLight.qml), and the mute key does too, through nova-audio-input-mute.
-# Not Dell's dell-privacy::micmute: setting it signals the firmware's own
-# microphone cut-off, which goes by the trigger and its own key. Most
-# computers have none, and then there is nothing to do.
+# The laptop's own LED, and the one wired to its sound chip. A level set here
+# takes it over from the kernel's trigger, which follows the sound card's
+# switch. Not dell-privacy::micmute: setting that one cuts the microphone off.
 # NOVA_LEDS_PATH is for the tests.
 leds=${NOVA_LEDS_PATH:-/sys/class/leds}
 for led in platform::micmute hda::micmute; do

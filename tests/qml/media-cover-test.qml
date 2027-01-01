@@ -1,3 +1,4 @@
+// platform: wayland
 // stub: bin/curl curl
 // stub: bin/busctl unmetered
 import QtQuick

@@ -5,29 +5,23 @@ import Quickshell.Io
 import Quickshell.Services.Pipewire
 import "KeysModel.js" as Model
 
-// The volume, brightness and keyboard backlight keys, in the shell, and the
-// microphone's mute light. Hyprland
-// hands them over as global shortcuts (data/hypr/keys/media.lua), and the
-// shell does the rest: the volume over its own PipeWire connection, a
-// backlight with one brightnessctl, an external display's brightness over
-// DDC/CI (DdcDisplay.qml), the OSD in place. Run as commands, a press
-// started ten or a dozen processes for some 130 ms of CPU, and a held key
-// asked for forty a second. `nova-audio-output-volume`,
-// `nova-brightness-display` and `nova-brightness-keyboard` do the same from a
-// terminal.
+// The volume, brightness, microphone and keyboard light keys. Hyprland hands
+// them over as global shortcuts (data/hypr/keys/media.lua), and the shell does
+// the rest: a press starts no process but the one that sets a light. The
+// sound and display menus and Settings go through here too, and the commands
+// (nova-audio-output-volume and the like) over the IPC target below.
 Item {
   id: root
 
   property var shell: null
 
-  function showOsd(icon, percent) {
-    if (root.shell) root.shell.summon("nova.osd", JSON.stringify({ icon: icon, value: percent }))
+  function osd(fields) {
+    if (shell) shell.summon("nova.osd", JSON.stringify(fields))
   }
 
-  // A press takes a step now; held, it goes on after Hyprland's repeat delay
-  // (data/hypr/input.lua), a step every 50 ms, until it is let go or <step>
-  // says there is no further to go. Ten seconds of it at most: further than
-  // any key goes, for a release that never arrives.
+  // A press takes a step now; held, it goes on after the repeat delay, a step
+  // every 50 ms, until it is let go or <step> says there is no further to go.
+  // Ten seconds of it at most, for a release that never arrives.
   function hold(step) {
     held.stop()
     if (!step()) return
@@ -35,10 +29,6 @@ Item {
     held.steps = 0
     held.interval = 250
     held.start()
-  }
-
-  function release() {
-    held.stop()
   }
 
   Timer {
@@ -52,433 +42,255 @@ Item {
     }
   }
 
-  // One brightnessctl at a time for a device; a value asked for while one
-  // runs waits for it, and only the last of them is set. Until it is, the
-  // device's file still has the value before: <target> is the last asked
-  // for, in <unit>, and busy() says it is not set yet. A backlight's files
-  // are root's, so brightnessctl goes through logind.
-  component Setter: Process {
-    property string device: ""
-    property string unit: ""
-    property int target: -1
-    property bool queued: false
-
-    // A function, not a binding: Process says it runs only once it has
-    // started, and a press can come before that.
-    function busy() {
-      return running || queued
-    }
-
-    function set(value) {
-      target = value
-      if (running) {
-        queued = true
-        return
-      }
-      command = ["brightnessctl", "-q", "-d", device, "set", value + unit]
-      running = true
-    }
-
-    onExited: {
-      if (!queued) return
-      queued = false
-      set(target)
-    }
-  }
-
-  // ------------------------------------------------------------ volume
+  // ------------------------------------------------------------- sound
 
   readonly property var sink: Pipewire.defaultAudioSink
-  readonly property var nodes: Pipewire.nodes ? Pipewire.nodes.values : []
+  readonly property var source: Pipewire.defaultAudioSource
+  readonly property var links: Pipewire.linkGroups ? Pipewire.linkGroups.values : []
 
-  // The physical sink under any DSP sink in front of it (a speaker tuning,
-  // EasyEffects): where loudness lives, as nova-audio-output-sink resolves it.
-  // The bar's sound menu and Settings take it from here. The default output
-  // until it answers.
-  property string volumeSinkName: ""
-  readonly property var volumeSink: {
-    if (volumeSinkName === "" || !sink) return sink
-    if (volumeSinkName === String(sink.name)) return sink
-    for (var i = 0; i < nodes.length; i++) {
-      var n = nodes[i]
-      if (n && n.isSink && !n.isStream && String(n.name) === volumeSinkName && n.audio)
-        return n
-    }
-    return sink
-  }
+  // The output whose volume is the loudness (KeysModel.loudSink). A program
+  // in front of it has no links while nothing plays: the output it had then,
+  // else the first there is.
+  readonly property var found: Model.loudSink(sink, links)
+  property var lastFound: null
+  onFoundChanged: if (found) lastFound = found
+  readonly property var volumeSink: found || lastFound || outputs.nodes.find(Model.isHardware) || sink
 
-  PwObjectTracker { objects: [root.sink, root.volumeSink].filter(function (n) { return !!n }) }
+  PwObjectTracker { objects: [root.sink, root.volumeSink, root.source].filter(node => !!node) }
 
-  readonly property string sinkName: sink ? String(sink.name || "") : ""
-
-  onSinkNameChanged: resolveVolumeSink()
-  // A DSP sink's output appears and goes with the nodes, a tuning applied or
-  // EasyEffects started under the same default: ask again once they settle.
-  onNodesChanged: if (Model.sinkFronts(sinkName)) volumeSinkSettle.restart()
-
-  // A change while a lookup runs asks again once it ends: that lookup may
-  // have read the old output, and its answer is dropped.
-  property bool volumeSinkStale: false
-
-  function resolveVolumeSink() {
-    if (volumeSinkProc.running) {
-      volumeSinkStale = true
-      return
-    }
-    var name = sink ? String(sink.name || "") : ""
-    if (Model.sinkFronts(name)) volumeSinkProc.running = true
-    else volumeSinkName = name
-  }
-
-  Timer {
-    id: volumeSinkSettle
-    interval: 500
-    onTriggered: root.resolveVolumeSink()
-  }
-
-  Process {
-    id: volumeSinkProc
-    command: ["nova-audio-output-sink"]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: if (!root.volumeSinkStale) root.volumeSinkName = String(text).trim()
-    }
-    onExited: {
-      if (!root.volumeSinkStale) return
-      root.volumeSinkStale = false
-      Qt.callLater(root.resolveVolumeSink)
-    }
-  }
-
-  Component.onCompleted: resolveVolumeSink()
+  MicLight { audio: root.source ? root.source.audio : null }
 
   // A step unmutes. Held, each step follows the last one set rather than
-  // PipeWire's answer to it. Behind a DSP sink, each press looks the sink up
-  // again for the next, for a move the nodes do not show.
+  // PipeWire's answer to it.
   function pressVolume(delta) {
-    resolveVolumeSink()
     var percent = -1
     hold(function () {
-      var node = root.volumeSink
-      if (!node || !node.audio) return false
-      percent = Model.volumeStep(percent < 0 ? node.audio.volume : percent / 100, delta)
-      node.audio.muted = false
-      node.audio.volume = percent / 100
-      root.showOsd(Model.volumeIcon(percent, false), percent)
+      const audio = root.volumeSink ? root.volumeSink.audio : null
+      if (!audio) return false
+      percent = Model.volumeStep(percent < 0 ? audio.volume : percent / 100, delta)
+      audio.muted = false
+      audio.volume = percent / 100
+      root.osd({ icon: Model.volumeIcon(percent, false), value: percent })
       return Model.volumeMore(percent, delta)
     })
   }
 
-  // A key that bounces sends two presses: the second, within 250 ms, is not
-  // a second toggle.
-  property real lastMute: 0
+  // A key that bounces sends two presses, which are one: <within> ms of the
+  // last.
+  property var lastPress: ({})
 
-  function toggleMute() {
-    var now = Date.now()
-    if (now - lastMute < 250) return
-    lastMute = now
-    resolveVolumeSink()
-    var node = root.volumeSink
-    if (!node || !node.audio) return
-    var muted = !node.audio.muted
-    var percent = Math.round(node.audio.volume * 100)
-    node.audio.muted = muted
-    showOsd(Model.volumeIcon(percent, muted), percent)
+  function again(key, within) {
+    const now = Date.now()
+    const soon = now - (lastPress[key] || 0) < within
+    if (!soon) lastPress[key] = now
+    return soon
   }
 
-  // ------------------------------------------- the microphone's light
+  function toggleMute() {
+    const audio = volumeSink ? volumeSink.audio : null
+    if (!audio || again("mute", 250)) return
+    audio.muted = !audio.muted
+    const percent = Math.round(audio.volume * 100)
+    osd({ icon: Model.volumeIcon(percent, audio.muted), value: percent })
+  }
 
-  // Lit while the default microphone is muted, from wherever it was muted
-  // (MicLight.qml).
-  readonly property var source: Pipewire.defaultAudioSource
+  function toggleMicrophone() {
+    if (again("microphone", 250)) return
+    const audio = source ? source.audio : null
+    if (audio) audio.muted = !audio.muted
+    const muted = !audio || audio.muted
+    osd({ icon: muted ? "microphone-muted" : "microphone", message: !audio ? "No microphone" : muted ? "Microphone muted" : "Microphone on" })
+  }
 
-  PwObjectTracker { objects: root.source ? [root.source] : [] }
+  Outputs {
+    id: outputs
+    onMoved: label => root.osd(label !== "" ? { icon: "volume-high", message: label } : { icon: "volume-muted", message: "No sound output" })
+  }
 
-  MicLight { audio: root.source ? root.source.audio : null }
+  function nextOutput() {
+    outputs.step()
+  }
 
   // -------------------------------------------------------- brightness
 
-  // The display under the pointer (KeysModel.brightnessTarget): a laptop
-  // panel's backlight, any other display's over DDC/CI (DdcDisplay.qml).
-  readonly property string focusedMonitor: Hyprland.focusedMonitor ? String(Hyprland.focusedMonitor.name) : ""
+  // The light of the display called <name>: the laptop's own panel's, or a
+  // monitor's, made as it is first asked for. Null for a panel without one.
+  property var monitors: ({})
 
-  function screenNames() {
-    var names = []
-    for (var i = 0; i < Quickshell.screens.length; i++) names.push(String(Quickshell.screens[i].name))
-    return names
-  }
-
-  function brightnessTarget() {
-    var names = screenNames()
-    var target = Model.brightnessTarget(root.focusedMonitor, names)
-    // A focused display Quickshell has lost track of is asked for again.
-    if (target !== root.focusedMonitor && names.length > 0) Hyprland.refreshMonitors()
-    return target
-  }
-
-  // The backlight, as nova-hw-display picks it.
-  property string backlight: ""
-
-  Process {
-    id: backlightProc
-    command: ["nova-hw-display"]
-    running: true
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: root.backlight = String(text).trim()
+  function light(name) {
+    if (name === "") return null
+    if (Model.isInternal(name)) return backlight.device !== "" ? backlight : null
+    if (!monitors[name]) {
+      const made = monitor.createObject(root, { monitor: name })
+      made.shown.connect(showBrightness)
+      made.unavailable.connect(() => root.osd({ icon: "brightness", message: "Set on the monitor itself" }))
+      monitors[name] = made
     }
+    return monitors[name]
   }
-
-  // Read afresh at each reload(): with blockLoading, it reads on in the
-  // background, and text() answers with what was there before.
-  FileView {
-    id: backlightValue
-    path: root.backlight !== "" ? "/sys/class/backlight/" + root.backlight + "/brightness" : ""
-    blockAllReads: true
-  }
-
-  FileView {
-    id: backlightMax
-    path: root.backlight !== "" ? "/sys/class/backlight/" + root.backlight + "/max_brightness" : ""
-    blockLoading: true
-  }
-
-  // The backlight's percent, or the one last asked for while brightnessctl
-  // has yet to set it: a press the firmware repeats can come before it does.
-  function backlightNow() {
-    if (backlightSetter.busy()) return backlightSetter.target
-    backlightValue.reload()
-    return Model.backlightPercent(backlightValue.text(), backlightMax.text())
-  }
-
-  Setter {
-    id: backlightSetter
-    device: root.backlight
-    unit: "%"
-  }
-
-  // Each external display's DdcDisplay, by its name, made at its first key.
-  property var ddcDisplays: ({})
 
   Component {
-    id: ddcDisplay
+    id: monitor
     DdcDisplay {}
   }
 
-  function ddcFor(name) {
-    var display = ddcDisplays[name]
-    if (display) return display
-    display = ddcDisplay.createObject(root, { monitor: name })
-    display.shown.connect(function (percent) { root.showOsd("brightness", percent) })
-    display.unavailable.connect(function () {
-      if (root.shell) root.shell.summon("nova.osd", JSON.stringify({ icon: "brightness", message: "Set on the display itself" }))
-    })
-    ddcDisplays[name] = display
-    return display
+  Backlight {
+    id: backlight
+    onShown: percent => root.showBrightness(percent)
   }
 
-  // A display that comes or goes may be another one on the same connector,
-  // and its bus another: what was known of it is forgotten, here and in
-  // nova-brightness-display-ddc's keep, so the next key finds it afresh.
+  function showBrightness(percent) {
+    osd({ icon: "brightness", value: percent })
+  }
+
+  Process {
+    command: ["brightnessctl", "-lm", "-c", "backlight"]
+    running: true
+    stdout: StdioCollector {
+      onStreamFinished: {
+        const found = Model.backlight(text)
+        if (!found) return
+        backlight.max = found.max
+        backlight.device = found.device
+      }
+    }
+  }
+
+  // The display the keys act on: the focused one. One Quickshell has lost
+  // track of is asked for again.
+  function target() {
+    const focused = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+    const names = Quickshell.screens.map(screen => screen.name)
+    const name = Model.brightnessTarget(focused, names)
+    if (name !== focused && names.length > 0) Hyprland.refreshMonitors()
+    return name
+  }
+
+  // Two graphics cards' firmware can each send the press, some milliseconds
+  // apart; a held key's own repeats come slower than that.
+  function pressBrightness(key) {
+    if (again("brightness", 40)) return
+    const lit = light(target())
+    if (lit) hold(() => lit.press(key))
+  }
+
+  // One step, as the wheel over the bar's display icon takes.
+  function stepBrightness(key) {
+    const lit = light(target())
+    if (lit) lit.press(key)
+  }
+
+  // Another monitor on the same connector has its own bus, range and level.
   Connections {
     target: Hyprland
     function onRawEvent(event) {
-      var name = String(event.name)
+      const name = String(event.name)
       if (name !== "monitoradded" && name !== "monitorremoved") return
-      var monitor = String(event.data)
-      if (root.ddcDisplays[monitor]) root.ddcDisplays[monitor].forget()
-      if (!Model.isInternal(monitor)) Quickshell.execDetached(["nova-brightness-display-ddc", "--forget", monitor])
+      const was = root.monitors[event.data]
+      if (was) {
+        delete root.monitors[event.data]
+        was.destroy()
+      }
+      if (name === "monitoradded") outputs.monitorAdded()
     }
   }
 
-  // The panel's brightness keys can come twice, once from each GPU's ACPI
-  // video device, a few milliseconds apart: a second press that soon is the
-  // same press, and taking it too steps twice and shows both. A held one is
-  // pressed and let go again and again by the firmware, which the window is
-  // short enough to let through.
-  property real lastBrightness: 0
-
-  function pressBrightness(key) {
-    var now = Date.now()
-    if (now - lastBrightness < 40) return
-    lastBrightness = now
-    var target = brightnessTarget()
-    if (target !== "" && !Model.isInternal(target)) {
-      var display = ddcFor(target)
-      hold(function () { return display.press(key) })
-      return
-    }
-    var percent = -1
-    hold(function () {
-      if (root.backlight === "") return false
-      var from = percent < 0 ? root.backlightNow() : percent
-      if (from < 0) return false
-      percent = Model.brightnessStep(from, key)
-      backlightSetter.set(percent)
-      root.showOsd("brightness", percent)
-      return Model.brightnessMore(percent, key)
-    })
-  }
-
-  // ------------------------------------------------ keyboard backlight
-
-  property string keyboard: ""
+  // ---------------------------------------------------- keyboard light
 
   Process {
-    id: keyboardProc
     command: ["nova-brightness-keyboard", "device"]
     running: true
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: root.keyboard = String(text).trim()
-    }
+    stdout: StdioCollector { onStreamFinished: keyboard.device = text.trim() }
   }
 
+  Setter { id: keyboard }
+
   FileView {
-    id: keyboardValue
-    path: root.keyboard !== "" ? "/sys/class/leds/" + root.keyboard + "/brightness" : ""
+    id: keyboardLevel
+    path: keyboard.device !== "" ? "/sys/class/leds/" + keyboard.device + "/brightness" : ""
     blockAllReads: true
   }
 
   FileView {
     id: keyboardMax
-    path: root.keyboard !== "" ? "/sys/class/leds/" + root.keyboard + "/max_brightness" : ""
-    blockLoading: true
-  }
-
-  Setter {
-    id: keyboardSetter
-    device: root.keyboard
-  }
-
-  // The keyboard light's level, as backlightNow() has the backlight's.
-  function keyboardNow() {
-    if (keyboardSetter.busy()) return keyboardSetter.target
-    keyboardValue.reload()
-    return parseInt(keyboardValue.text(), 10)
+    path: keyboard.device !== "" ? "/sys/class/leds/" + keyboard.device + "/max_brightness" : ""
+    blockAllReads: true
   }
 
   function pressKeyboard(key) {
-    var level = -1
+    if (keyboard.device === "") return
+    const max = parseInt(keyboardMax.text(), 10)
+    if (!keyboard.busy()) keyboardLevel.reload()
+    var level = keyboard.busy() ? keyboard.target : parseInt(keyboardLevel.text(), 10)
+    if (!(max > 0) || isNaN(level)) return
     hold(function () {
-      if (root.keyboard === "") return false
-      var max = parseInt(keyboardMax.text(), 10)
-      if (level < 0) level = root.keyboardNow()
-      if (isNaN(level) || isNaN(max) || max <= 0) return false
       level = Model.keyboardStep(level, max, key)
-      keyboardSetter.set(level)
-      root.showOsd("keyboard", Math.floor(level * 100 / max))
+      keyboard.set(level)
+      root.osd({ icon: "keyboard", value: Math.round(level * 100 / max) })
       return Model.keyboardMore(level, max, key)
     })
   }
 
-  // --------------------------------------------------------- shortcuts
+  // -------------------------------------------------- the ways in
 
-  GlobalShortcut {
+  component Key: GlobalShortcut {
     appid: "nova"
-    name: "volume-up"
-    description: "Volume up"
-    onPressed: root.pressVolume(5)
-    onReleased: root.release()
+    onReleased: held.stop()
   }
 
-  GlobalShortcut {
-    appid: "nova"
-    name: "volume-down"
-    description: "Volume down"
-    onPressed: root.pressVolume(-5)
-    onReleased: root.release()
-  }
+  Key { name: "volume-up"; description: "Volume up"; onPressed: root.pressVolume(5) }
+  Key { name: "volume-down"; description: "Volume down"; onPressed: root.pressVolume(-5) }
+  Key { name: "volume-up-fine"; description: "Volume up a little"; onPressed: root.pressVolume(1) }
+  Key { name: "volume-down-fine"; description: "Volume down a little"; onPressed: root.pressVolume(-1) }
+  Key { name: "volume-mute"; description: "Mute"; onPressed: root.toggleMute() }
+  Key { name: "microphone-mute"; description: "Mute the microphone"; onPressed: root.toggleMicrophone() }
+  Key { name: "next-output"; description: "Next sound output"; onPressed: root.nextOutput() }
+  Key { name: "brightness-up"; description: "Brightness up"; onPressed: root.pressBrightness("up") }
+  Key { name: "brightness-down"; description: "Brightness down"; onPressed: root.pressBrightness("down") }
+  Key { name: "brightness-up-fine"; description: "Brightness up a little"; onPressed: root.pressBrightness("up-fine") }
+  Key { name: "brightness-down-fine"; description: "Brightness down a little"; onPressed: root.pressBrightness("down-fine") }
+  Key { name: "brightness-max"; description: "Full brightness"; onPressed: root.pressBrightness("max") }
+  Key { name: "brightness-min"; description: "Lowest brightness"; onPressed: root.pressBrightness("min") }
+  Key { name: "keyboard-up"; description: "Keyboard light brighter"; onPressed: root.pressKeyboard("up") }
+  Key { name: "keyboard-down"; description: "Keyboard light dimmer"; onPressed: root.pressKeyboard("down") }
+  Key { name: "keyboard-cycle"; description: "Keyboard light level"; onPressed: root.pressKeyboard("cycle") }
 
-  GlobalShortcut {
-    appid: "nova"
-    name: "volume-up-fine"
-    description: "Volume up precise"
-    onPressed: root.pressVolume(1)
-    onReleased: root.release()
-  }
+  // The same from a terminal, one step a call; each answers "ok", or what is
+  // in the way.
+  IpcHandler {
+    target: "keys"
 
-  GlobalShortcut {
-    appid: "nova"
-    name: "volume-down-fine"
-    description: "Volume down precise"
-    onPressed: root.pressVolume(-1)
-    onReleased: root.release()
-  }
+    function volume(step: string): string {
+      if (!root.volumeSink) return "No sound output."
+      root.pressVolume(parseInt(step, 10) || 0)
+      held.stop()
+      return "ok"
+    }
 
-  GlobalShortcut {
-    appid: "nova"
-    name: "volume-mute"
-    description: "Mute"
-    onPressed: root.toggleMute()
-  }
+    function mute(): string {
+      if (!root.volumeSink) return "No sound output."
+      root.toggleMute()
+      return "ok"
+    }
 
-  GlobalShortcut {
-    appid: "nova"
-    name: "brightness-up"
-    description: "Brightness up"
-    onPressed: root.pressBrightness("up")
-    onReleased: root.release()
-  }
+    function microphone(): string {
+      root.toggleMicrophone()
+      return root.source ? "ok" : "No microphone."
+    }
 
-  GlobalShortcut {
-    appid: "nova"
-    name: "brightness-down"
-    description: "Brightness down"
-    onPressed: root.pressBrightness("down")
-    onReleased: root.release()
-  }
+    function nextOutput(): string {
+      root.nextOutput()
+      return "ok"
+    }
 
-  GlobalShortcut {
-    appid: "nova"
-    name: "brightness-up-fine"
-    description: "Brightness up precise"
-    onPressed: root.pressBrightness("up-fine")
-    onReleased: root.release()
-  }
-
-  GlobalShortcut {
-    appid: "nova"
-    name: "brightness-down-fine"
-    description: "Brightness down precise"
-    onPressed: root.pressBrightness("down-fine")
-    onReleased: root.release()
-  }
-
-  GlobalShortcut {
-    appid: "nova"
-    name: "brightness-max"
-    description: "Brightness maximum"
-    onPressed: root.pressBrightness("max")
-  }
-
-  GlobalShortcut {
-    appid: "nova"
-    name: "brightness-min"
-    description: "Brightness minimum"
-    onPressed: root.pressBrightness("min")
-  }
-
-  GlobalShortcut {
-    appid: "nova"
-    name: "keyboard-up"
-    description: "Keyboard brightness up"
-    onPressed: root.pressKeyboard("up")
-    onReleased: root.release()
-  }
-
-  GlobalShortcut {
-    appid: "nova"
-    name: "keyboard-down"
-    description: "Keyboard brightness down"
-    onPressed: root.pressKeyboard("down")
-    onReleased: root.release()
-  }
-
-  GlobalShortcut {
-    appid: "nova"
-    name: "keyboard-cycle"
-    description: "Keyboard backlight cycle"
-    onPressed: root.pressKeyboard("cycle")
+    // <key>: up, down, max, min, or a percent.
+    function brightness(key: string): string {
+      const lit = root.light(root.target())
+      if (!lit) return "This display's brightness cannot be set from here."
+      const percent = parseInt(key, 10)
+      if (isNaN(percent)) lit.press(key)
+      else lit.set(Math.max(1, Math.min(100, percent)))
+      return "ok"
+    }
   }
 }

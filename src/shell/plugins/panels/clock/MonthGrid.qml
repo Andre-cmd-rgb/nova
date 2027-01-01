@@ -4,16 +4,11 @@ import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// The clock panel's month (Panel.qml): six weeks, so the panel is as tall in
-// any month, with the ISO week numbers down the left past a gutter and the
-// days' names over the columns. The W over the week numbers switches the
-// day weeks start on; its tooltip names the day, as nothing else says what
-// it does.
-//
-// Today is outlined, as a filled cell would shout in so quiet a grid, and
-// the day chosen is tinted. With Nova's calendar on, a day with something
-// on it has a dot, a click on a day chooses it, and a double click opens
-// the calendar there.
+// The clock card's month (MonthSheet.qml): always six weeks, so that the card
+// keeps its height, with the ISO week numbers at the left. The W over them
+// switches the day weeks start on. Today is outlined and the day chosen
+// tinted; a click chooses a day, and a double click opens Nova's calendar
+// there, where it is on.
 Row {
   id: grid
 
@@ -54,7 +49,12 @@ Row {
         onClicked: grid.panel.clock.toggleWeekStart()
       }
 
+      Accessible.role: Accessible.Button
+      Accessible.name: startTip.text
+      Accessible.onPressAction: grid.panel.clock.toggleWeekStart()
+
       PanelToolTip {
+        id: startTip
         visible: startPointer.containsMouse
         text: "Start weeks on " + grid.english.dayName(Model.otherWeekStart(grid.panel.clock.weekStart), Locale.LongFormat)
         fontFamily: grid.panel.family
@@ -142,8 +142,12 @@ Row {
           color: Style.selectedStateColor(grid.ink, Commons.Color.accent)
         }
 
+        Accessible.role: Accessible.Button
+        Accessible.name: grid.english.toString(Model.noonOf(key), "dddd, MMMM d") + (modelData.today ? ", today" : "") + (grid.panel.busy[key] === true ? ", busy" : "")
+        Accessible.selected: key === grid.panel.chosen
+        Accessible.onPressAction: grid.panel.choose(key)
+
         TapHandler {
-          enabled: grid.panel.calendar !== null
           onTapped: grid.panel.choose(cell.key)
           onDoubleTapped: grid.panel.openCalendar(cell.key)
         }

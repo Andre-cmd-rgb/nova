@@ -3,13 +3,12 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons
 import "Schedule.js" as Schedule
+import "../../panels/weather/Model.js" as Places
 
-// The night light, hyprsunset's warmer screen: the bar's switch, and the
-// schedule that switches it by itself, from sunset to sunrise or at set
-// hours (shell.json's nightlight, which nova nightlight schedule and
-// warmth set). nova-toggle-nightlight does the switching, for the bar as
-// for the keys, the menu and the schedule: it waits out a hyprsunset still
-// starting, and then has this service ask hyprsunset again (refresh).
+// The night light, hyprsunset's warmer screen: the switch by hand, and the
+// schedule that switches it by itself, from sunset to sunrise or at set hours
+// (shell.json's nightlight). nova-toggle-nightlight does the switching, as it
+// does for the keys and the menu, and then has this ask hyprsunset again.
 Item {
   id: nightlight
 
@@ -24,17 +23,16 @@ Item {
   readonly property int from: Util.minutesOf(settings.from, 22 * 60)
   readonly property int to: Util.minutesOf(settings.to, 7 * 60)
 
-  // hyprsunset's colour temperature in kelvin, or what a switch is setting
-  // it to; null while hyprsunset is not running or cannot say. Under 6000 K
-  // the screen counts as warmed, as nova-toggle-nightlight counts it.
+  // hyprsunset's colour temperature in kelvin, or what a switch is setting it
+  // to; null while it is not running. Under 6000 K the screen counts as
+  // warmed.
   property var kelvin: null
   readonly property bool enabled: kelvin != null && kelvin < 6000
 
   // The state asked for while a switch runs, "on" or "off": the last one.
   property string waiting: ""
 
-  // The switch by hand, the bar's and Settings'. It shows the night or the
-  // day (6500 K) at once, as nova-toggle-nightlight sets them.
+  // The switch by hand, the bar's and Settings': shown at once.
   function setNightlight(on) {
     bySchedule = false
     switchTo(on)
@@ -51,18 +49,15 @@ Item {
     if (!asking.running) asking.running = true
   }
 
-  // hyprsunset answers with the number among some words; a failed call
-  // means no hyprsunset to ask.
+  // The answer is a number among some words; a failure is no hyprsunset.
   Process {
     id: asking
     command: ["hyprctl", "hyprsunset", "temperature"]
     stdout: StdioCollector {
-      waitForEnd: true
       onStreamFinished: {
         var number = String(text == null ? "" : text).match(/\d+/)
         nightlight.kelvin = number ? Number(number[0]) : null
-        // Not as the last turn left it: switched by the keys or the menu,
-        // whose nova-toggle-nightlight asks for this look when it is done.
+        // Not as the last turn left it: switched by the keys or the menu.
         if (nightlight.kelvin != null && nightlight.made !== "" && nightlight.enabled !== nightlight.made.startsWith("on "))
           nightlight.bySchedule = false
       }
@@ -72,9 +67,7 @@ Item {
     }
   }
 
-  // When a switch ends: the one asked for meanwhile, or else a look at what
-  // hyprsunset now says. Kept as a property: tests/qml/nightlight-service-test.qml
-  // sees it run and end.
+  // One at a time, the last one asked for next. A property, for the tests.
   property Process switching: Process {
 
     function start(state) {
@@ -92,9 +85,8 @@ Item {
 
   // ------------------------------------------------------------ schedule
 
-  // Where the sun is reckoned for, { latitude, longitude, name }, from
-  // nova-nightlight-place: the weather's place, else the time zone's. Null
-  // while it is not known, or there is none (UTC).
+  // Where the sun is reckoned for, as nova-nightlight-place says it: the
+  // weather's place, else the time zone's city. Null for none (UTC).
   property var place: null
 
   // The schedule's last turn at <now>: { on, since }; null with no
@@ -111,10 +103,9 @@ Item {
     return place ? Schedule.sun(now, place.latitude, place.longitude) : null
   }
 
-  // Each turn is made once, and a switch by hand lasts until the next, as
-  // on a Mac. The last one made (Util.turnName) is kept in the runtime
-  // directory: a shell started again does not make it again, and a new
-  // session, whose night light starts off, does.
+  // Each turn is made once, and a switch by hand lasts until the next. The
+  // last one made (Util.turnName) is kept for the session: a shell started
+  // again does not make it again, and a new session, which starts off, does.
   property string made: ""
   // Whether the night light is as the last turn left it, with no switch by
   // hand since: the schedule switched off ends a night it turned on.
@@ -152,8 +143,7 @@ Item {
     switchTo(turn.on)
   }
 
-  // The schedule's next turn (ms), which a timer waits for: 0 with none,
-  // as with no schedule, or no sun to go by.
+  // The schedule's next turn (ms), which a timer waits for; 0 for none.
   property real nextTurn: 0
 
   function turnAfter(now) {
@@ -163,8 +153,7 @@ Item {
   }
 
   // When the timer looks again after <now> (ms), null for never: at the next
-  // turn; or, by the sun with none in the days looked at (a polar day or
-  // night), a day on, as the first sunrise after it comes in time.
+  // turn, or a day on through a polar day or night.
   function lookAgainAfter(now) {
     var next = turnAfter(now)
     if (next !== null) return next
@@ -199,9 +188,7 @@ Item {
     madeFile.setText("")
   }
 
-  // The place, looked up again whenever it may have moved: as the schedule
-  // turns to the sun, after a sleep, in a new time zone, and as Settings
-  // shows it.
+  // Looked up again whenever it may have moved.
   function locate() {
     if (schedule !== "sunset") return
     if (placing.running) placing.again = true
@@ -213,16 +200,8 @@ Item {
     property bool again: false
     command: ["nova-nightlight-place"]
     stdout: StdioCollector {
-      waitForEnd: true
       onStreamFinished: {
-        var found = null
-        try {
-          found = JSON.parse(String(text))
-        } catch (e) {
-          // No place: UTC, or no zone tables.
-        }
-        var known = !!found && typeof found.latitude === "number" && typeof found.longitude === "number"
-        if (!known) found = null
+        const found = Places.readPlace(text)
         if (JSON.stringify(found) !== JSON.stringify(nightlight.place)) nightlight.place = found
       }
     }
@@ -244,11 +223,7 @@ Item {
   onToChanged: Qt.callLater(follow)
   onPlaceChanged: follow()
 
-  // The timer waits for the next turn on the monotonic clock, which stands
-  // still through a sleep and does not follow a clock set or a new time
-  // zone: those are heard of (Wake), and the schedule is followed and the
-  // timer aimed again then, the place looked up again after a sleep or in a
-  // new zone.
+  // A timer stands still through a sleep and follows no clock set.
   Connections {
     target: Wake
     function onWoke() {

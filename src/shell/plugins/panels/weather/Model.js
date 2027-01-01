@@ -1,376 +1,153 @@
 .pragma library
-// The weather's rules, kept apart from its fetches (Forecast.qml) and its
-// panel (Panel.qml): the place nova-weather-location keeps, what the two
-// weather services answer, the units, and the glyphs.
-//
-// wttr.in finds the place from this computer's address when none is set,
-// and gives the weather now and the days ahead. Open-Meteo answers sooner,
-// for a place's coordinates, and knows night from day. Both answers are read
-// into one shape: the weather now as { tempC, tempF, feelsC, feelsF,
-// windKmh, windMph, humidity, code, meteo, night }, where code is the
-// service's own condition code and meteo says whose; a day ahead as
-// { date, highC, lowC, highF, lowF, glyph }.
+// The weather's rules, kept apart from the asking (Forecast.qml) and the
+// menu (BarWidget.qml): the place, what Open-Meteo answers, the units and the
+// glyphs.
 
-function trimmed(value) {
-  return String(value || "").trim()
-}
-
-// No reading at all: nothing, or an empty field.
-function missing(value) {
-  return value == null || value === ""
-}
-
-// --------------------------------------------------------------- the place
-
-// A place known by its name alone.
-function nameOnly(name) {
-  return { name, latitude: null, longitude: null }
-}
-
-// Two coordinates as numbers, { latitude, longitude }; null unless both
-// read as one.
-function pairOf(latitude, longitude) {
-  const point = { latitude: parseFloat(String(latitude)), longitude: parseFloat(String(longitude)) }
-  return isNaN(point.latitude) || isNaN(point.longitude) ? null : point
-}
-
-// weather.json, as nova-weather-location writes it: { name, latitude,
-// longitude }, the coordinates kept only as a pair. Missing or unreadable is
-// no place set, and the weather is for the address's town.
-function readPlace(text) {
-  const data = parsed(text)
-  if (!data || typeof data !== "object") return nameOnly("")
-  const place = nameOnly(typeof data.name === "string" ? trimmed(data.name) : "")
-  return Object.assign(place, pairOf(data.latitude, data.longitude))
-}
-
-// nova-weather-location's arguments to keep a place: its name and
-// coordinates, its name alone without them, and no name clears it.
-function keepArguments(name, latitude, longitude) {
-  if (!name) return ["--clear"]
-  return latitude !== null && longitude !== null ? ["--set", name, latitude + "," + longitude] : ["--set", name]
-}
-
-function hasCoordinates(place) {
-  return pairOf(place.latitude, place.longitude) !== null
-}
-
-// What wttr.in is asked for: the coordinates, else the name (a weather.json
-// written by hand may have only that), else nothing, for the address's town.
-function wttrQuery(place) {
-  const point = pairOf(place.latitude, place.longitude)
-  return point ? point.latitude + "," + point.longitude : encodeURIComponent(trimmed(place.name))
-}
-
-// Where Open-Meteo is asked about: the place set, else the area wttr.in
-// found, as { latitude, longitude }; null without a pair of numbers. The
-// area's are wttr.in's text: a 0 there is none.
-function meteoPoint(place, area) {
-  return pairOf(place.latitude, place.longitude) || (area ? pairOf(area.latitude || "", area.longitude || "") : null)
-}
-
-// The town wttr.in places the address in, from its "%l": "Town, Region"
-// gives the town. A place it has no name for it gives as "lat,lon", which
-// stays whole, as nova-weather-location keeps it. null for no answer.
-var COORDINATES = /^-?[0-9]+(\.[0-9]+)?,-?[0-9]+(\.[0-9]+)?$/
-
-function detectedTown(text) {
-  var line = String(text || "").trim()
-  if (line === "") return null
-  return COORDINATES.test(line) ? line : line.split(",")[0]
-}
-
-// Open-Meteo's places for a search, as the suggestions under the field:
-// { name, description, latitude, longitude }, the description being the
-// region and country. Those without a name or coordinates are left out.
-function suggestions(text) {
-  const answer = parsed(text)
-  const usable = result => !!result && !!result.name && result.latitude !== undefined && result.longitude !== undefined
-  return Array.from((answer && answer.results) || []).filter(usable).map(result => ({
-    name: String(result.name),
-    description: [result.admin1, result.country].filter(Boolean).join(", "),
-    latitude: result.latitude,
-    longitude: result.longitude
-  }))
-}
-
-// The place Enter sets: the suggestion picked, else the name typed without
-// coordinates; nothing typed sets no place.
-function chosenPlace(text, choices, index) {
-  const name = trimmed(text)
-  const list = choices || []
-  const picked = name ? list[Math.min(Math.max(parseInt(index, 10) || 0, 0), list.length - 1)] : null
-  return picked || nameOnly(name)
-}
-
-// ------------------------------------------------------------- the requests
-
-// How often both services are asked, in minutes: the setting's, at least
-// one, and 15 for none.
-function refreshMinutes(setting) {
-  return Math.max(1, parseInt(setting, 10) || 15)
-}
-
-// An answer as JSON; undefined for one that is not, as a fetch failed or
-// stopped partway gives.
 function parsed(text) {
   try {
     return JSON.parse(String(text || "").trim())
   } catch (unreadable) {
-    return undefined
+    return null
   }
 }
 
-var TOWN_URL = "https://wttr.in/?format=%l"
+// --------------------------------------------------------------- the place
 
-function wttrUrl(query) {
-  return "https://wttr.in/" + query + "?format=j1"
+// A map pin, where there is no place to show the weather of.
+var PIN = "\uf041"
+
+// nova-nightlight-place's answer: { name, latitude, longitude, country, set },
+// or null for no place.
+function readPlace(text) {
+  const place = parsed(text)
+  return place && typeof place.latitude === "number" && typeof place.longitude === "number" ? place : null
 }
 
-// "" for no point, which asks nothing.
-function meteoUrl(point) {
-  if (!point) return ""
+// Open-Meteo's places for a search: { name, region, latitude, longitude },
+// the region being what tells one Springfield from another.
+function suggestions(text) {
+  const answer = parsed(text)
+  return Array.from((answer && answer.results) || [])
+    .filter(one => one && one.name && typeof one.latitude === "number" && typeof one.longitude === "number")
+    .map(one => ({
+      name: String(one.name),
+      region: [one.admin1, one.country].filter(Boolean).join(", "),
+      latitude: one.latitude,
+      longitude: one.longitude
+    }))
+}
+
+// ------------------------------------------------------------- the requests
+
+function searchUrl(typed) {
+  return "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(typed) + "&count=5&language=en&format=json"
+}
+
+// To two decimals, about a kilometre: no more of where somebody is than the
+// weather needs. "" for no place, which asks nothing.
+function weatherUrl(place) {
+  if (!place) return ""
   return "https://api.open-meteo.com/v1/forecast"
-    + "?latitude=" + encodeURIComponent(String(point.latitude))
-    + "&longitude=" + encodeURIComponent(String(point.longitude))
+    + "?latitude=" + place.latitude.toFixed(2)
+    + "&longitude=" + place.longitude.toFixed(2)
     + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
     + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day"
     + "&forecast_days=4"
     + "&timezone=auto"
 }
 
-function searchUrl(query) {
-  return "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(query) + "&count=5&language=en&format=json"
-}
-
 // ------------------------------------------------------------- the weather
 
-// The area wttr.in placed its answer in, with its name, country and
-// coordinates; null for none.
-function areaOf(report) {
-  return report && report.nearest_area && report.nearest_area[0] ? report.nearest_area[0] : null
-}
-
-// wttr.in gives a name as a list of { value }: the first, or "".
-function named(list) {
-  return list && list[0] ? list[0].value : ""
-}
-
-// A reading as a whole number, as text; "" for none, or for one that is
-// not a number.
-function rounded(value) {
-  const number = parseFloat(String(value))
-  return isNaN(number) ? "" : String(Math.round(number))
-}
-
-function fahrenheit(celsius) {
-  const number = parseFloat(String(celsius))
-  return isNaN(number) ? "" : number * 9 / 5 + 32
-}
-
-// wttr.in's weather now, its readings as it gives them.
-function wttrNow(report) {
-  var now = report && report.current_condition && report.current_condition[0]
-  if (!now) return null
+// The weather now, in Celsius and km/h: { temperature, feels, wind, humidity,
+// code, night }; null for none.
+function now(answer) {
+  const current = answer && answer.current
+  if (!current || typeof current.temperature_2m !== "number") return null
   return {
-    tempC: now.temp_C,
-    tempF: now.temp_F,
-    feelsC: now.FeelsLikeC,
-    feelsF: now.FeelsLikeF,
-    windKmh: now.windspeedKmph,
-    windMph: now.windspeedMiles,
-    humidity: now.humidity,
-    code: now.weatherCode,
-    meteo: false,
-    night: false
+    temperature: current.temperature_2m,
+    feels: current.apparent_temperature,
+    wind: current.wind_speed_10m,
+    humidity: current.relative_humidity_2m,
+    code: current.weather_code,
+    night: current.is_day === 0
   }
 }
 
-// The time zone Open-Meteo answered in (timezone=auto: the point's own),
-// as tzdata names it ("Europe/Rome"); "" for none, and for GMT, its word
-// for a point it found none for.
-function meteoZone(report) {
-  const zone = report && typeof report.timezone === "string" ? report.timezone : ""
-  if (zone === "GMT" || !/^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+)*$/.test(zone)) return ""
-  return zone
+// The three days after <today>: { date, high, low, code, glyph }. Open-Meteo
+// gives them in columns, one for the dates and one for each reading.
+function daysAhead(answer, today) {
+  const daily = (answer && answer.daily) || {}
+  const column = (name, index) => (daily[name] || [])[index]
+  return Array.from(daily.time || [], (date, index) => ({
+    date: date,
+    high: column("temperature_2m_max", index),
+    low: column("temperature_2m_min", index),
+    code: column("weather_code", index),
+    glyph: glyph({ code: column("weather_code", index) })
+  })).filter(day => day.date > today).slice(0, 3)
 }
 
-// Open-Meteo's weather now, in Celsius and km/h, rounded and turned.
-function meteoNow(report) {
-  var now = report && report.current ? report.current : null
-  if (!now || now.temperature_2m === undefined || now.temperature_2m === null) return null
-  return {
-    tempC: rounded(now.temperature_2m),
-    tempF: rounded(fahrenheit(now.temperature_2m)),
-    feelsC: rounded(now.apparent_temperature),
-    feelsF: rounded(fahrenheit(now.apparent_temperature)),
-    windKmh: rounded(now.wind_speed_10m),
-    windMph: rounded(now.wind_speed_10m * 0.621371),
-    humidity: rounded(now.relative_humidity_2m),
-    code: now.weather_code,
-    meteo: true,
-    night: Number(now.is_day) === 0
-  }
-}
-
-// The weather now as the panel writes it: the temperature's number, then
-// the feel, the wind and the humidity with their units.
-function nowText(now, imperial) {
-  if (!now) return { temp: "", feels: "", wind: "", humidity: "" }
-  return {
-    temp: String(imperial ? now.tempF : now.tempC),
-    feels: withUnit(imperial ? now.feelsF : now.feelsC, imperial),
-    wind: imperial ? now.windMph + " mph" : now.windKmh + " km/h",
-    humidity: now.humidity + "%"
-  }
-}
-
-function withUnit(value, imperial) {
-  return missing(value) ? "" : degrees(value) + (imperial ? "F" : "C")
-}
-
-// A day's high or low, its unit left to the heading.
-function degrees(value) {
-  return missing(value) ? "" : value + "°"
-}
-
-// The bar's glyph for the weather now; `otherwise` when there is none.
-function nowGlyph(now, otherwise) {
-  if (!now || now.code === undefined || now.code === null) return otherwise || ""
-  return now.meteo ? meteoGlyph(now.code, now.night) : wttrGlyph(now.code, false)
-}
-
-// Whether a day is after today; both as "yyyy-MM-dd".
-function ahead(date, today) {
-  if (!date) return false
-  return String(date).slice(0, 10) > String(today || "")
-}
-
-// The next three days. Open-Meteo's when it has them, else wttr.in's.
-function forecastDays(wttr, meteo, today) {
-  var days = meteoDays(meteo, today)
-  return days.length > 0 ? days : wttrDays(wttr, today)
-}
-
-// The first three of <days> dated after today.
-function threeAhead(days, today) {
-  return Array.from(days).filter(day => ahead(day.date, today)).slice(0, 3)
-}
-
-// Open-Meteo gives its days in columns, the dates in one and each reading
-// in another, read here across.
-function meteoDays(report, today) {
-  const daily = (report && report.daily) || {}
-  const across = (date, index) => ({ date, index })
-  return threeAhead(Array.from(daily.time || [], across), today).map(({ date, index }) => {
-    const [high, low, code] = ["temperature_2m_max", "temperature_2m_min", "weather_code"].map(column => (daily[column] || [])[index])
-    return { date, highC: rounded(high), lowC: rounded(low), highF: rounded(fahrenheit(high)), lowF: rounded(fahrenheit(low)), glyph: code == null ? "" : meteoGlyph(code, false) }
-  })
-}
-
-// wttr.in's days, their readings as it gives them; a day's glyph is that of
-// its hour nearest noon.
-function wttrDays(report, today) {
-  return threeAhead((report && report.weather) || [], today).map(day => ({
-    date: day.date, highC: day.maxtempC, lowC: day.mintempC,
-    highF: day.maxtempF, lowF: day.mintempF, glyph: noonGlyph(day.hourly)
-  }))
-}
-
-function noonGlyph(hours) {
-  if (!hours || hours.length === 0) return ""
-  var noon = hours[0]
-  var nearest = 9999
-  for (var i = 0; i < hours.length; i++) {
-    var away = Math.abs(parseInt(String(hours[i].time || "0"), 10) - 1200)
-    if (away < nearest) {
-      nearest = away
-      noon = hours[i]
-    }
-  }
-  return wttrGlyph(noon.weatherCode, false)
-}
-
-// A day's name, at noon of its date, as `format` names it.
-function dayName(date, format) {
-  if (!date) return ""
-  var noon = new Date(date + "T12:00:00")
-  return isNaN(noon.getTime()) ? "" : format(noon)
+// A time zone as tzdata names it; "" for anything else, and for GMT, which is
+// Open-Meteo's word for none.
+function zone(name) {
+  const text = String(name || "").trim()
+  return text !== "GMT" && /^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+)*$/.test(text) ? text : ""
 }
 
 // --------------------------------------------------------------- the units
 
-// Fahrenheit and miles where the unit setting says imperial, else where the
-// country of the weather's place uses them, else where the locale does.
-function imperial(unit, locale, country) {
-  var chosen = trimmed(unit).toLowerCase()
-  if (chosen === "imperial") return true
-  if (chosen === "metric") return false
-  var byCountry = countryImperial(country)
-  return byCountry !== null ? byCountry : localeImperial(locale)
+// Fahrenheit and miles where the widget's unit says imperial, else where the
+// computer's time zone is in a country that uses them, else where the locale
+// is.
+var FAHRENHEIT = ["US", "LR", "MM", "BS", "BZ", "KY", "PW", "FM", "MH", "PR", "GU", "VI", "AS", "MP"]
+
+function imperial(unit, country, locale) {
+  if (unit === "imperial" || unit === "metric") return unit === "imperial"
+  return FAHRENHEIT.indexOf(country || String(locale || "").slice(3, 5)) >= 0
 }
 
-// Whether a country uses Fahrenheit, by its name as wttr.in gives it; null
-// for no country.
-var FAHRENHEIT_COUNTRIES = ["us", "usa", "united states", "united states of america", "liberia", "myanmar", "burma"]
-
-function countryImperial(name) {
-  const country = trimmed(name).replace(/[._-]+/g, " ").toLowerCase()
-  return country ? FAHRENHEIT_COUNTRIES.includes(country) : null
+function degrees(celsius, imperial) {
+  if (typeof celsius !== "number") return "–"
+  return Math.round(imperial ? celsius * 9 / 5 + 32 : celsius) + "°"
 }
 
-// The locales of the United States, Liberia and Myanmar: en_US, en_LR and
-// my, with or without a territory, a code set or a modifier after.
-function localeImperial(locale) {
-  return /^(en[_.-](US|LR)|my)($|[_.-])/.test(String(locale || ""))
+function wind(kmh, imperial) {
+  if (typeof kmh !== "number") return "–"
+  return imperial ? Math.round(kmh * 0.621371) + " mph" : Math.round(kmh) + " km/h"
+}
+
+function percent(value) {
+  return typeof value === "number" ? Math.round(value) + "%" : "–"
 }
 
 // -------------------------------------------------------------- the glyphs
 
-// A service's condition code as a number: none is 0.
-function codeOf(code) {
-  return parseInt(String(code || "0"), 10)
+// What the weather's codes (WMO 4677, as Open-Meteo sends them) look like, by
+// day and by night, and are called. Each holds from its code to the next.
+var KINDS = [
+  [0, "\ue30d", "\ue32b", "Clear"],
+  [1, "\ue302", "\ue32e", "Partly cloudy"],
+  [3, "\ue33d", "\ue33d", "Cloudy"],
+  [45, "\ue313", "\ue346", "Fog"],
+  [51, "\ue308", "\ue333", "Drizzle"],
+  [56, "\ue3ad", "\ue3ad", "Freezing drizzle"],
+  [61, "\ue318", "\ue318", "Rain"],
+  [66, "\ue3ad", "\ue3ad", "Freezing rain"],
+  [71, "\ue31a", "\ue31a", "Snow"],
+  [80, "\ue318", "\ue318", "Showers"],
+  [85, "\ue31a", "\ue31a", "Snow showers"],
+  [95, "\ue31d", "\ue31d", "Thunderstorm"]
+]
+
+function kindOf(code) {
+  const number = Number(code)
+  return KINDS.filter(kind => kind[0] <= number).pop() || KINDS[2]
 }
 
-// wttr.in's codes as glyphs, by day and by night; a code not listed is
-// drawn as cloud.
-var CLOUD = ""
-var WTTR_GLYPHS = {}
-;[
-  [[113], "", ""],                                                             // clear
-  [[116], "", ""],                                                             // partly cloudy
-  [[119, 122], CLOUD, CLOUD],                                                    // cloudy, overcast
-  [[143, 248, 260], "", ""],                                                   // mist, fog
-  [[176, 263, 353], "", ""],                                                   // a little rain
-  [[179, 227, 230, 323, 326, 368], "", ""],                                    // a little snow, blowing snow
-  [[182, 185, 281, 284, 311, 314, 317, 320, 350, 362, 365, 374, 377], "", ""], // sleet, freezing rain, ice
-  [[200, 386, 389, 392, 395], "", ""],                                         // thunder
-  [[266, 293, 296, 299, 302, 305, 308, 356, 359], "", ""],                     // rain
-  [[329, 332, 335, 338, 371], "", ""]                                          // snow
-].forEach(function(entry) {
-  entry[0].forEach(function(code) { WTTR_GLYPHS[code] = { day: entry[1], night: entry[2] } })
-})
-
-function wttrGlyph(code, night) {
-  var glyphs = WTTR_GLYPHS[codeOf(code)]
-  if (!glyphs) return CLOUD
-  return night ? glyphs.night : glyphs.day
+function glyph(weather) {
+  return weather ? kindOf(weather.code)[weather.night ? 2 : 1] : ""
 }
 
-// Open-Meteo's (WMO) codes, drawn as the wttr.in code nearest them; one not
-// listed as cloudy.
-var METEO_AS_WTTR = {
-  0: 113,
-  1: 116, 2: 116,
-  3: 119,
-  45: 143, 48: 143,
-  51: 266, 53: 266, 55: 266, 56: 266, 57: 266, 61: 266,
-  63: 308, 65: 308, 66: 308, 67: 308, 80: 308, 81: 308, 82: 308,
-  71: 338, 73: 338, 75: 338, 77: 338, 85: 338, 86: 338,
-  95: 389, 96: 389, 99: 389
-}
-
-function meteoGlyph(code, night) {
-  var wttr = METEO_AS_WTTR[codeOf(code)]
-  return wttrGlyph(wttr === undefined ? 119 : wttr, night)
+function word(weather) {
+  return weather ? kindOf(weather.code)[3] : ""
 }

@@ -3,10 +3,9 @@
 # nova:summary=Step the keyboard backlight up, down or round, or turn it off and back on
 # nova:args=[--no-osd] <up|down|cycle|off|restore|device>
 
-# The light's keys are the shell's (nova.keys, KeysModel.js), which asks this
-# for the device; up, down and cycle step it the same way from a terminal.
-# off and restore are the lock's and the wake's: off while the screen is
-# locked, and back as it was after, brightnessctl keeping the level.
+# The keys are the shell's (nova.keys), which asks this for the device; up,
+# down and cycle step it the same way from a terminal. off and restore are for
+# the screen off and on again, brightnessctl keeping the level in between.
 
 set -euo pipefail
 
@@ -21,14 +20,10 @@ if [[ ! $what =~ ^(up|down|cycle|off|restore|device)$ ]]; then
   exit 2
 fi
 
-# The keyboard's light: an LED named for it, as the kernel's laptop drivers
-# name theirs: tpacpi::kbd_backlight on a ThinkPad, dell::, asus::, platform::
-# on an IdeaPad, chromeos:: on a Framework, system76_acpi::, samsung-galaxybook::,
-# white: or rgb: on a TUXEDO (rgb: and System76's take a colour as well; the
-# level is their brightness all the same), and kbd_backlight alone on an LG
-# gram. The computer's own comes before a USB keyboard's (a Logitech G15's
-# g15::kbd_backlight), which is taken only where it is the one there is (an
-# ASUS ROG's keyboard is on USB inside). NOVA_LEDS_PATH is for the tests.
+# The LED named for the keyboard's light, whatever the kernel's driver puts
+# before the name (tpacpi::, asus::, chromeos::, white:). The computer's own
+# comes before a USB keyboard's, which is taken where it is the only one: some
+# laptops' keyboards are on USB inside. NOVA_LEDS_PATH is for the tests.
 light() {
   local led first=''
   for led in "${NOVA_LEDS_PATH:-/sys/class/leds}"/*kbd_backlight*; do
@@ -53,9 +48,8 @@ elif [[ $what == off ]]; then
 elif [[ $what == restore ]]; then
   brightnessctl -rd "$device" >/dev/null
 else
-  # A tenth of the range a step, one level at least: a light with 512 levels
-  # needs big steps, one with 3 takes them one at a time. Round goes up, and
-  # from the top to off.
+  # A tenth of the range a step, one level at least. Round goes up, and from
+  # the top to off.
   max=$(brightnessctl -d "$device" max)
   level=$(brightnessctl -d "$device" get)
   step=$((max / 10))
