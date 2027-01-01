@@ -61,11 +61,11 @@ function sourceIcon(node) {
   return glyphOf(node, [[/headset/, "󰋋", keys], [/bluetooth/, "󰂯", keys], [/webcam|camera/, "󰄀", keys]], "󰍬")
 }
 
-// The bar's and the menu's icon, by the volume; headphones for headphones; none
-// without an output.
+// The bar's and the menu's icon, by the volume; headphones for headphones, struck
+// through when muted or silent, as the speaker is; none without an output.
 function speakerIcon(sink, muted, volume) {
   if (!sink || !sink.audio) return ""
-  if (headphones(sink)) return "󰋋"
+  if (headphones(sink)) return muted || !(volume > 0) ? "󰟎" : "󰋋"
   if (muted) return ""
   if (volume >= 0.67) return ""
   if (volume >= 0.34) return ""
@@ -75,8 +75,9 @@ function speakerIcon(sink, muted, volume) {
 
 // ---------------------------------------------------------------- streams
 
+// What an application says, as one line.
 function plain(label) {
-  return String(label || "").trim()
+  return String(label || "").slice(0, 400).replace(/\s+/g, " ").trim()
 }
 
 // A name its makers write another way.

@@ -18,6 +18,12 @@ var ABLE = {
   playPause: ["canTogglePlaying", "canPlay", "canPause"]
 }
 
+// What a player says, as one line: a web page names its track as it likes,
+// line breaks and all, and at any length.
+function line(text) {
+  return String(text || "").slice(0, 400).replace(/\s+/g, " ").trim()
+}
+
 // Something to show for it: a track, or at least its name.
 function isNamed(player) {
   return any(player, NAME)
@@ -88,7 +94,7 @@ function trackOf(player) {
 
 // Its track's title, or its own name.
 function label(player) {
-  return player ? player.trackTitle || player.identity || player.desktopEntry || "" : ""
+  return player ? line(player.trackTitle) || line(player.identity) || line(player.desktopEntry) : ""
 }
 
 // The on-screen display's words for it, "Title - Artist" or the label, and
@@ -96,7 +102,8 @@ function label(player) {
 function osdMessage(player, done) {
   var name = label(player)
   if (!name) return done
-  return player.trackArtist ? name + " - " + player.trackArtist : name
+  const artist = line(player.trackArtist)
+  return artist ? name + " - " + artist : name
 }
 
 // What the display says an action did, the player playing or not before it.

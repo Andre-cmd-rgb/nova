@@ -9,9 +9,9 @@ import "menu"
 import "Model.js" as Model
 
 // The sound on the bar: the speaker's icon, by its volume. The wheel over it
-// sets the volume, and a right click mutes everything or unmutes it. A click
-// opens the menu: a switch for all of it, the output's volume and the outputs
-// to choose from, the microphone's with the level coming in, and each
+// is the volume keys, and a right click mutes everything or brings it back. A
+// click opens the menu: a switch for all of it, the output's volume and the
+// outputs to choose from, the microphone's with the level coming in, and each
 // application playing, at a volume of its own.
 Panel {
   id: sound
@@ -57,26 +57,37 @@ Panel {
     return Math.round(level * 100) + "%"
   }
 
-  // The switch is on while anything can be heard, or hear.
-  readonly property bool audible: (speaker.present && !speaker.muted) || (mic.present && !mic.muted)
+  // The switch is on while there is sound to hear; with no output, while the
+  // microphone hears.
+  readonly property bool audible: speaker.present ? !speaker.muted : mic.present && !mic.muted
   readonly property string glyph: Model.speakerIcon(sink, speaker.muted, speaker.volume)
 
+  // Off, it mutes the microphone too, and brings it back with the sound, but
+  // not one that was muted already: that one was muted for a reason.
   function toggleAll() {
-    const mute = audible
-    speaker.setMuted(mute)
-    mic.setMuted(mute)
+    if (audible) {
+      hushed = hushed || mic.present && !mic.muted
+      speaker.setMuted(true)
+      mic.setMuted(true)
+    } else {
+      speaker.setMuted(false)
+      if (hushed || !speaker.present) mic.setMuted(false)
+      hushed = false
+    }
   }
+
+  // The switch muted the microphone, and it has been muted since.
+  property bool hushed: false
+  readonly property bool micMuted: mic.muted
+  onMicMutedChanged: if (!micMuted) hushed = false
 
   // Touchpad scrolling of less than a notch, kept for the next event.
   property real wheelLeft: 0
 
   function wheeled(delta) {
-    if (!speaker.present) return
     const turn = Util.wheelSteps(wheelLeft, delta)
     wheelLeft = turn.remainder
-    if (turn.steps === 0) return
-    speaker.setVolume(speaker.volume + turn.steps * 0.05)
-    bar.shell?.summon("nova.osd", JSON.stringify({ icon: glyph, value: Math.round(speaker.volume * 100) }))
+    for (let i = 0; i < Math.abs(turn.steps); i++) service("nova.keys")?.stepVolume(turn.steps > 0 ? 5 : -5)
   }
 
   // -------------------------------------------------------------- the lists

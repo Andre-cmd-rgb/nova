@@ -272,7 +272,7 @@ PanelKeys {
     property int months
 
     anchors.verticalCenter: parent.verticalCenter
-    anchors.margins: -Style.space(4)
+    anchors.margins: -Style.space(9)
     iconText: months < 0 ? "󰅁" : "󰅂"
     tooltipText: months < 0 ? "Previous month" : "Next month"
     foreground: sheet.ink

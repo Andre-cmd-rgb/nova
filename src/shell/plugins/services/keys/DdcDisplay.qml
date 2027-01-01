@@ -35,17 +35,18 @@ QtObject {
   property bool busy: false
 
   // A monitor with no DDC/CI is left alone for a minute, as finding that out
-  // can take ten seconds; one that has answered, for a moment.
+  // can take ten seconds; one that has answered, for a moment. Times ahead of
+  // now are from before the clock was set back, and long ago.
   readonly property int quiet: found ? 2000 : 60000
 
   function press(key) {
     const now = Date.now()
-    if (level >= 0 && (busy || now - answered < 60000)) {
+    if (level >= 0 && (busy || Math.abs(now - answered) < 60000)) {
       set(Model.brightnessStep(level, key))
       shown(level)
       return Model.brightnessMore(level, key)
     }
-    if (failed > 0 && now - failed < quiet) {
+    if (failed > 0 && Math.abs(now - failed) < quiet) {
       unavailable()
       return false
     }
@@ -62,7 +63,7 @@ QtObject {
   }
 
   function read() {
-    if (busy || failed > 0 && Date.now() - failed < quiet) return
+    if (busy || failed > 0 && Math.abs(Date.now() - failed) < quiet) return
     begin([helper, monitor].concat(found ? [String(found.bus)] : []), takeReading)
   }
 

@@ -14,8 +14,8 @@ import "plugins/services/media" as Media
 // climbs out of the theme looked up. A cover at an https address is fetched
 // into a copy (by curl, faked here: tests/qml/stubs/curl), once an address,
 // and shown when it is a picture; Qt never loads the address, and one at an
-// http address is not fetched at all. Checked on the widget itself, with a
-// bar, a player and its service faked.
+// http address is not fetched at all. With the menu closed none is asked for.
+// Checked on the widget itself, with a bar, a player and its service faked.
 ShellRoot {
   id: test
 
@@ -53,6 +53,9 @@ ShellRoot {
       function serviceFor(id) { return id === "nova.media" ? media : null }
     }
     property bool tucked: false
+    property var popup: null
+    property var buttons: []
+    function claimPopup(key, open) { popup = open ? key : null }
     readonly property color textColour: "white"
     readonly property bool textFades: true
     readonly property string fontFamily: "sans-serif"
@@ -149,7 +152,10 @@ ShellRoot {
 
   function made(code) {
     check(code === 0 && cover() !== null, "a pipe and a picture where a player put them, and the card's cover")
+    art = "https://1.1.1.1/closed.png"
+    check(Object.keys(Pictures.asked).length === 0 && String(cover().source) === "", "no cover is asked for while the menu is closed")
     art = "file://" + pipe
+    widget.open()
     check(String(cover().source) === "", "a cover is not shown before its copy is made")
     when(() => answered(pipe), "the pipe is answered for", piped)
   }

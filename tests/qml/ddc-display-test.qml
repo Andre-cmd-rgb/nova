@@ -138,7 +138,10 @@ if [ "$1" = DP-5 ]; then echo "7 $(cat level) 50 0"; else echo "$last" >level; f
         check("says so", [unavailable, none.reachable, none.level], [1, false, -1])
         check("again at the next press, which stops a held key", [none.press("up"), unavailable], [false, 2])
         check("and is asked nothing more for now", [none.busy, read("calls").split("\n").length], [false, 2])
-        panel()
+        none.failed = Date.now() + 3600000
+        none.press("up")
+        check("but is again where the clock was set back since", none.busy, true)
+        waiter.when(() => !none.busy, "asked again", panel)
       })
     })
   }

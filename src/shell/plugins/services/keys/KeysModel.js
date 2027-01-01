@@ -17,9 +17,10 @@ function volumeMore(percent, delta) {
   return delta > 0 ? percent < 100 : percent > 0
 }
 
-// The OSD's icon: struck through when muted or silent.
-function volumeIcon(percent, muted) {
-  return muted || percent === 0 ? "volume-muted" : "volume-high"
+// The OSD's icon: struck through when muted, else its own speaker, which has
+// as many waves as the level it is given.
+function volumeIcon(muted) {
+  return muted ? "volume-muted" : ""
 }
 
 // An output of its own, as against a program's in front of one.
@@ -58,15 +59,16 @@ function continues(into, out) {
 // The outputs as `pactl -f json list sinks` prints them, each { name, label,
 // plugged, speakers, arrival }: whether something is in its jack (or it has
 // none), whether it is the computer's own speakers, and whether it is one the
-// sound goes to as it comes: a "display", a "headset", or "".
+// sound goes to as it comes: a "display", a "headset", or "". Null for no
+// answer, as while the sound server starts again.
 function outputs(text) {
   var list
   try {
     list = JSON.parse(text)
   } catch (e) {
-    return []
+    return null
   }
-  return (Array.isArray(list) ? list : []).map(function (sink) {
+  return !Array.isArray(list) ? null : list.map(function (sink) {
     var facts = sink.properties || {}
     var ports = sink.ports || []
     var port = ports.find(p => p.name === sink.active_port) || ports[0] || {}

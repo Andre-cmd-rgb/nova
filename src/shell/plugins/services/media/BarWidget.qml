@@ -20,10 +20,11 @@ Panel {
   readonly property var player: media ? media.activePlayer : null
   readonly property var listed: media ? media.listed : []
   readonly property bool playing: !!player && player.isPlaying
-  readonly property string title: player ? player.trackTitle || "" : ""
-  readonly property string artist: player ? player.trackArtist || "" : ""
-  // Shown for a track with a title or an artist.
-  readonly property bool shown: title !== "" || artist !== ""
+  readonly property string title: Media.line(player?.trackTitle)
+  readonly property string artist: Media.line(player?.trackArtist)
+  // Shown for a track with a title or an artist, and while its menu is open:
+  // a player that goes, or is between two tracks, does not take it along.
+  readonly property bool shown: title !== "" || artist !== "" || opened
   // The bar shows a tooltip only while its widget says the pointer is on it.
   readonly property bool pointedAt: visible && pointer.containsMouse
   // Its screen shows a window fullscreen, with the bar faded away under it. A
@@ -47,6 +48,32 @@ Panel {
   // picks; with no on-screen display, as the bar shows it.
   function act(action, onShown) {
     if (media) media.press(action, true, onShown ? Media.playerKey(player) : "")
+  }
+
+  // A mouse's notch skips a track. A touchpad sends a swipe as dozens of small
+  // turns, and skips one for all of it.
+  property real wheelLeft: 0
+
+  function wheeled(delta) {
+    const notch = Math.abs(delta) >= 120
+    swipe.restart()
+    if (!player || delta === 0 || swipe.spent && !notch) return
+    const turn = Util.wheelSteps(wheelLeft, delta)
+    wheelLeft = turn.remainder
+    if (turn.steps === 0) return
+    swipe.spent = !notch
+    act(turn.steps > 0 ? "previous" : "next")
+  }
+
+  // The fingers are off the touchpad once nothing has come for this long.
+  Timer {
+    id: swipe
+    property bool spent: false
+    interval: 200
+    onTriggered: {
+      spent = false
+      widget.wheelLeft = 0
+    }
   }
 
   visible: shown
@@ -111,7 +138,7 @@ Panel {
     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
     cursorShape: widget.player ? Qt.PointingHandCursor : Qt.ArrowCursor
 
-    onEntered: if (widget.bar) widget.bar.tip.ask(widget, widget.shown ? widget.title + (widget.artist ? " — " + widget.artist : "") : "")
+    onEntered: if (widget.bar) widget.bar.tip.ask(widget, [widget.title, widget.artist].filter(Boolean).join(" — "))
     onExited: if (widget.bar) widget.bar.tip.withdraw(widget)
     onClicked: function(mouse) {
       if (widget.bar) widget.bar.tip.withdraw(widget)
@@ -119,9 +146,7 @@ Panel {
       if (mouse.button === Qt.RightButton) widget.toggle()
       else widget.act(mouse.button === Qt.MiddleButton ? "next" : "playPause")
     }
-    onWheel: function(wheel) {
-      if (widget.player && wheel.angleDelta.y !== 0) widget.act(wheel.angleDelta.y > 0 ? "previous" : "next")
-    }
+    onWheel: wheel => widget.wheeled(wheel.angleDelta.y)
   }
 
   MenuCursor {
@@ -164,7 +189,7 @@ Panel {
           font.pixelSize: Style.font.body
         }
         CardLine {
-          text: widget.player?.trackAlbum || ""
+          text: Media.line(widget.player?.trackAlbum)
           color: Commons.Color.quieter(widget.ink, Commons.Color.popups.background, 0.71)
           font.pixelSize: Style.font.bodySmall
         }
@@ -221,7 +246,7 @@ Panel {
           place: "player " + index
           icon: widget.mark(modelData.isPlaying)
           text: Media.label(modelData) || "Media player"
-          note: modelData.trackTitle ? modelData.identity || "" : ""
+          note: Media.line(modelData.trackTitle) ? Media.line(modelData.identity) : ""
           chosen: !!widget.player && Media.playerKey(modelData) === Media.playerKey(widget.player)
           onClicked: widget.media?.choose(modelData)
         }
@@ -245,7 +270,8 @@ Panel {
   // The track's cover, or a note where it has none, shown from a copy of what
   // the player names (Commons/Pictures.qml), which may be a pipe, or an https
   // address (Spotify's). A player may write each cover to one file, so the
-  // copies go by track.
+  // copies go by track. Asked for only while the menu shows it: nobody fetches
+  // a cover a track for a menu that is closed.
   component Cover: BorderSurface {
     width: Style.space(64)
     height: width
@@ -258,7 +284,7 @@ Panel {
       anchors.fill: parent
       anchors.margins: Style.space(2)
       visible: status === Image.Ready
-      source: Pictures.safe(widget.player?.trackArtUrl, widget.player?.uniqueId,
+      source: !card.visible ? "" : Pictures.safe(widget.player?.trackArtUrl, widget.player?.uniqueId,
         { web: true, room: Math.max(width, height) * Screen.devicePixelRatio })
       sourceSize: Qt.size(width, height)
       fillMode: Image.PreserveAspectCrop

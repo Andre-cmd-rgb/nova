@@ -86,6 +86,10 @@ Panel {
     if (opened && light) light.read()
   }
 
+  // A monitor whose last change was lost is asked where it is, or the slider
+  // would wait for a key to ask it.
+  onLevelChanged: if (opened && level < 0 && light) Qt.callLater(() => light?.read())
+
   function setLevel(percent) {
     if (light) light.set(Math.max(1, Math.min(100, Math.round(percent))))
   }
@@ -102,7 +106,8 @@ Panel {
   function brightnessIpc(value) {
     const percent = parseInt(value, 10)
     if (isNaN(percent)) return "error: not a number: " + value
-    if (!light && keysService) light = keysService.light(keysService.target())
+    // The display focused now: the menu's was found when it was last open.
+    light = keysService ? keysService.light(keysService.target()) : null
     if (!light) return "error: this display's brightness cannot be set from here"
     setLevel(percent)
     return "ok"
@@ -123,7 +128,9 @@ Panel {
   readonly property int size: sizeAsked || Style.fontBaseSize
 
   function setSize(stop) {
-    sizeAsked = sizes[Math.max(0, Math.min(sizes.length - 1, stop))]
+    const asked = sizes[Math.max(0, Math.min(sizes.length - 1, stop))]
+    if (asked === size) return
+    sizeAsked = asked
     if (!sizer.running) sizer.exec(["nova-display-text-size", String(sizeAsked)])
     else sizer.again = true
     holdPointer()
@@ -132,6 +139,7 @@ Panel {
   Process {
     id: sizer
     property bool again: false
+    onExited: code => { if (code !== 0 && !again) display.sizeAsked = 0 }
     onRunningChanged: {
       if (running || !again) return
       again = false
@@ -149,7 +157,8 @@ Panel {
   readonly property int baseSize: Style.fontBaseSize
   onBaseSizeChanged: {
     holdPointer()
-    if (baseSize === sizeAsked) sizeAsked = 0
+    // One still on its way stands until it is there.
+    if (baseSize === sizeAsked || !sizer.running) sizeAsked = 0
   }
 
   Timer { id: pointerBack; interval: 300; onTriggered: cursor.still = false }

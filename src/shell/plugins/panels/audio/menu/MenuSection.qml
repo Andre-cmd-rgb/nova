@@ -33,7 +33,7 @@ Column {
 
     Text {
       id: far
-      anchors { right: parent.right; rightMargin: Style.space(6); verticalCenter: parent.verticalCenter }
+      anchors { right: parent.right; rightMargin: Style.space(6); baseline: name.baseline }
       width: Math.min(implicitWidth, parent.width * 0.6)
       elide: Text.ElideRight
       textFormat: Text.PlainText

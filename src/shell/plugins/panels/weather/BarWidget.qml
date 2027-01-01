@@ -48,8 +48,9 @@ Panel {
 
   property bool editing: false
   property var found: []
-  // The search <found> answers.
+  // The search <found> answers, and whether the last one got no answer.
   property string searched: ""
+  property bool unanswered: false
 
   function edit() {
     if (!opened) open()
@@ -64,6 +65,7 @@ Panel {
     editing = false
     found = []
     searched = ""
+    unanswered = false
     cursor.start("edit")
     card.listen()
   }
@@ -80,6 +82,7 @@ Panel {
       found = []
       searched = ""
     } else if (!finder.running && typed !== searched) {
+      unanswered = false
       finder.about = typed
       finder.command = ["curl", "-fsS", "--max-time", "5", Model.searchUrl(typed)]
       finder.running = true
@@ -89,8 +92,25 @@ Panel {
   function answer(text) {
     if (!editing) return
     found = Model.suggestions(text)
-    searched = Model.parsed(text) ? finder.about : ""
-    if (found.length > 0) cursor.point("found 0")
+    unanswered = !Model.parsed(text)
+    searched = unanswered ? "" : finder.about
+    // The rows come in under a pointer that rests there, which is no choice.
+    cursor.start("found 0")
+    cursor.shown = found.length > 0
+    cursor.still = true
+    settled.restart()
+  }
+
+  Timer { id: settled; interval: 300; onTriggered: cursor.still = false }
+
+  // Return in the field takes the town lit, once the towns are those of what
+  // is typed; before that it looks for them at once.
+  function entered() {
+    const typed = field.text.trim()
+    if (typed !== "" && typed !== searched) {
+      pause.stop()
+      search()
+    } else if (cursor.shown) pressed()
   }
 
   Process {
@@ -122,7 +142,8 @@ Panel {
     id: button
     anchors.fill: parent
     bar: weather.bar
-    glyph: weather.forecast?.glyph ?? ""
+    // With no weather it is there while the menu is, which hangs from it.
+    glyph: weather.forecast?.glyph || (weather.opened ? Model.PIN : "")
     slot: Style.bar.statusSlot
     onClicked: which => {
       if (which === Qt.MiddleButton) weather.forecast?.refresh()
@@ -332,7 +353,7 @@ Panel {
         case Qt.Key_Down: cursor.move(1); break
         case Qt.Key_Up: cursor.move(-1); break
         case Qt.Key_Return:
-        case Qt.Key_Enter: weather.pressed(); break
+        case Qt.Key_Enter: weather.entered(); break
         default: return
         }
         event.accepted = true
@@ -374,6 +395,7 @@ Panel {
     Said {
       visible: weather.editing
       text: weather.forecast?.offline ? "Towns are looked up at Open-Meteo, once the computer is online."
+        : weather.unanswered ? "Open-Meteo does not answer. Press Return to ask again."
         : weather.searched !== "" && weather.found.length === 0 ? "No town called “" + weather.searched + "” was found."
         : "What you type goes to Open-Meteo to find the town, and then the town's coordinates for its weather. Nothing else is sent."
     }

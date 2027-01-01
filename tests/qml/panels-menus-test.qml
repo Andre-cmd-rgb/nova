@@ -4,7 +4,7 @@
 // stub: bin/nova-battery-info record
 // stub: bin/nova-battery-limit nova-battery-limit
 // stub: bin/nova-power-profile power-modes
-// stub: bin/nova-display-text-size record
+// stub: bin/nova-display-text-size refusing
 // stub: bin/nova-hyprland-monitor-scaling record
 // stub: bin/nova-audio-sink-availability record
 // warns: HYPRLAND_INSTANCE_SIGNATURE is unset
@@ -25,8 +25,11 @@ import "plugins/services/media" as Media
 // The bar's quick menus with something to show: sound, battery, displays,
 // clock, weather and music, the real ones on a fake bar with made-up devices.
 // Each is opened and driven by its keys. Then, with text at its usual size
-// and at twice it, no words in it lie over others, leave the card or are cut
-// short without an ellipsis, and its picture goes to /tmp/nova-shots/panels.
+// and at twice it, in a dark theme and a light one, no words in it lie over
+// others, leave the card, are cut short without an ellipsis or stand off the
+// line of those beside them, and its picture goes to /tmp/nova-shots/panels.
+// So do the menus with nothing there: no sound card, one display with no light
+// to set, no weather, no place.
 ShellRoot {
   id: test
 
@@ -115,13 +118,16 @@ ShellRoot {
     id: lamp
     property bool reachable: true
     property int level: 60
-    function read() {}
+    property int reads: 0
+    function read() { reads++ }
     function set(percent) { level = percent }
   }
 
   property QtObject keysService: QtObject {
     readonly property var volumeSink: null
     property var steps: []
+    property var turns: []
+    function stepVolume(delta) { turns = turns.concat([delta]) }
     function light(name) { return name === "eDP-1" ? lamp : null }
     function target() { return "eDP-1" }
     function stepBrightness(key) { steps = steps.concat([key]) }
@@ -142,7 +148,7 @@ ShellRoot {
   }
 
   property QtObject weatherService: QtObject {
-    readonly property var report: ({
+    property var report: ({
       current: { temperature_2m: -11.6, apparent_temperature: -19.4, relative_humidity_2m: 100, wind_speed_10m: 114, weather_code: 56, is_day: 0 },
       daily: { time: ["2026-11-14", "2026-11-16", "2026-11-17", "2026-11-18"], temperature_2m_max: [1, -10.5, 9, 24], temperature_2m_min: [1, -16, 4, 14.5], weather_code: [0, 3, 95, 0] } })
     property var place: ({ name: "Llanfairpwllgwyngyllgogerychwyrndrobwll", latitude: 53.2, longitude: -4.2, country: "GB", set: true })
@@ -206,16 +212,38 @@ ShellRoot {
   readonly property var menus: [
     { name: "sound", made: audio, ready: panel => panel.outputs.length === 2, drive: driveSound },
     { name: "battery", made: power, ready: panel => panel.modes.length === 3 && panel.limit !== null, drive: driveBattery,
-      before: panel => { panel.facts = { time: "3 h 52 min", rate: "8.4 W", size: "46.2 of 50.1 Wh", cycles: "212" } } },
+      before: panel => { panel.facts = { state: "discharging", time: "3h 52m", rate: "8.4W", size: "46.2Wh", cycles: "212" } } },
     { name: "displays", made: monitor, ready: panel => panel.scales.length > 1, drive: driveDisplays, before: panel => panel.take(displays) },
     { name: "clock", made: clock, drive: driveClock, large: driveLargeClock },
     { name: "weather", made: weather, drive: driveWeather },
     { name: "weather-place", made: weather, before: panel => {
       panel.edit()
-      panel.found = [{ name: "Springfield", region: "Illinois, United States", latitude: 39.8, longitude: -89.6 },
-        { name: "Springfield", region: "Massachusetts, United States", latitude: 42.1, longitude: -72.6 }]
+      panel.answer(springfields)
     }, drive: drivePlace },
-    { name: "music", made: media, drive: driveMusic }
+    { name: "music", made: media, drive: driveMusic },
+    { name: "sound-none", made: audio, ready: panel => panel.streams.length === 0, before: panel => { panel.nodes = []; panel.sink = null; panel.source = null }, drive: driveSilence },
+    { name: "displays-one", made: monitor, ready: panel => panel.scales.length > 1, before: panel => {
+      panel.take(JSON.stringify([{ name: "HDMI-A-1", model: "DELL U2723QE", focused: true, width: 3840, height: 2160, scale: 1 }]))
+    }, drive: driveOneDisplay },
+    { name: "weather-offline", made: weather, before: () => forecastGone(true), after: () => forecastGone(false), drive: driveNoWeather }
+  ]
+
+  function forecastGone(gone) {
+    weatherService.offline = gone
+    weatherService.now = gone ? null : Forecasts.now(weatherService.report)
+    weatherService.days = gone ? [] : Forecasts.daysAhead(weatherService.report, "2026-11-14")
+    weatherService.glyph = gone ? "" : Forecasts.glyph(weatherService.now)
+  }
+
+  readonly property string palette: Quickshell.env("TEST_PLUGINS") + "/../../themes/catppuccin-latte/colors.toml"
+  FileView { id: light; path: test.palette; blockLoading: true }
+
+  // How the menus are looked at, one round after another.
+  readonly property var rounds: [
+    { name: "", file: "", size: "12" },
+    { name: " at 200%", file: "-200", size: "24" },
+    { name: " in a light theme", file: "-light", size: "12", light: true },
+    { name: " at 200% in a light theme", file: "-light-200", size: "24", light: true }
   ]
 
   // <host>'s PanelSurface, which a panel keeps among its data, and its card.
@@ -248,8 +276,19 @@ ShellRoot {
     check("sound: the switch at the top mutes everything", [speakers.audio.muted, microphone.audio.muted], [true, true])
     keys.activated(Qt.Key_Return)
     check("sound: and brings it all back", [speakers.audio.muted, microphone.audio.muted], [false, false])
+    microphone.audio.muted = true
+    keys.activated(Qt.Key_Return)
+    keys.activated(Qt.Key_Return)
+    check("sound: but not a microphone that was muted before", [speakers.audio.muted, microphone.audio.muted], [false, true])
+    microphone.audio.muted = false
+    speakers.audio.muted = true
+    check("sound: the switch is off once the output is muted, whatever the microphone", panel.audible, false)
+    keys.activated(Qt.Key_Return)
+    check("sound: and one press brings the sound back, the microphone as it was", [speakers.audio.muted, microphone.audio.muted], [false, false])
     panel.wheeled(120)
-    check("sound: the wheel on the bar turns it up, and the screen says so", [Math.round(speakers.audio.volume * 100), JSON.parse(bar.summoned[0]).value], [55, 55])
+    panel.wheeled(-60)
+    panel.wheeled(-60)
+    check("sound: the wheel on the bar is the volume keys", keysService.turns, [5, -5])
   }
 
   function driveBattery(panel, keys) {
@@ -268,9 +307,20 @@ ShellRoot {
   }
 
   function driveDisplays(panel, keys) {
+    const grid = under(cardIn(surfaceOf(panel)), item => item.across > 1)
+    const last = Array.from(grid.children).filter(button => button.lit !== undefined).pop()
+    check("displays: the scales fill their row", last.x + last.width, grid.width)
     keys.stepped(0, 0)
     keys.stepped(-1, 0)
     check("displays: left turns the brightness down", lamp.level, 55)
+    panel.light = { level: 20, reachable: true, set: () => check("displays: a level from a terminal is the focused display's", false, true) }
+    panel.brightnessIpc("55")
+    check("displays: a level from a terminal is the focused display's", [panel.light === lamp, lamp.level], [true, 55])
+    const size = text => Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": text })
+    panel.setSize(3)
+    size("16")
+    check("displays: the size of text is the one Settings chose since", panel.size, 16)
+    size("12")
     keys.stepped(0, 1)
     keys.stepped(0, 1)
     keys.stepped(1, 0)
@@ -283,7 +333,13 @@ ShellRoot {
       keys.stepped(0, 1)
       waiter.when(() => { keys.activated(Qt.Key_Return); return calls("hyprctl eval").length > 0 }, "displays: Return turns the other one off", () => {
         check("displays: Return turns the other one off", calls("hyprctl eval")[0].includes('"DP-3", false'), true)
-        shoot()
+        const reads = lamp.reads
+        lamp.level = -1
+        waiter.when(() => lamp.reads > reads, "displays: a monitor that lost a change is asked where it is", () => {
+          check("displays: a monitor that lost a change is asked where it is", true, true)
+          lamp.level = 55
+          refuse.running = true
+        })
       })
     })
     return true
@@ -296,6 +352,20 @@ ShellRoot {
     check("clock: the arrows move a day and a week", (keys.dayStart(keys.chosen) - keys.dayStart(today)) / 86400000 > 7.9, true)
     keys.struck("t")
     check("clock: t comes back to today", keys.chosen, today)
+  }
+
+  // No room on the disk, say: nova-display-text-size fails.
+  Process {
+    id: refuse
+    command: ["sh", "-c", 'echo 1 >"$HOME/refusals"']
+    onExited: {
+      panel.setSize(6)
+      check("displays: a size asked for shows at once", panel.size, 20)
+      waiter.when(() => panel.size === 12, "displays: and one that could not be set does not stay", () => {
+        check("displays: and one that could not be set does not stay", true, true)
+        shoot()
+      })
+    }
   }
 
   // Taller than the screen, at twice the text: the month's last day, under the
@@ -332,11 +402,39 @@ ShellRoot {
     check("weather: and leaving it keeps the one there is", [panel.editing, weatherService.chosen], [false, undefined])
   }
 
+  readonly property string springfields: JSON.stringify({ results: [
+    { name: "Springfield", admin1: "Illinois", country: "United States", latitude: 39.8, longitude: -89.6 },
+    { name: "Springfield", admin1: "Massachusetts", country: "United States", latitude: 42.1, longitude: -72.6 }] })
+
+  // Each search's answer is given by hand; curl's own is none.
   function drivePlace(panel) {
-    panel.pressed()
-    check("weather: Return in the field takes the first town found", [weatherService.chosen.latitude, panel.editing], [39.8, false])
-    panel.edit()
-    panel.found = [{ name: "Springfield", region: "Illinois, United States", latitude: 39.8, longitude: -89.6 }]
+    const field = under(cardIn(surfaceOf(panel)), item => item.placeholderText === "Your town")
+    const kept = () => [weatherService.chosen, panel.editing]
+    field.text = "Rome"
+    panel.entered()
+    check("weather: Return before a town is found keeps the place there is", kept(), [undefined, true])
+    waiter.when(() => panel.unanswered, "weather: a search with no answer says so", () => {
+      check("weather: a search with no answer says so", under(cardIn(surfaceOf(panel)), item => item.visible && /does not answer/.test(item.text)) !== null, true)
+      panel.entered()
+      check("weather: and Return asks again", kept(), [undefined, true])
+      waiter.when(() => panel.unanswered, "weather: asked again", () => {
+        panel.answer(springfields)
+        panel.searched = "Spring"
+        panel.entered()
+        check("weather: nor does Return take a town found for other words", kept(), [undefined, true])
+        waiter.when(() => panel.unanswered, "weather: the towns of the new words are asked for", () => {
+          field.text = "Springfield"
+          panel.answer(springfields)
+          panel.searched = "Springfield"
+          panel.entered()
+          check("weather: Return in the field takes the first town found", [weatherService.chosen.latitude, panel.editing], [39.8, false])
+          panel.edit()
+          panel.answer(springfields)
+          shoot()
+        })
+      })
+    })
+    return true
   }
 
   function driveMusic(panel, keys) {
@@ -344,11 +442,36 @@ ShellRoot {
     keys.activated(Qt.Key_Space)
     keys.stepped(1, 0)
     check("music: Space pauses, and right skips", mediaService.pressed, ["playPause", "next"])
+    mediaService.pressed = []
+    panel.wheeled(-120)
+    panel.wheeled(-120)
+    check("music: a notch of the wheel over the title skips a track", mediaService.pressed, ["next", "next"])
+    mediaService.pressed = []
+    for (let i = 0; i < 40; i++) panel.wheeled(30)
+    check("music: and a touchpad's whole swipe skips one", mediaService.pressed, ["previous"])
     keys.stepped(0, 1)
     keys.stepped(0, 1)
     keys.activated(Qt.Key_Return)
     check("music: Return on another player takes it", mediaService.activePlayer.identity, "Mozilla Firefox")
+    mediaService.activePlayer = null
+    check("music: the menu stays where it is as the player goes", [panel.visible, panel.implicitWidth > 0], [true, true])
     mediaService.activePlayer = mediaService.first
+  }
+
+  function driveSilence(panel, keys) {
+    for (let i = 0; i < 3; i++) keys.stepped(0, 1)
+    keys.stepped(1, 0)
+    keys.activated(Qt.Key_Return)
+    keys.struck("m")
+    check("sound: with no sound card the keys have nothing to do", [panel.here().kind, panel.audible], ["", false])
+  }
+
+  function driveOneDisplay(panel, keys) {
+    check("displays: one alone has no switch, and no brightness where there is no light", [panel.dimmable, panel.outputs.length], [false, 1])
+  }
+
+  function driveNoWeather(panel, keys) {
+    check("weather: with none, it is on the bar while its menu is open", panel.visible, true)
   }
 
   // ------------------------------------------------------------- the looks
@@ -367,7 +490,7 @@ ShellRoot {
     const at = text.mapToItem(card, 0, 0)
     const wide = Math.min(text.contentWidth, text.width), high = text.contentHeight
     const left = text.horizontalAlignment === Text.AlignRight ? text.width - wide : text.horizontalAlignment === Text.AlignHCenter ? (text.width - wide) / 2 : 0
-    return { x: at.x + left, y: at.y + (text.height - high) / 2, width: wide, height: high, text: text }
+    return { x: at.x + left, y: at.y + (text.height - high) / 2, width: wide, height: high, text: text, foot: at.y + text.baselineOffset }
   }
 
   function looksRight(name, card) {
@@ -381,15 +504,18 @@ ShellRoot {
     }
     for (let i = 0; i < inks.length; i++) for (let j = i + 1; j < inks.length; j++) {
       const a = inks[i], b = inks[j]
-      if (a.x + a.width > b.x + 1 && b.x + b.width > a.x + 1 && a.y + a.height > b.y + 2 && b.y + b.height > a.y + 2) wrong.push(said(a) + " lies over " + said(b))
+      const level = a.y + a.height > b.y + 2 && b.y + b.height > a.y + 2
+      if (level && a.x + a.width > b.x + 1 && b.x + b.width > a.x + 1) wrong.push(said(a) + " lies over " + said(b))
+      const words = [a, b].every(ink => /[A-Za-z0-9]/.test(ink.text.text)) && a.text.font.pixelSize === b.text.font.pixelSize
+      if (level && words && Math.abs(a.foot - b.foot) > 0.5) wrong.push(said(a) + " does not stand on one line with " + said(b))
     }
-    check(name + ": " + inks.length + " texts, none cut, lost or over another", wrong, [])
+    check(name + ": " + inks.length + " texts, none cut, lost, over another or off its line", wrong, [])
   }
 
   // ------------------------------------------------------------- one by one
 
   property int at: -1
-  property int size: 12
+  property int round: 0
   property var panel: null
   property var drive: null
   // Goes on to the picture once the keys' checks are done.
@@ -400,19 +526,21 @@ ShellRoot {
       panel.close()
       panel.destroy()
       panel = null
+      if (menus[at].after) menus[at].after()
     }
     if (++at === menus.length) {
-      if (size === 24) {
+      if (++round === rounds.length) {
         console.log("DONE")
         Qt.quit()
         return
       }
       at = 0
-      size = 24
-      Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": "24" })
+      if (rounds[round].light) Commons.Color.loadColors(light.text())
+      Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": rounds[round].size })
     }
     const menu = menus[at]
-    const name = menu.name + (size === 24 ? " at 200%" : "")
+    const look = rounds[round]
+    const name = menu.name + look.name
     panel = menu.made.createObject(stage)
     panel.open()
     if (menu.before) menu.before(panel)
@@ -428,11 +556,11 @@ ShellRoot {
       shoot = () => waiter.stays(() => surface.open, name + " stays open", () => {
         looksRight(name, card)
         card.grabToImage(grabbed => {
-          check(name + ": its picture", grabbed.saveToFile(shots + "/" + menu.name + (size === 24 ? "-200" : "") + ".png"), true)
+          check(name + ": its picture", grabbed.saveToFile(shots + "/" + menu.name + look.file + ".png"), true)
           Qt.callLater(next)
         })
       })
-      const drive = size === 24 ? menu.large : menu.drive
+      const drive = round === 0 ? menu.drive : round === 1 ? menu.large : null
       if (!drive || !drive(panel, surface.keys)) shoot()
     })
   }

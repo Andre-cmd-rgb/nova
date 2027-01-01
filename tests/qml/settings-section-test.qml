@@ -18,7 +18,7 @@ import "plugins/settings"
 // moves (an app's icon that loads late), and of two controls that stand in
 // for each other the one shown stands at the right. A control too
 // wide for a narrow row goes under its words, and a slider's knob is ringed
-// in the group's fill.
+// in the group's fill; a touchpad's swipe over it counts as a wheel's does.
 ShellRoot {
   id: test
 
@@ -180,6 +180,10 @@ ShellRoot {
     check(!emptied.framed && none.visible && group(emptied).edge.left === 0, "emptied, its words stand bare")
     check(Qt.colorEqual(slider._paper, rowsOf(sliding).groupPaper) && !Qt.colorEqual(slider._paper, Commons.Color.background),
       "a slider's knob is ringed in the group's fill")
+    for (let i = 0; i < 12; i++) slider._turn(10)
+    const swiped = slider.knobAt
+    slider._turn(0)
+    check(Math.abs(swiped - 0.55) < 0.001 && slider.knobAt === swiped, "a swipe as long as one wheel notch moves a slider one step")
     check(scales.mapToItem(scale, 0, 0).y >= textIn(scale, "Looks like 2400 × 1500").mapToItem(scale, 0, 0).y
       + textIn(scale, "Looks like 2400 × 1500").height && textIn(scale, "Looks like 2400 × 1500").lineCount === 1,
       "a control too wide for a narrow row goes under its words, kept on one line")
