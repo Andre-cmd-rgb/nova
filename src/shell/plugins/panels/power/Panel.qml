@@ -48,10 +48,9 @@ Panel {
 
   // ------------------------------------------- the figures, modes and limit
 
-  // What nova-battery-info printed last, by field: its time left is from
-  // Nova's own record of this battery, where UPower's jumps about.
+  // What nova-battery-info printed last, by field.
   property var facts: ({})
-  readonly property var figures: Model.figures(facts, flow, onBattery ? device?.timeToEmpty : device?.timeToFull)
+  readonly property var figures: Model.figures(facts, flow)
   readonly property var modes: present ? Commons.PowerModes.names : []
   property var limit: null
 
@@ -74,7 +73,7 @@ Panel {
 
   // Read again as UPower says something moved, a moment later, once it has
   // landed.
-  readonly property string news: device ? [onBattery, device.state, device.percentage, device.changeRate, device.timeToEmpty, device.timeToFull].join() : ""
+  readonly property string news: device ? [onBattery, device.state, level, device.changeRate].join() : ""
   onNewsChanged: if (opened) settle.restart()
 
   Timer {
