@@ -44,6 +44,9 @@ Ui.Panel {
   readonly property var radio: ({
     there: reachable,
     blocked: switches.some(one => one.hard),
+    // An adapter plugged in where there was none at the login: Quickshell
+    // looks for BlueZ once, as it starts.
+    missed: !adapter && switches.length > 0 && !switches.some(one => one.soft || one.hard) && BluetoothPower.turning === "",
     on: BluetoothPower.asked === null ? live : BluetoothPower.asked,
     turning: BluetoothPower.turning,
     connected: rows.filter(row => row.connected).length
@@ -51,7 +54,7 @@ Ui.Panel {
 
   Component.onCompleted: Rfkill.hold()
 
-  readonly property bool switchable: reachable && !radio.blocked
+  readonly property bool switchable: reachable && !radio.blocked && !radio.missed
 
   function toggleBluetooth() {
     if (switchable) BluetoothPower.toggle()

@@ -27,7 +27,7 @@ jobs:
       image: ghcr.io/andre-cmd-rgb/nova-ci:latest
       options: --init --privileged --pid=host -v /dev:/dev -v /run/udev:/run/udev:ro
       credentials: { username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
-    timeout-minutes: 20  # a slow runner takes twelve with the profile
+    timeout-minutes: 25  # a slow runner takes twelve with the profile, and five for what moves
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/ready
@@ -36,6 +36,9 @@ jobs:
       - name: Measure
         env: { GITHUB_TOKEN: '${{ github.token }}' }
         run: ci/perf/measure /tmp/perf ${{ github.ref == 'refs/heads/n2/all/x-speed' && 120 || 300 }}
+      - name: What moves, and for how long
+        if: "!cancelled()"
+        run: ci/perf/motion /tmp/perf
       - name: Which lines of the shell take the time
         if: always() && github.ref == 'refs/heads/n2/all/x-speed'
         run: ci/perf/profile /tmp/perf

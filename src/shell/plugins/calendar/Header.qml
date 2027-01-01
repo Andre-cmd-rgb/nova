@@ -131,6 +131,7 @@ Item {
 
   ButtonGroup {
     id: pages
+    name: "View"
     x: (header.narrow ? header.width - header.pad : right.x - header.gap) - width
     y: (header.narrow ? header.line : 0) + (header.line - height) / 2
     options: header.tiny ? [{ value: "day", label: "D" }, { value: "week", label: "W" }, { value: "month", label: "M" }]

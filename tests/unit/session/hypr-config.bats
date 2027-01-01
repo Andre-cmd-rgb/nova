@@ -271,6 +271,7 @@ look() {
     local keys, active = {}, nil
     hl.bind = function(combo, action) keys[combo] = action end
     hl.get_active_window = function() return active end
+    hl.get_layers = function() return {} end
     require("default.hypr.keys.clipboard")
     for _, window in ipairs({ false, { tags = { "browser" } }, { tags = { "terminal*" } }, { tags = { "terminal" } } }) do
       active = window or nil
@@ -281,6 +282,29 @@ look() {
   plain=$'key CTRL+C down\nafter 50 oneshot\nkey CTRL+C up\nkey CTRL+V down\nafter 50 oneshot\nkey CTRL+V up\nkey CTRL+X down\nafter 50 oneshot\nkey CTRL+X up'
   terminal=$'key CTRL SHIFT+C down\nafter 50 oneshot\nkey CTRL SHIFT+C up\nkey CTRL SHIFT+V down\nafter 50 oneshot\nkey CTRL SHIFT+V up\nkey CTRL+X down\nafter 50 oneshot\nkey CTRL+X up'
   [ "$output" = "$plain"$'\n'"$plain"$'\n'"$terminal"$'\n'"$terminal"$'\nnova-shell shell toggle nova.clipboard' ]
+}
+
+@test "SUPER + V in the shell's menu or panel over a terminal is a field's Ctrl + V, which has no Shift" {
+  run hypr '
+    hl.dsp.send_key_state = function(k) return k.state == "down" and k.mods .. "+" .. k.key end
+    hl.dispatch = function(what) if what then print(what) end end
+    hl.timer = function(f) f() end
+    local keys, layers = {}, {}
+    hl.bind = function(combo, action) keys[combo] = action end
+    hl.get_active_window = function() return { tags = { "terminal*" } } end
+    hl.get_layers = function() return layers end
+    require("default.hypr.keys.clipboard")
+    local function over(namespace, takes, mapped)
+      layers = { { namespace = "nova-bar", keyboard_interactivity = 0, mapped = true }, { namespace = namespace, keyboard_interactivity = takes, mapped = mapped } }
+      keys["SUPER + V"]()
+    end
+    over("nova-menu", 1, true)
+    over("nova-keyboard-panel", 2, true)
+    over("nova-menu", 1, false)
+    over("nova-keyboard-panel", 0, true)
+    over("dock", 2, true)'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'CTRL+V\nCTRL+V\nCTRL SHIFT+V\nCTRL SHIFT+V\nCTRL SHIFT+V' ] || { echo "$output"; false; }
 }
 
 @test "SUPER + O: the window pops out whole on any display, out of full screen too, and goes back" {
@@ -588,13 +612,32 @@ below 54' ] || { echo "$output"; false; }
   [ "$output" = 'below 38' ] || { echo "$output"; false; }
 }
 
-@test "every key that opens something to type in keeps what is typed next for it" {
+@test "where the key opened nothing, the shell has the keys go on to the window at once" {
+  run typing '
+    press("SUPER + CTRL + code:18")
+    type_key(54)
+    nova.drop_keys()
+    type_key(38)
+    nova.drop_keys()' desktop
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = 'submap nova:typing
+nova:panel-right-9
+submap reset
+below 38' ] || { echo "$output"; false; }
+}
+
+@test "every key that opens something to type in, or a panel, keeps what is typed next for it" {
   run typing '
     for keys, layer in pairs({
       ["SUPER + SPACE"] = "nova-menu", ["SUPER + SHIFT + code:201"] = "nova-menu", ["SUPER + ALT + SPACE"] = "nova-menu",
-      ["SUPER + ESCAPE"] = "nova-menu", ["SUPER + CTRL + O"] = "nova-menu", ["SUPER + K"] = "nova-menu", ["SUPER + CTRL + C"] = "nova-menu",
+      ["SUPER + ESCAPE"] = "nova-menu", ["CTRL + ALT + DELETE"] = "nova-menu", ["SUPER + CTRL + O"] = "nova-menu", ["SUPER + K"] = "nova-menu", ["SUPER + CTRL + C"] = "nova-menu",
       ["SUPER + CTRL + E"] = "nova-emojis", ["SUPER + CTRL + V"] = "nova-clipboard",
       ["SUPER + CTRL + SPACE"] = "nova-image-picker", ["SUPER + SHIFT + CTRL + SPACE"] = "nova-image-picker",
+      ["XF86Favorites"] = "nova-menu", ["XF86NotificationCenter"] = "nova-keyboard-panel", ["XF86Display"] = "nova-keyboard-panel",
+      ["SUPER + B"] = "nova-keyboard-panel", ["SUPER + SHIFT + ALT + comma"] = "nova-keyboard-panel",
+      ["SUPER + CTRL + A"] = "nova-keyboard-panel", ["SUPER + CTRL + B"] = "nova-keyboard-panel", ["SUPER + CTRL + W"] = "nova-keyboard-panel",
+      ["SUPER + CTRL + P"] = "nova-keyboard-panel", ["SUPER + CTRL + D"] = "nova-keyboard-panel", ["SUPER + CTRL + ALT + D"] = "nova-keyboard-panel",
+      ["SUPER + CTRL + ALT + W"] = "nova-keyboard-panel", ["SUPER + CTRL + code:10"] = "nova-keyboard-panel", ["SUPER + CTRL + code:18"] = "nova-keyboard-panel",
     }) do
       local sent, say = 0, print
       print = function(line) if line:match("^down") then sent = sent + 1 end end
@@ -603,6 +646,26 @@ below 54' ] || { echo "$output"; false; }
       if sent ~= 1 then print(keys) end
     end
     print("done")' desktop clipboard capture
+  [ "$output" = done ] || { echo "$output"; false; }
+}
+
+@test "no key of the shell's menus and panels is without that, a new one neither" {
+  run typing '
+    local say, found = print, 0
+    for keys in pairs(bound) do
+      local said = ""
+      print = function(line) said = said .. line .. "\n" end
+      pcall(press, keys)
+      if late then late() late = nil end
+      print = say
+      for _, opens in ipairs({ "nova:menu%-", "nova:panel%-", "nova:bar%-keys", "nova:notification%-history" }) do
+        if said:match(opens) then
+          found = found + 1
+          if not said:match("^submap nova:typing\n") then print(keys .. " has no field (nova.bind, data/hypr/lib.lua)") end
+        end
+      end
+    end
+    print(found > 25 and "done" or "only " .. found)' desktop
   [ "$output" = done ] || { echo "$output"; false; }
 }
 
@@ -700,13 +763,33 @@ window_rule {match={class=org\.quickshell,title=Welcome to Nova},pin=true}' ]
 
 # -------------------------------------------------------------------- motion
 
+# Hyprland hides the bar for a window that takes the full screen: at once, if
+# the bar has no animation, while the window is still on its way.
+@test "the menu is there at once, and the bar fades" {
+  at_once=$(rules | sed -n 's/^layer_rule .*namespace=\([^}]*\)}.*no_anim=true.*/\1/p')
+  grep -Exq "$at_once" <<<nova-menu
+  fails grep -Exq "$at_once" <<<nova-bar
+}
+
 # Windows move on a spring damped enough not to pass their place: an edge that
-# overshoots its tile and comes back reads as a wobble.
-@test "every animation's curve is one Hyprland has, of its kind, and the windows' spring does not overshoot" {
+# overshoots its tile and comes back reads as a wobble. A spring has no length of
+# its own: this is how long it takes to within a hundredth of the way, after
+# which an edge only creeps.
+@test "every animation's curve is one Hyprland has, of its kind; the windows' neither overshoots nor creeps" {
   run hypr '
     -- Made by Hyprland itself: a bezier "default" and "linear", a spring "default".
     local made = { bezier = { default = true, linear = true }, spring = { default = true } }
     local springs = {}
+    -- The time a spring takes to stay within 1% of its place, in milliseconds.
+    local function length(s)
+      local place, speed, last, step = 0, 0, 0, 0.0001
+      for i = 1, 20000 do
+        speed = speed + (s.stiffness * (1 - place) - s.damping * speed) / s.mass * step
+        place = place + speed * step
+        if math.abs(1 - place) > 0.01 then last = i end
+      end
+      return last * step * 1000
+    end
     hl.curve = function(name, curve)
       if curve.type == "spring" then
         -- Hyprland makes no spring with a value of 0.5 or less; damping was
@@ -724,24 +807,41 @@ window_rule {match={class=org\.quickshell,title=Welcome to Nova},pin=true}' ]
       assert(a.speed and a.speed > 0 and a.speed <= 100, a.leaf .. ": hl.animation asks for a speed over 0, at most 100")
       if a.bezier then
         assert(made.bezier[a.bezier], a.leaf .. ": no bezier " .. a.bezier)
+        assert(a.speed <= 2.5, a.leaf .. ": longer than 250 ms")
         print(a.leaf .. " " .. a.bezier .. " bezier")
       else
         assert(made.spring[a.spring or ""], a.leaf .. ": no spring " .. tostring(a.spring))
         local s = springs[a.spring]
         local ratio = s and s.damping / (2 * math.sqrt(s.stiffness * s.mass)) or 0
-        print(a.leaf .. " " .. a.spring .. " " .. (ratio >= 0.9 and "damped" or "overshoots"))
+        print(a.leaf .. " " .. a.spring .. " " .. (ratio < 0.9 and "overshoots" or length(s) > 250 and "creeps" or "settles"))
       end
     end
     hl.config, hl.on = function() end, function() end
     require("default.hypr.look")'
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   local leaf
-  for leaf in windows windowsIn workspaces; do
+  for leaf in windows windowsIn; do
     # The last word on a leaf is Hyprland's: a spring damped to 0.9 of
     # critical or more, which passes its place by about 0.15% of the way at
     # most (Hyprland's own spring, "default", by 1.7%).
-    grep -E "^$leaf " <<<"$output" | tail -1 | grep -q ' damped$' || { echo "$leaf: $(grep -E "^$leaf " <<<"$output" | tail -1)"; false; }
+    grep -E "^$leaf " <<<"$output" | tail -1 | grep -q ' settles$' || { echo "$leaf: $(grep -E "^$leaf " <<<"$output" | tail -1)"; false; }
   done
+}
+
+# Hyprland starts a spring from rest wherever the fingers let go: what followed
+# them at speed would stand still, and set off again. A curve that is fast from
+# its first frame carries the workspace on.
+@test "a workspace let go in a swipe goes on, and does not set off again from rest" {
+  run hypr '
+    local curves, workspaces = {}, nil
+    hl.curve = function(name, curve) curves[name] = curve end
+    hl.animation = function(spec) if spec.leaf == "workspaces" then workspaces = spec end end
+    hl.config, hl.on = function() end, function() end
+    require("default.hypr.look")
+    local curve = assert(curves[workspaces.bezier or ""], "a spring starts from rest")
+    local first = curve.points[1]
+    print(first[2] / first[1] >= 2 and "goes on" or "starts slowly")'
+  [ "$status" -eq 0 ] && [ "$output" = "goes on" ] || { echo "$output"; false; }
 }
 
 # look.lua with a stand-in that notes the animation workspaces have, its

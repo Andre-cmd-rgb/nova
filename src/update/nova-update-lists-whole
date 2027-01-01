@@ -1,0 +1,14 @@
+#!/bin/bash
+
+# nova:summary=Say whether pacman can read the package lists it has
+# nova:hidden=true
+
+# nova-update-lists-whole <dbpath>
+# The power may cut one short just after it was fetched, and a hotel's network
+# may send its sign-in page for one. pacman asks for it again only once the
+# server has a newer one. Until then it goes on without it, and may read it
+# anew for every installed package, a minute of a whole core.
+
+[[ -z $(find "$1/sync" -name '*.db' -size 0 2>/dev/null) ]] || exit 1
+said=$(LC_ALL=C pacman -Slq --dbpath "$1" 2>&1 >/dev/null)
+[[ $said != *" db '"* && $said != *'could not open file'* ]]

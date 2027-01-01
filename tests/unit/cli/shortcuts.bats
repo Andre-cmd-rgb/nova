@@ -155,6 +155,38 @@ nova_binds() {
   [ ! -e "$(file)" ]
 }
 
+# What is wrong with Nova's keys on <layout[:variant]> as the first layout: a
+# line for two shortcuts on one key, and for a layout with no Latin letters.
+on_layout() { # layout[:variant]
+  local layout=${1%%:*} variant='' state
+  [[ $1 != *:* ]] || variant=${1#*:}
+  state=$(mktemp -d)
+  mkdir -p "$state/nova/toggles/hypr"
+  cat >"$state/nova/toggles/hypr/input-settings.lua" <<EOF
+local first = require("default.hypr.keyboard").chosen({ "$layout" }, { "$variant" }, "")
+hl.config({ input = { kb_layout = first.kb_layout, kb_variant = first.kb_variant } })
+EOF
+  XDG_STATE_HOME=$state lua "$NOVA_PATH/shortcuts.lua" --json | jq -r --arg on "$1" '
+    ([.shortcuts[] | select(.state != "off") | { keys: (.caps | join("+")), id }] | group_by(.keys)[] | select(length > 1)
+      | "\($on): \(.[0].keys) is \(map(.id) | join(" and "))"),
+    (.letters // {} | select(length < 13) | "\($on): types no Latin letters, and is not in NON_LATIN (data/hypr/keyboard.lua)")'
+  # One that types them all needs no US ahead of it, whose keys a password would be typed on.
+  LAYOUT=$layout VARIANT=$variant lua -e 'hl = { get_config = function() end }
+    local layout = os.getenv("LAYOUT")
+    os.exit(dofile(os.getenv("NOVA_PATH") .. "/default/hypr/keyboard.lua").chosen({ layout }, { os.getenv("VARIANT") }, "").kb_layout == layout)' ||
+    (($(xkbcli compile-keymap --layout "$layout" ${variant:+--variant "$variant"} 2>/dev/null | grep -cE '\[[[:space:]]*[a-z],[[:space:]]*[A-Z]') < 20)) ||
+    echo "$1: types Latin letters, and has US put ahead of it (NON_LATIN in data/hypr/keyboard.lua)"
+}
+
+@test "on every layout Settings offers, no key does two things, and SUPER with a letter does the one it should" {
+  export -f on_layout
+  run xargs -P "$(nproc)" -I{} bash -c 'on_layout "$1"' _ {} < <(awk '/^!/ { kind = $2; next }
+    kind == "layout" && $1 != "custom" { print $1 }
+    kind == "variant" { sub(/:$/, "", $2); print $2 ":" $1 }' /usr/share/X11/xkb/rules/evdev.lst)
+  [ "$status" -eq 0 ]
+  [ -z "$output" ] || { sort <<<"$output"; false; }
+}
+
 @test "set: a shortcut on new keys is kept by its id, and the config binds it there" {
   run shortcuts set close-window "SUPER + q"
   [ "$status" -eq 0 ]

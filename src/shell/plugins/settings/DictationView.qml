@@ -129,6 +129,7 @@ Column {
         visible: root.downloading && !root.service.verifying
         text: "Stop"
         bordered: true
+        tabStop: true
         onClicked: root.service.stopDownload()
       }
 
@@ -136,6 +137,7 @@ Column {
         visible: root.looked && !root.ready && !root.downloading && !!root.service
         text: "Download"
         bordered: true
+        tabStop: true
         onClicked: root.service.download()
       }
 
@@ -143,6 +145,7 @@ Column {
         visible: root.ready
         text: root.sure ? "Remove " + root.modelSize : "Remove"
         bordered: true
+        tabStop: true
         enabled: !removal.running
         onClicked: {
           if (root.sure) removal.running = true
@@ -205,6 +208,7 @@ Column {
       Button {
         text: "Copy"
         bordered: true
+        tabStop: true
         onClicked: Quickshell.execDetached(["sh", "-c", "nova-dictation last | wl-copy"])
       }
     }
@@ -219,6 +223,7 @@ Column {
       Button {
         text: "Edit"
         bordered: true
+        tabStop: true
         onClicked: Quickshell.execDetached(["nova-dictation", "vocab"])
       }
     }

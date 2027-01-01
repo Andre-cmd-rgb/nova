@@ -16,6 +16,7 @@
 //   file-chooser       the desktop portal: files to open and save, Set as Background, Inhibit
 //   screen-sharing     the desktop portal's ScreenCast: who asks, what is shared, and its end
 //   camera-watch       which apps hold a camera, for the shell's privacy indicator
+//   sound-watch        PipeWire and WirePlumber, started again once systemd gave them up
 //
 // A duty that fails says why and starts again after a pause, longer each time
 // in a row; the others go on. nova-sessiond.service runs it.
@@ -44,6 +45,7 @@ mod prompt;
 mod screencast;
 mod share;
 mod sleep;
+mod sound;
 #[cfg(test)]
 mod testing;
 mod wallpaper;
@@ -59,7 +61,7 @@ static MEMORY: common::Emptied = common::Emptied;
 
 type Duty = fn(&Context) -> Result<(), String>;
 
-const DUTIES: [(&str, Duty); 13] = [
+const DUTIES: [(&str, Duty); 14] = [
     (idle::DUTY, idle::run),
     (sleep::DUTY, sleep::run),
     (clock::DUTY, clock::run),
@@ -73,6 +75,7 @@ const DUTIES: [(&str, Duty); 13] = [
     (filechooser::DUTY, filechooser::run),
     (screencast::DUTY, screencast::run),
     (camera::DUTY, camera::run),
+    (sound::DUTY, sound::run),
 ];
 
 /// Runs a duty again after each failure: 2 s after the first in a row, up to

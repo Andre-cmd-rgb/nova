@@ -26,7 +26,7 @@ Mark {
   readonly property string time: from + "–" + calendar.clock(stretch >= 0 ? Model.atMinutes(day, stretch) : occ.end)
 
   // Quiet words, to be read on the box's colour.
-  readonly property color soft: Qt.alpha(Commons.Color.foreground, 0.72)
+  readonly property color soft: Commons.Color.quieter(Commons.Color.foreground, color, 0.72)
 
   occ: modelData.occ
   under: edge.visible ? edge.height : 0

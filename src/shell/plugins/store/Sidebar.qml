@@ -18,6 +18,10 @@ Flickable {
   boundsBehavior: Flickable.StopAtBounds
   clip: true
   activeFocusOnTab: true
+  Accessible.role: Accessible.List
+  Accessible.name: "Pages"
+
+  TouchpadScroll { flickable: sidebar }
 
   Keys.onPressed: event => {
     var by = event.key === Qt.Key_Down ? 1 : event.key === Qt.Key_Up ? -1 : 0
@@ -32,8 +36,6 @@ Flickable {
     if (item.y < contentY) contentY = item.y
     else if (item.y + item.height > contentY + height) contentY = item.y + item.height - height
   }
-
-  TouchpadScroll { flickable: sidebar }
 
   Column {
     id: entries

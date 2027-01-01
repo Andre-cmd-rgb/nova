@@ -16,7 +16,10 @@ GridView {
   readonly property int columns: Math.max(1, Math.floor((width - 2 * margin) / Style.space(300)))
 
   clip: true
-  activeFocusOnTab: true
+  // Nothing to go to on a page with no apps.
+  activeFocusOnTab: count > 0 || activeFocus
+  Accessible.role: Accessible.List
+  Accessible.name: title
   keyNavigationEnabled: true
   leftMargin: margin - inset
   rightMargin: margin - inset

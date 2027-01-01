@@ -88,6 +88,11 @@ Sheet {
       height: Style.spacing.rowHeight
       radius: Style.cornerRadius
       color: ListView.isCurrentItem ? Style.selectedFill : "transparent"
+      Accessible.role: Accessible.ListItem
+      Accessible.name: [modelData.name, modelData.detail].filter(Boolean).join(", ")
+      Accessible.selected: ListView.isCurrentItem
+      Accessible.focused: ListView.isCurrentItem
+      Accessible.onPressAction: sheet.pick(index)
 
       TapHandler {
         onTapped: sheet.pick(choice.index)

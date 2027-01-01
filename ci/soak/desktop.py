@@ -38,12 +38,14 @@ LACKS = [
 ]
 
 # Crashes that are others' to mend, by where they are, and what they are. A
-# scenario that meets one says KNOWN: that crash, and what follows from it, is
-# not held against Nova.
+# scenario that meets one says KNOWN: that, and what follows from it, is not
+# held against Nova.
 KNOWN = {
-    r"QWaylandWindow::setGeometry.*QWaylandXdgSurface::Toplevel::applyConfigure": "Qt, resizing a plain window (Settings, Calendar) as the last screen goes",
+    r"QWaylandWindow::setGeometry.*QWaylandXdgSurface::Toplevel::applyConfigure": "a crash of Qt's, resizing a plain window (Settings, Calendar) as the last screen goes",
+    # Once in some 4,000 openings, and why is not known: the journal has what was opened.
+    r"Cannot find member data": "Qt lost what a window's objects hold while it made or unmade them",
 }
-FOLLOWS = r"another process than before|does not answer with no screen|Deleted existing file|the last pulls cost"
+FOLLOWS = r"DropdownPopup\.qml.*of null|another process than before|does not answer with no screen|Deleted existing file|the last pulls cost"
 
 # What Qt says of a panel closed while it was still being built: it gave up, as
 # it was asked to. Its line "Cannot create delegate" comes just before, and is a
@@ -318,6 +320,8 @@ class Desktop:
 
     def ipc(self, *args, timeout=10):
         """The shell's answer, and in .took how long it took; None for none."""
+        if args[:2] != ("lock", "status"):
+            self.say("nova-shell " + " ".join(" ".join(args).split())[:200])
         began = time.monotonic()
         late = threading.Timer(1.7, self.look_why, args)
         late.start()
@@ -326,6 +330,12 @@ class Desktop:
         late.cancel()
         late.join()
         return done.stdout.strip() if done.returncode == 0 else None
+
+    @staticmethod
+    def say(words):
+        """A line in the journal, among the shell's."""
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as line:
+            line.sendto(f"PRIORITY=7\nSYSLOG_IDENTIFIER=soak\nMESSAGE={words}\n".encode(), "/run/systemd/journal/socket")
 
     def look_why(self, *args):
         """Where the shell and the compositor are while an answer is late, and

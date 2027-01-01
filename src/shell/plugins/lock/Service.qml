@@ -45,6 +45,8 @@ Item {
 
   function lock() {
     if (locked && !leaving) {
+      // What was typed before it was asked for opens it no more.
+      if (password.checking) password.clear()
       doubt(true)
       return true
     }
@@ -64,6 +66,14 @@ Item {
     return true
   }
 
+  // Before a sleep. The password typed just before the lid shut, or the finger
+  // still on the power button, would have whoever wakes the computer find the
+  // desktop.
+  function lockForSleep() {
+    finger.rest()
+    return lock()
+  }
+
   function hold() {
     session.locked = true
     if (!session.locked) {
@@ -79,6 +89,7 @@ Item {
   function unlock() {
     if (!locked || leaving) return
     const unseen = darkened
+    picture = surfaces.length > 0 && !unseen ? surfaces[0].picture : ""
     leaving = true
     light()
     dark.stop()
@@ -149,7 +160,11 @@ Item {
         function onDarkenedChanged() { surface.darkened = service.darkened }
       }
 
+      // The picture on it, "" without one.
+      readonly property alias picture: view.found
+
       LockView {
+        id: view
         anchors.fill: parent
         backdrop: service.backdrop
         name: service.person
@@ -187,6 +202,37 @@ Item {
       }
     }
   }
+
+  // The lock's picture once more, under it while it leaves. Hyprland fades a
+  // layer out as it goes, and would cut from the lock itself to the windows.
+  // Its file is kept here, as the lock's surfaces go before the layer does.
+  property string picture: ""
+  Variants {
+    id: afterimage
+    model: service.leaving && service.picture !== "" ? Quickshell.screens : []
+
+    PanelWindow {
+      required property var modelData
+
+      screen: modelData
+      color: "transparent"
+      anchors { left: true; right: true; top: true; bottom: true }
+      exclusionMode: ExclusionMode.Ignore
+      mask: Region {}
+      WlrLayershell.namespace: "nova-lock-afterimage"
+      WlrLayershell.layer: WlrLayer.Overlay
+      WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+      Image {
+        anchors.fill: parent
+        // picture-paths: nova-theme's backdrop, as LockView's
+        source: Commons.Util.fileUrl(service.picture)
+        fillMode: Image.PreserveAspectCrop
+        cache: false
+      }
+    }
+  }
+  readonly property alias afterimages: afterimage.instances
 
   // What a volume or brightness key set, as the on-screen display is under the
   // lock. A level alone: no program's words come up over it.
@@ -527,13 +573,19 @@ Item {
     }
 
     function start() {
-      if (session.secure && !service.leaving && !spent && !fingerPam.active && fingerRules.loaded) fingerPam.start()
+      if (session.secure && !service.leaving && !spent && !resting.running && !fingerPam.active && fingerRules.loaded) fingerPam.start()
     }
 
     function stop() {
       retry.stop()
       fingerPam.abort()
       listening = false
+    }
+
+    // Until the wake, or until no sleep came.
+    function rest() {
+      stop()
+      resting.restart()
     }
 
     function again() {
@@ -544,6 +596,7 @@ Item {
 
     function woke() {
       justWoke.restart()
+      resting.stop()
       retry.stop()
       tries = 0
       start()
@@ -599,6 +652,12 @@ Item {
   Timer {
     id: justWoke
     interval: 5000
+  }
+
+  Timer {
+    id: resting
+    interval: 5000
+    onTriggered: finger.start()
   }
 
   // ---------------------------------------------------------------- who goes by the lock
@@ -687,7 +746,7 @@ Item {
 
     function lock(): string { return service.lock() ? "ok" : "failed" }
     // What nova-sessiond's helpers call before a sleep.
-    function now(): string { return service.lock() ? "ok" : "failed" }
+    function now(): string { return service.lockForSleep() ? "ok" : "failed" }
 
     function state(): string {
       return service.secure ? "secure" : service.sessionOpen ? "unlocked" : "starting"

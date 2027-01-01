@@ -1,16 +1,16 @@
 #!/bin/bash
 # Starts a computer for measure.py: CachyOS's own systemd as the first
 # process of namespaces of its own, on a copy of this container's files that
-# is thrown away, with one display and one keyboard.
+# is thrown away, with one display and its keyboard, or more to press on.
 #
-#   ci/perf/boot <name> <display: /dev/dri/cardN> <keyboard: /dev/input/eventN>
+#   ci/perf/boot <name> <display: /dev/dri/cardN> <keyboard: /dev/input/eventN>...
 #
 # Its /run is /perf/<name>/run out here too, so its sockets are at hand.
 set -euo pipefail
 
-here=/perf/$1 display=$2 keyboard=$3
+here=/perf/$1
 
-if [[ ${4:-} != inside ]]; then
+if [[ ${*: -1} != inside ]]; then
   mkdir -p /perf
   mountpoint -q /perf || mount -t tmpfs -o mode=755 perf /perf
   mkdir -p "$here"/{changes,work,root,run}
@@ -19,7 +19,7 @@ if [[ ${4:-} != inside ]]; then
   mount --make-shared "$here/run"
   # A branch of its own below the host's, where the controllers are.
   nsenter -t 1 -m -C -- sh -c "mkdir -p /sys/fs/cgroup/perf-$1 && echo $$ >/sys/fs/cgroup/perf-$1/cgroup.procs"
-  exec unshare --fork --kill-child --pid --mount --uts --ipc --net --cgroup --propagation unchanged -- "$0" "$1" "$2" "$3" inside
+  exec unshare --fork --kill-child --pid --mount --uts --ipc --net --cgroup --propagation unchanged -- "$0" "$@" inside
 fi
 
 root=$here/root
@@ -33,10 +33,10 @@ mount --bind /dev "$root/dev"
 mount -t devpts -o newinstance,ptmxmode=666,mode=620,gid=5 devpts "$root/dev/pts"
 mount -t tmpfs shm "$root/dev/shm"
 # This computer's display and keyboard, and no other's.
-for device in "$display" "$keyboard"; do
+mount -t tmpfs -o mode=755 devices "$root/dev/dri"
+mount -t tmpfs -o mode=755 devices "$root/dev/input"
+for device in "${@:2:$#-2}"; do
   numbers=$(stat -c '%Hr %Lr' "$device")
-  folder=$root${device%/*}
-  mount -t tmpfs -o mode=755 devices "$folder"
   # shellcheck disable=SC2086 # the two numbers
   mknod -m 666 "$root$device" c $numbers
 done

@@ -744,7 +744,6 @@ FloatingWindow {
             activeFocusOnTab: true
             reuseItems: true
             cacheBuffer: win.rowHeight * 6
-
             TouchpadScroll { flickable: list }
 
             Accessible.role: Accessible.List
@@ -767,6 +766,7 @@ FloatingWindow {
               Accessible.role: Accessible.ListItem
               Accessible.name: name
               Accessible.selected: picked
+              Accessible.focused: win.at === index
               Accessible.onPressAction: win.open(index)
 
               // The border is the keys', whatever is chosen.
@@ -928,7 +928,6 @@ FloatingWindow {
           contentHeight: savesText.implicitHeight
           clip: true
           boundsBehavior: Flickable.StopAtBounds
-
           TouchpadScroll { flickable: several }
 
           Words {

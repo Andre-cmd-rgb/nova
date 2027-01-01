@@ -280,6 +280,7 @@ Sheet {
 
   ButtonGroup {
     visible: editor.isNew
+    name: "Event or task"
     options: [{ value: "event", label: "Event" }, { value: "task", label: "Task" }]
     value: editor.kind
     onChanged: function (value) { editor.setKind(value) }

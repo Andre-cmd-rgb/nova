@@ -38,11 +38,7 @@ import "plugins/services/media" as MediaWidget
 // is stricter, for they show once there is data. The media card is given a
 // fake service with two players, so that its track and player list exist.
 //
-// 3.0:1 is the least WCAG asks of large text and of marks, and the floor for
-// the quietest text here (dates out of the month, notes): below it the text is
-// there to the eye of a tester but not to a reader. Body text is held to the
-// same number rather than 4.5:1, as the faded lines are made by dimming
-// (Util.faded), which on a light theme cannot be steered to a fixed ratio.
+// The least is WCAG's: 4.5:1, and 3:1 for large words and icons.
 //
 // What it cannot reach: the tray's menu, which is a QsMenuOpener on a real
 // tray item that Quickshell makes only from a StatusNotifier on the bus; and
@@ -51,13 +47,13 @@ import "plugins/services/media" as MediaWidget
 ShellRoot {
   id: test
 
-  readonly property real floor: 3.0
   readonly property var themes: [
     { name: "rose-pine", light: true },
     { name: "catppuccin-latte", light: true },
     { name: "flexoki-light", light: true },
     { name: "white", light: true },
-    { name: "tokyo-night", light: false }
+    { name: "tokyo-night", light: false }, { name: "catppuccin", light: false }, { name: "everforest", light: false },
+    { name: "gruvbox", light: false }, { name: "kanagawa", light: false }, { name: "miasma", light: false }, { name: "nord", light: false }
   ]
 
   // The colour that is wrong for the card of the theme under test.
@@ -141,7 +137,7 @@ ShellRoot {
     return (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05)
   }
 
-  // The card (the PopupFace of a PanelSurface or a BarPopup) among <object>'s
+  // The card (the PopupFace of a PanelSurface) among <object>'s
   // descendants, which are its data and, for a window, its content item.
   function cardOf(object, seen) {
     if (seen.has(object)) return null
@@ -156,6 +152,11 @@ ShellRoot {
     return null
   }
 
+  function leastOf(text) {
+    const icon = /^[\ue000-\uf8ff\u{f0000}-\u{fffff}]+$/u.test(text.text.trim())
+    return icon || text.font.pixelSize >= (text.font.bold ? 18.5 : 24) ? 3 : 4.5
+  }
+
   // Every text under <object> as { text, colour, ratio }: what it says, and
   // how it reads on <face>, the card's or that of a pill it is in, at its own
   // colour and opacity and its ancestors', up to the card.
@@ -164,10 +165,10 @@ ShellRoot {
     seen.add(object)
     const here = opacity * (typeof object.opacity === "number" ? object.opacity : 1)
     if (here > 0 && typeof object.text === "string" && object.text.trim() !== "" && object.font !== undefined && object.wrapMode !== undefined) {
-      found.push({ text: object.text.trim().slice(0, 30), colour: String(object.color), ratio: contrast(object.color, here, face) })
+      found.push({ text: object.text.trim().slice(0, 30), colour: String(object.color), ratio: contrast(object.color, here, face), least: leastOf(object) })
     }
     if (here > 0 && typeof object.placeholderText === "string" && object.placeholderText !== "" && object.placeholderTextColor !== undefined) {
-      found.push({ text: object.placeholderText.slice(0, 30), colour: String(object.placeholderTextColor), ratio: contrast(object.placeholderTextColor, here, face) })
+      found.push({ text: object.placeholderText.slice(0, 30), colour: String(object.placeholderTextColor), ratio: contrast(object.placeholderTextColor, here, face), least: 4.5 })
     }
     const below = object.data ? Array.from(object.data) : []
     if (object.contentItem) below.push(object.contentItem)
@@ -186,15 +187,15 @@ ShellRoot {
     const seen = new Set()
     for (const child of Array.from(card.data)) measure(child, 1, Commons.Color.popups.background, seen, found)
     found.sort((a, b) => a.ratio - b.ratio)
-    const bad = found.filter(t => t.ratio < floor)
+    const bad = found.filter(t => t.ratio < t.least)
     const lowest = found.length ? found[0].ratio : 0
     if (found.length === 0) {
       console.log("FAIL " + panel.name + " under " + theme.name + ": no text found on the card")
     } else if (bad.length === 0) {
       console.log("ok   " + panel.name + " under " + theme.name + ": " + found.length + " texts, lowest " + lowest.toFixed(2) + ":1")
     } else {
-      console.log("FAIL " + panel.name + " under " + theme.name + ": " + bad.length + " of " + found.length + " texts under " + floor.toFixed(1) + ":1, worst "
-        + bad.slice(0, 4).map(t => JSON.stringify(t.text) + " " + t.colour + " " + t.ratio.toFixed(2) + ":1").join("; "))
+      console.log("FAIL " + panel.name + " under " + theme.name + ": " + bad.length + " of " + found.length + " texts too faint, worst "
+        + bad.slice(0, 12).map(t => JSON.stringify(t.text) + " " + t.colour + " " + t.ratio.toFixed(2) + ":1").join("; "))
     }
     widget.destroy()
   }

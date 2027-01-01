@@ -40,6 +40,7 @@ Item {
   Accessible.checkable: true
   Accessible.checked: checked
   Accessible.focusable: pressable
+  Accessible.focused: hasCursor
   Accessible.onToggleAction: _press()
   Accessible.onPressAction: _press()
 

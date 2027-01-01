@@ -1,5 +1,5 @@
-// The arithmetic BarPopup and PanelSurface share: how big a card may be on
-// its screen, and where it may go.
+// PanelSurface's arithmetic: how big a card may be on its screen, and where it
+// may go.
 .pragma library
 
 // What a screen <length> long leaves for a card once <near> is taken off one

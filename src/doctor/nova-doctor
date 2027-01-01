@@ -230,6 +230,8 @@ check_disk() {
 
 check_lock() {
   local lock
+  # A snapshot is taken by pacman, and has the lock in it.
+  ! nova-in-snapshot || return 0
   lock=$(pacman-conf DBPath 2>/dev/null)/db.lck
   # root's alone: a person's own pacman, this doctor's too, only asks.
   [[ -e $lock || -s ${NOVA_UPDATE_UNFINISHED:-/var/lib/nova/update-unfinished} ]] && ! pgrep -u 0 -x 'pacman|pamac.*|packagekitd|octopi.*|shelly.*' >/dev/null || return 0

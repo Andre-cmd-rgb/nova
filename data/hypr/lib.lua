@@ -122,7 +122,7 @@ end
 --   { launch = "app", focus = "re" }   the window whose class matches re, else app
 --   { tui = "btop" [, focus = true] }  btop in a terminal [or its window, if open]
 -- The description is what SUPER + K and Settings list. Where the action opens a
--- window of the shell's to type in, options.field is its layer's namespace:
+-- window of the shell's that hears keys, options.field is its layer's namespace:
 -- what is typed next goes there (typing.lua). Returns the bind's handle: nil
 -- for a shortcut of Nova's that you turned off.
 function nova.bind(keys, description, action, options)

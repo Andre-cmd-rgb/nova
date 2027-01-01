@@ -87,6 +87,25 @@ ago() { # seconds: the last answer is that old
   jq -e '.error == null' "$OUT"
 }
 
+@test "without a way out no server is waited for, and the answer says so" {
+  check
+  ago 4000
+  before=$(jq .checked "$OUT")
+  stub ip ''
+  for name in curl flatpak paru; do stub "$name" "[[ \$* == *--cached* ]] || touch '$SCRATCH/asked'"; done
+  mv "$BIN/pacman" "$BIN/pacman.real"
+  stub pacman "[[ \$1 != -Sy ]] || touch '$SCRATCH/asked'; exec $BIN/pacman.real \"\$@\""
+  run check --refresh
+  [ "${lines[0]}" = "There is no network. Connect, then look again." ]
+  [ ! -e "$SCRATCH/asked" ]
+  [ "$(jq .checked "$OUT")" = "$before" ]
+  [ "$(names app)" = painter ]
+  # Nor where nothing was looked for yet.
+  rm -r "${OUT%/*}"
+  run check
+  [ "$output" = "There is no network. Connect, then look again." ]
+}
+
 @test "once packages changed they are counted again, without the network" {
   check
   ago 600
@@ -154,6 +173,10 @@ ago() { # seconds: the last answer is that old
   check --refresh
   [ "$(jq -c '[.updates[].name]' "$OUT")" = '["painter","settled"]' ]
   jq -e '.error == null' "$OUT"
+  stub ip ''
+  check --refresh
+  [ "$(jq -c '[.updates[].name]' "$OUT")" = '["painter","settled"]' ]
+  jq -e '.error == null' "$OUT"
 }
 
 @test "and a package that another program's installation left half there" {
@@ -162,6 +185,24 @@ ago() { # seconds: the last answer is that old
   check
   [ "$(jq -c '[.updates[] | [.name, .old, .new]]' "$OUT")" = '[["painter","1:1.1-2","1:1.1-2"]]' ]
   jq -e '.error == null' "$OUT"
+}
+
+@test "a package list that the power cut short is not counted from, and fetched anew" {
+  check
+  local size list=$HOME/.local/state/nova/pacman/sync/cachyos.db
+  for size in 0 200 -40; do
+    truncate -s "$size" "$list"
+    check --offline
+    [ ! -e "$list" ]
+    [ "$(names app)" = painter ]
+    check --refresh
+    truncate -s "$size" "$list"
+    # Packages changed, for which the lists that are here would do.
+    touch "$COMPUTER/db/local"
+    check
+    jq -e '.error == null' "$OUT"
+    [ "$(names app)" = painter ]
+  done
 }
 
 @test "a package list spoiled on the way is fetched anew at the next look" {

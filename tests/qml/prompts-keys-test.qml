@@ -182,13 +182,22 @@ ShellRoot {
 
   function list() {
     open(share, surface => {
+      check(card.chosenId === "" && !surface.acceptButton.enabled && surface.cancelButton.activeFocus, "nothing of a list for an app is picked at first: there is Cancel alone")
+      input.keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
+      check(!surface.cancelButton.activeFocus && surface.cancelButton.primary && !surface.acceptButton.primary, "nor does its answer look picked from the switch")
+      press(Qt.Key_Down)
+      check(card.chosenId === "a" && surface.acceptButton.activeFocus, "the first is picked, and Return gives it")
       press(Qt.Key_Down, Qt.Key_Down, Qt.Key_Down, Qt.Key_Up)
       check(card.chosenId === "b", "the arrows go down the list, stop at its end, and come back")
+      press(Qt.Key_Left)
       input.mouseClick(surface.choices.itemAtIndex(2))
-      check(card.chosenId === "c", "a click chooses too")
+      check(card.chosenId === "c" && surface.acceptButton.activeFocus, "a click picks too, and goes to the answer from Cancel")
+      input.keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
       input.keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
       press(Qt.Key_Space)
       check(card.toggleStates[0] === true && heard.length === 0, "Tab reaches the switch, and Space turns it")
+      press(Qt.Key_Tab, Qt.Key_Tab, Qt.Key_Return)
+      check(heard.length === 1 && heard[0] === "", "Return gives what is picked")
       card.leave()
       waiter.when(() => card.surface === null, "the card goes", () => {
         check(card.ask === null, "the card goes, and nothing of the question stays")

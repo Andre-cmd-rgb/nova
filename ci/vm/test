@@ -17,6 +17,7 @@
   first-hour  a CachyOS with no desktop, and what anybody does first with a new computer (first_hour.py)
   accidents  on a computer in use: the plug pulled in the middle of the installer and
              of an update, a full disk, a shell that cannot start, and back to a snapshot
+  snapshots  back to those from before and after an update, and one made the system again
   screens, places, more
              odd screens, and odd places to live (odd.py)
   pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
@@ -109,6 +110,57 @@ def types_at_once(vm):
     close_all(vm)
 
 
+def panels_at_once(vm):
+    """The same for the bar's panels, as one opens in another's place too, and for the bar itself: by the keys alone, and none of them for the window below."""
+    vm.press("Terminal")
+    opens(vm, 1, "a terminal")
+    vm.still()
+    vm.type("cat >~/below\n")
+    for name in ("Sound panel", "Calendar", "Notifications"):
+        vm.press(name, 0)
+        for _ in range(3):
+            vm.type("zz", 0)
+            vm.key("tab", 0)
+        vm.still()
+        vm.key("escape", 0.5)
+        vm.type(name[0])
+    vm.key("super+ctrl+9", 0.3)  # no such panel
+    vm.type("9")
+
+    vm.press("Go to the bar")
+    vm.key("right")
+    vm.shot("the keys on the bar")
+    vm.key("down", 0)
+    vm.type("zz", 0)
+    vm.key("tab", 0)
+    vm.type("zz", 0)
+    vm.shot("a panel opened from the bar")
+    vm.key("escape", 0.5)
+    vm.type("B")
+
+    vm.me("printf '1234*5' | wl-copy >/dev/null 2>&1")
+    vm.press("Nova menu", 0.5)
+    vm.press("Paste", 0.5)
+    vm.key("enter", 0.5)
+    answer = vm.me("wl-paste -n", check=False)
+    vm.check("Super+V pastes into the menu over a terminal", "" if answer == "6170" else f"the clipboard holds {answer!r}")
+
+    # Round from the right to the workspaces on the left, past Nova's menu and the first.
+    vm.press("Go to the bar", 0)
+    for _ in range(7):
+        vm.key("right", 0)
+    vm.key("enter", 0.5)
+    workspace = int(vm.me("hyprctl -j activeworkspace | jq .id"))
+    vm.check("the arrows and Return pressed at once after the bar's key click what they come to", "" if workspace > 1 else "still on the first workspace")
+    vm.key("super+1", 0.5)
+
+    vm.key("enter"); vm.key("ctrl+d", 0.5)
+    got = vm.run(f"cat /home/{USER}/below; rm /home/{USER}/below").strip()
+    vm.check("what is pressed at once goes to the panels and the bar, and the window below has the keyboard back after Escape",
+             "" if got == "SCN9B" else f"the window below was given {got!r}")
+    close_all(vm)
+
+
 def tour(vm):
     vm.install()
     vm.reboot()
@@ -155,6 +207,7 @@ def tour(vm):
     vm.key("escape")
     pastes(vm)
     types_at_once(vm)
+    panels_at_once(vm)
 
     pages = vm.run("cd /usr/share/nova/shell/plugins/settings; jq -r '(.pages? // .)[].id' pages.json 2>/dev/null || sed -n 's/^PAGES=\"\\(.*\\)\"/\\1/p' /usr/lib/nova/bin/nova-settings")
     for page in pages.split():
@@ -499,44 +552,78 @@ def begin_update(vm):
     vm.type(PASSWORD + "\n")
 
 
-def older_kernel(vm, running, kernel):
-    """As if what is in the boot menu were one, whose modules go with its package."""
-    vm.run(f"cd /usr/lib/modules && mv {running} older && sed -i 's,modules/{running}/,modules/older/,' /var/lib/pacman/local/{kernel}-[0-9]*/files")
+# CachyOS's kernel with long support, as a package of the one that is installed
+# and older than any: a real one, with another version, that an update replaces.
+OLDER = r"""
+set -e
+mkdir -p /var/tmp/older
+cd /var/tmp/older
+[[ -e older.pkg.tar ]] || {
+  pacman -Sw --noconfirm --cachedir /var/tmp/older linux-cachyos-lts
+  bsdtar -xf linux-cachyos-lts-[0-9]*.pkg.tar.zst
+  sed -i -E 's/^pkgname = .*/pkgname = KERNEL/; s/^pkgver = .*/pkgver = 0-1/; /^(provides|replaces|conflict|optdepend)/d' .PKGINFO
+  echo KERNEL | tee usr/lib/modules/*/pkgbase
+  bsdtar -cf older.pkg.tar .PKGINFO usr
+  rm -r usr
+}
+pacman -U --noconfirm older.pkg.tar
+"""
 
 
-def cut_at_the_last_hooks(vm, log):
+def older_kernel(vm):
+    """The computer as it was before the last update of its kernel; the kernel's package, and the version that runs then."""
+    newer = vm.run("uname -r").strip()
+    kernel = vm.run(f"cat /usr/lib/modules/{newer}/pkgbase").strip()
+    # As CachyOS's graphical installer leaves it: what a snapshot that is started writes is kept in memory.
+    vm.run("mkdir -p /etc/mkinitcpio.conf.d; echo 'HOOKS+=(sd-btrfs-overlayfs)' >/etc/mkinitcpio.conf.d/10-limine-snapper-sync.conf")
+    vm.run(OLDER.replace("KERNEL", kernel), 300)
+    vm.wait("! pgrep -f limine-snapper-syn[c]", 60, "the boot menu")
+    vm.reboot()
+    vm.log_in()
+    close_all(vm)
+    older = vm.run("uname -r").strip()
+    if older == newer:
+        raise computer.Failed(f"the older kernel does not run, but {newer}")
+    return kernel, older
+
+
+def updated(vm, how=""):
+    vm.wait("grep -q '\"phase\":\"\\(done\\|failed\\)\"' /run/nova-update/progress", 400, "the end of the update")
+    vm.check("the update ends well" + how, "" if vm.ok("jq -e '.phase == \"done\"' /run/nova-update/last") else vm.run("cat /run/nova-update/last"))
+
+
+def cut_at_the_last_hooks(vm, log, older):
     vm.wait(f"grep -q 'Updating linux initcpios' {log}", 400, "the last hooks")
     vm.pull_the_plug()
     vm.boot()
-    vm.check("the kernel of the boot menu has kept its modules", "" if vm.ok("test -d /usr/lib/modules/older/kernel") else vm.run("ls /usr/lib/modules/*"))
-    vm.check("so has the new one", "" if vm.ok("modprobe vfat") else vm.run("ls /usr/lib/modules/*"))
+    vm.check("it starts with the older kernel, and its modules", "" if vm.run("uname -r").strip() == older and vm.ok("modprobe vfat") else vm.run("uname -r; ls /usr/lib/modules/*"))
 
 
-def no_older_kernel(vm, running):
-    left = vm.run("ls -A /usr/lib/modules")
-    vm.check("nothing is left of the older kernel", "" if left.split() == [running] else left)
+def newer_kernel(vm, older):
+    """The update is through: nothing is left of the older one, and the newer one starts."""
+    left = vm.run("ls -A /usr/lib/modules").split()
+    vm.check("nothing is left of the older kernel", "" if len(left) == 1 and older not in left else " ".join(left))
+    vm.reboot()
+    vm.log_in()
+    vm.check("the newer kernel runs", "" if [vm.run("uname -r").strip()] == left else vm.run("uname -r"))
 
 
 def installer_cut(vm):
     """The installer, run again, updates the system too."""
-    running = vm.run("uname -r").strip()
-    kernel = vm.run(f"cat /usr/lib/modules/{running}/pkgbase").strip()
-    vm.run(AGE + kernel + "; rm /var/log/nova-install.log")
-    older_kernel(vm, running, kernel)
+    kernel, older = older_kernel(vm)
+    vm.run("rm /var/log/nova-install.log")
     vm.install(wait=False)
-    cut_at_the_last_hooks(vm, "/var/log/nova-install.log")
+    cut_at_the_last_hooks(vm, "/var/log/nova-install.log", older)
+    vm.at_login()
     vm.install()
-    no_older_kernel(vm, running)
     vm.check("the kernel's package is whole", vm.run(f"pacman -Qkq {kernel}", check=False))
-    vm.reboot()
-    vm.log_in()
+    newer_kernel(vm, older)
 
 
 def power_cut(vm):
-    running = vm.run("uname -r").strip()
-    kernel = vm.run(f"cat /usr/lib/modules/{running}/pkgbase").strip()
+    kernel, older = older_kernel(vm)
     names = f"{kernel} {SYSTEM}"
-    vm.run(AGE + names)
+    vm.run(AGE + SYSTEM)
     begin_update(vm)
     vm.wait(f"grep -q 'Installing .*: {kernel}\"' /run/nova-update/progress", 400, "the kernel being installed")
     vm.pull_the_plug()
@@ -547,25 +634,21 @@ def power_cut(vm):
     vm.check("nova doctor knows of it too", "" if "update" in vm.me("nova doctor --json | jq -r '.problems[].id'").split() else vm.me("nova doctor", check=False))
     vm.key("escape")
 
-    older_kernel(vm, running, kernel)
     begin_update(vm)
-    cut_at_the_last_hooks(vm, "/run/nova-update/progress")
+    cut_at_the_last_hooks(vm, "/run/nova-update/progress", older)
     vm.log_in()
     told = f"grep -q 'An update was cut off' /run/user/$(id -u {USER})/nova/notifications/rows.json"
     vm.wait(told, 30, "a word on the update that was cut off")
     vm.run("nmcli networking off")  # its modules might be among those that went
     begin_update(vm)
-    vm.wait("grep -q '\"phase\":\"\\(done\\|failed\\)\"' /run/nova-update/progress", 400, "the end of the update")
+    updated(vm, ", without a network")
     vm.shot("the update is through")
     vm.run("nmcli networking on")
-    vm.check("the update ends well, without a network", "" if vm.ok("jq -e '.phase == \"done\"' /run/nova-update/last") else vm.run("cat /run/nova-update/last"))
     vm.check("its packages are whole", vm.run(f"pacman -Qkq {names}; pacman -Dk | grep -v '^No'", check=False))
     vm.wait(f"! {told}", 30, "the word on it to go")
     vm.check("nothing is left to finish", vm.run("cat /var/lib/nova/update-unfinished 2>/dev/null", check=False))
-    no_older_kernel(vm, running)
     close_all(vm)
-    vm.reboot()
-    vm.log_in()
+    newer_kernel(vm, older)
     vm.well("after the update was finished")
 
 
@@ -587,7 +670,7 @@ def full_disk(vm):
     vm.check("a theme can be set again", "" if vm.me("nova theme current").strip() == "rose-pine" else vm.me("nova theme current"))
     vm.log_out()
     vm.log_in()
-    vm.well("after the disk was full")
+    vm.well("after the disk was full", besides="/gvfsd-metadata ")  # a file it has mapped cannot grow
 
 
 def no_shell(vm):
@@ -614,13 +697,25 @@ def no_shell(vm):
     close_all(vm)
 
 
-def snapshot(vm):
-    """A computer that starts only to a root prompt, its modules gone, and the way back from there."""
-    vm.run("mv /usr/lib/modules/$(uname -r) /root/; sync")
+IN_THE_MENU = """python3 - <<'END'
+import os, re
+found = re.findall(r"Kernel version: (\\S+)(?:(?!Kernel version).)*?/\\.snapshots/(\\d+)/snapshot", open("/boot/limine.conf").read(), re.S)
+print(*[f"{number}: none of {kernel}" for kernel, number in found if not os.path.isdir(f"/.snapshots/{number}/snapshot/usr/lib/modules/{kernel}/kernel")] if found else ["no snapshot"], sep="\\n")
+END"""
+
+
+def boot_menu(vm):
     vm.pull_the_plug()
     vm.start()
     for _ in range(24):  # any key stops the countdown
         vm.key("x", 0.5)
+
+
+def snapshot(vm):
+    """A computer that starts only to a root prompt, its modules gone, and the way back from there."""
+    vm.check("every snapshot in the boot menu has its kernel's modules", vm.run(IN_THE_MENU))
+    vm.run("mv /usr/lib/modules/$(uname -r) /root/; sync")
+    boot_menu(vm)
     for turn in ("the boot menu", "its snapshots", "one of them"):
         vm.key("down", 0.5)
         vm.shot(turn, still=False)
@@ -628,7 +723,7 @@ def snapshot(vm):
     vm.key("down", 0.5)
     vm.key("enter")
     vm.booted()
-    vm.check("the snapshot is what runs", "" if ".snapshots" in vm.run("findmnt -no SOURCE /") else vm.run("cat /proc/cmdline"))
+    vm.check("the snapshot is what runs", "" if ".snapshots" in vm.run("cat /proc/cmdline") else vm.run("cat /proc/cmdline"))
     vm.log_in()
     vm.shot("in the snapshot")
     vm.check("it is said that this is a snapshot", "" if vm.ok("/run/vm/as 'test -e $XDG_RUNTIME_DIR/nova/snapshot-told'") else "nothing was said")
@@ -651,6 +746,85 @@ def accidents(vm):
             vm.log_in()
 
 
+def snapshots(vm):
+    """What an update spoiled is mended as Nova says: a snapshot from the boot menu, and there "Restore now"."""
+    vm.install(picture=False)
+    _, older = older_kernel(vm)
+    begin_update(vm)
+    updated(vm)
+    close_all(vm)
+    vm.reboot()
+    vm.log_in()
+    newer = vm.run("uname -r").strip()
+    vm.check("every snapshot in the boot menu has its kernel's modules", vm.run(IN_THE_MENU))
+    vm.run("mv /usr/lib/modules/$(uname -r) /root/; sync")
+    boot = vm.run(BOOT)
+
+    boot_menu(vm)
+    for key in ("down", "enter", "down", "enter", "down"):
+        vm.key(key, 0.7)
+    vm.shot("the one after the update", still=False)
+    in_a_snapshot(vm, newer)
+    vm.shot("after the update")
+    said = vm.me("nova update run", check=False)
+    vm.check("an update is not begun in a snapshot", "" if said.startswith("This is a snapshot") else said)
+
+    boot_menu(vm)
+    for key in ("down", "enter", "down"):  # the menu opens where it was left
+        vm.key(key, 0.7)
+    vm.shot("the one before it", still=False)
+    in_a_snapshot(vm, older)
+    vm.shot("before the update")
+    now = vm.run(BOOT)
+    vm.check("the boot partition is as it was", "" if now == boot else "\n".join(sorted(set(now.splitlines()) ^ set(boot.splitlines()))))
+
+    vm.press("Notifications")
+    time.sleep(1)
+    vm.key("right")
+    vm.shot("restore now")
+    vm.key("enter")
+    opens(vm, 1, "a terminal")
+    vm.still(20)
+    vm.type(PASSWORD + "\n")
+    time.sleep(8)
+    vm.shot("whether to restore it")
+    vm.type("r\n")
+    time.sleep(15)
+    vm.shot("whether to restart")
+    vm.type("y\n")
+    vm.booted()
+    runs = vm.run("cat /proc/cmdline; uname -r")
+    vm.check("restored, the system itself starts, with the older kernel", "" if older in runs and ".snapshots" not in runs else runs)
+    vm.log_in()
+    vm.shot("restored")
+    vm.well("after it was restored")
+    begin_update(vm)
+    updated(vm)
+    close_all(vm)
+    newer_kernel(vm, older)
+    vm.check("every snapshot in the boot menu has its kernel's modules still", vm.run(IN_THE_MENU))
+    vm.well("after the next update")
+
+
+# Limine's own memory aside.
+BOOT = "find /boot -type f ! -name random-seed -exec sha256sum {} + | sort -k2"
+
+
+def in_a_snapshot(vm, kernel):
+    """Starts the one that is chosen in the boot menu."""
+    vm.key("enter")
+    vm.booted()
+    runs = vm.run("cat /proc/cmdline; uname -r")
+    vm.check("a snapshot runs, with its own kernel", "" if kernel in runs and ".snapshots" in runs else runs)
+    vm.check("and that kernel's modules", "" if vm.ok("modprobe vfat") else vm.run("ls /usr/lib/modules/*"))
+    vm.log_in()
+    time.sleep(10)
+    close_all(vm)
+    told = vm.run(f"cat /run/user/$(id -u {USER})/nova/notifications/rows.json")
+    vm.check("it says to restore it, and nothing of an update that was cut off", "" if "Restore" in told and "cut off" not in told else told)
+    vm.check("nova doctor knows of none either", "" if "update" not in vm.me("nova doctor --json | jq -r '.problems[].id'").split() else vm.me("nova doctor", check=False))
+
+
 def pictures(vm):
     vm.install(picture=False)
     scenes.stage(vm)
@@ -666,7 +840,7 @@ def pictures(vm):
 TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma), "gnome": ("bare", gnome),
          "both": ("kde", in_turn.both), "apps": ("kde", apps.apps), "flathub": ("bare", apps.flathub),
          "update": ("bare", update), "login": ("bare", login.login), "first-hour": ("bare", first_hour.first_hour),
-         "accidents": ("bare", accidents), "screens": ("bare", odd.screens), "places": ("bare", odd.places),
+         "accidents": ("bare", accidents), "snapshots": ("bare", snapshots), "screens": ("bare", odd.screens), "places": ("bare", odd.places),
          "more": ("bare", odd.more), "pictures": ("bare", pictures)}
 
 if __name__ == "__main__":

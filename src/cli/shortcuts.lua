@@ -124,7 +124,8 @@ local function stand_in()
         if type(input.kb_options) == "string" then layout.options = input.kb_options end
       end
     end,
-    get_config = function() return nil end,
+    -- Of what it asks for, only the keyboard's layout is known here.
+    get_config = function(name) return layout[tostring(name):match("^input%.kb_(%a+)$")] end,
   }, { __index = function() return nothing end })
 end
 

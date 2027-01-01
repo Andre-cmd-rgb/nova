@@ -1,5 +1,6 @@
 // platform: wayland
 import QtQuick
+import QtTest
 import Quickshell
 import Quickshell.Io
 import qs.Commons as Commons
@@ -8,7 +9,8 @@ import "plugins/panels/clock" as Clock
 
 // The clock's bar widget with its month, the real one on a fake bar: the
 // label, the card opened and closed, its keys moving the day and turning the
-// month, and the clicks that change the format or ask for a time zone.
+// month, a touchpad over it, and the clicks that change the format or ask for
+// a time zone.
 ShellRoot {
   id: test
 
@@ -38,6 +40,21 @@ ShellRoot {
   function surfaceOf(host) {
     for (const child of host.data) if (child.keys !== undefined && child.host !== undefined) return child
     return null
+  }
+
+  TestCase { id: input; name: "input"; when: false }
+  Waiter { id: waiter }
+
+  function swiped() {
+    clock.open()
+    const sheet = surfaceOf(clock).keys
+    const month = find(sheet, item => item.dayWidth !== undefined)
+    waiter.when(() => month.width > 0 && surfaceOf(clock).backingWindowVisible, "the month is drawn", () => {
+      for (let i = 0; i < 10; i++) input.mouseWheel(month, month.width / 2, month.height / 2, 0, -12)
+      const today = new Date(sheet.day.getFullYear(), sheet.day.getMonth() + 1)
+      check("a touchpad's ten small turns are one month", sheet.shownAt, { year: today.getFullYear(), month: today.getMonth() })
+      finish()
+    })
   }
 
   function finish() {
@@ -132,9 +149,7 @@ ShellRoot {
     const second = clock.label
     waiter.when(() => clock.label !== second, "seconds move, where the format shows them", () => {
       check("seconds move, where the format shows them", /^\d\d:\d\d:\d\d$/.test(clock.label), true)
-      finish()
+      swiped()
     })
   }
-
-  Waiter { id: waiter }
 }

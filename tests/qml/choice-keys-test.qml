@@ -87,8 +87,15 @@ ShellRoot {
     group.forceActiveFocus()
     key(Qt.Key_Right)
     check(size === "b", "an arrow walks a group of buttons, and chooses nothing")
+    check(Array.from(group.children).filter(one => one.Accessible.focused).map(one => one.text).join() === "c", "and a screen reader is told where it is")
     key(Qt.Key_Return)
     check(size === "c", "Return takes the one walked to")
+
+    for (const item of [button, row, alone]) {
+      item.hasCursor = true
+      check(item.Accessible.focused, "a panel's cursor on " + item.Accessible.name + " is the focus to a screen reader")
+      item.hasCursor = false
+    }
 
     slider.forceActiveFocus()
     key(Qt.Key_Right)

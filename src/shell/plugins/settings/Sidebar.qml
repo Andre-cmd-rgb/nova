@@ -82,8 +82,13 @@ FocusScope {
     Accessible.role: Accessible.List
     Accessible.name: "Pages"
 
+    TouchpadScroll { flickable: list }
+
     model: sidebar.pages
     keyNavigationEnabled: false
+    // The focus is on the row of the page, for a screen reader to say that one.
+    currentIndex: shown
+    highlightFollowsCurrentItem: false
     // The page's own entry in sight, in a window too short for them all.
     readonly property int shown: sidebar.pages.findIndex(one => one.id === sidebar.page)
     onShownChanged: Qt.callLater(follow)
@@ -94,8 +99,6 @@ FocusScope {
 
     Keys.onUpPressed: sidebar.step(-1)
     Keys.onDownPressed: sidebar.step(1)
-
-    TouchpadScroll { flickable: list }
 
     delegate: SidebarRow {
       required property var modelData

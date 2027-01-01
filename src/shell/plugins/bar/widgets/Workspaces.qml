@@ -38,7 +38,7 @@ BarWidget {
         visible: number <= 5 || workspace !== null
         text: current ? "\u{F14FB}" : String(number % 10)
         urgent: !current && workspace?.urgent === true
-        opacity: current || urgent || workspace?.toplevels.values.length > 0 ? 1 : Style.disabledOpacity
+        opacity: lit || current || urgent || workspace?.toplevels.values.length > 0 ? 1 : 0.65
         implicitWidth: Style.space(21)
 
         Accessible.role: Accessible.Button

@@ -34,6 +34,7 @@ Stop {
 
     Accessible.role: Accessible.Slider
     Accessible.name: row.label
+    Accessible.focused: row.hasCursor
   }
 
   TapHandler {

@@ -233,8 +233,10 @@ def downloads(vm):
     vm.shot("the home folder")
     there = set(vm.run(f"ls {HOME}").splitlines())
     vm.check("the home has its folders", "" if {"Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"} <= there else f"only {sorted(there)}")
+    beside = vm.me("cat ~/.config/gtk-3.0/bookmarks", check=False)
+    vm.check("Files has Downloads and Documents at its side", "" if "/Downloads" in beside and "/Documents" in beside else f"its bookmarks: {beside!r}")
     vm.click_on("Downloads")
-    time.sleep(1)
+    vm.key("enter", 1.5)
     for name in FOR_DOWNLOAD:
         vm.click_on(name.split(".")[0])
         vm.key("enter", 3)
@@ -264,6 +266,15 @@ def copy_and_paste(vm):
     time.sleep(2)
     vm.shot("a part of the screen taken")
     vm.check("the screenshot can be pasted", "" if "image/png" in vm.me("wl-paste -l", check=False) else vm.me("wl-paste -l", check=False) or "nothing is copied")
+
+
+def stuck(vm):
+    """What hands from Windows press when something hangs."""
+    vm.press("Terminal", 2)
+    vm.key("ctrl+alt+delete", 1)
+    vm.shot("ctrl, alt and delete")
+    vm.check("Ctrl+Alt+Delete closes nothing", "" if windows(vm) else "the terminal is gone")
+    close_all(vm)
 
 
 def second_screen(vm):
@@ -322,6 +333,7 @@ def call(vm):
     vm.shot("the browser asks for the screen")
     vm.key("alt+a", 4)
     vm.shot("what to present")
+    vm.key("down")  # picks the first row, which Enter then shares
     vm.key("enter", 3)
     vm.shot("presenting")
     close_all(vm)
@@ -351,7 +363,7 @@ def update(vm):
     close_all(vm)
 
 
-STEPS = [welcome, wifi, browser, an_app, dark, wallpaper, files, downloads, copy_and_paste, second_screen, stick, printer, call, no_bluetooth, update]
+STEPS = [welcome, wifi, browser, an_app, dark, wallpaper, files, downloads, copy_and_paste, stuck, second_screen, stick, printer, call, no_bluetooth, update]
 
 
 def stage(vm):

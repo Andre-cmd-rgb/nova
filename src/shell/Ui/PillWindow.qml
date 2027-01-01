@@ -4,9 +4,9 @@ import Quickshell.Wayland
 import qs.Commons
 
 // The window a Pill shows in, a little above the bottom of the screen
-// (Bottom.foot). One that <pops> comes up from a little lower, goes with a
-// fade, and grows or shrinks to what it shows; another is there and gone at
-// once. Clicks and keys go past it.
+// (Bottom.foot), and goes with a fade. One that <pops> comes up from a little
+// lower, and grows or shrinks to what it shows; another is there at once.
+// Clicks and keys go past it.
 PanelWindow {
   id: window
   contentItem { x: Style.nudge; y: Style.nudge }
@@ -57,7 +57,10 @@ PanelWindow {
       Behavior on y { NumberAnimation { duration: window._moves; easing.type: Easing.OutCubic } }
     }
 
-    Behavior on opacity { NumberAnimation { duration: window._moves; easing.type: Easing.OutCubic } }
+    Behavior on opacity {
+      id: fade
+      NumberAnimation { duration: fade.targetValue > 0 ? window._moves : Style.motion.leave; easing.type: Easing.OutCubic }
+    }
     Behavior on width { NumberAnimation { duration: window._moves; easing.type: Easing.OutCubic } }
   }
 }

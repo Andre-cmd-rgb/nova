@@ -195,6 +195,7 @@ FocusScope {
         clip: contentHeight > height
         interactive: clip
         boundsBehavior: Flickable.StopAtBounds
+        TouchpadScroll { z: -1; flickable: body }
 
         // What the keys go to, with what is over it.
         readonly property Item focused: sheet.opened ? Window.activeFocusItem : null
@@ -212,8 +213,6 @@ FocusScope {
           width: head.width
           spacing: Style.spacing.lg
         }
-
-        TouchpadScroll { z: -1; flickable: body }
       }
 
       // Over the others where the card is too narrow for both.
