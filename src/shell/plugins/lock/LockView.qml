@@ -13,7 +13,7 @@ import "../../Commons/ClockFormat.js" as ClockFormat
 //   backdrop            the background, small and blurred already (nova-theme
 //                       makes it); without one, the theme's background
 //   name                who the password is for
-//   fadeIn              comes in from black, rather than at once
+//   fadeIn              comes in over what is there, rather than at once
 //   going               the way is open: what is on the backdrop fades out
 //   fingerReady         a finger can open it too: the mark shows
 //   typed               the holder's copy of the field

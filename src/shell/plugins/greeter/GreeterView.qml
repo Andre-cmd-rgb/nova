@@ -197,7 +197,7 @@ Item {
 
   Rectangle {
     anchors.fill: parent
-    color: "black"
+    color: view.greeter.ahead
     opacity: view.greeter.leaving ? 1 : 0
     visible: opacity > 0
     Behavior on opacity {

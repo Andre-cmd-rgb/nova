@@ -7,8 +7,8 @@
 //
 // An ask has, all optional: a "glyph" by name, a "title", a "text", "from"
 // (the app that asks), a "code" to compare, "fields" ({id, label, secret,
-// value}), "choices" ({id, label, detail, glyph, section}) and the "chosen"
-// one's id, "toggles" ({id, label, value}), and its answers' words, "accept"
+// value}), "choices" ({id, label, detail, glyph, section, window}, the last a
+// window's address in Hyprland, for its picture) and the "chosen" one's id, "toggles" ({id, label, value}), and its answers' words, "accept"
 // and "cancel"; without "accept" it only waits, with Cancel. <grants> says
 // that the answer gives an app something. In the answer's values a choice is
 // "choice", and a toggle "true" or "false".
@@ -62,7 +62,8 @@ function question(raw) {
   }))
   const choices = items(raw.choices, 64, choice => ({
     label: oneLine(choice.label, 120), detail: oneLine(choice.detail, 120),
-    glyph: glyphs[choice.glyph] || "", section: oneLine(choice.section, 40)
+    glyph: glyphs[choice.glyph] || "", section: oneLine(choice.section, 40),
+    window: /^[0-9a-f]+$/.test(choice.window) ? choice.window : ""
   }))
   const from = oneLine(raw.from, 200)
   return {

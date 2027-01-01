@@ -64,8 +64,8 @@ ShellRoot {
       // A repository's app on a system behind its lists.
       ["", () => store.shownId === "foot" && scene.says("Part of Nova"), () => store.show(store.catalog.byId["org.videolan.VLC"])],
       ["", () => scene.button("Get"), () => scene.press("Get")],
-      ["never half an upgrade: the system's update first", () => scene.says("This computer is behind its package lists. Update the system first, then try again.") && scene.button("Open Software update"), () => {
-        var said = scene.all(item => String(item.text).startsWith("This computer is behind"))[0]
+      ["never half an upgrade: the system's update first", () => scene.says("Update the system first: newer versions are out.") && scene.button("Open Software update"), () => {
+        var said = scene.all(item => String(item.text).startsWith("Update the system first"))[0]
         scene.check(Util.contrast(said.color, Commons.Color.background) >= 4.5, "in a red that reads on any theme")
       }],
       scene.picture("app-behind"),

@@ -3,13 +3,16 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
+import qs.Commons
 import "lib"
 import "plugins/prompts" as Prompts
 import "plugins/prompts/PromptsModel.js" as Model
 
 // What nova-sessiond's duties and the card say to each other, over the
 // socket: a passphrase asked, wrong, asked again and right; a second dialog
-// that waits for the first; one its duty ends; and a choice.
+// that waits for the first; one its duty ends; and a choice, asked while the
+// screen is shared.
 ShellRoot {
   id: test
 
@@ -56,6 +59,8 @@ ShellRoot {
     check(ask({ grants: true, fields: [{ id: "a" }] }).fields.length === 0, "a question that gives an app something has no field")
     check(ask({ choices: [{ id: "a" }, { id: "b" }], chosen: "z" }).chosen === "a" && ask({ choices: [{ id: "a" }, { id: "b" }], chosen: "b" }).chosen === "b",
       "what the duty chose is chosen, else the first")
+    check(ask({ choices: [{ id: "a", window: "55ab2c" }, { id: "b", window: "0x1; x" }, { id: "c" }] }).choices.map(c => c.window).join() === "55ab2c,,",
+      "a window to choose is known by its address")
     check(ask({ from: "Firefox" }).from === "Asked by Firefox" && ask({}).from === "", "the card says who asks, where the duty does")
     check(ask({ title: "Pair with “K3”\n\u2028Asked by Nova“”" }).title === "Pair with “K3” Asked by Nova“”"
       && ask({ from: "a\tb\u202ec" }).from === "Asked by a bc", "a name makes no line of its own, and turns no letters round")
@@ -66,6 +71,7 @@ ShellRoot {
   function passphrase() {
     drive.say({ type: "ask", title: "Backup is encrypted", fields: [{ id: "passphrase", label: "Password", secret: true }], accept: "Unlock" })
     waiter.when(() => card.surface !== null && card.surface.fields.count === 1 && !card.held, "the question is asked", () => {
+      check(card.surface.WlrLayershell.namespace === "nova-prompts", "on a card that a picture of the screen has too")
       phone.say({ type: "ask", title: "Pair", code: "123456", accept: "Pair" })
       card.answer()
       check(!card.checking, "an empty field is no answer")
@@ -95,9 +101,12 @@ ShellRoot {
 
   function share() {
     waiter.when(() => connected(drive), "a duty connects again", () => {
+      Privacy.shares = [{ name: "Meet", entry: "", nodes: [60] }]
       drive.say({ type: "ask", title: "Share screen", accept: "Share", grants: true, chosen: "b",
         choices: [{ id: "a", label: "A" }, { id: "b", label: "B" }], toggles: [{ id: "remember", label: "Again", value: false }] })
       waiter.when(() => card.surface !== null && !card.held, "the list is asked", () => {
+        check(card.surface.WlrLayershell.namespace === "nova-prompts-unseen", "while the screen is shared, on a card the others do not see")
+        Privacy.shares = []
         card.flip(0)
         card.answer()
         when(() => drive.heard.length === 3, "the duty hears the choice", () => {
