@@ -62,8 +62,13 @@ missed() { # unit
 
 check_shell() {
   in_session || return 0
-  NOVA_SHELL_IPC_TIMEOUT=1s nova-shell shell ping >/dev/null 2>&1 ||
+  ! NOVA_SHELL_IPC_TIMEOUT=1s nova-shell shell ping >/dev/null 2>&1 || return 0
+  # What starts it again has given up: a restart alone would end the same.
+  if nova-session-pgrep -f nova-launch-shell >/dev/null; then
     problem --safe shell "The bar and the menus are not running" "The Nova shell does not answer." nova restart shell
+  else
+    problem shell "The bar and the menus cannot start" "The Nova shell stopped every time: journalctl -b -t nova-shell says why. If an update broke it, the next one may mend it, or go back to the snapshot from before it, in the boot menu." nova update
+  fi
 }
 
 check_notifications() {

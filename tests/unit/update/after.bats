@@ -91,6 +91,11 @@ ended() { # phase back
   [ "$(calls 'The update did not finish')" -eq 1 ]
 }
 
+@test "a shell that could not start is tried again with what was installed" {
+  stub nova-session-pgrep '[[ $* != "-f nova-launch-shell" ]] && echo 77'
+  after
+  [ "$(calls '^nova-restart-shell')" -eq 1 ]
+}
 
 @test "a shell whose files were replaced is started anew, once" {
   touch "$DB/local/quickshell-0.3.1-2/desc"

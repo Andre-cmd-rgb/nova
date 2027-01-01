@@ -57,6 +57,9 @@ newer() { # program package...
   return 1
 }
 
+# A shell that could not start, and was given up on, may with what was installed.
+nova-session-pgrep -f nova-launch-shell >/dev/null || nova-restart-shell || true
+
 if newer quickshell nova quickshell qt6-base qt6-declarative; then
   # The lock, also where nobody can say whether it is on, and what would close
   # with the shell: a window, a panel, a password or a reply being typed.
