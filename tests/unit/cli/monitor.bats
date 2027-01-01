@@ -332,6 +332,19 @@ given_live() {
   [ "$(arranged)" = "DP-2=1920x0 eDP-1=0x0" ]
 }
 
+@test "position: a display that shows another's picture has no place, and is next to none" {
+  jq '.[1].mirrorOf = "0" | . + [.[1] + {id: 2, name: "HDMI-A-1", description: "Other 1", mirrorOf: "none"}]' "$LIVE" >"$LIVE.new"
+  mv "$LIVE.new" "$LIVE"
+  run cmd_set HDMI-A-1 position right-of DP-2
+  [ "$status" -ne 0 ]
+  run cmd_set DP-2 position right-of eDP-1
+  [ "$status" -ne 0 ]
+  [[ $output == *"shows the picture of another display"* ]]
+  cmd_set HDMI-A-1 position left-of eDP-1
+  cmd_keep
+  [ "$(jq -c . "$arrangements")" = '[{"eDP-1":"2560x0","desc:Other 1":"0x0"}]' ]
+}
+
 @test "position: needs another display that is on" {
   run cmd_set DP-2 position right-of DP-2
   [ "$status" -ne 0 ]

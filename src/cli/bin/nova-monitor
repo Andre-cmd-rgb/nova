@@ -336,10 +336,12 @@ cmd_set() {
 cmd_position() { # <name> <where> <other> <live> <candidate>
   local name=$1 where=$2 other=$3 live=$4 candidate=$5 placed
   case $where in left-of | right-of | above | below) ;; *) die "position takes left-of, right-of, above or below, and a display" ;; esac
-  [[ $other != "$name" ]] && jq -e --arg o "$other" 'any(.[]; .name == $o and .disabled != true)' <<<"$live" >/dev/null ||
+  [[ $other != "$name" ]] && jq -e --arg o "$other" "$JQ_LIB"'any(.[]; .name == $o and own)' <<<"$live" >/dev/null ||
     die "no display '$other' on to put it next to"
+  jq -e --arg name "$name" "$JQ_LIB"'any(.[]; .name == $name and own)' <<<"$live" >/dev/null ||
+    die "$name is off, or shows the picture of another display"
   placed=$(jq -c --arg name "$name" --arg where "$where" --arg other "$other" "$JQ_LIB"'
-    [.[] | select(.disabled != true) | {name, x, y} + logical] as $d |
+    [.[] | select(own) | {name, x, y} + logical] as $d |
     first($d[] | select(.name == $other)) as $o | first($d[] | select(.name == $name)) as $s |
     (if $where == "left-of" then {x: ($o.x - $s.w), y: $o.y}
      elif $where == "right-of" then {x: ($o.x + $o.w), y: $o.y}
@@ -359,7 +361,7 @@ cmd_arrange() { # <display>=<X>x<Y>...
     placed=$(jq -c --arg name "${BASH_REMATCH[1]}" --argjson x "${BASH_REMATCH[2]}" --argjson y "${BASH_REMATCH[3]}" '. + [{$name, $x, $y}]' <<<"$placed")
   done
   placed=$(jq -ce --argjson placed "$placed" "$JQ_LIB"'
-    [.[] | select(.disabled != true and (.mirrorOf // "none") == "none") | {name} + logical] as $on |
+    [.[] | select(own) | {name} + logical] as $on |
     if ($on | map(.name) | sort) != ($placed | map(.name) | sort) then false
     else [$placed[] | . as $p | $p + first($on[] | select(.name == $p.name))] as $d |
       if any(range(0; $d | length) as $i | range(0; $i) | [$d[$i], $d[.]];
