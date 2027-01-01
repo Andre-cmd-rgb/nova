@@ -15,7 +15,7 @@ url='https://github.com/Andre-cmd-rgb/nova'
 license=(MIT)
 depends=(
   curl             # the speech model's download
-  onnxruntime-cpu  # runs it
+  onnxruntime      # runs it, whichever build of it is there
   pipewire-audio   # pw-record
   wl-clipboard
 )
