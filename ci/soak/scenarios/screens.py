@@ -6,8 +6,9 @@ from desktop import pss, wait
 
 from . import ONLY, SCALES, SIZES, cable_back, check_screens, close_all, magenta, one_screen, panels, plug, scenario, stripes, there, unplug, unplug_all
 
-# Quickshell's words for a screen gone before it had asked about it.
-GONE = [r"Got removal for monitor", r"Layershell screen does not correspond to a real screen", r"no outputs - creating placeholder"]
+# Quickshell's words for a screen gone before it had asked about it, and for
+# what a window says of its screen until it has the next one.
+GONE = [r"Got removal for monitor", r"attempted to use dangling screen object", r"Layershell screen does not correspond to a real screen", r"no outputs - creating placeholder"]
 
 
 @scenario("screens plugged and unplugged, with menus open", allow=GONE, warm=True, grows=45)

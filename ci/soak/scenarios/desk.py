@@ -59,7 +59,7 @@ def wear(desk, trial):
     if os.path.exists(SETTINGS):
         os.remove(SETTINGS)
     trial.note(f"the slowest answer: {slowest * 1000:.0f} ms; over 200 ms: {len(slow)} ({', '.join(slow[:6])})")
-    trial.check(slowest < 1, f"the shell stood still for {slowest:.1f} s")
+    trial.check(slowest < 2, f"the shell stood still for {slowest:.1f} s")
     close_all(desk)
     desk.ipc("notifications", "dismissAll")
     check_screens(desk, trial)

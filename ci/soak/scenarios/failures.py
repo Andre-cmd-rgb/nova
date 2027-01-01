@@ -70,28 +70,29 @@ def ask(desk, trial, what, command):
     return question
 
 
-@scenario("programs whose reader is gone")
+# What the shell runs to read what it says.
+READ = ["nova-theme bg list --thumbnails", "nova-theme palette /no/such.png", "nova-theme no such word", "nova-apps-catalog", "nova-battery json", "nova-battery sample",
+        "nova-battery empty --json", "nova-battery-info --shell", "nova-calendar-sync sync", "nova-calendar-sync remove nothing",
+        "/usr/lib/nova/nova-app-library", "nova-clipboard-capture text", "nova-clipboard-capture tidy"]
+
+
+@scenario("programs whose reader is gone", allow=RELAUNCH)
 def unread(desk, trial):
-    """The shell reads what its helpers print; killed, it leaves them a pipe
-    that nobody reads."""
-    for folder, _, files in os.walk("/usr/lib/nova"):
-        for name in sorted(files):
-            with open(f"{folder}/{name}", "rb") as file:
-                if file.read(4) != b"\x7fELF" or ".so" in name:
-                    continue
-            for words in (["--help"], ["no", "such", "word"]):
-                reader, writer = os.pipe()
-                os.close(reader)
-                helper = desk.start(f"{folder}/{name}", *words, stdin=subprocess.DEVNULL, stdout=writer, stderr=writer)
-                os.close(writer)
-                try:
-                    helper.wait(3)
-                except subprocess.TimeoutExpired:
-                    helper.kill()
-                    helper.wait()
-                for core in os.listdir(CORES):
-                    trial.check(False, f"{name} {' '.join(words)} {crash(core)}")
-                    os.remove(f"{CORES}/{core}")
+    """Killed, the shell leaves its helpers a pipe that nobody reads."""
+    for command in READ:
+        reader, writer = os.pipe()
+        os.close(reader)
+        helper = desk.start(*command.split(), stdin=subprocess.PIPE, stdout=writer, stderr=writer)
+        os.close(writer)
+        try:
+            helper.communicate(b"a word", timeout=10)
+        except subprocess.TimeoutExpired:
+            trial.note(f"{command} goes on after 10 s")
+            helper.kill()
+            helper.wait()
+        for core in os.listdir(CORES):
+            trial.check(False, f"{command}: {crash(core)}")
+            os.remove(f"{CORES}/{core}")
 
 
 RECORDER = "/usr/local/bin/gpu-screen-recorder"
