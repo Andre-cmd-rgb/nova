@@ -18,7 +18,8 @@ for stub in systemctl loginctl pkexec nmcli bluetoothctl rfkill brightnessctl dd
 done
 chmod +x "$work/bin"/*
 
-WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c /dev/null >"$work/sway.log" 2>&1 &
+printf 'output HEADLESS-1 resolution 1920x1080\n' >"$work/sway.conf"
+WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c "$work/sway.conf" >"$work/sway.log" 2>&1 &
 for ((i = 0; i < 100; i++)); do
   WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -printf '%f\n')
   [[ -z $WAYLAND_DISPLAY ]] || break
@@ -36,7 +37,7 @@ for ((i = 0; i < 300; i++)); do
   [[ $(qs ipc -p "$shell" call shell ping 2>/dev/null || true) != ok ]] || break
   sleep 0.1
 done
-((i < 300)) || { echo "the shell did not start" >&2; tail -n 20 "$work/shell.log" >&2; exit 1; }
+((i < 300)) || { echo "the shell did not start" >&2; tail -n 20 "$work/sway.log" "$work/shell.log" >&2; exit 1; }
 # What starting up leaves to do a little later.
 sleep 15
 

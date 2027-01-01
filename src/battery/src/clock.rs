@@ -60,12 +60,7 @@ fn local(time: i64) -> Tm {
 /// The local date, YYYY-MM-DD.
 pub fn date(time: i64) -> String {
     let tm = local(time);
-    format!(
-        "{:04}-{:02}-{:02}",
-        tm.year + 1900,
-        tm.mon + 1,
-        tm.mday
-    )
+    format!("{:04}-{:02}-{:02}", tm.year + 1900, tm.mon + 1, tm.mday)
 }
 
 pub fn hour(time: i64) -> usize {

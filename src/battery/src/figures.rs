@@ -58,7 +58,7 @@ pub fn rate(rows: &[Row], state: State, now: i64) -> Option<f64> {
         energy += weight * moved;
         time += weight * seconds;
     }
-    (time >= 30.0 && energy > 0.0).then(|| energy / time * 3600.0 / 1e6)
+    (time >= 30.0 && energy > 0.0).then_some(energy / time * 3600.0 / 1e6)
 }
 
 /// The draw of all the time awake on battery, in watts, once there is ten
@@ -72,7 +72,7 @@ pub fn usual(rows: &[Row]) -> Option<f64> {
 
 /// Seconds to move so much energy at so many watts.
 fn seconds(energy: i64, watts: f64) -> i64 {
-    (energy.max(0) as f64 / 1e6 / watts * 3600.0) as i64
+    (energy.max(0) as f64 / 1e6 / watts * 3600.0).round() as i64
 }
 
 /// Right now.
@@ -388,13 +388,11 @@ mod tests {
 
     #[test]
     fn an_hour_keeps_the_charge_it_ended_on_and_one_asleep_the_one_before() {
-        let rows = drain(NOON, 90, 30_000_000, 6.0);
-        let first = clock::hour(NOON);
-        // Three hours on, unless the test's zone has midnight in between.
-        if first > 20 {
-            return;
-        }
-        let hours = hours(&rows, NOON + 3 * 3600);
+        // Noon where the test runs, so that midnight is far.
+        let noon = NOON + (12 - clock::hour(NOON) as i64) * 3600;
+        let rows = drain(noon, 90, 30_000_000, 6.0);
+        let first = 12;
+        let hours = hours(&rows, noon + 3 * 3600);
         assert_eq!(hours.len(), first + 4);
         assert!(hours[..first].iter().all(Option::is_none));
         let at = |h: usize| hours[first + h].as_ref().unwrap();
@@ -405,11 +403,15 @@ mod tests {
     #[test]
     fn apps_are_shares_of_all_that_ran() {
         let day = "2026-12-03".to_string();
-        let used: Use = [(9, apps::ALL, 1000), (9, "firefox", 300), (10, "firefox", 200)]
-            .into_iter()
-            .chain([(9, "foot", 4), (10, apps::ALL, 1000), (10, "zed", 250)])
-            .map(|(hour, id, time)| ((day.clone(), hour, id.to_string()), time))
-            .collect();
+        let used: Use = [
+            (9, apps::ALL, 1000),
+            (9, "firefox", 300),
+            (10, "firefox", 200),
+        ]
+        .into_iter()
+        .chain([(9, "foot", 4), (10, apps::ALL, 1000), (10, "zed", 250)])
+        .map(|(hour, id, time)| ((day.clone(), hour, id.to_string()), time))
+        .collect();
         let shares = top_apps(&used, &[day]);
         assert_eq!(shares, [("firefox".into(), 25), ("zed".into(), 13)]);
     }

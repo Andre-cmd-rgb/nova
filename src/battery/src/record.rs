@@ -132,9 +132,7 @@ fn read_used(file: &Path, date: &str, used: &mut Use) {
         let words: Vec<&str> = line.split('\t').collect();
         if let [hour, id, time] = words[..] {
             if let (Ok(hour), Ok(time)) = (hour.parse(), time.parse::<i64>()) {
-                *used
-                    .entry((date.into(), hour, id.into()))
-                    .or_default() += time;
+                *used.entry((date.into(), hour, id.into())).or_default() += time;
             }
         }
     }
@@ -260,7 +258,11 @@ impl Record {
         let (mut rows, mut used) = (Vec::new(), live.used);
         for date in dates {
             let text = fs::read(self.day(date, "tsv")).unwrap_or_default();
-            rows.extend(String::from_utf8_lossy(&text).lines().filter_map(Row::parse));
+            rows.extend(
+                String::from_utf8_lossy(&text)
+                    .lines()
+                    .filter_map(Row::parse),
+            );
             read_used(&self.day(date, "apps"), date, &mut used);
         }
         rows.extend(live.rows);

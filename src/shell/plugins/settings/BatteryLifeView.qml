@@ -73,13 +73,8 @@ Column {
     return (value > 0 && value < 1 ? "under 1" : Math.round(value)) + "%"
   }
 
-  // "45m on battery at 7.2 W".
-  function use(spell) {
-    return duration(spell.awake) + " on battery at " + power(spell.watts)
-  }
-
   function charge(spell) {
-    return percent(spell.used) + " of a charge" + (spell.asleep >= 1 ? ", " + percent(spell.asleep) + " of it asleep" : "")
+    return percent(spell.used) + " of a charge at " + power(spell.watts) + (spell.asleep >= 1 ? ", " + percent(spell.asleep) + " of it asleep" : "")
   }
 
   readonly property string doing: {
@@ -162,18 +157,32 @@ Column {
 
     Item {
       width: parent.width
-      height: picker.height
+      height: Math.max(picker.height, readout.height)
 
-      Caption {
+      Column {
+        id: readout
         anchors { left: parent.left; right: picker.left; rightMargin: Style.space(16); verticalCenter: parent.verticalCenter }
-        elide: Text.ElideRight
-        wrapMode: Text.NoWrap
-        color: Commons.Color.foreground
-        text: chart.at >= 0 ? chart.words(chart.at) : chart.summary
+        spacing: Style.space(2)
+
+        Text {
+          width: parent.width
+          text: chart.said[0]
+          color: Commons.Color.foreground
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+        }
+        Caption {
+          width: parent.width
+          text: chart.said[1]
+          elide: Text.ElideRight
+          wrapMode: Text.NoWrap
+        }
       }
       ButtonGroup {
         id: picker
-        anchors.right: parent.right
+        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
         options: [{ value: "today", label: "Today" }, { value: "week", label: "Week" }]
         value: root.range
         onChanged: value => {
@@ -200,12 +209,15 @@ Column {
       property int walked: -1
       readonly property int at: pointed >= 0 ? pointed : activeFocus ? walked : -1
 
-      readonly property string summary: {
-        if (!root.weekly) return root.spell.awake > 0 ? root.use(root.spell) + "  ·  " + root.charge(root.spell) : "Not on battery today"
-        const days = columns.filter(day => day.awake > 0)
-        if (days.length === 0) return "Not on battery in the last 7 days"
-        const awake = days.reduce((sum, day) => sum + day.awake, 0)
-        return root.duration(awake) + " on battery in the last 7 days"
+      // What the page says over the chart: of the column pointed at, or of
+      // all of them.
+      readonly property var said: at >= 0 ? words(at) : summary
+      readonly property var summary: {
+        const spells = root.weekly ? columns : [root.spell]
+        const awake = spells.reduce((sum, spell) => sum + (spell.awake || 0), 0)
+        if (awake <= 0) return ["Not on battery", root.weekly ? "In the last 7 days" : "Today"]
+        const used = spells.reduce((sum, spell) => sum + spell.used, 0)
+        return [root.duration(awake) + " on battery", root.weekly ? root.percent(used / 7) + " of a charge a day" : root.charge(root.spell)]
       }
 
       function when(index) {
@@ -213,12 +225,14 @@ Column {
         return Qt.formatDate(new Date(columns[index].date + "T12:00"), "dddd")
       }
 
+      // The hour's charge, or the day, and what it was spent on.
       function words(index) {
         const column = columns[index]
-        if (!column) return when(index)
-        if (root.weekly) return when(index) + "  ·  " + (column.awake > 0 ? root.use(column) + "  ·  " + root.charge(column) : "not on battery")
-        const did = column.awake > 0 ? root.use(column) : column.plugged ? "plugged in" : "asleep or off"
-        return when(index) + "  ·  " + column.percent + "%  ·  " + did
+        if (!column) return [when(index), ""]
+        const used = column.awake > 0 ? root.duration(column.awake) + " on battery" : ""
+        if (root.weekly) return [when(index), used ? used + ", " + root.charge(column) : "Not on battery"]
+        return [when(index) + "  ·  " + column.percent + "%",
+          used ? used + " at " + root.power(column.watts) : column.plugged ? "Plugged in" : "Asleep or off"]
       }
 
       width: parent.width
@@ -230,7 +244,7 @@ Column {
       Keys.onRightPressed: walked = Math.min(columns.length - 1, walked + 1)
 
       Accessible.role: Accessible.Chart
-      Accessible.name: (root.weekly ? "The last 7 days" : "Today") + ": " + (at >= 0 ? words(at) : summary)
+      Accessible.name: (root.weekly ? "The last 7 days" : "Today") + ": " + said.join(", ")
       Accessible.focusable: true
 
       Repeater {
@@ -390,7 +404,7 @@ Column {
     running: true
     command: ["nova-power-profile", "default"]
     stdout: StdioCollector {
-      onStreamFinished: root.modes = Object.fromEntries(text.trim().split("\n").map(line => line.split("\t")))
+      onStreamFinished: root.modes = text.trim().split("\n").reduce((all, line) => Object.assign(all, { [line.split("\t")[0]]: line.split("\t")[1] }), {})
     }
   }
   Process {

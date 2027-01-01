@@ -16,7 +16,6 @@ set -euo pipefail
 ((EUID != 0)) || export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
-SUPPLY=${NOVA_POWER_SUPPLY:-/sys/class/power_supply}
 KEPT=${NOVA_BATTERY_LIMIT_KEPT:-/var/lib/nova/battery-limit}
 SELF=/usr/lib/nova/bin/nova-battery-limit
 

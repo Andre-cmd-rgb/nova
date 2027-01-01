@@ -14,6 +14,7 @@ load ../test_helper
   run --separate-stderr dbus-run-session -- "$BATS_TEST_DIRNAME/idle-session" "$root" "$SCRATCH" 20
   teardown_scratch
   echo "# wake-ups a second, and thousandths of a processor: $output" >&3
+  [ "$status" -eq 0 ] || echo "$stderr"
   [ "$status" -eq 0 ]
   read -r wakeups busy <<<"$output"
   ((${wakeups%.*} < 10))

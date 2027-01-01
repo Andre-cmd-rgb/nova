@@ -43,7 +43,7 @@ ShellRoot {
       () => count(reading) === 1, 300],
     ["a minute later: another", () => { battery.sampled -= 60000; battery.energy = 19.8 },
       () => count(reading) === 2, 300],
-    ["the charger in: at once", () => battery.state = 1,
+    ["the charger in: at once", () => battery.charging = 1,
       () => count(reading) === 3, 300],
     ["nearly empty: the notice first", () => { battery.draining = true; battery.percent = 3 },
       () => count(soon) === 1 && count(now) === 0, 0],

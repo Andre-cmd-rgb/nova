@@ -16,7 +16,7 @@ Item {
   property int percent: Charge.percent
   property bool plugged: Charge.plugged
   property bool draining: Charge.draining
-  property int state: Charge.present ? Charge.device.state : 0
+  property int charging: Charge.present ? Charge.device.state : 0
   property real energy: Charge.present ? Charge.device.energy : 0
 
   // Where the computer sleeps or hibernates, in percent: before 2, where
@@ -29,7 +29,7 @@ Item {
 
   onLowChanged: warn()
   onCriticalChanged: critical ? countdown.begin() : countdown.stop()
-  onStateChanged: sample()
+  onChargingChanged: sample()
   onEnergyChanged: if (Math.abs(Date.now() - sampled) >= 60000) sample()
   Component.onCompleted: {
     warn()

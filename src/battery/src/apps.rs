@@ -100,12 +100,18 @@ mod tests {
     #[test]
     fn units_are_named_by_their_apps() {
         for (unit, id) in [
-            ("app-Hyprland-google\\x2dchrome-b495a5aa.scope", "google-chrome"),
+            (
+                "app-Hyprland-google\\x2dchrome-b495a5aa.scope",
+                "google-chrome",
+            ),
             ("app-flatpak-us.zoom.Zoom-12345.scope", "us.zoom.Zoom"),
             ("app-mpv-2.scope", "mpv"),
             ("app-firefox@4642ef3c.service", "firefox"),
             ("app-org.kde.konsole.slice", "org.kde.konsole"),
-            ("app-dbus\\x2d:1.2\\x2dorg.gnome.Maps.slice", "org.gnome.Maps"),
+            (
+                "app-dbus\\x2d:1.2\\x2dorg.gnome.Maps.slice",
+                "org.gnome.Maps",
+            ),
         ] {
             assert_eq!(app(unit).as_deref(), Some(id), "{unit}");
         }
@@ -119,8 +125,16 @@ mod tests {
         let times = |units: &[(&str, i64)]| -> Times {
             units.iter().map(|(u, t)| (u.to_string(), *t)).collect()
         };
-        let before = times(&[(ALL, 100), ("app-foot-1.scope", 40), ("app-foot-2.scope", 50)]);
-        let now = times(&[(ALL, 190), ("app-foot-1.scope", 45), ("app-foot-3.scope", 7)]);
+        let before = times(&[
+            (ALL, 100),
+            ("app-foot-1.scope", 40),
+            ("app-foot-2.scope", 50),
+        ]);
+        let now = times(&[
+            (ALL, 190),
+            ("app-foot-1.scope", 45),
+            ("app-foot-3.scope", 7),
+        ]);
         assert_eq!(spent(&before, &now), times(&[(ALL, 90), ("foot", 12)]));
         assert!(spent(&Times::new(), &now).is_empty(), "the first reading");
     }

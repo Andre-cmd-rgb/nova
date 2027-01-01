@@ -245,7 +245,10 @@ pub mod tests {
         );
         let b = read(&root).unwrap();
         assert_eq!(b.state, State::Discharging);
-        assert_eq!((b.energy, b.full, b.power), (50_000_000, 68_000_000, 9_000_000));
+        assert_eq!(
+            (b.energy, b.full, b.power),
+            (50_000_000, 68_000_000, 9_000_000)
+        );
         assert_eq!((b.percent, b.health()), (74, Some(94)));
         assert_eq!(b.cycles, [551], "a count of 0 is a battery that keeps none");
     }
@@ -259,7 +262,10 @@ pub mod tests {
             "type=Battery,status=Discharging,charge_now=3000000,charge_full=5000000,current_now=1000000,voltage_now=15000000",
         );
         let b = read(&root).unwrap();
-        assert_eq!((b.energy, b.full, b.power), (45_000_000, 75_000_000, 15_000_000));
+        assert_eq!(
+            (b.energy, b.full, b.power),
+            (45_000_000, 75_000_000, 15_000_000)
+        );
         assert_eq!((b.percent, b.health()), (60, None));
     }
 

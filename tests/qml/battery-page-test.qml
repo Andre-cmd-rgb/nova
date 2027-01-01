@@ -3,7 +3,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import qs.Commons
+import qs.Commons as Commons
 import "plugins/settings"
 
 // Settings' Battery page from a made-up record: what it says of now, the
@@ -58,15 +58,14 @@ echo "$*" >>"$HOME/stub-calls"
   FloatingWindow {
     implicitWidth: 720
     implicitHeight: 1500
-    color: Color.background
+    color: Commons.Color.background
 
+    // Settings at its narrowest, and wider once it shows the week.
     Loader {
       id: page
       active: false
       focus: true
-      x: 28
-      y: 28
-      width: 664
+      width: 495
       sourceComponent: BatteryLifeView {
         width: page.width
         info: ({ present: true, limit: { kind: "threshold", limit: 85, on: true, start: 75 }, lid: "sleep", powerButton: "menu", hibernate: "" })
@@ -104,19 +103,19 @@ echo "$*" >>"$HOME/stub-calls"
 
   // TEMPORARY: pictures
   Process { running: true; command: ["mkdir", "-p", "/tmp/nova-shots"] }
-  function shot(name) { page.parent.grabToImage(r => r.saveToFile("/tmp/nova-shots/" + name + ".png")) }
+  function shot(name) { page.grabToImage(r => r.saveToFile("/tmp/nova-shots/" + name + ".png")) }
 
   function look() {
     shot("battery-today")
     check(shows("62%") && shows("3h 12m left"), "the charge, and the time left")
     check(shows("7.2 W  ·  1h 40m since 96%"), "the draw, and since when")
     check(shows("5h 30m") && shows("At your usual 7.1 W"), "how long a full charge lasts")
-    check(shows("2h 30m on battery at 7.2 W  ·  44% of a charge, 2% of it asleep"), "today in a line")
+    check(shows("2h 30m on battery") && shows("44% of a charge at 7.2 W, 2% of it asleep"), "today in a line")
 
     const chart = find(item => item.columns !== undefined && item.peak !== undefined)
-    check(chart.columns.length === 24 && chart.words(9) === "09:00  ·  82%  ·  57m on battery at 6.1 W", "an hour, read out")
-    check(chart.words(8).endsWith("plugged in") && chart.words(10).endsWith("asleep or off") && chart.words(3) === "03:00", "what else an hour may be")
-    check(chart.activeFocusOnTab && chart.Accessible.name.indexOf("Today: 2h 30m") === 0, "the chart is a Tab stop, and says what it shows")
+    check(chart.columns.length === 24 && chart.words(9).join() === "09:00  ·  82%,57m on battery at 6.1 W", "an hour, read out")
+    check(chart.words(8)[1] === "Plugged in" && chart.words(10)[1] === "Asleep or off" && chart.words(3)[0] === "03:00", "what else an hour may be")
+    check(chart.activeFocusOnTab && chart.Accessible.name.indexOf("Today: 2h 30m on battery, 44%") === 0, "the chart is a Tab stop, and says what it shows")
 
     check(shows("firefox") && shows("41%") && shows("Nova") && shows("org.example.Gone"), "what used it")
     check(shows("74%") && shows("40.5 of 54.7 Wh") && shows("144"), "health and cycles")
@@ -137,8 +136,9 @@ echo "$*" >>"$HOME/stub-calls"
 
     group("week").changed("week")
     const week = find(item => item.columns !== undefined && item.peak !== undefined)
-    check(week.columns.length === 7 && week.words(2) === "Thursday  ·  not on battery", "the week, a column a day")
+    check(week.columns.length === 7 && week.words(2).join() === "Thursday,Not on battery", "the week, a column a day")
     check(!shows("Nova") && shows("38%"), "  and what used it then")
+    page.width = 700
     shot("battery-week")
     last.start()
   }
