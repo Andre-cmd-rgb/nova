@@ -112,7 +112,7 @@ app() { jq -c --arg id "$1" '.apps[] | select(.id == $id) | [.flatpak, .direct, 
   [ "${lines[2]}" = "  microphone: asks" ]
   [ "${lines[3]}" = "  notifications: allowed" ]
   [ "${lines[4]}" = "  network: allowed, without asking" ]
-  [ "${lines[7]}" = "org.gnome.Maps (not installed)" ]
+  [ "${lines[7]}" = "org.gnome.Maps (not a Flatpak)" ]
 }
 
 @test "allow and deny: an app's answer, the location's as its accuracy with its last use kept" {
@@ -165,6 +165,13 @@ app() { jq -c --arg id "$1" '.apps[] | select(.id == $id) | [.flatpak, .direct, 
   override user com.discordapp.Discord 'shared=!network;'
   "$PRIVACY" reset com.discordapp.Discord
   grep -qx 'flatpak override --user --reset com.discordapp.Discord' "$CALLS"
+}
+
+@test "all your files, allowed again: as much of them as the app was made to have" {
+  made system org.example.Files 'shared=network;\nfilesystems=host:ro;xdg-music;'
+  "$PRIVACY" allow org.example.Files files
+  "$PRIVACY" allow com.discordapp.Discord files
+  [ "$(cat "$CALLS")" = "$(printf 'flatpak override --user --filesystem=%s\n' 'host:ro org.example.Files' 'home com.discordapp.Discord')" ]
 }
 
 @test "a wrong app, permission or verb is refused, as a usage error, before the store is asked" {

@@ -7,10 +7,9 @@ import qs.Commons as Commons
 import qs.Ui
 import "PrivacyModel.js" as Model
 
-// Privacy: who uses the camera, the microphone and the screen, now and since
-// the login (Commons/Privacy.qml's word, as the bar's indicator has it), what
-// knows where the computer is, and what each sandboxed app may use (`nova
-// privacy`).
+// Privacy: who uses the camera, the microphone and the screen, now and lately
+// (Commons/Privacy.qml's word, as the bar's indicator has it), what knows
+// where the computer is, and what each app may use (`nova privacy`).
 Column {
   id: root
   spacing: Style.space(22)
@@ -25,6 +24,7 @@ Column {
   property var recent: Privacy["recent"]
   // `nova privacy --json`, with the changes made since laid over it.
   property var listing: ({})
+  property bool unread: false
   property string failure: ""
   // The app whose sheet is open.
   property string chosen: ""
@@ -38,7 +38,10 @@ Column {
   readonly property bool zoned: !!shell && forecast && !location.weather && shell.shellConfig?.timeZone?.automatic === true
   readonly property var library: shell && shell.appLibrary ? shell.appLibrary : null
 
-  Component.onCompleted: reader.running = true
+  // An app that was just used may have asked for something.
+  readonly property bool front: Window.active
+  onFrontChanged: if (front) next()
+  Component.onCompleted: next()
 
   ServiceHold {
     service: Privacy
@@ -91,9 +94,10 @@ Column {
         if (changer.running || root.changes.length > 0) return
         try {
           const read = JSON.parse(text)
-          if (Array.isArray(read.apps)) root.listing = read
+          root.unread = !Array.isArray(read.apps)
+          if (!root.unread) root.listing = read
         } catch (none) {
-          root.failure = "What the apps may use could not be read."
+          root.unread = true
         }
       }
     }
@@ -109,7 +113,10 @@ Column {
     title: "CAMERA, MICROPHONE AND SCREEN"
     Repeater {
       id: uses
-      model: Model.uses(root.using, root.recent, clock.date.getTime() / 1000)
+      model: ScriptModel {
+        values: Model.uses(root.using, root.recent, clock.date.getTime() / 1000)
+        objectProp: "key"
+      }
       Line {
         id: use
         required property var modelData
@@ -133,7 +140,7 @@ Column {
     }
     Line {
       visible: uses.count === 0
-      label: "Not used since you logged in"
+      label: "Not in use"
     }
   }
 
@@ -164,9 +171,14 @@ Column {
   }
 
   Section {
-    title: "APPS IN A SANDBOX"
+    title: "WHAT APPS MAY USE"
+    // A row stays itself as its app changes: its button has the keys again
+    // after the sheet.
     Repeater {
-      model: Model.rows(root.listing, root.nameOf)
+      model: ScriptModel {
+        values: Model.rows(root.listing, root.nameOf, id => root.entryOf(id) !== null)
+        objectProp: "id"
+      }
       Line {
         id: row
         required property var modelData
@@ -180,6 +192,7 @@ Column {
           bordered: true
           tabStop: true
           onClicked: {
+            root.failure = ""
             if (row.modelData.gone) root.reset(row.modelData.id)
             else root.chosen = row.modelData.id
           }
@@ -187,10 +200,10 @@ Column {
       }
     }
     footer: [
-      Failure { text: root.failure },
+      Failure { text: root.app ? "" : root.failure || (root.unread ? "What the apps may use could not be read." : "") },
       Caption {
         width: parent.width
-        text: "Apps from Flathub ask before they use these. Every other app is part of the system, and can use all of it without asking."
+        text: "An app from Flathub can use only what is listed with it. Every other app is part of the system, and can use all of it without asking."
       }
     ]
   }
@@ -248,6 +261,8 @@ Column {
         }
       }
     }
+
+    Failure { text: root.failure }
 
     Item {
       width: parent.width

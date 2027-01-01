@@ -25,7 +25,7 @@ function sentence(words) {
 }
 
 // A row for each app that uses the camera, the microphone or the screen, and
-// then for each that did: {name, icon, now, detail, when}. <using> is
+// then for each that did: {key, name, icon, now, detail, when}. <using> is
 // Privacy's rows by kind; <recent>, [{kind, key, name, icon, until}].
 function uses(using, recent, now) {
   const rows = []
@@ -50,16 +50,18 @@ function uses(using, recent, now) {
     app.kinds.push(KINDS[one.kind])
     app.until = Math.max(app.until, one.until)
   }
-  return rows.map(app => ({ name: app.name, icon: app.icon, now: app.now, detail: sentence(app.kinds), when: app.now ? "In use" : Ago.ago(app.until, now) }))
+  return rows.map(app => ({ key: app.key, name: app.name, icon: app.icon, now: app.now, detail: sentence(app.kinds), when: app.now ? "In use" : Ago.ago(app.until, now) }))
 }
 
 function apps(listing) {
   return listing && Array.isArray(listing.apps) ? listing.apps : []
 }
 
-// The apps by name, each with what it may use in a few words.
-function rows(listing, nameOf) {
-  return apps(listing).map(app => ({ id: app.id, name: nameOf(app.id), gone: !app.flatpak, detail: app.flatpak ? may(app) : "No longer installed" }))
+// The apps by name, each with what it may use in a few words. One of the
+// system's asks for some of it too: it is <here> by its desktop entry.
+function rows(listing, nameOf, here) {
+  const gone = app => !app.flatpak && !here(app.id)
+  return apps(listing).map(app => ({ id: app.id, name: nameOf(app.id), gone: gone(app), detail: gone(app) ? "No longer installed" : may(app) }))
     .sort((a, b) => a.gone - b.gone || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 }
 
