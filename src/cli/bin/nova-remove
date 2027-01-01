@@ -161,7 +161,8 @@ homes() {
     fi
     if [[ -n $notes ]]; then
       [[ $uid == "${SUDO_UID:-0}" ]] || tell say "$name:"
-      tell sed 's/^/  /' <<<"$notes"
+      # Another account chose the names in it: no control codes of theirs.
+      tell sed 's/[[:cntrl:]]//g; s/^/  /' <<<"$notes"
     fi
     as find "$home/.config/systemd/user" -type l -name 'nova-*' -delete 2>/dev/null || true
     [[ -z $purge || $uid != "${SUDO_UID:-}" ]] || as rm -rf -- "$home/.config/nova" "$home/.local/share/nova"
