@@ -251,6 +251,7 @@ def cut_off(vm):
     vm.shot("half way", still=False)
     vm.pull_the_plug()
     vm.boot()
+    vm.run("rm -f /var/lib/pacman/db.lck")  # as install.sh says to
     vm.check("the computer starts after the power went", "" if vm.ok("systemctl is-active multi-user.target") or vm.ok("sleep 20; systemctl is-active multi-user.target") else "it does not get there")
     vm.install()
     vm.reboot()

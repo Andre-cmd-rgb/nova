@@ -97,7 +97,7 @@ class Computer(VM):
         self.wait(f"pgrep -t tty{number} -u {USER}", 20, "a login on the console")
         self.run(f"rm -f /tmp/{number}.status", check=False)
         time.sleep(1)
-        self.type("clear; " + command + f"; echo $status$? >/tmp/{number}.status\n")
+        self.type("clear; " + command + f"; echo $? >/tmp/{number}.status\n")
         return f"/tmp/{number}.status"
 
     # Nova

@@ -6,29 +6,32 @@
 #   ci/vm/packages <folder> [version]
 set -euo pipefail
 
-out=$(mkdir -p "$1" && cd "$1" && pwd)
-version=${2:-2.0.0.$(date -u +%Y%m%d%H%M)}
+mkdir -p "$1"
+out=$(cd "$1" && pwd)
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 root=${NOVA_ROOT:-/tmp/nova-root}
+version=${2:-2.0.0.$(date -u +%Y%m%d%H%M)}
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 export PKGDEST=$out PKGEXT=.pkg.tar.zst PACKAGER='Nova <nova@localhost>'
 
-pack() { # package, what its package() does
+pack() { # package, version, what stands in for its build
   mkdir "$work/$1"
   cp "$repo/packaging/$1"/* "$work/$1"
   mv "$work/$1/PKGBUILD" "$work/$1/real"
   cat >"$work/$1/PKGBUILD" <<END
 source ./real
 source=() sha256sums=() makedepends=() checkdepends=()
-pkgver=$version
+pkgver=$2
 unset -f pkgver prepare build check
-package() { $2; }
+eval "real_\$(declare -f package)"
+make() { cp -a --no-preserve=ownership '$root/.' "\$pkgdir"; rm -rf "\$pkgdir/usr/share/nova/wallpapers"; }
+package() { ln -sfn '$repo' "\$srcdir/nova"; cd "\$srcdir"; $3; }
 END
   (cd "$work/$1" && makepkg --nodeps --noconfirm --force)
 }
 
-pack nova "cp -a --no-preserve=ownership '$root/.' \"\$pkgdir\" && rm -rf \"\$pkgdir/usr/share/nova/wallpapers\"; install -Dm644 '$repo/LICENSE' -t \"\$pkgdir/usr/share/licenses/nova\""
-pack nova-wallpapers "cp -a --no-preserve=ownership '$repo/out/wallpapers/.' \"\$pkgdir\""
+pack nova "$version" real_package
+pack nova-wallpapers "$("$repo/theme/wallpapers/version")" "cp -a --no-preserve=ownership nova/out/wallpapers/. \"\$pkgdir\""
 (cd "$repo/packaging/nova-keyring" && BUILDDIR=$work makepkg --nodeps --noconfirm --force)
 ls -l "$out"
