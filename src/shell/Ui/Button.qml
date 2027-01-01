@@ -42,6 +42,12 @@ Pressable {
   implicitWidth: Style.onGrid(Math.max(implicitHeight, _iconRoom + (label.visible ? label.implicitWidth : 0) + 2 * padX))
   implicitHeight: Math.max(Style.spacing.controlHeight, words.implicitHeight + 2 * Style.spacing.xs)
 
+  // What deletes asks first, often in the same place: a double click is not to
+  // answer that.
+  function _arrive() { if (danger) _heedsFrom = Date.now() + Qt.styleHints.mouseDoubleClickInterval }
+  onTextChanged: _arrive()
+  onVisibleChanged: _arrive()
+
   _buttons: Qt.LeftButton | Qt.RightButton
   Accessible.name: text || tooltipText
   Accessible.checkable: _role === Accessible.RadioButton

@@ -19,6 +19,8 @@ ControlFace {
 
   readonly property alias _pointer: pointer
   property int _buttons: Qt.LeftButton
+  // The pointer's clicks count from then on, in Date.now()'s time.
+  property real _heedsFrom: 0
   // The ring is for the keyboard: a click gives the focus without it.
   property bool _byPointer: false
   readonly property bool _ringed: tabStop && activeFocus && !_byPointer
@@ -58,7 +60,7 @@ ControlFace {
         pressable._byPointer = true
         pressable.forceActiveFocus()
       }
-      if (mouse.button !== Qt.RightButton) pressable.clicked()
+      if (mouse.button !== Qt.RightButton && Date.now() >= pressable._heedsFrom) pressable.clicked()
     }
   }
 
