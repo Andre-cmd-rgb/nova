@@ -34,15 +34,28 @@ critical="$REPO_ROOT/src/cli/bin/nova-battery-critical"
 slept() { grep -oE '^systemctl (hibernate|suspend).*' "$SCRATCH/calls" || true; }
 
 @test "the notice says what comes, and how to stop it" {
-  "$critical" soon 30
+  [ "$("$critical" soon 30)" = 7 ]
   grep -q 'Battery nearly empty Hibernating in 30 seconds. Plug in the charger to stop it. -t 30000' "$SCRATCH/calls"
   CANNOT=1 "$critical" soon 30
   grep -q 'Battery nearly empty Sleeping in 30 seconds.' "$SCRATCH/calls"
 }
 
+@test "one notice takes the place of the one before, and goes with the charger in" {
+  "$critical" soon 10 7
+  grep -q '^nova-notification-send -p -r 7 ' "$SCRATCH/calls"
+  "$critical" over 7
+  grep -q '^busctl .* CloseNotification u 7$' "$SCRATCH/calls"
+}
+
 @test "then root's half is asked, through polkit" {
   "$critical" now
   [ "$(cat "$SCRATCH/calls")" = "pkexec /usr/lib/nova/nova-battery-critical-apply" ]
+}
+
+@test "a computer that will not sleep says so, and what to do" {
+  REFUSED=1 run "$critical" now 7
+  [ "$status" -eq 1 ]
+  grep -q '^nova-notification-send -p -r 7 .*-u critical .*save your work now' "$SCRATCH/calls"
 }
 
 @test "nearly empty: it hibernates past what holds sleep off, or else sleeps" {
