@@ -282,11 +282,19 @@ Item {
     path: Commons.Color.themeDir + "/colors.toml"
     printErrors: false
     onLoaded: {
-      const setting = Model.valueOf(text(), "adaptive")
-      if (setting !== selector.adaptive) selector.given = {}
-      selector.adaptive = setting
+      adaptiveWord.reload()
+      const mode = Model.adaptiveMode(text(), adaptiveWord.text())
+      if (mode !== selector.adaptive) selector.given = {}
+      selector.adaptive = mode
       selector.askColors()
     }
+  }
+
+  FileView {
+    id: adaptiveWord
+    path: Commons.Color.stateHome + "/nova/adaptive"
+    blockAllReads: true
+    printErrors: false
   }
 
   // ---------------------------------------------------------------- sizes

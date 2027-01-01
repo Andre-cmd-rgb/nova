@@ -65,6 +65,15 @@ function valueOf(toml, key) {
   return found ? found[1] : ""
 }
 
+// How the theme with this colors.toml reads its picture: "auto", "dark" or
+// "light"; "" for a theme with colours of its own. <chosen> is the word
+// `nova-theme adaptive` keeps, over the theme's.
+function adaptiveMode(toml, chosen) {
+  const written = valueOf(toml, "adaptive")
+  const word = written && (String(chosen || "").trim() || written)
+  return word === "daylight" ? valueOf(toml, "mode") : word
+}
+
 // The colours `nova-theme palette` took from a picture, null for none.
 function swatch(toml) {
   const ground = valueOf(toml, "background")

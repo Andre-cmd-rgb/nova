@@ -24,8 +24,8 @@ Item {
   property int serial: 0
 
   // For the change being made: what the last picture is read from, where
-  // its own file went with its theme, and whether the change is not to be
-  // seen (the same picture, drawn sharper).
+  // its own file went with its theme, and whether the picture comes at once,
+  // for one that could not be read.
   property url last: ""
   property bool quiet: false
 
@@ -74,10 +74,6 @@ Item {
     quiet = false
   }
 
-  function readLink() {
-    linkReader.running = true
-  }
-
   // A picture that cannot be read, on <desktop>: a screen's own gives way to
   // the others'; the others' to what the link names, or the first that
   // nova-theme offers, looked for once.
@@ -113,6 +109,7 @@ Item {
 
   Process {
     id: linkReader
+    running: true
     command: ["readlink", "-f", background.link]
     stdout: StdioCollector {
       onStreamFinished: {
@@ -142,18 +139,10 @@ Item {
   IpcHandler {
     target: "background"
 
-    function refresh(): void {
-      background.readLink()
-    }
-
     // Chosen for every screen.
     function set(path: string): void {
       if (Object.keys(background.own).length > 0) background.keep({})
       if (path !== background.file) background.bring(path, {})
-    }
-
-    function swap(path: string): void {
-      background.bring(path, { quiet: true })
     }
 
     // <finalPath> names <path> by way of the theme in use, and stays when
@@ -187,7 +176,6 @@ Item {
     } catch (e) {
       own = {}
     }
-    readLink()
   }
 
   Variants {

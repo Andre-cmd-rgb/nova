@@ -40,7 +40,9 @@ ShellRoot {
     const palette = "# Taken from a picture\nmode = \"dark\"\nbackground = \"#101010\" # the ground\nforeground = \"#eeeeee\"\naccent = \"#aa00aa\"\nbright_red = \"#ff0000\"\n"
     check(same(Model.swatch(palette), { ground: "#101010", ink: "#eeeeee", hues: ["#aa00aa"] }) && Model.swatch("") === null,
       "a palette's colours, and none of none")
-    check(Model.valueOf("adaptive = \"auto\"", "adaptive") === "auto" && Model.valueOf(palette, "adaptive") === "", "a theme's word for adaptive")
+    const adaptive = "adaptive = \"auto\"\nmode = \"light\"\n"
+    check(same([[adaptive, ""], [adaptive, "dark\n"], [adaptive, "daylight\n"], [palette, "dark\n"]].map(([toml, chosen]) => Model.adaptiveMode(toml, chosen)),
+      ["auto", "dark", "light", ""]), "how the adaptive theme reads its picture: as chosen, and by day as the theme is now")
 
     // Shown as it is only when it is nova-theme's own thumbnail, by its
     // exact path in the state folder; any other path a request names, from

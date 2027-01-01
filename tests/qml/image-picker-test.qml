@@ -78,6 +78,7 @@ ShellRoot {
     echo words >"$HOME/Trips/notes.txt"
     ln -s "$HOME/Trips" "$HOME/.config/nova/backgrounds/Trips"
     echo 'adaptive = "auto"' >"$HOME/.local/state/nova/current/theme/colors.toml"
+    echo light >"$HOME/.local/state/nova/adaptive"
     printf '#!/bin/sh\\necho "$*" >>"$HOME/theme-ran"\\necho "background = \\\\"#101010\\\\""; echo "accent = \\\\"#aa00aa\\\\""\\n' >"$HOME/../bin/nova-theme"
   `, nothing)
 
@@ -121,7 +122,10 @@ ShellRoot {
           "previews are read at the screen's own pixels")
         waiter.when(() => picker.swatch !== null, "the colours the picture gives", () => {
           check(String(picker.swatch.hues) === "#aa00aa", "the colours the picture gives the adaptive theme")
-          choose()
+          shell.run("tail -n 1 \"$HOME/theme-ran\"", ran => {
+            check(ran === "palette " + home + "/w/b.png light", "asked for light, as the theme was told to be (" + ran + ")")
+            choose()
+          })
         })
       })
     })
