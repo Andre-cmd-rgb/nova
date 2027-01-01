@@ -1,0 +1,3 @@
+post_remove() {
+  echo "The speech model stays in the home of whoever downloaded it: 660 MB in ~/.local/state/nova/dictation, which can be deleted."
+}

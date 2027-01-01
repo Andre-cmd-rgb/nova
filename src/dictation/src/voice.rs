@@ -1,53 +1,34 @@
-//! Where the voice is in the recording: when it was last heard, and so when
-//! a pause has begun.
+//! Where the voice is in the recording, and so when a pause has begun.
 //!
-//! The recording is looked at in frames of 20 ms. A frame has voice when its
-//! level (RMS, in dB below full scale, over the last 60 ms) is well over the
-//! room's. The room's level is a low one of the last six seconds (the 10th
-//! percentile of their levels, each over 100 ms): speech has quiet between
-//! its words and phrases, a room has no voice to go under. Up to 0.6 s of
-//! near silence in them (a recording's start, a broadcast's gate) does not
-//! drag it down, as following the quietest frame did: that took the hiss of
-//! two of the recordings measured for voice nearly all the time, so that no
-//! pause was ever found. A fan that starts is the room after a few seconds.
-//!
-//! Sound is kept apart from voice: anything over the room by less, which
-//! may be a word said softly. A pause (voice gone) is when to hear, and
-//! hearing at a wrong one costs a hearing; the end of the sound is how the
-//! dictation knows the words it has are all of them, and a wrong one would
-//! lose words, so it is the more sensitive.
-//!
-//! Pauses are what the dictation looks for: hearing the recording as a
-//! pause begins gives Parakeet the end of a phrase with the room after it,
-//! never a word cut in two. Nothing here decides a word: a frame taken for
-//! voice that was not costs a hearing, never text.
+//! In frames of 20 ms, one has voice when its level is well over the room's:
+//! a low one of the last six seconds, as speech has quiet between its words
+//! and a room has no voice to go under. Sound is told apart from voice:
+//! anything over the room by less, which may be a word said softly. A wrong
+//! pause costs a hearing, a wrong end of the sound would lose words, so that
+//! one is the more sensitive.
 
 use std::collections::VecDeque;
 
-/// Samples a second.
-const RATE: usize = crate::engine::RATE;
+use crate::engine::RATE;
+
 /// A frame: 20 ms.
 const FRAME: usize = RATE / 50;
-/// How far over the room a frame is to have voice.
+/// How far over the room voice is, and never under what: a microphone's hiss.
 const OVER_ROOM_DB: f64 = 10.0;
-/// And never under this, however quiet the room: a microphone's own hiss.
 const QUIETEST_VOICE_DB: f64 = -55.0;
-/// The room's level before the first frame: a quiet one, as if the six
-/// seconds before it had been heard, so that a voice from the first frame
-/// on is a voice (and a louder room, for those six seconds). Erring toward
-/// voice is what keeps words: the end of the voice is how the dictation
-/// knows the words it has are all of them.
+/// The same for sound.
+const OVER_ROOM_SOUND_DB: f64 = 5.0;
+const QUIETEST_SOUND_DB: f64 = -62.0;
+/// The room before the first frame: a quiet one, so that a voice from the
+/// first frame on is a voice.
 const ROOM_START_DB: f64 = -60.0;
-/// The frames the room's level is taken from (six seconds), the frames
-/// each of their levels is over (100 ms), and how low among them it is.
+/// The frames the room's level is taken from (six seconds), those each of
+/// their levels is over (100 ms), and how low among them it is.
 const ROOM_FRAMES: usize = 300;
 const ROOM_SMOOTH: usize = 5;
 const ROOM_PERCENTILE: f64 = 0.1;
 /// The frames a frame's own level is over (60 ms).
 const VOICE_SMOOTH: usize = 3;
-/// How far over the room, and over what, a frame is to have sound.
-const OVER_ROOM_SOUND_DB: f64 = 5.0;
-const QUIETEST_SOUND_DB: f64 = -62.0;
 
 #[derive(Debug, Clone)]
 pub struct Voice {
@@ -295,9 +276,6 @@ pub(crate) mod tests {
         assert_eq!(voice.voice_at(), None);
     }
 
-    // Two of the recordings measured have a moment of near silence (a
-    // broadcast's gate); following the quietest frame down took their hiss
-    // for voice from then on, and no pause was found.
     #[test]
     fn a_moment_of_near_silence_does_not_make_the_hiss_voice() {
         let mut voice = Voice::new();

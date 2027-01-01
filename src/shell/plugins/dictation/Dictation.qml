@@ -1,525 +1,267 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
-import Quickshell.Services.Pipewire
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
-import "../../Commons/AudioNodes.js" as AudioNodes
-import "DictationModel.js" as Model
 
-// Dictation. SUPER + D (default/hypr/keys/dictation.lua) calls press and
-// release here: a hold listens until the release, a tap until the next press.
-// nova-dictationd (src/dictation) does the listening, on a connection of its
-// socket for each dictation: it records, hears what is said while it is
-// said, and answers with the words when the key is let go, which
-// `nova-dictationd --paste` (src/dictation/src/paste.rs) pastes where the
-// cursor is. The pill at the bottom of the screen is a wave, which rises
-// with the voice while it listens and runs on its own while the last words
-// are worked out, and a check once they are in. The microphone is
-// nova-dictationd's choice (src/dictation/src/mic.rs: not Bluetooth
-// headphones' while they play music), asked for ahead, whenever the
-// microphones change, and named in the start, so that the daemon asks
-// PipeWire nothing then; the wave follows the one it says it records from. A Bluetooth headset's microphone
-// hears nothing until the headset's call is up, a second or two on: the
-// pill says it is getting the headset ready until its first sound.
+// Dictation: Super+D held while speaking, or tapped to start and again to
+// stop (src/dictation/hypr.lua). Each one is a nova-dictate of its own
+// (src/dictation), which records, hears and pastes: this starts it, tells it
+// of the let-go, and draws the pill from what it says (session.rs). The
+// speech model's download is here too, so that it outlives Settings' page.
 Item {
   id: root
 
-  // Injected by nova-shell.
   property var shell: null
 
-  // Not read-only, for tests/qml/dictation-socket-test.qml.
-  property string helper: decodeURIComponent(String(Qt.resolvedUrl("bin/dictation")).replace(/^file:\/\//, ""))
-  // nova-dictationd, for its paste. Not read-only, for
-  // tests/qml/dictation-socket-test.qml.
-  property string dictationd: "/usr/lib/nova/nova-dictationd"
-  // nova-dictationd's, which systemd holds (nova-dictationd.socket) and
-  // starts it on.
-  readonly property string socketPath: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/dictation.sock"
-  readonly property string modelSize: "669 MB"
+  property var program: ["/usr/lib/nova/nova-dictate"]
+  property var helper: [decodeURIComponent(String(Qt.resolvedUrl("bin/dictation")).replace(/^file:\/\//, ""))]
+  readonly property string modelSize: "660 MB"
+  // A press let go sooner is a tap.
+  readonly property int tapMs: 350
 
+  // idle, listening, transcribing (the last words are being heard), done (the
+  // check), message, offer (the model's download) or downloading.
   property string phase: "idle"
-  // The phase the pill draws: the last one that was not idle, so the pill
-  // fades out showing what it showed.
+  // The last that was not idle, which the pill shows while it fades out.
   property string look: "idle"
   property bool handsFree: false
   property real pressedAt: 0
-  property int elapsed: 0
-  // What `dictation check` last answered: ready, no-engine, "no-engine
-  // other", no-model, or "no-model metered".
-  property string readiness: ""
-  property bool startWhenChecked: false
-  property bool startHandsFree: false
+  // A dictation asked for while the last one's program still ends.
+  property bool again: false
+  // The headset that is not awake yet, or "".
+  property string waiting: ""
+  // How loud the voice is, 0 to 1.
+  property real loud: 0
   property string messageIcon: ""
   property string message: ""
   property string hint: ""
+
+  readonly property bool downloading: setup.running
   property int progress: 0
   property bool verifying: false
-  // The last download ended without the model (stopped, or the network),
-  // for Settings, which asks downloadState() and says so.
+  // The last download ended without the model, and nobody stopped it.
   property bool downloadFailed: false
-  // This dictation's connection: the lines waiting for it to open, whether
-  // it opened, and whether nova-dictationd has answered (words or why not).
-  property var queued: []
-  property bool reached: false
-  property bool answered: false
-  // How loud the voice is, 0 to 1, for the wave.
-  property real loud: 0
-  property real wave: 0
-  // How far the wave swings, a share of its height above its least (0.15):
-  // with the voice while listening, the loudest to its full height; on its
-  // own after.
-  readonly property real swing: look === "listening" ? 0.2 + 0.65 * loud : 0.45
 
-  readonly property int barCount: 18
-  readonly property int barWidth: Math.max(2, Style.space(3))
-  readonly property int barGap: Math.max(2, Style.space(3))
-  readonly property int rowHeight: card.rowHeight
-  // The pill, for its sizes.
-  readonly property Pill card: window.pill
+  readonly property bool busy: phase === "listening" || phase === "transcribing"
   readonly property bool shown: phase !== "idle"
-  // Drawn only while it holds the bottom of the screen: a message or the
-  // volume's card takes the place for its moment, and the pill is back
-  // after it. Listening, working and pasting go on meanwhile.
+  // A message or the volume may take the bottom of the screen for a moment.
   readonly property bool seen: shown && Bottom.holder === "dictation"
-  readonly property var pipewireSource: Pipewire.defaultAudioSource
-  // Not read-only, for tests/qml/dictation-socket-test.qml (no PipeWire).
-  property var source: pipewireSource
-  property var pipewireNodes: Pipewire.nodes ? Pipewire.nodes.values : []
-  // The microphone the next dictation records from, as nova-dictationd
-  // chooses it (`dictation microphone --now`): { node, name, standsInFor },
-  // or null where it could not say. Asked again whenever the inputs, the
-  // default one, the screens (a lid shut) or the user's choice change, and
-  // after each dictation.
-  property var nextMicrophone: null
-  readonly property var nextNode: nextMicrophone ? Model.nodeNamed(pipewireNodes, nextMicrophone.node) : null
-  readonly property string inputsSaid: AudioNodes.inputs(pipewireNodes).map(n => String(n.name)).join(" ")
-    + " " + (pipewireSource ? String(pipewireSource.name) : "")
-  onInputsSaidChanged: microphoneLater.restart()
-  // The microphone nova-dictationd records from, as its listening answer
-  // names it: a node's name, or "" for the default input (where it could
-  // not ask PipeWire); null until it has answered, and once it is over.
-  property var microphone: null
-  readonly property var recording: microphone === null ? null
-    : microphone === "" ? pipewireSource : Model.nodeNamed(pipewireNodes, microphone)
-  // Its loudness, from PipeWire. Not read-only, for
-  // tests/qml/dictation-socket-test.qml (no PipeWire).
-  property real peak: peakMonitor.peak
-  // Whether this dictation's microphone has given a sound yet.
-  property bool sounded: false
-  // A Bluetooth headset's microphone gives silence until the headset's call
-  // is up (AudioNodes.headset): its name, until its first sound; "" else.
-  readonly property string readying: phase === "listening" && !sounded && !!recording
-    && AudioNodes.headset(microphone) ? AudioNodes.name(recording) : ""
-  readonly property var lockService: shell ? shell.serviceFor("nova.lock") : null
+  property var lock: shell ? shell.serviceFor("nova.lock") : null
+  readonly property bool locked: !!lock && lock.locked === true
 
-  onPhaseChanged: {
-    if (phase !== "idle") look = phase
-    // Over: the wave lets the microphone go, and the next one is asked for
-    // (a headset that went into a call meanwhile, say).
-    if (microphone !== null && phase !== "listening" && phase !== "transcribing") {
-      microphone = null
-      lookMicrophone()
-    }
-  }
-  onShownChanged: {
-    if (shown) Bottom.claim("dictation", 0)
-    else Bottom.release("dictation")
-  }
+  onPhaseChanged: if (phase !== "idle") look = phase
+  onShownChanged: shown ? Bottom.claim("dictation", 0) : Bottom.release("dictation")
+  // Words said before the lock are not pasted into it.
+  onLockedChanged: if (locked) cancel()
+
+  // ------------------------------------------------------------ the key
 
   function press() {
-    switch (Model.onPress(phase)) {
-    case "start": start(false); break
-    case "finish": finish(); break
-    case "setup": setup(); break
-    }
+    if (phase === "listening") finish()
+    else if (phase === "offer" || downloading) download()
+    else if (!busy) start()
     return phase
   }
 
   function release() {
-    switch (Model.onRelease(phase, handsFree, Date.now() - pressedAt)) {
-    case "hands-free": handsFree = true; break
-    case "finish": finish(); break
-    }
+    if (phase !== "listening" || handsFree) return phase
+    if (Date.now() - pressedAt < tapMs) handsFree = true
+    else finish()
     return phase
   }
 
-  // `nova dictation toggle`, for a key of one's own: hands-free from the start.
   function toggle() {
-    if (phase === "listening") finish()
-    else if (Model.onPress(phase) === "start") start(true)
+    press()
+    handsFree = true
     return phase
   }
 
-  function start(hands) {
-    if (lockService && lockService.locked) return
-    // The last dictation's connection is closing; it is gone in a moment.
-    if (daemon.connected) return
-    // Anything but ready is asked again: a model put in place since, or one
-    // that is gone.
-    if (readiness !== "ready") {
-      startWhenChecked = true
-      startHandsFree = hands
-      check()
-      return
-    }
-    // The microphone worked out ahead, while PipeWire still has it; else
-    // nova-dictationd works it out.
-    var node = nextNode
-    if (!node && !source) {
-      say("󰍭", "No microphone", "")
-      return
-    }
-    // Muted: the one it records from, or the default input it stands in
-    // for (the microphone key mutes that one, and means it).
-    var muted = ""
-    if (node) {
-      if (node.audio && node.audio.muted) muted = nextMicrophone.name
-      else if (nextMicrophone.standsInFor && source && source.audio && source.audio.muted) muted = nextMicrophone.standsInFor
-    } else if (source.audio && source.audio.muted) {
-      muted = AudioNodes.name(source)
-    }
-    if (muted !== "") {
-      say("󰍭", Model.muted(muted), "Unmute it in Settings → Dictation")
-      return
-    }
-    messageTimer.stop()
-    doneTimer.stop()
-    queued = [Model.startLine(node ? nextMicrophone.node : "")]
-    reached = false
-    answered = false
-    handsFree = hands
-    pressedAt = Date.now()
-    elapsed = 0
-    loud = 0
-    sounded = false
-    phase = "listening"
-    // Last: a socket that cannot be reached may say so at once (closed()),
-    // and that is heard only while listening.
-    daemon.connected = true
-  }
-
-  // A line to nova-dictationd, once the connection is open.
-  function send(line) {
-    if (daemon.connected) daemon.write(line + "\n")
-    else queued = queued.concat([line])
-  }
-
-  // Let go: the rest is heard, and the words come back (often at once,
-  // when what was said was all heard while it was said).
-  function finish() {
-    if (phase !== "listening") return
-    phase = "transcribing"
-    send("finish")
-  }
-
-  function opened() {
-    reached = true
-    // Cancelled before it opened.
-    if (phase !== "listening" && phase !== "transcribing") {
-      daemon.connected = false
-      return
-    }
-    var lines = queued
-    queued = []
-    for (var i = 0; i < lines.length; i++) daemon.write(lines[i] + "\n")
-  }
-
-  // The connection closed: after the words or a reason, or with neither.
-  function closed() {
-    if (answered || (phase !== "listening" && phase !== "transcribing")) return
-    say("󰀦", reached ? (phase === "listening" ? "Dictation stopped" : "Could not transcribe") : "Dictation could not start", "")
-    check()
-  }
-
-  // The words or a reason end the dictation, and the connection is the
-  // shell's to close (nova-dictationd waits for it): a connection the daemon
-  // closed first would be an error to Qt, which Quickshell logs as a
-  // warning.
-  function heard(line) {
-    var answer = Model.answer(line)
-    if (answer.type === "listening") microphone = answer.microphone
-    if (answer.type !== "text" && answer.type !== "error") return
-    answered = true
-    daemon.connected = false
-    if (phase !== "listening" && phase !== "transcribing") return
-    if (answer.type === "text") deliver(answer.text, answer.stopped)
-    else failed(answer.error, answer.microphone)
-  }
-
-  function failed(error, microphoneName) {
-    if (error === "no-model") {
-      readiness = ""
-      offer("Dictation needs a " + modelSize + " speech model", "Super+D downloads it")
-    } else if (error === "no-engine") {
-      readiness = ""
-      say("󰀦", "Dictation is not available on this computer yet", "")
-    } else if (error === "microphone") {
-      say("󰍭", "The microphone stopped", "")
-    } else if (error === "muted") {
-      say("󰍭", Model.muted(microphoneName), "Unmute it in Settings → Dictation")
-    } else if (error === "busy") {
-      say("󰀦", "Dictation is busy", "")
-    } else {
-      say("󰀦", "Could not transcribe", "")
-    }
-  }
-
-  // The words, tidied by nova-dictationd, pasted. <stopped>: the microphone
-  // stopped before the let-go (unplugged, turned off), and these are the
-  // words said till then.
-  function deliver(text, stopped) {
-    if (text !== "") Quickshell.execDetached([dictationd, "--paste", text])
-    if (stopped) {
-      say("󰍭", "The microphone stopped", "")
-      return
-    }
-    if (text === "") {
-      say("󰍬", "Nothing heard", "")
-      return
-    }
-    phase = "done"
-    doneTimer.restart()
-  }
-
-  // Esc, or the lock. While it listens, what was said is forgotten; once
-  // let go, nova-dictationd finishes it all the same and keeps the words for
-  // `nova dictation last`, but nothing is pasted.
-  function cancel() {
-    startWhenChecked = false
-    messageTimer.stop()
-    doneTimer.stop()
-    var listening = phase === "listening"
-    phase = "idle"
+  function start() {
+    if (locked) return
+    leave.stop()
     handsFree = false
-    queued = []
-    if (listening && daemon.connected) daemon.write("cancel\n")
-    daemon.connected = false
-    // The part downloaded so far is kept; the next setup carries on from it.
-    if (setupProc.running) setupProc.running = false
+    pressedAt = Date.now()
+    waiting = ""
+    loud = 0
+    phase = "listening"
+    again = dictation.running
+    dictation.running = !again
   }
 
-  function check() {
-    if (!checkProc.running) checkProc.running = true
+  function finish() {
+    phase = "transcribing"
+    dictation.write("finish\n")
   }
 
-  function checked(answer) {
-    readiness = answer
-    if (!startWhenChecked) return
-    startWhenChecked = false
-    if (answer === "ready") start(startHandsFree)
-    else if (answer.indexOf("no-engine") === 0) say("󰀦", "Dictation is not available on this computer yet", "")
-    else if (answer.indexOf("no-model") === 0)
-      offer(answer.indexOf("metered") > 0
-        ? "Dictation needs a " + modelSize + " speech model, and this connection is metered"
-        : "Dictation needs a " + modelSize + " speech model", "Super+D downloads it")
-    else say("󰀦", "Dictation could not start", "")
+  // While it listens, what was said is forgotten; once let go, the words are
+  // kept for `nova dictation last`. A download goes on, out of sight.
+  function cancel() {
+    if (phase === "transcribing") dictation.write("keep\n")
+    else dictation.running = false
+    again = false
+    leave.stop()
+    phase = "idle"
   }
 
-  // The model is downloaded only when asked, with a second press: it is big,
-  // and a press by mistake should not spend a mobile data plan.
-  function offer(text, hintText) {
+  // ------------------------------------------------------ what it says
+
+  function hear(line) {
+    if (!busy || again) return
+    const at = line.indexOf(" ")
+    const rest = at < 0 ? "" : line.slice(at + 1)
+    switch (at < 0 ? line : line.slice(0, at)) {
+    case "waiting": waiting = rest; break
+    case "listening": waiting = ""; break
+    // Up with the voice at once, and down slowly as it stops.
+    case "level": loud = Math.max(Number(rest) / 100, loud * 0.88); break
+    case "working": phase = "transcribing"; break
+    case "done": show("done", 650); break
+    case "nothing": say("󰍬", "Nothing heard"); break
+    case "error": failed(rest); break
+    }
+  }
+
+  function failed(what) {
+    if (what === "no-model") offer("Dictation needs a " + modelSize + " speech model", "Super+D downloads it")
+    else if (what === "no-microphone") say("󰍭", "No microphone", "Connect one, and press Super+D again")
+    else if (what === "stopped") say("󰍭", "The microphone stopped")
+    else if (what.startsWith("muted ")) say("󰍭", what.slice(6) + " is muted", "Unmute it in Settings → Sound")
+    else say("󰀦", "Dictation did not work", "Super+D tries again")
+  }
+
+  function ended() {
+    if (dictation.running) return
+    if (again) {
+      again = false
+      dictation.running = true
+    } else if (busy) {
+      failed("")
+    }
+  }
+
+  function show(what, ms) {
+    phase = what
+    leave.interval = ms
+    leave.restart()
+  }
+
+  function say(icon, text, more) {
+    messageIcon = icon
+    message = text
+    hint = more || ""
+    show("message", hint ? 4000 : 2600)
+  }
+
+  // A second press downloads: one by mistake should not.
+  function offer(text, more) {
     messageIcon = "󰇚"
     message = text
-    hint = hintText
-    phase = "offer"
-    messageTimer.interval = 9000
-    messageTimer.restart()
+    hint = more
+    show("offer", 9000)
   }
 
-  function setup() {
-    if (setupProc.running) return
-    messageTimer.stop()
+  Timer {
+    id: leave
+    onTriggered: root.phase = "idle"
+  }
+
+  Process {
+    id: dictation
+    command: root.program
+    stdinEnabled: true
+    stdout: SplitParser { onRead: line => root.hear(line) }
+    stderr: SplitParser { onRead: line => console.warn(line) }
+    // Let go already, while the last one ended.
+    onStarted: if (root.phase === "transcribing") write("finish\n")
+    // Its last lines are read first.
+    onRunningChanged: if (!running) Qt.callLater(root.ended)
+  }
+
+  // ------------------------------------------------------- the download
+
+  function download() {
+    if (busy) return
+    leave.stop()
+    phase = "downloading"
+    if (downloading) return
     progress = 0
     verifying = false
     downloadFailed = false
-    phase = "downloading"
-    setupProc.running = true
+    setup.running = true
   }
 
-  // Settings' Download. The download is this plugin's, not the Settings
-  // page's: the shell keeps it loaded, so the download goes on, with the
-  // pill's progress bar, after Settings is closed. Not while dictating.
-  function download() {
-    if (phase === "listening" || phase === "transcribing") return "busy"
-    setup()
-    return downloadState()
-  }
-
-  // Settings' Stop. The part is kept, as for Esc.
+  // What is there is kept, and the next one carries on from it.
   function stopDownload() {
-    if (!setupProc.running) return
-    phase = "idle"
-    setupProc.running = false
-  }
-
-  // "downloading <percent>", "checking", "failed" or "idle", for Settings.
-  function downloadState() {
-    if (setupProc.running) return verifying ? "checking" : "downloading " + progress
-    return downloadFailed ? "failed" : "idle"
-  }
-
-  function say(icon, text, hintText) {
-    messageIcon = icon
-    message = text
-    hint = hintText
-    phase = "message"
-    messageTimer.interval = hintText === "" ? 2600 : 4000
-    messageTimer.restart()
-  }
-
-  // `dictation microphone --now`, again if asked while it runs. Only once
-  // the model is there: a computer that does not dictate asks PipeWire
-  // nothing.
-  function lookMicrophone() {
-    if (readiness !== "ready") return
-    if (microphoneProc.running) microphoneProc.again = true
-    else microphoneProc.running = true
-  }
-
-  onReadinessChanged: lookMicrophone()
-
-  Component.onCompleted: check()
-
-  Connections {
-    target: root.lockService
-    ignoreUnknownSignals: true
-    // Words spoken before the lock are not pasted into it, and the
-    // microphone does not listen to a locked computer.
-    function onLockedChanged() {
-      if (root.lockService.locked) root.cancel()
-    }
-  }
-
-  Socket {
-    id: daemon
-    path: root.socketPath
-    parser: SplitParser {
-      onRead: line => root.heard(line)
-    }
-    onConnectedChanged: {
-      if (connected) root.opened()
-      else root.closed()
-    }
-    // It could not be reached: closed() says so, as no answer came.
-    onError: if (!connected) root.closed()
-  }
-
-  // PipeWire's own nodes: a test's stand-ins, plain objects, have no
-  // ready, and are neither tracked nor listened to.
-  PwObjectTracker {
-    objects: [root.pipewireSource, root.recording, root.nextNode].filter(node => !!node && node.ready !== undefined)
-  }
-
-  PwNodePeakMonitor {
-    id: peakMonitor
-    node: root.recording && root.recording.ready !== undefined ? root.recording : null
-    enabled: root.phase === "listening" && !!node
-  }
-
-  // A property, for tests/qml/dictation-socket-test.qml, which waits for it.
-  property Process microphoneProc: Process {
-    property bool again: false
-    command: [root.helper, "microphone", "--now"]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: root.nextMicrophone = Model.microphone(text)
-    }
-    onExited: {
-      if (!again) return
-      again = false
-      running = true
-    }
-  }
-
-  // Inputs come and go in bursts (a headset's profile switching): asked
-  // once they settle.
-  Timer {
-    id: microphoneLater
-    interval: 300
-    onTriggered: root.lookMicrophone()
-  }
-
-  // A lid shut, or opened, with a display beside it.
-  Connections {
-    target: Quickshell
-    function onScreensChanged() { microphoneLater.restart() }
+    setup.stopped = true
+    setup.running = false
+    if (phase === "downloading") phase = "idle"
   }
 
   Process {
-    id: checkProc
-    command: [root.helper, "check"]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: root.checked(String(text).trim())
-    }
-  }
-
-  Process {
-    id: setupProc
-    command: [root.helper, "setup", "--progress"]
+    id: setup
+    property bool stopped: false
+    command: root.helper.concat("setup")
     stdout: SplitParser {
-      onRead: function (line) {
-        var percent = Model.progress(line)
-        if (percent >= 0) root.progress = percent
-        else if (String(line).trim() === "checking") root.verifying = true
+      onRead: line => {
+        if (line === "Checking") root.verifying = true
+        else root.progress = parseInt(line) || 0
       }
     }
-    onExited: function (exitCode) {
-      root.downloadFailed = exitCode !== 0
-      if (root.phase !== "downloading") return
-      root.check()
-      if (exitCode === 0) root.say("󰄬", "Dictation is ready", "hold Super+D and speak")
-      else root.offer("The download stopped", "Super+D tries again")
+    stderr: SplitParser { onRead: line => console.warn(line) }
+    onStarted: stopped = false
+    onExited: code => {
+      if (stopped) return
+      root.downloadFailed = code !== 0
+      if (code === 0) root.say("󰄬", "Dictation is ready", "Hold Super+D and speak")
+      else root.offer("The download stopped", "Super+D carries on")
     }
   }
 
-  Timer {
-    id: messageTimer
-    onTriggered: if (root.phase === "message" || root.phase === "offer") root.phase = "idle"
-  }
+  // ----------------------------------------------------- from elsewhere
 
-  Timer {
-    id: doneTimer
-    interval: 650
-    onTriggered: if (root.phase === "done") root.phase = "idle"
-  }
+  // Only in the shell: a test has no compositor to take them from.
+  LazyLoader {
+    active: root.shell !== null
 
-  Timer {
-    interval: 45
-    repeat: true
-    running: root.phase === "listening"
-    onTriggered: {
-      root.loud = Model.voice(root.loud, Model.level(root.peak))
-      if (root.recording && Model.sound(root.peak)) root.sounded = true
+    Scope {
+      GlobalShortcut {
+        appid: "nova"
+        name: "dictation"
+        description: "Dictation"
+        onPressed: root.press()
+        onReleased: root.release()
+      }
+      GlobalShortcut {
+        appid: "nova"
+        name: "dictation-cancel"
+        description: "Cancel dictation"
+        onPressed: root.cancel()
+      }
     }
   }
 
-  // nova-dictationd answers a let-go in a second or two at most; one that
-  // never does (stopped, say) is not waited on for ever.
-  Timer {
-    interval: 120000
-    running: root.phase === "transcribing"
-    onTriggered: {
-      root.cancel()
-      root.say("󰀦", "Could not transcribe", "")
-    }
+  IpcHandler {
+    target: "dictation"
+    function press(): string { return root.press() }
+    function release(): string { return root.release() }
+    function toggle(): string { return root.toggle() }
+    function cancel(): string { root.cancel(); return root.phase }
   }
 
-  Timer {
-    interval: 250
-    repeat: true
-    running: root.phase === "listening"
-    onTriggered: {
-      root.elapsed = Math.floor((Date.now() - root.pressedAt) / 1000)
-      if (root.elapsed >= Model.maxSeconds) root.finish()
-    }
-  }
+  // ----------------------------------------------------------- the pill
 
-  // Whether the wave runs through the bars. Not read-only, for
-  // tests/qml/lib/PillSizes.qml, which holds it still to measure it.
-  property bool waving: phase === "listening" || phase === "transcribing"
+  readonly property Pill card: window.pill
+  readonly property int barCount: 18
+  readonly property int barWidth: Math.max(2, Style.space(3))
+  readonly property bool inWords: look === "message" || look === "offer" || look === "downloading" || look === "listening" && waiting !== ""
+  readonly property string words: look === "listening" ? "Getting " + waiting + " ready…"
+    : look !== "downloading" ? message
+    : verifying ? "Checking the speech model" : "Downloading the speech model"
+  property real wave: 0
+  property bool waving: busy && seen && Style.motion.reduced !== true
 
   NumberAnimation on wave {
     from: 0
@@ -530,23 +272,6 @@ Item {
     running: root.waving
   }
 
-  IpcHandler {
-    target: "dictation"
-    function press(): string { return root.press() }
-    function release(): string { return root.release() }
-    function toggle(): string { return root.toggle() }
-    function cancel(): string { root.cancel(); return "ok" }
-    function refresh(): string { root.check(); return "ok" }
-    // The user's choice changed (`nova dictation microphone`).
-    function microphone(): string { root.lookMicrophone(); return "ok" }
-    function state(): string { return root.phase }
-    function download(): string { return root.download() }
-    function stopDownload(): string { root.stopDownload(); return "ok" }
-    function downloadState(): string { return root.downloadState() }
-  }
-
-  // Visual only: clicks go through it to what is under it, and the
-  // keyboard stays with the window the words are for.
   PillWindow {
     id: window
     name: "nova-dictation"
@@ -557,32 +282,28 @@ Item {
     Row {
       id: row
       anchors.centerIn: parent
-      height: card.rowHeight
-      spacing: card.gap
+      height: root.card.rowHeight
+      spacing: root.card.gap
 
-      // A wave running through the bars: as tall as the voice while it
-      // listens, and on its own while the last words are worked out. At its
-      // tallest it is the pill's inkHeight, the volume card's speaker: one
-      // that filled the row made the pill look bigger than the volume's.
-      Item {
-        visible: root.look === "listening" && root.readying === "" || root.look === "transcribing"
-        width: root.barCount * root.barWidth + (root.barCount - 1) * root.barGap
-        height: root.rowHeight
+      // As high as the voice while it listens, on its own after: at its
+      // highest the pill's inkHeight, as every icon is.
+      Row {
+        visible: !root.inWords && root.look !== "done"
+        height: parent.height
+        spacing: root.barWidth
 
         Repeater {
           model: root.barCount
 
           Rectangle {
-            id: bar
             required property int index
-            readonly property real value: 0.15 + root.swing * (0.5 + 0.5 * Math.sin(root.wave - bar.index * 0.55))
-            x: bar.index * (root.barWidth + root.barGap)
-            // In the middle, to the whole pixel: a bar half a pixel off is
-            // drawn a pixel taller, its ends blurred.
+            readonly property real swing: root.look === "listening" ? 0.2 + 0.65 * root.loud : 0.45
+            readonly property real value: 0.15 + swing * (0.5 + 0.5 * Math.sin(root.wave - index * 0.55))
+            // To the whole pixel, or its ends blur.
             y: Math.round((parent.height - height) / 2)
             width: root.barWidth
-            height: Math.max(root.barWidth, Math.round(bar.value * root.card.inkHeight))
-            radius: root.barWidth / 2
+            height: Math.max(width, Math.round(value * root.card.inkHeight))
+            radius: width / 2
             color: Commons.Color.accent
 
             Behavior on height { NumberAnimation { duration: Style.motion.follow; easing.type: Easing.OutQuad } }
@@ -590,60 +311,41 @@ Item {
         }
       }
 
-      // A check once the words are in, in a pill the volume card's size.
-      Text {
-        visible: root.look === "done"
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: "󰄬"
-        font.family: Style.font.family
-        font.pixelSize: card.glyphSize
+      Words {
+        visible: root.inWords || root.look === "done"
+        text: root.look === "done" ? "󰄬" : root.look === "listening" ? "󰋋" : root.look === "downloading" ? "󰇚" : root.messageIcon
+        font.pixelSize: root.card.glyphSize
         color: Commons.Color.accent
       }
 
-      Text {
-        visible: root.look === "message" || root.look === "offer" || root.look === "downloading" || root.readying !== ""
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: root.readying !== "" ? "󰋋" : root.look === "downloading" ? "󰇚" : root.messageIcon
-        font.family: Style.font.family
-        font.pixelSize: card.glyphSize
-        color: Commons.Color.accent
-      }
-
-      Text {
-        visible: root.look === "message" || root.look === "offer" || root.look === "downloading" || root.readying !== ""
-        width: Math.min(implicitWidth, card.wordsMax)
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: root.readying !== "" ? "Getting " + root.readying + " ready…"
-          : root.look !== "downloading" ? root.message
-          : (root.verifying ? "Checking the speech model" : "Downloading the speech model")
-        font.family: Style.font.family
-        font.pixelSize: card.wordsSize
-        color: Commons.Color.popups.text
+      Words {
+        visible: root.inWords
+        width: Math.min(implicitWidth, root.card.wordsMax)
+        text: root.words
         elide: Text.ElideRight
-        maximumLineCount: 1
       }
 
       ProgressLine {
         visible: root.look === "downloading" && !root.verifying
-        width: card.barLength
+        width: root.card.barLength
         anchors.verticalCenter: parent.verticalCenter
         ink: Commons.Color.popups.text
         fraction: root.progress / 100
       }
 
-      Text {
-        visible: (root.look === "message" || root.look === "offer") && root.hint !== ""
-          || root.look === "downloading" && !root.verifying
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: root.look === "downloading" ? root.progress + "%" : root.hint
-        font.family: Style.font.family
-        font.pixelSize: card.wordsSize
+      Words {
+        visible: text !== "" && root.look !== "listening" && root.inWords
+        text: root.look !== "downloading" ? root.hint : root.verifying ? "" : root.progress + "%"
         color: Util.alpha(Commons.Color.popups.text, 0.6)
       }
     }
+  }
+
+  component Words: Text {
+    anchors.verticalCenter: parent.verticalCenter
+    textFormat: Text.PlainText
+    font.family: Style.font.family
+    font.pixelSize: Style.font.body
+    color: Commons.Color.popups.text
   }
 }

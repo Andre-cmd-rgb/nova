@@ -1,34 +1,26 @@
 //! Hearing it while it is said: which words are settled.
 //!
-//! While the dictation goes on, the recording is heard again and again from
-//! where the text not yet settled starts (`from`). A sentence settles once a
-//! hearing has words after it and the hearing before heard it the same, word
-//! for word: in any case and with or without a comma, but with the same
-//! sentence's ends (same_word). Parakeet hears a piece of speech alone
-//! as a whole sentence, with a full stop and a capital; so a part is never
-//! settled on a hearing that ends with it. A pause to think in mid-sentence
-//! is heard with what follows, and gets no full stop: the hearing made during
-//! the pause ends "at.", the next, with the words after the pause, "at five",
-//! and the two disagree, so nothing settles until the sentence has ended and
-//! been heard so twice.
+//! The recording is heard again and again from where the text not yet settled
+//! starts. A sentence settles once words follow it and the hearing before
+//! heard it the same. Parakeet hears a piece of speech alone as a whole
+//! sentence, full stop and all, so a pause to think in mid-sentence gives
+//! "I come at." and then, heard with what follows, "I come at five": the two
+//! disagree, and nothing settles until the sentence has truly ended.
 //!
-//! Once a sentence settles, the recording is cut in the pause after it and
-//! the next hearings start there: what is heard again stays short, however
-//! long the dictation, and the end has only the last sentence or two to hear.
-//! The rest of the hearing that settled it, after the cut, is what the next
-//! hearing has to agree with; its words were heard with the same audio
-//! around them, and must come out the same from the new start to settle.
-//! Where hearings never agree (a television behind the voice), the part not
-//! yet settled would grow to the whole dictation: past dictation.rs's
-//! UNSETTLED, its oldest part settles by force (Heard::force), never its
-//! newest seconds.
+//! What settles is not heard again: the recording is cut in the pause after
+//! it, so that however long the dictation, its end has only the last sentence
+//! or two to hear.
 
-use crate::look::{Kind, Look, Piece};
+use crate::engine::Token;
 
-/// How long, in seconds, the part not yet settled grows before a comma will
-/// do as well as a sentence's end: a long sentence is cut at a comma rather
-/// than heard whole at the end.
-pub const SOFT_AFTER: f64 = 25.0;
+/// How long the part not yet settled grows, in seconds, before a comma will
+/// do as well as a sentence's end.
+const SOFT_AFTER: f64 = 25.0;
+/// The shortest pause after a mark that makes it an end: "3.5" has none.
+const END_PAUSE: f64 = 0.12;
+/// The furthest after a word the recording is cut. A longer gap may be
+/// speech Parakeet skipped, which the next hearing is to hear.
+const CUT_AFTER: f64 = 0.3;
 
 /// A full stop after these is not a sentence's end.
 const ABBREVIATIONS: [&str; 16] = [
@@ -36,20 +28,153 @@ const ABBREVIATIONS: [&str; 16] = [
     "geom", "rag",
 ];
 
+/// A word with its marks, and where it is in the recording, in seconds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Word {
+    pub text: String,
+    pub start: f64,
+    pub end: f64,
+}
+
+/// What one hearing heard.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Look {
+    pub words: Vec<Word>,
+    /// The second it heard up to.
+    pub end: f64,
+    /// Where Parakeet skipped speech: how many words come before it, and the
+    /// second the voice went on at.
+    pub skip: Option<(usize, f64)>,
+}
+
+/// How good a place to cut the recording at the end of a word is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum End {
+    Word,
+    Clause,
+    Sentence,
+}
+
+impl Look {
+    /// The words of <tokens>, which <at> gives the second of (a token's
+    /// time, and whether it is an end).
+    pub fn new(tokens: &[Token], end: f64, at: impl Fn(i64, bool) -> f64) -> Look {
+        let mut words: Vec<Word> = Vec::new();
+        for token in tokens {
+            let (piece, starts) = match token.text.strip_prefix('\u{2581}') {
+                Some(piece) => (piece, true),
+                None => (token.text.as_str(), words.is_empty()),
+            };
+            if starts {
+                words.push(Word {
+                    text: String::new(),
+                    start: at(token.start, false),
+                    end: 0.0,
+                });
+            }
+            if let Some(word) = words.last_mut() {
+                word.text.push_str(piece);
+                word.end = at(token.end, true).max(word.start);
+            }
+        }
+        words.retain(|w| !w.text.is_empty());
+        Look {
+            words,
+            end,
+            skip: None,
+        }
+    }
+
+    /// Where to cut the recording after its first <n> words: the middle of
+    /// the pause there, and before any speech that was skipped.
+    pub fn cut(&self, n: usize) -> f64 {
+        let end = self.words[n - 1].end;
+        let next = match self.skip {
+            Some((before, voice)) if before == n => voice,
+            _ => self.words.get(n).map_or(self.end, |w| w.start),
+        };
+        end + ((next - end) / 2.0).clamp(0.0, CUT_AFTER)
+    }
+
+    /// What its first <n> words end, where more follow.
+    pub fn ends(&self, n: usize) -> End {
+        let word = &self.words[n - 1];
+        let pause = self.words.get(n).map_or(0.0, |next| next.start - word.end);
+        if pause < END_PAUSE - 1e-6 {
+            return End::Word;
+        }
+        let text = word.text.as_str();
+        if text.ends_with([',', '…']) || text.ends_with("...") {
+            End::Clause
+        } else if text.ends_with(['?', '!'])
+            || text.ends_with('.') && !ABBREVIATIONS.contains(&bare(text).as_str())
+        {
+            End::Sentence
+        } else {
+            End::Word
+        }
+    }
+}
+
 /// What has been heard so far.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Heard {
     /// The settled text.
     pub text: String,
-    /// The second of the recording where the settled text ends, where the
-    /// next hearing starts.
+    /// The second of the recording where it ends and the next hearing starts.
     pub from: f64,
-    /// What the next hearing from <from> is to agree with.
-    last: Option<Look>,
-    /// The newest hearing's words after <from>.
-    pub tail: String,
+    /// The newest hearing's words after it, which the next is to agree with.
+    pub newest: Vec<Word>,
     /// The second the newest hearing heard up to.
     pub until: f64,
+}
+
+impl Heard {
+    /// Takes in a hearing from <self.from>: what it and the one before heard
+    /// the same settles, up to the last sentence's end.
+    pub fn settle(&mut self, look: Look) {
+        let agreed = look
+            .words
+            .iter()
+            .zip(&self.newest)
+            .take_while(|(a, b)| same_word(&a.text, &b.text))
+            .count()
+            .min(look.skip.map_or(usize::MAX, |(before, _)| before));
+        let enough = if look.end - self.from >= SOFT_AFTER {
+            End::Clause
+        } else {
+            End::Sentence
+        };
+        let keep = (1..=agreed).rev().find(|&n| look.ends(n) >= enough);
+        self.until = look.end;
+        match keep {
+            Some(n) => self.take(&look, n, look.cut(n)),
+            None => self.newest = look.words,
+        }
+    }
+
+    /// Settles <look>'s first <n> words, and cuts the recording at <at>.
+    pub fn take(&mut self, look: &Look, n: usize, at: f64) {
+        self.text = join(&self.text, &said(&look.words[..n]));
+        self.newest = look.words[n..].to_vec();
+        self.from = at;
+    }
+
+    /// Whether the newest hearing heard all that was said: the last sound was
+    /// at <sound_at>, well before that hearing's end.
+    pub fn heard_all(&self, sound_at: f64) -> bool {
+        sound_at + 0.4 < self.until
+    }
+
+    /// The settled text and the newest words after it.
+    pub fn words(&self) -> String {
+        join(&self.text, &said(&self.newest))
+    }
+}
+
+pub fn said(words: &[Word]) -> String {
+    let words: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+    words.join(" ")
 }
 
 /// A word as compared: lower case, without the marks around it.
@@ -59,445 +184,143 @@ pub fn bare(word: &str) -> String {
 
 /// The marks a word can carry before or after it.
 pub fn is_mark(c: char) -> bool {
-    matches!(
-        c,
-        '.' | ','
-            | '!'
-            | '?'
-            | ';'
-            | ':'
-            | '…'
-            | '"'
-            | '“'
-            | '”'
-            | '\''
-            | '‘'
-            | '’'
-            | '«'
-            | '»'
-            | '('
-            | ')'
-            | '['
-            | ']'
-            | '¿'
-            | '¡'
-            | '-'
-    )
+    ".,!?;:…\"“”'‘’«»()[]¿¡-".contains(c)
 }
 
-/// Whether two hearings wrote the same word. Parakeet writes a name with
-/// capitals in one hearing and without in the next ("Mission Control",
-/// "mission control"), and puts a comma in or leaves it out; held to those,
-/// nothing after the first sentence of a recording settled, and its end was
-/// heard whole. A sentence's end is held to: a full stop where the other
-/// hearing went on is a pause to think, not an end.
+/// Whether two hearings wrote the same word, in any case and with a comma or
+/// without: Parakeet changes its mind on those. A full stop is held to.
 fn same_word(a: &str, b: &str) -> bool {
     let soft = |w: &str| w.trim_end_matches([',', ';', ':']).to_lowercase();
     soft(a) == soft(b)
 }
 
-/// How many of <look>'s pieces, from the first, <before> heard the same,
-/// word for word (same_word): its words start with theirs.
-fn agreeing(look: &Look, before: &Look) -> usize {
-    let said = before.text();
-    let mut said = said.split_whitespace();
-    look.pieces
-        .iter()
-        .take_while(|piece| {
-            piece
-                .text
-                .split_whitespace()
-                .all(|word| said.next().is_some_and(|other| same_word(word, other)))
-        })
-        .count()
-}
-
-pub(crate) fn sentence_end(piece: &Piece) -> bool {
-    if piece.kind != Kind::Sentence {
-        return false;
-    }
-    let last = piece.text.rsplit(' ').next().unwrap_or("");
-    !(last.ends_with('.') && ABBREVIATIONS.contains(&bare(last).as_str()))
-}
-
-impl Heard {
-    pub fn new() -> Heard {
-        Heard::default()
-    }
-
-    /// Whether <look>, a hearing from <from>, tells anything new: it starts
-    /// where the unsettled text does and heard further than the last one.
-    pub fn useful(&self, from: f64, look: &Look) -> bool {
-        from == self.from && look.end > self.from && look.end >= self.until
-    }
-
-    /// Takes in a hearing from <self.from>: settles its pieces the one before
-    /// heard the same, up to the last one that ends a sentence (or, once the
-    /// part is SOFT_AFTER long, a clause).
-    pub fn settle(&mut self, look: Look) {
-        let agreed = self
-            .last
-            .as_ref()
-            .map_or(0, |before| agreeing(&look, before));
-        let long = look.end - self.from >= SOFT_AFTER;
-        let keep = (0..agreed)
-            .filter(|&i| {
-                sentence_end(&look.pieces[i]) || (long && look.pieces[i].kind == Kind::Soft)
-            })
-            .map(|i| i + 1)
-            .max()
-            .unwrap_or(0);
-        self.until = look.end;
-        if keep == 0 {
-            self.tail = look.text();
-            self.last = Some(look);
-            return;
-        }
-        let after = self.take(look, keep);
-        self.last = Some(after);
-    }
-
-    /// Settles <look>'s first <keep> pieces whatever the hearing before it
-    /// heard: the part not yet settled has grown too long (dictation.rs,
-    /// UNSETTLED). Nothing after them settles until two new hearings agree.
-    pub fn force(&mut self, look: Look, keep: usize) {
-        self.take(look, keep);
-        self.last = None;
-    }
-
-    /// Settles <words> by force, up to <at> seconds into the recording, and
-    /// <tail> is the newest hearing's words after it: where no part of the
-    /// hearing ends in time, its whole words, or none, where it heard none.
-    pub fn force_to(&mut self, words: &str, at: f64, tail: String) {
-        self.text = join(&self.text, words);
-        self.from = at;
-        self.tail = tail;
-        self.last = None;
-    }
-
-    /// Settles <look>'s first <keep> pieces; the rest of it.
-    fn take(&mut self, look: Look, keep: usize) -> Look {
-        let kept: Vec<&str> = look.pieces[..keep]
-            .iter()
-            .map(|p| p.text.as_str())
-            .collect();
-        self.text = join(&self.text, &kept.join(" "));
-        self.from = look.pieces[keep - 1].at;
-        let after = Look {
-            end: look.end,
-            pieces: look.pieces[keep..].to_vec(),
-            rest: look.rest,
-        };
-        self.tail = after.text();
-        after
-    }
-
-    /// Whether the newest hearing heard all that was said: the voice was last
-    /// heard at <voice_at> seconds into the recording, well before its end.
-    pub fn heard_all(&self, voice_at: f64) -> bool {
-        self.until > 0.0 && voice_at + 0.4 < self.until
-    }
-
-    /// The settled text and the newest hearing's words after it.
-    pub fn words(&self) -> String {
-        join(&self.text, &self.tail)
-    }
-}
-
-fn upper(c: char) -> bool {
-    c.is_uppercase()
-}
-
-/// <next> after <text>. After a cut at a comma, Parakeet starts the next part
-/// with a capital it would not have given it mid-sentence. What looks like a
-/// name keeps it: "I", a word in capitals, an abbreviation ("Dr."), and a
-/// word before another with a capital ("Lieutenant Colonel").
+/// <next> after <text>. After a cut in mid-sentence Parakeet starts the next
+/// part with a capital, which goes unless it looks like a name's: "I", "NASA",
+/// "Dr.", "Lieutenant Colonel".
 pub fn join(text: &str, next: &str) -> String {
-    if text.is_empty() {
-        return next.to_owned();
-    }
-    if next.is_empty() {
-        return text.to_owned();
+    if text.is_empty() || next.is_empty() {
+        return format!("{text}{next}");
     }
     let mut words = next.split(' ');
     let first = words.next().unwrap_or("");
-    let second = words.next().unwrap_or("");
-    let mut chars = first.chars();
-    let head = chars.next();
-    let tail: String = chars.collect();
-    let is_i = first == "I"
-        || (first.starts_with('I')
-            && first[1..].starts_with(['\'', '’', ',', '.', '!', '?', ';', ':']));
-    let lower = !text.ends_with(['.', '!', '?'])
-        && !is_i
-        && !first.ends_with('.')
-        && head.is_some_and(upper)
-        && tail == tail.to_lowercase()
-        && !second.chars().next().is_some_and(upper);
-    if lower {
-        let head = head.unwrap();
-        format!("{text} {}{}", head.to_lowercase(), &next[head.len_utf8()..])
-    } else {
-        format!("{text} {next}")
+    let capital = |word: &str| word.chars().next().is_some_and(char::is_uppercase);
+    let name = bare(first.split(['\'', '’']).next().unwrap_or("")) == "i"
+        || first.ends_with('.')
+        || first.chars().skip(1).any(char::is_uppercase)
+        || words.next().is_some_and(capital);
+    if text.ends_with(['.', '!', '?']) || name || !capital(first) {
+        return format!("{text} {next}");
     }
+    let mut rest = next.chars();
+    let head = rest.next().into_iter().flat_map(char::to_lowercase);
+    format!("{text} {}{}", head.collect::<String>(), rest.as_str())
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn piece(at: f64, kind: Kind, text: &str) -> Piece {
-        Piece {
-            at,
-            end: at - 0.1,
-            kind,
+    /// A token as the engine gives it, at hundredths of a second.
+    pub fn token(text: &str, start: i64, end: i64) -> Token {
+        Token {
             text: text.into(),
+            start,
+            end,
         }
     }
 
-    fn sentence(at: f64, text: &str) -> Piece {
-        piece(at, Kind::Sentence, text)
+    fn heard(tokens: &[Token], end: f64) -> Look {
+        Look::new(tokens, end, |t, _| t as f64 / 100.0)
     }
 
-    fn look(end: f64, pieces: Vec<Piece>, rest: &str) -> Look {
-        Look {
-            end,
-            pieces,
-            rest: rest.into(),
+    /// A hearing of words 0.3 s long, 0.1 s apart, and 0.3 s after a mark.
+    fn look(text: &str) -> Look {
+        let mut at = 0;
+        let mut tokens = Vec::new();
+        for word in text.split(' ') {
+            tokens.push(token(&format!("\u{2581}{word}"), at, at + 30));
+            at += if word.ends_with(is_mark) { 60 } else { 40 };
         }
+        heard(&tokens, at as f64 / 100.0 + 0.5)
     }
 
-    fn houston(end: f64, at: f64, rest: &str) -> Look {
-        look(
-            end,
-            vec![
-                sentence(at, "My fellow Americans, this day has come."),
-                piece(11.4, Kind::Soft, "At nine o'clock,"),
+    #[test]
+    fn pieces_make_words_and_a_mark_ends_a_sentence_only_before_a_pause() {
+        let look = heard(
+            &[
+                token("\u{2581}The", 10, 30),
+                token("\u{2581}U", 30, 40),
+                token(".", 40, 40),
+                token("S", 42, 50),
+                token(".", 50, 50),
+                token("\u{2581}paid", 52, 80),
+                token("\u{2581}", 80, 84),
+                token("3", 84, 90),
+                token(".", 90, 90),
+                token("5", 92, 100),
+                token(".", 100, 100),
+                token("\u{2581}Dr", 140, 150),
+                token(".", 150, 150),
+                token("\u{2581}Who", 170, 190),
             ],
-            rest,
-        )
+            2.5,
+        );
+        assert_eq!(said(&look.words), "The U.S. paid 3.5. Dr. Who");
+        let ends: Vec<End> = (1..=look.words.len()).map(|n| look.ends(n)).collect();
+        use End::{Sentence, Word};
+        assert_eq!(ends, [Word, Word, Word, Sentence, Word, Word]);
+        assert!((look.cut(4) - 1.2).abs() < 1e-9);
+        // Never far into what may be speech that was skipped.
+        assert!((look.cut(6) - 2.2).abs() < 1e-9);
     }
 
     #[test]
-    fn one_hearing_settles_nothing_there_is_nothing_to_agree_with() {
-        let mut heard = Heard::new();
-        let first = houston(21.4, 8.8, "mission control");
-        heard.settle(first.clone());
-        assert_eq!(heard.text, "");
-        assert_eq!(heard.from, 0.0);
-        assert_eq!(heard.tail, first.text());
-        assert_eq!(heard.until, 21.4);
+    fn a_sentence_settles_once_two_hearings_agree_on_it_and_words_follow() {
+        let mut so_far = Heard::default();
+        so_far.settle(look("This day has come. At nine"));
+        assert_eq!((so_far.text.as_str(), so_far.from), ("", 0.0));
+        // In any case, and with or without a comma.
+        let second = look("This Day, has come. At nine o'clock, mission control");
+        so_far.settle(second.clone());
+        assert_eq!(so_far.text, "This Day, has come.");
+        assert_eq!(so_far.from, second.cut(4));
+        assert_eq!(said(&so_far.newest), "At nine o'clock, mission control");
     }
 
-    #[test]
-    fn two_hearings_agreeing_on_a_sentence_settle_it_cut_where_the_newer_says() {
-        let mut heard = Heard::new();
-        heard.settle(houston(21.4, 8.8, "mission control"));
-        heard.settle(houston(23.0, 8.84, "mission control in Houston"));
-        assert_eq!(heard.text, "My fellow Americans, this day has come.");
-        assert_eq!(heard.from, 8.84);
-        // A comma waits.
-        assert_eq!(heard.tail, "At nine o'clock, mission control in Houston");
-        assert_eq!(heard.until, 23.0);
-    }
-
-    // The property Nova's dictation is built on: a full stop heard at a pause
-    // to think, gone once the sentence went on, settles nothing. The
-    // hearing made during the pause has "at." as its last words; the next,
-    // with the words after the pause, hears one sentence.
     #[test]
     fn a_pause_to_think_in_mid_sentence_gets_no_full_stop() {
-        let mut heard = Heard::new();
-        heard.settle(look(4.5, vec![], "I have an appointment at."));
-        heard.settle(look(
-            11.0,
-            vec![sentence(9.4, "I have an appointment at five.")],
-            "With the doctor",
-        ));
-        assert_eq!(heard.text, "");
-        heard.settle(look(
-            13.0,
-            vec![
-                sentence(9.42, "I have an appointment at five."),
-                sentence(12.1, "With the doctor."),
-            ],
-            "Bye",
-        ));
-        assert_eq!(heard.text, "I have an appointment at five.");
-        assert!(!heard.words().contains("at."));
-        assert!(!heard.words().contains("at. Five"));
-    }
-
-    // A sentence a hearing made at a pause ended with settles at the next,
-    // which heard words after it, if it heard the sentence the same.
-    #[test]
-    fn a_sentence_heard_last_at_a_pause_settles_once_words_follow_it_the_same() {
-        let mut heard = Heard::new();
-        heard.settle(look(2.4, vec![], "Hello there."));
-        heard.settle(look(4.0, vec![sentence(2.3, "Hello there.")], "How are"));
-        assert_eq!(heard.text, "Hello there.");
-        assert_eq!(heard.tail, "How are");
-        let mut other = Heard::new();
-        other.settle(look(2.4, vec![], "Hello there"));
-        other.settle(look(4.0, vec![sentence(2.3, "Hello there.")], "How are"));
-        assert_eq!(other.text, "");
-    }
-
-    // Measured on a broadcast: hearing after hearing wrote "Mission Control"
-    // and "mission control" by turns, and nothing settled for 20 seconds.
-    #[test]
-    fn hearings_that_differ_in_capitals_or_commas_agree_on_the_newer_words() {
-        let mut heard = Heard::new();
-        heard.settle(look(
-            9.0,
-            vec![],
-            "Mission Control in Houston lost contact, with our Space Shuttle. A short",
-        ));
-        heard.settle(look(
-            11.0,
-            vec![sentence(
-                8.0,
-                "mission control in Houston lost contact with our space shuttle.",
-            )],
-            "A short time later",
-        ));
-        assert_eq!(
-            heard.text,
-            "mission control in Houston lost contact with our space shuttle."
-        );
+        let mut so_far = Heard::default();
+        so_far.settle(look("I have an appointment at."));
+        so_far.settle(look("I have an appointment at five. With the doctor"));
+        assert_eq!(so_far.text, "");
+        so_far.settle(look("I have an appointment at five. With the doctor. Bye"));
+        assert_eq!(so_far.text, "I have an appointment at five.");
     }
 
     #[test]
-    fn a_full_stop_one_hearing_put_at_a_pause_settles_nothing_if_the_next_disagrees() {
-        let mut heard = Heard::new();
-        heard.settle(look(
-            9.0,
-            vec![sentence(4.1, "I have an appointment at.")],
-            "Five.",
-        ));
-        heard.settle(look(
-            11.0,
-            vec![],
-            "I have an appointment at five. With the doctor",
-        ));
-        assert_eq!(heard.text, "");
-        assert_eq!(heard.from, 0.0);
+    fn a_long_sentence_is_cut_at_a_comma() {
+        let long = format!("{}end, and more", "word ".repeat(70));
+        let mut so_far = Heard::default();
+        so_far.settle(look(&long));
+        so_far.settle(look(&long));
+        assert!(so_far.text.ends_with("word end,"), "{}", so_far.text);
+        assert_eq!(said(&so_far.newest), "and more");
     }
 
     #[test]
-    fn an_abbreviation_is_not_a_sentences_end() {
-        let mut heard = Heard::new();
-        let dr = look(9.0, vec![sentence(3.0, "I saw Dr.")], "Smith today");
-        heard.settle(dr.clone());
-        heard.settle(dr);
-        assert_eq!(heard.text, "");
-    }
-
-    #[test]
-    fn a_comma_will_do_once_the_part_is_long_not_before() {
-        let long = look(
-            30.0,
-            vec![piece(
-                14.0,
-                Kind::Soft,
-                "We talked about the trip, the hotel and the flights,",
-            )],
-            "and then",
-        );
-        let mut heard = Heard::new();
-        heard.settle(long.clone());
-        heard.settle(long.clone());
-        assert_eq!(
-            heard.text,
-            "We talked about the trip, the hotel and the flights,"
-        );
-        let mut later = Heard {
-            from: 10.0,
-            ..Heard::new()
-        };
-        later.settle(long.clone());
-        later.settle(long);
-        assert_eq!(later.text, "");
-    }
-
-    // What the hearing that settled a sentence heard after it is what the
-    // next one, from the cut, has to agree with: the next sentence settles
-    // one hearing sooner than if it waited for two new ones, and only if the
-    // new start hears it the same.
-    #[test]
-    fn after_a_cut_the_next_hearing_agrees_with_what_the_last_heard_after_it() {
-        let mut heard = Heard::new();
-        heard.settle(look(6.0, vec![sentence(3.0, "One.")], "Two"));
-        heard.settle(look(
-            9.0,
-            vec![sentence(3.0, "One."), sentence(6.2, "Two.")],
-            "Three",
-        ));
-        assert_eq!(heard.text, "One.");
-        assert_eq!(heard.from, 3.0);
-        assert_eq!(heard.tail, "Two. Three");
-        heard.settle(look(10.0, vec![sentence(6.3, "Two.")], "Three and"));
-        assert_eq!(heard.text, "One. Two.");
-        assert_eq!(heard.from, 6.3);
-        // Heard otherwise from the new start, it waits.
-        let mut other = Heard::new();
-        other.settle(look(6.0, vec![sentence(3.0, "One.")], "Two"));
-        other.settle(look(
-            9.0,
-            vec![sentence(3.0, "One."), sentence(6.2, "Two.")],
-            "Three",
-        ));
-        other.settle(look(10.0, vec![sentence(6.3, "To.")], "Three and"));
-        assert_eq!(other.text, "One.");
-    }
-
-    #[test]
-    fn a_hearing_is_of_use_only_from_the_unsettled_start_and_newer() {
-        let heard = Heard {
-            from: 0.0,
-            until: 20.0,
-            ..Heard::new()
-        };
-        let newer = look(21.4, vec![], "a");
-        assert!(heard.useful(0.0, &newer));
-        assert!(!heard.useful(3.0, &newer));
-        assert!(!heard.useful(0.0, &look(19.0, vec![], "a")));
-        let settled = Heard {
-            from: 21.4,
-            ..Heard::new()
-        };
-        assert!(!settled.useful(21.4, &newer));
-    }
-
-    #[test]
-    fn the_newest_hearing_heard_it_all_when_the_voice_stopped_well_before_its_end() {
-        let heard = Heard {
-            until: 30.0,
-            ..Heard::new()
-        };
-        assert!(heard.heard_all(29.5));
-        assert!(!heard.heard_all(29.7));
-        assert!(!Heard::new().heard_all(0.0));
-    }
-
-    #[test]
-    fn joins_go_on_in_lower_case_after_a_comma_and_names_keep_their_capitals() {
-        assert_eq!(join("", "Hello."), "Hello.");
-        assert_eq!(join("Done.", "Next one."), "Done. Next one.");
-        assert_eq!(
-            join(
-                "At nine o'clock this morning,",
-                "Mission control lost contact."
-            ),
-            "At nine o'clock this morning, mission control lost contact."
-        );
-        assert_eq!(join("I said,", "I think."), "I said, I think.");
-        assert_eq!(join("Hello,", "NASA said."), "Hello, NASA said.");
-        assert_eq!(join("and,", "Dr. Smith came."), "and, Dr. Smith came.");
-        assert_eq!(
-            join("a crew of seven,", "Lieutenant Colonel Anderson."),
-            "a crew of seven, Lieutenant Colonel Anderson."
-        );
-        assert_eq!(join("Ciao,", "Ècco qui."), "Ciao, ècco qui.");
+    fn a_cut_in_mid_sentence_leaves_no_capital_but_a_names() {
+        for (next, joined) in [
+            ("And then", "We went, and then"),
+            ("I did", "We went, I did"),
+            ("I'm home", "We went, I'm home"),
+            ("NASA said", "We went, NASA said"),
+            ("Dr. Who", "We went, Dr. Who"),
+            ("Lieutenant Colonel Ray", "We went, Lieutenant Colonel Ray"),
+            ("", "We went,"),
+        ] {
+            assert_eq!(join("We went,", next), joined);
+        }
+        assert_eq!(join("We went.", "And then"), "We went. And then");
+        assert_eq!(join("", "And then"), "And then");
     }
 }
