@@ -28,10 +28,12 @@ on() { # why
   fi
 }
 
+# A lid that is shut does now what a lid shutting does.
 off() {
   rm -f -- "$switch"
   nova-shell -q idle refresh >/dev/null 2>&1 || true
   echo "Caffeine is off: the screen sleeps and locks when unused again."
+  if nova-hw-laptop-closed; then nova-system-lid check >/dev/null 2>&1 || true; fi
 }
 
 case "$#:${1:-status}" in
@@ -40,13 +42,8 @@ case "$#:${1:-status}" in
   1:toggle) if armed; then off; else on; fi ;;
   [01]:status) if armed; then echo "on: $(<"$switch")"; else echo off; fi ;;
   1:armed) armed ;;
-  # The shell's idle service, on battery with little left: a lid that is shut
-  # does now what a lid shutting does.
-  1:low-battery)
-    armed || exit 0
-    off >/dev/null
-    exec nova-system-lid check
-    ;;
+  # The shell's idle service, on battery with little left.
+  1:low-battery) if armed; then off >/dev/null; fi ;;
   *)
     echo "Usage: nova caffeine [on [why] | off | toggle | status]" >&2
     exit 2
