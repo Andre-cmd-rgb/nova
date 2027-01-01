@@ -178,7 +178,7 @@ ShellRoot {
     const now = new Date(2026, 10, 20, 15, 30).getTime()
     same([m.dateLabel(new Date(2026, 10, 20, 14, 2), now), m.dateLabel(new Date(2026, 10, 19, 9, 10), now), m.dateLabel(new Date(2026, 2, 12), now),
       m.dateLabel(new Date(2025, 2, 12), now)], ["Today 14:02", "Yesterday 09:10", "12 Mar", "12 Mar 2025"], "dates")
-    same([0, 812, 4000, 1200000, 15400, 999999, 2500000000].map(m.sizeLabel), ["0 B", "812 B", "4 KB", "1.2 MB", "15 KB", "1 MB", "2.5 GB"], "sizes")
+    same([0, 812, 4000, 1200000, 15400, 999999, 2500000000].map(m.sizeLabel), ["0 B", "812 B", "4 kB", "1.2 MB", "15 kB", "1 MB", "2.5 GB"], "sizes")
     same(m.oneLine("a\u202eb\n\nc", 20), "a b c", "a name on one line, nothing unseen in it")
     same([m.crumbs("/h/a\n\u202eb", "/h")[1].label, m.recent("A\t/x/a\nB\t/y/c\u202ed", []).map(r => r.label)], ["a b", ["a", "c d"]], "nor in the trail and the folders used last")
     same(m.oneLine("x".repeat(30), 11), "xxxxx…xxxxx", "and a long one without its middle")

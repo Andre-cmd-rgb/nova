@@ -367,9 +367,9 @@ function dateLabel(when, now, twentyFour) {
   return ClockFormat.dayOf(d, d.getFullYear() === n.getFullYear() ? "d MMM" : "d MMM yyyy")
 }
 
-// "812 B", "4 KB", "1.2 MB": thousands, as the rest of Nova.
+// "812 B", "4 kB", "1.2 MB": thousands, as the rest of Nova.
 function sizeLabel(bytes) {
-  var units = ["B", "KB", "MB", "GB", "TB"]
+  var units = ["B", "kB", "MB", "GB", "TB"]
   var n = bytes
   var i = 0
   for (; n >= 999.5 && i < units.length - 1; i++) n /= 1000
