@@ -5,17 +5,11 @@ import qs.Commons as Commons
 import "plugins/dictation"
 import "plugins/osd"
 
-// The OSD's window, the real Osd.qml on a headless compositor: it keeps one
-// size whatever it shows, a level, a player's long notice, "Microphone
-// muted" and then "Microphone on", and each card sits inside it, at its top,
-// in the middle, as the dictation's pill sits in its own (Ui/PillWindow.qml).
-// Every card drawn, a level's as well as a notice's, has the dictation's own
-// card's height, padding, corner, frame and colour: the volume's was once
-// twice the dictation's pill. A short notice is the volume's card's width,
-// long words widen it. A level's line fills in the card's text colour, as a
-// slider does. A window that took each card's size let Hyprland draw a
-// narrower card into the size of the one before, its edge smeared over the
-// rest. tests/qml/pill-size-test.qml measures the pixels drawn.
+// The display's window keeps one size whatever it shows, with each card at
+// its top, in the middle: Hyprland would draw a window that changes into the
+// size of the one before. A card is the dictation's but for its width, and a
+// short message's is as wide as a level's. What is drawn of it is measured in
+// tests/qml/pill-size-test.qml.
 ShellRoot {
   id: test
 
@@ -46,7 +40,6 @@ ShellRoot {
     return found
   }
 
-  // What makes a card look the size it is, but for its width.
   function levelFill(item) {
     for (let i = 0; i < item.children.length; i++) {
       const c = item.children[i]
@@ -57,6 +50,7 @@ ShellRoot {
     return null
   }
 
+  // What makes a card look the size it is, but for its width.
   function face(card) {
     return JSON.stringify({ height: card.height, inset: card.inset, edge: card.edge, radius: card.radius, color: String(card.color) })
   }
