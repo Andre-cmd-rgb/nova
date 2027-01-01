@@ -99,6 +99,32 @@ live_two() {
   [ "$status" -ne 0 ]
 }
 
+@test "a display the mirror key mirrors: a change in Settings leaves it mirrored, and is not undone by the key's rule" {
+  local key=$XDG_STATE_HOME/nova/toggles/hypr/internal-monitor-mirror.lua
+  local rule='hl.monitor({ output = "DP-2", mode = "preferred", position = "auto", scale = 1, mirror = "eDP-1" })'
+  stub nova-hyprland-monitor-internal-mirror
+  write_file "$key" "$rule"$'\n'
+  jq '.[1].mirrorOf = "0"' "$LIVE" >"$LIVE.new"
+  mv "$LIVE.new" "$LIVE"
+  # One of another display leaves the key's alone.
+  cmd_set eDP-1 vrr on
+  cmd_keep
+  [ -e "$key" ]
+  cmd_set DP-2 mode 2560x1440@120.00
+  grep -qF 'mode = "2560x1440@120.00", scale = 1, transform = 0, mirror = "eDP-1" })' "$CALLS"
+  # Not kept yet, it can go back to the key's.
+  [ -e "$key" ]
+  cmd_keep
+  [ ! -e "$key" ]
+  grep -qF 'mode = "2560x1440@120.00", scale = 1, transform = 0, mirror = "eDP-1" })' "$rules"
+  # No longer mirrored, the key's rule must not bring it back.
+  write_file "$key" "$rule"$'\n'
+  run cmd_set DP-2 mirror off
+  [ "$status" -eq 0 ]
+  grep -qx "nova-hyprland-monitor-internal-mirror off" "$CALLS"
+  [ ! -e "$pending" ]
+}
+
 @test "main: one display at a time, kept at once" {
   cmd_set eDP-1 main
   cmd_set DP-2 main

@@ -28,6 +28,9 @@ set -euo pipefail
 STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/nova
 SAVED=$STATE_DIR/monitors.json
 RULES=$STATE_DIR/toggles/hypr/display-settings.lua
+# The mirror key's rule (nova-hyprland-monitor-internal-mirror), which is loaded
+# after those and wins over them.
+KEY_MIRROR=$STATE_DIR/toggles/hypr/internal-monitor-mirror.lua
 ARRANGEMENTS=$STATE_DIR/display-arrangements.json
 ARRANGEMENTS_KEPT=16
 PENDING=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/monitors-pending.json
@@ -80,6 +83,8 @@ JQ_LIB='
     if .disabled == true then "hl.monitor({ output = \($output | lua), disabled = true })"
     elif valid then "hl.monitor({ output = \($output | lua), disabled = false, mode = \(.mode | lua), \(if .position then "position = \(.position | lua), " else "" end)scale = \(if .scale == "auto" then "\"auto\"" else (.scale | tostring) end), transform = \(.transform)\(extras) })"
     else empty end;
+  # On, and with a picture of its own.
+  def own: .disabled != true and (.mirrorOf // "none") == "none";
   def gcd($a; $b): if $b == 0 then $a else gcd($b; $a % $b) end;
   # The next scale up that Hyprland takes for a mode: one that divides it into
   # whole logical pixels, in steps of 1/120.
@@ -264,6 +269,10 @@ cmd_set() {
     return 0
   fi
   [[ -n $entry ]] || entry=$(entry_now "$live" "$name")
+  # Mirrored by the key, it stays so: a rule that does not say it would end it.
+  entry=$(jq -c --argjson live "$live" --arg name "$name" "$JQ_LIB"'
+    (first($live[] | select(.name == $name)) | .mirrorOf // "none") as $of |
+    . + ([$live[] | select((.id | tostring) == $of) | {name: $name, mirror: key($live)}][0] // {})' <<<"$entry")
   case $setting in
     mode)
       jq -e --arg mode "$value" --arg name "$name" 'first(.[] | select(.name == $name)) | .availableModes | any(sub("Hz$"; "") == $mode)' <<<"$live" >/dev/null ||
@@ -280,10 +289,12 @@ cmd_set() {
       entry=$(jq -c --argjson t "$value" '.transform = $t' <<<"$entry")
       ;;
     mirror)
-      if [[ $value == off ]]; then
+      if [[ $value == off && -f $KEY_MIRROR && $(<"$KEY_MIRROR") == *"output = \"$name\""* ]]; then
+        exec nova-hyprland-monitor-internal-mirror off
+      elif [[ $value == off ]]; then
         entry=$(jq -c '.mirror = ""' <<<"$entry")
       else
-        [[ $value != "$name" ]] && jq -e --arg o "$value" 'any(.[]; .name == $o and .disabled != true and (.mirrorOf // "none") == "none")' <<<"$live" >/dev/null ||
+        [[ $value != "$name" ]] && jq -e --arg o "$value" "$JQ_LIB"'any(.[]; .name == $o and own)' <<<"$live" >/dev/null ||
           die "no display '$value' on to show the picture of"
         entry=$(jq -c --arg of "$(key_of "$live" "$value")" '.mirror = $of' <<<"$entry")
       fi
@@ -382,6 +393,11 @@ cmd_keep() {
   arranged=$(jq -c '.arrangement // empty | select(type == "object" and length > 0)' "$PENDING" 2>/dev/null || true)
   [[ -z $arranged ]] || keep_arrangement "$arranged"
   save "$(jq -c .candidate "$PENDING")"
+  # A display the key mirrors has all its settings here now, the mirroring too.
+  if [[ -f $KEY_MIRROR ]] && jq -e --rawfile rule "$KEY_MIRROR" 'any(.candidate[];
+      (.mirror // "") != "" and (.name as $name | $rule | contains("output = \"\($name)\"")))' "$PENDING" >/dev/null 2>&1; then
+    rm -f "$KEY_MIRROR"
+  fi
   rm -f "$PENDING"
 }
 

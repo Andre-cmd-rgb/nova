@@ -12,9 +12,12 @@ rule=$toggles/internal-monitor-mirror.lua
 
 say() { nova-notification-send -g 󰍹 "$1"; }
 refuse() { say "$1"; exit 1; }
+# The displays that show another's picture, by this rule or by Settings'.
+mirrors() { hyprctl monitors all -j | jq -r '.[] | select(.disabled == false and .mirrorOf != "none") | .name'; }
 
 turn_on() {
   local panel external
+  [[ -z $(mirrors) ]] || return 0
   # A plain connector name: it goes into Lua, and a headless output made by
   # hand can be called anything.
   external=$(hyprctl monitors -j |
@@ -33,15 +36,25 @@ turn_on() {
 }
 
 turn_off() {
-  [[ -f $rule ]] || return 0
-  nova-hyprland-toggle internal-monitor-mirror off
+  local names name
+  if [[ -f $rule ]]; then
+    nova-hyprland-toggle internal-monitor-mirror off
+  elif [[ -z $(mirrors) ]]; then
+    return 0
+  fi
+  # What is mirrored still is so in Settings → Displays, which keeps its own.
+  mapfile -t names < <(mirrors)
+  for name in "${names[@]}"; do
+    nova-monitor set "$name" mirror off
+    nova-monitor keep
+  done
   say "Extended mode restored"
 }
 
 case ${1:-} in
   on) turn_on ;;
   off) turn_off ;;
-  toggle) if [[ -f $rule ]]; then turn_off; else turn_on; fi ;;
+  toggle) if [[ -f $rule || -n $(mirrors) ]]; then turn_off; else turn_on; fi ;;
   # The display mirrored to is gone: the panel is the desktop again.
   recover)
     if [[ -f $rule ]] && ! nova-hyprland-monitor-external-active; then

@@ -239,6 +239,20 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable" })' ]
   grep -qF "Extended mode restored" "$CALLS"
 }
 
+@test "mirror: one made in Settings is ended by the key, and there" {
+  displays "$(display eDP-1 2 on)" "$(display DP-2 1 on 0)"
+  stub nova-monitor
+  run nova-hyprland-monitor-internal-mirror toggle
+  [ "$status" -eq 0 ]
+  [ "$(grep '^nova-monitor' "$CALLS")" = $'nova-monitor set DP-2 mirror off\nnova-monitor keep' ]
+  grep -qF "Extended mode restored" "$CALLS"
+  [ ! -e "$toggles/internal-monitor-mirror.lua" ]
+  # Mirrored already, there is nothing to turn on.
+  run nova-hyprland-monitor-internal-mirror on
+  [ "$status" -eq 0 ]
+  [ ! -e "$toggles/internal-monitor-mirror.lua" ]
+}
+
 @test "internal and mirror: a wrong action is the usage, before Hyprland is asked" {
   for script in nova-hyprland-monitor-internal nova-hyprland-monitor-internal-mirror; do
     run "$script" sideways
