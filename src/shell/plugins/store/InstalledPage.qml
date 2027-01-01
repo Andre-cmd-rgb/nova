@@ -52,6 +52,7 @@ ListView {
       store: list.store
       st: row.st
       from: Model.installedFrom(row.app, list.store.installed)
+      room: row.room
     }
   }
 }

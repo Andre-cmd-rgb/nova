@@ -35,6 +35,17 @@ ShellRoot {
     return scene.all(item => item.spotlight !== undefined)[0]
   }
 
+  // Whether each text and button is inside the page, and no button over a text.
+  function fits() {
+    var inButton = item => { for (var i = item; i; i = i.parent) if (i.clicked !== undefined) return true; return false }
+    var box = item => { var at = item.mapToItem(scene.window().contentItem, 0, 0); return { left: at.x, top: at.y, right: at.x + item.width, bottom: at.y + item.height, item: item } }
+    var buttons = scene.all(item => item.clicked !== undefined && item.text !== undefined).map(box)
+    var texts = scene.all(item => item.textFormat !== undefined && item.text !== "" && !inButton(item)).map(box)
+    var out = buttons.concat(texts).filter(one => one.right > scene.window().width + 1)
+    var over = buttons.filter(button => texts.some(text => text.left < button.right - 1 && text.right > button.left + 1 && text.top < button.bottom - 1 && text.bottom > button.top + 1))
+    return out.length === 0 && over.length === 0
+  }
+
   Component.onCompleted: {
     store.open("{}")
     // As wide as on a laptop; the test's screen is smaller.
@@ -137,7 +148,24 @@ ShellRoot {
       scene.picture("discover-200"),
       ["", () => true, () => store.show(store.catalog.byId["org.gimp.GIMP"])],
       ["", () => scene.says("152 MB"), null],
-      scene.picture("app-200")
+      scene.picture("app-200"),
+      // Installed, as a package with other apps in it, and one with a long name.
+      ["", () => true, () => scene.sh(`jq -c '.apps[0].name = "Donaudampfschifffahrtsgesellschaftskapitänswörterbuch" | .apps[1].sources = [{kind: "repo", package: "suite"}] | .apps[2].sources = .apps[1].sources | .apps[3].sources = .apps[1].sources' "$HOME/list.json" >"$HOME/list.new" && mv "$HOME/list.new" "$HOME/list.json"; echo '{"flatpak":[],"pacman":{"gimp":"3.0.4-1","suite":"1-1"},"leaves":["gimp","suite"]}' >"$HOME/installed.json"`)],
+      ["", () => scene.ran && store.catalog.apps[0].name.length > 50, () => store.readInstalled()],
+      ["", () => scene.button("Remove…"), () => scene.press("Remove…")],
+      ["a long name breaks, nothing stands out of the window, and the page scrolls to the question", () => {
+        var cancel = scene.button("Cancel")
+        return cancel && fits() && cancel.mapToItem(scene.window().contentItem, 0, cancel.height).y <= scene.window().height
+      }, null],
+      scene.picture("app-long-200"),
+      ["", () => true, () => store.choose("installed")],
+      ["", () => scene.listed().length === 4, null],
+      scene.picture("installed-200"),
+      ["", () => true, () => scene.press("Remove…")],
+      ["before one goes, the others of its package are named", () => scene.says("Inkscape and Krita go with it. Your files stay.") && scene.button("Cancel"), () => {
+        scene.check(fits(), "the buttons stand beside a name or under it, never over it")
+      }],
+      scene.picture("installed-remove-200")
     ])
   }
 }

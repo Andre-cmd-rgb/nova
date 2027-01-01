@@ -13,8 +13,13 @@ Item {
   property var st: null
   property string line: ""
   default property alias controls: buttons.data
+  // What there is beside the icon; the buttons go under the words where they
+  // would leave too little of it for a name.
+  readonly property real room: width - words.x - icon.x
+  readonly property bool under: buttons.implicitWidth > room - Style.space(160)
 
-  implicitHeight: Math.max(Style.space(56), words.implicitHeight + Style.space(16), buttons.implicitHeight + Style.space(16))
+  implicitHeight: Math.max(Style.space(56), Style.space(16)
+    + (under ? words.implicitHeight + Style.space(8) + buttons.implicitHeight : Math.max(words.implicitHeight, buttons.implicitHeight)))
 
   CursorSurface {
     anchors.fill: parent
@@ -33,20 +38,17 @@ Item {
 
   AppIcon {
     id: icon
-    anchors.left: parent.left
-    anchors.leftMargin: Style.space(10)
-    anchors.verticalCenter: parent.verticalCenter
+    x: Style.space(10)
+    anchors.verticalCenter: words.verticalCenter
     app: row.app
     size: Style.space(36)
   }
 
   Column {
     id: words
-    anchors.left: icon.right
-    anchors.leftMargin: Style.space(12)
-    anchors.right: buttons.left
-    anchors.rightMargin: Style.space(12)
-    anchors.verticalCenter: parent.verticalCenter
+    x: icon.x + icon.width + Style.space(12)
+    y: row.under ? Style.space(8) : Math.round((row.height - height) / 2)
+    width: row.room - (row.under || buttons.implicitWidth === 0 ? 0 : buttons.implicitWidth + Style.space(12))
     spacing: Style.space(4)
 
     Text {
@@ -77,9 +79,8 @@ Item {
 
   Row {
     id: buttons
-    anchors.right: parent.right
-    anchors.rightMargin: Style.space(10)
-    anchors.verticalCenter: parent.verticalCenter
+    x: row.under ? words.x : row.width - icon.x - width
+    y: row.under ? words.y + words.height + Style.space(8) : Math.round((row.height - height) / 2)
     spacing: Style.space(8)
   }
 }

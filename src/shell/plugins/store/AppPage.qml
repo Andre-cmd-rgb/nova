@@ -123,7 +123,8 @@ PageScroll {
         PageTitle {
           width: parent.width
           text: page.app.name
-          wrapMode: Text.WordWrap
+          // One long word breaks too.
+          wrapMode: Text.Wrap
         }
         Text {
           width: parent.width
@@ -178,6 +179,7 @@ PageScroll {
             st: page.st
           }
           AppButtons {
+            room: parent.width
             visible: page.st.action !== "get"
             app: page.app
             store: page.store
