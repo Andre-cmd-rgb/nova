@@ -1,5 +1,5 @@
 #!/bin/sh
-# nova-shortcuts as Settings' Keyboard Shortcuts page needs it: --json answers
+# nova-shortcuts as Settings' Keyboard shortcuts page needs it: --json answers
 # with what the test wrote to $HOME/sc-list (a few shortcuts in three sections
 # when it wrote none), and every change is noted in $HOME/sc-ran, a line each,
 # and succeeds, unless $HOME/sc-refuse holds the words to refuse it with.

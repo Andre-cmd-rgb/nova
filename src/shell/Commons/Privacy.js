@@ -179,7 +179,7 @@ function list(names) {
 }
 
 function title(kind) {
-  return ({ camera: "Camera", microphone: "Microphone", screen: "Screen Sharing" })[kind] || ""
+  return ({ camera: "Camera", microphone: "Microphone", screen: "Screen sharing" })[kind] || ""
 }
 
 // "Firefox and Discord (muted)".

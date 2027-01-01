@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Bring Wi-Fi back: lift its block and switch NetworkManager's networking and radio on
+# nova:summary=Restart Wi-Fi
 
 set -euo pipefail
 

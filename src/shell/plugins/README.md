@@ -151,7 +151,7 @@ Paths are under `plugins/`. A linked name has a README of its own.
 | Idle | `nova.idle` | service `services/idle/Service.qml` | the lock after `idle.lock` in `shell.json`, and Caffeine |
 | Volume and brightness keys | `nova.keys` | service `services/keys/Service.qml` | the volume, brightness and keyboard light keys, and the microphone's mute light |
 | Media | `nova.media` | service `services/media/Service.qml`, widget `services/media/BarWidget.qml` | the MPRIS players, and what plays |
-| Night Light | `nova.nightlight` | service `services/nightlight/Service.qml` | hyprsunset's colour temperature, and its schedule; its section is `settings/NightLightView.qml` |
+| Night light | `nova.nightlight` | service `services/nightlight/Service.qml` | hyprsunset's colour temperature, and its schedule; its section is `settings/NightLightView.qml` |
 | Network sign-in | `nova.network-portal` | service `services/network/Service.qml` | a notification when a network asks to sign in, and the Wi-Fi key |
 | [Settings](settings/README.md) | `nova.settings` | panel `settings/Panel.qml` | Settings' window, and its search (below) |
 | Welcome | `nova.welcome` | panel `settings/Welcome.qml` | what a new account sees first (below) |

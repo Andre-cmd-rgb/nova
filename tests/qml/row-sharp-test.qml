@@ -38,9 +38,9 @@ ShellRoot {
         footer: Text { text: "A note"; font.pixelSize: Style.font.caption; color: "white" }
       }
       Section {
-        title: "Night Light"
-        Toggle { label: "Night Light"; checked: true }
-        ListRow { label: "Schedule"; ButtonGroup { options: ["Off", "Set Hours"]; value: "Off" } }
+        title: "Night light"
+        Toggle { label: "Night light"; checked: true }
+        ListRow { label: "Schedule"; ButtonGroup { options: ["Off", "Set hours"]; value: "Off" } }
       }
       Settings.Tiles {
         width: 585

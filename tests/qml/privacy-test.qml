@@ -130,7 +130,7 @@ ShellRoot {
     Privacy.groups = [link(screenNow, obs)]
     check("  whatever its stream is called", [names("screen"), Privacy.screenInUse], [["OBS Studio"], true])
     Privacy.groups = [link(screen, discord), link(camera, obs), link(mic, firefox)]
-    check("each kind on a line of the tip, in order", Privacy.tip, "Camera: OBS Studio\nMicrophone: Firefox\nScreen Sharing: Discord")
+    check("each kind on a line of the tip, in order", Privacy.tip, "Camera: OBS Studio\nMicrophone: Firefox\nScreen sharing: Discord")
     Privacy.entries = []
     Privacy.entries = apps
     Privacy.groups = []

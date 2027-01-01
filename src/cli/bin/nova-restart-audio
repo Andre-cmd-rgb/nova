@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Restart PipeWire and WirePlumber
+# nova:summary=Restart the sound
 
 set -euo pipefail
 

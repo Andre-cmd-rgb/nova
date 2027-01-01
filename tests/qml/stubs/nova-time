@@ -1,5 +1,5 @@
 #!/bin/sh
-# nova time, as Settings → Date & Time's tests and the smoke run need it:
+# nova time, as Settings → Date & time's tests and the smoke run need it:
 #   --json         $HOME/time.json, or Rome, network time on and answered
 #   zones --json   six zones, a city with an accent among them
 #   anything else  noted in $HOME/stub-calls, a line a call, and done

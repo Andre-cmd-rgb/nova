@@ -3,7 +3,7 @@
 // A power mode in words, its icon, and nova-power-profile's list of them.
 
 // As GNOME and KDE call them.
-var NAMES = { "power-saver": "Power Saver", "balanced": "Balanced", "performance": "Performance" }
+var NAMES = { "power-saver": "Power saver", "balanced": "Balanced", "performance": "Performance" }
 var ICONS = { "power-saver": "󰌪", "balanced": "󰊚", "performance": "󰓅" }
 // For a mode of another name.
 var OTHER_ICON = "󰂄"

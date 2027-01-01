@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Restart the Nova shell
+# nova:summary=Restart the bar and the menus
 
 set -euo pipefail
 
