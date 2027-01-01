@@ -255,7 +255,6 @@ Item {
   IpcHandler {
     target: "dictation"
     function press(): string { return root.press() }
-    function release(): string { return root.release() }
     function toggle(): string { return root.toggle() }
     function cancel(): string { root.cancel(); return root.phase }
   }

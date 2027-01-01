@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "lib"
 import "plugins/bar" as Bar
 
 // The ink and shade of a see-through bar (SeeThrough), against a stub picker
@@ -82,7 +83,7 @@ ShellRoot {
     target: wall
     function onSaved() {
       if (!test.ran) test.begin()
-      else test.when(() => seeThrough.stale, "the change while the picker runs makes its answer stale", () => go.setText("go\n"))
+      else waiter.when(() => seeThrough.stale, "the change while the picker runs makes its answer stale", () => go.setText("go\n"))
     }
   }
 
@@ -95,34 +96,7 @@ ShellRoot {
     Qt.quit()
   }
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 100
-    waiter.restart()
-  }
-
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(what, false, true)
-        test.finish()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 5 }
 
   // The stub answers what the "background" held as it started, and keeps
   // what it was asked with; the first one says it holds, and answers once
@@ -134,7 +108,7 @@ ShellRoot {
   function begin() {
     ran = true
     seeThrough.want(true)
-    when(() => holding(), "switched on, the picker runs", () => {
+    waiter.when(() => holding(), "switched on, the picker runs", () => {
       wall.setText("#222222 #dddddd 0.40\n")
       seeThrough.thickness = 30
     })
@@ -145,7 +119,7 @@ ShellRoot {
   Connections {
     target: go
     function onSaved() {
-      test.when(() => seeThrough.shown, "see-through once the picker answers", test.shown)
+      waiter.when(() => seeThrough.shown, "see-through once the picker answers", test.shown)
     }
   }
 

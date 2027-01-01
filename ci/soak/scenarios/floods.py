@@ -93,7 +93,7 @@ def players(desk, trial):
     pulse = Pulse(desk)
     apps = [desk.start("python3", HERE + "/flood.py", "player", kind, 15) for kind in ("fine", "hang", "nonsense", "restless")]
     for _ in trial.rounds(12, 20):
-        desk.ipc("media", trial.random.choice(["playPause", "next", "previous", "sourceSwitch"]))
+        desk.hypr(f"/dispatch hl.dsp.global(\"nova:media-{trial.random.choice(['play-pause', 'next', 'previous', 'next-player'])}\")")
         desk.ipc("shell", "toggle", "nova.audio", "{}")
         time.sleep(0.8)
     trial.picture(desk, "players")

@@ -415,7 +415,7 @@ Item {
         width: parent.width
         Repeater {
           model: Model.keys
-          delegate: Line {
+          delegate: ListRow {
             id: row
             required property var modelData
             readonly property bool tried: root.tried[modelData.id] === true
@@ -454,12 +454,12 @@ Item {
       words: "The rest is easy to find."
       Section {
         width: parent.width
-        Line {
+        ListRow {
           label: "Every other key"
           detail: "Search them, and press Return to run one"
           Caps { shortcut: "search-shortcuts" }
         }
-        Line {
+        ListRow {
           label: "Settings"
           detail: "Displays, sound, keys, the look"
           Button {
@@ -469,7 +469,7 @@ Item {
             onClicked: root.goTo("nova.settings")
           }
         }
-        Line {
+        ListRow {
           label: "App Center"
           detail: "Find apps and install them"
           Button {
@@ -479,7 +479,7 @@ Item {
             onClicked: root.goTo("nova.store")
           }
         }
-        Line {
+        ListRow {
           objectName: "elsewhere"
           visible: root.elsewhere !== ""
           label: "Back to " + root.elsewhere

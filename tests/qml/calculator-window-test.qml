@@ -7,6 +7,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "lib"
 import "plugins/calculator" as Calculator
 
 // The Calculator's window, with a stand-in qalc: opened on a sum, its
@@ -65,34 +66,8 @@ ShellRoot {
     for (const ch of text) key(0, ch)
   }
 
-  // <next> once <ready> holds, looked at every 50 ms for up to 5 s.
-  function when(ready, next, what) {
-    waiter.ready = ready
-    waiter.next = next
-    waiter.what = what
-    waiter.tries = 0
-    waiter.restart()
-  }
-
-  Timer {
-    id: waiter
-    property var ready: null
-    property var next: null
-    property string what: ""
-    property int tries: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        next()
-      } else if (++tries > 100) {
-        stop()
-        test.check(false, what)
-        test.finish()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 5 }
+  function when(ready, next, what) { waiter.when(ready, what, next) }
 
   function finish() {
     console.log("DONE")

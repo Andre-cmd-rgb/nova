@@ -199,7 +199,7 @@ PanelKeys {
             width: Math.round(parent.width * yearRail.share)
             height: parent.height
             radius: parent.radius
-            color: Style.selectedStateColor(sheet.ink, Commons.Color.accent)
+            color: sheet.ink
           }
         }
       }

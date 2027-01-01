@@ -199,7 +199,7 @@ SettingsSheet {
   Section {
     visible: sheet.device !== null
 
-    Line {
+    ListRow {
       label: "Name"
       TextField {
         id: nameField
@@ -207,7 +207,7 @@ SettingsSheet {
         onAccepted: sheet.add()
       }
     }
-    Line {
+    ListRow {
       objectName: "driver"
       label: "Driver"
       detail: sheet.driver ? sheet.driver.name : sheet.looksForDriver ? "Looking for a driver…" : "No driver found"

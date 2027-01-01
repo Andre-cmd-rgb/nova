@@ -4,6 +4,7 @@ menu opens it, pictured, and asked for a file; what every kind of file and link
 opens in; an open app in the next theme; what an app says of itself in the bar."""
 import json
 import shlex
+import subprocess
 import time
 
 import scenes
@@ -34,6 +35,9 @@ OPENS_IN = {
     "video/mp4": "haruna|mpv", "audio/mpeg": "haruna|mpv", "audio/flac": "haruna|mpv",
     "text/html": "firefox", "x-scheme-handler/https": "firefox",
 }
+# The same where Nova brought its own.
+OPENS_ALONE = {kind: {"gwenview": "loupe", "kate": "texteditor", "kate|calc": "texteditor", "ark": "nautilus", "dolphin": "nautilus", "haruna|mpv": "mpv"}.get(wanted, wanted)
+               for kind, wanted in OPENS_IN.items() if wanted != "okular"}
 
 # What CachyOS starts in every desktop and Nova does itself (nova-session-ready).
 THEIRS = {
@@ -102,7 +106,7 @@ def close_all(vm):
 
 
 def asks_for_a_file(vm, name, keys="ctrl+o"):
-    """That the file dialog is Nova's."""
+    """That the file dialog is Nova's, or looks as if it were."""
     before = {window["address"] for window in clients(vm)}
     vm.key(keys)
     end = time.time() + 10
@@ -111,7 +115,11 @@ def asks_for_a_file(vm, name, keys="ctrl+o"):
         time.sleep(0.4)
         new = [window for window in clients(vm) if window["address"] not in before]
     see(vm, f"{name} asks for a file")
-    vm.check(f"{name}: its file dialog is Nova's", "" if new and new[0]["class"] == "org.quickshell" else f"{new and (new[0]['class'], new[0]['title'])}")
+    if name.startswith("libreoffice"):  # it has its own alone
+        bar = 32
+        vm.check(f"{name}: its file dialog leaves the bar free", "" if new and new[0]["floating"] and new[0]["at"][1] > bar else str(new))
+    else:
+        vm.check(f"{name}: its file dialog is Nova's", "" if new and new[0]["class"] == "org.quickshell" else f"{new and (new[0]['class'], new[0]['title'])}")
     vm.key("escape", 0.8)
 
 
@@ -135,6 +143,7 @@ def ready(vm, packages, in_plasma=None):
     """In Nova, with the packages and the files: beside KDE with something to do
     in that first, else on a computer that had no desktop."""
     vm.run("pacman -Syu --noconfirm --needed " + packages, 900)
+    vm.run("systemctl --global enable arch-update.timer")  # as on a CachyOS that came with it
     vm.install(picture=False)
     vm.run("timedatectl set-ntp false; date -s 10:24")
     for name, said in scenes.DOCUMENTS.items():
@@ -158,6 +167,17 @@ def ready(vm, packages, in_plasma=None):
     scenes.sharp(vm)
 
 
+def opens(vm, apps):
+    """Each kind of file and link, in the app for it."""
+    wrong = []
+    for kind, wanted in apps.items():
+        said = vm.me(f"LC_ALL=C gio mime {shlex.quote(kind)} | head -1", check=False).strip()
+        found = said.rpartition(": ")[2].lower()
+        if not any(name in found for name in wanted.split("|")):
+            wrong.append(f"{kind} opens in {found or 'nothing'}, not {wanted}")
+    vm.check("files open in the app for them", "\n".join(wrong))
+
+
 def apps(vm):
     beside = []
     ready(vm, "okular libreoffice-fresh code alacritty kdeconnect haruna gwenview kate ark cachy-update cachyos-hello",
@@ -171,13 +191,7 @@ def apps(vm):
     vm.me("/usr/lib/nova/nova-snapshots")
     see(vm, "a snapshot the boot menu could not take")
     vm.text("entries.txt", vm.run("ls /usr/share/applications; pacman -Q", check=False))
-    wrong = []
-    for kind, wanted in OPENS_IN.items():
-        said = vm.me(f"LC_ALL=C gio mime {shlex.quote(kind)} | head -1", check=False).strip()
-        found = said.rpartition(": ")[2].lower()
-        if not any(name in found for name in wanted.split("|")):
-            wrong.append(f"{kind} opens in {found or 'nothing'}, not {wanted}")
-    vm.check("files open in the app for them", "\n".join(wrong))
+    opens(vm, OPENS_IN)
     vm.text("nova apps.txt", vm.me("nova-settings state apps 2>&1; nova default browser; nova default editor; nova default terminal", check=False))
 
     one(vm, "dolphin", f"org.kde.dolphin.desktop {HOME}", then=[("properties", "alt+enter"), ("its menu", "alt+m"), ("settings", "ctrl+shift+comma")])
@@ -227,30 +241,43 @@ def apps(vm):
 
 
 def flathub(vm):
-    ready(vm, "firefox steam lib32-vulkan-virtio flatpak cachy-update cachyos-hello")
+    ready(vm, "firefox chromium steam lib32-vulkan-virtio flatpak cachy-update cachyos-hello")
     vm.check("nothing of CachyOS's starts that Nova does itself", "\n".join(sorted(theirs(vm)[0])))
+    opens(vm, OPENS_ALONE)
+    start(vm, f"gio open {HOME}/Videos/Trip.mp4")  # as Files does
+    see(vm, "a film")
+    said = vm.me("pgrep -a mpv", check=False)
+    vm.check("a film opens in mpv, decoded by the graphics card where it can", "" if "--hwdec=auto" in said else said or "no mpv")
+    close_all(vm)
     vm.run("/usr/lib/nova/nova-apps-apply setup", 180, check=False)
     vm.run("flatpak install -y --noninteractive --system flathub com.google.Chrome com.discordapp.Discord com.spotify.Client com.visualstudio.code", 900)
     vm.text("flatpak.txt", vm.run("flatpak list; df -h /", check=False))
 
+    # "Make it the default", said to a browser, is what Settings shows.
     vm.me("nova default browser firefox", check=False)
-    vm.text("browser before.txt", vm.me("nova default browser; nova default browser --installed", check=False))
+    vm.me("timeout 30 chromium --make-default-browser >>/tmp/apps.log 2>&1", check=False)
+    said = vm.me("nova default browser").strip()
+    vm.check("Chromium, told to be the default browser, is it", "" if said == "chromium" else said)
     start(vm, "com.google.Chrome.desktop")
     see(vm, "chrome's terms")
     vm.key("enter", 4)
     see(vm, "chrome asks to be the default")
     vm.key("enter", 8)
     see(vm, "chrome for the first time")
-    said = vm.me("nova default browser; nova default browser --installed; cat ~/.config/mimeapps.list; echo; find ~/.var/app/com.google.Chrome/config -maxdepth 1 -type f | xargs tail -n +1", check=False)
-    vm.text("browser after.txt", said)
-    vm.check("Chrome, asked to be the default browser, is it", "" if vm.me("nova-cmd-default-browser", check=False).strip() == "com.google.Chrome.desktop" else said)
-    asks_for_a_file(vm, "chrome")
     close_all(vm)
+    # Flathub's has no xdg-settings in its sandbox to do so with: Settings can.
+    vm.me("nova default browser chrome", check=False)
+    said = vm.me("LC_ALL=C gio mime x-scheme-handler/https | head -1", check=False)
+    vm.check("Flathub's Chrome, chosen in Settings, has the links", "" if "com.google.Chrome.desktop" in said else said)
     vm.me("nova-settings apps")
     time.sleep(2)
     see(vm, "default apps in settings")
     close_all(vm)
-    one(vm, "chrome again", "com.google.Chrome.desktop https://cachyos.org")
+    # Opened by another app, and not by Nova's menu, which shows it the theme.
+    one(vm, "a link in chrome", "xdg-open https://cachyos.org", "ctrl+o")
+    tabs = ["convert", next(vm.shots.glob("*-a-link-in-chrome.png")), "-crop", "1200x30+600+58", "-colorspace", "Gray", "-format", "%[fx:mean]", "info:"]
+    light = float(subprocess.run(tabs, capture_output=True, text=True, check=True).stdout)
+    vm.check("a link opens a sandboxed browser as dark as the theme", "" if light < 0.3 else f"its row of tabs: {light:.2f} of white")
     start(vm, "com.discordapp.Discord.desktop", 120)
     time.sleep(25)
     see(vm, "discord")

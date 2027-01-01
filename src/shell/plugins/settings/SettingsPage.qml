@@ -188,7 +188,7 @@ Column {
   Section {
     width: page.inner
     visible: page.entry !== null && page.problems.length > 0
-    Line {
+    ListRow {
       label: "Could not read all of this page"
       detail: page.problems.join("\n")
       Button {

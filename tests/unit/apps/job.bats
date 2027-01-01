@@ -136,11 +136,12 @@ last() { tail -n 1 "$JOBS" | jq -r "$1"; }
   [ "$(last .state)" = cancelled ]
 }
 
-@test "set-up: one password, then the list of apps" {
+@test "set-up: one password, the theme for apps in a sandbox, then the list of apps" {
+  stub nova-theme-apply 'echo "theme $*" >>"$CALLS"'
   run nova-apps-job setup
   [ "$status" -eq 0 ]
   grep -qx 'pkexec /apply setup' "$CALLS"
-  grep -qx 'refresh --force' "$CALLS"
+  [ "$(grep -xE 'pkexec /apply setup|theme gtk|refresh --force' "$CALLS")" = $'pkexec /apply setup\ntheme gtk\nrefresh --force' ]
   grep -q 'notify .*The App Center is ready' "$CALLS"
   # Flathub out of reach: the apps of the repositories are there all the same.
   stub nova-apps-refresh 'exit 1'

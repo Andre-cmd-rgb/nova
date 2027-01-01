@@ -164,10 +164,5 @@ Item {
       inhibitorsView.reload()
       return "ok"
     }
-
-    // What keeps the screen awake now, one a line: Caffeine, then the apps.
-    function inhibitors(): string {
-      return (idle.caffeine ? ["Caffeine"] : []).concat(idle.inhibitors).join("\n")
-    }
   }
 }

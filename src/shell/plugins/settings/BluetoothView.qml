@@ -125,7 +125,7 @@ Column {
     }
   }
 
-  component Device: Line {
+  component Device: ListRow {
     id: entry
     required property string modelData
     readonly property var row: root.rows[modelData] || ({})
@@ -182,7 +182,7 @@ Column {
       model: ScriptModel { values: root.nearby }
       Device {}
     }
-    Line {
+    ListRow {
       visible: root.nearby.length === 0
       label: "Searching…"
       detail: "Put the device in pairing mode: most have a button to hold"

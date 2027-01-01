@@ -42,8 +42,7 @@ written is there when Reply is pressed again, as long as the notification is.
 | `SUPER + ,` | dismiss the newest; with `SHIFT`, all; with `ALT`, a click on it |
 | `SUPER + SHIFT + ALT + ,` or the bell | the list |
 
-`nova-shell notifications` has `dndState`, `toggleDnd`, `showHistory`,
-`dismissAll`, `dismissOne` and `invokeLast`.
+`nova-shell notifications` has `toggleDnd`, `showHistory` and `dismissAll`.
 
 ## What holds toasts back
 

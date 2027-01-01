@@ -96,7 +96,6 @@ QtObject {
   readonly property bool cameraInUse: using.camera.length > 0
   readonly property bool microphoneInUse: using.microphone.length > 0
   readonly property bool screenInUse: using.screen.length > 0
-  readonly property bool inUse: cameraInUse || microphoneInUse || screenInUse
   readonly property bool microphoneHeard: using.microphone.some(row => !row.muted)
   // Muted, or not there to say.
   readonly property bool defaultMicMuted: !defaultMic || !defaultMic.audio || defaultMic.audio.muted === true

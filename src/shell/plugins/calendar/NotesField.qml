@@ -29,8 +29,8 @@ Controls.TextArea {
   background: BorderSurface {
     id: face
     readonly property string look: root.activeFocus ? "focus" : root.hovered ? "hover-cursor" : "normal"
-    color: Style.fill(look, Commons.Color.foreground, Commons.Color.accent)
-    frame: Border.controlSpec(look, Commons.Color.foreground, Commons.Color.accent)
+    color: Style.fill(look, Commons.Color.foreground)
+    frame: Border.controlSpec(look, Commons.Color.foreground)
     padX: Style.spacing.controlPaddingX
     padY: Style.spacing.inputPaddingY
     radius: Style.cornerRadius

@@ -22,7 +22,10 @@ pub enum Auth {
 impl Auth {
     pub fn basic(user: &str, password: &str) -> Auth {
         let pair = format!("{user}:{password}");
-        Auth::Basic(format!("Basic {}", crate::digest::base64(pair.as_bytes())))
+        Auth::Basic(format!(
+            "Basic {}",
+            nova_sd::base64::encode(pair.as_bytes())
+        ))
     }
 }
 

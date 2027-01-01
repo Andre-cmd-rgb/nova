@@ -40,7 +40,6 @@ Section Section.qml
 ServiceHold ServiceHold.qml
 Shake Shake.qml
 Sheet Sheet.qml
-Spinner Spinner.qml
 TextField TextField.qml
 Toggle Toggle.qml
 ToggleSwitch ToggleSwitch.qml

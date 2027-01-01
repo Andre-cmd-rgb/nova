@@ -2,6 +2,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "lib"
 import "plugins/calendar" as Calendar
 
 // The calendar's reminders, with no clock but the one aimed at the next:
@@ -52,33 +53,8 @@ ShellRoot {
     }
   }
 
-  // Waits for <done> to hold, then calls <next>; fails <what> after 8 s.
-  function when(done, next, what) {
-    waiter.done = done
-    waiter.next = next
-    waiter.what = what
-    waiter.left = 160
-    waiter.start()
-  }
-  Timer {
-    id: waiter
-    property var done: null
-    property var next: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (done()) {
-        stop()
-        next()
-      } else if (--left <= 0) {
-        stop()
-        test.check(what, false, true)
-        test.finish()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 8 }
+  function when(done, next, what) { waiter.when(done, what, next) }
 
   Component {
     id: made

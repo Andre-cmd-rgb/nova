@@ -70,7 +70,7 @@ The files in `hypr/` are Hyprland's own language, described in [Hyprland's wiki]
 - **Keep the screen on.** Super+Ctrl+I, for a film or a talk.
 - **A second display.** In Settings → Displays, drag each one to where it stands. **Use as** makes one the main display, or shows the same on both. For a talk, type `mirror` in the menu: the laptop's picture goes to the projector, and back the same way.
 - **An app that hangs.** Type `force quit` in the menu and pick it. What it had not saved is lost.
-- **Battery.** Settings → Battery says how long the charge lasts and which apps used it. Where the laptop allows it, charging can stop below full, which is kinder to the battery.
+- **Battery.** Settings → Battery says how long the charge lasts and which apps used it. Where the laptop allows it, charging can stop below full, which is kinder to the battery. Left locked on battery, the computer goes to sleep a quarter of an hour after its screen turned off, unless something is at work on it. Films in mpv are decoded by the graphics card, which takes less of it; a line `hwdec=` in mpv's own settings decides otherwise.
 - **Evenings.** Super+Ctrl+N makes the screen warmer. Settings → Displays does it every evening by itself.
 - **Lock.** Super+Ctrl+L. The screen also locks when you have been away for a while: Settings → Lock Screen says how long.
 

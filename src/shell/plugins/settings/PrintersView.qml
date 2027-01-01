@@ -163,7 +163,7 @@ Column {
   }
 
   // One of the user's own choices for the printer.
-  component Choice: Line {
+  component Choice: ListRow {
     id: choice
     property string key: ""
     property var offered: []
@@ -199,7 +199,7 @@ Column {
       onStageChanged: if (stage === "done" && root.absent) root.run(["start"])
     }
 
-    Line {
+    ListRow {
       visible: root.off && !root.absent
       label: "Printing is off"
       Button {
@@ -293,7 +293,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       visible: root.loaded && !root.off && root.printers.length === 0
       label: "No printers"
     }
@@ -324,7 +324,7 @@ Column {
     title: root.chosen.toUpperCase()
     visible: root.selected !== null
 
-    Line {
+    ListRow {
       label: root.selected ? root.selected.model || root.selected.info || root.chosen : ""
       detail: root.selected ? root.selected.location || "" : ""
       Row {
@@ -347,7 +347,7 @@ Column {
       }
     }
 
-    Line {
+    ListRow {
       visible: root.chosen !== root.listing.default
       label: "Default printer"
       Button {
@@ -364,7 +364,7 @@ Column {
 
     Repeater {
       model: (root.shown.markers || []).filter(one => Model.levelOf(one) >= 0)
-      Line {
+      ListRow {
         id: marker
         required property var modelData
         readonly property int level: Model.levelOf(modelData)
@@ -412,7 +412,7 @@ Column {
     Repeater {
       // By the document, so that Cancel keeps the keys as others print.
       model: ScriptModel { objectProp: "id"; values: root.shown.jobs || [] }
-      Line {
+      ListRow {
         id: job
         required property var modelData
         label: modelData.name || "Document"
