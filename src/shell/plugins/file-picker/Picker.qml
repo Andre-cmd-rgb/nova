@@ -196,6 +196,8 @@ FloatingWindow {
   }
 
   function enter(path) {
+    // What was asked of the folder before is not to end the pick from here.
+    for (const question of [finder, linker, maker]) question.drop()
     const typed = locating || naming
     folder = path
     chosen = ({})

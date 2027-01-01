@@ -34,6 +34,7 @@ ShellRoot {
   Waiter {
     id: waiter
     seconds: 20
+    beatLooks: 40
   }
 
   Process {
@@ -84,9 +85,10 @@ ShellRoot {
       + "cat ${e%environ}comm 2>/dev/null; done | grep -xE 'find|head|sort|setpriv|gio|sleep'", then)
   }
 
-  // A find that never ends in a folder named so, as on a drive that is gone.
-  Component.onCompleted: run("cd \"$1\"; mkdir -p huge hang; seq -f 'huge/Scan %g.jpg' 25000 | tr '\\n' '\\0' | xargs -0 touch; : >huge/notes.txt; : >'huge/The one.png'; "
-    + "printf '#!/bin/sh\\ncase \"$*\" in *hang*) exec sleep 1000 ;; *) exec /usr/bin/find \"$@\" ;; esac\\n' >\"${PATH%%:*}/find\"; chmod +x \"${PATH%%:*}/find\"", huge)
+  // A find that never ends in a folder named so, as on a drive that is gone,
+  // and one that is slow to.
+  Component.onCompleted: run("cd \"$1\"; mkdir -p huge hang; : >later.txt; seq -f 'huge/Scan %g.jpg' 25000 | tr '\\n' '\\0' | xargs -0 touch; : >huge/notes.txt; : >'huge/The one.png'; "
+    + "printf '#!/bin/sh\\ncase \"$*\" in *hang*) exec sleep 1000 ;; *later*) sleep 1 ;; esac; exec /usr/bin/find \"$@\"\\n' >\"${PATH%%:*}/find\"; chmod +x \"${PATH%%:*}/find\"", huge)
 
   function huge() {
     const globs = ["*.jpg", "*.png"]
@@ -119,9 +121,22 @@ ShellRoot {
   }
 
   function hang() {
+    pick(home, [], () => waiter.when(() => win.count() === 3, "a folder", () => {
+      // A path typed, and given up for another place before it was found.
+      win.openLocation(home + "/later.txt")
+      win.locationInput.accepted()
+      win.navigate(home + "/huge")
+      waiter.stays(() => win && !win.done && win.folder === home + "/huge", "a file looked for is not answered with once another folder is gone to", () => {
+        win.cancel()
+        hanging()
+      })
+    }))
+  }
+
+  function hanging() {
     pick(home + "/hang", [], () => waiter.when(() => win.waited === 1, "a folder that does not answer says it is opening", () => {
       win.navigate(home)
-      waiter.when(() => win.count() === 2, "and another can be gone to meanwhile", () => {
+      waiter.when(() => win.count() === 3, "and another can be gone to meanwhile", () => {
         win.navigate(home + "/hang")
         waiter.when(() => win.waited === 2, "after a while it says what may be wrong", () =>
           run("grim /tmp/nova-shots/capture/picker-hang.png", () => {
