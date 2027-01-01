@@ -49,7 +49,8 @@ impl Row {
             energy: number()?,
             full: number().filter(|full| *full > 0)?,
             power: number()?,
-            awake: number()?,
+            // A line cut off runs into the next one's time.
+            awake: number().filter(|awake| *awake < time)?,
         })
     }
 
@@ -290,5 +291,19 @@ impl Record {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_cut_off_gives_no_time_on_battery() {
+        let line = "1796299200\tD\t50\t20000000\t40000000\t7000000\t60";
+        for cut in 0..=line.len() {
+            let row = Row::parse(&format!("{}{line}", &line[..cut]));
+            assert!(row.is_none_or(|row| row.awake == 60), "cut at {cut}");
+        }
     }
 }
