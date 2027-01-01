@@ -41,7 +41,7 @@ EOF
   # Both run the rest of their words.
   printf '#!/bin/bash\nwhile [[ $1 != -- ]]; do shift; done; shift; exec "$@"\n' >"$SCRATCH/bin/systemd-run"
   cp "$SCRATCH/bin/systemd-run" "$SCRATCH/bin/systemd-inhibit"
-  printf '#!/bin/bash\necho "flatpak $*" >>"$CALLS"\n' >"$SCRATCH/bin/flatpak"
+  printf '#!/bin/bash\necho "flatpak $*" >>"$CALLS"\numask >"$SCRATCH/umask"\n' >"$SCRATCH/bin/flatpak"
   chmod +x "$SCRATCH"/bin/*
   export PATH=$SCRATCH/bin:$PATH
 }
@@ -136,8 +136,12 @@ teardown() { teardown_scratch; }
 }
 
 @test "setup: what is missing of Flatpak and the list of apps, and Flathub" {
+  umask 0
   run "$APPLY" setup
+  umask 022
   [ "$status" -eq 0 ]
+  # What root writes here is not for all to change.
+  [ "$(cat "$SCRATCH/umask")" = 0022 ]
   grep -qx 'pacman --noconfirm -S --needed -- flatpak archlinux-appstream-data' "$CALLS"
   grep -q '^flatpak remote-add --system --if-not-exists flathub ' "$CALLS"
   echo flatpak >>"$SCRATCH/have"

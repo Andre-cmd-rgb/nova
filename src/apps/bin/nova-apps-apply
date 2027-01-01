@@ -21,6 +21,8 @@ set -euo pipefail
 if ((EUID == 0)); then
   for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done
 fi
+# pkexec keeps the caller's, and Flathub's settings would be anyone's to change.
+umask 022
 CACHE=${NOVA_PACMAN_CACHE:-/var/cache/pacman/pkg}
 DB=${NOVA_PACMAN_DB:-/var/lib/pacman}
 NAME='^[a-z0-9@_+][a-z0-9@._+-]*$'
