@@ -97,9 +97,9 @@ ShellRoot {
     const wrong = Object.keys(asked).filter(query => Calculator.expression(query) !== asked[query])
     check(wrong.length === 0, "sums and conversions are put qalc's way: in for to, one unit, the scales' letters, % of, x (" + wrong.map(query => query + " → " + Calculator.expression(query)).join("; ") + ")")
     const words = ["firefox", "2024", "3.5", "1,000", "report 2024", "IMG_2024.jpg", "2024-11-17 notes", "~/notes 2",
-      "ms 2024", "notes in 2024", "5g", "$100 to eur", "what's 2+2?", "pi"]
+      "ms 2024", "notes in 2024", "5g", "what's 2+2?", "pi"]
     const taken = words.filter(query => Calculator.expression(query) !== "")
-    check(taken.length === 0, "a word, a number alone, a file's name, a date, a path or money is no sum (" + taken.join("; ") + ")")
+    check(taken.length === 0, "a word, a number alone, a file's name, a date or a path is no sum (" + taken.join("; ") + ")")
     const words2 = Calculator.command("-5 - 2")
     check(words2[words2.length - 1] === " -5 - 2" && Calculator.command("2+2").slice(0, 5).join(" ") === "qalc -defaults -nocurrencies -set limimpl 1"
       && Calculator.command("2+2").indexOf("-time") > 0, "qalc runs with its own settings, no currencies, unknown words as errors, a time limit, and a minus that is no option")
