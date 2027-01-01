@@ -3,6 +3,7 @@
 // warns: failed to register listener
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import "lib"
 import "plugins/polkit" as Polkit
 import "plugins/polkit/PolkitModel.js" as Model
@@ -95,7 +96,22 @@ ShellRoot {
 
   Component.onCompleted: Qt.callLater(behindTheLock)
 
+  FileView {
+    id: policy
+    path: Quickshell.env("TEST_PLUGINS") + "/../../../polkit-1/actions/org.nova.apps.policy"
+    blockLoading: true
+  }
+  // What the card says as the App Center's root half is asked for with <words>.
+  function app(words) {
+    const message = policy.text().match(/<message>(.*)<\/message>/)[1]
+    return Model.purpose(message.replace("$(command_line)", "/usr/lib/nova/nova-apps-apply " + words))
+  }
+
   function behindTheLock() {
+    check(app("install gimp") === "Install gimp." && app("install gimp gimp-help mypaint") === "Install gimp, with gimp-help, mypaint."
+      && app("remove gimp gimp-help") === "Remove gimp, with gimp-help.", "an app's package is named, with what goes along")
+    check(app("setup") === "Set up the App Center, with Flatpak and the list of apps.", "and the App Center's own set-up")
+    check(app("install <b>gimp</b>").includes("nova-apps-apply install <b>gimp</b>"), "what is no package is shown as it was asked")
     check(Model.question({ message: "Needed to install software", selectedIdentity: wheel }).fields[0].label === "Password", "a group's password is no one's")
     request()
     check(flow.cancels === 1 && card.ask === null, "without a lock service a request is cancelled, and no card shows")

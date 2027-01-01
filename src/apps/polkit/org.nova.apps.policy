@@ -8,7 +8,8 @@
   <vendor>Nova</vendor>
   <action id="org.nova.apps">
     <description>Install or remove an app</description>
-    <message>Authentication is required to install or remove an app</message>
+    <!-- The prompt says it in words: PolkitModel.purpose(). -->
+    <message>Authentication is required to run "$(command_line)"</message>
     <icon_name>nova-app-store</icon_name>
     <defaults>
       <allow_any>auth_admin</allow_any>
