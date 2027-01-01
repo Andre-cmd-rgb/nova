@@ -59,3 +59,6 @@ until NOVA_SHELL_IPC_TIMEOUT=0.5s nova-shell shell ping >/dev/null 2>&1; do
   fi
   sleep 0.1
 done
+
+# What nova-launch-shell told of one that could not start is over.
+hyprctl dismissnotify >/dev/null || true

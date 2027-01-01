@@ -9,6 +9,8 @@
   plasma     beside KDE Plasma, which must not notice, then removed
   update     the packages before these, with the installer stopped half way by hand
              and by the plug; then these, while somebody is logged in; then removed
+  accidents  on a computer in use: the plug pulled in the middle of an update, a full
+             disk, a shell that cannot start, and back to a snapshot
   pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
 
 Out come index.html, shots/ and texts/. Ends with 1 where something does not hold.
@@ -343,6 +345,155 @@ def removed(vm):
     vm.check("the computer starts after the power went once more", "" if vm.ok("systemctl is-active multi-user.target") or vm.ok("sleep 20; systemctl is-active multi-user.target") else "it does not get there")
 
 
+# Accidents on a computer in use
+
+# As if these packages were installed long ago: the next update puts them on again.
+AGE = r"""
+age() {
+  local name entry
+  for name; do
+    for entry in /var/lib/pacman/local/"$name"-*-*; do
+      entry=${entry##*/}
+      [[ ${entry%-*-*} == "$name" ]] || continue
+      sed -i '/^%VERSION%$/{n;s/.*/0-1/}' "/var/lib/pacman/local/$entry/desc"
+      mv "/var/lib/pacman/local/$entry" "/var/lib/pacman/local/$name-0-1"
+    done
+  done
+}
+age """
+SYSTEM = "mkinitcpio hyprland quickshell qt6-base qt6-declarative foot btrfs-progs pipewire"
+
+
+def begin_update(vm):
+    """nova update as a person runs it, as far as the password."""
+    vm.press("Terminal")
+    opens(vm, 1, "a terminal")
+    vm.still(20)
+    vm.type("nova update\n")
+    vm.wait("/run/vm/as 'hyprctl -j layers' | grep -q nova-polkit", 90, "the question for the password")
+    vm.shot("the password for an update")
+    vm.type(PASSWORD + "\n")
+
+
+def power_cut(vm):
+    running = vm.run("uname -r").strip()
+    kernel = vm.run(f"cat /usr/lib/modules/{running}/pkgbase").strip()
+    names = f"{kernel} {SYSTEM}"
+    vm.run(AGE + names)
+    begin_update(vm)
+    vm.wait(f"grep -q 'Installing .*: {kernel}\"' /run/nova-update/progress", 400, "the kernel being installed")
+    vm.pull_the_plug()
+    vm.boot()
+    vm.log_in()
+    vm.wait("/run/vm/as 'hyprctl -j layers' | grep -q nova-notifications", 30, "a word on the update that was cut off")
+    vm.shot("after the power went")
+    vm.check("nova doctor knows of it too", "" if "update" in vm.me("nova doctor --json | jq -r '.problems[].id'").split() else vm.me("nova doctor", check=False))
+    vm.key("escape")
+
+    # As if what is in the boot menu were an older kernel, whose modules go with its package.
+    vm.run(f"cd /usr/lib/modules && mv {running} older && sed -i 's,modules/{running}/,modules/older/,' /var/lib/pacman/local/{kernel}-[0-9]*/files")
+    begin_update(vm)
+    vm.wait("grep -q 'Updating linux initcpios' /run/nova-update/progress", 400, "the last hooks")
+    vm.pull_the_plug()
+    vm.boot()
+    vm.check("the kernel of the boot menu has kept its modules", "" if vm.ok("test -d /usr/lib/modules/older/kernel") else vm.run("ls /usr/lib/modules/*"))
+    vm.check("so has the new one", "" if vm.ok("modprobe vfat") else vm.run("ls /usr/lib/modules/*"))
+    vm.log_in()
+    vm.run("nmcli networking off")  # its modules might be among those that went
+    begin_update(vm)
+    vm.wait("grep -q '\"phase\":\"\\(done\\|failed\\)\"' /run/nova-update/progress", 400, "the end of the update")
+    vm.shot("the update is through")
+    vm.run("nmcli networking on")
+    vm.check("the update ends well, without a network", "" if vm.ok("jq -e '.phase == \"done\"' /run/nova-update/last") else vm.run("cat /run/nova-update/last"))
+    vm.check("its packages are whole", vm.run(f"pacman -Qkq {names}; pacman -Dk | grep -v '^No'", check=False))
+    vm.check("nothing is left to finish", vm.run("cat /var/lib/nova/update-unfinished 2>/dev/null", check=False))
+    vm.check("nothing is left of the older kernel", "" if vm.run("ls -A /usr/lib/modules").split() == [running] else vm.run("ls -A /usr/lib/modules"))
+    close_all(vm)
+    vm.reboot()
+    vm.log_in()
+    vm.well("after the update was finished")
+
+
+def full_disk(vm):
+    vm.me("nova theme set gruvbox; nova bar transparent true", check=False)
+    vm.run("sync; fallocate -l $(df -B1 --output=avail / | tail -n 1) /full; dd if=/dev/zero of=/fuller bs=1M; sync", check=False, timeout=300)
+    vm.text("full-disk.txt", "\n\n".join(f"$ {command}\n{vm.me(command, check=False)}" for command in (
+        "df -h /", "nova theme set rose-pine", "nova bar transparent false", "nova power button sleep", "nova doctor", "nova update check --refresh")))
+    vm.shot("the disk is full")
+    vm.log_out()
+    vm.log_in()
+    vm.press("Nova menu")
+    vm.shot("logged in with a full disk")
+    vm.key("escape"); vm.key("escape")
+    vm.check("the settings are whole", "" if vm.ok(f"jq -e .bar /home/{USER}/.config/nova/shell.json") else vm.me("ls -l ~/.config/nova; cat ~/.config/nova/shell.json", check=False))
+    vm.check("and the theme is", "" if vm.me("nova theme current").strip() == "gruvbox" else vm.me("nova theme current"))
+    vm.run("rm -f /full /fuller; sync")
+    vm.me("nova theme set rose-pine", check=False)
+    vm.check("a theme can be set again", "" if vm.me("nova theme current").strip() == "rose-pine" else vm.me("nova theme current"))
+    vm.log_out()
+    vm.log_in()
+    vm.well("after the disk was full")
+
+
+def no_shell(vm):
+    shell = "/usr/share/nova/shell/shell.qml"
+    vm.run(f"cp {shell} /root/; sed -i '1i this is no QML' {shell}")
+    vm.log_out()
+    try:
+        vm.still(20)
+        time.sleep(3)
+        vm.type(PASSWORD + "\n")
+        vm.wait("journalctl -b -t nova-shell | grep -q 'Giving up'", 90, "the shell to be given up on")
+        time.sleep(2)
+        vm.shot("a shell that cannot start", still=False)
+        vm.key("super+enter")
+        vm.wait(f"pgrep -u {USER} -x foot", 20, "a terminal without the shell")
+        time.sleep(2)
+        vm.type("nova doctor\n")
+        time.sleep(4)
+        vm.shot("nova doctor says why", still=False)
+    finally:
+        vm.run(f"cp /root/shell.qml {shell}; mkdir /var/lib/pacman/local/x; rmdir /var/lib/pacman/local/x")
+    vm.wait("test \"$(/run/vm/as nova-shell shell ping)\" = ok", 60, "the shell, once it can start again")
+    vm.shot("and the shell is back")
+    close_all(vm)
+
+
+def snapshot(vm):
+    """A computer that starts only to a root prompt, its modules gone, and the way back from there."""
+    vm.run("mv /usr/lib/modules/$(uname -r) /root/; sync")
+    vm.pull_the_plug()
+    vm.start()
+    for _ in range(24):  # any key stops the countdown
+        vm.key("x", 0.5)
+    for turn in ("the boot menu", "its snapshots", "one of them"):
+        vm.key("down", 0.5)
+        vm.shot(turn, still=False)
+        vm.key("enter", 1)
+    vm.key("down", 0.5)
+    vm.key("enter")
+    vm.booted()
+    vm.check("the snapshot is what runs", "" if ".snapshots" in vm.run("findmnt -no SOURCE /") else vm.run("cat /proc/cmdline"))
+    vm.log_in()
+    vm.shot("in the snapshot")
+
+
+def accidents(vm):
+    vm.install(picture=False)
+    vm.reboot()
+    vm.log_in()
+    close_all(vm)
+    for accident in (power_cut, full_disk, no_shell, snapshot):
+        try:
+            accident(vm)
+        except computer.Failed as error:
+            vm.check(f"{accident.__name__}: it can be gone through", str(error))
+            vm.shot(f"{accident.__name__} stopped", still=False)
+            vm.pull_the_plug()
+            vm.boot()
+            vm.log_in()
+
+
 def pictures(vm):
     vm.install(picture=False)
     scenes.stage(vm)
@@ -359,7 +510,7 @@ def pictures(vm):
 BARE = "bare" if (computer.root / "src/login").exists() else "hyprland"
 
 TESTS = {"tour": (BARE, tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma),
-         "update": (BARE, update), "login": (BARE, login.login), "pictures": (BARE, pictures)}
+         "update": (BARE, update), "login": (BARE, login.login), "accidents": (BARE, accidents), "pictures": (BARE, pictures)}
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["base"]:

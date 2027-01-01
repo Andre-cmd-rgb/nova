@@ -71,6 +71,7 @@ expect() { # the line `only` should print
 
 @test "a finding for a person: what, why, and the fix; for a program: as JSON" {
   stub nova-shell 'exit 1'
+  stub nova-session-pgrep '[[ $* == "-f nova-launch-shell" ]]'
   run doctor
   [ "$status" -eq 1 ]
   [ "$output" = $'The bar and the menus are not running\n  The Nova shell does not answer.\n  Fix: nova restart shell\n\nnova doctor --fix does what can be done without a question.' ]
@@ -81,6 +82,7 @@ expect() { # the line `only` should print
 
 @test "--fix runs what needs no question, and looks again" {
   stub nova-shell '[[ -e $SCRATCH/restarted ]]'
+  stub nova-session-pgrep '[[ $* == "-f nova-launch-shell" ]]'
   stub nova '[[ $* == "restart shell" ]] && touch "$SCRATCH/restarted"'
   run doctor --fix
   [ "$status" -eq 0 ]
@@ -88,6 +90,15 @@ expect() { # the line `only` should print
   [ "${lines[1]}" = "Nova is fine." ]
   # A restart of the computer is the person's to do.
   stub nova-update-restart-needed 'echo "The kernel was updated"'
+  stub nova 'touch "$SCRATCH/ran"'
+  run doctor --fix
+  [ "$status" -eq 1 ]
+  [ ! -e "$SCRATCH/ran" ]
+}
+
+@test "a shell that was given up on is not just started again" {
+  stub nova-shell 'exit 1'
+  expect 'shell | The bar and the menus cannot start | nova update'
   stub nova 'touch "$SCRATCH/ran"'
   run doctor --fix
   [ "$status" -eq 1 ]
@@ -187,6 +198,8 @@ expect() { # the line `only` should print
 
 @test "an update that was cut off, but not one that runs" {
   touch "$SCRATCH/db/db.lck"
+  # A pacman that only asks something, as the doctor itself does, is none.
+  stub pgrep '[[ " $* " != *" -u 0 "* ]] && echo 5'
   expect "update | An update was cut off | nova update run"
   stub pgrep 'echo 5'
   run doctor

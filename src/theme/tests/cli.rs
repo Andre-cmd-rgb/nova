@@ -669,6 +669,15 @@ fn thumbnails_are_made_once_and_old_ones_go() {
     assert_eq!(s.log("vipsthumbnail"), made);
     assert!(thumbnail.exists() && !gone.exists());
 
+    // Those that a power cut left empty are made again.
+    for emptied in [thumbnail, tile] {
+        fs::write(emptied, "").unwrap();
+    }
+    assert_eq!(s.row_of(&sea), row);
+    for made in [thumbnail, tile] {
+        assert_eq!(fs::read(made).unwrap(), ppm(PAPER, DEEP_BLUE)[8..]);
+    }
+
     // Another picture under the same name is another thumbnail.
     fs::write(&sea, ppm(DUSK_PINK, DEEP_BLUE)).unwrap();
     let again = s.row_of(&sea);

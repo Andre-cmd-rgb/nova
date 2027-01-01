@@ -58,6 +58,12 @@ lock=$DB/db.lck
 if [[ -e $lock && -z $(find /proc/[0-9]*/fd -lname "$lock" 2>/dev/null) ]]; then rm -f -- "$lock"; fi
 [[ ! -e $lock ]] || die "something else is installing software" 75
 
+# One that was cut off while it was unpacked has no description, and pacman
+# installs nothing until the system's update has put it on again.
+for entry in "$DB"/local/*/; do
+  [[ ! -d $entry || -s ${entry}desc ]] || die "update the system first" 3
+done
+
 # The App Center or the whole session may end while this runs, and pacman is
 # not to be cut off halfway: nobody listening is no reason to stop, its scope
 # is the system's own, and the computer neither sleeps nor shuts down.

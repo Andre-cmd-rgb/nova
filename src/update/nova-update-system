@@ -88,16 +88,23 @@ pacman_said() { # line
     # A server that was skipped before is no reason any more.
     ':: Processing package changes'*) changed=true errors=() ;;
     'upgrading '*... | 'installing '*... | 'reinstalling '*... | 'downgrading '*... | 'removing '*...)
+      put_back
       installed=$((installed < total ? installed + 1 : total))
       [[ $line == removing* ]] || begun "${line#* }"
       line=${line#* }
       say install $((from + (80 - from) * installed / (total ? total : 1))) "Installing $installed of $total: ${line%...}"
       ;;
-    ':: Running post-transaction hooks'*) after=true ;;
+    ':: Running post-transaction hooks'*)
+      after=true
+      put_back all
+      ;;
     '('*/*') '*)
       [[ $line =~ ^\(\ *([0-9]+)/\ *([0-9]+)\)\ (.*[^.])\.*$ ]] || return 0
       hook=${BASH_REMATCH[3]}
       if $after; then
+        # One of them puts the new kernel into the boot menu: its modules, and
+        # the list of them that the hook before makes, are on the disk by then.
+        sync -f "$modules" 2>/dev/null || true
         say finish $((80 + 15 * BASH_REMATCH[1] / BASH_REMATCH[2])) "$hook"
       elif [[ $hook == *snapshot* ]]; then
         say install "$from" "Taking a snapshot"
@@ -117,6 +124,37 @@ begun() { # package...
   mkdir -p "${unfinished%/*}"
   echo "${1%...}" >>"$unfinished"
   sync -d "$unfinished"
+}
+
+# With its old package pacman takes a kernel's modules away, and that kernel is
+# the boot menu's until the last hooks have run: cut off in between, the
+# computer would start to a root prompt and no further. So they are linked aside
+# and put back, without what calls them an installed kernel, until all is through.
+modules=${NOVA_MODULES_DIR:-/usr/lib/modules}
+hold_modules() {
+  local kernel
+  rm -rf "$modules/.held"
+  mkdir "$modules/.held" 2>/dev/null || return 0
+  for kernel in "$modules"/*/pkgbase; do
+    [[ ! -e $kernel ]] || cp -al "${kernel%/*}" "$modules/.held/" || true
+  done
+  rm -rf "$modules"/.held/*/{pkgbase,vmlinuz,build,source}
+}
+put_back() { # [all]: also what another package had in there
+  local kernel to
+  for kernel in "$modules"/.held/*/; do
+    kernel=${kernel%/} to=$modules/${kernel##*/}
+    [[ -d $kernel && ! -e $to/pkgbase && (-n ${1:-} || ! -d $to/kernel) ]] || continue
+    mkdir -p "$to"
+    : >"$to/.held"
+    cp -al --update=none "$kernel/." "$to/" || true
+  done
+}
+let_go() {
+  local held
+  for held in "$modules"/*/.held; do
+    if [[ -e ${held%/*}/pkgbase ]]; then rm -f "$held"; elif [[ -e $held ]]; then rm -rf "${held%/*}"; fi
+  done
 }
 
 # pacman names no progress of a download into a pipe: what is there is counted.
@@ -154,13 +192,14 @@ settled() {
 update_packages() {
   local line part='' status=0 pid at=$SECONDS
   phase=check total=0 installed=0 after=false errors=() notes=()
+  hold_modules
   exec 4< <(exec 3>&- 2>&1 systemd-inhibit --what=shutdown:sleep:handle-lid-switch --mode=block \
     --who='nova update' --why='Installing updates' "$@" </dev/null)
   pid=$!
   while :; do
     status=0
     IFS= read -r -t 1 line <&4 || status=$?
-    ((SECONDS == at)) || boot_written
+    ((SECONDS == at)) || { put_back; boot_written; }
     at=$SECONDS
     if ((status > 128)); then
       part+=$line
@@ -175,6 +214,8 @@ update_packages() {
   exec 4<&-
   status=0
   wait "$pid" || status=$?
+  put_back all
+  rm -rf "$modules/.held"
   settled
   return "$status"
 }
@@ -270,24 +311,26 @@ db=$(pacman-conf DBPath)
 db=${db%/} lock=${db%/}/db.lck
 if [[ -e $lock && -z $(find /proc/[0-9]*/fd -lname "$lock" 2>/dev/null) ]]; then rm -f -- "$lock"; fi
 
-# A package cut off while it was unpacked has a folder in pacman's database
-# with no description, and pacman does nothing at all until it can read one.
+# A package cut off while it was unpacked, by this or by whatever else
+# installed it, has a folder in pacman's database with no description, and
+# pacman does nothing at all until it can read one.
 mend() {
   local entry name
   for entry in "$db"/local/*/; do
     [[ ! -s ${entry}desc ]] || continue
     name=${entry%/}
     name=${name##*/}
-    grep -qxFe "${name%-*-*}" "$unfinished" || continue
+    grep -qsxFe "${name%-*-*}" "$unfinished" || begun "${name%-*-*}"
     printf '%%NAME%%\n%s\n\n%%VERSION%%\n%s\n\n' "${name%-*-*}" "${name#"${name%-*-*}"-}" >"${entry}desc"
     touch "${entry}files"
   done
 }
-[[ ! -s $unfinished || -e $lock ]] || mend
+[[ -e $lock ]] || mend
 
+how=-Syu
 upgrade() { # option...
   status=0
-  update_packages pacman -Syu --noconfirm --color never "$@" "${again[@]}" || status=$?
+  update_packages pacman "$how" --noconfirm --color never "$@" "${again[@]}" || status=$?
 }
 
 # Every file in the way is no package's, and one that was cut off brings it: its own.
@@ -302,6 +345,12 @@ own_files() {
 say check 1 "Looking for updates"
 [[ ! -s $unfinished ]] || mapfile -t again < <(pacman -Qq 2>/dev/null | grep -xFf "$unfinished" | grep -xFf <(pacman -Slq 2>/dev/null))
 upgrade
+# The update that was cut off had downloaded all of it, and the kernel that
+# still runs may have lost its modules, the network's too.
+if ((status)) && [[ -s $unfinished && ${errors[*]} == *synchronize* ]]; then
+  how=-Su
+  upgrade
+fi
 if ((status)) && ! $changed; then
   case ${errors[*]} in
     *'conflicting files'*) ! own_files || upgrade --overwrite '*' ;;
@@ -321,6 +370,7 @@ if ((status)); then
   finish failed "$(why)" "$(printf '%s\n' "${notes[@]}" "${errors[@]}" | sed '/^$/d' | tail -n 6)"
   exit 1
 fi
+((${#broken[@]})) || let_go
 rm -f -- "$unfinished"
 
 flatpak_apps

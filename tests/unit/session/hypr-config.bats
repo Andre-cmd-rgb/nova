@@ -110,6 +110,34 @@ hypr() { # lua
   [ "$displays" = displays ]
 }
 
+@test "what a newer Hyprland no longer has costs the file it is in, and not the desktop" {
+  local file what shortcuts
+  rm "$NOVA_PATH/default/hypr"
+  cp -r "$REPO_ROOT/data/hypr" "$SCRATCH/hypr"
+  # What the config asks for, as its last file finds it.
+  write_file "$TOGGLES/last.lua" "
+    local out = io.open('$SCRATCH/last', 'w')
+    out:write(#nova.shortcuts, ' ', STARTS or 0, '\\n')
+    out:close()"
+  write_file "$MINE/looknfeel.lua" "io.open('$SCRATCH/looknfeel', 'w'):close()"
+  for file in autostart behavior cursor displays env input keyboard look rules keys/{apps,capture,clipboard,desktop,media,windows}; do
+    for what in 'hl.no_longer_there({})' 'hl.config({ general = { no_longer_there = 1 } })'; do
+      rm -rf "$NOVA_PATH/default/hypr" "$SCRATCH"/{last,looknfeel}
+      cp -r "$SCRATCH/hypr" "$NOVA_PATH/default/hypr"
+      sed -i '1i local on = hl.on; hl.on = function(name, run) if name == "hyprland.start" then STARTS = (STARTS or 0) + 1 end; return on(name, run) end' \
+        "$NOVA_PATH/default/hypr/bootstrap.lua"
+      sed -i "1i $what" "$NOVA_PATH/default/hypr/$file.lua"
+      run verify
+      [[ $status -ne 0 && $output == *"$file.lua"*no_longer_there* ]] || { echo "$file: $output"; false; }
+      [ -e "$SCRATCH/looknfeel" ] || { echo "$file, $what: your files are not read"; false; }
+      read -r shortcuts starts <"$SCRATCH/last" || { echo "$file, $what: the switches are not read"; false; }
+      # The other files' keys, and what the session starts: one in autostart, one in displays.
+      ((shortcuts > 80)) || { echo "$file, $what: $shortcuts shortcuts"; false; }
+      [[ $starts -eq 2 || $file == @(autostart|displays) ]] || { echo "$file, $what: the shell does not start"; false; }
+    done
+  done
+}
+
 @test "a broken theme, a broken switch and a broken list of shortcuts cost nothing else" {
   write_file "$THEME" 'this is not Lua'
   write_file "$MINE/shortcuts.lua" 'nor is this'
