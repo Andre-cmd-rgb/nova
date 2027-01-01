@@ -90,7 +90,7 @@ run_install() { run setsid -w bash "$REPO_ROOT/install.sh" "$@" </dev/null; }
   stub sudo '[[ $1 != -n ]] || exit 1; echo "sudo $*" | head -n 1 >>"$CALLS"'
   SHELL=/bin/bash run timeout 20 script -qec "bash '$REPO_ROOT/install.sh'" /dev/null </dev/null
   [[ $output != *"Go ahead?"* ]]
-  grep -q "^sudo -p   Password for $(id -un) to go ahead, or Ctrl+C: bash" "$CALLS"
+  grep -q "^sudo -p   Password for $(id -un) to go ahead, or Ctrl+C:  bash" "$CALLS"
   # Where it asks for none, it is a question of its own.
   stub sudo 'echo "sudo" >>"$CALLS"'
   : >"$CALLS"

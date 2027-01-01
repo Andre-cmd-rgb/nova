@@ -15,7 +15,7 @@ It says what it will do and asks once. Then log out, and choose Nova on the logi
 Nova can be there from the first start, with no other desktop before it.
 
 1. Put [CachyOS](https://cachyos.org/download/) on a USB stick, start the computer from it, and connect to your Wi-Fi: the network icon is at the bottom right.
-2. Start its installer. On the page **Desktop**, choose **No Desktop**. The rest can stay as it is suggested, with **Limine** as the boot loader. An encrypted disk works too.
+2. Start its installer. On its page for the desktop, choose "No Desktop". The rest can stay as it is suggested, with Limine as the boot loader. An encrypted disk works too.
 3. When it is done, do not restart yet. Close the installer, open Konsole from the menu, and paste the command above with Ctrl+Shift+V. It finds the CachyOS on the disk and puts Nova into it. If the disk is encrypted, it may ask for its password.
 4. Restart the computer, and take the stick out. Nova's login screen comes up.
 
@@ -25,7 +25,7 @@ Everything you need comes along: a browser, files, pictures, video, and the rest
 
 Then there is only text on the screen. Type your name and your password, and then the command. When it is done, Nova's login screen opens, or it says to restart first.
 
-The Wi-Fi you chose on the stick works here too. If there is no network, run `nmtui`, choose **Activate a connection**, and pick yours.
+The Wi-Fi you chose on the stick works here too. If there is no network, run `nmtui`, choose "Activate a connection", and pick yours.
 
 ## Taking it off
 
