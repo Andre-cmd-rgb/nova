@@ -81,14 +81,26 @@ stub() { # name body
 }
 
 @test "facts: what an app's sandbox lets through" {
-  sandbox() { # filesystems shared devices
-    printf '[Application]\nname=x\n[Context]\nshared=%s\nsockets=x11;wayland;\ndevices=%s\nfilesystems=%s\n[Session Bus Policy]\nfilesystems=host\n' "$2" "$3" "$1" >"$SCRATCH/metadata"
+  sandbox() { # filesystems shared devices [bus-policy [socket]]
+    printf '[Application]\nname=x\n[Context]\nshared=%s\nsockets=x11;wayland;%s\ndevices=%s\nfilesystems=%s\n[Session Bus Policy]\nfilesystems=host\n%s\n' "$2" "${5:-}" "$3" "$1" "${4:-}" >"$SCRATCH/metadata"
     nova-apps-facts flathub org.x.Y
   }
   stub flatpak '[[ $1 == remote-info ]] && cat "$SCRATCH/metadata"'
   [ "$(sandbox 'home;xdg-config/gtk-3.0;' 'network;ipc;' 'all;')" = '{"files":"all","network":true,"devices":true}' ]
   [ "$(sandbox 'xdg-run/pipewire-0;xdg-download:ro;' 'ipc;' 'dri;')" = '{"files":"some","network":false,"devices":false}' ]
   [ "$(sandbox 'xdg-run/pipewire-0;' '' '')" = '{"files":"none","network":false,"devices":false}' ]
+  files() { sandbox "$1" '' '' "${2:-}" "${3:-}" | jq -r .files; }
+  # Folders that are not the user's, and ones that are.
+  [ "$(files '/var/lib/flatpak/app:ro;/tmp;xdg-config/gtk-3.0:ro;')" = none ]
+  [ "$(files '/run/media;')" = some ]
+  [ "$(files 'xdg-config;')" = some ]
+  # No files of its own, and yet all: it has others read them.
+  [ "$(files '' org.freedesktop.Flatpak=talk)" = all ]
+  [ "$(files '' '' 'session-bus;')" = all ]
+  [ "$(files '' org.freedesktop.Notifications=talk)" = none ]
+  # Installed, as it was changed there.
+  stub flatpak '[[ "$1 $2" == "info --show-permissions" ]] && printf "[Context]\nfilesystems=home;\n"'
+  [ "$(nova-apps-facts flathub org.x.Y | jq -r .files)" = all ]
   stub flatpak 'exit 1'
   run nova-apps-facts flathub org.x.Y
   [[ $status == 1 && -z $output ]]
@@ -104,20 +116,46 @@ stub() { # name body
   grep -qx 'arg=some &app' "$CALLS"
 }
 
+@test "the AUR: too few letters or too many packages are not the connection's fault" {
+  stub curl '[[ -s $SCRATCH/answer ]] && cat "$SCRATCH/answer"'
+  try() { # answer words
+    printf '%s' "$1" >"$SCRATCH/answer"
+    run nova-apps-aur search x
+    [[ $status == 1 && $output == *"$2"* ]] || { echo "$output"; return 1; }
+  }
+  try '{"error":"Query arg too small.","resultcount":0,"results":[],"type":"error","version":5}' "two letters or more"
+  try '{"error":"Too many package results.","resultcount":0,"results":[],"type":"error","version":5}' "more of the name"
+  try '<html>Sign in</html>' "Try again in a while"
+  try '' "Check the connection"
+}
+
 @test "the AUR: built by the user's own helper, in a terminal, and the App Center hears of it" {
   stub nova-launch-tui 'shift; "$@" </dev/null'
-  for helper in yay paru; do
-    # A paru of this computer's own is not the test's.
-    [[ $helper == yay ]] || command -v paru >/dev/null || continue
-    stub "$helper" 'echo "helper $*" >>"$CALLS"'
-  done
+  stub paru 'echo "paru $*" >>"$CALLS"'
   export XDG_RUNTIME_DIR=$SCRATCH/run
   mkdir -p "$XDG_RUNTIME_DIR/nova/apps"
+  # Never into a system that is behind its package lists.
+  stub pacman 'printf "linux 7.2-1 -> 7.3-1 [ignored]\nglibc 2.41-1 -> 2.42-1\n"'
   run nova-apps-aur install google-chrome
-  grep -qx 'helper -S -- google-chrome' "$CALLS"
+  [[ $status == 1 && $output == *"update the system first"* ]]
+  [ ! -s "$CALLS" ]
+  stub pacman 'echo "linux 7.2-1 -> 7.3-1 [ignored]"'
+  run nova-apps-aur install google-chrome
+  grep -qx 'paru -S -- google-chrome' "$CALLS"
   [ "$(jq -r .state "$XDG_RUNTIME_DIR/nova/apps/jobs")" = done ]
   run nova-apps-aur install '--root=/'
   [ "$status" -eq 2 ]
+}
+
+@test "the AUR: yay shows the recipe too, without being asked" {
+  ! command -v paru >/dev/null || skip "this computer has a paru, which comes first"
+  stub nova-launch-tui 'shift; "$@" </dev/null'
+  stub pacman ''
+  stub yay 'echo "yay $*" >>"$CALLS"'
+  export XDG_RUNTIME_DIR=$SCRATCH/run
+  mkdir -p "$XDG_RUNTIME_DIR/nova/apps"
+  run nova-apps-aur install google-chrome
+  grep -qx 'yay --diffmenu --answerdiff All -S -- google-chrome' "$CALLS"
 }
 
 @test "open: Flatpak starts its own, a package by the entry it has" {
@@ -163,6 +201,20 @@ stub() { # name body
   [ "$(grep -c curl "$CALLS")" -eq 1 ]
   [ ! -e "$shots/old.png" ]
   [ "$(($(date +%s) - $(stat -c %Y "$shots/$hash.png")))" -lt 60 ]
+}
+
+@test "shots: a server's picture is one file, drawn with a gigabyte at most, and no work is left behind" {
+  stub curl 'echo "$*" >>"$CALLS"; while (($#)); do [[ $1 == -o ]] && out=$2; shift; done; printf picture >"$out"'
+  stub sandboxed 'ulimit -v >>"$CALLS"; printf png >"$2/made.png"'
+  export NOVA_SANDBOXED=$SCRATCH/bin/sandboxed
+  local url='https://maker.example/[1-999999].png' shots=$HOME/.local/state/nova/apps/shots
+  mkdir -p "$shots/old.making.x"
+  touch -d '40 days ago' "$shots/old.making.x"
+  run nova-apps-shots "$url"
+  [ "$(cat "${output#*$'\t'}")" = png ]
+  grep -q -- '--globoff' "$CALLS"
+  grep -qx 1048576 "$CALLS"
+  [ "$(find "$shots" -mindepth 1 | wc -l)" -eq 1 ]
 }
 
 @test "autoupdate: off until it is switched on, and then a setting the timer looks for" {

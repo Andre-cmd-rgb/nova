@@ -18,7 +18,7 @@ state=${XDG_STATE_HOME:-}
 [[ $state == /* ]] || state=$HOME/.local/state
 shots=$state/nova/apps/shots
 mkdir -p "$shots"
-find "$shots" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null || true
+find "$shots" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf -- {} + 2>/dev/null || true
 
 file_for() { # url
   local hash ext
@@ -31,10 +31,11 @@ file_for() { # url
 fetch() { # url file
   local tmp work
   tmp=$(mktemp "$2.XXXXXX")
-  if curl -fsSL --proto '=https' --max-time 30 --max-filesize 20000000 -o "$tmp" -- "$1"; then
+  # One address, never a pattern of curl's: "[1-999999]" is a million.
+  if curl -fsSL --globoff --proto '=https' --max-time 30 --max-filesize 20000000 -o "$tmp" -- "$1"; then
     if [[ $2 == *.png && ! $1 =~ ^https://dl\.flathub\.org/ ]]; then
       work=$(mktemp -d "$2.making.XXXXXX")
-      if timeout 30 "${NOVA_SANDBOXED:-/usr/lib/nova/bin/nova-sandboxed}" "$tmp" "$work" \
+      if timeout 30 prlimit --as=1073741824 --core=0 -- "${NOVA_SANDBOXED:-/usr/lib/nova/bin/nova-sandboxed}" "$tmp" "$work" \
         vipsthumbnail "$tmp" --size 1248x -o "$work/made.png" >/dev/null 2>&1 &&
         [[ -s $work/made.png && ! -L $work/made.png ]]; then
         mv -f "$work/made.png" "$2"

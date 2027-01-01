@@ -87,7 +87,7 @@ Item {
 
   // The apps listed, in tiles and rows; and in large cards.
   function listed() {
-    return all(item => item.app !== undefined && (item.hasCursor !== undefined || item.line !== undefined)).map(item => item.app.name)
+    return all(item => item.app && (item.hasCursor !== undefined || item.line !== undefined)).map(item => item.app.name)
   }
   function cards() {
     return all(item => item.app !== undefined && item.file !== undefined).map(item => item.app.name)

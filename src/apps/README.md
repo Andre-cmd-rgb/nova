@@ -20,6 +20,8 @@ not say; each has its grammar at its top, and a test reads both.
 
 - **Names only.** It takes the names of packages, and asks pacman whether the
   repositories have them: no file, no address, no option.
+- **Asked by name.** Any program can ask for it, so the question for the
+  password names the packages (`PolkitModel.purpose()`).
 - **Never a partial upgrade.** It never fetches newer package lists. When the
   system is behind its lists, or a mirror no longer has the version they name,
   nothing is installed and the App Center offers the system update.

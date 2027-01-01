@@ -47,9 +47,22 @@ ShellRoot {
     same(names(Model.picks(apps, "browser")), "Google Chrome", "the browsers, for whoever has none")
     same([0, 1, 2, 3].map(day => names(Model.spotlight(apps, day, 2))), ["Inkscape,GIMP", "Krita,Inkscape", "GIMP,Krita", "Inkscape,GIMP"], "the large cards: others each day, each in its turn")
     same(names(Model.spotlight(apps, 5, 4)), "Krita,Inkscape,GIMP", "never one twice")
-    same(names(Model.search(apps, "paint")), "GIMP,Paint,Krita", "a search: a known app with the word for a keyword before an unknown one named it")
-    check(names(Model.search(apps, "image edit")) === "GIMP" && Model.search(apps, "image vector").length === 0, "every word must match")
-    check(Model.search(apps, "  ").length === 0 && Model.search(apps, "a", 2).length === 2, "no words find nothing; a limit")
+    var found = (query, limit) => Model.search(apps, query, limit).apps
+    same(names(found("paint")), "GIMP,Paint,Krita", "a search: a known app with the word for a keyword before an unknown one named it")
+    check(names(found("image edit")) === "GIMP" && found("image vector").length === 0, "every word must match")
+    check(found("  ").length === 0 && found("a", 2).length === 2, "no words find nothing; a limit")
+    var more = Model.readCatalog(JSON.stringify({ apps: [
+      { id: "fr.handbrake.ghb", name: "HandBrake", summary: "Video transcoder", sources: [], rank: 1000 },
+      { id: "org.codeberg.Coder", name: "Code Notes", summary: "Write down code", sources: [], rank: 20 },
+      { id: "org.kde.kdeconnect", name: "KDE Connect", summary: "Join your devices", sources: [], rank: 30 },
+      { id: "org.libreoffice.LibreOffice", name: "LibreOffice", summary: "Write, calculate and present", sources: [], rank: 1000 },
+      { id: "org.labyrinth.Labbe", name: "L’Abbaye des Énigmes", summary: "An old puzzle", sources: [], rank: 20 }
+    ] })).apps
+    var lookFor = query => { var said = Model.search(more, query); return names(said.apps) + (said.close && said.apps.length > 0 ? "?" : "") }
+    same(["code", "kde-connect", "libre office", "labbaye des enigmes", "libreofice", "handbarke", "conect"].map(lookFor),
+      ["Code Notes,HandBrake", "KDE Connect", "LibreOffice", "L’Abbaye des Énigmes", "LibreOffice?", "HandBrake?", "KDE Connect?"],
+      "a name's word before letters in a summary, whatever signs, spaces and accents are typed, and a slip of the finger")
+    same([names(Model.search(apps, "chorme").apps), names(Model.search(apps, "photoshpo").apps), found("blah").length, found("gmp").length], ["Google Chrome", "GIMP", 0, 0], "mistyped, by name or keyword; nothing is guessed from little")
     check(["appstream://org.gimp.GIMP", "org.gimp.GIMP.desktop", "gimp", "GIMP"].every(word => Model.find(catalog, word) === gimp), "an app by a link, its ID, its entry or its name")
     check(["nothing", "constructor", "__proto__", ""].every(word => Model.find(catalog, word) === null), "a word that names none")
 
@@ -76,7 +89,15 @@ ShellRoot {
     same([said(null, repo, null, none)[1], said(null, repo, {}, none)[1]], ["Size: …", "Size: Unknown"], "a size asked for, and one nobody knows")
     same(said(null, aur, null, none).slice(0, 2), ["Source: AUR: Nobody checks it!", "Access: Not sandboxed: Can use all your files"], "the AUR's, with a warning")
     same([Model.licence("LicenseRef-proprietary").value, Model.licence("")], ["Proprietary", null], "a licence that is none")
+    same(["LicenseRef-Source-First-1.1=https://x.test/LICENSE", "CC-BY-NC-SA-4.0", "MIT AND CC-BY-NC-3.0"].map(text => { var l = Model.licence(text); return l.value + ": " + l.detail }),
+      ["Its own terms: Source-First-1.1", "Its own terms: CC-BY-NC-SA-4.0", "Open source: MIT and CC-BY-NC-3.0"], "one with conditions of its own is not open source")
     same(Model.details({ developer: "VideoLAN" }, null, { kind: "repo", version: "3-1", with: ["vlc-plugins-all"] }).map(row => row.label + ": " + row.value), ["Version: 3-1", "Developer: VideoLAN", "Installed with it: vlc-plugins-all"], "the rest")
+
+    var suite = ["Calc", "Draw", "Math", "Writer"].map(name => ({ id: name, name: name, sources: [{ kind: "repo", package: "office" }, { kind: "flathub", app: name }] }))
+    var removal = (count, from) => Model.removalText(suite.slice(0, count), suite[0], from || suite[0].sources[0])
+    same([removal(1), removal(2), removal(3), removal(4), removal(4, suite[0].sources[1])],
+      ["Your files for it stay.", "Draw goes with it. Your files stay.", "Draw and Math go with it. Your files stay.", "Draw, Math and Writer go with it. Your files stay.", "Its data goes with it."], "the other apps of a package go with it, and that is said first")
+    same(Model.details({}, {}, suite[0].sources[0], Model.alongside(suite, suite[0], suite[0].sources[0])).map(row => row.value), ["Draw, Math, Writer"], "and on its page")
 
     // ---- jobs ----
     var line = job => JSON.stringify(Object.assign({ id: "org.gimp.GIMP", action: "install", kind: "flathub", state: "running", progress: -1, text: "Waiting", error: "", update: false }, job)) + "\n"
@@ -98,10 +119,16 @@ ShellRoot {
     // ---- updates ----
     var updates = Model.readUpdates(JSON.stringify({ error: null, updates: [
       { name: "gimp", old: "3.0.4-1", new: "3.0.6-1", size: 1, kind: "app" }, { name: "mesa", old: "1", new: "2", size: 1, kind: "system" }, { name: "linux", old: "1", new: "2", size: 1, kind: "system" },
-      { name: "GIMP", old: "3.0.4", new: "3.0.6", size: 110000000, kind: "flatpak" }, { name: "org.kde.krita", old: "5", new: "5", size: 0, kind: "flatpak" }, { name: "Mesa", old: "1", new: "2", size: 1, kind: "flatpak" }
+      { name: "GNU Image Manipulation Program", old: "3.0.4", new: "3.0.6", size: 110000000, kind: "flatpak", app: "org.gimp.GIMP" }, { name: "org.kde.krita", old: "5", new: "5", size: 0, kind: "flatpak", app: "org.kde.krita" },
+      { name: "Inkscape", old: "1", new: "2", size: 1, kind: "flatpak", app: "io.example.Inkscape" }
     ] }), catalog)
-    same([names(updates.apps.map(update => update.app)), updates.apps[0].text, updates.apps[1].text, updates.others], ["GIMP,Krita", "3.0.4 → 3.0.6 · 110 MB", "5", 2], "Flathub's apps, by name or ID, without what they stand on")
+    same([names(updates.apps.map(update => update.app)), updates.apps[0].text, updates.apps[1].text, updates.others], ["GIMP,Krita", "3.0.4 → 3.0.6 · 110 MB", "5", 2], "Flathub's apps, by their ID: two can have one name")
     same(Model.systemText(updates), "GIMP, and 2 other packages", "what comes with the system")
+    var apart = Model.readUpdates(JSON.stringify({ updates: [
+      { name: "google-chrome", old: "1", new: "2", size: 0, kind: "aur" }, { name: "paint-old", old: "1", new: "2", size: 0, kind: "aur" },
+      { name: "Platform", old: "1", new: "2", size: 1, kind: "flatpak", app: "org.example.Platform" }
+    ] }), catalog)
+    same([apart.aur, Model.systemText(apart)], [["Google Chrome", "paint-old"], "1 package"], "the AUR's do not come with the system; what Flathub's apps stand on does, when none of them has an update")
     same([Model.systemText({ withSystem: ["A", "B", "C", "D", "E"], others: 1 }), Model.systemText({ withSystem: [], others: 1 })], ["A, B, C and 2 more apps, and 1 other package", "1 package"], "many, and one")
     same([
       Model.updatable(updates, {}, fromFlathub, 0).length,

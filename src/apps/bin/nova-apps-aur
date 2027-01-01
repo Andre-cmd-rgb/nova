@@ -15,29 +15,44 @@ usage() {
   exit 2
 }
 
+die() {
+  echo "nova-apps-aur: $1" >&2
+  exit 1
+}
+
 (($# >= 2)) || usage
 case $1 in
   search)
     shift
-    curl -fsS --proto =https --max-time 20 --max-filesize 8000000 --get --data-urlencode "arg=$*" \
-      'https://aur.archlinux.org/rpc/?v=5&type=search&by=name-desc' |
-      jq -ce 'select(.type == "search") | [.results | sort_by(-.Popularity)[:30][]
-        | {package: .Name, version: .Version, summary: (.Description // ""), votes: .NumVotes,
-           updated: .LastModified, outdated: (.OutOfDate != null), orphaned: (.Maintainer == null)}]'
+    answer=$(curl -fsS --proto =https --max-time 20 --max-filesize 8000000 --get --data-urlencode "arg=$*" \
+      'https://aur.archlinux.org/rpc/?v=5&type=search&by=name-desc' 2>/dev/null) || die "the AUR could not be asked. Check the connection and try again."
+    case $(jq -r '.error // ""' <<<"$answer" 2>/dev/null) in
+      *"too small"*) die "the AUR looks for two letters or more." ;;
+      *"Too many"*) die "the AUR has too much for this. Search for more of the name." ;;
+    esac
+    jq -ce 'select(.type == "search") | [.results | sort_by(-.Popularity)[:30][]
+      | {package: .Name, version: .Version, summary: (.Description // ""), votes: .NumVotes,
+         updated: .LastModified, outdated: (.OutOfDate != null), orphaned: (.Maintainer == null)}]' <<<"$answer" 2>/dev/null ||
+      die "the AUR gave no answer that can be read. Try again in a while."
     ;;
   install)
     [[ $# == 2 && $2 =~ ^[a-z0-9@_+][a-z0-9@._+-]*$ ]] || usage
+    # What it needs from the repositories would come in newer than the rest.
+    behind=$(LC_ALL=C pacman -Qu 2>/dev/null | grep -v '\[ignored\]$' | head -n 1) || true
+    [[ -z $behind ]] || die "update the system first: newer versions are out."
     for helper in paru yay; do
       command -v "$helper" >/dev/null || continue
+      # paru shows the recipe by itself; yay asks whether to, and Enter is no.
+      show=()
+      [[ $helper != yay ]] || show=(--diffmenu --answerdiff All)
       # Through with it, a line among the jobs (nova-apps-job) has the App
       # Center look at what is installed.
       # shellcheck disable=SC2016 # the terminal's bash expands it
       exec nova-launch-tui --app-id=org.nova.aur bash -c \
-        '"$1" -S -- "$2"; echo "{\"id\":\"aur $2\",\"state\":\"done\"}" >>"$3"; echo; read -rsn1 -p "Press any key to close."' \
-        aur "$helper" "$2" "$XDG_RUNTIME_DIR/nova/apps/jobs"
+        '"${@:3}" -S -- "$1"; echo "{\"id\":\"aur $1\",\"state\":\"done\"}" >>"$2"; echo; read -rsn1 -p "Press any key to close."' \
+        aur "$2" "$XDG_RUNTIME_DIR/nova/apps/jobs" "$helper" "${show[@]}"
     done
-    echo "nova-apps-aur: there is no paru and no yay" >&2
-    exit 1
+    die "there is no paru and no yay."
     ;;
   *) usage ;;
 esac

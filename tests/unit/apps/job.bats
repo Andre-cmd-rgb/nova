@@ -97,6 +97,12 @@ last() { tail -n 1 "$JOBS" | jq -r "$1"; }
   try 1 "error: failed retrieving file 'x' from y : Could not resolve host: y" "Check the connection"
   try 1 "error: not enough free disk space" "not enough room"
   try 1 "nova-apps-apply: kiosk needs it" "Kiosk needs it."
+  try 1 "error: failed to init transaction (unable to lock database)" "Something else is installing"
+  try 1 "error: failed to commit transaction (invalid or corrupted package (PGP signature))" "damaged, or not signed"
+  try 1 "error: failed to prepare transaction (could not satisfy dependencies)" "Update the system"
+  try 1 "error: Flatpak system operation Deploy not allowed for user" "administrator"
+  try 1 "error: failed to commit transaction (conflicting files)" "together with something that is installed"
+  try 1 $':: jack2-1.9-1 and pipewire-jack-1:1.4-1 are in conflict (jack). Remove pipewire-jack? [y/N]\nerror: failed to prepare transaction (conflicting dependencies)' "together with pipewire-jack."
   try 1 "" "Try again"
   try 75 "" "Something else is installing"
   try 127 "" "administrator"
@@ -136,6 +142,11 @@ last() { tail -n 1 "$JOBS" | jq -r "$1"; }
   grep -qx 'pkexec /apply setup' "$CALLS"
   grep -qx 'refresh --force' "$CALLS"
   grep -q 'notify .*The App Center is ready' "$CALLS"
+  # Flathub out of reach: the apps of the repositories are there all the same.
+  stub nova-apps-refresh 'exit 1'
+  stub nova-apps-catalog 'echo catalog >>"$CALLS"'
+  nova-apps-job setup
+  grep -qx catalog "$CALLS"
 }
 
 @test "only what it is meant for" {

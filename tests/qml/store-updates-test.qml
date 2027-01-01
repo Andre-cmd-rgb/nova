@@ -42,6 +42,7 @@ ShellRoot {
       scene.picture("installed"),
       ["two updates of Flathub's, and it says so beside Updates", () => store.updates && scene.says("2"), () => store.choose("updates")],
       ["with the system: CachyOS's", () => scene.says("Firefox, Foot, and 2 other packages."), () => {
+        scene.check(scene.says("Google Chrome. After the system, built on this computer.") && scene.button("Update in a Terminal…"), "apart from it: the AUR's, and how they are updated")
         scene.check(scene.says("1.4 → 1.4.2 · 110 MB") && scene.says("1.8 · 92 MB") && scene.button("Update All"), "on their own: Flathub's")
       }],
       scene.picture("updates"),

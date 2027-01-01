@@ -8,7 +8,8 @@
 # what they need that is not here yet; for one that is installed, its own
 # size. flathub: what its sandbox lets through: {"files": "all", "some" or
 # "none" of the user's, "network": bool, "devices": bool}; nothing when
-# Flathub cannot be asked.
+# Flathub cannot be asked. One that may have Flatpak start commands outside
+# its sandbox, or talk to everything on the session's bus, can use them all.
 
 set -euo pipefail
 
@@ -53,19 +54,22 @@ case $kind in
       awk '/^Name / { wanted = !seen[$3]++ } wanted' | sizes
     ;;
   flathub)
-    metadata=$(flatpak info --show-metadata "$1" 2>/dev/null) ||
+    # What is installed may have been changed, with Flatseal say.
+    metadata=$(flatpak info --show-permissions "$1" 2>/dev/null) ||
       metadata=$(timeout 20 flatpak remote-info --show-metadata flathub "$1" 2>/dev/null) || exit 1
     awk -F= '
-      /^\[/ { context = $0 == "[Context]"; next }
-      !context { next }
+      /^\[/ { section = $0; next }
+      section == "[Session Bus Policy]" && $1 ~ /^org\.freedesktop\.(Flatpak|\*)$/ && $2 ~ /^(talk|own)/ { files = "all" }
+      section != "[Context]" { next }
       { count = split($2, value, ";") }
       $1 == "filesystems" {
         for (i = 1; i <= count; i++) {
           sub(/:.*/, "", value[i])
-          if (value[i] ~ /^(host|home|~)$/) files = "all"
-          else if (value[i] ~ /^(~\/|\/|xdg-(desktop|documents|download|music|pictures|videos|public-share|templates))/ && files != "all") files = "some"
+          if (value[i] ~ /^(host|home|~|\/home)$/) files = "all"
+          else if (value[i] ~ /^(~\/|\/(home|mnt|media|run\/media)(\/|$)|xdg-(desktop|documents|download|music|pictures|videos|public-share|templates)|xdg-(config|data|cache)$|xdg-data\/flatpak)/ && files != "all") files = "some"
         }
       }
+      $1 == "sockets" { for (i = 1; i <= count; i++) if (value[i] == "session-bus") files = "all" }
       $1 == "shared" { for (i = 1; i <= count; i++) if (value[i] == "network") network = 1 }
       $1 == "devices" { for (i = 1; i <= count; i++) if (value[i] == "all") devices = 1 }
       END {

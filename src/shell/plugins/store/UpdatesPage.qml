@@ -12,6 +12,7 @@ PageScroll {
   property var store: null
   readonly property var updates: store.updates
   readonly property bool system: updates !== null && (updates.withSystem.length > 0 || updates.others > 0)
+  readonly property bool aur: updates !== null && updates.aur.length > 0
 
   Item {
     width: parent.width
@@ -40,7 +41,7 @@ PageScroll {
     visible: text !== ""
     text: page.updates === null ? (page.store.checking ? "" : "The updates could not be checked. Try again in a while.")
       : page.updates.error !== "" ? page.updates.error
-      : page.store.updatable.length === 0 && !page.system ? "Everything is up to date." : ""
+      : page.store.updatable.length === 0 && !page.system && !page.aur ? "Everything is up to date." : ""
   }
 
   Column {
@@ -62,6 +63,30 @@ PageScroll {
       bordered: true
       text: "Open Software Update"
       onClicked: page.store.openSoftwareUpdate()
+    }
+  }
+
+  Column {
+    width: parent.width
+    visible: page.aur
+    spacing: Style.space(8)
+
+    PageTitle {
+      part: true
+      width: parent.width
+      text: "From the AUR"
+    }
+    Caption {
+      width: parent.width
+      text: page.aur ? page.updates.aur.join(", ") + ". After the system, built on this computer." : ""
+    }
+    // As in Settings.
+    Button {
+      tabStop: true
+      bordered: true
+      text: "Update in a Terminal…"
+      onClicked: Util.execArgv(["nova-launch-tui", "--app-id=org.nova.update", "bash", "-c",
+        "nova-update; echo; read -rsn1 -p 'Press any key to close.'"])
     }
   }
 

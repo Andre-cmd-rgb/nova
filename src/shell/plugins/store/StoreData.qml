@@ -56,7 +56,8 @@ Item {
   }
 
   function update(app) {
-    ask("update", app, Model.installedFrom(app, installed))
+    var from = Model.installedFrom(app, installed)
+    if (from) ask("update", app, from)
   }
 
   function remove(app) {
@@ -87,7 +88,7 @@ Item {
   }
 
   function installHelper() {
-    ask("install", { id: "paru", name: "paru" }, { kind: "repo", package: "paru" })
+    ask("install", { id: "paru", name: "paru" }, { kind: "repo", package: "paru", with: ["base-devel"] })
   }
 
   function launch(app) {
