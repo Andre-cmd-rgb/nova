@@ -137,6 +137,22 @@ live_two() {
   [ "$(jq -c '.displays[1].vrr' <<<"$output")" = '"off"' ]
 }
 
+@test "kept settings left empty by a power cut are as none: the main display, a scale and Reset still work" {
+  local cut
+  for cut in '' '{"DP-2": {"mo'; do
+    mkdir -p "${saved%/*}"
+    printf '%s' "$cut" >"$saved"
+    cmd_set DP-2 main
+    grep -qxF 'nova.displays.main("desc:Dell Inc. DELL U2724D 7XQ1234")' "$rules"
+    printf '%s' "$cut" >"$saved"
+    cmd_remember DP-2 scale 1.25
+    [ "$(jq -c '[.[].scale]' "$saved")" = '[1.25]' ]
+    printf '%s' "$cut" >"$saved"
+    cmd_reset DP-2
+    [ "$(cat "$saved")" = '{}' ]
+  done
+}
+
 @test "main: one display at a time, kept at once" {
   cmd_set eDP-1 main
   cmd_set DP-2 main
