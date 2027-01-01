@@ -115,8 +115,9 @@ function command(expression, settings) {
   return qalcWords(settings, money(sum)).concat(["-time", "500", (/^-/.test(sum) ? " " : "") + sum])
 }
 
+// Three dollars times four are dollars, and not the local currency (curconv).
 function qalcWords(settings, currencies) {
-  const set = ["limimpl 1"].concat(currencies ? ["upxrates 10000"] : [], settings || [])
+  const set = ["limimpl 1"].concat(currencies ? ["upxrates 10000", "curconv 0"] : [], settings || [])
   return ["qalc", "-defaults"].concat(currencies ? [] : ["-nocurrencies"], ...set.map(setting => ["-set", setting]))
 }
 
