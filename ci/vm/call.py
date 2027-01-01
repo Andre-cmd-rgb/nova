@@ -371,7 +371,7 @@ def present(vm, pick, name):
     vm.shot(f"{name}, after the card", still=False)
     if not presents(vm, 3):
         # Chromium's own dialog goes on with its Share, the lowest on the screen.
-        x, y = max((at for at in written(vm.read(), "Share")), key=lambda at: at[1])
+        x, y = max((at for at in written(vm.written_now(), "Share")), key=lambda at: at[1])
         vm.click(x, y)
         vm.shot(f"{name}, after the browser's own", still=False)
     said(vm, "Presenting")
