@@ -109,14 +109,15 @@ ShellRoot {
     magick -density 72 -size 595x842 gradient:white-lightblue page.pdf
     ffmpeg -v error -f lavfi -i testsrc=size=640x360:rate=10:duration=2 film.webm
     ffmpeg -v error -f lavfi -i sine=duration=1 -i small.png -map 0 -map 1 -c:v mjpeg -disposition:v attached_pic song.mp3
-    echo broken >broken.tiff`, () => {
+    echo broken >broken.tiff; : >empty.txt`, () => {
     looks = [
       ["notes.txt", { kind: "text", type: "Plain text" }, () => preview.head !== "", () => {
         same([window.visible, window.title], [true, "Quick Look"], "the window is there")
         same(words(), ["notes.txt", "first    line\nsecond\n"], "a text is read")
         same([window.minimumSize.width, window.maximumSize.height], [window.implicitWidth, window.implicitHeight], "the size is the file's to choose")
       }],
-      ["stuff", { kind: "folder", type: "Folder", items: 4 }, () => true, () => same(words(), ["stuff", "stuff", "4 items"], "a folder: its name, and how much is in it")],
+      ["empty.txt", { kind: "text", type: "Plain text" }, () => preview.thumbFailed, () => same(words(), ["empty.txt", "Plain text · 2.0 kB"], "an empty one by its name")],
+      ["stuff", { kind: "folder", type: "Folder", items: 4 }, () => true, () => same(words(), ["stuff", "4 items"], "a folder: its name once, and how much is in it")],
       ["large.png", { kind: "image", mime: "image/png", drawn: true }, () => preview.pictured, () => {
         const cap = preview.pictureSize
         check(size()[0] <= cap.width && size()[1] <= cap.height && (size()[0] === cap.width || size()[1] === cap.height), "a large picture is read as large as the room, no larger: " + size())
@@ -126,7 +127,7 @@ ShellRoot {
       ["small.png", { kind: "image", mime: "image/png", drawn: true }, () => preview.pictured, () => same(size(), [300, 200], "a small one as it is")],
       ["moving.gif", { kind: "image", mime: "image/gif", drawn: true }, () => preview.pictured, () => check(preview.moving && preview.picture.playing, "one that moves, moving")],
       ["small.pbm", { kind: "image", mime: "image/x-portable-bitmap" }, () => preview.pictured, () => made("another format through the sandbox")],
-      ["broken.tiff", { kind: "image", mime: "image/tiff", type: "TIFF image" }, () => preview.thumbFailed, () => same(words(), ["broken.tiff", "broken.tiff", "TIFF image · 2.0 kB"], "one that is broken by its name")],
+      ["broken.tiff", { kind: "image", mime: "image/tiff", type: "TIFF image" }, () => preview.thumbFailed, () => same(words(), ["broken.tiff", "TIFF image · 2.0 kB"], "one that is broken by its name")],
       ["page.pdf", { kind: "pdf", mime: "application/pdf" }, () => preview.pictured, () => {
         made("a PDF's first page")
         fits("a page")

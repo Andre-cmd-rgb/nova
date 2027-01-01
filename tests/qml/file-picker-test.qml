@@ -154,7 +154,7 @@ ShellRoot {
   Component.onCompleted: {
     rules()
     steps = [run(make), until(() => test.picker, "the picker is made")].concat(opening(), saving(), folders(), links(), rest(),
-      [run("chmod 755 scratch/locked; swaymsg -q output HEADLESS-1 resolution 1280x720 scale 1".replace("scratch", "\"$1\"/scratch"))])
+      [run('chmod 755 "$1/scratch/locked"; swaymsg -q output HEADLESS-1 resolution 1280x720 scale 1')])
     Qt.callLater(go)
   }
 

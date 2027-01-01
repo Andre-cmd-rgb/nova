@@ -31,7 +31,8 @@ Item {
   property var info: null
   property int opened: 0
   readonly property string kind: info ? info.kind : "other"
-  // A picture through bin/thumb, what it made, or that it made none.
+  // A picture through bin/thumb, what it made, or that there is none, nor a
+  // text, to show.
   property bool converted: false
   property string thumb: ""
   property bool thumbFailed: false
@@ -51,6 +52,8 @@ Item {
   readonly property Item picture: moving ? movingPicture : stillPicture
   readonly property bool pictured: ["image", "pdf", "video", "audio"].includes(kind) && picture.status === Image.Ready
   readonly property bool texted: kind === "text" && head !== ""
+  // Nothing of it to show: its icon and its name, large.
+  readonly property bool named: info !== null && (thumbFailed || info.path === "" || kind === "folder" || kind === "other")
 
   // The room on the focused screen, and its scale.
   property size room: Qt.size(Style.space(1100), Style.space(700))
@@ -147,6 +150,7 @@ Item {
         if (root.converted || ["pdf", "video", "audio", "text"].includes(root.kind)) begin()
       } else if (root.kind === "text") {
         root.head = Model.head(made.text, 200, 240) || ""
+        root.thumbFailed = root.head === ""
       } else {
         root.thumb = made.text.trim()
         root.thumbFailed = root.thumb === ""
@@ -220,7 +224,7 @@ Item {
         rightPadding: leftPadding
         verticalAlignment: Text.AlignVCenter
         horizontalAlignment: Text.AlignHCenter
-        text: root.info ? root.info.name : ""
+        text: root.info && !root.named ? root.info.name : ""
         color: Commons.Color.mutedText
         font.pixelSize: Style.font.bodySmall
         elide: Text.ElideMiddle
@@ -289,10 +293,11 @@ Item {
           anchors.centerIn: parent
           width: parent.width - Style.space(48)
           spacing: Style.space(8)
-          visible: !root.pictured && !root.texted && (root.kind !== "image" || root.thumbFailed || root.info.path === "")
+          visible: root.named
 
           Image {
             anchors.horizontalCenter: parent.horizontalCenter
+            visible: status === Image.Ready
             width: Style.space(96)
             height: width
             // picture-paths: Pictures.icon(), a plain name's
