@@ -1,0 +1,21 @@
+#!/bin/bash
+
+# btop keeps its settings and its theme's name in one file. In Nova's session
+# btop.sh starts it with a file of Nova's own, made from somebody's own the
+# first time, and btop writes there what is changed in it.
+
+# shellcheck source=theme/apps/desktop/look.bash
+. "${0%/*}/look.bash"
+
+command -v btop >/dev/null || exit 0
+put "$look/btop/themes/nova.theme" <"$theme/btop.theme"
+settings=$look/btop/btop.conf
+if [[ ! -f $settings ]]; then
+  {
+    grep -v '^color_theme' "$config/btop/btop.conf" 2>/dev/null ||
+      # NVIDIA's numbers would keep a laptop's second card awake.
+      printf 'theme_background = false\nvim_keys = true\nshown_gpus = "amd intel"\n'
+    echo 'color_theme = "nova"'
+  } | put "$settings"
+fi
+nova-session-pgrep --signal USR2 -x btop || true

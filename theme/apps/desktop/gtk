@@ -1,0 +1,63 @@
+#!/bin/bash
+
+# GTK 3, GTK 4 and libadwaita, and with them the system's dialogs, X11 apps, and
+# Qt apps where KDE is not installed. Light or dark, GTK 3's theme, icons and
+# accent change in open windows; libadwaita reads its palette as an app starts.
+
+# shellcheck source=theme/apps/desktop/look.bash
+. "${0%/*}/look.bash"
+
+# libadwaita takes a palette from ~/.config/gtk-4.0/gtk.css alone.
+put "$look/gtk-4.0.css" <"$theme/gtk4.css"
+include "$config/gtk-4.0/gtk.css" "@import url(\"file://$live/gtk-4.0.css\"); /* Nova's colours, in Nova's session only */"
+
+# Without Nova's own settings database (apps.env), what follows would change
+# the GTK apps of every desktop.
+[[ ${DCONF_PROFILE:-} == */nova/* ]] || exit 0
+
+# adw-gtk3 is libadwaita's look made for GTK 3, with the palette at its end. Its
+# name has a checksum, as GTK reads a theme again only when the name changes. No
+# gtk-dark.css: KDE asks for that in ~/.config/gtk-3.0/settings.ini.
+dark=-dark
+[[ $mode == dark ]] || dark=
+base=${NOVA_GTK_THEMES:-/usr/share/themes}/adw-gtk3$dark
+themes=$look/share/themes
+gtk=Adwaita$dark
+if [[ -d $base ]]; then
+  gtk=Nova-$(cat "$base/gtk-3.0/gtk.css" "$theme/gtk3.css" | cksum | cut -d' ' -f1)$dark
+  if [[ ! -d $themes/$gtk ]]; then
+    mkdir -p "$themes"
+    new=$(mktemp -d "$themes/.new.XXXXXX")
+    cp -r "$base/gtk-3.0" "$base/gtk-4.0" "$new"
+    rm -f "$new"/gtk-*/gtk-dark.css
+    cat "$theme/gtk3.css" >>"$new/gtk-3.0/gtk.css"
+    chmod 755 "$new"
+    mv "$new" "$themes/$gtk"
+  fi
+fi
+icons=$(icon_theme)
+
+# The nearest of the nine accents GNOME knows, for apps in a sandbox.
+accent=$(awk -v hex="${color[accent]#\#}" 'BEGIN {
+  for (i = 0; i < 3; i++) c[i] = (index("0123456789abcdef", tolower(substr(hex, 2 * i + 1, 1))) - 1) * 16 + index("0123456789abcdef", tolower(substr(hex, 2 * i + 2, 1))) - 1
+  max = min = c[0]
+  for (i in c) { if (c[i] > max) max = c[i]; if (c[i] < min) min = c[i] }
+  if (max == 0 || (max - min) / max < 0.15) { print "slate"; exit }
+  if (max == c[0]) h = (c[1] - c[2]) / (max - min); else if (max == c[1]) h = 2 + (c[2] - c[0]) / (max - min); else h = 4 + (c[0] - c[1]) / (max - min)
+  h = (h * 60 + 360) % 360
+  print h < 12 ? "red" : h < 38 ? "orange" : h < 65 ? "yellow" : h < 150 ? "green" : h < 198 ? "teal" : h < 250 ? "blue" : h < 295 ? "purple" : h < 345 ? "pink" : "red"
+}')
+
+# All at once, so that no window is drawn half changed.
+[[ -e $config/dconf/nova ]] || nova-home adopt "$config/dconf/nova" || true
+dconf load /org/gnome/desktop/interface/ <<EOF
+[/]
+color-scheme='prefer-$mode'
+gtk-theme='$gtk'
+icon-theme='${icons:-Adwaita}'
+accent-color='$accent'
+EOF
+
+only themes "$gtk"
+only icons "$icons"
+[[ -z ${DISPLAY:-} ]] || nova-hyprland-x11-scale >/dev/null 2>&1 &

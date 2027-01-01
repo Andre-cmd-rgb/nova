@@ -1,6 +1,13 @@
 # Nova's look in other people's desktop apps: GTK, libadwaita, Qt and KDE apps, icons, terminals.
-theme/templates/gtk3.css.tpl
-theme/templates/gtk4.css.tpl
-theme/templates/adwaita-folders.sed.tpl
+ci/areas/apps-theme
+theme/templates/gtk*
+theme/templates/icons.sed.tpl
 theme/templates/foot.ini.tpl
 theme/templates/btop.theme.tpl
+theme/templates/kde*
+theme/templates/alacritty*
+theme/templates/kitty*
+theme/templates/ghostty*
+theme/templates/konsole*
+theme/apps/desktop/*
+tests/unit/theme/apps-*

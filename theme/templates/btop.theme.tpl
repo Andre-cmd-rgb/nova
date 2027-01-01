@@ -1,5 +1,4 @@
-# btop in the theme's colours. nova-theme-apply links this as
-# ~/.config/btop/themes/nova.theme and tells a running btop to reload.
+# btop in the theme's colours.
 #
 # Text and frames are the palette's plain text, muted and accent. Each meter
 # runs from calm to loud as it fills: load and heat end in red, what is free

@@ -1,0 +1,68 @@
+#!/bin/bash
+
+# foot, Alacritty, Kitty, Ghostty and Konsole. Each has its settings from Nova
+# (templates) where somebody has none of their own; a file of their own gets
+# Nova's as its first line, and wins over them. Open windows change too.
+
+# shellcheck source=theme/apps/desktop/look.bash
+. "${0%/*}/look.bash"
+
+size=$(points 9)
+has() { command -v "$1" >/dev/null; }
+sized() { sed "s/@size@/$size/" "$theme/$1"; } # template
+
+# A foot.ini of somebody's own can only include what is always there:
+#   include=~/.local/state/nova/look/etc/foot/foot.ini
+if has foot; then
+  sized foot.ini | put "$look/etc/foot/foot.ini"
+  paint foot
+fi
+
+# It reads the file again by itself.
+if has alacritty; then
+  sized alacritty.toml | put "$look/etc/alacritty/alacritty.toml"
+  file=$config/alacritty/alacritty.toml
+  line="import = [\"$live/etc/alacritty/alacritty.toml\"] # Nova's, in Nova's session only"
+  if [[ ! -f $file ]] || grep -qE '^[[:space:]]*(general\.)?import[[:space:]]*=' "$file"; then
+    : # Nova's as it is, or a list of their own.
+  elif grep -q '^\[general\]' "$file"; then
+    sed "0,/^\[general\]/s|^\[general\].*|&\n$line|" "$file" | change "$file"
+  else
+    include "$file" "general.$line"
+  fi
+fi
+
+if has kitty; then
+  sized kitty.conf | put "$look/etc/kitty/kitty.conf"
+  [[ ! -f $config/kitty/kitty.conf ]] ||
+    include "$config/kitty/kitty.conf" "globinclude $live/etc/kitty/kitty.conf"
+  nova-session-pgrep --signal USR1 -x kitty || true
+fi
+
+# It reads only its own folder, and what a file includes wins over the file: so
+# only the colours, where there is a file, and not over colours picked there.
+if has ghostty; then
+  sized ghostty.conf | put "$look/etc/ghostty/all"
+  grep -E '^(palette|background|foreground|cursor-color|selection-[a-z]+) ' "$theme/ghostty.conf" |
+    put "$look/etc/ghostty/colors"
+  file=$config/ghostty/config part=all
+  [[ ! -f $file.ghostty ]] || file=$file.ghostty
+  [[ ! -s $file ]] || part=colors
+  grep -qsE '^[[:space:]]*(theme|palette|background|foreground)[[:space:]]*=' "$file" ||
+    include "$file" "config-file = ?$live/etc/ghostty/$part"
+  nova-session-pgrep --signal USR2 -x ghostty || true
+fi
+
+# A profile on top of the one somebody picked, which keeps all but its colours.
+if has konsole; then
+  put "$look/share/konsole/Nova.colorscheme" <"$theme/konsole.colorscheme"
+  own=$(sed -n 's/^DefaultProfile=\(.*\)\.profile$/\1/p' "$config/konsolerc" 2>/dev/null || true)
+  {
+    printf '[General]\nName=Nova\n'
+    if [[ -n $own ]]; then printf 'Parent=%s\n' "$own"; else printf 'TerminalMargin=14\n'; fi
+    printf '\n[Appearance]\nColorScheme=Nova\n'
+    [[ -n $own ]] || printf 'Font=monospace,%s\n\n[Scrolling]\nHistorySize=10000\n' "$size"
+  } | put "$look/share/konsole/Nova.profile"
+  put "$look/etc/konsolerc" <<<$'[Desktop Entry]\nDefaultProfile[$i]=Nova.profile'
+  paint konsole
+fi

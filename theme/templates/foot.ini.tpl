@@ -1,20 +1,25 @@
-# The terminal in the theme's colours. The sixteen are the palette's color0
-# to color15, in the order Nova's palette engine gives them (background, the
-# six colours, foreground; then muted, their bright sides and the brightest
-# text). nova-theme-apply links this as ~/.config/foot/theme.ini. Color 8,
-# bright0, the prompt's quiet text, is muted moved only as far as it takes to
-# read at 4.5:1 on the background (src/theme/src/palette.rs): the alpha below
-# lets the wallpaper through, which takes some of that away.
-[colors-dark]
+# foot in Nova's look. To change something, make ~/.config/foot/foot.ini with
+#   include=~/.local/state/nova/look/etc/foot/foot.ini
+# first, and your own lines below it.
+[main]
+font=monospace:size=@size@
+pad=14x14
+initial-color-theme={{ mode }}
+
+[scrollback]
+lines=10000
+multiplier=7.0
+
+[key-bindings]
+clipboard-copy=Control+Insert Control+Shift+c XF86Copy
+clipboard-paste=Shift+Insert Control+Shift+v XF86Paste
+primary-paste=none
+
+[colors-{{ mode }}]
 background={{ background_strip }}
 foreground={{ foreground_strip }}
-# The background a little see-through, over a blur of what is behind it.
-# Only cells in the background's colour are: text, and cells a program
-# colours, stay solid. That includes cells a program paints black, color0
-# being the background (alpha-mode=matching): cmatrix's were solid, in a
-# see-through frame. The blur is foot's to ask for (blur=yes, the
-# ext-background-effect protocol): Hyprland's rules alone blur nothing behind
-# foot, which then showed the background behind it sharp.
+# A little see-through over a blur, which foot has to ask for. Only where a
+# cell has the background's colour, color0 too: text stays solid.
 alpha=0.85
 alpha-mode=matching
 blur=yes

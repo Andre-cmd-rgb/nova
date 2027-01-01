@@ -1,12 +1,7 @@
-/* Nova palette for GTK 4 and libadwaita apps (Nautilus, portals, dialogs),
-   and for GTK 4 apps without libadwaita, which draw with adw-gtk3's copy of
-   its stylesheet. Copied to ~/.config/gtk-4.0/nova.css by nova-theme-apply,
-   which links gtk.css to it.
-
-   GTK reads this file as an app starts, and never again. Held to the
-   theme's own light or dark, an app open through a change to the other
-   follows it at once, in libadwaita's colors, rather than keep this
-   palette, and has the new theme's when it starts again. */
+/* The palette for libadwaita, and for GTK 4 without it. GTK reads this as an
+   app starts and never again: held to the theme's own light or dark, an app
+   open through a change to the other follows it in libadwaita's colours,
+   rather than keep this palette. */
 @media (prefers-color-scheme: {{ mode }}) {
   :root {
     --accent-bg-color: {{ accent }};
@@ -56,7 +51,7 @@
     --thumbnail-fg-color: {{ foreground }};
     --dialog-bg-color: {{ background }};
     --dialog-fg-color: {{ foreground }};
-    --popover-bg-color: {{ background }};
+    --popover-bg-color: {{ mix background foreground 4% }};
     --popover-fg-color: {{ foreground }};
     --popover-shade-color: rgba({{ darker_background_rgb }}, 0.4);
 

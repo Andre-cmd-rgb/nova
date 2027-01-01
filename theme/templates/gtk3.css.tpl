@@ -1,8 +1,7 @@
-/* Nova palette for GTK 3 apps, and for Qt apps through the gtk3 platform theme.
-   Copied to ~/.config/gtk-3.0/nova.css by nova-theme-apply, which links
-   gtk.css to it. adw-gtk3, the GTK 3 theme Nova sets, draws with these
-   names, libadwaita's, and derives GTK's older ones from them
-   (theme_bg_color and the rest), which Qt reads. */
+
+/* The palette, at the end of Nova's copy of adw-gtk3, which draws with
+   libadwaita's names and derives GTK's older ones from them (theme_bg_color
+   and the rest, which Qt reads). */
 @define-color accent_bg_color {{ accent }};
 @define-color accent_fg_color {{ background }};
 @define-color accent_color {{ accent }};
@@ -45,7 +44,7 @@
 @define-color thumbnail_fg_color {{ foreground }};
 @define-color dialog_bg_color {{ background }};
 @define-color dialog_fg_color {{ foreground }};
-@define-color popover_bg_color {{ background }};
+@define-color popover_bg_color {{ mix background foreground 4% }};
 @define-color popover_fg_color {{ foreground }};
 @define-color popover_shade_color rgba({{ darker_background_rgb }}, 0.4);
 

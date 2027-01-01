@@ -1,0 +1,76 @@
+#!/bin/bash
+# session <pictures' folder> <first theme> <second theme>: GTK 4, GTK 3, Qt and
+# terminal windows under a headless sway, one picture in the first theme, one
+# of the same windows after the change to the second, one of windows opened
+# then. Run by apps-windows.bats in a bus of its own.
+set -euo pipefail
+shots=$1 first=$2 second=$3
+here=$(cd "$(dirname "$0")" && pwd)
+REPO_ROOT=$(cd "$here/../../../.." && pwd)
+# shellcheck source=tests/unit/theme/apps-windows/setup.bash
+. "$here/setup.bash"
+needs() { echo "needs $1" >&2; exit 1; }
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+
+look_home
+# shellcheck source=theme/apps/desktop/apps.env
+. "$desktop/apps.env"
+export DCONF_PROFILE=$SCRATCH/nova/dconf/profile GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland
+export GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 XDG_CURRENT_DESKTOP=Nova:Hyprland NO_AT_BRIDGE=1 LC_ALL=en_US.UTF-8
+# The system's settings portal is not running here; GTK asks GSettings itself.
+export GDK_DEBUG=no-portals
+
+printf 'output HEADLESS-1 resolution 1920x1200\noutput * bg #808080 solid_color\ndefault_border none\ngaps inner 12\n' >"$SCRATCH/sway.conf"
+WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c "$SCRATCH/sway.conf" >"$SCRATCH/sway.log" 2>&1 &
+for _ in {1..100}; do
+  WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | sed -n 1p)
+  [[ -z $WAYLAND_DISPLAY ]] || break
+  sleep 0.1
+done
+export WAYLAND_DISPLAY
+SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'sway-ipc.*' | sed -n 1p)
+export SWAYSOCK
+
+windows() { swaymsg -t get_tree | jq '[.. | objects | select(.pid? and .type? == "con")] | length'; }
+open() { # command...: one window at a time, so that they stand in this order
+  local before
+  before=$(windows)
+  "$@" >>"$shots/said.txt" 2>&1 &
+  for _ in {1..100}; do (($(windows) == before)) || return 0; sleep 0.1; done
+  echo "no window: $*" >&2
+}
+shoot() { sleep 2; grim "$shots/$1.png"; }
+change() {
+  local start=${EPOCHREALTIME/./}
+  render "$1"
+  for script in gtk qt terminals btop; do
+    start=${EPOCHREALTIME/./}
+    "$desktop/$script" "$theme"
+    echo "$script: $(((${EPOCHREALTIME/./} - start) / 1000)) ms in $1" >>"$shots/times.txt"
+  done
+}
+toolkits() {
+  open python3 "$here/gtk4.py"
+  open python3 "$here/gtk3.py"
+  open python3 "$here/qt.py"
+}
+
+mkdir -p "$shots"
+change "$first"
+toolkits
+shoot "$first"
+change "$second"
+shoot "$first-to-$second"
+swaymsg '[title=".*"] kill' >/dev/null
+sleep 1
+toolkits
+shoot "$second"
+swaymsg '[title=".*"] kill' >/dev/null
+sleep 1
+for command in ${NOVA_WINDOWS:-foot alacritty kitty ghostty konsole dolphin kate nautilus}; do
+  command -v "$command" >/dev/null || continue
+  open "$command"
+done
+shoot "$second-apps"
+change "$first"
+shoot "$second-to-$first-apps"
