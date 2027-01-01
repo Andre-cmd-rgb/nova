@@ -48,6 +48,7 @@ ids() { jq -r '.apps[].id' | sort | paste -sd ' '; }
   entry "$SCRATCH/system" kcm_fonts "Exec=kcmshell6 kcm_fonts" NoDisplay=true
   entry "$SCRATCH/system" kdesystemsettings
   entry "$SCRATCH/system" org.kde.plasmashell NoDisplay=true
+  entry "$SCRATCH/system" org.kde.spectacle
   entry "$SCRATCH/system" org.kde.spectacle.old X-KDE-AliasFor=org.kde.spectacle
   [ "$(scan | ids)" = "org.kde.dolphin org.kde.kate" ]
 }

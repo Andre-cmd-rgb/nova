@@ -31,6 +31,9 @@ jshell-java*
 # uwsm's picker of the session's services
 uuctl
 
+# KDE's screenshots, which only Plasma lets it take (Nova's are on Print)
+org.kde.spectacle
+
 # Plasma's settings, which set up Plasma, and a second KDE Connect
 kdesystemsettings
 org.kde.kdeconnect.nonplasma
