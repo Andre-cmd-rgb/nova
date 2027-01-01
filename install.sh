@@ -707,7 +707,7 @@ ended() {
 same_kernel() { [[ -e $modules/$(uname -r)/pkgbase ]]; }
 
 finished() {
-  local restart='Restart the computer' ready="${bold}Nova is ready.${off}"
+  local restart='Restart the computer' ready="${bold}Nova is ready.${off}" command="${bold}reboot${off}"
   [[ -z $inside ]] || restart='Restart the computer, and take the stick out'
   progress 100 'Done'
   [[ -z $live ]] || echo
@@ -723,7 +723,7 @@ finished() {
     say "$ready Its login screen opens now."
     screen=here
   elif [[ $screen == nova ]]; then
-    say "$ready Type ${bold}reboot${off} to restart the computer, and sign in."
+    say "$ready Type $command to restart the computer, and log in."
   elif [[ -z $inside ]] && same_kernel; then
     say "$ready Log out, and choose Nova on the login screen."
   else
