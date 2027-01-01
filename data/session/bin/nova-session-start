@@ -13,10 +13,12 @@ config=${XDG_CONFIG_HOME:-$HOME/.config}/nova
 state=${XDG_STATE_HOME:-$HOME/.local/state}/nova
 
 # What an account has of Nova's, made at its first login: the files a person
-# edits, all comments and examples.
+# edits, all comments and examples; and Nova's font, where fontconfig would
+# pick one of its own for "monospace".
 first_login() {
   mkdir -p -- "$config/hypr"
   cp -- "$share"/first-login/hypr/*.lua "$config/hypr/"
+  nova-font-set "JetBrainsMono Nerd Font"
 }
 
 # uwsm starts nothing while the last desktop's targets are still up, and the
