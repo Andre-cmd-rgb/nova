@@ -25,8 +25,9 @@ hl.config({
     -- takes the place of a full-screen one.
     focus_on_activate = true,
     on_focus_under_fullscreen = 1,
-    -- "Not responding" after three missed pings, not five.
-    anr_missed_pings = 3,
+    -- Every app with a window would be woken to answer a ping every 1.5 s, on
+    -- battery too, to be called "not responding" sooner.
+    enable_anr_dialog = false,
     -- A window opens on the workspace in view, not the one its program
     -- started from.
     initial_workspace_tracking = 0,
