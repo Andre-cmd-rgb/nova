@@ -1,8 +1,9 @@
 """One day of a student who also programs, in two halves: each step is walked
 from its start to its end as a person does it, and looked at. One that fails
-does not keep the next from its turn."""
+does not keep the next from its turn. STEPS="printer stick" in the environment
+walks those alone."""
+import os
 import re
-import subprocess
 import time
 
 from computer import PASSWORD, USER
@@ -40,6 +41,9 @@ SHEET = """<svg xmlns="http://www.w3.org/2000/svg" width="595" height="842" font
 <text x="60" y="150">1. A boat crosses a river of 80 m at 4 m/s. Where does it land?</text>
 <text x="60" y="180">2. How long does a stone fall from a tower of 45 m?</text>
 <text x="60" y="210">3. Draw the forces on a ladder at a wall.</text></svg>"""
+
+TABLE = """<svg xmlns="http://www.w3.org/2000/svg" width="900" height="500" font-family="Inter" font-size="44"><rect width="900" height="500" fill="white"/>
+<text x="60" y="120">Timetable</text><text x="60" y="230">Wednesday 10:15 Physics</text><text x="60" y="330">Thursday 08:30 Chemistry</text></svg>"""
 
 # A course's page, which says in its title what reached it.
 COURSE = """<!doctype html><meta charset=utf-8><title>Physics course</title>
@@ -514,11 +518,10 @@ def stage(vm):
     put(vm, "course/index.html", COURSE)
     put(vm, "course/Monday.csv", "hour,level\n9,1.2\n10,1.4\n")
     put(vm, "sheet.svg", SHEET)
-    subprocess.run(["convert", "-size", "900x500", "xc:white", "-pointsize", "44", "-fill", "black",
-                    "-annotate", "+60+120", "Timetable", "-annotate", "+60+230", "Wednesday 10:15 Physics", "-annotate", "+60+330", "Thursday 08:30 Chemistry", vm.share / "table.png"], check=True)
+    put(vm, "table.svg", TABLE)
     vm.run(f"""cd {HOME} && mkdir -p Documents Pictures Music Downloads && rsvg-convert -f pdf -o course/sheet.pdf sheet.svg && rm sheet.svg
       cp course/sheet.pdf 'Documents/Exercise sheet four.pdf'; cp course/sheet.pdf Documents/Homework.pdf
-      cp /run/vm/table.png Pictures/Timetable.png
+      rsvg-convert -o Pictures/Timetable.png table.svg; rm table.svg
       (cd course && python3 -c "import zipfile; z = zipfile.ZipFile('measurements.zip', 'w'); z.write('Monday.csv', 'Measurements/Monday.csv')")
       rm -rf /srv/course; mv course /srv/course
       ffmpeg -loglevel error -y -f lavfi -i sine=330:d=240 -metadata title='Harbour Song' -metadata artist='Mira Lind' 'Music/Harbour Song.flac'
@@ -527,6 +530,9 @@ def stage(vm):
 
 
 def day(steps):
+    wanted = os.environ.get("STEPS", "").split()
+    steps = [step for step in steps if not wanted or step.__name__ in wanted]
+
     def walk(vm):
         beside = vm.ok("pacman -Q plasma-workspace")
         if beside:  # Its login screen offers the desktop chosen last, once there was one.
