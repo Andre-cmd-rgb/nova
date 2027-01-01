@@ -75,9 +75,9 @@ Item {
     readonly property bool shown: !!slot.widget && slot.bar.popup === slot.widget
     readonly property Item under: slot.widget?.markUnder ?? slot
 
-    x: shown || opacity > 0 ? Math.round(slot.mapFromItem(under, (under.width - width) / 2, 0).x) : 0
+    x: under && (shown || opacity > 0) ? Math.round(slot.mapFromItem(under, (under.width - width) / 2, 0).x) : 0
     y: parent.height - 2 * height
-    width: Math.round(slot.widget?.markLength || Math.max(Style.space(10), under.width * 0.55))
+    width: Math.round(slot.widget?.markLength || Math.max(Style.space(10), (under?.width ?? 0) * 0.55))
     height: Style.space(2)
     radius: height / 2
     color: Commons.Color.accent

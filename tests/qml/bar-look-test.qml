@@ -193,25 +193,26 @@ ShellRoot {
     Commons.Color.loadShell("[font]\nbase-size = " + text + "\n")
     command.go(["swaymsg", "output HEADLESS-1 resolution " + width + "x400 scale " + scale], () =>
       waiter.when(() => sections && Math.abs(sections.width - width / scale) <= 1 && Style.font.baseSize === text && bar.slots.length === 13,
-        "the screen is " + width + " at " + scale, () => sections.grabToImage(measured)))
+        "the screen is " + width + " at " + scale, measured))
   }
 
   function measured() {
     const [width, scale, text, centred] = sizes[at]
     const name = width + " at " + scale + (text === 12 ? "" : ", text at " + Math.round(text / 0.12) + "%")
-    waiter.when(() => {
+    const right = () => {
       const off = wrong(centred)
       if (off) throw off
       return true
-    }, name, () => {
-      check(true, name + ": nothing over anything, nothing past the edge" + (centred ? ", the clock in the middle" : ""))
-      // Until the bar is on the screen: a black picture is a few hundred bytes.
-      sections.grabToImage(() => command.go(["sh", "-c", 'for try in $(seq 60); do grim -g "$1" "$2" && [ "$(stat -c %s "$2")" -gt 2000 ] && exit; sleep 0.05; done; exit 1',
+    }
+    waiter.when(right, name, () => waiter.stays(right, name + ": nothing over anything, nothing past the edge" + (centred ? ", the clock in the middle" : ""), () => {
+      // Until it is on the screen as it stays: two pictures the same, and
+      // none of a black screen, which is a few hundred bytes.
+      command.go(["sh", "-c", 'for try in $(seq 60); do grim -g "$1" "$2"; now=$(stat -c %s "$2"; md5sum <"$2"); [ "${now%%[!0-9]*}" -gt 2000 ] && [ "$now" = "$was" ] && exit; was=$now; sleep 0.05; done; exit 1',
         "sh", "0,0 " + Math.floor(width / scale) + "x" + bar.thickness * 2, shots + "/" + width + "@" + scale + (text === 12 ? "" : "-text-" + text) + ".png"], () => {
           at++
           next()
-        }))
-    })
+        })
+    }))
   }
 
   function restore() {

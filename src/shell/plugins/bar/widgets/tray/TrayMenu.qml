@@ -111,11 +111,13 @@ BarPopup {
   // Asked each time the menu opens, as the app may have gone or come back.
   property bool canQuit: false
   property string quitName: ""
-  readonly property bool asking: quitAsker.running
+  // From the question on: a Process says it runs only once it has started.
+  property bool asking: false
 
   function askQuit() {
     canQuit = false
-    if (!item) return
+    asking = item !== null
+    if (!asking) return
     quitAsker.again = quitAsker.running
     quitAsker.running = true
   }
@@ -138,7 +140,11 @@ BarPopup {
         root.quitName = quitSaid.text.split("\n")[0].trim()
         root.canQuit = code === 0
       }
-      asker.again = false
+    }
+    onRunningChanged: {
+      if (running) return
+      if (again) again = false
+      else root.asking = false
     }
   }
 
@@ -158,7 +164,7 @@ BarPopup {
 
   readonly property Timer givingUp: Timer {
     interval: root.patience
-    running: root.wanted && root.empty && !root.asking
+    running: root.wanted && root.empty
     onTriggered: root.unwanted()
   }
 
