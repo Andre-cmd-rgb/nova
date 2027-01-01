@@ -297,6 +297,24 @@ says() { # status line...
   [ "$(installed painter)" = 1:1.1-2 ]
 }
 
+@test "a package list that the power cut short is fetched anew, and nothing installed without it" {
+  cut_off
+  local size list=$COMPUTER/db/sync/cachyos.db
+  cp "$list" "$COMPUTER/whole"
+  mv "$COMPUTER/repos/cachyos" "$COMPUTER/away"
+  for size in 0 200 -40; do
+    head -c "$size" "$COMPUTER/whole" >"$list"
+    fails update
+    [ "$(last .text)" = "The download stopped. Check the connection, then try again." ]
+    [ -s "$NOVA_UPDATE_UNFINISHED" ]
+  done
+  mv "$COMPUTER/away" "$COMPUTER/repos/cachyos"
+  update
+  [ "$(last .phase)" = done ]
+  [ -s "$COMPUTER/root/usr/share/painter.bin" ]
+  pacman -Qkq
+}
+
 @test "a hook that fails after the upgrade: its name, and how to go back" {
   stub limine-snapper-sync ''
   says 0 'Packages (2) a-1-1  b-1-1' 'Total Download Size:   8.00 MiB' ':: Retrieving packages...' \

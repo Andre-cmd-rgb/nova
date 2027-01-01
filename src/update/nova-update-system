@@ -351,6 +351,15 @@ own_files() {
 }
 
 say check 1 "Looking for updates"
+if ! nova-update-lists-whole "$db"; then
+  fetched=$(pacman -Syy --color never </dev/null 2>&1 3>&-)
+  printf '%s\n' "$fetched"
+  nova-update-lists-whole "$db" || {
+    mapfile -t errors < <(sed -n 's/^error: //p' <<<"$fetched")
+    finish failed "$(why)" "$(tail -n 6 <<<"$fetched")"
+    exit 1
+  }
+fi
 [[ ! -s $unfinished ]] || mapfile -t again < <(pacman -Qq 2>/dev/null | grep -xFf "$unfinished" | grep -xFf <(pacman -Slq 2>/dev/null))
 upgrade
 # The update that was cut off had downloaded all of it, and the kernel that

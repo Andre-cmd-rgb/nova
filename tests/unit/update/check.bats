@@ -187,6 +187,24 @@ ago() { # seconds: the last answer is that old
   jq -e '.error == null' "$OUT"
 }
 
+@test "a package list that the power cut short is not counted from, and fetched anew" {
+  check
+  local size list=$HOME/.local/state/nova/pacman/sync/cachyos.db
+  for size in 0 200 -40; do
+    truncate -s "$size" "$list"
+    check --offline
+    [ ! -e "$list" ]
+    [ "$(names app)" = painter ]
+    check --refresh
+    truncate -s "$size" "$list"
+    # Packages changed, for which the lists that are here would do.
+    touch "$COMPUTER/db/local"
+    check
+    jq -e '.error == null' "$OUT"
+    [ "$(names app)" = painter ]
+  done
+}
+
 @test "a package list spoiled on the way is fetched anew at the next look" {
   check
   echo '<html>Please sign in</html>' >"$HOME/.local/state/nova/pacman/sync/cachyos.db"

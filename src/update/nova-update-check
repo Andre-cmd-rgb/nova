@@ -110,6 +110,11 @@ elif ! $refresh; then
     ((age >= 3600 && EPOCHSECONDS - $(stat -c %Y "$out") >= 60)) || serve
   ((age >= 3600)) || offline=true
 fi
+if ! nova-update-lists-whole "$lists"; then
+  rm -rf "$lists/sync"
+  ! $offline || ! $quiet || exit 0
+  offline=false
+fi
 # Without a way out every server would be waited for, minutes in all.
 away=false
 if ! $offline && [[ -z $({ ip route show default; ip -6 route show default; } 2>&1) ]]; then offline=true away=true; fi
@@ -155,8 +160,6 @@ packages() {
     return 0
   fi
   LC_ALL=C pacman -Qu --dbpath "$lists" 2>/dev/null | awk '!/\[/ { print "= -", $1, $4, 0 }' >plan || true
-  # A list that is no list, as a hotel's sign-in page leaves one: a new one next time.
-  ! grep -qF "$lists/sync/" plan.out || rm -rf "$lists/sync"
   [[ ! -s error ]] || return 0
   # lint-patterns: pipefail the q is pacman's, not grep's
   own=$(sed -n 's/^::.* required by //p' plan.out | grep -xFf <(pacman -Qmq --dbpath "$lists" 2>/dev/null) | sed -n 1p) || own=''
