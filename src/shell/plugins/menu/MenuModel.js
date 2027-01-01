@@ -225,6 +225,10 @@ function nearly(find, words) {
 function slips(typed, word) {
   const most = typed.length >= 8 ? 2 : typed.length >= 4 ? 1 : 0
   if (most === 0 || word.length < typed.length - most || (typed.length < 6 && typed[0] !== word[0])) return false
+  // One of the letters typed first is right, and near where it was typed: most
+  // words are out without the rest, which would take long with many apps.
+  const near = word.slice(0, 2 * most + 1)
+  if (!typed.slice(0, most + 1).split("").some(letter => near.includes(letter))) return false
   // No longer beginning of it is as close.
   word = word.slice(0, typed.length + most)
   let before = []
