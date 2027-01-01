@@ -234,7 +234,7 @@ look() {
   [ "${lines[4]}" = "bind E nova-launch-or-focus-tui 'btop' {}" ]
 }
 
-@test "SUPER + C, V and X: the shortcut pressed, let go 50 ms later; Insert's in a terminal" {
+@test "SUPER + C, V and X: the shortcut pressed, let go 50 ms later; with Shift in a terminal" {
   run hypr '
     hl.dsp.send_key_state = function(k) return "key " .. k.mods .. "+" .. k.key .. " " .. k.state end
     hl.dispatch = function(what) print(what) end
@@ -250,7 +250,7 @@ look() {
     print(keys["SUPER + CTRL + V"])'
   [ "$status" -eq 0 ]
   plain=$'key CTRL+C down\nafter 50 oneshot\nkey CTRL+C up\nkey CTRL+V down\nafter 50 oneshot\nkey CTRL+V up\nkey CTRL+X down\nafter 50 oneshot\nkey CTRL+X up'
-  terminal=$'key CTRL+Insert down\nafter 50 oneshot\nkey CTRL+Insert up\nkey SHIFT+Insert down\nafter 50 oneshot\nkey SHIFT+Insert up\nkey CTRL+X down\nafter 50 oneshot\nkey CTRL+X up'
+  terminal=$'key CTRL SHIFT+C down\nafter 50 oneshot\nkey CTRL SHIFT+C up\nkey CTRL SHIFT+V down\nafter 50 oneshot\nkey CTRL SHIFT+V up\nkey CTRL+X down\nafter 50 oneshot\nkey CTRL+X up'
   [ "$output" = "$plain"$'\n'"$plain"$'\n'"$terminal"$'\n'"$terminal"$'\nnova-shell shell toggle nova.clipboard' ]
 }
 
