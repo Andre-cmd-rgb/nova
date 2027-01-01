@@ -85,7 +85,7 @@ packages() {
   # What was here before Nova stays, also where nothing asks for it any more:
   # as if installed by hand, for as long as this takes.
   while mapfile -t mine < <(going | grep -xFf <(before packages)) && ((${#mine[@]})); do
-    pacman -D --asexplicit "${mine[@]}"
+    pacman -D --asexplicit "${mine[@]}" || return 1
     guarded+=("${mine[@]}")
   done
   files=$(going | xargs pacman -Qlq)
