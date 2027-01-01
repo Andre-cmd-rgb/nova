@@ -18,7 +18,7 @@ def before():
 
     try:
         api = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/actions"
-        runs = json.loads(get(f"{api}/workflows/perf.yml/runs?branch=nova2-check&status=completed&per_page=30"))["workflow_runs"]
+        runs = json.loads(get(f"{api}/workflows/perf.yml/runs?branch=n2%2Fperf&status=completed&per_page=30"))["workflow_runs"]
         for run in (run for run in runs if run["conclusion"] != "cancelled"):
             for artifact in json.loads(get(f"{api}/runs/{run['id']}/artifacts"))["artifacts"]:
                 if artifact["name"] == "perf" and str(run["id"]) != os.environ.get("GITHUB_RUN_ID"):
