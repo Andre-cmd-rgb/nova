@@ -1,34 +1,63 @@
 #!/usr/bin/env bats
 
-# The prompts card's wiring to Qt that its QML tests cannot drive: QtTest
-# has no key that repeats, and headless sway makes no window active, so
-# tests/qml/prompts-keys-test.qml gives key() its repeats and keysMoved()
-# the keys coming and going by hand. These pin the wiring itself, each
-# failing when it goes (recheck183).
+# Who the polkit card says is asking (plugins/polkit/bin/asker), from a
+# stand-in for /proc.
 
 load ../test_helper
 
-PROMPTS=$REPO_ROOT/src/shell/plugins/prompts/Prompts.qml
-
-# Without it a Return held down as a question comes would answer it at its
-# first repeat, and a Space turn a switch. The card has two key handlers,
-# its own and its fields'; a new one is one more here.
-@test "every key handler on the card tells key() whether the key repeats" {
-  [ "$(grep -c 'Keys\.on[A-Za-z]*:' "$PROMPTS")" -eq 2 ]
-  [ "$(grep -c 'root\.key([^)]' "$PROMPTS")" -eq 2 ]
-  [ "$(grep -c 'root\.key(event\.key, event\.isAutoRepeat, ' "$PROMPTS")" -eq 2 ]
+setup() {
+  setup_scratch
+  export NOVA_PROC=$SCRATCH/proc
+  mkdir -p "$SCRATCH/bin"
+  printf '#!/bin/sh\necho 100\n' >"$SCRATCH/bin/pgrep"
+  # A service's action, and a program's that pkexec runs.
+  cat >"$SCRATCH/bin/pkaction" <<'STUB'
+#!/bin/sh
+echo "$4:"
+echo "  message:           Authentication is required"
+echo "  vendor:            The systemd Project"
+echo "  vendor_url:        https://systemd.io"
+[ "$4" != org.nova.update ] || echo "  annotation:        org.freedesktop.policykit.exec.path -> /usr/lib/nova/bin/nova-update"
+STUB
+  chmod +x "$SCRATCH"/bin/*
+  export PATH="$SCRATCH/bin:$PATH"
+  process 100 90 /usr/bin/pkexec
 }
 
-# Without it a card that came up under another overlay (the polkit card,
-# the lock) would not be held anew as it gets the keys, nor one that has
-# them back: the person may not have seen its question until then.
-@test "the card is told as its own window gets the keys and loses them" {
-  local watch
-  grep -q '^ *readonly property var backing: Window\.window$' "$PROMPTS"
-  # The Connections that hears the window's active change, whole.
-  watch=$(awk '/Connections \{$/ {inside = 1; text = ""}
-    inside {text = text $0 "\n"}
-    inside && /^ *\}$/ {if (text ~ /onActiveChanged/) printf "%s", text; inside = 0}' "$PROMPTS")
-  [[ $watch == *"target: frames.backing"* ]]
-  [[ $watch == *"function onActiveChanged() { root.keysMoved(frames.backing.active) }"* ]]
+teardown() { teardown_scratch; }
+
+process() { # pid parent file
+  mkdir -p "$NOVA_PROC/$1"
+  printf 'Name:\tNova\nPPid:\t%s\n' "$2" >"$NOVA_PROC/$1/status"
+  ln -sfn "$3" "$NOVA_PROC/$1/exe"
+}
+
+asker() { "$REPO_ROOT/src/shell/plugins/polkit/bin/asker" "$1"; }
+
+@test "pkexec asks for the program that ran it, past the shells between" {
+  process 90 80 /usr/bin/bash
+  process 80 70 /usr/bin/foot
+  [ "$(asker org.freedesktop.policykit.exec)" = foot ]
+  [ "$(asker org.nova.update)" = foot ]
+}
+
+@test "a program from elsewhere is given with its path, whatever it calls itself" {
+  process 90 80 "/home/anna/Downloads/Nova (deleted)"
+  [ "$(asker org.freedesktop.policykit.exec)" = /home/anna/Downloads/Nova ]
+}
+
+@test "Nova's own shell is Nova" {
+  process 90 80 /usr/bin/quickshell
+  [ "$(asker org.nova.update)" = Nova ]
+}
+
+@test "a service's action is its vendor's" {
+  [ "$(asker org.freedesktop.systemd1.manage-units)" = "The systemd Project" ]
+}
+
+@test "nobody is named where nobody is known" {
+  process 90 1 /usr/bin/bash
+  run asker org.freedesktop.policykit.exec
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
 }
