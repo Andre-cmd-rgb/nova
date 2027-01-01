@@ -193,7 +193,12 @@ ago() { # seconds: the last answer is that old
 }
 
 @test "what Arch announced since the last full upgrade" {
-  echo '[2026-12-20T10:00:00+0100] [PACMAN] starting full system upgrade' >>"$NOVA_PACMAN_LOG"
+  # The last that went in: one that failed after it read nobody the news.
+  printf '%s\n' "[2026-12-20T10:00:00+0100] [PACMAN] Running 'pacman -Syu'" '[2026-12-20T10:00:00+0100] [PACMAN] starting full system upgrade' \
+    '[2026-12-20T10:01:00+0100] [ALPM] transaction started' '[2026-12-20T10:02:00+0100] [ALPM] transaction completed' \
+    "[2026-12-23T10:00:00+0100] [PACMAN] Running 'pacman -Syu'" '[2026-12-23T10:00:00+0100] [PACMAN] starting full system upgrade' \
+    "[2026-12-24T10:00:00+0100] [PACMAN] Running 'pacman -S painter'" '[2026-12-24T10:01:00+0100] [ALPM] transaction started' \
+    '[2026-12-24T10:02:00+0100] [ALPM] transaction completed' >"$NOVA_PACMAN_LOG"
   stub curl 'cat <<XML
 <rss><channel><title>Arch Linux: Recent news updates</title><link>https://archlinux.org/news/</link>
 <item><title>Move &amp; merge: &lt;one&gt; step by hand</title><link>https://archlinux.org/news/move/</link><description>x</description><pubDate>Tue, 22 Dec 2026 08:00:00 +0000</pubDate></item>

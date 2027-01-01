@@ -197,7 +197,9 @@ aur() {
 news() {
   local since
   ! $offline || { jq -r '.news[] | [.title, .url, .date] | @tsv' "$out" >news; return; }
-  since=$(grep 'starting full system upgrade' "${NOVA_PACMAN_LOG:-/var/log/pacman.log}" 2>/dev/null | tail -n 1) || return 0
+  # One that did not go in left the person with the news unread, or not followed.
+  since=$(awk '/\[PACMAN\] Running / { began = "" } /starting full system upgrade/ { began = $1 }
+    began && /\[ALPM\] transaction completed/ { since = began } END { print since }' "${NOVA_PACMAN_LOG:-/var/log/pacman.log}" 2>/dev/null) && [[ -n $since ]] || return 0
   since=${since#[}
   since=$(date -d "${since%%]*}" +%s 2>/dev/null) || return 0
   curl -fsS --max-time 15 https://archlinux.org/feeds/news/ 2>/dev/null |
