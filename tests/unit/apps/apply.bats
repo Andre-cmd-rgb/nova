@@ -105,10 +105,18 @@ teardown() { teardown_scratch; }
 }
 
 @test "nothing while something else has pacman's lock" {
-  touch "$SCRATCH/db/db.lck"
+  exec 8>"$SCRATCH/db/db.lck"
   run "$APPLY" install gimp
+  exec 8>&-
   [ "$status" -eq 75 ]
   [ ! -s "$CALLS" ]
+}
+
+@test "a lock that a power cut left holds nothing up" {
+  touch "$SCRATCH/db/db.lck"
+  run "$APPLY" install gimp
+  [ "$status" -eq 0 ]
+  [ ! -e "$SCRATCH/db/db.lck" ]
 }
 
 @test "remove: an app with what it alone needed, then its extras nothing needs" {

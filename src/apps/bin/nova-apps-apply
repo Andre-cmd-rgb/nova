@@ -53,7 +53,10 @@ case $action in
   *) usage ;;
 esac
 shift
-[[ ! -e $DB/db.lck ]] || die "something else is installing software" 75
+# One left by a power cut: pacman keeps its lock open for as long as it runs.
+lock=$DB/db.lck
+if [[ -e $lock && -z $(find /proc/[0-9]*/fd -lname "$lock" 2>/dev/null) ]]; then rm -f -- "$lock"; fi
+[[ ! -e $lock ]] || die "something else is installing software" 75
 
 # The App Center or the whole session may end while this runs, and pacman is
 # not to be cut off halfway: nobody listening is no reason to stop, its scope
