@@ -18,7 +18,8 @@ var SINK = 16
 var KINDS = ["camera", "microphone", "screen"]
 
 // What an app recording from this source uses: "camera" (v4l2 or libcamera),
-// "screen" (the portal's xdph-streaming-N), "microphone" or "".
+// "screen" (Hyprland's portal: PipeWire 1.6 names its stream for the program,
+// and xdph-streaming-N is what the stream says it carries), "microphone" or "".
 function sourceKind(node) {
   if (!node) return ""
   var type = Number(node.type) || 0
@@ -30,7 +31,7 @@ function sourceKind(node) {
     if (props["media.role"] === "Camera" || api === "v4l2" || api === "libcamera"
         || /^(v4l2|libcamera)_input\./.test(name))
       return "camera"
-    if (/^xdph-streaming/.test(name) || /xdg-desktop-portal/.test(String(props["application.name"] || "")))
+    if ([name, props["media.name"]].some(function (said) { return /^(xdph-streaming|xdg-desktop-portal)/.test(String(said || "")) }))
       return "screen"
     return ""
   }
