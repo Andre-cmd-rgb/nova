@@ -34,7 +34,7 @@ LETTER = """<svg xmlns="http://www.w3.org/2000/svg" width="595" height="842" fon
 # A video call, as a browser sees one.
 CALL = """<!doctype html><meta charset=utf-8><title>Call with Mira</title>
 <style>body{font:20px sans-serif;margin:40px}button{font:20px sans-serif;padding:10px 20px}video{width:480px;display:block;margin:20px 0;background:#888}</style>
-<h1>Call with Mira</h1><button id=join>Join the call</button> <button id=share>Present the screen</button><video id=me autoplay muted></video><p id=said>Waiting
+<h1>Call with Mira</h1><button id=join autofocus>Join the call</button> <button id=share>Present the screen</button><video id=me autoplay muted></video><p id=said>Waiting
 <script>
 const say = text => said.textContent = text
 join.onclick = () => navigator.mediaDevices.getUserMedia({video: true, audio: true}).then(s => { me.srcObject = s; say("Camera on") }, e => say("Refused " + e.name))
@@ -166,10 +166,11 @@ def dark(vm):
     menu(vm, "dark mode", "dark mode in the menu")
     time.sleep(2)
     vm.shot("where dark mode is")
-    close_all(vm)
-    menu(vm, "light mode")
-    time.sleep(2)
-    vm.shot("where light mode is")
+    x, y = vm.find("Tokyo Night") or (1217, 565)
+    vm.click(x, y - 40)
+    time.sleep(3)
+    vm.shot("dark")
+    vm.check("apps are told it is dark", "" if "dark" in vm.me("gsettings get org.gnome.desktop.interface color-scheme") else "they are not")
     close_all(vm)
 
 
@@ -181,9 +182,12 @@ def wallpaper(vm):
     menu(vm, "wallpaper", "wallpaper in the menu")
     time.sleep(1.5)
     vm.shot("the wallpapers")
-    vm.key("right", 0.4)
-    vm.key("enter", 2)
+    was = vm.me("readlink -f ~/.local/state/nova/current/background")
+    x, y = vm.find("BACKGROUND") or (785, 604)
+    vm.click(x + 196, y + 60)
+    time.sleep(3)
     vm.shot("another wallpaper")
+    vm.check("a click changes the wallpaper", "" if vm.me("readlink -f ~/.local/state/nova/current/background") != was else f"it is still {was}")
     close_all(vm)
 
 
@@ -191,9 +195,9 @@ def files(vm):
     vm.press("Files", 3)
     vm.shot("files")
     vm.click_on("Pictures")
-    time.sleep(1.5)
+    vm.key("enter", 1.5)
     vm.shot("pictures in files")
-    vm.click_on("Harbour", button="right")
+    vm.click_on("Harbour.jpg", button="right")
     time.sleep(1)
     vm.shot("right click on a picture")
     vm.key("escape")
@@ -278,8 +282,7 @@ def call(vm):
     vm.me("nova-launch-browser http://localhost:8000/", check=False)
     opened(vm, "Call with Mira", 40)
     time.sleep(2)
-    vm.click_on("Join the call")
-    time.sleep(3)
+    vm.key("enter", 3)
     vm.shot("the browser asks for the camera")
     vm.click_on("Allow")
     time.sleep(4)
@@ -305,6 +308,7 @@ def update(vm):
     menu(vm, "software update", "update in the menu")
     time.sleep(15)
     vm.shot("an update is there")
+    vm.check("updates can be looked for", vm.me("nova-update-check --json 2>&1 >/dev/null; jq -r '.error // empty' ~/.local/state/nova/updates.json", timeout=240, check=False))
     vm.click_on("Update Now")
     time.sleep(3)
     vm.shot("the update asks")
