@@ -148,6 +148,12 @@ function missingSecret(said) {
   return found ? found[1] : ""
 }
 
+// And in words, for its field: "Certificate password" for an OpenVPN key's.
+function secretName(wanted) {
+  const words = String(wanted || "").split(".").pop().replace(/[-_]/g, " ").replace(/^http /, "").replace(/\bcert\b/, "certificate").replace(/\bpass\b/, "password") || "password"
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 // Why nmcli could not turn a VPN on, as a sentence: after its error comes a
 // hint about the journal.
 function trouble(said) {

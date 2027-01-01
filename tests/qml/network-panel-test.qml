@@ -196,7 +196,7 @@ ShellRoot {
   // ---- what happens ----------------------------------------------------------
 
   // One after the other, each handed what goes on to the next.
-  property var steps: [opens, stays, comesBack, many, wrong, givesUp, two, closesEarly, unknown, byItself, silent, moves, hidden, asksForServer, vpn, vpnFails, names, portal, wired, off, blocked, gone]
+  property var steps: [opens, stays, comesBack, many, wrong, givesUp, two, closesEarly, unknown, byItself, silent, moves, hidden, asksForServer, vpn, vpnSecrets, vpnFails, names, portal, wired, off, blocked, gone]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -509,8 +509,44 @@ ShellRoot {
         when(() => row("University").status === "Connected", "the VPN is on", () => {
           calls.reload()
           check("its password on no command line", [calls.text().includes("connection up uuid u-uni passwd-file /dev/stdin"), calls.text().includes("right")], [true, false])
+          stuck.setText("yes")
           choose("University")
-          when(() => row("University").status === "", "and off again", go)
+          when(() => row("University").failed, "one that does not turn off", () => {
+            check("says that, and not that it did not connect", row("University").status, "Could not disconnect")
+            stuck.setText("no")
+            choose("University")
+            when(() => row("University").status === "", "and off again", go)
+          })
+        })
+      })
+    })
+  }
+
+  component Word: FileView {
+    blockWrites: true
+    printErrors: false
+  }
+  Word { id: stuck; path: Quickshell.env("HOME") + "/vpn-stuck" }
+  Word { id: key; path: Quickshell.env("HOME") + "/vpn-key" }
+
+  // Two secrets one after the other, the second given up, and another VPN
+  // clicked meanwhile.
+  function vpnSecrets() {
+    key.setText("yes")
+    choose("University")
+    when(() => field("Certificate password")?.activeFocus === true, "a certificate's password is asked for as that", () => {
+      type("key")
+      press(Qt.Key_Return)
+      when(() => field("Password") !== null, "and then the other one", () => {
+        check("from the start", [field("Password").text, field("Password").activeFocus, row("University").failed], ["", true, false])
+        type("slow")
+        press(Qt.Key_Return)
+        choose("Lab: second floor")
+        check("another VPN waits for its turn", [row("University").status, row("Lab: second floor").status], ["Connecting…", "Waiting…"])
+        press(Qt.Key_Escape)
+        when(() => row("Lab: second floor").failed, "the first given up, it has it", () => {
+          check("and the first is off, with nothing wrong", [row("University").status, field("Password")], ["", null])
+          go()
         })
       })
     })

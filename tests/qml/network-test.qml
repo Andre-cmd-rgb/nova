@@ -61,6 +61,7 @@ ShellRoot {
     check("the VPNs among the profiles, by name", Model.vpns("a:802-11-wireless:yes:Home\nb:wireguard:no:Work: Rome\nc:vpn:yes:Office\n:wireguard:no:x\n"),
       [{ uuid: "c", name: "Office", active: true }, { uuid: "b", name: "Work: Rome", active: false }])
     check("the secret nmcli misses", [Model.missingSecret("Warning: password for 'vpn.secrets.password' not given in 'passwd-file' and nmcli cannot ask without '--ask' option."), Model.missingSecret("Error: no")], ["vpn.secrets.password", ""])
+    check("and what it is called", ["vpn.secrets.password", "vpn.secrets.cert-pass", "vpn.secrets.http-proxy-password", ""].map(Model.secretName), ["Password", "Certificate password", "Proxy password", "Password"])
     check("why a VPN does not connect, without nmcli's hint", [Model.trouble("Error: Connection activation failed: The connection attempt timed out\nHint: use 'journalctl -xe NM_CONNECTION=u' to get more details."), Model.trouble("")], ["The connection attempt timed out.", ""])
     check("a secret as nmcli's file has it", Model.secretFile({ "vpn.secrets.password": "aé 9" }), "vpn.secrets.password:a\\303\\251\\0409\n")
 

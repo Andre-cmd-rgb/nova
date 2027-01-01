@@ -122,7 +122,7 @@ Ui.Panel {
     const failure = vpn.failure && vpn.failure.uuid === uuid ? vpn.failure : null
     return {
       icon: "󰖂", title: one.name, current: one.active, open: vpn.asking === uuid, busy: busy, failed: !busy && !!failure,
-      status: busy ? (one.active ? Wifi.UNDERWAY.disconnect : Wifi.UNDERWAY.connect) : failure ? failure.why : one.active ? "Connected" : "",
+      status: busy ? (one.active ? Wifi.UNDERWAY.disconnect : Wifi.UNDERWAY.connect) : vpn.waiting === uuid ? "Waiting…" : failure ? failure.why : one.active ? "Connected" : "",
       detail: failure && !busy ? failure.detail : "",
       hint: busy || vpn.asking === uuid ? "" : one.active ? "Disconnect" : "Connect"
     }
@@ -149,7 +149,7 @@ Ui.Panel {
   }
 
   function putAway() {
-    if (vpn.asking !== "") vpn.putAway()
+    if (vpn.asking !== "") vpn.giveUp()
     if (wifi.asking !== null) wifi.putAway()
   }
 
@@ -284,6 +284,7 @@ Ui.Panel {
               JoinForm {
                 id: answer
                 verb: "Connect"
+                secret: Model.secretName(vpn.wanted)
                 busy: row.shown.busy === true
                 indent: row.indent
                 onDismissed: network.putAway()

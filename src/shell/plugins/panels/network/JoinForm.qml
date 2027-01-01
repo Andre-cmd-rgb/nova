@@ -15,6 +15,9 @@ Column {
   // What its button does, in a word.
   property string verb: "Join"
   property bool busy: false
+  // What its password is called; another one is asked for from the start.
+  property string secret: "Password"
+  onSecretChanged: passwordField.clear()
   property string identity: ""
   property bool asksDomain: false
   property string note: ""
@@ -112,7 +115,7 @@ Column {
       // Shown, it is a password still, and no keyboard is to learn it.
       inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
       optional: form.kind === "hidden"
-      placeholderText: optional ? "Password, if it has one" : "Password"
+      placeholderText: optional ? "Password, if it has one" : form.secret
     }
 
     PanelActionButton {
