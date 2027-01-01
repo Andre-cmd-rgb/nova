@@ -182,19 +182,22 @@ in under it included. The password goes through the PAM service
 `nova-lock-password`, and a finger through `nova-lock-fingerprint`. logind's
 Lock locks; its Unlock opens nothing.
 
-### Polkit agent
+### Questions
 
-When an app needs root, a card asks for the password, or for a finger while
-PAM waits on the reader. Nothing is asked while the screen is locked: a program
-behind the lock could have the next touch "to unlock" authorise it.
+Everything that asks something of the person at the computer does it on one
+card, `prompts/PromptCard.qml`: it says what is asked and who asks. An app can
+ask just before a Return it foresees, so for the first 0.8 s only Cancel and
+typing do something, and a question that gives an app something starts on
+Cancel. Two ask on it:
 
-### Prompts
-
-What nova-sessiond needs typed or confirmed: a drive's passphrase, a Bluetooth
-pairing's code, a network's password. It connects to
-`$XDG_RUNTIME_DIR/nova/prompts.sock`; one connection is one dialog, a line of
-JSON each way at a time (`prompts/PromptsModel.js`,
-`src/session/daemon/src/prompt.rs`).
+- `polkit/PolkitAgent.qml`, for an app that needs root. While the screen is
+  locked it refuses at once: what is typed or touched "to unlock" must not
+  answer a program behind the lock.
+- `prompts/Prompts.qml`, for nova-sessiond: a drive's passphrase, a Bluetooth
+  pairing's code, a keyring's password, a screen to share. The daemon connects
+  to `$XDG_RUNTIME_DIR/nova/prompts.sock`; one connection is one dialog, a line
+  of JSON each way at a time (`prompts/PromptsModel.js`,
+  `src/session/daemon/src/prompt.rs`).
 
 ### Settings' search
 

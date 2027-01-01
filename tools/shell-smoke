@@ -92,6 +92,7 @@ import "plugins/polkit"
 
 ShellRoot {
   PolkitAgent {
+    user: "sam"
     shell: QtObject { function serviceFor(id) { return ({ sessionOpen: true }) } }
     flow: QtObject {
       property string message: "Authentication is required to install software"
@@ -102,14 +103,15 @@ ShellRoot {
       property string supplementaryMessage: ""
       property bool supplementaryIsError: false
       property bool failed: false
-      property var selectedIdentity: ({ displayName: "sam", string: "unix-user:sam", isGroup: false })
+      property var identities: [selectedIdentity]
+      property var selectedIdentity: ({ displayName: "Sam", string: "sam", isGroup: false })
       signal authenticationSucceeded()
       signal authenticationFailed()
       signal authenticationRequestCancelled()
       function submit(value) {}
       function cancelAuthenticationRequest() {}
     }
-    asking: true
+    Component.onCompleted: requestStarted()
   }
 }
 EOF
