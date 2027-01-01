@@ -136,7 +136,7 @@ Column {
         : root.failure.address === modelData ? root.failure.text : "")
     Row {
       spacing: Style.space(8)
-      opacity: entry.busy === "" ? 1 : 0.5
+      opacity: entry.busy === "" ? 1 : Style.disabledOpacity
       Button {
         visible: entry.row.paired === true
         text: "Forget"

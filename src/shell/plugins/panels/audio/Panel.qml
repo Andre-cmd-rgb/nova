@@ -296,7 +296,7 @@ Panel {
           height: Style.space(4)
           radius: height / 2
           color: Util.alpha(sound.ink, 0.18)
-          opacity: mic.muted ? 0.35 : 1
+          opacity: mic.muted ? Style.disabledOpacity : 1
 
           Rectangle {
             width: parent.width * Math.max(0, Math.min(1, peak.peak))

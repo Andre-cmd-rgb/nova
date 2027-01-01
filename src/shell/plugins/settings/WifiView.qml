@@ -219,14 +219,14 @@ Column {
         text: "Forget"
         bordered: true
         tabStop: true
-        opacity: root.busyKind === "" ? 1 : 0.5
+        opacity: root.busyKind === "" ? 1 : Style.disabledOpacity
         onClicked: root.start("forget", entry.modelData, network => network.forget())
       }
       Button {
         text: entry.row.connected ? "Disconnect" : "Join"
         bordered: true
         tabStop: true
-        opacity: root.busyKind === "" ? 1 : 0.5
+        opacity: root.busyKind === "" ? 1 : Style.disabledOpacity
         onClicked: {
           if (entry.row.connected) root.start("disconnect", entry.modelData, network => network.disconnect())
           else root.join(entry.modelData)

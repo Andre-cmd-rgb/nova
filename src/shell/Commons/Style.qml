@@ -238,6 +238,6 @@ QtObject {
   readonly property color selectedFill: selectedFillFor(Commons.Color.foreground)
   // Under text that is selected, in every field.
   readonly property color selectionFill: Util.alpha(Commons.Color.accent, 0.35)
-  // A control that is off for now.
-  readonly property real disabledOpacity: 0.45
+  // What is off, muted or busy for now.
+  readonly property real disabledOpacity: 0.5
 }

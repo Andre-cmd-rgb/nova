@@ -469,7 +469,7 @@ Item {
             color: Commons.Color.popups.text
             font.family: Style.font.family
             font.pixelSize: Style.font.title
-            font.weight: Font.DemiBold
+            font.bold: true
             elide: Text.ElideRight
           }
 
@@ -521,7 +521,7 @@ Item {
                 color: swatch.colors ? swatch.colors.ink : "transparent"
                 font.family: Style.font.family
                 font.pixelSize: Style.font.body
-                font.weight: Font.DemiBold
+                font.bold: true
               }
 
               Repeater {
