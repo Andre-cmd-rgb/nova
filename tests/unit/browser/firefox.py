@@ -222,6 +222,48 @@ def one_row(firefox):
     at = [plus[0] + plus[2] / 2, plus[1] + plus[3] / 2]
     hit = firefox.chrome(f"return doc.elementFromPoint({at[0]}, {at[1]})?.closest('toolbarbutton')?.id")
     check("and takes the click", hit == "new-tab-button", hit)
+    middle = [x + width / 2 for x, _, width, _ in (firefox.box(f"#{name} .toolbarbutton-icon") for name in (
+        "unified-extensions-button", "new-tab-button", "PanelUI-menu-button"))]
+    check("the buttons stand as far apart as each other", abs(middle[0] + middle[2] - 2 * middle[1]) <= 1, middle)
+    line = firefox.style("#nav-bar", "border-top-style")
+    check("there is no line above the row", line == "none", line)
+
+
+def strip_shown(firefox):
+    return firefox.box("#TabsToolbar")[2] > 200
+
+
+def menu_bar(firefox):
+    """As the Alt key shows it."""
+    firefox.chrome("doc.getElementById('toolbar-menubar').removeAttribute('inactive')")
+    firefox.shot("menu-bar")
+    menus, bar = firefox.box("#toolbar-menubar"), firefox.box("#nav-bar")
+    check("the menu bar comes above the address bar", menus[3] > 10 and menus[1] + menus[3] <= bar[1] + 1, f"{menus}, {bar}")
+    firefox.chrome("doc.getElementById('toolbar-menubar').setAttribute('inactive', 'true')")
+
+
+def own_button(firefox):
+    firefox.chrome("win.CustomizableUI.addWidgetToArea('print-button', 'TabsToolbar')")
+    firefox.shot("own-button")
+    check("a button the person put among the tabs is there", strip_shown(firefox) and firefox.box("#print-button")[2] > 16,
+          firefox.box("#print-button"))
+    firefox.chrome("win.CustomizableUI.removeWidgetFromArea('print-button')")
+
+
+def another_firefox(firefox):
+    """Two tabs, and one thing by another name, as a later version may have it."""
+    for selector, off, on in [
+        (".tabbrowser-tab", "node.classList.remove('tabbrowser-tab')", "node.classList.add('tabbrowser-tab')"),
+        ("#tabbrowser-arrowscrollbox", "node.id = 'other'", "node.id = 'tabbrowser-arrowscrollbox'"),
+    ]:
+        firefox.chrome(f"win.novaNodes = [...doc.querySelectorAll({selector!r})]; for (const node of win.novaNodes) {off}")
+        shown = strip_shown(firefox)
+        firefox.chrome(f"for (const node of win.novaNodes) {on}")
+        check(f"with no {selector} the tab strip stays", shown)
+    firefox.chrome("doc.documentElement.style.setProperty('--toolbarbutton-padding-inner-compact', 'initial')")
+    height = firefox.box("#back-button .toolbarbutton-icon")[3]
+    firefox.chrome("doc.documentElement.style.removeProperty('--toolbarbutton-padding-inner-compact')")
+    check("with no compact size the buttons keep theirs", height >= 24, height)
 
 
 def pages_apart(firefox):
@@ -233,9 +275,22 @@ def pages_apart(firefox):
       { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() })""")
     time.sleep(1.5)
     firefox.shot("blocked")
-    url, saw = firefox.page("return [document.documentURI, getComputedStyle(document.body).backgroundColor]")
+    url, saw = firefox.page("return [document.documentURI, getComputedStyle(document.documentElement).backgroundColor]")
     check("a warning keeps its red", url.startswith("about:blocked") and rgb(saw)[0] > 2 * rgb(saw)[1], f"{url}: {saw}")
     firefox.visit(f"file://{os.environ['HOME']}/page.html")
+
+
+def unfocused(firefox):
+    """A second window: the first one's New Tab button is no fainter than its row."""
+    firefox.chrome("win.novaFirst = true; win.OpenBrowserWindow()")
+    wait("a second window", lambda: firefox.chrome("return !win.novaFirst && win.gBrowserInit?.delayedStartupFinished"))
+    firefox.shot("unfocused")
+    saw = firefox.chrome("""
+      const first = [...Services.wm.getEnumerator('navigator:browser')].find(window => window.novaFirst);
+      return first.getComputedStyle(first.document.getElementById('TabsToolbar')).opacity""")
+    check("an unfocused window's New Tab button is as clear as the others", float(saw) == 1, saw)
+    firefox.chrome("win.close()")
+    wait("the first window", lambda: firefox.chrome("return !!win.novaFirst"))
 
 
 def tabs(firefox):
@@ -246,6 +301,7 @@ def tabs(firefox):
     check("two tabs open: the tab strip is back, above", strip[3] >= 28 and bar[1] >= strip[3] - 1, f"{strip}, {bar}")
     check("both rows are low", strip[3] + bar[3] <= 76, f"{strip[3]} + {bar[3]}")
     firefox.shot("new-tab")
+    step("another Firefox", lambda: another_firefox(firefox))
     firefox.chrome("""
       for (const url of ['about:preferences', 'about:addons', 'about:blank'])
         win.gBrowser.addTab(url, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
@@ -324,6 +380,9 @@ def themed(firefox):
     step("one row", lambda: one_row(firefox))
     firefox.shot("one-tab")
     step("colours", lambda: colours(firefox))
+    if scene == "dark":
+        step("menu bar", lambda: menu_bar(firefox))
+        step("own button", lambda: own_button(firefox))
     step("pages apart", lambda: pages_apart(firefox))
     step("tabs", lambda: tabs(firefox))
     surfaces(firefox)
@@ -346,6 +405,10 @@ def live(firefox):
     """Nova's GTK theme, and another one, a light one, while Firefox is open."""
     global palette
     firefox.visit(f"file://{os.environ['HOME']}/page.html")
+    firefox.chrome("doc.documentElement.removeAttribute('remotecontrol')")
+    one_row(firefox)
+    firefox.shot("one-tab")
+    unfocused(firefox)
     tabs(firefox)
     colours(firefox)
     pages(firefox)

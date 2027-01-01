@@ -166,7 +166,7 @@ real_firefox() { # scene
 <busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen>
 <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>
 XML
-  run timeout 150 dbus-run-session --config-file="$SCRATCH/bus.conf" -- python3 "$BATS_TEST_DIRNAME/firefox.py" "$1" "$THEME" "$ROOT/p"
+  run timeout 200 dbus-run-session --config-file="$SCRATCH/bus.conf" -- python3 "$BATS_TEST_DIRNAME/firefox.py" "$1" "$THEME" "$ROOT/p"
   echo "$output"
   [ "$status" -eq 0 ]
 }
