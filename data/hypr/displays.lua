@@ -719,6 +719,17 @@ local shown = {} -- display key -> the workspace it shows
 local homes = {} -- workspace -> the key of the display it had to leave
 local showed = {} -- key of a display that went -> the workspace it showed
 local present = {} -- the keys of the displays on, as the last event left them
+local mirrored = {} -- the keys of those that show another's picture
+
+-- Whether <display> is to show another's picture, one that is on. It has no
+-- workspaces then, like one that is gone.
+local function mirrors(display, all)
+  local rule = rule_made(display)
+  for _, other in ipairs(rule and (rule.mirror or "") ~= "" and all or {}) do
+    if other.name ~= display.name and other.enabled ~= false and names(rule.mirror, other) then return true end
+  end
+  return false
+end
 
 displays.state_file = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/nova/display-workspaces.lua"
 local instance = os.getenv("HYPRLAND_INSTANCE_SIGNATURE") or ""
@@ -739,10 +750,12 @@ end
 -- Where each workspace is, and what each display shows.
 local function look()
   local all = all_displays()
-  present, where = {}, {}
+  present, where, mirrored = {}, {}, {}
   for _, display in ipairs(all) do
-    if display.enabled ~= false then
-      local key = displays.key(display, all)
+    local key = displays.key(display, all)
+    if display.is_mirror then
+      mirrored[key] = true
+    elseif display.enabled ~= false then
       present[key] = true
       if display.active_workspace then shown[key] = workspace_id(display.active_workspace) end
     end
@@ -764,7 +777,7 @@ function displays.workspace_moved(workspace, display)
   where[id] = to
   local from_is_on = false
   for _, each in ipairs(all) do
-    from_is_on = from_is_on or (each.enabled ~= false and displays.key(each, all) == from)
+    from_is_on = from_is_on or (each.enabled ~= false and displays.key(each, all) == from and not mirrors(each, all))
   end
   if from and from ~= to and not from_is_on then
     -- Two displays going at once (a dock's) move one's workspaces through the
@@ -788,7 +801,9 @@ end
 function displays.workspace_shown(workspace)
   local display = workspace.monitor
   if workspace.special or not display or display.enabled == false then return end
-  shown[displays.key(display, all_displays())] = workspace_id(workspace)
+  local all = all_displays()
+  -- Not what Hyprland puts in its place as its own are taken from it.
+  if not mirrors(display, all) then shown[displays.key(display, all)] = workspace_id(workspace) end
 end
 
 -- An empty workspace left behind goes, and one of its number made later is
@@ -808,9 +823,10 @@ function displays.workspace_removed()
   if changed then save() end
 end
 
--- A display plugged in: the workspaces that had to leave it go back, and the
--- one it showed is shown again.
+-- A display plugged in, or with its own picture again: the workspaces that had
+-- to leave it go back, and the one it showed is shown again.
 function displays.bring_back(display)
+  if display.is_mirror then return end
   local key = displays.key(display, all_displays())
   local was, changed = showed[key], false
   showed[key] = nil
@@ -844,8 +860,28 @@ hl.on("monitor.added", function(display)
   displays.settle()
   displays.bring_back(display)
 end)
+-- All that Hyprland tells of a display that begins or ends to show another's
+-- picture. It is taken up once Hyprland is done with it.
+hl.on("monitor.layout_changed", function()
+  local all = all_displays()
+  for _, display in ipairs(all) do
+    local key = displays.key(display, all)
+    if display.is_mirror then
+      mirrored[key] = true
+    elseif mirrored[key] then
+      local name = display.name
+      mirrored[key] = nil
+      hl.timer(function()
+        for _, each in ipairs(all_displays()) do
+          if each.name == name and each.enabled ~= false then displays.bring_back(each) end
+        end
+      end, { timeout = 50, type = "oneshot" })
+    end
+  end
+end)
 hl.on("monitor.removed", function(display)
-  present[displays.key(display, all_displays())] = nil
+  local key = displays.key(display, all_displays())
+  present[key], mirrored[key] = nil, nil
   -- Told of one switched off by its rule too, which is still plugged in.
   local rule = rule_made(display)
   displays.settle(not (rule and rule.disabled) and display or nil)

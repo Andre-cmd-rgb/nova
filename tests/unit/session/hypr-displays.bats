@@ -189,6 +189,7 @@ hypr() { # lua
       get_monitors = function() return monitors end,
       get_active_monitor = function() return focused end,
       exec_cmd = function(command) print("exec " .. command) end,
+      timer = function(fn) fn() end,
       get_workspaces = function() return workspaces end,
       dsp = { workspace = { move = function(t) return { move = t } end }, event = function(e) return { event = e } end,
         focus = function(t) return { focus = t } end },
@@ -247,6 +248,29 @@ hypr() { # lua
         if o == d then table.remove(monitors, i) end
       end
       lay_out("unplugged " .. name)
+    end
+    -- Showing the picture of another display, or its own again, by its rule. Each
+    -- workspace goes to the first other display on, and where the one in view
+    -- goes a new one comes first.
+    function mirroring(d, yes)
+      local backup
+      for _, o in ipairs(monitors) do
+        if o ~= d and o.enabled ~= false then backup = o break end
+      end
+      for _, w in ipairs(yes and { table.unpack(workspaces) } or {}) do
+        if w.monitor == d then
+          if d.active_workspace == w then
+            local gap = ws(9, d.name, true)
+            fire("workspace.created", gap)
+            fire("workspace.active", gap)
+          end
+          w.monitor = backup
+          fire("workspace.move_to_monitor", w, backup)
+        end
+      end
+      if yes then d.active_workspace = nil end
+      d.is_mirror = yes
+      fire("monitor.layout_changed")
     end
     -- Off by its rule, or on again, as Hyprland then has it.
     function off(d) d.enabled = false; fire("monitor.removed", d); lay_out(d.name .. " off") end
@@ -853,6 +877,30 @@ go to workspace 1"
     plug(back)' 'move 2 to DP-6
 move 3 to DP-6
 show 3 on DP-6'
+}
+
+@test "a display that showed another's picture for a while gets its workspaces back, the one it showed in view" {
+  local mirror='hl.monitor({ output = LENOVO, mode = "2560x1440@99.95", scale = 1, mirror = "eDP-1" })
+    mirroring(monitors[2], true)'
+  local scene='monitors = { panel(), l27h() }
+    ws(1, "eDP-1", true); ws(2, "DP-5"); ws(3, "DP-5", true)
+    load_config() '
+  local back='move 2 to DP-5
+move 3 to DP-5
+show 3 on DP-5'
+  # In Settings, and by the key, which loads the config again each time.
+  gives "$scene $mirror
+    hl.monitor({ output = LENOVO, mirror = '' })
+    mirroring(monitors[2], false)" "$back"
+  gives "$scene $mirror" ''
+  gives 'monitors = { panel(), l27h() }
+    monitors[2].is_mirror = true
+    ws(1, "eDP-1", true); ws(2, "eDP-1"); ws(3, "eDP-1")
+    load_config()
+    mirroring(monitors[2], false)' "$back"
+  # Plugged in again while it shows another's, none go to it.
+  gives "$scene $mirror
+    fire('monitor.added', monitors[2])" ''
 }
 
 @test "back on its own port, where Hyprland has brought them back, nothing is left to move" {
