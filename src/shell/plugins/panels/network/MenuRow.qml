@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "../audio/menu"
 
 // A row of the network and the Bluetooth menu: an icon, a name, and at the
 // right what is going on with it, or with nothing to say what a click does
@@ -10,13 +11,13 @@ import qs.Ui
 // that the rows below it stay where they are; what it opens (a prompt) goes
 // under it.
 //
-// The menu's <cursor> lights it, at <stop>, and the pointer moves that here.
+// The <menu>'s cursor, a RowCursor, lights it, at <place>, or its button while
+// that is <aside>. The keys scroll it into view.
 Column {
   id: row
 
-  required property var cursor
-  required property string stop
-  property color ink: Commons.Color.popups.text
+  required property QuickMenu menu
+  required property string place
 
   property string icon: ""
   property string title: ""
@@ -36,79 +37,85 @@ Column {
   property Component under: null
 
   // Where its words begin, and what is under it.
-  readonly property real indent: Style.spacing.rowPaddingX + Style.font.iconLarge + Style.space(12)
+  readonly property real indent: Style.space(36)
+  readonly property var cursor: menu.cursor
+  readonly property bool lit: cursor.on(place)
+  readonly property color _ink: Commons.Color.popups.text
+  readonly property color _quiet: Commons.Color.quieter(_ink, Commons.Color.popups.background, 0.71)
 
   signal clicked()
   signal acted()
 
-  readonly property bool _lit: cursor.shown && cursor.at === stop
-  readonly property color _quiet: Commons.Color.quieter(ink, Commons.Color.popups.background, 0.67)
+  function _show() {
+    menu.reveal(row)
+  }
 
+  onLitChanged: if (lit && !cursor.led) _show()
+  onHeightChanged: if (open || detail !== "") Qt.callLater(_show)
+
+  width: parent ? parent.width : implicitWidth
   spacing: Style.space(4)
 
+  component Words: Text {
+    anchors.verticalCenter: parent.verticalCenter
+    textFormat: Text.PlainText
+    elide: Text.ElideRight
+    font { family: Style.font.family; pixelSize: Style.font.body }
+  }
+
   CursorSurface {
+    id: surface
     width: parent.width
-    implicitHeight: Style.space(32)
-    hasCursor: row.cursor.on(row.stop)
-    current: row.current
-    foreground: row.ink
+    implicitHeight: Math.max(Style.spacing.popupRowHeight, name.implicitHeight + Style.space(8))
+    hasCursor: row.lit && !(button.active && row.cursor.aside)
+    foreground: row._ink
 
     Accessible.role: Accessible.Button
     Accessible.name: row.title
     Accessible.description: [row.status, row.hint].filter(words => words !== "").join(", ")
     Accessible.onPressAction: row.clicked()
 
+    HoverHandler {
+      id: hand
+      onPointChanged: if (hovered) row.cursor.follow(row.place, surface, point.position, row.action !== "" && point.position.x >= tail.x)
+    }
+
     MouseArea {
-      id: pointer
       anchors.fill: parent
-      hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
-      onContainsMouseChanged: if (containsMouse) row.cursor.point(row.stop, false)
       onClicked: row.clicked()
     }
 
     CentredGlyph {
-      x: Style.spacing.rowPaddingX
-      width: Style.font.iconLarge
+      x: Style.space(6)
+      width: Style.space(22)
       height: parent.height
       text: row.icon
-      color: row.current && !row.faint ? row.ink : row._quiet
-      fontSize: Style.font.heading
+      color: row.faint ? row._quiet : row._ink
+      fontSize: Style.font.title
     }
 
-    Text {
-      anchors {
-        left: parent.left
-        leftMargin: row.indent
-        right: saying.left
-        rightMargin: saying.text !== "" ? Style.space(12) : 0
-        verticalCenter: parent.verticalCenter
-      }
-      textFormat: Text.PlainText
+    Words {
+      id: name
+      anchors { left: parent.left; leftMargin: row.indent; right: saying.left; rightMargin: Style.space(8) }
       text: row.title
-      elide: Text.ElideRight
-      color: row.faint ? row._quiet : row.ink
-      font { family: Style.font.family; pixelSize: Style.font.body }
+      color: row.faint ? row._quiet : row._ink
+      font.bold: row.current
     }
 
-    Text {
+    Words {
       id: saying
-      anchors { right: tail.left; rightMargin: tail.width > 0 ? Style.space(4) : 0; verticalCenter: parent.verticalCenter }
+      anchors { right: tail.left; rightMargin: text !== "" ? Style.space(8) : 0 }
       width: Math.min(implicitWidth, Math.round(parent.width * 0.5))
-      textFormat: Text.PlainText
-      text: row.status || (row._lit ? row.hint : "")
-      elide: Text.ElideRight
+      text: row.status || (row.lit ? row.hint : "")
       color: row.failed ? Commons.Color.urgent : row._quiet
-      font { family: Style.font.family; pixelSize: Style.font.bodySmall }
+      font.pixelSize: Style.font.bodySmall
     }
 
-    // The mark's ink, and the button's, end where the words of a row without
-    // one do.
     Item {
       id: tail
-      readonly property bool used: row.mark !== "" || button.active
-      anchors { right: parent.right; rightMargin: used ? Style.space(6) : Style.spacing.rowPaddingX }
-      width: used ? Style.space(24) : 0
+      anchors { right: parent.right; rightMargin: Style.space(6) }
+      width: Style.space(16)
       height: parent.height
 
       CentredGlyph {
@@ -123,16 +130,12 @@ Column {
       Loader {
         id: button
         anchors.centerIn: parent
-        active: row.action !== "" && row._lit
+        active: row.action !== "" && row.lit
         sourceComponent: PanelActionButton {
           iconText: row.action
           tooltipText: row.actionName
-          foreground: row.ink
-          hasCursor: row.cursor.onAside(row.stop)
-          onHovered: on => {
-            if (on) row.cursor.point(row.stop, true)
-            else if (pointer.containsMouse) row.cursor.point(row.stop, false)
-          }
+          foreground: row._ink
+          hasCursor: row.cursor.aside
           onClicked: row.acted()
           Accessible.role: Accessible.Button
           Accessible.name: row.actionName + " " + row.title
@@ -144,7 +147,7 @@ Column {
   Text {
     visible: text !== ""
     x: row.indent
-    width: parent.width - x - Style.spacing.rowPaddingX
+    width: parent.width - x - Style.space(6)
     bottomPadding: Style.space(4)
     textFormat: Text.PlainText
     wrapMode: Text.WordWrap

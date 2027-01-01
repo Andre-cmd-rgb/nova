@@ -5,6 +5,7 @@ import qs.Ui
 import qs.Ui as Ui
 import qs.Commons
 import qs.Commons as Commons
+import "../audio/menu"
 import "Model.js" as Model
 import "Rows.js" as Rows
 import "../../../Commons/Wifi.js" as Wifi
@@ -65,25 +66,24 @@ Ui.Panel {
   onOpenedChanged: {
     if (!opened) return
     if (networking.canCheckConnectivity === true) networking.checkConnectivity()
-    spot.shown = false
     begin()
   }
-  onEntriesChanged: begin()
+  onEntriesChanged: if (!spot.shown) begin()
 
   // The keys begin on the first row, once there is one.
   function begin() {
-    if (!spot.shown) spot.home(entries.length > 0 ? entries[0].key : "switch")
+    spot.start(entries.length > 0 ? entries[0].key : "switch")
   }
 
   // ---- the rows --------------------------------------------------------------
 
   readonly property var entries: Model.entries(wifi.places, link.service ? vpn.profiles : [], switchable && link.on)
 
-  Cursor {
+  RowCursor {
     id: spot
+    within: card.contentItem
     stops: (network.switchable ? ["switch"] : []).concat(network.entries.map(entry => entry.key))
     onShownChanged: if (shown) wifi.held = true
-    onStepped: list.reveal(network.entries.findIndex(entry => entry.key === at))
   }
 
   // What the row <key> shows.
@@ -108,7 +108,7 @@ Ui.Panel {
       open: wifi.asking === ssid, busy: !!job, failed: !job && !!failure,
       status: job ? Wifi.UNDERWAY[job.verb] : failure ? failure.why : row.gone ? "Out of reach" : portal ? "Sign in required" : row.connected ? "Connected" : "",
       mark: wifi.asks(row.security) ? "󰌾" : "",
-      action: row.known && (!row.connected || portal) && !row.gone ? "󰅙" : "", actionName: "Forget",
+      action: row.known && (!row.connected || portal) && !row.gone ? "󰅙" : "",
       hint: job || row.gone || wifi.asking === ssid ? "" : portal ? "Sign in" : row.connected ? "Disconnect" : "Join"
     }
   }
@@ -136,15 +136,11 @@ Ui.Panel {
     } else if (key.startsWith("wifi:")) wifi.choose(key.slice(5))
   }
 
-  function forget(key) {
-    if (describe(key).action) wifi.forget(key.slice(5))
-  }
-
   readonly property bool asking: wifi.asking !== null || vpn.asking !== ""
   // One prompt at a time; put away, it hands the keys back.
   onAskingChanged: {
     if (asking) wifi.held = true
-    else if (opened) keys.forceActiveFocus()
+    else if (opened) card.listen()
   }
 
   function putAway() {
@@ -175,160 +171,122 @@ Ui.Panel {
 
   // ---- the menu --------------------------------------------------------------
 
-  PanelSurface {
+  QuickMenu {
     id: card
     widget: button
     host: network
-    keys: keys
-    wantHeight: list.y + list.contentHeight
+    cursor: spot
+    typing: network.asking
     tallest: Style.space(560)
+    onMoved: dx => { spot.aside = dx > 0 }
+    onPressed: {
+      if (spot.aside && network.describe(spot.at).action) wifi.forget(spot.at.slice(5))
+      else network.press(spot.at)
+    }
+    onStruck: letter => { if (letter === "w") network.toggleNetwork() }
 
-    PanelKeys {
-      id: keys
-      anchors.fill: parent
-      panel: network
-      typing: network.asking
-      Keys.onEscapePressed: event => {
-        if (network.asking) network.putAway()
-        else event.accepted = false
+    PanelHeader {
+      glyph: network.glyph
+      dimmed: !network.link.wired && !(network.link.service && network.link.radio && network.link.on)
+      title: Model.title(network.link)
+      note: Model.note(network.link)
+      ink: network.ink
+
+      end: ToggleSwitch {
+        visible: network.switchable
+        checked: wifi.on
+        hasCursor: spot.on("switch")
+        foreground: network.ink
+        onHovered: on => { if (on) spot.point("switch") }
+        onToggled: network.toggleNetwork()
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: "Wi-Fi"
+        Accessible.checked: checked
       }
-      onStepped: (dx, dy) => spot.nudge(dx, dy, !!network.describe(spot.at).action)
-      onActivated: {
-        if (!spot.shown) return
-        if (spot.aside) network.forget(spot.at)
-        else network.press(spot.at)
-      }
-      onErased: if (spot.shown) network.forget(spot.at)
-      onStruck: text => { if (text.toLowerCase() === "w") network.toggleNetwork() }
+    }
 
-      Column {
-        id: head
-        anchors { left: parent.left; right: parent.right; top: parent.top }
-        spacing: Style.space(12)
+    Text {
+      visible: text !== ""
+      width: parent.width
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      text: Model.emptyText(network.link, wifi.places.length)
+      color: Commons.Color.quieter(network.ink, Commons.Color.popups.background, 0.71)
+      font { family: Style.font.family; pixelSize: Style.font.bodySmall }
+    }
 
-        PanelHeader {
-          glyph: network.glyph
-          dimmed: !network.link.wired && !(network.link.service && network.link.radio && network.link.on)
-          title: Model.title(network.link)
-          note: Model.note(network.link)
-          ink: network.ink
+    Repeater {
+      model: ScriptModel { values: Rows.groups(network.entries) }
 
-          end: ToggleSwitch {
-            visible: network.switchable
-            checked: wifi.on
-            hasCursor: spot.on("switch")
-            foreground: network.ink
-            onHovered: on => { if (on) spot.point("switch") }
-            onToggled: network.toggleNetwork()
-            Accessible.role: Accessible.CheckBox
-            Accessible.name: "Wi-Fi"
-            Accessible.checked: checked
-          }
-        }
+      MenuSection {
+        id: section
+        required property string modelData
+        title: modelData
 
-        PanelSeparator { visible: empty.visible || network.entries.length > 0 }
-
-        Text {
-          id: empty
-          visible: text !== ""
-          width: parent.width
-          textFormat: Text.PlainText
-          wrapMode: Text.WordWrap
-          text: Model.emptyText(network.link, wifi.places.length)
-          color: Commons.Color.quieter(network.ink, Commons.Color.popups.background, 0.71)
-          font { family: Style.font.family; pixelSize: Style.font.body }
-        }
-      }
-
-      MenuList {
-        id: list
-        anchors { left: parent.left; right: parent.right }
-        y: head.height + (network.entries.length === 0 ? 0 : Style.space(empty.visible ? 16 : 8))
-        height: Math.max(0, keys.height - y)
-
-        model: ScriptModel { values: network.entries.map(entry => entry.key) }
-
-        HoverHandler { onHoveredChanged: if (hovered) wifi.held = true }
-
-        delegate: Column {
-          id: entry
-          required property string modelData
-          required property int index
-          readonly property var shown: network.describe(modelData)
-          readonly property string heading: Rows.heading(network.entries, index)
-
-          width: parent ? parent.width : 0
-          spacing: Style.space(4)
-
-          PanelSectionHeader {
-            visible: entry.heading !== ""
-            topPadding: entry.index > 0 ? Style.space(8) : Style.space(2)
-            text: entry.heading
-            foreground: network.ink
-          }
+        Repeater {
+          model: ScriptModel { values: Rows.keys(network.entries, section.modelData) }
 
           MenuRow {
             id: row
-            width: parent.width
-            cursor: spot
-            stop: entry.modelData
-            ink: network.ink
-            icon: entry.shown.icon || ""
-            title: entry.shown.title || ""
-            status: entry.shown.status || ""
-            failed: entry.shown.failed === true
-            detail: entry.shown.detail || ""
-            current: entry.shown.current === true
-            faint: entry.shown.faint === true
-            mark: entry.shown.mark || ""
-            action: entry.shown.action || ""
-            actionName: entry.shown.actionName || ""
-            hint: entry.shown.hint || ""
-            onClicked: network.press(entry.modelData)
-            onActed: network.forget(entry.modelData)
+            required property string modelData
+            readonly property var shown: network.describe(modelData)
 
-            open: entry.shown.open === true
-            under: entry.modelData.startsWith("vpn:") ? secret : join
-            onHeightChanged: if (open) Qt.callLater(list.reveal, entry.index)
-          }
+            menu: card
+            place: modelData
+            icon: shown.icon || ""
+            title: shown.title || ""
+            status: shown.status || ""
+            failed: shown.failed === true
+            detail: shown.detail || ""
+            current: shown.current === true
+            faint: shown.faint === true
+            mark: shown.mark || ""
+            action: shown.action || ""
+            actionName: "Forget"
+            hint: shown.hint || ""
+            open: shown.open === true
+            under: modelData.startsWith("vpn:") ? secret : join
+            onClicked: network.press(modelData)
+            onActed: wifi.forget(modelData.slice(5))
 
-          Component {
-            id: join
-            JoinForm {
-              id: form
-              readonly property string ssid: entry.modelData.slice(5)
-              kind: entry.modelData === "other" ? "hidden" : wifi.enterprise(ssid) ? "enterprise" : "password"
-              identity: kind === "enterprise" ? wifi.identityOf(ssid) : ""
-              busy: entry.shown.busy === true
-              asksDomain: wifi.asksDomain
-              note: wifi.note
-              offersUnchecked: wifi.offersUnchecked
-              ink: network.ink
-              indent: row.indent
-              onSubmitted: typed => {
-                if (kind === "hidden") wifi.joinHidden(typed.name, typed.password)
-                else if (kind === "enterprise") wifi.joinEnterprise(ssid, typed.identity, typed.password, typed.domain, typed.checked)
-                else if (!wifi.join(ssid, typed.password)) form.refuse()
-              }
-              Connections {
-                target: wifi
-                function onRefused() { form.refuse() }
+            Component {
+              id: join
+              JoinForm {
+                id: form
+                readonly property string ssid: row.modelData.slice(5)
+                kind: row.modelData === "other" ? "hidden" : wifi.enterprise(ssid) ? "enterprise" : "password"
+                identity: kind === "enterprise" ? wifi.identityOf(ssid) : ""
+                busy: row.shown.busy === true
+                asksDomain: wifi.asksDomain
+                note: wifi.note
+                offersUnchecked: wifi.offersUnchecked
+                indent: row.indent
+                onDismissed: network.putAway()
+                onSubmitted: typed => {
+                  if (kind === "hidden") wifi.joinHidden(typed.name, typed.password)
+                  else if (kind === "enterprise") wifi.joinEnterprise(ssid, typed.identity, typed.password, typed.domain, typed.checked)
+                  else if (!wifi.join(ssid, typed.password)) form.refuse()
+                }
+                Connections {
+                  target: wifi
+                  function onRefused() { form.refuse() }
+                }
               }
             }
-          }
 
-          Component {
-            id: secret
-            JoinForm {
-              id: answer
-              verb: "Connect"
-              busy: entry.shown.busy === true
-              ink: network.ink
-              indent: row.indent
-              onSubmitted: typed => vpn.answer(typed.password)
-              Connections {
-                target: vpn
-                function onRefused() { answer.refuse() }
+            Component {
+              id: secret
+              JoinForm {
+                id: answer
+                verb: "Connect"
+                busy: row.shown.busy === true
+                indent: row.indent
+                onDismissed: network.putAway()
+                onSubmitted: typed => vpn.answer(typed.password)
+                Connections {
+                  target: vpn
+                  function onRefused() { answer.refuse() }
+                }
               }
             }
           }

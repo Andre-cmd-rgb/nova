@@ -7,6 +7,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import qs.Ui as Ui
+import "../audio/menu"
 import "Model.js" as Model
 import "../network" as Menus
 import "../network/Rows.js" as Rows
@@ -72,25 +73,23 @@ Ui.Panel {
     return rows.find(row => row.key === address) || null
   }
 
-  Menus.Cursor {
+  Menus.RowCursor {
     id: spot
+    within: card.contentItem
     stops: (bluetooth.radio.blocked ? [] : ["switch"]).concat(bluetooth.places.map(place => place.key))
     onShownChanged: if (shown) bluetooth.held = true
-    onStepped: list.reveal(bluetooth.places.findIndex(place => place.key === at))
   }
-
-  onPlacesChanged: begin()
 
   // The keys begin on the first row, once there is one.
   function begin() {
-    if (!spot.shown) spot.home(places.length > 0 ? places[0].key : "switch")
+    spot.start(places.length > 0 ? places[0].key : "switch")
   }
 
+  onPlacesChanged: if (!spot.shown) begin()
   onOpenedChanged: {
     if (!opened) return
     held = false
     failure = null
-    spot.shown = false
     arrange()
     begin()
   }
@@ -112,11 +111,6 @@ Ui.Panel {
     const row = rowAt(address)
     if (address === "switch") toggleBluetooth()
     else if (row) act(address, row.connected ? "disconnect" : row.paired ? "connect" : "pair")
-  }
-
-  function forget(address) {
-    const row = rowAt(address)
-    if (row && row.paired) act(address, "forget")
   }
 
   // nova-bluetooth-device's two lines on what went wrong, or none for a
@@ -168,7 +162,7 @@ Ui.Panel {
       restart()
     }
     onSinkChanged: if (sink) {
-      Quickshell.execDetached(["nova-audio-output-set-default", String(sink.id), sink.name])
+      bluetooth.sound.preferredDefaultAudioSink = sink
       Qt.callLater(() => { address = "" })
     }
     onTriggered: address = ""
@@ -237,120 +231,86 @@ Ui.Panel {
 
   // ---- the menu --------------------------------------------------------------
 
-  PanelSurface {
+  QuickMenu {
     id: card
     widget: button
     host: bluetooth
-    keys: keys
-    wantHeight: list.y + list.contentHeight
+    cursor: spot
     tallest: Style.space(560)
+    onMoved: dx => { spot.aside = dx > 0 }
+    onPressed: {
+      const row = bluetooth.rowAt(spot.at)
+      if (spot.aside && row && row.paired) bluetooth.act(row.key, "forget")
+      else bluetooth.press(spot.at)
+    }
+    onStruck: letter => { if (letter === "b") bluetooth.toggleBluetooth() }
 
-    PanelKeys {
-      id: keys
-      anchors.fill: parent
-      panel: bluetooth
-      onStepped: (dx, dy) => {
-        const row = bluetooth.rowAt(spot.at)
-        spot.nudge(dx, dy, !!row && row.paired)
+    PanelHeader {
+      glyph: bluetooth.glyph
+      dimmed: !bluetooth.live
+      title: "Bluetooth"
+      note: Model.note(bluetooth.radio)
+      ink: bluetooth.ink
+
+      end: ToggleSwitch {
+        visible: bluetooth.reachable && !bluetooth.radio.blocked
+        checked: bluetooth.radio.on
+        hasCursor: spot.on("switch")
+        foreground: bluetooth.ink
+        onHovered: on => { if (on) spot.point("switch") }
+        onToggled: bluetooth.toggleBluetooth()
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: "Bluetooth"
+        Accessible.checked: checked
       }
-      onActivated: {
-        if (!spot.shown) return
-        if (spot.aside) bluetooth.forget(spot.at)
-        else bluetooth.press(spot.at)
-      }
-      onErased: if (spot.shown) bluetooth.forget(spot.at)
-      onStruck: text => { if (text.toLowerCase() === "b") bluetooth.toggleBluetooth() }
+    }
 
-      Column {
-        id: head
-        anchors { left: parent.left; right: parent.right; top: parent.top }
-        spacing: Style.space(12)
+    Text {
+      visible: text !== ""
+      width: parent.width
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      text: Model.emptyText(bluetooth.radio, bluetooth.places.length)
+      color: Commons.Color.quieter(bluetooth.ink, Commons.Color.popups.background, 0.71)
+      font { family: Style.font.family; pixelSize: Style.font.bodySmall }
+    }
 
-        PanelHeader {
-          glyph: bluetooth.glyph
-          dimmed: !bluetooth.live
-          title: "Bluetooth"
-          note: Model.note(bluetooth.radio)
-          ink: bluetooth.ink
+    Repeater {
+      model: ScriptModel { values: Rows.groups(bluetooth.places) }
 
-          end: ToggleSwitch {
-            visible: bluetooth.reachable && !bluetooth.radio.blocked
-            checked: bluetooth.radio.on
-            hasCursor: spot.on("switch")
-            foreground: bluetooth.ink
-            onHovered: on => { if (on) spot.point("switch") }
-            onToggled: bluetooth.toggleBluetooth()
-            Accessible.role: Accessible.CheckBox
-            Accessible.name: "Bluetooth"
-            Accessible.checked: checked
-          }
-        }
+      MenuSection {
+        id: section
+        required property string modelData
+        title: modelData
 
-        PanelSeparator { visible: empty.visible || bluetooth.places.length > 0 }
-
-        Text {
-          id: empty
-          visible: text !== ""
-          width: parent.width
-          textFormat: Text.PlainText
-          wrapMode: Text.WordWrap
-          text: Model.emptyText(bluetooth.radio, bluetooth.places.length)
-          color: Commons.Color.quieter(bluetooth.ink, Commons.Color.popups.background, 0.71)
-          font { family: Style.font.family; pixelSize: Style.font.body }
-        }
-      }
-
-      Menus.MenuList {
-        id: list
-        anchors { left: parent.left; right: parent.right }
-        y: head.height + (bluetooth.places.length > 0 ? Style.space(8) : 0)
-        height: Math.max(0, keys.height - y)
-
-        model: ScriptModel { values: bluetooth.places.map(place => place.key) }
-
-        HoverHandler { onHoveredChanged: if (hovered) bluetooth.held = true }
-
-        delegate: Column {
-          id: entry
-          required property string modelData
-          required property int index
-          readonly property string heading: Rows.heading(bluetooth.places, index)
-          // What it last was, for a device gone while its row stays.
-          property var device: ({})
-          readonly property var now: bluetooth.rowAt(modelData)
-          onNowChanged: if (now) device = now
-          Component.onCompleted: if (now) device = now
-          readonly property string verb: bluetooth.doing[modelData] || ""
-          readonly property var fault: bluetooth.failure && bluetooth.failure.address === modelData ? bluetooth.failure : null
-
-          width: parent ? parent.width : 0
-          spacing: Style.space(4)
-
-          PanelSectionHeader {
-            visible: entry.heading !== ""
-            topPadding: entry.index > 0 ? Style.space(8) : Style.space(2)
-            text: entry.heading
-            foreground: bluetooth.ink
-          }
+        Repeater {
+          model: ScriptModel { values: Rows.keys(bluetooth.places, section.modelData) }
 
           Menus.MenuRow {
-            width: parent.width
-            cursor: spot
-            stop: entry.modelData
-            ink: bluetooth.ink
-            icon: entry.device.icon || ""
-            title: entry.device.title || ""
-            current: !!entry.now && entry.now.connected
-            faint: !entry.now
-            failed: !!entry.fault
-            status: entry.fault ? entry.fault.why : entry.now ? Model.status(entry.now, entry.verb, Model.quality(Model.sinkOf(bluetooth.nodes, entry.modelData))) : "Out of reach"
-            detail: entry.fault ? entry.fault.detail : ""
-            action: entry.now && entry.now.paired && entry.verb === "" ? "󰅙" : ""
+            id: row
+            required property string modelData
+            // What it last was, for a device gone while its row stays.
+            property var device: ({})
+            readonly property var now: bluetooth.rowAt(modelData)
+            onNowChanged: if (now) device = now
+            Component.onCompleted: if (now) device = now
+            readonly property string verb: bluetooth.doing[modelData] || ""
+            readonly property var fault: bluetooth.failure && bluetooth.failure.address === modelData ? bluetooth.failure : null
+
+            menu: card
+            place: modelData
+            icon: device.icon || ""
+            title: device.title || ""
+            current: !!now && now.connected
+            faint: !now
+            failed: !!fault
+            status: fault ? fault.why : now ? Model.status(now, verb, Model.quality(Model.sinkOf(bluetooth.nodes, modelData))) : "Out of reach"
+            detail: fault ? fault.detail : ""
+            action: now && now.paired && verb === "" ? "󰅙" : ""
             actionName: "Forget"
-            hint: !entry.now || entry.verb !== "" ? "" : entry.now.connected ? "Disconnect" : entry.now.paired ? "Connect" : "Pair"
-            onClicked: bluetooth.press(entry.modelData)
-            onActed: bluetooth.forget(entry.modelData)
-            onHeightChanged: if (entry.fault) Qt.callLater(list.reveal, entry.index)
+            hint: !now || verb !== "" ? "" : now.connected ? "Disconnect" : now.paired ? "Connect" : "Pair"
+            onClicked: bluetooth.press(modelData)
+            onActed: bluetooth.act(modelData, "forget")
           }
         }
       }

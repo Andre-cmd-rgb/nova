@@ -60,6 +60,8 @@ ShellRoot {
   FakeNetwork { id: far; log: test.note; name: "Vodafone-4471"; signalStrength: 0.1; security: WifiSecurityType.Sae }
   FakeNetwork { id: late; log: test.note; name: "Just found"; signalStrength: 0.95 }
 
+  Component { id: neighbour; FakeNetwork { log: test.note; signalStrength: 0.3 } }
+
   QtObject {
     id: radio
     property string name: "wlan0"
@@ -137,7 +139,7 @@ ShellRoot {
     return found
   }
 
-  function rows() { return all(item => item.stop !== undefined && item.cursor !== undefined) }
+  function rows() { return all(item => item.place !== undefined && item.title !== undefined) }
   function row(title) { return rows().find(one => one.title === title) || null }
   function titles() { return rows().map(one => one.title) }
   function says(text) { return all(item => item.text === text).length > 0 }
@@ -154,7 +156,12 @@ ShellRoot {
   function type(text) { for (const letter of text) input.keyClick(letter) }
   function click(item, x) { input.mouseClick(item, x === undefined ? item.width / 2 : x, Math.min(16, item.height / 2)) }
   function choose(title) { click(row(title)) }
-  // The pointer off the menu.
+  // The pointer onto <item>: the first event only says where it is.
+  function point(item, y) {
+    input.mouseMove(item, 100, y)
+    input.mouseMove(item, 104, y)
+  }
+  // And off the menu.
   function away() { input.mouseMove(card.contentItem, 1200, 700) }
 
   Waiter { id: waiter; seconds: 10 }
@@ -188,7 +195,7 @@ ShellRoot {
   // ---- what happens ----------------------------------------------------------
 
   // One after the other, each handed what goes on to the next.
-  property var steps: [opens, stays, comesBack, wrong, givesUp, silent, moves, hidden, asksForServer, vpn, vpnFails, portal, wired, off, blocked, gone]
+  property var steps: [opens, stays, comesBack, many, wrong, givesUp, silent, moves, hidden, asksForServer, vpn, vpnFails, portal, wired, off, blocked, gone]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -220,7 +227,7 @@ ShellRoot {
   // The pointer on the list: a scan moves no row from under it.
   function stays() {
     const at = row("Café Centrale").mapToItem(null, 0, 0).y
-    input.mouseMove(row("Café Centrale"), 100, 10)
+    point(row("Café Centrale"), 10)
     const bars = row("Ana's phone").icon
     phone.signalStrength = 0.61
     next.signalStrength = 0.99
@@ -241,6 +248,33 @@ ShellRoot {
       check("shut, the radio is let be", radio.scannerEnabled, false)
       panel.open()
       when(() => titles()[4] === next.name, "opened again, the rows are in order", go)
+    })
+  }
+
+  // More rows than there is room for. The keys scroll the menu, past a pointer
+  // that stands still; the pointer does not.
+  function many() {
+    const few = radio.networks
+    const street = Array.from({ length: 20 }, (_, i) => neighbour.createObject(test, { name: "Flat " + (i + 10) }))
+    const last = () => rows()[rows().length - 1]
+    radio.networks = { values: few.values.concat(street) }
+    when(() => titles().length === first.length + 20, "a street's networks", () => {
+      const view = all(item => item.contentY !== undefined)[0]
+      const top = one => one.mapToItem(view, 0, 0).y
+      const edge = rows().find(one => top(one) < view.height - 4 && top(one) + one.height > view.height - 8)
+      point(edge, 2)
+      check("the pointer lights the row at the edge, and nothing moves", [edge.lit, view.contentY], [true, 0])
+      for (let i = 0; i < 30; i++) press(Qt.Key_Down)
+      when(() => top(last()) + last().height <= view.height, "the keys go down to the last row", () => {
+        check("with the pointer left behind", [view.contentY > 0, last().lit], [true, true])
+        picture("many", () => {
+          away()
+          panel.close()
+          radio.networks = few
+          panel.open()
+          when(() => titles().length === first.length, "they are gone again", go)
+        })
+      })
     })
   }
 
@@ -311,7 +345,7 @@ ShellRoot {
     panel.open()
     when(() => titles()[0] === next.name, "the one connected is first", () => {
       press(Qt.Key_Down)
-      when(() => row(next.name)._lit, "the first key lights the first row", () => {
+      when(() => row(next.name).lit, "the first key lights the first row", () => {
         press(Qt.Key_Down, Qt.Key_Right, Qt.Key_Return)
         when(() => !home.known, "the button forgets", () => {
           check("that one alone", asked, ["forget Home"])

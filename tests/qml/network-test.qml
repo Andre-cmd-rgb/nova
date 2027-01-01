@@ -66,7 +66,8 @@ ShellRoot {
     const names = entries => entries.map(one => one.key)
     const shown = Model.entries(networks, [{ uuid: "v" }], true)
     check("what is the user's first, the changing part last", names(shown), ["wifi:Home", "vpn:v", "wifi:Cafe", "other"])
-    check("a heading over each part", shown.map((_, index) => Rows.heading(shown, index)), ["KNOWN NETWORKS", "VPN", "OTHER NETWORKS", ""])
+    check("a section for each part", Rows.groups(shown).map(group => [group, Rows.keys(shown, group)]),
+      [["KNOWN NETWORKS", ["wifi:Home"]], ["VPN", ["vpn:v"]], ["OTHER NETWORKS", ["wifi:Cafe", "other"]]])
     check("with Wi-Fi off, the VPNs alone", names(Model.entries([], [{ uuid: "v" }], false)), ["vpn:v"])
 
     const before = [{ key: "a", group: "K" }, { key: "b", group: "" }]

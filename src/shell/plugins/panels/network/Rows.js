@@ -1,7 +1,7 @@
 .pragma library
 
 // The rows of a menu whose list changes by itself (networks in reach, devices
-// a scan finds): a row is { key, group }, its group the heading it is under.
+// a scan finds): a row is { key, group }, its group the section it is in.
 
 // Where the rows stand, from <rows> in the order they would best have. <held>,
 // while the user may be about to click one, those <shown> keep their places,
@@ -14,8 +14,11 @@ function arrange(shown, rows, held) {
   return shown.concat(now.filter(row => !there.has(row.key)).map(row => ({ key: row.key, group: last })))
 }
 
-// The heading over row <index>: its group's, over the group's first.
-function heading(rows, index) {
-  const row = rows[index]
-  return row && (index === 0 || rows[index - 1].group !== row.group) ? row.group : ""
+// The menu's sections, top to bottom, and the rows of one.
+function groups(rows) {
+  return Array.from(new Set(rows.map(row => row.group)))
+}
+
+function keys(rows, group) {
+  return rows.filter(row => row.group === group).map(row => row.key)
 }

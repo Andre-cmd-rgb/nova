@@ -2,7 +2,6 @@
 // stub: bin/rfkill rfkill
 // stub: bin/nova-bluetooth-power record
 // stub: bin/nova-bluetooth-device ../network-stubs/nova-bluetooth-device
-// stub: bin/nova-audio-output-set-default record
 import QtQuick
 import QtTest
 import Quickshell
@@ -59,6 +58,7 @@ ShellRoot {
   QtObject {
     id: pipewire
     property var nodes: ({ values: [test.output(40, headphones.address, "ldac")] })
+    property var preferredDefaultAudioSink: null
   }
 
   property QtObject fakeBar: QtObject {
@@ -108,7 +108,7 @@ ShellRoot {
     return found
   }
 
-  function rows() { return all(item => item.stop !== undefined && item.cursor !== undefined) }
+  function rows() { return all(item => item.place !== undefined && item.title !== undefined) }
   function row(title) { return rows().find(one => one.title === title) || null }
   function titles() { return rows().map(one => one.title) }
   function says(text) { return all(item => item.text === text).length > 0 }
@@ -199,7 +199,9 @@ ShellRoot {
   }
 
   function stays() {
+    // The first event only says where the pointer is.
     input.mouseMove(row("MX Master 3"), 100, 10)
+    input.mouseMove(row("MX Master 3"), 104, 10)
     const at = row("MX Master 3").mapToItem(null, 0, 0).y
     stack.devices = { values: [late, mouse, speaker, headphones] }
     speaker.connected = true
@@ -229,7 +231,7 @@ ShellRoot {
       speaker.connected = true
       when(() => row("Kitchen speaker").status === "Connected", "it is connected", () => {
         pipewire.nodes = { values: [output(40, headphones.address, "ldac"), output(41, speaker.address, "sbc")] }
-        when(() => called("nova-audio-output-set-default 41 bluez_output.AA_BB_CC_00_00_02.1"), "the sound goes to it", go)
+        when(() => pipewire.preferredDefaultAudioSink?.id === 41, "the sound goes to it", go)
       })
     })
   }

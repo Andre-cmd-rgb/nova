@@ -19,12 +19,13 @@ Column {
   property bool asksDomain: false
   property string note: ""
   property bool offersUnchecked: false
-  property color ink: Commons.Color.popups.text
   // Where the row's words begin.
   property real indent: 0
 
   // What was typed: { name, identity, domain, password, checked }.
   signal submitted(var typed)
+  // Escape: never mind.
+  signal dismissed()
 
   // A secret that was not taken: a shake of the head, and the field's text
   // selected, to be typed over.
@@ -42,6 +43,10 @@ Column {
     submitted({ name: nameField.text, identity: identityField.text, domain: domainField.visible ? domainField.text : "",
       password: passwordField.text, checked: checked })
   }
+
+  Keys.onEscapePressed: dismissed()
+
+  readonly property color _ink: Commons.Color.popups.text
 
   spacing: Style.space(6)
   topPadding: Style.space(2)
@@ -62,7 +67,7 @@ Column {
     property Item next: null
     width: form._room
     readOnly: form.busy
-    tint: form.ink
+    tint: form._ink
     paper: Commons.Color.popups.background
     padX: Style.spacing.controlGap
     padY: Style.spacing.controlPaddingY
@@ -109,7 +114,7 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       iconText: passwordField.seen ? "󰈉" : "󰈈"
       tooltipText: passwordField.seen ? "Hide password" : "Show password"
-      foreground: form.ink
+      foreground: form._ink
       tabStop: true
       hasCursor: activeFocus
       onClicked: passwordField.seen = !passwordField.seen
@@ -122,7 +127,7 @@ Column {
       enabled: !form.busy
       iconText: "󰄬"
       tooltipText: form.verb
-      foreground: form.ink
+      foreground: form._ink
       tabStop: true
       hasCursor: activeFocus
       onClicked: form._submit(true)
@@ -137,7 +142,7 @@ Column {
     textFormat: Text.PlainText
     wrapMode: Text.WordWrap
     text: form.note
-    color: Commons.Color.quieter(form.ink, Commons.Color.popups.background, 0.71)
+    color: Commons.Color.quieter(form._ink, Commons.Color.popups.background, 0.71)
     font { family: Style.font.family; pixelSize: Style.font.bodySmall }
   }
 
@@ -146,7 +151,7 @@ Column {
     text: "Join Without Checking"
     bordered: true
     tabStop: true
-    foreground: form.ink
+    foreground: form._ink
     fontSize: Style.font.bodySmall
     onClicked: form._submit(false)
   }
