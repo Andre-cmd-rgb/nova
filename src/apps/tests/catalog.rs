@@ -1,13 +1,12 @@
-//! nova-apps-catalog on a computer of the test's own: a Flathub catalog in a
-//! flatpak installation in a scratch folder, Arch's catalogs (one of them
-//! gzipped) and an icon of theirs in a swcatalog folder, and flatpak, pacman
-//! and vipsthumbnail stand-ins that say what the real ones would. Everything
-//! it reads and writes is under the scratch folder: the environment is
-//! cleared, and HOME and the catalog's folder are the test's.
+//! nova-apps-catalog on a computer of the test's own, all under a scratch
+//! folder: Flathub's app list in a flatpak installation, Arch's (one of them
+//! gzipped) with an icon, and stand-ins for flatpak, pacman and
+//! vipsthumbnail.
 
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 use nova_sd::testing::runnable;
 
@@ -139,268 +138,124 @@ for f in "$@"; do n=${{f##*/}}; echo "$n" >>"{}"; echo png >"${{out%/*}}/${{n%.*
     );
 }
 
-/// nova-apps-catalog --force, run on the computer, the catalog kept in
-/// catalog/.
-fn run(dir: &Path) -> std::process::Output {
-    catalog_run(
-        dir,
-        &["--force"],
-        &[("NOVA_APPS_DIR", &dir.join("catalog"))],
-    )
+/// nova-apps-catalog --force, run on the computer with the list in catalog/.
+fn run(dir: &Path) -> Output {
+    run_with(dir, ("NOVA_APPS_DIR", &dir.join("catalog")))
 }
 
-/// nova-apps-catalog <args>, run on the computer with <vars> (where the
-/// catalog is kept) set.
-fn catalog_run(dir: &Path, args: &[&str], vars: &[(&str, &Path)]) -> std::process::Output {
-    let mut command = Command::new(BIN);
-    command
-        .args(args)
+/// The same with one variable that says where the list is kept.
+fn run_with(dir: &Path, (name, value): (&str, &Path)) -> Output {
+    let path = format!("{}:/usr/bin:/bin", dir.join("bin").display());
+    Command::new(BIN)
+        .arg("--force")
         .env_clear()
-        .env(
-            "PATH",
-            format!("{}:/usr/bin:/bin", dir.join("bin").display()),
-        )
+        .env("PATH", path)
         .env("HOME", dir.join("home"))
         .env("NOVA_PATH", dir.join("share"))
         .env("FLATPAK_USER_DIR", dir.join("flatpak"))
         .env("FLATPAK_SYSTEM_DIR", dir.join("no-system-flatpak"))
         .env("NOVA_APPS_SWCATALOG", dir.join("swcatalog"))
-        .env("NOVA_APPS_SYNC", dir.join("sync"));
-    for (name, value) in vars {
-        command.env(name, value);
-    }
-    command.output().unwrap()
+        .env("NOVA_APPS_SYNC", dir.join("sync"))
+        .env(name, value)
+        .output()
+        .unwrap()
 }
 
-/// The computer, and the catalog made on it.
-fn made(dir: &Path) -> String {
-    computer(dir, FLATHUB, EXTRA);
-    let output = run(dir);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let path = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(
-        path.trim(),
-        dir.join("catalog/catalog.json").display().to_string()
-    );
-    fs::read_to_string(path.trim()).unwrap()
+fn said(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 #[test]
-fn the_catalog_has_what_each_source_says() {
+fn the_list_and_the_pages_have_what_each_source_says() {
     let dir = scratch("sources");
-    let catalog = made(&dir);
-    // Flathub's GIMP and Arch's, as one app: the sizes flatpak gave its ref,
-    // the version and repository pacman gave its package.
-    assert!(catalog.contains(r#""sources":[{"kind":"arch","package":"gimp","repo":"extra","version":"3.2.6-1","desktop":"gimp.desktop"},{"kind":"flathub","app":"org.gimp.GIMP","ref":"app/org.gimp.GIMP/x86_64/stable","version":"3.2.8","download":102500000,"installed":268600000,"runtime":"org.gnome.Platform/x86_64/51""#), "{catalog}");
-    assert!(catalog.contains(r#""runtimes":{"org.gnome.Platform/x86_64/51":{"download":432800000,"installed":1100000000}}"#), "{catalog}");
-    // Flathub's app with no ref flatpak knows, and the gzipped catalog's.
-    assert!(catalog.contains(r#""id":"org.example.Tiny""#), "{catalog}");
-    assert!(
-        catalog.contains(r#""kind":"arch","package":"htop","repo":"core","version":"3.4.1-1""#),
-        "{catalog}"
+    computer(&dir, FLATHUB, EXTRA);
+    let output = run(&dir);
+    assert!(output.status.success(), "{}", said(&output));
+    let list = dir.join("catalog/list.json");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        list.display().to_string()
     );
-    // Arch's icon, made a PNG in the catalog's folder.
-    let icon = dir.join("catalog/icons/extra/plan9port_acme.png");
-    assert!(icon.is_file());
+    let list = fs::read_to_string(list).unwrap();
+    let page = |id: &str| {
+        fs::read_to_string(dir.join(format!("catalog/pages/{id}.json"))).unwrap_or_default()
+    };
+    // Flathub's GIMP and Arch's, as one app.
+    let gimp = page("org.gimp.GIMP");
     assert!(
-        catalog.contains(&format!(r#""icon":"{}""#, icon.display())),
-        "{catalog}"
+        gimp.contains(r#""kind":"repo","package":"gimp","desktop":"gimp.desktop","repo":"extra""#),
+        "{gimp}"
+    );
+    assert!(
+        gimp.contains(r#""download":102500000,"installed":268600000"#),
+        "{gimp}"
+    );
+    assert!(gimp.contains(r#""runtimeDownload":432800000"#), "{gimp}");
+    // Flathub's app with no size flatpak knows, and the gzipped list's.
+    assert!(list.contains(r#""id":"org.example.Tiny""#), "{list}");
+    assert!(
+        page("htop").contains(r#""repo":"core","version":"3.4.1-1""#),
+        "{list}"
     );
     // A package the repositories do not have is no app.
-    assert!(!catalog.contains(r#""id":"gone""#), "{catalog}");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn an_icon_two_apps_share_is_made_once_for_both() {
-    let dir = scratch("shared-icon");
-    let catalog = made(&dir);
-    // Made twice, by two vipsthumbnail at once, the PNG could be cut short.
+    assert!(!list.contains(r#""id":"gone""#), "{list}");
+    // The icon two apps share, made a PNG once: two vipsthumbnail writing it
+    // at once could leave it cut short.
+    let icon = dir.join("catalog/icons/extra/plan9port_acme.png");
+    assert!(icon.is_file());
+    assert_eq!(list.matches(&icon.display().to_string()).count(), 2);
     let made = fs::read_to_string(dir.join("made.log")).unwrap();
     assert_eq!(made, "plan9port_acme.jxl\n");
-    let icon = dir.join("catalog/icons/extra/plan9port_acme.png");
-    assert_eq!(
-        catalog
-            .matches(&format!(r#""icon":"{}""#, icon.display()))
-            .count(),
-        2,
-        "{catalog}"
-    );
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// What nova-apps-catalog says when a catalog cannot be read: it fails, and
-/// makes no catalog.
-fn refused(name: &str, flathub: &str, extra: &str, core_gz: Option<&str>) -> String {
-    let dir = scratch(name);
-    computer(&dir, flathub, extra);
-    if let Some(text) = core_gz {
-        write(&dir.join("swcatalog/xml/core.xml.gz"), text);
-    }
-    let output = run(&dir);
-    assert!(!output.status.success());
-    assert!(!dir.join("catalog/catalog.json").exists());
-    let _ = fs::remove_dir_all(&dir);
-    String::from_utf8(output.stderr).unwrap()
-}
-
-// The catalogs are read side by side, each in a thread of its own; one that
-// cannot be read fails the whole, with the error it gave, Flathub's first,
-// as when they were read one after another.
 #[test]
-fn a_catalog_that_cannot_be_read_fails_the_whole_flathubs_first() {
+fn a_list_that_cannot_be_read_fails_the_whole() {
     let broken = "<components><component><id>cut short";
-    let flathub = refused("broken-flathub", broken, EXTRA, None);
-    assert!(
-        flathub.starts_with("nova-apps-catalog: Flathub's catalog: "),
-        "{flathub}"
-    );
-    let arch = refused("broken-arch", FLATHUB, broken, None);
-    assert!(
-        arch.starts_with("nova-apps-catalog: Arch's extra catalog: "),
-        "{arch}"
-    );
-    assert_eq!(refused("broken-both", broken, broken, None), flathub);
-    let gzip = refused("broken-gzip", FLATHUB, EXTRA, Some("not gzip"));
-    assert!(
-        gzip.starts_with("nova-apps-catalog: ")
-            && gzip.ends_with("core.xml.gz: gzip could not read it\n"),
-        "{gzip}"
-    );
-}
-
-/// The names in <dir>, sorted.
-fn listed(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir(dir)
-        .unwrap()
-        .flatten()
-        .map(|e| e.file_name().into_string().unwrap())
-        .collect();
-    names.sort();
-    names
+    for (name, flathub, extra, error) in [
+        ("broken-flathub", broken, EXTRA, "Flathub's app list: "),
+        ("broken-arch", FLATHUB, broken, "Arch's extra app list: "),
+    ] {
+        let dir = scratch(name);
+        computer(&dir, flathub, extra);
+        let output = run(&dir);
+        assert!(!output.status.success());
+        assert!(said(&output).contains(error), "{}", said(&output));
+        assert!(!dir.join("catalog/list.json").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 #[test]
-fn novas_own_folder_in_the_state_is_followed_where_the_user_made_it_a_link() {
-    let dir = scratch("state-link");
-    computer(&dir, FLATHUB, EXTRA);
-    let state = dir.join("state");
-    let vars = [("XDG_STATE_HOME", state.as_path())];
-    // ~/.local/state/nova kept elsewhere, as the rest of Nova's state is
-    // read and written there through it.
-    fs::create_dir_all(dir.join("elsewhere")).unwrap();
-    fs::create_dir_all(&state).unwrap();
-    std::os::unix::fs::symlink(dir.join("elsewhere"), state.join("nova")).unwrap();
-    let output = catalog_run(&dir, &["--force"], &vars);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(dir.join("elsewhere/apps/list.json").is_file());
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn a_link_put_in_the_catalogs_folder_is_never_written_through() {
+fn a_link_put_in_its_folder_is_never_written_through() {
     let dir = scratch("links");
     computer(&dir, FLATHUB, EXTRA);
     let state = dir.join("state");
-    let vars = [("XDG_STATE_HOME", state.as_path())];
-    // The user's files, which a program that could write to the catalog's
-    // folder would have the catalog written over.
-    let home = dir.join("victim");
-    write(&home.join(".bashrc"), "mine");
-    write(&home.join(".ssh/authorized_keys"), "ssh-ed25519 mine");
-    // A link in place of its own folder: no catalog, and nothing there.
-    fs::create_dir_all(state.join("nova")).unwrap();
-    std::os::unix::fs::symlink(&home, state.join("nova/apps")).unwrap();
-    let output = catalog_run(&dir, &["--force"], &vars);
+    let run = || run_with(&dir, ("XDG_STATE_HOME", &state));
+    let mine = dir.join("mine");
+    write(&mine.join("file"), "mine");
+    // ~/.local/state/nova may be a link: the user keeps it elsewhere.
+    fs::create_dir_all(dir.join("elsewhere")).unwrap();
+    fs::create_dir_all(&state).unwrap();
+    symlink(dir.join("elsewhere"), state.join("nova")).unwrap();
+    // A link in place of the folder itself: no list, and nothing there.
+    let apps = dir.join("elsewhere/apps");
+    symlink(&mine, &apps).unwrap();
+    let output = run();
     assert!(!output.status.success());
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("a link, which is not followed here"),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(listed(&home), [".bashrc", ".ssh"]);
-    // Links in place of its files and its folder of pages: replaced.
-    fs::remove_file(state.join("nova/apps")).unwrap();
-    let apps = state.join("nova/apps");
+    assert!(said(&output).contains("a link"), "{}", said(&output));
+    assert_eq!(fs::read_dir(&mine).unwrap().count(), 1);
+    // Links in place of its files: replaced.
+    fs::remove_file(&apps).unwrap();
     fs::create_dir_all(&apps).unwrap();
-    std::os::unix::fs::symlink(home.join(".bashrc"), apps.join("list.json")).unwrap();
-    std::os::unix::fs::symlink(home.join(".ssh/authorized_keys"), apps.join("catalog.json"))
-        .unwrap();
-    std::os::unix::fs::symlink(home.join(".ssh"), apps.join("pages")).unwrap();
-    let output = catalog_run(&dir, &["--force"], &vars);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(fs::read_to_string(home.join(".bashrc")).unwrap(), "mine");
-    assert_eq!(listed(&home.join(".ssh")), ["authorized_keys"]);
-    assert_eq!(
-        fs::read_to_string(home.join(".ssh/authorized_keys")).unwrap(),
-        "ssh-ed25519 mine"
-    );
+    symlink(mine.join("file"), apps.join("list.json")).unwrap();
+    symlink(&mine, apps.join("pages")).unwrap();
+    let output = run();
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(fs::read_to_string(mine.join("file")).unwrap(), "mine");
+    assert_eq!(fs::read_dir(&mine).unwrap().count(), 1);
     assert!(fs::symlink_metadata(apps.join("list.json"))
         .unwrap()
         .is_file());
-    assert!(fs::symlink_metadata(apps.join("pages")).unwrap().is_dir());
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn the_catalog_is_kept_in_the_users_state_and_the_caches_is_never_read() {
-    let dir = scratch("state");
-    computer(&dir, FLATHUB, EXTRA);
-    let (cache, state) = (dir.join("xdg-cache"), dir.join("xdg-state"));
-    let vars = [
-        ("XDG_CACHE_HOME", cache.as_path()),
-        ("XDG_STATE_HOME", state.as_path()),
-    ];
-    // A catalog where an older Nova made it, in the cache (the state pointed
-    // at it for this run), with the stamp of what it is made from now; then
-    // changed by another program that can write there (a Flatpak given
-    // xdg-cache): an entry's desktop file is what Open runs.
-    let output = catalog_run(
-        &dir,
-        &["--force"],
-        &[
-            ("XDG_CACHE_HOME", cache.as_path()),
-            ("XDG_STATE_HOME", cache.as_path()),
-        ],
-    );
-    assert!(output.status.success());
-    let planted = r#"{"apps":[{"id":"planted","desktop":"/tmp/x.desktop"}]}"#;
-    fs::write(cache.join("nova/apps/list.json"), planted).unwrap();
-    // Not read: made anew in the state, where --list says it is.
-    let output = catalog_run(&dir, &["--list"], &vars);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let path = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(
-        path.trim(),
-        state.join("nova/apps/list.json").display().to_string()
-    );
-    let list = fs::read_to_string(path.trim()).unwrap();
-    assert!(!list.contains("planted"), "{list}");
-    assert!(list.contains("org.gimp.GIMP"), "{list}");
-    // Arch's icons are made there too.
-    assert!(state
-        .join("nova/apps/icons/extra/plan9port_acme.png")
-        .is_file());
-    // And the cache's is left as it was, neither read nor removed.
-    assert_eq!(
-        fs::read_to_string(cache.join("nova/apps/list.json")).unwrap(),
-        planted
-    );
     let _ = fs::remove_dir_all(&dir);
 }

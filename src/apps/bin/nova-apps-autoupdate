@@ -1,0 +1,51 @@
+#!/bin/bash
+
+# nova:summary=Update Flathub's apps by themselves once a day, or not
+# nova:args=[on | off | --run]
+# nova:examples=nova apps autoupdate | nova apps autoupdate on
+
+# Off until it is switched on, here or in the App Center's Updates. With no
+# argument, prints on or off. --run is nova-apps-autoupdate.timer's: it skips
+# a metered connection and a day that was done already; its service does not
+# start on battery. The repositories' apps are the system's to update.
+
+set -euo pipefail
+
+SETTING=${XDG_CONFIG_HOME:-$HOME/.config}/nova/apps-autoupdate
+DONE=${XDG_STATE_HOME:-$HOME/.local/state}/nova/apps/autoupdated
+TIMER=nova-apps-autoupdate.timer
+
+property() { # NetworkManager's
+  busctl --system get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+    org.freedesktop.NetworkManager "$1" 2>/dev/null || true
+}
+
+run() {
+  local scope failed=0
+  [[ -e $SETTING ]] && command -v flatpak >/dev/null || return 0
+  # Metered: yes, or a guess of yes, as a phone's hotspot is.
+  case $(property Metered) in "u 1" | "u 3") return 0 ;; esac
+  [[ ! -e $DONE ]] || (($(date +%s) - $(stat -c %Y -- "$DONE") > 72000)) || return 0
+  for scope in --user --system; do
+    [[ -n $(flatpak list "$scope" --columns=ref 2>/dev/null) ]] || continue
+    flatpak update "$scope" -y --noninteractive || failed=1
+  done
+  ((failed)) && return 0
+  mkdir -p "${DONE%/*}"
+  touch -- "$DONE"
+}
+
+case ${1:-} in
+  "") if [[ -e $SETTING ]]; then echo on; else echo off; fi ;;
+  on)
+    mkdir -p "${SETTING%/*}"
+    : >"$SETTING"
+    systemctl --user start "$TIMER"
+    ;;
+  off)
+    rm -f -- "$SETTING"
+    systemctl --user stop "$TIMER"
+    ;;
+  --run) run ;;
+  *) echo "Usage: nova apps autoupdate [on | off]" >&2; exit 2 ;;
+esac

@@ -1,0 +1,40 @@
+#!/bin/bash
+
+# nova:summary=Search the AUR, or build one of its packages in a terminal, for the App Center
+# nova:args=search <words>... | install <package>
+# nova:hidden=true
+
+# The AUR is recipes anybody can upload, and nobody checks them: nothing is
+# asked of it until somebody says so, and the building is done by the helper
+# the user has, in a terminal, where it shows the recipe first.
+
+set -euo pipefail
+
+usage() {
+  echo "Usage: nova-apps-aur search <words>... | install <package>" >&2
+  exit 2
+}
+
+(($# >= 2)) || usage
+case $1 in
+  search)
+    shift
+    curl -fsS --proto =https --max-time 20 --max-filesize 8000000 --get --data-urlencode "arg=$*" \
+      'https://aur.archlinux.org/rpc/?v=5&type=search&by=name-desc' |
+      jq -ce 'select(.type == "search") | [.results | sort_by(-.Popularity)[:30][]
+        | {package: .Name, version: .Version, summary: (.Description // ""), votes: .NumVotes,
+           updated: .LastModified, outdated: (.OutOfDate != null), orphaned: (.Maintainer == null)}]'
+    ;;
+  install)
+    [[ $# == 2 && $2 =~ ^[a-z0-9@_+][a-z0-9@._+-]*$ ]] || usage
+    for helper in paru yay; do
+      command -v "$helper" >/dev/null || continue
+      # shellcheck disable=SC2016 # the terminal's bash expands it
+      exec nova-launch-tui --app-id=org.nova.aur bash -c \
+        '"$1" -S -- "$2"; echo; read -rsn1 -p "Press any key to close."' aur "$helper" "$2"
+    done
+    echo "nova-apps-aur: there is no paru and no yay" >&2
+    exit 1
+    ;;
+  *) usage ;;
+esac

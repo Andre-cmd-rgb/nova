@@ -1,7 +1,6 @@
-//! What the App Center shows of an app, read from an AppStream component:
-//! Flathub's catalog and Arch's (archlinux-appstream-data) are both in that
-//! form. Only desktop apps are kept, in English, the language Nova's own
-//! words are in.
+//! What the App Center shows of an app, read from an AppStream component, the
+//! form of both Flathub's app list and Arch's. Only desktop apps are kept, in
+//! English, the language of Nova's own words.
 
 use crate::xml::{Node, Reader};
 
@@ -35,8 +34,6 @@ pub struct Component {
     pub icon_file: String,
     pub icon_size: u32,
     pub icon_name: String,
-    /// An icon on the web, where the catalog has no file of it.
-    pub icon_url: String,
     pub shots: Vec<Shot>,
     /// The newest release the metadata names.
     pub version: String,
@@ -196,9 +193,6 @@ pub fn component(node: &Node) -> Option<Component> {
                 }
             }
             Some("stock") if c.icon_name.is_empty() => c.icon_name = text,
-            Some("remote") if c.icon_url.is_empty() && text.starts_with("https://") => {
-                c.icon_url = text
-            }
             _ => {}
         }
     }

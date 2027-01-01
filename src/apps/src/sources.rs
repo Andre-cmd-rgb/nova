@@ -1,12 +1,10 @@
-//! Where the catalogs are on this computer, and what pacman and flatpak say
-//! of the packages and refs in them.
+//! Where the app lists are on this computer, and what pacman and flatpak say
+//! of the packages and refs in them. Nothing here reaches the network.
 //!
-//! Flathub's catalog is the one flatpak keeps for each installation that
-//! has Flathub: the user's (where the App Center installs) and the system's,
-//! the newer of the two. Arch's is archlinux-appstream-data's, in
-//! /usr/share/swcatalog. pacman -Sl says what the release's repositories
-//! have now, and flatpak remote-ls the size of each ref, from what flatpak
-//! downloaded last: nothing here reaches the network.
+//! Flathub's list is the one flatpak keeps for each installation that has
+//! Flathub, the newer of the user's and the system's. Arch's is
+//! archlinux-appstream-data's, in /usr/share/swcatalog; pacman -Sl says what
+//! this computer's repositories have of it, CachyOS's among them.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -33,14 +31,9 @@ pub fn nova_path() -> PathBuf {
     env_path("NOVA_PATH").unwrap_or_else(|| PathBuf::from("/usr/share/nova"))
 }
 
-/// Where the catalog is kept, as `nova_sd::Folder::open` takes it: Nova's
-/// folder in the user's state ($XDG_STATE_HOME/nova, else
-/// ~/.local/state/nova), followed as it is, as every other reader and writer
-/// of Nova's state follows it (a user may keep it elsewhere through a
-/// link), and apps below it, where no link is followed (`NOVA_APPS_DIR`, a
-/// test's, as it is). Not the cache: Flatpak gives an app the whole of that
-/// (xdg-cache), and an app's entry in the list is what Open runs. What an
-/// older Nova left in ~/.cache/nova/apps is never read.
+/// Where the list is kept, as `nova_sd::Folder::open` takes it: Nova's folder
+/// in the user's state, followed where it is a link, and apps below it,
+/// where none is followed (`NOVA_APPS_DIR`, a test's, as it is).
 pub fn catalog_folder() -> (PathBuf, PathBuf) {
     if let Some(dir) = env_path("NOVA_APPS_DIR") {
         return (dir, PathBuf::new());
@@ -96,7 +89,7 @@ pub fn installations() -> Vec<Installation> {
     ]
 }
 
-/// The installation whose Flathub catalog was fetched last.
+/// The installation whose Flathub list was fetched last.
 pub fn flathub() -> Option<Installation> {
     installations()
         .into_iter()
@@ -108,7 +101,7 @@ pub fn swcatalog() -> PathBuf {
     env_path("NOVA_APPS_SWCATALOG").unwrap_or_else(|| PathBuf::from("/usr/share/swcatalog"))
 }
 
-/// Arch's catalogs: (repository, file), core, extra and multilib.
+/// Arch's app lists: (repository, file).
 pub fn arch_catalogs() -> Vec<(String, PathBuf)> {
     let dir = swcatalog().join("xml");
     let mut found = Vec::new();
@@ -132,14 +125,14 @@ fn featured_file() -> PathBuf {
     nova_path().join("apps/featured")
 }
 
-fn recipes_file() -> PathBuf {
-    nova_path().join("apps/recipes")
+fn packages_file() -> PathBuf {
+    nova_path().join("apps/packages")
 }
 
 /// What the catalog is made from, each with what changes when it does: when
 /// this differs from the one kept with the catalog, it is made again.
 pub fn stamp() -> String {
-    let mut lines = vec![format!("format {}", 1)];
+    let mut lines = vec!["format 2".to_string()];
     if let Some(i) = flathub() {
         let active = i.appstream();
         // A checkout's files all have the time 0: the commit it is names it.
@@ -177,7 +170,7 @@ pub fn stamp() -> String {
         }
     }
     file(&featured_file());
-    file(&recipes_file());
+    file(&packages_file());
     lines.join("\n") + "\n"
 }
 
@@ -221,26 +214,15 @@ fn output(program: &str, args: &[&str]) -> String {
 }
 
 /// Arch's icons are JPEG XL, which Qt does not draw: each one an app needs
-/// is made a PNG once, in the catalog's folder, by vipsthumbnail, a few at a
-/// time.
-///
-/// For each repository's icons, a vipsthumbnail for each processor, up to
-/// eight, each with one thread: vips gives every one a thread for each
-/// processor, which an icon of 128 pixels has no use for, and 143 MB with
-/// them. On the ThinkPad P1 (16 threads), the 735 icons of Arch's catalog
-/// took 4.2 s and 573 MB at most in four with all their threads; with one,
-/// four took 3.4 s and 202 MB (a computer with four processors' share),
-/// eight 2.1 s and 398 MB, and sixteen 1.7 s and 795 MB. The PNGs are the
-/// same, byte for byte.
+/// is made a PNG once, in the catalog's folder, by vipsthumbnail. Up to eight
+/// at a time with one thread each, which an icon of 128 pixels is done with
+/// soonest: with a thread for each processor, each takes 143 MB.
 const ICON_JOBS: usize = 8;
 
 fn arch_icons(wanted: &[(String, String)], cache: &Path) -> HashMap<(String, String), String> {
     let mut found = HashMap::new();
-    // What is to be made, each PNG once: from where and to where. Apps can
-    // share an icon (the eight of extra's ssr package share one), and the
-    // same PNG twice in the list was made twice, at once when the two fell
-    // to two vipsthumbnail, which write in place: one could leave it cut
-    // short, and a PNG that is there is never made again.
+    // What is to be made, each PNG once, though apps can share an icon: two
+    // vipsthumbnail writing the same file could leave it cut short.
     let mut todo: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut queued: HashSet<PathBuf> = HashSet::new();
     // The icons that wait for one, each with its PNG.
@@ -321,26 +303,12 @@ fn joined<T>(handle: thread::ScopedJoinHandle<'_, T>) -> T {
         .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-/// What the catalog is made from; Arch's icons made PNGs in <dir>, the
-/// catalog's folder.
+/// What the catalog is made from; Arch's icons made PNGs in `dir`, its folder.
 pub fn gather(dir: &Path) -> Result<Inputs, String> {
-    let mut inputs = Inputs {
-        flathub: Vec::new(),
-        flathub_icons: String::new(),
-        refs: HashMap::new(),
-        arch: Vec::new(),
-        packages: HashMap::new(),
-        arch_icons: HashMap::new(),
-        featured: Vec::new(),
-        recipes: catalog::Recipes::default(),
-    };
     let installation = flathub();
     let catalogs = arch_catalogs();
-    // No part needs another's, so each has a thread of its own: flatpak and
-    // pacman answer while the catalogs are read, and Arch's are parsed while
-    // Flathub's is. One after another they took 2.0 s on the ThinkPad P1
-    // (Flathub's 52 MB parsed in 0.59 s, remote-ls 0.35 s, pacman -Sl 0.47 s,
-    // Arch's 30 MB unzipped in 0.29 s and parsed in 0.25 s).
+    // No part needs another's, so each has a thread of its own: one after
+    // another they take two seconds.
     let (flathub_apps, refs, packages, arch) = thread::scope(|s| {
         let refs = installation.as_ref().map(|i| {
             let flag = format!("--{}", i.scope);
@@ -357,38 +325,45 @@ pub fn gather(dir: &Path) -> Result<Inputs, String> {
                 ))
             })
         });
-        let packages = (!catalogs.is_empty())
-            .then(|| s.spawn(|| catalog::parse_packages(&output("pacman", &["-Sl"]))));
+        let packages = s.spawn(|| catalog::parse_packages(&output("pacman", &["-Sl"])));
         let arch = s.spawn(|| {
             let mut arch = Vec::new();
             for (repo, path) in &catalogs {
                 let text = read_text(path)?;
                 let comps =
-                    appstream::parse(&text).map_err(|e| format!("Arch's {repo} catalog: {e}"))?;
+                    appstream::parse(&text).map_err(|e| format!("Arch's {repo} app list: {e}"))?;
                 arch.extend(comps.into_iter().map(|c| (c, repo.clone())));
             }
             Ok::<_, String>(arch)
         });
         let flathub_apps = installation.as_ref().map(|i| {
             let text = read_text(&i.appstream().join("appstream.xml"))?;
-            appstream::parse(&text).map_err(|e| format!("Flathub's catalog: {e}"))
+            appstream::parse(&text).map_err(|e| format!("Flathub's app list: {e}"))
         });
         (
             flathub_apps,
             refs.map(joined),
-            packages.map(joined),
+            joined(packages),
             joined(arch),
         )
     });
-    // A catalog that cannot be read fails the whole, Flathub's first, as
-    // when they were read one after the other.
-    if let (Some(i), Some(apps)) = (&installation, flathub_apps) {
-        inputs.flathub = apps?;
+    let mut inputs = Inputs {
+        // A list that cannot be read fails the whole: half of the apps would
+        // pass for all of them.
+        flathub: flathub_apps.transpose()?.unwrap_or_default(),
+        refs: refs.unwrap_or_default(),
+        arch: arch?,
+        packages,
+        featured: catalog::parse_featured(
+            &fs::read_to_string(featured_file()).unwrap_or_default(),
+        ),
+        known: catalog::parse_known(&fs::read_to_string(packages_file()).unwrap_or_default())
+            .map_err(|e| format!("{}: {e}", packages_file().display()))?,
+        ..Default::default()
+    };
+    if let Some(i) = &installation {
         inputs.flathub_icons = i.appstream().join("icons").display().to_string();
     }
-    inputs.arch = arch?;
-    inputs.refs = refs.unwrap_or_default();
-    inputs.packages = packages.unwrap_or_default();
     // The icons of the Arch apps Flathub has no icon of.
     let on_flathub: HashSet<String> = inputs.flathub.iter().flat_map(catalog::keys).collect();
     let wanted: Vec<(String, String)> = inputs
@@ -399,9 +374,5 @@ pub fn gather(dir: &Path) -> Result<Inputs, String> {
         .map(|(c, repo)| (repo.clone(), c.icon_file.clone()))
         .collect();
     inputs.arch_icons = arch_icons(&wanted, dir);
-    inputs.featured =
-        catalog::parse_featured(&fs::read_to_string(featured_file()).unwrap_or_default());
-    inputs.recipes =
-        catalog::parse_recipes(&fs::read_to_string(recipes_file()).unwrap_or_default());
     Ok(inputs)
 }

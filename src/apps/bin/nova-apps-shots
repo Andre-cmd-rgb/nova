@@ -5,18 +5,11 @@
 # nova:hidden=true
 
 # Prints "<url><TAB><file>" for each picture there is now, in the order
-# asked, so that the shell draws files and never reaches the network
-# itself. Flathub's pictures are its thumbnails, drawn as they are; any
-# other (Arch's catalog points at the makers' own) is made a PNG 1248
-# pixels wide, which Qt draws whatever it was. Kept by the address's hash
-# beside the catalog, in ~/.local/state/nova/apps/shots: not in the cache,
-# which Flatpak gives an app whole, and where one could put a picture of its
-# own in place of an app's (an older Nova's ~/.cache/nova/apps/shots is never
-# read). A picture not shown for 30 days goes.
-#
-# A picture from a maker's own server is whatever that server sends, so
-# libvips reads it in nova-sandboxed: that file and a folder of its own to
-# write in, and nothing else of yours, nor the network.
+# asked: the shell draws files and never reaches the network. Flathub's are
+# its thumbnails, drawn as they are. Any other is whatever its maker's server
+# sends: libvips makes it a PNG in nova-sandboxed, with that file, a folder to
+# write in and nothing else. Kept in the user's state, by the address's hash;
+# a picture not shown for 30 days goes.
 
 set -euo pipefail
 
