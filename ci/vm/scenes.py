@@ -66,11 +66,21 @@ def stage(vm):
     said = vm.run("/usr/lib/nova/nova-apps-apply setup 2>&1", 120, check=False)
     vm.check("the App Center sets up Flathub", "" if vm.status == 0 else said)
     vm.run("timedatectl set-ntp false; date -s 10:24")
-    put(vm, ".config/nova/hypr/monitors.lua", MONITOR)
     put(vm, ".local/share/nova/calendar/calendar.ics", calendar())
     for name, said in DOCUMENTS.items():
         put(vm, f"Documents/{name}", said)
     vm.run(f"chown -R {USER}:{USER} {HOME}")
+
+
+def settle(vm):
+    """After the first login, which makes an account Nova's: the display's
+    scale, and the App Center's list, which comes over the network."""
+    put(vm, ".config/nova/hypr/monitors.lua", MONITOR)
+    vm.me("hyprctl reload")
+    vm.wait("test \"$(/run/vm/as 'hyprctl -j monitors | jq .[0].scale')\" = 1.25", 15, "the display at 125 %")
+    # As a unit of theirs: polkit lets only who is logged in fetch it.
+    said = vm.me("systemd-run --user --wait --pipe --quiet --setenv=PATH nova-apps-refresh 2>&1", timeout=240, check=False)
+    vm.check("Flathub's list of apps arrives", "" if vm.status == 0 else said)
 
 
 def picture(vm, name):
