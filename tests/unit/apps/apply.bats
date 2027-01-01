@@ -26,7 +26,7 @@ case " $* " in
   *" -Qqs "*) echo vulkan-radeon ;;
   *" -T "*) echo lib32-vulkan-driver; exit 127 ;;
   *" -Sp "*"%n"*) [[ $* != *steam* ]] || echo lib32-nvidia-utils; echo "$last" ;;
-  *" -Sp "*"%s"*) echo 1000 ;;
+  *" -Sp "*"%s"*) echo 100000 ;;
   *" -Qlq "*) [[ $last == libfoo ]] || echo "/usr/share/applications/$last.desktop" ;;
   *" -Rsp "*)
     [[ ! -e $SCRATCH/needed ]] || { cat "$SCRATCH/needed"; exit 1; }
@@ -34,7 +34,7 @@ case " $* " in
   *" -Qqdt "*) cat "$SCRATCH/orphans" 2>/dev/null ;;
   *" -S "*)
     mkdir "$NOVA_PACMAN_CACHE/download-x"
-    head -c 400 /dev/zero >"$NOVA_PACMAN_CACHE/download-x/a"
+    head -c 40000 /dev/zero >"$NOVA_PACMAN_CACHE/download-x/a"
     sleep "$(cat "$SCRATCH/slow" 2>/dev/null || echo 0)" ;;
 esac
 EOF
@@ -57,11 +57,14 @@ teardown() { teardown_scratch; }
   fails grep -qE -- '-S(y|u)' "$CALLS"
 }
 
-@test "install: how much has arrived" {
+@test "install: how much has arrived, and not what an old download left" {
   echo 1.3 >"$SCRATCH/slow"
+  mkdir "$SCRATCH/cache/download-old"
+  head -c 90000 /dev/zero >"$SCRATCH/cache/download-old/a"
   run "$APPLY" install gimp
   [ "$status" -eq 0 ]
-  grep -qx '@[1-9][0-9]*' <<<"$output"
+  # The folder itself has a size too.
+  [[ $(grep '^@' <<<"$output") == @4[0-9] ]]
 }
 
 @test "install: cancelled, nothing is left behind once pacman is through" {

@@ -83,11 +83,12 @@ graphics() { # package...
   done
 }
 
-arriving() { # bytes to come
-  local have percent said=0
+arrived() { du -sbc "$CACHE"/download-*/ 2>/dev/null | awk 'END { print $1 + 0 }' || true; }
+
+arriving() { # bytes to come, and what a download that was cut off left there
+  local percent said=0
   while sleep 0.5; do
-    have=$(du -sbc "$CACHE"/download-*/ 2>/dev/null | tail -n 1 | cut -f 1) || true
-    percent=$((${have:-0} * 100 / $1))
+    percent=$((($(arrived) - $2) * 100 / $1))
     ((percent <= 100)) || percent=100
     # A cancel ends the script, and pacman goes on without it.
     kill -0 "$$" 2>/dev/null || return 0
@@ -98,13 +99,14 @@ arriving() { # bytes to come
 }
 
 bring_in() { # package...
-  local behind bytes watcher='' code=0
+  local behind bytes before watcher='' code=0
   compgen -G "$DB/sync/*.db" >/dev/null || die "update the system first" 3
   behind=$(LC_ALL=C pacman -Qu 2>/dev/null | grep -v '\[ignored\]$' | head -n 1) || true
   [[ -z $behind ]] || die "update the system first" 3
   bytes=$(pacman -Sp --needed --print-format %s -- "$@" 2>/dev/null | awk '{ sum += $1 } END { printf "%d", sum }') || bytes=0
   if ((bytes > 0)); then
-    arriving "$bytes" &
+    before=$(arrived)
+    arriving "$bytes" "$before" &
     watcher=$!
   fi
   transaction -S --needed -- "$@" || code=$?
