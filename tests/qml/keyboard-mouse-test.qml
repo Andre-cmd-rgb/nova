@@ -35,6 +35,9 @@ ShellRoot {
     check(same(Model.matching(known, "german", []).map(k => k.value), ["de", "de:nodeadkeys"]), "found by a word of the name, in any case")
     check(same(Model.matching(known, "us dead", []).map(k => k.value), ["us:intl"]), "every word must match")
     check(same(Model.matching(known, "de:nodeadkeys", []).map(k => k.value), ["de:nodeadkeys"]), "by its code")
+    check(same(Model.matching(known, "de", []).map(k => k.value), ["de", "de:nodeadkeys", "us:intl"]), "and those of the code typed first, before one with \"dead\" in its name")
+    const french = Model.layouts("! layout\n  fr  French\n! variant\n  bre  fr: Breton (France)\n")
+    check(same(Model.matching(french, "fr", []).map(k => k.value), ["fr", "fr:bre"]), "the layout itself before its variants, whatever their names")
     check(same(Model.matching(known, "german", ["de"]).map(k => k.value), ["de:nodeadkeys"]), "and not one chosen already")
     check(Model.matching(known, "", ["us"]).length === 4, "nothing typed: all but those chosen")
 
