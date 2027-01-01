@@ -367,6 +367,8 @@ Item {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
     exclusionMode: ExclusionMode.Ignore
+    // By the compositor, as its screen went.
+    onClosed: selector.cancel()
 
     Rectangle {
       anchors.fill: parent

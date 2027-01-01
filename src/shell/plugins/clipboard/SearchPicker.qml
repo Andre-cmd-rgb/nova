@@ -72,6 +72,8 @@ PanelWindow {
   WlrLayershell.layer: WlrLayer.Overlay
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
   exclusionMode: ExclusionMode.Ignore
+  // By the compositor, as its screen went.
+  onClosed: dismissed()
 
   Rectangle {
     anchors.fill: parent
