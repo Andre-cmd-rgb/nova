@@ -116,7 +116,7 @@ border = "#000000"' ]
 
 @test "who has never used Nova has the theme it starts with, and its wallpaper as the lock shows it" {
   looked=$(list)
-  [ "$(jq -r '.people[1].backdrop' <<<"$looked")" = "$NOVA_PATH/wallpapers/catppuccin.jpg" ]
+  [ "$(jq -r '.people[1].backdrop' <<<"$looked")" = "$NOVA_PATH/greeter/backdrop.ppm" ]
   cmp "$SCRATCH/looks/bob/colors.toml" "$NOVA_PATH/themes/catppuccin/colors.toml"
   [ -f "$REPO_ROOT/theme/palettes/catppuccin/colors.toml" ]
 }

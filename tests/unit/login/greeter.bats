@@ -23,7 +23,7 @@ setup() {
   mkdir -p "$PICTURES" "$SCRATCH"/{bin,home,data/wayland-sessions,icons} "$NOVA_PATH/shell" "$NOVA_LOGIN_STATE"/{people,greeter}
   PATH=$SCRATCH/bin:$PATH
   for part in Commons Ui services plugins; do ln -s "$REPO_ROOT/src/shell/$part" "$NOVA_PATH/shell/$part"; done
-  for part in themes templates wallpapers; do ln -s "$installed/$part" "$NOVA_PATH/$part"; done
+  for part in themes templates wallpapers greeter; do ln -s "$installed/$part" "$NOVA_PATH/$part"; done
   cp "$BATS_TEST_DIRNAME/fixtures/hands.qml" "$NOVA_PATH/shell/greeter.qml"
   stub systemd-cat 'shift 2; exec "$@" >>"$SCRATCH/log" 2>&1'
   # Hyprland needs a graphics card; sway draws without one.

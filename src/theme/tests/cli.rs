@@ -1255,3 +1255,24 @@ fn draws_novas_wallpaper_for_a_palette() {
     assert_eq!(plain.len(), header.len() + 160 * 100 * 3);
     s.refuses(&["wallpaper", colors, out, "0x5"], 2, "size");
 }
+
+#[test]
+fn draws_the_first_themes_backdrop_for_a_login_screen_nobody_has_used() {
+    let s = Sandbox::new();
+    let colors = s.root.join("share/themes/catppuccin/colors.toml");
+    let out = s.root.join("backdrop.ppm");
+    s.ok(&["backdrop", text(&colors), text(&out)]);
+    let bytes = fs::read(&out).unwrap();
+    let header = b"P6\n384 240\n255\n";
+    assert!(bytes.starts_with(header));
+    let pixels = &bytes[header.len()..];
+    assert_eq!(pixels.len(), 384 * 240 * 3);
+    // Blurred: nowhere a step from one pixel to the next.
+    let (rows, _) = pixels.as_chunks::<{ 384 * 3 }>();
+    let steps = rows.iter().flat_map(|row| {
+        let after = row[3..].iter();
+        row.iter().zip(after).map(|(a, b)| a.abs_diff(*b))
+    });
+    assert!(steps.max().unwrap() < 12);
+    assert!(pixels.iter().max() > pixels.iter().min());
+}

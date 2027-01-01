@@ -39,7 +39,8 @@ pub fn renew(paths: &Paths) -> Result<()> {
             if fs::read(&file).is_ok_and(|ppm| ppm.starts_with(header.as_bytes())) {
                 return Ok(());
             }
-            draw(paths, &picture, &file, header)
+            thumbnails::sample(paths, &picture)
+                .and_then(|pixels| save(&file, &header, &blur(&pixels)))
         }
         Err(e) => Err(e.into()),
     };
@@ -54,10 +55,10 @@ pub fn renew(paths: &Paths) -> Result<()> {
     made
 }
 
-fn draw(paths: &Paths, picture: &Path, file: &Path, header: String) -> Result<()> {
-    let pixels = blur(&thumbnails::sample(paths, picture)?);
-    let size = format!("{} {}\n255\n", pixels.width, pixels.height);
-    let mut ppm = (header + &size).into_bytes();
+/// `pixels` as a PPM that begins with `header`.
+pub fn save(file: &Path, header: &str, pixels: &Pixels) -> Result<()> {
+    let size = format!("{header}{} {}\n255\n", pixels.width, pixels.height);
+    let mut ppm = size.into_bytes();
     ppm.extend(pixels.rgb.iter().flat_map(|p| [p.0, p.1, p.2]));
     write_atomic(file, ppm)
 }

@@ -99,7 +99,7 @@ people() {
     copy face 20000000
     if [[ ! -s $to/colors.toml ]]; then
       cp -- "$share/themes/$first/colors.toml" "$to/colors.toml"
-      backdrop=$share/wallpapers/$first.jpg
+      backdrop=$share/greeter/backdrop.ppm
     fi
     ! pixels "$to/backdrop.ppm" || backdrop=$to/backdrop.ppm
     for file in "$to/face" "${NOVA_LOGIN_ICONS:-/var/lib/AccountsService/icons}/$id"; do
