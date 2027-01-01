@@ -52,6 +52,14 @@ says() { # status line...
   [[ $(cat "$NOVA_UPDATE_RUN/last") == '{"phase":"done"'* ]]
 }
 
+@test "all of it is on the disk before it is called done" {
+  stub sync 'echo "$*, $(tail -n 1 "$NOVA_UPDATE_RUN/progress" | jq -r .phase)" >>"$COMPUTER/synced"'
+  update
+  [ "$(last .phase)" = "done" ]
+  grep -qx -- '-f / /var, \(install\|finish\)' "$COMPUTER/synced"
+  [ "$(grep -- '-f / /var' "$COMPUTER/synced" | tail -n 1)" = '-f / /var, apps' ]
+}
+
 @test "nothing to install" {
   pacman -Syu --noconfirm >/dev/null
   update

@@ -209,7 +209,7 @@ as_root() {
   local again=() from=5 needed=(--needed)
   mend
   has nova || remember
-  [[ $snapshot != snapper ]] || snapper -c root create -c number -d 'before Nova'
+  [[ $snapshot != snapper ]] || { snapper -c root create -c number -d 'before Nova' && settled; }
   if ((${#files[@]} == 0)); then
     doing="adding Nova's repository"
     repository
@@ -243,6 +243,7 @@ as_root() {
   else
     screen=''
   fi
+  settled
   trap - EXIT
   finished >&3
 }
@@ -257,6 +258,28 @@ alone() {
   [[ -z $(find /proc/[0-9]*/fd -lname "$lock" 2>/dev/null) ]] ||
     stop 'Something else is installing or updating right now.' 'Let it finish, and run this again.'
   rm -f "$lock"
+}
+
+# The boot menu, on the disk at once. Around each pacman run a service writes
+# it anew, with the snapshots in it, to the boot partition, a FAT: if the power
+# goes before that has reached the disk, the computer does not start again.
+boot_written() {
+  local folder
+  for folder in /boot /efi /boot/efi; do
+    [[ $(stat -f -c %T "$folder" 2>/dev/null) != msdos ]] || sync -f "$folder" || true
+  done
+}
+
+# And everything else, once that service is done, which goes on after pacman.
+# A plain sync would wait for every stick and network drive too.
+settled() {
+  local i
+  for ((i = 0; i < 60; i++)); do
+    pgrep -f '/limine-snapper-syn[c]' >/dev/null || break
+    sleep 1 || true
+  done
+  sync -f / /var || true
+  boot_written
 }
 
 # What the power going in the middle of an installation left: $again is to be
@@ -333,7 +356,7 @@ no_repository() {
 # One pacman run, as two: the download, which may be stopped, and then the
 # installation, which no Ctrl+C or closed window reaches.
 transaction() { # percent from, to, pacman's operation and targets
-  local from=$1 to=$2 size count start line now mid cache keyrings noted=0
+  local from=$1 to=$2 size count start line now mid cache keyrings noted=0 status=0
   shift 2
   mid=$((from + (to - from) * 2 / 3))
   cache=$(pacman-conf CacheDir | sed -n 1p)
@@ -351,6 +374,7 @@ transaction() { # percent from, to, pacman's operation and targets
     show "$from" "Fetching the packagers' new keys"
     mapfile -t keyrings < <(pacman -Qq archlinux-keyring cachyos-keyring)
     pacman -S --noconfirm --needed "${keyrings[@]}"
+    settled
     download "$@"
   fi
 
@@ -366,6 +390,7 @@ transaction() { # percent from, to, pacman's operation and targets
   while kill -0 "$job" 2>/dev/null; do
     now=$(since "$line" '(re)?(installing|upgrading|downgrading) ')
     ((now == noted)) || sync -d "$log" || true
+    boot_written
     noted=$now
     if ((now == 0)); then
       show "$mid" 'Checking the packages'
@@ -376,7 +401,9 @@ transaction() { # percent from, to, pacman's operation and targets
     fi
     sleep 0.3 || true
   done
-  wait "$job"
+  wait "$job" || status=$?
+  settled
+  ((status == 0)) || return "$status"
   job=''
   trap interrupted INT TERM HUP
 }

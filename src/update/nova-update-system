@@ -128,9 +128,31 @@ downloading() {
   say download $((3 + 42 * got / want)) "Downloading $(size "$got") of $(size "$want")"
 }
 
+# The boot menu, on the disk at once. Around each pacman run a service writes
+# it anew, with the snapshots in it, to the boot partition, a FAT: if the power
+# goes before that has reached the disk, the computer does not start again.
+boot_written() {
+  local folder
+  for folder in /boot /efi /boot/efi; do
+    [[ $(stat -f -c %T "$folder" 2>/dev/null) != msdos ]] || sync -f "$folder" || true
+  done
+}
+
+# And everything else, once that service is done, which goes on after pacman.
+# A plain sync would wait for every stick and network drive too.
+settled() {
+  local i
+  for ((i = 0; i < 60; i++)); do
+    pgrep -f '/limine-snapper-syn[c]' >/dev/null || break
+    sleep 1
+  done
+  sync -f / /var || true
+  boot_written
+}
+
 # A laptop closed or shut down half way through would be left with half an update.
 update_packages() {
-  local line part='' status=0 pid
+  local line part='' status=0 pid at=$SECONDS
   phase=check total=0 installed=0 after=false errors=() notes=()
   exec 4< <(exec 3>&- 2>&1 systemd-inhibit --what=shutdown:sleep:handle-lid-switch --mode=block \
     --who='nova update' --why='Installing updates' "$@" </dev/null)
@@ -138,6 +160,8 @@ update_packages() {
   while :; do
     status=0
     IFS= read -r -t 1 line <&4 || status=$?
+    ((SECONDS == at)) || boot_written
+    at=$SECONDS
     if ((status > 128)); then
       part+=$line
       [[ $phase != download ]] || downloading
@@ -149,7 +173,10 @@ update_packages() {
     ((status == 0)) || break
   done
   exec 4<&-
-  wait "$pid"
+  status=0
+  wait "$pid" || status=$?
+  settled
+  return "$status"
 }
 
 # ---- Flatpak
@@ -193,6 +220,7 @@ flatpak_apps() {
 
 finish() { # done|failed text [detail]
   local back=''
+  settled
   if $changed && { [[ $1 == failed ]] || ((${#broken[@]})); } && [[ -n $snapshot ]]; then
     if command -v limine-snapper-sync >/dev/null; then
       back="To go back, restart, open Snapshots in the boot menu and choose number $snapshot."
@@ -284,6 +312,7 @@ if ((status)) && ! $changed; then
       say check 3 "Fetching the packagers' new keys"
       mapfile -t keyrings < <(pacman -Qq archlinux-keyring cachyos-keyring nova-keyring 2>/dev/null)
       pacman -Sy --noconfirm --color never "${keyrings[@]}" </dev/null 2>&1 3>&-
+      settled
       upgrade
       ;;
   esac

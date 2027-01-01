@@ -188,6 +188,22 @@ transaction_alone() { # command in front...
   [ ! -e "$SCRATCH/keys" ]
 }
 
+@test "the boot menu is on the disk while packages go on, and all of it before it is done" {
+  stub stat 'if [[ $* == "-f -c %T /boot" ]]; then echo msdos; elif [[ $1 == -f ]]; then echo btrfs; else exec /usr/bin/stat "$@"; fi'
+  stub sync 'echo "sync $*" >>"$CALLS"'
+  # The snapshots' service is at it still as pacman ends.
+  stub pgrep 'if [[ -e $SCRATCH/menu ]]; then echo "the menu is written" >>"$CALLS"; exit 1; fi; : >"$SCRATCH/menu"'
+  stub pacman 'case "$*" in
+      *--print*) echo 1000000 ;;
+      *--downloadonly*) ;;
+      *) echo "installing nova..."; sleep 1; echo "pacman is done" >>"$CALLS" ;;
+    esac'
+  transaction_alone env
+  [ "$(tail -n 1 "$SCRATCH/log")" = well ]
+  sed '/pacman is done/,$d' "$CALLS" | grep -qx 'sync -f /boot'
+  [ "$(sed '1,/the menu is written/d' "$CALLS")" = $'sync -f / /var\nsync -f /boot' ]
+}
+
 @test "into a file, each step is a line, once" {
   live='' at=''
   run eval 'progress 1 "Downloading, 1 of 9 MB"; progress 2 "Downloading, 2 of 9 MB"; progress 50 Finishing'

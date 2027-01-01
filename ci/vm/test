@@ -283,6 +283,9 @@ def removed(vm):
     vm.run(f"loginctl terminate-user {USER}")
     vm.wait("systemctl is-active getty@tty1", 20, "a login as the session ends")
     vm.shot("a login without Nova")
+    vm.pull_the_plug()
+    vm.boot()
+    vm.check("the computer starts after the power went once more", "" if vm.ok("systemctl is-active multi-user.target") or vm.ok("sleep 20; systemctl is-active multi-user.target") else "it does not get there")
 
 
 def pictures(vm):
