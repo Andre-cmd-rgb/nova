@@ -411,6 +411,18 @@ window_rule {match={class=org\.quickshell,title=Welcome to Nova},pin=true}' ]
   fails grep -q 'tile=true' <<<"$rules"
 }
 
+@test "a browser's sharing bar goes out of sight, and no page with a title like it" {
+  title=$(rules | sed -n 's/^window_rule {match={title=\(.*\)},workspace=special silent}$/\1/p')
+  [ -n "$title" ]
+  for bar in 'meet.google.com is sharing your screen.' 'meet.google.com is sharing your screen with audio.' \
+    'Chromium is sharing a window.' 'meet.google.com is sharing a Chrome tab.'; do
+    grep -qxE -- "$title" <<<"$bar" || { echo "$bar"; false; }
+  done
+  for page in 'Why is sharing hard? - Google Chrome' 'Who is sharing a window into your year — Mozilla Firefox'; do
+    fails grep -qxE -- "$title" <<<"$page"
+  done
+}
+
 @test "a game is one to variable refresh whatever it runs through, and keeps the screen on" {
   rules=$(rules)
   by_name=$(grep -F 'content=game,match={class=' <<<"$rules")

@@ -87,8 +87,9 @@ pip({ title = "(Picture.?in.?[Pp]icture)" }, "(monitor_h*0.04)")
 pip({ class = "((google-)?[cC]hrom(e|ium)|[bB]rave-browser|[mM]icrosoft-edge|[vV]ivaldi-stable|helium)", title = "Meet - .+" },
   "(monitor_h-window_h-40)")
 
--- The "… is sharing your screen" bar a browser opens goes out of sight.
-nova.window({ title = ".*is sharing.*" }, { workspace = "special silent" })
+-- The "… is sharing your screen" bar a browser opens goes out of sight: that
+-- alone, never a page whose title says something like it.
+nova.window({ title = ".+ is sharing (your screen|a window|a( .+)? tab)( with audio)?\\.?" }, { workspace = "special silent" })
 
 nova.window("steam", { float = true })
 nova.window({ class = "steam", title = "Steam" }, { center = true, size = { 1100, 700 } })
