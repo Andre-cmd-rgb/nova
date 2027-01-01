@@ -1,14 +1,8 @@
-# Nova's defaults, for the files nobody has picked an app for. Read after
-# ~/.config/mimeapps.list (which Settings → Default Apps and xdg-mime write),
-# so anything set there wins, and an app that is not installed is passed over.
-# Listed type by type, not as image/*: Chrome claims PNG, JPEG, GIF and WebP
-# too, and would otherwise open every photo. Text in Text Editor
-# (gnome-text-editor, which Nova depends on), and in VS Code without it: the
-# code and settings files people open to read are kinds of text/plain
-# (Markdown, JSON, Python...), and open as it does. They are not listed one by
-# one: a type listed here would come before the text/plain an account chose
-# in its own list. Shell scripts are listed, as the MIME database makes them a
-# kind of program, not of text.
+# The app a file opens in, in Nova alone, where you picked none: what you
+# choose (in Files, in Settings) is in ~/.config/mimeapps.list and wins, and
+# an app that is not installed is passed over. Type by type, as browsers claim
+# pictures too; and no kind of text but text/plain and shell scripts, which
+# count as programs: one named here would win over the text editor you chose.
 [Default Applications]
 text/plain=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
 application/x-shellscript=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;

@@ -1,16 +1,10 @@
 [Unit]
 Description=Update Flathub's apps by themselves, once a day
-# A person's session only: never in a system account's user manager, the
-# greeter's (tests/unit/session/system-account.bats).
-ConditionUser=!@system
 PartOf=nova-session.target
-After=graphical-session.target
 
 [Timer]
-# A while after login, then every few hours, at a time of its own each
-# time: a run that updated waits a day (nova-apps-autoupdate), and one that
-# could not (offline, a metered connection, Nova's update running) is tried
-# again on the next.
+# A run that updated waits a day by itself; one that could not (offline, on
+# battery, a metered connection) is tried again on the next.
 OnActiveSec=20min
 OnUnitActiveSec=3h
 RandomizedDelaySec=30min

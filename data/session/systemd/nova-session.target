@@ -1,7 +1,9 @@
 [Unit]
 Description=Nova session
 Documentation=https://github.com/Andre-cmd-rgb/nova
-# Every unit of Nova's hangs from this target and from nothing else, so that
-# a KDE, GNOME or stock Hyprland session on the same computer starts none.
+# Every unit of Nova's hangs from this target alone, so that another desktop
+# starts none. nova-session-ready starts it once the session's environment is
+# there; it ends with graphical-session.target, which uwsm stops at logout and
+# when Hyprland is gone.
 BindsTo=graphical-session.target
 After=graphical-session-pre.target

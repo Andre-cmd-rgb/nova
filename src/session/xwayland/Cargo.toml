@@ -2,18 +2,14 @@
 name = "nova-xwayland"
 version = "1.0.0"
 edition = "2021"
-description = "Nova's Xwayland starter: the X server comes with the first X11 app, its settings in place before the app is let in"
+description = "Xwayland, as the system has it"
 license = "MIT"
 rust-version = "1.89"
-
-# No crates, as everywhere in Nova, and no library of the system's but libc:
-# it waits in every session, and is replaced by Xwayland itself when one starts.
 
 [[bin]]
 name = "nova-xwayland"
 path = "src/main.rs"
 
-# The tests only, never the program: they write the files they run as
-# the workspace's other tests do (nova_sd::testing::runnable).
+# Unused: Cargo.lock names it, until the workspace drops this crate.
 [dev-dependencies]
 nova-sd = { path = "../../sd" }

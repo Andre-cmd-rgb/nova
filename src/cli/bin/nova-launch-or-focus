@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # nova:summary=Launch an app or focus an existing window matching a pattern
-# nova:args=<window-pattern> <launch-command>
+# nova:args=<window-pattern> [launch-command]
 
 set -euo pipefail
 
@@ -18,11 +18,8 @@ command=${2:-"nova-launch -- $pattern"}
 address=$(hyprctl clients -j | jq -r --arg word "$pattern" '
   first(.[] | select(any(.class, .title; test("\\b" + $word + "\\b"; "i")))) | .address
 ')
-
 if [[ -n $address ]]; then
-  hyprctl dispatch "hl.dsp.focus({ window = \"address:$address\" })" >/dev/null 2>&1 ||
-    hyprctl dispatch focuswindow "address:$address"
-  exit
+  exec hyprctl dispatch "hl.dsp.focus({ window = \"address:$address\" })" >/dev/null
 fi
 
 # The launch command is a command line, and runs as one.

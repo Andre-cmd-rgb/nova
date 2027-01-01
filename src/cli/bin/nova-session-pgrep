@@ -4,35 +4,16 @@
 # nova:args=[--signal SIG] pgrep-options... pattern
 # nova:hidden=true
 
-# Nova reaches running apps by name: the theme recolours the terminals and
-# signals btop, the shell ends the clipboard watchers a shell before it left,
-# a key stops the recording. A name is not a session, though: a second session
-# of the same user (the shell's tests, the screenshots tool, a nested Hyprland
-# with a home and a runtime folder of its own) found the first one's apps by
-# it, and a test recoloured the user's terminals. So Nova goes through this:
-# the processes pgrep finds for this user, kept when their environment has
-# this HOME and this XDG_RUNTIME_DIR. (pgrep's own --env matches only one
-# variable.)
-#
-# Nor is a name an app: a process in a Flatpak's sandbox has this HOME and
-# this XDG_RUNTIME_DIR too, and names itself as it likes. One called slurp
-# stopped a screenshot, one called gpu-screen-recorder was a recording to
-# stop, one called nova-update held off the apps' updates. So a process in a
-# Flatpak's scope (app-flatpak-<id>-<n>.scope, which Flatpak names and
-# nothing in the sandbox can change) is none of the session's. The rest of
-# the session is not one slice: nova-launch's apps are in app.slice,
-# Hyprland, Xwayland and the shell in session.slice.
-#
-# NOVA_SESSION_PROC points it at a fixture /proc for the session's processes
-# (tests/unit/cli/session-pgrep.bats). It is a seam of its own, not NOVA_PROC:
-# tools/screenshots gives its whole session NOVA_PROC, a made-up computer's
-# /proc with no processes in it, and the processes pgrep found there were
-# looked for in that, and none was the session's.
+# A name is not a session: a second session of the same user (a nested
+# Hyprland, a test's) has apps of the same names. So these are the processes
+# pgrep finds whose environment has this HOME and this XDG_RUNTIME_DIR, and
+# none in a Flatpak's sandbox, which names itself as it likes; the scope
+# Flatpak put it in tells.
 #
 # Prints their process IDs, as pgrep does; with --signal, sends them the
 # signal instead, as pkill does. Exits 1 when there are none, as both do.
-# No errexit: a process that ends while its environment is read is one
-# fewer, not the end of the search; and pgrep's 1 for none is the answer.
+
+# No errexit: a process may end while its environment is read.
 set -uo pipefail
 
 signal=''
@@ -43,7 +24,7 @@ if [[ ${1:-} == --signal ]]; then
 fi
 (($# > 0)) || { echo "Usage: nova-session-pgrep [--signal SIG] pgrep-options... pattern" >&2; exit 2; }
 
-# As root, no test seam: the /proc it reads is the computer's.
+# For the tests; never root's.
 ((EUID != 0)) || unset NOVA_SESSION_PROC
 proc=${NOVA_SESSION_PROC:-/proc}
 

@@ -1,70 +1,25 @@
 #!/bin/bash
 
 # nova:summary=Open the default browser
-# nova:args=[url]
+# nova:args=[--private | url]
 
 set -euo pipefail
 
-# Pressed from a key or the menu, where nobody reads stderr. Every install
-# has a browser (Firefox, from the stick too), so this is one removed: the
-# App Center's browsers, Firefox and Chrome, are a click away.
-default_browser=$(nova-cmd-default-browser) || {
-  echo "nova-launch-browser: no default browser is set" >&2
+# Pressed from a key or the menu, where nobody reads stderr.
+browser=$(nova-cmd-default-browser) || {
+  echo "nova-launch-browser: no browser is installed" >&2
   nova-notification-send -u normal -g 󰖟 -- "No web browser is installed" "Click to choose one in the App Center." \
     --exec nova-shell shell summon nova.store '{"search":"browser"}' || true
   exit 1
 }
-# The command its entry runs, with no page, as nova-launch reads the entry
-# (as GLib does: the last Exec, words split as g_shell_parse_argv splits
-# them, its field codes gone): the pages and the flag go after. Read here
-# another way, a Flatpak's entry ran its first Exec, the one Flatpak's
-# export leaves as the app wrote it, on the host. It is the entry's own
-# command, its first word the browser's program, which the handoff, the
-# private window's flag and the window found after go by: nothing of
-# Nova's before it (nova-power prefer for PrefersNonDefaultGPU, which a
-# browser started here goes without), and no Path (it starts in this
-# folder; nova-launch refuses one whose program is relative to its Path).
-mapfile -d '' -t browser < <(nova-launch --words "$default_browser")
-if ((${#browser[@]} == 0)); then
-  echo "nova-launch-browser: cannot find the command for $default_browser" >&2
-  exit 1
-fi
-browser_exec=${browser[0]}
 
-# Firefox and its forks open a private window with --private-window, Edge with
-# --inprivate, the rest of Chromium's family with --incognito. The names tell
-# which, the entry's and its command's (a Flatpak's command is flatpak):
-# asking the browser itself for its --help starts it every time, and Chrome
-# crashes on it.
-case "${default_browser%.desktop} ${browser_exec##*/}" in
-  *firefox* | *librewolf* | *zen* | *waterfox* | *floorp* | *mullvad* | *tor-browser* | *icecat*)
-    private_flag="--private-window" ;;
-  *edge*) private_flag="--inprivate" ;;
-  *) private_flag="--incognito" ;;
+case ${1:-} in
+  "") exec setsid nova-launch -- "$browser" ;;
+  # Every browser's entry has this action, each with the flag it takes.
+  --private) exec setsid nova-launch -- "$browser:new-private-window" ;;
 esac
 
-# --private only where it is a whole argument: a URL may have it inside. The
-# first other argument is what is opened.
-words=() opened=""
-for word; do
-  if [[ $word == --private ]]; then
-    words+=("$private_flag")
-  else
-    words+=("$word")
-    opened=${opened:-$word}
-  fi
-done
-
-# Handed to the browser running, or else started in a unit of its own, so
-# that it outlives whatever started it.
-nova-cmd-browser-handoff "${browser[@]}" "${words[@]}" ||
-  systemd-run --user --quiet --collect --unit="nova-browser-$(date +%s%N)" \
-    --property=StandardOutput=null --property=StandardError=null \
-    nova-launch -- "${browser[@]}" "${words[@]}"
-
-# Something opened is looked at: the browser's window comes to the front,
-# found by its class, which is its command's name without -stable.
-class=${browser_exec##*/}
-if [[ -n $opened && -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
-  nova-hyprland-focus-app "^${class%-stable}.*$" || true
-fi
+setsid nova-launch -- "$browser" "$@" &
+# A browser already open takes the page, but not the focus: its window has
+# the entry's name for its class.
+nova-hyprland-focus-app "^${browser%.desktop}$" || true

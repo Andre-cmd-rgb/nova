@@ -1,7 +1,15 @@
 #!/bin/bash
 
-# nova:summary=Open a Files window
+# nova:summary=Open a new window of the file manager, in your home or a folder
+# nova:args=[folder]
 
 set -euo pipefail
 
-exec setsid nova-launch -- nautilus --new-window
+folder=${1:-$HOME}
+# The app folders open in: Files, unless you chose another.
+IFS= read -r app < <(LC_ALL=C gio mime inode/directory 2>/dev/null) || app=''
+app=${app##*: }
+case $app in
+  org.gnome.Nautilus.desktop | *[!A-Za-z0-9._+-]* | '') exec setsid nova-launch -- nautilus --new-window "$folder" ;;
+  *) exec setsid nova-launch -- "$app" "$folder" ;;
+esac

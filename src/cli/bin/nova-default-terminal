@@ -1,21 +1,21 @@
 #!/bin/bash
 
-# nova:summary=Set the default terminal used by xdg-terminal-exec
-# nova:args=[--installed | foot|alacritty|ghostty|kitty]
+# nova:summary=Say or set the default terminal, which xdg-terminal-exec runs
+# nova:args=[--installed | foot|alacritty|ghostty|kitty|konsole|wezterm]
 
 set -euo pipefail
 
-# The terminals to choose from: the name given here, which is its command
-# too, the desktop entry, and the name the notification shows. Settings
-# offers the installed ones (--installed), in this order.
+# The name given here, its command too, the desktop entry and the name shown.
 terminals=(
   "foot foot.desktop Foot"
   "alacritty Alacritty.desktop Alacritty"
   "ghostty com.mitchellh.ghostty.desktop Ghostty"
   "kitty kitty.desktop Kitty"
+  "konsole org.kde.konsole.desktop Konsole"
+  "wezterm org.wezfurlong.wezterm.desktop WezTerm"
 )
 
-# --installed: the names given here of those installed, a line each.
+# The installed ones, by name, for Settings to offer.
 if [[ ${1:-} == --installed ]]; then
   for terminal in "${terminals[@]}"; do
     read -r short _ <<<"$terminal"
@@ -24,17 +24,14 @@ if [[ ${1:-} == --installed ]]; then
   exit 0
 fi
 
-# Without one, the terminal xdg-terminal-exec runs, by the name given here, or
-# its desktop entry (without an action after a colon) for one not among them.
+# Without one: the default, by its name here or else its desktop entry, less
+# the action after a colon.
 if (($# == 0)); then
   current=$(xdg-terminal-exec --print-id 2>/dev/null || true)
   current=${current%%:*}
   for terminal in "${terminals[@]}"; do
     read -r short entry _ <<<"$terminal"
-    if [[ $entry == "$current" ]]; then
-      echo "$short"
-      exit 0
-    fi
+    [[ $entry != "$current" ]] || current=$short
   done
   echo "$current"
   exit 0
@@ -45,15 +42,11 @@ for terminal in "${terminals[@]}"; do
   [[ $short != "$1" ]] || break
 done
 if [[ $short != "$1" ]]; then
-  echo "Usage: nova-default-terminal [--installed | foot|alacritty|ghostty|kitty]" >&2
+  echo "Usage: nova-default-terminal [--installed | foot|alacritty|ghostty|kitty|konsole|wezterm]" >&2
   exit 2
 fi
 
-# xdg-terminal-exec takes the first terminal in its list that is installed.
-mkdir -p ~/.config
-cat >~/.config/xdg-terminals.list <<EOF
-# Terminal emulator preference order for xdg-terminal-exec
-# The first found and valid terminal will be used
-$entry
-EOF
+# The list xdg-terminal-exec reads in Nova alone, before yours for every
+# desktop (~/.config/xdg-terminals.list).
+nova-home put "${XDG_CONFIG_HOME:-$HOME/.config}/nova-xdg-terminals.list" <<<"$entry"
 nova-notification-send -g  -- "$name is now the default terminal" ""

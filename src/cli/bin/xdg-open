@@ -4,56 +4,24 @@
 # nova:args=<file | URL>
 # nova:hidden=true
 
-# xdg-utils' xdg-open, in Nova's session, takes its generic way (env.lua's
-# DE), which reads the default app of a file's exact type alone: a JSON, CSV,
-# C or Rust file, a shell script or a Makefile, which the MIME database makes
-# a kind of text/plain or of a program and no more, opened in nothing, and
-# Chrome's "open" of a download went back to a browser. So a file, by its
-# path or a file:// link, opens through GIO (gio open), as in Files and
-# every GTK app: GIO takes the type's parents too. A file that is not there,
-# or cannot be read, is left to xdg-utils, which says so (2, 5). Where GIO
-# opens nothing, this ends with 4, xdg-utils' "the action failed", and no
-# browser is tried.
-#
-# Every other link (https:, mailto:, steam:...) goes to xdg-utils' generic
-# way, as before: GIO reads a web page's type through GVfs, text/html, a kind
-# of text/plain, and opened the page's source in Text Editor where no browser
-# was installed yet. Nothing here sets DE, so the apps opened keep the
-# session's. Nova's commands come first on the session's PATH (env.lua), so
-# this is the xdg-open its apps run. Tests live in tests/unit/session/mime.bats.
+# First on a Nova session's PATH. A desktop xdg-utils does not know gets its
+# generic way, which looks up a file's exact type alone: a JSON or C file, a
+# kind of text, opened in nothing. GLib knows the kinds. Links stay with
+# xdg-utils: GLib takes a web page for a file to read.
 
 set -euo pipefail
 
-XDG_OPEN=${NOVA_XDG_OPEN:-/usr/bin/xdg-open}
+real=${NOVA_XDG_OPEN:-/usr/bin/xdg-open}
+(($# == 1)) || exec "$real" "$@"
 
-# The file an argument names, read as xdg-utils and GIO read it: a file://
-# link on this computer, with no query or fragment, by its path, its %XX
-# undone; an argument with no scheme as the path it is; nothing for any
-# other link, even where a file has its name (foo:bar, mailto:x). A file://
-# link whose % is not followed by two hex digits, or stands for a null
-# byte, is refused (2).
-file=''
-file_of() { # argument
-  local path
-  if [[ $1 == file://* ]]; then
-    [[ $1 != *[?#]* ]] || return 0
-    path=${1#file://localhost}
-    path=${path#file://"${HOSTNAME:-$(uname -n)}"}
-    path=${path#file://}
-    [[ $path == /* ]] || return 0
-    if [[ ${path//%[[:xdigit:]][[:xdigit:]]/} == *%* || $path == *%00* ]]; then
-      echo "xdg-open: '$1' is not a valid file link: a % must be followed by two hex digits, not 00" >&2
-      return 2
-    fi
-    path=${path//\\/\\\\}
-    printf -v file '%b' "${path//%/\\x}"
-  elif [[ ! $1 =~ ^[A-Za-z][A-Za-z0-9+.-]*: ]]; then
-    file=$1
-  fi
-}
-
-if (($# == 1)) && [[ $1 != -* ]]; then file_of "$1" || exit 2; fi
-if [[ -z $file || ! -e $file || ! -r $file ]]; then exec "$XDG_OPEN" "$@"; fi
-# A path GIO cannot take for a link, whatever its name.
-[[ $file == /* ]] || file=./$file
-gio open -- "$file" || exit 4
+file=$1
+case $file in
+  '' | -* | file://*[?#]*) exec "$real" "$1" ;;
+  /* | file:///* | file://localhost/*) ;;
+  # A link, whatever file has its name.
+  *:*) exec "$real" "$1" ;;
+  *) file=./$file ;;
+esac
+[[ $file == file://* || -r $file ]] || exec "$real" "$1"
+# 4 is xdg-open's "the action failed", and no browser is tried.
+gio open "$file" || exit 4

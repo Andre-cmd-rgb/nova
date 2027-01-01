@@ -4,31 +4,15 @@
 # nova:args=<NAME> [home] | --publish <file> <folder> <name>
 # nova:hidden=true
 
-# nova-user-dir <NAME> [<home>]: the folder XDG_<NAME>_DIR names in
-# user-dirs.dirs (in ${XDG_CONFIG_HOME:-<home>/.config}, <home> being $HOME
-# unless one is given), else the folder of its usual name in the home:
-# PICTURES is ~/Pictures. The file is read as text, never run, as a shell
-# that sourced it would run it: a value is "$HOME/<path>", "$HOME" or a
-# whole path, as xdg-user-dirs-update writes it, the rest of it the very
-# characters written (a $(…) in a path is part of a folder's name, not a
-# command), and anything else (a value that starts with $(…) or `, a word
-# with no /) counts as none. An app that may write ~/.config (a Flatpak
-# given xdg-config) could otherwise run a command in every script that
-# sourced it.
+# nova-user-dir <NAME> [<home>]: the folder user-dirs.dirs names for it, else
+# the one of its usual name in the home: PICTURES is ~/Pictures. The file is
+# read as text, never run: an app that may write ~/.config could otherwise
+# run a command in every script that sourced it.
 #
-# nova-user-dir --publish <file> <folder> <name>: <file>, made in a folder
-# of the caller's own, moved into <folder> as <name>, or as <name> with -2,
-# -3 … -100 before its extension when that is taken, then with a random
-# number there; prints where it went, or fails and leaves <file>. Only a
-# taken name moves it on to the next: any other failure (no space left, no
-# right to write) fails at once, rather than copy a recording of gigabytes
-# a hundred times, and takes away what it wrote of a copy. It never goes
-# over what is there, a file, a folder or a link an app that may write the
-# folder put there: a rename that replaces nothing (mv -n -T --no-copy), or
-# on another file system a copy into a file it makes anew (copy_to), and
-# what it went to is not to be opened by its name again: such an app may
-# change it from then on. <file> is the caller's to keep from changing
-# meanwhile: after a copy it is removed by its name.
+# nova-user-dir --publish <file> <folder> <name>: moves <file> into <folder>
+# as <name>, or with -2, -3 … before its extension when that is taken, and
+# prints where it went. Never over anything there, a link an app put there
+# included, and it fails at once, <file> left, at anything but a taken name.
 
 set -euo pipefail
 
@@ -37,14 +21,9 @@ usage() {
   exit 2
 }
 
-# <file> copied to <to>, into a file made there for it and nothing else:
-# with noclobber, bash opens a name only when nothing is there, a file or a
-# link (O_EXCL). What a failed copy leaves is then its own to take away, and
-# never a file a second publish of the same name made meanwhile, as it could
-# be when mv made the copy (recheck187). A link to something that is no file
-# (a device), put there since the look, is not written to. The copy is made
-# 0600, then gets <file>'s mode and times, as mv gives them, where the file
-# system keeps them. 0 copied, 1 failed (why on stderr), 2 the name taken.
+# <file> copied to <to>, opened only when nothing is there, a file or a link
+# (noclobber's O_EXCL), so that what a failed copy leaves is this copy's own
+# to take away. 0 copied, 1 failed (why on stderr), 2 the name taken.
 copy_to() ( # file to
   set -C
   umask 077
@@ -68,8 +47,7 @@ publish() { # file folder name
   # A tarball's extension is both: report-2.tar.gz.
   if [[ $stem == ?*.tar ]]; then stem=${stem%.tar} extension=.tar$extension; fi
   for ((n = 1; n <= 103; n++)); do
-    # The name, then -2 to -100, then three no app can foresee: one that put
-    # a hundred files at the names before does not keep it out.
+    # The name, then -2 to -100, then three no app can foresee and take.
     if ((n == 1)); then
       to=$folder/$name
     elif ((n <= 100)); then
@@ -78,8 +56,7 @@ publish() { # file folder name
       to=$folder/$stem-$(printf '%08x' "$SRANDOM")$extension
     fi
     [[ -e $to || -L $to ]] && continue
-    # A rename, on the same file system. mv -n says nothing when the name
-    # was taken meanwhile, and exits 0.
+    # mv -n says nothing when the name was taken meanwhile, and exits 0.
     if mv -n -T --no-copy -- "$file" "$to" 2>/dev/null; then
       if [[ ! -e $file && ! -L $file ]]; then
         echo "$to"
@@ -101,10 +78,8 @@ publish() { # file folder name
         continue
         ;;
     esac
-    # Anything else is no taken name: the name was free a moment ago.
     break
   done
-  # Why, as the system says it: "No space left on device".
   error=${error##*$'\n'}
   echo "nova-user-dir: could not put ${file##*/} into $folder${error:+: ${error##*: }}" >&2
   return 1

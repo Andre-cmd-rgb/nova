@@ -1,13 +1,4 @@
-# Text Editor, its text too, light or dark as Nova's theme is: it follows
-# color-scheme, which nova-theme-apply sets, and libadwaita through the
-# settings portal. Its own default, held here so that it stays so.
-[org.gnome.TextEditor]
-style-variant='follow'
-
-# LocalSearch, the index Files searches, indexes while the laptop is plugged
-# in: a file added or changed on battery is indexed once it is plugged in
-# again. A new account's first index still runs on battery
-# (index-on-battery-first-time), and it indexes the whole home folder as
-# before, so Files' search finds what it found.
-[org.freedesktop.Tracker3.Miner.Files]
+# In a Nova session LocalSearch, the index Files searches, waits for the
+# charger to index what is new.
+[org.freedesktop.Tracker3.Miner.Files:Nova]
 index-on-battery=false

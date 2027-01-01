@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# nova:summary=Open Files in the focused terminal's directory
+# nova:summary=Open the file manager in the focused terminal's folder
 
 set -euo pipefail
 
-exec setsid nova-launch -- nautilus --new-window "$(nova-cmd-terminal-cwd)"
+exec nova-launch-nautilus "$(nova-cmd-terminal-cwd)"

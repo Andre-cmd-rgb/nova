@@ -692,13 +692,13 @@ fn a_relative_program_and_file_work_with_a_path_in_the_entry() {
 }
 
 #[test]
-fn an_entry_that_asks_for_the_discrete_gpu_starts_through_nova_power_prefer() {
+fn an_entry_that_asks_for_the_discrete_gpu_starts_on_it_where_there_is_a_switch() {
     let Some(private) = PrivateBus::start() else {
         return;
     };
     let _fake = systemd(&private.address, Answer::Done);
     let world = World::new();
-    world.app("nova-power");
+    world.app("switcherooctl");
     world.app("game");
     for (file, key) in [
         ("game.desktop", "PrefersNonDefaultGPU"),
@@ -720,11 +720,11 @@ fn an_entry_that_asks_for_the_discrete_gpu_starts_through_nova_power_prefer() {
     let run = world.launch(&private.address, &["--", "plain.desktop"]);
     assert!(run.status.success(), "{}", text(&run.stderr));
     let calls: Vec<String> = world
-        .out("nova-power")
+        .out("switcherooctl")
         .into_iter()
         .filter(|l| l.starts_with("arg:"))
         .collect();
-    let once = ["arg:prefer", "arg:game", "arg:--level", "arg:3"];
+    let once = ["arg:launch", "arg:game", "arg:--level", "arg:3"];
     assert_eq!(calls, [once, once].concat());
     // The plain one ran the game itself.
     assert_eq!(
@@ -845,100 +845,23 @@ fn an_exec_is_split_as_glib_splits_it_single_quotes_and_all() {
     );
 }
 
-/// --words: the entry's own command, read as a launch reads it, for a
-/// caller that adds arguments of its own (nova-launch-browser). It starts
-/// nothing, and needs no bus.
+/// What env-nova has of the account's language, as lines of sh.
 #[test]
-fn words_are_the_entry_s_own_command_and_start_nothing() {
+fn the_account_s_locale_is_printed_for_the_session() {
     let world = World::new();
-    world.app("sandboxed");
-    world.app("host");
-    // As Flatpak exports a browser with two Exec lines, the second its own,
-    // and a program in single quotes.
-    world.entry(
-        "org.example.Browser.desktop",
-        "[Desktop Entry]\nName=Browser\nExec=host %u\nExec=sandboxed run --command='x --talk-name=org.freedesktop.Flatpak' org.example.Browser @@u %u @@ 100%%\nActions=new;\n[Desktop Action new]\nExec=sandboxed --new\n",
-    );
-    let run = world.launch(
-        "unix:path=/nonexistent",
-        &["--words", "org.example.Browser.desktop"],
-    );
-    assert!(run.status.success(), "{}", text(&run.stderr));
-    assert_eq!(
-        text(&run.stdout),
-        "sandboxed\0run\0--command=x --talk-name=org.freedesktop.Flatpak\0org.example.Browser\0@@u\0@@\x00100%\0"
-    );
-    let run = world.launch(
-        "unix:path=/nonexistent",
-        &["--words", "org.example.Browser.desktop:new"],
-    );
-    assert_eq!(text(&run.stdout), "sandboxed\0--new\0");
-    thread::sleep(Duration::from_millis(100));
-    assert!(!world.dir.join("sandboxed.out").exists());
-    assert!(!world.dir.join("host.out").exists());
-    // The entry's own command: not what Nova puts before it for the discrete
-    // GPU or a terminal, which the caller would take for the app's program.
-    world.script("nova-power", "exit 0");
-    world.entry(
-        "org.example.Gpu.desktop",
-        "[Desktop Entry]\nName=Gpu\nExec=sandboxed --gpu\nPrefersNonDefaultGPU=true\nTerminal=true\n",
-    );
-    let run = world.launch(
-        "unix:path=/nonexistent",
-        &["--words", "org.example.Gpu.desktop"],
-    );
-    assert!(run.status.success(), "{}", text(&run.stderr));
-    assert_eq!(text(&run.stdout), "sandboxed\0--gpu\0");
-    // Its Path is not given: a program in the PATH runs from anywhere, one
-    // relative to the Path does not, and is refused.
-    fs::create_dir_all(world.dir.join("opt")).unwrap();
-    runnable(&world.dir.join("opt/run"), "#!/bin/sh\n");
-    world.entry(
-        "org.example.Here.desktop",
-        &format!(
-            "[Desktop Entry]\nName=Here\nExec=sandboxed\nPath={}\n",
-            world.dir.join("opt").display()
-        ),
-    );
-    world.entry(
-        "org.example.There.desktop",
-        &format!(
-            "[Desktop Entry]\nName=There\nExec=./run\nPath={}\n",
-            world.dir.join("opt").display()
-        ),
-    );
-    let run = world.launch(
-        "unix:path=/nonexistent",
-        &["--words", "org.example.Here.desktop"],
-    );
-    assert_eq!(text(&run.stdout), "sandboxed\0");
-    let run = world.launch(
-        "unix:path=/nonexistent",
-        &["--words", "org.example.There.desktop"],
-    );
-    assert!(!run.status.success());
-    assert!(run.stdout.is_empty());
-    assert!(
-        text(&run.stderr).contains("from its Path"),
-        "{}",
-        text(&run.stderr)
-    );
-    // No entry, no such entry, a path, or more words: none.
-    for args in [
-        &["--words"][..],
-        &["--words", "org.example.None.desktop"],
-        &["--words", "/tmp/x.desktop"],
-        &["--words", "sandboxed"],
-        &[
-            "--words",
-            "org.example.Browser.desktop",
-            "https://example.org",
-        ],
-    ] {
-        let run = world.launch("unix:path=/nonexistent", args);
-        assert!(!run.status.success(), "{args:?}");
-        assert!(run.stdout.is_empty(), "{args:?}");
-    }
+    let run = world.launch("unix:path=/nonexistent", &["--locale"]);
+    assert!(run.status.success());
+    assert_eq!(text(&run.stdout), "");
+    fs::create_dir_all(world.dir.join("config")).unwrap();
+    fs::write(
+        world.dir.join("config/locale.conf"),
+        "LANG=C.UTF-8\nLC_TIME=xx_XX.UTF-8\nLANGUAGE=it\n",
+    )
+    .unwrap();
+    let run = world.launch("unix:path=/nonexistent", &["--locale"]);
+    let said = text(&run.stdout);
+    assert!(said.starts_with("export LANG=C.UTF-8\nexport LANGUAGE=it\nunset LC_CTYPE\n"));
+    assert!(said.contains("unset LC_TIME\n"), "{said}");
 }
 
 #[test]

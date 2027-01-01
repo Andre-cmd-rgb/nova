@@ -1,23 +1,16 @@
 [Unit]
 Description=Update Flathub's apps, as the App Center's setting says
-# A person's session only: never in a system account's user manager, the
-# greeter's (tests/unit/session/system-account.bats).
-ConditionUser=!@system
-# Run by nova-apps-autoupdate.timer; off in the App Center's Updates, or with
-# nova apps autoupdate off, it does nothing.
-After=graphical-session.target
-# Not on battery: systemd skips the run, and the timer's next one tries
-# again (a laptop on its charger, or plugged in once more).
+# Run by nova-apps-autoupdate.timer; off in the App Center, it does nothing.
+PartOf=nova-session.target
 ConditionACPower=true
 
 [Service]
 Type=oneshot
 Environment=PATH=/usr/lib/nova/bin:/usr/local/bin:/usr/bin
 ExecStart=/usr/lib/nova/bin/nova-apps-autoupdate --run
-# Flathub's downloads take as long as the network does: two hours at most.
+# Downloads take as long as the network does.
 TimeoutStartSec=2h
-# Behind the apps: a nice level counts only against the tasks of its own
-# CPU group, and in app.slice each app's may be one (docs/performance.md).
+# Behind the apps: in app.slice a nice level counts only within one app.
 Slice=background.slice
 Nice=19
 IOSchedulingClass=idle

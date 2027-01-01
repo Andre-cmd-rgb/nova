@@ -1,19 +1,12 @@
-//! The account's language and formats for the app being started: its
-//! `locale.conf` (`$XDG_CONFIG_HOME/locale.conf`, which Settings → Language
-//! & Region and `nova locale` write), read as each app starts. The session
-//! takes the file at login (`/usr/share/uwsm/env.d/10-nova`), and so do the
-//! apps it starts then; an app opened after a change has the change, without
-//! a new login. The file is the account's whole locale: a variable it names
-//! is the app's, one it does not name is not, as 10-nova reads it. A locale
-//! glibc has not made would leave the app in C, with a warning: such a
-//! variable is none, so LANG's counts for it, and LANG is C.UTF-8. Without a
-//! file, the app keeps the session's locale.
+//! The account's language and formats, its `locale.conf`
+//! (`$XDG_CONFIG_HOME/locale.conf`, which Settings → Language & Region and
+//! `nova locale` write), for the session as it starts and for each app. The
+//! file is the account's whole locale: a variable it does not name is unset. A
+//! locale glibc has not made would leave an app in C, with a warning: it
+//! counts as none, and LANG is then C.UTF-8.
 //!
-//! The file is read as 10-nova and `nova locale` read it: only a regular
-//! file of 64 KiB at most (a FIFO would hold every app's start up, and
-//! /dev/zero be read until memory ran out), and of its lines only those
-//! that set a locale variable, with spaces before them or not, the value up
-//! to the first space, a quote off each end.
+//! `nova-locale` reads the file too: the tests of both read the same one
+//! (tests/unit/session/fixtures/locale.conf).
 
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::fs::File;
@@ -21,8 +14,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The variables a locale.conf sets, as Arch's `/etc/profile.d/locale.sh`
-/// exports them.
+/// The variables a locale.conf sets.
 pub const VARIABLES: [&str; 14] = [
     "LANG",
     "LANGUAGE",
@@ -54,10 +46,8 @@ pub fn path() -> Option<PathBuf> {
 pub const MOST: u64 = 64 * 1024;
 
 /// <file>'s text, where it is a regular file of MOST bytes at most with no
-/// NUL in it; None for anything else, as 10-nova and nova locale have it
-/// (sh's read would drop a NUL, and join what was on each side). It is
-/// looked at before it is opened, as opening a FIFO waits for one to write
-/// to it.
+/// NUL in it. It is looked at before it is opened, as opening a FIFO waits for
+/// one to write to it.
 pub fn read(file: &Path) -> Option<String> {
     let small = |kind: std::fs::Metadata| kind.is_file() && kind.len() <= MOST;
     if !small(std::fs::metadata(file).ok()?) {
@@ -73,8 +63,7 @@ pub fn read(file: &Path) -> Option<String> {
         .then(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// The spaces of a line, as sh and sed read them in C: ASCII's alone, so a
-/// no-break space is part of a word, as it is in 10-nova and nova locale.
+/// The spaces of a line: ASCII's alone, so a no-break space is part of a word.
 const SPACES: [char; 5] = [' ', '\t', '\u{b}', '\u{c}', '\r'];
 
 /// What <text>, a locale.conf, sets: each locale variable it names, with a
@@ -90,8 +79,6 @@ pub fn parse(text: &str) -> Vec<(&'static str, String)> {
         let Some(&name) = VARIABLES.iter().find(|name| **name == key) else {
             continue;
         };
-        // Up to the first space, as sh reads it: what follows is another
-        // word, or a comment.
         let value = value.split(SPACES).next().unwrap_or("");
         let value = value.strip_prefix(['"', '\'']).unwrap_or(value);
         let value = value.strip_suffix(['"', '\'']).unwrap_or(value);
@@ -102,7 +89,7 @@ pub fn parse(text: &str) -> Vec<(&'static str, String)> {
         {
             continue;
         }
-        // The last line for a variable is the one that counts, as in sh.
+        // The last line for a variable counts.
         set.retain(|(was, _)| *was != name);
         set.push((name, value.to_owned()));
     }
@@ -135,54 +122,60 @@ pub fn made(name: &str) -> bool {
     true
 }
 
-/// Gives <start> the locale <text> sets: those variables whose locale is
-/// <made> (LANGUAGE's are languages, and pass), and none of the others.
-/// LANG is C.UTF-8 where the file names none, as locale.sh has it.
-pub fn apply(start: &mut Command, text: &str, made: impl Fn(&str) -> bool) {
-    let set: Vec<(&'static str, String)> = parse(text)
-        .into_iter()
-        .filter(|(name, value)| *name == "LANGUAGE" || made(value))
-        .collect();
-    for name in VARIABLES {
-        match set.iter().find(|(named, _)| *named == name) {
-            Some((_, value)) => {
-                start.env(name, value);
+/// What <text> comes to: each locale variable, with its value, or none where
+/// it is to be unset.
+fn settings(text: &str, made: impl Fn(&str) -> bool) -> Vec<(&'static str, Option<String>)> {
+    let set = parse(text);
+    VARIABLES
+        .iter()
+        .map(|&name| {
+            let value = set
+                .iter()
+                .find(|(named, value)| *named == name && (name == "LANGUAGE" || made(value)))
+                .map(|(_, value)| value.clone());
+            match name {
+                "LANG" => (name, value.or(Some("C.UTF-8".into()))),
+                _ => (name, value),
             }
-            None if name == "LANG" => {
-                start.env(name, "C.UTF-8");
-            }
-            None => {
-                start.env_remove(name);
-            }
-        }
-    }
+        })
+        .collect()
+}
+
+fn account() -> Option<String> {
+    path().and_then(|file| read(&file))
 }
 
 /// The account's locale for <start>, where it has a file.
 pub fn give(start: &mut Command) {
-    if let Some(text) = path().and_then(|file| read(&file)) {
-        apply(start, &text, made);
+    if let Some(text) = account() {
+        for (name, value) in settings(&text, made) {
+            match value {
+                Some(value) => start.env(name, value),
+                None => start.env_remove(name),
+            };
+        }
     }
+}
+
+/// The same as lines of sh, for the session's environment. A value is of
+/// letters, digits and _.@:- alone (parse), and needs no quotes.
+pub fn shell() -> String {
+    account().map_or_else(String::new, |text| lines(&text, made))
+}
+
+fn lines(text: &str, made: impl Fn(&str) -> bool) -> String {
+    settings(text, made)
+        .into_iter()
+        .map(|(name, value)| match value {
+            Some(value) => format!("export {name}={value}\n"),
+            None => format!("unset {name}\n"),
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ffi::OsStr;
-
-    fn envs(start: &Command) -> Vec<(String, Option<String>)> {
-        let mut list: Vec<(String, Option<String>)> = start
-            .get_envs()
-            .map(|(k, v)| {
-                (
-                    k.to_string_lossy().into_owned(),
-                    v.map(|v| v.to_string_lossy().into_owned()),
-                )
-            })
-            .collect();
-        list.sort();
-        list
-    }
 
     #[test]
     fn a_file_is_read_for_its_locale_variables_alone() {
@@ -203,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_is_read_as_10_nova_and_nova_locale_read_it() {
+    fn a_file_is_read_as_nova_locale_reads_it() {
         // The same file each one's tests read, not all of it UTF-8, as read
         // has it.
         let text = include_bytes!("../../../../tests/unit/session/fixtures/locale.conf");
@@ -237,7 +230,7 @@ mod tests {
         std::os::unix::fs::symlink("/dev/zero", &file).unwrap();
         assert_eq!(read(&file), None);
         assert_eq!(read(&dir.path().join("none")), None);
-        // A NUL in it: none, as for 10-nova and nova locale.
+        // A NUL in it: none, as for nova-locale.
         let nul = include_bytes!("../../../../tests/unit/session/fixtures/locale-nul.conf");
         std::fs::remove_file(&file).unwrap();
         std::fs::write(&file, nul).unwrap();
@@ -247,50 +240,42 @@ mod tests {
         assert!(read(&file).is_some());
     }
 
-    fn all_made(_: &str) -> bool {
-        true
-    }
-
     #[test]
-    fn an_app_gets_the_file_whole() {
-        let mut start = Command::new("true");
-        apply(
-            &mut start,
-            "LANG=it_IT.UTF-8\nLC_TIME=en_GB.UTF-8\n",
-            all_made,
+    fn the_file_is_the_accounts_whole_locale() {
+        let lines = lines(
+            "LANG=it_IT.UTF-8\nLC_TIME=en_GB.UTF-8\nLANGUAGE=it:en\n",
+            |_| true,
         );
-        let got = envs(&start);
-        assert!(got.contains(&("LANG".into(), Some("it_IT.UTF-8".into()))));
-        assert!(got.contains(&("LC_TIME".into(), Some("en_GB.UTF-8".into()))));
-        // The session's others go: the file is the account's whole locale.
-        assert!(got.contains(&("LC_NUMERIC".into(), None)));
-        assert!(got.contains(&("LANGUAGE".into(), None)));
-        assert_eq!(got.len(), VARIABLES.len());
+        let mut all: Vec<&str> = lines.lines().collect();
+        assert_eq!(all.len(), VARIABLES.len());
+        all.retain(|line| !line.starts_with("unset "));
+        assert_eq!(
+            all,
+            [
+                "export LANG=it_IT.UTF-8",
+                "export LANGUAGE=it:en",
+                "export LC_TIME=en_GB.UTF-8"
+            ]
+        );
+        assert!(lines.contains("unset LC_NUMERIC\n"));
         // Not LC_ALL, which a locale.conf does not set.
-        assert!(!start.get_envs().any(|(k, _)| k == OsStr::new("LC_ALL")));
+        assert!(!lines.contains("LC_ALL"));
     }
 
     #[test]
-    fn a_file_without_a_language_gives_c_utf8() {
-        let mut start = Command::new("true");
-        apply(&mut start, "LC_TIME=en_GB.UTF-8\n", all_made);
-        assert!(envs(&start).contains(&("LANG".into(), Some("C.UTF-8".into()))));
-    }
-
-    #[test]
-    fn a_locale_not_made_is_none() {
-        let mut start = Command::new("true");
-        let made = |name: &str| name == "en_GB.UTF-8";
-        apply(
-            &mut start,
+    fn a_locale_not_made_is_none_and_without_a_language_it_is_c_utf8() {
+        let lines = lines(
             "LANG=it_IT.UTF-8\nLC_TIME=en_GB.UTF-8\nLC_PAPER=de_DE.UTF-8\nLANGUAGE=it:en\n",
-            made,
+            |name| name == "en_GB.UTF-8",
         );
-        let got = envs(&start);
-        assert!(got.contains(&("LANG".into(), Some("C.UTF-8".into()))));
-        assert!(got.contains(&("LC_TIME".into(), Some("en_GB.UTF-8".into()))));
-        assert!(got.contains(&("LC_PAPER".into(), None)));
-        assert!(got.contains(&("LANGUAGE".into(), Some("it:en".into()))));
+        for line in [
+            "export LANG=C.UTF-8",
+            "export LC_TIME=en_GB.UTF-8",
+            "unset LC_PAPER",
+            "export LANGUAGE=it:en",
+        ] {
+            assert!(lines.lines().any(|l| l == line), "{line} in {lines}");
+        }
     }
 
     #[test]

@@ -1,0 +1,26 @@
+#!/bin/bash
+
+# nova:summary=Hand the environment on and start Nova's units: what Hyprland runs once it is up
+# nova:hidden=true
+
+set -euo pipefail
+
+# Every variable of the session's but those of this process alone.
+names=()
+while IFS= read -r -d '' line; do
+  case ${line%%=*} in
+    _ | PWD | OLDPWD | SHLVL | TERM | COLORTERM | INVOCATION_ID | JOURNAL_STREAM | NOTIFY_SOCKET | MAINPID | \
+      MANAGERPID* | SYSTEMD_EXEC_PID | MEMORY_PRESSURE_* | LISTEN_* | WATCHDOG_* | FDSTORE | \
+      HOME | USER | LOGNAME | SHELL | LANG | LANGUAGE | LC_* | XDG_RUNTIME_DIR | DBUS_SESSION_BUS_ADDRESS) ;;
+    *[!A-Za-z0-9_]* | [0-9]*) ;;
+    *) names+=("${line%%=*}") ;;
+  esac
+done < <(env -0)
+
+# For what systemd and D-Bus start, before anything of Nova's does.
+dbus-update-activation-environment --systemd "${names[@]}"
+systemctl --user start --no-block nova-session.target
+
+# uwsm takes every variable named to it back at logout, so that none of them
+# reaches the desktop logged in to next.
+exec uwsm finalize "${names[@]}"

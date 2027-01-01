@@ -1,0 +1,20 @@
+[Unit]
+Description=Hyprland's desktop portal, which shares the screen, with Nova's settings
+# The stock unit's twin: the portal reads its settings in ~/.config/hypr
+# alone, which is not Nova's to write. Were this one to fail, the first app to
+# ask would start the stock one.
+Conflicts=xdg-desktop-portal-hyprland.service
+Before=xdg-desktop-portal.service
+PartOf=nova-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.impl.portal.desktop.hyprland
+Environment=XDG_CONFIG_HOME=/usr/share/nova/xdph
+ExecStart=/usr/lib/xdg-desktop-portal-hyprland
+Restart=on-failure
+Slice=session.slice
+
+[Install]
+WantedBy=nova-session.target

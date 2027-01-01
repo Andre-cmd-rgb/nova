@@ -3,12 +3,71 @@
 # nova:summary=Start the Nova session: what the login screen runs
 # nova:hidden=true
 
-# uwsm's own output goes to the journal too (journalctl -t uwsm), so the
-# console stays black between the login screen and the desktop. The session
-# is "Nova" to uwsm, which then reads /usr/share/uwsm/env-nova and no other
-# desktop's settings, and "Hyprland" to the apps and portals that know it.
+# No -e: nothing before uwsm may cost the login. What goes wrong is in the
+# journal, and the desktop starts all the same.
+set -uo pipefail
 
-set -euo pipefail
+export PATH=/usr/lib/nova/bin:${PATH:-/usr/local/bin:/usr/bin}
+share=${NOVA_PATH:-/usr/share/nova}
+config=${XDG_CONFIG_HOME:-$HOME/.config}/nova
+state=${XDG_STATE_HOME:-$HOME/.local/state}/nova
 
-exec uwsm start -F -N Nova -D Nova:Hyprland -- \
-  /usr/bin/Hyprland --config "${NOVA_PATH:-/usr/share/nova}/default/hypr/hyprland.lua" >/dev/null 2>&1
+# Every login screen has checked a password. Nova's own can say otherwise, for
+# an automatic login, and the shell then locks first.
+export NOVA_LOGIN=${NOVA_LOGIN:-password}
+
+# What an account has of Nova's, made at its first login: the files a person
+# edits, all comments and examples, and the mark that opens the welcome.
+first_login() {
+  mkdir -p -- "$config/hypr" "$state"
+  cp -n -- "$share"/first-login/hypr/*.lua "$config/hypr/"
+  : >"$state/welcome-pending"
+}
+
+# uwsm starts nothing while the last desktop's targets are still up, and the
+# login screen would only come back. They go a moment after a logout.
+ending() {
+  local states
+  states=$(systemctl --user show --property=ActiveState --value graphical-session-pre.target graphical-session.target)
+  [[ ${states//inactive/} == *activ* ]]
+}
+
+# Another desktop of this person's, still in use on another screen.
+in_use() {
+  local id session
+  for id in $(loginctl show-user "$UID" --property=Sessions --value); do
+    [[ $id != "${XDG_SESSION_ID:-}" ]] || continue
+    session=$(loginctl show-session "$id" --property=Type --property=State)
+    [[ $session != *State=closing* && $session =~ Type=(wayland|x11) ]] && return
+  done
+  return 1
+}
+
+wait_for_the_last() {
+  local tries
+  for ((tries = 0; tries < 50; tries++)); do
+    ending || return 0
+    sleep 0.1
+  done
+  if in_use; then
+    echo "another desktop of yours is still running: log out of it first" >&2
+  else
+    # Left behind by a desktop that crashed.
+    systemctl --user stop graphical-session.target graphical-session-pre.target
+  fi
+}
+
+{
+  [[ -d $config/hypr ]] || first_login
+  # The laptop's panel, turned off for a display since unplugged.
+  [[ ! -e $state/toggles/hypr/internal-monitor-disable.lua ]] || nova-hw-recover-internal-monitor
+  wait_for_the_last
+} 2> >(exec logger -t nova-session-start) >/dev/null
+
+# Hyprland itself, not its start-hyprland: that brings a Hyprland that crashed
+# back without Nova, where the login screen is a better place to be.
+#   -e -t     nothing of this session's is left in the next desktop's units
+#   -g -1     graphical.target can wait on the network; the login does not
+# uwsm writes to the journal as well, and the console stays black.
+exec uwsm start -e -t -g -1 -N Nova -D Nova:Hyprland -- \
+  /usr/bin/Hyprland --config "$share/default/hypr/hyprland.lua" >/dev/null 2>&1

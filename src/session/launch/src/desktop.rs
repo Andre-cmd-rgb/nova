@@ -1,7 +1,6 @@
 //! Desktop entries: finding one by its id, reading it, and turning its Exec
 //! line into the command to run, as the Desktop Entry Specification says and
-//! as GLib reads one: the file as GKeyFile does, Exec as g_shell_parse_argv
-//! (both nova_sd's keyfile, which nova-sessiond reads entries with too).
+//! as GLib does (nova_sd's keyfile, which nova-sessiond reads entries with too).
 
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -61,21 +60,15 @@ pub fn find(dirs: &[PathBuf], id: &str) -> Option<PathBuf> {
     dirs.iter().find_map(|dir| find_in(dir, id))
 }
 
-/// The keys read in the language asked for (Name[de]=Dateien): the words an
-/// entry shows, and nothing else. Every other key is read as written for no
-/// language, Exec, Path, TryExec and Icon among them, though the
-/// specification lets an Icon be translated: Flatpak rewrites an exported
+/// The keys read in the language asked for: the words an entry shows. Every
+/// other is read as written for no language: Flatpak rewrites an exported
 /// entry's Exec= to run the app in its sandbox and leaves an Exec[en]= as the
-/// app wrote it, so a translation of what runs is the app's own command on
-/// the host.
+/// app wrote it, which would run on the host.
 const TRANSLATED: [&str; 4] = ["Name", "GenericName", "Comment", "Keywords"];
 
-/// A desktop entry file, read as GLib's GKeyFile reads one (nova_sd's
-/// keyfile): a group named twice being one group, and the last copy of a key
-/// the one that counts. Flatpak exports an app's entry through GKeyFile and
-/// rewrites only that last Exec=, keeping any copy before it as the app
-/// wrote it; a reader that took the first ran the app's own command on the
-/// host.
+/// A desktop entry file, read as GLib's GKeyFile reads one: the last copy of a
+/// key counts, which is the one Flatpak rewrites; a reader that took the first
+/// would run the app's own command on the host.
 pub struct Entry {
     pub path: PathBuf,
     file: KeyFile,
@@ -144,9 +137,7 @@ impl Entry {
         Ok(entry)
     }
 
-    /// <bytes> read as GKeyFile reads them, or what makes GKeyFile refuse
-    /// them (KeyFile::parse): a value that is not UTF-8 is none, the rest of
-    /// the file as it is.
+    /// <bytes> read as GKeyFile reads them, or what makes it refuse them.
     pub fn from_bytes(bytes: &[u8]) -> Result<Entry, String> {
         Ok(Entry {
             path: PathBuf::new(),
@@ -155,22 +146,16 @@ impl Entry {
         })
     }
 
-    /// <key> of <group>, as written: its last copy, as in GKeyFile; none when
-    /// it is not UTF-8.
+    /// <key> of <group>, as written; none when it is not UTF-8.
     fn raw(&self, group: &str, key: &str) -> Option<&str> {
         std::str::from_utf8(self.file.raw(group, key)?).ok()
     }
 
-    /// <key> of <group> with its escapes undone (\s \n \t \r \\): in the
-    /// language asked for when there is a translation and the key is one of
-    /// TRANSLATED, else as written for no language.
-    /// A value with an escape GLib does not take is none, as GLib's
-    /// g_key_file_get_string gives none for it.
+    /// <key> of <group> with its escapes undone (\s \n \t \r \\), in the
+    /// language asked for when it is one of TRANSLATED. None where GLib would
+    /// give none.
     fn text(&self, group: &str, key: &str) -> Option<String> {
         if TRANSLATED.contains(&key) {
-            // A translation GLib cannot read as a string (not UTF-8, a bad
-            // escape) is passed over for the next, as
-            // g_key_file_get_locale_string passes it over.
             for language in &self.languages {
                 if let Some(value) = self.file.string(group, &format!("{key}[{language}]")) {
                     return Some(value);
@@ -211,9 +196,8 @@ impl Entry {
         self.is_true("Terminal")
     }
 
-    /// Whether it asks for the GPU that does not draw the desktop: the
-    /// specification's PrefersNonDefaultGPU, or KDE's older key (Steam's,
-    /// Minecraft launchers', games').
+    /// Whether it asks for the GPU that does not draw the desktop, by the
+    /// specification's key or KDE's older one.
     pub fn prefers_discrete_gpu(&self) -> bool {
         self.is_true("PrefersNonDefaultGPU") || self.is_true("X-KDE-RunOnDiscreteGpu")
     }
@@ -320,9 +304,8 @@ fn has_scheme(argument: &[u8]) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(b))
 }
 
-/// <argument> as an absolute path, from the folder the launcher was run in:
-/// the app may run in another (an entry's Path), and a name given relative
-/// to this one must still be the same file there. A URL is left alone.
+/// <argument> as an absolute path, from the folder the launcher was run in: the
+/// app may run in another. A URL is left alone.
 fn absolute(argument: &OsStr) -> OsString {
     let path = Path::new(argument);
     if path.is_absolute() || has_scheme(argument.as_bytes()) {
@@ -402,22 +385,15 @@ pub struct Fields<'a> {
     pub icon: Option<&'a str>,
 }
 
-/// The commands an Exec line comes to with <files> given: one, or one for
-/// each of the files when the line takes a single one (%f, %u). The codes
-/// are %f %F (files, as absolute paths), %u %U (URLs, a file's path made into
-/// one), %i (--icon and the icon's name), %c (the name), %k (the entry's
-/// file) and %% ; the deprecated %d %D %n %N %v %m are dropped with their
-/// word. File names are kept as the bytes they are.
+/// The commands an Exec line comes to with <files> given: one, or one for each
+/// of the files when the line takes a single one (%f, %u). The deprecated %d %D
+/// %n %N %v %m are dropped with their word. File names are kept as the bytes
+/// they are.
 ///
-/// A file code written inside quotes, double or single (sh -c "view %f"), is
-/// in a text that a program reads again, a shell's script most often, and
-/// gets its value quoted for a shell: '/tmp/a b' in the word, each file of
-/// %F or %U so, a space between, and nothing for no file. A file named
-/// "x; rm -r ~" is then a name there, not a command. In double quotes that is
-/// the very word GLib 2.90 gives, a " or a \\ in the name too. In single
-/// quotes GLib puts the name in as it is, one word, where a ' in the name
-/// ends the script's quoting and what follows is the shell's to run; here
-/// it is quoted there as well.
+/// A code written inside quotes (sh -c "view %f") is in a text that a shell
+/// reads again, and gets its value quoted for one: a file named "x; rm -r ~"
+/// is then a name there, not a command. GLib does so in double quotes, and not
+/// in single quotes; here it is done in both.
 pub fn commands(
     exec: &Exec,
     files: &[OsString],
@@ -493,11 +469,9 @@ pub fn commands(
     })
 }
 
-/// A word with %c %k and %% done; none when it holds a deprecated code. A
-/// %c or %k written inside quotes (<quoted>, the offsets of such "%"s) gets
-/// its value quoted for a shell, as a file's code does: an app's name is
-/// then a name in a script, not a command. GLib 2.90 gives the same in
-/// double quotes, and in single quotes the name as it is.
+/// A word with %c %k and %% done, quoted for a shell where the code is inside
+/// quotes (<quoted>, the offsets of such "%"s); none when it holds a
+/// deprecated code.
 fn other_codes(word: &str, quoted: &[usize], fields: &Fields) -> Option<String> {
     let mut out = String::new();
     let mut chars = word.char_indices();
@@ -530,7 +504,6 @@ fn other_codes(word: &str, quoted: &[usize], fields: &Fields) -> Option<String> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nova_sd::keyfile::unescape;
 
     /// An entry read from <text>, which GKeyFile would take.
     fn parse(text: &str) -> Entry {
@@ -585,11 +558,6 @@ mod tests {
         let files = [OsString::from("/b c"), OsString::from("/d'e")];
         let all = super::commands(&split("sh -c 'view %F'"), &files, &fields()).unwrap();
         assert_eq!(all[0][2], OsString::from(r"view '/b c' '/d'\''e'"));
-    }
-
-    #[test]
-    fn values_lose_their_escapes() {
-        assert_eq!(unescape(r"a\sb\\c\nd").unwrap(), "a b\\c\nd");
     }
 
     #[test]

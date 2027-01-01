@@ -1,34 +1,38 @@
-# Login and session: greetd, the greeter, PAM, the lock guard, the keyring and
-# the desktop portals.
-# greetd owns /etc/greetd/config.toml, so Nova ships it as a template that
-# nova-install renders with the account it creates.
+# The Nova session: what the login screen starts, its environment, portals and
+# units; and the parts of the lock, the keyring and Nova's own login screen
+# that live here. Those come and go with their areas: what is there is
+# installed.
 
 SESSION_SRC := data/session
 
 INSTALL_TARGETS += install-session
-SHELL_SOURCES   += $(SESSION_SRC)/bin/nova-session-guard $(SESSION_SRC)/bin/nova-session-first-unlock \
-                   $(SESSION_SRC)/bin/nova-greeter-session $(SESSION_SRC)/bin/nova-keyring-passwd \
-                   $(SESSION_SRC)/bin/nova-session-profile $(SESSION_SRC)/bin/nova-session-shader-cache \
-                   $(SESSION_SRC)/bin/nova-session-start \
-                   packaging/nova/nova.install
+SHELL_SOURCES   += $(wildcard $(SESSION_SRC)/bin/*) packaging/nova/nova.install
+
+# $(call put,<mode>,<folder>,<files>)
+put = $(if $(wildcard $(3)),install -Dm$(1) -t $(DESTDIR)$(2) $(wildcard $(3)))
+
+# $(call put-user-units,<units>): each also hung from what its WantedBy= says,
+# for every user, as nothing of Nova's is enabled in a home.
+define put-user-units
+	$(call put,644,$(SYSTEMD_USER),$(1))
+	for unit in $(wildcard $(1)); do \
+	  for target in $$(sed -n 's/^WantedBy=//p' "$$unit"); do \
+	    install -d "$(DESTDIR)$(SYSTEMD_USER)/$$target.wants"; \
+	    ln -sf "../$${unit##*/}" "$(DESTDIR)$(SYSTEMD_USER)/$$target.wants/"; \
+	  done; \
+	done
+endef
 
 .PHONY: install-session
 install-session:
-	install -Dm755 -t $(DESTDIR)$(NOVA_BIN) $(SESSION_SRC)/bin/*
-	install -Dm644 -t $(DESTDIR)$(SYSCONFDIR)/pam.d $(SESSION_SRC)/pam.d/*
-	install -Dm644 $(SESSION_SRC)/portals/nova-portals.conf $(DESTDIR)$(PREFIX)/share/xdg-desktop-portal/nova-portals.conf
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/wayland-sessions $(SESSION_SRC)/nova.desktop
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/uwsm $(SESSION_SRC)/uwsm/env-nova
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/xdg-desktop-portal $(SESSION_SRC)/portals/nova-portals.conf
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/xdg-desktop-portal/portals $(SESSION_SRC)/portals/nova.portal
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/dbus-1/services $(SESSION_SRC)/dbus/*.service
-	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/libalpm/hooks $(SESSION_SRC)/hooks/*.hook
-	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER) $(SESSION_SRC)/systemd/*
-	install -Dm644 $(SESSION_SRC)/uwsm/10-nova $(DESTDIR)$(PREFIX)/share/uwsm/env-nova
-	install -Dm644 $(SESSION_SRC)/fontconfig/fonts.conf $(DESTDIR)$(NOVA_SHARE)/fontconfig/fonts.conf
-	install -Dm644 $(SESSION_SRC)/greetd/config.toml $(DESTDIR)$(NOVA_SHARE)/session/greetd.toml
-	install -Dm644 $(SESSION_SRC)/greeter/greeter-hyprland.lua $(DESTDIR)$(NOVA_SHARE)/greeter/hyprland.lua
-	# Enabled for every user: the guard is what keeps autologin safe, so it is
-	# not something a user can forget to turn on. A system account, the
-	# greeter's, never starts it (ConditionUser=!@system).
-	install -d $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants $(DESTDIR)$(SYSTEMD_USER)/nova-unlocked.target.wants
-	ln -sf ../nova-session-guard.service $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants/nova-session-guard.service
-	ln -sf ../nova-keyring-migrate.service $(DESTDIR)$(SYSTEMD_USER)/nova-unlocked.target.wants/nova-keyring-migrate.service
+	$(call put,755,$(NOVA_BIN),$(SESSION_SRC)/bin/*)
+	$(call put-user-units,$(SESSION_SRC)/systemd/*)
+	$(call put,644,$(SYSCONFDIR)/pam.d,$(SESSION_SRC)/pam.d/*)
+	$(call put,644,$(PREFIX)/share/libalpm/hooks,$(SESSION_SRC)/hooks/*.hook)
+	$(if $(wildcard $(SESSION_SRC)/greetd/config.toml),install -Dm644 $(SESSION_SRC)/greetd/config.toml $(DESTDIR)$(NOVA_SHARE)/session/greetd.toml)
+	$(if $(wildcard $(SESSION_SRC)/greeter/greeter-hyprland.lua),install -Dm644 $(SESSION_SRC)/greeter/greeter-hyprland.lua $(DESTDIR)$(NOVA_SHARE)/greeter/hyprland.lua)

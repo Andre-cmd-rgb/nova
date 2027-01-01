@@ -1,0 +1,40 @@
+# The environment of a Nova session: uwsm reads this file for Nova alone, as
+# sh, before Hyprland starts, and takes it all back at logout. It is read with
+# IFS=':' and a line that fails stops the login, so nothing here counts on a
+# variable being split into words.
+
+# The language and formats chosen in Settings, ~/.config/locale.conf: as
+# nova-launch gives them to each app.
+eval "$(/usr/lib/nova/bin/nova-launch --locale)"
+
+export NOVA_PATH=/usr/share/nova
+case $PATH in
+  /usr/lib/nova/bin:*) ;;
+  *) export PATH="/usr/lib/nova/bin:$PATH" ;;
+esac
+
+# What logind knows and the session is not told: Files' search index starts
+# only for a user's session.
+export XDG_SESSION_CLASS=user
+
+# Qt apps in the GTK theme, which is Nova's.
+export QT_QPA_PLATFORMTHEME=gtk3
+# Electron apps from before it chose Wayland by itself.
+export ELECTRON_OZONE_PLATFORM_HINT=wayland
+# xdg-utils knows no Nova: without this each of its scripts asks the X server
+# what desktop this is.
+export DE=generic
+# Chrome, VS Code and the like keep sign-ins in the login keyring where they
+# take the desktop for GNOME, which is all this old name still does.
+export GNOME_DESKTOP_SESSION_ID=this-is-deprecated
+# nova-launch gives it to apps. The shell has it from nobody: GTK in it would
+# wait on the portal while the portal waits on the shell.
+unset GTK_USE_PORTAL
+
+# KDE's apps read the menu by this prefix, and write what they find to a cache
+# Plasma reads too: with a prefix no menu has, both would know no apps.
+if [ -e /etc/xdg/menus/plasma-applications.menu ]; then
+  export XDG_MENU_PREFIX=plasma-
+else
+  unset XDG_MENU_PREFIX
+fi

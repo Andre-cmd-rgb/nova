@@ -1,59 +1,23 @@
 #!/bin/bash
 
-# nova:summary=Tell X11 apps the scale of the displays and the theme: XWayland's XSETTINGS and Xft.dpi, and Hyprland's xwayland:scale
+# nova:summary=Tell X11 apps the scale of the displays and the theme: XWayland's XSETTINGS and Xft.dpi
 # nova:hidden=true
 
 set -euo pipefail
 
 # X11 apps draw at the displays' own resolution (env.lua's force_zero_scaling)
-# and scale themselves, each toolkit by what it reads from the X server:
-#   GTK its scale from XSETTINGS' Gdk/WindowScalingFactor and its text from
-#     Gdk/UnscaledDPI, both followed at once; Chrome and Electron take theirs
-#     through GTK, as they start;
-#   Qt, 5 and 6, as it starts, from Xft.dpi in the X resources, as SDL and
-#     JetBrains' Java do; other Java reads J2D_UISCALE (autostart.lua).
-# xsettingsd (nova-xsettings.service) holds the XSETTINGS, and xrdb puts
-# Xft.dpi in the resources. Qt would follow an Xft/DPI in the XSETTINGS, but
-# draws a window open through the change wrong until it is restarted (Qt
-# 6.12): left out, a running Qt app keeps the scale it started with.
+# and scale themselves, each toolkit by what it reads from the X server: GTK,
+# and Chrome through it, the XSETTINGS, which xsettingsd holds
+# (nova-xsettings.service); Qt, SDL and JetBrains' Java, as they start, Xft.dpi
+# in the X resources. No Xft/DPI in the XSETTINGS: Qt would follow it, and draw
+# a window open through the change wrong.
 #
-# One X server serves every display, so the scale is one, a whole number (GTK
-# takes no other). Nova's Hyprland (packaging/hyprland) draws every X11 window
-# at that scale on every display, 1:1 on a display of that scale and shrunk to
-# its size on one of a lower scale (xwayland:scale), as GNOME and KDE do: the
-# scale is the largest display's, rounded up (beside a 2x panel, or alone, a
-# 1.5x monitor shows X11 windows drawn at 2 shrunk to 0.75, never enlarged and
-# blurry), and Hyprland is told it, and keeps it across a reload
-# ($XDG_RUNTIME_DIR/nova/x11-scale, which env.lua reads). A Hyprland without
-# that option (Arch's, or the one still running after an update brought Nova's,
-# until the next login) shows X11 windows at each display's own resolution:
-# the scale is then the built-in panel's while it is on, else the largest
-# display's, to the nearest whole number. NOVA_X11_SCALE sets it by hand.
+# One X server serves every display, so there is one scale, a whole number, as
+# GTK takes no other: the built-in panel's while it is on, else the largest.
+# The theme goes the same way, as GSettings holds it for Wayland apps.
 #
-# The XSETTINGS carry the theme too, as GSettings holds it for Wayland apps
-# (nova-theme-apply sets it, and runs this after): the GTK theme, the icons,
-# the cursor, the interface font and how it is drawn, and the title-bar
-# buttons (none), as GNOME's own settings daemon gives them. Without them an
-# X11 GTK app, in a Flatpak too, is Adwaita in light, in "Sans 10", with
-# buttons on its title bar. The text size (nova-display-text-size, which runs
-# this too) reaches GTK as the unscaled DPI.
-#
-# Run at the start, when displays come and go, when a scale changes, and when
-# the theme or the text size does; xsettingsd is told only when something in
-# it is new. The X server starter runs it with --new-server for an X server
-# that has just started: xsettingsd is then started again whatever it was
-# doing (still ending with the last server, or failed once, which no Restart=
-# brings back), and "xsettingsd" on the output says it is coming, which the
-# starter waits for; with nothing said, as when there is nothing to set, it
-# lets the app in at once.
-#
-# A GDK_SCALE set by you (monitors.lua, or the environment the session started
-# in) leaves the scale off, and GTK, Chrome and Java follow it as they did:
-# GTK takes a GDK_SCALE over the XSETTINGS, and its text then from Xft.dpi,
-# twice its size, and Chrome four times. The theme is told all the same.
-
-new=false
-[[ ${1:-} != --new-server ]] || new=true
+# Run as displays, their scales, the theme or the text size change. A GDK_SCALE
+# you set leaves the scale to you, and only the theme is told.
 
 [[ -n ${DISPLAY:-} ]] || exit 0
 
@@ -61,90 +25,13 @@ dir=$XDG_RUNTIME_DIR/nova
 config=$dir/xsettingsd.conf
 mkdir -p "$dir"
 
-# The X server starts with the first X11 app (Nova's Xwayland starter,
-# src/session/xwayland), which runs this before that app is let in. While
-# the starter waits (xwayland-N.wait) the settings are written down and
-# nobody is told: a connection would start the server. Once it runs, X is
-# reached through the socket it opens for its settings before the apps' own
-# (xwayland-N.init), and xsettingsd goes the same way (xsettingsd.env).
-#
-# Neither mark is there before the starter begins, and Hyprland names the
-# display seconds before it runs the starter, once its event loop is up (five
-# on a ThinkPad P1, 2026-11-30): a pass in between, nova-sessiond's first or
-# a theme refresh after an update, took the server for awake and woke it,
-# with no X11 app in sight. So where the starter is what Hyprland runs (the
-# Xwayland first on PATH is the one beside this command), only an X server
-# that runs is told; one still to come gets the settings as it starts, from
-# the starter's own pass. Without the starter X is the session's display, as
-# before.
-here=${BASH_SOURCE[0]%/*}
-
-# Whether the Xwayland that Hyprland runs, the first on PATH, is the starter.
-starter() {
-  local first
-  first=$(type -P Xwayland) || return 1
-  [[ $first -ef $here/Xwayland ]]
-}
-
-# Whether an X server runs on display <n> in this session: an Xwayland, the
-# starter's once it became one, never the starter itself, still waiting (an
-# update may have replaced its file since it began: "... (deleted)").
-x_server() { # n
-  local pid word starter_file
-  local -a words
-  starter_file=$(realpath -- "$here/Xwayland" 2>/dev/null) || starter_file=$here/Xwayland
-  for pid in $(nova-session-pgrep -x Xwayland); do
-    [[ ! /proc/$pid/exe -ef $here/Xwayland ]] || continue
-    [[ $(readlink "/proc/$pid/exe" 2>/dev/null) != "$starter_file (deleted)" ]] || continue
-    mapfile -d '' -t words <"/proc/$pid/cmdline" 2>/dev/null || continue
-    for word in "${words[@]:1}"; do
-      [[ $word =~ ^:[0-9]+$ ]] || continue
-      [[ $word != ":$1" ]] || return 0
-      break
-    done
-  done
-  return 1
-}
-
-asleep=false
-x=${DISPLAY#:}
-x=${x%%.*}
-if [[ -S $dir/xwayland-$x.init ]]; then
-  export DISPLAY=$dir/xwayland-$x.init
-elif ! $new && { [[ -e $dir/xwayland-$x.wait ]] || { starter && ! x_server "$x"; }; }; then
-  asleep=true
-fi
-
 scale=''
 if [[ -z ${GDK_SCALE:-} ]]; then
-  # Arch's Hyprland answers "no such option", and not as JSON.
-  shrinks=false
-  if hyprctl getoption xwayland:scale -j 2>/dev/null | jq -e 'has("float")' >/dev/null 2>&1; then
-    shrinks=true
-  fi
-
-  if [[ ${NOVA_X11_SCALE:-} =~ ^[1-9]$ ]]; then
-    scale=$NOVA_X11_SCALE
-  else
-    # Hyprland's scales are floats (1.6 comes as 1.600000023841858): rounded up
-    # from hundredths, so a scale a hair over a whole number is that number.
-    scale=$(hyprctl monitors -j | jq -r --argjson shrinks "$shrinks" '
-      [.[] | select(.disabled != true)] as $on
-      | if $shrinks then ([$on[].scale] | max // 1) * 100 | round / 100 | ceil
-        else (first($on[] | select(.name | test("^(eDP|LVDS|DSI)-")) | .scale) // ([$on[].scale] | max) // 1) | . + 0.5 | floor
-        end
-      | if . < 1 then 1 else . end')
-  fi
+  scale=$(hyprctl monitors -j | jq -r '
+    [.[] | select(.disabled != true)] as $on
+    | first($on[] | select(.name | test("^(eDP|LVDS|DSI)-")) | .scale) // ([$on[].scale] | max) // 1
+    | round | if . < 1 then 1 else . end')
   [[ $scale =~ ^[1-9]$ ]] || exit 1
-
-  # First, so the X11 windows keep their size on the displays while the
-  # toolkits take the new scale. Hyprland does nothing when it has the scale
-  # already.
-  if [[ $shrinks == true ]]; then
-    hyprctl eval "hl.config({ xwayland = { scale = $scale } })" >/dev/null
-    printf '%s\n' "$scale" >"$dir/x11-scale.new"
-    mv -f "$dir/x11-scale.new" "$dir/x11-scale"
-  fi
 fi
 
 # The theme, from GSettings: `gsettings list-recursively` lines, "schema key
@@ -176,7 +63,7 @@ look() {
     none) printf 'Xft/Hinting 0\nXft/HintStyle "hintnone"\n' ;;
     *) printf 'Xft/Hinting 1\nXft/HintStyle "hint%s"\n' "${g[font-hinting]:-slight}" ;;
   esac
-  # xsettingsd takes a DPI in 1024ths; 96 is GTK's own, times the text size.
+  # A DPI in 1024ths: 96, GTK's own, times the text size.
   [[ -z $scale ]] ||
     awk -v f="${g[text-scaling-factor]:-1}" \
       'BEGIN { if (f + 0 < 0.5 || f + 0 > 3) f = 1; printf "Gdk/UnscaledDPI %d\n", 96 * 1024 * f + 0.5 }'
@@ -186,25 +73,15 @@ settings=$(
   [[ -z $scale ]] || printf 'Gdk/WindowScalingFactor %d\n' "$scale"
   look
 )
-# The text size's DPI with the scale, or GTK's own without the theme.
 if [[ -n $scale && $settings != *Gdk/UnscaledDPI* ]]; then
   settings+=$'\n'"Gdk/UnscaledDPI $((96 * 1024))"
 fi
 [[ -n $settings ]] || exit 0
-if $new || [[ ! -f $config || $(<"$config") != "$settings" ]] || { [[ $asleep == false ]] && ! systemctl --user -q is-active nova-xsettings.service; }; then
+if [[ ! -f $config || $(<"$config") != "$settings" ]] || ! systemctl --user -q is-active nova-xsettings.service; then
   printf '%s\n' "$settings" >"$config.new"
   mv -f "$config.new" "$config"
-  printf 'DISPLAY=%s\n' "$DISPLAY" >"$dir/xsettingsd.env.new"
-  mv -f "$dir/xsettingsd.env.new" "$dir/xsettingsd.env"
-  # Started with the X server, and told each change after.
-  if $new; then
-    systemctl --user --no-block restart nova-xsettings.service
-    echo xsettingsd
-  elif [[ $asleep == false ]]; then
-    systemctl --user --no-block reload-or-restart nova-xsettings.service
-  fi
+  systemctl --user --no-block reload-or-restart nova-xsettings.service
 fi
-[[ $asleep == false ]] || exit 0
-# Every pass, as an XWayland started again begins with none; merged, so
+# Every time, as an XWayland started again begins with none; merged, so that
 # whatever else is in the resources stays.
 [[ -z $scale ]] || printf 'Xft.dpi:\t%d\n' $((96 * scale)) | xrdb -nocpp -merge

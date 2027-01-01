@@ -1,71 +1,68 @@
 #!/bin/bash
 
-# nova:summary=Set the default editor used by nova-launch-editor
-# nova:args=[--installed | code|cursor|zed|sublime_text|gnome-text-editor|helix|nvim|vim|emacs]
+# nova:summary=Say or set the default editor, which nova-launch-editor opens
+# nova:args=[--installed | code|codium|cursor|zed|sublime_text|kate|gnome-text-editor|helix|nvim|vim|micro|emacs]
 
 set -euo pipefail
 
-# Kept as the command, on the first line, for nova-launch-editor.
+# Kept as the command, on the first line.
 choice=${XDG_STATE_HOME:-$HOME/.local/state}/nova/defaults/editor
 
-# The editors to choose from: the name given here, the command (which is
-# there once it is installed), the icon and the name the notification shows.
-# Settings offers the installed ones (--installed), in this order.
+# The name given here, the command, the icon and the name shown. Without a
+# choice it is the first one installed that has a window; those in a terminal,
+# after Text Editor, are only ever chosen.
 editors=(
   "code code  VSCode"
+  "codium codium  VSCodium"
   "cursor cursor  Cursor"
   "zed zeditor  Zed"
   "sublime_text sublime_text  Sublime Text"
+  "kate kate  Kate"
   "gnome-text-editor gnome-text-editor  Text Editor"
   "helix helix  Helix"
   "nvim nvim  Neovim"
   "vim vim  Vim"
+  "micro micro  Micro"
   "emacs emacs  Emacs"
 )
 
-# --installed: the names given here of those installed, a line each.
+installed() { command -v -- "$1" >/dev/null 2>&1; }
+
+# The installed ones, by name, for Settings to offer.
 if [[ ${1:-} == --installed ]]; then
   for editor in "${editors[@]}"; do
     read -r short command _ <<<"$editor"
-    if command -v "$command" >/dev/null 2>&1; then echo "$short"; fi
+    if installed "$command"; then echo "$short"; fi
   done
   exit 0
 fi
 
-# Without one, the editor nova-launch-editor opens, as its command: the one
-# chosen, where it is installed; else the first of those above with a window
-# that is, Text Editor, which comes with Nova, last; else nano, which
-# nova-launch-editor opens for one that is not there, so Settings never shows
-# an editor that is gone. A terminal editor is only ever chosen.
+# Without one: the command of the editor that opens, nano where there is none.
 if (($# == 0)); then
-  editor=""
-  if [[ -f $choice ]]; then
-    read -r editor <"$choice" || editor=""
-  fi
-  if [[ -z $editor ]] || ! command -v -- "$editor" >/dev/null 2>&1; then
-    editor=""
-    for command in code cursor zeditor sublime_text gnome-text-editor; do
-      if command -v "$command" >/dev/null 2>&1; then
-        editor=$command
-        break
-      fi
+  editor=''
+  if [[ -f $choice ]]; then read -r editor <"$choice" || true; fi
+  if [[ -z $editor ]] || ! installed "$editor"; then
+    for entry in "${editors[@]}"; do
+      read -r short editor _ <<<"$entry"
+      ! installed "$editor" || break
+      editor=nano
+      [[ $short != gnome-text-editor ]] || break
     done
   fi
-  echo "${editor:-nano}"
+  echo "$editor"
   exit 0
 fi
 
 for editor in "${editors[@]}"; do
   read -r short command glyph name <<<"$editor"
-  # zeditor, Zed's command, is its name too (what the state keeps).
+  # By its command too, which is what the choice is kept as.
   [[ $short != "$1" && $command != "$1" ]] || break
 done
 if [[ $short != "$1" && $command != "$1" ]]; then
-  echo "Usage: nova-default-editor [--installed | code|cursor|zed|sublime_text|gnome-text-editor|helix|nvim|vim|emacs]" >&2
+  echo "Usage: nova-default-editor [--installed | code|codium|cursor|zed|sublime_text|kate|gnome-text-editor|helix|nvim|vim|micro|emacs]" >&2
   exit 2
 fi
-set -- "$command" "$glyph" "$name"
 
 mkdir -p "${choice%/*}"
-printf '%s\n' "$1" >"$choice"
-nova-notification-send -g "$2" -- "$3 is now the default editor" ""
+printf '%s\n' "$command" >"$choice"
+nova-notification-send -g "$glyph" -- "$name is now the default editor" ""
