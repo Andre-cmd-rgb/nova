@@ -67,7 +67,7 @@ HOME_LIVES = [(re.compile(rf"^/home/{USER}/" + pattern), why) for pattern, why i
     (r"\.local/state/wireplumber(/|$)", "the sound server's memory"),
     (r"\.local/share/(hyprland|sddm)(/|$)", "Hyprland's and the login screen's own"),
     (r"\.config/cachyos(/|$|-hello\.json$)", "CachyOS's welcome, which starts in every desktop"),
-    (r"\.local/share/(kwalletd|kactivitymanagerd)(/|$)|\.local/state/(UserFeedback.*|.*staterc)$", "Plasma's memory"),
+    (r"\.local/share/(kwalletd|kactivitymanagerd)(/|$)|\.local/state/(UserFeedback.*|.*staterc(\.lock)?)$", "Plasma's memory"),
     (r"\.config/dolphinrc$|\.local/share/(dolphin|baloo|user-places\.xbel.*)(/|$)|\.local/state/dolphinstaterc$", "KDE's file manager's own, opened in Nova"),
     (r"\.config/konsolesshconfig(\.lock)?$", "Konsole's own, made by Plasma when it looks for its profiles"),
     (r"\.config/ibus(/|$)|\.local/share/(gnome-shell|icc)(/|$)", "GNOME's memory"),
