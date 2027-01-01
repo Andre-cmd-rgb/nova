@@ -78,6 +78,16 @@ in_terminal() { script -qec "$REPO_ROOT/src/update/nova-update" /dev/null | sed 
   fails grep -F 'PARU' "$SCRATCH/screen"
 }
 
+@test "Ctrl+C: the update goes on, but not one that has not begun" {
+  stub nova-update-run 'sed -n 1p "$SCRATCH/lines"; exec sleep 10'
+  run timeout -s INT 2 "$REPO_ROOT/src/update/nova-update"
+  [[ $output == *"Waiting for your password"* ]]
+  [[ $output != *"goes on"* ]]
+  stub systemctl ''
+  run timeout -s INT 2 "$REPO_ROOT/src/update/nova-update"
+  [[ $output == *"The update goes on without this window."* ]]
+}
+
 @test "nova update takes no words it does not know" {
   run update --yes
   [ "$status" -eq 2 ]

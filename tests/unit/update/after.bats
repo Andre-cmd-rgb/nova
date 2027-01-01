@@ -9,13 +9,14 @@ setup() {
   setup_scratch
   BIN=$SCRATCH/bin DB=$SCRATCH/db
   export NOVA_UPDATE_RUN=$SCRATCH/run NOVA_UPDATE_SEEN=0 CALLS=$SCRATCH/calls WINDOWS='[]'
+  export LAYERS='{"DP-1":{"levels":{"0":[{"namespace":"nova-background"}],"2":[{"namespace":"nova-bar"},{"namespace":"waybar"}]}}}'
   mkdir -p "$BIN" "$DB/local/quickshell-0.3.1-2" "$DB/local/hyprland-0.57.2-1" "$NOVA_UPDATE_RUN"
   touch -d '2 days ago' "$DB/local/quickshell-0.3.1-2/desc" "$DB/local/hyprland-0.57.2-1/desc"
   : >"$CALLS"
   export PATH="$BIN:$PATH"
   stub pacman-conf "echo $DB/"
   stub systemctl 'exit 3'
-  stub hyprctl 'echo "$WINDOWS"'
+  stub hyprctl '[[ $* == *layers* ]] && echo "$LAYERS" || echo "$WINDOWS"'
   stub nova-update-restart-needed 'exit 1'
   stub nova-hyprland-session-locked 'exit 1'
   # The shell and Hyprland have run for an hour.
@@ -89,6 +90,41 @@ ended() { # phase back
   stub nova-hyprland-session-locked 'exit 0'
   after SECONDS=901
   [ "$(calls '^nova-restart-shell')" -eq 0 ]
+}
+
+@test "nor under a question, a panel or a toast, nor where nobody can say whether it is locked" {
+  local name
+  for name in nova-keyboard-panel nova-polkit nova-menu nova-notifications; do
+    touch "$DB/local/quickshell-0.3.1-2/desc"
+    rm -f "$XDG_RUNTIME_DIR/nova/newer-quickshell"
+    after SECONDS=901 LAYERS="{\"DP-1\":{\"levels\":{\"3\":[{\"namespace\":\"$name\"}]}}}"
+  done
+  rm "$XDG_RUNTIME_DIR/nova/newer-quickshell"
+  stub nova-hyprland-session-locked 'exit 2'
+  after SECONDS=901
+  [ "$(calls '^nova-restart-shell')" -eq 0 ]
+  [ "$(calls 'nova-notification-send .*--button Refresh')" -eq 5 ]
+}
+
+@test "a restart that was refused is offered" {
+  touch "$DB/local/quickshell-0.3.1-2/desc"
+  stub nova-restart-shell 'echo "nova-restart-shell" >>"$CALLS"; exit 75'
+  after
+  [ "$(calls 'nova-notification-send .*--button Refresh')" -eq 1 ]
+}
+
+@test "packages changed while it waited are counted too" {
+  touch "$DB/local/quickshell-0.3.1-2/desc"
+  stub nova-restart-shell '[[ -e $SCRATCH/once ]] || { touch "$SCRATCH/once"; sleep 0.1; mkdir "$SCRATCH/db/local/app-1-1"; }'
+  after
+  [ "$(calls 'nova-update-check --offline')" -eq 2 ]
+}
+
+@test "what an update started ends with the session: no other desktop sees it" {
+  local unit
+  for unit in "$REPO_ROOT"/src/update/units/*; do
+    grep -qx PartOf=nova-session.target "$unit" || { echo "$unit"; return 1; }
+  done
 }
 
 @test "the shell is restarted as soon as its window closes" {

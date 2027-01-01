@@ -84,7 +84,7 @@ says() { # status line...
 @test "a file in the way is named" {
   write_file "$COMPUTER/root/usr/share/painter.bin" mine
   fails update
-  [ "$(last .text)" = "A file that belongs to no package is in the way." ]
+  [ "$(last .text)" = "Files are in the way of the new packages. Move them away, or remove the package they belong to, then try again." ]
   [[ $(last .detail) == *"usr/share/painter.bin exists in filesystem"* ]]
   [ "$(cat "$COMPUTER/root/usr/share/painter.bin")" = mine ]
 }
@@ -106,6 +106,14 @@ says() { # status line...
   [ "$(installed steady)" = 1.0-1 ]
 }
 
+@test "a package of the person's own that holds the update back is named" {
+  package "$SCRATCH/own" hobby 1-1 'depend = settled=1.0'
+  pacman -U --noconfirm "$SCRATCH"/own/*.pkg.tar.gz >/dev/null
+  fails update
+  [ "$(last .text)" = "hobby, which is not from the package servers, does not fit the new packages. Update or remove it, then try again." ]
+  [[ $(last .detail) == *"breaks dependency 'settled=1.0' required by hobby"* ]]
+}
+
 @test "a lock left by a power cut is taken away, and one in use is not" {
   touch "$COMPUTER/db/db.lck"
   exec 5<"$COMPUTER/db/db.lck"
@@ -115,6 +123,63 @@ says() { # status line...
   exec 5<&-
   update
   [ "$(last .phase)" = done ]
+}
+
+@test "an update cut off is finished: its packages are installed again, whole" {
+  cut_off
+  update
+  [ "$(last .phase)" = done ]
+  [ "$(last .text)" = "2 packages updated." ]
+  [ -s "$COMPUTER/root/usr/share/painter.bin" ]
+  grep -qx usr/share/painter.bin "$COMPUTER"/db/local/painter-*/files
+  pacman -Qkq
+  # Once: the next one has nothing to do.
+  [ ! -e "$NOVA_UPDATE_UNFINISHED" ]
+  update
+  [ "$(last .text)" = "Everything is up to date." ]
+}
+
+@test "finishing one takes no file of the person's that is in the way of another package" {
+  cut_off
+  write_file "$FILES/steady/usr/share/steady" theirs
+  package "$COMPUTER/repos/cachyos" steady 1.2-1
+  rm -r "$FILES/steady"
+  repo-add -q "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" "$COMPUTER/repos/cachyos/steady-1.2-1-any.pkg.tar.gz" >/dev/null
+  # Newer than the one fetched a moment ago, or pacman keeps that.
+  touch -d '+1 minute' "$COMPUTER/repos/cachyos/cachyos.db.tar.gz"
+  write_file "$COMPUTER/root/usr/share/steady" mine
+  fails update
+  [[ $(last .detail) == *"usr/share/steady exists in filesystem"* ]]
+  [ "$(cat "$COMPUTER/root/usr/share/steady")" = mine ]
+  [ -s "$NOVA_UPDATE_UNFINISHED" ]
+}
+
+@test "nothing is written over where nothing was cut off" {
+  local name
+  for name in daemon steady; do
+    write_file "$FILES/$name/usr/share/both" "$name"
+    package "$COMPUTER/repos/cachyos" "$name" 1.3-1
+    rm "$FILES/$name/usr/share/both"
+    repo-add -q "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" "$COMPUTER/repos/cachyos/$name-1.3-1-any.pkg.tar.gz" >/dev/null
+  done
+  fails update
+  [[ $(last .detail) == *"usr/share/both exists in both "* ]]
+  [ ! -e "$COMPUTER/root/usr/share/both" ]
+}
+
+@test "what a failed update began with is kept for the next one" {
+  says 1 'Packages (2) settled-1.1-1 nova-2.1.0-1' ':: Processing package changes...' 'upgrading settled...' \
+    'error: problem occurred while upgrading settled'
+  fails update
+  [ "$(cat "$NOVA_UPDATE_UNFINISHED")" = settled ]
+}
+
+@test "a package list spoiled by a page of a hotel's network is fetched anew" {
+  pacman -Sy >/dev/null
+  echo '<html>Please sign in</html>' >"$COMPUTER/db/sync/cachyos.db"
+  update
+  [ "$(last .phase)" = done ]
+  [ "$(installed painter)" = 1:1.1-2 ]
 }
 
 @test "a hook that fails after the upgrade: its name, and how to go back" {
@@ -143,6 +208,23 @@ says() { # status line...
   [ "$(last .back)" = "Snapshot 7 was taken before the update." ]
 }
 
+@test "a server skipped on the way is not why the installing failed" {
+  says 1 'Packages (1) a-1-1' ':: Retrieving packages...' \
+    "error: failed retrieving file 'a-1-1-any.pkg.tar.zst' from mirror.example.org : Connection timed out" \
+    ':: Processing package changes...' 'upgrading a...' 'error: problem occurred while upgrading a' \
+    'error: failed to commit transaction (transaction aborted)'
+  fails update
+  [ "$(last .text)" = "pacman stopped: failed to commit transaction (transaction aborted)." ]
+}
+
+@test "a disk that fills up during the download is no trouble with the network" {
+  says 1 'Packages (1) a-1-1' ':: Retrieving packages...' \
+    "error: failed retrieving file 'a-1-1-any.pkg.tar.zst' from mirror.example.org : Failure writing output to destination, passed 16384 returned 0" \
+    'error: failed to commit transaction (failed to retrieve some files)'
+  fails update
+  [ "$(last .text)" = "There is not enough space on the disk. Make room, then try again." ]
+}
+
 @test "a packager's key that is not known yet: the keyrings first, then once more" {
   says 1 'error: a: signature from "B" is unknown trust' 'error: failed to commit transaction (invalid or corrupted package)'
   stub pacman "case \$1 in
@@ -158,6 +240,18 @@ says() { # status line...
   [ "$(last .text)" = "A package could not be verified. Try again in a few hours." ]
 }
 
+@test "nor one whose key the key servers do not give either" {
+  says 1 'error: key "F4A617F51C9D1FA3" could not be imported' 'error: required key missing from keyring' \
+    'error: failed to commit transaction (unexpected error)'
+  stub pacman "case \$1 in
+    -Syu) [[ ! -e $COMPUTER/keys ]] || { echo 'Packages (1) a-1-1'; echo 'upgrading a...'; exit 0; }; cat $COMPUTER/says; exit 1 ;;
+    -Qq) echo archlinux-keyring ;;
+    -Sy) touch $COMPUTER/keys ;;
+  esac"
+  update
+  [ "$(last .text)" = "1 package updated." ]
+}
+
 @test "Flatpak's apps, the system's and the person's, with the graphics drivers they need" {
   mkdir -p "$HOME/.local/share/flatpak/repo"
   stub flatpak 'echo "$FLATPAK_GL_DRIVERS" >>"$COMPUTER/drivers"
@@ -171,12 +265,24 @@ says() { # status line...
   grep -- "XDG_RUNTIME_DIR=/run/user/$(id -u)" "$COMPUTER/as-user"
 }
 
+@test "Flatpak's apps that could not be updated are not called up to date" {
+  mkdir -p "$HOME/.local/share/flatpak/repo"
+  stub flatpak '[[ $* == *--user* ]] || exit 0; echo "error: While pulling: No space left on device"; exit 1'
+  says 0 ' there is nothing to do'
+  update
+  [ "$(last .text)" = "Everything else is up to date, but not every app from Flatpak could be updated." ]
+  [[ $(last .detail) == *"No space left on device"* ]]
+}
+
 @test "it starts once, as a unit of the system's, for who asked" {
   stub systemctl 'exit 3'
   stub systemd-run 'echo "$*" >>"$COMPUTER/started"'
   PKEXEC_UID=1234 system
   [[ $(cat "$COMPUTER/started") == *"--unit=nova-update "*"/usr/lib/nova/nova-update-system for 1234" ]]
   [ -e "$NOVA_UPDATE_RUN/progress" ]
+  # Nobody else can hold it, and so keep updates from starting.
+  [ "$(stat -c %a "$NOVA_UPDATE_RUN/lock")" = 600 ]
+  [ "$(stat -c %a "$NOVA_UPDATE_RUN/progress")" = 644 ]
   stub systemctl 'exit 0'
   PKEXEC_UID=1234 system
   [ "$(wc -l <"$COMPUTER/started")" -eq 1 ]

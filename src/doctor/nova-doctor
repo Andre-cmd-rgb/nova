@@ -86,7 +86,11 @@ check_others() {
   while read -r pid name; do
     name=${name##*/}
     case $name in
-      *polkit*agent* | lxpolkit | *-polkit | *policykit-agent* | soteria) what="Two windows ask for the same password." ;;
+      *polkit*agent* | lxpolkit | *-polkit | *policykit-agent* | soteria)
+        # Nova's gave up when it came second: with this one stopped, nobody would ask.
+        problem "other-$name" "$name asks for passwords, not Nova" "Only one program can, and it was first. Take it out of what starts with the session, then log out."
+        continue
+        ;;
       waybar | hyprpanel | ags | eww) what="It draws a second bar." ;;
       hyprpaper | swaybg | swww-daemon | awww-daemon | wpaperd) what="It draws over Nova's wallpaper." ;;
       hypridle | swayidle) what="It locks the screen or turns it off at times of its own." ;;
@@ -206,19 +210,19 @@ check_disk() {
     ((free < 2000000000 && free * 20 < size)) || continue
     cached=$(du -sb "$(pacman-conf CacheDir | sed -n 1p)" 2>/dev/null | cut -f 1)
     set -- "disk-$where" "The disk is almost full" "$((free / 1000000)) MB are left on $where. Settings cannot be kept and updates fail when nothing is left."
-    if [[ $where == / ]] && ((${cached:-0} > 1000000000)); then
+    if [[ $where == / ]] && ((${cached:-0} > 1000000000)) && command -v paccache >/dev/null; then
       problem "$@" pkexec paccache -rk1
     else
       problem "$@"
     fi
-  done < <(df -B1 --output=avail,size,target / "$HOME" 2>/dev/null | sed 1d | sort -u)
+  done < <(df -B1 --output=avail,size,target / "$HOME" 2>/dev/null | sed 1d | sort -u -k 1,2) # one disk may hold both
 }
 
 check_lock() {
   local lock
   lock=$(pacman-conf DBPath 2>/dev/null)/db.lck
-  [[ -e $lock ]] && ! pgrep -x 'pacman|paru|yay|pamac.*|packagekitd|octopi.*|shelly.*' >/dev/null || return 0
-  problem update "An update was cut off" "Nothing can be installed until it is finished." nova update run
+  [[ -e $lock || -s ${NOVA_UPDATE_UNFINISHED:-/var/lib/nova/update-unfinished} ]] && ! pgrep -x 'pacman|paru|yay|pamac.*|packagekitd|octopi.*|shelly.*' >/dev/null || return 0
+  problem update "An update was cut off" "Some of its packages may be half installed. Finish it before you restart the computer." nova update run
 }
 
 # ---- all of them

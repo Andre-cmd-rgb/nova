@@ -1,5 +1,6 @@
 [Unit]
 Description=Move the session onto the packages just installed
+PartOf=nova-session.target
 
 [Service]
 Type=oneshot

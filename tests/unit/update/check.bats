@@ -120,6 +120,41 @@ ago() { # seconds: the last answer is that old
   [[ $(names system) == *linux-test* ]]
 }
 
+@test "a package of the person's own that holds the updates back is named" {
+  package "$SCRATCH/own" hobby 1-1 'depend = settled=1.0'
+  pacman -U --noconfirm "$SCRATCH"/own/*.pkg.tar.gz >/dev/null
+  check
+  [ "$(jq -r .error "$OUT")" = "hobby, which is not from the package servers, does not fit the new packages. Update or remove it." ]
+  [[ $(names system) == *linux-test* ]]
+}
+
+@test "what an update that was cut off began with waits to be installed again" {
+  cut_off
+  check
+  [ "$(jq -c '[.updates[] | [.name, .old, .new]]' "$OUT")" = '[["painter","1:1.1-2","1:1.1-2"],["settled","1.1-1","1.1-1"]]' ]
+  jq -e '.error == null' "$OUT"
+}
+
+@test "a package list spoiled on the way is fetched anew at the next look" {
+  check
+  echo '<html>Please sign in</html>' >"$HOME/.local/state/nova/pacman/sync/cachyos.db"
+  check --refresh
+  check --refresh
+  jq -e '.error == null' "$OUT"
+  [ "$(names app)" = painter ]
+}
+
+@test "a look that waits for the network holds up nobody" {
+  check
+  ago 50000
+  stub systemd-ac-power 'exit 0'
+  stub nm-online 'touch "$SCRATCH/waiting"; sleep 20; exit 1'
+  check --background 3>&- &
+  timeout 5 bash -c 'until [[ -e $SCRATCH/waiting ]]; do sleep 0.05; done'
+  timeout 10 "$REPO_ROOT/src/update/nova-update-check" --json >/dev/null
+  pkill -P "$!" || true
+}
+
 @test "Flatpak's updates, with their names and sizes" {
   stub flatpak 'case "$*" in
     "remote-ls --updates"*) printf "org.example.Draw\tDraw\t2.0\t12.5\u00a0MB\norg.example.Runtime\t\t\t800\u00a0kB\n" ;;
@@ -151,6 +186,15 @@ ago() { # seconds: the last answer is that old
   echo another >"$NOVA_MODULES_DIR/$(uname -r)/pkgbase"
   check --refresh
   jq -e '.restart == false' "$OUT"
+  # An older card's driver, whose package has another name.
+  package "$SCRATCH/own" nvidia-580xx-utils 580.1-1 'provides = nvidia-utils=580.1'
+  pacman -U --noconfirm "$SCRATCH"/own/*.pkg.tar.gz >/dev/null
+  package "$COMPUTER/repos/cachyos" nvidia-580xx-utils 580.2-1 'provides = nvidia-utils=580.2'
+  repo-add -q "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" "$COMPUTER/repos/cachyos"/nvidia-*.pkg.tar.gz >/dev/null
+  echo 580.1 >"$NOVA_NVIDIA_VERSION_FILE"
+  check --refresh
+  jq -e .restart "$OUT"
+  rm "$NOVA_NVIDIA_VERSION_FILE"
   # Installed before, and not running yet.
   stub nova-update-restart-needed 'echo "The kernel was updated"'
   check --offline
@@ -158,7 +202,12 @@ ago() { # seconds: the last answer is that old
 }
 
 @test "what Arch announced since the last full upgrade" {
-  echo '[2026-12-20T10:00:00+0100] [PACMAN] starting full system upgrade' >>"$NOVA_PACMAN_LOG"
+  # The last that went in: one that failed after it read nobody the news.
+  printf '%s\n' "[2026-12-20T10:00:00+0100] [PACMAN] Running 'pacman -Syu'" '[2026-12-20T10:00:00+0100] [PACMAN] starting full system upgrade' \
+    '[2026-12-20T10:01:00+0100] [ALPM] transaction started' '[2026-12-20T10:02:00+0100] [ALPM] transaction completed' \
+    "[2026-12-23T10:00:00+0100] [PACMAN] Running 'pacman -Syu'" '[2026-12-23T10:00:00+0100] [PACMAN] starting full system upgrade' \
+    "[2026-12-24T10:00:00+0100] [PACMAN] Running 'pacman -S painter'" '[2026-12-24T10:01:00+0100] [ALPM] transaction started' \
+    '[2026-12-24T10:02:00+0100] [ALPM] transaction completed' >"$NOVA_PACMAN_LOG"
   stub curl 'cat <<XML
 <rss><channel><title>Arch Linux: Recent news updates</title><link>https://archlinux.org/news/</link>
 <item><title>Move &amp; merge: &lt;one&gt; step by hand</title><link>https://archlinux.org/news/move/</link><description>x</description><pubDate>Tue, 22 Dec 2026 08:00:00 +0000</pubDate></item>

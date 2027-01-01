@@ -43,9 +43,18 @@ fi
 
 status=0
 if ((waiting)); then
-  trap 'printf "\n%s\n" "The update goes on without this window. nova update shows it again."; exit 130' INT
-  last='' phase=failed text='The update stopped.'
-  while IFS= read -r line; do
+  last='' phase=failed text='The update stopped.' run=''
+  # Before the password is given there is none to go on, and the question for it goes too.
+  trap 'echo
+    if systemctl --quiet is-active nova-update.service; then
+      echo "The update goes on without this window. nova update shows it again."
+    else
+      kill "$run" 2>/dev/null || true
+    fi
+    exit 130' INT
+  exec 4< <(exec nova-update-run --json-progress)
+  run=$!
+  while IFS= read -r line <&4; do
     last=$line
     IFS=$'\t' read -r phase percent text < <(jq -r '[.phase, .percent, .text] | @tsv' <<<"$line")
     case $phase in
@@ -53,7 +62,8 @@ if ((waiting)); then
       password) echo "$text" ;;
       *) bar "$percent" "$text" ;;
     esac
-  done < <(nova-update-run --json-progress)
+  done
+  exec 4<&-
   clear_line
   trap - INT
   if [[ $phase == "done" ]]; then

@@ -112,6 +112,15 @@ expect() { # the line `only` should print
   expect "other-waybar | waybar is running beside Nova | systemctl --user stop waybar.service"
 }
 
+@test "another program asks for passwords: stopping it now would leave nobody to ask" {
+  bash -c 'exec -a /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 sleep 60' 3>&- &
+  PROGRAM=$!
+  timeout 5 bash -c "until tr '\\0' ' ' </proc/$PROGRAM/cmdline | grep '^/usr/lib/polkit' >/dev/null; do sleep 0.05; done"
+  stub nova-session-pgrep "echo $PROGRAM"
+  stub ps 'echo -'
+  expect "other-polkit-gnome-authentication-agent-1 | polkit-gnome-authentication-agent-1 asks for passwords, not Nova | none"
+}
+
 @test "a mistake in the person's own settings, by its line" {
   printf '{\n  "bar": {,\n}\n' >"$CONFIG/shell.json"
   expect "settings-shell | A mistake in shell.json, line 2 | nova launch editor $CONFIG/shell.json"
@@ -172,6 +181,12 @@ expect() { # the line `only` should print
   [ "$output" = "Nova is fine." ]
 }
 
+@test "one that was cut off, where the start of the computer took pacman's lock away" {
+  export NOVA_UPDATE_UNFINISHED=$SCRATCH/unfinished
+  echo linux-cachyos >"$NOVA_UPDATE_UNFINISHED"
+  expect "update | An update was cut off | nova update run"
+}
+
 @test "a theme cut off half way" {
   stub nova-theme 'echo white'
   : >"$THEME/kitty.conf"
@@ -183,7 +198,13 @@ expect() { # the line `only` should print
   expect "disk-/ | The disk is almost full | none"
   mkdir "$SCRATCH/cache"
   truncate -s 2G "$SCRATCH/cache/old.pkg.tar.zst"
+  stub paccache ''
   expect "disk-/ | The disk is almost full | pkexec paccache -rk1"
+}
+
+@test "one disk with the system and the homes on it is full once" {
+  stub df 'echo "Avail 1B-blocks Mounted"; echo "900000000 100000000000 /"; echo "900000000 100000000000 /home"'
+  expect "disk-/ | The disk is almost full | none"
 }
 
 @test "a change to a settings file that was cut off" {

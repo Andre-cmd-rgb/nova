@@ -37,6 +37,7 @@ lists=$state/pacman
 real=$(pacman-conf DBPath)
 real=${real%/}
 root=$(pacman-conf RootDir)
+unfinished=${NOVA_UPDATE_UNFINISHED:-/var/lib/nova/update-unfinished} # nova-update-system's
 
 # ---- the answer, for a person
 
@@ -92,8 +93,10 @@ if $background; then
   ((age > 11 * 3600)) || exit 0
   battery=$(cat "${NOVA_SYS:-/sys}"/class/power_supply/BAT*/capacity 2>/dev/null | sort -n | sed -n 1p) || true
   systemd-ac-power || ((${battery:-100} >= 30)) || exit 0
-  # After a sleep or a login the network takes a moment.
+  # After a sleep or a login the network takes a moment, in which a person may ask.
+  flock -u 9
   nm-online -q -t 60 2>/dev/null || exit 0
+  flock 9
   metered=$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
     org.freedesktop.NetworkManager Metered 2>/dev/null) || metered=''
   [[ $metered != 'u 1' && $metered != 'u 3' ]] || exit 0 # yes, and a guessed yes
@@ -113,22 +116,41 @@ touch plan flatpak flatpak.old aur news
 # ---- CachyOS's packages
 
 packages() {
+  local again=() own broken
+  mkdir -p "$lists"
+  rm -rf "$lists/local"
+  ln -s "$real/local" "$lists/local"
+  # pacman stops at a package that was cut off while it was unpacked, and has
+  # no description: then a copy without it.
+  if [[ -s $unfinished ]] && broken=$(find "$real/local" -mindepth 1 -maxdepth 1 -type d ! -exec test -s {}/desc \; -printf '%f\n') && [[ -n $broken ]]; then
+    rm "$lists/local"
+    cp -Rs "$real/local" "$lists/local"
+    (cd "$lists/local" && xargs -d '\n' rm -r -- <<<"$broken")
+  fi
   if ! $offline; then
-    mkdir -p "$lists"
-    ln -sfn "$real/local" "$lists/local"
     rm -f "$lists/db.lck"
     timeout 120 fakeroot -- pacman -Sy --disable-sandbox-filesystem --dbpath "$lists" --logfile /dev/null &>sync.log ||
       echo "The package servers did not answer." >error
   fi
+  # What an update that was cut off began with is installed again.
+  [[ ! -s $unfinished ]] || mapfile -t again < <(grep -xFf "$unfinished" installed.names | grep -xFf <(pacman -Slq --dbpath "$lists" 2>/dev/null))
   # As the upgrade would go: with what replaces a package and what is new.
   # The size is what is still to be downloaded.
-  if pacman -Su --print --print-format '= %r %n %v %s' --noconfirm --dbpath "$lists" >plan.out 2>&1; then
+  if pacman -Su --print --print-format '= %r %n %v %s' --noconfirm --dbpath "$lists" "${again[@]}" >plan.out 2>&1; then
     grep '^= ' plan.out >plan || true
     return 0
   fi
   LC_ALL=C pacman -Qu --dbpath "$lists" 2>/dev/null | awk '!/\[/ { print "= -", $1, $4, 0 }' >plan || true
+  # A list that is no list, as a hotel's sign-in page leaves one: a new one next time.
+  ! grep -qF "$lists/sync/" plan.out || rm -rf "$lists/sync"
   [[ ! -s error ]] || return 0
-  sed -nE 's/^:: (.*(conflict|breaks|unable to).*)/These updates do not fit together yet: \1./p' plan.out | sed -n '$p' >error
+  # lint-patterns: pipefail the q is pacman's, not grep's
+  own=$(sed -n 's/^::.* required by //p' plan.out | grep -xFf <(pacman -Qmq --dbpath "$lists" 2>/dev/null) | sed -n 1p) || own=''
+  if [[ -n $own ]]; then
+    echo "$own, which is not from the package servers, does not fit the new packages. Update or remove it." >error
+    return 0
+  fi
+  sed -nE 's/^:: (.*(breaks|unable to).*)/These updates do not fit together yet: \1./p' plan.out | sed -n '$p' >error
   [[ -s error ]] || sed -n 's/^error: /pacman stopped: /p' plan.out | sed -n 1p >error
 }
 
@@ -175,7 +197,9 @@ aur() {
 news() {
   local since
   ! $offline || { jq -r '.news[] | [.title, .url, .date] | @tsv' "$out" >news; return; }
-  since=$(grep 'starting full system upgrade' "${NOVA_PACMAN_LOG:-/var/log/pacman.log}" 2>/dev/null | tail -n 1) || return 0
+  # One that did not go in left the person with the news unread, or not followed.
+  since=$(awk '/\[PACMAN\] Running / { began = "" } /starting full system upgrade/ { began = $1 }
+    began && /\[ALPM\] transaction completed/ { since = began } END { print since }' "${NOVA_PACMAN_LOG:-/var/log/pacman.log}" 2>/dev/null) && [[ -n $since ]] || return 0
   since=${since#[}
   since=$(date -d "${since%%]*}" +%s 2>/dev/null) || return 0
   curl -fsS --max-time 15 https://archlinux.org/feeds/news/ 2>/dev/null |
@@ -188,6 +212,7 @@ news() {
 
 # It warns of a repository whose list was never fetched.
 pacman -Q >installed 2>/dev/null || { echo "nova-update-check: pacman does not say what is installed" >&2; exit 1; }
+cut -d ' ' -f 1 installed >installed.names
 packages &
 flatpaks &
 aur &
@@ -199,7 +224,7 @@ apps >apps
 # NVIDIA's module, which the new driver's libraries do not work with.
 restart=false
 kernel=$(cat "${NOVA_MODULES_DIR:-/usr/lib/modules}/$(uname -r)/pkgbase" 2>/dev/null) || kernel=''
-[[ ! -e ${NOVA_NVIDIA_VERSION_FILE:-/sys/module/nvidia/version} ]] || nvidia='nvidia-utils'
+[[ ! -e ${NOVA_NVIDIA_VERSION_FILE:-/sys/module/nvidia/version} ]] || nvidia=$(pacman -Qq nvidia-utils 2>/dev/null) || nvidia=''
 if awk -v kernel="$kernel" -v nvidia="${nvidia:-}" '$3 == kernel || $3 == nvidia { found = 1 } END { exit !found }' plan ||
   nova-update-restart-needed >/dev/null 2>&1; then
   restart=true

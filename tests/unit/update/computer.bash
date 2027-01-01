@@ -75,6 +75,7 @@ take_computer() {
   for name in curl paru yay flatpak systemctl nova-update-restart-needed systemd-ac-power nm-online; do stub "$name" 'exit 1'; done
   export COMPUTER BIN HOME=$SCRATCH/home NOVA_SYS=$SCRATCH/sys NOVA_PACMAN_LOG=$SCRATCH/computer/pacman.log
   export NOVA_MODULES_DIR=$SCRATCH/modules NOVA_NVIDIA_VERSION_FILE=$SCRATCH/nvidia NOVA_UPDATE_RUN=$SCRATCH/run
+  export NOVA_UPDATE_UNFINISHED=$SCRATCH/var/update-unfinished
   export PATH="$BIN:$PATH" LC_ALL=C.UTF-8
   mkdir "$NOVA_UPDATE_RUN"
 }
@@ -85,3 +86,12 @@ stub() { # name script
 }
 
 installed() { pacman -Q "$1" | cut -d ' ' -f 2; }
+
+# The power went while `painter` was unpacked, the last of an update: its
+# files are there, and the database has no more than its name.
+cut_off() {
+  pacman -Syu --noconfirm >/dev/null
+  rm "$COMPUTER"/db/local/painter-*/{desc,files}
+  rm "$COMPUTER/root/usr/share/painter.bin"
+  write_file "$NOVA_UPDATE_UNFINISHED" $'settled\npainter\ngone-since\n'
+}
