@@ -81,14 +81,26 @@ stub() { # name body
 }
 
 @test "facts: what an app's sandbox lets through" {
-  sandbox() { # filesystems shared devices
-    printf '[Application]\nname=x\n[Context]\nshared=%s\nsockets=x11;wayland;\ndevices=%s\nfilesystems=%s\n[Session Bus Policy]\nfilesystems=host\n' "$2" "$3" "$1" >"$SCRATCH/metadata"
+  sandbox() { # filesystems shared devices [bus-policy [socket]]
+    printf '[Application]\nname=x\n[Context]\nshared=%s\nsockets=x11;wayland;%s\ndevices=%s\nfilesystems=%s\n[Session Bus Policy]\nfilesystems=host\n%s\n' "$2" "${5:-}" "$3" "$1" "${4:-}" >"$SCRATCH/metadata"
     nova-apps-facts flathub org.x.Y
   }
   stub flatpak '[[ $1 == remote-info ]] && cat "$SCRATCH/metadata"'
   [ "$(sandbox 'home;xdg-config/gtk-3.0;' 'network;ipc;' 'all;')" = '{"files":"all","network":true,"devices":true}' ]
   [ "$(sandbox 'xdg-run/pipewire-0;xdg-download:ro;' 'ipc;' 'dri;')" = '{"files":"some","network":false,"devices":false}' ]
   [ "$(sandbox 'xdg-run/pipewire-0;' '' '')" = '{"files":"none","network":false,"devices":false}' ]
+  files() { sandbox "$1" '' '' "${2:-}" "${3:-}" | jq -r .files; }
+  # Folders that are not the user's, and ones that are.
+  [ "$(files '/var/lib/flatpak/app:ro;/tmp;xdg-config/gtk-3.0:ro;')" = none ]
+  [ "$(files '/run/media;')" = some ]
+  [ "$(files 'xdg-config;')" = some ]
+  # No files of its own, and yet all: it has others read them.
+  [ "$(files '' org.freedesktop.Flatpak=talk)" = all ]
+  [ "$(files '' '' 'session-bus;')" = all ]
+  [ "$(files '' org.freedesktop.Notifications=talk)" = none ]
+  # Installed, as it was changed there.
+  stub flatpak '[[ "$1 $2" == "info --show-permissions" ]] && printf "[Context]\nfilesystems=home;\n"'
+  [ "$(nova-apps-facts flathub org.x.Y | jq -r .files)" = all ]
   stub flatpak 'exit 1'
   run nova-apps-facts flathub org.x.Y
   [[ $status == 1 && -z $output ]]
