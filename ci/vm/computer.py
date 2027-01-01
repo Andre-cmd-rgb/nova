@@ -294,7 +294,7 @@ class Computer(VM):
             odd = [f"{name}: {old.get(name)} => {new.get(name)}" for name in sorted(old.keys() | new.keys())
                    if old.get(name) != new.get(name) and not OWN.match(name)]
             self.check(f"{desktop}: the same {part}", "\n".join(odd))
-        for part in ("fonts", "default apps"):
+        for part in ("fonts", "default apps", "default terminal"):
             self.check(f"{desktop}: the same {part}", "\n".join(f"{name}: {before[part][name]} => {after[part][name]}" for name in before[part] if before[part][name] != after[part][name]))
         self.check(f"{desktop}: nothing runs that Nova started", "\n".join(name for name in after["started by"]["nova"] if name not in LASTING))
         self.check(f"{desktop}: nothing of Nova's in the menu", "\n".join(name for name in after["menu"] if NOVA_RUNS.search(name)))
