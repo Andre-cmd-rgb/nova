@@ -27,6 +27,9 @@ Item {
 
   // The window's name, for the compositor.
   property string windowName: "nova-prompts"
+  // Asked while the screen is shared: the others see black and not the card,
+  // by its window's name (data/hypr/rules.lua).
+  property bool unseen: false
   // Said under the fields besides what was wrong: PAM's own words.
   property string note: ""
   // Who asks, under the question.
@@ -68,6 +71,7 @@ Item {
     capsLock = false
     wrong = ""
     from = question.from
+    if (!surface) unseen = Privacy.screenInUse
     ask = question
     chosenId = question.chosen
     toggleStates = question.toggles.map(toggle => toggle.value)
@@ -249,6 +253,11 @@ Item {
     }
   }
 
+  ServiceHold {
+    service: Privacy
+    holder: root
+  }
+
   Shake {
     id: shaking
     target: root
@@ -264,7 +273,7 @@ Item {
       id: cardWindow
       anchors { top: true; bottom: true; left: true; right: true }
       color: "transparent"
-      WlrLayershell.namespace: root.windowName
+      WlrLayershell.namespace: root.windowName + (root.unseen ? "-unseen" : "")
       WlrLayershell.layer: WlrLayer.Overlay
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
       exclusionMode: ExclusionMode.Ignore

@@ -3,13 +3,16 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
+import qs.Commons
 import "lib"
 import "plugins/prompts" as Prompts
 import "plugins/prompts/PromptsModel.js" as Model
 
 // What nova-sessiond's duties and the card say to each other, over the
 // socket: a passphrase asked, wrong, asked again and right; a second dialog
-// that waits for the first; one its duty ends; and a choice.
+// that waits for the first; one its duty ends; and a choice, asked while the
+// screen is shared.
 ShellRoot {
   id: test
 
@@ -66,6 +69,7 @@ ShellRoot {
   function passphrase() {
     drive.say({ type: "ask", title: "Backup is encrypted", fields: [{ id: "passphrase", label: "Passphrase", secret: true }], accept: "Unlock" })
     waiter.when(() => card.surface !== null && card.surface.fields.count === 1 && !card.held, "the question is asked", () => {
+      check(card.surface.WlrLayershell.namespace === "nova-prompts", "on a card that a picture of the screen has too")
       phone.say({ type: "ask", title: "Pair", code: "123456", accept: "Pair" })
       card.answer()
       check(!card.checking, "an empty field is no answer")
@@ -95,9 +99,12 @@ ShellRoot {
 
   function share() {
     waiter.when(() => connected(drive), "a duty connects again", () => {
+      Privacy.shares = [{ name: "Meet", entry: "", nodes: [60] }]
       drive.say({ type: "ask", title: "Share Screen", accept: "Share", grants: true, chosen: "b",
         choices: [{ id: "a", label: "A" }, { id: "b", label: "B" }], toggles: [{ id: "remember", label: "Again", value: false }] })
       waiter.when(() => card.surface !== null && !card.held, "the list is asked", () => {
+        check(card.surface.WlrLayershell.namespace === "nova-prompts-unseen", "while the screen is shared, on a card the others do not see")
+        Privacy.shares = []
         card.flip(0)
         card.answer()
         when(() => drive.heard.length === 3, "the duty hears the choice", () => {
