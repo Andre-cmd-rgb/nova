@@ -80,6 +80,14 @@ ended() { # phase back
   [ "$(calls nova-restart-shell)" -eq 1 ]
 }
 
+# The running shell takes it up (PluginRegistry.qml), and it is as new as Nova.
+@test "dictation being installed does not restart the shell" {
+  mkdir "$DB/local/nova-dictation-2.0.0-1"
+  touch "$DB/local/nova-dictation-2.0.0-1/desc"
+  after
+  [ "$(calls nova-restart-shell)" -eq 0 ]
+}
+
 @test "the shell is not restarted under a window of its own, or under the lock: a button does it" {
   touch "$DB/local/quickshell-0.3.1-2/desc"
   # The quarter of an hour it waits has passed.

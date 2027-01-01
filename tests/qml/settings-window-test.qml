@@ -26,6 +26,7 @@ ShellRoot {
 
   readonly property string home: Quickshell.env("HOME")
   property bool hidden: false
+  property var services: ({ "nova.notifications": {} })
 
   function same(got, want, what) {
     const ok = JSON.stringify(got) === JSON.stringify(want)
@@ -44,10 +45,11 @@ ShellRoot {
   FileView { id: reads; path: test.home + "/state-reads"; printErrors: false; blockAllReads: true }
 
   QtObject { id: hyprland; signal rawEvent(var event) }
+  QtObject { id: dictating; property bool downloading: false; property bool running: false }
 
   Settings.Panel {
     id: settings
-    shell: ({ serviceFor: id => id === "nova.notifications" ? {} : null, hide: id => { test.hidden = true }, appLibrary: null })
+    shell: ({ serviceFor: id => test.services[id] || null, hide: id => { test.hidden = true }, appLibrary: null })
   }
 
   readonly property var whole: ({
@@ -137,9 +139,14 @@ ShellRoot {
           jobs.setText(step("failed", "An old one") + step("running", "") + step("failed", "It could not be downloaded."))
           waiter.when(() => button("Install…") && text("It could not be downloaded."), "and why it did not work", () => {
             jobs.setText(step("failed", "An old one") + step("running", "") + step("done", ""))
-            waiter.when(() => /nova-restart-shell\nnova-settings dictation\n/.test(calls()), "once it is in, the shell takes it up and Settings is back on its page", () => {
-              settings.open(JSON.stringify({ page: "bar" }))
-              fails()
+            services = { "nova.notifications": {}, "nova.dictation": dictating }
+            waiter.when(() => settings.page === "dictation" && text("Speech model"), "once it is in, its own page is there", () => {
+              same([calls().indexOf("nova-restart-shell"), settings.pages.filter(page => page.label === "Dictation").length], [-1, 1], "the one of it, without a restart")
+              services = { "nova.notifications": {} }
+              waiter.when(() => button("Install…"), "and taken off again, it can be installed again", () => {
+                settings.open(JSON.stringify({ page: "bar" }))
+                fails()
+              })
             })
           })
         })

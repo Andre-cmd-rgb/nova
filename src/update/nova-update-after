@@ -46,7 +46,7 @@ newer() { # program package...
   return 1
 }
 
-if newer quickshell nova nova-dictation quickshell qt6-base qt6-declarative; then
+if newer quickshell nova quickshell qt6-base qt6-declarative; then
   # The lock, also where nobody can say whether it is on, and what would close
   # with the shell: a window, a panel, a password or a reply being typed.
   open() {

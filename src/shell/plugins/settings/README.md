@@ -18,7 +18,7 @@ would run, and the state is read again after it.
 | `when` | what this computer must have: a key of the state's `has`, or `!key` for what it must not |
 | `standsFor` | the page it is there in place of, on a computer without what that one needs: Settings asked for that opens this |
 | `empty` | what the page says while none of its views shows |
-| `service` | the plugin whose service must be on |
+| `service` | the plugin whose service must be on, or `!plugin` for one that must not; it goes before `when` |
 | `words` | what else people call it, for the search |
 
 ## A view

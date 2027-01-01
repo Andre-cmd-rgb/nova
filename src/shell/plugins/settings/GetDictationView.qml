@@ -6,7 +6,8 @@ import qs.Ui
 
 // Dictation's page while its package is not installed: one line that offers
 // it. The App Center's job (nova-apps-job) installs it, and goes on with
-// Settings closed.
+// Settings closed. The shell takes it up as it is installed, and its own page
+// is there in place of this one.
 Section {
   id: root
 
@@ -17,13 +18,6 @@ Section {
   property int passed: -1
   readonly property string stage: job.state || ""
   readonly property bool busy: ["waiting", "running", "done"].indexOf(stage) >= 0
-
-  // The shell takes it up as it starts anew, and Settings is back on its
-  // page. With Settings closed meanwhile, nova-update-after sees to it.
-  onStageChanged: {
-    if (stage === "done" && Window.visibility !== Window.Hidden)
-      Quickshell.execDetached(["sh", "-c", "nova-restart-shell && nova-settings dictation"])
-  }
 
   Line {
     label: "Dictation"

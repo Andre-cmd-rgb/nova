@@ -206,7 +206,9 @@ stub() { # name body: logs "name args" to $CALLS, then runs body
   grep -q 'install-dictation' < <(make -s -C "$REPO_ROOT" --eval='print-%: ; @echo $($*)' print-INSTALL_TARGETS)
   # Two packages with the same file cannot both be installed.
   make -n -C "$REPO_ROOT" DESTDIR=/nowhere CARGO_TARGET_DIR=/nowhere install >"$SCRATCH/nova"
-  fails grep -oE 'plugins/dictation/|DictationView|nova-dictat(e|ion)|dictation\.lua' "$SCRATCH/nova"
+  fails grep -oE 'plugins/dictation/|nova-dictat(e|ion)|dictation\.lua' "$SCRATCH/nova"
+  # The running shell would not find it, were it to come later.
+  grep -q '/DictationView.qml' "$SCRATCH/nova"
   "$REPO_ROOT/tools/plugin-index" "$REPO_ROOT/src/shell/plugins" >"$SCRATCH/index.json"
   fails grep nova.dictation "$SCRATCH/index.json"
   mkdir -p "$SCRATCH/target/release"
@@ -219,7 +221,6 @@ stub() { # name body: logs "name args" to $CALLS, then runs body
 /usr/share/nova/shell/plugins/dictation/Dictation.qml
 /usr/share/nova/shell/plugins/dictation/bin/dictation
 /usr/share/nova/shell/plugins/dictation/manifest.json
-/usr/share/nova/shell/plugins/settings/DictationView.qml
 /usr/share/nova/shell/plugins/with-dictation.json" ]
   [ "$(jq -r '.[] | .dir + " " + .manifest.id' "$SCRATCH/root/usr/share/nova/shell/plugins/with-dictation.json")" = "dictation nova.dictation" ]
   [ -x "$SCRATCH/root/usr/lib/nova/bin/nova-dictation" ]

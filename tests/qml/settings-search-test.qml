@@ -108,9 +108,7 @@ Column {
     index.pages = JSON.parse(index.text("pages.json"))
     const read = index.get()
     for (const page of index.pages) console.log("read " + page.id + ": " + read.pages[page.id].map(entry => entry.label).join(", "))
-    // DictationView.qml is there with its package alone.
-    const there = page => page.views.some(name => index.text(name + ".qml") !== "")
-    same(index.pages.filter(page => there(page) && read.pages[page.id].length === 0).map(page => page.id), [], "every page says something to find")
+    same(index.pages.filter(page => read.pages[page.id].length === 0).map(page => page.id), [], "every page says something to find")
     const first = query => {
       const answer = Search.find(read, index.pages, query)
       const row = answer.rows[answer.best]
