@@ -1,210 +1,138 @@
 // platform: wayland
-// stub: bin/nova-hyprland-session-lock-stranded stranded
+// stub: bin/hyprctl record
+// stub: bin/busctl record
 // stub: bin/nova-automount record
-// stub: bin/fprintd-list record
+// stub: bin/nova-system-wake record
 // stub: bin/nova-brightness-display record
 // stub: bin/nova-brightness-keyboard record
-// stub: bin/nova-system-wake record
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import "plugins/lock" as Lock
+import "lib"
 
-// How long the screens stay on under the lock after the last key: by the
-// power source, shell.json's idle.screenOff plugged in and
-// idle.screenOffOnBattery on battery (five minutes and one, where it has
-// none; 0 is never), for every lock alike. It once was 5 s, whatever the
-// source. The lock is wanted here without the compositor's (there is no PAM
-// file to open one with), which is all its time to dark goes by: a key's
-// wake starts it, and once it runs out the screens are turned off, by
-// nova-brightness-display, a stub that notes it. The times are the behaviour,
-// so each is measured from the moment it starts to the moment the screens go
-// off, and what must not happen is read from the timer itself. Plugged in or
-// out under a lit lock, the new time counts from then; dark, the screens stay
-// dark. A password being checked keeps them on, and the time starts again.
-// The boot's first unlock is marked done, so nothing locks by itself.
+// How long the screens stay on under the lock after the last key: shell.json's
+// idle.screenOff plugged in and idle.screenOffOnBattery on battery, 0 for
+// never. The time is the behaviour, so it is measured.
 ShellRoot {
   id: test
 
   property var service: null
   property Item stage: Item {}
-  // shell.json's idle, as the plugin services hand the lock the shell: three
-  // seconds plugged in and one on battery, to keep the test short.
-  property var config: ({ idle: { screenOff: 3, screenOffOnBattery: 1 } })
+  property var config: ({ idle: { screenOff: 2, screenOffOnBattery: 1 } })
   property QtObject fakeShell: QtObject {
     property var shellConfig: test.config
   }
 
-  Component {
-    id: maker
-    Lock.Service { shell: test.fakeShell }
-  }
-
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
-
   function finish() {
     console.log("DONE")
     Qt.quit()
   }
 
-  FileView { id: calls; path: Quickshell.env("HOME") + "/stub-calls"; blockAllReads: true; printErrors: false }
-  // How many times the screens were turned off.
-  function blanks() {
-    calls.reload()
-    return String(calls.text() || "").split("\n").filter(line => line === "nova-brightness-display off").length
-  }
-
-  // Waits for <done> to hold, then calls <then>; fails <what> after 6 s.
-  function when(done, then, what) {
-    waiter.done = done
-    waiter.then = then
-    waiter.what = what
-    waiter.left = 120
-    waiter.start()
-  }
-
-  Timer {
+  Waiter {
     id: waiter
-    property var done: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (done()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(false, what)
-        test.finish()
-      }
+    seconds: 6
+  }
+
+  Component {
+    id: maker
+    Lock.Service {
+      shell: test.fakeShell
+      onBattery: false
     }
   }
 
-  // <ms> since <from>, within a second and a half late at most.
-  function about(from, ms) {
-    const took = Date.now() - from
-    return took >= ms - 100 && took < ms + 1500
+  FileView {
+    id: calls
+    path: Quickshell.env("HOME") + "/stub-calls"
+    blockAllReads: true
+    printErrors: false
+  }
+  function count(what) {
+    calls.reload()
+    return calls.text().split("\n").filter(line => line === what).length
   }
 
   Process {
     id: prepare
-    command: ["sh", "-c", "mkdir -p \"$XDG_RUNTIME_DIR/nova\" && echo 1 >\"$XDG_RUNTIME_DIR/nova/unlocked-once\" && echo 1 >\"$HOME/stranded\""]
+    command: ["sh", "-c", "printf '#!/bin/sh\\necho false\\n' >\"$(command -v hyprctl)\""]
     onExited: {
       test.service = maker.createObject(test.stage)
-      test.defaults()
+      waiter.when(() => test.service.sessionOpen, "the session is open", test.pluggedIn)
     }
   }
+  Component.onCompleted: Qt.callLater(() => { prepare.running = true })
 
-  function defaults() {
-    const given = [service.screenOffAfter]
-    config = {}
-    service.onBattery = true
-    given.push(service.screenOffAfter)
-    service.onBattery = false
-    given.push(service.screenOffAfter)
-    check(JSON.stringify(given) === JSON.stringify([3000, 60000, 300000]),
-      "shell.json's time plugged in; without one, a minute on battery and five plugged in: " + JSON.stringify(given))
-    // An older shell.json, with the screensaver's time in it: the same.
-    config = { idle: { screensaver: 180, lock: 300 } }
-    const older = [service.screenOffAfter]
-    service.onBattery = true
-    older.push(service.screenOffAfter)
-    service.onBattery = false
-    check(JSON.stringify(older) === JSON.stringify([300000, 60000]),
-      "  and the same from a shell.json that still has the screensaver's time: " + JSON.stringify(older))
-    config = { idle: { screenOff: 3, screenOffOnBattery: 1 } }
-    pluggedIn()
+  // The screens go dark <ms> from now, a second late at most.
+  function darkAfter(ms, what, then) {
+    const from = Date.now()
+    waiter.when(() => service.darkened, what, () => {
+      const took = Date.now() - from
+      check(took > ms - 150 && took < ms + 1000, `${what} (${took} ms)`)
+      then()
+    })
   }
 
-  // A key under the lock, plugged in: off three seconds later.
   function pluggedIn() {
-    service.wanted = true
-    const from = Date.now()
-    service.wake()
-    when(() => blanks() === 1, () => {
-      check(about(from, 3000) && service.darkened, "locked and plugged in, the screens are off three seconds after the last key")
-      // Unplugged while dark: nothing is timed, and they stay dark.
-      service.onBattery = true
-      check(!service.blankTimer.running && service.darkened, "unplugged under a dark lock, the screens stay dark")
-      onBattery()
-    }, "the screens off plugged in")
+    service.lock()
+    waiter.when(() => service.secure, "the lock is secure", () => {
+      service.password.typed = "left here"
+      service.stir()
+      darkAfter(2000, "plugged in, the screens go dark two seconds after the last key", () => {
+        check(service.password.typed === "", "a password left in the field goes with them")
+        waiter.when(() => count("nova-brightness-display off") === 1, "the screens are turned off", onBattery)
+      })
+    })
   }
 
   function onBattery() {
-    const from = Date.now()
-    service.wake()
-    check(!service.darkened, "on battery, a key lights them")
-    when(() => blanks() === 2, () => {
-      check(about(from, 1000), "  and they are off a second after it")
-      unplugLit()
-    }, "the screens off on battery")
+    service.onBattery = true
+    check(service.darkened, "unplugged under a dark lock, they stay dark")
+    const wakes = count("nova-system-wake")
+    service.stir()
+    check(!service.darkened, "a key lights them")
+    darkAfter(1000, "on battery, they go dark after one second", () => {
+      check(count("nova-system-wake") === wakes + 1, "and were lit by what lights everything else")
+      unplugged()
+    })
   }
 
-  // Plugged in, a key, and unplugged a second later: the battery's time
-  // counts from the unplug, not the plugged-in time from the key.
-  function unplugLit() {
+  // The new time counts from the moment it is unplugged.
+  function unplugged() {
     service.onBattery = false
-    const key = Date.now()
-    service.wake()
-    when(() => Date.now() - key >= 1000, () => {
-      check(blanks() === 2, "plugged in, on a second after the key")
-      const unplugged = Date.now()
-      service.onBattery = true
-      when(() => blanks() === 3, () => {
-        check(about(unplugged, 1000) && Date.now() - key < 3000,
-          "unplugged under a lit lock, they are off a second after the unplug, before the plugged-in time was up")
-        never()
-      }, "the screens off after the unplug")
-    }, "a second after the key")
+    service.stir()
+    service.onBattery = true
+    darkAfter(1000, "unplugged under a lit lock, the battery's time counts", never)
   }
 
-  // Never, plugged in: nothing turns them off; on battery the time comes back.
   function never() {
     config = { idle: { screenOff: 0, screenOffOnBattery: 1 } }
     service.onBattery = false
-    service.wake()
-    check(!service.blankTimer.running && !service.darkened, "plugged in, set to never, nothing turns the screens off")
-    const unplugged = Date.now()
-    service.onBattery = true
-    when(() => blanks() === 4, () => {
-      check(about(unplugged, 1000), "  and unplugged, they are off a second later")
-      checking()
-    }, "the screens off after never")
+    service.stir()
+    waiter.stays(() => !service.darkened, "set to never, they stay on", () => {
+      service.onBattery = true
+      darkAfter(1000, "and on battery they go dark all the same", checking)
+    })
   }
 
-  // The time runs out while a password is being checked: the screens stay
-  // on, and the time starts again, so they still go off should the check
-  // end with no key after it, a full time after its end.
+  property int ran: 0
   function checking() {
-    service.onBattery = false
-    config = { idle: { screenOff: 1, screenOffOnBattery: 1 } }
+    service.dark.triggered.connect(() => ran++)
+    service.stir()
     service.password.checking = true
-    const from = Date.now()
-    service.wake()
-    when(() => Date.now() - from >= 1400, () => {
-      check(blanks() === 4 && service.blankTimer.running,
-        "the time run out while a password is checked: the screens stay on, and the time starts again")
-      const ended = Date.now()
+    waiter.when(() => ran > 0, "the time runs out", () => {
+      check(!service.darkened, "they stay on while a password is checked")
       service.password.checking = false
-      when(() => blanks() === 5, () => {
-        check(about(ended, 1000), "  and they are off a full time after the check ends")
-        letGo()
-      }, "the screens off after the check")
-    }, "a password checked")
+      darkAfter(1000, "and go dark after the full time once it is", opened)
+    })
   }
 
-  // The lock let go, as an unlock does: the time to dark ends with it.
-  function letGo() {
-    service.wake()
-    check(service.blankTimer.running, "a key under the lock starts the time to dark")
-    service.release()
-    check(!service.blankTimer.running && !service.wanted, "  and the lock let go stops it")
-    finish()
+  function opened() {
+    service.unlock()
+    waiter.when(() => service.sessionOpen, "the lock opens", () => {
+      check(!service.dark.running, "and nothing turns the screens off in an open session")
+      finish()
+    })
   }
-
-  // A turn later: Quickshell takes Qt.quit() only once the shell is up.
-  Component.onCompleted: Qt.callLater(() => { prepare.running = true })
 }

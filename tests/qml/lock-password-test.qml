@@ -1,0 +1,164 @@
+// platform: wayland
+// stub: bin/hyprctl record
+// stub: bin/busctl record
+// stub: bin/nova-automount record
+// stub: bin/nova-system-wake record
+// warns: Cannot start
+import QtQuick
+import QtTest
+import Quickshell
+import Quickshell.Io
+import "plugins/lock" as Lock
+import "lib"
+
+// The lock opened and not opened by a password, through PAM, with rules of
+// the test's own in place of the computer's: $HOME/check reads the password
+// and says yes to "right". The keys go to the lock screen itself.
+ShellRoot {
+  id: test
+
+  readonly property string home: Quickshell.env("HOME")
+  property var service: null
+  property Item stage: Item {}
+
+  function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
+  function finish() {
+    console.log("DONE")
+    Qt.quit()
+  }
+
+  Waiter {
+    id: waiter
+    seconds: 5
+  }
+
+  Component {
+    id: maker
+    Lock.Service {}
+  }
+
+  TestCase {
+    id: keys
+    when: false
+  }
+
+  // The rules, written by <name>, each time they change.
+  Process {
+    id: sh
+    property var after: null
+    function run(script, then) {
+      after = then
+      command = ["sh", "-c", script]
+      running = true
+    }
+    onExited: after()
+  }
+  readonly property string auth: `auth [success=done default=ignore] pam_exec.so quiet expose_authtok ${home}/check\nauth required pam_deny.so\n`
+  function rules(name, text, then) { sh.run(`mkdir -p "$HOME/pam" && printf '%s' '${text}' >"$HOME/pam/${name}"`, then) }
+
+  Component.onCompleted: Qt.callLater(() => {
+    sh.run(`printf '#!/bin/sh\\necho false\\n' >"$(command -v hyprctl)"
+      printf '#!/bin/sh\\n[ "$(tr -d "\\\\0")" = right ]\\n' >"$HOME/check"
+      chmod +x "$HOME/check"`, () => rules("nova-lock-password", auth, () => {
+        service = maker.createObject(stage, { pamFolder: home + "/pam" })
+        waiter.when(() => service.sessionOpen, "the session is open", () => locked(wrong))
+      }))
+  })
+
+  // The lock up, and the keys on it.
+  function locked(then) {
+    service.lock()
+    check(service.locked && !service.sessionOpen, "asked for, the lock counts at once")
+    waiter.when(() => service.surfaces.length === 1 && service.secure, "the lock is secure", () => {
+      keys.parent = service.surfaces[0].contentItem
+      then()
+    })
+  }
+
+  function type(word) {
+    for (const letter of word) keys.keyClick(letter)
+    keys.keyClick(Qt.Key_Return)
+  }
+
+  function wrong() {
+    type("wrong")
+    const password = service.password
+    check(password.checking && password.typed === "", "Return starts the check, and the field is empty")
+    for (const letter of "rig") keys.keyClick(letter)
+    waiter.when(() => !password.checking, "the check ends", () => {
+      check(password.failure === "Wrong password" && service.locked, "a wrong password is said, and opens nothing")
+      check(password.given === "", "the password is not kept")
+      for (const letter of "ht") keys.keyClick(letter)
+      check(password.typed === "right" && password.failure === "", "what was typed during the check is still there")
+      let right = 0, took = 0
+      service.leavingChanged.connect(() => { if (service.leaving) right = right || Date.now() })
+      service.lockedChanged.connect(() => { if (!service.locked) took = took || Date.now() - right })
+      keys.keyClick(Qt.Key_Return)
+      waiter.when(() => service.sessionOpen, "the right password opens the lock", () => {
+        check(took > 0 && took < 250, `the right password opens it within 250 ms (${took})`)
+        check(password.typed === "" && password.given === "", "and nothing of it is left")
+        limited()
+      })
+    })
+  }
+
+  // pam_faillock says why it refuses, in lines of its own, before PAM asks.
+  function limited() {
+    const said = `auth optional pam_echo.so The account is locked due to 3 failed logins.\nauth optional pam_echo.so (9 minutes left to unlock)\n`
+    rules("nova-lock-password", said + "auth optional pam_exec.so quiet expose_authtok /bin/false\nauth required pam_deny.so\n", () => locked(() => {
+      type("right")
+      waiter.when(() => service.password.failure !== "", "the check ends", () => {
+        check(service.password.failure === "Too many tries. Try again in 9 minutes", "the system's limit is said, with its minutes: " + service.password.failure)
+        code()
+      })
+    }))
+  }
+
+  // A second question of PAM's, a one-time code's, which no module here asks.
+  QtObject {
+    id: asking
+    property string config: ""
+    property string message: "Password:"
+    property bool responseRequired: true
+    property var answers: []
+    function start() { return true }
+    function abort() {}
+    function respond(text) { answers = answers.concat([text]) }
+  }
+  function code() {
+    const pam = service.passwordPam
+    service.passwordPam = asking
+    type("right")
+    service.password.heard()
+    asking.message = "Verification code: "
+    service.password.heard()
+    check(!service.password.checking && service.password.prompt === "Verification code:", "a second question of PAM's is put to the person")
+    type("123456")
+    check(asking.answers.join() === "right,123456" && service.password.checking, "and answered with what they type next")
+    service.password.clear()
+    service.passwordPam = pam
+    silent()
+  }
+
+  // A module that never answers.
+  function silent() {
+    rules("nova-lock-password", "auth required pam_exec.so quiet expose_authtok /bin/sleep 60\n", () => {
+      service.patience.interval = 300
+      type("right")
+      waiter.when(() => service.password.failure !== "", "a check that never ends is given up", () => {
+        check(service.password.failure === "Could not check the password" && !service.password.checking && service.locked,
+          "that is said, and the field is free again")
+        gone()
+      })
+    })
+  }
+
+  // Without Nova's own file the system's rules open the lock.
+  function gone() {
+    rules("system-auth", auth, () => sh.run("rm \"$HOME/pam/nova-lock-password\"", () => {
+      service.patience.interval = 20000
+      type("right")
+      waiter.when(() => service.sessionOpen, "without Nova's rules the system's open it", finish)
+    }))
+  }
+}
