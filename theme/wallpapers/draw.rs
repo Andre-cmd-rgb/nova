@@ -27,13 +27,12 @@ type Painter<'a> = Box<dyn Fn(f32, f32) -> Linear + 'a>;
 /// A design: its painter, for a look and a pixel's size in heights.
 type Design = for<'a> fn(&'a Look, f32) -> Painter<'a>;
 
-const DESIGNS: [(&str, Design); 6] = [
+const DESIGNS: [(&str, Design); 5] = [
     ("folds", folds),
     ("horizon", horizon),
     ("rings", rings),
     ("reeds", reeds),
     ("ridges", ridges),
-    ("aurora", aurora),
 ];
 
 fn main() -> ExitCode {
@@ -67,7 +66,9 @@ fn run(args: &[&str]) -> Result<(), String> {
         }
         _ => return Err("draw <design> <colors.toml> <width>x<height>, or draw grain".into()),
     };
-    grain(&mut pixels, width);
+    if std::env::var_os("DRAW_NO_GRAIN").is_none() {
+        grain(&mut pixels, width);
+    }
     let mut out = BufWriter::new(io::stdout().lock());
     write!(out, "P6\n{width} {height}\n255\n")
         .and_then(|()| out.write_all(&pixels))
@@ -81,9 +82,21 @@ fn read_ppm(mut input: impl Read) -> Result<(usize, usize, Vec<u8>), String> {
     let mut numbers = Vec::new();
     let mut at = 2;
     while numbers.len() < 3 {
-        let end = at + 1 + all.get(at + 1..).unwrap_or_default().iter().take_while(|b| !b.is_ascii_whitespace()).count();
-        let word = all.get(at + 1..end).and_then(|w| std::str::from_utf8(w).ok());
-        numbers.push(word.and_then(|w| w.parse::<usize>().ok()).ok_or("no PPM came in")?);
+        let end = at
+            + 1
+            + all
+                .get(at + 1..)
+                .unwrap_or_default()
+                .iter()
+                .take_while(|b| !b.is_ascii_whitespace())
+                .count();
+        let word = all
+            .get(at + 1..end)
+            .and_then(|w| std::str::from_utf8(w).ok());
+        numbers.push(
+            word.and_then(|w| w.parse::<usize>().ok())
+                .ok_or("no PPM came in")?,
+        );
         at = end;
     }
     let pixels = all.split_off(all.len().min(at + 1));
@@ -96,6 +109,7 @@ fn read_ppm(mut input: impl Read) -> Result<(usize, usize, Vec<u8>), String> {
 fn draw(design: Design, look: &Look, width: usize, height: usize) -> Vec<u8> {
     let unit = height as f32;
     let paint = design(look, 1.0 / unit);
+    let quiet = std::env::var_os("DRAW_NO_NOISE").is_some();
     let mut out = Vec::with_capacity(width * height * 3);
     for row in 0..height {
         for column in 0..width {
@@ -105,7 +119,11 @@ fn draw(design: Design, look: &Look, width: usize, height: usize) -> Vec<u8> {
             for (channel, value) in color.into_iter().enumerate() {
                 // Noise of one step either way, so that a long gradient's
                 // steps do not show as bands.
-                let (a, b) = (hash(column, row, channel), hash(column, row, channel + 3));
+                let (a, b) = if quiet {
+                    (0.5, 0.5)
+                } else {
+                    (hash(column, row, channel), hash(column, row, channel + 3))
+                };
                 let shown = srgb(value) * 255.0 + a + b - 1.0;
                 out.push(shown.round().clamp(0.0, 255.0) as u8);
             }
@@ -214,7 +232,9 @@ impl Lch {
                 }
             }
         }
-        Lch { c: low, ..self }.unclipped().map(|v| v.clamp(0.0, 1.0))
+        Lch { c: low, ..self }
+            .unclipped()
+            .map(|v| v.clamp(0.0, 1.0))
     }
 
     /// The same colour at another lightness, its chroma with it.
@@ -255,7 +275,9 @@ impl Look {
             })
             .collect();
         let color = |word: &str| Lch::from_hex(palette.get(word).unwrap_or(&word));
-        let line = palette.get("wallpaper").unwrap_or(&"cyan blue accent magenta");
+        let line = palette
+            .get("wallpaper")
+            .unwrap_or(&"cyan blue accent magenta");
         let mut row: Vec<Lch> = Vec::new();
         for word in line.split_whitespace() {
             row.push(color(word).ok_or_else(|| format!("wallpaper: \"{word}\" is no colour"))?);
@@ -266,9 +288,15 @@ impl Look {
         }
         let level = |i: usize| i as f32 / (LEVELS - 1) as f32;
         let tones = (0..LEVELS * LEVELS)
-            .map(|i| along(&row, level(i / LEVELS)).lit(level(i % LEVELS)).shown())
+            .map(|i| {
+                along(&row, level(i / LEVELS))
+                    .lit(level(i % LEVELS))
+                    .shown()
+            })
             .collect();
-        let grounds = (0..LEVELS).map(|i| background.lit(level(i)).shown()).collect();
+        let grounds = (0..LEVELS)
+            .map(|i| background.lit(level(i)).shown())
+            .collect();
         Ok(Look {
             light: palette.get("mode") == Some(&"light"),
             tones,
@@ -280,7 +308,13 @@ impl Look {
     fn at(&self, t: f32, l: f32) -> Linear {
         let (i, t) = place(t);
         let (j, l) = place(l);
-        let row = |i: usize| mix(self.tones[i * LEVELS + j], self.tones[i * LEVELS + j + 1], l);
+        let row = |i: usize| {
+            mix(
+                self.tones[i * LEVELS + j],
+                self.tones[i * LEVELS + j + 1],
+                l,
+            )
+        };
         mix(row(i), row(i + 1), t)
     }
 
@@ -436,11 +470,18 @@ fn folds(look: &Look, pixel: f32) -> Painter<'_> {
             let sheet = if look.light {
                 look.at(t, (0.82 + 0.14 * lit) * (1.0 - 0.13 * shadow))
             } else {
-                look.at(t, (0.27 + 0.5 * lit) * (1.0 - 0.55 * shadow) * (1.0 - 0.3 * far * far))
+                look.at(
+                    t,
+                    (0.27 + 0.5 * lit) * (1.0 - 0.55 * shadow) * (1.0 - 0.3 * far * far),
+                )
             };
             color = mix(color, sheet, covered);
             let rim = line(depth - RIM, RIM, pixel) + 0.15 * line(depth - RIM, 6.0 * RIM, pixel);
-            color = plus(color, look.at(t, 0.93), rim * if look.light { 0.5 } else { 0.55 * sheen });
+            color = plus(
+                color,
+                look.at(t, 0.93),
+                rim * if look.light { 0.5 } else { 0.55 * sheen },
+            );
         }
         color
     })
@@ -467,16 +508,32 @@ fn horizon(look: &Look, pixel: f32) -> Painter<'_> {
         let sky = {
             let mut c;
             if look.light {
-                c = look.ground(0.97 - 0.03 * x.hypot(y));
-                c = mix(c, look.at(0.75, 0.88), 0.55 * fall(out, 0.45) * wide);
-                c = mix(c, look.at(0.3, 0.92), 0.7 * fall(out, 0.14) * (0.3 * wide + 0.7 * near));
-                c = plus(c, [1.0; 3], 0.5 * fall(away, 0.1));
+                c = look.ground(0.955 - 0.02 * x.hypot(y));
+                c = mix(c, look.at(0.85, 0.87), 0.8 * fall(out, 0.4) * wide);
+                c = mix(
+                    c,
+                    look.at(0.45, 0.88),
+                    0.85 * fall(out, 0.12) * (0.3 * wide + 0.7 * near),
+                );
+                c = plus(c, [1.0; 3], 0.5 * fall(away, 0.12));
             } else {
                 c = look.ground(0.1);
                 c = plus(c, look.at(1.0, 0.55), 0.24 * fall(out, 0.34) * wide);
-                c = plus(c, look.at(0.6, 0.62), 0.42 * fall(out, 0.11) * (0.25 * wide + 0.75 * near));
-                c = plus(c, look.at(0.25, 0.75), 0.6 * fall(out, 0.032) * (0.2 * wide + 0.8 * near));
-                c = plus(c, look.at(0.0, 0.92), 1.1 * fall(out, 0.006) * (0.15 * wide + 0.85 * near));
+                c = plus(
+                    c,
+                    look.at(0.6, 0.62),
+                    0.42 * fall(out, 0.11) * (0.25 * wide + 0.75 * near),
+                );
+                c = plus(
+                    c,
+                    look.at(0.25, 0.75),
+                    0.6 * fall(out, 0.032) * (0.2 * wide + 0.8 * near),
+                );
+                c = plus(
+                    c,
+                    look.at(0.0, 0.92),
+                    1.1 * fall(out, 0.006) * (0.15 * wide + 0.85 * near),
+                );
                 // A few stars, where the sky is dark.
                 let cell = 0.034;
                 let (i, j) = ((x / cell + 999.0).floor(), (y / cell + 999.0).floor());
@@ -487,16 +544,19 @@ fn horizon(look: &Look, pixel: f32) -> Painter<'_> {
                     let size = 0.0004 + 0.0005 * chance(14).powi(3);
                     let dim = 1.0 - smoothstep(0.02, 0.3, fall(out, 0.11) * wide);
                     let bright = (0.1 + 0.9 * chance(15).powi(4)) * dim;
-                    c = plus(c, look.at(chance(16), 0.92), bright * 1.6 * line(d, size, pixel));
+                    c = plus(
+                        c,
+                        look.at(chance(16), 0.92),
+                        bright * 1.6 * line(d, size, pixel),
+                    );
                 }
             }
             c
         };
         let world = if look.light {
-            let deep = smoothstep(0.0, 0.55, -out);
-            let mut c = look.at(0.15 + 0.7 * deep, 0.83 + 0.05 * deep);
-            c = plus(c, [1.0; 3], 0.25 * fall(-out, 0.05) * near);
-            c
+            let deep = smoothstep(0.0, 0.6, -out);
+            let c = look.at(0.1 + 0.45 * deep, 0.91 - 0.08 * deep);
+            plus(c, [1.0; 3], 0.3 * fall(-out, 0.03) * near)
         } else {
             let mut c = look.ground(0.075);
             c = plus(c, look.at(0.5, 0.55), 0.1 * fall(-out, 0.2) * wide);
@@ -504,10 +564,12 @@ fn horizon(look: &Look, pixel: f32) -> Painter<'_> {
             c = plus(c, look.at(0.0, 0.9), 0.5 * fall(-out, 0.005) * near);
             c
         };
-        let mut color = mix(sky, world, cover(out, pixel));
+        let inside = cover(out, pixel);
+        let mut color = mix(sky, world, inside);
         // The star, half behind the edge, and its light over all.
         let shown = 0.35 + 0.65 * smoothstep(-0.004, 0.006, out);
-        let core = 2.2 * bell(away, 0.013) * shown + 0.5 * fall(away, 0.028) + 0.1 * fall(away, 0.13);
+        let halo = 0.5 * fall(away, 0.028) + 0.1 * fall(away, 0.13);
+        let core = 2.2 * bell(away, 0.013) * shown + halo * (1.0 - 0.75 * inside);
         // Its streak lies along the edge there.
         let (sin, cos) = (STAR / RADIUS).sin_cos();
         let (a, b) = (sx * cos + sy * sin, sy * cos - sx * sin);
@@ -531,7 +593,12 @@ fn rings(look: &Look, pixel: f32) -> Painter<'_> {
         let disc = |k: usize| {
             let t = 1.0 - k as f32 / 9.5;
             let turned = (angle - LIGHT - 0.42 + 0.23 * k as f32).cos();
-            let sheen = (0.5 + 0.5 * (2.0 * turned * turned - 1.0)).powi(2);
+            // The one in the middle is domed: a sheen round a point is a star.
+            let sheen = if k == 0 {
+                0.35 + 0.4 * (dx * LIGHT.cos() + dy * LIGHT.sin()) / radius(0)
+            } else {
+                (turned * turned).powi(2)
+            };
             let far = 1.0 - 0.055 * k as f32;
             let mut shade = 0.0;
             if k > 0 {
@@ -546,14 +613,18 @@ fn rings(look: &Look, pixel: f32) -> Painter<'_> {
             };
             let facing = (angle - LIGHT).cos().max(0.0).powi(2);
             let edge = line(radius(k) - r - RIM, RIM, pixel);
-            let rim = if look.light { 0.5 } else { 0.1 + 0.9 * facing };
+            let rim = if look.light { 0.5 } else { 0.08 + 0.72 * facing };
             plus(body, look.at(t, 0.94), edge * rim)
         };
         let mut front = 0;
         while r > radius(front) + pixel {
             front += 1;
         }
-        mix(disc(front + 1), disc(front), cover(r - radius(front), pixel))
+        mix(
+            disc(front + 1),
+            disc(front),
+            cover(r - radius(front), pixel),
+        )
     })
 }
 
@@ -570,13 +641,25 @@ fn reeds(look: &Look, pixel: f32) -> Painter<'_> {
             c = mix(c, look.at(0.9, 0.86), 0.6 * other);
             c = mix(c, look.at(0.1, 0.86), 0.6 * third);
             c = mix(c, look.at(t, 0.86), 0.6 * fall(lamp, 0.12));
-            mix(c, look.at(t, 0.8 - 0.14 * y), smoothstep(0.006, -0.006, lamp))
+            mix(
+                c,
+                look.at(t, 0.8 - 0.14 * y),
+                smoothstep(0.006, -0.006, lamp),
+            )
         } else {
             let mut c = look.ground(0.12);
             c = plus(c, look.at(0.95, 0.5), 0.3 * other);
             c = plus(c, look.at(0.05, 0.5), 0.25 * third);
-            c = plus(c, look.at(t, 0.6), 0.45 * fall(lamp, 0.07) + 0.16 * fall(lamp, 0.25));
-            mix(c, look.at(t, 0.72 - 0.35 * y), smoothstep(0.006, -0.006, lamp))
+            c = plus(
+                c,
+                look.at(t, 0.6),
+                0.45 * fall(lamp, 0.07) + 0.16 * fall(lamp, 0.25),
+            );
+            mix(
+                c,
+                look.at(t, 0.72 - 0.35 * y),
+                smoothstep(0.006, -0.006, lamp),
+            )
         }
     };
     let glass = move |x: f32, y: f32| {
@@ -585,13 +668,19 @@ fn reeds(look: &Look, pixel: f32) -> Painter<'_> {
         let bent = u * (0.5 + 0.5 * u * u);
         let mut c = behind(reed * REED - 0.15 * bent, y + 0.012 * bent);
         let groove = smoothstep(0.8, 1.0, u.abs());
-        let (dark, glint) = if look.light { (0.14, 0.3) } else { (0.5, 0.05) };
+        let (dark, glint) = if look.light { (0.14, 0.3) } else { (0.5, 0.025) };
         c = c.map(|v| v * (1.0 - dark * groove) * (1.0 - 0.1 * u));
         // The light of the room on each reed's shoulder.
-        plus(c, [1.0; 3], glint * bell(u + 0.66, 0.16) * (0.75 - y))
+        let shoulder = bell(u + 0.66, 0.16) * (0.75 - y);
+        c = plus(c, c, if look.light { 0.0 } else { 0.9 * shoulder });
+        plus(c, look.ground(1.0 - 0.3 * dark), glint * shoulder)
     };
     Box::new(move |x, y| {
-        let (a, b, c) = (glass(x - pixel / 3.0, y), glass(x, y), glass(x + pixel / 3.0, y));
+        let (a, b, c) = (
+            glass(x - pixel / 3.0, y),
+            glass(x, y),
+            glass(x + pixel / 3.0, y),
+        );
         [0, 1, 2].map(|i| (a[i] + b[i] + c[i]) / 3.0)
     })
 }
@@ -613,12 +702,17 @@ fn ridges(look: &Look, pixel: f32) -> Painter<'_> {
         let high = smoothstep(0.12, -0.55, y);
         let away = (x - SUN.0).hypot(y - SUN.1);
         let mut color = if look.light {
-            look.at(0.1 + 0.6 * high, 0.9 + 0.04 * high)
+            look.at(0.1 + 0.6 * high, 0.87 + 0.06 * high)
         } else {
             look.at(0.1 + 0.85 * high, 0.6 - 0.38 * high)
         };
         let sun = look.at(0.0, if look.light { 0.985 } else { 0.93 });
-        color = mix(color, sun, 0.5 * fall(away - 0.07, 0.07) + 0.12 * fall(away - 0.07, 0.3));
+        color = if look.light {
+            mix(color, sun, 0.6 * fall(away - 0.07, 0.09))
+        } else {
+            let glow = 0.5 * fall(away - 0.07, 0.06) + 0.16 * fall(away - 0.07, 0.26);
+            plus(color, look.at(0.05, 0.8), glow)
+        };
         color = mix(color, sun, cover(away - 0.07, pixel));
         for k in 0..COUNT {
             let top = crest(k, x);
@@ -632,57 +726,13 @@ fn ridges(look: &Look, pixel: f32) -> Painter<'_> {
             let mist = (1.0 - fall(depth, 0.1)) * (1.0 - near);
             let t = 0.18 + 0.74 * near;
             let hill = if look.light {
-                look.at(t, 0.86 - 0.36 * near.powf(1.3) + 0.07 * mist)
+                let l = 0.85 - 0.17 * near.powf(1.3) + 0.07 * mist;
+                mix(look.at(t, l), look.ground(l), 0.3 * near)
             } else {
                 look.at(t, 0.5 - 0.37 * near.powf(0.8) + 0.12 * mist)
             };
             let lit = 0.12 * line(depth, 2.0 * RIM, pixel) * bell(x - SUN.0, 0.7) * (1.0 - near);
             color = plus(mix(color, hill, covered), sun, lit);
-        }
-        color
-    })
-}
-
-/// Curtains of light over dark hills.
-fn aurora(look: &Look, pixel: f32) -> Painter<'_> {
-    Box::new(move |x, y| {
-        let mut color = if look.light {
-            look.ground(0.97 - 0.05 * (y + 0.5))
-        } else {
-            look.ground(0.13 - 0.05 * (y + 0.5))
-        };
-        for (k, strength) in [(0usize, 0.55), (1, 0.9), (2, 0.7)] {
-            let n = k as f32;
-            // The curtain's foot swings, and its folds are where it turns.
-            let foot = 0.2 - 0.13 * n + 0.1 * (2.3 * x + 2.1 * n + 0.4).sin() + 0.035 * (5.7 * x - 1.3 * n).sin();
-            let up = foot - y;
-            if up < -0.06 {
-                continue;
-            }
-            let leaning = x + 0.1 * up;
-            let turn = (2.3 * leaning + 2.1 * n + 0.4).cos().abs();
-            let rays = 0.55 + 0.45 * hills(leaning * 34.0, 90 + k) * hills(leaning * 11.0, 95 + k).sqrt();
-            let tall = 0.16 + 0.2 * hills(leaning * 3.0, 80 + k);
-            let light = strength * rays * (1.0 - 0.45 * turn) * smoothstep(-0.05, 0.03, up) * fall(up, tall);
-            let t = (up / 0.55).clamp(0.0, 1.0);
-            color = if look.light {
-                mix(color, look.at(t, 0.84), (0.95 * light).min(1.0))
-            } else {
-                plus(color, look.at(t, 0.68), 1.05 * light)
-            };
-        }
-        let crest = |k: usize, x: f32| {
-            let at = x * (2.2 - 0.6 * k as f32) + 4.7 * k as f32;
-            0.36 + 0.07 * k as f32 - 0.1 * (0.6 * hills(at, 60 + k) + 0.27 * hills(2.1 * at, 62 + k) + 0.13 * hills(4.3 * at, 64 + k))
-        };
-        for k in 0..2 {
-            let depth = y - crest(k, x);
-            let hill = if look.light {
-                look.at(0.25 + 0.3 * k as f32, 0.8 - 0.1 * k as f32 + 0.05 * (1.0 - fall(depth, 0.08)))
-            } else {
-                look.ground(0.1 - 0.03 * k as f32)
-            };
-            color = mix(color, hill, cover(-depth, pixel));
         }
         color
     })
@@ -701,7 +751,8 @@ mod tests {
 
     /// A pixel's lightness, from 0 to 1, about as the eye has it.
     fn lightness(pixel: &[u8]) -> f32 {
-        (0.3 * f32::from(pixel[0]) + 0.59 * f32::from(pixel[1]) + 0.11 * f32::from(pixel[2])) / 255.0
+        (0.3 * f32::from(pixel[0]) + 0.59 * f32::from(pixel[1]) + 0.11 * f32::from(pixel[2]))
+            / 255.0
     }
 
     #[test]
@@ -726,7 +777,8 @@ mod tests {
             let mut apart = 0.0;
             for (i, pixel) in small.chunks(3).enumerate() {
                 let (x, y) = (i % 96 * 8, i / 96 * 8);
-                let block = (0..64).map(|k| lightness(&large[((y + k / 8) * 768 + x + k % 8) * 3..]));
+                let block =
+                    (0..64).map(|k| lightness(&large[((y + k / 8) * 768 + x + k % 8) * 3..]));
                 apart += (lightness(pixel) - block.sum::<f32>() / 64.0).abs();
             }
             assert!(apart / 5760.0 < 0.02, "{name}: {}", apart / 5760.0);
@@ -746,8 +798,13 @@ mod tests {
         let mut flat = vec![20u8; 16 * 16 * 3];
         grain(&mut flat, 16);
         assert!(flat.iter().all(|v| (19..=21).contains(v)) && flat.iter().any(|v| *v != 20));
-        assert_eq!(flat.iter().map(|v| u32::from(*v)).sum::<u32>(), 20 * 16 * 16 * 3);
-        let mut edge: Vec<u8> = (0..16 * 16 * 3).map(|i| if i / 3 % 8 < 4 { 20 } else { 200 }).collect();
+        assert_eq!(
+            flat.iter().map(|v| u32::from(*v)).sum::<u32>(),
+            20 * 16 * 16 * 3
+        );
+        let mut edge: Vec<u8> = (0..16 * 16 * 3)
+            .map(|i| if i / 3 % 8 < 4 { 20 } else { 200 })
+            .collect();
         let before = edge.clone();
         grain(&mut edge, 16);
         assert_eq!(edge, before);
@@ -756,8 +813,16 @@ mod tests {
     #[test]
     fn a_ppm_is_read_as_it_was_written() {
         let text = [b"P6\n2 1\n255\n".as_slice(), &[1, 2, 3, 10, 32, 6]].concat();
-        assert_eq!(read_ppm(text.as_slice()).unwrap(), (2, 1, vec![1, 2, 3, 10, 32, 6]));
-        for wrong in [b"".as_slice(), b"P6\n2 1\n255\n123", b"P5\n1 1\n255\n123", b"P6\nx"] {
+        assert_eq!(
+            read_ppm(text.as_slice()).unwrap(),
+            (2, 1, vec![1, 2, 3, 10, 32, 6])
+        );
+        for wrong in [
+            b"".as_slice(),
+            b"P6\n2 1\n255\n123",
+            b"P5\n1 1\n255\n123",
+            b"P6\nx",
+        ] {
             assert!(read_ppm(wrong).is_err());
         }
     }

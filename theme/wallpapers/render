@@ -2,7 +2,7 @@
 # render <nova-theme> <out-dir> [<theme-dir>...]: Nova's wallpapers in the
 # colours of each of its themes (theme/palettes/* by default), as
 # <out-dir>/<theme>+<design>.jpg, and <theme>.jpg for the one a theme starts
-# with. The rows of glass are `nova-theme wallpaper`'s, the rest draw.rs's.
+# with. The row of glass is `nova-theme wallpaper`'s, the rest draw.rs's.
 # Run as the nova-wallpapers package is built; the pictures are never in git.
 #
 # 3840x2400 crops to 16:9 and 21:9 with nothing lost, and the shell scales it
@@ -20,8 +20,8 @@ for dir in "$@"; do
   [[ -f $dir/colors.toml ]] || { echo "render: $dir has no colors.toml" >&2; exit 1; }
 done
 
-GLASS='stepped wave depth' # the rows of glass
-DRAWN='folds horizon rings reeds ridges aurora'
+GLASS='stepped' # the row of glass
+DRAWN='folds horizon rings reeds ridges'
 WORK=$(mktemp -d)
 trap 'rm -rf -- "$WORK"' EXIT
 mkdir -p "$OUT"
@@ -37,7 +37,7 @@ picture() { # <theme-dir> <design>
     rm -- "$WORK/$name.ppm"
   else
     "$WORK/draw" "$2" "$1/colors.toml" "$size"
-  fi | vips copy stdin "$WORK/$name.jpg[Q=90,optimize-coding,keep=none]"
+  fi | vips copy stdin "$WORK/$name.jpg[Q=84,optimize-coding,keep=none]"
   install -m644 "$WORK/$name.jpg" "$OUT/$name.jpg"
 }
 export -f picture

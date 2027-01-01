@@ -179,3 +179,24 @@ sources() { # design...
   [ "$status" -ne 0 ]
   [[ $output == *"an unknown class: bold"* ]]
 }
+
+# For whoever looks at them: every cursor at three sizes, each pixel drawn
+# large, over a dark and a light ground.
+@test "sheets of the cursors" {
+  local shots=${NOVA_SHOTS:-/tmp/nova-shots}/cursors size ground svg list
+  mkdir -p "$shots" "$SCRATCH/png"
+  "$REPO_ROOT/theme/cursor/build" --svg "$SCRATCH/svg"
+  for size in 24 32 48; do
+    list=''
+    for svg in "$SCRATCH"/svg/*.svg; do
+      [[ ! $svg =~ -[0-9]+\.svg$ || $svg == *-00.svg || $svg == *-0.svg ]] || continue
+      rsvg-convert -w "$size" -h "$size" "$svg" -o "$SCRATCH/png/$(basename "$svg").$size.png"
+      list+="$SCRATCH/png/$(basename "$svg").$size.png "
+    done
+    vips arrayjoin "$list" "$SCRATCH/sheet.v" --across 11 --hspacing $((size + 4)) --vspacing $((size + 4))
+    for ground in '30 30 46' '239 241 245'; do
+      vips flatten "$SCRATCH/sheet.v" "$SCRATCH/flat.v" --background "$ground"
+      vips zoom "$SCRATCH/flat.v" "$shots/$size-${ground%% *}.png" $((96 / size)) $((96 / size))
+    done
+  done
+}

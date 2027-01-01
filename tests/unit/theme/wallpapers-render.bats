@@ -48,7 +48,7 @@ theme() { # name lines
   local palette design file bytes=0
   for palette in "$REPO_ROOT"/theme/palettes/*/; do
     palette=$(basename "$palette")
-    for design in '' +wave +depth +folds +horizon +rings +reeds +ridges; do
+    for design in '' +folds +horizon +rings +reeds +ridges; do
       file=$INSTALLED/$palette$design.jpg
       [ "$(vipsheader -f width "$file")x$(vipsheader -f height "$file")" = 3840x2400 ]
       bytes=$((bytes + $(stat -c %s "$file")))
@@ -63,7 +63,7 @@ theme() { # name lines
   local shots=${NOVA_SHOTS:-/tmp/nova-shots}/wallpapers design file
   mkdir -p "$shots"
   ls -l "$INSTALLED" >"$shots/sizes.txt"
-  for design in stepped wave depth folds horizon rings reeds ridges aurora; do
+  for design in stepped folds horizon rings reeds ridges; do
     for file in "$REPO_ROOT"/theme/palettes/*/; do
       file=$(basename "$file")
       [[ $design == stepped ]] || file+=+$design
@@ -72,18 +72,35 @@ theme() { # name lines
     done >"$SCRATCH/$design.txt" &
   done
   wait
-  for design in stepped wave depth folds horizon rings reeds ridges aurora; do
+  for design in stepped folds horizon rings reeds ridges; do
     vips arrayjoin "$(tr '\n' ' ' <"$SCRATCH/$design.txt")" "$shots/$design.jpg[Q=90]" --across 4
   done
-  cp "$INSTALLED"/{catppuccin,catppuccin-latte,nord}+{folds,horizon,rings,reeds,ridges,aurora}.jpg "$shots/"
+  cp "$INSTALLED"/{catppuccin,catppuccin-latte,nord}{,+folds,+horizon,+rings,+reeds,+ridges}.jpg "$shots/"
   rustfmt --edition 2021 --emit stdout "$REPO_ROOT/theme/wallpapers/draw.rs" >"$shots/draw.rs.txt"
-  for file in catppuccin{,+folds,+rings,+ridges} catppuccin-latte{,+folds}; do
-    vips copy "$INSTALLED/$file.jpg" "$SCRATCH/a.ppm"
-    for q in 84 88 92; do
-      vips copy "$SCRATCH/a.ppm" "$SCRATCH/a.jpg[Q=$q,optimize-coding,keep=none]"
-      vips copy "$SCRATCH/a.ppm" "$SCRATCH/b.jpg[Q=$q,optimize-coding,interlace,keep=none]"
-      vips copy "$SCRATCH/a.ppm" "$SCRATCH/c.jpg[Q=$q,optimize-coding,subsample-mode=off,keep=none]"
-      echo "$file $q $(stat -c %s "$SCRATCH"/{a,b,c}.jpg | tr '\n' ' ')"
+  rustc --edition 2021 -O -o "$SCRATCH/draw" "$REPO_ROOT/theme/wallpapers/draw.rs"
+  try() { # design theme
+    local way q colors=$REPO_ROOT/theme/palettes/$2/colors.toml at=$SCRATCH/$1.$2
+    for way in both noise grain none; do
+      (
+        case $way in noise | none) export DRAW_NO_GRAIN=1 ;; esac
+        case $way in grain | none) export DRAW_NO_NOISE=1 ;; esac
+        "$SCRATCH/draw" "$1" "$colors" 3840x2400 >"$at.$way.ppm"
+      )
+      for q in 75 80 84 88; do
+        vips copy "$at.$way.ppm" "$at.$way.$q.jpg[Q=$q,optimize-coding,keep=none]"
+        echo "$1 $2 $way $q $(stat -c %s "$at.$way.$q.jpg")"
+        [[ $1 == horizon || $1 == ridges ]] || continue
+        vips crop "$at.$way.$q.jpg" "$at.$way.$q.crop.v" 1500 100 400 260
+        vips linear "$at.$way.$q.crop.v" "$at.$way.$q.png" 5 "$([[ $2 == *latte ]] && echo -1000 || echo -60)" --uchar
+      done
+      rm "$at.$way.ppm"
     done
-  done >>"$shots/sizes.txt"
+  }
+  export -f try
+  export SCRATCH REPO_ROOT
+  printf '%s\0' {folds,horizon,reeds,ridges}' '{catppuccin,catppuccin-latte} |
+    xargs -0 -P "$(nproc)" -I{} bash -c 'try {}' >>"$shots/sizes.txt"
+  for file in {horizon,ridges}.{catppuccin,catppuccin-latte}; do
+    vips arrayjoin "$(printf "$SCRATCH/$file.%s.png " {both,noise,grain,none}.{75,80,84,88})" "$shots/bands.$file.png" --across 4
+  done
 }
