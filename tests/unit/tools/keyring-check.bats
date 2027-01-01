@@ -45,7 +45,7 @@ check() { run "$REPO_ROOT/tools/keyring-check" --keyring "$KEYRING" "$@"; }
   check
   [ "$status" -eq 1 ]
   [[ $output == *"expires on "*", in "*" days"* ]]
-  [[ $output == *'docs/releasing.md, "Replacing the key"'* ]]
+  [[ $output == *'Replace it now'* ]]
 }
 
 @test "a key that has expired fails" {

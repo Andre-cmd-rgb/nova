@@ -106,11 +106,13 @@ check() {
 
 plan() {
   if has nova; then
-    say "${bold}Nova is on this computer already.${off} This will:" ''
+    say "${bold}Nova is on this computer already.${off} This will:"
+    echo
     say '  update CachyOS and Nova (pacman -Syu)'
     say '  put back what is missing of Nova'
   else
-    say "${bold}Nova${off}, a desktop for CachyOS. This will:" ''
+    say "${bold}Nova${off}, a desktop for CachyOS. This will:"
+    echo
     say '  update CachyOS, as before any installation (pacman -Syu)'
     ((${#files[@]})) || say "  add Nova's signed repository to /etc/pacman.conf"
     say "  install Nova and what it needs"

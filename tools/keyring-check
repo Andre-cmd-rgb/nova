@@ -4,17 +4,13 @@
 #
 #   tools/keyring-check [--days <n>] [--keyring <dir>]
 #
-# The key was made to last three years. Once it has expired, pacman refuses
-# what it signed, and no Nova system can install or update anything from the
-# [nova] repository. Replacing it takes a transition release, which systems
-# have to update to before the new key signs anything (docs/releasing.md,
-# Replacing the key), so this fails half a year ahead, at every push and every
-# candidate (ci.yml's check job). It passes again once nova.gpg holds a
-# trusted key with longer to go: during the transition the old key still
-# signs, beside the new one. A key that never expires lasts.
+# Once the key has expired, pacman refuses what it signed, and nobody can
+# install or update Nova. Replacing it takes two releases with time between
+# them (.github/workflows/packages.yml says how), so this fails half a year
+# ahead. A key that never expires lasts.
 #
-# --days changes the 180, --keyring the directory (nova.gpg and nova-trusted)
-# it reads. Under GitHub Actions the failure is an error annotation as well.
+# --days changes the 180, --keyring the folder (nova.gpg and nova-trusted).
+# Under GitHub Actions the failure is an error annotation as well.
 set -euo pipefail
 
 usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
@@ -77,4 +73,4 @@ if [[ -n $lasting ]]; then
   exit 0
 fi
 ((${#expiring[@]})) || fail "nova-trusted lists no key"
-fail "Nova's signing key runs out: $(printf '%s; ' "${expiring[@]}" | sed 's/; $//'). Once it has expired, pacman refuses everything it signed. Replace it now, with a transition release: docs/releasing.md, \"Replacing the key\"."
+fail "Nova's signing key runs out: $(printf '%s; ' "${expiring[@]}" | sed 's/; $//'). Once it has expired, pacman refuses everything it signed. Replace it now: .github/workflows/packages.yml says how."

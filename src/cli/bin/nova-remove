@@ -29,13 +29,14 @@ targets() {
 }
 
 # Those, and what only they need.
-going() { pacman -Rnsu --print --print-format '%n' "${list[@]}"; }
+going() { pacman -Rsu --print --print-format '%n' "${list[@]}"; }
 
 plan() {
   local names kept
   mapfile -t names < <(going | grep -vxFf <(before packages))
   echo
-  say "This takes ${bold}Nova${off} off this computer:" ''
+  say "This takes ${bold}Nova${off} off this computer:"
+  echo
   say "  ${#names[@]} packages go, which came with it and nothing else needs:"
   printf '%s, ' "${names[@]}" | sed 's/, $/\n/' | fold -sw 66 | sed "s/^/      $soft/; s/\$/$off/"
   kept=$(nova-home list 2>/dev/null | wc -l) || true
@@ -178,6 +179,7 @@ main() {
   if [[ -n $root ]]; then as_root; exit 0; fi
 
   mapfile -t list < <(targets)
+  ((${#list[@]})) || { say 'Nova is not installed as a package on this computer.' >&2; exit 1; }
   plan
   agreed || { printf '\n  Nothing was changed.\n\n'; exit 0; }
   login=$(readlink "$screen" || true)

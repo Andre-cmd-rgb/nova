@@ -6,7 +6,8 @@
 # The key itself never enters the repository: this exports the public half
 # (nova.gpg), marks it fully trusted (nova-trusted) and lists retired keys
 # (nova-revoked), then sets pkgver to today. Uses $GNUPGHOME like gpg does.
-# See docs/releasing.md for making the key in the first place.
+# A key is made with:
+#   gpg --quick-gen-key 'Nova repository <nova@users.noreply.github.com>' ed25519 sign 3y
 set -euo pipefail
 
 die() { printf 'keyring-export: %s\n' "$*" >&2; exit 1; }

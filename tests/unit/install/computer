@@ -29,8 +29,8 @@ computer() {
 }
 
 same_as() { # before after
-  if ! diff -U0 "$1" "$2" | grep '^[-+][^-+]' >/tmp/difference; then return 0; fi
-  head -n 60 /tmp/difference
+  ! diff -U0 "$1" "$2" >/tmp/difference || return 0
+  grep '^[-+][^-+]' /tmp/difference | head -n 60
   return 1
 }
 
@@ -50,9 +50,14 @@ fi
 computer >/tmp/before
 pacman -Qq >/tmp/packages-before
 
-as_ada() { sudo -u ada -H env TERM=xterm "$@"; }
+# What a person sees is kept as they see it, on a terminal, in $shown.
+shown=$here/shown
+install -d -o ada "$shown"
+as_ada() { sudo -u ada -H env TERM=xterm-256color LANG=C.UTF-8 "$@"; }
+on_terminal() { as_ada "${environment[@]}" script -qec "$2" "$shown/$1" <<<"${answer:-}"; }
+environment=()
 if [[ $how == files ]]; then
-  install() { as_ada bash "$here/install.sh" --yes --package "$packages"/*.pkg.tar.zst; }
+  install() { on_terminal "$1" "bash $here/install.sh --yes --package $packages/*.pkg.tar.zst"; }
 else
   export GNUPGHOME=/repo/gnupg
   mkdir -p /repo && mkdir -m 700 "$GNUPGHOME"
@@ -61,21 +66,29 @@ else
   "$here/tools/repo-build" --key "$test_key" "$packages" /repo/x86_64
   gpgconf --kill all
   unset GNUPGHOME
-  install() { curl -fsSL "file://$here/install.sh" | as_ada NOVA_REPO=file:///repo/x86_64 NOVA_KEY="${wrong_key:-$test_key}" bash -s -- --yes; }
+  install() { on_terminal "$1" "curl -fsSL file://$here/install.sh | bash"; }
 
   step 'A repository signed by somebody else is refused, and leaves nothing'
-  wrong_key=E517699D1B31F918EB8C9969640F350B639AD61A
-  never install
-  unset wrong_key
+  environment=(NOVA_REPO=file:///repo/x86_64 NOVA_KEY=E517699D1B31F918EB8C9969640F350B639AD61A)
+  answer=y
+  never install refused
+  rm -f /var/log/nova-install.log
   computer >/tmp/after
   must same_as /tmp/before /tmp/after
   never grep -q nova /etc/pacman.conf
+  environment=(NOVA_REPO=file:///repo/x86_64 NOVA_KEY="$test_key")
+
+  step 'No is no'
+  answer=n
+  must install no
+  never pacman -Qq nova
+  answer=y
 fi
 
 step 'Installed'
-time must install
+time must install installed
 must pacman -Q nova nova-wallpapers nova-keyring
-must pacman -Dkk
+must pacman -Dk
 never test -e /var/lib/pacman/db.lck
 must test -x /usr/bin/nova
 never systemctl --global is-enabled -q gnome-keyring-daemon.socket
@@ -94,11 +107,12 @@ sudo -u bob -H sh -c '{ cat ~/.config/app.conf; echo "include nova"; } | nova ho
 
 step 'Run again: a file that went missing comes back'
 rm /usr/share/wayland-sessions/nova.desktop
-must install
+must install repaired
 must test -e /usr/share/wayland-sessions/nova.desktop
 
 step 'Removed'
-time must as_ada nova remove --yes
+answer=y
+time must on_terminal removed "nova remove"
 never pacman -Qq nova
 pacman -Qq >/tmp/packages-after
 must same_as /tmp/packages-before /tmp/packages-after
