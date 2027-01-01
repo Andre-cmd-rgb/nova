@@ -163,7 +163,8 @@ class Computer(VM):
         files = f"/run/vm/packages/{packages}/*.zst".replace("//", "/")
         begun = time.time()
         done = self.console(f"bash /run/vm/install.sh --yes --package {files}")
-        time.sleep(2)
+        self.wait(f"pgrep -t tty4 -x sudo || test -s {done}", 120, "the question for the password")
+        time.sleep(1)
         self.type(PASSWORD + "\n")
         if not wait:
             return done
