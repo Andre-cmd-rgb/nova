@@ -10,6 +10,7 @@ import qs.Commons
 // keyboard from the reply.
 PanelWindow {
   id: window
+  contentItem { x: Style.nudge; y: Style.nudge }
 
   required property var service
   // Its screen's name: once that is unplugged, <screen> is another.

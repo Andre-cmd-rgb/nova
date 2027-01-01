@@ -112,6 +112,11 @@ QtObject {
   function onGrid(px) { return 4 * Math.ceil(px / 4 - 0.01) }
   // <px> at the nearest whole pixel of a screen with <ratio> of them to one.
   function onPixel(px, ratio) { return Math.round(px * ratio) / ratio }
+  // Qt moves each corner of a letter to the nearest pixel by itself. In a text
+  // just between two, as many are at 125% and 150%, some go up and some down,
+  // and the letter loses a row: an H its bar. So every window moves what it
+  // holds by this, which is too little to see.
+  readonly property real nudge: 1 / 128
 
   function barSize(px) { return space(px) }
 

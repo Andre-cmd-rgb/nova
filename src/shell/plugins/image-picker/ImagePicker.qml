@@ -358,6 +358,7 @@ Item {
 
   PanelWindow {
     id: surface
+    contentItem { x: Style.nudge; y: Style.nudge }
 
     screen: selector.screen
     visible: selector.opened && !selector.away

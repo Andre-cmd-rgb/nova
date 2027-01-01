@@ -59,6 +59,9 @@ its controls from `Ui`.
 | an app's picture | `RowIcon`, which takes it from a safe copy (`Commons/Pictures`) |
 | a widget of the bar, and its card | `BarWidget`, `BarButton`; `Panel`, `PanelSurface` |
 
+A new window moves its `contentItem` by `Style.nudge`, or some of its letters
+lose a row of pixels at 125% and 150%.
+
 Every control has a name and a role for a screen reader, shows the keyboard's
 focus and works with Tab, the arrows, Space and Return. A new one is built on
 `Pressable`, which does this.

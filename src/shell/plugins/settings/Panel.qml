@@ -240,6 +240,7 @@ Item {
 
   FloatingWindow {
     id: window
+    contentItem { x: Style.nudge; y: Style.nudge }
     title: "Settings"
     visible: false
     color: Commons.Color.background

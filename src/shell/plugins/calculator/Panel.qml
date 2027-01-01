@@ -438,6 +438,7 @@ Item {
 
   FloatingWindow {
     id: window
+    contentItem { x: Style.nudge; y: Style.nudge }
     title: "Calculator"
     visible: false
     color: Commons.Color.background

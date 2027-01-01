@@ -12,6 +12,7 @@ import "../menu" as Menu
 // first, which accepts the ones it takes.
 PanelWindow {
   id: picker
+  contentItem { x: Style.nudge; y: Style.nudge }
 
   required property string surfaceName
   property bool opened: false

@@ -197,6 +197,7 @@ Item {
 
   FloatingWindow {
     id: window
+    contentItem { x: Style.nudge; y: Style.nudge }
     title: "Welcome to Nova"
     visible: false
     color: Commons.Color.background

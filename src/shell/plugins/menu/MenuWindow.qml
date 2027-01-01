@@ -10,6 +10,7 @@ import "MenuModel.js" as MenuModel
 // the shade closes the menu.
 PanelWindow {
   id: window
+  contentItem { x: Style.nudge; y: Style.nudge }
 
   required property var menu
   readonly property MenuLook look: MenuLook {}

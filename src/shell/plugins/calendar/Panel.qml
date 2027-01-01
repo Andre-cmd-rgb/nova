@@ -510,6 +510,7 @@ Item {
 
   FloatingWindow {
     id: window
+    contentItem { x: Style.nudge; y: Style.nudge }
     title: "Calendar"
     color: Commons.Color.background
     implicitWidth: Math.min(Style.space(root.sidebarDue ? 1240 : 1080), root.screenRoom.width)

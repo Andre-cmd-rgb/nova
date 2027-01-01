@@ -16,6 +16,7 @@ import "Popups.js" as Popups
 // popup border.
 PopupWindow {
   id: popup
+  contentItem { x: Style.nudge; y: Style.nudge }
 
   required property Item widget
   required property Item host

@@ -51,6 +51,7 @@ tests/qml/service-hold-*
 tests/qml/shell-json-*
 tests/qml/style-hyprland-*
 tests/qml/svg-files-*
+tests/qml/text-whole-*
 tests/qml/tooltip-*
 tests/qml/util-*
 tests/qml/watched-file-*

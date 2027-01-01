@@ -20,6 +20,7 @@ import "FilePickerModel.js" as Model
 //   save-files  the folder the app's files go in
 FloatingWindow {
   id: win
+  contentItem { x: Style.nudge; y: Style.nudge }
 
   property var request: null
   // The hours the bar's clock has, 24 or 12.

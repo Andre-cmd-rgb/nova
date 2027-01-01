@@ -83,6 +83,7 @@ Item {
   Text {
     id: words
     anchors.centerIn: parent
+    anchors.horizontalCenterOffset: Style.nudge
     text: button.text
     textFormat: Text.PlainText
     renderType: Text.NativeRendering

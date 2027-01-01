@@ -178,6 +178,7 @@ StoreData {
 
   FloatingWindow {
     id: window
+    contentItem { x: Style.nudge; y: Style.nudge }
     title: "App Center"
     visible: false
     color: Commons.Color.background

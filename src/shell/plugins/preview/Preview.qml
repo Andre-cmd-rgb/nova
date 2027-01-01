@@ -181,6 +181,7 @@ Item {
 
   FloatingWindow {
     id: window
+    contentItem { x: Style.nudge; y: Style.nudge }
     title: "Quick Look"
     visible: false
     color: Commons.Color.background

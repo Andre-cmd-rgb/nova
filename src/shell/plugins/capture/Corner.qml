@@ -10,6 +10,7 @@ import qs.Ui
 // shows what else there is. A right click puts it away.
 PanelWindow {
   id: corner
+  contentItem { x: Style.nudge; y: Style.nudge }
 
   // { still, file, screen }: the picture shown, a copy only Nova can write,
   // where what was taken is, and the screen it is shown on. An app that may
