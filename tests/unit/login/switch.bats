@@ -308,6 +308,7 @@ bob:1001:bob" ]
   grep -qx 'Alias=display-manager.service' "$unit"
   grep -qx 'OnFailure=getty@tty1.service' "$unit"
   grep -qx 'StartLimitBurst=3' "$unit"
+  grep -qx 'RestartMode=direct' "$unit"
   grep -qx 'Conflicts=getty@tty1.service kmsconvt@tty1.service' "$unit"
 }
 

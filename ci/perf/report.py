@@ -74,6 +74,7 @@ def write(found, file):
                   table(["process", "Nova's", "thread", "woken by", "times a minute", "every, s"],
                         [[row["process"], "yes" if row["nova"] else "", row["thread"], row["by"], f"{row['times'] / minutes:.1f}",
                           "" if row["every"] is None else f"{row['every']:.2f}"] for row in still["wakes"][:40]]),
+                  "\nPictures drawn, at second: " + (", ".join(f"{at:.0f}" for at in still["pictures"][:60]) or "none") + "\n",
                   "\nPrograms started: " + (", ".join(f"{row['file']} (by {row['by']}, at {row['at']:.0f} s)" for row in still["started"][:30]) or "none") + "\n",
                   "\nSeconds of processor: " + (", ".join(f"{who} {spent}" for who, spent in still["processor"].items()) or "none") + "\n",
                   "\nFile events read: " + (", ".join(f"{who} {times}" for who, times in still["file events"].items()) or "none") + "\n",

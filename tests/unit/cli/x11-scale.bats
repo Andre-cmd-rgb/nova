@@ -49,10 +49,11 @@ displays() {
   echo "[${list[*]}]" >"$LIVE"
 }
 
-# The scale told, as the settings xsettingsd was given and the resources.
-told() { # scale
-  [ "$(cat "$config")" = "$(printf 'Gdk/WindowScalingFactor %d\nGdk/UnscaledDPI 98304' "$1")" ]
-  [ "$(tail -n 1 "$CALLS")" = "$(printf 'Xft.dpi:\t%d' $(($1 * 96)))" ]
+# The scale told: GTK's whole one, and its text's DPI times 1024, as the
+# settings xsettingsd was given; and everybody else's DPI, in the resources.
+told() { # whole unscaled-dpi dpi
+  [ "$(cat "$config")" = "$(printf 'Gdk/WindowScalingFactor %d\nGdk/UnscaledDPI %d' "$1" "$2")" ]
+  [ "$(tail -n 1 "$CALLS")" = "$(printf 'Xft.dpi:\t%d' "$3")" ]
 }
 
 # No Xft/DPI in the XSETTINGS: Qt would follow it, and draw a window open
@@ -61,27 +62,29 @@ told() { # scale
   displays eDP-1:2 DP-1:1
   run nova-hyprland-x11-scale
   [ "$status" -eq 0 ]
-  told 2
+  told 2 98304 192
   grep -qx 'systemctl --user --no-block reload-or-restart nova-xsettings.service' "$CALLS"
   grep -qx 'xrdb -nocpp -merge' "$CALLS"
 }
 
-@test "the scale is rounded to the nearest whole scale, never under 1, and the largest display's without a panel on" {
-  displays eDP-1:1.6
-  nova-hyprland-x11-scale
-  told 2
+# At 125% GTK's whole scale is 1: X11 apps, Steam among them, were drawn a
+# fifth too small there.
+@test "a scale between two whole ones is exact for text and for all but GTK; the largest display's without a panel on" {
   displays eDP-1:1.25 DP-1:2
   nova-hyprland-x11-scale
-  told 1
+  told 1 122880 120
+  displays eDP-1:1.6
+  nova-hyprland-x11-scale
+  told 2 78643 154
   displays eDP-1:2:off DP-1:1 HDMI-A-1:1.5
   nova-hyprland-x11-scale
-  told 2
+  told 2 73728 144
   displays DP-1:3
   nova-hyprland-x11-scale
-  told 3
+  told 3 98304 288
   displays DP-1:0.5
   nova-hyprland-x11-scale
-  told 1
+  told 1 98304 96
 }
 
 @test "xsettingsd is told only a new scale; the resources are set every time" {
@@ -90,7 +93,7 @@ told() { # scale
   : >"$CALLS"
   nova-hyprland-x11-scale
   fails grep -q reload-or-restart "$CALLS"
-  told 2
+  told 2 98304 192
   # A service that stopped is started again, with the same scale.
   rm "$SCRATCH/active"
   nova-hyprland-x11-scale
@@ -99,7 +102,7 @@ told() { # scale
   displays eDP-1:1
   nova-hyprland-x11-scale
   grep -q reload-or-restart "$CALLS"
-  told 1
+  told 1 98304 96
 }
 
 @test "a GDK_SCALE of yours, or no XWayland, leaves X11 apps as they are" {
@@ -161,6 +164,15 @@ Gdk/UnscaledDPI 98304' ]
   grep -q reload-or-restart "$CALLS"
   grep -qx 'Net/ThemeName "adw-gtk3"' "$config"
   grep -qx "Gdk/UnscaledDPI $((96 * 1024 * 5 / 4))" "$config"
+}
+
+@test "at 125% GTK's text and pointer are as large as in Wayland apps" {
+  theme_settings
+  displays eDP-1:1.25
+  nova-hyprland-x11-scale
+  grep -qx 'Gdk/WindowScalingFactor 1' "$config"
+  grep -qx 'Gdk/UnscaledDPI 122880' "$config"
+  grep -qx 'Gtk/CursorThemeSize 30' "$config"
 }
 
 @test "fonts drawn as GSettings says: subpixel in its order, or without antialiasing or hinting" {

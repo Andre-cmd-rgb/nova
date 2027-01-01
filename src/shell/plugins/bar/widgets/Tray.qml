@@ -6,6 +6,7 @@ import qs.Commons
 import qs.Ui
 import "tray"
 import "tray/TrayList.js" as TrayList
+import "../../../Commons/TrayKey.js" as TrayKey
 
 // The icon of every app that asks for one, by the order of their ids. A
 // click is the app's, or opens its menu where the app does nothing with one;
@@ -31,6 +32,56 @@ BarWidget {
   implicitWidth: icons.length * slot
   implicitHeight: thickness
 
+  function script(name) {
+    return decodeURIComponent(String(Qt.resolvedUrl("tray/" + name)).replace(/^file:\/\//, ""))
+  }
+
+  // ----------------------------------------------------- the pictures
+
+  // An app may keep its icon in a folder of its own. Quickshell asks for that
+  // only if the app named one as its icon came: of one that does so later, as
+  // Electron's do, it has the name alone, which no theme knows. So the app is
+  // asked here; until it has said, the picture before stays.
+  property var folders: []
+
+  function pictureOf(item) {
+    const name = TrayList.nameAlone(item.icon)
+    if (name === "" || Pictures.icon(name) !== "") return String(item.icon || "")
+    const known = folders.find(one => one.item === item)
+    if (known?.name !== name) Qt.callLater(asker.next)
+    return known?.url || String(item.icon)
+  }
+
+  Process {
+    id: asker
+
+    property var item: null
+    property string name: ""
+
+    function next() {
+      if (running) return
+      item = tray.icons.find(one => {
+        const name = TrayList.nameAlone(one.icon)
+        return name !== "" && Pictures.icon(name) === "" && tray.folders.find(known => known.item === one)?.name !== name
+      }) ?? null
+      if (!item) return
+      name = TrayList.nameAlone(item.icon)
+      exec([tray.script("folder.sh"), item.id, TrayKey.titleOf(item)])
+    }
+
+    stdout: StdioCollector {
+      id: told
+      waitForEnd: true
+    }
+    onExited: {
+      const [name, folder] = told.text.split("\n")
+      const url = folder ? "image://icon/" + name + "?path=" + encodeURIComponent(folder) : ""
+      tray.folders = tray.folders.filter(one => one.item !== item && tray.items.includes(one.item))
+        .concat(item ? [{ item: item, name: asker.name, url: url }] : [])
+      Qt.callLater(next)
+    }
+  }
+
   // ------------------------------------------------------- the clicks
 
   function act(item, button, at) {
@@ -43,7 +94,7 @@ BarWidget {
   }
 
   function nameIn(item) {
-    return item.id + "\n" + item.title
+    return item.id + "\n" + TrayKey.titleOf(item)
   }
 
   // The icons known to take a click (false) or to answer none (true): found
@@ -59,7 +110,7 @@ BarWidget {
     function click(item, at) {
       clicker.item = item
       clicker.at = at
-      exec([decodeURIComponent(String(Qt.resolvedUrl("tray/click.sh")).replace(/^file:\/\//, "")), item.id, item.title])
+      exec([tray.script("click.sh"), item.id, TrayKey.titleOf(item)])
     }
 
     onExited: code => {
@@ -115,7 +166,7 @@ BarWidget {
     wanted: tray.menuOpen
     face: tray.bar?.fontFamily ?? Style.font.family
     rest: tray.rest.map(item => ({
-      text: TrayList.nameOf(item), owner: TrayList.nameOf(item), icon: item.icon, enabled: true, isSeparator: false, hasChildren: false, buttonType: QsMenuButtonType.None,
+      text: TrayList.nameOf(item), owner: TrayList.nameOf(item), icon: tray.pictureOf(item), enabled: true, isSeparator: false, hasChildren: false, buttonType: QsMenuButtonType.None,
       act: button => tray.act(item, button, chevron)
     }))
     onChosen: tray.close()
@@ -165,7 +216,7 @@ BarWidget {
           anchors.centerIn: parent
           width: Style.bar.iconCanvas
           height: width
-          source: tile.modelData.icon
+          source: tray.pictureOf(tile.modelData)
           name: tile.tip
           tint: tile.ink
         }

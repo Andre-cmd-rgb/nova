@@ -48,8 +48,15 @@ ids() { jq -r '.apps[].id' | sort | paste -sd ' '; }
   entry "$SCRATCH/system" kcm_fonts "Exec=kcmshell6 kcm_fonts" NoDisplay=true
   entry "$SCRATCH/system" kdesystemsettings
   entry "$SCRATCH/system" org.kde.plasmashell NoDisplay=true
+  entry "$SCRATCH/system" org.kde.spectacle
   entry "$SCRATCH/system" org.kde.spectacle.old X-KDE-AliasFor=org.kde.spectacle
   [ "$(scan | ids)" = "org.kde.dolphin org.kde.kate" ]
+}
+
+@test "there is one updater in the menu, Nova's" {
+  entry "$SCRATCH/system" arch-update Name=Cachy-Update Terminal=true
+  entry "$SCRATCH/system" cachyos-pi
+  [ "$(scan | ids)" = cachyos-pi ]
 }
 
 @test "the user's own copy of an entry wins, and brings back one Nova leaves out" {
