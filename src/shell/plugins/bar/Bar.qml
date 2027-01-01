@@ -31,6 +31,8 @@ Item {
   // ----------------------------------------------------------- the look
 
   readonly property int thickness: Style.bar.sizeHorizontal
+  // The room between the outermost widgets and the screen's edges.
+  readonly property int edge: Style.space(8)
   property string fontFamily: Style.font.family
   property color foreground: Commons.Color.bar.text
   property color background: Commons.Color.bar.background
@@ -54,17 +56,19 @@ Item {
   Behavior on background { Fade {} }
   Behavior on urgent { Fade {} }
 
-  // Measured on the first screen: every one shows the same background, cut
-  // to its own shape.
-  readonly property SeeThrough seeThrough: SeeThrough {
-    readonly property var on: Quickshell.screens[0] ?? null
+  // The background behind the bar, which a screen may have its own of.
+  readonly property var desktops: shell?.serviceFor?.("nova.background") ?? null
 
+  readonly property SeeThrough seeThrough: SeeThrough {
     wanted: root.config?.transparent === true
     thickness: root.thickness
-    screenWidth: on ? on.width : 0
-    screenHeight: on ? on.height : 0
+    screens: Array.from(new Set(Quickshell.screens.map(screen => {
+      const own = root.desktops ? root.desktops.own[root.desktops.keyOf(screen)] : ""
+      return screen.width + "x" + screen.height + (own ? "=" + own : "")
+    })))
     text: root.foreground
     backdrop: Commons.Color.background
+    early: root.desktops?.reading === true
   }
 
   // --------------------------------------------------------- the layout
@@ -143,6 +147,23 @@ Item {
 
   function inWindow(item, window) {
     return !!item && !!window && item.QsWindow.window === window
+  }
+
+  // The button at <x>, <y> of a bar's <window>. The room past the outermost
+  // ones is theirs: a corner of the screen is the easiest place to hit.
+  function buttonAt(window, x, y) {
+    const spot = Math.max(edge, Math.min(window.width - edge - 1, x))
+    return buttons.filter(button => button.visible && button.enabled && button.pressable && inWindow(button, window)
+      && button.contains(button.mapFromItem(window.contentItem, spot, y))).pop() ?? null
+  }
+
+  // A press on <button>, or for null on the bar where there is no widget: an
+  // open card of another widget's closes, as it does for a press off the bar.
+  // A panel, which can hand over to the next, sees to that itself.
+  function pressed(button) {
+    if (!popup || "handOver" in popup || !("close" in popup)) return
+    for (let at = button; at; at = at.parent) if (at === popup) return
+    popup.close()
   }
 
   // The screen whose copy of a widget a key or a command reaches.

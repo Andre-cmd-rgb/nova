@@ -15,16 +15,42 @@ Item {
   required property Item bar
   property string screenName: ""
 
-  readonly property int edge: Style.space(8)
+  readonly property int edge: bar.edge
   readonly property var slots: bar.slots.filter(slot => slot.sections === root)
   readonly property var fitted: {
     const sizes = name => bar.layout[name].map(item => {
       const slot = slots.find(slot => slot.key === item.key)
-      return { key: item.key, width: slot?.wants ?? 0, least: slot?.least ?? 0 }
+      return { key: item.key, width: slot?.wants ?? 0, least: slot?.least ?? 0, vital: slot?.vital === true }
     })
     return BarModel.fit(width, edge, sizes("left"), sizes("center"), sizes("right"),
       bar.layout.center.findIndex(item => item.entry.id === bar.anchor))
   }
+
+  // --------------------------------------------------- the pointer
+
+  // Under the widgets: a press where there is none.
+  MouseArea {
+    anchors.fill: parent
+    acceptedButtons: Qt.AllButtons
+    onPressed: root.bar.pressed(null)
+  }
+
+  component Corner: MouseArea {
+    function button() {
+      return root.bar.buttonAt(root.QsWindow.window, x, 0)
+    }
+
+    width: root.edge
+    height: root.height
+    hoverEnabled: true
+    acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+    cursorShape: containsMouse && button() ? Qt.PointingHandCursor : Qt.ArrowCursor
+    onClicked: mouse => button()?.click(mouse.button)
+    onWheel: wheel => button()?.scrolled(wheel.angleDelta.y)
+  }
+
+  Corner {}
+  Corner { anchors.right: parent.right }
 
   // ------------------------------------------------- moving a widget
 
@@ -49,7 +75,7 @@ Item {
   }
 
   function drop(slot) {
-    const place = beside ? { fromSection: slot.section, section: beside.section, [after ? "after" : "before"]: beside.widgetId } : null
+    const place = beside && BarModel.moved(bar.config?.layout, slot.key, beside.key, after)
     beside = null
     dragged = null
     // Once the pointer is done with the slot, which may go with the move.

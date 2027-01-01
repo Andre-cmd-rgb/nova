@@ -151,7 +151,9 @@ ShellRoot {
     first.held = 0
     ipc = Array.from(background.data).find(part => part && part.target === "background")
     ipc.set(path("b"))
+    check(background.reading, "a change is not to be seen before its picture is read")
     settled("a change", { "*": "b" }, () => {
+      check(!background.reading, "  and then it is")
       check(first.held === 2, "a change holds the old picture and the new one, no more (" + first.held + ")")
       check(first.modelData.fade.duration > 0 && first.modelData.fade.duration < 400, "a change takes less than 400 ms")
       themed()
@@ -220,6 +222,8 @@ ShellRoot {
   }
 
   function unplug() {
-    sway.run("output " + plugged + " unplug", () => settled("a screen unplugged", { "*": "b" }, finish))
+    // The screen back where it was: the tests after this one take pictures.
+    sway.run("output " + plugged + " unplug", () => settled("a screen unplugged", { "*": "b" }, () =>
+      sway.run("output HEADLESS-1 position 0 0", finish)))
   }
 }

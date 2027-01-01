@@ -11,12 +11,14 @@ import qs.Ui
 import "lib"
 import "plugins/bar" as Parts
 import "plugins/bar/widgets" as Widgets
+import "plugins/notifications" as Notifications
 import "plugins/panels/clock" as Clock
 
 // The real bar, as full as it gets (ten workspaces, a very long title,
 // fifteen tray icons), on every screen it may meet: the clock is in the
 // exact middle, nothing is over anything else, and nothing past the edges.
-// With text at twice its size too. CI keeps a picture of each.
+// With text at twice its size and in a light theme too. CI keeps a picture
+// of each.
 ShellRoot {
   id: test
 
@@ -75,6 +77,7 @@ ShellRoot {
   Component { id: updateBadge; Widgets.SystemUpdate {} }
   Component { id: layoutCode; Widgets.KeyboardLayout {} }
   Component { id: clock; Clock.BarWidget {} }
+  Component { id: bell; Notifications.Bell {} }
 
   // A stand-in for the widgets of the panels: an icon, and words beside it.
   Component {
@@ -104,7 +107,7 @@ ShellRoot {
     widgets: ({
       "nova.workspaces": { component: workspaces }, "nova.active-window": { component: title }, "nova.tray": { component: tray },
       "nova.indicators": { component: indicators }, "nova.clock": { component: clock }, "nova.system-update": { component: updateBadge },
-      "nova.keyboard-layout": { component: layoutCode }, icon: { component: icon }
+      "nova.keyboard-layout": { component: layoutCode }, "nova.notifications": { component: bell }, icon: { component: icon }
     })
     config: ({
       centerAnchor: "nova.clock",
@@ -112,7 +115,7 @@ ShellRoot {
         left: [{ id: "icon", glyph: "\u{F1119}" }, { id: "nova.workspaces" }, { id: "nova.active-window" }],
         center: [{ id: "nova.indicators" }, { id: "nova.clock", format: "dddd HH:mm" }, { id: "nova.keyboard-layout" },
           { id: "icon", glyph: "\u{F0599}", text: "21°" }, { id: "nova.system-update" }],
-        right: [{ id: "nova.tray" }, { id: "icon", glyph: "\u{F00AF}" }, { id: "icon", glyph: "\u{F05A9}" },
+        right: [{ id: "nova.tray" }, { id: "nova.notifications" }, { id: "icon", glyph: "\u{F00AF}" }, { id: "icon", glyph: "\u{F05A9}" },
           { id: "icon", glyph: "\u{F057E}" }, { id: "icon", glyph: "\u{F0079}", text: "87%" }]
       }
     })
@@ -139,11 +142,20 @@ ShellRoot {
     if (all[0].x < 0 || all[all.length - 1].x + all[all.length - 1].width > sections.width) return "past the edge: " + JSON.stringify(all)
     const middle = all.find(place => place.id === "nova.clock#1")
     if (!middle) return "the clock is gone"
+    if (!all.some(place => place.id === "nova.indicators#1")) return "the light of a recording that runs is gone"
     const off = middle.x + middle.width / 2 - sections.width / 2
     if (centred && Math.abs(off) > 1) return "the clock is " + off + " px off the middle"
+    const [bell, beside] = ["nova.notifications#1", "icon#3"].map(key => all.find(place => place.id === key))
+    if (bell && beside && bell.width !== beside.width) return "the bell has " + bell.width + " px and the icon beside it " + beside.width
     const shown = bar.copiesOf("nova.tray")[0]
     if (shown.onBar.length * shown.slot > shown.width + 0.5) return "the tray's icons are over its room"
-    if (glyphs(shown).some(glyph => !glyph.missing && glyph.children[0].status !== Image.Ready)) return "the apps' icons are not drawn"
+    const pictures = glyphs(shown).filter(glyph => !glyph.missing).map(glyph => glyph.children[0])
+    if (pictures.some(picture => picture.status !== Image.Ready)) return "the apps' icons are not drawn"
+    // The bar's own pixels, a whole number of them from its top.
+    const scale = Math.round(sections.height * sizes[at][1]) / sections.height
+    const between = v => Math.abs(v - Math.round(v)) > 0.01
+    const blurred = pictures.map(picture => picture.mapToItem(null, 0, 0)).find(spot => between(spot.x * sizes[at][1]) || between(spot.y * scale))
+    if (blurred || pictures.some(picture => picture.smooth)) return "an app's icon lies between the screen's pixels: " + blurred
     return ""
   }
 
@@ -154,12 +166,19 @@ ShellRoot {
   // ------------------------------------------------------------ the sizes
 
   // [the screen's width, its scale, the text's size (12 as it comes), whether
-  // the clock has to be in the middle]
+  // the clock has to be in the middle, whether in a light theme]
   readonly property var sizes: [
     [1280, 1, 12, true], [1366, 1, 12, true], [1920, 1, 12, true], [1920, 1.25, 12, true], [1920, 1.5, 12, true], [2560, 1.6, 12, true],
-    [2560, 2, 12, true], [3840, 2, 12, true], [3840, 1, 12, true], [1920, 2, 12, true], [1280, 2, 12, false], [1920, 1, 24, true], [1280, 1, 24, false]
+    [2560, 2, 12, true], [3840, 2, 12, true], [3840, 1, 12, true], [1920, 2, 12, true], [1280, 2, 12, false], [1920, 1, 24, true], [1280, 1, 24, false],
+    [1920, 1.5, 12, true, true]
   ]
   property int at: 0
+
+  FileView {
+    id: palette
+    path: Quickshell.env("TEST_PLUGINS") + "/../../themes/catppuccin-latte/colors.toml"
+    blockLoading: true
+  }
 
   Process {
     id: command
@@ -190,16 +209,17 @@ ShellRoot {
 
   function next() {
     if (at === sizes.length) return restore()
-    const [width, scale, text] = sizes[at]
+    const [width, scale, text, , light] = sizes[at]
+    if (light) Commons.Color.loadColors(palette.text())
     Commons.Color.loadShell("[font]\nbase-size = " + text + "\n")
     command.go(["swaymsg", "output HEADLESS-1 resolution " + width + "x400 scale " + scale], () =>
-      waiter.when(() => sections && Math.abs(sections.width - width / scale) <= 1 && Style.font.baseSize === text && bar.slots.length === 13,
+      waiter.when(() => sections && Math.abs(sections.width - width / scale) <= 1 && Style.font.baseSize === text && bar.slots.length === 14,
         "the screen is " + width + " at " + scale, measured))
   }
 
   function measured() {
-    const [width, scale, text, centred] = sizes[at]
-    const name = width + " at " + scale + (text === 12 ? "" : ", text at " + Math.round(text / 0.12) + "%")
+    const [width, scale, text, centred, light] = sizes[at]
+    const name = width + " at " + scale + (text === 12 ? "" : ", text at " + Math.round(text / 0.12) + "%") + (light ? ", in a light theme" : "")
     // Right for ten looks on end: on a screen that changes the bar is mapped
     // afresh (Remap), and its widgets' pictures come later.
     let looks = 0
@@ -213,7 +233,7 @@ ShellRoot {
       // Until it is on the screen as it stays: two pictures the same, and
       // none of a black screen, which is a few hundred bytes.
       command.go(["sh", "-c", 'for try in $(seq 60); do grim -g "$1" "$2"; now=$(stat -c %s "$2"; md5sum <"$2"); [ "${now%%[!0-9]*}" -gt 2000 ] && [ "$now" = "$was" ] && exit; was=$now; sleep 0.05; done; exit 1',
-        "sh", "0,0 " + Math.floor(width / scale) + "x" + bar.thickness * 2, shots + "/" + width + "@" + scale + (text === 12 ? "" : "-text-" + text) + ".png"], () => {
+        "sh", "0,0 " + Math.floor(width / scale) + "x" + bar.thickness * 2, shots + "/" + width + "@" + scale + (text === 12 ? "" : "-text-" + text) + (light ? "-light" : "") + ".png"], () => {
           at++
           next()
         })

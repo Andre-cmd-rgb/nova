@@ -145,6 +145,7 @@ Panel {
     // With no weather it is there while the menu is, which hangs from it.
     glyph: weather.forecast?.glyph || (weather.opened ? Model.PIN : "")
     slot: Style.bar.statusSlot
+    Accessible.name: "Weather"
     onClicked: which => {
       if (which === Qt.MiddleButton) weather.forecast?.refresh()
       else weather.toggle()

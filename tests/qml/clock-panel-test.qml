@@ -2,6 +2,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "lib"
 import "plugins/panels/clock" as Clock
 
 // The clock's bar widget with its month, the real one on a fake bar: the
@@ -148,6 +149,16 @@ ShellRoot {
     check("a click opens the panel", clock.opened, true)
     button().click(Qt.LeftButton)
     check("a second click closes it", clock.opened, false)
-    finish()
+    clock.settings = { id: "nova.clock", format: "" }
+    clock.moveTo(new Date(2026, 11, 3, 22, 40))
+    check("an empty format is Nova's own", clock.label, "Thursday 22:40")
+    clock.settings = { id: "nova.clock", format: "HH:mm:ss" }
+    const second = clock.label
+    waiter.when(() => clock.label !== second, "seconds move, where the format shows them", () => {
+      check("seconds move, where the format shows them", /^\d\d:\d\d:\d\d$/.test(clock.label), true)
+      finish()
+    })
   }
+
+  Waiter { id: waiter }
 }

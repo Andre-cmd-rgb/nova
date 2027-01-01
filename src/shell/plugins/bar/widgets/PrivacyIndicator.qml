@@ -21,6 +21,9 @@ BarWidget {
     holder: widget
   }
 
+  // An app that looks or listens is shown whatever else has to go.
+  readonly property bool vital: true
+
   visible: kinds.length > 0
   implicitWidth: icons.implicitWidth
   implicitHeight: thickness

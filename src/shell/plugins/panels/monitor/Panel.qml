@@ -199,6 +199,7 @@ Panel {
     glyph: Model.screensIcon(Quickshell.screens.length)
     onClicked: display.toggle()
     onScrolled: delta => display.wheeled(delta)
+    Accessible.name: "Displays"
   }
 
   // ---------------------------------------------------------------- the menu

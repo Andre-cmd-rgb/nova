@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import Quickshell
 import qs.Commons
 
 // An icon an app sends, as Quickshell hands it over: an image:// URL of
@@ -17,23 +18,50 @@ Item {
 
   readonly property string url: String(source || "")
   readonly property bool symbolic: url.split("?")[0].endsWith("-symbolic")
-  // Decoded at the screen's pixels, sharp at any scale.
-  readonly property int pixels: Math.round(Math.min(width, height) * Screen.devicePixelRatio)
+  // Decoded at the screen's own pixels and laid on whole ones (settle),
+  // sharp at any scale. Qt's Screen takes 1.5 for 2; the window has it right.
+  readonly property real ratio: QsWindow.window?.devicePixelRatio || Screen.devicePixelRatio
+  readonly property int pixels: Math.round(Math.min(width, height) * ratio)
+  // What Qt is asked for: it multiplies a provider's picture and an SVG by
+  // the scale itself, and no other.
+  readonly property int asked: /^image:|\.svgz?$/i.test(String(picture.source)) ? Math.round(pixels / ratio) : pixels
 
   // A size whose pixels are an odd number on this screen: a real icon has
   // them, the placeholder below one more.
-  readonly property int odd: [1, 2, 3].find(n => Math.round(n * Screen.devicePixelRatio) % 2) ?? 0
+  readonly property int odd: [1, 2, 3].find(n => Math.round(n * ratio) % 2) ?? 0
   readonly property bool missing: picture.status === Image.Error
-    || (odd > 0 && Math.round(probe.implicitWidth * Screen.devicePixelRatio) > Math.round(odd * Screen.devicePixelRatio))
+    || (odd > 0 && Math.round(probe.implicitWidth * ratio) > Math.round(odd * ratio))
     || (picture.status === Image.Null && !Pictures.waiting(url, "", { room: pixels }))
+
+  // Puts the picture in the middle, as near as the screen's pixels allow. Qt
+  // draws a window into a whole number of them, so that one 26 high at 1.25
+  // has 33 where 32.5 would do, and its scale is a little off its ratio.
+  function settle() {
+    const window = QsWindow.window
+    const at = mapToItem(null, 0, 0)
+    const whole = (start, room, drawn) => {
+      const scale = drawn > 0 ? Math.round(drawn * ratio) / drawn : ratio
+      return Math.round((start + (room - picture.width) / 2) * scale) / scale - start
+    }
+    picture.x = whole(at.x, width, window?.width)
+    picture.y = whole(at.y, height, window?.height)
+  }
+
+  // Before each frame that is drawn, as what it stands in may have moved.
+  Connections {
+    target: glyph.Window.window
+    function onAfterAnimating() { glyph.settle() }
+  }
 
   Image {
     id: picture
-    anchors.fill: parent
+    width: glyph.pixels / glyph.ratio
+    height: width
     source: Pictures.safe(glyph.url, "", { room: glyph.pixels })
-    sourceSize.width: glyph.pixels
-    sourceSize.height: glyph.pixels
+    sourceSize: Qt.size(glyph.asked, glyph.asked)
     fillMode: Image.PreserveAspectFit
+    // One that has as many pixels as its place is drawn pixel by pixel.
+    smooth: Math.round(Math.max(implicitWidth, implicitHeight)) !== glyph.asked
     asynchronous: Util.loadsAsync(source)
     // A symbolic one shows through the effect, which reads it as a layer.
     visible: !glyph.symbolic && !glyph.missing
@@ -55,7 +83,8 @@ Item {
     id: initial
     anchors.centerIn: parent
     visible: glyph.missing
-    text: (glyph.name.trim().charAt(0) || "?").toUpperCase()
+    // A whole character: an emoji is two of a string's.
+    text: String.fromCodePoint((glyph.name.trim() || "?").codePointAt(0)).toUpperCase()
     color: glyph.tint
     font.family: Style.font.family
     font.pixelSize: Math.round(glyph.height * 0.9)

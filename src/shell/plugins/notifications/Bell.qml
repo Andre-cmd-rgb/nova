@@ -1,5 +1,4 @@
 import QtQuick
-import qs.Commons
 import qs.Ui
 
 // The bell: a mark on it says something came that was not seen. A click
@@ -18,7 +17,6 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: bell.bar
-    slot: Style.bar.statusSlot
     glyph: !bell.service ? "" : bell.service.doNotDisturb ? "\u{F009B}" : bell.service.unread > 0 ? "\u{F116B}" : "\u{F009A}"
     tip: "Notifications"
     Accessible.role: Accessible.Button

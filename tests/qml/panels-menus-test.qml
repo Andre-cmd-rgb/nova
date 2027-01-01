@@ -547,6 +547,10 @@ ShellRoot {
     const look = rounds[round]
     const name = menu.name + look.name
     panel = menu.made.createObject(stage)
+    if (round === 0 && menu.made !== media) {
+      const icon = under(panel, item => item.pressable !== undefined)
+      check(name + ": a screen reader says what its place on the bar is, not a picture's character", /^[A-Z][a-z]+/.test(icon.Accessible.name), true)
+    }
     panel.open()
     if (menu.before) menu.before(panel)
     const surface = surfaceOf(panel)

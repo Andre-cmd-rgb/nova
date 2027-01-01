@@ -50,6 +50,12 @@ in_unit() { write_file "$NOVA_PROC_PATH/$app/cgroup" "0::/user.slice/user-1000.s
   fails kill -0 "$app"
 }
 
+@test "another app that hangs does not hold it up" {
+  in_unit 'app.slice/app-graphical.slice/app-Hyprland-org.example.Chat\x2dApp-1a2b.scope'
+  sed -i 's#^case .*#[[ $* != *" :1.7 "* ]] || sleep 20\n&#' "$SCRATCH/bin/busctl"
+  [ "$(timeout 5 nova-tray-quit check electron Chat)" = Chat ]
+}
+
 @test "a Flatpak is ended whole, by Flatpak" {
   in_unit 'app.slice/app-flatpak-org.example.Chat\x2dApp-4242.scope/sub'
   nova-tray-quit quit electron Chat

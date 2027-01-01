@@ -19,6 +19,7 @@ BarWidget {
     // Material Design's star-four-points (U+F0AE2), in the bar's Nerd Font.
     text: "󰫢"
     margin: 7.5
+    Accessible.name: "Nova menu"
     onClicked: which => widget.bar?.run(which === Qt.RightButton ? widget.openTerminal : widget.toggleMenu)
   }
 }

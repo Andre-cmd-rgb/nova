@@ -14,6 +14,8 @@ BarWidget {
   readonly property var audio: Privacy.defaultMic?.audio ?? null
   readonly property bool muted: Privacy.defaultMicMuted
   readonly property bool heard: Privacy.microphoneLit
+  // Lit, it is what says so (PrivacyIndicator).
+  readonly property bool vital: heard
 
   ServiceHold {
     service: Privacy

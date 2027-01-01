@@ -28,7 +28,8 @@ along the bar to move it. Settings → Menu Bar and `nova bar` do the rest.
 `centerAnchor` is in the exact middle of the screen, with the rest of the
 centre on either side of it; `""` centres them all as one. Where a screen has
 too little room, a title is cut shorter and the tray puts icons behind a
-chevron; then the middle moves over; and last, widgets beside the centre go.
+chevron; then the middle moves over; and last, widgets beside the centre go,
+those that say an app looks, listens or records after all the others.
 
 An entry marked `"off": true` keeps its place for when it is switched on
 again. Settings has a switch for widgets whose manifest says
@@ -43,7 +44,7 @@ again. Settings has a switch for widgets whose manifest says
 | `nova.system-update` | How many updates wait | click: Settings → Software Update |
 | `nova.privacy` | Which of the camera, the microphone and the screen an app uses | click: Settings → Privacy |
 | `nova.microphone` | The microphone, lit while it records | click: mute · middle: the sound panel · wheel: volume |
-| `nova.tray` | The apps' icons but those in `hidden` (`Commons/TrayKey.js`) | left, middle and wheel: the app's · right: its menu, with Quit |
+| `nova.tray` | The apps' icons but those in `hidden` (`Commons/TrayKey.js`) | left, middle and wheel: the app's · right: its menu, with Quit; once more: closes it |
 | `nova.spacer` | `size` pixels of nothing | |
 
 Super+Ctrl and a number opens a panel of the right section. In one, Tab and
@@ -81,6 +82,7 @@ Or a QML file, `{ "id": "notes", "source": "~/.config/nova/notes.qml" }`: an
 - `shell.serviceFor(id)`: a service, which `BarWidget`'s `sharedId` holds.
 
 `BarButton` and `BarIcon` (`qs.Ui`) do all of this for a widget. One that can
-do with less room says so with `leastWidth`, one with a panel sets how wide
+do with less room says so with `leastWidth`, one that is to go last with
+`vital`, one with a panel sets how wide
 the mark under it is with `markLength`, or what of it the mark is under with
 `markUnder`, and one whose card covers the centre says `hidesPeek`.

@@ -23,6 +23,8 @@ BarWidget {
   readonly property bool peeks: pointer.hovered || bar?.peeks(widget) === true
   readonly property int slot: Style.bar.statusSlot
   readonly property real leastWidth: lit.filter(on => on).length * slot
+  // The recording's light.
+  readonly property bool vital: lit[0]
 
   implicitWidth: lit.length * slot
   implicitHeight: thickness
@@ -51,6 +53,7 @@ BarWidget {
     Accessible.role: Accessible.CheckBox
     Accessible.name: name
     Accessible.checked: on
+    Accessible.onToggleAction: click(Qt.LeftButton)
 
     Behavior on x {
       NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }

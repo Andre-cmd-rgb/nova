@@ -156,10 +156,13 @@ ShellRoot {
     input.mouseWheel(tile("zoom"), 5, 5, 0, -120)
     same(told, [["steam", "middle"], ["zoom", "scroll", -120, false]], "a middle click and the wheel are the app's")
     told = []
+    for (let i = 0; i < 10; i++) input.mouseWheel(tile("zoom"), 5, 5, 0, 15)
+    same(told, [["zoom", "scroll", 120, false]], "a touchpad's many small turns are a step for each notch")
+    told = []
     click(tile("discord"))
     waiter.when(() => told.length > 0, "a click reaches the app", () => {
-      click(tile("discord"))
-      same([told, widget.menuOpen], [[["discord", "activate"], ["discord", "activate"]], false], "a click is too, and opens no menu")
+      same([told, widget.menuOpen], [[["discord", "activate"]], false], "a click is too, and opens no menu")
+      same(widget.deaf, {}, "  and one that could not be asked what it does with a click is asked again the next time")
       menus()
     })
   }
@@ -176,7 +179,26 @@ ShellRoot {
         waiter.when(() => card.visible, "the menu of an icon with nothing else opens on a click", () => {
           check(told.length === 0, "a click opens the menu of an icon that has nothing else")
           widget.close()
-          waiter.when(() => !card.visible, "closed", overflow)
+          waiter.when(() => !card.visible, "closed", again)
+        })
+      })
+    })
+  }
+
+  // A menu that is open, and the click that only puts it away.
+  function again() {
+    told = []
+    click(tile("steam"), Qt.RightButton)
+    waiter.when(() => card.visible, "steam's menu", () => {
+      click(tile("steam"))
+      same([widget.menuOpen, told], [false, []], "a click on an icon whose menu is open closes it, and is not the app's")
+      waiter.when(() => !card.visible, "closed again", () => {
+        click(tile("steam"), Qt.RightButton)
+        waiter.when(() => card.visible, "steam's menu again", () => {
+          fakes = fakes.filter(item => item.id !== "steam")
+          check(!widget.menuOpen, "an app that goes takes its open menu along")
+          fakes = fakes.concat([app("steam")])
+          waiter.when(() => !card.visible && tile("steam")?.width > 0, "steam is back", overflow)
         })
       })
     })

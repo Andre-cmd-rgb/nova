@@ -77,6 +77,7 @@ ShellRoot {
     check("a mark there already is kept, and one with no hours is left", [F.withTwentyFourHour("h:mm a", false), F.withTwentyFourHour("d MMMM 'W'ww yyyy", false)],
       ["h:mm a", "d MMMM 'W'ww yyyy"])
     check("the time alone, on each clock", [F.timePattern(true), F.timePattern(false)], ["HH:mm", "h:mm AP"])
+    check("whether seconds show", ["dddd HH:mm", "HH:mm:ss", "h:mm:s AP", "'s' HH:mm", ""].map(F.showsSeconds), [false, true, true, false, false])
     check("whether the date shows", ["dddd HH:mm", "ddd d MMM HH:mm", "yyyy-MM-dd HH:mm", "'d' HH:mm"].map(F.showsDate), [false, true, true, false])
     check("the date shown: after the weekday, else before the time, the weekday short",
       [F.withDate("dddd HH:mm", true), F.withDate("dddd h:mm AP", true), F.withDate("HH:mm", true), F.withDate("ddd d MMM HH:mm", true),

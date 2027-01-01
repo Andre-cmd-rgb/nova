@@ -12,12 +12,13 @@ BarWidget {
   widgetId: "nova.active-window"
 
   property var window: ToplevelManager.activeToplevel
-  readonly property string title: window?.title || window?.appId || ""
+  // On one line, whatever the app puts in it.
+  readonly property string title: String(window?.title || window?.appId || "").slice(0, 400).replace(/\s+/g, " ").trim()
   readonly property real leastWidth: Style.space(64)
   readonly property int inset: Style.space(8)
 
   visible: title !== ""
-  implicitWidth: Math.min(Number(setting("maxWidth", 280)), words.implicitWidth) + 2 * inset
+  implicitWidth: Math.min(Number(setting("maxWidth", 280)) || 280, words.implicitWidth) + 2 * inset
   implicitHeight: thickness
 
   BarButton {
@@ -26,6 +27,8 @@ BarWidget {
     bar: widget.bar
     hasContent: widget.title !== ""
     tip: words.truncated ? widget.title : ""
+
+    Accessible.name: widget.title
 
     onClicked: which => {
       if (which === Qt.LeftButton) widget.window?.activate()

@@ -24,7 +24,6 @@ BarWidget {
 
   Row {
     id: buttons
-    spacing: Style.space(1)
 
     Repeater {
       model: 10
@@ -40,10 +39,10 @@ BarWidget {
         text: current ? "\u{F14FB}" : String(number % 10)
         urgent: !current && workspace?.urgent === true
         opacity: current || urgent || workspace?.toplevels.values.length > 0 ? 1 : 0.5
-        implicitWidth: Style.space(20)
+        implicitWidth: Style.space(21)
 
         Accessible.role: Accessible.Button
-        Accessible.name: "Workspace " + number
+        Accessible.name: "Workspace " + number + (current ? ", shown" : "")
 
         onClicked: widget.hyprland.dispatch("hl.dsp.focus({ workspace = \"" + number + "\" })")
       }

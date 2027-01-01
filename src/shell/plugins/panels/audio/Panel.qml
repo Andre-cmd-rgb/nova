@@ -171,6 +171,7 @@ Panel {
     glyph: sound.glyph
     onClicked: which => which === Qt.RightButton ? sound.toggleAll() : sound.toggle()
     onScrolled: delta => sound.wheeled(delta)
+    Accessible.name: "Sound, " + (speaker.muted ? "muted" : Math.round(speaker.volume * 100) + "%")
   }
 
   // --------------------------------------------------------------- the menu

@@ -27,6 +27,8 @@ PanelWindow {
   property url incoming: ""
   property url from: ""
   readonly property bool fading: String(incoming) !== ""
+  // The one to come is not to be seen yet.
+  readonly property bool reading: fading && over.opacity === 0
 
   readonly property alias under: under
   readonly property alias over: over

@@ -73,8 +73,10 @@ PanelWindow {
     if (button !== Qt.LeftButton && button !== Qt.RightButton && button !== Qt.MiddleButton) return false
     const win = _barWindow
     if (!win || !win.contentItem || !bar) return false
-    const spotX = x - _barRect.x, spotY = y - _barRect.y
-    const under = bar.buttons.filter(b => b.click && b.visible !== false && b.opacity !== 0 && b.mapToItem && bar.inWindow(b, win))
+    // The room past the outermost buttons is theirs, as on the bar itself.
+    const edge = bar.edge ?? 0
+    const spotX = Math.max(edge, Math.min(win.width - edge, x - _barRect.x)), spotY = y - _barRect.y
+    const under = bar.buttons.filter(b => b.click && b.visible !== false && b.enabled !== false && b.opacity !== 0 && b.mapToItem && bar.inWindow(b, win))
       .filter(b => {
         const at = win.itemPosition(b)
         return spotX >= at.x && spotX <= at.x + b.width && spotY >= at.y && spotY <= at.y + b.height
