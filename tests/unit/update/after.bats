@@ -18,6 +18,7 @@ setup() {
   stub systemctl 'exit 3'
   stub hyprctl '[[ $* == *layers* ]] && echo "$LAYERS" || echo "$WINDOWS"'
   stub nova-update-restart-needed 'exit 1'
+  stub Hyprland '[[ $* == --version ]]'
   stub nova-hyprland-session-locked 'exit 1'
   # The shell and Hyprland have run for an hour.
   stub nova-session-pgrep 'echo 77'
@@ -181,4 +182,12 @@ ended() { # phase back
 
 @test "a session that ends while it runs is no failure of it" {
   grep -qx 'SuccessExitStatus=SIGTERM' "$REPO_ROOT/src/update/units/nova-update-after.service"
+}
+
+@test "a new Hyprland that does not start asks for no logout: what runs is to be kept" {
+  touch "$DB/local/hyprland-0.57.2-1/desc"
+  stub Hyprland 'echo "error while loading shared libraries: libaquamarine.so.11" >&2; exit 127'
+  after
+  [ "$(calls 'Log out to finish the update')" -eq 0 ]
+  [ "$(calls 'nova-notification-send -u critical .*Do not log out or restart yet')" -eq 1 ]
 }

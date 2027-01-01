@@ -78,9 +78,15 @@ if newer quickshell nova quickshell qt6-base qt6-declarative; then
 fi
 
 # The compositor cannot be replaced under open windows. Where the computer has
-# to restart, that was said already.
-if newer Hyprland hyprland && ! nova-update-restart-needed >/dev/null 2>&1; then
-  nova-notification-send -g 󰍃 -- "Log out to finish the update" "Hyprland was updated." --button "Log Out" --exec nova-system-logout
+# to restart, that was said already. One whose libraries do not fit it starts
+# no more: then the session that runs is the one to keep.
+if newer Hyprland hyprland; then
+  if ! timeout 5 Hyprland --version &>/dev/null; then
+    nova-notification-send -u critical -g 󰀦 -- "Do not log out or restart yet" \
+      "The Hyprland that was installed does not start. Look for updates again in a few hours." --button "Software Update" --exec nova-settings updates
+  elif ! nova-update-restart-needed >/dev/null 2>&1; then
+    nova-notification-send -g 󰍃 -- "Log out to finish the update" "Hyprland was updated." --button "Log Out" --exec nova-system-logout
+  fi
 fi
 
 # While this waited, nothing was woken by what else was installed.
