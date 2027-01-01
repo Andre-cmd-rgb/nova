@@ -143,8 +143,8 @@ class Computer(VM):
         begun = time.time()
         if (self.share / "install.sh").exists():
             done = self.console(f"bash /run/vm/install.sh --yes --package {files}")
-        else:  # until area install lands
-            done = self.console(f"sudo sh -c 'pacman -Syu --noconfirm && pacman -U --noconfirm {files}'")
+        else:  # until area install lands: the old package, which asks for pipewire-jack
+            done = self.console(f"sudo sh -c 'pacman -Syu --noconfirm && pacman -Rdd --noconfirm jack2; pacman -U --noconfirm {files}'")
         time.sleep(2)
         self.type(PASSWORD + "\n")
         if not wait:
@@ -288,6 +288,7 @@ def run(test, steps, base, packages, out):
     begun = time.time()
     try:
         vm.boot()
+        vm.wait("curl -sfo /dev/null https://cachyos.org", 60, "a network")
         steps(vm)
     except BaseException as error:
         vm.check("the test reaches its end", f"{type(error).__name__}: {error}")
