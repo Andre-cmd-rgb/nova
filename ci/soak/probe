@@ -1,0 +1,35 @@
+#!/bin/bash
+# What the runner can do for a real Hyprland: a DRM device without a GPU.
+set -x
+uname -r; id; ls -l /dev/dri /dev/uinput
+host() { nsenter -t 1 -m -u -i -n -- "$@"; }
+host modinfo vkms vgem uinput | grep -E 'filename|ERROR'
+host modprobe vgem || { time host apt-get install -y -qq "linux-modules-extra-$(uname -r)" | tail -3; host modprobe vgem; }
+host modprobe vkms
+ls -lR /dev/dri
+chmod 666 /dev/dri/*
+pacman -Q hyprland aquamarine quickshell mesa qt6-base python sway
+time pacman -Sy --noconfirm --needed python-dbusmock wtype 2>&1 | tail -5
+install -d -m 700 -o builder /tmp/run
+cat >/tmp/hyprland.lua <<'L'
+hl.monitor({ output = "", mode = "1920x1080", position = "auto", scale = 1 })
+L
+cat >/tmp/inner <<'L'
+export HYPRLAND_HEADLESS_ONLY=1 LIBGL_ALWAYS_SOFTWARE=1 XDG_RUNTIME_DIR=/tmp/run
+Hyprland --config /tmp/hyprland.lua >/tmp/run/hypr.log 2>&1 &
+pid=$!
+sleep 5
+tail -60 /tmp/run/hypr.log
+ls -l /tmp/run /tmp/run/hypr
+export HYPRLAND_INSTANCE_SIGNATURE=$(ls /tmp/run/hypr | head -1)
+hyprctl monitors
+hyprctl output create headless TEST-1; sleep 0.5; hyprctl -j monitors | jq -c '.[] | [.name,.width,.height,.scale]'
+export WAYLAND_DISPLAY=$(ls /tmp/run | grep -E '^wayland-[0-9]+$' | head -1)
+time grim /tmp/run/a.png; ls -l /tmp/run/a.png
+hyprctl output remove TEST-1
+hyprctl eval 'hl.notification.create({text="x", timeout=1000})'
+hyprctl dispatch 'hl.dsp.submap("reset")'
+ps -o pid,pcpu,rss,args -p $pid
+kill $pid; wait $pid
+L
+sudo -u builder -H bash -x /tmp/inner
