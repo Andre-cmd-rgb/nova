@@ -12,7 +12,7 @@ load ../test_helper
   for tool in sway qs dbus-run-session dbus-test-tool; do command -v "$tool" >/dev/null || needs "$tool"; done
   setup_scratch
   run --separate-stderr env -i HOME="$SCRATCH/home" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" LANG=C.UTF-8 PATH=/usr/bin \
-    XDG_CURRENT_DESKTOP=Nova:Hyprland NOVA_LOGIN=password NOVA_PATH="$root/usr/share/nova" NOVA_LIB="$root/usr/lib/nova" \
+    XDG_CURRENT_DESKTOP=Nova:Hyprland NOVA_PATH="$root/usr/share/nova" NOVA_LIB="$root/usr/lib/nova" \
     DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent/system-bus NOVA_POWER_SUPPLY=/nonexistent/battery \
     dbus-run-session -- "$BATS_TEST_DIRNAME/idle-session" "$root" "$SCRATCH" 20
   teardown_scratch

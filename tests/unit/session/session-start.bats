@@ -10,11 +10,11 @@ load ../test_helper
 setup() {
   setup_scratch
   export HOME=$SCRATCH/home CALLS=$SCRATCH/calls NOVA_PATH=$SCRATCH/share
-  unset NOVA_LOGIN XDG_SESSION_ID
+  unset XDG_SESSION_ID
   mkdir -p "$HOME" "$SCRATCH/bin" "$NOVA_PATH/first-login/hypr"
   cp "$REPO_ROOT"/data/skel/.config/nova/hypr/*.lua "$NOVA_PATH/first-login/hypr/"
   : >"$CALLS"
-  stub uwsm 'printf "%s\n" "$@" >"$SCRATCH/args"; env >"$SCRATCH/env"'
+  stub uwsm 'printf "%s\n" "$@" >"$SCRATCH/args"'
   # The targets of the last desktop: a line each look, the last one for good.
   printf 'inactive\n' >"$SCRATCH/states"
   stub systemctl '
@@ -77,13 +77,6 @@ journal() { # text
   stub uwsm 'exit 3'
   run start
   [ "$status" -eq 3 ]
-}
-
-@test "a login screen checked a password, unless it says otherwise" {
-  start
-  grep -qx NOVA_LOGIN=password "$SCRATCH/env"
-  NOVA_LOGIN=autologin start
-  grep -qx NOVA_LOGIN=autologin "$SCRATCH/env"
 }
 
 @test "the first login makes the account's files in Nova's own folders, and nothing else in the home" {

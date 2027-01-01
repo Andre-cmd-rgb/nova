@@ -12,10 +12,6 @@ share=${NOVA_PATH:-/usr/share/nova}
 config=${XDG_CONFIG_HOME:-$HOME/.config}/nova
 state=${XDG_STATE_HOME:-$HOME/.local/state}/nova
 
-# Every login screen has checked a password. Nova's own can say otherwise, for
-# an automatic login, and the shell then locks first.
-export NOVA_LOGIN=${NOVA_LOGIN:-password}
-
 # What an account has of Nova's, made at its first login: the files a person
 # edits, all comments and examples.
 first_login() {
