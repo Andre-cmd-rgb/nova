@@ -1,10 +1,8 @@
 .pragma library
 
-// The power panel's rules, apart from its items: what the battery is doing,
-// in one word, and what the panel shows for it (the icon, the line under
-// "Battery", the four figures); and what nova-battery-info --shell prints.
-// UPower's state comes in as a word as well: "charging", "full", "pending",
-// or "" for any other.
+// The battery menu's rules, apart from its items: what the battery is doing,
+// in one word, and what is shown for it. UPower's state comes in as a word as
+// well: "charging", "full", "pending", or "" for any other.
 
 // A battery in tenths, from empty to full, with a bolt and without.
 var TENTHS = {
@@ -12,9 +10,7 @@ var TENTHS = {
   bare: ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"]
 }
 
-// While the current flows the line under "Battery" is a phrase, turned
-// every few seconds, from one set each way; else the state in a word or two.
-var STATES = { charging: "Charging", spending: "On battery", held: "At charge limit", stopped: "Not charging", full: "Fully charged", topped: "Fully charged" }
+var LINES = { charging: "Charging", spending: "On battery", held: "At its charge limit", stopped: "Not charging", full: "Fully charged" }
 
 // Kept short of full by a charge limit, asked while it is plugged in: a
 // limit is on (Charge.limited), and UPower says it holds in one of three
@@ -29,66 +25,76 @@ function held(device, state, level, limited) {
   return state === "pending" || (state === "full" && short) || (state === "charging" && short && trickle)
 }
 
-// What the battery is doing: "none" without one; "held" by its limit;
-// "full" by UPower's word; "spending" on the battery; and plugged in,
-// "stopped" when UPower says pending-charge with no limit on (a charger too
-// weak, a battery too warm), "topped" at 100%, else "charging".
+// What the battery is doing: "none" without one; "held" by its limit; "full";
+// "spending"; and plugged in, "stopped" when UPower says it waits with no limit
+// on (a charger too weak, a battery too warm), else "charging".
 function flow(device, onBattery, state, level, limited) {
   if (!device || !device.isPresent) return "none"
   if (!onBattery && held(device, state, level, limited)) return "held"
   if (state === "full") return "full"
   if (onBattery) return "spending"
   if (state === "pending") return "stopped"
-  return level >= 1 ? "topped" : "charging"
+  return level >= 1 ? "full" : "charging"
 }
 
-// Full, and taking nothing in.
-function still(flow) {
-  return flow === "full" || flow === "topped"
-}
-
-// The battery at its tenth of <charge>: with a bolt while it charges or is
-// full, without on the battery or held by its limit or stopped, which
-// charge no more.
+// The battery at its tenth of <charge>, with a bolt while it charges or is
+// full.
 function icon(flow, charge) {
   if (flow === "none") return ""
-  var tenth = flow === "full" ? 9 : Math.max(0, Math.min(9, Math.floor(charge * 10)))
-  return TENTHS[flow === "held" || flow === "spending" || flow === "stopped" ? "bare" : "bolt"][tenth]
+  return TENTHS[flow === "charging" || flow === "full" ? "bolt" : "bare"][flow === "full" ? 9 : Math.max(0, Math.min(9, Math.floor(charge * 10)))]
 }
 
-// The line under "Battery".
 function line(flow) {
-  return STATES[flow] || ""
+  return LINES[flow] || ""
 }
 
-// The figures under the charge bar, in reading order, each [name, value]
-// from what nova-battery-info printed. Held by its limit, the limit and
-// "Holding" stand where the time and the current would.
-function figures(facts, flow, onBattery) {
-  var quiet = still(flow) || flow === "stopped"
-  var limited = flow === "held"
+// UPower's guess at a time, in seconds, for when Nova's own record has none.
+function span(seconds) {
+  const minutes = Math.round(Number(seconds || 0) / 60)
+  if (minutes < 1) return ""
+  return minutes < 60 ? minutes + " min" : Math.floor(minutes / 60) + " h" + (minutes % 60 ? " " + minutes % 60 + " min" : "")
+}
+
+// The figures under the charge, each [name, value], of what nova-battery-info
+// printed; one it does not know is left out.
+function figures(facts, flow, guess) {
+  const moving = flow === "spending" || flow === "charging"
   return [
-    ["Battery size", facts.size || ""],
-    limited ? ["Charge limit", facts.threshold || "-"]
-      : [onBattery ? "Time left" : "Time to full", quiet ? "-" : facts.time || "—"],
-    ["Charge cycles", facts.cycles || "—"],
-    limited ? ["Battery state", "Holding"]
-      : [onBattery ? "Discharging" : "Charging", quiet ? "-" : facts.rate || ""]
-  ]
+    moving ? [flow === "spending" ? "Time left" : "Time to full", facts.time || span(guess) || "Not known yet"] : ["", ""],
+    [flow === "spending" ? "Using" : "Charging at", moving ? facts.rate : ""],
+    ["Battery size", facts.size],
+    ["Charge cycles", facts.cycles]
+  ].filter(pair => pair[1])
 }
 
-// nova-battery-info --shell: a field's name, a tab and its value, a line
-// each.
+// nova-battery-info --shell: a field's name, a tab and its value, a line each.
 function fields(text) {
-  var read = {}
-  String(text || "").split("\n").forEach(function(line) {
-    var tab = line.indexOf("\t")
+  const read = {}
+  for (const line of String(text || "").split("\n")) {
+    const tab = line.indexOf("\t")
     if (tab > 0) read[line.slice(0, tab)] = line.slice(tab + 1).trim()
-  })
+  }
   return read
 }
 
-// <index> kept among <count> entries; 0 with none.
-function within(index, count) {
-  return count > 0 ? Math.max(0, Math.min(count - 1, index)) : 0
+// ----------------------------------------------------------- charge limit
+
+// What `nova-battery-limit --json` says, as { on, label, command }: whether
+// charging stops short, where that is or would be, and the command that turns
+// it the other way. Null for a battery with no limit to set.
+function limit(text) {
+  var told
+  try {
+    told = JSON.parse(text)
+  } catch (e) {
+    return null
+  }
+  if (!told || told.kind !== "threshold" && told.kind !== "switch") return null
+  const on = told.on === true
+  const at = on ? told.limit : Math.min(told.highest || 99, Math.max(told.lowest || 50, 80))
+  return {
+    on: on,
+    label: told.kind === "switch" ? "Stop charging before full" : "Stop charging at " + at + "%",
+    command: ["nova-battery-limit", on ? "off" : told.kind === "switch" ? "on" : String(at)]
+  }
 }

@@ -1,52 +1,43 @@
 #!/bin/bash
 
 # nova:summary=Show or set the place the weather is for
+# nova:args=[--set <name> [lat,lon] | --clear]
 
-#   nova-weather-location                       the place: the one set, else
-#                                               the town wttr.in places this
-#                                               computer's address in
-#   nova-weather-location --set <name> [lat,lon]  set it
-#   nova-weather-location --clear               back to the address's town
-#
-# The place set is $XDG_STATE_HOME/nova/settings/weather.json:
-# {"name": ..., "latitude": ..., "longitude": ...}. The coordinates make the
-# weather panel's forecast exact, and may be left out: {"name": "Malibu"}
-# written by hand works too.
+# Without a place set, the weather is for the city the time zone is named for,
+# which the computer knows by itself. A name given without coordinates is
+# looked up at Open-Meteo, once. The place is kept in
+# ~/.local/state/nova/settings/weather.json: {name, latitude, longitude}.
 
 set -euo pipefail
 
 file=${XDG_STATE_HOME:-$HOME/.local/state}/nova/settings/weather.json
-coordinates='^(-?[0-9]+(\.[0-9]+)?),(-?[0-9]+(\.[0-9]+)?)$'
+usage="Usage: nova weather location [--set <name> [lat,lon] | --clear]"
+
+fail() {
+  echo "nova weather location: $1" >&2
+  exit 1
+}
 
 case ${1:-} in
   "")
-    place=""
-    if [[ -f $file ]]; then
-      place=$(jq -r '.name // "" | if type == "string" then . else "" end' "$file" 2>/dev/null || true)
-    fi
-    if [[ -z $place ]]; then
-      # wttr.in names a town "Town, Region", and a place without a name by
-      # its coordinates, "lat,lon": that stays whole, a query as it is.
-      place=$(curl -fsS --max-time 4 'https://wttr.in/?format=%l' 2>/dev/null || true)
-      [[ $place =~ $coordinates ]] || place=${place%%,*}
-    fi
-    [[ -n $place ]] || exit 1
+    place=$(nova-nightlight-place | jq -r .name) || fail "no place is set, and the time zone is not named for one. Set one with: nova weather location --set <town>"
     echo "$place"
     ;;
   --set)
     if [[ -z ${2:-} ]]; then
-      echo "Usage: nova-weather-location --set <name> [lat,lon]" >&2
+      echo "$usage" >&2
       exit 2
     fi
-    if [[ -z ${3:-} ]]; then
-      place=$(jq -n --arg name "$2" '{$name}')
-    elif [[ $3 =~ $coordinates ]]; then
-      place=$(jq -n --arg name "$2" --argjson latitude "${3%,*}" --argjson longitude "${3#*,}" '{$name, $latitude, $longitude}')
+    if [[ -n ${3:-} ]]; then
+      [[ $3 =~ ^(-?[0-9]+(\.[0-9]+)?),(-?[0-9]+(\.[0-9]+)?)$ ]] || fail "$3 is not a place (lat,lon)"
+      place=$(jq -nc --arg name "$2" --argjson latitude "${BASH_REMATCH[1]}" --argjson longitude "${BASH_REMATCH[3]}" '{$name, $latitude, $longitude}')
     else
-      echo "nova-weather-location: $3 is not a place (lat,lon)" >&2
-      exit 1
+      answer=$(curl -fsSG --max-time 5 --data-urlencode "name=$2" \
+        "https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json") ||
+        fail "could not look up $2. Try again once the computer is online"
+      place=$(jq -ce '.results[0] // empty | {name, latitude, longitude}' <<<"$answer") || fail "no town called $2 was found"
     fi
-    # Whole or not at all: the weather panel reads it while this writes.
+    # Whole or not at all: the shell reads it as it changes.
     mkdir -p "${file%/*}"
     echo "$place" >"$file.tmp"
     mv "$file.tmp" "$file"
@@ -55,7 +46,7 @@ case ${1:-} in
     rm -f "$file"
     ;;
   *)
-    echo "Usage: nova-weather-location [--set <name> [lat,lon]|--clear]" >&2
+    echo "$usage" >&2
     exit 2
     ;;
 esac

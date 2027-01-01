@@ -4,15 +4,14 @@ import Quickshell.Services.UPower
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "../audio/menu"
 import "Model.js" as Model
 import "../../../Commons/PowerMode.js" as PowerMode
 
 // The battery on the bar: its charge as an icon, and the percentage beside it
 // once a right click (or `nova-shell nova.power togglePercentage`) asks for
-// it. A click opens the panel: the charge, a bar of it, the figures
-// nova-battery-info gives, and the power modes on offer (Commons.PowerModes,
-// as Battery Life and Settings have them, named by PowerMode.js), picked
-// with the pointer or the keys. With no battery there is no widget.
+// it. A click opens the menu: the charge, the time left and the other figures,
+// the power modes, and the charge limit. With no battery there is no widget.
 Panel {
   id: power
   widgetId: "nova.power"
@@ -21,30 +20,25 @@ Panel {
   implicitWidth: present ? button.implicitWidth : 0
   implicitHeight: present ? button.implicitHeight : 0
 
-  // ------------------------------------------------------------ the battery
+  // ------------------------------------------------------------- the battery
 
-  readonly property var device: UPower.displayDevice
+  // UPower's, and the charge as every widget shows it, 0 to 1; a test gives
+  // its own.
+  property var device: UPower.displayDevice
+  property bool onBattery: UPower.onBattery
+  property real level: Commons.Charge.level
+
   readonly property bool present: !!(device && device.isPresent)
-  readonly property bool unplugged: present && UPower.onBattery
-  // The charge as every widget shows it, 0 to 1 (Charge.qml).
-  readonly property real level: Commons.Charge.level
-  // UPower's state in the rules' words.
-  readonly property string upowerState: {
-    switch (device?.state) {
-    case UPowerDeviceState.Charging: return "charging"
-    case UPowerDeviceState.FullyCharged: return "full"
-    case UPowerDeviceState.PendingCharge: return "pending"
-    }
-    return ""
-  }
-  readonly property string flow: Model.flow(device, unplugged, upowerState, level, Commons.Charge.limited)
+  readonly property string upowerState: !device ? "" : device.state === UPowerDeviceState.Charging ? "charging"
+    : device.state === UPowerDeviceState.FullyCharged ? "full" : device.state === UPowerDeviceState.PendingCharge ? "pending" : ""
+  readonly property string flow: Model.flow(device, onBattery, upowerState, level, Commons.Charge.limited)
   readonly property string glyph: Model.icon(flow, level)
+  readonly property string percent: Math.round(level * 100) + "%"
 
   readonly property bool percentShown: setting("showPercentage") === true
-  readonly property bool numbered: percentShown
-  // The percentage widens the button past an icon's slot, so the open-panel
+  // The percentage widens the button past an icon's slot, so the open-menu
   // mark takes the width painted rather than a share of the slot.
-  readonly property real markLength: numbered ? button.inkWidth : 0
+  readonly property real markLength: percentShown ? button.inkWidth : 0
 
   function togglePercentage() {
     const entry = Object.assign({}, settings, { showPercentage: !percentShown })
@@ -52,311 +46,208 @@ Panel {
     bar?.shell?.updateEntryInline(widgetId, entry)
   }
 
-  // ------------------------------------------------- the figures and modes
+  // ------------------------------------------- the figures, modes and limit
 
-  // What nova-battery-info printed last, by field; the modes, and the one
-  // in use, which Commons.PowerModes reads for every screen's panel, Battery
-  // Life and Settings alike while one of them holds it, as this does while it
-  // is open. Each power source has its own mode, so the heading says whose
-  // it is: on a P1 a USB-C charger leaves it the battery's
-  // (Commons.PowerSource).
+  // What nova-battery-info printed last, by field: its time left is from
+  // Nova's own record of this battery, where UPower's jumps about.
   property var facts: ({})
+  readonly property var figures: Model.figures(facts, flow, onBattery ? device?.timeToEmpty : device?.timeToFull)
   readonly property var modes: present ? Commons.PowerModes.names : []
-  readonly property string liveMode: Commons.PowerModes.active
-  readonly property var figures: Model.figures(facts, flow, unplugged)
-  // The mode the keys are on, shown once a key or the pointer moves it.
-  property int cursor: 0
-  property bool cursorShown: false
+  property var limit: null
 
   ServiceHold {
     service: power.opened ? Commons.PowerModes : null
     holder: power
   }
 
-  // Without a battery there is nothing to open. Each opening reads both
-  // again and puts the cursor, hidden, on the mode in use.
   function open() {
     if (opened || !present) return
-    refresh()
-    cursor = Math.max(0, modes.indexOf(liveMode))
-    cursorShown = false
     opened = true
-  }
-
-  function refresh() {
-    if (!present) return
     battery.ask()
+    limits.ask()
     Commons.PowerModes.refresh()
-  }
-
-  // An answer that comes back empty, as one can around plugging in, keeps
-  // what is shown, so the panel does not fold up for a moment.
-  function takeFacts(text) {
-    const read = Model.fields(text)
-    if (Object.keys(read).length > 0) facts = read
-  }
-
-  // Until it is shown, the cursor waits on the mode in use.
-  function follow() {
-    const live = modes.indexOf(liveMode)
-    cursor = opened && !cursorShown && live >= 0 ? live : Model.within(cursor, modes.length)
-  }
-
-  onModesChanged: follow()
-  onLiveModeChanged: follow()
-
-  // The first move only shows the cursor; the next ones step it, either way.
-  function nudge(dx, dy) {
-    if (!cursorShown) cursorShown = true
-    else cursor = Model.within(cursor + (dx || dy), modes.length)
-  }
-
-  function pointAt(index) {
-    cursorShown = true
-    cursor = index
-  }
-
-  function useMode(name) {
-    Commons.PowerModes.set(name)
+    grid.start()
+    cursor.start("mode")
   }
 
   onPresentChanged: if (!present) close()
 
-  // The battery's figures are read a moment after the plug comes or goes,
-  // once it has landed. The modes follow by themselves: the battery service
-  // has them read once it has put back the mode for the new power source.
-  onUnpluggedChanged: if (opened) settle.restart()
+  // Read again as UPower says something moved, a moment later, once it has
+  // landed.
+  readonly property string news: device ? [onBattery, device.state, device.percentage, device.changeRate, device.timeToEmpty, device.timeToFull].join() : ""
+  onNewsChanged: if (opened) settle.restart()
 
-  Timer { id: settle; interval: 600; onTriggered: power.refresh() }
-  Timer { interval: 5000; running: power.opened; repeat: true; onTriggered: power.refresh() }
+  Timer {
+    id: settle
+    interval: 600
+    onTriggered: battery.ask()
+  }
 
+  // A command whose whole output is its answer; asked while it runs, it runs
+  // once more.
+  component Reader: Process {
+    id: reader
+    property bool again: false
+    signal answered(string text)
+    function ask() {
+      if (running) again = true
+      else running = true
+    }
+    stdout: StdioCollector { onStreamFinished: reader.answered(text) }
+    onExited: {
+      if (!again) return
+      again = false
+      Qt.callLater(ask)
+    }
+  }
+
+  // An empty answer, as one can be around plugging in, keeps what is shown.
   Reader {
     id: battery
     command: ["nova-battery-info", "--shell"]
-    onAnswered: text => power.takeFacts(text)
+    onAnswered: text => {
+      const read = Model.fields(text)
+      if (Object.keys(read).length > 0) power.facts = read
+    }
   }
 
+  Reader {
+    id: limits
+    command: ["nova-battery-limit", "--json"]
+    onAnswered: text => power.limit = Model.limit(text)
+  }
 
-  // ---------------------------------------------------------------- the bar
+  Process {
+    id: limiter
+    onRunningChanged: if (!running) limits.ask()
+  }
+
+  function flipLimit() {
+    if (limit && !limiter.running) limiter.exec(limit.command)
+  }
+
+  MenuCursor {
+    id: cursor
+    stops: [].concat(power.modes.length > 0 ? "mode" : [], power.limit ? "limit" : [])
+  }
+
+  // ----------------------------------------------------------------- the bar
 
   BarIcon {
     id: button
     anchors.fill: parent
     bar: power.bar
-    glyph: power.numbered ? Math.round(power.level * 100) + "% " + power.glyph : power.glyph
-    slot: Style.bar.iconSlot * (power.numbered ? 2 : 1)
-    onClicked: which => {
-      if (which === Qt.RightButton) power.togglePercentage()
-      else power.toggle()
-    }
+    glyph: power.percentShown ? power.percent + " " + power.glyph : power.glyph
+    slot: Style.bar.iconSlot * (power.percentShown ? 2 : 1)
+    onClicked: which => which === Qt.RightButton ? power.togglePercentage() : power.toggle()
   }
 
-  // -------------------------------------------------------------- the panel
+  // ---------------------------------------------------------------- the menu
 
-  PanelSurface {
-    id: popup
+  component Words: Text {
+    textFormat: Text.PlainText
+    color: power.ink
+    font { family: Style.font.family; pixelSize: Style.font.body }
+  }
+
+  QuickMenu {
+    id: card
     widget: button
     host: power
-    keys: keys
-    wantHeight: sheet.implicitHeight
+    cursor: cursor
+    onMoved: dx => { if (cursor.at === "mode") grid.step(dx) }
+    onPressed: {
+      if (cursor.at === "mode") grid.picked(grid.at)
+      else if (cursor.at === "limit") power.flipLimit()
+    }
 
-    PanelKeys {
-      id: keys
-      anchors.fill: parent
-      panel: power
-      onStepped: (dx, dy) => power.nudge(dx, dy)
-      onActivated: if (power.cursorShown) power.useMode(power.modes[power.cursor])
+    PanelHeader {
+      glyph: power.glyph
+      title: "Battery"
+      note: Model.line(power.flow)
+      ink: power.ink
 
-      Column {
-        id: sheet
-        anchors { left: parent.left; right: parent.right; top: parent.top }
-        spacing: Style.space(14)
+      end: Words {
+        text: power.percent
+        font { pixelSize: Style.font.displayLarge; bold: true }
+      }
+    }
 
-        // The icon, "Battery" over the line that says what it does, and
-        // the percentage.
-        Item {
-          width: parent.width
-          implicitHeight: Math.max(bigGlyph.implicitHeight, heading.implicitHeight, percent.implicitHeight)
+    Column {
+      width: parent.width
+      spacing: Style.space(8)
 
-          Big {
-            id: bigGlyph
-            anchors.left: parent.left
-            text: power.glyph
-            font.pixelSize: Style.font.display
-          }
+      Rectangle {
+        id: track
+        width: parent.width
+        height: Style.space(8)
+        radius: height / 2
+        color: Util.alpha(power.ink, 0.12)
+        Accessible.role: Accessible.ProgressBar
+        Accessible.name: "Battery charge, " + power.percent
 
-          Column {
-            id: heading
-            anchors {
-              left: bigGlyph.right; leftMargin: Style.space(14)
-              right: percent.left; rightMargin: Style.space(10)
-              verticalCenter: parent.verticalCenter
-            }
-            spacing: Style.space(2)
-
-            Text {
-              width: parent.width
-              text: "Battery"
-              color: power.ink
-              font { family: power.bar.fontFamily; pixelSize: Style.font.title; bold: true }
-              elide: Text.ElideRight
-            }
-
-            Saying { width: parent.width }
-          }
-
-          Big {
-            id: percent
-            anchors.right: parent.right
-            text: power.facts.percentage || "—"
-            font { pixelSize: Style.font.displayLarge; bold: true }
-          }
-        }
-
-        // The charge, which breathes while it charges.
         Rectangle {
-          id: track
-          width: parent.width
-          height: Style.space(8)
-          radius: height / 2
-          color: Util.alpha(power.ink, 0.12)
-
-          Rectangle {
-            anchors { top: parent.top; bottom: parent.bottom }
-            width: Math.max(track.height, track.width * power.level)
-            radius: height / 2
-            color: power.ink
-
-            Behavior on width { NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic } }
-            Behavior on color { ColorAnimation { duration: Style.motion.quick } }
-
-            SequentialAnimation on opacity {
-              running: power.flow === "charging" && power.opened
-              loops: Animation.Infinite
-              alwaysRunToEnd: true
-              NumberAnimation { from: 1.0; to: 0.55; duration: Style.motion.beat; easing.type: Easing.InOutSine }
-              NumberAnimation { from: 0.55; to: 1.0; duration: Style.motion.beat; easing.type: Easing.InOutSine }
-            }
-          }
+          width: Math.max(height, track.width * power.level)
+          height: parent.height
+          radius: parent.radius
+          color: power.ink
         }
+      }
 
-        // The figures, once any have been read. They stay through the moment
-        // UPower calls a battery above its limit's start full on plugging in.
-        Grid {
-          visible: power.facts.percentage !== undefined
+      Item { width: 1; height: Style.space(1) }
+
+      Repeater {
+        model: power.figures
+
+        Item {
+          required property var modelData
           width: parent.width
-          columns: 2
-          columnSpacing: Style.space(20)
-          rowSpacing: Style.spacing.labelGap
+          height: amount.implicitHeight
 
-          Figure { pair: power.figures[0] }
-          Figure { pair: power.figures[1] }
-          Figure { pair: power.figures[2] }
-          Figure { pair: power.figures[3] }
-        }
-
-        // The power modes, when power-profiles-daemon offers any.
-        PanelSeparator {
-          visible: power.modes.length > 0
-          foreground: power.ink
-        }
-
-        Column {
-          visible: power.modes.length > 0
-          width: parent.width
-          spacing: Style.space(10)
-
-          PanelSectionHeader {
-            text: PowerMode.title(Commons.PowerModes.pluggedIn)
-            foreground: power.ink
-            fontFamily: power.bar.fontFamily
+          Words {
+            anchors { left: parent.left; right: amount.left; rightMargin: Style.space(8) }
+            text: parent.modelData[0]
+            elide: Text.ElideRight
+            color: Commons.Color.quieter(power.ink, Commons.Color.popups.background, 0.71)
           }
 
-          Row {
-            id: choices
-            width: parent.width
-            spacing: Style.space(6)
-
-            Repeater {
-              model: power.modes
-
-              Button {
-                required property string modelData
-                required property int index
-
-                width: (choices.width - choices.spacing * (power.modes.length - 1)) / power.modes.length
-                iconText: PowerMode.icon(modelData)
-                iconSize: Style.font.title
-                text: PowerMode.name(modelData)
-                fontSize: Style.font.bodySmall
-                foreground: power.ink
-                fontFamily: power.bar.fontFamily
-                padY: Style.spacing.controlPaddingY + Style.space(2)
-                bordered: true
-                lit: modelData === power.liveMode
-                hasCursor: power.cursorShown && index === power.cursor
-                onClicked: power.useMode(modelData)
-                onHovered: on => { if (on) power.pointAt(index) }
-              }
-            }
+          Words {
+            id: amount
+            anchors.right: parent.right
+            text: parent.modelData[1]
           }
         }
       }
     }
-  }
 
-  // A command whose whole output is its answer. Asked again while it runs,
-  // it answers once.
-  component Reader: Process {
-    id: reader
-    signal answered(string text)
-    function ask() { if (!running) running = true }
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: reader.answered(text) }
-  }
+    // None without power-profiles-daemon.
+    MenuSection {
+      visible: power.modes.length > 0
+      title: PowerMode.title(Commons.PowerModes.pluggedIn)
 
-  // The hero's large text, the icon and the percentage, in the card's
-  // colour, which it follows in a fade.
-  component Big: Text {
-    anchors.verticalCenter: parent.verticalCenter
-    textFormat: Text.PlainText
-    color: power.ink
-    font.family: power.bar.fontFamily
-    Behavior on color { ColorAnimation { duration: Style.motion.quick } }
-  }
-
-  // The line under "Battery": charging, on battery, full.
-  component Saying: Text {
-    textFormat: Text.PlainText
-    text: Model.line(power.flow).toUpperCase()
-    color: Commons.Color.quieter(power.ink, Commons.Color.popups.background, 0.71)
-    font { family: power.bar.fontFamily; pixelSize: Style.font.caption; bold: true; letterSpacing: Style.font.capsSpacing }
-    elide: Text.ElideRight
-  }
-
-  // A figure under the charge bar, a column wide: its name, dimmed, at the
-  // left and its value at the right, or after the name where it is too long.
-  component Figure: Item {
-    property var pair: ["", ""]
-    readonly property real gap: Style.space(8)
-
-    width: (parent.width - Style.space(20)) / 2
-    implicitHeight: Math.max(name.implicitHeight, amount.implicitHeight)
-
-    Text {
-      id: name
-      textFormat: Text.PlainText
-      text: parent.pair[0]
-      color: Commons.Color.quieter(power.ink, Commons.Color.popups.background, 0.6)
-      font { family: power.bar.fontFamily; pixelSize: Style.font.bodySmall }
+      ChoiceGrid {
+        id: grid
+        menu: card
+        place: "mode"
+        choices: power.modes.map(mode => ({ text: PowerMode.name(mode), icon: PowerMode.icon(mode) }))
+        chosen: power.modes.indexOf(Commons.PowerModes.active)
+        onPicked: index => Commons.PowerModes.set(power.modes[index])
+      }
     }
 
-    Text {
-      id: amount
-      x: parent.width - name.implicitWidth - implicitWidth > 2 * parent.gap ? parent.width - implicitWidth : name.implicitWidth + parent.gap
-      textFormat: Text.PlainText
-      text: parent.pair[1]
-      color: power.ink
-      font { family: power.bar.fontFamily; pixelSize: Style.font.bodySmall }
+    MenuSection {
+      visible: power.limit !== null
+      title: "CHARGE LIMIT"
+
+      ChoiceRow {
+        menu: card
+        place: "limit"
+        several: true
+        icon: "󱊣"
+        text: power.limit ? power.limit.label : ""
+        chosen: !!power.limit && power.limit.on
+        onClicked: power.flipLimit()
+      }
     }
   }
 }

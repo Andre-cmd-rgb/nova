@@ -4,11 +4,9 @@ import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// What the day chosen in the clock's panel (Panel.qml) holds, from Nova's
-// calendar: its all-day events, its others by their start, then its tasks.
-// A task's box ticks the task; a click anywhere else on a row, on Open
-// Calendar or on the line saying how many more opens the calendar on the
-// day.
+// What the day chosen in the clock's card (MonthSheet.qml) holds, from Nova's
+// calendar: all-day events, the others by their start, then tasks. A task's
+// box ticks the task; a click anywhere else opens the calendar on the day.
 Column {
   id: agenda
 
@@ -41,7 +39,7 @@ Column {
     width: parent.width
     height: Style.spacing.hairline
     color: agenda.ink
-    opacity: 0.1
+    opacity: 0.12
   }
 
   Item {
@@ -52,7 +50,7 @@ Column {
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: agenda.panel.chosen === agenda.panel.dayKey ? "TODAY" : Qt.formatDate(Model.noonOf(agenda.panel.chosen), "ddd d MMMM").toUpperCase()
+      text: agenda.panel.chosen === agenda.panel.dayKey ? "TODAY" : Qt.locale("en_US").toString(Model.noonOf(agenda.panel.chosen), "ddd, MMMM d").toUpperCase()
       color: Commons.Color.quieter(agenda.ink, Commons.Color.popups.background, 0.71)
       font.family: agenda.panel.family
       font.pixelSize: Style.font.bodySmall
@@ -170,6 +168,11 @@ Column {
             cursorShape: Qt.PointingHandCursor
             onClicked: agenda.panel.calendar.toggleTask(entry.modelData.uid, entry.item.calendar)
           }
+
+          Accessible.role: Accessible.CheckBox
+          Accessible.name: entry.item.title || "Task"
+          Accessible.checked: entry.done
+          Accessible.onPressAction: agenda.panel.calendar.toggleTask(entry.modelData.uid, entry.item.calendar)
         }
       }
 

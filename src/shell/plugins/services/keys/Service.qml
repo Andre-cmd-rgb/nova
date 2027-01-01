@@ -174,6 +174,12 @@ Item {
     if (lit) hold(() => lit.press(key))
   }
 
+  // One step, as the wheel over the bar's display icon takes.
+  function stepBrightness(key) {
+    const lit = light(target())
+    if (lit) lit.press(key)
+  }
+
   // Another monitor on the same connector has its own bus, range and level.
   Connections {
     target: Hyprland

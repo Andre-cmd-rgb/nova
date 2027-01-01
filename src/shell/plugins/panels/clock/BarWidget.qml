@@ -2,18 +2,14 @@ import QtQuick
 import Quickshell
 import qs.Commons
 import qs.Ui
-import qs.Ui as Ui
 import "Model.js" as Model
 import "../../../Commons/ClockFormat.js" as ClockFormat
 
 // The clock in the bar: the date and time in the format kept in shell.json,
-// and under it a panel with the month (Panel.qml). A click opens the panel,
-// as one clicks a clock to ask the date; a right click goes on to the next
-// format, and a middle click asks for a time zone.
-//
-// Ui.Panel by its module: qmllint cannot see qs.Ui, and would take a bare
-// Panel for the Panel.qml beside this file.
-Ui.Panel {
+// and under it a card with the month (MonthSheet.qml). A click opens it, a
+// right click goes on to the next format, and a middle click asks for a time
+// zone.
+Panel {
   id: clock
   widgetId: "nova.clock"
 
@@ -62,7 +58,7 @@ Ui.Panel {
 
   function refresh() {
     stamp = new Date()
-    view.item?.refresh()
+    sheet.refresh()
   }
 
   // The format after this one, kept, so the label shown is the one kept;
@@ -85,14 +81,8 @@ Ui.Panel {
 
   // It opens on today.
   function open() {
-    view.item?.refresh()
+    sheet.refresh()
     opened = true
-  }
-
-  // A life's measures half typed are dropped, not kept for the next time.
-  function close() {
-    view.item?.dropLife()
-    opened = false
   }
 
   SystemClock {
@@ -101,12 +91,9 @@ Ui.Panel {
     onDateChanged: clock.moveTo(date)
   }
 
-  // SystemClock waits on the monotonic clock, which stands still while the
-  // machine sleeps: after a wake the bar kept the minute it went to sleep
-  // with for up to a minute more. The shell hears of a wake, a clock set and
-  // a new time zone (Wake), and puts its minute back then, in the zone's
-  // hours, and again at the next minute: SystemClock's own timer is still
-  // the one aimed before the sleep, and may come up to a minute late.
+  // SystemClock's own timer stands still while the machine sleeps, and may
+  // come up to a minute late after it: the minute is put right at a wake, a
+  // clock set or a new time zone (Wake), and again at the next minute.
   Connections {
     target: Wake
     function onWoke() {
@@ -152,17 +139,15 @@ Ui.Panel {
     widget: button
     host: clock
     centred: true
-    keys: view.item
-    // style-values: wider than a panel, for the month and its ISO weeks
-    wantWidth: Style.space(560)
-    wantHeight: view.item ? view.item.implicitHeight : 0
+    keys: sheet
+    // style-values: the month's own width, its days as wide as fingers
+    wantWidth: sheet.implicitWidth
+    wantHeight: sheet.implicitHeight
 
-    // What it shows, and its keys. Loaded by the file's address: by name,
-    // Panel would be qs.Ui's.
-    Loader {
-      id: view
+    MonthSheet {
+      id: sheet
       anchors.fill: parent
-      Component.onCompleted: setSource(Qt.resolvedUrl("Panel.qml"), { clock: clock })
+      clock: clock
     }
   }
 }

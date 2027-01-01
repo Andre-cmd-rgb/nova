@@ -85,8 +85,7 @@ QtObject {
 
   property Process list: Process {
     property bool again: false
-    command: ["timeout", "3", "pactl", "-f", "json", "list", "sinks"]
-    environment: ({ LC_ALL: "C.UTF-8" })
+    command: ["env", "LC_ALL=C.UTF-8", "timeout", "3", "pactl", "-f", "json", "list", "sinks"]
     stdout: StdioCollector { onStreamFinished: outputs.take(Model.outputs(text)) }
     onExited: {
       if (!again) return

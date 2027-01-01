@@ -1,3 +1,4 @@
+// platform: wayland
 import QtQuick
 import Quickshell
 import "plugins/services/media" as Media

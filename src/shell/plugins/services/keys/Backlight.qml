@@ -12,6 +12,7 @@ QtObject {
   property string folder: "/sys/class/backlight/" + device
   property int max: 0
   property int level: -1
+  readonly property bool reachable: true
 
   signal shown(int percent)
 
