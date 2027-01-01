@@ -2,7 +2,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 
 // One screen's background. A new picture fades in over the last.
@@ -31,6 +30,7 @@ PanelWindow {
   readonly property alias under: under
   readonly property alias over: over
   readonly property alias fade: fade
+  readonly property alias drawing: drawing
 
   readonly property bool needed: fading || !drawing.still || remap.pending
 
@@ -78,7 +78,7 @@ PanelWindow {
   screen: modelData
   visible: drawing.mapped
   anchors { top: true; bottom: true; left: true; right: true }
-  color: Commons.Color.background
+  color: "black"
   WlrLayershell.namespace: "nova-background"
   WlrLayershell.layer: WlrLayer.Background
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None

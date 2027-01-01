@@ -8,6 +8,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Ui
 import "lib"
 import "plugins/background"
 
@@ -27,9 +28,12 @@ ShellRoot {
   // A password login: no boot lock to wait for.
   Component.onCompleted: BootLock.pending = false
 
+  // As in the shell: the desktop alone, still, would stop every timer.
+  AnimationClock { }
+
   Waiter {
     id: waiter
-    seconds: 10
+    seconds: 6
   }
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }

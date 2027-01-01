@@ -1,10 +1,9 @@
 //! Nova's wallpapers, drawn in a theme's colours (theme/wallpapers/render
 //! builds and runs this; it is no part of an installed Nova).
 //!
-//!   draw <design> <colors.toml> <width>x<height>  a picture, as a PPM on
-//!                                                 standard output
-//!   draw grain                                    a PPM from standard input,
-//!                                                 with the grain alone
+//!   draw <design> <colors.toml> <width>x<height>
+//!
+//! writes the picture to standard output, as a PPM.
 //!
 //! A design is a function from a point to a colour. Points are in units of
 //! the picture's height, from its middle, x to the right and y down, so that
@@ -18,7 +17,7 @@
 
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
 /// Linear sRGB, each channel from 0 to 1, more where light adds up.
@@ -48,68 +47,30 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &[&str]) -> Result<(), String> {
-    let (width, height, mut pixels) = match args {
-        ["grain"] => read_ppm(io::stdin().lock())?,
-        [name, colors, size] => {
-            let (_, design) = DESIGNS
-                .iter()
-                .find(|(known, _)| known == name)
-                .ok_or_else(|| format!("no design \"{name}\""))?;
-            let text = std::fs::read_to_string(colors).map_err(|e| format!("{colors}: {e}"))?;
-            let look = Look::new(&text).map_err(|e| format!("{colors}: {e}"))?;
-            let (width, height) = size
-                .split_once('x')
-                .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
-                .filter(|&(w, h): &(usize, usize)| w > 0 && h > 0)
-                .ok_or_else(|| format!("\"{size}\" is no size, such as 3840x2400"))?;
-            (width, height, draw(*design, &look, width, height))
-        }
-        _ => return Err("draw <design> <colors.toml> <width>x<height>, or draw grain".into()),
+    let &[name, colors, size] = args else {
+        return Err("draw <design> <colors.toml> <width>x<height>".into());
     };
-    if std::env::var_os("DRAW_NO_GRAIN").is_none() {
-        grain(&mut pixels, width);
-    }
+    let (_, design) = DESIGNS
+        .iter()
+        .find(|(known, _)| *known == name)
+        .ok_or_else(|| format!("no design \"{name}\""))?;
+    let text = std::fs::read_to_string(colors).map_err(|e| format!("{colors}: {e}"))?;
+    let look = Look::new(&text).map_err(|e| format!("{colors}: {e}"))?;
+    let (width, height) = size
+        .split_once('x')
+        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        .filter(|&(w, h): &(usize, usize)| w > 0 && h > 0)
+        .ok_or_else(|| format!("\"{size}\" is no size, such as 3840x2400"))?;
     let mut out = BufWriter::new(io::stdout().lock());
     write!(out, "P6\n{width} {height}\n255\n")
-        .and_then(|()| out.write_all(&pixels))
+        .and_then(|()| out.write_all(&draw(*design, &look, width, height)))
         .and_then(|()| out.flush())
         .map_err(|e| e.to_string())
-}
-
-fn read_ppm(mut input: impl Read) -> Result<(usize, usize, Vec<u8>), String> {
-    let mut all = Vec::new();
-    input.read_to_end(&mut all).map_err(|e| e.to_string())?;
-    let mut numbers = Vec::new();
-    let mut at = 2;
-    while numbers.len() < 3 {
-        let end = at
-            + 1
-            + all
-                .get(at + 1..)
-                .unwrap_or_default()
-                .iter()
-                .take_while(|b| !b.is_ascii_whitespace())
-                .count();
-        let word = all
-            .get(at + 1..end)
-            .and_then(|w| std::str::from_utf8(w).ok());
-        numbers.push(
-            word.and_then(|w| w.parse::<usize>().ok())
-                .ok_or("no PPM came in")?,
-        );
-        at = end;
-    }
-    let pixels = all.split_off(all.len().min(at + 1));
-    if !all.starts_with(b"P6") || pixels.len() != numbers[0] * numbers[1] * 3 {
-        return Err("no whole PPM came in".into());
-    }
-    Ok((numbers[0], numbers[1], pixels))
 }
 
 fn draw(design: Design, look: &Look, width: usize, height: usize) -> Vec<u8> {
     let unit = height as f32;
     let paint = design(look, 1.0 / unit);
-    let quiet = std::env::var_os("DRAW_NO_NOISE").is_some();
     let mut out = Vec::with_capacity(width * height * 3);
     for row in 0..height {
         for column in 0..width {
@@ -117,53 +78,15 @@ fn draw(design: Design, look: &Look, width: usize, height: usize) -> Vec<u8> {
             let y = (row as f32 + 0.5 - height as f32 / 2.0) / unit;
             let color = paint(x, y).map(shoulder);
             for (channel, value) in color.into_iter().enumerate() {
-                // Noise of one step either way, so that a long gradient's
-                // steps do not show as bands.
-                let (a, b) = if quiet {
-                    (0.5, 0.5)
-                } else {
-                    (hash(column, row, channel), hash(column, row, channel + 3))
-                };
+                // Noise of one step either way: a long gradient's steps do
+                // not show as bands, and the JPEG is smaller for it.
+                let (a, b) = (hash(column, row, channel), hash(column, row, channel + 3));
                 let shown = srgb(value) * 255.0 + a + b - 1.0;
                 out.push(shown.round().clamp(0.0, 255.0) as u8);
             }
         }
     }
     out
-}
-
-/// What keeps bands out of the JPEG, which drops the noise above: in each of
-/// its 8x8 blocks with no detail, the one wave that it keeps at quality 90
-/// (two periods each way, one step high), up or down by chance. A whole
-/// picture of it takes some 40 KB; the noise, kept, would take 600.
-fn grain(pixels: &mut [u8], width: usize) {
-    const SIDE: usize = 8;
-    const WAVE: [i16; SIDE] = [1, 0, 0, -1, -1, 0, 0, 1];
-    const FLAT: u8 = 8;
-    let height = pixels.len() / 3 / width;
-    for top in (0..height).step_by(SIDE) {
-        for left in (0..width).step_by(SIDE) {
-            let greens = (top..height.min(top + SIDE))
-                .flat_map(|y| (left..width.min(left + SIDE)).map(move |x| (y * width + x) * 3 + 1));
-            let (mut low, mut high) = (255, 0);
-            for at in greens {
-                low = pixels[at].min(low);
-                high = pixels[at].max(high);
-            }
-            if high - low > FLAT {
-                continue;
-            }
-            let sign = if hash(left, top, 9) < 0.5 { 1 } else { -1 };
-            for y in top..height.min(top + SIDE) {
-                for x in left..width.min(left + SIDE) {
-                    let step = sign * WAVE[y - top] * WAVE[x - left];
-                    for value in &mut pixels[(y * width + x) * 3..][..3] {
-                        *value = (i16::from(*value) + step).clamp(0, 255) as u8;
-                    }
-                }
-            }
-        }
-    }
 }
 
 // ---- colour -----------------------------------------------------------------
@@ -613,7 +536,11 @@ fn rings(look: &Look, pixel: f32) -> Painter<'_> {
             };
             let facing = (angle - LIGHT).cos().max(0.0).powi(2);
             let edge = line(radius(k) - r - RIM, RIM, pixel);
-            let rim = if look.light { 0.5 } else { 0.08 + 0.72 * facing };
+            let rim = if look.light {
+                0.5
+            } else {
+                0.08 + 0.72 * facing
+            };
             plus(body, look.at(t, 0.94), edge * rim)
         };
         let mut front = 0;
@@ -668,7 +595,11 @@ fn reeds(look: &Look, pixel: f32) -> Painter<'_> {
         let bent = u * (0.5 + 0.5 * u * u);
         let mut c = behind(reed * REED - 0.15 * bent, y + 0.012 * bent);
         let groove = smoothstep(0.8, 1.0, u.abs());
-        let (dark, glint) = if look.light { (0.14, 0.3) } else { (0.5, 0.025) };
+        let (dark, glint) = if look.light {
+            (0.14, 0.3)
+        } else {
+            (0.5, 0.025)
+        };
         c = c.map(|v| v * (1.0 - dark * groove) * (1.0 - 0.1 * u));
         // The light of the room on each reed's shoulder.
         let shoulder = bell(u + 0.66, 0.16) * (0.75 - y);
@@ -726,8 +657,8 @@ fn ridges(look: &Look, pixel: f32) -> Painter<'_> {
             let mist = (1.0 - fall(depth, 0.1)) * (1.0 - near);
             let t = 0.18 + 0.74 * near;
             let hill = if look.light {
-                let l = 0.85 - 0.17 * near.powf(1.3) + 0.07 * mist;
-                mix(look.at(t, l), look.ground(l), 0.3 * near)
+                let l = 0.86 - 0.14 * near.powf(1.3) + 0.07 * mist;
+                mix(look.at(t, l), look.ground(l), 0.1 + 0.45 * near)
             } else {
                 look.at(t, 0.5 - 0.37 * near.powf(0.8) + 0.12 * mist)
             };
@@ -791,39 +722,5 @@ mod tests {
         assert!(Look::new(&typo).err().unwrap().contains("\"bleu\""));
         assert!(Look::new("mode = \"dark\"\n").is_err());
         assert!(Look::new(&format!("{DARK}wallpaper = \"#ff0000 blue\"\n")).is_ok());
-    }
-
-    #[test]
-    fn grain_is_one_step_high_and_leaves_detail_alone() {
-        let mut flat = vec![20u8; 16 * 16 * 3];
-        grain(&mut flat, 16);
-        assert!(flat.iter().all(|v| (19..=21).contains(v)) && flat.iter().any(|v| *v != 20));
-        assert_eq!(
-            flat.iter().map(|v| u32::from(*v)).sum::<u32>(),
-            20 * 16 * 16 * 3
-        );
-        let mut edge: Vec<u8> = (0..16 * 16 * 3)
-            .map(|i| if i / 3 % 8 < 4 { 20 } else { 200 })
-            .collect();
-        let before = edge.clone();
-        grain(&mut edge, 16);
-        assert_eq!(edge, before);
-    }
-
-    #[test]
-    fn a_ppm_is_read_as_it_was_written() {
-        let text = [b"P6\n2 1\n255\n".as_slice(), &[1, 2, 3, 10, 32, 6]].concat();
-        assert_eq!(
-            read_ppm(text.as_slice()).unwrap(),
-            (2, 1, vec![1, 2, 3, 10, 32, 6])
-        );
-        for wrong in [
-            b"".as_slice(),
-            b"P6\n2 1\n255\n123",
-            b"P5\n1 1\n255\n123",
-            b"P6\nx",
-        ] {
-            assert!(read_ppm(wrong).is_err());
-        }
     }
 }

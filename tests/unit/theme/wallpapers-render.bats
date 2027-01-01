@@ -76,36 +76,17 @@ theme() { # name lines
     vips arrayjoin "$(tr '\n' ' ' <"$SCRATCH/$design.txt")" "$shots/$design.jpg[Q=90]" --across 4
   done
   cp "$INSTALLED"/{catppuccin,catppuccin-latte,nord}{,+folds,+horizon,+rings,+reeds,+ridges}.jpg "$shots/"
-  for size in 16 24 32 48 64 128 256 512; do
-    rsvg-convert -w "$size" -h "$size" "$REPO_ROOT/theme/wordmark/icon.svg" -o "$shots/icon-$size.png"
+  # Edges and skies as they are, and the same with their steps made to show.
+  for file in catppuccin{+folds,+rings,+reeds,+horizon,+ridges,} catppuccin-latte{+folds,+rings,+reeds,+horizon,+ridges,}; do
+    magick "$INSTALLED/$file.jpg" -crop 480x320+1500+620 +repage "$SCRATCH/$file.crop.png"
+    magick "$SCRATCH/$file.crop.png" -channel RGB -normalize "$SCRATCH/$file.steps.png"
   done
+  montage "$SCRATCH"/*.crop.png "$SCRATCH"/*.steps.png -tile 6x -geometry +2+2 "$shots/details.png"
+  for size in 16 24 32 48 64 128 256 512; do
+    rsvg-convert -w "$size" -h "$size" "$REPO_ROOT/theme/wordmark/icon.svg" -o "$SCRATCH/icon-$size.png"
+  done
+  montage "$SCRATCH"/icon-*.png -tile 8x -geometry +8+8 -background '#808080' "$shots/icons.png"
   "$REPO_ROOT/tools/render-wordmark" >"$shots/nova.svg.tpl.txt"
   "$REPO_ROOT/tools/render-wordmark" --text >"$shots/nova.txt"
   rustfmt --edition 2021 --emit stdout "$REPO_ROOT/theme/wallpapers/draw.rs" >"$shots/draw.rs.txt"
-  rustc --edition 2021 -O -o "$SCRATCH/draw" "$REPO_ROOT/theme/wallpapers/draw.rs"
-  try() { # design theme
-    local way q colors=$REPO_ROOT/theme/palettes/$2/colors.toml at=$SCRATCH/$1.$2
-    for way in both noise grain none; do
-      (
-        case $way in noise | none) export DRAW_NO_GRAIN=1 ;; esac
-        case $way in grain | none) export DRAW_NO_NOISE=1 ;; esac
-        "$SCRATCH/draw" "$1" "$colors" 3840x2400 >"$at.$way.ppm"
-      )
-      for q in 75 80 84 88; do
-        vips copy "$at.$way.ppm" "$at.$way.$q.jpg[Q=$q,optimize-coding,keep=none]"
-        echo "$1 $2 $way $q $(stat -c %s "$at.$way.$q.jpg")"
-        [[ $1 == horizon || $1 == ridges ]] || continue
-        vips crop "$at.$way.$q.jpg" "$at.$way.$q.crop.v" 1500 100 400 260
-        vips linear "$at.$way.$q.crop.v" "$at.$way.$q.png" 5 "$([[ $2 == *latte ]] && echo -1000 || echo -60)" --uchar
-      done
-      rm "$at.$way.ppm"
-    done
-  }
-  export -f try
-  export SCRATCH REPO_ROOT
-  printf '%s\0' {folds,horizon,reeds,ridges}' '{catppuccin,catppuccin-latte} |
-    xargs -0 -P "$(nproc)" -I{} bash -c 'try {}' >>"$shots/sizes.txt"
-  for file in {horizon,ridges}.{catppuccin,catppuccin-latte}; do
-    vips arrayjoin "$(printf "$SCRATCH/$file.%s.png " {both,noise,grain,none}.{75,80,84,88})" "$shots/bands.$file.png" --across 4
-  done
 }

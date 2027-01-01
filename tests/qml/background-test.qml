@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 import "lib"
 import "plugins/background"
 
@@ -20,18 +21,26 @@ ShellRoot {
 
   readonly property string home: Quickshell.env("HOME")
   readonly property var background: loader.item
-  readonly property var ipc: background ? background.data.find(part => part.target === "background") : null
+  readonly property var ipc: background ? Array.from(background.data).find(part => part && part.target === "background") : null
   property string plugged: ""
 
   // A password login: no boot lock to wait for.
   Component.onCompleted: BootLock.pending = false
 
+  // As in the shell: the desktop alone, still, would stop every timer.
+  AnimationClock { }
+
   Waiter {
     id: waiter
-    seconds: 10
+    seconds: 6
   }
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
+  function trace(what, d) {
+    console.log("ok   trace " + Date.now() % 100000 + " " + what + " " + [d.modelData.name, String(d.under.source).slice(-10), "status " + d.under.status,
+      d.under.implicitWidth, d.under.sourceSize, "dpr " + d.devicePixelRatio, "ready " + d.drawing.ready, "dirty " + d.drawing.dirty,
+      "owed " + d.drawing.owed + " of " + d.drawing.syncs + " " + d.drawing.swaps, "on " + d.updatesEnabled].join(", "))
+  }
   function path(name) { return home + "/" + name + ".ppm" }
   function desktopOn(name) { return background.desktops.instances.find(d => d.modelData.name === name) }
   function framesOn(name) { return frames.instances.find(f => f.modelData.modelData.name === name) }
@@ -90,6 +99,7 @@ ShellRoot {
         target: frame.modelData.contentItem.Window.window
         function onAfterAnimating() {
           const d = frame.modelData
+          test.trace("sync", d)
           frame.syncing = {
             source: String(d.under.source),
             read: d.under.implicitWidth + "x" + d.under.implicitHeight,
@@ -99,6 +109,7 @@ ShellRoot {
           frame.held = Math.max(frame.held, [d.under, d.over].filter(image => String(image.source) !== "").length)
         }
         function onFrameSwapped() {
+          test.trace("swap", frame.modelData)
           frame.drawn = frame.syncing
           frame.count++
           if (!frame.drawn.pictured) frame.bare++
