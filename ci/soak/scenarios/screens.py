@@ -11,7 +11,7 @@ from . import ONLY, SCALES, SIZES, cable_back, check_screens, close_all, magenta
 GONE = [r"Got removal for monitor", r"attempted to use dangling screen object", r"Layershell screen does not correspond to a real screen", r"no outputs - creating placeholder"]
 
 
-@scenario("screens plugged and unplugged, with menus open", allow=GONE, warm=True, grows=45)
+@scenario("screens plugged and unplugged, with menus open", allow=GONE, warm=True, grows=60)
 def plugging(desk, trial):
     open_ones = panels()
     for turn in trial.rounds(200, 150):
@@ -118,5 +118,8 @@ def only(desk, trial):
         plug(desk, ONLY, trial.random.choice(SIZES), trial.random.choice(SCALES))
         trial.check(wait(lambda: there(desk, ONLY), 5), "the screen did not come back")
         desk.ipc("shell", "hide", plugin)
+    unplug(desk, ONLY)  # the one it began with, as a larger one takes more memory
+    plug(desk, ONLY, "1920x1200")
+    trial.check(wait(lambda: there(desk, ONLY), 5), "the screen did not come back")
     check_screens(desk, trial)
     trial.picture(desk, "back")

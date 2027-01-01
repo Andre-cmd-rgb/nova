@@ -32,8 +32,8 @@ SHOTS = os.environ.get("NOVA_SHOTS", "/tmp/nova-shots")
 class Trial:
     """What a scenario is handed beside the desktop."""
 
-    def __init__(self, folder, seed):
-        self.folder, self.random = folder, random.Random(seed)
+    def __init__(self, desk, folder, seed):
+        self.desk, self.folder, self.random = desk, folder, random.Random(seed)
         self.wrong, self.notes, self.pictures = [], [], 0
 
     def check(self, holds, words):
@@ -45,14 +45,17 @@ class Trial:
         self.notes.append(words)
 
     def rounds(self, most, seconds):
-        """Counts to <most>, or as far as it gets in <seconds>, and says how far."""
-        began = time.monotonic()
+        """Counts to <most>, or as far as it gets in <seconds>, and says how
+        far, and the shell's memory along the way: what leaks keeps rising."""
+        began, along = time.monotonic(), []
         for done in range(most):
+            if most >= 40 and done % (most // 4) == 0:
+                along.append(f"{nova.pss(self.desk.shell()):.0f}")
             if time.monotonic() - began > seconds:
                 self.note(f"{done} of {most} rounds in {seconds} s")
                 return
             yield done
-        self.note(f"{most} rounds in {time.monotonic() - began:.0f} s")
+        self.note(f"{most} rounds in {time.monotonic() - began:.0f} s" + (f"; the shell's memory along the way: {', '.join(along)} MB" if along else ""))
 
     def picture(self, desk, name):
         self.pictures += 1
@@ -68,7 +71,7 @@ def attempt(desk, group, scenario, seed):
     os.chmod(folder, 0o1777)
     for core in os.listdir(nova.CORES):
         os.remove(f"{nova.CORES}/{core}")
-    trial, numbers, began = Trial(folder, f"{seed} {about['name']}"), "", time.monotonic()
+    trial, numbers, began = Trial(desk, folder, f"{seed} {about['name']}"), "", time.monotonic()
     mark = nova.Desktop.journal_end()
     try:
         if about["login"] is not None or not desk.environment:

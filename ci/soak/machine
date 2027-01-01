@@ -130,6 +130,6 @@ up() {
 
 case ${1:-} in
   up) up "${2:?the tree ci/run install made}" ;;
-  in) shift; inside "$@" ;;
+  in) shift; trap - ERR; inside "$@" ;;
   *) sed -n '2,/^set/{/^#/s/^# \{0,1\}//p}' "$0" >&2; exit 2 ;;
 esac

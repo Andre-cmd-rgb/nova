@@ -37,7 +37,7 @@ def throw(desk, *words, **more):
     return desk.person("python3", HERE + "/flood.py", *words, timeout=90, **more)
 
 
-@scenario("500 notifications at once, of every bad kind", allow=[r"image|picture|Image|pixmap|action set of an invalid length"], warm=True, grows=100)
+@scenario("500 notifications at once, of every bad kind", allow=[r"image|picture|Image|pixmap|action set of an invalid length"], warm=True, grows=160)  # the last 50 are kept, each with all its words
 def notifications(desk, trial):
     pulse = Pulse(desk)
     done = throw(desk, "notifications", 500, trial.random.random())
@@ -53,6 +53,15 @@ def notifications(desk, trial):
         desk.ipc("notifications", "dismissAll")
         time.sleep(0.5)
     trial.check(wait(lambda: desk.hypr("j/layers").count("nova-notifications") == 0 or not shown(desk), 10), "toasts are left after all were dismissed")
+    desk.settle()
+    once = pss(desk.shell())
+    done = throw(desk, "notifications", 500, trial.random.random())
+    trial.check(done.returncode == 0, "the notifications could not be sent again: " + done.stderr.strip()[-400:])
+    desk.ipc("notifications", "dismissAll")
+    desk.settle()
+    twice = pss(desk.shell())
+    trial.note(f"the shell is at {once:.0f} MB after 500, and at {twice:.0f} after 500 more")
+    trial.check(twice < once + 60, f"500 more notifications cost the shell {twice - once:.0f} MB more")
 
 
 def shown(desk):
