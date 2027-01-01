@@ -3,12 +3,9 @@
 # nova:summary=Print the computer's own batteries, a power supply folder a line; fails where it has none
 # nova:hidden=true
 
-# A battery is a power supply of type Battery, named as the firmware names it:
-# BAT0 and BAT1 on most laptops, BATT or BATC on some ASUS, CMB0 on an LG gram.
-# A mouse's, keyboard's or headset's battery is one too, and says so with the
-# scope Device; it is not the computer's. One out of its bay that the driver
-# keeps listed (a Surface Book's base, taken off) says present 0, and is
-# none of them either. NOVA_POWER_SUPPLY is for the tests.
+# Named as the firmware names them: BAT0, BATT, CMB0. Not a mouse's or a
+# headset's (scope Device), nor one out of its bay (present 0).
+# NOVA_POWER_SUPPLY is for the tests.
 
 set -euo pipefail
 

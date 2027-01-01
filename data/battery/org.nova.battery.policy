@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
-<!-- nova battery limit: the person at the computer may change the charge
-     limit without a password, as with the power mode. -->
 <policyconfig>
   <vendor>Nova</vendor>
   <action id="org.nova.battery-limit">
@@ -13,6 +11,16 @@
       <allow_inactive>auth_admin</allow_inactive>
       <allow_active>yes</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/nova/nova-battery-limit-apply</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/nova/bin/nova-battery-limit</annotate>
+  </action>
+  <action id="org.nova.battery-critical">
+    <description>Put the computer to sleep with its battery nearly empty</description>
+    <message>Authentication is required to put the computer to sleep</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/nova/nova-battery-critical-apply</annotate>
   </action>
 </policyconfig>

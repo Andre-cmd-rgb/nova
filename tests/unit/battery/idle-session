@@ -1,0 +1,97 @@
+#!/bin/bash
+# The installed shell under a headless sway with nothing going on: how often
+# it wakes the processor, and what it uses, over some seconds. Run by
+# idle.bats in a session bus and an environment of its own; prints
+#   <wake-ups a second> <processor time, in thousandths>
+# and then where they come from: the commands it ran, each second, and each
+# thread's wake-ups, the most first.
+#
+#   idle-session <installed tree> <scratch folder> <seconds>
+
+set -euo pipefail
+
+root=$1 work=$2 seconds=$3
+shell=$root/usr/share/nova/shell
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+mkdir -p "$work/bin" "$HOME"
+# Nothing of the computer's own is asked, nor changed.
+for stub in systemctl dbus-update-activation-environment loginctl powerprofilesctl pkexec sudo \
+  systemd-inhibit nmcli bluetoothctl rfkill brightnessctl ddcutil hyprctl uwsm nova-launch lspci curl; do
+  printf '#!/bin/sh\nexit 0\n' >"$work/bin/$stub"
+done
+# Hyprland's answers: not locked, and a keyboard with its layout. Without one
+# the shell asks again every few seconds.
+cat >"$work/bin/hyprctl" <<'STUB'
+#!/bin/sh
+case "$*" in
+  *monitors*) echo '[{"name":"HEADLESS-1","focused":true,"solitaryBlockedBy":["WINDOWED"]}]' ;;
+  *devices*) echo '{"keyboards":[{"name":"keyboard","active_keymap":"English (US)","active_layout_index":0}]}' ;;
+esac
+STUB
+# The clipboard's watchers wait for a copy. Without a seat, as here, the real
+# one ends at once, and would be started again every second.
+printf '#!/bin/sh\nexec sleep infinity\n' >"$work/bin/wl-paste"
+chmod +x "$work/bin"/*
+
+printf 'output HEADLESS-1 resolution 1920x1080\n' >"$work/sway.conf"
+WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c "$work/sway.conf" >"$work/sway.log" 2>&1 &
+for ((i = 0; i < 100; i++)); do
+  WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n')
+  [[ -z $WAYLAND_DISPLAY ]] || break
+  sleep 0.1
+done
+export WAYLAND_DISPLAY
+
+# The name of the portal taken, so that no real one is started for the shell.
+dbus-test-tool black-hole --session --name=org.freedesktop.portal.Desktop >/dev/null 2>&1 &
+sleep 0.5
+PATH="$work/bin:$root/usr/lib/nova/bin:$PATH" QT_QPA_PLATFORM='wayland;xcb' QT_QPA_PLATFORMTHEME=gtk3 \
+  LIBGL_ALWAYS_SOFTWARE=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
+  qs -n --no-color -p "$shell" >"$work/shell.log" 2>&1 &
+pid=$!
+answer=''
+for ((i = 0; i < 200; i++)); do
+  answer=$(qs ipc -p "$shell" call shell ping 2>&1 || true)
+  [[ ${answer##*$'\n'} != ok ]] || break
+  kill -0 "$pid" 2>/dev/null || break
+  sleep 0.1
+done
+if [[ ${answer##*$'\n'} != ok ]]; then
+  {
+    echo "the shell does not answer: $answer"
+    if kill -0 "$pid" 2>/dev/null; then echo "it runs"; else
+      wait "$pid" || echo "it ended with status $?"
+    fi
+    tail -n 12 "$work/sway.log" "$work/shell.log"
+    find "$XDG_RUNTIME_DIR" -maxdepth 4
+  } >&2
+  exit 1
+fi
+# What starting up leaves to do a little later.
+sleep 15
+
+# A thread's switches of its own accord are its sleeps: each ends in a wake-up.
+switches() { awk '/^Name:/ { name = $2 } /^voluntary/ { split(FILENAME, at, "/"); print at[5], name, $2 }' "/proc/$pid/task"/*/status 2>/dev/null; }
+main_thread() { awk '/^voluntary/ { print $2 }' "/proc/$pid/status"; }
+# Processor time in ticks: its own, and that of the commands it ran.
+ticks() { sed 's/.*) //' "/proc/$pid/stat" | awk '{ print $12 + $13, $14 + $15 }'; }
+
+switches >"$work/before"
+read -r own ran <<<"$(ticks)"
+last=$(main_thread) each=''
+for ((i = 0; i < seconds; i++)); do
+  sleep 1
+  now=$(main_thread)
+  each+=" $((now - last))" last=$now
+done
+read -r own_after ran_after <<<"$(ticks)"
+switches >"$work/after"
+awk -v seconds="$seconds" -v own=$((own_after - own)) -v ran=$((ran_after - ran)) -v each="$each" -v hz="$(getconf CLK_TCK)" '
+  NR == FNR { was[$1] = $3; next }
+  { count = $3 - was[$1]; all += count; of[$2] += count }
+  END {
+    share = 1000 / hz / seconds
+    printf "%.1f %.1f\n", all / seconds, (own + ran) * share
+    printf "  commands it ran: %.1f of the time\n  second by second:%s\n", ran * share, each
+    for (name in of) if (of[name] > 0) printf "  %s %.1f\n", name, of[name] / seconds | "sort -k2 -nr"
+  }' "$work/before" "$work/after"

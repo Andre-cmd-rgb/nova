@@ -1,35 +1,24 @@
-# Puts back the charge limit set with `nova battery limit`. Started by
-# 90-nova-battery-limit.rules whenever a battery appears, which includes every
-# boot: not all firmware keeps the limit through a restart or a flat battery,
-# and asus-wmi sets it to 100 itself each time it loads.
-#
-# The limit's files are not the battery's own: the laptop's driver (asus-wmi,
-# dell-laptop, lg-laptop, ...) adds them once it loads, which at boot can be
-# after the battery appeared. So the restore waits for udev to finish loading
-# what the devices found ask for, the driver among them.
+# Keeps the charge limit over a restart. The first limit set enables it
+# (nova-battery-limit); it stays up, so that the computer going down stops it.
 [Unit]
-Description=Restore the battery charge limit
-ConditionPathExists=/var/lib/nova/battery-limit
+Description=Battery charge limit, kept over a restart
 
 [Service]
 Type=oneshot
+RemainAfterExit=yes
+# The limit's files come with the laptop's own driver, which may load late.
 ExecStartPre=-/usr/bin/udevadm settle --timeout=20
-ExecStart=/usr/lib/nova/nova-battery-limit-apply restore
+ExecStart=/usr/lib/nova/bin/nova-battery-limit restore
+ExecStop=/usr/lib/nova/bin/nova-battery-limit remember
 TimeoutStartSec=30s
-
-# It reads the limit in /var/lib/nova and writes the battery's files in /sys,
-# and udevadm talks to udev on its socket in /run: nothing else, so the rest
-# of the system is read-only to it, the homes and the network out of reach.
+TimeoutStopSec=5s
 ProtectSystem=strict
+StateDirectory=nova
 ProtectHome=yes
 PrivateTmp=yes
 PrivateNetwork=yes
 NoNewPrivileges=yes
-RestrictAddressFamilies=AF_UNIX
-RestrictNamespaces=yes
-RestrictRealtime=yes
-RestrictSUIDSGID=yes
-ProtectHostname=yes
-LockPersonality=yes
-MemoryDenyWriteExecute=yes
-SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
+Also=nova-battery-limit-sleep.service

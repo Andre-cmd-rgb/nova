@@ -1,0 +1,22 @@
+# Keeps the charge limit over a sleep: started before one, stopped after.
+[Unit]
+Description=Battery charge limit, kept over a sleep
+Before=sleep.target
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/nova/bin/nova-battery-limit remember
+ExecStop=/usr/lib/nova/bin/nova-battery-limit restore
+TimeoutStartSec=5s
+TimeoutStopSec=5s
+ProtectSystem=strict
+StateDirectory=nova
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=sleep.target
