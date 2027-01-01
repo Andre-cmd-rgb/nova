@@ -150,7 +150,7 @@ def apps(desk, trial):
     desk.person("mkdir", "-p", folder)
     for number in range(5000):
         with open(f"{folder}/soak-{number}.desktop", "w") as file:
-            file.write(f"[Desktop Entry]\nType=Application\nName=Soak App {number}\nName[de]=Dauerläufer {number}\nComment=Number {number}\nExec=true %U\n"
+            file.write(f"[Desktop Entry]\nType=Application\nName=Soak App {number}\nName[de]=Dauerläufer {number}\nComment=Number {number}\nExec=touch /tmp/soak-app-{number}\n"
                        f"Icon={'soak' if number % 2 else '/no/such/icon.svg'}\nCategories=Utility;\nKeywords=a;b;{number};\n")
     os.mkfifo(folder + "/pipe.desktop")
     os.symlink("loop.desktop", folder + "/loop.desktop")
@@ -167,6 +167,9 @@ def apps(desk, trial):
         desk.type(words, enter=False)
         time.sleep(1)
         trial.picture(desk, "apps-" + words)
+        if words == "4999":
+            desk.key("Return")
+            trial.check(wait(lambda: os.path.exists("/tmp/soak-app-4999"), 5), "the last app installed does not start from the menu")
         desk.ipc("shell", "hide", "nova.menu")
     pulse.stop(trial, 2)
     desk.person("sh", "-c", f"rm -rf '{folder}'")
