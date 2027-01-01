@@ -37,6 +37,7 @@ read them in `Component.onCompleted`:
 | `property var sections: ({})` | all the page's sections by name, and `has` |
 | `property var args: ({})` | what Settings was opened with: `{"page": "printers", "printer": "Office"}` |
 | `property var shell: null` | for `shell.serviceFor(id)` and `shell.appLibrary` |
+| `property bool seen: true` | false while the window is out of sight, on another workspace or behind the lock: nothing is scanned or read again and again then |
 | `property Item overlayParent: null` | the `parent` of a `SettingsSheet`, which goes over the whole window |
 | `width` | |
 

@@ -61,7 +61,7 @@ Column {
 
   Component.onCompleted: { scan(); sync() }
   Component.onDestruction: {
-    if (scanner) scanner.scannerEnabled = false
+    endScan()
     if (busyKind === "") putAway()
   }
   onDeviceChanged: { scan(); sync() }
@@ -70,12 +70,15 @@ Column {
   // The bar's menu stops the scan as it closes, whoever began it: the page
   // begins it again, and ends the one it began itself.
   property var scanner: null
+  property bool seen: true
+  onSeenChanged: { scan(); sync() }
+  function endScan() {
+    if (scanner) scanner.scannerEnabled = false
+    scanner = null
+  }
   function scan() {
-    if (scanner && scanner !== device) {
-      scanner.scannerEnabled = false
-      scanner = null
-    }
-    if (device && !device.scannerEnabled) {
+    if (!root.seen || scanner !== device) endScan()
+    if (root.seen && device && !device.scannerEnabled) {
       device.scannerEnabled = true
       scanner = device
     }
@@ -85,7 +88,7 @@ Column {
   Timer {
     interval: 2000
     repeat: true
-    running: true
+    running: root.seen
     onTriggered: { root.scan(); root.sync() }
   }
 
