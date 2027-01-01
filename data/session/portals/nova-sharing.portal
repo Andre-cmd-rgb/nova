@@ -1,0 +1,6 @@
+# Nova's own portal for sharing the screen, in nova-sessiond: Hyprland's makes
+# the pictures behind it, and Nova knows which app is sent them and ends it.
+[portal]
+DBusName=org.freedesktop.impl.portal.desktop.nova.sharing
+Interfaces=org.freedesktop.impl.portal.ScreenCast;
+UseIn=Nova

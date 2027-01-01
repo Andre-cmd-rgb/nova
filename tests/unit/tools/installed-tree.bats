@@ -26,8 +26,8 @@ ALLOWED=(
   'usr/share/uwsm/env-nova'
   'usr/share/wayland-sessions/nova\.desktop'
   'usr/share/xdg-desktop-portal/nova-portals\.conf'
-  'usr/share/xdg-desktop-portal/portals/nova\.portal'  # UseIn=Nova, checked below
-  'usr/share/dbus-1/services/org\.freedesktop\.impl\.portal\.desktop\.nova\.service'
+  'usr/share/xdg-desktop-portal/portals/nova(-sharing)?\.portal'  # UseIn=Nova, checked below
+  'usr/share/dbus-1/services/org\.freedesktop\.impl\.portal\.desktop\.nova(\.sharing)?\.service'
   'usr/share/applications/nova-[a-z-]+\.desktop'       # OnlyShowIn=Nova, checked below
   'usr/share/applications/nova-mimeapps\.list'         # read for XDG_CURRENT_DESKTOP Nova alone
   'usr/share/glib-2\.0/schemas/90_nova\.gschema\.override' # sections :Nova, checked below
@@ -75,9 +75,11 @@ ALLOWED=(
 }
 
 @test "GTK's defaults and the portal are for Nova alone" {
-  local override=$ROOT/usr/share/glib-2.0/schemas/90_nova.gschema.override portal=$ROOT/usr/share/xdg-desktop-portal/portals/nova.portal
+  local override=$ROOT/usr/share/glib-2.0/schemas/90_nova.gschema.override portal
   [[ ! -f $override ]] || none "sections without :Nova" "$(grep '^\[' "$override" | grep -v ':Nova\]$' || true)"
-  [[ ! -f $portal ]] || grep -qxE 'UseIn=Nova;?' "$portal"
+  for portal in "$ROOT"/usr/share/xdg-desktop-portal/portals/nova*.portal; do
+    [[ ! -f $portal ]] || grep -qxE 'UseIn=Nova;?' "$portal"
+  done
 }
 
 # Each action of the installed policies, a line each: its id, its three
