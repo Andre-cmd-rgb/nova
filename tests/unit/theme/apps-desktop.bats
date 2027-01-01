@@ -392,6 +392,31 @@ PY
   grep -qF "]4;1;$(key color1)" "$SCRATCH/said"
 }
 
+# It reads a scheme again only once no tab wears it.
+@test "every tab of an open Konsole takes the new scheme, but for one in another profile" {
+  render tokyo-night
+  printf 'Nova\n' | tee "$SCRATCH/tab1" >"$SCRATCH/tab2"
+  echo Mine >"$SCRATCH/tab3"
+  stub busctl 'for last; do :; done
+    case "$*" in
+      *" list "*) printf "%s 7 konsole\n" org.kde.konsole-7 org.kde.konsole.other :1.7 ;;
+      *" introspect org.kde.konsole-7 /Sessions") printf "  <node name=\"%s\"/>\n" 1 2 3 ;;
+      *" call org.kde.konsole-7 /Sessions/"*" profile") echo "s \"$(cat "$SCRATCH/tab${5#/Sessions/}")\"" ;;
+      *" call org.kde.konsole-7 /Sessions/"*" setProfile s "*)
+        grep -qxF "Name=$last" "$SCRATCH"/home/.local/state/nova/look/share/konsole/*.profile || exit 1
+        echo "$last" >"$SCRATCH/tab${5#/Sessions/}"
+        cat "$SCRATCH"/tab? | tr "\n" , >>"$SCRATCH/told"
+        echo >>"$SCRATCH/told" ;;
+    esac'
+  apply terminals
+  [ "$(cat "$SCRATCH/told")" = "$(printf '%s,Mine,\n' 'Nova (between two themes),Nova' \
+    'Nova (between two themes),Nova (between two themes)' 'Nova,Nova (between two themes)' Nova,Nova)" ]
+  cmp "$look/share/konsole/"{Nova-between,Nova}.colorscheme
+  grep -qxF ColorScheme=Nova-between "$look/share/konsole/Nova-between.profile"
+  grep -qxF ColorScheme=Nova "$look/share/konsole/Nova.profile"
+  grep -qxF 'SyncProfileWithSystemTheme[$i]=false' "$look/etc/konsolerc"
+}
+
 @test "a foot.ini of somebody's own keeps its colours in open windows too" {
   render tokyo-night
   stub nova-session-pgrep '[ "$2" != foot ] || touch "$SCRATCH/looked"; exit 1'
