@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# nova:summary=Copy a file, or the text on standard input, and paste it
-# nova:args=[--copy-only] [<mime-type> <file>]
+# nova:summary=Copy a file, or what is on standard input, and paste it
+# nova:args=[--copy-only] [<mime-type> [<file>]]
 # nova:hidden=true
 
 set -euo pipefail
@@ -13,9 +13,10 @@ if [[ ${1:-} == --copy-only ]]; then
 fi
 case $# in
   0) wl-copy ;;
+  1) wl-copy --type "$1" ;;
   2) wl-copy --type "$1" <"$2" ;;
   *)
-    echo "Usage: nova-clipboard-paste [--copy-only] [<mime-type> <file>]" >&2
+    echo "Usage: nova-clipboard-paste [--copy-only] [<mime-type> [<file>]]" >&2
     exit 2
     ;;
 esac

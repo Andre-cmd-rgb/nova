@@ -27,6 +27,8 @@ const IMAGE_MOST: usize = 64 << 20;
 
 /// The type a password manager offers beside a password it copies.
 const PASSWORD: &str = "x-kde-passwordManagerHint";
+/// The type of files copied in a file manager.
+const FILES: &str = "text/uri-list";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 fn main() {
@@ -63,7 +65,24 @@ fn text_copied() -> Option<String> {
     if text.trim_start().starts_with('<') && !plain(&offered()) {
         return None;
     }
-    text_entry(&text)
+    // Files copied come as text too, as their paths or however their app
+    // writes them: kept as what they are, they can be pasted as files again.
+    let paths = text.starts_with('/') || text.starts_with("file://");
+    let list = (paths && offered().iter().any(|kind| kind == FILES))
+        .then(|| files(&pasted(&["--no-newline", "--type", FILES])))
+        .flatten();
+    text_entry(&list.unwrap_or(text))
+}
+
+/// The file:// URIs of a <list>, a line each, or None where it has others.
+fn files(list: &[u8]) -> Option<String> {
+    let list = text::decoded(list);
+    let lines = list.lines().map(str::trim);
+    let uris: Vec<&str> = lines
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    let all = !uris.is_empty() && uris.iter().all(|uri| uri.starts_with("file://"));
+    all.then(|| uris.join("\n"))
 }
 
 fn image_copied() -> Option<String> {
@@ -92,16 +111,20 @@ fn plain(types: &[String]) -> bool {
 
 /// The types on the clipboard; none when there is nothing on it.
 fn offered() -> Vec<String> {
-    let listed = Command::new("wl-paste")
-        .arg("--list-types")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output();
-    let listed = listed.map(|done| done.stdout).unwrap_or_default();
-    String::from_utf8_lossy(&listed)
+    String::from_utf8_lossy(&pasted(&["--list-types"]))
         .lines()
         .map(String::from)
         .collect()
+}
+
+/// What wl-paste prints, run with <args>.
+fn pasted(args: &[&str]) -> Vec<u8> {
+    let done = Command::new("wl-paste")
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    done.map(|done| done.stdout).unwrap_or_default()
 }
 
 /// All of <input>, or None for more than <most> bytes: read to its end either
@@ -250,6 +273,16 @@ mod tests {
         let mut long = &b"12345678"[..];
         assert_eq!(whole(&mut long, 4), None);
         assert!(long.is_empty());
+    }
+
+    #[test]
+    fn files_are_their_uris_and_nothing_else_is_files() {
+        assert_eq!(
+            files(b"# a comment\r\nfile:///a%20b\r\nfile:///c\r\n").as_deref(),
+            Some("file:///a%20b\nfile:///c")
+        );
+        assert_eq!(files(b"file:///a\nhttps://example.org\n"), None);
+        assert_eq!(files(b""), None);
     }
 
     #[test]

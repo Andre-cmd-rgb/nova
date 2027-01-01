@@ -39,11 +39,12 @@ edited() { # times
   [ "$(<"$CALLS")" = $'wl-copy <two\n lines\n.>\nwtype -M shift -k Insert -m shift' ]
 }
 
-@test "paste: a picture is copied as its type, and --copy-only pastes nothing" {
+@test "paste: a picture or files are copied as their type, and --copy-only pastes nothing" {
   echo PNG >"$SCRATCH/p.png"
   nova-clipboard-paste --copy-only image/png "$SCRATCH/p.png"
-  [ "$(<"$CALLS")" = $'wl-copy --type image/png<PNG\n.>' ]
-  run nova-clipboard-paste image/png
+  nova-clipboard-paste --copy-only text/uri-list < <(printf 'file:///a')
+  [ "$(<"$CALLS")" = $'wl-copy --type image/png<PNG\n.>\nwl-copy --type text/uri-list<file:///a.>' ]
+  run nova-clipboard-paste image/png "$SCRATCH/p.png" more
   [ "$status" -eq 2 ]
 }
 

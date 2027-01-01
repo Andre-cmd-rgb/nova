@@ -80,12 +80,13 @@ function shownText(text) {
 //   label    the row's words; whole, those of the pane beside the rows
 //   picture  a picture's path, or a lone file's that is one
 //   path     the lone file's path
+//   files    whether it is files and nothing else, to be pasted as files
 //   when     when it was copied, short: "14:05", "Mon", "5 Jan"
 //   place    its place in the history
 function views(history, now, twentyFour) {
   return history.map((item, place) => {
     const when = whenOf(item.at, now, twentyFour)
-    if (item.type === "image") return { kind: "image", label: "Picture", whole: "", picture: item.path, path: "", when: when, place: place, search: "picture image screenshot" }
+    if (item.type === "image") return { kind: "image", label: "Picture", whole: "", picture: item.path, path: "", files: false, when: when, place: place, search: "picture image screenshot" }
     const text = shownText(item.text)
     const paths = filePaths(text)
     const lone = paths.length === 1 ? paths[0] : ""
@@ -95,7 +96,7 @@ function views(history, now, twentyFour) {
       label: files || text.replace(/\s+/g, " ").trim(),
       whole: files ? paths.join("\n") : text,
       picture: /\.(png|jpe?g|webp|gif|bmp|tiff?)$/i.test(lone) ? lone : "",
-      path: lone, when: when, place: place,
+      path: lone, files: paths.length > 0 && paths.length === text.split("\n").filter(line => line.trim()).length, when: when, place: place,
       search: (files + " " + text).toLowerCase()
     }
   })

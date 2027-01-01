@@ -86,7 +86,7 @@ Item {
     close()
     const paste = ["nova-clipboard-paste"].concat(how === "copy" ? ["--copy-only"] : [])
     if (view.kind === "image") Quickshell.execDetached(how === "open" ? ["nova-clipboard-open", "image", entry.path] : paste.concat(["image/png", entry.path]))
-    else if (how !== "open") helper.give(entry.text, paste)
+    else if (how !== "open") helper.give(entry.text, paste.concat(view.files ? ["text/uri-list"] : []))
     else if (view.path) Quickshell.execDetached(["nova-launch", "--", "xdg-open", view.path])
     else helper.give(entry.text, ["nova-clipboard-open", "text", history.textFile(entry)])
   }

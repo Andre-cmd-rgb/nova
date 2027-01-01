@@ -60,6 +60,7 @@ ShellRoot {
       "a row for each, with when it was copied (" + views.map(view => [view.kind, view.label, view.when].join("|")).join("; ") + ")")
     check(ClipboardHistory.views(entries, now, false)[0].when === "2:05 PM", "on the clock's hours")
     check(views[1].whole === "  Hello\n\tWorld " && views[4].whole === "/home/me/a.txt\n/home/me/b%zz.txt", "and the whole of it beside them")
+    check(views.map(view => view.files).join() === "false,false,false,true,false", "what is files and nothing else can be pasted as files")
     const places = query => ClipboardHistory.rows(views, query, 50).map(view => view.place).join("")
     check(places("") === "01234" && places("world HELLO") === "1" && places("screenshot") === "0" && places("cat one") === "3" && places("nope") === "" && ClipboardHistory.rows(views, "", 2).length === 2,
       "a search finds every word typed, in any case")
@@ -179,7 +180,8 @@ ShellRoot {
         paste(1, Qt.AltModifier, "nova-clipboard-open text " + files + Qt.md5("  two\n\tlines \n") + ".txt", "Alt+Return opens it", () =>
           paste(3, Qt.NoModifier, "nova-clipboard-paste image/png " + state + "clipboard-images/p.png", "Return pastes a picture", () =>
             paste(3, Qt.AltModifier, "nova-clipboard-open image " + state + "clipboard-images/p.png", "Alt+Return opens a picture", () =>
-              paste(4, Qt.AltModifier, "nova-launch -- xdg-open " + home + "/photo.png", "Alt+Return opens a file", removes))))))
+              paste(4, Qt.AltModifier, "nova-launch -- xdg-open " + home + "/photo.png", "Alt+Return opens a file", () =>
+                paste(4, Qt.NoModifier, "nova-clipboard-paste text/uri-list", "Return pastes it as a file", removes)))))))
   }
 
   Process {
