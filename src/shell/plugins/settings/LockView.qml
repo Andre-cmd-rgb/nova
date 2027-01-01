@@ -58,14 +58,16 @@ Column {
   }
 
   Section {
-    title: "LOCK WHEN UNUSED FOR"
-    ButtonGroup {
-      id: after
-      // No more than the narrowest window has room for, one set by hand with them.
-      readonly property int seconds: IdleTimes.seconds(root.info.seconds, "lock")
-      options: IdleTimes.choices([1, 5, 10, 30], seconds)
-      value: IdleTimes.chosen(seconds)
-      onChanged: value => root.run(["nova-idle-lock", value], { seconds: value === "never" ? 0 : Number(value) * 60 })
+    Line {
+      label: "Lock when unused for"
+      ButtonGroup {
+        id: after
+        // No more than the narrowest window has room for, one set by hand with them.
+        readonly property int seconds: IdleTimes.seconds(root.info.seconds, "lock")
+        options: IdleTimes.choices([1, 5, 10, 30], seconds)
+        value: IdleTimes.chosen(seconds)
+        onChanged: value => root.run(["nova-idle-lock", value], { seconds: value === "never" ? 0 : Number(value) * 60 })
+      }
     }
     footer: Caption {
       width: parent.width
@@ -75,20 +77,16 @@ Column {
   }
 
   Section {
-    title: "WHEN LOCKED, TURN OFF THE SCREEN AFTER"
-    visible: !root.battery
-    ScreenOff { key: "screenOff"; side: "plugged-in" }
-  }
-
-  Section {
-    title: "WHEN LOCKED, TURN OFF THE SCREEN AFTER"
-    visible: root.battery
+    title: "WHEN LOCKED"
     Line {
-      label: "Plugged in"
+      label: "Turn off the screen after"
+      detail: root.battery ? "Plugged in" : ""
       ScreenOff { key: "screenOff"; side: "plugged-in" }
     }
     Line {
-      label: "On battery"
+      visible: root.battery
+      label: "Turn off the screen after"
+      detail: "On battery"
       ScreenOff { key: "screenOffOnBattery"; side: "battery" }
     }
   }
