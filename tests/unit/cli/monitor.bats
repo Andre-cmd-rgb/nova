@@ -99,6 +99,32 @@ live_two() {
   [ "$status" -ne 0 ]
 }
 
+@test "a display the mirror key mirrors: a change in Settings leaves it mirrored, and is not undone by the key's rule" {
+  local key=$XDG_STATE_HOME/nova/toggles/hypr/internal-monitor-mirror.lua
+  local rule='hl.monitor({ output = "DP-2", mode = "preferred", position = "auto", scale = 1, mirror = "eDP-1" })'
+  stub nova-hyprland-monitor-internal-mirror
+  write_file "$key" "$rule"$'\n'
+  jq '.[1].mirrorOf = "0"' "$LIVE" >"$LIVE.new"
+  mv "$LIVE.new" "$LIVE"
+  # One of another display leaves the key's alone.
+  cmd_set eDP-1 vrr on
+  cmd_keep
+  [ -e "$key" ]
+  cmd_set DP-2 mode 2560x1440@120.00
+  grep -qF 'mode = "2560x1440@120.00", scale = 1, transform = 0, mirror = "eDP-1" })' "$CALLS"
+  # Not kept yet, it can go back to the key's.
+  [ -e "$key" ]
+  cmd_keep
+  [ ! -e "$key" ]
+  grep -qF 'mode = "2560x1440@120.00", scale = 1, transform = 0, mirror = "eDP-1" })' "$rules"
+  # No longer mirrored, the key's rule must not bring it back.
+  write_file "$key" "$rule"$'\n'
+  run cmd_set DP-2 mirror off
+  [ "$status" -eq 0 ]
+  grep -qx "nova-hyprland-monitor-internal-mirror off" "$CALLS"
+  [ ! -e "$pending" ]
+}
+
 @test "main: one display at a time, kept at once" {
   cmd_set eDP-1 main
   cmd_set DP-2 main
@@ -107,6 +133,12 @@ live_two() {
   grep -qxF 'nova.displays.main("desc:Dell Inc. DELL U2724D 7XQ1234")' "$rules"
   run cmd_list --json
   [ "$(jq -c '[.displays[].main]' <<<"$output")" = '[false,true]' ]
+  # Never with a mode that waits to be kept, which the display may not show.
+  rm "$saved"
+  cmd_set DP-2 mode 2560x1440@120.00
+  run cmd_set DP-2 main
+  [ "$status" -ne 0 ]
+  [ ! -e "$saved" ]
 }
 
 @test "arrange: every display where it is put, from 0,0, and refused where one is missing or covers another" {
@@ -144,7 +176,9 @@ live_two() {
 @test "set: applies a mode live, keeps nothing yet, and starts the clock back" {
   run cmd_set DP-2 mode 2560x1440@120.00
   [ "$status" -eq 0 ]
-  grep -qF 'hyprctl eval hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@120.00", position = "1920x0", scale = 1, transform = 0 })' "$CALLS"
+  # No place is named: with one of its own, the Dell would trade sides with the
+  # panel, which Hyprland puts right of those that have one.
+  grep -qF 'hyprctl eval hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@120.00", scale = 1, transform = 0 })' "$CALLS"
   # The displays are settled in the same eval, so that one made larger is
   # never shown over the one beside it.
   [ "$(sed -n '/^hyprctl eval/,$p' "$CALLS" | sed -n 2p)" = 'nova.displays.changed()' ]
@@ -182,7 +216,7 @@ live_two() {
   [ "$status" -eq 0 ]
   [ ! -e "$pending" ]
   [ "$(jq -r '."desc:Dell Inc. DELL U2724D 7XQ1234".mode' "$saved")" = 2560x1440@120.00 ]
-  grep -qxF 'hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@120.00", position = "1920x0", scale = 1, transform = 0 })' "$rules"
+  grep -qxF 'hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@120.00", scale = 1, transform = 0 })' "$rules"
   fails grep -q "reload" "$CALLS"
 }
 
@@ -298,6 +332,19 @@ given_live() {
   [ "$(arranged)" = "DP-2=1920x0 eDP-1=0x0" ]
 }
 
+@test "position: a display that shows another's picture has no place, and is next to none" {
+  jq '.[1].mirrorOf = "0" | . + [.[1] + {id: 2, name: "HDMI-A-1", description: "Other 1", mirrorOf: "none"}]' "$LIVE" >"$LIVE.new"
+  mv "$LIVE.new" "$LIVE"
+  run cmd_set HDMI-A-1 position right-of DP-2
+  [ "$status" -ne 0 ]
+  run cmd_set DP-2 position right-of eDP-1
+  [ "$status" -ne 0 ]
+  [[ $output == *"shows the picture of another display"* ]]
+  cmd_set HDMI-A-1 position left-of eDP-1
+  cmd_keep
+  [ "$(jq -c . "$arrangements")" = '[{"eDP-1":"2560x0","desc:Other 1":"0x0"}]' ]
+}
+
 @test "position: needs another display that is on" {
   run cmd_set DP-2 position right-of DP-2
   [ "$status" -ne 0 ]
@@ -375,15 +422,15 @@ given_live() {
   grep -qx "hyprctl reload" "$CALLS"
 }
 
-@test "remember: the bar's scale is kept for that display, in its settings or in new ones placed as Hyprland places it" {
-  # Settings keeps nothing for the Dell: new settings, at the mode it shows,
-  # at "auto", so it moves nowhere it would not.
+@test "remember: the bar's scale is kept for that display, in its settings or in new ones that name no place" {
+  # Settings keeps nothing for the Dell: new settings, at the mode it shows.
+  # Its place in monitors.lua stays (tests/unit/session/hypr-displays.bats).
   run cmd_remember DP-2 scale 1.25
   [ "$status" -eq 0 ]
-  [ "$(jq -c '."desc:Dell Inc. DELL U2724D 7XQ1234" | [.mode, .position, .scale, .transform]' "$saved")" = '["2560x1440@59.95","auto",1.25,0]' ]
-  grep -qxF 'hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@59.95", position = "auto", scale = 1.25, transform = 0 })' "$rules"
+  [ "$(jq -c '."desc:Dell Inc. DELL U2724D 7XQ1234" | [.mode, .position, .scale, .transform]' "$saved")" = '["2560x1440@59.95",null,1.25,0]' ]
+  grep -qxF 'hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@59.95", scale = 1.25, transform = 0 })' "$rules"
   # The panel, kept where Settings has it: only its scale changes.
-  cmd_set eDP-1 scale 2
+  cmd_set DP-2 position right-of eDP-1
   cmd_keep
   cmd_remember eDP-1 scale 1.6
   [ "$(jq -c '."eDP-1" | [.position, .scale]' "$saved")" = '["0x0",1.6]' ]

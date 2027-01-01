@@ -5,6 +5,7 @@
 
 set -euo pipefail
 
-# Any display on that is not the laptop's own panel (eDP, LVDS or DSI).
+# Any display on that is not the laptop's own panel (eDP, LVDS or DSI), nor the
+# one Hyprland makes up, FALLBACK, while none is on: nobody sees that.
 hyprctl monitors all -j |
-  jq -e 'first(.[] | select(.disabled == false and (.name | test("^(eDP|LVDS|DSI)-") | not)))' >/dev/null 2>&1
+  jq -e 'first(.[] | select(.disabled == false and (.name | test("^((eDP|LVDS|DSI)-|FALLBACK$)") | not)))' >/dev/null 2>&1

@@ -21,12 +21,15 @@ ShellRoot {
     console.log((ok ? "ok   " : "FAIL ") + what)
   }
 
-  // The shell, as the keys ask it: its own two functions, and a service by
-  // id, written down as the last column of the table has them.
+  // The shell, as the keys ask it: its own functions, and a service by id,
+  // written down as the last column of the table has them. A toggle says
+  // whether there was a panel to open or close.
   QtObject {
     id: shell
     property bool services: true
-    function toggle(id, payload) { root.calls.push("shell toggle " + id + " " + payload) }
+    property bool widgets: true
+    function toggle(id, payload) { root.calls.push("shell toggle " + id + " " + payload); return widgets }
+    function summon(id, payload) { root.calls.push("shell summon " + id + " " + payload); return true }
     function togglePanelAt(section, index) { root.calls.push("shell togglePanelAt " + section + " " + index); return "" }
     function serviceFor(id) {
       if (!services) return null
@@ -96,6 +99,12 @@ ShellRoot {
     check(made["notification-dismiss"].length === 0 && made["media-next"].length === 0 && made["media-next-player"].length === 0,
           "with no service, its keys do nothing")
     check(made["menu-root"].length === 1 && made["panel-right-3"][0] === "shell togglePanelAt right 3", "the shell's own keys go on")
+
+    // The bar comes without the displays' widget: its key opens Settings'
+    // page of them, rather than nothing.
+    shell.widgets = false
+    made = pressAll()
+    check(made["panel-monitor"][1] === 'shell summon nova.settings {"page":"displays"}', "with no widget for it, the display key opens Settings' Displays")
 
     // No shell: nothing at all, and no error.
     keys.shell = null

@@ -32,20 +32,46 @@ function nova.actions.window_tiled_fullscreen_toggle()
 end
 
 -- The window floats in the middle, on top and on every workspace; or, one that
--- does already, goes back into the tiling.
+-- does already, goes back into the tiling. Out of full screen first, where
+-- Hyprland neither sizes nor pins a window.
 function nova.actions.window_pop()
   local window = focused()
   if not window then return end
+  if window.fullscreen > 0 then
+    hl.dispatch(dsp.window.fullscreen_state({ window = window, internal = 0, client = 0 }))
+  end
   if window.pinned then
     hl.dispatch(dsp.window.pin({ window = window }))
     hl.dispatch(dsp.window.float({ window = window, action = "disable" }))
     return
   end
+  -- 1300x900, or nine tenths of a display too small for that.
+  local display = window.monitor
+  local w, h = display.width / display.scale, display.height / display.scale
+  if display.transform % 2 == 1 then w, h = h, w end
   hl.dispatch(dsp.window.float({ window = window, action = "enable" }))
-  hl.dispatch(dsp.window.resize({ window = window, x = 1300, y = 900 }))
+  hl.dispatch(dsp.window.resize({ window = window, x = math.min(1300, w * 9 // 10), y = math.min(900, h * 9 // 10) }))
   hl.dispatch(dsp.window.center({ window = window }))
   hl.dispatch(dsp.window.pin({ window = window }))
   hl.dispatch(dsp.window.alter_zorder({ window = window, mode = "top" }))
+end
+
+-- The focused window <px> wider or taller (<axis> x or y); less, below 0.
+-- Hyprland moves the edge a tile shares with its neighbour, which shrinks a
+-- tile on the right for "wider": that step is taken back, and as much again.
+local function resize_focused(axis, px)
+  local window = focused()
+  if not window or window.fullscreen > 0 then return end
+  local function gain(by)
+    local before = window.size[axis]
+    hl.dispatch(dsp.window.resize({ window = window, x = axis == "x" and by or 0, y = axis == "y" and by or 0, relative = true }))
+    return window.size[axis] - before
+  end
+  local gained = gain(px)
+  if gained * px > 0 then return end
+  -- One that did not move may be as far as it goes that way: if the other way
+  -- is the wrong one too, back.
+  if gain(gained - px) * px < 0 then gain(px) end
 end
 
 nova.section("Windows")
@@ -87,13 +113,17 @@ nova.bind("ALT + TAB", nil, dsp.window.bring_to_top(), { id = "next-window" })
 nova.bind("ALT + SHIFT + TAB", nil, dsp.window.bring_to_top(), { id = "previous-window" })
 
 -- Resizing with - and =: 100 px a press, 25 with ALT, 300 with CTRL.
-for _, step in ipairs({ { "", 100, "", "" }, { "ALT + ", 25, " a little", "-a-little" }, { "CTRL + ", 300, " a lot", "-a-lot" } }) do
-  local mods, px, how, named = step[1], step[2], step[3], step[4]
-  local function resize(x, y) return dsp.window.resize({ x = x, y = y, relative = true }) end
-  nova.bind("SUPER + " .. mods .. "code:20", "Make window narrower" .. how, resize(-px, 0), { id = "narrower" .. named })
-  nova.bind("SUPER + " .. mods .. "code:21", "Make window wider" .. how, resize(px, 0), { id = "wider" .. named })
-  nova.bind("SUPER + SHIFT + " .. mods .. "code:20", "Make window shorter" .. how, resize(0, -px), { id = "shorter" .. named })
-  nova.bind("SUPER + SHIFT + " .. mods .. "code:21", "Make window taller" .. how, resize(0, px), { id = "taller" .. named })
+for _, step in ipairs({ { "", 100, "" }, { "ALT + ", 25, " a little" }, { "CTRL + ", 300, " a lot" } }) do
+  local mods, px, how = step[1], step[2], step[3]
+  local function resize(keys, name, axis, by)
+    local action = "window_" .. name .. how:gsub(" ", "_")
+    nova.actions[action] = function() resize_focused(axis, by) end
+    nova.bind(keys, "Make window " .. name .. how, nova.actions[action], { id = name .. how:gsub(" ", "-") })
+  end
+  resize("SUPER + " .. mods .. "code:20", "narrower", "x", -px)
+  resize("SUPER + " .. mods .. "code:21", "wider", "x", px)
+  resize("SUPER + SHIFT + " .. mods .. "code:20", "shorter", "y", -px)
+  resize("SUPER + SHIFT + " .. mods .. "code:21", "taller", "y", px)
 end
 
 nova.bind("SUPER + mouse:272", "Move window", dsp.window.drag(), { id = "drag-window", mouse = true })

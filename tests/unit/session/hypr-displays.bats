@@ -20,9 +20,11 @@ setup() {
 teardown() { teardown_scratch; }
 
 # What Settings keeps (nova monitor), written as it writes it: rule <output>
-# <mode> <position> <scale> [turn], and arrangement <match> <position>...
+# <mode> <position> <scale> [turn], where "" is a display it did not arrange,
+# and arrangement <match> <position>...
 rule() {
-  printf 'hl.monitor({ output = "%s", disabled = false, mode = "%s", position = "%s", scale = %s, transform = %s })\n' "$1" "$2" "$3" "$4" "${5:-0}"
+  printf 'hl.monitor({ output = "%s", disabled = false, mode = "%s", %sscale = %s, transform = %s })\n' \
+    "$1" "$2" "${3:+position = \"$3\", }" "$4" "${5:-0}"
 }
 arrangement() {
   printf 'nova.displays.arrangement({'
@@ -119,6 +121,21 @@ hypr() { # lua
           end
         end
       end
+      placed = boxes
+    end
+    -- The displays the pointer cannot get to from the first: it crosses where
+    -- the edges of two meet, and not at a corner.
+    function apart()
+      local near, far = { table.remove(placed, 1) }, placed
+      for _, a in ipairs(near) do
+        for i = #far, 1, -1 do
+          local b = far[i]
+          local across = math.min(a.x + a.w, b.x + b.w) - math.max(a.x, b.x)
+          local down = math.min(a.y + a.h, b.y + b.h) - math.max(a.y, b.y)
+          if math.min(across, down) >= 0 and math.max(across, down) > 0 then near[#near + 1] = table.remove(far, i) end
+        end
+      end
+      for _, b in ipairs(far) do print("out of reach: " .. b.name) end
     end
     function fire(event, ...)
       for _, fn in ipairs(handlers[event] or {}) do fn(...) end
@@ -172,12 +189,18 @@ hypr() { # lua
       get_monitors = function() return monitors end,
       get_active_monitor = function() return focused end,
       exec_cmd = function(command) print("exec " .. command) end,
+      timer = function(fn) fn() end,
       get_workspaces = function() return workspaces end,
-      dsp = { workspace = { move = function(t) return { move = t } end }, event = function(e) return { event = e } end },
+      dsp = { workspace = { move = function(t) return { move = t } end }, event = function(e) return { event = e } end,
+        focus = function(t) return { focus = t } end },
       dispatch = function(d)
         -- An event on the socket of Hyprland (custom>>...), kept in <events>.
         if d.event then
           events[#events + 1] = d.event
+          return
+        end
+        if d.focus then
+          print("go to workspace " .. d.focus.workspace)
           return
         end
         print("move " .. d.move.workspace .. " to " .. d.move.monitor)
@@ -206,7 +229,7 @@ hypr() { # lua
       lay_out("settled " .. d.name)
     end
     -- As Hyprland: the display is off, its workspaces go to the first other
-    -- display on, then it is gone.
+    -- display on, the config is told, and only then is it off the list.
     function unplug(name)
       local d = find(name)
       d.enabled = false
@@ -220,11 +243,34 @@ hypr() { # lua
           fire("workspace.move_to_monitor", w, backup)
         end
       end
+      fire("monitor.removed", d)
       for i, o in ipairs(monitors) do
         if o == d then table.remove(monitors, i) end
       end
-      fire("monitor.removed", d)
       lay_out("unplugged " .. name)
+    end
+    -- Showing the picture of another display, or its own again, by its rule. Each
+    -- workspace goes to the first other display on, and where the one in view
+    -- goes a new one comes first.
+    function mirroring(d, yes)
+      local backup
+      for _, o in ipairs(monitors) do
+        if o ~= d and o.enabled ~= false then backup = o break end
+      end
+      for _, w in ipairs(yes and { table.unpack(workspaces) } or {}) do
+        if w.monitor == d then
+          if d.active_workspace == w then
+            local gap = ws(9, d.name, true)
+            fire("workspace.created", gap)
+            fire("workspace.active", gap)
+          end
+          w.monitor = backup
+          fire("workspace.move_to_monitor", w, backup)
+        end
+      end
+      if yes then d.active_workspace = nil end
+      d.is_mirror = yes
+      fire("monitor.layout_changed")
     end
     -- Off by its rule, or on again, as Hyprland then has it.
     function off(d) d.enabled = false; fire("monitor.removed", d); lay_out(d.name .. " off") end
@@ -237,9 +283,10 @@ hypr() { # lua
       require("default.hypr.toggles")
       lay_out("loaded")
     end
-    -- Each display on <what>: how Hyprland has it now, and any two that were
-    -- ever one over the other.
+    -- Each display on <what>: how Hyprland has it now, any two that were ever
+    -- one over the other, and any the pointer cannot get to.
     function now(what)
+      lay_out(what)
       for _, d in ipairs(monitors) do
         local r = rule_for(d)
         print(what .. " " .. d.name .. ": " .. (r.disabled == true and "off"
@@ -247,6 +294,7 @@ hypr() { # lua
       end
       if #covered > 0 then print("covered " .. table.concat(covered, "; ")) end
       covered = {}
+      apart()
     end
     -- Displays of the kinds the tests plug in.
     l27h = function() return display("DP-5", "Lenovo Group Limited L27h-4A UPHTD4K5", { 597, 336 },
@@ -493,6 +541,28 @@ all three DP-5: 2560x1440@99.95 at auto, 1
 all three DP-2: preferred at auto, 1.5'
 }
 
+@test "a display taken away is gone at once: the others go where they are kept without it, and its place is free" {
+  { rule eDP-1 3840x2400@60 0x0 2
+    rule "$lenovo" 2560x1440@99.95 1920x0 1
+    rule "$dell" 3840x2160@60 4480x0 1.5
+    arrangement eDP-1 0x0 "$lenovo" 1920x0 "$dell" 4480x0
+    arrangement eDP-1 2560x240 "$dell" 0x0; } | settings
+  gives 'monitors = { panel(), l27h(), dell() }
+    load_config()
+    unplug("DP-5")
+    now("two")
+    print("gone " .. rules[LENOVO].position)' 'two eDP-1: 3840x2400@60 at 2560x240, 2
+two DP-2: 3840x2160@60 at 0x0, 1.5
+gone auto'
+  rm "$SETTINGS"
+  # One of two of a description: the other goes by it again.
+  gives 'local twin = function(name) return display(name, "Dell Inc. DELL P2422H", { 527, 296 }, { "1920x1080@60", "1920x1080@75" }) end
+    monitors = { twin("DP-1"), twin("DP-2") }
+    load_config()
+    unplug("DP-1")
+    print(rules["desc:Dell Inc. DELL P2422H"].mode)' '1920x1080@75'
+}
+
 @test "an arrangement made in Settings holds at once, over the one before: for a plug, and for the lid" {
   { rule eDP-1 3840x2400@60 0x0 2
     rule "$lenovo" 2560x1440@99.95 1920x0 1
@@ -517,6 +587,53 @@ plugged eDP-1: 3840x2400@60 at 2560x0, 2
 plugged DP-5: 2560x1440@99.95 at 0x0, 1
 lid eDP-1: 3840x2400@60 at 2560x0, 2
 lid DP-5: 2560x1440@99.95 at 0x0, 1'
+}
+
+@test "a setting of a display that Settings did not arrange leaves it where it was" {
+  rule "$lenovo" 2560x1440@74.78 "" 1.25 | settings
+  # Both where Hyprland puts them, in the order they come.
+  gives 'monitors = { panel(), l27h() }
+    load_config()
+    now("auto")' 'auto eDP-1: preferred at auto, 2
+auto DP-5: 2560x1440@74.78 at auto, 1.25'
+  # Where your monitors.lua has it, by either name, or as its catch-all says.
+  for mine in 'output = "DP-5"' 'output = LENOVO'; do
+    gives "monitors = { panel(), l27h() }
+      load_config([[
+        hl.monitor({ output = 'eDP-1', mode = 'preferred', position = '0x0', scale = 2 })
+        hl.monitor({ $mine, mode = 'preferred', position = '-2048x0', scale = 1 })
+      ]])
+      now('yours')" 'yours eDP-1: preferred at 0x0, 2
+yours DP-5: 2560x1440@74.78 at -2048x0, 1.25'
+  done
+  gives 'monitors = { l27h() }
+    load_config([[hl.monitor({ output = "", mode = "preferred", position = "auto-left", scale = 1 })]])
+    now("left")' 'left DP-5: 2560x1440@74.78 at auto-left, 1.25'
+}
+
+@test "a display's variable refresh changed alone is one Hyprland sees, and your colours stay" {
+  # Hyprland applies a rule again where anything of it but its vrr differs
+  # (MonitorRule.cpp, compare), and takes a saturation of 0 or less for none.
+  gives 'monitors = { panel(), l27h() }
+    load_config()
+    local function change(vrr)
+      local before = {}
+      for k, v in pairs(rules[LENOVO] or {}) do before[k] = v end
+      hl.monitor({ output = LENOVO, mode = "2560x1440@99.95", scale = 1, vrr = vrr })
+      nova.displays.changed()
+      local seen = false
+      for k, v in pairs(rules[LENOVO]) do seen = seen or k ~= "vrr" and before[k] ~= v end
+      print(rules[LENOVO].vrr, seen, (rules[LENOVO].sdrsaturation or 1) <= 0)
+    end
+    change(3) change(1) change(0) change(0) change(3)
+    hl.monitor({ output = DELL, sdrsaturation = 1.2 })
+    hl.monitor({ output = DELL, vrr = 1 })
+    print(rules[DELL].sdrsaturation)' $'3\ttrue\ttrue
+1\ttrue\ttrue
+0\ttrue\ttrue
+0\tfalse\ttrue
+3\ttrue\ttrue
+1.2'
 }
 
 @test "an arrangement kept at one size and shown at another stays edge to edge" {
@@ -551,6 +668,59 @@ now DP-5: 2560x1440@99.95 at 0x0, 1.67'
       load_config()
       print(rule_for(find("DP-2")).position, rule_for(find("eDP-1")).position, #covered)' "2560x${panel#*:}"$'\t2560x0\t0'
   done
+}
+
+@test "no display is left where the pointer cannot get to, when the one between goes or another comes" {
+  # The middle one of three: the two others close up, in their order.
+  { rule eDP-1 3840x2400@60 5120x0 2
+    rule "$lenovo" 2560x1440@99.95 0x0 1
+    rule "$dell" 3840x2160@60 2560x0 1.5
+    arrangement "$lenovo" 0x0 "$dell" 2560x0 eDP-1 5120x0; } | settings
+  gives 'monitors = { panel(), l27h(), dell() }
+    load_config()
+    unplug("DP-2")
+    now("closed up")' 'closed up eDP-1: 3840x2400@60 at 2560x0, 2
+closed up DP-5: 2560x1440@99.95 at 0x0, 1'
+  # The one above the panel: the other met the panel only at a corner.
+  { rule eDP-1 3840x2400@60 0x1440 2
+    rule "$lenovo" 2560x1440@99.95 0x0 1
+    rule "$dell" 3840x2160@60 2560x0 1.5
+    arrangement "$lenovo" 0x0 "$dell" 2560x0 eDP-1 0x1440; } | settings
+  gives 'monitors = { panel(), l27h(), dell() }
+    load_config()
+    now("three")
+    unplug("DP-5")
+    now("two")' 'three eDP-1: 3840x2400@60 at 0x1440, 2
+three DP-5: 2560x1440@99.95 at 0x0, 1
+three DP-2: 3840x2160@60 at 2560x0, 1.5
+two eDP-1: 3840x2400@60 at 0x1440, 2
+two DP-2: 3840x2160@60 at 1920x1440, 1.5'
+  # A panel kept under the display at home, and a display it never saw.
+  { rule eDP-1 3840x2400@60 0x1440 2; rule "$lenovo" 2560x1440@99.95 0x0 1; arrangement "$lenovo" 0x0 eDP-1 0x1440; } | settings
+  gives 'monitors = { panel() }
+    load_config()
+    plug(dell())
+    now("new")' 'new eDP-1: 3840x2400@60 at 0x1440, 2
+new DP-2: preferred at 1920x1440, 1.5'
+  # Another in place of the one between, which Hyprland puts at the far right.
+  { rule eDP-1 3840x2400@60 0x0 2
+    rule "$lenovo" 2560x1440@99.95 -2560x1200 1
+    arrangement eDP-1 0x0 "$dell" -2560x0 "$lenovo" -2560x1200; } | settings
+  gives 'monitors = { panel(), l27h(), display("DP-9", "Other 27 1", { 597, 336 }, { "2560x1440@60" }) }
+    load_config()
+    now("swapped")' 'swapped eDP-1: 3840x2400@60 at 0x0, 2
+swapped DP-5: 2560x1440@99.95 at 4480x0, 1
+swapped DP-9: preferred at 1920x0, 1'
+  rm "$SETTINGS"
+  # A gap of yours is yours.
+  gives 'monitors = { panel(), l27h() }
+    load_config([[
+      hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 2 })
+      hl.monitor({ output = "DP-5", mode = "preferred", position = "3000x0", scale = 1 })
+    ]])
+    now("yours")' 'yours eDP-1: preferred at 0x0, 2
+yours DP-5: preferred at 3000x0, 1
+out of reach: DP-5'
 }
 
 @test "a display whose place is another's by now comes beside it, never over it" {
@@ -673,6 +843,26 @@ scaled eDP-1: 3840x2400@60 at 2560x240, 1.6
 scaled DP-5: 2560x1440@99.95 at 0x0, 1'
 }
 
+@test "the main display: the pointer starts on it at login, and without it the first workspace is on another" {
+  echo "nova.displays.main(\"$lenovo\")" | settings
+  local login='local pointer
+    hl.config = function(t) pointer = t.cursor and t.cursor.default_monitor or pointer end
+    hl.workspace_rule = function(t) print(t.workspace .. " on " .. t.monitor) end
+    -- The displays come after the config.
+    load_config()
+    print("starts on " .. pointer)'
+  gives "$login plug(panel()) plug(l27h()) fire('hyprland.start') print('then on ' .. pointer .. '.')" "1 on $lenovo
+starts on $lenovo
+then on ."
+  gives "$login plug(panel()) fire('hyprland.start')" "1 on $lenovo
+starts on $lenovo
+go to workspace 1"
+  # Loaded again in the session, the pointer stays where it is.
+  gives "monitors = { panel(), l27h() }
+    hl.config = function(t) print('pointer') end
+    load_config()" ''
+}
+
 # ------------------------------------------------------------- workspaces
 # Hyprland brings the workspaces of a display back itself on the connector it
 # left; Nova on any connector.
@@ -687,6 +877,30 @@ scaled DP-5: 2560x1440@99.95 at 0x0, 1'
     plug(back)' 'move 2 to DP-6
 move 3 to DP-6
 show 3 on DP-6'
+}
+
+@test "a display that showed another's picture for a while gets its workspaces back, the one it showed in view" {
+  local mirror='hl.monitor({ output = LENOVO, mode = "2560x1440@99.95", scale = 1, mirror = "eDP-1" })
+    mirroring(monitors[2], true)'
+  local scene='monitors = { panel(), l27h() }
+    ws(1, "eDP-1", true); ws(2, "DP-5"); ws(3, "DP-5", true)
+    load_config() '
+  local back='move 2 to DP-5
+move 3 to DP-5
+show 3 on DP-5'
+  # In Settings, and by the key, which loads the config again each time.
+  gives "$scene $mirror
+    hl.monitor({ output = LENOVO, mirror = '' })
+    mirroring(monitors[2], false)" "$back"
+  gives "$scene $mirror" ''
+  gives 'monitors = { panel(), l27h() }
+    monitors[2].is_mirror = true
+    ws(1, "eDP-1", true); ws(2, "eDP-1"); ws(3, "eDP-1")
+    load_config()
+    mirroring(monitors[2], false)' "$back"
+  # Plugged in again while it shows another's, none go to it.
+  gives "$scene $mirror
+    fire('monitor.added', monitors[2])" ''
 }
 
 @test "back on its own port, where Hyprland has brought them back, nothing is left to move" {

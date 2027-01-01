@@ -47,6 +47,14 @@ local function send(spec)
 end
 
 hl.monitor = function(spec)
+  -- Hyprland applies a rule again when it differs from the one in force, but
+  -- does not look at its variable refresh: changed alone, that would wait for
+  -- the display to be plugged in again. So each goes with a saturation of its
+  -- own, which at 0 and below is none to Hyprland. One of yours stays.
+  if type(spec) == "table" and type(spec.vrr) == "number" then
+    local yours = spec.sdrsaturation or (held[spec.output] or {}).sdrsaturation
+    if not yours or yours <= 0 then spec = over(spec, { sdrsaturation = -spec.vrr }) end
+  end
   local result = hyprland_monitor(spec)
   if type(spec) ~= "table" or type(spec.output) ~= "string" then return result end
   held[spec.output] = over(held[spec.output], spec)
@@ -328,6 +336,23 @@ local function fitted(on, arrangement)
   return at
 end
 
+local function move(entry, position)
+  if entry.spec.position == position then return end
+  entry.spec = copy(entry.spec)
+  entry.spec.position = position
+  if entry.spec.output == "" then entry.spec.output = entry.key end
+end
+
+-- The place of a display whose rule names none, as Settings' do for one it did
+-- not arrange: an earlier rule's for it (yours, perhaps by its connector), else
+-- the catch-all's.
+local function own_place(display)
+  for index = #made, 1, -1 do
+    if made[index].position and names(made[index].output, display) then return made[index].position end
+  end
+  return catch_all.position or "auto"
+end
+
 -- The displays that are on by their rules, each { display, key, rule, spec }:
 -- the rule it goes by (one made for it, one worked out in <rules>, else the
 -- catch-all) and the one that puts it in its place.
@@ -340,38 +365,35 @@ local function on_entries(all, rules)
     end
     rule = rule or catch_all
     if preferred_mode(display) and rule.disabled ~= true and (rule.mirror or "") == "" then
-      on[#on + 1] = { display = display, key = displays.key(display, all), rule = rule, spec = rule }
+      local entry = { display = display, key = displays.key(display, all), rule = rule, spec = rule }
+      if not rule.position then move(entry, own_place(display)) end
+      on[#on + 1] = entry
     end
   end
   return on
 end
 
-local function move(entry, position)
-  if entry.spec.position == position then return end
-  entry.spec = copy(entry.spec)
-  entry.spec.position = position
-  if entry.spec.output == "" then entry.spec.output = entry.key end
-end
-
--- Each display where the arrangement kept for these very displays has it;
--- where none is, where its rule does.
+-- Each display where the arrangement kept for these very displays has it, or
+-- the one for them and the fewest others, which are off now; where none holds
+-- them all, where its rule does.
 local function arrange(on)
   if #on < 2 then return end
-  local keys = {}
-  for _, entry in ipairs(on) do keys[entry.key] = true end
+  local best, fewest
   for _, arrangement in ipairs(arrangements) do
-    if same_displays(arrangement, keys) then
-      local at = fitted(on, arrangement)
-      for _, entry in ipairs(on) do move(entry, at[entry.key]) end
-      return
-    end
+    local others, holds = -#on, true
+    for _ in pairs(arrangement) do others = others + 1 end
+    for _, entry in ipairs(on) do holds = holds and arrangement[entry.key] ~= nil end
+    if holds and (not best or others < fewest) then best, fewest = arrangement, others end
   end
+  if not best then return end
+  local at = fitted(on, best)
+  for _, entry in ipairs(on) do move(entry, at[entry.key]) end
 end
 
--- The last word: no display covers another, which Hyprland calls an invalid
--- layout. The one that would goes where Hyprland puts a display with no place
--- of its own, right of the others. The laptop's panel stays, then the first by
--- its match, so that it is the same one every time.
+-- No display covers another, which Hyprland calls an invalid layout. The one
+-- that would goes where Hyprland puts a display with no place of its own,
+-- right of the others. The laptop's panel stays, then the first by its match,
+-- so that it is the same one every time.
 local function unclash(on)
   table.sort(on, function(a, b)
     local a_panel, b_panel = nova.internal(a.display.name), nova.internal(b.display.name)
@@ -394,6 +416,59 @@ local function unclash(on)
         taken[#taken + 1] = { x = x, y = y, w = w, h = h }
       end
     end
+  end
+end
+
+-- Whether the pointer can go from one of two places to the other: it crosses
+-- where their edges meet, not at a corner.
+local function meet(a, b)
+  local beside = a.y < b.y + b.h and b.y < a.y + a.h
+  local under = a.x < b.x + b.w and b.x < a.x + a.w
+  return beside ~= under and a.x <= b.x + b.w and b.x <= a.x + a.w and a.y <= b.y + b.h and b.y <= a.y + a.h
+end
+
+-- The last word: no display stands where the pointer cannot get to. A place
+-- from Settings was beside displays that may be off now, and Hyprland's "auto"
+-- is at the top right, which the others may not reach. Such a one goes right
+-- of those in reach. Your own rules' places stay, gaps and all.
+local function join(on)
+  local near, far, right = {}, {}, 0
+  local function place(entry, x, y, into)
+    local w, h = size_of(entry.display, entry.spec)
+    if w > 0 then into[#into + 1] = { entry = entry, x = x, y = y, w = w, h = h } end
+    right = math.max(right, x + w)
+  end
+  for _, entry in ipairs(on) do
+    local x, y = point(entry.spec.position)
+    local settings = false
+    for _, arrangement in ipairs(arrangements) do settings = settings or arrangement[entry.key] ~= nil end
+    if x then place(entry, x, y, settings and far or near) end
+  end
+  for _, entry in ipairs(on) do
+    if entry.spec.position == "auto" then place(entry, right, 0, far) end
+  end
+  if #near == 0 then near[1] = table.remove(far, 1) end
+  table.sort(far, function(a, b) return a.x < b.x or a.x == b.x and a.y < b.y end)
+
+  local seen, last, moved = 0, near[1], false
+  while #far > 0 do
+    while seen < #near do
+      seen = seen + 1
+      local from = near[seen]
+      if from.x + from.w > last.x + last.w then last = from end
+      for index = #far, 1, -1 do
+        if meet(from, far[index]) then near[#near + 1] = table.remove(far, index) end
+      end
+    end
+    local next = table.remove(far, 1)
+    if next then
+      next.x, next.y, moved = last.x + last.w, last.y, true
+      near[#near + 1] = next
+    end
+  end
+  -- All of them by their places then: "auto" would be right of one moved.
+  for _, box in ipairs(moved and near or {}) do
+    move(box.entry, string.format("%dx%d", box.x, box.y))
   end
 end
 
@@ -483,8 +558,13 @@ local first = true
 -- Every display's rule worked out, and the displays put in their places. Sends
 -- nothing where Hyprland holds these rules already, and all of them where it
 -- does not, as it applies them together. Returns whether it sent any.
-function displays.settle()
-  local all = all_displays()
+-- <gone>: a display unplugged, which Hyprland has on its list until after it
+-- has told of it.
+function displays.settle(gone)
+  local all = {}
+  for _, display in ipairs(all_displays()) do
+    if not gone or display.name ~= gone.name then all[#all + 1] = display end
+  end
   local rules, worked_out = first and remembered_rules() or {}, {}
   first = false
   for _, display in ipairs(all) do
@@ -497,6 +577,7 @@ function displays.settle()
   local on = on_entries(all, worked_out)
   arrange(on)
   unclash(on)
+  join(on)
 
   -- A rule made for a display wins over the worked-out ones, so it comes after.
   local sequence = rules
@@ -603,13 +684,26 @@ end
 
 -- The main display, by its match (Settings): the first workspace is its, and
 -- the pointer starts on it.
+local main
 function displays.main(key)
+  main = key
   hl.workspace_rule({ workspace = "1", monitor = key, default = true })
+  -- At login alone, when no display is there yet.
+  if #all_displays() == 0 then hl.config({ cursor = { default_monitor = key } }) end
+end
+
+hl.on("hyprland.start", function()
+  if not main then return end
+  -- Plugged in later, it does not take the pointer to itself.
+  hl.config({ cursor = { default_monitor = "" } })
   local all = all_displays()
   for _, display in ipairs(all) do
-    if displays.key(display, all) == key then hl.config({ cursor = { default_monitor = display.name } }) end
+    if display.enabled ~= false and displays.key(display, all) == main then return end
   end
-end
+  -- With the main display away, Hyprland starts the others at the second
+  -- workspace, keeping the first for it.
+  hl.dispatch(hl.dsp.focus({ workspace = "1" }))
+end)
 
 -- ------------------------------------------------------------- workspaces
 
@@ -625,6 +719,17 @@ local shown = {} -- display key -> the workspace it shows
 local homes = {} -- workspace -> the key of the display it had to leave
 local showed = {} -- key of a display that went -> the workspace it showed
 local present = {} -- the keys of the displays on, as the last event left them
+local mirrored = {} -- the keys of those that show another's picture
+
+-- Whether <display> is to show another's picture, one that is on. It has no
+-- workspaces then, like one that is gone.
+local function mirrors(display, all)
+  local rule = rule_made(display)
+  for _, other in ipairs(rule and (rule.mirror or "") ~= "" and all or {}) do
+    if other.name ~= display.name and other.enabled ~= false and names(rule.mirror, other) then return true end
+  end
+  return false
+end
 
 displays.state_file = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/nova/display-workspaces.lua"
 local instance = os.getenv("HYPRLAND_INSTANCE_SIGNATURE") or ""
@@ -645,10 +750,12 @@ end
 -- Where each workspace is, and what each display shows.
 local function look()
   local all = all_displays()
-  present, where = {}, {}
+  present, where, mirrored = {}, {}, {}
   for _, display in ipairs(all) do
-    if display.enabled ~= false then
-      local key = displays.key(display, all)
+    local key = displays.key(display, all)
+    if display.is_mirror then
+      mirrored[key] = true
+    elseif display.enabled ~= false then
       present[key] = true
       if display.active_workspace then shown[key] = workspace_id(display.active_workspace) end
     end
@@ -670,7 +777,7 @@ function displays.workspace_moved(workspace, display)
   where[id] = to
   local from_is_on = false
   for _, each in ipairs(all) do
-    from_is_on = from_is_on or (each.enabled ~= false and displays.key(each, all) == from)
+    from_is_on = from_is_on or (each.enabled ~= false and displays.key(each, all) == from and not mirrors(each, all))
   end
   if from and from ~= to and not from_is_on then
     -- Two displays going at once (a dock's) move one's workspaces through the
@@ -694,7 +801,9 @@ end
 function displays.workspace_shown(workspace)
   local display = workspace.monitor
   if workspace.special or not display or display.enabled == false then return end
-  shown[displays.key(display, all_displays())] = workspace_id(workspace)
+  local all = all_displays()
+  -- Not what Hyprland puts in its place as its own are taken from it.
+  if not mirrors(display, all) then shown[displays.key(display, all)] = workspace_id(workspace) end
 end
 
 -- An empty workspace left behind goes, and one of its number made later is
@@ -714,9 +823,10 @@ function displays.workspace_removed()
   if changed then save() end
 end
 
--- A display plugged in: the workspaces that had to leave it go back, and the
--- one it showed is shown again.
+-- A display plugged in, or with its own picture again: the workspaces that had
+-- to leave it go back, and the one it showed is shown again.
 function displays.bring_back(display)
+  if display.is_mirror then return end
   local key = displays.key(display, all_displays())
   local was, changed = showed[key], false
   showed[key] = nil
@@ -750,9 +860,31 @@ hl.on("monitor.added", function(display)
   displays.settle()
   displays.bring_back(display)
 end)
+-- All that Hyprland tells of a display that begins or ends to show another's
+-- picture. It is taken up once Hyprland is done with it.
+hl.on("monitor.layout_changed", function()
+  local all = all_displays()
+  for _, display in ipairs(all) do
+    local key = displays.key(display, all)
+    if display.is_mirror then
+      mirrored[key] = true
+    elseif mirrored[key] then
+      local name = display.name
+      mirrored[key] = nil
+      hl.timer(function()
+        for _, each in ipairs(all_displays()) do
+          if each.name == name and each.enabled ~= false then displays.bring_back(each) end
+        end
+      end, { timeout = 50, type = "oneshot" })
+    end
+  end
+end)
 hl.on("monitor.removed", function(display)
-  present[displays.key(display, all_displays())] = nil
-  displays.settle()
+  local key = displays.key(display, all_displays())
+  present[key], mirrored[key] = nil, nil
+  -- Told of one switched off by its rule too, which is still plugged in.
+  local rule = rule_made(display)
+  displays.settle(not (rule and rule.disabled) and display or nil)
 end)
 hl.on("workspace.move_to_monitor", displays.workspace_moved)
 hl.on("workspace.created", displays.workspace_created)

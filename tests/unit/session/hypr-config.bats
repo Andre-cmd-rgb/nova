@@ -254,6 +254,100 @@ look() {
   [ "$output" = "$plain"$'\n'"$plain"$'\n'"$terminal"$'\n'"$terminal"$'\nnova-shell shell toggle nova.clipboard' ]
 }
 
+@test "SUPER + O: the window pops out whole on any display, out of full screen too, and goes back" {
+  run hypr '
+    local keys, steps, window = {}, {}, nil
+    local any = setmetatable({}, { __index = function(t) return t end, __call = function() return "something else" end })
+    setmetatable(hl.dsp, { __index = function() return any end })
+    hl.dsp.window = setmetatable({}, { __index = function(_, name)
+      return function(t)
+        t = t or {}
+        local how = t.action or t.internal or (t.x and string.format("%gx%g", t.x, t.y))
+        return how and name .. " " .. how or name
+      end
+    end })
+    hl.dispatch = function(what) steps[#steps + 1] = what end
+    hl.bind = function(combo, action) keys[combo] = action end
+    hl.get_active_window = function() return window end
+    require("default.hypr.keys.windows")
+    local function pop(width, height, scale, transform, more)
+      window = { mapped = true, fullscreen = 0, pinned = false,
+        monitor = { width = width, height = height, scale = scale, transform = transform } }
+      for key, value in pairs(more or {}) do window[key] = value end
+      steps = {}
+      keys["SUPER + O"]()
+      print(table.concat(steps, ", "))
+    end
+    pop(3840, 2400, 2, 0)
+    pop(2560, 1600, 2, 0)
+    pop(1920, 1080, 1, 1)
+    pop(3840, 2400, 2, 0, { fullscreen = 2 })
+    pop(3840, 2400, 2, 0, { fullscreen = 2, pinned = true })'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = 'float enable, resize 1300x900, center, pin, alter_zorder
+float enable, resize 1152x720, center, pin, alter_zorder
+float enable, resize 972x900, center, pin, alter_zorder
+fullscreen_state 0, float enable, resize 1300x900, center, pin, alter_zorder
+fullscreen_state 0, pin, float disable' ] || { echo "$output"; false; }
+}
+
+# Two tiles side by side, and the edge between them, which is all Hyprland
+# moves, between a tenth of the display and nine: to the right for +x, whichever
+# of the two asks.
+@test "SUPER + - and =: a window gets narrower and wider as the key says, on the left and on the right" {
+  run hypr '
+    local keys, edge, left, window = {}, 500, true, nil
+    local any = setmetatable({}, { __index = function(t) return t end, __call = function() return "something else" end })
+    setmetatable(hl.dsp, { __index = function() return any end })
+    hl.dsp.window = setmetatable({ resize = function(t) return t or "the mouse" end }, { __index = function() return any end })
+    hl.dispatch = function(by) edge = math.max(100, math.min(900, edge + by.x)) end
+    hl.bind = function(combo, action) keys[combo] = action end
+    hl.get_active_window = function() return window end
+    window = setmetatable({ mapped = true, fullscreen = 0 }, { __index = function(_, name)
+      if name == "size" then return { x = left and edge or 1000 - edge, y = 600 } end
+    end })
+    require("default.hypr.keys.windows")
+    local function press(...)
+      local sizes = {}
+      for _, combo in ipairs({ ... }) do
+        keys["SUPER + " .. combo]()
+        sizes[#sizes + 1] = window.size.x
+      end
+      print(table.concat(sizes, " "))
+    end
+    for _, side in ipairs({ true, false }) do
+      left, edge = side, 500
+      press("code:20", "code:21", "ALT + code:21", "CTRL + code:20")
+      -- As far as it goes, where it stays, and back.
+      press("CTRL + code:20", "code:20", "code:21")
+      press("CTRL + code:21", "CTRL + code:21", "CTRL + code:21", "code:21", "code:20")
+    end
+    window.fullscreen = 2
+    press("code:20")'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = '400 500 525 225
+100 100 200
+500 800 900 900 800
+400 500 525 225
+100 100 200
+500 800 900 900 800
+800' ] || { echo "$output"; false; }
+}
+
+@test "the zoom key stops at the most Hyprland takes, 10" {
+  run hypr '
+    local keys, zoom = {}, 8
+    hl.bind = function(combo, action) keys[combo] = action end
+    hl.dsp.global = function() end
+    hl.get_config = function() return zoom end
+    hl.config = function(set) zoom = set.cursor.zoom_factor print(zoom) end
+    require("default.hypr.keys.desktop")
+    for _ = 1, 3 do keys["SUPER + CTRL + Z"]() end
+    keys["SUPER + CTRL + ALT + Z"]()'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = $'9\n10\n10\n1' ]
+}
+
 # PRINT goes to the shell's screen picker, which freezes the screen as the key
 # goes down; without the shell's backgrounds on screen (it is restarting, or
 # stopped), to the command, which picks with slurp.
@@ -284,6 +378,20 @@ look() {
   [ "$status" -eq 0 ]
   [ "$(grep '^gesture ' <<<"$output")" = "gesture {action=workspace,direction=horizontal,fingers=3}" ]
   [[ $output == *"workspace_swipe_create_new=false"* ]]
+}
+
+@test "the swipe chosen in Settings is taken after yours, as your input.lua offers to take Nova's away, or after another of Settings'" {
+  local fingers
+  sed -n 's/^-- \(hl\.gesture(.*"unset" })\)$/\1/p' "$REPO_ROOT/data/skel/.config/nova/hypr/input.lua" >"$MINE/input.lua"
+  [ -s "$MINE/input.lua" ]
+  for fingers in 0 3 4; do
+    write_file "$TOGGLES/input-settings.lua" "nova.swipe(3) nova.swipe(4) nova.swipe($fingers)"$'\n'
+    run verify
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    write_file "$TOGGLES/input-settings.lua" "nova.swipe($fingers)"$'\n'
+    run verify
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  done
 }
 
 @test "Caps Lock is Caps Lock: Nova's input settings remap no key" {
@@ -358,6 +466,18 @@ window_rule {match={class=org\.quickshell,title=Welcome to Nova},pin=true}' ]
   grep -qxF 'window_rule {center=true,float=true,match={class=^$,xwayland=false}}' <<<"$rules"
   # A browser's dialogs ask to float: a parent, a fixed size.
   fails grep -q 'tile=true' <<<"$rules"
+}
+
+@test "a browser's sharing bar goes out of sight, and no page with a title like it" {
+  title=$(rules | sed -n 's/^window_rule {match={title=\(.*\)},workspace=special silent}$/\1/p')
+  [ -n "$title" ]
+  for bar in 'meet.google.com is sharing your screen.' 'meet.google.com is sharing your screen with audio.' \
+    'Chromium is sharing a window.' 'meet.google.com is sharing a Chrome tab.'; do
+    grep -qxE -- "$title" <<<"$bar" || { echo "$bar"; false; }
+  done
+  for page in 'Why is sharing hard? - Google Chrome' 'Who is sharing a window into your year — Mozilla Firefox'; do
+    fails grep -qxE -- "$title" <<<"$page"
+  done
 }
 
 @test "a game is one to variable refresh whatever it runs through, and keeps the screen on" {

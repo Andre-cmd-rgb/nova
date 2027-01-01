@@ -28,6 +28,9 @@ set -euo pipefail
 STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/nova
 SAVED=$STATE_DIR/monitors.json
 RULES=$STATE_DIR/toggles/hypr/display-settings.lua
+# The mirror key's rule (nova-hyprland-monitor-internal-mirror), which is loaded
+# after those and wins over them.
+KEY_MIRROR=$STATE_DIR/toggles/hypr/internal-monitor-mirror.lua
 ARRANGEMENTS=$STATE_DIR/display-arrangements.json
 ARRANGEMENTS_KEPT=16
 PENDING=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/monitors-pending.json
@@ -59,7 +62,7 @@ JQ_LIB='
       elif . < 128 then "\\" + ("00" + tostring | .[-3:])
       else "\\u{" + hex + "}" end] | join("")) + "\"";
   def valid: (.mode | type == "string" and test("^([0-9]{2,5}x[0-9]{2,5}@[0-9]{1,3}([.][0-9]{1,3})?|preferred)$"))
-    and (.position | type == "string" and test("^(-?[0-9]{1,5}x-?[0-9]{1,5}|auto)$"))
+    and (.position | . == null or (type == "string" and test("^(-?[0-9]{1,5}x-?[0-9]{1,5}|auto)$")))
     and ((.scale | type == "number" and . > 0 and . <= 4) or .scale == "auto")
     and (.transform | type == "number" and . >= 0 and . <= 3 and floor == .);
   def position: type == "string" and test("^-?[0-9]{1,5}x-?[0-9]{1,5}$");
@@ -78,8 +81,10 @@ JQ_LIB='
   # that turns a display back on says disabled = false.
   def rule($output):
     if .disabled == true then "hl.monitor({ output = \($output | lua), disabled = true })"
-    elif valid then "hl.monitor({ output = \($output | lua), disabled = false, mode = \(.mode | lua), position = \(.position | lua), scale = \(if .scale == "auto" then "\"auto\"" else (.scale | tostring) end), transform = \(.transform)\(extras) })"
+    elif valid then "hl.monitor({ output = \($output | lua), disabled = false, mode = \(.mode | lua), \(if .position then "position = \(.position | lua), " else "" end)scale = \(if .scale == "auto" then "\"auto\"" else (.scale | tostring) end), transform = \(.transform)\(extras) })"
     else empty end;
+  # On, and with a picture of its own.
+  def own: .disabled != true and (.mirrorOf // "none") == "none";
   def gcd($a; $b): if $b == 0 then $a else gcd($b; $a % $b) end;
   # The next scale up that Hyprland takes for a mode: one that divides it into
   # whole logical pixels, in steps of 1/120.
@@ -199,10 +204,12 @@ save() { # <json object>
   write_rules
 }
 
-# A display's settings as they are now, the start of a change to them.
+# A display's settings as they are now, the start of a change to them. Not its
+# place, which only an arrangement fixes: Hyprland puts the displays with none
+# right of those with one, so that one alone would trade sides with the rest.
 entry_now() { # <live json> <name>
   jq -c --arg name "$2" 'first(.[] | select(.name == $name)) |
-    {name, mode: "\(.width)x\(.height)@\(.refreshRate * 100 | round / 100)", position: "\(.x)x\(.y)", scale, transform, disabled: (.disabled == true)}' <<<"$1"
+    {name, mode: "\(.width)x\(.height)@\(.refreshRate * 100 | round / 100)", scale, transform, disabled: (.disabled == true)}' <<<"$1"
 }
 
 # Applies <candidate> (every display's settings, kept or not) to the displays
@@ -262,6 +269,10 @@ cmd_set() {
     return 0
   fi
   [[ -n $entry ]] || entry=$(entry_now "$live" "$name")
+  # Mirrored by the key, it stays so: a rule that does not say it would end it.
+  entry=$(jq -c --argjson live "$live" --arg name "$name" "$JQ_LIB"'
+    (first($live[] | select(.name == $name)) | .mirrorOf // "none") as $of |
+    . + ([$live[] | select((.id | tostring) == $of) | {name: $name, mirror: key($live)}][0] // {})' <<<"$entry")
   case $setting in
     mode)
       jq -e --arg mode "$value" --arg name "$name" 'first(.[] | select(.name == $name)) | .availableModes | any(sub("Hz$"; "") == $mode)' <<<"$live" >/dev/null ||
@@ -278,10 +289,12 @@ cmd_set() {
       entry=$(jq -c --argjson t "$value" '.transform = $t' <<<"$entry")
       ;;
     mirror)
-      if [[ $value == off ]]; then
+      if [[ $value == off && -f $KEY_MIRROR && $(<"$KEY_MIRROR") == *"output = \"$name\""* ]]; then
+        exec nova-hyprland-monitor-internal-mirror off
+      elif [[ $value == off ]]; then
         entry=$(jq -c '.mirror = ""' <<<"$entry")
       else
-        [[ $value != "$name" ]] && jq -e --arg o "$value" 'any(.[]; .name == $o and .disabled != true and (.mirrorOf // "none") == "none")' <<<"$live" >/dev/null ||
+        [[ $value != "$name" ]] && jq -e --arg o "$value" "$JQ_LIB"'any(.[]; .name == $o and own)' <<<"$live" >/dev/null ||
           die "no display '$value' on to show the picture of"
         entry=$(jq -c --arg of "$(key_of "$live" "$value")" '.mirror = $of' <<<"$entry")
       fi
@@ -291,7 +304,9 @@ cmd_set() {
       entry=$(jq -c --argjson vrr "$value" '.vrr = $vrr' <<<"$entry")
       ;;
     main)
-      # Nothing to go back from, so it is kept at once.
+      # Nothing to go back from, so it is kept at once; not with a change that
+      # may yet go back.
+      [[ ! -f $PENDING ]] || die "a change waits to be kept: nova monitor keep, or nova monitor revert"
       candidate=$([[ -f $SAVED ]] && jq -c . "$SAVED" 2>/dev/null || echo '{}')
       save "$(jq -c --arg key "$key" --argjson entry "$entry" 'map_values(del(.main)) | .[$key] = ((.[$key] // $entry) + {main: true})' <<<"$candidate")"
       hyprctl eval "$(jq -nr --arg key "$key" "$JQ_LIB"' "nova.displays.main(\($key | lua))"')" >/dev/null ||
@@ -321,10 +336,12 @@ cmd_set() {
 cmd_position() { # <name> <where> <other> <live> <candidate>
   local name=$1 where=$2 other=$3 live=$4 candidate=$5 placed
   case $where in left-of | right-of | above | below) ;; *) die "position takes left-of, right-of, above or below, and a display" ;; esac
-  [[ $other != "$name" ]] && jq -e --arg o "$other" 'any(.[]; .name == $o and .disabled != true)' <<<"$live" >/dev/null ||
+  [[ $other != "$name" ]] && jq -e --arg o "$other" "$JQ_LIB"'any(.[]; .name == $o and own)' <<<"$live" >/dev/null ||
     die "no display '$other' on to put it next to"
+  jq -e --arg name "$name" "$JQ_LIB"'any(.[]; .name == $name and own)' <<<"$live" >/dev/null ||
+    die "$name is off, or shows the picture of another display"
   placed=$(jq -c --arg name "$name" --arg where "$where" --arg other "$other" "$JQ_LIB"'
-    [.[] | select(.disabled != true) | {name, x, y} + logical] as $d |
+    [.[] | select(own) | {name, x, y} + logical] as $d |
     first($d[] | select(.name == $other)) as $o | first($d[] | select(.name == $name)) as $s |
     (if $where == "left-of" then {x: ($o.x - $s.w), y: $o.y}
      elif $where == "right-of" then {x: ($o.x + $o.w), y: $o.y}
@@ -344,7 +361,7 @@ cmd_arrange() { # <display>=<X>x<Y>...
     placed=$(jq -c --arg name "${BASH_REMATCH[1]}" --argjson x "${BASH_REMATCH[2]}" --argjson y "${BASH_REMATCH[3]}" '. + [{$name, $x, $y}]' <<<"$placed")
   done
   placed=$(jq -ce --argjson placed "$placed" "$JQ_LIB"'
-    [.[] | select(.disabled != true and (.mirrorOf // "none") == "none") | {name} + logical] as $on |
+    [.[] | select(own) | {name} + logical] as $on |
     if ($on | map(.name) | sort) != ($placed | map(.name) | sort) then false
     else [$placed[] | . as $p | $p + first($on[] | select(.name == $p.name))] as $d |
       if any(range(0; $d | length) as $i | range(0; $i) | [$d[$i], $d[.]];
@@ -378,6 +395,11 @@ cmd_keep() {
   arranged=$(jq -c '.arrangement // empty | select(type == "object" and length > 0)' "$PENDING" 2>/dev/null || true)
   [[ -z $arranged ]] || keep_arrangement "$arranged"
   save "$(jq -c .candidate "$PENDING")"
+  # A display the key mirrors has all its settings here now, the mirroring too.
+  if [[ -f $KEY_MIRROR ]] && jq -e --rawfile rule "$KEY_MIRROR" 'any(.candidate[];
+      (.mirror // "") != "" and (.name as $name | $rule | contains("output = \"\($name)\"")))' "$PENDING" >/dev/null 2>&1; then
+    rm -f "$KEY_MIRROR"
+  fi
   rm -f "$PENDING"
 }
 
@@ -428,7 +450,7 @@ cmd_remember() { # <display> scale <value>
   [[ -n $key ]] || return 0
   kept=$([[ -f $SAVED ]] && jq -c 'if type == "object" then . else {} end' "$SAVED" 2>/dev/null || echo '{}')
   entry=$(jq -c --arg key "$key" '.[$key] // empty' <<<"$kept")
-  [[ -n $entry ]] || entry=$(entry_now "$live" "$name" | jq -c '.position = "auto"')
+  [[ -n $entry ]] || entry=$(entry_now "$live" "$name")
   # As the exact step of 1/120: 1.33333 for 160/120 is another scale to the
   # rest of Nova.
   save "$(jq -c --arg key "$key" --argjson entry "$entry" --argjson s "$value" --argjson live "$live" --arg name "$name" "$JQ_LIB"'
