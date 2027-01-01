@@ -1,0 +1,459 @@
+#!/usr/bin/python3
+"""A made-up laptop for the shell's pictures: what the shell reads of one.
+
+    computer <output> <width> <height> <scale> <cover picture>
+
+On the system bus (DBUS_SYSTEM_BUS_ADDRESS): NetworkManager with Wi-Fi joined
+and other networks near, BlueZ with headphones and a mouse, UPower with a
+battery, and power-profiles-daemon. On the session bus: a music player that
+plays and three apps in the tray. And Hyprland's two sockets, for the one
+display its arguments describe (HYPRLAND_INSTANCE_SIGNATURE names them).
+
+It says "ready" once all of it is there, and stays until it is killed. Setting
+a property changes it, as the real service would; a method it does not know
+answers with nothing. Python's standard library is all it needs.
+"""
+
+import json
+import os
+import socket
+import struct
+import sys
+import threading
+import time
+from urllib.parse import unquote
+
+ALIGN = {"y": 1, "g": 1, "v": 1, "n": 2, "q": 2, "b": 4, "i": 4, "u": 4, "a": 4, "s": 4, "o": 4,
+         "x": 8, "t": 8, "d": 8, "(": 8, "{": 8}
+PACK = {"y": "<B", "n": "<h", "q": "<H", "b": "<I", "i": "<i", "u": "<I", "x": "<q", "t": "<Q", "d": "<d"}
+
+
+def first(sig):
+    """The first complete type of a signature."""
+    if sig[0] == "a":
+        return "a" + first(sig[1:])
+    if sig[0] not in "({":
+        return sig[0]
+    depth = 0
+    for i, c in enumerate(sig):
+        depth += (c in "({") - (c in ")}")
+        if depth == 0:
+            return sig[: i + 1]
+    raise ValueError(sig)
+
+
+def types(sig):
+    while sig:
+        yield first(sig)
+        sig = sig[len(first(sig)):]
+
+
+def put(out, sig, value):
+    """<value> as one <sig>, little-endian. A variant is a pair (signature, value)."""
+    out += bytes(-len(out) % ALIGN[sig[0]])
+    if sig in PACK:
+        out += struct.pack(PACK[sig], value)
+    elif sig in "so":
+        text = value.encode()
+        out += struct.pack("<I", len(text)) + text + b"\0"
+    elif sig == "g":
+        out += bytes([len(value)]) + value.encode() + b"\0"
+    elif sig == "v":
+        put(out, "g", value[0])
+        put(out, value[0], value[1])
+    elif sig[0] == "a":
+        at = len(out)
+        out += bytes(4)
+        out += bytes(-len(out) % ALIGN[sig[1]])
+        start = len(out)
+        if sig == "ay":
+            out += bytes(value)
+        else:
+            for item in value.items() if sig[1] == "{" else value:
+                put(out, sig[1:], item)
+        struct.pack_into("<I", out, at, len(out) - start)
+    else:
+        for kind, item in zip(types(sig[1:-1]), value):
+            put(out, kind, item)
+
+
+def get(data, at, sig):
+    """One <sig> read from <data> at <at>: (value, where it ends)."""
+    at += -at % ALIGN[sig[0]]
+    if sig in PACK:
+        size = struct.calcsize(PACK[sig])
+        return struct.unpack_from(PACK[sig], data, at)[0], at + size
+    if sig in "so":
+        size = struct.unpack_from("<I", data, at)[0]
+        return data[at + 4: at + 4 + size].decode(), at + 5 + size
+    if sig == "g":
+        return data[at + 1: at + 1 + data[at]].decode(), at + 2 + data[at]
+    if sig == "v":
+        kind, at = get(data, at, "g")
+        value, at = get(data, at, kind)
+        return (kind, value), at
+    if sig[0] == "a":
+        size = struct.unpack_from("<I", data, at)[0]
+        at += 4
+        at += -at % ALIGN[sig[1]]
+        end, items = at + size, []
+        while at < end:
+            item, at = get(data, at, sig[1:])
+            items.append(item)
+        return (dict(items) if sig[1] == "{" else items), end
+    values = []
+    for kind in types(sig[1:-1]):
+        value, at = get(data, at, kind)
+        values.append(value)
+    return tuple(values), at
+
+
+class Bus:
+    """A connection that serves <objects>: {path: {interface: {property: (signature, value)}}},
+    and <methods>: {(interface, member): function(path, arguments) -> (signature, values)}."""
+
+    def __init__(self, address, objects, methods=()):
+        self.objects, self.methods = objects, dict(methods)
+        self.serial, self.data, self.lock = 0, b"", threading.Lock()
+        keys = dict(pair.split("=", 1) for pair in address.partition(":")[2].split(",") if "=" in pair)
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.connect(unquote(keys["path"]) if "path" in keys else "\0" + unquote(keys["abstract"]))
+        self.sock.sendall(b"\0AUTH EXTERNAL " + str(os.getuid()).encode().hex().encode() + b"\r\n")
+        if not self.sock.recv(200).startswith(b"OK"):
+            sys.exit("computer: the bus refused " + address)
+        self.sock.sendall(b"BEGIN\r\n")
+        self.name = self.ask("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "Hello")[0]
+
+    def send(self, kind, fields, sig="", values=()):
+        body = bytearray()
+        for part, value in zip(types(sig), values):
+            put(body, part, value)
+        if sig:
+            fields = fields + [(8, ("g", sig))]
+        with self.lock:
+            self.serial += 1
+            head = bytearray()
+            put(head, "(yyyyuua(yv))", (ord("l"), kind, 0, 1, len(body), self.serial, fields))
+            head += bytes(-len(head) % 8)
+            self.sock.sendall(head + body)
+            return self.serial
+
+    def receive(self):
+        while True:
+            if len(self.data) >= 16:
+                size, serial, fields = struct.unpack_from("<III", self.data, 4)
+                start = 16 + fields + -(16 + fields) % 8
+                if len(self.data) >= start + size:
+                    found = dict(get(self.data, 12, "a(yv)")[0])
+                    found = {code: value[1] for code, value in found.items()}
+                    body, at, values = self.data[start: start + size], 0, []
+                    for part in types(found.get(8, "")):
+                        value, at = get(body, at, part)
+                        values.append(value)
+                    message = self.data[1], self.data[2], serial, found, values
+                    self.data = self.data[start + size:]
+                    return message
+            more = self.sock.recv(65536)
+            if not more:
+                raise SystemExit
+            self.data += more
+
+    def ask(self, name, path, interface, member, sig="", values=()):
+        """Calls a method and waits: its answer's values, or None for an error."""
+        serial = self.send(1, [(1, ("o", path)), (2, ("s", interface)), (3, ("s", member)), (6, ("s", name))], sig, values)
+        while True:
+            message = self.receive()
+            if message[0] in (2, 3) and message[3].get(5) == serial:
+                return message[4] if message[0] == 2 else None
+            if message[0] == 1:
+                self.answer(message)
+
+    def own(self, name):
+        self.ask("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", (name, 0))
+
+    def signal(self, path, interface, member, sig, values):
+        self.send(4, [(1, ("o", path)), (2, ("s", interface)), (3, ("s", member))], sig, values)
+
+    def answer(self, message):
+        _, flags, serial, fields, values = message
+        path, interface, member = fields.get(1, "/"), fields.get(2, ""), fields.get(3, "")
+        here = self.objects.get(path, {})
+        sig, answer = "", ()
+        if (interface, member) in self.methods:
+            sig, answer = self.methods[interface, member](path, values)
+        elif interface == "org.freedesktop.DBus.Properties":
+            properties = here.get(values[0], {})
+            if member == "GetAll":
+                sig, answer = "a{sv}", (properties,)
+            elif member == "Get" and values[1] in properties:
+                sig, answer = "v", (properties[values[1]],)
+            elif member == "Set" and values[1] in properties:
+                properties[values[1]] = values[2]
+                self.signal(path, interface, "PropertiesChanged", "sa{sv}as", (values[0], {values[1]: values[2]}, []))
+        elif member == "GetManagedObjects":
+            sig, answer = "a{oa{sa{sv}}}", (self.objects,)
+        elif member == "Introspect":
+            children = {p[len(path.rstrip("/")) + 1:].split("/")[0] for p in self.objects if p.startswith(path.rstrip("/") + "/")}
+            sig, answer = "s", ("<node>" + "".join(f'<interface name="{i}"/>' for i in here)
+                                + "".join(f'<node name="{c}"/>' for c in sorted(children)) + "</node>",)
+        if not flags & 1:
+            self.send(2, [(5, ("u", serial)), (6, ("s", fields.get(7, "")))], sig, answer)
+
+    def serve(self):
+        def run():
+            while True:
+                message = self.receive()
+                if message[0] == 1:
+                    self.answer(message)
+        threading.Thread(target=run, daemon=True).start()
+
+
+# ---------------------------------------------------------------- the system bus
+
+def network():
+    """NetworkManager: Wi-Fi joined to "Home", five other networks near."""
+    nm = "/org/freedesktop/NetworkManager"
+    root = "org.freedesktop.NetworkManager"
+    psk, sae, enterprise = 0x188, 0x488, 0x288
+    near = [("Home", 82, 5180, psk), ("Studio", 64, 5500, sae), ("FRITZ!Box 7590", 57, 2437, psk),
+            ("Caffè Centrale", 41, 2412, 0), ("eduroam", 33, 5240, enterprise), ("Linksys 02715", 18, 2462, psk)]
+    points = [f"{nm}/AccessPoint/{i}" for i in range(1, len(near) + 1)]
+    device, active = nm + "/Devices/3", nm + "/ActiveConnection/1"
+    names = ["Home", "Studio"]
+    saved = [f"{nm}/Settings/{i}" for i in range(1, len(names) + 1)]
+    mac, now = "3A:5F:C1:72:0E:9B", int(time.clock_gettime(time.CLOCK_BOOTTIME) * 1000)
+    objects = {
+        nm: {root: {
+            "WirelessEnabled": ("b", True), "WirelessHardwareEnabled": ("b", True), "NetworkingEnabled": ("b", True),
+            "ConnectivityCheckAvailable": ("b", True), "ConnectivityCheckEnabled": ("b", True),
+            "Connectivity": ("u", 4), "State": ("u", 70), "Metered": ("u", 4),
+            "Devices": ("ao", [device]), "AllDevices": ("ao", [device]), "ActiveConnections": ("ao", [active]),
+            "PrimaryConnection": ("o", active), "PrimaryConnectionType": ("s", "802-11-wireless"), "Version": ("s", "1.56.0")}},
+        nm + "/Settings": {root + ".Settings": {"Connections": ("ao", saved), "CanModify": ("b", True), "Hostname": ("s", "nova")}},
+        device: {
+            root + ".Device": {
+                "DeviceType": ("u", 2), "State": ("u", 100), "InterfaceFlags": ("u", 0x10003), "Mtu": ("u", 1500),
+                "Managed": ("b", True), "Autoconnect": ("b", True), "Real": ("b", True),
+                "Interface": ("s", "wlan0"), "IpInterface": ("s", "wlan0"), "HwAddress": ("s", mac),
+                "ActiveConnection": ("o", active), "Ip4Config": ("o", "/"), "Ip6Config": ("o", "/"),
+                "AvailableConnections": ("ao", saved)},
+            root + ".Device.Wireless": {
+                "Mode": ("u", 2), "Bitrate": ("u", 1200900), "WirelessCapabilities": ("u", 0x7ff), "LastScan": ("x", now - 6000),
+                "HwAddress": ("s", mac), "PermHwAddress": ("s", mac), "ActiveAccessPoint": ("o", points[0]), "AccessPoints": ("ao", points)}},
+        active: {root + ".Connection.Active": {
+            "State": ("u", 2), "StateFlags": ("u", 0), "Default": ("b", True), "Default6": ("b", False), "Vpn": ("b", False),
+            "Connection": ("o", saved[0]), "SpecificObject": ("o", points[0]), "Id": ("s", "Home"), "Uuid": ("s", "home"),
+            "Type": ("s", "802-11-wireless"), "Ip4Config": ("o", "/"), "Ip6Config": ("o", "/"), "Devices": ("ao", [device])}}}
+    for i, (path, (name, strength, frequency, rsn)) in enumerate(zip(points, near)):
+        objects[path] = {root + ".AccessPoint": {
+            "Flags": ("u", 1 if rsn else 0), "WpaFlags": ("u", 0), "RsnFlags": ("u", rsn), "Frequency": ("u", frequency),
+            "Mode": ("u", 2), "MaxBitrate": ("u", 1201000), "Bandwidth": ("u", 80), "Strength": ("y", strength),
+            "LastSeen": ("i", now // 1000), "HwAddress": ("s", f"9C:4E:2B:61:D8:0{i}"), "Ssid": ("ay", name.encode())}}
+    for path, name in zip(saved, names):
+        objects[path] = {root + ".Settings.Connection": {"Unsaved": ("b", False), "Flags": ("u", 0), "Filename": ("s", "")}}
+
+    def settings(path, _):
+        name = names[saved.index(path)]
+        return "a{sa{sv}}", ({
+            "connection": {"id": ("s", name), "uuid": ("s", name.lower()), "type": ("s", "802-11-wireless")},
+            "802-11-wireless": {"ssid": ("ay", name.encode()), "mode": ("s", "infrastructure")},
+            "802-11-wireless-security": {"key-mgmt": ("s", "wpa-psk")},
+            "ipv4": {"method": ("s", "auto")}, "ipv6": {"method": ("s", "auto")}},)
+
+    return objects, {
+        (root, "GetDevices"): lambda *_: ("ao", ([device],)),
+        (root, "GetAllDevices"): lambda *_: ("ao", ([device],)),
+        (root, "CheckConnectivity"): lambda *_: ("u", (4,)),
+        (root + ".Settings", "ListConnections"): lambda *_: ("ao", (saved,)),
+        (root + ".Settings.Connection", "GetSettings"): settings,
+        (root + ".Device.Wireless", "GetAccessPoints"): lambda *_: ("ao", (points,)),
+        (root + ".Device.Wireless", "GetAllAccessPoints"): lambda *_: ("ao", (points,))}
+
+
+def bluetooth():
+    """BlueZ: on, headphones connected with their charge, a mouse, a speaker away, a phone to pair."""
+    adapter = "/org/bluez/hci0"
+    objects = {adapter: {"org.bluez.Adapter1": {
+        "Address": ("s", "3A:5F:C1:72:0E:9C"), "Name": ("s", "nova"), "Alias": ("s", "nova"), "Class": ("u", 0x6c010c),
+        "Powered": ("b", True), "PowerState": ("s", "on"), "Discoverable": ("b", False), "DiscoverableTimeout": ("u", 180),
+        "Discovering": ("b", False), "Pairable": ("b", True), "PairableTimeout": ("u", 0)}}}
+    for address, name, icon, paired, connected, charge in (
+            ("AC:80:0A:11:5E:21", "WH-1000XM5", "audio-headset", True, True, 78),
+            ("E4:19:C1:5A:03:7F", "MX Master 3S", "input-mouse", True, True, 45),
+            ("F0:5E:CD:22:81:0B", "Kitchen speaker", "audio-card", True, False, 0),
+            ("6C:3A:FF:90:1D:44", "Pixel 9", "phone", False, False, 0)):
+        path = adapter + "/dev_" + address.replace(":", "_")
+        objects[path] = {"org.bluez.Device1": {
+            "Address": ("s", address), "Name": ("s", name), "Alias": ("s", name), "Icon": ("s", icon), "Adapter": ("o", adapter),
+            "Paired": ("b", paired), "Bonded": ("b", paired), "Trusted": ("b", paired), "Connected": ("b", connected),
+            "Blocked": ("b", False), "WakeAllowed": ("b", False), "LegacyPairing": ("b", False)}}
+        if charge:
+            objects[path]["org.bluez.Battery1"] = {"Percentage": ("y", charge)}
+    return objects, {}
+
+
+def power():
+    """UPower: a laptop's battery, 84% and discharging."""
+    root, battery, display = ("/org/freedesktop/UPower" + end for end in ("", "/devices/battery_BAT0", "/devices/DisplayDevice"))
+    full, design, rate, percent = 52.5, 57.0, 6.8, 84.0
+    made = {
+        "Type": ("u", 2), "State": ("u", 2), "Technology": ("u", 1), "WarningLevel": ("u", 1), "BatteryLevel": ("u", 1),
+        "PowerSupply": ("b", True), "IsPresent": ("b", True), "IsRechargeable": ("b", True), "Online": ("b", False),
+        "ChargeCycles": ("i", 142), "TimeToEmpty": ("x", int(full * percent / 100 / rate * 3600)), "TimeToFull": ("x", 0),
+        "Percentage": ("d", percent), "Energy": ("d", full * percent / 100), "EnergyFull": ("d", full),
+        "EnergyFullDesign": ("d", design), "EnergyRate": ("d", rate), "Capacity": ("d", 100 * full / design), "Voltage": ("d", 15.9),
+        "NativePath": ("s", "BAT0"), "Vendor": ("s", ""), "Model": ("s", ""), "IconName": ("s", "battery-full-symbolic")}
+    name = "org.freedesktop.UPower"
+    objects = {
+        root: {name: {"OnBattery": ("b", True), "LidIsClosed": ("b", False), "LidIsPresent": ("b", True), "DaemonVersion": ("s", "1.91.1")}},
+        battery: {name + ".Device": made}, display: {name + ".Device": dict(made, NativePath=("s", ""))},
+        root + "/PowerProfiles": {name + ".PowerProfiles": {
+            "ActiveProfile": ("s", "balanced"), "PerformanceDegraded": ("s", ""), "ActiveProfileHolds": ("aa{sv}", []),
+            "Profiles": ("aa{sv}", [{"Profile": ("s", p), "Driver": ("s", "platform_profile")} for p in ("power-saver", "balanced", "performance")])}}}
+    return objects, {
+        (name, "EnumerateDevices"): lambda *_: ("ao", ([battery],)),
+        (name, "GetDisplayDevice"): lambda *_: ("o", (display,)),
+        (name, "GetCriticalAction"): lambda *_: ("s", ("HybridSleep",))}
+
+
+# ---------------------------------------------------------------- the session bus
+
+def player(cover):
+    """A music player, a song playing."""
+    name = "org.mpris.MediaPlayer2"
+    return {"/org/mpris/MediaPlayer2": {
+        name: {"CanQuit": ("b", True), "CanRaise": ("b", True), "HasTrackList": ("b", False), "Identity": ("s", "Music"),
+               "DesktopEntry": ("s", "music"), "SupportedUriSchemes": ("as", []), "SupportedMimeTypes": ("as", [])},
+        name + ".Player": {
+            "PlaybackStatus": ("s", "Playing"), "LoopStatus": ("s", "None"), "Shuffle": ("b", False), "Rate": ("d", 1.0),
+            "MinimumRate": ("d", 1.0), "MaximumRate": ("d", 1.0), "Volume": ("d", 1.0), "Position": ("x", 83_000_000),
+            "CanGoNext": ("b", True), "CanGoPrevious": ("b", True), "CanPlay": ("b", True), "CanPause": ("b", True),
+            "CanSeek": ("b", True), "CanControl": ("b", True),
+            "Metadata": ("a{sv}", {
+                "mpris:trackid": ("o", "/track/1"), "mpris:length": ("x", 241_000_000), "mpris:artUrl": ("s", "file://" + cover),
+                "xesam:title": ("s", "Night Drive"), "xesam:artist": ("as", ["The Long Coast"]), "xesam:album": ("s", "Headlights")})}}}
+
+
+def tray():
+    """Three apps' tray icons, each a picture it sends: (bus name, objects, methods)."""
+    size = 44
+
+    def drawn(inside):
+        pixels = bytearray()
+        for y in range(size):
+            for x in range(size):
+                hits = sum(inside((x + (i + .5) / 3 - size / 2) / size * 2, (y + (j + .5) / 3 - size / 2) / size * 2) for i in range(3) for j in range(3))
+                pixels += bytes([hits * 255 // 9]) + bytes([hits * 230 // 9]) * 3
+        return [(size, size, bytes(pixels))]
+
+    def ring(x, y):
+        return .45 < (x * x + y * y) ** .5 < .8
+
+    def cloud(x, y):
+        return (abs(x) < .5 and -.1 < y < .45) or any((x - a) ** 2 + (y - b) ** 2 < r * r for a, b, r in ((-.5, .15, .3), (.5, .12, .33), (-.05, -.1, .42)))
+
+    def bubble(x, y):
+        return (max(abs(x), abs(y + .1)) < .7 and max(abs(x) - .5, 0) ** 2 + max(abs(y + .1) - .5, 0) ** 2 < .05) or (-.5 < x < -.1 and .5 < y < .5 + (x + .5))
+
+    kind = "org.kde.StatusNotifierItem"
+    menu = "com.canonical.dbusmenu"
+    entries = [(1, {"label": ("s", "Open")}), (2, {"label": ("s", "Pause syncing"), "toggle-type": ("s", "checkmark"), "toggle-state": ("i", 0)}),
+               (3, {"type": ("s", "separator")}), (4, {"label": ("s", "Account"), "enabled": ("b", False)}), (5, {"label": ("s", "Quit")})]
+    layout = (0, {"children-display": ("s", "submenu")}, [("(ia{sv}av)", (i, p, [])) for i, p in entries])
+    for name, title, shape in (("cloud", "Cloud Drive", cloud), ("chat", "Chat", bubble), ("recorder", "Recorder", ring)):
+        yield {"/StatusNotifierItem": {kind: {
+            "Category": ("s", "ApplicationStatus"), "Id": ("s", name), "Title": ("s", title), "Status": ("s", "Active"),
+            "IconName": ("s", ""), "IconPixmap": ("a(iiay)", drawn(shape)), "ItemIsMenu": ("b", False), "Menu": ("o", "/Menu"),
+            "ToolTip": ("(sa(iiay)ss)", ("", [], title, ""))}},
+            "/Menu": {menu: {"Version": ("u", 3), "Status": ("s", "normal"), "TextDirection": ("s", "ltr"), "IconThemePath": ("as", [])}}
+        }, {(menu, "GetLayout"): lambda *_: ("u(ia{sv}av)", (1, layout)), (menu, "AboutToShow"): lambda *_: ("b", (False,))}
+
+
+# ---------------------------------------------------------------- Hyprland
+
+def hyprland(folder, output, width, height, scale):
+    """Hyprland's request socket and its event socket, for one display with windows on three workspaces."""
+    here = {"id": 1, "name": "1"}
+    monitor = {
+        "id": 0, "name": output, "description": "Made-up 13 inch panel", "make": "Nova", "model": "Panel 13", "serial": "",
+        "width": width, "height": height, "physicalWidth": 286, "physicalHeight": 179, "refreshRate": 60.0, "x": 0, "y": 0,
+        "activeWorkspace": here, "specialWorkspace": {"id": 0, "name": ""}, "reserved": [0, 26, 0, 0], "scale": scale, "transform": 0,
+        "focused": True, "dpmsStatus": True, "vrr": False, "solitary": "0", "activelyTearing": False, "directScanoutTo": "0",
+        "disabled": False, "currentFormat": "XRGB8888", "mirrorOf": "none", "colorManagementPreset": "srgb",
+        "availableModes": [f"{width}x{height}@60.00Hz", "1920x1080@60.00Hz", "1280x720@60.00Hz"]}
+    clients = [{
+        "address": f"0x55d0{i}", "mapped": True, "hidden": False, "at": [0, 26], "size": [width, height - 26], "floating": False, "monitor": 0,
+        "workspace": {"id": space, "name": str(space)}, "class": app, "title": title, "initialClass": app, "initialTitle": title,
+        "pid": 4000 + i, "xwayland": False, "pinned": False, "fullscreen": 0, "fullscreenClient": 0, "grouped": [], "tags": [],
+        "swallowing": "0x0", "focusHistoryID": i} for i, (space, app, title) in enumerate((
+            (1, "foot", "~/Projects"), (2, "org.gnome.Nautilus", "Downloads"), (3, "firefox", "Night Drive")))]
+    spaces = [{"id": n, "name": str(n), "monitor": output, "monitorID": 0, "windows": 1, "hasfullscreen": False, "ispersistent": False,
+               "lastwindow": clients[n - 1]["address"], "lastwindowtitle": clients[n - 1]["title"]} for n in (1, 2, 3)]
+    keyboard = {"address": "0x1", "name": "at-translated-set-2-keyboard", "rules": "", "model": "", "layout": "us,it", "variant": ",",
+                "options": "", "active_layout_index": 0, "active_keymap": "English (US)", "capsLock": False, "numLock": False, "main": True}
+    options = {"decoration:rounding": {"int": 8}, "general:gaps_out": {"css": "10 10 10 10"}, "xwayland:scale": {"float": scale}}
+    answers = {
+        "monitors": [monitor], "monitors all": [monitor], "workspaces": spaces, "activeworkspace": spaces[0], "clients": clients,
+        "activewindow": clients[0], "binds": [], "layers": {}, "version": {"version": "0.57.2", "tag": "v0.57.2"}, "status": {},
+        "devices": {"mice": [{"address": "0x2", "name": "synaptics-touchpad", "defaultSpeed": 0.0}], "keyboards": [keyboard],
+                    "tablets": [], "touch": [], "switches": []}}
+
+    def reply(request):
+        flags, _, words = request.rpartition("/")
+        words = words.strip()
+        if words.startswith("getoption"):
+            option = words.partition(" ")[2]
+            return json.dumps(dict({"option": option, "int": 0, "set": True}, **options.get(option, {})))
+        return json.dumps(answers[words]) if words in answers else "ok" if "j" not in flags else "{}"
+
+    def requests(server):
+        while True:
+            client, _ = server.accept()
+            try:
+                text = client.recv(8192).decode()
+                batch = text.partition("[[BATCH]]")[2]
+                client.sendall("\n\n\n".join(reply(part) for part in (batch.split(";") if batch else [text])).encode())
+            except OSError:
+                pass
+            client.close()
+
+    def events(server):
+        listening = []
+        while True:
+            listening.append(server.accept()[0])
+
+    os.makedirs(folder, exist_ok=True)
+    for name, serve in ((".socket.sock", requests), (".socket2.sock", events)):
+        server = socket.socket(socket.AF_UNIX)
+        server.bind(os.path.join(folder, name))
+        server.listen(64)
+        threading.Thread(target=serve, args=(server,), daemon=True).start()
+
+
+def main():
+    if len(sys.argv) != 6:
+        sys.exit(__doc__)
+    output, width, height, scale, cover = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), float(sys.argv[4]), sys.argv[5]
+    hyprland(os.path.join(os.environ["XDG_RUNTIME_DIR"], "hypr", os.environ["HYPRLAND_INSTANCE_SIGNATURE"]), output, width, height, scale)
+    for (objects, methods), names in ((network(), ["org.freedesktop.NetworkManager"]), (bluetooth(), ["org.bluez"]),
+                                      (power(), ["org.freedesktop.UPower", "org.freedesktop.UPower.PowerProfiles"])):
+        bus = Bus(os.environ["DBUS_SYSTEM_BUS_ADDRESS"], objects, methods)
+        for name in names:
+            bus.own(name)
+        bus.serve()
+    session = os.environ["DBUS_SESSION_BUS_ADDRESS"]
+    music = Bus(session, player(cover))
+    music.own("org.mpris.MediaPlayer2.music")
+    music.serve()
+    print("ready", flush=True)
+    # The tray's watcher is the shell's own, there once it has started.
+    for objects, methods in tray():
+        app = Bus(session, objects, methods)
+        watcher = "org.kde.StatusNotifierWatcher"
+        while app.ask(watcher, "/StatusNotifierWatcher", watcher, "RegisterStatusNotifierItem", "s", (app.name,)) is None:
+            time.sleep(0.2)
+        app.serve()
+    threading.Event().wait()
+
+
+main()

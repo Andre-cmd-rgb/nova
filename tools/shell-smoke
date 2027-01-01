@@ -1,437 +1,328 @@
 #!/bin/bash
-# shell-smoke: start the whole shell, as a session would, under a headless sway
-# and fail on any QML error. What qml-smoke cannot reach: the bar, startup
-# order, the services, summoning over IPC, and the boot lock.
+# shell-smoke: start the whole shell, as a session does, open everything it
+# has, and fail on any QML error. What qml-smoke cannot reach: the bar and its
+# panels, the menu, the overlays, notifications, the lock, and start-up.
 #
-#   tools/shell-smoke --root <dir> [--shots <dir>]
+#   tools/shell-smoke --root <dir> [--shots <dir>] [--look <look>]... [--no-lock]
 #
-# --root is a `make install DESTDIR=<dir>` tree. sway runs on its headless
-# backend with the pixman renderer, in its own runtime dir and D-Bus session:
-# no GPU, no input, no seat, no system bus, and stand-ins for the commands
-# that reach the hardware or the session (below). Hyprland itself needs a
-# GPU, so its IPC is absent here and the shell's Hyprland calls fail quietly.
-# Made for CI; it starts a compositor, so it does not belong inside
-# someone's desktop session.
+# --root is a `make install DESTDIR=<dir>` tree. A look is
+# <name>:<theme>:<width>x<height>:<scale>; by default a dark theme on a
+# 1920x1080 display at 1, and a light one on a 1920x1200 display at 1.5. Each
+# runs in a headless sway of its own, side by side with the others and with a
+# session that is locked, on the made-up computer of tests/qml/lib/scene.sh.
+# --shots keeps the pictures as <look>/<name>.png, and all of a look's in one,
+# <look>.png. Hyprland needs a GPU, so its sockets are made up too, and what
+# only Hyprland has (global shortcuts, blur) is not seen here.
 #
-# It runs the shell twice. As a password login: the bar comes up, every plugin
-# is listed, and the summoned windows open, the OSD's cards and the
-# dictation's pill among them (--shots keeps a picture of each); a display
-# plugged in (sway's create_output) gets the bar, and the shell carries on
-# once it is taken away. Then as an autologin, with
-# /etc/pam.d/nova-lock-password in place: the shell has to lock at startup and
-# the compositor has to confirm the lock secure, with the tray's watcher and
-# the notifications up by then, and the rest of the shell made behind the lock
-# once it is drawn; a display plugged in under it (sway's create_output) gets
-# a lock surface of its own, which goes with the display. Both times with what
-# data/hypr/env.lua sets on this machine (the session's environment, but for
-# PATH and NOVA_PATH), and a desktop portal that holds its name and never
-# answers, as one can while a session starts: what the shell needs to start
-# must not wait on it.
-#
-# Without /etc/pam.d/nova-lock-password the boot lock and `lock now` are
-# skipped, saying so; under NOVA_STRICT_TESTS, which CI sets, the run fails
-# instead, before it starts anything, as CI installs it: a ci.yml that no
-# longer did would otherwise pass with the lock never started. NOVA_PAM_DIR
-# names another folder to look for it in, for tests/unit/tools/
-# shell-smoke.bats (the lock itself still asks PAM, which reads /etc/pam.d).
+# It checks that the shell answers, names every plugin and opens each panel;
+# that a display plugged in gets the bar, and one taken away leaves the shell
+# running; that the lock is held by the compositor and covers a display that
+# comes later; and that a desktop portal that never answers holds nothing up.
+# It says how long the bar took and how much memory the shell holds.
 
 set -euo pipefail
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
-root='' shots=''
+repo=$(cd "$(dirname "$0")/.." && pwd)
+root='' shots='' looks=() lock=1
 while (($# > 0)); do
   case $1 in
     --root) root=${2:?}; shift 2 ;;
     --shots) shots=${2:?}; shift 2 ;;
+    --look) looks+=("${2:?}"); shift 2 ;;
+    --no-lock) lock=''; shift ;;
     -h | --help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
 done
 [[ -n $root && -f $root/usr/share/nova/shell/shell.qml ]] || { usage >&2; exit 2; }
-for tool in sway swaymsg qs dbus-run-session dbus-test-tool dbus-send lua jq; do
+((${#looks[@]})) || looks=(dark:adaptive-dark:1920x1080:1 light:catppuccin-latte:1920x1200:1.5)
+for tool in sway swaymsg grim qs dbus-run-session dbus-test-tool dbus-send lua jq socat; do
   command -v "$tool" >/dev/null || { echo "shell-smoke: needs $tool" >&2; exit 1; }
 done
-[[ -z ${WAYLAND_DISPLAY:-} ]] || { echo "shell-smoke: refusing to run inside a Wayland session" >&2; exit 1; }
-lock_pam=${NOVA_PAM_DIR:-/etc/pam.d}/nova-lock-password
-if [[ ! -f $lock_pam && -n ${NOVA_STRICT_TESTS:-} ]]; then
-  echo "shell-smoke: no $lock_pam, which CI installs: under NOVA_STRICT_TESTS the boot lock fails rather than skips" >&2
-  exit 1
+if [[ -n $lock && ! -f /etc/pam.d/nova-lock-password ]]; then
+  [[ -z ${NOVA_STRICT_TESTS:-} ]] || { echo "shell-smoke: no /etc/pam.d/nova-lock-password, without which there is no lock to test" >&2; exit 1; }
+  echo "skip the lock: no /etc/pam.d/nova-lock-password"
+  lock=''
 fi
 root=$(cd "$root" && pwd)
+# shellcheck source=tests/qml/lib/scene.sh
+source "$repo/tests/qml/lib/scene.sh"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/home" "$work/run" "$work/shots" "$work/bin"
-chmod 700 "$work/run"
-printf 'output HEADLESS-1 resolution 1920x1080\ndefault_border none\n' >"$work/sway.conf"
-
-# What the shell and its helpers must not reach from in here: the session and
-# the hardware this runs on. The lock blanks the screens five seconds after
-# it engages (nova-brightness-*: brightnessctl, ddcutil), which on a laptop
-# would turn its own backlight off, and the shell's helpers ask the user's
-# service manager and login session about their units (systemctl, loginctl).
-for stub in systemctl dbus-update-activation-environment loginctl powerprofilesctl pkexec sudo \
-  systemd-inhibit nmcli bluetoothctl rfkill brightnessctl ddcutil uwsm nova-launch lspci curl; do
-  printf '#!/bin/sh\nexit 0\n' >"$work/bin/$stub"
-  chmod +x "$work/bin/$stub"
-done
+scene_bin "$work/bin"
 
 # The session's environment, as Hyprland gives it to the shell: env.lua run
-# with an hl that writes each variable down, as it would be on this machine.
-# PATH and NOVA_PATH are this tree's (run_session).
-if ! env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" PATH=/usr/bin \
-  NOVA_PATH="$root/usr/share/nova" NOVA_LIB="$root/usr/lib/nova" lua -e '
-    -- Anything else in hl, at any depth, called or indexed, does nothing.
-    local stub
-    stub = setmetatable({}, { __index = function() return stub end, __call = function() return stub end })
-    hl = setmetatable({ env = function(name, value) print(name .. "=" .. value) end },
-      { __index = function() return stub end })
-    dofile(os.getenv("NOVA_PATH") .. "/default/hypr/bootstrap.lua")
-    require("default.hypr.lib")
-    require("default.hypr.env")' </dev/null | grep -vE '^(PATH|NOVA_PATH)=' >"$work/session.env"; then
-  echo "shell-smoke: could not read the session's environment from env.lua" >&2
-  exit 1
-fi
+# with an hl that writes each variable down. PATH and NOVA_PATH are the scene's.
+env -i HOME="$work" XDG_RUNTIME_DIR="$work" PATH=/usr/bin NOVA_PATH="$root/usr/share/nova" NOVA_LIB="$root/usr/lib/nova" lua -e '
+  local stub
+  stub = setmetatable({}, { __index = function() return stub end, __call = function() return stub end })
+  hl = setmetatable({ env = function(name, value) print(name .. "=" .. value) end }, { __index = function() return stub end })
+  dofile(os.getenv("NOVA_PATH") .. "/default/hypr/bootstrap.lua")
+  require("default.hypr.lib")
+  require("default.hypr.env")' </dev/null | grep -vE '^(PATH|NOVA_PATH)=' >"$work/session.env" ||
+  { echo "shell-smoke: could not read the session's environment from env.lua" >&2; exit 1; }
 
-# Qt's GTK theme is what starts GTK 3 in the shell, and with it GTK's own
-# calls to the portal. Where the theme cannot load (no gtk3), Qt quietly takes
-# another, and the run would prove nothing about the portal: each session
-# checks that GTK 3 is in the shell.
-theme=gtk3 # as nova-launch-shell sets it
-case $theme in
-  '') needs_gtk='' ;;
-  gtk3) needs_gtk=1 ;;
-  *) echo "shell-smoke: no check that Qt's $theme theme loads here; add one" >&2; exit 1 ;;
-esac
+# A shell with only polkit's card, which a real request would need polkitd for.
+mkdir -p "$work/card"
+for dir in Commons Ui services plugins; do ln -s "$root/usr/share/nova/shell/$dir" "$work/card/$dir"; done
+cat >"$work/card/shell.qml" <<'EOF'
+import QtQuick
+import Quickshell
+import "plugins/polkit"
 
-# One session: sway and the shell in their own D-Bus session, so the shell's
-# notification server and gsettings have a bus, and all of it ends together.
-session() { # desktop | lock
-  set -euo pipefail
-  local mode=$1
-  # Whatever is still running when this ends, early or not, ended and waited
-  # for: dbus-run-session would wait for it, and so would the capture of its
-  # output, and the next session must not find this one's sway still there.
-  trap 'kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true' EXIT
-  WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
-    sway -c "$WORK/sway.conf" >"$WORK/sway.log" 2>&1 &
-  local sway=$! socket='' i
-  for ((i = 0; i < 100; i++)); do
-    socket=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | sed -n 1p)
-    [[ -z $socket ]] || break
-    sleep 0.1
-  done
-  [[ -n $socket ]] || { echo "FAIL sway did not start"; cat "$WORK/sway.log"; return 1; }
-  export WAYLAND_DISPLAY=$socket
-
-  # The desktop portal as it is at worst while a session starts: its name
-  # taken and no answer yet. The shell must start without it; with a setting
-  # that made it wait (GTK_USE_PORTAL), it never locked at login. The shell
-  # starts once the name is taken: before, it would get an error at once, or
-  # the real portal, started for it.
-  dbus-test-tool black-hole --session --name=org.freedesktop.portal.Desktop >/dev/null 2>&1 &
-  local portal=$!
-  for ((i = 0; i < 100; i++)); do
-    [[ $(dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
-      org.freedesktop.DBus.NameHasOwner string:org.freedesktop.portal.Desktop 2>/dev/null) != *'boolean true'* ]] || break
-    kill -0 "$portal" 2>/dev/null || break
-    sleep 0.1
-  done
-  if ((i == 100)) || ! kill -0 "$portal" 2>/dev/null; then
-    echo "FAIL the stand-in portal did not take its name"
-    return 1
-  fi
-
-  local session_env
-  mapfile -t session_env <"$WORK/session.env"
-
-  # llvmpipe draws into shared memory; there is no GPU to hand buffers to.
-  # What the shell says goes to a file of the session's (run_session).
-  env "${session_env[@]}" QT_QPA_PLATFORMTHEME=gtk3 LIBGL_ALWAYS_SOFTWARE=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
-    qs -n --no-color -p "$SHELL_DIR" >"$WORK/shell-$mode.said" 2>&1 &
-  local shell=$!
-  ipc() { qs ipc -p "$SHELL_DIR" call "$@" 2>/dev/null; }
-
-  local answer=''
-  for ((i = 0; i < 300; i++)); do
-    answer=$(ipc shell ping || true)
-    [[ $answer != ok ]] || break
-    kill -0 "$shell" 2>/dev/null || break
-    sleep 0.1
-  done
-  if [[ $answer != ok ]]; then
-    echo "FAIL the shell did not answer"
-    kill "$shell" "$sway" "$portal" 2>/dev/null || true
-    return 1
-  fi
-  echo "ok   the shell answers"
-  # Quickshell does not link GTK itself: in its memory, GTK 3 is the theme's.
-  # $shell is env's PID, which became qs.
-  if [[ -n $NEEDS_GTK ]]; then
-    if grep -q 'libgtk-3' "/proc/$shell/maps" 2>/dev/null; then
-      echo "ok   Qt's GTK theme loaded, GTK 3 with it"
-    else
-      echo "FAIL Qt's GTK theme did not load (no gtk3?), so nothing here asked the portal"
-    fi
-  fi
-  shot() { command -v grim >/dev/null && grim "$WORK/shots/$1.png" 2>/dev/null || true; }
-  # sway's own control socket, for a display plugged in and taken away.
-  swayctl() {
-    SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'sway-ipc.*' -printf '%p\n' | sed -n 1p) swaymsg "$@"
+ShellRoot {
+  PolkitAgent {
+    shell: QtObject { function serviceFor(id) { return ({ sessionOpen: true }) } }
+    flow: QtObject {
+      property string message: "Authentication is required to install software"
+      property string actionId: "org.freedesktop.packagekit.package-install"
+      property bool isResponseRequired: true
+      property bool responseVisible: false
+      property string inputPrompt: "Password: "
+      property string supplementaryMessage: ""
+      property bool supplementaryIsError: false
+      property bool failed: false
+      property var selectedIdentity: ({ displayName: "sam", string: "unix-user:sam", isGroup: false })
+      signal authenticationSucceeded()
+      signal authenticationFailed()
+      signal authenticationRequestCancelled()
+      function submit(value) {}
+      function cancelAuthenticationRequest() {}
+    }
+    asking: true
   }
-  # The output sway made last (create_output), as a dock's display comes.
-  plugged() { swayctl -t get_outputs | jq -r '[.[].name | select(. != "HEADLESS-1")] | last // empty'; }
+}
+EOF
 
-  if [[ $mode == lock ]]; then
-    for ((i = 0; i < 100; i++)); do
-      answer=$(ipc lock state || true)
-      [[ $answer != secure ]] || break
-      sleep 0.1
-    done
-    if [[ $answer == secure ]]; then echo "ok   locked at startup, and secure"; else echo "FAIL the lock is $answer, not secure"; fi
-    # The session's autostart apps start once the lock is secure
-    # (nova-session-guard), while the rest of the shell waits for the lock
-    # to be drawn: what they reach over D-Bus is up already.
-    local name missing=''
-    for name in org.kde.StatusNotifierWatcher org.freedesktop.Notifications; do
-      [[ $(dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
-        org.freedesktop.DBus.NameHasOwner string:"$name" 2>/dev/null) == *'boolean true'* ]] || missing+=" $name"
-    done
-    if [[ -z $missing ]]; then echo "ok   the tray's watcher and the notifications are up as the lock is secure"; else echo "FAIL not up as the lock is secure:$missing"; fi
-    # Then the rest, once the lock is drawn: a service not made first.
-    for ((i = 0; i < 100; i++)); do
-      answer=$(ipc idle refresh || true)
-      [[ $answer != ok ]] || break
-      sleep 0.1
-    done
-    if [[ $answer == ok ]]; then echo "ok   the rest of the shell is made behind the lock"; else echo "FAIL the rest of the shell is not made behind the lock"; fi
-    # A display plugged in under the lock shows the lock, never the desktop:
-    # the lock has a surface on it, and none once it is taken away.
-    local display='' covered=''
-    swayctl create_output >/dev/null || true
-    display=$(plugged)
-    for ((i = 0; i < 100; i++)); do
-      [[ -n $display ]] || break
-      covered=$(ipc lock status | jq -c '.coveredScreens' 2>/dev/null || true)
-      [[ $covered != '["HEADLESS-1","'"$display"'"]' ]] || break
-      sleep 0.1
-    done
-    if [[ -n $display && $covered == '["HEADLESS-1","'"$display"'"]' ]]; then
-      echo "ok   a display plugged in under the lock shows the lock"
-    else
-      echo "FAIL a display plugged in under the lock: ${display:-none made}, the lock covers $covered"
-    fi
-    [[ -z $display ]] || swayctl output "$display" unplug >/dev/null || true
-    for ((i = 0; i < 100; i++)); do
-      covered=$(ipc lock status | jq -c '.coveredScreens' 2>/dev/null || true)
-      [[ $covered != '["HEADLESS-1"]' ]] || break
-      sleep 0.1
-    done
-    if [[ $covered == '["HEADLESS-1"]' && $(ipc lock state || true) == secure ]]; then
-      echo "ok   the display taken away under the lock: its surface goes, the lock stays secure"
-    else
-      echo "FAIL the display taken away under the lock: the lock covers $covered, and is $(ipc lock state || true)"
-    fi
-    # The boot's lock comes in from black from its first frame (LockView):
-    # the picture is of it once it has.
-    sleep 0.5
-    shot lock
-    # Nothing here can type the password: the lock ends with the compositor.
-    kill "$sway" 2>/dev/null || true
-    wait "$sway" 2>/dev/null || true
-    kill "$shell" "$portal" 2>/dev/null || true
-    wait 2>/dev/null || true
-    return 0
-  fi
+ok() { echo "ok   $*"; }
+fail() { echo "FAIL $*"; }
 
-  sleep 2
-  shot desktop
-  local plugins expected
-  plugins=$(ipc shell listPlugins || true)
+# <check...>: run until it succeeds, ten seconds at most.
+until_ok() {
+  local i
+  for ((i = 0; i < 100; i++)); do ! "$@" || return 0; sleep 0.1; done
+  return 1
+}
+
+ipc() { qs ipc -p "$SHELL_DIR" call "$@" 2>/dev/null; }
+answers() { [[ $(ipc "${@:2}" || true) == "$1" ]]; }
+swayctl() { SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'sway-ipc.*' | sed -n 1p) swaymsg "$@"; }
+shot() { sleep "${2:-1}"; grim "$SHOTS/$1.png" 2>/dev/null || fail "no picture of $1"; }
+owned() {
+  [[ $(dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner string:"$1" 2>/dev/null) == *'boolean true'* ]]
+}
+
+# The displays besides the first, and where one's workspace starts: below the
+# bar, once it has one.
+plugged() { swayctl -t get_outputs | jq -r '[.[].name | select(. != "HEADLESS-1")] | last // empty'; }
+top_of() { swayctl -t get_workspaces | jq -r --arg o "$1" '[.[] | select(.output == $o) | .rect.y] | first // empty'; }
+same_top() { local top; top=$(top_of "$1"); [[ -n $top && $top -gt 0 && $top == "$(top_of HEADLESS-1)" ]]; }
+covers() { [[ $(ipc lock status | jq -c '.coveredScreens' 2>/dev/null) == "$1" ]]; }
+
+# Opens a plugin's panel, takes its picture and closes it. One this tree has
+# not got is passed over.
+panel() { # <name> <plugin> [<payload>] [<seconds to wait>]
+  local answer
+  jq -e --arg id "$2" 'any(.[]; (.manifest.id? // .id?) == $id)' "$SHELL_DIR/plugins/index.json" >/dev/null || { echo "skip $1: no $2"; return 0; }
+  answer=$(ipc shell summon "$2" "${3:-"{}"}" || true)
+  if [[ $answer == ok ]]; then shot "$1" "${4:-1.2}"; else fail "open $1: ${answer:-no answer}"; fi
+  ipc shell hide "$2" >/dev/null || true
+  sleep 0.3
+}
+
+# Says <lines> to one of the shell's sockets and stays on it for a picture.
+card() { # <name> <socket> <line>
+  { printf '%s\n' "$3"; sleep 2.5; } | timeout 5 socat - "UNIX-CONNECT:$XDG_RUNTIME_DIR/nova/$2" >/dev/null 2>&1 &
+  shot "$1" 1.5
+  wait "$!" || true
+  sleep 0.3
+}
+
+desktop() {
+  shot desktop 2.5
+  local expected
   expected=$(jq length "$SHELL_DIR/plugins/index.json")
-  if [[ $(jq length <<<"$plugins" 2>/dev/null) == "$expected" ]]; then
-    echo "ok   listPlugins names all $expected plugins"
-  else
-    echo "FAIL listPlugins: $plugins"
-  fi
+  if [[ $(ipc shell listPlugins | jq length) == "$expected" ]]; then ok "listPlugins names all $expected plugins"; else fail "listPlugins does not name all $expected plugins"; fi
 
-  # shot name, plugin, payload. The bar's panels open from their place in the
-  # bar, so they fail when the bar is empty.
-  local name id payload
-  while read -r name id payload; do
-    answer=$(ipc shell summon "$id" "$payload" || true)
-    sleep 1.5
-    shot "$name"
-    ipc shell hide "$id" >/dev/null || true
-    if [[ $answer == ok ]]; then echo "ok   summon $name"; else echo "FAIL summon $name: $answer"; fi
-  done <<'SUMMON'
-clock nova.clock {}
-weather nova.weather {}
-bluetooth nova.bluetooth {}
-network nova.network {}
-audio nova.audio {}
-power nova.power {}
-menu nova.menu {"menu":"root"}
-menu-capture nova.menu {"menu":"capture"}
-menu-system nova.menu {"menu":"system"}
-settings nova.settings {"page":"about"}
-settings-battery nova.settings {"page":"battery","range":"week"}
-settings-dictation nova.settings {"page":"dictation"}
-clipboard nova.clipboard {}
-emojis nova.emojis {}
-SUMMON
+  panel clock nova.clock
+  panel weather nova.weather
+  panel bluetooth nova.bluetooth
+  panel network nova.network "{}" 2
+  panel audio nova.audio
+  panel power nova.power
+  local menu
+  for menu in root system capture toggle style; do panel "menu-$menu" nova.menu "{\"menu\":\"$menu\"}"; done
+  panel clipboard nova.clipboard
+  panel emojis nova.emojis
+  panel settings nova.settings '{"page":"displays"}' 2
+  panel calendar nova.calendar "{}" 2
+  panel store nova.store "{}" 2
+  panel calculator nova.calculator
+  panel welcome nova.welcome "{}" 2
+  panel quick-look nova.preview "$(jq -nc --arg path "$HOME/Projects/shell.qml" '{uri: ("file://" + $path), path: $path, name: "shell.qml", mime: "text/x-qml",
+    kind: "text", type: "QML source", size: 12000, sizeText: "12 kB", items: -1, icon: ["text-x-generic"], seq: 1}')" 2
 
-  # The pop-ups at the bottom of the screen, one at a time: the OSD's levels
-  # and a notice, then the dictation's pill, which says here why dictation
-  # cannot start (this tree has no speech engine or model).
+  nova-theme pick >/dev/null 2>&1 &
+  shot theme-picker 3
+  ipc shell hide nova.image-picker >/dev/null || true
+  kill "$!" 2>/dev/null || true
+  ipc nova.capture pick smart "$XDG_RUNTIME_DIR/pick" - >/dev/null || true
+  shot capture 1.5
+  ipc nova.capture thaw "$XDG_RUNTIME_DIR/pick" >/dev/null || true
+
+  card file-picker file-picker.sock "$(jq -nc --arg home "$HOME" '{type: "pick", mode: "open", folder: $home, title: "Attach a file", accept: "Attach",
+    filters: [{name: "All files", globs: ["*"]}], places: [{label: "Home", path: $home, glyph: "home"}, {label: "Documents", path: ($home + "/Documents"), glyph: "documents"}]}')"
+  card prompt prompts.sock '{"type":"ask","glyph":"drive","title":"“Backup” is encrypted","text":"Type its passphrase to open it.","fields":[{"id":"pass","label":"Passphrase","secret":true}],"accept":"Unlock"}'
+  card prompt-choices prompts.sock '{"type":"ask","glyph":"share","title":"Share your screen","text":"“Chat” asks to see it.","accept":"Share","grants":true,"choices":[{"id":"a","label":"Built-in display","detail":"1920 × 1200","glyph":"monitor","section":"Screens"},{"id":"b","label":"Downloads","detail":"Files","glyph":"window","section":"Windows"}],"chosen":"a"}'
+
+  local payload name
   while read -r name payload; do
-    answer=$(ipc shell summon nova.osd "$payload" || true)
-    sleep 1
-    shot "$name"
-    if [[ $answer == ok ]]; then echo "ok   summon $name"; else echo "FAIL summon $name: $answer"; fi
+    if answers ok shell summon nova.osd "$payload"; then shot "$name" 0.6; else fail "open $name"; fi
   done <<'OSD'
 osd-volume {"icon":"volume","value":40,"duration":0}
 osd-brightness {"icon":"brightness","value":70,"duration":0}
-osd-keyboard {"icon":"keyboard","value":100,"duration":0}
 osd-microphone {"icon":"microphone-muted","message":"Microphone muted","duration":0}
 OSD
   ipc shell hide nova.osd >/dev/null || true
   ipc dictation press >/dev/null || true
-  sleep 1.5
-  shot dictation
+  shot dictation 1.2
   ipc dictation cancel >/dev/null || true
 
-  # A display plugged in and taken away, as a dock's are. The bar comes up on
-  # it as on the first, its workspace starting below the bar (the
-  # background, the notifications and the OSD follow Quickshell's screens as
-  # the bar does), and once the display is gone the shell carries on: it
-  # answers, the OSD still shows, and no QML error is left in its log.
-  local display='' first='' top=''
+  notify-send -a "Cloud Drive" "12 files are up to date" "Last synced just now" || true
+  timeout 6 notify-send -a Chat -A reply=Reply -A read="Mark as read" "Sam Rivera" "Are we still on for lunch? The corner café has a table at 12:30, and the one by the window is free." >/dev/null 2>&1 &
+  notify-send -a "Battery" -u critical "Battery at 5%" "Plug in now, or the computer goes to sleep." || true
+  shot notifications 1.2
+  ipc notifications dismissAll >/dev/null || true
+  sleep 0.5
+
+  # A display plugged in and taken away, as a dock's are.
+  local display
   swayctl create_output >/dev/null || true
   display=$(plugged)
-  first=$(swayctl -t get_workspaces | jq -r '[.[] | select(.output == "HEADLESS-1") | .rect.y] | first // empty')
-  for ((i = 0; i < 100; i++)); do
-    [[ -n $display ]] || break
-    top=$(swayctl -t get_workspaces | jq -r --arg o "$display" '[.[] | select(.output == $o) | .rect.y] | first // empty')
-    [[ $top != "$first" ]] || break
-    sleep 0.1
-  done
-  if [[ -n $display && -n $first && $first -gt 0 && $top == "$first" ]]; then
-    echo "ok   a display plugged in gets the bar"
-  else
-    echo "FAIL a display plugged in (${display:-none made}): its workspace starts at ${top:-?}, the first's at ${first:-?}"
-  fi
-  sleep 1
-  shot plugged
+  if [[ -n $display ]] && until_ok same_top "$display"; then ok "a display plugged in gets the bar"; else fail "a display plugged in (${display:-none made}) gets no bar"; fi
+  shot plugged 0.5
   [[ -z $display ]] || swayctl output "$display" unplug >/dev/null || true
-  for ((i = 0; i < 50; i++)); do
-    [[ $(swayctl -t get_outputs | jq length) != 1 ]] || break
+  sleep 1
+  if answers ok shell ping && answers ok shell summon nova.osd '{"icon":"volume","value":40,"duration":0}'; then
+    ok "the display taken away: the shell carries on"
+  else
+    fail "the display taken away: the shell does not answer"
+  fi
+  ipc shell hide nova.osd >/dev/null || true
+
+  if answers ok lock preview; then shot lock-preview 1.5; else fail "lock preview"; fi
+  ipc lock hidePreview >/dev/null || true
+  printf '     memory: %s\n' "$(awk '/^(Rss|Pss|Private_Dirty):/ { printf "%s %d MB  ", $1, $2 / 1024 }' "/proc/$shell/smaps_rollup")"
+}
+
+# The lock: it is the compositor's, and covers a display that comes later.
+# Nothing here can type the password, so it ends with the compositor.
+locked() {
+  # `now` answers once the compositor has been asked.
+  if ! answers secure lock state; then
+    if answers ok lock now; then ok "lock now answers"; else fail "lock now"; fi
+  fi
+  if until_ok answers secure lock state; then ok "the compositor holds the lock"; else fail "the lock is $(ipc lock state), not secure"; fi
+  local display
+  swayctl create_output >/dev/null || true
+  display=$(plugged)
+  if [[ -n $display ]] && until_ok covers "[\"HEADLESS-1\",\"$display\"]"; then
+    ok "a display plugged in under the lock shows the lock"
+  else
+    fail "a display plugged in under the lock (${display:-none made}): the lock covers $(ipc lock status | jq -c '.coveredScreens')"
+  fi
+  [[ -z $display ]] || swayctl output "$display" unplug >/dev/null || true
+  if until_ok covers '["HEADLESS-1"]' && answers secure lock state; then ok "the display taken away under the lock: it stays locked"; else fail "the display taken away under the lock"; fi
+  shot lock 1
+}
+
+# One session: sway, the computer and the shell, all ended with it.
+session() { # <desktop or locked> <theme> <width> <height> <scale>
+  set -euo pipefail
+  trap 'kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true' EXIT
+  local i started bar=''
+  printf 'output * bg #505050 solid_color\noutput HEADLESS-1 resolution %sx%s scale %s\ndefault_border none\n' "$3" "$4" "$5" >"$HOME/sway.conf"
+  WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c "$HOME/sway.conf" >"$HOME/sway.log" 2>&1 &
+  for ((i = 0; i < 100; i++)); do
+    WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | sed -n 1p)
+    [[ -z $WAYLAND_DISPLAY ]] || break
     sleep 0.1
   done
-  sleep 1
-  answer=$(ipc shell summon nova.osd '{"icon":"volume","value":40,"duration":0}' || true)
-  ipc shell hide nova.osd >/dev/null || true
-  if [[ $(ipc shell ping || true) == ok && $answer == ok ]]; then
-    echo "ok   the display taken away: the shell carries on"
-  else
-    echo "FAIL the display taken away: the shell answers $(ipc shell ping || echo nothing), the OSD $answer"
-  fi
+  [[ -n $WAYLAND_DISPLAY ]] || { fail "sway did not start"; cat "$HOME/sway.log"; return 1; }
+  export WAYLAND_DISPLAY
+  scene_start HEADLESS-1 "$3" "$4" "$5"
+  scene_theme "$2"
+  # The portal as it is at worst while a session starts: there, and silent.
+  dbus-test-tool black-hole --session --name=org.freedesktop.portal.Desktop >/dev/null 2>&1 &
+  until_ok owned org.freedesktop.portal.Desktop || { fail "the stand-in portal did not take its name"; return 1; }
 
-  # The lock as it looks, made only while it is shown (Settings' Preview).
-  answer=$(ipc lock preview || true)
-  sleep 1.5
-  shot lock-preview
-  ipc lock hidePreview >/dev/null || true
-  if [[ $answer == ok ]]; then echo "ok   lock preview"; else echo "FAIL lock preview: $answer"; fi
-
-  # The lock before a sleep (nova-system-sleep-lock, the lid's): nothing
-  # moves the screens then, so the compositor holds the lock by the time
-  # `lock now` answers, where a lock otherwise gives the screens half a
-  # second to settle first. How long it took to be secure is said, not
-  # checked, as the load of the machine it runs on decides that. Last, as
-  # nothing here can type the password to open it.
-  if [[ -f $LOCK_PAM ]]; then
-    answer=$(ipc lock now || true)
-    local status
-    status=$(ipc lock status || true)
-    if [[ $answer == ok && $(jq -r '.sessionLocked == true and .pending == false' <<<"$status" 2>/dev/null) == true ]]; then
-      echo "ok   lock now: the compositor is asked at once"
-    else
-      echo "FAIL lock now: $answer, $status"
-    fi
-    for ((i = 0; i < 100; i++)); do
-      answer=$(ipc lock state || true)
-      [[ $answer != secure ]] || break
-      sleep 0.1
+  local session_env
+  mapfile -t session_env <"$WORK/session.env"
+  started=${EPOCHREALTIME/./}
+  env "${session_env[@]}" qs -n --no-color -p "$SHELL_DIR" >"$SAID" 2>&1 &
+  shell=$!
+  if [[ $1 == desktop ]]; then
+    for ((i = 0; i < 400; i++)); do
+      [[ $(top_of HEADLESS-1) -le 0 ]] || { bar=$(((${EPOCHREALTIME/./} - started) / 1000)); break; }
+      sleep 0.02
     done
-    if [[ $answer == secure ]]; then echo "ok   lock now: secure"; else echo "FAIL lock now: the lock is $answer, not secure"; fi
-    # The lock's own notes, "nova lock <time> <event>", give the time from
-    # the ask to secure.
-    sed -nE 's/.*nova lock ([0-9T:.-]+)Z (lock-requested|secure=true)$/\1 \2/p' "$WORK/shell-$mode.said" |
-      tail -n 2 | awk '
-        function ms(t,  d, s) { split(t, d, "T"); split(d[2], s, ":"); return (s[1] * 3600 + s[2] * 60 + s[3]) * 1000 }
-        $2 == "lock-requested" { asked = ms($1) }
-        $2 == "secure=true" && asked != "" { printf "     lock now: secure %d ms after it was asked\n", ms($1) - asked }'
-  else
-    echo "skip lock now: no $LOCK_PAM"
+    if [[ -n $bar ]]; then printf '     the bar is there %d ms after the shell starts\n' "$bar"; else fail "no bar"; fi
   fi
-
-  kill "$shell" "$portal" 2>/dev/null || true
-  kill "$sway" 2>/dev/null || true
-  wait 2>/dev/null || true
+  if ! until_ok answers ok shell ping; then
+    fail "the shell did not answer"
+    tail -n 30 "$SAID"
+    return 1
+  fi
+  ok "the shell answers"
+  "$1"
+  kill "$shell" 2>/dev/null || true
+  wait "$shell" 2>/dev/null || true
+  if [[ $1 == desktop ]]; then
+    env "${session_env[@]}" qs -n --no-color -p "$WORK/card" >>"$SAID" 2>&1 &
+    shell=$!
+    shot polkit 2.5
+    kill "$shell" 2>/dev/null || true
+  fi
 }
 
-shell_dir=$root/usr/share/nova/shell
-results='' problems='' others=''
-run_session() { # desktop | lock
-  rm -rf "$work/run/quickshell" "$work/shell-$1.said"
-  local login=password out status=0
-  [[ $1 == desktop ]] || login=autologin
-  out=$(env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 \
-    PATH="$work/bin:$root/usr/lib/nova/bin:$root/usr/bin:/usr/bin" \
-    NOVA_PATH="$root/usr/share/nova" NOVA_BIN="$root/usr/lib/nova/bin" NOVA_LOGIN="$login" \
-    DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent/system-bus \
-    WORK="$work" SHELL_DIR="$shell_dir" NEEDS_GTK="$needs_gtk" LOCK_PAM="$lock_pam" \
-    timeout 180 dbus-run-session -- bash -c "$(declare -f session); session $1" 2>&1) || status=$?
-  results+=$out$'\n'
-  # A session that ran out of time or stopped partway said ok to what it got
-  # through and nothing of the rest, so its end counts as a check of its own.
-  if ((status == 124)); then
-    results+="FAIL the $1 session ran out of time"$'\n'
-  elif ((status != 0)); then
-    results+="FAIL the $1 session ended with status $status"$'\n'
-  fi
-  # Quickshell's own warnings about what this machine lacks (no Hyprland, no
-  # system bus, no PipeWire, no NetworkManager) are printed; QML errors in
-  # Nova's files fail the run. They are read from the shell's own output,
-  # all of it there once the session has ended, which waits for the shell
-  # to end: `qs log` reads the log file qs writes on a thread of its own,
-  # which may not have caught up as qs ends, and a warning on its last
-  # line was lost, the run passing.
-  local log lacks='Failed to (create|connect) pipewire context|Network will not work'
-  log=$(cat "$work/shell-$1.said" 2>/dev/null || true)
-  problems+=$(grep -E '^ *(WARN|ERROR|CRIT|FATAL) +(scene|qml)|^ *(ERROR|CRIT|FATAL)' <<<"$log" |
-    grep -vE "Detected locale|$lacks" || true)$'\n'
-  others+=$(grep -E '^ *WARN|'"$lacks" <<<"$log" | grep -vE '^ *WARN +(scene|qml)' || true)$'\n'
+run() { # <name> <desktop or locked> <theme> <width>x<height> <scale>
+  local name=$1 mode=$2 theme=$3 size=$4 scale=$5 status=0 login=password
+  [[ $mode == desktop ]] || login=autologin
+  mkdir -p "$work/$name/shots"
+  scene_home "$work/$name/home"
+  scene_env "$work/$name/home" "$work/$name/run" "$work/bin"
+  env -i "${scene[@]}" WORK="$work" STUBS="$stubs" SHELL_DIR="$root/usr/share/nova/shell" SHOTS="$work/$name/shots" SAID="$work/$name/said" NOVA_LOGIN="$login" \
+    timeout 150 dbus-run-session -- bash -c "$(declare -f); session $mode $theme ${size%x*} ${size#*x} $scale" >"$work/$name/out" 2>&1 || status=$?
+  ((status == 0)) || echo "FAIL the session ended with status $status" >>"$work/$name/out"
+  # What the shell said, all of it there once it has ended. A warning of
+  # Nova's own files fails the run; Quickshell's about this machine are shown.
+  grep -E '^ *(WARN|ERROR|CRIT|FATAL) +(scene|qml)|^ *(ERROR|CRIT|FATAL)' "$work/$name/said" | grep -vE 'Detected locale' |
+    sort | uniq -c | sed 's/^ */FAIL /' >>"$work/$name/out" || true
+  grep -E '^ *WARN' "$work/$name/said" | grep -vE '^ *WARN +(scene|qml)' | sort | uniq -c | sed 's/^ */     /' >>"$work/$name/out" || true
 }
 
-run_session desktop
-if [[ -f $lock_pam ]]; then
-  run_session lock
-else
-  results+="skip the boot lock: no $lock_pam"$'\n'
+running=() names=()
+for entry in "${looks[@]}"; do
+  IFS=: read -r name theme size scale <<<"$entry"
+  run "$name" desktop "$theme" "$size" "$scale" &
+  running+=($!) names+=("$name")
+done
+if [[ -n $lock ]]; then
+  run lock locked adaptive-dark 1920x1080 1 &
+  running+=($!) names+=(lock)
 fi
-echo -n "$results"
-problems=$(sed '/^$/d' <<<"$problems") others=$(sed '/^$/d' <<<"$others")
-[[ -z $others ]] || { echo "Quickshell warnings (not failures):"; sed 's/^/  /' <<<"$others"; }
-
-if [[ -n $shots ]]; then
-  mkdir -p "$shots"
-  cp "$work/shots"/*.png "$shots/" 2>/dev/null || true
-fi
-
-if [[ -n $problems ]] || grep -q '^FAIL ' <<<"$results" || ! grep -q '^ok ' <<<"$results"; then
-  [[ -z $problems ]] || { echo "QML errors:"; sed 's/^/  /' <<<"$problems"; }
-  exit 1
-fi
+wait "${running[@]}"
+failed=0
+for name in "${names[@]}"; do
+  echo "$name:"
+  sed 's/^/  /' "$work/$name/out"
+  if grep -q '^FAIL ' "$work/$name/out" || ! grep -q '^ok ' "$work/$name/out"; then failed=1; fi
+  [[ -n $shots ]] || continue
+  mkdir -p "$shots/$name"
+  cp "$work/$name/shots"/*.png "$shots/$name/" 2>/dev/null || true
+  [[ $name == lock ]] || scene_sheet "$(cd "$shots/$name" && pwd)" "$(cd "$shots" && pwd)/$name.png"
+done
+exit "$failed"

@@ -1,270 +1,219 @@
 #!/bin/bash
-# qml-smoke: open each of the shell's windows offscreen and fail on any QML
-# warning or error, which qmllint cannot see: a property that shadows one of
-# Item's, a singleton that resolves to the wrong type, a binding to undefined.
+# qml-smoke: open each of Nova's windows, go through its pages, and fail on
+# any QML warning or error, which qmllint cannot see: a property that shadows
+# one of Item's, a singleton of the wrong type, a binding to undefined.
 #
-#   tools/qml-smoke --root <dir> [--shots <dir>] [--theme <name>]
+#   tools/qml-smoke --root <dir> [--shots <dir>] [--look <look>]... [<window>...]
 #
-# --root is a `make install DESTDIR=<dir>` tree, so the windows run the
-# installed commands (nova-settings state, the plugins' own helpers). Each
-# window runs under Qt's offscreen platform in a home, a runtime folder and
-# an output folder of its own, new for it and gone as it ends (its home a
-# copy of the scratch's, made below), with no system bus and the modem
-# helper stubbed: no compositor, no radios, nothing of the real session
-# touched, and nothing one window wrote, or a process it left running wrote
-# late, read by the next. --shots saves a PNG of every page.
+# --root is a `make install DESTDIR=<dir>` tree. A look is <name>:<theme>:<scale>
+# (by default dark:adaptive-dark:1 and light:catppuccin-latte:1.5), and every
+# window is opened in each, side by side, on Qt's offscreen platform and the
+# made-up computer of tests/qml/lib/scene.sh, in a home of its own. --shots
+# keeps a picture of every page, as <look>/<window>-<page>.png, and one of
+# them all, <look>.png. Naming windows (settings, store) opens those alone.
 
 set -euo pipefail
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
-root='' shots='' theme=white
+root='' shots='' looks=() only=()
 while (($# > 0)); do
   case $1 in
     --root) root=${2:?}; shift 2 ;;
     --shots) shots=${2:?}; shift 2 ;;
-    --theme) theme=${2:?}; shift 2 ;;
+    --look) looks+=("${2:?}"); shift 2 ;;
     -h | --help) usage; exit 0 ;;
-    *) usage >&2; exit 2 ;;
+    -*) usage >&2; exit 2 ;;
+    *) only+=("$1"); shift ;;
   esac
 done
 [[ -n $root && -d $root/usr/share/nova/shell ]] || { usage >&2; exit 2; }
-# The qs first on the caller's PATH, run by its path: the tests run with a
-# PATH of their own, and a Quickshell build is tested by putting it first.
-qs=$(command -v qs) || { echo "qml-smoke: needs quickshell (qs)" >&2; exit 1; }
+((${#looks[@]})) || looks=(dark:adaptive-dark:1 light:catppuccin-latte:1.5)
 root=$(cd "$root" && pwd)
-palette=$repo/theme/palettes/$theme
-[[ -f $palette/colors.toml ]] || { echo "qml-smoke: no theme '$theme'" >&2; exit 2; }
-background=$(sed -n -E 's/^background *= *"(#[0-9a-fA-F]{6})".*/\1/p' "$palette/colors.toml")
+# shellcheck source=tests/qml/lib/scene.sh
+source "$repo/tests/qml/lib/scene.sh"
 
-# plugin[/Type]: the pages to open (one shot each), "-" for a window without
-# pages. The window is the plugin's Panel, or the Type named. A page named
-# search-<word> is Settings' search for that word, typed over the page before.
+# <name> <plugin> <type> <part>/<parts> [<last page>]: a window's pages are
+# those it says it has (its `pages`), in parts that run side by side. A page
+# search-<word> is the search for that word.
 windows=(
-  "settings:wifi bluetooth mobile-data notifications sound displays keyboard shortcuts battery performance screentime appearance bar lock privacy apps language date-time updates about search-power"
-  "settings/Welcome:welcome wifi look nightlight apps keys"
-  "calendar:week day month"
-  "store:discover create installed"
+  "settings settings Panel 1/4"
+  "settings settings Panel 2/4"
+  "settings settings Panel 3/4"
+  "settings settings Panel 4/4 search-power"
+  "welcome settings Welcome 1/1"
+  "calendar calendar Panel 1/1"
+  "store store Panel 1/1"
+  "calculator calculator Panel 1/1"
 )
 
 work=$(mktemp -d)
 trap 'chmod -R u+rwx "$work" 2>/dev/null; rm -rf "$work"' EXIT
-# The home each window starts from, a copy of it each.
-mkdir -p "$work/home" "$work/shell" "$work/stub"
-# No compositor here: hyprctl answers as it does with no Hyprland running,
-# whether or not this machine has one installed.
-printf '#!/bin/sh\necho "HYPRLAND_INSTANCE_SIGNATURE not set! (is hyprland running?)" >&2\nexit 1\n' >"$work/stub/hyprctl"
-# The real one asks the modem, and the first start it decides on can switch
-# the radio off; this one is a modem on a network, so its page shows the most.
-cat >"$work/stub/nova-mobile-data" <<'EOF'
-#!/bin/sh
-[ "$1" = info ] || exit 0
-printf '%s\n' hw=yes state=connected managed=yes profile=smoke operator=Smoke tech=5G signal=70 \
-  iface=wwan0 ip=10.0.0.2 used_bytes=123456789 next_reset=2026-11-01
-EOF
-# Keyboard & Mouse with two layouts and a touchpad, as Hyprland would have
-# them, rather than with none to show.
-cat >"$work/stub/nova-input" <<'EOF'
-#!/bin/sh
-[ "$1" = --json ] || exit 0
-echo '{"layouts":["us","de:nodeadkeys"],"switch":"alts","repeat":{"delay":250,"rate":40},"speed":0,"naturalScroll":{"mouse":false,"touchpad":true},"tapToClick":true,"touchpad":true}'
-EOF
-# The App Center with the catalog its window test has, rather than this
-# computer's apps, and Flathub not asked for its own.
-for helper in catalog installed refresh run shots size; do
-  install -m 755 "$repo/tests/qml/stubs/apps" "$work/stub/nova-apps-$helper"
-done
-# Privacy with three sandboxed apps and their answers, as the permission
-# store would have them, rather than a store that is not there.
-install -m 755 "$repo/tests/qml/stubs/nova-privacy" "$work/stub/nova-privacy"
-cat >"$work/home/privacy-list" <<'EOF'
-{"store":true,"apps":[
- {"id":"com.discordapp.Discord","flatpak":true,"direct":["camera","microphone"],"permissions":{"notifications":"yes","background":"yes"}},
- {"id":"org.gnome.Maps","flatpak":true,"direct":[],"permissions":{"location":"yes"}},
- {"id":"org.gnome.Snapshot","flatpak":true,"direct":[],"permissions":{"camera":"yes","microphone":"no"}}
- ],"location":{"service":false,"weather":"","nightlight":"Rome"}}
-EOF
-# The calendar's sync, as with no network: no server is asked.
-install -m 755 "$repo/tests/qml/stubs/nova-calendar-sync" "$work/stub/nova-calendar-sync"
-# Keyboard Shortcuts with the shortcuts its page test has, changed, off and
-# refused ones among them, rather than with no Hyprland config to read.
-install -m 755 "$repo/tests/qml/stubs/nova-shortcuts" "$work/stub/nova-shortcuts"
-# Date & Time and Language & Region as on a computer set up for Rome, apps in
-# American English with the UK's formats, rather than this one's, read over
-# a system bus the run has not got.
-install -m 755 "$repo/tests/qml/stubs/nova-time" "$work/stub/nova-time"
-install -m 755 "$repo/tests/qml/stubs/nova-locale" "$work/stub/nova-locale"
-chmod +x "$work/stub/hyprctl" "$work/stub/nova-mobile-data" "$work/stub/nova-input"
-# Screen Time on, with a day recorded, so its page draws the chart and the
-# apps rather than only its switch.
-mkdir -p "$work/home/.config/nova" "$work/home/.local/state/nova-screentime/days"
-jq '.bar.layout.right += [{ id: "nova.screentime" }]' "$root/usr/share/nova/default/shell.json" \
-  >"$work/home/.config/nova/shell.json"
-printf 'foot\t9\t1500\nfoot\t10\t2400\ngoogle-chrome\t10\t900\norg.gnome.Nautilus\t11\t300\n' \
-  >"$work/home/.local/state/nova-screentime/days/$(date +%F).tsv"
-# A calendar with this week in it: events side by side, one every week, a
-# day off, and tasks for a day, for no day and from days gone by.
-mkdir -p "$work/home/.local/share/nova/calendar"
-day() { date -d "$1 day" +%Y%m%d; }
-{
-  printf 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Nova//Smoke//EN\r\n'
-  ev() { printf 'BEGIN:VEVENT\r\nUID:%s@smoke\r\nDTSTAMP:20261001T000000Z\r\n%s\r\nEND:VEVENT\r\n' "$1" "$2"; }
-  ev standup "DTSTART:$(day 0)T091500"$'\r\n'"DTEND:$(day 0)T100000"$'\r\n'"RRULE:FREQ=WEEKLY"$'\r\n'"SUMMARY:Standup"
-  ev lunch "DTSTART:$(day 0)T123000"$'\r\n'"DTEND:$(day 0)T133000"$'\r\n'"SUMMARY:Lunch with Sam"$'\r\n'"LOCATION:Corner café"
-  ev call "DTSTART:$(day 0)T120000"$'\r\n'"DTEND:$(day 0)T130000"$'\r\n'"SUMMARY:Call the bank"
-  ev dentist "DTSTART:$(day 1)T150000"$'\r\n'"DTEND:$(day 1)T163000"$'\r\n'"SUMMARY:Dentist"
-  ev gym "DTSTART:$(day 2)T180000"$'\r\n'"DTEND:$(day 2)T200000"$'\r\n'"SUMMARY:Gym"
-  ev off "DTSTART;VALUE=DATE:$(day -1)"$'\r\n'"DTEND;VALUE=DATE:$(day 1)"$'\r\n'"SUMMARY:Day off"
-  printf 'BEGIN:VTODO\r\nUID:rent@smoke\r\nSUMMARY:Pay rent\r\nDUE;VALUE=DATE:%s\r\nEND:VTODO\r\n' "$(day 0)"
-  printf 'BEGIN:VTODO\r\nUID:milk@smoke\r\nSUMMARY:Buy milk\r\nEND:VTODO\r\n'
-  printf 'BEGIN:VTODO\r\nUID:passport@smoke\r\nSUMMARY:Renew the passport\r\nDUE;VALUE=DATE:%s\r\nEND:VTODO\r\n' "$(day -3)"
-  printf 'END:VCALENDAR\r\n'
-} >"$work/home/.local/share/nova/calendar/calendar.ics"
-# Beside it, an account's calendar and a subscription, each in its colour,
-# and a hidden one: the calendar list on the left.
-cat >"$work/home/.config/nova/calendars.json" <<'EOF'
-{"version": 1,
- "accounts": [{"id": "a1", "type": "caldav", "name": "Work", "user": "sam", "url": "http://127.0.0.1:5232/"}],
- "calendars": [
-  {"id": "local", "kind": "local", "name": "Calendar", "color": "accent", "shown": true, "file": "calendar.ics"},
-  {"id": "c0ffee01", "account": "a1", "kind": "caldav", "name": "Team", "color": "green", "shown": true, "events": true, "tasks": true, "file": "c0ffee01.ics"},
-  {"id": "c0ffee02", "account": "a1", "kind": "caldav", "name": "On call", "color": "orange", "shown": false, "file": "c0ffee02.ics"},
-  {"id": "c0ffee03", "kind": "subscription", "name": "Holidays", "color": "red", "shown": true, "readOnly": true, "tasks": false, "host": "example.org", "file": "c0ffee03.ics"}]}
-EOF
-{
-  printf 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Nova//Smoke//EN\r\n'
-  ev review "DTSTART:$(day 1)T100000"$'\r\n'"DTEND:$(day 1)T113000"$'\r\n'"SUMMARY:Design review"
-  printf 'END:VCALENDAR\r\n'
-} >"$work/home/.local/share/nova/calendar/c0ffee01.ics"
-{
-  printf 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Nova//Smoke//EN\r\n'
-  ev holiday "DTSTART;VALUE=DATE:$(day 2)"$'\r\n'"DTEND;VALUE=DATE:$(day 3)"$'\r\n'"SUMMARY:Holiday"
-  printf 'END:VCALENDAR\r\n'
-} >"$work/home/.local/share/nova/calendar/c0ffee03.ics"
-# Every plugin, as in the shell: a window may use another plugin's files
-# (the menu uses the calculator's, the emoji picker the clipboard's).
-for dir in Commons Ui plugins; do ln -s "$root/usr/share/nova/shell/$dir" "$work/shell/$dir"; done
+mkdir -p "$work/shell" "$work/said"
+scene_bin "$work/bin"
+# Every plugin, as in the shell: a window may use another's files.
+for dir in Commons Ui services plugins; do ln -s "$root/usr/share/nova/shell/$dir" "$work/shell/$dir"; done
 
-# A shell that loads one window, opens it, and grabs each page after it has
-# had time to load its state, then opens it once more with no page asked for.
-# A window that never appears, or that opens again where it was left, is a
-# warning, which fails the run like any other, and ends it there.
-harness() { # plugin type
+# A shell that loads one window, opens it at each page and takes its picture
+# once the page has had time to load, then opens it again with no page named:
+# it must start over at its first.
+harness() { # <plugin> <type>
   cat <<EOF
 import QtQuick
 import Quickshell
+import qs.Commons
 import "plugins/$1"
 
 ShellRoot {
   id: harness
-  property var pages: Quickshell.env("SMOKE_PAGES").split(" ")
+  readonly property var part: Quickshell.env("SMOKE_PART").split("/").map(Number)
+  property var pages: []
   property int index: 0
   property bool backed: false
 
   $2 { id: window }
 
-  function floating(item) {
-    for (var i = 0; i < item.data.length; i++)
-      if (item.data[i] && item.data[i].contentItem !== undefined) return item.data[i]
+  function names() {
+    var all = (window.pages || []).map(p => typeof p === "string" ? p : p.id)
+    var each = Math.ceil(all.length / part[1])
+    var mine = all.slice(each * (part[0] - 1), each * part[0])
+    return mine.concat(Quickshell.env("SMOKE_LAST").split(" ").filter(Boolean))
+  }
+
+  function floating() {
+    for (var i = 0; i < window.data.length; i++)
+      if (window.data[i] && window.data[i].contentItem !== undefined) return window.data[i]
     return null
+  }
+
+  function done(why) {
+    if (why) console.warn("qml-smoke: " + why)
+    else console.info("qml-smoke: every page taken")
+    Qt.quit()
   }
 
   Timer {
     id: shot
-    interval: 1500
+    interval: 1400
     onTriggered: {
-      var floating = harness.floating(window)
-      if (!floating || !floating.visible) {
-        console.warn("qml-smoke: the window did not open")
-        Qt.quit()
-        return
-      }
-      var target = floating.contentItem.children[0]
+      var surface = harness.floating()
+      if (!surface || !surface.visible) return harness.done("the window did not open")
+      var target = surface.contentItem.children[0]
       if (!harness.backed) {
-        Qt.createQmlObject('import QtQuick; Rectangle { anchors.fill: parent; z: -1; color: "' + Quickshell.env("SMOKE_BG") + '" }', target)
+        Qt.createQmlObject('import QtQuick; import qs.Commons; Rectangle { anchors.fill: parent; z: -1; color: Color.background }', target)
         harness.backed = true
       }
+      var ratio = surface.devicePixelRatio || 1
       target.grabToImage(function (result) {
-        result.saveToFile(Quickshell.env("SMOKE_OUT") + "/" + harness.pages[harness.index] + ".png")
+        result.saveToFile(Quickshell.env("SMOKE_OUT") + "-" + (harness.pages[harness.index] || "window") + ".png")
         harness.index++
         if (harness.index < harness.pages.length) {
           var next = harness.pages[harness.index]
           if (next.indexOf("search-") === 0) window.query = next.slice(7)
           else window.page = next
           shot.restart()
-        } else {
-          // Opened again with no page asked for, it starts over at the first
-          // it offers rather than staying on the last: Wi-Fi, or on a
-          // computer with no radios, as in CI, Notifications.
-          window.open("")
-          if (window.page !== window.pages[0].id)
-            console.warn("qml-smoke: opened again, the window shows " + window.page + ", not " + window.pages[0].id)
-          Qt.quit()
+          return
         }
-      })
+        if (!harness.pages.length) return harness.done()
+        window.open("")
+        var first = typeof window.pages[0] === "string" ? window.pages[0] : window.pages[0].id
+        harness.done(window.page === first ? "" : "opened again, the window shows " + window.page + ", not " + first)
+      }, Qt.size(Math.round(target.width * ratio), Math.round(target.height * ratio)))
     }
   }
 
+  // Opened with no page first, as some pages come only once their state has.
   Component.onCompleted: {
-    window.open(JSON.stringify({ page: pages[0] }))
-    shot.start()
+    window.open("{}")
+    settle.start()
+  }
+  Timer {
+    id: settle
+    interval: 2500
+    onTriggered: {
+      harness.pages = harness.names()
+      if (harness.pages.length) window.page = harness.pages[0]
+      shot.start()
+    }
   }
 }
 EOF
 }
 
-failed=0 runs=0
-for entry in "${windows[@]}"; do
-  window=${entry%%:*} pages=${entry#*:}
-  plugin=${window%%/*} type=Panel name=${window%%/*}
-  if [[ $window == */* ]]; then
-    type=${window#*/} name=${type,,}
-  fi
-  [[ $pages == - ]] && pages=$name
-  harness "$plugin" "$type" >"$work/shell/$name.qml"
-  # The window's home, runtime folder and pictures, at paths no window
-  # before it had.
-  runs=$((runs + 1))
-  home=$work/home.$runs run=$work/run.$runs out=$work/out.$runs
-  cp -a "$work/home" "$home"
+# One window in one look: a file in $work/said for what came of it.
+open_window() { # <look> <scale> <number> <window...>
+  local look=$1 scale=$2 number=$3 name=$4 plugin=$5 type=$6 part=$7 last=${8:-}
+  local home=$work/$look/home.$number run=$work/$look/run.$number said=$work/$look/said.$number status=0 problems
+  cp -a "$work/$look/home" "$home"
   mkdir -m 700 "$run"
-  mkdir "$out"
-  status=0
-  # A system bus that is not there: Bluetooth, Wi-Fi and the battery come
-  # from it, and the pages would scan with the real radios.
-  env -i HOME="$home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 \
-    DBUS_SYSTEM_BUS_ADDRESS="unix:path=$run/no-system-bus" \
-    PATH="$work/stub:$root/usr/lib/nova/bin:$root/usr/bin:/usr/bin" \
-    NOVA_PATH="$root/usr/share/nova" NOVA_BIN="$root/usr/lib/nova/bin" NOVA_THEME_DIR="$palette" \
-    NOVA_POWER_SOURCE="$run/no-power-source" QT_QPA_PLATFORM=offscreen SMOKE_PAGES="$pages" SMOKE_OUT="$out" SMOKE_BG="$background" \
-    timeout 90 "$qs" --no-color -p "$work/shell/$name.qml" >"$work/$name.said" 2>&1 || status=$?
-  # What the window said is read from qs's own output, all of it there once
-  # qs has ended, in a file of the window's own. `qs log` reads the log
-  # file qs writes on a thread of its own, which may not have caught up as
-  # qs ends: a warning on its last line was lost, and the window passed.
-  # The locale and window-mask lines are the offscreen platform's, the
-  # PipeWire one the scratch session's, which has no sound server, the
-  # Bluetooth, network and UPower ones (Settings' power modes are the
-  # battery's) its missing system bus, and the tray's (Settings lists the
-  # tray's icons) its missing session bus: not ours. Nor is "Quickshell was
-  # built against Qt …": the repository's Qt had a patch release since.
-  problems=$(grep -E '^ *(WARN|ERROR|CRIT|FATAL)' "$work/$name.said" |
-    grep -vE 'Detected locale|window masks|pipewire context|quickshell\.(bluetooth|network\.networkmanager|service\.upower|service\.sni\.(watcher|host)): Could not connect to DBus|quickshell\.network: Network will not work|Quickshell was built against Qt' || true)
-  shot_count=$(find "$out" -name '*.png' | wc -l)
-  if ((status != 0)) || [[ -n $problems ]] || ((shot_count != $(wc -w <<<"$pages"))); then
-    echo "FAIL $name (exit $status, $shot_count of $(wc -w <<<"$pages") pages)"
-    [[ -z $problems ]] || while IFS= read -r line; do echo "  $line"; done <<<"$problems"
-    failed=1
+  ln -s "$work/$look/run/hypr" "$run/hypr"
+  harness "$plugin" "$type" >"$work/shell/$look-$number.qml"
+  env HOME="$home" XDG_RUNTIME_DIR="$run" PIPEWIRE_RUNTIME_DIR="$work/$look/run" QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR="$scale" \
+    SMOKE_PART="$part" SMOKE_LAST="$last" SMOKE_OUT="$work/$look/shots/$name" \
+    timeout 90 qs --no-color -p "$work/shell/$look-$number.qml" >"$said" 2>&1 || status=$?
+  # The offscreen platform's own lines, and the repository's Qt a patch
+  # release ahead of its Quickshell's.
+  problems=$(grep -E '^ *(WARN|ERROR|CRIT|FATAL)' "$said" | grep -vE "$lacks" || true)
+  if ((status != 0)) || [[ -n $problems ]] || ! grep -q 'qml-smoke: every page taken' "$said"; then
+    printf 'FAIL %s %s %s (exit %s)\n%s\n' "$look" "$name" "$part" "$status" "${problems:+$(sed 's/^ */  /' <<<"$problems")}"
   else
-    echo "ok   $name ($shot_count pages)"
-  fi
-  if [[ -n $shots ]]; then
-    mkdir -p "$shots/$name"
-    cp "$out"/*.png "$shots/$name/" 2>/dev/null || true
-  fi
-  # A folder the window took its permissions from goes too.
+    echo "ok   $look $name $part"
+  fi >"$work/said/$look.$number"
   chmod -R u+rwx "$run" "$home" 2>/dev/null || true
-  rm -rf "${run:?}" "${home:?}" "${out:?}"
+  rm -rf "${run:?}" "${home:?}"
+}
+
+# A look: the computer, the theme, and its windows, as many at once as there
+# are processors.
+look() { # <look> <theme> <scale> <work>
+  set -euo pipefail
+  work=$4
+  trap 'kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true' EXIT
+  scene_start HEADLESS-1 1920 1200 "$3"
+  scene_theme "$2"
+  local number=0 entry running=()
+  for entry in "${windows[@]}"; do
+    number=$((number + 1))
+    # shellcheck disable=SC2086 # a word each
+    open_window "$1" "$3" "$number" $entry &
+    running+=($!)
+    while (($(jobs -rp | grep -cxF -f <(printf '%s\n' "${running[@]}")) >= SMOKE_JOBS)); do wait -n || true; done
+  done
+  wait "${running[@]}"
+}
+
+lacks='Detected locale|window masks|Quickshell was built against Qt|quickshell\.(bluetooth|network|service)'
+if ((${#only[@]})); then
+  for i in "${!windows[@]}"; do [[ " ${only[*]} " == *" ${windows[i]%% *} "* ]] || unset "windows[i]"; done
+fi
+running=()
+for entry in "${looks[@]}"; do
+  IFS=: read -r name theme scale <<<"$entry"
+  mkdir -p "$work/$name/shots"
+  scene_home "$work/$name/home"
+  scene_env "$work/$name/home" "$work/$name/run" "$work/bin"
+  env -i "${scene[@]}" STUBS="$stubs" SMOKE_JOBS="$(((($(nproc) * 3 / 2) + ${#looks[@]} - 1) / ${#looks[@]}))" \
+    dbus-run-session -- bash -c "$(declare -p windows lacks); $(declare -f look open_window harness scene_start scene_theme scene_wait); look $name $theme $scale $work" \
+    >"$work/$name/log" 2>&1 &
+  running+=("$!:$name")
 done
+failed=0
+for entry in "${running[@]}"; do
+  wait "${entry%%:*}" || { failed=1; echo "FAIL the look ${entry#*:}"; tail -n 20 "$work/${entry#*:}/log"; }
+done
+cat "$work"/said/* 2>/dev/null || true
+! grep -qs '^FAIL' "$work"/said/* || failed=1
+expected=$((${#windows[@]} * ${#looks[@]}))
+(($(find "$work/said" -type f | wc -l) == expected)) || { echo "FAIL not every window was opened"; failed=1; }
+if [[ -n $shots ]]; then
+  for entry in "${looks[@]}"; do
+    name=${entry%%:*}
+    mkdir -p "$shots/$name"
+    shots_dir=$(cd "$shots" && pwd)
+    cp "$work/$name/shots"/*.png "$shots_dir/$name/" 2>/dev/null || true
+    scene_sheet "$shots_dir/$name" "$shots_dir/$name.png" &
+  done
+  wait
+fi
 exit "$failed"
