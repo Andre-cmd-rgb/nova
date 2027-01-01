@@ -127,14 +127,14 @@ ShellRoot {
     { name: "shortcuts-clash", page: "shortcuts", ready: view => view.loaded, show: view => view.give("terminal", "SUPER + K") },
     { name: "shortcuts-recording", page: "shortcuts", ready: view => view.loaded, show: view => { view.record("search-shortcuts"); view.heldCaps = ["Super", "Shift", "Ctrl", "Alt"] } },
     { name: "shortcuts-none", page: "shortcuts", ready: view => view.loaded, show: view => { field(view, "Search shortcuts").text = "zzz" } },
-    { name: "printers", page: "printers", ready: view => view.loaded, show: view => view.select("Office"), then: view => view.shown.name === "Office" },
+    { name: "printers", page: "printers", ready: view => view.loaded, show: view => view.select("Office"), then: view => view.shown.name === "Office", long: ["Low on ink or toner  ·  Printing “report.pdf”"] },
     { name: "printers-names", page: "printers", ready: view => view.loaded, show: view => {
       view.listing = { default: longName.replace(/ /g, "_"), admin: { allowed: false, groups: ["sys", "root", "wheel"] }, printers: [
         printer(longName.replace(/ /g, "_"), { info: "<b>bold</b>", model: "<img src=x> " + longName, location: longName, state: 5, reasons: ["media-jam-error"] }),
         printer("Zweitdrucker", { state: 4, reasons: ["toner-low-warning"], jobs: [{ id: 1, name: longName, state: 5, reasons: [] }] })] }
       view.select(longName.replace(/ /g, "_"))
       view.detail = { name: view.chosen, markers: [{ name: longName, level: 0, color: "#00FFFF" }], jobs: [{ id: 2, name: longName, state: 3, reasons: [], user: "somebody" }] }
-    }, long: [longName, longName.replace(/ /g, "_"), longName.replace(/ /g, "_").toUpperCase(), "<img src=x> " + longName, "Printing “" + longName + "”  ·  Low on ink or toner"] },
+    }, long: [longName, longName.replace(/ /g, "_"), longName.replace(/ /g, "_").toUpperCase(), "<img src=x> " + longName, "Low on ink or toner  ·  Printing “" + longName + "”"] },
     { name: "printers-off", page: "printers", ready: view => view.loaded, show: view => { view.listing = { service: "off", printers: [] } } },
     { name: "printers-absent", page: "printers", ready: view => view.loaded, show: view => { view.listing = { service: "absent", printers: [] } } },
     { name: "printers-none", page: "printers", ready: view => view.loaded, show: view => { view.listing = { printers: [], admin: { allowed: true } } } },

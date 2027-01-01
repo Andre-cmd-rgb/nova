@@ -35,7 +35,8 @@ function status(printer) {
   if (printer.state === 4) {
     const job = (printer.jobs || []).find(one => one.state === 5)
     const text = job && job.name ? "Printing “" + job.name + "”" : "Printing"
-    return { text: low ? text + "  ·  " + low : text, tone: "busy" }
+    // What is low first: a document's name can take the whole line.
+    return { text: low ? low + "  ·  " + text : text, tone: "busy" }
   }
   return low ? { text: low, tone: "warning" } : { text: "Ready", tone: "ready" }
 }

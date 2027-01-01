@@ -127,7 +127,7 @@ ShellRoot {
     () => {
       same(page.printers.map(p => p.name), ["Office", "Hall", "Old"], "the printers CUPS has")
       same(page.selectedName, "Hall", "the default one is chosen")
-      same(page.printers.map(p => Model.status(p).text), ["Printing “report.pdf”  ·  Low on ink or toner", "Ready", "Paused"], "each says what it is doing")
+      same(page.printers.map(p => Model.status(p).text), ["Low on ink or toner  ·  Printing “report.pdf”", "Ready", "Paused"], "each says what it is doing")
       check(find(page, item => item.text === "Default" && item.visible) !== null, "the default one is marked")
       same(page.names.filter(name => printerRow(name).lit), ["Hall"], "and lit")
       check(page.may && page.adminLine === "", "an administrator has every control and no line")
