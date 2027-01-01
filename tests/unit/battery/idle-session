@@ -28,7 +28,7 @@ done
 export WAYLAND_DISPLAY
 
 shell=$root/usr/share/nova/shell
-env HOME="$work/home" PATH="$work/bin:$root/usr/lib/nova/bin:/usr/bin" NOVA_PATH="$root/usr/share/nova" NOVA_LIB="$root/usr/lib/nova" \
+env HOME="$work/home" NOVA_LOGIN=password PATH="$work/bin:$root/usr/lib/nova/bin:/usr/bin" NOVA_PATH="$root/usr/share/nova" NOVA_LIB="$root/usr/lib/nova" \
   DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/no-bus" NOVA_POWER_SUPPLY="$work/no-battery" \
   LIBGL_ALWAYS_SOFTWARE=1 QS_DISABLE_FILE_WATCHER=1 QS_DISABLE_CRASH_HANDLER=1 \
   qs -n --no-color -p "$shell" >"$work/shell.log" 2>&1 &

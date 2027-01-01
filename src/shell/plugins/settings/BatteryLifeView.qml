@@ -8,16 +8,18 @@ import "../../Commons/ClockFormat.js" as ClockFormat
 
 // Settings' Battery page: how long the charge lasts, where it went today and
 // in the last week, and what the computer does with it. The figures are
-// `nova-battery json`'s, read again as the charge moves.
+// `nova-battery json`'s, read again as the charge moves. Without a battery
+// only the power button is left.
 Column {
   id: root
 
   property var shell: null
-  // The state's battery section, and the window's run(argv, changes), which
-  // the charge limit, the lid and the power button go through.
+  // As the README has them. Without `run` only the record shows: the page
+  // round it then has the rest.
   property var info: ({})
   property var run: null
-  property string range: "today"
+  property var args: ({})
+  property string range: args.range === "week" ? "week" : "today"
   signal rangePicked(string range)
 
   property var record: ({})
@@ -130,6 +132,8 @@ Column {
   }
 
   Section {
+    visible: root.record.present === true
+
     Row {
       width: parent.width
 
@@ -433,7 +437,7 @@ Column {
 
   Section {
     title: "POWER MODE"
-    visible: PowerModes.names.length > 0 && !!root.modes.battery
+    visible: !!root.run && PowerModes.names.length > 0 && !!root.modes.battery
 
     ModeLine {
       source: "battery"
@@ -463,9 +467,8 @@ Column {
         options: [60, 70, 80, 90, 100].concat(root.limit.limit).filter((at, i, all) => at > 0 && all.indexOf(at) === i)
           .sort((a, b) => a - b).map(at => ({ value: String(at), label: at + "%" }))
         value: String(root.limit.limit)
-        onChanged: value => root.run(["nova-battery-limit", value], {
-          "battery.limit.limit": Number(value), "battery.limit.on": value !== "100", "battery.limit.start": null
-        })
+        onChanged: value => root.run(["nova-battery-limit", value],
+          { "limit.limit": Number(value), "limit.on": value !== "100", "limit.start": null })
       }
     }
     Toggle {
@@ -473,7 +476,7 @@ Column {
       width: parent.width
       label: "Stop charging below full"
       checked: root.limit.on === true
-      onClicked: root.run(["nova-battery-limit", checked ? "off" : "on"], { "battery.limit.on": !checked })
+      onClicked: root.run(["nova-battery-limit", checked ? "off" : "on"], { "limit.on": !checked })
     }
   }
 
@@ -491,24 +494,27 @@ Column {
     ButtonGroup {
       id: group
       value: choice.chosen
-      onChanged: value => root.run([choice.tool, value], { ["battery." + choice.key]: value })
+      onChanged: value => root.run([choice.tool, value], { [choice.key]: value })
     }
   }
 
+  property bool hibernates: false
+
+  Process {
+    running: true
+    command: ["nova-hibernation-available", "--supported"]
+    onExited: code => root.hibernates = code === 0
+  }
+
   Section {
-    title: "SLEEP"
-    visible: !!root.run && root.info.present === true
+    title: root.record.present ? "SLEEP AND POWER BUTTON" : "POWER BUTTON"
+    visible: !!root.run
 
     Line {
+      visible: root.record.present === true
       label: "Nearly empty"
       detail: "Warns at 10%"
-      Caption { text: root.info.hibernate ? "Hibernates at 3%" : "Sleeps at 3%" }
-    }
-    Choice {
-      label: "Asleep on battery, hibernate after"
-      tool: "nova-power-hibernate"
-      key: "hibernate"
-      options: [{ value: "1h", label: "1 Hour" }, { value: "2h", label: "2 Hours" }, { value: "4h", label: "4 Hours" }, { value: "never", label: "Never" }]
+      Caption { text: root.hibernates ? "Hibernates at 3%" : "Sleeps at 3%" }
     }
     Choice {
       label: "Closing the lid, plugged in"
@@ -535,7 +541,7 @@ Column {
 
   Section {
     title: "HEALTH"
-    visible: root.record.fullWh > 0
+    visible: !!root.run && root.record.fullWh > 0
 
     Line {
       visible: root.record.health > 0

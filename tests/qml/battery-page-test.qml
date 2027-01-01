@@ -1,5 +1,6 @@
 // stub: bin/nova-battery record
 // stub: bin/nova-power-profile record
+// stub: bin/nova-hibernation-available refusing
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -60,16 +61,25 @@ echo "$*" >>"$HOME/stub-calls"
     implicitHeight: 1500
     color: Commons.Color.background
 
-    // Settings at its narrowest, and wider once it shows the week.
-    Loader {
-      id: page
-      active: false
-      focus: true
-      width: 495
-      sourceComponent: BatteryLifeView {
-        width: page.width
-        info: ({ present: true, limit: { kind: "threshold", limit: 85, on: true, start: 75 }, lid: "sleep", powerButton: "menu", hibernate: "" })
-        run: (argv, changes) => test.asked = test.asked.concat([{ argv: argv, changes: changes }])
+    Rectangle {
+      id: paper
+      width: page.width + 56
+      height: 1120
+      color: Commons.Color.background
+
+      // Settings at its narrowest, and wider once it shows the week.
+      Loader {
+        id: page
+        active: false
+        focus: true
+        x: 28
+        y: 28
+        width: 495
+        sourceComponent: BatteryLifeView {
+          width: page.width
+          info: ({ present: true, limit: { kind: "threshold", limit: 85, on: true, start: 75 }, lid: "sleep", powerButton: "menu" })
+          run: (argv, changes) => test.asked = test.asked.concat([{ argv: argv, changes: changes }])
+        }
       }
     }
   }
@@ -86,7 +96,7 @@ echo "$*" >>"$HOME/stub-calls"
   function items() { return all(page.item, []) }
   function shows(words) { return items().some(item => item.text === words) }
   function find(test) { return items().find(test) }
-  function group(value) { return find(item => item.options !== undefined && item.options.some(option => option.value === value)) }
+  function group(value) { return find(item => item.options !== undefined && typeof item.changed === "function" && item.options.some(option => option.value === value)) }
 
   Timer {
     interval: 50
@@ -103,7 +113,7 @@ echo "$*" >>"$HOME/stub-calls"
 
   // TEMPORARY: pictures
   Process { running: true; command: ["mkdir", "-p", "/tmp/nova-shots"] }
-  function shot(name) { page.grabToImage(r => r.saveToFile("/tmp/nova-shots/" + name + ".png")) }
+  function shot(name) { paper.grabToImage(r => r.saveToFile("/tmp/nova-shots/" + name + ".png")) }
 
   function look() {
     shot("battery-today")
@@ -119,7 +129,7 @@ echo "$*" >>"$HOME/stub-calls"
 
     check(shows("firefox") && shows("41%") && shows("Nova") && shows("org.example.Gone"), "what used it")
     check(shows("74%") && shows("40.5 of 54.7 Wh") && shows("144"), "health and cycles")
-    check(shows("Sleeps at 3%"), "a computer that cannot hibernate sleeps")
+    check(shows("Hibernates at 3%"), "what it does nearly empty")
 
     const modes = group("performance")
     check(modes.value === "power-saver" && items().filter(item => item.options !== undefined && item.options.length === 3 && item.value === "performance").length === 1,
@@ -130,9 +140,9 @@ echo "$*" >>"$HOME/stub-calls"
     const limit = group("85")
     check(limit.options.map(option => option.value).join() === "60,70,80,85,90,100", "a limit KDE set stands among Nova's")
     limit.changed("80")
-    check(JSON.stringify(asked[0].argv) === '["nova-battery-limit","80"]' && asked[0].changes["battery.limit.limit"] === 80, "another limit")
+    check(JSON.stringify(asked[0].argv) === '["nova-battery-limit","80"]' && asked[0].changes["limit.limit"] === 80, "another limit")
     group("lock").changed("lock")
-    check(JSON.stringify(asked[1]) === '{"argv":["nova-power-lid","lock"],"changes":{"battery.lid":"lock"}}', "the lid")
+    check(JSON.stringify(asked[1]) === '{"argv":["nova-power-lid","lock"],"changes":{"lid":"lock"}}', "the lid")
 
     group("week").changed("week")
     const week = find(item => item.columns !== undefined && item.peak !== undefined)
