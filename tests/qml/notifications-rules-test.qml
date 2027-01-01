@@ -90,10 +90,11 @@ ShellRoot {
 
     const back = Notes.readBack(Notes.written([
       row("1", { answers: [{ says: "Yes", id: "yes" }], reply: "Reply", image: "image://qsimage/1" }), row("2", { progress: 3 }),
-      row("3", Object.assign({ answers: [{ says: "Reopen", argv: ["x"] }] }, ours)), row("4", { passing: true })], { 1: { at: 9 } }))
+      row("3", Object.assign({ answers: [{ says: "Reopen", argv: ["x"] }] }, ours)), row("4", { passing: true })], { 1: { at: 9 } }, "now"), "now")
     is("a restart brings back what was said, with no buttons, no offer and no transfer",
       [back.rows.map(row => [row.key, row.answers.length, row.reply, row.image]), back.ends], [[["1", 0, null, ""]], { 1: { at: 9 } }])
-    is("and nothing from a file cut short", Notes.readBack("{\"rows\":[").rows.length, 0)
+    is("and nothing from a file cut short", Notes.readBack("{\"rows\":[", "now").rows.length, 0)
+    is("nor from the session before, after a quick logout and login", Notes.readBack(Notes.written([row("1", {})], {}, "before"), "now").rows.length, 0)
 
     console.log("DONE")
     Qt.quit()

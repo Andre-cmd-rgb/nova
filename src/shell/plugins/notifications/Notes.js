@@ -310,22 +310,24 @@ function over(rows) {
 
 // ---------------------------------------------------------- across a restart
 
-// What the next shell is told: the rows, and when each toast runs out.
-function written(rows, ends) {
-  return JSON.stringify({ rows: rows.filter(row => !row.list && !row.passing), ends: ends })
+// What the next shell is told: the rows, when each toast runs out, and which
+// session they are of.
+function written(rows, ends, session) {
+  return JSON.stringify({ rows: rows.filter(row => !row.list && !row.passing), ends: ends, session: session })
 }
 
-// The rows a shell before this one left. Their senders are not this one's to
+// The rows a shell before this one left in this <session>; the runtime folder
+// outlives a quick logout and login. Their senders are not this one's to
 // answer, so their buttons are gone; an offer of Nova's own and a transfer
 // were the other shell's to follow, and a picture sent as data went with it.
-function readBack(text) {
+function readBack(text, session) {
   let file
   try {
     file = JSON.parse(text)
   } catch (e) {
     return { rows: [], ends: {} }
   }
-  const rows = Array.isArray(file && file.rows) ? file.rows : []
+  const rows = file && file.session === session && Array.isArray(file.rows) ? file.rows : []
   return {
     rows: rows.filter(row => row && typeof row.key === "string" && !(row.own && row.answers.length > 0) && !(row.progress >= 0))
       .map(row => Object.assign(row, { answers: [], reply: null, run: null, command: "", image: /^image:\/\/(?!icon\/)/.test(row.image) ? "" : row.image })),

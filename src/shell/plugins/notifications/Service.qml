@@ -36,6 +36,7 @@ Item {
   property var live: ({})
 
   readonly property string folder: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/notifications/"
+  readonly property string session: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || ""
   readonly property var config: shell && shell.shellConfig && shell.shellConfig.doNotDisturb || ({})
 
   // ------------------------------------------------------- do not disturb
@@ -403,7 +404,7 @@ Item {
   Timer {
     id: save
     interval: 500
-    onTriggered: file.setText(Notes.written(notifications.now, notifications.ends))
+    onTriggered: file.setText(Notes.written(notifications.now, notifications.ends, notifications.session))
   }
 
   FileView {
@@ -415,7 +416,7 @@ Item {
     onLoaded: {
       if (read) return
       read = true
-      const back = Notes.readBack(text())
+      const back = Notes.readBack(text(), notifications.session)
       const moment = Date.now()
       notifications.change(notifications.now.concat(back.rows.filter(row => !notifications.at(row.key)).map(row => {
         const end = back.ends[row.key]
