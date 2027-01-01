@@ -5,9 +5,10 @@ import qs.Commons as Commons
 import "ClipboardHistory.js" as ClipboardHistory
 
 // What was copied, newest first, kept in clipboard-history.json: 300 entries
-// at most. Two wl-paste watchers hand each copy to nova-clipboard-capture,
-// which prints it as an entry. What an entry left behind, its picture or the
-// file its text was edited in, goes with it.
+// at most, fewer of big ones (ClipboardHistory.added). Two wl-paste watchers
+// hand each copy to nova-clipboard-capture, which prints it as an entry. What
+// an entry left behind, its picture or the file its text was edited in, goes
+// with it.
 Item {
   id: history
 
@@ -31,8 +32,7 @@ Item {
     const before = entries
     entries = ClipboardHistory.added(before, copied, limit)
     save()
-    const last = before[limit - 1]
-    if (last && entries[limit - 1] !== last && last.type === "image" && last.path !== copied.path) forget([last])
+    forget(before.filter(entry => !entries.includes(entry) && !ClipboardHistory.same(entry, copied)))
   }
 
   // The newest entry is what would be pasted now: the clipboard goes with it.

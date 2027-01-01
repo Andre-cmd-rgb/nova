@@ -103,7 +103,7 @@ Item {
           // picture-paths: nova-theme's own thumbnail as it is
           // (Model.isThemeThumbnail); any other from a copy, as the rows and
           // the folders may name a pipe, or an SVG naming one
-          source: Model.isThemeThumbnail(thumbnail, Commons.Color.stateHome) ? Util.fileUrl(thumbnail)
+          source: Model.isThemeThumbnail(thumbnail, Commons.Color.stateHome, Commons.Backgrounds.share) ? Util.fileUrl(thumbnail)
             : Pictures.safe(thumbnail, "", { thumb: side })
           sourceSize: pixels
           fillMode: Image.PreserveAspectCrop

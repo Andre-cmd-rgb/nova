@@ -106,9 +106,9 @@ ShellRoot {
     shell: nova
   }
 
-  // The bar comes first: everything else is made once it is there, or two
-  // seconds after the start if it never is. Each window takes Qt a moment to
-  // set up, AnimationClock's too.
+  // The bar and the desktop's picture come first: everything else is made once
+  // the bar is there, or two seconds after the start if it never is. Each
+  // window takes Qt a moment to set up, AnimationClock's too.
   property bool drawn: false
 
   LazyLoader {
@@ -122,7 +122,10 @@ ShellRoot {
     }
   }
 
+  // The picture is asked for before the bar's widgets: that costs the bar
+  // nothing, and after them it came a third of a second behind the bar.
   function syncPlugins() {
+    if (!drawn) pluginServices.sync("nova.background")
     barWidgets.sync()
     if (!drawn) return
     pluginServices.sync()

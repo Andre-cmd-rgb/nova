@@ -15,10 +15,12 @@
 //!
 //! `nova-launch --locale` prints what the account's locale.conf sets, for the
 //! session's environment (/usr/share/uwsm/env-nova) to evaluate.
+//! `nova-launch --sign-ins` and `--no-sign-ins` are nova-sign-ins.service's.
 
 mod desktop;
 mod flatpak;
 mod locale;
+mod sign_ins;
 mod unit;
 
 use std::env;
@@ -30,6 +32,7 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 
 use desktop::Entry;
+use sign_ins::HandedOut;
 
 const USAGE: &str = "Usage: nova-launch [--] <command> [arguments...]
        nova-launch [--] <id>.desktop[:action] [files or addresses...]
@@ -148,7 +151,10 @@ fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
     };
     let mut commands =
         desktop::commands(&exec, files, &fields).map_err(|e| format!("{e}: {id}"))?;
-    commands.iter_mut().for_each(flatpak::show_look);
+    for command in &mut commands {
+        sign_ins::keep(command, workdir.as_deref());
+        flatpak::show_look(command);
+    }
     if entry.prefers_discrete_gpu() && desktop::which_in(PREFER[0], None).is_some() {
         for command in &mut commands {
             command.splice(0..0, PREFER.iter().map(OsString::from));
@@ -170,6 +176,7 @@ fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
 
 /// The plan for a command as it is.
 fn command_plan(mut command: Vec<OsString>) -> Plan {
+    sign_ins::keep(&mut command, None);
     flatpak::show_look(&mut command);
     let name = Path::new(&command[0])
         .file_name()
@@ -275,6 +282,17 @@ fn main() {
     }
     if args.first().is_some_and(|a| a == "--locale") {
         print!("{}", locale::shell());
+        return;
+    }
+    if let Some(option @ ("--sign-ins" | "--no-sign-ins")) = args.first().and_then(|a| a.to_str()) {
+        let done = HandedOut::new().map_or(Ok(()), |handed_out| match option {
+            "--sign-ins" => handed_out.make(),
+            _ => handed_out.take_back(),
+        });
+        if let Err(why) = done {
+            eprintln!("nova-launch: an app opened by a link may be signed out: {why}");
+            process::exit(1);
+        }
         return;
     }
     // After -- the first word is the program, whatever it starts with.

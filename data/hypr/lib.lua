@@ -121,15 +121,18 @@ end
 --   { launch = "app" }                 app, as an app of its own
 --   { launch = "app", focus = "re" }   the window whose class matches re, else app
 --   { tui = "btop" [, focus = true] }  btop in a terminal [or its window, if open]
--- The description is what SUPER + K and Settings list. Returns the bind's
--- handle: nil for a shortcut of Nova's that you turned off.
+-- The description is what SUPER + K and Settings list. Where the action opens a
+-- window of the shell's to type in, options.field is its layer's namespace:
+-- what is typed next goes there (typing.lua). Returns the bind's handle: nil
+-- for a shortcut of Nova's that you turned off.
 function nova.bind(keys, description, action, options)
   local opts = {}
   for key, value in pairs(options or {}) do opts[key] = value end
   opts.description = description
-  -- The id is Nova's, not Hyprland's.
-  local id = opts.id
-  opts.id = nil
+  -- The id and the field are Nova's, not Hyprland's.
+  local id, field = opts.id, opts.field
+  opts.id, opts.field = nil, nil
+  if field then nova.bind(keys, nil, function() nova.keep_keys(field) end, { id = id }) end
 
   local dispatcher = command(action)
   if type(dispatcher) == "string" then dispatcher = hl.dsp.exec_cmd(dispatcher) end

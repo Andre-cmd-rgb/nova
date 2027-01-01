@@ -95,7 +95,7 @@ jobs:
     needs: [plan, base, packages]
     if: ${{ !cancelled() && needs.packages.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.base.result) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

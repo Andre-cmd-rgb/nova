@@ -124,9 +124,16 @@ Item {
     onTriggered: if (window.visible && !settingsState.changing && settingsState.readAt < root.heardAt) settingsState.load()
   }
 
+  // Whether the window can be seen: a page that has a radio look around ends
+  // that while it is on a workspace out of sight, or behind the lock.
+  readonly property var lock: shell ? shell.serviceFor("nova.lock") : null
+  readonly property bool seen: window.visible && !(lock && lock.locked === true)
+    && (front || !hyprland
+      || !Hyprland.monitors.values.every(one => Util.onAnotherWorkspace(Hyprland.toplevels.values, window.title, one.activeWorkspace?.id)))
+
   BluetoothScan {
     id: scan
-    wanted: window.visible && root.page === "bluetooth"
+    wanted: root.seen && root.page === "bluetooth"
   }
 
   // ---- opening and closing
@@ -311,6 +318,7 @@ Item {
             settings: settingsState
             args: root.args
             shell: root.shell
+            seen: root.seen
             overlayParent: keys
             onDiscoveryStarted: scan.owed = true
           }

@@ -18,7 +18,7 @@ setup() {
   printf '#!/bin/sh\nexit 0\n' >"$SCRATCH/bin/systemctl"
   chmod +x "$bin/nova-launch" "$SCRATCH/bin/systemctl"
   env_nova=$SCRATCH/share/uwsm/env-nova
-  sed "s|/usr/lib/nova/bin|$bin|g; s|/etc/xdg/menus|$SCRATCH/menus|g; s|/usr/share/nova/apps.env|$SCRATCH/apps.env|g" "$REPO_ROOT/data/session/uwsm/env-nova" >"$env_nova"
+  sed "s|/usr/lib/nova/bin|$bin|g; s|/etc/xdg/menus|$SCRATCH/menus|g; s|/usr/share/wayland-sessions|$SCRATCH/sessions|g; s|/usr/share/nova/apps.env|$SCRATCH/apps.env|g" "$REPO_ROOT/data/session/uwsm/env-nova" >"$env_nova"
 }
 
 teardown() { teardown_scratch; }
@@ -73,6 +73,15 @@ sourced() { # ifs [name=value...]
   : >"$SCRATCH/menus/plasma-applications.menu"
   sourced : >"$SCRATCH/out"
   grep -qx XDG_MENU_PREFIX=plasma- "$SCRATCH/out"
+}
+
+@test "Chromium's and Electron's apps are found first where they keep Plasma's sign-ins, on a computer with Plasma" {
+  sourced : XDG_RUNTIME_DIR=/run/user/7 >"$SCRATCH/out"
+  fails grep -q sign-ins "$SCRATCH/out"
+  write_file "$SCRATCH/sessions/plasma.desktop" ''
+  sourced : XDG_RUNTIME_DIR=/run/user/7 >"$SCRATCH/out"
+  grep -qx "PATH=/run/user/7/nova/sign-ins/bin:$bin:/usr/bin" "$SCRATCH/out"
+  grep -q "^XDG_DATA_DIRS=/run/user/7/nova/sign-ins/share:.*:/usr/share$" "$SCRATCH/out"
 }
 
 @test "other people's apps take Nova's look, and a look that is not there costs no login" {

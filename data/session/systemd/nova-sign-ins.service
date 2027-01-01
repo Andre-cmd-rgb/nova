@@ -1,0 +1,18 @@
+[Unit]
+Description=Sign-ins of Chromium's and Electron's apps, the same as in Plasma
+# A person's session only, never the greeter's.
+ConditionUser=!@system
+ConditionPathExists=/usr/share/wayland-sessions/plasma.desktop
+PartOf=nova-session.target
+# Before any app that starts with the session.
+Before=graphical-session.target nova-session.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=10
+ExecStart=/usr/lib/nova/bin/nova-launch --sign-ins
+ExecStop=/usr/lib/nova/bin/nova-launch --no-sign-ins
+
+[Install]
+WantedBy=nova-session.target

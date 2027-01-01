@@ -24,6 +24,18 @@ Every login the computer may have opens the store: SDDM's, Plasma's and ly's
 PAM files name both modules already, and Nova's greeter and lock screen have
 their own.
 
+Chromium, Chrome, VS Code and every app built on Electron pick a store by the
+desktop they know: KWallet itself in Plasma, the Secret Service in Nova. Where
+the computer has Plasma, Nova starts them with Plasma's choice, or each change
+of desktop would sign a person out of everything in them, and Signal would not
+open at all; Signal gets the store it was set up with on every computer. A
+store chosen in such an app's own file of options
+(`~/.config/chromium-flags.conf`) stays. `nova-launch` does it for what the
+menu, the keys and the bar start; for links, terminals and apps that start with
+the session, `nova-sign-ins.service` makes entries and programs in
+`/run/user/<id>/nova/sign-ins`, which are there in Nova's session only
+(`src/session/launch/src/sign_ins.rs`).
+
 A question of gnome-keyring's comes up on Nova's card
 (`src/shell/plugins/prompts`). KWallet draws its own, which no other program
 can take over; it asks only when the wallet's password is not the login's.

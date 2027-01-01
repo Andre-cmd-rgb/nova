@@ -30,7 +30,7 @@ def stage(vm, *more):
 
 def listen(vm):
     """What is said to the portals, kept to be read after."""
-    vm.me("systemd-run --user --quiet --unit=listen sh -c 'busctl --user --json=short monitor org.freedesktop.portal.Desktop org.freedesktop.impl.portal.desktop.hyprland org.freedesktop.impl.portal.desktop.nova >~/portals.txt'", check=False)
+    vm.me("systemd-run --user --quiet --unit=listen sh -c 'busctl --user --json=short monitor org.freedesktop.portal.Desktop org.freedesktop.impl.portal.desktop.hyprland org.freedesktop.impl.portal.desktop.nova org.freedesktop.impl.portal.desktop.nova.sharing >~/portals.txt'", check=False)
 
 
 def kept(vm):
@@ -72,7 +72,7 @@ def got(vm, name, what):
 
 def seen(vm, name, title):
     """What the others in the call see, beside the pictures of the screen."""
-    vm.text("shares.json", vm.run("cat /run/user/1000/nova/shares", check=False))
+    vm.text(f"shares {title}.txt", vm.run("cat /run/user/1000/nova/shares", check=False))
     vm.run(f"rm -f {HOME}/call/{name}.said.ppm; pkill -USR1 -f '[s]harer.py {HOME}/call/{name}.said'", check=False)
     if not vm.ok(f"for i in $(seq 30); do test -s {HOME}/call/{name}.said.ppm && break; sleep 0.1; done; cp {HOME}/call/{name}.said.ppm /run/vm/seen.ppm"):
         vm.check(f"{title}: something is seen", "nothing arrived")
@@ -120,6 +120,7 @@ def whole_screen(vm):
     vm.me("notify-send -a Chat 'Mira' 'Are you free tonight?'")
     time.sleep(1)
     vm.shot("a message while sharing", still=False)
+    vm.check("a message is held back while sharing", "it is shown" if vm.find("free tonight") else "")
     seen(vm, "whole", "a message while sharing")
     vm.press("Terminal", 2)
     vm.type("pkexec true\n")
@@ -127,8 +128,11 @@ def whole_screen(vm):
     vm.type("lant")
     time.sleep(1)
     vm.shot("a password while sharing", still=False)
-    seen(vm, "whole", "a password while sharing")
+    file = seen(vm, "whole", "a password while sharing")
+    vm.check("a password is not in the shared picture", "" if file and grey(file) < 0.02 else "the picture is not black")
     vm.key("escape", 1)
+    file = seen(vm, "whole", "the password given up")
+    vm.check("  and the picture comes back after it", "" if file and grey(file) > 0.03 else "it stays black")
     end(vm, "whole")
     vm.shot("the share ended", still=False)
 
@@ -339,7 +343,7 @@ def present(vm, pick, name):
     if vm.browser == "firefox" and vm.find("Allow", beside="Block"):
         vm.key("alt+a", 2)
         vm.shot(f"{name}: after that")
-    if vm.browser != "firefox" and not vm.find("Choose what the app will see"):
+    if vm.browser != "firefox" and not vm.find("Choose what"):
         vm.click_on("Entire Screen" if pick == "screen" else "Window")
         time.sleep(2)
         vm.shot(f"{name}: in the browser's own")

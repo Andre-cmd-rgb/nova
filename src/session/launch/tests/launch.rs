@@ -194,14 +194,29 @@ impl World {
     /// An app that writes its process id, folder and arguments, a line each
     /// in <name>.out.
     fn app(&self, name: &str) {
+        self.app_with(name, ":");
+    }
+
+    /// As `app`, with <line> in its script.
+    fn app_with(&self, name: &str, line: &str) {
         let out = self.dir.join(format!("{name}.out"));
         self.script(
             name,
             &format!(
-                "echo \"$$\" >> {out}\npwd >> {out}\nfor a in \"$@\"; do echo \"arg:$a\" >> {out}; done",
+                "echo \"$$\" >> {out}\npwd >> {out}\nfor a in \"$@\"; do echo \"arg:$a\" >> {out}; done\n{line}",
                 out = out.display()
             ),
         );
+    }
+
+    fn file(&self, name: &str, text: &str) {
+        let path = self.dir.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn path(&self, name: &str) -> String {
+        self.dir.join(name).display().to_string()
     }
 
     fn entry(&self, file: &str, text: &str) -> PathBuf {
@@ -1013,4 +1028,222 @@ fn an_entry_is_opened_by_its_id_alone_never_by_a_path() {
     }
     assert!(!world.dir.join("planted.out").exists());
     assert_eq!(fake.calls.lock().unwrap().len(), 0);
+}
+
+/// A launch in <world> and what <app> was started with, on a computer that has
+/// Plasma where <plasma> says so.
+fn started_with(world: &World, plasma: bool, app: &str, args: &[&str]) -> String {
+    world.file("sessions/plasma.desktop", "");
+    world.file("services/org.kde.kwalletd6.service", "");
+    let _ = fs::remove_file(world.dir.join(format!("{app}.out")));
+    let sessions = world.path(if plasma { "sessions" } else { "none" });
+    let env = [
+        ("NOVA_SESSIONS", sessions),
+        ("NOVA_DBUS_SERVICES", world.path("services")),
+        ("HOME", world.path("home")),
+        ("XDG_RUNTIME_DIR", world.path("run")),
+        ("FLATPAK_USER_DIR", world.path("user")),
+        ("FLATPAK_SYSTEM_DIR", world.path("system")),
+    ];
+    let env = env.each_ref().map(|(name, value)| (*name, value.as_str()));
+    let started = world.launch_env("unix:path=/nonexistent/nova-launch-test", args, &env);
+    assert!(started.status.success(), "{}", text(&started.stderr));
+    world.out(app)[2..].join(" ").replace("arg:", "")
+}
+
+#[test]
+fn chromium_and_electron_s_apps_keep_their_sign_ins_where_plasma_has_them() {
+    let world = World::new();
+    let wallet = "--password-store=kwallet6";
+    // Chromium as Arch has it, an app with its own Electron, one with the
+    // computer's, and one that is neither.
+    world.app("chromium");
+    world.file("lib/chromium/chrome_100_percent.pak", "");
+    world.app_with("notes", &format!(": {}", world.path("opt/Notes/notes")));
+    world.file("opt/Notes/chrome_100_percent.pak", "");
+    world.app_with("code", ": /usr/lib/electron37/electron");
+    world.app_with("hello", "# electron37 would be another");
+    let opened = |app: &str, args: &[&str]| started_with(&world, true, app, args);
+
+    let page = "https://example.org";
+    assert_eq!(
+        opened("chromium", &["--", "chromium", page]),
+        format!("{wallet} {page}")
+    );
+    assert_eq!(opened("notes", &["--", "notes"]), wallet);
+    assert_eq!(opened("code", &["--", "env", "A=b", "code"]), wallet);
+    assert_eq!(opened("hello", &["--", "hello"]), "");
+    let chosen = "--password-store=basic";
+    assert_eq!(opened("chromium", &["--", "chromium", chosen]), chosen);
+
+    let exec = world.path("bin/chromium");
+    world.entry(
+        "chromium.desktop",
+        &format!("[Desktop Entry]\nName=Chromium\nExec={exec} %U\n"),
+    );
+    assert_eq!(
+        opened("chromium", &["--", "chromium.desktop", page]),
+        format!("{wallet} {page}")
+    );
+
+    // An AppImage shows that it is one of Electron's by its option alone.
+    world.app("Chat.AppImage");
+    let image = ["--", "Chat.AppImage", "--no-sandbox"];
+    assert_eq!(
+        opened("Chat.AppImage", &image),
+        format!("{wallet} --no-sandbox")
+    );
+    assert_eq!(opened("Chat.AppImage", &image[..2]), "");
+
+    // Flatpak's takes it after the app's name.
+    world.app("flatpak");
+    let run = [
+        "--",
+        "flatpak",
+        "run",
+        "--branch=stable",
+        "org.example.Chat",
+    ];
+    assert_eq!(
+        opened("flatpak", &run),
+        "run --branch=stable org.example.Chat"
+    );
+    world.file(
+        "system/app/org.example.Chat/current/active/metadata",
+        "[Application]\nbase=app/org.electronjs.Electron2.BaseApp/x86_64/25.08\n",
+    );
+    assert_eq!(
+        opened("flatpak", &run),
+        format!("run --branch=stable org.example.Chat {wallet}")
+    );
+
+    // On a computer without Plasma they choose well by themselves.
+    let alone = started_with(&world, false, "chromium", &["--", "chromium"]);
+    assert_eq!(alone, "");
+
+    // What a person chose stays.
+    world.file("config/chromium-flags.conf", "--password-store=basic\n");
+    assert_eq!(opened("chromium", &["--", "chromium"]), "");
+    assert_eq!(opened("notes", &["--", "notes"]), wallet);
+}
+
+#[test]
+fn signal_opens_with_the_key_it_was_set_up_with() {
+    let world = World::new();
+    let program = world.path("opt/signal/signal-desktop");
+    world.app_with("signal-desktop", &format!(": {program}"));
+    world.file("opt/signal/chrome_100_percent.pak", "");
+    let opened = |plasma| started_with(&world, plasma, "signal-desktop", &["--", "signal-desktop"]);
+    assert_eq!(opened(true), "--password-store=kwallet6");
+    assert_eq!(opened(false), "");
+    for (set_up, option) in [
+        ("gnome_libsecret", "gnome-libsecret"),
+        ("basic_text", "basic"),
+        ("kwallet5", "kwallet6"),
+        ("kwallet6", "kwallet6"),
+    ] {
+        world.file(
+            "config/Signal/config.json",
+            &format!("{{\n  \"encryptedKey\": \"76\",\n  \"safeStorageBackend\": \"{set_up}\"\n}}"),
+        );
+        let option = format!("--password-store={option}");
+        assert_eq!(opened(true), option);
+        assert_eq!(opened(false), option);
+    }
+}
+
+#[test]
+fn a_link_a_terminal_and_autostart_have_it_too_while_the_session_lasts() {
+    let world = World::new();
+    world.app("chromium");
+    world.app("systemctl");
+    let program = world.path("usr/bin/chromium");
+    fs::create_dir_all(world.dir.join("usr/bin")).unwrap();
+    fs::rename(world.dir.join("bin/chromium"), &program).unwrap();
+    world.file("usr/lib/chromium/chrome_100_percent.pak", "");
+    world.file("services/org.kde.kwalletd6.service", "");
+    world.file("sessions/plasma.desktop", "");
+    let entry = |exec: &str, tried: &str| {
+        format!(
+            "[Desktop Entry]\n{tried}Name=Chromium\nExec={exec} %U\nActions=new;\n\n\
+             [Desktop Action new]\nExec={exec} \"--new window\"\n"
+        )
+    };
+    let entries = "usr/share/applications";
+    world.file(&format!("{entries}/chromium.desktop"), &entry(&program, ""));
+    world.file(
+        &format!("{entries}/files.desktop"),
+        "[Desktop Entry]\nName=Files\nExec=true %U\n",
+    );
+    let unit = "app-chat@autostart.service";
+    world.file(
+        &format!("run/systemd/generator.late/{unit}"),
+        &format!("[Service]\nType=exec\nExecStart=:{program} \"--app=the chat\"\n"),
+    );
+    world.file(&format!("run/systemd/user/{unit}.d/mine.conf"), "[Unit]\n");
+
+    let made = world.path("run/nova/sign-ins");
+    let path = [
+        format!("{made}/bin"),
+        world.path("usr/bin"),
+        world.path("bin"),
+    ];
+    let env = [
+        ("NOVA_SESSIONS", world.path("sessions")),
+        ("NOVA_DBUS_SERVICES", world.path("services")),
+        ("HOME", world.path("home")),
+        ("XDG_RUNTIME_DIR", world.path("run")),
+        (
+            "XDG_DATA_DIRS",
+            format!("{made}/share:{}", world.path("usr/share")),
+        ),
+        ("PATH", format!("{}:/usr/bin:/bin", path.join(":"))),
+    ];
+    let env = env.each_ref().map(|(name, value)| (*name, value.as_str()));
+    let sign_ins = |option: &str| {
+        let done = world.launch_env("unix:path=/nonexistent/nova-launch-test", &[option], &env);
+        assert!(done.status.success(), "{}", text(&done.stderr));
+        assert_eq!(text(&done.stderr), "");
+    };
+    let read = |name: &str| fs::read_to_string(world.dir.join(name)).unwrap();
+
+    // Twice: once more when packages changed, which finds its own work there.
+    for _ in 0..2 {
+        sign_ins("--sign-ins");
+        let wallet = format!("{program} --password-store=kwallet6");
+        assert_eq!(
+            read("run/nova/sign-ins/share/applications/chromium.desktop"),
+            entry(&wallet, &format!("TryExec={program}\n"))
+        );
+        let names = |dir: &str| fs::read_dir(format!("{made}/{dir}")).unwrap().count();
+        assert_eq!(names("share/applications"), 1);
+        assert_eq!(names("bin"), 1);
+        let _ = fs::remove_file(world.dir.join("chromium.out"));
+        let typed = Command::new(format!("{made}/bin/chromium"))
+            .args(["a b", "c"])
+            .status();
+        assert!(typed.unwrap().success());
+        assert_eq!(
+            &world.out("chromium")[2..],
+            ["arg:--password-store=kwallet6", "arg:a b", "arg:c"]
+        );
+        assert_eq!(
+            read(&format!("run/systemd/user/{unit}.d/nova-sign-ins.conf")),
+            format!("[Service]\nExecStart=\nExecStart=:{wallet} \"--app=the chat\"\n")
+        );
+        assert_eq!(
+            &world.out("systemctl")[2..],
+            ["arg:--user", "arg:daemon-reload"]
+        );
+    }
+
+    // Another desktop finds nothing of it, and what is somebody else's stays.
+    sign_ins("--no-sign-ins");
+    assert!(!Path::new(&made).exists());
+    let left: Vec<_> = fs::read_dir(world.dir.join(format!("run/systemd/user/{unit}.d")))
+        .unwrap()
+        .map(|file| file.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["mine.conf"]);
+    assert_eq!(world.out("systemctl").len(), 8);
 }

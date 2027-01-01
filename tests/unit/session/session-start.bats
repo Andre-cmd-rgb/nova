@@ -145,15 +145,81 @@ done'
   [ -s "$SCRATCH/args" ]
 }
 
-@test "a desktop in use on another screen is left alone, and the journal says what to do" {
+# A login with a console of its own, where <keys> are typed.
+on_a_console() { # keys
+  printf "$1" | XDG_SESSION_ID=4 script -qec "$SCRATCH/bin/nova-session-start" /dev/null
+}
+
+still_open() { # the other session's properties
   printf 'active\n' >"$SCRATCH/states"
+  stub systemctl '
+case $* in
+  *" show "*) printf "active\ninactive\n" ;;
+  *show-environment) echo XDG_CURRENT_DESKTOP=KDE ;;
+  *) echo "systemctl $*" >>"$CALLS" ;;
+esac'
+  stub loginctl "
+case \$* in
+  show-user*) echo '4 7 9' ;;
+  'show-session 9 '*) printf '$1' ;;
+esac"
+}
+
+@test "a desktop still open in another console is left alone, and the black console says so until Enter" {
+  still_open 'Type=wayland\nState=online\nVTNr=3\n'
+  run on_a_console '\n'
+  [ "$status" -eq 0 ]
+  [[ $output == *"You are still logged in to KDE Plasma."* ]]
+  [[ $output == *"Ctrl+Alt+F3 "*"Log out there to start Nova."* ]]
+  [[ $output == *"Enter "*"goes back to the login screen."* ]]
+  [ ! -e "$SCRATCH/args" ]
+  fails grep -q stop "$CALLS"
+  journal "log out of it first"
+}
+
+# Plasma's login screen ends five seconds after the login and leaves its last
+# picture on the screen, over whatever the console says.
+@test "the login screen's last picture does not stay over what the console says" {
+  still_open 'Type=wayland\nState=online\nVTNr=3\n'
+  stub python3 'echo "python3 $*" >>"$CALLS"; echo drawn >&3'
+  run on_a_console '\n'
+  [[ $output == *"goes back to the login screen."*drawn* ]]
+  grep -q 'ioctl(3, 0x4B3A, 1); ioctl(3, 0x4B3A, 0)' "$CALLS"
+}
+
+# logind calls that a text login, and Nova ended the desktop as one that had
+# crashed: with everything open in it.
+@test "a desktop that was typed into a console is left alone too" {
+  still_open 'Type=tty\nState=online\nVTNr=5\n'
+  flock "$XDG_RUNTIME_DIR/wayland-0.lock" /usr/bin/sleep 20 &
+  until [[ -e $XDG_RUNTIME_DIR/wayland-0.lock ]]; do /usr/bin/sleep 0.1; done
+  run on_a_console '\n'
+  kill %1
+  [[ $output == *"still logged in to KDE Plasma"*"Ctrl+Alt+F5 "* ]]
+  [ ! -e "$SCRATCH/args" ]
+  fails grep -q stop "$CALLS"
+}
+
+@test "Nova starts once the other desktop is logged out of" {
+  { yes active | head -n 20; echo inactive; } >"$SCRATCH/states"
   stub loginctl '
 case $* in
-  show-user*) echo "4 7 9" ;;
-  "show-session 7 "*) printf "Type=tty\nState=active\n" ;;
-  "show-session 9 "*) printf "Type=wayland\nState=online\n" ;;
+  show-user*) echo "4 9" ;;
+  "show-session 9 "*)
+    if [[ -e $SCRATCH/asked ]]; then printf "Type=wayland\nState=closing\n"; else printf "Type=wayland\nState=online\n"; fi
+    : >"$SCRATCH/asked" ;;
 esac'
-  XDG_SESSION_ID=4 start
+  run on_a_console ''
+  [[ $output == *"still logged in to"* ]]
+  [ -s "$SCRATCH/args" ]
+  fails grep -q stop "$CALLS"
+}
+
+@test "without a console to say it on, the login screen comes back and the journal says what to do" {
+  still_open 'Type=wayland\nState=online\nVTNr=3\n'
+  XDG_SESSION_ID=4 run setsid --wait "$SCRATCH/bin/nova-session-start" </dev/null
+  [ "$status" -eq 1 ]
+  [ ! -e "$SCRATCH/args" ]
   fails grep -q stop "$CALLS"
   journal "log out of it first"
 }
