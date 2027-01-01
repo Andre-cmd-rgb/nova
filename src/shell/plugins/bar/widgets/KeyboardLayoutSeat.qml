@@ -15,7 +15,13 @@ BarWidgetService {
   readonly property var layouts: keyboard ? String(keyboard.layout).split(",") : []
   readonly property int at: keyboard?.active_layout_index ?? 0
   readonly property bool several: layouts.length > 1
-  readonly property string code: (layouts[at] ?? "").trim().slice(0, 3).toUpperCase()
+  // One that another shares ("us" and "us" with accents) has its number too.
+  readonly property string code: {
+    const codes = layouts.map(layout => layout.trim().slice(0, 3).toUpperCase())
+    const own = codes[at] ?? ""
+    const alike = codes.filter(code => code === own).length
+    return alike > 1 ? own + codes.slice(0, at + 1).filter(code => code === own).length : own
+  }
   // Hyprland's own words for it, "English (US)".
   readonly property string keymap: keyboard?.active_keymap ?? ""
 

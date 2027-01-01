@@ -103,6 +103,7 @@ ShellRoot {
     same(of([button, keyboard("usb", "us,de", 1, "German"), keyboard("laptop", "us,de", 0, "English (US)")], "laptop"), [true, "US", "English (US)"],
       "the one that switched last counts")
     same(of([keyboard("hl-virtual-keyboard-fcitx", "us,de", 1, "German"), button], "gone"), [true, "US", "English (US)"], "a virtual keyboard never, and one unplugged no more")
+    same([0, 1, 2].map(at => of([keyboard("laptop", "us,de,us", at, "English (US)")])[1]), ["US1", "DE", "US2"], "two of one code are told apart")
     same(of([keyboard("laptop", "us", 0, "English (US)")]), [false, "US", "English (US)"], "a keyboard with one layout shows nothing")
     same(of([]), [false, "", ""], "nor does a computer with no keyboard")
     service.take("couldn't connect")
