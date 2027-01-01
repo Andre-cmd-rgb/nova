@@ -436,6 +436,37 @@ fn an_app_gets_gtk_3_s_portal_file_picker_and_a_setting_of_its_own_stays() {
 }
 
 #[test]
+fn an_app_does_not_take_itself_for_hyprland_s_service() {
+    let world = World::new();
+    let out = world.dir.join("service.out");
+    world.script("service", &format!("env > {}", out.display()));
+    let run = world.launch_env(
+        "unix:path=/nonexistent/nova-launch-test",
+        &["--", "service"],
+        &[
+            ("NOTIFY_SOCKET", "/run/user/1000/systemd/notify"),
+            ("INVOCATION_ID", "0123456789abcdef"),
+            ("JOURNAL_STREAM", "9:1234"),
+            ("SYSTEMD_EXEC_PID", "1234"),
+            ("MANAGERPID", "1000"),
+            ("HYPRLAND_INSTANCE_SIGNATURE", "here"),
+        ],
+    );
+    assert!(run.status.success(), "{}", text(&run.stderr));
+    let env = fs::read_to_string(&out).unwrap();
+    for gone in [
+        "NOTIFY_SOCKET=",
+        "INVOCATION_ID=",
+        "JOURNAL_STREAM=",
+        "SYSTEMD_EXEC_PID=",
+        "MANAGERPID=",
+    ] {
+        assert!(!env.contains(gone), "{gone} in {env}");
+    }
+    assert!(env.contains("HYPRLAND_INSTANCE_SIGNATURE=here"));
+}
+
+#[test]
 fn an_app_starts_without_a_scope_when_systemd_cannot_be_reached() {
     let world = World::new();
     world.app("hello");

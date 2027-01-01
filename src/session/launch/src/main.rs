@@ -209,6 +209,20 @@ fn run(plan: &Plan, command: &[OsString]) -> std::io::Error {
     start.exec()
 }
 
+/// What systemd told Hyprland of its own service, which is none of an app's:
+/// with it a program in a terminal takes itself for a service (crun waits for
+/// a container to say that it is ready, which few do).
+const HYPRLANDS: [&str; 8] = [
+    "NOTIFY_SOCKET",
+    "INVOCATION_ID",
+    "JOURNAL_STREAM",
+    "MANAGERPID",
+    "MANAGERPIDFDID",
+    "SYSTEMD_EXEC_PID",
+    "MEMORY_PRESSURE_WATCH",
+    "MEMORY_PRESSURE_WRITE",
+];
+
 /// What an app gets that the session as a whole does not have.
 ///
 /// GTK_USE_PORTAL: a GTK 3 app that asks for its system's file picker gets
@@ -223,6 +237,9 @@ fn app_environment(start: &mut Command) {
         start.env("GTK_USE_PORTAL", "1");
     }
     locale::give(start);
+    for name in HYPRLANDS {
+        start.env_remove(name);
+    }
 }
 
 /// Starts one of several instances on its own: in a process that is not this
