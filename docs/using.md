@@ -39,7 +39,7 @@ Entries of your own go in `~/.config/nova/menu.jsonc`, laid over Nova's (`/usr/s
 
 Workspaces on the left, the clock in the middle, and sound, network, Bluetooth and battery on the right. Click one for its panel. Drag one to move it. Settings → Menu Bar shows and hides them.
 
-When an app uses your camera, your microphone or your screen, the bar says so, and names the app when you point at it.
+When an app uses your camera, your microphone or your screen, the bar says so, and names the app when you point at it. A click on the sign for your screen stops the sharing.
 
 ## Settings
 

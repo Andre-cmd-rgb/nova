@@ -121,3 +121,6 @@ hl.layer_rule({
   no_anim = true,
   animation = "none",
 })
+-- A question asked while the screen is shared (plugins/prompts): who watches
+-- sees black until it is answered, not what is asked or typed.
+hl.layer_rule({ match = { namespace = "nova-(prompts|polkit)-unseen" }, no_screen_share = true })
