@@ -289,7 +289,9 @@ function find(read, pages, query) {
       const said = own.concat(...entry.words.concat(also).map(wordsOf))
       if (!terms.some(term => has(said, term)) || !holds(said.concat(context, wordsOf(entry.section)))) continue
       const label = compact(entry.label)
-      const hit = { entry: entry, hint: "", rank: label === wanted || names.indexOf(wanted) >= 0 ? 1 : label.startsWith(wanted) ? 2
+      // Another name is given to the one people mean by it: it comes before a
+      // label elsewhere, also where the row may not show now.
+      const hit = { entry: entry, hint: "", rank: names.indexOf(wanted) >= 0 ? 0.4 : label === wanted ? 1 : label.startsWith(wanted) ? 2
         : names.some(name => name.startsWith(wanted)) ? 2.4 : holds(own) ? 3 : holds(said) ? 4 : 6 }
       // The name, the option or the detail with a word that the label has not.
       if (!holds(own)) hit.hint = also.concat(entry.words).find(word => terms.some(term => !has(own, term) && has(wordsOf(word), term))) || ""
