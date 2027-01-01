@@ -44,7 +44,7 @@ nova-system-sleep-lock 30
 nova-system-sleep" ]
 }
 
-@test "shut, and the lock late: it waits for it as long as the lid is shut, and never sleeps without" {
+@test "shut, and the lock late: it waits for it, and sleeps once it is up" {
   stub nova-system-sleep-lock '[[ -e $SCRATCH/asked ]] && exit 0; : >"$SCRATCH/asked"; exit 1'
   nova-system-lid shut
   [ "$(grep -c nova-system-sleep-lock "$CALLS")" -eq 2 ]
@@ -53,6 +53,20 @@ nova-system-sleep" ]
   stub nova-system-sleep-lock 'echo "state: open" >"$NOVA_LID_PATH/LID0/state"; exit 1'
   nova-system-lid shut
   [ "$(tail -n 1 "$CALLS")" = "nova-system-sleep-lock 30" ]
+}
+
+@test "shut, and no lock comes: asleep in the bag all the same, by logind's way, which locks at the wake" {
+  stub nova-system-sleep-lock 'exit 1'
+  stub systemctl
+  timeout 20 nova-system-lid shut
+  [ "$(grep -c "nova-system-sleep-lock 30" "$CALLS")" -eq 4 ]
+  [ "$(tail -n 1 "$CALLS")" = "systemctl sleep" ]
+  # Not while an update holds the lid.
+  : >"$CALLS"
+  echo '{"data":[[["shutdown:handle-lid-switch","an update","","block",0,2]]]}' >"$SCRATCH/inhibitors"
+  timeout 20 nova-system-lid shut
+  [ "$(tail -n 1 "$CALLS")" = "$dark" ]
+  fails grep -qx "systemctl sleep" "$CALLS"
 }
 
 @test "shut, with another display on: the desktop moves over, and nothing locks" {
