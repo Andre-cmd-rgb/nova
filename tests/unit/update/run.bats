@@ -67,6 +67,8 @@ update() { "$REPO_ROOT/src/update/nova-update-run" "$@"; }
   run update --json-progress
   [ "$status" -eq 1 ]
   [ "$(jq -r .phase <<<"${lines[1]}")" = failed ]
+  # The unit is gone with its failure: only the journal knows.
+  [[ $(jq -r .text <<<"${lines[1]}") == *"journalctl -u nova-update"* ]]
 }
 
 @test "one that runs is followed from its start, and asks for nothing" {
