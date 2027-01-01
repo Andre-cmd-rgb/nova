@@ -6,7 +6,7 @@
 # Who chose one of them for text has it for all of these as well.
 [Removed Associations]
 application/json=firefox.desktop;
-text/markdown=okularapplication_md.desktop;
+text/markdown=okularApplication_md.desktop;
 text/x-python=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
 text/x-csrc=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
 text/x-chdr=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
