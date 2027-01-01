@@ -10,7 +10,8 @@ setup() {
   unset XDG_STATE_HOME XDG_CONFIG_HOME
   mkdir -p "$HOME" "$SCRATCH/bin"
   printf '#!/bin/bash\necho "$*" >>"$CALLS"\necho "${SHELL_ANSWER:-ok}"\n' >"$SCRATCH/bin/nova-shell"
-  chmod +x "$SCRATCH/bin/nova-shell"
+  printf '#!/bin/bash\n' >"$SCRATCH/bin/sleep"
+  chmod +x "$SCRATCH"/bin/*
   export PATH="$SCRATCH/bin:$PATH"
 }
 
@@ -34,10 +35,28 @@ welcome() { "$REPO_ROOT/src/cli/bin/nova-welcome" "$@"; }
 @test "a welcome that could not be shown is shown at the next login" {
   SHELL_ANSWER=unknown run welcome first
   [ "$status" -eq 1 ]
-  [[ $output == *"is the shell running?"* ]]
+  [ "$output" = "nova-welcome: could not open the welcome; is the shell running?" ]
+  : >"$CALLS"
   run welcome first
   [ "$status" -eq 0 ]
-  [ "$(wc -l <"$CALLS")" -eq 2 ]
+  [ "$(wc -l <"$CALLS")" -eq 1 ]
+}
+
+@test "the first login's welcome waits for a shell that is still starting" {
+  cat >"$SCRATCH/bin/nova-shell" <<'EOF'
+#!/bin/bash
+echo "$*" >>"$CALLS"
+if (($(wc -l <"$CALLS") < 4)); then
+  echo "nova-shell: the shell is not running" >&2
+  exit 1
+fi
+echo ok
+EOF
+  run welcome first
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+  [ "$(wc -l <"$CALLS")" -eq 4 ]
+  [ -e "$HOME/.local/state/nova/welcomed" ]
 }
 
 @test "the computer's other desktops are named as people know them, Nova and its Hyprland left out" {

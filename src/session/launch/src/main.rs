@@ -17,6 +17,7 @@
 //! session's environment (/usr/share/uwsm/env-nova) to evaluate.
 
 mod desktop;
+mod flatpak;
 mod locale;
 mod unit;
 
@@ -147,6 +148,7 @@ fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
     };
     let mut commands =
         desktop::commands(&exec, files, &fields).map_err(|e| format!("{e}: {id}"))?;
+    commands.iter_mut().for_each(flatpak::show_look);
     if entry.prefers_discrete_gpu() && desktop::which_in(PREFER[0], None).is_some() {
         for command in &mut commands {
             command.splice(0..0, PREFER.iter().map(OsString::from));
@@ -167,7 +169,8 @@ fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
 }
 
 /// The plan for a command as it is.
-fn command_plan(command: Vec<OsString>) -> Plan {
+fn command_plan(mut command: Vec<OsString>) -> Plan {
+    flatpak::show_look(&mut command);
     let name = Path::new(&command[0])
         .file_name()
         .map_or_else(|| command[0].clone(), OsString::from)
@@ -209,6 +212,20 @@ fn run(plan: &Plan, command: &[OsString]) -> std::io::Error {
     start.exec()
 }
 
+/// What systemd told Hyprland of its own service, which is none of an app's:
+/// with it a program in a terminal takes itself for a service (crun waits for
+/// a container to say that it is ready, which few do).
+const HYPRLANDS: [&str; 8] = [
+    "NOTIFY_SOCKET",
+    "INVOCATION_ID",
+    "JOURNAL_STREAM",
+    "MANAGERPID",
+    "MANAGERPIDFDID",
+    "SYSTEMD_EXEC_PID",
+    "MEMORY_PRESSURE_WATCH",
+    "MEMORY_PRESSURE_WRITE",
+];
+
 /// What an app gets that the session as a whole does not have.
 ///
 /// GTK_USE_PORTAL: a GTK 3 app that asks for its system's file picker gets
@@ -223,6 +240,9 @@ fn app_environment(start: &mut Command) {
         start.env("GTK_USE_PORTAL", "1");
     }
     locale::give(start);
+    for name in HYPRLANDS {
+        start.env_remove(name);
+    }
 }
 
 /// Starts one of several instances on its own: in a process that is not this

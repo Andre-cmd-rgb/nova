@@ -17,18 +17,20 @@ state=${XDG_STATE_HOME:-$HOME/.local/state}/nova
 export NOVA_LOGIN=${NOVA_LOGIN:-password}
 
 # What an account has of Nova's, made at its first login: the files a person
-# edits, all comments and examples, and the mark that opens the welcome.
+# edits, all comments and examples.
 first_login() {
-  mkdir -p -- "$config/hypr" "$state"
+  mkdir -p -- "$config/hypr"
   cp -- "$share"/first-login/hypr/*.lua "$config/hypr/"
-  : >"$state/welcome-pending"
 }
 
 # uwsm starts nothing while the last desktop's targets are still up, and the
-# login screen would only come back. They go a moment after a logout.
+# login screen would only come back. They go a moment after a logout. A
+# Hyprland that is slow to end takes its environment back last of all, this
+# login's with it.
+last=({graphical-session-pre,graphical-session}.target wayland-wm{,-env}@Hyprland.service)
 ending() {
   local states
-  states=$(systemctl --user show --property=ActiveState --value graphical-session-pre.target graphical-session.target)
+  states=$(systemctl --user show --property=ActiveState --value "${last[@]}")
   [[ ${states//inactive/} == *activ* ]]
 }
 
@@ -53,7 +55,7 @@ wait_for_the_last() {
     echo "another desktop of yours is still running: log out of it first" >&2
   else
     # Left behind by a desktop that crashed.
-    systemctl --user stop graphical-session.target graphical-session-pre.target
+    systemctl --user stop "${last[@]}"
   fi
 }
 

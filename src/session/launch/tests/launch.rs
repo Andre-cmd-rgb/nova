@@ -436,6 +436,114 @@ fn an_app_gets_gtk_3_s_portal_file_picker_and_a_setting_of_its_own_stays() {
 }
 
 #[test]
+fn an_app_does_not_take_itself_for_hyprland_s_service() {
+    let world = World::new();
+    let out = world.dir.join("service.out");
+    world.script("service", &format!("env > {}", out.display()));
+    let run = world.launch_env(
+        "unix:path=/nonexistent/nova-launch-test",
+        &["--", "service"],
+        &[
+            ("NOTIFY_SOCKET", "/run/user/1000/systemd/notify"),
+            ("INVOCATION_ID", "0123456789abcdef"),
+            ("JOURNAL_STREAM", "9:1234"),
+            ("SYSTEMD_EXEC_PID", "1234"),
+            ("MANAGERPID", "1000"),
+            ("HYPRLAND_INSTANCE_SIGNATURE", "here"),
+        ],
+    );
+    assert!(run.status.success(), "{}", text(&run.stderr));
+    let env = fs::read_to_string(&out).unwrap();
+    for gone in [
+        "NOTIFY_SOCKET=",
+        "INVOCATION_ID=",
+        "JOURNAL_STREAM=",
+        "SYSTEMD_EXEC_PID=",
+        "MANAGERPID=",
+    ] {
+        assert!(!env.contains(gone), "{gone} in {env}");
+    }
+    assert!(env.contains("HYPRLAND_INSTANCE_SIGNATURE=here"));
+}
+
+#[test]
+fn a_flatpak_app_sees_nova_s_look_read_only_and_nothing_more_of_the_home() {
+    let world = World::new();
+    world.app("flatpak");
+    let exec = "run --branch=stable --file-forwarding org.example.Notes @@u %U @@";
+    world.entry(
+        "org.example.Notes.desktop",
+        &format!(
+            "[Desktop Entry]\nName=Notes\nExec={} {exec}\n",
+            world.dir.join("bin/flatpak").display()
+        ),
+    );
+    let path = |name: &str| world.dir.join(name).display().to_string();
+    let (home, run, user, system) = (path("home"), path("run"), path("user"), path("system"));
+    let opened = |args: &[&str]| {
+        let _ = fs::remove_file(world.dir.join("flatpak.out"));
+        let env = [
+            ("HOME", home.as_str()),
+            ("XDG_RUNTIME_DIR", run.as_str()),
+            ("FLATPAK_USER_DIR", user.as_str()),
+            ("FLATPAK_SYSTEM_DIR", system.as_str()),
+        ];
+        let started = world.launch_env("unix:path=/nonexistent/nova-launch-test", args, &env);
+        assert!(started.status.success(), "{}", text(&started.stderr));
+        world.out("flatpak")[2..].join(" ").replace("arg:", "")
+    };
+    let center = ["--", "flatpak", "run", "org.example.Notes"];
+
+    // Outside Nova's look, as it was asked for.
+    assert_eq!(opened(&center), "run org.example.Notes");
+
+    fs::create_dir_all(world.dir.join("state/look")).unwrap();
+    fs::create_dir_all(world.dir.join("run/nova")).unwrap();
+    std::os::unix::fs::symlink(path("state/look"), path("run/nova/look")).unwrap();
+    let look = format!("--filesystem=xdg-run/nova/look:ro --env=GTK_DATA_PREFIX={run}/nova/look");
+    let css = "--filesystem=xdg-config/gtk-4.0/gtk.css:ro";
+    let rest = "--branch=stable --file-forwarding org.example.Notes @@u https://example.org @@";
+    assert_eq!(
+        opened(&["--", "org.example.Notes.desktop", "https://example.org"]),
+        format!("run {look} {css} {rest}")
+    );
+    assert_eq!(
+        opened(&center),
+        format!("run {look} {css} org.example.Notes")
+    );
+    assert_eq!(
+        opened(&["--", "flatpak", "update", "run"]),
+        "update run",
+        "only an app that starts"
+    );
+
+    // What the app or somebody settled for it stays.
+    let without = format!("run {look} org.example.Notes");
+    for file in [
+        "user/overrides/org.example.Notes",
+        "system/overrides/global",
+        "system/app/org.example.Notes/current/active/metadata",
+    ] {
+        let file = world.dir.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "[Context]\nfilesystems=!xdg-config/gtk-4.0;\n").unwrap();
+        assert_eq!(opened(&center), without, "{}", file.display());
+        fs::write(&file, "[Context]\nfilesystems=xdg-download;\n").unwrap();
+    }
+    let own = world
+        .dir
+        .join("home/.var/app/org.example.Notes/config/gtk-4.0");
+    fs::create_dir_all(&own).unwrap();
+    fs::write(own.join("gtk.css"), "").unwrap();
+    assert_eq!(
+        opened(&center),
+        format!("run {look} {css} org.example.Notes")
+    );
+    fs::write(own.join("gtk.css"), "label { color: red; }\n").unwrap();
+    assert_eq!(opened(&center), without);
+}
+
+#[test]
 fn an_app_starts_without_a_scope_when_systemd_cannot_be_reached() {
     let world = World::new();
     world.app("hello");
