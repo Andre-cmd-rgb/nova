@@ -87,7 +87,6 @@ never starts one. Plugins have targets of their own (`lock`,
 | `summon <id> <payload>` | `ok`, `unknown` | open a panel, overlay or menu |
 | `hide <id>` | | close it |
 | `toggle <id> <payload>` | | one or the other |
-| `togglePanelAt <section> <index>` | id, `unknown` | the bar panel at that place |
 | `call <id> <method> <arg>` | its answer | a method of a loaded plugin |
 | `reloadConfig` | `ok` | read `shell.json` again |
 | `setPluginEnabled <id> <true or false>` | `ok`, an error | switch a plugin on or off |
