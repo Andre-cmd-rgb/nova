@@ -2,15 +2,9 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// The top of a bar panel, across its width: the panel's glyph, large, then
-// its title in bold over a <note> in spaced small capitals (the state in a
-// few words), and at the far end whatever the panel puts in <end>, a switch
-// or a button, which the words leave room for. All of it is centred on the
-// header's height.
-//
-// The glyph is in <glyphColor>, the ink unless the panel warns with it; a
-// <dimmed> glyph is at half strength, for a radio that is off or a speaker
-// that is muted. <noteOpacity> lets a panel fade the note while it changes.
+// The top of a bar panel: its glyph, large, its title over a <note> in small
+// capitals (the state, in a few words), and at the far end whatever the panel
+// puts in <end>. A <dimmed> glyph is for what is off.
 Item {
   id: header
 
@@ -24,56 +18,50 @@ Item {
   property string family: Style.font.family
   property alias end: endSlot.data
 
-  readonly property real _endRoom: endSlot.visibleChildren.length > 0 ? endSlot.width + Style.space(12) : 0
-
   width: parent ? parent.width : implicitWidth
-  implicitHeight: Math.max(mark.implicitHeight, words.implicitHeight, endSlot.height)
+  implicitHeight: Math.max(Style.space(36), words.height, endSlot.height)
 
-  Text {
+  Accessible.role: Accessible.Heading
+  Accessible.name: title
+  Accessible.description: note
+
+  CentredGlyph {
     id: mark
-    anchors.verticalCenter: parent.verticalCenter
+    width: Style.space(28)
+    height: parent.height
     text: header.glyph
-    textFormat: Text.PlainText
     color: header.dimmed ? Commons.Color.quieter(header.glyphColor, Commons.Color.popups.background, 0.5) : header.glyphColor
-    font.family: header.family
-    font.pixelSize: Style.font.display
+    fontFamily: header.family
+    fontSize: Style.font.display
   }
 
   Column {
     id: words
     anchors.verticalCenter: parent.verticalCenter
-    x: mark.width + Style.space(14)
-    width: header.width - x - header._endRoom
-    spacing: Style.space(2)
+    x: mark.width + Style.spacing.lg
+    width: Math.max(0, header.width - x - (endSlot.width > 0 ? endSlot.width + Style.spacing.lg : 0))
+    spacing: Style.spacing.xxs
 
-    // A title with no room at all still takes its line's height, which the
-    // Column would otherwise skip.
-    Item {
+    Text {
       width: parent.width
-      height: titleText.implicitHeight
-      visible: header.title !== ""
-
-      Text {
-        id: titleText
-        width: Math.min(implicitWidth, Math.max(0, parent.width))
-        text: header.title
-        textFormat: Text.PlainText
-        elide: Text.ElideRight
-        color: header.ink
-        font.family: header.family
-        font.pixelSize: Style.font.title
-        font.bold: true
-      }
+      visible: text !== ""
+      text: header.title
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      color: header.ink
+      font.family: header.family
+      font.pixelSize: Style.font.title
+      font.bold: true
     }
 
     Text {
       id: noteLine
       width: parent.width
-      visible: header.note !== ""
+      visible: text !== ""
       text: header.note.toUpperCase()
       textFormat: Text.PlainText
       elide: Text.ElideRight
-      color: Commons.Color.quieter(header.ink, Commons.Color.popups.background, 0.71)
+      color: Commons.Color.quieter(header.ink, Commons.Color.popups.background, 0.7)
       font.family: header.family
       font.pixelSize: Style.font.caption
       font.bold: true

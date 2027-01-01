@@ -16,9 +16,11 @@ ConfirmDialog ConfirmDialog.qml
 CursorSurface CursorSurface.qml
 DrawOnChange DrawOnChange.qml
 Dropdown Dropdown.qml
+EmptyState EmptyState.qml
 InitialTile InitialTile.qml
 Keycap Keycap.qml
 LevelSlider LevelSlider.qml
+ListRow ListRow.qml
 Panel Panel.qml
 PanelActionButton PanelActionButton.qml
 PanelHeader PanelHeader.qml
@@ -34,8 +36,12 @@ PointerMoveGate PointerMoveGate.qml
 ProgressLine ProgressLine.qml
 Remap Remap.qml
 RowIcon RowIcon.qml
+SearchField SearchField.qml
+Section Section.qml
 ServiceHold ServiceHold.qml
 Shake Shake.qml
+Sheet Sheet.qml
+Spinner Spinner.qml
 TextField TextField.qml
 Toggle Toggle.qml
 ToggleSwitch ToggleSwitch.qml

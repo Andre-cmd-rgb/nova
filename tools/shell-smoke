@@ -18,7 +18,8 @@
 # that a display plugged in gets the bar, and one taken away leaves the shell
 # running; that the lock is held by the compositor and covers a display that
 # comes later; and that a desktop portal that never answers holds nothing up.
-# It says how long the bar took and how much memory the shell holds.
+# It says how long the bar took, how much memory the shell holds, and how often
+# it wakes up at rest.
 
 set -euo pipefail
 
@@ -110,7 +111,8 @@ until_ok() {
 ipc() { qs ipc -p "$SHELL_DIR" call "$@" 2>/dev/null; }
 answers() { [[ $(ipc "${@:2}" || true) == "$1" ]]; }
 swayctl() { SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'sway-ipc.*' | sed -n 1p) swaymsg "$@"; }
-shot() { sleep "${2:-1}"; grim "$SHOTS/$1.png" 2>/dev/null || fail "no picture of $1"; }
+# One picture at a time: sway and grim hold each in /dev/shm, 64 MB in a container.
+shot() { sleep "${2:-1}"; flock "$WORK/picture" grim -o "${3:-HEADLESS-1}" "$SHOTS/$1.png" 2>/dev/null || fail "no picture of $1"; }
 owned() {
   [[ $(dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner string:"$1" 2>/dev/null) == *'boolean true'* ]]
 }
@@ -141,9 +143,19 @@ card() { # <name> <socket> <line>
   sleep 0.3
 }
 
+memory() { awk '/^(Rss|Pss|Private_Dirty):/ { printf "%s %d MB  ", $1, $2 / 1024 }' "/proc/$shell/smaps_rollup"; }
+# How often each of the shell's threads has gone to sleep: a wake-up each.
+sleeps() { awk '/^Name:/ { name = $2 } /^voluntary_ctxt_switches:/ { print name, $2 }' /proc/"$shell"/task/*/status; }
+
 desktop() {
   shot desktop 2.5
-  local expected
+  # At rest: nothing is opened, and only the clock should move.
+  sleep 4
+  local expected before
+  before=$(sleeps)
+  sleep 6
+  printf '     at rest: %s\n     wake-ups in 6 s:%s\n' "$(memory)" \
+    "$(awk 'NR == FNR { was[FNR] = $2; next } $2 > was[FNR] { printf " %s %d", $1, $2 - was[FNR]; any = 1 } END { if (!any) printf " none" }' <(echo "$before") <(sleeps))"
   expected=$(jq length "$SHELL_DIR/plugins/index.json")
   if [[ $(ipc shell listPlugins | jq length) == "$expected" ]]; then ok "listPlugins names all $expected plugins"; else fail "listPlugins does not name all $expected plugins"; fi
 
@@ -203,7 +215,7 @@ OSD
   swayctl create_output >/dev/null || true
   display=$(plugged)
   if [[ -n $display ]] && until_ok same_top "$display"; then ok "a display plugged in gets the bar"; else fail "a display plugged in (${display:-none made}) gets no bar"; fi
-  shot plugged 0.5
+  [[ -z $display ]] || shot plugged 0.5 "$display"
   [[ -z $display ]] || swayctl output "$display" unplug >/dev/null || true
   sleep 1
   if answers ok shell ping && answers ok shell summon nova.osd '{"icon":"volume","value":40,"duration":0}'; then
@@ -215,7 +227,7 @@ OSD
 
   if answers ok lock preview; then shot lock-preview 1.5; else fail "lock preview"; fi
   ipc lock hidePreview >/dev/null || true
-  printf '     memory: %s\n' "$(awk '/^(Rss|Pss|Private_Dirty):/ { printf "%s %d MB  ", $1, $2 / 1024 }' "/proc/$shell/smaps_rollup")"
+  printf '     memory with everything opened: %s\n' "$(memory)"
 }
 
 # The lock: it is the compositor's, and covers a display that comes later.
@@ -244,7 +256,7 @@ session() { # <desktop or locked> <theme> <width> <height> <scale>
   set -euo pipefail
   trap 'kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true' EXIT
   local i started bar=''
-  printf 'output * bg #505050 solid_color\noutput HEADLESS-1 resolution %sx%s scale %s\ndefault_border none\n' "$3" "$4" "$5" >"$HOME/sway.conf"
+  printf 'output * resolution 1024x640 bg #505050 solid_color\noutput HEADLESS-1 resolution %sx%s scale %s\ndefault_border none\n' "$3" "$4" "$5" >"$HOME/sway.conf"
   WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c "$HOME/sway.conf" >"$HOME/sway.log" 2>&1 &
   for ((i = 0; i < 100; i++)); do
     WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | sed -n 1p)
@@ -299,7 +311,7 @@ run() { # <name> <desktop or locked> <theme> <width>x<height> <scale>
   ((status == 0)) || echo "FAIL the session ended with status $status" >>"$work/$name/out"
   # What the shell said, all of it there once it has ended. A warning of
   # Nova's own files fails the run; Quickshell's about this machine are shown.
-  grep -E '^ *(WARN|ERROR|CRIT|FATAL) +(scene|qml)|^ *(ERROR|CRIT|FATAL)' "$work/$name/said" | grep -vE 'Detected locale' |
+  grep -E '^ *(WARN|ERROR|CRIT|FATAL) +(scene|qml)|^ *(ERROR|CRIT|FATAL)' "$work/$name/said" | grep -vE 'Detected locale|Failed to find render device' |
     sort | uniq -c | sed 's/^ */FAIL /' >>"$work/$name/out" || true
   grep -E '^ *WARN' "$work/$name/said" | grep -vE '^ *WARN +(scene|qml)' | sort | uniq -c | sed 's/^ */     /' >>"$work/$name/out" || true
 }
@@ -311,6 +323,8 @@ for entry in "${looks[@]}"; do
   running+=($!) names+=("$name")
 done
 if [[ -n $lock ]]; then
+  # A third session's screens fit in /dev/shm only where it is not a container's 64 MB.
+  (($(df --output=size -k /dev/shm | tail -n 1) > 500000)) || wait "${running[@]}"
   run lock locked adaptive-dark 1920x1080 1 &
   running+=($!) names+=(lock)
 fi

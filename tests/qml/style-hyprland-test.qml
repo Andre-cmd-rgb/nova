@@ -3,12 +3,12 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
-import qs.Commons as Commons
+import "lib"
 
-// What Style asks Hyprland, with hyprctl a stub: its rounding and gaps once
-// as the shell starts, not again for the gaps toggle's first reading; and
-// again when the toggle changes. Each step waits for what it checks, as a
-// stub is a process to start, which under load takes more than a second.
+// What Style asks Hyprland, hyprctl a stub that answers $HOME/options.json:
+// the corners, the gap and whether anything moves, in one call as the shell
+// starts and one more for however many changes come together. With Hyprland's
+// animations off every length is 0 but that of what goes round.
 ShellRoot {
   id: test
 
@@ -20,68 +20,57 @@ ShellRoot {
   }
 
   function asked() {
-    callsFile.reload()
-    return callsFile.text().split("\n").filter(line => line.indexOf(" getoption ") >= 0)
+    calls.reload()
+    return calls.text().split("\n").filter(line => line.includes("getoption")).length
+  }
+
+  function answer(rounding, gaps, animations) {
+    return '{"option": "decoration:rounding", "int": ' + rounding + ', "set": true }\n\n\n{"option": "general:gaps_out", "css": "' + gaps + '", "set": true }\n\n\n'
+      + '{"option": "animations:enabled", "bool": ' + animations + ', "set": true }\n'
   }
 
   FileView {
-    id: callsFile
+    id: calls
     path: test.home + "/stub-calls"
     blockAllReads: true
     printErrors: false
   }
 
-  // The gaps toggle turned on, as `nova toggle window-gaps` does it.
-  Process {
-    id: toggle
-    command: ["sh", "-c", "printf -- '-- no gaps\\n' >\"$0\"", Commons.Color.stateHome + "/nova/toggles/hypr/window-no-gaps.lua"]
+  // Style is made as it is first read, after this.
+  FileView {
+    id: options
+    property bool again: false
+    path: test.home + "/options.json"
+    preload: false
+    printErrors: false
+    onSaved: again ? test.changed() : test.first()
   }
 
-  // The gaps toggle's file, off, then Style, made as it is first read.
-  Process {
-    id: folder
-    command: ["sh", "-c", "mkdir -p \"${0%/*}\" && : >\"$0\"", Commons.Color.stateHome + "/nova/toggles/hypr/window-no-gaps.lua"]
-    onExited: {
-      console.log("ok   Style's corners start at " + Style.cornerRadius)
-      started.start()
-    }
+  Waiter { id: waiter }
+
+  Component.onCompleted: options.setText(answer(12, "20 20 20 20", true))
+
+  function first() {
+    waiter.when(() => Style.cornerRadius === 12 && Style.gapsOut === 10, "the corners and half the gap are Hyprland's", () => {
+      check("the corners and half the gap are Hyprland's, in one call", asked(), 1)
+      check("what moves does", [Style.motion.reduced, Style.motion.enter, Style.motion.leave], [false, 200, 130])
+      options.again = true
+      options.setText(answer(0, "0 0 0 0", false))
+    })
   }
 
-  Component.onCompleted: folder.running = true
-
-  // Both asked and answered, and the toggle's file read: a second reading
-  // that it set off would be waiting now (Style's settling) or under way.
-  // Looked at every 50 ms, for 5 s at most.
-  Timer {
-    id: started
-    property int left: 100
-    interval: 50
-    repeat: true
-    onTriggered: {
-      const ready = test.asked().length >= 2 && Style.noGapsRead
-        && !Style.roundingQuery.running && !Style.gapsQuery.running
-      if (!ready && --left > 0) return
-      stop()
-      test.check("asked once as the shell starts", test.asked().sort(),
-        ["hyprctl -j getoption decoration:rounding", "hyprctl -j getoption general:gaps_out"])
-      test.check("not again for the gaps toggle's first reading", Style.settling.running, false)
-      toggle.running = true
-      changed.start()
-    }
-  }
-
-  // Looked at every 50 ms, for 5 s at most.
-  Timer {
-    id: changed
-    property int left: 100
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (test.asked().length < 4 && --left > 0) return
-      stop()
-      test.check("and again when the gaps toggle changes", test.asked().length, 4)
-      console.log("DONE")
-      Qt.quit()
-    }
+  function changed() {
+    Style.refresh()
+    Style.refresh()
+    Style.refresh()
+    waiter.when(() => Style.motion.reduced && Style.cornerRadius === 0, "a change is read", () => {
+      const m = Style.motion
+      check("with animations off nothing moves", [m.follow, m.quick, m.enter, m.leave, m.pop, m.fade, Style.smallRadius], [0, 0, 0, 0, 0, 0, 0])
+      check("  and what goes round would not spin", m.beat > 0, true)
+      waiter.stays(() => asked() <= 3, "changes that come together are asked for together", () => {
+        console.log("DONE")
+        Qt.quit()
+      })
+    })
   }
 }

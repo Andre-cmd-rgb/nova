@@ -1,0 +1,88 @@
+import QtQuick
+import QtTest
+import Quickshell
+import qs.Ui
+import "lib"
+
+// A Sheet keeps the keys while it is up: its first field has them, Tab stays
+// among its controls, Return accepts and Escape cancels, nothing typed
+// reaches the page behind, and closed it gives the focus back. A click beside
+// it cancels too, but not the second of a double click that opened it.
+ShellRoot {
+  id: test
+
+  property var said: []
+  property int behind: 0
+
+  function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
+
+  TestCase { id: input; name: "input"; when: false }
+  Waiter { id: waiter }
+
+  FloatingWindow {
+    id: window
+    implicitWidth: 700
+    implicitHeight: 500
+    color: "black"
+
+    FocusScope {
+      id: page
+      anchors.fill: parent
+      focus: true
+      Keys.onPressed: test.behind++
+
+      Button { id: opener; text: "Add"; tabStop: true; onClicked: sheet.opened = true }
+
+      Sheet {
+        id: sheet
+        title: "Add a calendar"
+        text: "From its address."
+        first: field
+        onCanceled: { test.said.push("canceled"); opened = false }
+        onAccepted: test.said.push("accepted")
+
+        TextField { id: field; width: parent.width; placeholderText: "Address" }
+        actions: [
+          Button { text: "Cancel"; tabStop: true; onClicked: sheet.canceled() },
+          Button { text: "Add"; primary: true; tabStop: true; onClicked: sheet.accepted() }
+        ]
+      }
+    }
+  }
+
+  function at() { return page.Window.activeFocusItem }
+
+  Component.onCompleted: waiter.when(() => window.visible && page.activeFocus, "the window has the keys", () => {
+    opener.forceActiveFocus()
+    input.keyClick(Qt.Key_Return)
+    input.mouseClick(page, 5, 400)
+    waiter.when(() => field.activeFocus, "the first field has the keys", walk)
+  })
+
+  function walk() {
+    check(sheet.opened, "the second click of a double click leaves it open")
+    input.keyClick(Qt.Key_Tab)
+    check(at().Accessible.name === "Cancel", "Tab goes on to its buttons")
+    input.keyClick(Qt.Key_Tab)
+    input.keyClick(Qt.Key_Tab)
+    waiter.when(() => at() === field, "and from the last one back to the field", () => {
+      check(true, "and from the last one back to the field")
+      behind = 0
+      input.keyClick(Qt.Key_Return)
+      input.keyClick(Qt.Key_F5)
+      check(said.join() === "accepted" && behind === 0, "Return accepts, and no key goes behind: " + said + ", " + behind)
+      input.keyClick(Qt.Key_Escape)
+      check(said.join() === "accepted,canceled" && !sheet.opened, "Escape cancels: " + said)
+      waiter.when(() => opener.activeFocus, "the focus is back where it was", () => {
+        check(true, "the focus is back where it was")
+        sheet.opened = true
+        waiter.stays(() => sheet.opened, "it opens again", () => waiter.stays(() => sheet.opened, "and waits", () => {
+          input.mouseClick(page, 5, 400)
+          check(!sheet.opened, "a click beside it cancels")
+          console.log("DONE")
+          Qt.quit()
+        }))
+      })
+    })
+  }
+}

@@ -1,3 +1,4 @@
+// quickshell: untrusted-files.patch
 // warns: QSvgHandler: Image "/
 // warns: QSvgHandler: Style sheet file not loaded
 // warns: Could not create image from "data:

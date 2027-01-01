@@ -149,11 +149,9 @@ open_window() { # <look> <scale> <number> <window...>
   mkdir -m 700 "$run"
   ln -s "$work/$look/run/hypr" "$run/hypr"
   harness "$plugin" "$type" >"$work/shell/$look-$number.qml"
-  env HOME="$home" XDG_RUNTIME_DIR="$run" PIPEWIRE_RUNTIME_DIR="$work/$look/run" QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR="$scale" \
+  env HOME="$home" XDG_RUNTIME_DIR="$run" PIPEWIRE_RUNTIME_DIR="$work/$look/run" QT_QPA_PLATFORM="offscreen:configfile=$work/$look/screen.json" QT_SCALE_FACTOR="$scale" \
     SMOKE_PART="$part" SMOKE_LAST="$last" SMOKE_OUT="$work/$look/shots/$name" \
     timeout 90 qs --no-color -p "$work/shell/$look-$number.qml" >"$said" 2>&1 || status=$?
-  # The offscreen platform's own lines, and the repository's Qt a patch
-  # release ahead of its Quickshell's.
   problems=$(grep -E '^ *(WARN|ERROR|CRIT|FATAL)' "$said" | grep -vE "$lacks" || true)
   if ((status != 0)) || [[ -n $problems ]] || ! grep -q 'qml-smoke: every page taken' "$said"; then
     printf 'FAIL %s %s %s (exit %s)\n%s\n' "$look" "$name" "$part" "$status" "${problems:+$(sed 's/^ */  /' <<<"$problems")}"
@@ -170,6 +168,7 @@ look() { # <look> <theme> <scale> <work>
   set -euo pipefail
   work=$4
   trap 'kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true' EXIT
+  printf '{"windowFrameMargins":false,"screens":[{"name":"HEADLESS-1","x":0,"y":0,"width":1920,"height":1200,"logicalDpi":96,"logicalBaseDpi":96,"dpr":1}]}\n' >"$work/$1/screen.json"
   scene_start HEADLESS-1 1920 1200 "$3"
   scene_theme "$2"
   local number=0 entry running=()
@@ -183,7 +182,9 @@ look() { # <look> <theme> <scale> <work>
   wait "${running[@]}"
 }
 
-lacks='Detected locale|window masks|Quickshell was built against Qt|quickshell\.(bluetooth|network|service)'
+# What the offscreen platform has not got, and the repository's Qt a patch
+# release ahead of its Quickshell's.
+lacks='Detected locale|window masks|Quickshell was built against Qt|quickshell\.(bluetooth|network|service)|Failed to create wl_display|hyprland-toplevel-mapping'
 if ((${#only[@]})); then
   for i in "${!windows[@]}"; do [[ " ${only[*]} " == *" ${windows[i]%% *} "* ]] || unset "windows[i]"; done
 fi

@@ -1,88 +1,101 @@
 import QtQuick
 import QtQuick.Controls
 import qs.Commons
+import qs.Commons as Commons
 import "Options.js" as Options
 
-// The open list of a Dropdown: its options in rows, in a popup in the
-// dropdown's background with its popup border, a hairline inside the border.
-// Eight rows show at most; past that the list scrolls. It opens on the
-// chosen option and takes the keys: Up and Down (k and j) move the lit row,
-// Return and Enter choose it, Escape closes. The pointer lights the row it
-// moves over, and a click chooses the row clicked.
+// The open list of a Dropdown, eight rows at most before it scrolls. Up and
+// Down (k and j) move, Return and Enter choose, Escape closes, and letters
+// typed go to the first option that starts with them.
 Popup {
   id: popup
 
   required property Item owner
 
-  readonly property int _count: owner.options.length
-  readonly property int _gap: Style.spacing.labelGap
+  property string _typed: ""
 
-  function _rowsHeight(count) {
-    return count * owner.popupRowHeight + Math.max(0, count - 1) * _gap + Style.spacing.xxs
+  function _seek(text) {
+    _typed += text.toLowerCase()
+    forgets.restart()
+    const at = owner.options.findIndex(option => Options.labelOf(option).toLowerCase().startsWith(_typed))
+    if (at >= 0) rows.currentIndex = at
   }
 
-  implicitHeight: Math.min(_rowsHeight(_count), _rowsHeight(8))
-  topPadding: Border.top(owner.popupBorderSpec) + Style.spacing.hairline
-  rightPadding: Border.right(owner.popupBorderSpec) + Style.spacing.hairline
-  bottomPadding: Border.bottom(owner.popupBorderSpec) + Style.spacing.hairline
-  leftPadding: Border.left(owner.popupBorderSpec) + Style.spacing.hairline
+  implicitHeight: Math.min(owner.options.length, 8) * owner.popupRowHeight + 2 * padding
+  padding: Style.spacing.xs
   focus: true
+
+  enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.motion.quick } }
+  exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Style.motion.quick } }
 
   onOpened: {
     rows.currentIndex = Math.max(0, Options.find(owner.options, owner.value))
     rows.forceActiveFocus()
   }
 
+  Timer {
+    id: forgets
+    interval: 800
+    onTriggered: popup._typed = ""
+  }
+
   background: BorderSurface {
     radius: Style.cornerRadius
     color: popup.owner.background
-    frame: popup.owner.popupBorderSpec
+    frame: Border.popupSpec(Commons.Color.popups.border, Style.normalBorderWidth)
   }
 
   contentItem: ListView {
     id: rows
 
-    implicitHeight: contentHeight
-    spacing: popup._gap
     clip: true
     boundsBehavior: Flickable.StopAtBounds
+    highlightMoveDuration: 0
     model: popup.owner.options
     currentIndex: -1
 
+    Accessible.role: Accessible.List
+
     Keys.priority: Keys.BeforeItem
-    Keys.onPressed: function (event) {
-      var last = popup._count - 1
+    Keys.onPressed: event => {
+      const last = count - 1
       if (event.key === Qt.Key_Escape) popup.close()
-      else if (event.key === Qt.Key_Down || event.text === "j") rows.currentIndex = Math.min(last, rows.currentIndex + 1)
-      else if (event.key === Qt.Key_Up || event.text === "k") rows.currentIndex = Math.max(0, rows.currentIndex - 1)
-      else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) popup.owner.choose(rows.currentIndex)
+      else if (event.key === Qt.Key_Down || event.text === "j" && !popup._typed) currentIndex = Math.min(last, currentIndex + 1)
+      else if (event.key === Qt.Key_Up || event.text === "k" && !popup._typed) currentIndex = Math.max(0, currentIndex - 1)
+      else if (event.key === Qt.Key_Home) currentIndex = 0
+      else if (event.key === Qt.Key_End) currentIndex = last
+      else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) popup.owner.choose(currentIndex)
+      else if (event.text > " " && event.key !== Qt.Key_Delete) popup._seek(event.text)
       else return
       event.accepted = true
     }
 
-    // The lit row is drawn as a control under the cursor.
     delegate: Rectangle {
       id: option
 
       required property var modelData
       required property int index
-      readonly property bool lit: index === rows.currentIndex
-      readonly property color _fg: popup.owner.foreground
-      readonly property color _accent: popup.owner.accent
+      readonly property bool chosen: Options.valueOf(modelData) === popup.owner.value
 
       width: rows.width
       height: popup.owner.popupRowHeight
-      color: lit ? Style.hoverFillFor(_fg, _accent) : "transparent"
+      radius: Style.smallRadius
+      color: index === rows.currentIndex ? Style.hoverFillFor(popup.owner.foreground) : "transparent"
+
+      Accessible.role: Accessible.ListItem
+      Accessible.name: Options.labelOf(modelData)
+      Accessible.selected: chosen
 
       Text {
         anchors.verticalCenter: parent.verticalCenter
-        x: Style.spacing.controlPaddingX
-        width: option.width - 2 * Style.spacing.controlPaddingX
+        x: Style.spacing.md
+        width: option.width - 2 * x
         textFormat: Text.PlainText
         text: Options.labelOf(option.modelData)
-        color: option.lit ? Style.hoverStateColor(option._fg, option._accent) : option._fg
+        color: popup.owner.foreground
         font.family: popup.owner.fontFamily
         font.pixelSize: Style.font.body
+        font.bold: option.chosen
         elide: Text.ElideRight
       }
 

@@ -8,7 +8,6 @@
   "bar": {
     "transparent": true,
     "centerAnchor": "nova.clock",
-    "added": ["nova.privacy"],
     "layout": {
       "left": [
         { "id": "nova.menu" },

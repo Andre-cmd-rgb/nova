@@ -5,33 +5,57 @@ import Quickshell.Io
 import "ColorText.js" as ColorText
 import "ShellToml.js" as ShellToml
 
-// The shell's colours. The palette (foreground, background, accent, urgent
-// and muted) is the theme's colors.toml. A surface's colours are its section
-// of the theme's shell.toml, rendered from theme/templates/shell.toml.tpl
-// unless the theme brings its own, with ~/.config/nova/shell.toml over it;
-// what neither sets is the palette's.
+// The shell's colours. The palette is the theme's colors.toml; a surface's
+// colours are its section of the theme's shell.toml (rendered from
+// theme/templates/shell.toml.tpl unless the theme brings its own), with
+// ~/.config/nova/shell.toml over it, and the palette's where neither sets one.
 //
 // The theme's files are read once, at start: `nova theme` sends a new theme's
 // over IPC (the background's themeTransition). The user's file is watched.
-// Style reads its own sections of the same shell.toml from shellValues.
+//
+// Text reads at 4.5:1 or better in every theme: accent, urgent, mutedText and
+// quieter() move a colour towards the text's until it does.
 QtObject {
   id: colors
 
   readonly property string home: Quickshell.env("HOME")
   readonly property string stateHome: Quickshell.env("XDG_STATE_HOME") || home + "/.local/state"
-  // The greeter runs as another user and reads the theme's mirror instead.
+  // The login screen runs as another user and reads the theme's mirror.
   readonly property string themeDir: Quickshell.env("NOVA_THEME_DIR") || stateHome + "/nova/current/theme"
 
-  // The palette until colors.toml is read, and whatever it leaves out.
   property color foreground: "#cacccc"
   property color background: "#101315"
-  property color accent: "#cacccc"
-  property color urgent: "#a55555"
   property color muted: "#707880"
+  property color _accent: "#cacccc"
+  property color _urgent: "#a55555"
+  readonly property color accent: readable(_accent, background)
+  readonly property color urgent: readable(_urgent, background)
+  // Quiet text. Borders and marks keep plain muted.
+  readonly property color mutedText: readable(muted, background)
 
-  // The palette colour each role names.
-  readonly property var roles: ({ foreground: "foreground", text: "foreground", accent: "accent", urgent: "urgent",
-    muted: "muted", background: "background" })
+  // Above 4.5, as a group's fill takes some of it.
+  readonly property real _legible: 5.0
+
+  // <shade> as it is where it reads on <behind>, else moved towards the
+  // text's colour until it does.
+  function readable(shade, behind) {
+    for (let x = 0; x < 1; x += 0.05) {
+      const moved = Qt.tint(shade, Qt.alpha(foreground, x))
+      if (Util.contrast(moved, behind) >= _legible) return moved
+    }
+    return foreground
+  }
+
+  // Text in <ink> on <behind>, quieter: <alpha> of the way from <behind> to
+  // <ink>, or as much more as it takes to read.
+  function quieter(ink, behind, alpha) {
+    const floor = Math.min(_legible, Util.contrast(ink, behind))
+    for (let x = Util.clampAlpha(alpha); x < 1; x += 0.02) {
+      const shade = Qt.tint(behind, Qt.alpha(ink, x))
+      if (Util.contrast(shade, behind) >= floor) return shade
+    }
+    return Qt.alpha(ink, 1)
+  }
 
   // The theme's hues by name, for what is told apart by colour (a calendar):
   // red, orange, yellow, green, cyan, blue and magenta, the terminal's
@@ -62,11 +86,11 @@ QtObject {
   // the foreground with neither.
   function loadColors(raw) {
     const named = ShellToml.paletteNames(raw)
-    for (const [role, terminal] of [["background", "color0"], ["foreground", "color7"], ["accent", "color4"]]) {
-      const value = named[role] || named[terminal]
+    for (const [role, terminal] of [["background", "color0"], ["foreground", "color7"], ["_accent", "color4"]]) {
+      const value = named[role.replace("_", "")] || named[terminal]
       if (value) colors[role] = value
     }
-    if (named.red) urgent = named.red
+    if (named.red) _urgent = named.red
     muted = named.muted || named.color8 || foreground
     const found = {}
     for (const [hueName, terminal] of [["red", "color1"], ["green", "color2"], ["yellow", "color3"], ["blue", "color4"], ["magenta", "color5"], ["cyan", "color6"]]) {
@@ -94,73 +118,43 @@ QtObject {
 
   // ---------------------------------------------------------------- reading
 
-  // The colour a value ends at: a gradient's first colour, and the value of
-  // a key it names, followed until it names none, or a key whose value is
-  // its own name, or one come round again.
-  function _followed(value) {
-    let word = ShellToml.firstColor(value)
-    const passed = new Set()
-    for (;;) {
-      const key = String(word || "").trim().toLowerCase()
-      const next = shellValues[key]
-      if (!next || next === word || passed.has(key)) return { word, key }
-      passed.add(key)
-      word = ShellToml.firstColor(next)
+  // The text of "section.key", "" where it is not set; a value that names
+  // another key is that key's.
+  function valueOf(key) {
+    let text = shellValues[key] || ""
+    const passed = new Set([key])
+    while (shellValues[text] && !passed.has(text)) {
+      passed.add(text)
+      text = shellValues[text]
     }
+    return text
   }
 
-  // One colour for a value: a palette colour for its role, nothing for
-  // "transparent", or a colour as ColorText reads them. Any other word (a
-  // colour's name) is <fallback>.
-  function flatColor(value, fallback) {
-    const end = _followed(value)
-    if (roles.hasOwnProperty(end.key)) return colors[roles[end.key]]
-    if (end.key === "transparent") return Qt.rgba(0, 0, 0, 0)
-    const read = ColorText.read(end.word, 1)
-    return read === end.word && end.word.charAt(0) !== "#" ? fallback : read
+  function alphaOf(section, key, otherwise) {
+    const n = parseFloat(shellValues[section + "." + key])
+    return isFinite(n) ? Util.clampAlpha(n) : otherwise
   }
 
-  // <section>.<key> as a colour, <fallback> where it is not set, at the
-  // opacity <section>.<key>-alpha sets, or <section>.<alphaKey>, else at
-  // <alpha>.
+  // A word as a colour: a palette role, "transparent", or one as ColorText
+  // reads it; any other word is <fallback>.
+  function named(word, fallback) {
+    const role = word.toLowerCase()
+    if (role === "text") return foreground
+    if (["foreground", "background", "accent", "urgent", "muted"].includes(role)) return colors[role]
+    if (role === "transparent") return Qt.rgba(0, 0, 0, 0)
+    const read = ColorText.read(word, 1)
+    if (typeof read !== "string") return read
+    return typeof fallback === "string" ? Qt.color(fallback) : fallback
+  }
+
+  // "section.key" as one colour (a gradient's first), at the opacity of its
+  // <key>-alpha, or of <alphaKey>, else at <alpha>.
   function paint(section, key, fallback, alpha, alphaKey) {
-    const value = shellValues[section + "." + key]
-    const alphaText = shellValues[section + "." + (alphaKey || key + "-alpha")]
-    const opacity = alphaText && isFinite(Number(alphaText)) ? Util.clampAlpha(Number(alphaText)) : alpha
-    return Util.alpha(value ? flatColor(value, fallback) : fallback, opacity)
+    const word = ShellToml.firstColor(valueOf(section + "." + key))
+    return Util.alpha(word ? named(word, fallback) : fallback, alphaOf(section, alphaKey || key + "-alpha", alpha))
   }
 
-  // The palette's muted colour, for text: muted as it is where it reads at
-  // 4:1 on the background, else moved toward the text colour until it does
-  // (Nord's muted is 2.4:1). Borders and marks keep plain muted.
-  readonly property color mutedText: {
-    for (let x = 0; x < 1; x += 0.05) {
-      const shade = Qt.tint(muted, Qt.rgba(foreground.r, foreground.g, foreground.b, x))
-      if (Util.contrast(shade, background) >= 4) return shade
-    }
-    return foreground
-  }
-
-  // Text in <ink> on <behind>, quieter: <alpha> of the way from <behind> to
-  // <ink>, as the design asks, but never less legible than 4:1 for text at
-  // 0.6 or more, nor 3:1 for fainter text (or <ink>'s own, when lower). A
-  // fade loses contrast faster on a light theme than on a dark one: on
-  // Rosé Pine a line at 0.5 fell to 2:1. There it fades less.
-  function quieter(ink, behind, alpha) {
-    const a = Util.clampAlpha(alpha)
-    const floor = Math.min(a >= 0.6 ? 4 : 3, Util.contrast(ink, behind))
-    let shade = ink
-    for (let x = a; x < 1; x += 0.02) {
-      shade = Qt.tint(behind, Qt.rgba(ink.r, ink.g, ink.b, x))
-      if (Util.contrast(shade, behind) >= floor) return shade
-    }
-    return Qt.rgba(ink.r, ink.g, ink.b, 1)
-  }
-
-  // A text colour, as shell.toml writes it, or <fallback>.
-  function ink(section, key, fallback) {
-    return shellValues[section + "." + key] || fallback
-  }
+  function ink(section, key, fallback) { return paint(section, key, fallback, 1) }
 
   // ---------------------------------------------------------------- surfaces
 
@@ -215,7 +209,7 @@ QtObject {
   readonly property QtObject lock: Surface {
     section: "lock"
     background: colors.paint("lock", "background", colors.background, 0.8)
-    property color placeholder: colors.flatColor(colors.shellValues["lock.placeholder"] || "", Util.alpha(colors.foreground, 0.66))
+    property color placeholder: colors.paint("lock", "placeholder", colors.foreground, 0.66)
     property color textError: colors.ink("lock", "text-error", colors.urgent)
     property color borderActive: colors.paint("lock", "border-active", colors.accent, 1.0, "border-alpha")
     property color borderError: colors.paint("lock", "border-error", colors.urgent, 1.0, "border-alpha")

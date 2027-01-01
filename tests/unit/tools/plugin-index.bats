@@ -1,60 +1,45 @@
 #!/usr/bin/env bats
 
-# tools/plugin-index: a bar widget shown only while another plugin is on
-# (barWidget.shownWith, as Screen Time's) must name a plugin that has a
-# service, the one it reads; the build refuses one that names anything else.
-# `first` marks a service made with the boot's lock, before the rest of the
-# shell (shell.qml): only a service can be.
+# tools/plugin-index: the index lists every plugin with where it is, and a
+# manifest the shell could not load fails the build, saying which and why.
 
 load ../test_helper
 
 setup() {
   setup_scratch
   mkdir -p "$SCRATCH/plugins"
-  cp -r "$REPO_ROOT/src/shell/plugins/screentime" "$SCRATCH/plugins/"
+  cp -r "$REPO_ROOT/src/shell/plugins/readouts" "$SCRATCH/plugins/"
 }
 
 teardown() { teardown_scratch; }
 
-@test "Nova's plugins index, with Screen Time's widget shown with Screen Time" {
+refused() { # <jq program> <words>
+  jq "$1" "$SCRATCH/plugins/readouts/Cpu.manifest.json" >"$SCRATCH/new"
+  mv "$SCRATCH/new" "$SCRATCH/plugins/readouts/Cpu.manifest.json"
+  run "$REPO_ROOT/tools/plugin-index" "$SCRATCH/plugins"
+  [ "$status" -ne 0 ]
+  [[ $output == *"$2"* ]]
+}
+
+@test "Nova's plugins: each once, with its folder" {
   run "$REPO_ROOT/tools/plugin-index" "$REPO_ROOT/src/shell/plugins"
   [ "$status" -eq 0 ]
-  [ "$(jq -c '[.[] | select(.dir == "screentime") | .manifest.id]' <<<"$output")" = '["nova.screentime-today","nova.screentime"]' ]
+  [ "$(jq -r '.[] | select(.manifest.id == "nova.audio") | .dir' <<<"$output")" = panels/audio ]
+  [ "$(jq 'map(.manifest.id) | length == (unique | length)' <<<"$output")" = true ]
 }
 
-@test "a widget shown with a plugin that does not exist fails the build" {
-  sed -i 's/"shownWith": "nova.screentime"/"shownWith": "nova.nowhere"/' "$SCRATCH/plugins/screentime/Today.manifest.json"
-  run "$REPO_ROOT/tools/plugin-index" "$SCRATCH/plugins"
-  [ "$status" -ne 0 ]
-  [[ $output == *"nova.screentime-today is shown with nova.nowhere, which is no plugin with a service"* ]]
+@test "a plugin without an id, or with one that is taken, fails the build" {
+  refused 'del(.id)' "readouts/Cpu.manifest.json: id is missing"
+  refused '.id = "nova.memory"' "plugin ids used twice: nova.memory"
 }
 
-@test "a widget shown with something other than an id fails the build" {
-  sed -i 's/"shownWith": "nova.screentime"/"shownWith": true/' "$SCRATCH/plugins/screentime/Today.manifest.json"
-  run "$REPO_ROOT/tools/plugin-index" "$SCRATCH/plugins"
-  [ "$status" -ne 0 ]
-  [[ $output == *"barWidget.shownWith is not a plugin id"* ]]
+@test "a kind it does not know, or without its file, fails the build" {
+  refused '.kinds = ["gadget"]' "unknown kind gadget"
+  refused '.kinds = ["panel"]' "no entry point for panel"
+  refused '.entryPoints.panel = "Nowhere.qml"' "entry point Nowhere.qml does not exist"
 }
 
-# What the session's apps reach over D-Bus is up before nova-session-guard
-# lets them start, once the lock is secure: the notifications' server and
-# polkit's agent are made with the lock. A service added to these says why.
-@test "the services made with the boot's lock: the lock, the notifications and polkit's agent" {
-  run "$REPO_ROOT/tools/plugin-index" "$REPO_ROOT/src/shell/plugins"
-  [ "$status" -eq 0 ]
-  [ "$(jq -c '[.[] | select(.manifest.first == true) | .manifest.id] | sort' <<<"$output")" = '["nova.lock","nova.notifications","nova.polkit"]' ]
-}
-
-@test "first on a plugin with no service fails the build" {
-  sed -i 's/"kinds": \[/"first": true, "kinds": [/' "$SCRATCH/plugins/screentime/Today.manifest.json"
-  run "$REPO_ROOT/tools/plugin-index" "$SCRATCH/plugins"
-  [ "$status" -ne 0 ]
-  [[ $output == *"first is for a service, and this plugin has none"* ]]
-}
-
-@test "first that is not true or false fails the build" {
-  sed -i 's/"kinds": \[/"first": "yes", "kinds": [/' "$SCRATCH/plugins/screentime/manifest.json"
-  run "$REPO_ROOT/tools/plugin-index" "$SCRATCH/plugins"
-  [ "$status" -ne 0 ]
-  [[ $output == *"first is not true or false"* ]]
+@test "an option that is not what it should be fails the build" {
+  refused '.enabledByDefault = "no"' "enabledByDefault is not true or false"
+  refused '.barWidget.defaultSection = "top"' "barWidget.defaultSection is not left, center or right"
 }
