@@ -211,6 +211,19 @@ ShellRoot {
     until(() => noted.loaded && noted.shown.name === "Old", "a printer named by a notice is shown"),
     () => same(noted.selectedName, "Old", "the printer a notice's button names is chosen, over the default"),
 
+    // One that goes while it is asked about.
+    () => {
+      page.select("Hall")
+      button(page, "Remove Printer…").clicked()
+      write(listFile, JSON.stringify({ printers: [{ name: "Office", info: "", location: "", model: "", uri: "ipp://x/", state: 3, reasons: [], message: "", accepting: true, jobs: [] }],
+        default: "Office", admin: { allowed: true, groups: ["wheel"] } }), () => page.refresh())
+    },
+    until(() => page.chosen === "Office", "another is chosen as the printer goes"),
+    () => {
+      check(find(page.removeSheet, item => item.text === "Remove “Hall”?") !== null, "and the question stays about the one it was asked of")
+      button(page.removeSheet, "Cancel").clicked()
+    },
+
     // Not an administrator.
     () => write(listFile, JSON.stringify({
       printers: [{ name: "Office", info: "", location: "", model: "", uri: "ipp://x/", state: 3, reasons: ["media-jam-error"], message: "", accepting: true, jobs: [] }],
@@ -246,6 +259,8 @@ ShellRoot {
     until(() => ran().length === 8, "Turn On runs"),
     () => {
       same(ran()[7], "start", "Turn On… has nova-printers turn it on")
+      page.listing = { printers: [], service: "absent" }
+      same([printerText("Printing needs CUPS"), button(page, "Turn On…").visible], [true, false], "where CUPS is not installed there is nothing to turn on, and it says so")
       write(ranFile, "", () => write(listFile, JSON.stringify({ printers: [], default: "", admin: { allowed: true, groups: ["wheel"] }, service: "on" }), () => page.refresh()))
     },
     until(() => page.loaded && !page.off && ran().length === 0, "the page reads that it is on"),
@@ -304,6 +319,10 @@ ShellRoot {
     },
     until(() => page.addSheet.driverSheet.emptyText === "CUPS is not running.", "a list of drivers that fails says why")
   ])
+
+  function printerText(label) {
+    return find(page, item => item.label === label && item.settingsRow === true) !== null
+  }
 
   // The page's section with this title.
   function part(title) {

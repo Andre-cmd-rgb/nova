@@ -25,7 +25,8 @@ Column {
   property bool loaded: false
   readonly property var printers: listing.printers || []
   readonly property var names: printers.map(one => one.name)
-  readonly property bool off: listing.service === "off"
+  readonly property bool absent: listing.service === "absent"
+  readonly property bool off: listing.service === "off" || absent
   readonly property string adminLine: Model.adminLine(listing.admin)
   readonly property bool may: adminLine === ""
 
@@ -185,8 +186,10 @@ Column {
 
     Line {
       visible: root.off
-      label: "Printing is off"
+      label: root.absent ? "Printing needs CUPS" : "Printing is off"
+      detail: root.absent ? "sudo pacman -S cups" : ""
       Button {
+        visible: !root.absent
         text: "Turn On…"
         bordered: true
         tabStop: true
@@ -444,14 +447,17 @@ Column {
 
   SettingsSheet {
     id: removeSheet
+    // The one asked about, also once another is chosen as it goes.
+    property string name: ""
     parent: root.overlayParent
     anchors.fill: parent
     z: 100
+    onOpenedChanged: if (opened) name = root.chosen
     onCanceled: opened = false
 
     Text {
       width: parent.width
-      text: "Remove “" + root.chosen + "”?"
+      text: "Remove “" + removeSheet.name + "”?"
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
       color: Commons.Color.foreground
@@ -460,7 +466,7 @@ Column {
     }
     Caption {
       width: parent.width
-      visible: waiting.visible
+      visible: waiting.visible && removeSheet.name === root.chosen
       text: "The documents waiting for it are not printed."
     }
     Row {
@@ -474,7 +480,7 @@ Column {
         tabStop: true
         onClicked: {
           removeSheet.opened = false
-          root.run(["remove", root.chosen])
+          root.run(["remove", removeSheet.name])
         }
       }
     }

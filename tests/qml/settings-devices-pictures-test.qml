@@ -136,6 +136,7 @@ ShellRoot {
       view.detail = { name: view.chosen, markers: [{ name: longName, level: 0, color: "#00FFFF" }], jobs: [{ id: 2, name: longName, state: 3, reasons: [], user: "somebody" }] }
     }, long: [longName, longName.replace(/ /g, "_"), longName.replace(/ /g, "_").toUpperCase(), "<img src=x> " + longName, "Printing “" + longName + "”  ·  Low on ink or toner"] },
     { name: "printers-off", page: "printers", ready: view => view.loaded, show: view => { view.listing = { service: "off", printers: [] } } },
+    { name: "printers-absent", page: "printers", ready: view => view.loaded, show: view => { view.listing = { service: "absent", printers: [] } } },
     { name: "printers-none", page: "printers", ready: view => view.loaded, show: view => { view.listing = { printers: [], admin: { allowed: true } } } },
     { name: "printers-add", page: "printers", ready: view => view.loaded, over: true, show: view => view.addSheet.open(), then: view => view.addSheet.searched },
     { name: "printers-driver", page: "printers", ready: view => view.loaded, over: true, show: view => {
