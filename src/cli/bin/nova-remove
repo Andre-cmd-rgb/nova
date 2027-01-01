@@ -32,13 +32,17 @@ targets() {
 going() { pacman -Rsu --print --print-format '%n' "${list[@]}"; }
 
 plan() {
-  local names kept
+  local names told kept
   mapfile -t names < <(going | grep -vxFf <(before packages))
+  # Those Nova asked for by name; what they in turn need is only counted.
+  mapfile -t told < <(LC_ALL=C pacman -Qi nova | sed -n 's/^Depends On *: //p' | tr -s ' ' '\n' | sed 's/[<>=].*//' |
+    cat - <(before extra) | grep -xFf <(printf '%s\n' "${names[@]}") | sort)
   echo
   say "This takes ${bold}Nova${off} off this computer:"
   echo
   say "  ${#names[@]} packages go, which came with it and nothing else needs:"
-  printf '%s, ' "${names[@]}" | sed 's/, $/\n/' | fold -sw 66 | sed "s/^/      $soft/; s/\$/$off/"
+  { printf '%s, ' "${told[@]}"; printf 'and %s that these need\n' $((${#names[@]} - ${#told[@]})); } |
+    fold -sw 66 | sed "s/^/      $soft/; s/ *\$/$off/"
   kept=$(nova-home list 2>/dev/null | wc -l) || true
   ((kept == 0)) || say "  files of yours that Nova changed come back as they were: $kept"
   [[ $(nova login status 2>/dev/null) != on* ]] || say '  the login this computer had before comes back'
@@ -107,7 +111,7 @@ sweep() {
   local name folder
   # Without install.sh's notes nobody can say whose these are.
   [[ -s $state/folders ]] || return 0
-  for name in "${accounts[@]}"; do userdel "$name" || true; done
+  for name in "${accounts[@]}"; do userdel -f "$name" || true; done
   for name in "${groups[@]}"; do ! getent group "$name" >/dev/null || groupdel "$name" || true; done
   for folder in "${folders[@]}"; do
     [[ $folder =~ ^/var/(lib|cache|log)/[A-Za-z0-9] && $folder != *..* && -d $folder ]] || continue
@@ -123,6 +127,7 @@ homes() {
     as() { setpriv --reuid="$uid" --regid="$gid" --init-groups env -i PATH=/usr/bin HOME="$home" "$@"; }
     if notes=$(as bash "$tools/nova-home" restore 2>&1); then
       as rm -rf -- "$home/.local/state/nova" || true
+      as rmdir -- "$home/.local/state" "$home/.local" 2>/dev/null || true
     fi
     [[ -z $notes ]] || { [[ $uid == "${SUDO_UID:-0}" ]] || say "$name:"; sed 's/^/  /' <<<"$notes"; } >&3
     as find "$home/.config/systemd/user" -type l -name 'nova-*' -delete 2>/dev/null || true

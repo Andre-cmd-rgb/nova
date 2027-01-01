@@ -100,6 +100,7 @@ makedepends=(
 )
 optdepends=(
   'power-profiles-daemon: power modes'
+  'pipewire-jack: sound of JACK apps'
   'nautilus: a file manager, where there is no other'
   'gvfs-mtp: phones in Nautilus'
   'gvfs-smb: Windows shares in Nautilus'

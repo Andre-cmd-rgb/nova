@@ -35,12 +35,11 @@ say() { printf '  %s\n' "$*"; }
 # One line, drawn over itself: how far it is, and what is being done.
 at=''
 progress() { # percent text
-  local full=$(($1 * 28 / 100)) drawn rest
-  if [[ -z $live ]]; then
-    [[ ${2%%,*} == "$at" ]] || say "${2%%,*}"
-    at=${2%%,*}
-    return 0
-  fi
+  local full=$(($1 * 28 / 100)) drawn rest step=$1$2
+  [[ -n $live ]] || step=${2%%,*}
+  [[ $step != "$at" ]] || return 0
+  at=$step
+  [[ -n $live ]] || { say "$step"; return 0; }
   printf -v drawn '%*s' "$full" ''
   printf -v rest '%*s' "$((28 - full))" ''
   printf '\r\e[K  %s%s%s%s%s  %s' "$accent" "${drawn// /$bar}" "$soft" "${rest// /$bar}" "$off" "$2"
@@ -166,6 +165,7 @@ main() {
     has gwenview loupe eog imv nomacs || extra+=(loupe)
     has mpv vlc haruna celluloid showtime || extra+=(mpv)
     has kate gnome-text-editor gedit mousepad || extra+=(gnome-text-editor)
+    has pipewire-jack jack2 || extra+=(pipewire-jack)
     has power-profiles-daemon tuned tlp auto-cpufreq || extra+=(power-profiles-daemon)
   fi
   plan
@@ -212,7 +212,7 @@ as_root() {
     transaction 5 60 -Su --needed "${extra[@]}"
     transaction 60 95 -U "${needed[@]}" "${files[@]}"
   else
-    transaction 5 95 -Su "${needed[@]}" nova "${extra[@]}"
+    transaction 5 95 -Su "${needed[@]}" nova/nova "${extra[@]}"
   fi
 
   doing='finishing'
@@ -270,7 +270,7 @@ no_repository() {
 # One pacman run, as two: the download, which may be stopped, and then the
 # installation, which no Ctrl+C or closed window reaches.
 transaction() { # percent from, to, pacman's operation and targets
-  local from=$1 to=$2 size count start now mid cache
+  local from=$1 to=$2 size count start line now mid cache
   shift 2
   mid=$((from + (to - from) * 2 / 3))
   cache=$(pacman-conf CacheDir | sed -n 1p)
@@ -281,25 +281,31 @@ transaction() { # percent from, to, pacman's operation and targets
   ((count)) || return 0
 
   doing='downloading'
-  start=$(megabytes "$cache")
+  start=$(megabytes "$cache") line=$(wc -l <"$log")
   pacman "$@" --noconfirm --downloadonly &
   job=$!
   while kill -0 "$job" 2>/dev/null; do
     now=$(($(megabytes "$cache") - start))
     ((now <= size)) || now=$size
-    ((size == 0)) || show $((from + (mid - from) * now / size)) "Downloading, $now of $size MB"
+    if (($(since "$line" 'checking ') > 0)); then
+      show "$mid" 'Checking the packages'
+    elif ((size > 0)); then
+      show $((from + (mid - from) * now / size)) "Downloading, $now of $size MB"
+    fi
     sleep 0.5 || true
   done
   wait "$job"
 
   doing='installing'
-  start=$(wc -l <"$log")
+  line=$(wc -l <"$log")
   setsid pacman "$@" --noconfirm &
   job=$!
   packages=1
   while kill -0 "$job" 2>/dev/null; do
-    now=$(tail -n "+$((start + 1))" "$log" | grep -cE '^(re)?(installing|upgrading|downgrading) ' || true)
-    if ((now < count)); then
+    now=$(since "$line" '(re)?(installing|upgrading|downgrading) ')
+    if ((now == 0)); then
+      show "$mid" 'Checking the packages'
+    elif ((now < count)); then
       show $((mid + (to - mid) * now / count)) "Installing, $now of $count packages"
     else
       show "$to" 'Setting up'
@@ -308,6 +314,11 @@ transaction() { # percent from, to, pacman's operation and targets
   done
   wait "$job"
   job='' packages=0
+}
+
+# How many lines of the log begin so, after this one.
+since() { # line, pattern
+  tail -n "+$(($1 + 1))" "$log" | grep -cE "^$2" || true
 }
 
 megabytes() { # of a folder that files move about in

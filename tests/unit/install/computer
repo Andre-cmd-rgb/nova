@@ -19,13 +19,17 @@ never() { ! "$@" || wrong "not: $*"; }
 failed=''
 
 # Every file but what only says when something ran: caches, logs, pacman's own
-# notes, and the indexes its hooks make again.
+# notes, and the indexes its hooks make again. And but what pacman leaves of a
+# package in this container, which lacks the translations of all: their
+# folders, empty, and a link of ldconfig's.
 computer() {
-  find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /tmp -o -path /run -o -path /__w -o -path /__e -o -path /github \
-    -o -path "$here" -o -path /var/cache/pacman -o -path /var/lib/pacman -o -path /var/log/pacman.log -o -path /etc/pacman.d/gnupg \
-    -o -path /root -o -path /repo -o -path /var/cache/ldconfig -o -name '*.cache' -o -name '*-' \) -prune \
-    -o -type f -printf '%p %m %u %g ' -exec sh -c 'sha256sum <"$1"' _ {} \; \
-    -o -printf '%p %y %m %u %g %l\n' 2>/dev/null | sort
+  local skip=(-path /proc -o -path /sys -o -path /dev -o -path /tmp -o -path /run -o -path /__w -o -path /__e -o -path /github
+    -o -path "$here" -o -path /root -o -path /repo -o -path /var/cache/pacman -o -path /var/lib/pacman -o -path /var/log/pacman.log
+    -o -path /etc/pacman.d/gnupg -o -path /var/cache/ldconfig -o -name '*.cache' -o -name '*-' -o -path '/usr/*' -type d -empty -o -name libvsscript.so)
+  {
+    find / -xdev \( "${skip[@]}" \) -prune -o -printf '%p %y %m %u %g %l\n'
+    find / -xdev \( "${skip[@]}" \) -prune -o -type f -print0 | xargs -0 sha256sum | sed -E 's/^([^ ]+) +(.*)$/\2 \1/'
+  } | sort
 }
 
 same_as() { # before after
@@ -54,7 +58,18 @@ pacman -Qq >/tmp/packages-before
 shown=$here/shown
 install -d -o ada "$shown"
 as_ada() { sudo -u ada -H env TERM=xterm-256color LANG=C.UTF-8 "$@"; }
-on_terminal() { as_ada "${environment[@]}" script -qec "$2" "$shown/$1" <<<"${answer:-}"; }
+on_terminal() { keys "$shown/$1" | as_ada "${environment[@]}" script -qefc "$2" "$shown/$1"; }
+# The answer to the question, and Ctrl+C once <stop> is on the screen.
+answer='' stop=''
+keys() { # the screen
+  echo "$answer"
+  [[ -n $stop ]] || return 0
+  for _ in {1..600}; do
+    ! grep -qE "$stop" "$1" 2>/dev/null || { printf '\003'; break; }
+    sleep 0.1
+  done
+  sleep 1
+}
 environment=()
 if [[ $how == files ]]; then
   install() { on_terminal "$1" "bash $here/install.sh --yes --package $packages/*.pkg.tar.zst"; }
@@ -83,10 +98,23 @@ else
   must install no
   never pacman -Qq nova
   answer=y
+
+  step 'Stopped while it downloads: nothing of it is left'
+  stop='Downloading, [1-9]'
+  never install stopped
+  must grep -q 'Stopped' "$shown/stopped"
+  never pacman -Qq nova
+  never test -e /var/lib/pacman/db.lck
+  never grep -q nova /etc/pacman.conf
+  rm -f /var/log/nova-install.log
+  computer >/tmp/after
+  must same_as /tmp/before /tmp/after
 fi
 
-step 'Installed'
+step 'Installed, whoever presses Ctrl+C while packages go on'
+stop='Installing, [1-9]'
 time must install installed
+stop=''
 must pacman -Q nova nova-wallpapers nova-keyring
 must pacman -Dk
 never test -e /var/lib/pacman/db.lck
