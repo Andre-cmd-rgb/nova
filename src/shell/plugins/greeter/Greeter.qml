@@ -15,7 +15,7 @@ import "../../Commons/IdleTimes.js" as IdleTimes
 // nova-greeter-session runs it, and gives it a folder (NOVA_GREETER) with
 // greeter.json, what there is to show (src/login/nova-greeter-list), and a pipe,
 // `say`, for a word: "ready" once it shows, and, which ends it, "failed" or,
-// once greetd has taken a desktop to start and the screen is black, "launched".
+// once greetd has taken a desktop to start and the screen is faded out, "launched".
 // What the person chose goes to `choice` there.
 Scope {
   id: root
@@ -38,8 +38,10 @@ Scope {
   readonly property string failure: login.failure || trouble
   // An account without a password: Return alone is enough.
   readonly property bool blank: person !== null && person.blank === true
-  // On the way out: the screen goes black, as the desktop will begin.
+  // On the way out the screen fades to one colour, as the desktop will begin:
+  // the person's own for Nova (data/hypr/login.lua), else black.
   property bool leaving: false
+  property color ahead: "black"
 
   readonly property alias layouts: keyboards
 
@@ -131,6 +133,7 @@ Scope {
 
     onWelcome: {
       choice.setText([root.person.id, root.desktop.id, keyboards.at].join("\t") + "\n")
+      root.ahead = root.desktop.id === "wayland-sessions/nova" ? root.person.ground : "black"
       root.leaving = true
       start(["/usr/lib/nova/nova-greeter-run", root.desktop.id], root.desktop.environment)
     }
@@ -138,7 +141,7 @@ Scope {
     onFailureChanged: if (failure !== "") root.leaving = false
   }
 
-  // The fade to black, and then the desktop's turn.
+  // The fade, and then the desktop's turn.
   Timer {
     id: gone
     interval: Style.motion.quick
@@ -180,8 +183,8 @@ Scope {
       screen: modelData
       anchors { left: true; right: true; top: true; bottom: true }
       exclusionMode: ExclusionMode.Ignore
-      // As Hyprland's own screen before it; the view fades in over it.
-      color: "black"
+      // The view fades in over Hyprland's own screen.
+      color: "transparent"
       WlrLayershell.namespace: "nova-greeter"
       WlrLayershell.layer: WlrLayer.Overlay
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive

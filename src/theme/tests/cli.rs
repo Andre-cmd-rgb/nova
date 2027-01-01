@@ -1175,6 +1175,14 @@ fn the_lock_backdrop_follows_the_background_and_the_login_screen_takes_it() {
     let bytes = fs::read(&backdrop).unwrap();
     let (header, pixels) = bytes.split_at(bytes.len() - 64 * 36 * 3);
     assert!(header.starts_with(b"P6\n# ") && header.ends_with(b"\n64 36\n255\n"));
+    // Its mean is in its head.
+    let sum = |c: usize| -> usize { pixels[c..].iter().step_by(3).map(|v| *v as usize).sum() };
+    let [r, g, b] = [0, 1, 2].map(|c| sum(c) / (64 * 36));
+    let ground = format!("\n# ground #{r:02x}{g:02x}{b:02x}\n64 36\n");
+    assert!(
+        String::from_utf8_lossy(header).contains(&ground),
+        "{ground}"
+    );
     let at = |x: usize, y: usize| &pixels[(y * 64 + x) * 3..][..3];
     let lifted = |v: u8| ((f32::from(v) - 127.5) * 0.92 + 127.5).round() as u8;
     assert_eq!(at(32, 35), DEEP_BLUE.map(lifted));
@@ -1182,25 +1190,29 @@ fn the_lock_backdrop_follows_the_background_and_the_login_screen_takes_it() {
     assert!(seam[0] > lifted(0x20) && seam[0] < lifted(0xd0), "{seam:?}");
 
     // Another theme with the same photo leaves it as it is; a login makes one
-    // that is missing, or of a photo changed in place.
+    // that is missing, without its mean, or of a photo changed in place.
     s.ok(&["set", "gruvbox"]);
     s.ok(&["refresh"]);
     assert_eq!(greeter(), 2);
     fs::remove_file(&backdrop).unwrap();
     s.ok(&["refresh"]);
     assert_eq!(fs::read(&backdrop).unwrap(), bytes);
+    let head = String::from_utf8_lossy(header).replace("# ground", "# other");
+    fs::write(&backdrop, [head.as_bytes(), pixels].concat()).unwrap();
+    s.ok(&["refresh"]);
+    assert_eq!(fs::read(&backdrop).unwrap(), bytes);
     fs::write(&dusk, ppm(DEEP_BLUE, DUSK_PINK)).unwrap();
     s.ok(&["refresh"]);
     let now = fs::read(&backdrop).unwrap();
     assert_eq!(now[now.len() - 3..], DUSK_PINK.map(lifted));
-    assert_eq!(greeter(), 4);
+    assert_eq!(greeter(), 5);
 
     // A picture that cannot be read takes the old one away with it, rather
     // than leave the lock showing another picture.
     s.stub("nova-sandboxed", "exit 1");
     s.set_background(&s.photo("sea.png", ppm(PAPER, DEEP_BLUE)));
     assert!(!backdrop.exists());
-    assert_eq!(greeter(), 5);
+    assert_eq!(greeter(), 6);
 }
 
 // ---- pictures added --------------------------------------------------------------------
@@ -1314,10 +1326,8 @@ fn draws_the_first_themes_backdrop_for_a_login_screen_nobody_has_used() {
     let out = s.root.join("backdrop.ppm");
     s.ok(&["backdrop", text(&colors), text(&out)]);
     let bytes = fs::read(&out).unwrap();
-    let header = b"P6\n384 240\n255\n";
-    assert!(bytes.starts_with(header));
-    let pixels = &bytes[header.len()..];
-    assert_eq!(pixels.len(), 384 * 240 * 3);
+    let (header, pixels) = bytes.split_at(bytes.len() - 384 * 240 * 3);
+    assert!(header.starts_with(b"P6\n# ground #") && header.ends_with(b"\n384 240\n255\n"));
     // Blurred: nowhere a step from one pixel to the next.
     let (rows, _) = pixels.as_chunks::<{ 384 * 3 }>();
     let steps = rows.iter().flat_map(|row| {

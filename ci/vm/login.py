@@ -52,7 +52,7 @@ def film(vm, name, seconds, until=None):
 
 
 def melts(vm, what, empty):
-    """From the login screen into the desktop: a moment of its colour is all there may be between, and a frame or two as the picture begins to fade in."""
+    """From the login screen into the desktop, or back: a moment of the wallpaper's colour is all there may be between, and a frame or two with a pointer on it."""
     wrong = {"black": 0, "little on one colour": 200}
     vm.check(f"{what}: neither black nor something alone on an empty screen", ", ".join(f"{word} for {empty[word]} ms" for word, most in wrong.items() if empty.get(word, 0) > most))
 
@@ -133,7 +133,7 @@ def login(vm):
     time.sleep(2)
     vm.text("look", vm.run("ls -lR /var/lib/nova; cat /var/lib/nova/login/people/*/keyboard.json", check=False))
     vm.run(f"loginctl terminate-user {USER}", check=False)
-    film(vm, "logout", 20, until=GREETER)
+    melts(vm, "a logout", film(vm, "logout", 20, until=GREETER))
     vm.shot("login screen in gruvbox")
     timings(vm, "logout")
     keys = asked(vm, "getoption input:kb_layout")

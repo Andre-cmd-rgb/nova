@@ -8,24 +8,14 @@ local function read(name)
   return text or ""
 end
 
--- Your picture's colour, as the login screen showed the picture blurred: the
--- mean of its small copy (src/theme/src/backdrop.rs), by one pixel in 97.
--- Before there is a copy, the theme's background.
-local function ground()
-  local picture = read("backdrop.ppm")
-  local first = picture:match("^P6\n#[^\n]*\n%d+ %d+\n255\n()")
-  if not first or first + 2 > #picture then
-    return "rgb(" .. (("\n" .. read("theme/colors.toml")):match('\nbackground = "#(%x%x%x%x%x%x)"') or "000000") .. ")"
-  end
-  local red, green, blue, pixels = 0, 0, 0, 0
-  for at = first, #picture - 2, 3 * 97 do
-    local r, g, b = picture:byte(at, at + 2)
-    red, green, blue, pixels = red + r, green + g, blue + b, pixels + 1
-  end
-  return ("rgb(%02x%02x%02x)"):format(red // pixels, green // pixels, blue // pixels)
-end
+-- Your picture's colour, which the login screen ends in and the console between
+-- the two has (src/login/nova-greeter-list): the mean in the head of its small
+-- copy (src/theme/src/backdrop.rs). Before there is a copy, the theme's background.
+local ground = read("backdrop.ppm"):match("^P6\n#[^\n]*\n# ground #(%x%x%x%x%x%x)\n")
+  or ("\n" .. read("theme/colors.toml")):match('\nbackground = "#(%x%x%x%x%x%x)"')
+  or "000000"
 
-hl.config({ misc = { background_color = ground() } })
+hl.config({ misc = { background_color = "rgb(" .. ground .. ")" } })
 
 -- The pointer comes with the desktop's picture, or with whatever the shell
 -- shows first, and by itself should the shell not come. At login alone, when

@@ -866,15 +866,12 @@ session_start() { # display...
   [ "$(ground)" = 'rgb(000000)' ]
   write_file "$(dirname "$THEME")/colors.toml" $'accent = "#89b4fa"\nbackground = "#1e1e2e"\n'
   [ "$(ground)" = 'rgb(1e1e2e)' ]
-  # The mean: of 97 pixels of one colour and one of another.
   local copy
   copy=$(dirname "$(dirname "$THEME")")/backdrop.ppm
-  { printf 'P6\n# 0123456789abcdef\n98 1\n255\n'; printf '\x10\x20\x30%.0s' {1..97}; printf '\x20\x40\x50'; } >"$copy"
+  printf 'P6\n# 0123456789abcdef\n# ground #183040\n1 1\n255\n\x10\x20\x30' >"$copy"
   [ "$(ground)" = 'rgb(183040)' ]
-  # Cut short by a full disk, or another's.
-  printf 'P6\n# 0123456789abcdef\n98 1\n255\n' >"$copy"
-  [ "$(ground)" = 'rgb(1e1e2e)' ]
-  printf 'not one' >"$copy"
+  # An earlier Nova's.
+  printf 'P6\n# 0123456789abcdef\n1 1\n255\n\x10\x20\x30' >"$copy"
   [ "$(ground)" = 'rgb(1e1e2e)' ]
 }
 
