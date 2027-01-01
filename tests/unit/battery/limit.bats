@@ -166,6 +166,15 @@ with_firmware() { # rules, then the script's arguments
   [ "$(start) $(end)" = "60 80" ]
 }
 
+@test "what a crash left of the kept limit is not one" {
+  thinkpad 75 80
+  for cut in '' 8 0 101; do
+    write_file "$NOVA_BATTERY_LIMIT_KEPT" "$cut"
+    "$limit" restore
+    [ "$(start) $(end)" = "75 80" ]
+  done
+}
+
 @test "a limit set in another desktop is the one kept over the restart" {
   thinkpad 0 100
   "$limit" 80
