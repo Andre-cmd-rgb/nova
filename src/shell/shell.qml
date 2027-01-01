@@ -40,7 +40,8 @@ ShellRoot {
 
   // --------------------------------------------------- what plugins reach
 
-  readonly property AppLibrary appLibrary: AppLibrary { shell: nova }
+  // Null until the bar is there.
+  readonly property AppLibrary appLibrary: rest.item ? rest.item.apps : null
 
   // The config in effect, and its bar part.
   readonly property var shellConfig: shellJson.current
@@ -112,8 +113,20 @@ ShellRoot {
   }
 
   // The bar comes first: everything else is made once it is there, or two
-  // seconds after the start if it never is.
+  // seconds after the start if it never is. Each window takes Qt a moment to
+  // set up, AnimationClock's too.
   property bool drawn: false
+
+  LazyLoader {
+    id: rest
+
+    Scope {
+      readonly property AppLibrary apps: AppLibrary { shell: nova }
+
+      AnimationClock { }
+      ShellKeys { shell: nova }
+    }
+  }
 
   function syncPlugins() {
     barWidgets.sync()
@@ -122,7 +135,10 @@ ShellRoot {
     panels.sync()
   }
 
-  onDrawnChanged: syncPlugins()
+  onDrawnChanged: {
+    rest.active = true
+    syncPlugins()
+  }
 
   Connections {
     target: nova.registry
@@ -136,10 +152,13 @@ ShellRoot {
     onTriggered: nova.drawn = true
   }
 
-  Timer {
-    interval: 2000
-    running: !nova.drawn
-    onTriggered: nova.drawn = true
+  // Not a Timer: with the bar as the only window those stand still while the
+  // screen is off (Ui/AnimationClock.qml), and the lock is still to come.
+  SystemClock {
+    property int beats: 0
+    enabled: !nova.drawn
+    precision: SystemClock.Seconds
+    onDateChanged: if (++beats === 3) nova.drawn = true
   }
 
   // The tray's host and watcher, made before its widget: an app that starts
@@ -153,8 +172,6 @@ ShellRoot {
     config: nova.barConfig
     shell: nova
   }
-
-  AnimationClock { }
 
   // ---------------------------------------------------------------- IPC
 
@@ -177,10 +194,6 @@ ShellRoot {
       var request = { imageDirs, imageRows, selectedImage, selectionFile, doneFile, showLabels, filterable }
       return nova.panels.summon("nova.image-picker", JSON.stringify(request)) ? "ok" : "unknown"
     }
-  }
-
-  ShellKeys {
-    shell: nova
   }
 
   // nova-shell's verbs.

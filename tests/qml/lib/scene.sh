@@ -29,6 +29,8 @@ scene_bin() {
   # The decoders run as they are: CI's container cannot make the sandbox, and
   # every picture here is made here.
   printf '#!/bin/sh\nshift 2\nexec "$@"\n' >"$bin/nova-sandboxed"
+  # Nothing is copied; the clipboard's history waits for it.
+  printf '#!/bin/sh\ncase "$*" in *--watch*) exec sleep infinity ;; esac\nexit 1\n' >"$bin/wl-paste"
   cat >"$bin/brightnessctl" <<'EOF'
 #!/bin/sh
 case "$*" in

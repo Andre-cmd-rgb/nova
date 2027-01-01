@@ -28,10 +28,9 @@ Popup {
   enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.motion.quick } }
   exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Style.motion.quick } }
 
-  onOpened: {
-    rows.currentIndex = Math.max(0, Options.find(owner.options, owner.value))
-    rows.forceActiveFocus()
-  }
+  // The keys work from the first frame on, not once it has faded in.
+  onAboutToShow: rows.currentIndex = Math.max(0, Options.find(owner.options, owner.value))
+  onOpened: rows.positionViewAtIndex(rows.currentIndex, ListView.Contain)
 
   Timer {
     id: forgets
@@ -48,6 +47,7 @@ Popup {
   contentItem: ListView {
     id: rows
 
+    focus: true
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     highlightMoveDuration: 0
