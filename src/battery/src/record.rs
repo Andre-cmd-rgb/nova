@@ -254,6 +254,10 @@ impl Record {
 
     /// The readings and the processor time of <dates>, oldest first.
     pub fn read(&self, dates: &[String]) -> (Vec<Row>, Use) {
+        // Not while `save` has them on the disk and still in memory. Without
+        // a lock to take there is nothing in memory either.
+        let lock = File::open(self.live.with_extension("lock"));
+        let _held = lock.and_then(|lock| lock.lock_shared().map(|()| lock));
         let live = Live::read(&self.live);
         let (mut rows, mut used) = (Vec::new(), live.used);
         for date in dates {

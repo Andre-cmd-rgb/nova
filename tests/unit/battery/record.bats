@@ -98,6 +98,21 @@ history() { # minutes watts
   [ "$("$nova_battery" | head -n 1)" = "62%  3h 18m left, 7.2 W" ]
 }
 
+@test "readings on their way from memory to the disk count once" {
+  history 10 7.2
+  live=$XDG_RUNTIME_DIR/nova/battery
+  mkdir -p "${live%/*}"
+  exec 9>"$live.lock"
+  flock 9
+  { printf 'at\t%s\t600\n' "$(date +%s)"; sed 's/^/row\t/' "$record"/*.tsv; } >"$live"
+  "$nova_battery" json >"$SCRATCH/json" 3>&- 9>&- &
+  sleep 0.5
+  sed -i '/^row/d' "$live"
+  exec 9>&-
+  wait "$!"
+  [ "$(jq .stretch.awake "$SCRATCH/json")" -eq 600 ]
+}
+
 @test "the bar's fields" {
   history 30 7.2
   ln -s "$nova_battery" "$SCRATCH/nova-battery-info"
