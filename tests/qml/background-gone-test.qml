@@ -4,6 +4,8 @@
 // warns: Error decoding
 // warns: Unsupported image format
 // warns: Cannot set file position
+// warns: Rejecting image
+// warns: allocation limit
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -15,7 +17,8 @@ import "plugins/background"
 // A picture the desktop (plugins/background) cannot read never holds it up:
 // none there at all; the old one deleted under a change; the one shown
 // deleted, when a frame is needed again; a file chosen that is no picture;
-// one the link names at a login; and a pipe no one writes.
+// one the link names at a login; an SVG that names a pipe; one past what Qt
+// decodes; and a pipe no one writes.
 ShellRoot {
   id: test
 
@@ -136,7 +139,23 @@ ShellRoot {
       background.bring(path("e"), { quiet: true })
       waiter.when(() => shows("g"), "a login with a picture that cannot be read shows the first that can", () => {
         check(true, "a login with a picture that cannot be read shows the first that can")
-        pipe()
+        linked()
+      })
+    })
+  }
+
+  // Qt, opening the pipe, would read no other picture after it.
+  function linked() {
+    shell.run("mkfifo \"$HOME/pipe.png\"; printf '<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"64\" height=\"40\"><rect width=\"64\" height=\"40\" fill=\"teal\"/><image width=\"9\" height=\"9\" xlink:href=\"%s\"/></svg>' \"$HOME/pipe.png\" >\"$HOME/linked.svg\"; vips black \"$HOME/vast.png\" 9000 9000 --bands 3", () => {
+      const showing = name => String(desktop.shown).includes(name) && !desktop.fading && !desktop.needed && !desktop.updatesEnabled
+      background.bring(home + "/linked.svg", {})
+      waiter.when(() => showing("/linked.svg"), "an SVG that names a pipe shows, drawn without it", () => {
+        check(true, "an SVG that names a pipe shows, drawn without it")
+        background.bring(home + "/vast.png", {})
+        waiter.when(() => showing("/vast.png"), "a picture of 81 megapixels, past what Qt decodes, shows", () => {
+          check(true, "a picture of 81 megapixels, past what Qt decodes, shows")
+          pipe()
+        })
       })
     })
   }
