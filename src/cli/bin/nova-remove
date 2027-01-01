@@ -267,6 +267,7 @@ as_root() {
     tell echo
     tell say "${bad}Nova is still here: its packages could not be removed.${off}"
     tell say "$(grep '^error:' "$log" | tail -n 1 || true)"
+    tell say "To try again: nova remove"
     tell say "${soft}Details: $log${off}"
     tell echo
     rm -rf "$tools"
