@@ -38,7 +38,7 @@ ALLOWED=(
   'usr/lib/sysusers\.d/nova\.conf'
   'usr/lib/tmpfiles\.d/nova\.conf'
   'usr/share/libalpm/hooks/[0-9]+-nova-.*\.hook'
-  'usr/share/icons/Nova.*'
+  'usr/share/icons/(Nova.*|hicolor/scalable/apps/nova-[a-z-]+\.svg)'
   'usr/share/fonts/nova/.*'
   'usr/share/licenses/nova/.*'
   'usr/share/(bash-completion/completions|fish/vendor_completions\.d|zsh/site-functions)/_?nova(\.fish)?'
