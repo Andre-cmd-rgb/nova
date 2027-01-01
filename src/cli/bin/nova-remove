@@ -177,6 +177,16 @@ repository() {
   pacman-key --delete E517699D1B31F918EB8C9969640F350B639AD61A || true
 }
 
+# The login screen that is running needs greetd to come back. Without it, it
+# goes as the session it began ends, and the login there is now takes over
+# (nova-login off left word of it in /run).
+make_room() {
+  local session
+  [[ -e /run/systemd/system/nova-login.service ]] || return 0
+  session=$(pgrep -n -P "$(systemctl show -P MainPID nova-login.service)") || return 0
+  systemd-run --quiet --collect sh -c "tail --pid=$session -f /dev/null; systemctl kill -s KILL nova-login.service" || true
+}
+
 as_root() {
   local log list tools files accounts groups folders
   cd /
@@ -210,6 +220,7 @@ as_root() {
   repository
   # Never a computer that looks for a login screen that is gone.
   [[ ! -L $screen || -e $screen ]] || rm -f "$screen"
+  make_room
   rm -rf "$tools" /var/lib/nova /var/log/nova-install.log
   rm -f "$log"
 }

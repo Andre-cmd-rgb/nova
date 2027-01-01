@@ -8,7 +8,7 @@
   hyprland   beside a stock Hyprland with CachyOS's settings, then removed
   plasma     beside KDE Plasma, which must not notice, then removed
   update     the packages before these, with the installer stopped half way by hand
-             and by the plug; then these, while somebody is logged in
+             and by the plug; then these, while somebody is logged in; then removed
   pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
 
 Out come index.html, shots/ and texts/. Ends with 1 where something does not hold.
@@ -264,6 +264,25 @@ def update(vm):
     vm.log_in()
     vm.shot("logged in again")
     vm.well("after logging in again")
+    removed(vm)
+
+
+def removed(vm):
+    """nova remove in Nova itself, its window closed half way, and no restart: a login is left."""
+    vm.press("Terminal")
+    opens(vm, 1, "a terminal")
+    vm.still(30)
+    time.sleep(3)
+    vm.type("clear; nova remove --yes\n", 0.15)
+    time.sleep(5)
+    vm.type(PASSWORD + "\n", 0.1)
+    vm.wait("pgrep -x pacman && pgrep -f 'nova-remov[e] --agreed'", 60, "nova remove at work")
+    vm.press("Close window")
+    vm.wait("! pacman -Q nova", 240, "Nova to be gone")
+    vm.wait("! pgrep -f 'nova-remov[e] --agreed'", 120, "the end of nova remove")
+    vm.run(f"loginctl terminate-user {USER}")
+    vm.wait("systemctl is-active getty@tty1", 20, "a login as the session ends")
+    vm.shot("a login without Nova")
 
 
 def pictures(vm):
