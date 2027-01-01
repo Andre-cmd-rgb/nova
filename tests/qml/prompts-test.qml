@@ -59,6 +59,8 @@ ShellRoot {
     check(ask({ grants: true, fields: [{ id: "a" }] }).fields.length === 0, "a question that gives an app something has no field")
     check(ask({ choices: [{ id: "a" }, { id: "b" }], chosen: "z" }).chosen === "a" && ask({ choices: [{ id: "a" }, { id: "b" }], chosen: "b" }).chosen === "b",
       "what the duty chose is chosen, else the first")
+    check(ask({ choices: [{ id: "a", window: "55ab2c" }, { id: "b", window: "0x1; x" }, { id: "c" }] }).choices.map(c => c.window).join() === "55ab2c,,",
+      "a window to choose is known by its address")
     check(ask({ from: "Firefox" }).from === "Asked by Firefox" && ask({}).from === "", "the card says who asks, where the duty does")
     check(ask({ title: "Pair with “K3”\n\u2028Asked by Nova“”" }).title === "Pair with “K3” Asked by Nova“”"
       && ask({ from: "a\tb\u202ec" }).from === "Asked by a bc", "a name makes no line of its own, and turns no letters round")
