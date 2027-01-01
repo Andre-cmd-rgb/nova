@@ -29,11 +29,11 @@ written_out=$REPO_ROOT/src/cli/bin/nova-written-out
   run "$written_out" work "two words"
   [ "$status" -eq 7 ]
   [ "$(head -n 2 "$CALLS")" = $'sync -f /boot\nsync /boot' ]
-  [ "$(sed '1,/two words is done/d' "$CALLS")" = $'the menu is written\nsync -f / /var\nsync -f /boot\nsync /boot' ]
+  [ "$(sed '1,/two words is done/d' "$CALLS")" = $'the menu is written\nsync -f /boot\nsync /boot\nsync -f / /var\nsync -f /boot\nsync /boot' ]
 }
 
 @test "a script reads it in, and names the folders it changed besides" {
   run bash -euc "source '$written_out'; [[ ! -e \$CALLS ]]; : >\"\$SCRATCH/menu\"; settled /home"
   [ "$status" -eq 0 ]
-  [ "$(cat "$CALLS")" = $'the menu is written\nsync -f / /var /home\nsync -f /boot\nsync /boot' ]
+  [ "$(cat "$CALLS")" = $'the menu is written\nsync -f /boot\nsync /boot\nsync -f / /var /home\nsync -f /boot\nsync /boot' ]
 }
