@@ -1,14 +1,10 @@
 #!/usr/bin/env bats
 
 # nova shortcuts (Settings → Keyboard Shortcuts) reads the keys from the
-# Hyprland config, run again by Lua: Nova's data/hypr behind the skel's
-# hyprland.lua, in a scratch HOME, with a US keyboard (the layout Settings
-# keeps, which wins over /etc/vconsole.conf's). hyprctl is a stub that notes
-# what it is asked, and answers `hyprctl binds -j` from $BINDS, as a running
-# Hyprland would (none, without it). A change goes to
-# ~/.config/nova/hypr/shortcuts.lua, by the shortcut's id, which Nova's config
-# reads before it binds its keys: the next read of the config, as Hyprland's
-# reload would make it, has it.
+# Hyprland config, run again by Lua: Nova's data/hypr with a scratch HOME's own
+# files, and a US keyboard (the layout Settings keeps, which wins over
+# /etc/vconsole.conf's). hyprctl is a stub that notes what it is asked, and
+# answers `hyprctl binds -j` from $BINDS, as a running Hyprland would.
 
 load ../test_helper
 
@@ -19,8 +15,6 @@ setup() {
   mkdir -p "$NOVA_PATH/default" "$HOME/.config/nova/hypr" "$SCRATCH/bin" "$XDG_STATE_HOME/nova/toggles/hypr" "$XDG_RUNTIME_DIR" "$TMPDIR"
   ln -s "$REPO_ROOT/data/hypr" "$NOVA_PATH/default/hypr"
   ln -s "$REPO_ROOT/src/cli/shortcuts.lua" "$NOVA_PATH/shortcuts.lua"
-  cp "$REPO_ROOT/data/skel/.config/nova/hypr/hyprland.lua" "$HOME/.config/hypr/"
-  for module in bindings monitors input looknfeel autostart; do : >"$HOME/.config/hypr/$module.lua"; done
   echo 'hl.config({ input = { kb_layout = "us", kb_variant = "" } })' >"$XDG_STATE_HOME/nova/toggles/hypr/input-settings.lua"
   : >"$CALLS"
   cat >"$SCRATCH/bin/hyprctl" <<'EOF'
@@ -29,7 +23,7 @@ if [[ $1 == binds ]]; then cat "$BINDS" 2>/dev/null; exit; fi
 echo "hyprctl $*" >>"$CALLS"
 EOF
   chmod +x "$SCRATCH/bin/hyprctl"
-  export PATH="$SCRATCH/bin:$PATH"
+  export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$PATH"
 }
 
 teardown() { teardown_scratch; }
@@ -62,7 +56,7 @@ bound() {
       define_submap = function() end,
     }, { __index = function() return nothing end })
     print = function() end
-    dofile(os.getenv("HOME") .. "/.config/nova/hypr/hyprland.lua")
+    dofile(os.getenv("NOVA_PATH") .. "/default/hypr/hyprland.lua")
     for _, entry in ipairs(binds) do
       if entry.live then io.stdout:write(entry.keys, entry.release and "\trelease" or "", "\n") end
     end' </dev/null
@@ -93,14 +87,14 @@ bound() {
 
 # Every bind in data/hypr/keys, as Nova makes it, a line each: its keys,
 # whether it has a description, whether it is made as a layer opens, and its
-# id. Binds made as a layer opens (nova.bind_while_layer) are made at once
+# id. Binds made as a layer opens (nova.bind_while_layer) are made at the end
 # here, outside any section, as Hyprland makes them.
 nova_binds() {
   HYPR=$REPO_ROOT/data/hypr lua -e '
     local nothing
     nothing = setmetatable({}, { __index = function(_, k) if type(k) == "string" then return nothing end end, __call = function() return nothing end })
     local function dispatchers() return setmetatable({}, { __index = function() return dispatchers() end, __call = function() return {} end }) end
-    local layer = false
+    local layer, opened = false, {}
     hl = setmetatable({
       dsp = dispatchers(),
       bind = function(keys, _, opts)
@@ -109,11 +103,16 @@ nova_binds() {
           nova.shortcuts[#nova.shortcuts] and nova.shortcuts[#nova.shortcuts].keys == keys and nova.shortcuts[#nova.shortcuts].id or "-", "\n")
         return { unbind = function() end }
       end,
-      on = function(_, handler) layer = true handler({ namespace = "selection" }) handler({ namespace = "nova-dictation" }) layer = false end,
+      on = function(event, handler) if event == "layer.opened" then opened[#opened + 1] = handler end end,
       get_layers = function() return {} end,
     }, { __index = function() return nothing end })
     dofile(os.getenv("HYPR") .. "/lib.lua")
     for file in io.popen("ls " .. os.getenv("HYPR") .. "/keys/*.lua"):lines() do dofile(file) end
+    layer = true
+    nova.section(nil)
+    for _, handler in ipairs(opened) do
+      for _, namespace in ipairs({ "selection", "nova-dictation" }) do handler({ namespace = namespace }) end
+    end
     io.stdout:write("SECTIONED\t", #nova.shortcuts, "\n")' </dev/null
 }
 
@@ -155,7 +154,7 @@ nova_binds() {
   [ ! -e "$(file)" ]
 }
 
-@test "set: a shortcut on new keys is kept by its id in ~/.config/hypr, and the config binds it there" {
+@test "set: a shortcut on new keys is kept by its id, and the config binds it there" {
   run shortcuts set close-window "SUPER + q"
   [ "$status" -eq 0 ]
   [ "$(cat "$CALLS")" = "hyprctl reload" ]
@@ -282,7 +281,7 @@ EOF
   run shortcuts set close-window "SUPER + egrave"
   [ "$status" -eq 0 ]
   # A capital and the accent's combining mark, as the key has it printed.
-  [ "$(field close-window caps)" = $'Super + E\u0300' ]
+  [ "$(field close-window caps)" = $'Super + E\xcc\x80' ] || { field close-window caps | od -c; false; }
   run shortcuts set close-window "SUPER + slash"
   [ "$output" = "nova-shortcuts: / is typed with Shift or AltGr. Name the key it is on: 7." ]
 }
@@ -326,13 +325,24 @@ EOF
   [ "$(grep -c '^hyprctl reload$' "$CALLS")" -eq 3 ]
 }
 
-@test "from a text console: reset --all works with a config that stops, and reaches the first Hyprland running" {
-  shortcuts set close-window "SUPER + Q"
-  sed -i '1i error("a mistake")' "$HOME/.config/nova/hypr/hyprland.lua"
-  unset HYPRLAND_INSTANCE_SIGNATURE XDG_RUNTIME_DIR
+@test "a mistake in your config is said, with its file and line, and the keys are listed and changed all the same" {
+  echo 'nova.no_such_thing()' >"$HOME/.config/nova/hypr/input.lua"
+  echo 'nova.bind("SUPER + SHIFT + R", "SSH", "foot -e ssh home")' >"$HOME/.config/nova/hypr/bindings.lua"
+  run shortcuts --json
+  [ "$status" -eq 0 ]
+  jq -e '.problem | contains("nova/hypr/input.lua:1:")' <<<"$output"
+  [ "$(jq -c '[.yours[].description]' <<<"$output")" = '["SSH"]' ]
+  [ "$(jq '.shortcuts | length' <<<"$output")" -ge 150 ]
   run shortcuts set float-or-tile "SUPER + Y"
-  [ "$status" -eq 1 ]
-  [ "$output" = "nova-shortcuts: Nova's shortcuts are not in your Hyprland config." ]
+  [ "$status" -eq 0 ]
+  # Settings' own file, after it, still sets the layout the keys are read in.
+  echo 'hl.config({ input = { kb_layout = "it" } })' >"$XDG_STATE_HOME/nova/toggles/hypr/input-settings.lua"
+  [ "$(field scale-up caps)" = "Super + -" ]
+}
+
+@test "from a text console: the first Hyprland running is reached" {
+  shortcuts set close-window "SUPER + Q"
+  unset HYPRLAND_INSTANCE_SIGNATURE XDG_RUNTIME_DIR
   run shortcuts reset --all
   [ "$status" -eq 0 ]
   [ ! -e "$(file)" ]
@@ -435,7 +445,7 @@ EOF
   grep -qxE '  Super \+ Q +Close window \(was Super \+ W\) +close-window' <<<"$output"
   grep -qxE '  Super \+ Shift \+ B +Browser +browser' <<<"$output"
   grep -qx 'System' <<<"$output"
-  rm "$HOME/.config/nova/hypr/hyprland.lua"
+  rm "$NOVA_PATH/default/hypr"
   run shortcuts --json
   [ "$status" -eq 0 ]
   jq -e '(.shortcuts | length) == 0 and (.problem | contains("no Hyprland config"))' <<<"$output"

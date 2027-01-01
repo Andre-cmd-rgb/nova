@@ -5,20 +5,11 @@
 
 # What Settings → Displays changes, and how it is kept. A change applies at
 # once and is written down only when it is kept (`keep`, the page's Keep
-# button); otherwise it goes back by itself after 15 s, so a mode the display
-# cannot show, which leaves it black, undoes itself. Kept settings are
-# ~/.local/state/nova/monitors.json, one entry a display, written out as
-# Hyprland rules in toggles/hypr/display-settings.lua, which loads after
-# ~/.config/nova/hypr/monitors.lua and so wins over it. `reset` hands a display
-# back to that file. The laptop's own display is switched on and off by
-# nova-hyprland-monitor-internal, as the bar's Display menu does.
-#
-# An arrangement (`position`) is kept for the displays on when it is made,
-# as a Mac keeps one: display-arrangements.json, the latest first, written
-# into the same Lua for data/hypr/displays.lua, which puts the displays where
-# their arrangement has them whenever those same displays are on, at the
-# desk or back from it. The running config, which reads that file only as it
-# loads, is given the arrangement too, as it is tried and as it is kept.
+# button); otherwise it goes back by itself after 15 s, so that a mode the
+# display cannot show undoes itself. Kept settings win over
+# ~/.config/nova/hypr/monitors.lua; `reset` hands a display back to that file.
+# An arrangement (`position`) is kept for the displays on when it is made, and
+# is theirs again whenever those same displays are on.
 #
 #   nova monitor set DP-2 mode 2560x1440@143.97
 #   nova monitor set DP-2 scale 1.25
@@ -28,11 +19,12 @@
 
 set -euo pipefail
 
+# The settings by display, and the rules for Hyprland made from them and from
+# the arrangements, the latest first (data/hypr/displays.lua takes them).
 STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/nova
 SAVED=$STATE_DIR/monitors.json
 RULES=$STATE_DIR/toggles/hypr/display-settings.lua
 ARRANGEMENTS=$STATE_DIR/display-arrangements.json
-# How many arrangements are kept: one for each set of displays, the latest.
 ARRANGEMENTS_KEPT=16
 PENDING=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/monitors-pending.json
 REVERT_AFTER=${NOVA_MONITOR_REVERT_AFTER:-15}
@@ -43,21 +35,17 @@ die() {
   exit 1
 }
 
-# Its help, by the nova-cmd-help beside it (on PATH or not), beside the
-# file itself, whatever link or relative path ran it: how it is run, from
-# its nova:args line, and the comment under its nova: lines.
+# By the nova-cmd-help beside this file, whatever link or path ran it.
 help() {
   local self
   self=$(readlink -f -- "${BASH_SOURCE[0]}")
   "${self%/*}/nova-cmd-help" "$self"
 }
 
-# The jq both the list and the rules are made with.
-#
 # A rule is Lua that Hyprland runs, and a display's description comes from
-# the display itself (its EDID), so every string is written with anything but
+# the display itself (its EDID): every string is written with anything but
 # letters, digits and a few separators as an escape, and an entry whose
-# values are not the shapes Nova writes is dropped rather than written.
+# values are not the shapes Nova writes is dropped.
 JQ_LIB='
   def internal: test("^(eDP|LVDS|DSI)-");
   def hex: if . < 16 then "0123456789abcdef"[.:(. + 1)] else ((. / 16 | floor) | hex) + (. % 16 | hex) end;
@@ -71,35 +59,27 @@ JQ_LIB='
     and ((.scale | type == "number" and . > 0 and . <= 4) or .scale == "auto")
     and (.transform | type == "number" and . >= 0 and . <= 3 and floor == .);
   def position: type == "string" and test("^-?[0-9]{1,5}x-?[0-9]{1,5}$");
-  # An arrangement: where each display on is, by its match, given to
-  # data/hypr/displays.lua through $call: "arrangement" in the rules file,
-  # "arrangement_kept" for the running config. One with anything else in it
-  # is left out.
+  # Where each display on is, by its match: $call is "arrangement" in the
+  # rules file, "arrangement_kept" for the running config.
   def arrangement($call):
     if type == "object" and length > 0 and all(to_entries[]; (.key | type == "string" and length > 0) and (.value | position))
-    then "if nova and nova.displays and nova.displays.\($call) then nova.displays.\($call)({ \([to_entries[] | "[\(.key | lua)] = \(.value | lua)"] | join(", ")) }) end"
+    then "nova.displays.\($call)({ \([to_entries[] | "[\(.key | lua)] = \(.value | lua)"] | join(", ")) })"
     else empty end;
   def arrangement: arrangement("arrangement");
-  # A rule for a display: off, or on as it is set. Hyprland makes a rule for
-  # an output it has one for from that one, changing only the keys named, so
-  # one that turns a display back on says disabled = false.
+  # Hyprland keeps what a later rule for the same output leaves out, so one
+  # that turns a display back on says disabled = false.
   def rule($output):
     if .disabled == true then "hl.monitor({ output = \($output | lua), disabled = true })"
     elif valid then "hl.monitor({ output = \($output | lua), disabled = false, mode = \(.mode | lua), position = \(.position | lua), scale = \(if .scale == "auto" then "\"auto\"" else (.scale | tostring) end), transform = \(.transform) })"
     else empty end;
   def gcd($a; $b): if $b == 0 then $a else gcd($b; $a % $b) end;
-  # A scale Hyprland takes for a mode: one that divides it into whole logical
-  # pixels, in steps of 1/120 (nova-hyprland-monitor-scaling rounds the same way).
+  # The next scale up that Hyprland takes for a mode: one that divides it into
+  # whole logical pixels, in steps of 1/120.
   def clean($w; $h): (gcd($w * 120; $h * 120)) as $g | ((. * 120 + 0.5) | floor) as $k0 |
     ([$k0, $g] | min) as $k | first(range($k; $g + 1) | select($g % . == 0)) / 120;
   def logical: (if (.transform % 2) == 1 then [.height, .width] else [.width, .height] end) as [$w, $h] |
     {w: ($w / .scale | round), h: ($h / .scale | round)};
-  # Its match in a rule: the description for a display plugged in, which
-  # follows it from one port or dock to the next, unless the description of
-  # another one starts with it (the same make and model, and the same serial
-  # or none), as a "desc:" rule in Hyprland would match that one too; the
-  # connector for the laptop panel, which never moves. displays.key in
-  # data/hypr/displays.lua is the same.
+  # Its match in a rule, as displays.key in data/hypr/displays.lua has it.
   def key($all): . as $d |
     if (.name | internal) or (.description // "") == ""
       or ([$all[] | select(.name != $d.name and ((.description // "") | startswith($d.description)))] | length) > 0
@@ -219,14 +199,11 @@ propose() { # <candidate json> <live json> <name>...
   rules=$(jq -r --argjson live "$live" --args "$JQ_LIB"' . as $c | $ARGS.positional[] as $name |
     first($live[] | select(.name == $name)) | key($live) as $k | ($c[$k] // empty) | rule($k)' "$@" <<<"$candidate")
   [[ -n $rules ]] || die "that is not a setting Nova can write"
-  # An arrangement waiting is the running config's while it waits, so a
-  # display that comes or goes meanwhile does not take the displays back to
-  # the one before; going back reloads the config, which drops it.
-  # With none, the displays are settled all the same (data/hypr/displays.lua),
-  # in the same go, so a display made larger is never shown over the one next
-  # to it: Hyprland applies the rules of one eval together.
+  # In the same go, so that a display made larger is never shown over the one
+  # next to it. An arrangement waiting is the running config's while it waits;
+  # going back reloads the config, which drops it.
   if [[ $arranged == null ]]; then
-    rules+=$'\n''if nova and nova.displays and nova.displays.changed then nova.displays.changed() end'
+    rules+=$'\n''nova.displays.changed()'
   else
     rules+=$'\n'$(jq -r "$JQ_LIB"' arrangement("arrangement_kept")' <<<"$arranged")
   fi
@@ -240,10 +217,8 @@ propose() { # <candidate json> <live json> <name>...
     cmd_revert --stamp "$stamp" || true
     die "Hyprland did not take the change"
   fi
-  # X11 apps take a new scale at once, and Nova's wallpaper, when it is the
-  # background, is drawn for a new mode or turn (in the background: this
-  # returns at once); one put back comes with the reload, which
-  # nova-sessiond's display watch follows.
+  # X11 apps take a new scale at once, and the wallpaper is drawn for a new
+  # mode or turn.
   nova-hyprland-x11-scale 2>/dev/null || true
   nova-theme sharpen >/dev/null 2>&1 || true
   setsid -f "$SELF" revert --stamp "$stamp" --after "$REVERT_AFTER" </dev/null >/dev/null 2>&1
@@ -263,12 +238,10 @@ cmd_set() {
   key=$(key_of "$live" "$name")
   candidate=$(saved)
   entry=$(jq -c --arg key "$key" '.[$key] // empty' <<<"$candidate")
-  # A display switched off since it was plugged in (the bar's Display menu)
-  # has no settings of its own to come back with: it comes back as its rules
-  # have it, at its best refresh and scale (data/hypr/displays.lua, as the
-  # bar's switch does), with nothing kept and nothing to keep.
+  # Switched off in the bar's Display menu, for this session alone: it comes
+  # back as its rules have it, with nothing to keep.
   if [[ -z $entry && $setting == on ]]; then
-    hyprctl eval "if nova and nova.displays and nova.displays.switch then nova.displays.switch(\"$name\", true) else hl.monitor({ output = \"$name\", disabled = false, mode = \"preferred\", position = \"auto\", scale = \"auto\" }) end" >/dev/null ||
+    hyprctl eval "nova.displays.switch(\"$name\", true)" >/dev/null ||
       die "Hyprland did not take the change"
     return 0
   fi
@@ -336,10 +309,8 @@ cmd_position() { # <name> <where> <other> <live> <candidate>
   ARRANGED=$arranged propose "$candidate" "$live" "${names[@]}"
 }
 
-# The change waiting, written down. An arrangement in it is given to the
-# running config too (it reads the files only as it loads): the displays go
-# back to it, not to the one kept before, the next time they come, with the
-# lid or a plug, as they will after the next reload.
+# The change waiting, written down. The running config has it already, its
+# arrangement too.
 cmd_keep() {
   local arranged
   [[ -f $PENDING ]] || return 0
@@ -347,7 +318,6 @@ cmd_keep() {
   [[ -z $arranged ]] || keep_arrangement "$arranged"
   save "$(jq -c .candidate "$PENDING")"
   rm -f "$PENDING"
-  [[ -z $arranged ]] || hyprctl eval "$(jq -r "$JQ_LIB"' arrangement("arrangement_kept")' <<<"$arranged")" >/dev/null 2>&1 || true
 }
 
 # Back to what was kept: Hyprland reads its rules again, which drops the
@@ -386,12 +356,9 @@ cmd_reset() {
   hyprctl reload >/dev/null
 }
 
-# What the scale keys and the bar's Display menu changed live
-# (nova-hyprland-monitor-scaling's scale), kept for that display so the next
-# load of the config does not take it back: in its settings, or, for a
-# display Settings keeps none for, in new ones at the mode it shows, placed
-# as Hyprland places it ("auto"), so it moves nowhere it would not. The
-# scale is kept as the exact 1/120 step Hyprland takes.
+# What the scale keys and the bar changed live (displays.rescale in
+# data/hypr/displays.lua), kept for the next load of the config: in the
+# display's settings, or in new ones at the mode it shows.
 cmd_remember() { # <display> scale <value>
   local name=${1:-} value=${3:-} live key kept entry
   [[ ${2:-} == scale && $value =~ ^[0-9]+([.][0-9]+)?$ ]] || return 0
@@ -401,9 +368,8 @@ cmd_remember() { # <display> scale <value>
   kept=$([[ -f $SAVED ]] && jq -c 'if type == "object" then . else {} end' "$SAVED" 2>/dev/null || echo '{}')
   entry=$(jq -c --arg key "$key" '.[$key] // empty' <<<"$kept")
   [[ -n $entry ]] || entry=$(entry_now "$live" "$name" | jq -c '.position = "auto"')
-  # At the step Hyprland takes for the mode it shows, exactly, as Settings
-  # keeps a scale: a step written short (1.33333 for 160/120) is a scale of
-  # its own to the rest of Nova.
+  # As the exact step of 1/120: 1.33333 for 160/120 is another scale to the
+  # rest of Nova.
   save "$(jq -c --arg key "$key" --argjson entry "$entry" --argjson s "$value" --argjson live "$live" --arg name "$name" "$JQ_LIB"'
     first($live[] | select(.name == $name)) as $d | .[$key] = ($entry | .scale = ($s | clean($d.width; $d.height)))' <<<"$kept")"
 }

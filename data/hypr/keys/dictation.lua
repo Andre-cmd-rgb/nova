@@ -1,7 +1,6 @@
--- Dictation (the shell's nova.dictation): hold SUPER + D and speak, and the
--- words are pasted where the cursor is once it is let go. A tap leaves the
--- microphone on until the next press; the shell tells a hold from a tap by
--- the time between the two. The press and the release are one shortcut.
+-- Dictation: hold SUPER + D and speak, and the words are pasted where the
+-- cursor is once it is let go. A tap leaves the microphone on until the next
+-- press. The press and the release are one shortcut.
 
 nova.section("Dictation")
 

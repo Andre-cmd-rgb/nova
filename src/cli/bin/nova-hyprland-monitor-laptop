@@ -5,6 +5,6 @@
 
 set -euo pipefail
 
-# The panel is on eDP, LVDS or DSI, and stays listed while it is off. Without
-# one this prints nothing, and still succeeds: callers test for a name.
-hyprctl monitors all -j | jq -r 'first(.[].name | select(test("^(eDP|LVDS|DSI)-"))) // empty'
+# Listed while it is off too. Without one this prints nothing, and succeeds:
+# callers test for a name, which they may put in Lua.
+hyprctl monitors all -j | jq -r 'first(.[].name | select(test("^(eDP|LVDS|DSI)-[0-9]+$"))) // empty'

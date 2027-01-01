@@ -1,0 +1,13 @@
+[Unit]
+Description=Watch Hyprland's settings, Nova's and yours
+ConditionUser=!@system
+PartOf=nova-session.target
+
+[Path]
+PathChanged=%h/.config/nova/hypr
+PathChanged=/usr/share/nova/default/hypr
+# pacman's lock comes and goes here: an update is taken as it ends.
+PathChanged=/var/lib/pacman
+
+[Install]
+WantedBy=nova-session.target

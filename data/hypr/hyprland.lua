@@ -1,14 +1,34 @@
--- What Nova's Hyprland runs (nova-session-start passes this file to it).
--- Yours go in ~/.config/nova/hypr, loaded after Nova's own so that they win;
--- ~/.config/hypr belongs to other Hyprland sessions and is never read.
+-- Nova's Hyprland settings: nova-session-start runs Hyprland with this file.
+-- Yours go in ~/.config/nova/hypr, loaded after Nova's so that they win.
+-- ~/.config/hypr is other Hyprland sessions', and is never read.
 
 dofile((os.getenv("NOVA_PATH") or "/usr/share/nova") .. "/default/hypr/bootstrap.lua")
 
-require("default.hypr.nova")
+require("default.hypr.lib")
+-- Before any display rule is made: it notes them all.
+require("default.hypr.displays")
+require("default.hypr.session")
+require("default.hypr.autostart")
 
+-- The shortcuts, in the order Settings lists them, with your changes from there.
+nova.read_shortcut_changes()
+for _, keys in ipairs({ "windows", "apps", "capture", "dictation", "desktop", "clipboard", "media" }) do
+  require("default.hypr.keys." .. keys)
+end
+nova.section(nil)
+
+require("default.hypr.env")
+require("default.hypr.look")
+require("default.hypr.behavior")
+require("default.hypr.input")
+require("default.hypr.rules")
+
+-- A file that may not be there, or may hold a mistake. Hyprland keeps a
+-- mistake to its own file and shows its line on the screen; the rest loads.
+pcall(require, "current.theme.hyprland")
 for _, name in ipairs({ "monitors", "input", "bindings", "looknfeel", "autostart" }) do
-  nova.run_if_present(os.getenv("HOME") .. "/.config/nova/hypr/" .. name .. ".lua")
+  pcall(require, "hypr." .. name)
 end
 
--- Settings switched from the menu (window gaps and the like).
+-- What Settings and the menu switch, last, so that they win over all of it.
 require("default.hypr.toggles")

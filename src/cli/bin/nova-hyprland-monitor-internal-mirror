@@ -5,67 +5,51 @@
 
 set -euo pipefail
 
-case ${1:-} in
-  on | off | toggle | recover) ;;
-  *)
-    echo "Usage: ${0##*/} {on|off|toggle|recover}" >&2
-    exit 2
-    ;;
-esac
-
 # Mirroring is a toggle, a rule the Hyprland config loads at every reload: the
 # first external display that is on shows what the panel shows.
-toggle=internal-monitor-mirror
-flag=${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/hypr/$toggle.lua
-# Looked up whatever the action: one Hyprland cannot answer changes nothing.
-panel=$(nova-hyprland-monitor-laptop)
-external=$(hyprctl monitors -j | jq -r 'first(.[].name | select(test("^(eDP|LVDS|DSI)-") | not)) // empty')
+toggles=${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/hypr
+rule=$toggles/internal-monitor-mirror.lua
 
-notify() { nova-notification-send -g 󰍹 "$1"; }
+say() { nova-notification-send -g 󰍹 "$1"; }
+refuse() { say "$1"; exit 1; }
 
 turn_on() {
-  if [[ -z $external ]]; then
-    notify "No external monitors found for mirror"
-    exit 1
-  fi
-  if [[ -z $panel ]]; then
-    notify "No laptop monitor found to mirror"
-    exit 1
-  fi
-  # Both names go into Lua the config runs, so only plain connector names: a
-  # headless output made by hand can be called anything.
-  if [[ ! $panel =~ ^[A-Za-z0-9._-]+$ || ! $external =~ ^[A-Za-z0-9._-]+$ ]]; then
-    notify "Refusing unsafe monitor name"
-    exit 1
-  fi
-
-  # A panel that is off has nothing to mirror. Only where it is off: taking
-  # the rule away reloads the config, as the mirror's own rule does below.
-  ! nova-hyprland-toggle-enabled internal-monitor-disable || nova-hyprland-toggle internal-monitor-disable off
-  if nova-hyprland-toggle-disabled "$toggle"; then
-    mkdir -p "${flag%/*}"
-    printf 'hl.monitor({ output = "%s", mode = "preferred", position = "auto", scale = 1, mirror = "%s" })\n' \
-      "$external" "$panel" >"$flag"
-    notify "Mirroring enabled ($external)"
-    hyprctl reload
-  fi
+  local panel external
+  # A plain connector name: it goes into Lua, and a headless output made by
+  # hand can be called anything.
+  external=$(hyprctl monitors -j |
+    jq -r 'first(.[].name | select(test("^[A-Za-z0-9-]+$") and (test("^(eDP|LVDS|DSI)-") | not))) // empty')
+  [[ -n $external ]] || refuse "No external monitors found for mirror"
+  panel=$(nova-hyprland-monitor-laptop)
+  [[ -n $panel ]] || refuse "No laptop monitor found to mirror"
+  [[ ! -f $rule ]] || return 0
+  mkdir -p "$toggles"
+  # A panel that is off has nothing to mirror.
+  rm -f "$toggles/internal-monitor-disable.lua"
+  printf 'hl.monitor({ output = "%s", mode = "preferred", position = "auto", scale = 1, mirror = "%s" })\n' \
+    "$external" "$panel" >"$rule"
+  hyprctl reload >/dev/null
+  say "Mirroring enabled ($external)"
 }
 
 turn_off() {
-  if nova-hyprland-toggle-enabled "$toggle"; then
-    nova-hyprland-toggle "$toggle" off
-    notify "Extended mode restored"
-  fi
+  [[ -f $rule ]] || return 0
+  nova-hyprland-toggle internal-monitor-mirror off
+  say "Extended mode restored"
 }
 
-case $1 in
+case ${1:-} in
   on) turn_on ;;
   off) turn_off ;;
-  toggle) if nova-hyprland-toggle-enabled "$toggle"; then turn_off; else turn_on; fi ;;
+  toggle) if [[ -f $rule ]]; then turn_off; else turn_on; fi ;;
   # The display mirrored to is gone: the panel is the desktop again.
   recover)
-    if ! nova-hyprland-monitor-external-active && nova-hyprland-toggle-enabled "$toggle"; then
-      nova-hyprland-toggle "$toggle" off
+    if [[ -f $rule ]] && ! nova-hyprland-monitor-external-active; then
+      nova-hyprland-toggle internal-monitor-mirror off
     fi
+    ;;
+  *)
+    echo "Usage: ${0##*/} {on|off|toggle|recover}" >&2
+    exit 2
     ;;
 esac

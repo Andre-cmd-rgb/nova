@@ -1,13 +1,10 @@
--- Window and layer rules. Hyprland applies every rule that matches a window,
--- in order, so where two set the same thing the later one wins: keep the
--- order. https://wiki.hypr.land/Configuring/Basics/Window-Rules/
+-- Window and layer rules. Every rule that matches a window applies, in order,
+-- so of two that set the same thing the later one wins. A class or a title is
+-- matched whole. Hyprland floats dialogs by itself: windows with a parent, or
+-- of a fixed size. https://wiki.hypr.land/Configuring/Basics/Window-Rules/
 
--- No program maximizes itself; the layout decides a window's size.
+-- The layout decides a window's size, not the program.
 nova.window(".*", { suppress_event = "maximize" })
-
--- Every window starts a little see-through (the rule at the end). A rule
--- below that takes the tag off a window keeps it opaque, or gives it its own.
-nova.window(".*", { tag = "+default-opacity" })
 
 -- What an X11 program drags (an icon, a tab) is a nameless floating window,
 -- which must not take the focus mid-drag.
@@ -16,136 +13,104 @@ nova.window(
   { no_focus = true }
 )
 
--- A window that names no app floats in the middle of the screen, at the size
--- it asks for: most often a dialog an app shows before it has named itself,
--- such as Chrome's terms of service the first time it starts. It holds for
--- every native window with no app ID, a game or a tool drawn with GLFW,
--- winit or Bevy that names none too: the title cannot narrow it, Chrome's
--- being in the language of the system.
+-- Only what floats has a shadow: a tile's would fall on nothing but gaps.
+nova.window({ float = false }, { no_shadow = true })
+
+-- Blur costs GPU time for each window that has it: terminals alone, whose
+-- background is a little see-through. They carry the terminal tag, which
+-- SUPER + C and V go by too.
+nova.window(
+  "(Alacritty|kitty|com\\.mitchellh\\.ghostty|foot|org\\.codeberg\\.dnkl\\.foot|(org\\.)?wezterm.*|org\\.nova\\..*|TUI\\..*)",
+  { tag = "+terminal" }
+)
+nova.window(".*", { no_blur = true })
+nova.window({ tag = "terminal" }, { no_blur = false })
+
+-- SUPER + BACKSPACE tags a window so.
+nova.window({ tag = "see-through" }, { opacity = "0.85 0.85" })
+
+-- ------------------------------------------------- what floats, and where
+
+-- A window that names no app floats in the middle, at the size it asks for:
+-- most often a dialog shown before the app has named itself (Chrome's terms).
 nova.window({ class = "^$", xwayland = false }, { float = true, center = true })
 
--- Browsers are opaque while focused. Their dialogs float, as every app's do
--- (a window with a parent, or of a fixed size).
-nova.window(
-  "((google-)?[cC]hrom(e|ium)|[bB]rave-browser|[mM]icrosoft-edge|Vivaldi-stable|helium)",
-  { tag = "+chromium-based-browser" }
-)
-nova.window("([fF]irefox|zen|librewolf)", { tag = "+firefox-based-browser" })
-nova.window({ tag = "chromium-based-browser" }, { tag = "-default-opacity", opacity = "1.0 0.985" })
-nova.window({ tag = "firefox-based-browser" }, { tag = "-default-opacity", opacity = "1.0 0.985" })
--- YouTube and Zoom installed as web apps are video, and fully opaque.
-local video_web_apps = "(^.+-youtube\\.com__.*$|^.+-app\\.zoom\\.us__wc_home.*$)"
-nova.window(video_web_apps, { tag = "-chromium-based-browser" })
-nova.window(video_web_apps, { tag = "-default-opacity" })
--- The "… is sharing your screen" bar a browser opens goes out of sight.
-nova.window({ title = ".*is sharing.*" }, { workspace = "special silent" })
+-- The shell's own (Settings, the Calendar, Quick Look, the file picker...), at
+-- the size they ask for.
+nova.window("org\\.quickshell", { float = true, center = true })
+-- The welcome stays in sight while the keys it teaches are tried.
+nova.window({ class = "org\\.quickshell", title = "Welcome to Nova" }, { pin = true })
 
-nova.window("(Share|localsend)", { float = true, center = true })
-nova.window("localsend", { size = { 1100, 700 } })
-
--- The shell's bar, menus and pickers appear at once, without the fade layers
--- get. Panels fade themselves, and skip it when one hands over to another.
-hl.layer_rule({ match = { namespace = "nova-bar" }, no_anim = true, animation = "none" })
-hl.layer_rule({ match = { namespace = "nova-bar-shade" }, no_anim = true, animation = "none" })
-hl.layer_rule({
-  match = { namespace = "^(nova-menu|nova-image-picker|nova-emojis|nova-clipboard|nova-keyboard-panel)$" },
-  no_anim = true,
-  animation = "none",
+-- Small tools and viewers, in the middle at 876x600, or most of a small screen.
+nova.window({ tag = "floating-window" }, {
+  float = true,
+  center = true,
+  size = { "(min(876, monitor_w*0.94))", "(min(600, monitor_h*0.86))" },
 })
--- The shell's windows (Settings, the Calendar, the Calculator, the welcome,
--- the App Center, Quick Look, which sizes its window to what it shows, and
--- the file picker apps get, titled as the app asks) float in the middle of
--- the screen at the size they ask for, opaque: they draw in the theme's own
--- background, and text behind would show through.
-nova.window({ class = "^org\\.quickshell$" }, { float = true, center = true, tag = "-default-opacity" })
+for _, class in ipairs({
+  "org\\.nova\\.(btop|terminal|bash)", "org\\.codeberg\\.dnkl\\.foot", "TUI\\.float",
+  "imv|mpv|org\\.gnome\\.(Loupe|Evince|Papers|FileRoller|font-viewer|Characters|baobab|DiskUtility)",
+  "org\\.kde\\.(gwenview|okular|ark|kcharselect|partitionmanager)",
+  "(org\\.pulseaudio\\.)?pavucontrol|nm-connection-editor|\\.?blueman-manager(-wrapped)?|system-config-printer",
+  -- Every window of a portal is a dialog: a file, a screen to share, a permission.
+  "xdg-desktop-portal-(gtk|gnome|kde)|org\\.freedesktop\\.impl\\.portal\\.desktop\\.kde",
+}) do
+  nova.window("(" .. class .. ")", { tag = "+floating-window" })
+end
+nova.window({
+  class = "(sublime_text|DesktopEditors|org\\.gnome\\.Nautilus|org\\.kde\\..*)",
+  title = "(Open.*Files?|Open [Ff]older.*|Save.*Files?|Save.*As|Save|All Files|.*wants to (open|save).*|[Cc]hoose.*)",
+}, { tag = "+floating-window" })
 
--- Picture-in-picture: a small opaque window at the top right, on every
--- workspace. Google Meet's is titled after the meeting, and goes bottom right.
-nova.window({ title = "(Picture.?in.?[Pp]icture)" }, { tag = "+pip" })
-local function pip(match, move)
+-- Dialogs that size themselves.
+nova.window(
+  "(org\\.gnome\\.Calculator|org\\.kde\\.(kcalc|polkit-kde-authentication-agent-1)|polkit-gnome-.*|zenity|yad|hyprland-(share-picker|dialog)|Share)",
+  { float = true, center = true }
+)
+nova.window("localsend(_app)?", { float = true, center = true, size = { 1100, 700 } })
+
+-- Picture-in-picture: small, on every workspace, at the top right. Google
+-- Meet's is titled after the meeting, and goes to the bottom right.
+local function pip(match, y)
   nova.window(match, {
-    tag = "-default-opacity",
     float = true,
     pin = true,
     size = { 600, 338 },
     keep_aspect_ratio = true,
     border_size = 0,
-    opacity = "1 1",
-    move = move,
+    move = { "(monitor_w-window_w-40)", y },
   })
 end
-pip({ tag = "pip" }, { "(monitor_w-window_w-40)", "(monitor_h*0.04)" })
-pip({ tag = "chromium-based-browser", title = "^Meet - .+" }, { "(monitor_w-window_w-40)", "(monitor_h-window_h-40)" })
+pip({ title = "(Picture.?in.?[Pp]icture)" }, "(monitor_h*0.04)")
+pip({ class = "((google-)?[cC]hrom(e|ium)|[bB]rave-browser|[mM]icrosoft-edge|[vV]ivaldi-stable|helium)", title = "Meet - .+" },
+  "(monitor_h-window_h-40)")
 
-nova.window("qemu", { tag = "-default-opacity", opacity = "1 1" })
+-- The "… is sharing your screen" bar a browser opens goes out of sight.
+nova.window({ title = ".*is sharing.*" }, { workspace = "special silent" })
 
--- The screenshot region picker (slurp) shows at once.
-hl.layer_rule({ match = { namespace = "selection" }, no_anim = true, animation = "none" })
-
-nova.window("steam", { float = true, idle_inhibit = "fullscreen" })
+nova.window("steam", { float = true })
 nova.window({ class = "steam", title = "Steam" }, { center = true, size = { 1100, 700 } })
-nova.window("steam.*", { tag = "-default-opacity", opacity = "1 1" })
 nova.window({ class = "steam", title = "Friends List" }, { size = { 460, 800 } })
 
--- Windows tagged floating-window float in the middle of the screen at 875x600,
--- or at most of a small screen (a 1024x600 panel).
-nova.window({ tag = "floating-window" }, {
-  float = true,
-  center = true,
-  size = { "(min(875, monitor_w*0.94))", "(min(600, monitor_h*0.86))" },
-})
-nova.window(
-  "(org.nova.btop|org.nova.terminal|org.nova.bash|org.codeberg.dnkl.foot|org.gnome.Evince|TUI.float|imv|mpv|org.gnome.Loupe)",
-  { tag = "+floating-window" }
-)
--- Every window of the GTK portal is a dialog: a file picker, a screen to
--- share, a permission to give.
-nova.window("xdg-desktop-portal-gtk", { tag = "+floating-window" })
-nova.window({
-  class = "(sublime_text|DesktopEditors|org.gnome.Nautilus)",
-  title = "^(Open.*Files?|Open [Ff]older.*|Save.*Files?|Save.*As|Save|All Files|.*wants to (open|save).*|[Cc]hoose.*)",
-}, { tag = "+floating-window" })
+-- ------------------------------------------------------------------ games
 
--- Video, images and recording are never see-through.
-nova.window(
-  "^(zoom|vlc|mpv|org.kde.kdenlive|com.obsproject.Studio|com.github.PintaProject.Pinta|imv|org.gnome.Loupe)$",
-  { tag = "-default-opacity", opacity = "1 1" }
-)
+-- Steam's (steam_app_<id>), Windows programs under Wine or Proton
+-- (<name>.exe), and the rest by name: an X11 window cannot say that it is a
+-- game, which is what variable refresh goes by (behavior.lua).
+nova.window("(steam_app_[0-9]+|.+\\.exe|Minecraft.*|gamescope|retroarch|com\\.libretro\\.RetroArch)", { content = "game" })
+-- The screen stays on for one, and for Steam's own full screen.
+nova.window({ content = "game" }, { idle_inhibit = "fullscreen" })
+nova.window("(steam|steam_app_[0-9]+|.+\\.exe)", { idle_inhibit = "fullscreen" })
 
--- Games are never see-through, and keep the screen on while fullscreen. A
--- see-through window is blended over what is behind it on every frame; an
--- opaque fullscreen one can go to the display as it is (direct scanout). By
--- what a game says it is (the content-type protocol: gamescope and SDL's
--- games say "game"), and by name where it says nothing: Steam's games
--- (steam_app_<id>), Windows programs under Wine or Proton (<name>.exe),
--- Minecraft, gamescope, RetroArch.
-local game = { tag = "-default-opacity", opacity = "1 1", idle_inhibit = "fullscreen" }
-nova.window({ content = "game" }, game)
-nova.window("(steam_app_[0-9]+|.+\\.exe|Minecraft.*|gamescope|retroarch|com\\.libretro\\.RetroArch)", game)
-
--- A window popped out (SUPER + O) keeps round corners when the others are
--- square (looknfeel.lua, or no gaps), to tell it apart.
-nova.window({ tag = "pop" }, { rounding = 8 })
-
--- Tag a window noidle, in rules of your own, and the screen stays on while
--- it is open.
+-- Yours to use: a window tagged noidle keeps the screen on while it is open.
 nova.window({ tag = "noidle" }, { idle_inhibit = "always" })
 
--- Terminals, Nova's own windows among them, carry the terminal tag, which
--- SUPER + C and SUPER + V go by (keys/clipboard.lua) and themes can style.
--- A class is matched in full, so foot's other app ID is spelled out.
-nova.window(
-  "(Alacritty|kitty|com.mitchellh.ghostty|foot|org\\.codeberg\\.dnkl\\.foot|wezterm|org\\.nova\\..*|TUI\\..*)",
-  { tag = "+terminal" }
-)
+-- ----------------------------------------------------------------- layers
 
--- Whatever still has the tag is a little see-through: 0.985 focused, 0.96 not.
-nova.window({ tag = "default-opacity" }, { opacity = "0.985 0.96" })
-
--- Blur behind terminals, and behind nothing else:
--- every window is a little see-through, and blur behind each would cost GPU
--- work for all of them, for a difference too faint to see. A terminal asks
--- for its blur too (blur=yes in the theme's foot.ini), without which
--- Hyprland draws none behind it.
-nova.window(".*", { no_blur = true })
-nova.window({ tag = "terminal" }, { no_blur = false })
+-- The bar, the menus and the region picker show at once. Panels fade
+-- themselves, and skip it when one hands over to another.
+hl.layer_rule({
+  match = { namespace = "(nova-(bar|bar-shade|menu|image-picker|emojis|clipboard|keyboard-panel)|selection)" },
+  no_anim = true,
+  animation = "none",
+})
