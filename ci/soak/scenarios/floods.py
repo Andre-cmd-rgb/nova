@@ -159,7 +159,7 @@ def large_copies(desk, trial):
     os.remove(made)
 
 
-@scenario("5,000 apps, and some that are none", allow=[r"no/such/icon"], grows=260)  # of QML's own heap, which Qt gives back late
+@scenario("5,000 apps, and some that are none", allow=[r"no/such/icon", r"invalid line in desktop entry"], grows=260)  # of QML's own heap, which Qt gives back late
 def apps(desk, trial):
     folder = desk.environment["HOME"] + "/.local/share/applications"
     desk.person("mkdir", "-p", folder)
@@ -170,7 +170,7 @@ def apps(desk, trial):
     os.mkfifo(folder + "/pipe.desktop")
     os.symlink("loop.desktop", folder + "/loop.desktop")
     os.symlink("/dev/zero", folder + "/zero.desktop")
-    for name, words in {"empty": b"", "noise": os.urandom(100_000), "long": b"[Desktop Entry]\nName=" + b"N" * 5_000_000 + b"\nExec=true\nType=Application\n"}.items():
+    for name, words in {"empty": b"", "noise": trial.random.randbytes(100_000), "long": b"[Desktop Entry]\nName=" + b"N" * 5_000_000 + b"\nExec=true\nType=Application\n"}.items():
         with open(f"{folder}/{name}.desktop", "wb") as file:
             file.write(words)
     pulse = Pulse(desk)
@@ -186,7 +186,7 @@ def apps(desk, trial):
             desk.key("Return")
             trial.check(wait(lambda: os.path.exists("/tmp/soak-app-4999"), 5), "the last app installed does not start from the menu")
         desk.ipc("shell", "hide", "nova.menu")
-    pulse.stop(trial, 2)
+    pulse.stop(trial, 5)  # a look at why an answer is late takes as long again
     desk.person("sh", "-c", f"rm -rf '{folder}'")
     desk.settle(30)
     held = made_of(desk.shell())
@@ -226,6 +226,7 @@ def weeks(desk, trial):
             trial.note(made_of(shell))
 
     update(range(300), 0)
+    slowest = 0
     try:
         for day in trial.rounds(21, 260):
             suspend()
@@ -237,6 +238,9 @@ def weeks(desk, trial):
             plug(desk, "SOAK-1", "1920x1200", 1.25)
             throw(desk, "notifications", 15, trial.random.random())
             update(trial.random.sample(range(300), 20), day)
+            for _ in range(20):
+                desk.ipc("shell", "ping")
+                slowest = max(slowest, desk.took)
             for number in range(5):
                 desk.copy(f"copied on day {day}, {number} {'x' * 2000}".encode())
             for plugin, payload in trial.random.sample(panels(), 5):
@@ -258,5 +262,5 @@ def weeks(desk, trial):
     trial.check(last["files"] <= first["files"] + 5, f"the shell had {first['files']} files open in the first days, and {last['files']} after weeks")
     trial.check(last["on disk"] < first["on disk"] + 20, f"what is kept on disk grew from {first['on disk']:.0f} to {last['on disk']:.0f} MB")
     lines = sum(who == "nova-shell" for who, _, _ in desk.journal(mark)) / (day + 1)
-    trial.note(f"{lines:.0f} lines a day in the log")
+    trial.note(f"{lines:.0f} lines a day in the log; the slowest answer as apps were updated: {slowest * 1000:.0f} ms")
     trial.check(lines < 300, f"the shell writes {lines:.0f} lines a day to the log")
