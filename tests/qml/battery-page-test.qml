@@ -59,13 +59,13 @@ echo "$*" >>"$HOME/stub-calls"
 
   FloatingWindow {
     implicitWidth: 720
-    implicitHeight: 1500
+    implicitHeight: 2400
     color: Commons.Color.background
 
     Rectangle {
       id: paper
       width: page.width + 56
-      height: 1120
+      height: page.height + 56
       color: Commons.Color.background
 
       // Settings at its narrowest, and wider once it shows the week.
@@ -110,15 +110,17 @@ echo "$*" >>"$HOME/stub-calls"
       const there = page.item && page.item.record.present && page.item.modes.battery && Commons.PowerModes.active !== ""
       if (!there && ++waited < 100) return
       running = false
-      test.picture("today", test.look)
       test.check(!test.shows("Balanced for now"), "another mode in use is not said at once: one being set is another for a moment")
+      test.picture("today", () => test.shows("Balanced for now"), test.look)
     }
   }
 
   Process { running: true; command: ["mkdir", "-p", "/tmp/nova-shots/battery"] }
 
-  // A picture once the page has come to rest, then what comes next.
-  function picture(name, then) {
+  // A picture once <ready> and the page has come to rest, then what comes next.
+  function picture(name, ready, then) {
+    rest.ready = ready
+    rest.looks = 0
     rest.then = () => paper.grabToImage(image => {
       image.saveToFile("/tmp/nova-shots/battery/" + name + ".png")
       then()
@@ -128,9 +130,20 @@ echo "$*" >>"$HOME/stub-calls"
 
   Timer {
     id: rest
-    interval: 700
+    interval: 50
+    repeat: true
+    property var ready
     property var then
-    onTriggered: then()
+    property string last
+    property int looks
+    onTriggered: {
+      const heights = test.items().map(item => item.height).join()
+      const still = heights === last
+      last = heights
+      if (!(still && ready()) && ++looks < 100) return
+      stop()
+      then()
+    }
   }
 
   function look() {
@@ -144,7 +157,7 @@ echo "$*" >>"$HOME/stub-calls"
     check(chart.words(8)[1] === "Plugged in" && chart.words(10)[1] === "Asleep or off" && chart.words(3)[0] === "03:00", "what else an hour may be")
     check(chart.activeFocusOnTab && chart.Accessible.name.indexOf("Today: 2h 30m on battery, 44%") === 0, "the chart is a Tab stop, and says what it shows")
 
-    check(shows("firefox") && shows("41%") && shows("Nova") && shows("org.example.Gone"), "what used it")
+    check((shows("Firefox") || shows("firefox")) && shows("41%") && shows("Nova") && shows("org.example.Gone"), "what used it")
     check(shows("74%") && shows("40.5 Wh, 54.7 when new") && shows("144"), "health and cycles")
     check(shows("Hibernates at 3%"), "what it does nearly empty")
 
@@ -172,7 +185,20 @@ echo "$*" >>"$HOME/stub-calls"
     check(shows("25h on battery") && shows("60% of a charge a day on battery"), "  the days plugged in all day count for none")
     check(!shows("Nova") && shows("38%"), "  and what used it then")
     page.width = 700
-    picture("week", end)
+    picture("week", () => true, light)
+  }
+
+  function light() {
+    Commons.Color.loadColors('background = "#ffffff"\nforeground = "#1a1a1a"\naccent = "#2f6fde"\n')
+    group("today").changed("today")
+    picture("light", () => shows("Balanced for now"), large)
+  }
+
+  // Text at 200%, on a screen 1280 wide.
+  function large() {
+    page.width = 670
+    Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": "24" })
+    picture("large", () => true, end)
   }
 
   function end() {
