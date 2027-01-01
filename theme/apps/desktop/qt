@@ -11,8 +11,13 @@
 icons=$(icon_theme)
 sed -e "s/@font@/Inter,$(points 10)/; s/@small@/Inter,$(points 8)/; s/@fixed@/monospace,$(points 10)/" \
   -e "s/@icons@/${icons:-breeze$([[ $mode == light ]] || echo -dark)}/" "$theme/kdeglobals" | put "$look/etc/kdeglobals"
-# The same as a scheme, which an app's own list of schemes shows as Nova.
-sed -n 's/\[\$i\]//; /^# Nova only/q; p' "$theme/kdeglobals" | put "$look/share/color-schemes/Nova.colors"
+# The same as a scheme, which an app's own list of schemes shows as Nova. And in
+# the place of Breeze's two: without KDE's theme (apps.env) its apps take one of
+# those, and had a toolbar of Breeze's grey.
+for scheme in Nova BreezeDark BreezeLight; do
+  sed -n "s/\[\$i\]//; s/^Name=.*/Name=${scheme/Breeze/Breeze }/; /^# Nova only/q; p" "$theme/kdeglobals" |
+    put "$look/share/color-schemes/$scheme.colors"
+done
 # The page of its editors, Kate's and KWrite's.
 put "$look/share/org.kde.syntax-highlighting/themes/nova.theme" <"$theme/kde-editor.theme"
 # A helper of KDE's would write Plasma's look into GTK's settings.

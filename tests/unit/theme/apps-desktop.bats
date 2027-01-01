@@ -334,6 +334,9 @@ fake_icons() {
   grep -qxF 'widgetStyle[$i]=Breeze' "$look/etc/kdeglobals"
   fails grep -qF -e '[$i]' -e widgetStyle "$look/share/color-schemes/Nova.colors"
   grep -qxF 'ColorScheme=Nova' "$look/share/color-schemes/Nova.colors"
+  # What KDE's apps take where its own theme is not installed.
+  grep -qxF 'Name=Breeze Dark' "$look/share/color-schemes/BreezeDark.colors"
+  diff <(grep -v ^Name= "$look/share/color-schemes/Nova.colors") <(grep -v ^Name= "$look/share/color-schemes/BreezeLight.colors")
   [ ! -e "$HOME/.config/kdeglobals" ]
 }
 
