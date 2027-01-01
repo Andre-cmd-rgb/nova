@@ -98,10 +98,15 @@ ShellRoot {
       check(!dictation.downloading && dictation.message.includes(dictation.modelSize), "its size first, and none of it yet")
       check(dictation.press() === "downloading", "a second press downloads")
       waiter.when(() => dictation.phase === "offer", "one that stopped", () => {
-        check(dictation.progress === 40 && dictation.downloadFailed, "says so")
-        dictation.helper = ["sh", "-c", "echo 90%; echo Checking; exec sleep 30"]
+        check(dictation.progress === 40 && dictation.message === "The download stopped", "says so")
+        dictation.helper = ["sh", "-c", "exit 3"]
         dictation.press()
-        waiter.when(() => dictation.verifying, "and the next press carries on", stopped)
+        waiter.when(() => dictation.noRoom, "one with no room for it", () => {
+          check(dictation.phase === "offer" && dictation.message.includes("free space"), "says what it needs")
+          dictation.helper = ["sh", "-c", "echo 90%; echo Checking; exec sleep 30"]
+          dictation.press()
+          waiter.when(() => dictation.verifying, "and the next press carries on", stopped)
+        })
       })
     })
   }

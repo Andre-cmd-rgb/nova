@@ -69,12 +69,75 @@ stub() { # name body: logs "name args" to $CALLS, then runs body
 }
 
 @test "a download that fails keeps its part, and says so" {
+  stub sleep ''
   stub curl 'while [[ $1 != -o ]]; do shift; done; echo part >"$2"; exit 18'
   run nova-dictation setup
   [ "$status" -ne 0 ]
   [[ $output == *"carries on from there"* ]]
   [ ! -e "$MODEL" ]
   [ "$(cat "$MODEL.part/vocab.txt")" = part ]
+}
+
+@test "a connection that is lost is made again, and carries on from there" {
+  stub sleep ''
+  stub curl 'if [[ ! -e $SCRATCH/lost ]]; then
+    touch "$SCRATCH/lost"
+    head -c 5 "$SERVED/vocab.txt" >"$HOME/.local/state/nova/dictation/model.part/vocab.txt"
+    exit 56
+  fi
+  while (($#)); do
+    if [[ $1 == -o ]]; then
+      tail -c +$(($(stat -c %s "$2" 2>/dev/null || echo 0) + 1)) "$SERVED/${3##*/}" >>"$2"
+      shift 2
+    fi
+    shift
+  done'
+  nova-dictation setup
+  diff -r "$SERVED" "$MODEL"
+}
+
+# A network that goes without a word leaves curl waiting for the next byte.
+@test "a download nothing more comes of ends, and says so" {
+  stub serve 'printf "HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\nwords"; exec sleep 10'
+  socat -d -d TCP-LISTEN:0,bind=127.0.0.1,fork EXEC:serve 2>"$SCRATCH/server" 3>&- &
+  server=$!
+  port=''
+  while [[ -z $port ]]; do
+    sleep 0.05
+    port=$(sed -n 's/.* listening on .*:\([0-9]*\)$/\1/p' "$SCRATCH/server")
+  done
+  rm "$SCRATCH/bin/curl"
+  sed -i "s|^URL=.*|URL=http://127.0.0.1:$port|; s/--speed-time 20/--speed-time 1/; s/in 0 2 4;/in 0;/" "$SCRATCH/bin/nova-dictation"
+  run timeout 8 nova-dictation setup
+  kill "$server"
+  [ "$status" -eq 1 ]
+  [[ $output == *"the download stopped"* ]]
+}
+
+@test "a disk with too little room is said before anything is downloaded, and as it fills up" {
+  stub df 'printf "Avail\n10\n"'
+  run nova-dictation setup
+  [ "$status" -eq 3 ]
+  [[ $output == *"of free space"* ]]
+  fails grep '^curl' "$CALLS"
+  rm "$SCRATCH/bin/df"
+  stub curl 'exit 23'
+  run nova-dictation setup
+  [ "$status" -eq 3 ]
+  [[ $output == *"of free space"* ]]
+}
+
+@test "a part larger than its file is downloaded again" {
+  mkdir -p "$MODEL.part"
+  cat "$SERVED/encoder.onnx" "$SERVED/encoder.onnx" >"$MODEL.part/encoder.onnx"
+  nova-dictation setup
+  diff -r "$SERVED" "$MODEL"
+}
+
+@test "the model is on the disk before it is in place" {
+  stub sync 'for file; do [[ $file == -- ]] || cat "$file" >>"$SCRATCH/synced"; done; [[ ! -e $HOME/.local/state/nova/dictation/model ]]'
+  nova-dictation setup
+  [ "$(cat "$SCRATCH/synced")" = "$(cat "$SERVED/encoder.onnx" "$SERVED/vocab.txt")" ]
 }
 
 @test "a file that is not the one Nova knows is deleted, and no model is there" {
@@ -98,6 +161,20 @@ stub() { # name body: logs "name args" to $CALLS, then runs body
   kill "$!"
   fails wait "$!"
   fails kill -0 "$(cat "$SCRATCH/curl")"
+}
+
+# As the shell ends its programs when it goes itself.
+@test "killed, it takes the download with it" {
+  stub curl 'echo $$ >"$SCRATCH/curl"; exec sleep 30'
+  nova-dictation setup >/dev/null &
+  for _ in $(seq 100); do [[ -s $SCRATCH/curl ]] && break; sleep 0.05; done
+  kill -9 "$!"
+  for _ in $(seq 100); do
+    state=$(ps -o stat= -p "$(cat "$SCRATCH/curl")") || break
+    [[ $state == Z* ]] && break
+    sleep 0.05
+  done
+  [[ $state == "" || $state == Z* ]]
 }
 
 @test "remove deletes the model and what a download left" {

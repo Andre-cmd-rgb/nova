@@ -44,39 +44,70 @@ cmd_status() {
   fi
 }
 
+# What is still to download into $part, as curl's arguments.
+missing() {
+  local sum size name had
+  get=()
+  while read -r sum size name; do
+    had=$(stat -c %s -- "$part/$name" 2>/dev/null || echo 0)
+    # More than all of it is not a part of it.
+    ((had <= size)) || rm -- "$part/$name"
+    ((had == size)) || get+=(-o "$part/$name" "$URL/$name")
+  done <<<"$FILES"
+  ((${#get[@]}))
+}
+
+# How much of it is here.
+here() { find "$part" -type f -printf '%s\n' | awk '{ n += $1 } END { print n + 0 }'; }
+
+no_room() {
+  echo "dictation: the speech model needs $SIZE of free space in $STATE" >&2
+  exit 3
+}
+
+# Each percent is a line, which the shell's pill shows. A network that is gone
+# says nothing, so silence ends curl, as the end of this does, even a kill.
+download() {
+  local total code=0
+  total=$(awk '{ n += $2 } END { print n }' <<<"$FILES")
+  (($(df --output=avail -B1 -- "$part" | tail -n 1) > total - $(here))) || no_room
+  setpriv --pdeathsig TERM curl -fsSL --fail-early --connect-timeout 15 --speed-limit 1 --speed-time 20 -C - "${get[@]}" &
+  # shellcheck disable=SC2064 # the pid is fixed now
+  trap "kill $! 2>/dev/null; wait" EXIT
+  trap 'exit 1' TERM INT
+  while
+    echo "$(($(here) * 100 / total))%"
+    kill -0 $! 2>/dev/null
+  do sleep 0.5; done
+  trap - EXIT TERM INT
+  wait $! || code=$?
+  # What curl ends with where it cannot write.
+  ((code != 23)) || no_room
+}
+
 # A download that stopped carries on from where it was, and the model is in
-# place only once every file is the one Nova knows. Each percent is a line,
-# which the shell's pill shows.
+# place only once every file is the one Nova knows. The shell knows by a 3
+# that there is too little room.
 cmd_setup() {
   [[ ! -d $MODEL ]] || return 0
   lock
-  local part=$MODEL.part sum size name total=0 had get=()
+  local part=$MODEL.part get pause sum name
   mkdir -p -- "$part"
-  while read -r sum size name; do
-    total=$((total + size))
-    [[ $(stat -c %s -- "$part/$name" 2>/dev/null) == "$size" ]] || get+=(-o "$part/$name" "$URL/$name")
-  done <<<"$FILES"
-  if ((${#get[@]})); then
-    curl -fsSL --fail-early --retry 3 -C - "${get[@]}" &
-    # However this ends, the download ends with it.
-    # shellcheck disable=SC2064 # the pid is fixed now
-    trap "kill $! 2>/dev/null; wait" EXIT
-    trap 'exit 1' TERM INT
-    while
-      had=$(find "$part" -type f -printf '%s\n' | awk '{ n += $1 } END { print n + 0 }')
-      echo "$((had * 100 / total))%"
-      kill -0 $! 2>/dev/null
-    do sleep 0.5; done
-    trap - EXIT TERM INT
-    wait $! || die "the download stopped; nova dictation setup carries on from there"
-  fi
+  for pause in 0 2 4; do
+    missing || break
+    sleep "$pause"
+    download
+  done
+  ! missing || die "the download stopped; nova dictation setup carries on from there"
   echo "Checking"
-  while read -r sum size name; do
+  while read -r sum _ name; do
     if ! sha256sum --status -c <<<"$sum  $part/$name"; then
       rm -f -- "$part/$name"
       die "$name is not the file Nova knows, and was deleted"
     fi
   done <<<"$FILES"
+  # On the disk before it counts as there, or a power cut leaves half of it.
+  sync -- "$part"/*
   mv -T -- "$part" "$MODEL"
 }
 

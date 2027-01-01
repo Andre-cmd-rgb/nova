@@ -42,8 +42,10 @@ Item {
   readonly property bool downloading: setup.running
   property int progress: 0
   property bool verifying: false
-  // The last download ended without the model, and nobody stopped it.
+  // The last download ended without the model, and nobody stopped it; for
+  // want of room, if so.
   property bool downloadFailed: false
+  property bool noRoom: false
 
   readonly property bool busy: phase === "listening" || phase === "transcribing"
   readonly property bool shown: phase !== "idle"
@@ -191,6 +193,7 @@ Item {
     progress = 0
     verifying = false
     downloadFailed = false
+    noRoom = false
     setup.running = true
   }
 
@@ -216,7 +219,9 @@ Item {
     onExited: code => {
       if (stopped) return
       root.downloadFailed = code !== 0
+      root.noRoom = code === 3
       if (code === 0) root.say("󰄬", "Dictation is ready", "Hold Super+D and speak")
+      else if (root.noRoom) root.offer("The speech model needs " + root.modelSize + " of free space", "Super+D tries again")
       else root.offer("The download stopped", "Super+D carries on")
     }
   }
