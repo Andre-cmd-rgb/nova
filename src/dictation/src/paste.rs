@@ -1,5 +1,4 @@
-//! Pastes a dictation's words where the cursor is, as SUPER + V does
-//! (data/hypr/keys/clipboard.lua).
+//! Pastes a dictation's words where the cursor is.
 //!
 //! The words go on the clipboard marked sensitive, so that its history
 //! passes them over, and stay there: nothing says when an app has taken a
@@ -95,9 +94,10 @@ pub fn paste(
     if address(now.as_ref()).as_deref() != window || locked == Some(Json::Bool(true)) {
         return Ok(false);
     }
-    // A terminal takes Ctrl+V as a key of its own.
+    // A terminal takes Ctrl+V as a key of its own, and most paste what is
+    // selected with Shift+Insert.
     let keys = if is_terminal(now.as_ref()) {
-        r#"mods = "SHIFT", key = "Insert""#
+        r#"mods = "CTRL SHIFT", key = "V""#
     } else {
         r#"mods = "CTRL", key = "V""#
     };
@@ -174,7 +174,7 @@ mod tests {
         for (window, keys) in [
             (
                 r#"{"address": "0x1", "tags": ["terminal*"]}"#,
-                r#"mods = "SHIFT", key = "Insert""#,
+                r#"mods = "CTRL SHIFT", key = "V""#,
             ),
             (
                 r#"{"address": "0x1", "tags": ["terminals"]}"#,
