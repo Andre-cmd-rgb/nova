@@ -70,6 +70,7 @@ function status(row, doing, sound) {
 
 // <radio>: { there, blocked, on, turning, connected }.
 function note(radio) {
+  if (!radio.there) return "Not available"
   if (radio.blocked) return "Turned off"
   if (radio.turning !== "") return radio.turning === "on" ? "Turning on…" : "Turning off…"
   if (!radio.on) return "Turned off"
@@ -83,6 +84,7 @@ function tip(radio, rows) {
 }
 
 function emptyText(radio, devices) {
+  if (!radio.there) return "This computer has no Bluetooth."
   if (radio.blocked) return "Bluetooth is turned off by a switch or a key on this computer."
   if (!radio.on) return "Turn on Bluetooth to see your devices."
   return devices > 0 ? "" : "Looking for devices… Put yours in pairing mode."

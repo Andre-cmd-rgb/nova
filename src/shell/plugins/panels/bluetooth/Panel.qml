@@ -42,6 +42,7 @@ Ui.Panel {
   readonly property bool reachable: !!adapter || switches.length > 0
   // For Model.js.
   readonly property var radio: ({
+    there: reachable,
     blocked: switches.some(one => one.hard),
     on: BluetoothPower.asked === null ? live : BluetoothPower.asked,
     turning: BluetoothPower.turning,
@@ -50,8 +51,10 @@ Ui.Panel {
 
   Component.onCompleted: Rfkill.hold()
 
+  readonly property bool switchable: reachable && !radio.blocked
+
   function toggleBluetooth() {
-    if (reachable && !radio.blocked) BluetoothPower.toggle()
+    if (switchable) BluetoothPower.toggle()
   }
 
   // ---- the rows --------------------------------------------------------------
@@ -76,7 +79,7 @@ Ui.Panel {
   Menus.RowCursor {
     id: spot
     within: card.contentItem
-    stops: (bluetooth.radio.blocked ? [] : ["switch"]).concat(bluetooth.places.map(place => place.key))
+    stops: (bluetooth.switchable ? ["switch"] : []).concat(bluetooth.places.map(place => place.key))
     onShownChanged: if (shown) bluetooth.held = true
   }
 
@@ -215,7 +218,7 @@ Ui.Panel {
 
   // ---- the bar ---------------------------------------------------------------
 
-  readonly property string glyph: !reachable ? "" : !live ? "󰂲" : radio.connected > 0 ? "󰂱" : "󰂯"
+  readonly property string glyph: !live ? "󰂲" : radio.connected > 0 ? "󰂱" : "󰂯"
 
   BarIcon {
     id: button
@@ -236,7 +239,7 @@ Ui.Panel {
     widget: button
     host: bluetooth
     cursor: spot
-    tallest: Style.space(560)
+    tallest: Style.space(640)
     onMoved: dx => { spot.aside = dx > 0 }
     onPressed: {
       const row = bluetooth.rowAt(spot.at)
@@ -253,7 +256,7 @@ Ui.Panel {
       ink: bluetooth.ink
 
       end: ToggleSwitch {
-        visible: bluetooth.reachable && !bluetooth.radio.blocked
+        visible: bluetooth.switchable
         checked: bluetooth.radio.on
         hasCursor: spot.on("switch")
         foreground: bluetooth.ink

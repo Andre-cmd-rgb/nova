@@ -179,9 +179,14 @@ ShellRoot {
 
   function none() {
     check("with no adapter it is not on the bar", panel.visible, false)
-    stack.defaultAdapter = radio
-    check("with one it is", panel.visible, true)
-    go()
+    panel.open()
+    when(() => says("This computer has no Bluetooth."), "its menu, opened all the same, says why", () => {
+      check("with no switch that would do nothing", switches().length, 0)
+      panel.close()
+      stack.defaultAdapter = radio
+      check("with one it is", panel.visible, true)
+      go()
+    })
   }
 
   readonly property var first: ["WH-1000XM5", "Kitchen speaker", "MX Master 3", "Keyboard K380"]

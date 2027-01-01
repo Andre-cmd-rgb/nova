@@ -177,7 +177,7 @@ Ui.Panel {
     host: network
     cursor: spot
     typing: network.asking
-    tallest: Style.space(560)
+    tallest: Style.space(640)
     onMoved: dx => { spot.aside = dx > 0 }
     onPressed: {
       if (spot.aside && network.describe(spot.at).action) wifi.forget(spot.at.slice(5))
