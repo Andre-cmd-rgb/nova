@@ -86,7 +86,7 @@ systemctl --user start nova-unheard.service
 cat /usr/share/nova/unheard
 END
   sed -i '0,/{/s//{\n  "unheard.entry": { "label": "x", "icon": "x", "action": "true" },/' data/defaults/menu.jsonc
-  echo 'Settings → Unheard, `nova unheard`, Super+Ctrl+Shift+Alt+Q, [there](unheard.md)' >>docs/using.md
+  echo 'Settings → Unheard, Settings → Keyboard things, `nova unheard`, Super+Ctrl+Shift+Alt+Q, [there](unheard.md)' >>docs/using.md
   echo 'hl.layer_rule({ match = { namespace = "nova-unheard" } })' >>data/hypr/hyprland.lua
   echo 'x=$NOVA_UNHEARD' >>tests/unit/test_helper.bash
   echo 'info.unheard' >>src/shell/plugins/settings/AboutView.qml
@@ -100,7 +100,7 @@ END
     "there is no plugin nova.unheard" "the on-screen display has no icon unheard" "Settings has no page unheard" \
     "\`nova-settings state about\` gives no unheard" \
     "there is no toggle unheard" "there is no unit nova-unheard.service" "/usr/share/nova/unheard is not installed" \
-    "there is no unheard for it to be in" "Settings has no page called Unheard" "there is no \`nova unheard\`" \
+    "there is no unheard for it to be in" "Settings has no page called Unheard" "Settings has no page called Keyboard things" "there is no \`nova unheard\`" \
     "no key is Super+Ctrl+Shift+Alt+Q" "unheard.md is not there" "the shell has no layer nova-unheard" \
     "nothing reads NOVA_UNHEARD" "Unheard.qml: nothing uses it" "there is no nova-nowhere"; do
     grep -qF "$what" "$SCRATCH/found" || { echo "not found: $what"; return 1; }

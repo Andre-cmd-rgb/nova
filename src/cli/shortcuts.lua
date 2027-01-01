@@ -1,5 +1,5 @@
 -- Nova's keyboard shortcuts, for `nova shortcuts` and Settings → Keyboard
--- Shortcuts: read from the Hyprland config itself, and changed in the file
+-- shortcuts: read from the Hyprland config itself, and changed in the file
 -- Nova reads before it binds them (~/.config/nova/hypr/shortcuts.lua).
 --
 --   lua shortcuts.lua                   every shortcut, by section, as text
@@ -536,7 +536,7 @@ local function write_changes(changes)
   end
   local text = {
     "-- Your changes to Nova's keyboard shortcuts, made in Settings → Keyboard\n",
-    "-- Shortcuts (nova shortcuts): each shortcut by its id, as nova shortcuts\n",
+    "-- shortcuts (nova shortcuts): each shortcut by its id, as nova shortcuts\n",
     "-- lists them, and the keys it has now, or false for one turned off. Nova\n",
     "-- reads this before it binds its keys. Your own keys go in bindings.lua.\n",
     "return {\n",
