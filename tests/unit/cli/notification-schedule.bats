@@ -32,6 +32,15 @@ settings() { jq -c "$1" "$HOME/.config/nova/shell.json"; }
   [ "$(settings .bar.transparent)" = 'true' ]
 }
 
+@test "whether notifications wait by themselves, beside the hours" {
+  nova-notification-schedule 23:00 07:00
+  [ "$(nova-notification-schedule automatic off | wc -l)" -eq 2 ]
+  [ "$(settings .doNotDisturb)" = '{"automatic":false,"from":"23:00","schedule":"hours","to":"07:00"}' ]
+  [ "$(nova-notification-schedule automatic on)" = "From 23:00 to 07:00, every day." ]
+  run nova-notification-schedule automatic maybe
+  [ "$status" -eq 2 ]
+}
+
 @test "one end at a time, the other as kept, as Settings sends two picks in a row" {
   nova-notification-schedule from 21:00
   nova-notification-schedule to 06:00

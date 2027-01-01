@@ -3,29 +3,19 @@
 # nova:summary=Send a Nova desktop notification
 # nova:args=[--app-name <app-name>] [-g <glyph>] [-u <low|normal|critical>] [-i <icon>] [-t <ms>] [-r <id>] [-p] [--image <path-or-uri>] [--value <0-100>] [--] <headline> [description] | [options] -- <headline> <description> [--button <words> | --buttons <json>] [--exec <program> [args...]]
 
-# A notification's text can come from anywhere, a web page's title say, so none
-# of it is ever taken for more than text: the headline and the description are
-# the first two words that are no option (after --, the two words that follow,
-# whatever they say), and what a click runs is only the words after --exec,
-# which the shell runs as they are, never through a shell. A notification
-# with a command takes its text after --, and its command after the text:
-# -- <headline> <description>, then --button or --buttons, then --exec.
-# Nothing before -- can bring one, so no word from outside, a synced task's
-# title that reads --buttons=[...] say (it did, until 2026-11-29), puts a
-# command on a toast, wherever a caller puts it. --button puts the click's
-# command on a button of its own as well, with those words on it ("Reopen");
-# --buttons gives up to three, each with a command of its own, as JSON:
-# [{"says": "Reopen", "argv": ["nova-launch", "--", "org.gnome.Nautilus.desktop"], "main": true}].
-# --value shows a bar, how far along something is.
+# The text can come from anywhere, a web page's title say, so none of it is
+# ever taken for more than text: a command comes only after --, the headline
+# and the description, as --button or --buttons, then --exec and its words,
+# which are never read by a shell. --button puts the click's command on a
+# button too; --buttons gives up to three, each with its own, as JSON:
+# [{"says": "Reopen", "argv": ["nova-launch", "--", "app.desktop"], "main": true}].
+# --value draws how far along something is.
 #
-# The commands do not travel in the notification, whose hints any program on
-# the session bus may send, a sandboxed app's too: they go into a file of
-# their own in Nova's runtime folder, $XDG_RUNTIME_DIR/nova/notifications/,
-# which only the user's own programs see, under a random name that the
-# notification's nova-command hint carries. The shell runs only what such a
-# file says, and a notification that has one is Nova's own, which
-# do-not-disturb lets through as nova-action (the shell's
-# plugins/notifications/components/Commands.qml).
+# No command travels in the notification, whose hints any program may send, a
+# sandboxed app's too. It is in a file in $XDG_RUNTIME_DIR/nova/notifications,
+# which only the account's own programs see, under a random name the
+# nova-command hint carries. The shell reads it as the notification comes, and
+# takes one that has such a file for Nova's own.
 
 set -euo pipefail
 
@@ -36,31 +26,13 @@ usage() {
 
 fail() {
   echo "nova-notification-send: $1" >&2
-  exit 1
+  exit "${2:-1}"
 }
 
-# Words it does not take: one it does not know, or one missing.
-usage_error() {
-  echo "nova-notification-send: $1" >&2
-  exit 2
-}
+app_name=nova-action glyph='' icon='' image='' progress='' urgency=low expire=-1 replaces=0 print_id=false
+button='' buttons='' argv=''
 
-app_name=nova-action
-glyph=''
-icon=''
-image=''
-button=''
-buttons=''
-progress=''
-urgency=low
-expire=-1
-replaces=0
-print_id=false
-click=()
-clicks=false
-after_dashes=false
-
-# The variable an option with a value sets, into $setting.
+# The variable an option sets, into $setting.
 setting_of() {
   case $1 in
     -g | --glyph) setting=glyph ;;
@@ -75,7 +47,6 @@ setting_of() {
   esac
 }
 
-# Whether a word is an option, or --exec.
 is_option() {
   case $1 in
     -p | --print-id | --exec) return 0 ;;
@@ -84,9 +55,8 @@ is_option() {
   esac
 }
 
-# Takes the option at the front of the arguments, as "--name value" or
-# "--name=value", and leaves in $used the words it took; returns 1 for a word
-# that is no option.
+# Takes the option at the front, as "--name value" or "--name=value", and
+# leaves in $used the words it took; 1 for a word that is no option.
 take() {
   local name=$1 value=${2-}
   used=2
@@ -98,7 +68,7 @@ take() {
     return 0
   fi
   setting_of "$name" || return 1
-  ((used == 1 || $# >= 2)) || usage_error "$name needs a value"
+  ((used == 1 || $# >= 2)) || fail "$name needs a value" 2
   case $setting in
     replaces) [[ $value =~ ^[0-9]+$ ]] || fail "$name takes a notification's id, not $value" ;;
     expire) [[ $value =~ ^-?[0-9]+$ ]] || fail "$name takes milliseconds, not $value" ;;
@@ -107,26 +77,31 @@ take() {
   printf -v "$setting" '%s' "$value"
 }
 
-# Options, then the headline: the first word that is none, or the one after --.
+# The command a click runs, a word each, into $argv as JSON.
+take_command() {
+  (($#)) && [[ -n $1 ]] || fail "--exec needs the command a click runs"
+  # A whole command line in one word would run a program of that name.
+  [[ $# -gt 1 || $1 != *[[:space:]]* ]] || fail "--exec takes the command a word each, as in: --exec $1"
+  argv=$(printf '%s\0' "$@" | jq -Rsc 'split("\u0000")[:-1]')
+}
+
 while (($#)) && take "$@"; do shift "$used"; done
-if (($#)) && [[ $1 == -- ]]; then
-  # After --, the headline and the description, both given (the description
-  # may be ""), whatever they say; then only --exec and its command.
+if (($# == 0)); then
+  usage
+  exit 2
+elif [[ $1 == -- ]]; then
   shift
-  after_dashes=true
-  (($# >= 2)) || usage_error "-- takes the headline and the description, both"
+  (($# >= 2)) || fail "-- takes the headline and the description, both" 2
   headline=$1 description=$2
   shift 2
-  # Then the command: a button's words or the buttons, and what a click runs.
   while (($#)); do
     case $1 in
       --exec)
-        shift
-        click=("$@") clicks=true
+        take_command "${@:2}"
         break
         ;;
       --button | --buttons)
-        (($# >= 2)) || usage_error "$1 needs a value"
+        (($# >= 2)) || fail "$1 needs a value" 2
         printf -v "${1#--}" '%s' "$2"
         shift 2
         ;;
@@ -135,44 +110,27 @@ if (($#)) && [[ $1 == -- ]]; then
         printf -v "${option#--}" '%s' "${1#*=}"
         shift
         ;;
-      *) usage_error "after -- and the text, only --button, --buttons and --exec: $1" ;;
+      *) fail "after -- and the text, only --button, --buttons and --exec: $1" 2 ;;
     esac
   done
-  set --
-elif (($# == 0)); then
-  usage
-  exit 2
 else
-  headline=$1
-  shift
-
   # The description is the next word, though it starts with a dash ("-50%
-  # off"), unless it is an option or --exec.
-  description=''
+  # off"), unless it is an option.
+  headline=$1 description=''
+  shift
   if (($#)) && ! is_option "$1"; then
     description=$1
     shift
   fi
-fi
-
-# More options, then --exec and the command a click runs, a word each, to the
-# end. --exec counts only here, after the text, so a headline "--exec" is text.
-while (($#)); do
-  if [[ $1 == --exec ]]; then
-    shift
-    click=("$@") clicks=true
-    break
-  fi
-  if ! take "$@"; then
-    echo "nova-notification-send: $1 is no option, and the text is two words at most" >&2
-    usage
-    exit 2
-  fi
-  shift "$used"
-done
-
-if $clicks && ! $after_dashes; then
-  fail "a notification with a command takes its text after --: nova-notification-send [options] -- <headline> <description> --exec <program> [args...]"
+  while (($#)); do
+    [[ $1 != --exec ]] ||
+      fail "a notification with a command takes its text after --: nova-notification-send [options] -- <headline> <description> --exec <program> [args...]"
+    take "$@" || {
+      usage
+      fail "$1 is no option, and the text is two words at most" 2
+    }
+    shift "$used"
+  done
 fi
 
 case $urgency in
@@ -182,89 +140,47 @@ case $urgency in
   *) fail "the urgency is low, normal or critical, not $urgency" ;;
 esac
 
-# The hints, an a{sv}, as busctl takes them: a name, a type and a value each.
+# What the file says: {"argv": [...], "buttons": [...]}, each left out for
+# none.
+commands='{}'
+[[ -z $argv ]] || commands=$(jq -nc --argjson argv "$argv" '{argv: $argv}')
+if [[ -n $button && -n $buttons ]]; then
+  fail "--button or --buttons, not both"
+elif [[ -n $button ]]; then
+  [[ -n $argv ]] || fail "--button needs --exec and the command its press runs"
+  commands=$(jq -c --arg says "$button" '. + {buttons: [{says: $says, argv, main: true}]}' <<<"$commands")
+elif [[ -n $buttons ]]; then
+  commands=$(jq -ce --argjson buttons "$buttons" '
+    def sound: type == "array" and length > 0 and all(.[]; type == "string") and (.[0] | . != "" and (startswith("-") | not));
+    if ($buttons | type == "array" and length > 0 and length <= 3
+        and all(.[]; type == "object" and (.says | type == "string" and test("\\S")) and (.argv | sound) and ((.main // false) | type == "boolean")))
+    then . + {buttons: [$buttons[] | {says, argv, main: (.main // false)}]} else error("") end' <<<"$commands" 2>/dev/null) ||
+    fail "--buttons takes a JSON list of up to three, each {\"says\": <words>, \"argv\": [<program>, <args>...], \"main\": true|false}"
+fi
+
+# The hints, as busctl takes them: a name, a type and a value each.
 hints=(urgency y "$level")
 [[ -z $glyph ]] || hints+=(nova-glyph s "$glyph")
 [[ -z $image ]] || hints+=(image-path s "$image")
 [[ -z $progress ]] || hints+=(value i "$((10#$progress))")
 
-# What the notification runs, as its file says it: {"argv": [...], "buttons":
-# [...]}, each left out for none.
-commands='{}'
-argv=''
-if $clicks; then
-  ((${#click[@]})) && [[ -n ${click[0]} ]] || fail "--exec needs the command a click runs"
-  # One word with a space in it is a whole command line, which would run a
-  # program of that name. Splitting it here would let its text become
-  # commands, so it is refused.
-  if ((${#click[@]} == 1)) && [[ ${click[0]} == *[[:space:]]* ]]; then
-    fail "--exec takes the command a word each, as in: --exec ${click[0]}"
-  fi
-  # The words go to jq NUL-separated, so a newline or a lone "--" in one stays
-  # inside it.
-  argv=$(printf '%s\0' "${click[@]}" | jq -Rsc 'split("\u0000")[:-1]')
-  commands=$(jq -nc --argjson argv "$argv" '{argv: $argv}')
-fi
-if [[ -n $button && -n $buttons ]]; then
-  fail "--button or --buttons, not both"
-elif [[ -n $button ]]; then
-  [[ -n $argv ]] || fail "--button needs --exec and the command its press runs"
-  # The button, the toast's main one, runs what a click does.
-  commands=$(jq -c --arg says "$button" --argjson argv "$argv" '. + {buttons: [{says: $says, argv: $argv, main: true}]}' <<<"$commands")
-elif [[ -n $buttons ]]; then
-  # Each button what it says and its own command, a program first, three at
-  # most: as the shell shows them.
-  commands=$(jq -ce --argjson buttons "$buttons" '
-    def sound: type == "array" and length > 0 and all(.[]; type == "string") and (.[0] | . != "" and (startswith("-") | not));
-    if ($buttons | type == "array" and length > 0 and length <= 3
-        and all(.[]; type == "object" and (.says | type == "string" and test("\\S")) and (.argv | sound) and ((.main // false) | type == "boolean")))
-    then . + {buttons: [$buttons[] | {says, argv, main: (.main // false)}]} else error("") end' <<<"$commands" 2>/dev/null) \
-    || fail "--buttons takes a JSON list of up to three, each {\"says\": <words>, \"argv\": [<program>, <args>...], \"main\": true|false}"
-fi
-
-# The file, under 128 random bits: what the shell trusts is the folder, which
-# no sandbox sees, and a name no one else can know. Without a runtime folder
-# there is none, and a notification with a command cannot be sent; one with
-# none goes all the same, as any app's would (do-not-disturb keeps it back).
-folder=''
-name=''
-if [[ -n ${XDG_RUNTIME_DIR-} && -d $XDG_RUNTIME_DIR ]]; then
-  folder=$XDG_RUNTIME_DIR/nova/notifications
-  name=$(printf '%08x' "$SRANDOM" "$SRANDOM" "$SRANDOM" "$SRANDOM")
-  if (umask 077 && mkdir -p -- "$folder" && printf '%s\n' "$commands" >"$folder/$name") 2>/dev/null; then
-    hints+=(nova-command s "$name")
-  elif [[ $commands != '{}' ]]; then
-    fail "could not write into $folder"
-  else
-    echo "nova-notification-send: could not write into $folder; sent as any app's" >&2
-    rm -f -- "$folder/$name" 2>/dev/null || true
-    name=''
-  fi
+# The file goes once the shell has answered, as it has read it by then.
+# Without one, a notification that runs nothing is sent as any app's.
+file=''
+trap '[[ -z $file ]] || rm -f -- "$file"' EXIT
+folder=${XDG_RUNTIME_DIR:-/nowhere}/nova/notifications
+name=$(printf '%08x' "$SRANDOM" "$SRANDOM" "$SRANDOM" "$SRANDOM")
+if [[ -d ${XDG_RUNTIME_DIR-} ]] && (umask 077 && mkdir -p -- "$folder" && printf '%s\n' "$commands" >"$folder/$name") 2>/dev/null; then
+  file=$folder/$name
+  hints+=(nova-command s "$name")
 elif [[ $commands != '{}' ]]; then
-  fail "a command needs Nova's runtime folder, and XDG_RUNTIME_DIR names none"
+  fail "could not write into $folder"
+else
+  echo "nova-notification-send: could not write into $folder; sent as any app's" >&2
 fi
 
-# org.freedesktop.Notifications.Notify, susssasa{sv}i: the app's name, the id
-# it replaces, the icon, the headline, the description, the actions (none), the
-# hints and the timeout. busctl, not notify-send, as notify-send would read a
-# headline such as "--hint=..." as an option of its own; busctl takes each value
-# as one typed argument, and its "--" keeps one that starts with a dash a value.
-notify=(
-  busctl --user -- call
-  org.freedesktop.Notifications /org/freedesktop/Notifications
-  org.freedesktop.Notifications Notify 'susssasa{sv}i'
-  "$app_name" "$replaces" "$icon" "$headline" "$description"
-  0
-  "$((${#hints[@]} / 3))" "${hints[@]}"
-  "$expire"
-)
-
-# -p prints the new notification's id, for -r to replace it later; busctl
-# answers "u <id>". A call that failed leaves no file behind.
-if ! answer=$("${notify[@]}"); then
-  [[ -z $name ]] || rm -f -- "$folder/$name"
-  exit 1
-fi
-if $print_id; then
-  echo "${answer##* }"
-fi
+# busctl, as notify-send would read a headline "--hint=..." as its option.
+answer=$(busctl --user -- call \
+  org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify 'susssasa{sv}i' \
+  "$app_name" "$replaces" "$icon" "$headline" "$description" 0 "$((${#hints[@]} / 3))" "${hints[@]}" "$expire")
+! $print_id || echo "${answer##* }"

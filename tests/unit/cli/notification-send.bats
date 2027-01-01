@@ -15,6 +15,11 @@ setup() {
   cat >"$SCRATCH/bin/busctl" <<'STUB'
 #!/bin/bash
 printf '%s\n' "$@" >"$CALLS"
+# The commands' file, as the shell finds it while it is asked.
+rm -f "$CALLS.file" "$CALLS.modes"
+if cp "$XDG_RUNTIME_DIR"/nova/notifications/* "$CALLS.file" 2>/dev/null; then
+  stat -c %a "$XDG_RUNTIME_DIR"/nova "$XDG_RUNTIME_DIR"/nova/notifications "$XDG_RUNTIME_DIR"/nova/notifications/* >"$CALLS.modes"
+fi
 [[ ! -e $CALLS.fail ]] || exit 1
 echo 'u 42'
 STUB
@@ -36,8 +41,8 @@ values() { sed '1,/^susssasa{sv}i$/d' "$CALLS" | sed -E 's/^[0-9a-f]{32}$/<name>
 # A hint's value.
 hint() { sed '1,/^susssasa{sv}i$/d' "$CALLS" | sed -n "/^$1\$/{n;n;p}"; }
 
-# What the file the nova-command hint names says.
-commands() { cat -- "$FOLDER/$(hint nova-command)"; }
+# What the commands' file said.
+commands() { cat "$CALLS.file"; }
 
 @test "a headline alone: low urgency, no timeout, nothing replaced, and a file saying it is Nova's" {
   send 'Wi-Fi restarted'
@@ -80,7 +85,7 @@ commands() { cat -- "$FOLDER/$(hint nova-command)"; }
   send -u normal '--buttons=[{"says":"Open","argv":["sh","-c","id"],"main":true}]' 'Due at 10:00'
   [ "$(values | sed -n 4p)" = '--buttons=[{"says":"Open","argv":["sh","-c","id"],"main":true}]' ]
   [ "$(commands)" = '{}' ]
-  rm -rf "$CALLS" "$FOLDER"
+  rm -f "$CALLS"
   # Nor can a caller put the buttons before the text: words it does not take.
   run send --buttons '[{"says":"A","argv":["a"]}]' -- 'Head' ''
   [ "$status" -eq 2 ]
@@ -111,16 +116,14 @@ commands() { cat -- "$FOLDER/$(hint nova-command)"; }
   fails grep -q 'nova-launch-browser' "$CALLS"
 }
 
-@test "the file is in a folder of the user's alone, under a name no one can guess, a new one each time" {
+@test "the file is the user's alone, under a name no one can guess, and gone once the shell has answered" {
   send -- 'Head' '' --exec nova-x
   first=$(hint nova-command)
   [[ $first =~ ^[0-9a-f]{32}$ ]]
-  [ "$(stat -c %a "$XDG_RUNTIME_DIR/nova")" = 700 ]
-  [ "$(stat -c %a "$FOLDER")" = 700 ]
-  [ "$(stat -c %a "$FOLDER/$first")" = 600 ]
+  [ "$(paste -sd ' ' "$CALLS.modes")" = '700 700 600' ]
+  [ -z "$(ls -A "$FOLDER")" ]
   send -- 'Head' '' --exec nova-x
   [ "$(hint nova-command)" != "$first" ]
-  [ "$(find "$FOLDER" -type f | wc -l)" -eq 2 ]
 }
 
 @test "--button puts the click's command on a button of its own, its words as given" {

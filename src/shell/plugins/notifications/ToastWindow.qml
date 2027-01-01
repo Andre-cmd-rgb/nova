@@ -1,0 +1,105 @@
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+import qs.Commons
+
+// One screen's toasts, at its top right below the bar. The window covers the
+// screen and keeps its size, so that the compositor never stretches an old
+// frame as they come and go; the pointer meets it only over the toasts, and
+// the keyboard only while a reply is written in it.
+PanelWindow {
+  id: window
+
+  required property var service
+
+  readonly property string where: screen ? screen.name : ""
+  readonly property var bar: service.shell ? service.shell.bar : null
+  readonly property int top: (!bar ? Style.bar.sizeHorizontal : bar.tucked ? 0 : bar.thickness) + Style.gapsOut
+  readonly property bool typing: service.replying !== "" && service.replyIn === where
+  property bool settled: false
+
+  visible: service.piles.length > 0 || leaving.running
+  color: "transparent"
+  exclusionMode: ExclusionMode.Ignore
+  anchors { top: true; bottom: true; left: true; right: true }
+  mask: Region {
+    x: toasts.x
+    y: toasts.y
+    width: toasts.width
+    height: Math.min(toasts.height, toasts.contentHeight)
+  }
+
+  WlrLayershell.namespace: "nova-notifications"
+  WlrLayershell.layer: WlrLayer.Overlay
+  // Exclusive for a moment, as PanelSurface's: it takes the keyboard, and
+  // OnDemand lets a click elsewhere have it back.
+  WlrLayershell.keyboardFocus: !typing ? WlrKeyboardFocus.None : settled ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
+
+  onTypingChanged: settled = false
+
+  Timer {
+    interval: 75
+    running: window.typing && !window.settled
+    onTriggered: window.settled = true
+  }
+
+  // The last toast's way out.
+  Timer {
+    id: leaving
+    interval: Style.motion.pop
+  }
+
+  Connections {
+    target: window.service
+    function onPilesChanged() { if (window.service.piles.length === 0 && window.visible) leaving.restart() }
+  }
+
+  onVisibleChanged: if (!visible) service.point(where, false)
+  Component.onDestruction: service.point(where, false)
+
+  Item {
+    anchors.fill: parent
+
+    HoverHandler {
+      onHoveredChanged: window.service.point(window.where, hovered)
+    }
+
+    ListView {
+      id: toasts
+      x: window.width - width - Style.gapsOut
+      y: window.top
+      width: Math.min(Style.spacing.panelWidth, window.width - 2 * Style.gapsOut)
+      height: window.height - y - Style.gapsOut
+      spacing: Style.space(8)
+      interactive: false
+      currentIndex: -1
+
+      model: ScriptModel {
+        values: window.service.piles
+        objectProp: "key"
+      }
+
+      delegate: Pile {
+        width: ListView.view.width
+        service: window.service
+        where: window.where
+      }
+
+      add: Transition {
+        NumberAnimation { property: "x"; from: Style.space(48); to: 0; duration: Style.motion.pop; easing.type: Easing.OutCubic }
+        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.motion.pop; easing.type: Easing.OutCubic }
+      }
+      remove: Transition {
+        NumberAnimation { property: "x"; to: Style.space(48); duration: Style.motion.quick; easing.type: Easing.InCubic }
+        NumberAnimation { property: "opacity"; to: 0; duration: Style.motion.quick; easing.type: Easing.InCubic }
+      }
+      // An arrival cut short by the next one still ends in its place.
+      displaced: Transition {
+        NumberAnimation { properties: "x"; to: 0; duration: Style.motion.quick; easing.type: Easing.OutCubic }
+        NumberAnimation { properties: "y"; duration: Style.motion.pop; easing.type: Easing.OutCubic }
+        NumberAnimation { property: "opacity"; to: 1; duration: Style.motion.quick; easing.type: Easing.OutCubic }
+      }
+      move: displaced
+    }
+  }
+}

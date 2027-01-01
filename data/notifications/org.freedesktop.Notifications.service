@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.freedesktop.Notifications
+Exec=/usr/bin/gdbus wait --session --timeout 60 org.freedesktop.Notifications
