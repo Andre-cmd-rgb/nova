@@ -210,7 +210,7 @@ Ui.Panel {
       width: parent.width
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
-      text: Model.emptyText(network.link, wifi.places.length)
+      text: Model.emptyText(network.link, wifi.rows.size)
       color: Commons.Color.quieter(network.ink, Commons.Color.popups.background, 0.71)
       font { family: Style.font.family; pixelSize: Style.font.bodySmall }
     }

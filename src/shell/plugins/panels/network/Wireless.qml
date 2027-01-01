@@ -54,9 +54,9 @@ Scope {
         signal: row.connected && signalStrength >= 0 ? signalStrength : Model.steady(before ? before.signal : undefined, row.signal)
       }))
     }
-    const order = Rows.arrange(places, Wifi.sortRows(Array.from(next.values())), held && on)
+    const order = Rows.arrange(places, Wifi.sortRows(Array.from(next.values())).concat([Model.HIDDEN]), held && on, Model.SECTIONS)
     for (const place of order) {
-      if (!next.has(place.key)) next.set(place.key, Object.assign({}, rows.get(place.key), { connected: false, gone: true }))
+      if (place.key !== Model.HIDDEN.key && !next.has(place.key)) next.set(place.key, Object.assign({}, rows.get(place.key), { connected: false, gone: true }))
     }
     rows = next
     places = order

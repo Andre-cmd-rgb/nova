@@ -68,7 +68,7 @@ Ui.Panel {
   onHeldChanged: if (!held) Qt.callLater(arrange)
 
   function arrange() {
-    if (opened) places = Rows.arrange(places, rows, held && live)
+    if (opened) places = Rows.arrange(places, rows, held && live, Model.GROUPS)
     else if (!live) places = []
   }
 

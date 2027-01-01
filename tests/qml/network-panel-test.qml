@@ -234,7 +234,7 @@ ShellRoot {
     radio.networks = { values: [home, phone, late, cafe, next, far] }
     when(() => row("Just found") !== null, "a network is found", () => {
       check("no row moved", row("Café Centrale").mapToItem(null, 0, 0).y, at)
-      check("one gone keeps its place, faint, one found goes last", [titles().indexOf("eduroam"), row("eduroam").faint, row("eduroam").status, titles().indexOf("Just found")], [4, true, "Out of reach", 8])
+      check("one gone keeps its place, faint, one found goes last", [titles().indexOf("eduroam"), row("eduroam").faint, row("eduroam").status, titles().indexOf("Other Network…"), titles().indexOf("Just found")], [4, true, "Out of reach", 8, 9])
       check("bars at an edge do not flicker", row("Ana's phone").icon, bars)
       picture("held", go)
     })

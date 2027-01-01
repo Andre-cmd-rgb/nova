@@ -65,19 +65,20 @@ ShellRoot {
     check("a secret as nmcli's file has it", Model.secretFile({ "vpn.secrets.password": "aé 9" }), "vpn.secrets.password:a\\303\\251\\0409\n")
 
     // The rows.
-    const networks = [{ key: "Home", group: Model.KNOWN }, { key: "Cafe", group: "" }]
+    const networks = [{ key: "Home", group: Model.KNOWN }, { key: "Cafe", group: "" }, Model.HIDDEN]
     const names = entries => entries.map(one => one.key)
     const shown = Model.entries(networks, [{ uuid: "v" }], true)
     check("what is the user's first, the changing part last", names(shown), ["wifi:Home", "vpn:v", "wifi:Cafe", "other"])
     check("a section for each part", Rows.groups(shown).map(group => [group, Rows.keys(shown, group)]),
       [["KNOWN NETWORKS", ["wifi:Home"]], ["VPN", ["vpn:v"]], ["OTHER NETWORKS", ["wifi:Cafe", "other"]]])
-    check("with Wi-Fi off, the VPNs alone", names(Model.entries([], [{ uuid: "v" }], false)), ["vpn:v"])
+    check("with Wi-Fi off, the VPNs alone", names(Model.entries([Model.HIDDEN], [{ uuid: "v" }], false)), ["vpn:v"])
 
     const before = [{ key: "a", group: "K" }, { key: "b", group: "" }]
     const now = [{ key: "c", group: "K", more: 1 }, { key: "b", group: "" }]
-    check("a list no one is at is in the best order", Rows.arrange(before, now, false), [{ key: "c", group: "K" }, { key: "b", group: "" }])
-    check("held, each row stays, and a new one goes last", Rows.arrange(before, now, true), [{ key: "a", group: "K" }, { key: "b", group: "" }, { key: "c", group: "" }])
-    check("held with nothing in it, it fills", Rows.arrange([], now, true).length, 2)
+    check("a list no one is at is in the best order", Rows.arrange(before, now, false, ["K", ""]), [{ key: "c", group: "K" }, { key: "b", group: "" }])
+    check("held, each row stays, and a new one goes last", Rows.arrange(before, now, true, ["K", ""]), [{ key: "a", group: "K" }, { key: "b", group: "" }, { key: "c", group: "" }])
+    check("in the section it belongs to, where that is further down", Rows.arrange(before.slice(0, 1), now, true, ["K", ""]), [{ key: "a", group: "K" }, { key: "c", group: "K" }, { key: "b", group: "" }])
+    check("held with nothing in it, it fills", Rows.arrange([], now, true, ["K", ""]).length, 2)
 
     console.log("DONE")
     Qt.quit()

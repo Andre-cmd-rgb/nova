@@ -111,6 +111,7 @@ ShellRoot {
   function rows() { return all(item => item.place !== undefined && item.title !== undefined) }
   function row(title) { return rows().find(one => one.title === title) || null }
   function titles() { return rows().map(one => one.title) }
+  function sections() { return all(item => item.reading !== undefined && item.title !== undefined).map(one => one.title) }
   function says(text) { return all(item => item.text === text).length > 0 }
   function header() { return all(item => item.note !== undefined && item.title !== undefined && item.glyph !== undefined)[0] }
   function tips() { return Array.from(panel.children).map(child => child.tip).filter(tip => tip !== undefined) }
@@ -164,7 +165,7 @@ ShellRoot {
     camera.running = true
   }
 
-  property var steps: [none, opens, stays, refused, connects, forgets, closes, off, blocked]
+  property var steps: [none, finds, opens, stays, refused, connects, forgets, closes, off, blocked]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -189,12 +190,31 @@ ShellRoot {
     })
   }
 
+  // With the pointer on the menu already, as a scan takes a while.
+  function finds() {
+    const all = stack.devices
+    stack.devices = { values: [mouse] }
+    panel.open()
+    input.parent = card.contentItem
+    when(() => row("MX Master 3") !== null, "a device paired before is there at once", () => {
+      input.mouseMove(row("MX Master 3"), 100, 10)
+      input.mouseMove(row("MX Master 3"), 104, 10)
+      stack.devices = { values: [mouse, keyboard] }
+      when(() => row("Keyboard K380") !== null, "a new one is found", () => {
+        check("and is not among those paired", sections(), ["PAIRED", "AVAILABLE"])
+        away()
+        panel.close()
+        stack.devices = all
+        go()
+      })
+    })
+  }
+
   readonly property var first: ["WH-1000XM5", "Kitchen speaker", "MX Master 3", "Keyboard K380"]
 
   function opens() {
     panel.open()
-    input.parent = card.contentItem
-    when(() => titles().length > 0, "the rows are there", () => {
+    when(() => titles().length === first.length, "the rows are there", () => {
       check("those connected, those paired, those around; none without a name", titles(), first)
       check("headphones say their battery and how their sound is sent", row("WH-1000XM5").status, "80% · LDAC")
       check("the header counts, the bar names", [header().note, tips()], ["1 connected", ["WH-1000XM5 80%"]])
