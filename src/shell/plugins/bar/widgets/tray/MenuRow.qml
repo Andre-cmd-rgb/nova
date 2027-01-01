@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "TrayList.js" as TrayList
 
 // A row of the tray's card, <card>: a tick or the way back in <mark>, an
 // icon, its words, and an arrow for a submenu; or a separator's <line>. The
@@ -12,6 +13,7 @@ Item {
 
   required property var card
   property string words: ""
+  readonly property string shown: TrayList.line(words)
   property string mark: ""
   property string icon: ""
   // Whose icon it is, where its initial stands in for a picture that cannot
@@ -39,7 +41,7 @@ Item {
   onWantsChanged: card.widen(wants)
 
   Accessible.role: line ? Accessible.Separator : Accessible.MenuItem
-  Accessible.name: words
+  Accessible.name: shown
 
   component Words: Text {
     anchors.verticalCenter: parent.verticalCenter
@@ -87,7 +89,7 @@ Item {
     id: label
     x: row.wordsAt
     width: row.width - x - row.after
-    text: row.words
+    text: row.shown
     elide: Text.ElideRight
   }
 

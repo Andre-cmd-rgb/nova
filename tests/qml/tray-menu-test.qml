@@ -214,7 +214,15 @@ ShellRoot {
   }
 
   function tall() {
-    show("Steam", many(60, "Entry"), () => {
+    show("Steam", [entry("Sign\nin")], () => {
+      const one = row("Sign\nin")
+      check(one.Accessible.name === "Sign in" && all(one, item => item.text === "Sign in").length === 1, "an entry is on one line, whatever the app puts in it")
+      show("Steam", many(60, "Entry"), () => scrolls())
+    })
+  }
+
+  function scrolls() {
+    settled(() => {
       check(menu.height <= barWindow.screen.height - barWindow.height, "a menu taller than the screen is held to it")
       same([cut(), signs()], [[false, true], ["below"]], "and says there is more below")
       const at = view()

@@ -11,9 +11,15 @@ function shown(items, hidden) {
     .sort((one, other) => text(one.id).localeCompare(text(other.id)) || text(one.title).localeCompare(text(other.title)))
 }
 
+// An app's own words for a row or a tooltip: on one line, and no longer than
+// any shows.
+function line(text) {
+  return String(text ?? "").slice(0, 300).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim()
+}
+
 // What to call an icon's app. An Id that is only Chromium's counter says
 // nothing of it.
 function nameOf(item) {
   const id = String(item.id || "")
-  return String(item.tooltipTitle || item.title || (TrayKey.shared(id) ? "" : id)).trim() || "An app"
+  return line(item.tooltipTitle) || line(item.title) || (TrayKey.shared(id) ? "" : line(id)) || "An app"
 }
