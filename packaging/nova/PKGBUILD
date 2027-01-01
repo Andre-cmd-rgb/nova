@@ -110,6 +110,7 @@ optdepends=(
   'loupe: pictures'
   'mpv: video and music'
   'gnome-text-editor: text files'
+  'plasma-integration: the theme in open KDE apps, where there is no Plasma'
   'gpu-screen-recorder: screen recording'
   'tesseract: text copied off the screen'
   'tesseract-data-eng: English for it'
