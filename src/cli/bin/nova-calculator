@@ -3,14 +3,28 @@
 # nova:summary=Open the Calculator
 # nova:args=[expression]
 
-# The calculator is a shell window (shell/plugins/calculator) that works sums
-# and conversions out with qalc, as the menu's search does. An expression,
-# such as 2*(3+4) or 5 km in miles, is put in its display, worked out.
+# The Calculator is a window of the shell (shell/plugins/calculator). An
+# expression, such as 2*(3+4) or 5 km in miles, is put in its display, worked
+# out. --rates is for the shell: it prints the day of the exchange rates kept
+# for qalc, fetched first when they are half a day old; qalc brings some of
+# its own for a computer that has never been online.
 
 set -euo pipefail
 
+rates() {
+  export QALCULATE_USER_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/nova/exchange-rates
+  local kept=$QALCULATE_USER_DIR/eurofxref-daily.xml
+  mkdir -p "$QALCULATE_USER_DIR"
+  # By when it was written here: the file's own date is the bank's.
+  [[ -n $(find "$kept" -cmin -720 2>/dev/null) ]] ||
+    timeout 5 qalc -exrates 1 >/dev/null 2>&1 </dev/null || true
+  [[ -s $kept ]] || kept=/usr/share/qalculate/eurofxref-daily.xml
+  grep -om1 "time=['\"][0-9-]*" "$kept" 2>/dev/null | cut -c7- || true
+}
+
 case ${1:-} in
   -h | --help) echo "Usage: nova calculator [expression]"; exit 0 ;;
+  --rates) rates; exit 0 ;;
 esac
 
 nova-shell shell summon nova.calculator "$(jq -nc --arg expression "$*" '{expression: $expression}')" >/dev/null ||

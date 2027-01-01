@@ -105,6 +105,14 @@ ShellRoot {
     check(words.slice(0, 5).join(" ") === "qalc -defaults -nocurrencies -set limimpl 1" && words.join(" ").includes("-set angle deg -time 500")
       && words[words.length - 1] === "2" && Calculator.command("2").indexOf("angle deg") < 0,
       "the window's qalc has the menu's settings and the angle's unit besides")
+    const coined = ["100 usd to -eur", "$100 to -chf", "20 pounds to -euros", "20 pounds to -kg", "€1,000 + 5$", "5 cup to -ml", "100 to $", "3 yen"].map(Calculator.coined)
+    check(coined.join("|") === "100 USD to EUR|100 USD to CHF|20 GBP to EUR|20 pounds to -kg|1000 EUR + 5 USD|5 cup to -ml|100 to USD|3 JPY",
+      "money by its code, however it is typed, and a cup or a pound of flour left alone (" + coined.join("|") + ")")
+    const money = Calculator.command("100 usd to -eur")
+    check(money.includes("upxrates 10000") && !money.includes("-nocurrencies") && money[money.length - 1] === "100 USD to EUR" && !Calculator.piped("100 usd to -eur")
+      && Calculator.command("5 km to -miles").includes("-nocurrencies"), "only a sum about money has qalc know the currencies, and never ask about their rates")
+    const cash = ["€451.0385", "12.5 CHF", "−€3.2", "$1 234.567", "¥15 872.31", "₿1.23456E−5", "3.2 mi", "14"].map(Calculator.cash)
+    check(cash.join("|") === "€451.04|12.50 CHF|−€3.20|$1234.57|¥15872|₿0.0000123||", "amounts to the cent (" + cash.join("|") + ")")
     const trimmed = ["x ≈ 17.31370850", "x ≈ 2.000000000E19", "x = 1.50 mi", "x = 100.0", "x ≈ 3.106855961 mi"].map(printed => Calculator.answer(printed, "").label)
     check(trimmed.join("|") === "17.3137085|2E19|1.5 mi|100|3.106855961 mi" && Calculator.answer("8 = 0000 1000", "8 to bin").label === "0000 1000",
       "an answer read back for both drops the zeros a rounded number ends in, but a base's digits (" + trimmed.join("|") + ")")
