@@ -117,7 +117,7 @@ function appItems(apps) {
   }, app.line ? [app.line] : []))
 }
 
-// The power modes as the Power Mode menu's items, the one in use marked:
+// The power modes as the Power mode menu's items, the one in use marked:
 // <names> by power-profiles-daemon's names, <label> what each is called.
 function modeItems(names, active, label, glyph) {
   return names.map(mode => findable({
@@ -156,7 +156,7 @@ function shows(catalog, item, answers) {
   return (catalog.kids.get(item.id) || []).some(kid => shows(catalog, kid, answers))
 }
 
-// "System › Restart a Service": where an item is, "Nova" at the top.
+// "System › Restart a service": where an item is, "Nova" at the top.
 function placeOf(catalog, item) {
   const names = above(catalog, item).filter(menu => menu.id !== "root").map(menu => menu.label)
   return names.reverse().join(" › ") || "Nova"

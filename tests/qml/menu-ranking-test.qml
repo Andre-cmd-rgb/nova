@@ -105,7 +105,7 @@ ShellRoot {
 
   function catalogWith(apps) {
     return MenuModel.catalogOf(MenuModel.withPages(MenuModel.readMenuFile(shipped.text()), pages.text()), new Map(),
-      MenuModel.appItems(apps).concat(MenuModel.modeItems(["power-saver", "balanced", "performance"], "balanced", mode => ({ "power-saver": "Power Saver", balanced: "Balanced", performance: "Performance" })[mode], () => "P")))
+      MenuModel.appItems(apps).concat(MenuModel.modeItems(["power-saver", "balanced", "performance"], "balanced", mode => ({ "power-saver": "Power saver", balanced: "Balanced", performance: "Performance" })[mode], () => "P")))
   }
 
   // A computer with Wi-Fi, where Settings has no page Network.
@@ -132,7 +132,7 @@ ShellRoot {
       wifi: "settings.wifi", "wi-fi": "settings.wifi", "wi fi": "settings.wifi", network: "settings.wifi", bluetooth: "settings.bluetooth", display: "settings.displays",
       volume: "settings.sound", audio: "settings.sound", "dark mode": "settings.appearance", update: "settings.updates", "time zone": "settings.date-time",
       screenshot: "capture.screenshot", record: "capture.screenrecord", "stop recording": "capture.screenrecord", emoji: "capture.emoji", clipboard: "capture.clipboard", lock: "system.lock", sleep: "system.suspend",
-      restart: "system.reboot", "shut down": "system.shutdown", "Shut Down…": "system.shutdown", "power off": "system.shutdown", "log out": "system.logout",
+      restart: "system.reboot", "shut down": "system.shutdown", "Shut down…": "system.shutdown", "power off": "system.shutdown", "log out": "system.logout",
       theme: "style.theme", wallpaper: "style.background", "toggle night": "toggle.nightlight", "restart wifi": "system.service.wifi",
       "power saver": "power.power-saver", balanced: "power.balanced", settings: "settings"
     }
@@ -150,7 +150,7 @@ ShellRoot {
     check(ending.length === 3 && reached.length === 0, "what closes every app is never a search's row, only the question before it (" + reached.join(", ") + ")")
 
     const rows = MenuModel.searchRows(catalog, "root", "wifi", MenuModel.noAnswers(), null)
-    check(rows[0].line === "Settings" && rows.find(row => row.key === "system.service.wifi").line === "System › Restart a Service", "a row says where it is")
+    check(rows[0].line === "Settings" && rows.find(row => row.key === "system.service.wifi").line === "System › Restart a service", "a row says where it is")
     const without = { when: new Map([["settings.bluetooth", false], ["settings.wifi", false]]), checked: new Map() }
     check(keys("network", null, without)[0] === "settings.network", "without Wi-Fi the network's page is the cable's")
     check(!keys("bluetooth", null, without).includes("settings.bluetooth") && keys("bluetooth", null, without)[0] === "system.service.bluetooth", "what this computer has not got is not found")

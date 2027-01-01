@@ -16,7 +16,7 @@ nova.bind("SUPER + ESCAPE", "System menu", shell("menu-system"), { id = "system-
 nova.bind("SUPER + CTRL + O", "Toggle menu", shell("menu-toggle"), { id = "toggle-menu", field = "nova-menu" })
 nova.bind("SUPER + K", "Search keyboard shortcuts", "nova-menu-keybindings", { id = "search-shortcuts", field = "nova-menu" })
 nova.bind("SUPER + CTRL + E", "Emoji", shell("panel-emojis"), { id = "emoji", field = "nova-emojis" })
-nova.bind("SUPER + CTRL + SPACE", "Background picker", shell("menu-background"), { id = "background-picker", field = "nova-image-picker" })
+nova.bind("SUPER + CTRL + SPACE", "Wallpaper picker", shell("menu-background"), { id = "background-picker", field = "nova-image-picker" })
 nova.bind("SUPER + SHIFT + CTRL + SPACE", "Theme picker", shell("menu-theme"), { id = "theme-picker", field = "nova-image-picker" })
 nova.bind("SUPER + SHIFT + SPACE", "Show or hide the bar", "nova-toggle-bar", { id = "bar" })
 
