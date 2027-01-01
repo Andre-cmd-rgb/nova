@@ -59,6 +59,11 @@ Item {
     next?.listButton(button, true)
   }
 
+  Accessible.role: Accessible.Button
+  Accessible.name: tip || text
+  Accessible.ignored: veiled || !pressable
+  Accessible.onPressAction: click(Qt.LeftButton)
+
   visible: hasContent || holdsPlace
   opacity: hasContent && !veiled ? 1 : 0
   implicitWidth: Math.max(12, Style.barSize(12), words.implicitWidth + 2 * Style.spaceReal(margin))

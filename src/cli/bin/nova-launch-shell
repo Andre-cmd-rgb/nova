@@ -52,13 +52,11 @@ s/^/<6>/;x;s/.*/<6>/;x'
 # until a foreground command returns; the pipe's end here is closed, so that sed
 # ends with the shell. --no-detailed-logs keeps Quickshell's debug lines, 1 MB an
 # hour, out of memory. Its reload on file changes is off: an update would reload
-# it from a half-written tree. It has Qt's own GTK theme, whatever the apps
-# have: KDE's would load its libraries for nothing.
+# it from a half-written tree.
 run_shell() {
   local status journal
   exec {journal}> >(exec systemd-cat -t nova-shell -- sed -u -E "$LEVELS")
-  env -u PLASMA_INTEGRATION_USE_PORTAL QT_QPA_PLATFORMTHEME=gtk3 \
-    QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
+  QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
     "${preload[@]}" quickshell -n --no-color --no-detailed-logs -p "$NOVA_PATH/shell" \
     >&"$journal" 2>&1 {journal}>&- &
   shell=$!

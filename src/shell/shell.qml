@@ -18,6 +18,7 @@ import qs.Commons
 import qs.Ui
 
 import "plugins/bar"
+import "plugins/menu" as TheMenu
 import "services"
 import "services/Layout.js" as Layout
 
@@ -28,7 +29,6 @@ import "services/Layout.js" as Layout
 //   PluginServices  a running object for each service that is on
 //   Panels          a loader for each panel, overlay and menu that is on
 //   BarWidgets      a component for each bar widget that is on
-//   AppLibrary      the menu's apps
 //   ShellKeys       the keys Hyprland hands to the shell
 //
 // and the bar. This file wires them together, and has what the plugins reach
@@ -40,8 +40,8 @@ ShellRoot {
 
   // --------------------------------------------------- what plugins reach
 
-  // Null until the bar is there.
-  readonly property AppLibrary appLibrary: rest.item ? rest.item.apps : null
+  // The menu's apps (plugins/menu/MenuApps.qml); null until the bar is there.
+  readonly property TheMenu.MenuApps appLibrary: rest.item ? rest.item.apps : null
 
   // The config in effect, and its bar part.
   readonly property var shellConfig: shellJson.current
@@ -72,12 +72,6 @@ ShellRoot {
     var plugin = bar.panelAt(section, index)
     if (plugin) panels.toggle(plugin, "{}")
     return plugin || ""
-  }
-
-  // Calls change(config) with a copy of the config in effect to change, and
-  // saves it.
-  function mutateShellConfig(change) {
-    shellJson.edit(function(config) { change(config) })
   }
 
   // Writes a plugin's settings into its entries in shell.json. True, and
@@ -121,7 +115,7 @@ ShellRoot {
     id: rest
 
     Scope {
-      readonly property AppLibrary apps: AppLibrary { shell: nova }
+      readonly property TheMenu.MenuApps apps: TheMenu.MenuApps { shell: nova }
 
       AnimationClock { }
       ShellKeys { shell: nova }

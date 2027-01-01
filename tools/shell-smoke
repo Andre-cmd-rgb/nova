@@ -57,8 +57,8 @@ scene_bin "$work/bin"
 
 # The session's environment: uwsm's env-nova, then what Hyprland adds in
 # env.lua, run with an hl that writes each variable down. PATH and NOVA_PATH
-# are the scene's.
-sed "s|/usr/lib/nova/bin|$root/usr/lib/nova/bin|g" "$root/usr/share/uwsm/env-nova" >"$work/env-nova"
+# are the scene's, and Nova's own apps are in its tree.
+sed "s|/usr/lib/nova/bin|$root/usr/lib/nova/bin|g; s|/usr/share/nova/apps.env|$root/usr/share/nova/apps.env|g" "$root/usr/share/uwsm/env-nova" >"$work/env-nova"
 env -i HOME="$work" XDG_RUNTIME_DIR="$work" PATH=/usr/bin sh -ec '. "$1"; export NOVA_PATH="$2"; printenv; exec lua -e "$3"' \
   sh "$work/env-nova" "$root/usr/share/nova" '
   local stub
@@ -66,7 +66,8 @@ env -i HOME="$work" XDG_RUNTIME_DIR="$work" PATH=/usr/bin sh -ec '. "$1"; export
   hl = setmetatable({ env = function(name, value) print(name .. "=" .. value) end }, { __index = function() return stub end })
   dofile(os.getenv("NOVA_PATH") .. "/default/hypr/bootstrap.lua")
   require("default.hypr.lib")
-  require("default.hypr.env")' </dev/null | grep -vE '^(PATH|NOVA_PATH|HOME|XDG_RUNTIME_DIR|PWD|OLDPWD|SHLVL|_)=' >"$work/session.env" ||
+  require("default.hypr.env")' </dev/null | grep -vE '^(PATH|NOVA_PATH|HOME|XDG_RUNTIME_DIR|PWD|OLDPWD|SHLVL|_)=' |
+  sed "s|=/usr/share/nova/|=$root/usr/share/nova/|; /^XDG_DATA_DIRS=/s|\$|:$root/usr/share|" >"$work/session.env" ||
   { echo "shell-smoke: could not read the session's environment" >&2; exit 1; }
 
 # A shell with nothing but an empty bar: what no shell starts faster than.
@@ -177,6 +178,7 @@ desktop() {
   sleep 6
   printf '     at rest: %s\n     wake-ups in 6 s:%s\n' "$(memory)" \
     "$(awk 'NR == FNR { was[FNR] = $2; next } $2 > was[FNR] { printf " %s %d", $1, $2 - was[FNR]; any = 1 } END { if (!any) printf " none" }' <(echo "$before") <(sleeps))"
+  if grep -q libqgtk3 "/proc/$shell/maps"; then ok "its Qt has GTK's theme"; else fail "its Qt has not got GTK's theme"; fi
   expected=$(jq length "$SHELL_DIR/plugins/index.json")
   [[ ! -f $SHELL_DIR/plugins/dictation/manifest.json ]] || expected=$((expected + 1))
   if [[ $(ipc shell listPlugins | jq length) == "$expected" ]]; then ok "listPlugins names all $expected plugins"; else fail "listPlugins does not name all $expected plugins"; fi
@@ -318,9 +320,9 @@ session() { # <desktop or locked> <theme> <width> <height> <scale>
   until_ok owned org.freedesktop.portal.Desktop || { fail "the stand-in portal did not take its name"; return 1; }
 
   local session_env
-  mapfile -t session_env <"$WORK/session.env"
-  # As nova-launch-shell starts it.
-  session_env+=(LD_PRELOAD="$NOVA_LIB/libnova_shell_alloc.so" QT_QPA_PLATFORMTHEME=gtk3)
+  mapfile -t session_env < <(sed "s|$WORK/\.local/|$HOME/.local/|g" "$WORK/session.env")
+  # As nova-launch-shell starts it, in a session that has Plasma's theme for apps.
+  session_env+=(LD_PRELOAD="$NOVA_LIB/libnova_shell_alloc.so" QT_QPA_PLATFORMTHEME=kde)
   if [[ $1 == desktop ]]; then
     start "the first time, with nothing in its cache"
     until_ok answers ok shell ping || true

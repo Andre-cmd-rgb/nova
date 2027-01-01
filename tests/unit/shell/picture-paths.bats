@@ -4,8 +4,8 @@
 # file) may be a pipe, which would hang the shell as Qt opens it, a web
 # address, which would be fetched, or as big as it likes. So every Image's
 # source in the shell goes through Commons/Pictures, which copies it at the
-# room it is shown in ({ room } or { thumb }), or says in a
-# `// picture-paths: <why>` comment above why it may be loaded as it is.
+# room it is shown in ({ room } or { thumb }), or is another Image's source, or
+# says in a `// picture-paths: <why>` comment above why it may be loaded as it is.
 
 load ../test_helper
 
@@ -35,7 +35,7 @@ for path in sorted(root.rglob("*.qml")):
             elif part[2] is None:
                 types.append(part[1] or "")
             elif types and types[-1].endswith("Image") and not said:
-                if part[2].strip() != '""' and "Pictures." not in rest(number, code[part.start(2):]):
+                if part[2].strip() != '""' and not re.search(r"Pictures\.|\.source\b", rest(number, code[part.start(2):])):
                     print(where + ": not through Pictures, nor said why")
         for call in re.finditer(r"Pictures\.(safe|waiting)\(.*", code):
             if not re.search(r"[rR]oom\b|\bthumb\b", rest(number, call[0])):

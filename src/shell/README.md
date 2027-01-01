@@ -18,7 +18,6 @@ shell/
     PluginServices.qml   a running object for each service that is on
     Panels.qml           a loader for each panel, overlay and menu that is on
     BarWidgets.qml       the bar widgets' components
-    AppLibrary.qml       the installed apps
     ShellKeys.qml        the keys Hyprland hands to the shell
   Commons/               what is there once: colours, sizes, shared watches
   Ui/                    the controls

@@ -94,12 +94,12 @@ scene_home() {
  ],"location":{"service":false,"weather":"","nightlight":"Rome"}}
 EOF
   jq -nc --arg picture "$home/Pictures/lake.jpg" --argjson now "$(date +%s)" '[
-    {type: "text", text: "https://cachyos.org/download/"},
-    {type: "text", text: "Lunch on Thursday at 12:30? The corner café has a table for us."},
-    {type: "image", path: $picture, mime: "image/jpeg", capturedAt: ($now - 1500)},
-    {type: "text", text: "git switch -c fix/battery-icon"},
-    {type: "text", text: "Bahnhofstrasse 12\n8001 Zürich"},
-    {type: "text", text: "#7aa2f7"}]' >"$state/clipboard-history.json"
+    {type: "text", text: "https://cachyos.org/download/", at: ($now - 120)},
+    {type: "text", text: "Lunch on Thursday at 12:30? The corner café has a table for us.", at: ($now - 900)},
+    {type: "image", path: $picture, at: ($now - 1500)},
+    {type: "text", text: "git switch -c fix/battery-icon", at: ($now - 4000)},
+    {type: "text", text: "Bahnhofstrasse 12\n8001 Zürich", at: ($now - 90000)},
+    {type: "text", text: "#7aa2f7", at: ($now - 200000)}]' >"$state/clipboard-history.json"
   # Updates wait, found just now: nova-update-check asks nobody again.
   jq -n --argjson now "$(date +%s)" '[
     {name: "nova", old: "2.0.1-1", new: "2.0.2-1", size: 9400000, repo: "nova", kind: "nova"},

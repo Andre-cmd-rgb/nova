@@ -83,8 +83,7 @@ a singleton in `Commons`.
 | `hide(id)` | closes it |
 | `shellConfig`, `barConfig` | the config in effect, and its `bar` part: read them, never change them; each is a new object when it changes |
 | `updateEntryInline(id, settings)` | writes the plugin's own settings, all of them, into its entries in the bar layout, else into its entry in `plugins`; saves, and answers true, only when an entry changes |
-| `mutateShellConfig(change)` | calls `change(config)` on a copy of the config, then saves it: a widget dragged on the bar |
-| `appLibrary` | the installed apps, for the menu |
+| `appLibrary` | the installed apps and their icons (`menu/MenuApps.qml`); null until the bar is there |
 | `bar` | the bar, for a window placed by it (the notifications) |
 
 ## A panel, overlay or menu
@@ -115,14 +114,14 @@ Paths are under `plugins/`. A linked name has a README of its own.
 | Plugin | id | Kinds and entry points | What it is |
 |---|---|---|---|
 | Background | `nova.background` | service `background/Background.qml` | the desktop's background on every screen |
-| [Bar](bar/README.md) | `nova.bar` | bar `bar/Bar.qml` | the bar along one edge of every screen |
+| [Bar](bar/README.md) | `nova.bar` | bar `bar/Bar.qml` | the bar along the top of every screen |
 | Active window | `nova.active-window` | widget `bar/widgets/ActiveWindow.qml` | the focused window's title |
 | Indicators | `nova.indicators` | service `bar/widgets/RecorderSearch.qml`, widget `bar/widgets/Indicators.qml` | switches: recording, night light, do not disturb, Caffeine; the recorder looked for once for every screen |
 | Keyboard layout | `nova.keyboard-layout` | service `bar/widgets/KeyboardLayoutSeat.qml`, widget `bar/widgets/KeyboardLayout.qml` | the layout's short code, with more than one layout, read once for every screen |
 | Microphone | `nova.microphone` | widget `bar/widgets/Microphone.qml` | the default microphone, muted, or lit while an app records (`Commons/Privacy.qml`) |
 | Privacy | `nova.privacy` | widget `bar/widgets/PrivacyIndicator.qml` | a mark while an app uses the camera, the microphone or the screen (`Commons/Privacy.qml`) |
 | Spacer | `nova.spacer` | widget `bar/widgets/Spacer.qml` | room along the bar, of its entry's `size` |
-| Nova update | `nova.system-update` | service `bar/widgets/SystemUpdateCheck.qml`, widget `bar/widgets/SystemUpdate.qml` | a mark while an update waits; a click opens Settings |
+| Nova update | `nova.system-update` | service `bar/widgets/SystemUpdateCheck.qml`, widget `bar/widgets/SystemUpdate.qml` | how many updates wait, as `~/.local/state/nova/updates.json` has it; a click opens Settings |
 | System tray | `nova.tray` | widget `bar/widgets/Tray.qml` | an icon for each app that has one, any of which can be hidden |
 | Workspaces | `nova.workspaces` | widget `bar/widgets/Workspaces.qml` | Hyprland's workspaces |
 | Calculator | `nova.calculator` | panel `calculator/Panel.qml` | the Calculator's window (`nova calculator`); `calculator/Calculator.js` and `Qalc.qml` work out a sum for it and for the menu |
@@ -223,4 +222,5 @@ it at any time.
 Its rows come from `menu.jsonc`, Nova's in `$NOVA_PATH/default` with the user's
 in `~/.config/nova` laid over it a field at a time. Every `when:` and
 `checked:` is a bash expression, run as the menu opens; an `action:` runs in a
-login shell. Settings' pages are the `settings.*` entries.
+login shell. Settings' pages, and the words they are found by, are in
+`settings/pages.json`, and the apps are what `app-library/` reads.

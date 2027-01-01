@@ -184,7 +184,7 @@ look() { # <look> <theme> <scale> <work>
 
 # What the offscreen platform has not got, and the repository's Qt a patch
 # release ahead of its Quickshell's.
-lacks='Detected locale|window masks|Quickshell was built against Qt|quickshell\.(bluetooth|network|service)|Failed to create wl_display|hyprland-toplevel-mapping'
+lacks='Detected locale|window masks|propagateSizeHints|Quickshell was built against Qt|quickshell\.(bluetooth|network|service)|Failed to create wl_display|hyprland-toplevel-mapping'
 if ((${#only[@]})); then
   for i in "${!windows[@]}"; do [[ " ${only[*]} " == *" ${windows[i]%% *} "* ]] || unset "windows[i]"; done
 fi

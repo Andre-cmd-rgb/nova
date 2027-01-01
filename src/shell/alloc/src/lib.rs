@@ -8,6 +8,8 @@
 //! - Qt gives its windows no depth and no stencil buffer, which the shell's
 //!   flat windows do not use: 60 MB of graphics memory for the background of
 //!   a 4K screen.
+//! - Qt has its own GTK theme where the session gives apps KDE's, whose
+//!   libraries the shell has no use for.
 //! - Quickshell's crash handler is off. It starts the shell again without
 //!   this library and leaves a report any app can read; nova-launch-shell
 //!   starts it again with it, and systemd keeps the core.
@@ -93,6 +95,10 @@ const SETTINGS: [(&CStr, &CStr); 3] = [
     (c"QSG_NO_STENCIL_BUFFER", c"1"),
     (c"QS_DISABLE_CRASH_HANDLER", c"1"),
 ];
+
+/// The theme the shell's Qt has, whichever the environment names for the apps.
+/// It opens the display, so where none is named there is none.
+const THEME: (&CStr, &CStr) = (c"QT_QPA_PLATFORMTHEME", c"gtk3");
 
 /// The caches' answers: a name, and its value or none.
 type Answers = Vec<(&'static CStr, Option<CString>)>;
@@ -237,7 +243,8 @@ fn lookup<'a>(env: impl IntoIterator<Item = &'a CStr>, name: &[u8]) -> Option<&'
 }
 
 /// The shell's value of <name>: the caches' answer (<caches>, CACHES) where
-/// <name> is a cache's, whatever <env> has; else <env>'s; else SETTINGS'.
+/// <name> is a cache's, whatever <env> has; else <env>'s, but for THEME; else
+/// SETTINGS'.
 fn answer<'a>(
     env: impl IntoIterator<Item = &'a CStr>,
     name: &[u8],
@@ -245,12 +252,14 @@ fn answer<'a>(
 ) -> Option<&'a CStr> {
     match caches.iter().find(|(key, _)| key.to_bytes() == name) {
         Some((_, value)) => value.as_deref(),
-        None => lookup(env, name).or_else(|| {
-            SETTINGS
+        None => match lookup(env, name) {
+            Some(_) if name == THEME.0.to_bytes() => Some(THEME.1),
+            Some(value) => Some(value),
+            None => SETTINGS
                 .iter()
                 .find(|(key, _)| key.to_bytes() == name)
-                .map(|(_, value)| *value)
-        }),
+                .map(|(_, value)| *value),
+        },
     }
 }
 
@@ -431,6 +440,15 @@ mod tests {
             value(answer(e, b"QS_DISABLE_CRASH_HANDLER", &[])),
             Some("yes")
         );
+    }
+
+    #[test]
+    fn the_shell_has_gtks_theme_where_the_session_names_one_and_else_none() {
+        let e = env(&[c"QT_QPA_PLATFORMTHEME=kde"]);
+        let named = answer(e, b"QT_QPA_PLATFORMTHEME", &[]);
+        assert_eq!(value(named), Some("gtk3"));
+        let none = answer([], b"QT_QPA_PLATFORMTHEME", &[]);
+        assert_eq!(value(none), None);
     }
 
     #[test]

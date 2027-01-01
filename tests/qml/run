@@ -23,8 +23,6 @@
 #                                there is none, nor a system bus
 #   // guarded                   the library the shell runs with (src/shell/
 #                                alloc), and so its guards
-#   // quickshell: <patch>       skipped: it needs a Quickshell Nova no longer
-#                                builds
 # A test that finds as it runs that the machine lacks something prints
 # "NEEDS <what>" and ends: it is skipped.
 #
@@ -127,15 +125,9 @@ skip() {
   fi
 }
 
-qs_version=$("$qs" --version 2>/dev/null || true)
 failed=0
 for test in "${tests[@]}"; do
   name=$(basename "$test" .qml)
-  patch=$(sed -n 's#^// quickshell: ##p' "$test" | head -n 1)
-  if [[ -n $patch && $qs_version != *"$patch"* ]]; then
-    echo "skip $name (needs a Quickshell with $patch, which is not the repository's)"
-    continue
-  fi
   bus=$(sed -n 's#^// bus: ##p' "$test" | head -n 1)
   session=()
   case $bus in
