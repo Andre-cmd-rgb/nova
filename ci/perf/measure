@@ -45,7 +45,7 @@ def held(computer):
 
 
 def hands(computer, found, _):
-    computer.settle()
+    found["login"] = computer.settle()
     found["memory"] = {"start": computer.memory()}
     first = {name: computer.open(name) for name in WINDOWS}
     found["memory"]["opened"] = held(computer)
